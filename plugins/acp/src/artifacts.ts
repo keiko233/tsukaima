@@ -80,6 +80,7 @@ export interface ExtractAcpArtifactsInput {
 	readonly artifactDir: string;
 	readonly updates: readonly AcpArtifactUpdateInput[];
 	readonly assistantText?: string;
+	readonly excludedDigests?: readonly string[];
 	readonly excludedDirectories?: readonly string[];
 	readonly maxBytesPerFile?: number;
 	readonly scanExternalDirectories?: readonly string[];
@@ -170,7 +171,7 @@ export async function extractAcpArtifacts(
 	input: ExtractAcpArtifactsInput,
 ): Promise<ExtractedAcpArtifacts> {
 	const maxBytes = input.maxBytesPerFile ?? DEFAULT_MAX_BYTES_PER_FILE;
-	const collector = new ArtifactCollector(maxBytes);
+	const collector = new ArtifactCollector(maxBytes, input.excludedDigests);
 	const root = await resolveArtifactRoot(input.artifactDir);
 	const allowedExternalRoots = await resolveExternalRoots(input.allowedExternalDirectories);
 	const scanExternalRoots = await resolveExternalRoots(input.scanExternalDirectories);
@@ -229,8 +230,12 @@ class ArtifactCollector {
 	readonly #images: ExtractedAcpArtifact[] = [];
 	readonly #videos: ExtractedAcpArtifact[] = [];
 
-	constructor(maxBytes: number) {
+	constructor(maxBytes: number, excludedDigests?: readonly string[]) {
 		this.#maxBytes = maxBytes;
+		for (const digest of excludedDigests ?? []) {
+			const normalized = digest.trim().toLowerCase();
+			if (normalized.length > 0) this.#seen.add(normalized);
+		}
 	}
 
 	add(kind: AcpArtifactKind, bytes: Uint8Array, mimeType: string, fileName?: string): void {
@@ -756,6 +761,8 @@ function isSafeSessionSegment(sessionId: string): boolean {
 	);
 }
 
+const ANTIGRAVITY_INTERNAL_BRAIN_DIRS = [".system_generated", ".user_uploaded"] as const;
+
 /**
  * Resolves the session-scoped Antigravity (`agy`) brain directory where built-in subagents such
  * as `image-generator` write their output files. Restricting extraction to the exact ACP
@@ -780,6 +787,27 @@ export function resolveAntigravitySessionBrainDirs(options: {
 	const geminiRoot = isAbsolute(geminiDirArg) ? geminiDirArg : resolve(home, geminiDirArg);
 	const appDataRoot = isAbsolute(appDataDirArg) ? appDataDirArg : join(geminiRoot, appDataDirArg);
 	return [join(appDataRoot, "brain", sessionId)];
+}
+
+/**
+ * Returns internal Antigravity session brain subdirectories (`.system_generated`,
+ * `.user_uploaded`) that hold internal logs or uploaded prompt references, never generated
+ * outputs.
+ */
+export function antigravityExcludedBrainDirectories(
+	brainDirs: readonly string[],
+): readonly string[] {
+	return brainDirs.flatMap((dir) =>
+		ANTIGRAVITY_INTERNAL_BRAIN_DIRS.map((subDir) => join(dir, subDir)),
+	);
+}
+
+/** Computes SHA-256 hex digests for staged reference images so echoed copies are never emitted. */
+export function referenceImageDigests(
+	references: readonly { readonly bytes: Uint8Array }[] | undefined,
+): readonly string[] {
+	if (references === undefined || references.length === 0) return [];
+	return references.map((reference) => sha256Hex(reference.bytes));
 }
 
 /**

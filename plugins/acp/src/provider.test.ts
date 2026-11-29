@@ -731,4 +731,74 @@ describe("createAcpModelProvider", () => {
 		expect(result?.images[0]?.bytes).toEqual(generated);
 		expect(result?.images[0]?.mimeType).toBe("image/jpeg");
 	});
+
+	test("antigravity preset excludes .user_uploaded reference copies and echoed reference digests when editing an image", async () => {
+		const fakeHome = await mkdtemp(join(tmpdir(), "tsukaima-agy-edit-home-"));
+		directories.push(fakeHome);
+		const reference = pngBytes(1);
+		const transcodedUpload = new Uint8Array([
+			0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x02,
+		]);
+		const edited = new Uint8Array([
+			0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x09,
+		]);
+
+		const harness = await createHarness({
+			behavior: async (context) => {
+				const brainDir = join(fakeHome, ".gemini", "antigravity-cli", "brain", context.sessionId);
+				const userUploadedDir = join(brainDir, ".user_uploaded");
+				await mkdir(userUploadedDir, { recursive: true });
+				// Antigravity persists inline prompt images under .user_uploaded (often re-encoded).
+				await writeFile(join(userUploadedDir, "uploaded_media_1.jpg"), transcodedUpload);
+				await writeFile(join(context.cwd, "copied-reference.png"), reference);
+				await writeFile(join(brainDir, "edited_result.jpg"), edited);
+
+				context.emit({
+					rawOutput: {
+						content: [
+							{
+								data: Buffer.from(reference).toString("base64"),
+								mimeType: "image/png",
+								name: "reference-0.png",
+								type: "image",
+							},
+						],
+					},
+					sessionUpdate: "tool_call_update",
+					toolCallId: "read-ref",
+				});
+				context.emit({
+					content: {
+						text: `Edited image saved at ${join(brainDir, "edited_result.jpg")}`,
+						type: "text",
+					},
+					sessionUpdate: "agent_message_chunk",
+				});
+			},
+			profile: createProfile({
+				args: ["acp", "--stdio"],
+				env: { HOME: fakeHome },
+				id: "antigravity",
+				models: [
+					createAcpModel("gemini-4-hydrogen-high", {
+						enabled: true,
+						supportsImage: true,
+						supportsImageGeneration: true,
+					}),
+				],
+				preset: "antigravity",
+				providerId: "acp:antigravity",
+				supportsImageGeneration: true,
+			}),
+		});
+
+		const result = await harness.provider.generateImage?.({
+			prompt: "Edit synthetic image",
+			referenceImages: [{ bytes: reference, mimeType: "image/png" }],
+		});
+
+		expect(result?.images).toHaveLength(1);
+		expect(result?.images[0]?.bytes).toEqual(edited);
+		expect(result?.images[0]?.mimeType).toBe("image/jpeg");
+	});
 });
