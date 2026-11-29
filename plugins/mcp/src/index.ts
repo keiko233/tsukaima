@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
-import { mcpManifest } from "./manifest.ts";
+import { MCP_PLUGIN_ID, mcpManifest } from "./manifest.ts";
 import { MCP_OAUTH_HOST_BINDING, type McpOAuthHost } from "./oauth.ts";
 import { registerMcpTools } from "./tools.ts";
 import { registerMcpRpc } from "./rpc.ts";
@@ -96,6 +96,13 @@ async function openManager(context: PluginContext): Promise<McpRuntime> {
 		logger: context.logger,
 		...(oauthHost === undefined ? {} : { oauthHost }),
 		onChanged: refresh,
+		onToolsChanged: async ({ reason, serverId }) => {
+			await context.events.emit("tools.changed", {
+				pluginId: MCP_PLUGIN_ID,
+				reason,
+				serverId,
+			});
+		},
 		registerTool: (tool) => context.tools.register(tool),
 		storage: context.storage,
 		unregisterTool: (name) => context.tools.unregister(name),

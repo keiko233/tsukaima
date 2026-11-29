@@ -6,6 +6,7 @@ import { ADMIN_SETTINGS_TOOL_NAMES } from "../src/services/admin-settings-tools.
 import { CODING_AGENT_TOOL_NAMES } from "../src/services/coding-agent-tools.ts";
 import { PROMPT_TOOL_NAMES } from "../src/services/prompt-tools.ts";
 import { SCHEDULE_TOOL_NAMES } from "../src/services/schedule-tools.ts";
+import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "../src/services/tool-compression-tools.ts";
 import {
 	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
 	SANDBOX_WORKSPACE_TOOL_NAMES,
@@ -98,6 +99,7 @@ describe("computeOmittedSessionTools parity", () => {
 			...ADMIN_OPS_TOOL_NAMES,
 			...ADMIN_RUNTIME_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
+			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
 			...PROMPT_TOOL_NAMES,
 			...CODING_AGENT_TOOL_NAMES,
 			...WORKSPACE_CODING_TOOL_NAMES,
@@ -128,6 +130,7 @@ describe("computeOmittedSessionTools parity", () => {
 			...ADMIN_OPS_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
 			...ADMIN_RUNTIME_TOOL_NAMES,
+			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
 		];
 		for (const input of [
 			{ kind: "webui" } as const,

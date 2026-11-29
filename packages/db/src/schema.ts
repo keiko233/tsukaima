@@ -1372,3 +1372,26 @@ export const socialProfiles = sqliteTable(
 	},
 	(table) => [index("social_profiles_level_idx").on(table.level, table.silentUntil)],
 );
+
+/**
+ * User-space compressed tool description overrides and upstream source fingerprints.
+ * Applied dynamically at runtime without modifying plugin or MCP server source code.
+ */
+export const toolCompressionOverrides = sqliteTable(
+	"tool_compression_overrides",
+	{
+		compressedAtMs: integer("compressed_at_ms"),
+		compressedBy: text("compressed_by", { enum: ["manual", "workspace_agent", "auto_hook"] }),
+		compressedDescription: text("compressed_description"),
+		compressedSourceHash: text("compressed_source_hash"),
+		enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+		lastSeenDescription: text("last_seen_description").notNull(),
+		lastSeenHash: text("last_seen_hash").notNull(),
+		lastSeenAtMs: integer("last_seen_at_ms").notNull(),
+		sourceId: text("source_id").notNull(),
+		sourceKind: text("source_kind", { enum: ["mcp", "plugin", "builtin"] }).notNull(),
+		toolName: text("tool_name").primaryKey(),
+		updatedAtMs: integer("updated_at_ms").notNull(),
+	},
+	(table) => [index("tool_compression_source_idx").on(table.sourceKind, table.sourceId)],
+);

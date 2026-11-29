@@ -755,6 +755,40 @@ export class PluginHost {
 			.map((tool) => allocated.get(tool.name) ?? providerSafeToolName(tool.name));
 	}
 
+	/** Started plugin tools paired with their owning plugin id and allocated model name. */
+	toolCatalog(): readonly {
+		readonly modelName: string;
+		readonly pluginId: string;
+		readonly pluginName: string;
+		readonly tool: PluginTool;
+	}[] {
+		const allocated = this.#modelToolNames();
+		const seen = new Set<string>();
+		const entries: {
+			readonly modelName: string;
+			readonly pluginId: string;
+			readonly pluginName: string;
+			readonly tool: PluginTool;
+		}[] = [];
+		for (const pluginId of this.#started) {
+			const context = this.#contexts.get(pluginId);
+			if (context === undefined) continue;
+			const pluginName = this.#plugins.get(pluginId)?.manifest.name ?? pluginId;
+			for (const tool of context.tools.list()) {
+				if (seen.has(tool.name)) continue;
+				seen.add(tool.name);
+				if (resolveToolPolicy(tool).visibility !== "model") continue;
+				entries.push({
+					modelName: allocated.get(tool.name) ?? providerSafeToolName(tool.name),
+					pluginId,
+					pluginName,
+					tool,
+				});
+			}
+		}
+		return entries;
+	}
+
 	/**
 	 * Canonical name for a model-facing tool name. Accepts the allocated shorthand and every
 	 * historical alias, but refuses an ambiguous historical shorthand.
@@ -1180,6 +1214,12 @@ export class PluginHost {
 					.map(([method]) => method),
 				tools: context.tools.list().map((tool) => tool.name),
 			});
+			if (context.tools.list().length > 0) {
+				this.#hooks.emitDetached("tools.changed", {
+					pluginId,
+					reason: "plugin_started",
+				});
+			}
 		} catch (error) {
 			this.#logger.error("plugin failed to start", {
 				durationMs: Math.round(performance.now() - startedAt),
@@ -1220,6 +1260,12 @@ export class PluginHost {
 		}
 		this.#statuses.clear(pluginId);
 		this.#prepared.delete(pluginId);
+		if (context.tools.list().length > 0) {
+			this.#hooks.emitDetached("tools.changed", {
+				pluginId,
+				reason: "plugin_stopped",
+			});
+		}
 	}
 
 	#createContext(manifest: PluginManifest): PluginContext {

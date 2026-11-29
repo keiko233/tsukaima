@@ -126,6 +126,12 @@ import {
 	CHAT_SELF_TUNE_TOOL_NAMES,
 	createChatSelfTuneToolsExtension,
 } from "./services/chat-self-tune-tools.ts";
+import { ToolCompressionService } from "./services/tool-compression.ts";
+import {
+	TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
+	authorizeToolCompressionToolCall,
+	createToolCompressionToolsExtension,
+} from "./services/tool-compression-tools.ts";
 import { ConversationGateService } from "./services/conversation-gate.ts";
 import { createNativeDecisionProviders, NativeDecisionModels } from "./services/decision-models.ts";
 import { ConversationPacingTracker } from "./services/conversation-pacing.ts";
@@ -242,6 +248,7 @@ function reservedModelToolNames(): readonly string[] {
 		...ADMIN_OPS_TOOL_NAMES,
 		...ADMIN_RUNTIME_TOOL_NAMES,
 		...ADMIN_SETTINGS_TOOL_NAMES,
+		...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
 		...CHAT_SELF_TUNE_TOOL_NAMES,
 		...MEDIA_GENERATION_TOOL_NAMES,
 	];
@@ -343,6 +350,7 @@ export class TsukaimaLifecycle {
 	readonly workspace: WorkspaceService;
 	readonly workspaceTodos: WorkspaceTodoService;
 	readonly workspaceNative: WorkspaceNativeRunner;
+	readonly toolCompression: ToolCompressionService;
 	private readonly workspaceWorktrees = new Map<string, WorktreeManager>();
 	private currentState: LifecycleState["state"] = "starting";
 	private currentStage = "initialize";
@@ -409,6 +417,7 @@ export class TsukaimaLifecycle {
 	private adminRuntimeToolsExtension: DurableExtension | undefined;
 	private adminSettingsToolsExtension: DurableExtension | undefined;
 	private chatSelfTuneToolsExtension: DurableExtension | undefined;
+	private toolCompressionToolsExtension: DurableExtension | undefined;
 
 	constructor(config: TsukaimaConfig, options?: LifecycleOptions) {
 		this.config = config;
@@ -897,6 +906,7 @@ export class TsukaimaLifecycle {
 					await this.prompts.render("workspace-task"),
 				].join("\n"),
 			todos: this.workspaceTodos,
+			toolCompression: () => this.toolCompression,
 			worktreeRoot: workspaceWorktreeRoot,
 		});
 		this.sessionMessaging = new SessionMessagingService({
@@ -1406,6 +1416,46 @@ export class TsukaimaLifecycle {
 			routingPolicies: () => this.routingPolicies,
 			submitVideoJob: (request) => this.pluginHost.submitVideoJobModel(request),
 			tasks: this.pluginTasks,
+		});
+		this.toolCompression = new ToolCompressionService({
+			audit: (entry) => this.writeAudit(entry),
+			database: () => this.domainDatabase,
+			hooks: this.hooks,
+			isWorkspaceRunning: (sessionId) => this.workspaceNative.isRunning(sessionId),
+			listMcpServers: async () => {
+				try {
+					const result = await this.pluginHost.invokeRpc("mcp.list", {});
+					if (
+						typeof result === "object" &&
+						result !== null &&
+						"servers" in result &&
+						Array.isArray((result as { servers?: unknown }).servers)
+					) {
+						return (result as { servers: unknown[] }).servers.flatMap((entry) => {
+							if (typeof entry !== "object" || entry === null) return [];
+							const item = entry as { id?: unknown; name?: unknown };
+							if (typeof item.id !== "string" || typeof item.name !== "string") return [];
+							return [{ id: item.id, name: item.name }];
+						});
+					}
+				} catch {
+					// MCP plugin may be disabled or stopped; fall back to canonical tool prefix parsing.
+				}
+				return [];
+			},
+			logger: this.logger,
+			pluginHost: this.pluginHost,
+			rawHostTools: () => this.conversationHost?.rawTools() ?? [],
+			workspace: () => this.workspace,
+		});
+		this.toolCompressionToolsExtension = createToolCompressionToolsExtension({
+			audit: (entry) => this.writeAudit(entry),
+			authorize: async (durableConversationId, toolName) => {
+				const caller = await this.resolveToolCallerContext(durableConversationId);
+				return authorizeToolCompressionToolCall({ caller, toolName });
+			},
+			logger: this.runtimeLog,
+			service: this.toolCompression,
 		});
 	}
 
@@ -2233,6 +2283,7 @@ export class TsukaimaLifecycle {
 			fastLaneInterjector: (input) => this.runFastLaneInterject(input),
 			logger: this.logger.child("tsukaima::core::host"),
 			model,
+			resolveToolDescription: (tool) => this.toolCompression.resolveDescription(tool),
 			onActivityEvent: (event) => this.forwardActivityEvent(event),
 			onFastLaneReply: async (reply) => {
 				await this.replyDispatcher.handleFastLaneReply(reply);
@@ -2468,6 +2519,9 @@ export class TsukaimaLifecycle {
 			...(this.adminOpsToolsExtension === undefined ? [] : [this.adminOpsToolsExtension]),
 			...(this.adminRuntimeToolsExtension === undefined ? [] : [this.adminRuntimeToolsExtension]),
 			...(this.adminSettingsToolsExtension === undefined ? [] : [this.adminSettingsToolsExtension]),
+			...(this.toolCompressionToolsExtension === undefined
+				? []
+				: [this.toolCompressionToolsExtension]),
 			...(this.chatSelfTuneToolsExtension === undefined ? [] : [this.chatSelfTuneToolsExtension]),
 			createMediaGenerationTools({
 				audit: (entry) => this.writeAudit(entry),
@@ -2488,7 +2542,15 @@ export class TsukaimaLifecycle {
 			conversationHost.installExtensions(dynamicExtensions);
 		}
 		this.transition("plugins");
+		await this.toolCompression.start();
 		await this.pluginHost.start();
+		await this.toolCompression
+			.checkForUpdates({ allowAutoCompress: false, emitAlert: false, reason: "startup" })
+			.catch((error: unknown) => {
+				this.runtimeLog.warn("startup tool compression check failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
 		this.videoGeneration.register();
 		this.pluginTasks.start();
 		await this.memory.start();
@@ -3270,6 +3332,7 @@ export class TsukaimaLifecycle {
 		this.transition("stopping", "maintenance");
 		this.githubAuth.close();
 		this.backupDrills.stop();
+		this.toolCompression.stop();
 		this.restartCoordinator.close();
 		this.promptHooks.close();
 		for (const listener of this.stopListeners) {
