@@ -194,6 +194,8 @@ export interface DrizzleContextProviderOptions {
 	) => Promise<string | undefined>;
 	/** Fail-closed check for an authenticated administrator speaker on this turn. */
 	readonly resolveAdminCaller?: (conversationId: string) => Promise<boolean>;
+	/** Optional bounded summary of ACP/workspace-capable providers and models for delegation. */
+	readonly workspaceModelHints?: () => Promise<string | undefined>;
 }
 
 export interface StickerHintsPayload {
@@ -290,11 +292,13 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 	readonly #stickerHints: DrizzleContextProviderOptions["stickerHints"];
 	readonly #timeZone: string | undefined;
 	readonly #turnBudget: number;
+	readonly #workspaceModelHints: DrizzleContextProviderOptions["workspaceModelHints"];
 
 	constructor(options: DrizzleContextProviderOptions) {
 		this.#renderSystem = options.renderSystem;
 		this.#skillCatalog = options.skillCatalog;
 		this.#resolveAdminCaller = options.resolveAdminCaller;
+		this.#workspaceModelHints = options.workspaceModelHints;
 		this.#renderPrompt = options.renderPrompt;
 		this.#stickerCaptions = options.stickerCaptions;
 		this.#stickerHints = options.stickerHints;
@@ -605,9 +609,18 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		let styleAvoid: string | undefined;
 		let rhythmNudge: string | undefined;
 		let participation: string | undefined;
+		let workspaceModels: string | undefined;
 		if (chat && session !== undefined) {
 			try {
 				const policy = await this.#policyService.effectivePolicy(session.sessionId);
+				if (
+					this.#workspaceModelHints !== undefined &&
+					(session.chatKind === "webui" ||
+						policy.sandboxWorkspaceEnabled === true ||
+						(isAdminCaller && policy.workspaceDelegationEnabled === true))
+				) {
+					workspaceModels = await this.#workspaceModelHints();
+				}
 				participation = await this.#renderParticipationGuidance(
 					database,
 					session,
@@ -673,6 +686,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		push("skills", skillCatalog);
 		// Budget-exempt: the administrator needs the deferred tool list even in a tight turn.
 		push("admin-capabilities", adminCapabilities);
+		push("workspace-models", workspaceModels);
 		if (chat) push("live-replies", LIVE_REPLY_GUIDE);
 		push("participation", participation);
 		push("prompt-hooks", hooks);

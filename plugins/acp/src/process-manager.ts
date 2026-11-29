@@ -1,5 +1,8 @@
 import { delimiter, join } from "node:path";
 import type { ReadAcpProfile } from "./config.ts";
+import type { AcpClientCapabilities } from "./protocol.ts";
+
+export type { AcpClientCapabilities } from "./protocol.ts";
 
 const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin";
 const DEFAULT_REAPER_INTERVAL_MS = 30_000;
@@ -145,7 +148,7 @@ export interface AcpClientSessionHandlers {
 }
 
 export interface AcpClientInitializeParams {
-	readonly clientCapabilities?: unknown;
+	readonly clientCapabilities?: AcpClientCapabilities;
 	readonly clientInfo?: {
 		readonly name: string;
 		readonly version: string;
@@ -237,6 +240,11 @@ export interface AcpSessionContext extends AcpNewSessionInfo {
 	readonly signal?: AbortSignal;
 }
 
+/** A stateful session that keeps its process slot until `close()` is called. */
+export interface AcpSessionHandle extends AcpSessionContext {
+	close(): Promise<void>;
+}
+
 export interface AcpProcessSnapshot {
 	readonly activeSessions: number;
 	readonly capabilitiesKey: string;
@@ -308,6 +316,22 @@ export class AcpProcessManager {
 		options: AcpWithSessionOptions,
 		fn: (session: AcpSessionContext) => Promise<T> | T,
 	): Promise<T> {
+		const session = await this.openSession(profile, options);
+		try {
+			return await fn(session);
+		} finally {
+			await session.close();
+		}
+	}
+
+	/**
+	 * Opens a session and holds its process slot across multiple callbacks. Workspace turns use
+	 * this to keep one ACP session alive, then release it through `disposeWorkspaceSession`.
+	 */
+	async openSession(
+		profile: ReadAcpProfile,
+		options: AcpWithSessionOptions,
+	): Promise<AcpSessionHandle> {
 		throwIfAborted(options.signal);
 		const record = await this.#acquireRecord(profile, options);
 		const client = record.client;
@@ -315,6 +339,15 @@ export class AcpProcessManager {
 
 		const limit = this.#sessionLimit(options);
 		await this.#acquireSlot(record, limit, options.signal);
+		let released = false;
+		const release = async (): Promise<void> => {
+			if (released) return;
+			released = true;
+			record.activeSessions = Math.max(0, record.activeSessions - 1);
+			record.lastUsedAtMs = this.#now();
+			this.#drainWaiters(record);
+			if (isClientClosed(client)) this.#evictRecord(record);
+		};
 		try {
 			throwIfAborted(options.signal);
 			if (isClientClosed(client)) {
@@ -347,12 +380,10 @@ export class AcpProcessManager {
 				sessionId: info.sessionId,
 				...(options.signal === undefined ? {} : { signal: options.signal }),
 			};
-			return await fn(context);
-		} finally {
-			record.activeSessions = Math.max(0, record.activeSessions - 1);
-			record.lastUsedAtMs = this.#now();
-			this.#drainWaiters(record);
-			if (isClientClosed(client)) this.#evictRecord(record);
+			return { ...context, close: release };
+		} catch (error) {
+			await release();
+			throw error;
 		}
 	}
 

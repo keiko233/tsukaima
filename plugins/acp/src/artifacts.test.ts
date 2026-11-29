@@ -156,6 +156,28 @@ describe("extractAcpArtifacts", () => {
 		expect(artifacts.audios[0]?.mimeType).toBe("audio/mpeg");
 	});
 
+	test("limits a workspace sandbox scan to output and top-level files", async () => {
+		const artifactDir = await tempDir("tsukaima-acp-workspace-scan-");
+		await mkdir(join(artifactDir, "inputs"), { recursive: true });
+		await mkdir(join(artifactDir, "output", "nested"), { recursive: true });
+		await mkdir(join(artifactDir, "other"), { recursive: true });
+		await writeFile(join(artifactDir, "inputs", "reference.png"), pngBytes(1));
+		await writeFile(join(artifactDir, "top.png"), pngBytes(2));
+		await writeFile(join(artifactDir, "output", "nested", "clip.mp4"), mp4Bytes(3));
+		await writeFile(join(artifactDir, "other", "ignored.png"), pngBytes(4));
+
+		const artifacts = await extractAcpArtifacts({
+			artifactDir,
+			excludedDirectories: ["inputs"],
+			scanMode: "workspace-sandbox",
+			updates: [],
+		});
+
+		expect(artifacts.images.map((artifact) => artifact.fileName)).toEqual(["top.png"]);
+		expect(artifacts.videos.map((artifact) => artifact.fileName)).toEqual(["clip.mp4"]);
+		expect(artifacts.audios).toEqual([]);
+	});
+
 	test("ignores symlinks that escape the artifact directory", async () => {
 		const root = await tempDir("tsukaima-acp-symlink-");
 		const artifactDir = join(root, "run");

@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { ReadAcpProfile } from "./config.ts";
+import { createStdioAcpConnector } from "./probe.ts";
 import {
 	AcpAbortError,
 	AcpClientClosedError,
@@ -111,6 +113,92 @@ describe("ACP stdio protocol", () => {
 		expect(result.agentInfo?.name).toBe("mock-acp-agent");
 		expect(result.agentCapabilities?.promptCapabilities?.image).toBe(true);
 		await waitFor(() => client.getStderr().includes("[mock-acp] ready"));
+	});
+
+	test("advertises requested filesystem and terminal capabilities", async () => {
+		const client = spawnClient();
+		const result = await client.initialize({
+			clientCapabilities: {
+				fs: { readTextFile: true, writeTextFile: false },
+				terminal: true,
+			},
+			clientInfo: { name: "acp-protocol-test", version: "0.0.0" },
+		});
+
+		expect(result.clientCapabilities).toEqual({
+			fs: { readTextFile: true, writeTextFile: false },
+			terminal: true,
+		});
+	});
+
+	test("defaults advertised capabilities to installed handlers", async () => {
+		const client = spawnClient({
+			onFsRead: () => ({ content: "synthetic" }),
+			onFsWrite: () => {},
+		});
+		const result = await client.initialize({
+			name: "acp-protocol-test",
+			version: "0.0.0",
+		});
+
+		expect(result.clientCapabilities).toEqual({
+			fs: { readTextFile: true, writeTextFile: true },
+			terminal: false,
+		});
+	});
+
+	test("forwards initialize capabilities through the stdio connector", async () => {
+		let initializedResult: unknown;
+		const connector = createStdioAcpConnector({
+			onInitialized: (_client, result) => {
+				initializedResult = result;
+			},
+			timeoutMs: 5_000,
+		});
+		const profile: ReadAcpProfile = {
+			allowedCapabilityChat: false,
+			args: [FIXTURE_PATH],
+			command: process.execPath,
+			enableAsModelProvider: true,
+			enabled: true,
+			env: TEST_ENV,
+			id: "synthetic-connector",
+			idleTtlMs: 60_000,
+			models: [],
+			preset: "custom",
+			providerId: "acp:synthetic-connector",
+			requestTimeoutMs: 5_000,
+			supportsCapabilityTool: false,
+			supportsImageGeneration: false,
+			supportsVideoGeneration: false,
+			toolBridgeMode: "disabled",
+		};
+		const managed = await connector({
+			args: profile.args,
+			capabilitiesKey: "probe",
+			command: profile.command,
+			cwd: PLUGIN_ROOT,
+			env: TEST_ENV,
+			key: "synthetic-connector",
+			profile,
+		});
+		try {
+			await managed.initialize({
+				clientCapabilities: {
+					fs: { readTextFile: true, writeTextFile: true },
+					terminal: true,
+				},
+				clientInfo: { name: "acp-connector-test", version: "0.0.0" },
+			});
+			expect(initializedResult).toMatchObject({
+				clientCapabilities: {
+					fs: { readTextFile: true, writeTextFile: true },
+					terminal: true,
+				},
+			});
+		} finally {
+			await managed.close();
+		}
 	});
 
 	test("normalizes config-option and legacy model metadata from session/new", async () => {

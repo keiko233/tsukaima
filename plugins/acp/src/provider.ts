@@ -15,6 +15,8 @@ import type {
 	PluginModelProvider,
 	PluginVideoGenerateRequest,
 	PluginVideoJobStatus,
+	PluginWorkspaceTurnRequest,
+	PluginWorkspaceTurnResult,
 } from "@tsukaima/sdk";
 import { MODEL_CAPABILITIES } from "@tsukaima/sdk/model-capabilities";
 import {
@@ -23,6 +25,7 @@ import {
 	type AcpArtifactUpdateInput,
 } from "./artifacts.ts";
 import {
+	createAcpModel,
 	toAcpPluginModelDescriptor,
 	type AcpModelConfig,
 	type ResolvedAcpProfile,
@@ -40,6 +43,10 @@ import type {
 	AcpPermissionDecision,
 	AcpSessionUpdate,
 } from "./protocol.ts";
+import {
+	createAcpWorkspaceExecutor,
+	type AcpWorkspaceModelSelection,
+} from "./workspace-executor.ts";
 
 const VIDEO_POLL_AFTER_MS = 2_000;
 
@@ -53,6 +60,10 @@ export interface AcpModelProviderDependencies {
 	readonly processManager: AcpProcessManager;
 	readonly profile: ResolvedAcpProfile;
 	readonly videoJobs?: AcpVideoJobRegistry;
+}
+
+export interface AcpModelProvider extends PluginModelProvider {
+	disposeAllWorkspaceSessions(): Promise<void>;
 }
 
 type AcpVideoJobState =
@@ -126,9 +137,14 @@ export class AcpVideoJobRegistry {
 /** Builds the ACP model provider surface used by the plugin host's model registry. */
 export function createAcpModelProvider(
 	dependencies: AcpModelProviderDependencies,
-): PluginModelProvider {
+): AcpModelProvider {
 	const { artifactsRootDir, createPortImpl, logger, processManager, profile } = dependencies;
 	const videoJobs = dependencies.videoJobs ?? new AcpVideoJobRegistry();
+	const workspaceExecutor = createAcpWorkspaceExecutor({
+		processManager,
+		profile,
+		resolveModel: (requestedModelId) => resolveWorkspaceModel(profile, requestedModelId),
+	});
 	const completeImpl = async (
 		request: PluginModelCompleteRequest,
 	): Promise<PluginModelCompleteResult> => {
@@ -152,7 +168,8 @@ export function createAcpModelProvider(
 				profile.enabled &&
 				(profile.enabledModels.length > 0 ||
 					profile.supportsImageGeneration ||
-					profile.supportsVideoGeneration)
+					profile.supportsVideoGeneration ||
+					profile.supportsCapabilityTool)
 			);
 		},
 		listModels() {
@@ -164,6 +181,8 @@ export function createAcpModelProvider(
 				(profile.supportsImageGeneration || profile.supportsVideoGeneration)
 			) {
 				models.push(synthesizeMediaModel(profile));
+			} else if (models.length === 0 && profile.supportsCapabilityTool) {
+				models.push(synthesizeCapabilityModel(profile));
 			}
 			return models;
 		},
@@ -306,6 +325,15 @@ export function createAcpModelProvider(
 			if (handle.providerId !== profile.providerId) return;
 			videoJobs.cancel(handle.jobId);
 		},
+		runWorkspaceTurn(request: PluginWorkspaceTurnRequest): Promise<PluginWorkspaceTurnResult> {
+			return workspaceExecutor.runWorkspaceTurn(request);
+		},
+		disposeWorkspaceSession(sessionKey) {
+			return workspaceExecutor.disposeWorkspaceSession(sessionKey);
+		},
+		disposeAllWorkspaceSessions() {
+			return workspaceExecutor.disposeAllWorkspaceSessions();
+		},
 	};
 }
 
@@ -386,6 +414,54 @@ function synthesizeMediaModel(profile: ResolvedAcpProfile): PluginModelDescripto
 		name: `${profile.name ?? profile.id} (media)`,
 		output,
 	};
+}
+
+function synthesizeCapabilityModel(profile: ResolvedAcpProfile): PluginModelDescriptor {
+	return toAcpPluginModelDescriptor(
+		createAcpModel(`${profile.id}:default`, {
+			enabled: true,
+			name: `${profile.name ?? profile.id} (default)`,
+		}),
+		profile,
+	);
+}
+
+/**
+ * Maps a host-requested workspace model onto ACP's optional `session/set_model` selection.
+ * Synthetic media and capability ids are accepted even though they are not sent to the agent.
+ */
+export function resolveWorkspaceModel(
+	profile: ResolvedAcpProfile,
+	requestedModelId: string | undefined,
+): AcpWorkspaceModelSelection {
+	if (requestedModelId === undefined) {
+		const first = profile.enabledModels[0];
+		if (first !== undefined) return { modelId: first.id, sessionModelId: first.id };
+		if (profile.supportsImageGeneration || profile.supportsVideoGeneration) {
+			return { modelId: `${profile.id}-media` };
+		}
+		if (profile.supportsCapabilityTool) return { modelId: `${profile.id}:default` };
+		throw new Error(`ACP profile "${profile.id}" has no enabled model`);
+	}
+
+	const enabled = profile.enabledModels.find((model) => model.id === requestedModelId);
+	if (enabled !== undefined) {
+		return { modelId: enabled.id, sessionModelId: enabled.id };
+	}
+	if (requestedModelId === `${profile.id}-media`) {
+		if (!profile.supportsImageGeneration && !profile.supportsVideoGeneration) {
+			throw new Error(`ACP model "${requestedModelId}" is not enabled on ${profile.providerId}`);
+		}
+		const first = profile.enabledModels[0];
+		return {
+			modelId: requestedModelId,
+			...(first === undefined ? {} : { sessionModelId: first.id }),
+		};
+	}
+	if (requestedModelId === `${profile.id}:default` && profile.supportsCapabilityTool) {
+		return { modelId: requestedModelId };
+	}
+	throw new Error(`ACP model "${requestedModelId}" is not enabled on ${profile.providerId}`);
 }
 
 function enabledModel(
@@ -516,8 +592,15 @@ async function runMediaSession(
 	return await processManager.withSession(
 		profile,
 		{
+			capabilitiesKey: "media",
 			cwd: input.artifactDir,
 			handlers,
+			initializeParams: {
+				clientCapabilities: {
+					fs: { readTextFile: true, writeTextFile: true },
+					terminal: false,
+				},
+			},
 			...(input.modelId === undefined ? {} : { modelId: input.modelId }),
 			...(input.signal === undefined ? {} : { signal: input.signal }),
 		},

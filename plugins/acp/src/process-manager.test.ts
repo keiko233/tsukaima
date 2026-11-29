@@ -209,6 +209,35 @@ describe("AcpProcessManager", () => {
 		}
 	});
 
+	test("keeps chat, media, and workspace process pools separate", async () => {
+		const { clients, manager, specs } = createManager();
+		const profile = createProfile();
+		try {
+			for (const capabilitiesKey of ["", "media", "workspace-coding", "workspace-sandbox"]) {
+				await manager.acquire(profile, {
+					capabilitiesKey,
+					cwd: "/workspace/synthetic",
+				});
+			}
+
+			expect(clients).toHaveLength(4);
+			expect(specs.map((spec) => spec.capabilitiesKey)).toEqual([
+				"",
+				"media",
+				"workspace-coding",
+				"workspace-sandbox",
+			]);
+			expect(manager.snapshot().map((entry) => entry.capabilitiesKey)).toEqual([
+				"",
+				"media",
+				"workspace-coding",
+				"workspace-sandbox",
+			]);
+		} finally {
+			await manager.disposeAll();
+		}
+	});
+
 	test("invalidates every process for one profile without touching others", async () => {
 		const { clients, manager } = createManager();
 		const alpha = createProfile({ id: "alpha", providerId: "acp:alpha" });

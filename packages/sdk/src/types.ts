@@ -365,6 +365,91 @@ export interface PluginVideoGeneratePort {
 	cancelVideoJob?(handle: PluginVideoJobHandle): Promise<void> | void;
 }
 
+export interface PluginWorkspaceToolHandlers {
+	readonly authorizePermission?: (input: {
+		readonly kind?: string | undefined;
+		readonly path?: string | undefined;
+		readonly rawInput?: unknown;
+		readonly title?: string | undefined;
+	}) => boolean | Promise<boolean>;
+	readonly executeCommand?: (input: {
+		readonly args?: readonly string[] | undefined;
+		readonly command: string;
+		readonly cwd?: string | undefined;
+		readonly env?: Readonly<Record<string, string>> | undefined;
+		readonly outputByteLimit?: number | undefined;
+		readonly signal?: AbortSignal | undefined;
+	}) => Promise<{
+		readonly exitCode: number | null;
+		readonly output: string;
+		readonly signal?: string | null | undefined;
+		readonly truncated?: boolean | undefined;
+	}>;
+	readonly readTextFile?: (input: {
+		readonly limit?: number | undefined;
+		readonly line?: number | undefined;
+		readonly path: string;
+	}) => Promise<{ readonly content: string }>;
+	readonly writeTextFile?: (input: {
+		readonly content: string;
+		readonly path: string;
+	}) => Promise<void>;
+}
+
+export type PluginWorkspaceTurnEvent =
+	| { readonly delta: string; readonly type: "thinking_delta" }
+	| { readonly delta: string; readonly type: "text_delta" }
+	| {
+			readonly argumentsText?: string | undefined;
+			readonly callId: string;
+			readonly toolName: string;
+			readonly type: "tool_start";
+	  }
+	| {
+			readonly callId: string;
+			readonly output: string;
+			readonly type: "tool_update";
+	  }
+	| {
+			readonly callId: string;
+			readonly output: string;
+			readonly type: "tool_end";
+	  };
+
+export interface PluginWorkspaceArtifact {
+	readonly bytes: Uint8Array;
+	readonly fileName?: string | undefined;
+	readonly mimeType: string;
+}
+
+export interface PluginWorkspaceTurnRequest {
+	readonly cwd: string;
+	readonly modelId?: string | undefined;
+	readonly onEvent?: ((event: PluginWorkspaceTurnEvent) => void) | undefined;
+	readonly previousTranscript?: string | undefined;
+	readonly prompt: string;
+	readonly referenceImages?: readonly PluginImageReference[] | undefined;
+	readonly sessionKey?: string | undefined;
+	readonly signal?: AbortSignal | undefined;
+	readonly systemPrompt?: string | undefined;
+	readonly thinkingLevel?: string | undefined;
+	readonly toolHandlers?: PluginWorkspaceToolHandlers | undefined;
+	readonly workspaceKind: "coding" | "sandbox";
+}
+
+export interface PluginWorkspaceTurnResult {
+	readonly aborted: boolean;
+	readonly assistantText: string;
+	readonly audios?: readonly PluginWorkspaceArtifact[] | undefined;
+	readonly images?: readonly PluginWorkspaceArtifact[] | undefined;
+	readonly modelId: string;
+	readonly providerId: string;
+	readonly stopReason?: string | undefined;
+	readonly toolCalls?: number | undefined;
+	readonly toolErrors?: number | undefined;
+	readonly videos?: readonly PluginWorkspaceArtifact[] | undefined;
+}
+
 export interface PluginModelProvider {
 	readonly id: string;
 	/** False when the plugin has no usable credentials yet; the host then falls back. */
@@ -413,6 +498,10 @@ export interface PluginModelProvider {
 	cancelVideoJob?(handle: PluginVideoJobHandle): Promise<void> | void;
 	/** Object-shaped video-generation port alias. */
 	videoGenerate?: PluginVideoGeneratePort;
+	/** Optional native agent workspace execution hook (used by external agentic providers such as ACP). */
+	runWorkspaceTurn?(request: PluginWorkspaceTurnRequest): Promise<PluginWorkspaceTurnResult>;
+	/** Optional cleanup for a stateful workspace session created by `runWorkspaceTurn`. */
+	disposeWorkspaceSession?(sessionKey: string): Promise<void> | void;
 }
 
 export interface PluginModelRegistry {

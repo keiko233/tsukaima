@@ -87,6 +87,7 @@ async function handleRequest(
 						image: true,
 					},
 				},
+				clientCapabilities: params.clientCapabilities ?? null,
 				agentInfo: {
 					name: "mock-acp-agent",
 					title: "Synthetic ACP fixture",

@@ -476,6 +476,17 @@ async function runAcpStream(input: RunAcpStreamInput): Promise<void> {
 
 function resolvedModelConfigs(profile: ResolvedAcpProfile): readonly AcpModelConfig[] {
 	if (profile.enabledModels.length > 0) return profile.enabledModels;
+	if (profile.supportsImageGeneration || profile.supportsVideoGeneration) {
+		return [
+			createAcpModel(`${profile.id}-media`, {
+				enabled: true,
+				name: `${profile.name ?? profile.id} (media)`,
+				supportsImage: true,
+				supportsImageGeneration: profile.supportsImageGeneration,
+				supportsVideoGeneration: profile.supportsVideoGeneration,
+			}),
+		];
+	}
 	return [
 		createAcpModel(`${profile.id}:default`, {
 			enabled: true,

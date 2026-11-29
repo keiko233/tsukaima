@@ -119,6 +119,22 @@ function requireModel(port: ReturnType<typeof createAcpModelPort>, modelId: stri
 }
 
 describe("createAcpModelPort", () => {
+	test("recognizes the synthesized media model for a media-only profile", () => {
+		const { manager } = createHarness();
+		const port = createAcpModelPort({
+			processManager: manager,
+			profile: createProfile({
+				models: [],
+				supportsImageGeneration: true,
+				supportsVideoGeneration: true,
+			}),
+		});
+
+		expect(port.modelId).toBe("synthetic-mock-media");
+		const model = requireModel(port, port.modelId);
+		expect(model.input).toEqual(["text", "image"]);
+	});
+
 	test("streams thought and text deltas from a spawned ACP agent", async () => {
 		const { manager } = createHarness();
 		const messages: AssistantMessage[] = [];

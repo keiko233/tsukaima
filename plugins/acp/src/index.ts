@@ -49,6 +49,7 @@ export {
 	type AcpPromptParams,
 	type AcpSessionConfigOption,
 	type AcpSessionContext,
+	type AcpSessionHandle,
 	type AcpSessionModelInfo,
 	type AcpSessionModels,
 	type AcpSessionNotification,
@@ -63,6 +64,7 @@ export * from "./probe.ts";
 export * from "./mcp-bridge.ts";
 export * from "./model-port.ts";
 export * from "./provider.ts";
+export * from "./workspace-executor.ts";
 
 export interface AcpHostPathsBinding {
 	readonly artifactsRootDir?: string;
@@ -120,6 +122,7 @@ interface AcpPluginRuntime {
 	toolRegistered: boolean;
 	toolsRootDir: string;
 	readonly videoJobs: AcpVideoJobRegistry;
+	readonly workspaceSessionDisposers: Map<string, () => Promise<void>>;
 }
 
 const runtimes = new WeakMap<PluginContext, AcpPluginRuntime>();
@@ -222,6 +225,7 @@ function createRuntime(
 		toolRegistered: false,
 		toolsRootDir: paths.toolsRootDir,
 		videoJobs: new AcpVideoJobRegistry(),
+		workspaceSessionDisposers: new Map(),
 	};
 	runtimes.set(context, runtime);
 	return runtime;
@@ -244,6 +248,9 @@ function syncProviders(
 		if (!desired.has(providerId)) {
 			unregister();
 			runtime.providers.delete(providerId);
+			const disposeWorkspaceSessions = runtime.workspaceSessionDisposers.get(providerId);
+			runtime.workspaceSessionDisposers.delete(providerId);
+			void disposeWorkspaceSessions?.();
 			const profileId = providerId.replace(/^acp:/u, "");
 			void runtime.processManager.invalidateProfile(profileId);
 		}
@@ -251,30 +258,35 @@ function syncProviders(
 	for (const profile of profiles) {
 		runtime.providers.get(profile.providerId)?.();
 		runtime.providers.delete(profile.providerId);
-		const unregister = context.models.registerProvider(
-			createAcpModelProvider({
-				artifactsRootDir: runtime.artifactsRootDir,
-				createPortImpl: (portOptions) =>
-					runtime.createModelPort({
-						logger: context.logger.child?.(`acp.${profile.id}`) ?? context.logger,
-						...(portOptions.onMessage === undefined
-							? {}
-							: {
-									onMessage: (message) => {
-										portOptions.onMessage?.(message);
-									},
-								}),
-						processManager: runtime.processManager,
-						profile,
-						toolsRootDir: runtime.toolsRootDir,
-					}),
-				logger: context.logger.child?.(`acp.${profile.id}`) ?? context.logger,
-				processManager: runtime.processManager,
-				profile,
-				videoJobs: runtime.videoJobs,
-			}),
-		);
+		const previousDispose = runtime.workspaceSessionDisposers.get(profile.providerId);
+		runtime.workspaceSessionDisposers.delete(profile.providerId);
+		void previousDispose?.();
+		const provider = createAcpModelProvider({
+			artifactsRootDir: runtime.artifactsRootDir,
+			createPortImpl: (portOptions) =>
+				runtime.createModelPort({
+					logger: context.logger.child?.(`acp.${profile.id}`) ?? context.logger,
+					...(portOptions.onMessage === undefined
+						? {}
+						: {
+								onMessage: (message) => {
+									portOptions.onMessage?.(message);
+								},
+							}),
+					processManager: runtime.processManager,
+					profile,
+					toolsRootDir: runtime.toolsRootDir,
+				}),
+			logger: context.logger.child?.(`acp.${profile.id}`) ?? context.logger,
+			processManager: runtime.processManager,
+			profile,
+			videoJobs: runtime.videoJobs,
+		});
+		const unregister = context.models.registerProvider(provider);
 		runtime.providers.set(profile.providerId, unregister);
+		runtime.workspaceSessionDisposers.set(profile.providerId, () =>
+			provider.disposeAllWorkspaceSessions(),
+		);
 	}
 	return profiles;
 }
@@ -633,6 +645,10 @@ export function createAcpPlugin(options: AcpPluginOptions = {}): TsukaimaPlugin 
 			runtimes.delete(context);
 			runtime.auth.dispose();
 			runtime.videoJobs.dispose();
+			await Promise.all(
+				[...runtime.workspaceSessionDisposers.values()].map((dispose) => dispose()),
+			);
+			runtime.workspaceSessionDisposers.clear();
 			for (const unregister of runtime.providers.values()) unregister();
 			runtime.providers.clear();
 			if (runtime.toolRegistered) {

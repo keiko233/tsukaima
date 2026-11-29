@@ -16,7 +16,7 @@ import {
 	type AcpSetModelParams,
 } from "./process-manager.ts";
 import type { AcpClientHandlers, AcpSessionUpdate } from "./protocol.ts";
-import { AcpVideoJobRegistry, createAcpModelProvider } from "./provider.ts";
+import { AcpVideoJobRegistry, createAcpModelProvider, resolveWorkspaceModel } from "./provider.ts";
 
 const silentLogger: PluginLogger = {
 	debug() {},
@@ -162,6 +162,7 @@ class FakeAcpClient implements AcpManagedClient {
 
 interface Harness {
 	readonly client: FakeAcpClient;
+	readonly manager: AcpProcessManager;
 	readonly provider: PluginModelProvider;
 	readonly root: string;
 }
@@ -193,7 +194,7 @@ async function createHarness(options: CreateHarnessOptions = {}): Promise<Harnes
 		processManager: manager,
 		profile,
 	});
-	return { client, provider, root };
+	return { client, manager, provider, root };
 }
 
 function promptText(prompt: readonly unknown[]): string {
@@ -308,6 +309,74 @@ describe("createAcpModelProvider", () => {
 		);
 	});
 
+	test("configures and synthesizes a capability-only default descriptor", async () => {
+		const harness = await createHarness({
+			profile: createProfile({
+				enabledModels: [],
+				models: [],
+				supportsCapabilityTool: true,
+			}),
+		});
+
+		expect(await harness.provider.isConfigured?.()).toBe(true);
+		const models = await harness.provider.listModels?.();
+		expect(models).toHaveLength(1);
+		expect(models?.[0]).toMatchObject({
+			id: "synthetic:default",
+			output: ["text"],
+		});
+		expect(models?.[0]?.capabilities).toEqual(expect.arrayContaining(["basic-chat", "tool-use"]));
+
+		const capabilityOnly = await createHarness({
+			profile: createProfile({
+				enableAsModelProvider: false,
+				enabledModels: [],
+				models: [],
+				supportsCapabilityTool: true,
+			}),
+		});
+		const capabilityModels = await capabilityOnly.provider.listModels?.();
+		expect(capabilityModels?.[0]?.capabilities).not.toContain("basic-chat");
+		expect(capabilityModels?.[0]?.capabilities).not.toContain("tool-use");
+	});
+
+	test("resolves enabled, media, default, and unknown workspace models", () => {
+		const profile = createProfile();
+		expect(resolveWorkspaceModel(profile, "chat-model")).toEqual({
+			modelId: "chat-model",
+			sessionModelId: "chat-model",
+		});
+		expect(resolveWorkspaceModel(profile, undefined)).toEqual({
+			modelId: "chat-model",
+			sessionModelId: "chat-model",
+		});
+		expect(() => resolveWorkspaceModel(profile, "unknown-model")).toThrow(/not enabled/u);
+
+		const media = createProfile({
+			enabledModels: [],
+			models: [],
+			supportsImageGeneration: true,
+		});
+		expect(resolveWorkspaceModel(media, "synthetic-media")).toEqual({
+			modelId: "synthetic-media",
+		});
+
+		const mediaWithModel = createProfile({ supportsImageGeneration: true });
+		expect(resolveWorkspaceModel(mediaWithModel, "synthetic-media")).toEqual({
+			modelId: "synthetic-media",
+			sessionModelId: "chat-model",
+		});
+
+		const capability = createProfile({
+			enabledModels: [],
+			models: [],
+			supportsCapabilityTool: true,
+		});
+		expect(resolveWorkspaceModel(capability, "synthetic:default")).toEqual({
+			modelId: "synthetic:default",
+		});
+	});
+
 	test("reports an unconfigured disabled profile", async () => {
 		const harness = await createHarness({ profile: createProfile({ enabled: false }) });
 		expect(await harness.provider.isConfigured?.()).toBe(false);
@@ -356,6 +425,7 @@ describe("createAcpModelProvider", () => {
 		expect(harness.client.protocolHandlerSets).toBeGreaterThan(0);
 		expect(harness.client.protocolHandlerClears).toBeGreaterThan(0);
 		expect(harness.client.activeProtocolHandlerCount).toBe(0);
+		expect(harness.manager.snapshot().map((entry) => entry.capabilitiesKey)).toEqual([""]);
 		expect(writeError).toBeInstanceOf(Error);
 		expect((writeError as Error).message).toMatch(/read-only|not expose/i);
 	});
@@ -479,6 +549,7 @@ describe("createAcpModelProvider", () => {
 			modelId: "image-model",
 			providerId: "acp:synthetic",
 		});
+		expect(harness.manager.snapshot().map((entry) => entry.capabilitiesKey)).toEqual(["media"]);
 	});
 
 	test("runs a submitted video job to success", async () => {
