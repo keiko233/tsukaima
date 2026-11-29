@@ -62,6 +62,16 @@ export interface WorkspaceServiceOptions {
 	readonly policy: ConversationPolicyService;
 	readonly references: WorkspaceReferenceService;
 	readonly repositoryRoot: string;
+	/**
+	 * Optional workspace-aware model reference resolver. Falls back to `host.resolveModelRef`
+	 * when omitted; allows resolving non-chat providers such as pure-media ACP profiles.
+	 */
+	readonly resolveModelRef?: (
+		ref: WorkspaceModelSelection,
+	) =>
+		| Promise<{ readonly modelId: string; readonly providerId: string } | undefined>
+		| { readonly modelId: string; readonly providerId: string }
+		| undefined;
 	readonly todos: WorkspaceTodoService;
 }
 
@@ -76,9 +86,9 @@ export interface CreateWorkspaceInput {
 	readonly workspaceKind?: WorkspaceKind;
 }
 
-/** A workspace model may omit the provider; the active conversation provider is the default. */
+/** A workspace model may omit the provider (active default) or omit modelId when provider is given. */
 export interface WorkspaceModelSelection {
-	readonly modelId: string;
+	readonly modelId?: string;
 	readonly providerId?: string;
 }
 
@@ -153,6 +163,7 @@ export class WorkspaceService {
 	readonly #policy: ConversationPolicyService;
 	readonly #references: WorkspaceReferenceService;
 	readonly #repositoryRoot: string;
+	readonly #resolveModelRef: WorkspaceServiceOptions["resolveModelRef"];
 	readonly #todos: WorkspaceTodoService;
 	readonly #starting = new Map<string, Promise<string>>();
 
@@ -170,6 +181,7 @@ export class WorkspaceService {
 		this.#policy = options.policy;
 		this.#references = options.references;
 		this.#repositoryRoot = options.repositoryRoot;
+		this.#resolveModelRef = options.resolveModelRef;
 		this.#todos = options.todos;
 	}
 
@@ -206,10 +218,22 @@ export class WorkspaceService {
 			workspaceKind === "sandbox"
 				? join(this.#dataDir, "sandbox-workspaces", randomUUID())
 				: undefined;
-		const model = input.model === undefined ? undefined : host.resolveModelRef(input.model);
+		const model =
+			input.model === undefined
+				? undefined
+				: this.#resolveModelRef !== undefined
+					? await this.#resolveModelRef(input.model)
+					: input.model.modelId !== undefined
+						? host.resolveModelRef({
+								modelId: input.model.modelId,
+								...(input.model.providerId === undefined
+									? {}
+									: { providerId: input.model.providerId }),
+							})
+						: undefined;
 		if (input.model !== undefined && model === undefined) {
 			throw new Error(
-				`Model ${input.model.modelId} is not available${
+				`Model ${input.model.modelId ?? "(default)"} is not available${
 					input.model.providerId === undefined ? "" : ` on provider ${input.model.providerId}`
 				}`,
 			);

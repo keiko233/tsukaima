@@ -78,7 +78,9 @@ export interface ExtractAcpArtifactsInput {
 	readonly artifactDir: string;
 	readonly updates: readonly AcpArtifactUpdateInput[];
 	readonly assistantText?: string;
+	readonly excludedDirectories?: readonly string[];
 	readonly maxBytesPerFile?: number;
+	readonly scanMode?: "none" | "recursive" | "workspace-sandbox";
 }
 
 export interface DetectedAcpMedia {
@@ -90,6 +92,11 @@ export interface DetectedAcpMedia {
 interface ArtifactRoot {
 	readonly dir: string;
 	readonly realPath: string;
+}
+
+interface ArtifactScanOptions {
+	readonly excludedDirectories: readonly string[];
+	readonly scanMode: "none" | "recursive" | "workspace-sandbox";
 }
 
 const EXTENSION_MEDIA: Readonly<Record<string, DetectedAcpMedia>> = {
@@ -162,12 +169,27 @@ export async function extractAcpArtifacts(
 	const maxBytes = input.maxBytesPerFile ?? DEFAULT_MAX_BYTES_PER_FILE;
 	const collector = new ArtifactCollector(maxBytes);
 	const root = await resolveArtifactRoot(input.artifactDir);
-	if (root !== undefined) {
-		await scanArtifactDirectory(root.realPath, root.realPath, collector, maxBytes, new Set());
+	const scanOptions: ArtifactScanOptions = {
+		excludedDirectories: await resolveExcludedDirectories(
+			input.artifactDir,
+			input.excludedDirectories,
+		),
+		scanMode: input.scanMode ?? "recursive",
+	};
+	if (root !== undefined && scanOptions.scanMode !== "none") {
+		await scanArtifactDirectory(
+			root.realPath,
+			root.realPath,
+			collector,
+			maxBytes,
+			new Set(),
+			scanOptions,
+			true,
+		);
 	}
-	await collectArtifactUpdates(input.updates, root, collector, maxBytes);
+	await collectArtifactUpdates(input.updates, root, collector, maxBytes, scanOptions);
 	if (input.assistantText !== undefined && root !== undefined) {
-		await collectAssistantTextPaths(input.assistantText, root, collector, maxBytes);
+		await collectAssistantTextPaths(input.assistantText, root, collector, maxBytes, scanOptions);
 	}
 	return collector.result();
 }
@@ -218,12 +240,37 @@ async function resolveArtifactRoot(artifactDir: string): Promise<ArtifactRoot | 
 	}
 }
 
+async function resolveExcludedDirectories(
+	artifactDir: string,
+	directories: readonly string[] | undefined,
+): Promise<readonly string[]> {
+	const excluded = new Set<string>();
+	for (const directory of directories ?? []) {
+		const absolute = resolve(artifactDir, directory);
+		excluded.add(absolute);
+		try {
+			excluded.add(await realpath(absolute));
+		} catch {
+			// A missing excluded directory cannot contain collected artifacts yet.
+		}
+	}
+	return [...excluded];
+}
+
+function isExcludedPath(candidate: string, excluded: readonly string[]): boolean {
+	return excluded.some(
+		(directory) => candidate === directory || isStrictlyInside(directory, candidate),
+	);
+}
+
 async function scanArtifactDirectory(
 	dir: string,
 	rootRealPath: string,
 	collector: ArtifactCollector,
 	maxBytes: number,
 	visited: Set<string>,
+	options: ArtifactScanOptions,
+	rootScan: boolean,
 ): Promise<void> {
 	let realDir: string;
 	try {
@@ -232,6 +279,7 @@ async function scanArtifactDirectory(
 		return;
 	}
 	if (realDir !== rootRealPath && !isStrictlyInside(rootRealPath, realDir)) return;
+	if (isExcludedPath(realDir, options.excludedDirectories)) return;
 	if (visited.has(realDir)) return;
 	visited.add(realDir);
 
@@ -254,6 +302,7 @@ async function scanArtifactDirectory(
 				continue;
 			}
 			if (!isStrictlyInside(rootRealPath, target)) continue;
+			if (isExcludedPath(target, options.excludedDirectories)) continue;
 			let targetInfo;
 			try {
 				targetInfo = await stat(target);
@@ -261,18 +310,40 @@ async function scanArtifactDirectory(
 				continue;
 			}
 			if (targetInfo.isDirectory()) {
-				await scanArtifactDirectory(target, rootRealPath, collector, maxBytes, visited);
+				if (options.scanMode === "workspace-sandbox" && rootScan && entry.name !== "output") {
+					continue;
+				}
+				await scanArtifactDirectory(
+					target,
+					rootRealPath,
+					collector,
+					maxBytes,
+					visited,
+					options,
+					false,
+				);
 			} else if (targetInfo.isFile()) {
-				await collectFile(target, entry.name, collector, maxBytes, rootRealPath);
+				await collectFile(target, entry.name, collector, maxBytes, rootRealPath, options);
 			}
 			continue;
 		}
 		if (entry.isDirectory()) {
-			await scanArtifactDirectory(fullPath, rootRealPath, collector, maxBytes, visited);
+			if (options.scanMode === "workspace-sandbox" && rootScan && entry.name !== "output") {
+				continue;
+			}
+			await scanArtifactDirectory(
+				fullPath,
+				rootRealPath,
+				collector,
+				maxBytes,
+				visited,
+				options,
+				false,
+			);
 			continue;
 		}
 		if (entry.isFile()) {
-			await collectFile(fullPath, entry.name, collector, maxBytes, rootRealPath);
+			await collectFile(fullPath, entry.name, collector, maxBytes, rootRealPath, options);
 		}
 	}
 }
@@ -283,6 +354,7 @@ async function collectFile(
 	collector: ArtifactCollector,
 	maxBytes: number,
 	rootRealPath: string,
+	options: ArtifactScanOptions,
 ): Promise<void> {
 	let target: string;
 	try {
@@ -291,6 +363,7 @@ async function collectFile(
 		return;
 	}
 	if (!isStrictlyInside(rootRealPath, target)) return;
+	if (isExcludedPath(target, options.excludedDirectories)) return;
 	let info;
 	try {
 		info = await stat(target);
@@ -314,6 +387,7 @@ async function collectArtifactUpdates(
 	root: ArtifactRoot | undefined,
 	collector: ArtifactCollector,
 	maxBytes: number,
+	options: ArtifactScanOptions,
 ): Promise<void> {
 	for (const update of updates) {
 		if (update.type === "image" || update.type === "audio") {
@@ -326,7 +400,7 @@ async function collectArtifactUpdates(
 			continue;
 		}
 		if (update.type === "resource") {
-			await collectResourceUpdate(update, root, collector, maxBytes);
+			await collectResourceUpdate(update, root, collector, maxBytes, options);
 			continue;
 		}
 		if (update.type === "resource_link") {
@@ -339,12 +413,13 @@ async function collectArtifactUpdates(
 				update.name === undefined ? undefined : basename(update.name),
 				collector,
 				maxBytes,
+				options,
 			);
 			continue;
 		}
 		if (update.type === "tool_call" || update.type === "tool_call_update") {
 			if (update.content !== undefined) {
-				await collectArtifactUpdates(update.content, root, collector, maxBytes);
+				await collectArtifactUpdates(update.content, root, collector, maxBytes, options);
 			}
 		}
 	}
@@ -355,6 +430,7 @@ async function collectResourceUpdate(
 	root: ArtifactRoot | undefined,
 	collector: ArtifactCollector,
 	maxBytes: number,
+	options: ArtifactScanOptions,
 ): Promise<void> {
 	const uriPath =
 		update.resource.uri === undefined ? undefined : filePathFromUri(update.resource.uri);
@@ -371,7 +447,7 @@ async function collectResourceUpdate(
 		}
 	}
 	if (root === undefined || uriPath === undefined) return;
-	await collectContainedFile(uriPath, root, inferredName, collector, maxBytes);
+	await collectContainedFile(uriPath, root, inferredName, collector, maxBytes, options);
 }
 
 async function collectAssistantTextPaths(
@@ -379,6 +455,7 @@ async function collectAssistantTextPaths(
 	root: ArtifactRoot,
 	collector: ArtifactCollector,
 	maxBytes: number,
+	options: ArtifactScanOptions,
 ): Promise<void> {
 	const pattern = new RegExp(MEDIA_PATH_SOURCE, "giu");
 	const seen = new Set<string>();
@@ -388,7 +465,7 @@ async function collectAssistantTextPaths(
 		seen.add(token);
 		const mentionedPath = mentionPath(token);
 		if (mentionedPath === undefined) continue;
-		await collectContainedFile(mentionedPath, root, undefined, collector, maxBytes);
+		await collectContainedFile(mentionedPath, root, undefined, collector, maxBytes, options);
 	}
 }
 
@@ -398,6 +475,7 @@ async function collectContainedFile(
 	fileNameHint: string | undefined,
 	collector: ArtifactCollector,
 	maxBytes: number,
+	options: ArtifactScanOptions,
 ): Promise<void> {
 	const absolute = isAbsolute(candidatePath) ? candidatePath : resolve(root.dir, candidatePath);
 	let target: string;
@@ -407,7 +485,15 @@ async function collectContainedFile(
 		return;
 	}
 	if (!isStrictlyInside(root.realPath, target)) return;
-	await collectFile(target, fileNameHint ?? basename(target), collector, maxBytes, root.realPath);
+	if (isExcludedPath(target, options.excludedDirectories)) return;
+	await collectFile(
+		target,
+		fileNameHint ?? basename(target),
+		collector,
+		maxBytes,
+		root.realPath,
+		options,
+	);
 }
 
 function mentionPath(token: string): string | undefined {

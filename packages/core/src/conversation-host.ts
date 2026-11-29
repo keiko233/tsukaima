@@ -434,6 +434,14 @@ export interface DurableConversationHostOptions {
 	readonly logger?: CoreLogger;
 	readonly model?: ModelPort;
 	/**
+	 * Optional fallback resolver for provider-scoped model references that are intentionally omitted
+	 * from the chat composite `ModelPort` (for example pure-media or capability-only ACP profiles).
+	 */
+	readonly resolveFallbackModelRef?: (ref: {
+		readonly modelId: string;
+		readonly providerId?: string;
+	}) => { readonly modelId: string; readonly providerId: string } | undefined;
+	/**
 	 * Fast classifier used when new messages arrive while a run is still working. Without it,
 	 * busy handling stays transport-level (`steer`/`follow-up`) and never aborts a run.
 	 */
@@ -1046,14 +1054,17 @@ export class PiDurableConversationHost {
 		return { modelId: this.model.modelId, providerId: this.model.providerId };
 	}
 
-	/** Resolve a provider-scoped model against the active port, or `undefined` when unavailable. */
+	/** Resolve a provider-scoped model against the active port, or fallback resolver when unavailable. */
 	resolveModelRef(ref: {
 		readonly modelId: string;
 		readonly providerId?: string;
 	}): { readonly modelId: string; readonly providerId: string } | undefined {
 		const providerId = ref.providerId ?? this.model.providerId;
 		const model = this.model.models.getModel(providerId, ref.modelId);
-		return model === undefined ? undefined : { modelId: model.id, providerId: model.provider };
+		if (model !== undefined) {
+			return { modelId: model.id, providerId: model.provider };
+		}
+		return this.options.resolveFallbackModelRef?.(ref);
 	}
 
 	async createConversation(): Promise<string> {

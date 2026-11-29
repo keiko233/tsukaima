@@ -41,7 +41,18 @@ export function createStdioAcpConnector(
 			},
 			close: () => client.close(),
 			initialize: async (params) => {
-				const result = await client.initialize(params.clientInfo, { timeoutMs: requestTimeoutMs });
+				const result = await client.initialize(
+					{
+						...(params.clientCapabilities === undefined
+							? {}
+							: { clientCapabilities: params.clientCapabilities }),
+						...(params.clientInfo === undefined ? {} : { clientInfo: params.clientInfo }),
+						...(params.protocolVersion === undefined
+							? {}
+							: { protocolVersion: params.protocolVersion }),
+					},
+					{ timeoutMs: requestTimeoutMs },
+				);
 				options.onInitialized?.(client, result);
 				return result;
 			},

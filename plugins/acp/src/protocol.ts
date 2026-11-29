@@ -337,6 +337,14 @@ export interface AcpClientHandlers {
 	readonly onTerminal?: (request: AcpTerminalRequest) => unknown | Promise<unknown>;
 }
 
+export interface AcpClientCapabilities {
+	readonly fs?: {
+		readonly readTextFile?: boolean;
+		readonly writeTextFile?: boolean;
+	};
+	readonly terminal?: boolean;
+}
+
 export interface AcpClientOptions {
 	readonly handlers?: AcpClientHandlers;
 	readonly requestTimeoutMs?: number;
@@ -364,6 +372,17 @@ export type AcpStdioOptions = AcpClientOptions &
 export interface AcpRequestOptions {
 	readonly signal?: AbortSignal;
 	readonly timeoutMs?: number;
+}
+
+export interface AcpInitializeOptions extends AcpRequestOptions {
+	readonly clientCapabilities?: AcpClientCapabilities;
+	readonly protocolVersion?: number;
+}
+
+export interface AcpInitializeParams {
+	readonly clientCapabilities?: AcpClientCapabilities;
+	readonly clientInfo?: AcpClientInfo;
+	readonly protocolVersion?: number;
 }
 
 export class AcpRpcError extends Error {
@@ -535,19 +554,29 @@ export class AcpClient {
 	}
 
 	async initialize(
-		clientInfo?: AcpClientInfo,
-		options: AcpRequestOptions = {},
+		clientInfoOrParams?: AcpClientInfo | AcpInitializeParams,
+		options: AcpInitializeOptions = {},
 	): Promise<AcpInitializeResult> {
+		const initializeParams = normalizeInitializeParams(
+			clientInfoOrParams,
+			options,
+			this.#protocolVersion,
+		);
+		const requestedCapabilities = initializeParams.clientCapabilities ?? options.clientCapabilities;
 		const params = {
-			protocolVersion: this.#protocolVersion,
+			protocolVersion: initializeParams.protocolVersion,
 			clientCapabilities: {
 				fs: {
-					readTextFile: this.#handlers.onFsRead !== undefined,
-					writeTextFile: this.#handlers.onFsWrite !== undefined,
+					readTextFile:
+						requestedCapabilities?.fs?.readTextFile ?? this.#handlers.onFsRead !== undefined,
+					writeTextFile:
+						requestedCapabilities?.fs?.writeTextFile ?? this.#handlers.onFsWrite !== undefined,
 				},
-				terminal: this.#handlers.onTerminal !== undefined,
+				terminal: requestedCapabilities?.terminal ?? this.#handlers.onTerminal !== undefined,
 			},
-			...(clientInfo === undefined ? {} : { clientInfo }),
+			...(initializeParams.clientInfo === undefined
+				? {}
+				: { clientInfo: initializeParams.clientInfo }),
 		};
 		const result = await this.#request<unknown>("initialize", params, toInternalOptions(options));
 		if (!isRecord(result) || typeof result.protocolVersion !== "number") {
@@ -1074,6 +1103,29 @@ function toInternalOptions(options: AcpRequestOptions): InternalRequestOptions {
 		...(options.signal === undefined ? {} : { signal: options.signal }),
 		...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
 	};
+}
+
+function normalizeInitializeParams(
+	input: AcpClientInfo | AcpInitializeParams | undefined,
+	options: AcpInitializeOptions,
+	defaultProtocolVersion: number,
+): Required<Pick<AcpInitializeParams, "protocolVersion">> & AcpInitializeParams {
+	const envelope = input !== undefined && isInitializeEnvelope(input) ? input : undefined;
+	const clientInfo =
+		envelope === undefined ? (input as AcpClientInfo | undefined) : envelope.clientInfo;
+	return {
+		...(envelope?.clientCapabilities === undefined
+			? {}
+			: { clientCapabilities: envelope.clientCapabilities }),
+		...(clientInfo === undefined ? {} : { clientInfo }),
+		protocolVersion: envelope?.protocolVersion ?? options.protocolVersion ?? defaultProtocolVersion,
+	};
+}
+
+function isInitializeEnvelope(
+	value: AcpClientInfo | AcpInitializeParams,
+): value is AcpInitializeParams {
+	return isRecord(value) && !("name" in value);
 }
 
 function cancelledPermission(): AcpPermissionResponse {

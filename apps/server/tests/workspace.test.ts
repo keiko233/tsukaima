@@ -174,6 +174,50 @@ describe("workspace sessions", () => {
 				model: { modelId: "missing-model", providerId: "fake" },
 			}),
 		).rejects.toThrow("is not available");
+
+		// Pure-media ACP profile (no enabled chat models, supportsImageGeneration=true)
+		await lifecycle.updatePluginConfig("acp", {
+			profiles: [
+				{
+					args: [],
+					command: "synthetic-acp",
+					enableAsModelProvider: false,
+					enabled: true,
+					id: "media-only",
+					models: [],
+					preset: "custom",
+					supportsImageGeneration: true,
+				},
+			],
+		});
+		expect(
+			lifecycle.conversationHost?.resolveModelRef({
+				modelId: "media-only-media",
+				providerId: "acp:media-only",
+			}),
+		).toEqual({
+			modelId: "media-only-media",
+			providerId: "acp:media-only",
+		});
+		// Pure-media ACP profile stays out of the default chat composite ModelPort
+		expect(lifecycle.conversationHost?.defaultModelRef.providerId).toBe("fake");
+		const mediaWorkspace = await lifecycle.workspace.create({
+			model: { providerId: "acp:media-only" },
+			workspaceKind: "sandbox",
+		});
+		const mediaPolicy = await lifecycle.conversationPolicy.effectivePolicy(
+			mediaWorkspace.sessionId,
+		);
+		expect(mediaPolicy.model).toEqual({
+			modelId: "media-only-media",
+			providerId: "acp:media-only",
+		});
+		await expect(
+			lifecycle.workspace.create({
+				model: { modelId: "unknown-media-model", providerId: "acp:media-only" },
+				workspaceKind: "sandbox",
+			}),
+		).rejects.toThrow("is not available");
 		await lifecycle.stop();
 	});
 

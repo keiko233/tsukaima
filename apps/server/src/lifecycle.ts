@@ -674,6 +674,7 @@ export class TsukaimaLifecycle {
 					caller.senderPlatformId !== undefined
 				);
 			},
+			workspaceModelHints: async () => await this.renderWorkspaceModelHints(),
 		});
 		this.requestService = new RequestService({
 			audit: (entry) => this.writeAudit(entry),
@@ -841,6 +842,7 @@ export class TsukaimaLifecycle {
 			sandboxExecutor: async () => await sandboxWorkspaceProvider(),
 			gitIdentity: () => readGitIdentity(this.domainDatabase),
 			logger: this.runtimeLog,
+			media: this.media,
 			runs: () => this.conversationRuns,
 			onLiveRun: (sessionId, durableConversationId, snapshot) => {
 				this.hooks.emitDetached("agent.activity", {
@@ -873,6 +875,10 @@ export class TsukaimaLifecycle {
 				const port = await this.workspaceModelPort(ref.providerId);
 				return await createPiModelRuntime(port, ref);
 			},
+			resolveWorkspaceProvider: (providerId) =>
+				this.modelOverride?.providerId === providerId
+					? undefined
+					: this.pluginHost.modelProvider(providerId),
 			repositoryRoot: config.repositoryRoot,
 			runtimeRestart: this.restartCoordinator,
 			sessionDirRoot: join(config.dataDir, "workspace-sessions"),
@@ -993,6 +999,7 @@ export class TsukaimaLifecycle {
 			policy: this.conversationPolicy,
 			references: workspaceReferences,
 			repositoryRoot: config.repositoryRoot,
+			resolveModelRef: async (ref) => await this.resolveWorkspaceModelRef(ref),
 			todos: this.workspaceTodos,
 		});
 		this.repository = new RepositoryService({
@@ -1795,18 +1802,42 @@ export class TsukaimaLifecycle {
 			}
 			return;
 		}
+		const outputFiles = event.outputFiles ?? [];
 		const lines = [
 			"[Workspace subagent finished]",
 			`workspaceSessionId: ${event.sessionId}`,
 			`taskId: ${event.taskId}`,
 			...(event.failure === undefined ? [] : [`error: ${event.failure}`]),
 			...(summary.length === 0 ? [] : [`summary:\n${summary}`]),
+			...(outputFiles.length === 0
+				? []
+				: [
+						"outputFiles:",
+						...outputFiles.map(
+							(output) =>
+								`- ${output.fileName} · mediaId=${output.mediaId} · ${output.mimeType} · ${output.sizeBytes} bytes`,
+						),
+					]),
 			`Use workspace_status({ sessionId: "${event.sessionId}" }) for proposals/details, and report the outcome to the user.`,
 		];
 		try {
 			await this.sessionMessaging.sendAgentMessage({
 				deliveryMode: "follow-up",
 				direction: "system",
+				...(outputFiles.length === 0
+					? {}
+					: {
+							parts: [
+								{ text: lines.join("\n"), type: "text" as const },
+								...outputFiles.map((output) => ({
+									fileName: output.fileName,
+									mediaId: output.mediaId,
+									mimeType: output.mimeType,
+									sizeBytes: output.sizeBytes,
+									type: "file" as const,
+								})),
+							],
+						}),
 				sessionId: parentSessionId,
 				source: "session-tool",
 				text: lines.join("\n"),
@@ -1907,6 +1938,88 @@ export class TsukaimaLifecycle {
 			constraints: task.constraints,
 			path,
 		};
+	}
+
+	private resolveSyncAcpModelRef(ref: {
+		readonly modelId: string;
+		readonly providerId?: string;
+	}): { readonly modelId: string; readonly providerId: string } | undefined {
+		if (ref.providerId === undefined || this.modelOverride?.providerId === ref.providerId) {
+			return undefined;
+		}
+		const provider = this.pluginHost.modelProvider(ref.providerId);
+		if (
+			provider === undefined ||
+			(!provider.id.startsWith("acp:") && provider.runWorkspaceTurn === undefined)
+		) {
+			return undefined;
+		}
+		const configured = provider.isConfigured?.();
+		if (configured === false || configured instanceof Promise) return undefined;
+		const models = provider.listModels?.();
+		if (!Array.isArray(models)) return undefined;
+		const matched = models.find((model) => model.id === ref.modelId);
+		return matched === undefined ? undefined : { modelId: matched.id, providerId: provider.id };
+	}
+
+	private async resolveWorkspaceModelRef(ref: {
+		readonly modelId?: string;
+		readonly providerId?: string;
+	}): Promise<{ readonly modelId: string; readonly providerId: string } | undefined> {
+		if (ref.modelId !== undefined) {
+			const hostMatch = this.conversationHost?.resolveModelRef({
+				modelId: ref.modelId,
+				...(ref.providerId === undefined ? {} : { providerId: ref.providerId }),
+			});
+			if (hostMatch !== undefined) return hostMatch;
+		}
+		const providerId =
+			ref.providerId ?? this.conversationHost?.defaultModelRef.providerId ?? this.activeProviderId;
+		if (providerId === undefined) return undefined;
+		if (this.modelOverride?.providerId === providerId) {
+			const targetId = ref.modelId ?? this.modelOverride.modelId;
+			const model = this.modelOverride.models.getModel(providerId, targetId);
+			return model === undefined ? undefined : { modelId: model.id, providerId: model.provider };
+		}
+		const provider = this.pluginHost.modelProvider(providerId);
+		if (provider === undefined) return undefined;
+		if ((await provider.isConfigured?.()) === false) return undefined;
+		const models = (await provider.listModels?.()) ?? [];
+		const targetModelId = ref.modelId ?? models[0]?.id;
+		if (targetModelId === undefined) return undefined;
+		if (!provider.id.startsWith("acp:") && provider.runWorkspaceTurn === undefined) {
+			return this.conversationHost?.resolveModelRef({ modelId: targetModelId, providerId });
+		}
+		const matched = models.find((model) => model.id === targetModelId);
+		return matched === undefined ? undefined : { modelId: matched.id, providerId: provider.id };
+	}
+
+	private async renderWorkspaceModelHints(): Promise<string | undefined> {
+		const entries: string[] = [];
+		for (const provider of this.pluginHost.modelProviders()) {
+			if (!provider.id.startsWith("acp:") && provider.runWorkspaceTurn === undefined) continue;
+			try {
+				if ((await provider.isConfigured?.()) === false) continue;
+				const models = (await provider.listModels?.()) ?? [];
+				if (models.length === 0) continue;
+				for (const model of models) {
+					const caps = model.capabilities.slice(0, 6).join(", ");
+					entries.push(
+						`- modelProvider="${provider.id}", model="${model.id}"${caps.length > 0 ? ` (${caps})` : ""}`,
+					);
+					if (entries.length >= 8) break;
+				}
+			} catch {
+				// Ignore transient provider listing errors while rendering turn context.
+			}
+			if (entries.length >= 8) break;
+		}
+		if (entries.length === 0) return undefined;
+		const text = [
+			"External workspace/sandbox executors available (pass modelProvider and optional model to workspace_spawn or sandbox_spawn when delegating tasks such as image generation or external coding agents):",
+			...entries,
+		].join("\n");
+		return text.length <= 1_000 ? text : text.slice(0, 1_000);
 	}
 
 	private async workspaceModelPort(providerId: string): Promise<ModelPort> {
@@ -2233,6 +2346,7 @@ export class TsukaimaLifecycle {
 			fastLaneInterjector: (input) => this.runFastLaneInterject(input),
 			logger: this.logger.child("tsukaima::core::host"),
 			model,
+			resolveFallbackModelRef: (ref) => this.resolveSyncAcpModelRef(ref),
 			onActivityEvent: (event) => this.forwardActivityEvent(event),
 			onFastLaneReply: async (reply) => {
 				await this.replyDispatcher.handleFastLaneReply(reply);

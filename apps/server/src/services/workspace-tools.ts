@@ -291,9 +291,14 @@ export function createWorkspaceToolsExtension(options: WorkspaceToolsOptions): D
 					type: "string",
 				},
 				goal: { description: "Concrete engineering goal and acceptance criteria.", type: "string" },
-				model: { description: "Model id from the active provider's catalog.", type: "string" },
+				model: {
+					description:
+						"Optional model id from the chosen provider's catalog (defaults to that provider's default model).",
+					type: "string",
+				},
 				modelProvider: {
-					description: "Provider id; must be the active provider. Defaults to it.",
+					description:
+						"Optional provider id (e.g. active provider or an ACP provider like 'acp:codex' / 'acp:antigravity'). Defaults to the active provider.",
 					type: "string",
 				},
 			},
@@ -309,19 +314,19 @@ export function createWorkspaceToolsExtension(options: WorkspaceToolsOptions): D
 				async (auth) => {
 					const sourceSessionId = await resolveCurrentSession(String(api.conversationId));
 					const isImCaller = auth?.chatKind === "private" || auth?.chatKind === "group";
+					const modelId = stringValue(input, "model");
+					const modelProvider = stringValue(input, "modelProvider");
 					const result = await options.workspace.spawnFromSession(sourceSessionId, {
 						...(stringValue(input, "baseRef") === undefined
 							? {}
 							: { baseRef: stringValue(input, "baseRef")! }),
 						goal: stringValue(input, "goal", true)!,
-						...(stringValue(input, "model") === undefined
+						...(modelId === undefined && modelProvider === undefined
 							? {}
 							: {
 									model: {
-										modelId: stringValue(input, "model")!,
-										...(stringValue(input, "modelProvider") === undefined
-											? {}
-											: { providerId: stringValue(input, "modelProvider")! }),
+										...(modelId === undefined ? {} : { modelId }),
+										...(modelProvider === undefined ? {} : { providerId: modelProvider }),
 									},
 								}),
 						...(isImCaller && auth?.callerId !== undefined
@@ -454,9 +459,14 @@ export function createWorkspaceToolsExtension(options: WorkspaceToolsOptions): D
 					items: { type: "string" },
 					type: "array",
 				},
-				model: { description: "Model id from the active provider's catalog.", type: "string" },
+				model: {
+					description:
+						"Optional model id from the chosen provider's catalog (defaults to that provider's default model).",
+					type: "string",
+				},
 				modelProvider: {
-					description: "Provider id; must be the active provider. Defaults to it.",
+					description:
+						"Optional provider id (e.g. active provider or an ACP provider like 'acp:codex' / 'acp:antigravity'). Defaults to the active provider.",
 					type: "string",
 				},
 			},
@@ -477,17 +487,17 @@ export function createWorkspaceToolsExtension(options: WorkspaceToolsOptions): D
 					const fileNames = Array.isArray(input.fileNames)
 						? input.fileNames.filter((value): value is string => typeof value === "string")
 						: [];
+					const modelId = stringValue(input, "model");
+					const modelProvider = stringValue(input, "modelProvider");
 					const result = await options.workspace.spawnFromSession(sourceSessionId, {
 						autoStageRecentFiles: mediaIds.length === 0 && fileNames.length === 0,
 						...(fileNames.length === 0 ? {} : { fileNames }),
-						...(stringValue(input, "model") === undefined
+						...(modelId === undefined && modelProvider === undefined
 							? {}
 							: {
 									model: {
-										modelId: stringValue(input, "model")!,
-										...(stringValue(input, "modelProvider") === undefined
-											? {}
-											: { providerId: stringValue(input, "modelProvider")! }),
+										...(modelId === undefined ? {} : { modelId }),
+										...(modelProvider === undefined ? {} : { providerId: modelProvider }),
 									},
 								}),
 						goal: stringValue(input, "goal", true)!,

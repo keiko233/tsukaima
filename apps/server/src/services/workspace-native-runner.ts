@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, asc } from "drizzle-orm";
 import {
 	createPiWorkspaceRunner,
 	type PiWorkspaceNativeToolName,
@@ -19,7 +19,7 @@ import {
 	workspaceSessions,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
-import type { AuditEntry } from "@tsukaima/sdk";
+import type { AuditEntry, PluginModelProvider } from "@tsukaima/sdk";
 import {
 	defineTool,
 	ModelRuntime,
@@ -32,9 +32,14 @@ import { Type } from "typebox";
 import type { Logger } from "../logging.ts";
 import { record as recordOf } from "../records.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
+import type { MediaService } from "./media-service.ts";
 import type { WorkspaceReferenceService } from "./workspace-references.ts";
 import type { WorkspaceTodoService } from "./workspace-todos.ts";
 import type { GitIdentity } from "./git-identity.ts";
+import {
+	createWorkspaceProviderSession,
+	type WorkspaceProviderOutputFile,
+} from "./workspace-provider-session.ts";
 import {
 	RUNTIME_RESTART_DEFAULT_DELAY_SECONDS,
 	RUNTIME_RESTART_MAX_DELAY_SECONDS,
@@ -151,6 +156,7 @@ export interface WorkspaceRunFinishedEvent {
 	readonly aborted: boolean;
 	readonly assistantText: string;
 	readonly failure?: string;
+	readonly outputFiles?: readonly WorkspaceProviderOutputFile[];
 	readonly sessionId: string;
 	readonly taskId: string;
 	readonly workspaceKind: "coding" | "sandbox";
@@ -174,6 +180,7 @@ export interface WorkspaceNativeRunnerOptions {
 	readonly sandboxExecutor: () => Promise<SandboxExecutor>;
 	readonly gitIdentity: () => Promise<GitIdentity> | GitIdentity;
 	readonly logger: Logger;
+	readonly media?: MediaService;
 	readonly onLiveRun: (
 		sessionId: string,
 		durableConversationId: string,
@@ -188,6 +195,11 @@ export interface WorkspaceNativeRunnerOptions {
 		readonly modelId: string;
 		readonly providerId: string;
 	}) => Promise<{ readonly model: Model<Api>; readonly runtime: ModelRuntime }>;
+	/**
+	 * Optional lookup for providers that implement `runWorkspaceTurn` natively (e.g. ACP CLIs)
+	 * instead of running inside `PiWorkspaceRunner`.
+	 */
+	readonly resolveWorkspaceProvider?: (providerId: string) => PluginModelProvider | undefined;
 	readonly repositoryRoot: string;
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
 	/** Durable restart coordinator exposed to governed workspace turns. */
@@ -282,10 +294,17 @@ interface NativeSession {
 }
 
 interface NativeSessionHandle {
-	readonly runner: PiWorkspaceRunner;
 	readonly abort: () => Promise<void>;
-	readonly run: (text: string) => Promise<PiWorkspaceRunResult>;
+	readonly dispose: () => Promise<void>;
+	readonly runner?: PiWorkspaceRunner;
+	readonly run: (
+		text: string,
+		options?: { readonly messageId?: string },
+	) => Promise<
+		PiWorkspaceRunResult & { readonly outputFiles?: readonly WorkspaceProviderOutputFile[] }
+	>;
 	readonly subscribe: (listener: (event: AgentSessionEvent) => void) => () => void;
+	readonly supportsInlineSteer: boolean;
 	isStreaming: () => boolean;
 	queue: (text: string, behavior: "followUp" | "steer") => Promise<void>;
 }
@@ -435,10 +454,12 @@ export class WorkspaceNativeRunner {
 			const prompt = this.#composePrompt(input.text, input.context);
 			if (native.activeRun !== undefined) {
 				if (native.session.isStreaming()) {
-					if (input.deliveryMode === "follow-up") {
-						// A follow-up waits for the current turn to settle, then runs as its own run
-						// anchored after its user message. Queueing it into the active native turn
-						// would mix both turns into one segment.
+					if (
+						input.deliveryMode === "follow-up" ||
+						(input.deliveryMode === "steer" && !native.session.supportsInlineSteer)
+					) {
+						// A follow-up (or steer on a turn-based provider executor) waits for the current
+						// turn to settle, then runs as its own run anchored after its user message.
 						const previous = native.activeRun;
 						const followUp = (async () => {
 							await previous.catch(() => undefined);
@@ -562,7 +583,7 @@ export class WorkspaceNativeRunner {
 			sessions.map(async (native) => {
 				await native.session.abort().catch(() => undefined);
 				await native.activeRun?.catch(() => undefined);
-				await native.session.runner.dispose().catch(() => undefined);
+				await native.session.dispose().catch(() => undefined);
 				await rm(native.agentDir, { force: true, recursive: true }).catch(() => undefined);
 			}),
 		);
@@ -630,15 +651,111 @@ export class WorkspaceNativeRunner {
 		if (existing !== undefined) {
 			await existing.session.abort().catch(() => undefined);
 			await existing.activeRun?.catch(() => undefined);
-			await existing.session.runner.dispose().catch(() => undefined);
+			await existing.session.dispose().catch(() => undefined);
 			this.#sessions.delete(context.sessionId);
 		}
-		const { model, runtime } = await this.#resolveModel(agentSettings);
 		const agentDir = join(this.#options.agentDirRoot, context.sessionId);
 		const sessionDir = join(this.#options.sessionDirRoot, context.sessionId);
 		await mkdir(agentDir, { recursive: true });
 		await mkdir(sessionDir, { recursive: true });
 		const sessionFile = join(sessionDir, "session.jsonl");
+		const provider =
+			agentSettings.model?.providerId === undefined
+				? undefined
+				: this.#options.resolveWorkspaceProvider?.(agentSettings.model.providerId);
+		if (
+			provider?.runWorkspaceTurn !== undefined &&
+			agentSettings.model !== undefined &&
+			agentSettings.model !== null
+		) {
+			const systemPrompt =
+				context.workspaceKind === "sandbox"
+					? this.#options.sandboxPrompt(context)
+					: await this.#options.taskPrompt({
+							baseRef: context.baseRef,
+							goal: context.goal,
+							repositoryRoot: context.repositoryRoot,
+							taskId: context.taskId,
+						});
+			const worktreeTask =
+				context.workspaceKind === "sandbox"
+					? undefined
+					: await this.#options.ensureWorktree(context.taskId);
+			const providerSession = createWorkspaceProviderSession({
+				allowedCommands:
+					context.workspaceKind === "sandbox"
+						? [...SANDBOX_TASK_CONSTRAINTS.allowedCommands]
+						: worktreeTask!.constraints.allowedCommands,
+				...(worktreeTask?.analysisOnly !== undefined
+					? { analysisOnly: worktreeTask.analysisOnly }
+					: {}),
+				cwd: context.worktreePath,
+				...(context.workspaceKind === "sandbox"
+					? {
+							maxFileBytes: SANDBOX_TASK_CONSTRAINTS.maxFileBytes,
+							maxOutputBytes: SANDBOX_TASK_CONSTRAINTS.maxOutputBytes,
+							maxWriteBytes: SANDBOX_TASK_CONSTRAINTS.maxWriteBytes,
+							timeoutMs: SANDBOX_TASK_CONSTRAINTS.timeoutMs,
+						}
+					: {
+							...(worktreeTask?.constraints.maxOutputBytes === undefined
+								? {}
+								: { maxOutputBytes: worktreeTask.constraints.maxOutputBytes }),
+							...(worktreeTask?.constraints.timeoutMs === undefined
+								? {}
+								: { timeoutMs: worktreeTask.constraints.timeoutMs }),
+						}),
+				media: this.#options.media,
+				modelId: agentSettings.model.modelId,
+				pathAllowlist:
+					context.workspaceKind === "sandbox"
+						? [...SANDBOX_TASK_CONSTRAINTS.pathAllowlist]
+						: worktreeTask!.constraints.pathAllowlist,
+				provider,
+				sandboxExecutor: this.#options.sandboxExecutor,
+				sessionId: context.sessionId,
+				systemPrompt,
+				...(agentSettings.thinkingLevel === undefined || agentSettings.thinkingLevel === null
+					? {}
+					: { thinkingLevel: agentSettings.thinkingLevel }),
+				workspaceKind: context.workspaceKind,
+			});
+			const native: NativeSession = {
+				activeRun: undefined,
+				agentDir,
+				agentSettingsSignature: signature,
+				durableConversationId: context.durableConversationId,
+				session: {
+					abort: () => providerSession.abort(),
+					dispose: () => providerSession.dispose(),
+					isStreaming: () => providerSession.isStreaming(),
+					queue: async () => {
+						throw new Error(
+							"Inline steer is handled as a queued follow-up for workspace providers",
+						);
+					},
+					run: async (text, options) => {
+						const previousTranscript = await this.#recentTranscript(
+							context.sessionId,
+							options?.messageId,
+						);
+						return await providerSession.run(
+							text,
+							previousTranscript === undefined ? {} : { previousTranscript },
+						);
+					},
+					subscribe: (listener) => providerSession.subscribe(listener),
+					supportsInlineSteer: false,
+				},
+				sessionFile,
+				taskId: context.taskId,
+				workspaceKind: context.workspaceKind,
+				worktreePath: context.worktreePath,
+			};
+			this.#sessions.set(context.sessionId, native);
+			return native;
+		}
+		const { model, runtime } = await this.#resolveModel(agentSettings);
 		const runner =
 			context.workspaceKind === "sandbox"
 				? await createPiWorkspaceRunner({
@@ -709,6 +826,9 @@ export class WorkspaceNativeRunner {
 				abort: async () => {
 					await runner.abort();
 				},
+				dispose: async () => {
+					await runner.dispose();
+				},
 				isStreaming: () => runner.session.isStreaming,
 				queue: async (text, behavior) => {
 					await runner.session.prompt(text, { streamingBehavior: behavior });
@@ -716,6 +836,7 @@ export class WorkspaceNativeRunner {
 				run: async (text) => await runner.run(text),
 				runner,
 				subscribe: (listener) => runner.subscribe(listener),
+				supportsInlineSteer: true,
 			},
 			sessionFile,
 			taskId: context.taskId,
@@ -739,6 +860,34 @@ export class WorkspaceNativeRunner {
 	#composePrompt(text: string, context: string | undefined): string {
 		const attached = (context ?? "").trim();
 		return attached.length === 0 ? text : `${attached}\n\n${text}`;
+	}
+
+	async #recentTranscript(
+		sessionId: string,
+		excludeMessageId: string | undefined,
+	): Promise<string | undefined> {
+		const database = this.#options.database();
+		if (database === undefined) return undefined;
+		const rows = await database
+			.select({
+				contentText: messages.contentText,
+				direction: messages.direction,
+				id: messages.id,
+			})
+			.from(messages)
+			.where(eq(messages.conversationId, sessionId))
+			.orderBy(asc(messages.seq), asc(messages.occurredAt), asc(messages.id));
+		const lines: string[] = [];
+		for (const row of rows) {
+			if (excludeMessageId !== undefined && row.id === excludeMessageId) continue;
+			const text = (row.contentText ?? "").trim();
+			if (text.length === 0) continue;
+			const role = row.direction === "outbound" ? "assistant" : "user";
+			lines.push(`[${role}]\n${text}`);
+		}
+		if (lines.length === 0) return undefined;
+		const joined = lines.slice(-20).join("\n\n");
+		return joined.length <= 16_000 ? joined : joined.slice(-16_000);
 	}
 
 	/**
@@ -1117,11 +1266,13 @@ export class WorkspaceNativeRunner {
 		});
 		let assistantText = "";
 		let aborted = false;
+		let outputFiles: readonly WorkspaceProviderOutputFile[] | undefined;
 		const run = (async () => {
 			try {
-				const result = await native.session.run(prompt);
+				const result = await native.session.run(prompt, { messageId });
 				assistantText = result.assistantText;
 				aborted = result.aborted;
+				outputFiles = result.outputFiles;
 				if (result.aborted) state.failure = "aborted";
 				await this.#persistAnswer(native, context, state, result);
 			} catch (error) {
@@ -1145,6 +1296,7 @@ export class WorkspaceNativeRunner {
 						aborted,
 						assistantText,
 						...(state.failure === undefined ? {} : { failure: state.failure }),
+						...(outputFiles === undefined || outputFiles.length === 0 ? {} : { outputFiles }),
 						sessionId: context.sessionId,
 						taskId: context.taskId,
 						workspaceKind: context.workspaceKind,
@@ -1163,10 +1315,29 @@ export class WorkspaceNativeRunner {
 		native: NativeSession,
 		context: WorkspaceContext,
 		state: NativeRunState,
-		result: PiWorkspaceRunResult,
+		result: PiWorkspaceRunResult & {
+			readonly outputFiles?: readonly WorkspaceProviderOutputFile[];
+		},
 	): Promise<void> {
-		const text = result.assistantText.trim();
+		const rawText = result.assistantText.trim();
+		const outputFiles = result.outputFiles ?? [];
+		const text =
+			rawText.length > 0
+				? rawText
+				: outputFiles.length > 0
+					? outputFiles.map((file) => `[${file.fileName}]`).join(" ")
+					: "";
 		if (text.length === 0) return;
+		const parts: Record<string, unknown>[] = [{ text, type: "text" }];
+		for (const file of outputFiles) {
+			parts.push({
+				fileName: file.fileName,
+				mediaId: file.mediaId,
+				mimeType: file.mimeType,
+				sizeBytes: file.sizeBytes,
+				type: file.mimeType.startsWith("image/") ? "image" : "file",
+			});
+		}
 		const database = this.#db();
 		const entryId = `native-${randomUUID()}`;
 		const now = new Date().toISOString();
@@ -1191,7 +1362,7 @@ export class WorkspaceNativeRunner {
 				ingestedAt: now,
 				kind: "workspace",
 				occurredAt: now,
-				partsJson: JSON.stringify([{ text, type: "text" }]),
+				partsJson: JSON.stringify(parts),
 				...(anchor === undefined ? {} : { runId: anchor.runId, segmentIndex: anchor.segmentIndex }),
 				seq,
 				senderDisplayName: "Tsukaima",
