@@ -8,8 +8,9 @@ import type {
 } from "@tsukaima/sdk";
 import {
 	extractAcpArtifacts,
+	resolveAntigravitySessionBrainDirs,
+	toAcpArtifactUpdates,
 	type ExtractedAcpArtifact,
-	type AcpArtifactUpdateInput,
 } from "./artifacts.ts";
 import type { ResolvedAcpProfile } from "./config.ts";
 import {
@@ -221,6 +222,8 @@ export function createAcpWorkspaceExecutor(
 
 			const artifacts = await extractWorkspaceArtifacts(
 				request,
+				profile,
+				currentSession.sessionId,
 				state.updates,
 				state.assistantMessages.join(""),
 			);
@@ -1048,16 +1051,36 @@ function linkAbortSignal(signal: AbortSignal | undefined, target: AbortControlle
 
 async function extractWorkspaceArtifacts(
 	request: PluginWorkspaceTurnRequest,
+	profile: ResolvedAcpProfile,
+	sessionId: string,
 	updates: readonly AcpSessionUpdate[],
 	assistantText: string,
 ) {
+	const brainDirs =
+		request.workspaceKind === "sandbox"
+			? resolveAntigravitySessionBrainDirs({
+					args: profile.args,
+					env: profile.env,
+					preset: profile.preset,
+					sessionId,
+				})
+			: [];
 	return await extractAcpArtifacts({
 		artifactDir: request.cwd,
 		assistantText,
-		updates: toArtifactUpdates(updates),
+		updates: toAcpArtifactUpdates(updates, request.cwd),
 		...(request.workspaceKind === "sandbox"
 			? {
-					excludedDirectories: [join(resolve(request.cwd), "inputs")],
+					...(brainDirs.length === 0
+						? {}
+						: {
+								allowedExternalDirectories: brainDirs,
+								scanExternalDirectories: brainDirs,
+							}),
+					excludedDirectories: [
+						join(resolve(request.cwd), "inputs"),
+						...brainDirs.map((dir) => join(dir, ".system_generated")),
+					],
 					scanMode: "workspace-sandbox" as const,
 				}
 			: {
@@ -1072,51 +1095,6 @@ function toWorkspaceArtifact(artifact: ExtractedAcpArtifact): PluginWorkspaceArt
 		...(artifact.fileName === undefined ? {} : { fileName: artifact.fileName }),
 		mimeType: artifact.mimeType,
 	};
-}
-
-function toArtifactUpdates(
-	updates: readonly AcpSessionUpdate[],
-): readonly AcpArtifactUpdateInput[] {
-	const result: AcpArtifactUpdateInput[] = [];
-	for (const update of updates) {
-		const content = toArtifactContent(update.content);
-		if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
-			if (content.length > 0) {
-				result.push({
-					content,
-					type: update.sessionUpdate === "tool_call" ? "tool_call" : "tool_call_update",
-				});
-			}
-			continue;
-		}
-		result.push(...content);
-	}
-	return result;
-}
-
-function toArtifactContent(
-	content: AcpSessionUpdate["content"],
-): readonly AcpArtifactUpdateInput[] {
-	const result: AcpArtifactUpdateInput[] = [];
-	for (const block of contentBlocks(content)) {
-		if (block.type === "image" || block.type === "audio") {
-			result.push({ data: block.data, mimeType: block.mimeType, type: block.type });
-			continue;
-		}
-		if (block.type === "resource") {
-			result.push({ resource: block.resource, type: "resource" });
-			continue;
-		}
-		if (block.type === "resource_link") {
-			result.push({
-				...(block.name === undefined ? {} : { name: block.name }),
-				...(block.mimeType === undefined ? {} : { mimeType: block.mimeType }),
-				type: "resource_link",
-				uri: block.uri,
-			});
-		}
-	}
-	return result;
 }
 
 function errorMessage(error: unknown): string {

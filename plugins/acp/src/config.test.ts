@@ -18,6 +18,9 @@ describe("acp config and presets", () => {
 		expect(agy.args).toEqual(["acp", "--stdio"]);
 		expect(agy.supportsImageGeneration).toBe(true);
 		expect(agy.supportsVideoGeneration).toBe(true);
+		expect(agy.models[0]?.id).toBe("gemini-4-hydrogen-high");
+		expect(agy.models[0]?.defaultReasoningLevel).toBe("high");
+		expect(agy.models[0]?.enabled).toBe(true);
 
 		const codex = createPresetProfile("codex");
 		expect(codex.command).toBe("codex-acp");

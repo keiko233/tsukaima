@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_MAX_BYTES_PER_FILE = 50 * 1024 * 1024;
 
@@ -75,11 +76,13 @@ export interface ExtractedAcpArtifacts {
 }
 
 export interface ExtractAcpArtifactsInput {
+	readonly allowedExternalDirectories?: readonly string[];
 	readonly artifactDir: string;
 	readonly updates: readonly AcpArtifactUpdateInput[];
 	readonly assistantText?: string;
 	readonly excludedDirectories?: readonly string[];
 	readonly maxBytesPerFile?: number;
+	readonly scanExternalDirectories?: readonly string[];
 	readonly scanMode?: "none" | "recursive" | "workspace-sandbox";
 }
 
@@ -169,6 +172,13 @@ export async function extractAcpArtifacts(
 	const maxBytes = input.maxBytesPerFile ?? DEFAULT_MAX_BYTES_PER_FILE;
 	const collector = new ArtifactCollector(maxBytes);
 	const root = await resolveArtifactRoot(input.artifactDir);
+	const allowedExternalRoots = await resolveExternalRoots(input.allowedExternalDirectories);
+	const scanExternalRoots = await resolveExternalRoots(input.scanExternalDirectories);
+	const allowedRoots = [
+		...(root === undefined ? [] : [root]),
+		...allowedExternalRoots,
+		...scanExternalRoots,
+	];
 	const scanOptions: ArtifactScanOptions = {
 		excludedDirectories: await resolveExcludedDirectories(
 			input.artifactDir,
@@ -187,9 +197,27 @@ export async function extractAcpArtifacts(
 			true,
 		);
 	}
-	await collectArtifactUpdates(input.updates, root, collector, maxBytes, scanOptions);
-	if (input.assistantText !== undefined && root !== undefined) {
-		await collectAssistantTextPaths(input.assistantText, root, collector, maxBytes, scanOptions);
+	for (const externalRoot of scanExternalRoots) {
+		await scanArtifactDirectory(
+			externalRoot.realPath,
+			externalRoot.realPath,
+			collector,
+			maxBytes,
+			new Set(),
+			{ ...scanOptions, scanMode: "recursive" },
+			true,
+		);
+	}
+	await collectArtifactUpdates(input.updates, root, allowedRoots, collector, maxBytes, scanOptions);
+	if (input.assistantText !== undefined && allowedRoots.length > 0) {
+		await collectAssistantTextPaths(
+			input.assistantText,
+			root,
+			allowedRoots,
+			collector,
+			maxBytes,
+			scanOptions,
+		);
 	}
 	return collector.result();
 }
@@ -228,6 +256,20 @@ class ArtifactCollector {
 			videos: this.#videos,
 		};
 	}
+}
+
+async function resolveExternalRoots(
+	directories: readonly string[] | undefined,
+): Promise<readonly ArtifactRoot[]> {
+	const roots: ArtifactRoot[] = [];
+	const seen = new Set<string>();
+	for (const directory of directories ?? []) {
+		const resolved = await resolveArtifactRoot(directory);
+		if (resolved === undefined || seen.has(resolved.realPath)) continue;
+		seen.add(resolved.realPath);
+		roots.push(resolved);
+	}
+	return roots;
 }
 
 async function resolveArtifactRoot(artifactDir: string): Promise<ArtifactRoot | undefined> {
@@ -385,6 +427,7 @@ async function collectFile(
 async function collectArtifactUpdates(
 	updates: readonly AcpArtifactUpdateInput[],
 	root: ArtifactRoot | undefined,
+	allowedRoots: readonly ArtifactRoot[],
 	collector: ArtifactCollector,
 	maxBytes: number,
 	options: ArtifactScanOptions,
@@ -400,16 +443,17 @@ async function collectArtifactUpdates(
 			continue;
 		}
 		if (update.type === "resource") {
-			await collectResourceUpdate(update, root, collector, maxBytes, options);
+			await collectResourceUpdate(update, root, allowedRoots, collector, maxBytes, options);
 			continue;
 		}
 		if (update.type === "resource_link") {
-			if (root === undefined) continue;
+			if (allowedRoots.length === 0) continue;
 			const linkPath = filePathFromUri(update.uri);
 			if (linkPath === undefined) continue;
 			await collectContainedFile(
 				linkPath,
 				root,
+				allowedRoots,
 				update.name === undefined ? undefined : basename(update.name),
 				collector,
 				maxBytes,
@@ -419,7 +463,14 @@ async function collectArtifactUpdates(
 		}
 		if (update.type === "tool_call" || update.type === "tool_call_update") {
 			if (update.content !== undefined) {
-				await collectArtifactUpdates(update.content, root, collector, maxBytes, options);
+				await collectArtifactUpdates(
+					update.content,
+					root,
+					allowedRoots,
+					collector,
+					maxBytes,
+					options,
+				);
 			}
 		}
 	}
@@ -428,6 +479,7 @@ async function collectArtifactUpdates(
 async function collectResourceUpdate(
 	update: AcpResourceArtifactUpdate,
 	root: ArtifactRoot | undefined,
+	allowedRoots: readonly ArtifactRoot[],
 	collector: ArtifactCollector,
 	maxBytes: number,
 	options: ArtifactScanOptions,
@@ -446,13 +498,22 @@ async function collectResourceUpdate(
 			}
 		}
 	}
-	if (root === undefined || uriPath === undefined) return;
-	await collectContainedFile(uriPath, root, inferredName, collector, maxBytes, options);
+	if (allowedRoots.length === 0 || uriPath === undefined) return;
+	await collectContainedFile(
+		uriPath,
+		root,
+		allowedRoots,
+		inferredName,
+		collector,
+		maxBytes,
+		options,
+	);
 }
 
 async function collectAssistantTextPaths(
 	text: string,
-	root: ArtifactRoot,
+	root: ArtifactRoot | undefined,
+	allowedRoots: readonly ArtifactRoot[],
 	collector: ArtifactCollector,
 	maxBytes: number,
 	options: ArtifactScanOptions,
@@ -465,33 +526,44 @@ async function collectAssistantTextPaths(
 		seen.add(token);
 		const mentionedPath = mentionPath(token);
 		if (mentionedPath === undefined) continue;
-		await collectContainedFile(mentionedPath, root, undefined, collector, maxBytes, options);
+		await collectContainedFile(
+			mentionedPath,
+			root,
+			allowedRoots,
+			undefined,
+			collector,
+			maxBytes,
+			options,
+		);
 	}
 }
 
 async function collectContainedFile(
 	candidatePath: string,
-	root: ArtifactRoot,
+	root: ArtifactRoot | undefined,
+	allowedRoots: readonly ArtifactRoot[],
 	fileNameHint: string | undefined,
 	collector: ArtifactCollector,
 	maxBytes: number,
 	options: ArtifactScanOptions,
 ): Promise<void> {
-	const absolute = isAbsolute(candidatePath) ? candidatePath : resolve(root.dir, candidatePath);
+	if (!isAbsolute(candidatePath) && root === undefined) return;
+	const absolute = isAbsolute(candidatePath) ? candidatePath : resolve(root!.dir, candidatePath);
 	let target: string;
 	try {
 		target = await realpath(absolute);
 	} catch {
 		return;
 	}
-	if (!isStrictlyInside(root.realPath, target)) return;
+	const containingRoot = allowedRoots.find((entry) => isStrictlyInside(entry.realPath, target));
+	if (containingRoot === undefined) return;
 	if (isExcludedPath(target, options.excludedDirectories)) return;
 	await collectFile(
 		target,
 		fileNameHint ?? basename(target),
 		collector,
 		maxBytes,
-		root.realPath,
+		containingRoot.realPath,
 		options,
 	);
 }
@@ -647,4 +719,181 @@ export function detectAcpMedia(
 	}
 	const extension = fileExtension(fileName);
 	return extension === undefined ? undefined : EXTENSION_MEDIA[extension];
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readCliFlagValue(args: readonly string[], names: readonly string[]): string | undefined {
+	for (let index = 0; index < args.length; index += 1) {
+		const arg = args[index];
+		if (arg === undefined) continue;
+		for (const name of names) {
+			if (arg === name) {
+				const next = args[index + 1];
+				if (next !== undefined && next.trim().length > 0 && !next.startsWith("-")) {
+					return next.trim();
+				}
+			}
+			if (arg.startsWith(`${name}=`)) {
+				const value = arg.slice(name.length + 1).trim();
+				if (value.length > 0) return value;
+			}
+		}
+	}
+	return undefined;
+}
+
+function isSafeSessionSegment(sessionId: string): boolean {
+	return (
+		sessionId.length > 0 &&
+		sessionId !== "." &&
+		sessionId !== ".." &&
+		!sessionId.includes("/") &&
+		!sessionId.includes("\\") &&
+		!sessionId.includes("\0")
+	);
+}
+
+/**
+ * Resolves the session-scoped Antigravity (`agy`) brain directory where built-in subagents such
+ * as `image-generator` write their output files. Restricting extraction to the exact ACP
+ * `sessionId` prevents reading unrelated sessions or arbitrary host paths.
+ */
+export function resolveAntigravitySessionBrainDirs(options: {
+	readonly args: readonly string[];
+	readonly env?: Readonly<Record<string, string>>;
+	readonly hostEnv?: Readonly<Record<string, string | undefined>>;
+	readonly preset: string;
+	readonly sessionId?: string;
+}): readonly string[] {
+	if (options.preset !== "antigravity") return [];
+	const sessionId = options.sessionId?.trim();
+	if (sessionId === undefined || !isSafeSessionSegment(sessionId)) return [];
+	const home = options.env?.HOME ?? options.hostEnv?.HOME ?? process.env.HOME ?? homedir();
+	if (home.trim().length === 0) return [];
+	const geminiDirArg =
+		readCliFlagValue(options.args, ["--gemini-dir", "--gemini_dir"]) ?? ".gemini";
+	const appDataDirArg =
+		readCliFlagValue(options.args, ["--app-data-dir", "--app_data_dir"]) ?? "antigravity-cli";
+	const geminiRoot = isAbsolute(geminiDirArg) ? geminiDirArg : resolve(home, geminiDirArg);
+	const appDataRoot = isAbsolute(appDataDirArg) ? appDataDirArg : join(geminiRoot, appDataDirArg);
+	return [join(appDataRoot, "brain", sessionId)];
+}
+
+/**
+ * Normalizes ACP `session/update` entries into `AcpArtifactUpdateInput` blocks, including tool
+ * call `content`, `locations`, and nested `rawOutput` / `output` payloads.
+ */
+export function toAcpArtifactUpdates(
+	updates: readonly Record<string, unknown>[],
+	baseDir?: string,
+): readonly AcpArtifactUpdateInput[] {
+	const result: AcpArtifactUpdateInput[] = [];
+	for (const update of updates) {
+		const collected: AcpArtifactUpdateInput[] = [];
+		collectArtifactNodes(update.content, collected, baseDir);
+		collectArtifactNodes(update.locations, collected, baseDir);
+		if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
+			collectArtifactNodes(update.rawOutput, collected, baseDir);
+			collectArtifactNodes(update.output, collected, baseDir);
+			if (collected.length > 0) {
+				result.push({
+					content: collected,
+					type: update.sessionUpdate === "tool_call" ? "tool_call" : "tool_call_update",
+				});
+			}
+			continue;
+		}
+		result.push(...collected);
+	}
+	return result;
+}
+
+function toFileResourceLink(
+	candidate: string,
+	baseDir?: string,
+): AcpResourceLinkArtifactUpdate | undefined {
+	const trimmed = candidate.trim();
+	if (trimmed.length === 0) return undefined;
+	if (/^file:\/\//iu.test(trimmed)) {
+		return { name: basename(trimmed), type: "resource_link", uri: trimmed };
+	}
+	if (/^[a-z][a-z0-9+.-]*:/iu.test(trimmed) && !/^[A-Za-z]:[\\/]/u.test(trimmed)) {
+		return undefined;
+	}
+	const absolute = isAbsolute(trimmed)
+		? trimmed
+		: baseDir === undefined
+			? undefined
+			: resolve(baseDir, trimmed);
+	if (absolute === undefined) return undefined;
+	try {
+		return {
+			name: basename(absolute),
+			type: "resource_link",
+			uri: pathToFileURL(absolute).href,
+		};
+	} catch {
+		return undefined;
+	}
+}
+
+function collectArtifactNodes(
+	value: unknown,
+	out: AcpArtifactUpdateInput[],
+	baseDir?: string,
+	depth = 0,
+): void {
+	if (depth > 4 || value === undefined || value === null) return;
+	if (Array.isArray(value)) {
+		for (const item of value) collectArtifactNodes(item, out, baseDir, depth + 1);
+		return;
+	}
+	if (!isRecordValue(value)) return;
+	if (
+		(value.type === "image" || value.type === "audio") &&
+		typeof value.data === "string" &&
+		typeof value.mimeType === "string"
+	) {
+		out.push({
+			data: value.data,
+			mimeType: value.mimeType,
+			...(typeof value.name === "string" ? { name: value.name } : {}),
+			type: value.type,
+		});
+		return;
+	}
+	if (value.type === "resource" && isRecordValue(value.resource)) {
+		out.push({
+			...(typeof value.name === "string" ? { name: value.name } : {}),
+			resource: {
+				...(typeof value.resource.blob === "string" ? { blob: value.resource.blob } : {}),
+				...(typeof value.resource.mimeType === "string"
+					? { mimeType: value.resource.mimeType }
+					: {}),
+				...(typeof value.resource.text === "string" ? { text: value.resource.text } : {}),
+				...(typeof value.resource.uri === "string" ? { uri: value.resource.uri } : {}),
+			},
+			type: "resource",
+		});
+		return;
+	}
+	if (value.type === "resource_link" && typeof value.uri === "string") {
+		out.push({
+			...(typeof value.mimeType === "string" ? { mimeType: value.mimeType } : {}),
+			...(typeof value.name === "string" ? { name: value.name } : {}),
+			type: "resource_link",
+			uri: value.uri,
+		});
+		return;
+	}
+	if (typeof value.path === "string") {
+		const link = toFileResourceLink(value.path, baseDir);
+		if (link !== undefined) out.push(link);
+	}
+	if (value.content !== undefined) {
+		collectArtifactNodes(value.content, out, baseDir, depth + 1);
+	}
 }

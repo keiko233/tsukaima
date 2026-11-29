@@ -683,6 +683,7 @@ export class TsukaimaLifecycle {
 					caller.senderPlatformId !== undefined
 				);
 			},
+			mediaGenerationHints: async () => await this.renderMediaGenerationHints(),
 			workspaceModelHints: async () => await this.renderWorkspaceModelHints(),
 		});
 		this.requestService = new RequestService({
@@ -2044,6 +2045,69 @@ export class TsukaimaLifecycle {
 		return matched === undefined ? undefined : { modelId: matched.id, providerId: provider.id };
 	}
 
+	private async renderMediaGenerationHints(): Promise<string | undefined> {
+		const entries: string[] = [];
+		let hasImage = false;
+		let hasVideo = false;
+		for (const provider of this.pluginHost.modelProviders()) {
+			const canImage = provider.generateImage !== undefined || provider.imageGenerate !== undefined;
+			const canVideo =
+				provider.submitVideoJob !== undefined || provider.videoGenerate !== undefined;
+			if (!canImage && !canVideo) continue;
+			try {
+				if ((await provider.isConfigured?.()) === false) continue;
+				const descriptors = (await provider.listModels?.()) ?? [];
+				const imageModels = descriptors.filter(
+					(descriptor) =>
+						descriptor.capabilities.includes(MODEL_CAPABILITIES.imageGenerate) ||
+						descriptor.capabilities.includes(MODEL_CAPABILITIES.imageEdit),
+				);
+				const videoModels = descriptors.filter(
+					(descriptor) =>
+						descriptor.capabilities.includes(MODEL_CAPABILITIES.videoGenerate) ||
+						descriptor.capabilities.includes(MODEL_CAPABILITIES.videoImageToVideo),
+				);
+				if (canImage && imageModels.length > 0) {
+					hasImage = true;
+					for (const model of imageModels) {
+						entries.push(
+							`- image: providerId="${provider.id}", modelId="${model.id}"${model.name ? ` (${model.name})` : ""}`,
+						);
+						if (entries.length >= 8) break;
+					}
+				} else if (canImage && descriptors.length === 0) {
+					hasImage = true;
+					entries.push(`- image: providerId="${provider.id}"`);
+				}
+				if (entries.length < 8 && canVideo && videoModels.length > 0) {
+					hasVideo = true;
+					for (const model of videoModels) {
+						entries.push(
+							`- video: providerId="${provider.id}", modelId="${model.id}"${model.name ? ` (${model.name})` : ""}`,
+						);
+						if (entries.length >= 8) break;
+					}
+				} else if (entries.length < 8 && canVideo && descriptors.length === 0) {
+					hasVideo = true;
+					entries.push(`- video: providerId="${provider.id}"`);
+				}
+			} catch {
+				// Ignore transient provider listing errors while rendering turn context.
+			}
+			if (entries.length >= 8) break;
+		}
+		if (!hasImage && !hasVideo) return undefined;
+		const toolsToUse = [
+			...(hasImage ? ["generate_image (for generating or editing images)"] : []),
+			...(hasVideo ? ["generate_video and video_job_status (for generating videos)"] : []),
+		].join(" and ");
+		const text = [
+			`Media generation tools available via tool_search: load and call ${toolsToUse} directly when a user asks to draw, generate, or edit images or videos—never claim you cannot generate media, and do not spawn a workspace/sandbox for ordinary image/video generation. Pass providerId/modelId when the user asks for a specific backend (such as acp:antigravity for agy or acp:codex for codex):`,
+			...entries,
+		].join("\n");
+		return text.length <= 1_000 ? text : text.slice(0, 1_000);
+	}
+
 	private async renderWorkspaceModelHints(): Promise<string | undefined> {
 		const entries: string[] = [];
 		for (const provider of this.pluginHost.modelProviders()) {
@@ -2066,7 +2130,7 @@ export class TsukaimaLifecycle {
 		}
 		if (entries.length === 0) return undefined;
 		const text = [
-			"External workspace/sandbox executors available (pass modelProvider and optional model to workspace_spawn or sandbox_spawn when delegating tasks such as image generation or external coding agents):",
+			"External workspace/sandbox executors available (pass modelProvider and optional model to workspace_spawn or sandbox_spawn when delegating coding, file, or scripting tasks; for image or video generation, prefer generate_image / generate_video):",
 			...entries,
 		].join("\n");
 		return text.length <= 1_000 ? text : text.slice(0, 1_000);

@@ -194,6 +194,8 @@ export interface DrizzleContextProviderOptions {
 	) => Promise<string | undefined>;
 	/** Fail-closed check for an authenticated administrator speaker on this turn. */
 	readonly resolveAdminCaller?: (conversationId: string) => Promise<boolean>;
+	/** Optional bounded summary of configured image/video generation providers and models. */
+	readonly mediaGenerationHints?: () => Promise<string | undefined>;
 	/** Optional bounded summary of ACP/workspace-capable providers and models for delegation. */
 	readonly workspaceModelHints?: () => Promise<string | undefined>;
 }
@@ -278,6 +280,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 	readonly #completeText: DrizzleContextProviderOptions["completeText"];
 	readonly #database: () => TsukaimaDatabase | undefined;
 	readonly #logger: Logger;
+	readonly #mediaGenerationHints: DrizzleContextProviderOptions["mediaGenerationHints"];
 	readonly #memoryBudget: number;
 	readonly #memoryService: MemoryService;
 	readonly #memoryTopK: number;
@@ -298,6 +301,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		this.#renderSystem = options.renderSystem;
 		this.#skillCatalog = options.skillCatalog;
 		this.#resolveAdminCaller = options.resolveAdminCaller;
+		this.#mediaGenerationHints = options.mediaGenerationHints;
 		this.#workspaceModelHints = options.workspaceModelHints;
 		this.#renderPrompt = options.renderPrompt;
 		this.#stickerCaptions = options.stickerCaptions;
@@ -609,10 +613,14 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		let styleAvoid: string | undefined;
 		let rhythmNudge: string | undefined;
 		let participation: string | undefined;
+		let mediaGeneration: string | undefined;
 		let workspaceModels: string | undefined;
 		if (chat && session !== undefined) {
 			try {
 				const policy = await this.#policyService.effectivePolicy(session.sessionId);
+				if (this.#mediaGenerationHints !== undefined) {
+					mediaGeneration = await this.#mediaGenerationHints().catch(() => undefined);
+				}
 				if (
 					this.#workspaceModelHints !== undefined &&
 					(session.chatKind === "webui" ||
@@ -686,6 +694,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		push("skills", skillCatalog);
 		// Budget-exempt: the administrator needs the deferred tool list even in a tight turn.
 		push("admin-capabilities", adminCapabilities);
+		push("media-generation", mediaGeneration);
 		push("workspace-models", workspaceModels);
 		if (chat) push("live-replies", LIVE_REPLY_GUIDE);
 		push("participation", participation);

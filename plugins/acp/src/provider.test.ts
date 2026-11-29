@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginLogger, PluginModelProvider } from "@tsukaima/sdk";
@@ -666,5 +666,69 @@ describe("createAcpModelProvider", () => {
 
 		expect(jobSignal?.aborted).toBe(true);
 		expect(registry.status("job-dispose")).toBeUndefined();
+	});
+
+	test("antigravity preset extracts images from session brain directory and handles capitalized Path permissions", async () => {
+		const fakeHome = await mkdtemp(join(tmpdir(), "tsukaima-agy-home-"));
+		directories.push(fakeHome);
+		const generated = new Uint8Array([
+			0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x07,
+		]);
+		let capturedPrompt = "";
+		let pathPermissionResult: unknown;
+
+		const harness = await createHarness({
+			behavior: async (context) => {
+				capturedPrompt = context.prompt;
+				const brainDir = join(fakeHome, ".gemini", "antigravity-cli", "brain", context.sessionId);
+				await mkdir(brainDir, { recursive: true });
+				const outputPath = join(brainDir, "apple_icon.jpg");
+				await writeFile(outputPath, generated);
+
+				pathPermissionResult = await context.protocolHandlers.onPermissionRequest?.({
+					options: [{ kind: "allow_once", name: "Allow", optionId: "allow" }],
+					sessionId: context.sessionId,
+					toolCall: {
+						kind: "edit",
+						rawInput: { Path: join(context.cwd, "note.txt") },
+						title: "Write file",
+						toolCallId: "perm-cap-path",
+					},
+				});
+
+				context.emit({
+					content: { text: `Generated image saved at ${outputPath}`, type: "text" },
+					sessionUpdate: "agent_message_chunk",
+				});
+			},
+			profile: createProfile({
+				args: ["acp", "--stdio"],
+				env: { HOME: fakeHome },
+				id: "antigravity",
+				models: [
+					createAcpModel("chat-only", { enabled: true }),
+					createAcpModel("gemini-4-hydrogen-high", {
+						enabled: true,
+						supportsImage: true,
+						supportsImageGeneration: true,
+					}),
+				],
+				preset: "antigravity",
+				providerId: "acp:antigravity",
+				supportsImageGeneration: true,
+			}),
+		});
+
+		const result = await harness.provider.generateImage?.({
+			prompt: "A tiny red apple icon",
+		});
+
+		expect(capturedPrompt).toContain("session artifact/brain path");
+		expect(capturedPrompt).not.toContain("Do not write outside the current working directory");
+		expect(pathPermissionResult).toEqual({ optionId: "allow", outcome: "selected" });
+		expect(result?.modelId).toBe("gemini-4-hydrogen-high");
+		expect(result?.images).toHaveLength(1);
+		expect(result?.images[0]?.bytes).toEqual(generated);
+		expect(result?.images[0]?.mimeType).toBe("image/jpeg");
 	});
 });
