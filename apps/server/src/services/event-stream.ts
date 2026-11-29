@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
 	liveEventSchema,
 	liveScheduleChangedEventSchema,
+	liveToolsChangedEventSchema,
 	type LiveEvent,
 } from "@tsukaima/contracts";
 import type { TsukaimaLifecycle } from "../lifecycle.ts";
@@ -239,6 +240,20 @@ export function createLiveEventStream(
 					...parsed.data,
 					timestamp: timestamp(),
 					type: "schedule.changed",
+				});
+			}),
+			hooks.on("tool.compression.alert", (payload) => {
+				const parsed = liveToolsChangedEventSchema
+					.omit({ timestamp: true, type: true })
+					.safeParse(payload);
+				if (!parsed.success) {
+					logger?.warn("dropped invalid tool.compression.alert hook payload");
+					return;
+				}
+				publish(send, logger, {
+					...parsed.data,
+					timestamp: timestamp(),
+					type: "tools.changed",
 				});
 			}),
 			hooks.on("before.reply", (payload) => {

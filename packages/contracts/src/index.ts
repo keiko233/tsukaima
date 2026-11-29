@@ -156,6 +156,7 @@ export * from "./proactive.ts";
 export * from "./schedules.ts";
 export * from "./skills.ts";
 export * from "./social.ts";
+export * from "./tools.ts";
 
 export const activityWindowSchema = z.object({
 	activityId: z.string().min(1),

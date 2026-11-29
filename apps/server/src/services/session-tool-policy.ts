@@ -4,6 +4,7 @@ import { ADMIN_SETTINGS_TOOL_NAMES } from "./admin-settings-tools.ts";
 import { CHAT_SELF_TUNE_TOOL_NAMES } from "./chat-self-tune-tools.ts";
 import { CODING_AGENT_TOOL_NAMES } from "./coding-agent-tools.ts";
 import { PROMPT_TOOL_NAMES } from "./prompt-tools.ts";
+import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "./tool-compression-tools.ts";
 import {
 	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
 	SANDBOX_WORKSPACE_TOOL_NAMES,
@@ -67,6 +68,7 @@ export function computeOmittedSessionTools(
 		for (const name of ADMIN_OPS_TOOL_NAMES) removed.add(name);
 		for (const name of ADMIN_SETTINGS_TOOL_NAMES) removed.add(name);
 		for (const name of ADMIN_RUNTIME_TOOL_NAMES) removed.add(name);
+		for (const name of TOOL_COMPRESSION_ADMIN_TOOL_NAMES) removed.add(name);
 	}
 	const chatSelfTuneVisible = !readFailed && (input.kind === "webui" || isImChat);
 	if (!chatSelfTuneVisible) {

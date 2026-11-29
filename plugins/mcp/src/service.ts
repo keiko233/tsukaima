@@ -65,6 +65,10 @@ export interface McpManagerOptions {
 	readonly logger: PluginLogger;
 	readonly oauthHost?: McpOAuthHost;
 	readonly onChanged?: () => Promise<void> | void;
+	readonly onToolsChanged?: (info: {
+		readonly reason: string;
+		readonly serverId: string;
+	}) => Promise<void> | void;
 	readonly registerTool: (tool: PluginTool) => void;
 	readonly storage: PluginStorage;
 	readonly unregisterTool: (name: string) => void;
@@ -1162,11 +1166,20 @@ export class McpManager {
 
 	/** Register exactly the tools of the record's current connected state. */
 	async #syncTools(record: McpServerRecord): Promise<void> {
+		const hadRegisteredTools = record.registeredTools.size > 0;
 		for (const name of record.registeredTools) {
 			this.#options.unregisterTool(name);
 		}
 		record.registeredTools.clear();
-		if (record.state !== "connected" || !record.config.enabled) return;
+		if (record.state !== "connected" || !record.config.enabled) {
+			if (hadRegisteredTools) {
+				await this.#options.onToolsChanged?.({
+					reason: "mcp_tools_cleared",
+					serverId: record.config.id,
+				});
+			}
+			return;
+		}
 		for (const tool of toolNamesFor(record.config, record.tools)) {
 			const canonical = canonicalToolName(record.config.id, tool.name);
 			try {
@@ -1178,6 +1191,12 @@ export class McpManager {
 					tool: canonical,
 				});
 			}
+		}
+		if (hadRegisteredTools || record.registeredTools.size > 0) {
+			await this.#options.onToolsChanged?.({
+				reason: "mcp_tools_synced",
+				serverId: record.config.id,
+			});
 		}
 	}
 
