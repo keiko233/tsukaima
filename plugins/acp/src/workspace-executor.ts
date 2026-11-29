@@ -7,7 +7,9 @@ import type {
 	PluginWorkspaceTurnResult,
 } from "@tsukaima/sdk";
 import {
+	antigravityExcludedBrainDirectories,
 	extractAcpArtifacts,
+	referenceImageDigests,
 	resolveAntigravitySessionBrainDirs,
 	toAcpArtifactUpdates,
 	type ExtractedAcpArtifact,
@@ -1065,9 +1067,11 @@ async function extractWorkspaceArtifacts(
 					sessionId,
 				})
 			: [];
+	const excludedDigests = referenceImageDigests(request.referenceImages);
 	return await extractAcpArtifacts({
 		artifactDir: request.cwd,
 		assistantText,
+		...(excludedDigests.length === 0 ? {} : { excludedDigests }),
 		updates: toAcpArtifactUpdates(updates, request.cwd),
 		...(request.workspaceKind === "sandbox"
 			? {
@@ -1079,7 +1083,7 @@ async function extractWorkspaceArtifacts(
 							}),
 					excludedDirectories: [
 						join(resolve(request.cwd), "inputs"),
-						...brainDirs.map((dir) => join(dir, ".system_generated")),
+						...antigravityExcludedBrainDirectories(brainDirs),
 					],
 					scanMode: "workspace-sandbox" as const,
 				}

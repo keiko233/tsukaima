@@ -20,7 +20,9 @@ import type {
 } from "@tsukaima/sdk";
 import { MODEL_CAPABILITIES } from "@tsukaima/sdk/model-capabilities";
 import {
+	antigravityExcludedBrainDirectories,
 	extractAcpArtifacts,
+	referenceImageDigests,
 	resolveAntigravitySessionBrainDirs,
 	toAcpArtifactUpdates,
 	withArtifactSandbox,
@@ -237,6 +239,9 @@ export function createAcpModelProvider(
 						artifactDir,
 						assistantText: replyText,
 						profile,
+						...(request.referenceImages === undefined
+							? {}
+							: { referenceImages: request.referenceImages }),
 						sessionId,
 						updates,
 					});
@@ -289,6 +294,9 @@ export function createAcpModelProvider(
 								artifactDir,
 								assistantText: replyText,
 								profile,
+								...(request.referenceImages === undefined
+									? {}
+									: { referenceImages: request.referenceImages }),
 								sessionId,
 								updates,
 							});
@@ -767,6 +775,7 @@ async function extractMediaArtifacts(input: {
 	readonly artifactDir: string;
 	readonly assistantText: string;
 	readonly profile: ResolvedAcpProfile;
+	readonly referenceImages?: readonly PluginImageReference[];
 	readonly sessionId: string;
 	readonly updates: readonly AcpSessionUpdate[];
 }) {
@@ -776,15 +785,17 @@ async function extractMediaArtifacts(input: {
 		preset: input.profile.preset,
 		sessionId: input.sessionId,
 	});
+	const excludedDigests = referenceImageDigests(input.referenceImages);
 	return await extractAcpArtifacts({
 		artifactDir: input.artifactDir,
 		assistantText: input.assistantText,
+		...(excludedDigests.length === 0 ? {} : { excludedDigests }),
 		updates: toAcpArtifactUpdates(input.updates, input.artifactDir),
 		...(brainDirs.length === 0
 			? {}
 			: {
 					allowedExternalDirectories: brainDirs,
-					excludedDirectories: brainDirs.map((dir) => join(dir, ".system_generated")),
+					excludedDirectories: antigravityExcludedBrainDirectories(brainDirs),
 					scanExternalDirectories: brainDirs,
 				}),
 	});

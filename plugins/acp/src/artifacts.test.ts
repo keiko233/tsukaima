@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+	antigravityExcludedBrainDirectories,
 	extractAcpArtifacts,
+	referenceImageDigests,
 	resolveAntigravitySessionBrainDirs,
 	sanitizeAcpRunId,
 	toAcpArtifactUpdates,
@@ -427,5 +429,44 @@ describe("extractAcpArtifacts", () => {
 				sessionId: "../escape",
 			}),
 		).toEqual([]);
+
+		expect(
+			antigravityExcludedBrainDirectories([
+				"/home/synthetic-user/.gemini/antigravity-cli/brain/s1",
+			]),
+		).toEqual([
+			"/home/synthetic-user/.gemini/antigravity-cli/brain/s1/.system_generated",
+			"/home/synthetic-user/.gemini/antigravity-cli/brain/s1/.user_uploaded",
+		]);
+	});
+
+	test("skips artifacts matching excludedDigests across files, inline blocks, and assistant text", async () => {
+		const artifactDir = await tempDir("tsukaima-acp-excluded-digests-");
+		const reference = pngBytes(1);
+		const generated = jpegBytes(2);
+		await writeFile(join(artifactDir, "reference-copy.png"), reference);
+		await writeFile(join(artifactDir, "edited.jpg"), generated);
+
+		const artifacts = await extractAcpArtifacts({
+			artifactDir,
+			assistantText: `Input ${join(artifactDir, "reference-copy.png")} output ${join(artifactDir, "edited.jpg")}`,
+			excludedDigests: referenceImageDigests([{ bytes: reference }]),
+			updates: [
+				{
+					content: [
+						{ data: base64(reference), mimeType: "image/png", name: "echo.png", type: "image" },
+						{
+							resource: { blob: base64(reference), mimeType: "image/png" },
+							type: "resource",
+						},
+					],
+					type: "tool_call_update",
+				},
+			],
+		});
+
+		expect(artifacts.images).toHaveLength(1);
+		expect(artifacts.images[0]?.fileName).toBe("edited.jpg");
+		expect(artifacts.images[0]?.bytes).toEqual(generated);
 	});
 });
