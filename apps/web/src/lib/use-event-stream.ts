@@ -21,6 +21,7 @@ const EVENT_TYPES = [
 	"after.reply",
 	"plugin.status",
 	"schedule.changed",
+	"tools.changed",
 	"run.state",
 	"run.delta",
 ] as const;
@@ -107,6 +108,12 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 		}
 		case "schedule.changed":
 			void queryClient.invalidateQueries({ queryKey: orpc.admin.schedules.key() });
+			return;
+		case "tools.changed":
+			void Promise.all([
+				queryClient.invalidateQueries({ queryKey: orpc.admin.tools.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.sessions.contextStats.key() }),
+			]);
 			return;
 		case "run.state": {
 			// Snapshot from the KV cache on connect, or the terminal `run: null`. Written to its

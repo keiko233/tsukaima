@@ -169,6 +169,13 @@
 			"when": 1795684435674,
 			"tag": "0023_perpetual_morph",
 			"breakpoints": true
+		},
+		{
+			"idx": 24,
+			"version": "6",
+			"when": 1795935294046,
+			"tag": "0024_deep_champions",
+			"breakpoints": true
 		}
 	]
 }

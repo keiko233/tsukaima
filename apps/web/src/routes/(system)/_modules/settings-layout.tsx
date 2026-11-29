@@ -1,13 +1,13 @@
 "use client";
 
 import { Link, useRouterState } from "@tanstack/react-router";
-import { FileText, GitBranch, ServerCog, SlidersHorizontal, Wrench } from "lucide-react";
+import { FileText, GitBranch, Minimize2, ServerCog, SlidersHorizontal, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 
-type SettingsSection = "general" | "policies" | "prompts" | "maintenance" | "upgrades";
+type SettingsSection = "general" | "policies" | "prompts" | "tools" | "maintenance" | "upgrades";
 
 const SECTIONS: ReadonlyArray<{
 	readonly icon: LucideIcon;
@@ -17,6 +17,7 @@ const SECTIONS: ReadonlyArray<{
 		| "/settings"
 		| "/settings/policies"
 		| "/settings/prompts"
+		| "/settings/tools"
 		| "/settings/maintenance"
 		| "/settings/upgrades";
 }> = [
@@ -39,6 +40,12 @@ const SECTIONS: ReadonlyArray<{
 		to: "/settings/prompts",
 	},
 	{
+		icon: Minimize2,
+		id: "tools",
+		label: () => m.settings_tab_tools(),
+		to: "/settings/tools",
+	},
+	{
 		icon: Wrench,
 		id: "maintenance",
 		label: () => m.settings_tab_maintenance(),
@@ -55,6 +62,7 @@ const SECTIONS: ReadonlyArray<{
 function sectionFor(pathname: string): SettingsSection {
 	if (pathname === "/settings/policies") return "policies";
 	if (pathname === "/settings/prompts") return "prompts";
+	if (pathname === "/settings/tools") return "tools";
 	if (pathname === "/settings/maintenance") return "maintenance";
 	if (pathname === "/settings/upgrades") return "upgrades";
 	return "general";

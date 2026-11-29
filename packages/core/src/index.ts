@@ -58,7 +58,9 @@ export {
 	type DurableConversationHostOptions,
 	type InspectConversationContextOptions,
 	type LiveRunSnapshot,
+	type RawHostToolInfo,
 	type SeedConversationBaselineResult,
+	type ToolDescriptionResolver,
 } from "./conversation-host.ts";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 export type { Extension as DurableExtension } from "@earendil-works/pi-durable";

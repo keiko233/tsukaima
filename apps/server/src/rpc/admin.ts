@@ -936,6 +936,41 @@ export const adminRouter = {
 			return settingsView(context);
 		}),
 	},
+	tools: {
+		checkUpdates: adminBase.admin.tools.checkUpdates.handler(async ({ context }) =>
+			context.lifecycle.toolCompression.checkForUpdates({
+				allowAutoCompress: false,
+				emitAlert: true,
+				reason: "manual_check",
+			}),
+		),
+		list: adminBase.admin.tools.list.handler(async ({ context }) =>
+			context.lifecycle.toolCompression.getState(),
+		),
+		resetOverride: adminBase.admin.tools.resetOverride.handler(async ({ context, input }) =>
+			context.lifecycle.toolCompression.resetOverride(input.toolName),
+		),
+		saveOverride: adminBase.admin.tools.saveOverride.handler(async ({ context, input }) =>
+			context.lifecycle.toolCompression.saveOverride({
+				compressedDescription: input.compressedDescription,
+				...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+				mode: "manual",
+				toolName: input.toolName,
+			}),
+		),
+		spawnCompress: adminBase.admin.tools.spawnCompress.handler(async ({ context, input }) =>
+			context.lifecycle.toolCompression.spawnCompressionWorkspace(input, {
+				mode: "workspace_agent",
+				requestedBy: "webui-admin",
+			}),
+		),
+		toggleOverride: adminBase.admin.tools.toggleOverride.handler(async ({ context, input }) =>
+			context.lifecycle.toolCompression.toggleOverride(input.toolName, input.enabled),
+		),
+		updateSettings: adminBase.admin.tools.updateSettings.handler(async ({ context, input }) =>
+			context.lifecycle.toolCompression.updateSettings(input),
+		),
+	},
 	users: {
 		get: adminBase.admin.users.get.handler(async ({ context, input }) =>
 			getUser(context.lifecycle, input.userId),

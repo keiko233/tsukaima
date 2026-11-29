@@ -28,6 +28,15 @@ import {
 	scheduleStatusSchema,
 	scheduleUpdateInputSchema,
 } from "./schedules.ts";
+import {
+	toolCompressionResetInputSchema,
+	toolCompressionSaveInputSchema,
+	toolCompressionSettingsPatchSchema,
+	toolCompressionSpawnInputSchema,
+	toolCompressionSpawnOutputSchema,
+	toolCompressionStateSchema,
+	toolCompressionToggleInputSchema,
+} from "./tools.ts";
 
 /**
  * The oRPC contract is the single source of truth for the admin/health API. Every consumer
@@ -1399,6 +1408,13 @@ export const liveScheduleChangedEventSchema = liveEventTimestampSchema.extend({
 });
 export type LiveScheduleChangedEvent = z.infer<typeof liveScheduleChangedEventSchema>;
 
+export const liveToolsChangedEventSchema = liveEventTimestampSchema.extend({
+	reason: z.string().min(1),
+	staleCount: z.number().int().nonnegative(),
+	type: z.literal("tools.changed"),
+});
+export type LiveToolsChangedEvent = z.infer<typeof liveToolsChangedEventSchema>;
+
 // ─── Live agent run ─────────────────────────────────────────────────────────
 
 /**
@@ -1639,6 +1655,7 @@ export const liveEventSchema = z.discriminatedUnion("type", [
 	liveAfterReplyEventSchema,
 	livePluginStatusEventSchema,
 	liveScheduleChangedEventSchema,
+	liveToolsChangedEventSchema,
 	liveRunEventSchema,
 	liveRunDeltaEventSchema,
 ]);
@@ -2260,6 +2277,30 @@ export const appContract = oc.router({
 		settings: {
 			get: oc.output(settingsViewSchema),
 			update: oc.input(runtimeSettingsPatchSchema).output(settingsViewSchema).meta({ audit: true }),
+		},
+		tools: {
+			checkUpdates: oc.output(toolCompressionStateSchema).meta({ audit: true }),
+			list: oc.output(toolCompressionStateSchema),
+			resetOverride: oc
+				.input(toolCompressionResetInputSchema)
+				.output(toolCompressionStateSchema)
+				.meta({ audit: true }),
+			saveOverride: oc
+				.input(toolCompressionSaveInputSchema)
+				.output(toolCompressionStateSchema)
+				.meta({ audit: true }),
+			spawnCompress: oc
+				.input(toolCompressionSpawnInputSchema)
+				.output(toolCompressionSpawnOutputSchema)
+				.meta({ audit: true }),
+			toggleOverride: oc
+				.input(toolCompressionToggleInputSchema)
+				.output(toolCompressionStateSchema)
+				.meta({ audit: true }),
+			updateSettings: oc
+				.input(toolCompressionSettingsPatchSchema)
+				.output(toolCompressionStateSchema)
+				.meta({ audit: true }),
 		},
 		users: {
 			get: oc.input(usersGetInputSchema).output(userDetailSchema.nullable()),

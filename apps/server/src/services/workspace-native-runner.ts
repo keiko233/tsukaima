@@ -46,6 +46,8 @@ import {
 	RUNTIME_RESTART_MAX_REASON_LENGTH,
 	type AdminRuntimeRestartPort,
 } from "./admin-runtime-tools.ts";
+import { createWorkspaceToolCompressionTools } from "./tool-compression-tools.ts";
+import type { ToolCompressionService } from "./tool-compression.ts";
 
 export const WORKSPACE_NATIVE_LIVE_RUN_INTERVAL_MS = 120;
 
@@ -217,6 +219,10 @@ export interface WorkspaceNativeRunnerOptions {
 		readonly taskId: string;
 	}) => Promise<string> | string;
 	readonly todos: WorkspaceTodoService;
+	readonly toolCompression?: () => Pick<
+		ToolCompressionService,
+		"getState" | "resetOverride" | "saveOverride"
+	>;
 	readonly worktreeRoot: string;
 }
 
@@ -798,7 +804,11 @@ export class WorkspaceNativeRunner {
 									taskId: context.taskId,
 								}),
 							],
-							additionalTools: [...this.#additionalTools(context), ...this.#runtimeRestartTools()],
+							additionalTools: [
+								...this.#additionalTools(context),
+								...this.#runtimeRestartTools(),
+								...this.#toolCompressionTools(),
+							],
 							executor: this.#options.executor,
 							...(worktreeTask.constraints.maxOutputBytes === undefined
 								? {}
@@ -971,6 +981,12 @@ export class WorkspaceNativeRunner {
 				}),
 			}),
 		];
+	}
+
+	#toolCompressionTools(): ToolDefinition[] {
+		const service = this.#options.toolCompression?.();
+		if (service === undefined) return [];
+		return createWorkspaceToolCompressionTools(service);
 	}
 
 	#additionalTools(context: WorkspaceContext): ToolDefinition[] {

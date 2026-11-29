@@ -542,7 +542,28 @@ export interface DurableConversationHostOptions {
 	 * Tests pass a fixed zone so rendered transcripts are deterministic.
 	 */
 	readonly timeZone?: string;
+	/**
+	 * Optional dynamic tool description override resolver. Called whenever tools are offered,
+	 * searched with `tool_search`, or inspected, without mutating the underlying extension.
+	 */
+	readonly resolveToolDescription?: ToolDescriptionResolver;
 	readonly storage: SqliteStorage;
+}
+
+export type ToolDescriptionResolver = (tool: {
+	readonly canonicalName?: string;
+	readonly description: string;
+	readonly name: string;
+}) => string | undefined;
+
+export interface RawHostToolInfo {
+	readonly canonicalName?: string;
+	readonly deferred: boolean;
+	readonly description: string;
+	readonly extensionName: string;
+	readonly name: string;
+	readonly parameters: unknown;
+	readonly surface: "chat" | "coding" | "both";
 }
 
 /** One reply-producing submission about to be committed. */
@@ -972,6 +993,7 @@ export class PiDurableConversationHost {
 	private readonly contextExtension: Extension | undefined;
 	private readonly toolSearchExtension: Extension;
 	private readonly extensions = new Map<string, Extension>();
+	private readonly rawExtensions = new Map<string, Extension>();
 	private readonly dynamicExtensions = new Set<string>();
 	private readonly extensionsEnsured = new Set<string>();
 	/** Conversations whose stored tool filters were checked against renamed aliases this process. */
@@ -3466,6 +3488,7 @@ export class PiDurableConversationHost {
 			if (installed !== undefined) {
 				this.registry.uninstall(installed);
 				this.extensions.delete(name);
+				this.rawExtensions.delete(name);
 				this.clearExtensionChecks(name);
 			}
 		}
@@ -3476,14 +3499,69 @@ export class PiDurableConversationHost {
 			if (name === this.toolSearchExtension.name) {
 				throw new Error(`Extension ${name} is reserved by the tool search surface`);
 			}
-			this.extensions.set(name, extension);
-			this.registry.install(extension);
+			this.rawExtensions.set(name, extension);
+			const wrapped = this.wrapExtension(extension);
+			this.extensions.set(name, wrapped);
+			this.registry.install(wrapped);
 			this.clearExtensionChecks(name);
 		}
 		this.dynamicExtensions.clear();
 		for (const name of incoming.keys()) this.dynamicExtensions.add(name);
 		// New registrations can add aliases, so the next append must re-check persisted filters.
 		this.toolNamesNormalized.clear();
+	}
+
+	/** Unmodified tool declarations from installed dynamic extensions (before description overrides). */
+	rawTools(): readonly RawHostToolInfo[] {
+		const list: RawHostToolInfo[] = [];
+		for (const [extensionName, extension] of this.rawExtensions) {
+			for (const tool of extension.tools ?? []) {
+				const withMeta = tool as ToolRegistration & {
+					readonly canonicalName?: string;
+					readonly surface?: "chat" | "coding" | "both";
+				};
+				list.push({
+					...(withMeta.canonicalName === undefined
+						? {}
+						: { canonicalName: withMeta.canonicalName }),
+					deferred: tool.deferred === true,
+					description: tool.description,
+					extensionName,
+					name: tool.name,
+					parameters: tool.parameters,
+					surface: withMeta.surface ?? "both",
+				});
+			}
+		}
+		return list;
+	}
+
+	private wrapExtension(extension: Extension): Extension {
+		const resolver = this.options.resolveToolDescription;
+		if (resolver === undefined || extension.tools === undefined) return extension;
+		return {
+			name: extension.name,
+			...(extension.sections === undefined ? {} : { sections: extension.sections }),
+			...(extension.hooks === undefined ? {} : { hooks: extension.hooks }),
+			...(extension.tasks === undefined ? {} : { tasks: extension.tasks }),
+			...(extension.wraps === undefined ? {} : { wraps: extension.wraps }),
+			get tools() {
+				return (extension.tools ?? []).map((tool) => {
+					const canonicalName = (tool as ToolRegistration & { readonly canonicalName?: string })
+						.canonicalName;
+					const overridden = resolver({
+						...(canonicalName === undefined ? {} : { canonicalName }),
+						description: tool.description,
+						name: tool.name,
+					});
+					if (overridden === undefined || overridden === tool.description) return tool;
+					return {
+						...tool,
+						description: overridden,
+					};
+				});
+			},
+		};
 	}
 
 	/**

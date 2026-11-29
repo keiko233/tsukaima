@@ -1022,7 +1022,9 @@ export type PluginHookName =
 	| "task.completed"
 	| "channel.connected"
 	| "channel.disconnected"
-	| "schedule.changed";
+	| "schedule.changed"
+	| "tools.changed"
+	| "tool.compression.alert";
 
 export interface PluginHook {
 	name: PluginHookName;
