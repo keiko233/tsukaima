@@ -6,7 +6,9 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	extractAcpArtifacts,
+	resolveAntigravitySessionBrainDirs,
 	sanitizeAcpRunId,
+	toAcpArtifactUpdates,
 	withArtifactSandbox,
 	type AcpArtifactUpdateInput,
 } from "./artifacts.ts";
@@ -340,5 +342,90 @@ describe("extractAcpArtifacts", () => {
 		]);
 		expect(artifacts.videos.map((artifact) => artifact.mimeType)).toEqual(["video/quicktime"]);
 		expect(artifacts.images.map((artifact) => artifact.mimeType)).toEqual(["image/webp"]);
+	});
+
+	test("extracts media from scoped external directories while rejecting escaping symlinks and .system_generated", async () => {
+		const root = await tempDir("tsukaima-acp-external-");
+		const artifactDir = join(root, "run");
+		const brainDir = join(root, "brain", "session-1");
+		const otherSessionDir = join(root, "brain", "session-2");
+		const systemGenDir = join(brainDir, ".system_generated");
+		await mkdir(artifactDir, { recursive: true });
+		await mkdir(systemGenDir, { recursive: true });
+		await mkdir(otherSessionDir, { recursive: true });
+
+		await writeFile(join(brainDir, "generated.jpg"), jpegBytes(1));
+		await writeFile(join(systemGenDir, "internal.png"), pngBytes(2));
+		await writeFile(join(otherSessionDir, "secret.png"), pngBytes(3));
+		await symlink(join(otherSessionDir, "secret.png"), join(brainDir, "escaped.png"));
+
+		const artifacts = await extractAcpArtifacts({
+			allowedExternalDirectories: [brainDir],
+			artifactDir,
+			assistantText: `Saved at ${join(brainDir, "generated.jpg")} and ${join(otherSessionDir, "secret.png")}.`,
+			excludedDirectories: [systemGenDir],
+			scanExternalDirectories: [brainDir],
+			updates: [],
+		});
+
+		expect(artifacts.images.map((artifact) => artifact.fileName)).toEqual(["generated.jpg"]);
+		expect(artifacts.images[0]?.mimeType).toBe("image/jpeg");
+	});
+
+	test("normalizes tool_call locations, rawOutput, and output into artifact updates", async () => {
+		const artifactDir = await tempDir("tsukaima-acp-normalize-");
+		await writeFile(join(artifactDir, "from-location.png"), pngBytes(1));
+
+		const updates = toAcpArtifactUpdates(
+			[
+				{
+					locations: [{ path: join(artifactDir, "from-location.png") }],
+					rawOutput: {
+						content: [{ data: base64(gifBytes(2)), mimeType: "image/gif", type: "image" }],
+					},
+					sessionUpdate: "tool_call_update",
+				},
+			],
+			artifactDir,
+		);
+
+		const artifacts = await extractAcpArtifacts({
+			artifactDir,
+			scanMode: "none",
+			updates,
+		});
+		expect(artifacts.images.map((artifact) => artifact.mimeType).toSorted()).toEqual([
+			"image/gif",
+			"image/png",
+		]);
+	});
+
+	test("resolves antigravity brain directories safely and respects CLI overrides", () => {
+		expect(
+			resolveAntigravitySessionBrainDirs({
+				args: ["acp", "--stdio"],
+				hostEnv: { HOME: "/home/synthetic-user" },
+				preset: "antigravity",
+				sessionId: "sess-123",
+			}),
+		).toEqual(["/home/synthetic-user/.gemini/antigravity-cli/brain/sess-123"]);
+
+		expect(
+			resolveAntigravitySessionBrainDirs({
+				args: ["acp", "--gemini-dir=/var/tmp/gem", "--app_data_dir", "custom-agy"],
+				hostEnv: { HOME: "/home/synthetic-user" },
+				preset: "antigravity",
+				sessionId: "sess-456",
+			}),
+		).toEqual(["/var/tmp/gem/custom-agy/brain/sess-456"]);
+
+		expect(
+			resolveAntigravitySessionBrainDirs({
+				args: ["acp", "--stdio"],
+				hostEnv: { HOME: "/home/synthetic-user" },
+				preset: "antigravity",
+				sessionId: "../escape",
+			}),
+		).toEqual([]);
 	});
 });

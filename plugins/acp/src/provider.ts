@@ -21,8 +21,9 @@ import type {
 import { MODEL_CAPABILITIES } from "@tsukaima/sdk/model-capabilities";
 import {
 	extractAcpArtifacts,
+	resolveAntigravitySessionBrainDirs,
+	toAcpArtifactUpdates,
 	withArtifactSandbox,
-	type AcpArtifactUpdateInput,
 } from "./artifacts.ts";
 import {
 	createAcpModel,
@@ -218,24 +219,26 @@ export function createAcpModelProvider(
 			return await withArtifactSandbox(artifactsRootDir, runId, async ({ artifactDir }) => {
 				const staged = await stageReferenceImages(artifactDir, request.referenceImages);
 				try {
-					const { assistantText: replyText, updates } = await runMediaSession(
-						processManager,
-						profile,
-						{
-							artifactDir,
-							imageBlocks: staged.map((reference) => reference.block),
-							promptText: imagePrompt(request, staged),
-							...(selection.sessionModelId === undefined
-								? {}
-								: { modelId: selection.sessionModelId }),
-							...(request.signal === undefined ? {} : { signal: request.signal }),
-						},
-					);
+					const {
+						assistantText: replyText,
+						sessionId,
+						updates,
+					} = await runMediaSession(processManager, profile, {
+						artifactDir,
+						imageBlocks: staged.map((reference) => reference.block),
+						promptText: imagePrompt(request, staged, profile),
+						...(selection.sessionModelId === undefined
+							? {}
+							: { modelId: selection.sessionModelId }),
+						...(request.signal === undefined ? {} : { signal: request.signal }),
+					});
 					await removeStagedReferences(staged);
-					const artifacts = await extractAcpArtifacts({
+					const artifacts = await extractMediaArtifacts({
 						artifactDir,
 						assistantText: replyText,
-						updates: toArtifactUpdates(updates),
+						profile,
+						sessionId,
+						updates,
 					});
 					if (artifacts.images.length === 0) {
 						throw new Error("ACP image generation completed but produced no image artifacts");
@@ -268,24 +271,26 @@ export function createAcpModelProvider(
 					await withArtifactSandbox(artifactsRootDir, jobId, async ({ artifactDir }) => {
 						const staged = await stageReferenceImages(artifactDir, request.referenceImages);
 						try {
-							const { assistantText: replyText, updates } = await runMediaSession(
-								processManager,
-								profile,
-								{
-									artifactDir,
-									imageBlocks: staged.map((reference) => reference.block),
-									promptText: videoPrompt(request, staged),
-									...(selection.sessionModelId === undefined
-										? {}
-										: { modelId: selection.sessionModelId }),
-									signal,
-								},
-							);
+							const {
+								assistantText: replyText,
+								sessionId,
+								updates,
+							} = await runMediaSession(processManager, profile, {
+								artifactDir,
+								imageBlocks: staged.map((reference) => reference.block),
+								promptText: videoPrompt(request, staged, profile),
+								...(selection.sessionModelId === undefined
+									? {}
+									: { modelId: selection.sessionModelId }),
+								signal,
+							});
 							await removeStagedReferences(staged);
-							const artifacts = await extractAcpArtifacts({
+							const artifacts = await extractMediaArtifacts({
 								artifactDir,
 								assistantText: replyText,
-								updates: toArtifactUpdates(updates),
+								profile,
+								sessionId,
+								updates,
 							});
 							const video = artifacts.videos[0];
 							if (video === undefined) {
@@ -365,22 +370,24 @@ export async function runSandboxedAcpCapability(
 	return await withArtifactSandbox(input.artifactsRootDir, runId, async ({ artifactDir }) => {
 		const staged = await stageReferenceImages(artifactDir, input.referenceImages);
 		try {
-			const { assistantText: replyText, updates } = await runMediaSession(
-				input.processManager,
-				input.profile,
-				{
-					artifactDir,
-					imageBlocks: staged.map((reference) => reference.block),
-					promptText: input.promptText,
-					...(input.modelId === undefined ? {} : { modelId: input.modelId }),
-					...(input.signal === undefined ? {} : { signal: input.signal }),
-				},
-			);
+			const {
+				assistantText: replyText,
+				sessionId,
+				updates,
+			} = await runMediaSession(input.processManager, input.profile, {
+				artifactDir,
+				imageBlocks: staged.map((reference) => reference.block),
+				promptText: input.promptText,
+				...(input.modelId === undefined ? {} : { modelId: input.modelId }),
+				...(input.signal === undefined ? {} : { signal: input.signal }),
+			});
 			await removeStagedReferences(staged);
-			const artifacts = await extractAcpArtifacts({
+			const artifacts = await extractMediaArtifacts({
 				artifactDir,
 				assistantText: replyText,
-				updates: toArtifactUpdates(updates),
+				profile: input.profile,
+				sessionId,
+				updates,
 			});
 			return {
 				assistantText: replyText,
@@ -514,10 +521,10 @@ function resolveMediaModel(
 	}
 
 	if (profileSupports) {
-		const first = profile.enabledModels[0];
-		return first === undefined
+		const preferred = profile.enabledModels.find(supports) ?? profile.enabledModels[0];
+		return preferred === undefined
 			? { modelId: `${profile.id}-media` }
-			: { modelId: first.id, sessionModelId: first.id };
+			: { modelId: preferred.id, sessionModelId: preferred.id };
 	}
 	const model = profile.enabledModels.find(supports);
 	if (model === undefined) {
@@ -583,7 +590,11 @@ async function runMediaSession(
 	processManager: AcpProcessManager,
 	profile: ResolvedAcpProfile,
 	input: MediaSessionInput,
-): Promise<{ readonly assistantText: string; readonly updates: readonly AcpSessionUpdate[] }> {
+): Promise<{
+	readonly assistantText: string;
+	readonly sessionId: string;
+	readonly updates: readonly AcpSessionUpdate[];
+}> {
 	const updates: AcpSessionUpdate[] = [];
 	const collect = createUpdateCollector(updates);
 	const handlers = createMediaSessionHandlers(input.artifactDir, collect);
@@ -613,7 +624,7 @@ async function runMediaSession(
 					...(supportsImages ? input.imageBlocks : []),
 				];
 				await session.client.prompt(promptParams(session.sessionId, blocks, input.signal, collect));
-				return { assistantText: assistantText(updates), updates };
+				return { assistantText: assistantText(updates), sessionId: session.sessionId, updates };
 			} finally {
 				installSessionHandlers(session.client, session.sessionId, undefined);
 			}
@@ -752,49 +763,31 @@ function contentBlocks(content: AcpSessionUpdate["content"]): readonly AcpConten
 		: [content as AcpContentBlock];
 }
 
-function toArtifactUpdates(
-	updates: readonly AcpSessionUpdate[],
-): readonly AcpArtifactUpdateInput[] {
-	const result: AcpArtifactUpdateInput[] = [];
-	for (const update of updates) {
-		const content = toArtifactContent(update.content);
-		if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
-			if (content.length > 0) {
-				result.push({
-					content,
-					type: update.sessionUpdate === "tool_call" ? "tool_call" : "tool_call_update",
-				});
-			}
-			continue;
-		}
-		result.push(...content);
-	}
-	return result;
-}
-
-function toArtifactContent(
-	content: AcpSessionUpdate["content"],
-): readonly AcpArtifactUpdateInput[] {
-	const result: AcpArtifactUpdateInput[] = [];
-	for (const block of contentBlocks(content)) {
-		if (block.type === "image" || block.type === "audio") {
-			result.push({ data: block.data, mimeType: block.mimeType, type: block.type });
-			continue;
-		}
-		if (block.type === "resource") {
-			result.push({ resource: block.resource, type: "resource" });
-			continue;
-		}
-		if (block.type === "resource_link") {
-			result.push({
-				type: "resource_link",
-				uri: block.uri,
-				...(block.name === undefined ? {} : { name: block.name }),
-				...(block.mimeType === undefined ? {} : { mimeType: block.mimeType }),
-			});
-		}
-	}
-	return result;
+async function extractMediaArtifacts(input: {
+	readonly artifactDir: string;
+	readonly assistantText: string;
+	readonly profile: ResolvedAcpProfile;
+	readonly sessionId: string;
+	readonly updates: readonly AcpSessionUpdate[];
+}) {
+	const brainDirs = resolveAntigravitySessionBrainDirs({
+		args: input.profile.args,
+		env: input.profile.env,
+		preset: input.profile.preset,
+		sessionId: input.sessionId,
+	});
+	return await extractAcpArtifacts({
+		artifactDir: input.artifactDir,
+		assistantText: input.assistantText,
+		updates: toAcpArtifactUpdates(input.updates, input.artifactDir),
+		...(brainDirs.length === 0
+			? {}
+			: {
+					allowedExternalDirectories: brainDirs,
+					excludedDirectories: brainDirs.map((dir) => join(dir, ".system_generated")),
+					scanExternalDirectories: brainDirs,
+				}),
+	});
 }
 
 function toPromptBlocks(
@@ -873,6 +866,7 @@ function imageExtension(mimeType: string): string {
 function imagePrompt(
 	request: PluginImageGenerateRequest,
 	staged: readonly StagedReference[],
+	profile: ResolvedAcpProfile,
 ): string {
 	const details: string[] = [];
 	if (request.size !== undefined) details.push(`Size: ${request.size}`);
@@ -883,8 +877,12 @@ function imagePrompt(
 	if (request.negativePrompt !== undefined) {
 		details.push(`Avoid: ${request.negativePrompt}`);
 	}
+	const outputInstruction =
+		profile.preset === "antigravity"
+			? "Use your image generation capability directly. If it saves the image file to your session artifact/brain path, finish immediately and report that saved file path (or save it inside the current working directory); do not copy or move files, run workflows, or use a terminal."
+			: "Write the final image file with an image extension inside the current working directory (or return it directly as an image content block) and mention its file name in your reply. Do not write outside the current working directory and do not use a terminal.";
 	return [
-		"Generate an image for the request below and save the output in the current working directory.",
+		"Generate an image for the request below.",
 		`Prompt: ${request.prompt}`,
 		...details,
 		...(staged.length === 0
@@ -894,14 +892,14 @@ function imagePrompt(
 						.map((reference) => reference.path.split(sep).at(-1))
 						.join(", ")}.`,
 				]),
-		"Write the final image file with an image extension inside the current working directory and mention its file name in your reply.",
-		"Do not write outside the current working directory and do not use a terminal.",
+		outputInstruction,
 	].join("\n");
 }
 
 function videoPrompt(
 	request: PluginVideoGenerateRequest,
 	staged: readonly StagedReference[],
+	profile: ResolvedAcpProfile,
 ): string {
 	const details: string[] = [];
 	if (request.aspectRatio !== undefined) details.push(`Aspect ratio: ${request.aspectRatio}`);
@@ -910,8 +908,12 @@ function videoPrompt(
 	}
 	if (request.resolution !== undefined) details.push(`Resolution: ${request.resolution}`);
 	if (request.negativePrompt !== undefined) details.push(`Avoid: ${request.negativePrompt}`);
+	const outputInstruction =
+		profile.preset === "antigravity"
+			? "Use your video generation capability directly. If it saves the video file to your session artifact/brain path, finish immediately and report that saved file path (or save it inside the current working directory); do not copy or move files, run workflows, or use a terminal."
+			: "Write the final video file with a video extension inside the current working directory (or return it directly as a resource/media block) and mention its file name in your reply. Do not write outside the current working directory and do not use a terminal.";
 	return [
-		"Generate a short video for the request below and save the output in the current working directory.",
+		"Generate a short video for the request below.",
 		`Prompt: ${request.prompt}`,
 		...details,
 		...(staged.length === 0
@@ -921,8 +923,7 @@ function videoPrompt(
 						.map((reference) => reference.path.split(sep).at(-1))
 						.join(", ")}.`,
 				]),
-		"Write the final video file with a video extension inside the current working directory and mention its file name in your reply.",
-		"Do not write outside the current working directory and do not use a terminal.",
+		outputInstruction,
 	].join("\n");
 }
 
@@ -1017,11 +1018,33 @@ async function isSafeMediaPermission(
 	return candidate !== undefined && (await isInsideArtifactDir(artifactDir, candidate));
 }
 
+const PATH_CANDIDATE_KEYS = new Set([
+	"path",
+	"filepath",
+	"file",
+	"filename",
+	"target",
+	"destination",
+]);
+
 function findPathCandidate(value: unknown, depth = 0): string | undefined {
-	if (depth > 3 || !isRecord(value)) return undefined;
-	for (const key of ["path", "filePath", "file", "filename", "target", "destination"]) {
-		const entry = value[key];
-		if (typeof entry === "string" && entry.trim().length > 0) return entry;
+	if (depth > 3 || value === null || value === undefined) return undefined;
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const nested = findPathCandidate(item, depth + 1);
+			if (nested !== undefined) return nested;
+		}
+		return undefined;
+	}
+	if (!isRecord(value)) return undefined;
+	for (const [key, entry] of Object.entries(value)) {
+		if (
+			PATH_CANDIDATE_KEYS.has(key.toLowerCase()) &&
+			typeof entry === "string" &&
+			entry.trim().length > 0
+		) {
+			return entry;
+		}
 	}
 	for (const entry of Object.values(value)) {
 		const nested = findPathCandidate(entry, depth + 1);

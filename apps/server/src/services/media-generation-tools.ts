@@ -158,7 +158,7 @@ export function createMediaGenerationTools(options: MediaGenerationToolsOptions)
 	const generateImageTool: DurableToolRegistration = {
 		deferred: true,
 		description:
-			"Generate an image from a text prompt (and optional reference media IDs) using a configured image-generation model, store it, and deliver it to the current chat.",
+			"Generate or edit an image from a text prompt (and optional reference media IDs) using a configured image-generation model (including ACP providers such as acp:antigravity and acp:codex), store it, and deliver it to the current chat. Keywords: draw, paint, picture, photo, illustration, edit image, 画图, 生图, 生成图片, 图片编辑.",
 		name: "generate_image",
 		parameters: {
 			additionalProperties: false,
@@ -186,7 +186,8 @@ export function createMediaGenerationTools(options: MediaGenerationToolsOptions)
 					type: "string",
 				},
 				providerId: {
-					description: "Optional specific model provider id.",
+					description:
+						"Optional specific model provider id (e.g. 'acp:antigravity', 'acp:codex', or 'openai-compatible').",
 					type: "string",
 				},
 				referenceMediaIds: {
@@ -357,7 +358,7 @@ export function createMediaGenerationTools(options: MediaGenerationToolsOptions)
 	const generateVideoTool: DurableToolRegistration = {
 		deferred: true,
 		description:
-			"Submit an asynchronous video generation job from a prompt (and optional reference image media IDs). Returns immediately with a taskId; the completed video is delivered to the chat automatically.",
+			"Submit an asynchronous video generation job from a prompt (and optional reference image media IDs) using a configured video-generation model (such as acp:antigravity). Returns immediately with a taskId; the completed video is delivered to the chat automatically. Keywords: video, clip, animation, image-to-video, 生视频, 生成视频, 图生视频.",
 		name: "generate_video",
 		parameters: {
 			additionalProperties: false,
@@ -384,7 +385,7 @@ export function createMediaGenerationTools(options: MediaGenerationToolsOptions)
 					type: "string",
 				},
 				providerId: {
-					description: "Optional specific model provider id.",
+					description: "Optional specific model provider id (e.g. 'acp:antigravity').",
 					type: "string",
 				},
 				referenceMediaIds: {

@@ -92,9 +92,11 @@ export const ACP_PRESET_TEMPLATES: Readonly<Record<AcpPreset, AcpPresetTemplate>
 		command: "agy",
 		defaultId: "antigravity",
 		defaultModels: [
-			createAcpModel("gemini-3-pro", {
+			createAcpModel("gemini-4-hydrogen-high", {
+				defaultReasoningLevel: "high",
 				enabled: true,
-				name: "Antigravity (Default)",
+				name: "Gemini 4 Hydrogen (High)",
+				reasoningLevels: ["low", "medium", "high", "xhigh"],
 				supportsImage: true,
 				supportsImageGeneration: true,
 				supportsReasoning: true,

@@ -350,4 +350,100 @@ describe("media generation phase 3", () => {
 			await lifecycle.stop();
 		}
 	});
+
+	test("exposes media-generation turn hints and Chinese/English tool_search keywords when media providers exist", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "tsukaima-media-hints-"));
+		directories.push(directory);
+		const { lifecycle } = createApp({
+			TSUKAIMA_DATA_DIR: directory,
+			TSUKAIMA_PORT: "7420",
+			TSUKAIMA_WEB_ORIGIN: "http://127.0.0.1:7421",
+		});
+		await lifecycle.start();
+
+		try {
+			const created = await createLocalChat(lifecycle, {
+				sessionTitle: "Media Hints Test",
+				title: "Media Hints Chat",
+			});
+			const [sessionRow] =
+				(await lifecycle.domainDatabase
+					?.select({ durableConversationId: conversations.durableConversationId })
+					.from(conversations)
+					.where(eq(conversations.id, created.sessionId))
+					.limit(1)) ?? [];
+			const durableId = sessionRow?.durableConversationId;
+			if (durableId === undefined) throw new Error("Durable conversation id missing");
+
+			// Without any media provider configured, media-generation hints stay absent.
+			const emptySections = await lifecycle.contextProvider.renderTurnContext({
+				conversationId: durableId,
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(emptySections.some((section) => section.key === "media-generation")).toBe(false);
+
+			const unregisterAgy = lifecycle.pluginHost.registerModelProvider("acp", {
+				id: "acp:antigravity",
+				isConfigured: () => true,
+				listModels: () => [
+					{
+						capabilities: ["image.generate", "image.edit", "video.generate"],
+						id: "gemini-4-hydrogen-high",
+						input: ["text", "image"],
+						name: "Gemini 4 Hydrogen (High)",
+						output: ["text", "image", "video"],
+					},
+				],
+				createPort: () => {
+					throw new Error("not used");
+				},
+				generateImage: async () => {
+					throw new Error("not used");
+				},
+				submitVideoJob: () => {
+					throw new Error("not used");
+				},
+			});
+
+			try {
+				const populatedSections = await lifecycle.contextProvider.renderTurnContext({
+					conversationId: durableId,
+					inputs: [],
+					nowMs: Date.now(),
+					triggers: [],
+				});
+				const mediaSection = populatedSections.find(
+					(section) => section.key === "media-generation",
+				);
+				expect(mediaSection).toBeDefined();
+				expect(mediaSection?.text).toContain("generate_image");
+				expect(mediaSection?.text).toContain("generate_video");
+				expect(mediaSection?.text).toContain('providerId="acp:antigravity"');
+				expect(mediaSection?.text).toContain('modelId="gemini-4-hydrogen-high"');
+
+				const workspaceSection = populatedSections.find(
+					(section) => section.key === "workspace-models",
+				);
+				expect(workspaceSection?.text).not.toContain("tasks such as image generation");
+
+				// Verify deferred tool descriptions match both Chinese and English discovery terms.
+				const extension = createMediaGenerationTools({
+					generateImage: (request) => lifecycle.pluginHost.generateImageModel(request),
+					logger: createLogger({ level: "error" }),
+					media: lifecycle.media,
+				});
+				const imageTool = extension.tools?.find((tool) => tool.name === "generate_image");
+				const videoTool = extension.tools?.find((tool) => tool.name === "generate_video");
+				expect(imageTool?.description).toContain("生图");
+				expect(imageTool?.description).toContain("画图");
+				expect(videoTool?.description).toContain("生视频");
+			} finally {
+				unregisterAgy();
+			}
+		} finally {
+			await lifecycle.stop();
+		}
+	});
 });
