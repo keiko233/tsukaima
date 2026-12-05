@@ -988,7 +988,6 @@ function validateNativeTools(
 	entries: readonly PiWorkspaceNativeToolName[] | undefined,
 ): readonly PiWorkspaceNativeToolName[] {
 	const names = entries ?? NATIVE_TOOL_NAMES;
-	if (names.length === 0) throw invalidConfig("nativeTools must not be empty");
 	const unique = new Set<PiWorkspaceNativeToolName>();
 	for (const name of names) {
 		if (!NATIVE_TOOL_NAMES.includes(name)) {

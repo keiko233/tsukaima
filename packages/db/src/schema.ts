@@ -937,7 +937,7 @@ export const workspaceSessions = sqliteTable(
 		tagsJson: text("tags_json").notNull().default("[]"),
 		taskId: text("task_id").references(() => codingTasks.id, { onDelete: "set null" }),
 		updatedAtMs: integer("updated_at_ms").notNull(),
-		workspaceKind: text("workspace_kind", { enum: ["coding", "sandbox"] })
+		workspaceKind: text("workspace_kind", { enum: ["coding", "maintenance", "sandbox"] })
 			.notNull()
 			.default("coding"),
 		ownerUserId: text("owner_user_id"),

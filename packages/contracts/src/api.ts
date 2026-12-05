@@ -279,7 +279,7 @@ export const workspaceReferenceSchema = z.object({
 });
 export type WorkspaceReference = z.infer<typeof workspaceReferenceSchema>;
 
-export const workspaceKindSchema = z.enum(["coding", "sandbox"]);
+export const workspaceKindSchema = z.enum(["coding", "maintenance", "sandbox"]);
 export type WorkspaceKind = z.infer<typeof workspaceKindSchema>;
 
 export const workspaceSummarySchema = z.object({
@@ -1008,6 +1008,8 @@ export const settingsViewSchema = z.object({
 	availableModels: z.array(modelCatalogEntrySchema).optional(),
 	chatModel: modelSelectionSchema.optional(),
 	chatThinking: thinkingLevelSchema.optional(),
+	/** Default model for isolated maintenance (hygiene) workspaces. */
+	hygieneModel: modelSelectionSchema.optional(),
 	logLevel: logLevelSchema,
 	/** Models that plugins advertise for the busy-run sidechat classifier. */
 	models: z.array(modelCatalogEntrySchema).optional(),
@@ -1036,6 +1038,8 @@ export const runtimeSettingsSchema = z.object({
 	chatThinking: thinkingLevelSchema.optional(),
 	/** Default lightweight model id for pre-model conversation gating (`ConversationGatePort`). */
 	gateModelId: z.string().min(1).optional(),
+	/** Default model for isolated maintenance (hygiene) workspaces. */
+	hygieneModel: modelSelectionSchema.optional(),
 	logLevel: logLevelSchema,
 	/**
 	 * Default model id (inside the active provider) for background memory consolidation, kept
@@ -1058,6 +1062,7 @@ export const runtimeSettingsPatchSchema = z
 		chatModel: modelSelectionSchema.nullish(),
 		chatThinking: thinkingLevelSchema.nullish(),
 		gateModelId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
+		hygieneModel: modelSelectionSchema.nullish(),
 		logLevel: logLevelSchema.optional(),
 		memoryModelId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
 		modelProviderId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
@@ -1070,6 +1075,7 @@ export const runtimeSettingsPatchSchema = z
 			input.chatModel !== undefined ||
 			input.chatThinking !== undefined ||
 			input.gateModelId !== undefined ||
+			input.hygieneModel !== undefined ||
 			input.logLevel !== undefined ||
 			input.memoryModelId !== undefined ||
 			input.modelProviderId !== undefined ||

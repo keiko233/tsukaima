@@ -13,6 +13,9 @@ import {
 } from "./workspace-tools.ts";
 import { SCHEDULE_TOOL_NAMES } from "./schedule-tools.ts";
 
+/** Pi-native coding tools. They are not durable host tools, but the maintenance policy names them explicitly. */
+const NATIVE_CODING_TOOL_NAMES = ["read", "bash", "edit", "write"] as const;
+
 export interface ComputeOmittedSessionToolsInput {
 	/** Whether prompt-mutation tools are available at all (`prompts.agentAccess()`). */
 	readonly agentAccess: boolean;
@@ -53,6 +56,8 @@ export function computeOmittedSessionTools(
 	const isImChat = input.kind === "private" || input.kind === "group";
 	const isSandboxWorkspace =
 		!readFailed && input.kind === "workspace" && input.capabilities.includes("sandbox");
+	const isMaintenanceWorkspace =
+		!readFailed && input.kind === "workspace" && input.capabilities.includes("maintenance");
 	const sandboxAllowed =
 		!readFailed &&
 		input.sandboxWorkspaceEnabled === true &&
@@ -80,6 +85,17 @@ export function computeOmittedSessionTools(
 	} else if (input.kind === "workspace") {
 		if (isSandboxWorkspace) {
 			for (const name of WORKSPACE_TOOL_NAMES) removed.add(name);
+		} else if (isMaintenanceWorkspace) {
+			// Maintenance workspaces are a fully isolated surface: no workspace, coding, sandbox,
+			// admin, or native execution tools until an explicit maintenance tool is registered.
+			for (const name of [
+				...NATIVE_CODING_TOOL_NAMES,
+				...CODING_AGENT_TOOL_NAMES,
+				...WORKSPACE_TOOL_NAMES,
+				...SANDBOX_WORKSPACE_TOOL_NAMES,
+			]) {
+				removed.add(name);
+			}
 		} else {
 			removed.add("workspace_spawn");
 		}
