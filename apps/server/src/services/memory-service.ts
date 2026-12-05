@@ -6,8 +6,10 @@ import {
 	eq,
 	gt,
 	inArray,
+	isNotNull,
 	isNull,
 	like,
+	lt,
 	lte,
 	ne,
 	or,
@@ -88,6 +90,13 @@ const RECALL_WEIGHTS = {
 const LOCAL_VECTOR_SEEDS = 3;
 const EMBED_BATCH_SIZE = 32;
 const EMBED_BACKFILL_DELAY_MS = 5_000;
+/** Unreviewed `pending` memories are noise after two weeks even without an explicit TTL. */
+const DEFAULT_STALE_PENDING_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1_000;
+/** Active `todo` memories are intentionally longer-lived, but not permanent. */
+const DEFAULT_STALE_TODO_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1_000;
+/** Hard cap so one hygiene pass never scans or writes an unbounded candidate set. */
+const HYGIENE_BATCH_LIMIT = 200;
+const LOW_CONFIDENCE_THRESHOLD = 0.5;
 const MEMORY_TASK_PERMISSIONS: readonly PluginPermission[] = [
 	"tasks.create",
 	"tasks.get",
@@ -165,6 +174,32 @@ export interface MemoryRecallInput {
 	readonly limit?: number | undefined;
 	readonly query?: string | undefined;
 	readonly scopeFilter?: SQL | undefined;
+}
+
+export interface MemoryStaleExpiryOptions {
+	readonly limit?: number | undefined;
+	readonly pendingMaxAgeMs?: number | undefined;
+	readonly todoMaxAgeMs?: number | undefined;
+}
+
+export type MemoryHygieneReason =
+	| "cross_conversation_duplicate"
+	| "low_confidence"
+	| "stale_pending"
+	| "stale_todo";
+
+export interface MemoryHygieneCandidate {
+	readonly memory: MemoryRow;
+	readonly reasons: readonly MemoryHygieneReason[];
+}
+
+export interface MemoryHygieneCandidateOptions {
+	readonly limit?: number | undefined;
+}
+
+export interface MemoryEmbeddingStatus {
+	readonly embeddingModelId?: string | undefined;
+	readonly pendingRows: number;
 }
 
 export interface RankedMemory {
@@ -420,6 +455,10 @@ function nowIso(date: Date): string {
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+function hygieneBatchLimit(limit: number | undefined): number {
+	return Math.max(1, Math.min(HYGIENE_BATCH_LIMIT, Math.floor(limit ?? HYGIENE_BATCH_LIMIT)));
 }
 
 function combine(conditions: readonly (SQL | undefined)[]): SQL {
@@ -1212,6 +1251,201 @@ export class MemoryService {
 		}
 		if (rows.length > 0) this.#logger.info("expired due memories", { count: rows.length });
 		return rows.length;
+	}
+
+	/**
+	 * Deterministic TTL sweep for rows that never got an explicit expiry: unreviewed pending
+	 * memories and long-lived open todos. Every transition stores why it happened so a later
+	 * review can distinguish TTL expiry from an explicit `expiresAt`.
+	 */
+	async expireStalePendingAndTodos(options: MemoryStaleExpiryOptions = {}): Promise<number> {
+		const pendingMaxAgeMs = Math.max(
+			0,
+			options.pendingMaxAgeMs ?? DEFAULT_STALE_PENDING_MAX_AGE_MS,
+		);
+		const todoMaxAgeMs = Math.max(0, options.todoMaxAgeMs ?? DEFAULT_STALE_TODO_MAX_AGE_MS);
+		const limit = hygieneBatchLimit(options.limit);
+		const database = this.#db();
+		const nowDate = this.#now();
+		const now = nowIso(nowDate);
+		const pendingCutoff = nowIso(new Date(nowDate.getTime() - pendingMaxAgeMs));
+		const todoCutoff = nowIso(new Date(nowDate.getTime() - todoMaxAgeMs));
+		const rows = await database
+			.select()
+			.from(memories)
+			.where(
+				and(
+					isNull(memories.expiresAt),
+					isNull(memories.revokedAt),
+					or(
+						and(eq(memories.status, "pending"), lte(memories.createdAt, pendingCutoff)),
+						and(
+							eq(memories.status, "active"),
+							eq(memories.kind, "todo"),
+							lte(memories.createdAt, todoCutoff),
+						),
+					),
+				),
+			)
+			.orderBy(asc(memories.createdAt), asc(memories.id))
+			.limit(limit);
+		if (rows.length === 0) return 0;
+		for (const row of rows) {
+			const staleKind = row.status === "pending" ? "pending" : "todo";
+			const maxAgeMs = staleKind === "pending" ? pendingMaxAgeMs : todoMaxAgeMs;
+			const evidence = mergeEvidence(
+				row.evidenceJson,
+				{
+					agedAt: row.createdAt,
+					maxAgeMs,
+					previousStatus: row.status,
+					reason: "stale_ttl",
+					staleKind,
+				},
+				now,
+			);
+			await database
+				.update(memories)
+				.set({ evidenceJson: evidence, status: "expired", updatedAt: now })
+				.where(eq(memories.id, row.id));
+		}
+		const pendingCount = rows.filter((row) => row.status === "pending").length;
+		await this.#recordAudit(
+			"memory.expire_stale",
+			{
+				id: rows.map((row) => row.id).join(","),
+				kind: "sweep",
+				scope: "global",
+				status: "expired",
+			},
+			"ok",
+			"stale_ttl",
+		);
+		this.#logger.info("expired stale memories", {
+			count: rows.length,
+			pending: pendingCount,
+			todos: rows.length - pendingCount,
+		});
+		return rows.length;
+	}
+
+	/**
+	 * Review queue for deterministic hygiene: old pending/todo rows, low-confidence memories, and
+	 * same-kind near-duplicates that appear in more than one conversation. Each query is bounded,
+	 * and the merged result is capped by `options.limit`.
+	 */
+	async hygieneAuditCandidates(
+		options: MemoryHygieneCandidateOptions = {},
+	): Promise<MemoryHygieneCandidate[]> {
+		const limit = hygieneBatchLimit(options.limit);
+		const database = this.#db();
+		const nowDate = this.#now();
+		const pendingCutoff = nowIso(new Date(nowDate.getTime() - DEFAULT_STALE_PENDING_MAX_AGE_MS));
+		const todoCutoff = nowIso(new Date(nowDate.getTime() - DEFAULT_STALE_TODO_MAX_AGE_MS));
+		const reasonsById = new Map<string, { memory: MemoryRow; reasons: Set<MemoryHygieneReason> }>();
+		const add = (rows: readonly MemoryRow[], reason: MemoryHygieneReason): void => {
+			for (const row of rows) {
+				const existing = reasonsById.get(row.id);
+				if (existing === undefined) {
+					reasonsById.set(row.id, { memory: row, reasons: new Set([reason]) });
+				} else {
+					existing.reasons.add(reason);
+				}
+			}
+		};
+		add(
+			await database
+				.select()
+				.from(memories)
+				.where(
+					and(
+						eq(memories.status, "pending"),
+						isNull(memories.expiresAt),
+						isNull(memories.revokedAt),
+						lte(memories.createdAt, pendingCutoff),
+					),
+				)
+				.orderBy(asc(memories.createdAt), asc(memories.id))
+				.limit(limit),
+			"stale_pending",
+		);
+		add(
+			await database
+				.select()
+				.from(memories)
+				.where(
+					and(
+						eq(memories.status, "active"),
+						eq(memories.kind, "todo"),
+						isNull(memories.expiresAt),
+						isNull(memories.revokedAt),
+						lte(memories.createdAt, todoCutoff),
+					),
+				)
+				.orderBy(asc(memories.createdAt), asc(memories.id))
+				.limit(limit),
+			"stale_todo",
+		);
+		add(
+			await database
+				.select()
+				.from(memories)
+				.where(
+					and(
+						inArray(memories.status, ["active", "pending"]),
+						isNull(memories.revokedAt),
+						lt(memories.confidence, LOW_CONFIDENCE_THRESHOLD),
+					),
+				)
+				.orderBy(asc(memories.confidence), desc(memories.updatedAt), asc(memories.id))
+				.limit(limit),
+			"low_confidence",
+		);
+		const duplicatePool = await database
+			.select()
+			.from(memories)
+			.where(
+				and(
+					inArray(memories.status, ["active", "pending"]),
+					isNull(memories.revokedAt),
+					isNotNull(memories.conversationId),
+				),
+			)
+			.orderBy(desc(memories.updatedAt), asc(memories.id))
+			.limit(HYGIENE_BATCH_LIMIT * 2);
+		const duplicateGroups = new Map<string, MemoryRow[]>();
+		for (const row of duplicatePool) {
+			const stem = canonicalTextStem(`${row.summary}\n${row.content}`);
+			if (stem.length === 0) continue;
+			const key = `${row.kind}\u0000${stem}`;
+			const group = duplicateGroups.get(key);
+			if (group === undefined) {
+				duplicateGroups.set(key, [row]);
+			} else {
+				group.push(row);
+			}
+		}
+		for (const group of duplicateGroups.values()) {
+			const conversationIds = new Set(
+				group
+					.map((row) => row.conversationId)
+					.filter((conversationId): conversationId is string => conversationId !== null),
+			);
+			if (conversationIds.size < 2) continue;
+			add(group, "cross_conversation_duplicate");
+		}
+		return [...reasonsById.values()]
+			.toSorted((left, right) => {
+				if (right.reasons.size !== left.reasons.size) {
+					return right.reasons.size - left.reasons.size;
+				}
+				if (left.memory.updatedAt !== right.memory.updatedAt) {
+					return left.memory.updatedAt.localeCompare(right.memory.updatedAt);
+				}
+				return left.memory.id.localeCompare(right.memory.id);
+			})
+			.slice(0, limit)
+			.map(({ memory, reasons }) => ({ memory, reasons: [...reasons].toSorted() }));
 	}
 
 	/**
@@ -2652,14 +2886,16 @@ export class MemoryService {
 		const currentModel = await this.#embeddingModelId?.().catch(() => undefined);
 		// Rows with no vector, and rows embedded by a previously configured model, are both
 		// backfilled. A provider failure leaves every row untouched for the next scheduled run.
-		const embeddingCondition =
-			currentModel === undefined
-				? isNull(memories.embeddingJson)
-				: or(isNull(memories.embeddingJson), ne(memories.embeddingModel, currentModel));
 		const rows = await database
 			.select()
 			.from(memories)
-			.where(and(eq(memories.status, "active"), isNull(memories.revokedAt), embeddingCondition))
+			.where(
+				and(
+					eq(memories.status, "active"),
+					isNull(memories.revokedAt),
+					this.#pendingEmbeddingCondition(currentModel),
+				),
+			)
 			.orderBy(desc(memories.pinned), desc(memories.importance), desc(memories.updatedAt))
 			.limit(Math.max(1, limit));
 		if (rows.length === 0) return { embedded: 0 };
@@ -2682,6 +2918,35 @@ export class MemoryService {
 			this.#logger.debug("memory embedding backfill unavailable", { error: errorMessage(error) });
 			return { embedded: 0 };
 		}
+	}
+
+	#pendingEmbeddingCondition(currentModel: string | undefined): SQL {
+		return currentModel === undefined
+			? isNull(memories.embeddingJson)
+			: (or(isNull(memories.embeddingJson), ne(memories.embeddingModel, currentModel)) ??
+					sql`1 = 1`);
+	}
+
+	/**
+	 * Admin status. `pendingRows` intentionally mirrors the backfill predicate so a stale vector
+	 * from a previous embedding model is visible instead of looking fully embedded.
+	 */
+	async embeddingStatus(): Promise<MemoryEmbeddingStatus> {
+		const currentModel = await this.#embeddingModelId?.().catch(() => undefined);
+		const [row] = await this.#db()
+			.select({ value: sql<number>`count(*)` })
+			.from(memories)
+			.where(
+				and(
+					eq(memories.status, "active"),
+					isNull(memories.revokedAt),
+					this.#pendingEmbeddingCondition(currentModel),
+				),
+			);
+		return {
+			...(currentModel === undefined ? {} : { embeddingModelId: currentModel }),
+			pendingRows: Number(row?.value ?? 0),
+		};
 	}
 
 	/** Coalesced, delayed `memory.embed` task; safe to call on every memory write. */

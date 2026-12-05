@@ -53,7 +53,15 @@ export {
 	type StickerReplyTransformResult,
 	type StickerTextPiece,
 } from "./output.ts";
-export { StickerRepository, type StickerItemInput, type StickerItemPatch } from "./repository.ts";
+export {
+	isStickerItemMissingSemantics,
+	isStickerSemanticProfileEmpty,
+	StickerRepository,
+	type StickerHygieneCandidate,
+	type StickerHygieneReason,
+	type StickerItemInput,
+	type StickerItemPatch,
+} from "./repository.ts";
 export {
 	rankStickerItem,
 	StickerSelectionService,
@@ -68,7 +76,11 @@ export {
 	resolveStickerDecisionPrompt,
 	STICKER_DECISION_PROMPT_MAX_CHARS,
 } from "./prompt.ts";
-export { registerStickerRpc } from "./rpc.ts";
+export {
+	reclassifyMissingSemantics,
+	registerStickerRpc,
+	type StickerSemanticReclassifyResult,
+} from "./rpc.ts";
 export {
 	classifyStickerSemantics,
 	createSemanticClassifier,
