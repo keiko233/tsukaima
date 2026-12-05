@@ -35,6 +35,10 @@ async function setup(
 	options: {
 		readonly audit?: (entry: AuditEntry) => Promise<void>;
 		readonly complete?: (prompt: string) => Promise<string | undefined>;
+		readonly embed?: (
+			texts: readonly string[],
+		) => Promise<{ modelId: string; vectors: readonly (readonly number[])[] } | undefined>;
+		readonly embeddingModelId?: () => Promise<string | undefined>;
 		readonly llmEnabled?: boolean;
 		readonly logger?: Logger;
 		readonly tasks?: PluginTaskService;
@@ -57,6 +61,10 @@ async function setup(
 		...(options.audit === undefined ? {} : { audit: options.audit }),
 		database: () => database,
 		...(options.complete === undefined ? {} : { complete: options.complete }),
+		...(options.embed === undefined ? {} : { embed: options.embed }),
+		...(options.embeddingModelId === undefined
+			? {}
+			: { embeddingModelId: options.embeddingModelId }),
 		...(options.llmEnabled === undefined ? {} : { llmEnabled: () => options.llmEnabled === true }),
 		logger: options.logger ?? logger,
 		now,
@@ -811,5 +819,195 @@ describe("additive compaction", () => {
 			.from(memories)
 			.where(and(eq(memories.conversationId, "session-cons-d2"), ne(memories.kind, "summary")));
 		expect(rows.map((row) => row.summary)).toEqual(["用户喜欢喝茉莉花茶"]);
+	});
+});
+
+describe("memory hygiene", () => {
+	test("expires stale pending and todo rows without an explicit expiry and audits the sweep", async () => {
+		const auditEntries: AuditEntry[] = [];
+		const { database, memory } = await setup({
+			audit: async (entry) => {
+				auditEntries.push(entry);
+			},
+		});
+		const pending = await memory.create({
+			kind: "fact",
+			scope: "global",
+			status: "pending",
+			summary: "Synthetic stale pending memory",
+		});
+		const todo = await memory.create({
+			kind: "todo",
+			scope: "global",
+			status: "active",
+			summary: "Synthetic stale todo memory",
+		});
+		const freshPending = await memory.create({
+			kind: "fact",
+			scope: "global",
+			status: "pending",
+			summary: "Synthetic fresh pending memory",
+		});
+		const freshTodo = await memory.create({
+			kind: "todo",
+			scope: "global",
+			status: "active",
+			summary: "Synthetic fresh todo memory",
+		});
+		const explicitExpiryTodo = await memory.create({
+			expiresAt: "2026-11-20T00:00:00.000Z",
+			kind: "todo",
+			scope: "global",
+			status: "active",
+			summary: "Synthetic todo with explicit expiry",
+		});
+		for (const id of [pending.memory.id, todo.memory.id, explicitExpiryTodo.memory.id]) {
+			await database
+				.update(memories)
+				.set({ createdAt: "2026-09-01T00:00:00.000Z" })
+				.where(eq(memories.id, id));
+		}
+
+		expect(await memory.expireStalePendingAndTodos()).toBe(2);
+		expect((await memory.get(pending.memory.id))?.status).toBe("expired");
+		expect((await memory.get(todo.memory.id))?.status).toBe("expired");
+		expect((await memory.get(freshPending.memory.id))?.status).toBe("pending");
+		expect((await memory.get(freshTodo.memory.id))?.status).toBe("active");
+		expect((await memory.get(explicitExpiryTodo.memory.id))?.status).toBe("active");
+		const pendingEvidence = JSON.parse((await memory.get(pending.memory.id))?.evidenceJson ?? "{}");
+		expect(pendingEvidence).toMatchObject({
+			previousStatus: "pending",
+			reason: "stale_ttl",
+			staleKind: "pending",
+		});
+		const todoEvidence = JSON.parse((await memory.get(todo.memory.id))?.evidenceJson ?? "{}");
+		expect(todoEvidence).toMatchObject({
+			previousStatus: "active",
+			reason: "stale_ttl",
+			staleKind: "todo",
+		});
+		expect(auditEntries).toContainEqual(
+			expect.objectContaining({
+				action: "memory.expire_stale",
+				reason: "stale_ttl",
+				result: "ok",
+			}),
+		);
+	});
+
+	test("honors the stale sweep batch limit", async () => {
+		const { database, memory } = await setup();
+		for (let index = 0; index < 3; index += 1) {
+			const created = await memory.create({
+				kind: "fact",
+				scope: "global",
+				status: "pending",
+				summary: `Synthetic stale pending ${["alpha", "beta", "gamma"][index]}`,
+			});
+			await database
+				.update(memories)
+				.set({ createdAt: "2026-09-01T00:00:00.000Z" })
+				.where(eq(memories.id, created.memory.id));
+		}
+		expect(await memory.expireStalePendingAndTodos({ limit: 2 })).toBe(2);
+		expect((await memory.list({ status: "pending" })).length).toBe(1);
+	});
+
+	test("embeddingStatus counts null and stale-model embeddings for active rows", async () => {
+		const { database, memory } = await setup({
+			embed: async (texts) => ({
+				modelId: "embed-current",
+				vectors: texts.map(() => [1, 0]),
+			}),
+			embeddingModelId: async () => "embed-current",
+		});
+		const current = await memory.create({
+			kind: "fact",
+			scope: "global",
+			summary: "Synthetic current embedding",
+		});
+		const missing = await memory.create({
+			kind: "fact",
+			scope: "global",
+			summary: "Synthetic missing embedding",
+		});
+		const stale = await memory.create({
+			kind: "fact",
+			scope: "global",
+			summary: "Synthetic stale embedding",
+		});
+		await database
+			.update(memories)
+			.set({ embeddingJson: JSON.stringify([1, 0]), embeddingModel: "embed-current" })
+			.where(eq(memories.id, current.memory.id));
+		await database
+			.update(memories)
+			.set({ embeddingJson: JSON.stringify([0, 1]), embeddingModel: "embed-old" })
+			.where(eq(memories.id, stale.memory.id));
+
+		expect(await memory.embeddingStatus()).toEqual({
+			embeddingModelId: "embed-current",
+			pendingRows: 2,
+		});
+		expect(await memory.embedPending()).toMatchObject({ embedded: 2 });
+		expect((await memory.get(missing.memory.id))?.embeddingModel).toBe("embed-current");
+		expect((await memory.get(stale.memory.id))?.embeddingModel).toBe("embed-current");
+		expect(await memory.embeddingStatus()).toEqual({
+			embeddingModelId: "embed-current",
+			pendingRows: 0,
+		});
+	});
+
+	test("hygieneAuditCandidates finds stale, low-confidence, and cross-conversation duplicates", async () => {
+		const { database, memory } = await setup();
+		await seedSession(database, { id: "hygiene-session-a" });
+		await seedSession(database, { id: "hygiene-session-b" });
+		const pending = await memory.create({
+			kind: "fact",
+			scope: "global",
+			status: "pending",
+			summary: "Synthetic aged pending candidate",
+		});
+		const todo = await memory.create({
+			kind: "todo",
+			scope: "global",
+			status: "active",
+			summary: "Synthetic aged todo candidate",
+		});
+		const lowConfidence = await memory.create({
+			confidence: 0.2,
+			kind: "fact",
+			scope: "global",
+			summary: "Synthetic low confidence candidate",
+		});
+		const duplicateA = await memory.create({
+			conversationId: "hygiene-session-a",
+			kind: "preference",
+			scope: "conversation",
+			summary: "Synthetic shared duplicate preference",
+		});
+		const duplicateB = await memory.create({
+			conversationId: "hygiene-session-b",
+			kind: "preference",
+			scope: "conversation",
+			summary: "Synthetic shared duplicate preference",
+		});
+		for (const id of [pending.memory.id, todo.memory.id]) {
+			await database
+				.update(memories)
+				.set({ createdAt: "2026-09-01T00:00:00.000Z" })
+				.where(eq(memories.id, id));
+		}
+
+		const candidates = await memory.hygieneAuditCandidates({ limit: 20 });
+		const reasonsById = new Map(
+			candidates.map((candidate) => [candidate.memory.id, candidate.reasons]),
+		);
+		expect(reasonsById.get(pending.memory.id)).toContain("stale_pending");
+		expect(reasonsById.get(todo.memory.id)).toContain("stale_todo");
+		expect(reasonsById.get(lowConfidence.memory.id)).toContain("low_confidence");
+		expect(reasonsById.get(duplicateA.memory.id)).toContain("cross_conversation_duplicate");
+		expect(reasonsById.get(duplicateB.memory.id)).toContain("cross_conversation_duplicate");
+		expect(await memory.hygieneAuditCandidates({ limit: 2 })).toHaveLength(2);
 	});
 });

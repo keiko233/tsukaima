@@ -8,6 +8,7 @@ import {
 	recordValue,
 	stickerPackSourceSchema,
 	stickerReviewStatusSchema,
+	type StickerItem,
 } from "./domain.ts";
 import type { LearningService } from "./learning.ts";
 import { elapsedMs, logErrorMessage, traceLog } from "./logging.ts";
@@ -18,7 +19,7 @@ import {
 } from "./import-service.ts";
 import { StickerProgressTracker } from "./progress.ts";
 import { resolveStickerDecisionPrompt } from "./prompt.ts";
-import type { StickerRepository } from "./repository.ts";
+import { isStickerItemMissingSemantics, type StickerRepository } from "./repository.ts";
 import type { StickerSelectionService } from "./selection.ts";
 import {
 	isVisionCapablePluginModel,
@@ -192,6 +193,161 @@ function asItemPatch(input: Record<string, unknown>) {
 		...(revokedAt === undefined ? {} : { revokedAt }),
 		...(score === undefined ? {} : { score }),
 	};
+}
+
+export interface StickerSemanticReclassifyResult {
+	readonly classifier: string;
+	readonly skipped: number;
+	readonly updated: number;
+}
+
+interface ReclassifyStickerSemanticsOptions {
+	readonly context: PluginContext;
+	readonly jobId?: string | undefined;
+	readonly limit?: number | undefined;
+	readonly missingSemanticsOnly?: boolean | undefined;
+	readonly record?: Record<string, unknown> | undefined;
+	readonly repository: StickerRepository;
+	readonly tracker?: StickerProgressTracker | undefined;
+}
+
+/**
+ * Classifies stored items with a bounded worker pool. Existing rows are only written when the
+ * classifier actually changes their description or labels; `missingSemanticsOnly` narrows the
+ * scan to rows that never got a usable description or semantic profile.
+ */
+async function reclassifyStickerSemantics(
+	options: ReclassifyStickerSemanticsOptions,
+): Promise<StickerSemanticReclassifyResult> {
+	const { context, jobId, repository, tracker } = options;
+	const record = options.record ?? {};
+	const updateProgress = (patch: Parameters<StickerProgressTracker["update"]>[1]): void => {
+		if (tracker !== undefined && jobId !== undefined) tracker.update(jobId, patch);
+	};
+	try {
+		const media = context.media;
+		if (media === undefined) throw new Error("Host media bridge is unavailable");
+		const mediaApi = media;
+		const packId = normalizeText(record.packId);
+		const settings = recordValue((await context.settings?.get()) ?? {});
+		const semanticConcurrency = concurrencySetting(record, settings, "semanticConcurrency");
+		const packs = new Map((await repository.listPacks()).map((pack) => [pack.id, pack]));
+		let items: readonly StickerItem[] = await repository.listItems(
+			packId.length === 0 ? undefined : packId,
+		);
+		if (options.missingSemanticsOnly === true) items = items.filter(isStickerItemMissingSemantics);
+		const itemLimit = options.limit ?? asNumber(record.limit);
+		if (itemLimit !== undefined) items = items.slice(0, Math.max(1, Math.floor(itemLimit)));
+		const targetTitle = packId.length > 0 ? packs.get(packId)?.name : undefined;
+		updateProgress({
+			...(targetTitle === undefined ? {} : { packTitle: targetTitle }),
+			current: 0,
+			stage: "classifying",
+			total: items.length,
+		});
+		const classifier = await configuredClassifier(context, record);
+		const limit = pLimit(semanticConcurrency);
+		let updated = 0;
+		let skipped = 0;
+		let processed = 0;
+		await limit.map(items, async (item) => {
+			updateProgress({
+				classified: updated,
+				current: processed,
+				currentItem: item.name,
+				skipped,
+				stage: "classifying",
+			});
+			let bytes: Uint8Array | undefined;
+			let classify = false;
+			if (item.mediaId.length > 0) {
+				const isImage = item.mimeType.startsWith("image/");
+				if (isImage) {
+					classify = true;
+					try {
+						bytes = await mediaApi.readBytes(item.mediaId);
+					} catch {
+						classify = false;
+					}
+				}
+			}
+			if (!classify) {
+				skipped += 1;
+			} else {
+				const profile = await classifier.classify({
+					...(bytes === undefined ? {} : { bytes }),
+					...(item.semantic.emoji === undefined ? {} : { emoji: item.semantic.emoji }),
+					mimeType: item.mimeType,
+					title: packs.get(item.packId)?.name ?? item.name,
+				});
+				const changed = hasProfileChanges(item, profile);
+				if (changed) {
+					updateProgress({
+						classified: updated,
+						current: processed,
+						currentItem: item.name,
+						skipped,
+						stage: "saving",
+					});
+					await repository.updateItem(item.id, {
+						description: profile.description,
+						emotions: [...profile.emotions],
+						keywords: [...profile.keywords],
+						semantic: profile,
+					});
+					updated += 1;
+				} else {
+					skipped += 1;
+				}
+			}
+			processed += 1;
+			updateProgress({
+				classified: updated,
+				current: processed,
+				currentItem: item.name,
+				skipped,
+				stage: "saving",
+			});
+		});
+		await context.audit?.record({
+			action: "sticker.semantic.reclassified",
+			actorKind: "user",
+			payload: {
+				classifier: classifier.name,
+				packId: packId.length === 0 ? null : packId,
+				updated,
+			},
+			result: "ok",
+			...(packId.length === 0 ? {} : { targetId: packId }),
+			targetKind: "sticker-pack",
+		});
+		if (tracker !== undefined && jobId !== undefined) {
+			await tracker.complete(jobId, {
+				classified: updated,
+				current: items.length,
+				skipped,
+				total: items.length,
+			});
+		}
+		return { classifier: classifier.name, skipped, updated };
+	} catch (error) {
+		if (tracker !== undefined && jobId !== undefined) await tracker.fail(jobId, error);
+		throw error;
+	}
+}
+
+/** Reclassify only rows that lack a description or a usable semantic profile. */
+export async function reclassifyMissingSemantics(
+	context: PluginContext,
+	repository: StickerRepository,
+	options: { readonly limit?: number | undefined } = {},
+): Promise<StickerSemanticReclassifyResult> {
+	return await reclassifyStickerSemantics({
+		context,
+		missingSemanticsOnly: true,
+		repository,
+		...(options.limit === undefined ? {} : { limit: options.limit }),
+	});
 }
 
 /** Registers the admin/WebUI procedure surface. The host adds the plugin-id namespace. */
@@ -396,118 +552,19 @@ export function registerStickerRpc(context: PluginContext, services: ServiceBag)
 		}
 	});
 
-	/**
-	 * Classifies stored items with a bounded worker pool. Runs as its own tracked job so it can
-	 * execute concurrently with imports instead of blocking them.
-	 */
+	/** Tracked wrapper used by the manual reclassify procedure and deferred import follow-up. */
 	const reclassifySemantics = async (
 		jobId: string,
 		record: Record<string, unknown>,
-	): Promise<{ classifier: string; skipped: number; updated: number }> => {
-		try {
-			const media = context.media;
-			if (media === undefined) throw new Error("Host media bridge is unavailable");
-			const mediaApi = media;
-			const packId = normalizeText(record.packId);
-			const settings = recordValue((await context.settings?.get()) ?? {});
-			const semanticConcurrency = concurrencySetting(record, settings, "semanticConcurrency");
-			const packs = new Map((await repository.listPacks()).map((pack) => [pack.id, pack]));
-			const items = await repository.listItems(packId.length === 0 ? undefined : packId);
-			const targetTitle = packId.length > 0 ? packs.get(packId)?.name : undefined;
-			tracker.update(jobId, {
-				...(targetTitle === undefined ? {} : { packTitle: targetTitle }),
-				current: 0,
-				stage: "classifying",
-				total: items.length,
-			});
-			const classifier = await importClassifier(record);
-			const limit = pLimit(semanticConcurrency);
-			let updated = 0;
-			let skipped = 0;
-			let processed = 0;
-			await limit.map(items, async (item) => {
-				tracker.update(jobId, {
-					classified: updated,
-					current: processed,
-					currentItem: item.name,
-					skipped,
-					stage: "classifying",
-				});
-				let bytes: Uint8Array | undefined;
-				let classify = false;
-				if (item.mediaId.length > 0) {
-					const isImage = item.mimeType.startsWith("image/");
-					if (isImage) {
-						classify = true;
-						try {
-							bytes = await mediaApi.readBytes(item.mediaId);
-						} catch {
-							classify = false;
-						}
-					}
-				}
-				if (!classify) {
-					skipped += 1;
-				} else {
-					const profile = await classifier.classify({
-						...(bytes === undefined ? {} : { bytes }),
-						...(item.semantic.emoji === undefined ? {} : { emoji: item.semantic.emoji }),
-						mimeType: item.mimeType,
-						title: packs.get(item.packId)?.name ?? item.name,
-					});
-					const changed = hasProfileChanges(item, profile);
-					if (changed) {
-						tracker.update(jobId, {
-							classified: updated,
-							current: processed,
-							currentItem: item.name,
-							skipped,
-							stage: "saving",
-						});
-						await repository.updateItem(item.id, {
-							description: profile.description,
-							emotions: [...profile.emotions],
-							keywords: [...profile.keywords],
-							semantic: profile,
-						});
-						updated += 1;
-					} else {
-						skipped += 1;
-					}
-				}
-				processed += 1;
-				tracker.update(jobId, {
-					classified: updated,
-					current: processed,
-					currentItem: item.name,
-					skipped,
-					stage: "saving",
-				});
-			});
-			await context.audit?.record({
-				action: "sticker.semantic.reclassified",
-				actorKind: "user",
-				payload: {
-					classifier: classifier.name,
-					packId: packId.length === 0 ? null : packId,
-					updated,
-				},
-				result: "ok",
-				...(packId.length === 0 ? {} : { targetId: packId }),
-				targetKind: "sticker-pack",
-			});
-			await tracker.complete(jobId, {
-				classified: updated,
-				current: items.length,
-				skipped,
-				total: items.length,
-			});
-			return { classifier: classifier.name, skipped, updated };
-		} catch (error) {
-			await tracker.fail(jobId, error);
-			throw error;
-		}
-	};
+	): Promise<StickerSemanticReclassifyResult> =>
+		await reclassifyStickerSemantics({
+			context,
+			jobId,
+			missingSemanticsOnly: record.missingSemanticsOnly === true,
+			record,
+			repository,
+			tracker,
+		});
 
 	rpc.register("telegram.import", async (input) => {
 		const record = recordValue(input);
@@ -623,6 +680,12 @@ export function registerStickerRpc(context: PluginContext, services: ServiceBag)
 		const record = recordValue(input);
 		const jobId = tracker.start({ kind: "semantic.reclassify", stage: "classifying" });
 		return await reclassifySemantics(jobId, record);
+	});
+
+	rpc.register("semantic.reclassifyMissing", async (input) => {
+		const record = recordValue(input);
+		const jobId = tracker.start({ kind: "semantic.reclassify", stage: "classifying" });
+		return await reclassifySemantics(jobId, { ...record, missingSemanticsOnly: true });
 	});
 
 	rpc.register("semantic.models", async () => {
