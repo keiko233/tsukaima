@@ -132,6 +132,12 @@ import {
 	authorizeToolCompressionToolCall,
 	createToolCompressionToolsExtension,
 } from "./services/tool-compression-tools.ts";
+import { DataHygieneService, type DataHygieneStickerPort } from "./services/data-hygiene.ts";
+import {
+	DATA_HYGIENE_ADMIN_TOOL_NAMES,
+	authorizeDataHygieneToolCall,
+	createDataHygieneToolsExtension,
+} from "./services/data-hygiene-tools.ts";
 import { ConversationGateService } from "./services/conversation-gate.ts";
 import { createNativeDecisionProviders, NativeDecisionModels } from "./services/decision-models.ts";
 import { ConversationPacingTracker } from "./services/conversation-pacing.ts";
@@ -249,6 +255,7 @@ function reservedModelToolNames(): readonly string[] {
 		...ADMIN_RUNTIME_TOOL_NAMES,
 		...ADMIN_SETTINGS_TOOL_NAMES,
 		...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
+		...DATA_HYGIENE_ADMIN_TOOL_NAMES,
 		...CHAT_SELF_TUNE_TOOL_NAMES,
 		...MEDIA_GENERATION_TOOL_NAMES,
 	];
@@ -351,6 +358,7 @@ export class TsukaimaLifecycle {
 	readonly workspaceTodos: WorkspaceTodoService;
 	readonly workspaceNative: WorkspaceNativeRunner;
 	readonly toolCompression: ToolCompressionService;
+	readonly dataHygiene: DataHygieneService;
 	private readonly workspaceWorktrees = new Map<string, WorktreeManager>();
 	private currentState: LifecycleState["state"] = "starting";
 	private currentStage = "initialize";
@@ -418,6 +426,7 @@ export class TsukaimaLifecycle {
 	private adminSettingsToolsExtension: DurableExtension | undefined;
 	private chatSelfTuneToolsExtension: DurableExtension | undefined;
 	private toolCompressionToolsExtension: DurableExtension | undefined;
+	private dataHygieneToolsExtension: DurableExtension | undefined;
 
 	constructor(config: TsukaimaConfig, options?: LifecycleOptions) {
 		this.config = config;
@@ -918,6 +927,10 @@ export class TsukaimaLifecycle {
 				].join("\n"),
 			todos: this.workspaceTodos,
 			toolCompression: () => this.toolCompression,
+			dataHygiene: () => this.dataHygiene,
+			memory: () => this.memory,
+			stickerHygiene: () => this.#stickerHygienePort(),
+			prepareHygieneWriteRun: async (input) => this.dataHygiene.prepareWriteRun(input),
 			worktreeRoot: workspaceWorktreeRoot,
 		});
 		this.sessionMessaging = new SessionMessagingService({
@@ -1460,6 +1473,21 @@ export class TsukaimaLifecycle {
 			rawHostTools: () => this.conversationHost?.rawTools() ?? [],
 			workspace: () => this.workspace,
 		});
+		this.dataHygiene = new DataHygieneService({
+			audit: (entry) => this.writeAudit(entry),
+			database: () => this.domainDatabase,
+			isWorkspaceRunning: (sessionId) => this.workspaceNative.isRunning(sessionId),
+			logger: this.logger,
+			memory: () => this.memory,
+			onBeforeWriteRun: async () => {
+				const report = await this.runBackupDrill();
+				if (!report.ok) {
+					throw new Error(report.error ?? "Backup drill failed before hygiene write run");
+				}
+			},
+			sticker: () => this.#stickerHygienePort(),
+			workspace: () => this.workspace,
+		});
 		this.toolCompressionToolsExtension = createToolCompressionToolsExtension({
 			audit: (entry) => this.writeAudit(entry),
 			authorize: async (durableConversationId, toolName) => {
@@ -1469,6 +1497,67 @@ export class TsukaimaLifecycle {
 			logger: this.runtimeLog,
 			service: this.toolCompression,
 		});
+		this.dataHygieneToolsExtension = createDataHygieneToolsExtension({
+			audit: (entry) => this.writeAudit(entry),
+			authorize: async (durableConversationId, toolName) => {
+				const caller = await this.resolveToolCallerContext(durableConversationId);
+				return authorizeDataHygieneToolCall({ caller, toolName });
+			},
+			logger: this.runtimeLog,
+			service: this.dataHygiene,
+		});
+	}
+
+	#stickerHygienePort(): DataHygieneStickerPort | undefined {
+		const context = this.pluginHost.context("sticker-meme");
+		if (context === undefined) return undefined;
+		return {
+			listHygieneCandidates: async (limit) => {
+				const result = await this.pluginHost.invokeRpc("sticker-meme.hygiene.audit", {
+					limit: limit ?? 50,
+				});
+				const candidates = (result as { candidates?: unknown }).candidates;
+				return Array.isArray(candidates)
+					? candidates.flatMap((entry) => {
+							if (typeof entry !== "object" || entry === null) return [];
+							const item = entry as {
+								readonly id?: unknown;
+								readonly name?: unknown;
+								readonly reasons?: unknown;
+							};
+							if (typeof item.id !== "string" || typeof item.name !== "string") return [];
+							return [
+								{
+									id: item.id,
+									name: item.name,
+									reasons: Array.isArray(item.reasons)
+										? item.reasons.filter((reason): reason is string => typeof reason === "string")
+										: [],
+								},
+							];
+						})
+					: [];
+			},
+			purgeExpiredSendTokens: async (nowMs) => {
+				const result = await this.pluginHost.invokeRpc("sticker-meme.hygiene.purgeTokens", {
+					nowMs,
+				});
+				return typeof (result as { deleted?: unknown }).deleted === "number"
+					? (result as { deleted: number }).deleted
+					: 0;
+			},
+			reclassifyMissingSemantics: async (options = {}) => {
+				const result = await this.pluginHost.invokeRpc("sticker-meme.hygiene.retag", options);
+				const updated = (result as { updated?: unknown }).updated;
+				const skipped = (result as { skipped?: unknown }).skipped;
+				return typeof updated === "number"
+					? {
+							updated,
+							...(typeof skipped === "number" ? { skipped } : {}),
+						}
+					: { updated: 0 };
+			},
+		};
 	}
 
 	/**
@@ -2704,6 +2793,7 @@ export class TsukaimaLifecycle {
 			...(this.toolCompressionToolsExtension === undefined
 				? []
 				: [this.toolCompressionToolsExtension]),
+			...(this.dataHygieneToolsExtension === undefined ? [] : [this.dataHygieneToolsExtension]),
 			...(this.chatSelfTuneToolsExtension === undefined ? [] : [this.chatSelfTuneToolsExtension]),
 			createMediaGenerationTools({
 				audit: (entry) => this.writeAudit(entry),
@@ -2725,6 +2815,7 @@ export class TsukaimaLifecycle {
 		}
 		this.transition("plugins");
 		await this.toolCompression.start();
+		await this.dataHygiene.start();
 		await this.pluginHost.start();
 		await this.toolCompression
 			.checkForUpdates({ allowAutoCompress: false, emitAlert: false, reason: "startup" })
@@ -3516,6 +3607,7 @@ export class TsukaimaLifecycle {
 		this.githubAuth.close();
 		this.backupDrills.stop();
 		this.toolCompression.stop();
+		this.dataHygiene.stop();
 		this.restartCoordinator.close();
 		this.promptHooks.close();
 		for (const listener of this.stopListeners) {

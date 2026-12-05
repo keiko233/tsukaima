@@ -688,6 +688,84 @@ export function registerStickerRpc(context: PluginContext, services: ServiceBag)
 		return await reclassifySemantics(jobId, { ...record, missingSemanticsOnly: true });
 	});
 
+	/**
+	 * Bounded maintenance surface used by the server's data-hygiene workspace. The server never
+	 * reaches into plugin tables directly; it goes through this RPC for both audit and mutation.
+	 */
+	rpc.register("hygiene.audit", async (input) => {
+		const record = recordValue(input);
+		const limit = Math.max(1, Math.min(200, Math.floor(asNumber(record.limit) ?? 50)));
+		const runId = normalizeText(record.runId);
+		const candidates = await repository.listHygieneCandidates(limit);
+		await context.audit?.record({
+			action: "sticker.hygiene.audit",
+			actorKind: "agent",
+			payload: {
+				count: candidates.length,
+				limit,
+				...(runId.length === 0 ? {} : { runId }),
+			},
+			result: "ok",
+			targetKind: "sticker-hygiene",
+		});
+		return {
+			candidates: candidates.map((candidate) => ({
+				id: candidate.item.id,
+				name: candidate.item.name,
+				reasons: candidate.reasons,
+			})),
+		};
+	});
+
+	rpc.register("hygiene.retag", async (input) => {
+		const record = recordValue(input);
+		const limit = Math.max(1, Math.min(200, Math.floor(asNumber(record.limit) ?? 50)));
+		const runId = normalizeText(record.runId);
+		if (record.dryRun === true) {
+			const candidates = await repository.listHygieneCandidates(limit);
+			await context.audit?.record({
+				action: "sticker.hygiene.retag",
+				actorKind: "agent",
+				payload: {
+					count: candidates.length,
+					dryRun: true,
+					limit,
+					...(runId.length === 0 ? {} : { runId }),
+				},
+				result: "ok",
+				targetKind: "sticker-hygiene",
+			});
+			return { skipped: candidates.length, updated: 0 };
+		}
+		const result = await reclassifyMissingSemantics(context, repository, { limit });
+		await context.audit?.record({
+			action: "sticker.hygiene.retag",
+			actorKind: "agent",
+			payload: {
+				limit,
+				...(runId.length === 0 ? {} : { runId }),
+				...result,
+			},
+			result: "ok",
+			targetKind: "sticker-hygiene",
+		});
+		return { skipped: result.skipped, updated: result.updated };
+	});
+
+	rpc.register("hygiene.purgeTokens", async (input) => {
+		const record = recordValue(input);
+		const nowMs = asNumber(record.nowMs) ?? Date.now();
+		const deleted = await repository.purgeExpiredSendTokens(nowMs);
+		await context.audit?.record({
+			action: "sticker.hygiene.purge_tokens",
+			actorKind: "system",
+			payload: { deleted, nowMs },
+			result: "ok",
+			targetKind: "sticker-hygiene",
+		});
+		return { deleted };
+	});
+
 	rpc.register("semantic.models", async () => {
 		const all = await context.models.listModels();
 		const sorted = [...all].toSorted((left, right) => {

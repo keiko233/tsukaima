@@ -127,9 +127,9 @@ function normalizeTags(value: readonly string[] | undefined): string[] {
 		...new Set(
 			(value ?? [])
 				.map((tag) => tag.trim().toLowerCase())
-				.filter((tag) => tag.length > 0 && tag.length <= 32),
+				.filter((tag) => tag.length > 0 && tag.length <= 128),
 		),
-	].slice(0, 8);
+	].slice(0, 12);
 }
 
 function parseTags(value: string): string[] {

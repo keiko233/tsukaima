@@ -902,6 +902,22 @@ export const adminRouter = {
 			context.lifecycle.githubAuth.status(),
 		),
 	},
+	hygiene: {
+		check: adminBase.admin.hygiene.check.handler(async ({ context }) =>
+			context.lifecycle.dataHygiene.checkHealth(),
+		),
+		spawn: adminBase.admin.hygiene.spawn.handler(async ({ context, input }) =>
+			context.lifecycle.dataHygiene.spawnHygieneWorkspace(input, {
+				requestedBy: "webui-admin",
+			}),
+		),
+		status: adminBase.admin.hygiene.status.handler(async ({ context }) =>
+			context.lifecycle.dataHygiene.getState(),
+		),
+		updateSettings: adminBase.admin.hygiene.updateSettings.handler(async ({ context, input }) =>
+			context.lifecycle.dataHygiene.updateSettings(input),
+		),
+	},
 	upgrade: {
 		check: adminBase.admin.upgrade.check.handler(async ({ context, input }) =>
 			context.lifecycle.upgrades.check(input?.remote === undefined ? {} : { remote: input.remote }),
