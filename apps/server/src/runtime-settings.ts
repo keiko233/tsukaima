@@ -14,6 +14,7 @@ export interface PublicRuntimeSettings {
 	readonly chatModel?: RuntimeSettings["chatModel"];
 	readonly chatThinking?: RuntimeSettings["chatThinking"];
 	readonly gateModelId?: string;
+	readonly hygieneModel?: RuntimeSettings["hygieneModel"];
 	readonly logLevel: RuntimeSettings["logLevel"];
 	readonly memoryModelId?: string;
 	readonly modelProviderId?: string;
@@ -35,6 +36,7 @@ type SettingsValue = {
 	chatModel?: RuntimeSettings["chatModel"];
 	chatThinking?: RuntimeSettings["chatThinking"];
 	gateModelId?: string;
+	hygieneModel?: RuntimeSettings["hygieneModel"];
 	logLevel: RuntimeSettings["logLevel"];
 	memoryModelId?: string;
 	modelProviderId?: string;
@@ -48,6 +50,7 @@ function normalize(input: RuntimeSettings): SettingsValue {
 		...(input.chatModel === undefined ? {} : { chatModel: input.chatModel }),
 		...(input.chatThinking === undefined ? {} : { chatThinking: input.chatThinking }),
 		...(input.gateModelId === undefined ? {} : { gateModelId: input.gateModelId }),
+		...(input.hygieneModel === undefined ? {} : { hygieneModel: input.hygieneModel }),
 		logLevel: input.logLevel,
 		...(input.memoryModelId === undefined ? {} : { memoryModelId: input.memoryModelId }),
 		...(input.modelProviderId === undefined ? {} : { modelProviderId: input.modelProviderId }),
@@ -103,6 +106,7 @@ export function publicRuntimeSettings(settings: RuntimeSettings): PublicRuntimeS
 		...(settings.chatModel === undefined ? {} : { chatModel: settings.chatModel }),
 		...(settings.chatThinking === undefined ? {} : { chatThinking: settings.chatThinking }),
 		...(settings.gateModelId === undefined ? {} : { gateModelId: settings.gateModelId }),
+		...(settings.hygieneModel === undefined ? {} : { hygieneModel: settings.hygieneModel }),
 		logLevel: settings.logLevel,
 		...(settings.memoryModelId === undefined ? {} : { memoryModelId: settings.memoryModelId }),
 		...(settings.modelProviderId === undefined
@@ -134,6 +138,9 @@ export async function patchRuntimeSettings(
 			? undefined
 			: (patch.gateModelId ?? current.gateModelId);
 	if (gateModelId !== undefined) next.gateModelId = gateModelId;
+	const hygieneModel =
+		patch.hygieneModel === null ? undefined : (patch.hygieneModel ?? current.hygieneModel);
+	if (hygieneModel !== undefined) next.hygieneModel = hygieneModel;
 	const sidechatModelId =
 		patch.sidechatModelId === null || patch.sidechatModelId === ""
 			? undefined

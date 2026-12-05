@@ -48,6 +48,11 @@ export function authorizeWorkspaceToolCall(input: {
 			? {}
 			: { sessionId: caller.domainConversationId }),
 	};
+	// Maintenance workspaces are an isolated service/DB surface. They never inherit the coding
+	// workspace tool family, even though they share the `workspace` chat kind.
+	if (chatKind === "workspace" && caller.workspaceKind === "maintenance") {
+		return { ...base, allowed: false, reason: "maintenance_workspace_tool_denied" };
+	}
 	if (toolName === "workspace_git_identity" && chatKind !== "workspace") {
 		return { ...base, allowed: false, reason: "workspace_coding_tool_denied" };
 	}
@@ -114,6 +119,9 @@ export function authorizeSandboxToolCall(input: {
 	};
 	if (!(SANDBOX_WORKSPACE_TOOL_NAMES as readonly string[]).includes(toolName)) {
 		return { ...base, allowed: false, reason: "sandbox_tool_not_permitted" };
+	}
+	if (chatKind === "workspace" && caller.workspaceKind === "maintenance") {
+		return { ...base, allowed: false, reason: "maintenance_workspace_tool_denied" };
 	}
 	if (chatKind === "workspace") {
 		return { ...base, allowed: false, reason: "sandbox_spawn_not_permitted" };

@@ -872,6 +872,10 @@ export class TsukaimaLifecycle {
 			},
 			authorizeCoding: async (sessionId) =>
 				(await this.conversationPolicy.effectivePolicy(sessionId)).capabilities.includes("coding"),
+			authorizeMaintenance: async (sessionId) =>
+				(await this.conversationPolicy.effectivePolicy(sessionId)).capabilities.includes(
+					"maintenance",
+				),
 			authorizeSandbox: async (sessionId) =>
 				(await this.conversationPolicy.effectivePolicy(sessionId)).capabilities.includes("sandbox"),
 			references: workspaceReferences,
@@ -2966,6 +2970,7 @@ export class TsukaimaLifecycle {
 		return JSON.stringify({
 			chatModel: settings.chatModel ?? null,
 			chatThinking: settings.chatThinking ?? null,
+			hygieneModel: settings.hygieneModel ?? null,
 			workspaceModel: settings.workspaceModel ?? null,
 			workspaceThinking: settings.workspaceThinking ?? null,
 		});

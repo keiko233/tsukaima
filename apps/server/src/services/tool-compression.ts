@@ -626,6 +626,7 @@ export class ToolCompressionService {
 				goal,
 				requestedBy: options.requestedBy ?? "webui-admin",
 				tags: ["tool-compression", mode],
+				workspaceKind: "maintenance",
 			},
 			{ start: true },
 		);

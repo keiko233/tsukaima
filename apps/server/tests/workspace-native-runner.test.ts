@@ -19,6 +19,7 @@ import {
 } from "@tsukaima/db";
 import { loadConfig } from "../src/config.ts";
 import { TsukaimaLifecycle } from "../src/lifecycle.ts";
+import { writeRuntimeSettings } from "../src/runtime-settings.ts";
 import { abortSessionRun, createLocalChat, getSessionContextStats } from "../src/services/webui.ts";
 import { WORKSPACE_NATIVE_LIVE_TOOL_OUTPUT_MAX_CHARS } from "../src/services/workspace-native-runner.ts";
 
@@ -489,6 +490,131 @@ describe("workspace native Pi integration", () => {
 				.where(eq(messages.conversationId, parent.sessionId));
 			return rows.find((row) => (row.contentText ?? "").includes("[Sandbox workspace finished]"));
 		});
+	}, 60_000);
+
+	test("a maintenance workspace has no coding task, worktree, or execution tools and uses hygieneModel", async () => {
+		const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-native-maintenance-"));
+		directories.push(root);
+		const requests: string[][] = [];
+		const model = createOpenAICompatibleModelPort(
+			{
+				apiKey: "test-key",
+				baseUrl: "http://native-maintenance.invalid/v1",
+				fetch: (async (_input, init) => {
+					const body = JSON.parse(String(init?.body ?? "{}")) as {
+						tools?: readonly { readonly function?: { readonly name?: string } }[];
+					};
+					requests.push((body.tools ?? []).map((tool) => tool.function?.name ?? ""));
+					return Response.json({
+						choices: [{ finish_reason: "stop", message: { content: "Maintenance complete." } }],
+						id: "scripted-native-maintenance",
+						model: "scripted-native",
+						usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+					});
+				}) as typeof fetch,
+			},
+			[{ capabilities: ["basic-chat", "tool-use"], modelId: "scripted-native" }],
+		);
+		const { lifecycle } = await start({ model: model as never, root });
+		const database = lifecycle.domainDatabase;
+		if (database === undefined) throw new Error("Database not ready");
+		await writeRuntimeSettings(database, {
+			hygieneModel: { modelId: "scripted-native", providerId: "openai-compatible" },
+			logLevel: "error",
+			workspaceModel: { modelId: "missing-workspace-model", providerId: "openai-compatible" },
+		});
+		const workspace = await lifecycle.workspace.create({
+			goal: "Compact synthetic tool descriptions.",
+			requestedBy: "test-admin",
+			workspaceKind: "maintenance",
+		});
+		expect(workspace.workspaceKind).toBe("maintenance");
+		expect(workspace.taskId).toBeNull();
+		const [workspaceRow] = await database
+			.select()
+			.from(workspaceSessions)
+			.where(eq(workspaceSessions.id, workspace.sessionId))
+			.limit(1);
+		expect(workspaceRow?.taskId).toBeNull();
+		expect(workspaceRow?.workspaceKind).toBe("maintenance");
+		expect(await database.select().from(codingTasks)).toHaveLength(0);
+		const policy = await lifecycle.conversationPolicy.effectivePolicy(workspace.sessionId);
+		expect(policy.capabilities).toEqual(["maintenance"]);
+		expect(
+			await lifecycle.conversationPolicy.agentSettingsForConversation(workspace.sessionId),
+		).toEqual({
+			model: { modelId: "scripted-native", providerId: "openai-compatible" },
+			thinkingLevel: null,
+		});
+		await lifecycle.sessionMessaging.sendAgentMessage({
+			messageId: "native-maintenance-message",
+			sessionId: workspace.sessionId,
+			source: "webui",
+			text: "Compact the synthetic tool descriptions.",
+		});
+		const answer = await waitFor(
+			async () => (await nativeAnswers(database, workspace.sessionId))[0],
+		);
+		expect(answer.contentText).toContain("Maintenance complete");
+		const offered = requests[0] ?? [];
+		for (const name of [
+			"tool_compression_get",
+			"tool_compression_list",
+			"tool_compression_reset",
+			"tool_compression_save",
+		]) {
+			expect(offered).toContain(name);
+		}
+		for (const name of [
+			"read",
+			"bash",
+			"edit",
+			"write",
+			"db_schema",
+			"db_query",
+			"runtime_restart",
+			"runtime_restart_status",
+			"runtime_restart_cancel",
+			"workspace_git_identity",
+			"workspace_spawn",
+			"workspace_status",
+			"workspace_send",
+			"sandbox_spawn",
+			"sandbox_status",
+			"sandbox_send",
+			"prompt_list",
+			"admin_exec",
+			"settings_get",
+		]) {
+			expect(offered).not.toContain(name);
+		}
+		const stats = await getSessionContextStats(lifecycle, workspace.sessionId);
+		expect(stats?.tools.map((tool) => tool.name).toSorted()).toEqual(offered.toSorted());
+	}, 60_000);
+
+	test("denies a native maintenance turn after the maintenance capability is withdrawn", async () => {
+		const { lifecycle } = await start();
+		const workspace = await lifecycle.workspace.create({
+			goal: "Keep the maintenance surface honest.",
+			requestedBy: "test-admin",
+			workspaceKind: "maintenance",
+		});
+		await lifecycle.conversationPolicy.update({
+			conversationId: workspace.sessionId,
+			policy: { capabilities: [] },
+			scope: "conversation",
+		});
+		const database = lifecycle.domainDatabase;
+		if (database === undefined) throw new Error("Database not ready");
+		await expect(
+			lifecycle.sessionMessaging.sendAgentMessage({
+				sessionId: workspace.sessionId,
+				source: "webui",
+				text: "Run maintenance anyway.",
+			}),
+		).rejects.toThrow("Workspace maintenance capability is disabled");
+		await Bun.sleep(50);
+		expect(await nativeAnswers(database, workspace.sessionId)).toHaveLength(0);
 	}, 60_000);
 
 	test("stages only same-session input files into a sandbox workspace", async () => {

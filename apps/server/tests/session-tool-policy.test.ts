@@ -108,6 +108,38 @@ describe("computeOmittedSessionTools parity", () => {
 		}
 	});
 
+	test("maintenance workspaces lose coding, sandbox, workspace, admin, and prompt tools", () => {
+		const maintenance = omitted({ capabilities: ["maintenance"], kind: "workspace" });
+		for (const name of [
+			"read",
+			"bash",
+			"edit",
+			"write",
+			...CODING_AGENT_TOOL_NAMES,
+			...WORKSPACE_CODING_TOOL_NAMES,
+			...WORKSPACE_TOOL_NAMES,
+			...SANDBOX_WORKSPACE_TOOL_NAMES,
+			...ADMIN_OPS_TOOL_NAMES,
+			...ADMIN_RUNTIME_TOOL_NAMES,
+			...ADMIN_SETTINGS_TOOL_NAMES,
+			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
+			...PROMPT_TOOL_NAMES,
+		]) {
+			expect(maintenance.has(name)).toBe(true);
+		}
+		// A maintenance capability never upgrades an ordinary chat or WebUI surface.
+		for (const input of [
+			{ capabilities: ["maintenance"], kind: "webui" } as const,
+			{ capabilities: ["maintenance"], kind: "private" } as const,
+			{ capabilities: ["maintenance"], kind: "group" } as const,
+		]) {
+			const tools = omitted(input);
+			for (const name of [...CODING_AGENT_TOOL_NAMES, ...WORKSPACE_CODING_TOOL_NAMES]) {
+				expect(tools.has(name)).toBe(true);
+			}
+		}
+	});
+
 	test("workspace requires coding capability and omits workspace_spawn only", () => {
 		const withoutCoding = omitted({ capabilities: [], kind: "workspace" });
 		for (const name of [...CODING_AGENT_TOOL_NAMES, ...WORKSPACE_CODING_TOOL_NAMES]) {

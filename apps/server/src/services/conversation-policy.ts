@@ -20,6 +20,7 @@ import {
 	personaBindings,
 	personas,
 	policies,
+	workspaceSessions,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
@@ -366,9 +367,14 @@ export class ConversationPolicyService {
 	): Promise<ConversationAgentSettings> {
 		const database = this.#db();
 		const [row] = await database
-			.select({ chatKind: chatObjects.kind, sessionKind: conversations.kind })
+			.select({
+				chatKind: chatObjects.kind,
+				sessionKind: conversations.kind,
+				workspaceKind: workspaceSessions.workspaceKind,
+			})
 			.from(conversations)
 			.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
+			.leftJoin(workspaceSessions, eq(workspaceSessions.id, conversations.id))
 			.where(eq(conversations.id, conversationId))
 			.limit(1);
 		const surface =
@@ -377,8 +383,12 @@ export class ConversationPolicyService {
 				: ("chat" as const);
 		const settings = await readRuntimeSettings(database);
 		const effective = policy ?? (await this.effectivePolicy(conversationId));
+		const workspaceDefault =
+			row?.workspaceKind === "maintenance"
+				? (settings.hygieneModel ?? settings.workspaceModel)
+				: settings.workspaceModel;
 		const model =
-			effective.model ?? (surface === "workspace" ? settings.workspaceModel : settings.chatModel);
+			effective.model ?? (surface === "workspace" ? workspaceDefault : settings.chatModel);
 		const thinking =
 			effective.thinking ??
 			(surface === "workspace" ? settings.workspaceThinking : settings.chatThinking);
