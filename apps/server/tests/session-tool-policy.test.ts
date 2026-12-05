@@ -3,6 +3,7 @@ import { computeOmittedSessionTools } from "../src/services/session-tool-policy.
 import { ADMIN_OPS_TOOL_NAMES } from "../src/services/admin-ops-tools.ts";
 import { ADMIN_RUNTIME_TOOL_NAMES } from "../src/services/admin-runtime-tools.ts";
 import { ADMIN_SETTINGS_TOOL_NAMES } from "../src/services/admin-settings-tools.ts";
+import { DATA_HYGIENE_ADMIN_TOOL_NAMES } from "../src/services/data-hygiene-tools.ts";
 import { CODING_AGENT_TOOL_NAMES } from "../src/services/coding-agent-tools.ts";
 import { PROMPT_TOOL_NAMES } from "../src/services/prompt-tools.ts";
 import { SCHEDULE_TOOL_NAMES } from "../src/services/schedule-tools.ts";
@@ -100,6 +101,7 @@ describe("computeOmittedSessionTools parity", () => {
 			...ADMIN_RUNTIME_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
 			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
+			...DATA_HYGIENE_ADMIN_TOOL_NAMES,
 			...PROMPT_TOOL_NAMES,
 			...CODING_AGENT_TOOL_NAMES,
 			...WORKSPACE_CODING_TOOL_NAMES,
@@ -123,6 +125,7 @@ describe("computeOmittedSessionTools parity", () => {
 			...ADMIN_RUNTIME_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
 			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
+			...DATA_HYGIENE_ADMIN_TOOL_NAMES,
 			...PROMPT_TOOL_NAMES,
 		]) {
 			expect(maintenance.has(name)).toBe(true);
@@ -183,6 +186,27 @@ describe("computeOmittedSessionTools parity", () => {
 		]) {
 			const tools = omitted(input);
 			for (const name of adminTools) expect(tools.has(name)).toBe(true);
+		}
+		const dataHygieneTools = [...DATA_HYGIENE_ADMIN_TOOL_NAMES];
+		for (const input of [
+			{ kind: "webui" } as const,
+			{ capabilities: ["coding"], kind: "workspace" } as const,
+		]) {
+			const tools = omitted(input);
+			for (const name of dataHygieneTools) expect(tools.has(name)).toBe(false);
+		}
+		for (const input of [
+			{ capabilities: ["sandbox"], kind: "workspace" } as const,
+			{ capabilities: ["maintenance"], kind: "workspace" } as const,
+			{ kind: "private" } as const,
+			{ kind: "group" } as const,
+			{ kind: "task" } as const,
+			{ kind: "plugin" } as const,
+			{ kind: undefined } as const,
+			{ kind: "webui", readFailed: true } as const,
+		]) {
+			const tools = omitted(input);
+			for (const name of dataHygieneTools) expect(tools.has(name)).toBe(true);
 		}
 	});
 

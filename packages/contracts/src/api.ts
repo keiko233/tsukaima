@@ -37,6 +37,13 @@ import {
 	toolCompressionStateSchema,
 	toolCompressionToggleInputSchema,
 } from "./tools.ts";
+import {
+	dataHygieneHealthSchema,
+	dataHygieneSettingsPatchSchema,
+	dataHygieneSpawnInputSchema,
+	dataHygieneSpawnOutputSchema,
+	dataHygieneStateSchema,
+} from "./hygiene.ts";
 
 /**
  * The oRPC contract is the single source of truth for the admin/health API. Every consumer
@@ -1211,14 +1218,18 @@ export const workspaceCreateInputSchema = z.object({
 	/** Explicit model for this workspace; unset inherits the workspace default. */
 	model: modelSelectionSchema.optional(),
 	parentSessionId: z.string().min(1).optional(),
-	tags: z.array(z.string().trim().min(1).max(32)).max(8).optional(),
+	/**
+	 * Session labels. Hygiene run tags include a UUID run id, so keep a bounded-but-useful length
+	 * rather than clipping the host identity out of the tag.
+	 */
+	tags: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
 	thinking: thinkingLevelSchema.optional(),
 	workspaceKind: workspaceKindSchema.optional().default("coding"),
 });
 
 export const workspaceUpdateInputSchema = z.object({
 	sessionId: z.string().min(1),
-	tags: z.array(z.string().trim().min(1).max(32)).max(8).optional(),
+	tags: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
 	title: z.string().trim().min(1).max(120).optional(),
 });
 
@@ -2085,6 +2096,18 @@ export const appContract = oc.router({
 			pulls: oc.output(z.array(githubPullRequestSchema)),
 			runs: oc.input(githubRunsInputSchema).output(z.array(githubRunSchema)),
 			status: oc.output(githubStatusSchema),
+		},
+		hygiene: {
+			check: oc.output(dataHygieneHealthSchema).meta({ audit: true }),
+			spawn: oc
+				.input(dataHygieneSpawnInputSchema)
+				.output(dataHygieneSpawnOutputSchema)
+				.meta({ audit: true }),
+			status: oc.output(dataHygieneStateSchema),
+			updateSettings: oc
+				.input(dataHygieneSettingsPatchSchema)
+				.output(dataHygieneStateSchema)
+				.meta({ audit: true }),
 		},
 		groups: {
 			get: oc.input(groupsGetInputSchema).output(groupDetailSchema.nullable()),

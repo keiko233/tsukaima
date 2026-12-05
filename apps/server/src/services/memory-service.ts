@@ -195,6 +195,8 @@ export interface MemoryHygieneCandidate {
 
 export interface MemoryHygieneCandidateOptions {
 	readonly limit?: number | undefined;
+	readonly pendingMaxAgeMs?: number | undefined;
+	readonly todoMaxAgeMs?: number | undefined;
 }
 
 export interface MemoryEmbeddingStatus {
@@ -1340,8 +1342,17 @@ export class MemoryService {
 		const limit = hygieneBatchLimit(options.limit);
 		const database = this.#db();
 		const nowDate = this.#now();
-		const pendingCutoff = nowIso(new Date(nowDate.getTime() - DEFAULT_STALE_PENDING_MAX_AGE_MS));
-		const todoCutoff = nowIso(new Date(nowDate.getTime() - DEFAULT_STALE_TODO_MAX_AGE_MS));
+		const pendingCutoff = nowIso(
+			new Date(
+				nowDate.getTime() -
+					Math.max(0, options.pendingMaxAgeMs ?? DEFAULT_STALE_PENDING_MAX_AGE_MS),
+			),
+		);
+		const todoCutoff = nowIso(
+			new Date(
+				nowDate.getTime() - Math.max(0, options.todoMaxAgeMs ?? DEFAULT_STALE_TODO_MAX_AGE_MS),
+			),
+		);
 		const reasonsById = new Map<string, { memory: MemoryRow; reasons: Set<MemoryHygieneReason> }>();
 		const add = (rows: readonly MemoryRow[], reason: MemoryHygieneReason): void => {
 			for (const row of rows) {
@@ -1446,6 +1457,169 @@ export class MemoryService {
 			})
 			.slice(0, limit)
 			.map(({ memory, reasons }) => ({ memory, reasons: [...reasons].toSorted() }));
+	}
+
+	/** True while a background consolidation pass owns this conversation. */
+	isConsolidating(conversationId: string): boolean {
+		return this.#consolidating.has(conversationId);
+	}
+
+	/**
+	 * Revoke one memory as part of a hygiene run. Evidence is merged into the existing JSON so a
+	 * later operator can tell which run made the decision and why.
+	 */
+	async revokeForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly id: string;
+	}): Promise<MemoryRow> {
+		const existing = await this.get(input.id);
+		if (existing === undefined) throw new Error("Memory not found");
+		const now = nowIso(this.#now());
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: mergeEvidence(existing.evidenceJson, input.evidence, now),
+				revokedAt: existing.revokedAt ?? now,
+				status: "revoked",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, input.id))
+			.returning();
+		if (row === undefined) throw new Error("Memory revoke did not return a row");
+		await this.#recordAudit("memory.revoke", row, "ok", "hygiene_run");
+		return row;
+	}
+
+	/** Expire a stale or completed todo as part of a hygiene run, retaining resolution evidence. */
+	async resolveForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly id: string;
+	}): Promise<MemoryRow> {
+		const existing = await this.get(input.id);
+		if (existing === undefined) throw new Error("Memory not found");
+		if (existing.kind !== "todo") {
+			throw new Error("Only todo memories can be resolved by a hygiene run");
+		}
+		if (existing.status === "revoked" || existing.status === "rejected") {
+			throw new Error(`Cannot resolve a ${existing.status} memory`);
+		}
+		const now = nowIso(this.#now());
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: mergeEvidence(existing.evidenceJson, input.evidence, now),
+				status: "expired",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, input.id))
+			.returning();
+		if (row === undefined) throw new Error("Memory resolve did not return a row");
+		await this.#recordAudit("memory.resolve", row, "ok", "hygiene_run");
+		return row;
+	}
+
+	/** Merge a duplicate into a target memory as part of a hygiene run. */
+	async supersedeForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly id: string;
+		readonly targetId: string;
+	}): Promise<MemoryRow> {
+		const existing = await this.get(input.id);
+		if (existing === undefined) throw new Error("Memory not found");
+		const target = await this.get(input.targetId);
+		if (target === undefined) throw new Error("Target memory not found");
+		if (existing.id === target.id) throw new Error("Cannot supersede a memory with itself");
+		const now = nowIso(this.#now());
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: mergeEvidence(
+					existing.evidenceJson,
+					{ ...input.evidence, supersededBy: target.id },
+					now,
+				),
+				revokedAt: existing.revokedAt ?? now,
+				status: "revoked",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, input.id))
+			.returning();
+		if (row === undefined) throw new Error("Memory supersede did not return a row");
+		await this.#recordAudit("memory.supersede", row, "ok", "hygiene_run");
+		return row;
+	}
+
+	/**
+	 * Merge duplicates into `targetId` and revoke the redundant rows. The target keeps its
+	 * canonical text; confidence/importance are coalesced upward and the evidence names the run.
+	 */
+	async mergeForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly redundantIds: readonly string[];
+		readonly runId: string;
+		readonly targetId: string;
+	}): Promise<{ readonly mergedIds: readonly string[]; readonly target: MemoryRow }> {
+		const target = await this.get(input.targetId);
+		if (target === undefined) throw new Error("Target memory not found");
+		const redundantIds = [
+			...new Set(input.redundantIds.filter((id) => id !== input.targetId)),
+		].slice(0, 200);
+		if (redundantIds.length === 0) return { mergedIds: [], target };
+		const database = this.#db();
+		const now = nowIso(this.#now());
+		const rows = await database.select().from(memories).where(inArray(memories.id, redundantIds));
+		if (rows.length !== redundantIds.length)
+			throw new Error("One or more redundant memories not found");
+		const confidence = Math.max(target.confidence, ...rows.map((row) => row.confidence));
+		const importance = Math.max(target.importance, ...rows.map((row) => row.importance));
+		const pinned = Math.max(target.pinned, ...rows.map((row) => row.pinned));
+		const updatedTarget = await database.transaction((tx) => {
+			const [row] = tx
+				.update(memories)
+				.set({
+					confidence,
+					evidenceJson: mergeEvidence(
+						target.evidenceJson,
+						{
+							...input.evidence,
+							mergedMemoryIds: redundantIds,
+						},
+						now,
+					),
+					importance,
+					pinned,
+					updatedAt: now,
+				})
+				.where(eq(memories.id, target.id))
+				.returning()
+				.all();
+			if (row === undefined) throw new Error("Memory merge did not return a row");
+			for (const redundant of rows) {
+				tx.update(memories)
+					.set({
+						evidenceJson: mergeEvidence(
+							redundant.evidenceJson,
+							{
+								...input.evidence,
+								hygieneRunId: input.runId,
+								supersededBy: target.id,
+							},
+							now,
+						),
+						revokedAt: redundant.revokedAt ?? now,
+						status: "revoked",
+						updatedAt: now,
+					})
+					.where(eq(memories.id, redundant.id))
+					.run();
+			}
+			return row;
+		});
+		for (const redundant of rows) {
+			await this.#recordAudit("memory.supersede", redundant, "ok", "hygiene_run");
+			await this.#recordAudit("memory.merge", redundant, "ok", "hygiene_run");
+		}
+		return { mergedIds: redundantIds, target: updatedTarget };
 	}
 
 	/**

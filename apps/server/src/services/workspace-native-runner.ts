@@ -48,6 +48,12 @@ import {
 } from "./admin-runtime-tools.ts";
 import { createWorkspaceToolCompressionTools } from "./tool-compression-tools.ts";
 import type { ToolCompressionService } from "./tool-compression.ts";
+import {
+	createMaintenanceDataHygieneTools,
+	type DataHygieneToolRun,
+} from "./data-hygiene-tools.ts";
+import type { DataHygieneService, DataHygieneStickerPort } from "./data-hygiene.ts";
+import type { MemoryService } from "./memory-service.ts";
 
 export const WORKSPACE_NATIVE_LIVE_RUN_INTERVAL_MS = 120;
 
@@ -224,6 +230,21 @@ export interface WorkspaceNativeRunnerOptions {
 		ToolCompressionService,
 		"getState" | "resetOverride" | "saveOverride"
 	>;
+	readonly dataHygiene?: () => Pick<DataHygieneService, "recordRunOutcome">;
+	readonly memory?: () => Pick<
+		MemoryService,
+		| "get"
+		| "hygieneAuditCandidates"
+		| "isConsolidating"
+		| "mergeForHygiene"
+		| "resolveForHygiene"
+		| "revokeForHygiene"
+	>;
+	readonly stickerHygiene?: () => DataHygieneStickerPort | undefined;
+	readonly prepareHygieneWriteRun?: (input: {
+		readonly runId: string;
+		readonly scope: DataHygieneToolRun["scope"];
+	}) => Promise<void>;
 	readonly worktreeRoot: string;
 }
 
@@ -254,6 +275,7 @@ interface WorkspaceContext {
 	readonly sessionId: string;
 	readonly taskId: string;
 	readonly workspaceKind: "coding" | "maintenance" | "sandbox";
+	readonly hygieneRun?: DataHygieneToolRun | undefined;
 	readonly worktreePath: string;
 }
 
@@ -627,6 +649,10 @@ export class WorkspaceNativeRunner {
 				sessionId,
 				taskId: "",
 				workspaceKind: "maintenance",
+				...(() => {
+					const run = this.#hygieneRun(row.workspace.tagsJson);
+					return run === undefined ? {} : { hygieneRun: run };
+				})(),
 				worktreePath: join(this.#options.sessionDirRoot, sessionId, "maintenance"),
 			};
 		}
@@ -815,7 +841,10 @@ export class WorkspaceNativeRunner {
 					? await createPiWorkspaceRunner({
 							agentDir,
 							allowedCommands: [...WORKSPACE_NATIVE_TASK_CONSTRAINTS.allowedCommands],
-							additionalTools: [...this.#toolCompressionTools(), ...this.#maintenanceTools()],
+							additionalTools: [
+								...this.#toolCompressionTools(),
+								...this.#maintenanceTools(context.hygieneRun),
+							],
 							executor: this.#options.executor,
 							model,
 							modelRuntime: runtime,
@@ -1029,12 +1058,71 @@ export class WorkspaceNativeRunner {
 	}
 
 	/**
-	 * Extension point for isolated maintenance tools (service/database hygiene). Slice 2 keeps
-	 * the default empty: a maintenance runner starts with only tool-compression capabilities and
-	 * never receives repository coding or admin execution tools.
+	 * Hygiene tools are bound to a spawned run identity in the workspace tags. A maintenance
+	 * workspace without that identity (for example a tool-compression run) gets no hygiene tools,
+	 * so it cannot mutate domain data by guessing a run id.
 	 */
-	#maintenanceTools(): ToolDefinition[] {
-		return [];
+	#maintenanceTools(run: DataHygieneToolRun | undefined): ToolDefinition[] {
+		if (run === undefined) return [];
+		const memory = this.#options.memory?.();
+		const service = this.#options.dataHygiene?.();
+		if (memory === undefined || service === undefined) return [];
+		return createMaintenanceDataHygieneTools({
+			...(this.#options.audit === undefined ? {} : { audit: this.#options.audit }),
+			memory,
+			onBeforeWriteRun: async (input) => {
+				await this.#options.prepareHygieneWriteRun?.(input);
+			},
+			run,
+			service,
+			...(() => {
+				const port = this.#options.stickerHygiene?.();
+				const tools = port === undefined ? undefined : this.#stickerHygieneTools(port);
+				return tools === undefined ? {} : { sticker: tools };
+			})(),
+		});
+	}
+
+	#hygieneRun(tagsJson: string): DataHygieneToolRun | undefined {
+		let tags: unknown;
+		try {
+			tags = JSON.parse(tagsJson) as unknown;
+		} catch {
+			return undefined;
+		}
+		if (!Array.isArray(tags)) return undefined;
+		const tagList = tags.filter((tag): tag is string => typeof tag === "string");
+		const runId = tagList
+			.find((tag) => tag.startsWith("hygiene-run:"))
+			?.slice("hygiene-run:".length);
+		const dryRun = tagList.includes("hygiene-dry-run");
+		const scope = tagList
+			.map((tag) =>
+				tag.startsWith("hygiene-scope:") ? tag.slice("hygiene-scope:".length) : undefined,
+			)
+			.find(
+				(value): value is DataHygieneToolRun["scope"] =>
+					value === "memory" || value === "sticker" || value === "runtime" || value === "all",
+			);
+		if (runId === undefined || runId.length === 0 || scope === undefined) return undefined;
+		return { dryRun, runId, scope };
+	}
+
+	#stickerHygieneTools(
+		port: DataHygieneStickerPort,
+	): Parameters<typeof createMaintenanceDataHygieneTools>[0]["sticker"] {
+		return {
+			auditBatch: async ({ limit }) => ({
+				candidates: await port.listHygieneCandidates(limit),
+			}),
+			retagBatch: async ({ dryRun, limit, runId }) => {
+				const result = await port.reclassifyMissingSemantics({ dryRun, limit, runId });
+				return {
+					skipped: result.skipped ?? 0,
+					updated: result.updated,
+				};
+			},
+		};
 	}
 
 	#additionalTools(context: WorkspaceContext): ToolDefinition[] {
