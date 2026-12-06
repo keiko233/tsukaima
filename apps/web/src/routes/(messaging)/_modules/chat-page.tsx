@@ -289,7 +289,9 @@ export function ChatPage({
 						<span className="shrink-0 font-mono text-[10px] tracking-[0.14em] text-violet uppercase">
 							{workspaceDetail?.workspace.workspaceKind === "sandbox"
 								? m.workspace_sandbox_badge()
-								: m.workspace_kind()}
+								: workspaceDetail?.workspace.workspaceKind === "maintenance"
+									? m.workspace_maintenance_badge()
+									: m.workspace_kind()}
 						</span>
 					) : null}
 					<span aria-hidden="true" className="hidden text-faint sm:inline">
@@ -382,7 +384,8 @@ export function ChatPage({
 										{workspaceDetail.workspace.taskStatus ?? m.workspace_status_draft()}
 									</span>
 								</span>
-								{workspaceDetail.workspace.workspaceKind === "sandbox" ? null : (
+								{workspaceDetail.workspace.workspaceKind === "sandbox" ||
+								workspaceDetail.workspace.workspaceKind === "maintenance" ? null : (
 									<>
 										<span className="min-w-0 truncate">
 											{m.workspace_repo()}:{" "}

@@ -106,12 +106,14 @@ function SelectRow({
 }
 
 function ModelDefaultSelect({
+	defaultLabel = m.settings_model_active(),
 	disabled,
 	label,
 	models,
 	onChange,
 	value,
 }: {
+	defaultLabel?: string;
 	disabled: boolean;
 	label: string;
 	models: readonly ModelCatalogEntry[];
@@ -136,7 +138,7 @@ function ModelDefaultSelect({
 				if (parsed !== undefined) onChange(parsed);
 			}}
 		>
-			<EditorialSelectItem value={ACTIVE_MODEL}>{m.settings_model_active()}</EditorialSelectItem>
+			<EditorialSelectItem value={ACTIVE_MODEL}>{defaultLabel}</EditorialSelectItem>
 			{models.map((model) => (
 				<EditorialSelectItem
 					key={`${model.providerId}:${model.id}`}
@@ -309,6 +311,14 @@ export function SettingsPage() {
 						label={m.settings_workspace_effort_label()}
 						onChange={(value) => updateSettings.mutate({ workspaceThinking: value })}
 						value={settings?.workspaceThinking}
+					/>
+					<ModelDefaultSelect
+						defaultLabel={m.settings_hygiene_model_default()}
+						disabled={updateSettings.isPending}
+						label={m.settings_hygiene_model_label()}
+						models={availableModels}
+						onChange={(value) => updateSettings.mutate({ hygieneModel: value })}
+						value={settings?.hygieneModel}
 					/>
 					{availableModels.length === 0 ? (
 						<p className="border-b border-border/70 py-3 text-xs text-muted-foreground">
