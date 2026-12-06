@@ -7,7 +7,7 @@
 		".": "./src/index.ts"
 	},
 	"dependencies": {
-		"@orpc/contract": "1.16.6",
+		"@orpc/contract": "1.17.3",
 		"zod": "4.6.7"
 	}
 }
