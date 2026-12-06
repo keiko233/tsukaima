@@ -38,6 +38,8 @@ import {
 	toolCompressionToggleInputSchema,
 } from "./tools.ts";
 import {
+	dataHygieneDeterministicInputSchema,
+	dataHygieneDeterministicPassResultSchema,
 	dataHygieneHealthSchema,
 	dataHygieneSettingsPatchSchema,
 	dataHygieneSpawnInputSchema,
@@ -2099,6 +2101,10 @@ export const appContract = oc.router({
 		},
 		hygiene: {
 			check: oc.output(dataHygieneHealthSchema).meta({ audit: true }),
+			runDeterministic: oc
+				.input(dataHygieneDeterministicInputSchema)
+				.output(dataHygieneDeterministicPassResultSchema)
+				.meta({ audit: true }),
 			spawn: oc
 				.input(dataHygieneSpawnInputSchema)
 				.output(dataHygieneSpawnOutputSchema)

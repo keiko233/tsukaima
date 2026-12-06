@@ -405,6 +405,7 @@ describe("admin auth", () => {
 			"groups/get": { groupId: "group-1" },
 			"groups/list": {},
 			"hygiene/check": {},
+			"hygiene/runDeterministic": { scope: "all" },
 			"hygiene/spawn": { force: true, scope: "all" },
 			"hygiene/status": {},
 			"hygiene/updateSettings": { cooldownMinutes: 90 },
