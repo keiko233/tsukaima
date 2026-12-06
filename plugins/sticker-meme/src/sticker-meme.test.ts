@@ -3513,6 +3513,73 @@ describe("sticker hygiene", () => {
 		expect(await fixture.repository.listHygieneCandidates(1)).toHaveLength(1);
 	});
 
+	test("lists heuristic Telegram sticker descriptions even when the profile is populated", async () => {
+		const fixture = baseFixture();
+		await fixture.repository.savePack({ id: "pack-main", name: "Synthetic Pack" });
+		const heuristic = await seedItem(fixture.repository, fixture.media, {
+			id: "heuristic-item",
+		});
+		await fixture.repository.updateItem(heuristic.id, {
+			description: "Telegram sticker from Synthetic Pack. expresses happy.",
+			emotions: ["happy"],
+			keywords: ["happy"],
+			semantic: classifyStickerSemantics({ title: "Synthetic Pack" }),
+		});
+
+		const candidates = await fixture.repository.listHygieneCandidates(10);
+		const candidate = candidates.find((entry) => entry.item.id === heuristic.id);
+		expect(candidate?.reasons).toContain("heuristic_description");
+	});
+
+	test("picks up heuristic Telegram stickers during missing-semantics reclassification", async () => {
+		const fixture = baseFixture();
+		await fixture.repository.savePack({ id: "pack-main", name: "Synthetic Pack" });
+		const heuristic = await seedItem(fixture.repository, fixture.media, {
+			id: "heuristic-item",
+		});
+		await fixture.repository.updateItem(heuristic.id, {
+			description: "Telegram sticker from Synthetic Pack. expresses happy.",
+			emotions: ["happy"],
+			keywords: ["happy"],
+			semantic: classifyStickerSemantics({ title: "Synthetic Pack" }),
+		});
+		const registry = new LocalModelRegistry();
+		registry.registerProvider({
+			id: "provider-vision",
+			createPort: () => {
+				throw new Error("port not used");
+			},
+			listModels: () => [
+				{ capabilities: ["basic-chat", "vision"], id: "vision-fake", input: ["text", "image"] },
+			],
+			complete: async (request) => ({
+				modelId: request.modelId ?? "vision-fake",
+				providerId: request.providerId ?? "provider-vision",
+				text: JSON.stringify({
+					confidence: 0.9,
+					description: "A synthetic mascot waves.",
+					emotions: ["happy"],
+					keywords: ["mascot"],
+					labels: ["happy"],
+				}),
+			}),
+		});
+		const handlers = reclassifyContext(fixture, registry, {
+			semanticMode: "vision",
+			semanticModel: "vision-fake",
+			semanticProviderId: "provider-vision",
+		});
+
+		const result = (await handlers.get("semantic.reclassifyMissing")?.({})) as {
+			skipped: number;
+			updated: number;
+		};
+		expect(result).toMatchObject({ skipped: 0, updated: 1 });
+		const stored = await fixture.repository.getItem(heuristic.id);
+		expect(stored?.description).toBe("A synthetic mascot waves.");
+		expect(stored?.semantic.source).toBe("merged");
+	});
+
 	test("reclassifies only items missing a description or semantic profile", async () => {
 		const fixture = baseFixture();
 		await fixture.repository.savePack({ id: "pack-main", name: "Main Pack" });

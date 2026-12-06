@@ -99,6 +99,7 @@ export interface TokenConsumeResult {
 export type StickerHygieneReason =
 	| "empty_description"
 	| "empty_semantic_profile"
+	| "heuristic_description"
 	| "unnormalized_tags";
 
 export interface StickerHygieneCandidate {
@@ -163,7 +164,18 @@ export function isStickerSemanticProfileEmpty(profile: StickerSemanticProfile): 
 }
 
 export function isStickerItemMissingSemantics(item: StickerItem): boolean {
-	return item.description.trim().length === 0 || isStickerSemanticProfileEmpty(item.semantic);
+	return (
+		item.description.trim().length === 0 ||
+		isStickerSemanticProfileEmpty(item.semantic) ||
+		isHeuristicStickerItem(item)
+	);
+}
+
+export function isHeuristicStickerItem(item: StickerItem): boolean {
+	return (
+		item.semantic.source === "heuristic" ||
+		item.description.trim().startsWith("Telegram sticker from ")
+	);
 }
 
 function hasUnnormalizedTags(item: StickerItem): boolean {
@@ -479,6 +491,7 @@ export class StickerRepository {
 			const reasons: StickerHygieneReason[] = [];
 			if (item.description.trim().length === 0) reasons.push("empty_description");
 			if (isStickerSemanticProfileEmpty(item.semantic)) reasons.push("empty_semantic_profile");
+			if (isHeuristicStickerItem(item)) reasons.push("heuristic_description");
 			if (hasUnnormalizedTags(item)) reasons.push("unnormalized_tags");
 			if (reasons.length === 0) continue;
 			candidates.push({ item, reasons });

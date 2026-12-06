@@ -906,6 +906,9 @@ export const adminRouter = {
 		check: adminBase.admin.hygiene.check.handler(async ({ context }) =>
 			context.lifecycle.dataHygiene.checkHealth(),
 		),
+		runDeterministic: adminBase.admin.hygiene.runDeterministic.handler(async ({ context, input }) =>
+			context.lifecycle.dataHygiene.runDeterministicPass(input.scope),
+		),
 		spawn: adminBase.admin.hygiene.spawn.handler(async ({ context, input }) =>
 			context.lifecycle.dataHygiene.spawnHygieneWorkspace(input, {
 				requestedBy: "webui-admin",

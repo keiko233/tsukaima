@@ -332,7 +332,7 @@ export class DataHygieneService {
 			stickerExpiredSendTokensDeleted = await sticker.purgeExpiredSendTokens(this.#now());
 			missingStickerSemantics = (await sticker.listHygieneCandidates(max)).length;
 		}
-		return {
+		const result: DataHygieneDeterministicPassResult = {
 			embeddedMemories: embedding.embedded,
 			expiredStaleMemories,
 			missingStickerSemantics,
@@ -341,6 +341,8 @@ export class DataHygieneService {
 			runtimeScheduleOccurrencesDeleted: runtime.scheduleOccurrencesDeleted,
 			stickerExpiredSendTokensDeleted,
 		};
+		await this.#audit("data_hygiene.deterministic", "ok", scope, result);
+		return result;
 	}
 
 	/** Scheduled entry point. A failed check/spawn must not reject the lifecycle timer. */

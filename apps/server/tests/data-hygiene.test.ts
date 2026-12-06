@@ -638,6 +638,35 @@ describe("DataHygieneService", () => {
 		}
 	});
 
+	test("runDeterministicPass records an audit entry with the scope and result", async () => {
+		const { audits, database, memory } = await setup();
+		const service = new DataHygieneService({
+			audit: async (entry) => {
+				audits.push(entry);
+			},
+			database: () => database,
+			logger,
+			memory: () => memory,
+			now: () => nowMs,
+			workspace: () => workspaceSpy().port,
+		});
+		await service.start();
+		try {
+			const result = await service.runDeterministicPass("runtime");
+			const audit = audits.find((entry) => entry.action === "data_hygiene.deterministic");
+			expect(audit).toMatchObject({
+				action: "data_hygiene.deterministic",
+				actorKind: "system",
+				payload: result,
+				result: "ok",
+				targetId: "runtime",
+				targetKind: "data-hygiene",
+			});
+		} finally {
+			service.stop();
+		}
+	});
+
 	test("admin authorization fails closed and maintenance workspace isolation is explicit", () => {
 		expect(
 			authorizeDataHygieneToolCall({
@@ -738,6 +767,23 @@ describe("DataHygieneService lifecycle wiring", () => {
 			};
 			expect(state.settings.cooldownMinutes).toBe(60);
 			expect(state.runtime.lastCheckedAtMs).toBeNull();
+			const deterministic = (await rpc("admin/hygiene/runDeterministic", {
+				scope: "runtime",
+			})) as {
+				embeddedMemories: number;
+				expiredStaleMemories: number;
+				missingStickerSemantics: number;
+				runtimeAuditLogsDeleted: number;
+				runtimePluginTasksDeleted: number;
+				runtimeScheduleOccurrencesDeleted: number;
+				stickerExpiredSendTokensDeleted: number;
+			};
+			expect(deterministic).toMatchObject({
+				embeddedMemories: 0,
+				expiredStaleMemories: 0,
+				missingStickerSemantics: 0,
+				stickerExpiredSendTokensDeleted: 0,
+			});
 			const updated = (await rpc("admin/hygiene/updateSettings", {
 				cooldownMinutes: 90,
 				stickerMissingThreshold: 7,
@@ -758,7 +804,11 @@ describe("DataHygieneService lifecycle wiring", () => {
 			const database = lifecycle.domainDatabase;
 			if (database === undefined) throw new Error("Database not ready");
 			const audits = (await database.select().from(auditLog)).map((row) => row.action);
-			for (const action of ["data_hygiene.settings.update", "data_hygiene.spawn"]) {
+			for (const action of [
+				"data_hygiene.deterministic",
+				"data_hygiene.settings.update",
+				"data_hygiene.spawn",
+			]) {
 				expect(audits).toContain(action);
 			}
 			expect(audits.some((action) => action === "admin.rpc")).toBe(true);

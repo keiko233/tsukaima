@@ -141,6 +141,13 @@ export type DataHygieneDeterministicPassResult = z.infer<
 	typeof dataHygieneDeterministicPassResultSchema
 >;
 
+export const dataHygieneDeterministicInputSchema = z
+	.object({
+		scope: dataHygieneScopeSchema.default("all"),
+	})
+	.default({ scope: "all" });
+export type DataHygieneDeterministicInput = z.infer<typeof dataHygieneDeterministicInputSchema>;
+
 export const dataHygieneStateSchema = z.object({
 	health: dataHygieneHealthSchema.nullable(),
 	runtime: dataHygieneRuntimeStateSchema,

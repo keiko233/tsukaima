@@ -54,6 +54,7 @@ export {
 	type StickerTextPiece,
 } from "./output.ts";
 export {
+	isHeuristicStickerItem,
 	isStickerItemMissingSemantics,
 	isStickerSemanticProfileEmpty,
 	StickerRepository,
