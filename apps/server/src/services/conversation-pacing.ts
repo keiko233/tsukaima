@@ -114,4 +114,8 @@ export class ConversationPacingTracker {
 		}
 		return Math.max(0, remaining);
 	}
+
+	clear(conversationId: string): void {
+		this.#state.delete(conversationId);
+	}
 }

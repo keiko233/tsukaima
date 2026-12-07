@@ -8,6 +8,7 @@ import {
 	compactSessionContext,
 	createLocalChat,
 	createSession,
+	deleteSession,
 	getGroup,
 	getRequest,
 	getSession,
@@ -704,6 +705,9 @@ export const adminRouter = {
 		),
 		create: adminBase.admin.sessions.create.handler(async ({ context, input }) =>
 			createSession(context.lifecycle, input.chatObjectId, input.title),
+		),
+		delete: adminBase.admin.sessions.delete.handler(async ({ context, input }) =>
+			deleteSession(context.lifecycle, input.sessionId),
 		),
 		get: adminBase.admin.sessions.get.handler(async ({ context, input }) =>
 			getSession(context.lifecycle, input.sessionId),

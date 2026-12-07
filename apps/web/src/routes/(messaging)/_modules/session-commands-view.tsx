@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Brain, Minimize2, Pencil, Radio, RotateCcw, Square } from "lucide-react";
+import { Archive, Brain, Minimize2, Pencil, Radio, RotateCcw, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -23,6 +23,7 @@ export interface SessionCommandsViewProps {
 	compactResult?: CommandFeedback;
 	compacting?: boolean;
 	compactingMemories?: boolean;
+	deleting?: boolean;
 	isExternal: boolean;
 	isReceiving: boolean;
 	isRunning: boolean;
@@ -30,6 +31,7 @@ export interface SessionCommandsViewProps {
 	onAbort: () => void;
 	onCompact: (instructions?: string) => void;
 	onCompactMemories: () => void;
+	onDelete: () => void;
 	onRename: (title: string) => void;
 	onResetContext: (handoff?: string) => void;
 	onSetReceiving: () => void;
@@ -45,9 +47,7 @@ function ResultBanner({ message, tone = "ok" }: { message: string; tone?: "neutr
 		<p
 			className={cn(
 				"rounded-md px-2.5 py-1.5 text-[11px] leading-4",
-				tone === "ok"
-					? "bg-primary/10 text-primary"
-					: "bg-muted text-muted-foreground",
+				tone === "ok" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
 			)}
 		>
 			{message}
@@ -62,6 +62,7 @@ export function SessionCommandsView({
 	compactResult,
 	compacting = false,
 	compactingMemories = false,
+	deleting = false,
 	isExternal,
 	isReceiving,
 	isRunning,
@@ -69,6 +70,7 @@ export function SessionCommandsView({
 	onAbort,
 	onCompact,
 	onCompactMemories,
+	onDelete,
 	onRename,
 	onResetContext,
 	onSetReceiving,
@@ -81,10 +83,13 @@ export function SessionCommandsView({
 	const [compactInstructions, setCompactInstructions] = useState("");
 	const [resetHandoff, setResetHandoff] = useState("");
 	const [confirmReset, setConfirmReset] = useState(false);
+	const [confirmDelete, setConfirmDelete] = useState(false);
 	const [titleDraft, setTitleDraft] = useState(sessionTitle);
 
 	useEffect(() => {
 		setTitleDraft(sessionTitle);
+		setConfirmDelete(false);
+		setConfirmReset(false);
 	}, [sessionTitle]);
 
 	const trimmedTitle = titleDraft.trim();
@@ -95,7 +100,9 @@ export function SessionCommandsView({
 		<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pt-2.5 pb-3">
 			<div className="flex items-start justify-between gap-2">
 				<div className="min-w-0">
-					<h3 className="text-[11.5px] font-semibold text-foreground">{m.command_section_title()}</h3>
+					<h3 className="text-[11.5px] font-semibold text-foreground">
+						{m.command_section_title()}
+					</h3>
 					<p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
 						{m.command_section_hint()}
 					</p>
@@ -164,7 +171,9 @@ export function SessionCommandsView({
 					disabled={archived || compactingMemories}
 					onClick={onCompactMemories}
 				>
-					{compactingMemories ? m.command_memory_compact_running() : m.command_memory_compact_action()}
+					{compactingMemories
+						? m.command_memory_compact_running()
+						: m.command_memory_compact_action()}
 				</Button>
 				{memoryCompactResult ? (
 					<ResultBanner message={memoryCompactResult.message} tone={memoryCompactResult.tone} />
@@ -319,6 +328,51 @@ export function SessionCommandsView({
 						{m.command_archive_receiving_hint()}
 					</p>
 				) : null}
+
+				{confirmDelete ? (
+					<div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-2">
+						<p className="text-[11px] leading-4 text-destructive">
+							{m.command_delete_confirm_prompt()}
+						</p>
+						<div className="flex items-center gap-1.5">
+							<Button
+								type="button"
+								variant="danger"
+								size="sm"
+								className="flex-1"
+								disabled={deleting}
+								onClick={() => {
+									setConfirmDelete(false);
+									onDelete();
+								}}
+							>
+								{deleting ? m.delete_session_running() : m.delete_session_confirm_action()}
+							</Button>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={deleting}
+								onClick={() => setConfirmDelete(false)}
+							>
+								{m.cancel()}
+							</Button>
+						</div>
+					</div>
+				) : (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						fullWidth
+						leadingIcon={<Trash2 className="size-3.5 text-destructive" />}
+						className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+						disabled={updatingSession || deleting}
+						onClick={() => setConfirmDelete(true)}
+					>
+						{deleting ? m.delete_session_running() : m.delete_session()}
+					</Button>
+				)}
 			</section>
 		</div>
 	);

@@ -14,6 +14,7 @@ import {
 	type SessionContextStats,
 	type SessionsAbortResult,
 	type SessionsCompactResult,
+	type SessionsDeleteResult,
 } from "@tsukaima/contracts";
 import { sanitizeOutboundMetaLeaks } from "@tsukaima/core";
 import {
@@ -22,6 +23,7 @@ import {
 	conversations,
 	identities,
 	messages,
+	pluginKvStorage,
 	requests,
 	type TsukaimaDatabase,
 	userAliases,
@@ -857,6 +859,112 @@ export async function setReceivingSession(
 		targetId: sessionId,
 		targetKind: "session",
 	});
+}
+
+export async function deleteSession(
+	lifecycle: TsukaimaLifecycle,
+	sessionId: string,
+): Promise<SessionsDeleteResult> {
+	const database = requireDatabase(lifecycle);
+	const [row] = await database
+		.select({ chat: chatObjects, session: conversations })
+		.from(conversations)
+		.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
+		.where(eq(conversations.id, sessionId))
+		.limit(1);
+	if (row === undefined) throw new Error("Session not found");
+	if (row.session.kind === "workspace" || row.chat?.kind === "workspace") {
+		throw new Error("Workspace sessions cannot be deleted");
+	}
+
+	// Cancel in-flight generation, pending channel output, and cached live-run state before
+	// removing the row so background callbacks cannot revive or write against a deleted session.
+	lifecycle.replyDispatcher.cancelPendingOutput(row.session.durableConversationId);
+	await lifecycle.conversationRuns
+		.interruptActiveRun(sessionId, lifecycle.liveRuns.currentRounds(sessionId))
+		.catch(() => undefined);
+	if (lifecycle.conversationHost !== undefined) {
+		await lifecycle.conversationHost.disposeConversation(row.session.durableConversationId);
+	}
+	await lifecycle.liveRuns.clearSession(sessionId).catch(() => undefined);
+	lifecycle.conversationPacing.clear(row.session.durableConversationId);
+	lifecycle.conversationPolicy.clearCachedConversation(
+		sessionId,
+		row.session.durableConversationId,
+	);
+
+	const now = new Date().toISOString();
+	const outcome = database.transaction((tx) => {
+		const [current] = tx
+			.select()
+			.from(conversations)
+			.where(eq(conversations.id, sessionId))
+			.limit(1)
+			.all();
+		if (current === undefined) throw new Error("Session not found");
+
+		const kvKeys = [...new Set([sessionId, current.durableConversationId])];
+		tx.delete(pluginKvStorage)
+			.where(
+				and(eq(pluginKvStorage.scope, "conversation"), inArray(pluginKvStorage.scopeKey, kvKeys)),
+			)
+			.run();
+		tx.delete(conversations).where(eq(conversations.id, sessionId)).run();
+
+		let chatDeleted = false;
+		let promotedReceivingSessionId: string | null = null;
+		if (current.chatObjectId !== null) {
+			const remaining = tx
+				.select({
+					id: conversations.id,
+					status: conversations.status,
+				})
+				.from(conversations)
+				.where(eq(conversations.chatObjectId, current.chatObjectId))
+				.orderBy(desc(conversations.updatedAt), desc(conversations.createdAt))
+				.all();
+			if (remaining.length === 0) {
+				tx.delete(chatObjects).where(eq(chatObjects.id, current.chatObjectId)).run();
+				chatDeleted = true;
+			} else {
+				if (current.isReceiving === 1) {
+					const nextReceiving = remaining.find((candidate) => candidate.status === "active");
+					if (nextReceiving !== undefined) {
+						tx.update(conversations)
+							.set({ isReceiving: 1 })
+							.where(eq(conversations.id, nextReceiving.id))
+							.run();
+						promotedReceivingSessionId = nextReceiving.id;
+					}
+				}
+				tx.update(chatObjects)
+					.set({ updatedAt: now })
+					.where(eq(chatObjects.id, current.chatObjectId))
+					.run();
+			}
+		}
+		return { chatDeleted, promotedReceivingSessionId };
+	});
+
+	await lifecycle.writeAudit({
+		action: "session.delete",
+		actorKind: "user",
+		payload: {
+			chatDeleted: outcome.chatDeleted,
+			chatObjectId: row.session.chatObjectId,
+			promotedReceivingSessionId: outcome.promotedReceivingSessionId,
+			title: row.session.title,
+			wasReceiving: row.session.isReceiving === 1,
+		},
+		result: "ok",
+		targetId: sessionId,
+		targetKind: "session",
+	});
+	return {
+		chatDeleted: outcome.chatDeleted,
+		ok: true,
+		promotedReceivingSessionId: outcome.promotedReceivingSessionId,
+	};
 }
 
 export async function listMessages(

@@ -1334,6 +1334,13 @@ export const sessionsAbortOutputSchema = z.object({
 });
 export type SessionsAbortResult = z.infer<typeof sessionsAbortOutputSchema>;
 
+export const sessionsDeleteOutputSchema = z.object({
+	chatDeleted: z.boolean(),
+	ok: z.literal(true),
+	promotedReceivingSessionId: z.string().nullable(),
+});
+export type SessionsDeleteResult = z.infer<typeof sessionsDeleteOutputSchema>;
+
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
 export const authStatusOutputSchema = z.object({
@@ -2238,6 +2245,10 @@ export const appContract = oc.router({
 			create: oc
 				.input(sessionsCreateInputSchema)
 				.output(createSessionOutputSchema)
+				.meta({ audit: true }),
+			delete: oc
+				.input(sessionIdInputSchema)
+				.output(sessionsDeleteOutputSchema)
 				.meta({ audit: true }),
 			get: oc.input(sessionIdInputSchema).output(sessionDetailSchema.nullable()),
 			message: oc.input(sessionsMessageInputSchema).output(messageSummarySchema.nullable()),
