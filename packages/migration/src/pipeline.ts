@@ -979,15 +979,21 @@ export function createPipeline(target: string, options: PipelineOptions = {}): M
 								updatedAt: request.updatedAt,
 							})),
 						);
+						const latestPersonas = new Map<string, (typeof db.personas)[number]>();
+						for (const persona of db.personas) {
+							const existing = latestPersonas.get(persona.canonicalId);
+							if (existing === undefined || persona.version >= existing.version) {
+								latestPersonas.set(persona.canonicalId, persona);
+							}
+						}
 						await insert(
 							personas,
-							db.personas.map((persona) => ({
+							[...latestPersonas.values()].map((persona) => ({
 								id: persona.canonicalId,
 								name: persona.name,
 								summary: persona.summary,
 								promptJson: safeJson(JSON.parse(persona.promptJson) as unknown),
 								behaviorJson: safeJson(JSON.parse(persona.behaviorJson) as unknown),
-								version: persona.version,
 								isActive: true,
 								createdBy: "migration",
 							})),

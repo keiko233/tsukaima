@@ -108,7 +108,7 @@ export function createPromptTools(
 			),
 			tool(
 				"persona_prompt_update",
-				"Update an active persona's prompt only when explicitly requested by the operator. Pass its current version. Every session bound to the persona will use the new version.",
+				"Update an active persona's prompt only when explicitly requested by the operator. Every session bound to the persona will use the updated prompt.",
 				personaPromptUpdateSchema,
 				async (input) => {
 					const persona = policy.updatePersonaPrompt(input, "agent");

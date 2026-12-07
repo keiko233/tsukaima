@@ -906,7 +906,6 @@ describe("admin settings tools", () => {
 				isActive: true,
 				name: "Synthetic Persona",
 				selfAliases: ["Synthetic"],
-				version: 1,
 			});
 			expect(typeof persona.id).toBe("string");
 			expect(audits.at(-1)).toMatchObject({

@@ -498,11 +498,10 @@ export const adminRouter = {
 				...(input.id === undefined ? {} : { id: input.id }),
 				...(input.isActive === undefined ? {} : { isActive: input.isActive }),
 				...(input.selfAliases === undefined ? {} : { selfAliases: input.selfAliases }),
-				...(input.version === undefined ? {} : { version: input.version }),
 			});
 			await context.lifecycle.writeAudit({
 				action: "persona.upsert",
-				payload: { version: persona.version },
+				payload: { isActive: persona.isActive },
 				result: "ok",
 				targetId: persona.id,
 				targetKind: "persona",

@@ -429,7 +429,7 @@ describe("admin auth", () => {
 			"personas/bindPersona": { personaId: "persona-1", scope: "global" },
 			"personas/bindings": {},
 			"personas/list": {},
-			"personas/updatePrompt": { id: "persona-1", prompt: "Sample instructions", version: 1 },
+			"personas/updatePrompt": { id: "persona-1", prompt: "Sample instructions" },
 			"personas/upsert": {
 				name: "Sample",
 				prompt: "You are a sample persona.",

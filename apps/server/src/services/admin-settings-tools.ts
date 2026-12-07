@@ -204,15 +204,6 @@ function booleanValue(input: Record<string, unknown>, key: string): boolean | un
 	return value;
 }
 
-function positiveInteger(input: Record<string, unknown>, key: string): number | undefined {
-	const value = input[key];
-	if (value === undefined) return undefined;
-	if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-		throw new Error(`${key} must be a positive integer`);
-	}
-	return value;
-}
-
 function stringArray(input: Record<string, unknown>, key: string): string[] | undefined {
 	const value = input[key];
 	if (value === undefined) return undefined;
@@ -730,7 +721,6 @@ export function createAdminSettingsToolsExtension(
 						const id = stringValue(input, "id");
 						const isActive = booleanValue(input, "isActive");
 						const selfAliases = stringArray(input, "selfAliases");
-						const version = positiveInteger(input, "version");
 						const parseInput = {
 							...(id === undefined ? {} : { id }),
 							...(isActive === undefined ? {} : { isActive }),
@@ -738,7 +728,6 @@ export function createAdminSettingsToolsExtension(
 							prompt,
 							...(selfAliases === undefined ? {} : { selfAliases }),
 							summary,
-							...(version === undefined ? {} : { version }),
 						};
 						const personaInput = personaUpsertInputSchema.parse(parseInput);
 						const persona = await options.policy.upsertPersona({
@@ -750,7 +739,6 @@ export function createAdminSettingsToolsExtension(
 								? {}
 								: { selfAliases: personaInput.selfAliases }),
 							summary: personaInput.summary,
-							...(personaInput.version === undefined ? {} : { version: personaInput.version }),
 						});
 						return { persona };
 					}

@@ -419,36 +419,28 @@ describe("conversation policy service", () => {
 		}
 	});
 
-	test("resolves persona precedence, active versions, and shared aliases", async () => {
+	test("resolves persona precedence and shared aliases", async () => {
 		const database = await openFixture();
 		try {
 			await seedSession(database);
 			const now = new Date().toISOString();
-			const persona = (
-				id: string,
-				name: string,
-				version = 1,
-				isActive = 1,
-				aliases: string[] = [],
-			) => ({
+			const persona = (id: string, name: string, isActive = 1, aliases: string[] = []) => ({
 				aliasesJson: JSON.stringify(aliases),
 				behaviorJson: "{}",
 				createdAt: now,
 				id,
 				isActive,
 				name,
-				promptJson: JSON.stringify(`PROMPT-${id}-${version}`),
+				promptJson: JSON.stringify(`PROMPT-${id}`),
 				summary: name,
-				version,
 			});
 			await database
 				.insert(personas)
 				.values([
-					persona("persona-global", "Global", 1, 1, ["GlobalAlias"]),
-					persona("persona-kind", "Group kind", 1, 1, ["KindAlias"]),
-					persona("persona-object", "Chat object", 1, 1, ["ObjectAlias"]),
-					persona("persona-conversation", "Conversation", 1, 1, ["ConversationAlias"]),
-					persona("persona-conversation", "Conversation", 2, 1, ["NewerAlias"]),
+					persona("persona-global", "Global", 1, ["GlobalAlias"]),
+					persona("persona-kind", "Group kind", 1, ["KindAlias"]),
+					persona("persona-object", "Chat object", 1, ["ObjectAlias"]),
+					persona("persona-conversation", "Conversation", 1, ["NewerAlias"]),
 				]);
 			await database.insert(personaBindings).values([
 				{ id: "bind-global", isActive: 1, isGlobal: 1, personaId: "persona-global" },
@@ -485,7 +477,6 @@ describe("conversation policy service", () => {
 				conversationId: "session-1",
 			});
 			expect(resolved?.id).toBe("persona-conversation");
-			expect(resolved?.version).toBe(2);
 			expect(resolved?.selfAliases).toEqual(["NewerAlias"]);
 
 			await database
@@ -533,7 +524,6 @@ describe("conversation policy service", () => {
 				name: "Tsukaima",
 				promptJson: JSON.stringify("You are Tsukaima."),
 				summary: "Traveler",
-				version: 1,
 			});
 			await database.insert(personaBindings).values({
 				conversationId: "session-1",

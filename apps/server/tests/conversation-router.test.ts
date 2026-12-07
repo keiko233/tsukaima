@@ -596,4 +596,57 @@ describe("ConversationRouter ingestion boundary", () => {
 			await lifecycle.stop();
 		}
 	});
+
+	test("skips baseline seeding across rollover when persona prompt changed even if previous session has messages", async () => {
+		const lifecycle = await createLifecycle();
+		try {
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("database missing");
+
+			const persona = await lifecycle.conversationPolicy.upsertPersona({
+				id: "persona-rollover-clean",
+				name: "Chrona",
+				prompt: "Old persona instructions",
+				summary: "Old",
+			});
+			const day1 = await lifecycle.conversationRouter.ingest(
+				envelope("persona-change-1", "hello old persona"),
+			);
+			await lifecycle.conversationPolicy.bindPersona({
+				chatObjectId: day1.chatObjectId,
+				personaId: persona.id,
+				scope: "chat-object",
+			});
+
+			const yesterdayIso = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+			await database
+				.update(conversations)
+				.set({ createdAt: yesterdayIso, updatedAt: yesterdayIso })
+				.where(eq(conversations.id, day1.sessionId));
+
+			lifecycle.conversationPolicy.updatePersonaPrompt(
+				{ id: persona.id, prompt: "New persona instructions" },
+				"user",
+			);
+
+			const day2 = await lifecycle.conversationRouter.ingest(
+				envelope("persona-change-2", "hello new persona"),
+			);
+			expect(day2.sessionId).not.toBe(day1.sessionId);
+
+			const audits = await database
+				.select()
+				.from(auditLog)
+				.where(eq(auditLog.action, "session.rollover"));
+			const rolloverAudit = audits.find((entry) => entry.targetId === day2.sessionId);
+			expect(rolloverAudit).toBeDefined();
+			expect(JSON.parse(rolloverAudit?.payloadJson ?? "{}")).toMatchObject({
+				baselineMethod: "none",
+				baselineSeeded: false,
+				previousSessionId: day1.sessionId,
+			});
+		} finally {
+			await lifecycle.stop();
+		}
+	});
 });
