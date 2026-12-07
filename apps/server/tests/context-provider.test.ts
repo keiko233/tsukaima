@@ -331,6 +331,39 @@ describe("DrizzleContextProvider", () => {
 			const disabledPolicyText = await contextProvider.renderPolicy("conv-complete-durable");
 			expect(disabledPolicyText).toBeDefined();
 			expect(disabledPolicyText).not.toContain("Proactively use memory tools");
+
+			// 4. By default includeRuntimeContext is true, so clock and live-replies are included
+			const runtimeSections = await contextProvider.renderTurnContext({
+				conversationId: "conv-complete-durable",
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(runtimeSections.some((section) => section.key === "clock")).toBe(true);
+			expect(runtimeSections.some((section) => section.key === "live-replies")).toBe(true);
+
+			// 5. When includeRuntimeContext is false, runtime clock and live-replies mechanics are omitted
+			await database
+				.update(personas)
+				.set({ isActive: 0 })
+				.where(eq(personas.id, "persona-complete"));
+			await database.insert(personas).values({
+				behaviorJson: JSON.stringify({ complete: true, includeRuntimeContext: false }),
+				id: "persona-complete",
+				isActive: 1,
+				name: "Complete Persona",
+				promptJson: JSON.stringify("FULL COMPLETE SYSTEM PROMPT"),
+				summary: "complete persona prompt",
+				version: 2,
+			});
+			const quietSections = await contextProvider.renderTurnContext({
+				conversationId: "conv-complete-durable",
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(quietSections.some((section) => section.key === "clock")).toBe(false);
+			expect(quietSections.some((section) => section.key === "live-replies")).toBe(false);
 		} finally {
 			database.$client.close();
 		}
