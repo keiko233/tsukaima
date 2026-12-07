@@ -698,7 +698,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		push("admin-capabilities", adminCapabilities);
 		push("media-generation", mediaGeneration);
 		push("workspace-models", workspaceModels);
-		if (chat) push("live-replies", LIVE_REPLY_GUIDE);
+		if (chat && behavior.includeRuntimeContext) push("live-replies", LIVE_REPLY_GUIDE);
 		push("participation", participation);
 		push("prompt-hooks", hooks);
 		push("cue", cue);

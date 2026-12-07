@@ -1,10 +1,10 @@
 import {
+	collapseSystemMessages,
 	createAssistantMessageEventStream,
 	createModels,
 	contentText,
 	getCurrentTools,
 	getSystemMessageText,
-	renderSystemMessageUpdate,
 	createProvider,
 	type AssistantMessage,
 	type AssistantMessageEventStream,
@@ -792,7 +792,7 @@ function messageToOpenAI(
 	lastUserIndex: number,
 ): OpenAIMessage | undefined {
 	if (message.role === "system") {
-		const text = index === 0 ? getSystemMessageText(message) : renderSystemMessageUpdate(message);
+		const text = getSystemMessageText(message);
 		return text.length > 0 ? { role: "system", content: text } : undefined;
 	}
 	if (message.role === "user") {
@@ -1170,9 +1170,10 @@ export function createOpenAICompatibleStreams(
 			try {
 				const modelConfig = configs.get(requestModel.id);
 				const url = `${baseUrl}/chat/completions`;
+				const collapsedContext = collapseSystemMessages(requestContext);
 				const messages: OpenAIMessage[] = [];
 				let lastUserIndex = -1;
-				for (const [index, message] of requestContext.messages.entries()) {
+				for (const [index, message] of collapsedContext.messages.entries()) {
 					if (message.role === "user") lastUserIndex = index;
 				}
 				const supportsImageInput = requestModel.input.includes("image");
@@ -1183,7 +1184,7 @@ export function createOpenAICompatibleStreams(
 					}
 					pendingToolImages = undefined;
 				};
-				for (const [index, message] of requestContext.messages.entries()) {
+				for (const [index, message] of collapsedContext.messages.entries()) {
 					// Images belong after the whole contiguous tool run, never between `tool` messages.
 					if (message.role !== "toolResult") flushToolImages();
 					const converted = messageToOpenAI(message, index, lastUserIndex);
@@ -1197,7 +1198,7 @@ export function createOpenAICompatibleStreams(
 					}
 				}
 				flushToolImages();
-				const declaredTools = getCurrentTools(requestContext.messages);
+				const declaredTools = getCurrentTools(collapsedContext.messages);
 				const supportsTools = modelConfig?.supportsTools ?? true;
 				const requestedTools = requestOptions?.toolChoice === "none" ? [] : declaredTools;
 				const tools = supportsTools ? openAITools(requestedTools) : [];
