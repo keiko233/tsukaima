@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type {
@@ -18,6 +19,7 @@ import {
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { orpc } from "@/lib/api";
+import { clearLiveRun } from "@/lib/live-run-store";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { toPolicyPatch } from "../../_modules/policy/policy-patch";
@@ -109,6 +111,7 @@ export function SessionInspectorSidebar({
 	const sessionId = session.id;
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const navigate = useNavigate();
 
 	const [compactResult, setCompactResult] = useState<CommandFeedback | undefined>();
 	const [memoryCompactResult, setMemoryCompactResult] = useState<CommandFeedback | undefined>();
@@ -288,6 +291,25 @@ export function SessionInspectorSidebar({
 		}),
 	);
 
+	const deleteSessionMutation = useMutation(
+		orpc.admin.sessions.delete.mutationOptions({
+			onError: (error) =>
+				toast.error(m.toast_session_delete_failed(), { description: errorMessage(error) }),
+			onSuccess: async () => {
+				clearLiveRun(sessionId);
+				toast.success(m.toast_session_deleted());
+				await Promise.all([
+					queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
+					queryClient.invalidateQueries({ queryKey: orpc.admin.sessions.key() }),
+					queryClient.invalidateQueries({ queryKey: orpc.admin.groups.key() }),
+					queryClient.invalidateQueries({ queryKey: orpc.admin.users.key() }),
+					queryClient.invalidateQueries({ queryKey: orpc.admin.schedules.key() }),
+				]);
+				await navigate({ to: "/" });
+			},
+		}),
+	);
+
 	const savePolicy = useMutation(
 		orpc.admin.policies.update.mutationOptions({
 			onError: (error) => toast.error(m.policy_save_failed(), { description: errorMessage(error) }),
@@ -450,6 +472,7 @@ export function SessionInspectorSidebar({
 						compactResult={compactResult}
 						compacting={compactMutation.isPending}
 						compactingMemories={compactMemoriesMutation.isPending}
+						deleting={deleteSessionMutation.isPending}
 						isExternal={isExternal}
 						isReceiving={session.isReceiving}
 						isRunning={isRunning}
@@ -463,6 +486,7 @@ export function SessionInspectorSidebar({
 							});
 						}}
 						onCompactMemories={() => compactMemoriesMutation.mutate({ conversationId: sessionId })}
+						onDelete={() => deleteSessionMutation.mutate({ sessionId })}
 						onRename={(title) => updateSessionMutation.mutate({ sessionId, title })}
 						onResetContext={(handoff) => {
 							const trimmed = handoff?.trim();
@@ -481,7 +505,11 @@ export function SessionInspectorSidebar({
 						resetResult={resetResult}
 						resetting={resetContextMutation.isPending}
 						sessionTitle={session.title}
-						updatingSession={updateSessionMutation.isPending || setReceivingMutation.isPending}
+						updatingSession={
+							updateSessionMutation.isPending ||
+							setReceivingMutation.isPending ||
+							deleteSessionMutation.isPending
+						}
 					/>
 				</EditorialTabsContent>
 

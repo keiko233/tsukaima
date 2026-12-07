@@ -8,6 +8,7 @@ import {
 	compactSessionContext,
 	createLocalChat,
 	createSession,
+	deleteSession,
 	getGroup,
 	getRequest,
 	getSession,
@@ -497,11 +498,10 @@ export const adminRouter = {
 				...(input.id === undefined ? {} : { id: input.id }),
 				...(input.isActive === undefined ? {} : { isActive: input.isActive }),
 				...(input.selfAliases === undefined ? {} : { selfAliases: input.selfAliases }),
-				...(input.version === undefined ? {} : { version: input.version }),
 			});
 			await context.lifecycle.writeAudit({
 				action: "persona.upsert",
-				payload: { version: persona.version },
+				payload: { isActive: persona.isActive },
 				result: "ok",
 				targetId: persona.id,
 				targetKind: "persona",
@@ -705,6 +705,9 @@ export const adminRouter = {
 		create: adminBase.admin.sessions.create.handler(async ({ context, input }) =>
 			createSession(context.lifecycle, input.chatObjectId, input.title),
 		),
+		delete: adminBase.admin.sessions.delete.handler(async ({ context, input }) =>
+			deleteSession(context.lifecycle, input.sessionId),
+		),
 		get: adminBase.admin.sessions.get.handler(async ({ context, input }) =>
 			getSession(context.lifecycle, input.sessionId),
 		),
@@ -900,6 +903,25 @@ export const adminRouter = {
 		),
 		status: adminBase.admin.github.status.handler(async ({ context }) =>
 			context.lifecycle.githubAuth.status(),
+		),
+	},
+	hygiene: {
+		check: adminBase.admin.hygiene.check.handler(async ({ context }) =>
+			context.lifecycle.dataHygiene.checkHealth(),
+		),
+		runDeterministic: adminBase.admin.hygiene.runDeterministic.handler(async ({ context, input }) =>
+			context.lifecycle.dataHygiene.runDeterministicPass(input.scope),
+		),
+		spawn: adminBase.admin.hygiene.spawn.handler(async ({ context, input }) =>
+			context.lifecycle.dataHygiene.spawnHygieneWorkspace(input, {
+				requestedBy: "webui-admin",
+			}),
+		),
+		status: adminBase.admin.hygiene.status.handler(async ({ context }) =>
+			context.lifecycle.dataHygiene.getState(),
+		),
+		updateSettings: adminBase.admin.hygiene.updateSettings.handler(async ({ context, input }) =>
+			context.lifecycle.dataHygiene.updateSettings(input),
 		),
 	},
 	upgrade: {

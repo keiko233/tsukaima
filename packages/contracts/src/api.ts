@@ -37,6 +37,15 @@ import {
 	toolCompressionStateSchema,
 	toolCompressionToggleInputSchema,
 } from "./tools.ts";
+import {
+	dataHygieneDeterministicInputSchema,
+	dataHygieneDeterministicPassResultSchema,
+	dataHygieneHealthSchema,
+	dataHygieneSettingsPatchSchema,
+	dataHygieneSpawnInputSchema,
+	dataHygieneSpawnOutputSchema,
+	dataHygieneStateSchema,
+} from "./hygiene.ts";
 
 /**
  * The oRPC contract is the single source of truth for the admin/health API. Every consumer
@@ -279,7 +288,7 @@ export const workspaceReferenceSchema = z.object({
 });
 export type WorkspaceReference = z.infer<typeof workspaceReferenceSchema>;
 
-export const workspaceKindSchema = z.enum(["coding", "sandbox"]);
+export const workspaceKindSchema = z.enum(["coding", "maintenance", "sandbox"]);
 export type WorkspaceKind = z.infer<typeof workspaceKindSchema>;
 
 export const workspaceSummarySchema = z.object({
@@ -1008,6 +1017,8 @@ export const settingsViewSchema = z.object({
 	availableModels: z.array(modelCatalogEntrySchema).optional(),
 	chatModel: modelSelectionSchema.optional(),
 	chatThinking: thinkingLevelSchema.optional(),
+	/** Default model for isolated maintenance (hygiene) workspaces. */
+	hygieneModel: modelSelectionSchema.optional(),
 	logLevel: logLevelSchema,
 	/** Models that plugins advertise for the busy-run sidechat classifier. */
 	models: z.array(modelCatalogEntrySchema).optional(),
@@ -1036,6 +1047,8 @@ export const runtimeSettingsSchema = z.object({
 	chatThinking: thinkingLevelSchema.optional(),
 	/** Default lightweight model id for pre-model conversation gating (`ConversationGatePort`). */
 	gateModelId: z.string().min(1).optional(),
+	/** Default model for isolated maintenance (hygiene) workspaces. */
+	hygieneModel: modelSelectionSchema.optional(),
 	logLevel: logLevelSchema,
 	/**
 	 * Default model id (inside the active provider) for background memory consolidation, kept
@@ -1058,6 +1071,7 @@ export const runtimeSettingsPatchSchema = z
 		chatModel: modelSelectionSchema.nullish(),
 		chatThinking: thinkingLevelSchema.nullish(),
 		gateModelId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
+		hygieneModel: modelSelectionSchema.nullish(),
 		logLevel: logLevelSchema.optional(),
 		memoryModelId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
 		modelProviderId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
@@ -1070,6 +1084,7 @@ export const runtimeSettingsPatchSchema = z
 			input.chatModel !== undefined ||
 			input.chatThinking !== undefined ||
 			input.gateModelId !== undefined ||
+			input.hygieneModel !== undefined ||
 			input.logLevel !== undefined ||
 			input.memoryModelId !== undefined ||
 			input.modelProviderId !== undefined ||
@@ -1205,14 +1220,18 @@ export const workspaceCreateInputSchema = z.object({
 	/** Explicit model for this workspace; unset inherits the workspace default. */
 	model: modelSelectionSchema.optional(),
 	parentSessionId: z.string().min(1).optional(),
-	tags: z.array(z.string().trim().min(1).max(32)).max(8).optional(),
+	/**
+	 * Session labels. Hygiene run tags include a UUID run id, so keep a bounded-but-useful length
+	 * rather than clipping the host identity out of the tag.
+	 */
+	tags: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
 	thinking: thinkingLevelSchema.optional(),
 	workspaceKind: workspaceKindSchema.optional().default("coding"),
 });
 
 export const workspaceUpdateInputSchema = z.object({
 	sessionId: z.string().min(1),
-	tags: z.array(z.string().trim().min(1).max(32)).max(8).optional(),
+	tags: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
 	title: z.string().trim().min(1).max(120).optional(),
 });
 
@@ -1314,6 +1333,13 @@ export const sessionsAbortOutputSchema = z.object({
 	ok: z.literal(true),
 });
 export type SessionsAbortResult = z.infer<typeof sessionsAbortOutputSchema>;
+
+export const sessionsDeleteOutputSchema = z.object({
+	chatDeleted: z.boolean(),
+	ok: z.literal(true),
+	promotedReceivingSessionId: z.string().nullable(),
+});
+export type SessionsDeleteResult = z.infer<typeof sessionsDeleteOutputSchema>;
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
@@ -1731,7 +1757,6 @@ export const personaSummarySchema = z.object({
 	prompt: z.string(),
 	selfAliases: z.array(z.string()),
 	summary: z.string(),
-	version: z.number().int(),
 });
 export type PersonaSummary = z.infer<typeof personaSummarySchema>;
 
@@ -1761,7 +1786,6 @@ export const personaPromptUpdateSchema = z
 	.object({
 		id: z.string().min(1),
 		prompt: promptTextSchema.trim().min(1),
-		version: z.number().int().positive(),
 	})
 	.strict();
 
@@ -1773,7 +1797,6 @@ export const personaUpsertInputSchema = z
 		prompt: z.string().trim().min(1).max(20_000),
 		selfAliases: z.array(z.string().trim().min(1)).max(50).optional(),
 		summary: z.string().trim().min(1).max(1_000),
-		version: z.number().int().min(1).optional(),
 	})
 	.strict();
 
@@ -2080,6 +2103,22 @@ export const appContract = oc.router({
 			runs: oc.input(githubRunsInputSchema).output(z.array(githubRunSchema)),
 			status: oc.output(githubStatusSchema),
 		},
+		hygiene: {
+			check: oc.output(dataHygieneHealthSchema).meta({ audit: true }),
+			runDeterministic: oc
+				.input(dataHygieneDeterministicInputSchema)
+				.output(dataHygieneDeterministicPassResultSchema)
+				.meta({ audit: true }),
+			spawn: oc
+				.input(dataHygieneSpawnInputSchema)
+				.output(dataHygieneSpawnOutputSchema)
+				.meta({ audit: true }),
+			status: oc.output(dataHygieneStateSchema),
+			updateSettings: oc
+				.input(dataHygieneSettingsPatchSchema)
+				.output(dataHygieneStateSchema)
+				.meta({ audit: true }),
+		},
 		groups: {
 			get: oc.input(groupsGetInputSchema).output(groupDetailSchema.nullable()),
 			list: oc.output(z.array(groupSummarySchema)),
@@ -2203,6 +2242,10 @@ export const appContract = oc.router({
 			create: oc
 				.input(sessionsCreateInputSchema)
 				.output(createSessionOutputSchema)
+				.meta({ audit: true }),
+			delete: oc
+				.input(sessionIdInputSchema)
+				.output(sessionsDeleteOutputSchema)
 				.meta({ audit: true }),
 			get: oc.input(sessionIdInputSchema).output(sessionDetailSchema.nullable()),
 			message: oc.input(sessionsMessageInputSchema).output(messageSummarySchema.nullable()),

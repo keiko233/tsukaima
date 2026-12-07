@@ -75,7 +75,7 @@ describe("ToolCompressionService", () => {
 		};
 
 		let nowMs = 1_700_000_000_000;
-		const spawned: { goal?: string }[] = [];
+		const spawned: { goal?: string; workspaceKind?: string }[] = [];
 		const service = new ToolCompressionService({
 			database: () => database,
 			hooks,
@@ -85,12 +85,15 @@ describe("ToolCompressionService", () => {
 			pluginHost,
 			workspace: () => ({
 				create: async (input) => {
-					spawned.push(input.goal === undefined ? {} : { goal: input.goal });
+					spawned.push({
+						...(input.goal === undefined ? {} : { goal: input.goal }),
+						...(input.workspaceKind === undefined ? {} : { workspaceKind: input.workspaceKind }),
+					});
 					return {
 						chatId: "chat-1",
 						sessionId: "ws-session-1",
 						taskId: "task-1",
-						workspaceKind: "coding",
+						workspaceKind: "maintenance",
 					};
 				},
 				sendToWorkspace: async () => ({
@@ -179,6 +182,7 @@ describe("ToolCompressionService", () => {
 			expect(spawnResult.targetTools).toEqual(["mcp.docs.search"]);
 			expect(spawned).toHaveLength(1);
 			expect(spawned[0]?.goal).toContain("mcp.docs.search");
+			expect(spawned[0]?.workspaceKind).toBe("maintenance");
 
 			// Reset override removes compressed text cleanly.
 			const reset = await service.resetOverride("mcp.docs.search");
@@ -209,7 +213,7 @@ describe("ToolCompressionService", () => {
 		};
 
 		let nowMs = 1_700_000_000_000;
-		const spawnedRuns: { requestedBy?: string; goal?: string }[] = [];
+		const spawnedRuns: { requestedBy?: string; goal?: string; workspaceKind?: string }[] = [];
 		const sentTurns: string[] = [];
 		const service = new ToolCompressionService({
 			database: () => database,
@@ -225,12 +229,13 @@ describe("ToolCompressionService", () => {
 					spawnedRuns.push({
 						...(input.goal === undefined ? {} : { goal: input.goal }),
 						...(input.requestedBy === undefined ? {} : { requestedBy: input.requestedBy }),
+						...(input.workspaceKind === undefined ? {} : { workspaceKind: input.workspaceKind }),
 					});
 					return {
 						chatId: "chat-auto",
 						sessionId: `ws-auto-${spawnedRuns.length}`,
 						taskId: `task-auto-${spawnedRuns.length}`,
-						workspaceKind: "coding",
+						workspaceKind: "maintenance",
 					};
 				},
 				sendToWorkspace: async (input) => {
@@ -264,6 +269,7 @@ describe("ToolCompressionService", () => {
 
 			expect(spawnedRuns.length).toBe(1);
 			expect(spawnedRuns[0]?.requestedBy).toBe("hook:tools-changed");
+			expect(spawnedRuns[0]?.workspaceKind).toBe("maintenance");
 			expect(sentTurns).toEqual(["ws-auto-1"]);
 
 			// Workspace agent tool writes compressed description back into DB.
@@ -292,6 +298,7 @@ describe("ToolCompressionService", () => {
 			expect(await service.runDueSchedule()).toBe(true);
 			expect(spawnedRuns.length).toBe(2);
 			expect(spawnedRuns[1]?.requestedBy).toBe("schedule:tool-compression");
+			expect(spawnedRuns[1]?.workspaceKind).toBe("maintenance");
 		} finally {
 			service.stop();
 			database.$client.close();

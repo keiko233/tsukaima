@@ -13,6 +13,7 @@ import {
 	Pencil,
 	Plus,
 	RotateCcw,
+	Trash2,
 	MessageSquare,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -24,6 +25,7 @@ import {
 	MorphPopoverTrigger,
 } from "@tsukaima/ui/components/motion/popover-morph";
 import { orpc, type ChatSummary, type SessionSummary } from "@/lib/api";
+import { clearLiveRun } from "@/lib/live-run-store";
 import { errorMessage, useToast } from "@/lib/toast";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -34,10 +36,12 @@ import { Avatar, InlineError, SidebarEmpty } from "./primitives";
 type ChatFilter = "active" | "archived" | "all";
 
 function MenuAction({
+	destructive = false,
 	icon: Icon,
 	label,
 	onSelect,
 }: {
+	destructive?: boolean;
 	icon: ReactNode;
 	label: string;
 	onSelect: () => void;
@@ -46,11 +50,19 @@ function MenuAction({
 		<button
 			type="button"
 			onClick={onSelect}
-			className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[11.5px] text-foreground outline-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+			className={cn(
+				"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[11.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+				destructive
+					? "text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10"
+					: "text-foreground hover:bg-muted focus-visible:bg-muted",
+			)}
 		>
 			<span
 				aria-hidden="true"
-				className="grid size-4 place-items-center text-muted-foreground [&_svg]:size-3.5"
+				className={cn(
+					"grid size-4 place-items-center [&_svg]:size-3.5",
+					destructive ? "text-destructive" : "text-muted-foreground",
+				)}
 			>
 				{Icon}
 			</span>
@@ -64,6 +76,7 @@ function RowActions({
 	label,
 }: {
 	actions: readonly {
+		destructive?: boolean;
 		icon: ReactNode;
 		label: string;
 		onSelect: () => void;
@@ -92,6 +105,7 @@ function RowActions({
 				{actions.map((action) => (
 					<MenuAction
 						key={action.label}
+						destructive={action.destructive ?? false}
 						icon={action.icon}
 						label={action.label}
 						onSelect={() => {
@@ -139,6 +153,7 @@ export function ChatTree({
 	const [newSessionTitle, setNewSessionTitle] = useState("");
 	const [renameSession, setRenameSession] = useState<SessionSummary | null>(null);
 	const [renameTitle, setRenameTitle] = useState("");
+	const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null);
 
 	const chats = useQuery(orpc.admin.chats.list.queryOptions({ input: { status: "all" } }));
 	const sessionIds = (chats.data ?? []).flatMap((chat) =>
@@ -212,6 +227,26 @@ export function ChatTree({
 			},
 		}),
 	);
+	const deleteSession = useMutation(
+		orpc.admin.sessions.delete.mutationOptions({
+			onError: (error) =>
+				toast.error(m.toast_session_delete_failed(), { description: errorMessage(error) }),
+			onSuccess: async (_, variables) => {
+				setDeleteTarget(null);
+				clearLiveRun(variables.sessionId);
+				toast.success(m.toast_session_deleted());
+				await Promise.all([
+					invalidate(),
+					queryClient.invalidateQueries({ queryKey: orpc.admin.groups.key() }),
+					queryClient.invalidateQueries({ queryKey: orpc.admin.users.key() }),
+					queryClient.invalidateQueries({ queryKey: orpc.admin.schedules.key() }),
+				]);
+				if (activeSessionId === variables.sessionId) {
+					await navigate({ to: "/" });
+				}
+			},
+		}),
+	);
 
 	const query = search.trim().toLowerCase();
 	const visibleChats = (chats.data ?? [])
@@ -251,7 +286,12 @@ export function ChatTree({
 	};
 
 	const openSessionMenu = (chat: ChatSummary, session: SessionSummary) => {
-		const actions = [
+		const actions: {
+			destructive?: boolean;
+			icon: ReactNode;
+			label: string;
+			onSelect: () => void;
+		}[] = [
 			{
 				icon: <ExternalLink />,
 				label: m.open_session(),
@@ -266,7 +306,7 @@ export function ChatTree({
 				},
 			},
 		];
-		if (chat.kind === "private" || chat.kind === "group") {
+		if ((chat.kind === "private" || chat.kind === "group") && !session.isReceiving) {
 			actions.push({
 				icon: <CircleDot />,
 				label: m.set_receiving(),
@@ -288,14 +328,13 @@ export function ChatTree({
 						},
 			);
 		}
-		return (
-			<RowActions
-				label={m.session_actions({ item: session.title })}
-				actions={actions.filter(
-					(action) => action.label !== m.set_receiving() || !session.isReceiving,
-				)}
-			/>
-		);
+		actions.push({
+			destructive: true,
+			icon: <Trash2 />,
+			label: m.delete_session(),
+			onSelect: () => setDeleteTarget(session),
+		});
+		return <RowActions label={m.session_actions({ item: session.title })} actions={actions} />;
 	};
 
 	if (chats.isPending) {
@@ -614,6 +653,43 @@ export function ChatTree({
 						}}
 					>
 						{m.rename()}
+					</Button>
+				</ModalActions>
+			</Modal>
+
+			<Modal
+				open={deleteTarget !== null}
+				onOpenChange={(open) => {
+					if (!open && !deleteSession.isPending) setDeleteTarget(null);
+				}}
+				title={m.delete_session_title()}
+				description={
+					deleteTarget === null
+						? undefined
+						: m.delete_session_description({ item: deleteTarget.title })
+				}
+			>
+				<ModalActions>
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={deleteSession.isPending}
+						onClick={() => setDeleteTarget(null)}
+					>
+						{m.cancel()}
+					</Button>
+					<Button
+						variant="danger"
+						size="sm"
+						disabled={deleteSession.isPending || deleteTarget === null}
+						onClick={() => {
+							if (deleteTarget === null) return;
+							deleteSession.mutate({ sessionId: deleteTarget.id });
+						}}
+					>
+						{deleteSession.isPending
+							? m.delete_session_running()
+							: m.delete_session_confirm_action()}
 					</Button>
 				</ModalActions>
 			</Modal>

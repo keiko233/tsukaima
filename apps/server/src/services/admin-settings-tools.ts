@@ -35,6 +35,7 @@ const RUNTIME_PATCH_KEYS = [
 	"chatModel",
 	"chatThinking",
 	"gateModelId",
+	"hygieneModel",
 	"logLevel",
 	"memoryModelId",
 	"modelProviderId",
@@ -200,15 +201,6 @@ function booleanValue(input: Record<string, unknown>, key: string): boolean | un
 	const value = input[key];
 	if (value === undefined) return undefined;
 	if (typeof value !== "boolean") throw new Error(`${key} must be a boolean`);
-	return value;
-}
-
-function positiveInteger(input: Record<string, unknown>, key: string): number | undefined {
-	const value = input[key];
-	if (value === undefined) return undefined;
-	if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-		throw new Error(`${key} must be a positive integer`);
-	}
 	return value;
 }
 
@@ -449,6 +441,7 @@ export function createAdminSettingsToolsExtension(
 					required: ["name", "email"],
 					type: "object",
 				},
+				hygieneModel: { type: ["object", "null"] },
 				logLevel: { type: "string" },
 				memoryModelId: { type: ["string", "null"] },
 				modelProviderId: { type: ["string", "null"] },
@@ -728,7 +721,6 @@ export function createAdminSettingsToolsExtension(
 						const id = stringValue(input, "id");
 						const isActive = booleanValue(input, "isActive");
 						const selfAliases = stringArray(input, "selfAliases");
-						const version = positiveInteger(input, "version");
 						const parseInput = {
 							...(id === undefined ? {} : { id }),
 							...(isActive === undefined ? {} : { isActive }),
@@ -736,7 +728,6 @@ export function createAdminSettingsToolsExtension(
 							prompt,
 							...(selfAliases === undefined ? {} : { selfAliases }),
 							summary,
-							...(version === undefined ? {} : { version }),
 						};
 						const personaInput = personaUpsertInputSchema.parse(parseInput);
 						const persona = await options.policy.upsertPersona({
@@ -748,7 +739,6 @@ export function createAdminSettingsToolsExtension(
 								? {}
 								: { selfAliases: personaInput.selfAliases }),
 							summary: personaInput.summary,
-							...(personaInput.version === undefined ? {} : { version: personaInput.version }),
 						});
 						return { persona };
 					}

@@ -57,7 +57,7 @@ RUN mkdir -p /runtime \
 
 FROM oven/bun:latest AS runtime
 # Pin upstream CLIs so device-flow, token refresh, and runtime tooling stay reproducible.
-ARG GH_VERSION=2.106.0
+ARG GH_VERSION=2.106.1
 # `uv` runs Python-based stdio MCP servers and skills. JavaScript servers use the image's own
 # `bunx` (installed with Bun), so no separate Node/npm toolchain is packaged.
 ARG UV_VERSION=0.13.9
@@ -110,14 +110,17 @@ RUN runtime_arch="$(dpkg --print-architecture)" \
 	&& rm -rf /tmp/uv.tar.gz "/tmp/uv-${uv_arch}-unknown-linux-gnu"
 
 WORKDIR /app
-# `uv tool`, `pip install --user`, and Bun package caches write below the running user's home,
-# so the per-user bin directory has to be on PATH for skill scripts and workspace commands too.
+# `uv tool` installs persist under `/data/mcp/` (the mounted volume), while `pip install --user`
+# and Bun package caches write below the running user's home; keep both `/data/mcp/bin` and
+# `~/.local/bin` on PATH for skill scripts, admin commands, and stdio MCP servers.
 ENV NODE_ENV=production \
 	TSUKAIMA_HOST=0.0.0.0 \
 	TSUKAIMA_PORT=7420 \
 	TSUKAIMA_DATA_DIR=/data \
 	TSUKAIMA_WEB_DIST=/app/apps/web/dist \
-	PATH=/usr/local/bin:/home/bun/.local/bin:$PATH
+	UV_TOOL_DIR=/data/mcp/uv-tools \
+	UV_TOOL_BIN_DIR=/data/mcp/bin \
+	PATH=/data/mcp/bin:/usr/local/bin:/home/bun/.local/bin:$PATH
 
 # Ownership is applied during the copy: a separate `chown -R /app` rewrote the whole tree into
 # another layer, which doubled the image and cost ~25 s per build. `bun` stays able to write

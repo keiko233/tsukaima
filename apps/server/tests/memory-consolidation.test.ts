@@ -382,4 +382,30 @@ describe("memory consolidation unique id key enforcement", () => {
 
 		expect(lines).toContain("- Alice (10001): loves coffee");
 	});
+
+	test("renderConsolidationPrompt asks for memes and slang in glossary", () => {
+		const prompt = renderConsolidationPrompt({
+			chatKind: "group",
+			delta: [
+				{
+					direction: "inbound",
+					id: "m-1",
+					occurredAt: "2026-11-24T10:00:00.000Z",
+					senderDisplayName: "Alice",
+					senderExternalId: "10001",
+					senderUserId: "u-1",
+					text: "that phrase again",
+				},
+			],
+			instructions: "Test instructions",
+			nowIso: "2026-11-24T10:05:00.000Z",
+			policy: { maxPersonCards: 5, summaryMaxChars: 500 },
+			previous: undefined,
+		});
+
+		expect(prompt).toContain("glossary is the room's shared vocabulary");
+		expect(prompt).toContain("memes, slang, abbreviations, inside jokes");
+		// Banter is still not a fact, but the slang it runs on is glossary.
+		expect(prompt).toContain("the slang or meme it runs on is glossary");
+	});
 });

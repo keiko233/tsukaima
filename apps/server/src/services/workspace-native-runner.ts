@@ -48,6 +48,12 @@ import {
 } from "./admin-runtime-tools.ts";
 import { createWorkspaceToolCompressionTools } from "./tool-compression-tools.ts";
 import type { ToolCompressionService } from "./tool-compression.ts";
+import {
+	createMaintenanceDataHygieneTools,
+	type DataHygieneToolRun,
+} from "./data-hygiene-tools.ts";
+import type { DataHygieneService, DataHygieneStickerPort } from "./data-hygiene.ts";
+import type { MemoryService } from "./memory-service.ts";
 
 export const WORKSPACE_NATIVE_LIVE_RUN_INTERVAL_MS = 120;
 
@@ -161,7 +167,7 @@ export interface WorkspaceRunFinishedEvent {
 	readonly outputFiles?: readonly WorkspaceProviderOutputFile[];
 	readonly sessionId: string;
 	readonly taskId: string;
-	readonly workspaceKind: "coding" | "sandbox";
+	readonly workspaceKind: "coding" | "maintenance" | "sandbox";
 }
 
 export interface WorkspaceNativeRunnerOptions {
@@ -190,6 +196,7 @@ export interface WorkspaceNativeRunnerOptions {
 	) => void;
 	readonly onRunFinished?: (event: WorkspaceRunFinishedEvent) => Promise<void> | void;
 	readonly authorizeCoding: (sessionId: string) => Promise<boolean>;
+	readonly authorizeMaintenance: (sessionId: string) => Promise<boolean>;
 	readonly authorizeSandbox: (sessionId: string) => Promise<boolean>;
 	readonly references: WorkspaceReferenceService;
 	readonly resolveAgentSettings: (sessionId: string) => Promise<ConversationAgentSettings>;
@@ -223,6 +230,21 @@ export interface WorkspaceNativeRunnerOptions {
 		ToolCompressionService,
 		"getState" | "resetOverride" | "saveOverride"
 	>;
+	readonly dataHygiene?: () => Pick<DataHygieneService, "recordRunOutcome">;
+	readonly memory?: () => Pick<
+		MemoryService,
+		| "get"
+		| "hygieneAuditCandidates"
+		| "isConsolidating"
+		| "mergeForHygiene"
+		| "resolveForHygiene"
+		| "revokeForHygiene"
+	>;
+	readonly stickerHygiene?: () => DataHygieneStickerPort | undefined;
+	readonly prepareHygieneWriteRun?: (input: {
+		readonly runId: string;
+		readonly scope: DataHygieneToolRun["scope"];
+	}) => Promise<void>;
 	readonly worktreeRoot: string;
 }
 
@@ -252,7 +274,8 @@ interface WorkspaceContext {
 	readonly repositoryRoot: string;
 	readonly sessionId: string;
 	readonly taskId: string;
-	readonly workspaceKind: "coding" | "sandbox";
+	readonly workspaceKind: "coding" | "maintenance" | "sandbox";
+	readonly hygieneRun?: DataHygieneToolRun | undefined;
 	readonly worktreePath: string;
 }
 
@@ -295,7 +318,7 @@ interface NativeSession {
 	readonly durableConversationId: string;
 	readonly sessionFile: string;
 	readonly taskId: string;
-	readonly workspaceKind: "coding" | "sandbox";
+	readonly workspaceKind: "coding" | "maintenance" | "sandbox";
 	readonly worktreePath: string;
 }
 
@@ -445,15 +468,19 @@ export class WorkspaceNativeRunner {
 	async dispatch(input: WorkspaceNativeDispatchInput): Promise<void> {
 		await this.#withLock(input.sessionId, async () => {
 			const context = await this.#context(input.sessionId);
-			if (
+			const authorized =
 				context.workspaceKind === "sandbox"
-					? !(await this.#options.authorizeSandbox(input.sessionId))
-					: !(await this.#options.authorizeCoding(input.sessionId))
-			) {
+					? await this.#options.authorizeSandbox(input.sessionId)
+					: context.workspaceKind === "maintenance"
+						? await this.#options.authorizeMaintenance(input.sessionId)
+						: await this.#options.authorizeCoding(input.sessionId);
+			if (!authorized) {
 				throw new Error(
 					context.workspaceKind === "sandbox"
 						? "Workspace sandbox capability is disabled"
-						: "Workspace coding capability is disabled",
+						: context.workspaceKind === "maintenance"
+							? "Workspace maintenance capability is disabled"
+							: "Workspace coding capability is disabled",
 				);
 			}
 			const native = await this.#ensureSession(context);
@@ -608,7 +635,28 @@ export class WorkspaceNativeRunner {
 			.innerJoin(chatObjects, eq(chatObjects.id, workspaceSessions.chatObjectId))
 			.where(eq(workspaceSessions.id, sessionId))
 			.limit(1);
-		if (row === undefined || row.workspace.taskId === null) {
+		if (row === undefined) throw new Error("workspace_not_found");
+		const workspaceKind = row.workspace.workspaceKind;
+		if (workspaceKind === "maintenance") {
+			// Maintenance workspaces have no coding task or git worktree. The runner gets a
+			// disposable session-local cwd and no native repository tools.
+			return {
+				baseRef: "maintenance",
+				chatObjectId: row.chat.id,
+				durableConversationId: row.conversation.durableConversationId,
+				goal: row.workspace.goal,
+				repositoryRoot: row.workspace.repositoryRoot,
+				sessionId,
+				taskId: "",
+				workspaceKind: "maintenance",
+				...(() => {
+					const run = this.#hygieneRun(row.workspace.tagsJson);
+					return run === undefined ? {} : { hygieneRun: run };
+				})(),
+				worktreePath: join(this.#options.sessionDirRoot, sessionId, "maintenance"),
+			};
+		}
+		if (row.workspace.taskId === null) {
 			throw new Error("workspace_task_not_started");
 		}
 		const [task] = await database
@@ -617,7 +665,6 @@ export class WorkspaceNativeRunner {
 			.where(eq(codingTasks.id, row.workspace.taskId))
 			.limit(1);
 		if (task === undefined) throw new Error("workspace_task_not_found");
-		const workspaceKind = row.workspace.workspaceKind;
 		if (workspaceKind === "sandbox") {
 			const sandboxPath = row.workspace.sandboxPath;
 			if (sandboxPath === null) throw new Error("sandbox_path_missing");
@@ -664,12 +711,16 @@ export class WorkspaceNativeRunner {
 		const sessionDir = join(this.#options.sessionDirRoot, context.sessionId);
 		await mkdir(agentDir, { recursive: true });
 		await mkdir(sessionDir, { recursive: true });
+		if (context.workspaceKind === "maintenance") {
+			await mkdir(context.worktreePath, { recursive: true });
+		}
 		const sessionFile = join(sessionDir, "session.jsonl");
 		const provider =
 			agentSettings.model?.providerId === undefined
 				? undefined
 				: this.#options.resolveWorkspaceProvider?.(agentSettings.model.providerId);
 		if (
+			context.workspaceKind !== "maintenance" &&
 			provider?.runWorkspaceTurn !== undefined &&
 			agentSettings.model !== undefined &&
 			agentSettings.model !== null
@@ -786,47 +837,64 @@ export class WorkspaceNativeRunner {
 						worktreePath: context.worktreePath,
 						worktreeRoot: this.#options.sandboxRoot,
 					})
-				: await (async () => {
-						const worktreeTask = await this.#options.ensureWorktree(context.taskId);
-						const nativeTools: readonly PiWorkspaceNativeToolName[] = worktreeTask.analysisOnly
-							? ["read"]
-							: ["read", "bash", "edit", "write"];
-						return await createPiWorkspaceRunner({
+				: context.workspaceKind === "maintenance"
+					? await createPiWorkspaceRunner({
 							agentDir,
-							allowedCommands: worktreeTask.constraints.allowedCommands,
-							bashMode: "host",
-							requireIsolatedSandbox: false,
-							appendPrompt: [
-								await this.#options.taskPrompt({
-									baseRef: context.baseRef,
-									goal: context.goal,
-									repositoryRoot: context.repositoryRoot,
-									taskId: context.taskId,
-								}),
-							],
+							allowedCommands: [...WORKSPACE_NATIVE_TASK_CONSTRAINTS.allowedCommands],
 							additionalTools: [
-								...this.#additionalTools(context),
-								...this.#runtimeRestartTools(),
 								...this.#toolCompressionTools(),
+								...this.#maintenanceTools(context.hygieneRun),
 							],
 							executor: this.#options.executor,
-							...(worktreeTask.constraints.maxOutputBytes === undefined
-								? {}
-								: { maxOutputBytes: worktreeTask.constraints.maxOutputBytes }),
 							model,
 							modelRuntime: runtime,
-							nativeTools,
-							pathAllowlist: worktreeTask.constraints.pathAllowlist,
-							repositoryPath: this.#options.repositoryRoot,
+							nativeTools: [],
+							pathAllowlist: [...WORKSPACE_NATIVE_TASK_CONSTRAINTS.pathAllowlist],
 							sessionFile,
 							thinkingLevel: agentSettings.thinkingLevel ?? "off",
-							...(worktreeTask.constraints.timeoutMs === undefined
-								? {}
-								: { timeoutMs: worktreeTask.constraints.timeoutMs }),
 							worktreePath: context.worktreePath,
-							worktreeRoot: this.#options.worktreeRoot,
-						});
-					})();
+						})
+					: await (async () => {
+							const worktreeTask = await this.#options.ensureWorktree(context.taskId);
+							const nativeTools: readonly PiWorkspaceNativeToolName[] = worktreeTask.analysisOnly
+								? ["read"]
+								: ["read", "bash", "edit", "write"];
+							return await createPiWorkspaceRunner({
+								agentDir,
+								allowedCommands: worktreeTask.constraints.allowedCommands,
+								bashMode: "host",
+								requireIsolatedSandbox: false,
+								appendPrompt: [
+									await this.#options.taskPrompt({
+										baseRef: context.baseRef,
+										goal: context.goal,
+										repositoryRoot: context.repositoryRoot,
+										taskId: context.taskId,
+									}),
+								],
+								additionalTools: [
+									...this.#additionalTools(context),
+									...this.#runtimeRestartTools(),
+									...this.#toolCompressionTools(),
+								],
+								executor: this.#options.executor,
+								...(worktreeTask.constraints.maxOutputBytes === undefined
+									? {}
+									: { maxOutputBytes: worktreeTask.constraints.maxOutputBytes }),
+								model,
+								modelRuntime: runtime,
+								nativeTools,
+								pathAllowlist: worktreeTask.constraints.pathAllowlist,
+								repositoryPath: this.#options.repositoryRoot,
+								sessionFile,
+								thinkingLevel: agentSettings.thinkingLevel ?? "off",
+								...(worktreeTask.constraints.timeoutMs === undefined
+									? {}
+									: { timeoutMs: worktreeTask.constraints.timeoutMs }),
+								worktreePath: context.worktreePath,
+								worktreeRoot: this.#options.worktreeRoot,
+							});
+						})();
 		const native: NativeSession = {
 			activeRun: undefined,
 			agentDir,
@@ -987,6 +1055,74 @@ export class WorkspaceNativeRunner {
 		const service = this.#options.toolCompression?.();
 		if (service === undefined) return [];
 		return createWorkspaceToolCompressionTools(service);
+	}
+
+	/**
+	 * Hygiene tools are bound to a spawned run identity in the workspace tags. A maintenance
+	 * workspace without that identity (for example a tool-compression run) gets no hygiene tools,
+	 * so it cannot mutate domain data by guessing a run id.
+	 */
+	#maintenanceTools(run: DataHygieneToolRun | undefined): ToolDefinition[] {
+		if (run === undefined) return [];
+		const memory = this.#options.memory?.();
+		const service = this.#options.dataHygiene?.();
+		if (memory === undefined || service === undefined) return [];
+		return createMaintenanceDataHygieneTools({
+			...(this.#options.audit === undefined ? {} : { audit: this.#options.audit }),
+			memory,
+			onBeforeWriteRun: async (input) => {
+				await this.#options.prepareHygieneWriteRun?.(input);
+			},
+			run,
+			service,
+			...(() => {
+				const port = this.#options.stickerHygiene?.();
+				const tools = port === undefined ? undefined : this.#stickerHygieneTools(port);
+				return tools === undefined ? {} : { sticker: tools };
+			})(),
+		});
+	}
+
+	#hygieneRun(tagsJson: string): DataHygieneToolRun | undefined {
+		let tags: unknown;
+		try {
+			tags = JSON.parse(tagsJson) as unknown;
+		} catch {
+			return undefined;
+		}
+		if (!Array.isArray(tags)) return undefined;
+		const tagList = tags.filter((tag): tag is string => typeof tag === "string");
+		const runId = tagList
+			.find((tag) => tag.startsWith("hygiene-run:"))
+			?.slice("hygiene-run:".length);
+		const dryRun = tagList.includes("hygiene-dry-run");
+		const scope = tagList
+			.map((tag) =>
+				tag.startsWith("hygiene-scope:") ? tag.slice("hygiene-scope:".length) : undefined,
+			)
+			.find(
+				(value): value is DataHygieneToolRun["scope"] =>
+					value === "memory" || value === "sticker" || value === "runtime" || value === "all",
+			);
+		if (runId === undefined || runId.length === 0 || scope === undefined) return undefined;
+		return { dryRun, runId, scope };
+	}
+
+	#stickerHygieneTools(
+		port: DataHygieneStickerPort,
+	): Parameters<typeof createMaintenanceDataHygieneTools>[0]["sticker"] {
+		return {
+			auditBatch: async ({ limit }) => ({
+				candidates: await port.listHygieneCandidates(limit),
+			}),
+			retagBatch: async ({ dryRun, limit, runId }) => {
+				const result = await port.reclassifyMissingSemantics({ dryRun, limit, runId });
+				return {
+					skipped: result.skipped ?? 0,
+					updated: result.updated,
+				};
+			},
+		};
 	}
 
 	#additionalTools(context: WorkspaceContext): ToolDefinition[] {

@@ -520,26 +520,18 @@ export const requests = sqliteTable(
 	],
 );
 
-export const personas = sqliteTable(
-	"personas",
-	{
-		aliasesJson: text("aliases_json").notNull().default("[]"),
-		behaviorJson: text("behavior_json").notNull(),
-		createdAt: text("created_at").notNull().default(now),
-		createdBy: text("created_by"),
-		id: text("id").notNull(),
-		isActive: integer("is_active").notNull().default(0),
-		modelPolicyId: text("model_policy_id"),
-		name: text("name").notNull(),
-		promptJson: text("prompt_json").notNull(),
-		summary: text("summary").notNull(),
-		version: integer("version").notNull(),
-	},
-	(table) => [
-		primaryKey({ columns: [table.id, table.version] }),
-		unique("personas_id_version_unique").on(table.id, table.version),
-	],
-);
+export const personas = sqliteTable("personas", {
+	aliasesJson: text("aliases_json").notNull().default("[]"),
+	behaviorJson: text("behavior_json").notNull(),
+	createdAt: text("created_at").notNull().default(now),
+	createdBy: text("created_by"),
+	id: text("id").primaryKey(),
+	isActive: integer("is_active").notNull().default(1),
+	modelPolicyId: text("model_policy_id"),
+	name: text("name").notNull(),
+	promptJson: text("prompt_json").notNull(),
+	summary: text("summary").notNull(),
+});
 
 export const personaBindings = sqliteTable(
 	"persona_bindings",
@@ -937,7 +929,7 @@ export const workspaceSessions = sqliteTable(
 		tagsJson: text("tags_json").notNull().default("[]"),
 		taskId: text("task_id").references(() => codingTasks.id, { onDelete: "set null" }),
 		updatedAtMs: integer("updated_at_ms").notNull(),
-		workspaceKind: text("workspace_kind", { enum: ["coding", "sandbox"] })
+		workspaceKind: text("workspace_kind", { enum: ["coding", "maintenance", "sandbox"] })
 			.notNull()
 			.default("coding"),
 		ownerUserId: text("owner_user_id"),

@@ -481,8 +481,8 @@ export function PolicyPersonaTabView({
 					>
 						<option value="">{m.policy_no_persona()}</option>
 						{personas.map((persona) => (
-							<option key={`${persona.id}:${persona.version}`} value={persona.id}>
-								{persona.name} · v{persona.version}
+							<option key={persona.id} value={persona.id}>
+								{persona.name}
 							</option>
 						))}
 					</select>

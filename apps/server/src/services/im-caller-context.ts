@@ -151,10 +151,10 @@ export async function resolveImCallerContext(
 		} catch {}
 	}
 
-	// WebUI and coding workspaces are authenticated administrator surfaces. A sandbox
-	// workspace is deliberately not: any admin-gated tool must fail even when its caller row
-	// is a workspace conversation. IM kinds still require an explicit trusted sender below.
-	// An explicit `isAdmin: false` override wins.
+	// WebUI and coding workspaces are authenticated administrator surfaces. Sandbox and
+	// maintenance workspaces are deliberately not: any admin-gated tool must fail even when
+	// their caller row is a workspace conversation. IM kinds still require an explicit trusted
+	// sender below. An explicit `isAdmin: false` override wins.
 	if (resolvedChatKind === "webui") {
 		if (resolvedIsAdmin === undefined) resolvedIsAdmin = true;
 		if (resolvedIsAdmin) resolvedRole = resolvedRole ?? "admin";
@@ -162,7 +162,11 @@ export async function resolveImCallerContext(
 		if (resolvedWorkspaceKind === "coding") {
 			if (resolvedIsAdmin === undefined) resolvedIsAdmin = true;
 			if (resolvedIsAdmin) resolvedRole = resolvedRole ?? "admin";
+		} else if (resolvedWorkspaceKind === "sandbox" || resolvedWorkspaceKind === "maintenance") {
+			resolvedIsAdmin = false;
+			resolvedRole = undefined;
 		} else {
+			// Unknown workspace kinds fail closed as well.
 			resolvedIsAdmin = false;
 			resolvedRole = undefined;
 		}

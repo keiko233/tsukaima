@@ -1517,11 +1517,13 @@ export class ConversationRouter {
 								},
 								input.previous.createdAt,
 							);
-				baseline = await input.host.seedConversationBaseline(
-					durableConversationId,
-					input.previous.durableConversationId,
-					{ carryForwardPreviousSummary: !personaChanged },
-				);
+				if (!personaChanged) {
+					baseline = await input.host.seedConversationBaseline(
+						durableConversationId,
+						input.previous.durableConversationId,
+						{ carryForwardPreviousSummary: true },
+					);
+				}
 			} catch (error) {
 				this.#logger.warn("failed to seed daily session baseline", {
 					chatObjectId: input.chatObjectId,

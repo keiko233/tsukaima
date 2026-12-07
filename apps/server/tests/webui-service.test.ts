@@ -3,12 +3,19 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MessageEnvelope } from "@tsukaima/contracts";
-import { conversations, messages as messagesTable } from "@tsukaima/db";
+import {
+	chatObjects,
+	conversations,
+	messages as messagesTable,
+	pluginKvStorage,
+} from "@tsukaima/db";
 import { eq } from "drizzle-orm";
 import { createApp } from "../src/app.ts";
 import {
 	createLocalChat,
 	createSession,
+	deleteSession,
+	getSession,
 	listRunSteps,
 	getSessionContextStats,
 	getSessionMessage,
@@ -609,6 +616,89 @@ describe("WebUI chat and session service", () => {
 				senderDisplayName: "EarlierSender",
 				senderExternalId: "user-3",
 			});
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("deletes sessions, promotes a remaining active receiving session, and cleans up empty chats", async () => {
+		const lifecycle = await createLifecycle();
+		try {
+			await lifecycle.processEnvelope(envelope("del-ext-1", "first"));
+			const initialChats = await listChats(lifecycle);
+			const chat = initialChats[0];
+			const firstSessionId = chat?.sessions[0]?.id;
+			if (chat === undefined || firstSessionId === undefined) {
+				throw new Error("External chat was not created");
+			}
+
+			const second = await createSession(lifecycle, chat.id, "Backup session");
+			const database = lifecycle.domainDatabase!;
+			await database.insert(pluginKvStorage).values({
+				key: "k",
+				pluginId: "test-plugin",
+				scope: "conversation",
+				scopeKey: firstSessionId,
+				valueJson: "1",
+			});
+
+			// Deleting the receiving session promotes the remaining active session instead of blocking.
+			const deletedFirst = await deleteSession(lifecycle, firstSessionId);
+			expect(deletedFirst).toEqual({
+				chatDeleted: false,
+				ok: true,
+				promotedReceivingSessionId: second.id,
+			});
+			expect(await getSession(lifecycle, firstSessionId)).toBeNull();
+			expect(
+				await database
+					.select()
+					.from(pluginKvStorage)
+					.where(eq(pluginKvStorage.scopeKey, firstSessionId)),
+			).toHaveLength(0);
+
+			const chatsAfterFirst = await listChats(lifecycle);
+			expect(chatsAfterFirst).toHaveLength(1);
+			expect(chatsAfterFirst[0]?.sessions.map((s) => s.id)).toEqual([second.id]);
+			expect(chatsAfterFirst[0]?.sessions[0]?.isReceiving).toBe(true);
+
+			// Subsequent external messages route to the promoted receiving session.
+			await lifecycle.processEnvelope(envelope("del-ext-2", "second"));
+			expect((await listMessages(lifecycle, second.id)).map((m) => m.contentText)).toEqual([
+				"second",
+			]);
+
+			// Deleting the last session removes the empty chat object too; new inbound recreates it.
+			const deletedSecond = await deleteSession(lifecycle, second.id);
+			expect(deletedSecond).toEqual({
+				chatDeleted: true,
+				ok: true,
+				promotedReceivingSessionId: null,
+			});
+			expect(await listChats(lifecycle)).toHaveLength(0);
+			expect(
+				await database.select().from(chatObjects).where(eq(chatObjects.id, chat.id)),
+			).toHaveLength(0);
+
+			await lifecycle.processEnvelope(envelope("del-ext-3", "fresh"));
+			const recreated = await listChats(lifecycle);
+			expect(recreated).toHaveLength(1);
+			expect(recreated[0]?.sessions).toHaveLength(1);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("refuses to delete missing or workspace sessions", async () => {
+		const lifecycle = await createLifecycle();
+		try {
+			await expect(deleteSession(lifecycle, "missing-session")).rejects.toThrow(
+				"Session not found",
+			);
+			const workspace = await lifecycle.workspace.create({ goal: "Inspect repository" });
+			await expect(deleteSession(lifecycle, workspace.sessionId)).rejects.toThrow(
+				"Workspace sessions cannot be deleted",
+			);
 		} finally {
 			await lifecycle.stop();
 		}

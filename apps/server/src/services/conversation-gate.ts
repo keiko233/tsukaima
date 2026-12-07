@@ -125,7 +125,7 @@ export function buildUndirectedGroupPrompt(
 		...(aliases.length > 0 ? [`Assistant names/aliases: ${aliases.join(", ")}`] : []),
 		input.requireDirectAddress
 			? "Choose REPLY if the latest speaker is addressing the assistant (including by name, nickname/shortened alias, second-person wording, or a clear follow-up request/question directed at the assistant's recent messages). Choose SKIP when they are addressing someone else or chatting among themselves."
-			: "Default to SKIP. Choose REPLY only if the assistant is clearly invited by context or has something genuinely natural and helpful to add. Choose SKIP when people are talking to each other, when the message is a brief reaction/laughter/acknowledgment, when the assistant already spoke frequently in recent context, or when chiming in would feel forced.",
+			: "Default to SKIP. Choose REPLY only if the assistant is clearly invited by context or has something genuinely natural to add. Choose SKIP when people are talking to each other, when the assistant already spoke frequently in recent context, or when chiming in would feel forced. A brief reaction, laughter, or acknowledgment is normally SKIP, with one exception: choose REPLY when the room is running a meme, copypasta, call-and-response bit, or punchline that the assistant can land with one short line or sticker (echoing the pattern, completing the phrase, or a fitting reaction). Do not choose REPLY merely to explain a meme or to ask what it means.",
 		...(recent.length > 0 ? ["Recent group context:", ...recent] : []),
 		`Latest message from ${clip(input.senderName, 60)}: ${clip(input.messageText)}`,
 		...(structured
@@ -228,7 +228,7 @@ export class ConversationGateService implements ConversationGatePort {
 					"SKIP",
 					{
 						REPLY:
-							"The assistant is clearly invited by context or can add something genuinely helpful.",
+							"The assistant is clearly invited by context or can add something genuinely natural, including landing a running meme or joke with one short line.",
 						SKIP: "The message is group chatter and the assistant should stay silent.",
 					},
 					signal,

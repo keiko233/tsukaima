@@ -2786,6 +2786,44 @@ export class PiDurableConversationHost {
 	}
 
 	/**
+	 * Best-effort runtime cleanup for a conversation whose domain session is being deleted:
+	 * cancel timers, stop live-run pollers, abort any active turn, and drop cached host keys.
+	 */
+	async disposeConversation(conversationId: string): Promise<void> {
+		this.clearActivityTimer(conversationId);
+		this.clearBusyHold(conversationId);
+		this.stopLiveRun(conversationId);
+		this.activeRuns.delete(conversationId);
+		this.activityFlushes.delete(conversationId);
+		this.interruptTimes.delete(conversationId);
+		this.modelsEnsured.delete(conversationId);
+		this.toolNamesNormalized.delete(conversationId);
+		this.modelToolsSignatures.delete(conversationId);
+		const extensionPrefix = `${conversationId}\0`;
+		for (const key of this.extensionsEnsured) {
+			if (key.startsWith(extensionPrefix)) this.extensionsEnsured.delete(key);
+		}
+		const snapshotPrefix = `${conversationId}:`;
+		for (const key of this.turnContextSnapshots.keys()) {
+			if (key.startsWith(snapshotPrefix)) this.turnContextSnapshots.delete(key);
+		}
+		const parsedNumeric = Number(conversationId);
+		if (!Number.isSafeInteger(parsedNumeric)) return;
+		try {
+			const harness = await this.openHarness();
+			const conversation = await harness.conversation(
+				parsedNumeric as ConversationId,
+				BACKGROUND_CONTEXT,
+			);
+			if (conversation !== undefined) {
+				await this.abortConversation(conversationId);
+			}
+		} catch {
+			// Best-effort cleanup; the domain session is being deleted regardless.
+		}
+	}
+
+	/**
 	 * Inspect the active model context breakdown of one durable conversation without mutating
 	 * durable state. Uses pi-durable's active context view (post-compaction/reset head),
 	 * resolved agent tools/sections, compaction reserve policy, and pi-ai token accounting.

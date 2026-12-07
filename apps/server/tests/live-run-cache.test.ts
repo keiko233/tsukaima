@@ -383,4 +383,16 @@ describe("LiveRunCache", () => {
 		expect(history.map((entry) => entry.revision)).toEqual([3]);
 		expect(history[0]?.patch.partialText).toBe("ab");
 	});
+
+	test("clearSession removes in-memory and cached state for a deleted session", async () => {
+		const { live } = setup();
+		await live.record("session-1", snapshot({ partialText: "in flight" }));
+		expect(await live.snapshot("session-1")).toBeDefined();
+		expect(await live.history("session-1", 0)).toHaveLength(1);
+
+		await live.clearSession("session-1");
+		expect(await live.snapshot("session-1")).toBeUndefined();
+		expect(await live.history("session-1", 0)).toEqual([]);
+		expect(await live.snapshots()).toEqual([]);
+	});
 });

@@ -41,6 +41,7 @@ import { SANDBOX_MAX_ACTIVE_PER_PARENT } from "./workspace-authorization.ts";
 
 const WORKSPACE_CAPABILITIES = ["coding"];
 const SANDBOX_CAPABILITIES = ["sandbox"];
+const MAINTENANCE_CAPABILITIES = ["maintenance"];
 const DEFAULT_WORKSPACE_TITLE = "New workspace";
 
 export interface WorkspaceServiceOptions {
@@ -126,9 +127,9 @@ function normalizeTags(value: readonly string[] | undefined): string[] {
 		...new Set(
 			(value ?? [])
 				.map((tag) => tag.trim().toLowerCase())
-				.filter((tag) => tag.length > 0 && tag.length <= 32),
+				.filter((tag) => tag.length > 0 && tag.length <= 128),
 		),
-	].slice(0, 8);
+	].slice(0, 12);
 }
 
 function parseTags(value: string): string[] {
@@ -304,7 +305,12 @@ export class WorkspaceService {
 		await this.#policy.update({
 			conversationId: sessionId,
 			policy: {
-				capabilities: workspaceKind === "sandbox" ? SANDBOX_CAPABILITIES : WORKSPACE_CAPABILITIES,
+				capabilities:
+					workspaceKind === "sandbox"
+						? SANDBOX_CAPABILITIES
+						: workspaceKind === "maintenance"
+							? MAINTENANCE_CAPABILITIES
+							: WORKSPACE_CAPABILITIES,
 				...(model === undefined ? {} : { model }),
 				...(input.thinking === undefined ? {} : { thinking: input.thinking }),
 			},
@@ -337,7 +343,9 @@ export class WorkspaceService {
 			sessionId,
 			taskId: null,
 		});
-		if (goal !== undefined && options.start !== false) {
+		// Maintenance workspaces are internal service/DB surfaces: they have no coding task and
+		// no worktree, so the first goal is delivered by the caller's own send/dispatch path.
+		if (goal !== undefined && options.start !== false && workspaceKind !== "maintenance") {
 			const taskId = await this.startTask(sessionId, { goal });
 			return { chatId, sessionId, taskId, workspaceKind };
 		}
@@ -368,6 +376,9 @@ export class WorkspaceService {
 			.where(eq(workspaceSessions.id, sessionId))
 			.limit(1);
 		if (workspace === undefined) throw new Error("workspace_not_found");
+		if (workspace.workspaceKind === "maintenance") {
+			throw new Error("maintenance_workspace_has_no_task");
+		}
 		if (workspace.taskId !== null) return workspace.taskId;
 		const taskId =
 			workspace.workspaceKind === "sandbox"
@@ -452,8 +463,15 @@ export class WorkspaceService {
 	async prepareNativeTurn(
 		sessionId: string,
 		input: StartWorkspaceTaskInput,
-	): Promise<{ readonly context: string | undefined; readonly taskId: string }> {
-		const taskId = await this.startTask(sessionId, input);
+	): Promise<{ readonly context: string | undefined; readonly taskId: string | null }> {
+		const [workspace] = await this.#db()
+			.select({ workspaceKind: workspaceSessions.workspaceKind })
+			.from(workspaceSessions)
+			.where(eq(workspaceSessions.id, sessionId))
+			.limit(1);
+		if (workspace === undefined) throw new Error("workspace_not_found");
+		const taskId =
+			workspace.workspaceKind === "maintenance" ? null : await this.startTask(sessionId, input);
 		if (input.references !== undefined && input.references.length > 0) {
 			await this.#references.record(sessionId, input.references);
 		}

@@ -27,6 +27,8 @@ mock.module("@/paraglide/messages", () => ({
 			"Optional focus instructions (e.g. keep task progress)",
 		command_compact_running: () => "Compacting…",
 		command_compact_title: () => "Compact context",
+		command_delete_confirm_prompt: () =>
+			"Permanently delete this session and all of its messages, schedules, and conversation memories?",
 		command_memory_compact_action: () => "Compact memories",
 		command_memory_compact_description: () =>
 			"Extract and merge recent turns in this session into durable memory records.",
@@ -85,6 +87,9 @@ mock.module("@/paraglide/messages", () => ({
 		context_tools_empty: () => "No tools registered.",
 		context_used_headline: ({ percent }: { percent: string }) => `${percent} used`,
 		context_window_unknown: () => "Unknown window",
+		delete_session: () => "Delete session",
+		delete_session_confirm_action: () => "Confirm delete",
+		delete_session_running: () => "Deleting…",
 		error_generic: () => "Something went wrong.",
 		loading: () => "Loading…",
 		media_ignore: () => "Ignore",
@@ -312,7 +317,6 @@ const samplePersona: PersonaSummary = {
 	prompt: "Ashen Witch",
 	selfAliases: ["Tsukaima", "ExamplePersona"],
 	summary: "Main persona",
-	version: 3,
 };
 
 const sampleRevisions: PolicyRevision[] = [
@@ -346,6 +350,7 @@ describe("SessionInspectorSidebar views", () => {
 				onAbort={noop}
 				onCompact={noop}
 				onCompactMemories={noop}
+				onDelete={noop}
 				onRename={noop}
 				onResetContext={noop}
 				onSetReceiving={noop}
@@ -370,6 +375,7 @@ describe("SessionInspectorSidebar views", () => {
 		expect(html).toContain("Main group");
 		expect(html).toContain("Use for new external messages");
 		expect(html).toContain("Archive");
+		expect(html).toContain("Delete session");
 	});
 
 	test("SessionCommandsView shows archive block hint on active receiving external session", () => {
@@ -382,6 +388,7 @@ describe("SessionInspectorSidebar views", () => {
 				onAbort={noop}
 				onCompact={noop}
 				onCompactMemories={noop}
+				onDelete={noop}
 				onRename={noop}
 				onResetContext={noop}
 				onSetReceiving={noop}
@@ -393,6 +400,7 @@ describe("SessionInspectorSidebar views", () => {
 		expect(html).toContain("Idle");
 		expect(html).not.toContain("Use for new external messages");
 		expect(html).toContain("Select another receiving session before archiving.");
+		expect(html).toContain("Delete session");
 	});
 
 	test("PolicyTriggerTabView renders trigger controls and dirty footer", () => {
@@ -479,7 +487,7 @@ describe("SessionInspectorSidebar views", () => {
 		);
 
 		expect(html).toContain("Persona binding");
-		expect(html).toContain("Tsukaima · v3");
+		expect(html).toContain(">Tsukaima</option>");
 		expect(html).toContain("Save persona aliases");
 		expect(html).toContain("Bind to this conversation");
 		expect(html).toContain("Policy history");

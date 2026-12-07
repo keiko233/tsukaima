@@ -5,6 +5,7 @@ import { CHAT_SELF_TUNE_TOOL_NAMES } from "./chat-self-tune-tools.ts";
 import { CODING_AGENT_TOOL_NAMES } from "./coding-agent-tools.ts";
 import { PROMPT_TOOL_NAMES } from "./prompt-tools.ts";
 import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "./tool-compression-tools.ts";
+import { DATA_HYGIENE_ADMIN_TOOL_NAMES } from "./data-hygiene-tools.ts";
 import {
 	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
 	SANDBOX_WORKSPACE_TOOL_NAMES,
@@ -12,6 +13,9 @@ import {
 	WORKSPACE_TOOL_NAMES,
 } from "./workspace-tools.ts";
 import { SCHEDULE_TOOL_NAMES } from "./schedule-tools.ts";
+
+/** Pi-native coding tools. They are not durable host tools, but the maintenance policy names them explicitly. */
+const NATIVE_CODING_TOOL_NAMES = ["read", "bash", "edit", "write"] as const;
 
 export interface ComputeOmittedSessionToolsInput {
 	/** Whether prompt-mutation tools are available at all (`prompts.agentAccess()`). */
@@ -53,6 +57,8 @@ export function computeOmittedSessionTools(
 	const isImChat = input.kind === "private" || input.kind === "group";
 	const isSandboxWorkspace =
 		!readFailed && input.kind === "workspace" && input.capabilities.includes("sandbox");
+	const isMaintenanceWorkspace =
+		!readFailed && input.kind === "workspace" && input.capabilities.includes("maintenance");
 	const sandboxAllowed =
 		!readFailed &&
 		input.sandboxWorkspaceEnabled === true &&
@@ -70,6 +76,14 @@ export function computeOmittedSessionTools(
 		for (const name of ADMIN_RUNTIME_TOOL_NAMES) removed.add(name);
 		for (const name of TOOL_COMPRESSION_ADMIN_TOOL_NAMES) removed.add(name);
 	}
+	// Data hygiene is an operator surface, not an ordinary chat tool: keep it on WebUI and
+	// admin-capable coding workspaces only. Sandbox, maintenance, IM chats, and unknown kinds
+	// lose the names; every surviving call is still authorization-checked at runtime.
+	const dataHygieneVisible =
+		!readFailed && (input.kind === "webui" || (input.kind === "workspace" && codingAllowed));
+	if (!dataHygieneVisible) {
+		for (const name of DATA_HYGIENE_ADMIN_TOOL_NAMES) removed.add(name);
+	}
 	const chatSelfTuneVisible = !readFailed && (input.kind === "webui" || isImChat);
 	if (!chatSelfTuneVisible) {
 		for (const name of CHAT_SELF_TUNE_TOOL_NAMES) removed.add(name);
@@ -80,6 +94,18 @@ export function computeOmittedSessionTools(
 	} else if (input.kind === "workspace") {
 		if (isSandboxWorkspace) {
 			for (const name of WORKSPACE_TOOL_NAMES) removed.add(name);
+		} else if (isMaintenanceWorkspace) {
+			// Maintenance workspaces are a fully isolated surface: no workspace, coding, sandbox,
+			// admin, or native execution tools until an explicit maintenance tool is registered.
+			for (const name of [
+				...NATIVE_CODING_TOOL_NAMES,
+				...CODING_AGENT_TOOL_NAMES,
+				...WORKSPACE_TOOL_NAMES,
+				...SANDBOX_WORKSPACE_TOOL_NAMES,
+				...DATA_HYGIENE_ADMIN_TOOL_NAMES,
+			]) {
+				removed.add(name);
+			}
 		} else {
 			removed.add("workspace_spawn");
 		}

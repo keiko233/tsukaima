@@ -96,6 +96,17 @@ export interface TokenConsumeResult {
 	readonly failure?: "expired" | "unknown" | "used" | "wrong_conversation";
 }
 
+export type StickerHygieneReason =
+	| "empty_description"
+	| "empty_semantic_profile"
+	| "heuristic_description"
+	| "unnormalized_tags";
+
+export interface StickerHygieneCandidate {
+	readonly item: StickerItem;
+	readonly reasons: readonly StickerHygieneReason[];
+}
+
 const packFromRow = (row: PackRow): StickerPack => ({
 	createdAt: row.created_at,
 	enabled: row.enabled === 1,
@@ -131,6 +142,53 @@ const itemFromRow = (row: ItemRow): StickerItem => ({
 	useCount: row.use_count,
 	width: row.width,
 });
+
+function labelsAreNormalized(values: readonly string[]): boolean {
+	const normalized = normalizeLabels(values).values;
+	return (
+		normalized.length === values.length &&
+		normalized.every((value, index) => value === values[index])
+	);
+}
+
+export function isStickerSemanticProfileEmpty(profile: StickerSemanticProfile): boolean {
+	return (
+		profile.confidence <= 0 &&
+		profile.description.trim().length === 0 &&
+		profile.emotions.length === 0 &&
+		profile.intents.length === 0 &&
+		profile.keywords.length === 0 &&
+		profile.labels.length === 0 &&
+		profile.tones.length === 0
+	);
+}
+
+export function isStickerItemMissingSemantics(item: StickerItem): boolean {
+	return (
+		item.description.trim().length === 0 ||
+		isStickerSemanticProfileEmpty(item.semantic) ||
+		isHeuristicStickerItem(item)
+	);
+}
+
+export function isHeuristicStickerItem(item: StickerItem): boolean {
+	return (
+		item.semantic.source === "heuristic" ||
+		item.description.trim().startsWith("Telegram sticker from ")
+	);
+}
+
+function hasUnnormalizedTags(item: StickerItem): boolean {
+	return (
+		!labelsAreNormalized(item.keywords) ||
+		!labelsAreNormalized(item.emotions) ||
+		!labelsAreNormalized(item.semantic.emotions) ||
+		!labelsAreNormalized(item.semantic.intents) ||
+		!labelsAreNormalized(item.semantic.keywords) ||
+		!labelsAreNormalized(item.semantic.labels) ||
+		!labelsAreNormalized(item.semantic.tones)
+	);
+}
 
 /** SQL repository for the plugin-owned `plugin_sticker_meme_*` schema. */
 export class StickerRepository {
@@ -399,6 +457,47 @@ export class StickerRepository {
 		);
 		for (const row of rows) await this.deleteItem(row.id);
 		return rows.length;
+	}
+
+	/** Delete send tokens whose expiry is at or before `nowMs`. */
+	async purgeExpiredSendTokens(nowMs = this.#now()): Promise<number> {
+		const nowIso = new Date(nowMs).toISOString();
+		const rows = await this.#database.query<{ token: string }>(
+			`DELETE FROM plugin_sticker_meme_send_tokens
+			WHERE expires_at <= ?
+			RETURNING token`,
+			[nowIso],
+		);
+		return rows.length;
+	}
+
+	/**
+	 * Bounded review queue for sticker metadata repair. Items are scanned oldest-first so repeated
+	 * maintenance runs make progress even when a store contains more candidates than one batch.
+	 */
+	async listHygieneCandidates(limit = 100): Promise<readonly StickerHygieneCandidate[]> {
+		const bounded = Math.max(1, Math.min(500, Math.floor(limit)));
+		const scanLimit = Math.min(1_000, Math.max(bounded * 5, 100));
+		const rows = await this.#database.query<ItemRow>(
+			`SELECT * FROM plugin_sticker_meme_items
+			ORDER BY updated_at ASC, id
+			LIMIT ?`,
+			[scanLimit],
+		);
+		const candidates: StickerHygieneCandidate[] = [];
+		for (const row of rows) {
+			const item = itemFromRow(row);
+			if (item.revokedAt !== null) continue;
+			const reasons: StickerHygieneReason[] = [];
+			if (item.description.trim().length === 0) reasons.push("empty_description");
+			if (isStickerSemanticProfileEmpty(item.semantic)) reasons.push("empty_semantic_profile");
+			if (isHeuristicStickerItem(item)) reasons.push("heuristic_description");
+			if (hasUnnormalizedTags(item)) reasons.push("unnormalized_tags");
+			if (reasons.length === 0) continue;
+			candidates.push({ item, reasons });
+			if (candidates.length >= bounded) break;
+		}
+		return candidates;
 	}
 
 	async countItemsSince(sinceIso: string): Promise<number> {

@@ -38,6 +38,7 @@ import { parseWarmState, renderWarmStateLines } from "./memory-consolidation.ts"
 import { MemoryService, type RankedMemory } from "./memory-service.ts";
 import { ADMIN_SETTINGS_TOOL_NAMES } from "./admin-settings-tools.ts";
 import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "./tool-compression-tools.ts";
+import { DATA_HYGIENE_ADMIN_TOOL_NAMES } from "./data-hygiene-tools.ts";
 import { detectQuietFeedback, isLowSubstanceReaction } from "./social-profile.ts";
 
 /**
@@ -84,7 +85,6 @@ const ADMIN_BASE_TOOL_NAMES = [
 	"mcp_complete_oauth",
 	"mcp_clear_oauth",
 ] as const;
-
 const ADMIN_PROMPT_TOOL_NAMES = ["prompt_list", "prompt_update", "persona_prompt_update"] as const;
 
 function buildAdminCapabilitiesText(options: {
@@ -104,7 +104,8 @@ function buildAdminCapabilitiesText(options: {
 		toolNames.map((name) => `- ${name}`).join("\n"),
 		`- Settings & config: ${ADMIN_SETTINGS_TOOL_NAMES.join(", ")}`,
 		`- Tool compression: ${TOOL_COMPRESSION_ADMIN_TOOL_NAMES.join(", ")}`,
-		"Store downloaded Agent Skills under <TSUKAIMA_DATA_DIR>/skills/<name>/ (or via skill_install) and local stdio MCP servers, virtualenvs, or binaries under <TSUKAIMA_DATA_DIR>/mcp/<name>/ or <TSUKAIMA_DATA_DIR>/mcp/bin/ (the default directory for admin_exec and admin_file_*). Never write or clone runtime files into the repository checkout (such as ops/), because it breaks git-based upgrades and is lost on image rebuilds.",
+		`- Data hygiene: ${DATA_HYGIENE_ADMIN_TOOL_NAMES.join(", ")}`,
+		"Store downloaded Agent Skills under <TSUKAIMA_DATA_DIR>/skills/<name>/ (or via skill_install) and local stdio MCP servers, virtualenvs, or binaries under <TSUKAIMA_DATA_DIR>/mcp/<name>/ or <TSUKAIMA_DATA_DIR>/mcp/bin/ (the default directory for admin_exec and admin_file_*; mcp/bin/ is on PATH). In container deployments you run unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into mcp/bin/. Never write or clone runtime files into the repository checkout (such as ops/), because it breaks git-based upgrades and is lost on image rebuilds.",
 		`When the administrator just greets you or chats casually, reply casually in character and never bring up admin tools or wait for a work ticket. Only load a tool with tool_search when the conversation asks for it, and confirm destructive intent before ${confirmTargets}.`,
 	].join("\n");
 }
@@ -416,9 +417,9 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			if (database === undefined) return undefined;
 			const session = await this.#resolveSession(database, durableConversationId);
 			if (session === undefined || session.chatKind === "workspace") return undefined;
-			const [policy, persona, stickerState, switches] = await Promise.all([
+			const [policy, personaProfile, stickerState, switches] = await Promise.all([
 				this.#policyService.effectivePolicy(session.sessionId),
-				this.#policyService.personaForSession({ ...session, conversationId: session.sessionId }),
+				this.#personaProfile(durableConversationId),
 				this.#stickerPolicy === undefined
 					? Promise.resolve(undefined)
 					: this.#stickerPolicy().catch((error) => {
@@ -436,6 +437,10 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 							return undefined;
 						}),
 			]);
+			const persona = personaProfile?.persona;
+			const includeRuntimeContext =
+				personaProfile?.behavior.includeRuntimeContext ??
+				DEFAULT_PERSONA_BEHAVIOR.includeRuntimeContext;
 			const lines: string[] = [];
 			if (persona !== undefined) lines.push(`- You are ${persona.name}; stay in character.`);
 			const aliases = uniq([...policy.trigger.selfAliases, ...(persona?.selfAliases ?? [])]);
@@ -444,13 +449,19 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 				lines.push(
 					"- This is a group chat. Keep track of who is talking to whom; not every message is meant for you.",
 					"- Join in only when you are addressed or genuinely have something natural to add; never force a reply or awkwardly chime in when you cannot connect to the topic or when the exchange has naturally ended.",
-					"- You can self-adjust your chat rhythm and quietness for this conversation with chat_settings_adjust, and leave durable context notes for upcoming turns with chat_context_note, whenever someone asks you to talk less, quiet down, or follow a room preference. Never mention these tools in chat.",
 				);
+				if (includeRuntimeContext) {
+					lines.push(
+						"- You can self-adjust your chat rhythm and quietness for this conversation with chat_settings_adjust, and leave durable context notes for upcoming turns with chat_context_note, whenever someone asks you to talk less, quiet down, or follow a room preference. Never mention these tools in chat.",
+					);
+				}
 			} else if (session.chatKind === "private") {
-				lines.push(
-					"- This is a private one-on-one chat.",
-					"- You can adjust your own chat rhythm and quietness for this conversation with chat_settings_adjust or leave context notes for upcoming turns with chat_context_note when helpful, without mentioning these tools in chat.",
-				);
+				lines.push("- This is a private one-on-one chat.");
+				if (includeRuntimeContext) {
+					lines.push(
+						"- You can adjust your own chat rhythm and quietness for this conversation with chat_settings_adjust or leave context notes for upcoming turns with chat_context_note when helpful, without mentioning these tools in chat.",
+					);
+				}
 			} else if (session.chatKind === "webui") {
 				lines.push("- This is the WebUI administrator console chat.");
 			}
@@ -739,17 +750,18 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 						? Promise.resolve(undefined)
 						: this.#capabilitySwitches().catch(() => undefined),
 				]);
-				if (isVerifiedChatAdmin) {
+				if (isVerifiedChatAdmin && behavior.includeRuntimeContext) {
 					adminCapabilities = buildAdminCapabilitiesText({
 						allowPromptTools: switches?.promptAgentAccess !== false,
 						allowWorkspaceSpawn:
 							session.chatKind === "webui" || policy.workspaceDelegationEnabled === true,
 					});
 				}
-				if (this.#mediaGenerationHints !== undefined) {
+				if (behavior.includeRuntimeContext && this.#mediaGenerationHints !== undefined) {
 					mediaGeneration = await this.#mediaGenerationHints().catch(() => undefined);
 				}
 				if (
+					behavior.includeRuntimeContext &&
 					this.#workspaceModelHints !== undefined &&
 					(session.chatKind === "webui" ||
 						policy.sandboxWorkspaceEnabled === true ||
@@ -821,7 +833,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		push("admin-capabilities", adminCapabilities);
 		push("media-generation", mediaGeneration);
 		push("workspace-models", workspaceModels);
-		if (chat) push("live-replies", LIVE_REPLY_GUIDE);
+		if (chat && behavior.includeRuntimeContext) push("live-replies", LIVE_REPLY_GUIDE);
 		push("participation", participation);
 		push("prompt-hooks", hooks);
 		push("cue", cue);

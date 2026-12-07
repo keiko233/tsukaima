@@ -25,6 +25,7 @@ import { createAnimatedConverter, tgsToGif, videoToGif } from "./animated.ts";
 import { buildAnimatedFrameSheet, isAnimatedWebp } from "./frame-sheet.ts";
 import { flattenOnWhite, gifScreenSize } from "./padding-crop.ts";
 import {
+	EMPTY_SEMANTIC_PROFILE,
 	normalizeLabels,
 	safeRelativePath,
 	type StickerItem,
@@ -3234,47 +3235,47 @@ describe("QQ chat sticker stealing", () => {
 	});
 });
 
-describe("sticker semantic reclassification", () => {
-	// oxlint-disable-next-line unicorn/consistent-function-scoping
-	function reclassifyContext(
-		fixture: ReturnType<typeof baseFixture>,
-		registry: LocalModelRegistry,
-		settings: Record<string, unknown>,
-	): Map<string, (input: unknown) => Promise<unknown> | unknown> {
-		const handlers = new Map<string, (input: unknown) => Promise<unknown> | unknown>();
-		const context = {
-			logger: createLogCapture().logger,
-			media: fixture.media,
-			models: registry,
-			rpc: {
-				list: () => [],
-				register: (method: string, handler: (input: unknown) => Promise<unknown> | unknown) => {
-					handlers.set(method, handler);
-					return () => {};
-				},
+// oxlint-disable-next-line unicorn/consistent-function-scoping
+function reclassifyContext(
+	fixture: ReturnType<typeof baseFixture>,
+	registry: LocalModelRegistry,
+	settings: Record<string, unknown>,
+): Map<string, (input: unknown) => Promise<unknown> | unknown> {
+	const handlers = new Map<string, (input: unknown) => Promise<unknown> | unknown>();
+	const context = {
+		logger: createLogCapture().logger,
+		media: fixture.media,
+		models: registry,
+		rpc: {
+			list: () => [],
+			register: (method: string, handler: (input: unknown) => Promise<unknown> | unknown) => {
+				handlers.set(method, handler);
+				return () => {};
 			},
-			settings: {
-				get: async () => settings,
-				onChange: () => () => {},
-			},
-			ui: { setStatus: () => undefined },
-		} as unknown as PluginContext;
-		const importService = new StickerImportService({
-			media: fixture.media,
-			repository: fixture.repository,
-		});
-		const learning = new LearningService({
-			media: fixture.media,
-			repository: fixture.repository,
-		});
-		registerStickerRpc(context, {
-			importService,
-			learning,
-			repository: fixture.repository,
-		});
-		return handlers;
-	}
+		},
+		settings: {
+			get: async () => settings,
+			onChange: () => () => {},
+		},
+		ui: { setStatus: () => undefined },
+	} as unknown as PluginContext;
+	const importService = new StickerImportService({
+		media: fixture.media,
+		repository: fixture.repository,
+	});
+	const learning = new LearningService({
+		media: fixture.media,
+		repository: fixture.repository,
+	});
+	registerStickerRpc(context, {
+		importService,
+		learning,
+		repository: fixture.repository,
+	});
+	return handlers;
+}
 
+describe("sticker semantic reclassification", () => {
 	test("replaces stale heuristic emotions and keywords with the new profile", async () => {
 		const fixture = baseFixture();
 		await fixture.repository.savePack({ id: "pack-main", name: "Happy Pack" });
@@ -3431,5 +3432,187 @@ describe("sticker decision prompt hints", () => {
 		expect(disabledHints.captions).toEqual(["hint-smile"]);
 		expect(disabledHints.packs).toHaveLength(1);
 		expect(disabledHints.prompt).toBeUndefined();
+	});
+});
+
+describe("sticker hygiene", () => {
+	test("purges expired send tokens and keeps live tokens", async () => {
+		const fixture = baseFixture();
+		await fixture.repository.savePack({ id: "pack-main", name: "Main Pack" });
+		const item = await seedItem(fixture.repository, fixture.media, { id: "token-item" });
+		await fixture.repository.insertToken({
+			conversationId: "synthetic-conversation",
+			expiresAt: "2026-11-13T00:00:00.000Z",
+			itemId: item.id,
+			token: "expired-token",
+		});
+		await fixture.repository.insertToken({
+			conversationId: "synthetic-conversation",
+			expiresAt: "2026-11-14T00:00:00.000Z",
+			itemId: item.id,
+			token: "live-token",
+		});
+
+		expect(
+			await fixture.repository.purgeExpiredSendTokens(Date.parse("2026-11-13T12:00:00.000Z")),
+		).toBe(1);
+		expect(await fixture.repository.getToken("expired-token")).toBeUndefined();
+		expect(await fixture.repository.getToken("live-token")).toBeDefined();
+	});
+
+	test("lists bounded hygiene candidates for missing semantics and unnormalized tags", async () => {
+		const fixture = baseFixture();
+		await fixture.repository.savePack({ id: "pack-main", name: "Main Pack" });
+		const cleanProfile: StickerSemanticProfile = {
+			...EMPTY_SEMANTIC_PROFILE,
+			confidence: 0.9,
+			description: "A clean synthetic sticker",
+			emotions: ["happy"],
+			keywords: ["joy"],
+			source: "manual",
+		};
+		const clean = await fixture.repository.upsertItem({
+			description: "A clean synthetic sticker",
+			emotions: ["happy"],
+			hash: "clean-hash",
+			id: "clean-item",
+			keywords: ["joy"],
+			mimeType: "image/png",
+			name: "Clean",
+			packId: "pack-main",
+			semantic: cleanProfile,
+		});
+		const missing = await fixture.repository.upsertItem({
+			description: "",
+			hash: "missing-hash",
+			id: "missing-item",
+			mimeType: "image/png",
+			name: "Missing",
+			packId: "pack-main",
+			semantic: EMPTY_SEMANTIC_PROFILE,
+		});
+		const unnormalized = await seedItem(fixture.repository, fixture.media, {
+			id: "unnormalized-item",
+		});
+		await fixture.repository.updateItem(unnormalized.id, {
+			description: "Already described",
+			semantic: cleanProfile,
+		});
+		await fixture.database.query(
+			"UPDATE plugin_sticker_meme_items SET keywords_json = ? WHERE id = ?",
+			['["Joy"]', unnormalized.id],
+		);
+
+		const candidates = await fixture.repository.listHygieneCandidates(10);
+		const byId = new Map(candidates.map((candidate) => [candidate.item.id, candidate.reasons]));
+		expect(byId.get(clean.id)).toBeUndefined();
+		expect(byId.get(missing.id)).toEqual(
+			expect.arrayContaining(["empty_description", "empty_semantic_profile"]),
+		);
+		expect(byId.get(unnormalized.id)).toContain("unnormalized_tags");
+		expect(await fixture.repository.listHygieneCandidates(1)).toHaveLength(1);
+	});
+
+	test("lists heuristic Telegram sticker descriptions even when the profile is populated", async () => {
+		const fixture = baseFixture();
+		await fixture.repository.savePack({ id: "pack-main", name: "Synthetic Pack" });
+		const heuristic = await seedItem(fixture.repository, fixture.media, {
+			id: "heuristic-item",
+		});
+		await fixture.repository.updateItem(heuristic.id, {
+			description: "Telegram sticker from Synthetic Pack. expresses happy.",
+			emotions: ["happy"],
+			keywords: ["happy"],
+			semantic: classifyStickerSemantics({ title: "Synthetic Pack" }),
+		});
+
+		const candidates = await fixture.repository.listHygieneCandidates(10);
+		const candidate = candidates.find((entry) => entry.item.id === heuristic.id);
+		expect(candidate?.reasons).toContain("heuristic_description");
+	});
+
+	test("picks up heuristic Telegram stickers during missing-semantics reclassification", async () => {
+		const fixture = baseFixture();
+		await fixture.repository.savePack({ id: "pack-main", name: "Synthetic Pack" });
+		const heuristic = await seedItem(fixture.repository, fixture.media, {
+			id: "heuristic-item",
+		});
+		await fixture.repository.updateItem(heuristic.id, {
+			description: "Telegram sticker from Synthetic Pack. expresses happy.",
+			emotions: ["happy"],
+			keywords: ["happy"],
+			semantic: classifyStickerSemantics({ title: "Synthetic Pack" }),
+		});
+		const registry = new LocalModelRegistry();
+		registry.registerProvider({
+			id: "provider-vision",
+			createPort: () => {
+				throw new Error("port not used");
+			},
+			listModels: () => [
+				{ capabilities: ["basic-chat", "vision"], id: "vision-fake", input: ["text", "image"] },
+			],
+			complete: async (request) => ({
+				modelId: request.modelId ?? "vision-fake",
+				providerId: request.providerId ?? "provider-vision",
+				text: JSON.stringify({
+					confidence: 0.9,
+					description: "A synthetic mascot waves.",
+					emotions: ["happy"],
+					keywords: ["mascot"],
+					labels: ["happy"],
+				}),
+			}),
+		});
+		const handlers = reclassifyContext(fixture, registry, {
+			semanticMode: "vision",
+			semanticModel: "vision-fake",
+			semanticProviderId: "provider-vision",
+		});
+
+		const result = (await handlers.get("semantic.reclassifyMissing")?.({})) as {
+			skipped: number;
+			updated: number;
+		};
+		expect(result).toMatchObject({ skipped: 0, updated: 1 });
+		const stored = await fixture.repository.getItem(heuristic.id);
+		expect(stored?.description).toBe("A synthetic mascot waves.");
+		expect(stored?.semantic.source).toBe("merged");
+	});
+
+	test("reclassifies only items missing a description or semantic profile", async () => {
+		const fixture = baseFixture();
+		await fixture.repository.savePack({ id: "pack-main", name: "Main Pack" });
+		const missing = await seedItem(fixture.repository, fixture.media, { id: "needs-semantics" });
+		await fixture.repository.updateItem(missing.id, {
+			description: "",
+			semantic: EMPTY_SEMANTIC_PROFILE,
+		});
+		const completeProfile: StickerSemanticProfile = {
+			...EMPTY_SEMANTIC_PROFILE,
+			confidence: 0.9,
+			description: "Already classified synthetic sticker",
+			emotions: ["happy"],
+			keywords: ["joy"],
+			source: "manual",
+		};
+		const complete = await seedItem(fixture.repository, fixture.media, { id: "already-complete" });
+		await fixture.repository.updateItem(complete.id, {
+			description: "Already classified synthetic sticker",
+			semantic: completeProfile,
+		});
+		const handlers = reclassifyContext(fixture, new LocalModelRegistry(), {
+			semanticMode: "heuristic",
+		});
+
+		const result = (await handlers.get("semantic.reclassifyMissing")?.({ limit: 1 })) as {
+			skipped: number;
+			updated: number;
+		};
+		expect(result).toMatchObject({ skipped: 0, updated: 1 });
+		expect((await fixture.repository.getItem(missing.id))?.description.length).toBeGreaterThan(0);
+		expect((await fixture.repository.getItem(complete.id))?.description).toBe(
+			"Already classified synthetic sticker",
+		);
 	});
 });

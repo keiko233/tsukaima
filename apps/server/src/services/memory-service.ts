@@ -6,8 +6,10 @@ import {
 	eq,
 	gt,
 	inArray,
+	isNotNull,
 	isNull,
 	like,
+	lt,
 	lte,
 	ne,
 	or,
@@ -101,6 +103,13 @@ const EMBED_RETRY_BASE_MS = 30_000;
 const EMBED_RETRY_MAX_MS = 15 * 60_000;
 const EMBED_PROMPT_MEMORY_LIMIT = 40;
 const EMBED_PROMPT_TODO_LIMIT = 20;
+/** Unreviewed `pending` memories are noise after two weeks even without an explicit TTL. */
+const DEFAULT_STALE_PENDING_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1_000;
+/** Active `todo` memories are intentionally longer-lived, but not permanent. */
+const DEFAULT_STALE_TODO_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1_000;
+/** Hard cap so one hygiene pass never scans or writes an unbounded candidate set. */
+const HYGIENE_BATCH_LIMIT = 200;
+const LOW_CONFIDENCE_THRESHOLD = 0.5;
 const MEMORY_TASK_PERMISSIONS: readonly PluginPermission[] = [
 	"tasks.create",
 	"tasks.get",
@@ -180,6 +189,29 @@ export interface MemoryRecallInput {
 	readonly scopeFilter?: SQL | undefined;
 }
 
+export interface MemoryStaleExpiryOptions {
+	readonly limit?: number | undefined;
+	readonly pendingMaxAgeMs?: number | undefined;
+	readonly todoMaxAgeMs?: number | undefined;
+}
+
+export type MemoryHygieneReason =
+	| "cross_conversation_duplicate"
+	| "low_confidence"
+	| "stale_pending"
+	| "stale_todo";
+
+export interface MemoryHygieneCandidate {
+	readonly memory: MemoryRow;
+	readonly reasons: readonly MemoryHygieneReason[];
+}
+
+export interface MemoryHygieneCandidateOptions {
+	readonly limit?: number | undefined;
+	readonly pendingMaxAgeMs?: number | undefined;
+	readonly todoMaxAgeMs?: number | undefined;
+}
+
 export interface RankedMemory {
 	readonly lexical: number;
 	readonly memory: MemoryRow;
@@ -257,7 +289,7 @@ export interface MemoryEmbeddingStatus {
 	readonly lastError: string | null;
 	readonly lastErrorAt: string | null;
 	readonly lastSuccessAt: string | null;
-	/** Active, non-revoked rows with `embedding_json IS NULL`. */
+	/** Active, non-revoked rows missing a vector for the current embedding model. */
 	readonly pendingRows: number;
 }
 
@@ -485,6 +517,10 @@ function nowIso(date: Date): string {
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+function hygieneBatchLimit(limit: number | undefined): number {
+	return Math.max(1, Math.min(HYGIENE_BATCH_LIMIT, Math.floor(limit ?? HYGIENE_BATCH_LIMIT)));
 }
 
 function combine(conditions: readonly (SQL | undefined)[]): SQL {
@@ -1355,6 +1391,373 @@ export class MemoryService {
 		}
 		if (rows.length > 0) this.#logger.info("expired due memories", { count: rows.length });
 		return rows.length;
+	}
+
+	/**
+	 * Deterministic TTL sweep for rows that never got an explicit expiry: unreviewed pending
+	 * memories and long-lived open todos. Every transition stores why it happened so a later
+	 * review can distinguish TTL expiry from an explicit `expiresAt`.
+	 */
+	async expireStalePendingAndTodos(options: MemoryStaleExpiryOptions = {}): Promise<number> {
+		const pendingMaxAgeMs = Math.max(
+			0,
+			options.pendingMaxAgeMs ?? DEFAULT_STALE_PENDING_MAX_AGE_MS,
+		);
+		const todoMaxAgeMs = Math.max(0, options.todoMaxAgeMs ?? DEFAULT_STALE_TODO_MAX_AGE_MS);
+		const limit = hygieneBatchLimit(options.limit);
+		const database = this.#db();
+		const nowDate = this.#now();
+		const now = nowIso(nowDate);
+		const pendingCutoff = nowIso(new Date(nowDate.getTime() - pendingMaxAgeMs));
+		const todoCutoff = nowIso(new Date(nowDate.getTime() - todoMaxAgeMs));
+		const rows = await database
+			.select()
+			.from(memories)
+			.where(
+				and(
+					isNull(memories.expiresAt),
+					isNull(memories.revokedAt),
+					or(
+						and(eq(memories.status, "pending"), lte(memories.createdAt, pendingCutoff)),
+						and(
+							eq(memories.status, "active"),
+							eq(memories.kind, "todo"),
+							lte(memories.createdAt, todoCutoff),
+						),
+					),
+				),
+			)
+			.orderBy(asc(memories.createdAt), asc(memories.id))
+			.limit(limit);
+		if (rows.length === 0) return 0;
+		for (const row of rows) {
+			const staleKind = row.status === "pending" ? "pending" : "todo";
+			const maxAgeMs = staleKind === "pending" ? pendingMaxAgeMs : todoMaxAgeMs;
+			const evidence = mergeEvidence(
+				row.evidenceJson,
+				{
+					agedAt: row.createdAt,
+					maxAgeMs,
+					previousStatus: row.status,
+					reason: "stale_ttl",
+					staleKind,
+				},
+				now,
+			);
+			await database
+				.update(memories)
+				.set({ evidenceJson: evidence, status: "expired", updatedAt: now })
+				.where(eq(memories.id, row.id));
+		}
+		const pendingCount = rows.filter((row) => row.status === "pending").length;
+		await this.#recordAudit(
+			"memory.expire_stale",
+			{
+				id: rows.map((row) => row.id).join(","),
+				kind: "sweep",
+				scope: "global",
+				status: "expired",
+			},
+			"ok",
+			"stale_ttl",
+		);
+		this.#logger.info("expired stale memories", {
+			count: rows.length,
+			pending: pendingCount,
+			todos: rows.length - pendingCount,
+		});
+		return rows.length;
+	}
+
+	/**
+	 * Review queue for deterministic hygiene: old pending/todo rows, low-confidence memories, and
+	 * same-kind near-duplicates that appear in more than one conversation. Each query is bounded,
+	 * and the merged result is capped by `options.limit`.
+	 */
+	async hygieneAuditCandidates(
+		options: MemoryHygieneCandidateOptions = {},
+	): Promise<MemoryHygieneCandidate[]> {
+		const limit = hygieneBatchLimit(options.limit);
+		const database = this.#db();
+		const nowDate = this.#now();
+		const pendingCutoff = nowIso(
+			new Date(
+				nowDate.getTime() -
+					Math.max(0, options.pendingMaxAgeMs ?? DEFAULT_STALE_PENDING_MAX_AGE_MS),
+			),
+		);
+		const todoCutoff = nowIso(
+			new Date(
+				nowDate.getTime() - Math.max(0, options.todoMaxAgeMs ?? DEFAULT_STALE_TODO_MAX_AGE_MS),
+			),
+		);
+		const reasonsById = new Map<string, { memory: MemoryRow; reasons: Set<MemoryHygieneReason> }>();
+		const add = (rows: readonly MemoryRow[], reason: MemoryHygieneReason): void => {
+			for (const row of rows) {
+				const existing = reasonsById.get(row.id);
+				if (existing === undefined) {
+					reasonsById.set(row.id, { memory: row, reasons: new Set([reason]) });
+				} else {
+					existing.reasons.add(reason);
+				}
+			}
+		};
+		add(
+			await database
+				.select()
+				.from(memories)
+				.where(
+					and(
+						eq(memories.status, "pending"),
+						isNull(memories.expiresAt),
+						isNull(memories.revokedAt),
+						lte(memories.createdAt, pendingCutoff),
+					),
+				)
+				.orderBy(asc(memories.createdAt), asc(memories.id))
+				.limit(limit),
+			"stale_pending",
+		);
+		add(
+			await database
+				.select()
+				.from(memories)
+				.where(
+					and(
+						eq(memories.status, "active"),
+						eq(memories.kind, "todo"),
+						isNull(memories.expiresAt),
+						isNull(memories.revokedAt),
+						lte(memories.createdAt, todoCutoff),
+					),
+				)
+				.orderBy(asc(memories.createdAt), asc(memories.id))
+				.limit(limit),
+			"stale_todo",
+		);
+		add(
+			await database
+				.select()
+				.from(memories)
+				.where(
+					and(
+						inArray(memories.status, ["active", "pending"]),
+						isNull(memories.revokedAt),
+						lt(memories.confidence, LOW_CONFIDENCE_THRESHOLD),
+					),
+				)
+				.orderBy(asc(memories.confidence), desc(memories.updatedAt), asc(memories.id))
+				.limit(limit),
+			"low_confidence",
+		);
+		const duplicatePool = await database
+			.select()
+			.from(memories)
+			.where(
+				and(
+					inArray(memories.status, ["active", "pending"]),
+					isNull(memories.revokedAt),
+					isNotNull(memories.conversationId),
+				),
+			)
+			.orderBy(desc(memories.updatedAt), asc(memories.id))
+			.limit(HYGIENE_BATCH_LIMIT * 2);
+		const duplicateGroups = new Map<string, MemoryRow[]>();
+		for (const row of duplicatePool) {
+			const stem = canonicalTextStem(`${row.summary}\n${row.content}`);
+			if (stem.length === 0) continue;
+			const key = `${row.kind}\u0000${stem}`;
+			const group = duplicateGroups.get(key);
+			if (group === undefined) {
+				duplicateGroups.set(key, [row]);
+			} else {
+				group.push(row);
+			}
+		}
+		for (const group of duplicateGroups.values()) {
+			const conversationIds = new Set(
+				group
+					.map((row) => row.conversationId)
+					.filter((conversationId): conversationId is string => conversationId !== null),
+			);
+			if (conversationIds.size < 2) continue;
+			add(group, "cross_conversation_duplicate");
+		}
+		return [...reasonsById.values()]
+			.toSorted((left, right) => {
+				if (right.reasons.size !== left.reasons.size) {
+					return right.reasons.size - left.reasons.size;
+				}
+				if (left.memory.updatedAt !== right.memory.updatedAt) {
+					return left.memory.updatedAt.localeCompare(right.memory.updatedAt);
+				}
+				return left.memory.id.localeCompare(right.memory.id);
+			})
+			.slice(0, limit)
+			.map(({ memory, reasons }) => ({ memory, reasons: [...reasons].toSorted() }));
+	}
+
+	/** True while a background consolidation pass owns this conversation. */
+	isConsolidating(conversationId: string): boolean {
+		return this.#consolidating.has(conversationId);
+	}
+
+	/**
+	 * Revoke one memory as part of a hygiene run. Evidence is merged into the existing JSON so a
+	 * later operator can tell which run made the decision and why.
+	 */
+	async revokeForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly id: string;
+	}): Promise<MemoryRow> {
+		const existing = await this.get(input.id);
+		if (existing === undefined) throw new Error("Memory not found");
+		const now = nowIso(this.#now());
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: mergeEvidence(existing.evidenceJson, input.evidence, now),
+				revokedAt: existing.revokedAt ?? now,
+				status: "revoked",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, input.id))
+			.returning();
+		if (row === undefined) throw new Error("Memory revoke did not return a row");
+		await this.#recordAudit("memory.revoke", row, "ok", "hygiene_run");
+		return row;
+	}
+
+	/** Expire a stale or completed todo as part of a hygiene run, retaining resolution evidence. */
+	async resolveForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly id: string;
+	}): Promise<MemoryRow> {
+		const existing = await this.get(input.id);
+		if (existing === undefined) throw new Error("Memory not found");
+		if (existing.kind !== "todo") {
+			throw new Error("Only todo memories can be resolved by a hygiene run");
+		}
+		if (existing.status === "revoked" || existing.status === "rejected") {
+			throw new Error(`Cannot resolve a ${existing.status} memory`);
+		}
+		const now = nowIso(this.#now());
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: mergeEvidence(existing.evidenceJson, input.evidence, now),
+				status: "expired",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, input.id))
+			.returning();
+		if (row === undefined) throw new Error("Memory resolve did not return a row");
+		await this.#recordAudit("memory.resolve", row, "ok", "hygiene_run");
+		return row;
+	}
+
+	/** Merge a duplicate into a target memory as part of a hygiene run. */
+	async supersedeForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly id: string;
+		readonly targetId: string;
+	}): Promise<MemoryRow> {
+		const existing = await this.get(input.id);
+		if (existing === undefined) throw new Error("Memory not found");
+		const target = await this.get(input.targetId);
+		if (target === undefined) throw new Error("Target memory not found");
+		if (existing.id === target.id) throw new Error("Cannot supersede a memory with itself");
+		const now = nowIso(this.#now());
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: mergeEvidence(
+					existing.evidenceJson,
+					{ ...input.evidence, supersededBy: target.id },
+					now,
+				),
+				revokedAt: existing.revokedAt ?? now,
+				status: "revoked",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, input.id))
+			.returning();
+		if (row === undefined) throw new Error("Memory supersede did not return a row");
+		await this.#recordAudit("memory.supersede", row, "ok", "hygiene_run");
+		return row;
+	}
+
+	/**
+	 * Merge duplicates into `targetId` and revoke the redundant rows. The target keeps its
+	 * canonical text; confidence/importance are coalesced upward and the evidence names the run.
+	 */
+	async mergeForHygiene(input: {
+		readonly evidence: Record<string, unknown>;
+		readonly redundantIds: readonly string[];
+		readonly runId: string;
+		readonly targetId: string;
+	}): Promise<{ readonly mergedIds: readonly string[]; readonly target: MemoryRow }> {
+		const target = await this.get(input.targetId);
+		if (target === undefined) throw new Error("Target memory not found");
+		const redundantIds = [
+			...new Set(input.redundantIds.filter((id) => id !== input.targetId)),
+		].slice(0, 200);
+		if (redundantIds.length === 0) return { mergedIds: [], target };
+		const database = this.#db();
+		const now = nowIso(this.#now());
+		const rows = await database.select().from(memories).where(inArray(memories.id, redundantIds));
+		if (rows.length !== redundantIds.length)
+			throw new Error("One or more redundant memories not found");
+		const confidence = Math.max(target.confidence, ...rows.map((row) => row.confidence));
+		const importance = Math.max(target.importance, ...rows.map((row) => row.importance));
+		const pinned = Math.max(target.pinned, ...rows.map((row) => row.pinned));
+		const updatedTarget = await database.transaction((tx) => {
+			const [row] = tx
+				.update(memories)
+				.set({
+					confidence,
+					evidenceJson: mergeEvidence(
+						target.evidenceJson,
+						{
+							...input.evidence,
+							mergedMemoryIds: redundantIds,
+						},
+						now,
+					),
+					importance,
+					pinned,
+					updatedAt: now,
+				})
+				.where(eq(memories.id, target.id))
+				.returning()
+				.all();
+			if (row === undefined) throw new Error("Memory merge did not return a row");
+			for (const redundant of rows) {
+				tx.update(memories)
+					.set({
+						evidenceJson: mergeEvidence(
+							redundant.evidenceJson,
+							{
+								...input.evidence,
+								hygieneRunId: input.runId,
+								supersededBy: target.id,
+							},
+							now,
+						),
+						revokedAt: redundant.revokedAt ?? now,
+						status: "revoked",
+						updatedAt: now,
+					})
+					.where(eq(memories.id, redundant.id))
+					.run();
+			}
+			return row;
+		});
+		for (const redundant of rows) {
+			await this.#recordAudit("memory.supersede", redundant, "ok", "hygiene_run");
+			await this.#recordAudit("memory.merge", redundant, "ok", "hygiene_run");
+		}
+		return { mergedIds: redundantIds, target: updatedTarget };
 	}
 
 	/**
@@ -3595,11 +3998,16 @@ export class MemoryService {
 		const batchSize = Math.max(1, limit);
 		// Rows with no vector, and rows embedded by a previously configured model, are both
 		// backfilled. A provider failure leaves every row untouched for the next scheduled run.
-		const embeddingCondition = this.#pendingEmbeddingCondition(currentModel);
 		const rows = await database
 			.select()
 			.from(memories)
-			.where(and(eq(memories.status, "active"), isNull(memories.revokedAt), embeddingCondition))
+			.where(
+				and(
+					eq(memories.status, "active"),
+					isNull(memories.revokedAt),
+					this.#pendingEmbeddingCondition(currentModel),
+				),
+			)
 			.orderBy(desc(memories.pinned), desc(memories.importance), desc(memories.updatedAt))
 			.limit(batchSize);
 		if (rows.length === 0) {
@@ -3696,7 +4104,7 @@ export class MemoryService {
 			lastError: this.#lastEmbeddingError,
 			lastErrorAt: this.#lastEmbeddingErrorAt,
 			lastSuccessAt: this.#lastEmbeddingSuccessAt,
-			pendingRows: await this.#countNullEmbeddings(),
+			pendingRows: await this.#countPendingEmbeddings(currentModel),
 		};
 	}
 

@@ -8,6 +8,7 @@ import {
 	type DiagnosticsData,
 	logSnapshotSchema,
 	sessionContextStatsSchema,
+	sessionsDeleteOutputSchema,
 } from "@tsukaima/contracts";
 import { auditLog } from "@tsukaima/db";
 import {
@@ -142,6 +143,7 @@ describe("admin RPC", () => {
 				{ config: {}, id: "onebot-napcat", secretsSet: [] },
 				{ config: {}, id: "history", secretsSet: [] },
 				{ config: {}, id: "memory", secretsSet: [] },
+				{ config: {}, id: "web-lookup", secretsSet: [] },
 				{ config: {}, id: "proactive-scheduler", secretsSet: [] },
 				{ config: {}, id: "sticker-meme", secretsSet: [] },
 				{ config: {}, id: "mcp", secretsSet: [] },
@@ -157,6 +159,7 @@ describe("admin RPC", () => {
 				{ config: {}, id: "onebot-napcat", secretsSet: [] },
 				{ config: {}, id: "history", secretsSet: [] },
 				{ config: {}, id: "memory", secretsSet: [] },
+				{ config: {}, id: "web-lookup", secretsSet: [] },
 				{ config: {}, id: "proactive-scheduler", secretsSet: [] },
 				{ config: {}, id: "sticker-meme", secretsSet: [] },
 				{ config: {}, id: "mcp", secretsSet: [] },
@@ -369,17 +372,17 @@ describe("admin conversation policy and persona RPC", () => {
 				prompt: "You are the admin-created persona.",
 				selfAliases: ["Tsukaima"],
 				summary: "Admin persona",
-			})) as { id: string; version: number };
-			expect(persona.version).toBe(1);
-			const bumped = (await request("admin/personas/upsert", {
+			})) as { id: string; prompt: string };
+			expect(persona.prompt).toBe("You are the admin-created persona.");
+			const updatedPersona = (await request("admin/personas/upsert", {
 				id: persona.id,
 				name: "Admin persona",
 				prompt: "Updated prompt.",
 				selfAliases: ["Tsukaima", "Lain"],
 				summary: "Admin persona",
-			})) as { id: string; selfAliases: string[]; version: number };
-			expect(bumped.version).toBe(2);
-			expect(bumped.selfAliases).toEqual(["Tsukaima", "Lain"]);
+			})) as { id: string; prompt: string; selfAliases: string[] };
+			expect(updatedPersona.prompt).toBe("Updated prompt.");
+			expect(updatedPersona.selfAliases).toEqual(["Tsukaima", "Lain"]);
 
 			const binding = (await request("admin/personas/bindPersona", {
 				conversationId: chat.sessionId,
@@ -395,15 +398,17 @@ describe("admin conversation policy and persona RPC", () => {
 			}>;
 			expect(bindings.some((entry) => entry.conversationId === chat.sessionId)).toBe(true);
 			const personas = (await request("admin/personas/list")) as Array<{ id: string }>;
-			expect(personas.filter((entry) => entry.id === persona.id)).toHaveLength(2);
+			expect(personas.filter((entry) => entry.id === persona.id)).toHaveLength(1);
 
 			const systemPrompt = "Use short replies.";
 			const editedPersona = (await request("admin/personas/updatePrompt", {
 				id: persona.id,
 				prompt: "Use a friendly voice.",
-				version: bumped.version,
-			})) as { selfAliases: string[]; version: number };
-			expect(editedPersona).toMatchObject({ selfAliases: bumped.selfAliases, version: 3 });
+			})) as { prompt: string; selfAliases: string[] };
+			expect(editedPersona).toMatchObject({
+				prompt: "Use a friendly voice.",
+				selfAliases: updatedPersona.selfAliases,
+			});
 			expect(await request("admin/prompts/agentAccess")).toBe(true);
 			await request("admin/prompts/update", {
 				expectedOverride: null,
@@ -434,9 +439,8 @@ describe("admin conversation policy and persona RPC", () => {
 			).rejects.toThrow("409");
 			await expect(
 				request("admin/personas/updatePrompt", {
-					id: persona.id,
-					prompt: "A stale persona edit.",
-					version: bumped.version,
+					id: "missing-persona",
+					prompt: "A missing persona edit.",
 				}),
 			).rejects.toThrow("409");
 			await request("admin/prompts/update", {
@@ -500,8 +504,25 @@ describe("admin conversation policy and persona RPC", () => {
 			})) as { cancelledPendingOutput: boolean; ok: boolean };
 			expect(abortResult).toEqual({ cancelledPendingOutput: false, ok: true });
 
+			const deleteResult = sessionsDeleteOutputSchema.parse(
+				await request("admin/sessions/delete", {
+					sessionId: chat.sessionId,
+				}),
+			);
+			expect(deleteResult).toEqual({
+				chatDeleted: true,
+				ok: true,
+				promotedReceivingSessionId: null,
+			});
+			expect(await request("admin/sessions/get", { sessionId: chat.sessionId })).toBeNull();
+
 			const updatedAudits = await database.select().from(auditLog);
-			for (const action of ["session.compact", "session.reset-context", "session.abort"]) {
+			for (const action of [
+				"session.compact",
+				"session.reset-context",
+				"session.abort",
+				"session.delete",
+			]) {
 				expect(updatedAudits.some((row) => row.action === action && row.result === "ok")).toBe(
 					true,
 				);

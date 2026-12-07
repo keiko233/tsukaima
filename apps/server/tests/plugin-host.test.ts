@@ -222,6 +222,7 @@ describe("plugin host", () => {
 				"onebot-napcat",
 				"history",
 				"memory",
+				"web-lookup",
 				"proactive-scheduler",
 				"sticker-meme",
 				"mcp",

@@ -1058,4 +1058,73 @@ describe("Model policy router", () => {
 			"No model policy for capability: vision",
 		);
 	});
+
+	test("collapses mid-session system section updates into the leading system message", async () => {
+		const fetch = mock(async () => textResponse()) as unknown as FetchMock;
+		const streams = createOpenAICompatibleStreams({
+			apiKey: "test-key",
+			baseUrl: "https://model.example/v1",
+			fetch: fetch as unknown as FetchFunction,
+		});
+		const stream = streams.stream(model, {
+			...normalizeContext({ messages: [] }),
+			messages: [
+				{
+					content: "",
+					role: "system",
+					sections: {
+						"tsukaima-persona": "<tsukaima-persona>\nOLD PERSONA\n</tsukaima-persona>",
+						"tsukaima-policy": "<tsukaima-policy>\nPOLICY\n</tsukaima-policy>",
+						"tsukaima-system": "<tsukaima-system>\nBASE\n</tsukaima-system>",
+					},
+					timestamp: 1,
+				},
+				{ content: "hi", role: "user", timestamp: 2 },
+				{
+					api: model.api,
+					content: [{ text: "hello", type: "text" }],
+					model: model.id,
+					provider: model.provider,
+					role: "assistant",
+					stopReason: "stop",
+					timestamp: 3,
+					usage: {
+						cacheRead: 0,
+						cacheWrite: 0,
+						cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
+						input: 0,
+						output: 0,
+						totalTokens: 0,
+					},
+				},
+				{
+					content: "",
+					role: "system",
+					sections: {
+						"tsukaima-persona": "<tsukaima-persona>\nNEW PERSONA\n</tsukaima-persona>",
+						"tsukaima-system": null,
+					},
+					timestamp: 4,
+				},
+				{ content: "still here", role: "user", timestamp: 5 },
+			],
+		});
+		for await (const event of stream) {
+			void event;
+		}
+		const [, request] = fetch.mock.calls[0] as [string, RequestInit];
+		const body = JSON.parse(request.body as string) as {
+			messages: { role: string; content: string }[];
+		};
+		expect(body.messages).toEqual([
+			{
+				role: "system",
+				content:
+					"<tsukaima-persona>\nNEW PERSONA\n</tsukaima-persona>\n\n<tsukaima-policy>\nPOLICY\n</tsukaima-policy>",
+			},
+			{ role: "user", content: "hi" },
+			{ role: "assistant", content: "hello" },
+			{ role: "user", content: "still here" },
+		]);
+	});
 });

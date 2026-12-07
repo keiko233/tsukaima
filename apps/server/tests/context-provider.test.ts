@@ -164,7 +164,6 @@ async function seedContextFixture(database: TsukaimaDatabase): Promise<void> {
 			name: "Conversation persona",
 			promptJson: JSON.stringify("PERSONA-CONVERSATION-BINDING"),
 			summary: "conversation-bound persona",
-			version: 1,
 		},
 		{
 			behaviorJson: "{}",
@@ -173,7 +172,6 @@ async function seedContextFixture(database: TsukaimaDatabase): Promise<void> {
 			name: "Global persona",
 			promptJson: JSON.stringify("PERSONA-GLOBAL-FALLBACK"),
 			summary: "global persona",
-			version: 1,
 		},
 		{
 			behaviorJson: "{}",
@@ -182,7 +180,6 @@ async function seedContextFixture(database: TsukaimaDatabase): Promise<void> {
 			name: "Inactive persona",
 			promptJson: JSON.stringify("PERSONA-INACTIVE"),
 			summary: "inactive persona",
-			version: 1,
 		},
 	]);
 	await database.insert(personaBindings).values([
@@ -303,7 +300,6 @@ describe("DrizzleContextProvider", () => {
 				name: "Complete Persona",
 				promptJson: JSON.stringify("FULL COMPLETE SYSTEM PROMPT"),
 				summary: "complete persona prompt",
-				version: 1,
 			});
 
 			await database.insert(personaBindings).values({
@@ -334,6 +330,46 @@ describe("DrizzleContextProvider", () => {
 			const disabledPolicyText = await contextProvider.renderPolicy("conv-complete-durable");
 			expect(disabledPolicyText).toBeDefined();
 			expect(disabledPolicyText).not.toContain("Proactively use memory tools");
+
+			// 4. By default includeRuntimeContext is true, so clock and live-replies are included
+			const runtimeSections = await contextProvider.renderTurnContext({
+				conversationId: "conv-complete-durable",
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(runtimeSections.some((section) => section.key === "clock")).toBe(true);
+			expect(runtimeSections.some((section) => section.key === "live-replies")).toBe(true);
+
+			// 5. When includeRuntimeContext is false, runtime clock, live-replies, admin/workspace/media hints, and self-tune policy prose are omitted
+			await database
+				.update(personas)
+				.set({
+					behaviorJson: JSON.stringify({ complete: true, includeRuntimeContext: false }),
+				})
+				.where(eq(personas.id, "persona-complete"));
+			const quietProvider = new DrizzleContextProvider({
+				database: () => database,
+				logger,
+				mediaGenerationHints: async () => "Media generation models: image-gen-1",
+				policyService,
+				resolveAdminCaller: async () => true,
+				workspaceModelHints: async () => "Workspace models: coding-1",
+			});
+			const quietPolicyText = await quietProvider.renderPolicy("conv-complete-durable");
+			expect(quietPolicyText).toBeDefined();
+			expect(quietPolicyText).not.toContain("chat_settings_adjust");
+			const quietSections = await quietProvider.renderTurnContext({
+				conversationId: "conv-complete-durable",
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(quietSections.some((section) => section.key === "clock")).toBe(false);
+			expect(quietSections.some((section) => section.key === "live-replies")).toBe(false);
+			expect(quietSections.some((section) => section.key === "admin-capabilities")).toBe(false);
+			expect(quietSections.some((section) => section.key === "media-generation")).toBe(false);
+			expect(quietSections.some((section) => section.key === "workspace-models")).toBe(false);
 		} finally {
 			database.$client.close();
 		}
@@ -462,7 +498,6 @@ describe("DrizzleContextProvider", () => {
 				name: "Long persona",
 				promptJson: JSON.stringify("P".repeat(600)),
 				summary: "long persona",
-				version: 1,
 			});
 			await database
 				.update(personaBindings)
@@ -1081,7 +1116,6 @@ describe("context injection end to end", () => {
 				name: "E2E persona",
 				promptJson: JSON.stringify("E2E-PERSONA-MARKER"),
 				summary: "e2e persona",
-				version: 1,
 			});
 			await database.insert(personaBindings).values({
 				conversationId: "session-e2e",
@@ -1373,7 +1407,6 @@ describe("cross-day chatObjectId memory continuity and isolation", () => {
 			name: "Chrona",
 			promptJson: JSON.stringify("Stay warm and concise."),
 			summary: "Chrona",
-			version: 1,
 		});
 		await database.insert(personaBindings).values({
 			chatObjectId: "chat-obj-daily",
