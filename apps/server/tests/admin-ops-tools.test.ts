@@ -615,6 +615,30 @@ describe("admin command environment", () => {
 			TZ: "UTC",
 		});
 		expect(withoutHome.HOME).toBeUndefined();
+
+		const withDataDir = buildAdminCommandEnv(
+			{
+				HOME: "/home/synthetic",
+				PATH: "/usr/bin:/bin",
+				TSUKAIMA_DATA_DIR: "/synthetic/data",
+			},
+			undefined,
+		);
+		expect(withDataDir).toEqual({
+			HOME: "/home/synthetic",
+			LANG: "C.UTF-8",
+			PATH: [
+				join("/synthetic/data", "mcp", "bin"),
+				"/usr/local/bin",
+				join("/home/synthetic", ".local/bin"),
+				"/usr/bin",
+				"/bin",
+			].join(delimiter),
+			TSUKAIMA_DATA_DIR: "/synthetic/data",
+			TZ: "UTC",
+			UV_TOOL_BIN_DIR: join("/synthetic/data", "mcp", "bin"),
+			UV_TOOL_DIR: join("/synthetic/data", "mcp", "uv-tools"),
+		});
 	});
 
 	test("admin_exec inherits the curated PATH and HOME but no unrelated server env", async () => {

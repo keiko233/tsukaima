@@ -320,10 +320,11 @@ function resolveStdioCommand(
 }
 
 /**
- * Directories that must be reachable from a spawned stdio server: image-installed tooling lives
- * in `/usr/local/bin`, and per-user installs (`uv tool`, `pip install --user`) land in
- * `~/.local/bin`. The SDK's curated environment already carries `PATH`, but it may miss either
- * directory, which made Python and `bunx` servers look uninstalled.
+ * Directories that must be reachable from a spawned stdio server: persistent data-dir tool
+ * installs live in `<TSUKAIMA_DATA_DIR>/mcp/bin`, image-installed tooling lives in
+ * `/usr/local/bin`, and per-user installs (`uv tool`, `pip install --user`) land in
+ * `~/.local/bin`. The SDK's curated environment already carries `PATH`, but it may miss these
+ * directories, which made Python, `bunx`, and data-dir CLI dependencies look uninstalled.
  */
 const STDIO_PATH_PREPEND = ["/usr/local/bin", "~/.local/bin"] as const;
 
@@ -336,15 +337,21 @@ function expandHomeDirectory(entry: string, home: string | undefined): string {
 
 /**
  * Builds the environment for a spawned stdio MCP server: the curated defaults, the configured
- * values, and a de-duplicated PATH that reaches the image's Python, uv, and Bun tooling.
+ * values, and a de-duplicated PATH that reaches the persistent data-dir bin directory as well as
+ * the image's Python, uv, and Bun tooling.
  */
 export function stdioEnvironment(
 	configured: Readonly<Record<string, string>> | undefined,
+	hostEnv: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
 	const merged: Record<string, string> = { ...getDefaultEnvironment(), ...configured };
-	const home = merged.HOME ?? process.env.HOME;
-	const inherited = merged.PATH ?? process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin";
+	const home = merged.HOME ?? hostEnv.HOME;
+	const dataDir = (configured?.TSUKAIMA_DATA_DIR ?? hostEnv.TSUKAIMA_DATA_DIR)?.trim();
+	const mcpBinDir =
+		dataDir !== undefined && dataDir.length > 0 ? join(dataDir, "mcp", "bin") : undefined;
+	const inherited = merged.PATH ?? hostEnv.PATH ?? "/usr/local/bin:/usr/bin:/bin";
 	const pathEntries = new Set<string>();
+	if (mcpBinDir !== undefined) pathEntries.add(mcpBinDir);
 	for (const entry of [
 		...STDIO_PATH_PREPEND.map((dir) => expandHomeDirectory(dir, home)),
 		...inherited.split(delimiter),

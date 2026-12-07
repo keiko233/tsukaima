@@ -471,12 +471,34 @@ describe("mcp plugin", () => {
 
 	test("extends the stdio PATH with the tool install directories and de-duplicates it", () => {
 		const home = "/home/synthetic";
-		const env = stdioEnvironment({
-			HOME: home,
-			PATH: ["/usr/bin", "/usr/local/bin", join(home, ".local/bin"), "/bin"].join(delimiter),
-		});
+		const env = stdioEnvironment(
+			{
+				HOME: home,
+				PATH: ["/usr/bin", "/usr/local/bin", join(home, ".local/bin"), "/bin"].join(delimiter),
+			},
+			{},
+		);
 		expect(env.HOME).toBe(home);
 		expect(env.PATH?.split(delimiter)).toEqual([
+			"/usr/local/bin",
+			join(home, ".local/bin"),
+			"/usr/bin",
+			"/bin",
+		]);
+	});
+
+	test("prepends <TSUKAIMA_DATA_DIR>/mcp/bin to the stdio PATH when configured", () => {
+		const home = "/home/synthetic";
+		const dataDir = "/synthetic/data";
+		const env = stdioEnvironment(
+			{
+				HOME: home,
+				PATH: ["/usr/bin", "/usr/local/bin", "/bin"].join(delimiter),
+			},
+			{ TSUKAIMA_DATA_DIR: dataDir },
+		);
+		expect(env.PATH?.split(delimiter)).toEqual([
+			join(dataDir, "mcp", "bin"),
 			"/usr/local/bin",
 			join(home, ".local/bin"),
 			"/usr/bin",

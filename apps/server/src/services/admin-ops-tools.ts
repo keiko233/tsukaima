@@ -27,9 +27,16 @@ const DEFAULT_MAX_LIST_ENTRIES = 1_000;
  */
 export function buildAdminCommandEnv(
 	env: Readonly<Record<string, string | undefined>> = process.env,
+	dataDir?: string,
 ): Record<string, string> {
 	const home = env.HOME;
-	const pathEntries = new Set<string>(["/usr/local/bin"]);
+	const rawDataDir = dataDir?.trim() || env.TSUKAIMA_DATA_DIR?.trim();
+	const resolvedDataDir =
+		rawDataDir !== undefined && rawDataDir.length > 0 ? rawDataDir : undefined;
+	const mcpBinDir = resolvedDataDir === undefined ? undefined : join(resolvedDataDir, "mcp", "bin");
+	const pathEntries = new Set<string>();
+	if (mcpBinDir !== undefined) pathEntries.add(mcpBinDir);
+	pathEntries.add("/usr/local/bin");
 	if (home !== undefined && home.length > 0) pathEntries.add(join(home, ".local/bin"));
 	for (const entry of (env.PATH ?? "/usr/local/bin:/usr/bin:/bin").split(delimiter)) {
 		if (entry.length > 0) pathEntries.add(entry);
@@ -39,6 +46,13 @@ export function buildAdminCommandEnv(
 		PATH: [...pathEntries].join(delimiter),
 		TZ: env.TZ ?? "UTC",
 		...(home === undefined || home.length === 0 ? {} : { HOME: home }),
+		...(resolvedDataDir === undefined
+			? {}
+			: {
+					TSUKAIMA_DATA_DIR: resolvedDataDir,
+					UV_TOOL_BIN_DIR: env.UV_TOOL_BIN_DIR?.trim() || mcpBinDir!,
+					UV_TOOL_DIR: env.UV_TOOL_DIR?.trim() || join(resolvedDataDir, "mcp", "uv-tools"),
+				}),
 	};
 }
 
@@ -353,7 +367,7 @@ export function createAdminOpsToolsExtension(options: AdminOpsToolsOptions): Dur
 
 	const exec = tool({
 		description:
-			"Admin-only terminal execution. Runs one command through /bin/bash in a validated working directory (defaults to the persistent data directory). Store downloaded Agent Skills under skills/<name>/ and local stdio MCP servers, virtualenvs, or binaries under mcp/<name>/ or mcp/bin/ inside the data directory—never in the repository checkout. Output is bounded and the command is killed after the configured timeout.",
+			"Admin-only terminal execution. Runs one command through /bin/bash in a validated working directory (defaults to the persistent data directory). Store downloaded Agent Skills under skills/<name>/ and local stdio MCP servers, virtualenvs, or binaries under mcp/<name>/ or mcp/bin/ inside the data directory (which is on PATH)—never in the repository checkout. In container deployments the process runs unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into mcp/bin/. Output is bounded and the command is killed after the configured timeout.",
 		name: "admin_exec",
 		parameters: {
 			properties: {
@@ -380,7 +394,7 @@ export function createAdminOpsToolsExtension(options: AdminOpsToolsOptions): Dur
 						args: ["-c", command],
 						command: "/bin/bash",
 						cwd,
-						env: buildAdminCommandEnv(),
+						env: buildAdminCommandEnv(process.env, options.root),
 						maxOutputBytes,
 						timeoutMs,
 					});
