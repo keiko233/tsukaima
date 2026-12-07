@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import type { ChatSnapshotPreview, ChatSnapshotRow } from "@tsukaima/contracts";
 import {
 	auditLog,
+	chatObjects,
 	chatSnapshots,
 	conversations,
 	memories,
@@ -59,11 +60,24 @@ describe("admin chat snapshot RPC", () => {
 			if (host === undefined) throw new Error("conversation host missing");
 			// The durable conversation must really exist in the harness for reset semantics.
 			const durableId = await host.createConversation();
+			await database.insert(chatObjects).values({
+				id: "chat-snapshot-warm",
+				kind: "private",
+				title: "Snapshot warm state",
+			});
 			await database.insert(conversations).values({
+				chatObjectId: "chat-snapshot-warm",
 				durableConversationId: durableId,
 				id: "session-snapshot-1",
 				kind: "private",
 				title: "Snapshot target",
+			});
+			await database.insert(conversations).values({
+				chatObjectId: "chat-snapshot-warm",
+				durableConversationId: "durable-snapshot-sibling",
+				id: "session-snapshot-sibling",
+				kind: "private",
+				title: "Snapshot sibling",
 			});
 			await database.insert(messages).values([
 				{
@@ -104,6 +118,28 @@ describe("admin chat snapshot RPC", () => {
 					status: "active",
 					summary: "Global scoped fact",
 				},
+				{
+					conversationId: "session-snapshot-1",
+					content: "Legacy per-session warm state",
+					createdBy: "task",
+					dedupeKey: "warm:session-snapshot-1",
+					id: "memory-warm-legacy",
+					kind: "summary",
+					scope: "conversation",
+					status: "active",
+					summary: "Legacy per-session warm state",
+				},
+				{
+					conversationId: "session-snapshot-sibling",
+					content: "Canonical chat warm state",
+					createdBy: "task",
+					dedupeKey: "warm:chat:chat-snapshot-warm",
+					id: "memory-warm-canonical",
+					kind: "summary",
+					scope: "conversation",
+					status: "active",
+					summary: "Canonical chat warm state",
+				},
 			]);
 
 			const created = await request<ChatSnapshotRow>("admin/chatSnapshot/create", {
@@ -127,7 +163,7 @@ describe("admin chat snapshot RPC", () => {
 			expect(preview.visibleTranscript).toMatchObject({ messageCount: 2, preserved: true });
 			expect(preview.quarantinedSharedMemories).toHaveLength(1);
 			expect(preview.quarantinedSharedMemories[0]?.id).toBe("memory-global-active");
-			expect(preview.restorableMemories).toBe(1);
+			expect(preview.restorableMemories).toBe(2);
 			await database.insert(messages).values({
 				contentText: "Later context outside the checkpoint",
 				conversationId: "session-snapshot-1",
@@ -167,6 +203,22 @@ describe("admin chat snapshot RPC", () => {
 				content: "User keeps beans",
 				status: "active",
 				revokedAt: null,
+			});
+			const [rekeyedWarm] = await database
+				.select()
+				.from(memories)
+				.where(eq(memories.id, "memory-warm-legacy"));
+			expect(rekeyedWarm).toMatchObject({
+				dedupeKey: "warm:session:session-snapshot-1",
+				status: "active",
+			});
+			const [revokedCanonical] = await database
+				.select()
+				.from(memories)
+				.where(eq(memories.id, "memory-warm-canonical"));
+			expect(revokedCanonical?.status).toBe("expired");
+			expect(JSON.parse(revokedCanonical?.evidenceJson ?? "{}")).toMatchObject({
+				supersededBy: "warm:session:session-snapshot-1",
 			});
 			const consolidationState = await database
 				.select()

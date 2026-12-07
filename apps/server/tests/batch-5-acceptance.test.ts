@@ -155,7 +155,11 @@ describe("Batch 5 acceptance: hot path", () => {
 		const memory = memoryService(fixture, {
 			embed: async (texts) => {
 				embedCalls += 1;
-				return { modelId: "embed-test", vectors: texts.map(() => [1, 0]) };
+				return {
+					modelId: "embed-test",
+					status: "ok",
+					vectors: texts.map(() => [1, 0]),
+				};
 			},
 		});
 		const context = new DrizzleContextProvider({
@@ -176,7 +180,7 @@ describe("Batch 5 acceptance: hot path", () => {
 		expect(embedCalls).toBe(0);
 		expect((await memory.get(inserted.memory.id))?.embeddingJson).toBeNull();
 		const backfilled = await memory.embedPending();
-		expect(backfilled).toEqual({ embedded: 1, modelId: "embed-test" });
+		expect(backfilled).toMatchObject({ embedded: 1, modelId: "embed-test", status: "ok" });
 		expect((await memory.get(inserted.memory.id))?.embeddingModel).toBe("embed-test");
 		const after = await context.renderMemories("durable-session-hot");
 		expect(after).toContain("Loves latte");
@@ -190,7 +194,11 @@ describe("Batch 5 acceptance: hot path", () => {
 		const memory = memoryService(fixture, {
 			embed: async (texts) => {
 				if (fail) throw new Error("synthetic embedding outage");
-				return { modelId: currentModel, vectors: texts.map(() => [0.5, 0.5]) };
+				return {
+					modelId: currentModel,
+					status: "ok",
+					vectors: texts.map(() => [0.5, 0.5]),
+				};
 			},
 			embeddingModelId: async () => currentModel,
 		});
@@ -204,11 +212,15 @@ describe("Batch 5 acceptance: hot path", () => {
 			.set({ embeddingJson: JSON.stringify([1, 0]), embeddingModel: "embed-old" })
 			.where(eq(memories.id, created.memory.id));
 		currentModel = "embed-new";
-		expect(await memory.embedPending()).toEqual({ embedded: 1, modelId: "embed-new" });
+		expect(await memory.embedPending()).toMatchObject({
+			embedded: 1,
+			modelId: "embed-new",
+			status: "ok",
+		});
 		expect((await memory.get(created.memory.id))?.embeddingModel).toBe("embed-new");
 		fail = true;
 		currentModel = "embed-newer";
-		expect(await memory.embedPending()).toEqual({ embedded: 0 });
+		expect(await memory.embedPending()).toMatchObject({ embedded: 0, status: "error" });
 		expect((await memory.get(created.memory.id))?.embeddingModel).toBe("embed-new");
 	});
 

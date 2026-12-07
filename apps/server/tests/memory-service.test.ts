@@ -404,7 +404,7 @@ describe("additive compaction", () => {
 			compactedThroughMessageId: "session-compact-message-26",
 			messageCount: 27,
 			model: "deterministic",
-			promptVersion: "memory-consolidate-v2",
+			promptVersion: "memory-consolidate-v3",
 		});
 		expect(evidence.decisions).toBeUndefined();
 		expect(evidence.todos).toBeUndefined();

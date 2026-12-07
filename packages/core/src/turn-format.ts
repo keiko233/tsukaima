@@ -28,6 +28,11 @@ export interface RenderableEnvelope {
 export interface TurnFormatOptions {
 	/** IANA time zone for clock labels; defaults to the host process zone. */
 	readonly timeZone?: string;
+	/**
+	 * Append the zone name and current UTC offset in `formatLocalDateTime`, for example
+	 * `(Asia/Taipei, UTC+08:00)`. Defaults to false to preserve the legacy date-only format.
+	 */
+	readonly includeZone?: boolean;
 }
 
 /** Longest quote excerpt rendered into a turn; storage allows more. */
@@ -42,6 +47,7 @@ function zonedParts(ms: number, timeZone: string | undefined) {
 		hourCycle: "h23",
 		minute: "2-digit",
 		month: "2-digit",
+		timeZoneName: "longOffset",
 		weekday: "long",
 		year: "numeric",
 		...(timeZone === undefined ? {} : { timeZone }),
@@ -61,10 +67,28 @@ export function formatLocalClock(ms: number, options: TurnFormatOptions = {}): s
 	return `${parts.hour ?? "00"}:${parts.minute ?? "00"}`;
 }
 
-/** `YYYY-MM-DD HH:mm Weekday` in the configured zone, for the turn-context clock. */
+function processTimeZone(): string {
+	const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	return typeof timeZone === "string" && timeZone.trim().length > 0 ? timeZone : "UTC";
+}
+
+/** `UTC+08:00` / `UTC-04:00` for the instant's actual offset in the configured zone. */
+function utcOffsetLabel(parts: Record<string, string>): string {
+	const raw = parts.timeZoneName ?? "GMT+00:00";
+	const normalized = raw.replace(/^GMT/u, "UTC");
+	return normalized === "UTC" ? "UTC+00:00" : normalized;
+}
+
+/**
+ * `YYYY-MM-DD HH:mm Weekday` in the configured zone, for the turn-context clock. Pass
+ * `includeZone: true` to append `(Asia/Taipei, UTC+08:00)`.
+ */
 export function formatLocalDateTime(ms: number, options: TurnFormatOptions = {}): string {
 	const parts = zonedParts(ms, options.timeZone);
-	return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${parts.weekday}`;
+	const base = `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${parts.weekday}`;
+	if (options.includeZone !== true) return base;
+	const timeZone = options.timeZone ?? processTimeZone();
+	return `${base} (${timeZone}, ${utcOffsetLabel(parts)})`;
 }
 
 /** Local observation time of an envelope, falling back to the platform timestamp. */

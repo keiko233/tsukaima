@@ -276,6 +276,43 @@ function saveTool(context: PluginContext, log: PluginLogger): PluginTool {
 			const requestedScope = inputScope(input);
 			const subjectUserId = inputString(input, "subjectUserId");
 			const target = effectiveWrite(resolved, requestedScope);
+			if (subjectUserId !== undefined) {
+				const canonical = await resolved.service.isCanonicalUser(subjectUserId);
+				if (!canonical) {
+					await context.audit?.record({
+						action: "memory.save.denied",
+						actorKind: "agent",
+						payload: {
+							conversationId: resolved.session.id,
+							reason: "subject_not_canonical",
+							tool: "memory.save",
+						},
+						result: "denied",
+						targetKind: "memory",
+					});
+					return text(
+						"subjectUserId must be an existing canonical user id; display names and nicknames are not accepted.",
+					);
+				}
+				if (
+					target.scope === "conversation" &&
+					resolved.session.kind === "group" &&
+					!(await resolved.service.isConversationParticipant(resolved.session.id, subjectUserId))
+				) {
+					await context.audit?.record({
+						action: "memory.save.denied",
+						actorKind: "agent",
+						payload: {
+							conversationId: resolved.session.id,
+							reason: "subject_not_participant",
+							tool: "memory.save",
+						},
+						result: "denied",
+						targetKind: "memory",
+					});
+					return text("subjectUserId must be a participant of this conversation.");
+				}
+			}
 			log.trace("memory.save start", {
 				conversationId: invocation.conversationId,
 				kind,

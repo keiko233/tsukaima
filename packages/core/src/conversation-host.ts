@@ -1685,7 +1685,10 @@ export class PiDurableConversationHost {
 			afterLine: state.afterLine,
 			enabled: true,
 			partialText,
-			repetitionRewriteEnabled: policy.humanization.repetitionRewriteEnabled,
+			// Both guards can replace the whole answer with one rewrite, so streaming a prefix
+			// would duplicate or split a correction that no longer matches the final answer.
+			repetitionRewriteEnabled:
+				policy.humanization.repetitionRewriteEnabled || policy.humanization.rhythmVarietyEnabled,
 		});
 		state.afterLine = flushed.afterLine;
 		if (flushed.lines.length === 0) return;

@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { chatObjects, conversations, memories } from "@tsukaima/db";
+import { chatObjects, conversations, memories, users } from "@tsukaima/db";
 import { createApp } from "../src/app.ts";
 
 const directories: string[] = [];
@@ -43,6 +43,40 @@ async function setup(env: Record<string, string> = {}) {
 }
 
 describe("memory tools", () => {
+	test("memory.save rejects raw nicknames and accepts only canonical user ids", async () => {
+		const { database, lifecycle } = await setup();
+		try {
+			const rejected = await lifecycle.pluginHost.invokeTool(
+				"memory.save",
+				{ subjectUserId: "Synthetic Speaker", summary: "Synthetic fact" },
+				{ conversationId: "durable-private-tools" },
+			);
+			if (!rejected.ok) throw new Error("invocation failed");
+			expect(rejected.result.content[0]?.text).toContain("canonical user id");
+			expect(await database.select().from(memories)).toHaveLength(0);
+
+			await database.insert(users).values({
+				displayName: "Synthetic Speaker",
+				id: "synthetic-canonical-user",
+				kind: "human",
+			});
+			const accepted = await lifecycle.pluginHost.invokeTool(
+				"memory.save",
+				{
+					subjectUserId: "synthetic-canonical-user",
+					summary: "Synthetic canonical subject fact",
+				},
+				{ conversationId: "durable-private-tools" },
+			);
+			if (!accepted.ok) throw new Error("invocation failed");
+			expect(accepted.result.content[0]?.text).toContain("Memory saved");
+			const [stored] = await database.select().from(memories);
+			expect(stored?.subjectUserId).toBe("synthetic-canonical-user");
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
 	test("saves, recalls, updates, and forgets through the plugin host under policy gating", async () => {
 		const { database, lifecycle } = await setup();
 		try {

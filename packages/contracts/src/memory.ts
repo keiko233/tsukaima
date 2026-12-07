@@ -127,6 +127,9 @@ export const emptyWarmState: WarmStatePayload = {
 	version: WARM_STATE_SCHEMA_VERSION,
 };
 
+export const consolidationMemoryOperationSchema = z.enum(["ADD", "UPDATE", "RESOLVE", "DELETE"]);
+export type ConsolidationMemoryOperation = z.infer<typeof consolidationMemoryOperationSchema>;
+
 /** Durable long-term memory proposed by a consolidation pass. */
 export const consolidationMemoryCandidateSchema = z.object({
 	kind: z.enum([
@@ -166,6 +169,25 @@ export const consolidationMemoryCandidateSchema = z.object({
 		.transform((v) => v ?? 0.5),
 	expiresAt: z
 		.string()
+		.nullish()
+		.transform((v) => v ?? undefined),
+	/**
+	 * Mem0-style conflict operation. `ADD` creates or merges, `UPDATE` rewrites the target in
+	 * place, `RESOLVE` closes a completed/cancelled todo, and `DELETE` soft-forgets the target.
+	 */
+	operation: consolidationMemoryOperationSchema.nullish().transform((v) => v ?? "ADD"),
+	/** Existing memory id the operation applies to; preferred over `targetKey`. */
+	targetMemoryId: z
+		.string()
+		.min(1)
+		.max(200)
+		.nullish()
+		.transform((v) => v ?? undefined),
+	/** Existing memory dedupe key, when the model only has the key from the prompt. */
+	targetKey: z
+		.string()
+		.min(1)
+		.max(400)
 		.nullish()
 		.transform((v) => v ?? undefined),
 });

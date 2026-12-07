@@ -65,6 +65,7 @@ function provider(
 		Pick<
 			DrizzleContextProviderOptions,
 			| "budgetChars"
+			| "capabilitySwitches"
 			| "memoryTopK"
 			| "personaBudgetChars"
 			| "renderSystem"
@@ -72,6 +73,8 @@ function provider(
 			| "skillCatalog"
 			| "stickerCaptions"
 			| "stickerHints"
+			| "stickerPolicy"
+			| "timeZone"
 			| "turnBudgetChars"
 		>
 	> = {},
@@ -869,6 +872,171 @@ test("injects a dynamic style avoid-list and rhythm nudge into ephemeral turn co
 	expect(rhythm?.text).toContain("2 messages");
 });
 
+test("reads anti-repetition and rhythm history across sibling daily sessions", async () => {
+	const { database } = await openFixture();
+	const now = Date.UTC(2026, 0, 2, 12, 0);
+	await database.insert(chatObjects).values({
+		id: "chat-obj-sibling",
+		kind: "private",
+		title: "Synthetic daily chat",
+	});
+	await database.insert(conversations).values([
+		{
+			chatObjectId: "chat-obj-sibling",
+			durableConversationId: "durable-sibling-day-1",
+			id: "session-sibling-day-1",
+			isReceiving: 0,
+			kind: "private",
+			title: "2026-01-01",
+			updatedAt: new Date(now - 86_400_000).toISOString(),
+		},
+		{
+			chatObjectId: "chat-obj-sibling",
+			durableConversationId: "durable-sibling-day-2",
+			id: "session-sibling-day-2",
+			isReceiving: 1,
+			kind: "private",
+			title: "2026-01-02",
+			updatedAt: new Date(now).toISOString(),
+		},
+	]);
+	for (let index = 0; index < 3; index += 1) {
+		await database.insert(messages).values({
+			contentText: `说实话\n第${index + 1}句`,
+			conversationId: "session-sibling-day-1",
+			direction: "outbound",
+			id: `sibling-reply-${index}`,
+			kind: "onebot-v11",
+			occurredAt: new Date(now - (4 - index) * 60_000).toISOString(),
+		});
+	}
+	await database.insert(messages).values({
+		contentText: "说实话\n今天这句",
+		conversationId: "session-sibling-day-2",
+		direction: "outbound",
+		id: "sibling-reply-current",
+		kind: "onebot-v11",
+		occurredAt: new Date(now - 30_000).toISOString(),
+	});
+	const policyService = new ConversationPolicyService({
+		database: () => database,
+		host: () => undefined,
+		logger,
+	});
+	await policyService.update({
+		conversationId: "session-sibling-day-2",
+		policy: { humanization: { rhythmVarietyEnabled: true } },
+		scope: "conversation",
+	});
+	const sections = await provider(database).renderTurnContext({
+		conversationId: "durable-sibling-day-2",
+		inputs: [],
+		nowMs: now,
+		triggers: [],
+	});
+	const style = sections.find((section) => section.key === "style-avoid")?.text ?? "";
+	const rhythm = sections.find((section) => section.key === "rhythm-nudge")?.text ?? "";
+	expect(style).toContain("说实话");
+	expect(rhythm).toContain("Rhythm note");
+	expect(rhythm).toContain("2 messages");
+	const context = provider(database);
+	expect(await context.checkRepetitionRewrite("durable-sibling-day-2", "嗯\n好")).toMatchObject({
+		reason: "rhythm",
+		rewrite: true,
+	});
+	expect(await context.checkRepetitionRewrite("durable-sibling-day-2", "嗯")).toMatchObject({
+		rewrite: false,
+	});
+	await policyService.update({
+		conversationId: "session-sibling-day-2",
+		policy: {
+			humanization: { repetitionRewriteEnabled: true, rhythmVarietyEnabled: false },
+		},
+		scope: "conversation",
+	});
+	expect(
+		await provider(database).checkRepetitionRewrite("durable-sibling-day-2", "嗯\n好"),
+	).toMatchObject({
+		reason: "rhythm",
+		rewrite: true,
+	});
+});
+
+test("renders clock, observation, and cross-session times in the configured zone", async () => {
+	const { database } = await openFixture();
+	const now = Date.UTC(2026, 0, 1, 16, 30);
+	await database.insert(users).values({
+		displayName: "Tester",
+		id: "user-tz-1",
+		kind: "human",
+	});
+	await database.insert(conversations).values([
+		{
+			durableConversationId: "durable-tz-current",
+			id: "session-tz-current",
+			kind: "private",
+			title: "Synthetic current chat",
+		},
+		{
+			durableConversationId: "durable-tz-other",
+			id: "session-tz-other",
+			kind: "private",
+			title: "Synthetic other chat",
+		},
+	]);
+	await database.insert(messages).values([
+		{
+			contentText: "EARLIER-TZ",
+			conversationId: "session-tz-current",
+			direction: "inbound",
+			id: "message-tz-earlier",
+			kind: "onebot-v11",
+			occurredAt: new Date(now - 90_000).toISOString(),
+			senderDisplayName: "Tester",
+			senderExternalId: "user-tz-1",
+			senderUserId: "user-tz-1",
+		},
+		{
+			contentText: "CURRENT-TZ",
+			conversationId: "session-tz-current",
+			direction: "inbound",
+			id: "message-tz-current",
+			kind: "onebot-v11",
+			occurredAt: new Date(now - 30_000).toISOString(),
+			platformMessageId: "current-tz",
+			senderDisplayName: "Tester",
+			senderExternalId: "user-tz-1",
+			senderUserId: "user-tz-1",
+		},
+		{
+			contentText: "OTHER-CHAT-TZ",
+			conversationId: "session-tz-other",
+			direction: "inbound",
+			id: "message-tz-other",
+			kind: "onebot-v11",
+			occurredAt: new Date(now - 5 * 60_000).toISOString(),
+			senderDisplayName: "Tester",
+			senderExternalId: "user-tz-1",
+			senderUserId: "user-tz-1",
+		},
+	]);
+	const sections = await provider(database, { timeZone: "Asia/Taipei" }).renderTurnContext({
+		conversationId: "durable-tz-current",
+		inputs: [{ envelopeId: "current-tz", text: "CURRENT-TZ" }],
+		nowMs: now,
+		triggers: [],
+	});
+	expect(sections.find((section) => section.key === "clock")?.text).toBe(
+		"Local time: 2026-01-02 00:30 Friday (Asia/Taipei, UTC+08:00)",
+	);
+	expect(sections.find((section) => section.key === "observation")?.text).toContain(
+		"[00:28] Tester(user-tz-1): EARLIER-TZ",
+	);
+	expect(sections.find((section) => section.key === "cross-session")?.text).toContain(
+		"2026-01-02 00:25 Friday",
+	);
+});
+
 describe("context injection end to end", () => {
 	test("puts configured system, persona, and memory text into the live model request", async () => {
 		const { database, directory } = await openFixture();
@@ -1403,5 +1571,216 @@ describe("cross-day chatObjectId memory continuity and isolation", () => {
 		const postRestoreText = (await context.renderMemories("durable-day-2")) ?? "";
 		expect(postRestoreText).toContain("第二天继续准备爬山物品");
 		expect(postRestoreText).not.toContain("胃不好偏好无糖乌龙茶");
+	});
+});
+
+describe("switch-aware system policy and admin capability prompt injection", () => {
+	test("injects workspace, sandbox, sticker, chat-history, and memory rules into renderPolicy based on switches", async () => {
+		const { database } = await openFixture();
+		const policyService = new ConversationPolicyService({
+			database: () => database,
+			host: () => undefined,
+			logger,
+		});
+		let stickerState = {
+			enabled: true,
+			hasStickers: true,
+			prompt: "CUSTOM-STICKER-DECISION-PROMPT",
+			promptEnabled: true,
+		};
+		let switches = {
+			chatHistoryEnabled: true,
+			memoryEnabled: true,
+			promptAgentAccess: true,
+		};
+		const contextProvider = new DrizzleContextProvider({
+			capabilitySwitches: async () => switches,
+			database: () => database,
+			logger,
+			policyService,
+			resolveAdminCaller: async (conversationId) => conversationId === "durable-im",
+			stickerPolicy: async () => stickerState,
+		});
+
+		try {
+			const now = new Date().toISOString();
+			await database.insert(conversations).values([
+				{
+					durableConversationId: "durable-webui",
+					id: "session-webui",
+					kind: "webui",
+					title: "WebUI",
+					updatedAt: now,
+				},
+				{
+					durableConversationId: "durable-im",
+					id: "session-im",
+					kind: "group",
+					title: "Group IM",
+					updatedAt: now,
+				},
+			]);
+
+			// 1. WebUI defaults: workspace_spawn enabled, sandbox_spawn enabled, custom sticker prompt, chat-history enabled
+			const webuiPolicy = (await contextProvider.renderPolicy("durable-webui")) ?? "";
+			expect(webuiPolicy).toContain("Workspace spawning is enabled (workspace_spawn");
+			expect(webuiPolicy).toContain("Isolated sandbox execution is enabled (sandbox_spawn");
+			expect(webuiPolicy).toContain("Chat history lookup is enabled");
+			expect(webuiPolicy).toContain("CUSTOM-STICKER-DECISION-PROMPT");
+
+			// 2. IM defaults: workspace_spawn disabled, sandbox_spawn enabled; admin-capabilities omits workspace_spawn
+			const imDefaultPolicy = (await contextProvider.renderPolicy("durable-im")) ?? "";
+			expect(imDefaultPolicy).toContain("Workspace spawning (workspace_spawn) is disabled");
+			expect(imDefaultPolicy).toContain("Isolated sandbox execution is enabled (sandbox_spawn");
+			const imAdminDefault = await contextProvider.renderTurnContext(
+				adminContextRequest("durable-im"),
+			);
+			const imAdminTextDefault =
+				imAdminDefault.find((section) => section.key === "admin-capabilities")?.text ?? "";
+			expect(imAdminTextDefault).not.toContain("workspace_spawn");
+			expect(imAdminTextDefault).toContain("prompt_update");
+
+			// 3. Enable workspaceDelegationEnabled and disable sandboxWorkspaceEnabled + promptAgentAccess + chatHistory
+			await policyService.update({
+				conversationId: "session-im",
+				policy: {
+					memoryEnabled: false,
+					sandboxWorkspaceEnabled: false,
+					workspaceDelegationEnabled: true,
+				},
+				scope: "conversation",
+			});
+			switches = {
+				chatHistoryEnabled: false,
+				memoryEnabled: false,
+				promptAgentAccess: false,
+			};
+			stickerState = {
+				enabled: true,
+				hasStickers: true,
+				prompt: "Should not appear when promptEnabled is false",
+				promptEnabled: false,
+			};
+			const imUpdatedPolicy = (await contextProvider.renderPolicy("durable-im")) ?? "";
+			expect(imUpdatedPolicy).toContain(
+				"Workspace spawning is enabled for authenticated administrators",
+			);
+			expect(imUpdatedPolicy).toContain("Isolated sandbox execution (sandbox_spawn) is disabled");
+			expect(imUpdatedPolicy).toContain("Memory tools are disabled for this chat");
+			expect(imUpdatedPolicy).toContain("Chat history lookup is disabled");
+			expect(imUpdatedPolicy).toContain("Proactive sticker suggestions are disabled");
+			expect(imUpdatedPolicy).not.toContain("Should not appear when promptEnabled is false");
+
+			const imAdminUpdated = await contextProvider.renderTurnContext(
+				adminContextRequest("durable-im"),
+			);
+			const imAdminTextUpdated =
+				imAdminUpdated.find((section) => section.key === "admin-capabilities")?.text ?? "";
+			expect(imAdminTextUpdated).toContain("workspace_spawn");
+			expect(imAdminTextUpdated).not.toContain("prompt_update");
+			expect(imAdminTextUpdated).not.toContain("prompt_list");
+
+			// 4. Sticker plugin disabled vs no approved stickers yet
+			stickerState = {
+				enabled: true,
+				hasStickers: false,
+				prompt: "",
+				promptEnabled: true,
+			};
+			const noStickersPolicy = (await contextProvider.renderPolicy("durable-webui")) ?? "";
+			expect(noStickersPolicy).toContain("no approved stickers are available");
+
+			stickerState = {
+				enabled: false,
+				hasStickers: false,
+				prompt: "",
+				promptEnabled: false,
+			};
+			const disabledStickersPolicy = (await contextProvider.renderPolicy("durable-webui")) ?? "";
+			expect(disabledStickersPolicy).toContain("Stickers are disabled");
+		} finally {
+			database.$client.close();
+		}
+	});
+
+	test("lifecycle wires live sticker, workspace, and sandbox switches into renderPolicy without duplicating sticker prompt in turn context", async () => {
+		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-switch-lifecycle-"));
+		directories.push(directory);
+		const { lifecycle } = createApp({ TSUKAIMA_DATA_DIR: directory, TSUKAIMA_PORT: "7429" });
+		await lifecycle.start();
+		try {
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("database missing");
+			const now = new Date().toISOString();
+			const durableId = await lifecycle.conversationHost?.createConversation();
+			if (durableId === undefined) throw new Error("durable conversation missing");
+			await database.insert(conversations).values({
+				durableConversationId: durableId,
+				id: "session-lifecycle-switches",
+				kind: "group",
+				title: "Lifecycle Switches",
+				updatedAt: now,
+			});
+
+			// Before importing stickers: policy reports no approved stickers yet
+			const initialPolicy = (await lifecycle.contextProvider.renderPolicy(durableId)) ?? "";
+			expect(initialPolicy).toContain("Workspace spawning (workspace_spawn) is disabled");
+			expect(initialPolicy).toContain("Isolated sandbox execution is enabled (sandbox_spawn");
+			expect(initialPolicy).toContain("no approved stickers are available");
+
+			// Import a sticker pack and verify the sticker decision prompt moves into renderPolicy
+			const bytes = Buffer.from("synthetic-sticker").toString("base64");
+			await lifecycle.pluginHost.invokeRpc("sticker-meme.packs.importBundle", {
+				dryRun: false,
+				files: [{ dataBase64: bytes, path: "stickers/happy.png" }],
+				manifest: {
+					id: "pack-switch-test",
+					items: [
+						{
+							emotions: ["happy"],
+							file: "stickers/happy.png",
+							id: "item-switch-happy",
+							keywords: ["开心"],
+							mimeType: "image/png",
+							name: "开心",
+						},
+					],
+					name: "Switch Pack",
+				},
+			});
+			await lifecycle.updatePluginConfig("sticker-meme", {
+				promptEnabled: true,
+				promptText: "SYNTHETIC-STICKER-SYSTEM-PROMPT",
+			});
+
+			const withStickersPolicy = (await lifecycle.contextProvider.renderPolicy(durableId)) ?? "";
+			expect(withStickersPolicy).toContain("SYNTHETIC-STICKER-SYSTEM-PROMPT");
+
+			const turnSections = await lifecycle.contextProvider.renderTurnContext({
+				conversationId: durableId,
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			const stickerTurnText =
+				turnSections.find((section) => section.key === "stickers")?.text ?? "";
+			expect(stickerTurnText).toContain("Available sticker packs: Switch Pack (1)");
+			expect(stickerTurnText).not.toContain("SYNTHETIC-STICKER-SYSTEM-PROMPT");
+
+			// Disable sticker-meme plugin and toggle workspaceDelegationEnabled on
+			await lifecycle.pluginSettings.setEnabled("sticker-meme", false);
+			await lifecycle.conversationPolicy.update({
+				conversationId: "session-lifecycle-switches",
+				policy: { workspaceDelegationEnabled: true },
+				scope: "conversation",
+			});
+			const toggledPolicy = (await lifecycle.contextProvider.renderPolicy(durableId)) ?? "";
+			expect(toggledPolicy).toContain("Stickers are disabled");
+			expect(toggledPolicy).toContain(
+				"Workspace spawning is enabled for authenticated administrators",
+			);
+		} finally {
+			await lifecycle.stop();
+		}
 	});
 });

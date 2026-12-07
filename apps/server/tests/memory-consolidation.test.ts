@@ -321,7 +321,7 @@ describe("memory consolidation unique id key enforcement", () => {
 		});
 
 		expect(prompt).toContain("Alice <u-1>: I love tea");
-		expect(prompt).toContain("Person card keys: use the unique <id>");
+		expect(prompt).toContain("Person card keys: use the unique canonical <id>");
 		expect(prompt).toContain("Never use a display name or nickname as a key");
 	});
 

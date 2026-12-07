@@ -127,6 +127,7 @@ export {
 	type ChatRunExtensionOptions,
 	type ChatRunKind,
 	type ConversationNarration,
+	type RepetitionRewriteCheck,
 } from "./run-hooks.ts";
 export {
 	ConversationExecutionLock,
@@ -189,6 +190,7 @@ export {
 } from "./output-pacing.ts";
 export {
 	REPETITION_REWRITE_PROMPT,
+	RHYTHM_REWRITE_PROMPT,
 	countReplyBubbles,
 	detectOverusedPhrases,
 	detectRigidRhythm,

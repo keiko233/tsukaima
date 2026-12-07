@@ -21,6 +21,7 @@ const logger = createLogger({ level: "error" });
 const fixedNow = new Date("2026-11-13T12:00:00.000Z");
 const vectorEmbed = async (texts: readonly string[]) => ({
 	modelId: "mock-embed",
+	status: "ok" as const,
 	vectors: texts.map((text) => (/(?:latte|matcha)/iu.test(text) ? [1, 0] : [0, 1])),
 });
 
@@ -72,6 +73,7 @@ function provider(
 	options: {
 		readonly embed?: (texts: readonly string[]) => Promise<{
 			modelId: string;
+			status: "ok";
 			vectors: readonly (readonly number[])[];
 		}>;
 		readonly memoryTopK?: number;

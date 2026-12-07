@@ -589,4 +589,44 @@ describe("Batch 6 acceptance: bounded repetition rewrite", () => {
 			},
 		);
 	});
+
+	test("rewrites exactly once for rigid template lock-in when rhythm variety is enabled", async () => {
+		const answers: string[] = [];
+		let calls = 0;
+		await withHost(
+			async (host) => {
+				const conversationId = await host.createConversation();
+				await host.updatePolicy(
+					conversationId,
+					policyWith({ humanization: { rhythmVarietyEnabled: true } }),
+				);
+				await host.append({
+					classification: "direct",
+					conversationId,
+					envelope: envelope("rhythm-rewrite", "please answer"),
+					forceSubmit: true,
+					submittedAtMs: Date.now(),
+				});
+				await waitFor(() => (answers.length > 0 ? answers[0] : undefined));
+				expect(calls).toBe(2);
+				expect(answers[0]).toBe("clean answer");
+			},
+			{
+				checkRepetitionRewrite: async () => ({
+					matched: [],
+					reason: "rhythm",
+					rewrite: true,
+				}),
+				model: createFakeModel({
+					onMessage: () => {
+						calls += 1;
+					},
+					responses: ["first line\nsecond line", "clean answer"],
+				}),
+				onAnswer: (answer) => {
+					answers.push(answer.text);
+				},
+			},
+		);
+	});
 });

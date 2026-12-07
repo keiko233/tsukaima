@@ -16,6 +16,7 @@ import {
 	socialProfiles,
 } from "@tsukaima/db";
 import type { TsukaimaLifecycle } from "../lifecycle.ts";
+import { warmDedupeKey } from "./memory-service.ts";
 
 type ConversationDbRow = typeof conversations.$inferSelect;
 
@@ -24,6 +25,18 @@ const SUPPORTED_KINDS = new Set(["private", "group", "webui"]);
 
 /** Outbound states that must settle before any context restore may run. */
 const UNSAFE_DELIVERY = ["pending", "uncertain"] as const;
+
+function safeEvidence(raw: string | null): Record<string, unknown> {
+	if (raw === null || raw.trim().length === 0) return {};
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: {};
+	} catch {
+		return {};
+	}
+}
 
 interface SnapshotPayload {
 	readonly version: 1;
@@ -464,11 +477,19 @@ export class ChatSnapshotService {
 				.map((memory) => [memory.id, memory]),
 		);
 		const now = new Date().toISOString();
+		const [conversation] = await database
+			.select({ chatObjectId: conversations.chatObjectId, kind: conversations.kind })
+			.from(conversations)
+			.where(eq(conversations.id, record.conversationId))
+			.limit(1);
+		let embeddingsChanged = false;
 		database.transaction((tx) => {
 			const currentMemories = tx
 				.select({
 					id: memories.id,
 					content: memories.content,
+					dedupeKey: memories.dedupeKey,
+					kind: memories.kind,
 					summary: memories.summary,
 					scope: memories.scope,
 					status: memories.status,
@@ -483,6 +504,7 @@ export class ChatSnapshotService {
 					const textChanged =
 						target.content !== undefined &&
 						(target.content !== memory.content || target.summary !== memory.summary);
+					if (textChanged) embeddingsChanged = true;
 					tx.update(memories)
 						.set({
 							...(target.content === undefined ? {} : { content: target.content }),
@@ -490,6 +512,17 @@ export class ChatSnapshotService {
 							...(target.expiresAt === undefined ? {} : { expiresAt: target.expiresAt }),
 							...(textChanged
 								? { dedupeKey: null, embeddingJson: null, embeddingModel: null }
+								: {}),
+							// A restore isolates this session from its daily siblings, so its warm state
+							// must live on the per-session key even if it was canonical at capture.
+							...(memory.kind === "summary" && memory.dedupeKey !== null
+								? {
+										dedupeKey: warmDedupeKey({
+											chatObjectId: null,
+											id: record.conversationId,
+											kind: conversation?.kind ?? "private",
+										}),
+									}
 								: {}),
 							revokedAt: null,
 							status: "active",
@@ -501,6 +534,46 @@ export class ChatSnapshotService {
 					tx.update(memories)
 						.set({ dedupeKey: null, revokedAt: now, status: "revoked", updatedAt: now })
 						.where(eq(memories.id, memory.id))
+						.run();
+				}
+			}
+			// The canonical chat row belongs to the discarded branch once a snapshot isolates this
+			// session. Revoke it with a link to the restored per-session anchor; a later consolidation
+			// of a non-isolated session may recreate the canonical row.
+			if (conversation !== undefined && conversation.chatObjectId !== null) {
+				const canonicalKey = warmDedupeKey({
+					chatObjectId: conversation.chatObjectId,
+					id: record.conversationId,
+					kind: conversation.kind,
+				});
+				const perSessionKey = warmDedupeKey({
+					chatObjectId: null,
+					id: record.conversationId,
+					kind: conversation.kind,
+				});
+				const canonicalRows = tx
+					.select({ id: memories.id, evidenceJson: memories.evidenceJson })
+					.from(memories)
+					.where(
+						and(
+							eq(memories.dedupeKey, canonicalKey),
+							eq(memories.kind, "summary"),
+							eq(memories.status, "active"),
+						),
+					)
+					.all();
+				for (const row of canonicalRows) {
+					tx.update(memories)
+						.set({
+							evidenceJson: JSON.stringify({
+								...safeEvidence(row.evidenceJson),
+								supersededBy: perSessionKey,
+							}),
+							revokedAt: null,
+							status: "expired",
+							updatedAt: now,
+						})
+						.where(eq(memories.id, row.id))
 						.run();
 				}
 			}
@@ -525,5 +598,6 @@ export class ChatSnapshotService {
 				.where(eq(chatSnapshots.id, record.id))
 				.run();
 		});
+		if (embeddingsChanged) void this.lifecycle.memory.scheduleEmbeddingBackfill();
 	}
 }

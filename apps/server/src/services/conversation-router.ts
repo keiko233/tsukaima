@@ -1258,6 +1258,18 @@ export class ConversationRouter {
 						.set({ displayName, updatedAt: now })
 						.where(eq(users.id, existing.userId))
 						.run();
+					// Names are durable aliases: a rename must retain the old spelling so memory
+					// prompts and identity resolution can still map a historical nickname.
+					tx.insert(userAliases)
+						.values({
+							alias: displayName,
+							createdAt: now,
+							id: randomUUID(),
+							source: platform,
+							userId: existing.userId,
+						})
+						.onConflictDoNothing()
+						.run();
 				}
 				// Keep the identity copy in the same transaction. It bypassed this refresh before,
 				// so the WebUI could show a permanently stale name even though `users` was current.

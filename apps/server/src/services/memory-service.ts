@@ -20,14 +20,19 @@ import type {
 	MemoryScope,
 	MemoryStatus,
 	WarmStateAnswer,
+	WarmStateCommitment,
 	WarmStatePayload,
 } from "@tsukaima/contracts";
 import {
 	chatSnapshots,
 	conversations,
+	conversationMembers,
+	identities,
 	memories,
 	memoryConsolidationState,
 	messages,
+	users,
+	userAliases,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
 import type { AuditEntry, PluginPermission, PluginTask } from "@tsukaima/sdk";
@@ -38,6 +43,7 @@ import {
 	consolidationBatchKey,
 	deterministicWarmState,
 	isMetaPersonaNoise,
+	isNamePseudoKey,
 	isPhaticMessage,
 	MEMORY_CONSOLIDATION_PROMPT_VERSION,
 	mergeWarmState,
@@ -48,9 +54,12 @@ import {
 	renderWarmStateLines,
 	sanitizeConsolidationOutput,
 	WARM_STATE_EVIDENCE_KEY,
+	type CanonicalPersonKeyResolver,
 	type ConsolidationMessage,
+	type ConsolidationPromptMemory,
 } from "./memory-consolidation.ts";
 import type { PluginTaskService } from "./plugin-task-service.ts";
+import { isValidTimeZone, localParts, zonedTimeToUtc } from "./schedule-time.ts";
 
 export const MEMORY_PLUGIN_ID = "memory";
 export const MEMORY_SERVICE_BINDING = "tsukaima.memory.service";
@@ -88,6 +97,10 @@ const RECALL_WEIGHTS = {
 const LOCAL_VECTOR_SEEDS = 3;
 const EMBED_BATCH_SIZE = 32;
 const EMBED_BACKFILL_DELAY_MS = 5_000;
+const EMBED_RETRY_BASE_MS = 30_000;
+const EMBED_RETRY_MAX_MS = 15 * 60_000;
+const EMBED_PROMPT_MEMORY_LIMIT = 40;
+const EMBED_PROMPT_TODO_LIMIT = 20;
 const MEMORY_TASK_PERMISSIONS: readonly PluginPermission[] = [
 	"tasks.create",
 	"tasks.get",
@@ -213,13 +226,63 @@ interface ConsolidatedMemoryInput {
 	readonly expiresAt?: string;
 	readonly importance: number;
 	readonly kind: string;
+	readonly operation: "ADD" | "UPDATE" | "RESOLVE" | "DELETE";
 	readonly subject?: string;
 	readonly summary: string;
+	readonly targetKey?: string;
+	readonly targetMemoryId?: string;
 }
 
-export interface MemoryEmbeddingOutput {
-	readonly modelId: string;
-	readonly vectors: readonly (readonly number[])[];
+export type MemoryEmbeddingResult =
+	| {
+			readonly modelId?: string;
+			readonly status: "ok";
+			readonly vectors: readonly (readonly number[])[];
+	  }
+	| {
+			readonly reason: string;
+			readonly status: "error" | "unavailable";
+	  };
+
+export interface MemoryEmbedPendingResult {
+	readonly embedded: number;
+	readonly lastError?: string;
+	readonly modelId?: string;
+	readonly pending: number;
+	readonly status: "error" | "ok" | "unavailable";
+}
+
+export interface MemoryEmbeddingStatus {
+	readonly embeddingModelId?: string;
+	readonly lastError: string | null;
+	readonly lastErrorAt: string | null;
+	readonly lastSuccessAt: string | null;
+	/** Active, non-revoked rows with `embedding_json IS NULL`. */
+	readonly pendingRows: number;
+}
+
+/** Conversation fields needed to anchor a canonical warm-state row. */
+export interface WarmStateSession {
+	readonly chatObjectId: string | null;
+	readonly id: string;
+	readonly kind: string;
+	readonly snapshotIsolated?: boolean;
+}
+
+/**
+ * Canonical warm-state dedupe key. Ordinary chat sessions share one row per `chatObjectId`;
+ * workspace sessions and sessions isolated by an applied snapshot keep a per-session row.
+ */
+export function warmDedupeKey(session: WarmStateSession): string {
+	if (
+		session.kind === "workspace" ||
+		session.snapshotIsolated === true ||
+		session.chatObjectId === null ||
+		session.chatObjectId.length === 0
+	) {
+		return `warm:session:${session.id}`;
+	}
+	return `warm:chat:${session.chatObjectId}`;
 }
 
 export interface MemoryServiceOptions {
@@ -236,7 +299,7 @@ export interface MemoryServiceOptions {
 	readonly defaultModelId?: () => Promise<string | undefined>;
 	readonly extractionPrompt?: () => Promise<string>;
 	readonly database: () => TsukaimaDatabase | undefined;
-	readonly embed?: (texts: readonly string[]) => Promise<MemoryEmbeddingOutput | undefined>;
+	readonly embed?: (texts: readonly string[]) => Promise<MemoryEmbeddingResult | undefined>;
 	/** Model the embedding provider currently uses; rows embedded with another model are refreshed. */
 	readonly embeddingModelId?: () => Promise<string | undefined>;
 	readonly id?: () => string;
@@ -245,6 +308,8 @@ export interface MemoryServiceOptions {
 	readonly now?: () => Date;
 	readonly policyService?: ConversationPolicyService;
 	readonly tasks?: PluginTaskService;
+	/** IANA zone used for prompt timestamps and relative expiry inference. */
+	readonly timeZone?: string | undefined;
 }
 
 interface ExtractionCandidate {
@@ -568,6 +633,17 @@ function snippet(text: string, limit = 160): string {
 	return text.replace(/\s+/gu, " ").trim().slice(0, limit);
 }
 
+function consolidationPromptMemory(row: MemoryRow): ConsolidationPromptMemory {
+	return {
+		dedupeKey: row.dedupeKey,
+		id: row.id,
+		kind: row.kind,
+		scope: row.scope,
+		subjectUserId: row.subjectUserId,
+		summary: row.summary,
+	};
+}
+
 /** Canonical comparison key for person-card keys and display names. */
 function memoryPersonKey(value: string): string {
 	return value.trim().toLowerCase().normalize("NFKC");
@@ -624,18 +700,46 @@ function parseDate(value: string): string | undefined {
 	return new Date(timestamp).toISOString();
 }
 
-function inferExpiry(text: string, now: Date, kind: string): string | undefined {
+function localEndOfDay(atMs: number, timeZone: string, dayOffset = 0): string {
+	const parts = localParts(atMs, timeZone);
+	const shifted = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + dayOffset));
+	const endMs =
+		zonedTimeToUtc(
+			{
+				day: shifted.getUTCDate(),
+				month: shifted.getUTCMonth() + 1,
+				year: shifted.getUTCFullYear(),
+			},
+			{ hour: 23, minute: 59 },
+			timeZone,
+		) + 59_000;
+	return new Date(endMs).toISOString();
+}
+
+/**
+ * Relative expiry inference anchored to the configured chat time zone. The UTC fallback keeps
+ * deterministic tests and unconfigured embedders working, but real chats run in local wall time.
+ */
+export function inferExpiry(
+	text: string,
+	now: Date,
+	kind: string,
+	timeZone?: string,
+): string | undefined {
+	const zone = timeZone !== undefined && isValidTimeZone(timeZone) ? timeZone : "UTC";
 	const iso = /\b(\d{4}-\d{2}-\d{2})\b/u.exec(text);
 	if (iso?.[1] !== undefined) {
-		return parseDate(`${iso[1]}T23:59:59.000Z`);
+		const [year, month, day] = iso[1].split("-").map(Number);
+		if (year === undefined || month === undefined || day === undefined) return undefined;
+		const endMs = zonedTimeToUtc({ day, month, year }, { hour: 23, minute: 59 }, zone) + 59_000;
+		return new Date(endMs).toISOString();
 	}
 	const lower = text.toLowerCase();
-	const dayMs = 86_400_000;
-	if (/后天/u.test(lower)) return new Date(now.getTime() + 2 * dayMs).toISOString();
-	if (/明天|tomorrow/u.test(lower)) return new Date(now.getTime() + dayMs).toISOString();
-	if (/今天|today|tonight/u.test(lower)) return new Date(now.getTime() + dayMs).toISOString();
-	if (/下周|next week/u.test(lower)) return new Date(now.getTime() + 7 * dayMs).toISOString();
-	if (kind === "todo" || kind === "event") return new Date(now.getTime() + 7 * dayMs).toISOString();
+	if (/后天/u.test(lower)) return localEndOfDay(now.getTime(), zone, 2);
+	if (/明天|tomorrow/u.test(lower)) return localEndOfDay(now.getTime(), zone, 1);
+	if (/今天|today|tonight/u.test(lower)) return localEndOfDay(now.getTime(), zone, 0);
+	if (/下周|next week/u.test(lower)) return localEndOfDay(now.getTime(), zone, 7);
+	if (kind === "todo" || kind === "event") return localEndOfDay(now.getTime(), zone, 7);
 	return undefined;
 }
 
@@ -646,6 +750,7 @@ function heuristicCandidates(
 		readonly id: string;
 	}[],
 	now: Date,
+	timeZone?: string,
 ): { candidates: ExtractionCandidate[]; messageIds: string[] } {
 	const candidates: ExtractionCandidate[] = [];
 	const messageIds = rows.map((row) => row.id);
@@ -709,7 +814,7 @@ function heuristicCandidates(
 			}
 			const todo = /^(?:todo|task)\s*[:-]\s*(.+)/iu.exec(line);
 			if (todo?.[1] !== undefined) {
-				const expiresAt = inferExpiry(line, now, "todo");
+				const expiresAt = inferExpiry(line, now, "todo", timeZone);
 				push({
 					confidence: 0.75,
 					content: line,
@@ -722,7 +827,7 @@ function heuristicCandidates(
 			}
 			const need = /^(?:i\s+need to|i\s+have to|remind me to)\s+(.+)/iu.exec(line);
 			if (need?.[1] !== undefined) {
-				const expiresAt = inferExpiry(line, now, "todo");
+				const expiresAt = inferExpiry(line, now, "todo", timeZone);
 				push({
 					confidence: 0.66,
 					content: line,
@@ -757,7 +862,7 @@ function heuristicCandidates(
 			}
 			const chineseTodo = /^(?:待办|任务)[：:\s]*(.+)/u.exec(line);
 			if (chineseTodo?.[1] !== undefined) {
-				const expiresAt = inferExpiry(line, now, "todo");
+				const expiresAt = inferExpiry(line, now, "todo", timeZone);
 				push({
 					confidence: 0.72,
 					content: line,
@@ -835,7 +940,7 @@ export class MemoryService {
 	readonly #database: () => TsukaimaDatabase | undefined;
 	readonly #extractionPrompt: MemoryServiceOptions["extractionPrompt"];
 	readonly #embed:
-		| ((texts: readonly string[]) => Promise<MemoryEmbeddingOutput | undefined>)
+		| ((texts: readonly string[]) => Promise<MemoryEmbeddingResult | undefined>)
 		| undefined;
 	readonly #embeddingModelId: MemoryServiceOptions["embeddingModelId"];
 	readonly #id: () => string;
@@ -845,9 +950,14 @@ export class MemoryService {
 	readonly #policyService: ConversationPolicyService | undefined;
 	readonly #tasks: PluginTaskService | undefined;
 	readonly #defaultModelId: MemoryServiceOptions["defaultModelId"];
+	readonly #timeZone: string | undefined;
 	readonly #consolidating = new Set<string>();
 	readonly #noting = new Map<string, Promise<void>>();
 	#schedulerStarted = false;
+	#embeddingFailures = 0;
+	#lastEmbeddingError: string | null = null;
+	#lastEmbeddingErrorAt: string | null = null;
+	#lastEmbeddingSuccessAt: string | null = null;
 
 	constructor(options: MemoryServiceOptions) {
 		this.#audit = options.audit;
@@ -863,6 +973,10 @@ export class MemoryService {
 		this.#policyService = options.policyService;
 		this.#tasks = options.tasks;
 		this.#defaultModelId = options.defaultModelId;
+		this.#timeZone =
+			options.timeZone !== undefined && isValidTimeZone(options.timeZone)
+				? options.timeZone
+				: undefined;
 	}
 
 	#db(): TsukaimaDatabase {
@@ -905,6 +1019,30 @@ export class MemoryService {
 	async get(id: string): Promise<MemoryRow | undefined> {
 		const [row] = await this.#db().select().from(memories).where(eq(memories.id, id)).limit(1);
 		return row;
+	}
+
+	/** Validate a caller-supplied subject id; nicknames and aliases are not accepted here. */
+	async isCanonicalUser(userId: string): Promise<boolean> {
+		const [row] = await this.#db()
+			.select({ id: users.id })
+			.from(users)
+			.where(eq(users.id, userId))
+			.limit(1);
+		return row !== undefined;
+	}
+
+	async isConversationParticipant(conversationId: string, userId: string): Promise<boolean> {
+		const [row] = await this.#db()
+			.select({ userId: conversationMembers.userId })
+			.from(conversationMembers)
+			.where(
+				and(
+					eq(conversationMembers.conversationId, conversationId),
+					eq(conversationMembers.userId, userId),
+				),
+			)
+			.limit(1);
+		return row !== undefined;
 	}
 
 	/** Resolve a durable conversation id (model/tool context) to its domain session. */
@@ -972,11 +1110,15 @@ export class MemoryService {
 					input.confidence === undefined
 						? existing.confidence
 						: 1 - (1 - existing.confidence) * (1 - input.confidence);
+				const textChanged =
+					input.summary !== existing.summary ||
+					(input.content !== undefined && input.content !== existing.content);
 				const [updated] = await database
 					.update(memories)
 					.set({
 						confidence,
 						content: input.content ?? existing.content,
+						...(textChanged ? { embeddingJson: null, embeddingModel: null } : {}),
 						evidenceJson: mergeEvidence(existing.evidenceJson, evidence ?? {}, now),
 						expiresAt: input.expiresAt ?? existing.expiresAt,
 						importance: Math.max(existing.importance, input.importance ?? 0),
@@ -996,6 +1138,7 @@ export class MemoryService {
 					scope: memory.scope,
 					status: memory.status,
 				});
+				if (textChanged) void this.scheduleEmbeddingBackfill();
 				return { memory, merged: true };
 			}
 		}
@@ -1394,6 +1537,26 @@ export class MemoryService {
 		return { evidence, memory: row, state: parseWarmState(evidence) };
 	}
 
+	/** Whether an applied chat snapshot isolates this session from its daily siblings. */
+	async #snapshotIsolated(conversationId: string): Promise<boolean> {
+		const [row] = await this.#db()
+			.select({ id: chatSnapshots.id })
+			.from(chatSnapshots)
+			.where(
+				and(eq(chatSnapshots.conversationId, conversationId), eq(chatSnapshots.status, "applied")),
+			)
+			.limit(1);
+		return row !== undefined;
+	}
+
+	/** Canonical dedupe key for this session, including applied-snapshot isolation. */
+	async #warmKeyForSession(session: WarmStateSession): Promise<string> {
+		return warmDedupeKey({
+			...session,
+			snapshotIsolated: await this.#snapshotIsolated(session.id),
+		});
+	}
+
 	/** Warm summary/state row for prompt injection: latest active `summary` memory across this chat. */
 	async warmState(conversationId: string): Promise<
 		| {
@@ -1404,6 +1567,29 @@ export class MemoryService {
 		  }
 		| undefined
 	> {
+		const session = await this.#session(conversationId);
+		if (session !== undefined) {
+			const key = await this.#warmKeyForSession(session);
+			const [canonical] = await this.#db()
+				.select()
+				.from(memories)
+				.where(
+					and(
+						eq(memories.dedupeKey, key),
+						eq(memories.kind, "summary"),
+						eq(memories.status, "active"),
+						isNull(memories.revokedAt),
+					),
+				)
+				.orderBy(desc(memories.updatedAt), desc(memories.id))
+				.limit(1);
+			if (canonical !== undefined) {
+				const evidence = parseEvidence(canonical.evidenceJson);
+				return { evidence, memory: canonical, state: parseWarmState(evidence) };
+			}
+		}
+		// Upgrade fallback: pre-canonical rows were keyed `warm:<conversationId>` and kept one row
+		// per daily session, so the newest active sibling summary still seeds the next pass.
 		const sessionIds = await this.chatSessionIds(conversationId);
 		const rows = await this.#db()
 			.select()
@@ -1591,6 +1777,7 @@ export class MemoryService {
 			const nowDate = this.#now();
 			const now = nowIso(nowDate);
 			const previous = (await this.warmState(session.id))?.state;
+			const promptMemories = await this.#promptMemoryRefs(session.id, delta, now);
 			const substantive = delta.some(
 				(message) => message.direction === "inbound" && !isPhaticMessage(message.text),
 			);
@@ -1601,6 +1788,8 @@ export class MemoryService {
 			let state: WarmStatePayload;
 			let candidates: ConsolidatedMemoryInput[];
 			let model = "deterministic";
+			let identityIndex = new Map<string, string>();
+			let resolvedCommitments: readonly WarmStateCommitment[] = [];
 			if (useModel && this.#complete !== undefined) {
 				const modelId = policy.memoryExtractModel ?? (await this.#defaultModelId?.());
 				let output: MemoryConsolidationOutput | undefined;
@@ -1614,12 +1803,15 @@ export class MemoryService {
 					const prompt = renderConsolidationPrompt({
 						chatKind: session.kind,
 						delta,
+						existingMemories: promptMemories.existing,
 						instructions:
 							(await this.#extractionPrompt?.()) ?? DEFAULT_PROMPTS["memory-extraction"],
 						nowIso: now,
+						openTodos: promptMemories.openTodos,
 						...(persona?.name === undefined ? {} : { personaName: persona.name }),
 						policy: config,
 						previous,
+						...(this.#timeZone === undefined ? {} : { timeZone: this.#timeZone }),
 					});
 					const text = await this.#completeConsolidationPrompt(prompt, modelId);
 					if (text === undefined) {
@@ -1652,19 +1844,42 @@ export class MemoryService {
 						through,
 					});
 				}
-				state = mergeWarmState({ next: output.state, nowIso: now, policy: config, previous });
+				identityIndex = await this.#buildIdentityIndex(
+					delta,
+					this.#identityValues(output, previous),
+				);
+				state = mergeWarmState({
+					canonicalizePersonKey: this.#personCardResolver(identityIndex),
+					next: output.state,
+					nowIso: now,
+					policy: config,
+					previous,
+				});
+				resolvedCommitments = output.state.commitments;
 				candidates = output.memories.map((memory) => ({
 					confidence: memory.confidence,
 					...(memory.content === undefined ? {} : { content: memory.content }),
 					...(memory.expiresAt === undefined ? {} : { expiresAt: memory.expiresAt }),
 					importance: memory.importance,
 					kind: memory.kind,
+					operation: memory.operation,
 					...(memory.subject === undefined ? {} : { subject: memory.subject }),
 					summary: memory.summary,
+					...(memory.targetKey === undefined ? {} : { targetKey: memory.targetKey }),
+					...(memory.targetMemoryId === undefined ? {} : { targetMemoryId: memory.targetMemoryId }),
 				}));
 				model = modelId ?? "default";
 			} else {
-				state = deterministicWarmState({ delta, policy: config, previous });
+				identityIndex = await this.#buildIdentityIndex(
+					delta,
+					this.#identityValues(undefined, previous),
+				);
+				state = deterministicWarmState({
+					canonicalizePersonKey: this.#personCardResolver(identityIndex),
+					delta,
+					policy: config,
+					previous,
+				});
 				// Only explicit statements ("remember …", "my name is …", "todo: …") survive offline.
 				candidates = heuristicCandidates(
 					delta.map((message) => ({
@@ -1673,15 +1888,25 @@ export class MemoryService {
 						id: message.id,
 					})),
 					nowDate,
-				).candidates;
+					this.#timeZone,
+				).candidates.map((candidate) => ({ ...candidate, operation: "ADD" as const }));
 			}
-			const warm = await this.#writeWarmState(session.id, state, { delta, model, through });
+			const warm = await this.#writeWarmState(session, state, { delta, model, through });
 			const written = await this.#writeConsolidatedMemories(session, policy, candidates, {
 				delta,
 				extractor: model === "deterministic" ? "heuristic" : "llm",
+				identityIndex,
 				model,
+				previous,
 				state,
 			});
+			await this.#closeResolvedCommitmentTodos(
+				session,
+				previous,
+				resolvedCommitments,
+				identityIndex,
+				now,
+			);
 			const remaining = await this.#countPending(session.id, {
 				watermarkMessageId: through.id,
 				watermarkOccurredAt: through.occurredAt,
@@ -1758,9 +1983,18 @@ export class MemoryService {
 			const expired = await this.expireDue();
 			return { outcome: { expired } };
 		});
-		tasks.registerHandler(MEMORY_PLUGIN_ID, "memory.embed", async () => ({
-			outcome: await this.embedPending(),
-		}));
+		tasks.registerHandler(MEMORY_PLUGIN_ID, "memory.embed", async () => {
+			const outcome = await this.embedPending();
+			if (outcome.pending === 0) return { outcome };
+			const failed = outcome.status !== "ok";
+			const delayMs = failed
+				? Math.min(
+						EMBED_RETRY_MAX_MS,
+						EMBED_RETRY_BASE_MS * 2 ** Math.max(0, this.#embeddingFailures - 1),
+					)
+				: EMBED_BACKFILL_DELAY_MS;
+			return { nextRunAtMs: this.#now().getTime() + delayMs, outcome };
+		});
 		tasks.registerHandler(MEMORY_PLUGIN_ID, "memory.consolidate", async (task) =>
 			this.#handleConsolidationTask(task),
 		);
@@ -1774,6 +2008,7 @@ export class MemoryService {
 	}
 
 	async start(): Promise<void> {
+		await this.reconcileWarmStates();
 		if (this.#schedulerStarted || this.#tasks === undefined) return;
 		this.#schedulerStarted = true;
 		const tasks = this.#tasks;
@@ -1859,7 +2094,7 @@ export class MemoryService {
 		readonly delta: readonly ConsolidationMessage[];
 		readonly error: string;
 		readonly policy: ConversationPolicy;
-		readonly session: { readonly id: string; readonly kind: string };
+		readonly session: WarmStateSession;
 		readonly through: ConsolidationMessage;
 	}): Promise<MemoryConsolidationResult> {
 		const prior = input.cursor.failedBatchKey === input.batchKey ? input.cursor.failureCount : 0;
@@ -1867,7 +2102,12 @@ export class MemoryService {
 		const now = this.#now();
 		if (failures >= input.config.maxFailures) {
 			const previous = (await this.warmState(input.conversationId))?.state;
+			const identityIndex = await this.#buildIdentityIndex(
+				input.delta,
+				this.#identityValues(undefined, previous),
+			);
 			const fallbackState = deterministicWarmState({
+				canonicalizePersonKey: this.#personCardResolver(identityIndex),
 				delta: input.delta,
 				policy: input.config,
 				previous,
@@ -1879,8 +2119,9 @@ export class MemoryService {
 					id: message.id,
 				})),
 				now,
-			).candidates;
-			await this.#writeWarmState(input.conversationId, fallbackState, {
+				this.#timeZone,
+			).candidates.map((candidate) => ({ ...candidate, operation: "ADD" as const }));
+			await this.#writeWarmState(input.session, fallbackState, {
 				delta: input.delta,
 				model: "deterministic-fallback",
 				through: input.through,
@@ -1888,7 +2129,9 @@ export class MemoryService {
 			await this.#writeConsolidatedMemories(input.session, input.policy, fallbackCandidates, {
 				delta: input.delta,
 				extractor: "heuristic",
+				identityIndex,
 				model: "deterministic-fallback",
+				previous,
 				state: fallbackState,
 			});
 			// Drop the batch: advance the watermark past it so it can never loop.
@@ -2113,11 +2356,11 @@ export class MemoryService {
 	}
 
 	/**
-	 * Merge-not-append storage: one warm-state `summary` row per conversation, updated in place.
-	 * Pre-Batch-5 summary rows are superseded the first time a structured state is written.
+	 * Merge-not-append storage: one warm-state `summary` row per chat/session anchor, updated in
+	 * place. Legacy `warm:<conversationId>` sibling rows are expired with a `supersededBy` link.
 	 */
 	async #writeWarmState(
-		conversationId: string,
+		session: WarmStateSession,
 		state: WarmStatePayload,
 		context: {
 			readonly delta: readonly ConsolidationMessage[];
@@ -2127,7 +2370,7 @@ export class MemoryService {
 	): Promise<MemoryRow> {
 		const database = this.#db();
 		const now = nowIso(this.#now());
-		const dedupeKey = `warm:${conversationId}`;
+		const dedupeKey = await this.#warmKeyForSession(session);
 		const evidence = {
 			[WARM_STATE_EVIDENCE_KEY]: state,
 			compactedThroughAt: context.through.occurredAt,
@@ -2148,104 +2391,625 @@ export class MemoryService {
 			.from(memories)
 			.where(eq(memories.dedupeKey, dedupeKey))
 			.limit(1);
+		let memory: MemoryRow;
 		if (existing !== undefined) {
 			const [row] = await database
 				.update(memories)
 				.set({
 					content,
+					conversationId: session.id,
 					embeddingJson: null,
 					embeddingModel: null,
 					evidenceJson: JSON.stringify(evidence),
 					extractionModel: context.model,
 					extractionPromptVersion: MEMORY_CONSOLIDATION_PROMPT_VERSION,
 					revokedAt: null,
-					sourceMessageId: context.through.id,
+					sourceConversationId: session.id,
 					status: "active",
 					summary,
 					updatedAt: now,
 				})
 				.where(eq(memories.id, existing.id))
 				.returning();
-			const memory = row ?? existing;
-			await this.#recordAudit("memory.consolidate", memory, "ok");
+			memory = row ?? existing;
 			void this.scheduleEmbeddingBackfill();
-			return memory;
+		} else {
+			const created = await this.create({
+				confidence: 0.82,
+				content,
+				conversationId: session.id,
+				createdBy: "task",
+				dedupeKey,
+				evidence,
+				extractionModel: context.model,
+				extractionPromptVersion: MEMORY_CONSOLIDATION_PROMPT_VERSION,
+				importance: 0.65,
+				kind: "summary",
+				scope: "conversation",
+				sourceConversationId: session.id,
+				sourceMessageId: context.through.id,
+				status: "active",
+				summary,
+				visibility: "private",
+			});
+			memory = created.memory;
 		}
-		const { memory } = await this.create({
-			confidence: 0.82,
-			content,
-			conversationId,
-			createdBy: "task",
-			dedupeKey,
-			evidence,
-			extractionModel: context.model,
-			extractionPromptVersion: MEMORY_CONSOLIDATION_PROMPT_VERSION,
-			importance: 0.65,
-			kind: "summary",
-			scope: "conversation",
-			sourceConversationId: conversationId,
-			sourceMessageId: context.through.id,
-			status: "active",
-			summary,
-			visibility: "private",
-		});
+		// `warm:<id>` was the per-session key before canonical chat anchoring. Revoke every legacy
+		// sibling, not just the current session, so the whole chat converges on one active state.
+		const sessionIds = await this.chatSessionIds(session.id);
+		const legacyKeys = sessionIds.map((id) => `warm:${id}`);
 		const legacy = await database
 			.select()
 			.from(memories)
 			.where(
 				and(
-					eq(memories.conversationId, conversationId),
+					inArray(memories.conversationId, sessionIds),
 					eq(memories.kind, "summary"),
-					eq(memories.status, "active"),
+					inArray(memories.dedupeKey, legacyKeys),
 					ne(memories.id, memory.id),
+					inArray(memories.status, ["active", "pending"]),
 				),
 			);
-		await this.#applySupersede(legacy, memory.id, now);
+		await this.#supersedeWarmRows(legacy, memory.id, now);
 		await this.#recordAudit("memory.consolidate", memory, "ok");
 		return memory;
 	}
 
+	/** Re-key active warm summaries across one chat's sessions onto the canonical chat anchor. */
+	async reconcileWarmStates(): Promise<{ readonly rekeyed: number; readonly revoked: number }> {
+		const database = this.#db();
+		const now = nowIso(this.#now());
+		const rows = await database
+			.select()
+			.from(memories)
+			.where(
+				and(
+					eq(memories.kind, "summary"),
+					eq(memories.status, "active"),
+					isNull(memories.revokedAt),
+					like(memories.dedupeKey, "warm:%"),
+				),
+			)
+			.orderBy(desc(memories.updatedAt), desc(memories.id));
+		if (rows.length === 0) return { rekeyed: 0, revoked: 0 };
+		const conversationIds = [
+			...new Set(
+				rows
+					.map((row) => row.conversationId)
+					.filter((id): id is string => id !== null && id.length > 0),
+			),
+		];
+		if (conversationIds.length === 0) return { rekeyed: 0, revoked: 0 };
+		const [sessionRows, appliedRows] = await Promise.all([
+			database
+				.select({
+					chatObjectId: conversations.chatObjectId,
+					id: conversations.id,
+					kind: conversations.kind,
+				})
+				.from(conversations)
+				.where(inArray(conversations.id, conversationIds)),
+			database
+				.select({ conversationId: chatSnapshots.conversationId })
+				.from(chatSnapshots)
+				.where(
+					and(
+						inArray(chatSnapshots.conversationId, conversationIds),
+						eq(chatSnapshots.status, "applied"),
+					),
+				),
+		]);
+		const sessionById = new Map(sessionRows.map((row) => [row.id, row] as const));
+		const isolated = new Set(appliedRows.map((row) => row.conversationId));
+		const groups = new Map<string, MemoryRow[]>();
+		for (const row of rows) {
+			if (row.conversationId === null) continue;
+			const session = sessionById.get(row.conversationId);
+			if (
+				session === undefined ||
+				session.kind === "workspace" ||
+				session.chatObjectId === null ||
+				isolated.has(session.id)
+			) {
+				continue;
+			}
+			const group = groups.get(session.chatObjectId) ?? [];
+			group.push(row);
+			groups.set(session.chatObjectId, group);
+		}
+		let rekeyed = 0;
+		let revoked = 0;
+		for (const [chatObjectId, group] of groups) {
+			const chosen = group[0];
+			if (chosen === undefined) continue;
+			const canonicalKey = warmDedupeKey({
+				chatObjectId,
+				id: chosen.conversationId ?? "",
+				kind: "private",
+			});
+			if (chosen.dedupeKey !== canonicalKey) {
+				const collision = await database
+					.select()
+					.from(memories)
+					.where(and(eq(memories.dedupeKey, canonicalKey), ne(memories.id, chosen.id)))
+					.limit(1);
+				for (const row of collision) {
+					await database
+						.update(memories)
+						.set({
+							dedupeKey: null,
+							evidenceJson: JSON.stringify({
+								...parseEvidence(row.evidenceJson),
+								supersededBy: chosen.id,
+							}),
+							status: row.status === "active" ? "expired" : row.status,
+							updatedAt: now,
+						})
+						.where(eq(memories.id, row.id));
+					if (row.status === "active") revoked += 1;
+				}
+				await database
+					.update(memories)
+					.set({ dedupeKey: canonicalKey })
+					.where(eq(memories.id, chosen.id));
+				rekeyed += 1;
+			}
+			const rest = group.slice(1);
+			if (rest.length > 0) {
+				await this.#supersedeWarmRows(rest, chosen.id, now);
+				revoked += rest.length;
+			}
+		}
+		if (rekeyed > 0 || revoked > 0) {
+			this.#logger.info("canonical warm-state reconciliation completed", {
+				rekeyed,
+				revoked,
+			});
+		}
+		return { rekeyed, revoked };
+	}
+
+	/** Expire legacy/colliding warm rows and link them to the canonical row. */
+	async #supersedeWarmRows(
+		rows: readonly MemoryRow[],
+		supersededBy: string,
+		now: string,
+	): Promise<void> {
+		if (rows.length === 0) return;
+		for (const row of rows) {
+			await this.#db()
+				.update(memories)
+				.set({
+					evidenceJson: JSON.stringify({
+						...parseEvidence(row.evidenceJson),
+						supersededBy,
+						supersededAt: now,
+					}),
+					revokedAt: null,
+					status: "expired",
+					updatedAt: now,
+				})
+				.where(eq(memories.id, row.id));
+		}
+	}
+
+	/** Person-card resolver backed by `users`, `user_aliases`, and `identities` anchors. */
+	#personCardResolver(index: ReadonlyMap<string, string>): CanonicalPersonKeyResolver {
+		return (key, card) => {
+			if (isNamePseudoKey(key)) return undefined;
+			return index.get(memoryPersonKey(key)) ?? index.get(memoryPersonKey(card.name));
+		};
+	}
+
+	/** Values that may identify a person card or candidate subject in one consolidation pass. */
+	#identityValues(
+		output: MemoryConsolidationOutput | undefined,
+		previous: WarmStatePayload | undefined,
+	): string[] {
+		const values = new Set<string>();
+		const add = (value: string | null | undefined) => {
+			if (value === null || value === undefined) return;
+			const trimmed = value.trim();
+			if (trimmed.length === 0 || isNamePseudoKey(trimmed)) return;
+			values.add(trimmed);
+		};
+		for (const card of previous?.people ?? []) {
+			add(card.key);
+			add(card.name);
+			for (const alias of card.aliases) add(alias);
+		}
+		for (const commitment of previous?.commitments ?? []) add(commitment.owner);
+		if (output !== undefined) {
+			for (const card of output.state.people) {
+				add(card.key);
+				add(card.name);
+				for (const alias of card.aliases) add(alias);
+			}
+			for (const commitment of output.state.commitments) add(commitment.owner);
+			for (const memory of output.memories) add(memory.subject);
+		}
+		return [...values].slice(0, 400);
+	}
+
+	/**
+	 * Build the canonical `users.id` index for a pass. Current-batch speakers win over aliases
+	 * and identities, so a freshly renamed sender is never attributed to a stale user row.
+	 */
+	async #buildIdentityIndex(
+		delta: readonly ConsolidationMessage[],
+		extraValues: readonly string[],
+	): Promise<Map<string, string>> {
+		const values = [
+			...extraValues,
+			...delta.flatMap((message) =>
+				[
+					message.senderUserId,
+					message.senderExternalId ?? undefined,
+					message.senderDisplayName ?? undefined,
+				].filter((value): value is string => value !== null && value !== undefined),
+			),
+		]
+			.map((value) => value.trim())
+			.filter((value) => value.length > 0 && !isNamePseudoKey(value));
+		const uniqueValues = [...new Set(values)].slice(0, 400);
+		const index = new Map<string, string>();
+		const add = (value: string | null | undefined, userId: string | null | undefined) => {
+			if (value === null || value === undefined || userId === null || userId === undefined) {
+				return;
+			}
+			const key = memoryPersonKey(value);
+			if (key.length > 0 && !index.has(key)) index.set(key, userId);
+		};
+		if (uniqueValues.length > 0) {
+			const lowered = uniqueValues.map((value) => value.toLowerCase());
+			const [userRows, aliasRows, identityRows] = await Promise.all([
+				this.#db().select({ id: users.id }).from(users).where(inArray(users.id, uniqueValues)),
+				this.#db()
+					.select({ alias: userAliases.alias, userId: userAliases.userId })
+					.from(userAliases)
+					.where(
+						or(
+							inArray(userAliases.alias, uniqueValues),
+							inArray(sql<string>`lower(${userAliases.alias})`, lowered),
+						),
+					),
+				this.#db()
+					.select({
+						canonicalUserId: identities.canonicalUserId,
+						displayName: identities.displayName,
+						externalId: identities.externalId,
+					})
+					.from(identities)
+					.where(
+						or(
+							inArray(identities.displayName, uniqueValues),
+							inArray(identities.externalId, uniqueValues),
+							inArray(sql<string>`lower(${identities.displayName})`, lowered),
+							inArray(sql<string>`lower(${identities.externalId})`, lowered),
+						),
+					),
+			]);
+			for (const row of userRows) add(row.id, row.id);
+			for (const row of aliasRows) add(row.alias, row.userId);
+			for (const row of identityRows) {
+				add(row.displayName, row.canonicalUserId);
+				add(row.externalId, row.canonicalUserId);
+			}
+		}
+		for (const message of delta) {
+			if (message.senderUserId === null) continue;
+			index.set(memoryPersonKey(message.senderUserId), message.senderUserId);
+			if (message.senderExternalId !== null && message.senderExternalId !== undefined) {
+				index.set(memoryPersonKey(message.senderExternalId), message.senderUserId);
+			}
+			const name = message.senderDisplayName?.trim();
+			if (name !== undefined && name.length > 0) {
+				index.set(memoryPersonKey(name), message.senderUserId);
+			}
+		}
+		return index;
+	}
+
+	/** Bounded existing-memory rows the model can name as UPDATE/RESOLVE/DELETE targets. */
+	async #promptMemoryRefs(
+		conversationId: string,
+		delta: readonly ConsolidationMessage[],
+		now: string,
+	): Promise<{
+		readonly existing: readonly ConsolidationPromptMemory[];
+		readonly openTodos: readonly ConsolidationPromptMemory[];
+	}> {
+		const sessionIds = await this.chatSessionIds(conversationId);
+		const speakerIds = [
+			...new Set(
+				delta
+					.map((message) => message.senderUserId)
+					.filter((id): id is string => id !== null && id.length > 0),
+			),
+		];
+		const scopeCondition = or(
+			inArray(memories.conversationId, sessionIds),
+			speakerIds.length === 0 ? undefined : inArray(memories.subjectUserId, speakerIds),
+			eq(memories.scope, "global"),
+			and(
+				eq(memories.scope, "persona"),
+				or(isNull(memories.conversationId), inArray(memories.conversationId, sessionIds)),
+			),
+		);
+		const base = and(
+			eq(memories.status, "active"),
+			isNull(memories.revokedAt),
+			ne(memories.kind, "summary"),
+			scopeCondition,
+		);
+		const [rows, todoRows] = await Promise.all([
+			this.#db()
+				.select()
+				.from(memories)
+				.where(base)
+				.orderBy(desc(memories.importance), desc(memories.updatedAt))
+				.limit(EMBED_PROMPT_MEMORY_LIMIT),
+			this.#db()
+				.select()
+				.from(memories)
+				.where(
+					and(
+						base,
+						eq(memories.kind, "todo"),
+						or(isNull(memories.expiresAt), gt(memories.expiresAt, now)),
+					),
+				)
+				.orderBy(desc(memories.importance), desc(memories.updatedAt))
+				.limit(EMBED_PROMPT_TODO_LIMIT),
+		]);
+		return {
+			existing: rows.map(consolidationPromptMemory),
+			openTodos: todoRows.map(consolidationPromptMemory),
+		};
+	}
+
+	/** Resolve one consolidation candidate to an existing memory, validating allowed scope. */
+	async #resolveCandidateTarget(
+		candidate: ConsolidatedMemoryInput,
+	): Promise<MemoryRow | undefined> {
+		const database = this.#db();
+		const targetId = candidate.targetMemoryId;
+		const targetKey = candidate.targetKey;
+		if (targetId === undefined && targetKey === undefined) return undefined;
+		const conditions: SQL[] = [];
+		if (targetId !== undefined) conditions.push(eq(memories.id, targetId));
+		if (targetKey !== undefined) {
+			conditions.push(eq(memories.id, targetKey), eq(memories.dedupeKey, targetKey));
+		}
+		const [row] = await database
+			.select()
+			.from(memories)
+			.where(or(...conditions))
+			.limit(1);
+		return row;
+	}
+
+	/** A target may only be mutated when it is in scope for this chat and policy. */
+	async #canApplyTarget(
+		session: WarmStateSession,
+		policy: ConversationPolicy,
+		target: MemoryRow,
+	): Promise<boolean> {
+		if (target.status !== "active" && target.status !== "pending") return false;
+		if (target.revokedAt !== null) return false;
+		const sharedWritesBlocked =
+			session.kind === "group" && policy.sharedMemoryWriteEnabled === false;
+		if (target.scope === "project" || target.scope === "ephemeral") {
+			return false;
+		}
+		if (target.scope === "global" || target.scope === "persona") return !sharedWritesBlocked;
+		if (target.scope === "user") return !sharedWritesBlocked;
+		return this.ownsConversationMemory(session.id, target);
+	}
+
+	/** Best active memory in the same scope/subject whose text is a near duplicate. */
+	async #findNearDuplicate(
+		session: WarmStateSession,
+		input: {
+			readonly conversationId: string | null;
+			readonly kind: string;
+			readonly scope: string;
+			readonly subjectUserId: string | undefined;
+			readonly text: string;
+		},
+	): Promise<{ readonly memory: MemoryRow; readonly overlap: number } | undefined> {
+		const conditions: (SQL | undefined)[] = [
+			eq(memories.status, "active"),
+			isNull(memories.revokedAt),
+			eq(memories.kind, input.kind),
+			eq(memories.scope, input.scope as MemoryScope),
+			input.subjectUserId === undefined
+				? isNull(memories.subjectUserId)
+				: eq(memories.subjectUserId, input.subjectUserId),
+			input.conversationId === null
+				? isNull(memories.conversationId)
+				: eq(memories.conversationId, input.conversationId),
+		];
+		const rows = await this.#db()
+			.select()
+			.from(memories)
+			.where(combine(conditions))
+			.orderBy(desc(memories.updatedAt))
+			.limit(100);
+		let best: { memory: MemoryRow; overlap: number } | undefined;
+		for (const row of rows) {
+			if (!(await this.ownsConversationMemory(session.id, row))) continue;
+			const overlap = textOverlap(input.text, `${row.summary}\n${row.content}`);
+			if (overlap < 0.8) continue;
+			if (best === undefined || overlap > best.overlap) best = { memory: row, overlap };
+		}
+		return best;
+	}
+
+	/** Rewrite a target row in place, preserving its id and canonical scope. */
+	async #applyCandidateUpdate(
+		target: MemoryRow,
+		candidate: ConsolidatedMemoryInput,
+		subjectUserId: string | undefined,
+		now: string,
+	): Promise<MemoryRow> {
+		const database = this.#db();
+		const textChanged =
+			candidate.summary !== target.summary ||
+			(candidate.content !== undefined && candidate.content !== target.content);
+		const nextSubject = subjectUserId ?? target.subjectUserId;
+		const dedupeKey = computeMemoryDedupeKey({
+			conversationId: target.conversationId,
+			kind: candidate.kind,
+			projectId: target.projectId,
+			scope: target.scope,
+			subjectUserId: nextSubject,
+			text: candidate.summary,
+		});
+		const [row] = await database
+			.update(memories)
+			.set({
+				confidence: candidate.confidence,
+				content: candidate.content ?? candidate.summary,
+				dedupeKey,
+				...(textChanged ? { embeddingJson: null, embeddingModel: null } : {}),
+				evidenceJson: mergeEvidence(
+					target.evidenceJson,
+					{ operation: "UPDATE", updatedBy: "consolidation" },
+					now,
+				),
+				...(candidate.expiresAt === undefined
+					? {}
+					: { expiresAt: parseDate(candidate.expiresAt) ?? null }),
+				importance: candidate.importance,
+				kind: candidate.kind,
+				...(subjectUserId === undefined ? {} : { subjectUserId }),
+				summary: candidate.summary,
+				updatedAt: now,
+			})
+			.where(eq(memories.id, target.id))
+			.returning();
+		const memory = row ?? target;
+		if (textChanged) void this.scheduleEmbeddingBackfill();
+		await this.#recordAudit("memory.update", memory, "ok");
+		return memory;
+	}
+
+	/** Soft-close an active todo. Completed and cancelled todos both keep their tombstone. */
+	async #resolveTodoRow(
+		target: MemoryRow,
+		resolution: "cancelled" | "completed",
+		resolvedBy: string,
+		now: string,
+	): Promise<MemoryRow> {
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: JSON.stringify({
+					...parseEvidence(target.evidenceJson),
+					operation: "RESOLVE",
+					resolution,
+					resolvedAt: now,
+					resolvedBy,
+				}),
+				revokedAt: null,
+				status: "expired",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, target.id))
+			.returning();
+		const memory = row ?? target;
+		await this.#recordAudit("memory.resolve", memory, "ok");
+		return memory;
+	}
+
+	/** Explicit forget is a soft tombstone; automatic memory writes never hard-delete. */
+	async #tombstoneMemory(target: MemoryRow, deletedBy: string, now: string): Promise<MemoryRow> {
+		const [row] = await this.#db()
+			.update(memories)
+			.set({
+				evidenceJson: JSON.stringify({
+					...parseEvidence(target.evidenceJson),
+					deletedAt: now,
+					deletedBy,
+					operation: "DELETE",
+					tombstone: true,
+				}),
+				revokedAt: now,
+				status: "revoked",
+				updatedAt: now,
+			})
+			.where(eq(memories.id, target.id))
+			.returning();
+		const memory = row ?? target;
+		await this.#recordAudit("memory.delete", memory, "ok");
+		return memory;
+	}
+
+	/** Hold a conflict that cannot be safely resolved without review. */
+	async #writePendingReview(
+		session: WarmStateSession,
+		candidate: ConsolidatedMemoryInput,
+		subjectUserId: string | undefined,
+		context: {
+			readonly delta: readonly ConsolidationMessage[];
+			readonly model: string;
+			readonly reviewReason: string;
+		},
+	): Promise<boolean> {
+		const source = context.delta.at(-1);
+		const result = await this.create({
+			confidence: candidate.confidence,
+			content: candidate.content ?? candidate.summary,
+			conversationId: session.id,
+			createdBy: "task",
+			evidence: {
+				extractor: "llm",
+				operation: candidate.operation,
+				range: {
+					endMessageId: source?.id,
+					startMessageId: context.delta[0]?.id,
+				},
+				reviewReason: context.reviewReason,
+				sourceMessageId: source?.id,
+				...(candidate.targetKey === undefined ? {} : { targetKey: candidate.targetKey }),
+				...(candidate.targetMemoryId === undefined
+					? {}
+					: { targetMemoryId: candidate.targetMemoryId }),
+			},
+			extractionModel: context.model,
+			extractionPromptVersion: MEMORY_CONSOLIDATION_PROMPT_VERSION,
+			importance: candidate.importance,
+			kind: candidate.kind,
+			scope: "conversation",
+			sourceConversationId: session.id,
+			...(source === undefined ? {} : { sourceMessageId: source.id }),
+			status: "pending",
+			...(subjectUserId === undefined ? {} : { subjectUserId }),
+			summary: snippet(candidate.summary, 1_000),
+			visibility: "private",
+		});
+		if (result.memory.status !== "pending") return false;
+		await this.#recordAudit("memory.extract.pending", result.memory, "ok");
+		return true;
+	}
+
+	/** Merge-not-append durable writes with Mem0-style ADD/UPDATE/RESOLVE/DELETE resolution. */
 	async #writeConsolidatedMemories(
-		session: { readonly id: string; readonly kind: string },
+		session: WarmStateSession,
 		policy: ConversationPolicy,
 		candidates: readonly ConsolidatedMemoryInput[],
 		context: {
 			readonly delta: readonly ConsolidationMessage[];
 			readonly extractor: "heuristic" | "llm";
+			readonly identityIndex: ReadonlyMap<string, string>;
 			readonly model: string;
+			readonly previous: WarmStatePayload | undefined;
 			readonly state: WarmStatePayload;
 		},
 	): Promise<number> {
 		const reviewRequired =
 			policy.memoryReviewRequired || (session.kind === "group" && !policy.sharedMemoryWriteEnabled);
-		// Resolve person-card keys back to canonical user ids. A fact about a participant can
-		// then live in the cross-conversation `user` scope instead of only this chat.
-		const speakerIds = new Set(
-			context.delta
-				.map((message) => message.senderUserId)
-				.filter((id): id is string => id !== null),
-		);
-		const personIds = new Map<string, string>();
-		for (const message of context.delta) {
-			if (message.senderUserId === null) continue;
-			const name = message.senderDisplayName?.trim();
-			personIds.set(memoryPersonKey(message.senderUserId), message.senderUserId);
-			if (message.senderExternalId !== null && message.senderExternalId !== undefined) {
-				personIds.set(memoryPersonKey(message.senderExternalId), message.senderUserId);
-			}
-			if (name !== undefined && name.length > 0) {
-				personIds.set(memoryPersonKey(name), message.senderUserId);
-				personIds.set(memoryPersonKey(`name:${name}`), message.senderUserId);
-			}
-		}
-		for (const card of context.state.people) {
-			const direct = speakerIds.has(card.key)
-				? card.key
-				: (personIds.get(memoryPersonKey(card.key)) ?? personIds.get(memoryPersonKey(card.name)));
-			if (direct === undefined) continue;
-			personIds.set(memoryPersonKey(card.key), direct);
-			for (const alias of card.aliases) personIds.set(memoryPersonKey(alias), direct);
-		}
 		const userScopeKinds = new Set([
 			"fact",
 			"preference",
@@ -2255,26 +3019,134 @@ export class MemoryService {
 			"glossary",
 		]);
 		const source = context.delta.at(-1);
+		const now = nowIso(this.#now());
 		let written = 0;
 		for (const candidate of candidates) {
 			if (written >= policy.memoryMaxWritesPerActivity) break;
-			if (candidate.confidence < policy.memoryMinConfidence) continue;
 			if (isMetaPersonaNoise(candidate.summary, candidate.content)) continue;
 			const expiresAt =
 				candidate.expiresAt === undefined ? undefined : parseDate(candidate.expiresAt);
-			// Only a subject that actually spoke in this batch is linked; never invent user ids.
+			// Resolve through `user_aliases`, current batch speakers, and `identities`; an unresolved
+			// subject becomes an unscoped fact instead of a split `name:<nickname>` card.
 			const subjectUserId =
 				candidate.subject === undefined
 					? undefined
-					: personIds.get(memoryPersonKey(candidate.subject));
-			// Facts learned in a private chat stay conversation-scoped: promoting them to `user`
-			// scope would bypass `crossSession.privateToGroup` and surface private details in a
-			// group chat. Only group conversations may promote a participant-scoped fact.
+					: context.identityIndex.get(memoryPersonKey(candidate.subject));
 			const userScoped =
 				session.kind === "group" &&
 				subjectUserId !== undefined &&
 				policy.sharedMemoryWriteEnabled &&
 				userScopeKinds.has(candidate.kind);
+			const scope = userScoped ? "user" : "conversation";
+			const conversationId = userScoped ? null : session.id;
+			const target = await this.#resolveCandidateTarget(candidate);
+			const operation = candidate.operation;
+			const lowConfidence = candidate.confidence < policy.memoryMinConfidence;
+			if (lowConfidence) {
+				const explicitTarget =
+					target !== undefined ||
+					candidate.targetKey !== undefined ||
+					candidate.targetMemoryId !== undefined;
+				if (operation === "ADD" && !explicitTarget) {
+					// A low-confidence addition with no existing near duplicate is ordinary noise; only
+					// an ambiguous overlap needs a human to decide between the two versions.
+					const near = await this.#findNearDuplicate(session, {
+						conversationId,
+						kind: candidate.kind,
+						scope,
+						subjectUserId,
+						text: `${candidate.summary}\n${candidate.content ?? ""}`,
+					});
+					if (near === undefined) continue;
+				}
+				const pending = await this.#writePendingReview(session, candidate, subjectUserId, {
+					delta: context.delta,
+					model: context.model,
+					reviewReason: "low_confidence_conflict",
+				});
+				if (pending) written += 1;
+				continue;
+			}
+			if (operation === "DELETE") {
+				if (target === undefined || !(await this.#canApplyTarget(session, policy, target))) {
+					await this.#recordAudit(
+						"memory.delete",
+						{
+							id: candidate.targetMemoryId ?? candidate.targetKey ?? "unresolved",
+							kind: candidate.kind,
+							scope,
+							status: "active",
+						},
+						"denied",
+						"target_not_in_scope",
+					);
+					continue;
+				}
+				await this.#tombstoneMemory(target, "consolidation", now);
+				written += 1;
+				continue;
+			}
+			if (operation === "RESOLVE") {
+				if (
+					target === undefined ||
+					target.kind !== "todo" ||
+					!(await this.#canApplyTarget(session, policy, target))
+				) {
+					const pending = await this.#writePendingReview(session, candidate, subjectUserId, {
+						delta: context.delta,
+						model: context.model,
+						reviewReason: "todo_target_not_found",
+					});
+					if (pending) written += 1;
+					continue;
+				}
+				const text = `${candidate.summary}\n${candidate.content ?? ""}`;
+				const resolution = /cancelled|canceled|cancel|取消|放弃|不做了|不用了/iu.test(text)
+					? "cancelled"
+					: "completed";
+				await this.#resolveTodoRow(target, resolution, "consolidation", now);
+				written += 1;
+				continue;
+			}
+			if (operation === "UPDATE") {
+				if (target === undefined || !(await this.#canApplyTarget(session, policy, target))) {
+					const pending = await this.#writePendingReview(session, candidate, subjectUserId, {
+						delta: context.delta,
+						model: context.model,
+						reviewReason: "update_target_not_found",
+					});
+					if (pending) written += 1;
+					continue;
+				}
+				await this.#applyCandidateUpdate(target, candidate, subjectUserId, now);
+				written += 1;
+				continue;
+			}
+			// ADD: exact merges are handled by `create`, near duplicates update in place, and a
+			// contradictory replacement revokes the older row with `supersededBy`.
+			let duplicate = target;
+			if (duplicate === undefined) {
+				const near = await this.#findNearDuplicate(session, {
+					conversationId,
+					kind: candidate.kind,
+					scope,
+					subjectUserId,
+					text: `${candidate.summary}\n${candidate.content ?? ""}`,
+				});
+				duplicate = near?.memory;
+			}
+			if (duplicate !== undefined && (await this.#canApplyTarget(session, policy, duplicate))) {
+				const targetPolarity = polarity(`${duplicate.summary}\n${duplicate.content}`);
+				const candidatePolarity = polarity(`${candidate.summary}\n${candidate.content ?? ""}`);
+				if (targetPolarity === candidatePolarity) {
+					await this.#applyCandidateUpdate(duplicate, candidate, subjectUserId, now);
+					written += 1;
+					continue;
+				}
+			}
+			if (duplicate !== undefined && !(await this.#canApplyTarget(session, policy, duplicate))) {
+				duplicate = undefined;
+			}
 			const status: MemoryStatus = reviewRequired ? "pending" : "active";
 			const result = await this.create({
 				confidence: candidate.confidence,
@@ -2283,23 +3155,26 @@ export class MemoryService {
 				createdBy: "task",
 				evidence: {
 					extractor: context.extractor,
+					operation: "ADD",
 					range: {
 						endMessageId: source?.id,
 						startMessageId: context.delta[0]?.id,
 					},
 					sourceMessageId: source?.id,
+					...(duplicate === undefined ? {} : { supersededTarget: duplicate.id }),
 				},
 				...(expiresAt === undefined ? {} : { expiresAt }),
 				extractionModel: context.model,
 				extractionPromptVersion: MEMORY_CONSOLIDATION_PROMPT_VERSION,
 				importance: candidate.importance,
 				kind: candidate.kind,
-				scope: userScoped ? "user" : "conversation",
+				scope,
 				sourceConversationId: session.id,
 				...(source === undefined ? {} : { sourceMessageId: source.id }),
 				status,
 				...(subjectUserId === undefined ? {} : { subjectUserId }),
 				summary: snippet(candidate.summary, 1_000),
+				...(duplicate === undefined ? {} : { supersedes: [duplicate.id] }),
 				visibility: userScoped ? "shared" : "private",
 			});
 			if (result.memory.status === "revoked" || result.memory.status === "rejected") {
@@ -2313,6 +3188,63 @@ export class MemoryService {
 			);
 		}
 		return written;
+	}
+
+	/**
+	 * A commitment marked done/cancelled by `mergeWarmState` closes its matching active todo.
+	 * Matching uses the canonical owner when available, otherwise the commitment text.
+	 */
+	async #closeResolvedCommitmentTodos(
+		session: WarmStateSession,
+		previous: WarmStatePayload | undefined,
+		nextCommitments: readonly WarmStateCommitment[],
+		identityIndex: ReadonlyMap<string, string>,
+		now: string,
+	): Promise<number> {
+		const prior = new Map((previous?.commitments ?? []).map((item) => [item.key, item] as const));
+		const changed = nextCommitments.filter((commitment) => {
+			if (commitment.status === "open") return false;
+			const before = prior.get(commitment.key);
+			return before === undefined || before.status === "open";
+		});
+		if (changed.length === 0) return 0;
+		const sessionIds = await this.chatSessionIds(session.id);
+		const todos = await this.#db()
+			.select()
+			.from(memories)
+			.where(
+				and(
+					inArray(memories.conversationId, sessionIds),
+					eq(memories.kind, "todo"),
+					eq(memories.status, "active"),
+					isNull(memories.revokedAt),
+				),
+			)
+			.limit(100);
+		const resolved = new Set<string>();
+		let count = 0;
+		for (const commitment of changed) {
+			const owner =
+				commitment.owner === undefined || commitment.owner === "self"
+					? undefined
+					: identityIndex.get(memoryPersonKey(commitment.owner));
+			for (const todo of todos) {
+				if (resolved.has(todo.id)) continue;
+				const overlap = textOverlap(commitment.text, `${todo.summary}\n${todo.content}`);
+				const ownerMatch = owner !== undefined && todo.subjectUserId === owner;
+				// Owner identity alone must not close unrelated todos; it only lowers the text bar.
+				if (overlap < (ownerMatch ? 0.3 : 0.5)) continue;
+				await this.#resolveTodoRow(
+					todo,
+					commitment.status === "cancelled" ? "cancelled" : "completed",
+					"warm-commitment",
+					now,
+				);
+				resolved.add(todo.id);
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/**
@@ -2360,7 +3292,7 @@ export class MemoryService {
 			}
 		}
 		if (candidates === undefined) {
-			const heuristic = heuristicCandidates(chronological, this.#now());
+			const heuristic = heuristicCandidates(chronological, this.#now(), this.#timeZone);
 			candidates = heuristic.candidates;
 		}
 		const reviewRequired =
@@ -2571,7 +3503,9 @@ export class MemoryService {
 				continue;
 			}
 			const overlap = textOverlap(input.text, `${candidate.summary}\n${candidate.content}`);
-			if (overlap >= 0.5 && polarity(candidate.content) !== textPolarity) {
+			// A polarity flip that shares even one distinctive term is a contradictory update;
+			// the stricter duplicate threshold would leave the stale fact active beside its negation.
+			if (overlap >= 0.3 && polarity(candidate.content) !== textPolarity) {
 				targets.set(candidate.id, candidate);
 			}
 		}
@@ -2646,52 +3580,176 @@ export class MemoryService {
 	 * Background embedding backfill: embeds active memories that have no embedding for the
 	 * current model. Runs from the `memory.embed` task, never on the prompt-render path.
 	 */
-	async embedPending(limit = EMBED_BATCH_SIZE): Promise<{ embedded: number; modelId?: string }> {
-		if (this.#embed === undefined) return { embedded: 0 };
+	async embedPending(limit = EMBED_BATCH_SIZE): Promise<MemoryEmbedPendingResult> {
+		if (this.#embed === undefined) {
+			const pending = await this.#countNullEmbeddings();
+			return {
+				embedded: 0,
+				lastError: "embedding provider is not configured",
+				pending,
+				status: "unavailable",
+			};
+		}
 		const database = this.#db();
 		const currentModel = await this.#embeddingModelId?.().catch(() => undefined);
+		const batchSize = Math.max(1, limit);
 		// Rows with no vector, and rows embedded by a previously configured model, are both
 		// backfilled. A provider failure leaves every row untouched for the next scheduled run.
-		const embeddingCondition =
-			currentModel === undefined
-				? isNull(memories.embeddingJson)
-				: or(isNull(memories.embeddingJson), ne(memories.embeddingModel, currentModel));
+		const embeddingCondition = this.#pendingEmbeddingCondition(currentModel);
 		const rows = await database
 			.select()
 			.from(memories)
 			.where(and(eq(memories.status, "active"), isNull(memories.revokedAt), embeddingCondition))
 			.orderBy(desc(memories.pinned), desc(memories.importance), desc(memories.updatedAt))
-			.limit(Math.max(1, limit));
-		if (rows.length === 0) return { embedded: 0 };
+			.limit(batchSize);
+		if (rows.length === 0) {
+			this.#embeddingFailures = 0;
+			return { embedded: 0, pending: 0, status: "ok" };
+		}
+		let result: MemoryEmbeddingResult | undefined;
 		try {
-			const result = await this.#embed(rows.map((row) => row.summary));
-			if (result === undefined) return { embedded: 0 };
-			let embedded = 0;
+			result = await this.#embed(rows.map((row) => row.summary));
+		} catch (error) {
+			const reason = errorMessage(error);
+			this.#recordEmbeddingError(reason);
+			const pending = await this.#countPendingEmbeddings(currentModel);
+			this.#logger.debug("memory embedding backfill unavailable", { error: reason });
+			return { embedded: 0, lastError: reason, pending, status: "error" };
+		}
+		if (result === undefined) {
+			const reason = "embedding provider returned no result";
+			this.#recordEmbeddingError(reason);
+			const pending = await this.#countPendingEmbeddings(currentModel);
+			return { embedded: 0, lastError: reason, pending, status: "unavailable" };
+		}
+		if (result.status !== "ok") {
+			this.#recordEmbeddingError(result.reason);
+			const pending = await this.#countPendingEmbeddings(currentModel);
+			return { embedded: 0, lastError: result.reason, pending, status: result.status };
+		}
+		if (result.vectors.length !== rows.length) {
+			const reason = `embedding provider returned ${result.vectors.length} vectors for ${rows.length} texts`;
+			this.#recordEmbeddingError(reason);
+			const pending = await this.#countPendingEmbeddings(currentModel);
+			return { embedded: 0, lastError: reason, pending, status: "error" };
+		}
+		const invalidVector = result.vectors.find(
+			(vector) => vector.length === 0 || !vector.every((value) => Number.isFinite(value)),
+		);
+		if (invalidVector !== undefined) {
+			const reason = "embedding provider returned an empty or non-finite vector";
+			this.#recordEmbeddingError(reason);
+			const pending = await this.#countPendingEmbeddings(currentModel);
+			return { embedded: 0, lastError: reason, pending, status: "error" };
+		}
+		const modelId = result.modelId ?? currentModel ?? "unknown";
+		let embedded = 0;
+		database.transaction((tx) => {
 			for (const [index, row] of rows.entries()) {
 				const vector = result.vectors[index];
 				if (vector === undefined) continue;
-				await database
-					.update(memories)
-					.set({ embeddingJson: JSON.stringify(vector), embeddingModel: result.modelId })
-					.where(eq(memories.id, row.id));
+				tx.update(memories)
+					.set({ embeddingJson: JSON.stringify(vector), embeddingModel: modelId })
+					.where(eq(memories.id, row.id))
+					.run();
 				embedded += 1;
 			}
-			if (rows.length === Math.max(1, limit)) await this.scheduleEmbeddingBackfill();
-			return { embedded, modelId: result.modelId };
-		} catch (error) {
-			this.#logger.debug("memory embedding backfill unavailable", { error: errorMessage(error) });
-			return { embedded: 0 };
-		}
+		});
+		this.#embeddingFailures = 0;
+		this.#lastEmbeddingSuccessAt = nowIso(this.#now());
+		const pending = await this.#countPendingEmbeddings(currentModel);
+		if (pending > 0) void this.scheduleEmbeddingBackfill();
+		return {
+			embedded,
+			modelId,
+			pending,
+			status: "ok",
+		};
+	}
+
+	#pendingEmbeddingCondition(currentModel: string | undefined): SQL {
+		return currentModel === undefined
+			? isNull(memories.embeddingJson)
+			: (or(isNull(memories.embeddingJson), ne(memories.embeddingModel, currentModel)) ??
+					sql`1 = 1`);
+	}
+
+	async #countPendingEmbeddings(currentModel: string | undefined): Promise<number> {
+		const [row] = await this.#db()
+			.select({ value: sql<number>`count(*)` })
+			.from(memories)
+			.where(
+				and(
+					eq(memories.status, "active"),
+					isNull(memories.revokedAt),
+					this.#pendingEmbeddingCondition(currentModel),
+				),
+			);
+		return Number(row?.value ?? 0);
+	}
+
+	/** Admin status: active rows with no vector at all, plus the last provider failure. */
+	async embeddingStatus(): Promise<MemoryEmbeddingStatus> {
+		const currentModel = await this.#embeddingModelId?.().catch(() => undefined);
+		return {
+			...(currentModel === undefined ? {} : { embeddingModelId: currentModel }),
+			lastError: this.#lastEmbeddingError,
+			lastErrorAt: this.#lastEmbeddingErrorAt,
+			lastSuccessAt: this.#lastEmbeddingSuccessAt,
+			pendingRows: await this.#countNullEmbeddings(),
+		};
+	}
+
+	async #countNullEmbeddings(): Promise<number> {
+		const [row] = await this.#db()
+			.select({ value: sql<number>`count(*)` })
+			.from(memories)
+			.where(
+				and(
+					eq(memories.status, "active"),
+					isNull(memories.revokedAt),
+					isNull(memories.embeddingJson),
+				),
+			);
+		return Number(row?.value ?? 0);
+	}
+
+	#recordEmbeddingError(reason: string): void {
+		this.#embeddingFailures += 1;
+		this.#lastEmbeddingError = reason;
+		this.#lastEmbeddingErrorAt = nowIso(this.#now());
+	}
+
+	/** Re-run backfill immediately, e.g. after the embedding model/provider changes. */
+	async triggerEmbeddingBackfill(): Promise<MemoryEmbedPendingResult> {
+		this.#embeddingFailures = 0;
+		await this.scheduleEmbeddingBackfill(0);
+		return this.embedPending();
 	}
 
 	/** Coalesced, delayed `memory.embed` task; safe to call on every memory write. */
-	async scheduleEmbeddingBackfill(): Promise<void> {
+	async scheduleEmbeddingBackfill(delayMs = EMBED_BACKFILL_DELAY_MS): Promise<void> {
 		if (this.#embed === undefined) return;
 		try {
+			if (delayMs === 0 && this.#tasks !== undefined) {
+				const [pending] = await this.#tasks.list(
+					MEMORY_PLUGIN_ID,
+					{ kind: "memory.embed", limit: 1, status: "pending" },
+					MEMORY_TASK_PERMISSIONS,
+				);
+				if (pending !== undefined) {
+					await this.#tasks.update(
+						MEMORY_PLUGIN_ID,
+						pending.id,
+						{ nextRunAtMs: this.#now().getTime() },
+						MEMORY_TASK_PERMISSIONS,
+					);
+				}
+			}
 			await this.#createTask({
 				dedupeKey: "embed-backfill",
 				kind: "memory.embed",
-				nextRunAtMs: this.#now().getTime() + EMBED_BACKFILL_DELAY_MS,
+				nextRunAtMs: this.#now().getTime() + Math.max(0, delayMs),
 				payload: {},
 			});
 		} catch (error) {

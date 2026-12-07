@@ -6,12 +6,14 @@ import {
 	memoryConsolidationOutputSchema,
 	warmStatePayloadSchema,
 	WARM_STATE_SCHEMA_VERSION,
+	type ConsolidationMemoryOperation,
 	type MemoryConsolidationOutput,
 	type MemoryConsolidationPolicy,
 	type WarmStateCommitment,
 	type WarmStatePayload,
 	type WarmStatePersonCard,
 } from "@tsukaima/contracts";
+import { isValidTimeZone, localParts } from "./schedule-time.ts";
 
 /**
  * Pure helpers of the background semantic memory consolidation pipeline. `MemoryService` owns
@@ -19,9 +21,42 @@ import {
  * without a database or model.
  */
 
-export const MEMORY_CONSOLIDATION_PROMPT_VERSION = "memory-consolidate-v2";
+export const MEMORY_CONSOLIDATION_PROMPT_VERSION = "memory-consolidate-v3";
 /** Evidence key that carries the structured {@link WarmStatePayload} on a `summary` memory. */
 export const WARM_STATE_EVIDENCE_KEY = "state";
+
+/** Join key that resolves a person-card key/name/alias to its canonical `users.id`. */
+export type CanonicalPersonKeyResolver = (
+	key: string,
+	card: Pick<WarmStatePersonCard, "name">,
+) => string | undefined;
+
+/** Bounded existing-memory row rendered into the consolidation prompt for conflict targets. */
+export interface ConsolidationPromptMemory {
+	readonly dedupeKey: string | null;
+	readonly id: string;
+	readonly kind: string;
+	readonly scope: string;
+	readonly subjectUserId: string | null;
+	readonly summary: string;
+}
+
+const padTwoDigits = (value: number) => String(value).padStart(2, "0");
+
+/** A model-only person key such as `name:Alice` is never a canonical identity anchor. */
+export function isNamePseudoKey(key: string): boolean {
+	return key.trim().toLowerCase().startsWith("name:");
+}
+
+/** Localize one ISO instant for prompt display without changing the stored UTC timestamp. */
+export function formatZonedTimestamp(iso: string, timeZone?: string): string {
+	const timestamp = Date.parse(iso);
+	if (!Number.isFinite(timestamp)) return iso;
+	if (timeZone === undefined || !isValidTimeZone(timeZone))
+		return new Date(timestamp).toISOString();
+	const parts = localParts(timestamp, timeZone);
+	return `${String(parts.year).padStart(4, "0")}-${padTwoDigits(parts.month)}-${padTwoDigits(parts.day)} ${padTwoDigits(parts.hour)}:${padTwoDigits(parts.minute)} (${timeZone})`;
+}
 
 const META_PERSONA_OR_BANTER_NOISE_PATTERNS: readonly RegExp[] = [
 	// Meta output/formatting rules directed at how every bot reply or sticker must behave.
@@ -200,6 +235,26 @@ function normalizeMemoryKind(
 	return MEMORY_KIND_SYNONYMS[normalized] ?? "fact";
 }
 
+function normalizeMemoryOperation(raw: unknown): ConsolidationMemoryOperation {
+	if (typeof raw !== "string") return "ADD";
+	const normalized = raw.trim().toUpperCase();
+	if (
+		normalized === "UPDATE" ||
+		normalized === "RESOLVE" ||
+		normalized === "DELETE" ||
+		normalized === "ADD"
+	) {
+		return normalized;
+	}
+	// Common model spellings for the same Mem0-style intent.
+	if (normalized === "REMOVE" || normalized === "FORGET") return "DELETE";
+	if (normalized === "REPLACE" || normalized === "EDIT") return "UPDATE";
+	if (normalized === "COMPLETE" || normalized === "DONE" || normalized === "CLOSE") {
+		return "RESOLVE";
+	}
+	return "ADD";
+}
+
 function normalizeCleanString(val: unknown, maxChars: number): string {
 	if (typeof val === "string") return val.trim().slice(0, maxChars);
 	return "";
@@ -262,7 +317,7 @@ export function parseConsolidationOutputDetailed(text: string): ParseConsolidati
 		.map((item) => {
 			const key = typeof item.key === "string" ? item.key.trim().slice(0, 200) : "";
 			const name = typeof item.name === "string" ? item.name.trim().slice(0, 120) : "";
-			if (key.length === 0 || name.length === 0) return undefined;
+			if (key.length === 0 || name.length === 0 || isNamePseudoKey(key)) return undefined;
 			const aliases = normalizeCleanStringList(item.aliases, 8, 120);
 			const notes = normalizeCleanStringList(item.notes, 8, 240);
 			const lastSeenAt = normalizeOptionalCleanString(item.lastSeenAt, 100);
@@ -351,6 +406,9 @@ export function parseConsolidationOutputDetailed(text: string): ParseConsolidati
 			const content = normalizeOptionalCleanString(item.content, 1_000);
 			const subject = normalizeOptionalCleanString(item.subject, 200);
 			const expiresAt = normalizeOptionalCleanString(item.expiresAt, 100);
+			const operation = normalizeMemoryOperation(item.operation);
+			const targetMemoryId = normalizeOptionalCleanString(item.targetMemoryId, 200);
+			const targetKey = normalizeOptionalCleanString(item.targetKey, 400);
 			const confidence =
 				typeof item.confidence === "number" && Number.isFinite(item.confidence)
 					? clamp(item.confidence, 0, 1)
@@ -363,10 +421,13 @@ export function parseConsolidationOutputDetailed(text: string): ParseConsolidati
 				confidence,
 				importance,
 				kind,
+				operation,
 				summary,
 				...(content === undefined ? {} : { content }),
 				...(expiresAt === undefined ? {} : { expiresAt }),
 				...(subject === undefined ? {} : { subject }),
+				...(targetKey === undefined ? {} : { targetKey }),
+				...(targetMemoryId === undefined ? {} : { targetMemoryId }),
 			};
 			const validated = consolidationMemoryCandidateSchema.safeParse(candidate);
 			return validated.success ? validated.data : undefined;
@@ -418,6 +479,7 @@ function personKey(value: string): string {
  * commitments, and carrying forward person cards the model forgot to repeat.
  */
 export function mergeWarmState(input: {
+	readonly canonicalizePersonKey?: CanonicalPersonKeyResolver;
 	readonly previous: WarmStatePayload | undefined;
 	readonly next: MemoryConsolidationOutput["state"];
 	readonly nowIso: string;
@@ -425,16 +487,29 @@ export function mergeWarmState(input: {
 }): WarmStatePayload {
 	const previous = input.previous ?? emptyWarmState;
 	const people = new Map<string, WarmStatePersonCard>();
-	for (const card of previous.people) people.set(personKey(card.key), card);
+	const canonicalCard = (card: WarmStatePersonCard): WarmStatePersonCard | undefined => {
+		if (isNamePseudoKey(card.key)) return undefined;
+		const canonical =
+			input.canonicalizePersonKey === undefined
+				? card.key.trim()
+				: input.canonicalizePersonKey(card.key, card);
+		if (canonical === undefined || canonical.length === 0) return undefined;
+		return { ...card, key: canonical };
+	};
+	for (const card of previous.people) {
+		const canonical = canonicalCard(card);
+		if (canonical !== undefined) people.set(personKey(canonical.key), canonical);
+	}
 	for (const card of input.next.people) {
-		if (card.key.startsWith("name:")) continue;
-		const key = personKey(card.key);
+		const canonical = canonicalCard(card);
+		if (canonical === undefined) continue;
+		const key = personKey(canonical.key);
 		const prior = people.get(key);
 		people.set(key, {
-			...card,
-			aliases: uniq([...(prior?.aliases ?? []), ...card.aliases]).slice(0, 8),
-			notes: card.notes.slice(0, 8),
-			...(card.lastSeenAt === undefined && prior?.lastSeenAt !== undefined
+			...canonical,
+			aliases: uniq([...(prior?.aliases ?? []), ...canonical.aliases]).slice(0, 8),
+			notes: canonical.notes.slice(0, 8),
+			...(canonical.lastSeenAt === undefined && prior?.lastSeenAt !== undefined
 				? { lastSeenAt: prior.lastSeenAt }
 				: {}),
 		});
@@ -442,7 +517,11 @@ export function mergeWarmState(input: {
 	const now = Date.parse(input.nowIso);
 	const commitments = new Map<string, WarmStateCommitment>();
 	for (const item of [...previous.commitments, ...input.next.commitments]) {
-		commitments.set(item.key, item);
+		const owner =
+			item.owner === undefined || item.owner === "self" || input.canonicalizePersonKey === undefined
+				? item.owner
+				: input.canonicalizePersonKey(item.owner, { name: item.owner });
+		commitments.set(item.key, { ...item, ...(owner === undefined ? {} : { owner }) });
 	}
 	const openCommitments = [...commitments.values()].filter((item) => {
 		if (item.status !== "open") return false;
@@ -479,27 +558,42 @@ export function mergeWarmState(input: {
  * guess topics, decisions, or todos from keywords; it only refreshes who was present.
  */
 export function deterministicWarmState(input: {
+	readonly canonicalizePersonKey?: CanonicalPersonKeyResolver;
 	readonly delta: readonly ConsolidationMessage[];
 	readonly previous: WarmStatePayload | undefined;
 	readonly policy: Pick<MemoryConsolidationPolicy, "maxPersonCards">;
 }): WarmStatePayload {
 	const previous = input.previous ?? emptyWarmState;
-	const people = new Map(previous.people.map((card) => [personKey(card.key), card]));
+	const people = new Map<string, WarmStatePersonCard>();
+	for (const card of previous.people) {
+		if (isNamePseudoKey(card.key)) continue;
+		const canonical =
+			input.canonicalizePersonKey === undefined
+				? card.key.trim()
+				: input.canonicalizePersonKey(card.key, card);
+		if (canonical === undefined || canonical.length === 0) continue;
+		people.set(personKey(canonical), { ...card, key: canonical });
+	}
 	for (const message of input.delta) {
 		if (message.direction !== "inbound") continue;
 		const name = message.senderDisplayName?.trim();
 		const key = message.senderUserId?.trim() || message.senderExternalId?.trim() || undefined;
 		if (key === undefined || key.length === 0) continue;
 		const displayName = name && name.length > 0 ? name : key;
-		const prior = people.get(personKey(key));
-		people.set(personKey(key), {
+		const canonical =
+			input.canonicalizePersonKey === undefined
+				? key.trim()
+				: input.canonicalizePersonKey(key, { name: displayName });
+		if (canonical === undefined || canonical.length === 0 || isNamePseudoKey(canonical)) continue;
+		const prior = people.get(personKey(canonical));
+		people.set(personKey(canonical), {
 			aliases: uniq([
 				...(prior?.aliases ?? []),
 				...(prior?.name === displayName ? [] : [displayName]),
 			])
 				.filter((alias) => alias !== displayName)
 				.slice(0, 8),
-			key,
+			key: canonical,
 			lastSeenAt: message.occurredAt,
 			name: displayName,
 			notes: prior?.notes ?? [],
@@ -517,13 +611,16 @@ export function deterministicWarmState(input: {
  * contract is appended by the host so prompt edits cannot break parsing.
  */
 export function renderConsolidationPrompt(input: {
+	readonly existingMemories?: readonly ConsolidationPromptMemory[] | undefined;
 	readonly chatKind: string;
 	readonly delta: readonly ConsolidationMessage[];
 	readonly instructions: string;
 	readonly nowIso: string;
+	readonly openTodos?: readonly ConsolidationPromptMemory[] | undefined;
 	readonly personaName?: string | undefined;
 	readonly previous: WarmStatePayload | undefined;
 	readonly policy: Pick<MemoryConsolidationPolicy, "maxPersonCards" | "summaryMaxChars">;
+	readonly timeZone?: string | undefined;
 }): string {
 	const selfLabel = input.personaName?.trim() || "(assistant)";
 	const transcript = input.delta
@@ -534,9 +631,13 @@ export function renderConsolidationPrompt(input: {
 				message.direction === "outbound"
 					? selfLabel
 					: `${message.senderDisplayName?.trim() || "Unknown"}${id === null ? "" : ` <${id}>`}`;
-			return `[${message.occurredAt}] ${speaker}: ${clip(message.text, 500)}`;
+			return `[${formatZonedTimestamp(message.occurredAt, input.timeZone)}] ${speaker}: ${clip(message.text, 500)}`;
 		})
 		.join("\n");
+	const renderMemoryRef = (memory: ConsolidationPromptMemory): string =>
+		`- [id:${memory.id}] [${memory.scope}/${memory.kind}]${memory.dedupeKey === null ? "" : ` [key:${memory.dedupeKey}]`}${memory.subjectUserId === null ? "" : ` [subject:${memory.subjectUserId}]`} ${clip(memory.summary, 300)}`;
+	const existingMemories = (input.existingMemories ?? []).map(renderMemoryRef).join("\n");
+	const openTodos = (input.openTodos ?? []).map(renderMemoryRef).join("\n");
 	// The schema version is host bookkeeping; `undefined` drops it from the serialized state.
 	const previousState = { ...(input.previous ?? emptyWarmState), version: undefined };
 	return [
@@ -545,15 +646,23 @@ export function renderConsolidationPrompt(input: {
 		"Output contract:",
 		'Return ONLY one JSON object: {"state": {...}, "memories": [...]}.',
 		`- state is the COMPLETE merged state (not a diff) with: summary (<= ${input.policy.summaryMaxChars} chars), topics (<= 6 short strings), people (<= ${input.policy.maxPersonCards} cards: key, name, aliases, notes, lastSeenAt), atmosphere, glossary (term, meaning), commitments (key, text, owner, status open|done|cancelled, expiresAt ISO), answers (key, question, answer, answeredAt).`,
-		"- Person card keys: use the unique <id> shown after a speaker name (e.g. user_xxx or platform id). Never use a display name or nickname as a key; never use name:<display name>. If no <id> is present, do not create a person card. Never invent keys.",
-		"- memories: only new durable facts worth remembering beyond this chat window: kind (fact|preference|person|relationship|event|todo|glossary|style), summary, optional content, optional subject (unique <id> of the person, NEVER a nickname or display name), confidence 0..1, importance 0..1, optional expiresAt.",
+		"- Person card keys: use the unique canonical <id> shown after a speaker name (the users.id value, or a platform id the host can resolve to it). Never use a display name or nickname as a key; never use name:<display name>. If no <id> is present, do not create a person card. Never invent keys.",
+		"- memories: durable facts worth remembering beyond this chat window: kind (fact|preference|person|relationship|event|todo|glossary|style), summary, optional content, optional subject (unique <id> of the person, NEVER a nickname or display name), confidence 0..1, importance 0..1, optional expiresAt.",
+		'- Conflict resolution: set operation to ADD for a genuinely new memory, UPDATE (with targetMemoryId or targetKey from the lists below) to rewrite an existing memory in place when it is a duplicate or a newer version of the same fact/preference, RESOLVE (target a todo) when a todo was completed or cancelled (state "completed" or "cancelled" in content/summary), and DELETE when the user explicitly asks to forget/remove an existing memory.',
+		"- For UPDATE/RESOLVE/DELETE, copy targetMemoryId or targetKey exactly from the existing lists below; never invent ids. If no target is listed, use ADD. Low-confidence ambiguous conflicts are held for review.",
 		`- Never rewrite or record the bot's (${selfLabel}) own persona, identity, aliases, reply-style/punctuation/sticker-frequency promises, brief teasing/banter, or playful fictional boasts as facts, glossary, or open commitments.`,
 		"- Return an empty memories array when nothing durable was said.",
 		"",
-		`Chat kind: ${input.chatKind}. Current time: ${input.nowIso}.`,
+		`Chat kind: ${input.chatKind}. Current time: ${formatZonedTimestamp(input.nowIso, input.timeZone)}.`,
 		"<previous-state>",
 		JSON.stringify(previousState),
 		"</previous-state>",
+		"<existing-memories>",
+		existingMemories,
+		"</existing-memories>",
+		"<open-todos>",
+		openTodos,
+		"</open-todos>",
 		"<new-messages>",
 		transcript,
 		"</new-messages>",
