@@ -5,6 +5,10 @@ import { boundedReplyDelayMs, splitOnNewlines } from "./output-pacing.ts";
 export const REPETITION_REWRITE_PROMPT =
 	"Your previous draft repeated overused catchphrases or verbal ticks. Rewrite it once naturally in character without those phrases and without explaining the rewrite.";
 
+/** Prompt for a bounded single-retry rewrite when the reply shape is stuck in a template. */
+export const RHYTHM_REWRITE_PROMPT =
+	"Your previous draft fell into a rigid line template (the same short opening, closing, or line count as recent replies). Rewrite it once naturally in character and vary the shape to fit the moment. Keep every fact and content point; never delete content lines just to change the number of lines, and do not explain the rewrite.";
+
 export interface OverusedPhrase {
 	readonly count: number;
 	readonly phrase: string;
@@ -170,10 +174,12 @@ export interface RhythmReport {
 	readonly nudgeText?: string;
 	readonly pattern: readonly number[];
 	readonly rigid: boolean;
+	/** Structural signal behind a rigid verdict; present only when `rigid` is true. */
+	readonly shape?: "fixed-lines" | "repeated-opener" | "repeated-closer";
 }
 
 export interface DetectRigidRhythmOptions {
-	/** Consecutive identical bubble-count replies needed before nudging. Defaults to 4. */
+	/** Replies inspected for a trailing template run; at most the latest 3 are required. Defaults to 4. */
 	readonly window?: number;
 }
 
@@ -182,9 +188,51 @@ export function countReplyBubbles(text: string): number {
 	return splitOnNewlines(text).length;
 }
 
+/** Extract a short structural opener or closer signature from one reply. */
+function rhythmSignature(text: string, edge: "opener" | "closer"): string | undefined {
+	const units = splitOnNewlines(text);
+	const unit = edge === "opener" ? units[0] : units.at(-1);
+	if (unit === undefined || unit.includes("\n")) return undefined;
+	const value = unit.replace(EDGE_TRIM, "").replace(/\s+/gu, " ").trim();
+	if (value.length < 2) return undefined;
+	if (CJK_CHAR.test(value)) {
+		const match =
+			edge === "opener"
+				? /^[\p{Script=Han}]{2,4}/u.exec(value)
+				: /[\p{Script=Han}]{2,4}$/u.exec(value);
+		return match?.[0]?.toLocaleLowerCase();
+	}
+	const words = value
+		.toLocaleLowerCase()
+		.split(/\s+/u)
+		.filter((word) => word.length > 0);
+	if (words.length >= 2) {
+		return (edge === "opener" ? words.slice(0, 2) : words.slice(-2)).join(" ");
+	}
+	const only = words[0];
+	return only !== undefined && only.length >= 4 ? only : undefined;
+}
+
+function trailingEqualRun<T>(values: readonly (T | undefined)[]):
+	| {
+			readonly length: number;
+			readonly value: T;
+	  }
+	| undefined {
+	const last = values.at(-1);
+	if (last === undefined) return undefined;
+	let length = 1;
+	for (let index = values.length - 2; index >= 0; index -= 1) {
+		if (values[index] !== last) break;
+		length += 1;
+	}
+	return { length, value: last };
+}
+
 /**
  * Track recent reply bubble counts and emit a light variety nudge when consecutive replies fall
- * into a mechanically identical pattern (e.g. `[3, 3, 3, 3]`).
+ * into a mechanically identical pattern (e.g. `[2, 2, 2]`), or when the latest replies reuse the
+ * same opener/closer. The check looks at the trailing run so one varied reply already clears it.
  */
 export function detectRigidRhythm(
 	recentBotReplies: readonly string[],
@@ -192,19 +240,40 @@ export function detectRigidRhythm(
 ): RhythmReport {
 	const window = Math.max(2, options.window ?? 4);
 	const slice = recentBotReplies.slice(-window);
-	const pattern = slice.map(countReplyBubbles).filter((count) => count > 0);
-	if (pattern.length < window) {
+	const counts = slice.map(countReplyBubbles);
+	const pattern = counts.filter((count) => count > 0);
+	const minimumRun = Math.min(window, 3);
+	if (pattern.length < minimumRun) {
 		return { pattern, rigid: false };
 	}
-	const first = pattern[0];
-	const identical = first !== undefined && first > 1 && pattern.every((count) => count === first);
-	if (!identical) {
+
+	const lineRun = trailingEqualRun(counts);
+	if (lineRun !== undefined && lineRun.value > 1 && lineRun.length >= minimumRun) {
+		return {
+			nudgeText: `Rhythm note: your last ${lineRun.length} replies all used ${lineRun.value} messages; vary the line count naturally between a single line, multiple lines, or a short reaction instead of keeping a fixed format.`,
+			pattern,
+			rigid: true,
+			shape: "fixed-lines",
+		};
+	}
+
+	const openerRun = trailingEqualRun(slice.map((reply) => rhythmSignature(reply, "opener")));
+	const closerRun = trailingEqualRun(slice.map((reply) => rhythmSignature(reply, "closer")));
+	const repeatedEdge =
+		openerRun !== undefined && openerRun.length >= minimumRun
+			? ({ edge: "opener", run: openerRun } as const)
+			: closerRun !== undefined && closerRun.length >= minimumRun
+				? ({ edge: "closer", run: closerRun } as const)
+				: undefined;
+	if (repeatedEdge === undefined) {
 		return { pattern, rigid: false };
 	}
+	const edgeText = repeatedEdge.edge === "opener" ? "start" : "end";
 	return {
-		nudgeText: `Rhythm note: your last ${window} replies all used ${first} messages; try replying in a single concise message or varying the line count when it fits.`,
+		nudgeText: `Rhythm note: your last ${repeatedEdge.run.length} replies all ${edgeText} the same way; vary your ${repeatedEdge.edge} and overall format naturally instead of following a template.`,
 		pattern,
 		rigid: true,
+		shape: repeatedEdge.edge === "opener" ? "repeated-opener" : "repeated-closer",
 	};
 }
 

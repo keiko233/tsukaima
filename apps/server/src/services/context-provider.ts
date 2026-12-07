@@ -67,7 +67,7 @@ const QA_SNIPPET_LIMIT = 200;
 const PERSONA_TRUNCATION_NOTE = "[persona truncated to fit the context budget]";
 const MEMORY_TRUNCATION_NOTE = "[memories truncated to fit the context budget]";
 const WARM_HEADER = "Conversation state:";
-const ADMIN_TOOL_NAMES = [
+const ADMIN_BASE_TOOL_NAMES = [
 	"admin_exec",
 	"admin_file_read",
 	"admin_file_write",
@@ -84,20 +84,31 @@ const ADMIN_TOOL_NAMES = [
 	"mcp_start_oauth",
 	"mcp_complete_oauth",
 	"mcp_clear_oauth",
-	"workspace_spawn",
-	"prompt_list",
-	"prompt_update",
-	"persona_prompt_update",
 ] as const;
-const ADMIN_CAPABILITIES_TEXT = [
-	"Background capability note (keep silent unless technical or admin help is actually requested): the current speaker is an authenticated administrator, so deferred administrator tools are available if needed:",
-	ADMIN_TOOL_NAMES.map((name) => `- ${name}`).join("\n"),
-	`- Settings & config: ${ADMIN_SETTINGS_TOOL_NAMES.join(", ")}`,
-	`- Tool compression: ${TOOL_COMPRESSION_ADMIN_TOOL_NAMES.join(", ")}`,
-	`- Data hygiene: ${DATA_HYGIENE_ADMIN_TOOL_NAMES.join(", ")}`,
-	"Store downloaded Agent Skills under <TSUKAIMA_DATA_DIR>/skills/<name>/ (or via skill_install) and local stdio MCP servers, virtualenvs, or binaries under <TSUKAIMA_DATA_DIR>/mcp/<name>/ or <TSUKAIMA_DATA_DIR>/mcp/bin/ (the default directory for admin_exec and admin_file_*; mcp/bin/ is on PATH). In container deployments you run unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into mcp/bin/. Never write or clone runtime files into the repository checkout (such as ops/), because it breaks git-based upgrades and is lost on image rebuilds.",
-	"When the administrator just greets you or chats casually, reply casually in character and never bring up admin tools or wait for a work ticket. Only load a tool with tool_search when the conversation asks for it, and confirm destructive intent before running commands, writing files, installing skills or MCP servers, or spawning workspaces.",
-].join("\n");
+const ADMIN_PROMPT_TOOL_NAMES = ["prompt_list", "prompt_update", "persona_prompt_update"] as const;
+
+function buildAdminCapabilitiesText(options: {
+	readonly allowPromptTools: boolean;
+	readonly allowWorkspaceSpawn: boolean;
+}): string {
+	const toolNames: string[] = [
+		...ADMIN_BASE_TOOL_NAMES,
+		...(options.allowWorkspaceSpawn ? ["workspace_spawn"] : []),
+		...(options.allowPromptTools ? ADMIN_PROMPT_TOOL_NAMES : []),
+	];
+	const confirmTargets = options.allowWorkspaceSpawn
+		? "running commands, writing files, installing skills or MCP servers, or spawning workspaces"
+		: "running commands, writing files, or installing skills or MCP servers";
+	return [
+		"Background capability note (keep silent unless technical or admin help is actually requested): the current speaker is an authenticated administrator, so deferred administrator tools are available if needed:",
+		toolNames.map((name) => `- ${name}`).join("\n"),
+		`- Settings & config: ${ADMIN_SETTINGS_TOOL_NAMES.join(", ")}`,
+		`- Tool compression: ${TOOL_COMPRESSION_ADMIN_TOOL_NAMES.join(", ")}`,
+		`- Data hygiene: ${DATA_HYGIENE_ADMIN_TOOL_NAMES.join(", ")}`,
+		"Store downloaded Agent Skills under <TSUKAIMA_DATA_DIR>/skills/<name>/ (or via skill_install) and local stdio MCP servers, virtualenvs, or binaries under <TSUKAIMA_DATA_DIR>/mcp/<name>/ or <TSUKAIMA_DATA_DIR>/mcp/bin/ (the default directory for admin_exec and admin_file_*; mcp/bin/ is on PATH). In container deployments you run unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into mcp/bin/. Never write or clone runtime files into the repository checkout (such as ops/), because it breaks git-based upgrades and is lost on image rebuilds.",
+		`When the administrator just greets you or chats casually, reply casually in character and never bring up admin tools or wait for a work ticket. Only load a tool with tool_search when the conversation asks for it, and confirm destructive intent before ${confirmTargets}.`,
+	].join("\n");
+}
 
 function isWarmStateRow(memory: {
 	readonly dedupeKey: string | null;
@@ -137,7 +148,7 @@ const STICKER_CAPTION_MAX_CHARS = 32;
 const STICKER_PROMPT_MAX_CHARS = 1_000;
 /** Ephemeral nudge for when a chat turn may speak mid-turn instead of waiting silently. */
 const LIVE_REPLY_GUIDE =
-	"Keep IM replies concise and natural: no walls of text, redundant recaps, or filler. While working, you may send one short natural line before a slow or external tool call. Stay silent for background memory, sticker lookup, and todo tools. If you already sent status updates or results mid-turn with a channel send tool such as onebot-napcat.send, do not repeat or summarize them in the final reply: output TSUKAIMA_LURK when everything has been communicated, or add at most one brief closing line only when it contains genuinely new information.";
+	"Live reply mechanics: while working, you may send one short natural line before a slow or external tool call. Stay silent for background memory, sticker lookup, and todo tools. If a channel send tool such as onebot-napcat.send already posted your status or result, don't repeat or summarize it in the final reply—stay silent with TSUKAIMA_LURK when everything has been communicated, or add at most one brief closing line only when it contains genuinely new information.";
 
 /** One host-model completion for chat compaction, on the conversation's own model. */
 export interface ContextCompletionRequest {
@@ -200,6 +211,23 @@ export interface DrizzleContextProviderOptions {
 	readonly mediaGenerationHints?: () => Promise<string | undefined>;
 	/** Optional bounded summary of ACP/workspace-capable providers and models for delegation. */
 	readonly workspaceModelHints?: () => Promise<string | undefined>;
+	/** Optional sticker plugin/prompt toggle state for static system policy injection. */
+	readonly stickerPolicy?: () => Promise<StickerPolicyState | undefined>;
+	/** Optional runtime plugin/capability toggles for static policy and admin tool guidance. */
+	readonly capabilitySwitches?: () => Promise<ChatCapabilitySwitches | undefined>;
+}
+
+export interface StickerPolicyState {
+	readonly enabled: boolean;
+	readonly hasStickers?: boolean;
+	readonly prompt?: string;
+	readonly promptEnabled: boolean;
+}
+
+export interface ChatCapabilitySwitches {
+	readonly chatHistoryEnabled?: boolean;
+	readonly memoryEnabled?: boolean;
+	readonly promptAgentAccess?: boolean;
 }
 
 export interface StickerHintsPayload {
@@ -279,6 +307,7 @@ export interface ContextInspectionDetails {
 
 export class DrizzleContextProvider implements ContextPromptProvider {
 	readonly refreshTurnContext = true;
+	readonly #capabilitySwitches: DrizzleContextProviderOptions["capabilitySwitches"];
 	readonly #completeText: DrizzleContextProviderOptions["completeText"];
 	readonly #database: () => TsukaimaDatabase | undefined;
 	readonly #logger: Logger;
@@ -295,11 +324,13 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 	readonly #resolveAdminCaller: DrizzleContextProviderOptions["resolveAdminCaller"];
 	readonly #stickerCaptions: DrizzleContextProviderOptions["stickerCaptions"];
 	readonly #stickerHints: DrizzleContextProviderOptions["stickerHints"];
+	readonly #stickerPolicy: DrizzleContextProviderOptions["stickerPolicy"];
 	readonly #timeZone: string | undefined;
 	readonly #turnBudget: number;
 	readonly #workspaceModelHints: DrizzleContextProviderOptions["workspaceModelHints"];
 
 	constructor(options: DrizzleContextProviderOptions) {
+		this.#capabilitySwitches = options.capabilitySwitches;
 		this.#renderSystem = options.renderSystem;
 		this.#skillCatalog = options.skillCatalog;
 		this.#resolveAdminCaller = options.resolveAdminCaller;
@@ -308,6 +339,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		this.#renderPrompt = options.renderPrompt;
 		this.#stickerCaptions = options.stickerCaptions;
 		this.#stickerHints = options.stickerHints;
+		this.#stickerPolicy = options.stickerPolicy;
 		this.#completeText = options.completeText;
 		this.#database = options.database;
 		this.#logger = options.logger.child("tsukaima::server::context");
@@ -373,10 +405,11 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 	}
 
 	/**
-	 * Static, model-actionable chat behavior rules. Transport settings (pacing, cooldowns,
-	 * markdown stripping, access modes, wake keywords) are enforced by the runtime and never
-	 * shown to the model. The text depends only on persona and chat kind, so it stays
-	 * byte-stable across turns. Workspace sessions get their rules from the coding prompt.
+	 * Static, model-actionable chat behavior and capability rules. Transport settings (pacing,
+	 * cooldowns, markdown stripping, access modes, wake keywords) are enforced by the runtime and
+	 * never shown to the model. The text depends only on persona, chat kind, and runtime/policy
+	 * capability switches, so it stays byte-stable across ordinary turns and updates immediately
+	 * when a switch changes. Workspace sessions get their rules from the coding prompt.
 	 */
 	async renderPolicy(durableConversationId: string): Promise<string | undefined> {
 		try {
@@ -384,9 +417,25 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			if (database === undefined) return undefined;
 			const session = await this.#resolveSession(database, durableConversationId);
 			if (session === undefined || session.chatKind === "workspace") return undefined;
-			const [policy, personaProfile] = await Promise.all([
+			const [policy, personaProfile, stickerState, switches] = await Promise.all([
 				this.#policyService.effectivePolicy(session.sessionId),
 				this.#personaProfile(durableConversationId),
+				this.#stickerPolicy === undefined
+					? Promise.resolve(undefined)
+					: this.#stickerPolicy().catch((error) => {
+							this.#logger.debug("sticker policy state unavailable", {
+								error: errorMessage(error),
+							});
+							return undefined;
+						}),
+				this.#capabilitySwitches === undefined
+					? Promise.resolve(undefined)
+					: this.#capabilitySwitches().catch((error) => {
+							this.#logger.debug("capability switches unavailable", {
+								error: errorMessage(error),
+							});
+							return undefined;
+						}),
 			]);
 			const persona = personaProfile?.persona;
 			const includeRuntimeContext =
@@ -413,12 +462,74 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 						"- You can adjust your own chat rhythm and quietness for this conversation with chat_settings_adjust or leave context notes for upcoming turns with chat_context_note when helpful, without mentioning these tools in chat.",
 					);
 				}
+			} else if (session.chatKind === "webui") {
+				lines.push("- This is the WebUI administrator console chat.");
 			}
-			lines.push("- Every line break in your reply is sent as a separate chat message.");
-			if (policy.memoryEnabled) {
+			lines.push(
+				"- Each line break in your reply is sent as a separate chat message, so use one only when it adds a real conversational pause. Vary the rhythm naturally: a single line, a couple of short lines, or just a brief reaction are all fine—don't default to a fixed two-line reply.",
+			);
+			const memoryEnabled = policy.memoryEnabled && switches?.memoryEnabled !== false;
+			if (memoryEnabled) {
 				lines.push(
 					"- Proactively use memory tools without mentioning them: save durable facts, preferences, people, glossary/memes, and commitments; recall when needed; update or forget records with [id:...]. Never mention memory tools or internals in chat.",
 				);
+			} else {
+				lines.push(
+					"- Memory tools are disabled for this chat; do not call memory_save, memory_recall, memory_update, or memory_forget.",
+				);
+			}
+			if (switches?.chatHistoryEnabled === true) {
+				lines.push(
+					"- Chat history lookup is enabled (history_sessions, history_search, history_read): use it silently when you need to recall or verify specific past messages in this or another accessible chat.",
+				);
+			} else if (switches?.chatHistoryEnabled === false) {
+				lines.push(
+					"- Chat history lookup is disabled; do not call history_sessions, history_search, or history_read.",
+				);
+			}
+			if (session.chatKind === "webui") {
+				lines.push(
+					"- Workspace spawning is enabled (workspace_spawn, workspace_status, workspace_send): when asked to inspect the repository, fix a bug, add a feature, run tests, or modify Tsukaima, spawn a governed workspace with workspace_spawn instead of guessing or claiming you lack repository access. Never claim code changes are complete before the workspace finishes.",
+				);
+			} else if (policy.workspaceDelegationEnabled === true) {
+				lines.push(
+					"- Workspace spawning is enabled for authenticated administrators in this chat (workspace_spawn, workspace_status, workspace_send): when a verified administrator asks for repository inspection, bug fixes, code changes, or self-modification, proactively delegate with workspace_spawn instead of claiming you lack repository access (confirm destructive or ambiguous intent first, and never claim changes are done before the workspace finishes). Never expose or run workspace delegation for non-administrators.",
+				);
+			} else {
+				lines.push(
+					"- Workspace spawning (workspace_spawn) is disabled in this chat; do not attempt to spawn repository workspaces or claim you can inspect or edit the codebase from here.",
+				);
+			}
+			if (policy.sandboxWorkspaceEnabled === true) {
+				lines.push(
+					"- Isolated sandbox execution is enabled (sandbox_spawn, sandbox_status, sandbox_send): use sandbox_spawn when someone needs script or command execution, data processing, or file generation from attachments (inputs/ -> output/). For ordinary image or video generation, prefer generate_image or generate_video when available instead of spawning a sandbox.",
+				);
+			} else {
+				lines.push(
+					"- Isolated sandbox execution (sandbox_spawn) is disabled in this chat; do not offer or attempt sandbox command, script, or file-processing runs.",
+				);
+			}
+			if (stickerState !== undefined) {
+				if (!stickerState.enabled) {
+					lines.push(
+						"- Stickers are disabled; never call sticker tools or write [sticker: ...] or [表情: ...] markers in your reply.",
+					);
+				} else if (!stickerState.promptEnabled) {
+					lines.push(
+						"- Proactive sticker suggestions are disabled; only send a sticker with sticker-meme.send when explicitly requested, and never write [sticker: ...] or [表情: ...] markers in text.",
+					);
+				} else if (stickerState.hasStickers === false) {
+					lines.push(
+						"- Sticker plugin is enabled, but no approved stickers are available in the library yet; do not attempt sticker sends or write [sticker: ...] or [表情: ...] markers in text.",
+					);
+				} else {
+					const customPrompt = stickerState.prompt?.trim();
+					const stickerRule =
+						customPrompt !== undefined && customPrompt.length > 0
+							? customPrompt.slice(0, STICKER_PROMPT_MAX_CHARS)
+							: "Stickers are enabled—use sticker-meme.send proactively when a sticker genuinely heightens a punchline, teasing, strong emotion, or an obvious standalone reaction (or browse with sticker-meme.search / sticker-meme.list_packs), and never write sticker markers in text.";
+					lines.push(`- ${stickerRule}`);
+				}
 			}
 			const rendered = lines.join("\n");
 			this.#logger.debug("rendered policy context", {
@@ -459,17 +570,19 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 
 		const clock =
 			chat && behavior.includeRuntimeContext
-				? `Local time: ${formatLocalDateTime(request.nowMs, this.#timeZoneOptions())}`
+				? `Local time: ${formatLocalDateTime(request.nowMs, {
+						...this.#timeZoneOptions(),
+						includeZone: true,
+					})}`
 				: undefined;
 		let isAdminCaller = session?.chatKind === "workspace";
 		let adminCapabilities: string | undefined;
+		let isVerifiedChatAdmin = false;
 		if (chat && this.#resolveAdminCaller !== undefined) {
 			try {
 				if (await this.#resolveAdminCaller(request.conversationId)) {
 					isAdminCaller = true;
-					if (behavior.includeRuntimeContext) {
-						adminCapabilities = ADMIN_CAPABILITIES_TEXT;
-					}
+					isVerifiedChatAdmin = true;
 				}
 			} catch (error) {
 				this.#logger.warn("admin caller check unavailable", { error: errorMessage(error) });
@@ -631,7 +744,19 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		let workspaceModels: string | undefined;
 		if (chat && session !== undefined) {
 			try {
-				const policy = await this.#policyService.effectivePolicy(session.sessionId);
+				const [policy, switches] = await Promise.all([
+					this.#policyService.effectivePolicy(session.sessionId),
+					this.#capabilitySwitches === undefined
+						? Promise.resolve(undefined)
+						: this.#capabilitySwitches().catch(() => undefined),
+				]);
+				if (isVerifiedChatAdmin && behavior.includeRuntimeContext) {
+					adminCapabilities = buildAdminCapabilitiesText({
+						allowPromptTools: switches?.promptAgentAccess !== false,
+						allowWorkspaceSpawn:
+							session.chatKind === "webui" || policy.workspaceDelegationEnabled === true,
+					});
+				}
 				if (behavior.includeRuntimeContext && this.#mediaGenerationHints !== undefined) {
 					mediaGeneration = await this.#mediaGenerationHints().catch(() => undefined);
 				}
@@ -670,11 +795,8 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 						policy.humanization.antiRepetitionWindow,
 						policy.humanization.rhythmWindow,
 					);
-					const botReplies = await this.#recentOutboundReplies(
-						database,
-						session.sessionId,
-						replyWindow,
-					);
+					const sessionIds = await this.#memoryService.chatSessionIds(session.sessionId);
+					const botReplies = await this.#recentOutboundReplies(database, sessionIds, replyWindow);
 					if (policy.humanization.antiRepetitionEnabled) {
 						const report = detectOverusedPhrases(
 							botReplies.slice(-policy.humanization.antiRepetitionWindow),
@@ -1352,7 +1474,9 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			const block = renderCrossSession(entries, {
 				formatTime: (iso) => {
 					const at = Date.parse(iso);
-					return Number.isFinite(at) ? formatLocalClock(at, this.#timeZoneOptions()) : iso;
+					return Number.isFinite(at)
+						? formatLocalDateTime(at, { ...this.#timeZoneOptions(), includeZone: false })
+						: iso;
 				},
 				maxChars: remaining,
 				speakerName: entry.name ?? "This person",
@@ -1455,15 +1579,16 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 
 	async #recentOutboundReplies(
 		database: TsukaimaDatabase,
-		sessionId: string,
+		sessionIds: readonly string[],
 		limit: number,
 	): Promise<string[]> {
+		if (sessionIds.length === 0) return [];
 		const rows = await database
 			.select({ contentText: messages.contentText })
 			.from(messages)
 			.where(
 				and(
-					eq(messages.conversationId, sessionId),
+					inArray(messages.conversationId, [...sessionIds]),
 					eq(messages.direction, "outbound"),
 					ne(messages.kind, "tool"),
 				),
@@ -1477,31 +1602,53 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 	}
 
 	/**
-	 * Check whether a newly produced assistant reply severely repeats overused catchphrases from
-	 * recent bot replies, for the optional bounded single-retry rewrite guard.
+	 * Check whether a newly produced assistant reply severely repeats overused catchphrases or
+	 * continues a rigid line/opener template from recent bot replies, for the optional bounded
+	 * single-retry rewrite guard.
 	 */
 	async checkRepetitionRewrite(
 		durableConversationId: string,
 		replyText: string,
-	): Promise<{ readonly matched: readonly string[]; readonly rewrite: boolean } | undefined> {
+	): Promise<
+		| {
+				readonly matched: readonly string[];
+				readonly reason?: "repetition" | "rhythm";
+				readonly rewrite: boolean;
+		  }
+		| undefined
+	> {
 		const database = this.#database();
 		if (database === undefined) return undefined;
 		const session = await this.#resolveSession(database, durableConversationId);
 		if (session === undefined || session.chatKind === "workspace") return undefined;
 		const policy = await this.#policyService.effectivePolicy(session.sessionId);
-		if (!policy.humanization.repetitionRewriteEnabled) return undefined;
-		const replies = await this.#recentOutboundReplies(
-			database,
-			session.sessionId,
-			policy.humanization.antiRepetitionWindow,
-		);
-		const report = detectOverusedPhrases(replies, {
-			threshold: policy.humanization.antiRepetitionThreshold,
-		});
-		// A single phrase at the threshold is worth avoiding next turn, but only severe repetition
-		// (multiple ticks or well above the threshold) justifies a bounded rewrite of the answer.
-		if (!report.severe) return { matched: [], rewrite: false };
-		return needsRepetitionRewrite(replyText, report.phrases);
+		const humanization = policy.humanization;
+		if (!humanization.repetitionRewriteEnabled && !humanization.rhythmVarietyEnabled) {
+			return undefined;
+		}
+		const sessionIds = await this.#memoryService.chatSessionIds(session.sessionId);
+		const replyWindow = Math.max(humanization.antiRepetitionWindow, humanization.rhythmWindow);
+		const replies = await this.#recentOutboundReplies(database, sessionIds, replyWindow);
+		if (humanization.repetitionRewriteEnabled) {
+			const report = detectOverusedPhrases(replies.slice(-humanization.antiRepetitionWindow), {
+				threshold: humanization.antiRepetitionThreshold,
+			});
+			// A single phrase at the threshold is worth avoiding next turn, but only severe
+			// repetition (multiple ticks or well above the threshold) justifies a rewrite.
+			if (report.severe) {
+				const check = needsRepetitionRewrite(replyText, report.phrases);
+				if (check.rewrite) return { ...check, reason: "repetition" };
+			}
+		}
+		if (humanization.rhythmVarietyEnabled || humanization.repetitionRewriteEnabled) {
+			// Include the new reply so a one-off varied shape clears the guard. The prompt keeps
+			// all content and only asks for a natural shape change, never a line collapse.
+			const rhythm = detectRigidRhythm([...replies, replyText], {
+				window: humanization.rhythmWindow,
+			});
+			if (rhythm.rigid) return { matched: [], reason: "rhythm", rewrite: true };
+		}
+		return { matched: [], rewrite: false };
 	}
 
 	/** Compact one-line persona anchor used by fast-lane busy interjections. */

@@ -183,8 +183,41 @@ describe("humanize: reply delay curve", () => {
 describe("humanize: rhythm nudge", () => {
 	test("nudges only mechanically repeated multi-bubble patterns", () => {
 		expect(detectRigidRhythm(["a\nb", "c\nd", "e\nf", "g\nh"]).rigid).toBe(true);
+		expect(detectRigidRhythm(["a\nb", "c\nd", "e\nf"]).rigid).toBe(true);
 		expect(detectRigidRhythm(["a\nb", "c", "e\nf\ng", "h"]).rigid).toBe(false);
 		expect(detectRigidRhythm(["嗯", "好啊", "知道了", "没问题"]).rigid).toBe(false);
+	});
+
+	test("detects a trailing run of three identical two-line replies in a wider window", () => {
+		const rhythm = detectRigidRhythm(["a\nb", "c\nd", "e\nf"], { window: 4 });
+		expect(rhythm.rigid).toBe(true);
+		expect(rhythm.shape).toBe("fixed-lines");
+		expect(rhythm.pattern).toEqual([2, 2, 2]);
+		expect(rhythm.nudgeText ?? "").toContain("2 messages");
+	});
+
+	test("detects repeated openers even when line counts vary", () => {
+		const rhythm = detectRigidRhythm(["说实话\n今天有点累", "说实话，明天再说吧", "说实话\n晚安"]);
+		expect(rhythm.rigid).toBe(true);
+		expect(rhythm.shape).toBe("repeated-opener");
+		expect(rhythm.nudgeText ?? "").toContain("start the same way");
+	});
+
+	test("detects repeated closers even when newer replies vary their line count", () => {
+		const rhythm = detectRigidRhythm([
+			"今天有点累啊\n真的累了\n先睡了",
+			"明天见\n先睡了",
+			"好的\n先睡了",
+		]);
+		expect(rhythm.rigid).toBe(true);
+		expect(rhythm.shape).toBe("repeated-closer");
+		expect(rhythm.nudgeText ?? "").toContain("end the same way");
+	});
+
+	test("a varied latest reply clears the trailing template run", () => {
+		const rhythm = detectRigidRhythm(["a\nb", "c\nd", "e\nf", "g"]);
+		expect(rhythm.rigid).toBe(false);
+		expect(rhythm.shape).toBeUndefined();
 	});
 });
 

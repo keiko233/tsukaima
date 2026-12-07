@@ -35,9 +35,14 @@ async function setup(
 	options: {
 		readonly audit?: (entry: AuditEntry) => Promise<void>;
 		readonly complete?: (prompt: string) => Promise<string | undefined>;
-		readonly embed?: (
-			texts: readonly string[],
-		) => Promise<{ modelId: string; vectors: readonly (readonly number[])[] } | undefined>;
+		readonly embed?: (texts: readonly string[]) => Promise<
+			| {
+					modelId: string;
+					status: "ok";
+					vectors: readonly (readonly number[])[];
+			  }
+			| undefined
+		>;
 		readonly embeddingModelId?: () => Promise<string | undefined>;
 		readonly llmEnabled?: boolean;
 		readonly logger?: Logger;
@@ -917,6 +922,7 @@ describe("memory hygiene", () => {
 		const { database, memory } = await setup({
 			embed: async (texts) => ({
 				modelId: "embed-current",
+				status: "ok",
 				vectors: texts.map(() => [1, 0]),
 			}),
 			embeddingModelId: async () => "embed-current",
@@ -947,6 +953,9 @@ describe("memory hygiene", () => {
 
 		expect(await memory.embeddingStatus()).toEqual({
 			embeddingModelId: "embed-current",
+			lastError: null,
+			lastErrorAt: null,
+			lastSuccessAt: null,
 			pendingRows: 2,
 		});
 		expect(await memory.embedPending()).toMatchObject({ embedded: 2 });
@@ -954,6 +963,9 @@ describe("memory hygiene", () => {
 		expect((await memory.get(stale.memory.id))?.embeddingModel).toBe("embed-current");
 		expect(await memory.embeddingStatus()).toEqual({
 			embeddingModelId: "embed-current",
+			lastError: null,
+			lastErrorAt: null,
+			lastSuccessAt: "2026-11-13T12:00:00.000Z",
 			pendingRows: 0,
 		});
 	});

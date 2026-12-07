@@ -149,7 +149,7 @@ import { ChatSnapshotService } from "./services/chat-snapshot.ts";
 import {
 	MEMORY_SERVICE_BINDING,
 	MemoryService,
-	type MemoryEmbeddingOutput,
+	type MemoryEmbeddingResult,
 } from "./services/memory-service.ts";
 import {
 	CHAT_HISTORY_SERVICE_BINDING,
@@ -558,6 +558,7 @@ export class TsukaimaLifecycle {
 			host: () => this.conversationHost,
 			ingestMedia: (part, channelId) => this.ingestInboundMedia(part, channelId),
 			logger: this.runtimeLog,
+			timeZone: this.config.timeZone,
 			onInboundTrigger: (conversationId) =>
 				this.replyDispatcher.cancelPendingOutput(conversationId),
 			onQuietFeedback: async ({ matched, sessionId }) => {
@@ -637,7 +638,54 @@ export class TsukaimaLifecycle {
 			},
 			database: () => this.domainDatabase,
 			logger: this.runtimeLog,
+			timeZone: this.config.timeZone,
 			policyService: this.conversationPolicy,
+			stickerPolicy: async () => {
+				if (!(await this.pluginSettings.isEnabled("sticker-meme"))) {
+					return { enabled: false, promptEnabled: false };
+				}
+				const plugin = this.pluginHost.context("sticker-meme");
+				if (plugin === undefined) {
+					return { enabled: false, promptEnabled: false };
+				}
+				const settings = await this.pluginSettings.read("sticker-meme");
+				const promptEnabled = settings.promptEnabled !== false;
+				const result = await this.pluginHost.invokeRpc("sticker-meme.hints", { limit: 1 });
+				const record =
+					typeof result === "object" && result !== null
+						? (result as {
+								readonly captions?: unknown;
+								readonly packs?: unknown;
+								readonly prompt?: unknown;
+							})
+						: {};
+				const captions = Array.isArray(record.captions) ? record.captions : [];
+				const packs = Array.isArray(record.packs) ? record.packs : [];
+				const hasStickers = packs.length > 0 || captions.length > 0;
+				const prompt =
+					typeof record.prompt === "string" && record.prompt.trim().length > 0
+						? record.prompt.trim()
+						: undefined;
+				return {
+					enabled: true,
+					hasStickers,
+					...(prompt === undefined ? {} : { prompt }),
+					promptEnabled,
+				};
+			},
+			capabilitySwitches: async () => {
+				let promptAgentAccess = false;
+				try {
+					promptAgentAccess = this.prompts.agentAccess();
+				} catch {
+					promptAgentAccess = false;
+				}
+				return {
+					chatHistoryEnabled: await this.pluginSettings.isEnabled("chat-history"),
+					memoryEnabled: await this.pluginSettings.isEnabled("memory"),
+					promptAgentAccess,
+				};
+			},
 			stickerHints: async () => {
 				if (!(await this.pluginSettings.isEnabled("sticker-meme"))) return undefined;
 				const plugin = this.pluginHost.context("sticker-meme");
@@ -649,7 +697,6 @@ export class TsukaimaLifecycle {
 				const record = result as {
 					readonly captions?: unknown;
 					readonly packs?: unknown;
-					readonly prompt?: unknown;
 				};
 				const captions = Array.isArray(record.captions)
 					? record.captions.filter((entry): entry is string => typeof entry === "string")
@@ -662,14 +709,9 @@ export class TsukaimaLifecycle {
 							return [{ itemCount: item.itemCount, name: item.name }];
 						})
 					: undefined;
-				const prompt =
-					typeof record.prompt === "string" && record.prompt.trim().length > 0
-						? record.prompt.trim()
-						: undefined;
 				return {
 					...(captions === undefined ? {} : { captions }),
 					...(packs === undefined ? {} : { packs }),
-					...(prompt === undefined ? {} : { prompt }),
 				};
 			},
 			skillCatalog: async (surface, isAdmin) => {
@@ -737,6 +779,7 @@ export class TsukaimaLifecycle {
 			logger: this.runtimeLog,
 			policyService: this.conversationPolicy,
 			tasks: this.pluginTasks,
+			timeZone: this.config.timeZone,
 		});
 		this.memory.registerTaskHandlers(this.pluginTasks);
 		this.socialProfiles = new SocialProfileService({
@@ -2553,6 +2596,7 @@ export class TsukaimaLifecycle {
 			fastLaneInterjector: (input) => this.runFastLaneInterject(input),
 			logger: this.logger.child("tsukaima::core::host"),
 			model,
+			timeZone: this.config.timeZone,
 			resolveFallbackModelRef: (ref) => this.resolveSyncAcpModelRef(ref),
 			resolveToolDescription: (tool) => this.toolCompression.resolveDescription(tool),
 			onActivityEvent: (event) => this.forwardActivityEvent(event),
@@ -3135,39 +3179,64 @@ export class TsukaimaLifecycle {
 		return text;
 	}
 
-	/** Embed through the first configured plugin provider that succeeds; silently degrades when absent. */
-	private async embedMemoryTexts(
-		texts: readonly string[],
-	): Promise<MemoryEmbeddingOutput | undefined> {
+	/**
+	 * Embed through the first configured plugin provider that succeeds. Failures are returned as
+	 * structured status so the scheduled backfill can distinguish "no provider" from a transient
+	 * provider error and retry with bounded backoff.
+	 */
+	private async embedMemoryTexts(texts: readonly string[]): Promise<MemoryEmbeddingResult> {
+		let lastReason = "no embedding provider is configured";
+		let sawError = false;
 		for (const provider of this.pluginHost.modelProviders()) {
 			const startedAt = performance.now();
 			try {
-				if ((await provider.isConfigured?.()) === false) continue;
+				if ((await provider.isConfigured?.()) === false) {
+					lastReason = `embedding provider ${provider.id} is not configured`;
+					continue;
+				}
 				const result =
 					provider.embed !== undefined
 						? await provider.embed({ texts })
 						: provider.embedding === undefined
 							? undefined
 							: await provider.embedding.embed({ texts });
-				if (result !== undefined) {
-					this.runtimeLog.debug("memory texts embedded", {
-						count: texts.length,
-						durationMs: Math.round(performance.now() - startedAt),
-						modelId: result.modelId,
-						providerId: provider.id,
-					});
-					return { modelId: result.modelId, vectors: result.vectors };
+				if (result === undefined) {
+					lastReason = `embedding provider ${provider.id} returned no result`;
+					continue;
 				}
+				if (result.vectors.length !== texts.length) {
+					sawError = true;
+					lastReason = `embedding provider ${provider.id} returned ${result.vectors.length} vectors for ${texts.length} texts`;
+					continue;
+				}
+				if (
+					result.vectors.some(
+						(vector) => vector.length === 0 || !vector.every((value) => Number.isFinite(value)),
+					)
+				) {
+					sawError = true;
+					lastReason = `embedding provider ${provider.id} returned an empty or non-finite vector`;
+					continue;
+				}
+				this.runtimeLog.debug("memory texts embedded", {
+					count: texts.length,
+					durationMs: Math.round(performance.now() - startedAt),
+					modelId: result.modelId,
+					providerId: provider.id,
+				});
+				return { modelId: result.modelId, status: "ok", vectors: result.vectors };
 			} catch (error) {
 				// Embedding is optional; try remaining providers before falling back to lexical ranking.
+				sawError = true;
+				lastReason = error instanceof Error ? error.message : String(error);
 				this.runtimeLog.debug("memory embedding provider skipped", {
 					count: texts.length,
-					error: error instanceof Error ? error.message : String(error),
+					error: lastReason,
 					providerId: provider.id,
 				});
 			}
 		}
-		return undefined;
+		return { reason: lastReason, status: sawError ? "error" : "unavailable" };
 	}
 
 	/**

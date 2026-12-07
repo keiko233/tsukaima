@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { logLevelSchema } from "@tsukaima/contracts";
 import { z } from "zod";
+import { isValidTimeZone } from "./services/schedule-time.ts";
 
 const DEFAULT_LOG_BUFFER_CAPACITY = 5_000;
 
@@ -37,6 +38,11 @@ const configurationSchema = z.object({
 	repositoryRoot: z.string().min(1),
 	secureCookies: z.boolean(),
 	/**
+	 * IANA time zone for model-facing clock labels. Defaults to the process time zone, falling
+	 * back to UTC when the host reports an invalid zone.
+	 */
+	timeZone: z.string().min(1).refine(isValidTimeZone, "must be a valid IANA time zone"),
+	/**
 	 * Git remote treated as upstream by the WebUI upgrade center. `origin` is the conventional
 	 * default; forks can point this at their own canonical remote.
 	 */
@@ -72,6 +78,13 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 	const port = Number(env.TSUKAIMA_PORT ?? "7420");
 	const publicUrl = env.TSUKAIMA_PUBLIC_URL ?? `http://127.0.0.1:${port}`;
 	const isProduction = env.NODE_ENV === "production";
+	const detectedTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const defaultTimeZone =
+		detectedTimeZone !== undefined && isValidTimeZone(detectedTimeZone) ? detectedTimeZone : "UTC";
+	const rawTimeZone = env.TSUKAIMA_TIME_ZONE?.trim() ?? "";
+	if (rawTimeZone.length > 0 && !isValidTimeZone(rawTimeZone)) {
+		throw new Error("TSUKAIMA_TIME_ZONE must be a valid IANA time zone");
+	}
 	const webOrigin = env.TSUKAIMA_WEB_ORIGIN || (isProduction ? undefined : "http://127.0.0.1:7421");
 	const trustedOrigins = (env.TSUKAIMA_TRUSTED_ORIGINS ?? "")
 		.split(",")
@@ -143,6 +156,7 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 		publicUrl,
 		repositoryRoot: env.TSUKAIMA_REPOSITORY_ROOT?.trim() || process.cwd(),
 		secureCookies: env.TSUKAIMA_AUTH_SECURE_COOKIES === "true" || publicUrl.startsWith("https://"),
+		timeZone: rawTimeZone.length > 0 ? rawTimeZone : defaultTimeZone,
 		upgradeRemote: env.TSUKAIMA_UPGRADE_REMOTE?.trim() || "origin",
 		webDistDir,
 		webOrigin,

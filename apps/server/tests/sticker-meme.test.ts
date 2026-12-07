@@ -208,8 +208,10 @@ describe("sticker-meme host integration", () => {
 			});
 			const stickerSection = turnSections.find((section) => section.key === "stickers");
 			expect(stickerSection).toBeDefined();
-			expect(stickerSection?.text).toContain(DEFAULT_STICKER_DECISION_PROMPT);
 			expect(stickerSection?.text).toContain("Available sticker packs: Test pack (2)");
+			expect(await lifecycle.contextProvider.renderPolicy(durableConversationId)).toContain(
+				DEFAULT_STICKER_DECISION_PROMPT,
+			);
 
 			await lifecycle.updatePluginConfig("sticker-meme", { promptEnabled: false });
 			const disabledPromptSections = await lifecycle.contextProvider.renderTurnContext({
@@ -221,8 +223,10 @@ describe("sticker-meme host integration", () => {
 			const disabledStickerSection = disabledPromptSections.find(
 				(section) => section.key === "stickers",
 			);
-			expect(disabledStickerSection?.text).not.toContain(DEFAULT_STICKER_DECISION_PROMPT);
 			expect(disabledStickerSection?.text).toContain("Available sticker packs: Test pack (2)");
+			const disabledPolicy = await lifecycle.contextProvider.renderPolicy(durableConversationId);
+			expect(disabledPolicy).not.toContain(DEFAULT_STICKER_DECISION_PROMPT);
+			expect(disabledPolicy).toContain("Proactive sticker suggestions are disabled");
 			await lifecycle.updatePluginConfig("sticker-meme", { promptEnabled: true });
 
 			const search = (await lifecycle.pluginHost.invokeTool(

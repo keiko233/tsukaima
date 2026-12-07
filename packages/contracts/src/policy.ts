@@ -389,8 +389,14 @@ export const humanizationPolicySchema = z
 		antiRepetitionEnabled: z.boolean().default(true),
 		antiRepetitionWindow: z.number().int().min(2).max(50).default(12),
 		antiRepetitionThreshold: z.number().int().min(2).max(20).default(3),
-		/** Bounded single-retry rewrite when an answer still repeats flagged catchphrases severely. */
+		/** Bounded single-retry rewrite for severe catchphrase repetition or a rigid reply template. */
 		repetitionRewriteEnabled: z.boolean().default(false),
+		/**
+		 * Reply rhythm variety. When enabled, injects a shape nudge and allows the same bounded
+		 * single-retry guard to rewrite a rigid opener/closer or fixed line-count template.
+		 * Off by default because a rewrite costs one extra model call; enable it per conversation
+		 * where template lock-in is a persistent problem.
+		 */
 		rhythmVarietyEnabled: z.boolean().default(false),
 		rhythmWindow: z.number().int().min(2).max(20).default(4),
 		metaLeakSanitizeEnabled: z.boolean().default(true),

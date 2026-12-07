@@ -1,5 +1,71 @@
 import { describe, expect, test } from "bun:test";
-import { envelopeSpeaker, formatEnvelopeLine, formatQuote } from "./turn-format.ts";
+import {
+	envelopeSpeaker,
+	formatEnvelopeLine,
+	formatLocalClock,
+	formatLocalDateTime,
+	formatQuote,
+} from "./turn-format.ts";
+
+describe("turn-format: local date-time", () => {
+	test("renders the configured zone name and actual UTC offset across midnight", () => {
+		const at = Date.UTC(2026, 0, 1, 16, 30);
+		expect(formatLocalDateTime(at, { includeZone: true, timeZone: "Asia/Taipei" })).toBe(
+			"2026-01-02 00:30 Friday (Asia/Taipei, UTC+08:00)",
+		);
+		expect(formatLocalDateTime(at, { includeZone: false, timeZone: "Asia/Taipei" })).toBe(
+			"2026-01-02 00:30 Friday",
+		);
+	});
+
+	test("tracks DST offsets and cross-midnight dates in America/New_York", () => {
+		expect(
+			formatLocalDateTime(Date.UTC(2026, 2, 8, 6, 59), {
+				includeZone: true,
+				timeZone: "America/New_York",
+			}),
+		).toBe("2026-03-08 01:59 Sunday (America/New_York, UTC-05:00)");
+		expect(
+			formatLocalDateTime(Date.UTC(2026, 2, 8, 7, 0), {
+				includeZone: true,
+				timeZone: "America/New_York",
+			}),
+		).toBe("2026-03-08 03:00 Sunday (America/New_York, UTC-04:00)");
+		expect(
+			formatLocalDateTime(Date.UTC(2026, 0, 2, 4, 30), {
+				includeZone: true,
+				timeZone: "America/New_York",
+			}),
+		).toBe("2026-01-01 23:30 Thursday (America/New_York, UTC-05:00)");
+	});
+
+	test("keeps the legacy date-only format by default and appends zone info when requested", () => {
+		expect(formatLocalDateTime(Date.UTC(2026, 0, 1, 12, 0), { timeZone: "UTC" })).toBe(
+			"2026-01-01 12:00 Thursday",
+		);
+		expect(
+			formatLocalDateTime(Date.UTC(2026, 0, 1, 12, 0), {
+				includeZone: true,
+				timeZone: "UTC",
+			}),
+		).toBe("2026-01-01 12:00 Thursday (UTC, UTC+00:00)");
+	});
+
+	test("formats durable HH:mm clocks in the configured zone", () => {
+		const at = Date.UTC(2026, 0, 1, 16, 30);
+		expect(formatLocalClock(at, { timeZone: "Asia/Taipei" })).toBe("00:30");
+		const line = formatEnvelopeLine(
+			{
+				conversationKey: { kind: "private" },
+				sender: { displayName: "Alice", id: "user-1" },
+				source: { timestampMs: at },
+			},
+			"hello",
+			{ timeZone: "Asia/Taipei" },
+		);
+		expect(line).toBe("[00:30] Alice: hello");
+	});
+});
 
 describe("turn-format: speaker and quote formatting", () => {
 	test("envelopeSpeaker formats name(id) in group chats when id differs from name", () => {
