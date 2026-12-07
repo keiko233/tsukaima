@@ -81,6 +81,22 @@ they live in the domain database rather than the process environment.
 Rotation: change the value in the plugin panel or environment, restart the server when a provider
 secret changes, and confirm `bun run check:secrets` still passes before committing.
 
+### Optional: web lookup for chat turns
+
+The built-in `web-lookup` plugin lets ordinary chat turns look up memes, slang, abbreviations, and
+recent events instead of guessing. It stays inactive until a search-capable endpoint is configured;
+with no configuration the tools simply tell the model to answer from what it already knows.
+
+| Variable | Purpose |
+| --- | --- |
+| `TSUKAIMA_WEB_LOOKUP_BASE_URL` | OpenAI-compatible base URL of a search-capable model (a `/chat/completions` endpoint). |
+| `TSUKAIMA_WEB_LOOKUP_API_KEY` | API key for that endpoint. Stored as a plugin secret when set in the panel. |
+| `TSUKAIMA_WEB_LOOKUP_MODEL` | Model id of the search-capable model. |
+
+The enable switch, cache TTL, and timeout live in the plugin panel. `web-lookup.read` fetches only
+public HTTP(S) pages through the same DNS-pinned guard as inbound media, so loopback, link-local
+metadata, and private addresses are refused before any connection is made.
+
 ## 3. NapCat WebSocket setup
 
 Tsukaima connects **outbound** to NapCat's OneBot v11 WebSocket server.
