@@ -317,7 +317,6 @@ const samplePersona: PersonaSummary = {
 	prompt: "Ashen Witch",
 	selfAliases: ["Tsukaima", "ExamplePersona"],
 	summary: "Main persona",
-	version: 3,
 };
 
 const sampleRevisions: PolicyRevision[] = [
@@ -488,7 +487,7 @@ describe("SessionInspectorSidebar views", () => {
 		);
 
 		expect(html).toContain("Persona binding");
-		expect(html).toContain("Tsukaima · v3");
+		expect(html).toContain(">Tsukaima</option>");
 		expect(html).toContain("Save persona aliases");
 		expect(html).toContain("Bind to this conversation");
 		expect(html).toContain("Policy history");

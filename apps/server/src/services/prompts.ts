@@ -112,7 +112,7 @@ export class PromptService {
 		await this.audit({
 			action: "persona.update-prompt",
 			actorKind,
-			payload: { version: persona.version },
+			payload: { updatedAt: persona.createdAt },
 			result: "ok",
 			targetId: persona.id,
 			targetKind: "persona",

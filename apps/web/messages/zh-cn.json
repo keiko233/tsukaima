@@ -14,7 +14,6 @@
 	"prompts_reset": "恢复默认值",
 	"prompts_reload": "重新载入已保存版本",
 	"prompts_persona": "角色提示词",
-	"prompts_persona_version": "版本 {version}",
 	"prompts_global": "全局默认",
 	"prompts_bind_global": "设为全局默认",
 	"prompts_create_persona": "创建角色",

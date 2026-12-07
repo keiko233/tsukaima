@@ -128,7 +128,6 @@ describe("Batch 1 acceptance: full persona budget", () => {
 				name: "Long persona",
 				promptJson: JSON.stringify(persona),
 				summary: "synthetic long persona",
-				version: 1,
 			});
 			await database.insert(personaBindings).values({
 				conversationId: sessionId,

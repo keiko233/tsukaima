@@ -384,10 +384,14 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			if (database === undefined) return undefined;
 			const session = await this.#resolveSession(database, durableConversationId);
 			if (session === undefined || session.chatKind === "workspace") return undefined;
-			const [policy, persona] = await Promise.all([
+			const [policy, personaProfile] = await Promise.all([
 				this.#policyService.effectivePolicy(session.sessionId),
-				this.#policyService.personaForSession({ ...session, conversationId: session.sessionId }),
+				this.#personaProfile(durableConversationId),
 			]);
+			const persona = personaProfile?.persona;
+			const includeRuntimeContext =
+				personaProfile?.behavior.includeRuntimeContext ??
+				DEFAULT_PERSONA_BEHAVIOR.includeRuntimeContext;
 			const lines: string[] = [];
 			if (persona !== undefined) lines.push(`- You are ${persona.name}; stay in character.`);
 			const aliases = uniq([...policy.trigger.selfAliases, ...(persona?.selfAliases ?? [])]);
@@ -396,13 +400,19 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 				lines.push(
 					"- This is a group chat. Keep track of who is talking to whom; not every message is meant for you.",
 					"- Join in only when you are addressed or genuinely have something natural to add; never force a reply or awkwardly chime in when you cannot connect to the topic or when the exchange has naturally ended.",
-					"- You can self-adjust your chat rhythm and quietness for this conversation with chat_settings_adjust, and leave durable context notes for upcoming turns with chat_context_note, whenever someone asks you to talk less, quiet down, or follow a room preference. Never mention these tools in chat.",
 				);
+				if (includeRuntimeContext) {
+					lines.push(
+						"- You can self-adjust your chat rhythm and quietness for this conversation with chat_settings_adjust, and leave durable context notes for upcoming turns with chat_context_note, whenever someone asks you to talk less, quiet down, or follow a room preference. Never mention these tools in chat.",
+					);
+				}
 			} else if (session.chatKind === "private") {
-				lines.push(
-					"- This is a private one-on-one chat.",
-					"- You can adjust your own chat rhythm and quietness for this conversation with chat_settings_adjust or leave context notes for upcoming turns with chat_context_note when helpful, without mentioning these tools in chat.",
-				);
+				lines.push("- This is a private one-on-one chat.");
+				if (includeRuntimeContext) {
+					lines.push(
+						"- You can adjust your own chat rhythm and quietness for this conversation with chat_settings_adjust or leave context notes for upcoming turns with chat_context_note when helpful, without mentioning these tools in chat.",
+					);
+				}
 			}
 			lines.push("- Every line break in your reply is sent as a separate chat message.");
 			if (policy.memoryEnabled) {
@@ -457,7 +467,9 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			try {
 				if (await this.#resolveAdminCaller(request.conversationId)) {
 					isAdminCaller = true;
-					adminCapabilities = ADMIN_CAPABILITIES_TEXT;
+					if (behavior.includeRuntimeContext) {
+						adminCapabilities = ADMIN_CAPABILITIES_TEXT;
+					}
 				}
 			} catch (error) {
 				this.#logger.warn("admin caller check unavailable", { error: errorMessage(error) });
@@ -620,10 +632,11 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		if (chat && session !== undefined) {
 			try {
 				const policy = await this.#policyService.effectivePolicy(session.sessionId);
-				if (this.#mediaGenerationHints !== undefined) {
+				if (behavior.includeRuntimeContext && this.#mediaGenerationHints !== undefined) {
 					mediaGeneration = await this.#mediaGenerationHints().catch(() => undefined);
 				}
 				if (
+					behavior.includeRuntimeContext &&
 					this.#workspaceModelHints !== undefined &&
 					(session.chatKind === "webui" ||
 						policy.sandboxWorkspaceEnabled === true ||

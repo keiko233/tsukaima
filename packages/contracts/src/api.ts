@@ -1757,7 +1757,6 @@ export const personaSummarySchema = z.object({
 	prompt: z.string(),
 	selfAliases: z.array(z.string()),
 	summary: z.string(),
-	version: z.number().int(),
 });
 export type PersonaSummary = z.infer<typeof personaSummarySchema>;
 
@@ -1787,7 +1786,6 @@ export const personaPromptUpdateSchema = z
 	.object({
 		id: z.string().min(1),
 		prompt: promptTextSchema.trim().min(1),
-		version: z.number().int().positive(),
 	})
 	.strict();
 
@@ -1799,7 +1797,6 @@ export const personaUpsertInputSchema = z
 		prompt: z.string().trim().min(1).max(20_000),
 		selfAliases: z.array(z.string().trim().min(1)).max(50).optional(),
 		summary: z.string().trim().min(1).max(1_000),
-		version: z.number().int().min(1).optional(),
 	})
 	.strict();
 

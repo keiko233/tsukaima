@@ -142,3 +142,119 @@ test("creates durable schedules and occurrence uniqueness indexes", async () => 
 		raw.close();
 	}
 });
+
+test("deduplicates multi-version personas to keep only the active or latest row", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const database = new Database(join(directory, "domain.sqlite"), { create: true });
+	const migrations = join(import.meta.dir, "../drizzle");
+	try {
+		database.exec(`
+			CREATE TABLE personas (
+				aliases_json text DEFAULT '[]' NOT NULL,
+				behavior_json text NOT NULL,
+				created_at text DEFAULT CURRENT_TIMESTAMP NOT NULL,
+				created_by text,
+				id text NOT NULL,
+				is_active integer DEFAULT 0 NOT NULL,
+				model_policy_id text,
+				name text NOT NULL,
+				prompt_json text NOT NULL,
+				summary text NOT NULL,
+				version integer NOT NULL,
+				PRIMARY KEY(id, version)
+			);
+		`);
+		const insert = database.query(
+			`INSERT INTO personas (
+				aliases_json, behavior_json, created_at, created_by, id, is_active, name, prompt_json, summary, version
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		);
+		insert.run(
+			"[]",
+			"{}",
+			"2026-01-01T00:00:00.000Z",
+			"admin",
+			"persona-a",
+			0,
+			"Old A",
+			'"old prompt"',
+			"old",
+			1,
+		);
+		insert.run(
+			'["A"]',
+			'{"complete":true}',
+			"2026-01-02T00:00:00.000Z",
+			"admin",
+			"persona-a",
+			1,
+			"Active A",
+			'"active prompt"',
+			"active",
+			2,
+		);
+		insert.run(
+			"[]",
+			"{}",
+			"2026-01-03T00:00:00.000Z",
+			"admin",
+			"persona-a",
+			0,
+			"Draft A",
+			'"draft prompt"',
+			"draft",
+			3,
+		);
+		insert.run(
+			"[]",
+			"{}",
+			"2026-01-01T00:00:00.000Z",
+			"admin",
+			"persona-b",
+			0,
+			"Old B",
+			'"old b"',
+			"old",
+			1,
+		);
+		insert.run(
+			"[]",
+			"{}",
+			"2026-01-02T00:00:00.000Z",
+			"admin",
+			"persona-b",
+			0,
+			"Latest B",
+			'"latest b"',
+			"latest",
+			2,
+		);
+
+		database.exec(await Bun.file(join(migrations, "0025_bright_turbo.sql")).text());
+
+		const columns = (database.query("PRAGMA table_info(personas)").all() as { name: string }[]).map(
+			(column) => column.name,
+		);
+		expect(columns).not.toContain("version");
+		const rows = database
+			.query("SELECT id, name, prompt_json, is_active FROM personas ORDER BY id")
+			.all() as { id: string; is_active: number; name: string; prompt_json: string }[];
+		expect(rows).toEqual([
+			{
+				id: "persona-a",
+				is_active: 1,
+				name: "Active A",
+				prompt_json: '"active prompt"',
+			},
+			{
+				id: "persona-b",
+				is_active: 0,
+				name: "Latest B",
+				prompt_json: '"latest b"',
+			},
+		]);
+	} finally {
+		database.close();
+	}
+});

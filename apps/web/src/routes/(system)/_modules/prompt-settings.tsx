@@ -184,7 +184,7 @@ function TemplateEditor({
 
 function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGlobal: boolean }) {
 	const client = useQueryClient();
-	const [draft, setDraft] = useState<{ text: string; version: number }>();
+	const [draft, setDraft] = useState<string>();
 	const refresh = () => client.invalidateQueries({ queryKey: orpc.admin.personas.key() });
 	const save = useMutation(
 		orpc.admin.personas.updatePrompt.mutationOptions({
@@ -197,27 +197,20 @@ function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGloba
 	const bind = useMutation(orpc.admin.personas.bindPersona.mutationOptions({ onSuccess: refresh }));
 	return (
 		<div className="space-y-4">
-			<EditorHeading
-				meta={
-					<>
-						{m.prompts_persona_version({ version: String(persona.version) })}
-						{isGlobal && ` · ${m.prompts_global()}`}
-					</>
-				}
-			>
+			<EditorHeading meta={isGlobal ? m.prompts_global() : undefined}>
 				{persona.name}
 			</EditorHeading>
 			<PromptText
 				label={m.prompts_persona()}
-				value={draft?.text ?? persona.prompt}
-				onChange={(text) => setDraft({ text, version: draft?.version ?? persona.version })}
+				value={draft ?? persona.prompt}
+				onChange={(text) => setDraft(text)}
 			/>
 			<ActionBar>
 				<Button
 					size="sm"
-					disabled={!draft?.text.trim() || draft.text === persona.prompt || save.isPending}
+					disabled={!draft?.trim() || draft === persona.prompt || save.isPending}
 					onClick={() => {
-						if (draft) save.mutate({ id: persona.id, version: draft.version, prompt: draft.text });
+						if (draft !== undefined) save.mutate({ id: persona.id, prompt: draft });
 					}}
 				>
 					{m.prompts_save()}

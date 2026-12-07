@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import {
 	type ConversationPacingPolicy,
 	type ConversationPolicy,
@@ -110,7 +110,6 @@ const toPersonaSummary = (row: PersonaRow): PersonaSummary => {
 		prompt,
 		selfAliases: parseAliases(row.aliasesJson),
 		summary: row.summary,
-		version: row.version,
 	};
 };
 
@@ -809,7 +808,6 @@ export class ConversationPolicyService {
 			.select({ createdAt: personas.createdAt })
 			.from(personas)
 			.where(and(eq(personas.id, binding.personaId), eq(personas.isActive, 1)))
-			.orderBy(desc(personas.version))
 			.limit(1);
 		return persona !== undefined && persona.createdAt > sinceIso;
 	}
@@ -852,41 +850,40 @@ export class ConversationPolicyService {
 			.select()
 			.from(personas)
 			.where(and(eq(personas.id, binding.personaId), eq(personas.isActive, 1)))
-			.orderBy(desc(personas.version))
 			.limit(1);
 		return persona;
 	}
 
 	async listPersonas(): Promise<PersonaSummary[]> {
-		const rows = await this.#db()
-			.select()
-			.from(personas)
-			.orderBy(desc(personas.createdAt), desc(personas.version));
+		const rows = await this.#db().select().from(personas).orderBy(desc(personas.createdAt));
 		return rows.map(toPersonaSummary);
 	}
 
 	updatePersonaPrompt(input: z.infer<typeof personaPromptUpdateSchema>, actor: "agent" | "user") {
 		return this.#db().transaction((tx) => {
-			const rows = tx
+			const [existing] = tx
 				.select()
 				.from(personas)
-				.where(eq(personas.id, input.id))
-				.orderBy(desc(personas.version))
+				.where(and(eq(personas.id, input.id), eq(personas.isActive, 1)))
+				.limit(1)
 				.all();
-			const active = rows.find((row) => row.isActive === 1);
-			const latest = rows[0];
-			if (active === undefined || latest === undefined || active.version !== input.version) {
+			if (existing === undefined) {
 				throw new PromptConflictError();
 			}
 			const next = {
-				...active,
+				...existing,
 				createdAt: nowIso(),
 				createdBy: actor === "agent" ? "agent" : "webui-admin",
 				promptJson: JSON.stringify(input.prompt),
-				version: latest.version + 1,
 			};
-			tx.update(personas).set({ isActive: 0 }).where(eq(personas.id, input.id)).run();
-			tx.insert(personas).values(next).run();
+			tx.update(personas)
+				.set({
+					createdAt: next.createdAt,
+					createdBy: next.createdBy,
+					promptJson: next.promptJson,
+				})
+				.where(eq(personas.id, input.id))
+				.run();
 			return toPersonaSummary(next);
 		});
 	}
@@ -898,29 +895,19 @@ export class ConversationPolicyService {
 		prompt: string;
 		selfAliases?: string[];
 		summary: string;
-		version?: number;
 	}): Promise<PersonaSummary> {
 		const database = this.#db();
 		const id = input.id ?? randomUUID();
 		return database.transaction((tx) => {
-			const existing = tx
-				.select()
-				.from(personas)
-				.where(eq(personas.id, id))
-				.orderBy(desc(personas.version))
-				.all();
-			const highest = existing[0];
-			const maxVersion = highest?.version ?? 0;
-			let version = input.version ?? maxVersion + 1;
-			if (existing.some((row) => row.version === version)) version = maxVersion + 1;
+			const [existing] = tx.select().from(personas).where(eq(personas.id, id)).limit(1).all();
 			const isActive = input.isActive ?? true;
 			const aliases = [
 				...new Set(
-					input.selfAliases ?? (highest === undefined ? [] : parseAliases(highest.aliasesJson)),
+					input.selfAliases ?? (existing === undefined ? [] : parseAliases(existing.aliasesJson)),
 				),
 			];
 			const now = nowIso();
-			const behavior = highest?.behaviorJson ?? "{}";
+			const behavior = existing?.behaviorJson ?? "{}";
 			const row = {
 				aliasesJson: JSON.stringify(aliases),
 				behaviorJson: behavior,
@@ -928,19 +915,29 @@ export class ConversationPolicyService {
 				createdBy: "webui-admin",
 				id,
 				isActive: isActive ? 1 : 0,
-				modelPolicyId: null,
+				modelPolicyId: existing?.modelPolicyId ?? null,
 				name: input.name,
 				promptJson: JSON.stringify(input.prompt),
 				summary: input.summary,
-				version,
 			};
-			if (isActive) {
+			if (existing === undefined) {
+				tx.insert(personas).values(row).run();
+			} else {
 				tx.update(personas)
-					.set({ isActive: 0 })
-					.where(and(eq(personas.id, id), sql`${personas.version} <> ${version}`))
+					.set({
+						aliasesJson: row.aliasesJson,
+						behaviorJson: row.behaviorJson,
+						createdAt: row.createdAt,
+						createdBy: row.createdBy,
+						isActive: row.isActive,
+						modelPolicyId: row.modelPolicyId,
+						name: row.name,
+						promptJson: row.promptJson,
+						summary: row.summary,
+					})
+					.where(eq(personas.id, id))
 					.run();
 			}
-			tx.insert(personas).values(row).run();
 			return toPersonaSummary(row);
 		});
 	}

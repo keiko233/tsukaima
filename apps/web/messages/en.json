@@ -14,7 +14,6 @@
 	"prompts_reset": "Restore default",
 	"prompts_reload": "Reload saved version",
 	"prompts_persona": "Persona prompt",
-	"prompts_persona_version": "Version {version}",
 	"prompts_global": "Global default",
 	"prompts_bind_global": "Use as global default",
 	"prompts_create_persona": "Create persona",
