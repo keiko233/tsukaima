@@ -1,6 +1,6 @@
 {
 	"name": "@tsukaima/ops",
-	"version": "0.42.1",
+	"version": "0.42.2",
 	"private": true,
 	"bin": {
 		"tsukaima-backup-drill": "./backup-drill.ts",
