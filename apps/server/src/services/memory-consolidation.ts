@@ -19,7 +19,7 @@ import {
  * without a database or model.
  */
 
-export const MEMORY_CONSOLIDATION_PROMPT_VERSION = "memory-consolidate-v2";
+export const MEMORY_CONSOLIDATION_PROMPT_VERSION = "memory-consolidate-v3";
 /** Evidence key that carries the structured {@link WarmStatePayload} on a `summary` memory. */
 export const WARM_STATE_EVIDENCE_KEY = "state";
 
@@ -545,9 +545,11 @@ export function renderConsolidationPrompt(input: {
 		"Output contract:",
 		'Return ONLY one JSON object: {"state": {...}, "memories": [...]}.',
 		`- state is the COMPLETE merged state (not a diff) with: summary (<= ${input.policy.summaryMaxChars} chars), topics (<= 6 short strings), people (<= ${input.policy.maxPersonCards} cards: key, name, aliases, notes, lastSeenAt), atmosphere, glossary (term, meaning), commitments (key, text, owner, status open|done|cancelled, expiresAt ISO), answers (key, question, answer, answeredAt).`,
+		"- glossary is the room's shared vocabulary: memes, slang, abbreviations, inside jokes, and recurring catchphrases. Keep every term from <previous-state> that is still in use, and add terms the new messages introduced, explained, or clearly reused. meaning must say what the term actually refers to and how it is used here, not just repeat the term. A term first seen inside a joke still belongs in glossary; what stays out is the joke's literal content.",
 		"- Person card keys: use the unique <id> shown after a speaker name (e.g. user_xxx or platform id). Never use a display name or nickname as a key; never use name:<display name>. If no <id> is present, do not create a person card. Never invent keys.",
 		"- memories: only new durable facts worth remembering beyond this chat window: kind (fact|preference|person|relationship|event|todo|glossary|style), summary, optional content, optional subject (unique <id> of the person, NEVER a nickname or display name), confidence 0..1, importance 0..1, optional expiresAt.",
-		`- Never rewrite or record the bot's (${selfLabel}) own persona, identity, aliases, reply-style/punctuation/sticker-frequency promises, brief teasing/banter, or playful fictional boasts as facts, glossary, or open commitments.`,
+		`- Never rewrite or record the bot's (${selfLabel}) own persona, identity, aliases, reply-style/punctuation/sticker-frequency promises, or playful fictional boasts as facts or open commitments. Brief teasing/banter is not a fact either, but the slang or meme it runs on is glossary.`,
+		"- Use kind='glossary' memories for terms worth recalling outside this window (widely used internet slang, memes the room keeps referencing). Do not duplicate a term that state.glossary already carries.",
 		"- Return an empty memories array when nothing durable was said.",
 		"",
 		`Chat kind: ${input.chatKind}. Current time: ${input.nowIso}.`,
