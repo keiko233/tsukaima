@@ -521,6 +521,7 @@ describe("admin auth", () => {
 			"sessions/compact": { sessionId: "session-1" },
 			"sessions/contextStats": { sessionId: "session-1" },
 			"sessions/create": { chatObjectId: "chat-1", title: "Sample" },
+			"sessions/delete": { sessionId: "session-1" },
 			"sessions/get": { sessionId: "session-1" },
 			"sessions/message": { messageId: "message-1", sessionId: "session-1" },
 			"sessions/messages": { sessionId: "session-1" },

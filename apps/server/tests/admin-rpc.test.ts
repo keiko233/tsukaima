@@ -8,6 +8,7 @@ import {
 	type DiagnosticsData,
 	logSnapshotSchema,
 	sessionContextStatsSchema,
+	sessionsDeleteOutputSchema,
 } from "@tsukaima/contracts";
 import { auditLog } from "@tsukaima/db";
 import {
@@ -500,8 +501,25 @@ describe("admin conversation policy and persona RPC", () => {
 			})) as { cancelledPendingOutput: boolean; ok: boolean };
 			expect(abortResult).toEqual({ cancelledPendingOutput: false, ok: true });
 
+			const deleteResult = sessionsDeleteOutputSchema.parse(
+				await request("admin/sessions/delete", {
+					sessionId: chat.sessionId,
+				}),
+			);
+			expect(deleteResult).toEqual({
+				chatDeleted: true,
+				ok: true,
+				promotedReceivingSessionId: null,
+			});
+			expect(await request("admin/sessions/get", { sessionId: chat.sessionId })).toBeNull();
+
 			const updatedAudits = await database.select().from(auditLog);
-			for (const action of ["session.compact", "session.reset-context", "session.abort"]) {
+			for (const action of [
+				"session.compact",
+				"session.reset-context",
+				"session.abort",
+				"session.delete",
+			]) {
 				expect(updatedAudits.some((row) => row.action === action && row.result === "ok")).toBe(
 					true,
 				);

@@ -540,6 +540,35 @@ export class LiveRunCache {
 		return await this.#commitState(sessionId, next);
 	}
 
+	/** Drop in-memory and cached live-run state for a deleted session. */
+	async clearSession(sessionId: string): Promise<void> {
+		const pending = this.#pending.get(sessionId);
+		if (pending !== undefined) {
+			this.#pending.delete(sessionId);
+			for (const waiter of pending.waiters.splice(0)) waiter.resolve(undefined);
+		}
+		this.#last.delete(sessionId);
+		this.#process.delete(sessionId);
+		this.#published.delete(sessionId);
+		this.#timelines.delete(sessionId);
+		this.#runIds.delete(sessionId);
+		this.#flushScheduled.delete(sessionId);
+		this.#hydrated.delete(sessionId);
+		const hydration = this.#hydrations.get(sessionId);
+		if (hydration !== undefined) {
+			this.#hydrations.delete(sessionId);
+			for (const queued of hydration.queued.splice(0)) queued.resolve(undefined);
+		}
+		this.#chains.delete(sessionId);
+		this.#anchors.delete(sessionId);
+		this.#finishedRunIds.delete(sessionId);
+		this.#roundSignatures.delete(sessionId);
+		await Promise.all([
+			this.#cache.delete(`${STATE_PREFIX}${sessionId}`),
+			this.#cache.delete(`stream:run.${sessionId}.events`),
+		]);
+	}
+
 	/** Persist the live segment's current rounds when they changed. */
 	async #flushRounds(sessionId: string): Promise<RunRound[]> {
 		const timeline = this.#timelines.get(sessionId);

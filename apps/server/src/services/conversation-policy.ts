@@ -714,6 +714,10 @@ export class ConversationPolicyService {
 		await this.syncAllHosts();
 	}
 
+	clearCachedConversation(conversationId: string, durableConversationId = conversationId): void {
+		this.#synced.delete(`${conversationId}\0${durableConversationId}`);
+	}
+
 	/** Merge policy aliases with the active bound persona aliases for trigger classification. */
 	async selfAliases(conversationId: string, policy: ConversationPolicy): Promise<string[]> {
 		const aliases = new Set(policy.trigger.selfAliases);
