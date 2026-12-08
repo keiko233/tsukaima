@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -1600,6 +1601,12 @@ export class TsukaimaLifecycle {
 			logger: this.logger,
 			migrations: this.pluginMigrations,
 			media: this.media,
+			mediaLocalFileAllowedRoots: [
+				join(config.dataDir, "mcp"),
+				join(config.dataDir, "tmp", "mcp-media"),
+				tmpdir(),
+			],
+			mediaStagingDir: join(config.dataDir, "tmp", "mcp-media"),
 			outbound: this.outbound,
 			pluginDatabases: this.pluginDatabases,
 			reservedToolNames: reservedModelToolNames,

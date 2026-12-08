@@ -63,6 +63,14 @@ export * from "./installer.ts";
 export * from "./probe.ts";
 export * from "./mcp-bridge.ts";
 export * from "./model-port.ts";
+export {
+	AcpTextAdapter,
+	createAcpModelAdapterPort,
+	type AcpTextAdapterOptions,
+	type CreateAcpModelAdapterPortOptions,
+} from "./tanstack-adapter.ts";
+export { AcpChunkStream, type CapturedToolCall } from "./acp-chunks.ts";
+export { buildAcpPrompt, jsonSchemaOf, promptJsonInstructions } from "./acp-prompt.ts";
 export * from "./provider.ts";
 export * from "./workspace-executor.ts";
 
