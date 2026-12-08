@@ -16,6 +16,7 @@
 		"@tsukaima-plugin/acp": "workspace:*",
 		"@tsukaima-plugin/image-generation": "workspace:*",
 		"@tsukaima-plugin/mcp": "workspace:*",
+		"@tsukaima-plugin/media-understanding": "workspace:*",
 		"@tsukaima-plugin/onebot-napcat": "workspace:*",
 		"@tsukaima-plugin/openai-compatible": "workspace:*",
 		"@tsukaima-plugin/proactive-scheduler": "workspace:*",

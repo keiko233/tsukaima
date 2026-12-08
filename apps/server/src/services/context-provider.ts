@@ -15,7 +15,9 @@ import {
 } from "@tsukaima/core";
 import {
 	SKILLS_TURN_CONTEXT_MAX_CHARS,
+	messagePartSchema,
 	type ConversationPolicy,
+	type MessagePart,
 	type PersonaSummary,
 	type WarmStatePayload,
 } from "@tsukaima/contracts";
@@ -59,6 +61,8 @@ const OBSERVATION_SNIPPET_LIMIT = 200;
 /** Output budget of one chat compaction summary. */
 const COMPACTION_MAX_TOKENS = 2_048;
 const DEFAULT_MEMORY_TOP_K = 10;
+/** Inbound messages scanned for unreadable media references when rendering the delegation hint. */
+const MEDIA_UNDERSTANDING_LOOKBACK_MESSAGES = 8;
 /**
  * Number of latest messages used as the lexical recall query seed.
  */
@@ -263,6 +267,17 @@ export interface DrizzleContextProviderOptions {
 	readonly onebotAdminConfig?: () => Promise<OneBotAdminConfig | undefined>;
 	/** Optional bounded summary of configured image/video generation providers and models. */
 	readonly mediaGenerationHints?: () => Promise<string | undefined>;
+	/**
+	 * Optional per-turn hint naming the delegation tool for inbound media the running model cannot
+	 * read. Receives the parts of the turn's recent inbound messages and the active model's
+	 * advertised inputs; returns `undefined` when no hint is needed.
+	 */
+	readonly mediaUnderstandingHints?: (input: {
+		readonly modelInputs: readonly string[] | undefined;
+		readonly parts: readonly MessagePart[];
+	}) => Promise<string | undefined>;
+	/** Advertised input modalities of the model that will run this turn. */
+	readonly activeModelInputs?: () => Promise<readonly string[] | undefined>;
 	/** Optional bounded summary of ACP/workspace-capable providers and models for delegation. */
 	readonly workspaceModelHints?: () => Promise<string | undefined>;
 	/** Optional sticker plugin/prompt toggle state for static system policy injection. */
@@ -292,6 +307,21 @@ export interface StickerHintsPayload {
 
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
+
+/** Durable parts of one message row; an unparsable row contributes nothing. */
+function parseParts(partsJson: string | null): readonly MessagePart[] {
+	if (partsJson === null) return [];
+	try {
+		const parsed = JSON.parse(partsJson) as unknown;
+		if (!Array.isArray(parsed)) return [];
+		return parsed.flatMap((entry) => {
+			const checked = messagePartSchema.safeParse(entry);
+			return checked.success ? [checked.data] : [];
+		});
+	} catch {
+		return [];
+	}
+}
 
 function truncateChars(text: string, max: number, note: string): string {
 	if (text.length <= max) return text;
@@ -366,6 +396,8 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 	readonly #database: () => TsukaimaDatabase | undefined;
 	readonly #logger: Logger;
 	readonly #mediaGenerationHints: DrizzleContextProviderOptions["mediaGenerationHints"];
+	readonly #mediaUnderstandingHints: DrizzleContextProviderOptions["mediaUnderstandingHints"];
+	readonly #activeModelInputs: DrizzleContextProviderOptions["activeModelInputs"];
 	readonly #memoryBudget: number;
 	readonly #memoryService: MemoryService;
 	readonly #memoryTopK: number;
@@ -391,6 +423,8 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		this.#resolveAdminCaller = options.resolveAdminCaller;
 		this.#onebotAdminConfig = options.onebotAdminConfig;
 		this.#mediaGenerationHints = options.mediaGenerationHints;
+		this.#mediaUnderstandingHints = options.mediaUnderstandingHints;
+		this.#activeModelInputs = options.activeModelInputs;
 		this.#workspaceModelHints = options.workspaceModelHints;
 		this.#renderPrompt = options.renderPrompt;
 		this.#stickerCaptions = options.stickerCaptions;
@@ -826,6 +860,28 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		}
 
 		let skillCatalog: string | undefined;
+		let mediaUnderstanding: string | undefined;
+		if (chat && session !== undefined && this.#mediaUnderstandingHints !== undefined) {
+			try {
+				const rows = await database
+					.select({ partsJson: messages.partsJson })
+					.from(messages)
+					.where(
+						and(eq(messages.conversationId, session.sessionId), eq(messages.direction, "inbound")),
+					)
+					.orderBy(desc(messages.occurredAt))
+					.limit(MEDIA_UNDERSTANDING_LOOKBACK_MESSAGES);
+				const parts = rows.flatMap((row) => parseParts(row.partsJson));
+				mediaUnderstanding = await this.#mediaUnderstandingHints({
+					modelInputs: await this.#activeModelInputs?.(),
+					parts,
+				});
+			} catch (error) {
+				this.#logger.debug("media understanding hints unavailable", {
+					error: errorMessage(error),
+				});
+			}
+		}
 		if (this.#skillCatalog !== undefined) {
 			try {
 				const surface = session?.chatKind === "workspace" ? "workspace" : "chat";
@@ -939,6 +995,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		push("onebot-admin", onebotAdmin);
 		push("admin-capabilities", adminCapabilities);
 		push("media-generation", mediaGeneration);
+		push("media-understanding", mediaUnderstanding);
 		push("workspace-models", workspaceModels);
 		if (chat && behavior.includeRuntimeContext) push("live-replies", LIVE_REPLY_GUIDE);
 		push("participation", participation);

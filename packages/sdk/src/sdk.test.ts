@@ -4,6 +4,7 @@ import {
 	LocalToolBridge,
 	LocalUiBridge,
 	allocateModelToolNames,
+	completePluginModel,
 	createConsolePluginLogger,
 	createPluginContext,
 	createPluginToolsExtension,
@@ -18,7 +19,7 @@ import { pluginManifestSchema } from "./manifest.ts";
 import { PermissionDeniedError, hasPermission, permissionMatches } from "./permissions.ts";
 import { PluginRuntime } from "./runtime.ts";
 import type { AuditEntry } from "./host.ts";
-import type { PluginTool } from "./types.ts";
+import type { PluginModelCompleteRequest, PluginTool } from "./types.ts";
 
 const manifest = pluginManifestSchema.parse({
 	apiVersion: "1",
@@ -151,6 +152,93 @@ describe("plugin sdk", () => {
 			"vision",
 		]);
 		expect(await models.listModels({ capability: "vision", providerId: "provider-b" })).toEqual([]);
+	});
+
+	test("routes native video/audio blocks to a provider complete handler", async () => {
+		const models = new LocalModelRegistry();
+		const seen: PluginModelCompleteRequest[] = [];
+		models.registerProvider({
+			complete: (request) => {
+				seen.push(request);
+				return { modelId: "video-1", providerId: "provider-a", text: "a synthetic clip" };
+			},
+			createPort: () => {
+				throw new Error("port must not be used for native media parts");
+			},
+			id: "provider-a",
+			listModels: () => [
+				{ capabilities: ["basic-chat", "video-input"], id: "video-1", input: ["text", "video"] },
+			],
+		});
+
+		const result = await models.complete({
+			messages: [
+				{
+					content: [
+						{ text: "describe", type: "text" },
+						{ data: "AQID", mimeType: "video/mp4", type: "video" },
+					],
+					role: "user",
+				},
+			],
+		});
+		expect(result).toEqual({
+			modelId: "video-1",
+			providerId: "provider-a",
+			text: "a synthetic clip",
+		});
+		expect(seen[0]?.messages[0]?.content).toEqual([
+			{ text: "describe", type: "text" },
+			{ data: "AQID", mimeType: "video/mp4", type: "video" },
+		]);
+	});
+
+	test("hands the usage observer to a provider complete handler", async () => {
+		const models = new LocalModelRegistry();
+		const observed: unknown[] = [];
+		models.registerProvider({
+			complete: (_request, options) => {
+				options?.onMessage?.({ role: "assistant" });
+				return { modelId: "chat", providerId: "provider-a", text: "ok" };
+			},
+			createPort: () => {
+				throw new Error("not used");
+			},
+			id: "provider-a",
+			listModels: () => [{ capabilities: ["basic-chat"], id: "chat", input: ["text"] }],
+		});
+		await completePluginModel(
+			new Map(models.listProviders().map((provider) => [provider.id, provider])),
+			{ messages: [{ content: "hi", role: "user" }] },
+			{ onMessage: (message) => observed.push(message) },
+		);
+		expect(observed).toEqual([{ role: "assistant" }]);
+	});
+
+	test("refuses to relabel a native media block as an image on the port path", async () => {
+		const models = new LocalModelRegistry();
+		models.registerProvider({
+			createPort: () => ({
+				modelId: "chat",
+				models: {
+					completeSimple: async () => ({ content: [{ text: "unused", type: "text" }] }),
+					getModel: () => ({}),
+				},
+				providerId: "provider-a",
+			}),
+			id: "provider-a",
+			listModels: () => [{ capabilities: ["basic-chat"], id: "chat", input: ["text"] }],
+		});
+		await expect(
+			models.complete({
+				messages: [
+					{
+						content: [{ data: "AQID", mimeType: "audio/ogg", type: "audio" }],
+						role: "user",
+					},
+				],
+			}),
+		).rejects.toThrow(/native audio content part/u);
 	});
 
 	test("requires ui.panel for UI registration and status", () => {

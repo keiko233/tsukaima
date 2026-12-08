@@ -430,8 +430,12 @@ describe("PiDurableConversationHost", () => {
 			{ data: "AQID", mimeType: "image/png", type: "image" },
 		]);
 
+		// A text-only model keeps the canonical mediaId in the placeholder so a delegation tool can
+		// resolve exactly those bytes instead of the model guessing what was sent.
 		const textOnlyContent = await runImageTurnWithVision(false);
-		expect(textOnlyContent).toMatch(/^\[\d{2}:\d{2}\] Tester: look at this \[image\]$/);
+		expect(textOnlyContent).toMatch(
+			/^\[\d{2}:\d{2}\] Tester: look at this \[image mediaId=media-1 mime=image\/png\]$/,
+		);
 	});
 
 	test("gates images on the conversation agent model instead of the host model", async () => {
@@ -499,7 +503,9 @@ describe("PiDurableConversationHost", () => {
 		});
 		expect(content).toEqual([
 			{
-				text: expect.stringMatching(/^\[\d{2}:\d{2}\] Tester: look at this \[image unavailable\]$/),
+				text: expect.stringMatching(
+					/^\[\d{2}:\d{2}\] Tester: look at this \[image unavailable mediaId=media-1\]$/,
+				),
 				type: "text",
 			},
 		]);

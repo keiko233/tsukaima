@@ -121,4 +121,65 @@ describe("InboundMediaResolver", () => {
 			database.$client.close();
 		}
 	});
+
+	test("stores inbound video bytes with their duration for later tool delegation", async () => {
+		const { database, media } = await fixture();
+		const logger = createLogger({ level: "error", sink: () => {} });
+		try {
+			const resolver = new InboundMediaResolver({ logger, media });
+			const bytes = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]);
+			const result = await resolver.resolve(
+				{ channelRef: "video-1", durationMs: 12_000, mimeType: "video/mp4", type: "video" },
+				{ fetchMedia: async () => bytes },
+			);
+			expect(result.kind).toBe("stored");
+			if (result.kind !== "stored") throw new Error("expected stored video");
+			expect(result.stored).toMatchObject({
+				durationMs: 12_000,
+				kind: "video",
+				mimeType: "video/mp4",
+				sizeBytes: bytes.byteLength,
+			});
+			expect(await media.readBytes(result.stored.sha256)).toEqual(bytes);
+		} finally {
+			database.$client.close();
+		}
+	});
+
+	test("stores inbound audio bytes and never relabels them as an image", async () => {
+		const { database, media } = await fixture();
+		const logger = createLogger({ level: "error", sink: () => {} });
+		try {
+			const resolver = new InboundMediaResolver({ logger, media });
+			// Leading bytes that match the PNG signature must not turn a voice clip into a picture.
+			const result = await resolver.resolve(
+				{ channelRef: "audio-1", durationMs: 4_000, mimeType: "audio/ogg", type: "audio" },
+				{ fetchMedia: async () => png },
+			);
+			expect(result.kind).toBe("stored");
+			if (result.kind !== "stored") throw new Error("expected stored audio");
+			expect(result.stored).toMatchObject({
+				durationMs: 4_000,
+				kind: "audio",
+				mimeType: "audio/ogg",
+			});
+		} finally {
+			database.$client.close();
+		}
+	});
+
+	test("enforces the byte cap for video parts as well", async () => {
+		const { database, media } = await fixture();
+		const logger = createLogger({ level: "error", sink: () => {} });
+		try {
+			const resolver = new InboundMediaResolver({ logger, maxBytes: 4, media });
+			const result = await resolver.resolve(
+				{ channelRef: "video-1", type: "video" },
+				{ fetchMedia: async () => new Uint8Array([1, 2, 3, 4, 5, 6]) },
+			);
+			expect(result).toEqual({ kind: "unavailable", reason: "response_too_large" });
+		} finally {
+			database.$client.close();
+		}
+	});
 });

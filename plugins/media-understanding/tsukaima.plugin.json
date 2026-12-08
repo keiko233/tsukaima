@@ -1,0 +1,158 @@
+{
+	"name": "media-understanding",
+	"version": "0.1.0",
+	"apiVersion": "1",
+	"kind": "builtin",
+	"permissions": [
+		"ui.panel",
+		"tools",
+		"media.read",
+		"conversation.read",
+		"model.call",
+		"storage.global",
+		"audit.write"
+	],
+	"tools": [],
+	"hooks": [],
+	"ui": [],
+	"configSchema": {
+		"properties": {
+			"enabled": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_enabled",
+				"descriptionKey": "config_enabled_hint"
+			},
+			"cacheResults": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_cache_results",
+				"descriptionKey": "config_cache_results_hint"
+			},
+			"toolDescription": {
+				"type": "string",
+				"titleKey": "config_tool_description",
+				"descriptionKey": "config_tool_description_hint"
+			},
+			"promptConstraints": {
+				"type": "string",
+				"titleKey": "config_prompt_constraints",
+				"descriptionKey": "config_prompt_constraints_hint"
+			},
+			"maxVideoFrames": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 16,
+				"default": 4,
+				"titleKey": "config_max_video_frames",
+				"descriptionKey": "config_max_video_frames_hint"
+			},
+			"modalities": {
+				"type": "object",
+				"titleKey": "config_modalities",
+				"descriptionKey": "config_modalities_hint",
+				"properties": {
+					"video": {
+						"type": "object",
+						"properties": {
+							"enabled": {
+								"type": "boolean",
+								"default": true,
+								"titleKey": "config_modality_enabled",
+								"descriptionKey": "config_modality_enabled_hint"
+							},
+							"activation": {
+								"type": "string",
+								"enum": ["when_unsupported", "always"],
+								"default": "when_unsupported",
+								"enumLabels": {
+									"when_unsupported": "config_activation_when_unsupported",
+									"always": "config_activation_always"
+								},
+								"titleKey": "config_modality_activation",
+								"descriptionKey": "config_modality_activation_hint"
+							},
+							"providerId": {
+								"type": "string",
+								"titleKey": "config_modality_provider",
+								"descriptionKey": "config_modality_provider_hint"
+							},
+							"modelId": {
+								"type": "string",
+								"titleKey": "config_modality_model",
+								"descriptionKey": "config_modality_model_hint"
+							}
+						}
+					},
+					"audio": {
+						"type": "object",
+						"properties": {
+							"enabled": {
+								"type": "boolean",
+								"default": true,
+								"titleKey": "config_modality_enabled",
+								"descriptionKey": "config_modality_enabled_hint"
+							},
+							"activation": {
+								"type": "string",
+								"enum": ["when_unsupported", "always"],
+								"default": "when_unsupported",
+								"enumLabels": {
+									"when_unsupported": "config_activation_when_unsupported",
+									"always": "config_activation_always"
+								},
+								"titleKey": "config_modality_activation",
+								"descriptionKey": "config_modality_activation_hint"
+							},
+							"providerId": {
+								"type": "string",
+								"titleKey": "config_modality_provider",
+								"descriptionKey": "config_modality_provider_hint"
+							},
+							"modelId": {
+								"type": "string",
+								"titleKey": "config_modality_model",
+								"descriptionKey": "config_modality_model_hint"
+							}
+						}
+					},
+					"image": {
+						"type": "object",
+						"properties": {
+							"enabled": {
+								"type": "boolean",
+								"default": true,
+								"titleKey": "config_modality_enabled",
+								"descriptionKey": "config_modality_enabled_hint"
+							},
+							"activation": {
+								"type": "string",
+								"enum": ["when_unsupported", "always"],
+								"default": "when_unsupported",
+								"enumLabels": {
+									"when_unsupported": "config_activation_when_unsupported",
+									"always": "config_activation_always"
+								},
+								"titleKey": "config_modality_activation",
+								"descriptionKey": "config_modality_activation_hint"
+							},
+							"providerId": {
+								"type": "string",
+								"titleKey": "config_modality_provider",
+								"descriptionKey": "config_modality_provider_hint"
+							},
+							"modelId": {
+								"type": "string",
+								"titleKey": "config_modality_model",
+								"descriptionKey": "config_modality_model_hint"
+							}
+						}
+					}
+				}
+			}
+		},
+		"type": "object"
+	},
+	"configEnv": {},
+	"secretKeys": []
+}

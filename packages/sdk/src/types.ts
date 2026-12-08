@@ -209,7 +209,15 @@ export interface PluginModelPort {
 
 export type PluginModelMessageContentPart =
 	| { readonly type: "text"; readonly text: string }
-	| { readonly type: "image"; readonly data: string; readonly mimeType: string };
+	| { readonly type: "image"; readonly data: string; readonly mimeType: string }
+	/**
+	 * Base64 video bytes for a model that advertises `video-input`. Providers that do not accept
+	 * native video blocks reject the request; the caller is expected to have selected a
+	 * video-capable model first.
+	 */
+	| { readonly type: "video"; readonly data: string; readonly mimeType: string }
+	/** Base64 audio bytes for a model that advertises `audio-input`. */
+	| { readonly type: "audio"; readonly data: string; readonly mimeType: string };
 
 export interface PluginModelCompleteMessage {
 	readonly role: "system" | "user" | "assistant";
@@ -477,6 +485,7 @@ export interface PluginModelProvider {
 	/** Optional text/multimodal completion handler. */
 	complete?(
 		request: PluginModelCompleteRequest,
+		options?: { readonly onMessage?: (message: unknown) => void },
 	): Promise<PluginModelCompleteResult> | PluginModelCompleteResult;
 	/** Optional embedding port (`embedding` capability). */
 	embed?(request: PluginEmbeddingRequest): Promise<PluginEmbeddingResult> | PluginEmbeddingResult;

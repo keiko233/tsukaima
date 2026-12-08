@@ -15,7 +15,15 @@ export interface InboundMediaChannel {
 	fetchMedia?(part: MessagePart): Promise<Uint8Array | undefined>;
 }
 
-type InboundMediaPart = Extract<MessagePart, { type: "file" | "image" | "sticker" }>;
+/**
+ * Inbound parts whose bytes the host stores. Video and audio are included so a delegation tool
+ * can resolve them by canonical `mediaId` later, instead of the transcript carrying only a
+ * placeholder the model cannot act on.
+ */
+type InboundMediaPart = Extract<
+	MessagePart,
+	{ type: "audio" | "file" | "image" | "sticker" | "video" }
+>;
 
 export type InboundMediaResolution =
 	| {
@@ -160,13 +168,19 @@ export class InboundMediaResolver {
 		part: InboundMediaPart,
 		withSourceUrl: boolean,
 	): {
-		readonly kind: "file" | "image" | "sticker";
+		readonly durationMs?: number;
+		readonly kind: "audio" | "file" | "image" | "sticker" | "video";
 		readonly mimeType?: string;
 		readonly source: "channel";
 		readonly sourceUrl?: string;
 	} {
 		return {
-			kind: part.type === "file" ? "file" : part.type === "sticker" ? "sticker" : "image",
+			...(part.type === "audio" || part.type === "video"
+				? part.durationMs === undefined
+					? {}
+					: { durationMs: part.durationMs }
+				: {}),
+			kind: part.type,
 			...(part.mimeType === undefined ? {} : { mimeType: part.mimeType }),
 			source: "channel",
 			...(withSourceUrl && part.sourceUrl !== undefined ? { sourceUrl: part.sourceUrl } : {}),

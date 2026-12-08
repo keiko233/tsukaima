@@ -55,6 +55,25 @@ const VIDEO_MEDIA_CONTENT_TYPES: readonly string[] = [
 	"video/x-matroska",
 ];
 
+/** Voice/audio responses NapCat/CDNs return; octet-stream is common for voice clips. */
+const AUDIO_MEDIA_CONTENT_TYPES: readonly string[] = [
+	"application/octet-stream",
+	"audio/aac",
+	"audio/amr",
+	"audio/flac",
+	"audio/m4a",
+	"audio/mp3",
+	"audio/mp4",
+	"audio/mpeg",
+	"audio/ogg",
+	"audio/opus",
+	"audio/silk",
+	"audio/wav",
+	"audio/webm",
+	"audio/x-m4a",
+	"audio/x-wav",
+];
+
 const DEFAULT_MIME: Record<MediaKind, string> = {
 	audio: "audio/ogg",
 	file: "application/octet-stream",
@@ -196,13 +215,16 @@ export class MediaService {
 
 	/**
 	 * Store bytes supplied by a channel. Content sniffing wins over the declared type for the same
-	 * reason as `storeFromUrl`: NapCat often labels images as `application/octet-stream`.
+	 * reason as `storeFromUrl`: NapCat often labels images as `application/octet-stream`. Sniffing
+	 * is image-only, so a voice clip or video whose leading bytes happen to look like an image
+	 * header is never relabelled as a picture.
 	 */
 	async storeFetchedBytes(
 		bytes: Uint8Array,
 		input: Omit<MediaStoreInput, "bytes">,
 	): Promise<StoredMedia> {
-		const sniffed = input.kind === "file" ? undefined : sniffImageMime(bytes);
+		const sniffed =
+			input.kind === "image" || input.kind === "sticker" ? sniffImageMime(bytes) : undefined;
 		return this.store({
 			...input,
 			bytes,
@@ -216,24 +238,28 @@ export class MediaService {
 	): Promise<StoredMedia> {
 		// Inbound URLs are attacker-controlled. Public-destination, redirect, size, and content
 		// type checks live in the guard; a failure means the part stays a placeholder. Video parts
-		// get a video MIME allowlist on the exact same DNS-pinned fetch guard.
+		// get a video MIME allowlist on the exact same DNS-pinned fetch guard, and audio parts an
+		// audio one.
 		const policy =
 			input.kind === "video"
 				? { ...this.#fetchPolicy, allowedContentTypes: VIDEO_MEDIA_CONTENT_TYPES }
-				: input.kind === "file"
-					? {
-							...this.#fetchPolicy,
-							allowedContentTypes: DOCUMENT_MEDIA_CONTENT_TYPES,
-							mode: "document" as const,
-						}
-					: this.#fetchPolicy;
+				: input.kind === "audio"
+					? { ...this.#fetchPolicy, allowedContentTypes: AUDIO_MEDIA_CONTENT_TYPES }
+					: input.kind === "file"
+						? {
+								...this.#fetchPolicy,
+								allowedContentTypes: DOCUMENT_MEDIA_CONTENT_TYPES,
+								mode: "document" as const,
+							}
+						: this.#fetchPolicy;
 		const fetched = await fetchGuardedMedia(url, {
 			policy,
 			...(this.#resolve === undefined ? {} : { resolve: this.#resolve }),
 			...(this.#transport === undefined ? {} : { transport: this.#transport }),
 		});
 		const bytes = fetched.bytes;
-		const sniffed = input.kind === "file" ? undefined : sniffImageMime(bytes);
+		const sniffed =
+			input.kind === "image" || input.kind === "sticker" ? sniffImageMime(bytes) : undefined;
 		// Trust content sniffing over a declared type; fall back to the validated response type.
 		const mimeType = sniffed ?? fetched.mimeType;
 		return this.store({

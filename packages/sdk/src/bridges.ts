@@ -751,11 +751,18 @@ function toPortMessages(
 				content:
 					typeof message.content === "string"
 						? message.content
-						: message.content.map((part) =>
-								part.type === "text"
-									? { text: part.text, type: "text" as const }
-									: { data: part.data, mimeType: part.mimeType, type: "image" as const },
-							),
+						: message.content.map((part) => {
+								if (part.type === "text") return { text: part.text, type: "text" as const };
+								// The port's user content is text plus images only. A native video/audio
+								// block must never be relabelled as an image, so the port path fails loudly
+								// and only a provider with its own `complete` handler can serve it.
+								if (part.type !== "image") {
+									throw new Error(
+										`Model port cannot carry a native ${part.type} content part; use a provider that implements complete`,
+									);
+								}
+								return { data: part.data, mimeType: part.mimeType, type: "image" as const };
+							}),
 				role: "user" as const,
 				timestamp,
 			});
@@ -872,12 +879,31 @@ export async function completePluginModel(
 	}
 	const { modelId, provider } = await resolveCompletionTarget(providers, request);
 	if (provider.complete !== undefined) {
-		return await provider.complete({
-			...request,
-			...(modelId === undefined ? {} : { modelId }),
-			providerId: provider.id,
-		});
+		return await provider.complete(
+			{
+				...request,
+				...(modelId === undefined ? {} : { modelId }),
+				providerId: provider.id,
+			},
+			options,
+		);
 	}
+	return await completeThroughProviderPort(provider, modelId, request, options);
+}
+
+/**
+ * Runs one completion through a provider's pi-ai model port.
+ *
+ * Exported so a provider that implements `complete` for content the port cannot express (native
+ * `video` / `audio` blocks) can delegate its ordinary text/image requests here instead of
+ * reimplementing port resolution and error handling.
+ */
+export async function completeThroughProviderPort(
+	provider: PluginModelProvider,
+	modelId: string | undefined,
+	request: PluginModelCompleteRequest,
+	options: { readonly onMessage?: (message: unknown) => void } = {},
+): Promise<PluginModelCompleteResult> {
 	const port = await provider.createPort(
 		options.onMessage === undefined ? {} : { onMessage: options.onMessage },
 	);

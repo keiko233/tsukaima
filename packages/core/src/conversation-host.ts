@@ -40,6 +40,7 @@ import {
 	conversationPolicySchema,
 	defaultConversationPolicy,
 	durableDocumentKinds,
+	messagePartModelText,
 	messagePartSchema,
 	messagePartText,
 	messagePartsText,
@@ -3876,7 +3877,8 @@ export class PiDurableConversationHost {
 		// request or silently drops them, and the placeholder text is the honest description of
 		// what that model can actually use.
 		const agent = await conversation.agent(BACKGROUND_CONTEXT);
-		if (!this.modelAcceptsImages(this.effectiveModelRef(agent.model))) {
+		const modelRef = this.effectiveModelRef(agent.model);
+		if (!this.modelAcceptsImages(modelRef)) {
 			return this.envelopesToText(envelopes);
 		}
 
@@ -3907,7 +3909,10 @@ export class PiDurableConversationHost {
 				}
 				const messagePart = parsed.data;
 				if (messagePart.type !== "image" && messagePart.type !== "sticker") {
-					textParts.push(messagePartText(messagePart));
+					// Video and audio never become model blocks, so the text form is the only chance
+					// the model gets to learn the part exists. Keeping the canonical `mediaId` there
+					// lets a delegation tool resolve exactly those bytes.
+					textParts.push(messagePartModelText(messagePart));
 					continue;
 				}
 				sawMedia = true;
@@ -3921,7 +3926,7 @@ export class PiDurableConversationHost {
 					textParts.push(
 						messagePart.type === "sticker" && messagePart.channelRef?.startsWith("face:") === true
 							? messagePartText(messagePart)
-							: `[${messagePart.type} unavailable]`,
+							: `[${messagePart.type} unavailable${messagePart.mediaId === undefined ? "" : ` mediaId=${messagePart.mediaId}`}]`,
 					);
 					continue;
 				}
@@ -3962,7 +3967,8 @@ export class PiDurableConversationHost {
 	/**
 	 * Durable user message text: one `[HH:mm] Speaker [reply to …]: content` line per envelope,
 	 * preceded only by explicitly attached context. Trigger telemetry stays out of the
-	 * transcript; the turn-context hook delivers it ephemerally.
+	 * transcript; the turn-context hook delivers it ephemerally. Stored media keeps its canonical
+	 * `mediaId` so a model that lacks the input modality can still delegate the analysis.
 	 */
 	private envelopesToText(envelopes: readonly StoredEnvelope[]): string {
 		const attached = this.attachedContexts(envelopes);
@@ -3972,7 +3978,7 @@ export class PiDurableConversationHost {
 				const content = parts
 					.map((part) => {
 						const parsed = messagePartSchema.safeParse(part);
-						if (parsed.success) return messagePartText(parsed.data);
+						if (parsed.success) return messagePartModelText(parsed.data);
 						return typeof part === "object" && part !== null && "type" in part
 							? `[${String(part.type)}]`
 							: "";

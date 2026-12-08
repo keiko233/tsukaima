@@ -181,6 +181,7 @@ export {
 	allocateModelToolNames,
 	cancelVideoJobPluginModel,
 	completePluginModel,
+	completeThroughProviderPort,
 	decideChoicePluginModel,
 	generateImagePluginModel,
 	pollVideoJobPluginModel,

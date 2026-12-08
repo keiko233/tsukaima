@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { messagePartSchema, messagePartText, messagePartsText, type MessagePart } from "./base.ts";
+import {
+	messagePartMediaReferenceText,
+	messagePartModelText,
+	messagePartSchema,
+	messagePartText,
+	messagePartsText,
+	type MessagePart,
+} from "./base.ts";
 
 describe("message parts", () => {
 	test("keeps legacy hash-only image/sticker rows readable", () => {
@@ -46,5 +53,39 @@ describe("message parts", () => {
 		expect(
 			messagePartSchema.parse({ fileName: "x.txt", sourceUrl: "https://x.test/x", type: "file" }),
 		).toEqual({ fileName: "x.txt", sourceUrl: "https://x.test/x", type: "file" });
+	});
+
+	test("exposes the canonical media reference for stored media parts", () => {
+		expect(
+			messagePartMediaReferenceText({
+				durationMs: 12_400,
+				mediaId: "media-video",
+				mimeType: "video/mp4",
+				type: "video",
+			}),
+		).toBe("[video mediaId=media-video mime=video/mp4 duration=12s]");
+		expect(messagePartMediaReferenceText({ mediaId: "media-audio", type: "audio" })).toBe(
+			"[audio mediaId=media-audio]",
+		);
+		expect(messagePartMediaReferenceText({ mediaId: "media-image", type: "image" })).toBe(
+			"[image mediaId=media-image]",
+		);
+	});
+
+	test("omits the reference for parts whose bytes are not in the media store", () => {
+		expect(
+			messagePartMediaReferenceText({ sourceUrl: "https://cdn.test/a.mp4", type: "video" }),
+		).toBe("[video]");
+		expect(messagePartMediaReferenceText({ channelRef: "file-1", type: "audio" })).toBe("[audio]");
+	});
+
+	test("keeps model text reference-bearing and transcript text neutral", () => {
+		const stored: MessagePart = { mediaId: "media-video", type: "video" };
+		expect(messagePartModelText(stored)).toBe("[video mediaId=media-video]");
+		expect(messagePartText(stored)).toBe("[video]");
+		// Non-media parts and sticker faces must not change their neutral rendering.
+		expect(messagePartModelText({ text: "hi", type: "text" })).toBe("hi");
+		expect(messagePartModelText({ channelRef: "face:1", type: "sticker" })).toBe("[sticker]");
+		expect(messagePartModelText({ fileName: "a.pdf", type: "file" })).toBe("[file: a.pdf]");
 	});
 });
