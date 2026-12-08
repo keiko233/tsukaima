@@ -1170,5 +1170,20 @@
 	"policy_gate_timeout": "Gate timeout (ms)",
 	"policy_gate_breaker_threshold": "Breaker failure threshold",
 	"policy_gate_breaker_cooldown": "Breaker cooldown (ms)",
-	"policy_sidechat_interject_hint": "Only urgent direct messages while a long turn is working; identity probes and follow-ups stay on the main conversation."
+	"policy_sidechat_interject_hint": "Only urgent direct messages while a long turn is working; identity probes and follow-ups stay on the main conversation.",
+	"baseline_title": "Session handoff",
+	"baseline_compacting": "Compacting previous session context…",
+	"baseline_ready": "Inherited a summary from the previous session",
+	"baseline_failed": "Could not compact the previous session; this session starts fresh.",
+	"baseline_method_llm": "LLM summary",
+	"baseline_method_carry_forward": "Carried-forward summary",
+	"baseline_method_fallback": "Excerpt fallback",
+	"baseline_method_none": "No summary",
+	"baseline_chars": "{chars} characters",
+	"baseline_source": "From {title}",
+	"baseline_source_link": "Open source session",
+	"baseline_summary_toggle": "Show summary",
+	"baseline_summary_hide": "Hide summary",
+	"context_baseline_badge": "Inherited baseline",
+	"context_baseline_summary": "Handoff summary"
 }

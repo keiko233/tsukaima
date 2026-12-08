@@ -456,6 +456,23 @@ describe("WebUI chat and session service", () => {
 			expect(nextStats).not.toBeNull();
 			expect(nextStats!.messageCount).toBe(1);
 			expect(nextStats!.categories.messagesTokens).toBeGreaterThan(0);
+			expect(nextStats!.baselineSummary).not.toBeNull();
+
+			// The baseline a client renders is reachable from every session read, not just stats.
+			const nextDetail = await getSession(lifecycle, nextSession.id);
+			expect(nextDetail?.baseline).toMatchObject({
+				sourceSessionId: chat.sessionId,
+				sourceSessionTitle: "Day 1",
+				status: "ready",
+			});
+			expect(nextDetail?.baseline?.summaryChars).toBeGreaterThan(0);
+			expect(nextDetail?.baseline?.summaryText).toBe(nextStats!.baselineSummary);
+			expect((await listMessagePage(lifecycle, { sessionId: nextSession.id })).baseline).toEqual(
+				nextDetail?.baseline ?? null,
+			);
+
+			// The original session inherited nothing, so it must not claim a baseline.
+			expect((await getSession(lifecycle, chat.sessionId))?.baseline ?? null).toBeNull();
 
 			const inheritedPolicy = await lifecycle.conversationPolicy.effectivePolicy(nextSession.id);
 			expect(inheritedPolicy.trigger.keywords).toEqual(["friday-check"]);

@@ -218,6 +218,34 @@ describe("authenticated live event stream", () => {
 		await lifecycle.stop();
 	});
 
+	test("publishes cross-day baseline updates through the live event stream", async () => {
+		const directory = await createDirectory();
+		const { app, auth, lifecycle } = createApp(adminEnv(directory), {
+			eventHeartbeatMs: 1_000,
+		});
+		await lifecycle.start();
+		const cookie = await signIn(app);
+		const stream = await openEventStream(app, "/events/stream", cookie);
+		await stream.next("snapshot");
+
+		const { createLocalChat, createSession } = await import("../src/services/webui.ts");
+		const chat = await createLocalChat(lifecycle, {
+			sessionTitle: "Day 1",
+			title: "Synthetic baseline chat",
+		});
+		const next = await createSession(lifecycle, chat.chatId, "Day 2");
+
+		const frame = await stream.next("session.baseline");
+		const event = frame.data as LiveEvent & { type: "session.baseline" };
+		expect(event.sessionId).toBe(next.id);
+		expect(event.chatObjectId).toBe(chat.chatId);
+		expect(event.baseline.sourceSessionId).toBe(chat.sessionId);
+		expect(["compacting", "ready", "none"]).toContain(event.baseline.status);
+		await stream.close();
+		auth.stop();
+		await lifecycle.stop();
+	});
+
 	test("publishes live run state while the agent streams", async () => {
 		const directory = await createDirectory();
 		const { app, auth, lifecycle } = createApp(adminEnv(directory), {

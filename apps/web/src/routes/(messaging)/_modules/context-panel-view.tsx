@@ -64,6 +64,19 @@ function memoryTierLabel(tier: "recent" | "warm" | "long-term"): string {
 	}
 }
 
+function baselineMethodLabel(method: "llm" | "carry-forward" | "fallback" | "none"): string {
+	switch (method) {
+		case "llm":
+			return m.baseline_method_llm();
+		case "carry-forward":
+			return m.baseline_method_carry_forward();
+		case "fallback":
+			return m.baseline_method_fallback();
+		case "none":
+			return m.baseline_method_none();
+	}
+}
+
 interface BreakdownRowProps {
 	colorClass: string;
 	dotted?: boolean;
@@ -153,6 +166,7 @@ export function ContextPanelContent({
 	stats,
 }: ContextPanelContentProps) {
 	const [openSection, setOpenSection] = useState<"memories" | "tools" | "sections" | null>(null);
+	const [baselineOpen, setBaselineOpen] = useState(false);
 	const toggle = (key: "memories" | "tools" | "sections") =>
 		setOpenSection((current) => (current === key ? null : key));
 
@@ -415,6 +429,45 @@ export function ContextPanelContent({
 						</div>
 
 						<div className="mt-3 border-t border-border/60">
+							{stats.baseline && stats.baseline.status !== "none" ? (
+								<div>
+									<button
+										type="button"
+										aria-expanded={baselineOpen}
+										onClick={() => setBaselineOpen((current) => !current)}
+										className="flex w-full items-center gap-1.5 border-b border-border/40 py-1.5 text-left text-[11px] text-muted-foreground transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+									>
+										<ChevronRight
+											className={cn(
+												"size-3 shrink-0 transition-transform duration-150",
+												baselineOpen && "rotate-90",
+											)}
+										/>
+										<span className="min-w-0 flex-1 truncate text-ink">
+											{m.context_baseline_summary()}
+										</span>
+										<span className="font-mono tabular-nums text-muted-foreground">
+											{stats.baseline.summaryChars}
+										</span>
+									</button>
+									{baselineOpen ? (
+										<div className="mt-1 space-y-1.5 pl-5 pr-1 pb-2 text-[11px]">
+											<p className="text-muted-foreground">
+												{stats.baseline.status === "compacting"
+													? m.baseline_compacting()
+													: stats.baseline.status === "failed"
+														? m.baseline_failed()
+														: baselineMethodLabel(stats.baseline.method)}
+											</p>
+											{stats.baseline.summaryText ? (
+												<pre className="max-h-64 overflow-auto rounded-sm border border-line bg-muted/50 p-2 font-mono text-[11px] break-words whitespace-pre-wrap">
+													{stats.baseline.summaryText}
+												</pre>
+											) : null}
+										</div>
+									) : null}
+								</div>
+							) : null}
 							<AccordionGroup
 								count={stats.memories.items.length}
 								label={m.context_group_memories()}
@@ -532,6 +585,14 @@ export function ContextPanelContent({
 										<span aria-hidden="true">·</span>
 										<span className="font-mono text-[11px] text-accent-ink">
 											{m.context_compacted_badge()}
+										</span>
+									</>
+								) : null}
+								{stats.baseline && stats.baseline.status !== "none" ? (
+									<>
+										<span aria-hidden="true">·</span>
+										<span className="font-mono text-[11px] text-accent-ink">
+											{m.context_baseline_badge()}
 										</span>
 									</>
 								) : null}

@@ -276,6 +276,7 @@ const sampleStats: SessionContextStats = {
 		enabled: true,
 		keepRecentTokens: 16_000,
 	},
+	baselineSummary: null,
 	categories: {
 		memoriesTokens: 4_500,
 		messagesTokens: 138_300,

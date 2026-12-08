@@ -197,6 +197,7 @@ import {
 	type RestartSettlementOutcome,
 } from "./services/restart-coordinator.ts";
 import { OutboundService } from "./services/outbound.ts";
+import { SessionBaselineStore } from "./services/session-baseline.ts";
 import { RequestService } from "./services/request-service.ts";
 import { RepositoryService } from "./services/repository-service.ts";
 import { ScheduleExecutionService } from "./services/schedule-executor.ts";
@@ -345,6 +346,8 @@ export class TsukaimaLifecycle {
 	readonly github: GitHubService;
 	readonly githubAuth: GitHubCliService;
 	readonly replyDispatcher: ReplyDispatcher;
+	/** Cross-day handoff baseline state per session, including the in-flight `compacting` state. */
+	readonly sessionBaselines: SessionBaselineStore;
 	readonly outbound: OutboundService;
 	readonly requestService: RequestService;
 	readonly repository: RepositoryService;
@@ -476,6 +479,7 @@ export class TsukaimaLifecycle {
 		});
 		this.executionLock = new ConversationExecutionLock();
 		this.hooks = new HookBus(this.logger);
+		this.sessionBaselines = new SessionBaselineStore(() => this.domainDatabase, this.runtimeLog);
 		this.prompts = new PromptService(
 			() => this.domainDatabase,
 			(entry) => this.writeAudit(entry),
@@ -592,7 +596,15 @@ export class TsukaimaLifecycle {
 			policy: this.conversationPolicy,
 			promptContext: async (sessionId) => this.promptHooks.renderContext(sessionId),
 			liveRuns: this.liveRuns,
+			onSessionBaseline: ({ baseline, chatObjectId, sessionId }) => {
+				this.hooks.emitDetached("session.baseline", {
+					baseline,
+					chatObjectId,
+					sessionId,
+				});
+			},
 			runs: () => this.conversationRuns,
+			sessionBaselines: this.sessionBaselines,
 		});
 		this.outbound = new OutboundService({
 			audit: (entry) => this.writeAudit(entry),

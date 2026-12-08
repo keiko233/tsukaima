@@ -6,6 +6,7 @@ import {
 	type ConversationGatePort,
 	type PiDurableConversationHost,
 	type ResolvedReplyTarget,
+	type SeedConversationBaselineResult,
 	type TurnTrigger,
 } from "@tsukaima/core";
 import type {
@@ -13,6 +14,7 @@ import type {
 	InboundReplyDecision,
 	MessagePart,
 	MessageQuote,
+	SessionBaseline,
 } from "@tsukaima/contracts";
 import {
 	channelNoticeSchema,
@@ -42,6 +44,7 @@ import type { ConversationPolicyService } from "./conversation-policy.ts";
 import type { ConversationRunService } from "./conversation-runs.ts";
 import type { LiveRunCache } from "./live-run-cache.ts";
 import { loadMentionLabels } from "./mention-labels.ts";
+import type { SessionBaselineStore } from "./session-baseline.ts";
 import { isValidTimeZone, localParts } from "./schedule-time.ts";
 import { detectQuietFeedback, isLowSubstanceReaction } from "./social-profile.ts";
 
@@ -105,6 +108,17 @@ export interface ConversationRouterOptions {
 	}) => void;
 	/** Durable run lookup for timeline sequencing and busy delivery-mode labels. */
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
+	/** Publish each baseline state change so a connected WebUI can follow the compaction. */
+	readonly onSessionBaseline?: (input: {
+		readonly baseline: SessionBaseline;
+		readonly chatObjectId: string;
+		readonly sessionId: string;
+	}) => void;
+	/**
+	 * Cross-day handoff baseline state. Written before the summarizer starts so a client can show
+	 * the compaction in progress, and settled once it does.
+	 */
+	readonly sessionBaselines?: SessionBaselineStore;
 	/** Live run view advanced when an inbound steer opens a continuation segment. */
 	readonly liveRuns?: LiveRunCache | undefined;
 	/** IANA time zone for daily session boundaries (defaults to the host's local time zone). */
@@ -193,6 +207,8 @@ export class ConversationRouter {
 	readonly #onInboundPersisted: ConversationRouterOptions["onInboundPersisted"];
 	readonly #promptContext: ConversationRouterOptions["promptContext"];
 	readonly #runs: ConversationRouterOptions["runs"];
+	readonly #onSessionBaseline: ConversationRouterOptions["onSessionBaseline"];
+	readonly #sessionBaselines: SessionBaselineStore | undefined;
 	readonly #liveRuns: ConversationRouterOptions["liveRuns"];
 	readonly #timeZone: string;
 	readonly #ingesting = new Set<string>();
@@ -225,6 +241,8 @@ export class ConversationRouter {
 		this.#policy = options.policy;
 		this.#promptContext = options.promptContext;
 		this.#runs = options.runs;
+		this.#onSessionBaseline = options.onSessionBaseline;
+		this.#sessionBaselines = options.sessionBaselines;
 		this.#liveRuns = options.liveRuns;
 		this.#timeZone = resolveRouterTimeZone(options.timeZone);
 	}
@@ -1427,6 +1445,7 @@ export class ConversationRouter {
 						createdAt: receiving.createdAt,
 						durableConversationId: receiving.durableConversationId,
 						id: receiving.id,
+						title: receiving.title,
 					},
 					todayKey,
 				});
@@ -1462,6 +1481,7 @@ export class ConversationRouter {
 						createdAt: latest.createdAt,
 						durableConversationId: latest.durableConversationId,
 						id: latest.id,
+						title: latest.title,
 					},
 					todayKey,
 				});
@@ -1491,6 +1511,7 @@ export class ConversationRouter {
 			readonly createdAt: string;
 			readonly durableConversationId: string;
 			readonly id: string;
+			readonly title?: string | null;
 		};
 		readonly todayKey: string;
 	}): Promise<{
@@ -1499,40 +1520,8 @@ export class ConversationRouter {
 		sessionId: string;
 	}> {
 		const durableConversationId = await input.host.createConversation();
-		let baseline: {
-			readonly method: "llm" | "carry-forward" | "fallback" | "none";
-			readonly seeded: boolean;
-			readonly summaryChars: number;
-		} = { method: "none", seeded: false, summaryChars: 0 };
-		if (input.previous !== undefined) {
-			try {
-				const personaChanged =
-					this.#policy === undefined
-						? false
-						: await this.#policy.personaChangedSince(
-								{
-									chatKind: input.kind,
-									chatObjectId: input.chatObjectId,
-									conversationId: input.previous.id,
-								},
-								input.previous.createdAt,
-							);
-				if (!personaChanged) {
-					baseline = await input.host.seedConversationBaseline(
-						durableConversationId,
-						input.previous.durableConversationId,
-						{ carryForwardPreviousSummary: true },
-					);
-				}
-			} catch (error) {
-				this.#logger.warn("failed to seed daily session baseline", {
-					chatObjectId: input.chatObjectId,
-					error: error instanceof Error ? error.message : String(error),
-					previousSessionId: input.previous.id,
-				});
-			}
-		}
 		const sessionId = randomUUID();
+		const sourceSessionTitle = input.previous?.title ?? null;
 		input.database.transaction((tx) => {
 			tx.update(conversations)
 				.set({ isReceiving: 0 })
@@ -1562,6 +1551,17 @@ export class ConversationRouter {
 		if (input.previous !== undefined && this.#policy !== undefined) {
 			await this.#policy.inheritConversationPolicy(input.previous.id, sessionId);
 		}
+		// The row exists before the summarizer runs, so a client watching this session can render
+		// "compacting" instead of an empty transcript while the LLM summary is in flight.
+		const baseline = await this.#seedDailyBaseline({
+			chatObjectId: input.chatObjectId,
+			durableConversationId,
+			host: input.host,
+			kind: input.kind,
+			previous: input.previous,
+			sessionId,
+			sourceSessionTitle,
+		});
 		if (input.previous !== undefined) {
 			this.#logger.info("rotated daily conversation session", {
 				baselineMethod: baseline.method,
@@ -1587,6 +1587,102 @@ export class ConversationRouter {
 			});
 		}
 		return { chatObjectId: input.chatObjectId, durableConversationId, sessionId };
+	}
+
+	/**
+	 * Seed a freshly opened daily session with the previous session's compacted context, tracking
+	 * the state so a client can follow it. Seeding failure is never fatal: the session starts
+	 * without an inherited summary and the failure is recorded as such.
+	 */
+	async #seedDailyBaseline(input: {
+		readonly chatObjectId: string;
+		readonly durableConversationId: string;
+		readonly host: PiDurableConversationHost;
+		readonly kind: "private" | "group";
+		readonly previous:
+			| {
+					readonly createdAt: string;
+					readonly durableConversationId: string;
+					readonly id: string;
+			  }
+			| undefined;
+		readonly sessionId: string;
+		readonly sourceSessionTitle: string | null;
+	}): Promise<SeedConversationBaselineResult> {
+		const previous = input.previous;
+		if (previous === undefined) return { method: "none", seeded: false, summaryChars: 0 };
+		const sourceSessionId = previous.id;
+		const started = this.#sessionBaselines?.start({
+			sessionId: input.sessionId,
+			sourceSessionId,
+			sourceSessionTitle: input.sourceSessionTitle,
+		});
+		if (started !== undefined) {
+			this.#onSessionBaseline?.({
+				baseline: started,
+				chatObjectId: input.chatObjectId,
+				sessionId: input.sessionId,
+			});
+		}
+		try {
+			const personaChanged =
+				this.#policy === undefined
+					? false
+					: await this.#policy.personaChangedSince(
+							{
+								chatKind: input.kind,
+								chatObjectId: input.chatObjectId,
+								conversationId: previous.id,
+							},
+							previous.createdAt,
+						);
+			const result = personaChanged
+				? { method: "none" as const, seeded: false, summaryChars: 0 }
+				: await input.host.seedConversationBaseline(
+						input.durableConversationId,
+						previous.durableConversationId,
+						{ carryForwardPreviousSummary: true },
+					);
+			const summaryText = result.seeded
+				? await input.host.readBaselineSummary(input.durableConversationId)
+				: null;
+			const settled = await this.#sessionBaselines?.settle({
+				result,
+				sessionId: input.sessionId,
+				sourceSessionId,
+				sourceSessionTitle: input.sourceSessionTitle,
+				summaryText,
+			});
+			if (settled !== undefined) {
+				this.#onSessionBaseline?.({
+					baseline: settled,
+					chatObjectId: input.chatObjectId,
+					sessionId: input.sessionId,
+				});
+			}
+			return result;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			this.#logger.warn("failed to seed daily session baseline", {
+				chatObjectId: input.chatObjectId,
+				error: message,
+				previousSessionId: previous.id,
+			});
+			const failed = await this.#sessionBaselines?.fail({
+				error: message,
+				sessionId: input.sessionId,
+				sourceSessionId,
+				sourceSessionTitle: input.sourceSessionTitle,
+			});
+			if (failed !== undefined) {
+				this.#onSessionBaseline?.({
+					baseline: failed,
+					chatObjectId: input.chatObjectId,
+					sessionId: input.sessionId,
+				});
+			}
+			return { method: "none", seeded: false, summaryChars: 0 };
+		}
 	}
 
 	async #withChatSessionLock<T>(chatObjectId: string, run: () => Promise<T>): Promise<T> {

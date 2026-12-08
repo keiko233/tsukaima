@@ -1,0 +1,1 @@
+ALTER TABLE `conversations` ADD `baseline_json` text;

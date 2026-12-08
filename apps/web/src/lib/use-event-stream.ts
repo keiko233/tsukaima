@@ -6,6 +6,7 @@ import type { PluginRow } from "@tsukaima/contracts";
 import { useEffect } from "react";
 import { orpc } from "./api";
 import { applyRunDelta, getLiveRun, setLiveRun } from "./live-run-store";
+import { setLiveBaseline } from "./live-baseline-store";
 import { invalidateMessageLists, refreshMessageInCache } from "./message-cache";
 import { runtimeUrl } from "./runtime-url";
 
@@ -22,6 +23,7 @@ const EVENT_TYPES = [
 	"plugin.status",
 	"schedule.changed",
 	"tools.changed",
+	"session.baseline",
 	"run.state",
 	"run.delta",
 ] as const;
@@ -115,6 +117,27 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 				queryClient.invalidateQueries({ queryKey: orpc.admin.sessions.contextStats.key() }),
 			]);
 			return;
+		case "session.baseline": {
+			// Written to its own store first so the banner updates immediately; the settled state
+			// then invalidates the queries that carry the same value for a client that missed it.
+			setLiveBaseline(event.sessionId, event.baseline);
+			void Promise.all([
+				// The rollover also created the session itself, so the chat tree has to catch up.
+				queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
+				queryClient.invalidateQueries({
+					queryKey: orpc.admin.sessions.get.key({ input: { sessionId: event.sessionId } }),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: orpc.admin.sessions.messages.key({ input: { sessionId: event.sessionId } }),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: orpc.admin.sessions.contextStats.key({
+						input: { sessionId: event.sessionId },
+					}),
+				}),
+			]);
+			return;
+		}
 		case "run.state": {
 			// Snapshot from the KV cache on connect, or the terminal `run: null`. Written to its
 			// own store so a 100ms partial does not invalidate the transcript and diagnostics.

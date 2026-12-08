@@ -6,6 +6,15 @@ mock.module("@/paraglide/messages", () => ({
 	m: {
 		context_autocompact_buffer: () => "Autocompact buffer",
 		context_autocompact_threshold: ({ tokens }: { tokens: string }) => `Compacts at ${tokens}`,
+		baseline_chars: ({ chars }: { chars: string }) => `${chars} characters`,
+		baseline_compacting: () => "Compacting previous session context…",
+		baseline_failed: () => "Could not compact the previous session; this session starts fresh.",
+		baseline_method_carry_forward: () => "Carried-forward summary",
+		baseline_method_fallback: () => "Excerpt fallback",
+		baseline_method_llm: () => "LLM summary",
+		baseline_method_none: () => "No summary",
+		context_baseline_badge: () => "Inherited baseline",
+		context_baseline_summary: () => "Handoff summary",
 		context_category_memories: () => "Memories",
 		context_category_messages: () => "Messages",
 		context_category_other_system: () => "Other system",
@@ -65,6 +74,17 @@ const sampleStats: SessionContextStats = {
 		toolsTokens: 18_700,
 		turnContextTokens: 0,
 	},
+	baseline: {
+		error: null,
+		method: "llm",
+		sourceSessionId: "session-previous",
+		sourceSessionTitle: "2026-01-01",
+		status: "ready",
+		summaryChars: 128,
+		summaryText: "Synthetic inherited summary",
+		updatedAt: "2026-01-02T00:00:00.000Z",
+	},
+	baselineSummary: "Synthetic inherited summary",
 	compacted: true,
 	contextWindow: 1_000_000,
 	deferredToolsTokens: 25_600,
@@ -148,6 +168,17 @@ describe("ContextPanel", () => {
 		expect(html).toContain("Measured");
 		expect(html).toContain("18 messages");
 		expect(html).toContain("Compacted");
+		expect(html).toContain("Inherited baseline");
+		expect(html).toContain("Handoff summary");
+		expect(html).toContain("128");
+	});
+
+	test("hides the inherited baseline when a session carries none", () => {
+		const html = renderToStaticMarkup(
+			<ContextPanelContent stats={{ ...sampleStats, baseline: null }} />,
+		);
+		expect(html).not.toContain("Inherited baseline");
+		expect(html).not.toContain("Handoff summary");
 	});
 
 	test("renders loading and empty states", () => {

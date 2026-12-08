@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
 	liveEventSchema,
 	liveScheduleChangedEventSchema,
+	liveSessionBaselineEventSchema,
 	liveToolsChangedEventSchema,
 	type LiveEvent,
 } from "@tsukaima/contracts";
@@ -254,6 +255,20 @@ export function createLiveEventStream(
 					...parsed.data,
 					timestamp: timestamp(),
 					type: "tools.changed",
+				});
+			}),
+			hooks.on("session.baseline", (payload) => {
+				const parsed = liveSessionBaselineEventSchema
+					.omit({ timestamp: true, type: true })
+					.safeParse(payload);
+				if (!parsed.success) {
+					logger?.warn("dropped invalid session.baseline hook payload");
+					return;
+				}
+				publish(send, logger, {
+					...parsed.data,
+					timestamp: timestamp(),
+					type: "session.baseline",
 				});
 			}),
 			hooks.on("before.reply", (payload) => {

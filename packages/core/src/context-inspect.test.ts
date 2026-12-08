@@ -402,6 +402,12 @@ describe("inspectConversationContext", () => {
 			expect(summaryCalls[0]?.previousSummary).toBeUndefined();
 			expect(summaryCalls[0]?.transcript).toContain("weekend hike");
 			expect((await host.inspectConversationContext(day2))?.messageCount).toBe(1);
+			// A `pi.reset` handoff is not a CompactionEntry, so `compacted` stays false while the
+			// inherited summary is still readable from the head of the context.
+			const day2Stats = await host.inspectConversationContext(day2);
+			expect(day2Stats?.compacted).toBe(false);
+			expect(day2Stats?.baselineSummary).toBe("Baseline summary #1");
+			expect(await host.readBaselineSummary(day2)).toBe("Baseline summary #1");
 
 			// Day 2 has no new messages -> day 3 carries forward without another LLM call.
 			const day3 = await host.createConversation();
@@ -445,6 +451,8 @@ describe("inspectConversationContext", () => {
 				carryForwardPreviousSummary: false,
 			});
 			expect(day6Seed).toEqual({ method: "none", seeded: false, summaryChars: 0 });
+			expect(await host.readBaselineSummary(day6)).toBeNull();
+			expect(await host.readBaselineSummary("not-a-number")).toBeNull();
 
 			await host.close();
 			await storage.close(BACKGROUND_CONTEXT);
