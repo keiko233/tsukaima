@@ -8,7 +8,12 @@ import {
 	type ContentPart,
 	type StreamChunk,
 } from "@tanstack/ai";
-import { createHarnessHost, defineHarness, type HarnessPersistence } from "@tanstack/ai-harness";
+import {
+	createHarnessHost,
+	defineHarness,
+	type AnyHarness,
+	type HarnessPersistence,
+} from "@tanstack/ai-harness";
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
 import { CodingRunner, CommandRejectedError, SCRUBBED_COMMAND_ENV } from "./runner.ts";
@@ -198,6 +203,8 @@ export interface TanStackWorkspaceRunnerConfig {
 	readonly additionalTools?: readonly AnyTool[];
 	/** Native tools to expose. Defaults to read, bash, edit, and write. */
 	readonly nativeTools?: readonly TanStackWorkspaceNativeToolName[];
+	/** Optional shared HarnessHost. When omitted, the runner creates and owns its own host. */
+	readonly host?: WorkspaceHost | undefined;
 	/** Where session logs live. Defaults to `memoryPersistence()`, which is lost on restart. */
 	readonly persistence?: HarnessPersistence;
 	/** Stable identity of the workspace conversation inside the log store. */
@@ -237,6 +244,7 @@ const DEFAULT_SYSTEM_PROMPT = [
 ].join("\n");
 
 type WorkspaceHost = ReturnType<typeof createHarnessHost>;
+type WorkspaceHarness = AnyHarness;
 type WorkspaceSession = Awaited<ReturnType<WorkspaceHost["open"]>>;
 
 /**
@@ -249,6 +257,8 @@ type WorkspaceSession = Awaited<ReturnType<WorkspaceHost["open"]>>;
 export class TanStackWorkspaceRunner {
 	readonly #config: TanStackWorkspaceRunnerConfig;
 	#host: WorkspaceHost | undefined;
+	#harness: WorkspaceHarness | undefined;
+	#ownsHost = false;
 	#session: WorkspaceSession | undefined;
 	#executor: SandboxExecutor | undefined;
 	#activeRun: Promise<TanStackWorkspaceRunResult> | undefined;
@@ -303,12 +313,24 @@ export class TanStackWorkspaceRunner {
 			],
 			tools: [...createNativeTools(resolved, executor), ...resolved.additionalTools],
 		});
-		this.#host = createHarnessHost({
-			persistence: this.#config.persistence ?? memoryPersistence(),
-			harnesses: [harness],
-		});
+		this.#harness = harness;
+		this.#ownsHost = this.#config.host === undefined;
+		this.#host =
+			this.#config.host ??
+			createHarnessHost({
+				persistence: this.#config.persistence ?? memoryPersistence(),
+				harnesses: [harness],
+			});
 		this.#tools = harness.tools ?? [];
 		this.#session = await this.#host.open(harness, { threadId: this.#config.threadId });
+	}
+
+	get host(): WorkspaceHost | undefined {
+		return this.#host;
+	}
+
+	get harness(): WorkspaceHarness | undefined {
+		return this.#harness;
 	}
 
 	get threadId(): string {
@@ -423,8 +445,11 @@ export class TanStackWorkspaceRunner {
 		this.#closed = true;
 		const session = this.#session;
 		const host = this.#host;
+		const ownsHost = this.#ownsHost;
 		this.#session = undefined;
 		this.#host = undefined;
+		this.#harness = undefined;
+		this.#ownsHost = false;
 		this.#executor = undefined;
 		this.#activeRun = undefined;
 		this.#abortActiveRun = undefined;
@@ -433,7 +458,7 @@ export class TanStackWorkspaceRunner {
 		const closeOptions: { recoverable?: boolean } =
 			options.recoverable === undefined ? {} : { recoverable: options.recoverable };
 		await session?.close();
-		await host?.close(closeOptions);
+		if (ownsHost) await host?.close(closeOptions);
 	}
 
 	#requireSession(): WorkspaceSession {

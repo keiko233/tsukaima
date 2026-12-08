@@ -795,8 +795,9 @@ describe("workspace native Pi integration", () => {
 		);
 		const entryId = answer.durableEntryId;
 		if (entryId === null) throw new Error("Answer entry id missing");
-		const final = await lifecycle.liveRuns.final(entryId);
-		const toolSteps = final?.steps.filter((step) => step.kind === "tool") ?? [];
+		const { listRunSteps } = await import("../src/services/webui.ts");
+		const final = await listRunSteps(lifecycle, { entryId, sessionId: workspace.sessionId });
+		const toolSteps = final.steps.filter((step) => step.kind === "tool");
 		expect(toolSteps).toHaveLength(2);
 		for (const step of toolSteps) {
 			if (step.kind !== "tool") continue;
@@ -831,17 +832,13 @@ describe("workspace native Pi integration", () => {
 			source: "webui",
 			text: "Start the slow request.",
 		});
-		await waitFor(() =>
-			lifecycle.liveRuns
-				.snapshot(workspace.sessionId)
-				.then((state) => (state === undefined || state.settled ? undefined : true)),
+		await waitFor(async () =>
+			lifecycle.workspaceNative.isRunning(workspace.sessionId) ? true : undefined,
 		);
 		const abort = await abortSessionRun(lifecycle, workspace.sessionId);
 		expect(abort.ok).toBe(true);
-		await waitFor(() =>
-			lifecycle.liveRuns
-				.snapshot(workspace.sessionId)
-				.then((state) => (state === undefined || state.settled ? true : undefined)),
+		await waitFor(async () =>
+			!lifecycle.workspaceNative.isRunning(workspace.sessionId) ? true : undefined,
 		);
 		expect((await nativeAnswers(database, workspace.sessionId)).length).toBeLessThanOrEqual(1);
 	}, 60_000);
@@ -1183,7 +1180,6 @@ async function createDirectWorkspaceHarness(options: {
 			path: worktreePath,
 		}),
 		executor: createHostSandbox({ repositoryPath: repoPath, worktreeRoot }),
-		finalizeLiveRun: async () => undefined,
 		gitIdentity: () => ({ email: "test@tsukaima.invalid", name: "Test Bot" }),
 		logger,
 		onLiveRun: (_sessionId, _durableId, snapshot) => {
@@ -1567,7 +1563,6 @@ describe("WorkspaceNativeRunner with TanStack AI fakeText", () => {
 					repositoryPath: first.repoPath,
 					worktreeRoot: join(first.root, "worktrees"),
 				}),
-				finalizeLiveRun: async () => undefined,
 				gitIdentity: () => ({ email: "test@tsukaima.invalid", name: "Test Bot" }),
 				logger: createLogger({ level: "error" }),
 				onLiveRun: () => undefined,

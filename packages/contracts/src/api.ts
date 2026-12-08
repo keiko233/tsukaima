@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { healthResponseSchema, messagePartSchema } from "./base.ts";
+import { harnessSessionDescriptorSchema } from "./harness.ts";
 import {
 	conversationPolicyPatchSchema,
 	conversationPolicySchema,
@@ -590,6 +591,8 @@ export const sessionDetailSchema = z.object({
 		title: z.string(),
 	}),
 	createdAt: z.string(),
+	/** Authoritative TanStack AI Harness SSE endpoint and thread identifier for this session. */
+	harness: harnessSessionDescriptorSchema.optional(),
 	id: z.string(),
 	isReceiving: z.boolean(),
 	kind: z.string(),
@@ -1811,8 +1814,6 @@ export const liveEventSchema = z.discriminatedUnion("type", [
 	liveScheduleChangedEventSchema,
 	liveToolsChangedEventSchema,
 	liveSessionBaselineEventSchema,
-	liveRunEventSchema,
-	liveRunDeltaEventSchema,
 ]);
 export type LiveEvent = z.infer<typeof liveEventSchema>;
 

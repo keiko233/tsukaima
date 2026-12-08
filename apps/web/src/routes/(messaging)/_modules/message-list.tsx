@@ -23,11 +23,12 @@ import {
 	MessageScroller,
 } from "@tsukaima/ui/components/agents/message";
 import type { DeliveryStatus, MessageDeliveryMode, MessageSummary } from "@/lib/api";
-import type { LiveRunState, RunSegmentSummary } from "@tsukaima/contracts";
+import type { RunSegmentSummary } from "@tsukaima/contracts";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { buildConversationTimeline } from "@/lib/conversation-timeline";
 import { runtimeUrl } from "@/lib/runtime-url";
+import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 import { formatDateTime, formatTimestamp } from "../../_modules/lib/format";
 import { LiveRunMessage } from "./live-run-message";
 import { MessageText } from "./message-text";
@@ -471,7 +472,7 @@ export function MessageList({
 	messages,
 	runSegments,
 	markdown = false,
-	liveRun,
+	liveTurn,
 	now,
 	sessionId,
 	hasOlder,
@@ -484,9 +485,9 @@ export function MessageList({
 	markdown?: boolean;
 	/** Session the messages belong to, needed to expand a turn's steps. */
 	sessionId: string;
-	/** In-flight assistant turn, interleaved at its own timeline anchor. */
-	liveRun?: LiveRunState | undefined;
-	/** Wall clock used for the live run's elapsed label. */
+	/** In-flight assistant turn projected from `@tanstack/ai-harness/view` `SessionViewState`. */
+	liveTurn?: HarnessLiveTurn | undefined;
+	/** Wall clock used for the live turn's elapsed label. */
 	now: number;
 	/** Whether a cursor page older than the first row still exists. */
 	hasOlder: boolean;
@@ -506,30 +507,18 @@ export function MessageList({
 	}, [loadingOlder]);
 
 	const timeline = useMemo(
-		() => buildConversationTimeline({ liveRun, messages, runSegments }),
-		[liveRun, messages, runSegments],
+		() => buildConversationTimeline({ liveTurn, messages, runSegments }),
+		[liveTurn, messages, runSegments],
 	);
-	// Assistant bubbles that appeared while this run was working: narration, immediate
-	// stickers/files, and flushed stream lines. Match by run/segment when the server gives us
-	// those ids; the timestamp fallback only covers a legacy run with no anchor at all.
+	// Assistant bubbles that appeared while this turn was working: narration, immediate
+	// stickers/files, and flushed stream lines.
 	const deliveredTexts =
-		liveRun === undefined
+		liveTurn === undefined
 			? []
 			: messages.flatMap((message) => {
 					if (message.senderKind !== "assistant") return [];
-					if (liveRun.runId !== undefined && message.runId !== null) {
-						if (message.runId !== liveRun.runId) return [];
-						if (
-							liveRun.segmentIndex !== undefined &&
-							message.segmentIndex !== null &&
-							message.segmentIndex !== liveRun.segmentIndex
-						) {
-							return [];
-						}
-					} else {
-						const occurredAtMs = Date.parse(message.occurredAt);
-						if (!Number.isFinite(occurredAtMs) || occurredAtMs < liveRun.startedAtMs) return [];
-					}
+					const occurredAtMs = Date.parse(message.occurredAt);
+					if (!Number.isFinite(occurredAtMs) || occurredAtMs < liveTurn.startedAtMs) return [];
 					const text = message.contentText.trim();
 					return text.length === 0 ? [] : [text];
 				});
@@ -630,7 +619,8 @@ export function MessageList({
 										/>
 									) : item.kind === "segment" ? (
 										<RunSegmentCard
-											liveRun={item.liveRun}
+											deliveredTexts={deliveredTexts}
+											liveTurn={item.liveTurn}
 											markdown={markdown}
 											now={now}
 											segment={item.segment}
@@ -640,7 +630,7 @@ export function MessageList({
 											deliveredTexts={deliveredTexts}
 											markdown={markdown}
 											now={now}
-											run={item.run}
+											turn={item.turn}
 										/>
 									)}
 								</div>

@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, or, sql } from "drizzle-orm";
+import type { LiveRunSnapshot } from "@tsukaima/core";
 import {
 	type RunRound,
 	type RunSegmentStatus,
 	type RunSegmentSummary,
 	type RunSegmentTriggerKind,
 	type RunStep,
+	type RunToolCall,
 	runRoundSchema,
 } from "@tsukaima/contracts";
 import {
@@ -92,6 +94,177 @@ export interface SettleConversationRunInput {
 	readonly finalMessageId?: string | null | undefined;
 	readonly failureDetail?: string | null | undefined;
 	readonly rounds?: readonly RunRound[] | undefined;
+}
+
+const TOOL_ARGUMENTS_MAX_CHARS = 1_000;
+const TOOL_OUTPUT_MAX_CHARS = 4_000;
+const FAILURE_MAX_CHARS = 2_000;
+
+function clipText(value: string, max: number): string {
+	const trimmed = value.trim();
+	if (trimmed.length <= max) return trimmed;
+	return `${trimmed.slice(0, Math.max(0, max - 1))}…`;
+}
+
+function uncommittedText(value: string, committed: readonly string[]): string {
+	const right = value.trim();
+	if (right.length === 0) return "";
+	let remainder = right;
+	for (const text of committed) {
+		const left = text.trim();
+		if (left.length === 0 || !remainder.startsWith(left)) continue;
+		if (remainder.length === left.length) return "";
+		const next = remainder.charAt(left.length);
+		if (!/\s/u.test(next)) continue;
+		const candidate = remainder.slice(left.length).trim();
+		if (candidate.length < remainder.length) remainder = candidate;
+	}
+	return remainder;
+}
+
+interface MutableTrackedRound {
+	durationMs: number | undefined;
+	failure: string | undefined;
+	intermediateText: string;
+	model: { readonly modelId: string; readonly providerId: string } | undefined;
+	readonly roundIndex: number;
+	readonly startedAtMs: number;
+	stopReason: RunRound["stopReason"];
+	thinking: string;
+	toolCalls: RunToolCall[];
+}
+
+class SegmentRoundAccumulator {
+	readonly #rounds: MutableTrackedRound[] = [];
+	#turns = 0;
+	lastSignature = "";
+	runId: string | undefined;
+	segmentId: string | undefined;
+
+	constructor(runId?: string, segmentId?: string) {
+		this.runId = runId;
+		this.segmentId = segmentId;
+	}
+
+	observe(snapshot: LiveRunSnapshot, now = Date.now()): RunRound[] {
+		const hasBody =
+			snapshot.turns > 0 ||
+			snapshot.attempt !== undefined ||
+			(snapshot.partialThinking?.trim().length ?? 0) > 0 ||
+			(snapshot.partialText?.trim().length ?? 0) > 0 ||
+			snapshot.tools.length > 0 ||
+			snapshot.draftTools.length > 0 ||
+			snapshot.model !== undefined;
+		const newRound = snapshot.turns > this.#turns;
+		if (newRound && this.#rounds.length > 0) {
+			this.#closeCurrentRound(snapshot.failure, now);
+		}
+		if (!snapshot.settled && (newRound || (this.#rounds.length === 0 && hasBody))) {
+			this.#openRound(snapshot, now);
+		}
+		const current = this.#rounds.at(-1);
+		if (current !== undefined) {
+			if (snapshot.model !== undefined) {
+				current.model = {
+					modelId: snapshot.model.modelId,
+					providerId: snapshot.model.providerId,
+				};
+			}
+			const priorThinking = this.#rounds.slice(0, -1).map((round) => round.thinking);
+			const priorText = this.#rounds.slice(0, -1).map((round) => round.intermediateText);
+			const thinking = uncommittedText(snapshot.partialThinking ?? "", priorThinking);
+			if (thinking.length >= current.thinking.length) current.thinking = thinking;
+			const text = uncommittedText(snapshot.partialText ?? "", priorText);
+			if (text.length >= current.intermediateText.length) current.intermediateText = text;
+
+			for (const draft of snapshot.draftTools) {
+				if (snapshot.tools.some((tool) => tool.callId === draft.callId)) continue;
+				this.#upsertTool(current, {
+					argumentsText: clipText(draft.argumentsText ?? "", TOOL_ARGUMENTS_MAX_CHARS),
+					callId: draft.callId,
+					isError: false,
+					output: "",
+					status: "pending",
+					toolName: draft.toolName,
+				});
+			}
+			for (const tool of snapshot.tools) {
+				const existing = current.toolCalls.find((item) => item.callId === tool.callId);
+				this.#upsertTool(current, {
+					argumentsText: clipText(
+						tool.argumentsText ?? existing?.argumentsText ?? "",
+						TOOL_ARGUMENTS_MAX_CHARS,
+					),
+					callId: tool.callId,
+					isError: false,
+					output: clipText(tool.output ?? "", TOOL_OUTPUT_MAX_CHARS),
+					status: tool.status,
+					toolName: tool.toolName,
+				});
+			}
+			if (current.toolCalls.length > 0) current.stopReason = "toolUse";
+		}
+		if (snapshot.settled) {
+			this.#closeCurrentRound(snapshot.failure, now);
+		}
+		this.#turns = snapshot.turns;
+		return this.rounds(snapshot.settled && snapshot.failure !== undefined);
+	}
+
+	rounds(keepFinalText = false): RunRound[] {
+		return this.#rounds.map((round, index) => {
+			const isLast = index === this.#rounds.length - 1;
+			const keepText =
+				round.intermediateText.length > 0 &&
+				(round.toolCalls.length > 0 || (keepFinalText && isLast));
+			return {
+				...(round.durationMs === undefined ? {} : { durationMs: round.durationMs }),
+				...(round.failure === undefined ? {} : { failure: round.failure }),
+				...(keepText ? { intermediateText: round.intermediateText } : {}),
+				...(round.model === undefined ? {} : { model: round.model }),
+				roundIndex: round.roundIndex,
+				...(round.stopReason === undefined ? {} : { stopReason: round.stopReason }),
+				...(round.thinking.length === 0 ? {} : { thinking: round.thinking }),
+				toolCalls: round.toolCalls.map((tool) => ({ ...tool })),
+			};
+		});
+	}
+
+	#openRound(snapshot: LiveRunSnapshot, now: number): void {
+		const startedAtMs = Math.max(
+			0,
+			Math.min(snapshot.generationStartedAtMs ?? snapshot.startedAtMs, now),
+		);
+		this.#rounds.push({
+			durationMs: undefined,
+			failure: undefined,
+			intermediateText: "",
+			model:
+				snapshot.model === undefined
+					? undefined
+					: { modelId: snapshot.model.modelId, providerId: snapshot.model.providerId },
+			roundIndex: this.#rounds.length,
+			startedAtMs,
+			stopReason: undefined,
+			thinking: "",
+			toolCalls: [],
+		});
+	}
+
+	#closeCurrentRound(failure: string | undefined, now: number): void {
+		const current = this.#rounds.at(-1);
+		if (current === undefined) return;
+		current.durationMs = Math.max(0, Math.floor(now - current.startedAtMs));
+		if (failure !== undefined) current.failure = clipText(failure, FAILURE_MAX_CHARS);
+		current.stopReason =
+			failure !== undefined ? "error" : current.toolCalls.length > 0 ? "toolUse" : "stop";
+	}
+
+	#upsertTool(round: MutableTrackedRound, call: RunToolCall): void {
+		const index = round.toolCalls.findIndex((tool) => tool.callId === call.callId);
+		if (index === -1) round.toolCalls.push(call);
+		else round.toolCalls[index] = call;
+	}
 }
 
 const SEGMENT_STATUSES: ReadonlySet<string> = new Set([
@@ -212,10 +385,131 @@ export function roundsToRunSteps(rounds: readonly RunRound[]): RunStep[] {
 export class ConversationRunService {
 	readonly #database: () => TsukaimaDatabase | undefined;
 	readonly #now: () => number;
+	readonly #trackers = new Map<string, SegmentRoundAccumulator>();
+	readonly #anchors = new Map<string, ConversationRunAnchor>();
+	readonly #chains = new Map<string, Promise<void>>();
+	readonly #finishedRunIds = new Map<string, string[]>();
 
 	constructor(options: ConversationRunServiceOptions) {
 		this.#database = options.database;
 		this.#now = options.now ?? Date.now;
+	}
+
+	currentRounds(conversationId: string): RunRound[] {
+		return this.#trackers.get(conversationId)?.rounds() ?? [];
+	}
+
+	segmentAnchor(conversationId: string): ConversationRunAnchor | undefined {
+		return this.#anchors.get(conversationId);
+	}
+
+	clearSessionTracking(conversationId: string): void {
+		this.#trackers.delete(conversationId);
+		this.#anchors.delete(conversationId);
+		this.#chains.delete(conversationId);
+		this.#finishedRunIds.delete(conversationId);
+	}
+
+	/**
+	 * Persist live run round metadata directly into `conversation_run_segments.rounds_json`.
+	 * Serialized per conversation so rapid deltas never reorder or race with segment splits.
+	 */
+	observeRunSnapshot(conversationId: string, snapshot: LiveRunSnapshot): Promise<void> {
+		const previous = this.#chains.get(conversationId) ?? Promise.resolve();
+		const task = previous
+			.catch(() => undefined)
+			.then(() => this.#recordSnapshot(conversationId, snapshot));
+		this.#chains.set(conversationId, task);
+		void task.finally(() => {
+			if (this.#chains.get(conversationId) === task) this.#chains.delete(conversationId);
+		});
+		return task;
+	}
+
+	async #drainObservations(conversationId: string): Promise<void> {
+		for (;;) {
+			const chain = this.#chains.get(conversationId);
+			if (chain === undefined) return;
+			await chain.catch(() => undefined);
+			if (this.#chains.get(conversationId) === chain) this.#chains.delete(conversationId);
+		}
+	}
+
+	#markFinished(conversationId: string, runId: string): void {
+		const finished = this.#finishedRunIds.get(conversationId) ?? [];
+		if (!finished.includes(runId)) finished.push(runId);
+		this.#finishedRunIds.set(conversationId, finished.slice(-8));
+	}
+
+	async #recordSnapshot(conversationId: string, snapshot: LiveRunSnapshot): Promise<void> {
+		if (
+			snapshot.runId !== undefined &&
+			this.#finishedRunIds.get(conversationId)?.includes(snapshot.runId) === true &&
+			this.#anchors.get(conversationId)?.runId !== snapshot.runId
+		) {
+			return;
+		}
+		const previousAnchor = this.#anchors.get(conversationId);
+		let anchor = previousAnchor;
+		if (
+			(snapshot.runId !== undefined || anchor !== undefined) &&
+			(snapshot.runId === undefined || anchor?.runId === snapshot.runId)
+		) {
+			// Continue the current segment anchor.
+		} else if (snapshot.runId !== undefined) {
+			if (previousAnchor !== undefined && previousAnchor.runId !== snapshot.runId) {
+				this.#markFinished(conversationId, previousAnchor.runId);
+			}
+			const ensured = await this.ensureLiveRun({
+				conversationId,
+				durableRunKey: snapshot.runId,
+			}).catch(() => undefined);
+			if (ensured !== undefined) {
+				anchor = ensured;
+				this.#anchors.set(conversationId, ensured);
+			}
+		}
+		let tracker = this.#trackers.get(conversationId);
+		if (
+			tracker === undefined ||
+			(anchor !== undefined &&
+				tracker.segmentId !== undefined &&
+				tracker.segmentId !== anchor.segmentId) ||
+			(snapshot.runId !== undefined &&
+				tracker.runId !== undefined &&
+				tracker.runId !== snapshot.runId)
+		) {
+			tracker = new SegmentRoundAccumulator(snapshot.runId ?? anchor?.runId, anchor?.segmentId);
+			this.#trackers.set(conversationId, tracker);
+		} else {
+			tracker.runId ??= snapshot.runId ?? anchor?.runId;
+			tracker.segmentId ??= anchor?.segmentId;
+		}
+		const rounds = tracker.observe(snapshot, this.#now());
+		const signature = JSON.stringify(rounds);
+		if (anchor !== undefined && rounds.length > 0 && tracker.lastSignature !== signature) {
+			tracker.lastSignature = signature;
+			await this.syncSegmentRounds(anchor.segmentId, rounds).catch(() => {
+				tracker.lastSignature = "";
+			});
+		}
+		if (snapshot.settled) {
+			if (anchor !== undefined) this.#markFinished(conversationId, anchor.runId);
+			if (snapshot.runId !== undefined) this.#markFinished(conversationId, snapshot.runId);
+			if (anchor !== undefined && snapshot.failure !== undefined) {
+				const failureStatus = /abort|interrupt|cancel/iu.test(snapshot.failure)
+					? "interrupted"
+					: "failed";
+				await this.settleRun({
+					conversationId,
+					failureDetail: snapshot.failure,
+					rounds,
+					runId: anchor.runId,
+					segmentId: anchor.segmentId,
+					status: failureStatus,
+				}).catch(() => undefined);
+			}
+		}
 	}
 
 	#db(): TsukaimaDatabase {
@@ -287,7 +581,13 @@ export class ConversationRunService {
 			.where(eq(conversationRunSegments.id, segmentId))
 			.limit(1);
 		if (run === undefined || segment === undefined) throw new Error("Failed to start run");
-		return { anchor: toAnchor(segment), run, segment };
+		const anchor = toAnchor(segment);
+		this.#anchors.set(input.conversationId, anchor);
+		this.#trackers.set(
+			input.conversationId,
+			new SegmentRoundAccumulator(anchor.runId, anchor.segmentId),
+		);
+		return { anchor, run, segment };
 	}
 
 	async #latestInboundMessage(
@@ -449,6 +749,7 @@ export class ConversationRunService {
 		input: CloseSegmentForSteerInput,
 	): Promise<SegmentRow | undefined> {
 		const database = this.#db();
+		await this.#drainObservations(input.conversationId);
 		const run =
 			input.runId === undefined
 				? await this.activeRun(input.conversationId)
@@ -457,10 +758,9 @@ export class ConversationRunService {
 		const segment = await this.getLatestSegmentForRun(run.id, "running");
 		if (segment === undefined) return undefined;
 		const endedAt = this.#iso();
-		const nextRounds =
-			input.currentRounds === undefined || input.currentRounds.length === 0
-				? undefined
-				: input.currentRounds;
+		const fallbackRounds = this.currentRounds(input.conversationId);
+		const candidateRounds = input.currentRounds ?? fallbackRounds;
+		const nextRounds = candidateRounds.length === 0 ? undefined : candidateRounds;
 		await database
 			.update(conversationRunSegments)
 			.set({
@@ -512,7 +812,13 @@ export class ConversationRunService {
 			.where(eq(conversationRunSegments.id, segmentId))
 			.limit(1);
 		if (segment === undefined) throw new Error("Failed to open run segment");
-		return toAnchor(segment);
+		const anchor = toAnchor(segment);
+		this.#anchors.set(input.conversationId, anchor);
+		this.#trackers.set(
+			input.conversationId,
+			new SegmentRoundAccumulator(anchor.runId, anchor.segmentId),
+		);
+		return anchor;
 	}
 
 	/**
@@ -529,14 +835,13 @@ export class ConversationRunService {
 		| undefined
 	> {
 		const database = this.#db();
+		await this.#drainObservations(input.conversationId);
 		const run = await this.activeRun(input.conversationId);
 		if (run === undefined) return undefined;
 		const segment = await this.getLatestSegmentForRun(run.id, "running");
 		if (segment === undefined) return undefined;
-		const currentRounds =
-			input.currentRounds === undefined || input.currentRounds.length === 0
-				? undefined
-				: input.currentRounds;
+		const candidateRounds = input.currentRounds ?? this.currentRounds(input.conversationId);
+		const currentRounds = candidateRounds.length === 0 ? undefined : candidateRounds;
 		const endedAt = this.#iso();
 		await database
 			.update(conversationRunSegments)
@@ -621,6 +926,7 @@ export class ConversationRunService {
 		currentRounds?: readonly RunRound[],
 	): Promise<RunSegmentSummary | undefined> {
 		const database = this.#db();
+		await this.#drainObservations(conversationId);
 		const run = await this.activeRun(conversationId);
 		if (run === undefined) return undefined;
 		const segment =
@@ -628,8 +934,8 @@ export class ConversationRunService {
 			(await this.getLatestSegmentForRun(run.id));
 		if (segment === undefined) return undefined;
 		const endedAt = this.#iso();
-		const nextRounds =
-			currentRounds === undefined || currentRounds.length === 0 ? undefined : currentRounds;
+		const candidateRounds = currentRounds ?? this.currentRounds(conversationId);
+		const nextRounds = candidateRounds.length === 0 ? undefined : candidateRounds;
 		const roundsJson = nextRounds === undefined ? segment.roundsJson : JSON.stringify(nextRounds);
 		await database
 			.update(conversationRunSegments)
@@ -655,6 +961,10 @@ export class ConversationRunService {
 			.from(conversationRunSegments)
 			.where(eq(conversationRunSegments.id, segment.id))
 			.limit(1);
+		this.#markFinished(conversationId, run.id);
+		if (run.durableRunKey !== null) this.#markFinished(conversationId, run.durableRunKey);
+		this.#trackers.delete(conversationId);
+		this.#anchors.delete(conversationId);
 		return updated === undefined ? undefined : toSegmentSummary(updated);
 	}
 
@@ -663,6 +973,7 @@ export class ConversationRunService {
 	 */
 	async settleRun(input: SettleConversationRunInput): Promise<RunSegmentSummary | undefined> {
 		const database = this.#db();
+		await this.#drainObservations(input.conversationId);
 		const latest =
 			input.runId === undefined ? await this.getLatestRun(input.conversationId) : undefined;
 		const run = input.runId === undefined ? latest : await this.getRun(input.runId);
@@ -684,6 +995,8 @@ export class ConversationRunService {
 			segment = await this.getLatestSegmentForRun(run.id, "running");
 		}
 		if (segment === undefined) return undefined;
+		const trackedRounds = this.currentRounds(input.conversationId);
+		const resolvedRounds = input.rounds ?? (trackedRounds.length > 0 ? trackedRounds : undefined);
 		const endedAt = this.#iso();
 		await database
 			.update(conversationRunSegments)
@@ -692,7 +1005,7 @@ export class ConversationRunService {
 				endedAt,
 				...(input.failureDetail === undefined ? {} : { failureDetail: input.failureDetail }),
 				...(input.finalMessageId === undefined ? {} : { finalMessageId: input.finalMessageId }),
-				...(input.rounds === undefined ? {} : { roundsJson: JSON.stringify(input.rounds) }),
+				...(resolvedRounds === undefined ? {} : { roundsJson: JSON.stringify(resolvedRounds) }),
 				status: input.status,
 				updatedAt: endedAt,
 			})
@@ -712,6 +1025,10 @@ export class ConversationRunService {
 			.from(conversationRunSegments)
 			.where(eq(conversationRunSegments.id, segment.id))
 			.limit(1);
+		this.#markFinished(input.conversationId, run.id);
+		if (run.durableRunKey !== null) this.#markFinished(input.conversationId, run.durableRunKey);
+		this.#trackers.delete(input.conversationId);
+		this.#anchors.delete(input.conversationId);
 		return updated === undefined ? undefined : toSegmentSummary(updated);
 	}
 

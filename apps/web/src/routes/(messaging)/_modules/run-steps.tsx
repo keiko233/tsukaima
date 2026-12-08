@@ -3,10 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ChevronDown, Loader2 } from "lucide-react";
 import { useState } from "react";
-import type { LiveRunState, RunSegmentSummary } from "@tsukaima/contracts";
+import type { RunSegmentSummary } from "@tsukaima/contracts";
 import { orpc } from "@/lib/api";
+import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
+import { LiveTurnPartsView } from "./live-run-message";
 import { MessageText } from "./message-text";
 import {
 	RunRoundsView,
@@ -164,13 +166,15 @@ function segmentStatusClass(status: RunSegmentSummary["status"]): string {
  * the same order it happened, and its preserved rounds stay available on demand.
  */
 export function RunSegmentCard({
+	deliveredTexts = [],
 	segment,
-	liveRun,
+	liveTurn,
 	markdown = false,
 	now,
 }: {
+	deliveredTexts?: readonly string[];
 	segment: RunSegmentSummary;
-	liveRun?: LiveRunState | undefined;
+	liveTurn?: HarnessLiveTurn | undefined;
 	markdown?: boolean;
 	now?: number;
 }) {
@@ -180,30 +184,30 @@ export function RunSegmentCard({
 			segment.status === "interrupted" ||
 			segment.status === "failed",
 	);
-	const working = liveRun !== undefined && !liveRun.settled;
-	const status = liveRun?.status ?? segment.status;
-	const rounds = liveRun?.rounds ?? segment.rounds;
-	const failure = segment.failureDetail ?? liveRun?.failure;
-	const activeRound = working
-		? {
-				...(liveRun.model === undefined ? {} : { model: liveRun.model }),
-				thinking: liveRun.partialThinking,
-				tools: liveRun.tools,
-				draftTools: liveRun.draftTools,
-				text: liveRun.partialText,
-				working: true,
-			}
-		: undefined;
+	const working =
+		liveTurn !== undefined &&
+		(liveTurn.status === "running" || liveTurn.status === "requires_action") &&
+		liveTurn.error === undefined;
+	const status: RunSegmentSummary["status"] =
+		liveTurn?.error !== undefined
+			? "failed"
+			: liveTurn !== undefined && !working
+				? "completed"
+				: segment.status;
+	const rounds = segment.rounds;
+	const failure = segment.failureDetail ?? liveTurn?.error;
+	const hasLiveParts = liveTurn !== undefined && liveTurn.parts.length > 0;
 	const hasActivity =
+		hasLiveParts ||
 		rounds.length > 0 ||
 		failure !== undefined ||
 		status === "running" ||
 		status === "interrupted" ||
 		status === "failed" ||
-		liveRun !== undefined;
+		liveTurn !== undefined;
 	const elapsed =
-		working && now !== undefined
-			? Math.max(0, Math.floor((now - liveRun.startedAtMs) / 1_000))
+		working && now !== undefined && liveTurn !== undefined
+			? Math.max(0, Math.floor((now - liveTurn.startedAtMs) / 1_000))
 			: undefined;
 	const durationSeconds =
 		elapsed ??
@@ -245,12 +249,15 @@ export function RunSegmentCard({
 			{failure === undefined ? null : (
 				<p className="max-w-full text-left text-[11px] leading-5 text-destructive">{failure}</p>
 			)}
-			{open && (rounds.length > 0 || activeRound !== undefined) ? (
-				<RunRoundsView
-					activeRound={activeRound}
+			{open && hasLiveParts ? (
+				<LiveTurnPartsView
+					deliveredTexts={deliveredTexts}
 					markdown={markdown}
-					rounds={rounds}
+					parts={liveTurn.parts}
+					working={working}
 				/>
+			) : open && rounds.length > 0 ? (
+				<RunRoundsView markdown={markdown} rounds={rounds} />
 			) : null}
 		</div>
 	);
