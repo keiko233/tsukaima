@@ -10,6 +10,7 @@ import {
 	TOOL_SEARCH_TOOL_NAME,
 	composeInterjectPrompt,
 	createCompositeModelPort,
+	createDrizzleHarnessPersistence,
 	createFakeModel,
 	type ActivityWindowEvent,
 	type AdmittedTurn,
@@ -20,6 +21,7 @@ import {
 	type LiveRunSnapshot,
 	type ModelPort,
 	type ModelPolicy,
+	type TsukaimaPersistenceBundle,
 } from "@tsukaima/core";
 import {
 	createHostSandbox,
@@ -240,7 +242,7 @@ import {
 } from "./services/workspace-tools.ts";
 import { WorkspaceService } from "./services/workspace.ts";
 import {
-	createPiModelRuntime,
+	createModelPortTextAdapter,
 	isWorkspaceWorktreeCheckout,
 	WORKSPACE_NATIVE_TASK_CONSTRAINTS,
 	SANDBOX_TASK_CONSTRAINTS,
@@ -402,6 +404,7 @@ export class TsukaimaLifecycle {
 	conversationHost: PiDurableConversationHost | undefined;
 	domainDatabase: TsukaimaDatabase | undefined;
 	durableStorage: SqliteStorage | undefined;
+	harnessPersistence: TsukaimaPersistenceBundle | undefined;
 	lastProcessingError: Error | undefined;
 	logLevel: TsukaimaConfig["logLevel"];
 	readonly liveRuns: LiveRunCache;
@@ -972,6 +975,7 @@ export class TsukaimaLifecycle {
 			agentDirRoot: join(config.dataDir, "workspace-agents"),
 			audit: (entry) => this.writeAudit(entry),
 			database: () => this.domainDatabase,
+			persistence: () => this.harnessPersistence?.persistence,
 			emitAfterReply: (payload) => this.hooks.emitDetached("after.reply", payload),
 			finalizeLiveRun: async (sessionId, entryId) => {
 				await this.liveRuns.finalizeAnswer(sessionId, entryId);
@@ -1014,9 +1018,9 @@ export class TsukaimaLifecycle {
 				const model = this.conversationHost?.defaultModelRef;
 				return model === undefined ? settings : { ...settings, model };
 			},
-			resolveModel: async (ref) => {
+			resolveAdapter: async (ref) => {
 				const port = await this.workspaceModelPort(ref.providerId);
-				return await createPiModelRuntime(port, ref);
+				return createModelPortTextAdapter(port, ref);
 			},
 			resolveWorkspaceProvider: (providerId) =>
 				this.modelOverride?.providerId === providerId
@@ -2636,6 +2640,7 @@ export class TsukaimaLifecycle {
 		this.transition("domain-database");
 		this.domainDatabase = await openDomainDatabase(join(this.config.dataDir, "domain.sqlite"));
 		migrateDomainDatabase(this.domainDatabase);
+		this.harnessPersistence = createDrizzleHarnessPersistence(this.domainDatabase);
 		await this.restartCoordinator.recover();
 		await this.upgrades.recover();
 		await this.restartCoordinator
