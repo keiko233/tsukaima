@@ -81,21 +81,16 @@ they live in the domain database rather than the process environment.
 Rotation: change the value in the plugin panel or environment, restart the server when a provider
 secret changes, and confirm `bun run check:secrets` still passes before committing.
 
-### Optional: web lookup for chat turns
+### Optional: web search for chat turns
 
-The built-in `web-lookup` plugin lets ordinary chat turns look up memes, slang, abbreviations, and
-recent events instead of guessing. It stays inactive until a search-capable endpoint is configured;
-with no configuration the tools simply tell the model to answer from what it already knows.
+There is no built-in web lookup plugin. Give chat turns a web search capability by adding a
+search-capable MCP server through the `mcp` plugin; its tools are then offered to the model
+alongside the other chat tools.
 
-| Variable | Purpose |
-| --- | --- |
-| `TSUKAIMA_WEB_LOOKUP_BASE_URL` | OpenAI-compatible base URL of a search-capable model (a `/chat/completions` endpoint). |
-| `TSUKAIMA_WEB_LOOKUP_API_KEY` | API key for that endpoint. Stored as a plugin secret when set in the panel. |
-| `TSUKAIMA_WEB_LOOKUP_MODEL` | Model id of the search-capable model. |
-
-The enable switch, cache TTL, and timeout live in the plugin panel. `web-lookup.read` fetches only
-public HTTP(S) pages through the same DNS-pinned guard as inbound media, so loopback, link-local
-metadata, and private addresses are refused before any connection is made.
+Deployments upgrading from a release that shipped the `web-lookup` plugin may still have
+`plugin-config:web-lookup`, `plugin-enabled:web-lookup`, and `plugin_install_states` rows in the
+domain database. Startup ignores them: unknown plugin ids are never read, so those rows are inert
+and can be deleted at the operator's convenience.
 
 ## 3. NapCat WebSocket setup
 

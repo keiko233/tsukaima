@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import type { ChannelRequest, MessageEnvelope } from "@tsukaima/contracts";
-import { chatObjects, conversations, requests } from "@tsukaima/db";
+import { chatObjects, conversations, meta, pluginInstallStates, requests } from "@tsukaima/db";
 import {
 	pluginManifestSchema,
 	type ChannelAdapter,
@@ -222,7 +222,6 @@ describe("plugin host", () => {
 				"onebot-napcat",
 				"history",
 				"memory",
-				"web-lookup",
 				"proactive-scheduler",
 				"sticker-meme",
 				"mcp",
@@ -233,6 +232,69 @@ describe("plugin host", () => {
 				expect.objectContaining({ apiVersion: "1", enabled: 1, kind: "builtin", runMode: "host" }),
 			);
 		}));
+
+	test("starts cleanly when the database still holds rows for a removed plugin", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "tsukaima-plugin-host-removed-"));
+		try {
+			const first = createApp(
+				{
+					TSUKAIMA_DATA_DIR: directory,
+					TSUKAIMA_PORT: "7420",
+					TSUKAIMA_WEB_ORIGIN: "http://127.0.0.1:7421",
+				},
+				{ plugins: [...builtinPlugins, fakeChannelPlugin] },
+			);
+			await first.lifecycle.start();
+			try {
+				const database = first.lifecycle.domainDatabase;
+				if (database === undefined) throw new Error("Domain database not initialized");
+				// Rows a previous release left behind for a plugin that no longer ships.
+				await database.insert(meta).values([
+					{ key: "plugin-config:removed-plugin", value: JSON.stringify({ baseUrl: "https://x" }) },
+					{ key: "plugin-enabled:removed-plugin", value: "false" },
+				]);
+				await database.insert(pluginInstallStates).values({
+					failureCount: 0,
+					installedVersion: "0.1.0",
+					kind: "builtin",
+					manifestJson: JSON.stringify({
+						apiVersion: "1",
+						kind: "builtin",
+						name: "removed-plugin",
+						permissions: ["tools"],
+						version: "0.1.0",
+					}),
+					pluginId: "removed-plugin",
+				});
+			} finally {
+				await first.lifecycle.stop();
+			}
+
+			const second = createApp(
+				{
+					TSUKAIMA_DATA_DIR: directory,
+					TSUKAIMA_PORT: "7420",
+					TSUKAIMA_WEB_ORIGIN: "http://127.0.0.1:7421",
+				},
+				{ plugins: [...builtinPlugins, fakeChannelPlugin] },
+			);
+			await second.lifecycle.start();
+			try {
+				const plugins = await second.lifecycle.pluginHost.list();
+				expect(plugins.map((plugin) => plugin.name)).not.toContain("removed-plugin");
+				expect(await second.lifecycle.pluginHost.configViews()).not.toEqual(
+					expect.arrayContaining([expect.objectContaining({ id: "removed-plugin" })]),
+				);
+				expect(await second.lifecycle.pluginConfig("removed-plugin")).toEqual({
+					baseUrl: "https://x",
+				});
+			} finally {
+				await second.lifecycle.stop();
+			}
+		} finally {
+			await rm(directory, { force: true, recursive: true });
+		}
+	});
 
 	test("routes a second channel's messages and requests independently", async () =>
 		withApp({}, async (lifecycle) => {
