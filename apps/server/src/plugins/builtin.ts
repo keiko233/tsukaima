@@ -8,7 +8,6 @@ import { stickerMemePlugin } from "@tsukaima-plugin/sticker-meme";
 import type { TsukaimaPlugin } from "@tsukaima/sdk";
 import { memoryPlugin } from "./memory.ts";
 import { chatHistoryPlugin } from "./chat-history.ts";
-import { webLookupPlugin } from "./web-lookup.ts";
 
 /**
  * Composition root for built-in plugins. This is the only server file that imports plugin
@@ -20,7 +19,6 @@ export const builtinPlugins: readonly TsukaimaPlugin[] = [
 	oneBotNapCatPlugin,
 	chatHistoryPlugin,
 	memoryPlugin,
-	webLookupPlugin,
 	proactiveSchedulerPlugin,
 	stickerMemePlugin,
 	mcpPlugin,
