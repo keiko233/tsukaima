@@ -157,7 +157,7 @@ import {
 } from "./services/chat-history-service.ts";
 import { SocialProfileService } from "./services/social-profile.ts";
 import { InboundMediaResolver } from "./services/inbound-media.ts";
-import { resolveImCallerContext } from "./services/im-caller-context.ts";
+import { readOneBotAdminConfig, resolveImCallerContext } from "./services/im-caller-context.ts";
 import { computeOmittedSessionTools } from "./services/session-tool-policy.ts";
 import { isDirectSendToolName } from "./services/tool-names.ts";
 import {
@@ -725,6 +725,7 @@ export class TsukaimaLifecycle {
 				const parsed = skillsTurnContextResultSchema.safeParse(raw);
 				return parsed.success ? parsed.data.text : undefined;
 			},
+			onebotAdminConfig: async () => await readOneBotAdminConfig(this.pluginSettings),
 			resolveAdminCaller: async (conversationId) => {
 				const caller = await this.resolveToolCallerContext(conversationId);
 				if (caller.chatKind === "webui") return true;

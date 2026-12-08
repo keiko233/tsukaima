@@ -44,6 +44,52 @@ export interface ResolveImCallerContextInput {
 	readonly settings: PluginSettingsStore;
 }
 
+export interface OneBotAdminConfig {
+	readonly adminUsers: readonly string[];
+	readonly channelId: string;
+}
+
+const DEFAULT_ONEBOT_CHANNEL_ID = "onebot";
+
+export function extractOneBotAdminUsers(settings: unknown): string[] {
+	const rawAdmins = (settings as { adminUsers?: unknown } | undefined)?.adminUsers;
+	if (!Array.isArray(rawAdmins)) return [];
+	return [
+		...new Set(
+			rawAdmins
+				.filter((entry): entry is string => typeof entry === "string")
+				.map((entry) => entry.trim())
+				.filter((entry) => entry.length > 0),
+		),
+	];
+}
+
+/**
+ * Read normalized OneBot administrator user IDs and channel id when `onebot-napcat` is enabled.
+ * Returns an empty `adminUsers` list when the plugin is disabled or unconfigured.
+ */
+export async function readOneBotAdminConfig(
+	settings: PluginSettingsStore,
+): Promise<OneBotAdminConfig> {
+	try {
+		if (!(await settings.isEnabled("onebot-napcat"))) {
+			return { adminUsers: [], channelId: DEFAULT_ONEBOT_CHANNEL_ID };
+		}
+		const onebotSettings = await settings.read("onebot-napcat");
+		const rawChannelId = (onebotSettings as { channelId?: unknown } | undefined)?.channelId;
+		const channelId =
+			typeof rawChannelId === "string" && rawChannelId.trim().length > 0
+				? rawChannelId.trim()
+				: DEFAULT_ONEBOT_CHANNEL_ID;
+		return {
+			adminUsers: extractOneBotAdminUsers(onebotSettings),
+			channelId,
+		};
+	} catch {
+		return { adminUsers: [], channelId: DEFAULT_ONEBOT_CHANNEL_ID };
+	}
+}
+
 /**
  * Shared fail-closed caller and trusted-admin resolver used by both `PluginHost` and
  * `workspace-tools` so IM authorization never drifts between plugin tools and host tools.
@@ -178,14 +224,7 @@ export async function resolveImCallerContext(
 	if (adminEligible && resolvedIsAdmin === undefined && resolvedUserId !== undefined) {
 		try {
 			const onebotSettings = await input.settings.read("onebot-napcat");
-			const adminUsers = Array.isArray(
-				(onebotSettings as { adminUsers?: unknown } | undefined)?.adminUsers,
-			)
-				? (onebotSettings as { adminUsers: unknown[] }).adminUsers
-						.filter((entry): entry is string => typeof entry === "string")
-						.map((entry) => entry.trim())
-						.filter((entry) => entry.length > 0)
-				: [];
+			const adminUsers = extractOneBotAdminUsers(onebotSettings);
 			if (adminUsers.includes(resolvedUserId)) {
 				resolvedIsAdmin = true;
 				resolvedRole = resolvedRole ?? "admin";
