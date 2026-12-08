@@ -609,6 +609,7 @@ export class TanStackConversationHost
 		}
 	>();
 	private readonly submissionWaiters = new Map<string, Promise<void>>();
+	private explicitAdapter = false;
 	private closed = false;
 
 	constructor(options: TanStackConversationHostOptions = {}) {
@@ -699,12 +700,14 @@ export class TanStackConversationHost
 	}
 
 	setModel(model: ModelPort): void {
+		this.explicitAdapter = false;
 		this.modelPort = model;
 		this.baseAdapter = modelPortToTextAdapter(model);
 		this.resolvedAdapterByThread.clear();
 	}
 
 	setAdapter(adapter: AnyTextAdapter): void {
+		this.explicitAdapter = true;
 		this.modelPort = undefined;
 		this.baseAdapter = adapter;
 		this.resolvedAdapterByThread.clear();
@@ -721,7 +724,7 @@ export class TanStackConversationHost
 				return { modelId: found.id, providerId: found.provider };
 			}
 		}
-		if (this.options.resolveAdapter !== undefined) {
+		if (this.modelPort === undefined && this.options.resolveAdapter !== undefined) {
 			return {
 				modelId: ref.modelId,
 				providerId: ref.providerId ?? this.defaultModelRef.providerId,
@@ -3219,6 +3222,10 @@ export class TanStackConversationHost
 	}> {
 		const policyState = await this.readPolicyState(conversationId);
 		const modelRef = await this.effectiveModelRefForThread(conversationId);
+		if (this.explicitAdapter) {
+			this.resolvedAdapterByThread.set(conversationId, this.baseAdapter);
+			return { adapter: this.baseAdapter, modelRef };
+		}
 		if (this.options.resolveAdapter !== undefined) {
 			const resolved = await this.options.resolveAdapter({
 				modelId: modelRef.modelId,

@@ -128,6 +128,92 @@ export function createOpenAICompatibleAdapter(
 	return wrapAdapterWithStreamSanitizer(adapter, config.sanitizer ?? {});
 }
 
+function toSseFromChatCompletion(payload: Record<string, unknown>): string {
+	const id = typeof payload.id === "string" ? payload.id : "chatcmpl-json";
+	const created =
+		typeof payload.created === "number" ? payload.created : Math.floor(Date.now() / 1_000);
+	const model = typeof payload.model === "string" ? payload.model : "";
+	const choices = Array.isArray(payload.choices) ? payload.choices : [];
+	const first = (typeof choices[0] === "object" && choices[0] !== null ? choices[0] : {}) as Record<
+		string,
+		unknown
+	>;
+	const message = (
+		typeof first.message === "object" && first.message !== null ? first.message : {}
+	) as Record<string, unknown>;
+	const finishReason = typeof first.finish_reason === "string" ? first.finish_reason : "stop";
+	const content = typeof message.content === "string" ? message.content : undefined;
+	const reasoningContent =
+		typeof message.reasoning_content === "string"
+			? message.reasoning_content
+			: typeof message.reasoning === "string"
+				? message.reasoning
+				: undefined;
+	const toolCalls = Array.isArray(message.tool_calls)
+		? message.tool_calls.map((call, index) => ({
+				index,
+				...(typeof call === "object" && call !== null ? call : {}),
+			}))
+		: undefined;
+	const delta: Record<string, unknown> = {
+		role: typeof message.role === "string" ? message.role : "assistant",
+		...(content === undefined ? {} : { content }),
+		...(reasoningContent === undefined ? {} : { reasoning_content: reasoningContent }),
+		...(toolCalls === undefined || toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
+	};
+	const events: unknown[] = [
+		{
+			choices: [{ delta, finish_reason: null, index: 0 }],
+			created,
+			id,
+			model,
+			object: "chat.completion.chunk",
+		},
+		{
+			choices: [{ delta: {}, finish_reason: finishReason, index: 0 }],
+			created,
+			id,
+			model,
+			object: "chat.completion.chunk",
+			...(payload.usage === undefined ? {} : { usage: payload.usage }),
+		},
+	];
+	return `${events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")}data: [DONE]\n\n`;
+}
+
+async function normalizeStreamingResponse(response: Response): Promise<Response> {
+	const contentType = response.headers.get("content-type") ?? "";
+	if (!response.ok || !contentType.toLowerCase().includes("application/json")) {
+		return response;
+	}
+	const raw = await response.text();
+	try {
+		const parsed = JSON.parse(raw) as unknown;
+		if (
+			typeof parsed === "object" &&
+			parsed !== null &&
+			!Array.isArray(parsed) &&
+			Array.isArray((parsed as { choices?: unknown }).choices)
+		) {
+			const headers = new Headers(response.headers);
+			headers.set("content-type", "text/event-stream; charset=utf-8");
+			headers.delete("content-length");
+			return new Response(toSseFromChatCompletion(parsed as Record<string, unknown>), {
+				headers,
+				status: response.status,
+				statusText: response.statusText,
+			});
+		}
+	} catch {
+		// Fall through and reconstruct original JSON response.
+	}
+	return new Response(raw, {
+		headers: response.headers,
+		status: response.status,
+		statusText: response.statusText,
+	});
+}
+
 function createTimeoutFetch(
 	baseFetch: typeof globalThis.fetch,
 	timeoutMs: number,
@@ -150,7 +236,7 @@ function createTimeoutFetch(
 		try {
 			const response = await baseFetch(input, { ...init, signal: controller.signal });
 			clearTimeout(watchdog);
-			return response;
+			return await normalizeStreamingResponse(response);
 		} catch (error) {
 			clearTimeout(watchdog);
 			if (timedOut) throw new OpenAIRequestTimeoutError(timeoutMs, "response");

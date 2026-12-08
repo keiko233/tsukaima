@@ -155,7 +155,7 @@ describe("server lifecycle with fake model", () => {
 		}
 	});
 
-	test("hot-refreshes active model provider when openai-compatible is configured or toggled", async () => {
+	test("hot-refreshes active model provider when built-in AI provider is configured or toggled", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-server-model-hot-"));
 		try {
 			const { lifecycle } = createApp({
@@ -175,10 +175,15 @@ describe("server lifecycle with fake model", () => {
 				})?.model.id,
 			).toBe("fake-deterministic");
 
-			await lifecycle.updatePluginConfig("openai-compatible", {
+			await lifecycle.aiProviders.upsert({
 				apiKey: "test-synthetic-key",
-				baseUrl: "http://127.0.0.1:1/v1",
-				models: [{ enabled: true, id: "real-chat-model" }],
+				profile: {
+					baseUrl: "http://127.0.0.1:1/v1",
+					enabled: true,
+					id: "default",
+					kind: "openai-compatible",
+					models: [{ enabled: true, id: "real-chat-model" }],
+				},
 			});
 			expect(lifecycle.routingPolicies[0]?.primary).toEqual({
 				modelId: "real-chat-model",
@@ -192,7 +197,15 @@ describe("server lifecycle with fake model", () => {
 			).toBe("real-chat-model");
 			expect(lifecycle.providerRestartRequired).toBe(false);
 
-			await lifecycle.setPluginEnabled("openai-compatible", false);
+			await lifecycle.aiProviders.upsert({
+				profile: {
+					baseUrl: "http://127.0.0.1:1/v1",
+					enabled: false,
+					id: "default",
+					kind: "openai-compatible",
+					models: [{ enabled: true, id: "real-chat-model" }],
+				},
+			});
 			expect(lifecycle.routingPolicies[0]?.primary).toEqual({
 				modelId: "fake-deterministic",
 				providerId: "fake",

@@ -138,7 +138,6 @@ describe("admin RPC", () => {
 		expect(initialSettings).toEqual({
 			logLevel: "info",
 			plugins: [
-				{ config: {}, id: "openai-compatible", secretsSet: [] },
 				{ config: {}, id: "acp", secretsSet: [] },
 				{ config: {}, id: "onebot-napcat", secretsSet: [] },
 				{ config: {}, id: "history", secretsSet: [] },
@@ -156,7 +155,6 @@ describe("admin RPC", () => {
 		expect(updatedSettings).toEqual({
 			logLevel: "debug",
 			plugins: [
-				{ config: {}, id: "openai-compatible", secretsSet: [] },
 				{ config: {}, id: "acp", secretsSet: [] },
 				{ config: {}, id: "onebot-napcat", secretsSet: [] },
 				{ config: {}, id: "history", secretsSet: [] },
@@ -228,15 +226,20 @@ describe("admin RPC", () => {
 			"fake-deterministic",
 		);
 
-		await lifecycle.updatePluginConfig("openai-compatible", {
+		await request("admin/aiProviders/upsert", {
 			apiKey: "test-key",
-			baseUrl: "https://models.example/v1",
-			models: [
-				{ enabled: true, id: "text-chat" },
-				{ enabled: true, id: "vision-reasoner", supportsImage: true },
-				{ enabled: true, id: "slow-chat", supportsSidechat: false },
-				{ enabled: false, id: "disabled-chat" },
-			],
+			profile: {
+				baseUrl: "https://models.example/v1",
+				enabled: true,
+				id: "default",
+				kind: "openai-compatible",
+				models: [
+					{ enabled: true, id: "text-chat" },
+					{ enabled: true, id: "vision-reasoner", supportsImage: true },
+					{ enabled: true, id: "slow-chat", supportsSidechat: false },
+					{ enabled: false, id: "disabled-chat" },
+				],
+			},
 		});
 		const catalogSettings = (await request("admin/settings/get")) as {
 			models?: Array<{
@@ -246,7 +249,7 @@ describe("admin RPC", () => {
 				providerId: string;
 			}>;
 		};
-		// The plugin decides which models may classify; the host only filters on its capability.
+		// The provider decides which models may classify; the host only filters on its capability.
 		expect(catalogSettings.models?.map((model) => model.id)).toEqual([
 			"text-chat",
 			"vision-reasoner",
@@ -254,7 +257,7 @@ describe("admin RPC", () => {
 		expect(
 			catalogSettings.models?.every((model) => model.capabilities.includes("chat.sidechat")),
 		).toBe(true);
-		expect(catalogSettings.models?.[0]?.pluginId).toBe("openai-compatible");
+		expect(catalogSettings.models?.[0]?.pluginId).toBe("ai-providers");
 		const withSidechatModel = (await request("admin/settings/update", {
 			sidechatModelId: "text-chat",
 		})) as {
