@@ -10,6 +10,18 @@ export const TSUKAIMA_CHAT_HARNESS_NAME = HARNESS_NAMES.chat;
 export const TSUKAIMA_WORKSPACE_HARNESS_NAME = HARNESS_NAMES.workspace;
 
 export {
+	TanStackConversationHost,
+	type ConversationHostLike,
+	type TanStackConversationHostOptions,
+	type TsukaimaConversationHost,
+} from "./chat-host.ts";
+export { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
+export {
+	ChatToolCatalog,
+	type BridgedToolEntry,
+	type ThreadToolAccessState,
+} from "./tool-bridge.ts";
+export {
 	RESERVED_CODING_TOOL_NAMES,
 	SurfaceIsolationError,
 	type OpenAIStreamSanitizerOptions,

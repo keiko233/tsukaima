@@ -8,7 +8,7 @@ import {
 import {
 	withConversationLock,
 	type ConversationExecutionLock,
-	type PiDurableConversationHost,
+	type ConversationHostLike,
 } from "@tsukaima/core";
 import { chatObjects, conversations, messages, type TsukaimaDatabase } from "@tsukaima/db";
 import {
@@ -40,7 +40,7 @@ export interface PluginConversationServiceOptions {
 	readonly audit: (entry: AuditEntry) => Promise<void>;
 	readonly channels: ChannelRegistry;
 	readonly database: () => TsukaimaDatabase | undefined;
-	readonly host: () => PiDurableConversationHost | undefined;
+	readonly host: () => ConversationHostLike | undefined;
 	readonly lock?: ConversationExecutionLock;
 	readonly logger: Logger;
 	readonly policy: ConversationPolicyService;
@@ -84,7 +84,7 @@ export class PluginConversationService {
 	readonly #audit: PluginConversationServiceOptions["audit"];
 	readonly #channels: ChannelRegistry;
 	readonly #database: () => TsukaimaDatabase | undefined;
-	readonly #host: () => PiDurableConversationHost | undefined;
+	readonly #host: () => ConversationHostLike | undefined;
 	readonly #lock: ConversationExecutionLock | undefined;
 	readonly #logger: Logger;
 	readonly #policy: ConversationPolicyService;

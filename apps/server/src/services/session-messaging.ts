@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { clamp } from "es-toolkit";
 import type { MessageDeliveryMode, MessagePart } from "@tsukaima/contracts";
-import type { PiDurableConversationHost } from "@tsukaima/core";
+import type { ConversationHostLike } from "@tsukaima/core";
 import { chatObjects, conversations, messages, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
@@ -26,7 +26,7 @@ export interface SessionMessagingOptions {
 		readonly sessionId: string;
 		readonly text: string;
 	}) => Promise<void>;
-	readonly host: () => PiDurableConversationHost | undefined;
+	readonly host: () => ConversationHostLike | undefined;
 	readonly logger: Logger;
 	readonly hooks: PromptHookService;
 	/** Live run timeline, used to freeze the segment rounds before a steer splits it. */
@@ -135,7 +135,7 @@ export class SessionMessagingService {
 		return database;
 	}
 
-	#hostRequired(): PiDurableConversationHost {
+	#hostRequired(): ConversationHostLike {
 		const host = this.#host();
 		if (host === undefined) throw new Error("Conversation host is not ready");
 		return host;
