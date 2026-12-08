@@ -4,14 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { conversations } from "@tsukaima/db";
-import type {
-	PluginImageGenerateRequest,
-	PluginVideoGenerateRequest,
-	PluginVideoJobStatus,
-} from "@tsukaima/sdk";
+import type { PluginImageGenerateRequest, PluginVideoGenerateRequest } from "@tsukaima/sdk";
+import {
+	IMAGE_GENERATION_TOOL,
+	IMAGE_GENERATION_PLUGIN_ID,
+} from "@tsukaima-plugin/image-generation";
+import {
+	VIDEO_GENERATION_PLUGIN_ID,
+	VIDEO_GENERATION_TOOL,
+	VIDEO_JOB_STATUS_TOOL,
+} from "@tsukaima-plugin/video-generation";
 import { createApp } from "../src/app.ts";
-import { createLogger } from "../src/logging.ts";
-import { createMediaGenerationTools } from "../src/services/media-generation-tools.ts";
 import { createPluginMediaBridge } from "../src/services/plugin-media.ts";
 import { createLocalChat, listMessagePage } from "../src/services/webui.ts";
 
@@ -30,6 +33,33 @@ const MP4_BYTES = new Uint8Array([
 	0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34,
 ]);
 
+async function invokeTool(
+	lifecycle: ReturnType<typeof createApp>["lifecycle"],
+	name: string,
+	input: Record<string, unknown>,
+	conversationId: string,
+) {
+	const result = await lifecycle.pluginHost.invokeTool(name, input, { conversationId });
+	if (!result.ok) throw new Error(`tool ${name} failed: ${result.reason}`);
+	const first = result.result.content[0];
+	return JSON.parse(first?.text ?? "{}") as Record<string, unknown>;
+}
+
+async function durableIdFor(
+	lifecycle: ReturnType<typeof createApp>["lifecycle"],
+	sessionId: string,
+): Promise<string> {
+	const [sessionRow] =
+		(await lifecycle.domainDatabase
+			?.select({ durableConversationId: conversations.durableConversationId })
+			.from(conversations)
+			.where(eq(conversations.id, sessionId))
+			.limit(1)) ?? [];
+	const durableId = sessionRow?.durableConversationId;
+	if (durableId === undefined) throw new Error("Durable conversation id missing");
+	return durableId;
+}
+
 describe("media generation phase 3", () => {
 	test("generates an image, stores it in MediaService, records usage, and sends to conversation", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-media-gen-"));
@@ -40,20 +70,11 @@ describe("media generation phase 3", () => {
 			TSUKAIMA_WEB_ORIGIN: "http://127.0.0.1:7421",
 		});
 		await lifecycle.start();
-		const host = lifecycle.conversationHost;
-		if (host === undefined) throw new Error("Conversation host missing");
 		const created = await createLocalChat(lifecycle, {
 			sessionTitle: "Image Gen Test",
 			title: "Image Gen Chat",
 		});
-		const [sessionRow] =
-			(await lifecycle.domainDatabase
-				?.select({ durableConversationId: conversations.durableConversationId })
-				.from(conversations)
-				.where(eq(conversations.id, created.sessionId))
-				.limit(1)) ?? [];
-		const durableId = sessionRow?.durableConversationId;
-		if (durableId === undefined) throw new Error("Durable conversation id missing");
+		const durableId = await durableIdFor(lifecycle, created.sessionId);
 
 		const calls: PluginImageGenerateRequest[] = [];
 		const unregister = lifecycle.pluginHost.registerModelProvider("test-image-owner", {
@@ -95,48 +116,26 @@ describe("media generation phase 3", () => {
 				mimeType: "image/png",
 				source: "webui",
 			});
-			const extension = createMediaGenerationTools({
-				audit: (entry) => lifecycle.writeAudit(entry),
-				generateImage: (request) => lifecycle.pluginHost.generateImageModel(request),
-				logger: createLogger({ level: "error" }),
-				media: lifecycle.media,
-				outbound: lifecycle.outbound,
-				recordUsage: (usage) => {
-					lifecycle.modelUsageLedger.recordUsage({ ...usage, kind: "image" });
-				},
-				routingPolicies: () => lifecycle.routingPolicies,
-			});
-			const tool = extension.tools?.find((entry) => entry.name === "generate_image");
-			if (tool === undefined) throw new Error("generate_image tool missing");
-
-			const result = await tool.execute(
+			const parsed = await invokeTool(
+				lifecycle,
+				IMAGE_GENERATION_TOOL,
 				{
 					aspectRatio: "1:1",
 					prompt: "A watercolor landscape",
 					referenceMediaIds: [reference.id],
 				},
-				{ conversationId: Number(durableId) } as never,
-				{} as never,
+				durableId,
 			);
-			expect(result.isError).toBeUndefined();
-			const firstBlock = result.output?.[0];
-			const parsed = JSON.parse(firstBlock?.type === "text" ? firstBlock.text : "{}") as {
-				count: number;
-				delivered: boolean;
-				mediaIds: string[];
-				modelId: string;
-				providerId: string;
-				revisedPrompts: string[];
-			};
 			expect(parsed.count).toBe(1);
 			expect(parsed.delivered).toBe(true);
 			expect(parsed.modelId).toBe("flux-pro");
 			expect(parsed.providerId).toBe("test-image-provider");
 			expect(parsed.revisedPrompts).toEqual(["A crisp watercolor landscape"]);
-			expect(parsed.mediaIds).toHaveLength(1);
+			const mediaIds = parsed.mediaIds as string[];
+			expect(mediaIds).toHaveLength(1);
 			expect(calls[0]?.referenceImages).toHaveLength(1);
 
-			const stored = await lifecycle.media.findById(parsed.mediaIds[0]!);
+			const stored = await lifecycle.media.findById(mediaIds[0]!);
 			expect(stored?.kind).toBe("image");
 			expect(stored?.source).toBe("generated");
 			expect(
@@ -149,7 +148,7 @@ describe("media generation phase 3", () => {
 			const outboundMessage = page.messages.find((item) => item.direction === "outbound");
 			expect(outboundMessage).toBeDefined();
 			expect(outboundMessage?.parts[0]).toMatchObject({
-				mediaId: parsed.mediaIds[0],
+				mediaId: mediaIds[0],
 				type: "image",
 			});
 		} finally {
@@ -175,37 +174,63 @@ describe("media generation phase 3", () => {
 			).rejects.toThrow();
 
 			const attempted: string[] = [];
-			const extension = createMediaGenerationTools({
-				generateImage: async (request) => {
+			const unregisterPrimary = lifecycle.pluginHost.registerModelProvider("primary-owner", {
+				id: "primary-img",
+				createPort: () => {
+					throw new Error("chat port not used");
+				},
+				generateImage: (request) => {
 					attempted.push(`${request.providerId}:${request.modelId}`);
-					if (request.providerId === "primary-img") {
-						throw new Error("primary rate limited");
-					}
+					throw new Error("primary rate limited");
+				},
+				isConfigured: () => true,
+				listModels: () => [
+					{ capabilities: ["image.generate"], id: "primary-model", output: ["image"] },
+				],
+			});
+			const unregisterBackup = lifecycle.pluginHost.registerModelProvider("backup-owner", {
+				id: "backup-img",
+				createPort: () => {
+					throw new Error("chat port not used");
+				},
+				generateImage: (request) => {
+					attempted.push(`${request.providerId}:${request.modelId}`);
 					return {
 						images: [{ bytes: PNG_BYTES, mimeType: "image/png" }],
 						modelId: request.modelId ?? "backup-model",
 						providerId: request.providerId ?? "backup-img",
 					};
 				},
-				logger: createLogger({ level: "error" }),
-				media: lifecycle.media,
-				routingPolicies: () => [
-					{
-						capability: "image.generate",
-						fallbacks: [{ modelId: "backup-model", providerId: "backup-img" }],
-						primary: { modelId: "primary-model", providerId: "primary-img" },
-					},
+				isConfigured: () => true,
+				listModels: () => [
+					{ capabilities: ["image.generate"], id: "backup-model", output: ["image"] },
 				],
 			});
-			const tool = extension.tools?.[0];
-			if (tool === undefined) throw new Error("generate_image tool missing");
-			const result = await tool.execute(
-				{ prompt: "test fallback", sendToChat: false },
-				{ conversationId: 1 } as never,
-				{} as never,
-			);
-			expect(result.isError).toBeUndefined();
-			expect(attempted).toEqual(["primary-img:primary-model", "backup-img:backup-model"]);
+			lifecycle.routingPolicies = [
+				{
+					capability: "image.generate",
+					fallbacks: [{ modelId: "backup-model", providerId: "backup-img" }],
+					primary: { modelId: "primary-model", providerId: "primary-img" },
+				},
+			];
+			try {
+				const created = await createLocalChat(lifecycle, {
+					sessionTitle: "Fallback Test",
+					title: "Fallback Chat",
+				});
+				const durableId = await durableIdFor(lifecycle, created.sessionId);
+				const parsed = await invokeTool(
+					lifecycle,
+					IMAGE_GENERATION_TOOL,
+					{ prompt: "test fallback", sendToChat: false },
+					durableId,
+				);
+				expect(parsed.delivered).toBe(false);
+				expect(attempted).toEqual(["primary-img:primary-model", "backup-img:backup-model"]);
+			} finally {
+				unregisterPrimary();
+				unregisterBackup();
+			}
 		} finally {
 			await lifecycle.stop();
 		}
@@ -224,14 +249,7 @@ describe("media generation phase 3", () => {
 			sessionTitle: "Video Gen Test",
 			title: "Video Gen Chat",
 		});
-		const [sessionRow] =
-			(await lifecycle.domainDatabase
-				?.select({ durableConversationId: conversations.durableConversationId })
-				.from(conversations)
-				.where(eq(conversations.id, created.sessionId))
-				.limit(1)) ?? [];
-		const durableId = sessionRow?.durableConversationId;
-		if (durableId === undefined) throw new Error("Durable conversation id missing");
+		const durableId = await durableIdFor(lifecycle, created.sessionId);
 
 		const submitted: PluginVideoGenerateRequest[] = [];
 		let pollCount = 0;
@@ -258,7 +276,7 @@ describe("media generation phase 3", () => {
 					providerId: "test-video-provider",
 				};
 			},
-			pollVideoJob: (): PluginVideoJobStatus => {
+			pollVideoJob: () => {
 				pollCount += 1;
 				if (pollCount === 1) {
 					return { pollAfterMs: 500, progress: 50, status: "running" };
@@ -277,44 +295,44 @@ describe("media generation phase 3", () => {
 		});
 
 		try {
-			const extension = createMediaGenerationTools({
-				audit: (entry) => lifecycle.writeAudit(entry),
-				generateImage: (request) => lifecycle.pluginHost.generateImageModel(request),
-				logger: createLogger({ level: "error" }),
-				media: lifecycle.media,
-				outbound: lifecycle.outbound,
-				videoGeneration: lifecycle.videoGeneration,
-			});
-			const generateVideo = extension.tools?.find((entry) => entry.name === "generate_video");
-			const statusTool = extension.tools?.find((entry) => entry.name === "video_job_status");
-			if (generateVideo === undefined || statusTool === undefined) {
-				throw new Error("video tools missing");
-			}
-
-			const submitResult = await generateVideo.execute(
+			const submission = (await invokeTool(
+				lifecycle,
+				VIDEO_GENERATION_TOOL,
 				{ durationSeconds: 4, prompt: "Ocean waves at dusk" },
-				{ conversationId: Number(durableId) } as never,
-				{} as never,
-			);
-			expect(submitResult.isError).toBeUndefined();
-			const submission = JSON.parse(
-				submitResult.output?.[0]?.type === "text" ? submitResult.output[0].text : "{}",
-			) as { jobId: string; status: string; taskId: string };
+				durableId,
+			)) as { jobId: string; status: string; taskId: string };
 			expect(submission.status).toBe("submitted");
 			expect(submission.jobId).toBe("vid-job-1");
 			expect(submitted[0]?.durationSeconds).toBe(4);
 
-			// First poll sees running and reschedules without blocking.
-			const taskBefore = await lifecycle.videoGeneration.getStatus(submission.taskId);
-			if (taskBefore === undefined) throw new Error("video task missing");
-			const firstPoll = await lifecycle.videoGeneration.pollTask(taskBefore);
-			expect(firstPoll.stop).toBeUndefined();
-			expect(firstPoll.outcome).toEqual({ progress: 50, status: "running" });
+			// The plugin owns the durable polling state machine; one tick per provider poll. The
+			// task is rescheduled behind the provider's suggested delay, so make it due first.
+			const dueNow = async (taskId: string): Promise<void> => {
+				const tasks = lifecycle.pluginHost.context(VIDEO_GENERATION_PLUGIN_ID)?.tasks;
+				if (tasks === undefined) throw new Error("video-generation task API missing");
+				await tasks.update(taskId, { nextRunAtMs: Date.now() - 1 });
+			};
+			await dueNow(submission.taskId);
+			await lifecycle.pluginTasks.tick();
+			const afterFirstPoll = (await invokeTool(
+				lifecycle,
+				VIDEO_JOB_STATUS_TOOL,
+				{ taskId: submission.taskId },
+				durableId,
+			)) as { outcome: unknown; status: string };
+			expect(afterFirstPoll.status).toBe("pending");
+			expect(afterFirstPoll.outcome).toEqual({ progress: 50, status: "running" });
 
-			// Second poll sees succeeded, stores video, and delivers it to the conversation.
-			const secondPoll = await lifecycle.videoGeneration.pollTask(taskBefore);
-			expect(secondPoll.stop).toBe(true);
-			const outcome = secondPoll.outcome as { delivered: boolean; mediaId: string; status: string };
+			await dueNow(submission.taskId);
+			await lifecycle.pluginTasks.tick();
+			const completed = (await invokeTool(
+				lifecycle,
+				VIDEO_JOB_STATUS_TOOL,
+				{ taskId: submission.taskId },
+				durableId,
+			)) as { outcome: { delivered: boolean; mediaId: string; status: string }; status: string };
+			expect(completed.status).toBe("completed");
+			const outcome = completed.outcome;
 			expect(outcome.status).toBe("succeeded");
 			expect(outcome.delivered).toBe(true);
 
@@ -334,17 +352,6 @@ describe("media generation phase 3", () => {
 				mediaId: outcome.mediaId,
 				type: "video",
 			});
-
-			const statusResult = await statusTool.execute(
-				{ taskId: submission.taskId },
-				{ conversationId: Number(durableId) } as never,
-				{} as never,
-			);
-			expect(statusResult.isError).toBeUndefined();
-			const statusJson = JSON.parse(
-				statusResult.output?.[0]?.type === "text" ? statusResult.output[0].text : "{}",
-			) as { taskId: string };
-			expect(statusJson.taskId).toBe(submission.taskId);
 		} finally {
 			unregister();
 			await lifecycle.stop();
@@ -366,14 +373,7 @@ describe("media generation phase 3", () => {
 				sessionTitle: "Media Hints Test",
 				title: "Media Hints Chat",
 			});
-			const [sessionRow] =
-				(await lifecycle.domainDatabase
-					?.select({ durableConversationId: conversations.durableConversationId })
-					.from(conversations)
-					.where(eq(conversations.id, created.sessionId))
-					.limit(1)) ?? [];
-			const durableId = sessionRow?.durableConversationId;
-			if (durableId === undefined) throw new Error("Durable conversation id missing");
+			const durableId = await durableIdFor(lifecycle, created.sessionId);
 
 			// Without any media provider configured, media-generation hints stay absent.
 			const emptySections = await lifecycle.contextProvider.renderTurnContext({
@@ -428,21 +428,76 @@ describe("media generation phase 3", () => {
 				);
 				expect(workspaceSection?.text).not.toContain("tasks such as image generation");
 
-				// Verify deferred tool descriptions match both Chinese and English discovery terms.
-				const extension = createMediaGenerationTools({
-					generateImage: (request) => lifecycle.pluginHost.generateImageModel(request),
-					logger: createLogger({ level: "error" }),
-					media: lifecycle.media,
-				});
-				const imageTool = extension.tools?.find((tool) => tool.name === "generate_image");
-				const videoTool = extension.tools?.find((tool) => tool.name === "generate_video");
+				// Deferred tool descriptions must match both Chinese and English discovery terms,
+				// and the model-facing names stay `generate_image` / `generate_video`.
+				const imageTool = lifecycle.pluginHost
+					.tools()
+					.find((tool) => tool.name === IMAGE_GENERATION_TOOL);
+				const videoTool = lifecycle.pluginHost
+					.tools()
+					.find((tool) => tool.name === VIDEO_GENERATION_TOOL);
 				expect(imageTool?.description).toContain("生图");
 				expect(imageTool?.description).toContain("画图");
 				expect(videoTool?.description).toContain("生视频");
+				expect(imageTool?.modelName).toBe("generate_image");
+				expect(videoTool?.modelName).toBe("generate_video");
 			} finally {
 				unregisterAgy();
 			}
 		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("media-generation hints disappear when a media plugin is disabled", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "tsukaima-media-disabled-"));
+		directories.push(directory);
+		const { lifecycle } = createApp({
+			TSUKAIMA_DATA_DIR: directory,
+			TSUKAIMA_PORT: "7420",
+			TSUKAIMA_WEB_ORIGIN: "http://127.0.0.1:7421",
+		});
+		await lifecycle.start();
+
+		const unregisterAgy = lifecycle.pluginHost.registerModelProvider("acp", {
+			id: "acp:antigravity",
+			createPort: () => {
+				throw new Error("not used");
+			},
+			generateImage: async () => {
+				throw new Error("not used");
+			},
+			isConfigured: () => true,
+			listModels: () => [
+				{
+					capabilities: ["image.generate", "image.edit", "video.generate"],
+					id: "gemini-4-hydrogen-high",
+					output: ["text", "image", "video"],
+				},
+			],
+			submitVideoJob: () => {
+				throw new Error("not used");
+			},
+		});
+
+		try {
+			const created = await createLocalChat(lifecycle, {
+				sessionTitle: "Media Disabled Test",
+				title: "Media Disabled Chat",
+			});
+			const durableId = await durableIdFor(lifecycle, created.sessionId);
+			await lifecycle.updatePluginConfig(IMAGE_GENERATION_PLUGIN_ID, { enabled: false });
+			await lifecycle.updatePluginConfig(VIDEO_GENERATION_PLUGIN_ID, { enabled: false });
+
+			const sections = await lifecycle.contextProvider.renderTurnContext({
+				conversationId: durableId,
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(sections.some((section) => section.key === "media-generation")).toBe(false);
+		} finally {
+			unregisterAgy();
 			await lifecycle.stop();
 		}
 	});
