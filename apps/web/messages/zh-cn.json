@@ -1170,5 +1170,20 @@
 	"policy_gate_timeout": "门控超时（毫秒）",
 	"policy_gate_breaker_threshold": "熔断连续失败阈值",
 	"policy_gate_breaker_cooldown": "熔断冷却（毫秒）",
-	"policy_sidechat_interject_hint": "仅在长任务进行中处理紧急直呼消息；身份询问与补充跟话留在主对话。"
+	"policy_sidechat_interject_hint": "仅在长任务进行中处理紧急直呼消息；身份询问与补充跟话留在主对话。",
+	"baseline_title": "跨日上下文压缩",
+	"baseline_compacting": "正在压缩跨日上下文摘要…",
+	"baseline_ready": "已继承上一会话的摘要",
+	"baseline_failed": "跨日上下文压缩失败，本会话从头开始。",
+	"baseline_method_llm": "LLM 摘要",
+	"baseline_method_carry_forward": "延续摘要",
+	"baseline_method_fallback": "摘录回退",
+	"baseline_method_none": "无摘要",
+	"baseline_chars": "{chars} 字符",
+	"baseline_source": "来自 {title}",
+	"baseline_source_link": "打开来源会话",
+	"baseline_summary_toggle": "展开摘要",
+	"baseline_summary_hide": "收起摘要",
+	"context_baseline_badge": "继承基线",
+	"context_baseline_summary": "交接摘要"
 }

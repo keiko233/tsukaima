@@ -1038,6 +1038,7 @@ export type PluginHookName =
 	| "channel.connected"
 	| "channel.disconnected"
 	| "schedule.changed"
+	| "session.baseline"
 	| "tools.changed"
 	| "tool.compression.alert";
 

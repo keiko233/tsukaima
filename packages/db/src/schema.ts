@@ -198,6 +198,11 @@ export const chatObjects = sqliteTable(
 export const conversations = sqliteTable(
 	"conversations",
 	{
+		/**
+		 * Settled cross-day handoff baseline record (`sessionBaselineSchema`), or `null` when the
+		 * session never inherited one. The summary text itself stays in the durable transcript.
+		 */
+		baselineJson: text("baseline_json"),
 		chatObjectId: text("chat_object_id").references(() => chatObjects.id, {
 			onDelete: "cascade",
 		}),

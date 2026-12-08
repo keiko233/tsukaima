@@ -209,12 +209,36 @@ export const messageSummarySchema = z.object({
 export type MessageSummary = z.infer<typeof messageSummarySchema>;
 
 /**
+ * State of a session's cross-day handoff baseline: the summary a new daily session inherits
+ * from the session that preceded it.
+ *
+ * `status` moves `compacting` → `ready` (or `failed`) while the summarizer runs, so a client can
+ * show the compaction in progress instead of an empty transcript. `method` says how the summary
+ * was produced once it settles, and `summaryText` is only populated for `ready`.
+ */
+export const sessionBaselineSchema = z.object({
+	error: z.string().nullable(),
+	method: z.enum(["llm", "carry-forward", "fallback", "none"]),
+	/** Session the summary was inherited from; `null` when there was no predecessor. */
+	sourceSessionId: z.string().nullable(),
+	sourceSessionTitle: z.string().nullable(),
+	/** `compacting` while the summarizer runs, `ready` once settled, `failed` on an error. */
+	status: z.enum(["compacting", "ready", "failed", "none"]),
+	summaryChars: z.number().int().nonnegative(),
+	summaryText: z.string().nullable(),
+	updatedAt: z.string(),
+});
+export type SessionBaseline = z.infer<typeof sessionBaselineSchema>;
+
+/**
  * One page of a session transcript, ordered oldest → newest inside the page.
  *
  * `nextCursor` points at the oldest message in the page and is `null` once the beginning of
  * the conversation has been reached. Clients only ever echo the opaque value back.
  */
 export const messagePageSchema = z.object({
+	/** Cross-day handoff baseline for this session; `null` when it carries none. */
+	baseline: sessionBaselineSchema.nullable().optional(),
 	messages: z.array(messageSummarySchema),
 	nextCursor: z.string().nullable(),
 	/** Persisted run segments in the page's timeline range, ordered by `seq` ascending. */
@@ -555,6 +579,8 @@ export const githubLoginPollSchema = z.object({
 export type GitHubLoginPoll = z.infer<typeof githubLoginPollSchema>;
 
 export const sessionDetailSchema = z.object({
+	/** Cross-day handoff baseline for this session; `null` when it carries none. */
+	baseline: sessionBaselineSchema.nullable().optional(),
 	channelId: z.string().nullable(),
 	chat: z.object({
 		id: z.string(),
@@ -614,6 +640,13 @@ export const sessionContextStatsSchema = z.object({
 		enabled: z.boolean(),
 		keepRecentTokens: z.number().int().nonnegative(),
 	}),
+	/** Cross-day handoff baseline for this session; `null` when it carries none. */
+	baseline: sessionBaselineSchema.nullable().optional(),
+	/**
+	 * Durable summary text at the head of the active context, or `null` when there is none. Read
+	 * straight from the conversation host, so it also covers a manual reset-with-handoff.
+	 */
+	baselineSummary: z.string().nullable(),
 	categories: z.object({
 		memoriesTokens: z.number().int().nonnegative(),
 		messagesTokens: z.number().int().nonnegative(),
@@ -1441,6 +1474,19 @@ export const liveToolsChangedEventSchema = liveEventTimestampSchema.extend({
 });
 export type LiveToolsChangedEvent = z.infer<typeof liveToolsChangedEventSchema>;
 
+/**
+ * A session's cross-day handoff baseline moved. Emitted before the summarizer starts and again
+ * once it settles, so a client can render "compacting" and then the resulting summary without
+ * polling.
+ */
+export const liveSessionBaselineEventSchema = liveEventTimestampSchema.extend({
+	baseline: sessionBaselineSchema,
+	chatObjectId: z.string().min(1),
+	sessionId: z.string().min(1),
+	type: z.literal("session.baseline"),
+});
+export type LiveSessionBaselineEvent = z.infer<typeof liveSessionBaselineEventSchema>;
+
 // ─── Live agent run ─────────────────────────────────────────────────────────
 
 /**
@@ -1682,6 +1728,7 @@ export const liveEventSchema = z.discriminatedUnion("type", [
 	livePluginStatusEventSchema,
 	liveScheduleChangedEventSchema,
 	liveToolsChangedEventSchema,
+	liveSessionBaselineEventSchema,
 	liveRunEventSchema,
 	liveRunDeltaEventSchema,
 ]);

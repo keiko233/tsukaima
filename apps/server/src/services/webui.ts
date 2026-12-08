@@ -11,12 +11,13 @@ import {
 	type MessageReplyPreview,
 	type MessageSummary as ContractMessageSummary,
 	type RunStep,
+	type SessionBaseline,
 	type SessionContextStats,
 	type SessionsAbortResult,
 	type SessionsCompactResult,
 	type SessionsDeleteResult,
 } from "@tsukaima/contracts";
-import { sanitizeOutboundMetaLeaks } from "@tsukaima/core";
+import { sanitizeOutboundMetaLeaks, type SeedConversationBaselineResult } from "@tsukaima/core";
 import {
 	chatObjects,
 	conversationMembers,
@@ -76,6 +77,7 @@ export interface ChatSummary {
 export type MessageSummary = ContractMessageSummary;
 
 export interface SessionDetail {
+	baseline?: SessionBaseline | null;
 	channelId: string | null;
 	chat: {
 		id: string;
@@ -470,6 +472,28 @@ export async function listChats(
 	}));
 }
 
+/**
+ * The session's cross-day handoff baseline with its durable summary text, or `null` when the
+ * session carries none. The text lives in the conversation host's reset handoff entry, so it is
+ * read from there rather than duplicated into the domain row.
+ */
+async function readSessionBaseline(
+	lifecycle: TsukaimaLifecycle,
+	sessionId: string,
+	durableConversationId: string,
+): Promise<SessionBaseline | null> {
+	const baseline = await lifecycle.sessionBaselines.read(sessionId);
+	if (baseline === null || baseline.status !== "ready") return baseline;
+	const summaryText =
+		(await lifecycle.conversationHost?.readBaselineSummary(durableConversationId)) ?? null;
+	if (summaryText === baseline.summaryText) return baseline;
+	return {
+		...baseline,
+		summaryChars: summaryText?.length ?? 0,
+		summaryText,
+	};
+}
+
 export async function getSession(
 	lifecycle: TsukaimaLifecycle,
 	sessionId: string,
@@ -487,6 +511,7 @@ export async function getSession(
 			chatChannelId: chatObjects.channelId,
 			session: {
 				createdAt: conversations.createdAt,
+				durableConversationId: conversations.durableConversationId,
 				id: conversations.id,
 				isReceiving: conversations.isReceiving,
 				kind: conversations.kind,
@@ -501,6 +526,7 @@ export async function getSession(
 		.limit(1);
 	if (row === undefined) return null;
 	return {
+		baseline: await readSessionBaseline(lifecycle, sessionId, row.session.durableConversationId),
 		channelId: row.chatChannelId,
 		chat: row.chat,
 		createdAt: row.session.createdAt,
@@ -576,14 +602,16 @@ export async function getSessionContextStats(
 		sandboxWorkspaceEnabled: policy.sandboxWorkspaceEnabled === true,
 		workspaceDelegationEnabled: policy.workspaceDelegationEnabled === true,
 	});
-	const [inspection, contextDetails] = await Promise.all([
+	const [inspection, contextDetails, baseline] = await Promise.all([
 		host.inspectConversationContext(session.durableConversationId, { omittedTools }),
 		lifecycle.contextProvider.inspectContext(session.durableConversationId),
+		readSessionBaseline(lifecycle, sessionId, session.durableConversationId),
 	]);
 	if (inspection === undefined) return null;
 
 	return {
 		...inspection,
+		baseline: baseline ?? null,
 		memories: contextDetails.memories,
 		personaName: contextDetails.personaName,
 		sections: inspection.sections.map((section) => ({
@@ -730,6 +758,72 @@ export async function createLocalChat(
 	return { chatId, sessionId };
 }
 
+/**
+ * Seed a freshly opened session with its predecessor's compacted context, tracking the state so
+ * a connected WebUI can follow the compaction. Seeding failure is never fatal: the session
+ * starts without an inherited summary and the failure is recorded as such.
+ */
+async function seedSessionBaseline(
+	lifecycle: TsukaimaLifecycle,
+	input: {
+		readonly chatObjectId: string;
+		readonly durableConversationId: string;
+		readonly previous:
+			| { durableConversationId: string; id: string; title: string | null }
+			| undefined;
+		readonly sessionId: string;
+	},
+): Promise<SeedConversationBaselineResult> {
+	const previous = input.previous;
+	if (previous === undefined) return { method: "none", seeded: false, summaryChars: 0 };
+	const host = lifecycle.conversationHost;
+	if (host === undefined) throw new Error("Conversation host is not ready");
+	const store = lifecycle.sessionBaselines;
+	const publish = (baseline: SessionBaseline) => {
+		lifecycle.hooks.emitDetached("session.baseline", {
+			baseline,
+			chatObjectId: input.chatObjectId,
+			sessionId: input.sessionId,
+		});
+	};
+	publish(
+		store.start({
+			sessionId: input.sessionId,
+			sourceSessionId: previous.id,
+			sourceSessionTitle: previous.title,
+		}),
+	);
+	try {
+		const result = await host.seedConversationBaseline(
+			input.durableConversationId,
+			previous.durableConversationId,
+		);
+		const summaryText = result.seeded
+			? await host.readBaselineSummary(input.durableConversationId)
+			: null;
+		publish(
+			await store.settle({
+				result,
+				sessionId: input.sessionId,
+				sourceSessionId: previous.id,
+				sourceSessionTitle: previous.title,
+				summaryText,
+			}),
+		);
+		return result;
+	} catch (error) {
+		publish(
+			await store.fail({
+				error: error instanceof Error ? error.message : String(error),
+				sessionId: input.sessionId,
+				sourceSessionId: previous.id,
+				sourceSessionTitle: previous.title,
+			}),
+		);
+		return { method: "none", seeded: false, summaryChars: 0 };
+	}
+}
+
 export async function createSession(
 	lifecycle: TsukaimaLifecycle,
 	chatObjectId: string,
@@ -749,16 +843,13 @@ export async function createSession(
 		.select({
 			durableConversationId: conversations.durableConversationId,
 			id: conversations.id,
+			title: conversations.title,
 		})
 		.from(conversations)
 		.where(and(eq(conversations.chatObjectId, chat.id), eq(conversations.status, "active")))
 		.orderBy(desc(conversations.isReceiving), desc(conversations.updatedAt))
 		.limit(1);
 	const durableConversationId = await host.createConversation();
-	const baseline =
-		previous === undefined
-			? { method: "none" as const, seeded: false, summaryChars: 0 }
-			: await host.seedConversationBaseline(durableConversationId, previous.durableConversationId);
 	const id = randomUUID();
 	const now = new Date().toISOString();
 	await database.insert(conversations).values({
@@ -776,6 +867,14 @@ export async function createSession(
 	if (previous !== undefined) {
 		await lifecycle.conversationPolicy.inheritConversationPolicy(previous.id, id);
 	}
+	// The row exists before the summarizer runs, so a client watching this session can render
+	// "compacting" instead of an empty transcript while the LLM summary is in flight.
+	const baseline = await seedSessionBaseline(lifecycle, {
+		chatObjectId: chat.id,
+		durableConversationId,
+		previous: previous === undefined ? undefined : { ...previous },
+		sessionId: id,
+	});
 	await database.update(chatObjects).set({ updatedAt: now }).where(eq(chatObjects.id, chat.id));
 	await lifecycle.writeAudit({
 		action: "session.create",
@@ -892,6 +991,7 @@ export async function deleteSession(
 		sessionId,
 		row.session.durableConversationId,
 	);
+	lifecycle.sessionBaselines.clear(sessionId);
 
 	const now = new Date().toISOString();
 	const outcome = database.transaction((tx) => {
@@ -1060,6 +1160,7 @@ export async function listMessagePage(
 					input.cursor === undefined ? { minSeq } : { maxSeq, minSeq },
 				);
 	return {
+		baseline: await readSessionBaseline(lifecycle, input.sessionId, session.durableConversationId),
 		messages: await toMessageSummaries(database, orderedRows, [session]),
 		nextCursor:
 			rows.length > limit && oldest !== undefined

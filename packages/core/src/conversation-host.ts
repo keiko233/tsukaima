@@ -687,6 +687,11 @@ export interface ConversationContextInspection {
 		readonly turnContextTokens: number;
 	};
 	readonly compacted: boolean;
+	/**
+	 * Summary a cross-day rollover (or a manual reset with handoff) seeded this conversation
+	 * with, or `null` when the head of the context carries no compaction summary.
+	 */
+	readonly baselineSummary: string | null;
 	readonly contextWindow: number;
 	readonly deferredToolsTokens: number;
 	readonly freeSpaceTokens: number;
@@ -2747,6 +2752,24 @@ export class PiDurableConversationHost {
 		};
 	}
 
+	/**
+	 * The summary that heads `conversationId`'s active context, or `null` when it carries none.
+	 * Cheaper than {@link inspectConversationContext}: it reads only the durable context head,
+	 * which is what a session's cross-day handoff baseline is made of.
+	 */
+	async readBaselineSummary(conversationId: string): Promise<string | null> {
+		const parsedNumeric = Number(conversationId);
+		if (!Number.isSafeInteger(parsedNumeric)) return null;
+		const harness = await this.openHarness();
+		const conversation = await harness.conversation(
+			parsedNumeric as ConversationId,
+			BACKGROUND_CONTEXT,
+		);
+		if (conversation === undefined) return null;
+		const view = await conversation.context(BACKGROUND_CONTEXT);
+		return previousCompactionSummary(view.messages) ?? null;
+	}
+
 	async abortConversation(conversationId: string): Promise<void> {
 		const parsedNumeric = Number(conversationId);
 		if (!Number.isSafeInteger(parsedNumeric)) {
@@ -3095,6 +3118,7 @@ export class PiDurableConversationHost {
 				turnContextTokens,
 			},
 			compacted: view.head?.kind === CompactionEntry.kind,
+			baselineSummary: previousCompactionSummary(view.messages) ?? null,
 			contextWindow,
 			deferredToolsTokens,
 			freeSpaceTokens,

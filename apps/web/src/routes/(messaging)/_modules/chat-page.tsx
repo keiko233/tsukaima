@@ -14,6 +14,7 @@ import { messageListOptions, upsertMessagesInCache } from "@/lib/message-cache";
 import { mergeMessagePageRunSegments } from "@/lib/message-pages";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useLiveRun } from "@/lib/live-run-store";
+import { useLiveBaseline } from "@/lib/live-baseline-store";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
@@ -21,6 +22,7 @@ import { useShellNavigation } from "../../_modules/shell/admin-shell";
 import { Avatar, InlineError } from "../../_modules/shell/primitives";
 import { MessageComposer } from "./message-composer";
 import { MessageList } from "./message-list";
+import { SessionBaselineBanner } from "./session-baseline-banner";
 import {
 	SessionInspectorSidebar,
 	storedInspectorTab,
@@ -97,6 +99,7 @@ export function ChatPage({
 		);
 	};
 	const liveRun = useLiveRun(sessionId);
+	const liveBaseline = useLiveBaseline(sessionId);
 	// The live run's elapsed label is a wall clock, not the render time of a message. Tick it only
 	// while a run is active so an idle transcript never re-renders.
 	const [now, setNow] = useState(() => Date.now());
@@ -416,6 +419,7 @@ export function ChatPage({
 						) : null}
 
 						<div className="relative min-h-0 flex-1">
+							<SessionBaselineBanner baseline={liveBaseline ?? detail.baseline} />
 							{messages.isPending ? (
 								<div className="grid h-full place-items-center text-sm text-muted-foreground">
 									{m.loading()}

@@ -3,7 +3,11 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { durableDocumentKinds, type MessageEnvelope } from "@tsukaima/contracts";
+import {
+	durableDocumentKinds,
+	type MessageEnvelope,
+	type SessionBaseline,
+} from "@tsukaima/contracts";
 import { formatCompactionSummary } from "@tsukaima/core";
 import { auditLog, conversations, identities, media, messages, users } from "@tsukaima/db";
 import type { ChannelAdapter, ChannelDiagnostics } from "@tsukaima/sdk";
@@ -645,6 +649,99 @@ describe("ConversationRouter ingestion boundary", () => {
 				baselineSeeded: false,
 				previousSessionId: day1.sessionId,
 			});
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("publishes a compacting baseline before settling it, so a client can follow the rollover", async () => {
+		const lifecycle = await createLifecycle();
+		try {
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("Domain database is not ready");
+
+			const first = await lifecycle.conversationRouter.ingest(
+				envelope("baseline-d1", "Remember project alpha"),
+			);
+			for (let attempt = 0; attempt < 50; attempt += 1) {
+				const stats = await lifecycle.conversationHost?.inspectConversationContext(
+					(
+						await database
+							.select()
+							.from(conversations)
+							.where(eq(conversations.id, first.sessionId))
+							.limit(1)
+					)[0]!.durableConversationId,
+				);
+				if ((stats?.messageCount ?? 0) >= 1) break;
+				await Bun.sleep(20);
+			}
+
+			const events: Array<{ baseline: SessionBaseline; sessionId: string }> = [];
+			lifecycle.hooks.on("session.baseline", (payload) => {
+				events.push(payload as { baseline: SessionBaseline; sessionId: string });
+			});
+
+			const yesterday = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+			await database
+				.update(conversations)
+				.set({ createdAt: yesterday })
+				.where(eq(conversations.id, first.sessionId));
+
+			const rolled = await lifecycle.conversationRouter.ingest(
+				envelope("baseline-d2", "good morning"),
+			);
+			expect(rolled.sessionId).not.toBe(first.sessionId);
+
+			// The compacting state is published for the new session before the summarizer settles.
+			const forNewSession = events.filter((event) => event.sessionId === rolled.sessionId);
+			expect(forNewSession.map((event) => event.baseline.status)).toEqual([
+				"compacting",
+				expect.stringMatching(/^(ready|none)$/u),
+			]);
+			expect(forNewSession[0]?.baseline.sourceSessionId).toBe(first.sessionId);
+
+			// The settled state is what a session read returns afterwards.
+			const settled = await lifecycle.sessionBaselines.read(rolled.sessionId);
+			expect(settled).toMatchObject({
+				sourceSessionId: first.sessionId,
+				status: forNewSession.at(-1)?.baseline.status,
+			});
+			expect(settled?.updatedAt).toBe(forNewSession.at(-1)?.baseline.updatedAt);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("records a failed baseline instead of losing the rollover when seeding throws", async () => {
+		const lifecycle = await createLifecycle();
+		try {
+			const database = lifecycle.domainDatabase;
+			const host = lifecycle.conversationHost;
+			if (database === undefined || host === undefined) throw new Error("not ready");
+
+			const first = await lifecycle.conversationRouter.ingest(envelope("fail-d1", "hello"));
+			const yesterday = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+			await database
+				.update(conversations)
+				.set({ createdAt: yesterday })
+				.where(eq(conversations.id, first.sessionId));
+
+			const original = host.seedConversationBaseline.bind(host);
+			host.seedConversationBaseline = async () => {
+				throw new Error("synthetic summarizer outage");
+			};
+			try {
+				const rolled = await lifecycle.conversationRouter.ingest(envelope("fail-d2", "hi again"));
+				expect(rolled.sessionId).not.toBe(first.sessionId);
+				expect(await lifecycle.sessionBaselines.read(rolled.sessionId)).toMatchObject({
+					error: "synthetic summarizer outage",
+					method: "none",
+					status: "failed",
+				});
+			} finally {
+				host.seedConversationBaseline = original;
+			}
 		} finally {
 			await lifecycle.stop();
 		}

@@ -589,6 +589,8 @@ export class WorkspaceNativeRunner {
 				turnContextTokens: 0,
 			},
 			compacted,
+			// A workspace session runs its own agent, so it never inherits a cross-day handoff.
+			baselineSummary: null,
 			contextWindow,
 			deferredToolsTokens: 0,
 			freeSpaceTokens: Math.max(0, contextWindow - usedTokens - bufferTokens),
