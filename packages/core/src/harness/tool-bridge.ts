@@ -318,13 +318,13 @@ export class ChatToolCatalog {
 			if (!allowedNames.has(entry.name)) continue;
 			if (surface === "chat" && RESERVED_CODING_TOOL_NAMES.has(entry.name)) continue;
 
+			if (namesIncludeEntry(removedSet, entry)) continue;
+
 			if (allowlistSet !== undefined) {
 				if (!namesIncludeEntry(allowlistSet, entry)) continue;
 				offered.push(entry);
 				continue;
 			}
-
-			if (namesIncludeEntry(removedSet, entry)) continue;
 
 			const isDiscovered = namesIncludeEntry(discoveredSet, entry);
 			if (entry.lazy && !isDiscovered) {

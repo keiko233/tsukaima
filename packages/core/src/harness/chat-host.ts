@@ -387,14 +387,17 @@ function activeModelMessages(messages: readonly ModelMessage[]): ModelMessage[] 
 	return note.length > 0 ? messages.slice(lastReset) : messages.slice(lastReset + 1);
 }
 
-function extractCompactionSummaryFromMessage(message: ModelMessage): string | undefined {
-	if (message.role !== "user") return undefined;
-	const text = modelMessageText(message);
+function extractCompactionSummaryFromText(text: string): string | undefined {
 	if (!text.startsWith(COMPACTION_SUMMARY_PREFIX)) return undefined;
 	const end = text.lastIndexOf(COMPACTION_SUMMARY_SUFFIX);
 	if (end < COMPACTION_SUMMARY_PREFIX.length) return undefined;
 	const inner = text.slice(COMPACTION_SUMMARY_PREFIX.length, end).trim();
 	return inner.length === 0 ? undefined : inner;
+}
+
+function extractCompactionSummaryFromMessage(message: ModelMessage): string | undefined {
+	if (message.role !== "user") return undefined;
+	return extractCompactionSummaryFromText(modelMessageText(message));
 }
 
 function previousSummaryFromModelMessages(messages: readonly ModelMessage[]): string | undefined {
@@ -591,6 +594,7 @@ export class TanStackConversationHost
 		}
 	>();
 	private readonly discoveredToolsByThread = new Map<string, Set<string>>();
+	private readonly toolAccessCache = new Map<string, ThreadToolAccessState>();
 	private readonly conversationSessions = new Map<string, HarnessSession>();
 	private readonly resolvedAdapterByThread = new Map<string, AnyTextAdapter>();
 	private readonly operationToThread = new Map<string, string>();
@@ -2416,9 +2420,22 @@ export class TanStackConversationHost
 	async resetConversation(conversationId: string, handoff?: string): Promise<void> {
 		const session = await this.openSession(conversationId);
 		const trimmed = handoff?.trim();
-		await session.reset(
-			trimmed !== undefined && trimmed.length > 0 ? { note: trimmed } : undefined,
-		);
+		const hasHandoff = trimmed !== undefined && trimmed.length > 0;
+		await session.reset(hasHandoff ? { note: trimmed } : undefined);
+		await this.metadata.set(NS_META, `exists:${conversationId}`, true);
+		if (hasHandoff) {
+			const summary = extractCompactionSummaryFromText(trimmed) ?? trimmed;
+			await this.metadata.set(NS_META, `baseline:${conversationId}`, summary);
+		} else {
+			await this.metadata.set(NS_META, `baseline:${conversationId}`, null);
+		}
+	}
+
+	private async readStoredBaseline(conversationId: string): Promise<string | undefined> {
+		const raw = await this.metadata.get(NS_META, `baseline:${conversationId}`).catch(() => null);
+		if (typeof raw !== "string") return undefined;
+		const trimmed = raw.trim();
+		return trimmed.length === 0 ? undefined : trimmed;
 	}
 
 	async seedBaseline(
@@ -2445,7 +2462,8 @@ export class TanStackConversationHost
 		const previousSummary =
 			options.carryForwardPreviousSummary === false
 				? undefined
-				: previousSummaryFromModelMessages(messages);
+				: (previousSummaryFromModelMessages(messages) ??
+					(await this.readStoredBaseline(sourceConversationId)));
 		const transcript = chatTranscriptFromModelMessages(messages).trim();
 
 		if (transcript.length === 0) {
@@ -2500,9 +2518,13 @@ export class TanStackConversationHost
 
 	async readBaselineSummary(conversationId: string): Promise<string | null> {
 		const session = await this.openSession(conversationId).catch(() => undefined);
-		if (session === undefined) return null;
-		const messages = await session.transcript().catch(() => []);
-		return previousSummaryFromModelMessages(messages) ?? null;
+		const messages =
+			session === undefined ? [] : await session.transcript().catch(() => [] as ModelMessage[]);
+		return (
+			previousSummaryFromModelMessages(messages) ??
+			(await this.readStoredBaseline(conversationId)) ??
+			null
+		);
 	}
 
 	async interruptConversation(conversationId: string, _reason?: string): Promise<boolean> {
@@ -2706,7 +2728,15 @@ export class TanStackConversationHost
 		}
 
 		const active = activeModelMessages(messages);
-		const messagesTokens = active.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0);
+		const messageBaseline = previousSummaryFromModelMessages(messages);
+		const storedBaseline =
+			messageBaseline === undefined ? await this.readStoredBaseline(conversationId) : undefined;
+		const baselineSummary = messageBaseline ?? storedBaseline ?? null;
+		const hasStoredBaselineOnly =
+			active.length === 0 && messageBaseline === undefined && storedBaseline !== undefined;
+		const messagesTokens =
+			active.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0) +
+			(hasStoredBaselineOnly ? estimateTextTokens(formatCompactionSummary(storedBaseline)) : 0);
 		const usedTokens =
 			toolsTokens +
 			personaTokens +
@@ -2718,7 +2748,6 @@ export class TanStackConversationHost
 		const freeSpaceTokens =
 			contextWindow > 0 ? Math.max(0, contextWindow - usedTokens - bufferTokens) : 0;
 		const usedPercent = contextWindow > 0 ? Math.min(100, (usedTokens / contextWindow) * 100) : 0;
-		const baselineSummary = previousSummaryFromModelMessages(messages) ?? null;
 
 		return {
 			autocompact: {
@@ -2742,7 +2771,7 @@ export class TanStackConversationHost
 			deferredToolsTokens,
 			freeSpaceTokens,
 			measuredUsageTokens: null,
-			messageCount: active.length,
+			messageCount: active.length + (hasStoredBaselineOnly ? 1 : 0),
 			model: modelRef,
 			sections: sectionItems,
 			tokenSource: "estimated",
@@ -2913,14 +2942,25 @@ export class TanStackConversationHost
 		await withConversationLock(
 			conversationId,
 			async () => {
-				const existing = (await this.metadata.get(
-					NS_TOOLS,
-					conversationId,
-				)) as ThreadToolAccessState | null;
-				await this.metadata.set(NS_TOOLS, conversationId, {
+				let existing: ThreadToolAccessState | null = null;
+				try {
+					existing = (await this.metadata.get(
+						NS_TOOLS,
+						conversationId,
+					)) as ThreadToolAccessState | null;
+				} catch {
+					existing = this.toolAccessCache.get(conversationId) ?? null;
+				}
+				if (existing === null) {
+					existing = this.toolAccessCache.get(conversationId) ?? null;
+				}
+				const next: ThreadToolAccessState = {
+					...(existing?.allowlist === undefined ? {} : { allowlist: existing.allowlist }),
 					...(existing?.discovered === undefined ? {} : { discovered: existing.discovered }),
 					removed: [...options.remove],
-				} satisfies ThreadToolAccessState);
+				};
+				this.toolAccessCache.set(conversationId, next);
+				await this.metadata.set(NS_TOOLS, conversationId, next);
 			},
 			this.executionLock,
 		);
@@ -2937,14 +2977,24 @@ export class TanStackConversationHost
 		await withConversationLock(
 			conversationId,
 			async () => {
-				const existing = (await this.metadata.get(
-					NS_TOOLS,
-					conversationId,
-				)) as ThreadToolAccessState | null;
-				await this.metadata.set(NS_TOOLS, conversationId, {
+				let existing: ThreadToolAccessState | null = null;
+				try {
+					existing = (await this.metadata.get(
+						NS_TOOLS,
+						conversationId,
+					)) as ThreadToolAccessState | null;
+				} catch {
+					existing = this.toolAccessCache.get(conversationId) ?? null;
+				}
+				if (existing === null) {
+					existing = this.toolAccessCache.get(conversationId) ?? null;
+				}
+				const next: ThreadToolAccessState = {
 					allowlist: [...allowedNames],
 					...(existing?.discovered === undefined ? {} : { discovered: existing.discovered }),
-				} satisfies ThreadToolAccessState);
+				};
+				this.toolAccessCache.set(conversationId, next);
+				await this.metadata.set(NS_TOOLS, conversationId, next);
 			},
 			this.executionLock,
 		);
@@ -3029,10 +3079,17 @@ export class TanStackConversationHost
 		conversationId: string,
 		extraDiscovered: readonly string[] = [],
 	): Promise<ThreadToolAccessState> {
-		const stored = (await this.metadata.get(
-			NS_TOOLS,
-			conversationId,
-		)) as ThreadToolAccessState | null;
+		let stored: ThreadToolAccessState | null = null;
+		try {
+			stored = (await this.metadata.get(NS_TOOLS, conversationId)) as ThreadToolAccessState | null;
+		} catch {
+			stored = this.toolAccessCache.get(conversationId) ?? null;
+		}
+		if (stored === null) {
+			stored = this.toolAccessCache.get(conversationId) ?? null;
+		} else {
+			this.toolAccessCache.set(conversationId, stored);
+		}
 		const memDiscovered = this.discoveredToolsByThread.get(conversationId);
 		const discovered = new Set<string>([
 			...(stored?.discovered ?? []),
