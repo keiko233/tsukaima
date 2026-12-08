@@ -1,10 +1,12 @@
 import { acpPlugin } from "@tsukaima-plugin/acp";
+import { imageGenerationPlugin } from "@tsukaima-plugin/image-generation";
 import { mcpPlugin } from "@tsukaima-plugin/mcp";
 import { oneBotNapCatPlugin } from "@tsukaima-plugin/onebot-napcat";
 import { openAiCompatiblePlugin } from "@tsukaima-plugin/openai-compatible";
 import { proactiveSchedulerPlugin } from "@tsukaima-plugin/proactive-scheduler";
 import { skillsPlugin } from "@tsukaima-plugin/skills";
 import { stickerMemePlugin } from "@tsukaima-plugin/sticker-meme";
+import { videoGenerationPlugin } from "@tsukaima-plugin/video-generation";
 import type { TsukaimaPlugin } from "@tsukaima/sdk";
 import { memoryPlugin } from "./memory.ts";
 import { chatHistoryPlugin } from "./chat-history.ts";
@@ -23,4 +25,6 @@ export const builtinPlugins: readonly TsukaimaPlugin[] = [
 	stickerMemePlugin,
 	mcpPlugin,
 	skillsPlugin,
+	imageGenerationPlugin,
+	videoGenerationPlugin,
 ];

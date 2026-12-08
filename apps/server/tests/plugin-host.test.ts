@@ -226,6 +226,8 @@ describe("plugin host", () => {
 				"sticker-meme",
 				"mcp",
 				"skills",
+				"image-generation",
+				"video-generation",
 				"fake-channel",
 			]);
 			expect(plugins[1]).toEqual(

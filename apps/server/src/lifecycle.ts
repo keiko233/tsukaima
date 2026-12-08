@@ -47,8 +47,12 @@ import { KeyvCache } from "@tsukaima/cache";
 import { eq } from "drizzle-orm";
 import {
 	createPluginToolsExtension,
+	MEDIA_ROUTING_POLICIES_BINDING,
+	MEDIA_USAGE_RECORDER_BINDING,
 	MODEL_CAPABILITIES,
 	type AuditEntry,
+	type PluginMediaUsagePort,
+	type PluginRoutingPoliciesPort,
 	type PluginModelReasoningLevel,
 	type TsukaimaPlugin,
 } from "@tsukaima/sdk";
@@ -66,6 +70,14 @@ import {
 } from "@tsukaima-plugin/onebot-napcat";
 import { parseSkillsConfig } from "@tsukaima-plugin/skills";
 import { buildAnimatedFrameSheet, isAnimatedImage } from "@tsukaima-plugin/sticker-meme";
+import {
+	parseImageGenerationConfig,
+	providerMatchesMode as imageProviderMatchesMode,
+} from "@tsukaima-plugin/image-generation";
+import {
+	parseVideoGenerationConfig,
+	providerMatchesMode as videoProviderMatchesMode,
+} from "@tsukaima-plugin/video-generation";
 import {
 	MigrationRegistry,
 	PluginDatabaseStore,
@@ -165,11 +177,6 @@ import {
 	authorizeWorkspaceToolCall,
 } from "./services/workspace-authorization.ts";
 import { MediaService } from "./services/media-service.ts";
-import {
-	createMediaGenerationTools,
-	MEDIA_GENERATION_TOOL_NAMES,
-} from "./services/media-generation-tools.ts";
-import { VideoGenerationService } from "./services/video-generation-service.ts";
 import { HookBus } from "./services/hook-bus.ts";
 import { createMentionIdentityStore } from "./services/mention-identity-store.ts";
 import { PluginConversationService } from "./services/plugin-conversation-service.ts";
@@ -258,7 +265,6 @@ function reservedModelToolNames(): readonly string[] {
 		...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
 		...DATA_HYGIENE_ADMIN_TOOL_NAMES,
 		...CHAT_SELF_TUNE_TOOL_NAMES,
-		...MEDIA_GENERATION_TOOL_NAMES,
 	];
 }
 
@@ -337,7 +343,6 @@ export class TsukaimaLifecycle {
 	private chatSnapshotService: ChatSnapshotService | undefined;
 	private readonly plugins: readonly TsukaimaPlugin[];
 	readonly media: MediaService;
-	readonly videoGeneration: VideoGenerationService;
 	private readonly inboundMedia: InboundMediaResolver;
 	readonly promptHooks: PromptHookService;
 	readonly prompts: PromptService;
@@ -1347,6 +1352,25 @@ export class TsukaimaLifecycle {
 		pluginBindings.set(MEMORY_SERVICE_BINDING, this.memory);
 		pluginBindings.set(CHAT_HISTORY_SERVICE_BINDING, this.chatHistory);
 		pluginBindings.set(SOCIAL_PROFILE_BINDING, this.socialProfiles);
+		// Bounded media-generation ports for the built-in image/video plugins. The plugins own
+		// their settings and provider filtering; routing policy and the usage ledger stay here.
+		const mediaRoutingPolicies: PluginRoutingPoliciesPort = {
+			list: () => this.routingPolicies,
+		};
+		const mediaUsageRecorder: PluginMediaUsagePort = {
+			record: (usage) => {
+				this.modelUsageLedger.recordUsage({
+					...usage,
+					kind: usage.capability.startsWith("video") ? "video" : "image",
+				});
+			},
+		};
+		if (!pluginBindings.has(MEDIA_ROUTING_POLICIES_BINDING)) {
+			pluginBindings.set(MEDIA_ROUTING_POLICIES_BINDING, mediaRoutingPolicies);
+		}
+		if (!pluginBindings.has(MEDIA_USAGE_RECORDER_BINDING)) {
+			pluginBindings.set(MEDIA_USAGE_RECORDER_BINDING, mediaUsageRecorder);
+		}
 		const proactiveGateBridge: ProactiveBubbleGateBridge = {
 			decideProactiveBubble: async (input) =>
 				this.conversationGateService === undefined
@@ -1495,20 +1519,6 @@ export class TsukaimaLifecycle {
 			settings: this.pluginSettings,
 			statuses: this.pluginStatuses,
 			storage: this.pluginStorage,
-			tasks: this.pluginTasks,
-		});
-		this.videoGeneration = new VideoGenerationService({
-			audit: (entry) => this.writeAudit(entry),
-			cancelVideoJob: (handle) => this.pluginHost.cancelVideoJobModel(handle),
-			logger: this.logger,
-			media: this.media,
-			outbound: this.outbound,
-			pollVideoJob: (handle, signal) => this.pluginHost.pollVideoJobModel(handle, signal),
-			recordUsage: (usage) => {
-				this.modelUsageLedger.recordUsage({ ...usage, kind: "video" });
-			},
-			routingPolicies: () => this.routingPolicies,
-			submitVideoJob: (request) => this.pluginHost.submitVideoJobModel(request),
 			tasks: this.pluginTasks,
 		});
 		this.toolCompression = new ToolCompressionService({
@@ -2208,13 +2218,39 @@ export class TsukaimaLifecycle {
 	}
 
 	private async renderMediaGenerationHints(): Promise<string | undefined> {
+		// A media plugin that is disabled or not started must never advertise a tool the model
+		// cannot call, so hints are gated on the plugin's own enabled setting and provider mode.
+		const imageConfig = await this.mediaPluginConfig(
+			"image-generation",
+			parseImageGenerationConfig,
+		);
+		const videoConfig = await this.mediaPluginConfig(
+			"video-generation",
+			parseVideoGenerationConfig,
+		);
+		const imageEnabled =
+			imageConfig !== undefined &&
+			imageConfig.enabled &&
+			this.pluginHost.context("image-generation") !== undefined;
+		const videoEnabled =
+			videoConfig !== undefined &&
+			videoConfig.enabled &&
+			this.pluginHost.context("video-generation") !== undefined;
+		if (!imageEnabled && !videoEnabled) return undefined;
 		const entries: string[] = [];
 		let hasImage = false;
 		let hasVideo = false;
 		for (const provider of this.pluginHost.modelProviders()) {
-			const canImage = provider.generateImage !== undefined || provider.imageGenerate !== undefined;
+			const canImage =
+				imageEnabled &&
+				imageConfig !== undefined &&
+				imageProviderMatchesMode(provider.id, imageConfig.mode) &&
+				(provider.generateImage !== undefined || provider.imageGenerate !== undefined);
 			const canVideo =
-				provider.submitVideoJob !== undefined || provider.videoGenerate !== undefined;
+				videoEnabled &&
+				videoConfig !== undefined &&
+				videoProviderMatchesMode(provider.id, videoConfig.mode) &&
+				(provider.submitVideoJob !== undefined || provider.videoGenerate !== undefined);
 			if (!canImage && !canVideo) continue;
 			try {
 				if ((await provider.isConfigured?.()) === false) continue;
@@ -2268,6 +2304,23 @@ export class TsukaimaLifecycle {
 			...entries,
 		].join("\n");
 		return text.length <= 1_000 ? text : text.slice(0, 1_000);
+	}
+
+	/** Reads one media plugin's settings through its own parser; absent plugins yield `undefined`. */
+	private async mediaPluginConfig<T>(
+		pluginId: string,
+		parse: (raw: unknown) => T,
+	): Promise<T | undefined> {
+		if (this.pluginHost.context(pluginId) === undefined) return undefined;
+		try {
+			return parse(await this.pluginSettings.read(pluginId));
+		} catch (error) {
+			this.runtimeLog.debug("media plugin settings unavailable", {
+				error: error instanceof Error ? error.message : String(error),
+				pluginId,
+			});
+			return undefined;
+		}
 	}
 
 	private async renderWorkspaceModelHints(): Promise<string | undefined> {
@@ -2865,18 +2918,6 @@ export class TsukaimaLifecycle {
 				: [this.toolCompressionToolsExtension]),
 			...(this.dataHygieneToolsExtension === undefined ? [] : [this.dataHygieneToolsExtension]),
 			...(this.chatSelfTuneToolsExtension === undefined ? [] : [this.chatSelfTuneToolsExtension]),
-			createMediaGenerationTools({
-				audit: (entry) => this.writeAudit(entry),
-				generateImage: (request) => this.pluginHost.generateImageModel(request),
-				logger: this.runtimeLog,
-				media: this.media,
-				outbound: this.outbound,
-				recordUsage: (usage) => {
-					this.modelUsageLedger.recordUsage({ ...usage, kind: "image" });
-				},
-				routingPolicies: () => this.routingPolicies,
-				videoGeneration: this.videoGeneration,
-			}),
 		];
 		if (conversationHost !== undefined && dynamicExtensions.length > 0) {
 			// Install before plugins connect so inbound messages always resolve the extension;
@@ -2894,7 +2935,6 @@ export class TsukaimaLifecycle {
 					error: error instanceof Error ? error.message : String(error),
 				});
 			});
-		this.videoGeneration.register();
 		this.pluginTasks.start();
 		await this.memory.start();
 		if (conversationHost !== undefined && dynamicExtensions.length > 0) {
@@ -3737,7 +3777,6 @@ export class TsukaimaLifecycle {
 		}
 		this.stopListeners.clear();
 		this.pluginTasks.stop();
-		this.videoGeneration.dispose();
 		this.schedules.stop();
 		this.replyDispatcher.stopPendingReconciliation();
 		await this.workspaceNative.dispose();

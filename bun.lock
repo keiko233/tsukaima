@@ -14,19 +14,21 @@
     },
     "apps/server": {
       "name": "@tsukaima/server",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@better-auth/drizzle-adapter": "1.7.29",
         "@earendil-works/pi-ai": "1.5.2",
         "@earendil-works/pi-coding-agent": "1.5.2",
         "@orpc/server": "1.17.3",
         "@tsukaima-plugin/acp": "workspace:*",
+        "@tsukaima-plugin/image-generation": "workspace:*",
         "@tsukaima-plugin/mcp": "workspace:*",
         "@tsukaima-plugin/onebot-napcat": "workspace:*",
         "@tsukaima-plugin/openai-compatible": "workspace:*",
         "@tsukaima-plugin/proactive-scheduler": "workspace:*",
         "@tsukaima-plugin/skills": "workspace:*",
         "@tsukaima-plugin/sticker-meme": "workspace:*",
+        "@tsukaima-plugin/video-generation": "workspace:*",
         "@tsukaima/cache": "workspace:*",
         "@tsukaima/coding": "workspace:*",
         "@tsukaima/contracts": "workspace:*",
@@ -46,7 +48,7 @@
     },
     "apps/web": {
       "name": "@tsukaima/web",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@fontsource-variable/bricolage-grotesque": "5.3.0",
         "@fontsource-variable/outfit": "5.3.0",
@@ -94,7 +96,7 @@
     },
     "packages/cache": {
       "name": "@tsukaima/cache",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@keyv/sqlite": "6.1.0",
         "keyv": "6.1.0",
@@ -106,7 +108,7 @@
     },
     "packages/chaos": {
       "name": "@tsukaima/chaos",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@earendil-works/chord": "1.5.2",
         "@earendil-works/pi-durable": "1.5.2",
@@ -116,7 +118,7 @@
     },
     "packages/coding": {
       "name": "@tsukaima/coding",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@earendil-works/pi-ai": "1.5.2",
         "@earendil-works/pi-coding-agent": "1.5.2",
@@ -129,7 +131,7 @@
     },
     "packages/contracts": {
       "name": "@tsukaima/contracts",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@orpc/contract": "1.17.3",
         "zod": "4.6.7",
@@ -137,7 +139,7 @@
     },
     "packages/core": {
       "name": "@tsukaima/core",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@earendil-works/chord": "1.5.2",
         "@earendil-works/pi-ai": "1.5.2",
@@ -149,7 +151,7 @@
     },
     "packages/db": {
       "name": "@tsukaima/db",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "drizzle-orm": "0.45.4",
       },
@@ -159,7 +161,7 @@
     },
     "packages/durable": {
       "name": "@tsukaima/durable",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@earendil-works/chord": "1.5.2",
         "@earendil-works/pi-durable": "1.5.2",
@@ -167,7 +169,7 @@
     },
     "packages/migration": {
       "name": "@tsukaima/migration",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@tsukaima/db": "workspace:*",
         "drizzle-orm": "0.45.4",
@@ -176,14 +178,14 @@
     },
     "packages/plugin-registry": {
       "name": "@tsukaima/plugin-registry",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@tsukaima/sdk": "workspace:*",
       },
     },
     "packages/sdk": {
       "name": "@tsukaima/sdk",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@tsukaima/contracts": "workspace:*",
         "@tsukaima/ui": "workspace:*",
@@ -208,7 +210,7 @@
     },
     "packages/ui": {
       "name": "@tsukaima/ui",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/react": "0.1.0-beta.24",
@@ -231,7 +233,7 @@
     },
     "plugins/acp": {
       "name": "@tsukaima-plugin/acp",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@earendil-works/pi-ai": "1.5.2",
         "@inlang/paraglide-js": "^3.2.2",
@@ -249,9 +251,28 @@
         "react-dom": "^19.3.1",
       },
     },
+    "plugins/image-generation": {
+      "name": "@tsukaima-plugin/image-generation",
+      "version": "0.43.2",
+      "dependencies": {
+        "@inlang/paraglide-js": "^3.2.2",
+        "@tsukaima/contracts": "workspace:*",
+        "@tsukaima/sdk": "workspace:*",
+        "@tsukaima/ui": "workspace:*",
+        "es-toolkit": "1.53.2",
+        "lucide-react": "^1.72.0",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+      },
+    },
     "plugins/mcp": {
       "name": "@tsukaima-plugin/mcp",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@modelcontextprotocol/sdk": "1.32.2",
@@ -271,7 +292,7 @@
     },
     "plugins/onebot-napcat": {
       "name": "@tsukaima-plugin/onebot-napcat",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -290,7 +311,7 @@
     },
     "plugins/openai-compatible": {
       "name": "@tsukaima-plugin/openai-compatible",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -309,7 +330,7 @@
     },
     "plugins/proactive-scheduler": {
       "name": "@tsukaima-plugin/proactive-scheduler",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -328,7 +349,7 @@
     },
     "plugins/skills": {
       "name": "@tsukaima-plugin/skills",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -347,7 +368,7 @@
     },
     "plugins/sticker-meme": {
       "name": "@tsukaima-plugin/sticker-meme",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -372,9 +393,28 @@
         "react-dom": "^19.3.1",
       },
     },
+    "plugins/video-generation": {
+      "name": "@tsukaima-plugin/video-generation",
+      "version": "0.43.2",
+      "dependencies": {
+        "@inlang/paraglide-js": "^3.2.2",
+        "@tsukaima/contracts": "workspace:*",
+        "@tsukaima/sdk": "workspace:*",
+        "@tsukaima/ui": "workspace:*",
+        "es-toolkit": "1.53.2",
+        "lucide-react": "^1.72.0",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+      },
+    },
     "tools/migration": {
       "name": "@tsukaima/migration-cli",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "bin": {
         "tsukaima-migration": "./src/cli.ts",
       },
@@ -384,7 +424,7 @@
     },
     "tools/ops": {
       "name": "@tsukaima/ops",
-      "version": "0.42.0",
+      "version": "0.43.2",
       "bin": {
         "tsukaima-backup-drill": "./backup-drill.ts",
         "tsukaima-secret-scan": "./secret-scan.ts",
@@ -947,6 +987,8 @@
 
     "@tsukaima-plugin/acp": ["@tsukaima-plugin/acp@workspace:plugins/acp"],
 
+    "@tsukaima-plugin/image-generation": ["@tsukaima-plugin/image-generation@workspace:plugins/image-generation"],
+
     "@tsukaima-plugin/mcp": ["@tsukaima-plugin/mcp@workspace:plugins/mcp"],
 
     "@tsukaima-plugin/onebot-napcat": ["@tsukaima-plugin/onebot-napcat@workspace:plugins/onebot-napcat"],
@@ -958,6 +1000,8 @@
     "@tsukaima-plugin/skills": ["@tsukaima-plugin/skills@workspace:plugins/skills"],
 
     "@tsukaima-plugin/sticker-meme": ["@tsukaima-plugin/sticker-meme@workspace:plugins/sticker-meme"],
+
+    "@tsukaima-plugin/video-generation": ["@tsukaima-plugin/video-generation@workspace:plugins/video-generation"],
 
     "@tsukaima/cache": ["@tsukaima/cache@workspace:packages/cache"],
 

@@ -164,6 +164,20 @@ export {
 	type KnownModelCapability,
 } from "./model-capabilities.ts";
 export {
+	MEDIA_GENERATION_BINDING_KEYS,
+	MEDIA_ROUTING_POLICIES_BINDING,
+	MEDIA_TURN_HINTS_BINDING,
+	MEDIA_USAGE_RECORDER_BINDING,
+} from "./media-generation.ts";
+export type {
+	PluginMediaTurnHintsPort,
+	PluginMediaUsage,
+	PluginMediaUsagePort,
+	PluginRoutingPoliciesPort,
+	PluginRoutingPolicy,
+	PluginRoutingPolicyRef,
+} from "./media-generation.ts";
+export {
 	allocateModelToolNames,
 	cancelVideoJobPluginModel,
 	completePluginModel,

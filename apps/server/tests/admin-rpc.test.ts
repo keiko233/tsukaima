@@ -147,6 +147,8 @@ describe("admin RPC", () => {
 				{ config: {}, id: "sticker-meme", secretsSet: [] },
 				{ config: {}, id: "mcp", secretsSet: [] },
 				{ config: {}, id: "skills", secretsSet: [] },
+				{ config: {}, id: "image-generation", secretsSet: [] },
+				{ config: {}, id: "video-generation", secretsSet: [] },
 			],
 		});
 		const updatedSettings = await request("admin/settings/update", { logLevel: "debug" });
@@ -162,6 +164,8 @@ describe("admin RPC", () => {
 				{ config: {}, id: "sticker-meme", secretsSet: [] },
 				{ config: {}, id: "mcp", secretsSet: [] },
 				{ config: {}, id: "skills", secretsSet: [] },
+				{ config: {}, id: "image-generation", secretsSet: [] },
+				{ config: {}, id: "video-generation", secretsSet: [] },
 			],
 		});
 		expect(lifecycle.logLevel).toBe("debug");

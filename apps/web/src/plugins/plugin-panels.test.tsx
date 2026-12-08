@@ -4,19 +4,23 @@ import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import { PluginPanelProvider, type PluginSummary } from "@tsukaima/sdk/ui";
 import mcpUi from "../../../../plugins/mcp/src/ui.tsx";
 import acpUi from "../../../../plugins/acp/src/ui.tsx";
+import imageGenerationUi from "../../../../plugins/image-generation/src/ui.tsx";
 import { oneBotNapCatManifest } from "../../../../plugins/onebot-napcat/src/manifest.ts";
 import oneBotUi from "../../../../plugins/onebot-napcat/src/ui.tsx";
 import openAiUi from "../../../../plugins/openai-compatible/src/ui.tsx";
 import proactiveUi from "../../../../plugins/proactive-scheduler/src/ui.tsx";
 import skillsUi from "../../../../plugins/skills/src/ui.tsx";
 import stickerUi from "../../../../plugins/sticker-meme/src/ui.tsx";
+import videoGenerationUi from "../../../../plugins/video-generation/src/ui.tsx";
 import { i18n as acpI18n } from "../../../../plugins/acp/src/i18n.ts";
+import { i18n as imageGenerationI18n } from "../../../../plugins/image-generation/src/i18n.ts";
 import { i18n as mcpI18n } from "../../../../plugins/mcp/src/i18n.ts";
 import { i18n as oneBotI18n } from "../../../../plugins/onebot-napcat/src/i18n.ts";
 import { i18n as openAiI18n } from "../../../../plugins/openai-compatible/src/i18n.ts";
 import { i18n as proactiveI18n } from "../../../../plugins/proactive-scheduler/src/i18n.ts";
 import { i18n as skillsI18n } from "../../../../plugins/skills/src/i18n.ts";
 import { i18n as stickerI18n } from "../../../../plugins/sticker-meme/src/i18n.ts";
+import { i18n as videoGenerationI18n } from "../../../../plugins/video-generation/src/i18n.ts";
 import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 
 const plugin: PluginSummary = {
@@ -277,5 +281,57 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("ACP 配置");
 		expect(zh).toContain("+ 自定义");
 		expect(zh).toContain("自定义包");
+	});
+
+	test("renders the image-generation panel in en and zh-cn", () => {
+		const imagePlugin: PluginSummary = {
+			...plugin,
+			config: { maxCount: 4, mode: "auto" },
+			id: "image-generation",
+			name: "image-generation",
+			permissions: ["ui.panel", "tools", "media.read", "media.write", "channel.send"],
+		};
+		const html = renderPanel(imageGenerationUi, imageGenerationI18n.bind("en"), imagePlugin);
+		expect(html).toContain("Provider mode");
+		expect(html).toContain("Auto (routing policies)");
+		expect(html).toContain("API providers");
+		expect(html).toContain("ACP providers");
+		expect(html).toContain("Tool description");
+		expect(html).toContain("Prompt constraints");
+		expect(html).toContain("Default aspect ratio");
+		expect(html).toContain("Maximum images per call");
+		expect(html).toContain("Available models");
+		const zh = renderPanel(imageGenerationUi, imageGenerationI18n.bind("zh-cn"), imagePlugin);
+		expect(zh).toContain("提供方模式");
+		expect(zh).toContain("自动（路由策略）");
+		expect(zh).toContain("工具描述");
+		expect(zh).toContain("提示词约束");
+		expect(zh).toContain("默认宽高比");
+		expect(zh).toContain("可用模型");
+	});
+
+	test("renders the video-generation panel in en and zh-cn", () => {
+		const videoPlugin: PluginSummary = {
+			...plugin,
+			config: { maxWaitMs: 600000, mode: "auto", pollAfterMs: 3000 },
+			id: "video-generation",
+			name: "video-generation",
+			permissions: ["ui.panel", "tools", "media.read", "media.write", "tasks.create"],
+		};
+		const html = renderPanel(videoGenerationUi, videoGenerationI18n.bind("en"), videoPlugin);
+		expect(html).toContain("Provider mode");
+		expect(html).toContain("Generate tool description");
+		expect(html).toContain("Status tool description");
+		expect(html).toContain("Prompt constraints");
+		expect(html).toContain("Poll interval (ms)");
+		expect(html).toContain("Maximum wait (ms)");
+		expect(html).toContain("Recent tasks");
+		const zh = renderPanel(videoGenerationUi, videoGenerationI18n.bind("zh-cn"), videoPlugin);
+		expect(zh).toContain("提供方模式");
+		expect(zh).toContain("生成工具描述");
+		expect(zh).toContain("状态工具描述");
+		expect(zh).toContain("提示词约束");
+		expect(zh).toContain("轮询间隔（毫秒）");
+		expect(zh).toContain("最近任务");
 	});
 });
