@@ -659,6 +659,7 @@ export class TsukaimaLifecycle {
 			audit: (entry) => this.writeAudit(entry),
 			channels: this.channels,
 			database: () => this.domainDatabase,
+			effectivePolicy: (sessionId) => this.conversationPolicy.effectivePolicy(sessionId),
 			hooks: this.hooks,
 			liveRuns: this.liveRuns,
 			logger: this.runtimeLog,

@@ -15,6 +15,8 @@ import {
 	type FastLaneReply,
 	extractLurkMarker,
 	prepareOutboundParts,
+	resolveOutboundEmojiPolicy,
+	sanitizeOutboundEmojiText,
 	sanitizeOutboundMetaLeaks,
 	shapedReplyDelayMs,
 	withConversationLock,
@@ -718,6 +720,7 @@ export class ReplyDispatcher {
 		}
 		let narrationText = this.#sanitizeOutboundText(
 			narration.text,
+			session.chatKind,
 			policy,
 			narration.conversationId,
 			narration.narrationId,
@@ -752,6 +755,7 @@ export class ReplyDispatcher {
 		});
 		const sanitizedParts = this.#sanitizeOutboundParts(
 			transformed.parts,
+			session.chatKind,
 			policy,
 			narration.conversationId,
 			narration.narrationId,
@@ -880,42 +884,64 @@ export class ReplyDispatcher {
 
 	#sanitizeOutboundText(
 		text: string,
+		chatKind: string,
 		policy: ConversationPolicy,
 		conversationId: string,
 		entryId: string,
 	): string {
-		if (!policy.humanization.metaLeakSanitizeEnabled) return text;
-		const result = sanitizeOutboundMetaLeaks(text);
-		if (result.modified) {
-			this.#logger.warn("outbound meta-leak sanitized", {
+		let value = text;
+		if (policy.humanization.metaLeakSanitizeEnabled) {
+			const result = sanitizeOutboundMetaLeaks(value);
+			if (result.modified) {
+				this.#logger.warn("outbound meta-leak sanitized", {
+					conversationId,
+					entryId,
+					stripped: result.stripped,
+				});
+			}
+			value = result.text;
+		}
+		const emojiPolicy = resolveOutboundEmojiPolicy(chatKind, policy.pacing.emojiPolicy);
+		const emoji = sanitizeOutboundEmojiText(value, { policy: emojiPolicy });
+		if (emoji.hadEmoji) {
+			this.#logger.debug("outbound unicode emoji stripped", {
+				becameEmpty: emoji.becameEmpty,
 				conversationId,
 				entryId,
-				stripped: result.stripped,
+				removedCount: emoji.removedCount,
 			});
 		}
-		return result.text;
+		return emoji.text;
 	}
 
 	#sanitizeOutboundParts(
 		parts: readonly MessagePart[],
+		chatKind: string,
 		policy: ConversationPolicy,
 		conversationId: string,
 		entryId: string,
 	): readonly MessagePart[] {
-		if (!policy.humanization.metaLeakSanitizeEnabled) return parts;
+		const emojiPolicy = resolveOutboundEmojiPolicy(chatKind, policy.pacing.emojiPolicy);
 		const stripped = new Set<string>();
+		let removedEmoji = 0;
 		const next: MessagePart[] = [];
 		for (const part of parts) {
 			if (part.type !== "text") {
 				next.push(part);
 				continue;
 			}
-			const result = sanitizeOutboundMetaLeaks(part.text);
-			if (result.modified) {
-				for (const name of result.stripped) stripped.add(name);
+			let value = part.text;
+			if (policy.humanization.metaLeakSanitizeEnabled) {
+				const result = sanitizeOutboundMetaLeaks(value);
+				if (result.modified) {
+					for (const name of result.stripped) stripped.add(name);
+				}
+				value = result.text;
 			}
-			if (result.text.length > 0) {
-				next.push({ text: result.text, type: "text" });
+			const emoji = sanitizeOutboundEmojiText(value, { policy: emojiPolicy });
+			removedEmoji += emoji.removedCount;
+			if (emoji.text.length > 0) {
+				next.push({ text: emoji.text, type: "text" });
 			}
 		}
 		if (stripped.size > 0) {
@@ -923,6 +949,13 @@ export class ReplyDispatcher {
 				conversationId,
 				entryId,
 				stripped: [...stripped],
+			});
+		}
+		if (removedEmoji > 0) {
+			this.#logger.debug("outbound unicode emoji stripped from parts", {
+				conversationId,
+				entryId,
+				removedCount: removedEmoji,
 			});
 		}
 		return next;
@@ -963,6 +996,7 @@ export class ReplyDispatcher {
 		} catch {}
 		const sanitized = this.#sanitizeOutboundText(
 			reply.text,
+			session.chatKind,
 			policy,
 			reply.conversationId,
 			reply.interjectId,
@@ -1258,7 +1292,13 @@ export class ReplyDispatcher {
 		// `shownThisTurn` and `turnToolSends` were snapshotted at entry; the final answer may still
 		// repeat a narration or a tool-delivered text from this same turn.
 		const lurk = extractLurkMarker(
-			this.#sanitizeOutboundText(answer.text, policy, answer.conversationId, answer.entryId),
+			this.#sanitizeOutboundText(
+				answer.text,
+				session.chatKind,
+				policy,
+				answer.conversationId,
+				answer.entryId,
+			),
 		);
 		if (lurk.lurk) {
 			const now = new Date(this.#now()).toISOString();
@@ -1385,6 +1425,7 @@ export class ReplyDispatcher {
 		}
 		const sanitizedParts = this.#sanitizeOutboundParts(
 			effectiveTransformedParts,
+			session.chatKind,
 			policy,
 			answer.conversationId,
 			answer.entryId,

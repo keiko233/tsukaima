@@ -93,6 +93,7 @@ import type { BusyArbiter, BusyArbitrationResult } from "./busy-arbiter.ts";
 import type { ConversationGatePort } from "./gate.ts";
 import { shouldInterject, type FastLaneInterjector, type FastLaneReply } from "./interject.ts";
 import { shouldCloseActivityWindow } from "./index.ts";
+import { resolveOutboundEmojiPolicy } from "./emoji-guard.ts";
 import { flushStreamLines } from "./stream-lines.ts";
 
 /** Platform id of the triggering envelope's sender, tolerant of stored JSON shapes. */
@@ -1680,8 +1681,9 @@ export class PiDurableConversationHost {
 			return;
 		}
 		if (isWatcherStale() || !policy.pacing.streamingLineFlushEnabled) return;
+		let kind: string | undefined;
 		try {
-			const kind = await this.options.readConversationKind?.(conversationId);
+			kind = await this.options.readConversationKind?.(conversationId);
 			if (kind === "workspace" || kind === "task" || kind === "plugin") return;
 		} catch {
 			return;
@@ -1690,6 +1692,7 @@ export class PiDurableConversationHost {
 		const flushed = flushStreamLines({
 			afterLine: state.afterLine,
 			enabled: true,
+			emojiPolicy: resolveOutboundEmojiPolicy(kind ?? "", policy.pacing.emojiPolicy),
 			partialText,
 			// Both guards can replace the whole answer with one rewrite, so streaming a prefix
 			// would duplicate or split a correction that no longer matches the final answer.

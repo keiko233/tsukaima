@@ -3,6 +3,7 @@ import type {
 	MessagePart,
 	TriggerClassification,
 } from "@tsukaima/contracts";
+import { sanitizeOutboundEmojiText } from "./emoji-guard.ts";
 
 /** Split fenced code blocks without breaking them, then treat each non-empty line as a unit. */
 export function splitOnNewlines(text: string): string[] {
@@ -124,7 +125,8 @@ const normalizeTextUnits = (
 	pacing: ConversationPacingPolicy,
 ): { readonly text: string; readonly units: string[] } => {
 	const stripped = pacing.stripMarkdown ? stripMarkdownFormatting(text) : text;
-	const normalized = stripped.trim();
+	const sanitized = sanitizeOutboundEmojiText(stripped, { policy: pacing.emojiPolicy }).text;
+	const normalized = sanitized.trim();
 	return { text: normalized, units: splitOnNewlines(normalized) };
 };
 
