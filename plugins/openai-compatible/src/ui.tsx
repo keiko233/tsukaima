@@ -3,6 +3,7 @@
 import {
 	Alert,
 	Button,
+	CompactModelRow,
 	EditorialSelect,
 	EditorialSelectContent,
 	EditorialSelectItem,
@@ -12,22 +13,32 @@ import {
 	EmptyState,
 	Field,
 	Input,
+	ModelGroupSection,
+	ModelListToolbar,
 	PluginPage,
 	PluginSection,
 	PreferenceRow,
+	capabilityChips,
 	definePluginUi,
+	filterModels,
+	groupModels,
+	modelListFilters,
+	useModelListState,
 	usePluginConfig,
 	usePluginI18n,
 	usePluginPanel,
 	usePluginRpc,
 	usePluginToast,
+	type CompactModelSummary,
 } from "@tsukaima/sdk/ui";
-import { Plus, RefreshCw, Save, Search, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import {
 	createOpenAiCompatibleModel,
 	modelCapabilities,
 	openAiCompatibleApiModeSchema,
+	openAiCompatibleClassifierApiSchema,
+	openAiCompatibleModelTypeSchema,
 	openAiCompatibleProfileSchema,
 	openAiCompatibleReasoningLevelSchema,
 	readOpenAiCompatibleModels,
@@ -104,6 +115,21 @@ function nextProfileId(profiles: readonly ProfileDraft[]): string {
 	return `endpoint-${index}`;
 }
 
+/** Row identity + chips for the shared compact list. */
+function toCompactSummary(model: OpenAiCompatibleModel): CompactModelSummary {
+	return {
+		apiMode: model.apiMode,
+		chips: capabilityChips(modelCapabilities(model)),
+		contextWindow: model.contextWindow,
+		enabled: model.enabled,
+		...(model.free === undefined ? {} : { free: model.free }),
+		id: model.id,
+		modelType: model.modelType,
+		...(model.name === undefined ? {} : { name: model.name }),
+		...(model.vendor === undefined ? {} : { vendor: model.vendor }),
+	};
+}
+
 function optionalNumber(raw: string, minimum: number, maximum: number): number | undefined {
 	const value = raw.trim().length === 0 ? Number.NaN : Number(raw);
 	if (!Number.isFinite(value)) return undefined;
@@ -133,17 +159,21 @@ function CapabilityButton({
 }
 
 function ModelRow({
+	expanded,
 	isDefault,
 	model,
 	profileApiMode,
 	onChange,
 	onRemove,
+	onToggleExpanded,
 }: {
+	expanded: boolean;
 	isDefault: boolean;
 	model: OpenAiCompatibleModel;
 	profileApiMode: OpenAiCompatibleApiMode;
 	onChange: (next: OpenAiCompatibleModel) => void;
 	onRemove: () => void;
+	onToggleExpanded: () => void;
 }) {
 	const t = usePluginI18n();
 	const [contextWindow, setContextWindow] = useState(String(model.contextWindow));
@@ -157,9 +187,6 @@ function ModelRow({
 	const [customCapabilities, setCustomCapabilities] = useState(model.capabilities.join(", "));
 	const capabilitiesKey = model.capabilities.join("\u0000");
 	const stopKey = (model.stop ?? []).join("\u0000");
-	const capabilities = modelCapabilities(model).filter(
-		(capability) => !model.capabilities.includes(capability),
-	);
 
 	useEffect(() => {
 		setContextWindow(String(model.contextWindow));
@@ -212,50 +239,20 @@ function ModelRow({
 	};
 
 	return (
-		<div className="border-t border-line py-3">
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="flex min-w-0 items-start gap-3">
-					<EditorialSwitch
-						ariaLabel={t.t("model_enabled")}
-						checked={model.enabled}
-						onCheckedChange={(enabled) => onChange({ ...model, enabled })}
-					/>
-					<div className="min-w-0">
-						<div className="truncate font-mono text-sm font-medium">{model.name ?? model.id}</div>
-						{model.name === undefined ? null : (
-							<div className="truncate font-mono text-[11px] text-muted-foreground">{model.id}</div>
-						)}
-						<div className="mt-1.5 flex flex-wrap gap-1">
-							{isDefault ? (
-								<span className="text-[11px] font-medium text-accent-ink">
-									{t.t("default_model")}
-								</span>
-							) : null}
-							{capabilities.map((capability) => (
-								<span key={capability} className="font-mono text-[11px] text-muted-foreground">
-									{capability}
-								</span>
-							))}
-						</div>
-					</div>
-				</div>
-				<div className="flex items-center gap-2">
-					<span className="text-[11px] text-muted-foreground">
-						{model.enabled ? t.t("model_enabled") : t.t("model_disabled")}
-					</span>
-					<Button
-						size="iconSm"
-						variant="ghost"
-						aria-label={t.t("remove_model")}
-						title={t.t("remove_model")}
-						onClick={onRemove}
-					>
-						<Trash2 />
-					</Button>
-				</div>
-			</div>
-
-			<div className="mt-2 flex flex-wrap items-center gap-2">
+		<CompactModelRow
+			defaultLabel={t.t("default_model")}
+			detailsLabel={t.t("model_details")}
+			enableLabel={t.t("model_enabled")}
+			expanded={expanded}
+			hideDetailsLabel={t.t("model_hide_details")}
+			isDefault={isDefault}
+			model={toCompactSummary(model)}
+			removeLabel={t.t("remove_model")}
+			onRemove={onRemove}
+			onToggleEnabled={(enabled) => onChange({ ...model, enabled })}
+			onToggleExpanded={onToggleExpanded}
+		>
+			<div className="flex flex-wrap items-center gap-2">
 				<CapabilityButton
 					active={model.supportsTools}
 					label={t.t("capability_tools")}
@@ -317,7 +314,7 @@ function ModelRow({
 					onClick={() => onChange({ ...model, supportsSidechat: !model.supportsSidechat })}
 				/>
 				{model.supportsReasoning ? (
-					<div className="ml-auto flex items-center gap-2">
+					<div className="ms-auto flex items-center gap-2">
 						<span className="text-[11px] text-muted-foreground">{t.t("reasoning_effort")}</span>
 						<EditorialSelect
 							value={model.defaultReasoningLevel}
@@ -343,124 +340,160 @@ function ModelRow({
 				) : null}
 			</div>
 
-			<details className="mt-2">
-				<summary className="cursor-pointer py-1 text-xs text-muted-foreground hover:text-accent-ink">
-					{t.t("advanced_parameters")}
-				</summary>
-				<div className="ms-1 mt-2 grid gap-3 border-s-2 border-accent-ink py-3 ps-4 sm:grid-cols-2">
-					<Field label={t.t("context_window")}>
-						<Input
-							type="number"
-							value={contextWindow}
-							onBlur={() => {
-								const value = Math.max(1, Number(contextWindow) || 1);
-								setContextWindow(String(value));
-								onChange({ ...model, contextWindow: value });
-							}}
-							onChange={setContextWindow}
-						/>
-					</Field>
-					<Field label={t.t("max_output_tokens")}>
-						<Input
-							type="number"
-							value={maxOutputTokens}
-							onBlur={() => {
-								const value = Math.max(1, Number(maxOutputTokens) || 1);
-								setMaxOutputTokens(String(value));
-								onChange({ ...model, maxOutputTokens: value });
-							}}
-							onChange={setMaxOutputTokens}
-						/>
-					</Field>
-					<Field label={t.t("temperature")}>
-						<Input
-							type="number"
-							min={0}
-							max={2}
-							step={0.05}
-							value={temperature}
-							onBlur={() => updateTemperature(temperature)}
-							onChange={setTemperature}
-						/>
-					</Field>
-					<Field label={t.t("top_p")}>
-						<Input
-							type="number"
-							min={0.01}
-							max={1}
-							step={0.01}
-							value={topP}
-							onBlur={() => updateTopP(topP)}
-							onChange={setTopP}
-						/>
-					</Field>
-					<Field hint={t.t("stop_sequences_hint")} label={t.t("stop_sequences")}>
-						<Input
-							value={stopSequences}
-							onBlur={() => updateStopSequences(stopSequences)}
-							onChange={setStopSequences}
-						/>
-					</Field>
-					<Field hint={t.t("request_timeout_hint")} label={t.t("request_timeout")}>
-						<Input
-							type="number"
-							min={1_000}
-							max={600_000}
-							value={requestTimeoutMs}
-							onBlur={() => updateRequestTimeout(requestTimeoutMs)}
-							onChange={setRequestTimeoutMs}
-						/>
-					</Field>
-					<Field
-						className="sm:col-span-2"
-						hint={t.t("custom_capabilities_hint")}
-						label={t.t("custom_capabilities")}
+			<div className="grid gap-3 sm:grid-cols-2">
+				<Field label={t.t("context_window")}>
+					<Input
+						type="number"
+						value={contextWindow}
+						onBlur={() => {
+							const value = Math.max(1, Number(contextWindow) || 1);
+							setContextWindow(String(value));
+							onChange({ ...model, contextWindow: value });
+						}}
+						onChange={setContextWindow}
+					/>
+				</Field>
+				<Field label={t.t("max_output_tokens")}>
+					<Input
+						type="number"
+						value={maxOutputTokens}
+						onBlur={() => {
+							const value = Math.max(1, Number(maxOutputTokens) || 1);
+							setMaxOutputTokens(String(value));
+							onChange({ ...model, maxOutputTokens: value });
+						}}
+						onChange={setMaxOutputTokens}
+					/>
+				</Field>
+				<Field label={t.t("temperature")}>
+					<Input
+						type="number"
+						min={0}
+						max={2}
+						step={0.05}
+						value={temperature}
+						onBlur={() => updateTemperature(temperature)}
+						onChange={setTemperature}
+					/>
+				</Field>
+				<Field label={t.t("top_p")}>
+					<Input
+						type="number"
+						min={0.01}
+						max={1}
+						step={0.01}
+						value={topP}
+						onBlur={() => updateTopP(topP)}
+						onChange={setTopP}
+					/>
+				</Field>
+				<Field hint={t.t("stop_sequences_hint")} label={t.t("stop_sequences")}>
+					<Input
+						value={stopSequences}
+						onBlur={() => updateStopSequences(stopSequences)}
+						onChange={setStopSequences}
+					/>
+				</Field>
+				<Field hint={t.t("request_timeout_hint")} label={t.t("request_timeout")}>
+					<Input
+						type="number"
+						min={1_000}
+						max={600_000}
+						value={requestTimeoutMs}
+						onBlur={() => updateRequestTimeout(requestTimeoutMs)}
+						onChange={setRequestTimeoutMs}
+					/>
+				</Field>
+				<Field hint={t.t("model_type_hint")} label={t.t("model_type")}>
+					<EditorialSelect
+						value={model.modelType}
+						onValueChange={(value) =>
+							onChange({ ...model, modelType: openAiCompatibleModelTypeSchema.parse(value) })
+						}
 					>
-						<Input
-							value={customCapabilities}
-							onBlur={() => {
-								const values = [
-									...new Set(
-										customCapabilities
-											.split(",")
-											.map((capability) => capability.trim())
-											.filter((capability) => capability.length > 0),
-									),
-								];
-								setCustomCapabilities(values.join(", "));
-								onChange({ ...model, capabilities: values });
-							}}
-							onChange={setCustomCapabilities}
-						/>
-					</Field>
-					<Field
-						className="sm:col-span-2"
-						hint={t.t("model_api_mode_hint")}
-						label={t.t("model_api_mode")}
+						<EditorialSelectTrigger aria-label={t.t("model_type")} className="w-full">
+							<EditorialSelectValue />
+						</EditorialSelectTrigger>
+						<EditorialSelectContent>
+							{openAiCompatibleModelTypeSchema.options.map((option) => (
+								<EditorialSelectItem key={option} value={option}>
+									{option}
+								</EditorialSelectItem>
+							))}
+						</EditorialSelectContent>
+					</EditorialSelect>
+				</Field>
+				<Field hint={t.t("classifier_api_hint")} label={t.t("classifier_api")}>
+					<EditorialSelect
+						value={model.classifierApi}
+						onValueChange={(value) =>
+							onChange({
+								...model,
+								classifierApi: openAiCompatibleClassifierApiSchema.parse(value),
+							})
+						}
 					>
-						<EditorialSelect
-							value={model.apiMode}
-							onValueChange={(value) =>
-								onChange({ ...model, apiMode: openAiCompatibleApiModeSchema.parse(value) })
-							}
-						>
-							<EditorialSelectTrigger aria-label={t.t("model_api_mode")} className="w-full">
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								{openAiCompatibleApiModeSchema.options.map((option) => (
-									<EditorialSelectItem key={option} value={option}>
-										{option === "inherit"
-											? `${option} · ${resolveModelApiMode(model, profileApiMode)}`
-											: option}
-									</EditorialSelectItem>
-								))}
-							</EditorialSelectContent>
-						</EditorialSelect>
-					</Field>
-				</div>
-			</details>
-		</div>
+						<EditorialSelectTrigger aria-label={t.t("classifier_api")} className="w-full">
+							<EditorialSelectValue />
+						</EditorialSelectTrigger>
+						<EditorialSelectContent>
+							{openAiCompatibleClassifierApiSchema.options.map((option) => (
+								<EditorialSelectItem key={option} value={option}>
+									{option}
+								</EditorialSelectItem>
+							))}
+						</EditorialSelectContent>
+					</EditorialSelect>
+				</Field>
+				<Field
+					className="sm:col-span-2"
+					hint={t.t("custom_capabilities_hint")}
+					label={t.t("custom_capabilities")}
+				>
+					<Input
+						value={customCapabilities}
+						onBlur={() => {
+							const values = [
+								...new Set(
+									customCapabilities
+										.split(",")
+										.map((capability) => capability.trim())
+										.filter((capability) => capability.length > 0),
+								),
+							];
+							setCustomCapabilities(values.join(", "));
+							onChange({ ...model, capabilities: values });
+						}}
+						onChange={setCustomCapabilities}
+					/>
+				</Field>
+				<Field
+					className="sm:col-span-2"
+					hint={t.t("model_api_mode_hint")}
+					label={t.t("model_api_mode")}
+				>
+					<EditorialSelect
+						value={model.apiMode}
+						onValueChange={(value) =>
+							onChange({ ...model, apiMode: openAiCompatibleApiModeSchema.parse(value) })
+						}
+					>
+						<EditorialSelectTrigger aria-label={t.t("model_api_mode")} className="w-full">
+							<EditorialSelectValue />
+						</EditorialSelectTrigger>
+						<EditorialSelectContent>
+							{openAiCompatibleApiModeSchema.options.map((option) => (
+								<EditorialSelectItem key={option} value={option}>
+									{option === "inherit"
+										? `${option} · ${resolveModelApiMode(model, profileApiMode)}`
+										: option}
+								</EditorialSelectItem>
+							))}
+						</EditorialSelectContent>
+					</EditorialSelect>
+				</Field>
+			</div>
+		</CompactModelRow>
 	);
 }
 
@@ -479,7 +512,6 @@ function ProviderPanel() {
 		() => readDraftProfiles(config.value)[0]?.id ?? "default",
 	);
 	const [pendingApiKeys, setPendingApiKeys] = useState<Record<string, string>>({});
-	const [query, setQuery] = useState("");
 	const [newModelId, setNewModelId] = useState("");
 	const [discovering, setDiscovering] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -508,18 +540,56 @@ function ProviderPanel() {
 			(activeProfile.id === "default" && config.secretsSet.includes("apiKey")));
 	const enabledCount = models.filter((model) => model.enabled).length;
 	const defaultModelId = models.find((model) => model.enabled)?.id;
-	const filteredModels = useMemo(() => {
-		const normalized = query.trim().toLowerCase();
-		if (normalized.length === 0) return models;
-		return models.filter(
-			(model) =>
-				model.id.toLowerCase().includes(normalized) ||
-				model.name?.toLowerCase().includes(normalized) === true ||
-				modelCapabilities(model).some((capability) =>
-					capability.toLowerCase().includes(normalized),
-				),
+	const summaries = useMemo(() => models.map(toCompactSummary), [models]);
+	const list = useModelListState(summaries);
+	const filters = useMemo(
+		() =>
+			modelListFilters({
+				all: i18nValue.t("filter_all"),
+				audio: i18nValue.t("filter_audio"),
+				chat: i18nValue.t("filter_chat"),
+				decision: i18nValue.t("filter_decision"),
+				embedding: i18nValue.t("filter_embedding"),
+				enabled: i18nValue.t("filter_enabled"),
+				image: i18nValue.t("filter_image"),
+				multimodal: i18nValue.t("filter_multimodal"),
+				reasoning: i18nValue.t("filter_reasoning"),
+				video: i18nValue.t("filter_video"),
+			}),
+		[i18nValue],
+	);
+	const filteredSummaries = useMemo(
+		() => filterModels(summaries, list.filterId, filters, list.query),
+		[filters, list.filterId, list.query, summaries],
+	);
+	const filteredIds = useMemo(
+		() => new Set(filteredSummaries.map((summary) => summary.id)),
+		[filteredSummaries],
+	);
+	const filteredModels = useMemo(
+		() => models.filter((model) => filteredIds.has(model.id)),
+		[filteredIds, models],
+	);
+	const groups = useMemo(
+		() => groupModels(filteredSummaries, list.groupBy, i18nValue.t("group_unknown")),
+		[filteredSummaries, i18nValue, list.groupBy],
+	);
+	const collapsible = filteredSummaries.length > 8;
+
+	const setEnabledForFiltered = (enabled: boolean) => {
+		setProfiles((current) =>
+			current.map((profile) =>
+				profile.id === activeProfileId
+					? {
+							...profile,
+							models: profile.models.map((model) =>
+								filteredIds.has(model.id) ? { ...model, enabled } : model,
+							),
+						}
+					: profile,
+			),
 		);
-	}, [models, query]);
+	};
 
 	const updateModel = (id: string, next: OpenAiCompatibleModel) => {
 		setProfiles((current) =>
@@ -855,32 +925,50 @@ function ProviderPanel() {
 				title={i18nValue.t("models_section")}
 			>
 				<div className="space-y-3">
-					<div className="flex flex-wrap gap-2">
-						<Input
-							aria-label={i18nValue.t("search_models")}
-							className="min-w-0 flex-1 basis-44"
-							leftIcon={<Search />}
-							placeholder={i18nValue.t("search_models")}
-							value={query}
-							onChange={setQuery}
-						/>
-						<Input
-							aria-label={i18nValue.t("model_id_placeholder")}
-							className="min-w-0 flex-1 basis-44"
-							placeholder={i18nValue.t("model_id_placeholder")}
-							value={newModelId}
-							onChange={setNewModelId}
-						/>
-						<Button
-							disabled={newModelId.trim().length === 0}
-							leadingIcon={<Plus />}
-							size="sm"
-							variant="outline"
-							onClick={addModel}
-						>
-							{i18nValue.t("add_model")}
-						</Button>
-					</div>
+					<ModelListToolbar
+						activeFilter={list.filterId}
+						allExpanded={list.allExpanded}
+						collapseAllLabel={i18nValue.t("collapse_all")}
+						disableAllLabel={i18nValue.t("batch_disable_all")}
+						enableAllLabel={i18nValue.t("batch_enable_all")}
+						expandAllLabel={i18nValue.t("expand_all")}
+						filteredCount={filteredModels.length}
+						filters={filters}
+						groupBy={list.groupBy}
+						groupLabels={{
+							modelType: i18nValue.t("group_model_type"),
+							none: i18nValue.t("group_none"),
+							vendor: i18nValue.t("group_vendor"),
+						}}
+						query={list.query}
+						searchLabel={i18nValue.t("search_models")}
+						extra={
+							<>
+								<Input
+									aria-label={i18nValue.t("model_id_placeholder")}
+									className="min-w-0 flex-1 basis-44"
+									placeholder={i18nValue.t("model_id_placeholder")}
+									value={newModelId}
+									onChange={setNewModelId}
+								/>
+								<Button
+									disabled={newModelId.trim().length === 0}
+									leadingIcon={<Plus />}
+									size="sm"
+									variant="outline"
+									onClick={addModel}
+								>
+									{i18nValue.t("add_model")}
+								</Button>
+							</>
+						}
+						onDisableAll={() => setEnabledForFiltered(false)}
+						onEnableAll={() => setEnabledForFiltered(true)}
+						onFilterChange={list.setFilterId}
+						onGroupByChange={list.setGroupBy}
+						onQueryChange={list.setQuery}
+						onToggleExpandAll={list.toggleExpandAll}
+					/>
 
 					{models.length === 0 ? (
 						<EmptyState
@@ -894,15 +982,31 @@ function ProviderPanel() {
 						/>
 					) : (
 						<div>
-							{filteredModels.map((model) => (
-								<ModelRow
-									key={model.id}
-									isDefault={model.id === defaultModelId}
-									model={model}
-									profileApiMode={apiMode}
-									onChange={(next) => updateModel(model.id, next)}
-									onRemove={() => removeModel(model.id)}
-								/>
+							{groups.map((group) => (
+								<ModelGroupSection
+									key={group.key}
+									collapsible={collapsible}
+									collapsed={list.collapsed.has(group.key)}
+									group={group}
+									onToggle={() => list.toggleGroup(group.key)}
+								>
+									{group.models.map((summary) => {
+										const model = filteredModels.find((entry) => entry.id === summary.id);
+										if (model === undefined) return null;
+										return (
+											<ModelRow
+												key={model.id}
+												expanded={list.expanded.has(model.id)}
+												isDefault={model.id === defaultModelId}
+												model={model}
+												profileApiMode={apiMode}
+												onChange={(next) => updateModel(model.id, next)}
+												onRemove={() => removeModel(model.id)}
+												onToggleExpanded={() => list.toggleExpanded(model.id)}
+											/>
+										);
+									})}
+								</ModelGroupSection>
 							))}
 						</div>
 					)}

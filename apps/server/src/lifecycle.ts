@@ -51,6 +51,7 @@ import {
 	MEDIA_USAGE_RECORDER_BINDING,
 	MODEL_CAPABILITIES,
 	type AuditEntry,
+	type PluginModelProvider,
 	type PluginMediaUsagePort,
 	type PluginRoutingPoliciesPort,
 	type PluginModelReasoningLevel,
@@ -192,6 +193,7 @@ import { GitHubCliService, githubHostFromApiUrl } from "./services/github-cli-se
 import { GitHubService } from "./services/github-service.ts";
 import { ReplyExpectationStore } from "./services/reply-expectations.ts";
 import { SidechatService, resolveSidechatTarget } from "./services/sidechat.ts";
+import { ModelRoleResolver } from "./services/model-role-routing.ts";
 import { LiveRunCache } from "./services/live-run-cache.ts";
 import { DependencyInstaller } from "./services/dependency-installer.ts";
 import { RuntimeUpdatePreparer } from "./services/runtime-update-preparer.ts";
@@ -390,6 +392,7 @@ export class TsukaimaLifecycle {
 	readonly modelUsageLedger = new ModelUsageLedger();
 	modelRouter: ModelPolicyRouter | undefined;
 	private memoryModel: ModelPort | undefined;
+	readonly modelRoleResolver: ModelRoleResolver;
 	private sidechatService: SidechatService | undefined;
 	private conversationGateService: ConversationGatePort | undefined;
 	private readonly conversationGateOverride: ConversationGatePort | undefined;
@@ -440,6 +443,26 @@ export class TsukaimaLifecycle {
 		this.config = config;
 		this.env = options?.env ?? process.env;
 		this.decisionModels = new NativeDecisionModels(this.env);
+		this.modelRoleResolver = new ModelRoleResolver({
+			catalog: {
+				active: () => this.activeModelTarget(),
+				all: () => this.pluginHost.listModels(),
+				eligible: (capability) => this.pluginHost.listModels({ capability }),
+			},
+			policies: () => this.routingPolicies,
+			runtimeModelIds: async () => {
+				if (this.domainDatabase === undefined) return {};
+				const settings = await readRuntimeSettings(this.domainDatabase);
+				return {
+					...(settings.gateModelId === undefined
+						? {}
+						: { [MODEL_CAPABILITIES.decisionChoice]: settings.gateModelId }),
+					...(settings.sidechatModelId === undefined
+						? {}
+						: { [MODEL_CAPABILITIES.sidechat]: settings.sidechatModelId }),
+				};
+			},
+		});
 		this.logLevel = config.logLevel;
 		this.customLoggerProvided = options?.logger !== undefined;
 		this.logger =
@@ -783,14 +806,19 @@ export class TsukaimaLifecycle {
 			audit: (entry) => this.writeAudit(entry),
 			complete: (prompt, modelId, signal) => this.completeMemoryPrompt(prompt, modelId, signal),
 			database: () => this.domainDatabase,
-			defaultModelId: async () =>
-				this.domainDatabase === undefined
-					? undefined
-					: (await readRuntimeSettings(this.domainDatabase)).memoryModelId,
+			defaultModelId: async () => {
+				if (this.domainDatabase === undefined) return undefined;
+				const configured = (await readRuntimeSettings(this.domainDatabase)).memoryModelId;
+				if (configured !== undefined) return configured;
+				const policy = this.modelRoleResolver.policyCandidates(MODEL_CAPABILITIES.memoryExtract)[0];
+				return policy === undefined ? undefined : policy.modelId;
+			},
 			embed: (texts) => this.embedMemoryTexts(texts),
 			embeddingModelId: async () => {
-				const [model] = await this.pluginHost.listModels({ capability: "embedding" });
-				return model?.id;
+				const resolved = await this.modelRoleResolver
+					.resolve(MODEL_CAPABILITIES.embedding)
+					.catch(() => undefined);
+				return resolved?.target.modelId;
 			},
 			extractionPrompt: () => this.prompts.render("memory-extraction"),
 			llmEnabled: () => this.memoryModel !== undefined && this.memoryModel.providerId !== "fake",
@@ -1656,6 +1684,11 @@ export class TsukaimaLifecycle {
 		return { modelId: model.modelId, providerId: model.providerId };
 	}
 
+	/**
+	 * Role-aware model resolution. Every background role (decision, sidechat, memory, embedding,
+	 * media) resolves through `modelRoleResolver` so an operator's `modelPolicies` entry is honored
+	 * instead of the host silently picking the first catalog entry.
+	 */
 	/**
 	 * Out-of-band fast-lane interjection for urgent direct messages while a main turn is busy.
 	 * Uses a one-line persona + familiarity anchor and minimal recent context; never mutates the
@@ -2639,10 +2672,13 @@ export class TsukaimaLifecycle {
 		this.sidechatService = new SidechatService({
 			decisionModels: this.decisionModels,
 			prompt: () => this.prompts.render("sidechat"),
-			defaultModelId: async () =>
-				this.domainDatabase === undefined
-					? undefined
-					: (await readRuntimeSettings(this.domainDatabase)).sidechatModelId,
+			defaultModelId: async () => {
+				if (this.domainDatabase === undefined) return undefined;
+				const configured = (await readRuntimeSettings(this.domainDatabase)).sidechatModelId;
+				if (configured !== undefined) return configured;
+				const policy = this.modelRoleResolver.policyCandidates(MODEL_CAPABILITIES.sidechat)[0];
+				return policy === undefined ? undefined : `${policy.providerId}:${policy.modelId}`;
+			},
 			logger: this.logger,
 			models: sidechatModels,
 		});
@@ -2653,7 +2689,12 @@ export class TsukaimaLifecycle {
 				defaultModelId: async () => {
 					if (this.domainDatabase === undefined) return undefined;
 					const current = await readRuntimeSettings(this.domainDatabase);
-					return current.gateModelId ?? current.sidechatModelId;
+					const configured = current.gateModelId ?? current.sidechatModelId;
+					if (configured !== undefined) return configured;
+					const policy =
+						this.modelRoleResolver.policyCandidates(MODEL_CAPABILITIES.decisionChoice)[0] ??
+						this.modelRoleResolver.policyCandidates(MODEL_CAPABILITIES.sidechat)[0];
+					return policy === undefined ? undefined : `${policy.providerId}:${policy.modelId}`;
 				},
 				logger: this.logger,
 				models: sidechatModels,
@@ -3253,19 +3294,20 @@ export class TsukaimaLifecycle {
 	private async embedMemoryTexts(texts: readonly string[]): Promise<MemoryEmbeddingResult> {
 		let lastReason = "no embedding provider is configured";
 		let sawError = false;
-		for (const provider of this.pluginHost.modelProviders()) {
+		for (const { modelId, provider } of await this.embeddingTargetsInOrder()) {
 			const startedAt = performance.now();
 			try {
 				if ((await provider.isConfigured?.()) === false) {
 					lastReason = `embedding provider ${provider.id} is not configured`;
 					continue;
 				}
+				const request = { texts, ...(modelId === undefined ? {} : { modelId }) };
 				const result =
 					provider.embed !== undefined
-						? await provider.embed({ texts })
+						? await provider.embed(request)
 						: provider.embedding === undefined
 							? undefined
-							: await provider.embedding.embed({ texts });
+							: await provider.embedding.embed(request);
 				if (result === undefined) {
 					lastReason = `embedding provider ${provider.id} returned no result`;
 					continue;
@@ -3303,6 +3345,32 @@ export class TsukaimaLifecycle {
 			}
 		}
 		return { reason: lastReason, status: sawError ? "error" : "unavailable" };
+	}
+
+	/**
+	 * Provider/model pairs to try for memory embeddings, most specific first. A configured
+	 * `embedding` routing policy (primary, then fallbacks) decides the order and pins the model;
+	 * without a policy every configured provider keeps its catalog order and no model is pinned,
+	 * which is the historical behavior.
+	 */
+	private async embeddingTargetsInOrder(): Promise<
+		readonly { readonly modelId?: string; readonly provider: PluginModelProvider }[]
+	> {
+		const providers = this.pluginHost.modelProviders();
+		const candidates = this.modelRoleResolver.policyCandidates(MODEL_CAPABILITIES.embedding);
+		if (candidates.length === 0) return providers.map((provider) => ({ provider }));
+		const ordered: { readonly modelId?: string; readonly provider: PluginModelProvider }[] = [];
+		for (const candidate of candidates) {
+			const provider = providers.find((entry) => entry.id === candidate.providerId);
+			if (provider === undefined || ordered.some((entry) => entry.provider === provider)) continue;
+			ordered.push({ modelId: candidate.modelId, provider });
+		}
+		// Keep the configured provider order, then every remaining provider as a safety net.
+		for (const provider of providers) {
+			if (ordered.some((entry) => entry.provider === provider)) continue;
+			ordered.push({ provider });
+		}
+		return ordered;
 	}
 
 	/**

@@ -398,6 +398,12 @@ export function acpModelCapabilities(
 		}
 	}
 	if (model.supportsAudio) capabilities.add(MODEL_CAPABILITIES.audioInput);
+	if (model.supportsTools || model.supportsReasoning) {
+		capabilities.add(MODEL_CAPABILITIES.memoryExtract);
+	}
+	if (model.supportsImage || model.supportsAudio || model.supportsVideoInput) {
+		capabilities.add(MODEL_CAPABILITIES.mediaUnderstand);
+	}
 	if (model.supportsSidechat) {
 		capabilities.add(MODEL_CAPABILITIES.sidechat);
 		capabilities.add(MODEL_CAPABILITIES.decisionChoice);

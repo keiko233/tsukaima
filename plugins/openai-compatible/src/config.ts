@@ -353,6 +353,12 @@ export function modelCapabilities(model: OpenAiCompatibleModel): readonly string
 	if (isChat) capabilities.add(MODEL_CAPABILITIES.basicChat);
 	if (model.modelType === "classifier") capabilities.add(MODEL_CAPABILITIES.decisionChoice);
 	if (model.modelType === "embedding") capabilities.add(MODEL_CAPABILITIES.embedding);
+	if (isChat && (model.supportsTools || model.supportsReasoning)) {
+		capabilities.add(MODEL_CAPABILITIES.memoryExtract);
+	}
+	if (isChat && (model.supportsImage || model.supportsAudio || model.supportsVideoInput)) {
+		capabilities.add(MODEL_CAPABILITIES.mediaUnderstand);
+	}
 	if (model.supportsTools) capabilities.add(MODEL_CAPABILITIES.toolUse);
 	if (model.supportsReasoning) {
 		capabilities.add(MODEL_CAPABILITIES.reasoning);

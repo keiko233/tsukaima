@@ -1,13 +1,28 @@
 "use client";
 
 import { Link, useRouterState } from "@tanstack/react-router";
-import { FileText, GitBranch, Minimize2, ServerCog, SlidersHorizontal, Wrench } from "lucide-react";
+import {
+	FileText,
+	GitBranch,
+	Minimize2,
+	Network,
+	ServerCog,
+	SlidersHorizontal,
+	Wrench,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 
-type SettingsSection = "general" | "policies" | "prompts" | "tools" | "maintenance" | "upgrades";
+type SettingsSection =
+	| "general"
+	| "models"
+	| "policies"
+	| "prompts"
+	| "tools"
+	| "maintenance"
+	| "upgrades";
 
 const SECTIONS: ReadonlyArray<{
 	readonly icon: LucideIcon;
@@ -15,6 +30,7 @@ const SECTIONS: ReadonlyArray<{
 	readonly label: () => string;
 	readonly to:
 		| "/settings"
+		| "/settings/models"
 		| "/settings/policies"
 		| "/settings/prompts"
 		| "/settings/tools"
@@ -26,6 +42,12 @@ const SECTIONS: ReadonlyArray<{
 		id: "general",
 		label: () => m.settings_tab_general(),
 		to: "/settings",
+	},
+	{
+		icon: Network,
+		id: "models",
+		label: () => m.settings_tab_models(),
+		to: "/settings/models",
 	},
 	{
 		icon: ServerCog,
@@ -60,6 +82,7 @@ const SECTIONS: ReadonlyArray<{
 ];
 
 function sectionFor(pathname: string): SettingsSection {
+	if (pathname === "/settings/models") return "models";
 	if (pathname === "/settings/policies") return "policies";
 	if (pathname === "/settings/prompts") return "prompts";
 	if (pathname === "/settings/tools") return "tools";

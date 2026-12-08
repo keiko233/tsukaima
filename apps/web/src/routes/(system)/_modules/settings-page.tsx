@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import {
 	NATIVE_DECISION_MODELS,
@@ -251,6 +252,13 @@ export function SettingsPage() {
 	return (
 		<SystemPage description={m.settings_general_description()} title={m.settings_tab_general()}>
 			<div className="space-y-7">
+				<p className="text-xs text-muted-foreground">
+					<Link to="/settings/models" className="underline hover:text-accent-ink">
+						{m.settings_tab_models()}
+					</Link>
+					{" · "}
+					{m.settings_models_cross_link()}
+				</p>
 				<EditorialGroup title={m.settings_interface_title()}>
 					<PreferenceRow
 						label={m.settings_appearance_label()}

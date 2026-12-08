@@ -128,7 +128,15 @@ describe("built-in plugin panels", () => {
 			config: {
 				baseUrl: "https://models.example/v1",
 				models: [
-					{ enabled: true, id: "fast-chat", name: "Fast Chat", supportsTools: true },
+					{
+						enabled: true,
+						free: true,
+						id: "fast-chat",
+						modelType: "classifier",
+						name: "Fast Chat",
+						supportsTools: true,
+						vendor: "vendor-a",
+					},
 					{ enabled: false, id: "slow-chat" },
 				],
 			},
@@ -141,14 +149,45 @@ describe("built-in plugin panels", () => {
 		expect(html).toContain("fast-chat");
 		expect(html).toContain("Fast Chat");
 		expect(html).toContain("slow-chat");
-		expect(html).toContain("Tool use");
+		// Compact rows carry badges and capability chips; the editors stay behind `Details`.
+		expect(html).toContain("128k");
+		expect(html).toContain("free");
+		expect(html).toContain("classifier");
+		expect(html).toContain("tools");
+		expect(html).toContain("decision");
 		expect(html).toContain("Default");
-		expect(html).toContain("Temperature");
-		expect(html).toContain("Top P");
-		expect(html).toContain("Stop sequences");
-		expect(html).toContain("Request timeout (ms)");
+		expect(html).toContain("Details");
+		expect(html).toContain("Remove model");
+		expect(html).not.toContain("Temperature");
+		expect(html).not.toContain("Stop sequences");
+		// Grouping, filtering, and batch actions are part of the list, not a separate screen.
+		expect(html).toContain("Select all filtered");
+		expect(html).toContain("Deselect all filtered");
+		expect(html).toContain("Expand all");
+		expect(html).toContain("Enabled only");
+		expect(html).toContain("By vendor");
+		expect(html).toContain("By type");
 		expect(html).not.toContain("Edit this value in the plugin configuration JSON.");
 		expect(html.indexOf("onebot-napcat")).toBe(-1);
+	});
+
+	test("localizes the compact openai-compatible model list in zh-cn", () => {
+		const html = renderPanel(openAiUi, openAiI18n.bind("zh-cn"), {
+			...plugin,
+			config: {
+				baseUrl: "https://models.example/v1",
+				models: [{ enabled: true, id: "fast-chat", name: "Fast Chat" }],
+			},
+			id: "openai-compatible",
+			name: "openai-compatible",
+			secretKeys: ["apiKey"],
+		});
+		expect(html).toContain("模型目录");
+		expect(html).toContain("详情");
+		expect(html).toContain("全选筛选结果");
+		expect(html).toContain("取消全选筛选结果");
+		expect(html).toContain("仅启用");
+		expect(html).toContain("按厂商");
 	});
 
 	test("renders the proactive-scheduler panel in en and zh-cn", () => {
@@ -333,5 +372,44 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("提示词约束");
 		expect(zh).toContain("轮询间隔（毫秒）");
 		expect(zh).toContain("最近任务");
+	});
+
+	test("renders the ACP model catalog as a compact, filterable list", () => {
+		const acpPluginSummary: PluginSummary = {
+			...plugin,
+			config: {
+				profiles: [
+					{
+						command: "codex-acp",
+						id: "codex",
+						models: [
+							{
+								enabled: true,
+								id: "gpt-5.4",
+								name: "Codex",
+								supportsReasoning: true,
+								supportsTools: true,
+							},
+							{ enabled: false, id: "gpt-5.4-mini" },
+						],
+					},
+				],
+			},
+			id: "acp",
+			name: "acp",
+			permissions: ["ui.panel", "models.provide", "tools", "audit.write"],
+		};
+		const html = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary);
+		expect(html).toContain("gpt-5.4");
+		expect(html).toContain("Codex");
+		expect(html).toContain("128k");
+		expect(html).toContain("reasoning");
+		expect(html).toContain("Details");
+		expect(html).toContain("Select all filtered");
+		expect(html).toContain("Deselect all filtered");
+		expect(html).toContain("Enabled only");
+		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary);
+		expect(zh).toContain("详情");
+		expect(zh).toContain("全选筛选结果");
 	});
 });

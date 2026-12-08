@@ -22,6 +22,28 @@ export type { FieldProps } from "./components.tsx";
 export { PluginConfigForm } from "./config-form.tsx";
 export type { PluginConfigFormProps, PluginConfigGroup } from "./config-form.tsx";
 export {
+	CompactModelRow,
+	MODEL_CAPABILITY_CHIPS,
+	ModelGroupSection,
+	ModelListToolbar,
+	capabilityChips,
+	filterModels,
+	formatContextWindow,
+	groupModels,
+	modelListFilters,
+	useModelListState,
+} from "./model-list.tsx";
+export type {
+	CompactModelRowProps,
+	CompactModelSummary,
+	ModelGroup,
+	ModelGroupBy,
+	ModelGroupSectionProps,
+	ModelListFilter,
+	ModelListFilterId,
+	ModelListToolbarProps,
+} from "./model-list.tsx";
+export {
 	PluginPanelProvider,
 	usePluginConfig,
 	usePluginI18n,

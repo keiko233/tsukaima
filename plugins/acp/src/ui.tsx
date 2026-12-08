@@ -3,6 +3,7 @@
 import {
 	Alert,
 	Button,
+	CompactModelRow,
 	EditorialSelect,
 	EditorialSelectContent,
 	EditorialSelectItem,
@@ -12,17 +13,25 @@ import {
 	EmptyState,
 	Field,
 	Input,
+	ModelGroupSection,
+	ModelListToolbar,
 	PluginPage,
 	PluginSection,
 	PreferenceRow,
 	StatusDot,
+	capabilityChips,
 	definePluginUi,
+	filterModels,
+	groupModels,
+	modelListFilters,
+	useModelListState,
 	usePluginConfig,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
+	type CompactModelSummary,
 } from "@tsukaima/sdk/ui";
-import { ExternalLink, LogIn, Plus, RefreshCw, Save, Search, Trash2, X } from "lucide-react";
+import { ExternalLink, LogIn, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type {
 	AcpAuthLoginResult,
@@ -32,6 +41,7 @@ import type {
 } from "./auth.ts";
 import {
 	ACP_PRESET_TEMPLATES,
+	acpModelCapabilities,
 	acpProfileSchema,
 	acpReasoningLevelSchema,
 	createAcpModel,
@@ -577,14 +587,29 @@ function ProbeResultAlert({ result }: { readonly result: AcpProbeResult }) {
 	);
 }
 
+/** Row identity + chips for the shared compact list. */
+function toCompactSummary(model: AcpModelConfig): CompactModelSummary {
+	return {
+		chips: capabilityChips(acpModelCapabilities(model)),
+		contextWindow: model.contextWindow,
+		enabled: model.enabled,
+		id: model.id,
+		...(model.name === undefined ? {} : { name: model.name }),
+	};
+}
+
 function ModelRow({
+	expanded,
 	model,
 	onChange,
 	onRemove,
+	onToggleExpanded,
 }: {
+	readonly expanded: boolean;
 	readonly model: AcpModelConfig;
 	readonly onChange: (next: AcpModelConfig) => void;
 	readonly onRemove: () => void;
+	readonly onToggleExpanded: () => void;
 }) {
 	const t = usePluginI18n();
 	const [contextWindow, setContextWindow] = useState(String(model.contextWindow));
@@ -610,45 +635,18 @@ function ModelRow({
 	};
 
 	return (
-		<div className="border-t border-line py-3">
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="flex min-w-0 items-start gap-3">
-					<EditorialSwitch
-						ariaLabel={t.t("model_enabled")}
-						checked={model.enabled}
-						onCheckedChange={(enabled) => onChange({ ...model, enabled })}
-					/>
-					<div className="min-w-0">
-						<div className="truncate font-mono text-sm font-medium">{model.name ?? model.id}</div>
-						{model.name === undefined ? null : (
-							<div className="truncate font-mono text-[11px] text-muted-foreground">{model.id}</div>
-						)}
-						{model.capabilities.length === 0 ? null : (
-							<div className="mt-1.5 flex flex-wrap gap-1">
-								{model.capabilities.map((capability) => (
-									<span
-										key={capability}
-										className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
-									>
-										{capability}
-									</span>
-								))}
-							</div>
-						)}
-					</div>
-				</div>
-				<Button
-					size="iconSm"
-					variant="ghost"
-					aria-label={t.t("remove_model")}
-					title={t.t("remove_model")}
-					onClick={onRemove}
-				>
-					<Trash2 />
-				</Button>
-			</div>
-
-			<div className="mt-2 flex flex-wrap items-center gap-2">
+		<CompactModelRow
+			detailsLabel={t.t("model_details")}
+			enableLabel={t.t("model_enabled")}
+			expanded={expanded}
+			hideDetailsLabel={t.t("model_hide_details")}
+			model={toCompactSummary(model)}
+			removeLabel={t.t("remove_model")}
+			onRemove={onRemove}
+			onToggleEnabled={(enabled) => onChange({ ...model, enabled })}
+			onToggleExpanded={onToggleExpanded}
+		>
+			<div className="flex flex-wrap items-center gap-2">
 				<CapabilityButton
 					active={model.supportsTools}
 					label={t.t("capability_tools")}
@@ -696,7 +694,7 @@ function ModelRow({
 				/>
 			</div>
 
-			<div className="mt-3 grid gap-3 sm:grid-cols-3">
+			<div className="grid gap-3 sm:grid-cols-3">
 				<Field label={t.t("context_window")}>
 					<Input
 						type="number"
@@ -733,7 +731,7 @@ function ModelRow({
 					</EditorialSelect>
 				</Field>
 			</div>
-		</div>
+		</CompactModelRow>
 	);
 }
 
@@ -762,7 +760,6 @@ function AcpPanel() {
 	const [newPackageName, setNewPackageName] = useState("");
 	const [probeState, setProbeState] = useState<ProbeState | null>(null);
 	const [probing, setProbing] = useState(false);
-	const [query, setQuery] = useState("");
 	const [newModelId, setNewModelId] = useState("");
 	const [saving, setSaving] = useState(false);
 
@@ -784,16 +781,50 @@ function AcpPanel() {
 		activeProfile !== undefined &&
 		(config.secretsSet.includes("profileEnvSecrets") ||
 			config.secretsSet.includes(`profileEnvSecrets.${activeProfile.id}`));
-	const filteredModels = useMemo(() => {
-		const normalized = query.trim().toLowerCase();
-		if (normalized.length === 0) return models;
-		return models.filter(
-			(model) =>
-				model.id.toLowerCase().includes(normalized) ||
-				model.name?.toLowerCase().includes(normalized) === true ||
-				model.capabilities.some((capability) => capability.toLowerCase().includes(normalized)),
-		);
-	}, [models, query]);
+	const summaries = useMemo(() => models.map(toCompactSummary), [models]);
+	const list = useModelListState(summaries);
+	const filters = useMemo(
+		() =>
+			modelListFilters({
+				all: t.t("filter_all"),
+				audio: t.t("filter_audio"),
+				chat: t.t("filter_chat"),
+				decision: t.t("filter_decision"),
+				embedding: t.t("filter_embedding"),
+				enabled: t.t("filter_enabled"),
+				image: t.t("filter_image"),
+				multimodal: t.t("filter_multimodal"),
+				reasoning: t.t("filter_reasoning"),
+				video: t.t("filter_video"),
+			}),
+		[t],
+	);
+	const filteredSummaries = useMemo(
+		() => filterModels(summaries, list.filterId, filters, list.query),
+		[filters, list.filterId, list.query, summaries],
+	);
+	const filteredIds = useMemo(
+		() => new Set(filteredSummaries.map((summary) => summary.id)),
+		[filteredSummaries],
+	);
+	const filteredModels = useMemo(
+		() => models.filter((model) => filteredIds.has(model.id)),
+		[filteredIds, models],
+	);
+	const groups = useMemo(
+		() => groupModels(filteredSummaries, list.groupBy, t.t("group_unknown")),
+		[filteredSummaries, list.groupBy, t],
+	);
+	const collapsible = filteredSummaries.length > 8;
+
+	const setEnabledForFiltered = (enabled: boolean) => {
+		updateActiveProfile((profile) => ({
+			...profile,
+			models: profile.models.map((model) =>
+				filteredIds.has(model.id) ? { ...model, enabled } : model,
+			),
+		}));
+	};
 
 	const updateActiveProfile = (updater: (profile: ProfileDraft) => ProfileDraft) => {
 		if (activeProfile === undefined) return;
@@ -1668,32 +1699,50 @@ function AcpPanel() {
 					<EmptyState title={t.t("no_profiles")} description={t.t("no_profiles_hint")} />
 				) : (
 					<div className="space-y-3">
-						<div className="flex flex-wrap gap-2">
-							<Input
-								aria-label={t.t("search_models")}
-								className="min-w-0 flex-1 basis-44"
-								leftIcon={<Search />}
-								placeholder={t.t("search_models")}
-								value={query}
-								onChange={setQuery}
-							/>
-							<Input
-								aria-label={t.t("model_id_placeholder")}
-								className="min-w-0 flex-1 basis-44"
-								placeholder={t.t("model_id_placeholder")}
-								value={newModelId}
-								onChange={setNewModelId}
-							/>
-							<Button
-								disabled={newModelId.trim().length === 0}
-								leadingIcon={<Plus />}
-								size="sm"
-								variant="outline"
-								onClick={addModel}
-							>
-								{t.t("add_model")}
-							</Button>
-						</div>
+						<ModelListToolbar
+							activeFilter={list.filterId}
+							allExpanded={list.allExpanded}
+							collapseAllLabel={t.t("collapse_all")}
+							disableAllLabel={t.t("batch_disable_all")}
+							enableAllLabel={t.t("batch_enable_all")}
+							expandAllLabel={t.t("expand_all")}
+							filteredCount={filteredModels.length}
+							filters={filters}
+							groupBy={list.groupBy}
+							groupLabels={{
+								modelType: t.t("group_model_type"),
+								none: t.t("group_none"),
+								vendor: t.t("group_vendor"),
+							}}
+							query={list.query}
+							searchLabel={t.t("search_models")}
+							extra={
+								<>
+									<Input
+										aria-label={t.t("model_id_placeholder")}
+										className="min-w-0 flex-1 basis-44"
+										placeholder={t.t("model_id_placeholder")}
+										value={newModelId}
+										onChange={setNewModelId}
+									/>
+									<Button
+										disabled={newModelId.trim().length === 0}
+										leadingIcon={<Plus />}
+										size="sm"
+										variant="outline"
+										onClick={addModel}
+									>
+										{t.t("add_model")}
+									</Button>
+								</>
+							}
+							onDisableAll={() => setEnabledForFiltered(false)}
+							onEnableAll={() => setEnabledForFiltered(true)}
+							onFilterChange={list.setFilterId}
+							onGroupByChange={list.setGroupBy}
+							onQueryChange={list.setQuery}
+							onToggleExpandAll={list.toggleExpandAll}
+						/>
 
 						{models.length === 0 ? (
 							<EmptyState description={t.t("no_models_hint")} title={t.t("no_models")} />
@@ -1704,13 +1753,29 @@ function AcpPanel() {
 							/>
 						) : (
 							<div>
-								{filteredModels.map((model) => (
-									<ModelRow
-										key={model.id}
-										model={model}
-										onChange={(next) => updateModel(model.id, next)}
-										onRemove={() => removeModel(model.id)}
-									/>
+								{groups.map((group) => (
+									<ModelGroupSection
+										key={group.key}
+										collapsible={collapsible}
+										collapsed={list.collapsed.has(group.key)}
+										group={group}
+										onToggle={() => list.toggleGroup(group.key)}
+									>
+										{group.models.map((summary) => {
+											const model = filteredModels.find((entry) => entry.id === summary.id);
+											if (model === undefined) return null;
+											return (
+												<ModelRow
+													key={model.id}
+													expanded={list.expanded.has(model.id)}
+													model={model}
+													onChange={(next) => updateModel(model.id, next)}
+													onRemove={() => removeModel(model.id)}
+													onToggleExpanded={() => list.toggleExpanded(model.id)}
+												/>
+											);
+										})}
+									</ModelGroupSection>
 								))}
 							</div>
 						)}

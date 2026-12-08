@@ -1025,11 +1025,17 @@ export type DiagnosticsData = z.infer<typeof diagnosticsDataSchema>;
 // ─── Settings ────────────────────────────────────────────────────────────────
 
 export const modelCatalogEntrySchema = z.object({
+	/** Upstream wire dialect, when the provider reports one. */
+	api: z.string().min(1).optional(),
 	capabilities: z.array(z.string()),
 	contextWindow: z.number().int().nonnegative().optional(),
+	/** True when the upstream catalog marks the model free to call. */
+	free: z.boolean().optional(),
 	id: z.string(),
 	input: z.array(z.string()).optional(),
 	maxOutputTokens: z.number().int().nonnegative().optional(),
+	/** Upstream model purpose; absent means `chat`. */
+	modelType: z.string().min(1).optional(),
 	name: z.string().optional(),
 	output: z.array(z.string()).optional(),
 	/** Plugin that registered the provider, when the host knows it. */
@@ -1042,8 +1048,80 @@ export const modelCatalogEntrySchema = z.object({
 			levels: z.array(thinkingLevelSchema),
 		})
 		.optional(),
+	/** Upstream owner/vendor as reported by the provider's model list. */
+	vendor: z.string().min(1).optional(),
 });
 export type ModelCatalogEntry = z.infer<typeof modelCatalogEntrySchema>;
+
+/**
+ * Roles the host routes through an explicit model choice. Chat, workspace, and hygiene use the
+ * runtime model defaults; every other role resolves through `modelPolicies` first, then the
+ * legacy bare-id runtime setting, then the capability catalog.
+ */
+export const MODEL_ROUTING_ROLES = [
+	"decision.choice",
+	"chat.sidechat",
+	"memory.extract",
+	"embedding",
+	"image.generate",
+	"image.edit",
+	"video.generate",
+	"video.image2video",
+	"audio.transcribe",
+	"media.understand",
+] as const;
+
+export type ModelRoutingRole = (typeof MODEL_ROUTING_ROLES)[number];
+
+/** How the host picked the model that currently serves one role. */
+export const modelRoutingSourceSchema = z.enum([
+	"policy",
+	"policy-fallback",
+	"runtime-setting",
+	"catalog",
+	"active",
+	"native",
+	"unresolved",
+]);
+export type ModelRoutingSource = z.infer<typeof modelRoutingSourceSchema>;
+
+export const modelRoleUsageSchema = z.object({
+	calls: z.number().int().nonnegative(),
+	inputTokens: z.number().int().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+});
+export type ModelRoleUsage = z.infer<typeof modelRoleUsageSchema>;
+
+export const modelRoleRoutingSchema = z.object({
+	/** Role tag; matches the `modelPolicies` capability used to route it. */
+	capability: z.string().min(1),
+	/** Models a policy for this role would accept, in catalog order. */
+	eligible: z.array(modelCatalogEntrySchema),
+	/** Ordered primary + fallback candidates from the persisted policy. */
+	fallbacks: z.array(modelRefSchema),
+	/** Configured primary model for this role, when a policy exists. */
+	primary: modelRefSchema.optional(),
+	/** What the host would actually call right now, with no black box in between. */
+	resolved: z
+		.object({
+			modelId: z.string().min(1),
+			providerId: z.string().min(1),
+			source: modelRoutingSourceSchema,
+		})
+		.optional(),
+	/** True when the model the host resolved is not offered by the role's capability catalog. */
+	unavailable: z.boolean(),
+	/** Ledger usage recorded for this role since process start. */
+	usage: modelRoleUsageSchema,
+});
+export type ModelRoleRouting = z.infer<typeof modelRoleRoutingSchema>;
+
+export const modelRoutingViewSchema = z.object({
+	/** Full model catalog across every configured provider. */
+	catalog: z.array(modelCatalogEntrySchema),
+	roles: z.array(modelRoleRoutingSchema),
+});
+export type ModelRoutingView = z.infer<typeof modelRoutingViewSchema>;
 
 export const settingsViewSchema = z.object({
 	/** Models the active provider can serve, for chat and workspace selection. */
@@ -1198,6 +1276,10 @@ export const modelPoliciesSetInputSchema = z.object({
 	primaryModel: z.string().min(1),
 	primaryProvider: z.string().min(1),
 	thinking: z.enum(["off", "low", "medium", "high"]).optional(),
+});
+
+export const modelPoliciesDeleteInputSchema = z.object({
+	capability: z.string().min(1),
 });
 
 export const requestsGetInputSchema = z.object({ requestId: z.string().min(1) });
@@ -2187,11 +2269,18 @@ export const appContract = oc.router({
 			update: oc.input(memoryUpdateInputSchema).output(memoryRowSchema).meta({ audit: true }),
 		},
 		modelPolicies: {
+			delete: oc
+				.input(modelPoliciesDeleteInputSchema)
+				.output(z.array(modelPolicySchema))
+				.meta({ audit: true }),
 			list: oc.output(z.array(modelPolicyRowSchema)),
 			set: oc
 				.input(modelPoliciesSetInputSchema)
 				.output(z.array(modelPolicySchema))
 				.meta({ audit: true }),
+		},
+		modelRouting: {
+			get: oc.output(modelRoutingViewSchema),
 		},
 		personas: {
 			bindPersona: oc

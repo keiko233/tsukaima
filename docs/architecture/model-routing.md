@@ -117,6 +117,33 @@ The gate model defaults to the selected Sidechat model. To let the gate consider
 idle group, enable the gate, undirected group replies, and the idle-group option in its policy.
 Only a positive classifier result starts a soft turn in an idle group.
 
+### Role routing
+
+Every background role resolves through `ModelRoleResolver`
+(`apps/server/src/services/model-role-routing.ts`) instead of the host picking the first catalog
+entry. The roles are `decision.choice`, `chat.sidechat`, `memory.extract`, `embedding`,
+`image.generate`, `image.edit`, `video.generate`, `video.image2video`, `audio.transcribe`, and
+`media.understand`.
+
+Resolution order for one role:
+
+1. A conversation-level override, when the conversation policy sets one.
+2. The `modelPolicies` entry for the role: its primary, then its fallbacks.
+3. The legacy bare-id runtime setting (`gateModelId`, `sidechatModelId`, `memoryModelId`).
+4. The first model in the role's capability catalog.
+5. The active conversation model.
+
+A configured id that the role's catalog does not offer never resolves to a different model: the
+resolver falls through to the next step and reports which step produced the answer. Native decision
+backends resolve to their own provider id. `embedding` in particular no longer loops every
+registered provider blindly: a configured policy pins the provider order and the model, and
+`memory.embed` records the model that actually served it.
+
+`admin.modelRouting.get` exposes the whole picture — the full catalog, each role's eligible models,
+its configured primary and fallbacks, the model currently resolved for it, how that model was
+chosen, and ledger usage. WebUI Settings → Models & routing renders that view, so role selection
+is never a black box. `admin.modelPolicies.delete` clears a role's policy.
+
 ## Usage and limits
 
 - Store token/cost usage per conversation, capability, plugin, and model.
