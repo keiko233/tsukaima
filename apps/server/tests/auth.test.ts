@@ -421,11 +421,13 @@ describe("admin auth", () => {
 			"memory/search": { query: "sample" },
 			"memory/update": { id: "memory-1", summary: "Sample" },
 			"modelPolicies/list": {},
+			"modelPolicies/delete": { capability: "basic-chat" },
 			"modelPolicies/set": {
 				capability: "basic-chat",
 				primaryModel: "fake-deterministic",
 				primaryProvider: "fake",
 			},
+			"modelRouting/get": {},
 			"personas/bindPersona": { personaId: "persona-1", scope: "global" },
 			"personas/bindings": {},
 			"personas/list": {},

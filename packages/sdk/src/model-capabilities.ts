@@ -14,6 +14,10 @@ export const MODEL_CAPABILITIES = {
 	imageEdit: "image.edit",
 	imageGenerate: "image.generate",
 	imageInput: "image-input",
+	/** The model may run background memory extraction and consolidation. */
+	memoryExtract: "memory.extract",
+	/** The model may describe or answer questions about inbound media. */
+	mediaUnderstand: "media.understand",
 	reasoning: "reasoning",
 	/** The model may run the busy-run sidechat classifier. */
 	sidechat: "chat.sidechat",

@@ -265,6 +265,57 @@ describe("admin RPC", () => {
 			"vision-reasoner",
 		]);
 
+		// Role routing exposes the resolved model per role instead of leaving it a black box.
+		const routing = (await request("admin/modelRouting/get")) as {
+			catalog: Array<{ capabilities: string[]; id: string; providerId: string }>;
+			roles: Array<{
+				capability: string;
+				eligible: Array<{ id: string }>;
+				fallbacks: Array<{ modelId: string; providerId: string }>;
+				primary?: { modelId: string; providerId: string };
+				resolved?: { modelId: string; providerId: string; source: string };
+				usage: { calls: number };
+			}>;
+		};
+		expect(routing.catalog.map((model) => model.id)).toContain("text-chat");
+		const embeddingRole = routing.roles.find((role) => role.capability === "embedding");
+		expect(embeddingRole).toBeDefined();
+		// Nothing is configured yet, so the role reports no eligible model rather than a guess.
+		expect(embeddingRole?.eligible).toEqual([]);
+		expect(embeddingRole?.primary).toBeUndefined();
+
+		await request("admin/modelPolicies/set", {
+			capability: "chat.sidechat",
+			fallbacks: [{ modelId: "vision-reasoner", providerId: "openai-compatible" }],
+			primaryModel: "slow-chat",
+			primaryProvider: "openai-compatible",
+		});
+		const configured = (await request("admin/modelRouting/get")) as {
+			roles: Array<{
+				capability: string;
+				fallbacks: Array<{ modelId: string }>;
+				primary?: { modelId: string; providerId: string };
+				resolved?: { modelId: string; source: string };
+			}>;
+		};
+		const sidechatRole = configured.roles.find((role) => role.capability === "chat.sidechat");
+		expect(sidechatRole?.primary).toEqual({
+			modelId: "slow-chat",
+			providerId: "openai-compatible",
+		});
+		expect(sidechatRole?.fallbacks.map((fallback) => fallback.modelId)).toEqual([
+			"vision-reasoner",
+		]);
+		// `slow-chat` opted out of the sidechat capability, so the policy falls through to its
+		// configured fallback instead of silently serving a model the plugin never offered.
+		expect(sidechatRole?.resolved?.modelId).toBe("vision-reasoner");
+		expect(sidechatRole?.resolved?.source).toBe("policy-fallback");
+
+		const afterDelete = (await request("admin/modelPolicies/delete", {
+			capability: "chat.sidechat",
+		})) as Array<{ capability: string }>;
+		expect(afterDelete.some((policy) => policy.capability === "chat.sidechat")).toBe(false);
+
 		const cleared = (await request("admin/diagnostics/clearLogs")) as { cleared: number };
 		expect(cleared.cleared).toBeGreaterThan(0);
 		const clearedLogs = (await request("admin/diagnostics/logs")) as {

@@ -32,6 +32,19 @@ const NATIVE_DECISION_PROVIDER_IDS: Readonly<Record<string, string>> = {
 	"jev-latest": "typesafe-decision",
 };
 
+/**
+ * Provider id that serves a native decision model id, including pinned `jev-*` variants. The
+ * host needs it to resolve a configured decision model without guessing a provider.
+ */
+export function nativeDecisionProviderId(modelId: string): string | undefined {
+	const definition = NATIVE_DECISION_MODELS.find(
+		(model) =>
+			model.id === modelId ||
+			(model.id === "jev-latest" && /^jev-(?:preview|\d+(?:\.\d+){1,2})$/u.test(modelId)),
+	);
+	return definition === undefined ? undefined : NATIVE_DECISION_PROVIDER_IDS[definition.id];
+}
+
 export class NativeDecisionModels {
 	constructor(
 		private readonly env: Readonly<Record<string, string | undefined>>,
