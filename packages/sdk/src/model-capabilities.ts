@@ -19,6 +19,7 @@ export const MODEL_CAPABILITIES = {
 	sidechat: "chat.sidechat",
 	thinking: "thinking",
 	toolUse: "tool-use",
+	videoInput: "video-input",
 	videoGenerate: "video.generate",
 	videoImageToVideo: "video.image2video",
 	vision: "vision",

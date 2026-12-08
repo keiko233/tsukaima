@@ -74,5 +74,14 @@
 	"save_failed": "Could not save the model catalog",
 	"status_needs_attention": "The provider needs attention",
 	"plugin_identity": "{id} · v{version}",
-	"capability_sidechat": "Sidechat"
+	"capability_sidechat": "Sidechat",
+	"api_mode": "API dialect",
+	"api_mode_hint": "Wire format for this endpoint's models. `inherit` uses the host default of /chat/completions.",
+	"model_api_mode": "Model API dialect",
+	"model_api_mode_hint": "Override the endpoint dialect for this model only.",
+	"discovery_sync": "{added} added · {removed} removed · {updated} updated",
+	"capability_video_input": "Video input",
+	"capability_audio_output": "Audio output",
+	"capability_tts": "Text to speech",
+	"capability_transcribe": "Speech to text"
 }

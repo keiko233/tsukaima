@@ -14,10 +14,15 @@ import {
 	type Provider,
 	type ProviderStreams,
 	type SimpleStreamOptions,
+	type ThinkingLevelMap,
 	type Tool,
 	type TranscriptContext,
 	type Usage,
 } from "@earendil-works/pi-ai";
+import {
+	convertResponsesMessages,
+	convertResponsesTools,
+} from "@earendil-works/pi-ai/api/openai-responses-shared";
 import type { ModelPort } from "./model.ts";
 import { previewText, type CoreLogger } from "./logger.ts";
 import type { ModelCapability } from "./model-routing.ts";
@@ -41,7 +46,19 @@ export interface OpenAICompatibleConfig {
 	readonly fetch?: FetchFunction;
 	readonly logger?: CoreLogger;
 	readonly onMessage?: (message: AssistantMessage) => void;
+	/**
+	 * Wire dialect for every model of this provider. A model-level `api` overrides it.
+	 * Defaults to `"openai-completions"`.
+	 */
+	readonly api?: OpenAICompatibleApi;
 }
+
+/**
+ * Upstream wire dialect. `openai-completions` posts to `/chat/completions`; `openai-responses`
+ * posts to the OpenAI Responses API at `/responses`. OpenAI-compatible gateways (OpenRouter,
+ * Magpie, vLLM, ...) serve both, and a model is bound to exactly one of them.
+ */
+export type OpenAICompatibleApi = "openai-completions" | "openai-responses";
 
 export interface OpenAICompatibleModelConfig {
 	readonly modelId: string;
@@ -55,7 +72,11 @@ export interface OpenAICompatibleModelConfig {
 	readonly supportsReasoning?: boolean;
 	readonly reasoningLevels?: readonly OpenAICompatibleReasoningLevel[];
 	readonly defaultReasoningLevel?: OpenAICompatibleReasoningLevel;
+	/** Maps Tsukaima thinking levels onto the upstream `reasoning.effort` values. */
+	readonly thinkingLevelMap?: ThinkingLevelMap;
 	readonly supportsTools?: boolean;
+	/** Wire dialect for this model; overrides the provider-level `api`. */
+	readonly api?: OpenAICompatibleApi;
 	/** Sampling defaults for this model; request options and conversation policy override them. */
 	readonly temperature?: number;
 	readonly topP?: number;
@@ -1146,6 +1167,628 @@ function requestSampling(
 	};
 }
 
+/** The Responses API rejects `max_output_tokens` below this value. */
+const OPENAI_RESPONSES_MIN_OUTPUT_TOKENS = 16;
+
+/** One request body plus the trace metadata the stream logs before it sends. */
+interface PreparedRequest {
+	readonly body: unknown;
+	readonly url: string;
+	readonly messageCount: number;
+	readonly toolCount: number;
+	readonly maxOutputTokens: number;
+	readonly reasoningEffort: string | undefined;
+	readonly declaredToolNames: readonly string[];
+	readonly lastMessageRole: string | undefined;
+	readonly lastMessagePreview: string | undefined;
+}
+
+function prepareCompletionsRequest(
+	baseUrl: string,
+	model: Model<Api>,
+	context: TranscriptContext,
+	modelConfig: OpenAICompatibleModelConfig | undefined,
+	options: SimpleStreamOptions | undefined,
+): PreparedRequest {
+	const collapsedContext = collapseSystemMessages(context);
+	const messages: OpenAIMessage[] = [];
+	let lastUserIndex = -1;
+	for (const [index, message] of collapsedContext.messages.entries()) {
+		if (message.role === "user") lastUserIndex = index;
+	}
+	const supportsImageInput = model.input.includes("image");
+	let pendingToolImages: { data: string; mimeType: string; toolName: string }[] | undefined;
+	const flushToolImages = () => {
+		if (pendingToolImages !== undefined) {
+			messages.push(toolResultImageMessage(pendingToolImages));
+		}
+		pendingToolImages = undefined;
+	};
+	for (const [index, message] of collapsedContext.messages.entries()) {
+		// Images belong after the whole contiguous tool run, never between `tool` messages.
+		if (message.role !== "toolResult") flushToolImages();
+		const converted = messageToOpenAI(message, index, lastUserIndex);
+		if (converted) messages.push(converted);
+		if (!supportsImageInput || message.role !== "toolResult") continue;
+		for (const block of message.content) {
+			if (block.type !== "image") continue;
+			const images = pendingToolImages ?? [];
+			images.push({ data: block.data, mimeType: block.mimeType, toolName: message.toolName });
+			pendingToolImages = images;
+		}
+	}
+	flushToolImages();
+	const declaredTools = getCurrentTools(collapsedContext.messages);
+	const supportsTools = modelConfig?.supportsTools ?? true;
+	const requestedTools = options?.toolChoice === "none" ? [] : declaredTools;
+	const tools = supportsTools ? openAITools(requestedTools) : [];
+	const maxOutputTokens = resolveMaxOutputTokens(model, options);
+	const reasoningEffort = resolveReasoningEffort(
+		model.reasoning === true,
+		options?.reasoning,
+		modelConfig,
+	);
+	const sampling = requestSampling(modelConfig, options);
+	const body: OpenAIRequest = {
+		model: model.id,
+		messages,
+		max_completion_tokens: maxOutputTokens,
+		...(reasoningEffort === undefined ? {} : { reasoning_effort: reasoningEffort }),
+		...sampling,
+		stream: true,
+		stream_options: { include_usage: true },
+		...(tools.length > 0 ? { tools, tool_choice: options?.toolChoice ?? "auto" } : {}),
+	};
+	const lastMessage = messages.findLast(
+		(message) => message.role === "user" || message.role === "tool",
+	);
+	return {
+		body,
+		declaredToolNames: declaredTools.map((tool) => tool.name),
+		lastMessagePreview:
+			lastMessage === undefined ? undefined : previewText(openAIMessageText(lastMessage)),
+		lastMessageRole: lastMessage?.role,
+		maxOutputTokens,
+		messageCount: messages.length,
+		reasoningEffort,
+		toolCount: tools.length,
+		url: `${baseUrl}/chat/completions`,
+	};
+}
+
+function prepareResponsesRequest(
+	baseUrl: string,
+	model: Model<Api>,
+	context: TranscriptContext,
+	modelConfig: OpenAICompatibleModelConfig | undefined,
+	options: SimpleStreamOptions | undefined,
+): PreparedRequest {
+	const collapsedContext = collapseSystemMessages(context);
+	const input = buildResponsesInput(model, collapsedContext);
+	const declaredTools = getCurrentTools(collapsedContext.messages);
+	const supportsTools = modelConfig?.supportsTools ?? true;
+	const tools =
+		supportsTools && options?.toolChoice !== "none"
+			? responsesToolsFor(model, collapsedContext, true)
+			: [];
+	const maxOutputTokens = resolveMaxOutputTokens(model, options);
+	const requestedLevel = model.reasoning
+		? resolveReasoningEffort(
+				true,
+				options?.reasoning ?? modelConfig?.defaultReasoningLevel,
+				modelConfig,
+			)
+		: undefined;
+	const effort = responsesReasoningEffort(requestedLevel, modelConfig);
+	const sampling = requestSampling(modelConfig, options);
+	const toolChoice = responsesToolChoice(options?.toolChoice);
+	const body: OpenAIResponsesRequest = {
+		model: model.id,
+		input,
+		stream: true,
+		store: false,
+		max_output_tokens: Math.max(maxOutputTokens, OPENAI_RESPONSES_MIN_OUTPUT_TOKENS),
+		...sampling,
+		...(effort === undefined
+			? {}
+			: { reasoning: { effort, summary: "auto" }, include: ["reasoning.encrypted_content"] }),
+		...(tools.length > 0 ? { tools } : {}),
+		...(tools.length > 0 && toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
+	};
+	const lastItem = input.at(-1);
+	return {
+		body,
+		declaredToolNames: declaredTools.map((tool) => tool.name),
+		lastMessagePreview: previewText(responsesInputText(lastItem)),
+		lastMessageRole: isRecord(lastItem)
+			? (readString(lastItem.role) ?? readString(lastItem.type))
+			: undefined,
+		maxOutputTokens,
+		messageCount: input.length,
+		reasoningEffort: effort,
+		toolCount: tools.length,
+		url: `${baseUrl}/responses`,
+	};
+}
+
+function resolveMaxOutputTokens(
+	model: Model<Api>,
+	options: SimpleStreamOptions | undefined,
+): number {
+	const maxOutputTokens = Math.min(
+		model.maxTokens ?? Number.POSITIVE_INFINITY,
+		options?.maxTokens ?? Number.POSITIVE_INFINITY,
+	);
+	if (!Number.isFinite(maxOutputTokens)) {
+		throw new Error(`Model has no output token limit: ${model.id}`);
+	}
+	return maxOutputTokens;
+}
+
+/** Flat text of one Responses input item, for the trace-level request preview. */
+function responsesInputText(item: unknown): string {
+	if (!isRecord(item)) return "";
+	const content = item.content;
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.map((part) => {
+			if (!isRecord(part)) return "";
+			const text = readString(part.text);
+			if (text !== undefined) return text;
+			return part.type === "input_image" ? "[image]" : "";
+		})
+		.filter((part) => part.length > 0)
+		.join(" ");
+}
+
+type ResponsesStreamEvent = Record<string, unknown>;
+
+interface ResponsesUsage {
+	readonly input_tokens?: number;
+	readonly output_tokens?: number;
+	readonly total_tokens?: number;
+	readonly input_tokens_details?: { readonly cached_tokens?: number };
+	readonly output_tokens_details?: { readonly reasoning_tokens?: number };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readString(value: unknown): string | undefined {
+	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function readNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** Usage of a Responses payload (`input_tokens`/`output_tokens`) as an assistant usage record. */
+function usageFromResponses(payload: ResponsesUsage | undefined): Usage {
+	const inputTokens = payload?.input_tokens ?? 0;
+	const cachedTokens = Math.min(inputTokens, payload?.input_tokens_details?.cached_tokens ?? 0);
+	const base = usage(inputTokens - cachedTokens, payload?.output_tokens ?? 0, cachedTokens);
+	const reasoning = payload?.output_tokens_details?.reasoning_tokens;
+	return reasoning === undefined ? base : { ...base, reasoning };
+}
+
+/** Upstream `reasoning.effort` for one thinking level, honoring the model's own level map. */
+function responsesReasoningEffort(
+	requested: OpenAICompatibleReasoningLevel | undefined,
+	modelConfig: OpenAICompatibleModelConfig | undefined,
+): string | undefined {
+	if (requested === undefined) return undefined;
+	const mapped = modelConfig?.thinkingLevelMap?.[requested];
+	return mapped === undefined || mapped === null ? requested : mapped;
+}
+
+function responsesToolChoice(
+	toolChoice: SimpleStreamOptions["toolChoice"],
+): "auto" | "none" | "required" | undefined {
+	if (toolChoice === undefined) return undefined;
+	if (toolChoice === "auto" || toolChoice === "none" || toolChoice === "required") {
+		return toolChoice;
+	}
+	return undefined;
+}
+
+/**
+ * One Responses request body. Everything except `model`/`input`/`stream` is omitted when unset so
+ * an upstream that rejects unknown fields (OpenAI, Azure) never sees a `null` placeholder.
+ */
+interface OpenAIResponsesRequest {
+	readonly model: string;
+	readonly input: readonly unknown[];
+	readonly stream: true;
+	readonly store: false;
+	readonly max_output_tokens?: number;
+	readonly temperature?: number;
+	readonly top_p?: number;
+	readonly stop?: readonly string[];
+	readonly reasoning?: { readonly effort: string; readonly summary?: string };
+	readonly include?: readonly string[];
+	readonly tools?: readonly unknown[];
+	readonly tool_choice?: string;
+}
+
+/**
+ * Converts the transcript into the Responses `input` item list. pi-ai owns this conversion, so
+ * tool-call ids, reasoning replays, and image parts stay exactly what the Responses API expects.
+ */
+function buildResponsesInput(model: Model<Api>, context: TranscriptContext): readonly unknown[] {
+	const collapsed = collapseSystemMessages(context);
+	// The provider id is not in pi-ai's Responses allowlist, so ids are normalized rather than
+	// replayed verbatim; a gateway that echoes them back still matches by call id.
+	return convertResponsesMessages(model, collapsed, new Set<string>(), {
+		includeSystemPrompt: true,
+	});
+}
+
+function responsesToolsFor(
+	model: Model<Api>,
+	context: TranscriptContext,
+	supportsTools: boolean,
+): readonly unknown[] {
+	if (!supportsTools) return [];
+	const collapsed = collapseSystemMessages(context);
+	const tools = getCurrentTools(collapsed.messages);
+	if (tools.length === 0) return [];
+	void model;
+	return convertResponsesTools(tools, { supportsStrictMode: false });
+}
+
+/** Output-item kind a Responses event opens, or undefined for items Tsukaima does not model. */
+function responsesItemKind(
+	item: Record<string, unknown>,
+): "thinking" | "text" | "toolCall" | undefined {
+	const type = readString(item.type);
+	if (type === "reasoning") return "thinking";
+	if (type === "message") return "text";
+	if (type === "function_call" || type === "custom_tool_call") return "toolCall";
+	return undefined;
+}
+
+/**
+ * Slot key for one Responses event. `output_item.*` events carry `item.id`, while their delta
+ * events carry `item_id` and `output_index`; keying on the output index keeps both spellings on
+ * the same slot.
+ */
+function responsesSlotKey(event: ResponsesStreamEvent): string {
+	const outputIndex = readNumber(event.output_index);
+	if (outputIndex !== undefined) return String(outputIndex);
+	return readString(event.item_id) ?? readString(event.id) ?? "0";
+}
+
+/**
+ * Consume a Responses SSE stream and publish each delta as it arrives.
+ *
+ * The event shape is owned by OpenAI, so this reads the documented `response.*` events and
+ * leaves the mapping to pi-ai's own Responses conventions: output items become thinking, text,
+ * and tool-call blocks, and `response.completed` supplies the final usage and stop reason.
+ */
+async function consumeOpenAIResponsesStream(
+	model: Model<Api>,
+	response: Response,
+	output: AssistantMessageEventStream,
+	timestamp: number,
+	progress?: { readonly signal: AbortSignal; readonly onChunk: () => void },
+): Promise<AssistantMessage> {
+	const content: AssistantMessage["content"] = [];
+	const base: AssistantMessage = {
+		api: model.api,
+		content,
+		model: model.id,
+		provider: model.provider,
+		role: "assistant",
+		stopReason: "pending",
+		timestamp,
+		usage: usage(0, 0, 0),
+	};
+	const partial = (): AssistantMessage => ({ ...base, content: [...content] });
+
+	interface Slot {
+		readonly block: AssistantMessage["content"][number];
+		readonly index: number;
+		readonly kind: "thinking" | "text" | "toolCall";
+		rawArguments: string;
+	}
+	const slots = new Map<string, Slot>();
+	let responseId: string | undefined;
+	let responseModel: string | undefined;
+	let rawStopReason: string | undefined;
+	let messageUsage = usage(0, 0, 0);
+	let sawTerminalEvent = false;
+
+	const slotKey = responsesSlotKey;
+	const closeSlot = (slot: Slot): void => {
+		if (slot.kind === "thinking") {
+			const block = slot.block as Extract<
+				AssistantMessage["content"][number],
+				{ type: "thinking" }
+			>;
+			output.push({
+				type: "thinking_end",
+				contentIndex: slot.index,
+				content: block.thinking,
+				partial: partial(),
+			});
+			return;
+		}
+		if (slot.kind === "text") {
+			const block = slot.block as Extract<AssistantMessage["content"][number], { type: "text" }>;
+			output.push({
+				type: "text_end",
+				contentIndex: slot.index,
+				content: block.text,
+				partial: partial(),
+			});
+			return;
+		}
+		const block = slot.block as Extract<AssistantMessage["content"][number], { type: "toolCall" }>;
+		const parsed = parseToolArguments(
+			slot.rawArguments.length === 0 ? "{}" : slot.rawArguments,
+			block.id,
+		);
+		block.arguments = parsed.arguments;
+		if (parsed.argumentsError !== undefined) block.argumentsError = parsed.argumentsError;
+		output.push({
+			type: "toolcall_end",
+			contentIndex: slot.index,
+			toolCall: block,
+			partial: partial(),
+		});
+	};
+	const openSlot = (key: string, kind: Slot["kind"], item: Record<string, unknown>): Slot => {
+		const existing = slots.get(key);
+		if (existing !== undefined) return existing;
+		let block: AssistantMessage["content"][number];
+		if (kind === "thinking") {
+			block = { type: "thinking", thinking: "" };
+			output.push({ type: "thinking_start", contentIndex: content.length, partial: partial() });
+		} else if (kind === "text") {
+			block = { type: "text", text: "" };
+			output.push({ type: "text_start", contentIndex: content.length, partial: partial() });
+		} else {
+			const callId = readString(item.call_id) ?? readString(item.id) ?? `tool-call-${key}`;
+			const itemId = readString(item.id);
+			block = {
+				arguments: {},
+				id: itemId === undefined ? callId : `${callId}|${itemId}`,
+				name: readString(item.name) ?? "",
+				type: "toolCall",
+			};
+			output.push({ type: "toolcall_start", contentIndex: content.length, partial: partial() });
+		}
+		content.push(block);
+		const slot: Slot = { block, index: content.length - 1, kind, rawArguments: "" };
+		slots.set(key, slot);
+		return slot;
+	};
+	const itemKind = responsesItemKind;
+
+	for await (const data of readSseData(response, progress)) {
+		if (data.trim() === "[DONE]") break;
+		let event: ResponsesStreamEvent;
+		try {
+			event = JSON.parse(data) as ResponsesStreamEvent;
+		} catch {
+			continue;
+		}
+		const type = readString(event.type);
+		if (type === undefined) continue;
+
+		if (type === "response.created" || type === "response.in_progress") {
+			const payload = isRecord(event.response) ? event.response : undefined;
+			responseId ??= readString(payload?.id);
+			responseModel ??= readString(payload?.model);
+			continue;
+		}
+		if (type === "response.output_item.added") {
+			const item = isRecord(event.item) ? event.item : undefined;
+			const kind = item === undefined ? undefined : itemKind(item);
+			if (item !== undefined && kind !== undefined) {
+				const key = readString(item.id) ?? slotKey(event);
+				openSlot(key, kind, item);
+			}
+			continue;
+		}
+		if (type === "response.output_text.delta") {
+			const delta = readString(event.delta);
+			if (delta === undefined) continue;
+			const slot = openSlot(slotKey(event), "text", {});
+			const block = slot.block as Extract<AssistantMessage["content"][number], { type: "text" }>;
+			block.text += delta;
+			output.push({
+				type: "text_delta",
+				contentIndex: slot.index,
+				delta,
+				partial: partial(),
+			});
+			continue;
+		}
+		if (
+			type === "response.reasoning_summary_text.delta" ||
+			type === "response.reasoning_text.delta"
+		) {
+			const delta = readString(event.delta);
+			if (delta === undefined) continue;
+			const slot = openSlot(slotKey(event), "thinking", {});
+			const block = slot.block as Extract<
+				AssistantMessage["content"][number],
+				{ type: "thinking" }
+			>;
+			block.thinking += delta;
+			output.push({
+				type: "thinking_delta",
+				contentIndex: slot.index,
+				delta,
+				partial: partial(),
+			});
+			continue;
+		}
+		if (type === "response.function_call_arguments.delta") {
+			const delta = readString(event.delta);
+			if (delta === undefined) continue;
+			const slot = openSlot(slotKey(event), "toolCall", {});
+			slot.rawArguments += delta;
+			output.push({
+				type: "toolcall_delta",
+				contentIndex: slot.index,
+				delta,
+				partial: partial(),
+			});
+			continue;
+		}
+		if (type === "response.output_item.done") {
+			const item = isRecord(event.item) ? event.item : undefined;
+			const key = (item === undefined ? undefined : readString(item.id)) ?? slotKey(event);
+			const slot = slots.get(key);
+			if (slot === undefined) continue;
+			if (slot.kind === "toolCall" && item !== undefined) {
+				const argumentsText = readString(item.arguments);
+				if (argumentsText !== undefined && slot.rawArguments.length === 0) {
+					slot.rawArguments = argumentsText;
+				}
+				if (readString(item.name) !== undefined) {
+					(slot.block as Extract<AssistantMessage["content"][number], { type: "toolCall" }>).name =
+						readString(item.name) ?? "";
+				}
+			}
+			closeSlot(slot);
+			slots.delete(key);
+			continue;
+		}
+		if (type === "response.completed" || type === "response.incomplete") {
+			sawTerminalEvent = true;
+			const payload = isRecord(event.response) ? event.response : undefined;
+			responseId ??= readString(payload?.id);
+			responseModel ??= readString(payload?.model);
+			rawStopReason ??= readString(payload?.status) ?? type;
+			const payloadUsage = isRecord(payload?.usage) ? (payload.usage as ResponsesUsage) : undefined;
+			if (payloadUsage !== undefined) messageUsage = usageFromResponses(payloadUsage);
+			const incomplete = isRecord(payload?.incomplete_details)
+				? readString(payload.incomplete_details.reason)
+				: undefined;
+			if (incomplete !== undefined) rawStopReason = incomplete;
+			continue;
+		}
+		if (type === "response.failed" || type === "error") {
+			const payload = isRecord(event.response) ? event.response : undefined;
+			const error = isRecord(event.error)
+				? event.error
+				: isRecord(payload?.error)
+					? payload.error
+					: undefined;
+			const message = readString(error?.message) ?? "OpenAI Responses stream failed";
+			throw new Error(`OpenAI Responses stream failed: ${message}`);
+		}
+	}
+
+	if (!sawTerminalEvent) throw new Error("OpenAI Responses stream ended without a response event");
+	for (const slot of [...slots.values()].toSorted((a, b) => a.index - b.index)) closeSlot(slot);
+	const hasToolCalls = content.some((block) => block.type === "toolCall");
+	const stopReason: "toolUse" | "length" | "stop" = hasToolCalls
+		? "toolUse"
+		: rawStopReason === "max_output_tokens" || rawStopReason === "length"
+			? "length"
+			: "stop";
+	return {
+		...base,
+		content,
+		...(responseId === undefined ? {} : { responseId }),
+		...(responseModel === undefined ? {} : { responseModel }),
+		...(rawStopReason === undefined ? {} : { rawStopReason }),
+		stopReason,
+		usage: messageUsage,
+	};
+}
+
+/** Non-streaming Responses payload, for gateways that ignore `stream: true`. */
+function buildResponsesAssistantMessage(
+	model: Model<Api>,
+	payload: Record<string, unknown>,
+	timestamp: number,
+): AssistantMessage {
+	const content: AssistantMessage["content"] = [];
+	const output = Array.isArray(payload.output) ? payload.output : [];
+	for (const rawItem of output) {
+		if (!isRecord(rawItem)) continue;
+		const type = readString(rawItem.type);
+		if (type === "reasoning") {
+			const parts: string[] = [];
+			const summary = Array.isArray(rawItem.summary) ? rawItem.summary : [];
+			for (const entry of summary) {
+				if (isRecord(entry)) {
+					const text = readString(entry.text);
+					if (text !== undefined) parts.push(text);
+				}
+			}
+			const reasoningContent = Array.isArray(rawItem.content) ? rawItem.content : [];
+			for (const entry of reasoningContent) {
+				if (isRecord(entry)) {
+					const text = readString(entry.text);
+					if (text !== undefined) parts.push(text);
+				}
+			}
+			if (parts.length > 0) content.push({ type: "thinking", thinking: parts.join("") });
+			continue;
+		}
+		if (type === "message") {
+			const parts: string[] = [];
+			const items = Array.isArray(rawItem.content) ? rawItem.content : [];
+			for (const entry of items) {
+				if (!isRecord(entry)) continue;
+				const text = readString(entry.text);
+				if (text !== undefined) parts.push(text);
+			}
+			if (parts.length > 0) content.push({ type: "text", text: parts.join("") });
+			continue;
+		}
+		if (type === "function_call" || type === "custom_tool_call") {
+			const callId = readString(rawItem.call_id) ?? readString(rawItem.id) ?? "tool-call";
+			const itemId = readString(rawItem.id);
+			const name = readString(rawItem.name) ?? "";
+			if (name.length === 0) continue;
+			const parsed = parseToolArguments(readString(rawItem.arguments) ?? "{}", callId);
+			content.push({
+				type: "toolCall",
+				id: itemId === undefined ? callId : `${callId}|${itemId}`,
+				name,
+				arguments: parsed.arguments,
+				...(parsed.argumentsError === undefined ? {} : { argumentsError: parsed.argumentsError }),
+			});
+		}
+	}
+	const hasToolCalls = content.some((block) => block.type === "toolCall");
+	const incomplete = isRecord(payload.incomplete_details)
+		? readString(payload.incomplete_details.reason)
+		: undefined;
+	const rawStopReason = incomplete ?? readString(payload.status);
+	const payloadId = readString(payload.id);
+	const payloadModel = readString(payload.model);
+	const stopReason: "toolUse" | "length" | "stop" = hasToolCalls
+		? "toolUse"
+		: incomplete === "max_output_tokens"
+			? "length"
+			: "stop";
+	return {
+		api: model.api,
+		content,
+		model: model.id,
+		provider: model.provider,
+		role: "assistant",
+		stopReason,
+		timestamp,
+		usage: usageFromResponses(
+			isRecord(payload.usage) ? (payload.usage as ResponsesUsage) : undefined,
+		),
+		...(payloadId === undefined ? {} : { responseId: payloadId }),
+		...(payloadModel === undefined ? {} : { responseModel: payloadModel }),
+		...(rawStopReason === undefined ? {} : { rawStopReason }),
+	};
+}
+
 export function createOpenAICompatibleStreams(
 	config: OpenAICompatibleConfig,
 	modelConfigs: readonly OpenAICompatibleModelConfig[] = [],
@@ -1169,46 +1812,28 @@ export function createOpenAICompatibleStreams(
 		queueMicrotask(async () => {
 			try {
 				const modelConfig = configs.get(requestModel.id);
-				const url = `${baseUrl}/chat/completions`;
-				const collapsedContext = collapseSystemMessages(requestContext);
-				const messages: OpenAIMessage[] = [];
-				let lastUserIndex = -1;
-				for (const [index, message] of collapsedContext.messages.entries()) {
-					if (message.role === "user") lastUserIndex = index;
-				}
-				const supportsImageInput = requestModel.input.includes("image");
-				let pendingToolImages: { data: string; mimeType: string; toolName: string }[] | undefined;
-				const flushToolImages = () => {
-					if (pendingToolImages !== undefined) {
-						messages.push(toolResultImageMessage(pendingToolImages));
-					}
-					pendingToolImages = undefined;
-				};
-				for (const [index, message] of collapsedContext.messages.entries()) {
-					// Images belong after the whole contiguous tool run, never between `tool` messages.
-					if (message.role !== "toolResult") flushToolImages();
-					const converted = messageToOpenAI(message, index, lastUserIndex);
-					if (converted) messages.push(converted);
-					if (!supportsImageInput || message.role !== "toolResult") continue;
-					for (const block of message.content) {
-						if (block.type !== "image") continue;
-						const images = pendingToolImages ?? [];
-						images.push({ data: block.data, mimeType: block.mimeType, toolName: message.toolName });
-						pendingToolImages = images;
-					}
-				}
-				flushToolImages();
-				const declaredTools = getCurrentTools(collapsedContext.messages);
-				const supportsTools = modelConfig?.supportsTools ?? true;
-				const requestedTools = requestOptions?.toolChoice === "none" ? [] : declaredTools;
-				const tools = supportsTools ? openAITools(requestedTools) : [];
-				const maxOutputTokens = Math.min(
-					requestModel.maxTokens ?? Number.POSITIVE_INFINITY,
-					requestOptions?.maxTokens ?? Number.POSITIVE_INFINITY,
-				);
-				if (!Number.isFinite(maxOutputTokens)) {
-					const error = new Error(`Model has no output token limit: ${requestModel.id}`);
-					logger?.error("OpenAI-compatible request has no output token limit", {
+				const api = modelConfig?.api ?? config.api ?? "openai-completions";
+				let prepared: PreparedRequest;
+				try {
+					prepared =
+						api === "openai-responses"
+							? prepareResponsesRequest(
+									baseUrl,
+									requestModel,
+									requestContext,
+									modelConfig,
+									requestOptions,
+								)
+							: prepareCompletionsRequest(
+									baseUrl,
+									requestModel,
+									requestContext,
+									modelConfig,
+									requestOptions,
+								);
+				} catch (error) {
+					logger?.error("OpenAI-compatible request could not be built", {
+						api,
 						providerId,
 						modelId: requestModel.id,
 						durationMs: Math.round(performance.now() - startedAt),
@@ -1216,51 +1841,32 @@ export function createOpenAICompatibleStreams(
 					});
 					throw error;
 				}
-				const apiKeyFromOptions = requestOptions?.apiKey ?? apiKey;
-				const reasoningEffort = resolveReasoningEffort(
-					requestModel.reasoning === true,
-					requestOptions?.reasoning,
-					modelConfig,
-				);
-				const sampling = requestSampling(modelConfig, requestOptions);
-				const baseRequest: OpenAIRequest = {
-					model: requestModel.id,
-					messages,
-					max_completion_tokens: maxOutputTokens,
-					...(reasoningEffort === undefined ? {} : { reasoning_effort: reasoningEffort }),
-					...sampling,
-					stream: true,
-					stream_options: { include_usage: true },
-					...(tools.length > 0 ? { tools, tool_choice: requestOptions?.toolChoice ?? "auto" } : {}),
-				};
 				// `onPayload` carries pi-durable's `beforeProviderRequest` hooks (per-conversation
 				// sampling overrides), so it sees the final body and may replace it.
-				const replaced = await requestOptions?.onPayload?.(baseRequest, requestModel);
-				const request = (replaced ?? baseRequest) as OpenAIRequest;
+				const replaced = await requestOptions?.onPayload?.(prepared.body, requestModel);
+				const request = replaced ?? prepared.body;
 				const timeoutMs =
 					requestOptions?.timeoutMs ?? modelConfig?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 				watchdog = createRequestWatchdog(timeoutMs, requestOptions?.signal);
 				const activeWatchdog = watchdog;
 				logger?.debug("OpenAI-compatible chat completion requested", {
+					api,
 					providerId,
 					modelId: requestModel.id,
-					messageCount: messages.length,
-					toolCount: tools.length,
-					maxOutputTokens,
-					reasoningEffort,
+					messageCount: prepared.messageCount,
+					toolCount: prepared.toolCount,
+					maxOutputTokens: prepared.maxOutputTokens,
+					reasoningEffort: prepared.reasoningEffort,
 					timeoutMs,
 				});
-				const lastMessage = messages.findLast(
-					(message) => message.role === "user" || message.role === "tool",
-				);
 				logger?.trace("OpenAI-compatible request detail", {
 					providerId,
 					modelId: requestModel.id,
-					lastMessageRole: lastMessage?.role,
-					lastMessagePreview:
-						lastMessage === undefined ? undefined : previewText(openAIMessageText(lastMessage)),
-					tools: declaredTools.map((tool) => tool.name),
+					lastMessageRole: prepared.lastMessageRole,
+					lastMessagePreview: prepared.lastMessagePreview,
+					tools: prepared.declaredToolNames,
 				});
+				const apiKeyFromOptions = requestOptions?.apiKey ?? apiKey;
 				let response: Response;
 				try {
 					activeWatchdog.touch("response");
@@ -1268,7 +1874,7 @@ export function createOpenAICompatibleStreams(
 					// ignores the abort signal must not wedge the run after headers never arrive.
 					response = await readWithSignal(
 						() =>
-							fetchImplementation(url, {
+							fetchImplementation(prepared.url, {
 								body: JSON.stringify(request),
 								headers: {
 									accept: "text/event-stream",
@@ -1344,7 +1950,30 @@ export function createOpenAICompatibleStreams(
 				};
 				// The body may stall as well as the headers; keep the idle timer armed until it ends.
 				activeWatchdog.touch("stream");
-				if (contentType.includes("json") || response.body === null) {
+				const jsonBody = contentType.includes("json") || response.body === null;
+				if (api === "openai-responses") {
+					if (jsonBody) {
+						let payload: Record<string, unknown>;
+						try {
+							payload = (await response.json()) as Record<string, unknown>;
+						} catch (error) {
+							throw new Error(
+								`Invalid JSON from OpenAI Responses provider: ${error instanceof Error ? error.message : String(error)}`,
+								{ cause: error },
+							);
+						}
+						assistant = buildResponsesAssistantMessage(requestModel, payload, timestamp);
+						replayAssistantMessage(assistant, output);
+					} else {
+						assistant = await consumeOpenAIResponsesStream(
+							requestModel,
+							response,
+							output,
+							timestamp,
+							progress,
+						);
+					}
+				} else if (jsonBody) {
 					// Some compatible servers ignore `stream: true`; keep the full-body path so a
 					// provider that cannot stream still produces a usable answer.
 					let payload: OpenAIResponse;
@@ -1397,6 +2026,7 @@ export function createOpenAICompatibleStreams(
 					else if (block.type === "toolCall") calledTools.push(block.name);
 				}
 				logger?.debug("OpenAI-compatible chat completion completed", {
+					api,
 					providerId,
 					modelId: requestModel.id,
 					durationMs: Math.round(performance.now() - startedAt),
@@ -1472,6 +2102,9 @@ export function createOpenAICompatibleProvider(
 		name: modelConfig.name ?? modelConfig.modelId,
 		provider: providerId,
 		reasoning: modelConfig.supportsReasoning ?? false,
+		...(modelConfig.thinkingLevelMap === undefined
+			? {}
+			: { thinkingLevelMap: modelConfig.thinkingLevelMap }),
 	}));
 	return createProvider({
 		api: createOpenAICompatibleStreams(providerConfig, modelConfigs),

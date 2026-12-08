@@ -73,6 +73,7 @@ export type {
 	PluginModelQuery,
 	PluginModelReasoning,
 	PluginModelReasoningLevel,
+	PluginModelType,
 	PluginModelRegistry,
 	PluginEmbeddingRequest,
 	PluginEmbeddingResult,

@@ -157,6 +157,13 @@ export type PluginModelOutputModality = "text" | "image" | "audio" | "video";
 
 export type PluginModelReasoningLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
+/**
+ * What an upstream model is for. `chat` is the default and stays implicit so existing descriptors
+ * keep working; the other values let a provider publish non-chat endpoints (embeddings, media,
+ * classifiers) in the same catalog without pretending they can answer a conversation.
+ */
+export type PluginModelType = "chat" | "classifier" | "embedding" | "image" | "video" | "audio";
+
 export interface PluginModelReasoning {
 	readonly levels: readonly PluginModelReasoningLevel[];
 	readonly default?: PluginModelReasoningLevel;
@@ -171,6 +178,14 @@ export interface PluginModelDescriptor {
 	readonly reasoning?: PluginModelReasoning;
 	readonly contextWindow?: number;
 	readonly maxOutputTokens?: number;
+	/** Upstream wire dialect this model speaks, e.g. `openai-completions` or `openai-responses`. */
+	readonly api?: string;
+	/** Upstream model purpose; absent means `chat`. */
+	readonly modelType?: PluginModelType;
+	/** Upstream owner/vendor as reported by the provider's model list. */
+	readonly vendor?: string;
+	/** True when the upstream list marks the model as free to call. */
+	readonly free?: boolean;
 }
 
 export interface PluginModelInfo extends PluginModelDescriptor {
