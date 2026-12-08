@@ -691,6 +691,9 @@ function ProviderPanel() {
 		try {
 			const discovered = await rpc.call<DiscoveredModels>(OPENAI_COMPATIBLE_DISCOVER_RPC, {
 				baseUrl: baseUrl.trim(),
+				// Embedding models are often missing from `/models`; probe so the vector role gets a
+				// real candidate instead of falling back to the chat model.
+				probeEmbeddings: true,
 				profileId: activeProfile.id,
 				...(apiKey.trim().length === 0 ? {} : { apiKey: apiKey.trim() }),
 			});

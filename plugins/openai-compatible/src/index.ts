@@ -74,6 +74,7 @@ const discoverInputSchema = z
 	.object({
 		apiKey: z.string().min(1).optional(),
 		baseUrl: z.string().url().optional(),
+		probeEmbeddings: z.boolean().optional(),
 		profileId: z.string().trim().min(1).optional(),
 	})
 	.optional();
@@ -1050,6 +1051,9 @@ export const openAiCompatiblePlugin: TsukaimaPlugin = {
 				apiKey,
 				baseUrl,
 				logger: context.logger.child?.("discovery") ?? context.logger,
+				...(parsed?.probeEmbeddings === undefined
+					? {}
+					: { probeEmbeddings: parsed.probeEmbeddings }),
 			});
 			context.logger.debug("OpenAI-compatible model discovery completed", {
 				baseUrl,

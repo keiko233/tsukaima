@@ -1533,6 +1533,92 @@ describe("openai-compatible upstream capability inference", () => {
 			supportsImage: true,
 		});
 	});
+
+	test("probes embedding models the model list omits, including provider-prefixed ids", async () => {
+		const requested: string[] = [];
+		const fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+			const url = String(input);
+			if (url.endsWith("/models")) {
+				return Response.json({ data: [{ id: "vendor/chat-1", owned_by: "vendor" }] });
+			}
+			const body = JSON.parse(String(init?.body)) as { readonly model: string };
+			requested.push(body.model);
+			// A gateway that routes by prefix only serves `<owner>/<id>`.
+			return body.model === "vendor/gemini-embedding-001"
+				? Response.json({ data: [{ embedding: [0.1, 0.2] }] })
+				: new Response("not found", { status: 404 });
+		});
+		const result = await discoverOpenAiCompatibleModels({
+			apiKey: "test-key",
+			baseUrl: "https://models.example/v1",
+			embeddingCandidates: ["gemini-embedding-001"],
+			fetch: fetch as unknown as typeof globalThis.fetch,
+			probeEmbeddings: true,
+		});
+		const byId = new Map(result.models.map((model) => [model.id, model]));
+
+		expect(requested).toContain("gemini-embedding-001");
+		expect(requested).toContain("vendor/gemini-embedding-001");
+		expect(byId.has("gemini-embedding-001")).toBe(false);
+		const embedding = byId.get("vendor/gemini-embedding-001");
+		expect(embedding).toMatchObject({ enabled: false, modelType: "embedding" });
+		expect(modelCapabilities(embedding!)).toContain("embedding");
+		// An embedding model must never be offered as a conversation model.
+		expect(modelCapabilities(embedding!)).not.toContain("basic-chat");
+	});
+
+	test("does not probe embeddings unless asked, so one mock list stays one request", async () => {
+		const fetch = mock(async () => Response.json({ data: [{ id: "small-chat" }] }));
+		const result = await discoverOpenAiCompatibleModels({
+			apiKey: "test-key",
+			baseUrl: "https://models.example/v1",
+			fetch: fetch as unknown as typeof globalThis.fetch,
+		});
+
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(result.models.map((model) => model.id)).toEqual(["small-chat"]);
+	});
+
+	test("ignores an embeddings endpoint that answers 200 without a vector", async () => {
+		const fetch = mock(async (input: string | URL | Request) =>
+			String(input).endsWith("/models")
+				? Response.json({ data: [{ id: "vendor/chat-1", owned_by: "vendor" }] })
+				: Response.json({ error: { message: "no such model" } }),
+		);
+		const result = await discoverOpenAiCompatibleModels({
+			apiKey: "test-key",
+			baseUrl: "https://models.example/v1",
+			embeddingCandidates: ["gemini-embedding-001"],
+			fetch: fetch as unknown as typeof globalThis.fetch,
+			probeEmbeddings: true,
+		});
+
+		expect(result.models.map((model) => model.id)).toEqual(["vendor/chat-1"]);
+	});
+
+	test("honors explicit upstream generation flags over id inference", async () => {
+		const fetch = mock(async () =>
+			Response.json({
+				data: [
+					// An id that looks like an image model but the gateway says it cannot draw.
+					{ id: "vendor/dall-e-proxy", supports_image_generation: false },
+					// An id with no generation keyword that the gateway says can draw video.
+					{ id: "vendor/plain-1", supports_video_generation: true },
+				],
+			}),
+		);
+		const result = await discoverOpenAiCompatibleModels({
+			apiKey: "test-key",
+			baseUrl: "https://models.example/v1",
+			fetch: fetch as unknown as typeof globalThis.fetch,
+		});
+		const byId = new Map(result.models.map((model) => [model.id, model]));
+
+		expect(byId.get("vendor/dall-e-proxy")?.supportsImageGeneration).toBe(false);
+		expect(modelCapabilities(byId.get("vendor/dall-e-proxy")!)).not.toContain("image.generate");
+		expect(byId.get("vendor/plain-1")?.supportsVideoGeneration).toBe(true);
+		expect(modelCapabilities(byId.get("vendor/plain-1")!)).toContain("video.generate");
+	});
 });
 
 describe("strict upstream model sync", () => {
