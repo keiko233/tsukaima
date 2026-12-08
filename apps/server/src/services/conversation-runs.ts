@@ -500,7 +500,7 @@ export class ConversationRunService {
 				const failureStatus = /abort|interrupt|cancel/iu.test(snapshot.failure)
 					? "interrupted"
 					: "failed";
-				await this.settleRun({
+				await this.#settleRunInternal({
 					conversationId,
 					failureDetail: snapshot.failure,
 					rounds,
@@ -972,8 +972,14 @@ export class ConversationRunService {
 	 * Settle a segment and its run once the answer (or its suppression) is durable.
 	 */
 	async settleRun(input: SettleConversationRunInput): Promise<RunSegmentSummary | undefined> {
-		const database = this.#db();
 		await this.#drainObservations(input.conversationId);
+		return await this.#settleRunInternal(input);
+	}
+
+	async #settleRunInternal(
+		input: SettleConversationRunInput,
+	): Promise<RunSegmentSummary | undefined> {
+		const database = this.#db();
 		const latest =
 			input.runId === undefined ? await this.getLatestRun(input.conversationId) : undefined;
 		const run = input.runId === undefined ? latest : await this.getRun(input.runId);
