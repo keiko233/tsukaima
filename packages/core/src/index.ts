@@ -238,3 +238,32 @@ export {
 	type InterjectEvaluationInput,
 	type InterjectPromptInput,
 } from "./interject.ts";
+export {
+	containsUnicodeEmoji,
+	extractUnicodeEmojis,
+	resolveOutboundEmojiPolicy,
+	sanitizeOutboundEmojiParts,
+	sanitizeOutboundEmojiText,
+	type OutboundEmojiGuardOptions,
+	type OutboundEmojiPartsResult,
+} from "./emoji-guard.ts";
+export {
+	RESERVED_CODING_TOOL_NAMES,
+	SurfaceIsolationError,
+	TSUKAIMA_CHAT_HARNESS_NAME,
+	TSUKAIMA_WORKSPACE_HARNESS_NAME,
+	assertNoCodingToolsOnChatSurface,
+	filterToolsForSurface,
+	type OpenAIStreamSanitizerOptions,
+	type ResolveModelAdapterInput,
+	type ResolvedModelAdapter,
+	type TsukaimaConversationHostPort,
+	type TsukaimaMcpMediaBridge,
+	type TsukaimaModelAdapterPort,
+	type TsukaimaPersistenceBundle,
+	type TsukaimaToolRegistration,
+	type TsukaimaToolSurface,
+	type TsukaimaWorkspaceRunnerPort,
+	type TsukaimaWorkspaceTurnInput,
+	type TsukaimaWorkspaceTurnResult,
+} from "./harness/index.ts";
