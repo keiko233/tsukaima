@@ -14,6 +14,15 @@ export interface DiscoveryOptions {
 	readonly baseUrl: string;
 	readonly fetch?: typeof fetch;
 	readonly logger?: PluginLogger;
+	/**
+	 * Probe `/embeddings` for ids the model list does not publish. Gateways such as Magpie serve
+	 * embedding models that never appear in `/models`, so a list-only catalog cannot offer the
+	 * vector role at all. Opt-in because a probe is a real billed request, and an endpoint that
+	 * answers `/embeddings` for any id would otherwise add models it cannot actually serve.
+	 */
+	readonly probeEmbeddings?: boolean;
+	/** Ids to probe when `probeEmbeddings` is on; defaults to the common upstream names. */
+	readonly embeddingCandidates?: readonly string[];
 }
 
 export interface DiscoveredModels {
@@ -50,6 +59,17 @@ const CLASSIFIER_MODEL_PATTERN =
 const VISION_CAPABLE_FAMILIES =
 	/(?:gemini-(?:[34]|pro|flash)|claude-(?:opus-|sonnet-|haiku-)?(?:3|4|5)|gpt-4o|gpt-4\.1|gpt-[56](?:[.-]|$)|qwen[34]?-?(?:vl|max)|internvl|pixtral)/iu;
 const AUDIO_INPUT_PATTERN = /(?:^|[/_.-])(?:audio|omni|realtime|gpt-4o-audio|gemini-[34])/iu;
+
+/**
+ * Embedding ids worth probing on endpoints whose `/models` omits them. The probe is a real
+ * one-token request, so a miss costs one cheap call and never breaks discovery.
+ */
+export const DEFAULT_EMBEDDING_CANDIDATES = [
+	"gemini-embedding-001",
+	"text-embedding-3-small",
+	"text-embedding-3-large",
+	"text-embedding-ada-002",
+] as const;
 
 function positiveInteger(...values: readonly unknown[]): number | undefined {
 	for (const value of values) {
@@ -237,13 +257,25 @@ function inferCapabilities(
 	const supportsVideoInput = input.has("video");
 	const supportsAudio =
 		modelType === "chat" && (input.has("audio") || AUDIO_INPUT_PATTERN.test(id));
+	// An explicit upstream boolean wins over id inference: a gateway that knows the model cannot
+	// draw must not have a `dall-e`-shaped id talked into the image role.
 	const supportsImageGeneration =
-		modelType === "image" || (modelType === "chat" && IMAGE_GENERATION_PATTERN.test(id));
+		readBoolean(record.supports_image_generation) ??
+		readBoolean(record.image_generation) ??
+		(modelType === "image" || (modelType === "chat" && IMAGE_GENERATION_PATTERN.test(id)));
 	const supportsVideoGeneration =
-		modelType === "video" || (modelType === "chat" && VIDEO_GENERATION_PATTERN.test(id));
-	const supportsTts = output.has("audio") || TTS_MODEL_PATTERN.test(id);
-	const supportsTranscribe = TRANSCRIBE_MODEL_PATTERN.test(id) || modelType === "audio";
-	const supportsAudioOutput = output.has("audio");
+		readBoolean(record.supports_video_generation) ??
+		readBoolean(record.video_generation) ??
+		(modelType === "video" || (modelType === "chat" && VIDEO_GENERATION_PATTERN.test(id)));
+	const supportsTts =
+		readBoolean(record.supports_tts) ??
+		readBoolean(record.tts) ??
+		(output.has("audio") || TTS_MODEL_PATTERN.test(id));
+	const supportsTranscribe =
+		readBoolean(record.supports_transcribe) ??
+		readBoolean(record.transcribe) ??
+		(TRANSCRIBE_MODEL_PATTERN.test(id) || modelType === "audio");
+	const supportsAudioOutput = readBoolean(record.supports_audio_output) ?? output.has("audio");
 	const supportsTools =
 		modelType !== "chat"
 			? false
@@ -272,6 +304,38 @@ function inferCapabilities(
 
 function normalizeBaseUrl(baseUrl: string): string {
 	return baseUrl.trim().replace(/\/+$/u, "");
+}
+
+/**
+ * Probes `/embeddings` for one id. A 2xx answer proves the endpoint serves the model even when
+ * `/models` never listed it; anything else (404, 400, 5xx) simply means "not served here".
+ */
+async function probeEmbeddingModel(
+	fetchImplementation: typeof fetch,
+	baseUrl: string,
+	apiKey: string,
+	modelId: string,
+): Promise<boolean> {
+	try {
+		const response = await fetchImplementation(`${baseUrl}/embeddings`, {
+			body: JSON.stringify({ input: "probe", model: modelId }),
+			headers: {
+				accept: "application/json",
+				authorization: `Bearer ${apiKey}`,
+				"content-type": "application/json",
+			},
+			method: "POST",
+		});
+		if (!response.ok) return false;
+		// A gateway may answer 200 with an error envelope, so require a real vector back.
+		const payload = (await response.json().catch(() => undefined)) as
+			| { readonly data?: readonly { readonly embedding?: unknown }[] }
+			| undefined;
+		const embedding = payload?.data?.[0]?.embedding;
+		return Array.isArray(embedding) && embedding.length > 0;
+	} catch {
+		return false;
+	}
 }
 
 function parseModel(record: ModelRecord): OpenAiCompatibleModel | undefined {
@@ -377,6 +441,48 @@ export async function discoverOpenAiCompatibleModels(
 		if (model === undefined || seen.has(model.id)) continue;
 		seen.add(model.id);
 		models.push(model);
+	}
+	if (options.probeEmbeddings === true) {
+		// Gateways that route by provider prefix (Magpie) only serve `<owner>/<id>`, so every bare
+		// candidate is also tried under each owner the model list reported.
+		const owners = [
+			...new Set(
+				models
+					.map((model) => model.vendor)
+					.filter((vendor): vendor is string => vendor !== undefined && vendor.length > 0),
+			),
+		];
+		const baseCandidates = options.embeddingCandidates ?? DEFAULT_EMBEDDING_CANDIDATES;
+		const candidates = [
+			...baseCandidates,
+			...owners.flatMap((owner) => baseCandidates.map((candidate) => `${owner}/${candidate}`)),
+		];
+		const probed = await Promise.all(
+			candidates
+				.filter((candidate) => !seen.has(candidate))
+				.map(async (candidate) => {
+					const served = await probeEmbeddingModel(
+						fetchImplementation,
+						baseUrl,
+						options.apiKey,
+						candidate,
+					);
+					return served ? candidate : undefined;
+				}),
+		);
+		for (const candidate of probed) {
+			if (candidate === undefined || seen.has(candidate)) continue;
+			seen.add(candidate);
+			models.push(
+				createOpenAiCompatibleModel(candidate, {
+					enabled: false,
+					modelType: "embedding",
+					supportsReasoning: false,
+					supportsSidechat: false,
+					supportsTools: false,
+				}),
+			);
+		}
 	}
 	logger?.debug("OpenAI-compatible model discovery completed", {
 		...logBaseUrl,

@@ -369,11 +369,13 @@ export function modelCapabilities(model: OpenAiCompatibleModel): readonly string
 		capabilities.add(MODEL_CAPABILITIES.imageInput);
 	}
 	if (model.supportsVideoInput) capabilities.add(MODEL_CAPABILITIES.videoInput);
-	if (model.supportsImageGeneration || model.modelType === "image") {
+	// The explicit flag is authoritative: an id that merely looks like an image model must not
+	// advertise a role the endpoint said it cannot serve.
+	if (model.supportsImageGeneration) {
 		capabilities.add(MODEL_CAPABILITIES.imageGenerate);
 		if (model.supportsImage) capabilities.add(MODEL_CAPABILITIES.imageEdit);
 	}
-	if (model.supportsVideoGeneration || model.modelType === "video") {
+	if (model.supportsVideoGeneration) {
 		capabilities.add(MODEL_CAPABILITIES.videoGenerate);
 		if (model.supportsImage || custom.includes(MODEL_CAPABILITIES.videoImageToVideo)) {
 			capabilities.add(MODEL_CAPABILITIES.videoImageToVideo);
