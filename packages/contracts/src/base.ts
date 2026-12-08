@@ -181,6 +181,40 @@ export function messagePartsText(parts: readonly MessagePart[]): string {
 	return parts.map(messagePartText).join(" ").trim();
 }
 
+/** Media part kinds a delegation tool can analyze by canonical `media.id`. */
+export type MessagePartMediaKind = Extract<MessagePart, { type: "audio" | "image" | "video" }>;
+
+/**
+ * Model-facing text for a stored media part that the running model cannot consume directly.
+ *
+ * `messagePartText` stays the neutral transcript rendering. This helper additionally exposes the
+ * canonical `mediaId` (plus MIME type and duration when known) so a model that lacks the input
+ * modality can still hand the exact reference to a delegation tool instead of guessing. The
+ * reference is only emitted for bytes that actually live in the media store; a part that carries
+ * a remote URL or an opaque channel reference would not be resolvable by id.
+ */
+export function messagePartMediaReferenceText(part: MessagePartMediaKind): string {
+	const attributes: string[] = [];
+	if (part.mediaId !== undefined) attributes.push(`mediaId=${part.mediaId}`);
+	if (part.mimeType !== undefined && part.mimeType.length > 0)
+		attributes.push(`mime=${part.mimeType}`);
+	if (part.type !== "image" && part.durationMs !== undefined && part.durationMs > 0) {
+		attributes.push(`duration=${Math.round(part.durationMs / 1000)}s`);
+	}
+	const suffix = attributes.length === 0 ? "" : ` ${attributes.join(" ")}`;
+	return `[${part.type}${suffix}]`;
+}
+
+/**
+ * Part text for one model-visible rendering. A stored media part keeps its canonical reference so
+ * a tool can resolve it; everything else falls back to the neutral transcript text.
+ */
+export function messagePartModelText(part: MessagePart): string {
+	return part.type === "audio" || part.type === "image" || part.type === "video"
+		? messagePartMediaReferenceText(part)
+		: messagePartText(part);
+}
+
 export const healthStateSchema = z.enum(["starting", "degraded", "ready", "maintenance", "failed"]);
 
 export const healthResponseSchema = z.object({

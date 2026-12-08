@@ -1,4 +1,5 @@
 import { createOpenAICompatibleModelPort } from "@tsukaima/core";
+import { completeThroughProviderPort } from "@tsukaima/sdk";
 import type {
 	PluginContext,
 	PluginDecisionChoiceRequest,
@@ -6,6 +7,10 @@ import type {
 	PluginGeneratedImage,
 	PluginImageGenerateRequest,
 	PluginImageGenerateResult,
+	PluginModelCompleteMessage,
+	PluginModelCompleteRequest,
+	PluginModelCompleteResult,
+	PluginModelMessageContentPart,
 	PluginModelProvider,
 	PluginVideoGenerateRequest,
 	PluginVideoJobHandle,
@@ -238,6 +243,99 @@ function parseDecisionJson(text: string, optionKeys: readonly string[]): Decided
 	};
 }
 
+/**
+ * True when one message carries a native `video` or `audio` content part. Those parts are outside
+ * what the pi-ai model port can express (its user content is text plus images only), so the
+ * provider has to serialize the request itself instead of routing it through `createPort`.
+ */
+function hasNativeMediaPart(messages: readonly PluginModelCompleteMessage[]): boolean {
+	return messages.some(
+		(message) =>
+			typeof message.content !== "string" &&
+			message.content.some((part) => part.type === "video" || part.type === "audio"),
+	);
+}
+
+/** One OpenAI-compatible chat content block for a plugin content part. */
+function toWireContentBlock(part: PluginModelMessageContentPart): Record<string, unknown> {
+	if (part.type === "text") return { text: part.text, type: "text" };
+	if (part.type === "image") {
+		return { image_url: { url: `data:${part.mimeType};base64,${part.data}` }, type: "image_url" };
+	}
+	if (part.type === "video") {
+		return { type: "video_url", video_url: { url: `data:${part.mimeType};base64,${part.data}` } };
+	}
+	return {
+		input_audio: { data: part.data, format: audioFormatFor(part.mimeType) },
+		type: "input_audio",
+	};
+}
+
+/** Upstream `input_audio.format` value for an audio MIME type. */
+function audioFormatFor(mimeType: string): string {
+	const subtype = mimeType.split("/").at(-1) ?? "";
+	switch (subtype.toLowerCase()) {
+		case "mpeg":
+		case "mp3":
+			return "mp3";
+		case "wav":
+		case "x-wav":
+		case "wave":
+			return "wav";
+		case "ogg":
+		case "opus":
+			return "ogg";
+		default:
+			return subtype.toLowerCase() || "wav";
+	}
+}
+
+function toWireMessages(
+	messages: readonly PluginModelCompleteMessage[],
+): readonly Record<string, unknown>[] {
+	return messages.map((message) => ({
+		content:
+			typeof message.content === "string"
+				? message.content
+				: message.content.map(toWireContentBlock),
+		role: message.role,
+	}));
+}
+
+/**
+ * Chat completion for a request carrying native video/audio blocks. The upstream gateway decides
+ * whether it accepts the dialect; a rejection surfaces as a thrown error so the caller can fall
+ * back to keyframe extraction or transcription.
+ */
+async function requestNativeMediaCompletion(
+	baseUrl: string,
+	apiKey: string,
+	modelId: string,
+	request: PluginModelCompleteRequest,
+): Promise<string> {
+	const response = await fetch(`${baseUrl}/chat/completions`, {
+		body: JSON.stringify({
+			messages: toWireMessages(request.messages),
+			model: modelId,
+			...(request.maxTokens === undefined ? {} : { max_tokens: request.maxTokens }),
+			...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+		}),
+		headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+		method: "POST",
+		...(request.signal === undefined ? {} : { signal: request.signal }),
+	});
+	if (!response.ok) {
+		const detail = (await response.text().catch(() => "")).slice(0, 500);
+		throw new Error(
+			`Media completion failed with ${response.status}${detail.length === 0 ? "" : `: ${detail}`}`,
+		);
+	}
+	const payload = (await response.json()) as {
+		readonly choices?: readonly { readonly message?: { readonly content?: string | null } }[];
+	};
+	return payload.choices?.[0]?.message?.content ?? "";
+}
+
 function createProvider(
 	context: PluginContext,
 	profile: ReadOpenAiCompatibleProfile,
@@ -257,6 +355,38 @@ function createProvider(
 			return configured
 				? enabledModels.map((model) => toPluginModelDescriptor(model, profile))
 				: [];
+		},
+		async complete(
+			request: PluginModelCompleteRequest,
+			options: { readonly onMessage?: (message: unknown) => void } = {},
+		): Promise<PluginModelCompleteResult> {
+			// Native video/audio blocks cannot travel through the pi-ai port, so this handler only
+			// takes over for those requests. Everything else keeps the port's own streaming and
+			// usage accounting.
+			if (!hasNativeMediaPart(request.messages)) {
+				return await completeThroughProviderPort(this, request.modelId, request, options);
+			}
+			const startedAt = performance.now();
+			if (!configured) throw new Error("OpenAI-compatible provider is not configured");
+			const model =
+				enabledModels.find((candidate) => candidate.id === request.modelId) ??
+				enabledModels.find((candidate) => candidate.supportsVideoInput || candidate.supportsAudio);
+			if (model === undefined) {
+				throw new Error("No enabled media-input model is configured");
+			}
+			const text = await requestNativeMediaCompletion(
+				baseUrl.replace(/\/$/u, ""),
+				apiKey,
+				model.id,
+				request,
+			);
+			context.logger.debug("OpenAI-compatible native media completion completed", {
+				durationMs: Math.round(performance.now() - startedAt),
+				modelId: model.id,
+				providerId,
+				textChars: text.length,
+			});
+			return { modelId: model.id, providerId, text };
 		},
 		async embed(request) {
 			const startedAt = performance.now();

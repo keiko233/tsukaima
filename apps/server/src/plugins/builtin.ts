@@ -1,6 +1,7 @@
 import { acpPlugin } from "@tsukaima-plugin/acp";
 import { imageGenerationPlugin } from "@tsukaima-plugin/image-generation";
 import { mcpPlugin } from "@tsukaima-plugin/mcp";
+import { mediaUnderstandingPlugin } from "@tsukaima-plugin/media-understanding";
 import { oneBotNapCatPlugin } from "@tsukaima-plugin/onebot-napcat";
 import { openAiCompatiblePlugin } from "@tsukaima-plugin/openai-compatible";
 import { proactiveSchedulerPlugin } from "@tsukaima-plugin/proactive-scheduler";
@@ -27,4 +28,5 @@ export const builtinPlugins: readonly TsukaimaPlugin[] = [
 	skillsPlugin,
 	imageGenerationPlugin,
 	videoGenerationPlugin,
+	mediaUnderstandingPlugin,
 ];

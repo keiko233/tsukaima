@@ -814,6 +814,108 @@ describe("openai-compatible plugin", () => {
 		}
 	});
 
+	test("serializes native video and audio blocks for a media-input model", async () => {
+		const calls: { readonly body: unknown; readonly url: string }[] = [];
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+			asFetch(async (input, init) => {
+				calls.push({
+					body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+					url: String(input),
+				});
+				return Response.json({
+					choices: [{ message: { content: "a synthetic clip" } }],
+				});
+			}),
+		);
+		try {
+			const context = createPluginContext({
+				grantedPermissions: ["model.call", "settings"],
+				manifest: openAiCompatibleManifest,
+				pluginId: "openai-compatible",
+				settings: {
+					get: async () => ({
+						apiKey: "secret-key",
+						baseUrl: "https://models.example/v1",
+						models: [
+							{ enabled: true, id: "video-model", supportsVideoInput: true },
+							{ enabled: true, id: "audio-model", supportsAudio: true },
+						],
+					}),
+					onChange: () => () => {},
+				},
+			});
+			await openAiCompatiblePlugin.prepare?.(context);
+			const provider = context.models.getProvider(
+				OPENAI_COMPATIBLE_PROVIDER_ID,
+			) as PluginModelProvider;
+			if (provider.complete === undefined) throw new Error("complete handler missing");
+
+			const video = await provider.complete({
+				messages: [
+					{
+						content: [
+							{ text: "describe", type: "text" },
+							{ data: "AQID", mimeType: "video/mp4", type: "video" },
+						],
+						role: "user",
+					},
+				],
+				modelId: "video-model",
+			});
+			expect(video).toEqual({
+				modelId: "video-model",
+				providerId: "openai-compatible",
+				text: "a synthetic clip",
+			});
+			expect(calls[0]?.url).toBe("https://models.example/v1/chat/completions");
+			expect(calls[0]?.body).toMatchObject({
+				messages: [
+					{
+						content: [
+							{ text: "describe", type: "text" },
+							{ type: "video_url", video_url: { url: "data:video/mp4;base64,AQID" } },
+						],
+						role: "user",
+					},
+				],
+				model: "video-model",
+			});
+
+			await provider.complete({
+				messages: [
+					{
+						content: [{ data: "BAUG", mimeType: "audio/mpeg", type: "audio" }],
+						role: "user",
+					},
+				],
+				modelId: "audio-model",
+			});
+			expect(calls[1]?.body).toMatchObject({
+				messages: [
+					{
+						content: [{ input_audio: { data: "BAUG", format: "mp3" }, type: "input_audio" }],
+					},
+				],
+				model: "audio-model",
+			});
+
+			fetchSpy.mockImplementation(asFetch(async () => new Response("denied", { status: 415 })));
+			await expect(
+				provider.complete({
+					messages: [
+						{
+							content: [{ data: "AQID", mimeType: "video/mp4", type: "video" }],
+							role: "user",
+						},
+					],
+					modelId: "video-model",
+				}),
+			).rejects.toThrow("Media completion failed with 415");
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
 	test("generates images through the JSON generations endpoint", async () => {
 		const calls: { readonly init?: RequestInit; readonly url: string }[] = [];
 		const encoded = Buffer.from([1, 2, 3]).toString("base64");

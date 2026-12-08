@@ -228,11 +228,27 @@ describe("plugin host", () => {
 				"skills",
 				"image-generation",
 				"video-generation",
+				"media-understanding",
 				"fake-channel",
 			]);
 			expect(plugins[1]).toEqual(
 				expect.objectContaining({ apiVersion: "1", enabled: 1, kind: "builtin", runMode: "host" }),
 			);
+		}));
+
+	test("registers the media-understanding tool and turn-context RPC", async () =>
+		withApp({}, async (lifecycle) => {
+			const tools = lifecycle.pluginHost.tools();
+			const tool = tools.find((entry) => entry.name === "media-understanding.inspect");
+			expect(tool).toBeDefined();
+			expect(tool?.modelName).toBe("understand_media");
+			expect(tool?.policy?.surface).toBe("chat");
+			expect(lifecycle.pluginHost.rpcMethods()).toContain("media-understanding.turnContext");
+			const hint = await lifecycle.pluginHost.invokeRpc("media-understanding.turnContext", {
+				modelInputs: ["text"],
+				parts: [{ mediaId: "media-video", type: "video" }],
+			});
+			expect(hint).toEqual({ text: expect.stringContaining("mediaId=media-video") as string });
 		}));
 
 	test("starts cleanly when the database still holds rows for a removed plugin", async () => {

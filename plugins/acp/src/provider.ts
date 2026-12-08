@@ -814,8 +814,15 @@ function toPromptBlocks(
 		for (const part of message.content) {
 			if (part.type === "text") {
 				blocks.push({ text: `${prefix}${part.text}`, type: "text" });
-			} else {
+			} else if (part.type === "image") {
 				blocks.push({ data: part.data, mimeType: part.mimeType, type: "image" });
+			} else if (part.type === "audio") {
+				blocks.push({ data: part.data, mimeType: part.mimeType, type: "audio" });
+			} else {
+				// ACP has no native video prompt block. Relabelling video bytes as an image would send
+				// a broken payload to the agent, so fail loudly and let the caller fall back to
+				// keyframe extraction instead.
+				throw new Error("ACP cannot carry a native video content part");
 			}
 		}
 	}

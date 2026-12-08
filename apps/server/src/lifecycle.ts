@@ -64,6 +64,10 @@ import {
 	type McpOAuthHost,
 } from "@tsukaima-plugin/mcp";
 import {
+	MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING,
+	MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
+} from "@tsukaima-plugin/media-understanding";
+import {
 	ONEBOT_AUDIO_TRANSCRIBE_BINDING,
 	ONEBOT_CHANNEL_KIND,
 	ONEBOT_MENTION_NAME_BINDING,
@@ -249,6 +253,19 @@ import {
  * breakage immediately.
  */
 const INBOUND_FAILURE_LOG_INTERVAL_MS = 60_000;
+
+/**
+ * Duration carried from the channel part or, when the channel omitted it, from the stored media
+ * row. Only audio and video parts have a duration, so every other part keeps its own shape.
+ */
+function inboundDuration(
+	part: MessagePart,
+	storedDurationMs: number | null,
+): { readonly durationMs?: number } {
+	if (part.type !== "audio" && part.type !== "video") return {};
+	const durationMs = part.durationMs ?? storedDurationMs;
+	return durationMs === null || durationMs === undefined ? {} : { durationMs };
+}
 
 /**
  * Model names owned by built-in host extensions. Plugin shorthands must not shadow these, and
@@ -776,6 +793,19 @@ export class TsukaimaLifecycle {
 				);
 			},
 			mediaGenerationHints: async () => await this.renderMediaGenerationHints(),
+			activeModelInputs: async () => await this.activeChatModelInputs(),
+			mediaUnderstandingHints: async (input) => {
+				if (!(await this.pluginSettings.isEnabled("media-understanding"))) return undefined;
+				const plugin = this.pluginHost.context("media-understanding");
+				if (plugin === undefined) return undefined;
+				const raw = await this.pluginHost.invokeRpc("media-understanding.turnContext", {
+					modelInputs: input.modelInputs ?? null,
+					parts: input.parts,
+				});
+				if (typeof raw !== "object" || raw === null) return undefined;
+				const text = (raw as { readonly text?: unknown }).text;
+				return typeof text === "string" && text.trim().length > 0 ? text : undefined;
+			},
 			workspaceModelHints: async () => await this.renderWorkspaceModelHints(),
 		});
 		this.requestService = new RequestService({
@@ -1399,6 +1429,49 @@ export class TsukaimaLifecycle {
 		if (!pluginBindings.has(MEDIA_USAGE_RECORDER_BINDING)) {
 			pluginBindings.set(MEDIA_USAGE_RECORDER_BINDING, mediaUsageRecorder);
 		}
+		// Media-understanding delegation: the routing policy lets an operator pin one model for
+		// `media.understand`, and the frame extractor is the bounded ffmpeg fallback for a video
+		// read by a vision model when no native video-input model exists.
+		pluginBindings.set(MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING, () => this.routingPolicies);
+		pluginBindings.set(
+			MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
+			async (input: {
+				readonly durationMs?: number | undefined;
+				readonly maxFrames?: number | undefined;
+				readonly mimeType?: string | undefined;
+				readonly video: Uint8Array;
+			}): Promise<readonly Uint8Array[]> => {
+				const extract = createVideoFrameExtractor({
+					logger: this.runtimeLog,
+					maxFrames: input.maxFrames ?? 4,
+					resolveBytes: async () => input.video,
+					storeFrame: async (bytes) => {
+						const stored = await this.media.store({
+							bytes,
+							kind: "image",
+							metadata: { derivedFrom: "video" },
+							mimeType: "image/jpeg",
+							source: "generated",
+						});
+						return { mediaId: stored.id, sha256: stored.sha256 };
+					},
+					timeoutMs: 20_000,
+				});
+				const frames = await extract({
+					...(input.durationMs === undefined ? {} : { durationMs: input.durationMs }),
+					...(input.mimeType === undefined ? {} : { mimeType: input.mimeType }),
+				});
+				const bytes: Uint8Array[] = [];
+				for (const frame of frames) {
+					try {
+						const stored = await this.media.findById(frame.mediaId ?? "");
+						if (stored === undefined) continue;
+						bytes.push(await this.media.readBytes(stored.sha256));
+					} catch {}
+				}
+				return bytes;
+			},
+		);
 		const proactiveGateBridge: ProactiveBubbleGateBridge = {
 			decideProactiveBubble: async (input) =>
 				this.conversationGateService === undefined
@@ -2248,6 +2321,22 @@ export class TsukaimaLifecycle {
 		}
 		const matched = models.find((model) => model.id === targetModelId);
 		return matched === undefined ? undefined : { modelId: matched.id, providerId: provider.id };
+	}
+
+	/**
+	 * Input modalities the model that will run the next chat turn advertises. The
+	 * media-understanding hint only names modalities this model cannot read, so an absent catalog
+	 * entry is reported as "unknown" rather than "text only".
+	 */
+	private async activeChatModelInputs(): Promise<readonly string[] | undefined> {
+		const ref = this.conversationHost?.defaultModelRef;
+		if (ref === undefined) return undefined;
+		try {
+			const catalog = await this.pluginHost.listModels({ providerId: ref.providerId });
+			return catalog.find((entry) => entry.id === ref.modelId)?.input;
+		} catch {
+			return undefined;
+		}
 	}
 
 	private async renderMediaGenerationHints(): Promise<string | undefined> {
@@ -3632,7 +3721,15 @@ export class TsukaimaLifecycle {
 	 * sees a placeholder.
 	 */
 	private async ingestInboundMedia(part: MessagePart, channelId: string): Promise<MessagePart> {
-		if (part.type !== "file" && part.type !== "image" && part.type !== "sticker") return part;
+		if (
+			part.type !== "audio" &&
+			part.type !== "file" &&
+			part.type !== "image" &&
+			part.type !== "sticker" &&
+			part.type !== "video"
+		) {
+			return part;
+		}
 		// QQ native faces have no downloadable bytes; they stay a sticker summary, not a fetch failure.
 		if (part.channelRef?.startsWith("face:") === true) return part;
 		// Already content-addressed: the bytes are here.
@@ -3651,6 +3748,7 @@ export class TsukaimaLifecycle {
 					mimeType: part.mimeType ?? existing.mimeType,
 					sha256: existing.sha256,
 					sizeBytes: part.sizeBytes ?? existing.sizeBytes,
+					...inboundDuration(part, existing.durationMs),
 				};
 			}
 		}
@@ -3680,6 +3778,7 @@ export class TsukaimaLifecycle {
 			mimeType: stored.mimeType,
 			sha256: stored.sha256,
 			sizeBytes: stored.sizeBytes,
+			...inboundDuration(part, stored.durationMs),
 		};
 	}
 
