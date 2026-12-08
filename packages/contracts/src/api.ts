@@ -1,5 +1,13 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import {
+	aiProviderDeleteInputSchema,
+	aiProviderDeleteOutputSchema,
+	aiProviderDiscoverInputSchema,
+	aiProviderDiscoverOutputSchema,
+	aiProviderProfilePublicSchema,
+	aiProviderUpsertInputSchema,
+} from "./ai-providers.ts";
 import { healthResponseSchema, messagePartSchema } from "./base.ts";
 import { harnessSessionDescriptorSchema } from "./harness.ts";
 import {
@@ -2268,6 +2276,20 @@ export const appContract = oc.router({
 			revoke: oc.input(memoryGetInputSchema).output(memoryRowSchema).meta({ audit: true }),
 			search: oc.input(memorySearchInputSchema).output(z.array(memorySearchResultSchema)),
 			update: oc.input(memoryUpdateInputSchema).output(memoryRowSchema).meta({ audit: true }),
+		},
+		aiProviders: {
+			delete: oc
+				.input(aiProviderDeleteInputSchema)
+				.output(aiProviderDeleteOutputSchema)
+				.meta({ audit: true }),
+			discoverModels: oc
+				.input(aiProviderDiscoverInputSchema)
+				.output(aiProviderDiscoverOutputSchema),
+			list: oc.output(z.array(aiProviderProfilePublicSchema)),
+			upsert: oc
+				.input(aiProviderUpsertInputSchema)
+				.output(aiProviderProfilePublicSchema)
+				.meta({ audit: true }),
 		},
 		modelPolicies: {
 			delete: oc
