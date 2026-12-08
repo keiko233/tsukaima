@@ -256,7 +256,7 @@ function recallTool(context: PluginContext, log: PluginLogger): PluginTool {
 function saveTool(context: PluginContext, log: PluginLogger): PluginTool {
 	return {
 		description:
-			"Proactively save a durable memory: persona/character settings (scope='persona'), hot memes/slang/in-jokes (kind='glossary'), user preferences, facts, people, relationships, events, or todos.",
+			"Proactively save a durable memory: persona/character settings (scope='persona'), hot memes/slang/in-jokes (kind='glossary'), user preferences, facts, people, relationships, events, or todos. When an administrator or the WebUI user states a cross-chat behavioral preference that must hold in every conversation (for example \"以后所有群都多发表情包\", \"以后说话统一简短点\"), save it with scope='global' and kind='style' or kind='preference' so it is injected into every chat turn regardless of the current topic; use scope='conversation' for anything that only applies to this chat. Shared writes are still gated by the conversation policy (sharedMemoryWriteEnabled) and may land as pending review.",
 		execute: async (input, invocation) => {
 			const startedAt = performance.now();
 			const resolved = await resolveMemoryTool(context, log, invocation, "memory.save");
@@ -373,6 +373,8 @@ function saveTool(context: PluginContext, log: PluginLogger): PluginTool {
 				importance: { maximum: 1, minimum: 0, type: "number" },
 				kind: { type: "string" },
 				scope: {
+					description:
+						"global = applies to every conversation (use with kind='style' or 'preference' for cross-chat behavioral rules); conversation = only this chat.",
 					enum: ["global", "persona", "user", "conversation", "project", "ephemeral"],
 					type: "string",
 				},

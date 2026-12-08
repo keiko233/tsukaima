@@ -16,6 +16,16 @@ export const AGENT_NOTE_CREATED_BY = "agent-note";
 
 const MAX_ACTIVE_AGENT_NOTES = 8;
 const CHAT_ONLY_ERROR = "Chat self-tune tools are only available in chat conversations";
+/** Long default lifetime for an ongoing global directive (30 days). */
+const GLOBAL_NOTE_DEFAULT_TTL_MINUTES = 30 * 24 * 60;
+const GLOBAL_SCOPE_DENIED_ERROR =
+	'scope "global" is only available in the WebUI console or in a private chat with a verified administrator';
+
+export interface ChatSelfTuneSession {
+	readonly chatKind: string;
+	readonly isAdmin?: boolean | undefined;
+	readonly sessionId: string;
+}
 
 export interface ChatSelfTuneToolsOptions {
 	readonly audit?: (entry: AuditEntry) => Promise<void> | void;
@@ -25,7 +35,7 @@ export interface ChatSelfTuneToolsOptions {
 	readonly promptHooks: PromptHookService;
 	readonly resolveSession: (
 		durableConversationId: string,
-	) => Promise<{ readonly chatKind: string; readonly sessionId: string } | undefined>;
+	) => Promise<ChatSelfTuneSession | undefined>;
 	readonly onQuietUntilChanged?: (
 		durableConversationId: string,
 		quietUntilMs: number | null,
@@ -139,6 +149,7 @@ const adjustSchema = z.strictObject({
 	replyDelayEnabled: z.boolean().optional(),
 	replyDelayMaxMs: z.number().int().min(0).max(10_000).optional(),
 	rhythmVarietyEnabled: z.boolean().optional(),
+	scope: z.enum(["conversation", "global"]).optional(),
 	stickerOnly: z.enum(["lurk", "text-only", "ignore"]).optional(),
 	streamingLineFlushEnabled: z.boolean().optional(),
 });
@@ -148,6 +159,7 @@ const noteSchema = z.strictObject({
 	id: z.string().trim().min(1).optional(),
 	mode: z.enum(["next_turn", "ongoing"]).optional(),
 	note: z.string().optional(),
+	scope: z.enum(["conversation", "global"]).optional(),
 	tag: z
 		.string()
 		.trim()
@@ -155,7 +167,7 @@ const noteSchema = z.strictObject({
 		.max(48)
 		.regex(/^[a-z0-9][a-z0-9_-]*$/i, "tag must be a slug")
 		.optional(),
-	ttlMinutes: z.number().int().min(1).max(1_440).optional(),
+	ttlMinutes: z.number().int().min(1).max(43_200).optional(),
 });
 
 type AdjustInput = z.output<typeof adjustSchema>;
@@ -212,6 +224,18 @@ const GRANULAR_CHANGE_KEYS = [
 	"gateUndirectedGroupReply",
 	"gateAmbientGroupReply",
 ] as const;
+
+const globalDedupeKey = (tag: string): string => `agent-note:global:${tag}`;
+
+/**
+ * Fail-closed authorization for cross-chat writes. Only the authenticated WebUI console and a
+ * private chat with a verified administrator may change behavior for every conversation; a
+ * group chat (or an ordinary private peer) must never be able to widen its own reach.
+ */
+function globalScopeAllowed(session: ChatSelfTuneSession): boolean {
+	if (session.chatKind === "webui") return true;
+	return session.chatKind === "private" && session.isAdmin === true;
+}
 
 function buildPatch(
 	input: AdjustInput,
@@ -326,7 +350,7 @@ export function createChatSelfTuneToolsExtension(
 
 	const run = async (
 		conversationId: string,
-		body: (session: { readonly chatKind: string; readonly sessionId: string }) => Promise<unknown>,
+		body: (session: ChatSelfTuneSession) => Promise<unknown>,
 	): Promise<
 		| { output: { text: string; type: "text" }[] }
 		| { isError: true; output: { text: string; type: "text" }[] }
@@ -342,12 +366,26 @@ export function createChatSelfTuneToolsExtension(
 		}
 	};
 
-	const activeNotes = async (sessionId: string): Promise<PromptHook[]> => {
+	const activeConversationNotes = async (sessionId: string): Promise<PromptHook[]> => {
 		const hooks = await options.promptHooks.list({ includeFinished: false, sessionId });
 		return hooks.filter(
 			(hook) => hook.createdBy === AGENT_NOTE_CREATED_BY && hook.targetSessionId === sessionId,
 		);
 	};
+
+	/** Active agent notes that apply to every conversation (no target session). */
+	const activeGlobalNotes = async (): Promise<PromptHook[]> => {
+		const hooks = await options.promptHooks.list({ includeFinished: false });
+		return hooks.filter(
+			(hook) => hook.createdBy === AGENT_NOTE_CREATED_BY && hook.targetSessionId === null,
+		);
+	};
+
+	const activeNotes = async (
+		sessionId: string,
+		scope: "conversation" | "global" = "conversation",
+	): Promise<PromptHook[]> =>
+		scope === "global" ? await activeGlobalNotes() : await activeConversationNotes(sessionId);
 
 	const addNote = async (input: Parameters<PromptHookService["add"]>[0]): Promise<PromptHook> => {
 		try {
@@ -370,24 +408,46 @@ export function createChatSelfTuneToolsExtension(
 		async execute(_args, api) {
 			const conversationId = String(api.conversationId);
 			return await run(conversationId, async (session) => {
-				const [policy, notes] = await Promise.all([
+				const [policy, conversationNotes, globalNotes] = await Promise.all([
 					options.policy.effectivePolicy(session.sessionId),
-					activeNotes(session.sessionId),
+					activeConversationNotes(session.sessionId),
+					activeGlobalNotes(),
 				]);
-				return safeSettings(policy, notes.length, nowMs());
+				return {
+					...safeSettings(policy, conversationNotes.length, nowMs()),
+					activeGlobalContextNotes: globalNotes.length,
+					globalScopeAvailable: globalScopeAllowed(session),
+				};
 			});
 		},
 	});
 
 	const settingsAdjust = tool({
 		description:
-			"Adjust this chat's own behavior: posture preset, temporary quiet minutes, or bounded granular trigger/pacing/humanization/gate fields. Requires a non-empty reason. Cannot change access, capabilities, allowed tools, models, peer bots, or workspace delegation.",
+			'Adjust chat behavior: posture preset, temporary quiet minutes, or bounded granular trigger/pacing/humanization/gate fields. Requires a non-empty reason. Cannot change access, capabilities, allowed tools, models, peer bots, or workspace delegation. Default scope is "conversation" (this chat only). Use scope="global" when a verified administrator in a private chat, or the WebUI console, gives a cross-chat behavioral preference that must become the default for every conversation (for example "以后所有群都多发表情包" or "以后说话统一简短点"); group chats and non-administrator private users are denied that scope.',
 		name: "chat_settings_adjust",
 		parameters: z.toJSONSchema(adjustSchema),
 		async execute(args, api) {
 			const conversationId = String(api.conversationId);
 			return await run(conversationId, async (session) => {
 				const input = adjustSchema.parse(args);
+				const scope = input.scope ?? "conversation";
+				if (scope === "global" && !globalScopeAllowed(session)) {
+					await audit({
+						action: "chat.self-tune",
+						actorKind: "agent",
+						payload: {
+							chatKind: session.chatKind,
+							conversationId: session.sessionId,
+							reason: input.reason,
+							scope,
+						},
+						result: "denied",
+						targetId: session.sessionId,
+						targetKind: "session",
+					});
+					throw new Error(GLOBAL_SCOPE_DENIED_ERROR);
+				}
 				const hasChange =
 					input.posture !== undefined ||
 					input.quietMinutes !== undefined ||
@@ -396,11 +456,12 @@ export function createChatSelfTuneToolsExtension(
 				const currentNowMs = nowMs();
 				const { patch, quietUntilMs } = buildPatch(input, currentNowMs);
 				const view = await options.policy.update({
-					conversationId: session.sessionId,
+					...(scope === "global" ? {} : { conversationId: session.sessionId }),
 					policy: patch,
-					scope: "conversation",
+					scope,
 				});
-				if (input.quietMinutes !== undefined) {
+				// A global quiet deadline is not pushed into a single conversation's pacing lane.
+				if (input.quietMinutes !== undefined && scope === "conversation") {
 					try {
 						options.onQuietUntilChanged?.(conversationId, quietUntilMs ?? null);
 					} catch (error) {
@@ -417,12 +478,13 @@ export function createChatSelfTuneToolsExtension(
 						conversationId: session.sessionId,
 						patch,
 						reason: input.reason,
+						scope,
 					},
 					result: "ok",
 					targetId: session.sessionId,
 					targetKind: "session",
 				});
-				const notes = await activeNotes(session.sessionId);
+				const notes = await activeNotes(session.sessionId, scope);
 				return safeSettings(view.policy, notes.length, currentNowMs);
 			});
 		},
@@ -430,31 +492,55 @@ export function createChatSelfTuneToolsExtension(
 
 	const contextNote = tool({
 		description:
-			"Add, list, or remove durable agent context notes for this chat. `next_turn` fires once on the next turn; `ongoing` applies every turn until it expires. A tag replaces the previous note with the same tag. System and restart hooks are never visible or removable here.",
+			'Add, list, or remove durable agent context notes. Default scope is "conversation" (this chat only): `next_turn` fires once on the next turn, `ongoing` applies every turn until it expires. Use scope="global" when a verified administrator in a private chat, or the WebUI console, gives a cross-chat behavioral directive that must hold in every conversation (for example "以后所有群都多发表情包" or "以后说话统一简短点"); a global note is an ongoing rule for all chats that still respects each conversation\'s own capability/plugin toggles. Group chats and non-administrator private users are denied the global scope. A tag replaces the previous note with the same tag. System and restart hooks are never visible or removable here.',
 		name: "chat_context_note",
 		parameters: z.toJSONSchema(noteSchema),
 		async execute(args, api) {
 			const conversationId = String(api.conversationId);
 			return await run(conversationId, async (session) => {
 				const input = noteSchema.parse(args);
+				const scope = input.scope ?? "conversation";
+				if (scope === "global" && !globalScopeAllowed(session)) {
+					await audit({
+						action: "chat.context-note",
+						actorKind: "agent",
+						payload: {
+							action: input.action,
+							chatKind: session.chatKind,
+							conversationId: session.sessionId,
+							scope,
+						},
+						result: "denied",
+						targetId: session.sessionId,
+						targetKind: "session",
+					});
+					throw new Error(GLOBAL_SCOPE_DENIED_ERROR);
+				}
+				const isGlobal = scope === "global";
+				const dedupeKeyFor = (tag: string): string =>
+					isGlobal ? globalDedupeKey(tag) : `agent-note:${session.sessionId}:${tag}`;
 				if (input.action === "list") {
-					const notes = await activeNotes(session.sessionId);
+					const notes = await activeNotes(session.sessionId, scope);
 					return { count: notes.length, notes: notes.map(noteSummary) };
 				}
 				if (input.action === "remove") {
-					const notes = await activeNotes(session.sessionId);
+					const notes = await activeNotes(session.sessionId, scope);
 					let target: PromptHook | undefined;
 					if (input.id !== undefined) {
 						target = notes.find((hook) => hook.id === input.id);
 					}
 					if (target === undefined && input.tag !== undefined) {
-						const dedupeKey = `agent-note:${session.sessionId}:${input.tag}`;
+						const dedupeKey = dedupeKeyFor(input.tag);
 						target =
 							notes.find((hook) => hook.dedupeKey === dedupeKey) ??
 							notes.find((hook) => hook.metadata.tag === input.tag);
 					}
 					if (target === undefined) {
-						throw new Error("No matching agent context note in this chat");
+						throw new Error(
+							isGlobal
+								? "No matching global agent context note"
+								: "No matching agent context note in this chat",
+						);
 					}
 					const cancelled = await options.promptHooks.cancel(target.id, "agent-note-removed");
 					await audit({
@@ -464,6 +550,7 @@ export function createChatSelfTuneToolsExtension(
 							action: "remove",
 							conversationId: session.sessionId,
 							hookId: target.id,
+							scope,
 							...(input.tag === undefined ? {} : { tag: input.tag }),
 						},
 						result: "ok",
@@ -478,16 +565,19 @@ export function createChatSelfTuneToolsExtension(
 					throw new Error("note is required for add");
 				}
 				if (note.length > 600) throw new Error("note must be at most 600 characters");
-				const mode = input.mode ?? "next_turn";
+				// A global note is an ongoing cross-chat directive: `context` hooks are consumed by
+				// whichever conversation fires first, so a global rule must always be `runtime`.
+				const mode = isGlobal ? "ongoing" : (input.mode ?? "next_turn");
 				const kind = mode === "ongoing" ? "runtime" : "context";
 				const currentNowMs = nowMs();
-				const ttlMinutes = input.ttlMinutes ?? (mode === "ongoing" ? 60 : 24 * 60);
-				const dedupeKey =
-					input.tag === undefined ? undefined : `agent-note:${session.sessionId}:${input.tag}`;
+				const ttlMinutes =
+					input.ttlMinutes ??
+					(isGlobal ? GLOBAL_NOTE_DEFAULT_TTL_MINUTES : mode === "ongoing" ? 60 : 24 * 60);
+				const dedupeKey = input.tag === undefined ? undefined : dedupeKeyFor(input.tag);
 				if (input.tag !== undefined) {
 					// A cancelled hook keeps its unique dedupe key, so also clear any earlier
 					// active note that carries the same metadata tag.
-					const tagMatches = (await activeNotes(session.sessionId)).filter(
+					const tagMatches = (await activeNotes(session.sessionId, scope)).filter(
 						(hook) => hook.metadata.tag === input.tag,
 					);
 					for (const previous of tagMatches) {
@@ -497,10 +587,10 @@ export function createChatSelfTuneToolsExtension(
 				if (dedupeKey !== undefined) {
 					await options.promptHooks.cancelByDedupeKey(dedupeKey, "agent-note-replaced");
 				}
-				const notesBeforeAdd = await activeNotes(session.sessionId);
+				const notesBeforeAdd = await activeNotes(session.sessionId, scope);
 				if (notesBeforeAdd.length >= MAX_ACTIVE_AGENT_NOTES) {
 					throw new Error(
-						`At most ${MAX_ACTIVE_AGENT_NOTES} active agent context notes are allowed; remove an old note first`,
+						`At most ${MAX_ACTIVE_AGENT_NOTES} active ${isGlobal ? "global " : ""}agent context notes are allowed; remove an old note first`,
 					);
 				}
 				const hook = await addNote({
@@ -508,9 +598,13 @@ export function createChatSelfTuneToolsExtension(
 					...(dedupeKey === undefined ? {} : { dedupeKey }),
 					expiresAtMs: currentNowMs + ttlMinutes * 60_000,
 					kind,
-					metadata: input.tag === undefined ? {} : { tag: input.tag },
+					metadata: {
+						...(input.tag === undefined ? {} : { tag: input.tag }),
+						...(isGlobal ? { scope: "global" } : {}),
+					},
 					prompt: note,
-					targetSessionId: session.sessionId,
+					sourceSessionId: session.sessionId,
+					...(isGlobal ? {} : { targetSessionId: session.sessionId }),
 				});
 				await audit({
 					action: "chat.context-note",
@@ -520,6 +614,7 @@ export function createChatSelfTuneToolsExtension(
 						conversationId: session.sessionId,
 						hookId: hook.id,
 						mode,
+						scope,
 						...(input.tag === undefined ? {} : { tag: input.tag }),
 					},
 					result: "ok",

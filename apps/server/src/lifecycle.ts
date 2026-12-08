@@ -590,7 +590,7 @@ export class TsukaimaLifecycle {
 			},
 			pacing: this.conversationPacing,
 			policy: this.conversationPolicy,
-			promptContext: async (sessionId) => this.promptHooks.renderContext(sessionId),
+			promptContext: async (sessionId) => this.renderInjectedPromptHooks(sessionId),
 			liveRuns: this.liveRuns,
 			runs: () => this.conversationRuns,
 		});
@@ -1285,8 +1285,21 @@ export class TsukaimaLifecycle {
 					.where(eq(conversations.durableConversationId, durableConversationId))
 					.limit(1);
 				if (row === undefined) return undefined;
+				// Cross-chat scope is admin-gated: reuse the same fail-closed caller resolver as
+				// every other privileged tool so an ordinary group member never gains it.
+				let isAdmin: boolean | undefined;
+				try {
+					const caller = await this.resolveToolCallerContext(durableConversationId);
+					isAdmin = caller.isAdmin;
+				} catch (error) {
+					this.runtimeLog.warn("chat self-tune admin check unavailable; denying global scope", {
+						conversationId: durableConversationId,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
 				return {
 					chatKind: row.chatKind ?? row.sessionKind,
+					...(isAdmin === undefined ? {} : { isAdmin }),
 					sessionId: row.id,
 				};
 			},
@@ -1299,7 +1312,7 @@ export class TsukaimaLifecycle {
 			lock: this.executionLock,
 			logger: this.runtimeLog,
 			policy: this.conversationPolicy,
-			promptContext: (sessionId) => this.promptHooks.renderContext(sessionId),
+			promptContext: (sessionId) => this.renderInjectedPromptHooks(sessionId),
 			replyDispatcher: this.replyDispatcher,
 		});
 		const pluginBindings = new Map(options?.pluginBindings ?? []);
@@ -3386,6 +3399,27 @@ export class TsukaimaLifecycle {
 		if (sessionId === undefined) return undefined;
 		const turn = await this.schedules.scheduledTurn(sessionId, head[0]);
 		return entries?.get(head[0]) === head[1] ? turn : undefined;
+	}
+
+	/**
+	 * Prompt-hook text injected before a turn. A conversation that opted out of shared memory
+	 * (`sharedMemoryEnabled === false`) must not receive cross-chat agent directives either; an
+	 * unreadable policy fails closed and withholds them.
+	 */
+	private async renderInjectedPromptHooks(sessionId: string): Promise<string | undefined> {
+		try {
+			const policy = await this.conversationPolicy.effectivePolicy(sessionId);
+			if (policy.sharedMemoryEnabled === false) {
+				return await this.promptHooks.renderContextExcludingShared(sessionId);
+			}
+		} catch (error) {
+			this.runtimeLog.warn("prompt hook shared-memory check failed; withholding shared hooks", {
+				error: error instanceof Error ? error.message : String(error),
+				sessionId,
+			});
+			return await this.promptHooks.renderContextExcludingShared(sessionId);
+		}
+		return await this.promptHooks.renderContext(sessionId);
 	}
 
 	private async scheduleAdminPrincipal(

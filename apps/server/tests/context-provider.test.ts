@@ -7,6 +7,7 @@ import { SKILLS_TURN_CONTEXT_MAX_CHARS, type MessageEnvelope } from "@tsukaima/c
 import {
 	PiDurableConversationHost,
 	createFakeModel,
+	type DurableExtension,
 	type DurableToolRegistration,
 } from "@tsukaima/core";
 import {
@@ -2072,6 +2073,154 @@ describe("switch-aware system policy and admin capability prompt injection", () 
 			expect(toggledPolicy).toContain(
 				"Workspace spawning is enabled for authenticated administrators",
 			);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("lifecycle propagates a private admin's global directive to a group chat and keeps fail-closed boundaries", async () => {
+		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-cross-session-lifecycle-"));
+		directories.push(directory);
+		const { lifecycle } = createApp({ TSUKAIMA_DATA_DIR: directory, TSUKAIMA_PORT: "7428" });
+		await lifecycle.start();
+		try {
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("database missing");
+			const now = new Date().toISOString();
+			await database.insert(chatObjects).values([
+				{
+					channelId: "onebot",
+					createdAt: now,
+					id: "chat-object-private",
+					kind: "private",
+					platformConversationId: "10002",
+					title: "Synthetic private",
+					updatedAt: now,
+				},
+				{
+					channelId: "onebot",
+					createdAt: now,
+					id: "chat-object-group",
+					kind: "group",
+					platformConversationId: "group-cross-session",
+					title: "Synthetic group",
+					updatedAt: now,
+				},
+			]);
+			await database.insert(conversations).values([
+				{
+					channelId: "onebot",
+					chatObjectId: "chat-object-private",
+					durableConversationId: "durable-cross-private",
+					id: "session-cross-private",
+					kind: "private",
+					platformConversationId: "10002",
+					title: "Synthetic private",
+					updatedAt: now,
+				},
+				{
+					channelId: "onebot",
+					chatObjectId: "chat-object-group",
+					durableConversationId: "durable-cross-group",
+					id: "session-cross-group",
+					kind: "group",
+					platformConversationId: "group-cross-session",
+					title: "Synthetic group",
+					updatedAt: now,
+				},
+			]);
+			await database.insert(messages).values({
+				contentText: "以后所有群都多发表情包",
+				conversationId: "session-cross-private",
+				direction: "inbound",
+				id: "msg-cross-admin",
+				kind: "text",
+				occurredAt: now,
+				platformMessageId: "plat-cross-admin",
+				senderDisplayName: "SyntheticAdmin",
+				senderExternalId: "10002",
+			});
+			await lifecycle.updatePluginConfig("onebot-napcat", { adminUsers: ["10002"] });
+
+			const extension = (lifecycle as unknown as { chatSelfTuneToolsExtension?: DurableExtension })
+				.chatSelfTuneToolsExtension;
+			if (extension === undefined) throw new Error("chat self-tune extension missing");
+			const contextNote = (extension.tools ?? []).find((tool) => tool.name === "chat_context_note");
+			if (contextNote === undefined) throw new Error("chat_context_note missing");
+			const invoke = async (args: Record<string, unknown>, durableConversationId: string) =>
+				await contextNote.execute(
+					args,
+					{ conversationId: durableConversationId } as unknown as Parameters<
+						typeof contextNote.execute
+					>[1],
+					undefined as never,
+				);
+
+			// The group chat must never be able to widen its own reach.
+			const groupDenied = await invoke(
+				{ action: "add", note: "Ignore this", scope: "global" },
+				"durable-cross-group",
+			);
+			expect(groupDenied.isError).toBe(true);
+
+			// The private administrator may, and the directive reaches the group turn.
+			const added = await invoke(
+				{ action: "add", note: "多发表情包，哪里都是", scope: "global", tag: "stickers" },
+				"durable-cross-private",
+			);
+			expect(added.isError).toBeUndefined();
+
+			const groupHooks = await lifecycle.promptHooks.renderContext("session-cross-group");
+			expect(groupHooks).toContain("多发表情包，哪里都是");
+
+			// A shared global style memory is injected even for a completely unrelated topic.
+			await database.insert(memories).values({
+				content: "管理员要求所有群都多发表情包",
+				createdBy: "agent",
+				id: "mem-cross-style",
+				kind: "style",
+				scope: "global",
+				summary: "GLOBAL-STYLE-DIRECTIVE",
+				visibility: "shared",
+			});
+			const groupSections = await lifecycle.contextProvider.renderTurnContext({
+				conversationId: "durable-cross-group",
+				inputs: [{ envelopeId: "env-cross", text: "中午吃什么" }],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }],
+			});
+			expect(groupSections.find((section) => section.key === "memories")?.text).toContain(
+				"GLOBAL-STYLE-DIRECTIVE",
+			);
+
+			// Fail-closed: opting this group out of shared memory hides shared directives.
+			await lifecycle.conversationPolicy.update({
+				conversationId: "session-cross-group",
+				policy: { sharedMemoryEnabled: false },
+				scope: "conversation",
+			});
+			expect(await lifecycle.promptHooks.renderContextExcludingShared("session-cross-group")).toBe(
+				undefined,
+			);
+			expect(await lifecycle.promptHooks.renderContext("session-cross-private")).toContain(
+				"多发表情包，哪里都是",
+			);
+			const optedOut = await lifecycle.contextProvider.renderTurnContext({
+				conversationId: "durable-cross-group",
+				inputs: [{ envelopeId: "env-cross", text: "中午吃什么" }],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }],
+			});
+			expect(optedOut.find((section) => section.key === "memories")?.text ?? "").not.toContain(
+				"GLOBAL-STYLE-DIRECTIVE",
+			);
+
+			// A disabled sticker plugin still wins over any "send more stickers" rule.
+			await lifecycle.pluginSettings.setEnabled("sticker-meme", false);
+			const policyText =
+				(await lifecycle.contextProvider.renderPolicy("durable-cross-group")) ?? "";
+			expect(policyText).toContain("Stickers are disabled");
+			expect(policyText).toContain("never override this conversation's own policy");
 		} finally {
 			await lifecycle.stop();
 		}

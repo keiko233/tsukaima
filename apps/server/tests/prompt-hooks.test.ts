@@ -123,4 +123,52 @@ describe("prompt hooks", () => {
 		hooks.close();
 		database.$client.close();
 	});
+
+	test("withholds cross-chat agent notes from a conversation that opted out of shared memory", async () => {
+		const { database, hooks, sessionId } = await setup();
+		await hooks.add({
+			createdBy: "agent-note",
+			kind: "runtime",
+			prompt: "GLOBAL-AGENT-DIRECTIVE",
+			sourceSessionId: sessionId,
+		});
+		await hooks.add({
+			createdBy: "agent-note",
+			kind: "runtime",
+			prompt: "LOCAL-AGENT-NOTE",
+			targetSessionId: sessionId,
+		});
+		await hooks.add({
+			createdBy: "system",
+			kind: "runtime",
+			prompt: "GLOBAL-SYSTEM-HOOK",
+		});
+
+		const optedOut = await hooks.renderContextExcludingShared(sessionId);
+		expect(optedOut).toContain("LOCAL-AGENT-NOTE");
+		expect(optedOut).toContain("GLOBAL-SYSTEM-HOOK");
+		expect(optedOut).not.toContain("GLOBAL-AGENT-DIRECTIVE");
+
+		const full = await hooks.renderContext(sessionId);
+		expect(full).toContain("GLOBAL-AGENT-DIRECTIVE");
+		expect(full).toContain("LOCAL-AGENT-NOTE");
+
+		hooks.close();
+		database.$client.close();
+	});
+
+	test("does not consume a cross-chat context note while shared memory is opted out", async () => {
+		const { database, hooks, sessionId } = await setup();
+		await hooks.add({
+			createdBy: "agent-note",
+			kind: "context",
+			prompt: "GLOBAL-AGENT-CONTEXT",
+		});
+		expect(await hooks.renderContextExcludingShared(sessionId)).toBeUndefined();
+		// The note must still fire for conversations that did not opt out.
+		expect(await hooks.renderContext(sessionId)).toContain("GLOBAL-AGENT-CONTEXT");
+
+		hooks.close();
+		database.$client.close();
+	});
 });

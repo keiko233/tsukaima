@@ -85,6 +85,8 @@ const EXTRACTION_MESSAGE_LIMIT = 30;
 const CANDIDATE_LIMIT = 120;
 const KEYWORD_CANDIDATES_PER_TOKEN = 30;
 const MAX_QUERY_TOKENS = 24;
+/** Memory kinds that carry an always-on behavioral directive rather than a topic-bound fact. */
+export const BEHAVIORAL_DIRECTIVE_KINDS = ["style", "preference", "persona"] as const;
 /**
  * Recall blend. Lexical evidence leads, stored vectors add semantic signal, and prior
  * importance/recency only break ties: prompt rendering must not be dominated by old rows.
@@ -2073,6 +2075,40 @@ export class MemoryService {
 			query,
 			scopeFilter,
 		});
+	}
+
+	/**
+	 * Always-on behavioral directives for one conversation: active `global` (and `persona`)
+	 * style/preference/persona rows that must shape every turn regardless of the current
+	 * message. Query-ranked recall cannot find them when the turn topic is unrelated (a
+	 * "多发表情包" rule has no lexical overlap with "中午吃什么"), so they are loaded
+	 * unconditionally and bounded here.
+	 *
+	 * `scopeFilter` is the caller's already policy-gated scope predicate, so a conversation
+	 * with `sharedMemoryEnabled === false` never sees a shared row.
+	 */
+	async behavioralDirectives(
+		input: {
+			readonly limit?: number | undefined;
+			readonly scopeFilter?: SQL | undefined;
+		} = {},
+	): Promise<MemoryRow[]> {
+		const database = this.#db();
+		const now = nowIso(this.#now());
+		const conditions: (SQL | undefined)[] = [
+			eq(memories.status, "active"),
+			isNull(memories.revokedAt),
+			or(isNull(memories.expiresAt), gt(memories.expiresAt, now)),
+			inArray(memories.scope, ["global", "persona"]),
+			inArray(memories.kind, BEHAVIORAL_DIRECTIVE_KINDS),
+		];
+		if (input.scopeFilter !== undefined) conditions.push(input.scopeFilter);
+		return database
+			.select()
+			.from(memories)
+			.where(combine(conditions))
+			.orderBy(desc(memories.pinned), desc(memories.importance), desc(memories.updatedAt))
+			.limit(Math.max(1, input.limit ?? 6));
 	}
 
 	/**
