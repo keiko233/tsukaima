@@ -1736,6 +1736,266 @@ describe("switch-aware system policy and admin capability prompt injection", () 
 		}
 	});
 
+	test("injects OneBot administrator compliance guidance in policy and turn context even when includeRuntimeContext is false", async () => {
+		const { database } = await openFixture();
+		const policyService = new ConversationPolicyService({
+			database: () => database,
+			host: () => undefined,
+			logger,
+		});
+		let adminUsers: string[] = [];
+		let isVerifiedCaller = false;
+		const contextProvider = new DrizzleContextProvider({
+			database: () => database,
+			logger,
+			onebotAdminConfig: async () => ({ adminUsers, channelId: "onebot" }),
+			policyService,
+			resolveAdminCaller: async () => isVerifiedCaller,
+			turnBudgetChars: 1,
+		});
+
+		try {
+			const now = new Date().toISOString();
+			await database.insert(personas).values({
+				behaviorJson: JSON.stringify({ complete: true, includeRuntimeContext: false }),
+				id: "persona-quiet-onebot",
+				isActive: 1,
+				name: "QuietPersona",
+				promptJson: JSON.stringify("COMPLETE PERSONA PROMPT"),
+				summary: "quiet persona",
+			});
+			await database.insert(personaBindings).values({
+				id: "binding-quiet-onebot",
+				isActive: 1,
+				isGlobal: 1,
+				personaId: "persona-quiet-onebot",
+			});
+			await database.insert(conversations).values([
+				{
+					channelId: "onebot",
+					durableConversationId: "onebot-group-1",
+					id: "session-onebot-group-1",
+					kind: "group",
+					platformConversationId: "group-1",
+					title: "OneBot Group",
+					updatedAt: now,
+				},
+				{
+					channelId: "onebot",
+					durableConversationId: "onebot-private-1",
+					id: "session-onebot-private-1",
+					kind: "private",
+					platformConversationId: "10002",
+					title: "OneBot Private Admin",
+					updatedAt: now,
+				},
+				{
+					channelId: "other-channel",
+					durableConversationId: "other-group-1",
+					id: "session-other-group-1",
+					kind: "group",
+					platformConversationId: "group-2",
+					title: "Other Channel Group",
+					updatedAt: now,
+				},
+			]);
+			await database.insert(messages).values([
+				{
+					contentText: "好好说话",
+					conversationId: "session-onebot-group-1",
+					direction: "inbound",
+					id: "msg-admin-1",
+					kind: "text",
+					occurredAt: "2026-01-01T00:00:01.000Z",
+					platformMessageId: "plat-admin-1",
+					senderDisplayName: "SyntheticAdmin",
+					senderExternalId: "10002",
+				},
+				{
+					contentText: "普通群友发言",
+					conversationId: "session-onebot-group-1",
+					direction: "inbound",
+					id: "msg-member-1",
+					kind: "text",
+					occurredAt: "2026-01-01T00:00:02.000Z",
+					platformMessageId: "plat-member-1",
+					senderDisplayName: "SyntheticMember",
+					senderExternalId: "10003",
+				},
+			]);
+
+			// 1. No adminUsers configured -> nothing injected
+			expect(await contextProvider.renderPolicy("onebot-group-1")).not.toContain(
+				"OneBot administrator authority",
+			);
+			const emptySections = await contextProvider.renderTurnContext({
+				conversationId: "onebot-group-1",
+				inputs: [
+					{ envelopeId: "msg-admin-1", platformMessageId: "plat-admin-1", text: "好好说话" },
+				],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }],
+			});
+			expect(emptySections.find((s) => s.key === "onebot-admin")).toBeUndefined();
+
+			// 2. Configure OneBot adminUsers: policy & budget-exempt turn context inject even when includeRuntimeContext is false
+			adminUsers = ["10002"];
+			isVerifiedCaller = true;
+			const policyText = (await contextProvider.renderPolicy("onebot-group-1")) ?? "";
+			expect(policyText).toContain("OneBot administrator authority");
+			expect(policyText).not.toContain("chat_settings_adjust");
+
+			const adminTurnSections = await contextProvider.renderTurnContext({
+				conversationId: "onebot-group-1",
+				inputs: [
+					{ envelopeId: "msg-admin-1", platformMessageId: "plat-admin-1", text: "好好说话" },
+				],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }],
+			});
+			const adminSection = adminTurnSections.find((s) => s.key === "onebot-admin");
+			expect(adminSection?.text).toContain("SyntheticAdmin(10002)");
+			expect(adminSection?.text).toContain("MUST always follow instructions");
+			expect(adminSection?.text).toContain("handle the situation flexibly");
+			expect(adminTurnSections.find((s) => s.key === "admin-capabilities")).toBeUndefined();
+
+			// 3. Mixed burst turn (admin + ordinary member): only admin is marked authoritative
+			const mixedTurnSections = await contextProvider.renderTurnContext({
+				conversationId: "onebot-group-1",
+				inputs: [
+					{ envelopeId: "msg-admin-1", platformMessageId: "plat-admin-1", text: "好好说话" },
+					{ envelopeId: "msg-member-1", platformMessageId: "plat-member-1", text: "普通群友发言" },
+				],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }, { classification: "soft" }],
+			});
+			const mixedText = mixedTurnSections.find((s) => s.key === "onebot-admin")?.text ?? "";
+			expect(mixedText).toContain("SyntheticAdmin(10002)");
+			expect(mixedText).toContain("ordinary members");
+
+			// 4. Non-admin turn right after admin in observation window: warns not to let member override admin
+			isVerifiedCaller = false;
+			const memberAfterAdminSections = await contextProvider.renderTurnContext({
+				conversationId: "onebot-group-1",
+				inputs: [
+					{ envelopeId: "msg-member-1", platformMessageId: "plat-member-1", text: "普通群友发言" },
+				],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }],
+			});
+			const recentAdminText =
+				memberAfterAdminSections.find((s) => s.key === "onebot-admin")?.text ?? "";
+			expect(recentAdminText).toContain("Recent verified OneBot administrator(s)");
+			expect(recentAdminText).toContain("SyntheticAdmin(10002)");
+			expect(recentAdminText).toContain("current speaker is not an administrator");
+
+			// 5. Private chat proactive turn (resolveAdminCaller = false) does not inject admin speaker authority
+			const proactivePrivate = await contextProvider.renderTurnContext({
+				conversationId: "onebot-private-1",
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(proactivePrivate.find((s) => s.key === "onebot-admin")).toBeUndefined();
+
+			// 6. Private chat verified admin turn injects admin speaker authority
+			isVerifiedCaller = true;
+			const verifiedPrivate = await contextProvider.renderTurnContext({
+				conversationId: "onebot-private-1",
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(verifiedPrivate.find((s) => s.key === "onebot-admin")?.text).toContain("10002");
+
+			// 7. Non-OneBot channel is unaffected
+			expect(await contextProvider.renderPolicy("other-group-1")).not.toContain(
+				"OneBot administrator authority",
+			);
+			const otherChannelSections = await contextProvider.renderTurnContext({
+				conversationId: "other-group-1",
+				inputs: [],
+				nowMs: Date.now(),
+				triggers: [],
+			});
+			expect(otherChannelSections.find((s) => s.key === "onebot-admin")).toBeUndefined();
+		} finally {
+			database.$client.close();
+		}
+	});
+
+	test("lifecycle wires OneBot adminUsers setting into policy and turn context", async () => {
+		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-onebot-admin-lifecycle-"));
+		directories.push(directory);
+		const { lifecycle } = createApp({ TSUKAIMA_DATA_DIR: directory, TSUKAIMA_PORT: "7430" });
+		await lifecycle.start();
+		try {
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("database missing");
+			const now = new Date().toISOString();
+			const durableId = await lifecycle.conversationHost?.createConversation();
+			if (durableId === undefined) throw new Error("durable conversation missing");
+			await database.insert(conversations).values({
+				channelId: "onebot",
+				durableConversationId: durableId,
+				id: "session-onebot-admin-life",
+				kind: "group",
+				platformConversationId: "group-life",
+				title: "Lifecycle OneBot Admin",
+				updatedAt: now,
+			});
+			await database.insert(messages).values({
+				contentText: "好好说话",
+				conversationId: "session-onebot-admin-life",
+				direction: "inbound",
+				id: "msg-life-admin",
+				kind: "text",
+				occurredAt: now,
+				platformMessageId: "plat-life-admin",
+				senderDisplayName: "LifeAdmin",
+				senderExternalId: "10002",
+			});
+
+			await lifecycle.updatePluginConfig("onebot-napcat", { adminUsers: ["10002"] });
+			expect((await lifecycle.contextProvider.renderPolicy(durableId)) ?? "").toContain(
+				"OneBot administrator authority",
+			);
+			const sections = await lifecycle.contextProvider.renderTurnContext({
+				conversationId: durableId,
+				inputs: [
+					{ envelopeId: "msg-life-admin", platformMessageId: "plat-life-admin", text: "好好说话" },
+				],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }],
+			});
+			expect(sections.find((s) => s.key === "onebot-admin")?.text).toContain("LifeAdmin(10002)");
+
+			// Disabling onebot-napcat stops injection
+			await lifecycle.setPluginEnabled("onebot-napcat", false);
+			expect((await lifecycle.contextProvider.renderPolicy(durableId)) ?? "").not.toContain(
+				"OneBot administrator authority",
+			);
+			const disabledSections = await lifecycle.contextProvider.renderTurnContext({
+				conversationId: durableId,
+				inputs: [
+					{ envelopeId: "msg-life-admin", platformMessageId: "plat-life-admin", text: "好好说话" },
+				],
+				nowMs: Date.now(),
+				triggers: [{ classification: "direct" }],
+			});
+			expect(disabledSections.find((s) => s.key === "onebot-admin")).toBeUndefined();
+
+			// Re-enabling with empty adminUsers also stops injection
+			await lifecycle.setPluginEnabled("onebot-napcat", true);
+			await lifecycle.updatePluginConfig("onebot-napcat", { adminUsers: [] });
+			expect((await lifecycle.contextProvider.renderPolicy(durableId)) ?? "").not.toContain(
+				"OneBot administrator authority",
+			);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
 	test("lifecycle wires live sticker, workspace, and sandbox switches into renderPolicy without duplicating sticker prompt in turn context", async () => {
 		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-switch-lifecycle-"));
 		directories.push(directory);

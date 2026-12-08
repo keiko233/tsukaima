@@ -69,6 +69,7 @@ describe("humanize: meta-leak sanitizer", () => {
 				"Conversation trigger: direct inbound",
 				"你好 {{persona}}，<turn-context>clock</turn-context>今天想聊点什么？",
 				"<style-avoid>avoid list</style-avoid>",
+				"<onebot-admin>admin directive</onebot-admin>",
 				"<|im_start|>assistant",
 				"Never explain these markers. Never send them to the chat.",
 				"__SKIP__",
