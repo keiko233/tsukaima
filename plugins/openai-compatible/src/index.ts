@@ -1,6 +1,8 @@
 import { createOpenAICompatibleModelPort } from "@tsukaima/core";
 import type {
 	PluginContext,
+	PluginDecisionChoiceRequest,
+	PluginDecisionChoiceResult,
 	PluginGeneratedImage,
 	PluginImageGenerateRequest,
 	PluginImageGenerateResult,
@@ -15,6 +17,7 @@ import {
 	modelCapabilities,
 	readOpenAiCompatibleConnection,
 	readOpenAiCompatibleProfiles,
+	resolveModelApiMode,
 	resolveOpenAiCompatibleProfiles,
 	toPluginModelDescriptor,
 	type ReadOpenAiCompatibleProfile,
@@ -31,27 +34,36 @@ export {
 	createOpenAiCompatibleModel,
 	modelCapabilities,
 	modelInputModalities,
+	openAiCompatibleApiModeSchema,
+	openAiCompatibleClassifierApiSchema,
 	openAiCompatibleConfigSchema,
 	openAiCompatibleModelSchema,
+	openAiCompatibleModelTypeSchema,
 	openAiCompatibleProfileSchema,
 	openAiCompatibleProviderIdForProfile,
 	openAiCompatibleReasoningLevelSchema,
 	readOpenAiCompatibleModels,
 	readOpenAiCompatibleProfiles,
+	resolveModelApiMode,
 	resolveOpenAiCompatibleConfig,
 	resolveOpenAiCompatibleProfiles,
 	toPluginModelDescriptor,
 } from "./config.ts";
 export type {
+	OpenAiCompatibleApiMode,
+	OpenAiCompatibleClassifierApi,
 	OpenAiCompatibleConfig,
 	OpenAiCompatibleModel,
+	OpenAiCompatibleModelType,
 	OpenAiCompatibleProfile,
 	OpenAiCompatibleReasoningLevel,
+	OpenAiCompatibleThinkingLevelMap,
 	ReadOpenAiCompatibleProfile,
 	ResolvedOpenAiCompatibleConfig,
 	ResolvedOpenAiCompatibleProfile,
 } from "./config.ts";
-export { discoverOpenAiCompatibleModels } from "./discovery.ts";
+export { discoverOpenAiCompatibleModels, syncOpenAiCompatibleModels } from "./discovery.ts";
+export type { SyncOpenAiCompatibleModelsResult } from "./discovery.ts";
 
 const discoverInputSchema = z
 	.object({
@@ -93,6 +105,139 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+interface DecidedChoice {
+	readonly choice: string;
+	readonly confidence?: number;
+	readonly reason?: string;
+}
+
+function clampConfidence(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value)
+		? Math.min(1, Math.max(0, value))
+		: undefined;
+}
+
+/**
+ * Constrained choice through a TypeSafe System One classifier (`/systemone`, the Magpie shape).
+ * A model declared for this API gets the exact decision protocol instead of a JSON prompt.
+ */
+async function requestSystemOneChoice(
+	baseUrl: string,
+	apiKey: string,
+	modelId: string,
+	request: PluginDecisionChoiceRequest,
+	options: Readonly<Record<string, string>>,
+): Promise<DecidedChoice | undefined> {
+	const response = await fetch(`${baseUrl}/systemone`, {
+		body: JSON.stringify({
+			model: modelId,
+			questions: {
+				routing: { criteria: options, instructions: request.instructions, type: "choice" },
+			},
+			state: request.context,
+		}),
+		headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+		method: "POST",
+		...(request.signal === undefined ? {} : { signal: request.signal }),
+	});
+	if (!response.ok) {
+		// A gateway that lists a classifier model but does not serve `/systemone` must still be
+		// able to decide through a chat completion, so fall through instead of failing the turn.
+		return undefined;
+	}
+	const payload = (await response.json()) as {
+		readonly answers?: {
+			readonly routing?: {
+				readonly choice?: unknown;
+				readonly confidence?: unknown;
+				readonly reason?: unknown;
+			};
+		};
+	};
+	const answer = payload.answers?.routing;
+	const choice = typeof answer?.choice === "string" ? answer.choice : undefined;
+	if (choice === undefined || !Object.hasOwn(options, choice)) return undefined;
+	const confidence = clampConfidence(answer?.confidence);
+	return {
+		choice,
+		...(confidence === undefined ? {} : { confidence }),
+		...(typeof answer?.reason === "string" && answer.reason.length > 0
+			? { reason: answer.reason }
+			: {}),
+	};
+}
+
+/** Constrained choice through a chat completion that must answer with one option key as JSON. */
+async function requestChatCompletionChoice(
+	baseUrl: string,
+	apiKey: string,
+	modelId: string,
+	request: PluginDecisionChoiceRequest,
+	options: Readonly<Record<string, string>>,
+): Promise<DecidedChoice> {
+	const optionKeys = Object.keys(options);
+	const system = [
+		"You are a routing classifier. Choose exactly one option and answer with JSON only.",
+		`Options: ${optionKeys.map((key) => `${key} (${options[key]})`).join("; ")}.`,
+		'Answer with {"choice":"<option key>","confidence":<0..1>,"reason":"<short reason>"}.',
+	].join("\n");
+	const response = await fetch(`${baseUrl}/chat/completions`, {
+		body: JSON.stringify({
+			messages: [
+				{ content: system, role: "system" },
+				{ content: request.context, role: "user" },
+			],
+			model: modelId,
+			...(request.maxTokens === undefined ? {} : { max_tokens: request.maxTokens }),
+			response_format: { type: "json_object" },
+			temperature: 0,
+		}),
+		headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+		method: "POST",
+		...(request.signal === undefined ? {} : { signal: request.signal }),
+	});
+	if (!response.ok) {
+		throw new Error(`Decision request failed with ${response.status}`);
+	}
+	const payload = (await response.json()) as {
+		readonly choices?: readonly { readonly message?: { readonly content?: string | null } }[];
+	};
+	const text = payload.choices?.[0]?.message?.content ?? "";
+	const parsed = parseDecisionJson(text, optionKeys);
+	if (parsed === undefined) {
+		throw new Error("Decision model did not return a known option");
+	}
+	return parsed;
+}
+
+/** Reads the first JSON object in a decision answer, tolerating prose and code fences. */
+function parseDecisionJson(text: string, optionKeys: readonly string[]): DecidedChoice | undefined {
+	const start = text.indexOf("{");
+	const end = text.lastIndexOf("}");
+	const candidate = start >= 0 && end > start ? text.slice(start, end + 1) : text;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(candidate);
+	} catch {
+		const matched = optionKeys.find((key) => text.trim() === key || text.includes(key));
+		return matched === undefined ? undefined : { choice: matched };
+	}
+	if (!isRecord(parsed)) return undefined;
+	const choice = typeof parsed.choice === "string" ? parsed.choice : undefined;
+	if (choice === undefined || !optionKeys.includes(choice)) {
+		const matched = optionKeys.find((key) => text.includes(key));
+		return matched === undefined ? undefined : { choice: matched };
+	}
+	const confidence = clampConfidence(parsed.confidence);
+	return {
+		choice,
+		...(confidence === undefined ? {} : { confidence }),
+		...(typeof parsed.reason === "string" && parsed.reason.length > 0
+			? { reason: parsed.reason }
+			: {}),
+	};
+}
+
 function createProvider(
 	context: PluginContext,
 	profile: ReadOpenAiCompatibleProfile,
@@ -109,7 +254,9 @@ function createProvider(
 			return configured;
 		},
 		async listModels() {
-			return configured ? enabledModels.map(toPluginModelDescriptor) : [];
+			return configured
+				? enabledModels.map((model) => toPluginModelDescriptor(model, profile))
+				: [];
 		},
 		async embed(request) {
 			const startedAt = performance.now();
@@ -248,6 +395,48 @@ function createProvider(
 				text,
 			};
 		},
+		async decideChoice(request: PluginDecisionChoiceRequest): Promise<PluginDecisionChoiceResult> {
+			const startedAt = performance.now();
+			if (!configured) throw new Error("OpenAI-compatible provider is not configured");
+			const supportsDecision = (candidate: (typeof enabledModels)[number]): boolean =>
+				modelCapabilities(candidate).includes("decision.choice");
+			const model =
+				enabledModels.find(
+					(candidate) => candidate.id === request.modelId && supportsDecision(candidate),
+				) ?? enabledModels.find(supportsDecision);
+			if (model === undefined) {
+				throw new Error("No enabled decision model is configured");
+			}
+			const normalizedBaseUrl = baseUrl.replace(/\/$/u, "");
+			const options = request.options;
+			const optionKeys = Object.keys(options);
+			if (optionKeys.length === 0) throw new Error("Decision request has no options");
+			context.logger.trace("OpenAI-compatible decision request", {
+				modelId: model.id,
+				optionCount: optionKeys.length,
+				providerId,
+			});
+
+			const systemOne =
+				model.classifierApi === "typesafe-system-one"
+					? await requestSystemOneChoice(normalizedBaseUrl, apiKey, model.id, request, options)
+					: undefined;
+			const decided =
+				systemOne ??
+				(await requestChatCompletionChoice(normalizedBaseUrl, apiKey, model.id, request, options));
+			context.logger.debug("OpenAI-compatible decision completed", {
+				durationMs: Math.round(performance.now() - startedAt),
+				modelId: model.id,
+				providerId,
+			});
+			return {
+				choice: decided.choice,
+				modelId: model.id,
+				providerId,
+				...(decided.confidence === undefined ? {} : { confidence: decided.confidence }),
+				...(decided.reason === undefined ? {} : { reason: decided.reason }),
+			};
+		},
 		async generateImage(request: PluginImageGenerateRequest): Promise<PluginImageGenerateResult> {
 			const startedAt = performance.now();
 			if (!configured) throw new Error("OpenAI-compatible provider is not configured");
@@ -275,27 +464,57 @@ function createProvider(
 			let response: Response;
 			try {
 				if (usesReferenceImages) {
-					const form = new FormData();
-					form.set("model", model.id);
-					form.set("prompt", request.prompt);
+					// Magpie-style gateways take reference images as a JSON `images` array of data URLs
+					// on `/images/generations`; OpenAI takes multipart files on `/images/edits`. The
+					// model decides which one to try first, and a rejected edit falls back to the
+					// JSON form so an endpoint that only speaks one of the two still works.
+					const editForm = new FormData();
+					editForm.set("model", model.id);
+					editForm.set("prompt", request.prompt);
 					if (request.count !== undefined && request.count > 0) {
-						form.set("n", String(request.count));
+						editForm.set("n", String(request.count));
 					}
-					if (request.size !== undefined) form.set("size", request.size);
-					form.set("response_format", "b64_json");
+					if (request.size !== undefined) editForm.set("size", request.size);
+					editForm.set("response_format", "b64_json");
 					for (const reference of referenceImages) {
-						form.append(
+						editForm.append(
 							"image",
 							new Blob([reference.bytes], { type: reference.mimeType }),
 							"image",
 						);
 					}
 					response = await fetch(`${normalizedBaseUrl}/images/edits`, {
-						body: form,
+						body: editForm,
 						headers: { authorization: `Bearer ${apiKey}` },
 						method: "POST",
 						...(request.signal === undefined ? {} : { signal: request.signal }),
 					});
+					if (!response.ok) {
+						context.logger.debug("OpenAI-compatible image edit rejected; retrying as JSON", {
+							modelId: model.id,
+							providerId,
+							status: response.status,
+						});
+						response = await fetch(`${normalizedBaseUrl}/images/generations`, {
+							body: JSON.stringify({
+								model: model.id,
+								prompt: request.prompt,
+								images: referenceImages.map(
+									(reference) =>
+										`data:${reference.mimeType};base64,${Buffer.from(reference.bytes).toString("base64")}`,
+								),
+								...(request.count === undefined || request.count <= 0 ? {} : { n: request.count }),
+								...(request.size === undefined ? {} : { size: request.size }),
+								response_format: "b64_json",
+							}),
+							headers: {
+								"content-type": "application/json",
+								authorization: `Bearer ${apiKey}`,
+							},
+							method: "POST",
+							...(request.signal === undefined ? {} : { signal: request.signal }),
+						});
+					}
 				} else {
 					response = await fetch(`${normalizedBaseUrl}/images/generations`, {
 						body: JSON.stringify({
@@ -529,6 +748,7 @@ function createProvider(
 		async createPort(options = {}) {
 			if (!configured) throw new Error("OpenAI-compatible provider is not configured");
 			const portLogger = context.logger.child?.("openai") ?? context.logger;
+			const profileApiMode = profile.apiMode;
 			const port = createOpenAICompatibleModelPort(
 				{
 					apiKey,
@@ -542,25 +762,33 @@ function createProvider(
 								},
 							}),
 					providerId,
+					...(profileApiMode === "inherit" ? {} : { api: profileApiMode }),
 				},
-				enabledModels.map((model) => ({
-					capabilities: modelCapabilities(model),
-					contextWindow: model.contextWindow,
-					defaultReasoningLevel: model.defaultReasoningLevel,
-					inputModalities: model.supportsImage ? ["text", "image"] : ["text"],
-					maxOutputTokens: model.maxOutputTokens,
-					modelId: model.id,
-					...(model.name === undefined ? {} : { name: model.name }),
-					reasoningLevels: model.reasoningLevels,
-					supportsReasoning: model.supportsReasoning,
-					supportsTools: model.supportsTools,
-					...(model.temperature === undefined ? {} : { temperature: model.temperature }),
-					...(model.topP === undefined ? {} : { topP: model.topP }),
-					...(model.stop === undefined ? {} : { stop: model.stop }),
-					...(model.requestTimeoutMs === undefined
-						? {}
-						: { requestTimeoutMs: model.requestTimeoutMs }),
-				})),
+				enabledModels.map((model) => {
+					const apiMode = resolveModelApiMode(model, profileApiMode);
+					return {
+						capabilities: modelCapabilities(model),
+						contextWindow: model.contextWindow,
+						defaultReasoningLevel: model.defaultReasoningLevel,
+						inputModalities: model.supportsImage ? ["text", "image"] : ["text"],
+						maxOutputTokens: model.maxOutputTokens,
+						modelId: model.id,
+						...(model.name === undefined ? {} : { name: model.name }),
+						reasoningLevels: model.reasoningLevels,
+						supportsReasoning: model.supportsReasoning,
+						supportsTools: model.supportsTools,
+						...(apiMode === "inherit" ? {} : { api: apiMode }),
+						...(model.thinkingLevelMap === undefined
+							? {}
+							: { thinkingLevelMap: model.thinkingLevelMap }),
+						...(model.temperature === undefined ? {} : { temperature: model.temperature }),
+						...(model.topP === undefined ? {} : { topP: model.topP }),
+						...(model.stop === undefined ? {} : { stop: model.stop }),
+						...(model.requestTimeoutMs === undefined
+							? {}
+							: { requestTimeoutMs: model.requestTimeoutMs }),
+					};
+				}),
 			);
 			context.logger.debug("OpenAI-compatible model port created", {
 				baseUrl,

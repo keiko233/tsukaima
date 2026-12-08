@@ -6,15 +6,17 @@ import {
 	type PluginModelProvider,
 } from "@tsukaima/sdk";
 import {
+	createOpenAiCompatibleModel,
 	modelCapabilities,
 	modelInputModalities,
 	modelOutputModalities,
 	openAiCompatibleProviderIdForProfile,
+	resolveModelApiMode,
 	resolveOpenAiCompatibleConfig,
 	resolveOpenAiCompatibleProfiles,
 	toPluginModelDescriptor,
 } from "./config.ts";
-import { discoverOpenAiCompatibleModels } from "./discovery.ts";
+import { discoverOpenAiCompatibleModels, syncOpenAiCompatibleModels } from "./discovery.ts";
 import { openAiCompatiblePlugin } from "./index.ts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID, openAiCompatibleManifest } from "./manifest.ts";
 
@@ -1307,5 +1309,316 @@ describe("openai-compatible plugin", () => {
 		if (model === undefined) throw new Error("model missing");
 		expect(model.supportsSidechat).toBe(false);
 		expect(modelCapabilities(model)).not.toContain("chat.sidechat");
+	});
+});
+
+describe("openai-compatible upstream capability inference", () => {
+	test("reads Magpie-style type, api, vendor, pricing, and thinkingLevelMap metadata", async () => {
+		const fetch = mock(async () =>
+			Response.json({
+				data: [
+					{
+						api: "openai-responses",
+						contextWindow: 400_000,
+						id: "vendor/gemini-4-pro",
+						input: ["text", "image", "video"],
+						maxTokens: 65_536,
+						name: "Gemini 4 Pro",
+						owned_by: "vendor",
+						pricing: { completion: "0", prompt: "0" },
+						reasoning: true,
+						reasoning_levels: ["low", "medium", "high"],
+						thinkingLevelMap: { high: "xhigh", minimal: null },
+						type: "chat",
+					},
+					{ id: "vendor/embed-3", type: "embedding" },
+					{ id: "vendor/decision-1", type: "classifier" },
+					{ id: "vendor/tts-1", output: ["audio"], type: "audio" },
+					{ id: "vendor/kling-2", type: "video" },
+				],
+			}),
+		);
+		const result = await discoverOpenAiCompatibleModels({
+			apiKey: "test-key",
+			baseUrl: "https://models.example/v1",
+			fetch: fetch as unknown as typeof globalThis.fetch,
+		});
+		const byId = new Map(result.models.map((model) => [model.id, model]));
+
+		expect(byId.get("vendor/gemini-4-pro")).toMatchObject({
+			apiMode: "openai-responses",
+			contextWindow: 400_000,
+			free: true,
+			maxOutputTokens: 65_536,
+			modelType: "chat",
+			reasoningLevels: ["low", "medium", "high"],
+			supportsImage: true,
+			supportsReasoning: true,
+			supportsVideoInput: true,
+			thinkingLevelMap: { high: "xhigh", minimal: null },
+			vendor: "vendor",
+		});
+		expect(modelCapabilities(byId.get("vendor/embed-3")!)).toContain("embedding");
+		expect(modelCapabilities(byId.get("vendor/embed-3")!)).not.toContain("basic-chat");
+		expect(modelCapabilities(byId.get("vendor/decision-1")!)).toContain("decision.choice");
+		expect(modelCapabilities(byId.get("vendor/tts-1")!)).toContain("audio.tts");
+		expect(modelCapabilities(byId.get("vendor/kling-2")!)).toContain("video.generate");
+		expect(modelOutputModalities(byId.get("vendor/kling-2")!)).toEqual(["video"]);
+	});
+
+	test("infers capabilities for modern families without upstream metadata", async () => {
+		const fetch = mock(async () =>
+			Response.json({
+				data: [
+					{ id: "gemini-4-flash" },
+					{ id: "claude-opus-4-5" },
+					{ id: "deepseek-v4" },
+					{ id: "qwen4-max" },
+					{ id: "minimax-m4" },
+					{ id: "hunyuan-video" },
+					{ id: "whisper-large-v3" },
+					{ id: "text-embedding-3-large" },
+					{ id: "jev-latest" },
+				],
+			}),
+		);
+		const result = await discoverOpenAiCompatibleModels({
+			apiKey: "test-key",
+			baseUrl: "https://models.example/v1",
+			fetch: fetch as unknown as typeof globalThis.fetch,
+		});
+		const byId = new Map(result.models.map((model) => [model.id, model]));
+
+		expect(byId.get("gemini-4-flash")).toMatchObject({
+			supportsImage: true,
+			supportsReasoning: true,
+			supportsTools: true,
+		});
+		expect(byId.get("claude-opus-4-5")).toMatchObject({
+			supportsImage: true,
+			supportsReasoning: true,
+		});
+		expect(byId.get("deepseek-v4")?.supportsReasoning).toBe(true);
+		expect(byId.get("qwen4-max")?.supportsReasoning).toBe(true);
+		expect(byId.get("minimax-m4")?.modelType).toBe("chat");
+		expect(byId.get("hunyuan-video")?.modelType).toBe("video");
+		expect(byId.get("whisper-large-v3")?.supportsTranscribe).toBe(true);
+		expect(byId.get("text-embedding-3-large")?.modelType).toBe("embedding");
+		expect(byId.get("jev-latest")?.modelType).toBe("classifier");
+	});
+
+	test("reads OpenRouter-style architecture.modality and context_length", async () => {
+		const fetch = mock(async () =>
+			Response.json({
+				data: [
+					{
+						architecture: { modality: "text+image->text" },
+						context_length: 1_000_000,
+						id: "openrouter/omni",
+						top_provider: { max_completion_tokens: 32_000 },
+					},
+				],
+			}),
+		);
+		const result = await discoverOpenAiCompatibleModels({
+			apiKey: "test-key",
+			baseUrl: "https://models.example/v1",
+			fetch: fetch as unknown as typeof globalThis.fetch,
+		});
+		expect(result.models[0]).toMatchObject({
+			contextWindow: 1_000_000,
+			maxOutputTokens: 32_000,
+			supportsImage: true,
+		});
+	});
+});
+
+describe("strict upstream model sync", () => {
+	test("removes models the upstream list no longer returns", () => {
+		const existing = [
+			createOpenAiCompatibleModel("kept", { enabled: true }),
+			createOpenAiCompatibleModel("deleted-upstream", { enabled: true }),
+		];
+		const discovered = [
+			createOpenAiCompatibleModel("kept", { contextWindow: 400_000 }),
+			createOpenAiCompatibleModel("brand-new", {}),
+		];
+		const synced = syncOpenAiCompatibleModels(existing, discovered);
+
+		expect(synced.models.map((model) => model.id)).toEqual(["kept", "brand-new"]);
+		expect(synced).toMatchObject({ addedCount: 1, removedCount: 1, updatedCount: 1 });
+	});
+
+	test("preserves user runtime edits while refreshing upstream metadata", () => {
+		const existing = [
+			createOpenAiCompatibleModel("kept", {
+				capabilities: ["coding"],
+				enabled: true,
+				requestTimeoutMs: 30_000,
+				stop: ["END"],
+				temperature: 0.2,
+				topP: 0.9,
+			}),
+		];
+		const discovered = [
+			createOpenAiCompatibleModel("kept", {
+				contextWindow: 1_000_000,
+				maxOutputTokens: 65_536,
+				name: "Renamed Upstream",
+				supportsImage: true,
+				supportsReasoning: true,
+				vendor: "vendor",
+			}),
+		];
+		const synced = syncOpenAiCompatibleModels(existing, discovered);
+
+		expect(synced.models[0]).toMatchObject({
+			capabilities: ["coding"],
+			contextWindow: 1_000_000,
+			enabled: true,
+			maxOutputTokens: 65_536,
+			name: "Renamed Upstream",
+			requestTimeoutMs: 30_000,
+			stop: ["END"],
+			supportsImage: true,
+			supportsReasoning: true,
+			temperature: 0.2,
+			topP: 0.9,
+			vendor: "vendor",
+		});
+	});
+
+	test("counts an upstream change but leaves an already-matching model alone", () => {
+		const models = [
+			createOpenAiCompatibleModel("changed", { enabled: true }),
+			createOpenAiCompatibleModel("same", { contextWindow: 400_000, enabled: true }),
+		];
+		const synced = syncOpenAiCompatibleModels(models, [
+			createOpenAiCompatibleModel("changed", { contextWindow: 400_000 }),
+			createOpenAiCompatibleModel("same", { contextWindow: 400_000 }),
+		]);
+		expect(synced).toMatchObject({ addedCount: 0, removedCount: 0, updatedCount: 1 });
+		expect(synced.models[0]).toMatchObject({ contextWindow: 400_000, enabled: true });
+		expect(synced.models[1]).toMatchObject({ contextWindow: 400_000, enabled: true });
+	});
+});
+
+describe("openai-compatible decision models", () => {
+	test("uses the System One endpoint for classifier models", async () => {
+		const fetch = mock(async () =>
+			Response.json({
+				answers: {
+					routing: { choice: "b", confidence: 0.8, type: "choice" },
+				},
+			}),
+		);
+		const context = createPluginContext({
+			grantedPermissions: ["model.call", "settings"],
+			manifest: openAiCompatibleManifest,
+			pluginId: "openai-compatible",
+			settings: {
+				get: async () => ({
+					apiKey: "test-key",
+					baseUrl: "https://models.example/v1",
+					models: [
+						{
+							classifierApi: "typesafe-system-one",
+							enabled: true,
+							id: "decision-1",
+							modelType: "classifier",
+						},
+					],
+				}),
+				onChange: () => () => {},
+			},
+		});
+		await openAiCompatiblePlugin.prepare?.(context);
+		const provider = context.models.getProvider(
+			OPENAI_COMPATIBLE_PROVIDER_ID,
+		) as PluginModelProvider;
+		const globalFetch = globalThis.fetch;
+		globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
+		try {
+			const result = await provider.decideChoice!({
+				context: "pick one",
+				instructions: "route",
+				options: { a: "first", b: "second" },
+			});
+			expect(result).toMatchObject({ choice: "b", confidence: 0.8, modelId: "decision-1" });
+			expect(fetch).toHaveBeenCalledWith(
+				"https://models.example/v1/systemone",
+				expect.objectContaining({ method: "POST" }),
+			);
+		} finally {
+			globalThis.fetch = globalFetch;
+		}
+	});
+
+	test("falls back to a chat completion when the System One endpoint is unavailable", async () => {
+		const fetch = mock()
+			.mockImplementationOnce(async () => new Response("not found", { status: 404 }))
+			.mockImplementationOnce(async () =>
+				Response.json({
+					choices: [
+						{
+							message: {
+								content: '{"choice":"a","confidence":0.6,"reason":"clear"}',
+							},
+						},
+					],
+				}),
+			);
+		const context = createPluginContext({
+			grantedPermissions: ["model.call", "settings"],
+			manifest: openAiCompatibleManifest,
+			pluginId: "openai-compatible",
+			settings: {
+				get: async () => ({
+					apiKey: "test-key",
+					baseUrl: "https://models.example/v1",
+					models: [
+						{
+							classifierApi: "typesafe-system-one",
+							enabled: true,
+							id: "decision-1",
+							modelType: "classifier",
+						},
+					],
+				}),
+				onChange: () => () => {},
+			},
+		});
+		await openAiCompatiblePlugin.prepare?.(context);
+		const provider = context.models.getProvider(
+			OPENAI_COMPATIBLE_PROVIDER_ID,
+		) as PluginModelProvider;
+		const globalFetch = globalThis.fetch;
+		globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
+		try {
+			const result = await provider.decideChoice!({
+				context: "pick one",
+				instructions: "route",
+				options: { a: "first", b: "second" },
+			});
+			expect(result).toMatchObject({
+				choice: "a",
+				confidence: 0.6,
+				reason: "clear",
+				modelId: "decision-1",
+			});
+			expect(fetch).toHaveBeenCalledTimes(2);
+		} finally {
+			globalThis.fetch = globalFetch;
+		}
+	});
+
+	test("resolves the effective wire dialect per model", () => {
+		const inherit = createOpenAiCompatibleModel("a", {});
+		const override = createOpenAiCompatibleModel("b", { apiMode: "openai-responses" });
+		expect(resolveModelApiMode(inherit, "openai-completions")).toBe("openai-completions");
+		expect(resolveModelApiMode(override, "openai-completions")).toBe("openai-responses");
+		expect(resolveModelApiMode(inherit, undefined)).toBe("inherit");
+		expect(toPluginModelDescriptor(override).api).toBe("openai-responses");
+		expect(toPluginModelDescriptor(inherit).api).toBeUndefined();
 	});
 });

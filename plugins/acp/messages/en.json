@@ -144,5 +144,6 @@
 	"auth_login_success": "Signed in to {name}",
 	"auth_login_failed": "Could not sign in to {name}",
 	"auth_login_expired": "Sign-in for {name} timed out. Please try again.",
-	"auth_login_cancelled": "Sign-in cancelled"
+	"auth_login_cancelled": "Sign-in cancelled",
+	"probe_models_synced": "{added} added · {removed} removed · {updated} updated"
 }

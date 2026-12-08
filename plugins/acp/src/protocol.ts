@@ -252,12 +252,30 @@ export interface AcpModelInfo {
 	readonly id: string;
 	readonly name?: string;
 	readonly description?: string;
+	/** Context window the agent advertises for this model, when it reports one. */
+	readonly contextWindow?: number;
+	/** Output token ceiling the agent advertises for this model, when it reports one. */
+	readonly maxOutputTokens?: number;
+	/** Capability tags the agent advertises verbatim, e.g. `vision`, `reasoning`, `tools`. */
+	readonly capabilities?: readonly string[];
+	/** Input modalities the agent accepts for this model. */
+	readonly inputModalities?: readonly string[];
+	/** Reasoning/thinking effort choices the agent offers for this model. */
+	readonly reasoningLevels?: readonly string[];
+	/** The agent's own selected reasoning effort, when it reports one. */
+	readonly defaultReasoningLevel?: string;
 }
 
 export interface AcpLegacyModel {
 	readonly modelId: string;
 	readonly name?: string;
 	readonly description?: string;
+	readonly contextWindow?: number;
+	readonly maxOutputTokens?: number;
+	readonly capabilities?: readonly string[];
+	readonly inputModalities?: readonly string[];
+	readonly reasoningLevels?: readonly string[];
+	readonly defaultReasoningLevel?: string;
 }
 
 export interface AcpLegacyModels {
@@ -1235,15 +1253,22 @@ function normalizeAvailableModels(
 ): readonly AcpModelInfo[] {
 	const models: AcpModelInfo[] = [];
 	const seen = new Set<string>();
-	const push = (model: AcpModelInfo | undefined): void => {
-		if (model === undefined || seen.has(model.id)) return;
-		seen.add(model.id);
-		models.push(model);
+	// A model that appears both as a config-option choice and as an `availableModels` entry must
+	// keep the richer entry: the choice carries no limits or capabilities.
+	const replace = (model: AcpModelInfo | undefined): void => {
+		if (model === undefined) return;
+		const index = models.findIndex((existing) => existing.id === model.id);
+		if (index < 0) {
+			seen.add(model.id);
+			models.push(model);
+			return;
+		}
+		models[index] = { ...models[index], ...model };
 	};
 
 	const modelOption = findModelConfigOption(configOptions);
 	for (const choice of modelOption?.options ?? []) {
-		push({
+		replace({
 			id: choice.value,
 			name: choice.name,
 			...(choice.description === undefined ? {} : { description: choice.description }),
@@ -1253,15 +1278,30 @@ function normalizeAvailableModels(
 	const legacy = isRecord(raw.models) ? raw.models : undefined;
 	const legacyModels = legacy?.availableModels;
 	if (Array.isArray(legacyModels)) {
-		for (const entry of legacyModels) push(parseModelInfo(entry));
+		for (const entry of legacyModels) replace(parseModelInfo(entry));
 	}
 	if (Array.isArray(raw.availableModels)) {
-		for (const entry of raw.availableModels) push(parseModelInfo(entry));
+		for (const entry of raw.availableModels) replace(parseModelInfo(entry));
 	}
 
 	return models;
 }
 
+function readPositiveNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function readStringList(value: unknown): readonly string[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const entries = value.filter((entry): entry is string => typeof entry === "string");
+	return entries.length === 0 ? undefined : entries;
+}
+
+/**
+ * Reads one model entry. ACP agents are free to advertise extra metadata (limits, capabilities,
+ * modalities, reasoning levels); dropping it here would leave a probed model with nothing but a
+ * name, so every field the agent sends is preserved.
+ */
 function parseModelInfo(value: unknown): AcpModelInfo | undefined {
 	if (typeof value === "string" && value.length > 0) return { id: value };
 	if (!isRecord(value)) return undefined;
@@ -1269,10 +1309,31 @@ function parseModelInfo(value: unknown): AcpModelInfo | undefined {
 	if (id === undefined || id.length === 0) return undefined;
 	const name = readString(value.name);
 	const description = readString(value.description);
+	const contextWindow =
+		readPositiveNumber(value.contextWindow) ??
+		readPositiveNumber(value.context_window) ??
+		readPositiveNumber(value.contextLength);
+	const maxOutputTokens =
+		readPositiveNumber(value.maxOutputTokens) ??
+		readPositiveNumber(value.max_output_tokens) ??
+		readPositiveNumber(value.maxTokens);
+	const capabilities = readStringList(value.capabilities);
+	const inputModalities =
+		readStringList(value.inputModalities) ?? readStringList(value.input_modalities);
+	const reasoningLevels =
+		readStringList(value.reasoningLevels) ?? readStringList(value.reasoning_levels);
+	const defaultReasoningLevel =
+		readString(value.defaultReasoningLevel) ?? readString(value.default_reasoning_level);
 	return {
 		id,
 		...(name === undefined ? {} : { name }),
 		...(description === undefined ? {} : { description }),
+		...(contextWindow === undefined ? {} : { contextWindow }),
+		...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+		...(capabilities === undefined ? {} : { capabilities }),
+		...(inputModalities === undefined ? {} : { inputModalities }),
+		...(reasoningLevels === undefined ? {} : { reasoningLevels }),
+		...(defaultReasoningLevel === undefined ? {} : { defaultReasoningLevel }),
 	};
 }
 

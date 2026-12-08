@@ -5,8 +5,10 @@ import {
 	acpProviderIdForProfile,
 	createAcpModel,
 	createPresetProfile,
+	inferAcpModelDefaults,
 	readAcpProfiles,
 	resolveAcpProfiles,
+	syncAcpModels,
 	toAcpPluginModelDescriptor,
 } from "./config.ts";
 import { acpManifest } from "./manifest.ts";
@@ -103,5 +105,141 @@ describe("acp config and presets", () => {
 		expect(mediaOnlyDescriptor.capabilities).not.toContain(MODEL_CAPABILITIES.basicChat);
 		expect(mediaOnlyDescriptor.capabilities).not.toContain(MODEL_CAPABILITIES.toolUse);
 		expect(mediaOnlyDescriptor.output).toEqual(["text", "image", "video"]);
+	});
+});
+
+describe("acp model capability inference", () => {
+	test("never leaves a probed model with only supportsTools", () => {
+		const model = inferAcpModelDefaults({ id: "gemini-4-hydrogen-high" }, {}, "antigravity");
+		expect(model).toMatchObject({
+			supportsImage: true,
+			supportsImageGeneration: true,
+			supportsReasoning: true,
+			supportsTools: true,
+			supportsVideoGeneration: true,
+		});
+		expect(model.reasoningLevels.length).toBeGreaterThan(0);
+	});
+
+	test("reads prompt capabilities and input modalities from the probe", () => {
+		const model = inferAcpModelDefaults(
+			{
+				contextWindow: 400_000,
+				id: "agent/model-a",
+				inputModalities: ["text", "image", "audio", "video"],
+				maxOutputTokens: 65_536,
+			},
+			{ promptCapabilities: { audio: true, image: true, video: true } },
+		);
+		expect(model).toMatchObject({
+			contextWindow: 400_000,
+			maxOutputTokens: 65_536,
+			supportsAudio: true,
+			supportsImage: true,
+			supportsVideoInput: true,
+		});
+		expect(acpModelCapabilities(model)).toContain(MODEL_CAPABILITIES.videoInput);
+	});
+
+	test("reads reasoning levels and the default effort from config options", () => {
+		const model = inferAcpModelDefaults(
+			{ id: "agent/model-b" },
+			{
+				configOptions: [
+					{
+						currentValue: "high",
+						id: "reasoning_effort",
+						name: "Reasoning effort",
+						options: [
+							{ name: "Low", value: "low" },
+							{ name: "Medium", value: "medium" },
+							{ name: "High", value: "high" },
+						],
+					},
+				],
+			},
+		);
+		expect(model).toMatchObject({
+			defaultReasoningLevel: "high",
+			reasoningLevels: ["low", "medium", "high"],
+			supportsReasoning: true,
+		});
+	});
+
+	test("falls back to id and description heuristics", () => {
+		expect(inferAcpModelDefaults({ id: "claude-opus-4-5" })).toMatchObject({
+			supportsImage: true,
+			supportsReasoning: true,
+		});
+		expect(
+			inferAcpModelDefaults({ description: "A vision-capable assistant", id: "agent/unnamed" }),
+		).toMatchObject({ supportsImage: true });
+		expect(inferAcpModelDefaults({ id: "gpt-5.4" })).toMatchObject({ supportsReasoning: true });
+	});
+
+	test("carries upstream capability tags verbatim", () => {
+		const model = inferAcpModelDefaults({
+			capabilities: ["image.generate", "tools", "vision"],
+			id: "agent/model-c",
+		});
+		expect(model.capabilities).toEqual(["image.generate", "tools", "vision"]);
+		expect(model).toMatchObject({
+			supportsImage: true,
+			supportsImageGeneration: true,
+			supportsTools: true,
+		});
+	});
+});
+
+describe("strict ACP model sync", () => {
+	test("removes models the agent no longer returns", () => {
+		const existing = [
+			createAcpModel("kept", { enabled: true }),
+			createAcpModel("gone", { enabled: true }),
+		];
+		const synced = syncAcpModels(existing, {
+			models: [{ id: "kept" }, { id: "brand-new" }],
+		});
+		expect(synced.models.map((model) => model.id)).toEqual(["kept", "brand-new"]);
+		expect(synced).toMatchObject({ addedCount: 1, removedCount: 1 });
+		expect(synced.models[0]?.enabled).toBe(true);
+		expect(synced.models[1]?.enabled).toBe(true);
+	});
+
+	test("keeps user overrides while refreshing upstream capabilities", () => {
+		const existing = [
+			createAcpModel("kept", {
+				capabilities: ["coding"],
+				enabled: false,
+				supportsSidechat: true,
+				supportsTools: false,
+			}),
+		];
+		const synced = syncAcpModels(
+			existing,
+			{
+				models: [
+					{
+						contextWindow: 1_000_000,
+						id: "kept",
+						inputModalities: ["text", "image"],
+						maxOutputTokens: 65_536,
+						name: "Renamed",
+					},
+				],
+			},
+			undefined,
+			{ promptCapabilities: { image: true } },
+		);
+		expect(synced.models[0]).toMatchObject({
+			capabilities: ["coding"],
+			contextWindow: 1_000_000,
+			enabled: false,
+			maxOutputTokens: 65_536,
+			name: "Renamed",
+			supportsImage: true,
+			supportsSidechat: true,
+			supportsTools: true,
+		});
 	});
 });

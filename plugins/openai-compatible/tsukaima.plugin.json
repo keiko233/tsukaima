@@ -4,50 +4,82 @@
 	"apiVersion": "1",
 	"kind": "builtin",
 	"permissions": ["ui.panel", "model.call", "settings"],
+	"tools": [],
+	"hooks": [],
 	"configSchema": {
-		"type": "object",
 		"properties": {
-			"baseUrl": {
-				"type": "string"
-			},
 			"apiKey": {
 				"type": "string"
 			},
+			"apiMode": {
+				"type": "string"
+			},
+			"baseUrl": {
+				"type": "string"
+			},
 			"modelId": {
-				"type": "string",
-				"description": "Legacy single-model configuration; migrated when models are saved."
+				"description": "Legacy single-model configuration; migrated when models are saved.",
+				"type": "string"
 			},
 			"models": {
-				"type": "array",
 				"items": {
-					"type": "object",
 					"properties": {
-						"id": {
+						"apiMode": {
 							"type": "string"
 						},
-						"name": {
+						"capabilities": {
+							"items": {
+								"type": "string"
+							},
+							"type": "array"
+						},
+						"classifierApi": {
+							"type": "string"
+						},
+						"contextWindow": {
+							"type": "integer"
+						},
+						"defaultReasoningLevel": {
 							"type": "string"
 						},
 						"enabled": {
 							"type": "boolean"
 						},
-						"supportsTools": {
+						"free": {
 							"type": "boolean"
 						},
-						"supportsVideoGeneration": {
-							"type": "boolean"
+						"id": {
+							"type": "string"
 						},
-						"supportsReasoning": {
-							"type": "boolean"
+						"maxOutputTokens": {
+							"type": "integer"
+						},
+						"modelType": {
+							"type": "string"
+						},
+						"name": {
+							"type": "string"
 						},
 						"reasoningLevels": {
-							"type": "array",
 							"items": {
 								"type": "string"
-							}
+							},
+							"type": "array"
 						},
-						"defaultReasoningLevel": {
-							"type": "string"
+						"requestTimeoutMs": {
+							"type": "integer"
+						},
+						"stop": {
+							"items": {
+								"type": "string"
+							},
+							"type": "array"
+						},
+						"supportsAudio": {
+							"type": "boolean"
+						},
+						"supportsAudioOutput": {
+							"type": "boolean"
 						},
 						"supportsImage": {
 							"type": "boolean"
@@ -55,75 +87,118 @@
 						"supportsImageGeneration": {
 							"type": "boolean"
 						},
-						"supportsAudio": {
+						"supportsReasoning": {
 							"type": "boolean"
 						},
 						"supportsSidechat": {
 							"type": "boolean"
 						},
-						"capabilities": {
-							"type": "array",
-							"items": {
-								"type": "string"
-							}
+						"supportsTools": {
+							"type": "boolean"
 						},
-						"contextWindow": {
-							"type": "integer"
+						"supportsTranscribe": {
+							"type": "boolean"
 						},
-						"maxOutputTokens": {
-							"type": "integer"
+						"supportsTts": {
+							"type": "boolean"
+						},
+						"supportsVideoGeneration": {
+							"type": "boolean"
+						},
+						"supportsVideoInput": {
+							"type": "boolean"
+						},
+						"temperature": {
+							"type": "number"
+						},
+						"thinkingLevelMap": {
+							"type": "object"
+						},
+						"topP": {
+							"type": "number"
+						},
+						"vendor": {
+							"type": "string"
 						}
-					}
-				}
+					},
+					"type": "object"
+				},
+				"type": "array"
 			},
 			"profiles": {
-				"type": "array",
 				"items": {
-					"type": "object",
 					"properties": {
-						"id": {
+						"apiMode": {
 							"type": "string"
 						},
-						"name": {
+						"baseUrl": {
 							"type": "string"
 						},
 						"enabled": {
 							"type": "boolean"
 						},
-						"baseUrl": {
+						"id": {
 							"type": "string"
 						},
 						"models": {
-							"type": "array",
 							"items": {
-								"type": "object",
 								"properties": {
-									"id": {
+									"apiMode": {
 										"type": "string"
 									},
-									"name": {
+									"capabilities": {
+										"items": {
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"classifierApi": {
+										"type": "string"
+									},
+									"contextWindow": {
+										"type": "integer"
+									},
+									"defaultReasoningLevel": {
 										"type": "string"
 									},
 									"enabled": {
 										"type": "boolean"
 									},
-									"supportsTools": {
+									"free": {
 										"type": "boolean"
 									},
-									"supportsVideoGeneration": {
-										"type": "boolean"
+									"id": {
+										"type": "string"
 									},
-									"supportsReasoning": {
-										"type": "boolean"
+									"maxOutputTokens": {
+										"type": "integer"
+									},
+									"modelType": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
 									},
 									"reasoningLevels": {
-										"type": "array",
 										"items": {
 											"type": "string"
-										}
+										},
+										"type": "array"
 									},
-									"defaultReasoningLevel": {
-										"type": "string"
+									"requestTimeoutMs": {
+										"type": "integer"
+									},
+									"stop": {
+										"items": {
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"supportsAudio": {
+										"type": "boolean"
+									},
+									"supportsAudioOutput": {
+										"type": "boolean"
 									},
 									"supportsImage": {
 										"type": "boolean"
@@ -131,41 +206,64 @@
 									"supportsImageGeneration": {
 										"type": "boolean"
 									},
-									"supportsAudio": {
+									"supportsReasoning": {
 										"type": "boolean"
 									},
 									"supportsSidechat": {
 										"type": "boolean"
 									},
-									"capabilities": {
-										"type": "array",
-										"items": {
-											"type": "string"
-										}
+									"supportsTools": {
+										"type": "boolean"
 									},
-									"contextWindow": {
-										"type": "integer"
+									"supportsTranscribe": {
+										"type": "boolean"
 									},
-									"maxOutputTokens": {
-										"type": "integer"
+									"supportsTts": {
+										"type": "boolean"
+									},
+									"supportsVideoGeneration": {
+										"type": "boolean"
+									},
+									"supportsVideoInput": {
+										"type": "boolean"
+									},
+									"temperature": {
+										"type": "number"
+									},
+									"thinkingLevelMap": {
+										"type": "object"
+									},
+									"topP": {
+										"type": "number"
+									},
+									"vendor": {
+										"type": "string"
 									}
-								}
-							}
+								},
+								"type": "object"
+							},
+							"type": "array"
+						},
+						"name": {
+							"type": "string"
 						}
-					}
-				}
+					},
+					"type": "object"
+				},
+				"type": "array"
 			},
 			"profileApiKeys": {
-				"type": "object",
 				"additionalProperties": {
 					"type": "string"
-				}
+				},
+				"type": "object"
 			}
-		}
+		},
+		"type": "object"
 	},
 	"configEnv": {
-		"baseUrl": "TSUKAIMA_OPENAI_BASE_URL",
 		"apiKey": "TSUKAIMA_OPENAI_API_KEY",
+		"baseUrl": "TSUKAIMA_OPENAI_BASE_URL",
 		"modelId": "TSUKAIMA_OPENAI_MODEL_ID"
 	},
 	"secretKeys": ["apiKey", "profileApiKeys"],

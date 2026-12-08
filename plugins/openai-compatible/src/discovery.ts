@@ -1,8 +1,11 @@
 import type { PluginLogger } from "@tsukaima/sdk";
 import {
 	createOpenAiCompatibleModel,
+	openAiCompatibleApiModeSchema,
+	openAiCompatibleModelTypeSchema,
 	openAiCompatibleReasoningLevelSchema,
 	type OpenAiCompatibleModel,
+	type OpenAiCompatibleModelType,
 	type OpenAiCompatibleReasoningLevel,
 } from "./config.ts";
 
@@ -17,34 +20,13 @@ export interface DiscoveredModels {
 	readonly models: readonly OpenAiCompatibleModel[];
 }
 
+/**
+ * One upstream `/models` entry. The shape is intentionally wide: OpenAI, OpenRouter, and
+ * Magpie-style gateways all describe the same model with different field names, and a new field
+ * must never be a parse error.
+ */
 interface ModelRecord {
-	readonly architecture?: {
-		readonly input_modalities?: readonly string[];
-		readonly modality?: string;
-	};
-	readonly context_length?: number;
-	readonly context_window?: number;
-	readonly created?: number;
-	readonly display_name?: string;
-	readonly id?: string;
-	readonly input_modalities?: readonly string[];
-	readonly max_completion_tokens?: number;
-	readonly max_context_tokens?: number;
-	readonly max_output_tokens?: number;
-	readonly modalities?: {
-		readonly input?: readonly string[];
-	};
-	readonly name?: string;
-	readonly owned_by?: string;
-	readonly reasoning?: boolean;
-	readonly reasoning_levels?: readonly string[];
-	readonly supported_parameters?: readonly string[];
-	readonly supported_reasoning_levels?: readonly string[];
-	readonly tool_call?: boolean;
-	readonly top_provider?: {
-		readonly context_length?: number;
-		readonly max_completion_tokens?: number;
-	};
+	readonly [key: string]: unknown;
 }
 
 interface ModelsResponse {
@@ -53,12 +35,23 @@ interface ModelsResponse {
 }
 
 const REASONING_MODEL_PATTERN =
-	/(?:^|[/_-])(?:o[134](?:-|$)|reason|think|deepseek-r1|qwq|qwen3|magistral)/iu;
+	/(?:^|[/_.-])(?:o[134](?:-|$)|reason|think|deepseek-r1|deepseek-v4|qwq|qwen[34]|magistral|magi|gemini-[34]|claude-(?:opus|sonnet|haiku)-[45]|gpt-[56](?:[.-]|$)|grok-[45])/iu;
 const IMAGE_MODEL_PATTERN =
-	/(?:vision|llava|pixtral|gemma3|qwen(?:2\.5|3)?-vl|vl-|gpt-4o|gpt-4\.1|gemini|claude-(?:3|4)|glm-4(?:\.\d+)?v)/iu;
-const AUDIO_MODEL_PATTERN = /(?:audio|whisper|transcribe|speech|realtime)/iu;
+	/(?:vision|llava|pixtral|gemma3|qwen(?:2\.5|3|4)?-vl|vl-|gpt-4o|gpt-4\.1|gemini|claude-(?:opus-|sonnet-|haiku-)?(?:3|4|5)|glm-4(?:\.\d+)?v|internvl)/iu;
+const EMBEDDING_MODEL_PATTERN = /(?:^|[/_.-])(?:embed(?:ding)?|bge-|e5-|gte-|text-embedding)/iu;
+const TTS_MODEL_PATTERN = /(?:^|[/_.-])(?:tts|speech-|voice|audio-speech|cosyvoice|chattts)/iu;
+const TRANSCRIBE_MODEL_PATTERN = /(?:^|[/_.-])(?:whisper|transcribe|asr|speech-to-text|stt)/iu;
+const IMAGE_GENERATION_PATTERN =
+	/(?:^|[/_.-])(?:dall-?e|gpt-image|imagen|flux|stable-diffusion|sdxl|kolors|seedream|midjourney|qwen-image|hunyuan-image)/iu;
+const VIDEO_GENERATION_PATTERN =
+	/(?:^|[/_.-])(?:kling|veo|sora|hailuo|minimax-video|video-|hunyuan-video|wan-?(?:2)?|seedance|runway|luma)/iu;
+const CLASSIFIER_MODEL_PATTERN =
+	/(?:^|[/_.-])(?:decision|classifier|classify|system-?one|jev-|router|moderation|guard)/iu;
+const VISION_CAPABLE_FAMILIES =
+	/(?:gemini-(?:[34]|pro|flash)|claude-(?:opus-|sonnet-|haiku-)?(?:3|4|5)|gpt-4o|gpt-4\.1|gpt-[56](?:[.-]|$)|qwen[34]?-?(?:vl|max)|internvl|pixtral)/iu;
+const AUDIO_INPUT_PATTERN = /(?:^|[/_.-])(?:audio|omni|realtime|gpt-4o-audio|gemini-[34])/iu;
 
-function positiveInteger(...values: readonly (number | undefined)[]): number | undefined {
+function positiveInteger(...values: readonly unknown[]): number | undefined {
 	for (const value of values) {
 		if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
 	}
@@ -75,12 +68,27 @@ function stringSet(values: unknown): ReadonlySet<string> {
 	return new Set(stringArray(values).map((value) => value.toLowerCase()));
 }
 
+function readRecord(value: unknown): Record<string, unknown> | undefined {
+	return typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+}
+
+function readText(value: unknown): string | undefined {
+	return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function readBoolean(value: unknown): boolean | undefined {
+	return typeof value === "boolean" ? value : undefined;
+}
+
 function parseReasoningLevels(
 	record: ModelRecord,
 ): readonly OpenAiCompatibleReasoningLevel[] | undefined {
 	const raw = [
 		...stringArray(record.reasoning_levels),
 		...stringArray(record.supported_reasoning_levels),
+		...stringArray(record.reasoningLevels),
 	];
 	const parsed: OpenAiCompatibleReasoningLevel[] = [];
 	const seen = new Set<OpenAiCompatibleReasoningLevel>();
@@ -93,57 +101,172 @@ function parseReasoningLevels(
 	return parsed.length > 0 ? parsed : undefined;
 }
 
+/** Upstream `reasoning.effort` value per thinking level, from a record or `reasoning_levels` map. */
+function parseThinkingLevelMap(
+	record: ModelRecord,
+): OpenAiCompatibleModel["thinkingLevelMap"] | undefined {
+	const map: Record<string, string | null> = {};
+	const source = readRecord(record.thinkingLevelMap) ?? readRecord(record.thinking_level_map);
+	if (source !== undefined) {
+		for (const [key, value] of Object.entries(source)) {
+			const level = openAiCompatibleReasoningLevelSchema.safeParse(key.toLowerCase());
+			if (!level.success) continue;
+			if (typeof value === "string" && value.trim().length > 0) map[level.data] = value.trim();
+			else if (value === null) map[level.data] = null;
+		}
+	}
+	const levelObjects = [
+		...stringArray(record.reasoning_levels),
+		...stringArray(record.supported_reasoning_levels),
+	];
+	for (const entry of levelObjects) {
+		const levelRecord = readRecord(entry);
+		if (levelRecord === undefined) continue;
+		const id =
+			readText(levelRecord.id) ?? readText(levelRecord.level) ?? readText(levelRecord.name);
+		if (id === undefined) continue;
+		const level = openAiCompatibleReasoningLevelSchema.safeParse(id.toLowerCase());
+		if (!level.success) continue;
+		const effort = readText(levelRecord.effort) ?? readText(levelRecord.value);
+		if (effort !== undefined) map[level.data] = effort;
+	}
+	return Object.keys(map).length > 0 ? map : undefined;
+}
+
+function collectModalities(
+	record: ModelRecord,
+	direction: "input" | "output",
+): ReadonlySet<string> {
+	const architecture = readRecord(record.architecture);
+	const modalities = readRecord(record.modalities);
+	const values = [
+		...stringArray(record[`${direction}_modalities`]),
+		...stringArray(record[direction]),
+		...stringArray(architecture?.[`${direction}_modalities`]),
+		...stringArray(modalities?.[direction]),
+	];
+	const modality = readText(architecture?.modality);
+	if (modality !== undefined) {
+		// OpenRouter's `text+image->text` form: split on the arrow, then on `+`.
+		const [upstream, downstream] = modality.split("->");
+		const side = direction === "input" ? upstream : downstream;
+		if (side !== undefined) values.push(...side.split("+"));
+	}
+	return new Set(
+		values.map((value) => value.trim().toLowerCase()).filter((value) => value.length > 0),
+	);
+}
+
+function parseModelType(record: ModelRecord, id: string): OpenAiCompatibleModelType {
+	const declared =
+		readText(record.type) ?? readText(record.model_type) ?? readText(record.modelType);
+	if (declared !== undefined) {
+		const normalized = declared.toLowerCase();
+		const parsed = openAiCompatibleModelTypeSchema.safeParse(normalized);
+		if (parsed.success) return parsed.data;
+		if (normalized === "text" || normalized === "llm" || normalized === "language") return "chat";
+		if (normalized.includes("embed")) return "embedding";
+		if (normalized.includes("classif") || normalized.includes("decision")) return "classifier";
+		if (normalized.includes("video")) return "video";
+		if (normalized.includes("image")) return "image";
+		if (
+			normalized.includes("audio") ||
+			normalized.includes("speech") ||
+			normalized.includes("tts")
+		) {
+			return "audio";
+		}
+	}
+	if (EMBEDDING_MODEL_PATTERN.test(id)) return "embedding";
+	if (CLASSIFIER_MODEL_PATTERN.test(id)) return "classifier";
+	if (VIDEO_GENERATION_PATTERN.test(id)) return "video";
+	if (IMAGE_GENERATION_PATTERN.test(id)) return "image";
+	if (TRANSCRIBE_MODEL_PATTERN.test(id) || TTS_MODEL_PATTERN.test(id)) return "audio";
+	return "chat";
+}
+
+/** True when the upstream list marks the model as free to call. */
+function parseFree(record: ModelRecord): boolean | undefined {
+	const declared = readBoolean(record.free) ?? readBoolean(record.is_free);
+	if (declared !== undefined) return declared;
+	const pricing = readRecord(record.pricing);
+	if (pricing === undefined) return undefined;
+	const rates = ["prompt", "completion", "input", "output", "request"].map((key) => pricing[key]);
+	const numeric = rates.filter((rate): rate is number => typeof rate === "number");
+	if (numeric.length === 0) {
+		const text = rates.filter((rate): rate is string => typeof rate === "string");
+		return text.length > 0 ? text.every((rate) => Number(rate) === 0) : undefined;
+	}
+	return numeric.every((rate) => rate === 0);
+}
+
 function inferCapabilities(
 	record: ModelRecord,
 	id: string,
+	modelType: OpenAiCompatibleModelType,
 ): {
 	readonly reasoningLevels?: readonly OpenAiCompatibleReasoningLevel[];
 	readonly supportsAudio: boolean;
+	readonly supportsAudioOutput: boolean;
 	readonly supportsImage: boolean;
+	readonly supportsImageGeneration: boolean;
 	readonly supportsReasoning: boolean;
 	readonly supportsTools: boolean;
+	readonly supportsTranscribe: boolean;
+	readonly supportsTts: boolean;
+	readonly supportsVideoGeneration: boolean;
+	readonly supportsVideoInput: boolean;
 } {
 	const supported = stringSet(record.supported_parameters);
-	const modalities = new Set(
-		[
-			...stringArray(record.architecture?.input_modalities),
-			...stringArray(record.input_modalities),
-			...stringArray(record.modalities?.input),
-			...(typeof record.architecture?.modality === "string"
-				? record.architecture.modality.split("+")
-				: []),
-		].map((value) => value.toLowerCase()),
-	);
+	const input = collectModalities(record, "input");
+	const output = collectModalities(record, "output");
 	const reasoningLevels = parseReasoningLevels(record);
 	const supportsReasoning =
-		typeof record.reasoning === "boolean"
-			? record.reasoning
-			: reasoningLevels !== undefined ||
-				REASONING_MODEL_PATTERN.test(id) ||
-				[...supported].some(
-					(parameter) =>
-						parameter.includes("reasoning") ||
-						parameter === "thinking" ||
-						parameter === "include_reasoning",
-				);
-	const supportsImage = modalities.has("image") || IMAGE_MODEL_PATTERN.test(id);
-	const supportsAudio = modalities.has("audio") || AUDIO_MODEL_PATTERN.test(id);
+		readBoolean(record.reasoning) ??
+		(reasoningLevels !== undefined ||
+			REASONING_MODEL_PATTERN.test(id) ||
+			[...supported].some(
+				(parameter) =>
+					parameter.includes("reasoning") ||
+					parameter === "thinking" ||
+					parameter === "include_reasoning",
+			));
+	const supportsImage =
+		modelType === "chat" &&
+		(input.has("image") || IMAGE_MODEL_PATTERN.test(id) || VISION_CAPABLE_FAMILIES.test(id));
+	const supportsVideoInput = input.has("video");
+	const supportsAudio =
+		modelType === "chat" && (input.has("audio") || AUDIO_INPUT_PATTERN.test(id));
+	const supportsImageGeneration =
+		modelType === "image" || (modelType === "chat" && IMAGE_GENERATION_PATTERN.test(id));
+	const supportsVideoGeneration =
+		modelType === "video" || (modelType === "chat" && VIDEO_GENERATION_PATTERN.test(id));
+	const supportsTts = output.has("audio") || TTS_MODEL_PATTERN.test(id);
+	const supportsTranscribe = TRANSCRIBE_MODEL_PATTERN.test(id) || modelType === "audio";
+	const supportsAudioOutput = output.has("audio");
 	const supportsTools =
-		typeof record.tool_call === "boolean"
-			? record.tool_call
-			: supported.size === 0 ||
-				[...supported].some(
-					(parameter) =>
-						parameter === "tools" ||
-						parameter === "tool_choice" ||
-						parameter === "function_calling",
-				);
+		modelType !== "chat"
+			? false
+			: (readBoolean(record.tool_call) ??
+				(supported.size === 0 ||
+					[...supported].some(
+						(parameter) =>
+							parameter === "tools" ||
+							parameter === "tool_choice" ||
+							parameter === "function_calling",
+					)));
 	return {
 		...(reasoningLevels === undefined ? {} : { reasoningLevels }),
 		supportsAudio,
+		supportsAudioOutput,
 		supportsImage,
+		supportsImageGeneration,
 		supportsReasoning,
 		supportsTools,
+		supportsTranscribe,
+		supportsTts,
+		supportsVideoGeneration,
+		supportsVideoInput,
 	};
 }
 
@@ -152,26 +275,32 @@ function normalizeBaseUrl(baseUrl: string): string {
 }
 
 function parseModel(record: ModelRecord): OpenAiCompatibleModel | undefined {
-	if (typeof record.id !== "string" || record.id.trim().length === 0) return undefined;
-	const id = record.id.trim();
-	const { reasoningLevels, ...inferred } = inferCapabilities(record, id);
-	const displayName =
-		typeof record.name === "string" && record.name.trim().length > 0
-			? record.name.trim()
-			: typeof record.display_name === "string" && record.display_name.trim().length > 0
-				? record.display_name.trim()
-				: undefined;
+	const id = readText(record.id) ?? readText(record.model) ?? readText(record.name);
+	if (id === undefined) return undefined;
+	const modelType = parseModelType(record, id);
+	const { reasoningLevels, ...inferred } = inferCapabilities(record, id, modelType);
+	const displayName = readText(record.name) ?? readText(record.display_name);
+	const vendor =
+		readText(record.owned_by) ?? readText(record.vendor) ?? readText(record.organization);
+	const free = parseFree(record);
+	const thinkingLevelMap = parseThinkingLevelMap(record);
+	const apiModeRaw = readText(record.api) ?? readText(record.api_mode) ?? readText(record.apiMode);
+	const apiMode = openAiCompatibleApiModeSchema.safeParse(apiModeRaw?.toLowerCase()).success
+		? (apiModeRaw?.toLowerCase() as OpenAiCompatibleModel["apiMode"])
+		: undefined;
 	const defaultReasoningLevel =
 		reasoningLevels !== undefined && !reasoningLevels.includes("medium")
 			? reasoningLevels[0]!
 			: "medium";
 	return createOpenAiCompatibleModel(id, {
+		apiMode: apiMode ?? "inherit",
 		contextWindow:
 			positiveInteger(
 				record.context_length,
 				record.context_window,
+				record.contextWindow,
 				record.max_context_tokens,
-				record.top_provider?.context_length,
+				readRecord(record.top_provider)?.context_length,
 			) ?? 128_000,
 		defaultReasoningLevel,
 		enabled: false,
@@ -179,10 +308,15 @@ function parseModel(record: ModelRecord): OpenAiCompatibleModel | undefined {
 			positiveInteger(
 				record.max_completion_tokens,
 				record.max_output_tokens,
-				record.top_provider?.max_completion_tokens,
+				record.maxTokens,
+				readRecord(record.top_provider)?.max_completion_tokens,
 			) ?? 4_096,
+		modelType,
 		...(displayName === undefined ? {} : { name: displayName }),
+		...(vendor === undefined ? {} : { vendor }),
+		...(free === undefined ? {} : { free }),
 		...(reasoningLevels === undefined ? {} : { reasoningLevels: [...reasoningLevels] }),
+		...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
 		...inferred,
 	});
 }
@@ -250,4 +384,109 @@ export async function discoverOpenAiCompatibleModels(
 		durationMs: Math.round(performance.now() - startedAt),
 	});
 	return { models };
+}
+
+export interface SyncOpenAiCompatibleModelsResult {
+	readonly models: readonly OpenAiCompatibleModel[];
+	readonly addedCount: number;
+	readonly removedCount: number;
+	readonly updatedCount: number;
+}
+
+/**
+ * Runtime fields a user set by hand. Upstream refresh must never reset them, or discovering models
+ * would silently undo an operator's temperature, timeout, or custom capability tag.
+ */
+const PRESERVED_RUNTIME_FIELDS = [
+	"enabled",
+	"temperature",
+	"topP",
+	"stop",
+	"requestTimeoutMs",
+	"capabilities",
+	"supportsSidechat",
+] as const satisfies readonly (keyof OpenAiCompatibleModel)[];
+
+/** Upstream-derived fields that a refresh always overwrites with what the endpoint now reports. */
+const REFRESHED_UPSTREAM_FIELDS = [
+	"apiMode",
+	"contextWindow",
+	"defaultReasoningLevel",
+	"maxOutputTokens",
+	"modelType",
+	"name",
+	"reasoningLevels",
+	"supportsAudio",
+	"supportsAudioOutput",
+	"supportsImage",
+	"supportsImageGeneration",
+	"supportsReasoning",
+	"supportsTools",
+	"supportsTranscribe",
+	"supportsTts",
+	"supportsVideoGeneration",
+	"supportsVideoInput",
+	"thinkingLevelMap",
+	"vendor",
+	"free",
+] as const satisfies readonly (keyof OpenAiCompatibleModel)[];
+
+function upstreamFields(model: OpenAiCompatibleModel): Record<string, unknown> {
+	const fields: Record<string, unknown> = {};
+	for (const field of REFRESHED_UPSTREAM_FIELDS) {
+		const value = model[field];
+		if (value === undefined) continue;
+		fields[field] = Array.isArray(value) ? [...value] : value;
+	}
+	return fields;
+}
+
+function preservedFields(model: OpenAiCompatibleModel): Record<string, unknown> {
+	const fields: Record<string, unknown> = {};
+	for (const field of PRESERVED_RUNTIME_FIELDS) {
+		const value = model[field];
+		if (value === undefined) continue;
+		fields[field] = Array.isArray(value) ? [...value] : value;
+	}
+	return fields;
+}
+
+/**
+ * Reconciles the saved catalog with the endpoint's current model list.
+ *
+ * The endpoint is authoritative: a model it no longer returns is removed, because keeping it would
+ * leave a stale entry that fails every request. Models it still returns keep the user's runtime
+ * edits and take the upstream capabilities, limits, and metadata.
+ */
+export function syncOpenAiCompatibleModels(
+	existing: readonly OpenAiCompatibleModel[],
+	discovered: readonly OpenAiCompatibleModel[],
+): SyncOpenAiCompatibleModelsResult {
+	const existingById = new Map(existing.map((model) => [model.id, model]));
+	const discoveredIds = new Set(discovered.map((model) => model.id));
+	const models: OpenAiCompatibleModel[] = [];
+	let addedCount = 0;
+	let updatedCount = 0;
+
+	for (const upstream of discovered) {
+		const previous = existingById.get(upstream.id);
+		if (previous === undefined) {
+			addedCount += 1;
+			models.push(upstream);
+			continue;
+		}
+		const next = createOpenAiCompatibleModel(upstream.id, {
+			...upstreamFields(upstream),
+			...preservedFields(previous),
+		});
+		if (JSON.stringify(next) !== JSON.stringify(previous)) updatedCount += 1;
+		models.push(next);
+	}
+
+	let removedCount = 0;
+	for (const model of existing) {
+		if (!discoveredIds.has(model.id)) removedCount += 1;
+	}
+
+	return { addedCount, models, removedCount, updatedCount };
 }

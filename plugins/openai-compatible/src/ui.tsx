@@ -27,12 +27,15 @@ import { useEffect, useId, useMemo, useState } from "react";
 import {
 	createOpenAiCompatibleModel,
 	modelCapabilities,
+	openAiCompatibleApiModeSchema,
 	openAiCompatibleProfileSchema,
 	openAiCompatibleReasoningLevelSchema,
 	readOpenAiCompatibleModels,
+	resolveModelApiMode,
+	type OpenAiCompatibleApiMode,
 	type OpenAiCompatibleModel,
 } from "./config.ts";
-import type { DiscoveredModels } from "./discovery.ts";
+import { syncOpenAiCompatibleModels, type DiscoveredModels } from "./discovery.ts";
 import { i18n } from "./i18n.ts";
 import { OPENAI_COMPATIBLE_DISCOVER_RPC } from "./manifest.ts";
 
@@ -45,12 +48,19 @@ interface ProfileDraft {
 	readonly name?: string;
 	readonly enabled: boolean;
 	readonly baseUrl: string;
+	readonly apiMode: OpenAiCompatibleApiMode;
 	readonly models: readonly OpenAiCompatibleModel[];
+}
+
+function readDraftApiMode(value: unknown): OpenAiCompatibleApiMode {
+	const parsed = openAiCompatibleApiModeSchema.safeParse(value);
+	return parsed.success ? parsed.data : "inherit";
 }
 
 function readDraftProfiles(raw: Record<string, unknown>): readonly ProfileDraft[] {
 	const profiles: ProfileDraft[] = [];
 	const seen = new Set<string>();
+	const legacyApiMode = readDraftApiMode(raw.apiMode);
 	for (const candidate of Array.isArray(raw.profiles) ? raw.profiles : []) {
 		if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) continue;
 		const entry = candidate as Record<string, unknown>;
@@ -59,6 +69,7 @@ function readDraftProfiles(raw: Record<string, unknown>): readonly ProfileDraft[
 		seen.add(id);
 		const name = stringValue(entry.name).trim();
 		profiles.push({
+			apiMode: readDraftApiMode(entry.apiMode) ?? legacyApiMode,
 			baseUrl: stringValue(entry.baseUrl),
 			enabled: typeof entry.enabled === "boolean" ? entry.enabled : true,
 			id,
@@ -73,6 +84,7 @@ function readDraftProfiles(raw: Record<string, unknown>): readonly ProfileDraft[
 		stringValue(raw.modelId).trim().length > 0;
 	if (!hasDefault && hasLegacyFields) {
 		profiles.unshift({
+			apiMode: legacyApiMode,
 			baseUrl: stringValue(raw.baseUrl),
 			enabled: true,
 			id: "default",
@@ -80,7 +92,7 @@ function readDraftProfiles(raw: Record<string, unknown>): readonly ProfileDraft[
 		});
 	}
 	if (profiles.length === 0) {
-		return [{ baseUrl: "", enabled: true, id: "default", models: [] }];
+		return [{ apiMode: "inherit", baseUrl: "", enabled: true, id: "default", models: [] }];
 	}
 	return profiles;
 }
@@ -123,11 +135,13 @@ function CapabilityButton({
 function ModelRow({
 	isDefault,
 	model,
+	profileApiMode,
 	onChange,
 	onRemove,
 }: {
 	isDefault: boolean;
 	model: OpenAiCompatibleModel;
+	profileApiMode: OpenAiCompatibleApiMode;
 	onChange: (next: OpenAiCompatibleModel) => void;
 	onRemove: () => void;
 }) {
@@ -283,6 +297,21 @@ function ModelRow({
 					onClick={() => onChange({ ...model, supportsAudio: !model.supportsAudio })}
 				/>
 				<CapabilityButton
+					active={model.supportsVideoInput}
+					label={t.t("capability_video_input")}
+					onClick={() => onChange({ ...model, supportsVideoInput: !model.supportsVideoInput })}
+				/>
+				<CapabilityButton
+					active={model.supportsTts || model.supportsAudioOutput}
+					label={t.t("capability_audio_output")}
+					onClick={() => onChange({ ...model, supportsTts: !model.supportsTts })}
+				/>
+				<CapabilityButton
+					active={model.supportsTranscribe}
+					label={t.t("capability_transcribe")}
+					onClick={() => onChange({ ...model, supportsTranscribe: !model.supportsTranscribe })}
+				/>
+				<CapabilityButton
 					active={model.supportsSidechat}
 					label={t.t("capability_sidechat")}
 					onClick={() => onChange({ ...model, supportsSidechat: !model.supportsSidechat })}
@@ -404,6 +433,31 @@ function ModelRow({
 							onChange={setCustomCapabilities}
 						/>
 					</Field>
+					<Field
+						className="sm:col-span-2"
+						hint={t.t("model_api_mode_hint")}
+						label={t.t("model_api_mode")}
+					>
+						<EditorialSelect
+							value={model.apiMode}
+							onValueChange={(value) =>
+								onChange({ ...model, apiMode: openAiCompatibleApiModeSchema.parse(value) })
+							}
+						>
+							<EditorialSelectTrigger aria-label={t.t("model_api_mode")} className="w-full">
+								<EditorialSelectValue />
+							</EditorialSelectTrigger>
+							<EditorialSelectContent>
+								{openAiCompatibleApiModeSchema.options.map((option) => (
+									<EditorialSelectItem key={option} value={option}>
+										{option === "inherit"
+											? `${option} · ${resolveModelApiMode(model, profileApiMode)}`
+											: option}
+									</EditorialSelectItem>
+								))}
+							</EditorialSelectContent>
+						</EditorialSelect>
+					</Field>
 				</div>
 			</details>
 		</div>
@@ -446,6 +500,7 @@ function ProviderPanel() {
 	const activeProfileId = activeProfile?.id ?? selectedProfileId;
 	const models = activeProfile?.models ?? [];
 	const baseUrl = activeProfile?.baseUrl ?? "";
+	const apiMode = activeProfile?.apiMode ?? "inherit";
 	const apiKey = pendingApiKeys[activeProfileId] ?? "";
 	const apiKeyStored =
 		activeProfile !== undefined &&
@@ -520,17 +575,26 @@ function ProviderPanel() {
 		setPendingApiKeys((current) => ({ ...current, [activeProfileId]: value }));
 	};
 
+	const updateApiMode = (value: string) => {
+		const next = openAiCompatibleApiModeSchema.parse(value);
+		setProfiles((current) =>
+			current.map((profile) => (profile.id === activeProfileId ? { ...profile, apiMode: next } : profile)),
+		);
+	};
+
 	const addProfile = () => {
 		const id = nextProfileId(profiles);
-		setProfiles((current) => [...current, { baseUrl: "", enabled: true, id, models: [] }]);
+		setProfiles((current) => [...current, { apiMode: "inherit", baseUrl: "", enabled: true, id, models: [] }]);
 		setSelectedProfileId(id);
 	};
 
 	const removeProfile = () => {
 		if (activeProfile === undefined || activeProfile.id === "default") return;
 		const next = profiles.filter((profile) => profile.id !== activeProfile.id);
-		const nextProfiles =
-			next.length === 0 ? [{ baseUrl: "", enabled: true, id: "default", models: [] }] : next;
+		const nextProfiles: readonly ProfileDraft[] =
+			next.length === 0
+				? [{ apiMode: "inherit", baseUrl: "", enabled: true, id: "default", models: [] }]
+				: next;
 		setProfiles(nextProfiles);
 		setSelectedProfileId(
 			nextProfiles.find((profile) => profile.id === "default")?.id ??
@@ -560,21 +624,19 @@ function ProviderPanel() {
 				profileId: activeProfile.id,
 				...(apiKey.trim().length === 0 ? {} : { apiKey: apiKey.trim() }),
 			});
-			const known = new Set(models.map((model) => model.id));
-			const additions = discovered.models.filter((model) => !known.has(model.id));
+			const synced = syncOpenAiCompatibleModels(models, discovered.models);
 			setProfiles((current) =>
-				current.map((profile) => {
-					if (profile.id !== activeProfile.id) return profile;
-					const currentIds = new Set(profile.models.map((model) => model.id));
-					return {
-						...profile,
-						models: [...profile.models, ...additions.filter((model) => !currentIds.has(model.id))],
-					};
-				}),
+				current.map((profile) =>
+					profile.id === activeProfile.id ? { ...profile, models: [...synced.models] } : profile,
+				),
 			);
 			toast.success(
 				i18nValue.t("discovery_complete", { count: String(discovered.models.length) }),
-				i18nValue.t("discovery_added", { count: String(additions.length) }),
+				i18nValue.t("discovery_sync", {
+					added: String(synced.addedCount),
+					removed: String(synced.removedCount),
+					updated: String(synced.updatedCount),
+				}),
 			);
 		} catch (error) {
 			toast.error(i18nValue.t("discovery_failed"), String(error));
@@ -636,11 +698,13 @@ function ProviderPanel() {
 				...(defaultProfile === undefined
 					? {}
 					: {
+							apiMode: defaultProfile.apiMode,
 							baseUrl: defaultProfile.baseUrl.trim(),
 							models: defaultProfile.models,
 						}),
 				modelId: null,
 				profiles: profiles.map((profile) => ({
+					apiMode: profile.apiMode,
 					baseUrl: profile.baseUrl.trim(),
 					enabled: profile.enabled,
 					id: profile.id,
@@ -734,6 +798,23 @@ function ProviderPanel() {
 					/>
 				</PreferenceRow>
 				<PreferenceRow
+					hint={i18nValue.t("api_mode_hint")}
+					label={i18nValue.t("api_mode")}
+				>
+					<EditorialSelect value={apiMode} onValueChange={updateApiMode}>
+						<EditorialSelectTrigger aria-label={i18nValue.t("api_mode")} className="w-full">
+							<EditorialSelectValue />
+						</EditorialSelectTrigger>
+						<EditorialSelectContent>
+							{openAiCompatibleApiModeSchema.options.map((option) => (
+								<EditorialSelectItem key={option} value={option}>
+									{option}
+								</EditorialSelectItem>
+							))}
+						</EditorialSelectContent>
+					</EditorialSelect>
+				</PreferenceRow>
+				<PreferenceRow
 					htmlFor={`${connectionId}-key`}
 					hint={apiKeyStored ? i18nValue.t("api_key_configured") : i18nValue.t("api_key_hint")}
 					label={i18nValue.t("api_key")}
@@ -818,6 +899,7 @@ function ProviderPanel() {
 									key={model.id}
 									isDefault={model.id === defaultModelId}
 									model={model}
+									profileApiMode={apiMode}
 									onChange={(next) => updateModel(model.id, next)}
 									onRemove={() => removeModel(model.id)}
 								/>

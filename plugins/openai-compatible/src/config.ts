@@ -19,6 +19,50 @@ export const openAiCompatibleReasoningLevelSchema = z.enum([
 
 export type OpenAiCompatibleReasoningLevel = z.infer<typeof openAiCompatibleReasoningLevelSchema>;
 
+/**
+ * Wire dialect for one model. `inherit` keeps the profile (and then the plugin) default, so an
+ * endpoint that serves `/chat/completions` for most models and `/responses` for a few needs no
+ * per-model edits everywhere else.
+ */
+export const openAiCompatibleApiModeSchema = z.enum([
+	"inherit",
+	"openai-completions",
+	"openai-responses",
+]);
+
+export type OpenAiCompatibleApiMode = z.infer<typeof openAiCompatibleApiModeSchema>;
+
+/** Upstream model purpose, as published by the endpoint's model list. */
+export const openAiCompatibleModelTypeSchema = z.enum([
+	"chat",
+	"classifier",
+	"embedding",
+	"image",
+	"video",
+	"audio",
+]);
+
+export type OpenAiCompatibleModelType = z.infer<typeof openAiCompatibleModelTypeSchema>;
+
+/** How a classifier/decision model answers a constrained choice. */
+export const openAiCompatibleClassifierApiSchema = z.enum(["chat", "typesafe-system-one"]);
+
+export type OpenAiCompatibleClassifierApi = z.infer<typeof openAiCompatibleClassifierApiSchema>;
+
+/** Upstream `reasoning.effort` value per Tsukaima thinking level; `null` marks a level unsupported. */
+export const openAiCompatibleThinkingLevelMapSchema = z.object({
+	minimal: z.string().trim().min(1).nullable().optional(),
+	low: z.string().trim().min(1).nullable().optional(),
+	medium: z.string().trim().min(1).nullable().optional(),
+	high: z.string().trim().min(1).nullable().optional(),
+	xhigh: z.string().trim().min(1).nullable().optional(),
+	max: z.string().trim().min(1).nullable().optional(),
+});
+
+export type OpenAiCompatibleThinkingLevelMap = z.infer<
+	typeof openAiCompatibleThinkingLevelMapSchema
+>;
+
 const DEFAULT_REASONING_LEVELS = [
 	"minimal",
 	"low",
@@ -41,10 +85,26 @@ export const openAiCompatibleModelSchema = z.object({
 	defaultReasoningLevel: openAiCompatibleReasoningLevelSchema.default("medium"),
 	supportsImage: z.boolean().default(false),
 	supportsAudio: z.boolean().default(false),
+	supportsVideoInput: z.boolean().default(false),
 	supportsImageGeneration: z.boolean().default(false),
 	supportsVideoGeneration: z.boolean().default(false),
+	supportsAudioOutput: z.boolean().default(false),
+	supportsTts: z.boolean().default(false),
+	supportsTranscribe: z.boolean().default(false),
 	/** Whether the busy-run classifier may use this model; untick slow or costly models. */
 	supportsSidechat: z.boolean().default(true),
+	/** Wire dialect; `inherit` follows the profile's `apiMode`. */
+	apiMode: openAiCompatibleApiModeSchema.default("inherit"),
+	/** Upstream purpose; drives which port (`chat`, `embedding`, media, decision) may use it. */
+	modelType: openAiCompatibleModelTypeSchema.default("chat"),
+	/** How `decideChoice` talks to a classifier model. */
+	classifierApi: openAiCompatibleClassifierApiSchema.default("chat"),
+	/** Upstream owner as reported by the endpoint; display metadata only. */
+	vendor: z.string().trim().min(1).optional(),
+	/** True when the endpoint lists the model as free to call. */
+	free: z.boolean().optional(),
+	/** Upstream `reasoning.effort` values per thinking level. */
+	thinkingLevelMap: openAiCompatibleThinkingLevelMapSchema.optional(),
 	capabilities: z.array(z.string().trim().min(1)).default([]),
 	contextWindow: z.number().int().positive().default(128_000),
 	maxOutputTokens: z.number().int().positive().default(4_096),
@@ -63,6 +123,8 @@ export const openAiCompatibleProfileSchema = z.object({
 	name: z.string().trim().optional(),
 	enabled: z.boolean().default(true),
 	baseUrl: z.string().trim().url(),
+	/** Default wire dialect for every model of this endpoint that leaves `apiMode` on `inherit`. */
+	apiMode: openAiCompatibleApiModeSchema.default("inherit"),
 	models: z.array(openAiCompatibleModelSchema),
 });
 
@@ -88,6 +150,7 @@ export interface ReadOpenAiCompatibleProfile {
 	readonly name?: string;
 	readonly enabled: boolean;
 	readonly baseUrl: string;
+	readonly apiMode: OpenAiCompatibleApiMode;
 	readonly models: OpenAiCompatibleModel[];
 	readonly apiKey?: string;
 	readonly providerId: string;
@@ -118,6 +181,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function hasText(value: unknown): value is string {
 	return typeof value === "string" && value.trim().length > 0;
+}
+
+/** Reads a stored `apiMode`, falling back to `inherit` for legacy or invalid values. */
+function readApiMode(value: unknown): OpenAiCompatibleApiMode {
+	const parsed = openAiCompatibleApiModeSchema.safeParse(value);
+	return parsed.success ? parsed.data : "inherit";
 }
 
 function readProfileApiKeys(raw: Record<string, unknown>): Record<string, string> {
@@ -157,6 +226,7 @@ export function readOpenAiCompatibleProfiles(
 	const profileApiKeys = readProfileApiKeys(raw);
 	const profiles: ReadOpenAiCompatibleProfile[] = [];
 	const seen = new Set<string>();
+	const legacyApiMode = readApiMode(raw.apiMode);
 	for (const candidate of Array.isArray(raw.profiles) ? raw.profiles : []) {
 		if (!isRecord(candidate)) continue;
 		const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
@@ -166,6 +236,7 @@ export function readOpenAiCompatibleProfiles(
 		const apiKey = profileApiKey(id, profileApiKeys, raw);
 		profiles.push({
 			...(apiKey === undefined ? {} : { apiKey }),
+			apiMode: readApiMode(candidate.apiMode) ?? legacyApiMode,
 			baseUrl: typeof candidate.baseUrl === "string" ? candidate.baseUrl : "",
 			enabled: typeof candidate.enabled === "boolean" ? candidate.enabled : true,
 			id,
@@ -183,6 +254,7 @@ export function readOpenAiCompatibleProfiles(
 		const apiKey = profileApiKey("default", profileApiKeys, raw);
 		profiles.unshift({
 			...(apiKey === undefined ? {} : { apiKey }),
+			apiMode: legacyApiMode,
 			baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl : "",
 			enabled: true,
 			id: "default",
@@ -272,8 +344,15 @@ function customCapabilities(model: OpenAiCompatibleModel): readonly string[] {
 }
 
 export function modelCapabilities(model: OpenAiCompatibleModel): readonly string[] {
-	const capabilities = new Set<string>([MODEL_CAPABILITIES.basicChat]);
+	const capabilities = new Set<string>();
 	const custom = customCapabilities(model);
+	// A non-chat model cannot answer a conversation, so it must not advertise `basic-chat`; the
+	// host selects chat models by that tag and would otherwise route a turn into an embedding
+	// endpoint.
+	const isChat = model.modelType === "chat" || model.modelType === "classifier";
+	if (isChat) capabilities.add(MODEL_CAPABILITIES.basicChat);
+	if (model.modelType === "classifier") capabilities.add(MODEL_CAPABILITIES.decisionChoice);
+	if (model.modelType === "embedding") capabilities.add(MODEL_CAPABILITIES.embedding);
 	if (model.supportsTools) capabilities.add(MODEL_CAPABILITIES.toolUse);
 	if (model.supportsReasoning) {
 		capabilities.add(MODEL_CAPABILITIES.reasoning);
@@ -283,15 +362,21 @@ export function modelCapabilities(model: OpenAiCompatibleModel): readonly string
 		capabilities.add(MODEL_CAPABILITIES.vision);
 		capabilities.add(MODEL_CAPABILITIES.imageInput);
 	}
-	if (model.supportsImageGeneration) capabilities.add(MODEL_CAPABILITIES.imageGenerate);
-	if (model.supportsVideoGeneration) {
+	if (model.supportsVideoInput) capabilities.add(MODEL_CAPABILITIES.videoInput);
+	if (model.supportsImageGeneration || model.modelType === "image") {
+		capabilities.add(MODEL_CAPABILITIES.imageGenerate);
+		if (model.supportsImage) capabilities.add(MODEL_CAPABILITIES.imageEdit);
+	}
+	if (model.supportsVideoGeneration || model.modelType === "video") {
 		capabilities.add(MODEL_CAPABILITIES.videoGenerate);
 		if (model.supportsImage || custom.includes(MODEL_CAPABILITIES.videoImageToVideo)) {
 			capabilities.add(MODEL_CAPABILITIES.videoImageToVideo);
 		}
 	}
 	if (model.supportsAudio) capabilities.add(MODEL_CAPABILITIES.audioInput);
-	if (model.supportsSidechat) capabilities.add(MODEL_CAPABILITIES.sidechat);
+	if (model.supportsTts || model.supportsAudioOutput) capabilities.add(MODEL_CAPABILITIES.audioTts);
+	if (model.supportsTranscribe) capabilities.add(MODEL_CAPABILITIES.audioTranscribe);
+	if (model.supportsSidechat && isChat) capabilities.add(MODEL_CAPABILITIES.sidechat);
 	for (const capability of custom) capabilities.add(capability);
 	return [...capabilities];
 }
@@ -303,6 +388,7 @@ export function modelInputModalities(
 		"text",
 		...(model.supportsImage ? (["image"] as const) : []),
 		...(model.supportsAudio ? (["audio"] as const) : []),
+		...(model.supportsVideoInput ? (["video"] as const) : []),
 	];
 }
 
@@ -316,18 +402,29 @@ export function modelOutputModalities(
 		model.supportsVideoGeneration ||
 		capabilities.includes(MODEL_CAPABILITIES.videoGenerate) ||
 		capabilities.includes(MODEL_CAPABILITIES.videoImageToVideo);
-	if (!supportsImageGeneration && !supportsVideoGeneration) return ["text"];
+	const supportsAudio =
+		model.supportsTts ||
+		model.supportsAudioOutput ||
+		capabilities.includes(MODEL_CAPABILITIES.audioTts);
+	if (!supportsImageGeneration && !supportsVideoGeneration && !supportsAudio) return ["text"];
 	// basic-chat is advertised unconditionally, so tools, reasoning, and sidechat are the flags
 	// that distinguish a mixed text/media model from a media-only model.
-	const supportsTextChat = model.supportsTools || model.supportsReasoning || model.supportsSidechat;
+	const supportsTextChat =
+		model.modelType === "chat" &&
+		(model.supportsTools || model.supportsReasoning || model.supportsSidechat);
 	return [
 		...(supportsTextChat ? (["text"] as const) : []),
 		...(supportsImageGeneration ? (["image"] as const) : []),
 		...(supportsVideoGeneration ? (["video"] as const) : []),
+		...(supportsAudio ? (["audio"] as const) : []),
 	];
 }
 
-export function toPluginModelDescriptor(model: OpenAiCompatibleModel): PluginModelDescriptor {
+export function toPluginModelDescriptor(
+	model: OpenAiCompatibleModel,
+	profile?: Pick<ReadOpenAiCompatibleProfile, "apiMode">,
+): PluginModelDescriptor {
+	const apiMode = resolveModelApiMode(model, profile?.apiMode);
 	return {
 		capabilities: modelCapabilities(model),
 		contextWindow: model.contextWindow,
@@ -336,6 +433,10 @@ export function toPluginModelDescriptor(model: OpenAiCompatibleModel): PluginMod
 		maxOutputTokens: model.maxOutputTokens,
 		output: modelOutputModalities(model),
 		...(model.name === undefined ? {} : { name: model.name }),
+		...(apiMode === "inherit" ? {} : { api: apiMode }),
+		...(model.modelType === "chat" ? {} : { modelType: model.modelType }),
+		...(model.vendor === undefined ? {} : { vendor: model.vendor }),
+		...(model.free === undefined ? {} : { free: model.free }),
 		...(model.supportsReasoning
 			? {
 					reasoning: {
@@ -345,4 +446,16 @@ export function toPluginModelDescriptor(model: OpenAiCompatibleModel): PluginMod
 				}
 			: {}),
 	};
+}
+
+/**
+ * Effective wire dialect for one model: its own `apiMode`, then the profile's, then `inherit`
+ * (the host default of `/chat/completions`).
+ */
+export function resolveModelApiMode(
+	model: Pick<OpenAiCompatibleModel, "apiMode">,
+	profileApiMode: OpenAiCompatibleApiMode | undefined,
+): OpenAiCompatibleApiMode {
+	if (model.apiMode !== "inherit") return model.apiMode;
+	return profileApiMode ?? "inherit";
 }

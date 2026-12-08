@@ -38,6 +38,7 @@ export const acpModelSchema = z.object({
 	defaultReasoningLevel: acpReasoningLevelSchema.default("medium"),
 	supportsImage: z.boolean().default(false),
 	supportsAudio: z.boolean().default(false),
+	supportsVideoInput: z.boolean().default(false),
 	supportsImageGeneration: z.boolean().default(false),
 	supportsVideoGeneration: z.boolean().default(false),
 	supportsSidechat: z.boolean().default(false),
@@ -385,6 +386,7 @@ export function acpModelCapabilities(
 		capabilities.add(MODEL_CAPABILITIES.vision);
 		capabilities.add(MODEL_CAPABILITIES.imageInput);
 	}
+	if (model.supportsVideoInput) capabilities.add(MODEL_CAPABILITIES.videoInput);
 	if (model.supportsImageGeneration || profile?.supportsImageGeneration === true) {
 		capabilities.add(MODEL_CAPABILITIES.imageGenerate);
 		capabilities.add(MODEL_CAPABILITIES.imageEdit);
@@ -414,6 +416,7 @@ export function acpModelInputModalities(
 		"text",
 		...(model.supportsImage ? (["image"] as const) : []),
 		...(model.supportsAudio ? (["audio"] as const) : []),
+		...(model.supportsVideoInput ? (["video"] as const) : []),
 	];
 }
 
@@ -456,4 +459,260 @@ export function toAcpPluginModelDescriptor(
 				}
 			: {}),
 	};
+}
+
+/** One model entry as an ACP agent advertised it, plus whatever metadata it chose to send. */
+export interface AcpDiscoveredModel {
+	readonly id: string;
+	readonly name?: string;
+	readonly description?: string;
+	readonly contextWindow?: number;
+	readonly maxOutputTokens?: number;
+	readonly capabilities?: readonly string[];
+	readonly inputModalities?: readonly string[];
+	readonly reasoningLevels?: readonly string[];
+	readonly defaultReasoningLevel?: string;
+}
+
+/** What an ACP session reported about the agent as a whole, independent of any one model. */
+export interface AcpProbeContext {
+	readonly promptCapabilities?: {
+		readonly audio?: boolean;
+		readonly embeddedContext?: boolean;
+		readonly image?: boolean;
+		readonly video?: boolean;
+	};
+	/** Session config options, including any reasoning-effort / thinking-level selector. */
+	readonly configOptions?: readonly {
+		readonly id: string;
+		readonly name: string;
+		readonly category?: string;
+		readonly currentValue?: unknown;
+		readonly options?: readonly unknown[];
+	}[];
+}
+
+const REASONING_ID_PATTERN =
+	/(?:^|[/_.-])(?:o[134](?:-|$)|reason|think|thinking|gpt-[56](?:[.-]|$)|claude-(?:opus|sonnet|haiku)|gemini-[34]|deepseek|qwen[34]|grok-[45])/iu;
+const IMAGE_ID_PATTERN =
+	/(?:vision|gemini-[34]|claude-(?:opus|sonnet|haiku)|gpt-4o|gpt-4\.1|gpt-[56]|grok-[45]|qwen[34]?-?(?:vl|max))/iu;
+const AUDIO_ID_PATTERN = /(?:^|[/_.-])(?:audio|omni|realtime|voice)/iu;
+const VIDEO_ID_PATTERN = /(?:^|[/_.-])(?:video|veo|kling|sora)/iu;
+
+/** Reasoning-effort selector ids an ACP agent may use, in preference order. */
+const REASONING_OPTION_IDS = [
+	"reasoning",
+	"reasoning_effort",
+	"thinking",
+	"thinking_level",
+	"effort",
+];
+
+function parseReasoningLevel(value: unknown): AcpReasoningLevel | undefined {
+	if (typeof value !== "string") return undefined;
+	const parsed = acpReasoningLevelSchema.safeParse(value.trim().toLowerCase());
+	return parsed.success ? parsed.data : undefined;
+}
+
+/** Reasoning levels offered by a session config option, when the agent exposes a selector. */
+function reasoningLevelsFromConfigOptions(
+	configOptions: AcpProbeContext["configOptions"],
+): readonly AcpReasoningLevel[] | undefined {
+	if (configOptions === undefined) return undefined;
+	const option = configOptions.find((candidate) => {
+		const id = candidate.id.toLowerCase();
+		const category = candidate.category?.toLowerCase();
+		return (
+			REASONING_OPTION_IDS.some((known) => id === known || id.includes(known)) ||
+			category === "reasoning" ||
+			category === "thinking"
+		);
+	});
+	if (option?.options === undefined) return undefined;
+	const levels: AcpReasoningLevel[] = [];
+	for (const entry of option.options) {
+		const value =
+			typeof entry === "string"
+				? entry
+				: typeof entry === "object" && entry !== null && "value" in entry
+					? (entry as { value?: unknown }).value
+					: undefined;
+		const level = parseReasoningLevel(value);
+		if (level !== undefined && !levels.includes(level)) levels.push(level);
+	}
+	return levels.length === 0 ? undefined : levels;
+}
+
+function defaultReasoningLevelFromConfigOptions(
+	configOptions: AcpProbeContext["configOptions"],
+): AcpReasoningLevel | undefined {
+	if (configOptions === undefined) return undefined;
+	const option = configOptions.find((candidate) =>
+		REASONING_OPTION_IDS.some((known) => candidate.id.toLowerCase().includes(known)),
+	);
+	return parseReasoningLevel(option?.currentValue);
+}
+
+function presetModelDefaults(
+	preset: AcpPreset | undefined,
+	modelId: string,
+): Partial<AcpModelConfig> | undefined {
+	if (preset === undefined) return undefined;
+	const template = ACP_PRESET_TEMPLATES[preset];
+	return template.defaultModels.find((model) => model.id === modelId);
+}
+
+/**
+ * Builds a complete model configuration for one probed ACP model.
+ *
+ * An ACP agent often advertises a model as nothing but an id and a name. A model that then lands
+ * in the catalog with only `supportsTools` set cannot be routed for vision, reasoning, or media
+ * work, so every upstream signal — prompt capabilities, config options, the preset template, and
+ * finally the model id and description — is folded in here.
+ */
+export function inferAcpModelDefaults(
+	modelInfo: AcpDiscoveredModel,
+	probeContext: AcpProbeContext = {},
+	preset?: AcpPreset,
+): AcpModelConfig {
+	const id = modelInfo.id.trim();
+	const template = presetModelDefaults(preset, id);
+	const promptCapabilities = probeContext.promptCapabilities;
+	const upstreamCapabilities = new Set(
+		(modelInfo.capabilities ?? []).map((capability) => capability.trim().toLowerCase()),
+	);
+	const modalities = new Set(
+		(modelInfo.inputModalities ?? []).map((modality) => modality.trim().toLowerCase()),
+	);
+	const description = modelInfo.description ?? "";
+	const configReasoningLevels = reasoningLevelsFromConfigOptions(probeContext.configOptions);
+	const upstreamReasoningLevels = (modelInfo.reasoningLevels ?? []).flatMap((level) => {
+		const parsed = parseReasoningLevel(level);
+		return parsed === undefined ? [] : [parsed];
+	});
+	const reasoningLevels =
+		upstreamReasoningLevels.length > 0
+			? upstreamReasoningLevels
+			: (configReasoningLevels ?? template?.reasoningLevels);
+	const defaultReasoningLevel =
+		parseReasoningLevel(modelInfo.defaultReasoningLevel) ??
+		defaultReasoningLevelFromConfigOptions(probeContext.configOptions) ??
+		template?.defaultReasoningLevel ??
+		"medium";
+	const supportsReasoning =
+		upstreamCapabilities.has("reasoning") ||
+		upstreamCapabilities.has("thinking") ||
+		reasoningLevels !== undefined ||
+		template?.supportsReasoning === true ||
+		REASONING_ID_PATTERN.test(id) ||
+		REASONING_ID_PATTERN.test(description);
+	const supportsImage =
+		promptCapabilities?.image === true ||
+		modalities.has("image") ||
+		upstreamCapabilities.has("vision") ||
+		upstreamCapabilities.has("image") ||
+		template?.supportsImage === true ||
+		IMAGE_ID_PATTERN.test(id) ||
+		IMAGE_ID_PATTERN.test(description);
+	const supportsAudio =
+		promptCapabilities?.audio === true ||
+		modalities.has("audio") ||
+		upstreamCapabilities.has("audio") ||
+		template?.supportsAudio === true ||
+		AUDIO_ID_PATTERN.test(id);
+	const supportsVideoInput =
+		promptCapabilities?.video === true ||
+		modalities.has("video") ||
+		upstreamCapabilities.has("video") ||
+		template?.supportsVideoInput === true ||
+		VIDEO_ID_PATTERN.test(id);
+	const presetTemplate = preset === undefined ? undefined : ACP_PRESET_TEMPLATES[preset];
+	const supportsImageGeneration =
+		upstreamCapabilities.has("image.generate") ||
+		upstreamCapabilities.has("image_generation") ||
+		template?.supportsImageGeneration === true ||
+		presetTemplate?.supportsImageGeneration === true;
+	const supportsVideoGeneration =
+		upstreamCapabilities.has("video.generate") ||
+		upstreamCapabilities.has("video_generation") ||
+		template?.supportsVideoGeneration === true ||
+		presetTemplate?.supportsVideoGeneration === true;
+
+	return createAcpModel(id, {
+		capabilities: [...(modelInfo.capabilities ?? [])],
+		contextWindow: modelInfo.contextWindow ?? template?.contextWindow ?? DEFAULT_ACP_CONTEXT_WINDOW,
+		defaultReasoningLevel,
+		maxOutputTokens:
+			modelInfo.maxOutputTokens ?? template?.maxOutputTokens ?? DEFAULT_ACP_MAX_OUTPUT_TOKENS,
+		supportsAudio,
+		supportsImage,
+		supportsImageGeneration,
+		supportsReasoning,
+		supportsTools: upstreamCapabilities.has("tools") ? true : (template?.supportsTools ?? true),
+		supportsVideoGeneration,
+		supportsVideoInput,
+		...(reasoningLevels === undefined ? {} : { reasoningLevels: [...reasoningLevels] }),
+		...(modelInfo.name === undefined ? {} : { name: modelInfo.name }),
+	});
+}
+
+const DEFAULT_ACP_CONTEXT_WINDOW = 128_000;
+const DEFAULT_ACP_MAX_OUTPUT_TOKENS = 8_192;
+
+/** Runtime fields a user set by hand; an upstream refresh must never reset them. */
+const PRESERVED_ACP_RUNTIME_FIELDS = [
+	"enabled",
+	"capabilities",
+	"supportsSidechat",
+] as const satisfies readonly (keyof AcpModelConfig)[];
+
+export interface SyncAcpModelsResult {
+	readonly models: readonly AcpModelConfig[];
+	readonly addedCount: number;
+	readonly removedCount: number;
+	readonly updatedCount: number;
+}
+
+/**
+ * Reconciles the saved ACP model catalog with the agent's current `availableModels`.
+ *
+ * The agent is authoritative: a model it no longer returns is removed rather than kept as a
+ * stale entry that fails every session. Surviving models keep their enabled flag and custom
+ * capability tags and take the upstream capabilities, limits, and name.
+ */
+export function syncAcpModels(
+	existing: readonly AcpModelConfig[],
+	probeResult: { readonly models: readonly AcpDiscoveredModel[] },
+	preset?: AcpPreset,
+	probeContext: AcpProbeContext = {},
+): SyncAcpModelsResult {
+	const existingById = new Map(existing.map((model) => [model.id, model]));
+	const upstreamIds = new Set(probeResult.models.map((model) => model.id.trim()));
+	const models: AcpModelConfig[] = [];
+	let addedCount = 0;
+	let updatedCount = 0;
+
+	for (const upstream of probeResult.models) {
+		const id = upstream.id.trim();
+		const inferred = inferAcpModelDefaults({ ...upstream, id }, probeContext, preset);
+		const previous = existingById.get(id);
+		if (previous === undefined) {
+			addedCount += 1;
+			models.push({ ...inferred, enabled: true });
+			continue;
+		}
+		const next = createAcpModel(id, {
+			...inferred,
+			...Object.fromEntries(PRESERVED_ACP_RUNTIME_FIELDS.map((field) => [field, previous[field]])),
+		});
+		if (JSON.stringify(next) !== JSON.stringify(previous)) updatedCount += 1;
+		models.push(next);
+	}
+
+	let removedCount = 0;
+	for (const model of existing) {
+		if (!upstreamIds.has(model.id)) removedCount += 1;
+	}
+
+	return { addedCount, models, removedCount, updatedCount };
 }

@@ -82,12 +82,19 @@ export interface AcpPromptCapabilities {
 	readonly audio?: boolean;
 	readonly embeddedContext?: boolean;
 	readonly image?: boolean;
+	readonly video?: boolean;
 }
 
 export interface AcpSessionModelInfo {
 	readonly description?: string;
 	readonly modelId: string;
 	readonly name?: string;
+	readonly contextWindow?: number;
+	readonly maxOutputTokens?: number;
+	readonly capabilities?: readonly string[];
+	readonly inputModalities?: readonly string[];
+	readonly reasoningLevels?: readonly string[];
+	readonly defaultReasoningLevel?: string;
 }
 
 export interface AcpSessionModels {
@@ -97,6 +104,7 @@ export interface AcpSessionModels {
 
 export interface AcpSessionConfigOption {
 	readonly currentValue?: unknown;
+	readonly category?: string;
 	readonly description?: string;
 	readonly id: string;
 	readonly name: string;

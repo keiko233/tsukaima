@@ -1128,3 +1128,515 @@ describe("Model policy router", () => {
 		]);
 	});
 });
+
+/** A `/responses` SSE body from already-serialized `response.*` events. */
+function responsesSse(events: readonly unknown[]): Response {
+	const body = events.map((event) => sseData(event)).join("");
+	return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+const responsesModel: TestModel = { ...model, id: "test-model", reasoning: true };
+
+function responsesStreams(
+	fetch: FetchMock,
+	modelConfigs: readonly OpenAICompatibleModelConfig[] = [],
+	config: { readonly api?: "openai-completions" | "openai-responses" } = {},
+) {
+	return createOpenAICompatibleStreams(
+		{
+			apiKey: "test-key",
+			baseUrl: "https://model.example/v1",
+			fetch: fetch as unknown as FetchFunction,
+			...(config.api === undefined ? {} : { api: config.api }),
+		},
+		modelConfigs,
+	);
+}
+
+async function collectEvents(
+	stream: ReturnType<typeof createOpenAICompatibleStreams>["stream"],
+	context: Context,
+	requestModel: TestModel = responsesModel,
+) {
+	const events = [];
+	for await (const event of stream(requestModel, normalizeContext(context))) events.push(event);
+	return events;
+}
+
+describe("OpenAI Responses dialect", () => {
+	test("posts to /responses with streaming text and usage", async () => {
+		const fetch = mock(async () =>
+			responsesSse([
+				{ response: { id: "resp-1", model: "remote-model" }, type: "response.created" },
+				{
+					item: { id: "msg-1", role: "assistant", type: "message" },
+					output_index: 0,
+					type: "response.output_item.added",
+				},
+				{ delta: "Hello, ", item_id: "msg-1", type: "response.output_text.delta" },
+				{ delta: "Tsukaima.", item_id: "msg-1", type: "response.output_text.delta" },
+				{
+					item: { id: "msg-1", role: "assistant", type: "message" },
+					item_id: "msg-1",
+					output_index: 0,
+					type: "response.output_item.done",
+				},
+				{
+					response: {
+						id: "resp-1",
+						model: "remote-model",
+						status: "completed",
+						usage: {
+							input_tokens: 19,
+							input_tokens_details: { cached_tokens: 4 },
+							output_tokens: 11,
+							output_tokens_details: { reasoning_tokens: 6 },
+						},
+					},
+					type: "response.completed",
+				},
+			]),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [{ api: "openai-responses", modelId: "test-model" }]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+
+		const [url, request] = fetch.mock.calls[0] as [string, RequestInit];
+		expect(url).toBe("https://model.example/v1/responses");
+		expect(request.method).toBe("POST");
+		const body = JSON.parse(request.body as string) as Record<string, unknown>;
+		expect(body.model).toBe("test-model");
+		expect(body.stream).toBe(true);
+		expect(body.store).toBe(false);
+		expect(body.max_output_tokens).toBe(4_096);
+		expect(body.input).toEqual([{ content: [{ text: "hi", type: "input_text" }], role: "user" }]);
+		expect(events.map((event) => event.type)).toEqual([
+			"start",
+			"text_start",
+			"text_delta",
+			"text_delta",
+			"text_end",
+			"done",
+		]);
+		expect(events.at(-1)).toMatchObject({
+			message: {
+				content: [{ text: "Hello, Tsukaima.", type: "text" }],
+				responseId: "resp-1",
+				responseModel: "remote-model",
+				stopReason: "stop",
+				usage: {
+					cacheRead: 4,
+					input: 15,
+					output: 11,
+					reasoning: 6,
+					totalTokens: 30,
+				},
+			},
+			reason: "stop",
+		});
+	});
+
+	test("streams reasoning summaries and maps thinking levels through thinkingLevelMap", async () => {
+		const fetch = mock(async () =>
+			responsesSse([
+				{
+					item: { id: "rs-1", summary: [], type: "reasoning" },
+					output_index: 0,
+					type: "response.output_item.added",
+				},
+				{
+					delta: "weighing options",
+					item_id: "rs-1",
+					type: "response.reasoning_summary_text.delta",
+				},
+				{
+					item: { id: "rs-1", summary: [], type: "reasoning" },
+					item_id: "rs-1",
+					output_index: 0,
+					type: "response.output_item.done",
+				},
+				{
+					item: { id: "msg-1", role: "assistant", type: "message" },
+					output_index: 1,
+					type: "response.output_item.added",
+				},
+				{ delta: "answer", item_id: "msg-1", type: "response.output_text.delta" },
+				{
+					item: { id: "msg-1", role: "assistant", type: "message" },
+					item_id: "msg-1",
+					output_index: 1,
+					type: "response.output_item.done",
+				},
+				{ response: { status: "completed" }, type: "response.completed" },
+			]),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [
+			{
+				api: "openai-responses",
+				defaultReasoningLevel: "medium",
+				modelId: "test-model",
+				reasoningLevels: ["minimal", "low", "medium", "high"],
+				supportsReasoning: true,
+				thinkingLevelMap: { high: "xhigh", minimal: "none" },
+			},
+		]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+
+		const body = JSON.parse((fetch.mock.calls[0] as [string, RequestInit])[1].body as string) as {
+			include?: string[];
+			reasoning?: { effort: string; summary?: string };
+		};
+		expect(body.reasoning).toEqual({ effort: "medium", summary: "auto" });
+		expect(body.include).toEqual(["reasoning.encrypted_content"]);
+		expect(events.map((event) => event.type)).toEqual([
+			"start",
+			"thinking_start",
+			"thinking_delta",
+			"thinking_end",
+			"text_start",
+			"text_delta",
+			"text_end",
+			"done",
+		]);
+		expect(events.at(-1)).toMatchObject({
+			message: {
+				content: [
+					{ thinking: "weighing options", type: "thinking" },
+					{ text: "answer", type: "text" },
+				],
+			},
+		});
+	});
+
+	test("maps a requested thinking level through thinkingLevelMap", async () => {
+		const fetch = mock(async () =>
+			responsesSse([{ response: { status: "completed" }, type: "response.completed" }]),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [
+			{
+				api: "openai-responses",
+				defaultReasoningLevel: "high",
+				modelId: "test-model",
+				supportsReasoning: true,
+				thinkingLevelMap: { high: "xhigh" },
+			},
+		]);
+		await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+		const body = JSON.parse((fetch.mock.calls[0] as [string, RequestInit])[1].body as string) as {
+			reasoning?: { effort: string };
+		};
+		expect(body.reasoning?.effort).toBe("xhigh");
+	});
+
+	test("streams tool calls and declares Responses-shaped tools", async () => {
+		const fetch = mock(async () =>
+			responsesSse([
+				{
+					item: {
+						arguments: "",
+						call_id: "call-1",
+						id: "fc-1",
+						name: "read_file",
+						type: "function_call",
+					},
+					output_index: 0,
+					type: "response.output_item.added",
+				},
+				{
+					delta: '{"path":',
+					item_id: "fc-1",
+					type: "response.function_call_arguments.delta",
+				},
+				{
+					delta: '"/tmp/tsukaima.txt"}',
+					item_id: "fc-1",
+					type: "response.function_call_arguments.delta",
+				},
+				{
+					item: {
+						arguments: '{"path":"/tmp/tsukaima.txt"}',
+						call_id: "call-1",
+						id: "fc-1",
+						name: "read_file",
+						type: "function_call",
+					},
+					item_id: "fc-1",
+					output_index: 0,
+					type: "response.output_item.done",
+				},
+				{ response: { status: "completed" }, type: "response.completed" },
+			]),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [{ api: "openai-responses", modelId: "test-model" }]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "read it", role: "user", timestamp: 1 }],
+			tools: [tool],
+		});
+
+		const body = JSON.parse((fetch.mock.calls[0] as [string, RequestInit])[1].body as string) as {
+			tools?: unknown[];
+		};
+		expect(body.tools).toEqual([
+			{
+				description: tool.description,
+				name: tool.name,
+				parameters: tool.parameters,
+				type: "function",
+			},
+		]);
+		expect(events.map((event) => event.type)).toEqual([
+			"start",
+			"toolcall_start",
+			"toolcall_delta",
+			"toolcall_delta",
+			"toolcall_end",
+			"done",
+		]);
+		expect(events.at(-1)).toMatchObject({
+			message: {
+				content: [
+					{
+						arguments: { path: "/tmp/tsukaima.txt" },
+						id: "call-1|fc-1",
+						name: "read_file",
+						type: "toolCall",
+					},
+				],
+				stopReason: "toolUse",
+			},
+			reason: "toolUse",
+		});
+	});
+
+	test("replays a non-streaming Responses payload", async () => {
+		const fetch = mock(async () =>
+			Response.json({
+				id: "resp-2",
+				incomplete_details: null,
+				model: "remote-model",
+				output: [
+					{
+						id: "rs-1",
+						summary: [{ text: "thinking hard", type: "summary_text" }],
+						type: "reasoning",
+					},
+					{
+						content: [{ text: "final answer", type: "output_text" }],
+						id: "msg-1",
+						role: "assistant",
+						type: "message",
+					},
+				],
+				status: "completed",
+				usage: { input_tokens: 7, output_tokens: 3 },
+			}),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [{ api: "openai-responses", modelId: "test-model" }]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+
+		expect(events.map((event) => event.type)).toEqual([
+			"start",
+			"thinking_start",
+			"thinking_delta",
+			"thinking_end",
+			"text_start",
+			"text_delta",
+			"text_end",
+			"done",
+		]);
+		expect(events.at(-1)).toMatchObject({
+			message: {
+				content: [
+					{ thinking: "thinking hard", type: "thinking" },
+					{ text: "final answer", type: "text" },
+				],
+				stopReason: "stop",
+				usage: { input: 7, output: 3, totalTokens: 10 },
+			},
+		});
+	});
+
+	test("reports an incomplete response as a length stop", async () => {
+		const fetch = mock(async () =>
+			responsesSse([
+				{
+					item: { id: "msg-1", role: "assistant", type: "message" },
+					output_index: 0,
+					type: "response.output_item.added",
+				},
+				{ delta: "truncated", item_id: "msg-1", type: "response.output_text.delta" },
+				{
+					item: { id: "msg-1", role: "assistant", type: "message" },
+					item_id: "msg-1",
+					output_index: 0,
+					type: "response.output_item.done",
+				},
+				{
+					response: {
+						incomplete_details: { reason: "max_output_tokens" },
+						status: "incomplete",
+					},
+					type: "response.incomplete",
+				},
+			]),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [{ api: "openai-responses", modelId: "test-model" }]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+
+		expect(events.at(-1)).toMatchObject({
+			message: { rawStopReason: "max_output_tokens", stopReason: "length" },
+			reason: "length",
+		});
+	});
+
+	test("fails the attempt on a response.failed event", async () => {
+		const fetch = mock(async () =>
+			responsesSse([
+				{
+					response: { error: { message: "upstream exploded" } },
+					type: "response.failed",
+				},
+			]),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [{ api: "openai-responses", modelId: "test-model" }]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+
+		expect(events.at(-1)).toMatchObject({
+			error: {
+				errorMessage: expect.stringContaining("upstream exploded"),
+				stopReason: "error",
+			},
+			reason: "error",
+		});
+	});
+
+	test("aborts headers that never arrive on the Responses dialect", async () => {
+		let abortReason: unknown;
+		const fetch = mock(async (_input: string, init?: RequestInit) => {
+			init?.signal?.addEventListener(
+				"abort",
+				() => {
+					abortReason = init.signal?.reason;
+				},
+				{ once: true },
+			);
+			return await new Promise<Response>(() => {});
+		}) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [
+			{ api: "openai-responses", modelId: "test-model", requestTimeoutMs: 20 },
+		]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+
+		expect(abortReason).toBeInstanceOf(OpenAIRequestTimeoutError);
+		expect(abortReason).toMatchObject({ phase: "response", timeoutMs: 20 });
+		expect(events.at(-1)).toMatchObject({
+			error: {
+				errorMessage: expect.stringContaining("timed out after 20ms"),
+				stopReason: "error",
+			},
+			reason: "error",
+		});
+	});
+
+	test("aborts a stalled Responses stream and reports a retryable timeout", async () => {
+		let abortReason: unknown;
+		const encoder = new TextEncoder();
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(
+					encoder.encode(
+						sseData({
+							item: { id: "msg-1", role: "assistant", type: "message" },
+							output_index: 0,
+							type: "response.output_item.added",
+						}),
+					),
+				);
+				controller.enqueue(
+					encoder.encode(
+						sseData({
+							delta: "partial answer",
+							item_id: "msg-1",
+							type: "response.output_text.delta",
+						}),
+					),
+				);
+			},
+		});
+		const fetch = mock(async (_input: string, init?: RequestInit) => {
+			init?.signal?.addEventListener(
+				"abort",
+				() => {
+					abortReason = init.signal?.reason;
+				},
+				{ once: true },
+			);
+			return new Response(body, { headers: { "content-type": "text/event-stream" } });
+		}) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [
+			{ api: "openai-responses", modelId: "test-model", requestTimeoutMs: 20 },
+		]);
+		const events = await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+
+		expect(abortReason).toBeInstanceOf(OpenAIRequestTimeoutError);
+		expect(abortReason).toMatchObject({ phase: "stream", timeoutMs: 20 });
+		expect(
+			events.some((event) => event.type === "text_delta" && event.delta === "partial answer"),
+		).toBe(true);
+		expect(events.at(-1)).toMatchObject({
+			error: {
+				errorMessage: expect.stringContaining("stalled for 20ms"),
+				stopReason: "error",
+			},
+			reason: "error",
+		});
+	});
+
+	test("uses the provider-level dialect when a model does not declare one", async () => {
+		const fetch = mock(async () =>
+			responsesSse([{ response: { status: "completed" }, type: "response.completed" }]),
+		) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [{ modelId: "test-model" }], {
+			api: "openai-responses",
+		});
+		await collectEvents(streams.stream, {
+			messages: [{ content: "hi", role: "user", timestamp: 1 }],
+		});
+		expect((fetch.mock.calls[0] as [string, RequestInit])[0]).toBe(
+			"https://model.example/v1/responses",
+		);
+	});
+
+	test("reports a model with no output token limit before sending anything", async () => {
+		const fetch = mock(async () => responsesSse([])) as unknown as FetchMock;
+		const streams = responsesStreams(fetch, [{ api: "openai-responses", modelId: "test-model" }]);
+		const events = await collectEvents(
+			streams.stream,
+			{ messages: [{ content: "hi", role: "user", timestamp: 1 }] },
+			{ ...responsesModel, maxTokens: Number.NaN },
+		);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(events.at(-1)).toMatchObject({
+			error: {
+				errorMessage: "Model has no output token limit: test-model",
+				stopReason: "error",
+			},
+			reason: "error",
+		});
+	});
+});

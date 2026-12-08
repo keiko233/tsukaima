@@ -6,6 +6,7 @@ import {
 	AcpProcessManager,
 	type AcpManagedClient,
 	type AcpPromptCapabilities,
+	type AcpSessionConfigOption,
 	type AcpSpawnSpec,
 } from "./process-manager.ts";
 import {
@@ -72,11 +73,26 @@ export function createStdioAcpConnector(
 						modelId: model.id,
 						...(model.name === undefined ? {} : { name: model.name }),
 						...(model.description === undefined ? {} : { description: model.description }),
+						...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+						...(model.maxOutputTokens === undefined
+							? {}
+							: { maxOutputTokens: model.maxOutputTokens }),
+						...(model.capabilities === undefined ? {} : { capabilities: model.capabilities }),
+						...(model.inputModalities === undefined
+							? {}
+							: { inputModalities: model.inputModalities }),
+						...(model.reasoningLevels === undefined
+							? {}
+							: { reasoningLevels: model.reasoningLevels }),
+						...(model.defaultReasoningLevel === undefined
+							? {}
+							: { defaultReasoningLevel: model.defaultReasoningLevel }),
 					})),
 					...(result.configOptions === undefined
 						? {}
 						: {
 								configOptions: result.configOptions.map((option) => ({
+									...(option.category === undefined ? {} : { category: option.category }),
 									id: option.id,
 									name: option.name,
 									type: option.type ?? "select",
@@ -111,6 +127,8 @@ export interface AcpProbeResult {
 	};
 	readonly models: readonly AcpModelInfo[];
 	readonly promptCapabilities?: AcpPromptCapabilities;
+	/** Session config options, including any reasoning-effort / thinking-level selector. */
+	readonly configOptions?: readonly AcpSessionConfigOption[];
 	readonly availableCommands: readonly string[];
 	readonly stderr?: string;
 	readonly error?: string;
@@ -176,6 +194,7 @@ export async function probeAcpProfile(
 									? { embeddedContext: promptCapsRaw.embeddedContext }
 									: {}),
 								...(typeof promptCapsRaw.image === "boolean" ? { image: promptCapsRaw.image } : {}),
+								...(typeof promptCapsRaw.video === "boolean" ? { video: promptCapsRaw.video } : {}),
 							};
 				const agentInfoRaw = isRecord(initRecord.agentInfo) ? initRecord.agentInfo : undefined;
 				const agentInfo =
@@ -193,7 +212,22 @@ export async function probeAcpProfile(
 					id: model.modelId,
 					...(model.name === undefined ? {} : { name: model.name }),
 					...(model.description === undefined ? {} : { description: model.description }),
+					...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+					...(model.maxOutputTokens === undefined
+						? {}
+						: { maxOutputTokens: model.maxOutputTokens }),
+					...(model.capabilities === undefined ? {} : { capabilities: model.capabilities }),
+					...(model.inputModalities === undefined
+						? {}
+						: { inputModalities: model.inputModalities }),
+					...(model.reasoningLevels === undefined
+						? {}
+						: { reasoningLevels: model.reasoningLevels }),
+					...(model.defaultReasoningLevel === undefined
+						? {}
+						: { defaultReasoningLevel: model.defaultReasoningLevel }),
 				}));
+				const configOptions = session.configOptions ?? [];
 				const stderr = capturedClient?.getStderr().trim();
 				return {
 					availableCommands: [],
@@ -201,6 +235,7 @@ export async function probeAcpProfile(
 					ok: true,
 					profileId: profile.id,
 					...(agentInfo === undefined ? {} : { agentInfo }),
+					...(configOptions.length === 0 ? {} : { configOptions }),
 					...(promptCapabilities === undefined ? {} : { promptCapabilities }),
 					...(stderr === undefined || stderr.length === 0 ? {} : { stderr: stderr.slice(-1024) }),
 				};

@@ -74,5 +74,14 @@
 	"save_failed": "保存模型目录失败",
 	"status_needs_attention": "Provider 需要处理",
 	"plugin_identity": "{id} · v{version}",
-	"capability_sidechat": "侧聊"
+	"capability_sidechat": "侧聊",
+	"api_mode": "API 方言",
+	"api_mode_hint": "该端点模型使用的接口格式。`inherit` 使用宿主默认的 /chat/completions。",
+	"model_api_mode": "模型 API 方言",
+	"model_api_mode_hint": "仅覆盖该模型的端点方言。",
+	"discovery_sync": "新增 {added} · 移除 {removed} · 更新 {updated}",
+	"capability_video_input": "视频输入",
+	"capability_audio_output": "音频输出",
+	"capability_tts": "语音合成",
+	"capability_transcribe": "语音识别"
 }

@@ -36,6 +36,7 @@ import {
 	acpReasoningLevelSchema,
 	createAcpModel,
 	createPresetProfile,
+	syncAcpModels,
 	type AcpModelConfig,
 	type AcpPreset,
 	type AcpProfileConfig,
@@ -1126,31 +1127,33 @@ function AcpPanel() {
 				},
 				requestTimeoutMs: activeProfile.requestTimeoutMs,
 			});
-			const known = new Set(activeProfile.models.map((model) => model.id));
-			const additions = result.models.filter((model) => !known.has(model.id));
 			setProbeState({ profileId: activeProfile.id, result });
-			if (additions.length > 0) {
-				setProfiles((current) =>
-					current.map((profile) => {
-						if (profile.id !== activeProfile.id) return profile;
-						const currentIds = new Set(profile.models.map((model) => model.id));
-						const discovered = additions
-							.filter((model) => !currentIds.has(model.id))
-							.map((model) =>
-								createAcpModel(model.id, {
-									enabled: true,
-									supportsTools: true,
-									...(model.name === undefined ? {} : { name: model.name }),
-								}),
-							);
-						return { ...profile, models: [...profile.models, ...discovered] };
-					}),
-				);
-			}
+			// The agent is authoritative: a model it no longer returns is removed rather than kept
+			// as a stale entry that fails every session.
+			const synced = syncAcpModels(
+				activeProfile.models,
+				result,
+				activeProfile.preset,
+				{
+					...(result.configOptions === undefined ? {} : { configOptions: result.configOptions }),
+					...(result.promptCapabilities === undefined
+						? {}
+						: { promptCapabilities: result.promptCapabilities }),
+				},
+			);
+			setProfiles((current) =>
+				current.map((profile) =>
+					profile.id === activeProfile.id ? { ...profile, models: [...synced.models] } : profile,
+				),
+			);
 			if (result.ok) {
 				toast.success(
 					t.t("probe_success"),
-					t.t("probe_models_added", { count: String(additions.length) }),
+					t.t("probe_models_synced", {
+						added: String(synced.addedCount),
+						removed: String(synced.removedCount),
+						updated: String(synced.updatedCount),
+					}),
 				);
 			} else {
 				toast.error(t.t("probe_failed"), result.error ?? t.t("unknown_error"));
