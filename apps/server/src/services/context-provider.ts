@@ -35,7 +35,7 @@ import {
 } from "./conversation-policy.ts";
 import { queryCrossSession, renderCrossSession } from "./cross-session.ts";
 import { parseWarmState, renderWarmStateLines } from "./memory-consolidation.ts";
-import { MemoryService, type RankedMemory } from "./memory-service.ts";
+import { MemoryService, type MemoryRecord, type RankedMemory } from "./memory-service.ts";
 import { ADMIN_SETTINGS_TOOL_NAMES } from "./admin-settings-tools.ts";
 import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "./tool-compression-tools.ts";
 import { DATA_HYGIENE_ADMIN_TOOL_NAMES } from "./data-hygiene-tools.ts";
@@ -168,6 +168,11 @@ function isWarmStateRow(memory: {
 }
 const QA_HEADER = "You answered similar questions here before; stay consistent:";
 const LONG_TERM_HEADER = "Known memories, most relevant first:";
+const BEHAVIORAL_DIRECTIVES_HEADER =
+	"Always-on behavior rules from shared memory (apply to every conversation unless a conversation-level capability or plugin toggle says otherwise):";
+/** Bound on always-injected global behavioral rules. */
+const MAX_BEHAVIORAL_DIRECTIVES = 6;
+const BEHAVIORAL_DIRECTIVES_BUDGET_CHARS = 800;
 const OBSERVATION_HEADER = "Recent messages in this group, oldest first (you = your own messages):";
 const CHAT_OBSERVATION_HEADER =
 	"Recent messages in this chat, oldest first (you = your own messages):";
@@ -530,6 +535,9 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 				lines.push(
 					"- Proactively use memory tools without mentioning them: save durable facts, preferences, people, glossary/memes, and commitments; recall when needed; update or forget records with [id:...]. Never mention memory tools or internals in chat.",
 				);
+				lines.push(
+					'- Shared/global behavior rules (style, preference, persona memories and global context notes) apply to every conversation by default. They never override this conversation\'s own policy, capability, or plugin toggles: if a plugin or capability is disabled here (for example stickers), the rule simply cannot be carried out here. When a verified administrator in a private chat or the WebUI console asks for a cross-chat behavioral preference, persist it with scope="global" so it takes effect in other chats too.',
+				);
 			} else {
 				lines.push(
 					"- Memory tools are disabled for this chat; do not call memory_save, memory_recall, memory_update, or memory_forget.",
@@ -735,7 +743,11 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 				);
 				if (collected !== undefined && collected.enabled) {
 					recalled = this.#format(
-						{ ranked: collected.longTerm, warm: collected.warm?.state },
+						{
+							directives: collected.directives,
+							ranked: collected.longTerm,
+							warm: collected.warm?.state,
+						},
 						remaining,
 						speaker?.speakers.flatMap((entry) =>
 							entry.name === undefined ? [entry.userId] : [entry.userId, entry.name],
@@ -961,7 +973,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			...(previousSummary === undefined || previousSummary.length === 0
 				? []
 				: [
-						"Earlier summary to fold forward (preserve real ongoing topics, facts, and commitments; drop outdated persona claims, brief teasing/banter, and style/sticker rules):",
+						"Earlier summary to fold forward (preserve real ongoing topics, facts, and commitments; drop outdated persona claims and brief teasing/banter. Keep explicit ongoing behavioral rules that a user or administrator asked you to follow from now on, such as reply style, brevity, or sticker use: those are standing instructions, not banter):",
 						"<previous-summary>",
 						previousSummary,
 						"</previous-summary>",
@@ -1018,7 +1030,11 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 				return undefined;
 			}
 			const rendered = this.#format(
-				{ ranked: collected.longTerm, warm: collected.warm?.state },
+				{
+					directives: collected.directives,
+					ranked: collected.longTerm,
+					warm: collected.warm?.state,
+				},
 				this.#memoryBudget,
 			);
 			this.#logger.debug("rendered memory context", {
@@ -1092,6 +1108,24 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 					id: entry.memory.id,
 					kind: entry.memory.kind,
 					scope: entry.memory.scope,
+					summary,
+					tier: "long-term",
+				});
+			}
+			// Always-injected behavioral directives are long-term rows too; they are listed even
+			// when query-ranked recall dropped them for an unrelated turn topic.
+			const listedIds = new Set(items.map((item) => item.id));
+			for (const memory of collected.directives) {
+				if (listedIds.has(memory.id)) continue;
+				const summary = (memory.summary.trim() || memory.content.trim())
+					.replace(/\s+/gu, " ")
+					.slice(0, MEMORY_SNIPPET_LIMIT);
+				if (summary.length === 0) continue;
+				listedIds.add(memory.id);
+				items.push({
+					id: memory.id,
+					kind: memory.kind,
+					scope: memory.scope,
 					summary,
 					tier: "long-term",
 				});
@@ -1273,7 +1307,19 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		const longTerm = ranked.filter(
 			(entry) => entry.memory.id !== warm?.memory.id && !isWarmStateRow(entry.memory),
 		);
-		return { enabled: true as const, longTerm, policy, recent, warm };
+		// Behavioral directives (global style/preference/persona rules) must not depend on the
+		// turn's lexical query: "多发表情包" shares no tokens with an unrelated group topic, so
+		// query-ranked recall would silently drop it. Load them directly, deduplicated below.
+		const directives =
+			scopeFilter === undefined
+				? []
+				: (
+						await this.#memoryService.behavioralDirectives({
+							limit: MAX_BEHAVIORAL_DIRECTIVES,
+							scopeFilter,
+						})
+					).filter((memory) => !isWarmStateRow(memory));
+		return { enabled: true as const, directives, longTerm, policy, recent, warm };
 	}
 
 	async #scopeFilter(
@@ -1471,6 +1517,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 
 	#format(
 		input: {
+			readonly directives?: readonly MemoryRecord[];
 			readonly ranked: readonly RankedMemory[];
 			readonly warm: WarmStatePayload | undefined;
 		},
@@ -1485,6 +1532,31 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			used += line.length + 1;
 			return true;
 		};
+		// Always-on behavioral rules first: they are cross-chat directives that must survive a
+		// tight budget, and rows already present in the ranked pool are not repeated.
+		const pool = input.ranked.slice(0, this.#memoryTopK);
+		const rankedIds = new Set(pool.map((entry) => entry.memory.id));
+		const directives: MemoryRecord[] = [];
+		let directiveChars = 0;
+		for (const memory of input.directives ?? []) {
+			if (rankedIds.has(memory.id)) continue;
+			if (directives.length >= MAX_BEHAVIORAL_DIRECTIVES) break;
+			const summary = (memory.summary.trim() || memory.content.trim())
+				.replace(/\s+/gu, " ")
+				.slice(0, MEMORY_SNIPPET_LIMIT);
+			if (summary.length === 0) continue;
+			if (directiveChars + summary.length > BEHAVIORAL_DIRECTIVES_BUDGET_CHARS) break;
+			directives.push(memory);
+			directiveChars += summary.length;
+		}
+		if (directives.length > 0 && push(BEHAVIORAL_DIRECTIVES_HEADER)) {
+			for (const memory of directives) {
+				const summary = (memory.summary.trim() || memory.content.trim())
+					.replace(/\s+/gu, " ")
+					.slice(0, MEMORY_SNIPPET_LIMIT);
+				if (!push(`- [${memory.scope}/${memory.kind}] ${summary}`)) break;
+			}
+		}
 		// Pre-Batch-5 regex warm rows carry no structured state and are deliberately not shown.
 		const warmLines =
 			input.warm === undefined
@@ -1496,7 +1568,6 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 		if (warmLines.length > 0 && push(WARM_HEADER)) {
 			for (const line of warmLines) if (!push(line)) break;
 		}
-		const pool = input.ranked.slice(0, this.#memoryTopK);
 		if (pool.length > 0) {
 			if (push(LONG_TERM_HEADER)) {
 				let shown = 0;

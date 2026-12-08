@@ -309,3 +309,112 @@ describe("hybrid memory retrieval", () => {
 		expect(memorySection?.text).toContain("尊嘟假嘟");
 	});
 });
+
+describe("always-on behavioral directives", () => {
+	test("injects a global style rule into a group turn with an unrelated topic", async () => {
+		const { database, policy } = await setup();
+		await insertConversation(database, { id: "session-directive", kind: "group" });
+		// One ranked slot, taken by an unrelated high-importance fact: the directive must still
+		// reach the turn through the always-on section.
+		const context = provider(database, policy, { memoryTopK: 1 });
+		await database.insert(memories).values([
+			{
+				content: "管理员要求所有群都多发表情包",
+				createdBy: "agent",
+				id: "mem-stickers",
+				importance: 0.5,
+				kind: "style",
+				scope: "global",
+				summary: "多发表情包，哪里都是",
+				visibility: "shared",
+			},
+			{
+				content: "Unrelated high-importance fact",
+				createdBy: "agent",
+				id: "mem-unrelated",
+				importance: 0.99,
+				kind: "fact",
+				scope: "global",
+				summary: "The office wifi password rotates monthly",
+				visibility: "shared",
+			},
+		]);
+
+		const sections = await context.renderTurnContext({
+			conversationId: "durable-session-directive",
+			inputs: [{ envelopeId: "env-1", text: "中午吃什么" }],
+			nowMs: fixedNow.getTime(),
+			triggers: [{ classification: "direct" }],
+		});
+		const memorySection = sections.find((section) => section.key === "memories");
+		expect(memorySection?.text).toContain("多发表情包，哪里都是");
+		expect(memorySection?.text).toContain("Always-on behavior rules");
+		expect(memorySection?.text).toContain("wifi password");
+	});
+
+	test("blocks shared directives when the conversation opts out of shared memory", async () => {
+		const { database, policy } = await setup();
+		await insertConversation(database, { id: "session-optout", kind: "group" });
+		const context = provider(database, policy, { memoryTopK: 2 });
+		await database.insert(memories).values([
+			{
+				content: "管理员要求所有群都多发表情包",
+				createdBy: "agent",
+				id: "mem-shared-directive",
+				kind: "style",
+				scope: "global",
+				summary: "MARKER-SHARED-DIRECTIVE",
+				visibility: "shared",
+			},
+			{
+				content: "Private preference",
+				createdBy: "agent",
+				id: "mem-private-directive",
+				kind: "preference",
+				scope: "global",
+				summary: "MARKER-PRIVATE-DIRECTIVE",
+				visibility: "private",
+			},
+		]);
+		await policy.update({
+			conversationId: "session-optout",
+			policy: { sharedMemoryEnabled: false },
+			scope: "conversation",
+		});
+
+		const text = await context.renderMemories("durable-session-optout");
+		expect(text).toContain("MARKER-PRIVATE-DIRECTIVE");
+		expect(text).not.toContain("MARKER-SHARED-DIRECTIVE");
+
+		const disabled = await policy.update({
+			conversationId: "session-optout",
+			policy: { memoryEnabled: false },
+			scope: "conversation",
+		});
+		expect(disabled.policy.memoryEnabled).toBe(false);
+		expect(await context.renderMemories("durable-session-optout")).toBeUndefined();
+	});
+
+	test("bounds the always-on directive list and keeps it out of the ranked pool", async () => {
+		const { database, policy } = await setup();
+		await insertConversation(database, { id: "session-bounded", kind: "group" });
+		const context = provider(database, policy, { memoryTopK: 2 });
+		const rows = Array.from({ length: 10 }, (_unused, index) => ({
+			content: `Directive body ${index}`,
+			createdBy: "agent" as const,
+			id: `mem-directive-${index}`,
+			importance: 0.5,
+			kind: "style",
+			scope: "global" as const,
+			summary: `Directive ${index}`,
+			visibility: "shared",
+		}));
+		await database.insert(memories).values(rows);
+
+		const text = await context.renderMemories("durable-session-bounded");
+		if (text === undefined) throw new Error("Expected memory text");
+		const directiveLines = text.split("\n").filter((line) => line.startsWith("- [global/style]"));
+		expect(directiveLines.length).toBeLessThanOrEqual(6);
+		expect(text).not.toContain("(+");
+	});
+});

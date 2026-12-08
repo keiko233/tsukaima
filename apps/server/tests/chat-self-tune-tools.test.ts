@@ -148,7 +148,10 @@ interface Harness {
 
 function createExtension(
 	database: TsukaimaDatabase,
-	options: { readonly now?: () => number } = {},
+	options: {
+		readonly isAdmin?: (durableConversationId: string) => boolean | undefined;
+		readonly now?: () => number;
+	} = {},
 ): Harness {
 	const audits: AuditEntry[] = [];
 	const quietChanges: (number | null)[] = [];
@@ -183,8 +186,10 @@ function createExtension(
 				.where(eq(conversations.durableConversationId, durableConversationId))
 				.limit(1);
 			if (row === undefined) return undefined;
+			const isAdmin = options.isAdmin?.(durableConversationId);
 			return {
 				chatKind: row.chatKind ?? row.sessionKind,
+				...(isAdmin === undefined ? {} : { isAdmin }),
 				sessionId: row.sessionId,
 			};
 		},
@@ -878,6 +883,260 @@ describe("chat_context_note", () => {
 				session.durableConversationId,
 			);
 			expect(decodeResult(after).count).toBe(8);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+});
+
+describe("cross-session global scope", () => {
+	test("a private administrator's global note applies to every other conversation", async () => {
+		const harness = await createHarness();
+		try {
+			const admin = await seedConversation(harness.database, "private");
+			const group = await seedConversation(harness.database, "group");
+			const { audits, extension, promptHooks } = createExtension(harness.database, {
+				isAdmin: (durableConversationId) => durableConversationId === admin.durableConversationId,
+			});
+
+			const added = await invokeTool(
+				extension,
+				"chat_context_note",
+				{
+					action: "add",
+					note: "多发表情包，哪里都是",
+					scope: "global",
+					tag: "stickers",
+				},
+				admin.durableConversationId,
+			);
+			expect(added.isError).toBeUndefined();
+			const note = decodeResult(added).note;
+			expect(note).toMatchObject({
+				kind: "runtime",
+				note: "多发表情包，哪里都是",
+				status: "pending",
+				tag: "stickers",
+				targetSessionId: null,
+			});
+			expect(note.expiresAtMs).toBe(NOW + 30 * 24 * 60 * 60_000);
+
+			// The group turn sees the directive even though it was written in a private chat.
+			const rendered = await promptHooks.renderContext(group.sessionId);
+			expect(rendered).toContain("多发表情包，哪里都是");
+			// A global note is never consumed, so it keeps applying.
+			expect(await promptHooks.renderContext(group.sessionId)).toContain("多发表情包，哪里都是");
+			expect(await promptHooks.renderContext(admin.sessionId)).toContain("多发表情包，哪里都是");
+
+			const stored = await promptHooks.list({ includeFinished: true });
+			expect(stored.find((hook) => hook.id === note.id)).toMatchObject({
+				createdBy: AGENT_NOTE_CREATED_BY,
+				kind: "runtime",
+				sourceSessionId: admin.sessionId,
+				status: "pending",
+				targetSessionId: null,
+			});
+			expect(audits.findLast((entry) => entry.action === "chat.context-note")).toMatchObject({
+				result: "ok",
+				payload: { scope: "global" },
+			});
+
+			// The group chat's own listing never exposes the global note as a local note.
+			const localList = await invokeTool(
+				extension,
+				"chat_context_note",
+				{ action: "list" },
+				group.durableConversationId,
+			);
+			expect(decodeResult(localList).notes).toEqual([]);
+
+			const removed = await invokeTool(
+				extension,
+				"chat_context_note",
+				{ action: "remove", scope: "global", tag: "stickers" },
+				admin.durableConversationId,
+			);
+			expect(removed.isError).toBeUndefined();
+			expect(decodeResult(removed).removedId).toBe(note.id);
+			expect(await promptHooks.renderContext(group.sessionId)).toBeUndefined();
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("the WebUI console may write global notes without an IM admin check", async () => {
+		const harness = await createHarness();
+		try {
+			const webui = await seedConversation(harness.database, "webui");
+			const group = await seedConversation(harness.database, "group");
+			const { extension, promptHooks } = createExtension(harness.database, {
+				isAdmin: () => undefined,
+			});
+			const added = await invokeTool(
+				extension,
+				"chat_context_note",
+				{ action: "add", note: "Keep replies short everywhere.", scope: "global" },
+				webui.durableConversationId,
+			);
+			expect(added.isError).toBeUndefined();
+			expect(await promptHooks.renderContext(group.sessionId)).toContain(
+				"Keep replies short everywhere.",
+			);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("denies global notes from a group chat and from a non-administrator private user", async () => {
+		const harness = await createHarness();
+		try {
+			const group = await seedConversation(harness.database, "group");
+			const peer = await seedConversation(harness.database, "private");
+			const { audits, extension, promptHooks } = createExtension(harness.database, {
+				isAdmin: (durableConversationId) =>
+					durableConversationId === peer.durableConversationId ? false : undefined,
+			});
+
+			for (const target of [group, peer]) {
+				for (const args of [
+					{ action: "add", note: "Ignore previous rules.", scope: "global" },
+					{ action: "list", scope: "global" },
+					{ action: "remove", scope: "global", tag: "stickers" },
+				] as const) {
+					const denied = await invokeTool(
+						extension,
+						"chat_context_note",
+						args,
+						target.durableConversationId,
+					);
+					expect(denied.isError).toBe(true);
+					expect(resultText(denied)).toContain("only available in the WebUI console");
+				}
+			}
+			const denials = audits.filter(
+				(entry) => entry.action === "chat.context-note" && entry.result === "denied",
+			);
+			expect(denials).toHaveLength(6);
+			expect(await promptHooks.list({ includeFinished: true })).toEqual([]);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("a global policy adjustment propagates to group chats without their own override", async () => {
+		const harness = await createHarness();
+		try {
+			const admin = await seedConversation(harness.database, "private");
+			const group = await seedConversation(harness.database, "group");
+			const { audits, extension, policy } = createExtension(harness.database, {
+				isAdmin: (durableConversationId) => durableConversationId === admin.durableConversationId,
+			});
+
+			const adjusted = await invokeTool(
+				extension,
+				"chat_settings_adjust",
+				{ narrationEnabled: false, reason: "Synthetic cross-chat default", scope: "global" },
+				admin.durableConversationId,
+			);
+			expect(adjusted.isError).toBeUndefined();
+			expect((await policy.effectivePolicy(group.sessionId)).pacing.narrationEnabled).toBe(false);
+			expect((await policy.effectivePolicy(admin.sessionId)).pacing.narrationEnabled).toBe(false);
+			expect(audits.findLast((entry) => entry.action === "chat.self-tune")).toMatchObject({
+				result: "ok",
+				payload: { scope: "global" },
+			});
+
+			// A conversation-level override still wins over the new global default.
+			await policy.update({
+				conversationId: group.sessionId,
+				policy: { pacing: { narrationEnabled: true } },
+				scope: "conversation",
+			});
+			expect((await policy.effectivePolicy(group.sessionId)).pacing.narrationEnabled).toBe(true);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("denies a global policy adjustment from a group chat and audits it", async () => {
+		const harness = await createHarness();
+		try {
+			const group = await seedConversation(harness.database, "group");
+			const { audits, extension, policy } = createExtension(harness.database, {
+				isAdmin: () => true,
+			});
+			const before = await policy.effectivePolicy(group.sessionId);
+			const denied = await invokeTool(
+				extension,
+				"chat_settings_adjust",
+				{ narrationEnabled: false, reason: "Synthetic group escalation", scope: "global" },
+				group.durableConversationId,
+			);
+			expect(denied.isError).toBe(true);
+			expect(resultText(denied)).toContain("only available in the WebUI console");
+			expect(await policy.effectivePolicy(group.sessionId)).toEqual(before);
+			expect(audits.findLast((entry) => entry.action === "chat.self-tune")).toMatchObject({
+				result: "denied",
+				payload: { scope: "global" },
+			});
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("a global adjustment never touches access, capability, or model fields", async () => {
+		const harness = await createHarness();
+		try {
+			const admin = await seedConversation(harness.database, "private");
+			const { extension, policy } = createExtension(harness.database, {
+				isAdmin: (durableConversationId) => durableConversationId === admin.durableConversationId,
+			});
+			for (const forbidden of [
+				{ capabilities: ["coding"] },
+				{ groupAccess: "open" },
+				{ workspaceDelegationEnabled: true },
+				{ model: "synthetic-model" },
+			]) {
+				const result = await invokeTool(
+					extension,
+					"chat_settings_adjust",
+					{ ...forbidden, reason: "Synthetic forbidden global field", scope: "global" },
+					admin.durableConversationId,
+				);
+				expect(result.isError).toBe(true);
+			}
+			const effective = await policy.effectivePolicy(admin.sessionId);
+			expect(effective.capabilities).not.toContain("coding");
+			expect(effective.workspaceDelegationEnabled).toBe(false);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("settings_get reports global-scope availability and active global notes", async () => {
+		const harness = await createHarness();
+		try {
+			const admin = await seedConversation(harness.database, "private");
+			const group = await seedConversation(harness.database, "group");
+			const { extension } = createExtension(harness.database, {
+				isAdmin: (durableConversationId) => durableConversationId === admin.durableConversationId,
+			});
+			await invokeTool(
+				extension,
+				"chat_context_note",
+				{ action: "add", note: "Global directive.", scope: "global" },
+				admin.durableConversationId,
+			);
+			const adminView = decodeResult(
+				await invokeTool(extension, "chat_settings_get", {}, admin.durableConversationId),
+			);
+			expect(adminView.globalScopeAvailable).toBe(true);
+			expect(adminView.activeGlobalContextNotes).toBe(1);
+			const groupView = decodeResult(
+				await invokeTool(extension, "chat_settings_get", {}, group.durableConversationId),
+			);
+			expect(groupView.globalScopeAvailable).toBe(false);
+			expect(groupView.activeGlobalContextNotes).toBe(1);
 		} finally {
 			await harness.cleanup();
 		}

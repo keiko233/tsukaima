@@ -4,6 +4,9 @@ import { promptHooks, type TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
 import { isRecord } from "../records.ts";
 
+/** Creator tag of the cross-chat directives written by the chat self-tune tools. */
+const AGENT_NOTE_CREATED_BY = "agent-note";
+
 export type PromptHookKind = "context" | "resume" | "runtime";
 
 export interface PromptHook {
@@ -228,10 +231,32 @@ export class PromptHookService {
 	}
 
 	async renderContext(sessionId: string): Promise<string | undefined> {
+		return this.#render(sessionId, { includeShared: true });
+	}
+
+	/**
+	 * Render hooks for a conversation that opted out of shared memory. Cross-chat (`targetSessionId`
+	 * null) agent notes are shared behavioral directives, so they are withheld here; hooks written
+	 * for this session still render.
+	 */
+	async renderContextExcludingShared(sessionId: string): Promise<string | undefined> {
+		return this.#render(sessionId, { includeShared: false });
+	}
+
+	async #render(
+		sessionId: string,
+		options: { readonly includeShared: boolean },
+	): Promise<string | undefined> {
 		const database = this.#db();
 		const now = this.#now();
+		const applies = (row: HookRow): boolean =>
+			row.targetSessionId === sessionId ||
+			(row.targetSessionId === null &&
+				(options.includeShared || row.createdBy !== AGENT_NOTE_CREATED_BY));
 		const [consumed, runtimeRows] = await Promise.all([
-			this.consumeContext(sessionId),
+			options.includeShared
+				? this.consumeContext(sessionId)
+				: this.#consumeContextWhere(sessionId, applies),
 			database
 				.select()
 				.from(promptHooks)
@@ -246,9 +271,10 @@ export class PromptHookService {
 				)
 				.orderBy(asc(promptHooks.createdAtMs)),
 		]);
+		const visibleRuntime = options.includeShared ? runtimeRows : runtimeRows.filter(applies);
 		const text = [
 			...consumed.map((hook) => hook.prompt),
-			...runtimeRows.map((row) => {
+			...visibleRuntime.map((row) => {
 				const hook = toHook(row);
 				return restartCountdownText(hook, now) ?? hook.prompt;
 			}),
@@ -257,6 +283,38 @@ export class PromptHookService {
 			.filter((entry) => entry.length > 0)
 			.join("\n\n");
 		return text.length === 0 ? undefined : text;
+	}
+
+	async #consumeContextWhere(
+		sessionId: string,
+		applies: (row: HookRow) => boolean,
+	): Promise<PromptHook[]> {
+		const database = this.#db();
+		const now = this.#now();
+		const rows = await database
+			.select()
+			.from(promptHooks)
+			.where(
+				and(
+					eq(promptHooks.kind, "context"),
+					eq(promptHooks.status, "pending"),
+					lte(promptHooks.startsAtMs, now),
+					or(eq(promptHooks.targetSessionId, sessionId), isNull(promptHooks.targetSessionId)),
+					or(isNull(promptHooks.expiresAtMs), sql`${promptHooks.expiresAtMs} > ${now}`),
+				),
+			)
+			.orderBy(asc(promptHooks.createdAtMs));
+		const consumed: PromptHook[] = [];
+		for (const row of rows) {
+			if (!applies(row)) continue;
+			const updated = await database
+				.update(promptHooks)
+				.set({ status: "fired", updatedAtMs: now })
+				.where(and(eq(promptHooks.id, row.id), eq(promptHooks.status, "pending")))
+				.returning({ id: promptHooks.id });
+			if (updated.length > 0) consumed.push(toHook(row));
+		}
+		return consumed;
 	}
 
 	async list(
