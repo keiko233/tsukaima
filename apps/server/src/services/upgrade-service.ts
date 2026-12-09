@@ -842,6 +842,9 @@ export class UpgradeService {
 		if (row.workspaceSessionId === null) throw new Error("upgrade_workspace_missing");
 		if (row.taskId === null) throw new Error("upgrade_workspace_task_missing");
 		const status = await this.#workspace.status({ sessionId: row.workspaceSessionId });
+		if (status.running === true) {
+			throw new Error("upgrade_workspace_running");
+		}
 		const worktreePath =
 			typeof status.worktreePath === "string"
 				? status.worktreePath

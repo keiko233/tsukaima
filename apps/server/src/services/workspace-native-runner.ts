@@ -881,11 +881,20 @@ export interface WorkspaceNativeDispatchInput {
 	readonly text: string;
 }
 
+export interface WorkspaceRunStartedEvent {
+	readonly runId: string;
+	readonly sessionId: string;
+	readonly taskId: string;
+	readonly workspaceKind: "coding" | "maintenance" | "sandbox";
+}
+
 export interface WorkspaceRunFinishedEvent {
 	readonly aborted: boolean;
 	readonly assistantText: string;
 	readonly failure?: string;
+	readonly hasPendingFollowUp?: boolean;
 	readonly outputFiles?: readonly WorkspaceProviderOutputFile[];
+	readonly recoverable?: boolean;
 	readonly sessionId: string;
 	readonly taskId: string;
 	readonly workspaceKind: "coding" | "maintenance" | "sandbox";
@@ -916,6 +925,7 @@ export interface WorkspaceNativeRunnerOptions {
 		snapshot: LiveRunSnapshot,
 	) => void;
 	readonly onRunFinished?: (event: WorkspaceRunFinishedEvent) => Promise<void> | void;
+	readonly onRunStarted?: (event: WorkspaceRunStartedEvent) => Promise<void> | void;
 	readonly authorizeCoding: (sessionId: string) => Promise<boolean>;
 	readonly authorizeMaintenance: (sessionId: string) => Promise<boolean>;
 	readonly authorizeSandbox: (sessionId: string) => Promise<boolean>;
@@ -2213,6 +2223,21 @@ export class WorkspaceNativeRunner {
 				})
 				.catch(() => undefined);
 		}
+		if (this.#options.onRunStarted !== undefined) {
+			await Promise.resolve(
+				this.#options.onRunStarted({
+					runId,
+					sessionId: context.sessionId,
+					taskId: context.taskId,
+					workspaceKind: context.workspaceKind,
+				}),
+			).catch((error: unknown) => {
+				this.#options.logger.warn("workspace run started callback failed", {
+					error: error instanceof Error ? error.message : String(error),
+					sessionId: context.sessionId,
+				});
+			});
+		}
 		native.messageCount += 1;
 		native.estimatedMessageTokens += estimateTextTokens(prompt);
 		const state: NativeRunState = {
@@ -2379,6 +2404,7 @@ export class WorkspaceNativeRunner {
 		};
 		let assistantText = "";
 		let aborted = false;
+		let recoverable = false;
 		let outputFiles: readonly WorkspaceProviderOutputFile[] | undefined;
 		const run = (async () => {
 			try {
@@ -2395,6 +2421,7 @@ export class WorkspaceNativeRunner {
 			} catch (error) {
 				if (native.closingRecoverable) {
 					aborted = true;
+					recoverable = true;
 				} else {
 					state.failure = error instanceof Error ? error.message : String(error);
 					this.#options.logger.warn("workspace native run failed", {
@@ -2409,6 +2436,7 @@ export class WorkspaceNativeRunner {
 		})();
 		native.activeRun = run;
 		void run.finally(() => {
+			const hasPendingFollowUp = native.activeRun !== undefined && native.activeRun !== run;
 			if (native.activeRun === run) native.activeRun = undefined;
 			if (this.#options.onRunFinished !== undefined) {
 				void Promise.resolve(
@@ -2416,7 +2444,9 @@ export class WorkspaceNativeRunner {
 						aborted,
 						assistantText,
 						...(state.failure === undefined ? {} : { failure: state.failure }),
+						...(hasPendingFollowUp ? { hasPendingFollowUp: true } : {}),
 						...(outputFiles === undefined || outputFiles.length === 0 ? {} : { outputFiles }),
+						...(recoverable ? { recoverable: true } : {}),
 						sessionId: context.sessionId,
 						taskId: context.taskId,
 						workspaceKind: context.workspaceKind,

@@ -24,6 +24,7 @@ const EVENT_TYPES = [
 	"schedule.changed",
 	"tools.changed",
 	"session.baseline",
+	"workspace.status",
 ] as const;
 
 function refreshConversation(queryClient: QueryClient): void {
@@ -51,6 +52,7 @@ function refreshSnapshot(queryClient: QueryClient): void {
 		queryClient.invalidateQueries({ queryKey: orpc.admin.requests.key() }),
 		queryClient.invalidateQueries({ queryKey: orpc.admin.users.key() }),
 		queryClient.invalidateQueries({ queryKey: orpc.admin.groups.key() }),
+		queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() }),
 		invalidateMessageLists(queryClient),
 	]);
 }
@@ -105,6 +107,9 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 		}
 		case "schedule.changed":
 			void queryClient.invalidateQueries({ queryKey: orpc.admin.schedules.key() });
+			return;
+		case "workspace.status":
+			void queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
 			return;
 		case "tools.changed":
 			void Promise.all([

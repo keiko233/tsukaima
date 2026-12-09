@@ -9,6 +9,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/component
 import { TodoList } from "@tsukaima/ui/components/agents/todo-list";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { workspaceStatusClass, workspaceStatusLabel } from "@/lib/workspace-status";
+import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { ContextPanel } from "./context-panel";
 import { SessionModelView } from "./session-model-view";
@@ -219,8 +221,13 @@ export function WorkspaceInspectorTabs({
 									{m.workspace_maintenance_badge()}
 								</span>
 							) : null}
-							<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-								{workspace?.workspace.taskStatus ?? m.workspace_status_draft()}
+							<span
+								className={cn(
+									"shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
+									workspaceStatusClass(workspace?.workspace.taskStatus ?? null),
+								)}
+							>
+								{workspaceStatusLabel(workspace?.workspace.taskStatus ?? null)}
 							</span>
 						</div>
 						<div className="mt-1 line-clamp-2 text-[10.5px] text-muted-foreground">

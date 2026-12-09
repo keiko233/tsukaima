@@ -4,6 +4,7 @@ import {
 	liveScheduleChangedEventSchema,
 	liveSessionBaselineEventSchema,
 	liveToolsChangedEventSchema,
+	liveWorkspaceStatusEventSchema,
 	type LiveEvent,
 } from "@tsukaima/contracts";
 import type { TsukaimaLifecycle } from "../lifecycle.ts";
@@ -241,6 +242,20 @@ export function createLiveEventStream(
 					...parsed.data,
 					timestamp: timestamp(),
 					type: "schedule.changed",
+				});
+			}),
+			hooks.on("workspace.status", (payload) => {
+				const parsed = liveWorkspaceStatusEventSchema
+					.omit({ timestamp: true, type: true })
+					.safeParse(payload);
+				if (!parsed.success) {
+					logger?.warn("dropped invalid workspace.status hook payload");
+					return;
+				}
+				publish(send, logger, {
+					...parsed.data,
+					timestamp: timestamp(),
+					type: "workspace.status",
 				});
 			}),
 			hooks.on("tool.compression.alert", (payload) => {
