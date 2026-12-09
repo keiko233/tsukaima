@@ -159,3 +159,32 @@ export type {
 	PiWorkspaceRunnerConfig,
 	PiWorkspaceRunnerErrorCode,
 } from "./pi-workspace-runner.ts";
+
+export {
+	createGovernedBashTool,
+	createGovernedEditTool,
+	createGovernedReadTool,
+	createGovernedWriteTool,
+	createTanStackWorkspaceRunner,
+	RESERVED_WORKSPACE_TOOL_NAMES,
+	TANSTACK_WORKSPACE_DEFAULT_MAX_FILE_BYTES,
+	TANSTACK_WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES,
+	TANSTACK_WORKSPACE_DEFAULT_MAX_WRITE_BYTES,
+	TANSTACK_WORKSPACE_DEFAULT_TIMEOUT_MS,
+	TANSTACK_WORKSPACE_HARNESS_NAME,
+	TanStackWorkspaceRunner,
+	TanStackWorkspaceRunnerError,
+} from "./tanstack-workspace-runner.ts";
+export type {
+	GovernedBashResult,
+	GovernedEditResult,
+	GovernedReadResult,
+	GovernedToolDependencies,
+	GovernedWriteResult,
+	TanStackWorkspaceEvent,
+	TanStackWorkspaceNativeToolName,
+	TanStackWorkspaceRunnerConfig,
+	TanStackWorkspaceRunnerErrorCode,
+	TanStackWorkspaceRunOptions,
+	TanStackWorkspaceRunResult,
+} from "./tanstack-workspace-runner.ts";
