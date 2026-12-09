@@ -1,6 +1,6 @@
 {
 	"name": "@tsukaima/plugin-registry",
-	"version": "0.45.3",
+	"version": "0.45.4",
 	"private": true,
 	"type": "module",
 	"exports": {
