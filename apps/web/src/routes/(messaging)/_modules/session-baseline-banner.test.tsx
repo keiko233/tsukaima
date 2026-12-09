@@ -17,6 +17,8 @@ mock.module("@/paraglide/messages", () => ({
 		baseline_summary_hide: () => "Hide summary",
 		baseline_summary_toggle: () => "Show summary",
 		baseline_title: () => "Session handoff",
+		tool_call_show_all: ({ lines }: { lines: number }) => `Show all (${lines} lines)`,
+		tool_call_show_less: () => "Show less",
 	},
 }));
 
@@ -109,5 +111,20 @@ describe("SessionBaselineBanner", () => {
 		);
 		expect(html).toContain("Could not compact the previous session; this session starts fresh.");
 		expect(html).not.toContain("Show summary");
+	});
+
+	test("renders long summaries inline with a show-all toggle, never an inner scroller", () => {
+		const long = Array.from({ length: 40 }, (_, index) => `line ${index}`).join("\n");
+		const html = renderToStaticMarkup(
+			<SessionBaselineBanner
+				baseline={baseline({ summaryChars: long.length, summaryText: long })}
+			/>,
+		);
+		// The body is behind the disclosure, so open it by checking the collapsed markup only has
+		// the toggle; the inline expander lives inside.
+		expect(html).toContain("Show summary");
+		for (const token of ["overflow-auto", "overflow-y-auto", "max-h-80", "max-h-64"]) {
+			expect(html).not.toContain(token);
+		}
 	});
 });

@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { SessionBaseline } from "@tsukaima/contracts";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
+import { ExpandableText } from "./expandable-text";
 
 function methodLabel(baseline: SessionBaseline): string {
 	switch (baseline.method) {
@@ -27,7 +28,11 @@ function methodLabel(baseline: SessionBaseline): string {
  * Nothing renders when a session carries no baseline at all, which is every session that did not
  * come from a rollover.
  */
-export function SessionBaselineBanner({ baseline }: { baseline: SessionBaseline | null | undefined }) {
+export function SessionBaselineBanner({
+	baseline,
+}: {
+	baseline: SessionBaseline | null | undefined;
+}) {
 	const [open, setOpen] = useState(false);
 	if (baseline === null || baseline === undefined) return null;
 	if (baseline.status === "none") return null;
@@ -68,7 +73,9 @@ export function SessionBaselineBanner({ baseline }: { baseline: SessionBaseline 
 							</span>
 						</>
 					)}
-					{baseline.sourceSessionId !== null && sourceTitle !== undefined && sourceTitle.length > 0 ? (
+					{baseline.sourceSessionId !== null &&
+					sourceTitle !== undefined &&
+					sourceTitle.length > 0 ? (
 						<Link
 							className="min-w-0 truncate text-primary hover:underline"
 							params={{ sessionId: baseline.sourceSessionId }}
@@ -94,9 +101,11 @@ export function SessionBaselineBanner({ baseline }: { baseline: SessionBaseline 
 					) : null}
 				</div>
 				{open && summary.length > 0 ? (
-					<pre className="mt-1.5 max-h-64 overflow-auto rounded-sm border border-line bg-muted/50 p-2 font-mono text-[11px] break-words whitespace-pre-wrap text-ink">
-						{summary}
-					</pre>
+					<ExpandableText
+						as="pre"
+						className="mt-1.5 rounded-sm border border-line bg-muted/50 p-2 font-mono text-[11px] text-ink"
+						text={summary}
+					/>
 				) : null}
 			</div>
 		</section>

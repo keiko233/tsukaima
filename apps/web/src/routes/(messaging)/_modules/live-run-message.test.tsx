@@ -6,10 +6,7 @@ import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 // resolve. Stub the labels this component reads so the test asserts the real render path.
 mock.module("@/paraglide/messages", () => ({
 	m: {
-		live_run_active_label: () => "Tsukaima is working",
 		live_run_failed: () => "运行失败",
-		live_run_model_call: ({ call }: { call: number }) => `Model call ${call}`,
-		live_run_model_done: () => "Done",
 		live_run_model_failed: () => "Failed",
 		live_run_model_retry: () => "Retrying",
 		live_run_model_running: () => "Running",
@@ -23,8 +20,10 @@ mock.module("@/paraglide/messages", () => ({
 		live_run_tool_preparing: () => "生成调用…",
 		live_run_working: () => "思考中…",
 		message_sender_tsukaima: () => "Tsukaima",
+		run_activity_hide: () => "Hide activity",
+		run_activity_show: () => "Show activity",
+		run_activity_summary: () => "activity",
 		run_round_label: ({ n }: { n: number }) => `Round ${n}`,
-		run_round_model: () => "Model",
 		run_round_stop_aborted: () => "Aborted",
 		run_round_stop_error: () => "Error",
 		run_round_tools: () => "Tools",
@@ -34,6 +33,12 @@ mock.module("@/paraglide/messages", () => ({
 		run_step_thinking: () => "Thinking",
 		run_steps_show: () => "Show steps",
 		run_steps_summary: () => "Steps",
+		thinking_streaming: () => "Thinking…",
+		tool_call_input: () => "Input",
+		tool_call_no_output: () => "No output",
+		tool_call_output: () => "Output",
+		tool_call_show_all: ({ lines }: { lines: number }) => `Show all (${lines} lines)`,
+		tool_call_show_less: () => "Show less",
 	},
 }));
 
@@ -55,6 +60,11 @@ const { LiveRunMessage } = await import("./live-run-message");
 
 const render = (state: HarnessLiveTurn, now = 5_000, deliveredTexts: readonly string[] = []) =>
 	renderToStaticMarkup(<LiveRunMessage deliveredTexts={deliveredTexts} now={now} turn={state} />);
+
+const FORBIDDEN = ["overflow-auto", "overflow-y-auto", "max-h-80", "max-h-64"];
+function expectNoEmbeddedScrolling(html: string) {
+	for (const token of FORBIDDEN) expect(html).not.toContain(token);
+}
 
 describe("LiveRunMessage", () => {
 	test("renders a working state before any parts arrive", () => {
@@ -199,5 +209,51 @@ describe("LiveRunMessage", () => {
 		expect(html).toContain("model_error: upstream 500");
 		expect(html).toContain("half an answer");
 		expect(html).not.toContain("思考中");
+	});
+
+	test("renders a child agent as a compact nested card with its status and parts", () => {
+		const html = render(
+			turn({
+				parts: [
+					{
+						id: "agent-1",
+						name: "Explore repo",
+						parts: [
+							{ text: "reading files", type: "reasoning" },
+							{ text: "found it", type: "text" },
+						],
+						status: "done",
+						type: "agent",
+					},
+					{ text: "done", type: "text" },
+				],
+			}),
+		);
+		expect(html).toContain("Explore repo");
+		expect(html).toContain("完成");
+		expect(html).toContain("reading files");
+		expect(html).toContain("found it");
+		expectNoEmbeddedScrolling(html);
+	});
+
+	test("never embeds a scroller in the transcript", () => {
+		const html = render(
+			turn({
+				parts: [
+					{ text: "reason", type: "reasoning" },
+					{
+						args: { query: "x" },
+						argsText: '{"query":"x"}',
+						id: "call-1",
+						name: "web_search",
+						result: "hit",
+						status: "done",
+						type: "tool-call",
+					},
+					{ text: "answer", type: "text" },
+				],
+			}),
+		);
+		expectNoEmbeddedScrolling(html);
 	});
 });

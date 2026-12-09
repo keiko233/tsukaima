@@ -196,7 +196,7 @@ class SegmentRoundAccumulator {
 						TOOL_ARGUMENTS_MAX_CHARS,
 					),
 					callId: tool.callId,
-					isError: false,
+					isError: tool.isError === true || existing?.isError === true,
 					output: clipText(tool.output ?? "", TOOL_OUTPUT_MAX_CHARS),
 					status: tool.status,
 					toolName: tool.toolName,
@@ -256,6 +256,9 @@ class SegmentRoundAccumulator {
 		if (current === undefined) return;
 		current.durationMs = Math.max(0, Math.floor(now - current.startedAtMs));
 		if (failure !== undefined) current.failure = clipText(failure, FAILURE_MAX_CHARS);
+		current.toolCalls = current.toolCalls.map((tool) =>
+			tool.status === "done" ? tool : { ...tool, status: "done" },
+		);
 		current.stopReason =
 			failure !== undefined ? "error" : current.toolCalls.length > 0 ? "toolUse" : "stop";
 	}

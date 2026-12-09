@@ -1649,6 +1649,8 @@ export const liveToolCallSchema = z.object({
 	/** Compact JSON of the model's arguments, when the call is known from the streamed partial. */
 	argumentsText: z.string().optional(),
 	callId: z.string().min(1),
+	/** True when the tool ended with an error, so the live view can mark it before settlement. */
+	isError: z.boolean().optional(),
 	/** Retained running output; bounded by the durable output buffer, never the full stream. */
 	output: z.string().optional(),
 	status: z.enum(["pending", "running", "done"]),

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ToolCallPart, ViewPart } from "@tanstack/ai-harness/view";
+import type { ViewPart } from "@tanstack/ai-harness/view";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import {
@@ -12,36 +12,23 @@ import {
 	MessageHeader,
 } from "@tsukaima/ui/components/agents/message";
 import { cn } from "@tsukaima/ui/lib/utils";
+import {
+	harnessTurnPhase,
+	stripDeliveredPreview,
+	type SubagentActivityContent,
+} from "@/lib/tanstack-ai/tsukaima-messages";
 import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 import { m } from "@/paraglide/messages";
 import { MessageText } from "./message-text";
+import { RunStatusLabel } from "./run-status";
+import { ThinkingBlock } from "./run-step-items";
+import { SubagentCard } from "./subagent-card";
 import { ToolCallRow } from "./tool-call-row";
+
+export { stripDeliveredPreview };
 
 function elapsedSeconds(startedAtMs: number, now: number): number {
 	return Math.max(0, Math.floor((now - startedAtMs) / 1_000));
-}
-
-function statusLabel(turn: HarnessLiveTurn, working: boolean): string {
-	if (turn.error !== undefined) return m.live_run_failed();
-	if (!working) return m.live_run_phase_settled();
-	const activeTool = turn.parts.findLast(
-		(part): part is ToolCallPart =>
-			part.type === "tool-call" &&
-			(part.status === "running" || part.status === "needs-approval"),
-	);
-	if (activeTool !== undefined) {
-		return activeTool.args === undefined
-			? m.live_run_phase_tool_calls()
-			: m.live_run_phase_tools();
-	}
-	const last = turn.parts.at(-1);
-	if (last?.type === "text" && last.text.trim().length > 0) {
-		return m.live_run_phase_writing();
-	}
-	if (last?.type === "reasoning" && last.text.trim().length > 0) {
-		return m.live_run_phase_thinking();
-	}
-	return m.live_run_phase_queued();
 }
 
 function formatToolResult(result: unknown): string {
@@ -54,7 +41,7 @@ function formatToolResult(result: unknown): string {
 	}
 }
 
-function formatToolArgs(part: ToolCallPart): string {
+function formatToolArgs(part: Extract<ViewPart, { type: "tool-call" }>): string {
 	if (part.argsText.trim().length > 0) return part.argsText;
 	if (part.args === undefined) return "";
 	try {
@@ -64,36 +51,12 @@ function formatToolArgs(part: ToolCallPart): string {
 	}
 }
 
-/**
- * Hide text that already arrived as its own transcript bubble from the live preview.
- *
- * A mid-turn narration, an immediate sticker caption, or a flushed stream line is persisted and
- * rendered before the run settles; the same text still sits in the stream, so the preview would
- * show it twice. Only whole-line prefixes are removed, never an arbitrary substring.
- */
-export function stripDeliveredPreview(partial: string, delivered: readonly string[]): string {
-	let remaining = partial;
-	let changed = true;
-	while (changed) {
-		changed = false;
-		const candidateText = remaining.trimStart();
-		for (const text of delivered) {
-			const candidate = text.trim();
-			if (candidate.length === 0) continue;
-			if (candidateText === candidate) {
-				remaining = "";
-				changed = true;
-				break;
-			}
-			if (!candidateText.startsWith(candidate)) continue;
-			const next = candidateText.charAt(candidate.length);
-			if (next !== "" && !/\s/u.test(next)) continue;
-			remaining = candidateText.slice(candidate.length).replace(/^\s+/u, "");
-			changed = true;
-			break;
-		}
-	}
-	return remaining;
+function toolCallState(
+	status: Extract<ViewPart, { type: "tool-call" }>["status"],
+): "running" | "complete" | "error" {
+	if (status === "failed") return "error";
+	if (status === "done") return "complete";
+	return "running";
 }
 
 export function splitLiveTurnParts(
@@ -112,6 +75,22 @@ export function splitLiveTurnParts(
 	return { activityParts: parts, trailingText: "" };
 }
 
+function subagentContent(part: Extract<ViewPart, { type: "agent" }>): SubagentActivityContent {
+	return {
+		...(part.error === undefined ? {} : { error: part.error }),
+		id: part.id,
+		name: part.name,
+		parts: part.parts,
+		...(part.result === undefined ? {} : { result: part.result }),
+		status: part.status,
+	};
+}
+
+/**
+ * Activity parts of one live turn rendered through the Coding Agent primitives: reasoning in a
+ * collapsible block, tool calls as expandable rows, narration as labelled output, and child agent
+ * turns as compact nested cards. Nothing here owns a scroll region.
+ */
 export function LiveTurnPartsView({
 	className,
 	deliveredTexts = [],
@@ -134,19 +113,8 @@ export function LiveTurnPartsView({
 					case "reasoning": {
 						if (part.text.trim().length === 0) return null;
 						return (
-							<li key={`reasoning-${index}`} className="flex w-full min-w-0 flex-col items-start gap-0.5">
-								<span className="text-[11px] leading-5 text-muted-foreground">
-									{m.run_step_thinking()}
-								</span>
-								<p className="max-w-full whitespace-pre-wrap break-words text-left text-[11px] leading-5 text-muted-foreground/80">
-									{part.text}
-									{working && isLast ? (
-										<span
-											aria-hidden="true"
-											className="ml-0.5 inline-block h-3 w-[2px] animate-pulse bg-current align-text-bottom"
-										/>
-									) : null}
-								</p>
+							<li key={`reasoning-${index}`} className="w-full min-w-0">
+								<ThinkingBlock text={part.text} working={working && isLast} />
 							</li>
 						);
 					}
@@ -165,6 +133,7 @@ export function LiveTurnPartsView({
 									}
 									isError={part.status === "failed"}
 									output={formatToolResult(part.result)}
+									state={toolCallState(part.status)}
 									toolName={part.name}
 								/>
 							</li>
@@ -174,7 +143,10 @@ export function LiveTurnPartsView({
 						const visible = stripDeliveredPreview(part.text, deliveredTexts);
 						if (visible.trim().length === 0) return null;
 						return (
-							<li key={`text-${index}`} className="flex w-full min-w-0 flex-col items-start gap-0.5">
+							<li
+								key={`text-${index}`}
+								className="flex w-full min-w-0 flex-col items-start gap-0.5"
+							>
 								<span className="text-[11px] leading-5 text-muted-foreground">
 									{m.run_step_text()}
 								</span>
@@ -188,26 +160,17 @@ export function LiveTurnPartsView({
 					}
 					case "agent": {
 						return (
-							<li
-								key={`agent-${part.id}-${index}`}
-								className="flex w-full min-w-0 flex-col items-start gap-1 rounded border border-border/60 bg-muted/20 px-2 py-1"
-							>
-								<div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-									<span className="font-medium text-foreground/85">{part.name}</span>
-									<span>·</span>
-									<span>{part.status}</span>
-								</div>
-								{part.error !== undefined ? (
-									<p className="text-left text-[11px] text-destructive">{part.error}</p>
-								) : null}
-								{part.parts.length > 0 ? (
-									<LiveTurnPartsView
-										deliveredTexts={deliveredTexts}
-										markdown={markdown}
-										parts={part.parts}
-										working={working && part.status === "running"}
-									/>
-								) : null}
+							<li key={`agent-${part.id}-${index}`} className="w-full min-w-0">
+								<SubagentCard content={subagentContent(part)}>
+									{part.parts.length > 0 ? (
+										<LiveTurnPartsView
+											deliveredTexts={deliveredTexts}
+											markdown={markdown}
+											parts={part.parts}
+											working={working && part.status === "running"}
+										/>
+									) : null}
+								</SubagentCard>
 							</li>
 						);
 					}
@@ -229,9 +192,9 @@ export interface LiveRunMessageProps {
 }
 
 /**
- * One in-flight assistant turn projected directly from `@tanstack/ai-harness/view` `SessionViewState`:
- * activity parts (reasoning, tool calls, intermediate text) above, and the trailing streamed answer
- * bubble below.
+ * One in-flight assistant turn projected from `@tanstack/ai-harness/view` `SessionViewState`:
+ * activity parts (reasoning, tools, narration, child agents) above, and the trailing streamed
+ * answer bubble below.
  */
 export function LiveRunMessage({
 	turn,
@@ -241,8 +204,7 @@ export function LiveRunMessage({
 }: LiveRunMessageProps) {
 	const [collapsed, setCollapsed] = useState(false);
 	const working =
-		(turn.status === "running" || turn.status === "requires_action") &&
-		turn.error === undefined;
+		(turn.status === "running" || turn.status === "requires_action") && turn.error === undefined;
 	const { activityParts, trailingText } = splitLiveTurnParts(turn.parts, deliveredTexts);
 	const hasActivity = activityParts.length > 0;
 	const expanded = working || !collapsed;
@@ -257,9 +219,13 @@ export function LiveRunMessage({
 				<MessageHeader>
 					<span className="font-medium text-foreground">{m.message_sender_tsukaima()}</span>
 					<span aria-hidden="true">·</span>
-					<span className={cn(working ? "text-primary" : "text-destructive")}>
-						{statusLabel(turn, working)}
-					</span>
+					<RunStatusLabel
+						failure={turn.error}
+						phase={working ? harnessTurnPhase(turn) : undefined}
+						status={turn.error !== undefined ? "failed" : working ? "running" : "completed"}
+						working={working}
+						elapsedSeconds={elapsed}
+					/>
 					{hasActivity ? (
 						<>
 							<span aria-hidden="true">·</span>
@@ -276,11 +242,8 @@ export function LiveRunMessage({
 									className={cn("size-3 transition-transform", expanded && "rotate-180")}
 								/>
 							</button>
-							<span className="tabular-nums text-muted-foreground/60">{elapsed}s</span>
 						</>
-					) : (
-						<span className="tabular-nums text-muted-foreground/60">{elapsed}s</span>
-					)}
+					) : null}
 				</MessageHeader>
 				{expanded && hasActivity ? (
 					<LiveTurnPartsView
@@ -291,7 +254,9 @@ export function LiveRunMessage({
 					/>
 				) : null}
 				{turn.error === undefined ? null : (
-					<p className="text-left text-[11px] text-destructive">{turn.error}</p>
+					<p className="max-w-full text-left text-[11px] leading-5 text-destructive">
+						{turn.error}
+					</p>
 				)}
 				{trailingText.length > 0 ? (
 					<MessageBubble variant="ghost" className="max-w-full">

@@ -472,6 +472,17 @@ function argumentsTextOf(value: unknown): string | undefined {
 	return text.length <= 400 ? text : `${text.slice(0, 400)}…`;
 }
 
+function toolResultOutputText(content: unknown): string | undefined {
+	if (content === undefined || content === null) return undefined;
+	if (typeof content === "string") return content;
+	try {
+		const text = JSON.stringify(content);
+		return text === undefined ? String(content) : text;
+	} catch {
+		return String(content);
+	}
+}
+
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
@@ -1942,6 +1953,7 @@ export class TanStackConversationHost
 				run.partialText = "";
 				run.partialThinking = "";
 				run.draftTools.clear();
+				run.tools.clear();
 				this.emitLiveRunSnapshot(threadId, run);
 				break;
 			}
@@ -2000,7 +2012,19 @@ export class TanStackConversationHost
 				const slot = run.tools.get(chunk.toolCallId);
 				if (slot !== undefined) {
 					slot.status = "done";
-					slot.output = typeof chunk.content === "string" ? chunk.content : undefined;
+					slot.output = toolResultOutputText(chunk.content);
+					const errorFlag =
+						(chunk as { readonly error?: unknown }).error !== undefined ||
+						(
+							chunk as {
+								readonly metadata?: {
+									readonly tanstack?: { readonly toolResultOutcome?: unknown };
+								};
+							}
+						).metadata?.tanstack?.toolResultOutcome !== undefined;
+					if (errorFlag) {
+						(slot as { isError?: boolean }).isError = true;
+					}
 					this.emitLiveRunSnapshot(threadId, run);
 				}
 				break;

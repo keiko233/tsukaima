@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Brain, ChevronDown, Sparkles } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import type {
 	LiveDraftToolCall,
 	LiveRunModel,
@@ -9,8 +10,10 @@ import type {
 	RunStep,
 	RunToolCall,
 } from "@tsukaima/contracts";
+import { ThinkingShimmer } from "@tsukaima/ui/components/agents/loading-states/thinking-shimmer";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
+import { ExpandableText } from "./expandable-text";
 import { MessageText } from "./message-text";
 import { ToolCallRow } from "./tool-call-row";
 
@@ -44,6 +47,7 @@ function toolRows(step: Extract<RunStep, { kind: "tool" }>, index: number): RunS
 					argumentsText={step.argumentsText}
 					isError={step.isError}
 					output={step.output}
+					state={step.isError ? "error" : "complete"}
 					toolName={step.toolName}
 				/>
 			),
@@ -117,7 +121,6 @@ export function toStepRows(steps: readonly RunStep[], answerText?: string): RunS
 	return rows;
 }
 
-
 /** Human label for a persisted run segment's lifecycle. */
 export function runSegmentStatusLabel(status: RunSegmentStatus): string {
 	switch (status) {
@@ -161,6 +164,8 @@ export interface RunRoundsViewProps {
 	readonly rounds: readonly RunRound[];
 	/** The round currently streaming; rendered after every completed round. */
 	readonly activeRound?: ActiveLiveRound;
+	/** Open persisted rounds' reasoning; a live timeline shows the whole chain as it grows. */
+	readonly expandThinking?: boolean;
 	readonly markdown?: boolean;
 	readonly className?: string;
 }
@@ -214,23 +219,54 @@ function RoundHeader({
 	);
 }
 
-function ThinkingBlock({ text, working }: { text: string; working?: boolean }) {
+/**
+ * Coding-agent reasoning disclosure: a left accent rule with a brain/sparkles label, a shimmer
+ * while it is actively streaming, and a collapsible body. Long reasoning expands inline.
+ */
+export function ThinkingBlock({
+	text,
+	working,
+	defaultOpen = true,
+}: {
+	text: string;
+	working?: boolean;
+	defaultOpen?: boolean;
+}) {
+	const [open, setOpen] = useState(defaultOpen || working === true);
 	if (text.trim().length === 0) return null;
+	const expanded = working === true || open;
 	return (
-		<>
-			<span className="text-[11px] leading-5 text-muted-foreground">
-				{m.run_step_thinking()}
-			</span>
-			<p className="max-w-full whitespace-pre-wrap break-words text-left text-[11px] leading-5 text-muted-foreground/80">
-				{text}
-				{working ? (
-					<span
+		<div className="flex w-full min-w-0 flex-col gap-0.5 border-l-2 border-border/70 pl-3">
+			<button
+				type="button"
+				aria-expanded={expanded}
+				onClick={() => setOpen((value) => !value)}
+				className="inline-flex items-center gap-1.5 self-start rounded text-[11px] leading-5 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+			>
+				{working === true ? (
+					<Sparkles aria-hidden="true" className="size-3 shrink-0 text-primary" />
+				) : (
+					<Brain aria-hidden="true" className="size-3 shrink-0" />
+				)}
+				{working === true ? (
+					<ThinkingShimmer>{m.thinking_streaming()}</ThinkingShimmer>
+				) : (
+					<span>{m.run_step_thinking()}</span>
+				)}
+				{working === true ? null : (
+					<ChevronDown
 						aria-hidden="true"
-						className="ml-0.5 inline-block h-3 w-[2px] animate-pulse bg-current align-text-bottom"
+						className={cn("size-3 transition-transform", expanded && "rotate-180")}
 					/>
-				) : null}
-			</p>
-		</>
+				)}
+			</button>
+			{expanded ? (
+				<ExpandableText
+					className="text-left text-[11px] leading-5 text-muted-foreground/80"
+					text={text}
+				/>
+			) : null}
+		</div>
 	);
 }
 
@@ -271,6 +307,16 @@ function toolBadge(tool: RunToolCall | LiveToolCall | LiveDraftToolCall): ReactN
 	return <span className="shrink-0 text-primary">{m.live_run_working()}</span>;
 }
 
+function toolState(
+	tool: RunToolCall | LiveToolCall | LiveDraftToolCall,
+): "done" | "running" | "pending" | "error" {
+	if ("isError" in tool && tool.isError === true) return "error";
+	if (!("status" in tool) || tool.status === undefined) return "running";
+	if (tool.status === "done") return "done";
+	if (tool.status === "pending") return "pending";
+	return "running";
+}
+
 function ToolBlocks({
 	tools,
 }: {
@@ -287,6 +333,7 @@ function ToolBlocks({
 					badge={toolBadge(tool)}
 					isError={"isError" in tool ? tool.isError : false}
 					output={"output" in tool ? (tool.output ?? "") : ""}
+					state={toolState(tool)}
 					toolName={tool.toolName}
 				/>
 			))}
@@ -295,11 +342,13 @@ function ToolBlocks({
 }
 
 function RoundBody({
+	expandThinking,
 	markdown,
 	round,
 	roundNumber,
 	totalRounds,
 }: {
+	expandThinking: boolean;
 	markdown: boolean;
 	round: RunRound;
 	roundNumber: number;
@@ -321,7 +370,9 @@ function RoundBody({
 					stopReason={round.stopReason}
 				/>
 			) : null}
-			{round.thinking === undefined ? null : <ThinkingBlock text={round.thinking} />}
+			{round.thinking === undefined ? null : (
+				<ThinkingBlock defaultOpen={expandThinking} text={round.thinking} />
+			)}
 			<ToolBlocks tools={round.toolCalls} />
 			{round.intermediateText === undefined ? null : (
 				<OutputBlock markdown={markdown} text={round.intermediateText} />
@@ -360,11 +411,7 @@ function ActiveRoundBody({
 	return (
 		<div className="flex w-full min-w-0 flex-col items-start gap-1">
 			{totalRounds > 1 || activeRound.model !== undefined ? (
-				<RoundHeader
-					model={activeRound.model}
-					roundNumber={roundNumber}
-					stopReason={undefined}
-				/>
+				<RoundHeader model={activeRound.model} roundNumber={roundNumber} stopReason={undefined} />
 			) : null}
 			<ThinkingBlock text={thinking} working={working} />
 			<ToolBlocks tools={[...draftTools, ...tools]} />
@@ -384,6 +431,7 @@ function ActiveRoundBody({
 export function RunRoundsView({
 	rounds,
 	activeRound,
+	expandThinking = false,
 	markdown = false,
 	className,
 }: RunRoundsViewProps) {
@@ -394,6 +442,7 @@ export function RunRoundsView({
 		<div className={cn("flex w-full min-w-0 flex-col items-start gap-2", className)}>
 			{ordered.map((round) => (
 				<RoundBody
+					expandThinking={expandThinking}
 					key={`round-${round.roundIndex}`}
 					markdown={markdown}
 					round={round}
@@ -409,6 +458,79 @@ export function RunRoundsView({
 					totalRounds={totalRounds}
 				/>
 			)}
+		</div>
+	);
+}
+
+function countTools(rounds: readonly RunRound[], activeRound?: ActiveLiveRound): number {
+	let tools = 0;
+	for (const round of rounds) tools += round.toolCalls.length;
+	if (activeRound !== undefined) {
+		tools += (activeRound.tools?.length ?? 0) + (activeRound.draftTools?.length ?? 0);
+	}
+	return tools;
+}
+
+/**
+ * Completed-turn (or live) process disclosure. Completed turns start collapsed with a compact
+ * `N rounds · M tools · Xs` summary; a live run stays open so the reader watches the timeline.
+ */
+export function TurnActivity({
+	rounds,
+	activeRound,
+	markdown = false,
+	working = false,
+	elapsedSeconds,
+	className,
+}: {
+	rounds: readonly RunRound[];
+	activeRound?: ActiveLiveRound | undefined;
+	markdown?: boolean;
+	working?: boolean;
+	elapsedSeconds?: number | undefined;
+	className?: string;
+}) {
+	const [open, setOpen] = useState(working);
+	const ordered = [...rounds].toSorted((a, b) => a.roundIndex - b.roundIndex);
+	const roundCount = ordered.length + (activeRound === undefined ? 0 : 1);
+	const toolCount = countTools(ordered, activeRound);
+	const expanded = working || open;
+	if (roundCount === 0 && toolCount === 0) return null;
+	const seconds =
+		elapsedSeconds ??
+		Math.round(ordered.reduce((total, round) => total + (round.durationMs ?? 0), 0) / 1_000);
+	return (
+		<div className={cn("flex w-full min-w-0 flex-col items-start", className)}>
+			<button
+				type="button"
+				aria-expanded={expanded}
+				onClick={() => setOpen((value) => !value)}
+				className="inline-flex max-w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+			>
+				<span className="font-medium">
+					{m.run_activity_summary({
+						rounds: String(roundCount),
+						seconds: String(seconds),
+						tools: String(toolCount),
+					})}
+				</span>
+				<span className="text-muted-foreground/60">
+					{expanded ? m.run_activity_hide() : m.run_activity_show()}
+				</span>
+				<ChevronDown
+					aria-hidden="true"
+					className={cn("size-3 transition-transform", expanded && "rotate-180")}
+				/>
+			</button>
+			{expanded ? (
+				<RunRoundsView
+					activeRound={activeRound}
+					className="mt-1.5"
+					expandThinking={working}
+					markdown={markdown}
+					rounds={ordered}
+				/>
+			) : null}
 		</div>
 	);
 }

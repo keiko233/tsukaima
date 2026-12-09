@@ -197,6 +197,7 @@ export type LiveRunSnapshot = {
 	readonly tools: readonly {
 		readonly argumentsText: string | undefined;
 		readonly callId: string;
+		readonly isError?: boolean;
 		readonly output: string | undefined;
 		readonly status: "pending" | "running" | "done";
 		readonly toolName: string;

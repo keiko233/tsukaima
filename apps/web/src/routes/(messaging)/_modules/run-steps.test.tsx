@@ -4,6 +4,17 @@ import type { RunRound, RunSegmentSummary, RunStep } from "@tsukaima/contracts";
 
 mock.module("@/paraglide/messages", () => ({
 	m: {
+		run_activity_hide: () => "Hide activity",
+		run_activity_show: () => "Show activity",
+		run_activity_summary: ({
+			rounds,
+			tools,
+			seconds,
+		}: {
+			rounds: string;
+			tools: string;
+			seconds: string;
+		}) => `${rounds} rounds · ${tools} tools · ${seconds}s`,
 		live_run_model_failed: () => "Failed",
 		live_run_model_retry: () => "Retrying",
 		live_run_model_running: () => "Running",
@@ -32,6 +43,12 @@ mock.module("@/paraglide/messages", () => ({
 		run_steps_loading: () => "Loading…",
 		run_steps_show: () => "Show steps",
 		run_steps_summary: () => "Steps",
+		thinking_streaming: () => "Thinking…",
+		tool_call_input: () => "Input",
+		tool_call_no_output: () => "No output",
+		tool_call_output: () => "Output",
+		tool_call_show_all: ({ lines }: { lines: number }) => `Show all (${lines} lines)`,
+		tool_call_show_less: () => "Show less",
 	},
 }));
 
@@ -50,10 +67,8 @@ mock.module("@/lib/api", () => ({
 	},
 }));
 
-const { RunRoundsView, runSegmentStatusLabel, toStepRows } = await import(
-	"./run-step-items"
-);
-const { RunSegmentCard } = await import("./run-steps");
+const { RunRoundsView, runSegmentStatusLabel, toStepRows } = await import("./run-step-items");
+const { RunSegmentCard, RunSteps } = await import("./run-steps");
 
 const tool = (overrides: Partial<Extract<RunStep, { kind: "tool" }>> = {}): RunStep => ({
 	argumentsText: '{"q":"x"}',
@@ -68,6 +83,11 @@ const labels = (steps: readonly RunStep[]) =>
 	toStepRows(steps)
 		.filter((row) => row.node !== undefined || row.label !== null)
 		.map((row) => JSON.stringify(row.node ?? row.label));
+
+const FORBIDDEN = ["overflow-auto", "overflow-y-auto", "max-h-80", "max-h-64"];
+function expectNoEmbeddedScrolling(html: string) {
+	for (const token of FORBIDDEN) expect(html).not.toContain(token);
+}
 
 const bodies = (steps: readonly RunStep[]) =>
 	toStepRows(steps)
@@ -177,6 +197,7 @@ describe("run rounds view", () => {
 	test("groups rounds by roundIndex and keeps each round's thinking, tools, and text together", () => {
 		const html = renderToStaticMarkup(
 			<RunRoundsView
+				expandThinking
 				rounds={[
 					round(1, { thinking: "second thought" }),
 					round(0, {
@@ -231,6 +252,7 @@ describe("run rounds view", () => {
 					tools: [],
 					working: true,
 				}}
+				expandThinking
 				rounds={[round(0, { thinking: "finished thought" })]}
 			/>,
 		);
@@ -307,5 +329,47 @@ describe("run segment card", () => {
 		);
 		expect(html).toContain("Failed");
 		expect(html).toContain("model_error: upstream 500");
+	});
+
+	test("renders a segment's rounds inline and never embeds a scroller", () => {
+		const html = renderToStaticMarkup(
+			<RunSegmentCard
+				segment={segment({
+					rounds: [
+						round(0, {
+							thinking: "reason",
+							toolCalls: [
+								{
+									argumentsText: '{"path":"README.md"}',
+									isError: false,
+									output: "contents",
+									toolName: "read",
+								},
+							],
+						}),
+					],
+					status: "interrupted",
+				})}
+			/>,
+		);
+		expect(html).toContain("Steps");
+		expect(html).toContain("README.md");
+		expect(html).toContain("contents");
+		expectNoEmbeddedScrolling(html);
+	});
+
+	test("RunSteps never queries run steps and never sticks on a loading label", () => {
+		const html = renderToStaticMarkup(
+			<RunSteps segment={segment({ rounds: [round(0, { thinking: "reason" })] })} />,
+		);
+		expect(html).not.toContain("Loading");
+		expect(html).toContain("Show activity");
+		expect(html).toContain("rounds");
+		expectNoEmbeddedScrolling(html);
+	});
+
+	test("RunSteps renders nothing when the segment carried no rounds", () => {
+		const html = renderToStaticMarkup(<RunSteps segment={segment({ rounds: [] })} />);
+		expect(html).toBe("");
 	});
 });

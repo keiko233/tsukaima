@@ -964,6 +964,7 @@ interface WorkspaceContext {
 interface NativeToolState {
 	readonly argumentsText: string | undefined;
 	readonly callId: string;
+	isError: boolean;
 	output: string;
 	status: "done" | "pending" | "running";
 	readonly toolName: string;
@@ -1123,6 +1124,7 @@ function snapshotOf(state: NativeRunState): LiveRunSnapshot {
 		tools: state.tools.map((tool) => ({
 			argumentsText: tool.argumentsText,
 			callId: tool.callId,
+			...(tool.isError ? { isError: true } : {}),
 			output: tool.output.length === 0 ? undefined : tool.output,
 			status: tool.status,
 			toolName: tool.toolName,
@@ -2293,6 +2295,7 @@ export class WorkspaceNativeRunner {
 						state.tools.push({
 							argumentsText: argumentsText(event.args),
 							callId: event.toolCallId,
+							isError: false,
 							output: "",
 							status: "running",
 							toolName: event.toolName,
@@ -2318,11 +2321,13 @@ export class WorkspaceNativeRunner {
 						state.tools.push({
 							argumentsText: undefined,
 							callId: event.toolCallId,
+							isError: event.isError,
 							output: bounded,
 							status: "done",
 							toolName: event.toolName,
 						});
 					} else {
+						existing.isError = event.isError;
 						existing.output = bounded;
 						existing.status = "done";
 					}
