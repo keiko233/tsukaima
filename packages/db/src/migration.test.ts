@@ -258,3 +258,59 @@ test("deduplicates multi-version personas to keep only the active or latest row"
 		database.close();
 	}
 });
+
+test("creates TanStack AI harness persistence tables and indexes", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const database = await openDomainDatabase(join(directory, "domain.sqlite"));
+	const raw = database.$client;
+	try {
+		migrateDomainDatabase(database);
+		const tables = raw
+			.query(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'harness_%' ORDER BY name",
+			)
+			.all() as { name: string }[];
+		expect(tables.map((table) => table.name)).toEqual([
+			"harness_hosts",
+			"harness_log_entries",
+			"harness_log_offers",
+			"harness_logs",
+			"harness_metadata",
+			"harness_session_index",
+		]);
+		const indexes = raw
+			.query(
+				"SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'harness_%' ORDER BY name",
+			)
+			.all() as { name: string }[];
+		expect(indexes.map((index) => index.name)).toEqual([
+			"harness_log_offers_pending_idx",
+			"harness_log_offers_unconsumed_idx",
+			"harness_logs_harness_idx",
+			"harness_logs_owner_expiry_idx",
+			"harness_logs_wake_idx",
+			"harness_session_index_harness_idx",
+			"harness_session_index_order_idx",
+			"harness_session_index_parent_idx",
+		]);
+		const logColumns = (
+			raw.query("PRAGMA table_info(harness_logs)").all() as { name: string }[]
+		).map((column) => column.name);
+		expect(logColumns).toEqual(
+			expect.arrayContaining([
+				"log_id",
+				"epoch",
+				"first_seq",
+				"head_seq",
+				"deleted",
+				"released",
+				"wake_at",
+				"next_offer_order",
+				"snapshot_seq",
+			]),
+		);
+	} finally {
+		raw.close();
+	}
+});

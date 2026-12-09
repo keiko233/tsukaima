@@ -250,6 +250,11 @@ mock.module("@/paraglide/messages", () => ({
 		policy_send_interval: () => "Send interval (ms)",
 		policy_sticker_only: () => "Sticker-only messages",
 		policy_strip_markdown: () => "Strip Markdown from replies",
+		policy_emoji_policy: () => "Outbound Unicode emoji",
+		policy_emoji_policy_hint: () =>
+			"Forbidding strips Unicode emoji deterministically from all outbound replies; image stickers are unaffected.",
+		policy_emoji_policy_forbid: () => "Forbid Unicode emoji",
+		policy_emoji_policy_allow: () => "Allow Unicode emoji",
 		policy_typing: () => "Show typing indicator",
 		policy_unsaved: () => "Unsaved changes",
 		policy_version: ({ version }: { version: number }) => `Version ${version}`,
@@ -448,6 +453,9 @@ describe("SessionInspectorSidebar views", () => {
 		expect(html).toContain("Max burst messages");
 		expect(html).toContain("Quiet hours");
 		expect(html).toContain("Allowed tools");
+		expect(html).toContain("Outbound Unicode emoji");
+		expect(html).toContain("Forbidding strips Unicode emoji deterministically");
+		expect(html).toContain("Forbid Unicode emoji");
 		expect(html).toContain("Busy-run interrupts");
 		expect(html).toContain("Max interrupts per minute");
 		expect(html).toContain("Use the settings default");
@@ -470,6 +478,24 @@ describe("SessionInspectorSidebar views", () => {
 		expect(html).toContain("Gate burst completion (SEND/WAIT)");
 		expect(html).toContain("Fast-lane busy interjection");
 		expect(html).not.toContain("Unsaved changes");
+	});
+
+	test("PolicyPacingTabView reflects the outbound Unicode emoji policy draft value", () => {
+		const allowDraft = structuredClone(defaultConversationPolicy);
+		allowDraft.pacing.emojiPolicy = "allow";
+		const html = renderToStaticMarkup(
+			<PolicyPacingTabView
+				dirty={false}
+				draft={allowDraft}
+				onChange={noop}
+				onDiscard={noop}
+				onRetry={noop}
+				onSave={noop}
+			/>,
+		);
+
+		expect(html).toContain("Outbound Unicode emoji");
+		expect(html).toContain("Allow Unicode emoji");
 	});
 
 	test("PolicyPersonaTabView renders persona binding and policy revision history", () => {

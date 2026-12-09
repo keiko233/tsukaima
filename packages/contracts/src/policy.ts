@@ -94,6 +94,9 @@ export const quietHoursSchema = z
 
 export type QuietHoursPolicy = z.infer<typeof quietHoursSchema>;
 
+export const outboundEmojiPolicySchema = z.enum(["forbid", "allow"]);
+export type OutboundEmojiPolicy = z.infer<typeof outboundEmojiPolicySchema>;
+
 export const conversationPacingPolicySchema = z
 	.object({
 		burstSettleMs: z.number().int().min(1).default(1_200),
@@ -131,6 +134,13 @@ export const conversationPacingPolicySchema = z
 		sendIntervalMs: z.number().int().min(0).default(400),
 		maxImmediateOutputMessages: z.number().int().min(1).default(6),
 		stripMarkdown: z.boolean().default(true),
+		/**
+		 * Deterministic outbound Unicode emoji guardrail. `"forbid"` strips all Unicode emoji
+		 * sequences before any outbound chat message is emitted (final replies, streamed lines,
+		 * narration, interjections, and direct channel sends). Stickers sent via sticker tools are
+		 * unaffected.
+		 */
+		emojiPolicy: outboundEmojiPolicySchema.default("forbid"),
 		quietHours: quietHoursSchema.optional(),
 		/**
 		 * Optional epoch-ms deadline for temporary quiet/lurk mode in this conversation. While
@@ -510,6 +520,7 @@ export const conversationPolicySchema = z
 			burstMaxWaitMs: 5_000,
 			burstSettleMs: 1_200,
 			directFlushEnabled: true,
+			emojiPolicy: "forbid",
 			maxImmediateOutputMessages: 6,
 			maxRepliesPerMinute: 20,
 			narrationEnabled: true,
@@ -606,6 +617,7 @@ export const defaultConversationPolicy: ConversationPolicy = {
 		streamingLineFlushEnabled: true,
 		maxImmediateOutputMessages: 6,
 		stripMarkdown: true,
+		emojiPolicy: "forbid",
 		maxRepliesPerMinute: 20,
 	},
 	notices: {
@@ -677,6 +689,7 @@ const pacingPolicyPatchSchema = z
 		sendIntervalMs: z.number().int().min(0).optional(),
 		maxImmediateOutputMessages: z.number().int().min(1).optional(),
 		stripMarkdown: z.boolean().optional(),
+		emojiPolicy: outboundEmojiPolicySchema.optional(),
 		quietHours: quietHoursSchema.optional(),
 		quietUntilMs: z.number().int().min(0).nullish(),
 		maxRepliesPerMinute: z.number().int().min(0).optional(),
