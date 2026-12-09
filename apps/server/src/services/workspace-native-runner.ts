@@ -38,10 +38,23 @@ import {
 } from "@tsukaima/coding";
 import {
 	assertNoCodingToolsOnChatSurface,
+	modelPortToTextAdapter,
+	type Api,
+	type AssistantMessageEvent,
 	type ConversationAgentSettings,
+	type ImageContent,
 	type LiveRunSnapshot,
+	type Message as PiMessage,
+	type Model,
+	type ModelContext as PiContext,
 	type ModelPort,
+	type Models,
+	type SimpleStreamOptions,
+	type TextContent,
+	type ThinkingContent,
+	type ToolCall as PiToolCall,
 	type TsukaimaToolRegistration,
+	type Usage as PiUsage,
 } from "@tsukaima/core";
 import type { SessionContextStats, WorkspaceTodoStatus } from "@tsukaima/contracts";
 import {
@@ -53,20 +66,6 @@ import {
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
 import type { AuditEntry, PluginModelProvider } from "@tsukaima/sdk";
-import type {
-	Api,
-	AssistantMessageEvent,
-	Context as PiContext,
-	ImageContent,
-	Message as PiMessage,
-	Model,
-	Models,
-	SimpleStreamOptions,
-	TextContent,
-	ThinkingContent,
-	ToolCall as PiToolCall,
-	Usage as PiUsage,
-} from "@earendil-works/pi-ai";
 import type { Logger } from "../logging.ts";
 import { record as recordOf } from "../records.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
@@ -826,13 +825,7 @@ export function createModelPortTextAdapter(
 		throw new Error(`Workspace model ${ref.providerId}/${ref.modelId} is not available`);
 	}
 	return {
-		adapter: new ModelPortTextAdapter({
-			completeSimple: (target, context, options) =>
-				port.models.completeSimple(target, context, options),
-			model,
-			streamSimple: (target, context, options) =>
-				port.models.streamSimple(target, context, options),
-		}),
+		adapter: modelPortToTextAdapter(port, ref),
 		contextWindow: model.contextWindow,
 	};
 }

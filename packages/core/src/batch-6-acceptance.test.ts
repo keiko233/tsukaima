@@ -1,25 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import {
 	conversationPolicySchema,
 	defaultConversationPolicy,
 	type ConversationPolicy,
 	type MessageEnvelope,
 } from "@tsukaima/contracts";
-import { openDurableStorage } from "@tsukaima/durable";
 import {
 	type BusyArbitrationInput,
 	type BusyArbitrationResult,
 	type ConversationGatePort,
-	type DurableConversationHostOptions,
 	FailOpenConversationGate,
 	type FastLaneInterjectInput,
 	type FastLaneReply,
-	PiDurableConversationHost,
 	createFakeModel,
 	createSlowStreamingModel,
+	TanStackConversationHost,
+	type TanStackConversationHostOptions,
 } from "./index.ts";
 
 const envelope = (id: string, text: string): MessageEnvelope => ({
@@ -44,25 +41,19 @@ async function waitFor<T>(read: () => T | undefined, timeoutMs = 8_000): Promise
 }
 
 async function withHost(
-	run: (host: PiDurableConversationHost) => Promise<void>,
-	options: Omit<DurableConversationHostOptions, "storage"> = {},
+	run: (host: TanStackConversationHost) => Promise<void>,
+	options: Omit<TanStackConversationHostOptions, "persistence"> = {},
 ): Promise<void> {
-	const directory = await mkdtemp(join(tmpdir(), "tsukaima-batch-6-core-"));
+	const host = new TanStackConversationHost({
+		persistence: memoryPersistence(),
+		policy: { maxMessages: 20, windowMs: 20 },
+		timeZone: "UTC",
+		...options,
+	});
 	try {
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-		const host = new PiDurableConversationHost({
-			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
-			timeZone: "UTC",
-			...options,
-		});
-		try {
-			await run(host);
-		} finally {
-			await host.close();
-		}
+		await run(host);
 	} finally {
-		await rm(directory, { force: true, recursive: true });
+		await host.close();
 	}
 }
 

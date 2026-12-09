@@ -26,7 +26,7 @@ import type {
 	ConversationContextInspection,
 	InspectConversationContextOptions,
 	SeedConversationBaselineResult,
-} from "../conversation-host.ts";
+} from "./chat-host-types.ts";
 
 /** Execution surface allowed to receive a given tool. */
 export type TsukaimaToolSurface = "chat" | "coding" | "both";
@@ -92,7 +92,7 @@ export interface ResolvedModelAdapter {
 	readonly supportsReasoning: boolean;
 }
 
-/** Unified model adapter port replacing `@earendil-works/pi-ai` `ModelPort`. */
+/** Unified model adapter port for provider/model resolution and text adapters. */
 export interface TsukaimaModelAdapterPort {
 	resolveAdapter(input: ResolveModelAdapterInput): Promise<ResolvedModelAdapter>;
 	sanitizeStream?(

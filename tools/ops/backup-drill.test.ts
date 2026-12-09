@@ -71,14 +71,14 @@ describe("backup drill", () => {
 		expect(serialized).not.toContain("image-bytes");
 	});
 
-	test("emits a failing report instead of throwing when a database is missing", async () => {
+	test("emits a failing report instead of throwing when a required database is missing", async () => {
 		const dataDir = await dataDirectory();
-		await fs.rm(join(dataDir, "durable.sqlite"));
+		await fs.rm(join(dataDir, "domain.sqlite"));
 		const report = await runBackupDrill({ dataDir, runId: "drill-missing" });
 		expect(report.ok).toBe(false);
 		expect(report.manifest.ok).toBe(true);
-		expect(report.integrity.domain?.ok).toBe(true);
-		expect(report.integrity.durable).toBeNull();
+		expect(report.integrity.domain).toBeNull();
+		expect(report.integrity.durable?.ok).toBe(true);
 		expect(await fs.stat(report.reportPath)).toBeTruthy();
 	});
 

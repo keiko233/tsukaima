@@ -2,12 +2,12 @@ import {
 	createAssistantMessageEventStream,
 	createModels,
 	createProvider,
+	type Api,
 	type AssistantMessage,
 	type Model,
-	type Api,
 	type Models,
 	type ProviderStreams,
-} from "@earendil-works/pi-ai";
+} from "./model-types.ts";
 
 export interface ModelPort {
 	readonly providerId: string;
@@ -180,7 +180,7 @@ export function createSlowStreamingModel(
 		onContext?: (context: unknown) => void;
 		/** Observe the provider request options and selected model for each call. */
 		onStreamOptions?: (
-			options: { reasoning?: string; signal?: AbortSignal } | undefined,
+			options: { reasoning?: string | undefined; signal?: AbortSignal | undefined } | undefined,
 			model: { id: string },
 		) => void;
 		/** Declare image input, so a test can exercise the vision path. Defaults to text-only. */
@@ -197,7 +197,10 @@ export function createSlowStreamingModel(
 	const stream = (
 		model: { api: string; id: string; provider: string },
 		context?: unknown,
-		streamOptions?: { reasoning?: string; signal?: AbortSignal },
+		streamOptions?: {
+			reasoning?: string | undefined;
+			signal?: AbortSignal | undefined;
+		},
 	) => {
 		const callChunks = options.chunksForCall?.(callIndex) ?? chunks;
 		callIndex += 1;
@@ -266,7 +269,7 @@ export function createSlowStreamingModel(
 		};
 	};
 	const provider = createProvider({
-		api: { stream, streamSimple: stream } as never,
+		api: { stream, streamSimple: stream },
 		auth: { apiKey: { name: "test", resolve: async () => ({ auth: {} }) } },
 		id: providerId,
 		models: [

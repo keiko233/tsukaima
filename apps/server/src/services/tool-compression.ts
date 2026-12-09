@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { estimateTextTokens, type RawHostToolInfo } from "@tsukaima/core";
 import {
 	TOOL_COMPRESSION_MAX_DESCRIPTION_CHARS,
 	toolCompressionSettingsPatchSchema,
@@ -16,7 +16,6 @@ import {
 	type ToolCompressionStatus,
 	type ToolSourceKind,
 } from "@tsukaima/contracts";
-import type { RawHostToolInfo } from "@tsukaima/core";
 import { meta, toolCompressionOverrides, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
@@ -181,7 +180,7 @@ export class ToolCompressionService {
 	}
 
 	/**
-	 * Synchronous runtime lookup used by `PiDurableConversationHost` on every model turn,
+	 * Synchronous runtime lookup used by `TanStackConversationHost` on every model turn,
 	 * `tool_search` indexing pass, and Context Inspector read.
 	 */
 	resolveDescription(tool: {

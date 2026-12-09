@@ -1,15 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { BACKGROUND_CONTEXT, openDurableStorage } from "@tsukaima/durable";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import {
 	conversationPolicySchema,
 	defaultConversationPolicy,
 	type MessageEnvelope,
 } from "@tsukaima/contracts";
 import type { BusyArbitrationInput, BusyArbitrationResult } from "./busy-arbiter.ts";
-import { PiDurableConversationHost } from "./conversation-host.ts";
+import { TanStackConversationHost } from "./harness/index.ts";
 import { createSlowStreamingModel } from "./model.ts";
 
 const envelope = (id: string, text: string): MessageEnvelope => ({
@@ -82,30 +79,28 @@ function contextText(context: unknown): string {
 
 describe("busy sidechat arbitration", () => {
 	test("holds a long pending message while the run works, then submits one merged follow-up", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-busy-wait-"));
+		const contexts: unknown[] = [];
+		const starts: (() => void)[] = [];
+		const calls: BusyArbitrationInput[] = [];
+		const answers: string[] = [];
+		const host = new TanStackConversationHost({
+			busyArbiter: (input): BusyArbitrationResult => {
+				calls.push(input);
+				return { confidence: 1, decision: "wait" };
+			},
+			model: createSlowStreamingModel(["answer ", "chunk ", "one ", "two ", "three"], {
+				delayMs: 80,
+				onContext: (context) => {
+					contexts.push(context);
+					starts.shift()?.();
+				},
+			}),
+			onAnswer: (answer) => {
+				answers.push(answer.text);
+			},
+			persistence: memoryPersistence(),
+		});
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const contexts: unknown[] = [];
-			const starts: (() => void)[] = [];
-			const calls: BusyArbitrationInput[] = [];
-			const answers: string[] = [];
-			const host = new PiDurableConversationHost({
-				busyArbiter: (input): BusyArbitrationResult => {
-					calls.push(input);
-					return { confidence: 1, decision: "wait" };
-				},
-				model: createSlowStreamingModel(["answer ", "chunk ", "one ", "two ", "three"], {
-					delayMs: 80,
-					onContext: (context) => {
-						contexts.push(context);
-						starts.shift()?.();
-					},
-				}),
-				onAnswer: (answer) => {
-					answers.push(answer.text);
-				},
-				storage,
-			});
 			const conversationId = await host.createConversation();
 			await host.updatePolicy(conversationId, busyPolicy({ burstLongMessageThreshold: 3 }));
 			const firstStarted = new Promise<void>((resolve) => starts.push(resolve));
@@ -116,8 +111,6 @@ describe("busy sidechat arbitration", () => {
 				submittedAtMs: Date.now(),
 			});
 			await firstStarted;
-			// This is long enough to trip `burstLongMessageThreshold`; the old path submitted it
-			// immediately, even while the run was working.
 			await host.append({
 				conversationId,
 				envelope: envelope("second", "second message"),
@@ -135,40 +128,35 @@ describe("busy sidechat arbitration", () => {
 			const mergedContext = contextText(contexts.at(-1));
 			expect(mergedContext).toContain("second message");
 			expect(mergedContext).toContain("third message");
-			// The first answer and exactly one merged follow-up answer.
 			expect(answers).toHaveLength(2);
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
 	test("interrupts the working run and re-answers the merged conversation once", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-busy-interrupt-"));
-		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const contexts: unknown[] = [];
-			const starts: (() => void)[] = [];
-			const answers: string[] = [];
-			const host = new PiDurableConversationHost({
-				busyArbiter: () => ({ confidence: 1, decision: "interrupt" }),
-				model: createSlowStreamingModel([], {
-					chunksForCall: (call) =>
-						call === 0
-							? ["stale ", "partial ", "answer ", "should ", "not ", "arrive"]
-							: ["fresh ", "answer"],
-					delayMs: 80,
-					onContext: (context) => {
-						contexts.push(context);
-						starts.shift()?.();
-					},
-				}),
-				onAnswer: (answer) => {
-					answers.push(answer.text);
+		const contexts: unknown[] = [];
+		const starts: (() => void)[] = [];
+		const answers: string[] = [];
+		const host = new TanStackConversationHost({
+			busyArbiter: () => ({ confidence: 1, decision: "interrupt" }),
+			model: createSlowStreamingModel([], {
+				chunksForCall: (call) =>
+					call === 0
+						? ["stale ", "partial ", "answer ", "should ", "not ", "arrive"]
+						: ["fresh ", "answer"],
+				delayMs: 80,
+				onContext: (context) => {
+					contexts.push(context);
+					starts.shift()?.();
 				},
-				storage,
-			});
+			}),
+			onAnswer: (answer) => {
+				answers.push(answer.text);
+			},
+			persistence: memoryPersistence(),
+		});
+		try {
 			const conversationId = await host.createConversation();
 			await host.updatePolicy(conversationId, busyPolicy({}));
 			const firstStarted = new Promise<void>((resolve) => starts.push(resolve));
@@ -192,37 +180,32 @@ describe("busy sidechat arbitration", () => {
 			const retriedContext = contextText(contexts.at(-1));
 			expect(retriedContext).toContain("first");
 			expect(retriedContext).toContain("second");
-			// The aborted partial is an `aborted` assistant entry and must not enter model context.
 			expect(retriedContext).not.toContain("stale partial");
 			await secondStarted;
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
 	test("falls back to waiting when the sidechat throws", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-busy-fallback-"));
+		const starts: (() => void)[] = [];
+		const answers: string[] = [];
+		const host = new TanStackConversationHost({
+			busyArbiter: () => {
+				throw new Error("sidechat unavailable");
+			},
+			model: createSlowStreamingModel(["one ", "two ", "three ", "four"], {
+				delayMs: 80,
+				onContext: () => {
+					starts.shift()?.();
+				},
+			}),
+			onAnswer: (answer) => {
+				answers.push(answer.text);
+			},
+			persistence: memoryPersistence(),
+		});
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const starts: (() => void)[] = [];
-			const answers: string[] = [];
-			const host = new PiDurableConversationHost({
-				busyArbiter: () => {
-					throw new Error("sidechat unavailable");
-				},
-				model: createSlowStreamingModel(["one ", "two ", "three ", "four"], {
-					delayMs: 80,
-					onContext: () => {
-						starts.shift()?.();
-					},
-				}),
-				onAnswer: (answer) => {
-					answers.push(answer.text);
-				},
-				storage,
-			});
 			const conversationId = await host.createConversation();
 			await host.updatePolicy(conversationId, busyPolicy({}));
 			const firstStarted = new Promise<void>((resolve) => starts.push(resolve));
@@ -240,10 +223,8 @@ describe("busy sidechat arbitration", () => {
 			});
 			await waitFor(() => answers.length >= 2);
 			expect(answers).toHaveLength(2);
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 });

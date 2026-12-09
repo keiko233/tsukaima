@@ -123,10 +123,28 @@ describe("global snapshot drill", () => {
 			try {
 				const failed = await runGlobalSnapshotDrill({ dataDir: empty, runId: "global-empty-1" });
 				expect(failed.ok).toBe(false);
-				expect(failed.error).toContain("Both domain.sqlite and durable.sqlite are required");
+				expect(failed.error).toContain("domain.sqlite is required");
 			} finally {
 				await fs.rm(empty, { force: true, recursive: true });
 			}
+		} finally {
+			await fs.rm(dataDir, { force: true, recursive: true });
+		}
+	});
+
+	test("succeeds cleanly without durable.sqlite when only domain.sqlite is present", async () => {
+		const dataDir = await syntheticDataDir("tsukaima-global-nodurable-");
+		try {
+			await fs.rm(join(dataDir, "durable.sqlite"), { force: true });
+			const report = await runGlobalSnapshotDrill({
+				dataDir,
+				runId: "global-nodurable-1",
+			});
+			expect(report.ok).toBe(true);
+			expect(report.sqlite.stores).toEqual(["domain.sqlite", "plugins/proactive_scheduler.sqlite"]);
+			expect(report.sqlite.integrity["domain.sqlite"]?.ok).toBe(true);
+			expect(report.crossStore.durableConversationsKnownToDomain.ok).toBe(true);
+			expect(report.crossStore.mediaBlobsPresent.ok).toBe(true);
 		} finally {
 			await fs.rm(dataDir, { force: true, recursive: true });
 		}

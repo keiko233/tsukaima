@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { SKILLS_TURN_CONTEXT_MAX_CHARS, type MessageEnvelope } from "@tsukaima/contracts";
 import {
-	PiDurableConversationHost,
+	TanStackConversationHost,
+	createDrizzleHarnessPersistence,
 	createFakeModel,
 	type DurableExtension,
 	type DurableToolRegistration,
@@ -24,7 +25,6 @@ import {
 	users,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
-import { openDurableStorage } from "@tsukaima/durable";
 import {
 	ONEBOT_TRANSPORT_FACTORY_BINDING,
 	type OneBotTransportFactory,
@@ -1075,8 +1075,8 @@ test("renders clock, observation, and cross-session times in the configured zone
 
 describe("context injection end to end", () => {
 	test("puts configured system, persona, and memory text into the live model request", async () => {
-		const { database, directory } = await openFixture();
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+		const { database } = await openFixture();
+		const persistence = createDrizzleHarnessPersistence(database).persistence;
 		const model = createFakeModel({ responses: ["ok"] });
 		const captured: string[] = [];
 		const originalStream = model.models.streamSimple.bind(model.models);
@@ -1088,11 +1088,11 @@ describe("context injection end to end", () => {
 			() => database,
 			async () => {},
 		);
-		const host = new PiDurableConversationHost({
+		const host = new TanStackConversationHost({
 			contextProvider: provider(database, { renderSystem: (id) => prompts.renderSystem(id) }),
 			model,
+			persistence,
 			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
 		});
 		try {
 			await prompts.update(

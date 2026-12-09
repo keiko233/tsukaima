@@ -13,7 +13,7 @@ import {
 	openDomainDatabase,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
-import { createOpenAICompatibleModelPort } from "@tsukaima/core";
+import { createAdapterBackedModelPort, createOpenAICompatibleAdapter } from "@tsukaima/core";
 import type { AuditEntry } from "@tsukaima/sdk";
 import { createApp } from "../src/app.ts";
 import { createLogger } from "../src/logging.ts";
@@ -835,25 +835,35 @@ describe("DataHygieneService lifecycle wiring", () => {
 		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-data-hygiene-native-"));
 		directories.push(directory);
 		const requests: string[][] = [];
-		const model = createOpenAICompatibleModelPort(
-			{
-				apiKey: "test-key",
-				baseUrl: "http://native-hygiene.invalid/v1",
-				fetch: (async (_input, init) => {
-					const body = JSON.parse(String(init?.body ?? "{}")) as {
-						tools?: readonly { readonly function?: { readonly name?: string } }[];
-					};
-					requests.push((body.tools ?? []).map((tool) => tool.function?.name ?? ""));
-					return Response.json({
-						choices: [{ finish_reason: "stop", message: { content: "Hygiene complete." } }],
-						id: "scripted-native-hygiene",
-						model: "scripted-native-hygiene",
-						usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
-					});
-				}) as typeof fetch,
+		const model = createAdapterBackedModelPort({
+			adapterPort: {
+				resolveAdapter: async (input) => ({
+					adapter: createOpenAICompatibleAdapter(input.modelId, {
+						apiKey: "test-key",
+						baseURL: "http://native-hygiene.invalid/v1",
+						fetch: (async (_input, init) => {
+							const body = JSON.parse(String(init?.body ?? "{}")) as {
+								tools?: readonly { readonly function?: { readonly name?: string } }[];
+							};
+							requests.push((body.tools ?? []).map((tool) => tool.function?.name ?? ""));
+							return Response.json({
+								choices: [{ finish_reason: "stop", message: { content: "Hygiene complete." } }],
+								id: "scripted-native-hygiene",
+								model: "scripted-native-hygiene",
+								usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+							});
+						}) as typeof fetch,
+					}),
+					modelId: input.modelId,
+					providerId: input.providerId,
+					supportsReasoning: false,
+				}),
 			},
-			[{ capabilities: ["basic-chat", "tool-use"], modelId: "scripted-native-hygiene" }],
-		);
+			api: "openai-compatible",
+			baseUrl: "http://native-hygiene.invalid/v1",
+			models: [{ capabilities: ["basic-chat", "tool-use"], id: "scripted-native-hygiene" }],
+			providerId: "openai-compatible",
+		});
 		const { lifecycle } = createApp(
 			{
 				TSUKAIMA_ADMIN_PASSWORD: TEST_ADMIN.password,

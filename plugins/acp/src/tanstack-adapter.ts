@@ -1,4 +1,4 @@
-import type { JsonObject, Tool as PiTool } from "@earendil-works/pi-ai";
+import type { JsonObject, Tool as PiTool } from "@tsukaima/core";
 import { EventType } from "@tanstack/ai";
 import type {
 	AdapterYieldChunk,
@@ -290,9 +290,8 @@ export interface CreateAcpModelAdapterPortOptions extends Omit<AcpTextAdapterOpt
 }
 
 /**
- * Model adapter port over one or more ACP profiles, the TanStack replacement for
- * `createAcpModelPort`. Adapters are cached per profile and model, so an ACP agent process is
- * reused across turns the same way the legacy model port reused it.
+ * Model adapter port over one or more ACP profiles. Adapters are cached per profile and model,
+ * so an ACP agent process is reused across turns.
  */
 export function createAcpModelAdapterPort(
 	options: CreateAcpModelAdapterPortOptions,

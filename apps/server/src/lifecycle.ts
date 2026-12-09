@@ -47,7 +47,6 @@ import {
 	migrateDomainDatabase,
 	openDomainDatabase,
 } from "@tsukaima/db";
-import { BACKGROUND_CONTEXT, openDurableStorage, type SqliteStorage } from "@tsukaima/durable";
 import { KeyvCache } from "@tsukaima/cache";
 import { eq } from "drizzle-orm";
 import {
@@ -406,7 +405,6 @@ export class TsukaimaLifecycle {
 
 	conversationHost: TanStackConversationHost | undefined;
 	domainDatabase: TsukaimaDatabase | undefined;
-	durableStorage: SqliteStorage | undefined;
 	harnessPersistence: TsukaimaPersistenceBundle | undefined;
 	lastProcessingError: Error | undefined;
 	logLevel: TsukaimaConfig["logLevel"];
@@ -2651,8 +2649,6 @@ export class TsukaimaLifecycle {
 					: { retentionDays: this.config.logRetentionDays }),
 			});
 		}
-		this.transition("durable-storage");
-		this.durableStorage = await openDurableStorage(join(this.config.dataDir, "durable.sqlite"));
 		this.transition("domain-database");
 		this.domainDatabase = await openDomainDatabase(join(this.config.dataDir, "domain.sqlite"));
 		migrateDomainDatabase(this.domainDatabase);
@@ -2993,7 +2989,6 @@ export class TsukaimaLifecycle {
 					return undefined;
 				}
 			},
-			storage: this.durableStorage,
 		});
 		const persistedSessions = await this.domainDatabase
 			.select({
@@ -4002,7 +3997,6 @@ export class TsukaimaLifecycle {
 		await this.conversationHost?.close();
 		await this.cache.close();
 		this.pluginDatabases.closeAll();
-		await this.durableStorage?.close(BACKGROUND_CONTEXT);
 		this.domainDatabase?.$client.close();
 		this.runtimeLog.info("lifecycle stopped");
 		this.removeFileSink?.();

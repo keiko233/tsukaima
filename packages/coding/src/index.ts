@@ -140,25 +140,15 @@ export type {
 export { DomainCodingStore } from "./domain-store.ts";
 
 export {
-	createPiWorkspaceRunner,
 	GOVERNED_SHELL_MAX_COMMAND_LENGTH,
 	GovernedShellError,
 	parseGovernedShellCommand,
-	PiWorkspaceRunner,
-	PiWorkspaceRunnerError,
-	PI_WORKSPACE_DEFAULT_MAX_FILE_BYTES,
-	PI_WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES,
-	PI_WORKSPACE_DEFAULT_MAX_WRITE_BYTES,
-	PI_WORKSPACE_DEFAULT_TIMEOUT_MS,
-} from "./pi-workspace-runner.ts";
-export type {
-	GovernedShellCommand,
-	PiWorkspaceNativeToolName,
-	PiWorkspaceRunOptions,
-	PiWorkspaceRunResult,
-	PiWorkspaceRunnerConfig,
-	PiWorkspaceRunnerErrorCode,
-} from "./pi-workspace-runner.ts";
+	WORKSPACE_DEFAULT_MAX_FILE_BYTES,
+	WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES,
+	WORKSPACE_DEFAULT_MAX_WRITE_BYTES,
+	WORKSPACE_DEFAULT_TIMEOUT_MS,
+} from "./governed-shell.ts";
+export type { GovernedShellCommand } from "./governed-shell.ts";
 
 export {
 	createGovernedBashTool,

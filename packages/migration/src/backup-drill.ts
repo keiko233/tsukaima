@@ -241,10 +241,12 @@ export async function runBackupDrill(options: BackupDrillOptions): Promise<Backu
 	let keepStaging = options.keepStaging ?? false;
 	try {
 		const mediaDir = await resolveMediaDir(options);
+		const candidateDurablePath = join(options.dataDir, "durable.sqlite");
+		const hasDurable = await pathExists(candidateDurablePath);
 		const manifest = await createPreImportBackup({
 			backupRoot,
 			databasePath: join(options.dataDir, "domain.sqlite"),
-			durablePath: join(options.dataDir, "durable.sqlite"),
+			...(hasDurable ? { durablePath: candidateDurablePath } : {}),
 			mediaDir,
 			now,
 			runId,
@@ -314,9 +316,8 @@ export async function runBackupDrill(options: BackupDrillOptions): Promise<Backu
 		report.ok =
 			verification.ok &&
 			report.integrity.domain?.ok === true &&
-			report.integrity.durable?.ok === true &&
+			(!domains.includes("durable.sqlite") || report.integrity.durable?.ok === true) &&
 			domains.includes("domain.sqlite") &&
-			domains.includes("durable.sqlite") &&
 			report.blobs.ok;
 		return report;
 	} catch (error) {

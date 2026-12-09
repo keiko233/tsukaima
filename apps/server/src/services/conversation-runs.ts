@@ -460,7 +460,7 @@ export class ConversationRunService {
 			if (previousAnchor !== undefined && previousAnchor.runId !== snapshot.runId) {
 				this.#markFinished(conversationId, previousAnchor.runId);
 			}
-			const ensured = await this.ensureLiveRun({
+			const ensured = await this.#ensureLiveRunInternal({
 				conversationId,
 				durableRunKey: snapshot.runId,
 			}).catch(() => undefined);
@@ -925,8 +925,15 @@ export class ConversationRunService {
 		conversationId: string,
 		currentRounds?: readonly RunRound[],
 	): Promise<RunSegmentSummary | undefined> {
-		const database = this.#db();
 		await this.#drainObservations(conversationId);
+		return await this.#interruptActiveRunInternal(conversationId, currentRounds);
+	}
+
+	async #interruptActiveRunInternal(
+		conversationId: string,
+		currentRounds?: readonly RunRound[],
+	): Promise<RunSegmentSummary | undefined> {
+		const database = this.#db();
 		const run = await this.activeRun(conversationId);
 		if (run === undefined) return undefined;
 		const segment =
@@ -1057,6 +1064,17 @@ export class ConversationRunService {
 		readonly durableRunKey?: string | undefined;
 		readonly triggerMessageId?: string | null | undefined;
 	}): Promise<ConversationRunAnchor | undefined> {
+		return await this.#ensureLiveRunInternal(input, true);
+	}
+
+	async #ensureLiveRunInternal(
+		input: {
+			readonly conversationId: string;
+			readonly durableRunKey?: string | undefined;
+			readonly triggerMessageId?: string | null | undefined;
+		},
+		drainObservations = false,
+	): Promise<ConversationRunAnchor | undefined> {
 		const active = await this.activeAnchor(input.conversationId);
 		if (active !== undefined) {
 			const run = await this.getRun(active.runId);
@@ -1066,7 +1084,11 @@ export class ConversationRunService {
 				run.durableRunKey !== null &&
 				run.durableRunKey !== input.durableRunKey
 			) {
-				await this.interruptActiveRun(input.conversationId);
+				if (drainObservations) {
+					await this.interruptActiveRun(input.conversationId);
+				} else {
+					await this.#interruptActiveRunInternal(input.conversationId);
+				}
 				return (
 					await this.startRun({
 						conversationId: input.conversationId,

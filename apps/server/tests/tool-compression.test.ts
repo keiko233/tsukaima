@@ -2,8 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDurableStorage } from "@tsukaima/durable";
-import { PiDurableConversationHost } from "@tsukaima/core";
+import { createDrizzleHarnessPersistence, TanStackConversationHost } from "@tsukaima/core";
 import { migrateDomainDatabase, openDomainDatabase } from "@tsukaima/db";
 import { createPluginToolsExtension, type PluginTool } from "@tsukaima/sdk";
 import { createApp } from "../src/app.ts";
@@ -52,8 +51,8 @@ function makeMcpTool(name: string, description: string, lazy = false): PluginToo
 }
 
 describe("ToolCompressionService", () => {
-	test("discovers tools, applies runtime overrides in PiDurableConversationHost, and tracks token savings", async () => {
-		const { database, dir } = await createTempDb();
+	test("discovers tools, applies runtime overrides in TanStackConversationHost, and tracks token savings", async () => {
+		const { database } = await createTempDb();
 		const logger = createLogger({ level: "error", target: "test" });
 		const hooks = new HookBus(logger);
 		const longDescription =
@@ -104,16 +103,16 @@ describe("ToolCompressionService", () => {
 			}),
 		});
 
-		const storage = await openDurableStorage(join(dir, "durable.sqlite"));
-		const host = new PiDurableConversationHost({
+		const persistence = createDrizzleHarnessPersistence(database).persistence;
+		const host = new TanStackConversationHost({
 			extensions: [
 				createPluginToolsExtension(
 					() => liveTools,
 					async () => ({ ok: true, result: { content: [{ text: "ok", type: "text" }] } }),
 				),
 			],
+			persistence,
 			resolveToolDescription: (tool) => service.resolveDescription(tool),
-			storage,
 		});
 
 		try {

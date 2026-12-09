@@ -1,4 +1,3 @@
-import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { DurableExtension, DurableToolRegistration } from "@tsukaima/core";
 import type {
@@ -133,6 +132,26 @@ function summarizeCatalog(
 	};
 }
 
+interface WorkspaceToolDefinition<TParams = unknown> {
+	readonly description: string;
+	execute(
+		toolCallId: string,
+		args: TParams,
+		signal?: AbortSignal,
+		onUpdate?: unknown,
+		ctx?: unknown,
+	): Promise<unknown> | unknown;
+	readonly label: string;
+	readonly name: string;
+	readonly parameters: unknown;
+}
+
+function defineTool<TParams = Record<string, unknown>>(
+	definition: WorkspaceToolDefinition<TParams>,
+): WorkspaceToolDefinition<TParams> {
+	return definition;
+}
+
 function workspaceResult(value: unknown) {
 	return {
 		content: [
@@ -148,7 +167,7 @@ function workspaceResult(value: unknown) {
  */
 export function createWorkspaceToolCompressionTools(
 	service: Pick<ToolCompressionService, "getState" | "resetOverride" | "saveOverride">,
-): ToolDefinition[] {
+): WorkspaceToolDefinition[] {
 	return [
 		defineTool({
 			description:

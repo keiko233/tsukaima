@@ -1013,7 +1013,7 @@ export type PluginToolInvocationResult =
 
 /** The subset of the durable tool API a plugin tool adapter needs. */
 export interface PluginToolExecutionApi {
-	readonly conversationId: number;
+	readonly conversationId: string | number;
 }
 
 /**

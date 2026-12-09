@@ -1,16 +1,18 @@
-import type { Context } from "@earendil-works/chord/context";
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import {
 	defineExtension,
 	GenerationTask,
 	hook,
 	LiveDoc,
+	type Api,
+	type AssistantMessage,
+	type ChordContext as Context,
 	type EntryId,
 	type EntryRecord,
 	type Extension,
 	type HookApi,
+	type Model,
 	type ToolRegistration,
-} from "@earendil-works/pi-durable";
+} from "./model-types.ts";
 import {
 	durableDocumentKinds,
 	type ConversationGenerationPolicy,

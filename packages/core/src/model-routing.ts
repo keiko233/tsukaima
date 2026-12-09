@@ -1,4 +1,4 @@
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model } from "./model-types.ts";
 
 /** Capability tag used to route a request to a concrete model policy. */
 export type ModelCapability =

@@ -37,7 +37,7 @@ describe("scheduled backup drills", () => {
 			const report = await lifecycle.runBackupDrill("manual-drill");
 			expect(report.ok).toBe(true);
 			expect(report.integrity.domain?.ok).toBe(true);
-			expect(report.integrity.durable?.ok).toBe(true);
+			expect(report.integrity.durable).toBeNull();
 			expect(await fs.stat(report.reportPath)).toBeTruthy();
 		} finally {
 			await lifecycle.stop();
