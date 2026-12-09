@@ -1,0 +1,264 @@
+import type {
+	ActivityAggregationPolicy,
+	MessageEnvelope,
+	MessagePart,
+	TriggerClassification,
+} from "@tsukaima/contracts";
+import type { BusyArbiter } from "../busy-arbiter.ts";
+import type { ContextPromptProvider, TurnTrigger } from "../context.ts";
+import type { ConversationExecutionLock } from "../execution-lock.ts";
+import type { ConversationGatePort } from "../gate.ts";
+import type { FastLaneInterjector, FastLaneReply } from "../interject.ts";
+import type { CoreLogger } from "../logger.ts";
+import type { ModelPort } from "../model.ts";
+import type { Extension, ModelThinkingLevel } from "../model-types.ts";
+import type { ChatRunExtensionOptions, ConversationNarration } from "../run-hooks.ts";
+
+const ACTIVITY_REQUEST_SEPARATOR = "#";
+
+export function activitySubmissionRequestId(activityId: string, envelopeId: string): string {
+	return `${activityId}${ACTIVITY_REQUEST_SEPARATOR}${envelopeId}`;
+}
+
+export function activityIdFromSubmissionRequestId(requestId: string): string {
+	const separator = requestId.lastIndexOf(ACTIVITY_REQUEST_SEPARATOR);
+	return separator < 0 ? requestId : requestId.slice(0, separator);
+}
+
+/**
+ * Agent settings applied alongside a policy sync. `undefined` leaves the current value in
+ * place, `null` resets it to the host default, and a concrete value overrides it.
+ */
+export interface ConversationAgentSettings {
+	readonly model?: { readonly modelId: string; readonly providerId: string } | null;
+	readonly thinkingLevel?: ModelThinkingLevel | null;
+}
+
+export type AppendConversationResult = {
+	readonly activityId: string;
+	readonly deduplicated: boolean;
+	readonly messageId: string;
+	readonly status: string;
+};
+
+export interface AppendConversationInput {
+	readonly attachedContext?: string;
+	readonly classification?: TriggerClassification;
+	readonly collectOnly?: boolean;
+	readonly conversationId: string;
+	readonly envelope: MessageEnvelope;
+	readonly forceSubmit?: boolean;
+	readonly isolated?: boolean;
+	readonly requestId?: string;
+	readonly submittedAtMs: number;
+	readonly turnContext?: TurnTrigger;
+	readonly whenBusy?: "steer" | "follow-up";
+}
+
+export interface ConversationAnswer {
+	readonly activityId?: string;
+	readonly conversationId: string;
+	readonly entryId: string;
+	readonly recovered?: boolean;
+	readonly submissionRequestId?: string;
+	readonly text: string;
+	readonly truncated?: boolean;
+}
+
+export type SubmissionAnswerResolution =
+	| { readonly status: "missing" }
+	| { readonly status: "pending" }
+	| { readonly status: "unanswered"; readonly reason: string }
+	| {
+			readonly status: "answered";
+			readonly entryId: string;
+			readonly text: string;
+			readonly truncated?: boolean;
+	  };
+
+export interface ActivityWindowEvent {
+	readonly activityId: string;
+	readonly conversationId: string;
+	readonly envelopeCount: number;
+	readonly type: "opened" | "closed";
+}
+
+export interface BackgroundTurnInput {
+	readonly context?: string;
+	readonly conversationId: string;
+	readonly kind: "scheduled" | "proactive";
+	readonly origin?: BackgroundTurnOrigin;
+	readonly prompt: string;
+	readonly requestId?: string;
+}
+
+export interface BackgroundTurnOrigin {
+	readonly followUpKind?: string;
+	readonly pluginId: string;
+	readonly sourceTaskId?: string;
+}
+
+export interface BackgroundTurnResult {
+	readonly activityId: string;
+	readonly entryId: string;
+	readonly requestId: string;
+	readonly submissionRequestId: string;
+	readonly text: string;
+}
+
+export interface DurableConversationHostOptions {
+	readonly busyArbiter?: BusyArbiter;
+	readonly checkRepetitionRewrite?: ChatRunExtensionOptions["checkRepetitionRewrite"];
+	readonly contextProvider?: ContextPromptProvider;
+	readonly conversationGate?: ConversationGatePort;
+	readonly executionLock?: ConversationExecutionLock;
+	readonly extensions?: readonly Extension[];
+	readonly fastLaneInterjector?: FastLaneInterjector;
+	readonly hasDirectSend?: (conversationId: string) => boolean;
+	readonly isDirectSendTool?: (toolName: string) => boolean;
+	readonly logger?: CoreLogger;
+	readonly model?: ModelPort;
+	readonly onActivityEvent?: (event: ActivityWindowEvent) => void;
+	readonly onAnswer?: (answer: ConversationAnswer) => Promise<void> | void;
+	readonly onBackgroundTurnAdmitted?: (turn: AdmittedTurn) => Promise<void> | void;
+	readonly onFastLaneReply?: (reply: FastLaneReply) => Promise<void> | void;
+	readonly onLiveRun?: (state: LiveRunSnapshot) => void;
+	readonly onNarration?: (narration: ConversationNarration) => Promise<void> | void;
+	readonly onRunInterrupted?: (input: { readonly conversationId: string }) => Promise<void> | void;
+	readonly onSubmissionResumed?: (input: {
+		readonly conversationId: string;
+		readonly placed: boolean;
+		readonly requestId: string;
+	}) => void;
+	readonly onSubmissionSettled?: (event: {
+		readonly conversationId: string;
+		readonly preserveReplyState?: boolean;
+		readonly submissionRequestId: string;
+	}) => void;
+	readonly onTurnAdmitted?: (turn: AdmittedTurn) => Promise<void> | void;
+	readonly policy?: ActivityAggregationPolicy;
+	readonly readConversationKind?: (conversationId: string) => Promise<string | undefined>;
+	readonly resolveFallbackModelRef?: (ref: {
+		readonly modelId: string;
+		readonly providerId?: string;
+	}) => { readonly modelId: string; readonly providerId: string } | undefined;
+	readonly resolveImage?: (
+		part: MessagePart,
+	) => Promise<{ data: string; mimeType: string } | undefined>;
+	readonly resolveToolDescription?: ToolDescriptionResolver;
+	readonly responses?: readonly string[];
+	readonly steerGraceMs?: number;
+	readonly timeZone?: string;
+}
+
+export type ToolDescriptionResolver = (tool: {
+	readonly canonicalName?: string;
+	readonly description: string;
+	readonly name: string;
+}) => string | undefined;
+
+export interface RawHostToolInfo {
+	readonly canonicalName?: string;
+	readonly deferred: boolean;
+	readonly description: string;
+	readonly extensionName: string;
+	readonly name: string;
+	readonly parameters: unknown;
+	readonly surface: "chat" | "coding" | "both";
+}
+
+export interface AdmittedTurn {
+	readonly activityId: string;
+	readonly conversationId: string;
+	readonly midRun?: boolean;
+	readonly origin?: BackgroundTurnOrigin;
+	readonly senderExternalId?: string;
+	readonly submissionRequestId: string;
+	readonly whenBusy?: "steer" | "follow-up";
+}
+
+export type LiveRunSnapshot = {
+	readonly attempt: number | undefined;
+	readonly conversationId: string;
+	readonly draftTools: readonly {
+		readonly argumentsText: string | undefined;
+		readonly callId: string;
+		readonly toolName: string;
+	}[];
+	readonly failure: string | undefined;
+	readonly generationStartedAtMs: number | undefined;
+	readonly model: { readonly modelId: string; readonly providerId: string } | undefined;
+	readonly partialText: string | undefined;
+	readonly partialThinking: string | undefined;
+	readonly retry: { readonly at: number; readonly error: string } | undefined;
+	readonly runId?: string;
+	readonly settled: boolean;
+	readonly startedAtMs: number;
+	readonly tools: readonly {
+		readonly argumentsText: string | undefined;
+		readonly callId: string;
+		readonly output: string | undefined;
+		readonly status: "pending" | "running" | "done";
+		readonly toolName: string;
+	}[];
+	readonly turns: number;
+};
+
+export interface InspectConversationContextOptions {
+	readonly omittedTools?: readonly string[];
+}
+
+export interface ConversationContextInspection {
+	readonly autocompact: {
+		readonly backgroundTokens: number;
+		readonly bufferTokens: number;
+		readonly enabled: boolean;
+		readonly keepRecentTokens: number;
+	};
+	readonly baselineSummary: string | null;
+	readonly categories: {
+		readonly memoriesTokens: number;
+		readonly messagesTokens: number;
+		readonly otherSystemTokens: number;
+		readonly personaTokens: number;
+		readonly policyTokens: number;
+		readonly toolsTokens: number;
+		readonly turnContextTokens: number;
+	};
+	readonly compacted: boolean;
+	readonly contextWindow: number;
+	readonly deferredToolsTokens: number;
+	readonly freeSpaceTokens: number;
+	readonly measuredUsageTokens: number | null;
+	readonly messageCount: number;
+	readonly model: {
+		readonly modelId: string;
+		readonly providerId: string;
+	};
+	readonly sections: readonly {
+		readonly key: string;
+		readonly text: string;
+		readonly tokens: number;
+	}[];
+	readonly tokenSource: "usage" | "estimated";
+	readonly tools: readonly {
+		readonly deferred: boolean;
+		readonly description: string;
+		readonly name: string;
+		readonly tokens: number;
+	}[];
+	readonly usedPercent: number;
+	readonly usedTokens: number;
+}
+
+export interface CompactConversationResult {
+	readonly compacted: boolean;
+	readonly entryId: string | null;
+	readonly submissionId: string | null;
+}
+
+export interface SeedConversationBaselineResult {
+	readonly method: "llm" | "carry-forward" | "fallback" | "none";
+	readonly seeded: boolean;
+	readonly summaryChars: number;
+}

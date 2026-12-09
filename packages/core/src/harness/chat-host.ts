@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
-	type ConversationId,
 	type EntryRecord,
 	type Extension,
+	type ModelThinkingLevel,
 	type ToolRegistration,
-} from "@earendil-works/pi-durable";
-import { BACKGROUND_CONTEXT, type SqliteStorage } from "@tsukaima/durable";
+} from "../model-types.ts";
 import {
 	type ConversationPolicy,
 	type HarnessName,
@@ -22,6 +20,7 @@ import {
 	messagePartText,
 	messagePartsText,
 } from "@tsukaima/contracts";
+import { conversationSummarizer } from "@tanstack/ai-compaction";
 import {
 	type AnyTextAdapter,
 	type ChatMiddleware,
@@ -85,7 +84,7 @@ import {
 	type SubmissionAnswerResolution,
 	activityIdFromSubmissionRequestId,
 	activitySubmissionRequestId,
-} from "../conversation-host.ts";
+} from "./chat-host-types.ts";
 import { resolveOutboundEmojiPolicy, sanitizeOutboundEmojiText } from "../emoji-guard.ts";
 import {
 	ConversationExecutionLock,
@@ -118,6 +117,7 @@ import {
 	formatEnvelopeLine,
 } from "../turn-format.ts";
 import { TSUKAIMA_CHAT_HARNESS_NAME, assertNoCodingToolsOnChatSurface } from "./index.ts";
+import { waitForPendingTransactions } from "../persistence/transaction.ts";
 import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
 import { ChatToolCatalog, type ThreadToolAccessState } from "./tool-bridge.ts";
 import type {
@@ -234,23 +234,19 @@ interface RunTrackState {
 	turns: number;
 }
 
-export interface TanStackConversationHostOptions extends Omit<
-	DurableConversationHostOptions,
-	"storage"
-> {
+export interface TanStackConversationHostOptions extends DurableConversationHostOptions {
 	readonly adapter?: AnyTextAdapter | undefined;
 	readonly hostOptions?: Omit<HarnessHostOptions, "harnesses" | "persistence"> | undefined;
 	readonly persistence?: HarnessPersistence | undefined;
 	readonly resolveAdapter?:
 		| ((input: ResolveModelAdapterInput) => Promise<ResolvedModelAdapter>)
 		| undefined;
-	readonly storage?: SqliteStorage | undefined;
 	readonly toolRegistrations?: readonly TsukaimaToolRegistration[] | undefined;
 }
 
 /**
- * Shared structural interface implemented by both `TanStackConversationHost` and legacy
- * `PiDurableConversationHost`, allowing server services and lifecycle wiring to switch cleanly.
+ * Shared structural interface implemented by `TanStackConversationHost`, allowing server
+ * services and lifecycle wiring to interact through a stable surface.
  */
 export interface ConversationHostLike {
 	readonly defaultModelRef: { readonly modelId: string; readonly providerId: string };
@@ -446,29 +442,6 @@ function toReasoningRequest(
 	return { level, summary: true };
 }
 
-function isLegacyEntryAssistantText(entry: EntryRecord): string | undefined {
-	if (entry.kind !== "pi.assistant" || entry.model === undefined) return undefined;
-	const texts: string[] = [];
-	for (const message of entry.model as readonly unknown[]) {
-		if (typeof message !== "object" || message === null) continue;
-		if (!("content" in message) || !Array.isArray(message.content)) continue;
-		for (const block of message.content as readonly unknown[]) {
-			if (typeof block !== "object" || block === null) continue;
-			if (!("type" in block) || block.type !== "text") continue;
-			if (!("text" in block) || typeof block.text !== "string") continue;
-			texts.push(block.text);
-		}
-	}
-	const text = texts.join("\n").trim();
-	return text.length === 0 ? undefined : text;
-}
-
-function isLegacyEntryStopReason(entry: EntryRecord): string | undefined {
-	if (entry.kind !== "pi.assistant" || entry.model === undefined) return undefined;
-	const last = entry.model.findLast((message) => message.role === "assistant");
-	return last?.role === "assistant" ? last.stopReason : undefined;
-}
-
 function emptyLiveRunSnapshot(conversationId: string, startedAtMs: number): LiveRunSnapshot {
 	return {
 		attempt: undefined,
@@ -512,32 +485,6 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
 	} finally {
 		if (timer !== undefined) clearTimeout(timer);
 	}
-}
-
-function legacyInputText(entry: EntryRecord | undefined): string | undefined {
-	if (entry?.model === undefined) return undefined;
-	for (const message of entry.model) {
-		if (message.role !== "user") continue;
-		const content = message.content;
-		const raw =
-			typeof content === "string"
-				? content
-				: Array.isArray(content)
-					? content
-							.filter(
-								(part): part is { readonly text: string; readonly type: "text" } =>
-									typeof part === "object" &&
-									part !== null &&
-									part.type === "text" &&
-									typeof (part as { text?: unknown }).text === "string",
-							)
-							.map((part) => part.text)
-							.join("\n")
-					: "";
-		const trimmed = raw.replace(/^Conversation trigger:[\s\S]*?\n\n/u, "").trim();
-		if (trimmed.length > 0) return trimmed;
-	}
-	return undefined;
 }
 
 export class TanStackConversationHost
@@ -1673,9 +1620,9 @@ export class TanStackConversationHost
 							nextSystemPrompts.push(settings.instructions.trim());
 						}
 
-						// Render ephemeral <turn-context> into providerMessages (never mutating canonical messages)
+						// Render ephemeral <turn-context> into providerMessages only before actual model calls
 						let providerMessages = config.providerMessages ?? config.messages;
-						if (provider?.renderTurnContext !== undefined) {
+						if (mwCtx.phase === "beforeModel" && provider?.renderTurnContext !== undefined) {
 							const turnMeta = this.runTurnMetadataForOperation(mwCtx.runId);
 							const turnSnapshot = await this.resolveTurnContextSnapshot(
 								threadId,
@@ -2239,18 +2186,25 @@ export class TanStackConversationHost
 
 		if (messages.length > 0 || windowEntry !== undefined) {
 			const maxId = throughEntryId === undefined ? undefined : Number(throughEntryId);
-			const mapped = messages.map(
-				(message, index) =>
-					({
-						id: index + 1,
-						kind:
-							message.role === "assistant"
-								? "pi.assistant"
-								: message.role === "tool"
-									? "pi.toolResult"
-									: "pi.user",
-					}) as unknown as EntryRecord,
-			);
+			const mapped = messages.map((message, index) => {
+				const text = modelMessageText(message);
+				const modelRole =
+					message.role === "assistant"
+						? "assistant"
+						: message.role === "tool"
+							? "toolResult"
+							: "user";
+				return {
+					id: index + 1,
+					kind:
+						message.role === "assistant"
+							? "pi.assistant"
+							: message.role === "tool"
+								? "pi.toolResult"
+								: "pi.user",
+					model: [{ content: text, role: modelRole }],
+				} as unknown as EntryRecord;
+			});
 			if (windowEntry !== undefined) mapped.push(windowEntry);
 			const bounded =
 				maxId !== undefined && Number.isSafeInteger(maxId)
@@ -2259,23 +2213,6 @@ export class TanStackConversationHost
 			return bounded.slice(-Math.min(Math.max(limit, 1), 1_000));
 		}
 
-		// Read-only fallback for legacy `durable.sqlite` entries during PR 4/5 cutover
-		const storage = this.options.storage;
-		const numericId = Number(conversationId);
-		if (storage !== undefined && Number.isSafeInteger(numericId)) {
-			const page = await storage
-				.scanEntries(
-					{
-						conversationId: numericId as ConversationId,
-						order: "descending",
-					},
-					Math.min(Math.max(limit, 1), 1_000),
-					undefined,
-					BACKGROUND_CONTEXT,
-				)
-				.catch(() => ({ items: [] as EntryRecord[] }));
-			return [...page.items].toReversed();
-		}
 		return [];
 	}
 
@@ -2300,36 +2237,6 @@ export class TanStackConversationHost
 					status: "answered",
 					text: stored.text,
 					...(stored.truncated === true ? { truncated: true } : {}),
-				};
-			}
-		}
-
-		// Read-only fallback to legacy `durable.sqlite` during PR 4/5 cutover
-		const storage = this.options.storage;
-		const numericId = Number(conversationId);
-		if (storage !== undefined && Number.isSafeInteger(numericId)) {
-			const record = await storage
-				.submissionByRequest(numericId as ConversationId, submissionRequestId, BACKGROUND_CONTEXT)
-				.catch(() => undefined);
-			if (record !== undefined && record.type === "input") {
-				if (record.status === "queued" || record.status === "placed") {
-					return { status: "pending" };
-				}
-				if (record.status === "unanswered") {
-					return { reason: record.reason, status: "unanswered" };
-				}
-				const answer = await storage
-					.entry(record.answer, BACKGROUND_CONTEXT)
-					.catch(() => undefined);
-				if (answer === undefined) return { status: "pending" };
-				const text = isLegacyEntryAssistantText(answer.entry);
-				if (text === undefined) return { reason: "answer_has_no_text", status: "unanswered" };
-				const truncated = isLegacyEntryStopReason(answer.entry) === "length";
-				return {
-					entryId: String(record.answer),
-					status: "answered",
-					text,
-					...(truncated ? { truncated } : {}),
 				};
 			}
 		}
@@ -2378,19 +2285,54 @@ export class TanStackConversationHost
 		}
 
 		let summary: string | undefined;
+		let summarizeFailed = false;
 		const summarize = this.options.contextProvider?.summarizeCompaction;
 		if (summarize !== undefined) {
 			const modelRef = await this.effectiveModelRefForThread(conversationId);
-			summary = await summarize
-				.call(this.options.contextProvider, {
+			try {
+				summary = await summarize.call(this.options.contextProvider, {
 					conversationId,
 					...(instructions === undefined ? {} : { instructions }),
 					model: modelRef,
 					reason: "manual",
 					transcript,
 					...(previousSummary === undefined ? {} : { previousSummary }),
-				})
-				.catch(() => undefined);
+				});
+			} catch {
+				summarizeFailed = true;
+			}
+		}
+		if (summarizeFailed) {
+			const isChat = await this.options.contextProvider
+				?.isChatConversation?.(conversationId)
+				.catch(() => false);
+			if (isChat === true) {
+				return { compacted: false, entryId: null, submissionId: null };
+			}
+		}
+		if (
+			(summary === undefined || summary.trim().length === 0) &&
+			this.options.contextProvider?.isChatConversation !== undefined
+		) {
+			const isChat = await this.options.contextProvider
+				.isChatConversation(conversationId)
+				.catch(() => false);
+			if (!isChat) {
+				try {
+					const resolved = await this.resolveAdapterForThread(conversationId);
+					const summarizer = conversationSummarizer({ adapter: resolved.adapter });
+					const result = await summarizer(active, {
+						...(previousSummary === undefined ? {} : { previousSummary }),
+						threadId: conversationId,
+					});
+					const rawSummary = (typeof result === "string" ? result : result.summary).trim();
+					if (rawSummary.length > 0) {
+						summary = rawSummary;
+					}
+				} catch {
+					// Fall through to deterministic baseline summary on workspace summarization failure.
+				}
+			}
 		}
 		if (summary === undefined || summary.trim().length === 0) {
 			summary = fallbackBaselineSummary(previousSummary, transcript);
@@ -2428,6 +2370,7 @@ export class TanStackConversationHost
 		const trimmed = handoff?.trim();
 		const hasHandoff = trimmed !== undefined && trimmed.length > 0;
 		await session.reset(hasHandoff ? { note: trimmed } : undefined);
+		await session.whenIdle();
 		await this.metadata.set(NS_META, `exists:${conversationId}`, true);
 		if (hasHandoff) {
 			const summary = extractCompactionSummaryFromText(trimmed) ?? trimmed;
@@ -2833,7 +2776,6 @@ export class TanStackConversationHost
 				await session.whenIdle().catch(() => undefined);
 			}
 		}
-		await this.resumeLegacyPendingSubmissions();
 		return threadIds;
 	}
 
@@ -2843,57 +2785,7 @@ export class TanStackConversationHost
 			close: "never",
 			harnesses: [this.chatHarness],
 		});
-		let count = resumed.length;
-		count += await this.resumeLegacyPendingSubmissions();
-		return count;
-	}
-
-	/**
-	 * Read-only bridge for any pending input submissions left in legacy `durable.sqlite`
-	 * before cutover (used by `reply-recovery.test.ts` and upgrades without mutating `durable.sqlite`).
-	 */
-	private async resumeLegacyPendingSubmissions(): Promise<number> {
-		const storage = this.options.storage;
-		if (storage === undefined) return 0;
-		let resumed = 0;
-		for (const status of ["placed", "queued"] as const) {
-			const page = await storage
-				.scanSubmissions({ status }, 50, undefined, BACKGROUND_CONTEXT)
-				.catch(() => ({ items: [] }));
-			for (const submission of page.items) {
-				if (submission.type !== "input" || submission.requestId === undefined) continue;
-				const conversationId = String(submission.conversationId);
-				const existing = await this.metadata.get(
-					NS_SUBMISSION,
-					`${conversationId}\0${submission.requestId}`,
-				);
-				if (existing !== null) continue;
-				if (submission.entry === undefined) continue;
-				const entryRes = await storage
-					.entry(submission.entry, BACKGROUND_CONTEXT)
-					.catch(() => undefined);
-				const promptText = legacyInputText(entryRes?.entry);
-				if (promptText === undefined) continue;
-				resumed += 1;
-				this.options.onSubmissionResumed?.({
-					conversationId,
-					placed: status === "placed",
-					requestId: submission.requestId,
-				});
-				void this.dispatchTurnSubmission({
-					activityId: activityIdFromSubmissionRequestId(submission.requestId),
-					backgroundPrompt: promptText,
-					conversationId,
-					envelopes: [],
-					kind: "chat",
-					midRun: false,
-					requestId: submission.requestId,
-					whenBusy: "follow-up",
-					working: false,
-				}).catch(() => undefined);
-			}
-		}
-		return resumed;
+		return resumed.length;
 	}
 
 	async setConversationPolicy(conversationId: string, policy: ConversationPolicy): Promise<void> {
@@ -3028,6 +2920,8 @@ export class TanStackConversationHost
 		this.busyHolds.clear();
 		await Promise.allSettled(Array.from(this.pendingFlushes));
 		await this.harnessHost.close({ recoverable: options?.recoverable === true });
+		await Promise.allSettled(Array.from(this.submissionWaiters.values()));
+		await waitForPendingTransactions();
 		this.conversationSessions.clear();
 	}
 
@@ -3044,38 +2938,6 @@ export class TanStackConversationHost
 					policy: parsed.data,
 					...(raw.thinkingLevel === undefined ? {} : { thinkingLevel: raw.thinkingLevel }),
 				};
-			}
-		}
-		// Fallback to legacy `durable.sqlite` policy document read-only if present
-		const storage = this.options.storage;
-		const numericId = Number(conversationId);
-		if (storage !== undefined && Number.isSafeInteger(numericId)) {
-			const page = await storage
-				.scanDocuments(
-					{
-						at: "current",
-						kind: durableDocumentKinds.activityPolicy,
-						scope: {
-							conversationId: numericId as ConversationId,
-							kind: "conversation",
-						},
-					},
-					1,
-					undefined,
-					BACKGROUND_CONTEXT,
-				)
-				.catch(() => undefined);
-			const docRec = page?.items[0];
-			const doc =
-				docRec === undefined
-					? undefined
-					: await storage.document(docRec.id, "current", BACKGROUND_CONTEXT).catch(() => undefined);
-			const state = doc?.value as { policyJson?: unknown } | undefined;
-			if (typeof state?.policyJson === "string") {
-				try {
-					const parsed = conversationPolicySchema.safeParse(JSON.parse(state.policyJson));
-					if (parsed.success) return { policy: parsed.data };
-				} catch {}
 			}
 		}
 		return { policy: this.policy };
@@ -3336,7 +3198,9 @@ export class TanStackConversationHost
 			turns: activeRun?.turns ?? 0,
 		};
 		return withTimeout(
-			Promise.resolve(arbiter(input)).catch(() => undefined),
+			Promise.resolve()
+				.then(() => arbiter(input))
+				.catch(() => undefined),
 			Math.max(100, policy.sidechat.timeoutMs) + 250,
 			undefined,
 		);

@@ -10,8 +10,6 @@
 	},
 	"dependencies": {
 		"@better-auth/drizzle-adapter": "1.7.29",
-		"@earendil-works/pi-ai": "1.5.2",
-		"@earendil-works/pi-coding-agent": "1.5.2",
 		"@orpc/server": "1.17.3",
 		"@tanstack/ai": "1.12.0",
 		"@tanstack/ai-compaction": "1.1.0",
@@ -31,7 +29,6 @@
 		"@tsukaima/contracts": "workspace:*",
 		"@tsukaima/core": "workspace:*",
 		"@tsukaima/db": "workspace:*",
-		"@tsukaima/durable": "workspace:*",
 		"@tsukaima/migration": "workspace:*",
 		"@tsukaima/plugin-registry": "workspace:*",
 		"@tsukaima/sdk": "workspace:*",

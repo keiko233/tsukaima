@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MessageEnvelope } from "@tsukaima/contracts";
-import { createOpenAICompatibleModelPort } from "@tsukaima/core";
+import { createAdapterBackedModelPort, createOpenAICompatibleAdapter } from "@tsukaima/core";
 import { chatObjects, conversations, messages } from "@tsukaima/db";
 import { providerSafeToolName } from "@tsukaima/sdk";
 import {
@@ -87,23 +87,33 @@ async function createHarness() {
 	directories.push(directory);
 	const onebot = createOneBotTransportSpy();
 	const captured: CapturedRequest[] = [];
-	const model = createOpenAICompatibleModelPort(
-		{
-			apiKey: "test-key",
-			baseUrl: "http://capture.invalid/v1",
-			fetch: (async (_input, init) => {
-				const request = JSON.parse(String(init?.body ?? "{}")) as CapturedRequest;
-				captured.push(request);
-				return Response.json({
-					choices: [{ finish_reason: "stop", message: { content: "ok" } }],
-					id: "resp-ok",
-					model: "capture-model",
-					usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
-				});
-			}) as typeof fetch,
+	const model = createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => ({
+				adapter: createOpenAICompatibleAdapter(input.modelId, {
+					apiKey: "test-key",
+					baseURL: "http://capture.invalid/v1",
+					fetch: (async (_input, init) => {
+						const request = JSON.parse(String(init?.body ?? "{}")) as CapturedRequest;
+						captured.push(request);
+						return Response.json({
+							choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+							id: "resp-ok",
+							model: "capture-model",
+							usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+						});
+					}) as typeof fetch,
+				}),
+				modelId: input.modelId,
+				providerId: input.providerId,
+				supportsReasoning: false,
+			}),
 		},
-		[{ capabilities: ["basic-chat", "tool-use"], modelId: "capture-model" }],
-	);
+		api: "openai-compatible",
+		baseUrl: "http://capture.invalid/v1",
+		models: [{ capabilities: ["basic-chat", "tool-use"], id: "capture-model" }],
+		providerId: "openai-compatible",
+	});
 	const { lifecycle } = createApp(
 		{
 			TSUKAIMA_DATA_DIR: directory,

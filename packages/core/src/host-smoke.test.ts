@@ -1,9 +1,6 @@
 import { describe, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { BACKGROUND_CONTEXT, openDurableStorage } from "@tsukaima/durable";
-import { PiDurableConversationHost } from "./conversation-host.ts";
+import { memoryPersistence } from "@tanstack/ai-persistence";
+import { TanStackConversationHost } from "./harness/index.ts";
 
 const envelope = (id: string, text: string) => ({
 	channelId: "test",
@@ -18,10 +15,8 @@ const envelope = (id: string, text: string) => ({
 
 describe("host", () => {
 	test("works", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
+		const host = new TanStackConversationHost({ persistence: memoryPersistence() });
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({ storage });
 			const conversationId = await host.createConversation();
 			const first = await host.append({
 				conversationId,
@@ -49,12 +44,8 @@ describe("host", () => {
 				whenBusy: "follow-up",
 			});
 			console.log("fourth", fourth);
-			// Close the host first: it owns the harness and the activity-flush timers, which
-			// would otherwise reach storage after the handle closed.
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 });

@@ -17,10 +17,10 @@ import {
 	resolveAcpProfiles,
 	type ResolvedAcpProfile,
 } from "./config.ts";
+import { createAdapterBackedModelPort, type AssistantMessage } from "@tsukaima/core";
 import { AcpAuthService } from "./auth.ts";
 import { AcpRuntimeInstaller } from "./installer.ts";
 import { ACP_PATHS_BINDING, ACP_PLUGIN_ID, acpManifest } from "./manifest.ts";
-import { createAcpModelPort, type CreateAcpModelPortOptions } from "./model-port.ts";
 import { createStdioAcpConnector, probeAcpProfile } from "./probe.ts";
 import { AcpProcessManager, type AcpManagedClient, type AcpSpawnSpec } from "./process-manager.ts";
 import {
@@ -28,6 +28,7 @@ import {
 	createAcpModelProvider,
 	runSandboxedAcpCapability,
 } from "./provider.ts";
+import { createAcpModelAdapterPort } from "./tanstack-adapter.ts";
 
 export * from "./manifest.ts";
 export * from "./config.ts";
@@ -62,7 +63,6 @@ export * from "./auth.ts";
 export * from "./installer.ts";
 export * from "./probe.ts";
 export * from "./mcp-bridge.ts";
-export * from "./model-port.ts";
 export {
 	AcpTextAdapter,
 	createAcpModelAdapterPort,
@@ -79,7 +79,50 @@ export interface AcpHostPathsBinding {
 	readonly toolsRootDir?: string;
 }
 
+export interface CreateAcpModelPortOptions {
+	readonly logger?: PluginContext["logger"];
+	readonly onMessage?: (message: AssistantMessage) => void;
+	readonly processManager: Pick<AcpProcessManager, "withSession">;
+	readonly profile: ResolvedAcpProfile;
+	readonly toolsRootDir?: string;
+}
+
 export type AcpModelPortFactory = (options: CreateAcpModelPortOptions) => PluginModelPort;
+
+function createDefaultAcpModelPort(options: CreateAcpModelPortOptions): PluginModelPort {
+	const { onMessage, profile, ...adapterOptions } = options;
+	const adapterPort = createAcpModelAdapterPort({
+		...adapterOptions,
+		profiles: [profile],
+	});
+	const models = profile.enabledModels.map((entry) => ({
+		contextWindow: entry.contextWindow,
+		id: entry.id,
+		input: (entry.supportsImage ? ["text", "image"] : ["text"]) as readonly ("text" | "image")[],
+		maxOutputTokens: entry.maxOutputTokens,
+		name: entry.name ?? entry.id,
+		reasoning: entry.supportsReasoning,
+	}));
+	return createAdapterBackedModelPort({
+		adapterPort,
+		api: "acp",
+		models:
+			models.length > 0
+				? models
+				: [
+						{
+							contextWindow: 128_000,
+							id: `${profile.id}-default`,
+							input: ["text"],
+							maxOutputTokens: 8_192,
+							name: profile.id,
+							reasoning: false,
+						},
+					],
+		onMessage,
+		providerId: profile.providerId,
+	});
+}
 
 export interface AcpPluginOptions {
 	readonly auth?: AcpAuthService;
@@ -202,7 +245,7 @@ function createRuntime(
 	}
 
 	const connect = options.connect ?? createStdioAcpConnector();
-	const createModelPort = options.createModelPort ?? createAcpModelPort;
+	const createModelPort = options.createModelPort ?? createDefaultAcpModelPort;
 	const processManager = new AcpProcessManager({
 		connect,
 		toolsRootDir: paths.toolsRootDir,
@@ -278,7 +321,7 @@ function syncProviders(
 						? {}
 						: {
 								onMessage: (message) => {
-									portOptions.onMessage?.(message);
+									portOptions.onMessage?.(message as AssistantMessage);
 								},
 							}),
 					processManager: runtime.processManager,

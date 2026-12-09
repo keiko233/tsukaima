@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
-import type { Tool } from "@earendil-works/pi-ai";
+import type { Tool } from "@tsukaima/core";
 import { startAcpChatToolBridge, type AcpChatToolBridge } from "./mcp-bridge.ts";
 
 const TOOLS: readonly Tool[] = [

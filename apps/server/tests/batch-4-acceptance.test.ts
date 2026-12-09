@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import type { MessageEnvelope } from "@tsukaima/contracts";
 import { isAdminMcpCaller } from "@tsukaima-plugin/mcp";
-import { createOpenAICompatibleModelPort } from "@tsukaima/core";
+import { createAdapterBackedModelPort, createOpenAICompatibleAdapter } from "@tsukaima/core";
 import { auditLog, chatObjects, conversations, messages, pluginInstallStates } from "@tsukaima/db";
 import type { DurableExtension } from "@tsukaima/core";
 import { PluginLifecycleError } from "@tsukaima/plugin-registry";
@@ -126,14 +126,24 @@ async function createHarness(
 		return Response.json(textResponse("ok"));
 	};
 	const fetchImplOrDefault = (fetchImpl ?? defaultFetch) as unknown as typeof fetch;
-	const model = createOpenAICompatibleModelPort(
-		{
-			apiKey: "synthetic-api-key",
-			baseUrl: "http://capture.invalid/v1",
-			fetch: fetchImplOrDefault,
+	const model = createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => ({
+				adapter: createOpenAICompatibleAdapter(input.modelId, {
+					apiKey: "synthetic-api-key",
+					baseURL: "http://capture.invalid/v1",
+					fetch: fetchImplOrDefault,
+				}),
+				modelId: input.modelId,
+				providerId: input.providerId,
+				supportsReasoning: false,
+			}),
 		},
-		[{ capabilities: ["basic-chat", "tool-use"], modelId: "capture-model" }],
-	);
+		api: "openai-compatible",
+		baseUrl: "http://capture.invalid/v1",
+		models: [{ capabilities: ["basic-chat", "tool-use"], id: "capture-model" }],
+		providerId: "openai-compatible",
+	});
 	const { lifecycle } = createApp(
 		{
 			TSUKAIMA_DATA_DIR: directory,

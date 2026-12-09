@@ -17,12 +17,58 @@ import {
 	type SandboxExecutor,
 } from "@tsukaima/coding";
 import {
+	createAdapterBackedModelPort,
 	createFakeModel,
-	createOpenAICompatibleModelPort,
+	createOpenAICompatibleAdapter,
 	createSlowStreamingModel,
 	SurfaceIsolationError,
 	type LiveRunSnapshot,
 } from "@tsukaima/core";
+
+function createScriptedOpenAIPort(
+	config: {
+		readonly apiKey: string;
+		readonly baseUrl: string;
+		readonly fetch: typeof globalThis.fetch;
+		readonly providerId?: string;
+	},
+	models: readonly {
+		readonly capabilities?: readonly string[];
+		readonly maxOutputTokens?: number;
+		readonly modelId: string;
+	}[],
+) {
+	const fallbackModel = models[0];
+	const providerId = config.providerId ?? "openai-compatible";
+	return createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => {
+				const selected = models.find((item) => item.modelId === input.modelId) ?? fallbackModel;
+				return {
+					adapter: createOpenAICompatibleAdapter(input.modelId, {
+						apiKey: config.apiKey,
+						baseURL: config.baseUrl,
+						fetch: config.fetch,
+					}),
+					...(selected?.maxOutputTokens === undefined
+						? {}
+						: { maxOutputTokens: selected.maxOutputTokens }),
+					modelId: input.modelId,
+					providerId: input.providerId,
+					supportsReasoning: false,
+				};
+			},
+		},
+		api: "openai-compatible",
+		baseUrl: config.baseUrl,
+		models: models.map((item) => ({
+			...(item.capabilities === undefined ? {} : { capabilities: item.capabilities }),
+			id: item.modelId,
+			...(item.maxOutputTokens === undefined ? {} : { maxOutputTokens: item.maxOutputTokens }),
+		})),
+		providerId,
+	});
+}
 import {
 	chatObjects,
 	codingTasks,
@@ -202,7 +248,7 @@ describe("workspace native Pi integration", () => {
 		const repo = await fixtureRepository(root);
 		const requestBodies: string[] = [];
 		const requests: string[][] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-workspace.invalid/v1",
@@ -304,7 +350,7 @@ describe("workspace native Pi integration", () => {
 		const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-native-restart-"));
 		directories.push(root);
 		const requests: string[][] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-workspace.invalid/v1",
@@ -388,7 +434,7 @@ describe("workspace native Pi integration", () => {
 		directories.push(root);
 		const requests: string[][] = [];
 		const requestBodies: string[] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-sandbox.invalid/v1",
@@ -515,7 +561,7 @@ describe("workspace native Pi integration", () => {
 		const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-native-maintenance-"));
 		directories.push(root);
 		const requests: string[][] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-maintenance.invalid/v1",
@@ -730,7 +776,7 @@ describe("workspace native Pi integration", () => {
 			{ cwd: repo },
 		);
 		let request = 0;
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "synthetic-native-key",
 				baseUrl: "http://native-workspace.invalid/v1",

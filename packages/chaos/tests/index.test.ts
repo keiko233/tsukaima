@@ -9,11 +9,11 @@ import {
 	EnvelopeValidationError,
 	IdempotentIngest,
 	InvalidEnvelopeError,
-	openChaoticStorage,
+	openChaoticPersistence,
 	OversizeMessageError,
 	RateLimiter,
 	runRestartDrill,
-	TransientStorage,
+	TransientHarnessPersistence,
 } from "../src/index.ts";
 
 const envelope = (id = "envelope-1", text = "hello"): MessageEnvelope => ({
@@ -74,25 +74,47 @@ describe("chaos rate limit", () => {
 	});
 });
 
-describe("chaos transient storage", () => {
-	test("recovers after injected failures and wraps exhaustion", async () => {
+describe("chaos transient persistence", () => {
+	test("recovers after injected failures on LogStore/MetadataStore and wraps exhaustion", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-chaos-"));
 		try {
-			let callCount = 0;
-			const { storage, close } = await openChaoticStorage(join(directory, "durable.sqlite"), {
-				fail: (operation) => operation === "mintId" && ++callCount < 2,
+			let setCalls = 0;
+			let appendCalls = 0;
+			const handle = await openChaoticPersistence(join(directory, "domain.sqlite"), {
+				fail: (operation) => {
+					if (operation === "set") return ++setCalls < 2;
+					if (operation === "append") return ++appendCalls < 2;
+					return false;
+				},
 			});
-			const id = await storage.mintId();
-			expect(id).toBeGreaterThan(0);
-			expect(callCount).toBe(2);
+			try {
+				await handle.chaotic.metadata.set("chaos", "key-1", { ok: true });
+				expect(await handle.chaotic.metadata.get("chaos", "key-1")).toEqual({ ok: true });
+				expect(setCalls).toBe(2);
 
-			const failing = new TransientStorage(storage, {
-				fail: () => true,
-				maxRetries: 2,
-			});
-			await expect(failing.mintId()).rejects.toThrow("Durable operation failed: mintId");
-			await expect(failing.mintId()).rejects.toThrow("Durable operation failed: mintId");
-			await close();
+				await handle.chaotic.log.append({
+					epoch: 0,
+					logId: "chaos-log-1",
+					records: [{ text: "hello", type: "synthetic" }],
+					seq: 1,
+				});
+				const entries = await handle.chaotic.log.read({ logId: "chaos-log-1" });
+				expect(entries).toHaveLength(1);
+				expect(appendCalls).toBe(2);
+
+				const failing = new TransientHarnessPersistence(handle.chaotic, {
+					fail: () => true,
+					maxRetries: 2,
+				});
+				await expect(failing.metadata.get("chaos", "key-1")).rejects.toThrow(
+					"Durable operation failed: get",
+				);
+				await expect(failing.log.read({ logId: "chaos-log-1" })).rejects.toThrow(
+					"Durable operation failed: read",
+				);
+			} finally {
+				await handle.close();
+			}
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -100,14 +122,16 @@ describe("chaos transient storage", () => {
 });
 
 describe("chaos restart drill", () => {
-	test("persists a conversation and entry across reopen", async () => {
+	test("persists committed turns and resumes interrupted turns across SQLite reopen", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-restart-"));
 		try {
-			const result = await runRestartDrill(join(directory, "durable.sqlite"));
+			const result = await runRestartDrill(join(directory, "domain.sqlite"));
 			expect(result.committedBeforeRestart).toBeTrue();
 			expect(result.observedAfterRestart).toBeTrue();
-			expect(result.conversationId).toBeGreaterThan(0);
-			expect(result.entryId).toBeGreaterThan(0);
+			expect(result.injectedFailures).toBe(2);
+			expect(result.entryCountAfterRestart).toBeGreaterThanOrEqual(2);
+			expect(result.logEntriesAfterRestart).toBeGreaterThan(0);
+			expect(result.resumedAnswerText).toBe("resumed-after-restart");
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}

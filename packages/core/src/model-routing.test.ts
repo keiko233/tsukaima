@@ -6,7 +6,7 @@ import {
 	type AssistantMessage,
 	type Model,
 	type ProviderStreams,
-} from "@earendil-works/pi-ai";
+} from "./model-types.ts";
 import { createCompositeModelPort, createFakeModel, type ModelPort } from "./model.ts";
 import {
 	ModelPolicyRouter,

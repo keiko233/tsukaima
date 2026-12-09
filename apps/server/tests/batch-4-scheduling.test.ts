@@ -18,7 +18,7 @@ import {
 	schedules as schedulesTable,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
-import { createOpenAICompatibleModelPort } from "@tsukaima/core";
+import { createAdapterBackedModelPort, createOpenAICompatibleAdapter } from "@tsukaima/core";
 import { createApp } from "../src/app.ts";
 import type { TsukaimaLifecycle } from "../src/lifecycle.ts";
 import { createLogger } from "../src/logging.ts";
@@ -903,20 +903,30 @@ async function createLifecycleHarness() {
 }
 
 function createModel() {
-	return createOpenAICompatibleModelPort(
-		{
-			apiKey: "synthetic-api-key",
-			baseUrl: "http://capture.invalid/v1",
-			fetch: (async () =>
-				Response.json({
-					choices: [{ finish_reason: "stop", message: { content: "ok" } }],
-					id: "resp-ok",
-					model: "capture-model",
-					usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
-				})) as unknown as typeof fetch,
+	return createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => ({
+				adapter: createOpenAICompatibleAdapter(input.modelId, {
+					apiKey: "synthetic-api-key",
+					baseURL: "http://capture.invalid/v1",
+					fetch: (async () =>
+						Response.json({
+							choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+							id: "resp-ok",
+							model: "capture-model",
+							usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+						})) as unknown as typeof fetch,
+				}),
+				modelId: input.modelId,
+				providerId: input.providerId,
+				supportsReasoning: false,
+			}),
 		},
-		[{ capabilities: ["basic-chat", "tool-use"], modelId: "capture-model" }],
-	);
+		api: "openai-compatible",
+		baseUrl: "http://capture.invalid/v1",
+		models: [{ capabilities: ["basic-chat", "tool-use"], id: "capture-model" }],
+		providerId: "openai-compatible",
+	});
 }
 
 function groupEnvelope(id: string, text: string, profileId = "10002"): MessageEnvelope {

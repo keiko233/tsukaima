@@ -113,7 +113,7 @@ function buildAdapter(
 }
 
 /**
- * TanStack AI replacement for the `@earendil-works/pi-ai` `ModelPort`: one registry of provider
+ * TanStack AI model adapter port: one registry of provider
  * configurations that resolves to a text adapter per model, with the ghost `tool_call` sanitizer
  * attached to every stream it hands out.
  */

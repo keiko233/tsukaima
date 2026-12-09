@@ -7,9 +7,6 @@
 		".": "./src/index.ts"
 	},
 	"dependencies": {
-		"@earendil-works/chord": "1.5.2",
-		"@earendil-works/pi-ai": "1.5.2",
-		"@earendil-works/pi-durable": "1.5.2",
 		"@tanstack/ai": "1.12.0",
 		"@tanstack/ai-anthropic": "1.3.1",
 		"@tanstack/ai-compaction": "1.1.0",
@@ -19,7 +16,6 @@
 		"@tanstack/ai-persistence": "1.2.0",
 		"@tsukaima/contracts": "workspace:*",
 		"@tsukaima/db": "workspace:*",
-		"@tsukaima/durable": "workspace:*",
 		"drizzle-orm": "0.45.4",
 		"zod": "4.6.7"
 	}

@@ -1,9 +1,26 @@
 import type { ReasoningLevels } from "@tanstack/ai";
 import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
 import type { ThinkingLevel } from "@tsukaima/contracts";
-import { DEFAULT_REQUEST_TIMEOUT_MS, OpenAIRequestTimeoutError } from "../openai.ts";
 import type { OpenAIStreamSanitizerOptions } from "../harness/types.ts";
 import { wrapAdapterWithStreamSanitizer } from "./stream-sanitizer.ts";
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+export class OpenAIRequestTimeoutError extends Error {
+	readonly phase: "response" | "stream";
+	readonly timeoutMs: number;
+
+	constructor(timeoutMs: number, phase: "response" | "stream") {
+		super(
+			phase === "response"
+				? `OpenAI-compatible request timed out waiting for response after ${timeoutMs}ms`
+				: `OpenAI-compatible stream stalled with no data for ${timeoutMs}ms`,
+		);
+		this.name = "OpenAIRequestTimeoutError";
+		this.phase = phase;
+		this.timeoutMs = timeoutMs;
+	}
+}
 
 /** Upstream wire dialect. Chat Completions is the default for gateways. */
 export type TanStackCompatibleApi = "chat-completions" | "responses";
@@ -233,14 +250,33 @@ function createTimeoutFetch(
 			controller.abort(new OpenAIRequestTimeoutError(timeoutMs, "response"));
 		}, timeoutMs);
 		watchdog.unref?.();
+		const abortPromise = new Promise<never>((_resolve, reject) => {
+			const onControllerAbort = () => {
+				reject(
+					timedOut
+						? new OpenAIRequestTimeoutError(timeoutMs, "response")
+						: (controller.signal.reason ?? new Error("Request aborted")),
+				);
+			};
+			if (controller.signal.aborted) {
+				onControllerAbort();
+				return;
+			}
+			controller.signal.addEventListener("abort", onControllerAbort, { once: true });
+		});
 		try {
-			const response = await baseFetch(input, { ...init, signal: controller.signal });
+			const response = await Promise.race([
+				baseFetch(input, { ...init, signal: controller.signal }),
+				abortPromise,
+			]);
 			clearTimeout(watchdog);
 			return await normalizeStreamingResponse(response);
 		} catch (error) {
 			clearTimeout(watchdog);
 			if (timedOut) throw new OpenAIRequestTimeoutError(timeoutMs, "response");
 			throw error;
+		} finally {
+			signal?.removeEventListener("abort", onAbort);
 		}
 	};
 	return wrapped as typeof globalThis.fetch;

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { LURK_MARKER, extractLurkMarker } from "../trigger.ts";
 import { TOOL_SEARCH_TOOL_NAME } from "../index.ts";
 import { type ContextPromptProvider } from "../context.ts";
-import type { ConversationAnswer, AppendConversationInput } from "../conversation-host.ts";
+import type { AppendConversationInput, ConversationAnswer } from "./chat-host-types.ts";
 import {
 	SurfaceIsolationError,
 	TanStackConversationHost,

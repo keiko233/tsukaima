@@ -1,16 +1,4 @@
 import { randomUUID } from "node:crypto";
-import {
-	collapseSystemMessages,
-	createAssistantMessageEventStream,
-	createModels,
-	createProvider,
-	getSystemMessageText,
-	type Api,
-	type AssistantMessage,
-	type Model,
-	type ProviderStreams,
-	type SimpleStreamOptions,
-} from "@earendil-works/pi-ai";
 import { chat, type ContentPart, type ModelMessage, type StreamChunk } from "@tanstack/ai";
 import {
 	aiProviderApiModeSchema,
@@ -33,9 +21,10 @@ import {
 } from "@tsukaima/contracts";
 import type { z } from "zod";
 import {
-	createOpenAICompatibleModelPort,
+	createAdapterBackedModelPort,
 	createTanStackModelAdapterPort,
 	thinkingLevelsFor,
+	type Api,
 	type CompatibleThinkingLevelMapping,
 	type ModelPort,
 	type ResolveModelAdapterInput,
@@ -1613,48 +1602,6 @@ export class AiProviderRegistry {
 			},
 			createPort: async (options = {}) => {
 				if (!configured) throw new Error(`AI provider ${providerId} is not configured`);
-				if (profile.kind === "openai" || profile.kind === "openai-compatible") {
-					return createOpenAICompatibleModelPort(
-						{
-							apiKey,
-							baseUrl,
-							...(options.onMessage === undefined
-								? {}
-								: {
-										onMessage: (message) => {
-											options.onMessage?.(message);
-										},
-									}),
-							providerId,
-							...(profile.apiMode === "inherit" ? {} : { api: profile.apiMode }),
-						},
-						enabledModels.map((model) => {
-							const apiMode = resolveModelApiMode(model, profile.apiMode);
-							return {
-								capabilities: aiProviderModelCapabilities(model),
-								contextWindow: model.contextWindow,
-								defaultReasoningLevel: model.defaultReasoningLevel,
-								inputModalities: model.supportsImage ? ["text", "image"] : ["text"],
-								maxOutputTokens: model.maxOutputTokens,
-								modelId: model.id,
-								...(model.name === undefined ? {} : { name: model.name }),
-								reasoningLevels: model.reasoningLevels,
-								supportsReasoning: model.supportsReasoning,
-								supportsTools: model.supportsTools,
-								...(apiMode === "inherit" ? {} : { api: apiMode }),
-								...(model.thinkingLevelMap === undefined
-									? {}
-									: { thinkingLevelMap: model.thinkingLevelMap }),
-								...(model.temperature === undefined ? {} : { temperature: model.temperature }),
-								...(model.topP === undefined ? {} : { topP: model.topP }),
-								...(model.stop === undefined ? {} : { stop: model.stop }),
-								...(model.requestTimeoutMs === undefined
-									? {}
-									: { requestTimeoutMs: model.requestTimeoutMs }),
-							};
-						}),
-					);
-				}
 				return this.#createAdapterBackedModelPort(entry, options.onMessage);
 			},
 		};
@@ -1666,156 +1613,46 @@ export class AiProviderRegistry {
 	): ModelPort {
 		const providerId = entry.providerId;
 		const baseUrl = this.#baseUrlFor(entry);
-		const api: Api =
-			entry.profile.kind === "anthropic" ? "anthropic-messages" : "google-generative-ai";
-		const stream: ProviderStreams["streamSimple"] = (
-			model,
-			context,
-			streamOptions?: SimpleStreamOptions,
-		) => {
-			const output = createAssistantMessageEventStream();
-			void (async () => {
-				try {
-					const resolved = await this.resolveAdapter({
-						modelId: model.id,
-						providerId,
-						...(streamOptions?.reasoning === undefined
-							? {}
-							: { thinking: streamOptions.reasoning as PluginModelReasoningLevel }),
-					});
+		const defaultApi: Api =
+			entry.profile.kind === "anthropic"
+				? "anthropic-messages"
+				: entry.profile.kind === "gemini"
+					? "google-generative-ai"
+					: "openai-compatible";
+		return createAdapterBackedModelPort({
+			adapterPort: {
+				resolveAdapter: async (input) => {
+					const resolved = await this.resolveAdapter(input);
 					if (resolved === undefined) {
 						throw new Error(`AI provider ${providerId} adapter is unavailable`);
 					}
-					const collapsed = collapseSystemMessages(context);
-					const messages: ModelMessage[] = [];
-					const systemPrompts: string[] = [];
-					for (const message of collapsed.messages) {
-						if (message.role === "system") {
-							const text = getSystemMessageText(message);
-							if (text.trim().length > 0) systemPrompts.push(text);
-						} else if (message.role === "user") {
-							const text =
-								typeof message.content === "string"
-									? message.content
-									: message.content
-											.filter((part) => part.type === "text")
-											.map((part) => part.text)
-											.join("");
-							messages.push({ content: text, role: "user" });
-						} else if (message.role === "assistant") {
-							const text = message.content
-								.filter((part) => part.type === "text")
-								.map((part) => part.text)
-								.join("");
-							messages.push({ content: text, role: "assistant" });
-						}
-					}
-					const abortController = new AbortController();
-					const onAbort = () => abortController.abort(streamOptions?.signal?.reason);
-					if (streamOptions?.signal?.aborted === true) {
-						abortController.abort(streamOptions.signal.reason);
-					} else {
-						streamOptions?.signal?.addEventListener("abort", onAbort, { once: true });
-					}
-					try {
-						const result = await chat({
-							abortController,
-							adapter: resolved.adapter,
-							messages,
-							stream: false,
-							...(systemPrompts.length > 0 ? { systemPrompts } : {}),
-							threadId: randomUUID(),
-						});
-						const { completionTokens, promptTokens } = extractUsageTotals(result.chunks);
-						const assistant: AssistantMessage = {
-							api,
-							content: [{ text: result.text, type: "text" }],
-							model: model.id,
-							provider: providerId,
-							role: "assistant",
-							stopReason: "stop",
-							timestamp: Date.now(),
-							usage: {
-								cacheRead: 0,
-								cacheWrite: 0,
-								cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
-								input: promptTokens,
-								output: completionTokens,
-								totalTokens: promptTokens + completionTokens,
-							},
-						};
-						onMessage?.(assistant);
-						output.push({
-							partial: { ...assistant, content: [], stopReason: "pending" },
-							type: "start",
-						});
-						output.push({
-							content: result.text,
-							contentIndex: 0,
-							partial: assistant,
-							type: "text_end",
-						});
-						output.push({ message: assistant, reason: "stop", type: "done" });
-						output.end(assistant);
-					} finally {
-						streamOptions?.signal?.removeEventListener("abort", onAbort);
-					}
-				} catch (error) {
-					const assistant: AssistantMessage = {
-						api,
-						content: [],
-						errorMessage: error instanceof Error ? error.message : String(error),
-						model: model.id,
-						provider: providerId,
-						role: "assistant",
-						stopReason: "error",
-						timestamp: Date.now(),
-						usage: {
-							cacheRead: 0,
-							cacheWrite: 0,
-							cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
-							input: 0,
-							output: 0,
-							totalTokens: 0,
-						},
-					};
-					output.push({ error: assistant, reason: "error", type: "error" });
-					output.end(assistant);
-				}
-			})();
-			return output;
-		};
-		const modelsList: Model<Api>[] = entry.enabledModels.map((model) => ({
-			api,
-			baseUrl,
-			capabilities: [...aiProviderModelCapabilities(model)],
-			contextWindow: model.contextWindow,
-			cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
-			id: model.id,
-			input: model.supportsImage ? ["text", "image"] : ["text"],
-			maxTokens: model.maxOutputTokens,
-			name: model.name ?? model.id,
-			provider: providerId,
-			reasoning: model.supportsReasoning,
-		}));
-		const provider = createProvider({
-			api: { stream, streamSimple: stream },
-			auth: {
-				apiKey: {
-					name: `${entry.profile.kind} API key`,
-					resolve: async () => ({ auth: { apiKey: entry.apiKey } }),
+					return resolved;
 				},
 			},
-			id: providerId,
-			models: modelsList,
-		});
-		const models = createModels();
-		models.setProvider(provider);
-		return {
-			modelId: modelsList[0]!.id,
-			models,
+			api: defaultApi,
+			baseUrl,
+			models: entry.enabledModels.map((model) => {
+				const apiMode = resolveModelApiMode(model, entry.profile.apiMode);
+				const modelApi =
+					entry.profile.kind === "openai" || entry.profile.kind === "openai-compatible"
+						? apiMode === "openai-responses"
+							? "openai-responses"
+							: "openai-compatible"
+						: defaultApi;
+				return {
+					api: modelApi,
+					capabilities: [...aiProviderModelCapabilities(model)],
+					contextWindow: model.contextWindow,
+					id: model.id,
+					input: model.supportsImage ? ["text", "image"] : ["text"],
+					maxOutputTokens: model.maxOutputTokens,
+					name: model.name ?? model.id,
+					reasoning: model.supportsReasoning,
+				};
+			}),
+			onMessage: onMessage === undefined ? undefined : (message) => onMessage(message),
 			providerId,
-		};
+		});
 	}
 
 	async #requestSystemOneChoice(

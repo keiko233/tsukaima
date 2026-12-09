@@ -3,9 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { PiDurableConversationHost, createOpenAICompatibleModelPort } from "@tsukaima/core";
+import { memoryPersistence } from "@tanstack/ai-persistence";
+import {
+	TanStackConversationHost,
+	createAdapterBackedModelPort,
+	createOpenAICompatibleAdapter,
+} from "@tsukaima/core";
 import { auditLog } from "@tsukaima/db";
-import { BACKGROUND_CONTEXT, openDurableStorage } from "@tsukaima/durable";
 import {
 	createPluginToolsExtension,
 	pluginManifestSchema,
@@ -48,77 +52,87 @@ interface CapturedRequest {
 
 function createCapturingModel() {
 	const requests: CapturedRequest[] = [];
-	const model = createOpenAICompatibleModelPort(
-		{
-			apiKey: "test-key",
-			baseUrl: "http://capture.invalid/v1",
-			fetch: (async (_input, init) => {
-				const request = JSON.parse(String(init?.body ?? "{}")) as CapturedRequest;
-				const call = requests.length;
-				requests.push(request);
-				const payload =
-					call === 0
-						? {
-								choices: [
-									{
-										finish_reason: "tool_calls",
-										message: {
-											content: null,
-											tool_calls: [
+	const model = createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => ({
+				adapter: createOpenAICompatibleAdapter(input.modelId, {
+					apiKey: "test-key",
+					baseURL: "http://capture.invalid/v1",
+					fetch: (async (_input, init) => {
+						const request = JSON.parse(String(init?.body ?? "{}")) as CapturedRequest;
+						const call = requests.length;
+						requests.push(request);
+						const payload =
+							call === 0
+								? {
+										choices: [
+											{
+												finish_reason: "tool_calls",
+												message: {
+													content: null,
+													tool_calls: [
+														{
+															function: {
+																arguments: '{"query":"echo"}',
+																name: "tool_search",
+															},
+															id: "search-1",
+															type: "function",
+														},
+													],
+												},
+											},
+										],
+										id: "resp-0",
+										model: "capture-model",
+										usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+									}
+								: call === 1
+									? {
+											choices: [
 												{
-													function: {
-														arguments: '{"query":"echo"}',
-														name: "tool_search",
+													finish_reason: "tool_calls",
+													message: {
+														content: null,
+														tool_calls: [
+															{
+																function: {
+																	arguments: '{"text":"ping"}',
+																	name: SAFE_ECHO_TOOL_NAME,
+																},
+																id: "call-1",
+																type: "function",
+															},
+														],
 													},
-													id: "search-1",
-													type: "function",
 												},
 											],
-										},
-									},
-								],
-								id: "resp-0",
-								model: "capture-model",
-								usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
-							}
-						: call === 1
-							? {
-									choices: [
-										{
-											finish_reason: "tool_calls",
-											message: {
-												content: null,
-												tool_calls: [
-													{
-														function: {
-															arguments: '{"text":"ping"}',
-															name: SAFE_ECHO_TOOL_NAME,
-														},
-														id: "call-1",
-														type: "function",
-													},
-												],
-											},
-										},
-									],
-									id: "resp-1",
-									model: "capture-model",
-									usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
-								}
-							: {
-									choices: [{ finish_reason: "stop", message: { content: "done" } }],
-									id: "resp-2",
-									model: "capture-model",
-									usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
-								};
-				return new Response(JSON.stringify(payload), {
-					headers: { "content-type": "application/json" },
-					status: 200,
-				});
-			}) as typeof fetch,
+											id: "resp-1",
+											model: "capture-model",
+											usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+										}
+									: {
+											choices: [{ finish_reason: "stop", message: { content: "done" } }],
+											id: "resp-2",
+											model: "capture-model",
+											usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+										};
+						return new Response(JSON.stringify(payload), {
+							headers: { "content-type": "application/json" },
+							status: 200,
+						});
+					}) as typeof fetch,
+				}),
+				modelId: input.modelId,
+				providerId: input.providerId,
+				supportsReasoning: false,
+			}),
 		},
-		[{ capabilities: ["basic-chat", "tool-use"], modelId: "capture-model" }],
-	);
+		api: "openai-compatible",
+		baseUrl: "http://capture.invalid/v1",
+		models: [{ capabilities: ["basic-chat", "tool-use"], id: "capture-model" }],
+		providerId: "openai-compatible",
+	});
 	return { model, requests };
 }
 
@@ -229,14 +243,12 @@ describe("plugin tools", () => {
 	});
 
 	test("backfills the tools extension for a conversation created before installation", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-plugin-tools-backfill-"));
-		directories.push(directory);
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+		const persistence = memoryPersistence();
 		const { model, requests } = createCapturingModel();
-		const host = new PiDurableConversationHost({
+		const host = new TanStackConversationHost({
 			model,
+			persistence,
 			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
 		});
 		try {
 			const conversationId = await host.createConversation();
@@ -264,7 +276,6 @@ describe("plugin tools", () => {
 			expect(requests[1]?.tools?.map((tool) => tool.function?.name)).toContain(SAFE_ECHO_TOOL_NAME);
 		} finally {
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		}
 	});
 });

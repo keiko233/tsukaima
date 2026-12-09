@@ -1,25 +1,31 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { openBunSqliteDatabase, SqliteStorage } from "@tsukaima/durable";
-import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
-import { TransientStorage, type TransientStorageOptions } from "./failure.ts";
+import { createDrizzleHarnessPersistence } from "@tsukaima/core";
+import { migrateDomainDatabase, openDomainDatabase, type TsukaimaDatabase } from "@tsukaima/db";
+import type { HarnessPersistence } from "@tanstack/ai-harness";
+import { TransientHarnessPersistence, type TransientPersistenceOptions } from "./failure.ts";
 
-export interface ChaoticStorageOptions extends TransientStorageOptions {
-	readonly busyTimeoutMs?: number;
+export interface ChaoticPersistenceOptions extends TransientPersistenceOptions {}
+
+export interface ChaoticPersistenceHandle {
+	readonly chaotic: TransientHarnessPersistence;
+	readonly close: () => Promise<void>;
+	readonly database: TsukaimaDatabase;
+	readonly persistence: HarnessPersistence;
 }
 
-export async function openChaoticStorage(
+export async function openChaoticPersistence(
 	path: string,
-	options: ChaoticStorageOptions = {},
-): Promise<{ readonly storage: TransientStorage; readonly close: () => Promise<void> }> {
-	const database: SqliteDatabase = await openBunSqliteDatabase(
-		options.busyTimeoutMs === undefined ? { path } : { path, busyTimeoutMs: options.busyTimeoutMs },
-	);
-	const storage = await SqliteStorage.open(database, { prefix: "tsukaima_" });
-	const chaotic = new TransientStorage(storage, options);
+	options: ChaoticPersistenceOptions = {},
+): Promise<ChaoticPersistenceHandle> {
+	const database = await openDomainDatabase(path);
+	migrateDomainDatabase(database);
+	const bundle = createDrizzleHarnessPersistence(database);
+	const chaotic = new TransientHarnessPersistence(bundle, options);
 	return {
-		storage: chaotic,
+		chaotic,
 		close: async () => {
-			await chaotic.close(BACKGROUND_CONTEXT);
+			database.$client.close();
 		},
+		database,
+		persistence: chaotic.persistence,
 	};
 }

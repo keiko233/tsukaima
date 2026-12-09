@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import type { ChannelNotice, MessageEnvelope } from "@tsukaima/contracts";
 import {
-	createOpenAICompatibleModelPort,
+	createAdapterBackedModelPort,
+	createOpenAICompatibleAdapter,
 	type DurableExtension,
 	type ModelPort,
 } from "@tsukaima/core";
@@ -357,24 +358,35 @@ describe("Batch 2 acceptance: narration and locks", () => {
 			],
 		};
 		const requests: unknown[] = [];
-		const model = createOpenAICompatibleModelPort(
-			{
-				apiKey: "test-key",
-				baseUrl: "http://scripted-tool.invalid/v1",
-				fetch: (async (_input: string, init?: RequestInit) => {
-					const request = JSON.parse(String(init?.body ?? "{}")) as {
-						messages?: readonly { readonly role?: string }[];
-					};
-					requests.push(request);
-					const toolResults = (request.messages ?? []).filter(
-						(message) => message.role === "tool",
-					).length;
-					if (toolResults === 0) return toolCompletion("Let me check.", "call-1");
-					return completion("Let me check. Here it is.");
-				}) as typeof fetch,
+		const model = createAdapterBackedModelPort({
+			adapterPort: {
+				resolveAdapter: async (input) => ({
+					adapter: createOpenAICompatibleAdapter(input.modelId, {
+						apiKey: "test-key",
+						baseURL: "http://scripted-tool.invalid/v1",
+						fetch: (async (_input: string, init?: RequestInit) => {
+							const request = JSON.parse(String(init?.body ?? "{}")) as {
+								messages?: readonly { readonly role?: string }[];
+							};
+							requests.push(request);
+							const toolResults = (request.messages ?? []).filter(
+								(message) => message.role === "tool",
+							).length;
+							if (toolResults === 0) return toolCompletion("Let me check.", "call-1");
+							return completion("Let me check. Here it is.");
+						}) as typeof fetch,
+					}),
+					maxOutputTokens: 4_096,
+					modelId: input.modelId,
+					providerId: input.providerId,
+					supportsReasoning: false,
+				}),
 			},
-			[{ maxOutputTokens: 4_096, modelId: "scripted-model", supportsTools: true }],
-		);
+			api: "openai-compatible",
+			baseUrl: "http://scripted-tool.invalid/v1",
+			models: [{ id: "scripted-model", maxOutputTokens: 4_096 }],
+			providerId: "openai-compatible",
+		});
 		const { lifecycle, onebot } = await createLifecycle({ model });
 		try {
 			const host = lifecycle.conversationHost;

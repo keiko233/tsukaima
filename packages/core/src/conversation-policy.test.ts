@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { openDurableStorage } from "@tsukaima/durable";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import {
 	conversationPolicySchema,
 	defaultConversationPolicy,
@@ -12,7 +8,7 @@ import {
 import {
 	ConversationExecutionLock,
 	LURK_MARKER,
-	PiDurableConversationHost,
+	TanStackConversationHost,
 	boundedReplyDelayMs,
 	busyDisposition,
 	classifyConversationTrigger,
@@ -402,16 +398,14 @@ describe("ConversationExecutionLock", () => {
 	});
 });
 
-describe("PiDurableConversationHost policy windows", () => {
+describe("TanStackConversationHost policy windows", () => {
 	test("submits long messages immediately and honors max-wait", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-policy-"));
+		const events: string[] = [];
+		const host = new TanStackConversationHost({
+			onActivityEvent: (event) => events.push(event.type),
+			persistence: memoryPersistence(),
+		});
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const events: string[] = [];
-			const host = new PiDurableConversationHost({
-				onActivityEvent: (event) => events.push(event.type),
-				storage,
-			});
 			const conversationId = await host.createConversation();
 			await host.updatePolicy(
 				conversationId,
@@ -465,10 +459,8 @@ describe("PiDurableConversationHost policy windows", () => {
 				submittedAtMs: now + 200,
 			});
 			expect(events).toContain("closed");
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 });

@@ -1,5 +1,4 @@
-import type { Extension, ToolRegistration } from "@earendil-works/pi-durable";
-import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
+import { TOOL_SEARCH_TOOL_NAME, type Extension, type ToolRegistration } from "../model-types.ts";
 import {
 	type AnyTool,
 	type JSONSchema,
@@ -7,7 +6,7 @@ import {
 	searchLazyTools,
 	toolDefinition,
 } from "@tanstack/ai";
-import type { RawHostToolInfo, ToolDescriptionResolver } from "../conversation-host.ts";
+import type { RawHostToolInfo, ToolDescriptionResolver } from "./chat-host-types.ts";
 import { filterToolsForSurface } from "./index.ts";
 import {
 	RESERVED_CODING_TOOL_NAMES,

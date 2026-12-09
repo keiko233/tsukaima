@@ -1,19 +1,28 @@
 import { randomUUID } from "node:crypto";
-import type {
-	Context as PiContext,
-	ImageContent,
-	Message as PiMessage,
-	Model as PiModel,
-	Api as PiApi,
-	SimpleStreamOptions,
-	TextContent,
-	ThinkingContent,
-	ThinkingLevel as PiThinkingLevel,
-	Tool as PiTool,
-	ToolCall as PiToolCall,
-	ToolResultMessage as PiToolResultMessage,
-} from "@earendil-works/pi-ai";
 import {
+	collapseSystemMessages,
+	createAssistantMessageEventStream,
+	createModels,
+	createProvider,
+	getSystemMessageText,
+	type Api as PiApi,
+	type AssistantMessage,
+	type ImageContent,
+	type Message as PiMessage,
+	type Model as PiModel,
+	type ModelContext as PiContext,
+	type ModelThinkingLevel,
+	type ProviderStreams,
+	type SimpleStreamOptions,
+	type TextContent,
+	type ThinkingContent,
+	type ThinkingLevel as PiThinkingLevel,
+	type Tool as PiTool,
+	type ToolCall as PiToolCall,
+	type ToolResultMessage as PiToolResultMessage,
+} from "../model-types.ts";
+import {
+	chat,
 	type AdapterYieldChunk,
 	type AnyTextAdapter,
 	type ContentPart,
@@ -22,6 +31,7 @@ import {
 	type Modality,
 	type ModelMessage,
 	type ReasoningRequest,
+	type StreamChunk,
 	type SystemPrompt,
 	type TextOptions,
 	type TokenUsage,
@@ -34,6 +44,7 @@ import {
 } from "@tanstack/ai/adapters";
 import { fakeText } from "@tanstack/ai/testing";
 import type { ModelPort } from "../model.ts";
+import type { TsukaimaModelAdapterPort } from "./types.ts";
 
 function toPiThinkingLevel(reasoning: ReasoningRequest | undefined): PiThinkingLevel | undefined {
 	if (reasoning === undefined) return undefined;
@@ -645,9 +656,269 @@ class ModelPortTextAdapter extends BaseTextAdapter<
 	}
 }
 
+const adapterPortsByModelPort = new WeakMap<ModelPort, TsukaimaModelAdapterPort>();
+
+export interface AdapterBackedModelEntry {
+	readonly api?: string;
+	readonly capabilities?: readonly string[];
+	readonly contextWindow?: number;
+	readonly id: string;
+	readonly input?: readonly ("text" | "image")[];
+	readonly maxOutputTokens?: number;
+	readonly name?: string;
+	readonly reasoning?: boolean;
+}
+
+export interface CreateAdapterBackedModelPortOptions {
+	readonly adapterPort: TsukaimaModelAdapterPort;
+	readonly api?: string;
+	readonly baseUrl?: string;
+	readonly models: readonly AdapterBackedModelEntry[];
+	readonly onMessage?: ((message: AssistantMessage) => void) | undefined;
+	readonly providerId: string;
+}
+
+function extractStreamUsageTotals(chunks: readonly StreamChunk[]): {
+	readonly completionTokens: number;
+	readonly promptTokens: number;
+} {
+	let promptTokens = 0;
+	let completionTokens = 0;
+	for (const chunk of chunks) {
+		if (chunk.type !== "RUN_FINISHED" || chunk.usage === undefined) continue;
+		const entries = Array.isArray(chunk.usage) ? chunk.usage : [chunk.usage];
+		for (const usage of entries) {
+			if ("promptTokens" in usage) {
+				promptTokens += usage.promptTokens ?? 0;
+				completionTokens += usage.completionTokens ?? 0;
+			} else if ("inputTokens" in usage) {
+				const alt = usage as { readonly inputTokens?: number; readonly outputTokens?: number };
+				promptTokens += alt.inputTokens ?? 0;
+				completionTokens += alt.outputTokens ?? 0;
+			}
+		}
+	}
+	return { completionTokens, promptTokens };
+}
+
 /**
- * Bridge a legacy `@earendil-works/pi-ai` `ModelPort` into a TanStack AI `BaseTextAdapter`.
- * Falls back to the port's default `(providerId, modelId)` when the requested ref is absent.
+ * Create a {@link ModelPort} backed by a {@link TsukaimaModelAdapterPort}.
+ * Keeps legacy `ModelPort` callers (`createCompositeModelPort`, `ModelPolicyRouter`, `completeMemoryPrompt`)
+ * working while allowing `modelPortToTextAdapter` to unwrap the underlying TanStack adapter directly.
+ */
+export function createAdapterBackedModelPort(
+	options: CreateAdapterBackedModelPortOptions,
+): ModelPort {
+	const { adapterPort, providerId } = options;
+	const defaultApi = options.api ?? "tanstack";
+	const baseUrl = options.baseUrl ?? "";
+
+	const stream: ProviderStreams["streamSimple"] = (
+		model,
+		context,
+		streamOptions?: SimpleStreamOptions,
+	) => {
+		const output = createAssistantMessageEventStream();
+		void (async () => {
+			try {
+				const thinking = streamOptions?.reasoning as ModelThinkingLevel | undefined;
+				const resolved = await adapterPort.resolveAdapter({
+					modelId: model.id,
+					providerId,
+					...(thinking === undefined ? {} : { thinking }),
+				});
+				const collapsed = collapseSystemMessages(context);
+				const messages: ModelMessage[] = [];
+				const systemPrompts: string[] = [];
+				for (const message of collapsed.messages) {
+					if (message.role === "system") {
+						const text = getSystemMessageText(message);
+						if (text.trim().length > 0) systemPrompts.push(text);
+					} else if (message.role === "user") {
+						const text =
+							typeof message.content === "string"
+								? message.content
+								: message.content
+										.filter((part): part is TextContent => part.type === "text")
+										.map((part) => part.text)
+										.join("");
+						messages.push({ content: text, role: "user" });
+					} else if (message.role === "assistant") {
+						const text = message.content
+							.filter((part): part is TextContent => part.type === "text")
+							.map((part) => part.text)
+							.join("");
+						messages.push({ content: text, role: "assistant" });
+					}
+				}
+				const abortController = new AbortController();
+				const onAbort = () => abortController.abort(streamOptions?.signal?.reason);
+				if (streamOptions?.signal?.aborted === true) {
+					abortController.abort(streamOptions.signal.reason);
+				} else {
+					streamOptions?.signal?.addEventListener("abort", onAbort, { once: true });
+				}
+				try {
+					const result = await chat({
+						abortController,
+						adapter: resolved.adapter,
+						messages,
+						stream: false,
+						...(systemPrompts.length > 0 ? { systemPrompts } : {}),
+						threadId: randomUUID(),
+					});
+					const { completionTokens, promptTokens } = extractStreamUsageTotals(result.chunks);
+					const assistant: AssistantMessage = {
+						api: model.api,
+						content: [{ text: result.text, type: "text" }],
+						model: model.id,
+						provider: providerId,
+						role: "assistant",
+						stopReason: "stop",
+						timestamp: Date.now(),
+						usage: {
+							cacheRead: 0,
+							cacheWrite: 0,
+							cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
+							input: promptTokens,
+							output: completionTokens,
+							totalTokens: promptTokens + completionTokens,
+						},
+					};
+					options.onMessage?.(assistant);
+					output.push({
+						partial: { ...assistant, content: [], stopReason: "pending" },
+						type: "start",
+					});
+					output.push({
+						content: result.text,
+						contentIndex: 0,
+						partial: assistant,
+						type: "text_end",
+					});
+					output.push({ message: assistant, reason: "stop", type: "done" });
+					output.end(assistant);
+				} finally {
+					streamOptions?.signal?.removeEventListener("abort", onAbort);
+				}
+			} catch (error) {
+				const assistant: AssistantMessage = {
+					api: model.api,
+					content: [],
+					errorMessage: error instanceof Error ? error.message : String(error),
+					model: model.id,
+					provider: providerId,
+					role: "assistant",
+					stopReason: "error",
+					timestamp: Date.now(),
+					usage: {
+						cacheRead: 0,
+						cacheWrite: 0,
+						cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
+						input: 0,
+						output: 0,
+						totalTokens: 0,
+					},
+				};
+				output.push({ error: assistant, reason: "error", type: "error" });
+				output.end(assistant);
+			}
+		})();
+		return output;
+	};
+
+	const modelsList: PiModel<PiApi>[] = options.models.map((model) => ({
+		api: model.api ?? defaultApi,
+		baseUrl,
+		...(model.capabilities === undefined ? {} : { capabilities: [...model.capabilities] }),
+		contextWindow: model.contextWindow ?? 128_000,
+		cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
+		id: model.id,
+		input: model.input ?? ["text"],
+		maxTokens: model.maxOutputTokens ?? 8_192,
+		name: model.name ?? model.id,
+		provider: providerId,
+		reasoning: model.reasoning ?? false,
+	}));
+
+	const provider = createProvider({
+		api: { stream, streamSimple: stream },
+		id: providerId,
+		models: modelsList,
+	});
+	const models = createModels();
+	models.setProvider(provider);
+
+	const port: ModelPort = {
+		modelId: modelsList[0]?.id ?? "",
+		models,
+		providerId,
+	};
+	adapterPortsByModelPort.set(port, adapterPort);
+	return port;
+}
+
+class LazyResolvedTextAdapter extends BaseTextAdapter<
+	string,
+	Record<string, unknown>,
+	readonly Modality[],
+	DefaultMessageMetadataByModality
+> {
+	readonly name: string;
+	override readonly provider: string;
+	override readonly api: string;
+	override readonly inputModalities: readonly Modality[];
+	readonly contextWindow: number;
+	private readonly adapterPort: TsukaimaModelAdapterPort;
+	private readonly defaultThinking: ModelThinkingLevel | undefined;
+
+	constructor(
+		adapterPort: TsukaimaModelAdapterPort,
+		piModel: PiModel<PiApi>,
+		thinking?: ModelThinkingLevel,
+	) {
+		super({}, piModel.id);
+		this.adapterPort = adapterPort;
+		this.name = piModel.provider;
+		this.provider = piModel.provider;
+		this.api = piModel.api;
+		this.inputModalities = piModel.input.flatMap((modality): Modality[] =>
+			modality === "text" || modality === "image" ? [modality] : [],
+		);
+		this.contextWindow = piModel.contextWindow;
+		this.defaultThinking = thinking;
+	}
+
+	async *chatStream(
+		options: TextOptions<Record<string, unknown>>,
+	): AsyncIterable<AdapterYieldChunk> {
+		const resolved = await this.adapterPort.resolveAdapter({
+			modelId: this.model,
+			providerId: this.provider,
+			...(this.defaultThinking === undefined ? {} : { thinking: this.defaultThinking }),
+		});
+		const stream = resolved.adapter.chatStream(options);
+		for await (const chunk of stream) {
+			yield chunk as AdapterYieldChunk;
+		}
+	}
+
+	async structuredOutput(
+		options: StructuredOutputOptions<Record<string, unknown>>,
+	): Promise<StructuredOutputResult<unknown>> {
+		const resolved = await this.adapterPort.resolveAdapter({
+			modelId: this.model,
+			providerId: this.provider,
+			...(this.defaultThinking === undefined ? {} : { thinking: this.defaultThinking }),
+		});
+		return await resolved.adapter.structuredOutput(options);
+	}
+}
+
+/**
+ * Bridge a `ModelPort` into a TanStack AI `BaseTextAdapter`.
+ * If the port was constructed via {@link createAdapterBackedModelPort}, delegates directly
+ * to the underlying TanStack adapter without any intermediate translation.
  */
 export function modelPortToTextAdapter(
 	port: ModelPort,
@@ -664,6 +935,10 @@ export function modelPortToTextAdapter(
 		port.models.getModels()[0];
 	if (resolved === undefined) {
 		throw new Error(`No model found in ModelPort for ${providerId}/${modelId}`);
+	}
+	const backingAdapterPort = adapterPortsByModelPort.get(port);
+	if (backingAdapterPort !== undefined) {
+		return new LazyResolvedTextAdapter(backingAdapterPort, resolved, options?.thinking);
 	}
 	return new ModelPortTextAdapter(port, resolved, options);
 }

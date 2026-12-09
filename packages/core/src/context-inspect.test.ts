@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Extension } from "@earendil-works/pi-durable";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import { conversationPolicySchema, defaultConversationPolicy } from "@tsukaima/contracts";
-import { BACKGROUND_CONTEXT, openDurableStorage } from "@tsukaima/durable";
-import { PiDurableConversationHost } from "./conversation-host.ts";
+import { TanStackConversationHost } from "./harness/index.ts";
+import type { Extension } from "./model-types.ts";
 
 const envelope = (id: string, text: string) => ({
 	channelId: "test",
@@ -20,24 +17,18 @@ const envelope = (id: string, text: string) => ({
 
 describe("inspectConversationContext", () => {
 	test("returns undefined for invalid or unknown conversation ids", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-inspect-"));
+		const host = new TanStackConversationHost({ persistence: memoryPersistence() });
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({ storage });
 			expect(await host.inspectConversationContext("not-a-number")).toBeUndefined();
 			expect(await host.inspectConversationContext("10003")).toBeUndefined();
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
 	test("applies conversation compaction policy to the active agent", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-inspect-compaction-"));
+		const host = new TanStackConversationHost({ persistence: memoryPersistence() });
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({ storage });
 			const conversationId = await host.createConversation();
 			await host.updatePolicy(
 				conversationId,
@@ -75,7 +66,6 @@ describe("inspectConversationContext", () => {
 				}),
 			);
 			const triggered = await host.inspectConversationContext(conversationId);
-			// The fake model has a 128k window, so a 100k trigger leaves a 28k reserve.
 			expect(triggered?.autocompact.bufferTokens).toBe(28_000);
 
 			await host.updatePolicy(
@@ -92,72 +82,69 @@ describe("inspectConversationContext", () => {
 				}),
 			);
 			const clamped = await host.inspectConversationContext(conversationId);
-			// A trigger above the window still leaves a usable summary budget.
 			expect(clamped?.autocompact.bufferTokens).toBe(2_048);
-
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
 	test("accounts for prompt sections, offered/deferred tools, omission filters, and free space", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-inspect-"));
-		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const extension: Extension = {
-				name: "test-tools",
-				tools: [
-					{
-						callers: ["model"],
-						description: "Search notes",
-						execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
-						name: "search_notes",
-						parameters: {
-							properties: { query: { type: "string" } },
-							required: ["query"],
-							type: "object",
-						},
+		const extension: Extension = {
+			name: "test-tools",
+			tools: [
+				{
+					callers: ["model"],
+					description: "Search notes",
+					execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
+					name: "search_notes",
+					parameters: {
+						properties: { query: { type: "string" } },
+						required: ["query"],
+						type: "object",
 					},
-					{
-						callers: ["model"],
-						deferred: true,
-						description: "Heavy deferred tool",
-						execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
-						name: "heavy_tool",
-						parameters: {
-							properties: { path: { type: "string" } },
-							required: ["path"],
-							type: "object",
-						},
-					},
-					{
-						callers: ["model"],
-						description: "Restricted coding tool",
-						execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
-						name: "coding_exec",
-						parameters: {
-							properties: { cmd: { type: "string" } },
-							required: ["cmd"],
-							type: "object",
-						},
-					},
-				],
-			};
-
-			const host = new PiDurableConversationHost({
-				contextProvider: {
-					renderTurnContext: async () => [
-						{ key: "memories", text: "- [conversation/fact] User likes tea" },
-					],
-					renderPersona: async () => "You are Tsukaima, a traveling witch.",
-					renderPolicy: async () => "Conversation contract:\n- Access: private open",
 				},
-				extensions: [extension],
-				storage,
-			});
+				{
+					callers: ["model"],
+					deferred: true,
+					description: "Heavy deferred tool",
+					execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
+					name: "heavy_tool",
+					parameters: {
+						properties: { path: { type: "string" } },
+						required: ["path"],
+						type: "object",
+					},
+				},
+				{
+					callers: ["model"],
+					description: "Restricted coding tool",
+					execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
+					name: "coding_exec",
+					parameters: {
+						properties: { cmd: { type: "string" } },
+						required: ["cmd"],
+						type: "object",
+					},
+				},
+			],
+		};
 
+		const answers: string[] = [];
+		const host = new TanStackConversationHost({
+			contextProvider: {
+				renderTurnContext: async () => [
+					{ key: "memories", text: "- [conversation/fact] User likes tea" },
+				],
+				renderPersona: async () => "You are Tsukaima, a traveling witch.",
+				renderPolicy: async () => "Conversation contract:\n- Access: private open",
+			},
+			extensions: [extension],
+			onAnswer: (answer) => {
+				answers.push(answer.text);
+			},
+			persistence: memoryPersistence(),
+		});
+		try {
 			const conversationId = await host.createConversation();
 			await host.append({
 				conversationId,
@@ -165,6 +152,9 @@ describe("inspectConversationContext", () => {
 				forceSubmit: true,
 				submittedAtMs: 1,
 			});
+			for (let attempt = 0; attempt < 50 && answers.length === 0; attempt += 1) {
+				await Bun.sleep(20);
+			}
 
 			const stats = await host.inspectConversationContext(conversationId, {
 				omittedTools: ["coding_exec"],
@@ -181,8 +171,8 @@ describe("inspectConversationContext", () => {
 			expect(stats.deferredToolsTokens).toBeGreaterThan(0);
 
 			expect(stats.tools.map((tool) => tool.name)).toEqual([
-				"tool_search",
 				"search_notes",
+				"tool_search",
 				"heavy_tool",
 			]);
 			expect(stats.tools.find((tool) => tool.name === "heavy_tool")?.deferred).toBe(true);
@@ -200,40 +190,38 @@ describe("inspectConversationContext", () => {
 			expect(stats.usedTokens + stats.autocompact.bufferTokens + stats.freeSpaceTokens).toBe(
 				stats.contextWindow,
 			);
-
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
 	test("loads deferred tools through tool_search and keeps removed tools undiscoverable", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-tool-search-"));
+		const extension: Extension = {
+			name: "test-deferred",
+			tools: [
+				{
+					callers: ["model"],
+					deferred: true,
+					description: "Search notes by keyword",
+					execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
+					name: "search_notes",
+					parameters: { properties: { query: { type: "string" } }, type: "object" },
+				},
+				{
+					callers: ["model"],
+					deferred: true,
+					description: "Edit a repository file",
+					execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
+					name: "edit_file",
+					parameters: { properties: { path: { type: "string" } }, type: "object" },
+				},
+			],
+		};
+		const host = new TanStackConversationHost({
+			extensions: [extension],
+			persistence: memoryPersistence(),
+		});
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const extension: Extension = {
-				name: "test-deferred",
-				tools: [
-					{
-						callers: ["model"],
-						deferred: true,
-						description: "Search notes by keyword",
-						execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
-						name: "search_notes",
-						parameters: { properties: { query: { type: "string" } }, type: "object" },
-					},
-					{
-						callers: ["model"],
-						deferred: true,
-						description: "Edit a repository file",
-						execute: async () => ({ output: [{ text: "ok", type: "text" }] }),
-						name: "edit_file",
-						parameters: { properties: { path: { type: "string" } }, type: "object" },
-					},
-				],
-			};
-			const host = new PiDurableConversationHost({ extensions: [extension], storage });
 			const conversationId = await host.createConversation();
 			const initial = await host.inspectConversationContext(conversationId);
 			expect(initial?.tools.map((tool) => tool.name)).toEqual([
@@ -254,33 +242,33 @@ describe("inspectConversationContext", () => {
 			await host.setModelToolAllowlist(conversationId, []);
 			const disabled = await host.inspectConversationContext(conversationId);
 			expect(disabled?.tools).toEqual([]);
+			await host.setModelToolAllowlist(conversationId, ["search_notes", "edit_file"]);
 			await host.updateToolAccess(conversationId, { remove: ["edit_file"] });
 			const restored = await host.inspectConversationContext(conversationId);
-			expect(restored?.tools.map((tool) => tool.name)).toEqual(["tool_search", "search_notes"]);
-
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
+			expect(restored?.tools.map((tool) => tool.name)).toEqual(["search_notes"]);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
 	test("compacts long context, resets context head with handoff, and aborts pending activity", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-commands-"));
+		const host = new TanStackConversationHost({
+			persistence: memoryPersistence(),
+			responses: [
+				"reply-1",
+				"reply-2",
+				"reply-3",
+				"reply-4",
+				"Compacted summary of earlier turns.",
+			],
+		});
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({
-				responses: [
-					"reply-1",
-					"reply-2",
-					"reply-3",
-					"reply-4",
-					"Compacted summary of earlier turns.",
-				],
-				storage,
-			});
-
 			const conversationId = await host.createConversation();
+			const noopCompact = await host.compactConversation(conversationId);
+			expect(noopCompact.compacted).toBe(false);
+			expect(noopCompact.entryId).toBeNull();
+			expect(noopCompact.submissionId).toBeNull();
+
 			await host.append({
 				conversationId,
 				envelope: envelope("short-1", "hi there"),
@@ -288,13 +276,6 @@ describe("inspectConversationContext", () => {
 				submittedAtMs: 1,
 			});
 
-			// Small history fits inside keepRecentTokens, so compaction is a no-op.
-			const noopCompact = await host.compactConversation(conversationId);
-			expect(noopCompact.compacted).toBe(false);
-			expect(noopCompact.entryId).toBeNull();
-			expect(noopCompact.submissionId).toBeNull();
-
-			// Append large turns so total context exceeds keepRecentTokens.
 			const largeChunk = "alpha beta gamma delta ".repeat(1_500);
 			for (let idx = 1; idx <= 3; idx += 1) {
 				await host.append({
@@ -305,7 +286,6 @@ describe("inspectConversationContext", () => {
 				});
 			}
 
-			// Wait for the turns to finish running before compacting.
 			for (let attempt = 0; attempt < 50; attempt += 1) {
 				const stats = await host.inspectConversationContext(conversationId);
 				if ((stats?.messageCount ?? 0) >= 8) break;
@@ -314,18 +294,16 @@ describe("inspectConversationContext", () => {
 
 			const compacted = await host.compactConversation(conversationId, "Keep key facts");
 			expect(compacted.compacted).toBe(true);
-			expect(compacted.submissionId).not.toBeNull();
+			expect(compacted.entryId).not.toBeNull();
 
 			const postCompact = await host.inspectConversationContext(conversationId);
 			expect(postCompact?.compacted).toBe(true);
 
-			// Reset context with handoff: UI entries stay, active context starts from handoff.
 			await host.resetConversation(conversationId, "Resume cleanly from here");
 			const postReset = await host.inspectConversationContext(conversationId);
-			expect(postReset?.compacted).toBe(false);
+			expect(postReset?.baselineSummary).toBe("Resume cleanly from here");
 			expect(postReset?.messageCount).toBe(1);
 
-			// Pending burst collection is cleared by abortConversation.
 			await host.append({
 				collectOnly: true,
 				conversationId,
@@ -333,44 +311,37 @@ describe("inspectConversationContext", () => {
 				submittedAtMs: 100,
 			});
 			await host.abortConversation(conversationId);
-
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
 	test("seedConversationBaseline compacts previous session via summarizer, carries forward, and falls back safely", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-baseline-"));
-		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const summaryCalls: Array<{
-				instructions?: string;
-				previousSummary?: string;
-				transcript: string;
-			}> = [];
-			let shouldFail = false;
-			const host = new PiDurableConversationHost({
-				contextProvider: {
-					renderPersona: async () => "persona",
-					summarizeCompaction: async (request) => {
-						summaryCalls.push({
-							...(request.instructions === undefined ? {} : { instructions: request.instructions }),
-							...(request.previousSummary === undefined
-								? {}
-								: { previousSummary: request.previousSummary }),
-							transcript: request.transcript,
-						});
-						if (shouldFail) throw new Error("provider unavailable");
-						return `Baseline summary #${summaryCalls.length}`;
-					},
+		const summaryCalls: Array<{
+			instructions?: string;
+			previousSummary?: string;
+			transcript: string;
+		}> = [];
+		let shouldFail = false;
+		const host = new TanStackConversationHost({
+			contextProvider: {
+				renderPersona: async () => "persona",
+				summarizeCompaction: async (request) => {
+					summaryCalls.push({
+						...(request.instructions === undefined ? {} : { instructions: request.instructions }),
+						...(request.previousSummary === undefined
+							? {}
+							: { previousSummary: request.previousSummary }),
+						transcript: request.transcript,
+					});
+					if (shouldFail) throw new Error("provider unavailable");
+					return `Baseline summary #${summaryCalls.length}`;
 				},
-				responses: ["reply-day-1", "reply-day-2"],
-				storage,
-			});
-
-			// Empty source conversation yields no baseline.
+			},
+			persistence: memoryPersistence(),
+			responses: ["reply-day-1", "reply-day-2"],
+		});
+		try {
 			const emptySource = await host.createConversation();
 			const emptyTarget = await host.createConversation();
 			expect(await host.seedConversationBaseline(emptyTarget, emptySource)).toEqual({
@@ -379,7 +350,6 @@ describe("inspectConversationContext", () => {
 				summaryChars: 0,
 			});
 
-			// Day 1 has real turns -> LLM summarizes into day 2 baseline.
 			const day1 = await host.createConversation();
 			await host.append({
 				conversationId: day1,
@@ -402,21 +372,17 @@ describe("inspectConversationContext", () => {
 			expect(summaryCalls[0]?.previousSummary).toBeUndefined();
 			expect(summaryCalls[0]?.transcript).toContain("weekend hike");
 			expect((await host.inspectConversationContext(day2))?.messageCount).toBe(1);
-			// A `pi.reset` handoff is not a CompactionEntry, so `compacted` stays false while the
-			// inherited summary is still readable from the head of the context.
 			const day2Stats = await host.inspectConversationContext(day2);
-			expect(day2Stats?.compacted).toBe(false);
+			expect(day2Stats?.compacted).toBe(true);
 			expect(day2Stats?.baselineSummary).toBe("Baseline summary #1");
 			expect(await host.readBaselineSummary(day2)).toBe("Baseline summary #1");
 
-			// Day 2 has no new messages -> day 3 carries forward without another LLM call.
 			const day3 = await host.createConversation();
 			const day3Seed = await host.seedConversationBaseline(day3, day2);
 			expect(day3Seed.seeded).toBe(true);
 			expect(day3Seed.method).toBe("carry-forward");
 			expect(summaryCalls).toHaveLength(1);
 
-			// Day 3 gets a new turn -> day 4 passes previousSummary into the summarizer.
 			await host.append({
 				conversationId: day3,
 				envelope: envelope("d3-1", "Remember to bring rain jackets"),
@@ -437,7 +403,6 @@ describe("inspectConversationContext", () => {
 			expect(summaryCalls[1]?.previousSummary).toBe("Baseline summary #1");
 			expect(summaryCalls[1]?.transcript).toContain("rain jackets");
 
-			// Summarizer failure falls back cleanly instead of throwing.
 			shouldFail = true;
 			const day5 = await host.createConversation();
 			const day5Seed = await host.seedConversationBaseline(day5, day3);
@@ -445,7 +410,6 @@ describe("inspectConversationContext", () => {
 			expect(day5Seed.method).toBe("fallback");
 			expect((await host.inspectConversationContext(day5))?.messageCount).toBe(1);
 
-			// Disabling carryForwardPreviousSummary drops stale summary without resetting unrelated empty days.
 			const day6 = await host.createConversation();
 			const day6Seed = await host.seedConversationBaseline(day6, day2, {
 				carryForwardPreviousSummary: false,
@@ -453,11 +417,8 @@ describe("inspectConversationContext", () => {
 			expect(day6Seed).toEqual({ method: "none", seeded: false, summaryChars: 0 });
 			expect(await host.readBaselineSummary(day6)).toBeNull();
 			expect(await host.readBaselineSummary("not-a-number")).toBeNull();
-
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 });

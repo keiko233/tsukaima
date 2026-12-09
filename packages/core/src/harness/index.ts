@@ -15,7 +15,35 @@ export {
 	type TanStackConversationHostOptions,
 	type TsukaimaConversationHost,
 } from "./chat-host.ts";
-export { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
+export {
+	createAdapterBackedModelPort,
+	createFakeTextAdapter,
+	modelPortToTextAdapter,
+	type AdapterBackedModelEntry,
+	type CreateAdapterBackedModelPortOptions,
+} from "./model-port-adapter.ts";
+export {
+	activityIdFromSubmissionRequestId,
+	activitySubmissionRequestId,
+	type ActivityWindowEvent,
+	type AdmittedTurn,
+	type AppendConversationInput,
+	type AppendConversationResult,
+	type BackgroundTurnInput,
+	type BackgroundTurnOrigin,
+	type BackgroundTurnResult,
+	type CompactConversationResult,
+	type ConversationAgentSettings,
+	type ConversationAnswer,
+	type ConversationContextInspection,
+	type DurableConversationHostOptions,
+	type InspectConversationContextOptions,
+	type LiveRunSnapshot,
+	type RawHostToolInfo,
+	type SeedConversationBaselineResult,
+	type SubmissionAnswerResolution,
+	type ToolDescriptionResolver,
+} from "./chat-host-types.ts";
 export {
 	ChatToolCatalog,
 	type BridgedToolEntry,

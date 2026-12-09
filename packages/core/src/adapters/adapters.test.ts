@@ -4,11 +4,11 @@ import {
 	OpenAICompatibleChatAdapter,
 	OpenAICompatibleResponsesAdapter,
 } from "@tanstack/ai-openai/compatible";
-import { OpenAIRequestTimeoutError } from "../openai.ts";
 import {
 	DEEPSEEK_THINKING_LEVELS,
 	GLM_THINKING_LEVELS,
 	OPENAI_THINKING_LEVELS,
+	OpenAIRequestTimeoutError,
 	QWEN_THINKING_LEVELS,
 	compatibleReasoningLevels,
 	createAnthropicAdapter,

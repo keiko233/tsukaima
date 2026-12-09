@@ -2,6 +2,22 @@ import type { TsukaimaDatabase } from "@tsukaima/db";
 
 /** One pending transaction per connection, so they run one at a time on its single statement stream. */
 const pending = new WeakMap<object, Promise<unknown>>();
+const activeTransactions = new Set<Promise<unknown>>();
+
+/**
+ * Drain every in-flight Drizzle SQLite transaction (plus one microtask turn for
+ * post-append ownership releases scheduled by the harness during shutdown) before
+ * callers close the underlying `bun:sqlite` connection.
+ */
+export async function waitForPendingTransactions(): Promise<void> {
+	for (let pass = 0; pass < 4; pass += 1) {
+		if (activeTransactions.size > 0) {
+			await Promise.allSettled(Array.from(activeTransactions));
+		}
+		await Promise.resolve();
+		if (activeTransactions.size === 0) break;
+	}
+}
 
 /**
  * Run `work` inside one `BEGIN IMMEDIATE` transaction.
@@ -33,9 +49,11 @@ export async function inTransaction<T>(
 	const previous = pending.get(client) ?? Promise.resolve();
 	const next = previous.catch(() => undefined).then(run);
 	pending.set(client, next);
+	activeTransactions.add(next);
 	try {
 		return await next;
 	} finally {
+		activeTransactions.delete(next);
 		if (pending.get(client) === next) pending.delete(client);
 	}
 }
