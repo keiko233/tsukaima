@@ -376,4 +376,74 @@ describe("MessageList (UIMessage)", () => {
 		expect(html).not.toContain(">Output<");
 		expectNoEmbeddedScrolling(html);
 	});
+
+	test("renders system and scheduler messages as Markdown even on chat surfaces", () => {
+		const systemMessage = userMessage({
+			id: "sys-1",
+			metadata: meta({
+				direction: "system",
+				kind: "webui",
+				senderDisplayName: "Tsukaima scheduler",
+				senderExternalId: "tsukaima-system",
+				senderKind: "human",
+			}),
+			parts: [
+				{
+					content: "[Workspace subagent finished]\nsummary:\n## Report\n\n**Status:** `ok`",
+					type: "text",
+				},
+			],
+		});
+		const html = renderToStaticMarkup(
+			<UiMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={systemMessage}
+				now={0}
+			/>,
+		);
+		expect(html).toContain("<h2>Report</h2>");
+		expect(html).toContain("<strong>Status:</strong>");
+		expect(html).toContain("<code>ok</code>");
+
+		const plainUserHtml = renderToStaticMarkup(
+			<UiMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={userMessage({
+					parts: [{ content: "## Not a heading", type: "text" }],
+				})}
+				now={0}
+			/>,
+		);
+		expect(plainUserHtml).not.toContain("<h2>");
+		expect(plainUserHtml).toContain("## Not a heading");
+	});
+
+	test("renders nested subagent output as Markdown even when chat markdown is off", () => {
+		const html = renderToStaticMarkup(
+			<UiMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={assistantMessage([
+					{
+						activityType: TSUKAIMA_ACTIVITY.subagent,
+						content: {
+							id: "sub-1",
+							name: "workspace-worker",
+							parts: [{ text: "Checked **config** and `index.ts`.", type: "text" }],
+							status: "done",
+						},
+						type: "activity",
+					},
+				])}
+				now={0}
+			/>,
+		);
+		expect(html).toContain("<strong>config</strong>");
+		expect(html).toContain("<code>index.ts</code>");
+	});
 });

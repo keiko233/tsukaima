@@ -315,8 +315,21 @@
 		margin-block-start: 0.65em;
 	}
 
+	.message-markdown p {
+		white-space: pre-wrap;
+	}
+
 	.message-markdown :is(h1, h2, h3, h4, h5, h6) {
 		font-weight: 600;
+		line-height: 1.35;
+	}
+
+	.message-markdown h1 {
+		font-size: 1.2em;
+	}
+
+	.message-markdown h2 {
+		font-size: 1.1em;
 	}
 
 	.message-markdown :is(ol, ul) {
@@ -331,6 +344,15 @@
 		list-style: decimal;
 	}
 
+	.message-markdown input[type="checkbox"] {
+		margin-inline-end: 0.35em;
+		vertical-align: middle;
+	}
+
+	.message-markdown hr {
+		border-color: var(--border);
+	}
+
 	.message-markdown blockquote {
 		border-inline-start: 2px solid var(--border);
 		padding-inline-start: 0.75em;
@@ -342,12 +364,17 @@
 		padding: 0.65em;
 		border-radius: 0.375rem;
 		background: var(--muted);
+		font-family: var(--font-mono);
+		font-size: 0.9em;
 	}
 
 	.message-markdown :not(pre) > code {
-		padding-inline: 0.2em;
+		padding-inline: 0.25em;
+		padding-block: 0.05em;
 		border-radius: 0.25rem;
 		background: var(--muted);
+		font-family: var(--font-mono);
+		font-size: 0.9em;
 	}
 
 	.message-markdown a {
@@ -359,6 +386,7 @@
 		display: block;
 		max-width: 100%;
 		overflow-x: auto;
+		border-collapse: collapse;
 	}
 
 	.message-markdown :is(td, th) {

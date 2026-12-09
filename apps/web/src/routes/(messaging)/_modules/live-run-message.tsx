@@ -153,6 +153,7 @@ export function LiveTurnPartsView({
 								<MessageText
 									className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80"
 									markdown={markdown}
+									streaming={working && isLast}
 									text={visible}
 								/>
 							</li>
@@ -165,7 +166,7 @@ export function LiveTurnPartsView({
 									{part.parts.length > 0 ? (
 										<LiveTurnPartsView
 											deliveredTexts={deliveredTexts}
-											markdown={markdown}
+											markdown
 											parts={part.parts}
 											working={working && part.status === "running"}
 										/>
@@ -265,6 +266,7 @@ export function LiveRunMessage({
 								<MessageText
 									className={markdown ? "" : "inline"}
 									markdown={markdown}
+									streaming={working}
 									text={trailingText}
 								/>
 								{working ? (
