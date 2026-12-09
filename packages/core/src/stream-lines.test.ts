@@ -99,4 +99,13 @@ describe("flushStreamLines", () => {
 			{ index: 1, text: "😏😏" },
 		]);
 	});
+
+	test("suppresses streamed lines that leak internal chat transcript headers", () => {
+		const result = flush("第一句\n[18:22] Alpha(10001): synthetic echo\n第二句\n");
+		expect(result.lines).toEqual([
+			{ index: 0, text: "第一句" },
+			{ index: 2, text: "第二句" },
+		]);
+		expect(result.afterLine).toBe(3);
+	});
 });

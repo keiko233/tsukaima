@@ -293,4 +293,17 @@ describe("humanize: thinking tag meta-leak", () => {
 		expect(result.text).toBe("直接告诉你结论。");
 		expect(result.stripped).toContain("thinking-block");
 	});
+
+	test("strips hallucinated chat transcript lines while keeping normal bracketed times", () => {
+		const result = sanitizeOutboundMetaLeaks(
+			'第一句\n[18:22] Alpha(10001): synthetic echo\n[18:22] Beta(10002) [reply to Alpha: "hi"]: ok\n[18:22] Gamma [msg:999]: note\n[18:22] you: self\n第二句',
+		);
+		expect(result.modified).toBe(true);
+		expect(result.text).toBe("第一句\n第二句");
+		expect(result.stripped).toContain("chat-transcript-line-leak");
+
+		const normal = sanitizeOutboundMetaLeaks("[09:00] 早餐\n[18:30] 会议(线下): 讨论方案");
+		expect(normal.modified).toBe(false);
+		expect(normal.text).toBe("[09:00] 早餐\n[18:30] 会议(线下): 讨论方案");
+	});
 });
