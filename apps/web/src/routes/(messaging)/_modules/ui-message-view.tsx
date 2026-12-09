@@ -677,6 +677,7 @@ function ProcessRoundBody({
 					<MessageText
 						className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80"
 						markdown={markdown}
+						streaming={roundWorking}
 						text={text}
 					/>
 				</div>
@@ -824,6 +825,17 @@ export interface UiMessageRowProps {
 	onJumpToMessage?: ((messageId: string) => void) | undefined;
 }
 
+function shouldRenderUserMarkdown(meta: TsukaimaMeta | undefined, markdown: boolean): boolean {
+	if (markdown) return true;
+	if (meta === undefined) return false;
+	return (
+		meta.direction === "system" ||
+		meta.kind === "scheduler" ||
+		meta.senderExternalId === "tsukaima-system" ||
+		meta.senderExternalId === "tsukaima-scheduler"
+	);
+}
+
 function UserRow({
 	message,
 	meta,
@@ -912,7 +924,7 @@ function UserRow({
 								/>
 								{texts.length === 0 ? null : (
 									<MessageText
-										markdown={markdown}
+										markdown={shouldRenderUserMarkdown(meta, markdown)}
 										text={texts.map((part) => part.content).join("")}
 									/>
 								)}
@@ -1046,7 +1058,7 @@ function AssistantRow({
 							<SubagentCard content={subagent} key={`subagent-${subagent.id}-${index}`}>
 								{subagent.parts.length > 0 ? (
 									<LiveTurnPartsView
-										markdown={markdown}
+										markdown
 										parts={subagent.parts}
 										working={processWorking && subagent.status === "running"}
 									/>
@@ -1063,6 +1075,7 @@ function AssistantRow({
 									<MessageText
 										className={markdown ? "" : "inline"}
 										markdown={markdown}
+										streaming={working}
 										text={parsed.answerText}
 									/>
 								)}

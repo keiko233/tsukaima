@@ -284,7 +284,12 @@ function OutputBlock({
 		<>
 			<span className="text-[11px] leading-5 text-muted-foreground">{m.run_step_text()}</span>
 			<div className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80">
-				<MessageText className={markdown ? "" : "inline"} markdown={markdown} text={text} />
+				<MessageText
+					className={markdown ? "" : "inline"}
+					markdown={markdown}
+					streaming={working}
+					text={text}
+				/>
 				{working ? (
 					<span
 						aria-hidden="true"

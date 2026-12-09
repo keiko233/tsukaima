@@ -29,6 +29,7 @@
 		"@tanstack/ai-client": "1.5.0",
 		"@tanstack/ai-harness": "0.8.0",
 		"@tanstack/ai-react": "1.4.0",
+		"@tanstack/markdown": "^1.2.1",
 		"@tanstack/react-query": "^5.107.1",
 		"@tanstack/react-router": "^1.170.46",
 		"@tanstack/react-store": "0.11.4",
@@ -45,8 +46,6 @@
 		"motion": "^15.0.0",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
-		"react-markdown": "^10.1.0",
-		"remark-gfm": "^4.0.1",
 		"shiki": "^4.6.0",
 		"tailwind-merge": "^3.7.0"
 	},
