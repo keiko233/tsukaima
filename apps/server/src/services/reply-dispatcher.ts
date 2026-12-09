@@ -1254,7 +1254,7 @@ export class ReplyDispatcher {
 	}
 
 	async handleAnswer(answer: ConversationAnswer): Promise<ReplyDeliveryOutcome | undefined> {
-		return this.handleAnswerOnce(answer, undefined);
+		return this.handleAnswerOnce(answer);
 	}
 
 	/**
@@ -1266,7 +1266,7 @@ export class ReplyDispatcher {
 	 */
 	async handleAnswerOnce(
 		answer: ConversationAnswer,
-		turnSinceMs: number | undefined,
+		turnSinceMs?: number,
 	): Promise<ReplyDeliveryOutcome | undefined> {
 		const key = `${answer.conversationId}\u0000${answer.entryId}`;
 		if (this.#answersInFlight.has(key)) {
