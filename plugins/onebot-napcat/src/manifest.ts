@@ -292,6 +292,7 @@ export const oneBotNapCatManifest: PluginManifest = pluginManifestSchema.parse({
 		"conversation.read",
 		"audit.write",
 		"media.read",
+		"media.write",
 	],
 	secretKeys: ["accessToken"],
 	version: "0.2.0",

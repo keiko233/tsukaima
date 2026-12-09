@@ -10,6 +10,7 @@ import {
 	type ChannelAdapter,
 	type PluginChannelRegistry,
 	type PluginConversationsApi,
+	type PluginMediaApi,
 	type PluginSettingsApi,
 } from "@tsukaima/sdk";
 import { ONEBOT_TRANSPORT_FACTORY_BINDING, oneBotNapCatPlugin } from "./index.ts";
@@ -85,7 +86,10 @@ class Registry implements PluginChannelRegistry {
 
 async function createHarness(
 	initial: Record<string, unknown>,
-	options?: { readonly conversations?: PluginConversationsApi },
+	options?: {
+		readonly conversations?: PluginConversationsApi;
+		readonly media?: PluginMediaApi;
+	},
 ) {
 	const registry = new Registry();
 	const audits: AuditEntry[] = [];
@@ -108,6 +112,7 @@ async function createHarness(
 		audit: { record: async (entry) => void audits.push(entry) },
 		channels: registry,
 		...(options?.conversations === undefined ? {} : { conversations: options.conversations }),
+		...(options?.media === undefined ? {} : { media: options.media }),
 		dependencies: {
 			get: <T>(key: string) =>
 				(key === ONEBOT_TRANSPORT_FACTORY_BINDING ? transportFactory : undefined) as T | undefined,
@@ -440,6 +445,20 @@ describe("OneBot action policy and audit", () => {
 				},
 			});
 
+			const localPathSend = await harness.context.tools.invoke(
+				"onebot-napcat.send",
+				{ parts: [{ sourceUrl: "/tmp/synthetic.png", type: "image" }] },
+				currentGroupContext,
+			);
+			expect(localPathSend.ok).toBe(true);
+			expect(harness.transports[0]?.sent.at(-1)).toEqual({
+				action: "send_group_msg",
+				params: {
+					group_id: "20001",
+					message: [{ data: { text: "[image unavailable]" }, type: "text" }],
+				},
+			});
+
 			const implicitPoke = await harness.context.tools.invoke(
 				"onebot-napcat.poke",
 				{ userId: "10008" },
@@ -479,6 +498,61 @@ describe("OneBot action policy and audit", () => {
 				currentGroupContext,
 			);
 			expect(targetsResult.ok).toBe(true);
+		} finally {
+			await oneBotNapCatPlugin.teardown?.(harness.context);
+		}
+	});
+
+	test("ingests a local media path through the host media bridge before sending it", async () => {
+		const ingestedPaths: string[] = [];
+		const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
+		const media = {
+			findById: async () => undefined,
+			findBySha: async () => undefined,
+			readBytes: async () => bytes,
+			storeFromLocalFile: async (filePath: string) => {
+				ingestedPaths.push(filePath);
+				return {
+					createdAt: "2026-12-09T00:00:00.000Z",
+					durationMs: null,
+					expiresAt: null,
+					height: null,
+					id: "media-local",
+					kind: "image",
+					mimeType: "image/png",
+					sha256: "sha-local",
+					sizeBytes: bytes.byteLength,
+					source: "generated",
+					width: null,
+				};
+			},
+		} as unknown as PluginMediaApi;
+		const harness = await createHarness(base, { media });
+		try {
+			const send = await harness.context.tools.invoke(
+				"onebot-napcat.send",
+				{ parts: [{ sourceUrl: "file:///tmp/synthetic.png", type: "image" }] },
+				{
+					channelId: "onebot",
+					chatKind: "group",
+					conversationId: "conv-group-1",
+					platformConversationId: "20001",
+				},
+			);
+			expect(send.ok).toBe(true);
+			expect(ingestedPaths).toEqual(["/tmp/synthetic.png"]);
+			expect(harness.transports[0]?.sent.at(-1)).toEqual({
+				action: "send_group_msg",
+				params: {
+					group_id: "20001",
+					message: [
+						{
+							data: { file: `base64://${Buffer.from(bytes).toString("base64")}` },
+							type: "image",
+						},
+					],
+				},
+			});
 		} finally {
 			await oneBotNapCatPlugin.teardown?.(harness.context);
 		}
