@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { uniq } from "es-toolkit";
-import { and, asc, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import {
 	messagePartSchema,
 	consumeProactiveMarkers,
@@ -439,6 +439,8 @@ export class ReplyDispatcher {
 	 * and the outbound unique key bounds any post-restart duplicate to one message.
 	 */
 	readonly #emissions = new TurnEmissionTracker();
+	/** `conversationId\0entryId` keys of answers whose delivery is running in this process. */
+	readonly #answersInFlight = new Set<string>();
 	readonly #lastNarrationAtMs = new Map<string, number>();
 	#legacyIntentReported = false;
 	#reconcileTimer: ReturnType<typeof setInterval> | undefined;
@@ -882,6 +884,48 @@ export class ReplyDispatcher {
 		return this.#emissions.capture(durableConversationId);
 	}
 
+	/**
+	 * Text this session already delivered to the chat, read from the durable outbound rows.
+	 * Scope is either one run (a live turn) or everything since an instant (a recovered turn,
+	 * which may have no live run after a restart). Failed sends are not "shown".
+	 */
+	async #durableTurnShown(
+		database: TsukaimaDatabase,
+		sessionId: string,
+		scope: { readonly runId?: string; readonly sinceMs?: number },
+	): Promise<{ readonly texts: string[]; readonly substantive: boolean }> {
+		if (scope.runId === undefined && scope.sinceMs === undefined) {
+			return { substantive: false, texts: [] };
+		}
+		const rows = await database
+			.select({ contentText: messages.contentText })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, sessionId),
+					eq(messages.direction, "outbound"),
+					inArray(messages.deliveryStatus, ["sent", "pending", "uncertain"]),
+					scope.runId === undefined
+						? gte(messages.occurredAt, new Date(scope.sinceMs ?? 0).toISOString())
+						: eq(messages.runId, scope.runId),
+				),
+			)
+			.orderBy(asc(messages.occurredAt));
+		const texts: string[] = [];
+		let substantive = false;
+		for (const row of rows) {
+			const text = row.contentText?.trim() ?? "";
+			// A row without text is a sticker, media, or file: it is shown content, not a repeat.
+			if (text.length === 0) {
+				substantive = true;
+				continue;
+			}
+			texts.push(text);
+			if (text.replace(NARRATION_IGNORABLE, "").length > 0) substantive = true;
+		}
+		return { substantive, texts };
+	}
+
 	#sanitizeOutboundText(
 		text: string,
 		chatKind: string,
@@ -1210,6 +1254,40 @@ export class ReplyDispatcher {
 	}
 
 	async handleAnswer(answer: ConversationAnswer): Promise<ReplyDeliveryOutcome | undefined> {
+		return this.handleAnswerOnce(answer);
+	}
+
+	/**
+	 * Run one answer through delivery at most once per process at a time. The live turn and the
+	 * recovery sweep can both reach the same committed answer; the second caller must not start a
+	 * parallel delivery, because the in-memory turn state it would consult is still being built.
+	 * The owner of the in-flight entry settles the expectation, so a rejected caller just retries
+	 * later.
+	 */
+	async handleAnswerOnce(
+		answer: ConversationAnswer,
+		turnSinceMs?: number,
+	): Promise<ReplyDeliveryOutcome | undefined> {
+		const key = `${answer.conversationId}\u0000${answer.entryId}`;
+		if (this.#answersInFlight.has(key)) {
+			this.#logger.debug("assistant answer already in flight", {
+				conversationId: answer.conversationId,
+				entryId: answer.entryId,
+			});
+			return { deliveryStatus: "skipped", reason: "in_flight" };
+		}
+		this.#answersInFlight.add(key);
+		try {
+			return await this.#deliverAnswer(answer, turnSinceMs);
+		} finally {
+			this.#answersInFlight.delete(key);
+		}
+	}
+
+	async #deliverAnswer(
+		answer: ConversationAnswer,
+		turnSinceMs: number | undefined,
+	): Promise<ReplyDeliveryOutcome | undefined> {
 		// Capture and consume this turn's presentation state synchronously, before the first
 		// await. A newer turn may be admitted and start narrating while this call is reading the
 		// database; clearing the live maps after that await would wipe the newer turn's state.
@@ -1217,8 +1295,8 @@ export class ReplyDispatcher {
 		// the state an active live turn is still recording.
 		const recovered = answer.recovered === true;
 		const emissions = this.#shownText(answer.conversationId);
-		const shownThisTurn = recovered ? undefined : emissions.narrated;
-		const turnToolSends = recovered ? undefined : emissions.sentTexts;
+		let shownThisTurn = recovered ? undefined : emissions.narrated;
+		let turnToolSends = recovered ? undefined : emissions.sentTexts;
 		if (!recovered) {
 			this.#endTurn(answer.conversationId);
 			this.#lastNarrationAtMs.delete(answer.conversationId);
@@ -1252,6 +1330,16 @@ export class ReplyDispatcher {
 			createIfMissing: true,
 		});
 		const seq = (await runs?.allocateSeq(session.sessionId)) ?? 0;
+		// Memory only knows what this process sent. The durable outbound rows also cover a turn
+		// whose narration or tool sends happened before a restart, or whose answer is recovered.
+		const durableShown = await this.#durableTurnShown(database, session.sessionId, {
+			...(recovered || anchor === undefined ? {} : { runId: anchor.runId }),
+			...(recovered && turnSinceMs !== undefined ? { sinceMs: turnSinceMs } : {}),
+		});
+		if (durableShown.texts.length > 0) {
+			shownThisTurn = [...(shownThisTurn ?? []), ...durableShown.texts];
+			turnToolSends = [...(turnToolSends ?? []), ...durableShown.texts];
+		}
 		this.#logger.debug("handling assistant answer", {
 			activityId: answer.activityId,
 			chatKind: session.chatKind,
@@ -1357,7 +1445,8 @@ export class ReplyDispatcher {
 		// The turn already showed substantive outbound content (a narration, a streamed line, or a
 		// sticker/media/file) and the final answer adds nothing. That is a satisfied turn, not a
 		// missing reply: settle the expectation instead of waiting for a follow-up send.
-		const midTurnSubstantive = recovered !== true && emissions.substantiveOutbound;
+		const midTurnSubstantive =
+			(recovered !== true && emissions.substantiveOutbound) || durableShown.substantive;
 		if (midTurnSubstantive && answerText.replace(NARRATION_IGNORABLE, "").length === 0) {
 			this.#logger.debug("assistant answer empty after mid-turn outbound content", {
 				conversationId: answer.conversationId,
@@ -2003,6 +2092,11 @@ export class ReplyDispatcher {
 			});
 			return "skipped";
 		}
+		// The live turn that owns this answer settles the expectation itself. Leave it pending
+		// instead of racing the live delivery; a later sweep sees it settled and stops.
+		if (this.#answersInFlight.has(`${durableConversationId}\u0000${resolution.entryId}`)) {
+			return "skipped";
+		}
 		await this.#expectations.recordAnswer({
 			conversationId: sessionId,
 			durableEntryId: resolution.entryId,
@@ -2126,14 +2220,17 @@ export class ReplyDispatcher {
 			});
 			return "skipped";
 		}
-		const outcome = await this.handleAnswer({
-			conversationId: durableConversationId,
-			entryId: resolution.entryId,
-			recovered: true,
-			submissionRequestId: expectation.submissionRequestId,
-			text,
-			...(resolution.truncated === true ? { truncated: true } : {}),
-		});
+		const outcome = await this.handleAnswerOnce(
+			{
+				conversationId: durableConversationId,
+				entryId: resolution.entryId,
+				recovered: true,
+				submissionRequestId: expectation.submissionRequestId,
+				text,
+				...(resolution.truncated === true ? { truncated: true } : {}),
+			},
+			expectation.createdAtMs,
+		);
 		if (outcome?.deliveryStatus === "sent") {
 			await this.#expectations.settle({
 				conversationId: sessionId,
