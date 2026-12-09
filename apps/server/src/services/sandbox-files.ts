@@ -7,10 +7,10 @@ import { media, messages, type TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
 import type { MediaKind, MediaService } from "./media-service.ts";
 
-export const SANDBOX_INPUT_MAX_FILES = 10;
-export const SANDBOX_INPUT_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
-export const SANDBOX_OUTPUT_MAX_FILES = 5;
-export const SANDBOX_OUTPUT_MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const SANDBOX_INPUT_MAX_FILES = 20;
+export const SANDBOX_INPUT_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+export const SANDBOX_OUTPUT_MAX_FILES = 20;
+export const SANDBOX_OUTPUT_MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export interface SandboxStagedInput {
 	readonly mediaId: string;
@@ -51,6 +51,38 @@ function uniqueName(name: string, used: Set<string>): string {
 		}
 		index += 1;
 	}
+}
+
+const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
+	"application/json": ".json",
+	"application/pdf": ".pdf",
+	"audio/mpeg": ".mp3",
+	"audio/ogg": ".ogg",
+	"audio/wav": ".wav",
+	"image/gif": ".gif",
+	"image/jpeg": ".jpg",
+	"image/jpg": ".jpg",
+	"image/png": ".png",
+	"image/webp": ".webp",
+	"text/csv": ".csv",
+	"text/plain": ".txt",
+	"video/mp4": ".mp4",
+};
+
+function extensionForMimeType(mimeType: string): string {
+	const normalized = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+	return MIME_EXTENSIONS[normalized] ?? "";
+}
+
+/**
+ * Channel attachments often arrive without a file name and are stored under their media id.
+ * Append the extension implied by the stored MIME type so sandbox tools can recognize them.
+ */
+function stagedFileName(rawName: string, mimeType: string): string {
+	const safe = safeFileName(rawName);
+	if (extname(safe).length > 0) return safe;
+	const extension = extensionForMimeType(mimeType);
+	return extension.length === 0 ? safe : `${safe}${extension}`;
 }
 
 function isInside(root: string, candidate: string): boolean {
@@ -150,12 +182,16 @@ export async function stageSandboxInputs(input: {
 	}
 	const rows = await input.database
 		.select({
+			direction: messages.direction,
 			partsJson: messages.partsJson,
 			senderExternalId: messages.senderExternalId,
 		})
 		.from(messages)
 		.where(
-			and(eq(messages.conversationId, input.sourceSessionId), eq(messages.direction, "inbound")),
+			and(
+				eq(messages.conversationId, input.sourceSessionId),
+				inArray(messages.direction, ["inbound", "outbound", "system"]),
+			),
 		)
 		.orderBy(desc(messages.occurredAt), desc(messages.ingestedAt), desc(sql`${messages}.rowid`));
 	const owned = new Map<string, string>();
@@ -173,6 +209,7 @@ export async function stageSandboxInputs(input: {
 		const rowFileIds: string[] = [];
 		const senderMatches =
 			input.senderPlatformId === undefined || row.senderExternalId === input.senderPlatformId;
+		const inbound = row.direction === "inbound";
 		for (const part of parts) {
 			if (
 				typeof part === "object" &&
@@ -193,7 +230,7 @@ export async function stageSandboxInputs(input: {
 						ownedByFileName.set(normalizedSafe, part.mediaId);
 					}
 				}
-				if (part.type === "file" && senderMatches) {
+				if (part.type === "file" && inbound && senderMatches) {
 					rowFileIds.push(part.mediaId);
 				}
 			}
@@ -249,7 +286,7 @@ export async function stageSandboxInputs(input: {
 				if (total + bytes.byteLength > SANDBOX_INPUT_MAX_TOTAL_BYTES) break;
 				const name = await writeExclusiveFile(
 					{ fd: directory.fd, path: inputsDir },
-					safeFileName(owned.get(row.id) ?? row.id),
+					stagedFileName(owned.get(row.id) ?? row.id, stored.mimeType),
 					used,
 					bytes,
 				);

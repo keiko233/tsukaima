@@ -138,7 +138,31 @@ function createGovernedToolHandlers(
 	const timeoutMs = input.timeoutMs ?? WORKSPACE_DEFAULT_TIMEOUT_MS;
 	const allowlist = input.pathAllowlist;
 
+	const isOutsideCwd = (candidatePath: string): boolean => {
+		const relativeToCwd = relative(resolve(input.cwd), resolve(candidatePath));
+		return relativeToCwd.startsWith("..") || isAbsolute(relativeToCwd);
+	};
+
 	const resolveAllowedPath = async (candidatePath: string, forWrite: boolean): Promise<string> => {
+		if (candidatePath.includes("\0")) {
+			throw new Error("Workspace path contains a null byte");
+		}
+		if (
+			input.workspaceKind === "coding" &&
+			!forWrite &&
+			isAbsolute(candidatePath) &&
+			isOutsideCwd(candidatePath)
+		) {
+			const target = resolve(candidatePath);
+			const info = await stat(target).catch(() => undefined);
+			if (info === undefined || !info.isFile()) {
+				throw new Error(`Workspace path is not a file: ${candidatePath}`);
+			}
+			if (info.size > maxFileBytes) {
+				throw new Error(`File exceeds ${maxFileBytes} bytes: ${candidatePath}`);
+			}
+			return target;
+		}
 		const rel = normalizeWorkspaceCandidate(input.cwd, candidatePath);
 		if (
 			forWrite &&
@@ -185,11 +209,11 @@ function createGovernedToolHandlers(
 				throw new Error("Workspace is analysis-only; command execution is disabled");
 			}
 			if (input.workspaceKind === "sandbox") {
-				if (!isSimpleExecutable(cmd.command) || !input.allowedCommands.includes(cmd.command)) {
-					throw new Error(`Command "${cmd.command}" is not allowed in sandbox`);
-				}
 				if (input.sandboxExecutor === undefined) {
 					throw new Error("Sandbox command executor is unavailable");
+				}
+				if (!isSimpleExecutable(cmd.command)) {
+					throw new Error(`Command "${cmd.command}" is not allowed in sandbox`);
 				}
 				const executor = await input.sandboxExecutor();
 				const result = await executor.exec({

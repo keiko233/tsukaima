@@ -16,7 +16,7 @@ export interface WorkspaceCallerAuthorization {
 	readonly sessionId?: string;
 }
 
-export const SANDBOX_MAX_ACTIVE_PER_PARENT = 5;
+export const SANDBOX_MAX_ACTIVE_PER_PARENT = 10;
 
 const IM_DELEGATION_TOOL_NAMES: ReadonlySet<string> = new Set(IM_WORKSPACE_DELEGATION_TOOL_NAMES);
 

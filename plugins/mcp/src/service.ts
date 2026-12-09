@@ -49,7 +49,7 @@ import type {
 	ToolInvocationContext,
 } from "@tsukaima/sdk";
 import { isAdminMcpCaller, mcpCallerIdentity } from "./auth.ts";
-import { McpMediaBridge } from "./media-bridge.ts";
+import { hasMediaInputSchema, McpMediaBridge } from "./media-bridge.ts";
 
 /** One normalized MCP content block; images stay base64 so a model can see them directly. */
 export type McpToolContent =
@@ -1241,12 +1241,17 @@ export class McpManager {
 	#pluginTool(config: McpServerConfig, tool: McpToolInfo): PluginTool {
 		const surface = config.surface === "workspace" ? "coding" : config.surface;
 		const scopeHint = config.scope === "admin" ? ", admin only" : "";
+		const description =
+			tool.description === undefined
+				? `${tool.name} (MCP server ${config.name}${scopeHint})`
+				: `${tool.description}\n(MCP server ${config.name}${scopeHint})`;
+		const mediaHint =
+			this.#mediaBridge !== undefined && hasMediaInputSchema(tool.inputSchema)
+				? "\nPass chat mediaId or tsukaima://media/<mediaId> directly for local image/media inputs (auto-staged; no sandbox needed)."
+				: "";
 		return {
 			name: canonicalToolName(config.id, tool.name),
-			description:
-				tool.description === undefined
-					? `${tool.name} (MCP server ${config.name}${scopeHint})`
-					: `${tool.description}\n(MCP server ${config.name}${scopeHint})`,
+			description: `${description}${mediaHint}`,
 			parameters:
 				tool.inputSchema.type === "object" ? tool.inputSchema : { properties: {}, type: "object" },
 			requiredPermissions: [],

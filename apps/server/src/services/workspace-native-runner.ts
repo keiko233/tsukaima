@@ -97,7 +97,13 @@ export const WORKSPACE_NATIVE_LIVE_RUN_INTERVAL_MS = 120;
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const CHARS_PER_ESTIMATED_TOKEN = 4;
 
-const DEFAULT_PATH_ALLOWLIST = [
+const DEFAULT_PATH_ALLOWLIST = ["."] as const;
+/**
+ * The allowlist copied into every coding task before worktree-wide access was enabled. Resumed
+ * tasks still carry it, so the runner widens exactly this old default and leaves custom narrow
+ * allowlists untouched.
+ */
+const LEGACY_DEFAULT_PATH_ALLOWLIST = [
 	"README.md",
 	"apps",
 	"docs",
@@ -110,6 +116,13 @@ const DEFAULT_PATH_ALLOWLIST = [
 ] as const;
 const DEFAULT_ALLOWED_COMMANDS = ["bun", "git", "rg"] as const;
 
+function codingPathAllowlist(allowlist: readonly string[]): readonly string[] {
+	const isLegacyDefault =
+		allowlist.length === LEGACY_DEFAULT_PATH_ALLOWLIST.length &&
+		LEGACY_DEFAULT_PATH_ALLOWLIST.every((entry) => allowlist.includes(entry));
+	return allowlist.length === 0 || isLegacyDefault ? [...DEFAULT_PATH_ALLOWLIST] : [...allowlist];
+}
+
 export const WORKSPACE_NATIVE_TASK_CONSTRAINTS = {
 	allowedCommands: [...DEFAULT_ALLOWED_COMMANDS],
 	maxOutputBytes: 64 * 1024,
@@ -121,18 +134,28 @@ export const SANDBOX_TASK_CONSTRAINTS = {
 	allowedCommands: [
 		"awk",
 		"base64",
+		"bash",
+		"basename",
 		"bun",
 		"cat",
+		"chmod",
 		"cp",
 		"cut",
 		"date",
 		"diff",
+		"dirname",
 		"echo",
+		"env",
 		"file",
+		"find",
 		"grep",
+		"gunzip",
+		"gzip",
 		"head",
+		"hostname",
 		"iconv",
 		"jq",
+		"ln",
 		"ls",
 		"mkdir",
 		"mv",
@@ -142,26 +165,32 @@ export const SANDBOX_TASK_CONSTRAINTS = {
 		"printf",
 		"pwd",
 		"python3",
+		"realpath",
 		"rg",
 		"rm",
 		"sed",
+		"sh",
 		"sha256sum",
 		"sort",
 		"stat",
 		"tail",
 		"tar",
+		"tee",
 		"touch",
 		"tr",
+		"uname",
 		"uniq",
 		"unzip",
 		"wc",
+		"which",
+		"xargs",
 		"zip",
 	] as const,
-	maxFileBytes: 10 * 1024 * 1024,
-	maxOutputBytes: 64 * 1024,
-	maxWriteBytes: 2 * 1024 * 1024,
+	maxFileBytes: 32 * 1024 * 1024,
+	maxOutputBytes: 256 * 1024,
+	maxWriteBytes: 8 * 1024 * 1024,
 	pathAllowlist: ["."],
-	timeoutMs: 30_000,
+	timeoutMs: 120_000,
 } as const;
 
 /** Resolved TanStack AI adapter with optional context window metadata for context stats. */
@@ -1622,7 +1651,7 @@ export class WorkspaceNativeRunner {
 				pathAllowlist:
 					context.workspaceKind === "sandbox"
 						? [...SANDBOX_TASK_CONSTRAINTS.pathAllowlist]
-						: worktreeTask!.constraints.pathAllowlist,
+						: codingPathAllowlist(worktreeTask!.constraints.pathAllowlist),
 				provider,
 				sandboxExecutor: this.#options.sandboxExecutor,
 				sessionId: context.sessionId,
@@ -1747,7 +1776,7 @@ export class WorkspaceNativeRunner {
 						additionalTools: [...this.#sandboxTools(context), ...callerAdditionalTools],
 						allowedCommands: [...SANDBOX_TASK_CONSTRAINTS.allowedCommands],
 						appendPrompt: [this.#options.sandboxPrompt(context)],
-						bashMode: "governed",
+						bashMode: "sandbox-shell",
 						executor: this.#options.sandboxExecutor,
 						host,
 						maxFileBytes: SANDBOX_TASK_CONSTRAINTS.maxFileBytes,
@@ -1795,6 +1824,7 @@ export class WorkspaceNativeRunner {
 									...callerAdditionalTools,
 								],
 								allowedCommands: worktreeTask.constraints.allowedCommands,
+								allowHostRead: true,
 								appendPrompt: [
 									await this.#options.taskPrompt({
 										baseRef: context.baseRef,
@@ -1810,7 +1840,7 @@ export class WorkspaceNativeRunner {
 									? {}
 									: { maxOutputBytes: worktreeTask.constraints.maxOutputBytes }),
 								nativeTools,
-								pathAllowlist: worktreeTask.constraints.pathAllowlist,
+								pathAllowlist: codingPathAllowlist(worktreeTask.constraints.pathAllowlist),
 								persistence,
 								...(reasoning === undefined ? {} : { reasoning }),
 								repositoryPath: this.#options.repositoryRoot,

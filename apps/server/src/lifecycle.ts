@@ -259,6 +259,12 @@ import {
  * breakage immediately.
  */
 const INBOUND_FAILURE_LOG_INTERVAL_MS = 60_000;
+/**
+ * Submission request prefix for the parent-chat turn that reports a finished workspace or
+ * sandbox. The lifecycle registers the verified caller principal under this key so the
+ * completion turn can act on the workspace without ambient admin escalation.
+ */
+const WORKSPACE_COMPLETION_REQUEST_PREFIX = "workspace-completion:";
 
 /**
  * Duration carried from the channel part or, when the channel omitted it, from the stored media
@@ -430,7 +436,23 @@ export class TsukaimaLifecycle {
 	 */
 	private readonly turnSenders = new Map<
 		string,
-		Map<string, { readonly sender: string | null; readonly scheduled: boolean }>
+		Map<
+			string,
+			{
+				readonly sender: string | null;
+				readonly scheduled: boolean;
+				readonly workspaceCompletionAdmin?: boolean;
+			}
+		>
+	>();
+	/**
+	 * Verified principals for parent-chat completion turns. Sandbox completions bind the owner
+	 * without admin force; coding completions bind only a trusted administrator. Entries are
+	 * removed when the turn settles or the notification fails.
+	 */
+	private readonly workspaceCompletionPrincipals = new Map<
+		string,
+		{ readonly forceAdmin: boolean; readonly senderId: string }
 	>();
 	processedMessageCount = 0;
 	providerRestartRequired = false;
@@ -1050,7 +1072,7 @@ export class TsukaimaLifecycle {
 					"You are the dedicated Tsukaima isolated sandbox agent.",
 					"You work only inside a disposable scratch workspace with no network, no repository, and no host data.",
 					"User attachments staged for this task are under inputs/. Generated deliverables must be written under output/.",
-					"Use one simple allowlisted command per bash call; use write to create scripts, then run them with python3, bun, or node for complex transformations.",
+					"Full bash commands (pipes, redirection, globs, and installed utilities) work inside this isolated offline sandbox; use write for larger scripts.",
 					"Never claim to have sent a file yourself: the parent chat receives output media ids after the run.",
 					`Sandbox session id: ${input.sessionId}`,
 					`Task goal: ${input.goal ?? "(the current user request)"}`,
@@ -1611,7 +1633,8 @@ export class TsukaimaLifecycle {
 				this.conversationPolicy.roleForDurableConversation(conversationId),
 			turnSender: (conversationId) => this.boundTurnSender(conversationId),
 			scheduledAdminPrincipal: async (conversationId) =>
-				await this.boundScheduledAdminPrincipal(conversationId),
+				this.workspaceCompletionAdminPrincipal(conversationId) ??
+				(await this.boundScheduledAdminPrincipal(conversationId)),
 			conversations: this.pluginConversations,
 			followUps: this.followUpIntents,
 			database: () => this.domainDatabase,
@@ -2105,6 +2128,7 @@ export class TsukaimaLifecycle {
 		if (database === undefined) return;
 		const [workspace] = await database
 			.select({
+				ownerUserId: workspaceSessions.ownerUserId,
 				parentSessionId: workspaceSessions.parentSessionId,
 				workspaceKind: workspaceSessions.workspaceKind,
 			})
@@ -2113,8 +2137,20 @@ export class TsukaimaLifecycle {
 			.limit(1);
 		const parentSessionId = workspace?.parentSessionId;
 		if (parentSessionId === null || parentSessionId === undefined) return;
+		const ownerUserId = workspace?.ownerUserId;
+		const verifiedOwnerUserId =
+			typeof ownerUserId === "string" && ownerUserId.trim().length > 0 ? ownerUserId : undefined;
 		const summary = event.assistantText.trim();
 		if ((workspace?.workspaceKind ?? event.workspaceKind) === "sandbox") {
+			const completionRequestId = `${WORKSPACE_COMPLETION_REQUEST_PREFIX}${event.sessionId}:${randomUUID()}`;
+			// Sandbox owners are ordinary chat participants: bind their identity without admin force
+			// so the completion turn can read its own sandbox but cannot reach admin tools.
+			if (verifiedOwnerUserId !== undefined) {
+				this.workspaceCompletionPrincipals.set(completionRequestId, {
+					forceAdmin: false,
+					senderId: verifiedOwnerUserId,
+				});
+			}
 			const outputFiles = await this.workspace.collectSandboxOutputs(event.sessionId);
 			const lines = [
 				"[Sandbox workspace finished]",
@@ -2150,11 +2186,13 @@ export class TsukaimaLifecycle {
 									})),
 								],
 							}),
+					requestId: completionRequestId,
 					sessionId: parentSessionId,
 					source: "session-tool",
 					text: lines.join("\n"),
 				});
 			} catch (error) {
+				this.workspaceCompletionPrincipals.delete(completionRequestId);
 				this.runtimeLog.warn("failed to notify parent session of sandbox completion", {
 					error: error instanceof Error ? error.message : String(error),
 					parentSessionId,
@@ -2162,6 +2200,46 @@ export class TsukaimaLifecycle {
 				});
 			}
 			return;
+		}
+		const completionRequestId = `${WORKSPACE_COMPLETION_REQUEST_PREFIX}${event.sessionId}:${randomUUID()}`;
+		let completionPrincipal:
+			| { readonly forceAdmin: boolean; readonly senderId: string }
+			| undefined;
+		if (verifiedOwnerUserId !== undefined) {
+			completionPrincipal = { forceAdmin: true, senderId: verifiedOwnerUserId };
+		} else {
+			// Workspaces created before `ownerUserId` persistence have no recorded spawner. Only a
+			// private parent chat can be trusted to identify the administrator that spawned it.
+			const [parent] = await database
+				.select({
+					chatKind: chatObjects.kind,
+					chatPlatformConversationId: chatObjects.platformConversationId,
+					conversationKind: conversations.kind,
+					conversationPlatformConversationId: conversations.platformConversationId,
+				})
+				.from(conversations)
+				.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
+				.where(eq(conversations.id, parentSessionId))
+				.limit(1);
+			const parentKind = parent?.chatKind ?? parent?.conversationKind;
+			const parentPlatformConversationId =
+				parent?.chatPlatformConversationId ?? parent?.conversationPlatformConversationId;
+			if (
+				parentKind === "private" &&
+				typeof parentPlatformConversationId === "string" &&
+				parentPlatformConversationId.trim().length > 0
+			) {
+				const adminConfig = await readOneBotAdminConfig(this.pluginSettings);
+				if (adminConfig.adminUsers.includes(parentPlatformConversationId)) {
+					completionPrincipal = {
+						forceAdmin: true,
+						senderId: parentPlatformConversationId,
+					};
+				}
+			}
+		}
+		if (completionPrincipal !== undefined) {
+			this.workspaceCompletionPrincipals.set(completionRequestId, completionPrincipal);
 		}
 		const outputFiles = event.outputFiles ?? [];
 		const lines = [
@@ -2199,11 +2277,13 @@ export class TsukaimaLifecycle {
 								})),
 							],
 						}),
+				requestId: completionRequestId,
 				sessionId: parentSessionId,
 				source: "session-tool",
 				text: lines.join("\n"),
 			});
 		} catch (error) {
+			this.workspaceCompletionPrincipals.delete(completionRequestId);
 			this.runtimeLog.warn("failed to notify parent session of workspace completion", {
 				error: error instanceof Error ? error.message : String(error),
 				parentSessionId,
@@ -3619,10 +3699,18 @@ export class TsukaimaLifecycle {
 	): void {
 		const durableConversationId = turn.conversationId;
 		const scheduled = turn.submissionRequestId.startsWith(SCHEDULE_OCCURRENCE_REQUEST_PREFIX);
+		const completion = turn.submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)
+			? this.workspaceCompletionPrincipals.get(turn.submissionRequestId)
+			: undefined;
 		const sender =
-			scheduled || turn.senderExternalId === undefined || turn.senderExternalId.trim().length === 0
-				? null
-				: turn.senderExternalId;
+			completion !== undefined
+				? completion.senderId
+				: scheduled ||
+					  turn.senderExternalId === undefined ||
+					  turn.senderExternalId.trim().length === 0
+					? null
+					: turn.senderExternalId;
+		const workspaceCompletionAdmin = completion?.forceAdmin;
 		let entries = this.turnSenders.get(durableConversationId);
 		if (entries === undefined) {
 			entries = new Map();
@@ -3637,14 +3725,32 @@ export class TsukaimaLifecycle {
 		if (mixedSteer) {
 			const headRequestId = entries.keys().next().value;
 			for (const [submissionRequestId, binding] of entries) {
-				// Follow-ups already queued for later have their own scheduled context.
-				if (binding.scheduled && submissionRequestId !== headRequestId) continue;
-				entries.set(submissionRequestId, { sender: null, scheduled: false });
+				// Follow-ups already queued for later have their own scheduled or completion context.
+				if (
+					(binding.scheduled ||
+						submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)) &&
+					submissionRequestId !== headRequestId
+				) {
+					continue;
+				}
+				entries.set(submissionRequestId, {
+					sender: null,
+					scheduled: false,
+					workspaceCompletionAdmin: false,
+				});
 			}
-			entries.set(turn.submissionRequestId, { sender: null, scheduled: false });
+			entries.set(turn.submissionRequestId, {
+				sender: null,
+				scheduled: false,
+				workspaceCompletionAdmin: false,
+			});
 			return;
 		}
-		entries.set(turn.submissionRequestId, { sender, scheduled });
+		entries.set(turn.submissionRequestId, {
+			sender,
+			scheduled,
+			...(workspaceCompletionAdmin === undefined ? {} : { workspaceCompletionAdmin }),
+		});
 	}
 
 	/** Sender bound to the oldest active turn; `undefined` means no turn is currently bound. */
@@ -3732,20 +3838,41 @@ export class TsukaimaLifecycle {
 	}
 
 	/**
+	 * Admin principal for a parent-chat turn that reports a finished workspace. Only a coding
+	 * completion that the lifecycle verified as administrator-owned binds admin; sandbox
+	 * completions bind their owner without admin force.
+	 */
+	private workspaceCompletionAdminPrincipal(conversationId: string): SchedulePrincipal | undefined {
+		const head = this.turnSenders.get(conversationId)?.entries().next().value;
+		if (head === undefined) return undefined;
+		const [requestId, bound] = head;
+		if (
+			bound.workspaceCompletionAdmin !== true ||
+			bound.sender === null ||
+			!requestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)
+		) {
+			return undefined;
+		}
+		return { admin: true, id: bound.sender, kind: "im" };
+	}
+
+	/**
 	 * Resolve the caller for every runtime admin gate. Scheduled turns inherit only the creator
 	 * snapshot persisted on their schedule; an absent snapshot keeps the old downgraded behavior.
 	 */
 	private async resolveToolCallerContext(
 		durableConversationId: string,
 	): Promise<Awaited<ReturnType<typeof resolveImCallerContext>>> {
-		const scheduledPrincipal = await this.scheduleAdminPrincipal(durableConversationId);
+		const adminPrincipal =
+			this.workspaceCompletionAdminPrincipal(durableConversationId) ??
+			(await this.scheduleAdminPrincipal(durableConversationId));
 		return await resolveImCallerContext({
 			conversationId: durableConversationId,
 			database: this.domainDatabase,
 			overrides:
-				scheduledPrincipal === undefined
+				adminPrincipal === undefined
 					? { turnBoundSender: this.boundTurnSender(durableConversationId) }
-					: { isAdmin: true, turnBoundSender: scheduledPrincipal.id },
+					: { isAdmin: true, turnBoundSender: adminPrincipal.id },
 			settings: this.pluginSettings,
 		});
 	}
@@ -3761,6 +3888,7 @@ export class TsukaimaLifecycle {
 		submissionRequestId: string,
 		preserveReplyState = false,
 	): void {
+		this.workspaceCompletionPrincipals.delete(submissionRequestId);
 		const entries = this.turnSenders.get(durableConversationId);
 		if (entries === undefined) return;
 		entries.delete(submissionRequestId);
@@ -3999,6 +4127,7 @@ export class TsukaimaLifecycle {
 			}
 		}
 		this.stopListeners.clear();
+		this.workspaceCompletionPrincipals.clear();
 		this.pluginTasks.stop();
 		this.schedules.stop();
 		this.replyDispatcher.stopPendingReconciliation();

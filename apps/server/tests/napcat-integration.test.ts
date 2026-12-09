@@ -421,7 +421,9 @@ describe("fake NapCat integration", () => {
 			});
 			expect(userContent).toEqual([
 				{
-					text: expect.stringMatching(/^\[\d{2}:\d{2}\] Test Nickname: look$/),
+					text: expect.stringMatching(
+						/^\[\d{2}:\d{2}\] Test Nickname: look \[image mediaId=[^\]]+\]$/,
+					),
 					type: "text",
 				},
 				{

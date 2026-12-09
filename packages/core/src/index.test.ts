@@ -427,7 +427,12 @@ describe("TanStackConversationHost", () => {
 	test("passes resolved image blocks to vision models and withholds them from text-only models", async () => {
 		const visionContent = await runImageTurnWithVision(true);
 		expect(visionContent).toEqual([
-			{ text: expect.stringMatching(/^\[\d{2}:\d{2}\] Tester: look at this$/), type: "text" },
+			{
+				text: expect.stringMatching(
+					/^\[\d{2}:\d{2}\] Tester: look at this \[image mediaId=media-1\]$/,
+				),
+				type: "text",
+			},
 			{ data: "AQID", mimeType: "image/png", type: "image" },
 		]);
 
@@ -446,7 +451,12 @@ describe("TanStackConversationHost", () => {
 			hostModelId: "text-model",
 		});
 		expect(content).toEqual([
-			{ text: expect.stringMatching(/^\[\d{2}:\d{2}\] Tester: look at this$/), type: "text" },
+			{
+				text: expect.stringMatching(
+					/^\[\d{2}:\d{2}\] Tester: look at this \[image mediaId=media-1\]$/,
+				),
+				type: "text",
+			},
 			{ data: "AQID", mimeType: "image/png", type: "image" },
 		]);
 	});
@@ -465,6 +475,31 @@ describe("TanStackConversationHost", () => {
 		});
 		expect(content).toEqual([
 			{ text: expect.stringMatching(/^\[\d{2}:\d{2}\] Tester: react to this$/), type: "text" },
+			{ data: "AQID", mimeType: "image/webp", type: "image" },
+		]);
+	});
+
+	test("keeps mediaId beside inline images while native face stickers without mediaId stay unchanged", async () => {
+		const content = await runImageTurnWithVision(true, {
+			messages: [
+				{
+					id: "mixed-media-turn",
+					parts: [
+						{ text: "inspect these", type: "text" },
+						{ mediaId: "media-1", mimeType: "image/png", type: "image" },
+						{ channelRef: "face:1", type: "sticker" },
+					],
+				},
+			],
+		});
+		expect(content).toEqual([
+			{
+				text: expect.stringMatching(
+					/^\[\d{2}:\d{2}\] Tester: inspect these \[image mediaId=media-1\]$/,
+				),
+				type: "text",
+			},
+			{ data: "AQID", mimeType: "image/png", type: "image" },
 			{ data: "AQID", mimeType: "image/webp", type: "image" },
 		]);
 	});
@@ -491,9 +526,19 @@ describe("TanStackConversationHost", () => {
 			],
 		});
 		expect(content).toEqual([
-			{ text: expect.stringMatching(/^\[\d{2}:\d{2}\] Alpha: first caption$/), type: "text" },
+			{
+				text: expect.stringMatching(
+					/^\[\d{2}:\d{2}\] Alpha: first caption \[image mediaId=media-1\]$/,
+				),
+				type: "text",
+			},
 			{ data: "AQID", mimeType: "image/png", type: "image" },
-			{ text: expect.stringMatching(/^\[\d{2}:\d{2}\] Beta: second caption$/), type: "text" },
+			{
+				text: expect.stringMatching(
+					/^\[\d{2}:\d{2}\] Beta: second caption \[image mediaId=media-2\]$/,
+				),
+				type: "text",
+			},
 			{ data: "AQID", mimeType: "image/png", type: "image" },
 		]);
 	});
