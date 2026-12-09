@@ -11,7 +11,8 @@
 		"channel.raw",
 		"conversation.read",
 		"audit.write",
-		"media.read"
+		"media.read",
+		"media.write"
 	],
 	"hooks": [
 		{

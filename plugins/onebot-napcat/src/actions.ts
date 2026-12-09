@@ -386,10 +386,15 @@ const normalizeCandidatePart = (raw: unknown): unknown => {
 	}
 	delete record.url;
 	if (typeof record.sourceUrl === "string" && !/^https?:\/\//iu.test(record.sourceUrl)) {
-		if (record.channelRef === undefined) {
-			record.channelRef = record.sourceUrl;
+		// Local filesystem paths stay on `sourceUrl` so the channel can turn them into inline
+		// bytes through the host media bridge. NapCat cannot read a path owned by this process.
+		const localPath = record.sourceUrl.startsWith("/") || record.sourceUrl.startsWith("file://");
+		if (!localPath) {
+			if (record.channelRef === undefined) {
+				record.channelRef = record.sourceUrl;
+			}
+			delete record.sourceUrl;
 		}
-		delete record.sourceUrl;
 	}
 	if (record.fileName === undefined && rawName !== undefined && rawName.length > 0) {
 		record.fileName = rawName;

@@ -210,4 +210,36 @@ describe("OneBot outbound serialization", () => {
 			},
 		});
 	});
+
+	test("resolves local filesystem source paths instead of sending them to NapCat verbatim", async () => {
+		const transport = new FakeTransport();
+		const factory: OneBotTransportFactory = () => transport;
+		const channel = new OneBotChannel(
+			{
+				...config,
+				resolveMedia: async (part) =>
+					"sourceUrl" in part && part.sourceUrl === "/tmp/synthetic.png"
+						? "base64://c3ludGhldGlj"
+						: undefined,
+			},
+			factory,
+		);
+		await channel.start();
+		await channel.sendPrivate("10001", [
+			{ sourceUrl: "/tmp/synthetic.png", type: "image" },
+			{ sourceUrl: "file:///tmp/missing.png", type: "image" },
+			{ sourceUrl: "https://cdn.test/remote.png", type: "image" },
+		]);
+		expect(transport.sent.at(-1)).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [
+					{ data: { file: "base64://c3ludGhldGlj" }, type: "image" },
+					{ data: { text: "[image unavailable]" }, type: "text" },
+					{ data: { file: "https://cdn.test/remote.png" }, type: "image" },
+				],
+				user_id: "10001",
+			},
+		});
+	});
 });

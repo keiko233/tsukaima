@@ -1,4 +1,5 @@
-import type { TsukaimaPlugin, PluginContext, ToolResult } from "@tsukaima/sdk";
+import { fileURLToPath } from "node:url";
+import type { PluginContext, PluginMediaRecord, ToolResult, TsukaimaPlugin } from "@tsukaima/sdk";
 import {
 	ONEBOT_ACTION_METHODS,
 	ONEBOT_ACTION_PERMISSIONS,
@@ -54,6 +55,17 @@ export const ONEBOT_AUDIO_TRANSCRIBE_BINDING = "onebot.audioTranscribe";
 export const ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING = "onebot.videoFrameExtractor";
 export const ONEBOT_MENTION_NAME_BINDING = "onebot.mentionName";
 export const ONEBOT_INBOUND_MEDIA_BINDING = "onebot.inboundMedia";
+
+/** NapCat runs in its own container, so a local path must be read before it enters a payload. */
+function localFilePathFromReference(value: string): string | undefined {
+	if (value.startsWith("/")) return value;
+	if (!value.startsWith("file://")) return undefined;
+	try {
+		return fileURLToPath(value);
+	} catch {
+		return undefined;
+	}
+}
 
 interface OneBotRuntime {
 	adapter?: OneBotChannelAdapter | undefined;
@@ -163,7 +175,8 @@ const MESSAGE_PART_SCHEMA = {
 		},
 		sha256: { type: "string" },
 		sourceUrl: {
-			description: "HTTP(S) URL for image/audio/video/file parts (alias: url).",
+			description:
+				"HTTP(S) URL for image/audio/video/file parts, or a host-allowlisted local file path that is ingested and sent inline (alias: url).",
 			type: "string",
 		},
 		text: { type: "string" },
@@ -604,16 +617,46 @@ function configWithHooks(context: PluginContext, config: OneBotConfig): OneBotCo
 					resolveMedia: async (part) => {
 						if (part.type === "text" || part.type === "channel-native") return undefined;
 						const startedAtMs = Date.now();
-						const stored =
+						const direct =
 							part.mediaId === undefined
 								? part.sha256 === undefined
 									? undefined
 									: await media.findBySha(part.sha256)
 								: await media.findById(part.mediaId);
+						const ingestLocal = async (): Promise<PluginMediaRecord | undefined> => {
+							const filePath =
+								part.sourceUrl === undefined
+									? undefined
+									: localFilePathFromReference(part.sourceUrl);
+							if (filePath === undefined || media.storeFromLocalFile === undefined) {
+								return undefined;
+							}
+							try {
+								const ingested = await media.storeFromLocalFile(filePath, {
+									kind: part.type,
+									source: "generated",
+								});
+								context.logger.trace("OneBot outbound local media ingested", {
+									durationMs: Date.now() - startedAtMs,
+									mediaId: ingested.id,
+									partType: part.type,
+								});
+								return ingested;
+							} catch (error) {
+								context.logger.warn("OneBot outbound local media ingest failed", {
+									durationMs: Date.now() - startedAtMs,
+									errorClass: error instanceof Error ? error.name : typeof error,
+									partType: part.type,
+								});
+								return undefined;
+							}
+						};
+						const stored = direct ?? (await ingestLocal());
 						if (stored === undefined) {
 							// A local part with no stored bytes degrades to text; record which lookup missed.
 							context.logger.trace("OneBot outbound media lookup missed", {
 								durationMs: Date.now() - startedAtMs,
+								hasLocalSource: part.sourceUrl !== undefined,
 								hasMediaId: part.mediaId !== undefined,
 								hasSha256: part.sha256 !== undefined,
 								partType: part.type,

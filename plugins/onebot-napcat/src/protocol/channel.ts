@@ -92,6 +92,14 @@ const mediaFile = (part: MessagePart): string | undefined => {
 	return part.channelRef ?? part.sourceUrl ?? part.sha256 ?? part.mediaId;
 };
 
+/**
+ * A local filesystem reference is only valid inside the process that owns the path. NapCat runs
+ * as its own container, so such parts must be read through the host media bridge and re-sent as
+ * inline `base64://` bytes instead of being copied into the outbound payload verbatim.
+ */
+const isLocalMediaReference = (value: string): boolean =>
+	value.startsWith("/") || value.startsWith("file://");
+
 const recordOf = (value: unknown): Record<string, unknown> | undefined =>
 	isPlainObject(value) ? value : undefined;
 
@@ -886,15 +894,15 @@ export class OneBotChannel {
 			options?.replyToPlatformMessageId === undefined
 				? segments
 				: [{ data: { id: options.replyToPlatformMessageId }, type: "reply" }, ...segments];
-		const needsResolution =
-			this.config.resolveMedia !== undefined &&
-			parts.some(
-				(part) =>
-					part.type !== "text" &&
-					part.type !== "channel-native" &&
-					part.channelRef === undefined &&
-					part.sourceUrl === undefined,
-			);
+		const needsResolution = parts.some(
+			(part) =>
+				part.type !== "text" &&
+				part.type !== "channel-native" &&
+				part.channelRef === undefined &&
+				(part.sourceUrl === undefined
+					? this.config.resolveMedia !== undefined
+					: isLocalMediaReference(part.sourceUrl)),
+		);
 		const segmentOptions: OneBotSegmentOptions = { nativeSticker: this.config.nativeSticker };
 		if (!needsResolution) return withReply(toSegments(parts, segmentOptions));
 		return Promise.all(parts.map((part) => this.resolveOutboundPart(part))).then((resolved) =>
@@ -909,7 +917,8 @@ export class OneBotChannel {
 	 */
 	private async resolveOutboundPart(part: MessagePart): Promise<MessagePart> {
 		if (part.type === "text" || part.type === "channel-native") return part;
-		if (part.channelRef !== undefined || part.sourceUrl !== undefined) return part;
+		if (part.channelRef !== undefined) return part;
+		if (part.sourceUrl !== undefined && !isLocalMediaReference(part.sourceUrl)) return part;
 		if (this.config.resolveMedia !== undefined) {
 			try {
 				const file = await this.config.resolveMedia(part);
@@ -918,7 +927,8 @@ export class OneBotChannel {
 						partType: part.type,
 						resolved: true,
 					});
-					return { ...part, channelRef: file };
+					const { sourceUrl: _sourceUrl, ...rest } = part;
+					return { ...rest, channelRef: file };
 				}
 				this.logger.debug("OneBot outbound media unresolved", { partType: part.type });
 			} catch (error) {
