@@ -1,161 +1,45 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { Activity, ChevronDown, Loader2 } from "lucide-react";
+import { Activity, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import type { LiveRunState, RunSegmentSummary } from "@tsukaima/contracts";
-import { orpc } from "@/lib/api";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
-import { MessageText } from "./message-text";
 import {
 	RunRoundsView,
 	runSegmentStatusLabel,
 	runSegmentTriggerLabel,
-	toStepRows,
+	TurnActivity,
 } from "./run-step-items";
+import { statusTone, statusToneClass } from "./run-status";
 
 /**
  * Expandable record of how one assistant answer was produced.
  *
- * The live `pi.live` document is cleared the moment a run settles, so the streaming activity view
- * disappears with it. A persisted segment carries the same rounds on its assistant row, so the
- * answer can show its reasoning and tools without another request. Segments from an older server
- * or a page that did not include the rounds still fall back to `sessions.runSteps`.
- *
- * Rendered as its own rows rather than through the shared `AgentActivity`: that component lays
- * rows out left-aligned inside a full-width block, and this transcript is right-aligned.
+ * The persisted segment carries the rounds, so the answer can show its reasoning and tools
+ * without another request. There is deliberately no `sessions.runSteps` fallback: a second query
+ * with `enabled: false` left the disclosure stuck on a "loading" label even after the data was
+ * already on the page.
  */
 export function RunSteps({
-	answerText,
-	entryId,
 	markdown = false,
-	runId,
 	segment,
-	sessionId,
 }: {
-	answerText?: string;
-	entryId?: string;
 	markdown?: boolean;
-	runId?: string;
 	/** Segment already attached to this answer, with its rounds when the page carried them. */
 	segment?: RunSegmentSummary;
-	sessionId: string;
 }) {
-	const [open, setOpen] = useState(false);
-	const preloadedRounds = segment?.rounds ?? [];
-	const interrupted =
-		segment?.status === "interrupted" || segment?.status === "failed";
-	const hasKnownActivity = preloadedRounds.length > 0 || interrupted;
-	const input =
-		segment !== undefined
-			? { runSegmentId: segment.id, sessionId }
-			: runId !== undefined
-				? { runId, sessionId }
-				: entryId !== undefined
-					? { entryId, sessionId }
-					: undefined;
-	const query = useQuery({
-		...orpc.admin.sessions.runSteps.queryOptions({ input: input ?? { sessionId } }),
-		enabled: open && input !== undefined && preloadedRounds.length === 0,
-	});
-
-	const rounds = preloadedRounds.length > 0 ? preloadedRounds : (query.data?.rounds ?? []);
-	const rows = toStepRows(query.data?.steps ?? [], answerText);
-	const durationMs = segment?.durationMs ?? undefined;
-	const durationSeconds =
-		durationMs === undefined
-			? query.data?.durationSeconds
-			: Math.round((durationMs / 1_000) * 10) / 10;
-
-	// Never render a disclosure that can only open onto an empty list: narration, stream lines,
-	// and legacy rows with no segment simply have no process to show.
-	if (!hasKnownActivity) return null;
-
+	if (segment === undefined || segment.rounds.length === 0) return null;
 	return (
-		<div className="mb-1.5 flex w-full flex-col items-start">
-			<button
-				type="button"
-				onClick={() => setOpen((value) => !value)}
-				aria-expanded={open}
-				className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-			>
-				{query.isPending && open ? (
-					<>
-						<Loader2 className="size-3 animate-spin" />
-						{m.run_steps_loading()}
-					</>
-				) : (
-					<>
-						<span>{open ? m.run_steps_summary() : m.run_steps_show()}</span>
-						{durationSeconds === undefined ? null : (
-							<span className="tabular-nums text-muted-foreground/60">{durationSeconds}s</span>
-						)}
-						<ChevronDown
-							aria-hidden="true"
-							className={cn("size-3 transition-transform", open && "rotate-180")}
-						/>
-					</>
-				)}
-			</button>
-			{open && rounds.length > 0 ? (
-				<RunRoundsView className="mt-1.5 max-w-[46rem]" markdown={markdown} rounds={rounds} />
-			) : null}
-			{open && rounds.length === 0 && rows.length > 0 ? (
-				<ul className="mt-1.5 flex w-full max-w-[46rem] flex-col items-start gap-1.5">
-					{rows.map((row) => (
-						<li key={row.id} className="flex w-full min-w-0 flex-col items-start gap-0.5">
-							{row.node ?? (
-								<>
-									{row.label === null ? null : (
-										<span
-											className={cn(
-												"inline-flex min-w-0 max-w-full items-center gap-1.5 text-[11px] leading-5",
-												row.isError ? "text-destructive" : "text-muted-foreground",
-											)}
-										>
-											{row.label}
-										</span>
-									)}
-									{row.body === undefined ? null : (
-										<MessageText
-											className={cn(
-												"max-w-full text-left text-[11px] leading-5",
-												row.isError ? "text-destructive" : "text-muted-foreground/80",
-											)}
-											markdown={markdown && row.markdown === true}
-											text={row.body}
-										/>
-									)}
-								</>
-							)}
-						</li>
-					))}
-				</ul>
-			) : null}
-			{open && rounds.length === 0 && rows.length === 0 && query.isFetched ? (
-				<p className="mt-1 text-left text-[11px] text-muted-foreground">{m.run_steps_empty()}</p>
-			) : null}
-		</div>
+		<TurnActivity
+			className="mb-1.5 max-w-[46rem]"
+			elapsedSeconds={
+				segment.durationMs === null ? undefined : Math.round((segment.durationMs / 1_000) * 10) / 10
+			}
+			markdown={markdown}
+			rounds={segment.rounds}
+		/>
 	);
-}
-
-
-function segmentStatusClass(status: RunSegmentSummary["status"]): string {
-	switch (status) {
-		case "running":
-			return "bg-primary/10 text-primary";
-		case "steered":
-			return "bg-amber-500/10 text-amber-600 dark:text-amber-400";
-		case "completed":
-			return "bg-muted text-muted-foreground";
-		case "interrupted":
-			return "bg-warning/15 text-warning";
-		case "failed":
-			return "bg-destructive/10 text-destructive";
-		case "suppressed":
-			return "bg-muted text-muted-foreground";
-	}
 }
 
 /**
@@ -208,6 +92,7 @@ export function RunSegmentCard({
 	const durationSeconds =
 		elapsed ??
 		(segment.durationMs === null ? undefined : Math.round((segment.durationMs / 1_000) * 10) / 10);
+	const tone = statusTone({ failure, status, working });
 	return (
 		<div className="flex w-full max-w-[46rem] flex-col items-start gap-1 rounded-lg border border-dashed border-border/70 bg-muted/20 px-2.5 py-1.5">
 			<div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px] leading-5 text-muted-foreground">
@@ -216,12 +101,7 @@ export function RunSegmentCard({
 				<span className="rounded bg-background/70 px-1.5 text-[10px] text-muted-foreground">
 					{runSegmentTriggerLabel(segment.triggerKind)}
 				</span>
-				<span
-					className={cn(
-						"rounded px-1.5 text-[10px] font-medium",
-						segmentStatusClass(status),
-					)}
-				>
+				<span className={cn("rounded px-1.5 text-[10px] font-medium", statusToneClass(tone))}>
 					{runSegmentStatusLabel(status)}
 				</span>
 				{durationSeconds === undefined ? null : (
@@ -248,6 +128,7 @@ export function RunSegmentCard({
 			{open && (rounds.length > 0 || activeRound !== undefined) ? (
 				<RunRoundsView
 					activeRound={activeRound}
+					expandThinking={working || status === "interrupted" || status === "failed"}
 					markdown={markdown}
 					rounds={rounds}
 				/>

@@ -655,6 +655,7 @@ export type LiveRunSnapshot = {
 	readonly tools: readonly {
 		readonly argumentsText: string | undefined;
 		readonly callId: string;
+		readonly isError?: boolean;
 		readonly output: string | undefined;
 		readonly status: "pending" | "running" | "done";
 		readonly toolName: string;
@@ -909,6 +910,22 @@ function generationStartedAtOf(message: unknown): number | undefined {
 		: undefined;
 }
 
+/**
+ * Text of a live tool slot's output. The durable slot normally stores a string, but a provider
+ * or a resumed document can carry a structured value; convert it instead of dropping it, so a
+ * finished tool never renders as if it produced nothing.
+ */
+function slotOutputText(output: unknown): string | undefined {
+	if (output === undefined || output === null) return undefined;
+	if (typeof output === "string") return output;
+	try {
+		const text = JSON.stringify(output);
+		return text === undefined ? String(output) : text;
+	} catch {
+		return String(output);
+	}
+}
+
 /** Flatten durable live state into the snapshot the WebUI renders. */
 function toLiveRunSnapshot(
 	conversationId: string,
@@ -922,13 +939,17 @@ function toLiveRunSnapshot(
 	for (const tool of draftTools) {
 		if (tool.argumentsText !== undefined) argumentByCall.set(tool.callId, tool.argumentsText);
 	}
-	const tools = (live.tools ?? []).map((slot) => ({
-		argumentsText: argumentByCall.get(slot.callId),
-		callId: slot.callId,
-		output: typeof slot.output === "string" ? slot.output : undefined,
-		status: slot.status,
-		toolName: slot.name,
-	}));
+	const tools = (live.tools ?? []).map((slot) => {
+		const isError = (slot as { readonly isError?: unknown }).isError;
+		return {
+			argumentsText: argumentByCall.get(slot.callId),
+			callId: slot.callId,
+			...(isError === true ? { isError: true } : {}),
+			output: slotOutputText(slot.output),
+			status: slot.status,
+			toolName: slot.name,
+		};
+	});
 	const retry = live.generation?.retry;
 	const runId = live.run?.first === undefined ? undefined : String(live.run.first);
 	return {

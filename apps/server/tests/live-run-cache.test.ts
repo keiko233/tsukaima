@@ -248,6 +248,77 @@ describe("LiveRunCache", () => {
 		expect(state?.partialThinking).toBe("second thought");
 	});
 
+	// A tool round that finished between polls left no `tools` observation. Its draft call must
+	// still close as done in the structured round instead of hanging pending forever.
+	test("closes a fast tool round missed by polling as done", async () => {
+		const { live } = setup();
+		const model = { modelId: "model-1", providerId: "provider-1" };
+		await live.record(
+			"session-1",
+			snapshot({
+				attempt: 1,
+				draftTools: [{ argumentsText: '{"query":"x"}', callId: "call-1", toolName: "web_search" }],
+				generationStartedAtMs: 1_100,
+				model,
+				partialThinking: "searching",
+			}),
+		);
+		await live.record(
+			"session-1",
+			snapshot({
+				attempt: 1,
+				generationStartedAtMs: 2_000,
+				model,
+				partialThinking: "searching",
+				turns: 1,
+			}),
+		);
+
+		const state = await live.snapshot("session-1");
+		expect(state?.rounds).toMatchObject([
+			{
+				roundIndex: 0,
+				toolCalls: [{ callId: "call-1", status: "done", toolName: "web_search" }],
+			},
+		]);
+	});
+
+	test("carries a live tool error into tools and the finalized steps", async () => {
+		const { live } = setup();
+		const model = { modelId: "model-1", providerId: "provider-1" };
+		await live.record("session-1", snapshot({ attempt: 1, generationStartedAtMs: 1_100, model }));
+		await live.record(
+			"session-1",
+			snapshot({
+				attempt: 1,
+				generationStartedAtMs: 1_100,
+				model,
+				tools: [
+					{
+						argumentsText: '{"cmd":"fixture"}',
+						callId: "call-1",
+						isError: true,
+						output: "command failed",
+						status: "done",
+						toolName: "run_command",
+					},
+				],
+			}),
+		);
+		const state = await live.snapshot("session-1");
+		expect(state?.tools).toMatchObject([{ isError: true, output: "command failed" }]);
+		// The tool round is still open, so it is not in the closed-round list yet. Settling the
+		// run commits it with the error flag intact.
+		await live.record("session-1", snapshot({ settled: true, turns: 1 }));
+		const closed = await live.snapshot("session-1");
+		expect(closed?.rounds).toMatchObject([
+			{ toolCalls: [{ callId: "call-1", isError: true, output: "command failed" }] },
+		]);
+		const final = await live.finalizeAnswer("session-1", "entry-1");
+		const toolSteps = final?.steps.filter((step) => step.kind === "tool") ?? [];
+		expect(toolSteps).toMatchObject([{ isError: true, output: "command failed" }]);
+	});
+
 	test("continues one timeline when a newer watcher observes the same run", async () => {
 		const { live } = setup();
 		const model = { modelId: "model-1", providerId: "provider-1" };

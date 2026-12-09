@@ -1,6 +1,7 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useChat } from "@tanstack/ai-react";
 import { ChevronLeft, Circle, MessageCircle, PanelRight, Square } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
@@ -9,12 +10,12 @@ import {
 	ResizableHandle,
 	ResizablePanel,
 } from "@tsukaima/ui/components/editorial/resizable";
-import { orpc, type DeliveryStatus } from "@/lib/api";
-import { messageListOptions, upsertMessagesInCache } from "@/lib/message-cache";
-import { mergeMessagePageRunSegments } from "@/lib/message-pages";
+import { client, orpc, type DeliveryStatus } from "@/lib/api";
+import { upsertMessagesInCache } from "@/lib/message-cache";
 import { errorMessage, useToast } from "@/lib/toast";
-import { useLiveRun } from "@/lib/live-run-store";
 import { useLiveBaseline } from "@/lib/live-baseline-store";
+import { createTsukaimaConnection } from "@/lib/tanstack-ai/tsukaima-connection";
+import { publishSessionStreamEvent } from "@/lib/tanstack-ai/session-stream-bus";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
@@ -98,17 +99,25 @@ export function ChatPage({
 			tab === "todos" || tab === "sessions" || tab === "data" || tab === "git" ? "context" : tab,
 		);
 	};
-	const liveRun = useLiveRun(sessionId);
 	const liveBaseline = useLiveBaseline(sessionId);
+	const connection = useMemo(() => createTsukaimaConnection(sessionId), [sessionId]);
+	const chat = useChat({
+		connection,
+		history: { pageSize: 40 },
+		live: true,
+		persistence: true,
+		threadId: sessionId,
+	});
+	const active = chat.isLoading || chat.sessionGenerating;
 	// The live run's elapsed label is a wall clock, not the render time of a message. Tick it only
 	// while a run is active so an idle transcript never re-renders.
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
-		if (liveRun === undefined) return;
+		if (!active) return;
 		setNow(Date.now());
 		const timer = setInterval(() => setNow(Date.now()), 1_000);
 		return () => clearInterval(timer);
-	}, [liveRun === undefined]);
+	}, [active]);
 	useEffect(() => {
 		try {
 			localStorage.setItem(CONTEXT_PANEL_KEY, desktopContextOpen ? "open" : "closed");
@@ -142,70 +151,119 @@ export function ChatPage({
 		enabled: surface === "workspace",
 		refetchInterval: surface === "workspace" ? 5_000 : false,
 	});
-	const messages = useInfiniteQuery(messageListOptions(sessionId));
-	const transcript = useMemo(() => {
-		if (messages.data === undefined) return { messages: [], runSegments: [] };
-		const pages = messages.data.pages.toReversed();
-		return {
-			messages: pages.flatMap((page) => page.messages),
-			runSegments: mergeMessagePageRunSegments(messages.data.pages),
-		};
-	}, [messages.data]);
 	const diagnostics = useQuery(orpc.admin.diagnostics.status.queryOptions());
-	const abort = useMutation(
-		orpc.admin.sessions.abort.mutationOptions({
-			onError: (error) =>
-				toast.error(m.command_abort_failed(), { description: errorMessage(error) }),
-			onSuccess: async ({ cancelledPendingOutput }) => {
-				toast.success(
-					cancelledPendingOutput ? m.command_abort_done_cancelled() : m.command_abort_done(),
+	const [loadingOlder, setLoadingOlder] = useState(false);
+
+	const afterSent = async (message: Awaited<ReturnType<typeof client.admin.sessions.send>>) => {
+		const notice = deliveryNotice(message.deliveryStatus);
+		if (message.deliveryStatus === "failed") toast.error(notice);
+		else if (
+			message.deliveryStatus === "accepted" ||
+			message.deliveryStatus === "sent" ||
+			message.deliveryStatus === "received"
+		) {
+			toast.success(notice);
+		} else {
+			toast.info(notice);
+		}
+		upsertMessagesInCache(queryClient, sessionId, [message]);
+		await Promise.all([
+			queryClient.invalidateQueries({
+				queryKey: orpc.admin.sessions.contextStats.key({ input: { sessionId } }),
+			}),
+			queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
+			...(surface === "workspace"
+				? [
+						queryClient.invalidateQueries({
+							queryKey: orpc.admin.workspace.key(),
+						}),
+					]
+				: []),
+		]);
+	};
+
+	const handleSend = async (input: {
+		mode: "steer" | "follow-up" | "interrupt";
+		references?: { messageId?: string; sessionId: string }[];
+		text: string;
+	}) => {
+		try {
+			if (!chat.isLoading && !chat.sessionGenerating) {
+				// Idle: let the chat client own the turn so its stream hydrates the new run.
+				// Resolve as soon as the server accepts the row (`onSent`), not when the stream
+				// finishes, so the composer can clear its draft immediately.
+				const sent = await new Promise<
+					Awaited<ReturnType<typeof client.admin.sessions.send>> | undefined
+				>((resolve, reject) => {
+					void chat
+						.sendMessage(input.text, {
+							body: {
+								mode: input.mode,
+								onSent: (message: Awaited<ReturnType<typeof client.admin.sessions.send>>) => {
+									resolve(message);
+									void afterSent(message);
+								},
+								references: input.references,
+							},
+						})
+						.then(() => resolve(undefined), reject);
+				});
+				return (
+					sent ?? {
+						contentText: input.text,
+						deliveryMode: input.mode,
+						deliveryStatus: "accepted" as const,
+						direction: "outbound" as const,
+						durableEntryId: null,
+						id: `local:${Date.now()}`,
+						kind: "webui",
+						occurredAt: new Date().toISOString(),
+						parts: [{ text: input.text, type: "text" as const }],
+						platformMessageId: null,
+						replyToMessageId: null,
+						runId: null,
+						segmentIndex: null,
+						seq: 0,
+						senderDisplayName: "",
+						senderExternalId: "webui-admin",
+						senderKind: "system" as const,
+						triggerClassification: "direct" as const,
+					}
 				);
-				await Promise.all([
-					queryClient.invalidateQueries({
-						queryKey: orpc.admin.sessions.contextStats.key({ input: { sessionId } }),
-					}),
-					queryClient.invalidateQueries({
-						queryKey: orpc.admin.sessions.messages.key({ input: { sessionId } }),
-					}),
-				]);
-			},
-		}),
-	);
-	const send = useMutation(
-		orpc.admin.sessions.send.mutationOptions({
-			onError: (error) =>
-				toast.error(m.toast_message_send_failed(), {
-					description: errorMessage(error),
-				}),
-			onSuccess: async (message) => {
-				const notice = deliveryNotice(message.deliveryStatus);
-				if (message.deliveryStatus === "failed") toast.error(notice);
-				else if (
-					message.deliveryStatus === "accepted" ||
-					message.deliveryStatus === "sent" ||
-					message.deliveryStatus === "received"
-				) {
-					toast.success(notice);
-				} else {
-					toast.info(notice);
-				}
-				upsertMessagesInCache(queryClient, sessionId, [message]);
-				await Promise.all([
-					queryClient.invalidateQueries({
-						queryKey: orpc.admin.sessions.contextStats.key({ input: { sessionId } }),
-					}),
-					queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
-					...(surface === "workspace"
-						? [
-								queryClient.invalidateQueries({
-									queryKey: orpc.admin.workspace.key(),
-								}),
-							]
-						: []),
-				]);
-			},
-		}),
-	);
+			}
+			// Busy: steer/follow-up/interrupt are server-side delivery modes. Sending through the
+			// chat client would queue the message in browser memory (`whenBusy: 'queue'`) until the
+			// current run settles, which defeats the mode. Bypass it and hit the API immediately.
+			const message = await client.admin.sessions.send({
+				...input,
+				sessionId,
+				target: "tsukaima",
+			});
+			await afterSent(message);
+			publishSessionStreamEvent(sessionId, "message.received");
+			return message;
+		} catch (error) {
+			toast.error(m.toast_message_send_failed(), { description: errorMessage(error) });
+			throw error;
+		}
+	};
+
+	const handleAbort = () => {
+		chat.stop();
+		void queryClient.invalidateQueries({
+			queryKey: orpc.admin.sessions.contextStats.key({ input: { sessionId } }),
+		});
+	};
+
+	const loadOlder = async () => {
+		if (loadingOlder) return;
+		setLoadingOlder(true);
+		try {
+			await chat.loadOlderMessages();
+		} finally {
+			setLoadingOlder(false);
+		}
+	};
 
 	const detail = session.data;
 	const workspaceDetail = workspace.data;
@@ -337,12 +395,12 @@ export function ChatPage({
 					{surface === "workspace" ? (
 						<Button
 							type="button"
-							variant={liveRun === undefined ? "ghost" : "danger"}
+							variant={active ? "danger" : "ghost"}
 							size="xs"
-							disabled={abort.isPending}
-							aria-label={abort.isPending ? m.command_abort_running() : m.command_abort_action()}
-							title={abort.isPending ? m.command_abort_running() : m.command_abort_action()}
-							onClick={() => abort.mutate({ sessionId })}
+							disabled={!active}
+							aria-label={m.command_abort_action()}
+							title={m.command_abort_action()}
+							onClick={handleAbort}
 						>
 							<Square aria-hidden="true" className="size-3.5" />
 						</Button>
@@ -358,7 +416,7 @@ export function ChatPage({
 						onClick={toggleContextPanel}
 					>
 						<PanelRight className="size-3.5" />
-						{liveRun !== undefined ? (
+						{active ? (
 							<span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-warning" />
 						) : null}
 					</Button>
@@ -420,29 +478,29 @@ export function ChatPage({
 
 						<div className="relative min-h-0 flex-1">
 							<SessionBaselineBanner baseline={liveBaseline ?? detail.baseline} />
-							{messages.isPending ? (
+							{chat.isHydrating && chat.messages.length === 0 ? (
 								<div className="grid h-full place-items-center text-sm text-muted-foreground">
 									{m.loading()}
 								</div>
-							) : messages.isError ? (
+							) : chat.error !== undefined ? (
 								<div className="grid h-full place-items-center">
 									<InlineError
-										message={messages.error.message}
-										onRetry={() => void messages.refetch()}
+										message={chat.error.message}
+										onRetry={() => void chat.reload()}
 										retryLabel={m.retry()}
 									/>
 								</div>
 							) : (
 								<MessageList
 									key={sessionId}
-									hasOlder={messages.hasNextPage}
-									liveRun={liveRun}
-									loadingOlder={messages.isFetchingNextPage}
+									hasOlder={chat.hasOlderMessages}
+									isLoading={chat.isLoading}
+									loadingOlder={loadingOlder}
 									markdown={surface === "workspace"}
-									messages={transcript.messages}
-									runSegments={transcript.runSegments}
+									messages={chat.messages}
 									now={now}
-									onLoadOlder={() => void messages.fetchNextPage()}
+									onLoadOlder={() => void loadOlder()}
+									sessionGenerating={chat.sessionGenerating}
 									sessionId={sessionId}
 								/>
 							)}
@@ -452,8 +510,8 @@ export function ChatPage({
 							<MessageComposer
 								key={detail.id}
 								disabled={detail.chat.status !== "active"}
-								onSend={(input) => send.mutateAsync({ ...input, sessionId, target: "tsukaima" })}
-								sending={send.isPending}
+								onSend={handleSend}
+								sending={chat.isLoading}
 								sessionId={detail.id}
 							/>
 						)}
@@ -479,7 +537,7 @@ export function ChatPage({
 							>
 								<SessionInspectorSidebar
 									activeTab={inspectorTab}
-									isRunning={liveRun !== undefined}
+									isRunning={active}
 									onClose={() => setDesktopContextOpen(false)}
 									onTabChange={setSurfaceInspectorTab}
 									session={detail}
@@ -506,7 +564,7 @@ export function ChatPage({
 					>
 						<SessionInspectorSidebar
 							activeTab={inspectorTab}
-							isRunning={liveRun !== undefined}
+							isRunning={active}
 							onClose={() => setDrawerContextOpen(false)}
 							onTabChange={setSurfaceInspectorTab}
 							session={detail}

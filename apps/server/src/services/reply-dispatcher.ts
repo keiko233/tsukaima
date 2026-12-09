@@ -7,6 +7,7 @@ import {
 	type ConversationPolicy,
 	defaultConversationPolicy,
 	type MessagePart,
+	type RunRound,
 } from "@tsukaima/contracts";
 import {
 	type ConversationAnswer,
@@ -35,6 +36,11 @@ import type { ConversationRunService } from "./conversation-runs.ts";
 import type { HookBus } from "./hook-bus.ts";
 import type { FollowUpIntentStore } from "./follow-up-intents.ts";
 import type { ReplyExpectation, ReplyExpectationStore } from "./reply-expectations.ts";
+import {
+	reconcileRoundsWithEntries,
+	roundsNeedReconciliation,
+	type StepEntry,
+} from "./run-steps.ts";
 import { TurnEmissionTracker, type TurnEmissionSnapshot } from "./turn-emission.ts";
 
 type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
@@ -348,6 +354,13 @@ export interface ReplyDispatcherOptions {
 	readonly pacing?: ConversationPacingTracker;
 	readonly policy?: ConversationPolicyService;
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
+	/**
+	 * Durable provider entries of a conversation through the answer entry. Settlement uses them
+	 * to fill real tool output/errors into a segment the live poll may have observed partially.
+	 */
+	readonly readEntries?:
+		| ((durableConversationId: string, throughEntryId: string) => Promise<readonly StepEntry[]>)
+		| undefined;
 	/** Test seams for deterministic pacing. */
 	readonly random?: () => number;
 	readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -417,6 +430,7 @@ export class ReplyDispatcher {
 	readonly #policy: ConversationPolicyService | undefined;
 	readonly #pacing: ConversationPacingTracker | undefined;
 	readonly #runs: ReplyDispatcherOptions["runs"];
+	readonly #readEntries: ReplyDispatcherOptions["readEntries"];
 	readonly #random: () => number;
 	readonly #sleep: (ms: number, signal: AbortSignal) => Promise<void>;
 	readonly #lock: ConversationExecutionLock | undefined;
@@ -459,6 +473,7 @@ export class ReplyDispatcher {
 		this.#policy = options.policy;
 		this.#pacing = options.pacing;
 		this.#runs = options.runs;
+		this.#readEntries = options.readEntries;
 		this.#random = options.random ?? Math.random;
 		this.#lock = options.lock;
 		this.#sleep =
@@ -1298,7 +1313,7 @@ export class ReplyDispatcher {
 			// never replays it.
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "suppressed", "lurk");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
 			return { deliveryStatus: "suppressed", reason: "lurk", text: lurk.text };
 		}
 
@@ -1310,7 +1325,7 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "suppressed", "already_shown");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
 			return { deliveryStatus: "suppressed", reason: "already_shown", text: stripped.text };
 		}
 		const answerText = stripped.text;
@@ -1325,7 +1340,7 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "suppressed", "already_shown");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
 			return { deliveryStatus: "suppressed", reason: "already_shown", text: answerText };
 		}
 		if (answer.truncated === true) {
@@ -1375,7 +1390,7 @@ export class ReplyDispatcher {
 					"suppressed",
 					"already_sent_via_tool",
 				);
-				await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
+				await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
 				return {
 					deliveryStatus: "suppressed",
 					reason: "already_sent_via_tool",
@@ -1397,7 +1412,7 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "settled", "empty_output");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
 			return { deliveryStatus: "skipped", reason: "empty_output" };
 		}
 		const text = prepared.text;
@@ -1459,7 +1474,7 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "settled", "duplicate");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
 			return { deliveryStatus: "skipped", reason: "duplicate" };
 		}
 		await database
@@ -1510,7 +1525,7 @@ export class ReplyDispatcher {
 		// for a failed send: the row's `deliveryStatus` carries the truth.
 		await this.#settleIntent(database, session.sessionId, answer.entryId);
 		await this.#settleExpectation(answer, session.sessionId, "settled", deliveryStatus);
-		await this.#settleRun(session.sessionId, "completed", id, anchor);
+		await this.#settleRun(session.sessionId, "completed", id, anchor, answer);
 		this.#pacing?.recordReply(answer.conversationId);
 		this.#hooks.emitDetached("after.reply", {
 			channelId,
@@ -1528,14 +1543,18 @@ export class ReplyDispatcher {
 		status: "completed" | "suppressed",
 		finalMessageId?: string,
 		anchor?: { readonly runId: string; readonly segmentId: string },
+		reconcile?: { readonly conversationId: string; readonly entryId: string },
 	): Promise<void> {
 		const runs = this.#runs?.();
 		if (runs === undefined) return;
 		try {
+			const rounds =
+				reconcile === undefined ? undefined : await this.#reconciledRounds(runs, anchor, reconcile);
 			await runs.settleRun({
 				conversationId: sessionId,
 				...(anchor === undefined ? {} : { runId: anchor.runId, segmentId: anchor.segmentId }),
 				...(finalMessageId === undefined ? {} : { finalMessageId }),
+				...(rounds === undefined ? {} : { rounds }),
 				status,
 			});
 		} catch (error) {
@@ -1545,6 +1564,36 @@ export class ReplyDispatcher {
 				status,
 			});
 		}
+	}
+
+	/**
+	 * Merge the durable tool results of the answer's turn into the segment the live view froze.
+	 * A fast tool call may have finished between polls, leaving its live slot pending or empty;
+	 * the durable `pi.tool-result` entry is the authoritative output. Settlement is the last
+	 * chance to persist it, so this runs before `settleRun` writes the segment.
+	 */
+	async #reconciledRounds(
+		runs: ConversationRunService,
+		anchor: { readonly runId: string; readonly segmentId: string } | undefined,
+		input: { readonly conversationId: string; readonly entryId: string },
+	): Promise<readonly RunRound[] | undefined> {
+		const readEntries = this.#readEntries;
+		if (readEntries === undefined || anchor === undefined) return undefined;
+		let existing: readonly RunRound[] = [];
+		try {
+			existing = (await runs.getSegmentById(anchor.segmentId))?.rounds ?? [];
+		} catch {
+			return undefined;
+		}
+		let entries: readonly StepEntry[];
+		try {
+			entries = await readEntries(input.conversationId, input.entryId);
+		} catch {
+			return undefined;
+		}
+		if (!roundsNeedReconciliation(existing) && existing.length > 0) return undefined;
+		const rounds = reconcileRoundsWithEntries(existing, entries, input.entryId);
+		return rounds.length === 0 ? undefined : rounds;
 	}
 
 	/**

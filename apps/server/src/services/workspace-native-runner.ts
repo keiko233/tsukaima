@@ -282,6 +282,7 @@ interface WorkspaceContext {
 interface NativeToolState {
 	readonly argumentsText: string | undefined;
 	readonly callId: string;
+	isError: boolean;
 	output: string;
 	status: "done" | "pending" | "running";
 	readonly toolName: string;
@@ -415,6 +416,7 @@ function snapshotOf(state: NativeRunState): LiveRunSnapshot {
 		tools: state.tools.map((tool) => ({
 			argumentsText: tool.argumentsText,
 			callId: tool.callId,
+			...(tool.isError ? { isError: true } : {}),
 			output: tool.output.length === 0 ? undefined : tool.output,
 			status: tool.status,
 			toolName: tool.toolName,
@@ -1341,24 +1343,34 @@ export class WorkspaceNativeRunner {
 			);
 			scheduled.unref?.();
 		};
+		// Flush any pending snapshot immediately, so a finished tool is published with its
+		// output before the next turn clears `state.tools`.
+		const flushNow = () => {
+			if (scheduled !== undefined) {
+				clearTimeout(scheduled);
+				scheduled = undefined;
+			}
+			emit();
+		};
 		const unsubscribe = native.session.subscribe((event) => {
 			const message = "message" in event ? (event.message as PipeMessage | undefined) : undefined;
 			if (event.type === "turn_start") {
 				// Flush any pending snapshot from the ending turn before clearing per-turn state
 				// so the timeline commits the previous round once without re-ingesting its thinking.
-				if (scheduled !== undefined) {
-					clearTimeout(scheduled);
-					scheduled = undefined;
-					emit();
-				} else if (state.tools.some((tool) => tool.status === "done")) {
-					emit();
-				}
+				if (scheduled !== undefined) flushNow();
+				else if (state.tools.some((tool) => tool.status === "done")) emit();
 				state.tools = state.tools.filter((tool) => tool.status !== "done");
 				state.partialText = undefined;
 				state.partialThinking = undefined;
 				state.draftTools = [];
 				state.turns += 1;
 				throttled();
+				return;
+			}
+			if (event.type === "turn_end") {
+				// The turn is over: publish its finished tools before the next turn starts and
+				// clears them, so the timeline always sees a `done` slot with its output.
+				if (state.tools.some((tool) => tool.status === "done")) flushNow();
 				return;
 			}
 			if (event.type === "message_update" && message?.role === "assistant") {
@@ -1385,6 +1397,7 @@ export class WorkspaceNativeRunner {
 					state.tools.push({
 						argumentsText: argumentsText(event.args),
 						callId: event.toolCallId,
+						isError: false,
 						output: "",
 						status: "running",
 						toolName: event.toolName,
@@ -1407,11 +1420,26 @@ export class WorkspaceNativeRunner {
 				if (existing !== undefined) {
 					existing.output = liveToolResultText(event.result);
 					existing.status = "done";
+					existing.isError = event.isError === true;
+				} else {
+					// A tool can finish before its start is observed; record it so its result is
+					// never dropped from the live view.
+					state.tools.push({
+						argumentsText: undefined,
+						callId: event.toolCallId,
+						isError: event.isError === true,
+						output: liveToolResultText(event.result),
+						status: "done",
+						toolName: event.toolName,
+					});
 				}
 				throttled();
 				return;
 			}
 			if (event.type === "message_end" && message?.role === "assistant") {
+				// Publish done tools before clearing the assistant drafts, so a tool that finished
+				// just before the message ended is not lost with the round.
+				if (state.tools.some((tool) => tool.status === "done")) flushNow();
 				state.partialText = textOfBlocks(message.content) || state.partialText;
 				state.partialThinking = thinkingOfBlocks(message.content) || state.partialThinking;
 				state.draftTools = [];

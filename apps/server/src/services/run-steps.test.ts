@@ -1,16 +1,32 @@
 import { describe, expect, test } from "bun:test";
-import { collectRunSteps, runStepsFromEntries, type StepEntry } from "./run-steps";
+import type { RunRound } from "@tsukaima/contracts";
+import {
+	collectRunSteps,
+	reconcileRoundsWithEntries,
+	roundsFromEntries,
+	roundsNeedReconciliation,
+	runStepsFromEntries,
+	type StepEntry,
+} from "./run-steps";
 
 const assistant = (
 	id: string,
 	content: readonly unknown[],
-	options: { stopReason?: string } = {},
+	options: {
+		durationMs?: number;
+		model?: string;
+		provider?: string;
+		stopReason?: string;
+	} = {},
 ): StepEntry => ({
 	id,
 	kind: "pi.assistant",
 	model: [
 		{
 			content,
+			...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+			...(options.model === undefined ? {} : { model: options.model }),
+			...(options.provider === undefined ? {} : { provider: options.provider }),
 			role: "assistant",
 			...(options.stopReason === undefined ? {} : { stopReason: options.stopReason }),
 		},
@@ -21,13 +37,14 @@ const toolResult = (
 	id: string,
 	toolCallId: string,
 	text: string,
-	options: { isError?: boolean; toolName?: string } = {},
+	options: { durationMs?: number; isError?: boolean; toolName?: string } = {},
 ): StepEntry => ({
 	id,
 	kind: "pi.tool-result",
 	model: [
 		{
 			content: text.length === 0 ? [] : [{ text, type: "text" }],
+			...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
 			isError: options.isError ?? false,
 			role: "toolResult",
 			toolCallId,
@@ -256,5 +273,192 @@ describe("run steps from durable entries", () => {
 			{ id: "4", kind: "pi.assistant", model: [{ content: [text("new")], durationMs: 400 }] },
 		];
 		expect(collectRunSteps(entries, "4").durationSeconds).toBe(0.4);
+	});
+});
+
+describe("rounds from durable entries", () => {
+	// The durable transcript is the authority on what a tool returned. Building rounds from it
+	// is how settlement keeps a fast call's real output even when the live poll never saw it.
+	test("builds authoritative rounds with real outputs, errors, and timing", () => {
+		const entries: StepEntry[] = [
+			userTurn("1"),
+			assistant("2", [thinking("look it up"), call("c1", "web_search", { q: "fixture" })], {
+				durationMs: 1_200,
+				model: "model-1",
+				provider: "provider-1",
+				stopReason: "toolUse",
+			}),
+			toolResult("3", "c1", "search hit", { durationMs: 300 }),
+			assistant("4", [thinking("now read"), call("c2", "run_command")], {
+				durationMs: 800,
+				stopReason: "toolUse",
+			}),
+			toolResult("5", "c2", "command failed", {
+				durationMs: 50,
+				isError: true,
+				toolName: "run_command",
+			}),
+			assistant("6", [text("done")], { durationMs: 400, stopReason: "stop" }),
+		];
+
+		const rounds = roundsFromEntries(entries, "6");
+		expect(rounds).toHaveLength(3);
+		expect(rounds[0]).toMatchObject({
+			durationMs: 1_200,
+			model: { modelId: "model-1", providerId: "provider-1" },
+			roundIndex: 0,
+			stopReason: "toolUse",
+			thinking: "look it up",
+			toolCalls: [
+				{
+					argumentsText: '{"q":"fixture"}',
+					callId: "c1",
+					durationMs: 300,
+					isError: false,
+					output: "search hit",
+					status: "done",
+					toolName: "web_search",
+				},
+			],
+		});
+		expect(rounds[1]).toMatchObject({
+			roundIndex: 1,
+			toolCalls: [
+				{
+					callId: "c2",
+					durationMs: 50,
+					isError: true,
+					output: "command failed",
+					status: "done",
+					toolName: "run_command",
+				},
+			],
+		});
+		expect(rounds[2]).toMatchObject({ roundIndex: 2, stopReason: "stop", toolCalls: [] });
+	});
+
+	test("scopes rounds to the turn that ends at the entry", () => {
+		const entries: StepEntry[] = [
+			userTurn("1"),
+			assistant("2", [call("old", "web_search")], { stopReason: "toolUse" }),
+			toolResult("3", "old", "old hit"),
+			assistant("4", [text("first answer")]),
+			userTurn("5"),
+			assistant("6", [call("new", "web_search")], { stopReason: "toolUse" }),
+			toolResult("7", "new", "new hit"),
+			assistant("8", [text("second answer")]),
+		];
+		const rounds = roundsFromEntries(entries, "8");
+		expect(rounds).toHaveLength(2);
+		expect(rounds[0]?.toolCalls).toMatchObject([{ callId: "new", output: "new hit" }]);
+	});
+});
+
+const livePendingRound = (): RunRound[] => [
+	{
+		roundIndex: 0,
+		stopReason: "toolUse",
+		thinking: "live reasoning",
+		toolCalls: [
+			{
+				argumentsText: '{"q":"fixture"}',
+				callId: "c1",
+				isError: false,
+				output: "",
+				status: "pending",
+				toolName: "web_search",
+			},
+		],
+	},
+];
+
+describe("reconcile rounds with durable entries", () => {
+	test("fills a pending call with its durable output and error", () => {
+		const entries: StepEntry[] = [
+			userTurn("1"),
+			assistant("2", [thinking("look it up"), call("c1", "web_search", { q: "fixture" })], {
+				stopReason: "toolUse",
+			}),
+			toolResult("3", "c1", "durable hit", { isError: true }),
+			assistant("4", [text("done")]),
+		];
+		const rounds = reconcileRoundsWithEntries(livePendingRound(), entries, "4");
+		// The durable turn also has the final answer round, which the live view had not closed.
+		expect(rounds).toHaveLength(2);
+		expect(rounds[0]).toMatchObject({
+			roundIndex: 0,
+			thinking: "look it up",
+			toolCalls: [
+				{
+					callId: "c1",
+					isError: true,
+					output: "durable hit",
+					status: "done",
+				},
+			],
+		});
+		expect(rounds[1]).toMatchObject({ roundIndex: 1, toolCalls: [] });
+	});
+
+	test("keeps a live-only round the durable entries do not repeat", () => {
+		const entries: StepEntry[] = [userTurn("1"), assistant("2", [text("answer")])];
+		const live: RunRound[] = [
+			{
+				roundIndex: 0,
+				stopReason: "toolUse",
+				toolCalls: [
+					{
+						argumentsText: "{}",
+						callId: "c9",
+						isError: false,
+						output: "live only",
+						status: "done",
+						toolName: "read",
+					},
+				],
+			},
+			{ roundIndex: 1, stopReason: "stop", toolCalls: [] },
+		];
+		const rounds = reconcileRoundsWithEntries(live, entries, "2");
+		expect(rounds).toHaveLength(2);
+		expect(rounds[0]?.toolCalls).toMatchObject([{ callId: "c9", output: "live only" }]);
+	});
+
+	test("reports incomplete rounds that need durable reconciliation", () => {
+		expect(roundsNeedReconciliation(livePendingRound())).toBe(true);
+		expect(
+			roundsNeedReconciliation([
+				{
+					roundIndex: 0,
+					toolCalls: [
+						{
+							argumentsText: "{}",
+							callId: "c1",
+							isError: false,
+							output: "",
+							status: "done",
+							toolName: "read",
+						},
+					],
+				},
+			]),
+		).toBe(true);
+		expect(
+			roundsNeedReconciliation([
+				{
+					roundIndex: 0,
+					toolCalls: [
+						{
+							argumentsText: "{}",
+							callId: "c1",
+							isError: false,
+							output: "content",
+							status: "done",
+							toolName: "read",
+						},
+					],
+				},
+			]),
+		).toBe(false);
 	});
 });

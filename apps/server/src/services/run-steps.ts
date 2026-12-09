@@ -1,4 +1,4 @@
-import type { RunStep } from "@tsukaima/contracts";
+import type { RunRound, RunStep, RunToolCall } from "@tsukaima/contracts";
 
 /** Compact single-line JSON, so an argument object reads as one row. */
 function argumentsText(value: unknown): string {
@@ -122,17 +122,7 @@ export function collectRunSteps(
 ): { durationSeconds?: number; steps: RunStep[] } {
 	const endIndex = entries.findIndex((entry) => entry.id === entryId);
 	if (endIndex === -1) return { steps: [] };
-	// Walk back to the entry that started this turn. A turn is one activity window: the model
-	// may answer several times within it (one entry per tool round), so the boundary is the
-	// window, not the previous assistant entry. A steer can append another window in the middle
-	// of the same run, so keep walking past windows that follow a tool round.
-	let startIndex = 0;
-	for (let index = endIndex; index >= 0; index -= 1) {
-		if (entries[index]?.kind === "tsukaima.activityWindow") {
-			startIndex = index;
-			if (!continuesRun(entries, index)) break;
-		}
-	}
+	const startIndex = turnStartIndex(entries, endIndex);
 
 	const steps: RunStep[] = [];
 	let durationMs = 0;
@@ -213,4 +203,259 @@ export function collectRunSteps(
 	return sawDuration
 		? { durationSeconds: Math.round((durationMs / 1_000) * 10) / 10, steps }
 		: { steps };
+}
+
+/**
+ * Index of the entry that started the turn ending at `endIndex`.
+ *
+ * A turn is one activity window: the model may answer several times within it (one entry per
+ * tool round), so the boundary is the window, not the previous assistant entry. A steer can
+ * append another window in the middle of the same run, so keep walking past windows that follow
+ * a tool round.
+ */
+function turnStartIndex(entries: readonly StepEntry[], endIndex: number): number {
+	let startIndex = 0;
+	for (let index = endIndex; index >= 0; index -= 1) {
+		if (entries[index]?.kind === "tsukaima.activityWindow") {
+			startIndex = index;
+			if (!continuesRun(entries, index)) break;
+		}
+	}
+	return startIndex;
+}
+
+interface ToolResultInfo {
+	readonly durationMs: number | undefined;
+	readonly isError: boolean;
+	readonly output: string;
+}
+
+function resultInfo(message: Record<string, unknown>): ToolResultInfo {
+	return {
+		durationMs: typeof message.durationMs === "number" ? message.durationMs : undefined,
+		isError: message.isError === true,
+		output: toolOutput(message),
+	};
+}
+
+function stopReasonOf(
+	message: Record<string, unknown>,
+	hasTools: boolean,
+): RunRound["stopReason"] | undefined {
+	const value = message.stopReason;
+	if (
+		value === "stop" ||
+		value === "toolUse" ||
+		value === "aborted" ||
+		value === "length" ||
+		value === "error"
+	) {
+		return value;
+	}
+	return hasTools ? "toolUse" : undefined;
+}
+
+/** Failure text an assistant message carries when the provider ended the request in error. */
+function messageFailure(message: Record<string, unknown>): string | undefined {
+	const error = message.error;
+	if (typeof error === "string" && error.length > 0) return error;
+	if (typeof error === "object" && error !== null) {
+		const record = error as Record<string, unknown>;
+		const text = record.errorMessage ?? record.message;
+		if (typeof text === "string" && text.length > 0) return text;
+	}
+	return undefined;
+}
+
+/**
+ * Build the authoritative structured rounds of the turn that ends at `entryId`.
+ *
+ * `pi.assistant` entries are the model rounds; `pi.tool-result` entries carry what each call
+ * actually returned. Pairing them here is what lets a settled segment carry the real tool
+ * output and error flag even when the live poll never saw the tool finish.
+ */
+export function roundsFromEntries(entries: readonly StepEntry[], entryId: string): RunRound[] {
+	const endIndex = entries.findIndex((entry) => entry.id === entryId);
+	if (endIndex === -1) return [];
+	const startIndex = turnStartIndex(entries, endIndex);
+
+	const results = new Map<string, ToolResultInfo>();
+	for (let index = startIndex; index <= endIndex; index += 1) {
+		const entry = entries[index];
+		if (entry?.kind !== "pi.tool-result") continue;
+		const message = firstMessage(entry.model);
+		if (message === undefined) continue;
+		const callId = typeof message.toolCallId === "string" ? message.toolCallId : undefined;
+		if (callId === undefined) continue;
+		results.set(callId, resultInfo(message));
+	}
+
+	const rounds: RunRound[] = [];
+	for (let index = startIndex; index <= endIndex; index += 1) {
+		const entry = entries[index];
+		if (entry?.kind !== "pi.assistant") continue;
+		const message = firstMessage(entry.model);
+		if (message === undefined) continue;
+		const blocks: readonly unknown[] = Array.isArray(message.content) ? message.content : [];
+		const thinking: string[] = [];
+		const texts: string[] = [];
+		const calls: ToolCallBlock[] = [];
+		for (const block of blocks) {
+			if (typeof block !== "object" || block === null) continue;
+			if ("type" in block && block.type === "thinking") {
+				const text =
+					"thinking" in block && typeof block.thinking === "string" ? block.thinking : "";
+				if (text.trim().length > 0) thinking.push(text);
+				continue;
+			}
+			if ("type" in block && block.type === "text") {
+				const text = "text" in block && typeof block.text === "string" ? block.text : "";
+				if (text.trim().length > 0) texts.push(text.trim());
+				continue;
+			}
+			if (isToolCall(block)) calls.push(block);
+		}
+		if (thinking.length === 0 && texts.length === 0 && calls.length === 0) continue;
+
+		const toolCalls: RunToolCall[] = calls.map((block) => {
+			const result = results.get(block.id);
+			return {
+				argumentsText: argumentsText(block.arguments),
+				callId: block.id,
+				...(result?.durationMs === undefined ? {} : { durationMs: result.durationMs }),
+				isError: result?.isError ?? false,
+				output: result?.output ?? "",
+				status: "done",
+				toolName: block.name,
+			};
+		});
+		const stopReason = stopReasonOf(message, calls.length > 0);
+		const failure = stopReason === "error" ? messageFailure(message) : undefined;
+		rounds.push({
+			...(typeof message.durationMs === "number" ? { durationMs: message.durationMs } : {}),
+			...(failure === undefined ? {} : { failure }),
+			...(texts.length > 0 && calls.length > 0 ? { intermediateText: texts.join("\n") } : {}),
+			...(message.model !== undefined &&
+			typeof message.model === "string" &&
+			typeof message.provider === "string" &&
+			message.model.length > 0 &&
+			message.provider.length > 0
+				? { model: { modelId: message.model, providerId: message.provider } }
+				: {}),
+			roundIndex: rounds.length,
+			...(stopReason === undefined ? {} : { stopReason }),
+			...(thinking.length === 0 ? {} : { thinking: thinking.join("\n") }),
+			toolCalls,
+		});
+	}
+	return rounds;
+}
+
+function toolIdsOf(round: RunRound): Set<string> {
+	return new Set(
+		round.toolCalls
+			.map((tool) => tool.callId)
+			.filter((callId): callId is string => callId !== undefined),
+	);
+}
+
+/**
+ * Overlay durable results onto the rounds a live segment accumulated.
+ *
+ * Durable entries are authoritative for what a tool returned: the live poll may have missed a
+ * fast call entirely, or observed it only while running. The live rounds still carry reasoning
+ * and timing the durable entry may not repeat, so those fill gaps rather than being discarded.
+ */
+export function reconcileRoundsWithEntries(
+	rounds: readonly RunRound[],
+	entries: readonly StepEntry[],
+	entryId: string,
+): RunRound[] {
+	const durable = roundsFromEntries(entries, entryId);
+	if (durable.length === 0) return rounds.map((round) => copyRound(round));
+	if (rounds.length === 0) return durable;
+
+	const merged = durable.map((round) => copyRound(round));
+	const claimedDurable = new Set<number>();
+	const claimedLive = new Set<number>();
+	for (const [index, live] of rounds.entries()) {
+		const liveToolIds = toolIdsOf(live);
+		let targetIndex: number | undefined;
+		if (liveToolIds.size > 0) {
+			targetIndex = merged.findIndex(
+				(round, candidateIndex) =>
+					!claimedDurable.has(candidateIndex) &&
+					round.toolCalls.some((tool) => tool.callId !== undefined && liveToolIds.has(tool.callId)),
+			);
+			if (targetIndex === -1) targetIndex = undefined;
+		}
+		if (targetIndex === undefined && index < merged.length && !claimedDurable.has(index)) {
+			targetIndex = index;
+		}
+		if (targetIndex === undefined) continue;
+		claimedDurable.add(targetIndex);
+		claimedLive.add(index);
+		const target = merged[targetIndex];
+		if (target !== undefined) mergeRoundGaps(target, live);
+	}
+	// A live round with no durable counterpart still happened; keep it after the durable rounds
+	// instead of silently dropping the work.
+	for (const [index, live] of rounds.entries()) {
+		if (claimedLive.has(index)) continue;
+		merged.push(copyRound(live));
+	}
+	return merged.map((round, index) => ({ ...round, roundIndex: index }));
+}
+
+function copyRound(round: RunRound): RunRound {
+	return { ...round, toolCalls: round.toolCalls.map((tool) => ({ ...tool })) };
+}
+
+function mergeRoundGaps(target: RunRound, live: RunRound): void {
+	if (target.thinking === undefined && live.thinking !== undefined) {
+		target.thinking = live.thinking;
+	}
+	if (target.intermediateText === undefined && live.intermediateText !== undefined) {
+		target.intermediateText = live.intermediateText;
+	}
+	if (target.model === undefined && live.model !== undefined) target.model = live.model;
+	if (target.failure === undefined && live.failure !== undefined) target.failure = live.failure;
+	if (target.durationMs === undefined && live.durationMs !== undefined) {
+		target.durationMs = live.durationMs;
+	}
+	if (target.stopReason === undefined && live.stopReason !== undefined) {
+		target.stopReason = live.stopReason;
+	}
+	for (const liveTool of live.toolCalls) {
+		const durableTool =
+			liveTool.callId === undefined
+				? undefined
+				: target.toolCalls.find((tool) => tool.callId === liveTool.callId);
+		if (durableTool === undefined) {
+			target.toolCalls.push({
+				...liveTool,
+				status: liveTool.status ?? "done",
+			});
+			continue;
+		}
+		if (durableTool.argumentsText.length === 0 && liveTool.argumentsText.length > 0) {
+			durableTool.argumentsText = liveTool.argumentsText;
+		}
+		if (durableTool.output.length === 0 && liveTool.output.length > 0) {
+			durableTool.output = liveTool.output;
+		}
+		if (durableTool.durationMs === undefined && liveTool.durationMs !== undefined) {
+			durableTool.durationMs = liveTool.durationMs;
+		}
+	}
+}
+
+/**
+ * Whether a completed segment still carries tool calls whose result the live view could not
+ * confirm. Readers use this to decide whether to consult durable entries before rendering.
+ */
+export function roundsNeedReconciliation(rounds: readonly RunRound[]): boolean {
+	return rounds.some((round) =>
+		round.toolCalls.some((tool) => tool.status !== "done" || tool.output.trim().length === 0),
+	);
 }

@@ -5,6 +5,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 // resolve. Stub the three labels this component reads so the test asserts the real render path.
 mock.module("@/paraglide/messages", () => ({
 	m: {
+		run_activity_hide: () => "Hide activity",
+		run_activity_show: () => "Show activity",
+		run_activity_summary: ({
+			rounds,
+			tools,
+			seconds,
+		}: {
+			rounds: string;
+			tools: string;
+			seconds: string;
+		}) => `${rounds} rounds · ${tools} tools · ${seconds}s`,
 		live_run_active_label: () => "Tsukaima is working",
 		live_run_failed: () => "\u8fd0\u884c\u5931\u8d25",
 		live_run_model_call: ({ call }: { call: number }) => `Model call ${call}`,
@@ -33,6 +44,12 @@ mock.module("@/paraglide/messages", () => ({
 		run_step_thinking: () => "Thinking",
 		run_steps_show: () => "Show steps",
 		run_steps_summary: () => "Steps",
+		thinking_streaming: () => "Thinking…",
+		tool_call_input: () => "Input",
+		tool_call_no_output: () => "No output",
+		tool_call_output: () => "Output",
+		tool_call_show_all: ({ lines }: { lines: number }) => `Show all (${lines} lines)`,
+		tool_call_show_less: () => "Show less",
 	},
 }));
 import type { LiveRunState } from "@tsukaima/contracts";
@@ -315,10 +332,53 @@ describe("LiveRunMessage", () => {
 		expect(render(run({ rounds: [], status: "interrupted" }))).toContain("Interrupted");
 	});
 
+	test("uses semantic status colors, never red for a settled run", () => {
+		const settled = render(run({ rounds: [], settled: true }));
+		expect(settled).not.toContain("text-destructive");
+		expect(settled).toContain("text-muted-foreground");
+
+		const working = render(run({ rounds: [] }));
+		expect(working).not.toContain("text-destructive");
+		expect(working).toContain("text-primary");
+
+		const retry = render(run({ phase: "retry", retry: { at: 4_000, error: "x" } }));
+		expect(retry).toContain("text-warning");
+		expect(retry).not.toContain("text-destructive");
+
+		const steered = render(run({ rounds: [], status: "steered" }));
+		expect(steered).toContain("text-amber-600");
+		expect(steered).not.toContain("text-destructive");
+
+		const interrupted = render(run({ rounds: [], status: "interrupted" }));
+		expect(interrupted).toContain("text-amber-600");
+		expect(interrupted).not.toContain("text-destructive");
+
+		const failed = render(run({ failure: "boom" }));
+		expect(failed).toContain("text-destructive");
+	});
+
+	test("does not render a second bubble for the folded phase activity", () => {
+		const html = render(run({ partialText: "answer" }));
+		expect(html.match(/data-slot="message"/g)?.length).toBe(1);
+	});
+
+	test("shows the turn-activity summary while streaming", () => {
+		const html = render(
+			run({
+				partialText: "answer",
+				rounds: [{ roundIndex: 0, stopReason: "stop", toolCalls: [] }],
+			}),
+		);
+		expect(html).toContain("rounds");
+		expect(html).toContain("tools");
+	});
+
 	test("renders the in-flight active round with tools and draft tools", () => {
 		const html = render(
 			run({
-				draftTools: [{ argumentsText: '{"query":"elai', callId: "draft-1", toolName: "web_search" }],
+				draftTools: [
+					{ argumentsText: '{"query":"elai', callId: "draft-1", toolName: "web_search" },
+				],
 				partialText: "streaming answer",
 				partialThinking: "streaming thought",
 				rounds: [],

@@ -186,7 +186,16 @@ export class LiveRunTimeline {
 			this.#finishModel("done", undefined, now);
 			// While the tool round is visible, its call rows stay in `tools` until they finish.
 			// Only a missed round has to fall back to the streamed draft arguments.
-			this.#commitRoundContent({ keepDrafts: runningTools || this.#tools.length > 0 });
+			const keepDrafts = runningTools || this.#tools.length > 0;
+			// A tool can start and finish between two polls: the round closed with `turns`
+			// advancing, but its call never appeared in `tools`. Mark the drafts done so the
+			// structured round cannot stay pending forever.
+			this.#settleDrafts(snapshot.tools);
+			this.#commitRoundContent({
+				commitMissedDrafts: true,
+				keepDrafts,
+				observed: snapshot.tools,
+			});
 			if (this.#tools.length > 0) this.#commitTools();
 			this.#modelIndex = undefined;
 			this.#currentAttempt = undefined;
@@ -236,10 +245,13 @@ export class LiveRunTimeline {
 					snapshot.failure,
 					now,
 				);
-				this.#commitRoundContent();
 				this.#modelIndex = undefined;
 				this.#currentAttempt = undefined;
 			}
+			// Settle drafts before `#commitTools` clears them, so a call the poll missed is
+			// still committed as a done row rather than dropped with the round.
+			this.#settleDrafts(snapshot.tools);
+			this.#commitRoundContent();
 			if (this.#tools.length > 0) this.#commitTools();
 			this.#currentRoundClosed = true;
 		}
@@ -406,7 +418,13 @@ export class LiveRunTimeline {
 	 * Commit what the finished model round produced before its tool calls start. `keepDrafts`
 	 * leaves the tool-call arguments for `#commitTools`, which pairs them with the tool output.
 	 */
-	#commitRoundContent(options: { keepDrafts?: boolean } = {}): void {
+	#commitRoundContent(
+		options: {
+			commitMissedDrafts?: boolean;
+			keepDrafts?: boolean;
+			observed?: LiveRunSnapshot["tools"];
+		} = {},
+	): void {
 		const round =
 			this.#currentRoundIndex === undefined ? undefined : this.#rounds[this.#currentRoundIndex];
 		if (this.#thinking.trim().length > 0) {
@@ -420,9 +438,19 @@ export class LiveRunTimeline {
 		}
 		this.#thinking = "";
 		this.#text = "";
-		if (options.keepDrafts === true) return;
+		const keepDrafts = options.keepDrafts === true;
+		// While calls are executing, their drafts belong to `#commitTools`, which pairs them with
+		// the real output. A closed round instead commits every draft the poll never saw.
+		if (keepDrafts && options.commitMissedDrafts !== true) return;
+		const observedTools = new Set([
+			...this.#tools.map((tool) => tool.callId),
+			...(options.observed ?? []).map((tool) => tool.callId),
+		]);
 		for (const draft of this.#drafts.values()) {
 			if (this.#committedToolCalls.has(draft.callId)) continue;
+			// A call visible in `tools` is committed with its real output by `#commitTools`;
+			// emitting the empty draft row here would hide that output.
+			if (observedTools.has(draft.callId)) continue;
 			this.#committedToolCalls.add(draft.callId);
 			this.#steps.push({
 				argumentsText: clip(draft.argumentsText ?? "", LIVE_RUN_TOOL_ARGUMENTS_MAX_CHARS),
@@ -431,8 +459,9 @@ export class LiveRunTimeline {
 				output: "",
 				toolName: draft.toolName,
 			});
+			// This draft is now a step; the observed ones stay for `#commitTools`.
+			this.#drafts.delete(draft.callId);
 		}
-		this.#drafts.clear();
 	}
 
 	#commitTools(): void {
@@ -446,7 +475,7 @@ export class LiveRunTimeline {
 						LIVE_RUN_TOOL_ARGUMENTS_MAX_CHARS,
 					),
 					callId: tool.callId,
-					isError: false,
+					isError: tool.isError === true,
 					output: clip(tool.output ?? "", LIVE_RUN_TOOL_OUTPUT_MAX_CHARS),
 					status: "done",
 					toolName: tool.toolName,
@@ -463,7 +492,7 @@ export class LiveRunTimeline {
 			);
 			this.#steps.push({
 				argumentsText,
-				isError: false,
+				isError: tool.isError === true,
 				kind: "tool",
 				output: clip(tool.output ?? "", LIVE_RUN_TOOL_OUTPUT_MAX_CHARS),
 				toolName: tool.toolName,
@@ -471,6 +500,35 @@ export class LiveRunTimeline {
 		}
 		this.#tools = [];
 		this.#drafts.clear();
+	}
+
+	/**
+	 * Close draft calls that never surfaced in `tools` as done. The tool ran (the round ended),
+	 * but the poll interval hid its start and end; leaving them pending would strand the round.
+	 */
+	#settleDrafts(observed: LiveRunSnapshot["tools"] = []): void {
+		const round =
+			this.#currentRoundIndex === undefined ? undefined : this.#rounds[this.#currentRoundIndex];
+		if (round === undefined || this.#drafts.size === 0) return;
+		const observedTools = new Set([
+			...this.#tools.map((tool) => tool.callId),
+			...observed.map((tool) => tool.callId),
+		]);
+		for (const draft of this.#drafts.values()) {
+			if (this.#committedToolCalls.has(draft.callId)) continue;
+			// A call visible in `tools` is committed by `#commitTools` with its real output.
+			if (observedTools.has(draft.callId)) continue;
+			const existing = round.toolCalls.find((tool) => tool.callId === draft.callId);
+			if (existing?.status === "done") continue;
+			this.#upsertRoundTool(round, {
+				argumentsText: clip(draft.argumentsText ?? "", LIVE_RUN_TOOL_ARGUMENTS_MAX_CHARS),
+				callId: draft.callId,
+				isError: existing?.isError ?? false,
+				output: existing?.output ?? "",
+				status: "done",
+				toolName: draft.toolName,
+			});
+		}
 	}
 
 	/** Keep each structured round's tool calls in sync with the live snapshot. */
@@ -498,7 +556,7 @@ export class LiveRunTimeline {
 					LIVE_RUN_TOOL_ARGUMENTS_MAX_CHARS,
 				),
 				callId: tool.callId,
-				isError: false,
+				isError: tool.isError === true,
 				output: clip(tool.output ?? "", LIVE_RUN_TOOL_OUTPUT_MAX_CHARS),
 				status: tool.status,
 				toolName: tool.toolName,

@@ -120,6 +120,7 @@ function phaseOf(
 interface ToolView {
 	readonly argumentsText?: string | undefined;
 	readonly callId: string;
+	readonly isError?: boolean | undefined;
 	readonly output?: string | undefined;
 	readonly status: "pending" | "running" | "done";
 	readonly toolName: string;
@@ -133,6 +134,7 @@ function sameTools(a: readonly ToolView[], b: readonly ToolView[]): boolean {
 			other !== undefined &&
 			tool.argumentsText === other.argumentsText &&
 			tool.callId === other.callId &&
+			(tool.isError === true) === (other.isError === true) &&
 			tool.output === other.output &&
 			tool.status === other.status &&
 			tool.toolName === other.toolName
@@ -167,6 +169,7 @@ function plainTools(state: LiveRunSnapshot): LiveRunState["tools"] {
 	return state.tools.map((tool) => ({
 		...(tool.argumentsText === undefined ? {} : { argumentsText: tool.argumentsText }),
 		callId: tool.callId,
+		...(tool.isError === true ? { isError: true } : {}),
 		...(tool.output === undefined ? {} : { output: tool.output }),
 		status: tool.status,
 		toolName: tool.toolName,
@@ -291,7 +294,7 @@ function appendCurrentSteps(steps: RunStep[], state: LiveRunState): void {
 	for (const tool of state.tools) {
 		steps.push({
 			argumentsText: tool.argumentsText ?? "",
-			isError: false,
+			isError: tool.isError === true,
 			kind: "tool",
 			output: tool.output ?? "",
 			toolName: tool.toolName,

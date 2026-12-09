@@ -925,6 +925,17 @@ export class TsukaimaLifecycle {
 			logger: this.runtimeLog,
 			pacing: this.conversationPacing,
 			policy: this.conversationPolicy,
+			readEntries: async (durableConversationId, entryId) => {
+				const host = this.conversationHost;
+				if (host === undefined) return [];
+				const entries = await host.listEntries(durableConversationId, 1_000, entryId);
+				return entries.map((entry) => ({
+					...(entry.data === undefined ? {} : { data: entry.data }),
+					id: String(entry.id),
+					kind: entry.kind,
+					...(entry.model === undefined ? {} : { model: entry.model }),
+				}));
+			},
 			runs: () => this.conversationRuns,
 			...(options?.reply?.pendingGraceMs === undefined
 				? {}

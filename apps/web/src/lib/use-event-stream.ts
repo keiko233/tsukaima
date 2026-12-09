@@ -9,6 +9,7 @@ import { applyRunDelta, getLiveRun, setLiveRun } from "./live-run-store";
 import { setLiveBaseline } from "./live-baseline-store";
 import { invalidateMessageLists, refreshMessageInCache } from "./message-cache";
 import { runtimeUrl } from "./runtime-url";
+import { publishSessionStreamEvent } from "./tanstack-ai/session-stream-bus";
 
 const EVENT_STREAM_URL = runtimeUrl("/events/stream");
 
@@ -76,6 +77,7 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			]);
 			return;
 		case "message.received":
+			publishSessionStreamEvent(event.sessionId, "message.received");
 			refreshConversation(queryClient);
 			// Channel events carry the platform message id, so the server resolves either that or
 			// a local row id from this one lookup.
@@ -91,6 +93,7 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			refreshConversation(queryClient);
 			return;
 		case "after.reply":
+			publishSessionStreamEvent(event.sessionId, "after.reply");
 			refreshConversation(queryClient);
 			void refreshMessageInCache(queryClient, event.sessionId, {
 				durableEntryId: event.entryId,
@@ -118,6 +121,7 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			]);
 			return;
 		case "session.baseline": {
+			publishSessionStreamEvent(event.sessionId, "session.baseline");
 			// Written to its own store first so the banner updates immediately; the settled state
 			// then invalidates the queries that carry the same value for a client that missed it.
 			setLiveBaseline(event.sessionId, event.baseline);
@@ -146,9 +150,11 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			const switchedSegment =
 				event.run?.segmentId !== undefined && event.run.segmentId !== previousSegmentId;
 			if (event.run === null || event.run.settled) {
+				publishSessionStreamEvent(event.sessionId, "run.settled");
 				refreshConversation(queryClient);
 				refreshSessionMessages(queryClient, event.sessionId);
 			} else if (switchedSegment) {
+				publishSessionStreamEvent(event.sessionId, "segment.switched");
 				// A steer froze the old segment and opened a new one; reload the transcript so the
 				// steering message and both segments render in their durable order immediately.
 				refreshSessionMessages(queryClient, event.sessionId);
@@ -164,9 +170,11 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			const switchedSegment =
 				event.patch.segmentId !== undefined && nextSegmentId !== previousSegmentId;
 			if (event.patch.settled === true) {
+				publishSessionStreamEvent(event.sessionId, "run.settled");
 				refreshConversation(queryClient);
 				refreshSessionMessages(queryClient, event.sessionId);
 			} else if (switchedSegment) {
+				publishSessionStreamEvent(event.sessionId, "segment.switched");
 				refreshSessionMessages(queryClient, event.sessionId);
 			}
 			return;
