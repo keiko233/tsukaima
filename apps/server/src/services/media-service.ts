@@ -85,7 +85,7 @@ const DEFAULT_MIME: Record<MediaKind, string> = {
 const normalizeBytes = (value: Uint8Array): Buffer =>
 	value instanceof Buffer ? value : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
 
-function sniffImageMime(bytes: Uint8Array): string | undefined {
+export function sniffImageMime(bytes: Uint8Array): string | undefined {
 	if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
 		return "image/jpeg";
 	}
@@ -166,6 +166,10 @@ export class MediaService {
 		this.#resolve = options.resolve;
 		this.#transport = options.transport;
 		this.#logger = options.logger?.child("tsukaima::server::media");
+	}
+
+	get blobsDir(): string {
+		return this.#blobsDir;
 	}
 
 	async store(input: MediaStoreInput): Promise<StoredMedia> {

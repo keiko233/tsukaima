@@ -31,7 +31,7 @@ export const mcpManifest: PluginManifest = pluginManifestSchema.parse({
 	hooks: [],
 	kind: "builtin",
 	name: MCP_PLUGIN_ID,
-	permissions: ["ui.panel", "tools", "audit.write", "storage.global"],
+	permissions: ["ui.panel", "tools", "audit.write", "storage.global", "media.read", "media.write"],
 	tools: [],
 	ui: [],
 	version: "0.1.0",
