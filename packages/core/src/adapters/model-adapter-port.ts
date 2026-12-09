@@ -16,6 +16,9 @@ import { sanitizeStreamChunks, wrapAdapterWithStreamSanitizer } from "./stream-s
 
 /** One provider entry of the adapter registry. `kind` picks the factory. */
 export type TanStackProviderConfig =
+	| ({ kind: "openai" } & Omit<TanStackOpenAICompatibleConfig, "baseURL"> & {
+				readonly baseURL?: string | undefined;
+			})
 	| ({ kind: "openai-compatible" } & TanStackOpenAICompatibleConfig)
 	| ({ kind: "anthropic" } & TanStackAnthropicConfig)
 	| ({ kind: "gemini" } & TanStackGeminiConfig)
@@ -29,10 +32,15 @@ export type TanStackProviderConfig =
 
 /** Per-model metadata a registry may carry; unknown models fall back to the adapter defaults. */
 export interface TanStackModelMetadata {
+	readonly api?: TanStackOpenAICompatibleConfig["api"];
 	readonly contextWindow?: number | undefined;
+	readonly inputModalities?:
+		| readonly ("text" | "image" | "audio" | "video" | "document")[]
+		| undefined;
 	readonly maxOutputTokens?: number | undefined;
 	readonly supportsReasoning?: boolean | undefined;
 	readonly thinkingLevels?: TanStackOpenAICompatibleConfig["thinkingLevels"];
+	readonly timeoutMs?: number | undefined;
 }
 
 export interface CreateTanStackModelAdapterPortOptions {
@@ -42,34 +50,66 @@ export interface CreateTanStackModelAdapterPortOptions {
 	readonly sanitizer?: OpenAIStreamSanitizerOptions;
 }
 
+const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+
 function buildAdapter(
 	providerId: string,
 	modelId: string,
 	config: TanStackProviderConfig,
 	sanitizer: OpenAIStreamSanitizerOptions,
+	metadata?: TanStackModelMetadata,
 	thinkingLevels?: TanStackOpenAICompatibleConfig["thinkingLevels"],
 ): AnyTextAdapter {
+	let adapter: AnyTextAdapter;
 	switch (config.kind) {
 		case "anthropic":
-			return createAnthropicAdapter(modelId, {
+			adapter = createAnthropicAdapter(modelId, {
 				...config,
+				...(metadata?.timeoutMs === undefined ? {} : { timeoutMs: metadata.timeoutMs }),
 				sanitizeStream: sanitizer,
 			}) as unknown as AnyTextAdapter;
+			break;
 		case "gemini":
-			return createGeminiAdapter(modelId, {
+			adapter = createGeminiAdapter(modelId, {
 				...config,
+				...(metadata?.timeoutMs === undefined ? {} : { timeoutMs: metadata.timeoutMs }),
 				sanitizeStream: sanitizer,
 			}) as unknown as AnyTextAdapter;
+			break;
 		case "custom":
-			return wrapAdapterWithStreamSanitizer(config.adapter, sanitizer);
-		case "openai-compatible":
-			return createOpenAICompatibleAdapter(modelId, {
+			adapter = wrapAdapterWithStreamSanitizer(config.adapter, sanitizer);
+			break;
+		case "openai":
+			adapter = createOpenAICompatibleAdapter(modelId, {
 				...config,
+				baseURL: config.baseURL ?? DEFAULT_OPENAI_BASE_URL,
+				...(metadata?.api === undefined ? {} : { api: metadata.api }),
+				...(metadata?.timeoutMs === undefined ? {} : { timeoutMs: metadata.timeoutMs }),
 				...(thinkingLevels === undefined ? {} : { thinkingLevels }),
 				name: config.name ?? providerId,
 				sanitizer,
 			}) as unknown as AnyTextAdapter;
+			break;
+		case "openai-compatible":
+			adapter = createOpenAICompatibleAdapter(modelId, {
+				...config,
+				...(metadata?.api === undefined ? {} : { api: metadata.api }),
+				...(metadata?.timeoutMs === undefined ? {} : { timeoutMs: metadata.timeoutMs }),
+				...(thinkingLevels === undefined ? {} : { thinkingLevels }),
+				name: config.name ?? providerId,
+				sanitizer,
+			}) as unknown as AnyTextAdapter;
+			break;
 	}
+	if (metadata?.inputModalities !== undefined) {
+		Object.defineProperty(adapter, "inputModalities", {
+			configurable: true,
+			enumerable: true,
+			value: [...metadata.inputModalities],
+			writable: true,
+		});
+	}
+	return adapter;
 }
 
 /**
@@ -98,8 +138,11 @@ export function createTanStackModelAdapterPort(
 					input.modelId,
 					provider,
 					sanitizer,
+					metadata,
 					metadata?.thinkingLevels ??
-						(provider.kind === "openai-compatible" ? provider.thinkingLevels : undefined) ??
+						(provider.kind === "openai-compatible" || provider.kind === "openai"
+							? provider.thinkingLevels
+							: undefined) ??
 						thinkingLevelsFor(input.providerId, input.modelId),
 				),
 				...(metadata?.contextWindow === undefined ? {} : { contextWindow: metadata.contextWindow }),

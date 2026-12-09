@@ -384,6 +384,10 @@ describe("admin auth", () => {
 
 		const paths = collectAdminProcedurePaths(appRouter.admin).toSorted();
 		const sampleInputs: Record<string, unknown> = {
+			"aiProviders/delete": { id: "openai" },
+			"aiProviders/discoverModels": { kind: "openai" },
+			"aiProviders/list": {},
+			"aiProviders/upsert": { profile: { id: "default", kind: "openai", models: [] } },
 			"chats/createLocal": { sessionTitle: "Sample", title: "Sample" },
 			"chats/list": {},
 			"chatSnapshot/apply": { id: "snapshot-1" },

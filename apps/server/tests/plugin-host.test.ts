@@ -217,7 +217,6 @@ describe("plugin host", () => {
 		withApp({}, async (lifecycle) => {
 			const plugins = await lifecycle.pluginHost.list();
 			expect(plugins.map((plugin) => plugin.name)).toEqual([
-				"openai-compatible",
 				"acp",
 				"onebot-napcat",
 				"history",
@@ -372,19 +371,24 @@ describe("plugin host", () => {
 
 	test("lets another plugin query the enabled model catalog", async () =>
 		withApp({}, async (lifecycle) => {
-			await lifecycle.updatePluginConfig("openai-compatible", {
+			await lifecycle.aiProviders.upsert({
 				apiKey: "test-key",
-				baseUrl: "https://models.example/v1",
-				models: [
-					{
-						enabled: true,
-						id: "vision-reasoner",
-						supportsImage: true,
-						supportsReasoning: true,
-					},
-					{ enabled: true, id: "text-chat" },
-					{ enabled: false, id: "disabled-chat" },
-				],
+				profile: {
+					baseUrl: "https://models.example/v1",
+					enabled: true,
+					id: "default",
+					kind: "openai-compatible",
+					models: [
+						{
+							enabled: true,
+							id: "vision-reasoner",
+							supportsImage: true,
+							supportsReasoning: true,
+						},
+						{ enabled: true, id: "text-chat" },
+						{ enabled: false, id: "disabled-chat" },
+					],
+				},
 			});
 			const observer = lifecycle.pluginHost.context("fake-channel");
 			if (observer === undefined) throw new Error("fake-channel context missing");
@@ -395,7 +399,7 @@ describe("plugin host", () => {
 			expect(await observer.models.listModels({ capability: "vision", input: "image" })).toEqual([
 				expect.objectContaining({
 					id: "vision-reasoner",
-					pluginId: "openai-compatible",
+					pluginId: "ai-providers",
 					providerId: "openai-compatible",
 				}),
 			]);
@@ -440,7 +444,7 @@ describe("plugin host", () => {
 	test("rejects an RPC call outside the requested plugin namespace", async () =>
 		withApp({}, async (lifecycle) => {
 			await expect(
-				lifecycle.pluginHost.invokeRpc("onebot-napcat.reconnect", undefined, "openai-compatible"),
+				lifecycle.pluginHost.invokeRpc("onebot-napcat.reconnect", undefined, "acp"),
 			).rejects.toThrow("does not belong to");
 		}));
 
@@ -519,47 +523,58 @@ describe("plugin host", () => {
 			expect(lifecycle.pluginHost.resolveModelToolName("send")).toBeUndefined();
 		}));
 
-	test("merges nested secret maps without leaking values and aggregates multiple model providers", async () =>
+	test("masks provider secrets without leaking values and aggregates multiple model providers", async () =>
 		withApp({}, async (lifecycle) => {
-			await lifecycle.updatePluginConfig("openai-compatible", {
-				profileApiKeys: {
-					default: "secret-primary",
-					secondary: "secret-secondary",
+			await lifecycle.aiProviders.upsert({
+				apiKey: "secret-primary",
+				profile: {
+					baseUrl: "https://primary.example/v1",
+					enabled: true,
+					id: "default",
+					kind: "openai-compatible",
+					models: [{ enabled: true, id: "primary-chat" }],
 				},
-				profiles: [
-					{
-						baseUrl: "https://primary.example/v1",
-						enabled: true,
-						id: "default",
-						models: [{ enabled: true, id: "primary-chat" }],
-					},
-					{
-						baseUrl: "https://secondary.example/v1",
-						enabled: true,
-						id: "secondary",
-						models: [{ enabled: true, id: "secondary-chat" }],
-					},
-				],
 			});
-			const view = await lifecycle.pluginConfigView("openai-compatible");
-			expect(JSON.stringify(view)).not.toContain("secret-primary");
-			expect(JSON.stringify(view)).not.toContain("secret-secondary");
-			expect(view.secretsSet).toEqual(
-				expect.arrayContaining([
-					"profileApiKeys",
-					"profileApiKeys.default",
-					"profileApiKeys.secondary",
-				]),
+			await lifecycle.aiProviders.upsert({
+				apiKey: "secret-secondary",
+				profile: {
+					baseUrl: "https://secondary.example/v1",
+					enabled: true,
+					id: "secondary",
+					kind: "openai-compatible",
+					models: [{ enabled: true, id: "secondary-chat" }],
+				},
+			});
+			const views = lifecycle.aiProviders.list();
+			expect(JSON.stringify(views)).not.toContain("secret-primary");
+			expect(JSON.stringify(views)).not.toContain("secret-secondary");
+			expect(
+				views.map((view) => ({ hasApiKey: view.hasApiKey, providerId: view.providerId })),
+			).toEqual([
+				{ hasApiKey: true, providerId: "openai-compatible" },
+				{ hasApiKey: true, providerId: "openai-compatible:secondary" },
+			]);
+
+			const catalog = await lifecycle.pluginHost.listModels();
+			expect(catalog.map((model) => model.providerId)).toEqual(
+				expect.arrayContaining(["openai-compatible", "openai-compatible:secondary"]),
 			);
 
-			// Updating one subkey preserves the sibling subkey.
-			await lifecycle.updatePluginConfig("openai-compatible", {
-				profileApiKeys: {
-					secondary: null,
+			// Clearing one profile's key preserves the sibling profile's key.
+			await lifecycle.aiProviders.upsert({
+				apiKey: null,
+				profile: {
+					baseUrl: "https://secondary.example/v1",
+					enabled: true,
+					id: "secondary",
+					kind: "openai-compatible",
+					models: [{ enabled: true, id: "secondary-chat" }],
 				},
 			});
-			const afterDelete = await lifecycle.pluginConfigView("openai-compatible");
-			expect(afterDelete.secretsSet).toContain("profileApiKeys.default");
-			expect(afterDelete.secretsSet).not.toContain("profileApiKeys.secondary");
+			const afterDelete = lifecycle.aiProviders.list();
+			expect(afterDelete.find((v) => v.providerId === "openai-compatible")?.hasApiKey).toBe(true);
+			expect(
+				afterDelete.find((v) => v.providerId === "openai-compatible:secondary")?.hasApiKey,
+			).toBe(false);
 		}));
 });

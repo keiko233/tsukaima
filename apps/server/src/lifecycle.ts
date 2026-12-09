@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { chat } from "@tanstack/ai";
 import {
 	ConversationExecutionLock,
 	ModelPolicyRouter,
@@ -12,6 +13,7 @@ import {
 	createCompositeModelPort,
 	createDrizzleHarnessPersistence,
 	createFakeModel,
+	modelPortToTextAdapter,
 	type ActivityWindowEvent,
 	type AdmittedTurn,
 	type ConversationGatePort,
@@ -127,6 +129,7 @@ import {
 	type BackupDrillRunResult,
 } from "./services/backup-drill-scheduler.ts";
 import { ChannelRegistry } from "./services/channel-registry.ts";
+import { AiProviderRegistry } from "./services/ai-provider-registry.ts";
 import {
 	ADMIN_OPS_TOOL_NAMES,
 	authorizeAdminOpsToolCall,
@@ -347,6 +350,7 @@ export class TsukaimaLifecycle {
 	readonly conversationRouter: ConversationRouter;
 	readonly conversationRuns: ConversationRunService;
 	readonly hooks: HookBus;
+	readonly aiProviders: AiProviderRegistry;
 	readonly pluginHost: PluginHost;
 	readonly pluginMigrations: MigrationRegistry;
 	readonly pluginDatabases: PluginDatabaseStore;
@@ -1014,6 +1018,17 @@ export class TsukaimaLifecycle {
 				return model === undefined ? settings : { ...settings, model };
 			},
 			resolveAdapter: async (ref) => {
+				if (this.modelOverride?.providerId !== ref.providerId) {
+					const builtIn = await this.aiProviders.resolveAdapter(ref);
+					if (builtIn !== undefined) {
+						return {
+							adapter: builtIn.adapter,
+							...(builtIn.contextWindow === undefined
+								? {}
+								: { contextWindow: builtIn.contextWindow }),
+						};
+					}
+				}
 				const port = await this.workspaceModelPort(ref.providerId);
 				return createModelPortTextAdapter(port, ref);
 			},
@@ -1627,6 +1642,13 @@ export class TsukaimaLifecycle {
 			storage: this.pluginStorage,
 			tasks: this.pluginTasks,
 		});
+		this.aiProviders = new AiProviderRegistry({
+			database: () => this.domainDatabase,
+			env: this.env,
+			logger: this.logger.child("tsukaima::server::ai-providers"),
+			pluginHost: () => this.pluginHost,
+		});
+		this.aiProviders.onChange(() => this.refreshActiveModelProvider());
 		this.toolCompression = new ToolCompressionService({
 			audit: (entry) => this.writeAudit(entry),
 			database: () => this.domainDatabase,
@@ -2711,6 +2733,7 @@ export class TsukaimaLifecycle {
 		// host therefore prepares plugin surfaces first, then resolves the active provider.
 		this.transition("plugins");
 		await this.pluginHost.prepare();
+		await this.aiProviders.start();
 		for (const decisionProvider of createNativeDecisionProviders(this.env)) {
 			if (this.pluginHost.modelProvider(decisionProvider.id) === undefined) {
 				this.pluginHost.registerModelProvider("system", decisionProvider);
@@ -2814,6 +2837,31 @@ export class TsukaimaLifecycle {
 			...(this.harnessPersistence === undefined
 				? {}
 				: { persistence: this.harnessPersistence.persistence }),
+			...(this.modelOverride !== undefined
+				? {}
+				: {
+						resolveAdapter: async (input) => {
+							const builtIn = await this.aiProviders.resolveAdapter(input);
+							if (builtIn !== undefined) return builtIn;
+							const port = await this.workspaceModelPort(input.providerId);
+							const adapter = modelPortToTextAdapter(
+								port,
+								{ modelId: input.modelId, providerId: input.providerId },
+								input.thinking === undefined ? undefined : { thinking: input.thinking },
+							);
+							const found = port.models.getModel(input.providerId, input.modelId);
+							return {
+								adapter,
+								...(found?.contextWindow === undefined
+									? {}
+									: { contextWindow: found.contextWindow }),
+								...(found?.maxTokens === undefined ? {} : { maxOutputTokens: found.maxTokens }),
+								modelId: input.modelId,
+								providerId: input.providerId,
+								supportsReasoning: found?.reasoning ?? false,
+							};
+						},
+					}),
 			timeZone: this.config.timeZone,
 			resolveFallbackModelRef: (ref) => this.resolveSyncAcpModelRef(ref),
 			resolveToolDescription: (tool) => this.toolCompression.resolveDescription(tool),
@@ -3155,6 +3203,10 @@ export class TsukaimaLifecycle {
 		this.runtimeLog.error("lifecycle failed", { reason, stage: this.currentStage });
 	}
 
+	async refreshActiveModelProvider(): Promise<void> {
+		await this.refreshModelPort();
+	}
+
 	private async refreshModelPort(settings?: RuntimeSettings): Promise<void> {
 		if (this.modelOverride !== undefined || this.domainDatabase === undefined) return;
 		const effectiveSettings = settings ?? (await readRuntimeSettings(this.domainDatabase));
@@ -3316,6 +3368,38 @@ export class TsukaimaLifecycle {
 			promptPreview: previewText(prompt),
 			providerId: selected.provider,
 		});
+		if (this.modelOverride === undefined) {
+			const builtIn = await this.aiProviders.resolveAdapter({
+				modelId: selected.id,
+				providerId: selected.provider,
+				thinking: "low",
+			});
+			if (builtIn !== undefined) {
+				const abortController = new AbortController();
+				const onAbort = () => abortController.abort(signal?.reason);
+				if (signal?.aborted === true) abortController.abort(signal.reason);
+				else signal?.addEventListener("abort", onAbort, { once: true });
+				try {
+					const result = await chat({
+						abortController,
+						adapter: builtIn.adapter,
+						messages: [{ content: prompt, role: "user" }],
+						...(builtIn.supportsReasoning ? { reasoning: "low" as const } : {}),
+						stream: false,
+						threadId: randomUUID(),
+					});
+					this.runtimeLog.debug("memory prompt completion finished", {
+						durationMs: Math.round(performance.now() - startedAt),
+						modelId: selected.id,
+						outputChars: result.text.length,
+						providerId: selected.provider,
+					});
+					return result.text;
+				} finally {
+					signal?.removeEventListener("abort", onAbort);
+				}
+			}
+		}
 		const response = await model.models.completeSimple(
 			selected,
 			{
@@ -3913,6 +3997,7 @@ export class TsukaimaLifecycle {
 		this.schedules.stop();
 		this.replyDispatcher.stopPendingReconciliation();
 		await this.workspaceNative.dispose();
+		this.aiProviders.stop();
 		await this.pluginHost.stop();
 		await this.conversationHost?.close();
 		await this.cache.close();

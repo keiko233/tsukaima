@@ -3,7 +3,6 @@ import { imageGenerationPlugin } from "@tsukaima-plugin/image-generation";
 import { mcpPlugin } from "@tsukaima-plugin/mcp";
 import { mediaUnderstandingPlugin } from "@tsukaima-plugin/media-understanding";
 import { oneBotNapCatPlugin } from "@tsukaima-plugin/onebot-napcat";
-import { openAiCompatiblePlugin } from "@tsukaima-plugin/openai-compatible";
 import { proactiveSchedulerPlugin } from "@tsukaima-plugin/proactive-scheduler";
 import { skillsPlugin } from "@tsukaima-plugin/skills";
 import { stickerMemePlugin } from "@tsukaima-plugin/sticker-meme";
@@ -17,7 +16,6 @@ import { chatHistoryPlugin } from "./chat-history.ts";
  * packages, so the app core depends on one place instead of scattered plugin code.
  */
 export const builtinPlugins: readonly TsukaimaPlugin[] = [
-	openAiCompatiblePlugin,
 	acpPlugin,
 	oneBotNapCatPlugin,
 	chatHistoryPlugin,

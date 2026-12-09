@@ -29,7 +29,6 @@
         "@tsukaima-plugin/mcp": "workspace:*",
         "@tsukaima-plugin/media-understanding": "workspace:*",
         "@tsukaima-plugin/onebot-napcat": "workspace:*",
-        "@tsukaima-plugin/openai-compatible": "workspace:*",
         "@tsukaima-plugin/proactive-scheduler": "workspace:*",
         "@tsukaima-plugin/skills": "workspace:*",
         "@tsukaima-plugin/sticker-meme": "workspace:*",
@@ -340,25 +339,6 @@
         "@tsukaima/sdk": "workspace:*",
         "@tsukaima/ui": "workspace:*",
         "es-toolkit": "1.53.2",
-        "lucide-react": "^1.72.0",
-        "zod": "4.6.7",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-        "react": "^19.3.1",
-        "react-dom": "^19.3.1",
-      },
-    },
-    "plugins/openai-compatible": {
-      "name": "@tsukaima-plugin/openai-compatible",
-      "version": "0.44.1",
-      "dependencies": {
-        "@inlang/paraglide-js": "^3.2.2",
-        "@tsukaima/contracts": "workspace:*",
-        "@tsukaima/core": "workspace:*",
-        "@tsukaima/sdk": "workspace:*",
-        "@tsukaima/ui": "workspace:*",
         "lucide-react": "^1.72.0",
         "zod": "4.6.7",
       },
@@ -1063,8 +1043,6 @@
     "@tsukaima-plugin/media-understanding": ["@tsukaima-plugin/media-understanding@workspace:plugins/media-understanding"],
 
     "@tsukaima-plugin/onebot-napcat": ["@tsukaima-plugin/onebot-napcat@workspace:plugins/onebot-napcat"],
-
-    "@tsukaima-plugin/openai-compatible": ["@tsukaima-plugin/openai-compatible@workspace:plugins/openai-compatible"],
 
     "@tsukaima-plugin/proactive-scheduler": ["@tsukaima-plugin/proactive-scheduler@workspace:plugins/proactive-scheduler"],
 

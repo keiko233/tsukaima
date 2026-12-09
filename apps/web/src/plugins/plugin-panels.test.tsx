@@ -7,7 +7,6 @@ import acpUi from "../../../../plugins/acp/src/ui.tsx";
 import imageGenerationUi from "../../../../plugins/image-generation/src/ui.tsx";
 import { oneBotNapCatManifest } from "../../../../plugins/onebot-napcat/src/manifest.ts";
 import oneBotUi from "../../../../plugins/onebot-napcat/src/ui.tsx";
-import openAiUi from "../../../../plugins/openai-compatible/src/ui.tsx";
 import proactiveUi from "../../../../plugins/proactive-scheduler/src/ui.tsx";
 import skillsUi from "../../../../plugins/skills/src/ui.tsx";
 import stickerUi from "../../../../plugins/sticker-meme/src/ui.tsx";
@@ -16,7 +15,6 @@ import { i18n as acpI18n } from "../../../../plugins/acp/src/i18n.ts";
 import { i18n as imageGenerationI18n } from "../../../../plugins/image-generation/src/i18n.ts";
 import { i18n as mcpI18n } from "../../../../plugins/mcp/src/i18n.ts";
 import { i18n as oneBotI18n } from "../../../../plugins/onebot-napcat/src/i18n.ts";
-import { i18n as openAiI18n } from "../../../../plugins/openai-compatible/src/i18n.ts";
 import { i18n as proactiveI18n } from "../../../../plugins/proactive-scheduler/src/i18n.ts";
 import { i18n as skillsI18n } from "../../../../plugins/skills/src/i18n.ts";
 import { i18n as stickerI18n } from "../../../../plugins/sticker-meme/src/i18n.ts";
@@ -120,74 +118,6 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("重连退避");
 		expect(zh).toContain("连接");
 		expect(zh).not.toContain(">wsUrl<");
-	});
-
-	test("renders the openai-compatible provider panel with a model catalog", () => {
-		const html = renderPanel(openAiUi, openAiI18n.bind("en"), {
-			...plugin,
-			config: {
-				baseUrl: "https://models.example/v1",
-				models: [
-					{
-						enabled: true,
-						free: true,
-						id: "fast-chat",
-						modelType: "classifier",
-						name: "Fast Chat",
-						supportsTools: true,
-						vendor: "vendor-a",
-					},
-					{ enabled: false, id: "slow-chat" },
-				],
-			},
-			id: "openai-compatible",
-			name: "openai-compatible",
-			secretKeys: ["apiKey"],
-		});
-		expect(html).toContain("Models");
-		expect(html).toContain("Discover models");
-		expect(html).toContain("fast-chat");
-		expect(html).toContain("Fast Chat");
-		expect(html).toContain("slow-chat");
-		// Compact rows carry badges and capability chips; the editors stay behind `Details`.
-		expect(html).toContain("128k");
-		expect(html).toContain("free");
-		expect(html).toContain("classifier");
-		expect(html).toContain("tools");
-		expect(html).toContain("decision");
-		expect(html).toContain("Default");
-		expect(html).toContain("Details");
-		expect(html).toContain("Remove model");
-		expect(html).not.toContain("Temperature");
-		expect(html).not.toContain("Stop sequences");
-		// Grouping, filtering, and batch actions are part of the list, not a separate screen.
-		expect(html).toContain("Select all filtered");
-		expect(html).toContain("Deselect all filtered");
-		expect(html).toContain("Expand all");
-		expect(html).toContain("Enabled only");
-		expect(html).toContain("By vendor");
-		expect(html).toContain("By type");
-		expect(html).not.toContain("Edit this value in the plugin configuration JSON.");
-		expect(html.indexOf("onebot-napcat")).toBe(-1);
-	});
-
-	test("localizes the compact openai-compatible model list in zh-cn", () => {
-		const html = renderPanel(openAiUi, openAiI18n.bind("zh-cn"), {
-			...plugin,
-			config: {
-				baseUrl: "https://models.example/v1",
-				models: [{ enabled: true, id: "fast-chat", name: "Fast Chat" }],
-			},
-			id: "openai-compatible",
-			name: "openai-compatible",
-			secretKeys: ["apiKey"],
-		});
-		expect(html).toContain("模型目录");
-		expect(html).toContain("详情");
-		expect(html).toContain("全选筛选结果");
-		expect(html).toContain("取消全选筛选结果");
-		expect(html).toContain("仅启用");
-		expect(html).toContain("按厂商");
 	});
 
 	test("renders the proactive-scheduler panel in en and zh-cn", () => {
