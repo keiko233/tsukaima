@@ -2765,6 +2765,10 @@ export class TsukaimaLifecycle {
 			},
 			decideChoice: async (request: Parameters<PluginHost["decideChoiceModel"]>[0]) =>
 				await this.pluginHost.decideChoiceModel(request, MODEL_CAPABILITIES.sidechat),
+			eligibleDecision: async () =>
+				(await this.pluginHost.listModels({ capability: MODEL_CAPABILITIES.decisionChoice })).map(
+					(candidate) => ({ modelId: candidate.id, providerId: candidate.providerId }),
+				),
 			complete: async (
 				target: { readonly modelId: string; readonly providerId: string },
 				prompt: string,

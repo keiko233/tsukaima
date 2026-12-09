@@ -88,6 +88,7 @@ export interface SidechatModels {
 	/** Model currently serving conversations; the fallback when nothing is configured. */
 	readonly active: () => SidechatModelTarget | undefined;
 	readonly eligible: () => Promise<readonly SidechatModelTarget[]>;
+	readonly eligibleDecision?: () => Promise<readonly SidechatModelTarget[]>;
 	readonly complete: (
 		target: SidechatModelTarget,
 		prompt: string,

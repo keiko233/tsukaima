@@ -1303,10 +1303,15 @@ export class AiProviderRegistry {
 				request: PluginDecisionChoiceRequest,
 			): Promise<PluginDecisionChoiceResult> => {
 				if (!configured) throw new Error(`AI provider ${providerId} is not configured`);
-				const model =
-					enabledModels.find(
-						(candidate) => candidate.id === request.modelId && supportsDecisionModel(candidate),
-					) ?? enabledModels.find(supportsDecisionModel);
+				const requestedModel =
+					request.modelId === undefined
+						? undefined
+						: enabledModels.find(
+								(candidate) =>
+									candidate.id === request.modelId &&
+									(candidate.modelType === "chat" || candidate.modelType === "classifier"),
+							);
+				const model = requestedModel ?? enabledModels.find(supportsDecisionModel);
 				if (model === undefined) {
 					throw new Error("No enabled decision model is configured");
 				}
@@ -1336,7 +1341,11 @@ export class AiProviderRegistry {
 					};
 				}
 
-				if (profile.kind === "openai" || profile.kind === "openai-compatible") {
+				const effectiveApiMode = resolveModelApiMode(model, profile.apiMode);
+				if (
+					(profile.kind === "openai" || profile.kind === "openai-compatible") &&
+					effectiveApiMode !== "openai-responses"
+				) {
 					const decided = await this.#requestOpenAiChoice(
 						baseUrl,
 						apiKey,
@@ -1354,7 +1363,11 @@ export class AiProviderRegistry {
 					};
 				}
 
-				const resolved = await this.resolveAdapter({ modelId: model.id, providerId });
+				const resolved = await this.resolveAdapter({
+					modelId: model.id,
+					providerId,
+					...(model.supportsReasoning ? { thinking: "minimal" as const } : {}),
+				});
 				if (resolved === undefined) {
 					throw new Error(`AI provider ${providerId} adapter is unavailable`);
 				}
@@ -1370,8 +1383,8 @@ export class AiProviderRegistry {
 				} else {
 					request.signal?.addEventListener("abort", onAbort, { once: true });
 				}
-				const modelOptions = buildModelOptionsForKind(profile.kind, "inherit", {
-					maxTokens: request.maxTokens ?? 128,
+				const modelOptions = buildModelOptionsForKind(profile.kind, effectiveApiMode, {
+					maxTokens: request.maxTokens ?? 512,
 					temperature: 0,
 				});
 				try {
@@ -1380,6 +1393,7 @@ export class AiProviderRegistry {
 						adapter: resolved.adapter,
 						messages: [{ content: request.context, role: "user" }],
 						...(modelOptions === undefined ? {} : { modelOptions }),
+						...(model.supportsReasoning ? { reasoning: "minimal" as const } : {}),
 						stream: false,
 						systemPrompts: [system],
 						threadId: randomUUID(),
@@ -1679,7 +1693,10 @@ export class AiProviderRegistry {
 			method: "POST",
 			...(request.signal === undefined ? {} : { signal: request.signal }),
 		});
-		if (!response.ok) return undefined;
+		if (!response.ok) {
+			if (response.status === 404 || response.status === 405) return undefined;
+			throw new Error(`Decision request failed with ${response.status}`);
+		}
 		const payload = (await response.json()) as {
 			readonly answers?: {
 				readonly routing?: {

@@ -397,3 +397,34 @@ test("conversation gate stays unconfigured without an active or eligible model",
 	});
 	expect(decideCalls).toBe(0);
 });
+
+test("usesDecisionModel recognizes provider-prefixed native and eligible decision models", async () => {
+	const gate = new ConversationGateService({
+		decisionModels: new NativeDecisionModels({}),
+		defaultModelId: async () => "openai-compatible:classifier-1",
+		logger,
+		models: {
+			active: () => ({ modelId: "gpt-4o", providerId: "openai" }),
+			complete: async () => '{"decision":"REPLY"}',
+			eligible: async () => [
+				{ modelId: "classifier-1", providerId: "openai-compatible" },
+				{ modelId: "gpt-4o", providerId: "openai" },
+			],
+			eligibleDecision: async () => [{ modelId: "classifier-1", providerId: "openai-compatible" }],
+		},
+	});
+
+	expect(await gate.usesDecisionModel(defaultConversationPolicy.gate)).toBe(true);
+	expect(
+		await gate.usesDecisionModel({
+			...defaultConversationPolicy.gate,
+			model: "typesafe-decision:jev-latest",
+		}),
+	).toBe(true);
+	expect(
+		await gate.usesDecisionModel({
+			...defaultConversationPolicy.gate,
+			model: "openai:gpt-4o",
+		}),
+	).toBe(false);
+});
