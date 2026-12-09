@@ -9,7 +9,7 @@
 
 All persistent reads and writes go through storage services; workers do not share mutable SQLite handles except through the host API.
 
-## pi-durable usage
+## TanStack Harness usage
 
 A durable **Conversation** represents a stable logical chat or task context. Each conversation has immutable entries and documents.
 
@@ -24,10 +24,10 @@ Mapping:
 | Coding run | Task-owned child conversation with coding tools |
 | Proactive campaign | Background task plus target conversation references |
 
-`pi-durable` provides:
+`@tanstack/ai-harness` provides:
 
-- Atomic commits of entries, documents, and tasks.
-- Durable generation/tool tasks with restart recovery.
+- Atomic commits of transcript and host records.
+- Durable model/tool turns with restart recovery.
 - Busy handling with `steer` and `follow-up` placement.
 - Compaction.
 - Per-conversation agent configuration.
@@ -35,21 +35,19 @@ Mapping:
 
 Conversations are never reused for different logical chats. A conversation reset is allowed only as a user-visible action and preserves raw history.
 
-## SQLite adapter
+## SQLite persistence
 
-The first implementation adds a Bun adapter:
+The Drizzle adapters in `packages/core/src/persistence` implement:
 
-- `BunSqliteDatabase` implements the portable `SqliteDatabase` interface used by `pi-durable`.
-- It wraps `bun:sqlite`.
-- It provides `exec`, `run`, `runCounted`, `get`, `all`, `transaction`, and `close`.
-- It serializes operations, configures WAL and normal synchronous mode, and uses an explicit busy timeout.
-- `SqliteStorage.open(bunDb, { prefix })` creates the durable storage.
+- `@tanstack/ai-persistence` `LogStore`, `SessionIndexStore`, and `MetadataStore`.
+- Ordered log entries, idempotent input offers, ownership fencing, and restart recovery.
+- Generated SQLite migrations owned by `packages/db`; applied migrations are never edited.
 
-The adapter is conformance-tested against a fake model and fake channel before production use. If upstream Pi later ships a supported Bun SQLite adapter, this local adapter is replaced.
+The adapters are conformance-tested with deterministic models and temporary databases.
 
 ## Domain database
 
-Domain data uses SQLite with Drizzle ORM in a separate database file from durable conversation storage:
+Domain data and Harness persistence use SQLite with Drizzle ORM in `domain.sqlite`:
 
 - identities and aliases
 - user/profile/relationship facts
@@ -59,7 +57,9 @@ Domain data uses SQLite with Drizzle ORM in a separate database file from durabl
 - policy, audit, deployment, and migration records
 - media index
 
-Durable chat entries remain in `durable.sqlite`. Domain records that are useful outside one chat (people, facts, plugin registry, audit) live in `domain.sqlite`. IDs reference, but do not duplicate, durable conversation/entry IDs. Ephemeral TTL state, live-run snapshots, and plugin caches live in `cache.sqlite` and are never the source of truth; see [KV cache](kv-cache.md).
+Harness records remain in their `harness_*` tables; domain records keep their own tables and foreign
+keys. Ephemeral TTL state, live-run snapshots, and plugin caches live in `cache.sqlite` and are
+never the source of truth; see [KV cache](kv-cache.md).
 
 The domain database uses:
 

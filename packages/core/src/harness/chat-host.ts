@@ -38,6 +38,7 @@ import {
 	type HarnessHostOptions,
 	type HarnessPersistence,
 	type HarnessSession,
+	type JoinContext,
 	type SessionEvent,
 	type TurnAdditions,
 	type UserInput,
@@ -117,6 +118,13 @@ import {
 	formatEnvelopeLine,
 } from "../turn-format.ts";
 import { TSUKAIMA_CHAT_HARNESS_NAME, assertNoCodingToolsOnChatSurface } from "./index.ts";
+import {
+	imEnvelopeRecord,
+	imLogState,
+	imModelProjection,
+	imTurnRecord,
+	type ImLogState,
+} from "./im-records.ts";
 import { waitForPendingTransactions } from "../persistence/transaction.ts";
 import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
 import { ChatToolCatalog, type ThreadToolAccessState } from "./tool-bridge.ts";
@@ -147,6 +155,15 @@ const NS_POLICY = "tsukaima:chat:policy";
 const NS_SUBMISSION = "tsukaima:chat:submission";
 const NS_TOOLS = "tsukaima:chat:tools";
 const NS_META = "tsukaima:chat:meta";
+
+interface TurnControl {
+	readonly activityId: string;
+	readonly conversationId: string;
+	readonly inputs: readonly TurnContextInput[];
+	readonly kind: ChatRunKind;
+	readonly runningRequest: string;
+	readonly triggers: readonly TurnTrigger[];
+}
 
 type StoredEnvelope = Record<string, unknown> & {
 	readonly id: string;
@@ -523,6 +540,7 @@ export class TanStackConversationHost
 	private readonly activityFlushes = new Set<string>();
 	private readonly pendingFlushes = new Set<Promise<void>>();
 	private readonly activeRuns = new Map<string, RunTrackState>();
+	private readonly runsByOperation = new Map<string, RunTrackState>();
 	private readonly activeSubmissions = new Map<string, Map<string, { startedAtMs: number }>>();
 	private readonly answerWaiters = new Map<
 		string,
@@ -542,21 +560,15 @@ export class TanStackConversationHost
 	>();
 	private readonly interruptTimes = new Map<string, number[]>();
 	private readonly turnContextSnapshots = new Map<string, TurnContextSnapshot>();
-	private readonly runTurnMetadata = new Map<
-		string,
-		{
-			readonly inputs: readonly TurnContextInput[];
-			readonly kind: ChatRunKind;
-			readonly runningRequest: string;
-			readonly triggers: readonly TurnTrigger[];
-		}
-	>();
+	private readonly nativeJoinContexts = new Set<string>();
+	private readonly runTurnMetadata = new Map<string, TurnControl>();
 	private readonly discoveredToolsByThread = new Map<string, Set<string>>();
 	private readonly toolAccessCache = new Map<string, ThreadToolAccessState>();
 	private readonly conversationSessions = new Map<string, HarnessSession>();
 	private readonly resolvedAdapterByThread = new Map<string, AnyTextAdapter>();
 	private readonly operationToThread = new Map<string, string>();
 	private readonly primaryRequestByOperation = new Map<string, string>();
+	private readonly latestRequestByOperation = new Map<string, string>();
 	private readonly recoveredTurns = new Map<
 		string,
 		{
@@ -610,8 +622,14 @@ export class TanStackConversationHost
 			name: TSUKAIMA_CHAT_HARNESS_NAME,
 			plugins: () => [this.createChatSessionPlugin()],
 			systemPrompts: [PINNED_UNICODE_EMOJI_RULE],
+			durability: {
+				addRecordsToModelContext: imModelProjection,
+				logState: imLogState,
+			},
 			turn: {
 				beforeFinish: (ctx) => this.handleBeforeFinish(ctx),
+				canJoin: () => true,
+				onJoin: async (ctx) => this.handleNativeJoin(ctx),
 				onModelError: retryTransientErrors({ maxRetries: 2 }),
 			},
 		});
@@ -697,6 +715,33 @@ export class TanStackConversationHost
 		const session = await this.harnessHost.open(this.chatHarness, { threadId });
 		this.conversationSessions.set(threadId, session);
 		return session;
+	}
+
+	private async appendNativeEnvelope(
+		conversationId: string,
+		envelope: StoredEnvelope,
+		activityId = `${conversationId}:observed:${envelope.id}`,
+	): Promise<"duplicate" | "observed"> {
+		const session = await this.openSession(conversationId);
+		const state = (await session.logState()) as ImLogState | undefined;
+		const inputId = `im:${conversationId}:${envelope.id}`;
+		if (state?.messages?.some((message) => message.id === inputId) === true) return "duplicate";
+		const resolved = await this.resolveAdapterForThread(conversationId);
+		const content =
+			(await this.envelopesToUserInput([envelope], resolved.adapter)) ??
+			this.envelopesToText([envelope]);
+		const receipt = await session.appendRecords({
+			inputId,
+			records: [
+				imEnvelopeRecord({
+					content,
+					id: inputId,
+					metadata: { tsukaima: { activityId, envelopeId: envelope.id } },
+					role: "user",
+				}),
+			],
+		});
+		return receipt.status === "accepted" ? "observed" : "duplicate";
 	}
 
 	subscribeEvents(threadId: string, listener: (event: SessionEvent) => void): () => void {
@@ -790,9 +835,63 @@ export class TanStackConversationHost
 		);
 	}
 
+	private async appendAmbient(input: AppendConversationInput): Promise<AppendConversationResult> {
+		const conversationId = input.conversationId;
+		const storedEnvelope = this.toStoredEnvelope(input.envelope, input);
+		const observed = await this.appendNativeEnvelope(
+			conversationId,
+			storedEnvelope,
+			`${conversationId}:observed`,
+		);
+		return {
+			activityId: `${conversationId}:observed`,
+			deduplicated: observed === "duplicate",
+			messageId: input.envelope.id,
+			status: observed,
+		};
+	}
+
+	private async turnControlsForOperation(
+		threadId: string,
+		operationId: string,
+		joinedInputIds: readonly string[] = [],
+		messages: readonly ModelMessage[] = [],
+	): Promise<TurnControl | undefined> {
+		const session = await this.openSession(threadId);
+		const state = (await session.logState()) as ImLogState | undefined;
+		if (state === undefined) return undefined;
+		const run = this.activeRuns.get(threadId);
+		const primaryInputId =
+			this.primaryRequestByOperation.get(operationId) ??
+			(run?.operationId === operationId ? run.submissionRequestId : undefined) ??
+			this.latestRequestByOperation.get(operationId);
+		const primaryIndex = state.turns.findIndex((turn) => turn.inputId === primaryInputId);
+		if (primaryIndex < 0) return undefined;
+		const primary = state.turns[primaryIndex];
+		if (primary === undefined) return undefined;
+		const latestInputId = this.latestRequestByOperation.get(operationId);
+		const latestIndex = state.turns.findIndex((turn) => turn.inputId === latestInputId);
+		const joined = new Set(joinedInputIds);
+		const controls = state.turns
+			.slice(primaryIndex, latestIndex < 0 ? undefined : latestIndex + 1)
+			.filter((turn) => {
+				if (turn.inputId === primary.inputId) return true;
+				return (
+					joined.has(turn.inputId) ||
+					messages.some((message) => message.id === `user-${turn.inputId}`)
+				);
+			});
+		return {
+			...primary,
+			inputs: controls.flatMap((turn) => turn.inputs),
+			triggers: controls.flatMap((turn) => turn.triggers),
+		};
+	}
+
 	private async appendLocked(input: AppendConversationInput): Promise<AppendConversationResult> {
 		if (this.closed) throw new Error("Conversation host is closed");
 		const conversationId = input.conversationId;
+		if (input.classification === "ambient") return this.appendAmbient(input);
 		await this.metadata.set(NS_META, `exists:${conversationId}`, true);
 
 		const receiptKey = `${conversationId}\0${input.envelope.id}`;
@@ -961,6 +1060,33 @@ export class TanStackConversationHost
 			messageId: input.envelope.id,
 			status,
 		};
+	}
+
+	private async handleNativeJoin(ctx: JoinContext): Promise<TurnAdditions | undefined> {
+		const threadId = ctx.session.threadId;
+		const provider = this.options.contextProvider;
+		if (provider?.renderTurnContext === undefined) return undefined;
+		const control = await this.turnControlsForOperation(
+			threadId,
+			ctx.operationId,
+			ctx.inputs.map((input) => input.inputId),
+		);
+		if (control === undefined) return undefined;
+		const sections = await provider.renderTurnContext({
+			conversationId: threadId,
+			inputs: control.inputs,
+			nativeEnvelopeIds: await this.nativeEnvelopeIds(threadId),
+			nowMs: Date.now(),
+			triggers: control.triggers,
+		});
+		this.nativeJoinContexts.add(ctx.operationId);
+		const content = renderTurnContextBlock(
+			sections.map((section) => ({
+				key: `${TURN_CONTEXT_SECTION_PREFIX}${section.key}`,
+				text: section.text,
+			})),
+		);
+		return content === undefined ? undefined : { ephemeral: [{ content, role: "user" }] };
 	}
 
 	async flushActivityWindow(conversationId: string): Promise<ActivityWindowEvent | undefined> {
@@ -1243,12 +1369,6 @@ export class TanStackConversationHost
 		const resolvedAdapter = await this.resolveAdapterForThread(conversationId);
 		const policyState = await this.readPolicyState(conversationId);
 		const reasoning = toReasoningRequest(policyState.thinkingLevel);
-		const inputContent =
-			input.backgroundPrompt !== undefined
-				? input.backgroundPrompt
-				: await this.envelopesToUserInput(input.envelopes, resolvedAdapter.adapter);
-
-		const runningRequest = input.backgroundPrompt ?? this.envelopesToText(input.envelopes);
 		const triggers = input.envelopes
 			.map((env) => this.envelopeTrigger(env))
 			.filter((trigger): trigger is TurnTrigger => trigger !== undefined);
@@ -1256,12 +1376,15 @@ export class TanStackConversationHost
 			.map((env) => this.envelopeTurnInput(env))
 			.filter((item): item is TurnContextInput => item !== undefined);
 
-		this.runTurnMetadata.set(requestId, {
+		const control: TurnControl = {
+			activityId: input.activityId,
+			conversationId,
 			inputs,
 			kind: input.kind,
-			runningRequest,
+			runningRequest: input.backgroundPrompt ?? this.envelopesToText(input.envelopes),
 			triggers,
-		});
+		};
+		this.runTurnMetadata.set(requestId, control);
 
 		const waiter = this.createAnswerWaiter(conversationId, requestId);
 
@@ -1288,25 +1411,35 @@ export class TanStackConversationHost
 				kind: input.kind,
 				status: "queued",
 			} satisfies StoredSubmissionState);
+			await session.appendRecords({
+				inputId: `turn:${requestId}`,
+				records: [imTurnRecord({ ...control, inputId: requestId })],
+			});
 
 			const sendMode = input.working
 				? input.whenBusy === "steer"
 					? "steer"
 					: "followUp"
 				: "prompt";
-			const op = session.send(inputContent, {
+			const turnOptions = {
 				context: {
 					activityId: input.activityId,
+					inputs,
 					kind: input.kind,
 					requestId,
+					runningRequest: control.runningRequest,
+					triggers,
 				},
 				inputId: requestId,
-				mode: sendMode,
 				overrides: {
 					adapter: resolvedAdapter.adapter,
 					...(reasoning === undefined ? {} : { reasoning }),
 				},
-			});
+			};
+			const message =
+				input.backgroundPrompt ??
+				(await this.envelopesToUserInput(input.envelopes, resolvedAdapter.adapter));
+			const op = session.send(message, { ...turnOptions, mode: sendMode });
 
 			const receipt = await op.receipt;
 			if (receipt.status === "rejected") {
@@ -1324,6 +1457,7 @@ export class TanStackConversationHost
 			let joinedExisting = false;
 			if (receipt.operationId !== undefined) {
 				this.operationToThread.set(receipt.operationId, conversationId);
+				this.latestRequestByOperation.set(receipt.operationId, requestId);
 				if (this.primaryRequestByOperation.has(receipt.operationId)) {
 					joinedExisting = true;
 				} else {
@@ -1400,7 +1534,7 @@ export class TanStackConversationHost
 
 			try {
 				const result = await Promise.resolve(operation);
-				const run = this.activeRuns.get(conversationId);
+				const run = operationId === undefined ? undefined : this.runsByOperation.get(operationId);
 				if (run !== undefined) {
 					await run.streamFlushQueue.catch(() => undefined);
 				}
@@ -1416,7 +1550,7 @@ export class TanStackConversationHost
 				const entryId = joinedExisting ? requestId : (run?.operationId ?? operationId ?? requestId);
 
 				if (!joinedExisting) {
-					this.finishActiveRun(conversationId);
+					this.finishActiveRun(conversationId, undefined, operationId);
 				}
 
 				if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
@@ -1461,6 +1595,7 @@ export class TanStackConversationHost
 				this.finishActiveRun(
 					conversationId,
 					error instanceof Error ? error.message : String(error),
+					operationId,
 				);
 				if (!this.closed) {
 					const reason = error instanceof Error ? error.message : String(error);
@@ -1491,6 +1626,7 @@ export class TanStackConversationHost
 			} finally {
 				if (!joinedExisting && operationId !== undefined) {
 					this.primaryRequestByOperation.delete(operationId);
+					this.latestRequestByOperation.delete(operationId);
 				}
 				notifySettled();
 				this.untrackSubmission(conversationId, requestId);
@@ -1574,7 +1710,7 @@ export class TanStackConversationHost
 				const middleware: ChatMiddleware = {
 					name: "tsukaima:chat-middleware",
 					onConfig: async (mwCtx, config) => {
-						if (mwCtx.phase !== "init" && mwCtx.phase !== "beforeModel") return undefined;
+						if (mwCtx.phase !== "beforeModel") return undefined;
 						const [policyState, kind] = await Promise.all([
 							this.readPolicyState(threadId),
 							this.safeReadConversationKind(threadId),
@@ -1633,14 +1769,27 @@ export class TanStackConversationHost
 
 						// Render ephemeral <turn-context> into providerMessages only before actual model calls
 						let providerMessages = config.providerMessages ?? config.messages;
-						if (mwCtx.phase === "beforeModel" && provider?.renderTurnContext !== undefined) {
-							const turnMeta = this.runTurnMetadataForOperation(mwCtx.runId);
+						if (providerMessages !== config.messages) {
+							providerMessages = this.mergeNativeModelContext(providerMessages, config.messages);
+						}
+						if (
+							mwCtx.phase === "beforeModel" &&
+							provider?.renderTurnContext !== undefined &&
+							!this.nativeJoinContexts.has(mwCtx.runId)
+						) {
+							const turnMeta = await this.turnControlsForOperation(
+								threadId,
+								mwCtx.runId,
+								[],
+								config.messages,
+							);
 							const turnSnapshot = await this.resolveTurnContextSnapshot(
 								threadId,
 								mwCtx.runId,
 								provider,
 								turnMeta?.inputs ?? [],
 								turnMeta?.triggers ?? [],
+								await this.nativeEnvelopeIds(threadId),
 							);
 							if (turnSnapshot !== undefined) {
 								const block = renderTurnContextBlock(turnSnapshot.sections);
@@ -1676,12 +1825,13 @@ export class TanStackConversationHost
 						this.finishActiveRun(
 							threadId,
 							info.error instanceof Error ? info.error.message : String(info.error),
+							mwCtx.runId,
 						);
 						this.recoveredTurns.delete(mwCtx.runId);
 						this.operationToThread.delete(mwCtx.runId);
 					},
 					onAbort: (mwCtx) => {
-						this.finishActiveRun(threadId);
+						this.finishActiveRun(threadId, undefined, mwCtx.runId);
 						this.recoveredTurns.delete(mwCtx.runId);
 						this.operationToThread.delete(mwCtx.runId);
 					},
@@ -1896,8 +2046,13 @@ export class TanStackConversationHost
 		model?: string,
 		extra?: { readonly kind?: ChatRunKind; readonly submissionRequestId?: string },
 	): RunTrackState {
-		const existing = this.activeRuns.get(threadId);
+		const existing = this.runsByOperation.get(operationId);
 		if (existing !== undefined && existing.operationId === operationId) {
+			if (extra?.submissionRequestId !== undefined && existing.submissionRequestId === undefined) {
+				existing.submissionRequestId = extra.submissionRequestId;
+			}
+			const currentMeta = this.runTurnMetadata.get(existing.submissionRequestId ?? "");
+			if (currentMeta !== undefined) existing.runningRequest = currentMeta.runningRequest;
 			if (provider !== undefined && model !== undefined) {
 				existing.model = { modelId: model, providerId: provider };
 			}
@@ -1936,6 +2091,7 @@ export class TanStackConversationHost
 			tools: new Map(),
 			turns: 0,
 		};
+		this.runsByOperation.set(operationId, created);
 		this.activeRuns.set(threadId, created);
 		return created;
 	}
@@ -2073,10 +2229,18 @@ export class TanStackConversationHost
 		this.emitLiveRunSnapshot(threadId, run);
 	}
 
-	private finishActiveRun(threadId: string, failure?: string): void {
-		const run = this.activeRuns.get(threadId);
+	private finishActiveRun(threadId: string, failure?: string, operationId?: string): void {
+		const run = this.runsByOperation.get(operationId ?? "") ?? this.activeRuns.get(threadId);
 		if (run === undefined) return;
-		this.activeRuns.delete(threadId);
+		this.runsByOperation.delete(run.operationId);
+		this.nativeJoinContexts.delete(run.operationId);
+		if (this.activeRuns.get(threadId) === run) {
+			const replacement = [...this.runsByOperation.values()]
+				.filter((candidate) => this.operationToThread.get(candidate.operationId) === threadId)
+				.at(-1);
+			if (replacement === undefined) this.activeRuns.delete(threadId);
+			else this.activeRuns.set(threadId, replacement);
+		}
 		if (this.options.onLiveRun !== undefined) {
 			this.options.onLiveRun({
 				...emptyLiveRunSnapshot(threadId, run.startedAtMs),
@@ -3136,12 +3300,36 @@ export class TanStackConversationHost
 		return { adapter: this.baseAdapter, modelRef };
 	}
 
-	private runTurnMetadataForOperation(operationId: string) {
-		const threadId = this.operationToThread.get(operationId);
-		if (threadId === undefined) return undefined;
-		const run = this.activeRuns.get(threadId);
-		if (run?.submissionRequestId === undefined) return undefined;
-		return this.runTurnMetadata.get(run.submissionRequestId);
+	private mergeNativeModelContext(
+		providerMessages: readonly ModelMessage[],
+		modelMessages: readonly ModelMessage[],
+	): ModelMessage[] {
+		const known = new Set(providerMessages.map((message) => message.id));
+		const hasNewContext = modelMessages.some(
+			(message, index) => message.id !== providerMessages[index]?.id,
+		);
+		if (!hasNewContext) return [...providerMessages];
+		const missing = modelMessages.filter((message) => !known.has(message.id));
+		const lastProviderMessage = providerMessages.at(-1);
+		const lastModelIndex = modelMessages.findLastIndex(
+			(message) =>
+				message.id !== undefined &&
+				lastProviderMessage?.id !== undefined &&
+				message.id === lastProviderMessage.id,
+		);
+		if (lastModelIndex < 0) return [...providerMessages, ...missing];
+		return [...modelMessages.slice(0, lastModelIndex + 1), ...providerMessages.slice(0, -1)];
+	}
+
+	private async nativeEnvelopeIds(threadId: string): Promise<readonly string[]> {
+		const session = await this.openSession(threadId);
+		const state = (await session.logState()) as ImLogState | undefined;
+		return (state?.messages ?? []).flatMap((message) => {
+			const value = message.metadata?.tsukaima;
+			if (typeof value !== "object" || value === null || !("envelopeId" in value)) return [];
+			const envelopeId = (value as { readonly envelopeId?: unknown }).envelopeId;
+			return typeof envelopeId === "string" ? [envelopeId] : [];
+		});
 	}
 
 	private async resolveTurnContextSnapshot(
@@ -3150,6 +3338,7 @@ export class TanStackConversationHost
 		provider: ContextPromptProvider,
 		inputs: readonly TurnContextInput[],
 		triggers: readonly TurnTrigger[],
+		nativeEnvelopeIds: readonly string[] = [],
 	): Promise<TurnContextSnapshot | undefined> {
 		if (provider.renderTurnContext === undefined) return undefined;
 		const cacheKey = `${threadId}:${operationId}`;
@@ -3162,6 +3351,7 @@ export class TanStackConversationHost
 			const sections = await provider.renderTurnContext({
 				conversationId: threadId,
 				inputs,
+				nativeEnvelopeIds,
 				nowMs,
 				triggers,
 			});

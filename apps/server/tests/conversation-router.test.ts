@@ -8,7 +8,7 @@ import {
 	type MessageEnvelope,
 	type SessionBaseline,
 } from "@tsukaima/contracts";
-import { formatCompactionSummary } from "@tsukaima/core";
+import { createSlowStreamingModel, formatCompactionSummary, type ModelPort } from "@tsukaima/core";
 import { auditLog, conversations, identities, media, messages, users } from "@tsukaima/db";
 import type { ChannelAdapter, ChannelDiagnostics } from "@tsukaima/sdk";
 import { createApp } from "../src/app.ts";
@@ -35,13 +35,16 @@ const envelope = (id: string, text: string): MessageEnvelope => ({
 	source: { messageId: id, timestampMs: 1_000 },
 });
 
-async function createLifecycle() {
+async function createLifecycle(model?: ModelPort) {
 	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-router-"));
 	directories.push(directory);
-	const { lifecycle } = createApp({
-		TSUKAIMA_DATA_DIR: directory,
-		TSUKAIMA_PORT: "7420",
-	});
+	const { lifecycle } = createApp(
+		{
+			TSUKAIMA_DATA_DIR: directory,
+			TSUKAIMA_PORT: "7420",
+		},
+		model === undefined ? {} : { model },
+	);
 	await lifecycle.start();
 	return lifecycle;
 }
@@ -61,6 +64,45 @@ test("keeps the reason for an ambient group message in the transcript", async ()
 				triggerClassification: "ambient",
 			}),
 		]);
+	} finally {
+		await lifecycle.stop();
+	}
+});
+
+test("includes ambient group speakers in the next real model request", async () => {
+	const requests: Array<{ messages?: readonly { content?: unknown; role?: string }[] }> = [];
+	const model = createSlowStreamingModel(["synthetic answer"], {
+		delayMs: 1,
+		onContext: (context) => requests.push(context as (typeof requests)[number]),
+	});
+	const lifecycle = await createLifecycle(model);
+	try {
+		for (const [id, text, sender] of [
+			["ambient-game", "synthetic game is unavailable", "speaker-one"],
+			["ambient-mention", "synthetic mention of another participant", "speaker-two"],
+		] as const) {
+			const result = await lifecycle.conversationRouter.ingest({
+				...envelope(id, text),
+				conversationKey: { groupId: "synthetic-group", kind: "group" },
+				sender: { displayName: sender, id: sender, platformId: sender },
+			});
+			expect(result.classification).toBe("ambient");
+		}
+		const direct = await lifecycle.conversationRouter.ingest({
+			...envelope("direct-followup", "synthetic follow-up"),
+			conversationKey: { groupId: "synthetic-group", kind: "group" },
+			mentions: [{ id: "synthetic-bot" }],
+			raw: { self_id: "synthetic-bot" },
+		});
+		expect(direct.classification).toBe("direct");
+		for (let attempt = 0; attempt < 100 && requests.length === 0; attempt += 1) {
+			await Bun.sleep(20);
+		}
+		const requestText = JSON.stringify(requests.at(-1)?.messages ?? []);
+		expect(requestText).toContain("synthetic game is unavailable");
+		expect(requestText).toContain("synthetic mention of another participant");
+		expect(requestText).toContain("synthetic follow-up");
+		expect(requestText.match(/synthetic game is unavailable/gu)).toHaveLength(1);
 	} finally {
 		await lifecycle.stop();
 	}
