@@ -403,7 +403,8 @@ describe("AiProviderRegistry", () => {
 					],
 				});
 			}
-			if (url === "https://compat.example/v1/models") {
+			if (url.startsWith("https://compat.example/v1/models")) {
+				expect(new URL(url).searchParams.get("kind")).toBe("all");
 				return Response.json({
 					data: [
 						{
@@ -413,6 +414,7 @@ describe("AiProviderRegistry", () => {
 							pricing: { completion: "0", prompt: "0" },
 						},
 						{ id: "dall-e-3" },
+						{ id: "google/gemini-embedding-2" },
 					],
 				});
 			}
@@ -475,6 +477,11 @@ describe("AiProviderRegistry", () => {
 			id: "dall-e-3",
 			modelType: "image",
 			supportsImageGeneration: true,
+		});
+		expect(compatResult.models[2]).toMatchObject({
+			id: "google/gemini-embedding-2",
+			modelType: "embedding",
+			supportsTools: false,
 		});
 
 		const anthropicResult = await discoverAiProviderModels({

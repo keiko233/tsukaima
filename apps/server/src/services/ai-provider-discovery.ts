@@ -614,9 +614,14 @@ export async function discoverAiProviderModels(
 			models.push(model);
 		}
 	} else {
+		const modelsUrl = new URL(`${baseUrl}/models`);
+		if (options.kind === "openai-compatible") {
+			// Magpie and similar routers hide embedding/media models unless every kind is requested.
+			modelsUrl.searchParams.set("kind", "all");
+		}
 		const payload = await fetchDiscoveryJson(
 			fetchImplementation,
-			`${baseUrl}/models`,
+			modelsUrl.toString(),
 			{
 				...options.headers,
 				accept: "application/json",
