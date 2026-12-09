@@ -149,10 +149,6 @@ function latestUserText(messages: readonly unknown[]): string {
 	return "";
 }
 
-function isPrefix(previous: string, next: string): boolean {
-	return next.startsWith(previous);
-}
-
 function snapshotChunk(messages: UIMessage[]): StreamChunk {
 	return { messages: messages as never, type: EventType.MESSAGES_SNAPSHOT };
 }
@@ -379,17 +375,12 @@ async function* streamSubscription(
 			phaseKey: "",
 			reasonings: [],
 			runId: shape.runId,
-			structure: "",
+			structure: shape.structure,
 			text: "",
 			tools: new Map(),
 		};
 		projection = next;
 		push({ runId: shape.runId, threadId: sessionId, type: EventType.RUN_STARTED });
-		push({
-			messageId: shape.messageId,
-			role: "assistant",
-			type: EventType.TEXT_MESSAGE_START,
-		});
 		return next;
 	};
 
@@ -398,103 +389,6 @@ async function* streamSubscription(
 		if (projection.phaseKey === shape.phaseKey) return;
 		projection.phaseKey = shape.phaseKey;
 		push(phaseSnapshot(turn));
-	};
-
-	const emitReasoning = (index: number, text: string) => {
-		if (projection === undefined) return;
-		const previous = projection.reasonings[index] ?? "";
-		if (!isPrefix(previous, text)) return false;
-		if (text.length === previous.length) return true;
-		const messageId = `${projection.messageId}:thinking:${index}`;
-		if (previous.length === 0) {
-			push({ messageId, type: EventType.REASONING_START });
-			push({ messageId, role: "reasoning", type: EventType.REASONING_MESSAGE_START });
-		}
-		push({
-			delta: text.slice(previous.length),
-			messageId,
-			type: EventType.REASONING_MESSAGE_CONTENT,
-		});
-		projection.reasonings[index] = text;
-		return true;
-	};
-
-	const emitTools = (shape: LiveShape) => {
-		if (projection === undefined) return false;
-		for (const [id, next] of shape.tools) {
-			let state = projection.tools.get(id);
-			if (state === undefined) {
-				state = { args: "", ended: false, name: next.name, result: "", resultEmitted: false };
-				projection.tools.set(id, state);
-				push({
-					parentMessageId: projection.messageId,
-					toolCallId: id,
-					toolCallName: next.name,
-					type: EventType.TOOL_CALL_START,
-				});
-			}
-			if (!isPrefix(state.args, next.args)) return false;
-			if (next.args.length > state.args.length) {
-				push({
-					delta: next.args.slice(state.args.length),
-					toolCallId: id,
-					type: EventType.TOOL_CALL_ARGS,
-				});
-				state.args = next.args;
-			}
-			if (next.ended && !state.ended) {
-				state.ended = true;
-				push({ toolCallId: id, type: EventType.TOOL_CALL_END });
-			}
-			if (next.ended && !state.resultEmitted) {
-				state.resultEmitted = true;
-				push({
-					content: next.result,
-					messageId: projection.messageId,
-					toolCallId: id,
-					type: EventType.TOOL_CALL_RESULT,
-				});
-			}
-		}
-		return true;
-	};
-
-	const emitText = (shape: LiveShape) => {
-		if (projection === undefined) return false;
-		if (!isPrefix(projection.text, shape.text)) return false;
-		if (shape.text.length > projection.text.length) {
-			push({
-				delta: shape.text.slice(projection.text.length),
-				messageId: projection.messageId,
-				type: EventType.TEXT_MESSAGE_CONTENT,
-			});
-			projection.text = shape.text;
-		}
-		return true;
-	};
-
-	const syncProjection = (turn: HarnessLiveTurn, shape: LiveShape) => {
-		const current = projection ?? beginProjection(shape);
-		const syncedTools = new Map<string, ToolStreamState>();
-		for (const [id, tool] of shape.tools) {
-			syncedTools.set(id, {
-				args: tool.args,
-				ended: tool.ended,
-				name: tool.name,
-				result: tool.result,
-				resultEmitted: tool.ended,
-			});
-		}
-		projection = {
-			messageId: shape.messageId,
-			phaseKey: current.phaseKey,
-			reasonings: [...shape.reasonings],
-			runId: shape.runId,
-			structure: shape.structure,
-			text: shape.text,
-			tools: syncedTools,
-		};
-		emitPhase(turn, shape);
 	};
 
 	const snapshot = (turn: HarnessLiveTurn | undefined) => {
@@ -509,9 +403,16 @@ async function* streamSubscription(
 		);
 	};
 
+	const syncSnapshot = (turn: HarnessLiveTurn, shape: LiveShape) => {
+		if (projection === undefined || projection.runId !== shape.runId) {
+			beginProjection(shape);
+		}
+		snapshot(turn);
+		emitPhase(turn, shape);
+	};
+
 	const finish = (turn: HarnessLiveTurn | undefined) => {
 		if (projection === undefined) return;
-		push({ messageId: projection.messageId, type: EventType.TEXT_MESSAGE_END });
 		if (turn?.error !== undefined) {
 			push({ message: turn.error, type: EventType.RUN_ERROR });
 		} else {
@@ -529,23 +430,7 @@ async function* streamSubscription(
 		const shape = liveShape(turn, delivered(turn));
 		if (turn.error !== undefined) {
 			if (projection !== undefined && projection.runId === shape.runId) {
-				const current = projection;
-				const needsReplay =
-					current.structure !== shape.structure ||
-					!isPrefix(current.text, shape.text) ||
-					current.reasonings.length !== shape.reasonings.length ||
-					shape.reasonings.some((text, index) => !isPrefix(current.reasonings[index] ?? "", text));
-				if (needsReplay) {
-					snapshot(turn);
-					syncProjection(turn, shape);
-				} else {
-					shape.reasonings.forEach((text, index) => {
-						emitReasoning(index, text);
-					});
-					emitTools(shape);
-					emitText(shape);
-					emitPhase(turn, shape);
-				}
+				syncSnapshot(turn, shape);
 				if (failedRunId !== shape.runId) {
 					failedRunId = shape.runId;
 					finish(turn);
@@ -563,47 +448,12 @@ async function* streamSubscription(
 			// Settled, but the transcript has not replaced the live row yet. Keep the last
 			// projection visible and let the transcript event finish the run.
 			if (projection !== undefined && projection.runId === shape.runId) {
-				shape.reasonings.forEach((text, index) => {
-					emitReasoning(index, text);
-				});
-				emitTools(shape);
-				emitText(shape);
-				emitPhase(turn, shape);
+				syncSnapshot(turn, shape);
 			}
 			return;
 		}
 		failedRunId = undefined;
-		if (projection === undefined || projection.runId !== shape.runId) {
-			const next = beginProjection(shape);
-			emitPhase(turn, shape);
-			shape.reasonings.forEach((text, index) => {
-				emitReasoning(index, text);
-			});
-			emitTools(shape);
-			emitText(shape);
-			next.structure = shape.structure;
-			return;
-		}
-		const current = projection;
-		const structural =
-			current.structure !== shape.structure ||
-			current.reasonings.length !== shape.reasonings.length ||
-			shape.reasonings.some((text, index) => !isPrefix(current.reasonings[index] ?? "", text)) ||
-			!isPrefix(current.text, shape.text) ||
-			[...shape.tools].some(
-				([id, next]) => !isPrefix(current.tools.get(id)?.args ?? "", next.args),
-			);
-		if (structural) {
-			snapshot(turn);
-			syncProjection(turn, shape);
-			return;
-		}
-		shape.reasonings.forEach((text, index) => {
-			emitReasoning(index, text);
-		});
-		emitTools(shape);
-		emitText(shape);
-		emitPhase(turn, shape);
+		syncSnapshot(turn, shape);
 	};
 
 	const onTurnChange = () => {
@@ -639,11 +489,11 @@ async function* streamSubscription(
 				if (!(await refreshTranscript())) return;
 				const turn = currentTurn();
 				const active = turn !== undefined && isWorking(turn) ? turn : undefined;
-				snapshot(active);
 				if (active !== undefined) {
-					syncProjection(active, liveShape(active, delivered(active)));
+					syncSnapshot(active, liveShape(active, delivered(active)));
 					return;
 				}
+				snapshot(undefined);
 				if (projection !== undefined) {
 					finish(undefined);
 					return;
@@ -678,8 +528,7 @@ async function* streamSubscription(
 	lastTurn = initialTurn;
 	if (initialTurn !== undefined && isWorking(initialTurn)) {
 		await refreshTranscript();
-		snapshot(initialTurn);
-		syncProjection(initialTurn, liveShape(initialTurn, delivered(initialTurn)));
+		syncSnapshot(initialTurn, liveShape(initialTurn, delivered(initialTurn)));
 	}
 
 	try {
