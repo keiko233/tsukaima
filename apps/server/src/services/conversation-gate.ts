@@ -14,7 +14,7 @@ import {
 } from "@tsukaima/core";
 import { clamp } from "es-toolkit";
 import type { Logger } from "../logging.ts";
-import type { NativeDecisionModels } from "./decision-models.ts";
+import { nativeDecisionProviderId, type NativeDecisionModels } from "./decision-models.ts";
 import {
 	resolveSidechatTarget,
 	type SidechatModelTarget,
@@ -255,7 +255,41 @@ export class ConversationGateService implements ConversationGatePort {
 
 	async usesDecisionModel(policy: ConversationGatePolicy): Promise<boolean> {
 		if (this.#customDriver !== undefined) return true;
-		return this.#decisionModels?.supports(await this.#requestedModel(policy.model)) === true;
+		const requested = await this.#requestedModel(policy.model);
+		if (this.#decisionModels?.supports(requested) === true) return true;
+		if (requested !== undefined) {
+			const separator = requested.indexOf(":");
+			if (separator > 0) {
+				const providerId = requested.slice(0, separator);
+				const modelId = requested.slice(separator + 1);
+				if (
+					this.#decisionModels?.supports(modelId) === true &&
+					nativeDecisionProviderId(modelId) === providerId
+				) {
+					return true;
+				}
+			}
+		}
+		if (this.#models?.eligibleDecision === undefined) return false;
+		const decisionTargets = await this.#models.eligibleDecision().catch(() => []);
+		if (decisionTargets.length === 0) return false;
+		if (requested === undefined) {
+			const active = this.#models.active();
+			if (active !== undefined) {
+				return decisionTargets.some(
+					(target) => target.providerId === active.providerId && target.modelId === active.modelId,
+				);
+			}
+			return true;
+		}
+		const resolved = resolveSidechatTarget(decisionTargets, requested, this.#models.active());
+		return (
+			resolved !== undefined &&
+			decisionTargets.some(
+				(target) =>
+					target.providerId === resolved.providerId && target.modelId === resolved.modelId,
+			)
+		);
 	}
 
 	async decideBurstCompletion(

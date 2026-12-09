@@ -597,4 +597,114 @@ describe("AiProviderRegistry", () => {
 			await lifecycle.stop();
 		}
 	});
+
+	test("decideChoice routes openai-responses providers through /responses instead of /chat/completions", async () => {
+		const { db } = await makeTempDatabase("tsukaima-ai-providers-decision-responses-");
+		const seenUrls: string[] = [];
+		let registeredProvider:
+			| {
+					decideChoice?: (request: {
+						context: string;
+						instructions: string;
+						maxTokens?: number;
+						modelId?: string;
+						options: Record<string, string>;
+					}) => Promise<{ choice: string; modelId: string; providerId: string }>;
+			  }
+			| undefined;
+
+		const fakeFetch = (async (input: Parameters<typeof globalThis.fetch>[0]) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			seenUrls.push(url);
+			if (url.endsWith("/chat/completions")) {
+				return new Response("Not Found", { status: 404 });
+			}
+			if (url.endsWith("/responses")) {
+				const sse = [
+					'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1","model":"resp-classifier","status":"in_progress"}}\n\n',
+					'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","status":"in_progress","content":[]}}\n\n',
+					'event: response.content_part.added\ndata: {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_1","part":{"type":"output_text","text":""}}\n\n',
+					'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"{\\"choice\\":\\"REPLY\\",\\"confidence\\":0.92,\\"reason\\":\\"direct question\\"}"}\n\n',
+					'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","model":"resp-classifier","status":"completed","output":[{"id":"msg_1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\\"choice\\":\\"REPLY\\",\\"confidence\\":0.92,\\"reason\\":\\"direct question\\"}"}]}],"usage":{"input_tokens":10,"output_tokens":12,"total_tokens":22}}}\n\n',
+				].join("");
+				return new Response(sse, {
+					headers: { "content-type": "text/event-stream" },
+					status: 200,
+				});
+			}
+			return new Response("Unexpected URL", { status: 500 });
+		}) as typeof globalThis.fetch;
+
+		try {
+			const registry = new AiProviderRegistry({
+				database: () => db,
+				fetch: fakeFetch,
+				logger: createLogger({ capacity: 100, level: "error", target: "test" }),
+				pluginHost: () =>
+					({
+						registerModelProvider: (_owner: string, provider: typeof registeredProvider) => {
+							registeredProvider = provider;
+							return () => {};
+						},
+					}) as never,
+			});
+			await registry.start();
+			await registry.upsert({
+				apiKey: "k-resp",
+				profile: {
+					apiMode: "openai-responses",
+					baseUrl: "https://responses.example/v1",
+					enabled: true,
+					id: "default",
+					kind: "openai-compatible",
+					models: [
+						{
+							enabled: true,
+							id: "resp-classifier",
+							modelType: "classifier",
+						},
+						{
+							enabled: true,
+							id: "resp-chat",
+							modelType: "chat",
+						},
+					],
+				},
+			});
+
+			const decision = await registeredProvider?.decideChoice?.({
+				context: "Should I reply?",
+				instructions: "Choose REPLY or SKIP",
+				maxTokens: 256,
+				modelId: "resp-classifier",
+				options: { REPLY: "Reply", SKIP: "Skip" },
+			});
+			expect(decision).toMatchObject({
+				choice: "REPLY",
+				modelId: "resp-classifier",
+				providerId: "openai-compatible",
+			});
+			expect(seenUrls).toEqual(["https://responses.example/v1/responses"]);
+
+			const chatDecision = await registeredProvider?.decideChoice?.({
+				context: "Should I reply?",
+				instructions: "Choose REPLY or SKIP",
+				maxTokens: 256,
+				modelId: "resp-chat",
+				options: { REPLY: "Reply", SKIP: "Skip" },
+			});
+			expect(chatDecision).toMatchObject({
+				choice: "REPLY",
+				modelId: "resp-chat",
+				providerId: "openai-compatible",
+			});
+			expect(seenUrls).toEqual([
+				"https://responses.example/v1/responses",
+				"https://responses.example/v1/responses",
+			]);
+			registry.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
 });
