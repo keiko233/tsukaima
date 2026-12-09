@@ -557,7 +557,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 				lines.push("- This is the WebUI administrator console chat.");
 			}
 			lines.push(
-				"- Decide per reply whether quoting the message you answer adds clarity. When it does, call onebot-napcat.send with replyToPlatformMessageId set to that message's [msg:<id>]; otherwise answer directly. Never quote merely for decoration.",
+				"- Decide per reply whether quoting the message you answer adds clarity. When it does, call the channel send tool with replyToPlatformMessageId set to that message's [msg:<id>]; otherwise answer directly. Never quote merely for decoration.",
 			);
 			if (onebotAdmins.length > 0) {
 				lines.push(
