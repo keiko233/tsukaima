@@ -53,6 +53,8 @@ export interface TurnContextSection {
 
 export interface TurnContextRequest {
 	readonly conversationId: string;
+	/** Inbound envelope IDs already present in the native conversation log. */
+	readonly nativeEnvelopeIds?: readonly string[];
 	/** Wall clock when the context was rendered. */
 	readonly nowMs: number;
 	/** Envelope references of the run's own inputs, oldest first. */

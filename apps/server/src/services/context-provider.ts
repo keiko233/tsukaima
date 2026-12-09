@@ -652,7 +652,8 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 
 	/**
 	 * Ephemeral per-run context. Clock, prompt hooks, and the soft cue are budget-exempt; the
-	 * observation window takes the turn budget first and recalled memories use what remains.
+	 * observation window covers only pre-native history and notices, so native IM records are
+	 * never repeated as text. Recalled memories use what remains of the turn budget.
 	 * Every section degrades independently. Must stay read-only: prompt hooks were already
 	 * consumed at admission and arrive through `request.triggers`.
 	 */
@@ -726,6 +727,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 					if (input.envelopeId !== undefined) ownInputs.add(input.envelopeId);
 					if (input.platformMessageId !== undefined) ownInputs.add(input.platformMessageId);
 				}
+				for (const envelopeId of request.nativeEnvelopeIds ?? []) ownInputs.add(envelopeId);
 				const window = await this.#observationWindow(
 					database,
 					session,

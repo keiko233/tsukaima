@@ -128,13 +128,16 @@ Each accepted or suppressed message is persisted before aggregation.
 
 Store:
 
-- durable entry for raw message
 - domain `messages` row
 - canonical sender reference
 - platform message ID
 - direction and kind
 - occurred timestamp
 - raw reference
+
+Ambient messages are additionally appended to the native Harness log. Reply-bearing turns are
+submitted as native `send` inputs after activity aggregation, rather than being duplicated in the
+observation record. Pre-native history remains available through a bounded, ID-filtered fallback.
 
 Acknowledgement to NapCat is not required for every OneBot event. The critical guarantee is local durability before processing.
 
@@ -234,7 +237,7 @@ The model does not see raw OneBot JSON unless a tool explicitly requests it.
 
 ## 10. Agent turn
 
-The agent runner submits the activity to `pi-durable`.
+The conversation host submits the activity to the TanStack Harness session.
 
 The runner must:
 
@@ -301,7 +304,7 @@ Post-turn tasks may be background durable tasks. They must not block the reply.
 
 ## 14. Compaction
 
-Compaction is handled by `pi-durable`.
+Compaction is handled by the conversation host using TanStack transcript persistence.
 
 Policy:
 

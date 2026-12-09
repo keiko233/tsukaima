@@ -209,6 +209,7 @@ export class ConversationRouter {
 	readonly #timeZone: string;
 	readonly #ingesting = new Set<string>();
 	readonly #ignoredAuditAt = new Map<string, number>();
+	readonly #ingestLanes = new Map<string, Promise<unknown>>();
 	readonly #sessionLocks = new Map<string, Promise<void>>();
 	readonly #ingestMedia:
 		| ((part: MessagePart, channelId: string) => Promise<MessagePart>)
@@ -252,6 +253,26 @@ export class ConversationRouter {
 	}
 
 	async ingest(envelope: MessageEnvelope): Promise<ConversationIngestResult> {
+		const platformConversationId =
+			envelope.conversationKey.kind === "group"
+				? envelope.conversationKey.groupId
+				: envelope.conversationKey.kind === "private"
+					? envelope.conversationKey.peerId
+					: undefined;
+		if (platformConversationId === undefined) return this.ingestOrdered(envelope);
+		const laneKey = `${envelope.channelId}:${envelope.conversationKey.kind}:${platformConversationId}`;
+		const prior = this.#ingestLanes.get(laneKey) ?? Promise.resolve();
+		const running = prior.then(() => this.ingestOrdered(envelope));
+		const tail = running.catch(() => undefined);
+		this.#ingestLanes.set(laneKey, tail);
+		try {
+			return await running;
+		} finally {
+			if (this.#ingestLanes.get(laneKey) === tail) this.#ingestLanes.delete(laneKey);
+		}
+	}
+
+	private async ingestOrdered(envelope: MessageEnvelope): Promise<ConversationIngestResult> {
 		const parsed = messageEnvelopeSchema.safeParse(envelope);
 		if (!parsed.success) {
 			const channelId = safeChannelId(envelope);
@@ -699,6 +720,12 @@ export class ConversationRouter {
 					classification: effectiveTrigger.classification,
 					envelope: hydratedMessage,
 					sessionId: target.sessionId,
+				});
+				await host.append({
+					classification: "ambient",
+					conversationId: target.durableConversationId,
+					envelope: hydratedMessage,
+					submittedAtMs: Date.now(),
 				});
 			}
 			messageLog.info("channel message processed", {

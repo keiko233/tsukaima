@@ -7,7 +7,7 @@ This document set is the durable design record for Tsukaima. Each file is meant 
 | Document | Purpose |
 | --- | --- |
 | [Project state](../project-state.md) | Current phase, completed work, next actions, and context needed to resume |
-| [Runtime and persistence](runtime.md) | Process model, `pi-durable`, SQLite adapter, storage boundaries, media, failure behavior |
+| [Runtime and persistence](runtime.md) | Process model, TanStack Harness, SQLite persistence, storage boundaries, media, failure behavior |
 | [KV cache](kv-cache.md) | Keyv-backed TTL cache, live-run streaming, reconnect snapshots, plugin cache |
 | [Startup lifecycle](startup-lifecycle.md) | Boot stages, database migrations, service readiness, and shutdown |
 | [Runtime logging](logging.md) | Structured tracing records, console/SSE transports, retention, and WebUI rendering |
@@ -15,6 +15,7 @@ This document set is the durable design record for Tsukaima. Each file is meant 
 | [Database design](database.md) | Exact domain tables, durable boundaries, indexes, migrations, and query rules |
 | [API design](api.md) | oRPC namespaces, procedures, context, errors, realtime patterns, and WebUI flows |
 | [Conversation flow](conversation-flow.md) | End-to-end message pipeline, aggregation, policy, model turn, tool execution, and output |
+| [Native IM runtime](native-im-runtime.md) | TanStack-native IM records, ordered ingress, steer metadata, and recovery invariants |
 | [Workspace and prompt hooks](workspace-and-hooks.md) | Chat/workspace execution split, shared queueing, durable prompt hooks, and graceful updates |
 | [OneBot/NapCat integration](onebot.md) | Event normalization, action facade, reconnect, permissions, and operational edge cases |
 | [Plugins](plugins.md) | Manifest, permissions, worker runtime, lifecycle, and built-in plugin requirements |
@@ -34,7 +35,7 @@ This document set is the durable design record for Tsukaima. Each file is meant 
 The system has five planes:
 
 1. **Channel plane**: adapters normalize IM events into `MessageEnvelope`s and send outbound actions.
-2. **Conversation plane**: `pi-durable` stores immutable entries, tasks, submissions, documents, usage, and compactions.
+2. **Conversation plane**: TanStack Harness stores native session logs, inputs, submissions, usage, and compactions.
 3. **Agent plane**: chat and workspace agents, model routing, prompt assembly, tools, plugins,
    durable prompt hooks, and policy.
    Ephemeral run state is published through the KV cache instead of being polled from durable.
@@ -50,7 +51,7 @@ OneBot Channel (outbound WS)
         |
 MessageEnvelope -> Activity Aggregator -> Conversation Router
         |
-pi-durable conversation + tasks
+TanStack Harness session log + durable turns
         |
 Agent Runner -> Model Router -> Magpie / direct providers
         |
@@ -64,12 +65,13 @@ WebUI / Admin APIs
 | Concern | Choice | Notes |
 | --- | --- | --- |
 | Runtime | Bun | Main process, workers, scripts, and toolchain |
-| Durable conversations/tasks | `@earendil-works/pi-durable` | SQLite storage; add Bun SQLite adapter |
+| Durable conversations/tasks | `@tanstack/ai-harness` + `@tanstack/ai-persistence` | Session logs, native turn queueing, and recovery |
 | HTTP/API | Elysia + oRPC | Zod-validated RPC contracts mounted on Elysia |
 | Frontend | React + TanStack + beUI | Router, Query, Form, and oRPC TanStack Query plugin |
-| Domain storage | SQLite + Drizzle ORM | Separate from durable chat/task storage |
-| Model abstraction | `@earendil-works/pi-ai` | Register Magpie and direct providers |
-| Coding capability | `@earendil-works/pi-coding-agent` | Reuse session/tools/resource concepts, do not expose it directly as a bot |
-| MCP | Pi MCP extension or `@earendil-works/pi-mcp` | Optional external integrations |
+| Domain storage | SQLite + Drizzle ORM | Domain data and Harness persistence share `domain.sqlite`; runtime blobs stay outside SQLite |
+| Model abstraction | `@tanstack/ai` | Adapter-backed provider and tool execution |
+| Coding capability | `packages/coding` | Governed worktrees and path allowlists; never expose directly to IM |
+| MCP | `plugins/mcp` | Governed external tools and media passthrough |
 
-`pi-durable` is currently marked experimental upstream. The design therefore isolates imports behind `packages/core`, keeps version upgrades behind conformance tests, and does not let plugins touch storage internals.
+TanStack Harness imports are isolated behind `packages/core`. Upgrades require the native IM,
+restart, queue/interrupt, and policy-denial conformance tests; plugins never touch storage internals.

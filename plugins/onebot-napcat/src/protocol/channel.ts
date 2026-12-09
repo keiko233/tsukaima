@@ -397,6 +397,8 @@ export class OneBotChannel {
 	private reverseServerFactory: OneBotReverseServerFactory;
 	private stateHandler: ((state: OneBotChannelDiagnostics["state"]) => void) | undefined;
 	private stopped = false;
+	private pendingAsyncMessages = 0;
+	private inboundTail: Promise<void> = Promise.resolve();
 	private transport: OneBotTransport | undefined;
 	private transportFactory: OneBotTransportFactory;
 	private readonly audioRateLimiter: OneBotIntervalRateLimiter | undefined;
@@ -1112,9 +1114,29 @@ export class OneBotChannel {
 			this.logger.trace("OneBot inbound event needs async enrichment", {
 				segmentTypes: segmentTypeCounts(segments),
 			});
-			void this.handleMessageAsync(event);
+			this.pendingAsyncMessages += 1;
+			this.inboundTail = this.inboundTail
+				.then(() => this.handleMessageAsync(event))
+				.catch((error: unknown) => {
+					this.logger.warn("OneBot inbound message ordering failed", {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				})
+				.finally(() => {
+					this.pendingAsyncMessages -= 1;
+				});
 			return;
 		}
+		if (this.pendingAsyncMessages === 0) {
+			this.emitNormalizedMessage(event);
+			return;
+		}
+		this.inboundTail = this.inboundTail.then(() => {
+			this.emitNormalizedMessage(event);
+		});
+	}
+
+	private emitNormalizedMessage(event: OneBotEvent): void {
 		const envelope = normalizeOneBotEvent(event, this.config, this.logger);
 		if (envelope === undefined) return;
 		this.eventCount += 1;

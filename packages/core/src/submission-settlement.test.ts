@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fakeText } from "@tanstack/ai/testing";
+import type { ModelMessage } from "@tanstack/ai";
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import type { MessageEnvelope } from "@tsukaima/contracts";
 import { migrateDomainDatabase, openDomainDatabase } from "@tsukaima/db";
@@ -29,6 +31,54 @@ async function waitFor(read: () => boolean, timeoutMs = 6_000): Promise<void> {
 }
 
 describe("admitted submission settlement", () => {
+	test("keeps ambient IM messages in the native history of the next turn", async () => {
+		const adapter = fakeText({ model: "fake-im-history" });
+		let modelMessages: readonly ModelMessage[] = [];
+		adapter.setResponses([
+			({ request }) => {
+				modelMessages = request.messages;
+				return { text: "I have the context" };
+			},
+		]);
+		const answers: string[] = [];
+		const host = new TanStackConversationHost({
+			adapter,
+			onAnswer: (answer) => {
+				answers.push(answer.text);
+			},
+			persistence: memoryPersistence(),
+		});
+		try {
+			const conversationId = await host.createConversation();
+			const first = await host.append({
+				classification: "ambient",
+				conversationId,
+				envelope: envelope("ambient-1", "synthetic unavailable game"),
+				submittedAtMs: Date.now(),
+			});
+			await host.append({
+				classification: "ambient",
+				conversationId,
+				envelope: envelope("ambient-2", "synthetic mention of another participant"),
+				submittedAtMs: Date.now(),
+			});
+			expect(first.status).toBe("observed");
+			await host.append({
+				conversationId,
+				envelope: envelope("direct-1", "synthetic follow-up question"),
+				forceSubmit: true,
+				submittedAtMs: Date.now(),
+			});
+			await waitFor(() => answers.length === 1);
+			const requestText = JSON.stringify(modelMessages);
+			expect(requestText.match(/synthetic unavailable game/gu)).toHaveLength(1);
+			expect(requestText.match(/synthetic mention of another participant/gu)).toHaveLength(1);
+			expect(requestText.match(/synthetic follow-up question/gu)).toHaveLength(1);
+		} finally {
+			await host.close();
+		}
+	});
+
 	test("a mixed-sender batch is admitted without a triggering sender", async () => {
 		const admitted: AdmittedTurn[] = [];
 		const host = new TanStackConversationHost({

@@ -350,6 +350,31 @@ test("keeps the reply id when get_msg fails", async () => {
 	channel.stop();
 });
 
+test("keeps a later plain message behind a quoted message waiting for get_msg", async () => {
+	const { channel, envelopes, sent, sockets } = await createChannel();
+	sockets[0]?.emit("message", [JSON.stringify(privateEvent)]);
+	sockets[0]?.emit("message", [JSON.stringify(groupEvent)]);
+	for (let attempt = 0; attempt < 50 && sent.length === 0; attempt += 1) await Bun.sleep(2);
+	expect(envelopes).toHaveLength(0);
+	const action = sent.find((entry) => (entry as { action?: string }).action === "get_msg") as
+		| { echo: string }
+		| undefined;
+	if (action !== undefined) {
+		sockets[0]?.respond({
+			data: {
+				message: [{ data: { text: "synthetic quote" }, type: "text" }],
+				message_id: "source-message",
+				sender: { card: "Quoted User", user_id: 10_002 },
+			},
+			echo: action.echo,
+			retcode: 0,
+		});
+	}
+	for (let attempt = 0; attempt < 50 && envelopes.length < 2; attempt += 1) await Bun.sleep(2);
+	expect(envelopes.map((envelope) => envelope.id)).toEqual(["100", "group-message-1"]);
+	channel.stop();
+});
+
 test("normalizes and dispatches OneBot requests", async () => {
 	const requestEvent = {
 		comment: "please add me",
