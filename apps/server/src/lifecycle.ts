@@ -6,8 +6,8 @@ import {
 	ConversationExecutionLock,
 	ModelPolicyRouter,
 	ModelUsageLedger,
-	PiDurableConversationHost,
 	TOOL_SEARCH_TOOL_NAME,
+	TanStackConversationHost,
 	composeInterjectPrompt,
 	createCompositeModelPort,
 	createDrizzleHarnessPersistence,
@@ -401,7 +401,7 @@ export class TsukaimaLifecycle {
 		| ((params: McpOAuthCallbackParams) => Promise<McpOAuthCallbackOutcome>)
 		| undefined;
 
-	conversationHost: PiDurableConversationHost | undefined;
+	conversationHost: TanStackConversationHost | undefined;
 	domainDatabase: TsukaimaDatabase | undefined;
 	durableStorage: SqliteStorage | undefined;
 	harnessPersistence: TsukaimaPersistenceBundle | undefined;
@@ -659,6 +659,7 @@ export class TsukaimaLifecycle {
 			audit: (entry) => this.writeAudit(entry),
 			channels: this.channels,
 			database: () => this.domainDatabase,
+			effectivePolicy: (sessionId) => this.conversationPolicy.effectivePolicy(sessionId),
 			hooks: this.hooks,
 			liveRuns: this.liveRuns,
 			logger: this.runtimeLog,
@@ -2805,7 +2806,7 @@ export class TsukaimaLifecycle {
 				modelId: model.modelId,
 			});
 		}
-		this.conversationHost = new PiDurableConversationHost({
+		this.conversationHost = new TanStackConversationHost({
 			busyArbiter: async (input) => this.sidechatService?.decide(input),
 			checkRepetitionRewrite: (conversationId, replyText) =>
 				this.contextProvider.checkRepetitionRewrite(conversationId, replyText),
@@ -2817,6 +2818,9 @@ export class TsukaimaLifecycle {
 			fastLaneInterjector: (input) => this.runFastLaneInterject(input),
 			logger: this.logger.child("tsukaima::core::host"),
 			model,
+			...(this.harnessPersistence === undefined
+				? {}
+				: { persistence: this.harnessPersistence.persistence }),
 			timeZone: this.config.timeZone,
 			resolveFallbackModelRef: (ref) => this.resolveSyncAcpModelRef(ref),
 			resolveToolDescription: (tool) => this.toolCompression.resolveDescription(tool),

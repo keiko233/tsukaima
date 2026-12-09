@@ -12,7 +12,7 @@ import type {
 	WorkspaceTaskStatus,
 	WorkspaceTodo,
 } from "@tsukaima/contracts";
-import type { PiDurableConversationHost } from "@tsukaima/core";
+import type { ConversationHostLike } from "@tsukaima/core";
 import {
 	chatObjects,
 	codingProposals,
@@ -55,7 +55,7 @@ export interface WorkspaceServiceOptions {
 	}) => Promise<string>;
 	readonly database: () => TsukaimaDatabase | undefined;
 	readonly dataDir: string;
-	readonly host: () => PiDurableConversationHost | undefined;
+	readonly host: () => ConversationHostLike | undefined;
 	readonly isRunning?: (sessionId: string) => boolean;
 	readonly logger: Logger;
 	readonly messaging: SessionMessagingService;
@@ -192,7 +192,7 @@ export class WorkspaceService {
 		return database;
 	}
 
-	#hostRequired(): PiDurableConversationHost {
+	#hostRequired(): ConversationHostLike {
 		const host = this.#host();
 		if (host === undefined) throw new Error("Conversation host is not ready");
 		return host;

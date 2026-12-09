@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LURK_MARKER, type PiDurableConversationHost } from "@tsukaima/core";
+import { LURK_MARKER, type ConversationHostLike } from "@tsukaima/core";
 import type { MessageEnvelope } from "@tsukaima/contracts";
 import {
 	chatObjects,
@@ -64,7 +64,7 @@ async function openFixture(): Promise<{
 
 function fakeHost(): {
 	appended: Array<{ classification: string; text: string }>;
-	host: PiDurableConversationHost;
+	host: ConversationHostLike;
 } {
 	const appended: Array<{ classification: string; text: string }> = [];
 	const host = {
@@ -80,7 +80,7 @@ function fakeHost(): {
 		createConversation: async () => "dur-fake-1",
 		scheduleActivityFlushAfter: () => undefined,
 		updatePolicy: async () => undefined,
-	} as unknown as PiDurableConversationHost;
+	} as unknown as ConversationHostLike;
 	return { appended, host };
 }
 

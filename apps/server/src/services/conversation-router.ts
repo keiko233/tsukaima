@@ -4,7 +4,7 @@ import {
 	buildTurnCue,
 	classifyConversationTrigger,
 	type ConversationGatePort,
-	type PiDurableConversationHost,
+	type ConversationHostLike,
 	type ResolvedReplyTarget,
 	type SeedConversationBaselineResult,
 	type TurnTrigger,
@@ -71,7 +71,7 @@ export interface ConversationRouterOptions {
 	/** Optional fail-open pre-model gate used to filter undirected group `soft` escalations. */
 	readonly conversationGate?: () => ConversationGatePort | undefined;
 	readonly database: () => TsukaimaDatabase | undefined;
-	readonly host: () => PiDurableConversationHost | undefined;
+	readonly host: () => ConversationHostLike | undefined;
 	/** Rate limit for ignored-trigger audit rows, per channel/conversation key. */
 	readonly ignoredAuditIntervalMs?: number;
 	readonly logger: Logger;
@@ -196,7 +196,7 @@ export class ConversationRouter {
 	readonly #audit: ConversationRouterOptions["audit"];
 	readonly #conversationGate: ConversationRouterOptions["conversationGate"];
 	readonly #database: () => TsukaimaDatabase | undefined;
-	readonly #host: () => PiDurableConversationHost | undefined;
+	readonly #host: () => ConversationHostLike | undefined;
 	readonly #ignoredAuditIntervalMs: number;
 	readonly #logger: Logger;
 	readonly #now: () => number;
@@ -1503,7 +1503,7 @@ export class ConversationRouter {
 		readonly channelId: string;
 		readonly chatObjectId: string;
 		readonly database: TsukaimaDatabase;
-		readonly host: PiDurableConversationHost;
+		readonly host: ConversationHostLike;
 		readonly kind: "private" | "group";
 		readonly nowIso: string;
 		readonly platformConversationId: string;
@@ -1597,7 +1597,7 @@ export class ConversationRouter {
 	async #seedDailyBaseline(input: {
 		readonly chatObjectId: string;
 		readonly durableConversationId: string;
-		readonly host: PiDurableConversationHost;
+		readonly host: ConversationHostLike;
 		readonly kind: "private" | "group";
 		readonly previous:
 			| {

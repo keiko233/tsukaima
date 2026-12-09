@@ -317,6 +317,33 @@ describe("activity window and pacing helpers", () => {
 		expect(prepared.overflowCount).toBe(2);
 	});
 
+	test("strips Unicode emoji from prepared text and parts under the default forbid policy", () => {
+		const sticker = { channelRef: "sticker-emoji", type: "sticker" as const };
+		const text = prepareOutboundText("好的😄\n😏😏\n稍等", {
+			...policy.pacing,
+			stripMarkdown: false,
+		});
+		// The emoji-only middle line is dropped, not folded into a blank message.
+		expect(text.units).toEqual(["好的", "稍等"]);
+
+		const parts = prepareOutboundParts(
+			[{ text: "收到😄", type: "text" }, sticker, { text: "😏😏", type: "text" }],
+			{ ...policy.pacing, stripMarkdown: false },
+		);
+		expect(parts.parts).toEqual([{ text: "收到", type: "text" }, sticker]);
+		expect(parts.units).toEqual([[{ text: "收到", type: "text" }], [sticker]]);
+		expect(parts.text).toBe("收到");
+	});
+
+	test("preserves Unicode emoji when the pacing policy explicitly allows it", () => {
+		const allowed = { ...policy.pacing, emojiPolicy: "allow" as const, stripMarkdown: false };
+		const text = prepareOutboundText("开心😄\n😏", allowed);
+		expect(text.units).toEqual(["开心😄", "😏"]);
+
+		const parts = prepareOutboundParts([{ text: "好耶🎉", type: "text" }], allowed);
+		expect(parts.parts).toEqual([{ text: "好耶🎉", type: "text" }]);
+	});
+
 	test("bounds reply delay and busy disposition", () => {
 		expect(
 			boundedReplyDelayMs(
