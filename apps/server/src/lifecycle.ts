@@ -1144,6 +1144,24 @@ export class TsukaimaLifecycle {
 			logger: this.runtimeLog,
 			messaging: this.sessionMessaging,
 			policy: this.conversationPolicy,
+			resolveReceivingSession: async (targetChat) => {
+				if (
+					(targetChat.kind !== "private" && targetChat.kind !== "group") ||
+					targetChat.channelId === null ||
+					targetChat.platformConversationId === null
+				) {
+					return undefined;
+				}
+				const conversationKey =
+					targetChat.kind === "group"
+						? { groupId: targetChat.platformConversationId, kind: "group" as const }
+						: { kind: "private" as const, peerId: targetChat.platformConversationId };
+				const resolved = await this.conversationRouter.resolveSession(
+					{ channelId: targetChat.channelId, conversationKey },
+					targetChat.title,
+				);
+				return resolved.sessionId;
+			},
 			runs: () => this.conversationRuns,
 		});
 		this.schedules = new ScheduleService({
