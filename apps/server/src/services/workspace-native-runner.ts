@@ -17,12 +17,19 @@ import {
 	type StructuredOutputOptions,
 	type StructuredOutputResult,
 } from "@tanstack/ai/adapters";
-import type { HarnessPersistence } from "@tanstack/ai-harness";
+import {
+	createHarnessHost,
+	defineHarness,
+	type AnyHarness,
+	type HarnessHost,
+	type HarnessPersistence,
+} from "@tanstack/ai-harness";
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
 import {
 	createTanStackWorkspaceRunner,
 	RESERVED_WORKSPACE_TOOL_NAMES,
+	TANSTACK_WORKSPACE_HARNESS_NAME,
 	type SandboxExecutor,
 	type TanStackWorkspaceEvent,
 	type TanStackWorkspaceNativeToolName,
@@ -867,7 +874,6 @@ export interface WorkspaceNativeRunnerOptions {
 	readonly agentDirRoot: string;
 	readonly audit?: (entry: AuditEntry) => Promise<void> | void;
 	readonly database: () => TsukaimaDatabase | undefined;
-	readonly finalizeLiveRun: (sessionId: string, entryId: string) => Promise<void>;
 	readonly emitAfterReply: (payload: {
 		readonly channelId: string | null;
 		readonly chatObjectId: string;
@@ -1186,12 +1192,46 @@ const EMPTY_OBJECT_SCHEMA = z.object({});
  * workspace, persists the answer into the domain transcript, and projects workspace events into
  * the live-run cache.
  */
+class UnconfiguredWorkspaceTextAdapter extends BaseTextAdapter<
+	string,
+	Record<string, unknown>,
+	AdapterModalities,
+	AdapterMessageMetadata
+> {
+	readonly name = "workspace-unconfigured";
+	override readonly provider = "workspace";
+
+	constructor() {
+		super({}, "workspace-unconfigured");
+	}
+
+	chatStream(_options: TextOptions<Record<string, unknown>>): AsyncIterable<AdapterYieldChunk> {
+		return {
+			[Symbol.asyncIterator]() {
+				return {
+					async next() {
+						throw new Error("workspace_model_unavailable");
+					},
+				};
+			},
+		};
+	}
+
+	async structuredOutput(
+		_options: StructuredOutputOptions<Record<string, unknown>>,
+	): Promise<StructuredOutputResult<unknown>> {
+		throw new Error("workspace_model_unavailable");
+	}
+}
+
 export class WorkspaceNativeRunner {
 	readonly #options: WorkspaceNativeRunnerOptions;
 	readonly #sessions = new Map<string, NativeSession>();
 	readonly #locks = new Map<string, Promise<void>>();
 	readonly #lastLiveAt = new Map<string, number>();
 	#fallbackPersistence: HarnessPersistence | undefined;
+	#workspaceHost: HarnessHost | undefined;
+	#workspaceHarness: AnyHarness | undefined;
 
 	constructor(options: WorkspaceNativeRunnerOptions) {
 		this.#options = options;
@@ -1203,16 +1243,58 @@ export class WorkspaceNativeRunner {
 		return database;
 	}
 
-	#resolvePersistence(): HarnessPersistence {
+	#persistenceIfReady(): HarnessPersistence | undefined {
 		const configured = this.#options.persistence;
-		if (typeof configured === "function") {
-			const resolved = configured();
-			if (resolved !== undefined) return resolved;
-		} else if (configured !== undefined) {
-			return configured;
-		}
+		if (typeof configured === "function") return configured();
+		return configured;
+	}
+
+	#resolvePersistence(): HarnessPersistence {
+		const ready = this.#persistenceIfReady();
+		if (ready !== undefined) return ready;
 		this.#fallbackPersistence ??= memoryPersistence();
 		return this.#fallbackPersistence;
+	}
+
+	#ensureWorkspaceHarness(): AnyHarness {
+		this.#workspaceHarness ??= defineHarness({
+			adapter: new UnconfiguredWorkspaceTextAdapter(),
+			name: TANSTACK_WORKSPACE_HARNESS_NAME,
+		});
+		return this.#workspaceHarness;
+	}
+
+	#ensureWorkspaceHost(): HarnessHost {
+		if (this.#workspaceHost === undefined) {
+			this.#workspaceHost = createHarnessHost({
+				harnesses: [this.#ensureWorkspaceHarness()],
+				persistence: this.#resolvePersistence(),
+			});
+		}
+		return this.#workspaceHost;
+	}
+
+	/**
+	 * Returns the unified workspace `HarnessHost` and active `AnyHarness` for `createHarnessHandler`.
+	 * Returns `undefined` while the domain database / persistence layer is still starting up.
+	 */
+	harnessTarget(
+		threadId?: string,
+	): { readonly harness: AnyHarness; readonly host: HarnessHost } | undefined {
+		if (this.#options.database() === undefined) return undefined;
+		if (
+			typeof this.#options.persistence === "function" &&
+			this.#persistenceIfReady() === undefined
+		) {
+			return undefined;
+		}
+		const host = this.#ensureWorkspaceHost();
+		const activeHarness =
+			threadId === undefined ? undefined : this.#sessions.get(threadId)?.session.runner?.harness;
+		return {
+			harness: activeHarness ?? this.#ensureWorkspaceHarness(),
+			host,
+		};
 	}
 
 	async #withLock<T>(sessionId: string, body: () => Promise<T>): Promise<T> {
@@ -1368,23 +1450,33 @@ export class WorkspaceNativeRunner {
 	async close(options: { readonly recoverable?: boolean } = {}): Promise<void> {
 		const recoverable = options.recoverable === true;
 		const sessions = [...this.#sessions.values()];
+		const workspaceHost = this.#workspaceHost;
+		this.#workspaceHost = undefined;
 		this.#sessions.clear();
 		this.#locks.clear();
 		this.#lastLiveAt.clear();
-		await Promise.all(
-			sessions.map(async (native) => {
-				if (recoverable) {
-					native.closingRecoverable = true;
+		if (recoverable) {
+			for (const native of sessions) {
+				native.closingRecoverable = true;
+			}
+			await workspaceHost?.close({ recoverable: true }).catch(() => undefined);
+			await Promise.all(
+				sessions.map(async (native) => {
 					await native.session.close({ recoverable: true }).catch(() => undefined);
 					await native.activeRun?.catch(() => undefined);
-					return;
-				}
+				}),
+			);
+			return;
+		}
+		await Promise.all(
+			sessions.map(async (native) => {
 				await native.session.abort().catch(() => undefined);
 				await native.activeRun?.catch(() => undefined);
 				await native.session.close({ recoverable: false }).catch(() => undefined);
 				await rm(native.agentDir, { force: true, recursive: true }).catch(() => undefined);
 			}),
 		);
+		await workspaceHost?.close({ recoverable: false }).catch(() => undefined);
 	}
 
 	async dispose(): Promise<void> {
@@ -1650,6 +1742,7 @@ export class WorkspaceNativeRunner {
 		}
 		const { adapter, contextWindow } = await this.#resolveAdapter(agentSettings);
 		const persistence = this.#resolvePersistence();
+		const host = this.#ensureWorkspaceHost();
 		const reasoning = mapThinkingLevelToReasoning(agentSettings.thinkingLevel);
 		const callerAdditionalTools = toTanStackTools(this.#options.additionalTools ?? []);
 		const runner =
@@ -1661,6 +1754,7 @@ export class WorkspaceNativeRunner {
 						appendPrompt: [this.#options.sandboxPrompt(context)],
 						bashMode: "governed",
 						executor: this.#options.sandboxExecutor,
+						host,
 						maxFileBytes: SANDBOX_TASK_CONSTRAINTS.maxFileBytes,
 						maxOutputBytes: SANDBOX_TASK_CONSTRAINTS.maxOutputBytes,
 						maxWriteBytes: SANDBOX_TASK_CONSTRAINTS.maxWriteBytes,
@@ -1685,6 +1779,7 @@ export class WorkspaceNativeRunner {
 							],
 							allowedCommands: [...WORKSPACE_NATIVE_TASK_CONSTRAINTS.allowedCommands],
 							executor: this.#options.executor,
+							host,
 							nativeTools: [],
 							pathAllowlist: [...WORKSPACE_NATIVE_TASK_CONSTRAINTS.pathAllowlist],
 							persistence,
@@ -1715,6 +1810,7 @@ export class WorkspaceNativeRunner {
 								],
 								bashMode: "host",
 								executor: this.#options.executor,
+								host,
 								...(worktreeTask.constraints.maxOutputBytes === undefined
 									? {}
 									: { maxOutputBytes: worktreeTask.constraints.maxOutputBytes }),
@@ -2378,7 +2474,7 @@ export class WorkspaceNativeRunner {
 		]);
 		state.partialText = text;
 		emit(true);
-		await this.#options.finalizeLiveRun(context.sessionId, entryId);
+		await runs?.observeRunSnapshot(context.sessionId, snapshotOf(state)).catch(() => undefined);
 		await runs
 			?.settleRun({
 				conversationId: context.sessionId,

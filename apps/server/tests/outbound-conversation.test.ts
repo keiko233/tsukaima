@@ -264,7 +264,7 @@ describe("conversation-scoped immediate outbound", () => {
 				conversationId: session.sessionId,
 				triggerMessageId: null,
 			});
-			await lifecycle.liveRuns.record(session.sessionId, {
+			await lifecycle.conversationRuns.observeRunSnapshot(session.sessionId, {
 				attempt: 1,
 				conversationId: session.sessionId,
 				draftTools: [],
@@ -323,7 +323,7 @@ describe("conversation-scoped immediate outbound", () => {
 				triggerMessageId: null,
 			});
 			expect(continuation?.seq).toBeGreaterThan(messageRow?.seq ?? 0);
-			expect(await lifecycle.liveRuns.segmentAnchor(session.sessionId)).toMatchObject({
+			expect(lifecycle.conversationRuns.segmentAnchor(session.sessionId)).toMatchObject({
 				runId: run.anchor.runId,
 				segmentId: continuation?.id,
 				segmentIndex: 1,
@@ -344,7 +344,7 @@ describe("conversation-scoped immediate outbound", () => {
 				conversationId: session.sessionId,
 				triggerMessageId: null,
 			});
-			await lifecycle.liveRuns.record(session.sessionId, {
+			await lifecycle.conversationRuns.observeRunSnapshot(session.sessionId, {
 				attempt: undefined,
 				conversationId: session.sessionId,
 				draftTools: [],
@@ -381,7 +381,7 @@ describe("conversation-scoped immediate outbound", () => {
 				segmentIndex: 0,
 				status: "running",
 			});
-			expect(await lifecycle.liveRuns.segmentAnchor(session.sessionId)).toMatchObject({
+			expect(lifecycle.conversationRuns.segmentAnchor(session.sessionId)).toMatchObject({
 				runId: run.anchor.runId,
 				segmentId: run.anchor.segmentId,
 			});

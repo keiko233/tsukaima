@@ -701,10 +701,13 @@ export class TanStackConversationHost
 	setModel(model: ModelPort): void {
 		this.modelPort = model;
 		this.baseAdapter = modelPortToTextAdapter(model);
+		this.resolvedAdapterByThread.clear();
 	}
 
 	setAdapter(adapter: AnyTextAdapter): void {
+		this.modelPort = undefined;
 		this.baseAdapter = adapter;
+		this.resolvedAdapterByThread.clear();
 	}
 
 	resolveModelRef(ref: {

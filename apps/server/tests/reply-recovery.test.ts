@@ -964,9 +964,9 @@ describe("durable reply expectations", () => {
 			expect(rows[0]?.state).toBe("settled");
 
 			await waitFor(async () =>
-				(await lifecycle.liveRuns.snapshots()).length === 0 ? true : undefined,
+				(await lifecycle.conversationRuns.activeRun(sessionId)) === undefined ? true : undefined,
 			);
-			expect(await lifecycle.liveRuns.snapshots()).toHaveLength(0);
+			expect(await lifecycle.conversationRuns.activeRun(sessionId)).toBeUndefined();
 		} finally {
 			await lifecycle.stop();
 		}

@@ -10,10 +10,14 @@ import {
 	ResizablePanel,
 } from "@tsukaima/ui/components/editorial/resizable";
 import { orpc, type DeliveryStatus } from "@/lib/api";
+import { invalidateMessageLists } from "@/lib/message-cache";
 import { messageListOptions, upsertMessagesInCache } from "@/lib/message-cache";
 import { mergeMessagePageRunSegments } from "@/lib/message-pages";
 import { errorMessage, useToast } from "@/lib/toast";
-import { useLiveRun } from "@/lib/live-run-store";
+import {
+	useHarnessSession,
+	type HarnessConnectionHint,
+} from "@/lib/use-harness-session";
 import { useLiveBaseline } from "@/lib/live-baseline-store";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -66,6 +70,17 @@ function chatKindLabel(
 	return m.local_chat();
 }
 
+function harnessConnectionLabel(
+	connection: "open" | "reconnecting" | "closed",
+	hint: HarnessConnectionHint | undefined,
+): string {
+	if (hint === "stream_gap_reloaded") return m.harness_status_stream_gap_reloaded();
+	if (hint === "resuming_from_cursor") return m.harness_status_resuming_from_cursor();
+	if (connection === "reconnecting") return m.harness_status_reconnecting();
+	if (connection === "closed") return m.harness_status_disconnected();
+	return m.harness_status_connected();
+}
+
 export function ChatPage({
 	sessionId,
 	surface = "chat",
@@ -98,17 +113,33 @@ export function ChatPage({
 			tab === "todos" || tab === "sessions" || tab === "data" || tab === "git" ? "context" : tab,
 		);
 	};
-	const liveRun = useLiveRun(sessionId);
 	const liveBaseline = useLiveBaseline(sessionId);
+	const session = useQuery(orpc.admin.sessions.get.queryOptions({ input: { sessionId } }));
+	const harness = useHarnessSession(session.data?.harness, {
+		onTurnSettled: async () => {
+			await Promise.all([
+				invalidateMessageLists(queryClient, sessionId),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.sessions.key() }),
+				queryClient.invalidateQueries({
+					queryKey: orpc.admin.sessions.contextStats.key({ input: { sessionId } }),
+				}),
+			]);
+		},
+	});
+	const liveTurn = harness.liveTurn;
+	const isLiveRunning =
+		liveTurn !== undefined &&
+		(liveTurn.status === "running" || liveTurn.status === "requires_action");
 	// The live run's elapsed label is a wall clock, not the render time of a message. Tick it only
-	// while a run is active so an idle transcript never re-renders.
+	// while a turn is active so an idle transcript never re-renders.
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
-		if (liveRun === undefined) return;
+		if (!isLiveRunning) return;
 		setNow(Date.now());
 		const timer = setInterval(() => setNow(Date.now()), 1_000);
 		return () => clearInterval(timer);
-	}, [liveRun === undefined]);
+	}, [isLiveRunning]);
 	useEffect(() => {
 		try {
 			localStorage.setItem(CONTEXT_PANEL_KEY, desktopContextOpen ? "open" : "closed");
@@ -136,7 +167,6 @@ export function ChatPage({
 		}
 	};
 
-	const session = useQuery(orpc.admin.sessions.get.queryOptions({ input: { sessionId } }));
 	const workspace = useQuery({
 		...orpc.admin.workspace.get.queryOptions({ input: { sessionId } }),
 		enabled: surface === "workspace",
@@ -332,12 +362,29 @@ export function ChatPage({
 							</span>
 						</span>
 					) : null}
+					{detail.harness !== undefined ? (
+						<span
+							className={cn(
+								"ml-1 inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px]",
+								harness.connection === "open"
+									? "text-sage"
+									: harness.connection === "reconnecting"
+										? "text-warning"
+										: "text-muted-foreground",
+							)}
+						>
+							<Circle className="size-1.5 fill-current" />
+							<span className="hidden md:inline">
+								{harnessConnectionLabel(harness.connection, harness.statusHint)}
+							</span>
+						</span>
+					) : null}
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
 					{surface === "workspace" ? (
 						<Button
 							type="button"
-							variant={liveRun === undefined ? "ghost" : "danger"}
+							variant={isLiveRunning ? "danger" : "ghost"}
 							size="xs"
 							disabled={abort.isPending}
 							aria-label={abort.isPending ? m.command_abort_running() : m.command_abort_action()}
@@ -358,7 +405,7 @@ export function ChatPage({
 						onClick={toggleContextPanel}
 					>
 						<PanelRight className="size-3.5" />
-						{liveRun !== undefined ? (
+						{isLiveRunning ? (
 							<span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-warning" />
 						) : null}
 					</Button>
@@ -436,7 +483,7 @@ export function ChatPage({
 								<MessageList
 									key={sessionId}
 									hasOlder={messages.hasNextPage}
-									liveRun={liveRun}
+									liveTurn={liveTurn}
 									loadingOlder={messages.isFetchingNextPage}
 									markdown={surface === "workspace"}
 									messages={transcript.messages}
@@ -479,7 +526,7 @@ export function ChatPage({
 							>
 								<SessionInspectorSidebar
 									activeTab={inspectorTab}
-									isRunning={liveRun !== undefined}
+									isRunning={isLiveRunning}
 									onClose={() => setDesktopContextOpen(false)}
 									onTabChange={setSurfaceInspectorTab}
 									session={detail}
@@ -506,7 +553,7 @@ export function ChatPage({
 					>
 						<SessionInspectorSidebar
 							activeTab={inspectorTab}
-							isRunning={liveRun !== undefined}
+							isRunning={isLiveRunning}
 							onClose={() => setDrawerContextOpen(false)}
 							onTabChange={setSurfaceInspectorTab}
 							session={detail}

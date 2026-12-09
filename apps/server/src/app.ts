@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { Elysia } from "elysia";
 import { RPCHandler } from "@orpc/server/fetch";
 import { ResponseHeadersPlugin } from "@orpc/server/plugins";
+import type { AnyHarness, HarnessHost } from "@tanstack/ai-harness";
+import { createHarnessHandler } from "@tanstack/ai-harness/server";
 import { media } from "@tsukaima/db";
 import { MCP_OAUTH_CALLBACK_PATH, type McpOAuthCallbackOutcome } from "@tsukaima-plugin/mcp";
 import type { TsukaimaPlugin } from "@tsukaima/sdk";
@@ -144,6 +147,34 @@ export function createRpcHandler(): RPCHandler<TsukaimaApiContext> {
 	return new RPCHandler(appRouter, { plugins: [new ResponseHeadersPlugin()] });
 }
 
+function harnessUnavailableResponse(message: string): Response {
+	return new Response(JSON.stringify({ code: "SERVICE_UNAVAILABLE", message }), {
+		headers: {
+			"cache-control": "no-store",
+			"content-type": "application/json; charset=utf-8",
+		},
+		status: 503,
+	});
+}
+
+async function resolveRequestThreadId(request: Request): Promise<string | undefined> {
+	const queryThreadId = new URL(request.url).searchParams.get("threadId");
+	if (queryThreadId !== null && queryThreadId.length > 0) return queryThreadId;
+	if (request.method === "POST") {
+		const contentType = request.headers.get("content-type") ?? "";
+		if (contentType.includes("application/json")) {
+			const body = (await request
+				.clone()
+				.json()
+				.catch(() => undefined)) as { readonly threadId?: unknown } | undefined;
+			if (typeof body?.threadId === "string" && body.threadId.length > 0) {
+				return body.threadId;
+			}
+		}
+	}
+	return undefined;
+}
+
 export function createApp(
 	env: Record<string, string | undefined> = process.env,
 	options?: CreateAppOptions,
@@ -175,6 +206,63 @@ export function createApp(
 	const eventStreamOptions = {
 		...(options?.eventHeartbeatMs === undefined ? {} : { heartbeatMs: options.eventHeartbeatMs }),
 		logger: lifecycle.logger,
+	};
+	const harnessMediaSecret = createHash("sha256")
+		.update(`tsukaima:harness:media:${config.authSecret}`)
+		.digest("hex");
+	type HarnessFetchHandler = (request: Request) => Promise<Response>;
+	const harnessHandlers = new WeakMap<
+		AnyHarness,
+		{ readonly handler: HarnessFetchHandler; readonly host: HarnessHost }
+	>();
+	const resolveHarnessHandler = (target: {
+		readonly harness: AnyHarness;
+		readonly host: HarnessHost;
+	}): HarnessFetchHandler => {
+		const cached = harnessHandlers.get(target.harness);
+		if (cached !== undefined && cached.host === target.host) {
+			return cached.handler;
+		}
+		const created = createHarnessHandler({
+			harness: target.harness,
+			host: target.host,
+			media: { secret: harnessMediaSecret },
+			openAccess: true,
+		});
+		harnessHandlers.set(target.harness, { handler: created, host: target.host });
+		return created;
+	};
+	const handleChatHarness = async ({ request }: { request: Request }) => {
+		if (requireAuthForEvents) {
+			const denied = await eventAuthResponse(auth, request);
+			if (denied !== undefined) {
+				httpLog.debug("chat harness request unauthorized");
+				return denied;
+			}
+		}
+		const host = lifecycle.conversationHost;
+		if (host === undefined) {
+			return harnessUnavailableResponse("Conversation host is starting or unavailable");
+		}
+		return resolveHarnessHandler({
+			harness: host.chatHarness,
+			host: host.harnessHost,
+		})(request);
+	};
+	const handleWorkspaceHarness = async ({ request }: { request: Request }) => {
+		if (requireAuthForEvents) {
+			const denied = await eventAuthResponse(auth, request);
+			if (denied !== undefined) {
+				httpLog.debug("workspace harness request unauthorized");
+				return denied;
+			}
+		}
+		const threadId = await resolveRequestThreadId(request);
+		const target = lifecycle.workspaceNative.harnessTarget(threadId);
+		if (target === undefined) {
+			return harnessUnavailableResponse("Workspace runner is starting or unavailable");
+		}
+		return resolveHarnessHandler(target)(request);
 	};
 
 	const app = new Elysia({ name: "tsukaima" })
@@ -276,6 +364,10 @@ export function createApp(
 			},
 			{ parse: "none" },
 		)
+		.all("/api/harness/chat/*", handleChatHarness, { parse: "none" })
+		.get("/api/harness/chat/*", handleChatHarness, { parse: "none" })
+		.all("/api/harness/workspace/*", handleWorkspaceHarness, { parse: "none" })
+		.get("/api/harness/workspace/*", handleWorkspaceHarness, { parse: "none" })
 		.get(MCP_OAUTH_CALLBACK_PATH, async ({ request }) => {
 			const params = new URL(request.url).searchParams;
 			const code = params.get("code") ?? undefined;

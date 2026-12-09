@@ -42,7 +42,6 @@ import { previewText, type Logger } from "../logging.ts";
 import type { ConversationPacingTracker } from "./conversation-pacing.ts";
 import type { ConversationPolicyService } from "./conversation-policy.ts";
 import type { ConversationRunService } from "./conversation-runs.ts";
-import type { LiveRunCache } from "./live-run-cache.ts";
 import { loadMentionLabels } from "./mention-labels.ts";
 import type { SessionBaselineStore } from "./session-baseline.ts";
 import { isValidTimeZone, localParts } from "./schedule-time.ts";
@@ -119,8 +118,6 @@ export interface ConversationRouterOptions {
 	 * the compaction in progress, and settled once it does.
 	 */
 	readonly sessionBaselines?: SessionBaselineStore;
-	/** Live run view advanced when an inbound steer opens a continuation segment. */
-	readonly liveRuns?: LiveRunCache | undefined;
 	/** IANA time zone for daily session boundaries (defaults to the host's local time zone). */
 	readonly timeZone?: string;
 }
@@ -209,7 +206,6 @@ export class ConversationRouter {
 	readonly #runs: ConversationRouterOptions["runs"];
 	readonly #onSessionBaseline: ConversationRouterOptions["onSessionBaseline"];
 	readonly #sessionBaselines: SessionBaselineStore | undefined;
-	readonly #liveRuns: ConversationRouterOptions["liveRuns"];
 	readonly #timeZone: string;
 	readonly #ingesting = new Set<string>();
 	readonly #ignoredAuditAt = new Map<string, number>();
@@ -243,7 +239,6 @@ export class ConversationRouter {
 		this.#runs = options.runs;
 		this.#onSessionBaseline = options.onSessionBaseline;
 		this.#sessionBaselines = options.sessionBaselines;
-		this.#liveRuns = options.liveRuns;
 		this.#timeZone = resolveRouterTimeZone(options.timeZone);
 	}
 
@@ -609,7 +604,6 @@ export class ConversationRouter {
 					busy,
 					classification: effectiveTrigger.classification,
 					envelope: hydratedMessage,
-					liveRuns: this.#liveRuns,
 					replyDecision,
 					runs,
 					sender,
@@ -654,7 +648,6 @@ export class ConversationRouter {
 												: "recent activity escalation throttled"
 								: trigger.reason,
 					},
-					liveRuns: this.#liveRuns,
 					runs: this.#runs?.(),
 					sender,
 					target,
@@ -898,7 +891,6 @@ export class ConversationRouter {
 			busy: boolean;
 			classification: "ambient" | "direct" | "soft";
 			envelope: MessageEnvelope;
-			liveRuns: LiveRunCache | undefined;
 			replyDecision: InboundReplyDecision;
 			runs: ConversationRunService | undefined;
 			sender: { displayName: string; userId: string };
@@ -912,7 +904,6 @@ export class ConversationRouter {
 		if (input.busy && input.runs !== undefined) {
 			const closed = await input.runs.closeActiveSegmentForSteer({
 				conversationId: input.target.sessionId,
-				currentRounds: input.liveRuns?.currentRounds(input.target.sessionId),
 			});
 			if (closed !== undefined) {
 				// Allocate the steer row after the frozen segment, so the transcript interleaves
@@ -945,13 +936,12 @@ export class ConversationRouter {
 						updatedAt: now,
 					})
 					.onConflictDoNothing();
-				const anchor = await input.runs.openSegment({
+				await input.runs.openSegment({
 					conversationId: input.target.sessionId,
 					runId: closed.runId,
 					triggerKind: "steer",
 					triggerMessageId: messageId,
 				});
-				await input.liveRuns?.advanceSegment(input.target.sessionId, anchor);
 				await this.#touchInboundTargets(
 					database,
 					input.target,

@@ -1,15 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type {
-	LiveRunState,
-	MessageSummary,
-	RunRound,
-	RunSegmentSummary,
-} from "@tsukaima/contracts";
+import type { MessageSummary, RunRound, RunSegmentSummary } from "@tsukaima/contracts";
 import {
 	buildConversationTimeline,
 	compareTimelineOrder,
 	type ConversationTimelineItem,
 } from "./conversation-timeline";
+import type { HarnessLiveTurn } from "./use-harness-session";
 
 function message(id: string, seq: number, overrides: Partial<MessageSummary> = {}): MessageSummary {
 	return {
@@ -65,15 +61,16 @@ function segment(
 	};
 }
 
-function live(overrides: Partial<LiveRunState> = {}): LiveRunState {
+function live(overrides: Partial<HarnessLiveTurn> = {}): HarnessLiveTurn {
 	return {
-		partialText: undefined,
-		failure: undefined,
-		settled: false,
+		activities: [],
+		connection: "open",
+		parts: [],
+		queuedTurns: 0,
 		startedAtMs: 1_000,
-		sessionId: "session-1",
-		tools: [],
-		turns: 0,
+		status: "running",
+		threadId: "thread-1",
+		waitingInputs: [],
 		...overrides,
 	};
 }
@@ -82,7 +79,7 @@ function ids(items: readonly ConversationTimelineItem[]): string[] {
 	return items.map((item) => {
 		if (item.kind === "message") return item.message.id;
 		if (item.kind === "segment") return item.segment.id;
-		return `live:${item.run.segmentId ?? item.run.runId ?? item.seq}`;
+		return `live:${item.turn.threadId}`;
 	});
 }
 
@@ -156,59 +153,53 @@ describe("conversation timeline", () => {
 		);
 	});
 
-	test("overlays a live run onto its persisted segment instead of appending a bubble", () => {
+	test("overlays a live turn onto its running persisted segment instead of appending a bubble", () => {
 		const running = segment("segment-1", 2, {
 			durationMs: null,
 			endedAt: null,
 			rounds: [round(0, { thinking: "done thinking" })],
 			status: "running",
 		});
-		const run = live({
-			partialText: "streaming",
-			rounds: [round(0, { thinking: "done thinking" })],
-			runId: "run-1",
-			segmentId: "segment-1",
-			seq: 2,
-			status: "running",
+		const turn = live({
+			parts: [{ text: "streaming", type: "text" }],
 		});
 		const timeline = buildConversationTimeline({
-			liveRun: run,
+			liveTurn: turn,
 			messages: [message("user-1", 1)],
 			runSegments: [running],
 		});
 		expect(ids(timeline)).toEqual(["user-1", "segment-1"]);
 		const item = timeline[1];
 		expect(item?.kind).toBe("segment");
-		expect(item?.kind === "segment" ? item.liveRun : undefined).toEqual(run);
+		expect(item?.kind === "segment" ? item.liveTurn : undefined).toEqual(turn);
 		expect(timeline.filter((entry) => entry.kind === "live-run")).toHaveLength(0);
 	});
 
-	test("anchors a live run without a persisted segment at its own seq", () => {
+	test("appends a live turn at the end when no running persisted segment exists", () => {
 		const timeline = buildConversationTimeline({
-			liveRun: live({ runId: "run-1", segmentId: "segment-live", seq: 4 }),
+			liveTurn: live({
+				parts: [
+					{
+						args: { query: "tsukaima" },
+						argsText: '{"query":"tsukaima"}',
+						id: "call-1",
+						name: "web_search",
+						status: "done",
+						type: "tool-call",
+					},
+					{ text: "streaming", type: "text" },
+				],
+			}),
 			messages: [message("user-1", 1), message("later", 5)],
 			runSegments: [],
 		});
-		expect(ids(timeline)).toEqual(["user-1", "live:segment-live", "later"]);
+		expect(ids(timeline)).toEqual(["user-1", "later", "live:thread-1"]);
 	});
 
-	test("falls back to the end only when a live run has no seq", () => {
+	test("a running segment takes its seq position even when its final message already exists", () => {
 		const timeline = buildConversationTimeline({
-			liveRun: live({ runId: "run-1", segmentId: "segment-live" }),
-			messages: [message("user-1", 1), message("later", 5)],
-			runSegments: [],
-		});
-		expect(ids(timeline)).toEqual(["user-1", "later", "live:segment-live"]);
-	});
-
-	test("a live segment takes its seq position even when its final message already exists", () => {
-		const timeline = buildConversationTimeline({
-			liveRun: live({
-				partialText: "same answer",
-				runId: "run-1",
-				segmentId: "segment-1",
-				seq: 2,
-				status: "running",
+			liveTurn: live({
+				parts: [{ text: "same answer", type: "text" }],
 			}),
 			messages: [
 				message("user-1", 1),

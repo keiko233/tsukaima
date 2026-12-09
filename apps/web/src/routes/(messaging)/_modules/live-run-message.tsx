@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, Sparkles } from "lucide-react";
+import type { ToolCallPart, ViewPart } from "@tanstack/ai-harness/view";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import {
 	Message,
@@ -10,139 +11,56 @@ import {
 	MessageContent,
 	MessageHeader,
 } from "@tsukaima/ui/components/agents/message";
-import type { LiveRunPhase, LiveRunState, RunStep } from "@tsukaima/contracts";
 import { cn } from "@tsukaima/ui/lib/utils";
+import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 import { m } from "@/paraglide/messages";
 import { MessageText } from "./message-text";
-import { RunRoundsView } from "./run-step-items";
 import { ToolCallRow } from "./tool-call-row";
 
 function elapsedSeconds(startedAtMs: number, now: number): number {
 	return Math.max(0, Math.floor((now - startedAtMs) / 1_000));
 }
 
-function stepSeconds(startedAtMs: number, endedAtMs: number | undefined, now: number): number {
-	return elapsedSeconds(startedAtMs, endedAtMs ?? now);
-}
-
-function phaseLabel(phase: LiveRunPhase | undefined, working: boolean): string {
+function statusLabel(turn: HarnessLiveTurn, working: boolean): string {
+	if (turn.error !== undefined) return m.live_run_failed();
 	if (!working) return m.live_run_phase_settled();
-	switch (phase) {
-		case "retry":
-			return m.live_run_phase_retry();
-		case "thinking":
-			return m.live_run_phase_thinking();
-		case "tool_calls":
-			return m.live_run_phase_tool_calls();
-		case "tools":
-			return m.live_run_phase_tools();
-		case "writing":
-			return m.live_run_phase_writing();
-		case "settled":
-			return m.live_run_phase_settled();
-		case "queued":
-		case undefined:
-			return m.live_run_phase_queued();
-	}
-}
-
-function statusLabel(run: LiveRunState, working: boolean): string {
-	if (run.failure !== undefined) return m.live_run_failed();
-	// A steered or interrupted segment is frozen even when its run continues in another segment.
-	if (run.status === "steered") return m.run_segment_status_steered();
-	if (run.status === "interrupted") return m.run_segment_status_interrupted();
-	if (run.status === "failed") return m.live_run_failed();
-	return phaseLabel(run.phase, working);
-}
-
-function modelStatusText(
-	status: Extract<RunStep, { kind: "model" }>["status"],
-): string | undefined {
-	switch (status) {
-		case "running":
-			return m.live_run_model_running();
-		case "retry":
-			return m.live_run_model_retry();
-		case "failed":
-			return m.live_run_model_failed();
-		case "done":
-			return undefined;
-	}
-}
-
-function ModelCallRow({ step, now }: { step: Extract<RunStep, { kind: "model" }>; now: number }) {
-	const status = modelStatusText(step.status);
-	const seconds = stepSeconds(step.startedAtMs, step.endedAtMs, now);
-	const meta = [
-		step.modelId ?? step.providerId,
-		status,
-		`${seconds}s`,
-		step.error === undefined ? undefined : step.error,
-	]
-		.filter((part): part is string => part !== undefined && part.length > 0)
-		.join(" · ");
-
-	return (
-		<div
-			className={cn(
-				"flex min-h-5 w-full min-w-0 items-start gap-1.5 rounded text-left text-[11px] leading-5",
-				step.status === "failed" ? "text-destructive" : "text-muted-foreground",
-			)}
-		>
-			<Sparkles aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-			<span className="shrink-0 font-medium text-foreground/85">
-				{m.live_run_model_call({ call: step.call })}
-			</span>
-			<span className="min-w-0 truncate text-muted-foreground/75" title={meta}>
-				{meta}
-			</span>
-			{step.status === "running" ? (
-				<span
-					aria-hidden="true"
-					className="mt-[7px] size-1.5 shrink-0 animate-pulse rounded-full bg-primary"
-				/>
-			) : null}
-		</div>
+	const activeTool = turn.parts.findLast(
+		(part): part is ToolCallPart =>
+			part.type === "tool-call" &&
+			(part.status === "running" || part.status === "needs-approval"),
 	);
+	if (activeTool !== undefined) {
+		return activeTool.args === undefined
+			? m.live_run_phase_tool_calls()
+			: m.live_run_phase_tools();
+	}
+	const last = turn.parts.at(-1);
+	if (last?.type === "text" && last.text.trim().length > 0) {
+		return m.live_run_phase_writing();
+	}
+	if (last?.type === "reasoning" && last.text.trim().length > 0) {
+		return m.live_run_phase_thinking();
+	}
+	return m.live_run_phase_queued();
 }
 
-function StepRow({ step, now, markdown }: { step: RunStep; now: number; markdown: boolean }) {
-	switch (step.kind) {
-		case "model":
-			return <ModelCallRow now={now} step={step} />;
-		case "thinking":
-			return (
-				<>
-					<span className="text-[11px] leading-5 text-muted-foreground">
-						{m.run_step_thinking()}
-					</span>
-					<p className="max-w-full whitespace-pre-wrap break-words text-left text-[11px] leading-5 text-muted-foreground/80">
-						{step.text}
-					</p>
-				</>
-			);
-		case "tool":
-			return (
-				<ToolCallRow
-					argumentsText={step.argumentsText}
-					isError={step.isError}
-					output={step.output}
-					toolName={step.toolName}
-				/>
-			);
-		case "failure":
-			return <p className="text-left text-[11px] leading-5 text-destructive">{step.detail}</p>;
-		case "text":
-			return (
-				<>
-					<span className="text-[11px] leading-5 text-muted-foreground">{m.run_step_text()}</span>
-					<MessageText
-						className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80"
-						markdown={markdown}
-						text={step.text}
-					/>
-				</>
-			);
+function formatToolResult(result: unknown): string {
+	if (result === undefined || result === null) return "";
+	if (typeof result === "string") return result;
+	try {
+		return JSON.stringify(result, null, 2);
+	} catch {
+		return String(result);
+	}
+}
+
+function formatToolArgs(part: ToolCallPart): string {
+	if (part.argsText.trim().length > 0) return part.argsText;
+	if (part.args === undefined) return "";
+	try {
+		return JSON.stringify(part.args);
+	} catch {
+		return String(part.args);
 	}
 }
 
@@ -150,8 +68,8 @@ function StepRow({ step, now, markdown }: { step: RunStep; now: number; markdown
  * Hide text that already arrived as its own transcript bubble from the live preview.
  *
  * A mid-turn narration, an immediate sticker caption, or a flushed stream line is persisted and
- * rendered before the run settles; the same text still sits in `partialText`, so the preview
- * would show it twice. Only whole-line prefixes are removed, never an arbitrary substring.
+ * rendered before the run settles; the same text still sits in the stream, so the preview would
+ * show it twice. Only whole-line prefixes are removed, never an arbitrary substring.
  */
 export function stripDeliveredPreview(partial: string, delivered: readonly string[]): string {
 	let remaining = partial;
@@ -178,8 +96,131 @@ export function stripDeliveredPreview(partial: string, delivered: readonly strin
 	return remaining;
 }
 
+export function splitLiveTurnParts(
+	parts: readonly ViewPart[],
+	deliveredTexts: readonly string[] = [],
+): {
+	readonly activityParts: readonly ViewPart[];
+	readonly trailingText: string;
+} {
+	const last = parts.at(-1);
+	if (last?.type === "text") {
+		const activityParts = parts.slice(0, -1);
+		const trailingText = stripDeliveredPreview(last.text, deliveredTexts);
+		return { activityParts, trailingText };
+	}
+	return { activityParts: parts, trailingText: "" };
+}
+
+export function LiveTurnPartsView({
+	className,
+	deliveredTexts = [],
+	markdown = false,
+	parts,
+	working,
+}: {
+	readonly className?: string | undefined;
+	readonly deliveredTexts?: readonly string[] | undefined;
+	readonly markdown?: boolean | undefined;
+	readonly parts: readonly ViewPart[];
+	readonly working: boolean;
+}) {
+	if (parts.length === 0) return null;
+	return (
+		<ul className={cn("flex w-full max-w-[46rem] flex-col items-start gap-1.5", className)}>
+			{parts.map((part, index) => {
+				const isLast = index === parts.length - 1;
+				switch (part.type) {
+					case "reasoning": {
+						if (part.text.trim().length === 0) return null;
+						return (
+							<li key={`reasoning-${index}`} className="flex w-full min-w-0 flex-col items-start gap-0.5">
+								<span className="text-[11px] leading-5 text-muted-foreground">
+									{m.run_step_thinking()}
+								</span>
+								<p className="max-w-full whitespace-pre-wrap break-words text-left text-[11px] leading-5 text-muted-foreground/80">
+									{part.text}
+									{working && isLast ? (
+										<span
+											aria-hidden="true"
+											className="ml-0.5 inline-block h-3 w-[2px] animate-pulse bg-current align-text-bottom"
+										/>
+									) : null}
+								</p>
+							</li>
+						);
+					}
+					case "tool-call": {
+						const preparing = part.status === "running" && part.args === undefined;
+						return (
+							<li key={`tool-${part.id}-${index}`} className="w-full min-w-0">
+								<ToolCallRow
+									argumentsText={formatToolArgs(part)}
+									badge={
+										part.status === "running" ? (
+											<span className="shrink-0 text-primary">
+												{preparing ? m.live_run_tool_preparing() : m.live_run_working()}
+											</span>
+										) : null
+									}
+									isError={part.status === "failed"}
+									output={formatToolResult(part.result)}
+									toolName={part.name}
+								/>
+							</li>
+						);
+					}
+					case "text": {
+						const visible = stripDeliveredPreview(part.text, deliveredTexts);
+						if (visible.trim().length === 0) return null;
+						return (
+							<li key={`text-${index}`} className="flex w-full min-w-0 flex-col items-start gap-0.5">
+								<span className="text-[11px] leading-5 text-muted-foreground">
+									{m.run_step_text()}
+								</span>
+								<MessageText
+									className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80"
+									markdown={markdown}
+									text={visible}
+								/>
+							</li>
+						);
+					}
+					case "agent": {
+						return (
+							<li
+								key={`agent-${part.id}-${index}`}
+								className="flex w-full min-w-0 flex-col items-start gap-1 rounded border border-border/60 bg-muted/20 px-2 py-1"
+							>
+								<div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+									<span className="font-medium text-foreground/85">{part.name}</span>
+									<span>·</span>
+									<span>{part.status}</span>
+								</div>
+								{part.error !== undefined ? (
+									<p className="text-left text-[11px] text-destructive">{part.error}</p>
+								) : null}
+								{part.parts.length > 0 ? (
+									<LiveTurnPartsView
+										deliveredTexts={deliveredTexts}
+										markdown={markdown}
+										parts={part.parts}
+										working={working && part.status === "running"}
+									/>
+								) : null}
+							</li>
+						);
+					}
+					case "media":
+						return null;
+				}
+			})}
+		</ul>
+	);
+}
+
 export interface LiveRunMessageProps {
-	run: LiveRunState;
+	turn: HarnessLiveTurn;
 	markdown?: boolean;
 	/** Wall clock at render time, so the elapsed label ticks with the transcript. */
 	now: number;
@@ -188,66 +229,28 @@ export interface LiveRunMessageProps {
 }
 
 /**
- * One in-flight assistant turn, laid out the way a coding agent shows its work: the activity
- * stream above, the answer below it, both inside the message the answer will occupy once it
- * settles.
- *
- * Activity comes first because it is the *process* that produced the text: reading top-down, the
- * steps explain the answer instead of trailing it. `run.rounds` groups each model call with its
- * reasoning, tools, and intermediate text; older snapshots without rounds fall back to `steps`.
- * A slow model therefore reads as model call #1 working, not a hung bot.
+ * One in-flight assistant turn projected directly from `@tanstack/ai-harness/view` `SessionViewState`:
+ * activity parts (reasoning, tool calls, intermediate text) above, and the trailing streamed answer
+ * bubble below.
  */
 export function LiveRunMessage({
-	run,
+	turn,
 	now,
 	markdown = false,
 	deliveredTexts = [],
 }: LiveRunMessageProps) {
 	const [collapsed, setCollapsed] = useState(false);
-	const working = !run.settled && run.failure === undefined;
-	const rawPartial = run.partialText ?? "";
-	// Mid-turn narration, stickers, and streamed lines already render as transcript bubbles.
-	// Strip that delivered prefix so the live preview never repeats what the reader just read.
-	const partial = stripDeliveredPreview(rawPartial, deliveredTexts);
-	const thinking = run.partialThinking ?? "";
-	const elapsed = elapsedSeconds(run.startedAtMs, now);
-	const structured = run.rounds !== undefined;
-	const rounds = run.rounds ?? [];
-	const activeRound = structured
-		? {
-				...(run.model === undefined ? {} : { model: run.model }),
-				...(thinking.length === 0 ? {} : { thinking }),
-				tools: run.tools,
-				draftTools: run.draftTools ?? [],
-				...(partial.length === 0 ? {} : { text: partial }),
-				working,
-			}
-		: undefined;
-	const activeHasBody =
-		thinking.length > 0 ||
-		partial.length > 0 ||
-		run.tools.length > 0 ||
-		(run.draftTools?.length ?? 0) > 0;
-	const steps = run.steps ?? [];
-	const draftTools = run.draftTools ?? [];
-	const tools = run.tools;
-	// A failed run keeps the partial in the bubble. The timeline also records it as the final
-	// round's text step, so hide that duplicate while keeping earlier rounds' preambles.
-	const visibleSteps = steps.filter((step) => step.kind !== "text" || step.text !== rawPartial);
-	const hasLegacyActivity =
-		visibleSteps.length > 0 || thinking.length > 0 || draftTools.length > 0 || tools.length > 0;
-	const hasActivity = structured
-		? rounds.length > 0 || activeHasBody
-		: hasLegacyActivity;
+	const working =
+		(turn.status === "running" || turn.status === "requires_action") &&
+		turn.error === undefined;
+	const { activityParts, trailingText } = splitLiveTurnParts(turn.parts, deliveredTexts);
+	const hasActivity = activityParts.length > 0;
 	const expanded = working || !collapsed;
-	// Structured rounds own the partial answer inside the active round. The legacy view keeps it
-	// in a ghost bubble below the step list, and a settled/failed structured run still needs the
-	// final partial visible even though it has no active round.
-	const showPartialBubble = !structured ? partial.length > 0 : !working && partial.length > 0;
+	const elapsed = elapsedSeconds(turn.startedAtMs, now);
 
 	return (
 		<Message from="assistant" align="start" className="gap-2">
-			<MessageAvatar className="size-6 text-[10px] border border-primary/20 bg-primary/10 text-primary">
+			<MessageAvatar className="size-6 border border-primary/20 bg-primary/10 text-[10px] text-primary">
 				E
 			</MessageAvatar>
 			<MessageContent>
@@ -255,7 +258,7 @@ export function LiveRunMessage({
 					<span className="font-medium text-foreground">{m.message_sender_tsukaima()}</span>
 					<span aria-hidden="true">·</span>
 					<span className={cn(working ? "text-primary" : "text-destructive")}>
-						{statusLabel(run, working)}
+						{statusLabel(turn, working)}
 					</span>
 					{hasActivity ? (
 						<>
@@ -279,78 +282,25 @@ export function LiveRunMessage({
 						<span className="tabular-nums text-muted-foreground/60">{elapsed}s</span>
 					)}
 				</MessageHeader>
-				{expanded && structured && hasActivity ? (
-					<RunRoundsView
-						activeRound={working ? activeRound : undefined}
-						className="max-w-[46rem]"
+				{expanded && hasActivity ? (
+					<LiveTurnPartsView
+						deliveredTexts={deliveredTexts}
 						markdown={markdown}
-						rounds={rounds}
+						parts={activityParts}
+						working={working}
 					/>
 				) : null}
-				{expanded && !structured && hasLegacyActivity ? (
-					<ul className="flex w-full max-w-[46rem] flex-col items-start gap-1.5">
-						{visibleSteps.map((step, index) => (
-							<li
-								key={`step-${index}-${step.kind}`}
-								className="flex w-full min-w-0 flex-col items-start gap-0.5"
-							>
-								<StepRow markdown={markdown} now={now} step={step} />
-							</li>
-						))}
-						{thinking.length > 0 ? (
-							<li className="flex w-full min-w-0 flex-col items-start gap-0.5">
-								<span className="text-[11px] leading-5 text-muted-foreground">
-									{m.run_step_thinking()}
-								</span>
-								<p className="max-w-full whitespace-pre-wrap break-words text-left text-[11px] leading-5 text-muted-foreground/80">
-									{thinking}
-									{working ? (
-										<span
-											aria-hidden="true"
-											className="ml-0.5 inline-block h-3 w-[2px] animate-pulse bg-current align-text-bottom"
-										/>
-									) : null}
-								</p>
-							</li>
-						) : null}
-						{draftTools.map((tool) => (
-							<li key={`draft-${tool.callId}`} className="w-full min-w-0">
-								<ToolCallRow
-									argumentsText={tool.argumentsText}
-									badge={
-										<span className="shrink-0 text-primary">{m.live_run_tool_preparing()}</span>
-									}
-									toolName={tool.toolName}
-								/>
-							</li>
-						))}
-						{tools.map((tool) => (
-							<li key={tool.callId} className="w-full min-w-0">
-								<ToolCallRow
-									argumentsText={tool.argumentsText}
-									badge={
-										tool.status === "done" ? null : (
-											<span className="shrink-0 text-primary">{m.live_run_working()}</span>
-										)
-									}
-									output={tool.output}
-									toolName={tool.toolName}
-								/>
-							</li>
-						))}
-					</ul>
-				) : null}
-				{run.failure === undefined ? null : (
-					<p className="text-left text-[11px] text-destructive">{run.failure}</p>
+				{turn.error === undefined ? null : (
+					<p className="text-left text-[11px] text-destructive">{turn.error}</p>
 				)}
-				{showPartialBubble ? (
+				{trailingText.length > 0 ? (
 					<MessageBubble variant="ghost" className="max-w-full">
 						<MessageBubbleContent className="max-w-[46rem]">
 							<div>
 								<MessageText
 									className={markdown ? "" : "inline"}
 									markdown={markdown}
-									text={partial}
+									text={trailingText}
 								/>
 								{working ? (
 									<span

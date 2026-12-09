@@ -316,7 +316,7 @@ export const adminRouter = {
 		}),
 		status: adminBase.admin.diagnostics.status.handler(async ({ context }) => {
 			const lifecycle = context.lifecycle;
-			const cache = lifecycle.liveRuns.stats();
+			const cache = lifecycle.cache.stats();
 			return {
 				...(lifecycle.lastProcessingError === undefined
 					? {}

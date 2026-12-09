@@ -218,10 +218,9 @@ describe("conversation timeline and run segments", () => {
 				text: "start a slow run",
 			});
 			await waitFor(async () => {
-				const state = await lifecycle.liveRuns.snapshot(chat.sessionId);
-				return state !== undefined && !state.settled && (state.partialText?.length ?? 0) > 0
-					? state
-					: undefined;
+				const rounds = lifecycle.conversationRuns.currentRounds(chat.sessionId);
+				const running = await lifecycle.conversationRuns.activeRun(chat.sessionId);
+				return running !== undefined && rounds.length > 0 ? rounds : undefined;
 			});
 			const interrupt = await lifecycle.sessionMessaging.sendAgentMessage({
 				deliveryMode: "interrupt",

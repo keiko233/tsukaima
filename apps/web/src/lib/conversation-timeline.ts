@@ -1,5 +1,6 @@
-import type { LiveRunState, MessageSummary, RunSegmentSummary } from "@tsukaima/contracts";
+import type { MessageSummary, RunSegmentSummary } from "@tsukaima/contracts";
 import { compareRunSegmentOrder, mergeRunSegments } from "./message-pages";
+import type { HarnessLiveTurn } from "./use-harness-session";
 
 export interface TimelineMessageItem {
 	readonly kind: "message";
@@ -15,15 +16,15 @@ export interface TimelineSegmentItem {
 	readonly key: string;
 	readonly seq: number;
 	readonly segment: RunSegmentSummary;
-	/** In-flight state overlaid on the persisted segment while it keeps streaming. */
-	readonly liveRun?: LiveRunState;
+	/** In-flight Harness turn overlaid on the persisted running segment. */
+	readonly liveTurn?: HarnessLiveTurn;
 }
 
 export interface TimelineLiveRunItem {
 	readonly kind: "live-run";
 	readonly key: string;
 	readonly seq: number;
-	readonly run: LiveRunState;
+	readonly turn: HarnessLiveTurn;
 }
 
 export type ConversationTimelineItem =
@@ -43,12 +44,6 @@ function dedupeMessages(messages: readonly MessageSummary[]): MessageSummary[] {
 	return [...byId.values()];
 }
 
-function matchesLiveSegment(segment: RunSegmentSummary, run: LiveRunState): boolean {
-	if (run.segmentId !== undefined) return run.segmentId === segment.id;
-	if (run.runId === undefined || run.runId !== segment.runId) return false;
-	return run.segmentIndex === undefined || run.segmentIndex === segment.segmentIndex;
-}
-
 function itemTimestamp(item: ConversationTimelineItem): string {
 	switch (item.kind) {
 		case "message":
@@ -56,7 +51,7 @@ function itemTimestamp(item: ConversationTimelineItem): string {
 		case "segment":
 			return item.segment.startedAt;
 		case "live-run":
-			return new Date(item.run.startedAtMs).toISOString();
+			return new Date(item.turn.startedAtMs).toISOString();
 	}
 }
 
@@ -98,29 +93,29 @@ export function compareTimelineOrder(
 }
 
 /**
- * Interleave persisted messages, persisted run segments, and the active live run into one
- * strictly ordered timeline.
+ * Interleave persisted messages, persisted run segments, and the active Harness live turn into
+ * one strictly ordered timeline.
  *
  * Segments that produced a final assistant message attach to that row instead of rendering a
  * second card. Segments without a final message (steered away, interrupted, suppressed, failed,
- * or still running) stay anchored at their own `seq`. An active live run overlays its persisted
- * segment in place; only a run that has no segment yet is inserted at its own `seq`.
+ * or still running) stay anchored at their own `seq`. An active Harness turn overlays its newest
+ * running segment in place; when no running segment exists yet, it is appended at the end.
  */
 export function buildConversationTimeline(input: {
 	readonly messages: readonly MessageSummary[];
 	readonly runSegments: readonly RunSegmentSummary[];
-	readonly liveRun?: LiveRunState | undefined;
+	readonly liveTurn?: HarnessLiveTurn | undefined;
 }): ConversationTimelineItem[] {
 	const messages = dedupeMessages(input.messages).toSorted((a, b) =>
 		a.id === b.id ? 0 : a.id < b.id ? -1 : 1,
 	);
 	const messageById = new Map(messages.map((message) => [message.id, message]));
 	const segments = mergeRunSegments(input.runSegments).toSorted(compareRunSegmentOrder);
-	const liveRun = input.liveRun;
-	const liveActive = liveRun !== undefined && !liveRun.settled;
-	const liveSegment = liveActive
-		? segments.find((segment) => matchesLiveSegment(segment, liveRun))
-		: undefined;
+	const liveTurn = input.liveTurn;
+	const liveSegment =
+		liveTurn === undefined
+			? undefined
+			: segments.findLast((segment) => segment.status === "running");
 	const overlaidSegmentIds = new Set<string>(liveSegment === undefined ? [] : [liveSegment.id]);
 
 	const attachedByMessageId = new Map<string, RunSegmentSummary>();
@@ -173,7 +168,7 @@ export function buildConversationTimeline(input: {
 
 	for (const segment of standalone) {
 		items.push({
-			...(liveSegment?.id === segment.id && liveRun !== undefined ? { liveRun } : {}),
+			...(liveSegment?.id === segment.id && liveTurn !== undefined ? { liveTurn } : {}),
 			key: `segment:${segment.id}`,
 			kind: "segment",
 			segment,
@@ -181,26 +176,12 @@ export function buildConversationTimeline(input: {
 		});
 	}
 
-	if (liveRun !== undefined && liveActive && liveSegment === undefined) {
+	if (liveTurn !== undefined && liveSegment === undefined) {
 		items.push({
-			key: `live-run:${liveRun.runId ?? liveRun.segmentId ?? liveRun.startedAtMs}`,
+			key: `live-run:${liveTurn.threadId}:${liveTurn.startedAtMs}`,
 			kind: "live-run",
-			run: liveRun,
-			seq: liveRun.seq ?? Number.MAX_SAFE_INTEGER,
-		});
-	} else if (
-		liveRun !== undefined &&
-		!liveActive &&
-		liveRun.failure !== undefined &&
-		liveSegment === undefined
-	) {
-		// A failed run keeps its partial work after settling. If no durable segment replaced it,
-		// leave the failure anchored where the run started rather than dropping it silently.
-		items.push({
-			key: `live-run:${liveRun.runId ?? liveRun.segmentId ?? liveRun.startedAtMs}`,
-			kind: "live-run",
-			run: liveRun,
-			seq: liveRun.seq ?? Number.MAX_SAFE_INTEGER,
+			seq: Number.MAX_SAFE_INTEGER,
+			turn: liveTurn,
 		});
 	}
 

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import {
+	HARNESS_NAMES,
 	inboundReplyDecisionSchema,
 	messagePartSchema,
 	messageQuoteSchema,
+	type HarnessSessionDescriptor,
 	type MessageDeliveryMode,
 	type MessagePage,
 	type RunSegmentSummary,
@@ -87,6 +89,7 @@ export interface SessionDetail {
 		title: string;
 	};
 	createdAt: string;
+	harness?: HarnessSessionDescriptor;
 	id: string;
 	isReceiving: boolean;
 	kind: string;
@@ -525,11 +528,26 @@ export async function getSession(
 		.where(eq(conversations.id, sessionId))
 		.limit(1);
 	if (row === undefined) return null;
+	const harness: HarnessSessionDescriptor =
+		row.chat.kind === "workspace"
+			? {
+					endpoint: "/api/harness/workspace",
+					harness: HARNESS_NAMES.workspace,
+					surface: "workspace",
+					threadId: row.session.id,
+				}
+			: {
+					endpoint: "/api/harness/chat",
+					harness: HARNESS_NAMES.chat,
+					surface: "chat",
+					threadId: row.session.durableConversationId,
+				};
 	return {
 		baseline: await readSessionBaseline(lifecycle, sessionId, row.session.durableConversationId),
 		channelId: row.chatChannelId,
 		chat: row.chat,
 		createdAt: row.session.createdAt,
+		harness,
 		id: row.session.id,
 		isReceiving: row.session.isReceiving === 1,
 		kind: row.session.kind,
@@ -705,10 +723,7 @@ export async function abortSessionRun(
 		? false
 		: lifecycle.replyDispatcher.cancelPendingOutput(session.durableConversationId);
 	if (!workspaceAborted) await host.abortConversation(session.durableConversationId);
-	await lifecycle.conversationRuns
-		.interruptActiveRun(sessionId, lifecycle.liveRuns.currentRounds(sessionId))
-		.catch(() => undefined);
-	await lifecycle.liveRuns.markInterrupted(sessionId).catch(() => undefined);
+	await lifecycle.conversationRuns.interruptActiveRun(sessionId).catch(() => undefined);
 	await lifecycle.writeAudit({
 		action: "session.abort",
 		actorKind: "user",
@@ -979,13 +994,11 @@ export async function deleteSession(
 	// Cancel in-flight generation, pending channel output, and cached live-run state before
 	// removing the row so background callbacks cannot revive or write against a deleted session.
 	lifecycle.replyDispatcher.cancelPendingOutput(row.session.durableConversationId);
-	await lifecycle.conversationRuns
-		.interruptActiveRun(sessionId, lifecycle.liveRuns.currentRounds(sessionId))
-		.catch(() => undefined);
+	await lifecycle.conversationRuns.interruptActiveRun(sessionId).catch(() => undefined);
 	if (lifecycle.conversationHost !== undefined) {
 		await lifecycle.conversationHost.disposeConversation(row.session.durableConversationId);
 	}
-	await lifecycle.liveRuns.clearSession(sessionId).catch(() => undefined);
+	lifecycle.conversationRuns.clearSessionTracking(sessionId);
 	lifecycle.conversationPacing.clear(row.session.durableConversationId);
 	lifecycle.conversationPolicy.clearCachedConversation(
 		sessionId,

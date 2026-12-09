@@ -25,7 +25,6 @@ import {
 	MorphPopoverTrigger,
 } from "@tsukaima/ui/components/motion/popover-morph";
 import { orpc, type ChatSummary, type SessionSummary } from "@/lib/api";
-import { clearLiveRun } from "@/lib/live-run-store";
 import { errorMessage, useToast } from "@/lib/toast";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -233,7 +232,6 @@ export function ChatTree({
 				toast.error(m.toast_session_delete_failed(), { description: errorMessage(error) }),
 			onSuccess: async (_, variables) => {
 				setDeleteTarget(null);
-				clearLiveRun(variables.sessionId);
 				toast.success(m.toast_session_deleted());
 				await Promise.all([
 					invalidate(),
