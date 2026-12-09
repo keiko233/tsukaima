@@ -91,6 +91,12 @@ export interface ConversationGatePort extends ProactiveBubbleGateBridge {
 		input: ProactiveBubbleGateInput,
 	) => Promise<ProactiveBubbleGateDecision>;
 	readonly health?: () => GateCircuitState;
+	/**
+	 * Whether a configured decision model (not a general chat model) serves the undirected group
+	 * gate. When true, the router replaces its hardcoded group-reply heuristics with the gate's
+	 * verdict alone.
+	 */
+	readonly usesDecisionModel?: (policy: ConversationGatePolicy) => Promise<boolean>;
 }
 
 /** Underlying classifier or fast-model backend wrapped by {@link FailOpenConversationGate}. */

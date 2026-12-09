@@ -293,6 +293,102 @@ describe("Batch 6 pre-model gate acceptance", () => {
 		}
 	});
 
+	test("a decision model replaces the throttle: every undirected message is judged by the gate", async () => {
+		const gateCalls: string[] = [];
+		const lifecycle = await createLifecycle(
+			{
+				decideBurstCompletion: async () => ({ decision: "SEND", source: "fallback" }),
+				decideProactiveBubble: async () => ({ decision: "SHOULD", source: "fallback" }),
+				decideUndirectedGroupReply: async (input) => {
+					gateCalls.push(input.messageText);
+					return { decision: "REPLY", source: "gate" };
+				},
+				usesDecisionModel: async () => true,
+			},
+			() => {},
+		);
+		try {
+			const group = await createGroupSession(lifecycle);
+			await enableGate(lifecycle, group.sessionId);
+			lifecycle.conversationPacing.recordReply(group.durableConversationId);
+			const first = await lifecycle.conversationRouter.ingest(
+				groupEnvelope("decision-1", "刚刚那个挺有意思"),
+			);
+			const second = await lifecycle.conversationRouter.ingest(groupEnvelope("decision-2", "哈哈"));
+			// The hardcoded throttle would have kept the second message ambient.
+			expect(first.classification).toBe("soft");
+			expect(second.classification).toBe("soft");
+			expect(gateCalls).toEqual(["刚刚那个挺有意思", "哈哈"]);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("a decision model SKIP keeps an undirected group message silent without heuristics", async () => {
+		let modelCalls = 0;
+		const lifecycle = await createLifecycle(
+			{
+				decideBurstCompletion: async () => ({ decision: "SEND", source: "fallback" }),
+				decideProactiveBubble: async () => ({ decision: "SHOULD", source: "fallback" }),
+				decideUndirectedGroupReply: async () => ({
+					decision: "SKIP",
+					reason: "not for me",
+					source: "gate",
+				}),
+				usesDecisionModel: async () => true,
+			},
+			() => {
+				modelCalls += 1;
+			},
+		);
+		try {
+			const group = await createGroupSession(lifecycle);
+			await enableGate(lifecycle, group.sessionId);
+			lifecycle.conversationPacing.recordReply(group.durableConversationId);
+			const result = await lifecycle.conversationRouter.ingest(
+				groupEnvelope("decision-skip", "你们今天吃什么"),
+			);
+			expect(result.classification).toBe("ambient");
+			expect(modelCalls).toBe(0);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("an unavailable decision model stays silent instead of using the heuristic fallback", async () => {
+		const lifecycle = await createLifecycle(
+			{
+				decideBurstCompletion: async () => ({ decision: "SEND", source: "fallback" }),
+				decideProactiveBubble: async () => ({ decision: "SHOULD", source: "fallback" }),
+				// The fail-open REPLY is what the gate returns when the decision call errors.
+				decideUndirectedGroupReply: async () => ({
+					decision: "REPLY",
+					reason: "Decision request failed with 404",
+					source: "fallback",
+				}),
+				usesDecisionModel: async () => true,
+			},
+			() => {},
+		);
+		try {
+			const group = await createGroupSession(lifecycle);
+			await enableGate(lifecycle, group.sessionId);
+			lifecycle.conversationPacing.recordReply(group.durableConversationId);
+			const result = await lifecycle.conversationRouter.ingest(
+				groupEnvelope("decision-down", "我的女室友不一定是女同"),
+			);
+			expect(result.classification).toBe("ambient");
+			const [stored] = await listMessages(lifecycle, group.sessionId);
+			expect(stored?.replyDecision?.gate).toMatchObject({
+				decision: "REPLY",
+				reason: "Decision request failed with 404",
+				source: "fallback",
+			});
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
 	test("a throwing gate fails open and lets the main model answer", async () => {
 		let modelCalls = 0;
 		const gate = new FailOpenConversationGate({

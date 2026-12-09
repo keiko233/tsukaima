@@ -1,3 +1,4 @@
+import type { ConversationGatePolicy } from "@tsukaima/contracts";
 import {
 	FailOpenConversationGate,
 	GateCircuitBreaker,
@@ -250,6 +251,11 @@ export class ConversationGateService implements ConversationGatePort {
 
 	health(): GateCircuitState {
 		return this.#gate.health();
+	}
+
+	async usesDecisionModel(policy: ConversationGatePolicy): Promise<boolean> {
+		if (this.#customDriver !== undefined) return true;
+		return this.#decisionModels?.supports(await this.#requestedModel(policy.model)) === true;
 	}
 
 	async decideBurstCompletion(
