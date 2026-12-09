@@ -1107,6 +1107,7 @@ async function createDirectWorkspaceHarness(options: {
 	readonly pathAllowlist?: readonly string[];
 	readonly persistence?: HarnessPersistence;
 	readonly sandboxExecSpy?: (command: string, args: readonly string[]) => void;
+	readonly sandboxExecutor?: () => Promise<SandboxExecutor>;
 	readonly workspaceKind?: "coding" | "sandbox";
 }): Promise<DirectWorkspaceHarness> {
 	const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-direct-workspace-"));
@@ -1239,7 +1240,7 @@ async function createDirectWorkspaceHarness(options: {
 			model: { modelId: options.adapter.model, providerId: options.adapter.name },
 			thinkingLevel: null,
 		}),
-		sandboxExecutor: isolatedSandboxExecutor,
+		sandboxExecutor: options.sandboxExecutor ?? isolatedSandboxExecutor,
 		sandboxPrompt: () => "Synthetic sandbox prompt.",
 		sandboxRoot,
 		sessionDirRoot,
@@ -1330,27 +1331,28 @@ describe("WorkspaceNativeRunner with TanStack AI fakeText", () => {
 		}
 	});
 
-	test("executes governed bash in sandbox and rejects shell injection", async () => {
+	test("executes sandbox bash through the isolated sandbox executor with shell pipelines", async () => {
 		const fake = fakeText();
-		const executedCommands: string[] = [];
+		const executions: { readonly args: readonly string[]; readonly command: string }[] = [];
 		const toolMessages: string[] = [];
 		fake.setResponses([
 			{ toolCalls: [{ input: { command: "echo synthetic-ok" }, name: "bash" }] },
 			{ toolCalls: [{ input: { command: "echo nope && pwd" }, name: "bash" }] },
+			{ toolCalls: [{ input: { command: "realpath ." }, name: "bash" }] },
 			(call) => {
 				for (const msg of call.request.messages) {
 					if (msg.role === "tool" && typeof msg.content === "string") {
 						toolMessages.push(msg.content);
 					}
 				}
-				return { text: "governed bash verified" };
+				return { text: "sandbox bash verified" };
 			},
 		]);
 
 		const harness = await createDirectWorkspaceHarness({
 			adapter: fake,
 			sandboxExecSpy: (command, args) => {
-				executedCommands.push(`${command} ${args.join(" ")}`);
+				executions.push({ args: [...args], command });
 			},
 			workspaceKind: "sandbox",
 		});
@@ -1364,9 +1366,130 @@ describe("WorkspaceNativeRunner with TanStack AI fakeText", () => {
 			const answer = await waitFor(
 				async () => (await nativeAnswers(harness.database, harness.sessionId))[0],
 			);
-			expect(answer.contentText).toBe("governed bash verified");
-			expect(executedCommands).toEqual(["echo synthetic-ok"]);
-			expect(toolMessages.some((msg) => msg.includes("governed_shell_rejected"))).toBe(true);
+			expect(answer.contentText).toBe("sandbox bash verified");
+			expect(executions).toEqual([
+				{ args: ["--noprofile", "--norc", "-c", "echo synthetic-ok"], command: "bash" },
+				{ args: ["--noprofile", "--norc", "-c", "echo nope && pwd"], command: "bash" },
+				{ args: ["--noprofile", "--norc", "-c", "realpath ."], command: "bash" },
+			]);
+			expect(
+				toolMessages.some((msg) => msg.includes("nope") && msg.includes(harness.sandboxPath)),
+			).toBe(true);
+			expect(toolMessages.some((msg) => msg.includes(harness.sandboxPath))).toBe(true);
+		} finally {
+			await harness.runner.close();
+			harness.database.$client.close();
+		}
+	});
+
+	test("rejects non-isolated executors for sandbox bash", async () => {
+		const fake = fakeText();
+		fake.setResponses([{ text: "unused" }]);
+		const harness = await createDirectWorkspaceHarness({
+			adapter: fake,
+			sandboxExecutor: async () => ({
+				id: "test-host-only",
+				isolated: false,
+				exec: async () => {
+					throw new Error("unused");
+				},
+			}),
+			workspaceKind: "sandbox",
+		});
+		try {
+			await expect(
+				harness.runner.dispatch({
+					deliveryMode: "steer",
+					messageId: "msg-sandbox-isolation",
+					sessionId: harness.sessionId,
+					text: "Require isolation.",
+				}),
+			).rejects.toThrow("without OS isolation");
+			expect(fake.state.callCount).toBe(0);
+		} finally {
+			await harness.runner.close();
+			harness.database.$client.close();
+		}
+	});
+
+	test("coding workspaces widen the legacy allowlist for root files and allow host reads without host writes", async () => {
+		const fake = fakeText();
+		const toolMessages: string[] = [];
+		const harness = await createDirectWorkspaceHarness({
+			adapter: fake,
+			pathAllowlist: [
+				"README.md",
+				"apps",
+				"docs",
+				"package.json",
+				"packages",
+				"plugins",
+				"src",
+				"tests",
+				"tools",
+			],
+		});
+		await fs.writeFile(join(harness.worktreePath, "Dockerfile"), "FROM synthetic\n");
+		fake.setResponses([
+			{
+				toolCalls: [
+					{
+						input: { content: "print('synthetic probe')\n", path: "probe.py" },
+						name: "write",
+					},
+				],
+			},
+			{ toolCalls: [{ input: { path: "Dockerfile" }, name: "read" }] },
+			{ toolCalls: [{ input: { path: harness.outsideSecretPath }, name: "read" }] },
+			{
+				toolCalls: [
+					{
+						input: { content: "tampered\n", path: harness.outsideSecretPath },
+						name: "write",
+					},
+				],
+			},
+			{
+				toolCalls: [
+					{
+						input: {
+							newText: "tampered",
+							oldText: "synthetic",
+							path: harness.outsideSecretPath,
+						},
+						name: "edit",
+					},
+				],
+			},
+			(call) => {
+				for (const msg of call.request.messages) {
+					if (msg.role === "tool" && typeof msg.content === "string") {
+						toolMessages.push(msg.content);
+					}
+				}
+				return { text: "root and host files verified" };
+			},
+		]);
+		try {
+			await harness.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-root-files",
+				sessionId: harness.sessionId,
+				text: "Work at the worktree root and inspect a host file.",
+			});
+			const answer = await waitFor(
+				async () => (await nativeAnswers(harness.database, harness.sessionId))[0],
+			);
+			expect(answer.contentText).toBe("root and host files verified");
+			expect(await fs.readFile(join(harness.worktreePath, "probe.py"), "utf-8")).toBe(
+				"print('synthetic probe')\n",
+			);
+			expect(await fs.readFile(harness.outsideSecretPath, "utf-8")).toBe(
+				"synthetic outside secret\n",
+			);
+			expect(toolMessages.some((msg) => msg.includes("FROM synthetic"))).toBe(true);
+			expect(toolMessages.some((msg) => msg.includes("synthetic outside secret"))).toBe(true);
+			expect(toolMessages.some((msg) => msg.includes("outside the worktree allowlist"))).toBe(true);
 		} finally {
 			await harness.runner.close();
 			harness.database.$client.close();

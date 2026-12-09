@@ -346,7 +346,14 @@ describe("server lifecycle with fake model", () => {
 			const userMessage = observedContext?.messages?.find((m) => m.role === "user");
 			expect(Array.isArray(userMessage?.content)).toBe(true);
 			expect(userMessage?.content).toEqual([
-				{ text: expect.stringMatching(/^\[\d{2}:\d{2}\] Tester: look at this$/), type: "text" },
+				{
+					text: expect.stringMatching(
+						new RegExp(
+							`^\\[\\d{2}:\\d{2}\\] Tester: look at this \\[sticker mediaId=${stored.id}\\]$`,
+						),
+					),
+					type: "text",
+				},
 				{
 					data: Buffer.from(pngBytes).toString("base64"),
 					mimeType: "image/png",

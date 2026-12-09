@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolDefinition, type AnyTool } from "@tanstack/ai";
@@ -97,8 +97,9 @@ function sharedPersistence(): { readonly persistence: HarnessPersistence } {
 
 interface RunnerOptions {
 	readonly additionalTools?: readonly AnyTool[];
+	readonly allowHostRead?: boolean;
 	readonly allowedCommands?: readonly string[];
-	readonly bashMode?: "governed" | "host";
+	readonly bashMode?: "governed" | "sandbox-shell" | "host";
 	readonly executor?: () => Promise<SandboxExecutor>;
 	readonly maxWriteBytes?: number;
 	readonly nativeTools?: readonly TanStackWorkspaceNativeToolName[];
@@ -134,6 +135,7 @@ async function withRunner<T>(
 		threadId: `thread-${crypto.randomUUID()}`,
 		worktreePath: fixture.worktreePath,
 		...(options.additionalTools === undefined ? {} : { additionalTools: options.additionalTools }),
+		...(options.allowHostRead === undefined ? {} : { allowHostRead: options.allowHostRead }),
 		...(options.allowedCommands === undefined ? {} : { allowedCommands: options.allowedCommands }),
 		...(options.bashMode === undefined ? {} : { bashMode: options.bashMode }),
 		...(options.nativeTools === undefined ? {} : { nativeTools: options.nativeTools }),
@@ -482,6 +484,54 @@ describe("TanStackWorkspaceRunner native tools", () => {
 });
 
 describe("TanStackWorkspaceRunner path governance", () => {
+	test("allows pathAllowlist ['.'] in coding mode while still rejecting traversal and symlink escapes", async () => {
+		await withWorktree(async (fixture) => {
+			await writeFile(join(fixture.worktreePath, "Dockerfile"), "FROM synthetic\n");
+			await writeFile(join(fixture.worktreePath, "probe.py"), "print('synthetic probe')\n");
+			await withRunner(
+				fixture,
+				{
+					pathAllowlist: ["."],
+					responses: [
+						{ toolCalls: [{ name: "read", input: { path: "Dockerfile" } }] },
+						{ toolCalls: [{ name: "read", input: { path: "probe.py" } }] },
+						{ toolCalls: [{ name: "read", input: { path: "../outside-secret.txt" } }] },
+						{ toolCalls: [{ name: "read", input: { path: "src/link.ts" } }] },
+						{
+							toolCalls: [
+								{ name: "write", input: { content: "print('root write')\n", path: "probe.py" } },
+							],
+						},
+						{
+							toolCalls: [{ name: "read", input: { path: "src/hello.ts" } }],
+						},
+						{ text: "done" },
+					],
+				},
+				async ({ events, runner }) => {
+					const { result } = await runCollecting(runner, events, "Work at the worktree root.");
+					const ends = events.filter((event): event is ToolEvent => event.type === "tool_end");
+					expect(ends).toHaveLength(6);
+					expect(ends[0]?.isError).toBe(false);
+					expect(ends[0]?.output).toContain("FROM synthetic");
+					expect(ends[1]?.isError).toBe(false);
+					expect(ends[1]?.output).toContain("synthetic probe");
+					expect(ends[2]?.isError).toBe(true);
+					expect(ends[2]?.output).toContain("outside the worktree allowlist");
+					expect(ends[3]?.isError).toBe(true);
+					expect(ends[3]?.output).toContain("outside the worktree");
+					expect(ends[4]?.isError).toBe(false);
+					expect(ends[5]?.isError).toBe(false);
+					expect(ends[5]?.output).toContain("Hello, ${name}!");
+					expect(result.toolErrors).toBe(2);
+					expect(await readFile(join(fixture.worktreePath, "probe.py"), "utf-8")).toBe(
+						"print('root write')\n",
+					);
+				},
+			);
+		});
+	});
+
 	test("rejects pathAllowlist denials and symlink escapes for read, edit, and write", async () => {
 		await withWorktree(async (fixture) => {
 			const outsideBefore = await readFile(fixture.outsideSecret, "utf-8");
@@ -526,6 +576,163 @@ describe("TanStackWorkspaceRunner path governance", () => {
 					await expect(
 						readFile(join(fixture.worktreePath, "docs", "new.md"), "utf-8"),
 					).rejects.toThrow();
+				},
+			);
+		});
+	});
+});
+
+describe("TanStackWorkspaceRunner sandbox shell", () => {
+	test("runs pipes, separators, logical operators, realpath, and newlines through the isolated executor", async () => {
+		await withWorktree(async (fixture) => {
+			const executed: { readonly args: readonly string[]; readonly command: string }[] = [];
+			const script = [
+				"printf 'one\\ntwo\\n' | grep two",
+				"echo first; echo second",
+				"true && echo and",
+				"false || echo or",
+				"realpath src/hello.ts",
+				"echo line-one",
+				"echo line-two",
+			].join("\n");
+			const realHello = await realpath(join(fixture.worktreePath, "src", "hello.ts"));
+			await withRunner(
+				fixture,
+				{
+					bashMode: "sandbox-shell",
+					executor: isolatedExecutor((input) => {
+						executed.push({ args: input.args, command: input.command });
+					}),
+					responses: toolTurn("bash", { command: script }),
+				},
+				async ({ events, runner }) => {
+					const { result } = await runCollecting(runner, events, "Run the sandbox shell script.");
+					const end = toolEnd(events, "bash");
+					expect(end?.isError).toBe(false);
+					const output = end?.output ?? "";
+					expect(output).not.toContain("governed_shell_rejected");
+					expect(output).toContain("two");
+					expect(output).toContain("first");
+					expect(output).toContain("second");
+					expect(output).toContain("and");
+					expect(output).toContain("or");
+					expect(output).toContain(realHello);
+					expect(output).toContain("line-one");
+					expect(output).toContain("line-two");
+					expect(result.toolErrors).toBe(0);
+					expect(executed).toEqual([
+						{ args: ["--noprofile", "--norc", "-c", script], command: "bash" },
+					]);
+					expect(runner.systemPrompt).toContain("isolated offline sandbox");
+				},
+			);
+		});
+	});
+
+	test("fails closed when the executor is not OS-isolated even without requireIsolatedSandbox", async () => {
+		await withWorktree(async (fixture) => {
+			const error = await createTanStackWorkspaceRunner(
+				runnerConfig(fixture, {
+					bashMode: "sandbox-shell",
+					executor: nonIsolatedExecutor(),
+					requireIsolatedSandbox: false,
+				}),
+			).catch((caught: unknown) => caught);
+			expect(error).toBeInstanceOf(SandboxUnavailableError);
+			const sandboxError = error as SandboxUnavailableError;
+			expect(sandboxError.code).toBe("backend_not_isolated");
+			expect(sandboxError.message).toContain("without OS isolation");
+		});
+	});
+
+	test("sandboxMode accepts sandbox-shell bash with the root allowlist", async () => {
+		await withWorktree(async (fixture) => {
+			const runner = await createTanStackWorkspaceRunner(
+				runnerConfig(fixture, {
+					bashMode: "sandbox-shell",
+					pathAllowlist: ["."],
+					sandboxMode: true,
+				}),
+			);
+			try {
+				expect(runner.sandboxIsolated).toBe(true);
+				expect(runner.systemPrompt).toContain("governed scratch workspace");
+			} finally {
+				await runner.close();
+			}
+		});
+	});
+
+	test("sandboxMode rejects host bash and allowHostRead", async () => {
+		await withWorktree(async (fixture) => {
+			const hostError = await createTanStackWorkspaceRunner(
+				runnerConfig(fixture, { bashMode: "host", sandboxMode: true }),
+			).catch((caught: unknown) => caught);
+			expect(hostError).toBeInstanceOf(TanStackWorkspaceRunnerError);
+			const hostRunnerError = hostError as TanStackWorkspaceRunnerError;
+			expect(hostRunnerError.code).toBe("invalid_config");
+			expect(hostRunnerError.message).toContain("sandboxMode");
+
+			const hostReadError = await createTanStackWorkspaceRunner(
+				runnerConfig(fixture, { allowHostRead: true, sandboxMode: true }),
+			).catch((caught: unknown) => caught);
+			expect(hostReadError).toBeInstanceOf(TanStackWorkspaceRunnerError);
+			const hostReadRunnerError = hostReadError as TanStackWorkspaceRunnerError;
+			expect(hostReadRunnerError.code).toBe("invalid_config");
+			expect(hostReadRunnerError.message).toContain("allowHostRead");
+		});
+	});
+});
+
+describe("TanStackWorkspaceRunner host reads", () => {
+	test("allowHostRead reads an absolute host file while edit and write stay inside the worktree", async () => {
+		await withWorktree(async (fixture) => {
+			const before = await readFile(fixture.outsideSecret, "utf-8");
+			await withRunner(
+				fixture,
+				{
+					allowHostRead: true,
+					responses: [
+						{ toolCalls: [{ name: "read", input: { path: fixture.outsideSecret } }] },
+						{
+							toolCalls: [
+								{
+									name: "edit",
+									input: {
+										newText: "rewritten",
+										oldText: "synthetic",
+										path: fixture.outsideSecret,
+									},
+								},
+							],
+						},
+						{
+							toolCalls: [
+								{
+									name: "write",
+									input: { content: "overwritten\n", path: fixture.outsideSecret },
+								},
+							],
+						},
+						{ toolCalls: [{ name: "read", input: { path: "../outside-secret.txt" } }] },
+						{ text: "done" },
+					],
+				},
+				async ({ events, runner }) => {
+					expect(runner.systemPrompt).toContain("absolute host paths outside the worktree");
+					expect(runner.systemPrompt).toContain("edit and write stay strictly inside the worktree");
+					await runCollecting(runner, events, "Read the host file, then try to write it.");
+					const ends = events.filter((event): event is ToolEvent => event.type === "tool_end");
+					expect(ends).toHaveLength(4);
+					expect(ends[0]?.isError).toBe(false);
+					expect(ends[0]?.output).toContain("synthetic outside content");
+					expect(ends[1]?.isError).toBe(true);
+					expect(ends[1]?.output).toContain("outside the worktree allowlist");
+					expect(ends[2]?.isError).toBe(true);
+					expect(ends[2]?.output).toContain("outside the worktree allowlist");
+					expect(ends[3]?.isError).toBe(true);
+					expect(ends[3]?.output).toContain("outside the worktree allowlist");
+					expect(await readFile(fixture.outsideSecret, "utf-8")).toBe(before);
 				},
 			);
 		});

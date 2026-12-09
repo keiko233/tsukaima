@@ -13,6 +13,7 @@ import {
 	type PluginMediaRecord,
 } from "@tsukaima/sdk";
 import { McpMediaBridge, mcpManifest, mcpPlugin } from "./index.ts";
+import { hasMediaInputSchema } from "./media-bridge.ts";
 
 const MEDIA_FIXTURE = new URL("./fixtures/mcp-media-stdio-server.ts", import.meta.url).pathname;
 
@@ -213,6 +214,85 @@ describe("MCP <-> MediaStore bridge", () => {
 		}
 
 		expect(await readdir(stagingDir)).toEqual([]);
+	});
+
+	test("stages mediaIds from array hints, numbered keys, and inline mediaId tags", async () => {
+		const root = await makeTempDir("tsukaima-mcp-bridge-hints-");
+		const stagingDir = join(root, "staging");
+		const media = new InMemoryMediaApi(stagingDir, root);
+		const first = await media.store({
+			bytes: SAMPLE_PNG_BYTES,
+			kind: "image",
+			mimeType: "image/png",
+			source: "channel",
+		});
+		const second = await media.store({
+			bytes: Buffer.from("second-synthetic-image", "utf8"),
+			kind: "image",
+			mimeType: "image/png",
+			source: "channel",
+		});
+		const bridge = new McpMediaBridge(media);
+
+		const staged = await bridge.stageInputArguments({
+			attachments: [first.id],
+			image: `[image mediaId=${second.id}]`,
+			image_1: first.id,
+			ref_2: second.id,
+			reference: `mediaId=${first.id}`,
+			reference_images: [first.id, second.id],
+		});
+
+		try {
+			expect(staged.stagedFiles).toHaveLength(2);
+			const firstPath = staged.stagedFiles.find((file) => file.mediaId === first.id)?.filePath;
+			const secondPath = staged.stagedFiles.find((file) => file.mediaId === second.id)?.filePath;
+			expect(firstPath).toBeDefined();
+			expect(secondPath).toBeDefined();
+			expect(staged.args).toEqual({
+				attachments: [firstPath],
+				image: secondPath,
+				image_1: firstPath,
+				ref_2: secondPath,
+				reference: firstPath,
+				reference_images: [firstPath, secondPath],
+			});
+		} finally {
+			await staged.cleanup();
+		}
+
+		expect(await readdir(stagingDir)).toEqual([]);
+	});
+
+	test("detects media input schemas recursively and rejects unrelated properties", () => {
+		expect(
+			hasMediaInputSchema({
+				properties: { prompt: { type: "string" }, reference_images: { type: "array" } },
+				type: "object",
+			}),
+		).toBe(true);
+		expect(
+			hasMediaInputSchema({
+				properties: {
+					nested: {
+						properties: { image_1: { type: "string" } },
+						type: "object",
+					},
+				},
+				type: "object",
+			}),
+		).toBe(true);
+		expect(
+			hasMediaInputSchema({
+				properties: {
+					prompt: { type: "string" },
+					senderId: { type: "string" },
+					style: { type: "string" },
+				},
+				type: "object",
+			}),
+		).toBe(false);
+		expect(hasMediaInputSchema(undefined)).toBe(false);
 	});
 
 	test("MCP stdio tool reads staged media file and cleans up temp file in finally (including on tool error)", async () => {

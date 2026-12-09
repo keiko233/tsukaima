@@ -3463,6 +3463,9 @@ export class TanStackConversationHost
 					);
 					continue;
 				}
+				if (messagePart.mediaId !== undefined) {
+					textParts.push(`[${messagePart.type} mediaId=${messagePart.mediaId}]`);
+				}
 				flushText();
 				contentParts.push({
 					source: {

@@ -214,7 +214,9 @@ export class WorkspaceService {
 		const ownerUserId =
 			workspaceKind === "sandbox" && requestedBy.startsWith("im:")
 				? requestedBy.slice("im:".length)
-				: undefined;
+				: workspaceKind === "coding" && requestedBy.startsWith("im-admin:")
+					? requestedBy.slice("im-admin:".length)
+					: undefined;
 		const sandboxPath =
 			workspaceKind === "sandbox"
 				? join(this.#dataDir, "sandbox-workspaces", randomUUID())

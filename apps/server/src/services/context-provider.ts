@@ -611,6 +611,9 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 					"- Isolated sandbox execution (sandbox_spawn) is disabled in this chat; do not offer or attempt sandbox command, script, or file-processing runs.",
 				);
 			}
+			lines.push(
+				"- MCP tools that accept image, file, or media paths (including image or video generation with reference images) accept a chat mediaId or tsukaima://media/<mediaId> directly: the host auto-stages the media and auto-ingests outputs back into MediaStore. Never spawn a sandbox merely to obtain a local file path for an MCP tool.",
+			);
 			if (stickerState !== undefined) {
 				if (!stickerState.enabled) {
 					lines.push(

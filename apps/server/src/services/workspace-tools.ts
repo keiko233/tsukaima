@@ -436,7 +436,7 @@ export function createWorkspaceToolsExtension(options: WorkspaceToolsOptions): D
 	const sandboxSpawn = tool({
 		deferred: false,
 		description:
-			"Spawn an isolated sandbox workspace for document, file, data, or scripting work. The sandbox has no network, no repository, and no host data. Staged user attachments appear in inputs/; files written under output/ are returned as media artifacts. Use this for ordinary chat tasks that need real command execution.",
+			"Spawn an isolated sandbox workspace for real script or command execution, data processing, or file transformation inside an offline bash sandbox. The sandbox has no network, no repository, and no host data. Staged user attachments appear in inputs/; files written under output/ are returned as media artifacts. Do not spawn a sandbox just to obtain a local file path for an MCP tool: pass a mediaId or tsukaima://media/<mediaId> directly to tools that accept image, file, or media paths.",
 		name: "sandbox_spawn",
 		parameters: {
 			properties: {

@@ -12,7 +12,9 @@ const MEDIA_URI_PATTERN = /tsukaima:\/\/media\/([A-Za-z0-9][A-Za-z0-9._:-]*)/gu;
 const EXACT_MEDIA_URI_PATTERN = /^tsukaima:\/\/media\/([A-Za-z0-9][A-Za-z0-9._:-]*)$/u;
 const CANDIDATE_MEDIA_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u;
 const MEDIA_KEY_HINT_PATTERN =
-	/(?:^id$|(?:media_?id|path|file|image|img|audio|video|media|input|src|source|avatar|mask|reference|ref)(?:s)?|(?:^|_)(?:url|uri)|(?:Url|Uri))$/iu;
+	/^(?:media_?id|path|file|image|img|audio|video|media|input|src|source|avatar|mask|reference|ref|photo|pic|picture|attachment|frame|clip|doc|document|url|uri)(?:s)?(?:[_-]?\d+)?$/iu;
+const EXACT_ID_KEY_PATTERN = /^id$/iu;
+const MEDIA_ID_TAG_PATTERN = /\bmediaId=([A-Za-z0-9][A-Za-z0-9._:-]{2,127})(?![\w:.-])/u;
 const FILE_URI_MEDIA_PATTERN =
 	/file:\/\/(\/[^\s"'`<>()[\]{}]+?\.(?:png|jpe?g|webp|gif|bmp|svg|mp3|wav|ogg|oga|opus|m4a|aac|flac|mp4|mov|webm|mkv|avi))/giu;
 const QUOTED_PATH_MEDIA_PATTERN =
@@ -53,8 +55,46 @@ function inferKindFromPath(filePath: string): McpBridgeMediaKind | undefined {
 	return EXTENSION_KIND[filePath.slice(dot).toLowerCase()];
 }
 
+function mediaKeyHintSegments(key: string): string[] {
+	return key
+		.replace(/([a-z0-9])([A-Z])/gu, "$1_$2")
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/gu)
+		.filter((segment) => segment.length > 0);
+}
+
 function isMediaKeyHint(key: string | undefined): boolean {
-	return key !== undefined && MEDIA_KEY_HINT_PATTERN.test(key);
+	if (key === undefined) return false;
+	if (EXACT_ID_KEY_PATTERN.test(key)) return true;
+	if (MEDIA_KEY_HINT_PATTERN.test(key)) return true;
+	return mediaKeyHintSegments(key).some((segment) => MEDIA_KEY_HINT_PATTERN.test(segment));
+}
+
+const MEDIA_SCHEMA_MAX_DEPTH = 6;
+const MEDIA_SCHEMA_HINT_PATTERN =
+	/^(?:media_?id|path|file|image|img|audio|video|media|avatar|mask|reference|ref|photo|pic|picture|attachment|frame|clip|doc|document)(?:s)?(?:[_-]?\d+)?$/iu;
+
+function isMediaSchemaKeyHint(key: string): boolean {
+	if (MEDIA_SCHEMA_HINT_PATTERN.test(key)) return true;
+	return mediaKeyHintSegments(key).some((segment) => MEDIA_SCHEMA_HINT_PATTERN.test(segment));
+}
+
+function schemaHasMediaInputSchema(schema: unknown, depth: number): boolean {
+	if (depth > MEDIA_SCHEMA_MAX_DEPTH || !isPlainObject(schema)) return false;
+	const properties = schema.properties;
+	if (isPlainObject(properties)) {
+		for (const key of Object.keys(properties)) {
+			if (isMediaSchemaKeyHint(key)) return true;
+		}
+	}
+	for (const value of Object.values(schema)) {
+		if (schemaHasMediaInputSchema(value, depth + 1)) return true;
+	}
+	return false;
+}
+
+export function hasMediaInputSchema(schema: unknown): boolean {
+	return schemaHasMediaInputSchema(schema, 0);
 }
 
 function decodeBase64Payload(data: string): Buffer {
@@ -220,6 +260,16 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 				}
 				rewritten += value.slice(cursor);
 				return rewritten;
+			}
+
+			if (isMediaKeyHint(keyHint) && MEDIA_ID_TAG_PATTERN.test(value)) {
+				const mediaId = MEDIA_ID_TAG_PATTERN.exec(value)?.[1];
+				if (mediaId !== undefined) {
+					const record = await this.#media.findById(mediaId);
+					if (record !== undefined) {
+						return await stageOnce(record.id, keyHint);
+					}
+				}
 			}
 
 			if (

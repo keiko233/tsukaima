@@ -38,8 +38,9 @@ import {
  *
  * - `read`, `edit`, and `write` enforce the worktree path allowlist and reject symlink escapes
  *   through `assertSafeWorktreePath`.
- * - `bash` runs one restricted simple command through the configured {@link SandboxExecutor}.
- *   Shell operators, substitution, globs, and redirection are rejected before anything spawns.
+ * - `bash` runs either one restricted simple command through the configured
+ *   {@link SandboxExecutor} (`governed`), a full shell script inside the isolated offline
+ *   sandbox (`sandbox-shell`), or a scrubbed host shell in the worktree (`host`).
  *
  * The agent loop and the model request run in the server process; the side effects are governed by
  * the sandbox and the allowlists. A deployment that needs OS isolation for the loop itself must run
@@ -182,13 +183,22 @@ export interface TanStackWorkspaceRunnerConfig {
 	/** Commands the native `bash` tool may run in governed mode. */
 	readonly allowedCommands: readonly string[];
 	/**
-	 * Scratch workspace mode. Allows the root allowlist entry `"."`, and requires the executor to
-	 * be OS-isolated with governed bash. Traversal, absolute escapes, and symlinks are still
-	 * rejected by the same allowlist check as coding worktrees.
+	 * Scratch workspace mode. Requires the executor to be OS-isolated with governed or
+	 * sandbox-shell bash. Traversal, absolute escapes, and symlinks are still rejected by the
+	 * same allowlist check as coding worktrees.
 	 */
 	readonly sandboxMode?: boolean;
-	/** How `bash` executes commands: `"governed"` (default) or `"host"` (direct shell in worktree). */
-	readonly bashMode?: "governed" | "host";
+	/**
+	 * How `bash` executes commands: `"governed"` (default, one allowlisted simple command),
+	 * `"sandbox-shell"` (full shell inside the isolated offline sandbox), or `"host"` (direct
+	 * shell in the worktree).
+	 */
+	readonly bashMode?: "governed" | "sandbox-shell" | "host";
+	/**
+	 * Allow `read` to inspect absolute host paths outside the worktree. `edit` and `write` never
+	 * leave the worktree, and relative traversal is still rejected. Defaults to `false`.
+	 */
+	readonly allowHostRead?: boolean;
 	/**
 	 * Isolation provider for model-influenced command execution. The provider is resolved during
 	 * `start()`; a provider that cannot isolate fails startup instead of falling back to the host.
@@ -227,9 +237,10 @@ export interface TanStackWorkspaceRunnerConfig {
 
 interface ResolvedRunnerConfig {
 	readonly additionalTools: readonly AnyTool[];
+	readonly allowHostRead: boolean;
 	readonly allowedCommands: readonly string[];
 	readonly appendPrompt: readonly string[];
-	readonly bashMode: "governed" | "host";
+	readonly bashMode: "governed" | "sandbox-shell" | "host";
 	readonly maxFileBytes: number;
 	readonly maxOutputBytes: number;
 	readonly maxWriteBytes: number;
@@ -240,12 +251,31 @@ interface ResolvedRunnerConfig {
 	readonly worktreePath: string;
 }
 
-const DEFAULT_SYSTEM_PROMPT = [
-	"You are a coding assistant working inside one governed task worktree.",
-	"Use the read, edit, write, and bash tools only on files inside this worktree.",
-	"Run one simple command per bash call: shell operators, pipes, globs, and redirection are rejected.",
-	"Finish by stating what you changed and what still needs the user's attention.",
-].join("\n");
+/** Build the workspace system prompt from the resolved execution policy. */
+function buildSystemPrompt(options: {
+	readonly allowHostRead: boolean;
+	readonly bashMode: "governed" | "sandbox-shell" | "host";
+	readonly sandboxMode: boolean;
+}): string {
+	const role = options.sandboxMode
+		? "You are a coding assistant working inside one governed scratch workspace."
+		: "You are a coding assistant working inside one governed task worktree.";
+	const fileBoundary = options.allowHostRead
+		? "Use the read, edit, write, and bash tools inside this worktree; read may also inspect absolute host paths outside the worktree, while edit and write stay strictly inside the worktree."
+		: "Use the read, edit, write, and bash tools only on files inside this worktree.";
+	const bash =
+		options.bashMode === "sandbox-shell"
+			? "Run bash commands inside this isolated offline sandbox (standard shell features like pipes, redirection, globs, and installed utilities are supported)."
+			: options.bashMode === "host"
+				? "Run bash commands in the worktree (standard shell features are supported in a scrubbed environment)."
+				: "Run one simple command per bash call: shell operators, pipes, globs, and redirection are rejected.";
+	return [
+		role,
+		fileBoundary,
+		bash,
+		"Finish by stating what you changed and what still needs the user's attention.",
+	].join("\n");
+}
 
 type WorkspaceHost = ReturnType<typeof createHarnessHost>;
 type WorkspaceHarness = AnyHarness;
@@ -282,14 +312,25 @@ export class TanStackWorkspaceRunner {
 		}
 		const resolved = await resolveConfig(this.#config);
 		const executor =
-			resolved.nativeTools.includes("bash") && resolved.bashMode === "governed"
+			resolved.nativeTools.includes("bash") && resolved.bashMode !== "host"
 				? await this.#config.executor()
 				: undefined;
 		if (
-			this.#config.sandboxMode === true &&
-			(resolved.bashMode !== "governed" || !resolved.nativeTools.includes("bash"))
+			resolved.bashMode === "sandbox-shell" &&
+			resolved.nativeTools.includes("bash") &&
+			(executor === undefined || !executor.isolated)
 		) {
-			throw new SandboxUnavailableError("scratch sandbox mode requires the governed bash tool", {
+			throw new SandboxUnavailableError(
+				`the configured coding sandbox backend "${executor?.id ?? "none"}" runs commands without OS isolation`,
+				{ code: "backend_not_isolated" },
+			);
+		}
+		if (
+			resolved.sandboxMode &&
+			((resolved.bashMode !== "governed" && resolved.bashMode !== "sandbox-shell") ||
+				!resolved.nativeTools.includes("bash"))
+		) {
+			throw new SandboxUnavailableError("scratch sandbox mode requires an isolated bash tool", {
 				code: "backend_not_isolated",
 			});
 		}
@@ -311,7 +352,7 @@ export class TanStackWorkspaceRunner {
 				? {}
 				: { reasoning: { level: this.#config.reasoning } }),
 			systemPrompts: [
-				DEFAULT_SYSTEM_PROMPT,
+				buildSystemPrompt(resolved),
 				...resolved.appendPrompt,
 				`Worktree path: ${resolved.worktreePath}`,
 			],
@@ -347,7 +388,14 @@ export class TanStackWorkspaceRunner {
 	}
 
 	get systemPrompt(): string {
-		return [DEFAULT_SYSTEM_PROMPT, ...(this.#config.appendPrompt ?? [])].join("\n");
+		return [
+			buildSystemPrompt({
+				allowHostRead: this.#config.allowHostRead === true,
+				bashMode: this.#config.bashMode ?? "governed",
+				sandboxMode: this.#config.sandboxMode === true,
+			}),
+			...(this.#config.appendPrompt ?? []),
+		].join("\n");
 	}
 
 	get sandboxIsolated(): boolean {
@@ -721,9 +769,14 @@ async function resolveConfig(config: TanStackWorkspaceRunnerConfig): Promise<Res
 		}
 	}
 	const bashMode = config.bashMode ?? "governed";
-	const pathAllowlist = validateAllowlist(config.pathAllowlist, config.sandboxMode === true);
-	if (config.sandboxMode === true && bashMode !== "governed") {
-		throw invalidConfig("sandboxMode requires governed bash");
+	const sandboxMode = config.sandboxMode === true;
+	const allowHostRead = config.allowHostRead === true;
+	const pathAllowlist = validateAllowlist(config.pathAllowlist, sandboxMode);
+	if (sandboxMode && bashMode !== "governed" && bashMode !== "sandbox-shell") {
+		throw invalidConfig("sandboxMode requires governed or sandbox-shell bash");
+	}
+	if (sandboxMode && allowHostRead) {
+		throw invalidConfig("sandboxMode cannot enable allowHostRead");
 	}
 	if ((config.threadId ?? "").length === 0) {
 		throw invalidConfig("threadId must not be empty");
@@ -744,7 +797,8 @@ async function resolveConfig(config: TanStackWorkspaceRunnerConfig): Promise<Res
 	}
 	return {
 		additionalTools: validateAdditionalTools(config.additionalTools),
-		allowedCommands: validateCommands(config.allowedCommands),
+		allowHostRead,
+		allowedCommands: validateCommands(config.allowedCommands, bashMode === "governed"),
 		appendPrompt: [...(config.appendPrompt ?? [])],
 		bashMode,
 		maxFileBytes,
@@ -752,13 +806,13 @@ async function resolveConfig(config: TanStackWorkspaceRunnerConfig): Promise<Res
 		maxWriteBytes,
 		nativeTools: validateNativeTools(config.nativeTools),
 		pathAllowlist,
-		sandboxMode: config.sandboxMode === true,
+		sandboxMode,
 		timeoutMs,
 		worktreePath,
 	};
 }
 
-function validateAllowlist(entries: readonly string[], sandboxMode: boolean): readonly string[] {
+function validateAllowlist(entries: readonly string[], _sandboxMode: boolean): readonly string[] {
 	if (entries.length === 0) throw invalidConfig("pathAllowlist must not be empty");
 	const unique = new Set<string>();
 	for (const entry of entries) {
@@ -767,9 +821,6 @@ function validateAllowlist(entries: readonly string[], sandboxMode: boolean): re
 			throw invalidConfig(`pathAllowlist entry is invalid: ${entry}`);
 		}
 		if (normalized === ".") {
-			if (!sandboxMode) {
-				throw invalidConfig(`pathAllowlist entry is invalid: ${entry}`);
-			}
 			unique.add(".");
 			continue;
 		}
@@ -784,8 +835,10 @@ function validateAllowlist(entries: readonly string[], sandboxMode: boolean): re
 	return [...unique];
 }
 
-function validateCommands(entries: readonly string[]): readonly string[] {
-	if (entries.length === 0) throw invalidConfig("allowedCommands must not be empty");
+function validateCommands(entries: readonly string[], requireNonEmpty: boolean): readonly string[] {
+	if (requireNonEmpty && entries.length === 0) {
+		throw invalidConfig("allowedCommands must not be empty");
+	}
 	const unique = new Set<string>();
 	for (const entry of entries) {
 		if (entry.length === 0 || entry.includes("\0") || entry.includes("/") || entry.includes("\\")) {
@@ -839,8 +892,18 @@ function samePath(left: string, right: string): boolean {
 
 /** Security limits and paths shared by the four governed tools. */
 export interface GovernedToolDependencies {
-	/** `governed` spawns through `runner`; `host` runs `/bin/bash -c` inside the worktree. */
-	readonly bashMode: "governed" | "host";
+	/**
+	 * Allow `read` to inspect absolute host paths outside the worktree. Edit and write never
+	 * leave the worktree. Defaults to `false`.
+	 */
+	readonly allowHostRead?: boolean;
+	/**
+	 * `governed` spawns one allowlisted command through `runner`; `sandbox-shell` runs
+	 * `/bin/bash -c` through `executor`; `host` runs `/bin/bash -c` inside the worktree.
+	 */
+	readonly bashMode: "governed" | "sandbox-shell" | "host";
+	/** The isolated sandbox executor; required by `sandbox-shell` and used by `governed`. */
+	readonly executor?: SandboxExecutor;
 	readonly maxFileBytes: number;
 	readonly maxOutputBytes: number;
 	readonly maxWriteBytes: number;
@@ -866,6 +929,7 @@ function createNativeTools(
 	executor: SandboxExecutor | undefined,
 ): AnyTool[] {
 	const deps: GovernedToolDependencies = {
+		allowHostRead: resolved.allowHostRead,
 		bashMode: resolved.bashMode,
 		maxFileBytes: resolved.maxFileBytes,
 		maxOutputBytes: resolved.maxOutputBytes,
@@ -874,6 +938,7 @@ function createNativeTools(
 		...(executor === undefined
 			? {}
 			: {
+					executor,
 					runner: new CodingRunner({
 						allowedCommands: resolved.allowedCommands,
 						executor: async () => executor,
@@ -909,8 +974,12 @@ async function assertAllowedPath(
 async function assertExistingFile(
 	deps: GovernedToolDependencies,
 	candidatePath: string,
+	options: { readonly allowHostRead?: boolean } = {},
 ): Promise<string> {
-	const target = await assertAllowedPath(deps, candidatePath);
+	const target =
+		options.allowHostRead === true && isAbsolute(candidatePath)
+			? assertHostReadablePath(candidatePath)
+			: await assertAllowedPath(deps, candidatePath);
 	const stats = await stat(target).catch(() => undefined);
 	if (stats === undefined) throw new Error(`File does not exist: ${candidatePath}`);
 	if (!stats.isFile()) throw new Error(`Workspace tool path is not a file: ${candidatePath}`);
@@ -918,6 +987,14 @@ async function assertExistingFile(
 		throw new Error(`File exceeds ${deps.maxFileBytes} bytes: ${candidatePath}`);
 	}
 	return target;
+}
+
+/** Resolve an absolute host path `read` may inspect; edit and write never use this. */
+function assertHostReadablePath(candidatePath: string): string {
+	if (candidatePath.length === 0 || candidatePath.includes("\0")) {
+		throw new Error("Workspace tool path is empty or contains a null byte");
+	}
+	return resolve(candidatePath);
 }
 
 /** Create the parent directories of an allowlisted target, never following a symlink out. */
@@ -981,10 +1058,14 @@ export function createGovernedReadTool(deps: GovernedToolDependencies) {
 	return toolDefinition({
 		name: "read",
 		description:
-			"Read a file inside the worktree allowlist. Text files return their content, optionally a range of lines. PNG, JPEG, GIF, and WebP images are returned as images.",
+			deps.allowHostRead === true
+				? "Read a file inside the worktree allowlist, or an absolute host path outside the worktree when host reads are enabled. Text files return their content, optionally a range of lines. PNG, JPEG, GIF, and WebP images are returned as images."
+				: "Read a file inside the worktree allowlist. Text files return their content, optionally a range of lines. PNG, JPEG, GIF, and WebP images are returned as images.",
 		inputSchema: READ_INPUT,
 	}).server(async (args): Promise<GovernedReadResult | ContentPart[]> => {
-		const target = await assertExistingFile(deps, args.path);
+		const target = await assertExistingFile(deps, args.path, {
+			allowHostRead: deps.allowHostRead === true,
+		});
 		const bytes = new Uint8Array(await readFile(target));
 		const image = detectImage(bytes);
 		if (image !== undefined) {
@@ -1083,7 +1164,7 @@ export function createGovernedWriteTool(deps: GovernedToolDependencies) {
 }
 
 const BASH_INPUT = z.object({
-	command: z.string().min(1).describe("One simple command with literal arguments."),
+	command: z.string().min(1).describe("Command to run in the worktree."),
 	/** Pi exposed a per-call timeout in seconds; the unit is kept so prompts stay valid. */
 	timeout: z
 		.number()
@@ -1112,11 +1193,15 @@ function resolveTimeoutMs(deps: GovernedToolDependencies, timeoutSeconds: number
 }
 
 /**
- * `bash`: run one command in the worktree.
+ * `bash`: run commands in the worktree.
  *
  * In `governed` mode the command must be one allowlisted executable with literal arguments. Shell
  * operators, command substitution, globs, pipes, and redirection are rejected before anything
  * spawns, and the command runs through the sandbox executor with a scrubbed environment.
+ *
+ * In `sandbox-shell` mode the command runs as a full shell script through `/bin/bash -c` inside
+ * the isolated, offline sandbox executor. Pipes, redirection, globs, and installed utilities are
+ * supported because the OS sandbox, not the parser, is the boundary.
  *
  * In `host` mode the command runs through `/bin/bash -c` directly in the worktree with a scrubbed
  * environment, bounded output, and a timeout. This is an explicit operator opt-in.
@@ -1127,7 +1212,9 @@ export function createGovernedBashTool(deps: GovernedToolDependencies) {
 		description:
 			deps.bashMode === "host"
 				? "Run a shell command in the worktree with a scrubbed environment."
-				: "Run one command in the worktree. Only allowlisted executables with literal arguments are accepted; shell operators, pipes, globs, and redirection are rejected.",
+				: deps.bashMode === "sandbox-shell"
+					? "Run bash commands inside this isolated offline sandbox. Standard shell features like pipes, redirection, globs, and installed utilities are supported."
+					: "Run one command in the worktree. Only allowlisted executables with literal arguments are accepted; shell operators, pipes, globs, and redirection are rejected.",
 		inputSchema: BASH_INPUT,
 		replay: "never",
 	}).server(async (args, context): Promise<GovernedBashResult> => {
@@ -1138,6 +1225,45 @@ export function createGovernedBashTool(deps: GovernedToolDependencies) {
 				...(signal === undefined ? {} : { signal }),
 				timeoutMs,
 			});
+		}
+		if (deps.bashMode === "sandbox-shell") {
+			if (args.command.trim().length === 0) {
+				throw new GovernedShellError("command is empty");
+			}
+			if (args.command.length > GOVERNED_SHELL_MAX_COMMAND_LENGTH) {
+				throw new GovernedShellError(
+					`command exceeds ${GOVERNED_SHELL_MAX_COMMAND_LENGTH} characters`,
+				);
+			}
+			if (args.command.includes("\0")) {
+				throw new GovernedShellError("command contains a null byte");
+			}
+			const executor = deps.executor;
+			if (executor === undefined) {
+				throw new GovernedShellError("the sandbox executor is unavailable");
+			}
+			const result = await executor.exec({
+				args: ["--noprofile", "--norc", "-c", args.command],
+				command: "bash",
+				cwd: deps.worktreePath,
+				maxOutputBytes: deps.maxOutputBytes,
+				...(signal === undefined ? {} : { signal }),
+				timeoutMs,
+				writable: true,
+			});
+			if (signal?.aborted === true || result.cancelled === true) {
+				throw new Error("aborted");
+			}
+			if (result.timedOut) {
+				throw new Error(`timed out after ${Math.max(1, Math.round(timeoutMs / 1000))} seconds`);
+			}
+			return {
+				command: args.command,
+				exitCode: result.exitCode ?? (result.signal === "SIGKILL" ? 137 : 1),
+				stderr: result.stderr,
+				stdout: result.stdout,
+				timedOut: false,
+			};
 		}
 		const runner = deps.runner;
 		const parsed = parseGovernedShellCommand(args.command);
