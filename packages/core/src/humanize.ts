@@ -376,6 +376,11 @@ const META_LEAK_RULES: readonly MetaLeakRule[] = [
 		pattern:
 			/^(?:标点[:：]\s*(?:用空格|不[打用加]?句号|不用标点|不加标点)[^\n]*|(?:标点|排版|格式|语气|人设|字数)(?:自检|检查|规范|要点|草稿)[:：][^\n]*)(?:\n|$)/gmu,
 	},
+	{
+		name: "chat-transcript-line-leak",
+		pattern:
+			/^\[\d{2}:\d{2}\]\s+(?:[^\n()]{1,64}\([A-Za-z0-9_-]{3,}\)(?:\s+\[(?:reply(?:\s+to\s+[^\]]*)?|msg:[^\]]+)\])*|[^\n[\]]{1,64}\s+\[msg:[^\]]+\]|(?:you|Tsukaima)(?:\s+\[(?:reply(?:\s+to\s+[^\]]*)?|msg:[^\]]+)\])*)\s*[:：][^\n]*(?:\n|$)/gmu,
+	},
 ];
 
 function sanitizeSegment(text: string): { changed: boolean; names: string[]; text: string } {

@@ -1,5 +1,6 @@
 import type { OutboundEmojiPolicy } from "@tsukaima/contracts";
 import { sanitizeOutboundEmojiText } from "./emoji-guard.ts";
+import { sanitizeOutboundMetaLeaks } from "./humanize.ts";
 import { LURK_MARKER } from "./trigger.ts";
 
 /**
@@ -92,7 +93,9 @@ export function flushStreamLines(options: StreamLineFlushOptions): StreamLineFlu
 		if (!fences.safe.has(index)) continue;
 		const raw = (rawLines[index] ?? "").replace(/\r$/u, "").trim();
 		if (raw.length === 0) continue;
-		const text = sanitizeOutboundEmojiText(raw, { policy: emojiPolicy }).text;
+		const metaClean = sanitizeOutboundMetaLeaks(raw).text.trim();
+		if (metaClean.length === 0) continue;
+		const text = sanitizeOutboundEmojiText(metaClean, { policy: emojiPolicy }).text;
 		// Suppress any line that is only emoji: after stripping under `"forbid"` it is empty.
 		if (text.length > 0) lines.push({ index, text });
 	}
