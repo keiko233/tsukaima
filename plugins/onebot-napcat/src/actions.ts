@@ -11,7 +11,7 @@ import type {
 	PluginOutboundApi,
 } from "@tsukaima/sdk";
 import type { OneBotChannelAdapter } from "./adapter.ts";
-import type { OneBotPluginConfig } from "./config.ts";
+import { normalizeReplyAsQuote, type OneBotPluginConfig } from "./config.ts";
 import { createSafeLogger } from "./logging.ts";
 
 export type OneBotActionActor = {
@@ -988,9 +988,14 @@ export class OneBotActionFacade {
 			case "send": {
 				const target = asTarget(input.target, input, actor);
 				const parts = await this.#resolveSendParts(input, actor);
-				const replyRaw = toIdString(
-					input.replyToPlatformMessageId ?? input.reply_to_message_id ?? input.replyToMessageId,
-				);
+				const replyRaw =
+					normalizeReplyAsQuote(this.#getSettings().replyAsQuote) === "never"
+						? undefined
+						: toIdString(
+								input.replyToPlatformMessageId ??
+									input.reply_to_message_id ??
+									input.replyToMessageId,
+							);
 				const reply = replyRaw === undefined ? undefined : cleanMessageId(replyRaw);
 				if (asBoolean(input.forward)) {
 					const result = await channel.sendForward(target, parts);

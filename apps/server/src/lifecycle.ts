@@ -72,9 +72,11 @@ import {
 	MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
 } from "@tsukaima-plugin/media-understanding";
 import {
+	normalizeReplyAsQuote,
 	ONEBOT_AUDIO_TRANSCRIBE_BINDING,
 	ONEBOT_CHANNEL_KIND,
 	ONEBOT_MENTION_NAME_BINDING,
+	ONEBOT_PLUGIN_ID,
 	ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING,
 } from "@tsukaima-plugin/onebot-napcat";
 import { parseSkillsConfig } from "@tsukaima-plugin/skills";
@@ -195,7 +197,7 @@ import { PluginSettingsStore } from "./services/plugin-settings.ts";
 import { PluginStatusStore } from "./services/plugin-status.ts";
 import { PluginStorageStore } from "./services/plugin-storage.ts";
 import { PluginTaskService } from "./services/plugin-task-service.ts";
-import { ReplyDispatcher } from "./services/reply-dispatcher.ts";
+import { ReplyDispatcher, type ReplyAsQuoteMode } from "./services/reply-dispatcher.ts";
 import { FollowUpIntentStore } from "./services/follow-up-intents.ts";
 import { readGitIdentity } from "./services/git-identity.ts";
 import { GitHubCliService, githubHostFromApiUrl } from "./services/github-cli-service.ts";
@@ -324,7 +326,7 @@ export interface LifecycleOptions {
 		readonly pendingGraceMs?: number;
 		readonly reconcileIntervalMs?: number;
 		readonly reconcileLookbackMs?: number;
-		readonly replyAsQuote?: boolean;
+		readonly replyAsQuote?: ReplyAsQuoteMode | boolean;
 		readonly splitMaxChars?: number;
 	};
 }
@@ -938,7 +940,12 @@ export class TsukaimaLifecycle {
 				? {}
 				: { reconcileLookbackMs: options.reply.reconcileLookbackMs }),
 			...(options?.reply?.replyAsQuote === undefined
-				? {}
+				? {
+						resolveReplyAsQuote: async () =>
+							normalizeReplyAsQuote(
+								(await this.pluginSettings.read(ONEBOT_PLUGIN_ID)).replyAsQuote,
+							),
+					}
 				: { replyAsQuote: options.reply.replyAsQuote }),
 			...(options?.reply?.splitMaxChars === undefined
 				? {}

@@ -39,6 +39,20 @@ import type { FollowUpIntentStore } from "./follow-up-intents.ts";
 import type { ReplyExpectation, ReplyExpectationStore } from "./reply-expectations.ts";
 import { TurnEmissionTracker, type TurnEmissionSnapshot } from "./turn-emission.ts";
 
+/**
+ * How outbound replies reference the message they answer. `auto` leaves the decision to the
+ * agent, while `always` and `never` are explicit operator overrides.
+ */
+export type ReplyAsQuoteMode = "auto" | "always" | "never";
+
+function normalizeReplyAsQuoteMode(
+	value: ReplyAsQuoteMode | boolean | undefined,
+): ReplyAsQuoteMode {
+	if (value === true) return "always";
+	if (value === false) return "never";
+	return value ?? "auto";
+}
+
 type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
 
 const DEFAULT_SPLIT_MAX_CHARS = 2_000;
@@ -345,7 +359,9 @@ export interface ReplyDispatcherOptions {
 				readonly truncated?: boolean;
 		  }
 	>;
-	readonly replyAsQuote?: boolean;
+	readonly replyAsQuote?: ReplyAsQuoteMode | boolean;
+	/** Resolve the quote policy at delivery time so plugin settings stay live. */
+	readonly resolveReplyAsQuote?: () => Promise<ReplyAsQuoteMode>;
 	readonly now?: () => number;
 	readonly pacing?: ConversationPacingTracker;
 	readonly policy?: ConversationPolicyService;
@@ -414,7 +430,8 @@ export class ReplyDispatcher {
 	readonly #reconcileIntervalMs: number;
 	readonly #reconcileLookbackMs: number;
 	readonly #resolveAnswer: ReplyDispatcherOptions["resolveAnswer"];
-	readonly #replyAsQuote: boolean;
+	readonly #replyAsQuote: ReplyAsQuoteMode;
+	readonly #resolveReplyAsQuote: ReplyDispatcherOptions["resolveReplyAsQuote"];
 	readonly #splitMaxChars: number;
 	readonly #policy: ConversationPolicyService | undefined;
 	readonly #pacing: ConversationPacingTracker | undefined;
@@ -458,7 +475,8 @@ export class ReplyDispatcher {
 		this.#reconcileIntervalMs = options.reconcileIntervalMs ?? DEFAULT_RECONCILE_INTERVAL_MS;
 		this.#reconcileLookbackMs = options.reconcileLookbackMs ?? DEFAULT_RECONCILE_LOOKBACK_MS;
 		this.#resolveAnswer = options.resolveAnswer;
-		this.#replyAsQuote = options.replyAsQuote ?? false;
+		this.#replyAsQuote = normalizeReplyAsQuoteMode(options.replyAsQuote);
+		this.#resolveReplyAsQuote = options.resolveReplyAsQuote;
 		this.#now = options.now ?? Date.now;
 		this.#policy = options.policy;
 		this.#pacing = options.pacing;
@@ -2441,9 +2459,15 @@ export class ReplyDispatcher {
 		const controller = new AbortController();
 		const typing = target.policy.pacing.typingEnabled && target.narration !== true;
 		this.#pendingOutput.set(target.conversationId, controller);
-		const replyTo = this.#replyAsQuote
-			? await this.#quoteTarget(database, target.sessionId, target.chatKind)
-			: undefined;
+		const replyAsQuote = this.#resolveReplyAsQuote
+			? await this.#resolveReplyAsQuote()
+			: this.#replyAsQuote;
+		// `auto` leaves quoting to the agent's direct channel sends. Only an explicit
+		// `always` override makes the dispatcher prepend a reply reference automatically.
+		const replyTo =
+			replyAsQuote === "always"
+				? await this.#quoteTarget(database, target.sessionId, target.chatKind)
+				: undefined;
 		let firstPlatformMessageId: string | null = null;
 		let sentCount = 0;
 		const failures: string[] = [];

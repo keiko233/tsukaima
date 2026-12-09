@@ -27,6 +27,7 @@ export {
 	ONEBOT_DEFAULT_CHANNEL_ID,
 	ONEBOT_DEFAULT_REVERSE_HOST,
 	ONEBOT_DEFAULT_REVERSE_PORT,
+	normalizeReplyAsQuote,
 	oneBotPluginConfigSchema,
 	resolveOneBotState,
 } from "./config.ts";
@@ -428,7 +429,11 @@ const TOOL_PARAMETERS_BY_METHOD: Record<OneBotActionMethod, Record<string, unkno
 				items: MESSAGE_PART_SCHEMA,
 				type: "array",
 			},
-			replyToPlatformMessageId: { type: "string" },
+			replyToPlatformMessageId: {
+				description:
+					"Optional message reference ([msg:<id>] or platform message id) to quote when a reply needs to point at a specific earlier message.",
+				type: "string",
+			},
 			target: TARGET_SCHEMA,
 			text: {
 				description:

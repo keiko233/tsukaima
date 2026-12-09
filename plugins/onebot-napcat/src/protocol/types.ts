@@ -2,6 +2,12 @@ import type { ChannelNotice, MessageEnvelope, MessagePart } from "@tsukaima/cont
 import type { PluginLogger } from "@tsukaima/sdk";
 import type { OneBotMentionNameResolver, OneBotMentionNameStore } from "./mention-names.ts";
 
+/**
+ * How outbound replies reference the message they answer. `auto` leaves the choice to the
+ * agent, while `always` and `never` are explicit operator overrides.
+ */
+export type ReplyAsQuoteMode = "auto" | "always" | "never";
+
 export type OneBotEvent = {
 	time: number;
 	self_id: number | string;
@@ -129,7 +135,7 @@ export type OneBotConfig = {
 	/** Send sticker media as QQ native animated stickers instead of plain images. */
 	nativeSticker?: boolean;
 	sendIntervalMs?: number;
-	replyAsQuote?: boolean;
+	replyAsQuote?: ReplyAsQuoteMode;
 	pendingGraceMs?: number;
 	audioTranscribe?: OneBotAudioTranscribe;
 	audioTranscribeTimeoutMs?: number;
