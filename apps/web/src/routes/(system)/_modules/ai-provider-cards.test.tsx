@@ -86,6 +86,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_ai_providers_status_configured: () => "Configured",
 		settings_ai_providers_status_disabled: () => "Disabled",
 		settings_ai_providers_status_missing_key: () => "API Key Missing",
+		settings_ai_providers_status_no_enabled_models: () => "No models enabled",
 		settings_ai_providers_title: () => "AI Providers",
 		settings_ai_providers_validation_base_url: () => "Invalid Base URL",
 		settings_ai_providers_validation_id: () => "Invalid Profile ID",
@@ -181,9 +182,10 @@ describe("ai provider cards", () => {
 				<ProviderKindBadge kind="openai-compatible" />
 				<ProviderKindBadge kind="anthropic" />
 				<ProviderKindBadge kind="gemini" />
-				<ProviderStatusBadge profile={{ configured: true, enabled: true }} />
-				<ProviderStatusBadge profile={{ configured: false, enabled: true }} />
-				<ProviderStatusBadge profile={{ configured: false, enabled: false }} />
+				<ProviderStatusBadge profile={{ configured: true, enabled: true, hasApiKey: true }} />
+				<ProviderStatusBadge profile={{ configured: false, enabled: true, hasApiKey: false }} />
+				<ProviderStatusBadge profile={{ configured: false, enabled: true, hasApiKey: true }} />
+				<ProviderStatusBadge profile={{ configured: false, enabled: false, hasApiKey: true }} />
 			</div>,
 		);
 		expect(html).toContain("OpenAI");
@@ -192,6 +194,7 @@ describe("ai provider cards", () => {
 		expect(html).toContain("Google Gemini");
 		expect(html).toContain("Configured");
 		expect(html).toContain("API Key Missing");
+		expect(html).toContain("No models enabled");
 		expect(html).toContain("Disabled");
 	});
 

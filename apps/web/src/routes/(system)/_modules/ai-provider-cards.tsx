@@ -158,7 +158,7 @@ export function ProviderKindBadge({ kind }: { readonly kind: AiProviderKind }) {
 export function ProviderStatusBadge({
 	profile,
 }: {
-	readonly profile: Pick<AiProviderProfilePublic, "configured" | "enabled">;
+	readonly profile: Pick<AiProviderProfilePublic, "configured" | "enabled" | "hasApiKey">;
 }) {
 	if (!profile.enabled) {
 		return (
@@ -182,13 +182,27 @@ export function ProviderStatusBadge({
 			/>
 		);
 	}
+	if (!profile.hasApiKey) {
+		return (
+			<StatusBadge
+				label={m.settings_ai_providers_status_missing_key()}
+				status={{
+					code: "missing_key",
+					level: "error",
+					summary: m.settings_ai_providers_status_missing_key(),
+					updatedAt: "",
+				}}
+			/>
+		);
+	}
+	// The key is saved but nothing is usable yet: the provider has no enabled model.
 	return (
 		<StatusBadge
-			label={m.settings_ai_providers_status_missing_key()}
+			label={m.settings_ai_providers_status_no_enabled_models()}
 			status={{
-				code: "missing_key",
-				level: "error",
-				summary: m.settings_ai_providers_status_missing_key(),
+				code: "no_enabled_models",
+				level: "warning",
+				summary: m.settings_ai_providers_status_no_enabled_models(),
 				updatedAt: "",
 			}}
 		/>
@@ -430,7 +444,11 @@ export function AiProviderProfileCard({
 						<>
 							<span className="font-mono text-muted-foreground">{profile.providerId}</span>
 							<ProviderStatusBadge
-								profile={{ configured: profile.configured, enabled: draft.enabled }}
+								profile={{
+									configured: profile.configured,
+									enabled: draft.enabled,
+									hasApiKey: profile.hasApiKey,
+								}}
 							/>
 						</>
 					) : null}

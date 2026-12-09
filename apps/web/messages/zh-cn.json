@@ -1247,6 +1247,7 @@
 	"settings_ai_providers_kind_gemini": "Google Gemini",
 	"settings_ai_providers_status_configured": "已配置",
 	"settings_ai_providers_status_missing_key": "缺少 API Key",
+	"settings_ai_providers_status_no_enabled_models": "未启用模型",
 	"settings_ai_providers_status_disabled": "已禁用",
 	"settings_ai_providers_enabled_models_count": "已启用 {count} 个",
 	"settings_ai_providers_profile_id": "配置 ID",
