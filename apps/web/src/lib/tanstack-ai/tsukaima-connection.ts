@@ -473,16 +473,28 @@ async function* streamSubscription(
 		return true;
 	};
 
-	const replay = (turn: HarnessLiveTurn, shape: LiveShape) => {
-		projection = undefined;
-		const next = beginProjection(shape);
+	const syncProjection = (turn: HarnessLiveTurn, shape: LiveShape) => {
+		const current = projection ?? beginProjection(shape);
+		const syncedTools = new Map<string, ToolStreamState>();
+		for (const [id, tool] of shape.tools) {
+			syncedTools.set(id, {
+				args: tool.args,
+				ended: tool.ended,
+				name: tool.name,
+				result: tool.result,
+				resultEmitted: tool.ended,
+			});
+		}
+		projection = {
+			messageId: shape.messageId,
+			phaseKey: current.phaseKey,
+			reasonings: [...shape.reasonings],
+			runId: shape.runId,
+			structure: shape.structure,
+			text: shape.text,
+			tools: syncedTools,
+		};
 		emitPhase(turn, shape);
-		shape.reasonings.forEach((text, index) => {
-			emitReasoning(index, text);
-		});
-		emitTools(shape);
-		emitText(shape);
-		next.structure = shape.structure;
 	};
 
 	const snapshot = (turn: HarnessLiveTurn | undefined) => {
@@ -525,7 +537,7 @@ async function* streamSubscription(
 					shape.reasonings.some((text, index) => !isPrefix(current.reasonings[index] ?? "", text));
 				if (needsReplay) {
 					snapshot(turn);
-					replay(turn, shape);
+					syncProjection(turn, shape);
 				} else {
 					shape.reasonings.forEach((text, index) => {
 						emitReasoning(index, text);
@@ -583,7 +595,7 @@ async function* streamSubscription(
 			);
 		if (structural) {
 			snapshot(turn);
-			replay(turn, shape);
+			syncProjection(turn, shape);
 			return;
 		}
 		shape.reasonings.forEach((text, index) => {
@@ -629,7 +641,7 @@ async function* streamSubscription(
 				const active = turn !== undefined && isWorking(turn) ? turn : undefined;
 				snapshot(active);
 				if (active !== undefined) {
-					replay(active, liveShape(active, delivered(active)));
+					syncProjection(active, liveShape(active, delivered(active)));
 					return;
 				}
 				if (projection !== undefined) {
@@ -667,7 +679,7 @@ async function* streamSubscription(
 	if (initialTurn !== undefined && isWorking(initialTurn)) {
 		await refreshTranscript();
 		snapshot(initialTurn);
-		replay(initialTurn, liveShape(initialTurn, delivered(initialTurn)));
+		syncProjection(initialTurn, liveShape(initialTurn, delivered(initialTurn)));
 	}
 
 	try {

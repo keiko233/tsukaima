@@ -782,4 +782,43 @@ describe("TanStackWorkspaceRunner mid-turn control", () => {
 			}
 		});
 	});
+
+	test("resets per-round text across tool rounds instead of accumulating earlier rounds", async () => {
+		await withWorktree(async (fixture) => {
+			await withRunner(
+				fixture,
+				{
+					responses: [
+						{
+							text: "round-one-narration",
+							toolCalls: [{ name: "read", input: { path: "src/hello.ts" } }],
+						},
+						{ text: "round-two-final" },
+					],
+				},
+				async ({ events, runner }) => {
+					const result = await runner.run("read hello.ts", {
+						onEvent: (event) => events.push(event),
+					});
+					expect(result.assistantText).toBe("round-two-final");
+					const messageEnds = events.filter(
+						(event): event is Extract<TanStackWorkspaceEvent, { type: "message_end" }> =>
+							event.type === "message_end",
+					);
+					expect(messageEnds.map((event) => event.text)).toEqual([
+						"round-one-narration",
+						"round-two-final",
+					]);
+					const textDeltas = events.filter(
+						(event): event is Extract<TanStackWorkspaceEvent, { type: "text_delta" }> =>
+							event.type === "text_delta",
+					);
+					expect(
+						textDeltas.every((event) => !event.text.includes("round-one-narrationround-two-final")),
+					).toBe(true);
+					expect(textDeltas.at(-1)?.text).toBe("round-two-final");
+				},
+			);
+		});
+	});
 });

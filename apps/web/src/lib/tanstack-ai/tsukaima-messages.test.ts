@@ -421,6 +421,41 @@ describe("mapHarnessLiveTurn", () => {
 		expect(partsOf(mapped, "text")).toEqual([]);
 		expect(activityTypesOf(mapped)).not.toContain(TSUKAIMA_ACTIVITY.answer);
 	});
+
+	test("splits live parts into per-round activities across tool calls", () => {
+		const mapped = mapHarnessLiveTurn(
+			turn({
+				parts: [
+					{ text: "think-1", type: "reasoning" },
+					{
+						args: { command: "ls" },
+						argsText: '{"command":"ls"}',
+						id: "call-1",
+						name: "bash",
+						result: "ok",
+						status: "done",
+						type: "tool-call",
+					},
+					{ text: "think-2", type: "reasoning" },
+					{
+						args: { command: "pwd" },
+						argsText: '{"command":"pwd"}',
+						id: "call-2",
+						name: "bash",
+						status: "running",
+						type: "tool-call",
+					},
+				],
+			}),
+		);
+		const rounds = mapped.parts.filter(
+			(part) => part.type === "activity" && part.activityType === TSUKAIMA_ACTIVITY.round,
+		);
+		expect(rounds).toHaveLength(2);
+		expect(rounds[0]).toMatchObject({ content: { roundIndex: 0 } });
+		expect((rounds[0] as { content: { active?: boolean } }).content.active).toBeUndefined();
+		expect(rounds[1]).toMatchObject({ content: { active: true, roundIndex: 1 } });
+	});
 });
 
 describe("mapSegment", () => {
