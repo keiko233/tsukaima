@@ -111,6 +111,8 @@ export interface PluginHostOptions {
 	readonly cache?: KeyvCache;
 	readonly database?: () => TsukaimaDatabase | undefined;
 	readonly media?: MediaService;
+	readonly mediaLocalFileAllowedRoots?: readonly string[];
+	readonly mediaStagingDir?: string;
 	readonly migrations?: MigrationRegistry;
 	/** Host-owned outbound path so plugin sends land in durable history. */
 	readonly outbound?: OutboundService;
@@ -1409,7 +1411,14 @@ export class PluginHost {
 			this.#media !== undefined &&
 			(hasPermission(manifest.permissions, "media.read") ||
 				hasPermission(manifest.permissions, "media.write"))
-				? createPluginMediaBridge(this.#media, pluginId, manifest.permissions)
+				? createPluginMediaBridge(this.#media, pluginId, manifest.permissions, {
+						...(this.#options.mediaLocalFileAllowedRoots === undefined
+							? {}
+							: { localFileAllowedRoots: this.#options.mediaLocalFileAllowedRoots }),
+						...(this.#options.mediaStagingDir === undefined
+							? {}
+							: { stagingDir: this.#options.mediaStagingDir }),
+					})
 				: undefined;
 		const tasks = this.#tasks?.apiFor(pluginId, manifest.permissions);
 		const conversations = this.#conversations?.forPlugin(pluginId, manifest.permissions);

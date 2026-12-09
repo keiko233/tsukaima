@@ -45,6 +45,7 @@ export {
 	registerMcpTools,
 } from "./tools.ts";
 export { registerMcpRpc } from "./rpc.ts";
+export { McpMediaBridge } from "./media-bridge.ts";
 export {
 	McpManager,
 	type McpManagerOptions,
@@ -94,6 +95,7 @@ async function openManager(context: PluginContext): Promise<McpRuntime> {
 		...(context.audit === undefined ? {} : { audit: context.audit }),
 		clientName: "tsukaima",
 		logger: context.logger,
+		...(context.media === undefined ? {} : { media: context.media }),
 		...(oauthHost === undefined ? {} : { oauthHost }),
 		onChanged: refresh,
 		onToolsChanged: async ({ reason, serverId }) => {

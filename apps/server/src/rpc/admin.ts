@@ -246,6 +246,45 @@ async function modelRoutingView(context: TsukaimaApiContext) {
 }
 
 export const adminRouter = {
+	aiProviders: {
+		delete: adminBase.admin.aiProviders.delete.handler(async ({ context, input }) => {
+			const result = await context.lifecycle.aiProviders.delete(input);
+			await context.lifecycle.writeAudit({
+				action: "ai-provider.delete",
+				actorKind: "user",
+				payload: { deleted: result.deleted, id: result.id },
+				result: "ok",
+				targetId: result.id,
+				targetKind: "ai-provider",
+			});
+			return result;
+		}),
+		discoverModels: adminBase.admin.aiProviders.discoverModels.handler(async ({ context, input }) =>
+			context.lifecycle.aiProviders.discoverModels(input),
+		),
+		list: adminBase.admin.aiProviders.list.handler(({ context }) => [
+			...context.lifecycle.aiProviders.list(),
+		]),
+		upsert: adminBase.admin.aiProviders.upsert.handler(async ({ context, input }) => {
+			const saved = await context.lifecycle.aiProviders.upsert(input);
+			await context.lifecycle.writeAudit({
+				action: "ai-provider.upsert",
+				actorKind: "user",
+				payload: {
+					configured: saved.configured,
+					enabled: saved.enabled,
+					enabledModelCount: saved.enabledModelCount,
+					hasApiKey: saved.hasApiKey,
+					kind: saved.kind,
+					providerId: saved.providerId,
+				},
+				result: "ok",
+				targetId: saved.providerId,
+				targetKind: "ai-provider",
+			});
+			return saved;
+		}),
+	},
 	chatSnapshot: {
 		apply: adminBase.admin.chatSnapshot.apply.handler(async ({ context, input }) =>
 			runSnapshot(() => context.lifecycle.chatSnapshots.apply(input.id)),
@@ -316,7 +355,7 @@ export const adminRouter = {
 		}),
 		status: adminBase.admin.diagnostics.status.handler(async ({ context }) => {
 			const lifecycle = context.lifecycle;
-			const cache = lifecycle.liveRuns.stats();
+			const cache = lifecycle.cache.stats();
 			return {
 				...(lifecycle.lastProcessingError === undefined
 					? {}

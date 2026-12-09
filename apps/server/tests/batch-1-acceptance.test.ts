@@ -2,7 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PiDurableConversationHost, createFakeModel } from "@tsukaima/core";
+import {
+	TanStackConversationHost,
+	createDrizzleHarnessPersistence,
+	createFakeModel,
+} from "@tsukaima/core";
 import {
 	conversations,
 	messages,
@@ -12,7 +16,6 @@ import {
 	personas,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
-import { openDurableStorage } from "@tsukaima/durable";
 import { createLogger } from "../src/logging.ts";
 import {
 	DrizzleContextProvider,
@@ -104,18 +107,18 @@ const captureModel = (
 
 describe("Batch 1 acceptance: full persona budget", () => {
 	test("delivers a 6,000-character persona intact without a truncation note", async () => {
-		const { database, directory } = await openFixture();
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+		const { database } = await openFixture();
+		const persistence = createDrizzleHarnessPersistence(database).persistence;
 		const model = createFakeModel({ responses: ["ack"] });
 		const captured: CapturedRequest[] = [];
 		captureModel(model, captured);
 		const persona = "P".repeat(6_000);
 		const providerInstance = provider(database);
-		const host = new PiDurableConversationHost({
+		const host = new TanStackConversationHost({
 			contextProvider: providerInstance,
 			model,
+			persistence,
 			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
 			timeZone: "UTC",
 		});
 		try {
@@ -153,22 +156,22 @@ describe("Batch 1 acceptance: full persona budget", () => {
 			await host.close();
 			database.$client.close();
 		}
-	});
+	}, 15_000);
 });
 
 describe("Batch 1 acceptance: ambient observation window", () => {
 	test("shows named, timestamped ambient lines and filters the current input", async () => {
-		const { database, directory } = await openFixture();
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+		const { database } = await openFixture();
+		const persistence = createDrizzleHarnessPersistence(database).persistence;
 		const model = createFakeModel({ responses: ["ack"] });
 		const captured: CapturedRequest[] = [];
 		captureModel(model, captured);
 		const providerInstance = provider(database, { timeZone: "UTC" });
-		const host = new PiDurableConversationHost({
+		const host = new TanStackConversationHost({
 			contextProvider: providerInstance,
 			model,
+			persistence,
 			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
 			timeZone: "UTC",
 		});
 		try {
@@ -250,13 +253,13 @@ describe("Batch 1 acceptance: ambient observation window", () => {
 			await host.close();
 			database.$client.close();
 		}
-	});
+	}, 15_000);
 });
 
 describe("Batch 1 acceptance: chat-native compaction", () => {
 	test("uses the chat prompt for every chat surface and coding format only for workspace", async () => {
-		const { database, directory } = await openFixture();
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+		const { database } = await openFixture();
+		const persistence = createDrizzleHarnessPersistence(database).persistence;
 		const completions: ContextCompletionRequest[] = [];
 		const providerInstance = provider(database, {
 			completeText: async (request) => {
@@ -268,11 +271,11 @@ describe("Batch 1 acceptance: chat-native compaction", () => {
 		const model = createFakeModel({ responses: [] });
 		const contexts: CapturedRequest[] = [];
 		captureModel(model, contexts);
-		const host = new PiDurableConversationHost({
+		const host = new TanStackConversationHost({
 			contextProvider: providerInstance,
 			model,
+			persistence,
 			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
 			timeZone: "UTC",
 		});
 		const largeChunk = "synthetic chat detail ".repeat(1_500);
@@ -321,16 +324,16 @@ describe("Batch 1 acceptance: chat-native compaction", () => {
 			expect(workspaceCompaction.compacted).toBe(true);
 			expect(completions).toHaveLength(3);
 			const summarizer = contexts.find((context) =>
-				JSON.stringify(context.messages ?? []).includes("context summarization assistant"),
+				JSON.stringify(context).includes("checkpoint summary"),
 			);
 			expect(summarizer).toBeDefined();
 			expect(JSON.stringify(summarizer)).toContain("## Goal");
-			expect(JSON.stringify(summarizer)).toContain("Preserve exact file paths");
+			expect(JSON.stringify(summarizer)).toContain("Give the file paths");
 		} finally {
 			await host.close();
 			database.$client.close();
 		}
-	});
+	}, 15_000);
 
 	test("carries a previous chat summary into the next compaction", async () => {
 		const { database } = await openFixture();

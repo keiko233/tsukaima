@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import type { JsonObject, Tool, ToolCall } from "@earendil-works/pi-ai";
+import type { JsonObject, Tool, ToolCall } from "@tsukaima/core";
 import type { AcpMcpStdioServerConfig } from "./protocol.ts";
 
 const DEFAULT_SERVER_NAME = "tsukaima-chat-tools";

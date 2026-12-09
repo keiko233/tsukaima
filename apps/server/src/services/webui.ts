@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import {
+	HARNESS_NAMES,
 	inboundReplyDecisionSchema,
 	messagePartSchema,
 	messageQuoteSchema,
+	type HarnessSessionDescriptor,
 	type MessageDeliveryMode,
 	type MessagePage,
 	type RunSegmentSummary,
@@ -39,11 +41,6 @@ import {
 	type MentionLabelScope,
 } from "./mention-labels.ts";
 import { roundsToRunSteps } from "./conversation-runs.ts";
-import {
-	reconcileRoundsWithEntries,
-	roundsNeedReconciliation,
-	type StepEntry,
-} from "./run-steps.ts";
 import { computeOmittedSessionTools } from "./session-tool-policy.ts";
 
 type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
@@ -81,130 +78,6 @@ export interface ChatSummary {
  */
 export type MessageSummary = ContractMessageSummary;
 
-function toStepEntry(entry: {
-	readonly data?: unknown;
-	readonly id: unknown;
-	readonly kind: string;
-	readonly model?: unknown;
-}): StepEntry {
-	return {
-		...(entry.data === undefined ? {} : { data: entry.data }),
-		id: String(entry.id),
-		kind: entry.kind,
-		...(entry.model === undefined ? {} : { model: entry.model }),
-	};
-}
-
-/**
- * Fill durable tool results into segments whose live rounds froze before a fast tool finished.
- *
- * The live poll is the only writer while a run is in flight, and a call can start and end
- * between polls. Durable `pi.tool-result` entries are the authority on what each tool returned,
- * so readers overlay them when a completed segment still carries an unfinished or empty call.
- * Settlement already reconciles; this is the defensive fallback for segments written earlier.
- */
-async function reconcileSegmentsWithDurableEntries(
-	lifecycle: TsukaimaLifecycle,
-	durableConversationId: string,
-	segments: readonly RunSegmentSummary[],
-): Promise<RunSegmentSummary[]> {
-	const targets = segments.filter(
-		(segment) =>
-			// Only a finished segment is authoritative enough to override; a live segment is
-			// still being written and its missing output is expected until settlement.
-			segment.status !== "running" &&
-			segment.status !== "steered" &&
-			segment.finalMessageId !== null &&
-			roundsNeedReconciliation(segment.rounds),
-	);
-	if (targets.length === 0) return [...segments];
-	const host = lifecycle.conversationHost;
-	const database = lifecycle.domainDatabase;
-	if (host === undefined || database === undefined) return [...segments];
-	const finalMessageIds = targets.flatMap((segment) =>
-		segment.finalMessageId === null ? [] : [segment.finalMessageId],
-	);
-	const rows = await database
-		.select({ durableEntryId: messages.durableEntryId, id: messages.id })
-		.from(messages)
-		.where(inArray(messages.id, finalMessageIds));
-	const entryIdByMessageId = new Map<string, string>();
-	for (const row of rows) {
-		if (row.durableEntryId !== null) entryIdByMessageId.set(row.id, row.durableEntryId);
-	}
-	const entryIdBySegment = new Map<string, string>();
-	let throughEntryId: string | undefined;
-	for (const segment of targets) {
-		const entryId =
-			segment.finalMessageId === null ? undefined : entryIdByMessageId.get(segment.finalMessageId);
-		// Native workspace answers carry a non-numeric entry id and have no pi entries.
-		if (entryId === undefined || !/^\d+$/u.test(entryId)) continue;
-		entryIdBySegment.set(segment.id, entryId);
-		if (throughEntryId === undefined || Number(entryId) > Number(throughEntryId)) {
-			throughEntryId = entryId;
-		}
-	}
-	if (throughEntryId === undefined) return [...segments];
-	let entries: StepEntry[];
-	try {
-		entries = (await host.listEntries(durableConversationId, 1_000, throughEntryId)).map(
-			toStepEntry,
-		);
-	} catch {
-		return [...segments];
-	}
-	return segments.map((segment) => {
-		const entryId = entryIdBySegment.get(segment.id);
-		if (entryId === undefined) return segment;
-		const rounds = reconcileRoundsWithEntries(segment.rounds, entries, entryId);
-		return { ...segment, rounds };
-	});
-}
-
-/** Reconcile one segment's rounds against its durable turn, keyed by an explicit entry or its answer. */
-async function reconcileSegmentForSteps(
-	lifecycle: TsukaimaLifecycle,
-	durableConversationId: string,
-	segment: RunSegmentSummary,
-	entryId: string | undefined,
-): Promise<RunSegmentSummary> {
-	if (
-		segment.status === "running" ||
-		segment.status === "steered" ||
-		!roundsNeedReconciliation(segment.rounds)
-	) {
-		return segment;
-	}
-	const host = lifecycle.conversationHost;
-	const database = lifecycle.domainDatabase;
-	if (host === undefined || database === undefined) return segment;
-	// `entryId` may be either the durable entry id or the domain message id.
-	let durableEntryId = entryId !== undefined && /^\d+$/u.test(entryId) ? entryId : undefined;
-	if (durableEntryId === undefined) {
-		const messageId = entryId ?? segment.finalMessageId;
-		if (messageId !== null) {
-			const [row] = await database
-				.select({ durableEntryId: messages.durableEntryId })
-				.from(messages)
-				.where(eq(messages.id, messageId))
-				.limit(1);
-			durableEntryId = row?.durableEntryId ?? undefined;
-		}
-	}
-	// Native workspace answers carry a non-numeric entry id and have no pi entries.
-	if (durableEntryId === undefined || !/^\d+$/u.test(durableEntryId)) return segment;
-	let entries: StepEntry[];
-	try {
-		entries = (await host.listEntries(durableConversationId, 1_000, durableEntryId)).map(
-			toStepEntry,
-		);
-	} catch {
-		return segment;
-	}
-	const rounds = reconcileRoundsWithEntries(segment.rounds, entries, durableEntryId);
-	return { ...segment, rounds };
-}
-
 export interface SessionDetail {
 	baseline?: SessionBaseline | null;
 	channelId: string | null;
@@ -216,6 +89,7 @@ export interface SessionDetail {
 		title: string;
 	};
 	createdAt: string;
+	harness?: HarnessSessionDescriptor;
 	id: string;
 	isReceiving: boolean;
 	kind: string;
@@ -654,11 +528,26 @@ export async function getSession(
 		.where(eq(conversations.id, sessionId))
 		.limit(1);
 	if (row === undefined) return null;
+	const harness: HarnessSessionDescriptor =
+		row.chat.kind === "workspace"
+			? {
+					endpoint: "/api/harness/workspace",
+					harness: HARNESS_NAMES.workspace,
+					surface: "workspace",
+					threadId: row.session.id,
+				}
+			: {
+					endpoint: "/api/harness/chat",
+					harness: HARNESS_NAMES.chat,
+					surface: "chat",
+					threadId: row.session.durableConversationId,
+				};
 	return {
 		baseline: await readSessionBaseline(lifecycle, sessionId, row.session.durableConversationId),
 		channelId: row.chatChannelId,
 		chat: row.chat,
 		createdAt: row.session.createdAt,
+		harness,
 		id: row.session.id,
 		isReceiving: row.session.isReceiving === 1,
 		kind: row.session.kind,
@@ -834,10 +723,7 @@ export async function abortSessionRun(
 		? false
 		: lifecycle.replyDispatcher.cancelPendingOutput(session.durableConversationId);
 	if (!workspaceAborted) await host.abortConversation(session.durableConversationId);
-	await lifecycle.conversationRuns
-		.interruptActiveRun(sessionId, lifecycle.liveRuns.currentRounds(sessionId))
-		.catch(() => undefined);
-	await lifecycle.liveRuns.markInterrupted(sessionId).catch(() => undefined);
+	await lifecycle.conversationRuns.interruptActiveRun(sessionId).catch(() => undefined);
 	await lifecycle.writeAudit({
 		action: "session.abort",
 		actorKind: "user",
@@ -1108,13 +994,11 @@ export async function deleteSession(
 	// Cancel in-flight generation, pending channel output, and cached live-run state before
 	// removing the row so background callbacks cannot revive or write against a deleted session.
 	lifecycle.replyDispatcher.cancelPendingOutput(row.session.durableConversationId);
-	await lifecycle.conversationRuns
-		.interruptActiveRun(sessionId, lifecycle.liveRuns.currentRounds(sessionId))
-		.catch(() => undefined);
+	await lifecycle.conversationRuns.interruptActiveRun(sessionId).catch(() => undefined);
 	if (lifecycle.conversationHost !== undefined) {
 		await lifecycle.conversationHost.disposeConversation(row.session.durableConversationId);
 	}
-	await lifecycle.liveRuns.clearSession(sessionId).catch(() => undefined);
+	lifecycle.conversationRuns.clearSessionTracking(sessionId);
 	lifecycle.conversationPacing.clear(row.session.durableConversationId);
 	lifecycle.conversationPolicy.clearCachedConversation(
 		sessionId,
@@ -1288,11 +1172,6 @@ export async function listMessagePage(
 					input.sessionId,
 					input.cursor === undefined ? { minSeq } : { maxSeq, minSeq },
 				);
-	const reconciledSegments = await reconcileSegmentsWithDurableEntries(
-		lifecycle,
-		session.durableConversationId,
-		runSegments,
-	);
 	return {
 		baseline: await readSessionBaseline(lifecycle, input.sessionId, session.durableConversationId),
 		messages: await toMessageSummaries(database, orderedRows, [session]),
@@ -1304,7 +1183,7 @@ export async function listMessagePage(
 						seq: oldest.seq,
 					})
 				: null,
-		runSegments: reconciledSegments,
+		runSegments,
 	};
 }
 
@@ -1366,10 +1245,7 @@ export async function listRunSteps(
 }> {
 	const database = requireDatabase(lifecycle);
 	const [session] = await database
-		.select({
-			durableConversationId: conversations.durableConversationId,
-			id: conversations.id,
-		})
+		.select({ id: conversations.id })
 		.from(conversations)
 		.where(eq(conversations.id, input.sessionId))
 		.limit(1);
@@ -1384,15 +1260,6 @@ export async function listRunSteps(
 		segment = await runs.getSegmentForEntry(input.sessionId, input.entryId);
 	}
 	if (segment === undefined) return { rounds: [], steps: [] };
-	const reconciled = await reconcileSegmentForSteps(
-		lifecycle,
-		session.durableConversationId,
-		segment,
-		input.entryId,
-	);
-	if (reconciled !== segment) {
-		segment = reconciled;
-	}
 	const durationSeconds =
 		segment.durationMs === null ? undefined : Math.round((segment.durationMs / 1_000) * 10) / 10;
 	return {

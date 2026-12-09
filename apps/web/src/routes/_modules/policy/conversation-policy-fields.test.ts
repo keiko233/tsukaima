@@ -53,3 +53,21 @@ describe("toPolicyPatch nullable clears", () => {
 		expect(patch.gate?.model).toBe("synthetic-gate-model");
 	});
 });
+
+describe("toPolicyPatch outbound emoji policy", () => {
+	test("forbid emoji policy serializes into the pacing patch", () => {
+		const policy = draft();
+		policy.pacing.emojiPolicy = "forbid";
+		const patch = toPolicyPatch(policy);
+		expect(patch.pacing?.emojiPolicy).toBe("forbid");
+		expect(conversationPolicyPatchSchema.parse(patch).pacing?.emojiPolicy).toBe("forbid");
+	});
+
+	test("allow emoji policy serializes into the pacing patch", () => {
+		const policy = draft();
+		policy.pacing.emojiPolicy = "allow";
+		const patch = toPolicyPatch(policy);
+		expect(patch.pacing?.emojiPolicy).toBe("allow");
+		expect(conversationPolicyPatchSchema.parse(patch).pacing?.emojiPolicy).toBe("allow");
+	});
+});

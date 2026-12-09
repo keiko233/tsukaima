@@ -1,15 +1,19 @@
 import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { chat } from "@tanstack/ai";
 import {
 	ConversationExecutionLock,
 	ModelPolicyRouter,
 	ModelUsageLedger,
-	PiDurableConversationHost,
 	TOOL_SEARCH_TOOL_NAME,
+	TanStackConversationHost,
 	composeInterjectPrompt,
 	createCompositeModelPort,
+	createDrizzleHarnessPersistence,
 	createFakeModel,
+	modelPortToTextAdapter,
 	type ActivityWindowEvent,
 	type AdmittedTurn,
 	type ConversationGatePort,
@@ -19,6 +23,7 @@ import {
 	type LiveRunSnapshot,
 	type ModelPort,
 	type ModelPolicy,
+	type TsukaimaPersistenceBundle,
 } from "@tsukaima/core";
 import {
 	createHostSandbox,
@@ -42,7 +47,6 @@ import {
 	migrateDomainDatabase,
 	openDomainDatabase,
 } from "@tsukaima/db";
-import { BACKGROUND_CONTEXT, openDurableStorage, type SqliteStorage } from "@tsukaima/durable";
 import { KeyvCache } from "@tsukaima/cache";
 import { eq } from "drizzle-orm";
 import {
@@ -124,6 +128,7 @@ import {
 	type BackupDrillRunResult,
 } from "./services/backup-drill-scheduler.ts";
 import { ChannelRegistry } from "./services/channel-registry.ts";
+import { AiProviderRegistry } from "./services/ai-provider-registry.ts";
 import {
 	ADMIN_OPS_TOOL_NAMES,
 	authorizeAdminOpsToolCall,
@@ -198,7 +203,6 @@ import { GitHubService } from "./services/github-service.ts";
 import { ReplyExpectationStore } from "./services/reply-expectations.ts";
 import { SidechatService, resolveSidechatTarget } from "./services/sidechat.ts";
 import { ModelRoleResolver } from "./services/model-role-routing.ts";
-import { LiveRunCache } from "./services/live-run-cache.ts";
 import { DependencyInstaller } from "./services/dependency-installer.ts";
 import { RuntimeUpdatePreparer } from "./services/runtime-update-preparer.ts";
 import { PromptHookService } from "./services/prompt-hooks.ts";
@@ -239,7 +243,7 @@ import {
 } from "./services/workspace-tools.ts";
 import { WorkspaceService } from "./services/workspace.ts";
 import {
-	createPiModelRuntime,
+	createModelPortTextAdapter,
 	isWorkspaceWorktreeCheckout,
 	WORKSPACE_NATIVE_TASK_CONSTRAINTS,
 	SANDBOX_TASK_CONSTRAINTS,
@@ -345,6 +349,7 @@ export class TsukaimaLifecycle {
 	readonly conversationRouter: ConversationRouter;
 	readonly conversationRuns: ConversationRunService;
 	readonly hooks: HookBus;
+	readonly aiProviders: AiProviderRegistry;
 	readonly pluginHost: PluginHost;
 	readonly pluginMigrations: MigrationRegistry;
 	readonly pluginDatabases: PluginDatabaseStore;
@@ -398,12 +403,11 @@ export class TsukaimaLifecycle {
 		| ((params: McpOAuthCallbackParams) => Promise<McpOAuthCallbackOutcome>)
 		| undefined;
 
-	conversationHost: PiDurableConversationHost | undefined;
+	conversationHost: TanStackConversationHost | undefined;
 	domainDatabase: TsukaimaDatabase | undefined;
-	durableStorage: SqliteStorage | undefined;
+	harnessPersistence: TsukaimaPersistenceBundle | undefined;
 	lastProcessingError: Error | undefined;
 	logLevel: TsukaimaConfig["logLevel"];
-	readonly liveRuns: LiveRunCache;
 	readonly logs: LogBuffer;
 	readonly logger: Logger;
 	readonly modelUsageLedger = new ModelUsageLedger();
@@ -503,7 +507,6 @@ export class TsukaimaLifecycle {
 		this.conversationRuns = new ConversationRunService({
 			database: () => this.domainDatabase,
 		});
-		this.liveRuns = new LiveRunCache(this.cache, { runs: this.conversationRuns });
 		this.backupDrillRoot = options?.backupDrill?.root ?? config.backupDrillRoot;
 		this.modelOverride = options?.model;
 		this.conversationGateOverride = options?.conversationGate;
@@ -640,7 +643,6 @@ export class TsukaimaLifecycle {
 			pacing: this.conversationPacing,
 			policy: this.conversationPolicy,
 			promptContext: async (sessionId) => this.renderInjectedPromptHooks(sessionId),
-			liveRuns: this.liveRuns,
 			onSessionBaseline: ({ baseline, chatObjectId, sessionId }) => {
 				this.hooks.emitDetached("session.baseline", {
 					baseline,
@@ -655,8 +657,8 @@ export class TsukaimaLifecycle {
 			audit: (entry) => this.writeAudit(entry),
 			channels: this.channels,
 			database: () => this.domainDatabase,
+			effectivePolicy: (sessionId) => this.conversationPolicy.effectivePolicy(sessionId),
 			hooks: this.hooks,
-			liveRuns: this.liveRuns,
 			logger: this.runtimeLog,
 			onDirectSend: (durableConversationId, text) =>
 				this.replyDispatcher.noteDirectSend(durableConversationId, text),
@@ -925,17 +927,6 @@ export class TsukaimaLifecycle {
 			logger: this.runtimeLog,
 			pacing: this.conversationPacing,
 			policy: this.conversationPolicy,
-			readEntries: async (durableConversationId, entryId) => {
-				const host = this.conversationHost;
-				if (host === undefined) return [];
-				const entries = await host.listEntries(durableConversationId, 1_000, entryId);
-				return entries.map((entry) => ({
-					...(entry.data === undefined ? {} : { data: entry.data }),
-					id: String(entry.id),
-					kind: entry.kind,
-					...(entry.model === undefined ? {} : { model: entry.model }),
-				}));
-			},
 			runs: () => this.conversationRuns,
 			...(options?.reply?.pendingGraceMs === undefined
 				? {}
@@ -982,10 +973,8 @@ export class TsukaimaLifecycle {
 			agentDirRoot: join(config.dataDir, "workspace-agents"),
 			audit: (entry) => this.writeAudit(entry),
 			database: () => this.domainDatabase,
+			persistence: () => this.harnessPersistence?.persistence,
 			emitAfterReply: (payload) => this.hooks.emitDetached("after.reply", payload),
-			finalizeLiveRun: async (sessionId, entryId) => {
-				await this.liveRuns.finalizeAnswer(sessionId, entryId);
-			},
 			ensureWorktree: async (taskId) => await this.ensureWorkspaceWorktree(taskId),
 			executor: async () => await workspaceSandboxProvider(),
 			sandboxExecutor: async () => await sandboxWorkspaceProvider(),
@@ -998,12 +987,14 @@ export class TsukaimaLifecycle {
 					...snapshot,
 					conversationId: durableConversationId,
 				});
-				void this.liveRuns.record(sessionId, snapshot).catch((error: unknown) => {
-					this.runtimeLog.warn("failed to store workspace live run state", {
-						error: error instanceof Error ? error.message : String(error),
-						sessionId,
+				void this.conversationRuns
+					.observeRunSnapshot(sessionId, snapshot)
+					.catch((error: unknown) => {
+						this.runtimeLog.warn("failed to persist workspace run rounds", {
+							error: error instanceof Error ? error.message : String(error),
+							sessionId,
+						});
 					});
-				});
 			},
 			onRunFinished: async (event) => {
 				if (event.aborted || this.currentState !== "ready") return;
@@ -1024,9 +1015,20 @@ export class TsukaimaLifecycle {
 				const model = this.conversationHost?.defaultModelRef;
 				return model === undefined ? settings : { ...settings, model };
 			},
-			resolveModel: async (ref) => {
+			resolveAdapter: async (ref) => {
+				if (this.modelOverride?.providerId !== ref.providerId) {
+					const builtIn = await this.aiProviders.resolveAdapter(ref);
+					if (builtIn !== undefined) {
+						return {
+							adapter: builtIn.adapter,
+							...(builtIn.contextWindow === undefined
+								? {}
+								: { contextWindow: builtIn.contextWindow }),
+						};
+					}
+				}
 				const port = await this.workspaceModelPort(ref.providerId);
-				return await createPiModelRuntime(port, ref);
+				return createModelPortTextAdapter(port, ref);
 			},
 			resolveWorkspaceProvider: (providerId) =>
 				this.modelOverride?.providerId === providerId
@@ -1076,7 +1078,6 @@ export class TsukaimaLifecycle {
 			dispatchWorkspace: async (input) => await this.workspaceNative.dispatch(input),
 			hooks: this.promptHooks,
 			host: () => this.conversationHost,
-			liveRuns: this.liveRuns,
 			logger: this.runtimeLog,
 			prepareTurn: async (sessionId, input) => {
 				const database = this.domainDatabase;
@@ -1611,6 +1612,12 @@ export class TsukaimaLifecycle {
 			logger: this.logger,
 			migrations: this.pluginMigrations,
 			media: this.media,
+			mediaLocalFileAllowedRoots: [
+				join(config.dataDir, "mcp"),
+				join(config.dataDir, "tmp", "mcp-media"),
+				tmpdir(),
+			],
+			mediaStagingDir: join(config.dataDir, "tmp", "mcp-media"),
 			outbound: this.outbound,
 			pluginDatabases: this.pluginDatabases,
 			reservedToolNames: reservedModelToolNames,
@@ -1633,6 +1640,13 @@ export class TsukaimaLifecycle {
 			storage: this.pluginStorage,
 			tasks: this.pluginTasks,
 		});
+		this.aiProviders = new AiProviderRegistry({
+			database: () => this.domainDatabase,
+			env: this.env,
+			logger: this.logger.child("tsukaima::server::ai-providers"),
+			pluginHost: () => this.pluginHost,
+		});
+		this.aiProviders.onChange(() => this.refreshActiveModelProvider());
 		this.toolCompression = new ToolCompressionService({
 			audit: (entry) => this.writeAudit(entry),
 			database: () => this.domainDatabase,
@@ -2635,11 +2649,10 @@ export class TsukaimaLifecycle {
 					: { retentionDays: this.config.logRetentionDays }),
 			});
 		}
-		this.transition("durable-storage");
-		this.durableStorage = await openDurableStorage(join(this.config.dataDir, "durable.sqlite"));
 		this.transition("domain-database");
 		this.domainDatabase = await openDomainDatabase(join(this.config.dataDir, "domain.sqlite"));
 		migrateDomainDatabase(this.domainDatabase);
+		this.harnessPersistence = createDrizzleHarnessPersistence(this.domainDatabase);
 		await this.restartCoordinator.recover();
 		await this.upgrades.recover();
 		await this.restartCoordinator
@@ -2716,6 +2729,7 @@ export class TsukaimaLifecycle {
 		// host therefore prepares plugin surfaces first, then resolves the active provider.
 		this.transition("plugins");
 		await this.pluginHost.prepare();
+		await this.aiProviders.start();
 		for (const decisionProvider of createNativeDecisionProviders(this.env)) {
 			if (this.pluginHost.modelProvider(decisionProvider.id) === undefined) {
 				this.pluginHost.registerModelProvider("system", decisionProvider);
@@ -2804,7 +2818,7 @@ export class TsukaimaLifecycle {
 				modelId: model.modelId,
 			});
 		}
-		this.conversationHost = new PiDurableConversationHost({
+		this.conversationHost = new TanStackConversationHost({
 			busyArbiter: async (input) => this.sidechatService?.decide(input),
 			checkRepetitionRewrite: (conversationId, replyText) =>
 				this.contextProvider.checkRepetitionRewrite(conversationId, replyText),
@@ -2816,6 +2830,34 @@ export class TsukaimaLifecycle {
 			fastLaneInterjector: (input) => this.runFastLaneInterject(input),
 			logger: this.logger.child("tsukaima::core::host"),
 			model,
+			...(this.harnessPersistence === undefined
+				? {}
+				: { persistence: this.harnessPersistence.persistence }),
+			...(this.modelOverride !== undefined
+				? {}
+				: {
+						resolveAdapter: async (input) => {
+							const builtIn = await this.aiProviders.resolveAdapter(input);
+							if (builtIn !== undefined) return builtIn;
+							const port = await this.workspaceModelPort(input.providerId);
+							const adapter = modelPortToTextAdapter(
+								port,
+								{ modelId: input.modelId, providerId: input.providerId },
+								input.thinking === undefined ? undefined : { thinking: input.thinking },
+							);
+							const found = port.models.getModel(input.providerId, input.modelId);
+							return {
+								adapter,
+								...(found?.contextWindow === undefined
+									? {}
+									: { contextWindow: found.contextWindow }),
+								...(found?.maxTokens === undefined ? {} : { maxOutputTokens: found.maxTokens }),
+								modelId: input.modelId,
+								providerId: input.providerId,
+								supportsReasoning: found?.reasoning ?? false,
+							};
+						},
+					}),
 			timeZone: this.config.timeZone,
 			resolveFallbackModelRef: (ref) => this.resolveSyncAcpModelRef(ref),
 			resolveToolDescription: (tool) => this.toolCompression.resolveDescription(tool),
@@ -2824,15 +2866,6 @@ export class TsukaimaLifecycle {
 				await this.replyDispatcher.handleFastLaneReply(reply);
 			},
 			onAnswer: async (answer) => {
-				const sessionId = this.sessionIdForDurableConversation(answer.conversationId);
-				if (sessionId !== undefined) {
-					await this.liveRuns.finalizeAnswer(sessionId, answer.entryId).catch((error: unknown) => {
-						this.runtimeLog.warn("failed to store final run steps", {
-							entryId: answer.entryId,
-							error: error instanceof Error ? error.message : String(error),
-						});
-					});
-				}
 				await this.replyDispatcher.handleAnswer(answer);
 			},
 			// The expectation is durable before the turn is admitted, so recovery covers a crash
@@ -2891,11 +2924,7 @@ export class TsukaimaLifecycle {
 			onRunInterrupted: async ({ conversationId }) => {
 				const sessionId = this.sessionIdForDurableConversation(conversationId);
 				if (sessionId === undefined) return;
-				await this.conversationRuns.interruptActiveRun(
-					sessionId,
-					this.liveRuns.currentRounds(sessionId),
-				);
-				await this.liveRuns.markInterrupted(sessionId).catch(() => undefined);
+				await this.conversationRuns.interruptActiveRun(sessionId);
 			},
 			// Detached on purpose: the generation hook must not wait for channel sends (the tool
 			// round would stall) or for the conversation lock (a background turn holding it may be
@@ -2960,7 +2989,6 @@ export class TsukaimaLifecycle {
 					return undefined;
 				}
 			},
-			storage: this.durableStorage,
 		});
 		const persistedSessions = await this.domainDatabase
 			.select({
@@ -3091,36 +3119,6 @@ export class TsukaimaLifecycle {
 					error: error instanceof Error ? error.message : String(error),
 				});
 			}
-			try {
-				const durableBySession = new Map(
-					persistedSessions.map((session) => [session.id, session.durableConversationId]),
-				);
-				for (const stale of await this.liveRuns.snapshots()) {
-					const durableId = durableBySession.get(stale.sessionId);
-					if (durableId === undefined) continue;
-					const status = await conversationHost.conversationActivity(durableId);
-					if (status?.busy === true) continue;
-					await this.liveRuns.record(stale.sessionId, {
-						attempt: undefined,
-						conversationId: durableId,
-						draftTools: [],
-						failure: undefined,
-						generationStartedAtMs: undefined,
-						model: undefined,
-						partialText: undefined,
-						partialThinking: undefined,
-						retry: undefined,
-						settled: true,
-						startedAtMs: stale.startedAtMs,
-						tools: [],
-						turns: 0,
-					});
-				}
-			} catch (error) {
-				this.runtimeLog.warn("startup stale live-run cleanup failed", {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			}
 		}
 
 		try {
@@ -3198,6 +3196,10 @@ export class TsukaimaLifecycle {
 		this.currentState = "failed";
 		this.currentStage = "failed";
 		this.runtimeLog.error("lifecycle failed", { reason, stage: this.currentStage });
+	}
+
+	async refreshActiveModelProvider(): Promise<void> {
+		await this.refreshModelPort();
 	}
 
 	private async refreshModelPort(settings?: RuntimeSettings): Promise<void> {
@@ -3361,6 +3363,38 @@ export class TsukaimaLifecycle {
 			promptPreview: previewText(prompt),
 			providerId: selected.provider,
 		});
+		if (this.modelOverride === undefined) {
+			const builtIn = await this.aiProviders.resolveAdapter({
+				modelId: selected.id,
+				providerId: selected.provider,
+				thinking: "low",
+			});
+			if (builtIn !== undefined) {
+				const abortController = new AbortController();
+				const onAbort = () => abortController.abort(signal?.reason);
+				if (signal?.aborted === true) abortController.abort(signal.reason);
+				else signal?.addEventListener("abort", onAbort, { once: true });
+				try {
+					const result = await chat({
+						abortController,
+						adapter: builtIn.adapter,
+						messages: [{ content: prompt, role: "user" }],
+						...(builtIn.supportsReasoning ? { reasoning: "low" as const } : {}),
+						stream: false,
+						threadId: randomUUID(),
+					});
+					this.runtimeLog.debug("memory prompt completion finished", {
+						durationMs: Math.round(performance.now() - startedAt),
+						modelId: selected.id,
+						outputChars: result.text.length,
+						providerId: selected.provider,
+					});
+					return result.text;
+				} finally {
+					signal?.removeEventListener("abort", onAbort);
+				}
+			}
+		}
 		const response = await model.models.completeSimple(
 			selected,
 			{
@@ -3816,8 +3850,8 @@ export class TsukaimaLifecycle {
 		this.hooks.emitDetached("agent.activity", state);
 		const sessionId = this.sessionIdForDurableConversation(state.conversationId);
 		if (sessionId === undefined) return;
-		void this.liveRuns.record(sessionId, state).catch((error: unknown) => {
-			this.runtimeLog.warn("failed to store live run state", {
+		void this.conversationRuns.observeRunSnapshot(sessionId, state).catch((error: unknown) => {
+			this.runtimeLog.warn("failed to persist live run rounds", {
 				conversationId: state.conversationId,
 				error: error instanceof Error ? error.message : String(error),
 			});
@@ -3958,12 +3992,11 @@ export class TsukaimaLifecycle {
 		this.schedules.stop();
 		this.replyDispatcher.stopPendingReconciliation();
 		await this.workspaceNative.dispose();
+		this.aiProviders.stop();
 		await this.pluginHost.stop();
 		await this.conversationHost?.close();
-		await this.liveRuns.close();
 		await this.cache.close();
 		this.pluginDatabases.closeAll();
-		await this.durableStorage?.close(BACKGROUND_CONTEXT);
 		this.domainDatabase?.$client.close();
 		this.runtimeLog.info("lifecycle stopped");
 		this.removeFileSink?.();

@@ -1,5 +1,6 @@
 import { EventType } from "@tanstack/ai/client";
 import type { StreamChunk, UIMessage } from "@tanstack/ai/client";
+import type { ViewPart } from "@tanstack/ai-harness/view";
 import type {
 	ChatHydrateOptions,
 	ChatHydrationResult,
@@ -7,19 +8,20 @@ import type {
 	SubscribeConnectionAdapter,
 } from "@tanstack/ai-client";
 import type {
-	LiveRunState,
 	MessageDeliveryMode,
 	MessagePage,
 	MessageSummary,
 	RunSegmentSummary,
 	SessionsAbortResult,
 } from "@tsukaima/contracts";
-import { getLiveRun, subscribeLiveRuns } from "../live-run-store";
+import type { HarnessLiveTurn } from "../use-harness-session";
+import { getHarnessLiveTurn, subscribeHarnessLiveTurns } from "./harness-turn-store";
 import {
 	deliveredTextsFor,
-	liveRunMessageId,
+	harnessTurnPhase,
 	mapTimeline,
 	stripDeliveredPreview,
+	TSUKAIMA_ACTIVITY,
 } from "./tsukaima-messages";
 import { subscribeSessionStream, type SessionStreamEvent } from "./session-stream-bus";
 
@@ -42,8 +44,8 @@ export interface TsukaimaConnectionDeps {
 	}) => Promise<MessagePage>;
 	readonly sendMessage: (input: TsukaimaSendInput) => Promise<MessageSummary>;
 	readonly abort: (input: { readonly sessionId: string }) => Promise<SessionsAbortResult>;
-	readonly getLiveRun: (sessionId: string) => LiveRunState | undefined;
-	readonly subscribeLiveRuns: (listener: () => void) => () => void;
+	readonly getHarnessLiveTurn: (sessionId: string) => HarnessLiveTurn | undefined;
+	readonly subscribeHarnessLiveTurns: (listener: () => void) => () => void;
 	readonly subscribeSessionStream: (
 		sessionId: string,
 		listener: (event: SessionStreamEvent) => void,
@@ -60,12 +62,12 @@ async function defaultDeps(): Promise<TsukaimaConnectionDeps> {
 			const { client } = await import("../api");
 			return client.admin.sessions.messages(input);
 		},
-		getLiveRun,
+		getHarnessLiveTurn,
 		sendMessage: async (input) => {
 			const { client } = await import("../api");
 			return client.admin.sessions.send(input);
 		},
-		subscribeLiveRuns,
+		subscribeHarnessLiveTurns,
 		subscribeSessionStream,
 	};
 }
@@ -76,20 +78,33 @@ interface ConnectionControl {
 }
 
 interface ToolStreamState {
-	argumentsLength: number;
+	args: string;
 	ended: boolean;
+	name: string;
+	result: string;
 	resultEmitted: boolean;
 }
 
-interface ActiveRunStream {
+/** What the AG-UI stream has already told the processor about the live turn. */
+interface LiveProjection {
 	readonly messageId: string;
 	readonly runId: string;
-	phaseKey: string;
-	roundsKey: string;
+	structure: string;
+	reasonings: string[];
 	text: string;
-	thinking: string;
-	thinkingStarted: boolean;
+	phaseKey: string;
 	tools: Map<string, ToolStreamState>;
+}
+
+interface LiveShape {
+	readonly messageId: string;
+	readonly runId: string;
+	readonly structure: string;
+	readonly reasonings: string[];
+	readonly text: string;
+	readonly tools: Map<string, ToolStreamState>;
+	readonly phaseKey: string;
+	readonly working: boolean;
 }
 
 function isDeliveryMode(value: unknown): value is MessageDeliveryMode {
@@ -134,58 +149,6 @@ function latestUserText(messages: readonly unknown[]): string {
 	return "";
 }
 
-function stableRunId(run: LiveRunState): string {
-	return run.segmentId ?? `${run.runId ?? "live"}:${run.segmentIndex ?? 0}`;
-}
-
-function phaseKeyOf(run: LiveRunState): string {
-	return JSON.stringify({
-		attempt: run.attempt,
-		failure: run.failure,
-		model: run.model,
-		phase: run.phase,
-		retry: run.retry,
-		settled: run.settled,
-		status: run.status,
-		triggerKind: run.triggerKind,
-		turns: run.turns,
-	});
-}
-
-function roundsKeyOf(run: LiveRunState): string {
-	const rounds = run.rounds ?? [];
-	return `${run.turns}:${rounds
-		.map(
-			(round) =>
-				`${round.roundIndex}/${round.toolCalls.length}/${round.thinking?.length ?? 0}/${round.intermediateText?.length ?? 0}`,
-		)
-		.join(",")}`;
-}
-
-function phaseContent(run: LiveRunState): Record<string, unknown> {
-	return {
-		...(run.attempt === undefined ? {} : { attempt: run.attempt }),
-		...(run.failure === undefined ? {} : { failure: run.failure }),
-		...(run.model === undefined ? {} : { model: run.model }),
-		...(run.phase === undefined ? {} : { phase: run.phase }),
-		...(run.retry === undefined ? {} : { retry: run.retry }),
-		...(run.segmentIndex === undefined ? {} : { segmentIndex: run.segmentIndex }),
-		settled: run.settled,
-		startedAtMs: run.startedAtMs,
-		...(run.status === undefined ? {} : { status: run.status }),
-		...(run.triggerKind === undefined ? {} : { triggerKind: run.triggerKind }),
-		...(run.turns === undefined ? {} : { turns: run.turns }),
-	};
-}
-
-function toolArguments(tool: {
-	readonly argumentsText?: string | undefined;
-	readonly callId: string;
-	readonly toolName: string;
-}): string {
-	return tool.argumentsText ?? "";
-}
-
 function isPrefix(previous: string, next: string): boolean {
 	return next.startsWith(previous);
 }
@@ -194,30 +157,105 @@ function snapshotChunk(messages: UIMessage[]): StreamChunk {
 	return { messages: messages as never, type: EventType.MESSAGES_SNAPSHOT };
 }
 
-function emitToolArguments(
-	push: (chunk: StreamChunk) => void,
-	callId: string,
-	tool: { readonly argumentsText?: string | undefined },
-	state: ToolStreamState,
-): void {
-	const argumentsText = toolArguments({ ...tool, callId, toolName: "" });
-	if (argumentsText.length > state.argumentsLength) {
-		push({
-			delta: argumentsText.slice(state.argumentsLength),
-			toolCallId: callId,
-			type: EventType.TOOL_CALL_ARGS,
-		});
-		state.argumentsLength = argumentsText.length;
+function liveMessageId(turn: HarnessLiveTurn): string {
+	return `live:${turn.threadId}`;
+}
+
+function liveRunId(turn: HarnessLiveTurn): string {
+	return `harness:${turn.threadId}:${turn.startedAtMs}`;
+}
+
+function isWorking(turn: HarnessLiveTurn): boolean {
+	return (
+		(turn.status === "running" || turn.status === "requires_action") && turn.error === undefined
+	);
+}
+
+function formatToolResult(result: unknown): string {
+	if (result === undefined || result === null) return "";
+	if (typeof result === "string") return result;
+	try {
+		return JSON.stringify(result, null, 2);
+	} catch {
+		return String(result);
 	}
 }
 
+function formatToolArgs(part: Extract<ViewPart, { type: "tool-call" }>): string {
+	if (part.argsText.trim().length > 0) return part.argsText;
+	if (part.args === undefined) return "";
+	try {
+		return JSON.stringify(part.args);
+	} catch {
+		return String(part.args);
+	}
+}
+
+function structureOf(parts: readonly ViewPart[]): string {
+	return parts
+		.map((part) => {
+			if (part.type === "tool-call") return `tool:${part.id}`;
+			if (part.type === "agent") return `agent:${part.id}`;
+			return part.type;
+		})
+		.join("|");
+}
+
+function liveShape(turn: HarnessLiveTurn, delivered: readonly string[]): LiveShape {
+	const trailing = turn.parts.at(-1);
+	const body = trailing?.type === "text" ? turn.parts.slice(0, -1) : turn.parts;
+	const reasonings: string[] = [];
+	const tools = new Map<string, ToolStreamState>();
+	for (const part of body) {
+		if (part.type === "reasoning") reasonings.push(part.text);
+		if (part.type === "tool-call") {
+			tools.set(part.id, {
+				args: formatToolArgs(part),
+				ended: part.status === "done" || part.status === "failed",
+				name: part.name,
+				result: formatToolResult(part.result),
+				resultEmitted: false,
+			});
+		}
+	}
+	const text = trailing?.type === "text" ? stripDeliveredPreview(trailing.text, delivered) : "";
+	const phase = harnessTurnPhase(turn);
+	return {
+		messageId: liveMessageId(turn),
+		phaseKey: JSON.stringify({
+			failure: turn.error,
+			phase,
+			settled: !isWorking(turn),
+			startedAtMs: turn.startedAtMs,
+		}),
+		reasonings,
+		runId: liveRunId(turn),
+		structure: structureOf(turn.parts),
+		text,
+		tools,
+		working: isWorking(turn),
+	};
+}
+
+function phaseContent(turn: HarnessLiveTurn): Record<string, unknown> {
+	const working = isWorking(turn);
+	return {
+		...(turn.error === undefined ? {} : { failure: turn.error }),
+		phase: harnessTurnPhase(turn),
+		settled: !working,
+		startedAtMs: turn.startedAtMs,
+		status: working ? "running" : turn.error === undefined ? "completed" : "failed",
+	};
+}
+
 /**
- * A TanStack AI subscribe connection backed by the Tsukaima transcript and live-run stores.
+ * A TanStack AI subscribe connection backed by the Tsukaima transcript and the Harness turn
+ * mirror.
  *
- * `hydrate` reads the reverse-cursor transcript; `subscribe` translates live-run commits into
- * AG-UI chunks and republishes the transcript whenever a durable row lands. That combination
- * keeps `useChat({ connection, live: true })` updating for WebUI turns, IM/QQ turns, and
- * background replies alike.
+ * `hydrate` reads the reverse-cursor transcript; `subscribe` translates the Harness turn's
+ * `ViewPart[]` into AG-UI chunks and republishes the transcript whenever a durable row lands.
+ * That combination keeps `useChat({ connection, live: true })` updating for WebUI turns, IM/QQ
+ * turns, and background replies alike.
  */
 export function createTsukaimaConnection(
 	sessionId: string,
@@ -244,14 +282,14 @@ export function createTsukaimaConnection(
 				sessionId: threadId,
 				...(options?.before === undefined ? {} : { cursor: options.before }),
 			});
-			const liveRun = connection.getLiveRun(threadId);
-			const active = liveRun !== undefined && !liveRun.settled ? liveRun : undefined;
+			const turn = connection.getHarnessLiveTurn(threadId);
+			const active = turn !== undefined && isWorking(turn) ? turn : undefined;
 			const result: ChatHydrationResult = {
-				activeRun: active === undefined ? null : { runId: stableRunId(active) },
+				activeRun: active === undefined ? null : { runId: liveRunId(active) },
 				interrupts: null,
 				// The live overlay only belongs on the newest page; an older page is history.
 				messages: mapTimeline({
-					...(options?.before === undefined && active !== undefined ? { liveRun: active } : {}),
+					...(options?.before === undefined && active !== undefined ? { liveTurn: active } : {}),
 					messages: page.messages,
 					runSegments: page.runSegments,
 				}),
@@ -305,12 +343,13 @@ async function* streamSubscription(
 	const queue: StreamChunk[] = [];
 	let wake: (() => void) | undefined;
 	let closed = false;
-	let active: ActiveRunStream | undefined;
+	let projection: LiveProjection | undefined;
+	let lastTurn: HarnessLiveTurn | undefined;
+	let failedRunId: string | undefined;
 	let latest: { messages: MessageSummary[]; runSegments: RunSegmentSummary[] } = {
 		messages: [],
 		runSegments: [],
 	};
-	let lastRun: LiveRunState | undefined;
 	let chain: Promise<void> = Promise.resolve();
 
 	const notify = () => {
@@ -323,76 +362,253 @@ async function* streamSubscription(
 		queue.push(chunk);
 		notify();
 	};
-	const currentRun = () => deps.getLiveRun(sessionId);
-	const delivered = (run: LiveRunState | undefined) => deliveredTextsFor(latest.messages, run);
-	const liveText = (run: LiveRunState) =>
-		stripDeliveredPreview(run.partialText ?? "", delivered(run));
-	const phaseSnapshot = (run: LiveRunState): StreamChunk => ({
-		activityType: "tsukaima.phase",
-		content: phaseContent(run),
+	const currentTurn = () => deps.getHarnessLiveTurn(sessionId);
+	const delivered = (turn: HarnessLiveTurn | undefined) => deliveredTextsFor(latest.messages, turn);
+
+	const phaseSnapshot = (turn: HarnessLiveTurn): StreamChunk => ({
+		activityType: TSUKAIMA_ACTIVITY.phase,
+		content: phaseContent(turn),
 		// Stable per-session id so a phase update replaces the row instead of accumulating.
 		messageId: `activity:${sessionId}:phase`,
 		type: EventType.ACTIVITY_SNAPSHOT,
 	});
 
-	const finishActive = (run: LiveRunState | undefined, failed: boolean) => {
-		if (active === undefined) return;
-		push({ messageId: active.messageId, type: EventType.TEXT_MESSAGE_END });
-		if (failed) {
+	const beginProjection = (shape: LiveShape) => {
+		const next: LiveProjection = {
+			messageId: shape.messageId,
+			phaseKey: "",
+			reasonings: [],
+			runId: shape.runId,
+			structure: "",
+			text: "",
+			tools: new Map(),
+		};
+		projection = next;
+		push({ runId: shape.runId, threadId: sessionId, type: EventType.RUN_STARTED });
+		push({
+			messageId: shape.messageId,
+			role: "assistant",
+			type: EventType.TEXT_MESSAGE_START,
+		});
+		return next;
+	};
+
+	const emitPhase = (turn: HarnessLiveTurn, shape: LiveShape) => {
+		if (projection === undefined) return;
+		if (projection.phaseKey === shape.phaseKey) return;
+		projection.phaseKey = shape.phaseKey;
+		push(phaseSnapshot(turn));
+	};
+
+	const emitReasoning = (index: number, text: string) => {
+		if (projection === undefined) return;
+		const previous = projection.reasonings[index] ?? "";
+		if (!isPrefix(previous, text)) return false;
+		if (text.length === previous.length) return true;
+		const messageId = `${projection.messageId}:thinking:${index}`;
+		if (previous.length === 0) {
+			push({ messageId, type: EventType.REASONING_START });
+			push({ messageId, role: "reasoning", type: EventType.REASONING_MESSAGE_START });
+		}
+		push({
+			delta: text.slice(previous.length),
+			messageId,
+			type: EventType.REASONING_MESSAGE_CONTENT,
+		});
+		projection.reasonings[index] = text;
+		return true;
+	};
+
+	const emitTools = (shape: LiveShape) => {
+		if (projection === undefined) return false;
+		for (const [id, next] of shape.tools) {
+			let state = projection.tools.get(id);
+			if (state === undefined) {
+				state = { args: "", ended: false, name: next.name, result: "", resultEmitted: false };
+				projection.tools.set(id, state);
+				push({
+					parentMessageId: projection.messageId,
+					toolCallId: id,
+					toolCallName: next.name,
+					type: EventType.TOOL_CALL_START,
+				});
+			}
+			if (!isPrefix(state.args, next.args)) return false;
+			if (next.args.length > state.args.length) {
+				push({
+					delta: next.args.slice(state.args.length),
+					toolCallId: id,
+					type: EventType.TOOL_CALL_ARGS,
+				});
+				state.args = next.args;
+			}
+			if (next.ended && !state.ended) {
+				state.ended = true;
+				push({ toolCallId: id, type: EventType.TOOL_CALL_END });
+			}
+			if (next.ended && !state.resultEmitted) {
+				state.resultEmitted = true;
+				push({
+					content: next.result,
+					messageId: projection.messageId,
+					toolCallId: id,
+					type: EventType.TOOL_CALL_RESULT,
+				});
+			}
+		}
+		return true;
+	};
+
+	const emitText = (shape: LiveShape) => {
+		if (projection === undefined) return false;
+		if (!isPrefix(projection.text, shape.text)) return false;
+		if (shape.text.length > projection.text.length) {
 			push({
-				message: run?.failure ?? "The run ended without an answer.",
-				type: EventType.RUN_ERROR,
+				delta: shape.text.slice(projection.text.length),
+				messageId: projection.messageId,
+				type: EventType.TEXT_MESSAGE_CONTENT,
 			});
+			projection.text = shape.text;
+		}
+		return true;
+	};
+
+	const replay = (turn: HarnessLiveTurn, shape: LiveShape) => {
+		projection = undefined;
+		const next = beginProjection(shape);
+		emitPhase(turn, shape);
+		shape.reasonings.forEach((text, index) => {
+			emitReasoning(index, text);
+		});
+		emitTools(shape);
+		emitText(shape);
+		next.structure = shape.structure;
+	};
+
+	const snapshot = (turn: HarnessLiveTurn | undefined) => {
+		push(
+			snapshotChunk(
+				mapTimeline({
+					...(turn === undefined ? {} : { liveTurn: turn }),
+					messages: latest.messages,
+					runSegments: latest.runSegments,
+				}),
+			),
+		);
+	};
+
+	const finish = (turn: HarnessLiveTurn | undefined) => {
+		if (projection === undefined) return;
+		push({ messageId: projection.messageId, type: EventType.TEXT_MESSAGE_END });
+		if (turn?.error !== undefined) {
+			push({ message: turn.error, type: EventType.RUN_ERROR });
 		} else {
-			const cancelled =
-				run?.status === "interrupted" || run?.status === "steered" || run?.status === "suppressed";
 			push({
-				...(cancelled ? { outcome: { type: "cancelled" as const } } : {}),
-				runId: active.runId,
+				runId: projection.runId,
 				threadId: sessionId,
 				type: EventType.RUN_FINISHED,
 			});
 		}
-		active = undefined;
+		projection = undefined;
 		control.awaitingTerminal = false;
 	};
 
-	const beginActive = (run: LiveRunState) => {
-		if (active !== undefined) finishActive(undefined, false);
-		active = {
-			messageId: liveRunMessageId(run),
-			phaseKey: "",
-			roundsKey: "",
-			runId: stableRunId(run),
-			text: "",
-			thinking: "",
-			thinkingStarted: false,
-			tools: new Map(),
-		};
-		push({ runId: active.runId, threadId: sessionId, type: EventType.RUN_STARTED });
-		push({
-			messageId: active.messageId,
-			role: "assistant",
-			type: EventType.TEXT_MESSAGE_START,
+	const applyTurn = (turn: HarnessLiveTurn) => {
+		const shape = liveShape(turn, delivered(turn));
+		if (turn.error !== undefined) {
+			if (projection !== undefined && projection.runId === shape.runId) {
+				const current = projection;
+				const needsReplay =
+					current.structure !== shape.structure ||
+					!isPrefix(current.text, shape.text) ||
+					current.reasonings.length !== shape.reasonings.length ||
+					shape.reasonings.some((text, index) => !isPrefix(current.reasonings[index] ?? "", text));
+				if (needsReplay) {
+					snapshot(turn);
+					replay(turn, shape);
+				} else {
+					shape.reasonings.forEach((text, index) => {
+						emitReasoning(index, text);
+					});
+					emitTools(shape);
+					emitText(shape);
+					emitPhase(turn, shape);
+				}
+				if (failedRunId !== shape.runId) {
+					failedRunId = shape.runId;
+					finish(turn);
+				}
+				return;
+			}
+			if (failedRunId !== shape.runId && control.awaitingTerminal) {
+				failedRunId = shape.runId;
+				push({ message: turn.error, type: EventType.RUN_ERROR });
+				control.awaitingTerminal = false;
+			}
+			return;
+		}
+		if (!shape.working) {
+			// Settled, but the transcript has not replaced the live row yet. Keep the last
+			// projection visible and let the transcript event finish the run.
+			if (projection !== undefined && projection.runId === shape.runId) {
+				shape.reasonings.forEach((text, index) => {
+					emitReasoning(index, text);
+				});
+				emitTools(shape);
+				emitText(shape);
+				emitPhase(turn, shape);
+			}
+			return;
+		}
+		failedRunId = undefined;
+		if (projection === undefined || projection.runId !== shape.runId) {
+			const next = beginProjection(shape);
+			emitPhase(turn, shape);
+			shape.reasonings.forEach((text, index) => {
+				emitReasoning(index, text);
+			});
+			emitTools(shape);
+			emitText(shape);
+			next.structure = shape.structure;
+			return;
+		}
+		const current = projection;
+		const structural =
+			current.structure !== shape.structure ||
+			current.reasonings.length !== shape.reasonings.length ||
+			shape.reasonings.some((text, index) => !isPrefix(current.reasonings[index] ?? "", text)) ||
+			!isPrefix(current.text, shape.text) ||
+			[...shape.tools].some(
+				([id, next]) => !isPrefix(current.tools.get(id)?.args ?? "", next.args),
+			);
+		if (structural) {
+			snapshot(turn);
+			replay(turn, shape);
+			return;
+		}
+		shape.reasonings.forEach((text, index) => {
+			emitReasoning(index, text);
 		});
+		emitTools(shape);
+		emitText(shape);
+		emitPhase(turn, shape);
 	};
 
-	/** Re-anchor the processor after a snapshot reset, seeding text from the snapshot. */
-	const rebase = (run: LiveRunState) => {
-		if (active === undefined) return;
-		push({ runId: active.runId, threadId: sessionId, type: EventType.RUN_STARTED });
-		push({
-			messageId: active.messageId,
-			role: "assistant",
-			type: EventType.TEXT_MESSAGE_START,
-		});
-		active.thinking = "";
-		active.thinkingStarted = false;
-		active.tools.clear();
-		// The snapshot already carries the partial text and reasoning. Replaying the full text as
-		// the next content delta replaces those parts in place, so start the tracked text empty.
-		active.text = "";
-		active.roundsKey = roundsKeyOf(run);
+	const onTurnChange = () => {
+		const turn = currentTurn();
+		if (turn === lastTurn) return;
+		lastTurn = turn;
+		chain = chain
+			.then(async () => {
+				if (turn === undefined) {
+					if (projection !== undefined) finish(lastTurn);
+					return;
+				}
+				applyTurn(turn);
+			})
+			.catch(() => {
+				// A translation failure must not tear down the shared subscription.
+			});
 	};
 
 	const refreshTranscript = async (): Promise<boolean> => {
@@ -404,178 +620,25 @@ async function* streamSubscription(
 			return false;
 		}
 	};
-	const emitSnapshot = (run: LiveRunState | undefined) => {
-		push(
-			snapshotChunk(
-				mapTimeline({
-					...(run === undefined ? {} : { liveRun: run }),
-					messages: latest.messages,
-					runSegments: latest.runSegments,
-				}),
-			),
-		);
-	};
-	const resync = async (run: LiveRunState) => {
-		if (!(await refreshTranscript())) return;
-		emitSnapshot(run);
-		rebase(run);
-	};
-
-	const emitToolEvents = (run: LiveRunState) => {
-		if (active === undefined) return;
-		const ensureStarted = (tool: { callId: string; toolName: string }): ToolStreamState => {
-			let state = active?.tools.get(tool.callId);
-			if (state === undefined) {
-				state = { argumentsLength: 0, ended: false, resultEmitted: false };
-				active?.tools.set(tool.callId, state);
-				push({
-					parentMessageId: active?.messageId ?? "",
-					toolCallId: tool.callId,
-					toolCallName: tool.toolName,
-					type: EventType.TOOL_CALL_START,
-				});
-			}
-			return state;
-		};
-		for (const draft of run.draftTools ?? []) {
-			emitToolArguments(push, draft.callId, draft, ensureStarted(draft));
-		}
-		for (const tool of run.tools) {
-			const state = ensureStarted(tool);
-			emitToolArguments(push, tool.callId, tool, state);
-			const done = tool.status === "done" || tool.isError === true;
-			if (done && !state.ended) {
-				state.ended = true;
-				push({ toolCallId: tool.callId, type: EventType.TOOL_CALL_END });
-			}
-			const output = tool.output ?? "";
-			if (done && !state.resultEmitted) {
-				state.resultEmitted = true;
-				push({
-					content: output,
-					messageId: active?.messageId ?? "",
-					toolCallId: tool.callId,
-					type: EventType.TOOL_CALL_RESULT,
-				});
-			}
-		}
-	};
-
-	const emitRunDeltas = async (run: LiveRunState) => {
-		if (active === undefined) return;
-		const roundsKey = roundsKeyOf(run);
-		if (active.roundsKey !== "" && active.roundsKey !== roundsKey) {
-			// A round closed: the live partials were reset, so only a snapshot still carries
-			// the finished round's reasoning and tools.
-			await resync(run);
-			return;
-		}
-		active.roundsKey = roundsKey;
-		const phaseKey = phaseKeyOf(run);
-		if (phaseKey !== active.phaseKey) {
-			active.phaseKey = phaseKey;
-			push(phaseSnapshot(run));
-		}
-		const thinking = run.partialThinking ?? "";
-		if (!isPrefix(active.thinking, thinking)) {
-			await resync(run);
-			return;
-		}
-		if (thinking.length > active.thinking.length) {
-			if (!active.thinkingStarted) {
-				active.thinkingStarted = true;
-				push({
-					messageId: `${active.messageId}:thinking`,
-					type: EventType.REASONING_START,
-				});
-				push({
-					messageId: `${active.messageId}:thinking`,
-					role: "reasoning",
-					type: EventType.REASONING_MESSAGE_START,
-				});
-			}
-			push({
-				delta: thinking.slice(active.thinking.length),
-				messageId: `${active.messageId}:thinking`,
-				type: EventType.REASONING_MESSAGE_CONTENT,
-			});
-			active.thinking = thinking;
-		}
-		emitToolEvents(run);
-		const text = liveText(run);
-		if (!isPrefix(active.text, text)) {
-			await resync(run);
-			return;
-		}
-		if (text.length > active.text.length) {
-			push({
-				delta: text.slice(active.text.length),
-				messageId: active.messageId,
-				type: EventType.TEXT_MESSAGE_CONTENT,
-			});
-			active.text = text;
-		}
-	};
-
-	const applyLiveRun = async (run: LiveRunState) => {
-		if (run.settled) {
-			if (active !== undefined && active.messageId === liveRunMessageId(run)) {
-				await emitRunDeltas(run);
-				push(phaseSnapshot(run));
-				finishActive(run, run.failure !== undefined);
-			} else if (run.failure !== undefined && (active !== undefined || control.awaitingTerminal)) {
-				push({ message: run.failure, type: EventType.RUN_ERROR });
-				active = undefined;
-				control.awaitingTerminal = false;
-			}
-			return;
-		}
-		if (active === undefined || active.messageId !== liveRunMessageId(run)) {
-			beginActive(run);
-		}
-		await emitRunDeltas(run);
-	};
-
-	const onLiveRunChange = () => {
-		const run = deps.getLiveRun(sessionId);
-		if (run === lastRun) return;
-		lastRun = run;
-		chain = chain
-			.then(async () => {
-				if (run === undefined) {
-					if (active !== undefined) finishActive(lastRun, false);
-					return;
-				}
-				await applyLiveRun(run);
-			})
-			.catch(() => {
-				// A translation failure must not tear down the shared subscription.
-			});
-	};
 
 	const onTranscript = (event: SessionStreamEvent) => {
 		chain = chain
 			.then(async () => {
 				if (!(await refreshTranscript())) return;
-				const run = deps.getLiveRun(sessionId);
-				const live = run !== undefined && !run.settled ? run : undefined;
-				emitSnapshot(live);
-				if (live !== undefined) {
-					if (active === undefined || active.messageId !== liveRunMessageId(live)) {
-						beginActive(live);
-					} else {
-						rebase(live);
-					}
-					await emitRunDeltas(live);
+				const turn = currentTurn();
+				const active = turn !== undefined && isWorking(turn) ? turn : undefined;
+				snapshot(active);
+				if (active !== undefined) {
+					replay(active, liveShape(active, delivered(active)));
+					return;
+				}
+				if (projection !== undefined) {
+					finish(undefined);
 					return;
 				}
 				// The durable transcript says the run is over. Finish the stream even when this
-				// browser never saw a settled run state, so a steer/IM turn cannot leave the
+				// browser never saw a settled turn, so a steer/IM turn cannot leave the
 				// processor generating forever.
-				if (active !== undefined) {
-					finishActive(undefined, false);
-					return;
-				}
 				if (
 					control.awaitingTerminal &&
 					(event.reason === "run.settled" || event.reason === "after.reply")
@@ -583,11 +646,7 @@ async function* streamSubscription(
 					control.awaitingTerminal = false;
 					const runId = `tsukaima:${sessionId}:send`;
 					push({ runId, threadId: sessionId, type: EventType.RUN_STARTED });
-					push({
-						runId,
-						threadId: sessionId,
-						type: EventType.RUN_FINISHED,
-					});
+					push({ runId, threadId: sessionId, type: EventType.RUN_FINISHED });
 				}
 			})
 			.catch(() => {
@@ -595,7 +654,7 @@ async function* streamSubscription(
 			});
 	};
 
-	const unsubscribeLive = deps.subscribeLiveRuns(onLiveRunChange);
+	const unsubscribeTurns = deps.subscribeHarnessLiveTurns(onTurnChange);
 	const unsubscribeTranscript = deps.subscribeSessionStream(sessionId, onTranscript);
 	const onAbort = () => {
 		closed = true;
@@ -603,14 +662,12 @@ async function* streamSubscription(
 	};
 	abortSignal?.addEventListener("abort", onAbort, { once: true });
 
-	const initialRun = currentRun();
-	lastRun = initialRun;
-	if (initialRun !== undefined && !initialRun.settled) {
+	const initialTurn = currentTurn();
+	lastTurn = initialTurn;
+	if (initialTurn !== undefined && isWorking(initialTurn)) {
 		await refreshTranscript();
-		emitSnapshot(initialRun);
-		beginActive(initialRun);
-		rebase(initialRun);
-		await emitRunDeltas(initialRun);
+		snapshot(initialTurn);
+		replay(initialTurn, liveShape(initialTurn, delivered(initialTurn)));
 	}
 
 	try {
@@ -629,7 +686,7 @@ async function* streamSubscription(
 	} finally {
 		closed = true;
 		abortSignal?.removeEventListener("abort", onAbort);
-		unsubscribeLive();
+		unsubscribeTurns();
 		unsubscribeTranscript();
 	}
 }

@@ -19,7 +19,6 @@ import {
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { orpc } from "@/lib/api";
-import { clearLiveRun } from "@/lib/live-run-store";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { toPolicyPatch } from "../../_modules/policy/policy-patch";
@@ -296,7 +295,6 @@ export function SessionInspectorSidebar({
 			onError: (error) =>
 				toast.error(m.toast_session_delete_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
-				clearLiveRun(sessionId);
 				toast.success(m.toast_session_deleted());
 				await Promise.all([
 					queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),

@@ -159,11 +159,9 @@ export async function createPreImportBackup(options: CreateBackupOptions): Promi
 	const files: BackupFileRecord[] = [];
 	const domain = await copyDatabase(options.databasePath, join(directory, "domain.sqlite"));
 	if (domain !== null) files.push(domain);
-	const durablePath =
-		options.durablePath ??
-		((await pathStat(join(dirname(options.databasePath), "durable.sqlite"))) === null
-			? null
-			: join(dirname(options.databasePath), "durable.sqlite"));
+	const candidateDurablePath =
+		options.durablePath ?? join(dirname(options.databasePath), "durable.sqlite");
+	const durablePath = (await pathStat(candidateDurablePath)) === null ? null : candidateDurablePath;
 	if (durablePath !== null) {
 		const durable = await copyDatabase(durablePath, join(directory, "durable.sqlite"));
 		if (durable !== null) files.push(durable);

@@ -1,3 +1,5 @@
+import type { OutboundEmojiPolicy } from "@tsukaima/contracts";
+import { sanitizeOutboundEmojiText } from "./emoji-guard.ts";
 import { LURK_MARKER } from "./trigger.ts";
 
 /**
@@ -39,6 +41,8 @@ export interface StreamLineFlushOptions {
 	/** Lines already flushed for this run; only later complete lines are returned. */
 	readonly afterLine: number;
 	readonly enabled: boolean;
+	/** Deterministic Unicode emoji guardrail applied to every emitted line. Defaults to `"forbid"`. */
+	readonly emojiPolicy?: OutboundEmojiPolicy;
 	readonly partialText: string;
 	readonly repetitionRewriteEnabled: boolean;
 }
@@ -82,10 +86,14 @@ export function flushStreamLines(options: StreamLineFlushOptions): StreamLineFlu
 	}
 	if (complete <= afterLine) return { afterLine, lines: [] };
 	const rawLines = options.partialText.split("\n");
+	const emojiPolicy: OutboundEmojiPolicy = options.emojiPolicy ?? "forbid";
 	const lines: StreamLine[] = [];
 	for (let index = afterLine; index < complete; index += 1) {
 		if (!fences.safe.has(index)) continue;
-		const text = (rawLines[index] ?? "").replace(/\r$/u, "").trim();
+		const raw = (rawLines[index] ?? "").replace(/\r$/u, "").trim();
+		if (raw.length === 0) continue;
+		const text = sanitizeOutboundEmojiText(raw, { policy: emojiPolicy }).text;
+		// Suppress any line that is only emoji: after stripping under `"forbid"` it is empty.
 		if (text.length > 0) lines.push({ index, text });
 	}
 	return { afterLine: complete, lines };

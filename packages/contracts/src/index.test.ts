@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	HARNESS_NAMES,
 	adminEventSchema,
 	activityAggregationPolicySchema,
 	conversationPolicyFromActivityAggregation,
@@ -8,6 +9,9 @@ import {
 	conversationPolicySchema,
 	defaultActivityAggregationPolicy,
 	defaultConversationPolicy,
+	harnessSessionDescriptorSchema,
+	mcpMediaBridgeResultSchema,
+	outboundEmojiSanitizeResultSchema,
 	runtimeSettingsPatchSchema,
 	runtimeSettingsSchema,
 } from "./index.ts";
@@ -37,6 +41,7 @@ describe("contracts", () => {
 		expect(defaultConversationPolicy.trigger.privateAccess).toBe("open");
 		expect(defaultConversationPolicy.pacing.burstMaxMessages).toBe(20);
 		expect(defaultConversationPolicy.pacing.stripMarkdown).toBe(true);
+		expect(defaultConversationPolicy.pacing.emojiPolicy).toBe("forbid");
 		expect(defaultConversationPolicy.compaction.reserveTokens).toBe(16_384);
 		expect(defaultConversationPolicy.compaction.keepRecentTokens).toBe(20_000);
 		expect(defaultConversationPolicy.compaction.backgroundTokens).toBe(32_768);
@@ -113,5 +118,56 @@ describe("contracts", () => {
 			type: "message.appended",
 		});
 		expect(() => adminEventSchema.parse({ type: "message.appended" })).toThrow();
+	});
+
+	test("validates TanStack AI harness, emoji guardrail, and MCP media bridge contracts", () => {
+		expect(
+			harnessSessionDescriptorSchema.parse({
+				endpoint: "/api/harness/chat",
+				harness: HARNESS_NAMES.chat,
+				surface: "chat",
+				threadId: "conv-1",
+			}),
+		).toEqual({
+			endpoint: "/api/harness/chat",
+			harness: "tsukaima/chat",
+			surface: "chat",
+			threadId: "conv-1",
+		});
+
+		expect(
+			outboundEmojiSanitizeResultSchema.parse({
+				becameEmpty: false,
+				hadEmoji: true,
+				policy: "forbid",
+				removed: ["😄"],
+				removedCount: 1,
+				text: "hello",
+			}),
+		).toMatchObject({ hadEmoji: true, policy: "forbid", removedCount: 1, text: "hello" });
+
+		expect(
+			mcpMediaBridgeResultSchema.parse({
+				ingested: [
+					{
+						height: 512,
+						kind: "image",
+						mediaId: "media-1",
+						mimeType: "image/png",
+						sha256: "abc123",
+						sizeBytes: 1024,
+						source: "inline-image",
+						width: 512,
+					},
+				],
+			}),
+		).toMatchObject({ stagedInputMediaIds: [] });
+
+		expect(conversationPolicyPatchSchema.parse({ pacing: { emojiPolicy: "allow" } })).toEqual({
+			pacing: { emojiPolicy: "allow" },
+		});
+		expect(() =>
+			conversationPolicyPatchSchema.parse({ pacing: { emojiPolicy: "maybe" } }),
+		).toThrow();
 	});
 });

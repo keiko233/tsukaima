@@ -329,7 +329,7 @@ describe("ConversationRouter ingestion boundary", () => {
 				conversationId: first.sessionId,
 				triggerMessageId: null,
 			});
-			await lifecycle.liveRuns.record(first.sessionId, {
+			await lifecycle.conversationRuns.observeRunSnapshot(first.sessionId, {
 				attempt: 1,
 				conversationId: first.sessionId,
 				draftTools: [],
@@ -374,7 +374,7 @@ describe("ConversationRouter ingestion boundary", () => {
 			expect(steerRow?.id).toBe(continuation?.triggerMessageId ?? undefined);
 			expect(steerRow?.seq).toBeGreaterThan(closed?.seq ?? 0);
 			expect(continuation?.seq).toBeGreaterThan(steerRow?.seq ?? 0);
-			expect(await lifecycle.liveRuns.segmentAnchor(first.sessionId)).toMatchObject({
+			expect(lifecycle.conversationRuns.segmentAnchor(first.sessionId)).toMatchObject({
 				runId: run.anchor.runId,
 				segmentId: continuation?.id,
 				segmentIndex: 1,

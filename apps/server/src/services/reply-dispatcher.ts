@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { uniq } from "es-toolkit";
-import { and, asc, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import {
 	messagePartSchema,
 	consumeProactiveMarkers,
 	type ConversationPolicy,
 	defaultConversationPolicy,
 	type MessagePart,
-	type RunRound,
 } from "@tsukaima/contracts";
 import {
 	type ConversationAnswer,
@@ -16,6 +15,8 @@ import {
 	type FastLaneReply,
 	extractLurkMarker,
 	prepareOutboundParts,
+	resolveOutboundEmojiPolicy,
+	sanitizeOutboundEmojiText,
 	sanitizeOutboundMetaLeaks,
 	shapedReplyDelayMs,
 	withConversationLock,
@@ -36,11 +37,6 @@ import type { ConversationRunService } from "./conversation-runs.ts";
 import type { HookBus } from "./hook-bus.ts";
 import type { FollowUpIntentStore } from "./follow-up-intents.ts";
 import type { ReplyExpectation, ReplyExpectationStore } from "./reply-expectations.ts";
-import {
-	reconcileRoundsWithEntries,
-	roundsNeedReconciliation,
-	type StepEntry,
-} from "./run-steps.ts";
 import { TurnEmissionTracker, type TurnEmissionSnapshot } from "./turn-emission.ts";
 
 type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
@@ -354,13 +350,6 @@ export interface ReplyDispatcherOptions {
 	readonly pacing?: ConversationPacingTracker;
 	readonly policy?: ConversationPolicyService;
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
-	/**
-	 * Durable provider entries of a conversation through the answer entry. Settlement uses them
-	 * to fill real tool output/errors into a segment the live poll may have observed partially.
-	 */
-	readonly readEntries?:
-		| ((durableConversationId: string, throughEntryId: string) => Promise<readonly StepEntry[]>)
-		| undefined;
 	/** Test seams for deterministic pacing. */
 	readonly random?: () => number;
 	readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -430,7 +419,6 @@ export class ReplyDispatcher {
 	readonly #policy: ConversationPolicyService | undefined;
 	readonly #pacing: ConversationPacingTracker | undefined;
 	readonly #runs: ReplyDispatcherOptions["runs"];
-	readonly #readEntries: ReplyDispatcherOptions["readEntries"];
 	readonly #random: () => number;
 	readonly #sleep: (ms: number, signal: AbortSignal) => Promise<void>;
 	readonly #lock: ConversationExecutionLock | undefined;
@@ -451,6 +439,8 @@ export class ReplyDispatcher {
 	 * and the outbound unique key bounds any post-restart duplicate to one message.
 	 */
 	readonly #emissions = new TurnEmissionTracker();
+	/** `conversationId\0entryId` keys of answers whose delivery is running in this process. */
+	readonly #answersInFlight = new Set<string>();
 	readonly #lastNarrationAtMs = new Map<string, number>();
 	#legacyIntentReported = false;
 	#reconcileTimer: ReturnType<typeof setInterval> | undefined;
@@ -473,7 +463,6 @@ export class ReplyDispatcher {
 		this.#policy = options.policy;
 		this.#pacing = options.pacing;
 		this.#runs = options.runs;
-		this.#readEntries = options.readEntries;
 		this.#random = options.random ?? Math.random;
 		this.#lock = options.lock;
 		this.#sleep =
@@ -733,6 +722,7 @@ export class ReplyDispatcher {
 		}
 		let narrationText = this.#sanitizeOutboundText(
 			narration.text,
+			session.chatKind,
 			policy,
 			narration.conversationId,
 			narration.narrationId,
@@ -767,6 +757,7 @@ export class ReplyDispatcher {
 		});
 		const sanitizedParts = this.#sanitizeOutboundParts(
 			transformed.parts,
+			session.chatKind,
 			policy,
 			narration.conversationId,
 			narration.narrationId,
@@ -893,44 +884,108 @@ export class ReplyDispatcher {
 		return this.#emissions.capture(durableConversationId);
 	}
 
+	/**
+	 * Text this session already delivered to the chat, read from the durable outbound rows.
+	 * Scope is either one run (a live turn) or everything since an instant (a recovered turn,
+	 * which may have no live run after a restart). Failed sends are not "shown".
+	 */
+	async #durableTurnShown(
+		database: TsukaimaDatabase,
+		sessionId: string,
+		scope: { readonly runId?: string; readonly sinceMs?: number },
+	): Promise<{ readonly texts: string[]; readonly substantive: boolean }> {
+		if (scope.runId === undefined && scope.sinceMs === undefined) {
+			return { substantive: false, texts: [] };
+		}
+		const rows = await database
+			.select({ contentText: messages.contentText })
+			.from(messages)
+			.where(
+				and(
+					eq(messages.conversationId, sessionId),
+					eq(messages.direction, "outbound"),
+					inArray(messages.deliveryStatus, ["sent", "pending", "uncertain"]),
+					scope.runId === undefined
+						? gte(messages.occurredAt, new Date(scope.sinceMs ?? 0).toISOString())
+						: eq(messages.runId, scope.runId),
+				),
+			)
+			.orderBy(asc(messages.occurredAt));
+		const texts: string[] = [];
+		let substantive = false;
+		for (const row of rows) {
+			const text = row.contentText?.trim() ?? "";
+			// A row without text is a sticker, media, or file: it is shown content, not a repeat.
+			if (text.length === 0) {
+				substantive = true;
+				continue;
+			}
+			texts.push(text);
+			if (text.replace(NARRATION_IGNORABLE, "").length > 0) substantive = true;
+		}
+		return { substantive, texts };
+	}
+
 	#sanitizeOutboundText(
 		text: string,
+		chatKind: string,
 		policy: ConversationPolicy,
 		conversationId: string,
 		entryId: string,
 	): string {
-		if (!policy.humanization.metaLeakSanitizeEnabled) return text;
-		const result = sanitizeOutboundMetaLeaks(text);
-		if (result.modified) {
-			this.#logger.warn("outbound meta-leak sanitized", {
+		let value = text;
+		if (policy.humanization.metaLeakSanitizeEnabled) {
+			const result = sanitizeOutboundMetaLeaks(value);
+			if (result.modified) {
+				this.#logger.warn("outbound meta-leak sanitized", {
+					conversationId,
+					entryId,
+					stripped: result.stripped,
+				});
+			}
+			value = result.text;
+		}
+		const emojiPolicy = resolveOutboundEmojiPolicy(chatKind, policy.pacing.emojiPolicy);
+		const emoji = sanitizeOutboundEmojiText(value, { policy: emojiPolicy });
+		if (emoji.hadEmoji) {
+			this.#logger.debug("outbound unicode emoji stripped", {
+				becameEmpty: emoji.becameEmpty,
 				conversationId,
 				entryId,
-				stripped: result.stripped,
+				removedCount: emoji.removedCount,
 			});
 		}
-		return result.text;
+		return emoji.text;
 	}
 
 	#sanitizeOutboundParts(
 		parts: readonly MessagePart[],
+		chatKind: string,
 		policy: ConversationPolicy,
 		conversationId: string,
 		entryId: string,
 	): readonly MessagePart[] {
-		if (!policy.humanization.metaLeakSanitizeEnabled) return parts;
+		const emojiPolicy = resolveOutboundEmojiPolicy(chatKind, policy.pacing.emojiPolicy);
 		const stripped = new Set<string>();
+		let removedEmoji = 0;
 		const next: MessagePart[] = [];
 		for (const part of parts) {
 			if (part.type !== "text") {
 				next.push(part);
 				continue;
 			}
-			const result = sanitizeOutboundMetaLeaks(part.text);
-			if (result.modified) {
-				for (const name of result.stripped) stripped.add(name);
+			let value = part.text;
+			if (policy.humanization.metaLeakSanitizeEnabled) {
+				const result = sanitizeOutboundMetaLeaks(value);
+				if (result.modified) {
+					for (const name of result.stripped) stripped.add(name);
+				}
+				value = result.text;
 			}
-			if (result.text.length > 0) {
-				next.push({ text: result.text, type: "text" });
+			const emoji = sanitizeOutboundEmojiText(value, { policy: emojiPolicy });
+			removedEmoji += emoji.removedCount;
+			if (emoji.text.length > 0) {
+				next.push({ text: emoji.text, type: "text" });
 			}
 		}
 		if (stripped.size > 0) {
@@ -938,6 +993,13 @@ export class ReplyDispatcher {
 				conversationId,
 				entryId,
 				stripped: [...stripped],
+			});
+		}
+		if (removedEmoji > 0) {
+			this.#logger.debug("outbound unicode emoji stripped from parts", {
+				conversationId,
+				entryId,
+				removedCount: removedEmoji,
 			});
 		}
 		return next;
@@ -978,6 +1040,7 @@ export class ReplyDispatcher {
 		} catch {}
 		const sanitized = this.#sanitizeOutboundText(
 			reply.text,
+			session.chatKind,
 			policy,
 			reply.conversationId,
 			reply.interjectId,
@@ -1191,6 +1254,40 @@ export class ReplyDispatcher {
 	}
 
 	async handleAnswer(answer: ConversationAnswer): Promise<ReplyDeliveryOutcome | undefined> {
+		return this.handleAnswerOnce(answer);
+	}
+
+	/**
+	 * Run one answer through delivery at most once per process at a time. The live turn and the
+	 * recovery sweep can both reach the same committed answer; the second caller must not start a
+	 * parallel delivery, because the in-memory turn state it would consult is still being built.
+	 * The owner of the in-flight entry settles the expectation, so a rejected caller just retries
+	 * later.
+	 */
+	async handleAnswerOnce(
+		answer: ConversationAnswer,
+		turnSinceMs?: number,
+	): Promise<ReplyDeliveryOutcome | undefined> {
+		const key = `${answer.conversationId}\u0000${answer.entryId}`;
+		if (this.#answersInFlight.has(key)) {
+			this.#logger.debug("assistant answer already in flight", {
+				conversationId: answer.conversationId,
+				entryId: answer.entryId,
+			});
+			return { deliveryStatus: "skipped", reason: "in_flight" };
+		}
+		this.#answersInFlight.add(key);
+		try {
+			return await this.#deliverAnswer(answer, turnSinceMs);
+		} finally {
+			this.#answersInFlight.delete(key);
+		}
+	}
+
+	async #deliverAnswer(
+		answer: ConversationAnswer,
+		turnSinceMs: number | undefined,
+	): Promise<ReplyDeliveryOutcome | undefined> {
 		// Capture and consume this turn's presentation state synchronously, before the first
 		// await. A newer turn may be admitted and start narrating while this call is reading the
 		// database; clearing the live maps after that await would wipe the newer turn's state.
@@ -1198,8 +1295,8 @@ export class ReplyDispatcher {
 		// the state an active live turn is still recording.
 		const recovered = answer.recovered === true;
 		const emissions = this.#shownText(answer.conversationId);
-		const shownThisTurn = recovered ? undefined : emissions.narrated;
-		const turnToolSends = recovered ? undefined : emissions.sentTexts;
+		let shownThisTurn = recovered ? undefined : emissions.narrated;
+		let turnToolSends = recovered ? undefined : emissions.sentTexts;
 		if (!recovered) {
 			this.#endTurn(answer.conversationId);
 			this.#lastNarrationAtMs.delete(answer.conversationId);
@@ -1233,6 +1330,16 @@ export class ReplyDispatcher {
 			createIfMissing: true,
 		});
 		const seq = (await runs?.allocateSeq(session.sessionId)) ?? 0;
+		// Memory only knows what this process sent. The durable outbound rows also cover a turn
+		// whose narration or tool sends happened before a restart, or whose answer is recovered.
+		const durableShown = await this.#durableTurnShown(database, session.sessionId, {
+			...(recovered || anchor === undefined ? {} : { runId: anchor.runId }),
+			...(recovered && turnSinceMs !== undefined ? { sinceMs: turnSinceMs } : {}),
+		});
+		if (durableShown.texts.length > 0) {
+			shownThisTurn = [...(shownThisTurn ?? []), ...durableShown.texts];
+			turnToolSends = [...(turnToolSends ?? []), ...durableShown.texts];
+		}
 		this.#logger.debug("handling assistant answer", {
 			activityId: answer.activityId,
 			chatKind: session.chatKind,
@@ -1273,7 +1380,13 @@ export class ReplyDispatcher {
 		// `shownThisTurn` and `turnToolSends` were snapshotted at entry; the final answer may still
 		// repeat a narration or a tool-delivered text from this same turn.
 		const lurk = extractLurkMarker(
-			this.#sanitizeOutboundText(answer.text, policy, answer.conversationId, answer.entryId),
+			this.#sanitizeOutboundText(
+				answer.text,
+				session.chatKind,
+				policy,
+				answer.conversationId,
+				answer.entryId,
+			),
 		);
 		if (lurk.lurk) {
 			const now = new Date(this.#now()).toISOString();
@@ -1313,7 +1426,7 @@ export class ReplyDispatcher {
 			// never replays it.
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "suppressed", "lurk");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
 			return { deliveryStatus: "suppressed", reason: "lurk", text: lurk.text };
 		}
 
@@ -1325,14 +1438,15 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "suppressed", "already_shown");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
 			return { deliveryStatus: "suppressed", reason: "already_shown", text: stripped.text };
 		}
 		const answerText = stripped.text;
 		// The turn already showed substantive outbound content (a narration, a streamed line, or a
 		// sticker/media/file) and the final answer adds nothing. That is a satisfied turn, not a
 		// missing reply: settle the expectation instead of waiting for a follow-up send.
-		const midTurnSubstantive = recovered !== true && emissions.substantiveOutbound;
+		const midTurnSubstantive =
+			(recovered !== true && emissions.substantiveOutbound) || durableShown.substantive;
 		if (midTurnSubstantive && answerText.replace(NARRATION_IGNORABLE, "").length === 0) {
 			this.#logger.debug("assistant answer empty after mid-turn outbound content", {
 				conversationId: answer.conversationId,
@@ -1340,7 +1454,7 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "suppressed", "already_shown");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
 			return { deliveryStatus: "suppressed", reason: "already_shown", text: answerText };
 		}
 		if (answer.truncated === true) {
@@ -1390,7 +1504,7 @@ export class ReplyDispatcher {
 					"suppressed",
 					"already_sent_via_tool",
 				);
-				await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
+				await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
 				return {
 					deliveryStatus: "suppressed",
 					reason: "already_sent_via_tool",
@@ -1400,6 +1514,7 @@ export class ReplyDispatcher {
 		}
 		const sanitizedParts = this.#sanitizeOutboundParts(
 			effectiveTransformedParts,
+			session.chatKind,
 			policy,
 			answer.conversationId,
 			answer.entryId,
@@ -1412,7 +1527,7 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "settled", "empty_output");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
 			return { deliveryStatus: "skipped", reason: "empty_output" };
 		}
 		const text = prepared.text;
@@ -1474,7 +1589,7 @@ export class ReplyDispatcher {
 			});
 			await this.#settleIntent(database, session.sessionId, answer.entryId);
 			await this.#settleExpectation(answer, session.sessionId, "settled", "duplicate");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor, answer);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
 			return { deliveryStatus: "skipped", reason: "duplicate" };
 		}
 		await database
@@ -1525,7 +1640,7 @@ export class ReplyDispatcher {
 		// for a failed send: the row's `deliveryStatus` carries the truth.
 		await this.#settleIntent(database, session.sessionId, answer.entryId);
 		await this.#settleExpectation(answer, session.sessionId, "settled", deliveryStatus);
-		await this.#settleRun(session.sessionId, "completed", id, anchor, answer);
+		await this.#settleRun(session.sessionId, "completed", id, anchor);
 		this.#pacing?.recordReply(answer.conversationId);
 		this.#hooks.emitDetached("after.reply", {
 			channelId,
@@ -1543,18 +1658,14 @@ export class ReplyDispatcher {
 		status: "completed" | "suppressed",
 		finalMessageId?: string,
 		anchor?: { readonly runId: string; readonly segmentId: string },
-		reconcile?: { readonly conversationId: string; readonly entryId: string },
 	): Promise<void> {
 		const runs = this.#runs?.();
 		if (runs === undefined) return;
 		try {
-			const rounds =
-				reconcile === undefined ? undefined : await this.#reconciledRounds(runs, anchor, reconcile);
 			await runs.settleRun({
 				conversationId: sessionId,
 				...(anchor === undefined ? {} : { runId: anchor.runId, segmentId: anchor.segmentId }),
 				...(finalMessageId === undefined ? {} : { finalMessageId }),
-				...(rounds === undefined ? {} : { rounds }),
 				status,
 			});
 		} catch (error) {
@@ -1564,36 +1675,6 @@ export class ReplyDispatcher {
 				status,
 			});
 		}
-	}
-
-	/**
-	 * Merge the durable tool results of the answer's turn into the segment the live view froze.
-	 * A fast tool call may have finished between polls, leaving its live slot pending or empty;
-	 * the durable `pi.tool-result` entry is the authoritative output. Settlement is the last
-	 * chance to persist it, so this runs before `settleRun` writes the segment.
-	 */
-	async #reconciledRounds(
-		runs: ConversationRunService,
-		anchor: { readonly runId: string; readonly segmentId: string } | undefined,
-		input: { readonly conversationId: string; readonly entryId: string },
-	): Promise<readonly RunRound[] | undefined> {
-		const readEntries = this.#readEntries;
-		if (readEntries === undefined || anchor === undefined) return undefined;
-		let existing: readonly RunRound[] = [];
-		try {
-			existing = (await runs.getSegmentById(anchor.segmentId))?.rounds ?? [];
-		} catch {
-			return undefined;
-		}
-		let entries: readonly StepEntry[];
-		try {
-			entries = await readEntries(input.conversationId, input.entryId);
-		} catch {
-			return undefined;
-		}
-		if (!roundsNeedReconciliation(existing) && existing.length > 0) return undefined;
-		const rounds = reconcileRoundsWithEntries(existing, entries, input.entryId);
-		return rounds.length === 0 ? undefined : rounds;
 	}
 
 	/**
@@ -2011,6 +2092,11 @@ export class ReplyDispatcher {
 			});
 			return "skipped";
 		}
+		// The live turn that owns this answer settles the expectation itself. Leave it pending
+		// instead of racing the live delivery; a later sweep sees it settled and stops.
+		if (this.#answersInFlight.has(`${durableConversationId}\u0000${resolution.entryId}`)) {
+			return "skipped";
+		}
 		await this.#expectations.recordAnswer({
 			conversationId: sessionId,
 			durableEntryId: resolution.entryId,
@@ -2134,14 +2220,17 @@ export class ReplyDispatcher {
 			});
 			return "skipped";
 		}
-		const outcome = await this.handleAnswer({
-			conversationId: durableConversationId,
-			entryId: resolution.entryId,
-			recovered: true,
-			submissionRequestId: expectation.submissionRequestId,
-			text,
-			...(resolution.truncated === true ? { truncated: true } : {}),
-		});
+		const outcome = await this.handleAnswerOnce(
+			{
+				conversationId: durableConversationId,
+				entryId: resolution.entryId,
+				recovered: true,
+				submissionRequestId: expectation.submissionRequestId,
+				text,
+				...(resolution.truncated === true ? { truncated: true } : {}),
+			},
+			expectation.createdAtMs,
+		);
 		if (outcome?.deliveryStatus === "sent") {
 			await this.#expectations.settle({
 				conversationId: sessionId,

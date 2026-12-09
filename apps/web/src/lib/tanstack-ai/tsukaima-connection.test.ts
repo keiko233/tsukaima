@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { StreamChunk } from "@tanstack/ai/client";
 import { ChatClient } from "@tanstack/ai-client";
-import type { LiveRunState, MessagePage, MessageSummary } from "@tsukaima/contracts";
+import type { MessagePage, MessageSummary } from "@tsukaima/contracts";
+import type { HarnessLiveTurn } from "../use-harness-session";
 import {
 	createTsukaimaConnection,
 	type TsukaimaConnectionDeps,
@@ -46,15 +47,16 @@ function page(overrides: Partial<MessagePage> = {}): MessagePage {
 	};
 }
 
-function live(overrides: Partial<LiveRunState> = {}): LiveRunState {
+function turn(overrides: Partial<HarnessLiveTurn> = {}): HarnessLiveTurn {
 	return {
-		failure: undefined,
-		partialText: undefined,
-		sessionId: "session-1",
-		settled: false,
+		activities: [],
+		connection: "open",
+		parts: [],
+		queuedTurns: 0,
 		startedAtMs: Date.parse("2026-01-01T00:00:00.000Z"),
-		tools: [],
-		turns: 0,
+		status: "running",
+		threadId: "thread-1",
+		waitingInputs: [],
 		...overrides,
 	};
 }
@@ -64,10 +66,10 @@ interface Harness {
 	readonly sent: TsukaimaSendInput[];
 	readonly aborted: string[];
 	readonly fetched: Array<{ sessionId: string; cursor?: string; limit?: number }>;
-	readonly runs: Map<string, LiveRunState>;
+	readonly turns: Map<string, HarnessLiveTurn>;
 	/** Resolves once the subscription has registered its transcript listener. */
 	readonly subscribed: Promise<void>;
-	emitRun: (sessionId: string, run: LiveRunState | undefined) => void;
+	emitTurn: (sessionId: string, next: HarnessLiveTurn | undefined) => void;
 	emitTranscript: (sessionId: string, reason: SessionStreamEvent["reason"]) => void;
 	setPage: (next: MessagePage) => void;
 }
@@ -76,8 +78,8 @@ function harness(overrides: Partial<TsukaimaConnectionDeps> = {}): Harness {
 	const sent: TsukaimaSendInput[] = [];
 	const aborted: string[] = [];
 	const fetched: Array<{ sessionId: string; cursor?: string; limit?: number }> = [];
-	const runs = new Map<string, LiveRunState>();
-	const runListeners = new Set<() => void>();
+	const turns = new Map<string, HarnessLiveTurn>();
+	const turnListeners = new Set<() => void>();
 	const streamListeners = new Map<string, Set<(event: SessionStreamEvent) => void>>();
 	let markSubscribed: (() => void) | undefined;
 	const subscribed = new Promise<void>((resolve) => {
@@ -93,14 +95,14 @@ function harness(overrides: Partial<TsukaimaConnectionDeps> = {}): Harness {
 			fetched.push(input);
 			return current;
 		},
-		getLiveRun: (sessionId) => runs.get(sessionId),
+		getHarnessLiveTurn: (sessionId) => turns.get(sessionId),
 		sendMessage: async (input) => {
 			sent.push(input);
 			return message("sent-1", 9, { senderKind: "system", direction: "outbound" });
 		},
-		subscribeLiveRuns: (listener) => {
-			runListeners.add(listener);
-			return () => runListeners.delete(listener);
+		subscribeHarnessLiveTurns: (listener) => {
+			turnListeners.add(listener);
+			return () => turnListeners.delete(listener);
 		},
 		subscribeSessionStream: (sessionId, listener) => {
 			let listeners = streamListeners.get(sessionId);
@@ -117,23 +119,23 @@ function harness(overrides: Partial<TsukaimaConnectionDeps> = {}): Harness {
 	return {
 		aborted,
 		connection: createTsukaimaConnection("session-1", deps),
-		emitRun: (sessionId, run) => {
-			if (run === undefined) runs.delete(sessionId);
-			else runs.set(sessionId, run);
-			for (const listener of runListeners) listener();
-		},
 		emitTranscript: (sessionId, reason) => {
 			for (const listener of streamListeners.get(sessionId) ?? []) {
 				listener({ reason, type: "transcript" });
 			}
 		},
+		emitTurn: (sessionId, next) => {
+			if (next === undefined) turns.delete(sessionId);
+			else turns.set(sessionId, next);
+			for (const listener of turnListeners) listener();
+		},
 		fetched,
-		runs,
 		sent,
 		setPage: (next) => {
 			current = next;
 		},
 		subscribed,
+		turns,
 	};
 }
 
@@ -186,22 +188,34 @@ describe("hydrate", () => {
 		expect(result?.page).toEqual({ cursor: "cursor-older", truncated: true });
 	});
 
-	test("reports an active run cursor and overlays its live partial", async () => {
+	test("reports an active turn cursor and overlays its live partial", async () => {
 		const testHarness = harness();
-		testHarness.runs.set(
+		testHarness.turns.set(
 			"session-1",
-			live({ partialText: "streaming", runId: "run-1", segmentId: "seg-1", seq: 1 }),
+			turn({ parts: [{ text: "streaming", type: "text" }], threadId: "thread-1" }),
 		);
 		const result = await testHarness.connection.hydrate?.("session-1");
-		expect(result?.activeRun).toEqual({ runId: "seg-1" });
-		expect(result?.messages.at(-1)?.id).toBe("live:seg-1");
+		expect(result?.activeRun).toEqual({
+			runId: `harness:thread-1:${Date.parse("2026-01-01T00:00:00.000Z")}`,
+		});
+		expect(result?.messages.at(-1)?.id).toBe("live:thread-1");
 	});
 
-	test("omits a settled run from the active cursor", async () => {
+	test("omits an idle or errored turn from the active cursor", async () => {
 		const testHarness = harness();
-		testHarness.runs.set("session-1", live({ runId: "run-1", settled: true }));
-		const result = await testHarness.connection.hydrate?.("session-1");
-		expect(result?.activeRun).toBeNull();
+		testHarness.turns.set("session-1", turn({ status: "idle" }));
+		const idle = await testHarness.connection.hydrate?.("session-1");
+		expect(idle?.activeRun).toBeNull();
+		testHarness.turns.set("session-1", turn({ error: "boom" }));
+		const failed = await testHarness.connection.hydrate?.("session-1");
+		expect(failed?.activeRun).toBeNull();
+	});
+
+	test("does not overlay the live turn on an older page", async () => {
+		const testHarness = harness();
+		testHarness.turns.set("session-1", turn({ parts: [{ text: "streaming", type: "text" }] }));
+		const result = await testHarness.connection.hydrate?.("session-1", { before: "cursor" });
+		expect(result?.messages.map((item) => item.id)).toEqual(["m1"]);
 	});
 });
 
@@ -280,7 +294,7 @@ describe("cancelRun", () => {
 describe("subscribe", () => {
 	// `useChat` awaits a terminal chunk after `send` resolves. If the adapter only emits snapshots,
 	// `sendMessage` hangs forever; this exercises the real client rather than the chunk list.
-	test("unblocks ChatClient.sendMessage when a live run settles", async () => {
+	test("unblocks ChatClient.sendMessage when the turn settles", async () => {
 		const testHarness = harness();
 		const client = new ChatClient({
 			connection: testHarness.connection,
@@ -289,22 +303,16 @@ describe("subscribe", () => {
 		});
 		const pending = client.sendMessage("hello");
 		await testHarness.subscribed;
-		testHarness.emitRun(
-			"session-1",
-			live({ partialText: "hi", runId: "run-1", segmentId: "seg-1" }),
-		);
+		testHarness.emitTurn("session-1", turn({ parts: [{ text: "hi", type: "text" }] }));
 		await Bun.sleep(20);
-		testHarness.emitRun(
-			"session-1",
-			live({ partialText: "hi", runId: "run-1", segmentId: "seg-1", settled: true }),
-		);
+		testHarness.setPage(page({ messages: [message("m1", 1), message("a1", 2)] }));
+		testHarness.emitTurn("session-1", turn({ status: "idle", parts: [] }));
+		testHarness.emitTranscript("session-1", "run.settled");
 		const outcome = await Promise.race([
 			pending.then(() => "settled"),
 			Bun.sleep(1_500).then(() => "timeout"),
 		]);
 		expect(outcome).toBe("settled");
-		const assistant = client.getMessages().find((item) => item.id === "live:seg-1");
-		expect(assistant?.parts.at(-1)).toEqual({ content: "hi", type: "text" });
 		client.dispose();
 	});
 
@@ -319,64 +327,53 @@ describe("subscribe", () => {
 		});
 		const pending = client.sendMessage("hello");
 		await testHarness.subscribed;
-		testHarness.emitRun(
-			"session-1",
-			live({ partialText: "hel", runId: "run-1", segmentId: "seg-1" }),
-		);
+		testHarness.emitTurn("session-1", turn({ parts: [{ text: "hel", type: "text" }] }));
 		await Bun.sleep(20);
 		testHarness.setPage(page({ messages: [message("m1", 1)] }));
 		testHarness.emitTranscript("session-1", "message.received");
 		await Bun.sleep(20);
-		testHarness.emitRun(
-			"session-1",
-			live({ partialText: "hello", runId: "run-1", segmentId: "seg-1", settled: true }),
-		);
+		testHarness.emitTurn("session-1", turn({ parts: [{ text: "hello", type: "text" }] }));
+		await Bun.sleep(20);
+		const live = client.getMessages().find((item) => item.id === "live:thread-1");
+		const text = (live?.parts ?? [])
+			.filter((part) => part.type === "text")
+			.map((part) => (part.type === "text" ? part.content : ""));
+		expect(text).toEqual(["hello"]);
+		testHarness.setPage(page({ messages: [message("m1", 1), message("a1", 2)] }));
+		testHarness.emitTurn("session-1", turn({ status: "idle", parts: [] }));
+		testHarness.emitTranscript("session-1", "run.settled");
 		const outcome = await Promise.race([
 			pending.then(() => "settled"),
 			Bun.sleep(1_500).then(() => "timeout"),
 		]);
 		expect(outcome).toBe("settled");
-		const assistant = client.getMessages().find((item) => item.id === "live:seg-1");
-		const text = (assistant?.parts ?? [])
-			.filter((part) => part.type === "text")
-			.map((part) => (part.type === "text" ? part.content : ""));
-		expect(text).toEqual(["hello"]);
 		client.dispose();
 	});
 
-	test("translates a live run into reasoning, tool, and text chunks, then finishes it", async () => {
+	test("translates a live turn into reasoning, tool, and text chunks, then finishes it", async () => {
 		const testHarness = harness();
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
-		testHarness.emitRun(
-			"session-1",
-			live({
-				partialThinking: "pondering",
-				phase: "thinking",
-				runId: "run-1",
-				segmentId: "seg-1",
-			}),
-		);
+		testHarness.emitTurn("session-1", turn({ parts: [{ text: "pondering", type: "reasoning" }] }));
 		const first = await untilType(iterator, "REASONING_MESSAGE_CONTENT");
 		expect(first.map((chunk) => String(chunk.type))).toContain("RUN_STARTED");
 		expect(first.at(-1)).toMatchObject({ delta: "pondering", type: "REASONING_MESSAGE_CONTENT" });
 
-		testHarness.emitRun(
+		testHarness.emitTurn(
 			"session-1",
-			live({
-				partialText: "hello",
-				partialThinking: "pondering",
-				phase: "writing",
-				runId: "run-1",
-				segmentId: "seg-1",
-				tools: [
+			turn({
+				parts: [
+					{ text: "pondering", type: "reasoning" },
 					{
-						argumentsText: '{"q":"x"}',
-						callId: "call-1",
-						output: "found",
+						args: { q: "x" },
+						argsText: '{"q":"x"}',
+						id: "call-1",
+						name: "search",
+						result: "found",
 						status: "done",
-						toolName: "search",
+						type: "tool-call",
 					},
+					{ text: "hello", type: "text" },
 				],
 			}),
 		);
@@ -393,42 +390,29 @@ describe("subscribe", () => {
 		);
 		expect(rest.find((chunk) => chunk.type === "TEXT_MESSAGE_CONTENT")).toMatchObject({
 			delta: "hello",
-			messageId: "live:seg-1",
+			messageId: "live:thread-1",
 		});
 
-		testHarness.emitRun(
-			"session-1",
-			live({
-				partialText: "hello",
-				partialThinking: "pondering",
-				runId: "run-1",
-				segmentId: "seg-1",
-				settled: true,
-			}),
-		);
+		testHarness.emitTurn("session-1", turn({ status: "idle", parts: [] }));
+		testHarness.emitTranscript("session-1", "run.settled");
 		const terminal = await untilType(iterator, "RUN_FINISHED");
-		expect(terminal.at(-1)).toMatchObject({ runId: "seg-1", type: "RUN_FINISHED" });
+		expect(terminal.at(-1)).toMatchObject({
+			runId: `harness:thread-1:${Date.parse("2026-01-01T00:00:00.000Z")}`,
+			type: "RUN_FINISHED",
+		});
 		controller.abort();
 		await iterator.return?.();
 	});
 
-	test("emits RUN_ERROR for a failed run", async () => {
+	test("emits RUN_ERROR for a failed turn", async () => {
 		const testHarness = harness();
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
-		testHarness.emitRun(
-			"session-1",
-			live({ failure: "model exploded", runId: "run-1", segmentId: "seg-1" }),
-		);
+		testHarness.emitTurn("session-1", turn({ parts: [{ text: "half", type: "text" }] }));
 		await untilType(iterator, "TEXT_MESSAGE_START");
-		testHarness.emitRun(
+		testHarness.emitTurn(
 			"session-1",
-			live({
-				failure: "model exploded",
-				runId: "run-1",
-				segmentId: "seg-1",
-				settled: true,
-			}),
+			turn({ error: "model exploded", parts: [{ text: "half", type: "text" }] }),
 		);
 		const chunks = await untilType(iterator, "RUN_ERROR");
 		expect(chunks.at(-1)).toMatchObject({ message: "model exploded", type: "RUN_ERROR" });
@@ -456,21 +440,21 @@ describe("subscribe", () => {
 	test("keeps the live assistant row in an external transcript snapshot", async () => {
 		const testHarness = harness();
 		testHarness.setPage(page({ messages: [message("m1", 1)] }));
-		testHarness.runs.set(
-			"session-1",
-			live({ partialText: "typing", runId: "run-1", segmentId: "seg-1", seq: 2 }),
-		);
+		testHarness.turns.set("session-1", turn({ parts: [{ text: "typing", type: "text" }] }));
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
 		testHarness.emitTranscript("session-1", "message.received");
 		const chunks = await untilType(iterator, "MESSAGES_SNAPSHOT");
 		const snapshot = chunks.at(-1) as Extract<StreamChunk, { type: "MESSAGES_SNAPSHOT" }>;
-		expect(snapshot.messages.map((item: { id: string }) => item.id)).toEqual(["m1", "live:seg-1"]);
+		expect(snapshot.messages.map((item: { id: string }) => item.id)).toEqual([
+			"m1",
+			"live:thread-1",
+		]);
 		controller.abort();
 		await iterator.return?.();
 	});
 
-	test("resolves a send with no observed live run on a settled transcript event", async () => {
+	test("resolves a send with no observed live turn on a settled transcript event", async () => {
 		const testHarness = harness();
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();

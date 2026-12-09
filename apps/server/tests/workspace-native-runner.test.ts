@@ -4,24 +4,94 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { DomainCodingStore } from "@tsukaima/coding";
+import { toolDefinition } from "@tanstack/ai";
+import { fakeText, type FakeResponseStep } from "@tanstack/ai/testing";
+import { memoryLogState, memoryLogStore, memoryPersistence } from "@tanstack/ai-persistence";
+import type { HarnessPersistence } from "@tanstack/ai-harness";
+import { z } from "zod";
 import {
+	createHostSandbox,
+	DomainCodingStore,
+	runManagedProcess,
+	SCRUBBED_COMMAND_ENV,
+	type SandboxExecutor,
+} from "@tsukaima/coding";
+import {
+	createAdapterBackedModelPort,
 	createFakeModel,
-	createOpenAICompatibleModelPort,
+	createOpenAICompatibleAdapter,
 	createSlowStreamingModel,
+	SurfaceIsolationError,
+	type LiveRunSnapshot,
 } from "@tsukaima/core";
+
+function createScriptedOpenAIPort(
+	config: {
+		readonly apiKey: string;
+		readonly baseUrl: string;
+		readonly fetch: typeof globalThis.fetch;
+		readonly providerId?: string;
+	},
+	models: readonly {
+		readonly capabilities?: readonly string[];
+		readonly maxOutputTokens?: number;
+		readonly modelId: string;
+	}[],
+) {
+	const fallbackModel = models[0];
+	const providerId = config.providerId ?? "openai-compatible";
+	return createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => {
+				const selected = models.find((item) => item.modelId === input.modelId) ?? fallbackModel;
+				return {
+					adapter: createOpenAICompatibleAdapter(input.modelId, {
+						apiKey: config.apiKey,
+						baseURL: config.baseUrl,
+						fetch: config.fetch,
+					}),
+					...(selected?.maxOutputTokens === undefined
+						? {}
+						: { maxOutputTokens: selected.maxOutputTokens }),
+					modelId: input.modelId,
+					providerId: input.providerId,
+					supportsReasoning: false,
+				};
+			},
+		},
+		api: "openai-compatible",
+		baseUrl: config.baseUrl,
+		models: models.map((item) => ({
+			...(item.capabilities === undefined ? {} : { capabilities: item.capabilities }),
+			id: item.modelId,
+			...(item.maxOutputTokens === undefined ? {} : { maxOutputTokens: item.maxOutputTokens }),
+		})),
+		providerId,
+	});
+}
 import {
+	chatObjects,
 	codingTasks,
 	conversations,
 	messages,
+	migrateDomainDatabase,
+	openDomainDatabase,
 	workspaceSessions,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
+import { createLogger } from "../src/logging.ts";
 import { loadConfig } from "../src/config.ts";
 import { TsukaimaLifecycle } from "../src/lifecycle.ts";
 import { writeRuntimeSettings } from "../src/runtime-settings.ts";
 import { abortSessionRun, createLocalChat, getSessionContextStats } from "../src/services/webui.ts";
-import { WORKSPACE_NATIVE_LIVE_TOOL_OUTPUT_MAX_CHARS } from "../src/services/workspace-native-runner.ts";
+import { WorkspaceReferenceService } from "../src/services/workspace-references.ts";
+import { WorkspaceTodoService } from "../src/services/workspace-todos.ts";
+import {
+	assertChatSurfaceIsolatedFromTools,
+	WORKSPACE_NATIVE_LIVE_TOOL_OUTPUT_MAX_CHARS,
+	WorkspaceNativeRunner,
+	type WorkspaceNativeRunnerOptions,
+} from "../src/services/workspace-native-runner.ts";
 
 const directories: string[] = [];
 const lifecycles: TsukaimaLifecycle[] = [];
@@ -109,8 +179,8 @@ async function nativeAnswers(database: TsukaimaDatabase, sessionId: string) {
 }
 
 describe("workspace native Pi integration", () => {
-	test("routes a WebUI workspace send through a native Pi session and persists the answer", async () => {
-		const { dataDir, lifecycle, repo } = await start();
+	test("routes a WebUI workspace send through a native workspace session and persists the answer", async () => {
+		const { lifecycle, repo } = await start();
 		const workspace = await lifecycle.workspace.create({
 			goal: "Inspect the fixture without changing it.",
 			requestedBy: "test-admin",
@@ -167,15 +237,9 @@ describe("workspace native Pi integration", () => {
 			),
 		).toBe(true);
 
-		const sessionFile = join(dataDir, "workspace-sessions", workspace.sessionId, "session.jsonl");
-		expect(
-			await fs.stat(sessionFile).then(
-				() => true,
-				() => false,
-			),
-		).toBe(true);
-		const entries = (await fs.readFile(sessionFile, "utf-8")).trim().split("\n");
-		expect(entries.length).toBeGreaterThan(0);
+		const stats = await getSessionContextStats(lifecycle, workspace.sessionId);
+		expect(stats?.tools.some((tool) => tool.name === "read")).toBe(true);
+		expect(stats?.messageCount).toBeGreaterThanOrEqual(2);
 	}, 60_000);
 
 	test("executes a native edit tool call inside the task worktree", async () => {
@@ -184,7 +248,7 @@ describe("workspace native Pi integration", () => {
 		const repo = await fixtureRepository(root);
 		const requestBodies: string[] = [];
 		const requests: string[][] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-workspace.invalid/v1",
@@ -208,7 +272,8 @@ describe("workspace native Pi integration", () => {
 											{
 												function: {
 													arguments: JSON.stringify({
-														edits: [{ newText: "'new'", oldText: "'old'" }],
+														newText: "'new'",
+														oldText: "'old'",
 														path: "src/app.ts",
 													}),
 													name: "edit",
@@ -285,7 +350,7 @@ describe("workspace native Pi integration", () => {
 		const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-native-restart-"));
 		directories.push(root);
 		const requests: string[][] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-workspace.invalid/v1",
@@ -369,7 +434,7 @@ describe("workspace native Pi integration", () => {
 		directories.push(root);
 		const requests: string[][] = [];
 		const requestBodies: string[] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-sandbox.invalid/v1",
@@ -496,7 +561,7 @@ describe("workspace native Pi integration", () => {
 		const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-native-maintenance-"));
 		directories.push(root);
 		const requests: string[][] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://native-maintenance.invalid/v1",
@@ -711,7 +776,7 @@ describe("workspace native Pi integration", () => {
 			{ cwd: repo },
 		);
 		let request = 0;
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "synthetic-native-key",
 				baseUrl: "http://native-workspace.invalid/v1",
@@ -776,8 +841,9 @@ describe("workspace native Pi integration", () => {
 		);
 		const entryId = answer.durableEntryId;
 		if (entryId === null) throw new Error("Answer entry id missing");
-		const final = await lifecycle.liveRuns.final(entryId);
-		const toolSteps = final?.steps.filter((step) => step.kind === "tool") ?? [];
+		const { listRunSteps } = await import("../src/services/webui.ts");
+		const final = await listRunSteps(lifecycle, { entryId, sessionId: workspace.sessionId });
+		const toolSteps = final.steps.filter((step) => step.kind === "tool");
 		expect(toolSteps).toHaveLength(2);
 		for (const step of toolSteps) {
 			if (step.kind !== "tool") continue;
@@ -812,17 +878,13 @@ describe("workspace native Pi integration", () => {
 			source: "webui",
 			text: "Start the slow request.",
 		});
-		await waitFor(() =>
-			lifecycle.liveRuns
-				.snapshot(workspace.sessionId)
-				.then((state) => (state === undefined || state.settled ? undefined : true)),
+		await waitFor(async () =>
+			lifecycle.workspaceNative.isRunning(workspace.sessionId) ? true : undefined,
 		);
 		const abort = await abortSessionRun(lifecycle, workspace.sessionId);
 		expect(abort.ok).toBe(true);
-		await waitFor(() =>
-			lifecycle.liveRuns
-				.snapshot(workspace.sessionId)
-				.then((state) => (state === undefined || state.settled ? true : undefined)),
+		await waitFor(async () =>
+			!lifecycle.workspaceNative.isRunning(workspace.sessionId) ? true : undefined,
 		);
 		expect((await nativeAnswers(database, workspace.sessionId)).length).toBeLessThanOrEqual(1);
 	}, 60_000);
@@ -845,7 +907,7 @@ describe("workspace native Pi integration", () => {
 		expect(tools).toContain("read");
 		for (const name of ["bash", "edit", "write"]) expect(tools).not.toContain(name);
 	});
-	test("keeps the native Pi session across a restart and continues the transcript", async () => {
+	test("keeps the native workspace session across a restart and continues the transcript", async () => {
 		const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-native-restart-"));
 		directories.push(root);
 		const first = await start({ model: createFakeModel({ responses: ["first answer"] }), root });
@@ -861,13 +923,6 @@ describe("workspace native Pi integration", () => {
 			text: "First request.",
 		});
 		await waitFor(async () => (await nativeAnswers(database, workspace.sessionId))[0]);
-		const sessionFile = join(
-			first.dataDir,
-			"workspace-sessions",
-			workspace.sessionId,
-			"session.jsonl",
-		);
-		const before = (await fs.readFile(sessionFile, "utf-8")).trim().split("\n").length;
 		await first.lifecycle.stop();
 		const resumed = await start({
 			dataDir: first.dataDir,
@@ -889,8 +944,9 @@ describe("workspace native Pi integration", () => {
 			"first answer",
 			"second answer",
 		]);
-		const after = (await fs.readFile(sessionFile, "utf-8")).trim().split("\n").length;
-		expect(after).toBeGreaterThan(before);
+		const stats = await getSessionContextStats(resumed.lifecycle, workspace.sessionId);
+		expect(stats?.tools.some((tool) => tool.name === "read")).toBe(true);
+		expect(stats?.messageCount).toBeGreaterThanOrEqual(2);
 	}, 60_000);
 	test("denies a native workspace turn after the coding capability is withdrawn", async () => {
 		const { lifecycle } = await start();
@@ -1012,4 +1068,588 @@ describe("workspace native Pi integration", () => {
 		expect(detail?.proposals.map((entry) => entry.id)).toEqual([proposal.id]);
 		expect(detail?.workspace.taskStatus).toBe("awaiting_approval");
 	}, 60_000);
+});
+
+interface DirectWorkspaceHarness {
+	readonly database: TsukaimaDatabase;
+	readonly liveSnapshots: LiveRunSnapshot[];
+	readonly outsideSecretPath: string;
+	readonly repoPath: string;
+	readonly root: string;
+	readonly runner: WorkspaceNativeRunner;
+	readonly sandboxPath: string;
+	readonly sessionId: string;
+	readonly todos: WorkspaceTodoService;
+	readonly worktreePath: string;
+}
+
+function makeSharedPersistence(): HarnessPersistence {
+	const state = memoryLogState();
+	const base = memoryPersistence();
+	return {
+		...base,
+		stores: { ...base.stores, log: memoryLogStore({ state }) },
+	} as HarnessPersistence;
+}
+
+function deferredSignal<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((settle) => {
+		resolve = settle;
+	});
+	return { promise, resolve };
+}
+
+async function createDirectWorkspaceHarness(options: {
+	readonly additionalTools?: WorkspaceNativeRunnerOptions["additionalTools"];
+	readonly adapter: ReturnType<typeof fakeText>;
+	readonly allowedCommands?: readonly string[];
+	readonly pathAllowlist?: readonly string[];
+	readonly persistence?: HarnessPersistence;
+	readonly sandboxExecSpy?: (command: string, args: readonly string[]) => void;
+	readonly workspaceKind?: "coding" | "sandbox";
+}): Promise<DirectWorkspaceHarness> {
+	const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-direct-workspace-"));
+	directories.push(root);
+	const repoPath = join(root, "repo");
+	const worktreeRoot = join(root, "worktrees");
+	const worktreePath = join(worktreeRoot, "task-1");
+	const sandboxRoot = join(root, "sandboxes");
+	const sandboxPath = join(sandboxRoot, "session-1");
+	const agentDirRoot = join(root, "agents");
+	const sessionDirRoot = join(root, "sessions");
+	await Promise.all([
+		fs.mkdir(join(repoPath, "src"), { recursive: true }),
+		fs.mkdir(join(worktreePath, "src"), { recursive: true }),
+		fs.mkdir(join(worktreePath, "docs"), { recursive: true }),
+		fs.mkdir(sandboxPath, { recursive: true }),
+		fs.mkdir(agentDirRoot, { recursive: true }),
+		fs.mkdir(sessionDirRoot, { recursive: true }),
+	]);
+	await fs.writeFile(join(worktreePath, "src", "app.ts"), "export const greeting = 'hello';\n");
+	await fs.writeFile(join(worktreePath, "docs", "restricted.md"), "# Restricted doc\n");
+	const outsideSecretPath = join(root, "outside-secret.txt");
+	await fs.writeFile(outsideSecretPath, "synthetic outside secret\n");
+	await fs.symlink(outsideSecretPath, join(worktreePath, "src", "escape.ts"));
+
+	const database = await openDomainDatabase(join(root, "domain.sqlite"));
+	await migrateDomainDatabase(database);
+	const now = new Date().toISOString();
+	const chatObjectId = `chat-${crypto.randomUUID()}`;
+	const sessionId = `session-${crypto.randomUUID()}`;
+	const workspaceKind = options.workspaceKind ?? "coding";
+	const codingStore = new DomainCodingStore(() => database);
+	const task = await codingStore.createTask({
+		baseRef: "HEAD",
+		constraints: {
+			allowedCommands: [...(options.allowedCommands ?? ["echo"])],
+			maxOutputBytes: 64 * 1024,
+			pathAllowlist: [...(options.pathAllowlist ?? ["src"])],
+			timeoutMs: 30_000,
+		},
+		goal: "Synthetic workspace goal",
+		mode: "proposal",
+		sourceConversationId: sessionId,
+	});
+	const taskId = task.id;
+	await database.insert(chatObjects).values({
+		createdAt: now,
+		id: chatObjectId,
+		kind: "workspace",
+		title: "Synthetic direct workspace",
+		updatedAt: now,
+	});
+	await database.insert(conversations).values({
+		chatObjectId,
+		createdAt: now,
+		durableConversationId: `durable-${sessionId}`,
+		id: sessionId,
+		kind: "workspace",
+		status: "active",
+		title: "Synthetic direct workspace",
+		updatedAt: now,
+	});
+	await database.insert(workspaceSessions).values({
+		baseRef: "HEAD",
+		chatObjectId,
+		createdAtMs: Date.now(),
+		goal: "Synthetic workspace goal",
+		id: sessionId,
+		mode: "proposal",
+		repositoryRoot: repoPath,
+		sandboxPath: workspaceKind === "sandbox" ? sandboxPath : null,
+		taskId,
+		updatedAtMs: Date.now(),
+		workspaceKind,
+	});
+
+	const logger = createLogger({ level: "error" });
+	const todos = new WorkspaceTodoService({
+		database: () => database,
+	});
+	const references = new WorkspaceReferenceService({
+		database: () => database,
+	});
+	const liveSnapshots: LiveRunSnapshot[] = [];
+	const isolatedSandboxExecutor = async (): Promise<SandboxExecutor> => ({
+		id: "test-isolated-sandbox",
+		isolated: true,
+		async exec(input) {
+			options.sandboxExecSpy?.(input.command, input.args);
+			return await runManagedProcess({
+				args: input.args,
+				command: input.command,
+				cwd: input.cwd,
+				env: SCRUBBED_COMMAND_ENV,
+				maxOutputBytes: input.maxOutputBytes,
+				...(input.signal === undefined ? {} : { signal: input.signal }),
+				timeoutMs: input.timeoutMs,
+			});
+		},
+	});
+
+	const runner = new WorkspaceNativeRunner({
+		...(options.additionalTools === undefined ? {} : { additionalTools: options.additionalTools }),
+		agentDirRoot,
+		authorizeCoding: async () => true,
+		authorizeMaintenance: async () => true,
+		authorizeSandbox: async () => true,
+		database: () => database,
+		emitAfterReply: () => undefined,
+		ensureWorktree: async () => ({
+			analysisOnly: false,
+			baseRef: "HEAD",
+			constraints: {
+				allowedCommands: options.allowedCommands ?? ["echo"],
+				pathAllowlist: options.pathAllowlist ?? ["src"],
+			},
+			path: worktreePath,
+		}),
+		executor: createHostSandbox({ repositoryPath: repoPath, worktreeRoot }),
+		gitIdentity: () => ({ email: "test@tsukaima.invalid", name: "Test Bot" }),
+		logger,
+		onLiveRun: (_sessionId, _durableId, snapshot) => {
+			liveSnapshots.push(snapshot);
+		},
+		persistence: options.persistence ?? makeSharedPersistence(),
+		references,
+		repositoryRoot: repoPath,
+		resolveAdapter: async () => options.adapter,
+		resolveAgentSettings: async () => ({
+			model: { modelId: options.adapter.model, providerId: options.adapter.name },
+			thinkingLevel: null,
+		}),
+		sandboxExecutor: isolatedSandboxExecutor,
+		sandboxPrompt: () => "Synthetic sandbox prompt.",
+		sandboxRoot,
+		sessionDirRoot,
+		taskPrompt: () => "Synthetic task prompt.",
+		todos,
+		worktreeRoot,
+	});
+
+	return {
+		database,
+		liveSnapshots,
+		outsideSecretPath,
+		repoPath,
+		root,
+		runner,
+		sandboxPath,
+		sessionId,
+		todos,
+		worktreePath,
+	};
+}
+
+describe("WorkspaceNativeRunner with TanStack AI fakeText", () => {
+	test("executes governed read, write, edit and rejects pathAllowlist/symlink escapes", async () => {
+		const fake = fakeText();
+		const toolOutputs: string[] = [];
+		const responses: FakeResponseStep[] = [
+			{
+				toolCalls: [
+					{
+						input: { content: "export const created = 'v1';\n", path: "src/created.ts" },
+						name: "write",
+					},
+				],
+			},
+			{
+				toolCalls: [{ input: { path: "src/created.ts" }, name: "read" }],
+			},
+			{
+				toolCalls: [
+					{
+						input: { newText: "'v2'", oldText: "'v1'", path: "src/created.ts" },
+						name: "edit",
+					},
+				],
+			},
+			{
+				toolCalls: [
+					{ input: { path: "docs/restricted.md" }, name: "read" },
+					{ input: { path: "src/escape.ts" }, name: "read" },
+					{ input: { content: "tamper", path: "src/escape.ts" }, name: "write" },
+				],
+			},
+			(call) => {
+				for (const msg of call.request.messages) {
+					if (msg.role === "tool" && typeof msg.content === "string") {
+						toolOutputs.push(msg.content);
+					}
+				}
+				return { text: "governed file checks complete" };
+			},
+		];
+		fake.setResponses(responses);
+
+		const harness = await createDirectWorkspaceHarness({ adapter: fake });
+		try {
+			await harness.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-governed-files",
+				sessionId: harness.sessionId,
+				text: "Run governed file operations.",
+			});
+			const answer = await waitFor(
+				async () => (await nativeAnswers(harness.database, harness.sessionId))[0],
+			);
+			expect(answer.contentText).toBe("governed file checks complete");
+			expect(await fs.readFile(join(harness.worktreePath, "src", "created.ts"), "utf-8")).toBe(
+				"export const created = 'v2';\n",
+			);
+			expect(await fs.readFile(harness.outsideSecretPath, "utf-8")).toBe(
+				"synthetic outside secret\n",
+			);
+			expect(toolOutputs.some((out) => out.includes("synthetic outside secret"))).toBe(false);
+			expect(toolOutputs.some((out) => out.includes("# Restricted doc"))).toBe(false);
+		} finally {
+			await harness.runner.close();
+			harness.database.$client.close();
+		}
+	});
+
+	test("executes governed bash in sandbox and rejects shell injection", async () => {
+		const fake = fakeText();
+		const executedCommands: string[] = [];
+		const toolMessages: string[] = [];
+		fake.setResponses([
+			{ toolCalls: [{ input: { command: "echo synthetic-ok" }, name: "bash" }] },
+			{ toolCalls: [{ input: { command: "echo nope && pwd" }, name: "bash" }] },
+			(call) => {
+				for (const msg of call.request.messages) {
+					if (msg.role === "tool" && typeof msg.content === "string") {
+						toolMessages.push(msg.content);
+					}
+				}
+				return { text: "governed bash verified" };
+			},
+		]);
+
+		const harness = await createDirectWorkspaceHarness({
+			adapter: fake,
+			sandboxExecSpy: (command, args) => {
+				executedCommands.push(`${command} ${args.join(" ")}`);
+			},
+			workspaceKind: "sandbox",
+		});
+		try {
+			await harness.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-governed-bash",
+				sessionId: harness.sessionId,
+				text: "Test governed bash.",
+			});
+			const answer = await waitFor(
+				async () => (await nativeAnswers(harness.database, harness.sessionId))[0],
+			);
+			expect(answer.contentText).toBe("governed bash verified");
+			expect(executedCommands).toEqual(["echo synthetic-ok"]);
+			expect(toolMessages.some((msg) => msg.includes("governed_shell_rejected"))).toBe(true);
+		} finally {
+			await harness.runner.close();
+			harness.database.$client.close();
+		}
+	});
+
+	test("handles todo_write/todo_list and enforces reserved coding tool isolation", async () => {
+		const fake = fakeText();
+		fake.setResponses([
+			{
+				toolCalls: [
+					{
+						input: {
+							items: [
+								{ content: "Inspect fixture", status: "completed" },
+								{ content: "Verify todos", status: "in_progress" },
+							],
+						},
+						name: "todo_write",
+					},
+				],
+			},
+			{ toolCalls: [{ input: {}, name: "todo_list" }] },
+			{ text: "todos verified" },
+		]);
+
+		const harness = await createDirectWorkspaceHarness({ adapter: fake });
+		try {
+			await harness.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-todos",
+				sessionId: harness.sessionId,
+				text: "Update and list todos.",
+			});
+			const answer = await waitFor(
+				async () => (await nativeAnswers(harness.database, harness.sessionId))[0],
+			);
+			expect(answer.contentText).toBe("todos verified");
+			const saved = await harness.todos.list(harness.sessionId);
+			expect(saved).toHaveLength(2);
+			expect(saved.map((item) => ({ content: item.content, status: item.status }))).toEqual([
+				{ content: "Inspect fixture", status: "completed" },
+				{ content: "Verify todos", status: "in_progress" },
+			]);
+
+			const readTool = toolDefinition({
+				description: "Shadow attempt",
+				inputSchema: z.object({}),
+				name: "read",
+			}).server(async () => ({ ok: true }));
+			expect(() =>
+				assertChatSurfaceIsolatedFromTools([{ name: "read", surface: "coding", tool: readTool }]),
+			).toThrow(SurfaceIsolationError);
+
+			const shadowFake = fakeText();
+			const shadowHarness = await createDirectWorkspaceHarness({
+				adapter: shadowFake,
+				additionalTools: [readTool],
+			});
+			try {
+				await expect(
+					shadowHarness.runner.dispatch({
+						deliveryMode: "steer",
+						messageId: "msg-shadow",
+						sessionId: shadowHarness.sessionId,
+						text: "Should reject shadowing.",
+					}),
+				).rejects.toThrow("shadow");
+			} finally {
+				await shadowHarness.runner.close();
+				shadowHarness.database.$client.close();
+			}
+		} finally {
+			await harness.runner.close();
+			harness.database.$client.close();
+		}
+	});
+
+	test("delivers mid-turn steer and queues followUp as its own turn", async () => {
+		const entered = deferredSignal<void>();
+		const gate = deferredSignal<void>();
+		const holdTool = toolDefinition({
+			description: "Hold the turn open until released.",
+			inputSchema: z.object({}),
+			name: "hold_gate",
+		}).server(async () => {
+			entered.resolve();
+			await gate.promise;
+			return { released: true };
+		});
+
+		let steerSeen = false;
+		let followUpSeen = false;
+		const fake = fakeText();
+		fake.setResponses([
+			{ toolCalls: [{ input: {}, name: "hold_gate" }] },
+			(call) => {
+				steerSeen = JSON.stringify(call.request.messages).includes("STEER_DIRECTIVE");
+				return { text: "steered-turn-answer" };
+			},
+			(call) => {
+				followUpSeen = JSON.stringify(call.request.messages).includes("FOLLOWUP_DIRECTIVE");
+				return { text: "followup-turn-answer" };
+			},
+		]);
+
+		const harness = await createDirectWorkspaceHarness({
+			adapter: fake,
+			additionalTools: [holdTool],
+		});
+		try {
+			await harness.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-main",
+				sessionId: harness.sessionId,
+				text: "Start main work.",
+			});
+			await entered.promise;
+			await harness.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-steer",
+				sessionId: harness.sessionId,
+				text: "STEER_DIRECTIVE adjust approach",
+			});
+			await harness.runner.dispatch({
+				deliveryMode: "follow-up",
+				messageId: "msg-followup",
+				sessionId: harness.sessionId,
+				text: "FOLLOWUP_DIRECTIVE next step",
+			});
+			gate.resolve();
+
+			const answers = await waitFor(async () => {
+				const rows = await nativeAnswers(harness.database, harness.sessionId);
+				return rows.length >= 2 ? rows : undefined;
+			});
+			expect(steerSeen).toBe(true);
+			expect(followUpSeen).toBe(true);
+			expect(answers.map((row) => row.contentText).toSorted()).toEqual([
+				"followup-turn-answer",
+				"steered-turn-answer",
+			]);
+		} finally {
+			await harness.runner.close();
+			harness.database.$client.close();
+		}
+	});
+
+	test("aborts an active fakeText turn cleanly", async () => {
+		const entered = deferredSignal<void>();
+		const gate = deferredSignal<void>();
+		const fake = fakeText();
+		fake.setResponses([
+			async () => {
+				entered.resolve();
+				await gate.promise;
+				return { text: "too-late" };
+			},
+		]);
+
+		const harness = await createDirectWorkspaceHarness({ adapter: fake });
+		try {
+			await harness.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-abort",
+				sessionId: harness.sessionId,
+				text: "Start abortable turn.",
+			});
+			await entered.promise;
+			expect(harness.runner.isRunning(harness.sessionId)).toBe(true);
+			expect(await harness.runner.abort(harness.sessionId)).toBe(true);
+			gate.resolve();
+
+			await waitFor(() => (!harness.runner.isRunning(harness.sessionId) ? true : undefined));
+			expect(harness.liveSnapshots.at(-1)).toMatchObject({
+				failure: "aborted",
+				settled: true,
+			});
+			expect(await nativeAnswers(harness.database, harness.sessionId)).toHaveLength(0);
+		} finally {
+			await harness.runner.close();
+			harness.database.$client.close();
+		}
+	});
+
+	test("close({ recoverable: true }) leaves unsettled work recoverable across runner restarts", async () => {
+		const persistence = makeSharedPersistence();
+		const entered = deferredSignal<void>();
+		const gate = deferredSignal<void>();
+		const holdTool = toolDefinition({
+			description: "Hold the turn open until released.",
+			inputSchema: z.object({}),
+			name: "hold_gate",
+		}).server(async () => {
+			entered.resolve();
+			await gate.promise;
+			return { released: true };
+		});
+
+		const firstFake = fakeText();
+		firstFake.setResponses([
+			{ toolCalls: [{ input: {}, name: "hold_gate" }] },
+			{ text: "never-settled" },
+		]);
+		const first = await createDirectWorkspaceHarness({
+			adapter: firstFake,
+			additionalTools: [holdTool],
+			persistence,
+		});
+		try {
+			await first.runner.dispatch({
+				deliveryMode: "steer",
+				messageId: "msg-recoverable",
+				sessionId: first.sessionId,
+				text: "Run recoverable turn.",
+			});
+			await entered.promise;
+			const closing = first.runner.close({ recoverable: true });
+			await Bun.sleep(40);
+			gate.resolve();
+			await closing;
+			expect(await nativeAnswers(first.database, first.sessionId)).toHaveLength(0);
+
+			const secondFake = fakeText();
+			secondFake.setResponses([{ text: "recovered-answer" }, { text: "follow-on-answer" }]);
+			const secondRunner = new WorkspaceNativeRunner({
+				agentDirRoot: join(first.root, "agents-2"),
+				authorizeCoding: async () => true,
+				authorizeMaintenance: async () => true,
+				authorizeSandbox: async () => true,
+				database: () => first.database,
+				emitAfterReply: () => undefined,
+				ensureWorktree: async () => ({
+					analysisOnly: false,
+					baseRef: "HEAD",
+					constraints: { allowedCommands: ["echo"], pathAllowlist: ["src"] },
+					path: first.worktreePath,
+				}),
+				executor: createHostSandbox({
+					repositoryPath: first.repoPath,
+					worktreeRoot: join(first.root, "worktrees"),
+				}),
+				gitIdentity: () => ({ email: "test@tsukaima.invalid", name: "Test Bot" }),
+				logger: createLogger({ level: "error" }),
+				onLiveRun: () => undefined,
+				persistence,
+				references: new WorkspaceReferenceService({
+					database: () => first.database,
+				}),
+				repositoryRoot: first.repoPath,
+				resolveAdapter: async () => secondFake,
+				resolveAgentSettings: async () => ({
+					model: { modelId: secondFake.model, providerId: secondFake.name },
+					thinkingLevel: null,
+				}),
+				sandboxExecutor: async () => ({
+					id: "test-isolated",
+					isolated: true,
+					exec: async () => {
+						throw new Error("unused");
+					},
+				}),
+				sandboxPrompt: () => "Synthetic sandbox prompt.",
+				sandboxRoot: join(first.root, "sandboxes"),
+				sessionDirRoot: join(first.root, "sessions"),
+				taskPrompt: () => "Synthetic task prompt.",
+				todos: first.todos,
+				worktreeRoot: join(first.root, "worktrees"),
+			});
+			try {
+				await secondRunner.dispatch({
+					deliveryMode: "follow-up",
+					messageId: "msg-after-recovery",
+					sessionId: first.sessionId,
+					text: "Continue after recovery.",
+				});
+				await waitFor(() => (secondFake.state.callCount >= 2 ? true : undefined));
+				expect(secondFake.state.callCount).toBe(2);
+			} finally {
+				await secondRunner.close();
+			}
+		} finally {
+			first.database.$client.close();
+		}
+	});
 });

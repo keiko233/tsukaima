@@ -17,7 +17,7 @@ import { listFiles, sha256File, sha256String, stableStringify } from "./fs.ts";
  */
 
 export interface GlobalSnapshotOptions {
-	/** Data directory holding domain.sqlite, durable.sqlite, plugins/, blobs/. */
+	/** Data directory holding domain.sqlite, optional legacy durable.sqlite, plugins/, blobs/. */
 	readonly dataDir: string;
 	readonly runId?: string;
 	/** Parent for snapshot generations and reports; defaults to `<dataDir>/global-snapshots`. */
@@ -378,8 +378,9 @@ export async function runGlobalSnapshotDrill(
 		await options.stopWriters?.();
 		const stores = await sqliteStores(options.dataDir);
 		const loose = await looseFiles(options.dataDir);
-		if (!stores.includes("domain.sqlite") || !stores.includes("durable.sqlite"))
-			throw new Error("Both domain.sqlite and durable.sqlite are required");
+		if (!stores.includes("domain.sqlite")) {
+			throw new Error("domain.sqlite is required");
+		}
 		await fs.mkdir(dirname(generationDir), { mode: 0o700, recursive: true });
 		await fs.mkdir(generationDir, { mode: 0o700 });
 		const captured: GlobalSnapshotFileRecord[] = [];

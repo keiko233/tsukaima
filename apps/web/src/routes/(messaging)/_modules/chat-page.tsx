@@ -11,10 +11,12 @@ import {
 	ResizablePanel,
 } from "@tsukaima/ui/components/editorial/resizable";
 import { client, orpc, type DeliveryStatus } from "@/lib/api";
-import { upsertMessagesInCache } from "@/lib/message-cache";
+import { invalidateMessageLists, upsertMessagesInCache } from "@/lib/message-cache";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useHarnessSession, type HarnessConnectionHint } from "@/lib/use-harness-session";
 import { useLiveBaseline } from "@/lib/live-baseline-store";
 import { createTsukaimaConnection } from "@/lib/tanstack-ai/tsukaima-connection";
+import { setHarnessLiveTurn } from "@/lib/tanstack-ai/harness-turn-store";
 import { publishSessionStreamEvent } from "@/lib/tanstack-ai/session-stream-bus";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -67,6 +69,17 @@ function chatKindLabel(
 	return m.local_chat();
 }
 
+function harnessConnectionLabel(
+	connection: "open" | "reconnecting" | "closed",
+	hint: HarnessConnectionHint | undefined,
+): string {
+	if (hint === "stream_gap_reloaded") return m.harness_status_stream_gap_reloaded();
+	if (hint === "resuming_from_cursor") return m.harness_status_resuming_from_cursor();
+	if (connection === "reconnecting") return m.harness_status_reconnecting();
+	if (connection === "closed") return m.harness_status_disconnected();
+	return m.harness_status_connected();
+}
+
 export function ChatPage({
 	sessionId,
 	surface = "chat",
@@ -108,9 +121,33 @@ export function ChatPage({
 		persistence: true,
 		threadId: sessionId,
 	});
-	const active = chat.isLoading || chat.sessionGenerating;
+	const session = useQuery(orpc.admin.sessions.get.queryOptions({ input: { sessionId } }));
+	const harness = useHarnessSession(session.data?.harness, {
+		onTurnSettled: async () => {
+			await Promise.all([
+				invalidateMessageLists(queryClient, sessionId),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.sessions.key() }),
+				queryClient.invalidateQueries({
+					queryKey: orpc.admin.sessions.contextStats.key({ input: { sessionId } }),
+				}),
+			]);
+			publishSessionStreamEvent(sessionId, "run.settled");
+		},
+	});
+	const liveTurn = harness.liveTurn;
+	const isLiveRunning =
+		liveTurn !== undefined &&
+		(liveTurn.status === "running" || liveTurn.status === "requires_action");
+	// Mirror the page's turn projection into the module-scoped store the chat connection reads
+	// outside React. Clearing on unmount/session switch prevents a stale live row.
+	useEffect(() => {
+		setHarnessLiveTurn(sessionId, harness.liveTurn);
+		return () => setHarnessLiveTurn(sessionId, undefined);
+	}, [harness.liveTurn, sessionId]);
+	const active = chat.isLoading || chat.sessionGenerating || isLiveRunning;
 	// The live run's elapsed label is a wall clock, not the render time of a message. Tick it only
-	// while a run is active so an idle transcript never re-renders.
+	// while a turn is active so an idle transcript never re-renders.
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
 		if (!active) return;
@@ -145,7 +182,6 @@ export function ChatPage({
 		}
 	};
 
-	const session = useQuery(orpc.admin.sessions.get.queryOptions({ input: { sessionId } }));
 	const workspace = useQuery({
 		...orpc.admin.workspace.get.queryOptions({ input: { sessionId } }),
 		enabled: surface === "workspace",
@@ -387,6 +423,23 @@ export function ChatPage({
 							<Circle className="size-1.5 fill-current" />
 							<span className="hidden sm:inline">
 								{channelConnected ? m.connect_connected() : m.connect_disconnected()}
+							</span>
+						</span>
+					) : null}
+					{detail.harness !== undefined ? (
+						<span
+							className={cn(
+								"ml-1 inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px]",
+								harness.connection === "open"
+									? "text-sage"
+									: harness.connection === "reconnecting"
+										? "text-warning"
+										: "text-muted-foreground",
+							)}
+						>
+							<Circle className="size-1.5 fill-current" />
+							<span className="hidden md:inline">
+								{harnessConnectionLabel(harness.connection, harness.statusHint)}
 							</span>
 						</span>
 					) : null}

@@ -357,6 +357,15 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 					label={m.policy_strip_markdown()}
 					onChange={(value) => updatePacing({ stripMarkdown: value })}
 				/>
+				<PolicySelectField
+					label={m.policy_emoji_policy()}
+					hint={m.policy_emoji_policy_hint()}
+					value={draft.pacing.emojiPolicy}
+					onValueChange={(emojiPolicy) => updatePacing({ emojiPolicy })}
+				>
+					<EditorialSelectItem value="forbid">{m.policy_emoji_policy_forbid()}</EditorialSelectItem>
+					<EditorialSelectItem value="allow">{m.policy_emoji_policy_allow()}</EditorialSelectItem>
+				</PolicySelectField>
 			</div>
 
 			<div className="space-y-2 border-t border-border/60 pt-2.5">

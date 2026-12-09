@@ -4,16 +4,15 @@ import { lstat, mkdir, open, readdir, readFile, realpath, stat, writeFile } from
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import {
 	assertSafeWorktreePath,
-	PI_WORKSPACE_DEFAULT_MAX_FILE_BYTES,
-	PI_WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES,
-	PI_WORKSPACE_DEFAULT_MAX_WRITE_BYTES,
-	PI_WORKSPACE_DEFAULT_TIMEOUT_MS,
 	runManagedProcess,
 	SCRUBBED_COMMAND_ENV,
-	type PiWorkspaceRunResult,
+	WORKSPACE_DEFAULT_MAX_FILE_BYTES,
+	WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES,
+	WORKSPACE_DEFAULT_MAX_WRITE_BYTES,
+	WORKSPACE_DEFAULT_TIMEOUT_MS,
 	type SandboxExecutor,
+	type TanStackWorkspaceRunResult,
 } from "@tsukaima/coding";
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type {
 	PluginImageReference,
 	PluginModelProvider,
@@ -30,6 +29,36 @@ export interface WorkspaceProviderOutputFile {
 	readonly sizeBytes: number;
 }
 
+export type WorkspaceProviderSessionEvent =
+	| { readonly type: "turn_start" }
+	| {
+			readonly message: {
+				readonly content: readonly Record<string, unknown>[];
+				readonly model: string;
+				readonly provider: string;
+				readonly role: "assistant";
+				readonly timestamp: number;
+			};
+			readonly type: "message_update" | "message_end";
+	  }
+	| {
+			readonly args?: unknown;
+			readonly toolCallId: string;
+			readonly toolName: string;
+			readonly type: "tool_execution_start";
+	  }
+	| {
+			readonly partialResult?: unknown;
+			readonly toolCallId: string;
+			readonly type: "tool_execution_update";
+	  }
+	| {
+			readonly isError?: boolean;
+			readonly result?: unknown;
+			readonly toolCallId: string;
+			readonly type: "tool_execution_end";
+	  };
+
 export interface WorkspaceProviderSessionHandle {
 	readonly abort: () => Promise<void>;
 	readonly dispose: () => Promise<void>;
@@ -38,9 +67,9 @@ export interface WorkspaceProviderSessionHandle {
 		prompt: string,
 		options?: { readonly previousTranscript?: string },
 	) => Promise<
-		PiWorkspaceRunResult & { readonly outputFiles?: readonly WorkspaceProviderOutputFile[] }
+		TanStackWorkspaceRunResult & { readonly outputFiles?: readonly WorkspaceProviderOutputFile[] }
 	>;
-	readonly subscribe: (listener: (event: AgentSessionEvent) => void) => () => void;
+	readonly subscribe: (listener: (event: WorkspaceProviderSessionEvent) => void) => () => void;
 }
 
 export interface CreateWorkspaceProviderSessionInput {
@@ -103,10 +132,10 @@ function isSimpleExecutable(command: string): boolean {
 function createGovernedToolHandlers(
 	input: CreateWorkspaceProviderSessionInput,
 ): PluginWorkspaceToolHandlers {
-	const maxFileBytes = input.maxFileBytes ?? PI_WORKSPACE_DEFAULT_MAX_FILE_BYTES;
-	const maxWriteBytes = input.maxWriteBytes ?? PI_WORKSPACE_DEFAULT_MAX_WRITE_BYTES;
-	const maxOutputBytes = input.maxOutputBytes ?? PI_WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES;
-	const timeoutMs = input.timeoutMs ?? PI_WORKSPACE_DEFAULT_TIMEOUT_MS;
+	const maxFileBytes = input.maxFileBytes ?? WORKSPACE_DEFAULT_MAX_FILE_BYTES;
+	const maxWriteBytes = input.maxWriteBytes ?? WORKSPACE_DEFAULT_MAX_WRITE_BYTES;
+	const maxOutputBytes = input.maxOutputBytes ?? WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES;
+	const timeoutMs = input.timeoutMs ?? WORKSPACE_DEFAULT_TIMEOUT_MS;
 	const allowlist = input.pathAllowlist;
 
 	const resolveAllowedPath = async (candidatePath: string, forWrite: boolean): Promise<string> => {
@@ -418,15 +447,15 @@ export function createWorkspaceProviderSession(
 	if (runWorkspaceTurn === undefined) {
 		throw new Error(`Provider ${input.provider.id} does not support workspace execution`);
 	}
-	const listeners = new Set<(event: AgentSessionEvent) => void>();
+	const listeners = new Set<(event: WorkspaceProviderSessionEvent) => void>();
 	const toolHandlers = createGovernedToolHandlers(input);
 	let activeAbort: AbortController | undefined;
 	let streaming = false;
 
-	const emit = (event: unknown): void => {
+	const emit = (event: WorkspaceProviderSessionEvent): void => {
 		for (const listener of listeners) {
 			try {
-				listener(event as AgentSessionEvent);
+				listener(event);
 			} catch {
 				// Listener failures must not break workspace execution.
 			}
@@ -564,7 +593,6 @@ export function createWorkspaceProviderSession(
 					assistantText: finalText,
 					durationMs: Date.now() - startedAt,
 					...(outputFiles === undefined || outputFiles.length === 0 ? {} : { outputFiles }),
-					sessionFile: undefined,
 					sessionId: input.sessionId,
 					stopReason: result.stopReason,
 					toolCalls: result.toolCalls ?? 0,

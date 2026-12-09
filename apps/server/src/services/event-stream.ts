@@ -295,15 +295,6 @@ export function createLiveEventStream(
 					type: "after.reply",
 				});
 			}),
-			lifecycle.liveRuns.subscribe((update) => {
-				publish(send, logger, {
-					patch: update.patch,
-					revision: update.revision,
-					sessionId: update.sessionId,
-					timestamp: timestamp(),
-					type: "run.delta",
-				});
-			}),
 		];
 		const heartbeat = setInterval(() => {
 			publish(send, logger, { timestamp: timestamp(), type: "heartbeat" });
@@ -329,26 +320,6 @@ export function createLiveEventStream(
 				type: "plugin.status",
 			});
 		}
-		// A reconnecting browser renders every in-flight run immediately from the KV cache.
-		// Deltas are subscribed before this read, so a commit that lands between the two is not
-		// lost; the client orders the two by the run revision.
-		void lifecycle.liveRuns
-			.snapshots()
-			.then((runs) => {
-				for (const run of runs) {
-					publish(send, logger, {
-						run,
-						sessionId: run.sessionId,
-						timestamp: timestamp(),
-						type: "run.state",
-					});
-				}
-			})
-			.catch((error: unknown) => {
-				logger?.warn("failed to read live run snapshots", {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			});
 		return () => {
 			for (const dispose of disposers) dispose();
 			clearInterval(heartbeat);

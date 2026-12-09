@@ -1,24 +1,25 @@
-import type { Context } from "@earendil-works/chord/context";
-import type { Message, UserMessage } from "@earendil-works/pi-ai";
-import { contentText } from "@earendil-works/pi-ai/utils/text";
 import {
 	AgentDoc,
 	CompactionEntry,
 	CompactionTask,
+	contentText,
 	defineExtension,
 	GenerationTask,
 	hook,
 	LiveDoc,
 	ResetEntry,
 	section,
+	type ChordContext as Context,
 	type CompactionReason,
+	type DurableModelRef as ModelRef,
 	type EntryRecord,
 	type Extension,
 	type HookApi,
-	type ModelRef,
+	type Message,
 	type PromptSection,
 	type ToolRegistration,
-} from "@earendil-works/pi-durable";
+	type UserMessage,
+} from "./model-types.ts";
 import { durableDocumentKinds } from "@tsukaima/contracts";
 
 /**

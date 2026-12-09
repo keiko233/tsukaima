@@ -2,12 +2,11 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { clamp } from "es-toolkit";
 import type { MessageDeliveryMode, MessagePart } from "@tsukaima/contracts";
-import type { PiDurableConversationHost } from "@tsukaima/core";
+import type { ConversationHostLike } from "@tsukaima/core";
 import { chatObjects, conversations, messages, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
-import type { LiveRunCache } from "./live-run-cache.ts";
 import type { PromptHook, PromptHookService } from "./prompt-hooks.ts";
 
 type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
@@ -26,11 +25,9 @@ export interface SessionMessagingOptions {
 		readonly sessionId: string;
 		readonly text: string;
 	}) => Promise<void>;
-	readonly host: () => PiDurableConversationHost | undefined;
+	readonly host: () => ConversationHostLike | undefined;
 	readonly logger: Logger;
 	readonly hooks: PromptHookService;
-	/** Live run timeline, used to freeze the segment rounds before a steer splits it. */
-	readonly liveRuns?: LiveRunCache | undefined;
 	/** Durable run/segment store; every message insert reserves its timeline position here. */
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
 	readonly prepareTurn?: (
@@ -106,7 +103,6 @@ export class SessionMessagingService {
 	readonly #hooks: PromptHookService;
 	readonly #host: SessionMessagingOptions["host"];
 	readonly #logger: Logger;
-	readonly #liveRuns: SessionMessagingOptions["liveRuns"];
 	readonly #notifyMessageReceived: SessionMessagingOptions["notifyMessageReceived"];
 	readonly #policy: SessionMessagingOptions["policy"];
 	readonly #prepareTurn: SessionMessagingOptions["prepareTurn"];
@@ -121,7 +117,6 @@ export class SessionMessagingService {
 		this.#dispatchWorkspace = options.dispatchWorkspace;
 		this.#hooks = options.hooks;
 		this.#host = options.host;
-		this.#liveRuns = options.liveRuns;
 		this.#logger = options.logger.child("tsukaima::server::session-messaging");
 		this.#notifyMessageReceived = options.notifyMessageReceived;
 		this.#policy = options.policy;
@@ -135,7 +130,7 @@ export class SessionMessagingService {
 		return database;
 	}
 
-	#hostRequired(): PiDurableConversationHost {
+	#hostRequired(): ConversationHostLike {
 		const host = this.#host();
 		if (host === undefined) throw new Error("Conversation host is not ready");
 		return host;
@@ -267,8 +262,7 @@ export class SessionMessagingService {
 			}
 			// Abort first, then freeze the run at the position it actually reached. The
 			// interrupting message must be allocated after that position, never before it.
-			await runs?.interruptActiveRun(session.id, this.#liveRuns?.currentRounds(session.id));
-			await this.#liveRuns?.markInterrupted(session.id);
+			await runs?.interruptActiveRun(session.id);
 			occurredAt = new Date().toISOString();
 			if (seq < 0) seq = (await runs?.allocateSeq(session.id)) ?? 0;
 		}
@@ -303,7 +297,6 @@ export class SessionMessagingService {
 		if (busy && deliveryMode === "steer" && runs !== undefined) {
 			const closed = await runs.closeActiveSegmentForSteer({
 				conversationId: session.id,
-				currentRounds: this.#liveRuns?.currentRounds(session.id),
 			});
 			if (closed !== undefined) {
 				// Freeze the old segment first, then place the steer message after it and open the
@@ -330,7 +323,6 @@ export class SessionMessagingService {
 					triggerKind: "steer",
 					triggerMessageId: id,
 				});
-				await this.#liveRuns?.advanceSegment(session.id, runAnchor);
 			}
 		}
 		if (!persisted) {

@@ -4,10 +4,16 @@ import { flushStreamLines } from "./stream-lines.ts";
 
 const flush = (
 	partialText: string,
-	options: Partial<{ afterLine: number; enabled: boolean; repetitionRewriteEnabled: boolean }> = {},
+	options: Partial<{
+		afterLine: number;
+		emojiPolicy: "forbid" | "allow";
+		enabled: boolean;
+		repetitionRewriteEnabled: boolean;
+	}> = {},
 ) =>
 	flushStreamLines({
 		afterLine: options.afterLine ?? 0,
+		emojiPolicy: options.emojiPolicy ?? "forbid",
 		enabled: options.enabled ?? true,
 		partialText,
 		repetitionRewriteEnabled: options.repetitionRewriteEnabled ?? false,
@@ -75,5 +81,22 @@ describe("flushStreamLines", () => {
 
 	test("policy enables the flush by default", () => {
 		expect(defaultConversationPolicy.pacing.streamingLineFlushEnabled).toBe(true);
+	});
+
+	test("strips Unicode emoji from flushed lines and suppresses emoji-only lines", () => {
+		const result = flush("收到😄\n😏😏\n下次见\n");
+		expect(result.lines).toEqual([
+			{ index: 0, text: "收到" },
+			{ index: 2, text: "下次见" },
+		]);
+		expect(result.afterLine).toBe(3);
+	});
+
+	test("preserves Unicode emoji in flushed lines when the policy allows it", () => {
+		const result = flush("收到😄\n😏😏\n", { emojiPolicy: "allow" });
+		expect(result.lines).toEqual([
+			{ index: 0, text: "收到😄" },
+			{ index: 1, text: "😏😏" },
+		]);
 	});
 });

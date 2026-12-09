@@ -1,9 +1,13 @@
 export {
+	ChaoticPersistence,
 	DurableFailure,
 	TransientFailure,
-	TransientStorage,
+	TransientHarnessPersistence,
+	TransientLogStore,
+	TransientMetadataStore,
+	TransientSessionIndexStore,
 	type TransientFailureScheduler,
-	type TransientStorageOptions,
+	type TransientPersistenceOptions,
 } from "./failure.ts";
 export {
 	AbuseGuard,
@@ -22,5 +26,9 @@ export {
 	type RateLimitDecision,
 	type RateLimiterOptions,
 } from "./rate-limit.ts";
-export { openChaoticStorage, type ChaoticStorageOptions } from "./open-chaotic-storage.ts";
+export {
+	openChaoticPersistence,
+	type ChaoticPersistenceHandle,
+	type ChaoticPersistenceOptions,
+} from "./open-chaotic-storage.ts";
 export { runRestartDrill, type RestartDrillResult } from "./restart-drill.ts";

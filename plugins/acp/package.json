@@ -1,14 +1,14 @@
 {
 	"name": "@tsukaima-plugin/acp",
-	"version": "0.44.1",
+	"version": "0.45.2",
 	"private": true,
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts"
 	},
 	"dependencies": {
-		"@earendil-works/pi-ai": "1.5.2",
 		"@inlang/paraglide-js": "^3.2.2",
+		"@tanstack/ai": "1.12.0",
 		"@tsukaima/contracts": "workspace:*",
 		"@tsukaima/core": "workspace:*",
 		"@tsukaima/sdk": "workspace:*",

@@ -13,7 +13,7 @@ import {
 	type PersonaSummary,
 	type PolicyRevision,
 } from "@tsukaima/contracts";
-import type { ConversationAgentSettings, PiDurableConversationHost } from "@tsukaima/core";
+import type { ConversationAgentSettings, ConversationHostLike } from "@tsukaima/core";
 import {
 	chatObjects,
 	conversations,
@@ -232,7 +232,7 @@ export function mergeConversationPolicy(
 
 export interface ConversationPolicyServiceOptions {
 	readonly database: () => TsukaimaDatabase | undefined;
-	readonly host: () => PiDurableConversationHost | undefined;
+	readonly host: () => ConversationHostLike | undefined;
 	readonly logger: Logger;
 	/** Called after a policy revision is synced to the durable host so tool access refreshes immediately. */
 	readonly onPolicySynced?: (
@@ -247,7 +247,7 @@ export interface ConversationPolicyServiceOptions {
  */
 export class ConversationPolicyService {
 	readonly #database: () => TsukaimaDatabase | undefined;
-	readonly #host: () => PiDurableConversationHost | undefined;
+	readonly #host: () => ConversationHostLike | undefined;
 	readonly #logger: Logger;
 	readonly #onPolicySynced: ConversationPolicyServiceOptions["onPolicySynced"];
 	readonly #synced = new Map<string, string>();

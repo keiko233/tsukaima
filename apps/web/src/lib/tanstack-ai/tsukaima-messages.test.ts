@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type {
-	LiveRunState,
-	MessageSummary,
-	RunRound,
-	RunSegmentSummary,
-} from "@tsukaima/contracts";
+import type { ViewPart } from "@tanstack/ai-harness/view";
+import type { MessageSummary, RunRound, RunSegmentSummary } from "@tsukaima/contracts";
+import type { HarnessLiveTurn } from "../use-harness-session";
 import {
 	deliveredTextsFor,
-	mapLiveRun,
+	mapHarnessLiveTurn,
 	mapMessageSummary,
 	mapRoundParts,
 	mapSegment,
@@ -70,15 +67,16 @@ function segment(
 	};
 }
 
-function live(overrides: Partial<LiveRunState> = {}): LiveRunState {
+function turn(overrides: Partial<HarnessLiveTurn> = {}): HarnessLiveTurn {
 	return {
-		failure: undefined,
-		partialText: undefined,
-		sessionId: "session-1",
-		settled: false,
+		activities: [],
+		connection: "open",
+		parts: [],
+		queuedTurns: 0,
 		startedAtMs: Date.parse("2026-01-01T00:00:00.000Z"),
-		tools: [],
-		turns: 0,
+		status: "running",
+		threadId: "thread-1",
+		waitingInputs: [],
 		...overrides,
 	};
 }
@@ -88,6 +86,12 @@ function partsOf<T extends { type: string }, K extends T["type"]>(
 	type: K,
 ): Array<Extract<T, { type: K }>> {
 	return messageValue.parts.filter((part): part is Extract<T, { type: K }> => part.type === type);
+}
+
+function activityTypesOf(messageValue: { parts: readonly { type: string }[] }): string[] {
+	return messageValue.parts
+		.filter((part) => part.type === "activity")
+		.map((part) => (part as unknown as { activityType: string }).activityType);
 }
 
 describe("stripDeliveredPreview", () => {
@@ -177,9 +181,7 @@ describe("mapMessageSummary", () => {
 				replyTo: { contentText: "earlier" },
 			}),
 		);
-		const types = partsOf(mapped, "activity").map(
-			(part) => (part as { activityType: string }).activityType,
-		);
+		const types = activityTypesOf(mapped);
 		expect(types).toContain(TSUKAIMA_ACTIVITY.replyTo);
 		expect(types).toContain(TSUKAIMA_ACTIVITY.replyDecision);
 		expect(types).toContain(TSUKAIMA_ACTIVITY.deliveryMode);
@@ -285,98 +287,139 @@ describe("mapRoundParts", () => {
 	});
 });
 
-describe("mapLiveRun", () => {
+describe("mapHarnessLiveTurn", () => {
 	test("puts the phase first, strips delivered text, and keeps the answer last", () => {
-		const mapped = mapLiveRun(
-			live({
-				partialText: "Narration\n\nFinal",
-				partialThinking: "hmm",
-				phase: "writing",
-				runId: "run-1",
-				segmentId: "seg-1",
+		const mapped = mapHarnessLiveTurn(
+			turn({
+				parts: [
+					{ text: "hmm", type: "reasoning" },
+					{ text: "Narration\n\nFinal", type: "text" },
+				],
 			}),
 			["Narration"],
 		);
+		expect(mapped.id).toBe("live:thread-1");
 		expect(mapped.parts[0]).toMatchObject({
 			activityType: TSUKAIMA_ACTIVITY.phase,
-			content: { phase: "writing", settled: false },
+			content: { phase: "writing", settled: false, status: "running" },
 		});
+		expect(mapped.parts.at(-2)).toMatchObject({ activityType: TSUKAIMA_ACTIVITY.answer });
 		expect(mapped.parts.at(-1)).toEqual({ content: "Final", type: "text" });
 		expect(partsOf(mapped, "thinking")).toEqual([{ content: "hmm", type: "thinking" }]);
 	});
 
-	test("maps closed rounds and marks the active round", () => {
-		const mapped = mapLiveRun(
-			live({
-				model: { modelId: "model-1", providerId: "provider-1" },
-				partialText: "working",
-				rounds: [
-					round(0, {
-						intermediateText: "first",
-						stopReason: "toolUse",
-						toolCalls: [
-							{
-								argumentsText: "{}",
-								callId: "call-1",
-								isError: false,
-								output: "ok",
-								status: "done",
-								toolName: "search",
-							},
-						],
-					}),
-				],
-				tools: [],
-			}),
-		);
-		const rounds = partsOf(mapped, "activity").filter(
-			(part) => (part as { activityType: string }).activityType === TSUKAIMA_ACTIVITY.round,
-		);
-		expect(rounds).toHaveLength(2);
-		expect(rounds[1]).toMatchObject({ content: { active: true, roundIndex: 1 } });
-		expect(partsOf(mapped, "tool-call")).toHaveLength(1);
-		expect(mapped.parts.at(-1)).toEqual({ content: "working", type: "text" });
-	});
-
-	test("uses legacy steps when rounds are absent and hides the duplicate final text", () => {
-		const mapped = mapLiveRun(
-			live({
-				partialText: "final",
-				steps: [
-					{ kind: "thinking", text: "legacy thought" },
-					{ kind: "text", text: "preamble" },
-					{ kind: "text", text: "final" },
+	test("maps a failed tool call to an error call and result", () => {
+		const mapped = mapHarnessLiveTurn(
+			turn({
+				parts: [
+					{
+						args: { path: "README.md" },
+						argsText: '{"path":"README.md"}',
+						id: "call-1",
+						name: "read",
+						result: { detail: "missing" },
+						status: "failed",
+						type: "tool-call",
+					},
 				],
 			}),
 		);
-		expect(partsOf(mapped, "thinking")).toEqual([{ content: "legacy thought", type: "thinking" }]);
-		expect(partsOf(mapped, "text")).toEqual([
-			{ content: "preamble", type: "text" },
-			{ content: "final", type: "text" },
-		]);
-	});
-
-	test("marks the live answer so process renders above it", () => {
-		const mapped = mapLiveRun(live({ partialText: "streaming" }));
-		expect(mapped.parts.at(-2)).toMatchObject({
-			activityType: TSUKAIMA_ACTIVITY.answer,
-		});
-		expect(mapped.parts.at(-1)).toEqual({ content: "streaming", type: "text" });
-	});
-
-	test("emits a streaming draft tool call", () => {
-		const mapped = mapLiveRun(
-			live({ draftTools: [{ argumentsText: '{"q":', callId: "call-2", toolName: "search" }] }),
-		);
+		// A failed call is no longer active, so the phase falls back to the trailing body.
+		expect(mapped.parts[0]).toMatchObject({ content: { phase: "queued" } });
 		expect(partsOf(mapped, "tool-call")).toEqual([
 			{
-				arguments: '{"q":',
-				id: "call-2",
-				name: "search",
-				state: "input-streaming",
+				arguments: '{"path":"README.md"}',
+				id: "call-1",
+				input: { path: "README.md" },
+				name: "read",
+				output: '{\n  "detail": "missing"\n}',
+				state: "error",
 				type: "tool-call",
 			},
 		]);
+		expect(partsOf(mapped, "tool-result")[0]).toMatchObject({
+			error: '{\n  "detail": "missing"\n}',
+			state: "error",
+			toolCallId: "call-1",
+		});
+	});
+
+	test("keeps intermediate text as a process part before the answer", () => {
+		const mapped = mapHarnessLiveTurn(
+			turn({
+				parts: [
+					{ text: "checking", type: "text" },
+					{ text: "final", type: "text" },
+				],
+			}),
+		);
+		expect(partsOf(mapped, "text")).toEqual([
+			{ content: "checking", type: "text" },
+			{ content: "final", type: "text" },
+		]);
+		expect(mapped.parts.at(-2)).toMatchObject({ activityType: TSUKAIMA_ACTIVITY.answer });
+	});
+
+	test("maps an agent part to a subagent activity without media closures", () => {
+		const media: ViewPart = {
+			id: "media-1",
+			kind: "image",
+			load: async () => new Uint8Array(),
+			mimeType: "image/png",
+			name: "shot.png",
+			size: 1,
+			type: "media",
+		};
+		const mapped = mapHarnessLiveTurn(
+			turn({
+				parts: [
+					{
+						id: "agent-1",
+						name: "researcher",
+						parts: [
+							{ text: "looking", type: "reasoning" },
+							{ text: "found it", type: "text" },
+							media,
+						],
+						status: "done",
+						type: "agent",
+					},
+				],
+			}),
+		);
+		const subagent = mapped.parts.find(
+			(part) => part.type === "activity" && part.activityType === TSUKAIMA_ACTIVITY.subagent,
+		);
+		expect(subagent).toMatchObject({
+			content: {
+				id: "agent-1",
+				name: "researcher",
+				parts: [
+					{ text: "looking", type: "reasoning" },
+					{ text: "found it", type: "text" },
+				],
+				status: "done",
+			},
+		});
+		expect(JSON.stringify(mapped)).not.toContain("media-1");
+	});
+
+	test("settles the phase and records a failure when the turn errored", () => {
+		const mapped = mapHarnessLiveTurn(
+			turn({ error: "model exploded", parts: [{ text: "partial", type: "text" }] }),
+		);
+		expect(mapped.parts[0]).toMatchObject({
+			content: { failure: "model exploded", settled: true, status: "failed" },
+		});
+		expect(mapped.parts.at(-1)).toEqual({ content: "partial", type: "text" });
+	});
+
+	test("drops a trailing text that was already delivered", () => {
+		const mapped = mapHarnessLiveTurn(turn({ parts: [{ text: "already sent", type: "text" }] }), [
+			"already sent",
+		]);
+		expect(partsOf(mapped, "text")).toEqual([]);
+		expect(activityTypesOf(mapped)).not.toContain(TSUKAIMA_ACTIVITY.answer);
 	});
 });
 
@@ -393,29 +436,7 @@ describe("mapSegment", () => {
 });
 
 describe("deliveredTextsFor", () => {
-	test("matches assistant rows by run and segment", () => {
-		const texts = deliveredTextsFor(
-			[
-				message("a1", 1, {
-					contentText: "same segment",
-					runId: "run-1",
-					segmentIndex: 0,
-					senderKind: "assistant",
-				}),
-				message("a2", 2, {
-					contentText: "other segment",
-					runId: "run-1",
-					segmentIndex: 1,
-					senderKind: "assistant",
-				}),
-				message("u1", 3, { contentText: "user text", runId: "run-1" }),
-			],
-			live({ runId: "run-1", segmentIndex: 0 }),
-		);
-		expect(texts).toEqual(["same segment"]);
-	});
-
-	test("falls back to the run start time when the message has no run id", () => {
+	test("matches assistant rows that arrived after the turn started", () => {
 		const texts = deliveredTextsFor(
 			[
 				message("old", 1, {
@@ -428,10 +449,20 @@ describe("deliveredTextsFor", () => {
 					occurredAt: "2026-01-01T00:00:01.000Z",
 					senderKind: "assistant",
 				}),
+				message("user", 3, {
+					contentText: "user text",
+					occurredAt: "2026-01-01T00:00:01.500Z",
+				}),
 			],
-			live({ startedAtMs: Date.parse("2026-01-01T00:00:00.000Z") }),
+			turn({ startedAtMs: Date.parse("2026-01-01T00:00:00.000Z") }),
 		);
 		expect(texts).toEqual(["after"]);
+	});
+
+	test("returns nothing without a live turn", () => {
+		expect(deliveredTextsFor([message("a1", 1, { senderKind: "assistant" })], undefined)).toEqual(
+			[],
+		);
 	});
 });
 
@@ -466,7 +497,7 @@ describe("mapTimeline ordering", () => {
 		]);
 	});
 
-	test("overlays a live run on its persisted segment without a second bubble", () => {
+	test("overlays a live turn on its persisted running segment without a second bubble", () => {
 		const messages = [message("user-1", 1)];
 		const segments = [
 			segment("seg-a", 1, {
@@ -475,31 +506,23 @@ describe("mapTimeline ordering", () => {
 			}),
 		];
 		const mapped = mapTimeline({
-			liveRun: live({
-				partialText: "streaming",
-				runId: "run-1",
-				segmentId: "seg-a",
-				segmentIndex: 0,
-				seq: 1,
-			}),
+			liveTurn: turn({ parts: [{ text: "streaming", type: "text" }] }),
 			messages,
 			runSegments: segments,
 		});
-		expect(mapped.map((item) => item.id)).toEqual(["user-1", "live:seg-a"]);
+		expect(mapped.map((item) => item.id)).toEqual(["user-1", "live:thread-1"]);
 		expect(mapped[1]?.parts.at(-1)).toEqual({ content: "streaming", type: "text" });
 	});
 
-	test("anchors a live run with no segment at its own seq", () => {
+	test("anchors a live turn with no segment at the end", () => {
 		const mapped = mapTimeline({
-			liveRun: live({
-				partialText: "fresh",
-				runId: "run-2",
-				seq: 5,
+			liveTurn: turn({
+				parts: [{ text: "fresh", type: "text" }],
 				startedAtMs: Date.parse("2026-01-01T00:00:05.000Z"),
 			}),
 			messages: [message("user-1", 4)],
 			runSegments: [],
 		});
-		expect(mapped.map((item) => item.id)).toEqual(["user-1", "live:run-2"]);
+		expect(mapped.map((item) => item.id)).toEqual(["user-1", "live:thread-1"]);
 	});
 });

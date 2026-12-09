@@ -28,6 +28,7 @@ import {
 	MCP_SECRET_MASK,
 	mcpServerConfigSchema,
 	type McpHttpAuth,
+	type McpMediaBridgeResult,
 	type McpOAuthCompleteInput,
 	type McpServerConfig,
 	type McpServerConfigView,
@@ -42,11 +43,13 @@ import type {
 	AuditEntry,
 	PluginAuditApi,
 	PluginLogger,
+	PluginMediaApi,
 	PluginStorage,
 	PluginTool,
 	ToolInvocationContext,
 } from "@tsukaima/sdk";
 import { isAdminMcpCaller, mcpCallerIdentity } from "./auth.ts";
+import { McpMediaBridge } from "./media-bridge.ts";
 
 /** One normalized MCP content block; images stay base64 so a model can see them directly. */
 export type McpToolContent =
@@ -56,6 +59,7 @@ export type McpToolContent =
 export interface McpToolCallResult {
 	readonly content: readonly McpToolContent[];
 	readonly isError: boolean;
+	readonly mediaBridge?: McpMediaBridgeResult | undefined;
 }
 
 export interface McpManagerOptions {
@@ -63,6 +67,7 @@ export interface McpManagerOptions {
 	readonly clientName?: string;
 	readonly clientVersion?: string;
 	readonly logger: PluginLogger;
+	readonly media?: PluginMediaApi | undefined;
 	readonly oauthHost?: McpOAuthHost;
 	readonly onChanged?: () => Promise<void> | void;
 	readonly onToolsChanged?: (info: {
@@ -575,6 +580,7 @@ function canonicalToolName(serverId: string, toolName: string): string {
 export class McpManager {
 	readonly #options: McpManagerOptions;
 	readonly #oauthStore: McpOAuthStore;
+	readonly #mediaBridge: McpMediaBridge | undefined;
 	readonly #records = new Map<string, McpServerRecord>();
 	#callbackDisposer: (() => void) | undefined;
 	#started = false;
@@ -582,6 +588,7 @@ export class McpManager {
 	constructor(options: McpManagerOptions) {
 		this.#options = options;
 		this.#oauthStore = new McpOAuthStore(options.storage);
+		this.#mediaBridge = options.media === undefined ? undefined : new McpMediaBridge(options.media);
 	}
 
 	get started(): boolean {
@@ -977,14 +984,37 @@ export class McpManager {
 		}
 		const timer = setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
 		timer.unref?.();
+		let staged: Awaited<ReturnType<McpMediaBridge["stageInputArguments"]>> | undefined;
 		try {
-			const result = (await client.callTool({ arguments: args, name: toolName }, undefined, {
-				signal: controller.signal,
-				timeout: timeoutMs,
-			})) as unknown as { content?: readonly unknown[]; isError?: boolean };
+			staged =
+				this.#mediaBridge === undefined
+					? undefined
+					: await this.#mediaBridge.stageInputArguments(args);
+			const result = (await client.callTool(
+				{ arguments: staged?.args ?? args, name: toolName },
+				undefined,
+				{
+					signal: controller.signal,
+					timeout: timeoutMs,
+				},
+			)) as unknown as { content?: readonly unknown[]; isError?: boolean };
+			const normalized = normalizedContent(result.content ?? []);
+			const isError = result.isError === true;
+			if (this.#mediaBridge === undefined) {
+				return {
+					content: normalized,
+					isError,
+				};
+			}
+			const ingested = await this.#mediaBridge.ingestToolOutput({
+				content: normalized,
+				isError,
+				stagedInputMediaIds: staged?.stagedFiles.map((file) => file.mediaId),
+			});
 			return {
-				content: normalizedContent(result.content ?? []),
-				isError: result.isError === true,
+				content: ingested.content,
+				isError,
+				mediaBridge: ingested.bridge,
 			};
 		} catch (error) {
 			if (callerAborted())
@@ -1015,6 +1045,7 @@ export class McpManager {
 		} finally {
 			clearTimeout(timer);
 			signal?.removeEventListener("abort", onCallerAbort);
+			await staged?.cleanup().catch(() => undefined);
 		}
 	}
 

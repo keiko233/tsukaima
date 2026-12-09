@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Message } from "@earendil-works/pi-ai";
-import type { ConversationId, EntryId, EntryRecord, PromptInput } from "@earendil-works/pi-durable";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import { durableDocumentKinds } from "@tsukaima/contracts";
-import { openDurableStorage } from "@tsukaima/durable";
 import {
 	CONTEXT_EXTENSION_NAME,
 	PERSONA_SECTION_KEY,
@@ -17,7 +11,15 @@ import {
 	previousCompactionSummary,
 	type ContextPromptProvider,
 } from "./context.ts";
-import { PiDurableConversationHost } from "./conversation-host.ts";
+import { TanStackConversationHost } from "./harness/index.ts";
+import {
+	BACKGROUND_CONTEXT,
+	type ConversationId,
+	type EntryId,
+	type EntryRecord,
+	type Message,
+	type PromptInput,
+} from "./model-types.ts";
 
 const renderInput = { conversationId: 7 as ConversationId } as unknown as PromptInput;
 
@@ -76,26 +78,24 @@ describe("context extension", () => {
 	});
 });
 
-describe("PiDurableConversationHost context provider", () => {
+describe("TanStackConversationHost context provider", () => {
 	test("renders persona and turn context for the conversation that produced the run", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-context-"));
+		const calls: string[] = [];
+		const host = new TanStackConversationHost({
+			contextProvider: stubProvider({
+				renderTurnContext: async (request) => {
+					calls.push(`memory:${request.conversationId}`);
+					return [{ key: "memories", text: "MEMORY-TEXT" }];
+				},
+				renderPersona: async (conversationId) => {
+					calls.push(`persona:${conversationId}`);
+					return "PERSONA-TEXT";
+				},
+			}),
+			persistence: memoryPersistence(),
+			policy: { maxMessages: 20, windowMs: 20 },
+		});
 		try {
-			const calls: string[] = [];
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({
-				contextProvider: stubProvider({
-					renderTurnContext: async (request) => {
-						calls.push(`memory:${request.conversationId}`);
-						return [{ key: "memories", text: "MEMORY-TEXT" }];
-					},
-					renderPersona: async (conversationId) => {
-						calls.push(`persona:${conversationId}`);
-						return "PERSONA-TEXT";
-					},
-				}),
-				policy: { maxMessages: 20, windowMs: 20 },
-				storage,
-			});
 			expect(host.registry.snapshot().extension(CONTEXT_EXTENSION_NAME)).toBeDefined();
 			const conversationId = await host.createConversation();
 			await host.append({
@@ -105,46 +105,40 @@ describe("PiDurableConversationHost context provider", () => {
 			});
 			await waitFor(() => (calls.includes(`persona:${conversationId}`) ? true : undefined));
 			await waitFor(() => (calls.includes(`memory:${conversationId}`) ? true : undefined));
-			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host.close();
 		}
 	});
 
-	test("backfills the extension for conversations created before it existed", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-context-"));
-		try {
-			const path = join(directory, "durable.sqlite");
-			const legacyStorage = await openDurableStorage(path);
-			const legacyHost = new PiDurableConversationHost({
-				policy: { maxMessages: 20, windowMs: 20 },
-				storage: legacyStorage,
-			});
-			const conversationId = await legacyHost.createConversation();
-			await legacyHost.close(); // Closing the harness closes the storage it was opened with.
+	test("applies context provider to conversations created before it existed", async () => {
+		const persistence = memoryPersistence();
+		const host1 = new TanStackConversationHost({
+			persistence,
+			policy: { maxMessages: 20, windowMs: 20 },
+		});
+		const conversationId = await host1.createConversation();
+		await host1.close();
 
-			const storage = await openDurableStorage(path);
-			const calls: string[] = [];
-			const host = new PiDurableConversationHost({
-				contextProvider: stubProvider({
-					renderPersona: async (id) => {
-						calls.push(id);
-						return "PERSONA-TEXT";
-					},
-				}),
-				policy: { maxMessages: 20, windowMs: 20 },
-				storage,
-			});
-			await host.append({
+		const calls: string[] = [];
+		const host2 = new TanStackConversationHost({
+			contextProvider: stubProvider({
+				renderPersona: async (id) => {
+					calls.push(id);
+					return "PERSONA-TEXT";
+				},
+			}),
+			persistence,
+			policy: { maxMessages: 20, windowMs: 20 },
+		});
+		try {
+			await host2.append({
 				conversationId,
 				envelope: envelope("message-2", "still there?"),
 				submittedAtMs: Date.now(),
 			});
 			await waitFor(() => (calls.includes(conversationId) ? true : undefined));
-			await host.close();
 		} finally {
-			await rm(directory, { force: true, recursive: true });
+			await host2.close();
 		}
 	});
 });

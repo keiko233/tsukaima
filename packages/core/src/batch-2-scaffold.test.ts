@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage } from "./model-types.ts";
 import { conversationPolicySchema, defaultConversationPolicy } from "@tsukaima/contracts";
 import { directFlushDecision } from "./output-pacing.ts";
 import { narrationCandidate, samplingOverrides } from "./run-hooks.ts";

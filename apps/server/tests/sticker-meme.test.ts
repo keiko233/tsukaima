@@ -640,14 +640,19 @@ describe("sticker-meme host integration", () => {
 			port: 0,
 		});
 		try {
-			await lifecycle.updatePluginConfig("openai-compatible", {
+			await lifecycle.aiProviders.upsert({
 				apiKey: "provider-test-key",
-				baseUrl: `${server.url.origin}/v1`,
-				models: [
-					{ enabled: true, id: "text-chat", name: "Text Chat", supportsImage: false },
-					{ enabled: true, id: "vision-alpha", name: "Vision Alpha", supportsImage: true },
-					{ enabled: true, id: "vision-beta", name: "Vision Beta", supportsImage: true },
-				],
+				profile: {
+					baseUrl: `${server.url.origin}/v1`,
+					enabled: true,
+					id: "default",
+					kind: "openai-compatible",
+					models: [
+						{ enabled: true, id: "text-chat", name: "Text Chat", supportsImage: false },
+						{ enabled: true, id: "vision-alpha", name: "Vision Alpha", supportsImage: true },
+						{ enabled: true, id: "vision-beta", name: "Vision Beta", supportsImage: true },
+					],
+				},
 			});
 
 			const catalog = (await lifecycle.pluginHost.invokeRpc(
@@ -857,10 +862,15 @@ describe("sticker-meme host integration", () => {
 			port: 0,
 		});
 		try {
-			await lifecycle.updatePluginConfig("openai-compatible", {
+			await lifecycle.aiProviders.upsert({
 				apiKey: "provider-test-key",
-				baseUrl: `${server.url.origin}/v1`,
-				models: [{ enabled: true, id: "vision-beta", name: "Vision Beta", supportsImage: true }],
+				profile: {
+					baseUrl: `${server.url.origin}/v1`,
+					enabled: true,
+					id: "default",
+					kind: "openai-compatible",
+					models: [{ enabled: true, id: "vision-beta", name: "Vision Beta", supportsImage: true }],
+				},
 			});
 			await lifecycle.updatePluginConfig("sticker-meme", {
 				semanticMode: "vision",

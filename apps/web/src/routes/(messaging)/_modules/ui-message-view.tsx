@@ -44,14 +44,17 @@ import type {
 	PhaseActivityContent,
 	RoundActivityContent,
 	SegmentStatusActivityContent,
+	SubagentActivityContent,
 	TsukaimaMessageMetadata,
 } from "@/lib/tanstack-ai/tsukaima-messages";
 import { TSUKAIMA_ACTIVITY } from "@/lib/tanstack-ai/tsukaima-messages";
 import { runtimeUrl } from "@/lib/runtime-url";
 import { formatDateTime, formatTimestamp } from "../../_modules/lib/format";
+import { LiveTurnPartsView } from "./live-run-message";
 import { MessageText } from "./message-text";
 import { RunStatusLabel, statusTone, statusToneClass } from "./run-status";
 import { ThinkingBlock } from "./run-step-items";
+import { SubagentCard } from "./subagent-card";
 import { type ToolCallStatus, ToolCallRow } from "./tool-call-row";
 
 type DeliveryStatus = MessageSummary["deliveryStatus"];
@@ -427,6 +430,7 @@ export interface ParsedAssistant {
 	replyLurk?: string;
 	replyTo?: MessageReplyPreview;
 	segment?: SegmentStatusActivityContent;
+	subagents: SubagentActivityContent[];
 }
 
 function toolOutputOf(result: ToolResultPart | undefined): string {
@@ -441,7 +445,12 @@ function resultStateOf(state: ToolResultPart["state"]): ToolCallStatus {
 
 /** Split one assistant `UIMessage` into process rounds, the answer, and its sidecar metadata. */
 export function parseAssistant(message: UIMessage): ParsedAssistant {
-	const parsed: ParsedAssistant = { answerMedia: [], answerText: "", process: [] };
+	const parsed: ParsedAssistant = {
+		answerMedia: [],
+		answerText: "",
+		process: [],
+		subagents: [],
+	};
 	const tools = new Map<string, ProcessTool>();
 	const calls = new Map<string, ToolCallPart>();
 	let current: ProcessRound | undefined;
@@ -527,6 +536,9 @@ export function parseAssistant(message: UIMessage): ParsedAssistant {
 				}
 				case TSUKAIMA_ACTIVITY.media:
 					parsed.answerMedia.push(mediaOf(part));
+					continue;
+				case TSUKAIMA_ACTIVITY.subagent:
+					parsed.subagents.push(activityContent<SubagentActivityContent>(part));
 					continue;
 				default:
 					continue;
@@ -1028,6 +1040,21 @@ function AssistantRow({
 						working={processWorking}
 					/>
 				) : null}
+				{parsed.subagents.length === 0 ? null : (
+					<div className="flex w-full max-w-[46rem] min-w-0 flex-col items-start gap-1.5">
+						{parsed.subagents.map((subagent, index) => (
+							<SubagentCard content={subagent} key={`subagent-${subagent.id}-${index}`}>
+								{subagent.parts.length > 0 ? (
+									<LiveTurnPartsView
+										markdown={markdown}
+										parts={subagent.parts}
+										working={processWorking && subagent.status === "running"}
+									/>
+								) : null}
+							</SubagentCard>
+						))}
+					</div>
+				)}
 				{hasAnswer ? (
 					<MessageBubble variant="ghost" className="max-w-full">
 						<MessageBubbleContent className="max-w-[46rem]">

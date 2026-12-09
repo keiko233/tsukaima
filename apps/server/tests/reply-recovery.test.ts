@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import {
+	createDrizzleHarnessPersistence,
 	createFakeModel,
 	createSlowStreamingModel,
-	PiDurableConversationHost,
+	TanStackConversationHost,
 } from "@tsukaima/core";
 import {
 	auditLog,
@@ -20,7 +21,6 @@ import {
 	replyDispatchIntents,
 	pluginFollowUpIntents,
 } from "@tsukaima/db";
-import { BACKGROUND_CONTEXT, openDurableStorage } from "@tsukaima/durable";
 import type { MessageEnvelope } from "@tsukaima/contracts";
 import {
 	ONEBOT_TRANSPORT_FACTORY_BINDING,
@@ -149,11 +149,13 @@ async function seedCrashedTurn(
 		readonly seedBackground?: boolean;
 	} = {},
 ): Promise<CrashedTurn> {
-	const storage = await openDurableStorage(join(dataDir, "durable.sqlite"));
+	const domainDbPath = join(dataDir, "domain.sqlite");
+	const database = await openDomainDatabase(domainDbPath);
+	migrateDomainDatabase(database);
 	const history = options.history ?? [];
-	const crashedHost = new PiDurableConversationHost({
+	const crashedHost = new TanStackConversationHost({
 		model: createFakeModel({ responses: [...history, text] }),
-		storage,
+		persistence: createDrizzleHarnessPersistence(database).persistence,
 	});
 	const durableConversationId = await crashedHost.createConversation();
 	for (let index = 0; index < [...history, text].length; index += 1) {
@@ -181,16 +183,17 @@ async function seedCrashedTurn(
 		});
 	}
 	await crashedHost.close();
-	await storage.close(BACKGROUND_CONTEXT);
+	database.$client.close();
 	const lastIndex = history.length;
 	const finalRequestId =
 		options.requestId ?? `${durableConversationId}:activity#crash-${lastIndex}`;
-	const reopened = await openDurableStorage(join(dataDir, "durable.sqlite"));
-	const answer = await new PiDurableConversationHost({ storage: reopened }).resolveSubmissionAnswer(
-		durableConversationId,
-		finalRequestId,
-	);
-	await reopened.close(BACKGROUND_CONTEXT);
+	const reopenedDb = await openDomainDatabase(domainDbPath);
+	const reopenedHost = new TanStackConversationHost({
+		persistence: createDrizzleHarnessPersistence(reopenedDb).persistence,
+	});
+	const answer = await reopenedHost.resolveSubmissionAnswer(durableConversationId, finalRequestId);
+	await reopenedHost.close();
+	reopenedDb.$client.close();
 	if (answer.status !== "answered") throw new Error("Seeded turn did not answer");
 	return {
 		answerText: text,
@@ -905,16 +908,17 @@ describe("durable reply expectations", () => {
 	test("resumes an interrupted turn after restart and delivers its answer", async () => {
 		const dataDir = await fs.mkdtemp(join(tmpdir(), "tsukaima-answer-interrupted-"));
 		directories.push(dataDir);
-		const storage = await openDurableStorage(join(dataDir, "durable.sqlite"));
+		const database = await openDomainDatabase(join(dataDir, "domain.sqlite"));
+		migrateDomainDatabase(database);
 		let runStarted = false;
-		const crashedHost = new PiDurableConversationHost({
+		const crashedHost = new TanStackConversationHost({
 			model: createSlowStreamingModel(["partial-1", "partial-2", "partial-3"], {
 				delayMs: 250,
 			}),
 			onLiveRun: (state) => {
 				if (!state.settled) runStarted = true;
 			},
-			storage,
+			persistence: createDrizzleHarnessPersistence(database).persistence,
 		});
 		const durableConversationId = await crashedHost.createConversation();
 		const requestId = `${durableConversationId}:activity#interrupted-1`;
@@ -925,8 +929,8 @@ describe("durable reply expectations", () => {
 			submittedAtMs: Date.now(),
 		});
 		await waitFor(() => (runStarted ? true : undefined));
-		await crashedHost.close();
-		await storage.close(BACKGROUND_CONTEXT);
+		await crashedHost.close({ recoverable: true });
+		database.$client.close();
 
 		const { sessionId } = await seedDomainSession(dataDir, durableConversationId);
 		await seedExpectation(dataDir, sessionId, requestId);
@@ -964,9 +968,9 @@ describe("durable reply expectations", () => {
 			expect(rows[0]?.state).toBe("settled");
 
 			await waitFor(async () =>
-				(await lifecycle.liveRuns.snapshots()).length === 0 ? true : undefined,
+				(await lifecycle.conversationRuns.activeRun(sessionId)) === undefined ? true : undefined,
 			);
-			expect(await lifecycle.liveRuns.snapshots()).toHaveLength(0);
+			expect(await lifecycle.conversationRuns.activeRun(sessionId)).toBeUndefined();
 		} finally {
 			await lifecycle.stop();
 		}

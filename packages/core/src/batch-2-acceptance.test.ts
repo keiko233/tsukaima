@@ -1,24 +1,75 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Extension } from "@earendil-works/pi-durable";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import {
 	conversationPolicySchema,
 	defaultConversationPolicy,
 	type MessageEnvelope,
 } from "@tsukaima/contracts";
-import { openDurableStorage } from "@tsukaima/durable";
 import {
 	type ConversationAnswer,
 	type ConversationNarration,
-	type DurableConversationHostOptions,
+	createAdapterBackedModelPort,
 	createFakeModel,
-	createOpenAICompatibleModelPort,
+	createOpenAICompatibleAdapter,
+	type DurableExtension as Extension,
 	extractLurkMarker,
 	LENGTH_CONTINUATION_PROMPT,
-	PiDurableConversationHost,
+	TanStackConversationHost,
+	type TanStackConversationHostOptions,
 } from "./index.ts";
+
+function createScriptedOpenAIPort(
+	config: {
+		readonly apiKey: string;
+		readonly baseUrl: string;
+		readonly fetch: typeof globalThis.fetch;
+		readonly providerId?: string;
+	},
+	models: readonly {
+		readonly capabilities?: readonly string[];
+		readonly maxOutputTokens?: number;
+		readonly modelId: string;
+		readonly requestTimeoutMs?: number;
+		readonly stop?: readonly string[];
+		readonly supportsTools?: boolean;
+		readonly temperature?: number;
+		readonly topP?: number;
+	}[],
+) {
+	const fallbackModel = models[0];
+	const providerId = config.providerId ?? "openai-compatible";
+	return createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => {
+				const selected = models.find((item) => item.modelId === input.modelId) ?? fallbackModel;
+				return {
+					adapter: createOpenAICompatibleAdapter(input.modelId, {
+						apiKey: config.apiKey,
+						baseURL: config.baseUrl,
+						fetch: config.fetch,
+						...(selected?.requestTimeoutMs === undefined
+							? {}
+							: { timeoutMs: selected.requestTimeoutMs }),
+					}),
+					...(selected?.maxOutputTokens === undefined
+						? {}
+						: { maxOutputTokens: selected.maxOutputTokens }),
+					modelId: input.modelId,
+					providerId: input.providerId,
+					supportsReasoning: false,
+				};
+			},
+		},
+		api: "openai-compatible",
+		baseUrl: config.baseUrl,
+		models: models.map((item) => ({
+			...(item.capabilities === undefined ? {} : { capabilities: item.capabilities }),
+			id: item.modelId,
+			...(item.maxOutputTokens === undefined ? {} : { maxOutputTokens: item.maxOutputTokens }),
+		})),
+		providerId,
+	});
+}
 
 const conversationEnvelope = (id: string, text: string, receivedAtMs = 1): MessageEnvelope => ({
 	channelId: "test",
@@ -42,25 +93,19 @@ async function waitFor<T>(read: () => T | undefined, timeoutMs = 15_000): Promis
 }
 
 async function withHost(
-	run: (host: PiDurableConversationHost) => Promise<void>,
-	options: Omit<DurableConversationHostOptions, "storage"> = {},
+	run: (host: TanStackConversationHost) => Promise<void>,
+	options: Omit<TanStackConversationHostOptions, "persistence"> = {},
 ): Promise<void> {
-	const directory = await mkdtemp(join(tmpdir(), "tsukaima-batch-2-core-"));
+	const host = new TanStackConversationHost({
+		persistence: memoryPersistence(),
+		policy: { maxMessages: 20, windowMs: 20 },
+		timeZone: "UTC",
+		...options,
+	});
 	try {
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-		const host = new PiDurableConversationHost({
-			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
-			timeZone: "UTC",
-			...options,
-		});
-		try {
-			await run(host);
-		} finally {
-			await host.close();
-		}
+		await run(host);
 	} finally {
-		await rm(directory, { force: true, recursive: true });
+		await host.close();
 	}
 }
 
@@ -205,7 +250,7 @@ describe("Batch 2 acceptance: mid-turn narration", () => {
 			],
 		};
 		const requests: unknown[] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://scripted-tool.invalid/v1",
@@ -285,7 +330,7 @@ describe("Batch 2 acceptance: lurk and length truncation", () => {
 	test("bounded continuations advance past one and finish with a complete answer", async () => {
 		const requests: Array<{ readonly messages?: readonly unknown[] }> = [];
 		let call = 0;
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://scripted-length.invalid/v1",
@@ -344,7 +389,7 @@ describe("Batch 2 acceptance: lurk and length truncation", () => {
 
 	test("a completed continuation is delivered as the final answer without truncation", async () => {
 		let call = 0;
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://scripted-continue.invalid/v1",
@@ -398,7 +443,7 @@ describe("Batch 2 acceptance: sampling and request timeout", () => {
 		const bodies: Array<Record<string, unknown>> = [];
 		let firstAborted = false;
 		let calls = 0;
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://slow-upstream.invalid/v1",

@@ -3,9 +3,11 @@ import { and, desc, eq } from "drizzle-orm";
 import {
 	messagePartsText,
 	messagePartSchema,
+	type ConversationPolicy,
 	type MessageEnvelope,
 	type MessagePart,
 } from "@tsukaima/contracts";
+import { resolveOutboundEmojiPolicy, sanitizeOutboundEmojiParts } from "@tsukaima/core";
 import {
 	chatObjects,
 	conversations,
@@ -29,15 +31,17 @@ import type { ChannelRegistry } from "./channel-registry.ts";
 import type { ConversationRouter } from "./conversation-router.ts";
 import type { ConversationRunService } from "./conversation-runs.ts";
 import type { HookBus } from "./hook-bus.ts";
-import type { LiveRunCache } from "./live-run-cache.ts";
 
 export interface OutboundServiceOptions {
 	readonly audit?: (entry: AuditEntry) => Promise<void>;
 	readonly channels: ChannelRegistry;
 	readonly database: () => TsukaimaDatabase | undefined;
+	/**
+	 * Resolve the effective conversation policy for a domain session so the outbound Unicode emoji
+	 * guardrail honors `pacing.emojiPolicy`. Without it, IM conversations default to `"forbid"`.
+	 */
+	readonly effectivePolicy?: (sessionId: string) => Promise<ConversationPolicy | undefined>;
 	readonly hooks?: HookBus;
-	/** Live rounds and segment view advanced when a mid-turn send closes a segment. */
-	readonly liveRuns?: LiveRunCache | undefined;
 	readonly logger: Logger;
 	/**
 	 * Report a successful channel send to the reply dispatcher, so a final answer repeating the
@@ -79,8 +83,8 @@ export class OutboundService {
 	readonly #audit: ((entry: AuditEntry) => Promise<void>) | undefined;
 	readonly #channels: ChannelRegistry;
 	readonly #database: () => TsukaimaDatabase | undefined;
+	readonly #effectivePolicy: OutboundServiceOptions["effectivePolicy"];
 	readonly #hooks: HookBus | undefined;
-	readonly #liveRuns: OutboundServiceOptions["liveRuns"];
 	readonly #logger: Logger;
 	readonly #onDirectSend: OutboundServiceOptions["onDirectSend"];
 	readonly #onToolSend: OutboundServiceOptions["onToolSend"];
@@ -92,8 +96,8 @@ export class OutboundService {
 		this.#audit = options.audit;
 		this.#channels = options.channels;
 		this.#database = options.database;
+		this.#effectivePolicy = options.effectivePolicy;
 		this.#hooks = options.hooks;
-		this.#liveRuns = options.liveRuns;
 		this.#logger = options.logger;
 		this.#onDirectSend = options.onDirectSend;
 		this.#onToolSend = options.onToolSend;
@@ -170,13 +174,25 @@ export class OutboundService {
 		if (external && adapter === undefined) {
 			throw new Error(`Channel ${session.channelId} is not registered`);
 		}
-		const parts = await this.#transformParts(input.parts, {
+		const transformedParts = await this.#transformParts(input.parts, {
 			channelId: session.channelId,
 			chatKind: session.chatKind,
 			chatObjectId: session.chatObjectId,
 			conversationId: session.durableConversationId,
 			sessionId: session.sessionId,
 		});
+		const parts = await this.#applyEmojiGuard(
+			transformedParts,
+			session.chatKind,
+			session.sessionId,
+		);
+		if (parts.length === 0) {
+			this.#logger.info("plugin conversation send suppressed: emoji-only payload", {
+				conversationId: session.sessionId,
+				pluginId,
+			});
+			return {};
+		}
 		const now = new Date().toISOString();
 		const id = randomUUID();
 		const durableEntryId = `outbound:${id}`;
@@ -207,14 +223,10 @@ export class OutboundService {
 			updatedAt: now,
 		});
 		if (anchor !== undefined && runs !== undefined) {
-			const split = await runs.splitSegmentForOutbound({
+			await runs.splitSegmentForOutbound({
 				conversationId: session.sessionId,
-				currentRounds: this.#liveRuns?.currentRounds(session.sessionId),
 				finalMessageId: id,
 			});
-			if (split !== undefined) {
-				await this.#liveRuns?.advanceSegment(session.sessionId, split.segment);
-			}
 		}
 		const recordEmission = () => {
 			// Only real chat text counts as a direct send; a sticker/media-only part renders as
@@ -346,6 +358,40 @@ export class OutboundService {
 		return parts;
 	}
 
+	/**
+	 * Deterministically enforce the conversation's outbound Unicode emoji policy on a send.
+	 * Non-text parts (image/sticker/audio/video/file) pass through completely untouched; only
+	 * text parts are stripped, and an emoji-only text part is dropped. When nothing remains the
+	 * caller suppresses the send instead of posting an empty message.
+	 */
+	async #applyEmojiGuard(
+		parts: readonly MessagePart[],
+		chatKind: string,
+		sessionId: string,
+	): Promise<readonly MessagePart[]> {
+		let emojiPolicy = resolveOutboundEmojiPolicy(chatKind);
+		if (this.#effectivePolicy !== undefined) {
+			try {
+				const policy = await this.#effectivePolicy(sessionId);
+				emojiPolicy = resolveOutboundEmojiPolicy(chatKind, policy?.pacing.emojiPolicy);
+			} catch (error) {
+				this.#logger.debug("outbound emoji policy lookup failed; defaulting to forbid", {
+					conversationId: sessionId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		const result = sanitizeOutboundEmojiParts(parts, { policy: emojiPolicy });
+		if (result.hadEmoji) {
+			this.#logger.debug("outbound unicode emoji stripped from channel send", {
+				becameEmpty: result.becameEmpty,
+				conversationId: sessionId,
+				removedCount: result.removedCount,
+			});
+		}
+		return result.parts;
+	}
+
 	async #sendResolved(
 		pluginId: string,
 		input: PluginOutboundSendInput,
@@ -354,13 +400,22 @@ export class OutboundService {
 	): Promise<SendResult> {
 		const database = this.#requireDatabase();
 		const { target } = input;
-		const parts = await this.#transformParts(input.parts, {
+		const transformedParts = await this.#transformParts(input.parts, {
 			channelId: target.channelId,
 			chatKind: target.kind,
 			chatObjectId: resolved.chatObjectId,
 			conversationId: resolved.durableConversationId,
 			sessionId: resolved.sessionId,
 		});
+		const parts = await this.#applyEmojiGuard(transformedParts, kind, resolved.sessionId);
+		if (parts.length === 0) {
+			this.#logger.info("plugin outbound send suppressed: emoji-only payload", {
+				conversationId: resolved.sessionId,
+				pluginId,
+				targetKind: target.kind,
+			});
+			return {};
+		}
 		// A tool send from another conversation (cross-chat `onebot-napcat.send`) is recorded in
 		// the target transcript, but it must never mark the target's active turn as already
 		// shown: the reply to that turn is unrelated to this message.
@@ -395,14 +450,10 @@ export class OutboundService {
 			updatedAt: now,
 		});
 		if (originMatches && anchor !== undefined && runs !== undefined) {
-			const split = await runs.splitSegmentForOutbound({
+			await runs.splitSegmentForOutbound({
 				conversationId: resolved.sessionId,
-				currentRounds: this.#liveRuns?.currentRounds(resolved.sessionId),
 				finalMessageId: id,
 			});
-			if (split !== undefined) {
-				await this.#liveRuns?.advanceSegment(resolved.sessionId, split.segment);
-			}
 		}
 		this.#logger.debug("plugin outbound send recorded", {
 			conversationId: resolved.sessionId,

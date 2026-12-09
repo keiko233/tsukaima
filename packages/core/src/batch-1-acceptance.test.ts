@@ -2,18 +2,72 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contentText } from "@earendil-works/pi-ai/utils/text";
-import type { Extension } from "@earendil-works/pi-durable";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import type { MessageEnvelope } from "@tsukaima/contracts";
-import { openDurableStorage } from "@tsukaima/durable";
 import {
 	type ContextPromptProvider,
-	type DurableConversationHostOptions,
+	contentText,
+	createAdapterBackedModelPort,
 	createFakeModel,
-	createOpenAICompatibleModelPort,
+	createOpenAICompatibleAdapter,
 	createSlowStreamingModel,
-	PiDurableConversationHost,
+	type DurableExtension as Extension,
+	TanStackConversationHost,
+	type TanStackConversationHostOptions,
 } from "./index.ts";
+
+function createScriptedOpenAIPort(
+	config: {
+		readonly apiKey: string;
+		readonly baseUrl: string;
+		readonly fetch: typeof globalThis.fetch;
+		readonly providerId?: string;
+	},
+	models: readonly {
+		readonly capabilities?: readonly string[];
+		readonly maxOutputTokens?: number;
+		readonly modelId: string;
+		readonly requestTimeoutMs?: number;
+		readonly stop?: readonly string[];
+		readonly supportsTools?: boolean;
+		readonly temperature?: number;
+		readonly topP?: number;
+	}[],
+) {
+	const fallbackModel = models[0];
+	const providerId = config.providerId ?? "openai-compatible";
+	return createAdapterBackedModelPort({
+		adapterPort: {
+			resolveAdapter: async (input) => {
+				const selected = models.find((item) => item.modelId === input.modelId) ?? fallbackModel;
+				return {
+					adapter: createOpenAICompatibleAdapter(input.modelId, {
+						apiKey: config.apiKey,
+						baseURL: config.baseUrl,
+						fetch: config.fetch,
+						...(selected?.requestTimeoutMs === undefined
+							? {}
+							: { timeoutMs: selected.requestTimeoutMs }),
+					}),
+					...(selected?.maxOutputTokens === undefined
+						? {}
+						: { maxOutputTokens: selected.maxOutputTokens }),
+					modelId: input.modelId,
+					providerId: input.providerId,
+					supportsReasoning: false,
+				};
+			},
+		},
+		api: "openai-compatible",
+		baseUrl: config.baseUrl,
+		models: models.map((item) => ({
+			...(item.capabilities === undefined ? {} : { capabilities: item.capabilities }),
+			id: item.modelId,
+			...(item.maxOutputTokens === undefined ? {} : { maxOutputTokens: item.maxOutputTokens }),
+		})),
+		providerId,
+	});
+}
 
 const conversationEnvelope = (
 	id: string,
@@ -52,15 +106,14 @@ async function waitForAsync<T>(read: () => Promise<T | undefined>, timeoutMs = 1
 }
 
 async function withHost(
-	run: (host: PiDurableConversationHost, directory: string) => Promise<void>,
-	options: Omit<DurableConversationHostOptions, "storage"> = {},
+	run: (host: TanStackConversationHost, directory: string) => Promise<void>,
+	options: Omit<TanStackConversationHostOptions, "persistence"> = {},
 ): Promise<void> {
 	const directory = await mkdtemp(join(tmpdir(), "tsukaima-batch-1-"));
 	try {
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-		const host = new PiDurableConversationHost({
+		const host = new TanStackConversationHost({
+			persistence: memoryPersistence(),
 			policy: { maxMessages: 20, windowMs: 20 },
-			storage,
 			timeZone: "UTC",
 			...options,
 		});
@@ -76,6 +129,7 @@ async function withHost(
 
 type CapturedContext = {
 	readonly messages?: readonly { readonly content?: unknown; readonly role?: string }[];
+	readonly systemPrompt?: string;
 };
 
 const captureStreams = (model: ReturnType<typeof createFakeModel>, contexts: CapturedContext[]) => {
@@ -125,11 +179,15 @@ describe("Batch 1 acceptance: stable static prompt", () => {
 			},
 		);
 		expect(contexts).toHaveLength(8);
+		const expectedSystem = contexts[0]?.systemPrompt;
+		expect(expectedSystem).toContain("SYSTEM-STATIC");
+		expect(expectedSystem).toContain("PERSONA-STATIC");
+		expect(expectedSystem).toContain("- STATIC-RULE");
 		for (const context of contexts) {
+			expect(context.systemPrompt).toBe(expectedSystem);
 			const messages = context.messages ?? [];
 			const systemMessages = messages.filter((message) => message.role === "system");
-			expect(systemMessages).toHaveLength(1);
-			expect(messages[0]?.role).toBe("system");
+			expect(systemMessages).toHaveLength(0);
 			expect(JSON.stringify(messages)).not.toContain("Updated system prompt section");
 		}
 	});
@@ -147,7 +205,7 @@ describe("Batch 1 acceptance: ephemeral context across tool rounds", () => {
 			},
 		};
 		const requests: unknown[] = [];
-		const model = createOpenAICompatibleModelPort(
+		const model = createScriptedOpenAIPort(
 			{
 				apiKey: "test-key",
 				baseUrl: "http://scripted-tool.invalid/v1",

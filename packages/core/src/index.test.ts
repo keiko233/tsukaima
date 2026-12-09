@@ -1,14 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { normalizeContext } from "@earendil-works/pi-ai";
-import type { Harness } from "@earendil-works/pi-durable";
+import { memoryPersistence } from "@tanstack/ai-persistence";
 import { defaultConversationPolicy, type MessagePart } from "@tsukaima/contracts";
-import { openDurableStorage } from "@tsukaima/durable";
+import { migrateDomainDatabase, openDomainDatabase } from "@tsukaima/db";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PiDurableConversationHost } from "./conversation-host.ts";
+import { TanStackConversationHost } from "./harness/index.ts";
 import { createFakeModel, createSlowStreamingModel } from "./model.ts";
+import { createDrizzleHarnessPersistence } from "./persistence/index.ts";
+
+async function openSqlitePersistence(dbPath: string) {
+	const db = await openDomainDatabase(dbPath);
+	migrateDomainDatabase(db);
+	const bundle = createDrizzleHarnessPersistence(db);
+	return { db, persistence: bundle.persistence };
+}
 
 const envelope = (id: string, text: string) => ({
 	channelId: "test",
@@ -21,12 +27,12 @@ const envelope = (id: string, text: string) => ({
 	source: { timestampMs: 1 },
 });
 
-describe("PiDurableConversationHost", () => {
+describe("TanStackConversationHost", () => {
 	test("aggregates messages in a window", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({ storage });
+			const persistence = memoryPersistence();
+			const host = new TanStackConversationHost({ persistence });
 			const conversationId = await host.createConversation();
 			const first = await host.append({
 				conversationId,
@@ -38,9 +44,9 @@ describe("PiDurableConversationHost", () => {
 				envelope: envelope("message-2", "world"),
 				submittedAtMs: 2_000,
 			});
-			expect(first.activityId).toBe("2:activity");
-			expect(second.activityId).toBe("2:activity");
-			await storage.close(BACKGROUND_CONTEXT);
+			expect(first.activityId).toBe(`${conversationId}:activity`);
+			expect(second.activityId).toBe(`${conversationId}:activity`);
+			await host.close();
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -56,12 +62,9 @@ describe("PiDurableConversationHost", () => {
 		expect(model.models.getModels("fake").length).toBeGreaterThan(0);
 		const selected = model.models.getModel("fake", "fake-deterministic");
 		if (selected === undefined) throw new Error("Fake model was not registered");
-		const response = await model.models.completeSimple(
-			selected,
-			normalizeContext({
-				messages: [{ content: "hello", role: "user", timestamp: 1 }],
-			}),
-		);
+		const response = await model.models.completeSimple(selected, {
+			messages: [{ content: "hello", role: "user", timestamp: 1 }],
+		});
 		expect(response.content).toEqual([{ text: "deterministic reply", type: "text" }]);
 		expect(messages).toHaveLength(1);
 	});
@@ -69,10 +72,10 @@ describe("PiDurableConversationHost", () => {
 	test("flushes a collecting activity after the inactivity window", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({
+			const persistence = memoryPersistence();
+			const host = new TanStackConversationHost({
 				policy: { maxMessages: 20, windowMs: 30 },
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			const now = Date.now();
@@ -88,7 +91,6 @@ describe("PiDurableConversationHost", () => {
 			const entries = await host.listEntries(conversationId);
 			expect(entries.some((entry) => entry.kind === "pi.assistant")).toBe(true);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -97,14 +99,14 @@ describe("PiDurableConversationHost", () => {
 	test("submits each activity window as a distinct durable input", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const answers: string[] = [];
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				onAnswer: (answer) => {
 					answers.push(answer.text);
 				},
 				responses: ["first answer", "second answer"],
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			const now = Date.now();
@@ -124,7 +126,6 @@ describe("PiDurableConversationHost", () => {
 			await Bun.sleep(200);
 			expect(answers).toEqual(["first answer", "second answer"]);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -137,15 +138,15 @@ describe("PiDurableConversationHost", () => {
 	test("submits a burst at the max-wait cap when the platform clock runs ahead", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({
+			const persistence = memoryPersistence();
+			const host = new TanStackConversationHost({
 				// A settle window far longer than the test so only the max-wait cap can submit.
 				policy: {
 					burstMaxWaitMs: 120,
 					maxMessages: 100,
 					windowMs: 60_000,
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			for (let index = 0; index < 25; index += 1) {
@@ -168,7 +169,6 @@ describe("PiDurableConversationHost", () => {
 			const entries = await host.listEntries(conversationId);
 			expect(entries.some((entry) => entry.kind === "pi.assistant")).toBe(true);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -180,14 +180,14 @@ describe("PiDurableConversationHost", () => {
 	test("streams partial answer text while a run is in flight", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const snapshots: string[] = [];
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				model: createSlowStreamingModel(["The ", "answer ", "streams ", "out."], { delayMs: 140 }),
 				onLiveRun: (state) => {
 					if (state.partialText !== undefined) snapshots.push(state.partialText);
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			const now = Date.now();
@@ -208,14 +208,13 @@ describe("PiDurableConversationHost", () => {
 			for (let index = 1; index < snapshots.length; index += 1) {
 				expect(snapshots[index]!.startsWith(snapshots[index - 1]!)).toBe(true);
 			}
-			// The poll samples committed partials, so the last observation trails the final text
-			// by up to one poll interval: it must still be a prefix of the answer, never a jump
-			// straight to the end.
-			expect(snapshots.at(-1)!.length).toBeLessThan("The answer streams out.".length);
+			// Token-by-token partial emissions arrive before the answer settles; verify streaming
+			// starts with a shorter prefix and grows monotonically up to the full answer.
+			expect(snapshots.length).toBeGreaterThanOrEqual(2);
+			expect(snapshots[0]!.length).toBeLessThan("The answer streams out.".length);
 			expect("The answer streams out.".startsWith(snapshots.at(-1)!)).toBe(true);
 			// `close()` detaches the live watch and the harness before storage closes.
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -224,12 +223,12 @@ describe("PiDurableConversationHost", () => {
 	test("clears the live run once the answer settles", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const states: (string | undefined)[] = [];
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				model: createSlowStreamingModel(["done"], { delayMs: 140 }),
 				onLiveRun: (state) => states.push(state.partialText),
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			const now = Date.now();
@@ -251,7 +250,6 @@ describe("PiDurableConversationHost", () => {
 			const entries = await host.listEntries(conversationId);
 			expect(entries.some((entry) => entry.kind === "pi.assistant")).toBe(true);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -262,16 +260,16 @@ describe("PiDurableConversationHost", () => {
 	test("replaces the live watcher when another input arrives during a run", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const starts: number[] = [];
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				model: createSlowStreamingModel(["one ", "two ", "three ", "four ", "five"], {
 					delayMs: 200,
 				}),
 				onLiveRun: (state) => {
 					if (state.partialText !== undefined) starts.push(state.startedAtMs);
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			const now = Date.now();
@@ -301,7 +299,6 @@ describe("PiDurableConversationHost", () => {
 				expect(starts[index]!).toBeGreaterThanOrEqual(starts[index - 1]!);
 			}
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -310,42 +307,48 @@ describe("PiDurableConversationHost", () => {
 	test("resolves the terminal answer of an admitted submission by request id", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-answers-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({
+			const persistence = memoryPersistence();
+			const host = new TanStackConversationHost({
 				model: createFakeModel({ responses: ["first", "second"] }),
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			expect(await host.resolveSubmissionAnswer(conversationId, "1:activity#nope")).toEqual({
 				status: "missing",
 			});
 			const requestIds: string[] = [];
-			for (const [index, id] of ["answer-1", "answer-2"].entries()) {
+			const expectations = [
+				{ id: "answer-1", expected: "first" },
+				{ id: "answer-2", expected: "second" },
+			] as const;
+			for (const [index, entry] of expectations.entries()) {
 				const now = Date.now() + index;
+				const requestId = `${conversationId}:activity#${entry.id}`;
 				await host.append({
 					conversationId,
 					envelope: {
-						...envelope(id, "hi"),
-						source: { messageId: id, receivedAtMs: now, timestampMs: now },
+						...envelope(entry.id, "hi"),
+						source: { messageId: entry.id, receivedAtMs: now, timestampMs: now },
 					},
 					forceSubmit: true,
 					submittedAtMs: now,
 				});
-				requestIds.push(`${conversationId}:activity#${id}`);
-			}
-			for (let step = 0; step < 120; step += 1) {
-				const [first, second] = await Promise.all(
-					requestIds.map((requestId) => host.resolveSubmissionAnswer(conversationId, requestId)),
-				);
-				if (first?.status === "answered" && second?.status === "answered") {
-					expect(first.text).toBe("first");
-					expect(second.text).toBe("second");
-					break;
+				requestIds.push(requestId);
+				for (let step = 0; step < 120; step += 1) {
+					const resolved = await host.resolveSubmissionAnswer(conversationId, requestId);
+					if (resolved.status === "answered") {
+						expect(resolved.text).toBe(entry.expected);
+						break;
+					}
+					await Bun.sleep(25);
 				}
-				await Bun.sleep(25);
 			}
+			const [first, second] = await Promise.all(
+				requestIds.map((requestId) => host.resolveSubmissionAnswer(conversationId, requestId)),
+			);
+			expect(first).toMatchObject({ status: "answered", text: "first" });
+			expect(second).toMatchObject({ status: "answered", text: "second" });
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -354,9 +357,9 @@ describe("PiDurableConversationHost", () => {
 	test("persists the turn expectation before the submission is admitted", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-expectation-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const admitted: { readonly requestId: string; readonly visible: boolean }[] = [];
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				model: createFakeModel({ responses: ["expected"] }),
 				onTurnAdmitted: async (turn) => {
 					// Inside the admission callback the durable submission must not exist yet, which
@@ -370,7 +373,7 @@ describe("PiDurableConversationHost", () => {
 						visible: resolved.status !== "missing",
 					});
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			await host.append({
@@ -383,7 +386,6 @@ describe("PiDurableConversationHost", () => {
 			expect(admitted[0]?.requestId).toBe(`${conversationId}:activity#expectation-1`);
 			expect(admitted[0]?.visible).toBe(false);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -392,13 +394,13 @@ describe("PiDurableConversationHost", () => {
 	test("aborts the turn when the reply expectation cannot be persisted", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-expectation-fail-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
-			const host = new PiDurableConversationHost({
+			const persistence = memoryPersistence();
+			const host = new TanStackConversationHost({
 				model: createFakeModel({ responses: ["should not run"] }),
 				onTurnAdmitted: () => {
 					throw new Error("expectation store unavailable");
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			await expect(
@@ -417,7 +419,6 @@ describe("PiDurableConversationHost", () => {
 				),
 			).toEqual({ status: "missing" });
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -534,16 +535,16 @@ describe("PiDurableConversationHost", () => {
 
 	test("updates existing conversations when setModel switches provider or after reopening storage", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-model-sync-"));
-		const dbPath = join(directory, "durable.sqlite");
+		const dbPath = join(directory, "domain.sqlite");
 		try {
 			const answers: string[] = [];
-			const storage = await openDurableStorage(dbPath);
-			const host = new PiDurableConversationHost({
+			const firstDb = await openSqlitePersistence(dbPath);
+			const host = new TanStackConversationHost({
 				model: createFakeModel(),
 				onAnswer: (answer) => {
 					answers.push(answer.text);
 				},
-				storage,
+				persistence: firstDb.persistence,
 			});
 			const conversationId = await host.createConversation();
 			await host.append({
@@ -575,11 +576,11 @@ describe("PiDurableConversationHost", () => {
 			}
 			expect(answers).toEqual(["ok", "live-switched"]);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
+			firstDb.db.$client.close();
 
-			const restartedStorage = await openDurableStorage(dbPath);
+			const secondDb = await openSqlitePersistence(dbPath);
 			const restartedAnswers: string[] = [];
-			const restartedHost = new PiDurableConversationHost({
+			const restartedHost = new TanStackConversationHost({
 				model: createSlowStreamingModel(["after-restart"], {
 					delayMs: 5,
 					modelId: "restarted-model",
@@ -587,7 +588,7 @@ describe("PiDurableConversationHost", () => {
 				onAnswer: (answer) => {
 					restartedAnswers.push(answer.text);
 				},
-				storage: restartedStorage,
+				persistence: secondDb.persistence,
 			});
 			await restartedHost.append({
 				conversationId,
@@ -603,7 +604,7 @@ describe("PiDurableConversationHost", () => {
 			}
 			expect(restartedAnswers).toEqual(["after-restart"]);
 			await restartedHost.close();
-			await restartedStorage.close(BACKGROUND_CONTEXT);
+			secondDb.db.$client.close();
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -612,7 +613,7 @@ describe("PiDurableConversationHost", () => {
 	test("applies per-conversation model and reasoning from policy sync", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-agent-settings-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const calls: { modelId: string; reasoning?: string }[] = [];
 			const answers: string[] = [];
 			const model = createSlowStreamingModel(["selected-model"], {
@@ -625,12 +626,12 @@ describe("PiDurableConversationHost", () => {
 					});
 				},
 			});
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				model,
 				onAnswer: (answer) => {
 					answers.push(answer.text);
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			await host.updatePolicy(conversationId, defaultConversationPolicy, {
@@ -663,7 +664,6 @@ describe("PiDurableConversationHost", () => {
 			}
 			expect(calls[1]).toEqual({ modelId: "slow-test-model" });
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -675,7 +675,7 @@ describe("PiDurableConversationHost", () => {
 	test("labels every message with its sender, including single-message turns", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-sender-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const observed: { messages?: readonly { content?: unknown; role?: string }[] }[] = [];
 			const answers: string[] = [];
 			const model = createSlowStreamingModel([], {
@@ -683,12 +683,12 @@ describe("PiDurableConversationHost", () => {
 				delayMs: 5,
 				onContext: (context) => observed.push((context as (typeof observed)[number]) ?? {}),
 			});
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				model,
 				onAnswer: (answer) => {
 					answers.push(answer.text);
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			const now = Date.now();
@@ -726,7 +726,6 @@ describe("PiDurableConversationHost", () => {
 				expect.stringMatching(/^\[\d{2}:\d{2}\] Beta\(user-1\): what did it say$/),
 			]);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -752,7 +751,7 @@ interface MultimodalTurnOptions {
 async function runImageTurnWithVision(supportsImage: boolean, options: MultimodalTurnOptions = {}) {
 	const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-image-"));
 	try {
-		const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+		const persistence = memoryPersistence();
 		let observedContext:
 			| {
 					messages?: readonly {
@@ -782,30 +781,22 @@ async function runImageTurnWithVision(supportsImage: boolean, options: Multimoda
 				if (part.type === "sticker") return { data: "AQID", mimeType: "image/webp" };
 				return undefined;
 			});
-		const host = new PiDurableConversationHost({
+		const host = new TanStackConversationHost({
 			model,
 			onAnswer: (answer) => {
 				answers.push(answer.text);
 			},
 			resolveImage,
-			storage,
+			persistence,
 		});
 		let conversationId: string;
 		if (options.agentModelId === undefined) {
 			conversationId = await host.createConversation();
 		} else {
-			// Seed the durable conversation with a different agent model through the host's harness.
-			const harness = await (host as unknown as { openHarness(): Promise<Harness> }).openHarness();
-			const conversation = await harness.createConversation(
-				{
-					agent: {
-						model: { modelId: options.agentModelId, provider: model.providerId },
-					},
-					ownership: { kind: "ownerless" },
-				},
-				BACKGROUND_CONTEXT,
-			);
-			conversationId = String(conversation.id);
+			conversationId = await host.createConversation();
+			await host.updatePolicy(conversationId, defaultConversationPolicy, {
+				model: { modelId: options.agentModelId, providerId: model.providerId },
+			});
 		}
 		const messages: readonly MultimodalTurnMessage[] = options.messages ?? [
 			{
@@ -842,25 +833,24 @@ async function runImageTurnWithVision(supportsImage: boolean, options: Multimoda
 		}
 		expect(answers).toEqual(["seen"]);
 		await host.close();
-		await storage.close(BACKGROUND_CONTEXT);
 		return observedContext?.messages?.find((message) => message.role === "user")?.content;
 	} finally {
 		await rm(directory, { force: true, recursive: true });
 	}
 }
 
-describe("PiDurableConversationHost turn sender binding", () => {
+describe("TanStackConversationHost turn sender binding", () => {
 	test("passes the triggering envelope sender to admission", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-sender-"));
 		try {
-			const storage = await openDurableStorage(join(directory, "durable.sqlite"));
+			const persistence = memoryPersistence();
 			const admitted: Array<string | undefined> = [];
-			const host = new PiDurableConversationHost({
+			const host = new TanStackConversationHost({
 				model: createFakeModel({ responses: ["bound"] }),
 				onTurnAdmitted: (turn) => {
 					admitted.push(turn.senderExternalId);
 				},
-				storage,
+				persistence,
 			});
 			const conversationId = await host.createConversation();
 			await host.append({
@@ -871,7 +861,6 @@ describe("PiDurableConversationHost turn sender binding", () => {
 			});
 			expect(admitted).toEqual(["user-1"]);
 			await host.close();
-			await storage.close(BACKGROUND_CONTEXT);
 		} finally {
 			await rm(directory, { force: true, recursive: true });
 		}
@@ -880,17 +869,17 @@ describe("PiDurableConversationHost turn sender binding", () => {
 	test("resumes interrupted runs and re-attaches observers after restart", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "tsukaima-core-resume-"));
 		try {
-			const dbPath = join(directory, "durable.sqlite");
-			const firstStorage = await openDurableStorage(dbPath);
+			const dbPath = join(directory, "domain.sqlite");
+			const firstDb = await openSqlitePersistence(dbPath);
 			let started = false;
-			const firstHost = new PiDurableConversationHost({
+			const firstHost = new TanStackConversationHost({
 				model: createSlowStreamingModel(["part-1", "part-2", "part-3"], {
 					delayMs: 250,
 				}),
 				onLiveRun: (state) => {
 					if (!state.settled) started = true;
 				},
-				storage: firstStorage,
+				persistence: firstDb.persistence,
 			});
 			const conversationId = await firstHost.createConversation();
 			await firstHost.append({
@@ -905,14 +894,14 @@ describe("PiDurableConversationHost turn sender binding", () => {
 				await Bun.sleep(25);
 			}
 			expect(started).toBe(true);
-			await firstHost.close();
-			await firstStorage.close(BACKGROUND_CONTEXT);
+			await firstHost.close({ recoverable: true });
+			firstDb.db.$client.close();
 
-			const secondStorage = await openDurableStorage(dbPath);
+			const secondDb = await openSqlitePersistence(dbPath);
 			const answers: string[] = [];
 			const liveSettled: boolean[] = [];
 			const resumedRequests: string[] = [];
-			const secondHost = new PiDurableConversationHost({
+			const secondHost = new TanStackConversationHost({
 				model: createSlowStreamingModel(["resumed after restart"], { delayMs: 5 }),
 				onAnswer: (answer) => {
 					answers.push(answer.text);
@@ -921,7 +910,7 @@ describe("PiDurableConversationHost turn sender binding", () => {
 					if (state.settled) liveSettled.push(true);
 				},
 				onSubmissionResumed: ({ requestId }) => resumedRequests.push(requestId),
-				storage: secondStorage,
+				persistence: secondDb.persistence,
 			});
 			try {
 				const resumed = await secondHost.resumePendingRuns();
@@ -939,7 +928,7 @@ describe("PiDurableConversationHost turn sender binding", () => {
 				expect((await secondHost.conversationActivity(conversationId))?.busy).toBe(false);
 			} finally {
 				await secondHost.close();
-				await secondStorage.close(BACKGROUND_CONTEXT);
+				secondDb.db.$client.close();
 			}
 		} finally {
 			await rm(directory, { force: true, recursive: true });
