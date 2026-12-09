@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { OneBotConfig } from "./protocol/types.ts";
+import type { OneBotConfig, ReplyAsQuoteMode } from "./protocol/types.ts";
 
 /**
  * Channel instance id. Envelopes and `chat_objects` rows are keyed by this value, so it
@@ -26,6 +26,19 @@ const pttToTextSchema = z.union([
 	}),
 ]);
 
+const replyAsQuoteSchema = z.union([z.boolean(), z.enum(["auto", "always", "never"])]);
+
+/**
+ * Normalizes the stored quote preference. Legacy booleans keep their original meaning:
+ * `true` always quotes and `false` never does. A fresh install lets the agent decide.
+ */
+export function normalizeReplyAsQuote(value: unknown): ReplyAsQuoteMode {
+	if (value === true) return "always";
+	if (value === false) return "never";
+	if (value === "always" || value === "never" || value === "auto") return value;
+	return "auto";
+}
+
 export const oneBotPluginConfigSchema = z.object({
 	accessToken: z.string().min(1).optional(),
 	actionTimeoutMs: z.number().int().positive().optional(),
@@ -50,7 +63,7 @@ export const oneBotPluginConfigSchema = z.object({
 			maxDelayMs: z.number().int().positive(),
 		})
 		.optional(),
-	replyAsQuote: z.boolean().optional(),
+	replyAsQuote: replyAsQuoteSchema.optional(),
 	selfManage: z.boolean().optional(),
 	sendIntervalMs: z.number().int().nonnegative().optional(),
 	splitMaxChars: z.number().int().positive().optional(),
@@ -111,7 +124,7 @@ export function resolveOneBotState(input: OneBotPluginConfig): ResolvedOneBotSta
 		...(input.pendingGraceMs === undefined ? {} : { pendingGraceMs: input.pendingGraceMs }),
 		...(input.port === undefined ? {} : { port: input.port }),
 		...(input.pttToText === undefined ? {} : { pttToText: input.pttToText }),
-		...(input.replyAsQuote === undefined ? {} : { replyAsQuote: input.replyAsQuote }),
+		replyAsQuote: normalizeReplyAsQuote(input.replyAsQuote),
 		...(input.sendIntervalMs === undefined ? {} : { sendIntervalMs: input.sendIntervalMs }),
 		...(input.splitMaxChars === undefined ? {} : { splitMaxChars: input.splitMaxChars }),
 		...(input.wsUrl === undefined ? {} : { url: input.wsUrl }),

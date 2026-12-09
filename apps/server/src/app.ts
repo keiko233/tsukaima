@@ -13,6 +13,7 @@ import type { TsukaimaApiContext } from "./rpc/base.ts";
 import { loadConfig, type TsukaimaConfig } from "./config.ts";
 import { TsukaimaLifecycle, type LifecycleOptions } from "./lifecycle.ts";
 import { AuthService } from "./services/auth.ts";
+import type { ReplyAsQuoteMode } from "./services/reply-dispatcher.ts";
 import { StaticWebServer } from "./static-web.ts";
 import {
 	createLiveEventStream,
@@ -132,7 +133,7 @@ export interface CreateAppOptions {
 		readonly pendingGraceMs?: number;
 		readonly reconcileIntervalMs?: number;
 		readonly reconcileLookbackMs?: number;
-		readonly replyAsQuote?: boolean;
+		readonly replyAsQuote?: ReplyAsQuoteMode | boolean;
 		readonly splitMaxChars?: number;
 	};
 	/** Disable only in isolated tests; production must keep event streams authenticated. */

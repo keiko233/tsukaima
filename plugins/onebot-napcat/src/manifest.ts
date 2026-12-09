@@ -231,11 +231,19 @@ const configProperties = {
 		type: "object",
 	},
 	replyAsQuote: {
-		description: "Quote the message being answered instead of sending a standalone reply.",
+		default: "auto",
+		description:
+			"Let the agent decide whether quoting the message being answered helps; override to always or never quote.",
 		descriptionKey: "config_reply_as_quote_hint",
+		enum: ["auto", "always", "never"],
+		enumLabels: {
+			always: "config_reply_as_quote_always",
+			auto: "config_reply_as_quote_auto",
+			never: "config_reply_as_quote_never",
+		},
 		title: "Reply with a quote",
 		titleKey: "config_reply_as_quote",
-		type: "boolean",
+		type: "string",
 	},
 	selfManage: {
 		description:
