@@ -228,19 +228,13 @@ test("passes private and group send payloads through the transport", async () =>
 		echo: "echo-1",
 		params: {
 			group_id: "555",
-			message: [
-				{ data: { file: "image-hash" }, type: "image" },
-				{
-					data: { file: "face-hash", sub_type: 1, summary: "[动画表情]" },
-					type: "image",
-				},
-			],
+			message: [{ data: { file: "image-hash" }, type: "image" }],
 		},
 	});
 	sockets[0]?.respond({ data: { message_id: 1 }, echo: "echo-0", retcode: 0 });
 	expect(await first).toEqual({ message_id: 1 });
 	sockets[0]?.respond({ echo: "echo-1", retcode: 1200 });
-	expect(second).rejects.toThrow("OneBot action failed: 1200");
+	await expect(second).rejects.toThrow("OneBot action failed: 1200");
 	expect(channel.inFlightActions).toBe(0);
 });
 

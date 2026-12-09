@@ -1,4 +1,9 @@
-export { inboundMediaBytes, OneBotChannel, toSegments } from "./channel.ts";
+export {
+	inboundMediaBytes,
+	OneBotChannel,
+	splitOutboundPartBatches,
+	toSegments,
+} from "./channel.ts";
 export {
 	createOneBotMentionNameResolver,
 	type OneBotMentionNameInput,

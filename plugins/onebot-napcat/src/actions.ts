@@ -377,14 +377,27 @@ const normalizeCandidatePart = (raw: unknown): unknown => {
 	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
 	const record = { ...(raw as Record<string, unknown>) };
 	const rawName = toIdString(record.name);
-	if (
-		record.sourceUrl === undefined &&
-		typeof record.url === "string" &&
-		record.url.trim().length > 0
-	) {
-		record.sourceUrl = record.url.trim();
+	if (record.sourceUrl === undefined) {
+		for (const alias of ["url", "path", "file"] as const) {
+			const candidate = record[alias];
+			if (typeof candidate === "string" && candidate.trim().length > 0) {
+				record.sourceUrl = candidate.trim();
+				break;
+			}
+		}
 	}
 	delete record.url;
+	delete record.path;
+	delete record.file;
+	if (typeof record.sourceUrl === "string") {
+		const tsukaimaMedia = /^tsukaima:\/\/media\/([^/?#]+)$/iu.exec(record.sourceUrl.trim());
+		if (tsukaimaMedia?.[1] !== undefined) {
+			if (record.mediaId === undefined) {
+				record.mediaId = tsukaimaMedia[1];
+			}
+			delete record.sourceUrl;
+		}
+	}
 	if (typeof record.sourceUrl === "string" && !/^https?:\/\//iu.test(record.sourceUrl)) {
 		// Local filesystem paths stay on `sourceUrl` so the channel can turn them into inline
 		// bytes through the host media bridge. NapCat cannot read a path owned by this process.
@@ -816,6 +829,12 @@ export class OneBotActionFacade {
 			paramsRecord.message ??
 			(root.image !== undefined || paramsRecord.image !== undefined
 				? [{ sourceUrl: toIdString(root.image ?? paramsRecord.image), type: "image" }]
+				: undefined) ??
+			(root.video !== undefined || paramsRecord.video !== undefined
+				? [{ sourceUrl: toIdString(root.video ?? paramsRecord.video), type: "video" }]
+				: undefined) ??
+			(root.audio !== undefined || paramsRecord.audio !== undefined
+				? [{ sourceUrl: toIdString(root.audio ?? paramsRecord.audio), type: "audio" }]
 				: undefined) ??
 			(root.file !== undefined || paramsRecord.file !== undefined
 				? [
