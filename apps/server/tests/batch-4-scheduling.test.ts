@@ -26,7 +26,11 @@ import { ChannelRegistry } from "../src/services/channel-registry.ts";
 import { ConversationPolicyService } from "../src/services/conversation-policy.ts";
 import { PluginTaskService } from "../src/services/plugin-task-service.ts";
 import { ScheduleExecutionService } from "../src/services/schedule-executor.ts";
-import { ScheduleService } from "../src/services/schedule-service.ts";
+import {
+	SCHEDULE_OCCURRENCE_REQUEST_PREFIX,
+	ScheduleService,
+} from "../src/services/schedule-service.ts";
+import { deleteSession } from "../src/services/webui.ts";
 import {
 	createScheduleToolsExtension,
 	SCHEDULE_TOOL_NAMES,
@@ -1107,5 +1111,251 @@ describe("schedule recurrence helper", () => {
 			timeZone: "Asia/Shanghai",
 		});
 		expect(new Date(second ?? 0).toISOString()).toBe("2026-11-18T15:00:00.000Z");
+	});
+});
+
+function rolloverPrivateEnvelope(id: string, text: string): MessageEnvelope {
+	return {
+		channelId: "onebot-rollover-test",
+		channelKind: "onebot-v11",
+		conversationKey: { kind: "private", peerId: "synthetic-peer-1" },
+		id,
+		mentions: [],
+		parts: [{ text, type: "text" }],
+		sender: {
+			displayName: "Synthetic Peer",
+			id: "synthetic-peer-1",
+			platformId: "synthetic-peer-1",
+		},
+		source: { messageId: id, timestampMs: Date.now() },
+	};
+}
+
+describe("cross-day IM schedule rollover", () => {
+	test("rebinds active daily schedules on inbound rollover so Day 2 lists, runs, and survives Day 1 deletion", async () => {
+		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-batch-4-rollover-inbound-"));
+		directories.push(directory);
+		const { lifecycle } = createApp({
+			TSUKAIMA_DATA_DIR: directory,
+			TSUKAIMA_PORT: "7420",
+		});
+		lifecycles.push(lifecycle);
+		await lifecycle.start();
+		const database = lifecycle.domainDatabase!;
+
+		// Day 1 inbound creates the initial IM session.
+		const day1 = await lifecycle.conversationRouter.ingest(
+			rolloverPrivateEnvelope("rollover-day1-1", "synthetic day 1 greeting"),
+		);
+		const created = await lifecycle.schedules.create({
+			actionKind: "agent_turn",
+			ownerId: "agent",
+			ownerKind: "agent",
+			prompt: "Synthetic daily check-in",
+			recurrence: { kind: "calendar", startDate: "2026-01-01", time: "09:00" },
+			source: "chat-tool",
+			targetSessionId: day1.sessionId,
+			timeZone: "UTC",
+			title: "Daily check-in",
+		});
+		expect(created.targetSessionId).toBe(day1.sessionId);
+
+		// Backdate Day 1 session so the next inbound message rolls over to a new daily session.
+		const yesterday = new Date(Date.now() - 2 * 86_400_000).toISOString();
+		await database
+			.update(conversations)
+			.set({ createdAt: yesterday, updatedAt: yesterday })
+			.where(eq(conversations.id, day1.sessionId));
+
+		const day2 = await lifecycle.conversationRouter.ingest(
+			rolloverPrivateEnvelope("rollover-day2-1", "synthetic day 2 update"),
+		);
+		expect(day2.sessionId).not.toBe(day1.sessionId);
+
+		// Schedule is now rebound to Day 2's session and visible via session-scoped list().
+		const listed = await lifecycle.schedules.list({ sessionId: day2.sessionId });
+		expect(listed.map((row) => row.id)).toContain(created.id);
+		expect((await lifecycle.schedules.get(created.id))?.targetSessionId).toBe(day2.sessionId);
+
+		// Deleting Day 1's old session must not cascade-delete the rebound recurring schedule.
+		await deleteSession(lifecycle, day1.sessionId);
+		expect((await lifecycle.schedules.get(created.id))?.status).toBe("active");
+	});
+
+	test("rolls over and rebinds an IM schedule when cron fires before any Day 2 inbound message", async () => {
+		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-batch-4-rollover-cron-"));
+		directories.push(directory);
+		const { lifecycle } = createApp({
+			TSUKAIMA_DATA_DIR: directory,
+			TSUKAIMA_PORT: "7420",
+		});
+		lifecycles.push(lifecycle);
+		await lifecycle.start();
+		const database = lifecycle.domainDatabase!;
+
+		const day1 = await lifecycle.conversationRouter.ingest(
+			rolloverPrivateEnvelope("cron-rollover-day1-1", "synthetic day 1 setup"),
+		);
+		const created = await lifecycle.schedules.create({
+			actionKind: "agent_turn",
+			ownerId: "agent",
+			ownerKind: "agent",
+			prompt: "Synthetic morning reminder",
+			recurrence: { kind: "calendar", startDate: "2026-01-01", time: "08:00" },
+			source: "chat-tool",
+			targetSessionId: day1.sessionId,
+			timeZone: "UTC",
+			title: "Morning reminder",
+		});
+
+		// Backdate Day 1 session so firing the schedule happens on a new day with no Day 2 chat yet.
+		const yesterday = new Date(Date.now() - 2 * 86_400_000).toISOString();
+		await database
+			.update(conversations)
+			.set({ createdAt: yesterday, updatedAt: yesterday })
+			.where(eq(conversations.id, day1.sessionId));
+
+		// Make the schedule due immediately and tick without sending any Day 2 inbound message.
+		await database
+			.update(schedulesTable)
+			.set({ nextRunAtMs: Date.now() - 1_000 })
+			.where(eq(schedulesTable.id, created.id));
+		const tickResult = await lifecycle.schedules.tick();
+		expect(tickResult.executed).toBeGreaterThanOrEqual(1);
+
+		const refreshed = await lifecycle.schedules.get(created.id);
+		expect(refreshed).not.toBeNull();
+		expect(refreshed!.targetSessionId).not.toBe(day1.sessionId);
+		const day2SessionId = refreshed!.targetSessionId;
+
+		// The scheduled message was persisted in Day 2's new session, not Day 1's stale session.
+		const day2Messages = await database
+			.select()
+			.from(messages)
+			.where(eq(messages.conversationId, day2SessionId));
+		expect(day2Messages.some((row) => row.contentText === "Synthetic morning reminder")).toBe(true);
+		const day1Messages = await database
+			.select()
+			.from(messages)
+			.where(eq(messages.conversationId, day1.sessionId));
+		expect(day1Messages.some((row) => row.contentText === "Synthetic morning reminder")).toBe(
+			false,
+		);
+
+		// Occurrence snapshot was rebound too, so scheduledTurn() validates in Day 2's session.
+		const [occurrence] = await database
+			.select()
+			.from(scheduleOccurrences)
+			.where(eq(scheduleOccurrences.scheduleId, created.id));
+		expect(occurrence).toBeDefined();
+		const turn = await lifecycle.schedules.scheduledTurn(
+			day2SessionId,
+			`${SCHEDULE_OCCURRENCE_REQUEST_PREFIX}${occurrence!.id}`,
+		);
+		expect(turn?.scheduleId).toBe(created.id);
+	});
+
+	test("keeps non-IM webui schedules pinned and pauses them when their session is archived", async () => {
+		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-batch-4-webui-pinned-"));
+		directories.push(directory);
+		const database = await openDomainDatabase(join(directory, "domain.sqlite"));
+		databases.push(database);
+		migrateDomainDatabase(database);
+		const nowIso = "2026-11-17T00:00:00.000Z";
+		await database.insert(chatObjects).values({
+			createdAt: nowIso,
+			id: "webui-chat-1",
+			kind: "webui",
+			status: "active",
+			title: "WebUI chat",
+			updatedAt: nowIso,
+		});
+		await database.insert(conversations).values({
+			chatObjectId: "webui-chat-1",
+			createdAt: nowIso,
+			durableConversationId: "webui-dur-1",
+			id: "webui-session-1",
+			isReceiving: 1,
+			kind: "webui",
+			status: "archived",
+			title: "Archived WebUI session",
+			updatedAt: nowIso,
+		});
+		const policy = new ConversationPolicyService({
+			database: () => database,
+			host: () => undefined,
+			logger,
+		});
+		const channels = new ChannelRegistry();
+		let resolveCalled = false;
+		const executor = new ScheduleExecutionService({
+			channels,
+			database: () => database,
+			logger,
+			messaging: {
+				sendAgentMessage: async () => {
+					throw new Error("should not execute archived webui session");
+				},
+			} as unknown as SessionMessagingService,
+			policy,
+			resolveReceivingSession: async () => {
+				resolveCalled = true;
+				return "other-session";
+			},
+		});
+		const scheduleId = randomUUID();
+		const occurrenceId = randomUUID();
+		await database.insert(schedulesTable).values({
+			actionKind: "agent_turn",
+			catchUp: "skip",
+			createdAtMs: Date.parse(nowIso),
+			graceMs: 60_000,
+			id: scheduleId,
+			maxAttempts: 3,
+			ownerId: "webui-admin",
+			ownerKind: "user",
+			prompt: "Synthetic webui task",
+			recurrenceJson: JSON.stringify({ at: nowIso, kind: "once" }),
+			recurrenceKind: "once",
+			respectQuietHours: false,
+			revision: 1,
+			runCount: 0,
+			source: "webui",
+			status: "active",
+			targetChatObjectId: "webui-chat-1",
+			targetSessionId: "webui-session-1",
+			timeZone: "UTC",
+			title: "WebUI task",
+			updatedAtMs: Date.parse(nowIso),
+		});
+		const result = await executor.execute({
+			occurrence: {
+				attempt: 1,
+				error: null,
+				finishedAt: null,
+				id: occurrenceId,
+				messageId: null,
+				scheduledFor: nowIso,
+				startedAt: nowIso,
+				status: "running",
+				triggerKind: "scheduled",
+			},
+			snapshot: {
+				actionKind: "agent_turn",
+				chatObjectId: "webui-chat-1",
+				flexWindowMs: null,
+				occurrenceRequest: true,
+				prompt: "Synthetic webui task",
+				recurrenceKind: "once",
+				respectQuietHours: false,
+				revision: 1,
+				scheduleId,
+				sessionId: "webui-session-1",
+				timeZone: "UTC",
+				title: "WebUI task",
+			},
+		});
+		expect(resolveCalled).toBe(false);
+		expect(result).toEqual({ result: { skipped: "session_archived" }, status: "skipped" });
 	});
 });

@@ -28,6 +28,7 @@ import {
 	messages,
 	pluginKvStorage,
 	requests,
+	schedules,
 	type TsukaimaDatabase,
 	userAliases,
 	users,
@@ -958,15 +959,26 @@ export async function setReceivingSession(
 		.limit(1);
 	if (session === undefined) throw new Error("Session not found");
 	if (session.status !== "active") throw new Error("Only active sessions can receive messages");
-	if (session.chatObjectId === null) throw new Error("Session has no chat object");
-	await database
-		.update(conversations)
-		.set({ isReceiving: 0 })
-		.where(eq(conversations.chatObjectId, session.chatObjectId));
-	await database
-		.update(conversations)
-		.set({ isReceiving: 1 })
-		.where(eq(conversations.id, sessionId));
+	const chatObjectId = session.chatObjectId;
+	if (chatObjectId === null) throw new Error("Session has no chat object");
+	database.transaction((tx) => {
+		tx.update(conversations)
+			.set({ isReceiving: 0 })
+			.where(eq(conversations.chatObjectId, chatObjectId))
+			.run();
+		tx.update(conversations).set({ isReceiving: 1 }).where(eq(conversations.id, sessionId)).run();
+		if (session.kind === "private" || session.kind === "group") {
+			tx.update(schedules)
+				.set({ targetSessionId: sessionId, updatedAtMs: Date.now() })
+				.where(
+					and(
+						eq(schedules.targetChatObjectId, chatObjectId),
+						inArray(schedules.status, ["active", "paused"]),
+					),
+				)
+				.run();
+		}
+	});
 	await lifecycle.writeAudit({
 		action: "session.set-receiving",
 		result: "ok",
@@ -1022,33 +1034,56 @@ export async function deleteSession(
 				and(eq(pluginKvStorage.scope, "conversation"), inArray(pluginKvStorage.scopeKey, kvKeys)),
 			)
 			.run();
-		tx.delete(conversations).where(eq(conversations.id, sessionId)).run();
-
 		let chatDeleted = false;
 		let promotedReceivingSessionId: string | null = null;
+		const remaining =
+			current.chatObjectId === null
+				? []
+				: tx
+						.select({
+							id: conversations.id,
+							status: conversations.status,
+						})
+						.from(conversations)
+						.where(
+							and(
+								eq(conversations.chatObjectId, current.chatObjectId),
+								ne(conversations.id, sessionId),
+							),
+						)
+						.orderBy(desc(conversations.updatedAt), desc(conversations.createdAt))
+						.all();
+		const nextReceiving =
+			current.isReceiving === 1
+				? remaining.find((candidate) => candidate.status === "active")
+				: undefined;
+		if (nextReceiving !== undefined && (current.kind === "private" || current.kind === "group")) {
+			// Rebind before deleting the old receiving session so ON DELETE CASCADE does not
+			// drop active or paused recurring schedules belonging to this IM chat.
+			tx.update(schedules)
+				.set({ targetSessionId: nextReceiving.id, updatedAtMs: Date.now() })
+				.where(
+					and(
+						eq(schedules.targetSessionId, sessionId),
+						inArray(schedules.status, ["active", "paused"]),
+					),
+				)
+				.run();
+		}
+
+		tx.delete(conversations).where(eq(conversations.id, sessionId)).run();
+
 		if (current.chatObjectId !== null) {
-			const remaining = tx
-				.select({
-					id: conversations.id,
-					status: conversations.status,
-				})
-				.from(conversations)
-				.where(eq(conversations.chatObjectId, current.chatObjectId))
-				.orderBy(desc(conversations.updatedAt), desc(conversations.createdAt))
-				.all();
 			if (remaining.length === 0) {
 				tx.delete(chatObjects).where(eq(chatObjects.id, current.chatObjectId)).run();
 				chatDeleted = true;
 			} else {
-				if (current.isReceiving === 1) {
-					const nextReceiving = remaining.find((candidate) => candidate.status === "active");
-					if (nextReceiving !== undefined) {
-						tx.update(conversations)
-							.set({ isReceiving: 1 })
-							.where(eq(conversations.id, nextReceiving.id))
-							.run();
-						promotedReceivingSessionId = nextReceiving.id;
-					}
+				if (nextReceiving !== undefined) {
+					tx.update(conversations)
+						.set({ isReceiving: 1 })
+						.where(eq(conversations.id, nextReceiving.id))
+						.run();
+					promotedReceivingSessionId = nextReceiving.id;
 				}
 				tx.update(chatObjects)
 					.set({ updatedAt: now })

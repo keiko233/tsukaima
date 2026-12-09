@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import {
 	buildTurnCue,
 	classifyConversationTrigger,
@@ -33,6 +33,7 @@ import {
 	conversationMembers,
 	identities,
 	messages,
+	schedules,
 	type TsukaimaDatabase,
 	users,
 	userAliases,
@@ -1601,6 +1602,15 @@ export class ConversationRouter {
 					title: input.todayKey,
 					updatedAt: input.nowIso,
 				})
+				.run();
+			tx.update(schedules)
+				.set({ targetSessionId: sessionId, updatedAtMs: this.#now() })
+				.where(
+					and(
+						eq(schedules.targetChatObjectId, input.chatObjectId),
+						inArray(schedules.status, ["active", "paused"]),
+					),
+				)
 				.run();
 			tx.update(chatObjects)
 				.set({ updatedAt: input.nowIso })

@@ -3,6 +3,7 @@ import {
 	chatObjects,
 	conversations,
 	messages,
+	scheduleOccurrences,
 	schedules,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
@@ -28,6 +29,13 @@ export interface ScheduleExecutorOptions {
 	readonly messaging: SessionMessagingService;
 	readonly now?: () => number;
 	readonly policy: ConversationPolicyService;
+	/**
+	 * Resolve today's active receiving session for a chat object so recurring schedules in daily
+	 * IM conversations roll over and execute in the latest session context.
+	 */
+	readonly resolveReceivingSession?: (
+		chat: typeof chatObjects.$inferSelect,
+	) => Promise<string | undefined>;
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
 }
 
@@ -48,6 +56,7 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 	readonly #messaging: SessionMessagingService;
 	readonly #now: () => number;
 	readonly #policy: ConversationPolicyService;
+	readonly #resolveReceivingSession: ScheduleExecutorOptions["resolveReceivingSession"];
 	readonly #runs: ScheduleExecutorOptions["runs"];
 
 	constructor(options: ScheduleExecutorOptions) {
@@ -58,6 +67,7 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 		this.#messaging = options.messaging;
 		this.#now = options.now ?? Date.now;
 		this.#policy = options.policy;
+		this.#resolveReceivingSession = options.resolveReceivingSession;
 		this.#runs = options.runs;
 	}
 
@@ -80,17 +90,6 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 			.where(eq(conversations.id, snapshot.sessionId))
 			.limit(1);
 		if (target === undefined) throw new Error("Target session no longer exists");
-		if (target.session.status !== "active") {
-			await database
-				.update(schedules)
-				.set({
-					status: "paused",
-					updatedAtMs: this.#now(),
-					pausedAtMs: this.#now(),
-				})
-				.where(eq(schedules.id, snapshot.scheduleId));
-			return { result: { skipped: "session_archived" }, status: "skipped" };
-		}
 		if (target.chat.status !== "active") {
 			await database
 				.update(schedules)
@@ -102,6 +101,50 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 				.where(eq(schedules.id, snapshot.scheduleId));
 			return { result: { skipped: "chat_archived" }, status: "skipped" };
 		}
+		let effectiveTarget = target;
+		if (
+			(target.chat.kind === "private" || target.chat.kind === "group") &&
+			this.#resolveReceivingSession !== undefined
+		) {
+			const receivingSessionId = await this.#resolveReceivingSession(target.chat);
+			if (receivingSessionId !== undefined && receivingSessionId !== target.session.id) {
+				const [resolved] = await database
+					.select({ chat: chatObjects, session: conversations })
+					.from(conversations)
+					.innerJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
+					.where(eq(conversations.id, receivingSessionId))
+					.limit(1);
+				if (resolved !== undefined) {
+					effectiveTarget = resolved;
+					const reboundAtMs = this.#now();
+					// Keep both the schedule row and the materialized occurrence snapshot aligned
+					// with the rolled-over session so scheduledTurn / schedule_continue stay valid.
+					await database
+						.update(schedules)
+						.set({ targetSessionId: resolved.session.id, updatedAtMs: reboundAtMs })
+						.where(eq(schedules.id, snapshot.scheduleId));
+					await database
+						.update(scheduleOccurrences)
+						.set({
+							snapshotJson: JSON.stringify({ ...snapshot, sessionId: resolved.session.id }),
+							updatedAtMs: reboundAtMs,
+						})
+						.where(eq(scheduleOccurrences.id, occurrence.id));
+				}
+			}
+		}
+		if (effectiveTarget.session.status !== "active") {
+			await database
+				.update(schedules)
+				.set({
+					status: "paused",
+					updatedAtMs: this.#now(),
+					pausedAtMs: this.#now(),
+				})
+				.where(eq(schedules.id, snapshot.scheduleId));
+			return { result: { skipped: "session_archived" }, status: "skipped" };
+		}
+		const effectiveSessionId = effectiveTarget.session.id;
 		const now = this.#now();
 		if (snapshot.flexWindowMs !== null) {
 			const scheduledMs = Date.parse(occurrence.scheduledFor);
@@ -110,7 +153,7 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 			}
 		}
 		if (snapshot.respectQuietHours) {
-			const policy = await this.#policy.effectivePolicy(snapshot.sessionId);
+			const policy = await this.#policy.effectivePolicy(effectiveSessionId);
 			const quiet = policy.pacing.quietHours;
 			if (quiet?.enabled === true && isInQuietHours(now, quiet, snapshot.timeZone)) {
 				// One-off user-requested reminders defer to the next quiet-hours end instead of
@@ -137,14 +180,14 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 				? `${SCHEDULE_OCCURRENCE_REQUEST_PREFIX}${occurrence.id}`
 				: `schedule:${snapshot.scheduleId}:${occurrence.scheduledFor}`;
 		if (snapshot.actionKind === "notify") {
-			const result = await this.#notify({ target, snapshot, messageId });
+			const result = await this.#notify({ target: effectiveTarget, snapshot, messageId });
 			await this.#audit?.({
 				action: "schedule.notify",
 				actorKind: "system",
 				payload: {
 					messageId: result.messageId,
 					scheduleId: snapshot.scheduleId,
-					sessionId: snapshot.sessionId,
+					sessionId: effectiveSessionId,
 				},
 				result: "ok",
 				targetId: snapshot.scheduleId,
@@ -169,7 +212,7 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 			requestId,
 			senderExternalId: "tsukaima-scheduler",
 			senderName: "Tsukaima scheduler",
-			sessionId: snapshot.sessionId,
+			sessionId: effectiveSessionId,
 			source: "scheduler",
 			text: snapshot.prompt,
 		});
@@ -177,7 +220,7 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 			actionKind: snapshot.actionKind,
 			messageId: sent.messageId,
 			scheduleId: snapshot.scheduleId,
-			sessionId: snapshot.sessionId,
+			sessionId: effectiveSessionId,
 		});
 		return { messageId: sent.messageId, result: { submitted: true } };
 	}
