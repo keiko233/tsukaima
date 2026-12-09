@@ -616,6 +616,8 @@ class RunTracker {
 					type: "message_end",
 				});
 				this.#emit({ type: "turn_end", turn: this.#turn });
+				this.#turnText = "";
+				this.#turnThinking = "";
 				return;
 			}
 			case "RUN_ERROR":

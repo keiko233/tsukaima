@@ -354,8 +354,10 @@ describe("subscribe", () => {
 		const testHarness = harness();
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
+		const firstPromise = untilType(iterator, "REASONING_MESSAGE_CONTENT");
+		await testHarness.subscribed;
 		testHarness.emitTurn("session-1", turn({ parts: [{ text: "pondering", type: "reasoning" }] }));
-		const first = await untilType(iterator, "REASONING_MESSAGE_CONTENT");
+		const first = await firstPromise;
 		expect(first.map((chunk) => String(chunk.type))).toContain("RUN_STARTED");
 		expect(first.at(-1)).toMatchObject({ delta: "pondering", type: "REASONING_MESSAGE_CONTENT" });
 
@@ -377,19 +379,33 @@ describe("subscribe", () => {
 				],
 			}),
 		);
-		const rest = await untilType(iterator, "TEXT_MESSAGE_CONTENT");
+		const rest = await untilType(iterator, "ACTIVITY_SNAPSHOT");
 		expect(rest.map((chunk) => chunk.type)).toEqual(
-			expect.arrayContaining([
-				"ACTIVITY_SNAPSHOT",
-				"TOOL_CALL_START",
-				"TOOL_CALL_ARGS",
-				"TOOL_CALL_END",
-				"TOOL_CALL_RESULT",
-				"TEXT_MESSAGE_CONTENT",
-			]),
+			expect.arrayContaining(["MESSAGES_SNAPSHOT", "ACTIVITY_SNAPSHOT"]),
 		);
-		expect(rest.find((chunk) => chunk.type === "TEXT_MESSAGE_CONTENT")).toMatchObject({
-			delta: "hello",
+		expect(rest.some((chunk) => chunk.type === "REASONING_MESSAGE_CONTENT")).toBe(false);
+
+		testHarness.emitTurn(
+			"session-1",
+			turn({
+				parts: [
+					{ text: "pondering", type: "reasoning" },
+					{
+						args: { q: "x" },
+						argsText: '{"q":"x"}',
+						id: "call-1",
+						name: "search",
+						result: "found",
+						status: "done",
+						type: "tool-call",
+					},
+					{ text: "hello world", type: "text" },
+				],
+			}),
+		);
+		const delta = await untilType(iterator, "TEXT_MESSAGE_CONTENT");
+		expect(delta.find((chunk) => chunk.type === "TEXT_MESSAGE_CONTENT")).toMatchObject({
+			delta: " world",
 			messageId: "live:thread-1",
 		});
 
@@ -408,8 +424,10 @@ describe("subscribe", () => {
 		const testHarness = harness();
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
+		const startPromise = untilType(iterator, "TEXT_MESSAGE_START");
+		await testHarness.subscribed;
 		testHarness.emitTurn("session-1", turn({ parts: [{ text: "half", type: "text" }] }));
-		await untilType(iterator, "TEXT_MESSAGE_START");
+		await startPromise;
 		testHarness.emitTurn(
 			"session-1",
 			turn({ error: "model exploded", parts: [{ text: "half", type: "text" }] }),

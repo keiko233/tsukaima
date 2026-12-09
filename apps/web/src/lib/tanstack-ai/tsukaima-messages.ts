@@ -469,19 +469,41 @@ export function mapHarnessLiveTurn(
 	const parts: MessagePart[] = [activityPart(TSUKAIMA_ACTIVITY.phase, phase)];
 	const trailing = turn.parts.at(-1);
 	const body = trailing?.type === "text" ? turn.parts.slice(0, -1) : turn.parts;
+	const processParts: MessagePart[] = [];
+	let roundIndex = -1;
+	let sawTool = false;
+	let lastRoundActivityOffset = -1;
+	const openRound = () => {
+		roundIndex += 1;
+		sawTool = false;
+		lastRoundActivityOffset = processParts.length;
+		processParts.push(
+			activityPart(TSUKAIMA_ACTIVITY.round, {
+				roundIndex,
+			} satisfies RoundActivityContent),
+		);
+	};
 	for (const part of body) {
 		switch (part.type) {
 			case "reasoning":
-				if (part.text.trim().length > 0) parts.push(thinkingPart(part.text));
+				if (part.text.trim().length > 0) {
+					if (roundIndex < 0 || sawTool) openRound();
+					processParts.push(thinkingPart(part.text));
+				}
 				break;
 			case "tool-call":
-				parts.push(...toolCallPartOf(part));
+				if (roundIndex < 0) openRound();
+				sawTool = true;
+				processParts.push(...toolCallPartOf(part));
 				break;
 			case "text":
-				if (part.text.trim().length > 0) parts.push(textPart(part.text));
+				if (part.text.trim().length > 0) {
+					if (roundIndex < 0 || sawTool) openRound();
+					processParts.push(textPart(part.text));
+				}
 				break;
 			case "agent":
-				parts.push(
+				processParts.push(
 					activityPart(TSUKAIMA_ACTIVITY.subagent, {
 						...(part.error === undefined ? {} : { error: part.error }),
 						id: part.id,
@@ -496,6 +518,13 @@ export function mapHarnessLiveTurn(
 				break;
 		}
 	}
+	if (working && trailing?.type !== "text" && lastRoundActivityOffset >= 0) {
+		processParts[lastRoundActivityOffset] = activityPart(TSUKAIMA_ACTIVITY.round, {
+			active: true,
+			roundIndex,
+		} satisfies RoundActivityContent);
+	}
+	parts.push(...processParts);
 	if (trailing?.type === "text") {
 		const answer = stripDeliveredPreview(trailing.text, deliveredTexts);
 		if (answer.length > 0) {
