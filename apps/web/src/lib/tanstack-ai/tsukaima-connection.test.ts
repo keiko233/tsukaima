@@ -350,17 +350,21 @@ describe("subscribe", () => {
 		client.dispose();
 	});
 
-	test("translates a live turn into reasoning, tool, and text chunks, then finishes it", async () => {
+	test("translates a live turn into snapshot and phase chunks, then finishes it", async () => {
 		const testHarness = harness();
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
-		const firstPromise = untilType(iterator, "REASONING_MESSAGE_CONTENT");
+		const firstPromise = untilType(iterator, "ACTIVITY_SNAPSHOT");
 		await testHarness.subscribed;
 		testHarness.emitTurn("session-1", turn({ parts: [{ text: "pondering", type: "reasoning" }] }));
 		const first = await firstPromise;
-		expect(first.map((chunk) => String(chunk.type))).toContain("RUN_STARTED");
-		expect(first.at(-1)).toMatchObject({ delta: "pondering", type: "REASONING_MESSAGE_CONTENT" });
+		expect(first.map((chunk) => String(chunk.type))).toEqual([
+			"RUN_STARTED",
+			"MESSAGES_SNAPSHOT",
+			"ACTIVITY_SNAPSHOT",
+		]);
 
+		const secondPromise = untilType(iterator, "ACTIVITY_SNAPSHOT");
 		testHarness.emitTurn(
 			"session-1",
 			turn({
@@ -379,35 +383,18 @@ describe("subscribe", () => {
 				],
 			}),
 		);
-		const rest = await untilType(iterator, "ACTIVITY_SNAPSHOT");
-		expect(rest.map((chunk) => chunk.type)).toEqual(
-			expect.arrayContaining(["MESSAGES_SNAPSHOT", "ACTIVITY_SNAPSHOT"]),
+		const rest = await secondPromise;
+		const snapshot = rest.find((chunk) => chunk.type === "MESSAGES_SNAPSHOT") as Extract<
+			StreamChunk,
+			{ type: "MESSAGES_SNAPSHOT" }
+		>;
+		expect((snapshot.messages[0] as unknown as { parts?: unknown[] } | undefined)?.parts).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ content: "pondering", type: "thinking" }),
+				expect.objectContaining({ id: "call-1", name: "search", type: "tool-call" }),
+				expect.objectContaining({ content: "hello", type: "text" }),
+			]),
 		);
-		expect(rest.some((chunk) => chunk.type === "REASONING_MESSAGE_CONTENT")).toBe(false);
-
-		testHarness.emitTurn(
-			"session-1",
-			turn({
-				parts: [
-					{ text: "pondering", type: "reasoning" },
-					{
-						args: { q: "x" },
-						argsText: '{"q":"x"}',
-						id: "call-1",
-						name: "search",
-						result: "found",
-						status: "done",
-						type: "tool-call",
-					},
-					{ text: "hello world", type: "text" },
-				],
-			}),
-		);
-		const delta = await untilType(iterator, "TEXT_MESSAGE_CONTENT");
-		expect(delta.find((chunk) => chunk.type === "TEXT_MESSAGE_CONTENT")).toMatchObject({
-			delta: " world",
-			messageId: "live:thread-1",
-		});
 
 		testHarness.emitTurn("session-1", turn({ status: "idle", parts: [] }));
 		testHarness.emitTranscript("session-1", "run.settled");
@@ -424,7 +411,7 @@ describe("subscribe", () => {
 		const testHarness = harness();
 		const controller = new AbortController();
 		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
-		const startPromise = untilType(iterator, "TEXT_MESSAGE_START");
+		const startPromise = untilType(iterator, "MESSAGES_SNAPSHOT");
 		await testHarness.subscribed;
 		testHarness.emitTurn("session-1", turn({ parts: [{ text: "half", type: "text" }] }));
 		await startPromise;
