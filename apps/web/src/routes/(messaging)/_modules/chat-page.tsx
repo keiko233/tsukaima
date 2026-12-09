@@ -13,6 +13,7 @@ import {
 import { client, orpc, type DeliveryStatus } from "@/lib/api";
 import { invalidateMessageLists, upsertMessagesInCache } from "@/lib/message-cache";
 import { errorMessage, useToast } from "@/lib/toast";
+import { workspaceStatusClass, workspaceStatusLabel } from "@/lib/workspace-status";
 import { useHarnessSession, type HarnessConnectionHint } from "@/lib/use-harness-session";
 import { useLiveBaseline } from "@/lib/live-baseline-store";
 import { createTsukaimaConnection } from "@/lib/tanstack-ai/tsukaima-connection";
@@ -494,8 +495,13 @@ export function ChatPage({
 							<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-1.5 font-mono text-[11px] text-muted-foreground">
 								<span>
 									{m.workspace_task()}:{" "}
-									<span className="font-medium text-foreground">
-										{workspaceDetail.workspace.taskStatus ?? m.workspace_status_draft()}
+									<span
+										className={cn(
+											"rounded px-1.5 py-0.5 font-medium",
+											workspaceStatusClass(workspaceDetail.workspace.taskStatus),
+										)}
+									>
+										{workspaceStatusLabel(workspaceDetail.workspace.taskStatus)}
 									</span>
 								</span>
 								{workspaceDetail.workspace.workspaceKind === "sandbox" ||

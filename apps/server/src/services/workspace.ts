@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import type { IterationTask, IterationTaskPatch } from "@tsukaima/coding";
 import type {
 	MessageDeliveryMode,
 	ThinkingLevel,
@@ -17,6 +18,7 @@ import {
 	chatObjects,
 	codingProposals,
 	codingTasks,
+	conversationRuns,
 	conversations,
 	messages,
 	workspaceSessions,
@@ -44,9 +46,30 @@ const SANDBOX_CAPABILITIES = ["sandbox"];
 const MAINTENANCE_CAPABILITIES = ["maintenance"];
 const DEFAULT_WORKSPACE_TITLE = "New workspace";
 
+/** Governed proposal/deployment statuses owned by UpgradeService and deployment reconciliation. */
+const PROTECTED_GOVERNED_STATUSES = new Set<WorkspaceTaskStatus>([
+	"awaiting_approval",
+	"approved",
+	"deploying",
+]);
+
+/** Terminal task statuses that no longer consume active workspace/sandbox capacity. */
+
+export interface WorkspaceTaskStorePort {
+	getTask(id: string): Promise<IterationTask | null>;
+	updateTask(id: string, patch: IterationTaskPatch): Promise<IterationTask>;
+}
+
+export interface WorkspaceStatusChangedEvent {
+	readonly sessionId: string;
+	readonly taskId: string | null;
+	readonly taskStatus: WorkspaceTaskStatus | null;
+}
+
 export interface WorkspaceServiceOptions {
 	readonly applyToolPolicy?: (sessionId: string, durableConversationId: string) => Promise<void>;
 	readonly audit?: (entry: AuditEntry) => Promise<void> | void;
+	readonly coding?: WorkspaceTaskStorePort;
 	readonly createTask: (input: {
 		readonly baseRef: string;
 		readonly goal: string;
@@ -60,6 +83,7 @@ export interface WorkspaceServiceOptions {
 	readonly logger: Logger;
 	readonly messaging: SessionMessagingService;
 	readonly media: MediaService;
+	readonly onStatusChanged?: (event: WorkspaceStatusChangedEvent) => void;
 	readonly policy: ConversationPolicyService;
 	readonly references: WorkspaceReferenceService;
 	readonly repositoryRoot: string;
@@ -153,6 +177,7 @@ function parseTags(value: string): string[] {
 export class WorkspaceService {
 	readonly #applyToolPolicy: WorkspaceServiceOptions["applyToolPolicy"];
 	readonly #audit: WorkspaceServiceOptions["audit"];
+	readonly #coding: WorkspaceServiceOptions["coding"];
 	readonly #createTask: WorkspaceServiceOptions["createTask"];
 	readonly #database: WorkspaceServiceOptions["database"];
 	readonly #dataDir: string;
@@ -161,6 +186,7 @@ export class WorkspaceService {
 	readonly #logger: Logger;
 	readonly #media: MediaService;
 	readonly #messaging: SessionMessagingService;
+	readonly #onStatusChanged: WorkspaceServiceOptions["onStatusChanged"];
 	readonly #policy: ConversationPolicyService;
 	readonly #references: WorkspaceReferenceService;
 	readonly #repositoryRoot: string;
@@ -171,6 +197,7 @@ export class WorkspaceService {
 	constructor(options: WorkspaceServiceOptions) {
 		this.#applyToolPolicy = options.applyToolPolicy;
 		this.#audit = options.audit;
+		this.#coding = options.coding;
 		this.#createTask = options.createTask;
 		this.#database = options.database;
 		this.#dataDir = options.dataDir;
@@ -179,6 +206,7 @@ export class WorkspaceService {
 		this.#logger = options.logger.child("tsukaima::server::workspace");
 		this.#media = options.media;
 		this.#messaging = options.messaging;
+		this.#onStatusChanged = options.onStatusChanged;
 		this.#policy = options.policy;
 		this.#references = options.references;
 		this.#repositoryRoot = options.repositoryRoot;
@@ -575,8 +603,8 @@ export class WorkspaceService {
 	}
 
 	async #activeSandboxCount(parentSessionId: string): Promise<number> {
-		const [row] = await this.#db()
-			.select({ total: count() })
+		const rows = await this.#db()
+			.select({ id: workspaceSessions.id })
 			.from(workspaceSessions)
 			.innerJoin(conversations, eq(conversations.id, workspaceSessions.id))
 			.where(
@@ -586,7 +614,254 @@ export class WorkspaceService {
 					eq(conversations.status, "active"),
 				),
 			);
-		return row?.total ?? 0;
+		return rows.length;
+	}
+
+	async markRunStarted(input: {
+		readonly runId?: string;
+		readonly sessionId: string;
+		readonly taskId: string;
+		readonly workspaceKind: WorkspaceKind;
+	}): Promise<WorkspaceTaskStatus | null> {
+		if (input.workspaceKind === "maintenance" || input.taskId.length === 0) {
+			this.#emitStatusChanged(input.sessionId, null, "in_progress");
+			return "in_progress";
+		}
+		const coding = this.#coding;
+		if (coding === undefined) {
+			this.#emitStatusChanged(input.sessionId, input.taskId, "in_progress");
+			return "in_progress";
+		}
+		const task = await coding.getTask(input.taskId);
+		if (task === null) return null;
+		if (PROTECTED_GOVERNED_STATUSES.has(task.status)) {
+			return task.status;
+		}
+		if (task.status !== "in_progress") {
+			await coding.updateTask(task.id, {
+				status: "in_progress",
+				timeline: [
+					...task.timeline,
+					{
+						atMs: Date.now(),
+						...(input.runId === undefined ? {} : { detail: input.runId }),
+						outcome: "success",
+						tool: "workspace.native.run.start",
+					},
+				],
+			});
+		}
+		await this.#touchWorkspace(input.sessionId);
+		this.#emitStatusChanged(input.sessionId, task.id, "in_progress");
+		return "in_progress";
+	}
+
+	async markRunFinished(input: {
+		readonly aborted: boolean;
+		readonly failure?: string;
+		readonly hasPendingFollowUp?: boolean;
+		readonly recoverable?: boolean;
+		readonly sessionId: string;
+		readonly taskId: string;
+		readonly workspaceKind: WorkspaceKind;
+	}): Promise<WorkspaceTaskStatus | null> {
+		if (input.recoverable === true || input.hasPendingFollowUp === true) {
+			return "in_progress";
+		}
+		const nextStatus: WorkspaceTaskStatus = input.aborted
+			? "cancelled"
+			: input.failure !== undefined
+				? "failed"
+				: "completed";
+		if (input.workspaceKind === "maintenance" || input.taskId.length === 0) {
+			await this.#touchWorkspace(input.sessionId);
+			this.#emitStatusChanged(input.sessionId, null, nextStatus);
+			return nextStatus;
+		}
+		const coding = this.#coding;
+		if (coding === undefined) {
+			this.#emitStatusChanged(input.sessionId, input.taskId, nextStatus);
+			return nextStatus;
+		}
+		const task = await coding.getTask(input.taskId);
+		if (task === null) return null;
+		if (PROTECTED_GOVERNED_STATUSES.has(task.status)) {
+			return task.status;
+		}
+		await coding.updateTask(task.id, {
+			status: nextStatus,
+			timeline: [
+				...task.timeline,
+				{
+					atMs: Date.now(),
+					detail: input.failure ?? nextStatus,
+					outcome: nextStatus === "completed" ? "success" : "failure",
+					tool: "workspace.native.run",
+				},
+			],
+		});
+		await this.#touchWorkspace(input.sessionId);
+		this.#emitStatusChanged(input.sessionId, task.id, nextStatus);
+		return nextStatus;
+	}
+
+	/**
+	 * Reconcile stale in-progress or pending workspace tasks left behind by a prior process or
+	 * crash. Governed proposal/deployment statuses are never overwritten.
+	 */
+	async recover(): Promise<{
+		readonly reconciled: number;
+		readonly recovered: readonly {
+			readonly from: WorkspaceTaskStatus;
+			readonly sessionId: string;
+			readonly taskId: string;
+			readonly to: WorkspaceTaskStatus;
+		}[];
+	}> {
+		const coding = this.#coding;
+		const database = this.#database();
+		if (coding === undefined || database === undefined) {
+			return { reconciled: 0, recovered: [] };
+		}
+		const rows = await database
+			.select({
+				sessionId: workspaceSessions.id,
+				taskId: codingTasks.id,
+				taskStatus: codingTasks.status,
+			})
+			.from(workspaceSessions)
+			.innerJoin(codingTasks, eq(codingTasks.id, workspaceSessions.taskId))
+			.where(inArray(codingTasks.status, ["in_progress", "pending"]));
+		const recovered: {
+			readonly from: WorkspaceTaskStatus;
+			readonly sessionId: string;
+			readonly taskId: string;
+			readonly to: WorkspaceTaskStatus;
+		}[] = [];
+		const nowIso = new Date().toISOString();
+		for (const row of rows) {
+			if (this.#isRunning?.(row.sessionId) === true) continue;
+			const [latestRun] = await database
+				.select({
+					id: conversationRuns.id,
+					status: conversationRuns.status,
+				})
+				.from(conversationRuns)
+				.where(eq(conversationRuns.conversationId, row.sessionId))
+				.orderBy(desc(conversationRuns.seq), desc(conversationRuns.startedAt))
+				.limit(1);
+			let targetStatus: WorkspaceTaskStatus | undefined;
+			if (latestRun !== undefined) {
+				if (latestRun.status === "completed" || latestRun.status === "suppressed") {
+					targetStatus = "completed";
+				} else if (latestRun.status === "interrupted") {
+					targetStatus = "cancelled";
+				} else if (latestRun.status === "failed") {
+					targetStatus = "failed";
+				} else if (latestRun.status === "running") {
+					await database
+						.update(conversationRuns)
+						.set({
+							endedAt: nowIso,
+							failureDetail: "interrupted by server restart",
+							status: "interrupted",
+							updatedAt: nowIso,
+						})
+						.where(eq(conversationRuns.id, latestRun.id));
+					targetStatus = "failed";
+				}
+			} else {
+				const [outbound] = await database
+					.select({ id: messages.id })
+					.from(messages)
+					.where(
+						and(eq(messages.conversationId, row.sessionId), eq(messages.direction, "outbound")),
+					)
+					.limit(1);
+				if (outbound !== undefined) {
+					targetStatus = "completed";
+				} else if (row.taskStatus === "in_progress") {
+					targetStatus = "failed";
+				}
+			}
+			if (targetStatus === undefined || targetStatus === row.taskStatus) continue;
+			const task = await coding.getTask(row.taskId);
+			if (task === null || PROTECTED_GOVERNED_STATUSES.has(task.status)) continue;
+			await coding.updateTask(task.id, {
+				status: targetStatus,
+				timeline: [
+					...task.timeline,
+					{
+						atMs: Date.now(),
+						detail: `reconciled ${row.taskStatus} -> ${targetStatus} on startup`,
+						outcome: targetStatus === "completed" ? "success" : "failure",
+						tool: "workspace.recovery",
+					},
+				],
+			});
+			recovered.push({
+				from: row.taskStatus,
+				sessionId: row.sessionId,
+				taskId: row.taskId,
+				to: targetStatus,
+			});
+		}
+		if (recovered.length > 0) {
+			this.#logger.info("workspace status recovery completed", {
+				reconciled: recovered.length,
+			});
+		}
+		return { reconciled: recovered.length, recovered };
+	}
+
+	async #touchWorkspace(sessionId: string): Promise<void> {
+		const database = this.#database();
+		if (database === undefined) return;
+		await database
+			.update(workspaceSessions)
+			.set({ updatedAtMs: Date.now() })
+			.where(eq(workspaceSessions.id, sessionId));
+	}
+
+	#emitStatusChanged(
+		sessionId: string,
+		taskId: string | null,
+		taskStatus: WorkspaceTaskStatus | null,
+	): void {
+		this.#onStatusChanged?.({ sessionId, taskId, taskStatus });
+	}
+
+	async #resolveEffectiveTaskStatus(input: {
+		readonly sessionId: string;
+		readonly taskStatus: WorkspaceTaskStatus | null;
+		readonly workspaceKind: WorkspaceKind;
+	}): Promise<WorkspaceTaskStatus | null> {
+		if (this.#isRunning?.(input.sessionId) === true) {
+			if (input.taskStatus !== null && PROTECTED_GOVERNED_STATUSES.has(input.taskStatus)) {
+				return input.taskStatus;
+			}
+			return "in_progress";
+		}
+		if (input.taskStatus !== null) return input.taskStatus;
+		if (input.workspaceKind !== "maintenance") return null;
+		const [latestRun] = await this.#db()
+			.select({ status: conversationRuns.status })
+			.from(conversationRuns)
+			.where(eq(conversationRuns.conversationId, input.sessionId))
+			.orderBy(desc(conversationRuns.seq), desc(conversationRuns.startedAt))
+			.limit(1);
+		if (latestRun === undefined) return null;
+		switch (latestRun.status) {
+			case "running":
+				return "in_progress";
+			case "completed":
+			case "suppressed":
+				return "completed";
+			case "failed":
+				return "failed";
+			case "interrupted":
+				return "cancelled";
+		}
 	}
 
 	async #stageSandboxMedia(
@@ -649,12 +924,17 @@ export class WorkspaceService {
 				.where(eq(messages.conversationId, row.session.id))
 				.orderBy(desc(messages.occurredAt), desc(messages.id))
 				.limit(1);
+			const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({
+				sessionId: row.workspace.id,
+				taskStatus: row.taskStatus,
+				workspaceKind: row.workspace.workspaceKind,
+			});
 			summaries.push(
 				this.#summary({
 					chat: row.chat,
 					latest: latest ?? null,
 					session: row.session,
-					taskStatus: row.taskStatus,
+					taskStatus: effectiveTaskStatus,
 					workspace: row.workspace,
 				}),
 			);
@@ -685,6 +965,11 @@ export class WorkspaceService {
 			.orderBy(desc(messages.occurredAt), desc(messages.id))
 			.limit(1);
 		const proposals = await this.#proposals(row.workspace.taskId);
+		const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({
+			sessionId: row.workspace.id,
+			taskStatus: row.taskStatus,
+			workspaceKind: row.workspace.workspaceKind,
+		});
 		return {
 			proposals,
 			references: await this.#references.list(sessionId),
@@ -710,7 +995,7 @@ export class WorkspaceService {
 				chat: row.chat,
 				latest: latest ?? null,
 				session: row.session,
-				taskStatus: row.taskStatus,
+				taskStatus: effectiveTaskStatus,
 				workspace: row.workspace,
 			}),
 		};
@@ -752,6 +1037,11 @@ export class WorkspaceService {
 							sandboxSessionId: workspace.id,
 						})
 					: [];
+			const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({
+				sessionId: workspace.id,
+				taskStatus: null,
+				workspaceKind: workspace.workspaceKind,
+			});
 			return {
 				baseRef: workspace.baseRef,
 				goal: workspace.goal,
@@ -759,8 +1049,9 @@ export class WorkspaceService {
 				parentSessionId: workspace.parentSessionId,
 				proposals: [],
 				repositoryRoot: workspace.workspaceKind === "sandbox" ? "" : workspace.repositoryRoot,
+				running: this.#isRunning?.(workspace.id) ?? false,
 				sessionId: workspace.id,
-				status: "draft",
+				status: effectiveTaskStatus ?? "draft",
 				tags: parseTags(workspace.tagsJson),
 				taskId: null,
 				timeline: [],
@@ -820,7 +1111,12 @@ export class WorkspaceService {
 				resolvedWorkspace.workspaceKind === "sandbox" ? "" : resolvedWorkspace.repositoryRoot,
 			running: this.#isRunning?.(resolvedWorkspace.id) ?? false,
 			sessionId: resolvedWorkspace.id,
-			status: resolvedTask.status,
+			status:
+				(await this.#resolveEffectiveTaskStatus({
+					sessionId: resolvedWorkspace.id,
+					taskStatus: resolvedTask.status,
+					workspaceKind: resolvedWorkspace.workspaceKind,
+				})) ?? resolvedTask.status,
 			tags: parseTags(resolvedWorkspace.tagsJson),
 			taskId: resolvedTask.id,
 			timeline: JSON.parse(resolvedTask.timelineJson) as unknown,

@@ -109,6 +109,7 @@ import {
 	type ProactiveBubbleGateBridge,
 	type RestartMode,
 	type RestartStatus,
+	type WorkspaceTaskStatus,
 } from "@tsukaima/contracts";
 import { loadConfig, type TsukaimaConfig } from "./config.ts";
 import {
@@ -1025,9 +1026,13 @@ export class TsukaimaLifecycle {
 						});
 					});
 			},
+			onRunStarted: async (event) => {
+				await this.workspace.markRunStarted(event);
+			},
 			onRunFinished: async (event) => {
-				if (event.aborted || this.currentState !== "ready") return;
-				await this.notifyWorkspaceParent(event);
+				const taskStatus = await this.workspace.markRunFinished(event);
+				if (event.aborted || event.recoverable === true || this.currentState !== "ready") return;
+				await this.notifyWorkspaceParent(event, taskStatus);
 			},
 			authorizeCoding: async (sessionId) =>
 				(await this.conversationPolicy.effectivePolicy(sessionId)).capabilities.includes("coding"),
@@ -1194,6 +1199,7 @@ export class TsukaimaLifecycle {
 				await this.applySessionToolPolicy(durableConversationId, policy);
 			},
 			audit: (entry) => this.writeAudit(entry),
+			coding: this.codingStore,
 			createTask: async (input) => await this.createWorkspaceTask(input),
 			database: () => this.domainDatabase,
 			dataDir: config.dataDir,
@@ -1202,6 +1208,9 @@ export class TsukaimaLifecycle {
 			logger: this.runtimeLog,
 			media: this.media,
 			messaging: this.sessionMessaging,
+			onStatusChanged: (event) => {
+				this.hooks.emitDetached("workspace.status", event);
+			},
 			policy: this.conversationPolicy,
 			references: workspaceReferences,
 			repositoryRoot: config.repositoryRoot,
@@ -2141,7 +2150,10 @@ export class TsukaimaLifecycle {
 	}
 
 	/** Workspace task creation owns its durable task row; no plugin RPC is on this path. */
-	private async notifyWorkspaceParent(event: WorkspaceRunFinishedEvent): Promise<void> {
+	private async notifyWorkspaceParent(
+		event: WorkspaceRunFinishedEvent,
+		taskStatus?: WorkspaceTaskStatus | null,
+	): Promise<void> {
 		const database = this.domainDatabase;
 		if (database === undefined) return;
 		const [workspace] = await database
@@ -2170,9 +2182,11 @@ export class TsukaimaLifecycle {
 				});
 			}
 			const outputFiles = await this.workspace.collectSandboxOutputs(event.sessionId);
+			const resolvedStatus = taskStatus ?? (event.failure === undefined ? "completed" : "failed");
 			const lines = [
 				"[Sandbox workspace finished]",
 				`sandboxSessionId: ${event.sessionId}`,
+				`status: ${resolvedStatus}`,
 				...(event.failure === undefined ? [] : [`error: ${event.failure}`]),
 				...(summary.length === 0 ? [] : [`summary:\n${summary}`]),
 				...(outputFiles.length === 0
@@ -2260,10 +2274,12 @@ export class TsukaimaLifecycle {
 			this.workspaceCompletionPrincipals.set(completionRequestId, completionPrincipal);
 		}
 		const outputFiles = event.outputFiles ?? [];
+		const resolvedStatus = taskStatus ?? (event.failure === undefined ? "completed" : "failed");
 		const lines = [
 			"[Workspace subagent finished]",
 			`workspaceSessionId: ${event.sessionId}`,
 			`taskId: ${event.taskId}`,
+			`status: ${resolvedStatus}`,
 			...(event.failure === undefined ? [] : [`error: ${event.failure}`]),
 			...(summary.length === 0 ? [] : [`summary:\n${summary}`]),
 			...(outputFiles.length === 0
@@ -2387,7 +2403,7 @@ export class TsukaimaLifecycle {
 						tool: "workspace.native.worktree",
 					},
 				],
-				status: "in_progress",
+				...(latest.status === "pending" ? { status: "in_progress" as const } : {}),
 				worktreePath: path,
 			});
 		}
@@ -2760,6 +2776,7 @@ export class TsukaimaLifecycle {
 		this.harnessPersistence = createDrizzleHarnessPersistence(this.domainDatabase);
 		await this.restartCoordinator.recover();
 		await this.upgrades.recover();
+		await this.workspace.recover();
 		await this.restartCoordinator
 			.resumeIntentFile(join(this.config.dataDir, "restart-intent.json"))
 			.catch((error: unknown) => {

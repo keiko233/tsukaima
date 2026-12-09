@@ -1086,7 +1086,8 @@ export type PluginHookName =
 	| "schedule.changed"
 	| "session.baseline"
 	| "tools.changed"
-	| "tool.compression.alert";
+	| "tool.compression.alert"
+	| "workspace.status";
 
 export interface PluginHook {
 	name: PluginHookName;

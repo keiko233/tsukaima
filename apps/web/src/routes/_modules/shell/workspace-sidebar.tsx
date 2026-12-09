@@ -7,26 +7,16 @@ import { useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
 import { cn } from "@tsukaima/ui/lib/utils";
-import { orpc, type WorkspaceSummary } from "@/lib/api";
+import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import {
+	isWorkspaceStatusActive,
+	workspaceStatusClass,
+	workspaceStatusLabel,
+} from "@/lib/workspace-status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp, previewText } from "../lib/format";
 import { InlineError, SidebarEmpty } from "./primitives";
-
-function statusClass(status: WorkspaceSummary["taskStatus"]): string {
-	switch (status) {
-		case "completed":
-			return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
-		case "failed":
-		case "cancelled":
-			return "bg-destructive/10 text-destructive";
-		case "in_progress":
-		case "deploying":
-			return "bg-amber-500/10 text-amber-600 dark:text-amber-400";
-		default:
-			return "bg-muted text-muted-foreground";
-	}
-}
 
 export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const toast = useToast();
@@ -163,11 +153,17 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 									) : null}
 									<span
 										className={cn(
-											"shrink-0 rounded px-1 text-[8.5px] leading-3.5 font-medium",
-											statusClass(workspace.taskStatus),
+											"inline-flex shrink-0 items-center gap-1 rounded px-1 text-[8.5px] leading-3.5 font-medium",
+											workspaceStatusClass(workspace.taskStatus),
 										)}
 									>
-										{workspace.taskStatus ?? m.workspace_status_draft()}
+										{isWorkspaceStatusActive(workspace.taskStatus) ? (
+											<span
+												aria-hidden="true"
+												className="size-1.5 rounded-full bg-current animate-pulse"
+											/>
+										) : null}
+										{workspaceStatusLabel(workspace.taskStatus)}
 									</span>
 								</span>
 								<span className="flex min-w-0 items-center gap-1.5 pl-5 text-[10px] leading-3.5 text-muted-foreground/75">

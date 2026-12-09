@@ -1560,6 +1560,14 @@ export const liveScheduleChangedEventSchema = liveEventTimestampSchema.extend({
 });
 export type LiveScheduleChangedEvent = z.infer<typeof liveScheduleChangedEventSchema>;
 
+export const liveWorkspaceStatusEventSchema = liveEventTimestampSchema.extend({
+	sessionId: z.string().min(1),
+	taskId: z.string().nullable(),
+	taskStatus: workspaceTaskStatusSchema.nullable(),
+	type: z.literal("workspace.status"),
+});
+export type LiveWorkspaceStatusEvent = z.infer<typeof liveWorkspaceStatusEventSchema>;
+
 export const liveToolsChangedEventSchema = liveEventTimestampSchema.extend({
 	reason: z.string().min(1),
 	staleCount: z.number().int().nonnegative(),
@@ -1824,6 +1832,7 @@ export const liveEventSchema = z.discriminatedUnion("type", [
 	liveScheduleChangedEventSchema,
 	liveToolsChangedEventSchema,
 	liveSessionBaselineEventSchema,
+	liveWorkspaceStatusEventSchema,
 ]);
 export type LiveEvent = z.infer<typeof liveEventSchema>;
 
