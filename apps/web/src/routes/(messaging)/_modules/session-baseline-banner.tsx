@@ -44,7 +44,7 @@ export function SessionBaselineBanner({
 		<section
 			aria-live="polite"
 			className={cn(
-				"mx-auto w-full max-w-4xl px-3 pt-2 sm:px-5",
+				"mx-auto w-full max-w-4xl shrink-0 px-3 pt-2 sm:px-5",
 				baseline.status === "failed" && "text-warning",
 			)}
 		>

@@ -529,34 +529,39 @@ export function ChatPage({
 							</div>
 						) : null}
 
-						<div className="relative min-h-0 flex-1">
+						<div className="relative flex min-h-0 flex-1 flex-col">
 							<SessionBaselineBanner baseline={liveBaseline ?? detail.baseline} />
-							{chat.isHydrating && chat.messages.length === 0 ? (
-								<div className="grid h-full place-items-center text-sm text-muted-foreground">
-									{m.loading()}
-								</div>
-							) : chat.error !== undefined ? (
-								<div className="grid h-full place-items-center">
-									<InlineError
-										message={chat.error.message}
-										onRetry={() => void chat.reload()}
-										retryLabel={m.retry()}
+							{/* The banner is in flow above the transcript, so the scroller must grow into
+							    the remaining height instead of taking the full parent height and pushing its
+							    end below the clipped shell. */}
+							<div className="relative min-h-0 flex-1">
+								{chat.isHydrating && chat.messages.length === 0 ? (
+									<div className="grid h-full place-items-center text-sm text-muted-foreground">
+										{m.loading()}
+									</div>
+								) : chat.error !== undefined ? (
+									<div className="grid h-full place-items-center">
+										<InlineError
+											message={chat.error.message}
+											onRetry={() => void chat.reload()}
+											retryLabel={m.retry()}
+										/>
+									</div>
+								) : (
+									<MessageList
+										key={sessionId}
+										hasOlder={chat.hasOlderMessages}
+										isLoading={chat.isLoading}
+										loadingOlder={loadingOlder}
+										markdown={surface === "workspace"}
+										messages={chat.messages}
+										now={now}
+										onLoadOlder={() => void loadOlder()}
+										sessionGenerating={chat.sessionGenerating}
+										sessionId={sessionId}
 									/>
-								</div>
-							) : (
-								<MessageList
-									key={sessionId}
-									hasOlder={chat.hasOlderMessages}
-									isLoading={chat.isLoading}
-									loadingOlder={loadingOlder}
-									markdown={surface === "workspace"}
-									messages={chat.messages}
-									now={now}
-									onLoadOlder={() => void loadOlder()}
-									sessionGenerating={chat.sessionGenerating}
-									sessionId={sessionId}
-								/>
-							)}
+								)}
+							</div>
 						</div>
 
 						{archived || surface !== "workspace" ? null : (
