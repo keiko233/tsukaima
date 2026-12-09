@@ -364,10 +364,21 @@ export class ConversationRouter {
 					nowMs,
 				) ?? false;
 			const escalation = policy.trigger.recentActivityEscalation;
+			const gate = this.#conversationGate?.();
+			// A configured decision model is the only judge of undirected group messages, so the
+			// hardcoded heuristics below are skipped. Direct triggers, access rules, and quiet modes
+			// remain deterministic.
+			const decisionGated =
+				message.conversationKey.kind === "group" &&
+				policy.gate.enabled &&
+				policy.gate.undirectedGroupReply &&
+				gate?.usesDecisionModel !== undefined &&
+				(await gate.usesDecisionModel(policy.gate));
 			const lowSubstanceReaction =
-				message.conversationKey.kind === "group" && isLowSubstanceReaction(text);
+				message.conversationKey.kind === "group" && !decisionGated && isLowSubstanceReaction(text);
 			const botRatioHigh =
 				message.conversationKey.kind === "group" &&
+				!decisionGated &&
 				(recentlyActive || policy.gate.ambientGroupReply) &&
 				!temporaryQuietActive &&
 				(await this.#isRecentBotRatioHigh(database, target.sessionId, policy));
@@ -377,6 +388,7 @@ export class ConversationRouter {
 			// undirected escalation so the bot does not barge into group chatter awkwardly.
 			const recentActivity =
 				recentlyActive &&
+				!decisionGated &&
 				!temporaryQuietActive &&
 				!quietFeedback.quietRequested &&
 				!lowSubstanceReaction &&
@@ -401,7 +413,6 @@ export class ConversationRouter {
 			// the configured model, so an unavailable model cannot wake an idle group.
 			let effectiveTrigger = trigger;
 			let replyGate: InboundReplyDecision["gate"];
-			const gate = this.#conversationGate?.();
 			const couldAddressBot =
 				!trigger.peerBotSpeaking &&
 				message.mentions.length === 0 &&
@@ -409,13 +420,14 @@ export class ConversationRouter {
 				/(?:[你您妳?？]|(?:在吗|有人吗|帮我|帮忙|给我|来点|来个|再来|发个|发点|看看|说说|讲讲|教教|查一下|搜一下|翻译|总结|解释|为什么|为啥|怎么|啥意思|是什么)|(?:吗|呢)\s*$|\b(?:you|your|yours|please|help|can you|could you|would you)\b)/iu.test(
 					text,
 				);
-			const allowAmbientReply =
-				policy.gate.ambientGroupReply &&
-				!recentlyActive &&
-				!temporaryQuietActive &&
-				!quietFeedback.quietRequested &&
-				!lowSubstanceReaction &&
-				!botRatioHigh;
+			const allowAmbientReply = decisionGated
+				? policy.gate.ambientGroupReply
+				: policy.gate.ambientGroupReply &&
+					!recentlyActive &&
+					!temporaryQuietActive &&
+					!quietFeedback.quietRequested &&
+					!lowSubstanceReaction &&
+					!botRatioHigh;
 			const throttledActiveCheck =
 				recentlyActive &&
 				!recentActivity &&
@@ -426,14 +438,20 @@ export class ConversationRouter {
 				!trigger.peerBotSpeaking &&
 				message.mentions.length === 0 &&
 				message.target?.replyToEnvelopeId === undefined;
-			const classifyAmbient =
-				(allowAmbientReply || (couldAddressBot && !temporaryQuietActive) || throttledActiveCheck) &&
-				trigger.classification === "ambient" &&
-				trigger.reason === "group context only";
+			const classifyAmbient = decisionGated
+				? trigger.classification === "ambient" &&
+					trigger.reason === "group context only" &&
+					!temporaryQuietActive &&
+					!quietFeedback.quietRequested
+				: (allowAmbientReply ||
+						(couldAddressBot && !temporaryQuietActive) ||
+						throttledActiveCheck) &&
+					trigger.classification === "ambient" &&
+					trigger.reason === "group context only";
 			if (
 				message.conversationKey.kind === "group" &&
 				(trigger.classification === "soft" || classifyAmbient) &&
-				!trigger.aliasMentioned &&
+				(decisionGated || !trigger.aliasMentioned) &&
 				policy.gate.enabled &&
 				policy.gate.undirectedGroupReply &&
 				gate !== undefined
@@ -476,7 +494,31 @@ export class ConversationRouter {
 					senderName: message.sender.displayName,
 				});
 				replyGate = gateDecision;
-				if (
+				if (decisionGated) {
+					// The decision model's verdict is final. An unavailable model stays silent instead
+					// of falling back to the heuristics this mode replaces.
+					if (gateDecision.decision === "REPLY" && gateDecision.source === "gate") {
+						if (effectiveTrigger.classification === "ambient") {
+							effectiveTrigger = {
+								...trigger,
+								classification: "soft",
+								reason: "group reply gate invited a response",
+							};
+						}
+					} else {
+						const cause = gateDecision.source === "fallback" ? "gate_unavailable" : "gate_skip";
+						effectiveTrigger = {
+							...trigger,
+							classification: "ambient",
+							reason: `${cause}:${gateDecision.reason ?? "undirected"}`,
+						};
+						messageLog.debug("undirected group message not replied by decision model", {
+							reason: gateDecision.reason,
+							sessionId: target.sessionId,
+							source: gateDecision.source,
+						});
+					}
+				} else if (
 					gateDecision.decision === "REPLY" &&
 					gateDecision.source === "gate" &&
 					classifyAmbient
