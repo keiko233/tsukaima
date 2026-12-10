@@ -13,7 +13,12 @@ import type { Logger } from "../logging.ts";
 import type { BackupDrillScheduler } from "../services/backup-drill-scheduler.ts";
 import type { PromptHookService } from "../services/prompt-hooks.ts";
 import type { ReplyDispatcher } from "../services/reply-dispatcher.ts";
-import type { RestartIntent, RestartSettlementOutcome } from "../services/restart-coordinator.ts";
+import type { RestartMode, RestartStatus } from "@tsukaima/contracts";
+import type {
+	RestartCoordinator,
+	RestartIntent,
+	RestartSettlementOutcome,
+} from "../services/restart-coordinator.ts";
 import type { ScheduleService } from "../services/schedule-service.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
 import type { UpgradeService } from "../services/upgrade-service.ts";
@@ -165,4 +170,23 @@ export async function startPostReadyBackgroundRunners(input: {
 			error: error instanceof Error ? error.message : String(error),
 		});
 	}
+}
+
+export async function scheduleLifecycleRestart(
+	coordinator: RestartCoordinator,
+	input: {
+		readonly delaySeconds?: number;
+		readonly mode?: RestartMode;
+		readonly reason?: string;
+		readonly requestedBy?: string;
+	} = {},
+): Promise<RestartStatus> {
+	return coordinator.schedule({
+		...(input.delaySeconds === undefined
+			? {}
+			: { delayMs: Math.max(1, input.delaySeconds) * 1_000 }),
+		...(input.mode === undefined ? {} : { mode: input.mode }),
+		...(input.reason === undefined ? {} : { reason: input.reason }),
+		...(input.requestedBy === undefined ? {} : { requestedBy: input.requestedBy }),
+	});
 }
