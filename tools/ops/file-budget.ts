@@ -163,7 +163,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"packages/core/src/harness/model-port-adapter.ts": 957,
 	"packages/core/src/index.test.ts": 982,
 	"packages/core/src/persistence/persistence.test.ts": 1230,
-	"packages/db/src/schema.ts": 1510,
 	"packages/migration/src/dsh-baseline.ts": 1176,
 	"packages/migration/src/normalize.ts": 2561,
 	"packages/migration/src/phase9.test.ts": 940,
