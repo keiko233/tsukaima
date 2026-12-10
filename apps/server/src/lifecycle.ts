@@ -300,6 +300,22 @@ function reservedModelToolNames(): readonly string[] {
 	];
 }
 
+/**
+ * Local filesystem roots from which channel/plugin outbound media ingestion may read files.
+ * Includes governed workspace worktrees and sandbox workspaces so artifacts produced by
+ * workspace subagents can be sent over channels without exposing `dataDir` root or secrets.
+ */
+export function resolveMediaLocalFileAllowedRoots(dataDir: string): readonly string[] {
+	return [
+		join(dataDir, "mcp"),
+		join(dataDir, "tmp"),
+		join(dataDir, "acp", "artifacts"),
+		join(dataDir, "worktrees"),
+		join(dataDir, "sandbox-workspaces"),
+		tmpdir(),
+	];
+}
+
 export interface LifecycleOptions {
 	/** Optional scheduled backup/restore drill override; disabled unless configured. */
 	readonly backupDrill?:
@@ -1669,12 +1685,7 @@ export class TsukaimaLifecycle {
 			logger: this.logger,
 			migrations: this.pluginMigrations,
 			media: this.media,
-			mediaLocalFileAllowedRoots: [
-				join(config.dataDir, "mcp"),
-				join(config.dataDir, "tmp"),
-				join(config.dataDir, "acp", "artifacts"),
-				tmpdir(),
-			],
+			mediaLocalFileAllowedRoots: resolveMediaLocalFileAllowedRoots(config.dataDir),
 			mediaStagingDir: join(config.dataDir, "tmp", "mcp-media"),
 			outbound: this.outbound,
 			pluginDatabases: this.pluginDatabases,
