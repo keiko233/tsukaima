@@ -38,6 +38,7 @@ import type { HookBus } from "./hook-bus.ts";
 import type { FollowUpIntentStore } from "./follow-up-intents.ts";
 import type { ReplyExpectation, ReplyExpectationStore } from "./reply-expectations.ts";
 import { TurnEmissionTracker, type TurnEmissionSnapshot } from "./turn-emission.ts";
+import { resolveReplyQuoteTarget } from "./reply-quote-target.ts";
 
 /**
  * How outbound replies reference the message they answer. `auto` leaves the decision to the
@@ -2466,7 +2467,7 @@ export class ReplyDispatcher {
 		// `always` override makes the dispatcher prepend a reply reference automatically.
 		const replyTo =
 			replyAsQuote === "always"
-				? await this.#quoteTarget(database, target.sessionId, target.chatKind)
+				? await this.#quoteTarget(database, target.sessionId, target.chatKind, target.id)
 				: undefined;
 		let firstPlatformMessageId: string | null = null;
 		let sentCount = 0;
@@ -2667,18 +2668,13 @@ export class ReplyDispatcher {
 		database: TsukaimaDatabase,
 		sessionId: string,
 		chatKind: "private" | "group",
+		outboundMessageId?: string,
 	): Promise<string | undefined> {
-		const [row] = await database
-			.select({ platformMessageId: messages.platformMessageId })
-			.from(messages)
-			.where(and(eq(messages.conversationId, sessionId), eq(messages.direction, "inbound")))
-			.orderBy(desc(messages.occurredAt))
-			.limit(1);
-		if (row?.platformMessageId === null || row === undefined) {
+		const platformMessageId = await resolveReplyQuoteTarget(database, sessionId, outboundMessageId);
+		if (platformMessageId === undefined) {
 			this.#logger.debug("quote requested but no inbound platform id is available", { chatKind });
-			return undefined;
 		}
-		return row.platformMessageId;
+		return platformMessageId;
 	}
 
 	async #fail(

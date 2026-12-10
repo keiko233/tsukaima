@@ -176,4 +176,28 @@ describe("turn-format: speaker and quote formatting", () => {
 		expect(line).toContain('[reply to Bob(10002): "hi"]');
 		expect(line).toContain("hello @Charlie");
 	});
+
+	test("formatEnvelopeLine includes [msg:<id>] for external chats and omits it for webui/workspace", () => {
+		const groupLine = formatEnvelopeLine(
+			{
+				conversationKey: { kind: "group" },
+				sender: { displayName: "Alice", id: "user-1", platformId: "10001" },
+				source: { messageId: "847821367", timestampMs: 1700000000000 },
+			},
+			"hi",
+			{ timeZone: "UTC" },
+		);
+		expect(groupLine).toContain("Alice(10001) [msg:847821367]: hi");
+
+		const webuiLine = formatEnvelopeLine(
+			{
+				conversationKey: { kind: "webui" },
+				sender: { displayName: "Admin", id: "user-admin" },
+				source: { messageId: "internal-1", timestampMs: 1700000000000 },
+			},
+			"hi",
+			{ timeZone: "UTC" },
+		);
+		expect(webuiLine).not.toContain("[msg:");
+	});
 });
