@@ -3,6 +3,7 @@ import { existsSync, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { migrateDomainDatabase, openDomainDatabase, type TsukaimaDatabase } from "@tsukaima/db";
+import { resolveMediaLocalFileAllowedRoots } from "../src/lifecycle.ts";
 import { createLogger } from "../src/logging.ts";
 import { MediaService } from "../src/services/media-service.ts";
 import { createPluginMediaBridge } from "../src/services/plugin-media.ts";
@@ -125,6 +126,70 @@ describe("createPluginMediaBridge MCP staging and local ingestion", () => {
 			await expect(
 				bridge.storeFromLocalFile!(oversizedFile, { kind: "image", source: "generated" }),
 			).rejects.toThrow("exceeds 128 byte limit");
+		} finally {
+			database.$client.close();
+		}
+	});
+
+	test("resolveMediaLocalFileAllowedRoots permits worktree and sandbox-workspace videos while excluding dataDir root", async () => {
+		const { database, directory, service } = await openFixture();
+		try {
+			const sampleMp4 = Uint8Array.from(
+				Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex"),
+			);
+			const worktreeOut = join(directory, "worktrees", "task-1", "output");
+			const sandboxOut = join(directory, "sandbox-workspaces", "session-1", "output");
+			const secretsDir = join(directory, "secrets");
+			await fs.mkdir(worktreeOut, { recursive: true });
+			await fs.mkdir(sandboxOut, { recursive: true });
+			await fs.mkdir(secretsDir, { recursive: true });
+
+			const worktreeVideo = join(worktreeOut, "clip.mp4");
+			const sandboxVideo = join(sandboxOut, "clip.mp4");
+			const disallowedFile = join(secretsDir, "private.mp4");
+			const worktreeSymlink = join(worktreeOut, "escape.mp4");
+			await fs.writeFile(worktreeVideo, sampleMp4);
+			await fs.writeFile(sandboxVideo, sampleMp4);
+			await fs.writeFile(disallowedFile, sampleMp4);
+			await fs.symlink(disallowedFile, worktreeSymlink);
+
+			const roots = resolveMediaLocalFileAllowedRoots(directory);
+			expect(roots).toContain(join(directory, "worktrees"));
+			expect(roots).toContain(join(directory, "sandbox-workspaces"));
+			expect(roots).not.toContain(directory);
+
+			// Filter out OS tmpdir() because the test fixture directory itself lives under tmpdir().
+			const dataDirRoots = roots.filter((root) => root !== tmpdir());
+			const bridge = createPluginMediaBridge(
+				service,
+				"onebot-napcat",
+				["media.read", "media.write"],
+				{
+					localFileAllowedRoots: dataDirRoots,
+				},
+			);
+
+			const fromWorktree = await bridge.storeFromLocalFile!(worktreeVideo, {
+				kind: "video",
+				source: "generated",
+			});
+			expect(fromWorktree.kind).toBe("video");
+			expect(fromWorktree.mimeType).toBe("video/mp4");
+			expect(await bridge.readBytes(fromWorktree.id)).toEqual(sampleMp4);
+
+			const fromSandbox = await bridge.storeFromLocalFile!(sandboxVideo, {
+				kind: "video",
+				source: "generated",
+			});
+			expect(fromSandbox.kind).toBe("video");
+			expect(fromSandbox.mimeType).toBe("video/mp4");
+
+			await expect(
+				bridge.storeFromLocalFile!(disallowedFile, { kind: "video", source: "generated" }),
+			).rejects.toThrow("outside allowed roots");
+			await expect(
+				bridge.storeFromLocalFile!(worktreeSymlink, { kind: "video", source: "generated" }),
+			).rejects.toThrow();
 		} finally {
 			database.$client.close();
 		}
