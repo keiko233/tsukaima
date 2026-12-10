@@ -1,12 +1,10 @@
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { chat } from "@tanstack/ai";
 import {
 	ConversationExecutionLock,
 	ModelPolicyRouter,
 	ModelUsageLedger,
-	TOOL_SEARCH_TOOL_NAME,
 	TanStackConversationHost,
 	composeInterjectPrompt,
 	createCompositeModelPort,
@@ -40,57 +38,23 @@ import {
 import { KeyvCache } from "@tsukaima/cache";
 import { eq } from "drizzle-orm";
 import {
-	createPluginToolsExtension,
-	MEDIA_ROUTING_POLICIES_BINDING,
-	MEDIA_USAGE_RECORDER_BINDING,
 	MODEL_CAPABILITIES,
 	type AuditEntry,
 	type PluginModelProvider,
-	type PluginMediaUsagePort,
-	type PluginRoutingPoliciesPort,
 	type PluginModelReasoningLevel,
 	type TsukaimaPlugin,
 } from "@tsukaima/sdk";
-import {
-	MCP_OAUTH_HOST_BINDING,
-	type McpOAuthCallbackOutcome,
-	type McpOAuthCallbackParams,
-	type McpOAuthHost,
-} from "@tsukaima-plugin/mcp";
-import {
-	MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING,
-	MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
-} from "@tsukaima-plugin/media-understanding";
-import {
-	normalizeReplyAsQuote,
-	ONEBOT_AUDIO_TRANSCRIBE_BINDING,
-	ONEBOT_CHANNEL_KIND,
-	ONEBOT_MENTION_NAME_BINDING,
-	ONEBOT_PLUGIN_ID,
-	ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING,
-} from "@tsukaima-plugin/onebot-napcat";
-import { parseSkillsConfig } from "@tsukaima-plugin/skills";
+import type { McpOAuthCallbackOutcome, McpOAuthCallbackParams } from "@tsukaima-plugin/mcp";
+import { normalizeReplyAsQuote, ONEBOT_PLUGIN_ID } from "@tsukaima-plugin/onebot-napcat";
 import { buildAnimatedFrameSheet, isAnimatedImage } from "@tsukaima-plugin/sticker-meme";
-import {
-	parseImageGenerationConfig,
-	providerMatchesMode as imageProviderMatchesMode,
-} from "@tsukaima-plugin/image-generation";
-import {
-	parseVideoGenerationConfig,
-	providerMatchesMode as videoProviderMatchesMode,
-} from "@tsukaima-plugin/video-generation";
 import { MigrationRegistry, PluginDatabaseStore } from "@tsukaima/plugin-registry";
 import type { BackupDrillReport } from "@tsukaima/migration";
 import {
-	CONVERSATION_GATE_BINDING,
-	SOCIAL_PROFILE_BINDING,
 	messagePartsText,
-	skillsTurnContextResultSchema,
 	type ChannelNotice,
 	type ChannelRequest,
 	type MessageEnvelope,
 	type MessagePart,
-	type ProactiveBubbleGateBridge,
 	type RestartMode,
 	type RestartStatus,
 	type WorkspaceTaskStatus,
@@ -108,65 +72,24 @@ import { builtinPlugins } from "./plugins/builtin.ts";
 import { BackupDrillScheduler } from "./services/backup-drill-scheduler.ts";
 import { ChannelRegistry } from "./services/channel-registry.ts";
 import { AiProviderRegistry } from "./services/ai-provider-registry.ts";
-import {
-	ADMIN_OPS_TOOL_NAMES,
-	authorizeAdminOpsToolCall,
-	createAdminOpsToolsExtension,
-} from "./services/admin-ops-tools.ts";
-import {
-	ADMIN_RUNTIME_TOOL_NAMES,
-	authorizeAdminRuntimeToolCall,
-	createAdminRuntimeToolsExtension,
-} from "./services/admin-runtime-tools.ts";
-import {
-	ADMIN_SETTINGS_TOOL_NAMES,
-	authorizeAdminSettingsToolCall,
-	createAdminSettingsToolsExtension,
-} from "./services/admin-settings-tools.ts";
-import {
-	CHAT_SELF_TUNE_TOOL_NAMES,
-	createChatSelfTuneToolsExtension,
-} from "./services/chat-self-tune-tools.ts";
 import { ToolCompressionService } from "./services/tool-compression.ts";
-import {
-	TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
-	authorizeToolCompressionToolCall,
-	createToolCompressionToolsExtension,
-} from "./services/tool-compression-tools.ts";
-import { DataHygieneService, type DataHygieneStickerPort } from "./services/data-hygiene.ts";
-import {
-	DATA_HYGIENE_ADMIN_TOOL_NAMES,
-	authorizeDataHygieneToolCall,
-	createDataHygieneToolsExtension,
-} from "./services/data-hygiene-tools.ts";
+import { DataHygieneService } from "./services/data-hygiene.ts";
 import { ConversationGateService } from "./services/conversation-gate.ts";
 import { createNativeDecisionProviders, NativeDecisionModels } from "./services/decision-models.ts";
 import { ConversationPacingTracker } from "./services/conversation-pacing.ts";
 import { ConversationPolicyService } from "./services/conversation-policy.ts";
 import { ConversationRouter } from "./services/conversation-router.ts";
 import { ConversationRunService } from "./services/conversation-runs.ts";
-import { DrizzleContextProvider } from "./services/context-provider.ts";
+import type { DrizzleContextProvider } from "./services/context-provider.ts";
 import { ChatSnapshotService } from "./services/chat-snapshot.ts";
-import {
-	MEMORY_SERVICE_BINDING,
-	MemoryService,
-	type MemoryEmbeddingResult,
-} from "./services/memory-service.ts";
-import {
-	CHAT_HISTORY_SERVICE_BINDING,
-	ChatHistoryService,
-} from "./services/chat-history-service.ts";
+import { MemoryService, type MemoryEmbeddingResult } from "./services/memory-service.ts";
+import { ChatHistoryService } from "./services/chat-history-service.ts";
 import { SocialProfileService } from "./services/social-profile.ts";
 import { InboundMediaResolver } from "./services/inbound-media.ts";
 import { readOneBotAdminConfig } from "./services/im-caller-context.ts";
 import { isDirectSendToolName } from "./services/tool-names.ts";
-import {
-	authorizeSandboxToolCall,
-	authorizeWorkspaceToolCall,
-} from "./services/workspace-authorization.ts";
 import { MediaService } from "./services/media-service.ts";
 import { HookBus } from "./services/hook-bus.ts";
-import { createMentionIdentityStore } from "./services/mention-identity-store.ts";
 import { PluginConversationService } from "./services/plugin-conversation-service.ts";
 import { PluginHost } from "./services/plugin-host.ts";
 import { PluginSettingsStore } from "./services/plugin-settings.ts";
@@ -184,7 +107,6 @@ import { ModelRoleResolver } from "./services/model-role-routing.ts";
 import { DependencyInstaller } from "./services/dependency-installer.ts";
 import { RuntimeUpdatePreparer } from "./services/runtime-update-preparer.ts";
 import { PromptHookService } from "./services/prompt-hooks.ts";
-import { PROMPT_TOOL_NAMES, createPromptTools } from "./services/prompt-tools.ts";
 import { PromptService } from "./services/prompts.ts";
 import { RestartCoordinator, type RestartIntent } from "./services/restart-coordinator.ts";
 import { OutboundService } from "./services/outbound.ts";
@@ -193,23 +115,11 @@ import { RequestService } from "./services/request-service.ts";
 import { RepositoryService } from "./services/repository-service.ts";
 import { ScheduleExecutionService } from "./services/schedule-executor.ts";
 import { ScheduleService } from "./services/schedule-service.ts";
-import { SCHEDULE_TOOL_NAMES, createScheduleToolsExtension } from "./services/schedule-tools.ts";
 import { SessionMessagingService } from "./services/session-messaging.ts";
 import { UpgradeService } from "./services/upgrade-service.ts";
-import { createVideoFrameExtractor } from "./services/video-frames.ts";
-import {
-	CODING_AGENT_TOOL_NAMES,
-	createCodingAgentToolsExtension,
-} from "./services/coding-agent-tools.ts";
 import { WorkspaceReferenceService } from "./services/workspace-references.ts";
 import { WorkspaceSqlService } from "./services/workspace-sql.ts";
 import { WorkspaceTodoService } from "./services/workspace-todos.ts";
-import {
-	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
-	SANDBOX_WORKSPACE_TOOL_NAMES,
-	WORKSPACE_TOOL_NAMES,
-	createWorkspaceToolsExtension,
-} from "./services/workspace-tools.ts";
 import { WorkspaceService } from "./services/workspace.ts";
 import {
 	createModelPortTextAdapter,
@@ -224,7 +134,6 @@ import {
 	lookupSessionIdForDurableConversation,
 	openAndMigrateDomainStorage,
 	prepareLifecycleDirectories,
-	resolveSessionIdForDurableConversation,
 	resolveStartupLogLevel,
 	resumePersistedDurableSessions,
 	runEnabledPluginMigrations,
@@ -236,6 +145,20 @@ import {
 	reconcileStartupDeliveriesAndRuns,
 	startPostReadyBackgroundRunners,
 } from "./lifecycle/ops-coordinator.ts";
+import { createLifecycleContextProvider } from "./lifecycle/context-hints.ts";
+import {
+	createDefaultPluginBindings,
+	createStickerHygienePort,
+	listPluginMcpServers,
+	resolveMediaLocalFileAllowedRoots,
+	type McpOAuthCallbackHandler,
+} from "./lifecycle/plugin-bindings.ts";
+import {
+	buildDynamicHostExtensions,
+	createLifecycleToolExtensions,
+	reservedModelToolNames,
+	type LifecycleToolExtensions,
+} from "./lifecycle/tool-extensions.ts";
 import { TurnAuthTracker } from "./lifecycle/turn-auth-tracker.ts";
 import {
 	INBOUND_FAILURE_LOG_INTERVAL_MS,
@@ -244,6 +167,7 @@ import {
 	type LifecycleState,
 } from "./lifecycle/types.ts";
 
+export { resolveMediaLocalFileAllowedRoots };
 export type { LifecycleOptions, LifecycleState } from "./lifecycle/types.ts";
 
 /**
@@ -257,42 +181,6 @@ function inboundDuration(
 	if (part.type !== "audio" && part.type !== "video") return {};
 	const durationMs = part.durationMs ?? storedDurationMs;
 	return durationMs === null || durationMs === undefined ? {} : { durationMs };
-}
-
-/**
- * Model names owned by built-in host extensions. Plugin shorthands must not shadow these, and
- * the plugin host and plugin-tools extension must allocate from the same reserved set.
- */
-function reservedModelToolNames(): readonly string[] {
-	return [
-		TOOL_SEARCH_TOOL_NAME,
-		...PROMPT_TOOL_NAMES,
-		...SCHEDULE_TOOL_NAMES,
-		...CODING_AGENT_TOOL_NAMES,
-		...WORKSPACE_TOOL_NAMES,
-		...ADMIN_OPS_TOOL_NAMES,
-		...ADMIN_RUNTIME_TOOL_NAMES,
-		...ADMIN_SETTINGS_TOOL_NAMES,
-		...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
-		...DATA_HYGIENE_ADMIN_TOOL_NAMES,
-		...CHAT_SELF_TUNE_TOOL_NAMES,
-	];
-}
-
-/**
- * Local filesystem roots from which channel/plugin outbound media ingestion may read files.
- * Includes governed workspace worktrees and sandbox workspaces so artifacts produced by
- * workspace subagents can be sent over channels without exposing `dataDir` root or secrets.
- */
-export function resolveMediaLocalFileAllowedRoots(dataDir: string): readonly string[] {
-	return [
-		join(dataDir, "mcp"),
-		join(dataDir, "tmp"),
-		join(dataDir, "acp", "artifacts"),
-		join(dataDir, "worktrees"),
-		join(dataDir, "sandbox-workspaces"),
-		tmpdir(),
-	];
 }
 
 export class TsukaimaLifecycle {
@@ -358,9 +246,7 @@ export class TsukaimaLifecycle {
 	private readonly customLoggerProvided: boolean;
 	private dailyFileSink: DailyFileLogSink | undefined;
 	private removeFileSink: (() => void) | undefined;
-	private mcpOAuthCallbackHandler:
-		| ((params: McpOAuthCallbackParams) => Promise<McpOAuthCallbackOutcome>)
-		| undefined;
+	private mcpOAuthCallbackHandler: McpOAuthCallbackHandler | undefined;
 
 	conversationHost: TanStackConversationHost | undefined;
 	domainDatabase: TsukaimaDatabase | undefined;
@@ -398,15 +284,7 @@ export class TsukaimaLifecycle {
 	/** Last chat/workspace model defaults pushed to durable conversations. */
 	private agentDefaultsSignature: string | undefined;
 	private beforeReadyCallback: (() => Promise<void>) | undefined;
-	private workspaceToolsExtension: DurableExtension | undefined;
-	private scheduleToolsExtension: DurableExtension | undefined;
-	private codingAgentToolsExtension: DurableExtension | undefined;
-	private adminOpsToolsExtension: DurableExtension | undefined;
-	private adminRuntimeToolsExtension: DurableExtension | undefined;
-	private adminSettingsToolsExtension: DurableExtension | undefined;
-	private chatSelfTuneToolsExtension: DurableExtension | undefined;
-	private toolCompressionToolsExtension: DurableExtension | undefined;
-	private dataHygieneToolsExtension: DurableExtension | undefined;
+	private readonly toolExtensions: LifecycleToolExtensions;
 
 	constructor(config: TsukaimaConfig, options?: LifecycleOptions) {
 		this.config = config;
@@ -640,143 +518,17 @@ export class TsukaimaLifecycle {
 				this.replyDispatcher.runOnOutboundLane(durableConversationId, task),
 			router: () => this.conversationRouter,
 		});
-		this.contextProvider = new DrizzleContextProvider({
-			renderSystem: (id) => this.prompts.renderSystem(id),
-			renderPrompt: (key) => this.prompts.render(key),
-			// Chat compaction runs on the conversation's own model. The deterministic fake model has
-			// no plugin provider; returning `undefined` keeps pi-durable's default summarizer.
-			completeText: async (request) => {
-				const target = request.model ?? this.activeModelTarget();
-				if (target === undefined || target.providerId === "fake") return undefined;
-				const result = await this.pluginHost.completeModel(
-					{
-						maxTokens: request.maxTokens,
-						messages: [
-							{ content: request.system, role: "system" },
-							{ content: request.prompt, role: "user" },
-						],
-						modelId: target.modelId,
-						providerId: target.providerId,
-						...(request.signal === undefined ? {} : { signal: request.signal }),
-					},
-					MODEL_CAPABILITIES.basicChat,
-				);
-				return result.text;
-			},
-			database: () => this.domainDatabase,
-			logger: this.runtimeLog,
-			timeZone: this.config.timeZone,
-			policyService: this.conversationPolicy,
-			stickerPolicy: async () => {
-				if (!(await this.pluginSettings.isEnabled("sticker-meme"))) {
-					return { enabled: false, promptEnabled: false };
-				}
-				const plugin = this.pluginHost.context("sticker-meme");
-				if (plugin === undefined) {
-					return { enabled: false, promptEnabled: false };
-				}
-				const settings = await this.pluginSettings.read("sticker-meme");
-				const promptEnabled = settings.promptEnabled !== false;
-				const result = await this.pluginHost.invokeRpc("sticker-meme.hints", { limit: 1 });
-				const record =
-					typeof result === "object" && result !== null
-						? (result as {
-								readonly captions?: unknown;
-								readonly packs?: unknown;
-								readonly prompt?: unknown;
-							})
-						: {};
-				const captions = Array.isArray(record.captions) ? record.captions : [];
-				const packs = Array.isArray(record.packs) ? record.packs : [];
-				const hasStickers = packs.length > 0 || captions.length > 0;
-				const prompt =
-					typeof record.prompt === "string" && record.prompt.trim().length > 0
-						? record.prompt.trim()
-						: undefined;
-				return {
-					enabled: true,
-					hasStickers,
-					...(prompt === undefined ? {} : { prompt }),
-					promptEnabled,
-				};
-			},
-			capabilitySwitches: async () => {
-				let promptAgentAccess = false;
-				try {
-					promptAgentAccess = this.prompts.agentAccess();
-				} catch {
-					promptAgentAccess = false;
-				}
-				return {
-					chatHistoryEnabled: await this.pluginSettings.isEnabled("chat-history"),
-					memoryEnabled: await this.pluginSettings.isEnabled("memory"),
-					promptAgentAccess,
-				};
-			},
-			stickerHints: async () => {
-				if (!(await this.pluginSettings.isEnabled("sticker-meme"))) return undefined;
-				const plugin = this.pluginHost.context("sticker-meme");
-				if (plugin === undefined) return undefined;
-				const result = await this.pluginHost.invokeRpc("sticker-meme.hints", { limit: 3 });
-				if (typeof result !== "object" || result === null) {
-					return undefined;
-				}
-				const record = result as {
-					readonly captions?: unknown;
-					readonly packs?: unknown;
-				};
-				const captions = Array.isArray(record.captions)
-					? record.captions.filter((entry): entry is string => typeof entry === "string")
-					: undefined;
-				const packs = Array.isArray(record.packs)
-					? record.packs.flatMap((entry) => {
-							if (typeof entry !== "object" || entry === null) return [];
-							const item = entry as { readonly itemCount?: unknown; readonly name?: unknown };
-							if (typeof item.name !== "string" || typeof item.itemCount !== "number") return [];
-							return [{ itemCount: item.itemCount, name: item.name }];
-						})
-					: undefined;
-				return {
-					...(captions === undefined ? {} : { captions }),
-					...(packs === undefined ? {} : { packs }),
-				};
-			},
-			skillCatalog: async (surface, isAdmin) => {
-				if (!(await this.pluginSettings.isEnabled("skills"))) return undefined;
-				const plugin = this.pluginHost.context("skills");
-				if (plugin === undefined) return undefined;
-				const raw = await this.pluginHost.invokeRpc("skills.turnContext", {
-					isAdmin,
-					surface,
-				});
-				const parsed = skillsTurnContextResultSchema.safeParse(raw);
-				return parsed.success ? parsed.data.text : undefined;
-			},
-			onebotAdminConfig: async () => await readOneBotAdminConfig(this.pluginSettings),
-			resolveAdminCaller: async (conversationId) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(conversationId);
-				if (caller.chatKind === "webui") return true;
-				return (
-					(caller.chatKind === "private" || caller.chatKind === "group") &&
-					caller.isAdmin === true &&
-					caller.senderPlatformId !== undefined
-				);
-			},
-			mediaGenerationHints: async () => await this.renderMediaGenerationHints(),
-			activeModelInputs: async () => await this.activeChatModelInputs(),
-			mediaUnderstandingHints: async (input) => {
-				if (!(await this.pluginSettings.isEnabled("media-understanding"))) return undefined;
-				const plugin = this.pluginHost.context("media-understanding");
-				if (plugin === undefined) return undefined;
-				const raw = await this.pluginHost.invokeRpc("media-understanding.turnContext", {
-					modelInputs: input.modelInputs ?? null,
-					parts: input.parts,
-				});
-				if (typeof raw !== "object" || raw === null) return undefined;
-				const text = (raw as { readonly text?: unknown }).text;
-				return typeof text === "string" && text.trim().length > 0 ? text : undefined;
-			},
-			workspaceModelHints: async () => await this.renderWorkspaceModelHints(),
+		this.contextProvider = createLifecycleContextProvider({
+			activeModelTarget: () => this.activeModelTarget(),
+			config: this.config,
+			conversationHost: () => this.conversationHost,
+			conversationPolicy: this.conversationPolicy,
+			domainDatabase: () => this.domainDatabase,
+			pluginHost: () => this.pluginHost,
+			pluginSettings: () => this.pluginSettings,
+			prompts: this.prompts,
+			runtimeLog: this.runtimeLog,
+			turnAuth: this.turnAuth,
 		});
 		this.requestService = new RequestService({
 			audit: (entry) => this.writeAudit(entry),
@@ -922,8 +674,6 @@ export class TsukaimaLifecycle {
 			database: () => this.domainDatabase,
 		});
 		const workspaceSql = new WorkspaceSqlService({ database: () => this.domainDatabase });
-		const resolveSessionId = (durableConversationId: string): Promise<string | undefined> =>
-			resolveSessionIdForDurableConversation(this.domainDatabase, durableConversationId);
 		const workspaceWorktreeRoot = join(config.dataDir, "worktrees");
 		const sandboxWorkspaceRoot = join(config.dataDir, "sandbox-workspaces");
 		const workspaceSandbox = {
@@ -1030,7 +780,7 @@ export class TsukaimaLifecycle {
 			toolCompression: () => this.toolCompression,
 			dataHygiene: () => this.dataHygiene,
 			memory: () => this.memory,
-			stickerHygiene: () => this.#stickerHygienePort(),
+			stickerHygiene: () => createStickerHygienePort(this.pluginHost),
 			prepareHygieneWriteRun: async (input) => this.dataHygiene.prepareWriteRun(input),
 			worktreeRoot: workspaceWorktreeRoot,
 		});
@@ -1119,16 +869,6 @@ export class TsukaimaLifecycle {
 				});
 			},
 		});
-		this.scheduleToolsExtension = createScheduleToolsExtension({
-			adminPrincipal: (conversationId, turn) =>
-				this.turnAuth.scheduleAdminPrincipal(conversationId, turn),
-			audit: (entry) => this.writeAudit(entry),
-			logger: this.runtimeLog,
-			messaging: this.sessionMessaging,
-			resolveSessionId,
-			scheduledTurn: (conversationId) => this.turnAuth.boundScheduledTurn(conversationId),
-			schedules: this.schedules,
-		});
 		this.workspace = new WorkspaceService({
 			applyToolPolicy: async (sessionId, durableConversationId) => {
 				const policy = await this.conversationPolicy.effectivePolicy(sessionId);
@@ -1186,203 +926,6 @@ export class TsukaimaLifecycle {
 			updatePreparer: this.updatePreparer,
 			workspace: this.workspace,
 		});
-		const imDelegationTools = new Set<string>(IM_WORKSPACE_DELEGATION_TOOL_NAMES);
-		const sandboxTools = new Set<string>(SANDBOX_WORKSPACE_TOOL_NAMES);
-		this.workspaceToolsExtension = createWorkspaceToolsExtension({
-			audit: (entry) => this.writeAudit(entry),
-			authorizeCaller: async (durableConversationId, toolName) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				const isImChat = caller.chatKind === "private" || caller.chatKind === "group";
-				let policy: { readonly workspaceDelegationEnabled: boolean } | undefined;
-				if (isImChat && caller.domainConversationId !== undefined) {
-					try {
-						policy = await this.conversationPolicy.effectivePolicy(caller.domainConversationId);
-					} catch (error) {
-						this.runtimeLog.warn("workspace tool policy read failed; denying caller", {
-							conversationId: durableConversationId,
-							error: error instanceof Error ? error.message : String(error),
-						});
-					}
-				}
-				return authorizeWorkspaceToolCall({
-					caller,
-					delegationToolNames: imDelegationTools,
-					policy,
-					toolName,
-				});
-			},
-			authorizeSandboxCaller: async (durableConversationId, toolName) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				let policy: { readonly sandboxWorkspaceEnabled: boolean } | undefined;
-				if (caller.domainConversationId !== undefined && sandboxTools.has(toolName)) {
-					try {
-						policy = await this.conversationPolicy.effectivePolicy(caller.domainConversationId);
-					} catch (error) {
-						this.runtimeLog.warn("sandbox tool policy read failed; denying caller", {
-							conversationId: durableConversationId,
-							error: error instanceof Error ? error.message : String(error),
-						});
-					}
-				}
-				return authorizeSandboxToolCall({ caller, policy, toolName });
-			},
-			gitIdentity: () => readGitIdentity(this.domainDatabase),
-			logger: this.runtimeLog,
-			messaging: this.sessionMessaging,
-			promptHooks: this.promptHooks,
-			resolveSessionId,
-			schedules: this.schedules,
-			workspace: this.workspace,
-		});
-		this.codingAgentToolsExtension = createCodingAgentToolsExtension({
-			audit: (entry) => this.writeAudit(entry),
-			authorize: async (durableConversationId) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				const chatKind = caller.chatKind;
-				if (chatKind !== "workspace") {
-					return {
-						allowed: false,
-						reason:
-							chatKind === "private" || chatKind === "group"
-								? "im_tool_not_permitted"
-								: "coding_tools_require_workspace",
-					};
-				}
-				const sessionId = caller.domainConversationId;
-				if (sessionId === undefined) {
-					return { allowed: false, reason: "session_not_found" };
-				}
-				const policy = await this.conversationPolicy.effectivePolicy(sessionId);
-				if (policy.capabilities.includes("coding") !== true) {
-					return { allowed: false, reason: "coding_capability_required" };
-				}
-				return { allowed: true };
-			},
-			logger: this.runtimeLog,
-			messaging: this.sessionMessaging,
-			references: workspaceReferences,
-			resolveSessionId,
-			sql: workspaceSql,
-			todos: this.workspaceTodos,
-		});
-		const skillEnv = options?.env ?? process.env;
-		const configuredSkillPaths = skillEnv.TSUKAIMA_SKILLS_PATHS?.trim();
-		const adminSkillRoots =
-			configuredSkillPaths === undefined || configuredSkillPaths.length === 0
-				? []
-				: parseSkillsConfig({ paths: configuredSkillPaths }, process.cwd(), {
-						TSUKAIMA_DATA_DIR: config.dataDir,
-					}).paths;
-		const dataRoot = resolve(config.dataDir);
-		const adminAllowedRoots = [
-			...new Set(
-				[
-					dataRoot,
-					resolve(config.dataDir, "skills"),
-					resolve(config.dataDir, "mcp"),
-					...adminSkillRoots,
-					config.repositoryRoot,
-				].map((root) => resolve(root)),
-			),
-		];
-		this.adminOpsToolsExtension = createAdminOpsToolsExtension({
-			allowedRoots: adminAllowedRoots,
-			audit: (entry) => this.writeAudit(entry),
-			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				return authorizeAdminOpsToolCall({ caller, toolName });
-			},
-			logger: this.runtimeLog,
-			root: dataRoot,
-		});
-		this.adminRuntimeToolsExtension = createAdminRuntimeToolsExtension({
-			audit: (entry) => this.writeAudit(entry),
-			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				return authorizeAdminRuntimeToolCall({ caller, toolName });
-			},
-			logger: this.runtimeLog,
-			restart: this.restartCoordinator,
-		});
-		this.adminSettingsToolsExtension = createAdminSettingsToolsExtension({
-			applyRuntimeSettings: (settings) => this.applyRuntimeSettings(settings),
-			audit: (entry) => this.writeAudit(entry),
-			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				return authorizeAdminSettingsToolCall({ caller, toolName });
-			},
-			availableModels: async () => {
-				const activeProviderId = this.activeModelProviderId;
-				const models = await this.pluginHost.listModels();
-				const ordered =
-					activeProviderId === undefined
-						? models
-						: [
-								...models.filter((model) => model.providerId === activeProviderId),
-								...models.filter((model) => model.providerId !== activeProviderId),
-							];
-				return ordered.map((model) => ({
-					capabilities: [...model.capabilities],
-					id: model.id,
-					providerId: model.providerId,
-					...(model.reasoning === undefined
-						? {}
-						: { reasoningLevels: [...model.reasoning.levels] }),
-				}));
-			},
-			database: () => this.domainDatabase,
-			logger: this.runtimeLog,
-			plugins: {
-				configViews: () => this.pluginHost.configViews(),
-				list: () => this.pluginHost.list(),
-				reload: (pluginId) => this.pluginHost.reload(pluginId),
-				setEnabled: (pluginId, enabled) => this.setPluginEnabled(pluginId, enabled),
-				updateConfig: (pluginId, patch) => this.updatePluginConfig(pluginId, patch),
-			},
-			policy: this.conversationPolicy,
-			resolveSessionId,
-		});
-		this.chatSelfTuneToolsExtension = createChatSelfTuneToolsExtension({
-			audit: (entry) => this.writeAudit(entry),
-			logger: this.runtimeLog,
-			onQuietUntilChanged: (durableConversationId, quietUntilMs) => {
-				this.conversationPacing.setTemporaryQuiet(durableConversationId, quietUntilMs);
-			},
-			policy: this.conversationPolicy,
-			promptHooks: this.promptHooks,
-			resolveSession: async (durableConversationId) => {
-				const database = this.domainDatabase;
-				if (database === undefined) return undefined;
-				const [row] = await database
-					.select({
-						chatKind: chatObjects.kind,
-						id: conversations.id,
-						sessionKind: conversations.kind,
-					})
-					.from(conversations)
-					.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
-					.where(eq(conversations.durableConversationId, durableConversationId))
-					.limit(1);
-				if (row === undefined) return undefined;
-				// Cross-chat scope is admin-gated: reuse the same fail-closed caller resolver as
-				// every other privileged tool so an ordinary group member never gains it.
-				let isAdmin: boolean | undefined;
-				try {
-					const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-					isAdmin = caller.isAdmin;
-				} catch (error) {
-					this.runtimeLog.warn("chat self-tune admin check unavailable; denying global scope", {
-						conversationId: durableConversationId,
-						error: error instanceof Error ? error.message : String(error),
-					});
-				}
-				return {
-					chatKind: row.chatKind ?? row.sessionKind,
-					...(isAdmin === undefined ? {} : { isAdmin }),
-					sessionId: row.id,
-				};
-			},
-		});
 		this.pluginConversations = new PluginConversationService({
 			audit: (entry) => this.writeAudit(entry),
 			channels: this.channels,
@@ -1394,197 +937,27 @@ export class TsukaimaLifecycle {
 			promptContext: (sessionId) => this.turnAuth.renderInjectedPromptHooks(sessionId),
 			replyDispatcher: this.replyDispatcher,
 		});
-		const pluginBindings = new Map(options?.pluginBindings ?? []);
-		const oauthHost: McpOAuthHost = {
-			publicUrl: this.config.publicUrl,
-			registerCallbackHandler: (handler) => {
-				this.mcpOAuthCallbackHandler = handler;
-				return () => {
-					if (this.mcpOAuthCallbackHandler === handler) {
-						this.mcpOAuthCallbackHandler = undefined;
-					}
-				};
-			},
-		};
-		pluginBindings.set(MCP_OAUTH_HOST_BINDING, oauthHost);
-		pluginBindings.set("acp.paths", {
-			artifactsRootDir: join(this.config.dataDir, "acp", "artifacts"),
-			toolsRootDir: join(this.config.dataDir, "acp", "tools"),
-		});
-		pluginBindings.set(MEMORY_SERVICE_BINDING, this.memory);
-		pluginBindings.set(CHAT_HISTORY_SERVICE_BINDING, this.chatHistory);
-		pluginBindings.set(SOCIAL_PROFILE_BINDING, this.socialProfiles);
-		// Bounded media-generation ports for the built-in image/video plugins. The plugins own
-		// their settings and provider filtering; routing policy and the usage ledger stay here.
-		const mediaRoutingPolicies: PluginRoutingPoliciesPort = {
-			list: () => this.routingPolicies,
-		};
-		const mediaUsageRecorder: PluginMediaUsagePort = {
-			record: (usage) => {
-				this.modelUsageLedger.recordUsage({
-					...usage,
-					kind: usage.capability.startsWith("video") ? "video" : "image",
-				});
-			},
-		};
-		if (!pluginBindings.has(MEDIA_ROUTING_POLICIES_BINDING)) {
-			pluginBindings.set(MEDIA_ROUTING_POLICIES_BINDING, mediaRoutingPolicies);
-		}
-		if (!pluginBindings.has(MEDIA_USAGE_RECORDER_BINDING)) {
-			pluginBindings.set(MEDIA_USAGE_RECORDER_BINDING, mediaUsageRecorder);
-		}
-		// Media-understanding delegation: the routing policy lets an operator pin one model for
-		// `media.understand`, and the frame extractor is the bounded ffmpeg fallback for a video
-		// read by a vision model when no native video-input model exists.
-		pluginBindings.set(MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING, () => this.routingPolicies);
-		pluginBindings.set(
-			MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
-			async (input: {
-				readonly durationMs?: number | undefined;
-				readonly maxFrames?: number | undefined;
-				readonly mimeType?: string | undefined;
-				readonly video: Uint8Array;
-			}): Promise<readonly Uint8Array[]> => {
-				const extract = createVideoFrameExtractor({
-					logger: this.runtimeLog,
-					maxFrames: input.maxFrames ?? 4,
-					resolveBytes: async () => input.video,
-					storeFrame: async (bytes) => {
-						const stored = await this.media.store({
-							bytes,
-							kind: "image",
-							metadata: { derivedFrom: "video" },
-							mimeType: "image/jpeg",
-							source: "generated",
-						});
-						return { mediaId: stored.id, sha256: stored.sha256 };
-					},
-					timeoutMs: 20_000,
-				});
-				const frames = await extract({
-					...(input.durationMs === undefined ? {} : { durationMs: input.durationMs }),
-					...(input.mimeType === undefined ? {} : { mimeType: input.mimeType }),
-				});
-				const bytes: Uint8Array[] = [];
-				for (const frame of frames) {
-					try {
-						const stored = await this.media.findById(frame.mediaId ?? "");
-						if (stored === undefined) continue;
-						bytes.push(await this.media.readBytes(stored.sha256));
-					} catch {}
-				}
-				return bytes;
-			},
-		);
-		const proactiveGateBridge: ProactiveBubbleGateBridge = {
-			decideProactiveBubble: async (input) =>
-				this.conversationGateService === undefined
-					? { decision: "SHOULD", reason: "unconfigured", source: "fallback" }
-					: this.conversationGateService.decideProactiveBubble(input),
-		};
-		pluginBindings.set(CONVERSATION_GATE_BINDING, proactiveGateBridge);
-		pluginBindings.set(
-			ONEBOT_MENTION_NAME_BINDING,
-			createMentionIdentityStore(() => this.conversationRouter),
-		);
-		if (!pluginBindings.has(ONEBOT_AUDIO_TRANSCRIBE_BINDING)) {
-			// Default speech-to-text seam routed through registered plugin model providers.
-			pluginBindings.set(
-				ONEBOT_AUDIO_TRANSCRIBE_BINDING,
-				async (input: {
-					readonly audio?: Uint8Array;
-					readonly mimeType?: string;
-					readonly sourceUrl?: string;
-				}) => {
-					if (input.audio === undefined) return undefined;
-					for (const provider of this.pluginHost.modelProviders()) {
-						try {
-							const transcribe =
-								provider.transcribeAudio !== undefined
-									? (req: { readonly audio: Uint8Array; readonly mimeType?: string }) =>
-											provider.transcribeAudio!(req)
-									: provider.audioTranscribe !== undefined
-										? (req: { readonly audio: Uint8Array; readonly mimeType?: string }) =>
-												provider.audioTranscribe!.transcribeAudio(req)
-										: undefined;
-							if (transcribe === undefined) continue;
-							const result = await transcribe({
-								audio: input.audio,
-								...(input.mimeType === undefined ? {} : { mimeType: input.mimeType }),
-							});
-							const text = result.text.trim();
-							if (text.length > 0) return text;
-						} catch (error) {
-							this.runtimeLog.debug("OneBot audio transcription failed; degrading gracefully", {
-								error: error instanceof Error ? error.message : String(error),
-								providerId: provider.id,
-							});
-						}
-					}
-					return undefined;
+		const pluginBindings = createDefaultPluginBindings({
+			baseBindings: options?.pluginBindings,
+			channels: this.channels,
+			chatHistory: this.chatHistory,
+			config: this.config,
+			conversationGate: () => this.conversationGateService,
+			conversationRouter: () => this.conversationRouter,
+			mcpOAuthCallback: {
+				get: () => this.mcpOAuthCallbackHandler,
+				set: (handler) => {
+					this.mcpOAuthCallbackHandler = handler;
 				},
-			);
-		}
-		if (!pluginBindings.has(ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING)) {
-			// Bounded ffmpeg keyframes through the OneBot sidecar or the guarded host fetch. A missing
-			// binary, unsupported codec, timeout, or private URL degrades to no frames so the video
-			// part itself still reaches the model.
-			pluginBindings.set(
-				ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING,
-				createVideoFrameExtractor({
-					logger: this.runtimeLog,
-					resolveBytes: async (input) => {
-						const channel = this.channels
-							.list()
-							.find(
-								(adapter) =>
-									adapter.kind === ONEBOT_CHANNEL_KIND && adapter.fetchMedia !== undefined,
-							);
-						if (channel?.fetchMedia !== undefined) {
-							try {
-								const bytes = await channel.fetchMedia({
-									...(input.channelRef === undefined ? {} : { channelRef: input.channelRef }),
-									...(input.durationMs === undefined ? {} : { durationMs: input.durationMs }),
-									...(input.mimeType === undefined ? {} : { mimeType: input.mimeType }),
-									...(input.sourceUrl === undefined ? {} : { sourceUrl: input.sourceUrl }),
-									type: "video",
-								});
-								if (bytes !== undefined && bytes.byteLength > 0) return bytes;
-							} catch (error) {
-								this.runtimeLog.debug("OneBot video bytes unavailable through channel", {
-									error: error instanceof Error ? error.message : String(error),
-								});
-							}
-						}
-						if (input.sourceUrl === undefined || !/^https?:\/\//iu.test(input.sourceUrl)) {
-							return undefined;
-						}
-						try {
-							const stored = await this.media.storeFromUrl(input.sourceUrl, {
-								kind: "video",
-								source: "channel",
-							});
-							return await this.media.readBytes(stored.sha256);
-						} catch (error) {
-							this.runtimeLog.debug("OneBot video URL could not be fetched for frames", {
-								error: error instanceof Error ? error.message : String(error),
-							});
-							return undefined;
-						}
-					},
-					storeFrame: async (bytes, frame) => {
-						const stored = await this.media.store({
-							bytes,
-							kind: "image",
-							metadata: { derivedFrom: "video", frameIndex: frame.index },
-							mimeType: frame.mimeType,
-							source: "channel",
-						});
-						return { mediaId: stored.id, sha256: stored.sha256 };
-					},
-				}),
-			);
-		}
+			},
+			media: this.media,
+			memory: this.memory,
+			modelUsageLedger: this.modelUsageLedger,
+			pluginHost: () => this.pluginHost,
+			routingPolicies: () => this.routingPolicies,
+			runtimeLog: this.runtimeLog,
+			socialProfiles: this.socialProfiles,
+		});
 		this.pluginHost = new PluginHost({
 			audit: (entry) => this.writeAudit(entry),
 			bindings: pluginBindings,
@@ -1641,27 +1014,7 @@ export class TsukaimaLifecycle {
 			database: () => this.domainDatabase,
 			hooks: this.hooks,
 			isWorkspaceRunning: (sessionId) => this.workspaceNative.isRunning(sessionId),
-			listMcpServers: async () => {
-				try {
-					const result = await this.pluginHost.invokeRpc("mcp.list", {});
-					if (
-						typeof result === "object" &&
-						result !== null &&
-						"servers" in result &&
-						Array.isArray((result as { servers?: unknown }).servers)
-					) {
-						return (result as { servers: unknown[] }).servers.flatMap((entry) => {
-							if (typeof entry !== "object" || entry === null) return [];
-							const item = entry as { id?: unknown; name?: unknown };
-							if (typeof item.id !== "string" || typeof item.name !== "string") return [];
-							return [{ id: item.id, name: item.name }];
-						});
-					}
-				} catch {
-					// MCP plugin may be disabled or stopped; fall back to canonical tool prefix parsing.
-				}
-				return [];
-			},
+			listMcpServers: () => listPluginMcpServers(this.pluginHost),
 			logger: this.logger,
 			pluginHost: this.pluginHost,
 			rawHostTools: () => this.conversationHost?.rawTools() ?? [],
@@ -1679,79 +1032,50 @@ export class TsukaimaLifecycle {
 					throw new Error(report.error ?? "Backup drill failed before hygiene write run");
 				}
 			},
-			sticker: () => this.#stickerHygienePort(),
+			sticker: () => createStickerHygienePort(this.pluginHost),
 			workspace: () => this.workspace,
 		});
-		this.toolCompressionToolsExtension = createToolCompressionToolsExtension({
+		this.toolExtensions = createLifecycleToolExtensions({
+			activeModelProviderId: () => this.activeModelProviderId,
+			applyRuntimeSettings: (settings) => this.applyRuntimeSettings(settings),
 			audit: (entry) => this.writeAudit(entry),
-			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				return authorizeToolCompressionToolCall({ caller, toolName });
-			},
-			logger: this.runtimeLog,
-			service: this.toolCompression,
-		});
-		this.dataHygieneToolsExtension = createDataHygieneToolsExtension({
-			audit: (entry) => this.writeAudit(entry),
-			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-				return authorizeDataHygieneToolCall({ caller, toolName });
-			},
-			logger: this.runtimeLog,
-			service: this.dataHygiene,
+			config: this.config,
+			conversationPacing: this.conversationPacing,
+			conversationPolicy: this.conversationPolicy,
+			dataHygiene: this.dataHygiene,
+			domainDatabase: () => this.domainDatabase,
+			env: this.env,
+			pluginHost: this.pluginHost,
+			promptHooks: this.promptHooks,
+			restartCoordinator: this.restartCoordinator,
+			runtimeLog: this.runtimeLog,
+			schedules: this.schedules,
+			sessionMessaging: this.sessionMessaging,
+			setPluginEnabled: (pluginId, enabled) => this.setPluginEnabled(pluginId, enabled),
+			toolCompression: this.toolCompression,
+			turnAuth: this.turnAuth,
+			updatePluginConfig: (pluginId, patch) => this.updatePluginConfig(pluginId, patch),
+			workspace: this.workspace,
+			workspaceReferences,
+			workspaceSql,
+			workspaceTodos: this.workspaceTodos,
 		});
 	}
 
-	#stickerHygienePort(): DataHygieneStickerPort | undefined {
-		const context = this.pluginHost.context("sticker-meme");
-		if (context === undefined) return undefined;
-		return {
-			listHygieneCandidates: async (limit) => {
-				const result = await this.pluginHost.invokeRpc("sticker-meme.hygiene.audit", {
-					limit: limit ?? 50,
-				});
-				const candidates = (result as { candidates?: unknown }).candidates;
-				return Array.isArray(candidates)
-					? candidates.flatMap((entry) => {
-							if (typeof entry !== "object" || entry === null) return [];
-							const item = entry as {
-								readonly id?: unknown;
-								readonly name?: unknown;
-								readonly reasons?: unknown;
-							};
-							if (typeof item.id !== "string" || typeof item.name !== "string") return [];
-							return [
-								{
-									id: item.id,
-									name: item.name,
-									reasons: Array.isArray(item.reasons)
-										? item.reasons.filter((reason): reason is string => typeof reason === "string")
-										: [],
-								},
-							];
-						})
-					: [];
-			},
-			purgeExpiredSendTokens: async (nowMs) => {
-				const result = await this.pluginHost.invokeRpc("sticker-meme.hygiene.purgeTokens", {
-					nowMs,
-				});
-				return typeof (result as { deleted?: unknown }).deleted === "number"
-					? (result as { deleted: number }).deleted
-					: 0;
-			},
-			reclassifyMissingSemantics: async (options = {}) => {
-				const result = await this.pluginHost.invokeRpc("sticker-meme.hygiene.retag", options);
-				const updated = (result as { updated?: unknown }).updated;
-				const skipped = (result as { skipped?: unknown }).skipped;
-				return typeof updated === "number"
-					? {
-							updated,
-							...(typeof skipped === "number" ? { skipped } : {}),
-						}
-					: { updated: 0 };
-			},
-		};
+	private get workspaceToolsExtension(): DurableExtension {
+		return this.toolExtensions.workspaceToolsExtension;
+	}
+
+	private get scheduleToolsExtension(): DurableExtension {
+		return this.toolExtensions.scheduleToolsExtension;
+	}
+
+	private get codingAgentToolsExtension(): DurableExtension {
+		return this.toolExtensions.codingAgentToolsExtension;
+	}
+
+	private get chatSelfTuneToolsExtension(): DurableExtension {
+		return this.toolExtensions.chatSelfTuneToolsExtension;
 	}
 
 	/**
@@ -2242,156 +1566,6 @@ export class TsukaimaLifecycle {
 		return matched === undefined ? undefined : { modelId: matched.id, providerId: provider.id };
 	}
 
-	/**
-	 * Input modalities the model that will run the next chat turn advertises. The
-	 * media-understanding hint only names modalities this model cannot read, so an absent catalog
-	 * entry is reported as "unknown" rather than "text only".
-	 */
-	private async activeChatModelInputs(): Promise<readonly string[] | undefined> {
-		const ref = this.conversationHost?.defaultModelRef;
-		if (ref === undefined) return undefined;
-		try {
-			const catalog = await this.pluginHost.listModels({ providerId: ref.providerId });
-			return catalog.find((entry) => entry.id === ref.modelId)?.input;
-		} catch {
-			return undefined;
-		}
-	}
-
-	private async renderMediaGenerationHints(): Promise<string | undefined> {
-		// A media plugin that is disabled or not started must never advertise a tool the model
-		// cannot call, so hints are gated on the plugin's own enabled setting and provider mode.
-		const imageConfig = await this.mediaPluginConfig(
-			"image-generation",
-			parseImageGenerationConfig,
-		);
-		const videoConfig = await this.mediaPluginConfig(
-			"video-generation",
-			parseVideoGenerationConfig,
-		);
-		const imageEnabled =
-			imageConfig !== undefined &&
-			imageConfig.enabled &&
-			this.pluginHost.context("image-generation") !== undefined;
-		const videoEnabled =
-			videoConfig !== undefined &&
-			videoConfig.enabled &&
-			this.pluginHost.context("video-generation") !== undefined;
-		if (!imageEnabled && !videoEnabled) return undefined;
-		const entries: string[] = [];
-		let hasImage = false;
-		let hasVideo = false;
-		for (const provider of this.pluginHost.modelProviders()) {
-			const canImage =
-				imageEnabled &&
-				imageConfig !== undefined &&
-				imageProviderMatchesMode(provider.id, imageConfig.mode) &&
-				(provider.generateImage !== undefined || provider.imageGenerate !== undefined);
-			const canVideo =
-				videoEnabled &&
-				videoConfig !== undefined &&
-				videoProviderMatchesMode(provider.id, videoConfig.mode) &&
-				(provider.submitVideoJob !== undefined || provider.videoGenerate !== undefined);
-			if (!canImage && !canVideo) continue;
-			try {
-				if ((await provider.isConfigured?.()) === false) continue;
-				const descriptors = (await provider.listModels?.()) ?? [];
-				const imageModels = descriptors.filter(
-					(descriptor) =>
-						descriptor.capabilities.includes(MODEL_CAPABILITIES.imageGenerate) ||
-						descriptor.capabilities.includes(MODEL_CAPABILITIES.imageEdit),
-				);
-				const videoModels = descriptors.filter(
-					(descriptor) =>
-						descriptor.capabilities.includes(MODEL_CAPABILITIES.videoGenerate) ||
-						descriptor.capabilities.includes(MODEL_CAPABILITIES.videoImageToVideo),
-				);
-				if (canImage && imageModels.length > 0) {
-					hasImage = true;
-					for (const model of imageModels) {
-						entries.push(
-							`- image: providerId="${provider.id}", modelId="${model.id}"${model.name ? ` (${model.name})` : ""}`,
-						);
-						if (entries.length >= 8) break;
-					}
-				} else if (canImage && descriptors.length === 0) {
-					hasImage = true;
-					entries.push(`- image: providerId="${provider.id}"`);
-				}
-				if (entries.length < 8 && canVideo && videoModels.length > 0) {
-					hasVideo = true;
-					for (const model of videoModels) {
-						entries.push(
-							`- video: providerId="${provider.id}", modelId="${model.id}"${model.name ? ` (${model.name})` : ""}`,
-						);
-						if (entries.length >= 8) break;
-					}
-				} else if (entries.length < 8 && canVideo && descriptors.length === 0) {
-					hasVideo = true;
-					entries.push(`- video: providerId="${provider.id}"`);
-				}
-			} catch {
-				// Ignore transient provider listing errors while rendering turn context.
-			}
-			if (entries.length >= 8) break;
-		}
-		if (!hasImage && !hasVideo) return undefined;
-		const toolsToUse = [
-			...(hasImage ? ["generate_image (for generating or editing images)"] : []),
-			...(hasVideo ? ["generate_video and video_job_status (for generating videos)"] : []),
-		].join(" and ");
-		const text = [
-			`Media generation tools available via tool_search: load and call ${toolsToUse} directly when a user asks to draw, generate, or edit images or videos—never claim you cannot generate media, and do not spawn a workspace/sandbox for ordinary image/video generation. Pass providerId/modelId when the user asks for a specific backend (such as acp:antigravity for agy or acp:codex for codex):`,
-			...entries,
-		].join("\n");
-		return text.length <= 1_000 ? text : text.slice(0, 1_000);
-	}
-
-	/** Reads one media plugin's settings through its own parser; absent plugins yield `undefined`. */
-	private async mediaPluginConfig<T>(
-		pluginId: string,
-		parse: (raw: unknown) => T,
-	): Promise<T | undefined> {
-		if (this.pluginHost.context(pluginId) === undefined) return undefined;
-		try {
-			return parse(await this.pluginSettings.read(pluginId));
-		} catch (error) {
-			this.runtimeLog.debug("media plugin settings unavailable", {
-				error: error instanceof Error ? error.message : String(error),
-				pluginId,
-			});
-			return undefined;
-		}
-	}
-
-	private async renderWorkspaceModelHints(): Promise<string | undefined> {
-		const entries: string[] = [];
-		for (const provider of this.pluginHost.modelProviders()) {
-			if (!provider.id.startsWith("acp:") && provider.runWorkspaceTurn === undefined) continue;
-			try {
-				if ((await provider.isConfigured?.()) === false) continue;
-				const models = (await provider.listModels?.()) ?? [];
-				if (models.length === 0) continue;
-				for (const model of models) {
-					const caps = model.capabilities.slice(0, 6).join(", ");
-					entries.push(
-						`- modelProvider="${provider.id}", model="${model.id}"${caps.length > 0 ? ` (${caps})` : ""}`,
-					);
-					if (entries.length >= 8) break;
-				}
-			} catch {
-				// Ignore transient provider listing errors while rendering turn context.
-			}
-			if (entries.length >= 8) break;
-		}
-		if (entries.length === 0) return undefined;
-		const text = [
-			"External workspace/sandbox executors available (pass modelProvider and optional model to workspace_spawn or sandbox_spawn when delegating coding, file, or scripting tasks; for image or video generation, prefer generate_image / generate_video):",
-			...entries,
-		].join("\n");
-		return text.length <= 1_000 ? text : text.slice(0, 1_000);
-	}
-
 	private async workspaceModelPort(providerId: string): Promise<ModelPort> {
 		if (this.modelOverride?.providerId === providerId) return this.modelOverride;
 		const provider = this.pluginHost.modelProvider(providerId);
@@ -2830,77 +2004,17 @@ export class TsukaimaLifecycle {
 		this.routingPolicies = await this.resolveRoutingPolicies(model);
 
 		const conversationHost = this.conversationHost;
-		const toolLog = this.logger.child("tsukaima::server::tools");
-		const pluginTools =
-			conversationHost === undefined
-				? undefined
-				: createPluginToolsExtension(
-						() => this.pluginHost.tools(),
-						// PluginHost resolves caller authority again at invocation, after the tool wait.
-						(name, input, { conversationId, signal } = {}) =>
-							this.pluginHost.invokeTool(name, input, {
-								...(conversationId === undefined ? {} : { conversationId }),
-								...(signal === undefined ? {} : { signal }),
-							}),
-						{
-							audit: (entry) => this.writeAudit(entry),
-							debug: (message, fields) => {
-								toolLog.debug(message, fields);
-							},
-							logger: (message, error) => {
-								this.runtimeLog.warn(message, {
-									error: error instanceof Error ? error.message : String(error),
-								});
-							},
-							policyContext: (tool, context) => this.pluginHost.toolPolicyContext(tool, context),
-							reservedNames: reservedModelToolNames,
-							trace: (message, fields) => {
-								toolLog.trace(message, fields);
-							},
-						},
-					);
-		const dynamicExtensions = [
-			createPromptTools(this.prompts, this.conversationPolicy, {
-				authorize: async (durableConversationId, _toolName) => {
-					const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
-					if (caller.chatKind === "webui") return { allowed: true };
-					if (caller.chatKind === "workspace") {
-						const sessionId = caller.domainConversationId;
-						if (sessionId === undefined) {
-							return { allowed: false, reason: "session_not_found" };
-						}
-						try {
-							const policy = await this.conversationPolicy.effectivePolicy(sessionId);
-							return policy.capabilities.includes("coding")
-								? { allowed: true }
-								: { allowed: false, reason: "coding_capability_required" };
-						} catch {
-							return { allowed: false, reason: "policy_unavailable" };
-						}
-					}
-					if (
-						(caller.chatKind === "private" || caller.chatKind === "group") &&
-						caller.isAdmin === true &&
-						caller.senderPlatformId !== undefined
-					) {
-						return { allowed: true };
-					}
-					return { allowed: false, reason: "prompt_tool_access_denied" };
-				},
-			}),
-			...(pluginTools === undefined ? [] : [pluginTools]),
-			...(this.workspaceToolsExtension === undefined ? [] : [this.workspaceToolsExtension]),
-			...(this.scheduleToolsExtension === undefined ? [] : [this.scheduleToolsExtension]),
-			...(this.codingAgentToolsExtension === undefined ? [] : [this.codingAgentToolsExtension]),
-			...(this.adminOpsToolsExtension === undefined ? [] : [this.adminOpsToolsExtension]),
-			...(this.adminRuntimeToolsExtension === undefined ? [] : [this.adminRuntimeToolsExtension]),
-			...(this.adminSettingsToolsExtension === undefined ? [] : [this.adminSettingsToolsExtension]),
-			...(this.toolCompressionToolsExtension === undefined
-				? []
-				: [this.toolCompressionToolsExtension]),
-			...(this.dataHygieneToolsExtension === undefined ? [] : [this.dataHygieneToolsExtension]),
-			...(this.chatSelfTuneToolsExtension === undefined ? [] : [this.chatSelfTuneToolsExtension]),
-		];
+		const dynamicExtensions = buildDynamicHostExtensions({
+			audit: (entry) => this.writeAudit(entry),
+			conversationHost,
+			conversationPolicy: this.conversationPolicy,
+			extensions: this.toolExtensions,
+			logger: this.logger,
+			pluginHost: this.pluginHost,
+			prompts: this.prompts,
+			runtimeLog: this.runtimeLog,
+			turnAuth: this.turnAuth,
+		});
 		if (conversationHost !== undefined && dynamicExtensions.length > 0) {
 			// Install before plugins connect so inbound messages always resolve the extension;
 			// the tool getter sees registrations as soon as each plugin's setup completes.
