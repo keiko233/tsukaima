@@ -21,7 +21,11 @@ export interface RenderableEnvelope {
 		readonly platformId?: string;
 		readonly isBot?: boolean;
 	};
-	readonly source?: { readonly timestampMs?: number; readonly receivedAtMs?: number };
+	readonly source?: {
+		readonly messageId?: string;
+		readonly timestampMs?: number;
+		readonly receivedAtMs?: number;
+	};
 	readonly target?: { readonly quote?: MessageQuote };
 }
 
@@ -149,15 +153,24 @@ export function formatQuote(quote: MessageQuote | undefined): string | undefined
 	return who === undefined ? `[reply: "${clipped}"]` : `[reply to ${who}: "${clipped}"]`;
 }
 
-/** `[HH:mm] Speaker` with an optional quote marker; the caller appends `: content`. */
+/** `[HH:mm] Speaker [msg:id]` with an optional quote marker; the caller appends `: content`. */
 export function envelopeHeader(
 	envelope: RenderableEnvelope,
 	options: TurnFormatOptions = {},
 ): string {
 	const at = envelopeTimeMs(envelope);
 	const clock = at === undefined ? "" : `[${formatLocalClock(at, options)}] `;
+	const rawMessageId = envelope.source?.messageId?.trim();
+	const kind = envelope.conversationKey?.kind;
+	const msgTag =
+		rawMessageId !== undefined &&
+		rawMessageId.length > 0 &&
+		kind !== "webui" &&
+		kind !== "workspace"
+			? ` [msg:${rawMessageId}]`
+			: "";
 	const quote = formatQuote(envelope.target?.quote);
-	return `${clock}${envelopeSpeaker(envelope)}${quote === undefined ? "" : ` ${quote}`}`;
+	return `${clock}${envelopeSpeaker(envelope)}${msgTag}${quote === undefined ? "" : ` ${quote}`}`;
 }
 
 /** One durable transcript line for an envelope whose content text is already rendered. */

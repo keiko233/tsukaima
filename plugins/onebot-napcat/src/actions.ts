@@ -13,6 +13,7 @@ import type {
 import type { OneBotChannelAdapter } from "./adapter.ts";
 import { normalizeReplyAsQuote, type OneBotPluginConfig } from "./config.ts";
 import { createSafeLogger } from "./logging.ts";
+import { cleanMessageId, resolvePlatformMessageId } from "./message-ref.ts";
 
 export type OneBotActionActor = {
 	readonly actorId?: string;
@@ -135,12 +136,6 @@ const toIdString = (value: unknown): string | undefined => {
 	if (typeof value === "string" && value.trim().length > 0) return value.trim();
 	if (typeof value === "number" && Number.isFinite(value)) return String(value);
 	return undefined;
-};
-
-/** Strip optional `[msg:<id>]` or `msg:<id>` reference wrappers from model-supplied message IDs. */
-const cleanMessageId = (value: string): string => {
-	const match = /^\[?msg:([^\]]+)\]?$/iu.exec(value.trim());
-	return match?.[1]?.trim() ?? value.trim();
 };
 
 const pickId = (record: Record<string, unknown>, keys: readonly string[]): string | undefined => {
@@ -1015,7 +1010,11 @@ export class OneBotActionFacade {
 									input.reply_to_message_id ??
 									input.replyToMessageId,
 							);
-				const reply = replyRaw === undefined ? undefined : cleanMessageId(replyRaw);
+				const reply = await resolvePlatformMessageId(
+					replyRaw,
+					this.#conversations,
+					actor.conversationId,
+				);
 				if (asBoolean(input.forward)) {
 					const result = await channel.sendForward(target, parts);
 					await this.#recordInteraction(target, "forward", parts);
