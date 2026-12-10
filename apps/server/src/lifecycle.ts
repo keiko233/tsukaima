@@ -1,4 +1,3 @@
-import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -11,7 +10,6 @@ import {
 	TanStackConversationHost,
 	composeInterjectPrompt,
 	createCompositeModelPort,
-	createDrizzleHarnessPersistence,
 	createFakeModel,
 	modelPortToTextAdapter,
 	type ActivityWindowEvent,
@@ -29,23 +27,15 @@ import {
 	createHostSandbox,
 	createScratchBubblewrapSandbox,
 	DomainCodingStore,
-	reconcileRestartDeployment,
 	WorktreeManager,
-	type DeploymentApplicationVerification,
-	type DeploymentIdentity,
-	type DeploymentProposal,
-	type DeploymentRecord,
 } from "@tsukaima/coding";
 import {
-	auditLog,
 	chatObjects,
 	conversations,
 	media,
 	modelPolicies,
 	workspaceSessions,
 	type TsukaimaDatabase,
-	migrateDomainDatabase,
-	openDomainDatabase,
 } from "@tsukaima/db";
 import { KeyvCache } from "@tsukaima/cache";
 import { eq } from "drizzle-orm";
@@ -89,14 +79,8 @@ import {
 	parseVideoGenerationConfig,
 	providerMatchesMode as videoProviderMatchesMode,
 } from "@tsukaima-plugin/video-generation";
-import {
-	MigrationRegistry,
-	PluginDatabaseStore,
-	loadPluginMigrations,
-	migrateLegacyPluginTables,
-	wrapPluginSqlConnection,
-} from "@tsukaima/plugin-registry";
-import { runBackupDrill as executeBackupDrill, type BackupDrillReport } from "@tsukaima/migration";
+import { MigrationRegistry, PluginDatabaseStore } from "@tsukaima/plugin-registry";
+import type { BackupDrillReport } from "@tsukaima/migration";
 import {
 	CONVERSATION_GATE_BINDING,
 	SOCIAL_PROFILE_BINDING,
@@ -113,23 +97,15 @@ import {
 } from "@tsukaima/contracts";
 import { loadConfig, type TsukaimaConfig } from "./config.ts";
 import {
-	createDailyFileLogSink,
 	createLogger,
 	LogBuffer,
 	previewText,
 	type DailyFileLogSink,
 	type Logger,
 } from "./logging.ts";
-import {
-	DEFAULT_LOG_LEVEL,
-	readRuntimeSettings,
-	type RuntimeSettings,
-} from "./runtime-settings.ts";
+import { readRuntimeSettings, type RuntimeSettings } from "./runtime-settings.ts";
 import { builtinPlugins } from "./plugins/builtin.ts";
-import {
-	BackupDrillScheduler,
-	type BackupDrillRunResult,
-} from "./services/backup-drill-scheduler.ts";
+import { BackupDrillScheduler } from "./services/backup-drill-scheduler.ts";
 import { ChannelRegistry } from "./services/channel-registry.ts";
 import { AiProviderRegistry } from "./services/ai-provider-registry.ts";
 import {
@@ -182,8 +158,7 @@ import {
 } from "./services/chat-history-service.ts";
 import { SocialProfileService } from "./services/social-profile.ts";
 import { InboundMediaResolver } from "./services/inbound-media.ts";
-import { readOneBotAdminConfig, resolveImCallerContext } from "./services/im-caller-context.ts";
-import { computeOmittedSessionTools } from "./services/session-tool-policy.ts";
+import { readOneBotAdminConfig } from "./services/im-caller-context.ts";
 import { isDirectSendToolName } from "./services/tool-names.ts";
 import {
 	authorizeSandboxToolCall,
@@ -198,7 +173,7 @@ import { PluginSettingsStore } from "./services/plugin-settings.ts";
 import { PluginStatusStore } from "./services/plugin-status.ts";
 import { PluginStorageStore } from "./services/plugin-storage.ts";
 import { PluginTaskService } from "./services/plugin-task-service.ts";
-import { ReplyDispatcher, type ReplyAsQuoteMode } from "./services/reply-dispatcher.ts";
+import { ReplyDispatcher } from "./services/reply-dispatcher.ts";
 import { FollowUpIntentStore } from "./services/follow-up-intents.ts";
 import { readGitIdentity } from "./services/git-identity.ts";
 import { GitHubCliService, githubHostFromApiUrl } from "./services/github-cli-service.ts";
@@ -211,22 +186,13 @@ import { RuntimeUpdatePreparer } from "./services/runtime-update-preparer.ts";
 import { PromptHookService } from "./services/prompt-hooks.ts";
 import { PROMPT_TOOL_NAMES, createPromptTools } from "./services/prompt-tools.ts";
 import { PromptService } from "./services/prompts.ts";
-import {
-	RestartCoordinator,
-	type RestartIntent,
-	type RestartSettlementOutcome,
-} from "./services/restart-coordinator.ts";
+import { RestartCoordinator, type RestartIntent } from "./services/restart-coordinator.ts";
 import { OutboundService } from "./services/outbound.ts";
 import { SessionBaselineStore } from "./services/session-baseline.ts";
 import { RequestService } from "./services/request-service.ts";
 import { RepositoryService } from "./services/repository-service.ts";
 import { ScheduleExecutionService } from "./services/schedule-executor.ts";
-import {
-	SCHEDULE_OCCURRENCE_REQUEST_PREFIX,
-	type SchedulePrincipal,
-	type ScheduledTurn,
-	ScheduleService,
-} from "./services/schedule-service.ts";
+import { ScheduleService } from "./services/schedule-service.ts";
 import { SCHEDULE_TOOL_NAMES, createScheduleToolsExtension } from "./services/schedule-tools.ts";
 import { SessionMessagingService } from "./services/session-messaging.ts";
 import { UpgradeService } from "./services/upgrade-service.ts";
@@ -253,19 +219,32 @@ import {
 	WorkspaceNativeRunner,
 	type WorkspaceRunFinishedEvent,
 } from "./services/workspace-native-runner.ts";
+import {
+	enableDailyFileLogSink,
+	lookupSessionIdForDurableConversation,
+	openAndMigrateDomainStorage,
+	prepareLifecycleDirectories,
+	resolveSessionIdForDurableConversation,
+	resolveStartupLogLevel,
+	resumePersistedDurableSessions,
+	runEnabledPluginMigrations,
+	writeDomainAudit,
+} from "./lifecycle/boot-storage.ts";
+import {
+	executeLifecycleBackupDrill,
+	reconcileLifecycleRestartSettlement,
+	reconcileStartupDeliveriesAndRuns,
+	startPostReadyBackgroundRunners,
+} from "./lifecycle/ops-coordinator.ts";
+import { TurnAuthTracker } from "./lifecycle/turn-auth-tracker.ts";
+import {
+	INBOUND_FAILURE_LOG_INTERVAL_MS,
+	WORKSPACE_COMPLETION_REQUEST_PREFIX,
+	type LifecycleOptions,
+	type LifecycleState,
+} from "./lifecycle/types.ts";
 
-/**
- * Minimum spacing between logged failures for one channel stage and conversation. Detached
- * inbound handlers can fail on every event, so the log needs a floor that still surfaces a
- * breakage immediately.
- */
-const INBOUND_FAILURE_LOG_INTERVAL_MS = 60_000;
-/**
- * Submission request prefix for the parent-chat turn that reports a finished workspace or
- * sandbox. The lifecycle registers the verified caller principal under this key so the
- * completion turn can act on the workspace without ambient admin escalation.
- */
-const WORKSPACE_COMPLETION_REQUEST_PREFIX = "workspace-completion:";
+export type { LifecycleOptions, LifecycleState } from "./lifecycle/types.ts";
 
 /**
  * Duration carried from the channel part or, when the channel omitted it, from the stored media
@@ -314,51 +293,6 @@ export function resolveMediaLocalFileAllowedRoots(dataDir: string): readonly str
 		join(dataDir, "sandbox-workspaces"),
 		tmpdir(),
 	];
-}
-
-export interface LifecycleOptions {
-	/** Optional scheduled backup/restore drill override; disabled unless configured. */
-	readonly backupDrill?:
-		| {
-				readonly intervalMs?: number;
-				readonly root?: string;
-				readonly run?: () => Promise<BackupDrillRunResult>;
-		  }
-		| undefined;
-	/** Process environment, used for plugin `configEnv` fallbacks. */
-	readonly env?: Record<string, string | undefined>;
-	/** Optional dependency installer override (used in tests). */
-	readonly dependencyInstaller?: DependencyInstaller | undefined;
-	/** Optional runtime update preparation override (used in tests). */
-	readonly updatePreparer?:
-		| {
-				prepare(options?: { readonly signal?: AbortSignal | undefined }): Promise<void>;
-		  }
-		| undefined;
-	readonly logger?: Logger;
-	/** Test or embedding override for the model catalog and provider. */
-	readonly model?: ModelPort | undefined;
-	/** Optional pre-model conversation gate override (tests or custom classifier endpoints). */
-	readonly conversationGate?: ConversationGatePort | undefined;
-	/** Opaque host bindings consumed by built-in plugins in tests or embedders. */
-	readonly pluginBindings?: ReadonlyMap<string, unknown>;
-	/** Overrides the built-in plugin set (tests and future plugin sources). */
-	readonly plugins?: readonly TsukaimaPlugin[];
-	/** Reply chunking, quote behavior, delivery reconciliation, and answer recovery timing. */
-	readonly reply?: {
-		readonly pendingGraceMs?: number;
-		readonly reconcileIntervalMs?: number;
-		readonly reconcileLookbackMs?: number;
-		readonly replyAsQuote?: ReplyAsQuoteMode | boolean;
-		readonly splitMaxChars?: number;
-	};
-}
-
-export interface LifecycleState {
-	readonly state: "starting" | "degraded" | "ready" | "maintenance" | "failed";
-	readonly stage: string;
-	readonly startedAtMs: number;
-	readonly reason?: string;
 }
 
 export class TsukaimaLifecycle {
@@ -445,32 +379,7 @@ export class TsukaimaLifecycle {
 	private readonly decisionModels: NativeDecisionModels;
 	private readonly env: Readonly<Record<string, string | undefined>>;
 	private readonly codingStore = new DomainCodingStore(() => this.domainDatabase);
-	/**
-	 * Sender bound to each active turn, keyed by conversation and then by submission request id.
-	 * Tools read the head at execution time so an ambient message from a different group member
-	 * cannot upgrade the caller's admin status mid-turn. The exact request id is the only cleanup
-	 * key: one submission can settle without disturbing another still running in the conversation.
-	 */
-	private readonly turnSenders = new Map<
-		string,
-		Map<
-			string,
-			{
-				readonly sender: string | null;
-				readonly scheduled: boolean;
-				readonly workspaceCompletionAdmin?: boolean;
-			}
-		>
-	>();
-	/**
-	 * Verified principals for parent-chat completion turns. Sandbox completions bind the owner
-	 * without admin force; coding completions bind only a trusted administrator. Entries are
-	 * removed when the turn settles or the notification fails.
-	 */
-	private readonly workspaceCompletionPrincipals = new Map<
-		string,
-		{ readonly forceAdmin: boolean; readonly senderId: string }
-	>();
+	private readonly turnAuth: TurnAuthTracker;
 	processedMessageCount = 0;
 	providerRestartRequired = false;
 	routingPolicies: readonly ModelPolicy[] = [];
@@ -483,8 +392,6 @@ export class TsukaimaLifecycle {
 	 * buffer. Keyed by stage + conversation key.
 	 */
 	private readonly inboundFailureLoggedAt = new Map<string, number>();
-	/** Last resolved conversation kind per durable conversation id, for transient DB read resilience. */
-	private readonly sessionKindByDurableId = new Map<string, string>();
 	private activeProviderId: string | undefined;
 	/** Provider/model catalog signature; a change invalidates per-conversation model refs. */
 	private modelPortSignature: string | undefined;
@@ -537,6 +444,19 @@ export class TsukaimaLifecycle {
 		this.logs = this.logger.buffer;
 		this.plugins = options?.plugins ?? builtinPlugins;
 		this.runtimeLog = this.logger.child("tsukaima::server::lifecycle");
+		this.turnAuth = new TurnAuthTracker({
+			conversationHost: () => this.conversationHost,
+			conversationPolicy: () => this.conversationPolicy,
+			domainDatabase: () => this.domainDatabase,
+			pluginHost: () => this.pluginHost,
+			pluginSettings: () => this.pluginSettings,
+			promptHooks: () => this.promptHooks,
+			prompts: () => this.prompts,
+			replyDispatcher: () => this.replyDispatcher,
+			runtimeLog: this.runtimeLog,
+			schedules: () => this.schedules,
+			sessionIdForDurableConversation: (id) => this.sessionIdForDurableConversation(id),
+		});
 		this.cache = new KeyvCache({
 			onError: (error) => {
 				this.runtimeLog.warn("cache operation failed", {
@@ -596,7 +516,14 @@ export class TsukaimaLifecycle {
 			database: () => this.domainDatabase,
 			hooks: this.promptHooks,
 			logger: this.runtimeLog,
-			onSettled: (intent, outcome) => this.reconcileRestartSettlement(intent, outcome),
+			onSettled: (intent, outcome) =>
+				reconcileLifecycleRestartSettlement({
+					codingStore: this.codingStore,
+					intent,
+					outcome,
+					runtimeLog: this.runtimeLog,
+					upgrades: this.upgrades,
+				}),
 			prepareUpdate: async (_intent) => {
 				await this.updatePreparer.prepare();
 			},
@@ -683,7 +610,7 @@ export class TsukaimaLifecycle {
 			},
 			pacing: this.conversationPacing,
 			policy: this.conversationPolicy,
-			promptContext: async (sessionId) => this.renderInjectedPromptHooks(sessionId),
+			promptContext: async (sessionId) => this.turnAuth.renderInjectedPromptHooks(sessionId),
 			onSessionBaseline: ({ baseline, chatObjectId, sessionId }) => {
 				this.hooks.emitDetached("session.baseline", {
 					baseline,
@@ -827,7 +754,7 @@ export class TsukaimaLifecycle {
 			},
 			onebotAdminConfig: async () => await readOneBotAdminConfig(this.pluginSettings),
 			resolveAdminCaller: async (conversationId) => {
-				const caller = await this.resolveToolCallerContext(conversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(conversationId);
 				if (caller.chatKind === "webui") return true;
 				return (
 					(caller.chatKind === "private" || caller.chatKind === "group") &&
@@ -995,16 +922,8 @@ export class TsukaimaLifecycle {
 			database: () => this.domainDatabase,
 		});
 		const workspaceSql = new WorkspaceSqlService({ database: () => this.domainDatabase });
-		const resolveSessionId = async (durableConversationId: string): Promise<string | undefined> => {
-			const database = this.domainDatabase;
-			if (database === undefined) return undefined;
-			const [row] = await database
-				.select({ id: conversations.id })
-				.from(conversations)
-				.where(eq(conversations.durableConversationId, durableConversationId))
-				.limit(1);
-			return row?.id;
-		};
+		const resolveSessionId = (durableConversationId: string): Promise<string | undefined> =>
+			resolveSessionIdForDurableConversation(this.domainDatabase, durableConversationId);
 		const workspaceWorktreeRoot = join(config.dataDir, "worktrees");
 		const sandboxWorkspaceRoot = join(config.dataDir, "sandbox-workspaces");
 		const workspaceSandbox = {
@@ -1201,12 +1120,13 @@ export class TsukaimaLifecycle {
 			},
 		});
 		this.scheduleToolsExtension = createScheduleToolsExtension({
-			adminPrincipal: (conversationId, turn) => this.scheduleAdminPrincipal(conversationId, turn),
+			adminPrincipal: (conversationId, turn) =>
+				this.turnAuth.scheduleAdminPrincipal(conversationId, turn),
 			audit: (entry) => this.writeAudit(entry),
 			logger: this.runtimeLog,
 			messaging: this.sessionMessaging,
 			resolveSessionId,
-			scheduledTurn: (conversationId) => this.boundScheduledTurn(conversationId),
+			scheduledTurn: (conversationId) => this.turnAuth.boundScheduledTurn(conversationId),
 			schedules: this.schedules,
 		});
 		this.workspace = new WorkspaceService({
@@ -1271,7 +1191,7 @@ export class TsukaimaLifecycle {
 		this.workspaceToolsExtension = createWorkspaceToolsExtension({
 			audit: (entry) => this.writeAudit(entry),
 			authorizeCaller: async (durableConversationId, toolName) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				const isImChat = caller.chatKind === "private" || caller.chatKind === "group";
 				let policy: { readonly workspaceDelegationEnabled: boolean } | undefined;
 				if (isImChat && caller.domainConversationId !== undefined) {
@@ -1292,7 +1212,7 @@ export class TsukaimaLifecycle {
 				});
 			},
 			authorizeSandboxCaller: async (durableConversationId, toolName) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				let policy: { readonly sandboxWorkspaceEnabled: boolean } | undefined;
 				if (caller.domainConversationId !== undefined && sandboxTools.has(toolName)) {
 					try {
@@ -1317,7 +1237,7 @@ export class TsukaimaLifecycle {
 		this.codingAgentToolsExtension = createCodingAgentToolsExtension({
 			audit: (entry) => this.writeAudit(entry),
 			authorize: async (durableConversationId) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				const chatKind = caller.chatKind;
 				if (chatKind !== "workspace") {
 					return {
@@ -1369,7 +1289,7 @@ export class TsukaimaLifecycle {
 			allowedRoots: adminAllowedRoots,
 			audit: (entry) => this.writeAudit(entry),
 			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				return authorizeAdminOpsToolCall({ caller, toolName });
 			},
 			logger: this.runtimeLog,
@@ -1378,7 +1298,7 @@ export class TsukaimaLifecycle {
 		this.adminRuntimeToolsExtension = createAdminRuntimeToolsExtension({
 			audit: (entry) => this.writeAudit(entry),
 			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				return authorizeAdminRuntimeToolCall({ caller, toolName });
 			},
 			logger: this.runtimeLog,
@@ -1388,7 +1308,7 @@ export class TsukaimaLifecycle {
 			applyRuntimeSettings: (settings) => this.applyRuntimeSettings(settings),
 			audit: (entry) => this.writeAudit(entry),
 			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				return authorizeAdminSettingsToolCall({ caller, toolName });
 			},
 			availableModels: async () => {
@@ -1448,7 +1368,7 @@ export class TsukaimaLifecycle {
 				// every other privileged tool so an ordinary group member never gains it.
 				let isAdmin: boolean | undefined;
 				try {
-					const caller = await this.resolveToolCallerContext(durableConversationId);
+					const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 					isAdmin = caller.isAdmin;
 				} catch (error) {
 					this.runtimeLog.warn("chat self-tune admin check unavailable; denying global scope", {
@@ -1471,7 +1391,7 @@ export class TsukaimaLifecycle {
 			lock: this.executionLock,
 			logger: this.runtimeLog,
 			policy: this.conversationPolicy,
-			promptContext: (sessionId) => this.renderInjectedPromptHooks(sessionId),
+			promptContext: (sessionId) => this.turnAuth.renderInjectedPromptHooks(sessionId),
 			replyDispatcher: this.replyDispatcher,
 		});
 		const pluginBindings = new Map(options?.pluginBindings ?? []);
@@ -1676,8 +1596,8 @@ export class TsukaimaLifecycle {
 				this.conversationPolicy.roleForDurableConversation(conversationId),
 			turnSender: (conversationId) => this.boundTurnSender(conversationId),
 			scheduledAdminPrincipal: async (conversationId) =>
-				this.workspaceCompletionAdminPrincipal(conversationId) ??
-				(await this.boundScheduledAdminPrincipal(conversationId)),
+				this.turnAuth.workspaceCompletionAdminPrincipal(conversationId) ??
+				(await this.turnAuth.boundScheduledAdminPrincipal(conversationId)),
 			conversations: this.pluginConversations,
 			followUps: this.followUpIntents,
 			database: () => this.domainDatabase,
@@ -1765,7 +1685,7 @@ export class TsukaimaLifecycle {
 		this.toolCompressionToolsExtension = createToolCompressionToolsExtension({
 			audit: (entry) => this.writeAudit(entry),
 			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				return authorizeToolCompressionToolCall({ caller, toolName });
 			},
 			logger: this.runtimeLog,
@@ -1774,7 +1694,7 @@ export class TsukaimaLifecycle {
 		this.dataHygieneToolsExtension = createDataHygieneToolsExtension({
 			audit: (entry) => this.writeAudit(entry),
 			authorize: async (durableConversationId, toolName) => {
-				const caller = await this.resolveToolCallerContext(durableConversationId);
+				const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 				return authorizeDataHygieneToolCall({ caller, toolName });
 			},
 			logger: this.runtimeLog,
@@ -1983,107 +1903,14 @@ export class TsukaimaLifecycle {
 		await this.dependencyInstaller.install(options);
 	}
 
-	/**
-	 * Settle the deployment that owned a restart intent once the intent reaches a terminal
-	 * state. A deployment stays `scheduled` until this runs, so history never reports an
-	 * unfinished restart as deployed.
-	 *
-	 * A completed restart is only accepted as `deployed`/`rolled_back` when the running process
-	 * reports the exact revision the proposal deployed. The runtime never applies a diff itself,
-	 * so a supervisor that restarted the old image (or applied nothing) must not be recorded as
-	 * success; those rows become `manual_apply_required`.
-	 */
-	private async reconcileRestartSettlement(
-		intent: RestartIntent,
-		outcome: RestartSettlementOutcome,
-	): Promise<void> {
-		const deploymentId = intent.metadata.deploymentId;
-		if (typeof deploymentId === "string" && deploymentId.length > 0) {
-			const result = await reconcileRestartDeployment(this.codingStore, {
-				atMs: Date.now(),
-				deploymentId,
-				outcome,
-				verify: (input) => this.verifyDeploymentApplication(input),
-			});
-			this.runtimeLog.info("restart settlement reconciled", {
-				deploymentId,
-				outcome,
-				proposalId: result?.proposal?.id,
-				restartId: intent.id,
-				status: result?.deployment.status ?? "missing",
-				updated: result?.updated ?? false,
-			});
-		}
-		if (outcome === "interrupted") {
-			await this.upgrades?.failRestart(intent.id, intent.reason);
-		}
+	private get turnSenders() {
+		return this.turnAuth.turnSenders;
 	}
 
-	/**
-	 * Report the exact artifact this process runs.
-	 *
-	 * The image build records `TSUKAIMA_COMMIT` and, when the deployer supplies it, the checksum
-	 * of the approved patch baked into the image (`TSUKAIMA_PATCH_SHA256`). A revision alone is
-	 * not evidence: a proposal's `sourceRevision` can be the base commit while its diff is still
-	 * uncommitted, so an image built from that commit has none of the approved change.
-	 *
-	 * Without both labels this returns `undefined` and reconciliation fails closed. A source
-	 * checkout has no such evidence either, so it never reports success.
-	 */
-	private runningDeploymentIdentity(): DeploymentIdentity | undefined {
-		// Empty means "not recorded" (the deployer writes an empty value), not an unknown commit.
-		const revision = (process.env.TSUKAIMA_COMMIT ?? "").trim();
-		const diffChecksum = (process.env.TSUKAIMA_PATCH_SHA256 ?? "").trim().toLowerCase();
-		if (revision.length === 0 || diffChecksum.length === 0) return undefined;
-		return { diffChecksum, revision };
+	private get workspaceCompletionPrincipals() {
+		return this.turnAuth.workspaceCompletionPrincipals;
 	}
 
-	/**
-	 * Confirm that this process runs exactly the artifact a deployment claimed to apply.
-	 *
-	 * The verifier reports the observed identity; `reconcileRestartDeployment` compares it with
-	 * the deployment's recorded identity (revision **and** approved patch checksum) and only then
-	 * settles `deployed`/`rolled_back`. Anything less becomes `manual_apply_required`.
-	 */
-	private verifyDeploymentApplication(input: {
-		readonly deployment: DeploymentRecord;
-		readonly proposal: DeploymentProposal | null;
-		readonly rollback: boolean;
-	}): DeploymentApplicationVerification {
-		const identity = this.runningDeploymentIdentity();
-		if (identity === undefined) {
-			return {
-				detail:
-					"running process reports no image revision and approved-patch checksum; the applied artifact cannot be verified",
-				verified: false,
-			};
-		}
-		const expected = input.deployment.appliedIdentity;
-		if (expected === null) {
-			return {
-				detail:
-					"deployment has no recorded artifact identity; the approved patch cannot be verified",
-				identity,
-				verified: false,
-			};
-		}
-		return {
-			detail: `running artifact ${identity.revision} (patch ${identity.diffChecksum})`,
-			identity,
-			verified: true,
-		};
-	}
-
-	/**
-	 * Keep each conversation's model-tool surface aligned with its execution role.
-	 * - WebUI chats can control workspaces, hooks, and host schedules, but never receive coding tools.
-	 * - Authorized IM chats (`private`/`group` with `policy.workspaceDelegationEnabled === true`)
-	 *   receive `IM_WORKSPACE_DELEGATION_TOOL_NAMES` (eagerly accessible), while strictly never
-	 *   receiving `CODING_AGENT_TOOL_NAMES` or `WORKSPACE_CODING_TOOL_NAMES`.
-	 * - IM chats receive the unified host `SCHEDULE_TOOL_NAMES` family and never the conflicting
-	 *   `proactive-scheduler.*` model tools.
-	 * - Workspaces require an explicit `coding` capability and receive repo tools only then.
-	 */
 	private async applySessionToolPolicy(
 		durableConversationId: string,
 		policy: {
@@ -2092,73 +1919,7 @@ export class TsukaimaLifecycle {
 			readonly workspaceDelegationEnabled?: boolean;
 		},
 	): Promise<void> {
-		const database = this.domainDatabase;
-		const host = this.conversationHost;
-		if (database === undefined || host === undefined) return;
-		const proactiveTools = this.pluginHost.modelToolNames("proactive-scheduler");
-		let kind: string | undefined;
-		let readFailed = false;
-		const queryKind = async (): Promise<string | undefined> => {
-			const [row] = await database
-				.select({ chatKind: chatObjects.kind, sessionKind: conversations.kind })
-				.from(conversations)
-				.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
-				.where(eq(conversations.durableConversationId, durableConversationId))
-				.limit(1);
-			return row?.chatKind ?? row?.sessionKind;
-		};
-		try {
-			kind = await queryKind();
-		} catch {
-			// Retry once on transient SQLite busy/read failure before falling back.
-			try {
-				kind = await queryKind();
-			} catch (retryError) {
-				readFailed = true;
-				kind = this.sessionKindByDurableId.get(durableConversationId);
-				this.runtimeLog.warn(
-					kind === undefined
-						? "conversation tool policy read failed; applying fail-closed chat tool filter"
-						: "conversation tool policy read failed; reusing cached conversation kind",
-					{
-						cachedKind: kind ?? null,
-						durableConversationId,
-						error: retryError instanceof Error ? retryError.message : String(retryError),
-					},
-				);
-			}
-		}
-		if (kind !== undefined && !readFailed) {
-			this.sessionKindByDurableId.set(durableConversationId, kind);
-		}
-		// Prompt-tool access reads the domain settings, so a transient DB failure must fail closed
-		// instead of skipping the filter entirely.
-		let agentAccess = false;
-		try {
-			agentAccess = this.prompts.agentAccess();
-		} catch {
-			agentAccess = false;
-		}
-		// One shared helper drives both the durable filter and the WebUI inspector preview.
-		const removed = computeOmittedSessionTools({
-			agentAccess,
-			capabilities: policy.capabilities,
-			chatSurfaceOmitted: host.modelToolNamesNotForSurface("chat"),
-			codingSurfaceOmitted: host.modelToolNamesNotForSurface("coding"),
-			kind,
-			proactiveTools,
-			readFailed,
-			sandboxWorkspaceEnabled: policy.sandboxWorkspaceEnabled === true,
-			workspaceDelegationEnabled: policy.workspaceDelegationEnabled === true,
-		});
-		try {
-			await host.updateToolAccess(durableConversationId, { remove: [...removed] });
-		} catch (error) {
-			this.runtimeLog.warn("conversation tool policy sync failed", {
-				durableConversationId,
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
+		await this.turnAuth.applySessionToolPolicy(durableConversationId, policy);
 	}
 
 	/** Workspace task creation owns its durable task row; no plugin RPC is on this path. */
@@ -2757,35 +2518,22 @@ export class TsukaimaLifecycle {
 
 	async start(): Promise<void> {
 		this.transition("prepare-directories");
-		await mkdir(join(this.config.dataDir, "blobs"), { recursive: true });
-		await mkdir(join(this.config.dataDir, "sandbox-workspaces"), { recursive: true });
-		await mkdir(join(this.config.dataDir, "skills"), { recursive: true });
-		await mkdir(join(this.config.dataDir, "mcp", "bin"), { recursive: true });
-		await mkdir(join(this.config.dataDir, "acp", "tools"), { recursive: true });
-		await mkdir(join(this.config.dataDir, "acp", "artifacts"), { recursive: true });
-		if (
-			this.config.logDir !== undefined &&
-			!this.customLoggerProvided &&
-			this.dailyFileSink === undefined
-		) {
-			this.dailyFileSink = createDailyFileLogSink({
-				dir: this.config.logDir,
-				...(this.config.logRetentionDays === undefined
-					? {}
-					: { retentionDays: this.config.logRetentionDays }),
-			});
-			this.removeFileSink = this.logger.addSink(this.dailyFileSink.sink);
-			this.runtimeLog.debug("daily file log sink enabled", {
-				dir: this.config.logDir,
-				...(this.config.logRetentionDays === undefined
-					? {}
-					: { retentionDays: this.config.logRetentionDays }),
-			});
+		await prepareLifecycleDirectories(this.config.dataDir);
+		const sink = enableDailyFileLogSink({
+			config: this.config,
+			customLoggerProvided: this.customLoggerProvided,
+			existingSink: this.dailyFileSink,
+			logger: this.logger,
+			runtimeLog: this.runtimeLog,
+		});
+		if (sink !== undefined) {
+			this.dailyFileSink = sink.dailyFileSink;
+			this.removeFileSink = sink.removeFileSink;
 		}
 		this.transition("domain-database");
-		this.domainDatabase = await openDomainDatabase(join(this.config.dataDir, "domain.sqlite"));
-		migrateDomainDatabase(this.domainDatabase);
-		this.harnessPersistence = createDrizzleHarnessPersistence(this.domainDatabase);
+		const domainStorage = await openAndMigrateDomainStorage(this.config.dataDir);
+		this.domainDatabase = domainStorage.domainDatabase;
+		this.harnessPersistence = domainStorage.harnessPersistence;
 		await this.restartCoordinator.recover();
 		await this.upgrades.recover();
 		await this.workspace.recover();
@@ -2797,67 +2545,23 @@ export class TsukaimaLifecycle {
 				});
 			});
 		this.transition("plugin-migrations");
-		const domainSource = wrapPluginSqlConnection(
-			this.domainDatabase.$client as unknown as Parameters<typeof wrapPluginSqlConnection>[0],
-		);
-		for (const plugin of this.plugins) {
-			const pluginId = plugin.manifest.name;
-			if (!(await this.pluginSettings.isEnabled(pluginId))) continue;
-			if (plugin.manifest.migrations === undefined) continue;
-			if (plugin.rootDir === undefined) {
-				throw new Error(
-					`Plugin ${pluginId} declares a migrations directory but exposes no rootDir`,
-				);
-			}
-			const migrations = await loadPluginMigrations(plugin.rootDir, plugin.manifest.migrations);
-			const result = await this.pluginMigrations.run(pluginId, migrations);
-			if (result.applied.length > 0) {
-				this.runtimeLog.info("applied plugin migrations", {
-					pluginId,
-					versions: result.applied.map((migration) => migration.version),
-				});
-			}
-			const database = await this.pluginDatabases.open(pluginId);
-			const legacy = migrateLegacyPluginTables({
-				pluginId,
-				source: domainSource,
-				target: database,
-			});
-			if (legacy.imported.length > 0) {
-				this.runtimeLog.info("moved legacy plugin tables into the plugin database", {
-					pluginId,
-					tables: legacy.imported.map((table) => ({
-						importedRows: table.importedRows,
-						table: table.table,
-					})),
-				});
-			}
-			if (legacy.orphaned.length > 0) {
-				this.runtimeLog.warn("legacy plugin tables have no target schema and were left in place", {
-					pluginId,
-					tables: legacy.orphaned,
-				});
-			}
-		}
+		await runEnabledPluginMigrations({
+			domainDatabase: this.domainDatabase,
+			pluginDatabases: this.pluginDatabases,
+			pluginMigrations: this.pluginMigrations,
+			pluginSettings: this.pluginSettings,
+			plugins: this.plugins,
+			runtimeLog: this.runtimeLog,
+		});
 		this.transition("load-settings");
 		const settings = await readRuntimeSettings(this.domainDatabase);
-		if (this.config.logLevelFromEnv) {
-			if (settings.logLevel === DEFAULT_LOG_LEVEL) {
-				this.setLogLevel(this.config.logLevel);
-				this.runtimeLog.debug("TSUKAIMA_LOG_LEVEL seeded the log level of a fresh install", {
-					envLogLevel: this.config.logLevel,
-					persistedLogLevel: settings.logLevel,
-				});
-			} else {
-				this.setLogLevel(settings.logLevel);
-				this.runtimeLog.debug("persisted log level wins over the TSUKAIMA_LOG_LEVEL default", {
-					envLogLevel: this.config.logLevel,
-					persistedLogLevel: settings.logLevel,
-				});
-			}
-		} else {
-			this.setLogLevel(settings.logLevel);
-		}
+		this.setLogLevel(
+			resolveStartupLogLevel({
+				config: this.config,
+				runtimeLog: this.runtimeLog,
+				settings,
+			}),
+		);
 
 		// Plugins register model providers during setup, which happens later in startup. The
 		// host therefore prepares plugin surfaces first, then resolves the active provider.
@@ -3039,7 +2743,7 @@ export class TsukaimaLifecycle {
 				this.noteTurnSender(turn);
 			},
 			onSubmissionResumed: ({ conversationId, placed, requestId }) => {
-				const hasBinding = this.turnSenders.has(conversationId);
+				const hasBinding = this.turnAuth.hasConversationBinding(conversationId);
 				this.noteTurnSender({
 					conversationId,
 					submissionRequestId: requestId,
@@ -3079,21 +2783,8 @@ export class TsukaimaLifecycle {
 			},
 			// Only chat surfaces stream answer lines mid-run. A workspace or task turn posts its
 			// governed result when it settles, so partial code never escapes the worktree.
-			readConversationKind: async (durableConversationId) => {
-				const known = this.sessionKindByDurableId.get(durableConversationId);
-				if (known !== undefined) return known;
-				const database = this.domainDatabase;
-				if (database === undefined) return undefined;
-				const [row] = await database
-					.select({ chatKind: chatObjects.kind, sessionKind: conversations.kind })
-					.from(conversations)
-					.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
-					.where(eq(conversations.durableConversationId, durableConversationId))
-					.limit(1);
-				const kind = row?.chatKind ?? row?.sessionKind;
-				if (kind !== undefined) this.sessionKindByDurableId.set(durableConversationId, kind);
-				return kind;
-			},
+			readConversationKind: (durableConversationId) =>
+				this.turnAuth.readConversationKind(durableConversationId),
 			// Only canonical channel chat-send tools count: `workspace_send` and
 			// `sticker-meme_send` are not direct sends and must not suppress the final answer.
 			isDirectSendTool: (toolName) =>
@@ -3128,26 +2819,10 @@ export class TsukaimaLifecycle {
 				}
 			},
 		});
-		const persistedSessions = await this.domainDatabase
-			.select({
-				durableConversationId: conversations.durableConversationId,
-				id: conversations.id,
-			})
-			.from(conversations);
-		for (const session of persistedSessions) {
-			// Imported DSH conversations carry a `durable_...` marker rather than a Pi numeric
-			// conversation id. Create a real durable conversation once and remember it so future
-			// inbound turns, WebUI sends, and policy sync can address it.
-			let durableConversationId = session.durableConversationId;
-			if (!/^\d+$/.test(durableConversationId)) {
-				durableConversationId = await this.conversationHost.createConversation();
-				await this.domainDatabase
-					.update(conversations)
-					.set({ durableConversationId, updatedAt: new Date().toISOString() })
-					.where(eq(conversations.id, session.id));
-			}
-			await this.conversationHost.resumeActivityWindow(durableConversationId);
-		}
+		await resumePersistedDurableSessions({
+			conversationHost: this.conversationHost,
+			domainDatabase: this.domainDatabase,
+		});
 		const models = model.models
 			.getProviders()
 			.flatMap((provider) => model.models.getModels(provider.id));
@@ -3187,7 +2862,7 @@ export class TsukaimaLifecycle {
 		const dynamicExtensions = [
 			createPromptTools(this.prompts, this.conversationPolicy, {
 				authorize: async (durableConversationId, _toolName) => {
-					const caller = await this.resolveToolCallerContext(durableConversationId);
+					const caller = await this.turnAuth.resolveToolCallerContext(durableConversationId);
 					if (caller.chatKind === "webui") return { allowed: true };
 					if (caller.chatKind === "workspace") {
 						const sessionId = caller.domainConversationId;
@@ -3249,61 +2924,20 @@ export class TsukaimaLifecycle {
 			// a message while the extension still had no tools.
 			conversationHost.installExtensions(dynamicExtensions);
 		}
-		if (conversationHost !== undefined) {
-			try {
-				await conversationHost.resumePendingRuns();
-			} catch (error) {
-				this.runtimeLog.warn("startup pending-run resume failed", {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			}
-		}
-
-		try {
-			await this.replyDispatcher.reconcilePendingDeliveries();
-		} catch (error) {
-			this.runtimeLog.warn("startup pending-delivery reconciliation failed", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
-		try {
-			// An interrupted turn commits its answer after the durable scheduler retries it, but
-			// the in-memory run observer is gone. Replay answers that never reached a transcript.
-			await this.replyDispatcher.recoverUndispatchedAnswers();
-		} catch (error) {
-			this.runtimeLog.warn("startup answer recovery failed", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
-		this.replyDispatcher.startPendingReconciliation();
-		this.backupDrills.start();
-		if (this.beforeReadyCallback !== undefined) {
-			// `/readyz` must not turn green before the single administrator exists; otherwise a
-			// supervisor can race the first sign-in after a cold start.
-			await this.beforeReadyCallback();
-		}
+		await reconcileStartupDeliveriesAndRuns({
+			backupDrills: this.backupDrills,
+			beforeReadyCallback: this.beforeReadyCallback,
+			conversationHost,
+			replyDispatcher: this.replyDispatcher,
+			runtimeLog: this.runtimeLog,
+		});
 		this.transition("ready", "ready");
-		try {
-			await this.schedules.recover();
-			this.schedules.start();
-		} catch (error) {
-			this.runtimeLog.warn("schedule runner startup failed", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
-		try {
-			const dispatch = (hook: Parameters<SessionMessagingService["dispatchResumeHook"]>[0]) =>
-				this.sessionMessaging.dispatchResumeHook(hook);
-			const resumed = await this.promptHooks.dispatchStartupResumes(dispatch);
-			const armed = await this.promptHooks.resumeTimers(dispatch);
-			if (resumed > 0 || armed > 0) {
-				this.runtimeLog.info("restored reserved work", { armed, resumed });
-			}
-		} catch (error) {
-			this.runtimeLog.warn("failed to restore reserved work", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
+		await startPostReadyBackgroundRunners({
+			promptHooks: this.promptHooks,
+			runtimeLog: this.runtimeLog,
+			schedules: this.schedules,
+			sessionMessaging: this.sessionMessaging,
+		});
 	}
 
 	/** Gate readiness on a service that depends on the database but must precede traffic. */
@@ -3321,11 +2955,10 @@ export class TsukaimaLifecycle {
 
 	/** Run one isolated SQLite + blob backup/restore drill and return its secret-free report. */
 	async runBackupDrill(runId?: string): Promise<BackupDrillReport> {
-		return executeBackupDrill({
+		return executeLifecycleBackupDrill({
+			backupDrillRoot: this.backupDrillRoot,
 			dataDir: this.config.dataDir,
-			mediaDir: join(this.config.dataDir, "blobs"),
-			...(runId === undefined ? {} : { runId }),
-			...(this.backupDrillRoot === undefined ? {} : { root: this.backupDrillRoot }),
+			runId,
 		});
 	}
 
@@ -3715,233 +3348,29 @@ export class TsukaimaLifecycle {
 		}
 	}
 
-	/**
-	 * Resolve a durable conversation id to its domain session id. Runs on the request path of the
-	 * live event stream, which is why it reads the already-open domain database synchronously
-	 * instead of going through an async service. `undefined` means the conversation has no domain
-	 * session, so there is nothing for the WebUI to attach the run to.
-	 */
 	sessionIdForDurableConversation(durableConversationId: string): string | undefined {
-		const database = this.domainDatabase;
-		if (database === undefined) return undefined;
-		const [row] = database
-			.select({ id: conversations.id })
-			.from(conversations)
-			.where(eq(conversations.durableConversationId, durableConversationId))
-			.limit(1)
-			.all();
-		return row?.id;
+		return lookupSessionIdForDurableConversation(this.domainDatabase, durableConversationId);
 	}
 
-	/**
-	 * Bind the triggering inbound sender to a newly admitted turn. Bindings are keyed by the
-	 * submission request id, so settlement removes exactly one turn and never shifts another
-	 * turn's sender.
-	 */
 	private noteTurnSender(
 		turn: Pick<
 			AdmittedTurn,
 			"conversationId" | "senderExternalId" | "submissionRequestId" | "whenBusy"
 		>,
 	): void {
-		const durableConversationId = turn.conversationId;
-		const scheduled = turn.submissionRequestId.startsWith(SCHEDULE_OCCURRENCE_REQUEST_PREFIX);
-		const completion = turn.submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)
-			? this.workspaceCompletionPrincipals.get(turn.submissionRequestId)
-			: undefined;
-		const sender =
-			completion !== undefined
-				? completion.senderId
-				: scheduled ||
-					  turn.senderExternalId === undefined ||
-					  turn.senderExternalId.trim().length === 0
-					? null
-					: turn.senderExternalId;
-		const workspaceCompletionAdmin = completion?.forceAdmin;
-		let entries = this.turnSenders.get(durableConversationId);
-		if (entries === undefined) {
-			entries = new Map();
-			this.turnSenders.set(durableConversationId, entries);
-		}
-		// A steer joins the run that is already working. When the steer comes from another speaker
-		// (or from no human at all), the merged run is mixed-speaker: every entry fails closed so
-		// neither speaker's admin status can authorize the other's tool call.
-		const mixedSteer =
-			turn.whenBusy === "steer" &&
-			[...entries.values()].some((bound) => bound.sender === null || bound.sender !== sender);
-		if (mixedSteer) {
-			const headRequestId = entries.keys().next().value;
-			for (const [submissionRequestId, binding] of entries) {
-				// Follow-ups already queued for later have their own scheduled or completion context.
-				if (
-					(binding.scheduled ||
-						submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)) &&
-					submissionRequestId !== headRequestId
-				) {
-					continue;
-				}
-				entries.set(submissionRequestId, {
-					sender: null,
-					scheduled: false,
-					workspaceCompletionAdmin: false,
-				});
-			}
-			entries.set(turn.submissionRequestId, {
-				sender: null,
-				scheduled: false,
-				workspaceCompletionAdmin: false,
-			});
-			return;
-		}
-		entries.set(turn.submissionRequestId, {
-			sender,
-			scheduled,
-			...(workspaceCompletionAdmin === undefined ? {} : { workspaceCompletionAdmin }),
-		});
+		this.turnAuth.noteTurnSender(turn);
 	}
 
-	/** Sender bound to the oldest active turn; `undefined` means no turn is currently bound. */
 	private boundTurnSender(durableConversationId: string): string | null | undefined {
-		const entries = this.turnSenders.get(durableConversationId);
-		if (entries === undefined) return undefined;
-		// Map iteration follows insertion order, so the first value is the active head.
-		for (const { sender } of entries.values()) return sender;
-		return undefined;
+		return this.turnAuth.boundTurnSender(durableConversationId);
 	}
 
-	private async boundScheduledTurn(conversationId: string): Promise<ScheduledTurn | undefined> {
-		const entries = this.turnSenders.get(conversationId);
-		const head = entries?.entries().next().value;
-		if (head === undefined || !head[1].scheduled) return undefined;
-		const sessionId = this.sessionIdForDurableConversation(conversationId);
-		if (sessionId === undefined) return undefined;
-		const turn = await this.schedules.scheduledTurn(sessionId, head[0]);
-		return entries?.get(head[0]) === head[1] ? turn : undefined;
-	}
-
-	/**
-	 * Prompt-hook text injected before a turn. A conversation that opted out of shared memory
-	 * (`sharedMemoryEnabled === false`) must not receive cross-chat agent directives either; an
-	 * unreadable policy fails closed and withholds them.
-	 */
-	private async renderInjectedPromptHooks(sessionId: string): Promise<string | undefined> {
-		try {
-			const policy = await this.conversationPolicy.effectivePolicy(sessionId);
-			if (policy.sharedMemoryEnabled === false) {
-				return await this.promptHooks.renderContextExcludingShared(sessionId);
-			}
-		} catch (error) {
-			this.runtimeLog.warn("prompt hook shared-memory check failed; withholding shared hooks", {
-				error: error instanceof Error ? error.message : String(error),
-				sessionId,
-			});
-			return await this.promptHooks.renderContextExcludingShared(sessionId);
-		}
-		return await this.promptHooks.renderContext(sessionId);
-	}
-
-	private async scheduleAdminPrincipal(
-		conversationId: string,
-		turn?: ScheduledTurn,
-	): Promise<SchedulePrincipal | undefined> {
-		const head = this.turnSenders.get(conversationId)?.entries().next().value;
-		if (head === undefined) return undefined;
-		const [requestId, bound] = head;
-		const scheduled =
-			turn ?? (bound.scheduled ? await this.boundScheduledTurn(conversationId) : undefined);
-		if (scheduled !== undefined) {
-			if (
-				!bound.scheduled ||
-				requestId !== `${SCHEDULE_OCCURRENCE_REQUEST_PREFIX}${scheduled.occurrenceId}`
-			)
-				return undefined;
-			// A scheduled turn runs under the creator snapshot persisted with the schedule. Never
-			// re-read live admin settings here: removing an id from the admin list later must not
-			// silently erase privileges an administrator already delegated to a schedule.
-			return scheduled.principal;
-		}
-		const sender = bound.sender;
-		if (sender === undefined || sender === null) return undefined;
-		const caller = await resolveImCallerContext({
-			conversationId,
-			database: this.domainDatabase,
-			overrides: { turnBoundSender: sender },
-			settings: this.pluginSettings,
-		});
-		if (
-			this.turnSenders.get(conversationId)?.values().next().value === bound &&
-			(caller.chatKind === "private" || caller.chatKind === "group") &&
-			caller.isAdmin === true
-		)
-			return { admin: true, id: sender, kind: "im" };
-		return undefined;
-	}
-
-	private async boundScheduledAdminPrincipal(
-		conversationId: string,
-	): Promise<SchedulePrincipal | undefined> {
-		const turn = await this.boundScheduledTurn(conversationId);
-		return turn === undefined ? undefined : await this.scheduleAdminPrincipal(conversationId, turn);
-	}
-
-	/**
-	 * Admin principal for a parent-chat turn that reports a finished workspace. Only a coding
-	 * completion that the lifecycle verified as administrator-owned binds admin; sandbox
-	 * completions bind their owner without admin force.
-	 */
-	private workspaceCompletionAdminPrincipal(conversationId: string): SchedulePrincipal | undefined {
-		const head = this.turnSenders.get(conversationId)?.entries().next().value;
-		if (head === undefined) return undefined;
-		const [requestId, bound] = head;
-		if (
-			bound.workspaceCompletionAdmin !== true ||
-			bound.sender === null ||
-			!requestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)
-		) {
-			return undefined;
-		}
-		return { admin: true, id: bound.sender, kind: "im" };
-	}
-
-	/**
-	 * Resolve the caller for every runtime admin gate. Scheduled turns inherit only the creator
-	 * snapshot persisted on their schedule; an absent snapshot keeps the old downgraded behavior.
-	 */
-	private async resolveToolCallerContext(
-		durableConversationId: string,
-	): Promise<Awaited<ReturnType<typeof resolveImCallerContext>>> {
-		const adminPrincipal =
-			this.workspaceCompletionAdminPrincipal(durableConversationId) ??
-			(await this.scheduleAdminPrincipal(durableConversationId));
-		return await resolveImCallerContext({
-			conversationId: durableConversationId,
-			database: this.domainDatabase,
-			overrides:
-				adminPrincipal === undefined
-					? { turnBoundSender: this.boundTurnSender(durableConversationId) }
-					: { isAdmin: true, turnBoundSender: adminPrincipal.id },
-			settings: this.pluginSettings,
-		});
-	}
-
-	/**
-	 * Release exactly one settled submission's binding. When that was the conversation's last
-	 * active turn, its per-turn reply state (shown narrations, tool sends) must not suppress the
-	 * next turn either: a turn that ended with empty final text, was interrupted, or was never
-	 * answered produces no `handleAnswer` that would otherwise clear it.
-	 */
 	private settleTurnSender(
 		durableConversationId: string,
 		submissionRequestId: string,
 		preserveReplyState = false,
 	): void {
-		this.workspaceCompletionPrincipals.delete(submissionRequestId);
-		const entries = this.turnSenders.get(durableConversationId);
-		if (entries === undefined) return;
-		entries.delete(submissionRequestId);
-		if (entries.size > 0) return;
-		this.turnSenders.delete(durableConversationId);
-		if (!preserveReplyState) this.replyDispatcher.beginTurn(durableConversationId);
+		this.turnAuth.settleTurnSender(durableConversationId, submissionRequestId, preserveReplyState);
 	}
 
 	/**
@@ -4134,20 +3563,7 @@ export class TsukaimaLifecycle {
 	}
 
 	async writeAudit(entry: AuditEntry): Promise<void> {
-		const database = this.domainDatabase;
-		if (database === undefined) return;
-		await database.insert(auditLog).values({
-			action: entry.action,
-			actorId: entry.actorId ?? "webui-admin",
-			actorKind: entry.actorKind ?? "user",
-			id: randomUUID(),
-			occurredAt: new Date().toISOString(),
-			...(entry.payload === undefined ? {} : { payloadJson: JSON.stringify(entry.payload) }),
-			...(entry.reason === undefined ? {} : { reason: entry.reason }),
-			result: entry.result,
-			...(entry.targetId === undefined ? {} : { targetId: entry.targetId }),
-			targetKind: entry.targetKind,
-		});
+		await writeDomainAudit(this.domainDatabase, entry);
 	}
 
 	/** Registers a synchronous shutdown callback. Used by services that hold the domain DB. */
@@ -4174,7 +3590,7 @@ export class TsukaimaLifecycle {
 			}
 		}
 		this.stopListeners.clear();
-		this.workspaceCompletionPrincipals.clear();
+		this.turnAuth.clearCompletionPrincipals();
 		this.pluginTasks.stop();
 		this.schedules.stop();
 		this.replyDispatcher.stopPendingReconciliation();
