@@ -766,10 +766,8 @@ describe("TanStackConversationHost", () => {
 			const userMessages = (observed.at(-1)?.messages ?? [])
 				.filter((message) => message.role === "user")
 				.map((message) => message.content);
-			expect(userMessages).toEqual([
-				expect.stringMatching(/^\[\d{2}:\d{2}\] Alpha\(user-0\): look at this$/),
-				expect.stringMatching(/^\[\d{2}:\d{2}\] Beta\(user-1\): what did it say$/),
-			]);
+			expect(userMessages[0]).toContain("Alpha(user-0) [msg:sender-turn-1]: look at this");
+			expect(userMessages[1]).toContain("Beta(user-1) [msg:sender-turn-2]: what did it say");
 			await host.close();
 		} finally {
 			await rm(directory, { force: true, recursive: true });

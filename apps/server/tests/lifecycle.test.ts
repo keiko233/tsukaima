@@ -349,7 +349,7 @@ describe("server lifecycle with fake model", () => {
 				{
 					text: expect.stringMatching(
 						new RegExp(
-							`^\\[\\d{2}:\\d{2}\\] Tester: look at this \\[sticker mediaId=${stored.id}\\]$`,
+							`^\\[\\d{2}:\\d{2}\\] Tester \\[msg:sticker-msg-1\\]: look at this \\[sticker mediaId=${stored.id}\\]$`,
 						),
 					),
 					type: "text",
