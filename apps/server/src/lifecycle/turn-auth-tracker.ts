@@ -1,0 +1,353 @@
+import type { AdmittedTurn, TanStackConversationHost } from "@tsukaima/core";
+import { chatObjects, conversations, type TsukaimaDatabase } from "@tsukaima/db";
+import { eq } from "drizzle-orm";
+import type { Logger } from "../logging.ts";
+import type { ConversationPolicyService } from "../services/conversation-policy.ts";
+import { resolveImCallerContext } from "../services/im-caller-context.ts";
+import type { PluginHost } from "../services/plugin-host.ts";
+import type { PluginSettingsStore } from "../services/plugin-settings.ts";
+import type { PromptHookService } from "../services/prompt-hooks.ts";
+import type { PromptService } from "../services/prompts.ts";
+import type { ReplyDispatcher } from "../services/reply-dispatcher.ts";
+import {
+	SCHEDULE_OCCURRENCE_REQUEST_PREFIX,
+	type SchedulePrincipal,
+	type ScheduleService,
+	type ScheduledTurn,
+} from "../services/schedule-service.ts";
+import { computeOmittedSessionTools } from "../services/session-tool-policy.ts";
+import {
+	WORKSPACE_COMPLETION_REQUEST_PREFIX,
+	type TurnSenderBinding,
+	type WorkspaceCompletionPrincipal,
+} from "./types.ts";
+
+export interface TurnAuthTrackerDeps {
+	readonly conversationHost: () => TanStackConversationHost | undefined;
+	readonly conversationPolicy: () => ConversationPolicyService;
+	readonly domainDatabase: () => TsukaimaDatabase | undefined;
+	readonly pluginHost: () => PluginHost;
+	readonly pluginSettings: () => PluginSettingsStore;
+	readonly promptHooks: () => PromptHookService;
+	readonly prompts: () => PromptService;
+	readonly replyDispatcher: () => ReplyDispatcher;
+	readonly runtimeLog: Logger;
+	readonly schedules: () => ScheduleService;
+	readonly sessionIdForDurableConversation: (durableConversationId: string) => string | undefined;
+}
+
+/**
+ * Tracks per-turn bound senders, scheduled principals, workspace completion principals, and
+ * fail-closed model tool access filters across durable conversations.
+ */
+export class TurnAuthTracker {
+	readonly turnSenders = new Map<string, Map<string, TurnSenderBinding>>();
+	readonly workspaceCompletionPrincipals = new Map<string, WorkspaceCompletionPrincipal>();
+	private readonly sessionKindByDurableId = new Map<string, string>();
+	private readonly deps: TurnAuthTrackerDeps;
+
+	constructor(deps: TurnAuthTrackerDeps) {
+		this.deps = deps;
+	}
+
+	registerCompletionPrincipal(
+		completionRequestId: string,
+		principal: WorkspaceCompletionPrincipal,
+	): void {
+		this.workspaceCompletionPrincipals.set(completionRequestId, principal);
+	}
+
+	deleteCompletionPrincipal(completionRequestId: string): void {
+		this.workspaceCompletionPrincipals.delete(completionRequestId);
+	}
+
+	clearCompletionPrincipals(): void {
+		this.workspaceCompletionPrincipals.clear();
+	}
+
+	hasConversationBinding(durableConversationId: string): boolean {
+		return this.turnSenders.has(durableConversationId);
+	}
+
+	/**
+	 * Bind the triggering inbound sender to a newly admitted turn. Bindings are keyed by the
+	 * submission request id, so settlement removes exactly one turn and never shifts another
+	 * turn's sender.
+	 */
+	noteTurnSender(
+		turn: Pick<
+			AdmittedTurn,
+			"conversationId" | "senderExternalId" | "submissionRequestId" | "whenBusy"
+		>,
+	): void {
+		const durableConversationId = turn.conversationId;
+		const scheduled = turn.submissionRequestId.startsWith(SCHEDULE_OCCURRENCE_REQUEST_PREFIX);
+		const completion = turn.submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)
+			? this.workspaceCompletionPrincipals.get(turn.submissionRequestId)
+			: undefined;
+		const sender =
+			completion !== undefined
+				? completion.senderId
+				: scheduled ||
+					  turn.senderExternalId === undefined ||
+					  turn.senderExternalId.trim().length === 0
+					? null
+					: turn.senderExternalId;
+		const workspaceCompletionAdmin = completion?.forceAdmin;
+		let entries = this.turnSenders.get(durableConversationId);
+		if (entries === undefined) {
+			entries = new Map();
+			this.turnSenders.set(durableConversationId, entries);
+		}
+		// A steer joins the run that is already working. When the steer comes from another speaker
+		// (or from no human at all), the merged run is mixed-speaker: every entry fails closed so
+		// neither speaker's admin status can authorize the other's tool call.
+		const mixedSteer =
+			turn.whenBusy === "steer" &&
+			[...entries.values()].some((bound) => bound.sender === null || bound.sender !== sender);
+		if (mixedSteer) {
+			const headRequestId = entries.keys().next().value;
+			for (const [submissionRequestId, binding] of entries) {
+				if (
+					(binding.scheduled ||
+						submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)) &&
+					submissionRequestId !== headRequestId
+				) {
+					continue;
+				}
+				entries.set(submissionRequestId, {
+					sender: null,
+					scheduled: false,
+					workspaceCompletionAdmin: false,
+				});
+			}
+			entries.set(turn.submissionRequestId, {
+				sender: null,
+				scheduled: false,
+				workspaceCompletionAdmin: false,
+			});
+			return;
+		}
+		entries.set(turn.submissionRequestId, {
+			sender,
+			scheduled,
+			...(workspaceCompletionAdmin === undefined ? {} : { workspaceCompletionAdmin }),
+		});
+	}
+
+	/** Sender bound to the oldest active turn; `undefined` means no turn is currently bound. */
+	boundTurnSender(durableConversationId: string): string | null | undefined {
+		const entries = this.turnSenders.get(durableConversationId);
+		if (entries === undefined) return undefined;
+		for (const { sender } of entries.values()) return sender;
+		return undefined;
+	}
+
+	async boundScheduledTurn(conversationId: string): Promise<ScheduledTurn | undefined> {
+		const entries = this.turnSenders.get(conversationId);
+		const head = entries?.entries().next().value;
+		if (head === undefined || !head[1].scheduled) return undefined;
+		const sessionId = this.deps.sessionIdForDurableConversation(conversationId);
+		if (sessionId === undefined) return undefined;
+		const turn = await this.deps.schedules().scheduledTurn(sessionId, head[0]);
+		return entries?.get(head[0]) === head[1] ? turn : undefined;
+	}
+
+	async renderInjectedPromptHooks(sessionId: string): Promise<string | undefined> {
+		const promptHooks = this.deps.promptHooks();
+		try {
+			const policy = await this.deps.conversationPolicy().effectivePolicy(sessionId);
+			if (policy.sharedMemoryEnabled === false) {
+				return await promptHooks.renderContextExcludingShared(sessionId);
+			}
+		} catch (error) {
+			this.deps.runtimeLog.warn(
+				"prompt hook shared-memory check failed; withholding shared hooks",
+				{
+					error: error instanceof Error ? error.message : String(error),
+					sessionId,
+				},
+			);
+			return await promptHooks.renderContextExcludingShared(sessionId);
+		}
+		return await promptHooks.renderContext(sessionId);
+	}
+
+	async scheduleAdminPrincipal(
+		conversationId: string,
+		turn?: ScheduledTurn,
+	): Promise<SchedulePrincipal | undefined> {
+		const head = this.turnSenders.get(conversationId)?.entries().next().value;
+		if (head === undefined) return undefined;
+		const [requestId, bound] = head;
+		const scheduled =
+			turn ?? (bound.scheduled ? await this.boundScheduledTurn(conversationId) : undefined);
+		if (scheduled !== undefined) {
+			if (
+				!bound.scheduled ||
+				requestId !== `${SCHEDULE_OCCURRENCE_REQUEST_PREFIX}${scheduled.occurrenceId}`
+			) {
+				return undefined;
+			}
+			// A scheduled turn runs under the creator snapshot persisted with the schedule.
+			return scheduled.principal;
+		}
+		const sender = bound.sender;
+		if (sender === undefined || sender === null) return undefined;
+		const caller = await resolveImCallerContext({
+			conversationId,
+			database: this.deps.domainDatabase(),
+			overrides: { turnBoundSender: sender },
+			settings: this.deps.pluginSettings(),
+		});
+		if (
+			this.turnSenders.get(conversationId)?.values().next().value === bound &&
+			(caller.chatKind === "private" || caller.chatKind === "group") &&
+			caller.isAdmin === true
+		) {
+			return { admin: true, id: sender, kind: "im" };
+		}
+		return undefined;
+	}
+
+	async boundScheduledAdminPrincipal(
+		conversationId: string,
+	): Promise<SchedulePrincipal | undefined> {
+		const turn = await this.boundScheduledTurn(conversationId);
+		return turn === undefined ? undefined : await this.scheduleAdminPrincipal(conversationId, turn);
+	}
+
+	workspaceCompletionAdminPrincipal(conversationId: string): SchedulePrincipal | undefined {
+		const head = this.turnSenders.get(conversationId)?.entries().next().value;
+		if (head === undefined) return undefined;
+		const [requestId, bound] = head;
+		if (
+			bound.workspaceCompletionAdmin !== true ||
+			bound.sender === null ||
+			!requestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)
+		) {
+			return undefined;
+		}
+		return { admin: true, id: bound.sender, kind: "im" };
+	}
+
+	async resolveToolCallerContext(
+		durableConversationId: string,
+	): Promise<Awaited<ReturnType<typeof resolveImCallerContext>>> {
+		const adminPrincipal =
+			this.workspaceCompletionAdminPrincipal(durableConversationId) ??
+			(await this.scheduleAdminPrincipal(durableConversationId));
+		return await resolveImCallerContext({
+			conversationId: durableConversationId,
+			database: this.deps.domainDatabase(),
+			overrides:
+				adminPrincipal === undefined
+					? { turnBoundSender: this.boundTurnSender(durableConversationId) }
+					: { isAdmin: true, turnBoundSender: adminPrincipal.id },
+			settings: this.deps.pluginSettings(),
+		});
+	}
+
+	settleTurnSender(
+		durableConversationId: string,
+		submissionRequestId: string,
+		preserveReplyState = false,
+	): void {
+		this.workspaceCompletionPrincipals.delete(submissionRequestId);
+		const entries = this.turnSenders.get(durableConversationId);
+		if (entries === undefined) return;
+		entries.delete(submissionRequestId);
+		if (entries.size > 0) return;
+		this.turnSenders.delete(durableConversationId);
+		if (!preserveReplyState) this.deps.replyDispatcher().beginTurn(durableConversationId);
+	}
+
+	async readConversationKind(durableConversationId: string): Promise<string | undefined> {
+		const known = this.sessionKindByDurableId.get(durableConversationId);
+		if (known !== undefined) return known;
+		const database = this.deps.domainDatabase();
+		if (database === undefined) return undefined;
+		const [row] = await database
+			.select({ chatKind: chatObjects.kind, sessionKind: conversations.kind })
+			.from(conversations)
+			.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
+			.where(eq(conversations.durableConversationId, durableConversationId))
+			.limit(1);
+		const kind = row?.chatKind ?? row?.sessionKind;
+		if (kind !== undefined) this.sessionKindByDurableId.set(durableConversationId, kind);
+		return kind;
+	}
+
+	async applySessionToolPolicy(
+		durableConversationId: string,
+		policy: {
+			readonly capabilities: readonly string[];
+			readonly sandboxWorkspaceEnabled?: boolean;
+			readonly workspaceDelegationEnabled?: boolean;
+		},
+	): Promise<void> {
+		const database = this.deps.domainDatabase();
+		const host = this.deps.conversationHost();
+		if (database === undefined || host === undefined) return;
+		const proactiveTools = this.deps.pluginHost().modelToolNames("proactive-scheduler");
+		let kind: string | undefined;
+		let readFailed = false;
+		const queryKind = async (): Promise<string | undefined> => {
+			const [row] = await database
+				.select({ chatKind: chatObjects.kind, sessionKind: conversations.kind })
+				.from(conversations)
+				.leftJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
+				.where(eq(conversations.durableConversationId, durableConversationId))
+				.limit(1);
+			return row?.chatKind ?? row?.sessionKind;
+		};
+		try {
+			kind = await queryKind();
+		} catch {
+			try {
+				kind = await queryKind();
+			} catch (retryError) {
+				readFailed = true;
+				kind = this.sessionKindByDurableId.get(durableConversationId);
+				this.deps.runtimeLog.warn(
+					kind === undefined
+						? "conversation tool policy read failed; applying fail-closed chat tool filter"
+						: "conversation tool policy read failed; reusing cached conversation kind",
+					{
+						cachedKind: kind ?? null,
+						durableConversationId,
+						error: retryError instanceof Error ? retryError.message : String(retryError),
+					},
+				);
+			}
+		}
+		if (kind !== undefined && !readFailed) {
+			this.sessionKindByDurableId.set(durableConversationId, kind);
+		}
+		let agentAccess = false;
+		try {
+			agentAccess = this.deps.prompts().agentAccess();
+		} catch {
+			agentAccess = false;
+		}
+		const removed = computeOmittedSessionTools({
+			agentAccess,
+			capabilities: policy.capabilities,
+			chatSurfaceOmitted: host.modelToolNamesNotForSurface("chat"),
+			codingSurfaceOmitted: host.modelToolNamesNotForSurface("coding"),
+			kind,
+			proactiveTools,
+			readFailed,
+			sandboxWorkspaceEnabled: policy.sandboxWorkspaceEnabled === true,
+			workspaceDelegationEnabled: policy.workspaceDelegationEnabled === true,
+		});
+		try {
+			await host.updateToolAccess(durableConversationId, { remove: [...removed] });
+		} catch (error) {
+			this.deps.runtimeLog.warn("conversation tool policy sync failed", {
+				durableConversationId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+}

@@ -15,6 +15,10 @@ boundary, required behavior, contract changes, migration concerns, and acceptanc
 The [Workspace agent execution spec](workspace-agent-execution.md) defines the native Pi
 workspace roll-out and its independently reviewable implementation batches.
 
+The [Module decomposition and file budget spec](module-decomposition-and-file-budget.md) defines
+archetype line budgets, monotonic CI ratchet enforcement, and the decomposition architecture for
+`apps/server/src/lifecycle.ts` and oversized workspace modules.
+
 The [Chat agent runtime refactor spec](chat-agent-runtime-refactor.md) follows the post-cutover
 DSH parity audit and defines six independently reviewable implementation batches restoring chat
 freedom, prompt-cache efficiency, IM tool ergonomics, semantic memory, and humanlike pacing.
