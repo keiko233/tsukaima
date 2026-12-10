@@ -158,7 +158,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"packages/coding/src/sandbox.ts": 1159,
 	"packages/coding/src/tanstack-workspace-runner.test.ts": 1031,
 	"packages/coding/src/tanstack-workspace-runner.ts": 1392,
-	"packages/contracts/src/api.ts": 2531,
 	"packages/contracts/src/policy.ts": 858,
 	"packages/core/src/harness/chat-host.ts": 3762,
 	"packages/core/src/harness/model-port-adapter.ts": 957,
