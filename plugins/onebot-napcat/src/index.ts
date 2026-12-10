@@ -425,7 +425,7 @@ const TOOL_PARAMETERS_BY_METHOD: Record<OneBotActionMethod, Record<string, unkno
 			},
 			parts: {
 				description:
-					"Ordered message parts, e.g. [{ type: 'text', text: 'Hello' }, { type: 'image', sourceUrl: 'https://...' }, { type: 'sticker', query: '开心' }, { type: 'image', messageId: '[msg:123]' }].",
+					"Ordered message parts. Text and each media part (image, video, audio, sticker, file) are delivered as separate messages in order, e.g. [{ type: 'text', text: 'Hello' }, { type: 'image', mediaId: '...' }, { type: 'video', sourceUrl: '/tmp/out.mp4' }, { type: 'sticker', query: '开心' }].",
 				items: MESSAGE_PART_SCHEMA,
 				type: "array",
 			},
@@ -650,6 +650,7 @@ function configWithHooks(context: PluginContext, config: OneBotConfig): OneBotCo
 							} catch (error) {
 								context.logger.warn("OneBot outbound local media ingest failed", {
 									durationMs: Date.now() - startedAtMs,
+									error: error instanceof Error ? error.message : String(error),
 									errorClass: error instanceof Error ? error.name : typeof error,
 									partType: part.type,
 								});

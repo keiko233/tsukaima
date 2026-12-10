@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { MessagePart } from "@tsukaima/contracts";
 import type { OutboundTarget } from "@tsukaima/sdk";
-import { OneBotChannel, outboundActionTimeoutMs, toSegments } from "./channel.ts";
+import {
+	OneBotChannel,
+	outboundActionTimeoutMs,
+	splitOutboundPartBatches,
+	toSegments,
+} from "./channel.ts";
 import type { OneBotConfig, OneBotTransport, OneBotTransportFactory } from "./types.ts";
 
 const config: OneBotConfig = {
@@ -130,7 +135,25 @@ describe("OneBot outbound serialization", () => {
 		);
 	});
 
-	test("prepends reply references and sends mixed media", async () => {
+	test("splits text and media into separate ordered messages and attaches reply only to the first quote-capable batch", async () => {
+		expect(
+			splitOutboundPartBatches([
+				{ text: "hello", type: "text" },
+				{ text: "world", type: "text" },
+				{ channelRef: "image-file", type: "image" },
+				{ channelRef: "video-file", type: "video" },
+				{ text: "after", type: "text" },
+			]),
+		).toEqual([
+			[
+				{ text: "hello", type: "text" },
+				{ text: "world", type: "text" },
+			],
+			[{ channelRef: "image-file", type: "image" }],
+			[{ channelRef: "video-file", type: "video" }],
+			[{ text: "after", type: "text" }],
+		]);
+
 		const { channel, transport } = await createChannel();
 		await channel.sendPrivate(
 			"10001",
@@ -140,14 +163,62 @@ describe("OneBot outbound serialization", () => {
 			],
 			{ replyToPlatformMessageId: "source-message" },
 		);
-		expect(transport.sent.at(-1)).toMatchObject({
+		expect(transport.sent).toHaveLength(2);
+		expect(transport.sent[0]).toMatchObject({
 			action: "send_private_msg",
 			params: {
 				message: [
 					{ data: { id: "source-message" }, type: "reply" },
 					{ data: { text: "quote me" }, type: "text" },
-					{ data: { file: "image-file" }, type: "image" },
 				],
+				user_id: "10001",
+			},
+		});
+		expect(transport.sent[1]).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [{ data: { file: "image-file" }, type: "image" }],
+				user_id: "10001",
+			},
+		});
+	});
+
+	test("sends video in its own message without mixing text or reply segments", async () => {
+		const { channel, transport } = await createChannel();
+		await channel.sendPrivate(
+			"10001",
+			[
+				{ text: "视频好了", type: "text" },
+				{ channelRef: "video-file.mp4", type: "video" },
+			],
+			{ replyToPlatformMessageId: "source-message" },
+		);
+		expect(transport.sent).toHaveLength(2);
+		expect(transport.sent[0]).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [
+					{ data: { id: "source-message" }, type: "reply" },
+					{ data: { text: "视频好了" }, type: "text" },
+				],
+				user_id: "10001",
+			},
+		});
+		expect(transport.sent[1]).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [{ data: { file: "video-file.mp4" }, type: "video" }],
+				user_id: "10001",
+			},
+		});
+
+		await channel.sendPrivate("10001", [{ channelRef: "solo.mp4", type: "video" }], {
+			replyToPlatformMessageId: "source-message-2",
+		});
+		expect(transport.sent.at(-1)).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [{ data: { file: "solo.mp4" }, type: "video" }],
 				user_id: "10001",
 			},
 		});
@@ -196,7 +267,8 @@ describe("OneBot outbound serialization", () => {
 			{ mediaId: "media-real", sha256: "hash", type: "sticker" },
 			{ mediaId: "media-missing", sha256: "other", type: "image" },
 		]);
-		expect(transport.sent.at(-1)).toMatchObject({
+		expect(transport.sent).toHaveLength(2);
+		expect(transport.sent[0]).toMatchObject({
 			action: "send_private_msg",
 			params: {
 				message: [
@@ -204,8 +276,14 @@ describe("OneBot outbound serialization", () => {
 						data: { file: "base64://cmVhbA==", sub_type: 1, summary: "[动画表情]" },
 						type: "image",
 					},
-					{ data: { text: "[image unavailable]" }, type: "text" },
 				],
+				user_id: "10001",
+			},
+		});
+		expect(transport.sent[1]).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [{ data: { text: "[image unavailable]" }, type: "text" }],
 				user_id: "10001",
 			},
 		});
@@ -230,14 +308,25 @@ describe("OneBot outbound serialization", () => {
 			{ sourceUrl: "file:///tmp/missing.png", type: "image" },
 			{ sourceUrl: "https://cdn.test/remote.png", type: "image" },
 		]);
-		expect(transport.sent.at(-1)).toMatchObject({
+		expect(transport.sent).toHaveLength(3);
+		expect(transport.sent[0]).toMatchObject({
 			action: "send_private_msg",
 			params: {
-				message: [
-					{ data: { file: "base64://c3ludGhldGlj" }, type: "image" },
-					{ data: { text: "[image unavailable]" }, type: "text" },
-					{ data: { file: "https://cdn.test/remote.png" }, type: "image" },
-				],
+				message: [{ data: { file: "base64://c3ludGhldGlj" }, type: "image" }],
+				user_id: "10001",
+			},
+		});
+		expect(transport.sent[1]).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [{ data: { text: "[image unavailable]" }, type: "text" }],
+				user_id: "10001",
+			},
+		});
+		expect(transport.sent[2]).toMatchObject({
+			action: "send_private_msg",
+			params: {
+				message: [{ data: { file: "https://cdn.test/remote.png" }, type: "image" }],
 				user_id: "10001",
 			},
 		});

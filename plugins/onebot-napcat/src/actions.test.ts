@@ -430,20 +430,34 @@ describe("OneBot action policy and audit", () => {
 				currentGroupContext,
 			);
 			expect(implicitSend.ok).toBe(true);
-			expect(harness.transports[0]?.sent.at(-1)).toEqual({
-				action: "send_group_msg",
-				params: {
-					group_id: "20001",
-					message: [
-						{ data: { text: "Implicit group send" }, type: "text" },
-						{ data: { file: "https://example.com/test.png" }, type: "image" },
-						{
-							data: { file: "https://example.com/report.pdf", name: "report.pdf" },
-							type: "file",
-						},
-					],
+			expect(harness.transports[0]?.sent.slice(-3)).toEqual([
+				{
+					action: "send_group_msg",
+					params: {
+						group_id: "20001",
+						message: [{ data: { text: "Implicit group send" }, type: "text" }],
+					},
 				},
-			});
+				{
+					action: "send_group_msg",
+					params: {
+						group_id: "20001",
+						message: [{ data: { file: "https://example.com/test.png" }, type: "image" }],
+					},
+				},
+				{
+					action: "send_group_msg",
+					params: {
+						group_id: "20001",
+						message: [
+							{
+								data: { file: "https://example.com/report.pdf", name: "report.pdf" },
+								type: "file",
+							},
+						],
+					},
+				},
+			]);
 
 			const localPathSend = await harness.context.tools.invoke(
 				"onebot-napcat.send",
@@ -506,10 +520,26 @@ describe("OneBot action policy and audit", () => {
 	test("ingests a local media path through the host media bridge before sending it", async () => {
 		const ingestedPaths: string[] = [];
 		const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
+		const videoBytes = Uint8Array.from([0x00, 0x00, 0x00, 0x18]);
 		const media = {
-			findById: async () => undefined,
+			findById: async (id: string) =>
+				id === "media-video-1"
+					? {
+							createdAt: "2026-12-09T00:00:00.000Z",
+							durationMs: 3000,
+							expiresAt: null,
+							height: 640,
+							id: "media-video-1",
+							kind: "video",
+							mimeType: "video/mp4",
+							sha256: "sha-video-1",
+							sizeBytes: videoBytes.byteLength,
+							source: "generated",
+							width: 360,
+						}
+					: undefined,
 			findBySha: async () => undefined,
-			readBytes: async () => bytes,
+			readBytes: async (id: string) => (id === "media-video-1" ? videoBytes : bytes),
 			storeFromLocalFile: async (filePath: string) => {
 				ingestedPaths.push(filePath);
 				return {
@@ -528,16 +558,17 @@ describe("OneBot action policy and audit", () => {
 			},
 		} as unknown as PluginMediaApi;
 		const harness = await createHarness(base, { media });
+		const groupContext = {
+			channelId: "onebot",
+			chatKind: "group",
+			conversationId: "conv-group-1",
+			platformConversationId: "20001",
+		};
 		try {
 			const send = await harness.context.tools.invoke(
 				"onebot-napcat.send",
-				{ parts: [{ sourceUrl: "file:///tmp/synthetic.png", type: "image" }] },
-				{
-					channelId: "onebot",
-					chatKind: "group",
-					conversationId: "conv-group-1",
-					platformConversationId: "20001",
-				},
+				{ parts: [{ path: "file:///tmp/synthetic.png", type: "image" }] },
+				groupContext,
 			);
 			expect(send.ok).toBe(true);
 			expect(ingestedPaths).toEqual(["/tmp/synthetic.png"]);
@@ -549,6 +580,58 @@ describe("OneBot action policy and audit", () => {
 						{
 							data: { file: `base64://${Buffer.from(bytes).toString("base64")}` },
 							type: "image",
+						},
+					],
+				},
+			});
+
+			const videoUriSend = await harness.context.tools.invoke(
+				"onebot-napcat.send",
+				{
+					parts: [
+						{ text: "视频来了", type: "text" },
+						{ sourceUrl: "tsukaima://media/media-video-1", type: "video" },
+					],
+				},
+				groupContext,
+			);
+			expect(videoUriSend.ok).toBe(true);
+			expect(harness.transports[0]?.sent.slice(-2)).toEqual([
+				{
+					action: "send_group_msg",
+					params: {
+						group_id: "20001",
+						message: [{ data: { text: "视频来了" }, type: "text" }],
+					},
+				},
+				{
+					action: "send_group_msg",
+					params: {
+						group_id: "20001",
+						message: [
+							{
+								data: { file: `base64://${Buffer.from(videoBytes).toString("base64")}` },
+								type: "video",
+							},
+						],
+					},
+				},
+			]);
+
+			const videoShorthandSend = await harness.context.tools.invoke(
+				"onebot-napcat.send",
+				{ video: "tsukaima://media/media-video-1" },
+				groupContext,
+			);
+			expect(videoShorthandSend.ok).toBe(true);
+			expect(harness.transports[0]?.sent.at(-1)).toEqual({
+				action: "send_group_msg",
+				params: {
+					group_id: "20001",
+					message: [
+						{
+							data: { file: `base64://${Buffer.from(videoBytes).toString("base64")}` },
+							type: "video",
 						},
 					],
 				},

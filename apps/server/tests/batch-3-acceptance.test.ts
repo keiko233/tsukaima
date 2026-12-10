@@ -328,11 +328,13 @@ describe("Batch 3 acceptance", () => {
 			durable,
 		);
 		expect(send.ok).toBe(true);
-		const sendAction = harness.onebot.actions.find(
+		const sendActions = harness.onebot.actions.filter(
 			(action) => action.action === "send_group_msg" && action.params.group_id === "20001",
 		);
-		expect(segmentsOf(sendAction).map((segment) => segment.type)).toEqual(["text", "image"]);
-		expect(segmentsOf(sendAction)[1]?.data.file).toBe("https://example.invalid/current.png");
+		expect(sendActions).toHaveLength(2);
+		expect(segmentsOf(sendActions[0]).map((segment) => segment.type)).toEqual(["text"]);
+		expect(segmentsOf(sendActions[1]).map((segment) => segment.type)).toEqual(["image"]);
+		expect(segmentsOf(sendActions[1])[0]?.data.file).toBe("https://example.invalid/current.png");
 
 		const history = await invokeTool(
 			harness.lifecycle,

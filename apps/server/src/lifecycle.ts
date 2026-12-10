@@ -1671,7 +1671,8 @@ export class TsukaimaLifecycle {
 			media: this.media,
 			mediaLocalFileAllowedRoots: [
 				join(config.dataDir, "mcp"),
-				join(config.dataDir, "tmp", "mcp-media"),
+				join(config.dataDir, "tmp"),
+				join(config.dataDir, "acp", "artifacts"),
 				tmpdir(),
 			],
 			mediaStagingDir: join(config.dataDir, "tmp", "mcp-media"),

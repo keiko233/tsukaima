@@ -435,8 +435,9 @@ describe("conversation-scoped immediate outbound", () => {
 			});
 
 			const sent = onebot.actions.filter((action) => action.action === "send_group_msg");
-			expect(sent).toHaveLength(1);
+			expect(sent).toHaveLength(2);
 			expect(sent[0]?.params?.group_id).toBe("group-1");
+			expect(sent[1]?.params?.group_id).toBe("group-1");
 			const rows = await outboundRows(lifecycle, session.sessionId);
 			expect(rows).toHaveLength(1);
 			const parts = JSON.parse(rows[0]?.partsJson ?? "[]");

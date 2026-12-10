@@ -164,6 +164,43 @@ const nativeStickerEnabled = (options?: OneBotSegmentOptions): boolean =>
 const hasRenderableMedia = (parts: readonly MessagePart[]): boolean =>
 	parts.some((part) => part.type !== "text" && part.type !== "channel-native");
 
+const isStandaloneMediaPart = (part: MessagePart): boolean =>
+	part.type !== "text" && part.type !== "channel-native";
+
+const supportsQuoteReply = (batch: readonly MessagePart[]): boolean =>
+	batch.length > 0 &&
+	!batch.some((part) => part.type === "video" || part.type === "audio" || part.type === "file");
+
+/**
+ * Split outbound parts into ordered OneBot message batches so text and every media part
+ * (`image`, `sticker`, `audio`, `video`, `file`) are sent as separate messages.
+ *
+ * NapCat/NTQQ cannot mix `video`, `record`, or `file` with text in a single message, and mixing
+ * text with `image` or `sticker` creates combined graphic-text bubbles / breaks native animated
+ * stickers. Consecutive text / `channel-native` parts stay grouped in one batch.
+ */
+export const splitOutboundPartBatches = (parts: readonly MessagePart[]): MessagePart[][] => {
+	if (parts.length === 0) return [[]];
+	const batches: MessagePart[][] = [];
+	let textBatch: MessagePart[] = [];
+	const flushText = () => {
+		if (textBatch.length > 0) {
+			batches.push(textBatch);
+			textBatch = [];
+		}
+	};
+	for (const part of parts) {
+		if (isStandaloneMediaPart(part)) {
+			flushText();
+			batches.push([part]);
+		} else {
+			textBatch.push(part);
+		}
+	}
+	flushText();
+	return batches.length === 0 ? [[]] : batches;
+};
+
 /**
  * Outbound sends carrying media get a longer default timeout because NapCat uploads the bytes
  * before answering. An explicit `actionTimeoutMs` always wins.
@@ -482,14 +519,7 @@ export class OneBotChannel {
 		parts: readonly MessagePart[],
 		options?: SendOptions,
 	): Promise<unknown> {
-		const segments = this.outboundSegments(parts, options);
-		const resolved = segments instanceof Promise ? await segments : segments;
-		this.logOutbound("send_group_msg", groupId, resolved);
-		return this.action(
-			"send_group_msg",
-			{ group_id: groupId, message: resolved },
-			outboundActionTimeoutMs(this.config, parts),
-		);
+		return this.sendBatches("send_group_msg", { group_id: groupId }, groupId, parts, options);
 	}
 
 	async sendPrivate(
@@ -497,14 +527,38 @@ export class OneBotChannel {
 		parts: readonly MessagePart[],
 		options?: SendOptions,
 	): Promise<unknown> {
-		const segments = this.outboundSegments(parts, options);
-		const resolved = segments instanceof Promise ? await segments : segments;
-		this.logOutbound("send_private_msg", userId, resolved);
-		return this.action(
-			"send_private_msg",
-			{ message: resolved, user_id: userId },
-			outboundActionTimeoutMs(this.config, parts),
-		);
+		return this.sendBatches("send_private_msg", { user_id: userId }, userId, parts, options);
+	}
+
+	private async sendBatches(
+		action: "send_group_msg" | "send_private_msg",
+		targetParams: Record<string, string>,
+		targetId: string,
+		parts: readonly MessagePart[],
+		options?: SendOptions,
+	): Promise<unknown> {
+		const batches = splitOutboundPartBatches(parts);
+		let firstResult: unknown;
+		let replyConsumed = false;
+		for (const batch of batches) {
+			const batchOptions =
+				!replyConsumed &&
+				options?.replyToPlatformMessageId !== undefined &&
+				supportsQuoteReply(batch)
+					? options
+					: undefined;
+			if (batchOptions !== undefined) replyConsumed = true;
+			const segments = this.outboundSegments(batch, batchOptions);
+			const resolved = segments instanceof Promise ? await segments : segments;
+			this.logOutbound(action, targetId, resolved);
+			const result = await this.action(
+				action,
+				{ ...targetParams, message: resolved },
+				outboundActionTimeoutMs(this.config, batch),
+			);
+			if (firstResult === undefined) firstResult = result;
+		}
+		return firstResult;
 	}
 
 	async sendForward(target: OutboundTarget, parts: readonly MessagePart[]): Promise<unknown> {
