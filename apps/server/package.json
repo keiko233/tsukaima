@@ -9,7 +9,7 @@
 		"build": "bun build src/main.ts --target bun --outdir ./dist"
 	},
 	"dependencies": {
-		"@better-auth/drizzle-adapter": "1.7.29",
+		"@better-auth/drizzle-adapter": "1.7.30",
 		"@orpc/server": "1.17.3",
 		"@tanstack/ai": "1.12.0",
 		"@tanstack/ai-compaction": "1.1.0",
@@ -32,7 +32,7 @@
 		"@tsukaima/migration": "workspace:*",
 		"@tsukaima/plugin-registry": "workspace:*",
 		"@tsukaima/sdk": "workspace:*",
-		"better-auth": "1.7.29",
+		"better-auth": "1.7.30",
 		"drizzle-orm": "0.45.4",
 		"elysia": "1.4.32",
 		"es-toolkit": "1.53.2",
