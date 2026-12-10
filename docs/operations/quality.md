@@ -3,13 +3,14 @@
 All code changes pass:
 
 1. `bun run check:version`
-2. `bun run lint`
-3. `bun run format:check`
-4. `bun run typecheck`
-5. `bun run test`
-6. `bun run check:secrets`
-7. `bun run test:e2e`
-8. Review against the [privacy and synthetic data rules](privacy.md)
+2. `bun run check:budget`
+3. `bun run lint`
+4. `bun run format:check`
+5. `bun run typecheck`
+6. `bun run test`
+7. `bun run check:secrets`
+8. `bun run test:e2e`
+9. Review against the [privacy and synthetic data rules](privacy.md)
 
 Git requirements:
 

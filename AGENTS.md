@@ -24,6 +24,7 @@ bun install --frozen-lockfile
 bun run typecheck
 bun run lint
 bun run format:check
+bun run check:budget
 bun test
 bun run check
 ```
@@ -53,7 +54,14 @@ Never edit an already-applied migration or its snapshot. Add a new migration ins
 ## Coding Conventions
 
 - Use tabs and match the formatting of the surrounding file.
-- Prefer small, focused services; keep lifecycle wiring in `apps/server/src/lifecycle.ts`.
+- Keep files within strict line budgets enforced by `bun run check:budget` (`tools/ops/file-budget.ts`):
+  - Composition roots (`apps/server/src/{main,app,lifecycle}.ts`): <= 400 lines. Keep `apps/server/src/lifecycle.ts` as a thin stage orchestrator and delegate domain wiring to focused coordinators under `apps/server/src/lifecycle/` or `apps/server/src/services/`.
+  - RPC route modules (`apps/server/src/rpc/**/*.ts`, `plugins/*/src/rpc.ts`): <= 400 lines.
+  - React / Plugin UI components (`.tsx`): <= 450 lines, one primary panel or dialog per file.
+  - Contracts and Drizzle schema slices (`packages/contracts/src/**/*.ts`, `packages/db/src/**/*.ts`): <= 550 lines per domain slice, re-exported through package entry barrels.
+  - Domain services, runners, and SDK modules (`.ts`): <= 700 lines (target <= 500 lines), one primary responsibility per file, avoiding catch-all `utils.ts` or `helpers.ts` files.
+  - Test suites (`*.test.ts`, `*.spec.ts`): <= 900 lines, sliced by behavior.
+- Never pass the root `TsukaimaLifecycle` instance into new services or helpers; accept narrow structural port interfaces instead.
 - Use `apply_patch` for edits.
 - Add comments only where the reasoning or invariant is non-obvious.
 - Do not add copyright or license headers.
