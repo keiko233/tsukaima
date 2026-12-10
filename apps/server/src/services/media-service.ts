@@ -130,6 +130,66 @@ export function sniffImageMime(bytes: Uint8Array): string | undefined {
 }
 
 /**
+ * Sniff common video container headers so channel uploads labeled `application/octet-stream`
+ * (such as QQ/NapCat video downloads) are stored and staged with an accurate video MIME type.
+ */
+export function sniffVideoMime(bytes: Uint8Array): string | undefined {
+	if (
+		bytes.byteLength >= 12 &&
+		bytes[4] === 0x66 &&
+		bytes[5] === 0x74 &&
+		bytes[6] === 0x79 &&
+		bytes[7] === 0x70
+	) {
+		if (bytes[8] === 0x71 && bytes[9] === 0x74 && bytes[10] === 0x20 && bytes[11] === 0x20) {
+			return "video/quicktime";
+		}
+		return "video/mp4";
+	}
+	if (
+		bytes.byteLength >= 4 &&
+		bytes[0] === 0x1a &&
+		bytes[1] === 0x45 &&
+		bytes[2] === 0xdf &&
+		bytes[3] === 0xa3
+	) {
+		const header = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 64))).toString(
+			"latin1",
+		);
+		return header.includes("webm") ? "video/webm" : "video/x-matroska";
+	}
+	if (
+		bytes.byteLength >= 12 &&
+		bytes[0] === 0x52 &&
+		bytes[1] === 0x49 &&
+		bytes[2] === 0x46 &&
+		bytes[3] === 0x46 &&
+		bytes[8] === 0x41 &&
+		bytes[9] === 0x56 &&
+		bytes[10] === 0x49 &&
+		bytes[11] === 0x20
+	) {
+		return "video/x-msvideo";
+	}
+	if (
+		bytes.byteLength >= 4 &&
+		bytes[0] === 0x46 &&
+		bytes[1] === 0x4c &&
+		bytes[2] === 0x56 &&
+		bytes[3] === 0x01
+	) {
+		return "video/x-flv";
+	}
+	return undefined;
+}
+
+export function sniffMimeForKind(kind: MediaKind, bytes: Uint8Array): string | undefined {
+	if (kind === "image" || kind === "sticker") return sniffImageMime(bytes);
+	if (kind === "video") return sniffVideoMime(bytes);
+	return undefined;
+}
+
+/**
  * Content-addressed media store. Bytes live once at `<dataDir>/blobs/<sha256>` and the domain
  * `media` row carries the canonical metadata. Re-ingesting identical bytes returns the
  * existing row without writing the blob again.
@@ -227,8 +287,7 @@ export class MediaService {
 		bytes: Uint8Array,
 		input: Omit<MediaStoreInput, "bytes">,
 	): Promise<StoredMedia> {
-		const sniffed =
-			input.kind === "image" || input.kind === "sticker" ? sniffImageMime(bytes) : undefined;
+		const sniffed = sniffMimeForKind(input.kind, bytes);
 		return this.store({
 			...input,
 			bytes,
@@ -262,8 +321,7 @@ export class MediaService {
 			...(this.#transport === undefined ? {} : { transport: this.#transport }),
 		});
 		const bytes = fetched.bytes;
-		const sniffed =
-			input.kind === "image" || input.kind === "sticker" ? sniffImageMime(bytes) : undefined;
+		const sniffed = sniffMimeForKind(input.kind, bytes);
 		// Trust content sniffing over a declared type; fall back to the validated response type.
 		const mimeType = sniffed ?? fetched.mimeType;
 		return this.store({

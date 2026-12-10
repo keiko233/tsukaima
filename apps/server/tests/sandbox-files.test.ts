@@ -95,7 +95,7 @@ async function insertAttachment(
 		readonly mediaId: string;
 		readonly occurredAt?: string;
 		readonly senderExternalId?: string;
-		readonly type?: "file" | "image";
+		readonly type?: "file" | "image" | "video" | "audio";
 	},
 ): Promise<void> {
 	const occurredAt = input.occurredAt ?? new Date().toISOString();
@@ -344,6 +344,43 @@ describe("sandbox-files", () => {
 				sourceSessionId: parent.sessionId,
 			});
 			expect(staged.map((entry) => entry.name)).toEqual(["owner.txt"]);
+		} finally {
+			database.$client.close();
+		}
+	});
+
+	test("stages explicit video mediaIds and sniffs octet-stream MP4 headers to .mp4", async () => {
+		const { database, logger, media, sandboxPath } = await createFixture();
+		try {
+			const parent = await createSession(database, "private");
+			const mp4Header = new Uint8Array([
+				0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02,
+				0x00,
+			]);
+			const storedVideo = await media.store({
+				bytes: mp4Header,
+				kind: "video",
+				mimeType: "application/octet-stream",
+				source: "channel",
+			});
+			await insertAttachment(database, parent, {
+				direction: "inbound",
+				mediaId: storedVideo.id,
+				senderExternalId: "synthetic-owner",
+				type: "video",
+			});
+
+			const staged = await stageSandboxInputs({
+				database,
+				logger,
+				media,
+				mediaIds: [storedVideo.id],
+				sandboxPath,
+				sourceSessionId: parent.sessionId,
+			});
+			expect(staged).toHaveLength(1);
+			expect(staged[0]?.name).toBe(`${storedVideo.id}.mp4`);
+			expect(staged[0]?.mimeType).toBe("video/mp4");
 		} finally {
 			database.$client.close();
 		}

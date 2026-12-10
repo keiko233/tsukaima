@@ -101,6 +101,7 @@ describe("buildBubblewrapArgv", () => {
 		const worktreeIndex = argv.indexOf(worktreePath);
 		expect(worktreeIndex).toBeGreaterThan(-1);
 		expect(argv[worktreeIndex - 1]).toBe("--bind");
+		expect(argv.join(" ")).toContain("--ro-bind-try /etc/alternatives /etc/alternatives");
 	});
 });
 
@@ -118,6 +119,7 @@ describe("scratch bubblewrap sandbox", () => {
 		});
 		const text = argv.join(" ");
 		expect(argv[0]).toBe("--unshare-all");
+		expect(text).toContain("--ro-bind-try /etc/alternatives /etc/alternatives");
 		expect(text).not.toContain("--share-net");
 		expect(text).not.toContain("--ro-bind-try /etc/passwd");
 		expect(text).not.toContain("--ro-bind-try /etc/hosts");

@@ -194,4 +194,42 @@ describe("createPluginMediaBridge MCP staging and local ingestion", () => {
 			database.$client.close();
 		}
 	});
+
+	test("sniffs octet-stream video uploads and stages them with .mp4 extension", async () => {
+		const { database, directory, service } = await openFixture();
+		try {
+			const sampleMp4 = new Uint8Array([
+				0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00,
+				0x00,
+			]);
+			const stored = await service.storeFetchedBytes(sampleMp4, {
+				kind: "video",
+				mimeType: "application/octet-stream",
+				source: "channel",
+			});
+			expect(stored.mimeType).toBe("video/mp4");
+
+			const legacyOctet = await service.store({
+				bytes: new Uint8Array([
+					0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02,
+					0x00,
+				]),
+				kind: "video",
+				mimeType: "application/octet-stream",
+				source: "channel",
+			});
+			const bridge = createPluginMediaBridge(service, "mcp", ["media.read"], {
+				stagingDir: join(directory, "staging"),
+			});
+			const staged = await bridge.stageToTempFile!(legacyOctet.id, { filenameHint: "url" });
+			try {
+				expect(staged.mimeType).toBe("video/mp4");
+				expect(basename(staged.filePath)).toMatch(/^url-[0-9a-f]{32}\.mp4$/u);
+			} finally {
+				await staged.cleanup();
+			}
+		} finally {
+			database.$client.close();
+		}
+	});
 });

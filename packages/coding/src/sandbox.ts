@@ -188,33 +188,30 @@ const SYSTEM_READONLY_ROOTS: readonly string[] = Object.freeze([
 ]);
 
 /**
+ * Scratch workspaces cannot read host identity, DNS, or password files. Only the shared
+ * certificate/font/locale catalogs needed to start ordinary tools are exposed.
+ */
+const SCRATCH_SYSTEM_READONLY_FILES: readonly string[] = Object.freeze([
+	"/etc/alternatives",
+	"/etc/ca-certificates",
+	"/etc/fonts",
+	"/etc/ld.so.cache",
+	"/etc/localtime",
+	"/etc/ssl",
+]);
+
+/**
  * Individual `/etc` entries a command needs to start. `/etc` is not mounted wholesale: it can
  * carry host credentials (`/etc/shadow`, SSH host keys, service tokens) that a governed command
  * has no reason to read.
  */
 const SYSTEM_READONLY_FILES: readonly string[] = Object.freeze([
-	"/etc/ca-certificates",
-	"/etc/fonts",
+	...SCRATCH_SYSTEM_READONLY_FILES,
 	"/etc/group",
 	"/etc/hosts",
-	"/etc/ld.so.cache",
-	"/etc/localtime",
 	"/etc/nsswitch.conf",
 	"/etc/passwd",
 	"/etc/resolv.conf",
-	"/etc/ssl",
-]);
-
-/**
- * Scratch workspaces cannot read host identity, DNS, or password files. Only the shared
- * certificate/font/locale catalogs needed to start ordinary tools are exposed.
- */
-const SCRATCH_SYSTEM_READONLY_FILES: readonly string[] = Object.freeze([
-	"/etc/ca-certificates",
-	"/etc/fonts",
-	"/etc/ld.so.cache",
-	"/etc/localtime",
-	"/etc/ssl",
 ]);
 
 /** Files a command may need read-only at the sandbox root, never host identity or DNS. */
