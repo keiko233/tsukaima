@@ -422,7 +422,7 @@ describe("fake NapCat integration", () => {
 			expect(userContent).toEqual([
 				{
 					text: expect.stringMatching(
-						/^\[\d{2}:\d{2}\] Test Nickname: look \[image mediaId=[^\]]+\]$/,
+						/^\[\d{2}:\d{2}\] Test Nickname \[msg:700003\]: look \[image mediaId=[^\]]+\]$/,
 					),
 					type: "text",
 				},
@@ -495,20 +495,21 @@ describe("fake NapCat integration", () => {
 			transports[0]?.emitOpen();
 			transports[0]?.emitMessage(groupEvent(710_001, 10_100, "Alpha Card", "opening line"));
 			await waitFor(async () => {
-				return seenUserText.find((text) => text.includes("Alpha Card(10100): "));
+				return seenUserText.find((text) => text.includes("Alpha Card(10100) [msg:710001]: "));
 			});
 			transports[0]?.emitMessage(groupEvent(710_002, 10_200, "Beta Card", "follow up"));
 			await waitFor(async () => {
-				return seenUserText.find((text) => text.includes("Beta Card(10200): "));
+				return seenUserText.find((text) => text.includes("Beta Card(10200) [msg:710002]: "));
 			});
 			expect(
 				seenUserText.some(
-					(text) => text.includes("Alpha Card(10100): ") && text.includes("opening line"),
+					(text) =>
+						text.includes("Alpha Card(10100) [msg:710001]: ") && text.includes("opening line"),
 				),
 			).toBe(true);
 			expect(
 				seenUserText.some(
-					(text) => text.includes("Beta Card(10200): ") && text.includes("follow up"),
+					(text) => text.includes("Beta Card(10200) [msg:710002]: ") && text.includes("follow up"),
 				),
 			).toBe(true);
 		} finally {
