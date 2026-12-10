@@ -13,6 +13,7 @@ import {
 } from "@tsukaima/sdk";
 import {
 	sniffImageMime,
+	sniffMimeForKind,
 	type MediaKind,
 	type MediaService,
 	type StoredMedia,
@@ -47,7 +48,9 @@ const MIME_TO_EXTENSION: Readonly<Record<string, string>> = {
 	"video/mp4": ".mp4",
 	"video/quicktime": ".mov",
 	"video/webm": ".webm",
+	"video/x-flv": ".flv",
 	"video/x-matroska": ".mkv",
+	"video/x-msvideo": ".avi",
 };
 
 const EXTENSION_TO_MIME: Readonly<
@@ -410,7 +413,11 @@ export function createPluginMediaBridge(
 			);
 			const expiresAtMs = nowMs + ttlMs;
 			const stem = sanitizeStem(stageOptions?.filenameHint);
-			const ext = extensionForMime(stored.mimeType);
+			const effectiveMimeType =
+				stored.mimeType === "application/octet-stream"
+					? (sniffMimeForKind(stored.kind, bytes) ?? stored.mimeType)
+					: stored.mimeType;
+			const ext = extensionForMime(effectiveMimeType);
 			const fileName = `${stem}-${randomBytes(16).toString("hex")}${ext}`;
 			const filePath = join(stagingDir, fileName);
 
@@ -434,7 +441,7 @@ export function createPluginMediaBridge(
 				expiresAtMs,
 				filePath,
 				mediaId: stored.id,
-				mimeType: stored.mimeType,
+				mimeType: effectiveMimeType,
 				sizeBytes: bytes.byteLength,
 			};
 		},

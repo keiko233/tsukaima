@@ -5,7 +5,7 @@ import { basename, extname, isAbsolute, join, relative } from "node:path";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { media, messages, type TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
-import type { MediaKind, MediaService } from "./media-service.ts";
+import { sniffMimeForKind, type MediaKind, type MediaService } from "./media-service.ts";
 
 export const SANDBOX_INPUT_MAX_FILES = 20;
 export const SANDBOX_INPUT_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -56,8 +56,12 @@ function uniqueName(name: string, used: Set<string>): string {
 const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
 	"application/json": ".json",
 	"application/pdf": ".pdf",
+	"audio/aac": ".aac",
+	"audio/flac": ".flac",
+	"audio/mp4": ".m4a",
 	"audio/mpeg": ".mp3",
 	"audio/ogg": ".ogg",
+	"audio/opus": ".opus",
 	"audio/wav": ".wav",
 	"image/gif": ".gif",
 	"image/jpeg": ".jpg",
@@ -67,6 +71,11 @@ const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
 	"text/csv": ".csv",
 	"text/plain": ".txt",
 	"video/mp4": ".mp4",
+	"video/quicktime": ".mov",
+	"video/webm": ".webm",
+	"video/x-flv": ".flv",
+	"video/x-matroska": ".mkv",
+	"video/x-msvideo": ".avi",
 };
 
 function extensionForMimeType(mimeType: string): string {
@@ -215,7 +224,10 @@ export async function stageSandboxInputs(input: {
 				typeof part === "object" &&
 				part !== null &&
 				"type" in part &&
-				(part.type === "file" || part.type === "image") &&
+				(part.type === "file" ||
+					part.type === "image" ||
+					part.type === "video" ||
+					part.type === "audio") &&
 				"mediaId" in part &&
 				typeof part.mediaId === "string"
 			) {
@@ -284,16 +296,20 @@ export async function stageSandboxInputs(input: {
 				if (stored === undefined) continue;
 				const bytes = await input.media.readBytes(stored.sha256);
 				if (total + bytes.byteLength > SANDBOX_INPUT_MAX_TOTAL_BYTES) break;
+				const effectiveMimeType =
+					stored.mimeType === "application/octet-stream"
+						? (sniffMimeForKind(stored.kind, bytes) ?? stored.mimeType)
+						: stored.mimeType;
 				const name = await writeExclusiveFile(
 					{ fd: directory.fd, path: inputsDir },
-					stagedFileName(owned.get(row.id) ?? row.id, stored.mimeType),
+					stagedFileName(owned.get(row.id) ?? row.id, effectiveMimeType),
 					used,
 					bytes,
 				);
 				total += bytes.byteLength;
 				staged.push({
 					mediaId: stored.id,
-					mimeType: stored.mimeType,
+					mimeType: effectiveMimeType,
 					name,
 					sizeBytes: bytes.byteLength,
 				});
