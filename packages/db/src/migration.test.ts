@@ -444,3 +444,51 @@ test("creates Scoped Memory VFS tables, FTS5 trigram indexes, triggers, and back
 		rawSetup.close();
 	}
 });
+
+test("creates auth_machine_tokens with cascade delete from auth_user and unique hash index", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const database = await openDomainDatabase(join(directory, "domain.sqlite"));
+	const raw = database.$client;
+	try {
+		migrateDomainDatabase(database);
+		raw
+			.query(
+				"INSERT INTO auth_user (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+			)
+			.run("admin-u1", "keiko", "admin@tsukaima.invalid", 1, 1700000000000, 1700000000000);
+		raw
+			.query(
+				"INSERT INTO auth_machine_tokens (id, user_id, name, token_prefix, token_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				"mtok_1",
+				"admin-u1",
+				"Desktop Node",
+				"tsk_m_12345678",
+				"sha256_deadbeef",
+				'["ingress:device-control"]',
+				1700000000000,
+			);
+		expect(() =>
+			raw
+				.query(
+					"INSERT INTO auth_machine_tokens (id, user_id, name, token_prefix, token_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				)
+				.run(
+					"mtok_2",
+					"admin-u1",
+					"Duplicate Hash",
+					"tsk_m_12345678",
+					"sha256_deadbeef",
+					"[]",
+					1700000000000,
+				),
+		).toThrow();
+		raw.query("DELETE FROM auth_user WHERE id = ?").run("admin-u1");
+		const remaining = raw.query("SELECT id FROM auth_machine_tokens").all();
+		expect(remaining).toHaveLength(0);
+	} finally {
+		raw.close();
+	}
+});
