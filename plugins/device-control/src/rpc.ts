@@ -58,4 +58,37 @@ export function registerDeviceControlRpc(
 		const disconnected = gateway.disconnectNode(nodeId);
 		return { disconnected, snapshot: gateway.snapshot() };
 	});
+
+	context.rpc.register("tokens.list", async () => {
+		if (context.ingress === undefined) return [];
+		return Array.from(await context.ingress.listTokens());
+	});
+
+	context.rpc.register("tokens.issue", async (input) => {
+		if (context.ingress === undefined) {
+			throw new Error("Host ingress token registry is unavailable");
+		}
+		const record = isPlainObject(input) ? input : {};
+		const name = typeof record.name === "string" ? record.name.trim() : "";
+		if (name.length === 0) throw new Error("Token name is required");
+		const expiresInDays =
+			typeof record.expiresInDays === "number" &&
+			Number.isInteger(record.expiresInDays) &&
+			record.expiresInDays >= 1
+				? record.expiresInDays
+				: undefined;
+		return await context.ingress.issueToken({
+			...(expiresInDays === undefined ? {} : { expiresInDays }),
+			name,
+		});
+	});
+
+	context.rpc.register("tokens.revoke", async (input) => {
+		if (context.ingress === undefined) return { revoked: false };
+		const record = isPlainObject(input) ? input : {};
+		const tokenId = typeof record.tokenId === "string" ? record.tokenId.trim() : "";
+		if (tokenId.length === 0) throw new Error("tokenId is required");
+		const revoked = await context.ingress.revokeToken(tokenId);
+		return { revoked };
+	});
 }

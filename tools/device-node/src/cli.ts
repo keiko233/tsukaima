@@ -6,6 +6,9 @@ import { LinuxDesktopDriver } from "./drivers/linux-desktop.ts";
 import { MockDeviceDriver } from "./drivers/mock-driver.ts";
 import type { DeviceDriver } from "./drivers/types.ts";
 
+export const DEFAULT_DEVICE_INGRESS_WS_PATH = "/ws/plugins/device-control/node";
+export const DEFAULT_TSUKAIMA_SERVER_URL = "http://127.0.0.1:7420";
+
 function readFlag(argv: readonly string[], flag: string): string | undefined {
 	const index = argv.indexOf(flag);
 	return index === -1 ? undefined : argv[index + 1];
@@ -15,14 +18,34 @@ function usage(): string {
 	return `Usage: bun tools/device-node/src/cli.ts [options]
 
 Options:
-  --gateway <ws://host:port/ws/device-node>  Reverse WebSocket gateway URL
-  --token <secret>                           Shared node access token (or TSUKAIMA_DEVICE_NODE_TOKEN)
-  --node-id <id>                             Stable node identifier (default: host-<hostname>)
+  --server <http(s)://host:port>             Main Tsukaima server URL (default: ${DEFAULT_TSUKAIMA_SERVER_URL})
+  --gateway <ws(s)://host:port/ws/plugins/device-control/node>
+                                             Explicit WebSocket ingress URL override
+  --token <tsk_m_...>                        Better Auth machine token or Bearer session token
+                                             (or TSUKAIMA_DEVICE_NODE_TOKEN)
+  --node-id <id>                             Stable node identifier (default: node-<hostname>)
   --node-name <label>                        Human-readable node display name
   --drivers <linux,android,mock>             Comma-separated drivers to enable (default: linux,android)
-  --vla-url <http://.../v1/chat/completions> Default local VLA endpoint for 15-30 Hz autopilot
-  --vla-model <model-id>                     Default local VLA model name (default: gamescaling-0.8b)
+  --vla-url <http://.../v1/chat/completions> Optional local VLA endpoint for 15-30 Hz autopilot
+  --vla-model <model-id>                     Optional local VLA model name (default: gamescaling-0.8b)
   -h, --help                                 Show this help message`;
+}
+
+export function resolveDeviceGatewayUrl(input: {
+	readonly gateway?: string | undefined;
+	readonly server?: string | undefined;
+}): string {
+	const explicitGateway = input.gateway?.trim();
+	if (explicitGateway !== undefined && explicitGateway.length > 0) {
+		return explicitGateway;
+	}
+	const baseServer = (input.server?.trim() || DEFAULT_TSUKAIMA_SERVER_URL).replace(/\/+$/u, "");
+	const wsOrigin = baseServer.startsWith("https://")
+		? `wss://${baseServer.slice("https://".length)}`
+		: baseServer.startsWith("http://")
+			? `ws://${baseServer.slice("http://".length)}`
+			: baseServer;
+	return `${wsOrigin}${DEFAULT_DEVICE_INGRESS_WS_PATH}`;
 }
 
 export function buildDriversFromSpec(spec: string): readonly DeviceDriver[] {
@@ -51,10 +74,10 @@ if (import.meta.main) {
 		console.log(usage());
 		process.exit(0);
 	}
-	const gatewayUrl =
-		readFlag(argv, "--gateway") ??
-		process.env.TSUKAIMA_DEVICE_GATEWAY_URL ??
-		"ws://127.0.0.1:7425/ws/device-node";
+	const gatewayUrl = resolveDeviceGatewayUrl({
+		gateway: readFlag(argv, "--gateway") ?? process.env.TSUKAIMA_DEVICE_GATEWAY_URL,
+		server: readFlag(argv, "--server") ?? process.env.TSUKAIMA_SERVER_URL,
+	});
 	const authToken = readFlag(argv, "--token") ?? process.env.TSUKAIMA_DEVICE_NODE_TOKEN;
 	const defaultHost = osHostname();
 	const nodeId = readFlag(argv, "--node-id") ?? `node-${defaultHost}`;

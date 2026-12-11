@@ -349,11 +349,11 @@ describe("built-in plugin panels", () => {
 	test("renders the device-control overview and settings panels in en and zh-cn", () => {
 		const devicePlugin: PluginSummary = {
 			...plugin,
-			config: { listenHost: "127.0.0.1", listenPort: 0 },
+			config: { enabled: true },
 			configSchema: deviceControlManifest.configSchema,
 			id: "device-control",
 			name: "device-control",
-			permissions: ["ui.panel", "tools", "media.read", "media.write", "audit.write"],
+			permissions: deviceControlManifest.permissions,
 			secretKeys: deviceControlManifest.secretKeys,
 		};
 		const en = renderPanel(deviceControlUi, deviceControlI18n.bind("en"), devicePlugin, "overview");
@@ -370,7 +370,8 @@ describe("built-in plugin panels", () => {
 			devicePlugin,
 			"settings",
 		);
-		expect(zhSettings).toContain("网关监听端口");
+		expect(zh).toContain("Better Auth 边缘节点令牌");
+		expect(zhSettings).toContain("群聊操控与自动驾驶仅限管理员");
 		expect(zhSettings).toContain("敏感应用拦截黑名单");
 	});
 });

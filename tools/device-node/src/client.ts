@@ -11,6 +11,8 @@ import { executeMicroMacro } from "./macro-runner.ts";
 import { EdgeWatcherEngine } from "./watcher-engine.ts";
 
 export interface DeviceNodeClientOptions {
+	/** Append ?access_token=... only when a proxy strips Authorization headers (default: false). */
+	readonly allowQueryTokenFallback?: boolean;
 	readonly authToken?: string;
 	readonly defaultVlaBackendUrl?: string;
 	readonly defaultVlaModel?: string;
@@ -89,15 +91,15 @@ export class DeviceNodeClient {
 		await new Promise<void>((resolve, reject) => {
 			let settled = false;
 			const url = new URL(this.options.gatewayUrl);
-			if (this.options.authToken !== undefined && this.options.authToken.length > 0) {
-				url.searchParams.set("access_token", this.options.authToken);
+			const hasToken = this.options.authToken !== undefined && this.options.authToken.length > 0;
+			if (hasToken && this.options.allowQueryTokenFallback === true) {
+				url.searchParams.set("access_token", this.options.authToken!);
 			}
-			const wsInit =
-				this.options.authToken !== undefined && this.options.authToken.length > 0
-					? ({
-							headers: { Authorization: `Bearer ${this.options.authToken}` },
-						} as unknown as string[])
-					: undefined;
+			const wsInit = hasToken
+				? ({
+						headers: { Authorization: `Bearer ${this.options.authToken!}` },
+					} as unknown as string[])
+				: undefined;
 			const ws = new WebSocket(url.toString(), wsInit);
 			this.socket = ws;
 
@@ -108,7 +110,7 @@ export class DeviceNodeClient {
 					nodeName: this.options.nodeName ?? this.options.nodeId,
 					targets,
 					type: "node.hello",
-					version: this.options.version ?? "0.47.7",
+					version: this.options.version ?? "0.49.0",
 				});
 			});
 

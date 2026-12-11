@@ -10,7 +10,10 @@
 		"media.write",
 		"conversation.read",
 		"storage.global",
-		"audit.write"
+		"audit.write",
+		"ingress.http",
+		"ingress.ws",
+		"ingress.tokens"
 	],
 	"tools": [],
 	"hooks": [],
@@ -23,31 +26,6 @@
 				"default": true,
 				"titleKey": "config_enabled",
 				"descriptionKey": "config_enabled_hint"
-			},
-			"listenHost": {
-				"type": "string",
-				"default": "127.0.0.1",
-				"titleKey": "config_listen_host",
-				"descriptionKey": "config_listen_host_hint"
-			},
-			"listenPort": {
-				"type": "integer",
-				"minimum": 0,
-				"maximum": 65535,
-				"default": 0,
-				"titleKey": "config_listen_port",
-				"descriptionKey": "config_listen_port_hint"
-			},
-			"wsPath": {
-				"type": "string",
-				"default": "/ws/device-node",
-				"titleKey": "config_ws_path",
-				"descriptionKey": "config_ws_path_hint"
-			},
-			"authToken": {
-				"type": "string",
-				"titleKey": "config_auth_token",
-				"descriptionKey": "config_auth_token_hint"
 			},
 			"adminOnlyAct": {
 				"type": "boolean",
@@ -85,8 +63,6 @@
 			}
 		}
 	},
-	"configEnv": {
-		"authToken": "TSUKAIMA_DEVICE_NODE_TOKEN"
-	},
-	"secretKeys": ["authToken"]
+	"configEnv": {},
+	"secretKeys": []
 }

@@ -3,7 +3,12 @@ export {
 	parseVlaActionResponse,
 	type EdgeAutopilotEngineOptions,
 } from "./autopilot-loop.ts";
-export { buildDriversFromSpec } from "./cli.ts";
+export {
+	buildDriversFromSpec,
+	DEFAULT_DEVICE_INGRESS_WS_PATH,
+	DEFAULT_TSUKAIMA_SERVER_URL,
+	resolveDeviceGatewayUrl,
+} from "./cli.ts";
 export { DeviceNodeClient, type DeviceNodeClientOptions } from "./client.ts";
 export { AndroidAdbDriver, type AndroidAdbDriverOptions } from "./drivers/android-adb.ts";
 export { parseAndroidUiautomatorXml } from "./drivers/android-xml.ts";

@@ -14,14 +14,20 @@ export {
 	DEVICE_ACT_TOOL,
 	DEVICE_AUTOPILOT_MODEL_NAME,
 	DEVICE_AUTOPILOT_TOOL,
+	DEVICE_CONTROL_INGRESS_SCOPE,
 	DEVICE_CONTROL_PLUGIN_ID,
 	DEVICE_CONTROL_RPC_PREFIX,
 	DEVICE_DISCONNECT_NODE_RPC,
 	DEVICE_EMERGENCY_STOP_RPC,
+	DEVICE_HEALTH_INGRESS_SUBPATH,
+	DEVICE_ISSUE_TOKEN_RPC,
 	DEVICE_LIST_MODEL_NAME,
+	DEVICE_LIST_TOKENS_RPC,
 	DEVICE_LIST_TOOL,
+	DEVICE_NODE_INGRESS_SUBPATH,
 	DEVICE_OBSERVE_MODEL_NAME,
 	DEVICE_OBSERVE_TOOL,
+	DEVICE_REVOKE_TOKEN_RPC,
 	DEVICE_SNAPSHOT_RPC,
 	DEVICE_TURN_CONTEXT_RPC,
 	DEVICE_WATCH_MODEL_NAME,
@@ -43,7 +49,6 @@ export {
 	evaluateTargetAppFence,
 	type PolicyFenceDecision,
 } from "./policy-fence.ts";
-export { extractDeviceAccessToken, isDeviceAccessAllowed } from "./ws-auth.ts";
 export { DeviceGatewayService } from "./ws-gateway.ts";
 export {
 	formatCompactUiTree,
@@ -78,8 +83,8 @@ function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayServic
 		: snap.nodes.length > 0
 			? `${snap.nodes.length} node(s), ${targetCount} target(s) online`
 			: snap.listening
-				? `Listening on ${snap.listenEndpoint ?? "gateway"}`
-				: "Ready (gateway listener idle)";
+				? `Mounted on ${snap.listenEndpoint ?? "host ingress"}`
+				: "Ready (host ingress unavailable)";
 	context.ui.setStatus({
 		code,
 		...(snap.listenEndpoint === null ? {} : { details: { endpoint: snap.listenEndpoint } }),
@@ -101,7 +106,7 @@ export const deviceControlPlugin: TsukaimaPlugin = {
 		const settings = context.settings;
 		const raw = settings === undefined ? {} : recordValue(await settings.get());
 		const config = parseDeviceControlConfig(raw);
-		const gateway = new DeviceGatewayService(context.logger, config, () =>
+		const gateway = new DeviceGatewayService(context.logger, config, context.ingress, () =>
 			updatePluginStatus(context, gateway),
 		);
 		registerDeviceObserveTools(context, gateway);

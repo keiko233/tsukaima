@@ -274,6 +274,9 @@ describe("plugin host", () => {
 					"device-control.turnContext",
 					"device-control.emergencyStop",
 					"device-control.disconnectNode",
+					"device-control.tokens.list",
+					"device-control.tokens.issue",
+					"device-control.tokens.revoke",
 				]),
 			);
 			const snapshot = await lifecycle.pluginHost.invokeRpc("device-control.snapshot", {});
@@ -281,7 +284,9 @@ describe("plugin host", () => {
 				expect.objectContaining({
 					activeAutopilots: 0,
 					enabled: true,
-					listening: false,
+					ingressScope: "ingress:device-control",
+					listenEndpoint: "ws://127.0.0.1:7420/ws/plugins/device-control/node",
+					listening: true,
 					nodes: [],
 				}),
 			);
