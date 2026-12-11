@@ -164,3 +164,25 @@ When an observation includes `uiNodes`, pointer and touch steps may omit `(x, y)
    and tactical/3D game operation paired with `Scoped Memory VFS`.
 5. Every created or modified file stays strictly within `tools/ops/file-budget.ts` limits, and
    `bun run check` + `bun run check:secrets` pass with zero errors.
+
+## Built-in Host ADB bridge and wireless pairing
+
+When the Tsukaima server can reach Android targets directly (USB attachment, same-LAN Android 11+
+Wireless Debugging, Tailscale/ZeroTier overlay, or co-located Waydroid/Redroid/MuMu containers),
+`plugins/device-control` runs an in-process **Built-in Host ADB** session (`nodeId: "host-adb"`) so
+no external `tools/device-node` daemon is required:
+
+- **Persistent RSA Key Home (`<TSUKAIMA_DATA_DIR>/device-control/adb/.android`)**: Every `adb`
+  invocation sets `HOME`, `ANDROID_SDK_HOME`, and `ADB_VENDOR_KEYS` to the persistent data volume so
+  SPAKE2 wireless pairings survive Docker image upgrades and container recreations.
+- **Admin Pairing, Discovery & Connection RPCs**:
+  - `device-control.adb.status`: Probes `adb version`, persistent key presence, `adb devices -l`
+    states (`device`, `unauthorized`, `offline`), and `adb mdns services` LAN discovery
+    (`_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`).
+  - `device-control.adb.pair`: Validates strict `host:port` and 6-digit pairing codes (rejecting
+    shell metacharacters and leading CLI flags), runs `adb pair` via `Bun.spawn` argv arrays, and
+    optionally chains `adb connect`.
+  - `device-control.adb.connect` / `device-control.adb.disconnect`: Connects or disconnects TCP/IP
+    ADB endpoints, persisting remembered endpoints in `storage.global` (`adb.savedEndpoints`) and
+    automatically healing `offline` or dropped endpoints on server startup and periodic background
+    polls (`hostAdbPollIntervalMs`).

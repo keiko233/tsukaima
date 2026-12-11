@@ -277,6 +277,10 @@ describe("plugin host", () => {
 					"device-control.tokens.list",
 					"device-control.tokens.issue",
 					"device-control.tokens.revoke",
+					"device-control.adb.status",
+					"device-control.adb.pair",
+					"device-control.adb.connect",
+					"device-control.adb.disconnect",
 				]),
 			);
 			const snapshot = await lifecycle.pluginHost.invokeRpc("device-control.snapshot", {});

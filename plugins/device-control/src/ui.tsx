@@ -24,6 +24,7 @@ import {
 	DEVICE_SNAPSHOT_RPC,
 	deviceControlManifest,
 } from "./manifest.ts";
+import { DeviceHostAdbSection } from "./ui-adb-section.tsx";
 import { DeviceTokensSection } from "./ui-tokens-section.tsx";
 
 function errorMessage(error: unknown): string {
@@ -120,6 +121,8 @@ function DeviceOverviewPanel() {
 				]}
 			/>
 
+			<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
+
 			<DeviceTokensSection listenEndpoint={snapshot?.listenEndpoint ?? null} />
 
 			<PluginSection title={t.t("section_nodes")}>
@@ -145,14 +148,20 @@ function DeviceOverviewPanel() {
 											{node.authActorId ? ` · ${node.authActorId}` : ""}
 										</div>
 									</div>
-									<Button
-										size="sm"
-										variant="ghost"
-										onClick={() => void disconnectNode(node.nodeId)}
-									>
-										<Unplug className="size-3.5" />
-										{t.t("disconnect_node")}
-									</Button>
+									{node.builtin ? (
+										<span className="rounded bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+											{t.t("builtin_host_badge")}
+										</span>
+									) : (
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => void disconnectNode(node.nodeId)}
+										>
+											<Unplug className="size-3.5" />
+											{t.t("disconnect_node")}
+										</Button>
+									)}
 								</div>
 								<div className="space-y-1.5">
 									{node.targets.map((target) => (

@@ -68,6 +68,7 @@ ARG UV_VERSION=0.13.9
 # server or skill script may create its own virtualenv and install packages into it.
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends \
+		android-tools-adb \
 		bubblewrap \
 		build-essential \
 		ca-certificates \

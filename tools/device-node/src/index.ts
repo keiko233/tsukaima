@@ -11,6 +11,14 @@ export {
 } from "./cli.ts";
 export { DeviceNodeClient, type DeviceNodeClientOptions } from "./client.ts";
 export { AndroidAdbDriver, type AndroidAdbDriverOptions } from "./drivers/android-adb.ts";
+export {
+	AdbCliController,
+	parseAdbDevicesDetailed,
+	parseAdbMdnsServices,
+	parseAdbVersion,
+	resolveAdbKeyPaths,
+	type AdbCliControllerOptions,
+} from "./drivers/android-adb-client.ts";
 export { parseAndroidUiautomatorXml } from "./drivers/android-xml.ts";
 export { LinuxDesktopDriver, type LinuxDesktopDriverOptions } from "./drivers/linux-desktop.ts";
 export { MockDeviceDriver, TINY_PNG_BASE64, type MockTargetState } from "./drivers/mock-driver.ts";

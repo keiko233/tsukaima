@@ -1,6 +1,7 @@
 import { isPlainObject } from "es-toolkit";
 import { DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS } from "@tsukaima/contracts";
 import type { PluginContext } from "@tsukaima/sdk";
+import type { HostAdbManager } from "./host-adb-manager.ts";
 import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): string | undefined {
@@ -33,6 +34,7 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 export function registerDeviceControlRpc(
 	context: PluginContext,
 	gateway: DeviceGatewayService,
+	hostAdb?: HostAdbManager,
 ): void {
 	context.rpc.register("snapshot", () => gateway.snapshot());
 
@@ -90,5 +92,36 @@ export function registerDeviceControlRpc(
 		if (tokenId.length === 0) throw new Error("tokenId is required");
 		const revoked = await context.ingress.revokeToken(tokenId);
 		return { revoked };
+	});
+
+	context.rpc.register("adb.status", async () => {
+		if (hostAdb === undefined) {
+			throw new Error("Built-in Host ADB manager is not initialized");
+		}
+		return await hostAdb.status();
+	});
+
+	context.rpc.register("adb.pair", async (input) => {
+		if (hostAdb === undefined) {
+			throw new Error("Built-in Host ADB manager is not initialized");
+		}
+		const result = await hostAdb.pair(input);
+		return { ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("adb.connect", async (input) => {
+		if (hostAdb === undefined) {
+			throw new Error("Built-in Host ADB manager is not initialized");
+		}
+		const result = await hostAdb.connect(input);
+		return { ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("adb.disconnect", async (input) => {
+		if (hostAdb === undefined) {
+			throw new Error("Built-in Host ADB manager is not initialized");
+		}
+		const result = await hostAdb.disconnect(input);
+		return { ...result, snapshot: gateway.snapshot() };
 	});
 }

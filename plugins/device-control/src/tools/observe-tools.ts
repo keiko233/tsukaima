@@ -20,8 +20,9 @@ export function registerDeviceObserveTools(
 	const listTool: PluginTool = {
 		description:
 			"List connected desktop OS, Android scrcpy/ADB, and game device targets with their capabilities, screen resolutions, active app/window metadata, and autopilot/watcher status.",
-		execute() {
+		async execute() {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
+			await gateway.refreshLocalProviders();
 			const snapshot = gateway.snapshot();
 			return jsonText({
 				activeAutopilots: snapshot.activeAutopilots,
@@ -51,7 +52,11 @@ export function registerDeviceObserveTools(
 			"Capture a normalized [0, 1000] Set-of-Mark (SoM) viewport screenshot and structured accessibility/UI element tree (#1, #2, ...) from a connected desktop OS, Android device, or game window.",
 		async execute(input, invocation) {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
-			const targets = gateway.listTargets();
+			let targets = gateway.listTargets();
+			if (targets.length === 0) {
+				await gateway.refreshLocalProviders();
+				targets = gateway.listTargets();
+			}
 			const rawTargetId =
 				typeof input.targetId === "string" && input.targetId.trim().length > 0
 					? input.targetId.trim()

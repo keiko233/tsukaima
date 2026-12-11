@@ -8,6 +8,7 @@ import {
 	type DeviceAutopilotRequest,
 	type DeviceHostCommandPayload,
 	type DeviceHostEnvelope,
+	type DeviceNodeEventPayload,
 	type DeviceObservationResult,
 	type DeviceObserveOptions,
 	type DeviceTargetDescriptor,
@@ -31,11 +32,21 @@ import {
 	type ConnectedNodeSession,
 	type GatewayIngressSocket,
 	type GatewaySocketData,
+	type LocalNodeCommandHandler,
 	type PendingGatewayRpc,
 } from "./ws-gateway-events.ts";
 
 const HEARTBEAT_INTERVAL_MS = 10_000;
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
+
+export interface LocalNodeMountSpec {
+	readonly handler: LocalNodeCommandHandler;
+	readonly hostname?: string;
+	readonly nodeId: string;
+	readonly nodeName: string;
+	readonly targets: readonly DeviceTargetDescriptor[];
+	readonly version: string;
+}
 
 export class DeviceGatewayService {
 	private currentConfig: DeviceControlConfig;
@@ -44,6 +55,7 @@ export class DeviceGatewayService {
 	private readonly events: DeviceEventRecord[] = [];
 	private readonly ingress: PluginIngressRegistry | undefined;
 	private readonly latestUiNodes = new Map<string, readonly DeviceUiNode[]>();
+	private localRefreshHook: (() => Promise<void>) | undefined;
 	private readonly logger: PluginLogger;
 	private readonly nodes = new Map<string, ConnectedNodeSession>();
 	private readonly onStateChange: (() => void) | undefined;
@@ -81,9 +93,69 @@ export class DeviceGatewayService {
 		return this.currentConfig.enabled && this.disposeWs !== undefined;
 	}
 
+	public setLocalRefreshHook(hook: (() => Promise<void>) | undefined): void {
+		this.localRefreshHook = hook;
+	}
+
+	public async refreshLocalProviders(): Promise<void> {
+		if (!this.currentConfig.enabled || this.localRefreshHook === undefined) return;
+		await this.localRefreshHook().catch(() => undefined);
+	}
+
+	public mountLocalNode(spec: LocalNodeMountSpec): void {
+		const now = Date.now();
+		const existing = this.nodes.get(spec.nodeId);
+		const targets = new Map(spec.targets.map((t) => [t.targetId, t]));
+		this.nodes.set(spec.nodeId, {
+			authActorId: "host",
+			authKind: "builtin-host",
+			builtin: true,
+			connectedAtMs: existing?.connectedAtMs ?? now,
+			...(spec.hostname === undefined ? {} : { hostname: spec.hostname }),
+			lastHeartbeatMs: now,
+			localHandler: spec.handler,
+			nodeId: spec.nodeId,
+			nodeName: spec.nodeName,
+			targets,
+			version: spec.version,
+		});
+		for (const watcher of this.watchers.values()) {
+			if (targets.has(watcher.targetId)) {
+				void spec.handler({ command: "watch.upsert", watcher }).catch(() => undefined);
+			}
+		}
+		this.onStateChange?.();
+	}
+
+	public unmountLocalNode(nodeId: string): boolean {
+		const existing = this.nodes.get(nodeId);
+		if (existing === undefined || existing.builtin !== true) return false;
+		for (const targetId of existing.targets.keys()) this.latestUiNodes.delete(targetId);
+		this.nodes.delete(nodeId);
+		this.onStateChange?.();
+		return true;
+	}
+
+	public emitLocalNodeEvent(nodeId: string, payload: DeviceNodeEventPayload): void {
+		const session = this.nodes.get(nodeId);
+		if (session === undefined || session.builtin !== true) return;
+		applyDeviceNodeEvent({
+			events: this.events,
+			payload,
+			removeOnceWatcher: (watcherId) => {
+				if (this.watchers.get(watcherId)?.once === true) {
+					this.watchers.delete(watcherId);
+				}
+			},
+			session,
+			yieldCooldownMs: this.currentConfig.yieldCooldownMs,
+		});
+		this.onStateChange?.();
+	}
+
 	public async start(): Promise<void> {
 		if (!this.currentConfig.enabled || this.ingress === undefined) {
-			await this.stop();
+			await this.stopIngressOnly();
 			return;
 		}
 		if (this.disposeWs !== undefined) return;
@@ -96,6 +168,7 @@ export class DeviceGatewayService {
 					activeAutopilots: snap.activeAutopilots,
 					connectedNodes: snap.nodes.length,
 					enabled: snap.enabled,
+					hostAdbEnabled: snap.hostAdbEnabled,
 					ok: true,
 					principal: info.principal.actorId,
 					targets: snap.nodes.reduce((sum, node) => sum + node.targets.length, 0),
@@ -141,14 +214,24 @@ export class DeviceGatewayService {
 		const enabledChanged = this.currentConfig.enabled !== next.enabled;
 		this.currentConfig = next;
 		if (enabledChanged) {
-			await this.stop();
-			await this.start();
+			if (!next.enabled) {
+				await this.stop();
+			} else {
+				await this.start();
+			}
 		} else {
 			this.onStateChange?.();
 		}
 	}
 
 	public async stop(): Promise<void> {
+		await this.stopIngressOnly();
+		this.nodes.clear();
+		this.latestUiNodes.clear();
+		this.onStateChange?.();
+	}
+
+	private async stopIngressOnly(): Promise<void> {
 		for (const [id, rpc] of this.pending) {
 			clearTimeout(rpc.timer);
 			rpc.reject(new Error("device-control gateway stopped"));
@@ -160,13 +243,16 @@ export class DeviceGatewayService {
 			} catch {}
 		}
 		this.sockets.clear();
-		this.nodes.clear();
-		this.latestUiNodes.clear();
+		for (const [nodeId, session] of Array.from(this.nodes.entries())) {
+			if (session.builtin !== true) {
+				for (const tid of session.targets.keys()) this.latestUiNodes.delete(tid);
+				this.nodes.delete(nodeId);
+			}
+		}
 		this.disposeWs?.();
 		this.disposeWs = undefined;
 		this.disposeHttp?.();
 		this.disposeHttp = undefined;
-		this.onStateChange?.();
 	}
 
 	public listTargets(): readonly DeviceTargetDescriptor[] {
@@ -200,6 +286,7 @@ export class DeviceGatewayService {
 		const nodes: ConnectedDeviceNodeSummary[] = Array.from(this.nodes.values(), (session) => ({
 			authActorId: session.authActorId,
 			authKind: session.authKind,
+			...(session.builtin === true ? { builtin: true } : {}),
 			connectedAtMs: session.connectedAtMs,
 			...(session.hostname === undefined ? {} : { hostname: session.hostname }),
 			lastHeartbeatMs: session.lastHeartbeatMs,
@@ -219,6 +306,7 @@ export class DeviceGatewayService {
 			activeAutopilots,
 			enabled: this.currentConfig.enabled,
 			events: [...this.events],
+			hostAdbEnabled: this.currentConfig.hostAdbEnabled,
 			httpHealthEndpoint: this.httpHealthEndpoint,
 			ingressScope: DEVICE_CONTROL_INGRESS_SCOPE,
 			listenEndpoint: this.listenEndpoint,
@@ -236,7 +324,11 @@ export class DeviceGatewayService {
 		options: DeviceObserveOptions,
 		signal?: AbortSignal,
 	): Promise<DeviceObservationResult> {
-		const located = this.findTarget(options.targetId);
+		let located = this.findTarget(options.targetId);
+		if (located === null) {
+			await this.refreshLocalProviders();
+			located = this.findTarget(options.targetId);
+		}
 		if (located === null) throw new Error(`target_not_found:${options.targetId}`);
 		const raw = await this.sendCommand(located.nodeId, { command: "observe", options }, signal);
 		const parsed = deviceObservationResultSchema.parse(raw);
@@ -340,7 +432,9 @@ export class DeviceGatewayService {
 
 	public disconnectNode(nodeId: string): boolean {
 		const session = this.nodes.get(nodeId);
-		if (session === undefined) return false;
+		if (session === undefined || session.builtin === true || session.socket === undefined) {
+			return false;
+		}
 		this.detachNode(nodeId, session.socket);
 		try {
 			session.socket.close(1000, "disconnected_by_admin");
@@ -361,6 +455,11 @@ export class DeviceGatewayService {
 	): Promise<unknown> {
 		const session = this.nodes.get(nodeId);
 		if (session === undefined) return Promise.reject(new Error(`node_offline:${nodeId}`));
+		if (session.localHandler !== undefined) {
+			return this.invokeLocalHandler(session.localHandler, payload, signal);
+		}
+		const socket = session.socket;
+		if (socket === undefined) return Promise.reject(new Error(`node_offline:${nodeId}`));
 		const requestId = randomUUID();
 		return new Promise<unknown>((resolve, reject) => {
 			const onAbort = () => {
@@ -393,7 +492,37 @@ export class DeviceGatewayService {
 				},
 				timer,
 			});
-			this.sendEnvelope(session.socket, { payload, requestId, type: "host.command" });
+			this.sendEnvelope(socket, { payload, requestId, type: "host.command" });
+		});
+	}
+
+	private invokeLocalHandler(
+		handler: LocalNodeCommandHandler,
+		payload: DeviceHostCommandPayload,
+		signal?: AbortSignal,
+	): Promise<unknown> {
+		if (signal?.aborted === true) {
+			return Promise.reject(new Error("command_aborted"));
+		}
+		return new Promise<unknown>((resolve, reject) => {
+			let settled = false;
+			const finish = (fn: () => void) => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				signal?.removeEventListener("abort", onAbort);
+				fn();
+			};
+			const onAbort = () => finish(() => reject(new Error("command_aborted")));
+			const timer = setTimeout(
+				() => finish(() => reject(new Error(`command_timeout:${payload.command}`))),
+				this.currentConfig.commandTimeoutMs,
+			);
+			signal?.addEventListener("abort", onAbort, { once: true });
+			void handler(payload, signal).then(
+				(res) => finish(() => resolve(res)),
+				(err: unknown) => finish(() => reject(err instanceof Error ? err : new Error(String(err)))),
+			);
 		});
 	}
 
@@ -411,7 +540,13 @@ export class DeviceGatewayService {
 			case "node.hello": {
 				const now = Date.now();
 				const previous = this.nodes.get(envelope.nodeId);
-				if (previous !== undefined && previous.socket !== socket) {
+				if (previous?.builtin === true) {
+					try {
+						socket.close(1008, "reserved_builtin_node_id");
+					} catch {}
+					return;
+				}
+				if (previous?.socket !== undefined && previous.socket !== socket) {
 					try {
 						previous.socket.close(1000, "superseded");
 					} catch {}

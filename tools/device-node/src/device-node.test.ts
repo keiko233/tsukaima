@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import {
 	parseSkillDocument,
 	validateSkillFields,
 } from "../../../plugins/skills/src/frontmatter.ts";
 import {
+	AdbCliController,
 	AndroidAdbDriver,
 	LinuxDesktopDriver,
 	TINY_PNG_BASE64,
@@ -307,5 +309,150 @@ describe("device-node unified host ingress URL resolution", () => {
 				server: "http://ignored:7420",
 			}),
 		).toBe("wss://custom.example.com/ws/plugins/device-control/node");
+	});
+});
+
+describe("AdbCliController persistent key home, wireless pairing, connect, and mDNS discovery", () => {
+	test("creates .android key home, injects HOME & ADB_VENDOR_KEYS, parses mDNS & device states, and catches exit-0 connect failures", async () => {
+		const adbHome = await mkdtemp(resolve(tmpdir(), "tsukaima-adb-home-"));
+		const recordedEnvs: (Readonly<Record<string, string | undefined>> | undefined)[] = [];
+		const recordedCmds: string[][] = [];
+
+		try {
+			const runner: CommandRunner = {
+				async run(cmd, options) {
+					recordedCmds.push([...cmd]);
+					recordedEnvs.push(options?.env);
+					const joined = cmd.join(" ");
+					if (joined === "adb version") {
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8("Android Debug Bridge version 1.0.41\nVersion 35.0.2-12147458\n"),
+						};
+					}
+					if (joined === "adb devices -l") {
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8(
+								[
+									"List of devices attached",
+									"* daemon not running; starting now at tcp:5037",
+									"192.168.1.50:41567     device product:husky model:Pixel_8_Pro transport_id:4",
+									"192.168.1.60:5555      unauthorized transport_id:5",
+									"127.0.0.1:16384        offline",
+								].join("\n"),
+							),
+						};
+					}
+					if (joined === "adb mdns check") {
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8("mdns daemon version [Openscreen discovery 0.0.0]\n"),
+						};
+					}
+					if (joined === "adb mdns services") {
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8(
+								[
+									"List of discovered mdns services",
+									"adb-pixel8-pair\t_adb-tls-pairing._tcp.\t192.168.1.50:37123",
+									"adb-pixel8-conn\t_adb-tls-connect._tcp.\t192.168.1.50:41567",
+								].join("\n"),
+							),
+						};
+					}
+					if (joined === "adb pair 192.168.1.50:37123 482910") {
+						await writeFile(resolve(adbHome, ".android", "adbkey"), "mock-rsa-key");
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8("Successfully paired to 192.168.1.50:37123 [guid=adb-pixel8]\n"),
+						};
+					}
+					if (joined === "adb connect 192.168.1.50:41567") {
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8("connected to 192.168.1.50:41567\n"),
+						};
+					}
+					if (joined === "adb connect 192.168.1.99:41567") {
+						// Real adb often exits 0 even when printing "failed to connect to ..."
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8("failed to connect to '192.168.1.99:41567': Connection refused\n"),
+						};
+					}
+					if (joined === "adb disconnect 192.168.1.50:41567") {
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: utf8("disconnected 192.168.1.50:41567\n"),
+						};
+					}
+					return { exitCode: 1, stderr: `unexpected: ${joined}`, stdout: new Uint8Array() };
+				},
+			};
+
+			const cli = new AdbCliController({ adbHomeDir: adbHome, runner });
+			const initialProbe = await cli.probe();
+			expect(initialProbe.available).toBe(true);
+			expect(initialProbe.adbVersion).toBe("1.0.41 (35.0.2-12147458)");
+			expect(initialProbe.keyPersisted).toBe(false);
+			expect(initialProbe.mdnsAvailable).toBe(true);
+			expect(initialProbe.mdnsServices).toEqual([
+				{
+					endpoint: "192.168.1.50:37123",
+					kind: "pairing",
+					serviceName: "adb-pixel8-pair",
+					serviceType: "_adb-tls-pairing._tcp.",
+				},
+				{
+					endpoint: "192.168.1.50:41567",
+					kind: "connect",
+					serviceName: "adb-pixel8-conn",
+					serviceType: "_adb-tls-connect._tcp.",
+				},
+			]);
+			expect(initialProbe.devices).toEqual([
+				{
+					model: "Pixel 8 Pro",
+					product: "husky",
+					serial: "192.168.1.50:41567",
+					state: "device",
+					transportId: "4",
+				},
+				{ serial: "192.168.1.60:5555", state: "unauthorized", transportId: "5" },
+				{ serial: "127.0.0.1:16384", state: "offline" },
+			]);
+
+			expect(recordedEnvs[0]).toEqual({
+				ADB_VENDOR_KEYS: resolve(adbHome, ".android"),
+				ANDROID_SDK_HOME: resolve(adbHome),
+				HOME: resolve(adbHome),
+			});
+
+			const pairRes = await cli.pair("192.168.1.50:37123", "482910");
+			expect(pairRes.paired).toBe(true);
+			expect(cli.isKeyPersisted()).toBe(true);
+
+			const connOk = await cli.connect("192.168.1.50:41567");
+			expect(connOk.connected).toBe(true);
+
+			const connFail = await cli.connect("192.168.1.99:41567");
+			expect(connFail.connected).toBe(false);
+			expect(connFail.message).toContain("Connection refused");
+
+			const disc = await cli.disconnect("192.168.1.50:41567");
+			expect(disc.disconnected).toBe(true);
+		} finally {
+			await rm(adbHome, { force: true, recursive: true });
+		}
 	});
 });

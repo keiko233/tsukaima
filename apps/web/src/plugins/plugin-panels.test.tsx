@@ -359,6 +359,7 @@ describe("built-in plugin panels", () => {
 		const en = renderPanel(deviceControlUi, deviceControlI18n.bind("en"), devicePlugin, "overview");
 		expect(en).toContain("Devices &amp; Autopilot");
 		expect(en).toContain("Emergency stop all");
+		expect(en).toContain("Built-in Host ADB &amp; Wireless Pairing");
 		expect(en).toContain("No device nodes connected");
 		const zh = renderPanel(deviceControlUi, deviceControlI18n.bind("zh-cn"), devicePlugin, "overview");
 		expect(zh).toContain("设备与自动驾驶");
@@ -370,6 +371,7 @@ describe("built-in plugin panels", () => {
 			devicePlugin,
 			"settings",
 		);
+		expect(zh).toContain("后端内置 Host ADB 直连与无线配对");
 		expect(zh).toContain("Better Auth 边缘节点令牌");
 		expect(zhSettings).toContain("群聊操控与自动驾驶仅限管理员");
 		expect(zhSettings).toContain("敏感应用拦截黑名单");

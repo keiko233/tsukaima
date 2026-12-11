@@ -27,6 +27,20 @@
 				"titleKey": "config_enabled",
 				"descriptionKey": "config_enabled_hint"
 			},
+			"hostAdbEnabled": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_host_adb_enabled",
+				"descriptionKey": "config_host_adb_enabled_hint"
+			},
+			"hostAdbPollIntervalMs": {
+				"type": "integer",
+				"minimum": 2000,
+				"maximum": 120000,
+				"default": 10000,
+				"titleKey": "config_host_adb_poll_interval",
+				"descriptionKey": "config_host_adb_poll_interval_hint"
+			},
 			"adminOnlyAct": {
 				"type": "boolean",
 				"default": true,
