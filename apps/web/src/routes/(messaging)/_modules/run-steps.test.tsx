@@ -4,6 +4,11 @@ import type { RunRound, RunSegmentSummary, RunStep } from "@tsukaima/contracts";
 
 mock.module("@/paraglide/messages", () => ({
 	m: {
+		run_card_earlier: ({ n }: { n: number }) => `Show ${n} earlier steps`,
+		run_card_interrupt_action: () => "Interrupt",
+		run_card_step: ({ n }: { n: number }) => `Step ${n}`,
+		run_card_steer_action: () => "Steer",
+		run_card_steps: ({ n }: { n: number }) => `${n} steps`,
 		run_activity_hide: () => "Hide activity",
 		run_activity_show: () => "Show activity",
 		run_activity_summary: ({
@@ -363,8 +368,8 @@ describe("run segment card", () => {
 			<RunSteps segment={segment({ rounds: [round(0, { thinking: "reason" })] })} />,
 		);
 		expect(html).not.toContain("Loading");
-		expect(html).toContain("Show activity");
-		expect(html).toContain("rounds");
+		expect(html).toContain("Steps");
+		expect(html).toContain("Thinking");
 		expectNoEmbeddedScrolling(html);
 	});
 

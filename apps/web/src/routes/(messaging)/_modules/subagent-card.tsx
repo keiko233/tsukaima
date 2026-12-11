@@ -1,38 +1,17 @@
 "use client";
 
-import { Bot } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { cn } from "@tsukaima/ui/lib/utils";
+import { useRunCardDefault } from "@/lib/run-card-preference";
 import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
-import { m } from "@/paraglide/messages";
-
-function subagentStatusLabel(status: SubagentActivityContent["status"]): string {
-	switch (status) {
-		case "running":
-			return m.live_run_working();
-		case "failed":
-			return m.live_run_failed();
-		case "done":
-			return m.live_run_phase_settled();
-	}
-}
-
-function subagentStatusClass(status: SubagentActivityContent["status"]): string {
-	switch (status) {
-		case "running":
-			return "text-primary";
-		case "failed":
-			return "text-destructive";
-		case "done":
-			return "text-muted-foreground";
-	}
-}
+import { RunCardGlyph } from "./run-card";
 
 /**
- * Compact nested card for a child Coding Agent turn.
- *
- * Child parts render in normal document flow inside the parent transcript; the card never owns
- * its own scroll region, so a long subagent turn grows the parent instead of trapping a scroller.
+ * A child Coding Agent turn as one run-card row with its own expandable steps, indented one
+ * level. The child's parts render in normal document flow inside the parent transcript; the row
+ * never owns a scroll region, so a long subagent turn grows the parent instead of trapping a
+ * scroller.
  */
 export function SubagentCard({
 	children,
@@ -42,24 +21,57 @@ export function SubagentCard({
 	readonly children?: ReactNode;
 	readonly content: SubagentActivityContent;
 }) {
+	const preference = useRunCardDefault();
+	const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined);
+	const expandable = children !== undefined && children !== null;
+	const defaultOpen =
+		preference === "expanded" || (preference === "current" && content.status === "running");
+	const open = expandable && (userOpen ?? (defaultOpen || content.status === "failed"));
+	const header = (
+		<>
+			<RunCardGlyph
+				tone={content.status === "failed" ? "failed" : undefined}
+				working={content.status === "running"}
+			/>
+			<span
+				className={cn(
+					"min-w-0 truncate font-mono",
+					content.status === "failed" ? "text-terra" : "text-ink-soft",
+				)}
+			>
+				{content.name}
+			</span>
+			{expandable ? (
+				<ChevronDown
+					aria-hidden="true"
+					className={cn("ms-auto size-3 shrink-0 text-faint transition-transform", open && "rotate-180")}
+				/>
+			) : null}
+		</>
+	);
+	const headerClass =
+		"flex min-h-6 w-full min-w-0 items-center gap-2 rounded px-1.5 text-left text-[12px] leading-5";
 	return (
-		<div className="flex w-full min-w-0 flex-col items-start gap-1 rounded-md border border-border/60 bg-muted/20 px-2 py-1">
-			<div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] leading-5 text-muted-foreground">
-				<Bot aria-hidden="true" className="size-3 shrink-0" />
-				<span className="min-w-0 truncate font-medium text-foreground/85">{content.name}</span>
-				<span aria-hidden="true" className="text-muted-foreground/40">
-					·
-				</span>
-				<span className={cn("shrink-0", subagentStatusClass(content.status))}>
-					{subagentStatusLabel(content.status)}
-				</span>
-			</div>
-			{content.error === undefined ? null : (
-				<p className="max-w-full text-left text-[11px] leading-5 text-destructive">
-					{content.error}
-				</p>
+		<div className="flex w-full min-w-0 flex-col gap-0.5">
+			{expandable ? (
+				<button
+					type="button"
+					aria-expanded={open}
+					onClick={() => setUserOpen(!open)}
+					className={cn(
+						headerClass,
+						"text-muted-foreground outline-none hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring",
+					)}
+				>
+					{header}
+				</button>
+			) : (
+				<div className={cn(headerClass, "text-muted-foreground")}>{header}</div>
 			)}
-			{children}
+			{content.error === undefined ? null : (
+				<p className="max-w-full ps-6 text-left text-[12px] leading-5 text-terra">{content.error}</p>
+			)}
+			{open ? <div className="ps-4">{children}</div> : null}
 		</div>
 	);
 }

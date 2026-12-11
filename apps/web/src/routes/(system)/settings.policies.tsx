@@ -5,10 +5,7 @@ import { m } from "@/paraglide/messages";
 
 function SettingsPoliciesPage() {
 	return (
-		<SystemPage
-			description={m.settings_policies_description()}
-			title={m.settings_tab_policies()}
-		>
+		<SystemPage title={m.settings_nav_sessions()}>
 			<PolicyDefaultsCard />
 		</SystemPage>
 	);

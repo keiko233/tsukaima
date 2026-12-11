@@ -52,7 +52,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 			title={user.displayName}
 			trailing={
 				user.kind === "bot" ? (
-					<span className="shrink-0 font-mono text-[10px] tracking-[0.14em] text-accent-ink uppercase">
+					<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
 						BOT
 					</span>
 				) : undefined
@@ -63,7 +63,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 					{user.identities.length === 0 ? (
 						<p className="text-xs text-muted-foreground">-</p>
 					) : (
-						<ul className="divide-y divide-border/60">
+						<ul className="divide-y divide-border">
 							{user.identities.map((identity) => (
 								<li key={identity.id} className="py-2 text-[11px] first:pt-0 last:pb-0">
 									<div className="text-ink">{identity.displayName ?? identity.externalId}</div>
@@ -90,7 +90,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 						{user.aliases.map((alias) => (
 							<span
 								key={alias}
-								className="border-b border-border pb-0.5 font-mono text-[11px] text-ink"
+								className="rounded-md border border-line2 px-1.5 py-0.5 font-mono text-[11px] text-ink"
 							>
 								{alias}
 							</span>
@@ -103,7 +103,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 				{user.chats.length === 0 ? (
 					<p className="text-xs text-muted-foreground">{m.user_no_chat()}</p>
 				) : (
-					<ul className="divide-y divide-border/60">
+					<ul className="divide-y divide-border">
 						{user.chats.map((chat) => {
 							const session =
 								chat.sessions.find(
@@ -149,7 +149,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 				{user.groups.length === 0 ? (
 					<p className="text-xs text-muted-foreground">{m.user_no_groups()}</p>
 				) : (
-					<ul className="divide-y divide-border/60">
+					<ul className="divide-y divide-border">
 						{user.groups.map((group) => (
 							<li key={group.id} className="flex items-center gap-1.5 py-1.5 text-[11px] text-ink">
 								<Users className="size-3.5 shrink-0 text-faint" aria-hidden="true" />

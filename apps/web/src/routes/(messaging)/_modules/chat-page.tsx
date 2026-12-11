@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useChat } from "@tanstack/ai-react";
-import { ChevronLeft, Circle, MessageCircle, PanelRight, Square } from "lucide-react";
+import { ChevronLeft, MessageCircle, PanelRight, Square } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import {
@@ -23,7 +23,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { useShellNavigation } from "../../_modules/shell/admin-shell";
-import { Avatar, InlineError } from "../../_modules/shell/primitives";
+import { InlineError } from "../../_modules/shell/primitives";
 import { MessageComposer } from "./message-composer";
 import { MessageList } from "./message-list";
 import { SessionBaselineBanner } from "./session-baseline-banner";
@@ -94,6 +94,7 @@ export function ChatPage({
 	const wideContextPane = useMediaQuery("(min-width: 1024px)");
 	const [desktopContextOpen, setDesktopContextOpen] = useState<boolean>(() => storedContextOpen());
 	const [drawerContextOpen, setDrawerContextOpen] = useState(false);
+	const [modeRequest, setModeRequest] = useState<{ mode: "steer" | "interrupt"; nonce: number }>();
 	const [inspectorTab, setInspectorTab] = useState<InspectorTab>(() => storedInspectorTab(surface));
 	const setSurfaceInspectorTab = (tab: InspectorTab) => {
 		if (surface === "workspace") {
@@ -355,96 +356,35 @@ export function ChatPage({
 						<ChevronLeft className="size-4" />
 					</Button>
 				) : null}
-				<Avatar
-					className="size-7 [&_svg]:size-3.5 text-[11px]"
-					kind={
-						detail.chat.kind === "group"
-							? "group"
-							: detail.chat.kind === "webui"
-								? "webui"
-								: detail.chat.kind === "workspace"
-									? "webui"
-									: "human"
-					}
-					name={detail.title}
-				/>
-				<div className="flex min-w-0 flex-1 items-baseline gap-2 text-[11px] text-muted-foreground">
-					<h1 className="min-w-0 shrink truncate font-serif text-[17px] leading-6 text-ink">
-						{detail.title}
-					</h1>
-					{detail.isReceiving &&
-					(detail.chat.kind === "private" || detail.chat.kind === "group") ? (
-						<span className="shrink-0 font-mono text-[10px] tracking-[0.14em] text-accent-ink uppercase">
-							{m.receiving()}
-						</span>
-					) : null}
-					{archived ? (
-						<span className="shrink-0 font-mono text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
-							{m.archived()}
-						</span>
-					) : null}
-					{surface === "workspace" ? (
-						<span className="shrink-0 font-mono text-[10px] tracking-[0.14em] text-violet uppercase">
-							{workspaceDetail?.workspace.workspaceKind === "sandbox"
-								? m.workspace_sandbox_badge()
-								: workspaceDetail?.workspace.workspaceKind === "maintenance"
-									? m.workspace_maintenance_badge()
-									: m.workspace_kind()}
-						</span>
-					) : null}
-					<span aria-hidden="true" className="hidden text-faint sm:inline">
-						·
+				<h1 className="min-w-0 shrink truncate text-[14px] leading-6 font-semibold text-ink">
+					{detail.title}
+				</h1>
+				<span className="shrink-0 text-[12px] text-muted-foreground">
+					{surface === "workspace"
+						? workspaceDetail?.workspace.workspaceKind === "sandbox"
+							? m.workspace_sandbox_badge()
+							: workspaceDetail?.workspace.workspaceKind === "maintenance"
+								? m.workspace_maintenance_badge()
+								: m.workspace_kind()
+						: chatKindLabel(detail.chat.kind)}
+				</span>
+				{archived ? (
+					<span className="shrink-0 text-[12px] text-muted-foreground">{m.archived()}</span>
+				) : null}
+				{externalEligible && !channelConnected ? (
+					<span className="shrink-0 text-[12px] text-terra">{m.connect_disconnected()}</span>
+				) : null}
+				{detail.harness !== undefined && harness.connection !== "open" ? (
+					<span
+						className={cn(
+							"shrink-0 text-[12px]",
+							harness.connection === "reconnecting" ? "text-amber" : "text-terra",
+						)}
+					>
+						{harnessConnectionLabel(harness.connection, harness.statusHint)}
 					</span>
-					<span className="hidden min-w-0 truncate font-mono text-[11px] sm:inline">
-						{detail.chat.title}
-					</span>
-					<span aria-hidden="true" className="hidden text-faint md:inline">
-						·
-					</span>
-					<span className="hidden shrink-0 text-[11px] md:inline">
-						{chatKindLabel(detail.chat.kind)}
-					</span>
-					{detail.channelId ? (
-						<>
-							<span aria-hidden="true" className="hidden text-faint xl:inline">
-								·
-							</span>
-							<span className="hidden min-w-0 truncate font-mono text-[11px] xl:inline">
-								{detail.channelId}
-							</span>
-						</>
-					) : null}
-					{externalEligible ? (
-						<span
-							className={cn(
-								"ml-1 inline-flex shrink-0 items-center gap-1 font-mono text-[11px]",
-								channelConnected ? "text-sage" : "text-destructive",
-							)}
-						>
-							<Circle className="size-1.5 fill-current" />
-							<span className="hidden sm:inline">
-								{channelConnected ? m.connect_connected() : m.connect_disconnected()}
-							</span>
-						</span>
-					) : null}
-					{detail.harness !== undefined ? (
-						<span
-							className={cn(
-								"ml-1 inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px]",
-								harness.connection === "open"
-									? "text-sage"
-									: harness.connection === "reconnecting"
-										? "text-warning"
-										: "text-muted-foreground",
-							)}
-						>
-							<Circle className="size-1.5 fill-current" />
-							<span className="hidden md:inline">
-								{harnessConnectionLabel(harness.connection, harness.statusHint)}
-							</span>
-						</span>
-					) : null}
-				</div>
+				) : null}
+				<div className="flex-1" />
 				<div className="flex shrink-0 items-center gap-1">
 					{surface === "workspace" ? (
 						<Button
@@ -470,9 +410,6 @@ export function ChatPage({
 						onClick={toggleContextPanel}
 					>
 						<PanelRight className="size-3.5" />
-						{active ? (
-							<span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-warning" />
-						) : null}
 					</Button>
 				</div>
 			</header>
@@ -563,6 +500,9 @@ export function ChatPage({
 										messages={chat.messages}
 										now={now}
 										onLoadOlder={() => void loadOlder()}
+										{...(surface === "workspace"
+											? { onRequestMode: (mode: "steer" | "interrupt") => setModeRequest({ mode, nonce: Date.now() }) }
+											: {})}
 										sessionGenerating={chat.sessionGenerating}
 										sessionId={sessionId}
 									/>
@@ -574,6 +514,7 @@ export function ChatPage({
 							<MessageComposer
 								key={detail.id}
 								disabled={detail.chat.status !== "active"}
+								modeRequest={modeRequest}
 								onSend={handleSend}
 								sending={chat.isLoading}
 								sessionId={detail.id}
@@ -648,7 +589,7 @@ export function ChatEmptyState() {
 		<div className="grid h-full place-items-center px-6">
 			<div className="flex max-w-xs flex-col items-center border-t border-border pt-6 text-center">
 				<MessageCircle className="size-5 text-faint" aria-hidden="true" />
-				<h1 className="mt-3 font-serif text-xl text-ink">{m.welcome_title()}</h1>
+				<h1 className="mt-3 text-xl font-semibold text-ink">{m.welcome_title()}</h1>
 				<p className="mt-1 text-[12px] leading-5 text-muted-foreground">
 					{m.welcome_description()}
 				</p>

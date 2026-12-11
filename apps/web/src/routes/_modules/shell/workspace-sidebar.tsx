@@ -2,21 +2,19 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { Box, Code2, Plus, Search, Wrench } from "lucide-react";
+import { Box, Code2, Loader2, Plus, Wrench } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import {
 	isWorkspaceStatusActive,
-	workspaceStatusClass,
 	workspaceStatusLabel,
 } from "@/lib/workspace-status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp, previewText } from "../lib/format";
-import { InlineError, SidebarEmpty } from "./primitives";
+import { IconTile, InlineError, SidebarEmpty, SidebarSearch, rowClass } from "./primitives";
 
 export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const toast = useToast();
@@ -53,37 +51,23 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div className="shrink-0 space-y-1.5 px-2.5 pt-2 pb-1.5">
-				<Input
-					aria-label={m.search_workspaces()}
-					placeholder={m.search_workspaces()}
-					value={search}
-					onChange={setSearch}
-					leftIcon={<Search />}
-					classNames={{
-						field: "h-8 rounded-md bg-background/70",
-						input: "text-xs",
-						leftIcon: "[&_svg]:size-3.5",
-						root: "gap-0",
-					}}
-				/>
+			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
+				<div className="flex items-center justify-between gap-2">
+					<h1 className="text-sm font-semibold">{m.tab_workspace()}</h1>
+					<Button
+						className="h-7 gap-1 rounded-lg px-2 text-xs"
+						size="xs"
+						variant="ghost"
+						disabled={createWorkspace.isPending}
+						onClick={() => createWorkspace.mutate({})}
+					>
+						<Plus className="size-3.5" />
+						{m.workspace_new()}
+					</Button>
+				</div>
+				<SidebarSearch label={m.search_workspaces()} value={search} onChange={setSearch} />
 			</div>
-			<div className="flex items-center justify-between px-2.5 pb-1 pt-0.5">
-				<span className="text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-					{m.tab_workspace()}
-				</span>
-				<Button
-					className="h-6 gap-0.5 rounded-md px-1.5 text-[11px]"
-					size="xs"
-					variant="ghost"
-					disabled={createWorkspace.isPending}
-					onClick={() => createWorkspace.mutate({})}
-				>
-					<Plus className="size-3" />
-					{m.workspace_new()}
-				</Button>
-			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
+			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
 				{workspaces.isPending ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.loading()}</div>
 				) : workspaces.isError ? (
@@ -105,7 +89,6 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 								{m.workspace_new()}
 							</Button>
 						}
-						description={query.length > 0 ? m.workspaces_no_results() : m.workspaces_empty()}
 						icon={Code2}
 						title={query.length > 0 ? m.workspaces_no_results() : m.workspaces_empty_title()}
 					/>
@@ -124,63 +107,43 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 										to: "/workspace/$sessionId",
 									});
 								}}
-								className={cn(
-									"mb-0.5 flex w-full min-w-0 flex-col gap-1 rounded-md px-2 py-1.5 text-left outline-none transition-colors",
-									active
-										? "bg-accent/25 text-foreground"
-										: "text-muted-foreground hover:bg-accent/15 hover:text-foreground",
-								)}
+								className={rowClass(active)}
 							>
-								<span className="flex min-w-0 items-center gap-1.5">
-									{workspace.workspaceKind === "sandbox" ? (
-										<Box className="size-3.5 shrink-0 text-muted-foreground" />
-									) : workspace.workspaceKind === "maintenance" ? (
-										<Wrench className="size-3.5 shrink-0 text-muted-foreground" />
-									) : (
-										<Code2 className="size-3.5 shrink-0" />
-									)}
-									<span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
-										{workspace.title}
-									</span>
-									{workspace.workspaceKind === "sandbox" ? (
-										<span className="shrink-0 rounded bg-muted px-1 text-[8.5px] leading-3.5 font-medium text-muted-foreground">
-											{m.workspace_sandbox_badge()}
-										</span>
-									) : workspace.workspaceKind === "maintenance" ? (
-										<span className="shrink-0 rounded bg-muted px-1 text-[8.5px] leading-3.5 font-medium text-muted-foreground">
-											{m.workspace_maintenance_badge()}
-										</span>
-									) : null}
-									<span
-										className={cn(
-											"inline-flex shrink-0 items-center gap-1 rounded px-1 text-[8.5px] leading-3.5 font-medium",
-											workspaceStatusClass(workspace.taskStatus),
-										)}
-									>
+								<IconTile
+									icon={
+										workspace.workspaceKind === "sandbox"
+											? Box
+											: workspace.workspaceKind === "maintenance"
+												? Wrench
+												: Code2
+									}
+								/>
+								<span className="min-w-0 flex-1">
+									<span className="flex items-baseline justify-between gap-2">
+										<span className="truncate text-[13px] font-medium">{workspace.title}</span>
 										{isWorkspaceStatusActive(workspace.taskStatus) ? (
-											<span
-												aria-hidden="true"
-												className="size-1.5 rounded-full bg-current animate-pulse"
+											<Loader2
+												aria-label={workspaceStatusLabel(workspace.taskStatus)}
+												className="size-3 shrink-0 animate-spin self-center text-muted-foreground"
 											/>
-										) : null}
-										{workspaceStatusLabel(workspace.taskStatus)}
-									</span>
-								</span>
-								<span className="flex min-w-0 items-center gap-1.5 pl-5 text-[10px] leading-3.5 text-muted-foreground/75">
-									{workspace.tags.length > 0 ? (
-										<>
-											<span className="shrink-0">{workspace.tags.slice(0, 2).join(" · ")}</span>
-											<span aria-hidden="true">·</span>
-										</>
-									) : null}
-									<span className="min-w-0 flex-1 truncate">
-										{previewText(
-											workspace.latestMessage?.contentText,
-											m.workspaces_empty_preview(),
+										) : workspace.taskStatus === "failed" ||
+										  workspace.taskStatus === "awaiting_approval" ? (
+											<span
+												className={cn(
+													"shrink-0 text-xs",
+													workspace.taskStatus === "failed" ? "text-terra" : "text-amber",
+												)}
+											>
+												{workspaceStatusLabel(workspace.taskStatus)}
+											</span>
+										) : (
+											<span className="shrink-0 font-mono text-xs text-muted-foreground">
+												{formatTimestamp(workspace.updatedAt)}
+											</span>
 										)}
 									</span>
-									<span className="shrink-0 tabular-nums">
-										{formatTimestamp(workspace.updatedAt)}
+									<span className="block truncate text-xs text-muted-foreground">
+										{previewText(workspace.latestMessage?.contentText, m.workspaces_empty_preview())}
 									</span>
 								</span>
 							</button>

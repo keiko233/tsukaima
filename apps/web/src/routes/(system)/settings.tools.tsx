@@ -5,7 +5,7 @@ import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/(system)/settings/tools")({
 	component: () => (
-		<SystemPage description={m.settings_tools_description()} title={m.settings_tab_tools()}>
+		<SystemPage title={m.settings_tab_tools()}>
 			<ToolCompressionSettings />
 		</SystemPage>
 	),

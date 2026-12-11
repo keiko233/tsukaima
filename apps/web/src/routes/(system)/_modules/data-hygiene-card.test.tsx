@@ -79,17 +79,12 @@ const message = (key: string, values?: Record<string, string | number>) => {
 		hygiene_char_count: `${values?.count ?? 0} / ${values?.max ?? 0} characters`,
 		hygiene_check: "Run health check",
 		hygiene_current: "Current",
-		hygiene_description: "Keep memories, stickers, and runtime data healthy.",
 		hygiene_deterministic: "Run deterministic cleanup",
 		hygiene_deterministic_nothing: "No rows needed cleanup in this scope.",
 		hygiene_deterministic_summary: "Cleanup summary",
 		hygiene_dry_run: "Dry run",
 		hygiene_dry_run_badge: "Dry run",
 		hygiene_force: "Force spawn when healthy",
-		hygiene_healthy: "Healthy",
-		hygiene_healthy_body: "No hygiene threshold currently needs attention.",
-		hygiene_healthy_title: "Data is healthy",
-		hygiene_instructions_hint: "Optional focus for this run, up to 4,000 characters.",
 		hygiene_instructions_label: "Instructions",
 		hygiene_instructions_placeholder: "Optional guidance for the maintenance workspace",
 		hygiene_last_spawn_notice: "Latest hygiene workspace",
@@ -97,12 +92,10 @@ const message = (key: string, values?: Record<string, string | number>) => {
 		hygiene_live_run_badge: "Live run",
 		hygiene_loading: "Loading data hygiene…",
 		hygiene_model_empty: "No model provider is available.",
-		hygiene_needs_attention: "Needs attention",
 		hygiene_needs_attention_body: "These hygiene thresholds currently need attention:",
 		hygiene_needs_attention_title: "Data needs attention",
 		hygiene_never: "Never",
 		hygiene_none: "None",
-		hygiene_not_checked_body: "Run a health check to inspect current state.",
 		hygiene_not_checked_title: "Health not checked yet",
 		hygiene_not_scheduled: "Not scheduled",
 		hygiene_open_session: "Open workspace session",
@@ -111,7 +104,6 @@ const message = (key: string, values?: Record<string, string | number>) => {
 		hygiene_reason_memory_candidates: "Stale memory candidates exceed the threshold",
 		hygiene_reason_migration_outdated: "Database migrations are not current",
 		hygiene_reason_sticker_candidates: "Sticker candidates exceed the threshold",
-		hygiene_runs_description: "Check health, run safe deterministic cleanup, or spawn a run.",
 		hygiene_runs_title: "Hygiene actions",
 		hygiene_scope_all: "All data",
 		hygiene_scope_label: "Scope",
@@ -130,7 +122,6 @@ const message = (key: string, values?: Record<string, string | number>) => {
 		hygiene_setting_schedule_interval: "Schedule interval (minutes)",
 		hygiene_setting_snapshot: "Snapshot before writes",
 		hygiene_setting_sticker_missing: "Sticker missing threshold",
-		hygiene_settings_description: "Tune schedule, cooldown, and thresholds.",
 		hygiene_settings_discard: "Discard changes",
 		hygiene_settings_invalid: "Fix the out-of-range values before saving.",
 		hygiene_settings_save: "Save data hygiene settings",
@@ -150,9 +141,6 @@ const message = (key: string, values?: Record<string, string | number>) => {
 		hygiene_stat_next_run: "Next scheduled run",
 		hygiene_stat_sticker_candidates: "Sticker candidates",
 		hygiene_stat_zero_progress_streak: "Zero-progress streak",
-		hygiene_status_checked: `Checked ${values?.time ?? ""}`,
-		hygiene_status_title: "Health status",
-		hygiene_status_unchecked: "Not checked yet",
 		hygiene_title: "Data hygiene",
 		hygiene_unknown: "Unknown",
 		hygiene_validation_range: `Enter an integer between ${values?.min ?? 0} and ${values?.max ?? 0}.`,
@@ -255,10 +243,10 @@ const unhealthyState: DataHygieneState = {
 };
 
 describe("DataHygieneCardView", () => {
-	test("renders a healthy banner, all requested KPIs, and the last spawned session link", () => {
+	test("renders no status for healthy data, all requested stats, and the last spawned session link", () => {
 		const html = renderCard(<DataHygieneCardView state={healthyState} />);
-		expect(html).toContain("Data is healthy");
-		expect(html).toContain("Healthy");
+		expect(html).not.toContain("Data is healthy");
+		expect(html).not.toContain("Data needs attention");
 		expect(html).toContain("Memory candidates");
 		expect(html).toContain("Pending embeddings");
 		expect(html).toContain("Sticker candidates");
@@ -277,7 +265,6 @@ describe("DataHygieneCardView", () => {
 	test("renders needs-attention reasons and failure tones for unhealthy data", () => {
 		const html = renderCard(<DataHygieneCardView state={unhealthyState} />);
 		expect(html).toContain("Data needs attention");
-		expect(html).toContain("Needs attention");
 		expect(html).toContain("Stale memory candidates exceed the threshold");
 		expect(html).toContain("Sticker candidates exceed the threshold");
 		expect(html).toContain("Memory embeddings are pending");

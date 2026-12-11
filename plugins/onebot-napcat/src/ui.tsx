@@ -155,6 +155,7 @@ export default definePluginUi({
 			component: SettingsPanel,
 			icon: "settings",
 			id: "settings",
+			rendersConfig: true,
 			title: (t) => t("panel_settings"),
 		},
 	],

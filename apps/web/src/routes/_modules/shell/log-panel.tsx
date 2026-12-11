@@ -3,7 +3,6 @@
 import { useMutation } from "@tanstack/react-query";
 import {
 	ArrowDownToLine,
-	Circle,
 	Search,
 	Terminal,
 	Trash2,
@@ -29,7 +28,6 @@ import {
 import { logLevels as LOG_LEVELS, orpc, type LogLevel } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useLogStream } from "@/lib/use-log-stream";
-import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { LogTerminal } from "@/routes/(system)/_modules/log-terminal";
 
@@ -159,32 +157,19 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 				onPointerUp={endResize}
 				onPointerCancel={endResize}
 				onKeyDown={resizeByKeyboard}
-				className="absolute inset-x-0 top-0 z-10 h-1.5 cursor-row-resize touch-none outline-none hover:bg-primary/25 focus-visible:bg-primary/30"
+				className="absolute inset-x-0 top-0 z-10 h-1.5 cursor-row-resize touch-none outline-none hover:bg-line2 focus-visible:bg-line2"
 			/>
 			<header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 pl-4">
 				<div className="flex min-w-0 items-center gap-2">
 					<Terminal className="size-4 text-muted-foreground" />
-					<h2 className="text-xs font-semibold tracking-wide">{m.logs_title()}</h2>
+					<h2 className="text-sm font-semibold">{m.logs_title()}</h2>
 					<kbd className="hidden rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
 						{m.logs_shortcut()}
 					</kbd>
 				</div>
-				<span
-					className={cn(
-						"inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide",
-						streamState === "live"
-							? "border-success/30 bg-success/10 text-success"
-							: "border-border text-muted-foreground",
-					)}
-				>
-					<Circle
-						className={cn(
-							"size-1.5 fill-current",
-							streamState === "live" && "animate-pulse",
-						)}
-					/>
-					{streamLabel}
-				</span>
+				{streamState === "live" ? null : (
+					<span className="text-xs text-amber">{streamLabel}</span>
+				)}
 				<div className="ml-auto flex flex-wrap items-center gap-1.5">
 					<Input
 						aria-label={m.logs_search()}

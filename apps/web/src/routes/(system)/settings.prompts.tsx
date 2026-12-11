@@ -5,7 +5,7 @@ import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/(system)/settings/prompts")({
 	component: () => (
-		<SystemPage title={m.prompts_title()} description={m.prompts_description()}>
+		<SystemPage title={m.prompts_title()}>
 			<PromptSettings />
 		</SystemPage>
 	),

@@ -242,7 +242,7 @@ export function ContextPanelContent({
 		<div className="flex h-full min-h-0 flex-col">
 			{embedded ? null : (
 				<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-					<h2 className="text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+					<h2 className="text-[14px] font-semibold text-ink">
 						{m.context_title()}
 					</h2>
 					<div className="flex items-center gap-0.5">
@@ -280,7 +280,7 @@ export function ContextPanelContent({
 				) : (
 					<div>
 						<div className="flex items-center justify-between gap-2">
-							<span className="font-serif text-[15px] tabular-nums text-ink">
+							<span className="text-[14px] font-semibold tabular-nums text-ink">
 								{m.context_used_headline({
 									percent: formatHeadlinePercent(stats.usedPercent, stats.contextWindow),
 								})}
@@ -492,7 +492,7 @@ export function ContextPanelContent({
 										{stats.memories.items.map((item, index) => (
 											<div
 												key={item.id ?? `${item.tier}-${index}`}
-												className="border-s-2 border-border py-0.5 ps-2 text-[11px]"
+												className="py-0.5 ps-2 text-[11px]"
 											>
 												<div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
 													<span className="font-medium text-ink">{memoryTierLabel(item.tier)}</span>
@@ -583,7 +583,7 @@ export function ContextPanelContent({
 								{stats.compacted ? (
 									<>
 										<span aria-hidden="true">·</span>
-										<span className="font-mono text-[11px] text-accent-ink">
+										<span className="font-mono text-[11px] text-muted-foreground">
 											{m.context_compacted_badge()}
 										</span>
 									</>
@@ -591,7 +591,7 @@ export function ContextPanelContent({
 								{stats.baseline && stats.baseline.status !== "none" ? (
 									<>
 										<span aria-hidden="true">·</span>
-										<span className="font-mono text-[11px] text-accent-ink">
+										<span className="font-mono text-[11px] text-muted-foreground">
 											{m.context_baseline_badge()}
 										</span>
 									</>

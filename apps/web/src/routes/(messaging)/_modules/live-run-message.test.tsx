@@ -6,6 +6,11 @@ import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 // resolve. Stub the labels this component reads so the test asserts the real render path.
 mock.module("@/paraglide/messages", () => ({
 	m: {
+		run_card_earlier: ({ n }: { n: number }) => `Show ${n} earlier steps`,
+		run_card_interrupt_action: () => "Interrupt",
+		run_card_step: ({ n }: { n: number }) => `Step ${n}`,
+		run_card_steer_action: () => "Steer",
+		run_card_steps: ({ n }: { n: number }) => `${n} steps`,
 		live_run_failed: () => "运行失败",
 		live_run_model_failed: () => "Failed",
 		live_run_model_retry: () => "Retrying",
@@ -166,8 +171,8 @@ describe("LiveRunMessage", () => {
 		);
 		expect(preparing).toContain("web_search");
 		expect(preparing).toContain("tsukaima");
-		expect(preparing).toContain("生成工具调用");
-		expect(preparing).toContain("生成调用");
+		expect(preparing).toContain("Step 1");
+		expect(preparing).toContain("animate-spin");
 
 		const settledAndNext = render(
 			turn({
@@ -205,8 +210,8 @@ describe("LiveRunMessage", () => {
 				status: "idle",
 			}),
 		);
-		expect(html).toContain("运行失败");
 		expect(html).toContain("model_error: upstream 500");
+		expect(html).toContain("text-terra");
 		expect(html).toContain("half an answer");
 		expect(html).not.toContain("思考中");
 	});
@@ -230,7 +235,8 @@ describe("LiveRunMessage", () => {
 			}),
 		);
 		expect(html).toContain("Explore repo");
-		expect(html).toContain("完成");
+		expect(html).not.toContain("完成");
+		expect(html).toContain("lucide-check");
 		expect(html).toContain("reading files");
 		expect(html).toContain("found it");
 		expectNoEmbeddedScrolling(html);

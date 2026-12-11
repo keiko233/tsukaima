@@ -35,7 +35,7 @@ const PROMPT_KEYS: readonly PromptKey[] = [
 ];
 
 const inputClass =
-	"h-8 w-full rounded-sm border border-border bg-paper px-2.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"h-8 w-full rounded-md border border-border bg-card px-2.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 type Selection =
 	| { kind: "template"; key: PromptKey }
@@ -56,13 +56,13 @@ function PromptText({
 		<div className="space-y-1.5">
 			<label
 				htmlFor={id}
-				className="block text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase"
+				className="block text-xs font-medium text-muted-foreground"
 			>
 				{label}
 			</label>
 			<textarea
 				id={id}
-				className="block min-h-72 w-full resize-y rounded-sm border border-border bg-paper p-3 font-mono text-xs leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				className="block min-h-72 w-full resize-y rounded-md border border-border bg-card p-3 font-mono text-xs leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				maxLength={20_000}
 				value={value}
 				onChange={(event) => onChange(event.target.value)}
@@ -84,7 +84,7 @@ function ErrorText({ error }: { error: Error | null }) {
 function EditorHeading({ children, meta }: { children: ReactNode; meta?: ReactNode }) {
 	return (
 		<div className="flex flex-wrap items-baseline justify-between gap-2">
-			<h2 className="font-serif text-lg text-ink">{children}</h2>
+			<h2 className="text-sm font-semibold text-ink">{children}</h2>
 			{meta == null ? null : <span className="text-xs text-muted-foreground">{meta}</span>}
 		</div>
 	);
@@ -269,7 +269,7 @@ function NewPersona() {
 			<EditorHeading>{m.prompts_create_persona()}</EditorHeading>
 			<div className="grid gap-3 sm:grid-cols-2">
 				<label className="space-y-1.5 text-xs">
-					<span className="block text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+					<span className="block text-xs font-medium text-muted-foreground">
 						{m.prompts_persona_name()}
 					</span>
 					<input
@@ -281,7 +281,7 @@ function NewPersona() {
 					/>
 				</label>
 				<label className="space-y-1.5 text-xs">
-					<span className="block text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+					<span className="block text-xs font-medium text-muted-foreground">
 						{m.prompts_persona_summary()}
 					</span>
 					<input
@@ -307,7 +307,7 @@ function NewPersona() {
 function SelectorGroup({ children, title }: { children: ReactNode; title: string }) {
 	return (
 		<div>
-			<h3 className="px-3 pb-1 text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+			<h3 className="px-3 pb-1 text-[13px] font-medium text-muted-foreground">
 				{title}
 			</h3>
 			<ul>{children}</ul>
@@ -331,9 +331,9 @@ function SelectorItem({
 				aria-current={selected ? "true" : undefined}
 				onClick={onClick}
 				className={cn(
-					"flex w-full items-center border-s-2 border-transparent py-2 pe-2 ps-3 text-start text-[13px] text-muted-foreground transition-colors",
-					"hover:bg-accent-soft hover:text-ink focus-visible:bg-accent-soft focus-visible:text-ink focus-visible:outline-none",
-					selected && "border-accent-ink bg-accent-soft font-medium text-ink",
+					"flex w-full items-center rounded-md px-3 py-1.5 text-start text-[13px] text-muted-foreground transition-colors",
+					"hover:bg-line2 hover:text-ink focus-visible:bg-line2 focus-visible:text-ink focus-visible:outline-none",
+					selected && "bg-line2 font-medium text-ink",
 				)}
 			>
 				<span className="min-w-0 truncate">{children}</span>
@@ -371,7 +371,7 @@ export function PromptSettings() {
 
 	return (
 		<div className="space-y-6">
-			<EditorialGroup>
+			<EditorialGroup framed>
 				<PreferenceRow
 					label={m.prompts_agent_access()}
 					hint={m.prompts_agent_description()}

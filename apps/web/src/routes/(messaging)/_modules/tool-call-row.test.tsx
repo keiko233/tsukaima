@@ -84,8 +84,8 @@ describe("ToolCallRow", () => {
 
 	test("marks a failing call as an error with the alert icon", () => {
 		const html = render({ isError: true, output: "not found", toolName: "read_file" });
-		expect(html).toContain("text-destructive");
-		expect(html).toContain("lucide-circle-alert");
+		expect(html).toContain("text-terra");
+		expect(html).toContain("lucide-x");
 		expect(html).toContain("not found");
 		expectNoEmbeddedScrolling(html);
 	});
@@ -95,8 +95,25 @@ describe("ToolCallRow", () => {
 		expect(running).toContain("animate-spin");
 		expect(running).toContain("lucide-loader-circle");
 		const done = render({ state: "complete", toolName: "web_search" });
-		expect(done).toContain("lucide-circle-check");
+		expect(done).toContain("lucide-check");
 		expect(done).not.toContain("animate-spin");
+	});
+
+	test("draws a queued call as a dashed circle and an interrupted one as an amber pause", () => {
+		const queued = render({ state: "pending", toolName: "sticker_send" });
+		expect(queued).toContain("lucide-loader-circle");
+		const idle = render({ toolName: "sticker_send" });
+		expect(idle).toContain("lucide-circle");
+		expect(idle).toContain("stroke-dasharray");
+		const interrupted = render({ state: "interrupted", toolName: "sticker_send" });
+		expect(interrupted).toContain("lucide-pause");
+		expect(interrupted).toContain("text-amber");
+	});
+
+	test("shows the mono duration at the end of the row", () => {
+		const html = render({ durationLabel: "0.8s", state: "complete", toolName: "geo_lookup" });
+		expect(html).toContain("0.8s");
+		expect(html).toContain("font-mono");
 	});
 
 	test("shows an explicit muted No output label for a completed empty result", () => {

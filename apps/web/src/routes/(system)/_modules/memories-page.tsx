@@ -188,8 +188,7 @@ export function MemoriesPage({ embedded = false }: { embedded?: boolean } = {}) 
 		<>
 			<section className="space-y-3">
 				<header>
-					<h2 className="font-serif text-lg text-ink">{m.memories_list_title()}</h2>
-					<p className="mt-0.5 text-xs text-muted-foreground">{m.memories_list_description()}</p>
+					<h2 className="text-sm font-semibold text-ink">{m.memories_list_title()}</h2>
 				</header>
 				<div className="grid gap-2 lg:grid-cols-4">
 					<Input

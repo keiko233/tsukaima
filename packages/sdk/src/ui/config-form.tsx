@@ -278,7 +278,7 @@ export function PluginConfigForm({
 	): ReactNode {
 		const nestedCurrent = isPlainObject(current) ? current : {};
 		return (
-			<div className="ms-1 border-s-2 border-accent-ink ps-4">
+			<div className="ms-1 ps-4">
 				{Object.entries(nested).map(([key, field]) =>
 					renderField(`${draftKey}.${key}`, field, nestedCurrent[key], false, key),
 				)}
@@ -413,7 +413,7 @@ export function PluginConfigForm({
 			{grouped.map((group) => (
 				<section key={JSON.stringify([group.heading, group.keys])}>
 					{group.heading === undefined ? null : (
-						<h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+						<h4 className="text-[13px] font-medium text-muted-foreground">
 							{group.heading}
 						</h4>
 					)}

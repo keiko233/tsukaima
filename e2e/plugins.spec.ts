@@ -51,15 +51,17 @@ test.describe("built-in plugin panels", () => {
 		const errors = captureBrowserErrors(page);
 
 		for (const plugin of PLUGINS) {
-			await page.goto(new URL(`/plugins/${plugin.id}`, stack.webUrl).toString());
+			await page.goto(new URL(`/settings/plugins/${plugin.id}`, stack.webUrl).toString());
 			await expect(page.getByRole("heading", { name: plugin.name, level: 1 })).toBeVisible();
 			await expect(page.getByRole("heading", { name: plugin.panel, level: 2 })).toBeVisible();
 			await expect(page.getByText(plugin.control, { exact: true }).first()).toBeVisible();
 		}
 
+		// The old /plugins route redirects into the settings surface.
 		await page.goto(new URL("/plugins", stack.webUrl).toString());
+		await expect(page).toHaveURL(/\/settings\/plugins$/u);
 		for (const plugin of PLUGINS) {
-			await expect(page.getByRole("button", { name: new RegExp(plugin.id, "u") })).toBeVisible();
+			await expect(page.locator(`a[href$="/settings/plugins/${plugin.id}"]`)).toBeVisible();
 		}
 		expect(errors).toEqual([]);
 	});
@@ -71,8 +73,11 @@ test.describe("onebot settings panel", () => {
 		const stack = await readStackRuntime();
 		const errors = captureBrowserErrors(page);
 
-		await page.goto(new URL("/plugins/onebot-napcat", stack.webUrl).toString());
+		await page.goto(new URL("/settings/plugins/onebot-napcat", stack.webUrl).toString());
 		await page.getByRole("tab", { name: "Settings" }).click();
+		// The plugin's own settings panel renders the form, so the generic section stays hidden
+		// instead of listing every field twice.
+		await expect(page.getByRole("heading", { name: "Configuration" })).toHaveCount(0);
 
 		// Field labels come from the plugin catalog, never from the raw schema key.
 		await expect(page.getByText("WebSocket URL", { exact: true })).toBeVisible();
@@ -86,7 +91,10 @@ test.describe("onebot settings panel", () => {
 			page.getByText("NapCat forward WebSocket address", { exact: false }),
 		).toBeVisible();
 		await expect(page.getByText("Message handling", { exact: true })).toBeVisible();
-		await expect(page.getByText("Permissions", { exact: true })).toBeVisible();
+		// "Permissions" also labels the manifest capabilities, so look inside the plugin panel.
+		await expect(
+			page.getByRole("tabpanel").getByText("Permissions", { exact: true }),
+		).toBeVisible();
 
 		for (const key of ["wsUrl", "accessToken", "adminUsers", "forwardExpand", "pttToText"]) {
 			await expect(page.getByText(key, { exact: true })).toHaveCount(0);

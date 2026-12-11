@@ -39,6 +39,8 @@ function PolicySection({
 	return (
 		<div id={id} tabIndex={-1} className="scroll-mt-16">
 			<EditorialGroup
+				framed
+				className="[&_.preference-row]:px-4 [&_p]:px-4 [&_p]:pb-3"
 				title={title}
 				actions={
 					<Button type="button" variant="ghost" size="xs" onClick={onReset}>
@@ -46,7 +48,7 @@ function PolicySection({
 					</Button>
 				}
 			>
-				<div className="space-y-3">{children}</div>
+				{children}
 			</EditorialGroup>
 		</div>
 	);
@@ -102,13 +104,11 @@ export function PolicyDefaultsCard() {
 
 	if (policyQuery.isError) {
 		return (
-			<EditorialGroup title={m.settings_policy_defaults_title()}>
-				<InlineError
-					message={policyQuery.error.message}
-					onRetry={() => void policyQuery.refetch()}
-					retryLabel={m.retry()}
-				/>
-			</EditorialGroup>
+			<InlineError
+				message={policyQuery.error.message}
+				onRetry={() => void policyQuery.refetch()}
+				retryLabel={m.retry()}
+			/>
 		);
 	}
 
@@ -116,10 +116,6 @@ export function PolicyDefaultsCard() {
 		draft !== undefined &&
 		policyQuery.data !== undefined &&
 		JSON.stringify(draft) !== JSON.stringify(policyQuery.data.policy);
-	const sourceLabel =
-		policyQuery.data?.source.scope === "global"
-			? m.settings_policy_defaults_source_global()
-			: m.settings_policy_defaults_source_default();
 
 	const change = (updater: (current: ConversationPolicy) => ConversationPolicy) => {
 		setDraft((current) => (current === undefined ? current : updater(current)));
@@ -196,29 +192,22 @@ export function PolicyDefaultsCard() {
 	};
 
 	return (
-		<section aria-labelledby="policy-defaults-title" className="space-y-5">
-			<header>
-				<h2 id="policy-defaults-title" className="font-serif text-xl">
-					{m.settings_policy_defaults_title()}
-				</h2>
-				<p className="text-xs text-muted-foreground">{m.settings_policy_defaults_description()}</p>
-			</header>
-
+		<section aria-label={m.settings_tab_policies()} className="space-y-5">
 			{policyQuery.isPending || draft === undefined ? (
-				<div className="py-4 text-center text-[11px] text-muted-foreground">
+				<div className="py-4 text-center text-xs text-muted-foreground">
 					{m.policy_loading()}
 				</div>
 			) : (
 				<>
 					<nav
 						aria-label={m.settings_policy_jump_to()}
-						className="sticky top-0 z-10 flex gap-4 overflow-x-auto border-b border-border bg-background py-3"
+						className="sticky top-0 z-10 flex gap-4 overflow-x-auto bg-background py-2"
 					>
 						{sections.map(({ id, label }) => (
 							<a
 								key={id}
 								href={`#${id}`}
-								className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+								className="shrink-0 text-[13px] text-muted-foreground hover:text-ink"
 							>
 								{label}
 							</a>
@@ -291,11 +280,9 @@ export function PolicyDefaultsCard() {
 					</PolicySection>
 
 					<div
-						className={`flex flex-wrap items-center justify-between gap-2 border-t border-border py-3 ${dirty ? "sticky bottom-0 z-10 bg-background" : ""}`}
+						className={`flex flex-wrap items-center justify-between gap-2 py-3 ${dirty ? "sticky bottom-0 z-10 bg-background" : ""}`}
 					>
-						<span className="text-[11px] text-muted-foreground">
-							{dirty ? m.settings_unsaved_changes() : sourceLabel}
-						</span>
+						<span className="text-xs text-amber">{dirty ? m.settings_unsaved_changes() : null}</span>
 						<div className="flex flex-wrap items-center justify-end gap-1.5">
 							{dirty ? (
 								<Button
@@ -341,7 +328,7 @@ export function PolicyDefaultsCard() {
 				title={m.settings_policy_override_all_title()}
 				description={m.settings_policy_override_all_description()}
 			>
-				<p className="text-[11px] leading-4 text-muted-foreground">
+				<p className="text-xs text-muted-foreground">
 					{m.settings_policy_override_all_warning()}
 				</p>
 				<ModalActions>

@@ -5,7 +5,6 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	Archive,
 	CalendarClock,
-	ChevronRight,
 	CircleDot,
 	ExternalLink,
 	MessageCirclePlus,
@@ -30,7 +29,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp, previewText } from "../lib/format";
 import { Modal, ModalActions } from "../ui/modal";
-import { Avatar, InlineError, SidebarEmpty } from "./primitives";
+import { Avatar, InlineError, RowText, SidebarEmpty } from "./primitives";
 
 type ChatFilter = "active" | "archived" | "all";
 
@@ -50,7 +49,7 @@ function MenuAction({
 			type="button"
 			onClick={onSelect}
 			className={cn(
-				"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[11.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+				"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
 				destructive
 					? "text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10"
 					: "text-foreground hover:bg-muted focus-visible:bg-muted",
@@ -89,7 +88,7 @@ function RowActions({
 				<button
 					type="button"
 					aria-label={label}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<MoreHorizontal className="size-3.5" />
 				</button>
@@ -116,16 +115,6 @@ function RowActions({
 			</MorphPopoverContent>
 		</MorphPopover>
 	);
-}
-
-function ChatKindHint({ chat }: { chat: ChatSummary }) {
-	if (chat.kind === "group") {
-		return <span>{m.external_group_chat()}</span>;
-	}
-	if (chat.kind === "private") {
-		return <span>{m.external_private_chat()}</span>;
-	}
-	return <span>{m.local_chat()}</span>;
 }
 
 export function ChatTree({
@@ -349,24 +338,22 @@ export function ChatTree({
 	}
 	return (
 		<>
-			<div className="flex items-center justify-between px-2.5 pb-1 pt-0.5">
-				<span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-					{m.tab_chats()}
-				</span>
+			<div className="flex items-center justify-between px-3 pb-1">
+				<span className="text-sm font-semibold">{m.tab_chats()}</span>
 				<Button
 					variant="ghost"
 					size="xs"
 					onClick={() => setNewChatOpen(true)}
-					className="h-6 gap-0.5 rounded-md px-1.5 text-[11px]"
+					className="h-7 gap-1 rounded-lg px-2 text-xs"
 				>
-					<Plus className="size-3" />
+					<Plus className="size-3.5" />
 					{m.new_chat()}
 				</Button>
 			</div>
 			<div
 				role="tree"
 				aria-label={m.tab_chats()}
-				className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3"
+				className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
 			>
 				{visibleChats.length === 0 ? (
 					<SidebarEmpty
@@ -392,56 +379,23 @@ export function ChatTree({
 							.toSorted((left, right) => right.occurredAt.localeCompare(left.occurredAt))[0];
 						return (
 							<div key={chat.id} role="treeitem" aria-expanded={expandedNow} className="mb-0.5">
-								<div
-									className={cn(
-										"group flex min-h-9 items-center rounded-md pr-0.5 text-muted-foreground transition-colors",
-										"hover:bg-foreground/[0.045] hover:text-foreground",
-									)}
-								>
+								<div className="group flex min-h-12 items-center rounded-lg pr-0.5 transition-colors hover:bg-line2/60">
 									<button
 										type="button"
 										onClick={() => toggleExpanded(chat.id)}
-										className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+										className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									>
-										<ChevronRight
-											aria-hidden="true"
-											className={cn(
-												"size-3 shrink-0 text-muted-foreground/60 transition-transform duration-200",
-												expandedNow && "rotate-90",
-											)}
-										/>
 										<Avatar
-											className="size-6 [&_svg]:size-3 text-[10px]"
 											kind={
 												chat.kind === "group" ? "group" : chat.kind === "webui" ? "webui" : "human"
 											}
 											name={chat.title}
 										/>
-										<span className="min-w-0 flex-1">
-											<span className="flex items-center gap-1.5">
-												<span className="truncate text-[12.5px] font-medium text-foreground">
-													{chat.title}
-												</span>
-												<span className="shrink-0 text-[9.5px] tabular-nums text-muted-foreground">
-													{chat.sessions.length}
-												</span>
-											</span>
-											<span className="flex min-w-0 items-center gap-1 text-[10.5px] leading-4">
-												<span className="shrink-0 whitespace-nowrap text-muted-foreground/80">
-													<ChatKindHint chat={chat} />
-												</span>
-												{latest?.contentText ? (
-													<>
-														<span aria-hidden="true" className="text-muted-foreground/50">
-															·
-														</span>
-														<span className="truncate text-muted-foreground/80">
-															{previewText(latest.contentText, "")}
-														</span>
-													</>
-												) : null}
-											</span>
-										</span>
+										<RowText
+											preview={previewText(latest?.contentText, "")}
+											time={latest === undefined ? undefined : formatTimestamp(latest.occurredAt)}
+											title={chat.title}
+										/>
 									</button>
 									<button
 										type="button"
@@ -451,7 +405,7 @@ export function ChatTree({
 											setNewSessionChat(chat);
 											setNewSessionTitle("");
 										}}
-										className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-[color,background-color,opacity] hover:bg-foreground/5 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"
+										className="grid size-6 shrink-0 place-items-center rounded-lg text-muted-foreground opacity-0 outline-none transition-[color,background-color,opacity] hover:bg-line2 hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"
 									>
 										<Plus className="size-3.5" />
 									</button>
@@ -459,7 +413,7 @@ export function ChatTree({
 								{expandedNow ? (
 									<div
 										role="group"
-										className="relative ml-[0.9rem] border-l border-border/70 pl-1 pt-0"
+										className="ml-6 pl-1"
 									>
 										{chat.sessions.map((session) => {
 											const active = activeSessionId === session.id;
@@ -469,66 +423,40 @@ export function ChatTree({
 												<div
 													key={session.id}
 													className={cn(
-														"group/session flex min-h-8 items-center rounded-md pr-0.5 transition-colors",
-														active
-															? "bg-accent/25 text-foreground"
-															: "text-muted-foreground hover:bg-accent/15 hover:text-foreground",
+														"group/session flex min-h-10 items-center rounded-lg pr-0.5 transition-colors",
+														active ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
 													)}
 												>
 													<button
 														type="button"
 														onClick={() => void openSession(session.id)}
 														aria-current={active ? "page" : undefined}
-														className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pl-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+														className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
 													>
-														<span
-															aria-hidden="true"
-															className={cn(
-																"size-1 shrink-0 rounded-full",
-																session.isReceiving
-																	? "bg-primary"
-																	: session.status === "archived"
-																		? "bg-border-strong"
-																		: "bg-muted-foreground/35",
-															)}
-														/>
 														<span className="min-w-0 flex-1">
-															<span className="flex min-w-0 items-center gap-1">
-																<span className="truncate text-[12px] font-medium">
+															<span className="flex min-w-0 items-baseline gap-1.5">
+																<span className="truncate text-[13px] font-medium">
 																	{session.title}
 																</span>
-																{session.isReceiving &&
-																(chat.kind === "private" || chat.kind === "group") ? (
-																	<span className="shrink-0 rounded bg-primary/10 px-1 text-[8.5px] leading-3.5 font-medium text-primary">
-																		{m.receiving()}
-																	</span>
-																) : null}
-																{session.status === "archived" ? (
-																	<span className="shrink-0 rounded bg-muted px-1 text-[8.5px] leading-3.5">
-																		{m.archived()}
-																	</span>
-																) : null}
 																{linked !== undefined && linked.active > 0 ? (
 																	<Link
 																		aria-label={m.tasks_linked_badge({ count: linked.active })}
-																		className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1 text-[8.5px] leading-3.5 font-medium text-primary hover:bg-primary/20"
+																		className="inline-flex shrink-0 items-center gap-0.5 self-center font-mono text-xs text-muted-foreground hover:text-ink"
 																		onClick={(event) => event.stopPropagation()}
 																		params={{ sessionId: session.id }}
 																		search={{ sessionId: session.id }}
 																		to="/tasks"
 																	>
-																		<CalendarClock className="size-2.5" />
+																		<CalendarClock className="size-3" />
 																		{linked.active}
 																	</Link>
 																) : null}
-															</span>
-															<span className="mt-px flex min-w-0 items-center gap-1 text-[10px] leading-3.5 text-muted-foreground/70">
-																<span className="truncate">
-																	{previewText(message?.contentText, m.messages_empty())}
-																</span>
-																<span className="ml-auto shrink-0 tabular-nums">
+																<span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
 																	{formatTimestamp(message?.occurredAt ?? session.updatedAt)}
 																</span>
+															</span>
+															<span className="block truncate text-xs text-muted-foreground">
+																{previewText(message?.contentText, m.messages_empty())}
 															</span>
 														</span>
 													</button>

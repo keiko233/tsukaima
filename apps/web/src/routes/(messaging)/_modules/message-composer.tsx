@@ -1,7 +1,7 @@
 "use client";
 
 import { AtSign, CornerDownRight, ListEnd, X, Zap } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PromptInput } from "@tsukaima/ui/components/agents/prompt-input";
 import { Button } from "@tsukaima/ui/components/motion/button";
@@ -37,11 +37,14 @@ function storedDeliveryMode(key: string): MessageDeliveryMode {
 
 export function MessageComposer({
 	disabled,
+	modeRequest,
 	onSend,
 	sending,
 	sessionId,
 }: {
 	disabled: boolean;
+	/** The run card asked for a delivery mode; each new `nonce` applies once and focuses the input. */
+	modeRequest?: { mode: MessageDeliveryMode; nonce: number } | undefined;
 	onSend: (input: {
 		mode: MessageDeliveryMode;
 		references?: { messageId?: string; sessionId: string }[];
@@ -69,6 +72,16 @@ export function MessageComposer({
 		}),
 		enabled: referenceOpen,
 	});
+
+	const containerRef = useRef<HTMLDivElement>(null);
+	const requestedNonce = modeRequest?.nonce;
+	const requestedMode = modeRequest?.mode;
+	useEffect(() => {
+		if (requestedNonce === undefined || requestedMode === undefined) return;
+		setMode(requestedMode);
+		localStorage.setItem(modeKey, requestedMode);
+		containerRef.current?.querySelector("textarea")?.focus();
+	}, [modeKey, requestedMode, requestedNonce]);
 
 	const updateText = (next: string) => {
 		setText(next);
@@ -233,13 +246,13 @@ export function MessageComposer({
 
 	return (
 		<div className="shrink-0 bg-background px-3 pb-2.5 pt-1 sm:px-5">
-			<div className="mx-auto w-full max-w-4xl">
+			<div ref={containerRef} className="mx-auto w-full max-w-[760px]">
 				{references.length > 0 ? (
 					<div className="mb-1 flex flex-wrap gap-1">
 						{references.map((reference) => (
 							<span
 								key={reference.sessionId}
-								className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground/85"
+								className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] text-ink-soft"
 							>
 								<AtSign className="size-3 shrink-0" />
 								<span className="max-w-48 truncate">{reference.title}</span>
@@ -274,7 +287,7 @@ export function MessageComposer({
 							{modeSelect}
 						</span>
 					}
-					className={cn(sending && "opacity-80")}
+					className={cn("border-border-strong bg-card", sending && "opacity-80")}
 				/>
 			</div>
 		</div>

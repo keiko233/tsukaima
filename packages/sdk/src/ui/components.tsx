@@ -23,7 +23,7 @@ export function PluginPage({
 }) {
 	return (
 		<section className="space-y-5">
-			<h2 className={embedded ? "sr-only" : "font-serif text-2xl text-ink"}>{title}</h2>
+			<h2 className={embedded ? "sr-only" : "font-semibold text-2xl text-ink"}>{title}</h2>
 			{(description != null || actions != null) && (
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					{description != null && <p className="text-sm text-muted-foreground">{description}</p>}
@@ -153,7 +153,7 @@ export function ProgressBar({
 				className="h-1 overflow-hidden bg-muted"
 			>
 				<div
-					className="h-full bg-accent-ink transition-[width] duration-300"
+					className="h-full bg-ink transition-[width] duration-300"
 					style={{ width: `${ratio * 100}%` }}
 				/>
 			</div>
@@ -217,7 +217,7 @@ export function EmptyState({
 		<div className="grid place-items-center border-t border-border px-6 py-10 text-center">
 			<div className="max-w-md space-y-2">
 				{icon ? <div className="mx-auto text-muted-foreground">{icon}</div> : null}
-				<div className="font-serif text-lg text-ink">{title}</div>
+				<div className="font-semibold text-lg text-ink">{title}</div>
 				{description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
 				{action ? <div className="pt-2">{action}</div> : null}
 			</div>
@@ -226,10 +226,10 @@ export function EmptyState({
 }
 
 const ALERT_STYLE = {
-	danger: "border-destructive text-destructive",
-	info: "border-accent-ink text-foreground",
-	success: "border-success text-foreground",
-	warning: "border-warning text-foreground",
+	danger: "text-destructive",
+	info: "text-foreground",
+	success: "text-foreground",
+	warning: "text-amber",
 } as const;
 
 export function Alert({
@@ -244,7 +244,7 @@ export function Alert({
 	return (
 		<div
 			role={tone === "danger" ? "alert" : "status"}
-			className={cn("border-s-2 px-3 py-2.5 text-sm", ALERT_STYLE[tone])}
+			className={cn("px-3 py-2.5 text-sm", ALERT_STYLE[tone])}
 		>
 			<div className="flex items-start gap-2">
 				<span className="mt-0.5 shrink-0">

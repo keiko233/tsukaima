@@ -27,18 +27,18 @@ export function PreferenceRow({
 	return (
 		<div
 			className={cn(
-				"grid gap-x-4 gap-y-2 border-b border-border/70 py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto]",
+				"preference-row grid gap-x-4 gap-y-2 border-b border-border py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto]",
 				align === "start" ? "items-start" : "items-center",
 				className,
 			)}
 		>
 			<div className="min-w-0">
 				{htmlFor === undefined ? (
-					<div id={labelId} className="font-medium">
+					<div id={labelId}>
 						{label}
 					</div>
 				) : (
-					<label id={labelId} htmlFor={htmlFor} className="font-medium">
+					<label id={labelId} htmlFor={htmlFor}>
 						{label}
 					</label>
 				)}

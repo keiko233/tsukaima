@@ -9,7 +9,6 @@ import type {
 	UIMessage,
 } from "@tanstack/ai/client";
 import {
-	ChevronDown,
 	File as FileIcon,
 	FileAudio,
 	FileText,
@@ -50,12 +49,10 @@ import type {
 import { TSUKAIMA_ACTIVITY } from "@/lib/tanstack-ai/tsukaima-messages";
 import { runtimeUrl } from "@/lib/runtime-url";
 import { formatDateTime, formatTimestamp } from "../../_modules/lib/format";
-import { LiveTurnPartsView } from "./live-run-message";
 import { MessageText } from "./message-text";
 import { RunStatusLabel, statusTone, statusToneClass } from "./run-status";
-import { ThinkingBlock } from "./run-step-items";
-import { SubagentCard } from "./subagent-card";
-import { type ToolCallStatus, ToolCallRow } from "./tool-call-row";
+import { ProcessDisclosure } from "./process-disclosure";
+import { type ToolCallStatus } from "./tool-call-row";
 
 type DeliveryStatus = MessageSummary["deliveryStatus"];
 type MediaPart = Extract<MessageSummary["parts"][number], { type: "image" | "sticker" }>;
@@ -126,8 +123,8 @@ function deliveryLabel(status: DeliveryStatus): string {
 }
 
 function deliveryClass(status: DeliveryStatus): string {
-	if (status === "failed") return "text-destructive";
-	if (status === "uncertain") return "text-warning";
+	if (status === "failed") return "text-terra";
+	if (status === "uncertain") return "text-amber";
 	return "text-muted-foreground";
 }
 
@@ -143,14 +140,7 @@ function deliveryModeLabel(mode: MessageDeliveryMode): string {
 }
 
 function deliveryModeClass(mode: MessageDeliveryMode): string {
-	switch (mode) {
-		case "steer":
-			return "border-primary/20 bg-primary/10 text-primary";
-		case "follow-up":
-			return "border-border bg-muted text-muted-foreground";
-		case "interrupt":
-			return "border-destructive/20 bg-destructive/10 text-destructive";
-	}
+	return mode === "interrupt" ? "border-border-strong text-ink-soft" : "border-border text-muted-foreground";
 }
 
 function DeliveryModeBadge({ mode }: { mode: MessageDeliveryMode }) {
@@ -158,7 +148,7 @@ function DeliveryModeBadge({ mode }: { mode: MessageDeliveryMode }) {
 		<span
 			title={m.delivery_mode()}
 			className={cn(
-				"inline-flex shrink-0 items-center rounded-full border px-1.5 text-[10px] leading-4 font-medium",
+				"inline-flex shrink-0 items-center rounded-md border px-1.5 text-[11px] leading-4",
 				deliveryModeClass(mode),
 			)}
 		>
@@ -324,7 +314,7 @@ function ReplyPreview({
 	const jumpTargetId = reply?.messageId ?? fallbackId;
 	const clickable = onJumpToMessage !== undefined && jumpTargetId !== null;
 	const content = (
-		<div className="flex min-w-0 items-center gap-2 rounded-r-md border-l-2 border-primary/45 bg-background/45 px-2 py-1 text-left">
+		<div className="flex min-w-0 items-center gap-2 rounded-r-md border-l-2 border-border bg-background/45 px-2 py-1 text-left">
 			{inlineMedia?.mediaId !== undefined ? (
 				<img
 					src={runtimeUrl(`/media/${encodeURIComponent(inlineMedia.mediaId)}`)}
@@ -595,161 +585,6 @@ export function parseAssistant(message: UIMessage): ParsedAssistant {
 	return parsed;
 }
 
-function processToolCount(rounds: readonly ProcessRound[]): number {
-	let count = 0;
-	for (const round of rounds) count += round.tools.length;
-	return count;
-}
-
-function processSeconds(rounds: readonly ProcessRound[], elapsed: number | undefined): number {
-	if (elapsed !== undefined) return elapsed;
-	let ms = 0;
-	for (const round of rounds) ms += round.durationMs ?? 0;
-	return Math.round(ms / 1_000);
-}
-
-function processStopLabel(stopReason: RunRound["stopReason"]): string | undefined {
-	if (stopReason === "aborted") return m.run_round_stop_aborted();
-	if (stopReason === "error") return m.run_round_stop_error();
-	return undefined;
-}
-
-function ProcessRoundBody({
-	round,
-	markdown,
-	working = false,
-}: {
-	round: ProcessRound;
-	markdown: boolean;
-	working?: boolean;
-}) {
-	const stop = processStopLabel(round.stopReason);
-	const roundWorking = round.active || working;
-	const showHeader =
-		round.roundIndex > 0 ||
-		round.model !== undefined ||
-		round.durationMs !== undefined ||
-		stop !== undefined;
-	const meta = [
-		round.model?.modelId ?? round.model?.providerId,
-		round.durationMs === undefined ? undefined : `${(round.durationMs / 1_000).toFixed(1)}s`,
-	]
-		.filter((value): value is string => value !== undefined && value.length > 0)
-		.join(" · ");
-	return (
-		<div className="flex w-full min-w-0 flex-col items-start gap-1">
-			{showHeader ? (
-				<div className="flex flex-wrap items-center gap-1.5 text-[10px] leading-4 text-muted-foreground/70">
-					<span className="font-medium text-foreground/70">
-						{m.run_round_label({ n: round.roundIndex + 1 })}
-					</span>
-					{meta.length === 0 ? null : <span>· {meta}</span>}
-					{stop === undefined ? null : (
-						<span
-							className={cn(
-								"rounded px-1.5 py-0 text-[9.5px] font-medium",
-								round.stopReason === "error"
-									? "bg-destructive/10 text-destructive"
-									: "bg-warning/15 text-warning",
-							)}
-						>
-							{stop}
-						</span>
-					)}
-				</div>
-			) : null}
-			{round.thinking.trim().length === 0 ? null : (
-				<ThinkingBlock defaultOpen={roundWorking} text={round.thinking} working={roundWorking} />
-			)}
-			{round.tools.map((tool) => (
-				<ToolCallRow
-					key={tool.id}
-					argumentsText={tool.argumentsText}
-					isError={tool.isError}
-					output={tool.output}
-					state={tool.state}
-					toolName={tool.name}
-				/>
-			))}
-			{round.texts.map((text, index) => (
-				<div key={`text-${index}`} className="flex w-full min-w-0 flex-col items-start gap-0.5">
-					<span className="text-[11px] leading-5 text-muted-foreground">{m.run_step_text()}</span>
-					<MessageText
-						className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80"
-						markdown={markdown}
-						streaming={roundWorking}
-						text={text}
-					/>
-				</div>
-			))}
-			{round.failure === undefined ? null : (
-				<p className="max-w-full text-left text-[11px] leading-5 text-destructive">
-					{round.failure}
-				</p>
-			)}
-		</div>
-	);
-}
-
-/** Collapsible turn-activity disclosure: `N rounds · M tools · Xs`, expanded into the timeline. */
-export function ProcessDisclosure({
-	rounds,
-	markdown,
-	working,
-	elapsedSeconds,
-	hasAnswer = false,
-}: {
-	rounds: readonly ProcessRound[];
-	markdown: boolean;
-	working: boolean;
-	elapsedSeconds?: number | undefined;
-	hasAnswer?: boolean;
-}) {
-	const [open, setOpen] = useState(working);
-	const roundCount = rounds.length;
-	const toolCount = processToolCount(rounds);
-	const expanded = working || open;
-	if (roundCount === 0 && toolCount === 0) return null;
-	const seconds = processSeconds(rounds, elapsedSeconds);
-	return (
-		<div className="flex w-full min-w-0 flex-col items-start">
-			<button
-				type="button"
-				aria-expanded={expanded}
-				onClick={() => setOpen((value) => !value)}
-				className="inline-flex max-w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-			>
-				<span className="font-medium">
-					{m.run_activity_summary({
-						rounds: String(roundCount),
-						seconds: String(seconds),
-						tools: String(toolCount),
-					})}
-				</span>
-				<span className="text-muted-foreground/60">
-					{expanded ? m.run_activity_hide() : m.run_activity_show()}
-				</span>
-				<ChevronDown
-					aria-hidden="true"
-					className={cn("size-3 transition-transform", expanded && "rotate-180")}
-				/>
-			</button>
-			{expanded ? (
-				<div className="mt-1.5 flex w-full min-w-0 flex-col items-start gap-2">
-					{rounds.map((round, index) => (
-						<ProcessRoundBody
-							key={`round-${round.roundIndex}`}
-							markdown={markdown}
-							round={round}
-							working={working && !hasAnswer && index === rounds.length - 1}
-						/>
-					))}
-				</div>
-			) : null}
-		</div>
-	);
-}
-
 /* ── segment header ───────────────────────────────────────────────────────── */
 
 function segmentStatusLabel(status: RunSegmentStatus): string {
@@ -791,16 +626,16 @@ function SegmentHeader({ segment }: { segment: SegmentStatusActivityContent }) {
 			? undefined
 			: Math.round((segment.durationMs / 1_000) * 10) / 10;
 	return (
-		<div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px] leading-5 text-muted-foreground">
-			<span className="font-medium text-foreground/80">{m.run_segment_title()}</span>
-			<span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">
+		<div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-[12px] leading-5 text-muted-foreground">
+			<span className="font-medium text-ink-soft">{m.run_segment_title()}</span>
+			<span>
 				{segmentTriggerLabel(segment.triggerKind)}
 			</span>
-			<span className={cn("rounded px-1.5 text-[10px] font-medium", statusToneClass(tone))}>
-				{segmentStatusLabel(segment.status)}
-			</span>
+			{tone === "completed" || tone === "working" ? null : (
+				<span className={statusToneClass(tone)}>{segmentStatusLabel(segment.status)}</span>
+			)}
 			{seconds === undefined ? null : (
-				<span className="tabular-nums text-muted-foreground/60">{seconds}s</span>
+				<span className="font-mono tabular-nums text-faint">{seconds}s</span>
 			)}
 		</div>
 	);
@@ -823,6 +658,8 @@ export interface UiMessageRowProps {
 	message: UIMessage;
 	now: number;
 	onJumpToMessage?: ((messageId: string) => void) | undefined;
+	/** Switches the composer to a delivery mode so the next send steers or interrupts the run. */
+	onRequestMode?: ((mode: "steer" | "interrupt") => void) | undefined;
 }
 
 function shouldRenderUserMarkdown(meta: TsukaimaMeta | undefined, markdown: boolean): boolean {
@@ -877,18 +714,15 @@ function UserRow({
 	const showBubble = texts.length > 0 || media.length > 0 || replyLurk === undefined;
 	return (
 		<Message from={self ? "user" : "assistant"} align={self ? "end" : "start"} className="gap-2">
-			<MessageAvatar placeholder={grouped} className="size-6 text-[10px] [&_svg]:size-3">
+			<MessageAvatar placeholder={grouped} className="size-7 text-[11px] [&_svg]:size-3">
 				{senderName(meta).slice(0, 1).toUpperCase()}
 			</MessageAvatar>
 			<MessageContent className="gap-1">
 				{grouped ? null : (
 					<MessageHeader className="gap-1 px-0.5">
-						<span className="text-[11px] font-medium text-foreground/85">{senderName(meta)}</span>
+						<span className="text-[12px] font-medium text-ink">{senderName(meta)}</span>
 						{timeIso === undefined ? null : (
 							<>
-								<span aria-hidden="true" className="text-muted-foreground/40">
-									·
-								</span>
 								<time dateTime={timeIso} title={formatDateTime(timeIso)}>
 									{formatTimestamp(timeIso)}
 								</time>
@@ -985,6 +819,7 @@ function AssistantRow({
 	now,
 	phase,
 	active,
+	onRequestMode,
 }: {
 	message: UIMessage;
 	meta: TsukaimaMeta | undefined;
@@ -993,6 +828,7 @@ function AssistantRow({
 	now: number;
 	phase: PhaseActivityContent | undefined;
 	active: boolean;
+	onRequestMode?: ((mode: "steer" | "interrupt") => void) | undefined;
 }) {
 	const parsed = parseAssistant(message);
 	const effectivePhase = phase ?? parsed.phase;
@@ -1002,71 +838,49 @@ function AssistantRow({
 	const processWorking = working || parsed.process.some((round) => round.active);
 	const timeIso = message.createdAt?.toISOString();
 	const showHeader = !grouped || active;
+	const hasProcess = parsed.process.length > 0 || parsed.subagents.length > 0;
 	return (
 		<Message from="assistant" align="start" className="gap-2">
-			<MessageAvatar
-				placeholder={grouped}
-				className="size-6 border border-primary/20 bg-primary/10 text-[10px] text-primary [&_svg]:size-3"
-			>
+			<MessageAvatar placeholder={grouped} className="size-7 text-[11px] [&_svg]:size-3">
 				E
 			</MessageAvatar>
 			<MessageContent className="gap-1">
 				{showHeader ? (
 					<MessageHeader className="gap-1 px-0.5">
-						<span className="font-medium text-foreground/85">{senderName(meta)}</span>
-						{active ? (
-							<>
-								<span aria-hidden="true" className="text-muted-foreground/40">
-									·
-								</span>
-								<RunStatusLabel
-									failure={effectivePhase?.failure}
-									phase={effectivePhase?.phase}
-									status={effectivePhase?.status}
-									working={working}
-									elapsedSeconds={elapsed}
-								/>
-							</>
+						<span className="text-[12px] font-medium text-ink">{senderName(meta)}</span>
+						{active && !hasProcess ? (
+							<RunStatusLabel
+								failure={effectivePhase?.failure}
+								phase={effectivePhase?.phase}
+								status={effectivePhase?.status}
+								working={working}
+								elapsedSeconds={elapsed}
+							/>
 						) : timeIso === undefined ? null : (
-							<>
-								<span aria-hidden="true" className="text-muted-foreground/40">
-									·
-								</span>
-								<time dateTime={timeIso} title={formatDateTime(timeIso)}>
-									{formatTimestamp(timeIso)}
-								</time>
-							</>
+							<time
+								className="font-mono"
+								dateTime={timeIso}
+								title={formatDateTime(timeIso)}
+							>
+								{formatTimestamp(timeIso)}
+							</time>
 						)}
 						{effectivePhase?.failure === undefined ? null : (
-							<span className="min-w-0 truncate text-destructive">{effectivePhase.failure}</span>
+							<span className="min-w-0 truncate text-terra">{effectivePhase.failure}</span>
 						)}
 					</MessageHeader>
 				) : null}
 				{parsed.segment === undefined ? null : <SegmentHeader segment={parsed.segment} />}
-				{parsed.process.length > 0 ? (
+				{hasProcess ? (
 					<ProcessDisclosure
 						elapsedSeconds={elapsed}
 						hasAnswer={hasAnswer}
 						markdown={markdown}
 						rounds={parsed.process}
+						subagents={parsed.subagents}
 						working={processWorking}
 					/>
 				) : null}
-				{parsed.subagents.length === 0 ? null : (
-					<div className="flex w-full max-w-[46rem] min-w-0 flex-col items-start gap-1.5">
-						{parsed.subagents.map((subagent, index) => (
-							<SubagentCard content={subagent} key={`subagent-${subagent.id}-${index}`}>
-								{subagent.parts.length > 0 ? (
-									<LiveTurnPartsView
-										markdown
-										parts={subagent.parts}
-										working={processWorking && subagent.status === "running"}
-									/>
-								) : null}
-							</SubagentCard>
-						))}
-					</div>
-				)}
 				{hasAnswer ? (
 					<MessageBubble variant="ghost" className="max-w-full">
 						<MessageBubbleContent className="max-w-[46rem]">
@@ -1100,6 +914,20 @@ function AssistantRow({
 						</MessageBubbleContent>
 					</MessageBubble>
 				) : null}
+				{working && onRequestMode !== undefined ? (
+					<div className="flex gap-1.5">
+						{(["steer", "interrupt"] as const).map((target) => (
+							<button
+								key={target}
+								type="button"
+								onClick={() => onRequestMode(target)}
+								className="h-6 rounded-md border border-border-strong px-2 text-[12px] text-ink-soft outline-none hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								{target === "steer" ? m.run_card_steer_action() : m.run_card_interrupt_action()}
+							</button>
+						))}
+					</div>
+				) : null}
 				{parsed.replyDecision === undefined ? null : (
 					<ReplyDecisionDetails
 						ambient={meta?.triggerClassification === "ambient"}
@@ -1119,6 +947,7 @@ export function UiMessageRow({
 	onJumpToMessage,
 	phase,
 	active,
+	onRequestMode,
 }: UiMessageRowProps) {
 	const meta = tsukaimaMeta(message);
 	if (message.role === "assistant") {
@@ -1130,6 +959,7 @@ export function UiMessageRow({
 				message={message}
 				meta={meta}
 				now={now}
+				onRequestMode={onRequestMode}
 				phase={phase}
 			/>
 		);
@@ -1156,10 +986,7 @@ export function WorkingHeader({
 	const elapsed = phaseElapsed(phase, now);
 	return (
 		<div className="flex w-full min-w-0 items-center gap-2 px-0.5 text-[11px] text-muted-foreground">
-			<span className="font-medium text-foreground/85">{m.message_sender_tsukaima()}</span>
-			<span aria-hidden="true" className="text-muted-foreground/40">
-				·
-			</span>
+			<span className="text-[12px] font-medium text-ink">{m.message_sender_tsukaima()}</span>
 			<RunStatusLabel
 				failure={phase?.failure}
 				phase={phase?.phase}

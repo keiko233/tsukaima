@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import type { RunSegmentSummary } from "@tsukaima/contracts";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -102,25 +102,22 @@ export function RunSegmentCard({
 		(segment.durationMs === null ? undefined : Math.round((segment.durationMs / 1_000) * 10) / 10);
 	const tone = statusTone({ failure, status, working });
 	return (
-		<div className="flex w-full max-w-[46rem] flex-col items-start gap-1 rounded-lg border border-dashed border-border/70 bg-muted/20 px-2.5 py-1.5">
-			<div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px] leading-5 text-muted-foreground">
-				<Activity aria-hidden="true" className="size-3 shrink-0" />
-				<span className="font-medium text-foreground/80">{m.run_segment_title()}</span>
-				<span className="rounded bg-background/70 px-1.5 text-[10px] text-muted-foreground">
-					{runSegmentTriggerLabel(segment.triggerKind)}
-				</span>
-				<span className={cn("rounded px-1.5 text-[10px] font-medium", statusToneClass(tone))}>
-					{runSegmentStatusLabel(status)}
-				</span>
+		<div className="flex w-full max-w-[46rem] flex-col items-start gap-1 rounded-lg border border-border bg-sidebar px-3 py-1.5">
+			<div className="flex min-h-8 w-full min-w-0 flex-wrap items-center gap-2 text-[12px] leading-5 text-muted-foreground">
+				<span className="font-medium text-ink">{m.run_segment_title()}</span>
+				<span>{runSegmentTriggerLabel(segment.triggerKind)}</span>
+				{tone === "completed" || tone === "working" ? null : (
+					<span className={statusToneClass(tone)}>{runSegmentStatusLabel(status)}</span>
+				)}
 				{durationSeconds === undefined ? null : (
-					<span className="tabular-nums text-muted-foreground/60">{durationSeconds}s</span>
+					<span className="font-mono tabular-nums text-faint">{durationSeconds}s</span>
 				)}
 				{hasActivity ? (
 					<button
 						type="button"
 						onClick={() => setOpen((value) => !value)}
 						aria-expanded={open}
-						className="ms-auto inline-flex items-center gap-1 rounded px-1 py-0.5 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+						className="ms-auto inline-flex items-center gap-1 rounded px-1 py-0.5 outline-none transition-colors hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						<span>{open ? m.run_steps_summary() : m.run_steps_show()}</span>
 						<ChevronDown
@@ -131,7 +128,7 @@ export function RunSegmentCard({
 				) : null}
 			</div>
 			{failure === undefined ? null : (
-				<p className="max-w-full text-left text-[11px] leading-5 text-destructive">{failure}</p>
+				<p className="max-w-full text-left text-[12px] leading-5 text-terra">{failure}</p>
 			)}
 			{open && liveTurn !== undefined && liveTurn.parts.length > 0 ? (
 				<LiveTurnPartsView

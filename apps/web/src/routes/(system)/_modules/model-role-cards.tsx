@@ -7,31 +7,14 @@ import {
 	type ModelRoleRouting,
 	type ModelRoutingSource,
 	type ModelSelection,
-	type ThinkingLevel,
 } from "@tsukaima/contracts";
+import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import {
-	EditorialGroup,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	PreferenceRow,
-} from "@tsukaima/ui";
 import { Plus, Trash2 } from "lucide-react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import {
-	modelOptionLabel,
-	modelSelectionKey,
-	parseModelSelectionKey,
-	THINKING_LEVELS,
-	thinkingLevelLabel,
-} from "../../_modules/policy/conversation-policy-fields";
-
-const NONE = "__none__";
+import { SelectionPicker } from "./model-controls";
 
 /** Roles rendered as `modelPolicies` capabilities, grouped the way an operator thinks about them. */
 export const ROLE_GROUPS: readonly {
@@ -91,55 +74,43 @@ function sourceLabel(source: ModelRoutingSource): string {
 	}
 }
 
-function ModelSelect({
+function RoleModelRow({
 	disabled,
+	hint,
 	label,
 	models,
 	onChange,
+	children,
 	value,
 }: {
+	readonly children?: React.ReactNode;
 	readonly disabled: boolean;
+	readonly hint?: React.ReactNode;
 	readonly label: string;
 	readonly models: readonly ModelCatalogEntry[];
 	readonly onChange: (value: ModelSelection | undefined) => void;
 	readonly value: ModelSelection | undefined;
 }) {
-	const selected = value === undefined ? NONE : modelSelectionKey(value);
-	const missing =
-		value !== undefined &&
-		!models.some((model) => model.id === value.modelId && model.providerId === value.providerId);
 	return (
-		<PreferenceRow label={label}>
-			<EditorialSelect
-				disabled={disabled}
-				value={selected}
-				onValueChange={(next) => onChange(next === NONE ? undefined : parseModelSelectionKey(next))}
-			>
-				<EditorialSelectTrigger aria-label={label} className="w-full">
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>
-					<EditorialSelectItem value={NONE}>{m.settings_models_clear()}</EditorialSelectItem>
-					{models.map((model) => (
-						<EditorialSelectItem
-							key={`${model.providerId}:${model.id}`}
-							value={modelSelectionKey({ modelId: model.id, providerId: model.providerId })}
-						>
-							{modelOptionLabel(model)}
-						</EditorialSelectItem>
-					))}
-					{missing && value !== undefined ? (
-						<EditorialSelectItem value={modelSelectionKey(value)}>
-							{`${value.modelId} · ${m.settings_models_unavailable()}`}
-						</EditorialSelectItem>
-					) : null}
-				</EditorialSelectContent>
-			</EditorialSelect>
+		<PreferenceRow label={label} {...(hint === undefined ? {} : { hint })}>
+			<div className="flex flex-col items-end gap-1">
+				<SelectionPicker
+					ariaLabel={label}
+					disabled={disabled}
+					models={models}
+					noneLabel={m.settings_models_clear()}
+					unavailableLabel={m.settings_models_unavailable()}
+					value={value}
+					onChange={onChange}
+				/>
+				{children}
+			</div>
 		</PreferenceRow>
 	);
 }
 
-export function RoleCard({
+/** Primary + fallback rows for one routing role, rendered flat so they join the parent group. */
+export function RoleRows({
 	catalog,
 	disabled,
 	label,
@@ -158,72 +129,47 @@ export function RoleCard({
 	const offered = showAll ? catalog : role.eligible;
 	const resolved = role.resolved;
 	const fallbacks = role.fallbacks;
+	const noEligible = role.eligible.length === 0 && !showAll;
 	return (
-		<EditorialGroup title={label}>
-			<div className="space-y-2">
-				<div className="flex flex-wrap items-center gap-2 text-xs">
-					<span className="text-muted-foreground">{m.settings_models_resolved()}:</span>
-					{resolved === undefined ? (
-						<span className="text-muted-foreground">{m.settings_models_unresolved()}</span>
-					) : (
-						<>
+		<>
+			<RoleModelRow
+				disabled={disabled}
+				hint={
+					<>
+						{resolved === undefined ? (
+							<span className="text-amber">{m.settings_models_unresolved()}</span>
+						) : (
 							<span className="font-mono">
-								{resolved.providerId}/{resolved.modelId}
+								{resolved.providerId}/{resolved.modelId} · {sourceLabel(resolved.source)}
 							</span>
-							<span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-								{sourceLabel(resolved.source)}
-							</span>
-							{role.unavailable ? (
-								<span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-destructive">
-									{m.settings_models_unavailable()}
-								</span>
-							) : null}
-						</>
-					)}
-					<span className="ms-auto text-[11px] text-muted-foreground">
-						{m.settings_models_usage({
-							calls: String(role.usage.calls),
-							input: String(role.usage.inputTokens),
-							output: String(role.usage.outputTokens),
-						})}
-					</span>
-				</div>
-				{role.eligible.length === 0 && !showAll ? (
-					<p className="text-xs text-muted-foreground">{m.settings_models_no_eligible()}</p>
-				) : null}
-				<ModelSelect
-					disabled={disabled}
-					label={m.settings_models_primary()}
-					models={offered}
-					value={role.primary}
-					onChange={(value) => {
-						if (value === undefined) {
-							onClear();
-							return;
-						}
-						onSave(value, fallbacks);
-					}}
-				/>
-				{fallbacks.map((fallback, index) => (
-					<ModelSelect
-						key={`${fallback.providerId}:${fallback.modelId}:${index}`}
-						disabled={disabled}
-						label={`${m.settings_models_fallbacks()} ${index + 1}`}
-						models={offered}
-						value={fallback}
-						onChange={(value) => {
-							if (role.primary === undefined) return;
-							if (value === undefined) {
-								onSave(role.primary, fallbacks.filter((_, position) => position !== index));
-								return;
-							}
-							onSave(
-								role.primary,
-								fallbacks.map((entry, position) => (position === index ? value : entry)),
-							);
-						}}
-					/>
-				))}
+						)}
+						{role.unavailable ? (
+							<span className="text-amber"> · {m.settings_models_unavailable()}</span>
+						) : null}
+						<span className="font-mono">
+							{" · "}
+							{m.settings_models_usage({
+								calls: String(role.usage.calls),
+								input: String(role.usage.inputTokens),
+								output: String(role.usage.outputTokens),
+							})}
+						</span>
+						{noEligible ? (
+							<span className="block text-amber">{m.settings_models_no_eligible()}</span>
+						) : null}
+					</>
+				}
+				label={label}
+				models={offered}
+				value={role.primary}
+				onChange={(value) => {
+					if (value === undefined) {
+						onClear();
+						return;
+					}
+					onSave(value, fallbacks);
+				}}
+			>
 				<div className="flex flex-wrap justify-end gap-1">
 					<Button
 						size="xs"
@@ -255,8 +201,28 @@ export function RoleCard({
 						{showAll ? m.settings_models_matching_only() : m.settings_models_show_all()}
 					</Button>
 				</div>
-			</div>
-		</EditorialGroup>
+			</RoleModelRow>
+			{fallbacks.map((fallback, index) => (
+				<RoleModelRow
+					key={`${fallback.providerId}:${fallback.modelId}:${index}`}
+					disabled={disabled}
+					label={`${m.settings_models_fallbacks()} ${index + 1}`}
+					models={offered}
+					value={fallback}
+					onChange={(value) => {
+						if (role.primary === undefined) return;
+						if (value === undefined) {
+							onSave(role.primary, fallbacks.filter((_, position) => position !== index));
+							return;
+						}
+						onSave(
+							role.primary,
+							fallbacks.map((entry, position) => (position === index ? value : entry)),
+						);
+					}}
+				/>
+			))}
+		</>
 	);
 }
 
@@ -293,17 +259,14 @@ export function ModelRoleCards() {
 		return <p className="text-sm text-muted-foreground">{m.settings_models_empty()}</p>;
 	}
 	return (
-		<div className="space-y-7">
+		<>
 			{ROLE_GROUPS.map((group) => (
-				<section key={group.id} className="space-y-3">
-					<h3 className="text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
-						{group.title()}
-					</h3>
+				<EditorialGroup key={group.id} framed title={group.title()}>
 					{group.roles.map((entry) => {
 						const role = roles.get(entry.capability);
 						if (role === undefined) return null;
 						return (
-							<RoleCard
+							<RoleRows
 								key={entry.capability}
 								catalog={catalog}
 								disabled={disabled}
@@ -324,103 +287,8 @@ export function ModelRoleCards() {
 							/>
 						);
 					})}
-				</section>
+				</EditorialGroup>
 			))}
-		</div>
-	);
-}
-
-/**
- * Chat, workspace, and hygiene defaults live in runtime settings rather than `modelPolicies`,
- * so they are rendered here as the same kind of card with the same resolved-model badge.
- */
-export function ConversationModelCards() {
-	const toast = useToast();
-	const queryClient = useQueryClient();
-	const settingsQuery = useQuery(orpc.admin.settings.get.queryOptions());
-	const updateSettings = useMutation(
-		orpc.admin.settings.update.mutationOptions({
-			onError: (error) =>
-				toast.error(m.toast_settings_save_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.toast_settings_saved());
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.key() });
-			},
-		}),
-	);
-	const settings = settingsQuery.data;
-	const models = settings?.availableModels ?? [];
-	const active = models[0];
-	return (
-		<EditorialGroup title={m.settings_models_group_conversation()}>
-			<ModelSelect
-				disabled={updateSettings.isPending}
-				label={m.settings_models_role_chat()}
-				models={models}
-				value={settings?.chatModel}
-				onChange={(value) => updateSettings.mutate({ chatModel: value ?? null })}
-			/>
-			<PreferenceRow label={m.settings_models_thinking()}>
-				<EditorialSelect
-					disabled={updateSettings.isPending}
-					value={settings?.chatThinking ?? NONE}
-					onValueChange={(next) =>
-						updateSettings.mutate({ chatThinking: next === NONE ? null : (next as ThinkingLevel) })
-					}
-				>
-					<EditorialSelectTrigger aria-label={m.settings_models_thinking()} className="w-full">
-						<EditorialSelectValue />
-					</EditorialSelectTrigger>
-					<EditorialSelectContent>
-						<EditorialSelectItem value={NONE}>{m.effort_default()}</EditorialSelectItem>
-						{THINKING_LEVELS.map((level) => (
-							<EditorialSelectItem key={level} value={level}>
-								{thinkingLevelLabel(level)}
-							</EditorialSelectItem>
-						))}
-					</EditorialSelectContent>
-				</EditorialSelect>
-			</PreferenceRow>
-			<ModelSelect
-				disabled={updateSettings.isPending}
-				label={m.settings_models_role_workspace()}
-				models={models}
-				value={settings?.workspaceModel}
-				onChange={(value) => updateSettings.mutate({ workspaceModel: value ?? null })}
-			/>
-			<PreferenceRow label={m.settings_models_thinking()}>
-				<EditorialSelect
-					disabled={updateSettings.isPending}
-					value={settings?.workspaceThinking ?? NONE}
-					onValueChange={(next) =>
-						updateSettings.mutate({
-							workspaceThinking: next === NONE ? null : (next as ThinkingLevel),
-						})
-					}
-				>
-					<EditorialSelectTrigger aria-label={m.settings_models_thinking()} className="w-full">
-						<EditorialSelectValue />
-					</EditorialSelectTrigger>
-					<EditorialSelectContent>
-						<EditorialSelectItem value={NONE}>{m.effort_default()}</EditorialSelectItem>
-						{THINKING_LEVELS.map((level) => (
-							<EditorialSelectItem key={level} value={level}>
-								{thinkingLevelLabel(level)}
-							</EditorialSelectItem>
-						))}
-					</EditorialSelectContent>
-				</EditorialSelect>
-			</PreferenceRow>
-			<ModelSelect
-				disabled={updateSettings.isPending}
-				label={m.settings_models_role_hygiene()}
-				models={models}
-				value={settings?.hygieneModel}
-				onChange={(value) => updateSettings.mutate({ hygieneModel: value ?? null })}
-			/>
-			{active === undefined ? null : (
-				<p className="py-2 text-xs text-muted-foreground">{m.settings_models_cross_link()}</p>
-			)}
-		</EditorialGroup>
+		</>
 	);
 }

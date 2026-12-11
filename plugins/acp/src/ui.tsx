@@ -279,7 +279,7 @@ function CapabilityButton({
 		<Button
 			size="xs"
 			variant="ghost"
-			className="rounded-full bg-muted text-muted-foreground aria-pressed:bg-accent-soft aria-pressed:text-accent-ink"
+			className="rounded-full bg-muted text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
 			aria-pressed={active}
 			onClick={onClick}
 		>
@@ -1537,7 +1537,7 @@ function AcpPanel() {
 						</PreferenceRow>
 
 						<div className="mt-5 border-t border-line pt-3">
-							<div className="text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+							<div className="text-[13px] font-medium text-muted-foreground">
 								{t.t("capabilities_security")}
 							</div>
 						</div>

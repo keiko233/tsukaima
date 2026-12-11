@@ -36,27 +36,27 @@
 }
 
 :root {
-	--paper: #f7f5f0;
-	--side: #efece6;
-	--rail: #e8e4dd;
-	--ink: #1f2328;
-	--ink-soft: #3a3e44;
-	--muted-ink: #68645d;
-	--faint: #8e8980;
-	--line: rgb(31 35 40 / 0.09);
-	--line2: rgb(31 35 40 / 0.17);
-	--accent-ink: #48667b;
-	--sage: #3b6b51;
-	--amber: #8e6514;
-	--terra: #b4453c;
-	--card: #fbfaf7;
-	--accent-fg: #fff;
+	--paper: #faf9f7;
+	--side: #f3f2ee;
+	--rail: #efeeea;
+	--ink: #1f1e1d;
+	--ink-soft: #3d3b37;
+	--muted-ink: #6b6861;
+	--faint: #858279;
+	--line: rgb(31 30 29 / 0.1);
+	--line2: rgb(31 30 29 / 0.18);
+	--accent-ink: #3d3b37;
+	--sage: #4e7a5a;
+	--amber: #946a1c;
+	--terra: #b5483d;
+	--card: #ffffff;
+	--accent-fg: #faf9f7;
 	--destructive-foreground: #fff;
-	--glass-bg: rgb(251 250 247 / 0.62);
-	--glass-border: rgb(41 44 48 / 0.1);
-	--glass-strong-bg: rgb(251 250 247 / 0.82);
-	--glass-thin-bg: rgb(246 244 240 / 0.5);
-	--glass-shadow: 0 24px 60px -28px rgb(41 44 48 / 0.28);
+	--glass-bg: #ffffff;
+	--glass-border: rgb(31 30 29 / 0.1);
+	--glass-strong-bg: #ffffff;
+	--glass-thin-bg: #f3f2ee;
+	--glass-shadow: 0 12px 32px -16px rgb(31 30 29 / 0.22);
 	--chart-messages: #5c7285;
 	--chart-tools: #a35c45;
 	--chart-persona: #4f7d63;
@@ -67,32 +67,32 @@
 	--chart-buffer: #a39d93;
 	--chart-deferred: #b3ada3;
 	--chart-free: #e5e1d9;
-	--log-bg: #fbfaf7;
+	--log-bg: #f3f2ee;
 	color-scheme: light;
 }
 
 .dark {
-	--paper: #131518;
-	--side: #181b1f;
-	--rail: #0f1114;
-	--ink: #ece8e0;
-	--ink-soft: #cfcbc2;
-	--muted-ink: #9a958c;
-	--faint: #6e6b64;
-	--line: rgb(236 232 224 / 0.085);
-	--line2: rgb(236 232 224 / 0.16);
-	--accent-ink: #8faec4;
-	--sage: #7bb395;
-	--amber: #d7ab57;
-	--terra: #e27c72;
-	--card: #181b1f;
-	--accent-fg: #131518;
-	--destructive-foreground: #131518;
-	--glass-bg: rgb(27 30 34 / 0.66);
-	--glass-border: rgb(242 239 233 / 0.09);
-	--glass-strong-bg: rgb(35 39 43 / 0.76);
-	--glass-thin-bg: rgb(22 24 27 / 0.55);
-	--glass-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.55);
+	--paper: #262624;
+	--side: #1f1e1d;
+	--rail: #1f1e1d;
+	--ink: #f2f0ea;
+	--ink-soft: #e2dfd7;
+	--muted-ink: #9c998f;
+	--faint: #8d8a81;
+	--line: #3a3936;
+	--line2: #4a4844;
+	--accent-ink: #e2dfd7;
+	--sage: #8db596;
+	--amber: #d4a55a;
+	--terra: #e07a6e;
+	--card: #2b2a28;
+	--accent-fg: #262624;
+	--destructive-foreground: #262624;
+	--glass-bg: #2b2a28;
+	--glass-border: #3a3936;
+	--glass-strong-bg: #2b2a28;
+	--glass-thin-bg: #1f1e1d;
+	--glass-shadow: 0 16px 40px -20px rgb(0 0 0 / 0.6);
 	--chart-messages: #90a1ae;
 	--chart-tools: #d29a72;
 	--chart-persona: #86b39b;
@@ -100,19 +100,19 @@
 	--chart-memories: #a8a29a;
 	--chart-turn: #9dbaba;
 	--chart-other: #8e8a83;
-	--chart-buffer: #6e7378;
-	--chart-deferred: #7d8288;
-	--chart-free: #343a41;
-	--log-bg: #0f1114;
+	--chart-buffer: #6e6b64;
+	--chart-deferred: #7d7a72;
+	--chart-free: #353431;
+	--log-bg: #1f1e1d;
 	color-scheme: dark;
 }
 
 @theme inline {
 	--font-serif:
-		"Bricolage Grotesque Variable", "Smiley Sans Oblique", "Noto Serif SC", Georgia, serif;
+		"Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 	--font-sans:
-		"Outfit Variable", "LXGW Neo XiHei", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-	--font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+		"Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+	--font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 
 	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 	--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -214,7 +214,7 @@
 		background: var(--background);
 		color: var(--foreground);
 		font-family: var(--font-sans);
-		font-size: 13.5px;
+		font-size: 13px;
 		line-height: 1.5;
 		font-synthesis: none;
 		text-rendering: optimizeLegibility;
@@ -281,21 +281,16 @@
 
 	.glass {
 		background: var(--glass-bg);
-		backdrop-filter: blur(20px) saturate(160%);
 		border: 1px solid var(--glass-border);
-		box-shadow:
-			0 1px 0 0 rgb(255 255 255 / 0.06) inset,
-			var(--glass-shadow);
+		box-shadow: var(--glass-shadow);
 	}
 
 	.glass-strong {
 		background: var(--glass-strong-bg);
-		backdrop-filter: blur(16px);
 	}
 
 	.glass-thin {
 		background: var(--glass-thin-bg);
-		backdrop-filter: blur(12px);
 		border: 1px solid var(--glass-border);
 	}
 

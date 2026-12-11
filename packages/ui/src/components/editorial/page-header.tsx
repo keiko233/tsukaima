@@ -28,11 +28,11 @@ export function EditorialPageHeader({
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="min-w-0 space-y-1">
 					{eyebrow != null && (
-						<div className="text-[11px] tracking-[0.14em] text-muted-foreground uppercase">
+						<div className="text-[13px] font-medium text-muted-foreground">
 							{eyebrow}
 						</div>
 					)}
-					<Heading className="font-serif text-2xl text-ink">{title}</Heading>
+					<Heading className="font-semibold text-2xl text-ink">{title}</Heading>
 					{meta != null && (
 						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
 							{meta}

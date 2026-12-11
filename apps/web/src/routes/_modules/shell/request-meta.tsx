@@ -31,15 +31,15 @@ export function requestStatusLabel(status: RequestRow["status"]): string {
 export function requestStatusClass(status: RequestRow["status"]): string {
 	switch (status) {
 		case "pending":
-			return "bg-warning/10 text-warning";
+			return "text-amber";
 		case "approved":
-			return "bg-success/10 text-success";
+			return "text-muted-foreground";
 		case "rejected":
-			return "bg-muted text-muted-foreground";
+			return "text-muted-foreground";
 		case "failed":
-			return "bg-destructive/10 text-destructive";
+			return "text-terra";
 		case "uncertain":
-			return "bg-warning/10 text-warning";
+			return "text-amber";
 	}
 }
 

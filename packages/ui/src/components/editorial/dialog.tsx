@@ -33,7 +33,7 @@ export function EditorialDialogContent<Payload = unknown>({
 		<DialogContent<Payload>
 			{...props}
 			className={cn(
-				"fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto border-t-2 border-accent-ink bg-popover p-5 text-popover-foreground shadow-lg backdrop:bg-black/45",
+				"fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto bg-popover p-5 text-popover-foreground shadow-lg backdrop:bg-black/45",
 				className,
 			)}
 		/>
@@ -44,7 +44,7 @@ export function EditorialDialogTitle({
 	className,
 	...props
 }: ComponentProps<typeof DialogTitle> & { className?: string }) {
-	return <DialogTitle {...props} className={cn("font-serif text-2xl", className)} />;
+	return <DialogTitle {...props} className={cn("font-semibold text-2xl", className)} />;
 }
 
 export function EditorialDialogDescription({

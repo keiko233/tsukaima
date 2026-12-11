@@ -9,6 +9,8 @@ export interface EditorialGroupProps {
 	actions?: ReactNode;
 	children: ReactNode;
 	className?: string;
+	/** Draws the body as one bordered, rounded block of rows (settings style). */
+	framed?: boolean;
 }
 
 export function EditorialGroup({
@@ -17,15 +19,16 @@ export function EditorialGroup({
 	actions,
 	children,
 	className,
+	framed = false,
 }: EditorialGroupProps) {
 	const hasHeader = title != null || description != null || actions != null;
 	return (
-		<section className={cn("border-t border-border pt-5", className)}>
+		<section className={cn("pt-1", className)}>
 			{hasHeader && (
 				<header className="flex flex-wrap items-start justify-between gap-3">
 					<div className="min-w-0">
 						{title != null && (
-							<h3 className="text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+							<h3 className="text-[13px] font-medium text-muted-foreground">
 								{title}
 							</h3>
 						)}
@@ -36,7 +39,14 @@ export function EditorialGroup({
 					{actions != null && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
 				</header>
 			)}
-			<div className={cn(hasHeader && "pt-3")}>{children}</div>
+			<div
+				className={cn(
+					hasHeader && "pt-2.5",
+					framed && "rounded-xl border border-border [&>.preference-row]:px-4",
+				)}
+			>
+				{children}
+			</div>
 		</section>
 	);
 }
