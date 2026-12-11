@@ -9,11 +9,11 @@ test.describe("settings sections", () => {
 
 		for (const section of [
 			{ heading: "General", path: "/settings" },
-			{ heading: "Conversation defaults", path: "/settings/policies" },
+			{ heading: "Sessions", path: "/settings/policies" },
 			{ heading: "Maintenance", path: "/settings/maintenance" },
-			{ heading: "Upgrades", path: "/settings/upgrades" },
+			{ heading: "Updates", path: "/settings/upgrades" },
 		]) {
-			await settingsNav.getByRole("link", { name: new RegExp(section.heading, "u") }).click();
+			await settingsNav.getByRole("link", { name: section.heading, exact: true }).click();
 			await expect(page).toHaveURL(new RegExp(`${section.path.replaceAll("/", "\\/")}$`, "u"));
 			await expect(page.getByRole("heading", { level: 1, name: section.heading })).toBeVisible();
 		}

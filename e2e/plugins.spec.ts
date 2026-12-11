@@ -51,15 +51,17 @@ test.describe("built-in plugin panels", () => {
 		const errors = captureBrowserErrors(page);
 
 		for (const plugin of PLUGINS) {
-			await page.goto(new URL(`/plugins/${plugin.id}`, stack.webUrl).toString());
+			await page.goto(new URL(`/settings/plugins/${plugin.id}`, stack.webUrl).toString());
 			await expect(page.getByRole("heading", { name: plugin.name, level: 1 })).toBeVisible();
 			await expect(page.getByRole("heading", { name: plugin.panel, level: 2 })).toBeVisible();
 			await expect(page.getByText(plugin.control, { exact: true }).first()).toBeVisible();
 		}
 
+		// The old /plugins route redirects into the settings surface.
 		await page.goto(new URL("/plugins", stack.webUrl).toString());
+		await expect(page).toHaveURL(/\/settings\/plugins$/u);
 		for (const plugin of PLUGINS) {
-			await expect(page.getByRole("button", { name: new RegExp(plugin.id, "u") })).toBeVisible();
+			await expect(page.locator(`a[href$="/settings/plugins/${plugin.id}"]`)).toBeVisible();
 		}
 		expect(errors).toEqual([]);
 	});
@@ -71,22 +73,24 @@ test.describe("onebot settings panel", () => {
 		const stack = await readStackRuntime();
 		const errors = captureBrowserErrors(page);
 
-		await page.goto(new URL("/plugins/onebot-napcat", stack.webUrl).toString());
+		await page.goto(new URL("/settings/plugins/onebot-napcat", stack.webUrl).toString());
 		await page.getByRole("tab", { name: "Settings" }).click();
+		// The generic Configuration section lists the same fields, so scope to the plugin's own panel.
+		const panel = page.getByRole("tabpanel");
 
 		// Field labels come from the plugin catalog, never from the raw schema key.
-		await expect(page.getByText("WebSocket URL", { exact: true })).toBeVisible();
-		await expect(page.getByText("Access token", { exact: true })).toBeVisible();
-		await expect(page.getByText("Connection mode", { exact: true })).toBeVisible();
-		await expect(page.getByText("Reply with a quote", { exact: true })).toBeVisible();
-		await expect(page.getByText("Reconnect backoff", { exact: true })).toBeVisible();
+		await expect(panel.getByText("WebSocket URL", { exact: true })).toBeVisible();
+		await expect(panel.getByText("Access token", { exact: true })).toBeVisible();
+		await expect(panel.getByText("Connection mode", { exact: true })).toBeVisible();
+		await expect(panel.getByText("Reply with a quote", { exact: true })).toBeVisible();
+		await expect(panel.getByText("Reconnect backoff", { exact: true })).toBeVisible();
 
 		// Every field explains itself, and the sections group related settings.
 		await expect(
-			page.getByText("NapCat forward WebSocket address", { exact: false }),
+			panel.getByText("NapCat forward WebSocket address", { exact: false }),
 		).toBeVisible();
-		await expect(page.getByText("Message handling", { exact: true })).toBeVisible();
-		await expect(page.getByText("Permissions", { exact: true })).toBeVisible();
+		await expect(panel.getByText("Message handling", { exact: true })).toBeVisible();
+		await expect(panel.getByText("Permissions", { exact: true })).toBeVisible();
 
 		for (const key of ["wsUrl", "accessToken", "adminUsers", "forwardExpand", "pttToText"]) {
 			await expect(page.getByText(key, { exact: true })).toHaveCount(0);

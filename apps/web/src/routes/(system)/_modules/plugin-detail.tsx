@@ -50,15 +50,16 @@ export function PluginDetail({ plugin }: { plugin: PluginRow }) {
 	);
 	const [warningOpen, setWarningOpen] = useState(false);
 	const [confirmed, setConfirmed] = useState(false);
-	const [panelOpen, setPanelOpen] = useState(false);
 	const trusted = plugin.kind !== "third-party";
+	// Built-in and first-party panels open with the page; third-party UI waits for explicit consent.
+	const [panelOpen, setPanelOpen] = useState(trusted);
 	const needsWarning = !trusted && ui.state === "ready";
 
 	useEffect(() => {
 		setConfirmed(false);
 		setWarningOpen(false);
-		setPanelOpen(false);
-	}, [plugin.id]);
+		setPanelOpen(trusted);
+	}, [plugin.id, trusted]);
 
 	const setEnabled = useMutation(
 		orpc.admin.plugins.setEnabled.mutationOptions({

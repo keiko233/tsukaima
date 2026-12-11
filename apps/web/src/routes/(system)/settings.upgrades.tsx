@@ -7,7 +7,7 @@ import { UpgradeCenter } from "./_modules/upgrade-center";
 
 function SettingsUpgradesPage() {
 	return (
-		<SystemPage title={m.settings_tab_upgrades()}>
+		<SystemPage title={m.settings_nav_updates()}>
 			<div className="space-y-7">
 				<RepositoryStatusCard showFetch={false} />
 				<UpgradeCenter fetchAction={<RepositoryFetchButton />} />

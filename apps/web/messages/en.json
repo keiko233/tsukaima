@@ -706,7 +706,6 @@
 	"settings_tab_policies": "Conversation defaults",
 	"settings_tab_maintenance": "Maintenance",
 	"settings_tab_tools": "Tool compression",
-	"settings_tab_upgrades": "Upgrades",
 	"settings_general_description": "Interface language, logging, and model defaults.",
 	"settings_unsaved_changes": "Unsaved changes",
 	"tools_compression_alert_body": "{stale} stale and {uncompressed} long descriptions are waiting. Compress them with a Workspace Agent to reclaim context.",

@@ -706,7 +706,6 @@
 	"settings_tab_policies": "会话默认值",
 	"settings_tab_maintenance": "维护",
 	"settings_tab_tools": "工具压缩",
-	"settings_tab_upgrades": "版本升级",
 	"settings_general_description": "界面语言、日志和模型默认值。",
 	"settings_unsaved_changes": "有未保存的更改",
 	"tools_compression_alert_body": "有 {stale} 个过期改写和 {uncompressed} 个待压缩的长描述。使用工作区代理压缩它们以释放上下文。",
