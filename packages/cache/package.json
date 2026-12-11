@@ -11,7 +11,7 @@
 	},
 	"dependencies": {
 		"@keyv/sqlite": "6.2.0",
-		"keyv": "6.1.0"
+		"keyv": "6.2.0"
 	},
 	"devDependencies": {
 		"@types/bun": "1.4.5",
