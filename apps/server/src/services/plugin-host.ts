@@ -24,7 +24,6 @@ import {
 	type PluginVideoJobHandle,
 	type PluginVideoJobStatus,
 	type PluginEvents,
-	type PluginLogger,
 	type PluginManifest,
 	type PluginModelCompleteRequest,
 	type PluginModelCompleteResult,
@@ -73,8 +72,14 @@ import { resolveImCallerContext } from "./im-caller-context.ts";
 import type { MediaService } from "./media-service.ts";
 import type { OutboundService } from "./outbound.ts";
 import { pluginInstallStates, type TsukaimaDatabase } from "@tsukaima/db";
-import type { KeyvCache } from "@tsukaima/cache";
 import { eq } from "drizzle-orm";
+import {
+	adaptPluginLogger,
+	loadPersistedPluginStates,
+	persistPluginLifecycleState,
+} from "./plugin-host-persistence.ts";
+import { PluginIngressService } from "./plugin-ingress.ts";
+import type { KeyvCache } from "@tsukaima/cache";
 
 export interface PluginHostOptions {
 	readonly audit: (entry: AuditEntry) => Promise<void>;
@@ -164,28 +169,13 @@ export interface PluginHostEntry {
 	readonly version: string;
 }
 
-function adaptPluginLogger(logger: Logger, target: string): PluginLogger {
-	const build = (current: Logger, currentTarget: string): PluginLogger => ({
-		trace: (message, details) => current.trace(message, details),
-		debug: (message, details) => current.debug(message, details),
-		info: (message, details) => current.info(message, details),
-		warn: (message, details) => current.warn(message, details),
-		error: (message, details) => current.error(message, details),
-		child: (subTarget, fields) => {
-			const trimmed = subTarget.trim();
-			const nextTarget = trimmed.length === 0 ? currentTarget : `${currentTarget}::${trimmed}`;
-			return build(current.child(nextTarget, fields), nextTarget);
-		},
-	});
-	return build(logger.child(target), target);
-}
-
 /**
  * The host side of the plugin framework: installs built-in plugins into the registry,
  * builds their runtime context from host services, and runs `setup`/`teardown`.
  */
 export class PluginHost {
 	readonly channels: ChannelRegistry;
+	readonly ingress: PluginIngressService;
 	readonly settings: PluginSettingsStore;
 	readonly #audit: (entry: AuditEntry) => Promise<void>;
 	readonly #bindings: ReadonlyMap<string, unknown>;
@@ -244,6 +234,11 @@ export class PluginHost {
 		this.#requests = options.requests;
 		this.channels = options.channels;
 		this.settings = options.settings;
+		this.ingress = new PluginIngressService({
+			audit: options.audit,
+			isPluginStarted: (pluginId) => this.#started.includes(pluginId),
+			logger: this.#logger,
+		});
 		this.#statuses = options.statuses;
 		this.#cache = options.cache;
 		this.#database = options.database;
@@ -268,6 +263,7 @@ export class PluginHost {
 				},
 				readConfig: async (pluginId) => await this.settings.read(pluginId),
 				reload: async (pluginId) => {
+					this.ingress.clearPlugin(pluginId);
 					this.#contexts.delete(pluginId);
 					this.#prepared.delete(pluginId);
 				},
@@ -1117,60 +1113,15 @@ export class PluginHost {
 	async #loadLifecycleStates(): Promise<void> {
 		if (this.#statesLoaded) return;
 		this.#statesLoaded = true;
-		const database = this.#database?.();
-		if (database === undefined) return;
-		const rows = await database.select().from(pluginInstallStates);
-		const states: PluginInstallState[] = [];
-		for (const row of rows) {
-			try {
-				states.push({
-					backup: row.backupJson === null ? undefined : JSON.parse(row.backupJson),
-					failureCount: row.failureCount,
-					installedVersion: row.installedVersion,
-					kind: row.kind,
-					manifest: this.#registry.get(row.pluginId)?.manifest ?? JSON.parse(row.manifestJson),
-					...(row.quarantineReason === null ? {} : { quarantineReason: row.quarantineReason }),
-					...(row.quarantinedAt === null ? {} : { quarantinedAt: row.quarantinedAt }),
-					retainData: row.retainData === 1,
-					updatedAt: row.updatedAt,
-				});
-			} catch {}
-		}
-		this.#lifecycle.hydrate(states);
+		this.#lifecycle.hydrate(await loadPersistedPluginStates(this.#database?.(), this.#registry));
 	}
 
 	async #persistLifecycleState(pluginId: string): Promise<void> {
-		const database = this.#database?.();
-		const state = this.#lifecycle.state(pluginId);
-		if (database === undefined || state === undefined) return;
-		await database
-			.insert(pluginInstallStates)
-			.values({
-				backupJson: state.backup === undefined ? null : JSON.stringify(state.backup),
-				failureCount: state.failureCount,
-				installedVersion: state.installedVersion,
-				kind: state.kind,
-				manifestJson: JSON.stringify(state.manifest),
-				pluginId,
-				quarantineReason: state.quarantineReason ?? null,
-				quarantinedAt: state.quarantinedAt ?? null,
-				retainData: state.retainData ? 1 : 0,
-				updatedAt: state.updatedAt,
-			})
-			.onConflictDoUpdate({
-				set: {
-					backupJson: state.backup === undefined ? null : JSON.stringify(state.backup),
-					failureCount: state.failureCount,
-					installedVersion: state.installedVersion,
-					kind: state.kind,
-					manifestJson: JSON.stringify(state.manifest),
-					quarantineReason: state.quarantineReason ?? null,
-					quarantinedAt: state.quarantinedAt ?? null,
-					retainData: state.retainData ? 1 : 0,
-					updatedAt: state.updatedAt,
-				},
-				target: pluginInstallStates.pluginId,
-			});
+		await persistPluginLifecycleState(
+			this.#database?.(),
+			pluginId,
+			this.#lifecycle.state(pluginId),
+		);
 	}
 
 	async #ensurePluginDatabase(plugin: TsukaimaPlugin): Promise<void> {
@@ -1260,6 +1211,7 @@ export class PluginHost {
 			this.#modelProviders.delete(providerId);
 			this.#modelProviderOwners.delete(providerId);
 		}
+		this.ingress.clearPlugin(pluginId);
 		this.#statuses.clear(pluginId);
 		this.#prepared.delete(pluginId);
 		if (context.tools.list().length > 0) {
@@ -1438,7 +1390,9 @@ export class PluginHost {
 					})
 				: undefined;
 		const outbound = this.#outbound?.forPlugin(pluginId, manifest.permissions);
+		const ingress = this.ingress.bridgeFor(pluginId, manifest.permissions);
 		return createPluginContext({
+			...(ingress === undefined ? {} : { ingress }),
 			channels: this.channels,
 			...(outbound === undefined ? {} : { outbound }),
 			storage,

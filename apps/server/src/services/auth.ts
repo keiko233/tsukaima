@@ -2,7 +2,8 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { authSchema, authUser, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import { betterAuth } from "better-auth";
-import { username } from "better-auth/plugins";
+import { bearer, username } from "better-auth/plugins";
+import { AuthMachineTokenService } from "./auth-machine-tokens.ts";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
 
@@ -146,7 +147,7 @@ function createBetterAuth(options: BetterAuthFactoryOptions) {
 			level: "warn",
 			log: (level, message) => options.logger[level](`better-auth: ${message}`),
 		},
-		plugins: [username()],
+		plugins: [username(), bearer()],
 		rateLimit: {
 			customStorage: createRateLimitStorage(),
 			customRules: {
@@ -210,6 +211,7 @@ function withClientAddress(request: Request, clientAddress: string | undefined):
  * the server-side Better Auth API, then `handle()` rejects every external sign-up request.
  */
 export class AuthService {
+	readonly machineTokens: AuthMachineTokenService;
 	readonly #audit: ((entry: AuditEntry) => Promise<void>) | undefined;
 	readonly #baseUrl: string;
 	readonly #credential: AdminCredentialBootstrap;
@@ -236,6 +238,17 @@ export class AuthService {
 			origin.replace(/\/+$/, ""),
 		);
 		this.#trustedProxies = options.trustedProxies ?? [];
+		this.machineTokens = new AuthMachineTokenService({
+			audit: options.audit,
+			database: options.database,
+			logger: options.logger.child("machine-tokens"),
+		});
+	}
+
+	isTrustedOrigin(originHeader: string | null): boolean {
+		if (originHeader === null || originHeader.trim().length === 0) return false;
+		const normalized = originHeader.trim().replace(/\/+$/u, "");
+		return normalized === this.#baseUrl || this.#trustedOrigins.includes(normalized);
 	}
 
 	/** Starts the first-admin bootstrap in the background. Idempotent. */

@@ -29,6 +29,8 @@ and modular decomposition of the memory and turn-context services.
 
 The [Embodied Device and Game Control spec](embodied-device-control.md) defines the Capability HAL, reverse-WebSocket control-plane plugin (`plugins/device-control`), cross-platform edge daemon (`tools/device-node`), local VLA autopilot loop, and Human-First Co-op safety guardrails across desktop OS, Android `scrcpy`/`ADB`, and 2D/3D games.
 
+The [Plugin SDK Single-Port Ingress and Better Auth Machine Tokens spec](plugin-ingress-and-machine-auth.md) defines `context.ingress` single-port HTTP/WebSocket multiplexing on the main Elysia listener, Better Auth `bearer()` integration, and scoped revocable machine tokens (`auth_machine_tokens`).
+
 ## Priority order
 
 | Phase | Spec | Why first |

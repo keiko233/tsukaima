@@ -108,7 +108,6 @@ export const BUDGET_RULES: readonly BudgetRule[] = [
  * archetype `maxLines`, its entry must be removed from this map.
  */
 export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
-	"apps/server/src/app.ts": 451,
 	"apps/server/src/rpc/admin.ts": 1118,
 	"apps/server/src/services/admin-settings-tools.ts": 812,
 	"apps/server/src/services/ai-provider-discovery.ts": 793,
