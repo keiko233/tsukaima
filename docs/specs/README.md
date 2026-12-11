@@ -23,6 +23,10 @@ The [Chat agent runtime refactor spec](chat-agent-runtime-refactor.md) follows t
 DSH parity audit and defines six independently reviewable implementation batches restoring chat
 freedom, prompt-cache efficiency, IM tool ergonomics, semantic memory, and humanlike pacing.
 
+The [Scoped Memory VFS spec](scoped-memory-vfs.md) upgrades flat memory rows to a SQLite-backed
+hierarchical Markdown virtual filesystem with FTS5 `trigram` indexing, file-native `mem_*` tools,
+and modular decomposition of the memory and turn-context services.
+
 ## Priority order
 
 | Phase | Spec | Why first |
