@@ -435,6 +435,17 @@
         "react-dom": "^19.3.1",
       },
     },
+    "tools/device-node": {
+      "name": "@tsukaima/device-node",
+      "version": "0.47.7",
+      "bin": {
+        "tsukaima-device-node": "./src/cli.ts",
+      },
+      "dependencies": {
+        "@tsukaima/contracts": "workspace:*",
+        "zod": "4.6.7",
+      },
+    },
     "tools/migration": {
       "name": "@tsukaima/migration-cli",
       "version": "0.48.0",
@@ -997,6 +1008,8 @@
     "@tsukaima/core": ["@tsukaima/core@workspace:packages/core"],
 
     "@tsukaima/db": ["@tsukaima/db@workspace:packages/db"],
+
+    "@tsukaima/device-node": ["@tsukaima/device-node@workspace:tools/device-node"],
 
     "@tsukaima/migration": ["@tsukaima/migration@workspace:packages/migration"],
 
