@@ -18,6 +18,11 @@ export interface PluginPanelDefinition {
 	readonly title: (t: (key: string) => string) => string;
 	readonly icon?: PluginPanelIcon;
 	readonly component: ComponentType;
+	/**
+	 * The panel renders the plugin's configuration form itself, so the host hides its generic
+	 * configuration section while the panel is shown instead of displaying the fields twice.
+	 */
+	readonly rendersConfig?: boolean;
 }
 
 export interface PluginUiModuleDefinition {

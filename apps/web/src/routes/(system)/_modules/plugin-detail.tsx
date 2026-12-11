@@ -119,6 +119,8 @@ export function PluginDetail({ plugin }: { plugin: PluginRow }) {
 			? ui.definition.displayName((key) => t.t(key))
 			: plugin.name;
 	const showPanels = ui.state === "ready" && panelOpen && (!needsWarning || confirmed);
+	const panelOwnsConfig =
+		showPanels && ui.state === "ready" && ui.definition.panels.some((panel) => panel.rendersConfig);
 
 	const openPanel = () => {
 		if (needsWarning && !confirmed) {
@@ -213,28 +215,30 @@ export function PluginDetail({ plugin }: { plugin: PluginRow }) {
 				</Alert>
 			) : null}
 
-			<EditorialGroup framed title={m.plugins_config_title()}>
-				<div className="p-4">
-					<PluginConfigForm
-						labels={{
-							configured: m.plugins_config_configured(),
-							empty: m.plugins_config_empty(),
-							save: m.settings_save(),
-							unset: m.plugins_config_unset(),
-							unsupported: m.plugins_config_unsupported(),
-						}}
-						onSave={async (patch) => {
-							await updateConfig.mutateAsync({ config: patch, pluginId: plugin.id });
-						}}
-						saving={updateConfig.isPending}
-						schema={plugin.configSchema}
-						secretKeys={plugin.secretKeys}
-						secretsSet={plugin.secretsSet}
-						translate={t === null ? undefined : (key: string) => t.t(key)}
-						value={plugin.config}
-					/>
-				</div>
-			</EditorialGroup>
+			{panelOwnsConfig ? null : (
+				<EditorialGroup framed title={m.plugins_config_title()}>
+					<div className="p-4">
+						<PluginConfigForm
+							labels={{
+								configured: m.plugins_config_configured(),
+								empty: m.plugins_config_empty(),
+								save: m.settings_save(),
+								unset: m.plugins_config_unset(),
+								unsupported: m.plugins_config_unsupported(),
+							}}
+							onSave={async (patch) => {
+								await updateConfig.mutateAsync({ config: patch, pluginId: plugin.id });
+							}}
+							saving={updateConfig.isPending}
+							schema={plugin.configSchema}
+							secretKeys={plugin.secretKeys}
+							secretsSet={plugin.secretsSet}
+							translate={t === null ? undefined : (key: string) => t.t(key)}
+							value={plugin.config}
+						/>
+					</div>
+				</EditorialGroup>
+			)}
 
 			<PluginCapabilitiesSection plugin={plugin} />
 
