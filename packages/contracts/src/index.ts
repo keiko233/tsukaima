@@ -4,6 +4,8 @@ import { messagePartSchema } from "./base.ts";
 export * from "./base.ts";
 export * from "./api.ts";
 export * from "./memory-vfs.ts";
+export * from "./device-control.ts";
+export * from "./device-control-protocol.ts";
 
 export const conversationKeySchema = z.object({
 	groupId: z.string().min(1).optional(),

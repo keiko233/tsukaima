@@ -1,0 +1,165 @@
+# Embodied Device and Game Control specification
+
+## Context and goal
+
+Tsukaima already supports chat channels (`onebot-napcat`), delegated coding workspaces (`acp` and
+native Pi workspaces), multimodal inspection (`media-understanding`), procedural instructions
+(`skills`), and structured file-native knowledge (`Scoped Memory VFS`). What it lacks is a
+domain-agnostic **embodied execution plane** capable of operating:
+
+1. **Desktop operating systems** (Linux X11/Wayland with `AT-SPI2` and `xdotool`/`ydotool`/`uinput`,
+   plus pluggable Windows UIA and macOS Accessibility drivers).
+2. **Mobile operating systems** (Android devices and emulators via `ADB`, `uiautomator`, and
+   `scrcpy`-compatible low-latency frame capture).
+3. **Heterogeneous 2D and 3D games** (strategy/tactical UIs such as *Arknights*, card/turn-based
+   games, and real-time 15–30 Hz action loops backed by local Vision-Language-Action models such as
+   `GameScaling-0.8B/2B` or `NitroGen`).
+
+Hard-coding game-specific OCR templates or platform-specific ADB commands inside the server process
+would couple the host to display servers, leak hardware privileges into the chat runtime, and force
+code changes for every new app or game. Instead, this specification splits device control into:
+
+- **Shared Protocol Contracts (`packages/contracts/src/device-control.ts`)**: A Universal
+  Capability Hardware Abstraction Layer (HAL), normalized `[0, 1000]` viewport coordinate space,
+  micro-macro action steps with UI assertions, edge watcher rules, VLA autopilot configuration, and
+  bidirectional WebSocket JSON-RPC envelopes.
+- **Built-in Control-Plane Plugin (`plugins/device-control`)**: An authenticated reverse-WebSocket
+  gateway inside `@tsukaima/server` that manages remote or local edge nodes, enforces target app
+  allowlists/blocklists and human-yield guardrails, stores annotated Set-of-Mark (SoM) frames in
+  `MediaStore`, exposes five chat tools (`device_list`, `device_observe`, `device_act`,
+  `device_watch`, `device_autopilot`), injects active device/watcher status into `<turn-context>`,
+  and provides a bilingual (`en` / `zh-cn`) WebUI control panel with an emergency kill-switch.
+- **Cross-Platform Edge Daemon (`tools/device-node`)**: A standalone Bun daemon running on the
+  user's desktop, gaming rig, or Android host that dials into `plugins/device-control`, discovers
+  OS/mobile/window targets, runs zero-token edge watchers, and executes either discrete UI
+  micro-macros or 15–30 Hz local VLA inference loops with 10 ms Human-First Yield.
+- **Domain Adaptation via `skills` + `Scoped Memory VFS`**: Zero-code `SKILL.md` playbooks and
+  `/shared/devices/*` or `/shared/games/*` VFS documents carry app/game semantics without touching
+  plugin TypeScript code.
+
+## Architecture boundaries
+
+```text
++-----------------------------------------------------------------------------------+
+| @tsukaima/server                                                                  |
+|  - Turn Context (<turn-context> section "device-control")                         |
+|  - Scoped Memory VFS (mem_tree / mem_read / mem_patch) + Skills (SKILL.md)        |
+|  - plugins/device-control                                                         |
+|     * Reverse WS Gateway (Bearer / access_token auth, lease heartbeats, RPC)      |
+|     * Policy Fence (allowedApps, blockedAppPatterns, admin gates, human cooldown) |
+|     * SoM Annotator + MediaStore ingestion (context.media.store)                  |
+|     * Tools: device_list, device_observe, device_act, device_watch,               |
+|              device_autopilot                                                     |
+|     * WebUI Admin Panel (en / zh-cn, live nodes, watchers, emergency kill-switch) |
++-----------------------------------------+-----------------------------------------+
+                                          | Authenticated Reverse WebSocket (JSON)
+                                          v
++-----------------------------------------------------------------------------------+
+| tools/device-node (Edge Daemon on Linux / Windows / macOS / Android Host)         |
+|  - Node Session Client (auto-reconnect, capability advertisement, event push)     |
+|  - Mode A: Micro-Macro Executor (targetRef -> bounds center, wait_ui, assert_text)|
+|  - Mode B: Zero-Token Edge Watcher Loop (text_match, ui_selector, frame_delta)    |
+|  - Mode C: Local VLA Autopilot Loop (15-30 Hz HTTP OpenAI VLM / NitroGen adapter) |
+|  - Drivers:                                                                       |
+|     * linux-desktop (X11/Wayland windowing, AT-SPI2 tree, pointer/kbd, yield)     |
+|     * android-adb (adb devices, uiautomator XML -> #ref tree, screencap, intents) |
+|     * mock-driver (deterministic CI / integration test harness)                   |
++-----------------------------------------------------------------------------------+
+```
+
+## Universal Capability HAL and coordinate space
+
+### Capability flags
+
+Every target advertised by an edge node declares a non-empty subset of capabilities:
+
+- `frame.capture`: Returns a PNG or JPEG viewport frame with pixel dimensions.
+- `ui.tree`: Returns structured accessibility / UI hierarchy nodes (`AT-SPI2` on Linux,
+  `uiautomator` XML on Android) pruned to visible or interactive elements with stable per-snapshot
+  `#ref` identifiers (`#1`, `#2`, ...).
+- `pointer`: Desktop cursor actions (`move`, `click`, `double_click`, `right_click`, `down`, `up`,
+  `drag`, `scroll`).
+- `touch`: Mobile/tablet touch gestures (`tap`, `long_press`, `swipe`, `pinch`).
+- `keyboard`: Key press/hold (`press`, `down`, `up`, `hotkey`) and IME-safe Unicode/CJK text
+  injection (`type_text` via clipboard or ADB broadcast fallback).
+- `gamepad`: Virtual controller state (`buttons`, `leftStick`, `rightStick`, `triggers`, `holdMs`).
+- `system`: OS-level navigation and window management (`focus_window`, `launch_app`, `back`,
+  `home`, `recents`, `clipboard_set`).
+- `autopilot`: Edge-local closed-loop VLA execution without cloud LLM round-trips per frame.
+
+### Normalized `[0, 1000]` coordinates and `#ref` targeting
+
+All model-facing coordinates use a resolution-independent `[0, 1000] x [0, 1000]` floating-point or
+integer grid (`(0, 0)` top-left, `(1000, 1000)` bottom-right):
+
+$$x_{\text{px}} = \operatorname{round}\!\left(\frac{x_{\text{norm}}}{1000} \cdot W\right), \qquad y_{\text{px}} = \operatorname{round}\!\left(\frac{y_{\text{norm}}}{1000} \cdot H\right)$$
+
+When an observation includes `uiNodes`, pointer and touch steps may omit `(x, y)` and pass
+`targetRef: "#12"` instead; the driver or host resolves `#12` to the center of its normalized
+`bounds` from the latest snapshot on that target.
+
+## Three-tier execution routing
+
+1. **Mode A — Discrete GUI & Tactical Micro-Macros (`device_observe` + `device_act`)**:
+   - Used for OS desktop workflows, mobile apps, menus, and turn-based/pausable strategy games.
+   - `device_act` accepts a batch of `steps` (`1..32`), executing them sequentially on the edge
+     node with `wait_ui` and `assert_text` guards. If any assertion or action fails—or if physical
+     human input is detected when `yieldOnHumanInput` is enabled—execution aborts immediately at
+     that step and returns the exact `completedSteps` count and failure reason.
+2. **Mode B — Zero-Token Edge Watchers (`device_watch`)**:
+   - Used for co-op monitoring, build/download completion, battle victory/warning banners, or HP/cost
+     thresholds without polling a cloud VLM.
+   - Evaluates `text_match`, `ui_selector`, `frame_delta`, or `roi_luma` locally at `200ms..60s`
+     intervals and pushes `watcher.triggered` events to `plugins/device-control`, which queues them
+     into a bounded ring buffer surfaced in `<turn-context>` (and optionally submits a background
+     turn when configured).
+3. **Mode C — High-Frequency Local VLA Autopilot (`device_autopilot`)**:
+   - Used for 15–30 Hz 3D locomotion, camera control, and real-time combat where 500–2,000 ms cloud
+     LLM latency is unusable.
+   - `tools/device-node` captures frames locally and queries an OpenAI-compatible vision endpoint
+     (such as `llama-server` serving `GameScaling-0.8B/2B` GGUF or a local policy server) with the
+     current `goal`, parses compact JSON action outputs, and dispatches inputs locally until
+     `maxDurationMs` elapses, the goal finishes, human input intervenes, or `emergency_stop` fires.
+
+## Safety fencing and Human-First Co-op guardrails
+
+1. **Target App Allowlist & Sensitive App Blocklist (`policy-fence.ts`)**:
+   - By default, `blockedAppPatterns` rejects actions when the active window or target package
+     matches password managers (`1password`, `bitwarden`, `keepass`), payment/banking surfaces
+     (`alipay`, `wallet`, `bank`, `checkout`), privilege escalation prompts (`polkit`, `sudo`,
+     `gksudo`, `pkexec`), or raw root shells unless explicitly overridden by an administrator.
+   - When `defaultAllowedApps` is non-empty, `device_act` and `device_autopilot` deny execution on
+     any target whose `activeApp` does not match an allowed identifier.
+2. **Human-First Yield (`yieldOnHumanInput`)**:
+   - Edge drivers track unexpected physical cursor movement or physical keystrokes outside injected
+     synthetic events. Upon human intervention, `device-node` immediately pauses active macros and
+     autopilot loops, emits a `human.intervened` event, and enforces `yieldCooldownMs` (default
+     `3,000 ms`) before autonomous actions may resume.
+3. **Caller & Surface Authorization**:
+   - All five model tools are scoped to `surface: "chat"` (never leaked into isolated coding
+     sub-agents).
+   - Non-admin callers in shared group chats cannot invoke `system` app-launch intents, start
+     `device_autopilot`, or trigger `emergency_stop` across other sessions when `adminOnlyAct` is
+     enabled (default `true` for group chats).
+4. **Global Kill-Switch**:
+   - Both `device_autopilot({ action: "emergency_stop" })` and WebUI RPC
+     `device-control.emergencyStop` immediately broadcast `emergency_stop` to every connected edge
+     node, releasing held keys/buttons/sticks, clearing watchers if requested, and halting loops.
+
+## Acceptance criteria
+
+1. `packages/contracts/src/device-control.ts` validates all coordinate bounds, capability flags,
+   UI accessibility nodes, action step unions, watcher specs, autopilot commands, and WS envelopes
+   with unit tests.
+2. `plugins/device-control` registers as a built-in plugin with clean lifecycle startup/teardown,
+   optional reverse WebSocket listener (ephemeral port `0` supported for tests, disabled by default
+   when `listenPort === 0` unless `enabled && autoListen` or test configuration activates it),
+   secret-safe Bearer/`access_token` auth, `MediaStore` SoM frame persistence, `<turn-context>`
+   status/event hints, and bilingual (`en` / `zh-cn`) WebUI panel passing browser-import isolation.
+3. `tools/device-node` connects over real WebSocket to `plugins/device-control`, implements modular
+   `linux-desktop`, `android-adb` (including real `uiautomator` XML bounds -> `[0, 1000]` `#ref`
+   tree parser), and `mock-driver` backends, edge watcher evaluation, and local VLA HTTP autopilot.
+4. Starter skill playbooks (`docs/examples/skills/`) demonstrate desktop OS, Android `scrcpy`/`ADB`,
+   and tactical/3D game operation paired with `Scoped Memory VFS`.
+5. Every created or modified file stays strictly within `tools/ops/file-budget.ts` limits, and
+   `bun run check` + `bun run check:secrets` pass with zero errors.

@@ -27,6 +27,8 @@ The [Scoped Memory VFS spec](scoped-memory-vfs.md) upgrades flat memory rows to 
 hierarchical Markdown virtual filesystem with FTS5 `trigram` indexing, file-native `mem_*` tools,
 and modular decomposition of the memory and turn-context services.
 
+The [Embodied Device and Game Control spec](embodied-device-control.md) defines the Capability HAL, reverse-WebSocket control-plane plugin (`plugins/device-control`), cross-platform edge daemon (`tools/device-node`), local VLA autopilot loop, and Human-First Co-op safety guardrails across desktop OS, Android `scrcpy`/`ADB`, and 2D/3D games.
+
 ## Priority order
 
 | Phase | Spec | Why first |
