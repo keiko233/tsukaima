@@ -1,0 +1,154 @@
+import { describe, expect, test } from "bun:test";
+import {
+	deviceActRequestSchema,
+	deviceHostEnvelopeSchema,
+	deviceNodeEnvelopeSchema,
+	deviceObservationResultSchema,
+	deviceWatcherSpecSchema,
+	normalizedBoundsCenter,
+	normalizedToPixel,
+	pixelBoundsToNormalized,
+} from "./index.ts";
+
+describe("device-control contracts", () => {
+	test("maps pixel bounds to normalized [0, 1000] space and resolves centers", () => {
+		const bounds = pixelBoundsToNormalized(
+			{ x1: 960, x2: 1440, y1: 540, y2: 810 },
+			{ height: 1080, width: 1920 },
+		);
+		expect(bounds).toEqual({
+			height: 250,
+			width: 250,
+			x: 500,
+			y: 500,
+		});
+		const center = normalizedBoundsCenter(bounds);
+		expect(center).toEqual({ x: 625, y: 625 });
+		expect(normalizedToPixel(center, { height: 1080, width: 1920 })).toEqual({
+			x: 1200,
+			y: 675,
+		});
+	});
+
+	test("clamps out-of-range pixel bounds safely into [0, 1000]", () => {
+		const bounds = pixelBoundsToNormalized(
+			{ x1: -20, x2: 2500, y1: -10, y2: 1200 },
+			{ height: 1000, width: 2000 },
+		);
+		expect(bounds).toEqual({
+			height: 1000,
+			width: 1000,
+			x: 0,
+			y: 0,
+		});
+		expect(normalizedToPixel({ x: 1000, y: 1000 }, { height: 1080, width: 1920 })).toEqual({
+			x: 1919,
+			y: 1079,
+		});
+	});
+
+	test("validates observation snapshots with #ref accessibility nodes and SoM frame", () => {
+		const parsed = deviceObservationResultSchema.parse({
+			activeApp: { packageName: "com.hypergryph.arknights", title: "Arknights" },
+			capturedAtMs: 1_765_000_000_000,
+			compactTree: '[#1 button "Start Action" (840,890)]',
+			frame: {
+				base64Data: "iVBORw0KGgo=",
+				height: 1080,
+				mimeType: "image/png",
+				somAnnotated: true,
+				width: 1920,
+			},
+			resolution: { height: 1080, width: 1920 },
+			targetId: "android:emulator-5554",
+			uiNodes: [
+				{
+					bounds: { height: 80, width: 180, x: 750, y: 850 },
+					enabled: true,
+					interactive: true,
+					label: "Start Action",
+					ref: "#1",
+					role: "button",
+				},
+			],
+		});
+		expect(parsed.uiNodes?.[0]?.ref).toBe("#1");
+		expect(
+			deviceObservationResultSchema.safeParse({
+				...parsed,
+				uiNodes: [{ ...parsed.uiNodes?.[0], ref: "bad-ref" }],
+			}).success,
+		).toBe(false);
+	});
+
+	test("validates multi-step micro-macros across pointer, touch, keyboard, gamepad, and UI guards", () => {
+		const act = deviceActRequestSchema.parse({
+			observeAfter: true,
+			steps: [
+				{ action: "click", kind: "pointer", targetRef: "#1" },
+				{
+					action: "swipe",
+					durationMs: 320,
+					kind: "touch",
+					toX: 640,
+					toY: 420,
+					x: 220,
+					y: 880,
+				},
+				{ action: "type_text", kind: "keyboard", text: "明日方舟 PVE 协同" },
+				{
+					buttons: ["A"],
+					holdMs: 250,
+					kind: "gamepad",
+					leftStick: { x: 0, y: 0.85 },
+				},
+				{ kind: "wait_ui", textContains: "Deployment", timeoutMs: 2500 },
+				{ kind: "assert_text", textContains: "Connection Lost", negate: true },
+			],
+			targetId: "linux:x11-0",
+		});
+		expect(act.steps).toHaveLength(6);
+		expect(act.yieldOnHumanInput).toBe(true);
+	});
+
+	test("validates edge watcher specs and bidirectional WS JSON-RPC envelopes", () => {
+		const watcher = deviceWatcherSpecSchema.parse({
+			condition: {
+				comparator: "lt",
+				kind: "roi_luma",
+				roi: { height: 40, width: 200, x: 50, y: 30 },
+				threshold: 45,
+			},
+			conversationId: "conv-1",
+			createdAtMs: 1_765_000_000_000,
+			intervalMs: 500,
+			label: "Low HP bar alert",
+			targetId: "linux:x11-0",
+			watcherId: "watch-hp-1",
+		});
+		const hostCmd = deviceHostEnvelopeSchema.parse({
+			payload: { command: "watch.upsert", watcher },
+			requestId: "req-42",
+			type: "host.command",
+		});
+		expect(hostCmd.type).toBe("host.command");
+
+		const nodeHello = deviceNodeEnvelopeSchema.parse({
+			hostname: "workstation-1080",
+			nodeId: "node-local",
+			nodeName: "GTX 1080 Linux Rig",
+			targets: [
+				{
+					capabilities: ["frame.capture", "ui.tree", "pointer", "keyboard", "autopilot"],
+					label: "Linux X11 Primary Display",
+					platform: "linux",
+					resolution: { height: 1080, width: 1920 },
+					targetId: "linux:display-0",
+				},
+			],
+			type: "node.hello",
+			version: "0.47.7",
+		});
+		expect(nodeHello.type).toBe("node.hello");
+	});
+});
