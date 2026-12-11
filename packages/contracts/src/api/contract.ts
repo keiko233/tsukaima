@@ -1,5 +1,14 @@
 import { oc } from "@orpc/contract";
+import { z } from "zod";
 import { healthResponseSchema } from "../base.ts";
+import {
+	machineTokenCreatedSchema,
+	machineTokenCreateInputSchema,
+	machineTokenListInputSchema,
+	machineTokenRevokeInputSchema,
+	machineTokenRevokeOutputSchema,
+	machineTokenSummarySchema,
+} from "../machine-tokens.ts";
 import { adminDomainContract } from "./contract-admin-domain.ts";
 import { adminRuntimeContract } from "./contract-admin-runtime.ts";
 import { authStatusOutputSchema } from "./rpc-inputs.ts";
@@ -12,6 +21,17 @@ export const appContract = oc.router({
 		...adminRuntimeContract,
 	},
 	auth: {
+		machineTokens: {
+			create: oc
+				.input(machineTokenCreateInputSchema)
+				.output(machineTokenCreatedSchema)
+				.meta({ audit: true }),
+			list: oc.input(machineTokenListInputSchema).output(z.array(machineTokenSummarySchema)),
+			revoke: oc
+				.input(machineTokenRevokeInputSchema)
+				.output(machineTokenRevokeOutputSchema)
+				.meta({ audit: true }),
+		},
 		status: oc.output(authStatusOutputSchema),
 	},
 	health: {
