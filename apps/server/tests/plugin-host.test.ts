@@ -228,6 +228,7 @@ describe("plugin host", () => {
 				"image-generation",
 				"video-generation",
 				"media-understanding",
+				"device-control",
 				"fake-channel",
 			]);
 			expect(plugins[1]).toEqual(
@@ -248,6 +249,42 @@ describe("plugin host", () => {
 				parts: [{ mediaId: "media-video", type: "video" }],
 			});
 			expect(hint).toEqual({ text: expect.stringContaining("mediaId=media-video") as string });
+		}));
+
+	test("registers embodied device-control chat tools and management RPCs", async () =>
+		withApp({}, async (lifecycle) => {
+			const tools = lifecycle.pluginHost.tools();
+			const deviceTools = tools
+				.filter((entry) => entry.name.startsWith("device-control."))
+				.map((entry) => ({
+					modelName: entry.modelName,
+					name: entry.name,
+					surface: entry.policy?.surface,
+				}));
+			expect(deviceTools).toEqual([
+				{ modelName: "device_list", name: "device-control.list", surface: "chat" },
+				{ modelName: "device_observe", name: "device-control.observe", surface: "chat" },
+				{ modelName: "device_act", name: "device-control.act", surface: "chat" },
+				{ modelName: "device_watch", name: "device-control.watch", surface: "chat" },
+				{ modelName: "device_autopilot", name: "device-control.autopilot", surface: "chat" },
+			]);
+			expect(lifecycle.pluginHost.rpcMethods()).toEqual(
+				expect.arrayContaining([
+					"device-control.snapshot",
+					"device-control.turnContext",
+					"device-control.emergencyStop",
+					"device-control.disconnectNode",
+				]),
+			);
+			const snapshot = await lifecycle.pluginHost.invokeRpc("device-control.snapshot", {});
+			expect(snapshot).toEqual(
+				expect.objectContaining({
+					activeAutopilots: 0,
+					enabled: true,
+					listening: false,
+					nodes: [],
+				}),
+			);
 		}));
 
 	test("starts cleanly when the database still holds rows for a removed plugin", async () => {

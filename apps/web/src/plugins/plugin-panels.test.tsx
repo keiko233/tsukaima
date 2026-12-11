@@ -11,6 +11,8 @@ import proactiveUi from "../../../../plugins/proactive-scheduler/src/ui.tsx";
 import skillsUi from "../../../../plugins/skills/src/ui.tsx";
 import stickerUi from "../../../../plugins/sticker-meme/src/ui.tsx";
 import videoGenerationUi from "../../../../plugins/video-generation/src/ui.tsx";
+import deviceControlUi from "../../../../plugins/device-control/src/ui.tsx";
+import { deviceControlManifest } from "../../../../plugins/device-control/src/manifest.ts";
 import { i18n as acpI18n } from "../../../../plugins/acp/src/i18n.ts";
 import { i18n as imageGenerationI18n } from "../../../../plugins/image-generation/src/i18n.ts";
 import { i18n as mcpI18n } from "../../../../plugins/mcp/src/i18n.ts";
@@ -19,6 +21,7 @@ import { i18n as proactiveI18n } from "../../../../plugins/proactive-scheduler/s
 import { i18n as skillsI18n } from "../../../../plugins/skills/src/i18n.ts";
 import { i18n as stickerI18n } from "../../../../plugins/sticker-meme/src/i18n.ts";
 import { i18n as videoGenerationI18n } from "../../../../plugins/video-generation/src/i18n.ts";
+import { i18n as deviceControlI18n } from "../../../../plugins/device-control/src/i18n.ts";
 import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 
 const plugin: PluginSummary = {
@@ -341,5 +344,33 @@ describe("built-in plugin panels", () => {
 		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary);
 		expect(zh).toContain("详情");
 		expect(zh).toContain("全选筛选结果");
+	});
+
+	test("renders the device-control overview and settings panels in en and zh-cn", () => {
+		const devicePlugin: PluginSummary = {
+			...plugin,
+			config: { listenHost: "127.0.0.1", listenPort: 0 },
+			configSchema: deviceControlManifest.configSchema,
+			id: "device-control",
+			name: "device-control",
+			permissions: ["ui.panel", "tools", "media.read", "media.write", "audit.write"],
+			secretKeys: deviceControlManifest.secretKeys,
+		};
+		const en = renderPanel(deviceControlUi, deviceControlI18n.bind("en"), devicePlugin, "overview");
+		expect(en).toContain("Devices &amp; Autopilot");
+		expect(en).toContain("Emergency stop all");
+		expect(en).toContain("No device nodes connected");
+		const zh = renderPanel(deviceControlUi, deviceControlI18n.bind("zh-cn"), devicePlugin, "overview");
+		expect(zh).toContain("设备与自动驾驶");
+		expect(zh).toContain("全局紧急急停");
+		expect(zh).toContain("暂无已连接的设备节点");
+		const zhSettings = renderPanel(
+			deviceControlUi,
+			deviceControlI18n.bind("zh-cn"),
+			devicePlugin,
+			"settings",
+		);
+		expect(zhSettings).toContain("网关监听端口");
+		expect(zhSettings).toContain("敏感应用拦截黑名单");
 	});
 });

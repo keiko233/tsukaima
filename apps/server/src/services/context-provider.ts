@@ -76,6 +76,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			capabilitySwitches: options.capabilitySwitches,
 			completeText: options.completeText,
 			database: options.database,
+			deviceControlHints: options.deviceControlHints,
 			logger: options.logger.child("tsukaima::server::context"),
 			mediaGenerationHints: options.mediaGenerationHints,
 			mediaUnderstandingHints: options.mediaUnderstandingHints,

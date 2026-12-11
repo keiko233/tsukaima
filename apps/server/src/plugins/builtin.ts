@@ -1,4 +1,5 @@
 import { acpPlugin } from "@tsukaima-plugin/acp";
+import { deviceControlPlugin } from "@tsukaima-plugin/device-control";
 import { imageGenerationPlugin } from "@tsukaima-plugin/image-generation";
 import { mcpPlugin } from "@tsukaima-plugin/mcp";
 import { mediaUnderstandingPlugin } from "@tsukaima-plugin/media-understanding";
@@ -27,4 +28,5 @@ export const builtinPlugins: readonly TsukaimaPlugin[] = [
 	imageGenerationPlugin,
 	videoGenerationPlugin,
 	mediaUnderstandingPlugin,
+	deviceControlPlugin,
 ];

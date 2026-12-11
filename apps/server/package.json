@@ -16,6 +16,7 @@
 		"@tanstack/ai-harness": "0.8.0",
 		"@tanstack/ai-persistence": "1.2.0",
 		"@tsukaima-plugin/acp": "workspace:*",
+		"@tsukaima-plugin/device-control": "workspace:*",
 		"@tsukaima-plugin/image-generation": "workspace:*",
 		"@tsukaima-plugin/mcp": "workspace:*",
 		"@tsukaima-plugin/media-understanding": "workspace:*",

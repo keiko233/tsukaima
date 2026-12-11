@@ -1,0 +1,61 @@
+import { isPlainObject } from "es-toolkit";
+import { DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS } from "@tsukaima/contracts";
+import type { PluginContext } from "@tsukaima/sdk";
+import type { DeviceGatewayService } from "./ws-gateway.ts";
+
+export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): string | undefined {
+	if (!gateway.config.enabled) return undefined;
+	const targets = gateway.listTargets();
+	const events = gateway.recentEvents(4);
+	if (targets.length === 0 && events.length === 0) return undefined;
+
+	const lines: string[] = [
+		"Embodied device control available via tool_search (load device_list, device_observe, device_act, device_watch, device_autopilot; use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):",
+	];
+	for (const target of targets.slice(0, 6)) {
+		const app =
+			target.activeApp?.title ?? target.activeApp?.packageName ?? target.activeApp?.appId ?? "idle";
+		const autopilot =
+			target.autopilot?.active === true ? ` [autopilot: ${target.autopilot.goal ?? "on"}]` : "";
+		lines.push(
+			`- target="${target.targetId}" (${target.platform}, ${target.resolution.width}x${target.resolution.height}, app="${app}", caps=${target.capabilities.join(",")})${autopilot}`,
+		);
+	}
+	for (const ev of events) {
+		lines.push(`- event[${ev.kind}] on ${ev.targetId}: ${ev.detail}`);
+	}
+	const joined = lines.join("\n");
+	return joined.length <= DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS
+		? joined
+		: joined.slice(0, DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS);
+}
+
+export function registerDeviceControlRpc(
+	context: PluginContext,
+	gateway: DeviceGatewayService,
+): void {
+	context.rpc.register("snapshot", () => gateway.snapshot());
+
+	context.rpc.register("turnContext", () => ({
+		text: renderDeviceTurnContextHint(gateway) ?? null,
+	}));
+
+	context.rpc.register("emergencyStop", async (input) => {
+		const record = isPlainObject(input) ? input : {};
+		const targetId =
+			typeof record.targetId === "string" && record.targetId.trim().length > 0
+				? record.targetId.trim()
+				: undefined;
+		const clearWatchers = record.clearWatchers === true;
+		const result = await gateway.emergencyStop(targetId, clearWatchers);
+		return { ok: true, ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("disconnectNode", (input) => {
+		const record = isPlainObject(input) ? input : {};
+		const nodeId = typeof record.nodeId === "string" ? record.nodeId.trim() : "";
+		if (nodeId.length === 0) throw new Error("nodeId is required");
+		const disconnected = gateway.disconnectNode(nodeId);
+		return { disconnected, snapshot: gateway.snapshot() };
+	});
+}

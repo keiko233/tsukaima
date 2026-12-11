@@ -124,6 +124,7 @@ export interface DrizzleContextProviderOptions {
 	}) => Promise<string | undefined>;
 	readonly activeModelInputs?: () => Promise<readonly string[] | undefined>;
 	readonly workspaceModelHints?: () => Promise<string | undefined>;
+	readonly deviceControlHints?: () => Promise<string | undefined>;
 	readonly stickerPolicy?: () => Promise<StickerPolicyState | undefined>;
 	readonly capabilitySwitches?: () => Promise<ChatCapabilitySwitches | undefined>;
 }
@@ -170,6 +171,7 @@ export interface ContextRuntimeDeps {
 	readonly stickerPolicy: DrizzleContextProviderOptions["stickerPolicy"];
 	readonly timeZone: string | undefined;
 	readonly turnBudget: number;
+	readonly deviceControlHints: DrizzleContextProviderOptions["deviceControlHints"];
 	readonly workspaceModelHints: DrizzleContextProviderOptions["workspaceModelHints"];
 }
 
