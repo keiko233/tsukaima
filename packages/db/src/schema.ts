@@ -6,3 +6,4 @@ export * from "./schema/workspaces-and-coding.ts";
 export * from "./schema/runtime-and-plugins.ts";
 export * from "./schema/schedules-and-features.ts";
 export * from "./schema/harness.ts";
+export * from "./schema/memory-vfs.ts";

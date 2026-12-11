@@ -314,3 +314,133 @@ test("creates TanStack AI harness persistence tables and indexes", async () => {
 		raw.close();
 	}
 });
+
+test("creates Scoped Memory VFS tables, FTS5 trigram indexes, triggers, and backfills legacy memories", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const dbPath = join(directory, "domain.sqlite");
+	const rawSetup = new Database(dbPath, { create: true });
+	const migrations = join(import.meta.dir, "../drizzle");
+	const journal = JSON.parse(await Bun.file(join(migrations, "meta/_journal.json")).text()) as {
+		entries: { idx: number; tag: string }[];
+	};
+	for (const entry of journal.entries) {
+		if (entry.idx >= 28) continue;
+		const sqlText = await Bun.file(join(migrations, `${entry.tag}.sql`)).text();
+		for (const statement of sqlText.split("--> statement-breakpoint")) {
+			if (statement.trim()) rawSetup.exec(statement);
+		}
+	}
+	rawSetup
+		.query("INSERT INTO users (id, display_name, kind) VALUES (?, ?, ?)")
+		.run("user-keiko", "Keiko", "human");
+	rawSetup
+		.query("INSERT INTO chat_objects (id, kind, title) VALUES (?, ?, ?)")
+		.run("chat-arknights", "group", "Arknights PVE");
+	rawSetup
+		.query(
+			"INSERT INTO conversations (id, durable_conversation_id, chat_object_id, kind, status) VALUES (?, ?, ?, ?, ?)",
+		)
+		.run("conv-day-1", "101", "chat-arknights", "group", "active");
+	rawSetup
+		.query(
+			`INSERT INTO memories (
+				id, scope, subject_user_id, kind, status, summary, content, created_by
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		)
+		.run(
+			"mem-user-pref-1",
+			"user",
+			"user-keiko",
+			"preference",
+			"active",
+			"明日方舟干员部署偏好",
+			"优先在右侧高台部署逻各斯与艾雅法拉，先锋使用投锋体系。",
+			"user",
+		);
+	rawSetup
+		.query(
+			`INSERT INTO memories (
+				id, scope, conversation_id, dedupe_key, kind, status, summary, content, created_by
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		)
+		.run(
+			"mem-warm-1",
+			"conversation",
+			"conv-day-1",
+			"warm:chat:chat-arknights",
+			"summary",
+			"active",
+			"促融共竞 PVE 阶段状态",
+			"已完成第一波高压精英怪防守，等待队友部署决战技。",
+			"task",
+		);
+
+	const vfsSql = await Bun.file(join(migrations, "0028_scoped_memory_vfs.sql")).text();
+	for (const statement of vfsSql.split("--> statement-breakpoint")) {
+		if (statement.trim()) rawSetup.exec(statement);
+	}
+
+	try {
+		const nodes = rawSetup
+			.query(
+				"SELECT id, scope, owner_id, vfs_path, legacy_memory_id FROM memory_vfs_nodes ORDER BY id",
+			)
+			.all() as {
+			id: string;
+			legacy_memory_id: string;
+			owner_id: string;
+			scope: string;
+			vfs_path: string;
+		}[];
+		expect(nodes).toEqual([
+			{
+				id: "vfs_mem-user-pref-1",
+				legacy_memory_id: "mem-user-pref-1",
+				owner_id: "user-keiko",
+				scope: "user",
+				vfs_path: "preference/mem-user-pref-1.md",
+			},
+			{
+				id: "vfs_mem-warm-1",
+				legacy_memory_id: "mem-warm-1",
+				owner_id: "chat:chat-arknights",
+				scope: "conversation",
+				vfs_path: "state/warm-state.md",
+			},
+		]);
+
+		const vfsCjkHits = rawSetup
+			.query(
+				"SELECT n.id FROM memory_vfs_fts f JOIN memory_vfs_nodes n ON n.rowid = f.rowid WHERE memory_vfs_fts MATCH ?",
+			)
+			.all('"艾雅法拉"') as { id: string }[];
+		expect(vfsCjkHits).toEqual([{ id: "vfs_mem-user-pref-1" }]);
+
+		const memCjkHits = rawSetup
+			.query(
+				"SELECT m.id FROM memories_fts f JOIN memories m ON m.rowid = f.rowid WHERE memories_fts MATCH ?",
+			)
+			.all('"促融共竞"') as { id: string }[];
+		expect(memCjkHits).toEqual([{ id: "mem-warm-1" }]);
+
+		rawSetup
+			.query("UPDATE memory_vfs_nodes SET markdown_body = ? WHERE id = ?")
+			.run("# 干员部署偏好\n\n改用维什戴尔与黍守住中路蓝门。", "vfs_mem-user-pref-1");
+		const staleHits = rawSetup
+			.query("SELECT rowid FROM memory_vfs_fts WHERE memory_vfs_fts MATCH ?")
+			.all('"艾雅法拉"');
+		expect(staleHits).toHaveLength(0);
+		const updatedHits = rawSetup
+			.query("SELECT rowid FROM memory_vfs_fts WHERE memory_vfs_fts MATCH ?")
+			.all('"维什戴尔"');
+		expect(updatedHits).toHaveLength(1);
+
+		const integrity = rawSetup.query("PRAGMA integrity_check").get() as {
+			integrity_check: string;
+		};
+		expect(integrity.integrity_check).toBe("ok");
+	} finally {
+		rawSetup.close();
+	}
+});
