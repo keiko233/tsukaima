@@ -11,6 +11,7 @@ import {
 	TINY_PNG_BASE64,
 	parseAndroidUiautomatorXml,
 	parseVlaActionResponse,
+	resolveDeviceGatewayUrl,
 	type CommandRunner,
 } from "./index.ts";
 
@@ -288,5 +289,23 @@ describe("Linux desktop driver, VLA JSON parser, and starter skills", () => {
 			expect(validated.fields?.allowedTools).toContain("device_observe");
 			expect(validated.fields?.allowedTools).toContain("mem_patch");
 		}
+	});
+});
+
+describe("device-node unified host ingress URL resolution", () => {
+	test("defaults to main Tsukaima server port /ws/plugins/device-control/node and converts http(s) --server URLs", () => {
+		expect(resolveDeviceGatewayUrl({})).toBe("ws://127.0.0.1:7420/ws/plugins/device-control/node");
+		expect(resolveDeviceGatewayUrl({ server: "https://tsukaima.example.com/" })).toBe(
+			"wss://tsukaima.example.com/ws/plugins/device-control/node",
+		);
+		expect(resolveDeviceGatewayUrl({ server: "http://10.0.0.5:8080" })).toBe(
+			"ws://10.0.0.5:8080/ws/plugins/device-control/node",
+		);
+		expect(
+			resolveDeviceGatewayUrl({
+				gateway: "wss://custom.example.com/ws/plugins/device-control/node",
+				server: "http://ignored:7420",
+			}),
+		).toBe("wss://custom.example.com/ws/plugins/device-control/node");
 	});
 });

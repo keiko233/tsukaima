@@ -45,7 +45,7 @@ code changes for every new app or game. Instead, this specification splits devic
 |  - Turn Context (<turn-context> section "device-control")                         |
 |  - Scoped Memory VFS (mem_tree / mem_read / mem_patch) + Skills (SKILL.md)        |
 |  - plugins/device-control                                                         |
-|     * Reverse WS Gateway (Bearer / access_token auth, lease heartbeats, RPC)      |
+|     * Single-Port Host Ingress (/ws/plugins/device-control/node + Better Auth tsk_m_* tokens)      |
 |     * Policy Fence (allowedApps, blockedAppPatterns, admin gates, human cooldown) |
 |     * SoM Annotator + MediaStore ingestion (context.media.store)                  |
 |     * Tools: device_list, device_observe, device_act, device_watch,               |
@@ -151,11 +151,12 @@ When an observation includes `uiNodes`, pointer and touch steps may omit `(x, y)
 1. `packages/contracts/src/device-control.ts` validates all coordinate bounds, capability flags,
    UI accessibility nodes, action step unions, watcher specs, autopilot commands, and WS envelopes
    with unit tests.
-2. `plugins/device-control` registers as a built-in plugin with clean lifecycle startup/teardown,
-   optional reverse WebSocket listener (ephemeral port `0` supported for tests, disabled by default
-   when `listenPort === 0` unless `enabled && autoListen` or test configuration activates it),
-   secret-safe Bearer/`access_token` auth, `MediaStore` SoM frame persistence, `<turn-context>`
-   status/event hints, and bilingual (`en` / `zh-cn`) WebUI panel passing browser-import isolation.
+2. `plugins/device-control` registers as a built-in plugin mounted directly on Tsukaima's main
+   server port via `@tsukaima/sdk` `context.ingress` (`/ws/plugins/device-control/node` and
+   `/api/plugins/device-control/health`), authenticated through Better Auth scoped machine tokens
+   (`ingress:device-control`) or admin Bearer sessions, with `MediaStore` SoM frame persistence,
+   `<turn-context>` status/event hints, and bilingual (`en` / `zh-cn`) WebUI panel including
+   one-click scoped token issuance/revocation.
 3. `tools/device-node` connects over real WebSocket to `plugins/device-control`, implements modular
    `linux-desktop`, `android-adb` (including real `uiautomator` XML bounds -> `[0, 1000]` `#ref`
    tree parser), and `mock-driver` backends, edge watcher evaluation, and local VLA HTTP autopilot.
