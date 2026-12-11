@@ -178,6 +178,9 @@ export function createDefaultPluginBindings(input: {
 		artifactsRootDir: join(input.config.dataDir, "acp", "artifacts"),
 		toolsRootDir: join(input.config.dataDir, "acp", "tools"),
 	});
+	pluginBindings.set("device-control.paths", {
+		adbHomeDir: join(input.config.dataDir, "device-control", "adb"),
+	});
 	pluginBindings.set(MEMORY_SERVICE_BINDING, input.memory);
 	pluginBindings.set(CHAT_HISTORY_SERVICE_BINDING, input.chatHistory);
 	pluginBindings.set(SOCIAL_PROFILE_BINDING, input.socialProfiles);

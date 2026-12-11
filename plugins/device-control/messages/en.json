@@ -45,5 +45,9 @@
 	"config_allowed_apps": "Allowed app / package patterns",
 	"config_allowed_apps_hint": "Optional comma-separated allowlist of window titles, app IDs, or Android package names. Empty allows any non-blocked target.",
 	"config_blocked_apps": "Blocked sensitive app patterns",
-	"config_blocked_apps_hint": "Comma-separated substrings (password managers, privilege prompts, payment apps) where autonomous input is always denied."
+	"config_blocked_apps_hint": "Comma-separated substrings (password managers, privilege prompts, payment apps) where autonomous input is always denied.",
+	"config_host_adb_enabled": "Enable built-in Host ADB bridge",
+	"config_host_adb_enabled_hint": "Directly pair, connect, and control USB or Wireless Debugging Android devices from the Tsukaima server without running a separate device-node daemon.",
+	"config_host_adb_poll_interval": "Host ADB auto-reconnect interval (ms)",
+	"config_host_adb_poll_interval_hint": "Background polling interval for healing dropped wireless ADB connections and refreshing attached Android targets."
 }

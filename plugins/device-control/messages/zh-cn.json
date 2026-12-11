@@ -45,5 +45,9 @@
 	"config_allowed_apps": "允许操控的应用 / 包名白名单",
 	"config_allowed_apps_hint": "可选的逗号分隔窗口标题、应用 ID 或 Android 包名列表；留空则允许所有未命中黑名单的目标。",
 	"config_blocked_apps": "敏感应用拦截黑名单",
-	"config_blocked_apps_hint": "逗号分隔的敏感窗口或包名关键字（密码管理器、提权弹窗、支付界面），命中时始终拒绝自动化输入。"
+	"config_blocked_apps_hint": "逗号分隔的敏感窗口或包名关键字（密码管理器、提权弹窗、支付界面），命中时始终拒绝自动化输入。",
+	"config_host_adb_enabled": "启用后端内置 Host ADB 直连",
+	"config_host_adb_enabled_hint": "允许 Tsukaima 服务端直接通过本机 ADB 配对、连接并操控 USB 或无线调试安卓设备，无需额外部署 device-node 进程。",
+	"config_host_adb_poll_interval": "内置 ADB 自动重连轮询间隔（毫秒）",
+	"config_host_adb_poll_interval_hint": "后台巡检并自动恢复断开的已保存无线 ADB 连接、刷新挂载安卓目标的时间间隔。"
 }

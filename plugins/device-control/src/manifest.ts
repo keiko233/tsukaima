@@ -3,6 +3,8 @@ import { pluginManifestSchema, type PluginManifest } from "@tsukaima/sdk/manifes
 export const DEVICE_CONTROL_PLUGIN_ID = "device-control";
 export const DEVICE_CONTROL_RPC_PREFIX = `${DEVICE_CONTROL_PLUGIN_ID}.`;
 export const DEVICE_CONTROL_INGRESS_SCOPE = `ingress:${DEVICE_CONTROL_PLUGIN_ID}`;
+export const DEVICE_CONTROL_PATHS_BINDING = `${DEVICE_CONTROL_PLUGIN_ID}.paths`;
+export const HOST_ADB_NODE_ID = "host-adb";
 
 export const DEVICE_NODE_INGRESS_SUBPATH = "/node";
 export const DEVICE_HEALTH_INGRESS_SUBPATH = "/health";
@@ -26,6 +28,11 @@ export const DEVICE_DISCONNECT_NODE_RPC = `${DEVICE_CONTROL_RPC_PREFIX}disconnec
 export const DEVICE_LIST_TOKENS_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.list`;
 export const DEVICE_ISSUE_TOKEN_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.issue`;
 export const DEVICE_REVOKE_TOKEN_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.revoke`;
+
+export const DEVICE_ADB_STATUS_RPC = `${DEVICE_CONTROL_RPC_PREFIX}adb.status`;
+export const DEVICE_ADB_PAIR_RPC = `${DEVICE_CONTROL_RPC_PREFIX}adb.pair`;
+export const DEVICE_ADB_CONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}adb.connect`;
+export const DEVICE_ADB_DISCONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}adb.disconnect`;
 
 export const DEFAULT_BLOCKED_APP_PATTERNS =
 	"1password,bitwarden,keepass,polkit,gksudo,pkexec,alipay,wechatpay";
@@ -66,6 +73,20 @@ export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse(
 				descriptionKey: "config_enabled_hint",
 				titleKey: "config_enabled",
 				type: "boolean",
+			},
+			hostAdbEnabled: {
+				default: true,
+				descriptionKey: "config_host_adb_enabled_hint",
+				titleKey: "config_host_adb_enabled",
+				type: "boolean",
+			},
+			hostAdbPollIntervalMs: {
+				default: 10_000,
+				descriptionKey: "config_host_adb_poll_interval_hint",
+				maximum: 120_000,
+				minimum: 2_000,
+				titleKey: "config_host_adb_poll_interval",
+				type: "integer",
 			},
 			yieldCooldownMs: {
 				default: 3_000,

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { isPlainObject } from "es-toolkit";
 import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
 import { parseDeviceControlConfig } from "./config.ts";
+import { HostAdbManager, type HostAdbManagerOptions } from "./host-adb-manager.ts";
 import { deviceControlManifest } from "./manifest.ts";
 import { registerDeviceControlRpc } from "./rpc.ts";
 import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-tools.ts";
@@ -12,9 +13,14 @@ export {
 	DEFAULT_BLOCKED_APP_PATTERNS,
 	DEVICE_ACT_MODEL_NAME,
 	DEVICE_ACT_TOOL,
+	DEVICE_ADB_CONNECT_RPC,
+	DEVICE_ADB_DISCONNECT_RPC,
+	DEVICE_ADB_PAIR_RPC,
+	DEVICE_ADB_STATUS_RPC,
 	DEVICE_AUTOPILOT_MODEL_NAME,
 	DEVICE_AUTOPILOT_TOOL,
 	DEVICE_CONTROL_INGRESS_SCOPE,
+	DEVICE_CONTROL_PATHS_BINDING,
 	DEVICE_CONTROL_PLUGIN_ID,
 	DEVICE_CONTROL_RPC_PREFIX,
 	DEVICE_DISCONNECT_NODE_RPC,
@@ -32,6 +38,7 @@ export {
 	DEVICE_TURN_CONTEXT_RPC,
 	DEVICE_WATCH_MODEL_NAME,
 	DEVICE_WATCH_TOOL,
+	HOST_ADB_NODE_ID,
 	deviceControlManifest,
 } from "./manifest.ts";
 export {
@@ -42,6 +49,12 @@ export {
 	type DeviceControlSnapshot,
 	type DeviceEventRecord,
 } from "./config.ts";
+export {
+	HostAdbManager,
+	resolveHostAdbHomeDir,
+	type DeviceControlPathsBinding,
+	type HostAdbManagerOptions,
+} from "./host-adb-manager.ts";
 export {
 	evaluateCallerAuthorization,
 	evaluateHumanYieldFence,
@@ -60,6 +73,7 @@ export { registerDeviceControlRpc, renderDeviceTurnContextHint } from "./rpc.ts"
 interface Runtime {
 	disposeSettings?: (() => void) | undefined;
 	readonly gateway: DeviceGatewayService;
+	readonly hostAdb: HostAdbManager;
 }
 
 const runtimes = new WeakMap<PluginContext, Runtime>();
@@ -75,7 +89,7 @@ function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayServic
 		? "status_disabled"
 		: snap.nodes.length > 0
 			? "status_connected"
-			: snap.listening
+			: snap.listening || snap.hostAdbEnabled
 				? "status_listening"
 				: "status_gateway_idle";
 	const summary = !snap.enabled
@@ -84,7 +98,9 @@ function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayServic
 			? `${snap.nodes.length} node(s), ${targetCount} target(s) online`
 			: snap.listening
 				? `Mounted on ${snap.listenEndpoint ?? "host ingress"}`
-				: "Ready (host ingress unavailable)";
+				: snap.hostAdbEnabled
+					? "Built-in Host ADB ready"
+					: "Ready (host ingress unavailable)";
 	context.ui.setStatus({
 		code,
 		...(snap.listenEndpoint === null ? {} : { details: { endpoint: snap.listenEndpoint } }),
@@ -99,44 +115,54 @@ function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayServic
 	});
 }
 
-export const deviceControlPlugin: TsukaimaPlugin = {
-	manifest: deviceControlManifest,
-	rootDir: fileURLToPath(new URL("../", import.meta.url)),
-	async setup(context) {
-		const settings = context.settings;
-		const raw = settings === undefined ? {} : recordValue(await settings.get());
-		const config = parseDeviceControlConfig(raw);
-		const gateway = new DeviceGatewayService(context.logger, config, context.ingress, () =>
-			updatePluginStatus(context, gateway),
-		);
-		registerDeviceObserveTools(context, gateway);
-		registerDeviceActAndAutopilotTools(context, gateway);
-		registerDeviceControlRpc(context, gateway);
-		await gateway.start();
+export function createDeviceControlPlugin(options: HostAdbManagerOptions = {}): TsukaimaPlugin {
+	return {
+		manifest: deviceControlManifest,
+		rootDir: fileURLToPath(new URL("../", import.meta.url)),
+		async setup(context) {
+			const settings = context.settings;
+			const raw = settings === undefined ? {} : recordValue(await settings.get());
+			const config = parseDeviceControlConfig(raw);
+			const gateway = new DeviceGatewayService(context.logger, config, context.ingress, () =>
+				updatePluginStatus(context, gateway),
+			);
+			const hostAdb = new HostAdbManager(context, gateway, config, options);
+			registerDeviceObserveTools(context, gateway);
+			registerDeviceActAndAutopilotTools(context, gateway);
+			registerDeviceControlRpc(context, gateway, hostAdb);
+			await gateway.start();
+			await hostAdb.start();
 
-		const disposeSettings = settings?.onChange((next) => {
-			const updated = parseDeviceControlConfig(recordValue(next));
-			void gateway.configure(updated).catch((error: unknown) => {
-				context.logger.error("failed to reconfigure device-control gateway", {
-					error: error instanceof Error ? error.message : String(error),
-				});
+			const disposeSettings = settings?.onChange((next) => {
+				const updated = parseDeviceControlConfig(recordValue(next));
+				void Promise.all([gateway.configure(updated), hostAdb.configure(updated)]).catch(
+					(error: unknown) => {
+						context.logger.error("failed to reconfigure device-control plugin", {
+							error: error instanceof Error ? error.message : String(error),
+						});
+					},
+				);
 			});
-		});
 
-		runtimes.set(context, {
-			...(disposeSettings === undefined ? {} : { disposeSettings }),
-			gateway,
-		});
-		updatePluginStatus(context, gateway);
-	},
-	async teardown(context) {
-		const runtime = runtimes.get(context);
-		if (runtime === undefined) return;
-		runtimes.delete(context);
-		runtime.disposeSettings?.();
-		await runtime.gateway.stop();
-		context.ui.setStatus(null);
-	},
-};
+			runtimes.set(context, {
+				...(disposeSettings === undefined ? {} : { disposeSettings }),
+				gateway,
+				hostAdb,
+			});
+			updatePluginStatus(context, gateway);
+		},
+		async teardown(context) {
+			const runtime = runtimes.get(context);
+			if (runtime === undefined) return;
+			runtimes.delete(context);
+			runtime.disposeSettings?.();
+			await runtime.hostAdb.stop();
+			await runtime.gateway.stop();
+			context.ui.setStatus(null);
+		},
+	};
+}
+
+export const deviceControlPlugin: TsukaimaPlugin = createDeviceControlPlugin();
 
 export default deviceControlPlugin;

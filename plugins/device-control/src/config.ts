@@ -8,12 +8,15 @@ export interface DeviceControlConfig {
 	readonly commandTimeoutMs: number;
 	readonly defaultAllowedApps: readonly string[];
 	readonly enabled: boolean;
+	readonly hostAdbEnabled: boolean;
+	readonly hostAdbPollIntervalMs: number;
 	readonly yieldCooldownMs: number;
 }
 
 export interface ConnectedDeviceNodeSummary {
 	readonly authActorId?: string;
-	readonly authKind?: "admin-session" | "machine-token" | "anonymous";
+	readonly authKind?: "admin-session" | "machine-token" | "anonymous" | "builtin-host";
+	readonly builtin?: boolean;
 	readonly connectedAtMs: number;
 	readonly hostname?: string;
 	readonly lastHeartbeatMs: number;
@@ -38,6 +41,7 @@ export interface DeviceControlSnapshot {
 	readonly activeAutopilots: number;
 	readonly enabled: boolean;
 	readonly events: readonly DeviceEventRecord[];
+	readonly hostAdbEnabled: boolean;
 	readonly httpHealthEndpoint: string | null;
 	readonly ingressScope: string;
 	readonly listenEndpoint: string | null;
@@ -67,6 +71,8 @@ export function parseDeviceControlConfig(raw: unknown): DeviceControlConfig {
 		commandTimeoutMs: clampInt(record.commandTimeoutMs, 15_000, 500, 120_000),
 		defaultAllowedApps: splitAppPatterns(record.defaultAllowedApps, ""),
 		enabled: record.enabled !== false,
+		hostAdbEnabled: record.hostAdbEnabled !== false,
+		hostAdbPollIntervalMs: clampInt(record.hostAdbPollIntervalMs, 10_000, 2_000, 120_000),
 		yieldCooldownMs: clampInt(record.yieldCooldownMs, 3_000, 0, 60_000),
 	};
 }

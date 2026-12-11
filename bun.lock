@@ -257,6 +257,7 @@
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
+        "@tsukaima/device-node": "workspace:*",
         "@tsukaima/sdk": "workspace:*",
         "@tsukaima/ui": "workspace:*",
         "es-toolkit": "1.53.2",

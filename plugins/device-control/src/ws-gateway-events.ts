@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { DeviceNodeEventPayload, DeviceTargetDescriptor } from "@tsukaima/contracts";
+import type {
+	DeviceHostCommandPayload,
+	DeviceNodeEventPayload,
+	DeviceTargetDescriptor,
+} from "@tsukaima/contracts";
 import type { PluginIngressPrincipal, PluginIngressSocket } from "@tsukaima/sdk";
 import type { DeviceEventRecord } from "./config.ts";
 
@@ -10,16 +14,23 @@ export interface GatewaySocketData {
 
 export type GatewayIngressSocket = PluginIngressSocket<GatewaySocketData>;
 
+export type LocalNodeCommandHandler = (
+	payload: DeviceHostCommandPayload,
+	signal?: AbortSignal,
+) => Promise<unknown>;
+
 export interface ConnectedNodeSession {
 	readonly authActorId: string;
-	readonly authKind: PluginIngressPrincipal["kind"];
+	readonly authKind: PluginIngressPrincipal["kind"] | "builtin-host";
+	readonly builtin?: boolean;
 	readonly connectedAtMs: number;
 	hostname?: string;
 	lastHeartbeatMs: number;
+	readonly localHandler?: LocalNodeCommandHandler;
 	readonly nodeId: string;
 	nodeName: string;
 	readonly remoteAddress?: string;
-	readonly socket: GatewayIngressSocket;
+	readonly socket?: GatewayIngressSocket;
 	targets: Map<string, DeviceTargetDescriptor>;
 	version: string;
 }
