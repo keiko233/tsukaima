@@ -1,0 +1,16 @@
+{
+	"name": "@tsukaima/device-node",
+	"version": "0.48.0",
+	"private": true,
+	"bin": {
+		"tsukaima-device-node": "./src/cli.ts"
+	},
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"dependencies": {
+		"@tsukaima/contracts": "workspace:*",
+		"zod": "4.6.7"
+	}
+}

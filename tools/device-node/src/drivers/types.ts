@@ -1,0 +1,90 @@
+import type {
+	DeviceActionStep,
+	DeviceObservationResult,
+	DeviceObserveOptions,
+	DeviceTargetDescriptor,
+} from "@tsukaima/contracts";
+
+export interface ExecCommandOptions {
+	readonly stdin?: string;
+	readonly timeoutMs?: number;
+}
+
+export interface ExecCommandResult {
+	readonly exitCode: number;
+	readonly stderr: string;
+	readonly stdout: Uint8Array;
+}
+
+export interface CommandRunner {
+	run(command: readonly string[], options?: ExecCommandOptions): Promise<ExecCommandResult>;
+}
+
+export interface DeviceDriver {
+	detectHumanActivity?(targetId: string): Promise<string | undefined>;
+	executePrimitive(targetId: string, step: DeviceActionStep): Promise<void>;
+	readonly id: string;
+	listTargets(): Promise<readonly DeviceTargetDescriptor[]>;
+	observe(options: DeviceObserveOptions): Promise<DeviceObservationResult>;
+	releaseAllInputs?(targetId?: string): Promise<void>;
+}
+
+export function createBunCommandRunner(): CommandRunner {
+	return {
+		async run(command, options) {
+			const [bin, ...args] = command;
+			if (bin === undefined) {
+				return { exitCode: 127, stderr: "empty command", stdout: new Uint8Array() };
+			}
+			try {
+				const proc = Bun.spawn([bin, ...args], {
+					stderr: "pipe",
+					stdin: options?.stdin === undefined ? "ignore" : new TextEncoder().encode(options.stdin),
+					stdout: "pipe",
+				});
+				const timeoutMs = options?.timeoutMs ?? 10_000;
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const timedOut = new Promise<"timeout">((resolve) => {
+					timer = setTimeout(() => {
+						try {
+							proc.kill();
+						} catch {}
+						resolve("timeout");
+					}, timeoutMs);
+				});
+				const settled = await Promise.race([
+					Promise.all([
+						new Response(proc.stdout).arrayBuffer(),
+						new Response(proc.stderr).text(),
+						proc.exited,
+					]),
+					timedOut,
+				]);
+				if (timer !== undefined) clearTimeout(timer);
+				if (settled === "timeout") {
+					return {
+						exitCode: 124,
+						stderr: `command timed out after ${timeoutMs}ms: ${command.join(" ")}`,
+						stdout: new Uint8Array(),
+					};
+				}
+				const [stdoutBuf, stderr, exitCode] = settled;
+				return {
+					exitCode,
+					stderr,
+					stdout: new Uint8Array(stdoutBuf),
+				};
+			} catch (error) {
+				return {
+					exitCode: 127,
+					stderr: error instanceof Error ? error.message : String(error),
+					stdout: new Uint8Array(),
+				};
+			}
+		},
+	};
+}
+
+export function decodeUtf8(bytes: Uint8Array): string {
+	return new TextDecoder().decode(bytes);
+}

@@ -1,0 +1,263 @@
+import {
+	deviceActionStepSchema,
+	type DeviceActionStep,
+	type DeviceAutopilotRequest,
+	type DeviceAutopilotState,
+} from "@tsukaima/contracts";
+import type { DeviceDriver } from "./drivers/types.ts";
+
+const VLA_SYSTEM_PROMPT = `You are a real-time Vision-Language-Action (VLA) device/game controller operating in normalized [0, 1000] viewport coordinates.
+Given the user goal and current frame, output ONLY compact JSON:
+{"done":false,"summary":"short status","steps":[{"kind":"pointer","action":"click","x":500,"y":500}]}
+Supported step kinds: pointer, touch, keyboard, gamepad. Set "done":true when the goal is achieved.`;
+
+interface ParsedVlaDecision {
+	readonly done: boolean;
+	readonly steps: readonly DeviceActionStep[];
+	readonly summary?: string;
+}
+
+export function parseVlaActionResponse(rawText: string): ParsedVlaDecision {
+	const trimmed = rawText.trim();
+	const jsonStart = trimmed.indexOf("{");
+	const jsonEnd = trimmed.lastIndexOf("}");
+	if (jsonStart === -1 || jsonEnd <= jsonStart) {
+		return { done: false, steps: [] };
+	}
+	try {
+		const parsed = JSON.parse(trimmed.slice(jsonStart, jsonEnd + 1)) as {
+			readonly done?: unknown;
+			readonly steps?: unknown;
+			readonly summary?: unknown;
+		};
+		const rawSteps = Array.isArray(parsed.steps) ? parsed.steps : [];
+		const steps = rawSteps.flatMap((entry) => {
+			const checked = deviceActionStepSchema.safeParse(entry);
+			return checked.success ? [checked.data] : [];
+		});
+		return {
+			done: parsed.done === true,
+			steps,
+			...(typeof parsed.summary === "string" ? { summary: parsed.summary.slice(0, 256) } : {}),
+		};
+	} catch {
+		return { done: false, steps: [] };
+	}
+}
+
+interface ActiveAutopilotLoop {
+	cancelled: boolean;
+	state: DeviceAutopilotState;
+	readonly targetId: string;
+}
+
+export interface EdgeAutopilotEngineOptions {
+	readonly defaultBackendUrl?: string;
+	readonly defaultModel?: string;
+	readonly fetchImpl?: typeof fetch;
+	readonly onHumanIntervened: (targetId: string, reason: string) => void;
+	readonly onStatusChange: (targetId: string, state: DeviceAutopilotState, reason?: string) => void;
+	readonly resolveDriver: (targetId: string) => DeviceDriver | undefined;
+}
+
+export class EdgeAutopilotEngine {
+	private readonly defaultBackendUrl: string;
+	private readonly defaultModel: string;
+	private readonly fetchImpl: typeof fetch;
+	private readonly loops = new Map<string, ActiveAutopilotLoop>();
+	private readonly onHumanIntervened: EdgeAutopilotEngineOptions["onHumanIntervened"];
+	private readonly onStatusChange: EdgeAutopilotEngineOptions["onStatusChange"];
+	private readonly resolveDriver: EdgeAutopilotEngineOptions["resolveDriver"];
+
+	public constructor(options: EdgeAutopilotEngineOptions) {
+		this.defaultBackendUrl =
+			options.defaultBackendUrl ?? "http://127.0.0.1:8081/v1/chat/completions";
+		this.defaultModel = options.defaultModel ?? "gamescaling-0.8b";
+		this.fetchImpl = options.fetchImpl ?? fetch;
+		this.resolveDriver = options.resolveDriver;
+		this.onStatusChange = options.onStatusChange;
+		this.onHumanIntervened = options.onHumanIntervened;
+	}
+
+	public status(targetId: string): DeviceAutopilotState {
+		return this.loops.get(targetId)?.state ?? { active: false };
+	}
+
+	public start(request: DeviceAutopilotRequest): DeviceAutopilotState {
+		const targetId = request.targetId;
+		if (targetId === undefined) throw new Error("target_id_required");
+		if (request.goal === undefined) throw new Error("autopilot_goal_required");
+		const driver = this.resolveDriver(targetId);
+		if (driver === undefined) throw new Error(`driver_not_found:${targetId}`);
+
+		void this.stop(targetId, "superseded");
+		const backendUrl = request.backendUrl ?? this.defaultBackendUrl;
+		const model = request.model ?? this.defaultModel;
+		const initialState: DeviceAutopilotState = {
+			active: true,
+			backendUrl,
+			fps: request.fps,
+			framesProcessed: 0,
+			goal: request.goal,
+			model,
+			startedAtMs: Date.now(),
+		};
+		const loop: ActiveAutopilotLoop = {
+			cancelled: false,
+			state: initialState,
+			targetId,
+		};
+		this.loops.set(targetId, loop);
+		this.onStatusChange(targetId, initialState, "started");
+		void this.runLoop(driver, loop, request, backendUrl, model);
+		return initialState;
+	}
+
+	public async stop(targetId: string, reason = "stopped"): Promise<DeviceAutopilotState> {
+		const existing = this.loops.get(targetId);
+		if (existing === undefined) return { active: false };
+		existing.cancelled = true;
+		this.loops.delete(targetId);
+		const driver = this.resolveDriver(targetId);
+		await driver?.releaseAllInputs?.(targetId);
+		const finalState: DeviceAutopilotState = {
+			...existing.state,
+			active: false,
+		};
+		this.onStatusChange(targetId, finalState, reason);
+		return finalState;
+	}
+
+	public async emergencyStopAll(targetId?: string): Promise<void> {
+		const targets = targetId === undefined ? [...this.loops.keys()] : [targetId];
+		for (const tid of targets) {
+			const driver = this.resolveDriver(tid);
+			await driver?.releaseAllInputs?.(tid);
+			await this.stop(tid, "emergency_stop");
+		}
+	}
+
+	private async runLoop(
+		driver: DeviceDriver,
+		loop: ActiveAutopilotLoop,
+		request: DeviceAutopilotRequest,
+		backendUrl: string,
+		model: string,
+	): Promise<void> {
+		const tickIntervalMs = Math.max(33, Math.round(1_000 / request.fps));
+		const deadline = Date.now() + request.maxDurationMs;
+
+		while (!loop.cancelled && Date.now() < deadline) {
+			const tickStart = Date.now();
+			if (request.yieldOnHumanInput && driver.detectHumanActivity !== undefined) {
+				const humanReason = await driver.detectHumanActivity(loop.targetId);
+				if (humanReason !== undefined) {
+					loop.cancelled = true;
+					this.loops.delete(loop.targetId);
+					await driver.releaseAllInputs?.(loop.targetId);
+					this.onHumanIntervened(loop.targetId, humanReason);
+					this.onStatusChange(
+						loop.targetId,
+						{ ...loop.state, active: false },
+						`human_intervened:${humanReason}`,
+					);
+					return;
+				}
+			}
+
+			try {
+				const obs = await driver.observe({
+					includeFrame: true,
+					includeUiTree: false,
+					maxUiNodes: 20,
+					somGrid: false,
+					targetId: loop.targetId,
+				});
+				if (loop.cancelled) return;
+				const decision = await this.queryVlaEndpoint({
+					backendUrl,
+					frameBase64: obs.frame?.base64Data,
+					goal: request.goal ?? "",
+					mimeType: obs.frame?.mimeType ?? "image/png",
+					model,
+				});
+				if (loop.cancelled) return;
+
+				for (const step of decision.steps) {
+					if (loop.cancelled) break;
+					await driver.executePrimitive(loop.targetId, step);
+				}
+
+				loop.state = {
+					...loop.state,
+					framesProcessed: (loop.state.framesProcessed ?? 0) + 1,
+					...(decision.summary === undefined ? {} : { lastActionSummary: decision.summary }),
+				};
+
+				if (decision.done) {
+					await this.stop(loop.targetId, decision.summary ?? "goal_completed");
+					return;
+				}
+			} catch (error) {
+				await this.stop(
+					loop.targetId,
+					`vla_error:${error instanceof Error ? error.message : String(error)}`,
+				);
+				return;
+			}
+
+			const elapsed = Date.now() - tickStart;
+			if (!loop.cancelled && elapsed < tickIntervalMs) {
+				await Bun.sleep(tickIntervalMs - elapsed);
+			}
+		}
+
+		if (!loop.cancelled) {
+			await this.stop(loop.targetId, "max_duration_reached");
+		}
+	}
+
+	private async queryVlaEndpoint(input: {
+		readonly backendUrl: string;
+		readonly frameBase64: string | undefined;
+		readonly goal: string;
+		readonly mimeType: string;
+		readonly model: string;
+	}): Promise<ParsedVlaDecision> {
+		const userContent =
+			input.frameBase64 === undefined
+				? [{ text: `Goal: ${input.goal}`, type: "text" }]
+				: [
+						{ text: `Goal: ${input.goal}`, type: "text" },
+						{
+							image_url: { url: `data:${input.mimeType};base64,${input.frameBase64}` },
+							type: "image_url",
+						},
+					];
+		const response = await this.fetchImpl(input.backendUrl, {
+			body: JSON.stringify({
+				max_tokens: 256,
+				messages: [
+					{ content: VLA_SYSTEM_PROMPT, role: "system" },
+					{ content: userContent, role: "user" },
+				],
+				model: input.model,
+				temperature: 0.1,
+			}),
+			headers: { "content-type": "application/json" },
+			method: "POST",
+		});
+		if (!response.ok) {
+			throw new Error(`HTTP_${response.status}`);
+		}
+		const payload = (await response.json()) as {
+			readonly choices?: readonly {
+				readonly message?: { readonly content?: unknown };
+			}[];
+		};
+		const content = payload.choices?.[0]?.message?.content;
+		return typeof content === "string"
+			? parseVlaActionResponse(content)
+			: { done: false, steps: [] };
+	}
+}
