@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { ServerWebSocket } from "bun";
 import {
 	deviceActResultSchema,
 	deviceNodeEnvelopeSchema,
@@ -15,42 +14,52 @@ import {
 	type DeviceUiNode,
 	type DeviceWatcherSpec,
 } from "@tsukaima/contracts";
-import type { PluginLogger } from "@tsukaima/sdk";
+import type { PluginIngressRegistry, PluginLogger } from "@tsukaima/sdk";
 import type {
 	ConnectedDeviceNodeSummary,
 	DeviceControlConfig,
 	DeviceControlSnapshot,
 	DeviceEventRecord,
 } from "./config.ts";
-import { isDeviceAccessAllowed } from "./ws-auth.ts";
+import {
+	DEVICE_CONTROL_INGRESS_SCOPE,
+	DEVICE_HEALTH_INGRESS_SUBPATH,
+	DEVICE_NODE_INGRESS_SUBPATH,
+} from "./manifest.ts";
 import {
 	applyDeviceNodeEvent,
 	type ConnectedNodeSession,
+	type GatewayIngressSocket,
 	type GatewaySocketData,
 	type PendingGatewayRpc,
 } from "./ws-gateway-events.ts";
 
 const HEARTBEAT_INTERVAL_MS = 10_000;
+const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
 
 export class DeviceGatewayService {
 	private currentConfig: DeviceControlConfig;
+	private disposeHttp: (() => void) | undefined;
+	private disposeWs: (() => void) | undefined;
 	private readonly events: DeviceEventRecord[] = [];
+	private readonly ingress: PluginIngressRegistry | undefined;
 	private readonly latestUiNodes = new Map<string, readonly DeviceUiNode[]>();
 	private readonly logger: PluginLogger;
 	private readonly nodes = new Map<string, ConnectedNodeSession>();
 	private readonly onStateChange: (() => void) | undefined;
 	private readonly pending = new Map<string, PendingGatewayRpc>();
-	private server: ReturnType<typeof Bun.serve<GatewaySocketData>> | undefined;
-	private readonly sockets = new Set<ServerWebSocket<GatewaySocketData>>();
+	private readonly sockets = new Set<GatewayIngressSocket>();
 	private readonly watchers = new Map<string, DeviceWatcherSpec>();
 
 	public constructor(
 		logger: PluginLogger,
 		config: DeviceControlConfig,
+		ingress: PluginIngressRegistry | undefined,
 		onStateChange?: () => void,
 	) {
 		this.logger = logger;
 		this.currentConfig = config;
+		this.ingress = ingress;
 		this.onStateChange = onStateChange;
 	}
 
@@ -58,81 +67,80 @@ export class DeviceGatewayService {
 		return this.currentConfig;
 	}
 
-	public get port(): number | undefined {
-		return this.server?.port;
+	public get listenEndpoint(): string | null {
+		if (!this.isListening || this.ingress === undefined) return null;
+		return this.ingress.wsUrl(DEVICE_NODE_INGRESS_SUBPATH);
 	}
 
-	public get listenEndpoint(): string | null {
-		if (this.server?.port === undefined) return null;
-		return `ws://${this.currentConfig.listenHost}:${this.server.port}${this.currentConfig.wsPath}`;
+	public get httpHealthEndpoint(): string | null {
+		if (!this.isListening || this.ingress === undefined) return null;
+		return this.ingress.httpUrl(DEVICE_HEALTH_INGRESS_SUBPATH);
+	}
+
+	public get isListening(): boolean {
+		return this.currentConfig.enabled && this.disposeWs !== undefined;
 	}
 
 	public async start(): Promise<void> {
-		const shouldListen =
-			this.currentConfig.enabled &&
-			(this.currentConfig.listenPort > 0 || this.currentConfig.autoListenEphemeral);
-		if (!shouldListen) {
+		if (!this.currentConfig.enabled || this.ingress === undefined) {
 			await this.stop();
 			return;
 		}
-		if (this.server !== undefined) return;
-		const cfg = this.currentConfig;
-		this.server = Bun.serve<GatewaySocketData>({
-			fetch: (request, bunServer) => {
-				const url = new URL(request.url);
-				const remoteAddress =
-					request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-					bunServer.requestIP(request)?.address;
-				if (url.pathname !== this.currentConfig.wsPath) {
-					return new Response("Not found", { status: 404 });
-				}
-				if (!isDeviceAccessAllowed(request.headers, url, this.currentConfig.authToken)) {
-					this.logger.warn("device-node WS connection rejected", {
-						hasAuthorizationHeader: request.headers.has("authorization"),
-						hasQueryToken: url.searchParams.has("access_token"),
-						reason: "unauthorized",
-						...(remoteAddress === undefined ? {} : { remoteAddress }),
-					});
-					return new Response("Unauthorized", { status: 401 });
-				}
-				const data: GatewaySocketData = {
-					nodeId: undefined,
-					...(remoteAddress === undefined ? {} : { remoteAddress }),
-				};
-				if (bunServer.upgrade(request, { data })) return undefined;
-				return new Response("Upgrade required", { status: 426 });
+		if (this.disposeWs !== undefined) return;
+
+		this.disposeHttp = this.ingress.registerHttp(DEVICE_HEALTH_INGRESS_SUBPATH, {
+			auth: { mode: "scoped", scope: DEVICE_CONTROL_INGRESS_SCOPE },
+			handler: (_request, info) => {
+				const snap = this.snapshot();
+				return Response.json({
+					activeAutopilots: snap.activeAutopilots,
+					connectedNodes: snap.nodes.length,
+					enabled: snap.enabled,
+					ok: true,
+					principal: info.principal.actorId,
+					targets: snap.nodes.reduce((sum, node) => sum + node.targets.length, 0),
+				});
 			},
-			hostname: cfg.listenHost,
-			port: cfg.listenPort,
-			websocket: {
+			methods: ["GET"],
+		});
+
+		this.disposeWs = this.ingress.registerWebSocket<GatewaySocketData>(
+			DEVICE_NODE_INGRESS_SUBPATH,
+			{
+				auth: { mode: "scoped", scope: DEVICE_CONTROL_INGRESS_SCOPE },
 				close: (socket) => {
 					this.sockets.delete(socket);
-					const nodeId = socket.data.nodeId;
+					const nodeId = socket.state.nodeId;
 					if (nodeId !== undefined) this.detachNode(nodeId, socket);
 				},
+				createInitialState: (principal) => ({
+					nodeId: undefined,
+					principal,
+				}),
+				maxPayloadBytes: MAX_WS_PAYLOAD_BYTES,
 				message: (socket, rawMessage) => {
-					this.handleMessage(socket, String(rawMessage));
+					const text =
+						typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage);
+					this.handleMessage(socket, text);
 				},
 				open: (socket) => {
 					this.sockets.add(socket);
 				},
 			},
-		});
-		this.logger.info("device-control reverse WS gateway listening", {
-			endpoint: this.listenEndpoint,
+		);
+
+		this.logger.info("device-control mounted on host ingress", {
+			healthEndpoint: this.httpHealthEndpoint,
+			scope: DEVICE_CONTROL_INGRESS_SCOPE,
+			wsEndpoint: this.listenEndpoint,
 		});
 		this.onStateChange?.();
 	}
 
 	public async configure(next: DeviceControlConfig): Promise<void> {
-		const restartNeeded =
-			this.currentConfig.enabled !== next.enabled ||
-			this.currentConfig.listenHost !== next.listenHost ||
-			this.currentConfig.listenPort !== next.listenPort ||
-			this.currentConfig.autoListenEphemeral !== next.autoListenEphemeral ||
-			this.currentConfig.wsPath !== next.wsPath;
+		const enabledChanged = this.currentConfig.enabled !== next.enabled;
 		this.currentConfig = next;
-		if (restartNeeded) {
+		if (enabledChanged) {
 			await this.stop();
 			await this.start();
 		} else {
@@ -146,16 +154,18 @@ export class DeviceGatewayService {
 			rpc.reject(new Error("device-control gateway stopped"));
 			this.pending.delete(id);
 		}
-		for (const socket of this.sockets) {
+		for (const socket of Array.from(this.sockets)) {
 			try {
-				socket.close();
+				socket.close(1001, "gateway_stopped");
 			} catch {}
 		}
 		this.sockets.clear();
 		this.nodes.clear();
 		this.latestUiNodes.clear();
-		this.server?.stop(true);
-		this.server = undefined;
+		this.disposeWs?.();
+		this.disposeWs = undefined;
+		this.disposeHttp?.();
+		this.disposeHttp = undefined;
 		this.onStateChange?.();
 	}
 
@@ -187,14 +197,16 @@ export class DeviceGatewayService {
 	}
 
 	public snapshot(): DeviceControlSnapshot {
-		const nodes: ConnectedDeviceNodeSummary[] = [...this.nodes.values()].map((session) => ({
+		const nodes: ConnectedDeviceNodeSummary[] = Array.from(this.nodes.values(), (session) => ({
+			authActorId: session.authActorId,
+			authKind: session.authKind,
 			connectedAtMs: session.connectedAtMs,
 			...(session.hostname === undefined ? {} : { hostname: session.hostname }),
 			lastHeartbeatMs: session.lastHeartbeatMs,
 			nodeId: session.nodeId,
 			nodeName: session.nodeName,
 			...(session.remoteAddress === undefined ? {} : { remoteAddress: session.remoteAddress }),
-			targets: [...session.targets.values()].map((t) => ({ ...t, nodeId: session.nodeId })),
+			targets: Array.from(session.targets.values(), (t) => ({ ...t, nodeId: session.nodeId })),
 			version: session.version,
 		}));
 		let activeAutopilots = 0;
@@ -207,10 +219,12 @@ export class DeviceGatewayService {
 			activeAutopilots,
 			enabled: this.currentConfig.enabled,
 			events: [...this.events],
+			httpHealthEndpoint: this.httpHealthEndpoint,
+			ingressScope: DEVICE_CONTROL_INGRESS_SCOPE,
 			listenEndpoint: this.listenEndpoint,
-			listening: this.server !== undefined,
+			listening: this.isListening,
 			nodes,
-			watchers: [...this.watchers.values()],
+			watchers: Array.from(this.watchers.values()),
 		};
 	}
 
@@ -277,7 +291,7 @@ export class DeviceGatewayService {
 	}
 
 	public listWatchers(conversationId?: string): readonly DeviceWatcherSpec[] {
-		const all = [...this.watchers.values()];
+		const all = Array.from(this.watchers.values());
 		if (conversationId === undefined) return all;
 		return all.filter(
 			(item) => item.conversationId === undefined || item.conversationId === conversationId,
@@ -301,7 +315,7 @@ export class DeviceGatewayService {
 		if (clearWatchers) this.watchers.clear();
 		const targetNodes =
 			targetId === undefined
-				? [...this.nodes.keys()]
+				? Array.from(this.nodes.keys())
 				: [this.findTarget(targetId)?.nodeId].filter((id): id is string => id !== undefined);
 		await Promise.all(
 			targetNodes.map(async (nodeId) => {
@@ -329,16 +343,15 @@ export class DeviceGatewayService {
 		if (session === undefined) return false;
 		this.detachNode(nodeId, session.socket);
 		try {
-			session.socket.close();
+			session.socket.close(1000, "disconnected_by_admin");
 		} catch {}
 		return true;
 	}
 
-	private sendEnvelope(
-		socket: ServerWebSocket<GatewaySocketData>,
-		envelope: DeviceHostEnvelope,
-	): void {
-		if (socket.readyState === 1) socket.send(JSON.stringify(envelope));
+	private sendEnvelope(socket: GatewayIngressSocket, envelope: DeviceHostEnvelope): void {
+		try {
+			socket.send(JSON.stringify(envelope));
+		} catch {}
 	}
 
 	private sendCommand(
@@ -384,7 +397,7 @@ export class DeviceGatewayService {
 		});
 	}
 
-	private handleMessage(socket: ServerWebSocket<GatewaySocketData>, raw: string): void {
+	private handleMessage(socket: GatewayIngressSocket, raw: string): void {
 		let parsedJson: unknown;
 		try {
 			parsedJson = JSON.parse(raw);
@@ -400,20 +413,20 @@ export class DeviceGatewayService {
 				const previous = this.nodes.get(envelope.nodeId);
 				if (previous !== undefined && previous.socket !== socket) {
 					try {
-						previous.socket.close();
+						previous.socket.close(1000, "superseded");
 					} catch {}
 				}
-				socket.data.nodeId = envelope.nodeId;
+				socket.state.nodeId = envelope.nodeId;
 				const targets = new Map(envelope.targets.map((t) => [t.targetId, t]));
 				this.nodes.set(envelope.nodeId, {
+					authActorId: socket.principal.actorId,
+					authKind: socket.principal.kind,
 					connectedAtMs: now,
 					...(envelope.hostname === undefined ? {} : { hostname: envelope.hostname }),
 					lastHeartbeatMs: now,
 					nodeId: envelope.nodeId,
 					nodeName: envelope.nodeName,
-					...(socket.data.remoteAddress === undefined
-						? {}
-						: { remoteAddress: socket.data.remoteAddress }),
+					...(socket.remoteAddress === undefined ? {} : { remoteAddress: socket.remoteAddress }),
 					socket,
 					targets,
 					version: envelope.version,
@@ -475,7 +488,7 @@ export class DeviceGatewayService {
 		}
 	}
 
-	private detachNode(nodeId: string, socket: ServerWebSocket<GatewaySocketData>): void {
+	private detachNode(nodeId: string, socket: GatewayIngressSocket): void {
 		const session = this.nodes.get(nodeId);
 		if (session === undefined || session.socket !== socket) return;
 		for (const targetId of session.targets.keys()) this.latestUiNodes.delete(targetId);

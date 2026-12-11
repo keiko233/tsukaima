@@ -2,6 +2,10 @@ import { pluginManifestSchema, type PluginManifest } from "@tsukaima/sdk/manifes
 
 export const DEVICE_CONTROL_PLUGIN_ID = "device-control";
 export const DEVICE_CONTROL_RPC_PREFIX = `${DEVICE_CONTROL_PLUGIN_ID}.`;
+export const DEVICE_CONTROL_INGRESS_SCOPE = `ingress:${DEVICE_CONTROL_PLUGIN_ID}`;
+
+export const DEVICE_NODE_INGRESS_SUBPATH = "/node";
+export const DEVICE_HEALTH_INGRESS_SUBPATH = "/health";
 
 export const DEVICE_LIST_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.list`;
 export const DEVICE_OBSERVE_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.observe`;
@@ -19,15 +23,16 @@ export const DEVICE_SNAPSHOT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}snapshot`;
 export const DEVICE_TURN_CONTEXT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}turnContext`;
 export const DEVICE_EMERGENCY_STOP_RPC = `${DEVICE_CONTROL_RPC_PREFIX}emergencyStop`;
 export const DEVICE_DISCONNECT_NODE_RPC = `${DEVICE_CONTROL_RPC_PREFIX}disconnectNode`;
+export const DEVICE_LIST_TOKENS_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.list`;
+export const DEVICE_ISSUE_TOKEN_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.issue`;
+export const DEVICE_REVOKE_TOKEN_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.revoke`;
 
 export const DEFAULT_BLOCKED_APP_PATTERNS =
 	"1password,bitwarden,keepass,polkit,gksudo,pkexec,alipay,wechatpay";
 
 export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse({
 	apiVersion: "1",
-	configEnv: {
-		authToken: "TSUKAIMA_DEVICE_NODE_TOKEN",
-	},
+	configEnv: {},
 	configSchema: {
 		properties: {
 			adminOnlyAct: {
@@ -35,11 +40,6 @@ export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse(
 				descriptionKey: "config_admin_only_act_hint",
 				titleKey: "config_admin_only_act",
 				type: "boolean",
-			},
-			authToken: {
-				descriptionKey: "config_auth_token_hint",
-				titleKey: "config_auth_token",
-				type: "string",
 			},
 			blockedAppPatterns: {
 				default: DEFAULT_BLOCKED_APP_PATTERNS,
@@ -67,26 +67,6 @@ export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse(
 				titleKey: "config_enabled",
 				type: "boolean",
 			},
-			listenHost: {
-				default: "127.0.0.1",
-				descriptionKey: "config_listen_host_hint",
-				titleKey: "config_listen_host",
-				type: "string",
-			},
-			listenPort: {
-				default: 0,
-				descriptionKey: "config_listen_port_hint",
-				maximum: 65_535,
-				minimum: 0,
-				titleKey: "config_listen_port",
-				type: "integer",
-			},
-			wsPath: {
-				default: "/ws/device-node",
-				descriptionKey: "config_ws_path_hint",
-				titleKey: "config_ws_path",
-				type: "string",
-			},
 			yieldCooldownMs: {
 				default: 3_000,
 				descriptionKey: "config_yield_cooldown_hint",
@@ -109,8 +89,11 @@ export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse(
 		"conversation.read",
 		"storage.global",
 		"audit.write",
+		"ingress.http",
+		"ingress.ws",
+		"ingress.tokens",
 	],
-	secretKeys: ["authToken"],
+	secretKeys: [],
 	tools: [],
 	ui: [],
 	version: "0.1.0",

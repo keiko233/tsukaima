@@ -24,6 +24,7 @@ import {
 	DEVICE_SNAPSHOT_RPC,
 	deviceControlManifest,
 } from "./manifest.ts";
+import { DeviceTokensSection } from "./ui-tokens-section.tsx";
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -119,6 +120,8 @@ function DeviceOverviewPanel() {
 				]}
 			/>
 
+			<DeviceTokensSection listenEndpoint={snapshot?.listenEndpoint ?? null} />
+
 			<PluginSection title={t.t("section_nodes")}>
 				{nodes.length === 0 ? (
 					<EmptyState
@@ -139,6 +142,7 @@ function DeviceOverviewPanel() {
 										<div className="font-mono text-[11px] text-muted-foreground">
 											{node.nodeId} · v{node.version}
 											{node.hostname ? ` · ${node.hostname}` : ""}
+											{node.authActorId ? ` · ${node.authActorId}` : ""}
 										</div>
 									</div>
 									<Button

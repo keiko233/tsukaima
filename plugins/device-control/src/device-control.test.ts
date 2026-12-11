@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import type { ServerWebSocket } from "bun";
 import {
 	createPluginContext,
+	LocalIngressBridge,
 	LocalRpcBridge,
 	type AuditEntry,
 	type PluginContext,
+	type PluginIngressPrincipal,
+	type PluginIngressSocket,
 	type PluginMediaRecord,
 } from "@tsukaima/sdk";
 import {
@@ -30,6 +34,11 @@ interface Harness {
 	readonly rpc: LocalRpcBridge;
 }
 
+interface TestHostSocketState {
+	adapter?: PluginIngressSocket<unknown>;
+	readonly principal: PluginIngressPrincipal;
+}
+
 async function createControlPlaneHarness(
 	rawSettings: Record<string, unknown> = {},
 ): Promise<Harness> {
@@ -39,14 +48,83 @@ async function createControlPlaneHarness(
 	const mediaRecords: PluginMediaRecord[] = [];
 
 	const settings = {
-		autoListenEphemeral: true,
-		authToken: "secret-edge-token",
-		listenHost: "127.0.0.1",
-		listenPort: 0,
-		wsPath: "/ws/device-node",
 		yieldCooldownMs: 2_500,
 		...rawSettings,
 	};
+
+	let baseUrl = "http://127.0.0.1:0";
+	const ingress = new LocalIngressBridge({
+		baseUrl: () => baseUrl,
+		grantedPermissions: deviceControlManifest.permissions,
+		pluginId,
+	});
+
+	const hostServer = Bun.serve<TestHostSocketState>({
+		fetch(request, server) {
+			const url = new URL(request.url);
+			const wsPrefix = `/ws/plugins/${pluginId}`;
+			if (url.pathname.startsWith(wsPrefix)) {
+				const subpath = (url.pathname.slice(wsPrefix.length) || "/") as `/${string}`;
+				const route = ingress.matchWebSocket(subpath);
+				if (route === undefined) return new Response("Not found", { status: 404 });
+				const authHeader = request.headers.get("authorization");
+				const queryTok = url.searchParams.get("access_token");
+				const token = authHeader?.startsWith("Bearer ")
+					? authHeader.slice(7).trim()
+					: (queryTok ?? undefined);
+				if (token !== "secret-edge-token") {
+					return new Response("Unauthorized", { status: 401 });
+				}
+				const principal: PluginIngressPrincipal = {
+					actorId: "machine-token:mtok_test:edge",
+					kind: "machine-token",
+					scopes: [`ingress:${pluginId}`],
+					tokenId: "mtok_test",
+				};
+				if (server.upgrade(request, { data: { principal } })) return undefined;
+				return new Response("Upgrade required", { status: 426 });
+			}
+			return new Response("Not found", { status: 404 });
+		},
+		hostname: "127.0.0.1",
+		port: 0,
+		websocket: {
+			close(ws: ServerWebSocket<TestHostSocketState>, code: number, reason: string) {
+				const route = ingress.matchWebSocket("/node");
+				if (ws.data.adapter !== undefined) {
+					void route?.options.close?.(ws.data.adapter, code, reason);
+				}
+			},
+			message(ws: ServerWebSocket<TestHostSocketState>, raw: string | Buffer) {
+				const route = ingress.matchWebSocket("/node");
+				if (ws.data.adapter !== undefined) {
+					const payload = typeof raw === "string" ? raw : new Uint8Array(raw);
+					void route?.options.message(ws.data.adapter, payload);
+				}
+			},
+			open(ws: ServerWebSocket<TestHostSocketState>) {
+				const route = ingress.matchWebSocket("/node");
+				if (route === undefined) {
+					ws.close(1008, "no_route");
+					return;
+				}
+				const adapter: PluginIngressSocket<unknown> = {
+					close: (code, reason) => ws.close(code, reason),
+					id: "pws_test",
+					principal: ws.data.principal,
+					requestUrl: `${baseUrl}/ws/plugins/${pluginId}/node`,
+					send: (data) => {
+						ws.send(data);
+					},
+					state: route.options.createInitialState?.(ws.data.principal),
+					subpath: "/node",
+				};
+				ws.data.adapter = adapter;
+				void route.options.open?.(adapter, ws.data.principal);
+			},
+		},
+	});
+	baseUrl = `http://127.0.0.1:${hostServer.port}`;
 
 	const context = createPluginContext({
 		audit: {
@@ -54,6 +132,7 @@ async function createControlPlaneHarness(
 				audits.push(entry);
 			},
 		},
+		ingress,
 		manifest: deviceControlManifest,
 		media: {
 			async findById(id) {
@@ -110,6 +189,7 @@ async function createControlPlaneHarness(
 		audits,
 		async cleanup() {
 			await deviceControlPlugin.teardown?.(context);
+			hostServer.stop(true);
 		},
 		context,
 		endpoint: snap.listenEndpoint,
