@@ -114,7 +114,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"apps/server/src/services/ai-provider-discovery.ts": 793,
 	"apps/server/src/services/ai-provider-registry.ts": 1768,
 	"apps/server/src/services/chat-history-service.ts": 743,
-	"apps/server/src/services/context-provider.ts": 1953,
 	"apps/server/src/services/conversation-policy.ts": 1047,
 	"apps/server/src/services/conversation-router.ts": 1811,
 	"apps/server/src/services/conversation-runs.ts": 1170,

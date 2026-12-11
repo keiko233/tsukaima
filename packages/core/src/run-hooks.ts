@@ -148,7 +148,13 @@ export function isSilentBackgroundTool(name: string): boolean {
 	const trimmed = name.trim().replace(/_[0-9a-f]{8}$/u, "");
 	if (trimmed.length === 0) return false;
 	const normalized = trimmed.toLocaleLowerCase();
-	if (normalized.startsWith("memory_") || normalized.startsWith("memory.")) return true;
+	if (
+		normalized.startsWith("memory_") ||
+		normalized.startsWith("memory.") ||
+		normalized.startsWith("mem_")
+	) {
+		return true;
+	}
 	if (normalized.startsWith("todo_") || normalized.startsWith("todo.")) return true;
 	return SILENT_TOOL_NAMES.has(normalized);
 }

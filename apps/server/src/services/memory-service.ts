@@ -90,16 +90,24 @@ import {
 	type RankedMemory,
 	type WarmStateSession,
 } from "./memory/types.ts";
+import {
+	formatVfsTreeText,
+	ScopedMemoryVfsService,
+	type MemoryVfsPatchOutput,
+	type MemoryVfsReadOutput,
+} from "./memory/vfs/store.ts";
 import { reconcileWarmStates } from "./memory/warm-state-store.ts";
 import type { PluginTaskService } from "./plugin-task-service.ts";
 import { isValidTimeZone } from "./schedule-time.ts";
 
 export {
 	BEHAVIORAL_DIRECTIVE_KINDS,
+	formatVfsTreeText,
 	MEMORY_COMPACTION_PROMPT_VERSION,
 	MEMORY_EXTRACTION_PROMPT_VERSION,
 	MEMORY_PLUGIN_ID,
 	MEMORY_SERVICE_BINDING,
+	ScopedMemoryVfsService,
 	warmDedupeKey,
 	type MemoryCompactInput,
 	type MemoryCompactOutput,
@@ -117,6 +125,8 @@ export {
 	type MemoryServiceOptions,
 	type MemoryStaleExpiryOptions,
 	type MemoryUpdateInput,
+	type MemoryVfsPatchOutput,
+	type MemoryVfsReadOutput,
 	type RankedMemory,
 	type WarmStateSession,
 };
@@ -130,10 +140,10 @@ export {
 
 /**
  * Owns memory lifecycle, review transitions, deduplication, expiry, FTS5 trigram + vector hybrid
- * recall, additive consolidation, and background extraction. Raw memory or chat content is never
- * logged here.
+ * recall, Scoped Memory VFS (`this.vfs`), additive consolidation, and background extraction.
  */
 export class MemoryService {
+	readonly vfs: ScopedMemoryVfsService;
 	readonly #ctx: MemoryRuntimeContext;
 	readonly #embeddingState: EmbeddingRuntimeState = {
 		failures: 0,
@@ -169,11 +179,13 @@ export class MemoryService {
 			logger: options.logger.child("tsukaima::server::memory"),
 			noting: new Map<string, Promise<void>>(),
 			now: options.now ?? (() => new Date()),
+			onMemoryMutated: (row: MemoryRow) => this.vfs.syncFromLegacyMemory(row),
 			policyService: options.policyService,
 			scheduleEmbeddingBackfill: (delayMs?: number) => this.scheduleEmbeddingBackfill(delayMs),
 			tasks: options.tasks,
 			timeZone,
 		};
+		this.vfs = new ScopedMemoryVfsService(this.#ctx);
 	}
 
 	async list(filters: MemoryListFilters = {}): Promise<MemoryRow[]> {

@@ -203,6 +203,10 @@ describe("memory tools", () => {
 				"memory.save",
 				"memory.update",
 				"memory.forget",
+				"memory.tree",
+				"memory.read",
+				"memory.grep",
+				"memory.patch",
 			]);
 
 			const saveStart = find("memory.save start");
