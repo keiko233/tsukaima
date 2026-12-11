@@ -154,7 +154,6 @@ export function PolicyTriggerTabView({
 				<>
 					<div className="space-y-0.5">
 						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_trigger()}</h3>
-						<p className="text-[11px] leading-4 text-muted-foreground">{m.policy_description()}</p>
 					</div>
 
 					<div className="grid grid-cols-2 gap-2.5">

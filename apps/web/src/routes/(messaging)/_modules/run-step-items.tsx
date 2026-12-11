@@ -1,5 +1,6 @@
-import { Brain, ChevronDown, Sparkles } from "lucide-react";
+import { Brain, ChevronDown } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import type { RunCardDefault } from "@/lib/run-card-preference";
 import type {
 	LiveDraftToolCall,
 	LiveRunModel,
@@ -15,6 +16,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { ExpandableText } from "./expandable-text";
 import { MessageText } from "./message-text";
+import { RunCard, type RunCardRow, type RunCardTone } from "./run-card";
 import { ToolCallRow } from "./tool-call-row";
 
 /**
@@ -183,45 +185,31 @@ function stopReasonLabel(stopReason: RunRound["stopReason"]): string | undefined
 }
 
 function RoundHeader({
-	model,
 	duration,
 	roundNumber,
 	stopReason,
 }: {
-	model?: LiveRunModel | undefined;
 	duration?: number | undefined;
 	roundNumber: number;
 	stopReason?: RunRound["stopReason"] | undefined;
 }) {
-	const meta = [model?.modelId ?? model?.providerId, durationLabel(duration)].filter(
-		(part): part is string => part !== undefined && part.length > 0,
-	);
 	const stop = stopReasonLabel(stopReason);
 	return (
-		<div className="flex flex-wrap items-center gap-1.5 text-[10px] leading-4 text-muted-foreground/70">
-			<span className="font-medium text-foreground/70">
-				{m.run_round_label({ n: roundNumber })}
-			</span>
-			{meta.length > 0 ? <span>· {meta.join(" · ")}</span> : null}
+		<div className="flex flex-wrap items-center gap-1.5 px-1.5 text-[11px] leading-4 text-muted-foreground">
+			<span className="font-mono">{m.run_round_label({ n: roundNumber })}</span>
+			{duration === undefined ? null : (
+				<span className="font-mono tabular-nums text-faint">{durationLabel(duration)}</span>
+			)}
 			{stop === undefined ? null : (
-				<span
-					className={cn(
-						"rounded px-1.5 py-0 text-[9.5px] font-medium",
-						stopReason === "error"
-							? "bg-destructive/10 text-destructive"
-							: "bg-warning/15 text-warning",
-					)}
-				>
-					{stop}
-				</span>
+				<span className={stopReason === "error" ? "text-terra" : "text-amber"}>{stop}</span>
 			)}
 		</div>
 	);
 }
 
 /**
- * Coding-agent reasoning disclosure: a left accent rule with a brain/sparkles label, a shimmer
- * while it is actively streaming, and a collapsible body. Long reasoning expands inline.
+ * Coding-agent reasoning row: a muted toggle with the reasoning indented beneath it, a shimmer
+ * while it is actively streaming. Long reasoning expands inline.
  */
 export function ThinkingBlock({
 	text,
@@ -236,18 +224,14 @@ export function ThinkingBlock({
 	if (text.trim().length === 0) return null;
 	const expanded = working === true || open;
 	return (
-		<div className="flex w-full min-w-0 flex-col gap-0.5 border-l-2 border-border/70 pl-3">
+		<div className="flex w-full min-w-0 flex-col gap-0.5">
 			<button
 				type="button"
 				aria-expanded={expanded}
 				onClick={() => setOpen((value) => !value)}
-				className="inline-flex items-center gap-1.5 self-start rounded text-[11px] leading-5 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				className="inline-flex min-h-6 items-center gap-2 self-start rounded px-1.5 text-[12px] leading-5 text-muted-foreground outline-none transition-colors hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
 			>
-				{working === true ? (
-					<Sparkles aria-hidden="true" className="size-3 shrink-0 text-primary" />
-				) : (
-					<Brain aria-hidden="true" className="size-3 shrink-0" />
-				)}
+				<Brain aria-hidden="true" className="size-3 shrink-0" />
 				{working === true ? (
 					<ThinkingShimmer>{m.thinking_streaming()}</ThinkingShimmer>
 				) : (
@@ -256,13 +240,13 @@ export function ThinkingBlock({
 				{working === true ? null : (
 					<ChevronDown
 						aria-hidden="true"
-						className={cn("size-3 transition-transform", expanded && "rotate-180")}
+						className={cn("size-3 text-faint transition-transform", expanded && "rotate-180")}
 					/>
 				)}
 			</button>
 			{expanded ? (
 				<ExpandableText
-					className="text-left text-[11px] leading-5 text-muted-foreground/80"
+					className="ps-7 pe-1.5 text-left text-[12px] leading-5 text-muted-foreground"
 					text={text}
 				/>
 			) : null}
@@ -270,7 +254,8 @@ export function ThinkingBlock({
 	);
 }
 
-function OutputBlock({
+/** Narration the model wrote between tool calls; the final answer renders in the bubble. */
+export function OutputBlock({
 	markdown,
 	text,
 	working,
@@ -281,35 +266,21 @@ function OutputBlock({
 }) {
 	if (text.trim().length === 0) return null;
 	return (
-		<>
-			<span className="text-[11px] leading-5 text-muted-foreground">{m.run_step_text()}</span>
-			<div className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80">
-				<MessageText
-					className={markdown ? "" : "inline"}
-					markdown={markdown}
-					streaming={working}
-					text={text}
+		<div className="max-w-full px-1.5 text-left text-[12px] leading-5 text-muted-foreground">
+			<MessageText
+				className={markdown ? "" : "inline"}
+				markdown={markdown}
+				streaming={working}
+				text={text}
+			/>
+			{working ? (
+				<span
+					aria-hidden="true"
+					className="ml-0.5 inline-block h-3 w-[2px] animate-pulse bg-current align-text-bottom"
 				/>
-				{working ? (
-					<span
-						aria-hidden="true"
-						className="ml-0.5 inline-block h-3 w-[2px] animate-pulse bg-current align-text-bottom"
-					/>
-				) : null}
-			</div>
-		</>
+			) : null}
+		</div>
 	);
-}
-
-function toolBadge(tool: RunToolCall | LiveToolCall | LiveDraftToolCall): ReactNode {
-	if (!("status" in tool) || tool.status === undefined) {
-		if ("callId" in tool && !("output" in tool)) {
-			return <span className="shrink-0 text-primary">{m.live_run_tool_preparing()}</span>;
-		}
-		return null;
-	}
-	if (tool.status === "done") return null;
-	return <span className="shrink-0 text-primary">{m.live_run_working()}</span>;
 }
 
 function toolState(
@@ -322,111 +293,83 @@ function toolState(
 	return "running";
 }
 
-function ToolBlocks({
-	tools,
-}: {
-	tools: readonly (RunToolCall | LiveToolCall | LiveDraftToolCall)[];
-}) {
-	if (tools.length === 0) return null;
-	return (
-		<>
-			<span className="text-[11px] leading-5 text-muted-foreground">{m.run_round_tools()}</span>
-			{tools.map((tool, index) => (
-				<ToolCallRow
-					key={`${tool.callId ?? tool.toolName}-${index}`}
-					argumentsText={tool.argumentsText ?? ""}
-					badge={toolBadge(tool)}
-					isError={"isError" in tool ? tool.isError : false}
-					output={"output" in tool ? (tool.output ?? "") : ""}
-					state={toolState(tool)}
-					toolName={tool.toolName}
-				/>
-			))}
-		</>
-	);
+type AnyTool = RunToolCall | LiveToolCall | LiveDraftToolCall;
+
+function toolRow(tool: AnyTool, key: string): RunCardRow {
+	return {
+		key,
+		node: (
+			<ToolCallRow
+				argumentsText={tool.argumentsText ?? ""}
+				isError={"isError" in tool ? tool.isError : false}
+				output={"output" in tool ? (tool.output ?? "") : ""}
+				state={toolState(tool)}
+				toolName={tool.toolName}
+			/>
+		),
+	};
 }
 
-function RoundBody({
-	expandThinking,
-	markdown,
-	round,
-	roundNumber,
-	totalRounds,
-}: {
-	expandThinking: boolean;
-	markdown: boolean;
-	round: RunRound;
-	roundNumber: number;
-	totalRounds: number;
-}) {
-	const showHeader =
-		totalRounds > 1 ||
-		round.model !== undefined ||
-		round.durationMs !== undefined ||
-		round.stopReason === "aborted" ||
-		round.stopReason === "error";
-	return (
-		<div className="flex w-full min-w-0 flex-col items-start gap-1">
-			{showHeader ? (
-				<RoundHeader
-					duration={round.durationMs}
-					model={round.model}
-					roundNumber={roundNumber}
-					stopReason={round.stopReason}
-				/>
-			) : null}
-			{round.thinking === undefined ? null : (
-				<ThinkingBlock defaultOpen={expandThinking} text={round.thinking} />
-			)}
-			<ToolBlocks tools={round.toolCalls} />
-			{round.intermediateText === undefined ? null : (
-				<OutputBlock markdown={markdown} text={round.intermediateText} />
-			)}
-			{round.failure === undefined ? null : (
-				<p className="max-w-full text-left text-[11px] leading-5 text-destructive">
-					{round.failure}
-				</p>
-			)}
-		</div>
-	);
+function failureRow(text: string, key: string): RunCardRow {
+	return {
+		key,
+		node: <p className="max-w-full px-1.5 text-left text-[12px] leading-5 text-terra">{text}</p>,
+	};
 }
 
-function ActiveRoundBody({
-	activeRound,
-	markdown,
-	roundNumber,
-	totalRounds,
-}: {
-	activeRound: ActiveLiveRound;
-	markdown: boolean;
-	roundNumber: number;
-	totalRounds: number;
-}) {
-	const thinking = activeRound.thinking ?? "";
-	const text = activeRound.text ?? "";
-	const draftTools = activeRound.draftTools ?? [];
-	const tools = activeRound.tools ?? [];
+/** One card row per thing a persisted round did, in the order the model did it. */
+function roundRows(
+	round: RunRound,
+	input: { readonly expandThinking: boolean; readonly markdown: boolean },
+): RunCardRow[] {
+	const id = `round-${round.roundIndex}`;
+	const rows: RunCardRow[] = [];
+	if (round.thinking !== undefined) {
+		rows.push({
+			key: `${id}-thinking`,
+			node: <ThinkingBlock defaultOpen={input.expandThinking} text={round.thinking} />,
+		});
+	}
+	round.toolCalls.forEach((tool, index) => rows.push(toolRow(tool, `${id}-tool-${index}`)));
+	if (round.intermediateText !== undefined && round.intermediateText.trim().length > 0) {
+		rows.push({
+			key: `${id}-text`,
+			node: <OutputBlock markdown={input.markdown} text={round.intermediateText} />,
+		});
+	}
+	if (round.failure !== undefined) rows.push(failureRow(round.failure, `${id}-failure`));
+	return rows;
+}
+
+function activeRoundRows(
+	activeRound: ActiveLiveRound,
+	input: { readonly index: number; readonly markdown: boolean },
+): RunCardRow[] {
+	const id = `round-${input.index}`;
+	const rows: RunCardRow[] = [];
 	const working = activeRound.working === true;
-	const hasBody =
-		thinking.trim().length > 0 ||
-		text.trim().length > 0 ||
-		draftTools.length > 0 ||
-		tools.length > 0;
-	if (!hasBody) return null;
-	return (
-		<div className="flex w-full min-w-0 flex-col items-start gap-1">
-			{totalRounds > 1 || activeRound.model !== undefined ? (
-				<RoundHeader model={activeRound.model} roundNumber={roundNumber} stopReason={undefined} />
-			) : null}
-			<ThinkingBlock text={thinking} working={working} />
-			<ToolBlocks tools={[...draftTools, ...tools]} />
-			<OutputBlock markdown={markdown} text={text} working={working} />
-		</div>
+	const thinking = activeRound.thinking ?? "";
+	if (thinking.trim().length > 0) {
+		rows.push({
+			key: `${id}-thinking`,
+			node: <ThinkingBlock text={thinking} working={working} />,
+		});
+	}
+	[...(activeRound.draftTools ?? []), ...(activeRound.tools ?? [])].forEach((tool, index) =>
+		rows.push(toolRow(tool, `${id}-tool-${index}`)),
 	);
+	const text = activeRound.text ?? "";
+	if (text.trim().length > 0) {
+		rows.push({
+			key: `${id}-text`,
+			node: <OutputBlock markdown={input.markdown} text={text} working={working} />,
+		});
+	}
+	return rows;
 }
 
 /**
- * Shared round-grouped activity view for a persisted segment and a live run.
+ * Round-grouped activity view for a persisted segment and a live run.
  *
  * A round is the unit the model actually produced: one call's reasoning, its tools, and any text
  * before the next call. Grouping by round keeps a steered or multi-tool turn readable and lets
@@ -444,41 +387,36 @@ export function RunRoundsView({
 	const totalRounds = ordered.length + (activeRound === undefined ? 0 : 1);
 	if (totalRounds === 0) return null;
 	return (
-		<div className={cn("flex w-full min-w-0 flex-col items-start gap-2", className)}>
+		<div className={cn("flex w-full min-w-0 flex-col items-start gap-1", className)}>
 			{ordered.map((round) => (
-				<RoundBody
-					expandThinking={expandThinking}
-					key={`round-${round.roundIndex}`}
-					markdown={markdown}
-					round={round}
-					roundNumber={round.roundIndex + 1}
-					totalRounds={totalRounds}
-				/>
+				<div className="flex w-full min-w-0 flex-col gap-0.5" key={`round-${round.roundIndex}`}>
+					{totalRounds > 1 || round.stopReason === "aborted" || round.stopReason === "error" ? (
+						<RoundHeader
+							duration={round.durationMs}
+							roundNumber={round.roundIndex + 1}
+							stopReason={round.stopReason}
+						/>
+					) : null}
+					{roundRows(round, { expandThinking, markdown }).map((row) => (
+						<div key={row.key}>{row.node}</div>
+					))}
+				</div>
 			))}
 			{activeRound === undefined ? null : (
-				<ActiveRoundBody
-					activeRound={activeRound}
-					markdown={markdown}
-					roundNumber={ordered.length + 1}
-					totalRounds={totalRounds}
-				/>
+				<div className="flex w-full min-w-0 flex-col gap-0.5">
+					{totalRounds > 1 ? <RoundHeader roundNumber={ordered.length + 1} /> : null}
+					{activeRoundRows(activeRound, { index: ordered.length, markdown }).map((row) => (
+						<div key={row.key}>{row.node}</div>
+					))}
+				</div>
 			)}
 		</div>
 	);
 }
 
-function countTools(rounds: readonly RunRound[], activeRound?: ActiveLiveRound): number {
-	let tools = 0;
-	for (const round of rounds) tools += round.toolCalls.length;
-	if (activeRound !== undefined) {
-		tools += (activeRound.tools?.length ?? 0) + (activeRound.draftTools?.length ?? 0);
-	}
-	return tools;
-}
-
 /**
- * Completed-turn (or live) process disclosure. Completed turns start collapsed with a compact
- * `N rounds · M tools · Xs` summary; a live run stays open so the reader watches the timeline.
+ * Completed-turn (or live) process as one run card. Completed turns open according to the stored
+ * run-card default; every round's rows are flattened into the card's step list.
  */
 export function TurnActivity({
 	rounds,
@@ -487,6 +425,7 @@ export function TurnActivity({
 	working = false,
 	elapsedSeconds,
 	className,
+	mode,
 }: {
 	rounds: readonly RunRound[];
 	activeRound?: ActiveLiveRound | undefined;
@@ -494,48 +433,42 @@ export function TurnActivity({
 	working?: boolean;
 	elapsedSeconds?: number | undefined;
 	className?: string;
+	mode?: RunCardDefault | undefined;
 }) {
-	const [open, setOpen] = useState(working);
 	const ordered = [...rounds].toSorted((a, b) => a.roundIndex - b.roundIndex);
-	const roundCount = ordered.length + (activeRound === undefined ? 0 : 1);
-	const toolCount = countTools(ordered, activeRound);
-	const expanded = working || open;
-	if (roundCount === 0 && toolCount === 0) return null;
+	const rows = [
+		...ordered.flatMap((round) => roundRows(round, { expandThinking: working, markdown })),
+		...(activeRound === undefined
+			? []
+			: activeRoundRows(activeRound, { index: ordered.length, markdown })),
+	];
+	const names = [
+		...ordered.flatMap((round) => round.toolCalls.map((tool) => tool.toolName)),
+		...[...(activeRound?.draftTools ?? []), ...(activeRound?.tools ?? [])].map(
+			(tool) => tool.toolName,
+		),
+	];
+	const last = ordered.at(-1);
+	const tone: RunCardTone | undefined =
+		ordered.some((round) => round.failure !== undefined || round.stopReason === "error")
+			? "failed"
+			: last?.stopReason === "aborted"
+				? "interrupted"
+				: undefined;
+	if (rows.length === 0) return null;
 	const seconds =
 		elapsedSeconds ??
 		Math.round(ordered.reduce((total, round) => total + (round.durationMs ?? 0), 0) / 1_000);
 	return (
-		<div className={cn("flex w-full min-w-0 flex-col items-start", className)}>
-			<button
-				type="button"
-				aria-expanded={expanded}
-				onClick={() => setOpen((value) => !value)}
-				className="inline-flex max-w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-			>
-				<span className="font-medium">
-					{m.run_activity_summary({
-						rounds: String(roundCount),
-						seconds: String(seconds),
-						tools: String(toolCount),
-					})}
-				</span>
-				<span className="text-muted-foreground/60">
-					{expanded ? m.run_activity_hide() : m.run_activity_show()}
-				</span>
-				<ChevronDown
-					aria-hidden="true"
-					className={cn("size-3 transition-transform", expanded && "rotate-180")}
-				/>
-			</button>
-			{expanded ? (
-				<RunRoundsView
-					activeRound={activeRound}
-					className="mt-1.5"
-					expandThinking={working}
-					markdown={markdown}
-					rounds={ordered}
-				/>
-			) : null}
-		</div>
+		<RunCard
+			className={className}
+			currentTool={names.at(-1)}
+			elapsedSeconds={seconds}
+			mode={mode}
+			rows={rows}
+			stepCount={names.length}
+			tone={tone}
+			working={working}
+		/>
 	);
 }

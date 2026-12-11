@@ -58,7 +58,7 @@ export function DisclosureTrigger({
 			<AccordionTrigger
 				{...props}
 				className={cn(
-					"group flex w-full items-center justify-between gap-3 py-3 text-start font-medium text-ink hover:text-accent-ink data-disabled:opacity-50",
+					"group flex w-full items-center justify-between gap-3 py-3 text-start font-medium text-ink hover:text-ink data-disabled:opacity-50",
 					className,
 				)}
 			>
@@ -79,7 +79,7 @@ export function DisclosurePanel({
 	return (
 		<AccordionPanel
 			{...props}
-			className={cn("ms-1 border-s-2 border-accent-ink py-3 ps-4", className)}
+			className={cn("ms-1 py-3 ps-4", className)}
 		/>
 	);
 }

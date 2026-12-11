@@ -1,20 +1,22 @@
 "use client";
 
 import type { ToolCallState } from "@tanstack/ai";
-import { CheckCircle2, ChevronDown, CircleAlert, CircleDot, Loader2 } from "lucide-react";
+import { Check, ChevronDown, Circle, Loader2, Pause, X } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { AgentDisclosure } from "@tsukaima/ui/components/agents/agent-disclosure";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { ExpandableText, isLongText } from "./expandable-text";
 
-export type ToolCallStatus = ToolCallState | "done" | "running" | "pending";
+export type ToolCallStatus = ToolCallState | "done" | "running" | "pending" | "interrupted";
 
 export interface ToolCallRowProps {
 	/** Compact single-line JSON of the call arguments, shown truncated in the header. */
 	readonly argumentsText?: string;
 	/** Extra header badge, e.g. the live "working" label. */
 	readonly badge?: ReactNode;
+	/** Mono duration shown at the row end, e.g. `0.8s`. */
+	readonly durationLabel?: string;
 	readonly isError?: boolean;
 	readonly output?: string;
 	/** Lifecycle of the call; drives the leading status icon. */
@@ -80,8 +82,9 @@ function statusOf({
 }: {
 	state: ToolCallStatus | undefined;
 	isError: boolean | undefined;
-}): "working" | "done" | "error" | "idle" {
+}): "working" | "done" | "error" | "idle" | "interrupted" {
 	if (isError === true || state === "error") return "error";
+	if (state === "interrupted") return "interrupted";
 	if (state === "complete" || state === "done") return "done";
 	if (
 		state === "pending" ||
@@ -100,13 +103,21 @@ function statusOf({
 function StatusIcon({ status }: { status: ReturnType<typeof statusOf> }) {
 	switch (status) {
 		case "working":
-			return <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin text-primary" />;
+			return <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin text-ink-soft" />;
 		case "done":
-			return <CheckCircle2 aria-hidden="true" className="size-3 shrink-0 text-sage" />;
+			return <Check aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />;
 		case "error":
-			return <CircleAlert aria-hidden="true" className="size-3 shrink-0 text-destructive" />;
+			return <X aria-hidden="true" className="size-3 shrink-0 text-terra" />;
+		case "interrupted":
+			return <Pause aria-hidden="true" className="size-3 shrink-0 text-amber" />;
 		case "idle":
-			return <CircleDot aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/60" />;
+			return (
+				<Circle
+					aria-hidden="true"
+					className="size-3 shrink-0 text-faint"
+					strokeDasharray="3 3"
+				/>
+			);
 	}
 }
 
@@ -118,6 +129,7 @@ function StatusIcon({ status }: { status: ReturnType<typeof statusOf> }) {
 export function ToolCallRow({
 	argumentsText,
 	badge,
+	durationLabel,
 	isError,
 	output,
 	state,
@@ -140,20 +152,24 @@ export function ToolCallRow({
 			<span
 				className={cn(
 					"shrink-0 font-mono",
-					status === "error" ? "text-destructive" : "text-foreground/85",
+					status === "error" ? "text-terra" : status === "idle" ? "text-faint" : "text-ink-soft",
 				)}
 			>
 				{toolName}
 			</span>
 			{summary.length > 0 ? (
-				<span className="min-w-0 truncate text-muted-foreground">{summary}</span>
+				<span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
 			) : null}
 			{badge}
+			{durationLabel === undefined ? null : (
+				<span className="ms-auto shrink-0 font-mono tabular-nums text-faint">{durationLabel}</span>
+			)}
 			{expandable ? (
 				<ChevronDown
 					aria-hidden="true"
 					className={cn(
-						"ms-auto size-3 shrink-0 text-muted-foreground/60 transition-transform",
+						"size-3 shrink-0 text-faint transition-transform",
+						durationLabel === undefined && "ms-auto",
 						open && "rotate-180",
 					)}
 				/>
@@ -161,8 +177,8 @@ export function ToolCallRow({
 		</>
 	);
 	const headerClass = cn(
-		"inline-flex min-h-5 w-full min-w-0 max-w-full items-center gap-1.5 rounded text-left text-[11px] leading-5",
-		status === "error" ? "text-destructive" : "text-muted-foreground",
+		"inline-flex min-h-6 w-full min-w-0 max-w-full items-center gap-2 rounded px-1.5 text-left text-[12px] leading-5",
+		"text-muted-foreground",
 	);
 
 	return (
@@ -176,7 +192,7 @@ export function ToolCallRow({
 					className={cn(
 						headerClass,
 						"outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-						status !== "error" && "hover:text-foreground",
+						"hover:bg-line2",
 					)}
 				>
 					{header}
@@ -186,10 +202,10 @@ export function ToolCallRow({
 			)}
 			{expandable ? (
 				<AgentDisclosure id={contentId} open={open} className="w-full">
-					<div className="mt-0.5 flex w-full flex-col gap-2 rounded-lg bg-muted/50 px-2.5 py-2 text-left text-[11px] leading-5">
+					<div className="mt-0.5 flex w-full flex-col gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-left text-[11px] leading-5">
 						{args.length > 0 ? (
 							<section className="flex min-w-0 flex-col gap-0.5">
-								<span className="text-[10px] font-medium tracking-wide text-muted-foreground/70 uppercase">
+								<span className="text-[11px] text-muted-foreground">
 									{m.tool_call_input()}
 								</span>
 								<pre className="max-w-full whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-foreground/80">
@@ -199,7 +215,7 @@ export function ToolCallRow({
 						) : null}
 						{completed ? (
 							<section className="flex min-w-0 flex-col gap-0.5">
-								<span className="text-[10px] font-medium tracking-wide text-muted-foreground/70 uppercase">
+								<span className="text-[11px] text-muted-foreground">
 									{m.tool_call_output()}
 								</span>
 								{result.length > 0 ? (
@@ -207,7 +223,7 @@ export function ToolCallRow({
 										as="pre"
 										className={cn(
 											"font-mono text-[11px] leading-5",
-											status === "error" ? "text-destructive" : "text-muted-foreground/85",
+											status === "error" ? "text-terra" : "text-muted-foreground",
 										)}
 										text={result}
 									/>
@@ -220,7 +236,7 @@ export function ToolCallRow({
 						) : null}
 						{!completed && result.length > 0 ? (
 							<section className="flex min-w-0 flex-col gap-0.5">
-								<span className="text-[10px] font-medium tracking-wide text-muted-foreground/70 uppercase">
+								<span className="text-[11px] text-muted-foreground">
 									{m.tool_call_output()}
 								</span>
 								<ExpandableText

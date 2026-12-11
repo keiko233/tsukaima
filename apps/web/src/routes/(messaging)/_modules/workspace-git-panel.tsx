@@ -2,8 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
+import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+
+function gitStatusClass(status: string): string {
+	const code = status.trim();
+	if (code.startsWith("D")) return "text-terra";
+	if (code.startsWith("A") || code === "??") return "text-sage";
+	if (code.startsWith("M")) return "text-amber";
+	return "text-muted-foreground";
+}
 
 function HighlightedCode({ code, language }: { code: string; language: string }) {
 	const highlighted = useQuery({
@@ -46,8 +55,8 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 	const showCode = mode === "code" || selected?.status === "??";
 	const code = showCode ? entry?.code : entry?.diff;
 	return (
-		<div className="flex min-h-0 flex-1 flex-col overflow-hidden text-[11px]">
-			<div className="flex items-center justify-between border-b border-border/60 px-3 py-1">
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden text-[12px]">
+			<div className="flex items-center justify-between border-b border-border px-3 py-1">
 				<span>{m.workspace_git_changes()}</span>
 				<Button
 					type="button"
@@ -79,7 +88,9 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 							onClick={() => setPath(item.path)}
 							className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-muted aria-pressed:bg-muted"
 						>
-							<span className="w-5 shrink-0 whitespace-pre font-mono">{item.status}</span>
+							<span className={cn("w-5 shrink-0 whitespace-pre font-mono", gitStatusClass(item.status))}>
+								{item.status}
+							</span>
 							<span className="truncate font-mono">{item.path}</span>
 						</button>
 					</li>
@@ -88,7 +99,7 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 			{selected === undefined ? null : (
 				<>
 					{selected.status === "??" ? null : (
-						<div className="flex gap-2 border-y border-border/60 px-3 py-1">
+						<div className="flex gap-2 border-y border-border px-3 py-1">
 							<Button
 								size="xs"
 								variant={mode === "diff" ? "outline" : "ghost"}

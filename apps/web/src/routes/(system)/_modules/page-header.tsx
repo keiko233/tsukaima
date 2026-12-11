@@ -1,35 +1,43 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { EditorialPageHeader } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 
-export function SystemPageHeader({
-	actions,
-	className,
-	description,
-	eyebrow,
-	meta,
-	tabs,
-	title,
-}: {
+interface SystemPageHeaderProps {
 	actions?: ReactNode;
 	className?: string;
-	description: string;
+	/** Accepted for caller compatibility; page descriptions are no longer rendered. */
+	description?: string;
 	eyebrow?: ReactNode;
 	meta?: ReactNode;
 	tabs?: ReactNode;
 	title: string;
-}) {
+}
+
+export function SystemPageHeader({
+	actions,
+	className,
+	eyebrow,
+	meta,
+	tabs,
+	title,
+}: SystemPageHeaderProps) {
 	return (
-		<EditorialPageHeader
-			{...(eyebrow === undefined ? {} : { eyebrow })}
-			{...(actions === undefined ? {} : { actions })}
-			{...(tabs === undefined ? {} : { tabs })}
-			className={cn("mb-4", className)}
-			meta={meta ?? <span>{description}</span>}
-			title={title}
-		/>
+		<header className={cn("mb-6 space-y-3", className)}>
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div className="min-w-0 space-y-1">
+					{eyebrow != null && <div className="text-xs text-muted-foreground">{eyebrow}</div>}
+					<h1 className="text-[22px] leading-tight font-semibold text-ink">{title}</h1>
+					{meta != null && (
+						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+							{meta}
+						</div>
+					)}
+				</div>
+				{actions != null && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+			</div>
+			{tabs}
+		</header>
 	);
 }
 
@@ -42,23 +50,14 @@ export function SystemPage({
 	meta,
 	tabs,
 	title,
-}: {
-	actions?: ReactNode;
-	children: ReactNode;
-	description: string;
-	eyebrow?: ReactNode;
-	fill?: boolean;
-	meta?: ReactNode;
-	tabs?: ReactNode;
-	title: string;
-}) {
+}: SystemPageHeaderProps & { children: ReactNode; fill?: boolean }) {
 	const header = (
 		<SystemPageHeader
 			{...(eyebrow === undefined ? {} : { eyebrow })}
 			{...(meta === undefined ? {} : { meta })}
 			{...(actions === undefined ? {} : { actions })}
 			{...(tabs === undefined ? {} : { tabs })}
-			description={description}
+			{...(description === undefined ? {} : { description })}
 			title={title}
 		/>
 	);

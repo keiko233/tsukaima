@@ -6,10 +6,7 @@ import { m } from "@/paraglide/messages";
 
 function SettingsMaintenancePage() {
 	return (
-		<SystemPage
-			description={m.settings_maintenance_description()}
-			title={m.settings_tab_maintenance()}
-		>
+		<SystemPage title={m.settings_tab_maintenance()}>
 			<div className="space-y-7">
 				<DataHygieneCard />
 				<RuntimeMaintenanceCard />

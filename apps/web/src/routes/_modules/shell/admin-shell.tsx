@@ -99,7 +99,6 @@ function isFullBleedRoute(pathname: string): boolean {
 		pathname.startsWith("/users") ||
 		pathname.startsWith("/groups") ||
 		pathname.startsWith("/requests") ||
-		pathname.startsWith("/plugins") ||
 		pathname.startsWith("/settings")
 	);
 }
@@ -171,8 +170,13 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 			 * container, so focus or `scrollIntoView` on a child that does not fit (the rail on a
 			 * short viewport) can scroll the whole shell off-screen. Only the panes may scroll.
 			 */}
-			<div className="flex h-dvh min-h-0 overflow-clip bg-background text-foreground">
-				<AppRail />
+			<div
+				className={cn(
+					"flex h-dvh min-h-0 overflow-clip bg-background text-foreground",
+					mobile && "flex-col",
+				)}
+			>
+				{mobile ? null : <AppRail />}
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{hasSidebar ? (
 						<aside
@@ -212,7 +216,7 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 									onPointerUp={endResize}
 									onPointerCancel={endResize}
 									onKeyDown={resizeByKeyboard}
-									className="absolute inset-y-0 -right-[3px] z-20 w-[5px] cursor-col-resize touch-none outline-none hover:bg-[var(--accent-ink)]/25 focus-visible:bg-[var(--accent-ink)]/35"
+									className="absolute inset-y-0 -right-[3px] z-20 w-[5px] cursor-col-resize touch-none outline-none hover:bg-line2 focus-visible:bg-line2"
 								/>
 							) : null}
 						</aside>
@@ -234,6 +238,8 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 						)}
 					</main>
 				</div>
+				{/* Detail panes (chat, run) are full-screen on mobile and navigate back to the list. */}
+				{mobile && (!hasSidebar || sidebarVisible) ? <AppRail variant="tabs" /> : null}
 			</div>
 		</ShellNavigationContext.Provider>
 	);

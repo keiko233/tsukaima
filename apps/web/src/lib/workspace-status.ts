@@ -28,19 +28,12 @@ export function workspaceStatusLabel(status: WorkspaceStatus): string {
 
 export function workspaceStatusClass(status: WorkspaceStatus): string {
 	switch (status) {
-		case "completed":
-			return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
 		case "failed":
-		case "cancelled":
-			return "bg-destructive/10 text-destructive";
-		case "in_progress":
-		case "deploying":
-			return "bg-amber-500/10 text-amber-600 dark:text-amber-400";
+			return "text-terra";
 		case "awaiting_approval":
-		case "approved":
-			return "bg-sky-500/10 text-sky-600 dark:text-sky-400";
+			return "text-amber";
 		default:
-			return "bg-muted text-muted-foreground";
+			return "text-muted-foreground";
 	}
 }
 

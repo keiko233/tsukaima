@@ -1,14 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogIn, LogOut } from "lucide-react";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { EditorialGroup } from "@tsukaima/ui";
+import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
 import { orpc, type GitHubLoginStart, type GitHubRun, type GitHubStatus } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { InlineError } from "../../_modules/shell/primitives";
+
+function loginRow(control: ReactNode, hint?: ReactNode) {
+	return (
+		<PreferenceRow
+			className="text-[13px] text-ink"
+			label={m.github_title()}
+			{...(hint == null ? {} : { hint })}
+		>
+			<div className="flex items-center justify-end gap-2">{control}</div>
+		</PreferenceRow>
+	);
+}
 
 function LoginSection({ status }: { readonly status: GitHubStatus }) {
 	const toast = useToast();
@@ -75,53 +87,54 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 	);
 
 	if (!status.available) {
-		return <p className="text-[11px] leading-4 text-muted-foreground">{m.github_cli_missing()}</p>;
+		return loginRow(<span className="text-xs text-amber">{m.github_cli_missing()}</span>);
 	}
 
 	if (status.configured && status.login !== null) {
+		const meta = [
+			`${status.host}${status.gitProtocol === null ? "" : ` · ${status.gitProtocol}`}`,
+			status.scopes.length === 0 ? null : `${m.github_scopes()}: ${status.scopes.join(", ")}`,
+		]
+			.filter((part) => part !== null)
+			.join(" · ");
 		return (
-			<div className="space-y-2">
-				<div className="flex flex-wrap items-center gap-2 border-b border-border/70 pb-2 text-[11px]">
-					<span className="font-medium text-foreground">
-						{m.github_login_signed_in()} {status.login}
-					</span>
-					<span className="font-mono tabular-nums text-muted-foreground">
-						{status.host}
-						{status.gitProtocol === null ? "" : ` · ${status.gitProtocol}`}
-					</span>
-					{status.scopes.length === 0 ? null : (
-						<span className="text-muted-foreground">
-							{m.github_scopes()}: {status.scopes.join(", ")}
-						</span>
-					)}
-					<Button
-						className="ml-auto"
-						leadingIcon={<LogOut />}
-						loading={logout.isPending}
-						size="xs"
-						variant="ghost"
-						onClick={() => logout.mutate()}
-					>
-						{m.github_logout()}
-					</Button>
-				</div>
+			<>
+				<PreferenceRow
+					className="text-[13px] text-ink"
+					label={`${m.github_login_signed_in()} ${status.login}`}
+					hint={<span className="font-mono tabular-nums">{meta}</span>}
+				>
+					<div className="flex justify-end">
+						<Button
+							leadingIcon={<LogOut />}
+							loading={logout.isPending}
+							size="sm"
+							variant="outline"
+							onClick={() => logout.mutate()}
+						>
+							{m.github_logout()}
+						</Button>
+					</div>
+				</PreferenceRow>
 				{status.error === null ? null : (
-					<p className="text-[11px] leading-4 text-destructive">{status.error}</p>
+					<p className="px-4 py-3 text-xs text-terra">{status.error}</p>
 				)}
-			</div>
+			</>
 		);
 	}
 
 	if (device !== null) {
 		return (
-			<div className="space-y-2 border-t border-border/70 pt-3">
-				<p className="text-[11px] leading-4 text-muted-foreground">{m.github_login_code_hint()}</p>
-				<div className="flex flex-wrap items-center gap-2">
-					<code className="font-mono tabular-nums text-sm font-semibold tracking-widest">
-						{device.userCode}
-					</code>
+			<PreferenceRow
+				align="start"
+				className="text-[13px] text-ink"
+				label={m.github_login_code_hint()}
+				hint={m.github_login_waiting()}
+			>
+				<div className="flex flex-col items-end gap-1">
+					<code className="font-mono text-sm font-semibold tabular-nums">{device.userCode}</code>
 					<a
-						className="font-mono text-[11px] text-primary underline underline-offset-4"
+						className="font-mono text-xs text-accent-ink underline underline-offset-4"
 						href={device.verificationUri}
 						rel="noreferrer"
 						target="_blank"
@@ -129,23 +142,21 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 						{device.verificationUri}
 					</a>
 				</div>
-				<p className="text-[11px] text-muted-foreground">{m.github_login_waiting()}</p>
-			</div>
+			</PreferenceRow>
 		);
 	}
 
-	return (
-		<div className="space-y-2">
-			<Button
-				leadingIcon={<LogIn />}
-				loading={start.isPending}
-				size="sm"
-				onClick={() => start.mutate()}
-			>
-				{m.github_login_start()}
-			</Button>
-			<p className="text-[11px] leading-4 text-muted-foreground">{m.github_login_help()}</p>
-		</div>
+	return loginRow(
+		<Button
+			leadingIcon={<LogIn />}
+			loading={start.isPending}
+			size="sm"
+			variant="primary"
+			onClick={() => start.mutate()}
+		>
+			{m.github_login_start()}
+		</Button>,
+		m.github_login_help(),
 	);
 }
 
@@ -155,28 +166,28 @@ export function GitHubCard() {
 		staleTime: 15_000,
 	});
 	return (
-		<EditorialGroup title={m.github_title()} description={m.github_description()}>
-			<div className="space-y-3">
-				{status.isError ? (
+		<EditorialGroup framed title={m.github_title()}>
+			{status.isError ? (
+				<div className="px-4 py-3">
 					<InlineError
 						message={`${m.github_load_failed()}: ${status.error.message}`}
 						onRetry={() => void status.refetch()}
 						retryLabel={m.retry()}
 					/>
-				) : status.data === undefined ? (
-					<p className="text-[11px] text-muted-foreground">{m.loading()}</p>
-				) : (
-					<LoginSection status={status.data} />
-				)}
-			</div>
+				</div>
+			) : status.data === undefined ? (
+				<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
+			) : (
+				<LoginSection status={status.data} />
+			)}
 		</EditorialGroup>
 	);
 }
 
 function runTone(run: GitHubRun): string {
-	if (run.conclusion === "success") return "text-success";
-	if (run.conclusion === null) return "text-warning";
-	return "text-destructive";
+	if (run.conclusion === "success") return "text-muted-foreground";
+	if (run.conclusion === null) return "text-amber";
+	return "text-terra";
 }
 
 export function GitHubActivityCard() {
@@ -198,22 +209,22 @@ export function GitHubActivityCard() {
 	if (!enabled) return null;
 
 	return (
-		<EditorialGroup title={m.github_activity_title()} description={m.github_activity_description()}>
-			<div className="space-y-3">
-				<div className="space-y-1.5">
-					<h3 className="text-[11px] font-medium text-foreground">{m.github_runs()}</h3>
+		<div className="space-y-7">
+				<EditorialGroup framed title={m.github_runs()}>
 					{runs.isError ? (
-						<InlineError
-							message={`${m.github_load_failed()}: ${runs.error.message}`}
-							onRetry={() => void runs.refetch()}
-							retryLabel={m.retry()}
-						/>
+						<div className="px-4 py-3">
+							<InlineError
+								message={`${m.github_load_failed()}: ${runs.error.message}`}
+								onRetry={() => void runs.refetch()}
+								retryLabel={m.retry()}
+							/>
+						</div>
 					) : runs.data === undefined ? (
-						<p className="text-[11px] text-muted-foreground">{m.loading()}</p>
+						<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
 					) : runs.data.length === 0 ? (
-						<p className="text-[11px] text-muted-foreground">{m.github_runs_empty()}</p>
+						<p className="px-4 py-3 text-xs text-muted-foreground">{m.github_runs_empty()}</p>
 					) : (
-						<div className="overflow-x-auto">
+						<div className="overflow-x-auto px-4">
 							<table aria-label={m.github_runs()} className="w-full text-xs">
 								<thead className="border-b border-border text-muted-foreground">
 									<tr>
@@ -228,7 +239,7 @@ export function GitHubActivityCard() {
 										</th>
 									</tr>
 								</thead>
-								<tbody className="divide-y divide-border/70">
+								<tbody className="divide-y divide-border">
 									{runs.data.map((run) => (
 										<tr key={run.id}>
 											<td className="py-2 pe-4">
@@ -253,27 +264,28 @@ export function GitHubActivityCard() {
 							</table>
 						</div>
 					)}
-				</div>
-				<div className="space-y-1.5">
-					<h3 className="text-[11px] font-medium text-foreground">{m.github_pulls()}</h3>
+				</EditorialGroup>
+				<EditorialGroup framed title={m.github_pulls()}>
 					{pulls.isError ? (
-						<InlineError
-							message={`${m.github_load_failed()}: ${pulls.error.message}`}
-							onRetry={() => void pulls.refetch()}
-							retryLabel={m.retry()}
-						/>
+						<div className="px-4 py-3">
+							<InlineError
+								message={`${m.github_load_failed()}: ${pulls.error.message}`}
+								onRetry={() => void pulls.refetch()}
+								retryLabel={m.retry()}
+							/>
+						</div>
 					) : pulls.data === undefined ? (
-						<p className="text-[11px] text-muted-foreground">{m.loading()}</p>
+						<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
 					) : pulls.data.length === 0 ? (
-						<p className="text-[11px] text-muted-foreground">{m.github_pulls_empty()}</p>
+						<p className="px-4 py-3 text-xs text-muted-foreground">{m.github_pulls_empty()}</p>
 					) : (
-						<ul className="divide-y divide-border/60">
+						<ul className="divide-y divide-border px-4">
 							{pulls.data.map((pull) => (
 								<li
 									key={pull.number}
-									className="flex flex-wrap items-center gap-2 py-1.5 text-[11px]"
+									className="flex flex-wrap items-center gap-2 py-2 text-[13px]"
 								>
-									<span className="font-mono tabular-nums text-[11px] text-muted-foreground">
+									<span className="font-mono text-xs tabular-nums text-muted-foreground">
 										#{pull.number}
 									</span>
 									<a
@@ -284,15 +296,14 @@ export function GitHubActivityCard() {
 									>
 										{pull.title}
 									</a>
-									<span className="ml-auto text-[11px] text-muted-foreground">
+									<span className="ml-auto text-xs text-muted-foreground">
 										{pull.head} → {pull.base}
 									</span>
 								</li>
 							))}
 						</ul>
 					)}
-				</div>
-			</div>
-		</EditorialGroup>
+				</EditorialGroup>
+		</div>
 	);
 }

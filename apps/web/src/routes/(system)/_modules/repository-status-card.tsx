@@ -10,73 +10,63 @@ import { orpc, type RepositoryStatus } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { errorMessage, useToast } from "@/lib/toast";
 import { InlineError } from "../../_modules/shell/primitives";
+import { InfoRow } from "./settings-info-row";
 
-function DirtySummary({ dirty }: { readonly dirty: RepositoryStatus["dirty"] }) {
-	const counts = [
-		{ label: m.repository_staged(), value: dirty.staged },
-		{ label: m.repository_modified(), value: dirty.modified },
-		{ label: m.repository_untracked(), value: dirty.untracked },
-		{ label: m.repository_conflicted(), value: dirty.conflicted },
-	].filter((entry) => entry.value > 0);
-	if (counts.length === 0) return null;
-	return (
-		<div className="flex flex-wrap gap-x-3 gap-y-1">
-			{counts.map((entry) => (
-				<span key={entry.label} className="text-xs text-warning">
-					{entry.label} <span className="font-mono tabular-nums">{entry.value}</span>
-				</span>
-			))}
-		</div>
-	);
-}
-
-function RepositorySummary({ status }: { readonly status: RepositoryStatus }) {
+function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 	const upstreamRemote = status.remotes.find((remote) => remote.name === status.upstream?.remote);
 	const tags = status.tags
 		.slice(0, 5)
 		.map((tag) => tag.name)
 		.join(", ");
+	const dirty = [
+		{ label: m.repository_staged(), value: status.dirty.staged },
+		{ label: m.repository_modified(), value: status.dirty.modified },
+		{ label: m.repository_untracked(), value: status.dirty.untracked },
+		{ label: m.repository_conflicted(), value: status.dirty.conflicted },
+	].filter((entry) => entry.value > 0);
 	return (
-		<div className="space-y-2.5">
-			<div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-				{status.upstream !== null && (
-					<>
-						<span>
-							{m.repository_ahead()}{" "}
-							<span className="font-mono tabular-nums">{status.upstream.ahead}</span>
+		<>
+			<InfoRow label={m.repository_version()} mono>
+				{status.version || "—"}
+			</InfoRow>
+			<InfoRow label={m.repository_branch()} mono>
+				{status.branch ?? m.repository_detached()}
+			</InfoRow>
+			<InfoRow label={m.repository_upstream()} mono>
+				{status.upstream?.ref ?? m.repository_no_upstream()}
+			</InfoRow>
+			<InfoRow label={m.upgrade_commit()} hint={status.head.subject} mono>
+				<span title={status.head.commit}>{status.head.commit.slice(0, 12)}</span>
+			</InfoRow>
+			{status.upstream === null ? null : (
+				<InfoRow label={`${m.repository_ahead()} / ${m.repository_behind()}`} mono>
+					<span className="inline-flex items-center gap-1.5">
+						<ArrowUpFromLine className="size-3" /> {status.upstream.ahead}
+						<ArrowDownToLine className="size-3" /> {status.upstream.behind}
+					</span>
+				</InfoRow>
+			)}
+			{upstreamRemote === undefined ? null : (
+				<InfoRow label={m.repository_remotes()} mono>
+					{upstreamRemote.fetchUrl}
+				</InfoRow>
+			)}
+			<InfoRow label={m.repository_tags()}>{tags.length === 0 ? m.repository_none() : tags}</InfoRow>
+			{status.pushed ? null : (
+				<InfoRow label={m.repository_unpushed()} tone="warning">
+					{status.upstream === null ? "—" : status.upstream.ahead}
+				</InfoRow>
+			)}
+			{dirty.length === 0 ? null : (
+				<InfoRow label={m.repository_title()} tone="warning">
+					{dirty.map((entry) => (
+						<span key={entry.label} className="ms-3 first:ms-0">
+							{entry.label} <span className="font-mono tabular-nums">{entry.value}</span>
 						</span>
-						<span>
-							{m.repository_behind()}{" "}
-							<span className="font-mono tabular-nums">{status.upstream.behind}</span>
-						</span>
-					</>
-				)}
-				<span className={status.pushed ? "text-success" : "text-warning"}>
-					{status.pushed ? m.repository_pushed() : m.repository_unpushed()}
-				</span>
-			</div>
-			<dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
-				<div className="contents">
-					<dt className="text-muted-foreground">{m.upgrade_commit()}</dt>
-					<dd className="truncate text-foreground">{status.head.subject}</dd>
-				</div>
-				{upstreamRemote === undefined ? null : (
-					<div className="contents">
-						<dt className="text-muted-foreground">{m.repository_remotes()}</dt>
-						<dd className="truncate font-mono tabular-nums text-[11px] text-muted-foreground">
-							{upstreamRemote.fetchUrl}
-						</dd>
-					</div>
-				)}
-				<div className="contents">
-					<dt className="text-muted-foreground">{m.repository_tags()}</dt>
-					<dd className="truncate text-[11px] text-muted-foreground">
-						{tags.length === 0 ? m.repository_none() : tags}
-					</dd>
-				</div>
-			</dl>
-			<DirtySummary dirty={status.dirty} />
-		</div>
+					))}
+				</InfoRow>
+			)}
+		</>
 	);
 }
 
@@ -104,7 +94,7 @@ function GitIdentitySection() {
 	return (
 		<ExpandableRow summary={m.repository_identity()}>
 			<div className="mt-2 space-y-2">
-				<p className="text-[11px] leading-4 text-muted-foreground">
+				<p className="text-xs text-muted-foreground">
 					{m.repository_identity_help()}
 				</p>
 				{identity.isError ? (
@@ -232,74 +222,79 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 		}),
 	);
 	return (
-		<EditorialGroup title={m.repository_title()} description={m.repository_description()}>
-			<div className="space-y-4">
+		<div className="space-y-3">
+			<EditorialGroup framed title={m.repository_title()}>
 				{status.isError ? (
-					<InlineError
-						message={`${m.repository_load_failed()}: ${status.error.message}`}
-						onRetry={() => void status.refetch()}
-						retryLabel={m.retry()}
-					/>
+					<div className="px-4 py-3">
+						<InlineError
+							message={`${m.repository_load_failed()}: ${status.error.message}`}
+							onRetry={() => void status.refetch()}
+							retryLabel={m.retry()}
+						/>
+					</div>
 				) : status.data === undefined ? (
-					<p className="text-[11px] text-muted-foreground">{m.loading()}</p>
+					<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
 				) : (
-					<RepositorySummary status={status.data} />
+					<RepositoryRows status={status.data} />
 				)}
-				<div className="flex flex-wrap items-center gap-1.5">
-					<Button
-						disabled={status.isFetching}
-						leadingIcon={<RefreshCw className={status.isFetching ? "animate-spin" : undefined} />}
-						size="xs"
-						variant="outline"
-						onClick={() => void status.refetch()}
-					>
-						{m.repository_refresh()}
-					</Button>
-					{showFetch && <RepositoryFetchButton />}
-					<Button
-						disabled={pullAndRestart.isPending}
-						leadingIcon={<ArrowDownToLine />}
-						loading={pull.isPending}
-						size="xs"
-						variant="outline"
-						onClick={() => pull.mutate({})}
-					>
-						{m.repository_pull()}
-					</Button>
-					<Button
-						disabled={
-							pull.isPending ||
-							restartActive ||
-							status.data?.branch === null ||
-							status.data?.upstream === null
-						}
-						leadingIcon={<Rocket />}
-						loading={pullAndRestart.isPending}
-						size="xs"
-						variant="primary"
-						onClick={() => pullAndRestart.mutate()}
-					>
-						{m.repository_pull_and_restart()}
-					</Button>
-					<Button
-						disabled={status.data?.pushed === true || status.data?.branch === null}
-						leadingIcon={<ArrowUpFromLine />}
-						loading={push.isPending}
-						size="xs"
-						variant={pushArmed ? "primary" : "outline"}
-						onClick={() => {
-							if (!pushArmed) {
-								setPushArmed(true);
-								return;
-							}
-							push.mutate({ confirm: true });
-						}}
-					>
-						{pushArmed ? m.repository_push_confirm() : m.repository_push()}
-					</Button>
+				<div className="px-4 py-1">
+					<GitIdentitySection />
 				</div>
-				<GitIdentitySection />
+			</EditorialGroup>
+			<div className="flex flex-wrap items-center gap-2">
+				<Button
+					disabled={status.isFetching}
+					leadingIcon={<RefreshCw className={status.isFetching ? "animate-spin" : undefined} />}
+					size="sm"
+					variant="outline"
+					onClick={() => void status.refetch()}
+				>
+					{m.repository_refresh()}
+				</Button>
+				{showFetch && <RepositoryFetchButton />}
+				<Button
+					disabled={pullAndRestart.isPending}
+					leadingIcon={<ArrowDownToLine />}
+					loading={pull.isPending}
+					size="sm"
+					variant="outline"
+					onClick={() => pull.mutate({})}
+				>
+					{m.repository_pull()}
+				</Button>
+				<Button
+					disabled={
+						pull.isPending ||
+						restartActive ||
+						status.data?.branch === null ||
+						status.data?.upstream === null
+					}
+					leadingIcon={<Rocket />}
+					loading={pullAndRestart.isPending}
+					size="sm"
+					variant="primary"
+					onClick={() => pullAndRestart.mutate()}
+				>
+					{m.repository_pull_and_restart()}
+				</Button>
+				<Button
+					className={pushArmed ? "text-terra" : undefined}
+					disabled={status.data?.pushed === true || status.data?.branch === null}
+					leadingIcon={<ArrowUpFromLine />}
+					loading={push.isPending}
+					size="sm"
+					variant="outline"
+					onClick={() => {
+						if (!pushArmed) {
+							setPushArmed(true);
+							return;
+						}
+						push.mutate({ confirm: true });
+					}}
+				>
+					{pushArmed ? m.repository_push_confirm() : m.repository_push()}
+				</Button>
 			</div>
-		</EditorialGroup>
+		</div>
 	);
 }

@@ -5,6 +5,12 @@ import { TSUKAIMA_ACTIVITY } from "@/lib/tanstack-ai/tsukaima-messages";
 
 mock.module("@/paraglide/messages", () => ({
 	m: {
+		run_card_earlier: ({ n }: { n: number }) => `Show ${n} earlier steps`,
+		run_card_interrupt_action: () => "Interrupt",
+		run_card_step: ({ n }: { n: number }) => `Step ${n}`,
+		run_card_steer_action: () => "Steer",
+		run_card_steps: ({ n }: { n: number }) => `${n} steps`,
+		run_steps_summary: () => "Steps",
 		delivery_accepted: () => "Accepted",
 		delivery_failed: () => "Failed",
 		delivery_mode: () => "Delivery mode",

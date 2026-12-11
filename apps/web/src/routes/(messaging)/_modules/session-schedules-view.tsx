@@ -70,9 +70,6 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 			<div className="flex items-center justify-between gap-2">
 				<div className="min-w-0">
 					<h3 className="text-[11.5px] font-semibold">{m.tasks_inspector_tab()}</h3>
-					<p className="mt-0.5 text-[10.5px] leading-4 text-muted-foreground">
-						{m.tasks_sidebar_description()}
-					</p>
 				</div>
 				<Link
 					className="rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"

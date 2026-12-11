@@ -5,14 +5,10 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	CalendarClock,
 	Inbox,
-	LogOut,
 	MessageSquare,
-	Moon,
 	MoreHorizontal,
-	Puzzle,
 	Settings,
 	SquareTerminal,
-	Sun,
 	Terminal,
 	Users,
 	UsersRound,
@@ -21,9 +17,7 @@ import {
 import { useEffect, useState } from "react";
 import {
 	EditorialPopover,
-	EditorialPopoverClose,
 	EditorialPopoverContent,
-	EditorialPopoverTitle,
 	EditorialPopoverTrigger,
 } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -32,11 +26,11 @@ import { authClient, authSessionQueryKey, authSessionQueryOptions } from "@/lib/
 import { applyTheme, getInitialTheme, type Theme } from "@/lib/theme";
 import { m } from "@/paraglide/messages";
 import { LogPanel } from "./log-panel";
+import { MoreMenu } from "./more-menu";
 
 type RailDestination =
 	| "/"
 	| "/groups"
-	| "/plugins"
 	| "/requests"
 	| "/settings"
 	| "/tasks"
@@ -44,7 +38,11 @@ type RailDestination =
 	| "/workspace";
 
 const RAIL_ITEM_CLASS =
-	"relative grid size-9 place-items-center text-muted-foreground outline-none transition-colors hover:bg-ink/5 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring";
+	"relative grid size-9 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring";
+const RAIL_ACTIVE_CLASS = "bg-line2 text-ink";
+
+const TAB_ITEM_CLASS =
+	"relative flex min-h-11 flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function destinationActive(destination: RailDestination, pathname: string): boolean {
 	if (destination === "/") return pathname === "/" || pathname.startsWith("/chat/");
@@ -54,34 +52,32 @@ function destinationActive(destination: RailDestination, pathname: string): bool
 	return pathname === destination || pathname.startsWith(`${destination}/`);
 }
 
-function ActiveBar() {
-	return (
-		<span
-			aria-hidden="true"
-			className="absolute top-1/2 -left-2 h-4 w-0.5 -translate-y-1/2 bg-[var(--accent-ink)]"
-		/>
-	);
-}
-
 function RailBadge({ count }: { count: number }) {
 	if (count <= 0) return null;
 	return (
-		<span className="absolute -top-0.5 -right-1 grid min-w-3.5 place-items-center rounded-full bg-[var(--accent-ink)] px-1 font-mono text-[9px] leading-3.5 tabular-nums text-accent-foreground">
+		<span className="absolute -top-0.5 -right-1 grid min-w-3.5 place-items-center rounded-full bg-ink px-1 font-mono text-[9px] leading-3.5 tabular-nums text-paper">
 			{count > 99 ? "99+" : count}
 		</span>
 	);
 }
 
+function OverdueDot() {
+	return (
+		<span
+			aria-hidden="true"
+			className="absolute top-1 right-1 size-1.5 rounded-full bg-amber"
+		/>
+	);
+}
+
 function RailButton({
 	active = false,
-	badge,
 	icon: Icon,
 	label,
 	onClick,
 	pressed,
 }: {
 	active?: boolean;
-	badge?: number;
 	icon: LucideIcon;
 	label: string;
 	onClick: () => void;
@@ -94,11 +90,9 @@ function RailButton({
 			aria-pressed={pressed}
 			title={label}
 			onClick={onClick}
-			className={cn(RAIL_ITEM_CLASS, active && "text-ink")}
+			className={cn(RAIL_ITEM_CLASS, active && RAIL_ACTIVE_CLASS)}
 		>
-			{active ? <ActiveBar /> : null}
 			<Icon className="size-[18px]" aria-hidden="true" />
-			{badge === undefined ? null : <RailBadge count={badge} />}
 		</button>
 	);
 }
@@ -108,12 +102,14 @@ function RailLink({
 	badge,
 	icon,
 	label,
+	overdue = false,
 	to,
 }: {
 	active: boolean;
 	badge?: number;
 	icon: LucideIcon;
 	label: string;
+	overdue?: boolean;
 	to: RailDestination;
 }) {
 	const Icon = icon;
@@ -123,22 +119,52 @@ function RailLink({
 			aria-current={active ? "page" : undefined}
 			aria-label={label}
 			title={label}
-			className={cn(RAIL_ITEM_CLASS, active && "text-ink")}
+			className={cn(RAIL_ITEM_CLASS, active && RAIL_ACTIVE_CLASS)}
 		>
-			{active ? <ActiveBar /> : null}
 			<Icon className="size-[18px]" aria-hidden="true" />
 			{badge === undefined ? null : <RailBadge count={badge} />}
+			{overdue ? <OverdueDot /> : null}
+		</Link>
+	);
+}
+
+function TabLink({
+	active,
+	badge,
+	icon: Icon,
+	label,
+	to,
+}: {
+	active: boolean;
+	badge?: number;
+	icon: LucideIcon;
+	label: string;
+	to: RailDestination;
+}) {
+	return (
+		<Link
+			to={to}
+			aria-current={active ? "page" : undefined}
+			className={cn(TAB_ITEM_CLASS, active && "text-ink")}
+		>
+			<Icon className="size-5" aria-hidden="true" />
+			{label}
+			{badge !== undefined && badge > 0 ? (
+				<span className="absolute top-1.5 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-[10px] text-paper">
+					{badge > 99 ? "99+" : badge}
+				</span>
+			) : null}
 		</Link>
 	);
 }
 
 /**
- * Primary navigation rail. Every destination is a route; utility destinations sit at the bottom
- * of the rail in a stable order so the rail can replace the old top bar outright. The rail owns
- * its own scroll: when a short viewport cannot fit both groups, focusing a hidden destination
- * scrolls the rail instead of the shell, which must stay fixed.
+ * Primary navigation. At >=768px a vertical rail; below that a bottom tab bar (the shell decides
+ * via `variant`). Both share the badge queries, log panel and "More" menu. The rail owns its own
+ * scroll: when a short viewport cannot fit both groups, focusing a hidden destination scrolls
+ * the rail instead of the shell, which must stay fixed.
  */
-export function AppRail() {
+export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
@@ -151,8 +177,7 @@ export function AppRail() {
 	);
 	const scheduleSummary = useQuery(orpc.admin.schedules.summary.queryOptions({ input: {} }));
 	const pendingCount = pendingRequests.data?.length ?? 0;
-	const scheduledCount =
-		(scheduleSummary.data?.overdue ?? 0) + (scheduleSummary.data?.dueSoon ?? 0);
+	const hasOverdue = (scheduleSummary.data?.overdue ?? 0) > 0;
 	const signOut = useMutation({
 		mutationFn: async () => {
 			const { error } = await authClient.signOut();
@@ -183,123 +208,150 @@ export function AppRail() {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, []);
 
+	const tabs = variant === "tabs";
+	const moreContent = (
+		<EditorialPopoverContent
+			side={tabs ? "top" : "right"}
+			align="end"
+			className="w-56 p-2"
+		>
+			<MoreMenu
+				compact={tabs}
+				onSignOut={() => signOut.mutate()}
+				onToggleLogs={() => setLogsOpen((value) => !value)}
+				onToggleTheme={toggleTheme}
+				signingOut={signOut.isPending}
+				theme={theme}
+				username={session.data?.user.username ?? session.data?.user.name}
+			/>
+		</EditorialPopoverContent>
+	);
+
 	return (
 		<>
-			<nav
-				aria-label="Tsukaima"
-				className="scrollbar-hide flex h-full w-[52px] shrink-0 flex-col items-center overflow-x-hidden overflow-y-auto border-r border-border bg-rail py-2"
-			>
-				<Link
-					to="/"
+			{tabs ? (
+				<nav
 					aria-label="Tsukaima"
-					title="Tsukaima"
-					className="grid size-8 shrink-0 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					className="grid h-16 shrink-0 grid-cols-5 border-t border-border bg-rail"
 				>
-					<img src="/brand/tsukaima-square.svg" alt="" className="size-8" width={32} height={32} />
-				</Link>
-
-				<div className="scrollbar-hide mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto">
-					<RailLink
+					<TabLink
 						active={destinationActive("/", pathname)}
 						icon={MessageSquare}
 						label={m.tab_chats()}
 						to="/"
 					/>
-					<RailLink
+					<TabLink
 						active={destinationActive("/workspace", pathname)}
 						icon={SquareTerminal}
 						label={m.tab_workspace()}
 						to="/workspace"
 					/>
-					<RailLink
+					<TabLink
 						active={destinationActive("/tasks", pathname)}
-						badge={scheduledCount}
 						icon={CalendarClock}
 						label={m.tab_tasks()}
 						to="/tasks"
 					/>
-					<RailLink
-						active={destinationActive("/users", pathname)}
-						icon={UsersRound}
-						label={m.tab_users()}
-						to="/users"
-					/>
-					<RailLink
-						active={destinationActive("/groups", pathname)}
-						icon={Users}
-						label={m.tab_groups()}
-						to="/groups"
-					/>
-					<RailLink
+					<TabLink
 						active={destinationActive("/requests", pathname)}
 						badge={pendingCount}
 						icon={Inbox}
 						label={m.tab_requests()}
 						to="/requests"
 					/>
-				</div>
-
-				<div className="mt-1 flex w-full shrink-0 flex-col items-center gap-1">
-					<RailLink
-						active={destinationActive("/plugins", pathname)}
-						icon={Puzzle}
-						label={m.nav_plugins()}
-						to="/plugins"
-					/>
-					<RailLink
-						active={destinationActive("/settings", pathname)}
-						icon={Settings}
-						label={m.nav_settings()}
-						to="/settings"
-					/>
-					<RailButton
-						active={logsOpen}
-						icon={Terminal}
-						label={`${m.logs_title()} (${m.logs_shortcut()})`}
-						onClick={() => setLogsOpen((value) => !value)}
-						pressed={logsOpen}
-					/>
-					<RailButton
-						icon={theme === "dark" ? Sun : Moon}
-						label={m.theme_toggle()}
-						onClick={toggleTheme}
-					/>
 					<EditorialPopover open={moreOpen} onOpenChange={setMoreOpen}>
 						<EditorialPopoverTrigger
-							aria-label={m.nav_more()}
-							title={m.nav_more()}
-							className={cn(RAIL_ITEM_CLASS, moreOpen && "text-ink")}
+							aria-label={m.nav_more_short()}
+							className={cn(TAB_ITEM_CLASS, moreOpen && "text-ink")}
 						>
-							<MoreHorizontal className="size-[18px]" aria-hidden="true" />
+							<MoreHorizontal className="size-5" aria-hidden="true" />
+							{m.nav_more_short()}
 						</EditorialPopoverTrigger>
-						<EditorialPopoverContent side="right" align="end" className="w-56 p-2">
-							<EditorialPopoverTitle className="sr-only">{m.nav_more()}</EditorialPopoverTitle>
-							{session.data?.user === undefined ? null : (
-								<div className="px-1 pb-2">
-									<div className="text-[10px] tracking-[0.14em] text-faint uppercase">
-										{m.nav_more()}
-									</div>
-									<div className="mt-0.5 truncate text-xs text-ink">
-										{m.auth_signed_in_as({
-											username: session.data.user.username ?? session.data.user.name,
-										})}
-									</div>
-								</div>
-							)}
-							<div className="border-t border-border pt-1">
-								<EditorialPopoverClose
-									disabled={signOut.isPending}
-									onClick={() => signOut.mutate()}
-									className="flex h-8 w-full items-center gap-2 rounded-sm px-1.5 text-start text-xs text-ink outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-								>
-									<LogOut className="size-3.5" aria-hidden="true" />
-									{m.auth_sign_out()}
-								</EditorialPopoverClose>
-							</div>
-						</EditorialPopoverContent>
+						{moreContent}
 					</EditorialPopover>
-				</div>
-			</nav>
+				</nav>
+			) : (
+				<nav
+					aria-label="Tsukaima"
+					className="scrollbar-hide flex h-full w-[52px] shrink-0 flex-col items-center overflow-x-hidden overflow-y-auto border-r border-border bg-rail py-2"
+				>
+					<Link
+						to="/"
+						aria-label="Tsukaima"
+						title="Tsukaima"
+						className="grid size-8 shrink-0 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						<img src="/brand/tsukaima-square.svg" alt="" className="size-8" width={32} height={32} />
+					</Link>
+
+					<div className="scrollbar-hide mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto">
+						<RailLink
+							active={destinationActive("/", pathname)}
+							icon={MessageSquare}
+							label={m.tab_chats()}
+							to="/"
+						/>
+						<RailLink
+							active={destinationActive("/workspace", pathname)}
+							icon={SquareTerminal}
+							label={m.tab_workspace()}
+							to="/workspace"
+						/>
+						<RailLink
+							active={destinationActive("/tasks", pathname)}
+							icon={CalendarClock}
+							label={m.tab_tasks()}
+							overdue={hasOverdue}
+							to="/tasks"
+						/>
+						<RailLink
+							active={destinationActive("/users", pathname)}
+							icon={UsersRound}
+							label={m.tab_users()}
+							to="/users"
+						/>
+						<RailLink
+							active={destinationActive("/groups", pathname)}
+							icon={Users}
+							label={m.tab_groups()}
+							to="/groups"
+						/>
+						<RailLink
+							active={destinationActive("/requests", pathname)}
+							badge={pendingCount}
+							icon={Inbox}
+							label={m.tab_requests()}
+							to="/requests"
+						/>
+					</div>
+
+					<div className="mt-1 flex w-full shrink-0 flex-col items-center gap-1">
+						<RailLink
+							active={destinationActive("/settings", pathname)}
+							icon={Settings}
+							label={m.nav_settings()}
+							to="/settings"
+						/>
+						<RailButton
+							active={logsOpen}
+							icon={Terminal}
+							label={`${m.logs_title()} (${m.logs_shortcut()})`}
+							onClick={() => setLogsOpen((value) => !value)}
+							pressed={logsOpen}
+						/>
+						<EditorialPopover open={moreOpen} onOpenChange={setMoreOpen}>
+							<EditorialPopoverTrigger
+								aria-label={m.nav_more()}
+								title={m.nav_more()}
+								className={cn(RAIL_ITEM_CLASS, moreOpen && RAIL_ACTIVE_CLASS)}
+							>
+								<MoreHorizontal className="size-[18px]" aria-hidden="true" />
+							</EditorialPopoverTrigger>
+							{moreContent}
+						</EditorialPopover>
+					</div>
+				</nav>
+			)}
 			<LogPanel open={logsOpen} onClose={() => setLogsOpen(false)} />
 		</>
 	);

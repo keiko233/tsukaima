@@ -151,9 +151,6 @@ export function SessionModelView({
 			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pt-2.5 pb-3">
 				<div className="space-y-0.5">
 					<h3 className="text-xs font-semibold text-foreground">{m.model_section_title()}</h3>
-					<p className="text-[11px] leading-4 text-muted-foreground">
-						{m.model_section_description()}
-					</p>
 				</div>
 
 				<Field

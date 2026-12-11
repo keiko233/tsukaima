@@ -55,6 +55,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_ai_providers_filter_multimodal: () => "Multimodal",
 		settings_ai_providers_filter_reasoning: () => "Reasoning",
 		settings_ai_providers_filter_video: () => "Video",
+		settings_models_group_providers: () => "Providers",
 		settings_ai_providers_group_none: () => "Flat",
 		settings_ai_providers_group_type: () => "By type",
 		settings_ai_providers_group_vendor: () => "By vendor",
@@ -63,6 +64,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_ai_providers_kind_gemini: () => "Google Gemini",
 		settings_ai_providers_kind_openai: () => "OpenAI",
 		settings_ai_providers_kind_openai_compatible: () => "OpenAI Compatible",
+		settings_ai_providers_manage: () => "Manage",
 		settings_ai_providers_manual_model: () => "Add model manually",
 		settings_ai_providers_manual_model_placeholder: () =>
 			"Model ID (e.g. gpt-4o, claude-sonnet-4-5)",
@@ -130,9 +132,8 @@ mock.module("@/lib/toast", () => ({
 	}),
 }));
 
-const { AiProviderProfileCard, ProviderKindBadge, ProviderStatusBadge } = await import(
-	"./ai-provider-cards.tsx"
-);
+const { ProviderRow, providerProblem } = await import("./ai-provider-cards.tsx");
+const { ProviderEditor } = await import("./provider-editor.tsx");
 
 function makeProfile(overrides: Partial<AiProviderProfilePublic> = {}): AiProviderProfilePublic {
 	return {
@@ -175,34 +176,49 @@ function makeProfile(overrides: Partial<AiProviderProfilePublic> = {}): AiProvid
 }
 
 describe("ai provider cards", () => {
-	test("renders kind and status badges for all 4 kinds and states", () => {
-		const html = renderToStaticMarkup(
-			<div>
-				<ProviderKindBadge kind="openai" />
-				<ProviderKindBadge kind="openai-compatible" />
-				<ProviderKindBadge kind="anthropic" />
-				<ProviderKindBadge kind="gemini" />
-				<ProviderStatusBadge profile={{ configured: true, enabled: true, hasApiKey: true }} />
-				<ProviderStatusBadge profile={{ configured: false, enabled: true, hasApiKey: false }} />
-				<ProviderStatusBadge profile={{ configured: false, enabled: true, hasApiKey: true }} />
-				<ProviderStatusBadge profile={{ configured: false, enabled: false, hasApiKey: true }} />
-			</div>,
+	test("reports only unhealthy provider states", () => {
+		expect(providerProblem({ configured: true, enabled: true, hasApiKey: true })).toBeNull();
+		expect(providerProblem({ configured: false, enabled: true, hasApiKey: false })).toEqual({
+			label: "API Key Missing",
+			tone: "terra",
+		});
+		expect(providerProblem({ configured: false, enabled: true, hasApiKey: true })).toEqual({
+			label: "No models enabled",
+			tone: "amber",
+		});
+		expect(providerProblem({ configured: false, enabled: false, hasApiKey: true })?.label).toBe(
+			"Disabled",
 		);
-		expect(html).toContain("OpenAI");
-		expect(html).toContain("OpenAI Compatible");
-		expect(html).toContain("Anthropic");
-		expect(html).toContain("Google Gemini");
-		expect(html).toContain("Configured");
-		expect(html).toContain("API Key Missing");
-		expect(html).toContain("No models enabled");
-		expect(html).toContain("Disabled");
 	});
 
-	test("renders expanded OpenAI-compatible profile editor with API mode and model list", () => {
+	test("renders a provider row with name, model count, and a manage button", () => {
+		const healthy = renderToStaticMarkup(
+			<ProviderRow
+				disabled={false}
+				profile={makeProfile({ name: "Gateway" })}
+				onManage={() => {}}
+			/>,
+		);
+		expect(healthy).toContain("Gateway");
+		expect(healthy).toContain("1 enabled");
+		expect(healthy).toContain("Manage");
+		expect(healthy).not.toContain("Configured");
+		const broken = renderToStaticMarkup(
+			<ProviderRow
+				disabled={false}
+				profile={makeProfile({ configured: false, hasApiKey: false, kind: "gemini" })}
+				onManage={() => {}}
+			/>,
+		);
+		expect(broken).toContain("Google Gemini");
+		expect(broken).toContain("API Key Missing");
+		expect(broken).toContain("text-terra");
+	});
+
+	test("renders the OpenAI-compatible profile editor with API mode and model list", () => {
 		const html = renderToStaticMarkup(
-			<AiProviderProfileCard
+			<ProviderEditor
 				busy={false}
-				defaultExpanded
 				profile={makeProfile({
 					apiKeySource: "env",
 					apiMode: "openai-responses",
@@ -216,10 +232,7 @@ describe("ai provider cards", () => {
 			/>,
 		);
 		expect(html).toContain("Gateway");
-		expect(html).toContain("OpenAI Compatible");
 		expect(html).toContain("openai-compatible");
-		expect(html).toContain("Configured");
-		expect(html).toContain("1 enabled");
 		expect(html).toContain("API mode");
 		expect(html).toContain("Discover models");
 		expect(html).toContain("gpt-4o");
@@ -229,9 +242,8 @@ describe("ai provider cards", () => {
 
 	test("omits OpenAI API mode selector for Anthropic and Gemini profiles", () => {
 		const html = renderToStaticMarkup(
-			<AiProviderProfileCard
+			<ProviderEditor
 				busy={false}
-				defaultExpanded
 				profile={makeProfile({
 					kind: "anthropic",
 					providerId: "anthropic",

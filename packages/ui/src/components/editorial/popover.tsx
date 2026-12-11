@@ -37,7 +37,7 @@ export function EditorialPopoverTitle({
 	className,
 	...props
 }: ComponentProps<typeof PopoverTitle> & { className?: string }) {
-	return <PopoverTitle {...props} className={cn("font-serif text-lg", className)} />;
+	return <PopoverTitle {...props} className={cn("font-semibold text-lg", className)} />;
 }
 
 export function EditorialPopoverDescription({

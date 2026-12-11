@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
 	CalendarClock,
-	Clock3,
 	ExternalLink,
 	Pencil,
 	Pause,
@@ -23,14 +22,13 @@ import type {
 import { Checkbox } from "@tsukaima/ui/components/motion/checkbox";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
-import { EditorialGroup, EditorialSwitch, KpiStrip } from "@tsukaima/ui";
+import { EditorialSwitch } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
-import { SystemPage } from "../../(system)/_modules/page-header";
 
 const fieldClass =
 	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -100,13 +98,11 @@ function recurrenceLabel(recurrence: ScheduleRecurrence): string {
 
 function statusClass(status: ScheduleSummary["status"]): string {
 	switch (status) {
-		case "active":
-			return "text-sage";
 		case "failed":
 		case "cancelled":
 			return "text-destructive";
 		case "paused":
-			return "text-warning";
+			return "text-amber";
 		default:
 			return "text-muted-foreground";
 	}
@@ -114,6 +110,38 @@ function statusClass(status: ScheduleSummary["status"]): string {
 
 function nextRunText(schedule: ScheduleSummary): string {
 	return schedule.nextRunAt === null ? "—" : formatDateTime(schedule.nextRunAt);
+}
+
+function shortDuration(ms: number): string {
+	const minutes = Math.max(1, Math.round(ms / 60_000));
+	if (minutes < 60) return `${minutes}m`;
+	const hours = Math.round(minutes / 60);
+	return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+}
+
+/** Right-aligned "when" text: terra when overdue, amber when due within the hour. */
+function whenInfo(schedule: ScheduleSummary, now: number): { className: string; text: string } {
+	if (schedule.status !== "active") {
+		return { className: statusClass(schedule.status), text: statusLabel(schedule.status) };
+	}
+	if (schedule.nextRunAt === null) return { className: "text-muted-foreground", text: "—" };
+	const diff = Date.parse(schedule.nextRunAt) - now;
+	if (diff < 0) {
+		return {
+			className: "text-terra",
+			text: m.tasks_when_overdue({ duration: shortDuration(-diff) }),
+		};
+	}
+	if (diff < 3_600_000) {
+		return { className: "text-amber", text: m.tasks_when_in({ duration: shortDuration(diff) }) };
+	}
+	return { className: "text-muted-foreground", text: formatDateTime(schedule.nextRunAt) };
+}
+
+function occurrenceClass(status: ScheduleOccurrence["status"]): string {
+	if (status === "failed") return "text-terra";
+	if (status === "uncertain") return "text-amber";
+	return "text-ink";
 }
 
 export function TasksSidebar({
@@ -165,8 +193,8 @@ export function TasksSidebar({
 					onChange={setSearch}
 					leftIcon={<CalendarClock />}
 					classNames={{
-						field: "h-8 rounded-md bg-background/70",
-						input: "text-xs",
+						field: "h-8 rounded-md bg-card",
+						input: "text-[13px]",
 						leftIcon: "[&_svg]:size-3.5",
 						root: "gap-0",
 					}}
@@ -178,7 +206,7 @@ export function TasksSidebar({
 							variant={filter === value ? "secondary" : "ghost"}
 							size="xs"
 							onClick={() => setFilter(value)}
-							className="h-5 rounded-md px-1.5 text-[10px]"
+							className="h-6 rounded-md px-2 text-[12px]"
 						>
 							{value === "upcoming"
 								? m.tasks_filter_upcoming()
@@ -193,14 +221,11 @@ export function TasksSidebar({
 					))}
 				</div>
 			</div>
-			<div className="flex items-center justify-between px-2.5 pb-1 pt-0.5">
-				<span className="text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-					{m.tab_tasks()}
-				</span>
+			<div className="flex items-center justify-end px-2.5 pb-1 pt-0.5">
 				<Button
-					className="h-6 gap-0.5 rounded-md px-1.5 text-[11px]"
+					className="h-7 gap-0.5 rounded-md px-2 text-[12px]"
 					size="xs"
-					variant="ghost"
+					variant="outline"
 					onClick={() => {
 						onNavigate();
 						void navigate({ to: "/tasks" });
@@ -226,6 +251,7 @@ export function TasksSidebar({
 				) : (
 					visible.map((schedule) => {
 						const active = selectedId === schedule.id;
+						const when = whenInfo(schedule, now);
 						return (
 							<button
 								key={schedule.id}
@@ -236,30 +262,22 @@ export function TasksSidebar({
 									void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/$scheduleId" });
 								}}
 								className={cn(
-									"mb-0.5 flex w-full min-w-0 flex-col gap-1 rounded-md px-2 py-1.5 text-left outline-none transition-colors",
-									active
-										? "bg-accent/25 text-foreground"
-										: "text-muted-foreground hover:bg-accent/15 hover:text-foreground",
+									"mb-0.5 flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
+									active ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
 								)}
 							>
-								<span className="flex min-w-0 items-center gap-1.5">
-									<Clock3 className="size-3.5 shrink-0" />
-									<span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
+								<span className="flex min-w-0 items-baseline justify-between gap-2">
+									<span className="min-w-0 truncate text-[13px] font-medium text-ink">
 										{schedule.title}
 									</span>
 									<span
-										className={cn(
-											"shrink-0 font-mono text-[10px] tracking-wide uppercase",
-											statusClass(schedule.status),
-										)}
+										className={cn("shrink-0 font-mono text-[11px] tabular-nums", when.className)}
 									>
-										{statusLabel(schedule.status)}
+										{when.text}
 									</span>
 								</span>
-								<span className="flex min-w-0 items-center gap-1 pl-5 font-mono text-[10px] leading-4 text-muted-foreground/75">
-									<span className="truncate">{schedule.targetSessionTitle}</span>
-									<span aria-hidden="true">·</span>
-									<span className="shrink-0 tabular-nums">{nextRunText(schedule)}</span>
+								<span className="truncate font-mono text-[11px] text-muted-foreground">
+									{recurrenceLabel(schedule.recurrence)}
 								</span>
 							</button>
 						);
@@ -506,7 +524,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 				</div>
 			</div>
 			<div className="border-s-2 border-border ps-3">
-				<p className="text-[11px] tracking-wide text-muted-foreground uppercase">
+				<p className="text-[13px] font-medium text-muted-foreground">
 					{m.tasks_preview()}
 				</p>
 				<p className="mt-1 font-mono text-[11px] leading-5 text-ink">
@@ -555,73 +573,59 @@ export function TasksIndexPage() {
 		}),
 	);
 	const visibleSchedules = schedules.data?.schedules ?? [];
-	const active = visibleSchedules.filter((schedule) => schedule.status === "active");
-	const overdue = active.filter(
-		(schedule) => schedule.nextRunAt !== null && Date.parse(schedule.nextRunAt) < Date.now(),
-	);
+	const now = Date.now();
 	return (
-		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-4 sm:px-5">
-			<SystemPage description={m.tasks_description()} title={m.tasks_title()}>
-				<div className="mb-3 flex items-center justify-between gap-2">
-					<div className="flex gap-2 text-[11px] text-muted-foreground">
-						<span>{m.tasks_run_count({ count: active.length })}</span>
-						{overdue.length > 0 ? <span className="text-destructive">{overdue.length}</span> : null}
-					</div>
-					<Button size="sm" onClick={() => setCreateOpen(true)}>
-						<Plus className="size-3.5" />
-						{m.tasks_new()}
-					</Button>
+		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-5 sm:px-5">
+			<div className="mb-4 flex items-center justify-between gap-2">
+				<h1 className="text-[20px] font-semibold text-ink">{m.tasks_title()}</h1>
+				<Button size="sm" onClick={() => setCreateOpen(true)}>
+					<Plus className="size-3.5" />
+					{m.tasks_new()}
+				</Button>
+			</div>
+			{schedules.isPending ? (
+				<p className="text-[13px] text-muted-foreground">{m.loading()}</p>
+			) : schedules.isError ? (
+				<p className="text-[13px] text-destructive">{m.tasks_load_failed()}</p>
+			) : visibleSchedules.length === 0 ? (
+				<div className="py-10 text-center">
+					<p className="text-[14px] font-semibold text-ink">{m.tasks_empty_title()}</p>
+					<p className="mt-1 text-[12px] text-muted-foreground">{m.tasks_empty()}</p>
 				</div>
-				{schedules.isPending ? (
-					<p className="text-xs text-muted-foreground">{m.loading()}</p>
-				) : schedules.isError ? (
-					<p className="text-xs text-destructive">{m.tasks_load_failed()}</p>
-				) : visibleSchedules.length === 0 ? (
-					<div className="border-t border-border py-10 text-center">
-						<CalendarClock className="mx-auto size-5 text-faint" aria-hidden="true" />
-						<p className="mt-2 font-serif text-lg text-ink">{m.tasks_empty_title()}</p>
-						<p className="mt-1 text-xs text-muted-foreground">{m.tasks_empty()}</p>
-					</div>
-				) : (
-					<div className="divide-y divide-border border-t border-border">
-						{visibleSchedules.map((schedule) => (
+			) : (
+				<div className="divide-y divide-border rounded-xl border border-border">
+					{visibleSchedules.map((schedule) => {
+						const when = whenInfo(schedule, now);
+						return (
 							<Link
 								key={schedule.id}
 								to="/tasks/$scheduleId"
 								params={{ scheduleId: schedule.id }}
-								className="flex items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-muted/50 focus-visible:bg-muted/50"
+								className="flex items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-line2/60 focus-visible:bg-line2/60"
 							>
-								<Clock3 className="size-4 shrink-0 text-muted-foreground" />
 								<span className="min-w-0 flex-1">
-									<span className="flex items-center gap-2">
-										<span className="truncate text-[12.5px] font-medium">{schedule.title}</span>
-										<span
-											className={cn(
-												"font-mono text-[11px] tracking-wide uppercase",
-												statusClass(schedule.status),
-											)}
-										>
-											{statusLabel(schedule.status)}
-										</span>
+									<span className="block truncate text-[13px] font-medium text-ink">
+										{schedule.title}
 									</span>
 									<span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
 										{schedule.targetSessionTitle} · {actionLabel(schedule.actionKind)} ·{" "}
 										{recurrenceLabel(schedule.recurrence)}
 									</span>
 								</span>
-								<span className="shrink-0 text-right font-mono text-[11px] text-muted-foreground tabular-nums">
-									{nextRunText(schedule)}
+								<span
+									className={cn("shrink-0 text-right font-mono text-[11px] tabular-nums", when.className)}
+								>
+									{when.text}
 								</span>
 							</Link>
-						))}
-					</div>
-				)}
-			</SystemPage>
+						);
+					})}
+				</div>
+			)}
 			<Modal
 				open={createOpen}
 				onOpenChange={setCreateOpen}
 				title={m.tasks_new()}
-				description={m.tasks_description()}
 				className="max-w-[520px]"
 			>
 				<CreateTaskForm
@@ -711,149 +715,126 @@ export function TaskDetailPage() {
 	}
 	if (detail.data === null || detail.data === undefined) return null;
 	const schedule = detail.data;
+	const editable = schedule.status === "active" || schedule.status === "paused";
+	const meta: [string, string][] = [
+		[m.tasks_next_run(), nextRunText(schedule)],
+		[m.tasks_recurrence(), recurrenceLabel(schedule.recurrence)],
+		[m.tasks_target(), schedule.targetSessionTitle],
+		[m.tasks_time_zone(), schedule.timeZone],
+		[m.tasks_catch_up(), schedule.catchUp],
+	];
 	return (
-		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-4 sm:px-5">
-			<SystemPage description={m.tasks_description()} title={schedule.title}>
-				<div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-					<span
-						className={cn(
-							"font-mono text-[11px] tracking-[0.14em] uppercase",
-							statusClass(schedule.status),
-						)}
-					>
+		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-5 sm:px-5">
+			<div className="flex flex-wrap items-center gap-2">
+				<h1 className="min-w-0 truncate text-[20px] font-semibold text-ink">{schedule.title}</h1>
+				{schedule.status === "active" ? null : (
+					<span className={cn("text-[12px]", statusClass(schedule.status))}>
 						{statusLabel(schedule.status)}
 					</span>
-					<span className="font-mono text-[11px] text-muted-foreground">
-						{actionLabel(schedule.actionKind)} · {recurrenceLabel(schedule.recurrence)} ·{" "}
-						{m.tasks_revision({ revision: schedule.revision })}
-					</span>
-					<div className="ms-auto flex flex-wrap gap-1">
-						{schedule.status === "active" ? (
-							<Button size="xs" variant="outline" onClick={() => pause.mutate({ scheduleId })}>
-								<Pause className="size-3" />
-								{m.tasks_pause()}
-							</Button>
-						) : null}
-						{schedule.status === "paused" ? (
-							<Button size="xs" variant="outline" onClick={() => resume.mutate({ scheduleId })}>
-								<Play className="size-3" />
-								{m.tasks_resume()}
-							</Button>
-						) : null}
-						{schedule.status === "active" || schedule.status === "paused" ? (
-							<Button size="xs" variant="outline" onClick={() => runNow.mutate({ scheduleId })}>
-								<RotateCcw className="size-3" />
-								{m.tasks_run_now()}
-							</Button>
-						) : null}
-						{schedule.status !== "cancelled" ? (
-							<Button
-								size="xs"
-								variant="outline"
-								onClick={() => {
-									setEditTitle(schedule.title);
-									setEditPrompt(schedule.prompt);
-									setEditOpen(true);
-								}}
-							>
-								<Pencil className="size-3" />
-								{m.tasks_edit()}
-							</Button>
-						) : null}
-						{schedule.status !== "cancelled" ? (
-							<Button size="xs" variant="danger" onClick={() => setCancelOpen(true)}>
-								<X className="size-3" />
-								{m.tasks_cancel()}
-							</Button>
-						) : null}
-						<Link
-							to={
-								schedule.targetSessionId.startsWith("workspace")
-									? "/workspace/$sessionId"
-									: "/chat/$sessionId"
-							}
-							params={{ sessionId: schedule.targetSessionId }}
-							className="inline-flex items-center gap-1 border-b border-border pb-0.5 text-[11px] text-muted-foreground hover:text-ink"
+				)}
+				<div className="ms-auto flex flex-wrap items-center gap-1.5">
+					<Link
+						to={
+							schedule.targetSessionId.startsWith("workspace")
+								? "/workspace/$sessionId"
+								: "/chat/$sessionId"
+						}
+						params={{ sessionId: schedule.targetSessionId }}
+						className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted-foreground hover:text-ink"
+					>
+						<ExternalLink className="size-3" aria-hidden="true" />
+						{m.tasks_open_session()}
+					</Link>
+					{schedule.status === "active" ? (
+						<Button size="xs" variant="outline" onClick={() => pause.mutate({ scheduleId })}>
+							<Pause className="size-3" />
+							{m.tasks_pause()}
+						</Button>
+					) : null}
+					{schedule.status === "paused" ? (
+						<Button size="xs" variant="outline" onClick={() => resume.mutate({ scheduleId })}>
+							<Play className="size-3" />
+							{m.tasks_resume()}
+						</Button>
+					) : null}
+					{schedule.status !== "cancelled" ? (
+						<Button
+							size="xs"
+							variant="outline"
+							onClick={() => {
+								setEditTitle(schedule.title);
+								setEditPrompt(schedule.prompt);
+								setEditOpen(true);
+							}}
 						>
-							<ExternalLink className="size-3" aria-hidden="true" />
-							{m.tasks_open_session()}
-						</Link>
+							<Pencil className="size-3" />
+							{m.tasks_edit()}
+						</Button>
+					) : null}
+					{schedule.status !== "cancelled" ? (
+						<Button size="xs" variant="outline" className="text-terra" onClick={() => setCancelOpen(true)}>
+							<X className="size-3" />
+							{m.tasks_cancel()}
+						</Button>
+					) : null}
+					{editable ? (
+						<Button size="xs" onClick={() => runNow.mutate({ scheduleId })}>
+							<RotateCcw className="size-3" />
+							{m.tasks_run_now()}
+						</Button>
+					) : null}
+				</div>
+			</div>
+
+			<dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
+				{meta.map(([label, value]) => (
+					<div key={label} className="min-w-0">
+						<dt className="text-[12px] text-muted-foreground">{label}</dt>
+						<dd className="truncate font-mono text-[12px] text-ink tabular-nums">{value}</dd>
 					</div>
-				</div>
+				))}
+			</dl>
 
-				<KpiStrip
-					className="mt-4"
-					items={[
-						{ label: m.tasks_next_run(), value: nextRunText(schedule) },
-						{
-							label: m.tasks_last_run(),
-							value:
-								schedule.lastRunAt === null
-									? m.tasks_never_run()
-									: formatDateTime(schedule.lastRunAt),
-						},
-						{ label: m.tasks_occurrences(), value: schedule.occurrences.length },
-					]}
-				/>
+			<section className="mt-6">
+				<h3 className="text-[13px] font-medium text-muted-foreground">{m.tasks_prompt_label()}</h3>
+				<p className="mt-2 rounded-xl border border-border bg-sidebar px-4 py-3.5 text-[13px] leading-6 whitespace-pre-wrap text-ink">
+					{schedule.prompt}
+				</p>
+			</section>
 
-				<div className="mt-5 grid gap-5 border-t border-border pt-4 sm:grid-cols-2">
-					<EditorialGroup className="border-t-0 pt-0" title={m.tasks_prompt_label()}>
-						<p className="text-[12.5px] leading-6 whitespace-pre-wrap text-ink">
-							{schedule.prompt}
-						</p>
-					</EditorialGroup>
-					<EditorialGroup className="border-t-0 pt-0" title={m.tasks_target()}>
-						<dl className="text-[12px]">
-							{[
-								[m.tasks_target(), schedule.targetSessionTitle],
-								[m.tasks_time_zone(), schedule.timeZone],
-								[m.tasks_catch_up(), schedule.catchUp],
-								[m.tasks_respect_quiet_hours(), schedule.respectQuietHours ? "✓" : "—"],
-							].map(([label, value]) => (
-								<div
-									key={label}
-									className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1.5 last:border-b-0"
-								>
-									<dt className="shrink-0 text-muted-foreground">{label}</dt>
-									<dd className="min-w-0 truncate text-right font-mono text-[11px] text-ink tabular-nums">
-										{value}
-									</dd>
-								</div>
-							))}
-						</dl>
-					</EditorialGroup>
-				</div>
-
-				<EditorialGroup className="mt-5" title={m.tasks_occurrences()}>
-					{schedule.occurrences.length === 0 ? (
-						<p className="text-[11px] text-muted-foreground">{m.tasks_occurrence_empty()}</p>
-					) : (
-						<div className="divide-y divide-border/60">
-							{schedule.occurrences.map((occurrence) => (
-								<div key={occurrence.id} className="flex items-center gap-2 py-1.5 text-[11px]">
-									<span className="w-36 shrink-0 font-mono text-muted-foreground tabular-nums">
-										{formatDateTime(occurrence.scheduledFor)}
-									</span>
-									<span className="shrink-0 border-b border-border font-mono text-[11px] text-ink">
-										{occurrenceLabel(occurrence.status)}
-									</span>
-									<span className="min-w-0 flex-1 truncate text-muted-foreground">
-										{occurrence.error ?? ""}
-									</span>
-									<span className="shrink-0 font-mono text-[11px] text-faint tabular-nums">
-										{occurrence.attempt}
-									</span>
-								</div>
-							))}
-						</div>
-					)}
-				</EditorialGroup>
-			</SystemPage>
+			<section className="mt-6">
+				<h3 className="text-[13px] font-medium text-muted-foreground">{m.tasks_occurrences()}</h3>
+				{schedule.occurrences.length === 0 ? (
+					<p className="mt-2 text-[12px] text-muted-foreground">{m.tasks_occurrence_empty()}</p>
+				) : (
+					<div className="mt-2 overflow-x-auto rounded-xl border border-border">
+						<table className="w-full min-w-[520px] border-collapse text-[12px]">
+							<tbody className="divide-y divide-border">
+								{schedule.occurrences.map((occurrence) => (
+									<tr key={occurrence.id}>
+										<td className="px-4 py-2 font-mono text-muted-foreground tabular-nums">
+											{formatDateTime(occurrence.scheduledFor)}
+										</td>
+										<td className={cn("px-2 py-2", occurrenceClass(occurrence.status))}>
+											{occurrenceLabel(occurrence.status)}
+										</td>
+										<td className="max-w-64 truncate px-2 py-2 text-muted-foreground">
+											{occurrence.error ?? ""}
+										</td>
+										<td className="px-4 py-2 text-right font-mono text-faint tabular-nums">
+											{occurrence.attempt}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
 			<Modal
 				open={editOpen}
 				onOpenChange={setEditOpen}
 				title={m.tasks_edit()}
-				description={m.tasks_description()}
 			>
 				<div className="space-y-3">
 					<label className="block text-[11px] text-muted-foreground">

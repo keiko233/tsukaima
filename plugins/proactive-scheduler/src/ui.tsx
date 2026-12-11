@@ -598,7 +598,7 @@ function SchedulerPanel() {
 					<EmptyState title={t.t("decisions_empty")} />
 				) : (
 					<div className="text-xs">
-						<div className="hidden gap-x-4 border-b border-border py-1.5 text-[11px] tracking-wide text-muted-foreground uppercase sm:grid sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]">
+						<div className="hidden gap-x-4 border-b border-border py-1.5 text-[13px] font-medium text-muted-foreground sm:grid sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]">
 							<span>{t.t("task_kind")}</span>
 							<span>{t.t("decision_gate")}</span>
 							<span>{t.t("decision_outcome")}</span>

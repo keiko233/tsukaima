@@ -270,7 +270,7 @@ function JobProgressCard({ job }: { job: JobProgressRow }) {
 			: null;
 
 	return (
-		<div aria-live="polite" className="ms-1 space-y-2 border-s-2 border-accent-ink py-2 ps-4">
+		<div aria-live="polite" className="ms-1 space-y-2 py-2 ps-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2 text-xs font-medium">
 					{job.status === "running" ? <Spinner /> : null}
@@ -294,7 +294,7 @@ function JobProgressCard({ job }: { job: JobProgressRow }) {
 						className="h-1 overflow-hidden bg-muted"
 						role="progressbar"
 					>
-						<div className="h-full w-1/3 animate-pulse bg-accent-ink" />
+						<div className="h-full w-1/3 animate-pulse bg-ink" />
 					</div>
 				</div>
 			)}
@@ -418,7 +418,7 @@ function StickerInspector({
 						{item.semantic === undefined || item.semantic.labels.length === 0 ? null : (
 							<div className="mt-1 flex flex-wrap gap-x-2 gap-y-1">
 								{item.semantic.labels.slice(0, 6).map((label) => (
-									<span key={label} className="text-[11px] text-accent-ink">
+									<span key={label} className="text-[11px] text-muted-foreground">
 										{label}
 									</span>
 								))}
@@ -537,8 +537,8 @@ function StickerThumbnailGrid({
 								aria-label={item.name}
 								aria-pressed={isSelected}
 								className={cn(
-									"group relative aspect-square overflow-hidden border border-border p-1 transition-colors hover:border-accent-ink",
-									isSelected && "border-accent-ink",
+									"group relative aspect-square overflow-hidden border border-border p-1 transition-colors hover:border-border-strong",
+									isSelected && "border-ink bg-line2",
 									!item.enabled && "opacity-50",
 								)}
 								type="button"
@@ -732,7 +732,7 @@ function PackAccordion({
 				)}
 			</div>
 			{editing ? (
-				<div className="ms-1 space-y-2 border-s-2 border-accent-ink py-2 ps-4">
+				<div className="ms-1 space-y-2 py-2 ps-4">
 					<div className="grid gap-2 sm:grid-cols-3">
 						<Field label={t.t("pack_name")}>
 							<Input aria-label={t.t("pack_name")} value={name} onChange={setName} />
@@ -752,7 +752,7 @@ function PackAccordion({
 				</div>
 			) : null}
 			{expanded ? (
-				<div className="ms-1 border-s-2 border-accent-ink py-1 ps-4">
+				<div className="ms-1 py-1 ps-4">
 					<StickerThumbnailGrid
 						emptyText={t.t("pack_items_empty")}
 						items={items}
@@ -850,7 +850,7 @@ function CandidateRow({
 						</span>
 					))}
 					{candidate.emotions.map((emotion) => (
-						<span key={emotion} className="text-[11px] text-accent-ink">
+						<span key={emotion} className="text-[11px] text-muted-foreground">
 							{emotion}
 						</span>
 					))}

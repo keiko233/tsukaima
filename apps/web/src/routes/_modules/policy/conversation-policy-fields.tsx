@@ -23,9 +23,9 @@ import { useId, type ReactNode } from "react";
 import { m } from "@/paraglide/messages";
 
 export const fieldClass =
-	"h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+	"h-8 w-full rounded-md border border-line2 bg-card px-2.5 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 export const textareaClass =
-	"min-h-16 w-full resize-y rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+	"min-h-16 w-full resize-y rounded-md border border-line2 bg-card px-2.5 py-1.5 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export function Field({
 	children,
@@ -37,10 +37,10 @@ export function Field({
 	label: string;
 }) {
 	return (
-		<label className="flex flex-col gap-1 border-b border-border/70 py-2 text-xs font-medium text-foreground">
+		<label className="preference-row flex flex-col gap-1.5 border-b border-border py-3 text-[13px] text-ink last:border-b-0">
 			<span>{label}</span>
 			{children}
-			{hint ? <span className="font-normal leading-4 text-muted-foreground">{hint}</span> : null}
+			{hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
 		</label>
 	);
 }
@@ -56,7 +56,7 @@ export function Toggle({
 }) {
 	const id = useId();
 	return (
-		<PreferenceRow label={label} htmlFor={id} className="text-xs">
+		<PreferenceRow label={label} htmlFor={id} className="text-[13px]">
 			<EditorialSwitch id={id} aria-label={label} checked={checked} onCheckedChange={onChange} />
 		</PreferenceRow>
 	);
@@ -83,7 +83,7 @@ function PolicySelectField<Value extends string>({
 			htmlFor={id}
 			hint={hint}
 			{...(hintId === undefined ? {} : { hintId })}
-			className="text-xs"
+			className="text-[13px]"
 		>
 			<EditorialSelect value={value} onValueChange={onValueChange}>
 				<EditorialSelectTrigger
@@ -185,7 +185,7 @@ export function PolicyWorkspaceDelegationField({ draft, onChange }: PolicyFields
 					onChange((current) => ({ ...current, workspaceDelegationEnabled: value }))
 				}
 			/>
-			<p className="text-[11px] leading-4 text-muted-foreground">
+			<p className="text-xs text-muted-foreground">
 				{m.policy_workspace_delegation_hint()}
 			</p>
 		</div>
@@ -202,7 +202,7 @@ export function PolicySandboxWorkspaceField({ draft, onChange }: PolicyFieldsPro
 					onChange((current) => ({ ...current, sandboxWorkspaceEnabled: value }))
 				}
 			/>
-			<p className="text-[11px] leading-4 text-muted-foreground">
+			<p className="text-xs text-muted-foreground">
 				{m.policy_sandbox_workspace_hint()}
 			</p>
 		</div>
@@ -216,7 +216,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 
 	return (
 		<>
-			<div className="grid grid-cols-2 gap-2.5">
+			<div className="grid grid-cols-2">
 				<Field label={m.policy_burst_settle()}>
 					<input
 						type="number"
@@ -293,7 +293,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				</Field>
 			</div>
 
-			<div className="grid grid-cols-2 gap-2.5">
+			<div className="grid grid-cols-2">
 				<Field label={m.policy_active_burst_window()}>
 					<input
 						type="number"
@@ -334,7 +334,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 					label={m.policy_direct_flush()}
 					onChange={(value) => updatePacing({ directFlushEnabled: value })}
 				/>
-				<p className="text-[11px] leading-4 text-muted-foreground">
+				<p className="text-xs text-muted-foreground">
 					{m.policy_direct_flush_hint()}
 				</p>
 				<Toggle
@@ -382,7 +382,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 						})
 					}
 				/>
-				<div className="grid grid-cols-2 gap-2.5">
+				<div className="grid grid-cols-2">
 					<Field label={m.policy_quiet_start()}>
 						<input
 							type="number"
@@ -461,13 +461,13 @@ export function PolicySidechatFields({
 				label={m.policy_sidechat_enabled()}
 				onChange={(value) => updateSidechat({ enabled: value })}
 			/>
-			<p className="text-[11px] leading-4 text-muted-foreground">{m.policy_sidechat_hint()}</p>
+			<p className="text-xs text-muted-foreground">{m.policy_sidechat_hint()}</p>
 			<Toggle
 				checked={draft.sidechat.interjectEnabled}
 				label={m.policy_sidechat_interject_enabled()}
 				onChange={(value) => updateSidechat({ interjectEnabled: value })}
 			/>
-			<p className="text-[11px] leading-4 text-muted-foreground">
+			<p className="text-xs text-muted-foreground">
 				{m.policy_sidechat_interject_hint()}
 			</p>
 			<PolicySelectField
@@ -497,7 +497,7 @@ export function PolicySidechatFields({
 					</EditorialSelectItem>
 				) : null}
 			</PolicySelectField>
-			<div className="grid grid-cols-3 gap-2.5">
+			<div className="grid grid-cols-3">
 				<Field label={m.policy_sidechat_timeout()}>
 					<input
 						type="number"
@@ -552,8 +552,8 @@ export function PolicyGenerationFields({ draft, onChange }: PolicyFieldsProps) {
 	};
 	return (
 		<>
-			<p className="text-[11px] leading-4 text-muted-foreground">{m.policy_generation_hint()}</p>
-			<div className="grid grid-cols-2 gap-2.5">
+			<p className="text-xs text-muted-foreground">{m.policy_generation_hint()}</p>
+			<div className="grid grid-cols-2">
 				<PolicySelectField
 					label={m.policy_length_truncation()}
 					value={draft.generation.lengthTruncation}
@@ -579,7 +579,7 @@ export function PolicyGenerationFields({ draft, onChange }: PolicyFieldsProps) {
 					/>
 				</Field>
 			</div>
-			<div className="grid grid-cols-2 gap-2.5">
+			<div className="grid grid-cols-2">
 				<Field label={m.policy_temperature()}>
 					<input
 						type="number"
@@ -648,8 +648,8 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 				label={m.policy_compaction_enabled()}
 				onChange={(value) => updateCompaction({ enabled: value })}
 			/>
-			<p className="text-[11px] leading-4 text-muted-foreground">{m.policy_compaction_hint()}</p>
-			<div className="grid grid-cols-2 gap-2.5">
+			<p className="text-xs text-muted-foreground">{m.policy_compaction_hint()}</p>
+			<div className="grid grid-cols-2">
 				<Field hint={m.policy_compaction_trigger_hint()} label={m.policy_compaction_trigger()}>
 					<input
 						type="number"
@@ -697,8 +697,8 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 					/>
 				</Field>
 			</div>
-			<div className="space-y-1.5">
-				<span className="text-[11px] font-medium text-foreground">
+			<div className="preference-row space-y-1.5 border-b border-border py-3 last:border-b-0">
+				<span className="text-[13px] text-ink">
 					{m.policy_compaction_preset()}
 				</span>
 				<div className="flex flex-wrap gap-1.5">
@@ -718,7 +718,7 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 						),
 					)}
 				</div>
-				<p className="text-[11px] leading-4 text-muted-foreground">
+				<p className="text-xs text-muted-foreground">
 					{m.policy_compaction_preset_hint()}
 				</p>
 			</div>
@@ -740,8 +740,8 @@ export function PolicyCrossSessionFields({ draft, onChange }: PolicyFieldsProps)
 				label={m.policy_cross_session_enabled()}
 				onChange={(value) => updateCrossSession({ enabled: value })}
 			/>
-			<p className="text-[11px] leading-4 text-muted-foreground">{m.policy_cross_session_hint()}</p>
-			<div className="grid grid-cols-3 gap-2.5">
+			<p className="text-xs text-muted-foreground">{m.policy_cross_session_hint()}</p>
+			<div className="grid grid-cols-3">
 				<Field label={m.policy_cross_session_window()}>
 					<input
 						type="number"
@@ -799,10 +799,10 @@ export function PolicyMemoryConsolidationFields({ draft, onChange }: PolicyField
 	};
 	return (
 		<>
-			<p className="text-[11px] leading-4 text-muted-foreground">
+			<p className="text-xs text-muted-foreground">
 				{m.policy_memory_consolidation_hint()}
 			</p>
-			<div className="grid grid-cols-2 gap-2.5">
+			<div className="grid grid-cols-2">
 				<Field label={m.policy_memory_consolidation_idle()}>
 					<input
 						type="number"
@@ -900,8 +900,8 @@ export function PolicySocialFields({ draft, onChange }: PolicyFieldsProps) {
 				label={m.policy_social_home_chat()}
 				onChange={(value) => updateSocial({ homeChat: value })}
 			/>
-			<p className="text-[11px] leading-4 text-muted-foreground">{m.policy_social_hint()}</p>
-			<div className="grid grid-cols-2 gap-2.5">
+			<p className="text-xs text-muted-foreground">{m.policy_social_hint()}</p>
+			<div className="grid grid-cols-2">
 				<Field label={m.policy_social_refusal_cooldown_hours()}>
 					<input
 						type="number"
@@ -976,7 +976,7 @@ export function PolicyHumanizationFields({ draft, onChange }: PolicyFieldsProps)
 				label={m.policy_humanization_anti_repetition()}
 				onChange={(value) => updateHumanization({ antiRepetitionEnabled: value })}
 			/>
-			<div className="grid grid-cols-2 gap-2.5">
+			<div className="grid grid-cols-2">
 				<Field label={m.policy_humanization_anti_repetition_window()}>
 					<input
 						type="number"
@@ -1072,7 +1072,7 @@ export function PolicyGateFields({ draft, onChange }: PolicyFieldsProps) {
 					))}
 				</datalist>
 			</Field>
-			<div className="grid grid-cols-3 gap-2.5">
+			<div className="grid grid-cols-3">
 				<Field label={m.policy_gate_timeout()}>
 					<input
 						type="number"

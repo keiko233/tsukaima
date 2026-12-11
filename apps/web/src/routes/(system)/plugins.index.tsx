@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { PluginListPlaceholder } from "./_modules/plugin-layout";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(system)/plugins/")({
-	component: () => <PluginListPlaceholder />,
+	beforeLoad: () => {
+		throw redirect({ replace: true, to: "/settings/plugins" });
+	},
 });

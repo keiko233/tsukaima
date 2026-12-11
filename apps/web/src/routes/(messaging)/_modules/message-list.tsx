@@ -71,6 +71,7 @@ export function MessageList({
 	onLoadOlder,
 	markdown = false,
 	now,
+	onRequestMode,
 	sessionId,
 }: {
 	messages: ReadonlyArray<UIMessage>;
@@ -87,6 +88,8 @@ export function MessageList({
 	markdown?: boolean;
 	/** Wall clock used for the live run's elapsed label. */
 	now: number;
+	/** Lets the running turn ask the composer to steer or interrupt. */
+	onRequestMode?: ((mode: "steer" | "interrupt") => void) | undefined;
 	/** Session the messages belong to. */
 	sessionId: string;
 }) {
@@ -209,6 +212,7 @@ export function MessageList({
 											message={row.message}
 											now={now}
 											onJumpToMessage={jumpToMessage}
+											onRequestMode={onRequestMode}
 											phase={row.active ? phase : undefined}
 										/>
 									)}

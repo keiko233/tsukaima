@@ -82,7 +82,7 @@ mock.module("@/lib/toast", () => ({
 	}),
 }));
 
-const { ROLE_GROUPS, RoleCard } = await import("./model-role-cards.tsx");
+const { ROLE_GROUPS, RoleRows } = await import("./model-role-cards.tsx");
 
 const catalog: ModelCatalogEntry[] = [
 	{ capabilities: ["embedding"], id: "embed-1", providerId: "provider-a" },
@@ -103,7 +103,7 @@ function role(overrides: Partial<ModelRoleRouting> = {}): ModelRoleRouting {
 
 function render(value: ModelRoleRouting): string {
 	return renderToStaticMarkup(
-		<RoleCard
+		<RoleRows
 			catalog={catalog}
 			disabled={false}
 			label="Embedding model"

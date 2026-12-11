@@ -35,6 +35,10 @@ import {
 	splitValue,
 } from "./session-policy-tabs-view";
 
+/** Neutral tab pills: the selected tab only gets a background, never an underline or accent. */
+const TAB_CLASS =
+	"min-h-8 rounded-md border-b-0 px-2 text-[12px] hover:bg-line2 data-selected:border-transparent data-selected:bg-line2";
+
 export type InspectorTab =
 	| "context"
 	| "commands"
@@ -389,7 +393,7 @@ export function SessionInspectorSidebar({
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-				<h2 className="text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+				<h2 className="text-[14px] font-semibold text-ink">
 					{m.inspector_title()}
 				</h2>
 				{onClose ? (
@@ -417,34 +421,29 @@ export function SessionInspectorSidebar({
 				className="flex min-h-0 flex-1 flex-col"
 			>
 				<div className="shrink-0 py-1">
-					<EditorialTabsList aria-label={m.inspector_title()} className="flex-wrap">
-						<EditorialTabsTrigger value="context" className="min-h-8 px-2 text-[11px]">
+					<EditorialTabsList aria-label={m.inspector_title()} className="flex-wrap gap-0.5 border-b-0 px-2">
+						<EditorialTabsTrigger value="context" className={TAB_CLASS}>
 							{m.inspector_tab_context()}
 						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="commands" className="min-h-8 px-2 text-[11px]">
+						<EditorialTabsTrigger value="commands" className={TAB_CLASS}>
 							<span className="inline-flex items-center gap-1">
 								{m.inspector_tab_commands()}
-								{isRunning ? (
-									<span
-										aria-hidden="true"
-										className="size-1.5 animate-pulse rounded-full bg-warning"
-									/>
-								) : null}
+								
 							</span>
 						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="trigger" className="min-h-8 px-2 text-[11px]">
+						<EditorialTabsTrigger value="trigger" className={TAB_CLASS}>
 							{m.inspector_tab_trigger()}
 						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="model" className="min-h-8 px-2 text-[11px]">
+						<EditorialTabsTrigger value="model" className={TAB_CLASS}>
 							{m.inspector_tab_model()}
 						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="pacing" className="min-h-8 px-2 text-[11px]">
+						<EditorialTabsTrigger value="pacing" className={TAB_CLASS}>
 							{m.inspector_tab_pacing()}
 						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="persona" className="min-h-8 px-2 text-[11px]">
+						<EditorialTabsTrigger value="persona" className={TAB_CLASS}>
 							{m.inspector_tab_persona()}
 						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="schedules" className="min-h-8 px-2 text-[11px]">
+						<EditorialTabsTrigger value="schedules" className={TAB_CLASS}>
 							{m.tasks_inspector_tab()}
 						</EditorialTabsTrigger>
 					</EditorialTabsList>

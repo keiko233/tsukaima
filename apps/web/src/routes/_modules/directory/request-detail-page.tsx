@@ -24,16 +24,12 @@ type RequestStatus = "pending" | "approved" | "rejected" | "failed" | "uncertain
 
 function statusInkClass(status: RequestStatus): string {
 	switch (status) {
-		case "pending":
-			return "text-warning";
-		case "approved":
-			return "text-success";
-		case "rejected":
-			return "text-muted-foreground";
 		case "failed":
 			return "text-destructive";
 		case "uncertain":
 			return "text-warning";
+		default:
+			return "text-muted-foreground";
 	}
 }
 
@@ -103,15 +99,29 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 			leading={<Avatar className="size-10 text-sm" name={displayName} />}
 			subtitle={requestKindLabel(selected.kind)}
 			title={displayName}
+			footer={
+				selected.status === "pending" && connected ? (
+					<>
+						<Button size="sm" className="flex-1" onClick={() => setPendingAction("approve")}>
+							{m.request_approve()}
+						</Button>
+						<Button
+							size="sm"
+							variant="outline"
+							className="flex-1"
+							onClick={() => setPendingAction("reject")}
+						>
+							{m.request_reject()}
+						</Button>
+					</>
+				) : undefined
+			}
 			trailing={
-				<span
-					className={cn(
-						"shrink-0 font-mono text-[10px] tracking-[0.14em] uppercase",
-						statusInkClass(selected.status),
-					)}
-				>
-					{requestStatusLabel(selected.status)}
-				</span>
+				selected.status === "pending" || selected.status === "approved" ? undefined : (
+					<span className={cn("shrink-0 text-[12px]", statusInkClass(selected.status))}>
+						{requestStatusLabel(selected.status)}
+					</span>
+				)
 			}
 		>
 			<DetailSection title={m.request_detail()}>
@@ -133,50 +143,24 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 
 			{selected.comment ? (
 				<DetailSection title={m.request_comment()}>
-					<p className="border-s-2 border-border ps-3 text-[12px] leading-6 whitespace-pre-wrap text-ink">
+					<p className="py-1.5 text-[13px] leading-6 whitespace-pre-wrap text-ink">
 						{selected.comment}
 					</p>
 				</DetailSection>
 			) : null}
 
 			{selected.errorMessage ? (
-				<p className="border-s-2 border-destructive ps-3 text-[12px] leading-6 text-destructive">
+				<p className="text-[12px] leading-6 text-destructive">
 					{selected.errorMessage}
 				</p>
 			) : null}
 
 			{selected.status === "pending" ? (
-				<DetailSection title={m.request_confirm_title()}>
-					{connected ? (
-						<div className="flex gap-2">
-							<Button
-								size="sm"
-								className="flex-1"
-								onClick={() => {
-									setPendingAction("approve");
-								}}
-							>
-								{m.request_approve()}
-							</Button>
-							<Button
-								size="sm"
-								variant="outline"
-								className="flex-1"
-								onClick={() => {
-									setPendingAction("reject");
-								}}
-							>
-								{m.request_reject()}
-							</Button>
-						</div>
-					) : (
-						<p className="border-s-2 border-border ps-3 text-[11px] leading-5 text-muted-foreground">
-							{m.request_channel_offline()}
-						</p>
-					)}
-				</DetailSection>
+				connected ? null : (
+					<p className="text-[12px] leading-5 text-warning">{m.request_channel_offline()}</p>
+				)
 			) : (
-				<p className="text-[11px] text-muted-foreground">{m.request_already_handled()}</p>
+				<p className="text-[12px] text-muted-foreground">{m.request_already_handled()}</p>
 			)}
 
 			<Modal
@@ -187,7 +171,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 				title={m.request_confirm_title()}
 				description={m.request_confirm_description()}
 			>
-				<div className="mb-3 space-y-1 rounded-md bg-muted px-2.5 py-1.5 text-[11px]">
+				<div className="mb-3 space-y-1 rounded-md bg-muted px-2.5 py-1.5 text-[12px]">
 					<div className="flex justify-between gap-3">
 						<span className="text-muted-foreground">{m.request_requester()}</span>
 						<span>{displayName}</span>

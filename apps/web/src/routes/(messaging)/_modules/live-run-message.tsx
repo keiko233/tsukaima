@@ -1,8 +1,6 @@
 "use client";
 
 import type { ViewPart } from "@tanstack/ai-harness/view";
-import { ChevronDown } from "lucide-react";
-import { useState } from "react";
 import {
 	Message,
 	MessageAvatar,
@@ -12,6 +10,7 @@ import {
 	MessageHeader,
 } from "@tsukaima/ui/components/agents/message";
 import { cn } from "@tsukaima/ui/lib/utils";
+import type { RunCardDefault } from "@/lib/run-card-preference";
 import {
 	harnessTurnPhase,
 	stripDeliveredPreview,
@@ -20,8 +19,9 @@ import {
 import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 import { m } from "@/paraglide/messages";
 import { MessageText } from "./message-text";
-import { RunStatusLabel } from "./run-status";
-import { ThinkingBlock } from "./run-step-items";
+import { RunCard, type RunCardRow } from "./run-card";
+import { phaseLabel } from "./run-status";
+import { OutputBlock, ThinkingBlock } from "./run-step-items";
 import { SubagentCard } from "./subagent-card";
 import { ToolCallRow } from "./tool-call-row";
 
@@ -87,10 +87,86 @@ function subagentContent(part: Extract<ViewPart, { type: "agent" }>): SubagentAc
 }
 
 /**
- * Activity parts of one live turn rendered through the Coding Agent primitives: reasoning in a
- * collapsible block, tool calls as expandable rows, narration as labelled output, and child agent
- * turns as compact nested cards. Nothing here owns a scroll region.
+ * One card row per activity part of a live turn: reasoning, tool calls, narration, and child
+ * agent turns (indented rows with their own steps). Nothing here owns a scroll region.
  */
+export function liveTurnRows({
+	deliveredTexts = [],
+	markdown = false,
+	parts,
+	working,
+}: {
+	readonly deliveredTexts?: readonly string[] | undefined;
+	readonly markdown?: boolean | undefined;
+	readonly parts: readonly ViewPart[];
+	readonly working: boolean;
+}): RunCardRow[] {
+	const rows: RunCardRow[] = [];
+	parts.forEach((part, index) => {
+		const isLast = index === parts.length - 1;
+		switch (part.type) {
+			case "reasoning":
+				if (part.text.trim().length === 0) return;
+				rows.push({
+					key: `reasoning-${index}`,
+					node: <ThinkingBlock text={part.text} working={working && isLast} />,
+				});
+				return;
+			case "tool-call":
+				rows.push({
+					key: `tool-${part.id}-${index}`,
+					node: (
+						<ToolCallRow
+							argumentsText={formatToolArgs(part)}
+							isError={part.status === "failed"}
+							output={formatToolResult(part.result)}
+							state={toolCallState(part.status)}
+							toolName={part.name}
+						/>
+					),
+				});
+				return;
+			case "text": {
+				const visible = stripDeliveredPreview(part.text, deliveredTexts);
+				if (visible.trim().length === 0) return;
+				rows.push({
+					key: `text-${index}`,
+					node: <OutputBlock markdown={markdown} text={visible} working={working && isLast} />,
+				});
+				return;
+			}
+			case "agent":
+				rows.push({
+					key: `agent-${part.id}-${index}`,
+					node: (
+						<SubagentCard content={subagentContent(part)}>
+							{part.parts.length > 0 ? (
+								<LiveTurnPartsView
+									deliveredTexts={deliveredTexts}
+									markdown
+									parts={part.parts}
+									working={working && part.status === "running"}
+								/>
+							) : null}
+						</SubagentCard>
+					),
+				});
+				return;
+			case "media":
+				return;
+		}
+	});
+	return rows;
+}
+
+/** Steps of a live turn: every tool call and child agent, in order. */
+export function liveTurnSteps(parts: readonly ViewPart[]): readonly string[] {
+	return parts.flatMap((part) =>
+		part.type === "tool-call" || part.type === "agent" ? [part.name] : [],
+	);
+}
+
+/** Flat list of a live turn's rows, for nested agents and settled segments. */
 export function LiveTurnPartsView({
 	className,
 	deliveredTexts = [],
@@ -104,81 +180,15 @@ export function LiveTurnPartsView({
 	readonly parts: readonly ViewPart[];
 	readonly working: boolean;
 }) {
-	if (parts.length === 0) return null;
+	const rows = liveTurnRows({ deliveredTexts, markdown, parts, working });
+	if (rows.length === 0) return null;
 	return (
-		<ul className={cn("flex w-full max-w-[46rem] flex-col items-start gap-1.5", className)}>
-			{parts.map((part, index) => {
-				const isLast = index === parts.length - 1;
-				switch (part.type) {
-					case "reasoning": {
-						if (part.text.trim().length === 0) return null;
-						return (
-							<li key={`reasoning-${index}`} className="w-full min-w-0">
-								<ThinkingBlock text={part.text} working={working && isLast} />
-							</li>
-						);
-					}
-					case "tool-call": {
-						const preparing = part.status === "running" && part.args === undefined;
-						return (
-							<li key={`tool-${part.id}-${index}`} className="w-full min-w-0">
-								<ToolCallRow
-									argumentsText={formatToolArgs(part)}
-									badge={
-										part.status === "running" ? (
-											<span className="shrink-0 text-primary">
-												{preparing ? m.live_run_tool_preparing() : m.live_run_working()}
-											</span>
-										) : null
-									}
-									isError={part.status === "failed"}
-									output={formatToolResult(part.result)}
-									state={toolCallState(part.status)}
-									toolName={part.name}
-								/>
-							</li>
-						);
-					}
-					case "text": {
-						const visible = stripDeliveredPreview(part.text, deliveredTexts);
-						if (visible.trim().length === 0) return null;
-						return (
-							<li
-								key={`text-${index}`}
-								className="flex w-full min-w-0 flex-col items-start gap-0.5"
-							>
-								<span className="text-[11px] leading-5 text-muted-foreground">
-									{m.run_step_text()}
-								</span>
-								<MessageText
-									className="max-w-full text-left text-[11px] leading-5 text-muted-foreground/80"
-									markdown={markdown}
-									streaming={working && isLast}
-									text={visible}
-								/>
-							</li>
-						);
-					}
-					case "agent": {
-						return (
-							<li key={`agent-${part.id}-${index}`} className="w-full min-w-0">
-								<SubagentCard content={subagentContent(part)}>
-									{part.parts.length > 0 ? (
-										<LiveTurnPartsView
-											deliveredTexts={deliveredTexts}
-											markdown
-											parts={part.parts}
-											working={working && part.status === "running"}
-										/>
-									) : null}
-								</SubagentCard>
-							</li>
-						);
-					}
-					case "media":
-						return null;
-				}
-			})}
+		<ul className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}>
+			{rows.map((row) => (
+				<li key={row.key} className="min-w-0">
+					{row.node}
+				</li>
+			))}
 		</ul>
 	);
 }
@@ -190,6 +200,8 @@ export interface LiveRunMessageProps {
 	now: number;
 	/** Text already delivered as its own bubble during this run, hidden from the preview. */
 	deliveredTexts?: readonly string[];
+	/** Overrides the stored run-card default. */
+	mode?: RunCardDefault | undefined;
 }
 
 /**
@@ -202,62 +214,37 @@ export function LiveRunMessage({
 	now,
 	markdown = false,
 	deliveredTexts = [],
+	mode,
 }: LiveRunMessageProps) {
-	const [collapsed, setCollapsed] = useState(false);
 	const working =
 		(turn.status === "running" || turn.status === "requires_action") && turn.error === undefined;
 	const { activityParts, trailingText } = splitLiveTurnParts(turn.parts, deliveredTexts);
-	const hasActivity = activityParts.length > 0;
-	const expanded = working || !collapsed;
+	const rows = liveTurnRows({ deliveredTexts, markdown, parts: activityParts, working });
+	const steps = liveTurnSteps(activityParts);
 	const elapsed = elapsedSeconds(turn.startedAtMs, now);
+	const phase = working ? harnessTurnPhase(turn) : undefined;
 
 	return (
 		<Message from="assistant" align="start" className="gap-2">
-			<MessageAvatar className="size-6 border border-primary/20 bg-primary/10 text-[10px] text-primary">
-				E
-			</MessageAvatar>
+			<MessageAvatar className="size-6 text-[10px]">E</MessageAvatar>
 			<MessageContent>
 				<MessageHeader>
 					<span className="font-medium text-foreground">{m.message_sender_tsukaima()}</span>
-					<span aria-hidden="true">·</span>
-					<RunStatusLabel
-						failure={turn.error}
-						phase={working ? harnessTurnPhase(turn) : undefined}
-						status={turn.error !== undefined ? "failed" : working ? "running" : "completed"}
-						working={working}
-						elapsedSeconds={elapsed}
-					/>
-					{hasActivity ? (
-						<>
-							<span aria-hidden="true">·</span>
-							<button
-								type="button"
-								onClick={() => setCollapsed((value) => !value)}
-								aria-expanded={expanded}
-								disabled={working}
-								className="inline-flex items-center gap-1 rounded outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-							>
-								<span>{expanded ? m.run_steps_summary() : m.run_steps_show()}</span>
-								<ChevronDown
-									aria-hidden="true"
-									className={cn("size-3 transition-transform", expanded && "rotate-180")}
-								/>
-							</button>
-						</>
-					) : null}
 				</MessageHeader>
-				{expanded && hasActivity ? (
-					<LiveTurnPartsView
-						deliveredTexts={deliveredTexts}
-						markdown={markdown}
-						parts={activityParts}
+				{rows.length > 0 || working ? (
+					<RunCard
+						currentTool={steps.at(-1)}
+						elapsedSeconds={working ? elapsed : undefined}
+						headline={phaseLabel(phase, working)}
+						mode={mode}
+						rows={rows}
+						stepCount={steps.length}
+						tone={turn.error === undefined ? undefined : "failed"}
 						working={working}
 					/>
 				) : null}
 				{turn.error === undefined ? null : (
-					<p className="max-w-full text-left text-[11px] leading-5 text-destructive">
-						{turn.error}
-					</p>
+					<p className="max-w-full text-left text-[12px] leading-5 text-terra">{turn.error}</p>
 				)}
 				{trailingText.length > 0 ? (
 					<MessageBubble variant="ghost" className="max-w-full">

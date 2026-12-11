@@ -130,9 +130,6 @@ export function SessionCommandsView({
 					<Minimize2 className="size-3.5 text-muted-foreground" />
 					<span>{m.command_compact_title()}</span>
 				</div>
-				<p className="text-[11px] leading-4 text-muted-foreground">
-					{m.command_compact_description()}
-				</p>
 				<textarea
 					rows={2}
 					className={textareaClass}
@@ -160,9 +157,6 @@ export function SessionCommandsView({
 					<Brain className="size-3.5 text-muted-foreground" />
 					<span>{m.command_memory_compact_title()}</span>
 				</div>
-				<p className="text-[11px] leading-4 text-muted-foreground">
-					{m.command_memory_compact_description()}
-				</p>
 				<Button
 					type="button"
 					variant="outline"
@@ -185,9 +179,6 @@ export function SessionCommandsView({
 					<Square className="size-3.5 text-muted-foreground" />
 					<span>{m.command_abort_title()}</span>
 				</div>
-				<p className="text-[11px] leading-4 text-muted-foreground">
-					{m.command_abort_description()}
-				</p>
 				<Button
 					type="button"
 					variant={isRunning ? "danger" : "outline"}
@@ -206,9 +197,6 @@ export function SessionCommandsView({
 					<RotateCcw className="size-3.5 text-muted-foreground" />
 					<span>{m.command_reset_title()}</span>
 				</div>
-				<p className="text-[11px] leading-4 text-muted-foreground">
-					{m.command_reset_description()}
-				</p>
 				<textarea
 					rows={2}
 					className={textareaClass}

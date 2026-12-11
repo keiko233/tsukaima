@@ -43,33 +43,24 @@ export function RuntimeMaintenanceCard() {
 	const status = restart.data;
 	const active = status?.status === "scheduled" || status?.status === "executing";
 	return (
-		<EditorialGroup
-			title={m.runtime_maintenance_title()}
-			description={m.runtime_maintenance_description()}
-		>
+		<EditorialGroup framed title={m.runtime_maintenance_title()}>
 			{active ? (
-				<div className="border-b border-border/70 py-3 last:border-b-0">
-					<div className="border-s-2 border-warning ps-3">
-						<div className="text-sm font-medium text-ink">
-							{status.mode === "update" ? m.runtime_update_pending() : m.runtime_restart_pending()}
-						</div>
-						<div className="mt-1 text-xs text-muted-foreground tabular-nums">
-							{m.runtime_scheduled_for({ time: new Date(status.executeAt).toLocaleString() })}
-						</div>
-						<div className="mt-1 text-xs text-muted-foreground">{status.reason}</div>
+				<div className="space-y-0.5 border-b border-border px-4 py-3 text-xs text-amber">
+					<div className="text-[13px]">
+						{status.mode === "update" ? m.runtime_update_pending() : m.runtime_restart_pending()}
 					</div>
+					<div className="font-mono tabular-nums">
+						{m.runtime_scheduled_for({ time: new Date(status.executeAt).toLocaleString() })}
+					</div>
+					<div>{status.reason}</div>
 				</div>
-			) : (
-				<p className="border-b border-border/70 py-3 text-xs text-muted-foreground">
-					{m.runtime_no_restart()}
-				</p>
-			)}
-			<div className="flex flex-wrap gap-2 pt-3">
+			) : null}
+			<div className="flex flex-wrap gap-2 px-4 py-3">
 				<Button
 					disabled={schedule.isPending || active}
 					leadingIcon={<Power />}
 					size="sm"
-					variant="secondary"
+					variant="outline"
 					onClick={() =>
 						schedule.mutate({
 							delaySeconds: 60,
@@ -96,10 +87,11 @@ export function RuntimeMaintenanceCard() {
 				</Button>
 				{active ? (
 					<Button
+						className="text-terra"
 						disabled={cancel.isPending}
 						leadingIcon={cancel.isPending ? <RefreshCw className="animate-spin" /> : <Square />}
 						size="sm"
-						variant="danger"
+						variant="outline"
 						onClick={() => cancel.mutate()}
 					>
 						{m.runtime_cancel_restart()}

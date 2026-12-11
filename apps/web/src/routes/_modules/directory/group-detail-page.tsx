@@ -3,7 +3,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, MessageCircle, ShieldAlert, UsersRound } from "lucide-react";
-import { KpiStrip } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { Avatar, InlineError } from "../shell/primitives";
@@ -47,18 +46,22 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 			subtitle={group.platformConversationId ?? group.id}
 			title={group.title}
 		>
-			<KpiStrip
-				items={[
-					{ label: m.group_members(), value: group.memberCount },
-					{ label: m.group_sessions(), value: group.sessionCount },
-				]}
-			/>
+			<div className="flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
+				<div>
+					<div className="text-[12px] text-muted-foreground">{m.group_members()}</div>
+					<div className="font-mono tabular-nums">{group.memberCount}</div>
+				</div>
+				<div>
+					<div className="text-[12px] text-muted-foreground">{m.group_sessions()}</div>
+					<div className="font-mono tabular-nums">{group.sessionCount}</div>
+				</div>
+			</div>
 
 			<DetailSection title={m.group_sessions()}>
 				{group.sessions.length === 0 ? (
 					<p className="text-xs text-muted-foreground">{m.error_generic()}</p>
 				) : (
-					<ul className="divide-y divide-border/60">
+					<ul className="divide-y divide-border">
 						{group.sessions.map((session) => (
 							<li key={session.id}>
 								<Link
@@ -87,7 +90,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 				{group.members.length === 0 ? (
 					<p className="text-xs text-muted-foreground">{m.group_no_members()}</p>
 				) : (
-					<ul className="divide-y divide-border/60">
+					<ul className="divide-y divide-border">
 						{group.members.map((member) => (
 							<li key={member.userId} className="flex items-center gap-2 py-2">
 								<Avatar className="size-6 text-[10px] [&_svg]:size-3" name={member.displayName} />
@@ -103,7 +106,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 				)}
 			</DetailSection>
 
-			<div className="flex items-start gap-2 border-s-2 border-border ps-3 text-[11px] leading-5 text-muted-foreground">
+			<div className="flex items-start gap-2 text-[12px] leading-5 text-muted-foreground">
 				<ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
 				<span>{m.group_management_unavailable()}</span>
 			</div>

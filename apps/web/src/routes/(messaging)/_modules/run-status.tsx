@@ -52,16 +52,14 @@ export function statusTone(input: {
 export function statusToneClass(tone: RunStatusTone): string {
 	switch (tone) {
 		case "working":
-			return "text-primary";
-		case "retry":
-			return "text-warning";
-		case "steered":
-		case "interrupted":
-			return "text-amber-600 dark:text-amber-400";
-		case "failed":
-			return "text-destructive";
 		case "completed":
 			return "text-muted-foreground";
+		case "retry":
+		case "steered":
+		case "interrupted":
+			return "text-amber";
+		case "failed":
+			return "text-terra";
 	}
 }
 
@@ -96,13 +94,15 @@ export function RunStatusLabel({
 	className?: string;
 }) {
 	const tone = statusTone({ failure, phase, status, working });
+	// A settled, healthy run needs no label; only live work, warnings and failures are shown.
+	if (tone === "completed") return null;
 	return (
 		<span className={cn("inline-flex min-w-0 items-center gap-1", className)}>
 			<span className={cn("truncate", statusToneClass(tone))}>
 				{statusToneLabel({ failure, phase, status, working })}
 			</span>
 			{working && elapsedSeconds !== undefined ? (
-				<span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/60">
+				<span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">
 					{elapsedSeconds}s
 				</span>
 			) : null}

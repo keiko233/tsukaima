@@ -73,7 +73,7 @@ describe("editorial server rendering", () => {
 				<EditorialTabsContent value="advanced">Advanced preferences</EditorialTabsContent>
 			</EditorialTabs>,
 		);
-		expect(html).toContain('<h1 class="font-serif text-2xl text-ink">Preferences</h1>');
+		expect(html).toContain('<h1 class="font-semibold text-2xl text-ink">Preferences</h1>');
 		expect(html).toContain('role="tablist"');
 		expect(html).toContain('aria-selected="true"');
 		expect(html).toContain('role="switch"');
@@ -141,7 +141,7 @@ describe("editorial server rendering", () => {
 		expect(html).toContain("Closed summary");
 		expect(html).not.toContain("Closed details");
 		expect(html).toContain("Open details");
-		expect(html).toContain("border-s-2 border-accent-ink");
+		expect(html).toContain("ms-1 py-3 ps-4");
 		expect(html).not.toMatch(/\b(?:bg-\S+|rounded-\S+)\b/);
 	});
 
@@ -195,7 +195,7 @@ test("plugin sections and KPI strips use hairlines and retain embedded titles in
 	expect(html).toContain("Requests");
 	expect(html).toContain("Retries");
 	expect(html).toContain("divide-border");
-	expect(html).toContain("font-serif text-xl tabular-nums");
+	expect(html).toContain("font-semibold text-xl tabular-nums");
 	expect(html).not.toMatch(/rounded-xl|bg-card/);
 	expect(
 		renderToStaticMarkup(
@@ -203,5 +203,5 @@ test("plugin sections and KPI strips use hairlines and retain embedded titles in
 				{null}
 			</PluginPage>,
 		),
-	).toContain('<h2 class="font-serif text-2xl text-ink">Standalone</h2>');
+	).toContain('<h2 class="font-semibold text-2xl text-ink">Standalone</h2>');
 });

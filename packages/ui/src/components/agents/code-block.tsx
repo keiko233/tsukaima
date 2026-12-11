@@ -125,7 +125,7 @@ export function CodeBlock({
 				{filename ? (
 					<span className="min-w-0 truncate font-mono text-xs text-foreground/80">{filename}</span>
 				) : null}
-				<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground/55">
+				<span className="text-[13px] font-medium text-muted-foreground/55">
 					{language}
 				</span>
 				<span

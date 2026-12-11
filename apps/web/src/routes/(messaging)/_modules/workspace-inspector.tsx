@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Database, MessageSquare, ListTodo, X } from "lucide-react";
+import { Database, Loader2, MessageSquare, ListTodo, X } from "lucide-react";
 import { useState } from "react";
 import type { SessionDetail, WorkspaceDetail, WorkspaceTodo } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/motion/button";
@@ -76,7 +76,7 @@ function TagsEditor({ sessionId, tags }: { sessionId: string; tags: string[] }) 
 				value={value}
 				onChange={(event) => setValue(event.target.value)}
 				aria-label={m.workspace_tags()}
-				className="min-w-0 flex-1 rounded-md border border-border/60 bg-background px-2 py-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			/>
 			<Button type="submit" size="xs" variant="ghost" disabled={update.isPending}>
 				{m.save()}
@@ -113,8 +113,8 @@ export function WorkspaceInspectorTabs({
 	}));
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex h-9 items-center justify-between gap-2 border-b border-border/60 px-3">
-				<h2 className="text-[10.5px] font-medium tracking-wider text-muted-foreground uppercase">
+			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
+				<h2 className="text-[13px] font-semibold text-ink">
 					{m.inspector_title()}
 				</h2>
 				{onClose ? (
@@ -148,7 +148,7 @@ export function WorkspaceInspectorTabs({
 				}}
 				className="flex min-h-0 flex-1 flex-col"
 			>
-				<div className="shrink-0 border-b border-border/70 px-1.5">
+				<div className="shrink-0 border-b border-border px-1.5">
 					<TabsList className="w-full justify-between gap-0">
 						<TabsTrigger
 							value="context"
@@ -169,10 +169,7 @@ export function WorkspaceInspectorTabs({
 							<span className="inline-flex items-center gap-1">
 								{m.workspace_inspector_todos()}
 								{isRunning ? (
-									<span
-										aria-hidden="true"
-										className="size-1.5 animate-pulse rounded-full bg-amber-500"
-									/>
+									<Loader2 aria-hidden="true" className="size-3 animate-spin" />
 								) : null}
 							</span>
 						</TabsTrigger>
@@ -207,37 +204,34 @@ export function WorkspaceInspectorTabs({
 					</TabsList>
 				</div>
 				<TabsContent value="context" className="mt-0 flex min-h-0 flex-1 flex-col">
-					<div className="border-b border-border/60 px-3 py-2">
+					<div className="border-b border-border px-3 py-2">
 						<div className="flex items-center justify-between gap-2">
-							<span className="truncate text-[11px] font-medium text-foreground">
+							<span className="truncate text-[13px] font-medium text-ink">
 								{workspace?.workspace.title ?? session.title}
 							</span>
 							{workspaceKind === "sandbox" ? (
-								<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+								<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 text-[11px] text-muted-foreground">
 									{m.workspace_sandbox_badge()}
 								</span>
 							) : workspaceKind === "maintenance" ? (
-								<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+								<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 text-[11px] text-muted-foreground">
 									{m.workspace_maintenance_badge()}
 								</span>
 							) : null}
 							<span
 								className={cn(
-									"shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
+									"shrink-0 text-[11px]",
 									workspaceStatusClass(workspace?.workspace.taskStatus ?? null),
 								)}
 							>
 								{workspaceStatusLabel(workspace?.workspace.taskStatus ?? null)}
 							</span>
 						</div>
-						<div className="mt-1 line-clamp-2 text-[10.5px] text-muted-foreground">
+						<div className="mt-1 line-clamp-2 text-[12px] text-muted-foreground">
 							{workspace?.workspace.goal ?? m.workspace_goal_missing()}
 						</div>
 						<div className="mt-1.5">
 							<TagsEditor sessionId={session.id} tags={workspace?.workspace.tags ?? []} />
-						</div>
-						<div className="mt-1.5 text-[10px] text-muted-foreground">
-							{m.workspace_rename_hint()}
 						</div>
 					</div>
 					<ContextPanel embedded enabled={selected === "context"} sessionId={session.id} />
@@ -265,18 +259,18 @@ export function WorkspaceInspectorTabs({
 							{(workspace?.references ?? []).map((reference) => (
 								<div
 									key={reference.id}
-									className="rounded-md border border-border/50 bg-background/60 px-2 py-1.5"
+									className="rounded-md border border-border bg-card px-2 py-1.5"
 								>
 									<div className="flex items-center gap-1.5">
 										<MessageSquare className="size-3 text-muted-foreground" />
 										<span className="min-w-0 flex-1 truncate text-[11px] text-foreground">
 											{reference.title}
 										</span>
-										<span className="shrink-0 text-[9.5px] text-muted-foreground">
+										<span className="shrink-0 text-[11px] text-muted-foreground">
 											{reference.kind}
 										</span>
 									</div>
-									<div className="mt-1 font-mono text-[9.5px] text-muted-foreground/70">
+									<div className="mt-1 font-mono text-[11px] text-muted-foreground/70">
 										{reference.sessionId}
 									</div>
 								</div>
@@ -289,14 +283,14 @@ export function WorkspaceInspectorTabs({
 						<Database className="size-3.5 text-muted-foreground" />
 						{m.workspace_sql_readonly()}
 					</div>
-					<p className="mt-1.5 text-[10.5px] leading-4 text-muted-foreground">
+					<p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
 						{m.workspace_sql_empty()}
 					</p>
-					<div className="mt-3 flex items-center gap-1.5 text-[10.5px] font-medium text-foreground">
+					<div className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-foreground">
 						<ListTodo className="size-3.5 text-muted-foreground" />
 						{m.workspace_sql_tables()}
 					</div>
-					<div className="mt-1.5 space-y-1 font-mono text-[10px] text-muted-foreground">
+					<div className="mt-1.5 space-y-1 font-mono text-[11px] text-muted-foreground">
 						{[
 							"coding_tasks",
 							"coding_proposals",

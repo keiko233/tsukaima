@@ -2,14 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Inbox, Search } from "lucide-react";
+import { Inbox } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { InlineError, SidebarEmpty } from "./primitives";
+import { IconTile, InlineError, SidebarEmpty, SidebarSearch, rowClass } from "./primitives";
 import {
 	requestIcon,
 	requestKindLabel,
@@ -43,54 +41,39 @@ export function RequestsSidebar({
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div className="shrink-0 border-b border-border px-3 pt-2.5 pb-2">
-				<div className="flex items-baseline justify-between gap-2">
-					<div className="flex items-center gap-1.5">
-						<h1 className="text-[13px] font-semibold tracking-tight">{m.tab_requests()}</h1>
-						{pendingCount > 0 ? (
-							<span className="grid min-w-3.5 place-items-center rounded-full bg-primary px-1 text-[9px] leading-3.5 text-primary-foreground">
-								{pendingCount > 99 ? "99+" : pendingCount}
-							</span>
-						) : null}
-					</div>
-					<span className="text-[10px] tabular-nums text-muted-foreground">{filtered.length}</span>
+			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
+				<div className="flex items-center justify-between gap-2">
+					<h1 className="text-sm font-semibold">{m.tab_requests()}</h1>
+					{pendingCount > 0 ? (
+						<span className="grid min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-[10px] leading-4 text-paper">
+							{pendingCount > 99 ? "99+" : pendingCount}
+						</span>
+					) : null}
 				</div>
-				<Input
-					aria-label={m.search_requests()}
-					placeholder={m.search_requests()}
-					value={search}
-					onChange={setSearch}
-					leftIcon={<Search />}
-					classNames={{
-						field: "mt-2 h-8 rounded-md bg-background/70",
-						input: "text-xs",
-						leftIcon: "[&_svg]:size-3.5",
-						root: "gap-0",
-					}}
-				/>
-				<div className="mt-1.5 flex gap-0.5">
-					<Button
-						size="sm"
-						variant={view === "pending" ? "secondary" : "ghost"}
-						onClick={() => setView("pending")}
-						className="h-6 rounded-md px-2 text-[11px]"
-					>
-						{m.pending_requests()}
-					</Button>
-					<Button
-						size="sm"
-						variant={view === "processed" ? "secondary" : "ghost"}
-						onClick={() => setView("processed")}
-						className="h-6 rounded-md px-2 text-[11px]"
-					>
-						{m.processed_requests()}
-					</Button>
+				<SidebarSearch label={m.search_requests()} value={search} onChange={setSearch} />
+				<div className="flex gap-1">
+					{(["pending", "processed"] as const).map((value) => (
+						<button
+							key={value}
+							type="button"
+							aria-pressed={view === value}
+							onClick={() => setView(value)}
+							className={cn(
+								"h-7 rounded-lg px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+								view === value
+									? "bg-line2 text-ink"
+									: "text-muted-foreground hover:bg-line2/60 hover:text-ink",
+							)}
+						>
+							{value === "pending" ? m.pending_requests() : m.processed_requests()}
+						</button>
+					))}
 				</div>
 			</div>
 			<div
 				role="list"
 				aria-label={m.tab_requests()}
-				className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5 pb-3"
+				className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
 			>
 				{requests.isPending ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.loading()}</div>
@@ -102,7 +85,6 @@ export function RequestsSidebar({
 					/>
 				) : filtered.length === 0 ? (
 					<SidebarEmpty
-						description={m.requests_empty()}
 						icon={Inbox}
 						title={m.requests_empty_title()}
 					/>
@@ -117,40 +99,25 @@ export function RequestsSidebar({
 								params={{ requestId: request.id }}
 								aria-current={selected ? "page" : undefined}
 								onClick={onNavigate}
-								className={cn(
-									"flex min-h-11 w-full items-start gap-2 rounded-md px-1.5 py-1.5 text-left outline-none transition-colors",
-									"hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-									selected && "bg-muted text-foreground",
-								)}
+								className={rowClass(selected)}
 							>
-								<span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
-									<Icon className="size-3.5" />
-								</span>
+								<IconTile icon={Icon} />
 								<span className="min-w-0 flex-1">
-									<span className="flex items-center gap-2">
-										<span className="truncate text-[12.5px] font-medium">
+									<span className="flex items-baseline justify-between gap-2">
+										<span className="truncate text-[13px] font-medium">
 											{request.requesterDisplayName ?? request.requesterExternalId}
 										</span>
-										<span
-											className={cn(
-												"ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[9px]",
-												requestStatusClass(request.status),
-											)}
-										>
-											{requestStatusLabel(request.status)}
-										</span>
+										{request.status === "failed" || request.status === "uncertain" ? (
+											<span className={cn("shrink-0 text-xs", requestStatusClass(request.status))}>
+												{requestStatusLabel(request.status)}
+											</span>
+										) : null}
 									</span>
-									<span className="block truncate text-[10.5px] text-muted-foreground">
-										{requestKindLabel(request.kind)}
-										{request.groupExternalId ? ` · ${request.groupExternalId}` : ""}
+									<span className="block truncate text-xs text-muted-foreground">
+										{request.comment ??
+											`${requestKindLabel(request.kind)}${request.groupExternalId ? ` · ${request.groupExternalId}` : ""}`}
 									</span>
-									{request.comment ? (
-										<span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-											{request.comment}
-										</span>
-									) : null}
 								</span>
-								<ChevronRight className="mt-1 size-3.5 shrink-0 text-muted-foreground" />
 							</Link>
 						);
 					})

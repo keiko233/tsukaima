@@ -1,4 +1,5 @@
-import { Bot, FolderOpen, MessageCircle, Users, type LucideIcon } from "lucide-react";
+import { Bot, FolderOpen, MessageCircle, Search, Users, type LucideIcon } from "lucide-react";
+import { Input } from "@tsukaima/ui/components/motion/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 
 export function Avatar({
@@ -23,10 +24,7 @@ export function Avatar({
 		<span
 			aria-hidden="true"
 			className={cn(
-				"grid size-8 shrink-0 place-items-center rounded-full border border-border bg-card text-xs font-semibold text-muted-foreground",
-				kind === "assistant" && "border-primary/20 bg-primary/10 text-primary",
-				kind === "group" && "border-violet/20 bg-violet/10 text-violet",
-				kind === "webui" && "border-border bg-muted text-foreground",
+				"grid size-8 shrink-0 place-items-center rounded-lg bg-line2 text-[13px] font-medium text-ink-soft",
 				className,
 			)}
 		>
@@ -39,7 +37,7 @@ export function IconTile({ className, icon: Icon }: { className?: string; icon: 
 	return (
 		<span
 			className={cn(
-				"grid size-8 shrink-0 place-items-center rounded-xl border border-border bg-card text-muted-foreground",
+				"grid size-8 shrink-0 place-items-center rounded-lg bg-line2 text-ink-soft",
 				className,
 			)}
 		>
@@ -55,17 +53,19 @@ export function SidebarEmpty({
 	title,
 }: {
 	action?: React.ReactNode;
-	description: string;
+	description?: string;
 	icon?: LucideIcon;
 	title: string;
 }) {
 	return (
-		<div className="mx-1.5 my-3 rounded-lg border border-dashed border-border px-3 py-5 text-center">
-			<div className="mx-auto grid size-8 place-items-center rounded-full bg-muted text-muted-foreground">
+		<div className="mx-1.5 my-3 rounded-xl border border-dashed border-border px-3 py-5 text-center">
+			<div className="mx-auto grid size-8 place-items-center rounded-lg bg-line2 text-ink-soft">
 				<Icon className="size-3.5" />
 			</div>
-			<p className="mt-2.5 text-[12.5px] font-medium text-foreground">{title}</p>
-			<p className="mt-1 text-[11px] leading-4 text-muted-foreground">{description}</p>
+			<p className="mt-2.5 text-[13px] font-medium text-ink">{title}</p>
+			{description === undefined ? null : (
+				<p className="mt-1 text-xs leading-4 text-muted-foreground">{description}</p>
+			)}
 			{action ? <div className="mt-3 flex justify-center">{action}</div> : null}
 		</div>
 	);
@@ -96,5 +96,64 @@ export function InlineError({
 				</button>
 			) : null}
 		</div>
+	);
+}
+
+export function SidebarSearch({
+	label,
+	onChange,
+	value,
+}: {
+	label: string;
+	onChange: (value: string) => void;
+	value: string;
+}) {
+	return (
+		<Input
+			aria-label={label}
+			placeholder={label}
+			value={value}
+			onChange={onChange}
+			leftIcon={<Search />}
+			classNames={{
+				field: "h-8 rounded-lg bg-card",
+				input: "text-[13px]",
+				leftIcon: "[&_svg]:size-3.5",
+				root: "gap-0",
+			}}
+		/>
+	);
+}
+
+export function rowClass(selected: boolean): string {
+	return cn(
+		"flex min-h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors",
+		"focus-visible:ring-2 focus-visible:ring-ring",
+		selected ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
+	);
+}
+
+/** Name + right-aligned mono time over a one-line muted preview. */
+export function RowText({
+	preview,
+	time,
+	title,
+}: {
+	preview?: string | undefined;
+	time?: string | undefined;
+	title: string;
+}) {
+	return (
+		<span className="min-w-0 flex-1">
+			<span className="flex items-baseline justify-between gap-2">
+				<span className="truncate text-[13px] font-medium">{title}</span>
+				{time === undefined ? null : (
+					<span className="shrink-0 font-mono text-xs text-muted-foreground">{time}</span>
+				)}
+			</span>
+			{preview === undefined || preview.length === 0 ? null : (
+				<span className="block truncate text-xs text-muted-foreground">{preview}</span>
+			)}
+		</span>
 	);
 }

@@ -15,13 +15,13 @@ export function WorkspaceEmptyState() {
 	return (
 		<div className="grid h-full place-items-center px-6">
 			<div className="flex max-w-sm flex-col items-center text-center">
-				<span className="grid size-10 place-items-center rounded-xl bg-violet/10 text-violet">
+				<span className="grid size-10 place-items-center rounded-xl border border-border text-muted-foreground">
 					<Code2 className="size-5" />
 				</span>
-				<h1 className="mt-3 text-[14px] font-semibold tracking-tight">
+				<h1 className="mt-3 text-[14px] font-semibold text-ink">
 					{m.workspace_welcome_title()}
 				</h1>
-				<p className="mt-1 text-[11.5px] leading-5 text-muted-foreground">
+				<p className="mt-1 text-[12px] leading-5 text-muted-foreground">
 					{m.workspace_welcome_description()}
 				</p>
 				{mobile ? (
