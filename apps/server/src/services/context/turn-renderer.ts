@@ -239,6 +239,7 @@ export async function renderTurnContextSections(
 	let participation: string | undefined;
 	let mediaGeneration: string | undefined;
 	let workspaceModels: string | undefined;
+	let deviceControl: string | undefined;
 	if (chat && session !== undefined) {
 		try {
 			const [policy, switches] = await Promise.all([
@@ -256,6 +257,9 @@ export async function renderTurnContextSections(
 			}
 			if (behavior.includeRuntimeContext && deps.mediaGenerationHints !== undefined) {
 				mediaGeneration = await deps.mediaGenerationHints().catch(() => undefined);
+			}
+			if (behavior.includeRuntimeContext && deps.deviceControlHints !== undefined) {
+				deviceControl = await deps.deviceControlHints().catch(() => undefined);
 			}
 			if (
 				behavior.includeRuntimeContext &&
@@ -325,6 +329,7 @@ export async function renderTurnContextSections(
 	push("admin-capabilities", adminCapabilities);
 	push("media-generation", mediaGeneration);
 	push("media-understanding", mediaUnderstanding);
+	push("device-control", deviceControl);
 	push("workspace-models", workspaceModels);
 	if (chat && behavior.includeRuntimeContext) push("live-replies", LIVE_REPLY_GUIDE);
 	push("participation", participation);

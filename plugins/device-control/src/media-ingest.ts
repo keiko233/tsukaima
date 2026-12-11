@@ -1,0 +1,147 @@
+import {
+	normalizedBoundsCenter,
+	type DeviceActionStep,
+	type DeviceObservationResult,
+	type DeviceUiNode,
+} from "@tsukaima/contracts";
+import type { PluginContext, PluginMediaRecord, ToolResult } from "@tsukaima/sdk";
+
+export function formatCompactUiTree(nodes: readonly DeviceUiNode[]): string {
+	if (nodes.length === 0) return "(no accessibility/UI nodes extracted)";
+	return nodes
+		.map((node) => {
+			const center = normalizedBoundsCenter(node.bounds);
+			const label =
+				node.label !== undefined && node.label.trim().length > 0
+					? ` "${node.label.replaceAll('"', '\\"')}"`
+					: "";
+			const value =
+				node.value !== undefined && node.value.trim().length > 0
+					? ` val="${node.value.replaceAll('"', '\\"')}"`
+					: "";
+			const flags = [
+				node.interactive ? "interactive" : undefined,
+				node.focused === true ? "focused" : undefined,
+				node.enabled === false ? "disabled" : undefined,
+			]
+				.filter((flag): flag is string => flag !== undefined)
+				.join(",");
+			return `[${node.ref} ${node.role}${label}${value} (${center.x},${center.y}) bounds=${node.bounds.x},${node.bounds.y},${node.bounds.width}x${node.bounds.height}${flags.length > 0 ? ` ${flags}` : ""}]`;
+		})
+		.join("\n");
+}
+
+export function resolveActionStepsWithSnapshot(
+	steps: readonly DeviceActionStep[],
+	cachedNodes: readonly DeviceUiNode[] | undefined,
+): { readonly error?: string; readonly steps: DeviceActionStep[] } {
+	if (cachedNodes === undefined || cachedNodes.length === 0) {
+		const missing = steps.find(
+			(step) =>
+				(step.kind === "pointer" || step.kind === "touch") &&
+				step.targetRef !== undefined &&
+				(step.x === undefined || step.y === undefined),
+		);
+		if (missing !== undefined && (missing.kind === "pointer" || missing.kind === "touch")) {
+			return {
+				error: `target_ref_unavailable:${missing.targetRef}`,
+				steps: [...steps],
+			};
+		}
+		return { steps: [...steps] };
+	}
+	const byRef = new Map(cachedNodes.map((node) => [node.ref, node]));
+	const resolved: DeviceActionStep[] = [];
+	for (const step of steps) {
+		if (
+			(step.kind === "pointer" || step.kind === "touch") &&
+			step.targetRef !== undefined &&
+			(step.x === undefined || step.y === undefined)
+		) {
+			const node = byRef.get(step.targetRef);
+			if (node === undefined) {
+				return { error: `target_ref_not_found:${step.targetRef}`, steps: [] };
+			}
+			const center = normalizedBoundsCenter(node.bounds);
+			resolved.push({
+				...step,
+				x: step.x ?? center.x,
+				y: step.y ?? center.y,
+			});
+			continue;
+		}
+		resolved.push(step);
+	}
+	return { steps: resolved };
+}
+
+export async function ingestObservationResult(
+	context: PluginContext,
+	observation: DeviceObservationResult,
+	includeInlineImage: boolean,
+): Promise<{ readonly mediaRecord?: PluginMediaRecord; readonly toolResult: ToolResult }> {
+	let mediaRecord: PluginMediaRecord | undefined;
+	if (observation.frame !== undefined && context.media !== undefined) {
+		try {
+			const bytes = new Uint8Array(Buffer.from(observation.frame.base64Data, "base64"));
+			mediaRecord = await context.media.store({
+				bytes,
+				height: observation.frame.height,
+				kind: "image",
+				metadata: {
+					capturedAtMs: observation.capturedAtMs,
+					somAnnotated: observation.frame.somAnnotated === true,
+					targetId: observation.targetId,
+				},
+				mimeType: observation.frame.mimeType,
+				source: "generated",
+				width: observation.frame.width,
+			});
+		} catch (error) {
+			context.logger.warn("failed to persist device frame into MediaStore", {
+				error: error instanceof Error ? error.message : String(error),
+				targetId: observation.targetId,
+			});
+		}
+	}
+
+	const appText =
+		observation.activeApp === undefined
+			? "unknown"
+			: [
+					observation.activeApp.title,
+					observation.activeApp.packageName,
+					observation.activeApp.appId,
+				]
+					.filter((item): item is string => typeof item === "string" && item.length > 0)
+					.join(" / ") || "unknown";
+	const compactTree =
+		observation.compactTree ??
+		(observation.uiNodes === undefined ? undefined : formatCompactUiTree(observation.uiNodes));
+	const summaryLines = [
+		`Target: ${observation.targetId} (${observation.resolution.width}x${observation.resolution.height})`,
+		`Active app: ${appText}`,
+		...(mediaRecord === undefined
+			? []
+			: [
+					`Frame stored: [image mediaId=${mediaRecord.id}] (${mediaRecord.mimeType}, ${mediaRecord.sizeBytes} bytes${observation.frame?.somAnnotated === true ? ", SoM [0..1000] grid" : ""})`,
+				]),
+		"Coordinates: normalized [0, 1000] x [0, 1000] (or pass targetRef such as #1 to device_act).",
+		...(compactTree === undefined ? [] : ["UI hierarchy:", compactTree]),
+	];
+
+	const toolResult: ToolResult = {
+		content: [{ text: summaryLines.join("\n"), type: "text" }],
+		...(includeInlineImage && observation.frame !== undefined
+			? {
+					images: [
+						{
+							data: observation.frame.base64Data,
+							mimeType: observation.frame.mimeType,
+						},
+					],
+				}
+			: {}),
+	};
+	return { ...(mediaRecord === undefined ? {} : { mediaRecord }), toolResult };
+}

@@ -1,0 +1,137 @@
+import { fileURLToPath } from "node:url";
+import { isPlainObject } from "es-toolkit";
+import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
+import { parseDeviceControlConfig } from "./config.ts";
+import { deviceControlManifest } from "./manifest.ts";
+import { registerDeviceControlRpc } from "./rpc.ts";
+import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-tools.ts";
+import { registerDeviceObserveTools } from "./tools/observe-tools.ts";
+import { DeviceGatewayService } from "./ws-gateway.ts";
+
+export {
+	DEFAULT_BLOCKED_APP_PATTERNS,
+	DEVICE_ACT_MODEL_NAME,
+	DEVICE_ACT_TOOL,
+	DEVICE_AUTOPILOT_MODEL_NAME,
+	DEVICE_AUTOPILOT_TOOL,
+	DEVICE_CONTROL_PLUGIN_ID,
+	DEVICE_CONTROL_RPC_PREFIX,
+	DEVICE_DISCONNECT_NODE_RPC,
+	DEVICE_EMERGENCY_STOP_RPC,
+	DEVICE_LIST_MODEL_NAME,
+	DEVICE_LIST_TOOL,
+	DEVICE_OBSERVE_MODEL_NAME,
+	DEVICE_OBSERVE_TOOL,
+	DEVICE_SNAPSHOT_RPC,
+	DEVICE_TURN_CONTEXT_RPC,
+	DEVICE_WATCH_MODEL_NAME,
+	DEVICE_WATCH_TOOL,
+	deviceControlManifest,
+} from "./manifest.ts";
+export {
+	parseDeviceControlConfig,
+	splitAppPatterns,
+	type ConnectedDeviceNodeSummary,
+	type DeviceControlConfig,
+	type DeviceControlSnapshot,
+	type DeviceEventRecord,
+} from "./config.ts";
+export {
+	evaluateCallerAuthorization,
+	evaluateHumanYieldFence,
+	evaluateStepIntentFence,
+	evaluateTargetAppFence,
+	type PolicyFenceDecision,
+} from "./policy-fence.ts";
+export { extractDeviceAccessToken, isDeviceAccessAllowed } from "./ws-auth.ts";
+export { DeviceGatewayService } from "./ws-gateway.ts";
+export {
+	formatCompactUiTree,
+	ingestObservationResult,
+	resolveActionStepsWithSnapshot,
+} from "./media-ingest.ts";
+export { registerDeviceControlRpc, renderDeviceTurnContextHint } from "./rpc.ts";
+
+interface Runtime {
+	disposeSettings?: (() => void) | undefined;
+	readonly gateway: DeviceGatewayService;
+}
+
+const runtimes = new WeakMap<PluginContext, Runtime>();
+
+function recordValue(value: unknown): Record<string, unknown> {
+	return isPlainObject(value) ? value : {};
+}
+
+function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayService): void {
+	const snap = gateway.snapshot();
+	const targetCount = snap.nodes.reduce((sum, node) => sum + node.targets.length, 0);
+	const code = !snap.enabled
+		? "status_disabled"
+		: snap.nodes.length > 0
+			? "status_connected"
+			: snap.listening
+				? "status_listening"
+				: "status_gateway_idle";
+	const summary = !snap.enabled
+		? "Device control is disabled"
+		: snap.nodes.length > 0
+			? `${snap.nodes.length} node(s), ${targetCount} target(s) online`
+			: snap.listening
+				? `Listening on ${snap.listenEndpoint ?? "gateway"}`
+				: "Ready (gateway listener idle)";
+	context.ui.setStatus({
+		code,
+		...(snap.listenEndpoint === null ? {} : { details: { endpoint: snap.listenEndpoint } }),
+		level: !snap.enabled ? "warning" : "ok",
+		metrics: {
+			autopilots: snap.activeAutopilots,
+			nodes: snap.nodes.length,
+			targets: targetCount,
+			watchers: snap.watchers.length,
+		},
+		summary,
+	});
+}
+
+export const deviceControlPlugin: TsukaimaPlugin = {
+	manifest: deviceControlManifest,
+	rootDir: fileURLToPath(new URL("../", import.meta.url)),
+	async setup(context) {
+		const settings = context.settings;
+		const raw = settings === undefined ? {} : recordValue(await settings.get());
+		const config = parseDeviceControlConfig(raw);
+		const gateway = new DeviceGatewayService(context.logger, config, () =>
+			updatePluginStatus(context, gateway),
+		);
+		registerDeviceObserveTools(context, gateway);
+		registerDeviceActAndAutopilotTools(context, gateway);
+		registerDeviceControlRpc(context, gateway);
+		await gateway.start();
+
+		const disposeSettings = settings?.onChange((next) => {
+			const updated = parseDeviceControlConfig(recordValue(next));
+			void gateway.configure(updated).catch((error: unknown) => {
+				context.logger.error("failed to reconfigure device-control gateway", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		});
+
+		runtimes.set(context, {
+			...(disposeSettings === undefined ? {} : { disposeSettings }),
+			gateway,
+		});
+		updatePluginStatus(context, gateway);
+	},
+	async teardown(context) {
+		const runtime = runtimes.get(context);
+		if (runtime === undefined) return;
+		runtimes.delete(context);
+		runtime.disposeSettings?.();
+		await runtime.gateway.stop();
+		context.ui.setStatus(null);
+	},
+};
+
+export default deviceControlPlugin;

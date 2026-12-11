@@ -1,0 +1,92 @@
+{
+	"name": "device-control",
+	"version": "0.1.0",
+	"apiVersion": "1",
+	"kind": "builtin",
+	"permissions": [
+		"ui.panel",
+		"tools",
+		"media.read",
+		"media.write",
+		"conversation.read",
+		"storage.global",
+		"audit.write"
+	],
+	"tools": [],
+	"hooks": [],
+	"ui": [],
+	"configSchema": {
+		"type": "object",
+		"properties": {
+			"enabled": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_enabled",
+				"descriptionKey": "config_enabled_hint"
+			},
+			"listenHost": {
+				"type": "string",
+				"default": "127.0.0.1",
+				"titleKey": "config_listen_host",
+				"descriptionKey": "config_listen_host_hint"
+			},
+			"listenPort": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 65535,
+				"default": 0,
+				"titleKey": "config_listen_port",
+				"descriptionKey": "config_listen_port_hint"
+			},
+			"wsPath": {
+				"type": "string",
+				"default": "/ws/device-node",
+				"titleKey": "config_ws_path",
+				"descriptionKey": "config_ws_path_hint"
+			},
+			"authToken": {
+				"type": "string",
+				"titleKey": "config_auth_token",
+				"descriptionKey": "config_auth_token_hint"
+			},
+			"adminOnlyAct": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_admin_only_act",
+				"descriptionKey": "config_admin_only_act_hint"
+			},
+			"yieldCooldownMs": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 60000,
+				"default": 3000,
+				"titleKey": "config_yield_cooldown",
+				"descriptionKey": "config_yield_cooldown_hint"
+			},
+			"commandTimeoutMs": {
+				"type": "integer",
+				"minimum": 500,
+				"maximum": 120000,
+				"default": 15000,
+				"titleKey": "config_command_timeout",
+				"descriptionKey": "config_command_timeout_hint"
+			},
+			"defaultAllowedApps": {
+				"type": "string",
+				"default": "",
+				"titleKey": "config_allowed_apps",
+				"descriptionKey": "config_allowed_apps_hint"
+			},
+			"blockedAppPatterns": {
+				"type": "string",
+				"default": "1password,bitwarden,keepass,polkit,gksudo,pkexec,alipay,wechatpay",
+				"titleKey": "config_blocked_apps",
+				"descriptionKey": "config_blocked_apps_hint"
+			}
+		}
+	},
+	"configEnv": {
+		"authToken": "TSUKAIMA_DEVICE_NODE_TOKEN"
+	},
+	"secretKeys": ["authToken"]
+}

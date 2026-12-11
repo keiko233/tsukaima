@@ -149,6 +149,7 @@ describe("admin RPC", () => {
 				{ config: {}, id: "image-generation", secretsSet: [] },
 				{ config: {}, id: "video-generation", secretsSet: [] },
 				{ config: {}, id: "media-understanding", secretsSet: [] },
+				{ config: {}, id: "device-control", secretsSet: [] },
 			],
 		});
 		const updatedSettings = await request("admin/settings/update", { logLevel: "debug" });
@@ -166,6 +167,7 @@ describe("admin RPC", () => {
 				{ config: {}, id: "image-generation", secretsSet: [] },
 				{ config: {}, id: "video-generation", secretsSet: [] },
 				{ config: {}, id: "media-understanding", secretsSet: [] },
+				{ config: {}, id: "device-control", secretsSet: [] },
 			],
 		});
 		expect(lifecycle.logLevel).toBe("debug");

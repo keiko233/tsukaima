@@ -329,6 +329,16 @@ export function createLifecycleContextProvider(input: {
 			const text = (raw as { readonly text?: unknown }).text;
 			return typeof text === "string" && text.trim().length > 0 ? text : undefined;
 		},
+		deviceControlHints: async () => {
+			const pluginSettings = input.pluginSettings();
+			const pluginHost = input.pluginHost();
+			if (!(await pluginSettings.isEnabled("device-control"))) return undefined;
+			if (pluginHost.context("device-control") === undefined) return undefined;
+			const raw = await pluginHost.invokeRpc("device-control.turnContext", {});
+			if (typeof raw !== "object" || raw === null) return undefined;
+			const text = (raw as { readonly text?: unknown }).text;
+			return typeof text === "string" && text.trim().length > 0 ? text : undefined;
+		},
 		workspaceModelHints: async () => await renderWorkspaceModelHints(input.pluginHost()),
 	});
 }
