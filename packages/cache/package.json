@@ -10,7 +10,7 @@
 		"typecheck": "tsc --noEmit -p tsconfig.json"
 	},
 	"dependencies": {
-		"@keyv/sqlite": "6.1.0",
+		"@keyv/sqlite": "6.2.0",
 		"keyv": "6.1.0"
 	},
 	"devDependencies": {
