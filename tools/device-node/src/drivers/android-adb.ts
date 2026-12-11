@@ -7,13 +7,9 @@ import {
 	type DeviceResolution,
 	type DeviceTargetDescriptor,
 } from "@tsukaima/contracts";
+import { AdbCliController, parseAdbDevicesDetailed } from "./android-adb-client.ts";
 import { parseAndroidUiautomatorXml } from "./android-xml.ts";
-import {
-	createBunCommandRunner,
-	decodeUtf8,
-	type CommandRunner,
-	type DeviceDriver,
-} from "./types.ts";
+import { decodeUtf8, type CommandRunner, type DeviceDriver } from "./types.ts";
 
 const ANDROID_KEYCODES: Readonly<Record<string, number>> = {
 	app_switch: 187,
@@ -33,25 +29,6 @@ const ANDROID_KEYCODES: Readonly<Record<string, number>> = {
 	tab: 61,
 	up: 19,
 };
-
-function parseAdbDevicesOutput(output: string): readonly {
-	readonly model?: string;
-	readonly serial: string;
-}[] {
-	const results: { readonly model?: string; readonly serial: string }[] = [];
-	for (const rawLine of output.split(/\r?\n/u)) {
-		const line = rawLine.trim();
-		if (line.length === 0 || line.startsWith("List of devices")) continue;
-		const parts = line.split(/\s+/u);
-		const serial = parts[0];
-		const state = parts[1];
-		if (serial === undefined || state !== "device") continue;
-		const modelToken = parts.find((part) => part.startsWith("model:"));
-		const model = modelToken?.slice("model:".length).replaceAll("_", " ");
-		results.push({ ...(model === undefined ? {} : { model }), serial });
-	}
-	return results;
-}
 
 function parseWmSize(output: string): DeviceResolution {
 	const override = /Override size:\s*(\d+)x(\d+)/iu.exec(output);
@@ -79,20 +56,26 @@ function parseResumedActivity(output: string): DeviceActiveApp | undefined {
 
 export interface AndroidAdbDriverOptions {
 	readonly adbBin?: string;
+	readonly adbHomeDir?: string;
+	readonly cli?: AdbCliController;
 	readonly runner?: CommandRunner;
 	readonly serialFilter?: readonly string[];
 }
 
 export class AndroidAdbDriver implements DeviceDriver {
+	public readonly cli: AdbCliController;
 	public readonly id = "android-adb";
-	private readonly adbBin: string;
 	private readonly resolutions = new Map<string, DeviceResolution>();
-	private readonly runner: CommandRunner;
 	private readonly serialFilter: ReadonlySet<string> | undefined;
 
 	public constructor(options: AndroidAdbDriverOptions = {}) {
-		this.adbBin = options.adbBin ?? "adb";
-		this.runner = options.runner ?? createBunCommandRunner();
+		this.cli =
+			options.cli ??
+			new AdbCliController({
+				...(options.adbBin === undefined ? {} : { adbBin: options.adbBin }),
+				...(options.adbHomeDir === undefined ? {} : { adbHomeDir: options.adbHomeDir }),
+				...(options.runner === undefined ? {} : { runner: options.runner }),
+			});
 		this.serialFilter =
 			options.serialFilter === undefined || options.serialFilter.length === 0
 				? undefined
@@ -100,9 +83,11 @@ export class AndroidAdbDriver implements DeviceDriver {
 	}
 
 	public async listTargets(): Promise<readonly DeviceTargetDescriptor[]> {
-		const res = await this.runner.run([this.adbBin, "devices", "-l"], { timeoutMs: 4_000 });
+		const res = await this.cli.run(["devices", "-l"], { timeoutMs: 4_000 });
 		if (res.exitCode !== 0) return [];
-		const devices = parseAdbDevicesOutput(decodeUtf8(res.stdout));
+		const devices = parseAdbDevicesDetailed(decodeUtf8(res.stdout)).filter(
+			(item) => item.state === "device",
+		);
 		const targets: DeviceTargetDescriptor[] = [];
 		for (const dev of devices) {
 			if (this.serialFilter !== undefined && !this.serialFilter.has(dev.serial)) continue;
@@ -318,7 +303,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 	}
 
 	private adb(serial: string, args: readonly string[], timeoutMs = 5_000) {
-		return this.runner.run([this.adbBin, "-s", serial, ...args], { timeoutMs });
+		return this.cli.run(["-s", serial, ...args], { timeoutMs });
 	}
 
 	private async requireAdb(serial: string, args: readonly string[]): Promise<void> {

@@ -6,6 +6,7 @@ import type {
 } from "@tsukaima/contracts";
 
 export interface ExecCommandOptions {
+	readonly env?: Readonly<Record<string, string | undefined>>;
 	readonly stdin?: string;
 	readonly timeoutMs?: number;
 }
@@ -37,7 +38,10 @@ export function createBunCommandRunner(): CommandRunner {
 				return { exitCode: 127, stderr: "empty command", stdout: new Uint8Array() };
 			}
 			try {
+				const spawnEnv =
+					options?.env === undefined ? undefined : { ...process.env, ...options.env };
 				const proc = Bun.spawn([bin, ...args], {
+					...(spawnEnv === undefined ? {} : { env: spawnEnv }),
 					stderr: "pipe",
 					stdin: options?.stdin === undefined ? "ignore" : new TextEncoder().encode(options.stdin),
 					stdout: "pipe",
