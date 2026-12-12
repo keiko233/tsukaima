@@ -79,7 +79,6 @@ import {
 	type ConversationContextInspection,
 	type DurableConversationHostOptions,
 	type InspectConversationContextOptions,
-	type LiveRunSnapshot,
 	type RawHostToolInfo,
 	type SeedConversationBaselineResult,
 	type SubmissionAnswerResolution,
@@ -98,6 +97,15 @@ import {
 	sanitizeOutboundMetaLeaks,
 } from "../humanize.ts";
 import { shouldCloseActivityWindow } from "../index.ts";
+import { createRunProgressObserver } from "./run-progress.ts";
+import {
+	applyRunChunk,
+	createRunTrackState,
+	emptyLiveRunSnapshot,
+	executeRunTool,
+	liveRunSnapshot,
+	type RunTrackState,
+} from "./run-track-state.ts";
 import { shouldInterject } from "../interject.ts";
 import { type CoreLogger, createFallbackCoreLogger } from "../logger.ts";
 import { type ModelPort, createFakeModel } from "../model.ts";
@@ -213,42 +221,6 @@ interface StoredSubmissionState {
 	readonly status: "answered" | "placed" | "queued" | "unanswered";
 	readonly text?: string | undefined;
 	readonly truncated?: boolean | undefined;
-}
-
-interface RunTrackState {
-	attempt: number;
-	currentCallText: string;
-	currentCallToolNames: string[];
-	draftTools: Map<string, { argumentsText: string; callId: string; toolName: string }>;
-	failure: string | undefined;
-	generationIndex: number;
-	generationStartedAtMs: number | undefined;
-	kind: ChatRunKind;
-	lastFinishReason: string | null;
-	lengthContinuations: number;
-	model: { readonly modelId: string; readonly providerId: string } | undefined;
-	narrationRound: number;
-	operationId: string;
-	partialText: string;
-	partialThinking: string;
-	rewriteContinuations: number;
-	runningRequest: string;
-	settled: boolean;
-	startedAtMs: number;
-	streamFlushAfterLineByGen: Map<number, number>;
-	streamFlushQueue: Promise<void>;
-	submissionRequestId: string | undefined;
-	tools: Map<
-		string,
-		{
-			argumentsText: string | undefined;
-			callId: string;
-			output: string | undefined;
-			status: "done" | "pending" | "running";
-			toolName: string;
-		}
-	>;
-	turns: number;
 }
 
 export interface TanStackConversationHostOptions extends DurableConversationHostOptions {
@@ -459,47 +431,6 @@ function toReasoningRequest(
 	return { level, summary: true };
 }
 
-function emptyLiveRunSnapshot(conversationId: string, startedAtMs: number): LiveRunSnapshot {
-	return {
-		attempt: undefined,
-		conversationId,
-		draftTools: [],
-		failure: undefined,
-		generationStartedAtMs: undefined,
-		model: undefined,
-		partialText: undefined,
-		partialThinking: undefined,
-		retry: undefined,
-		settled: true,
-		startedAtMs,
-		tools: [],
-		turns: 0,
-	};
-}
-
-function argumentsTextOf(value: unknown): string | undefined {
-	if (value === undefined || value === null) return undefined;
-	let text: string;
-	try {
-		text = typeof value === "string" ? value : JSON.stringify(value);
-	} catch {
-		return undefined;
-	}
-	if (text.length === 0 || text === "{}") return undefined;
-	return text.length <= 400 ? text : `${text.slice(0, 400)}…`;
-}
-
-function toolResultOutputText(content: unknown): string | undefined {
-	if (content === undefined || content === null) return undefined;
-	if (typeof content === "string") return content;
-	try {
-		const text = JSON.stringify(content);
-		return text === undefined ? String(content) : text;
-	} catch {
-		return String(content);
-	}
-}
-
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
@@ -531,6 +462,7 @@ export class TanStackConversationHost
 	private readonly executionLock: ConversationExecutionLock;
 	private readonly steerGraceMs: number;
 	private readonly toolCatalog: ChatToolCatalog;
+	private readonly runProgress: ReturnType<typeof createRunProgressObserver>;
 
 	private modelPort: ModelPort | undefined;
 	private baseAdapter: AnyTextAdapter;
@@ -594,6 +526,10 @@ export class TanStackConversationHost
 		this.executionLock = options.executionLock ?? defaultConversationExecutionLock;
 		this.steerGraceMs = options.steerGraceMs ?? 3_000;
 		this.toolCatalog = new ChatToolCatalog(options.resolveToolDescription);
+		this.runProgress = createRunProgressObserver({
+			activeRun: (conversationId) => this.activeRuns.get(conversationId),
+			options,
+		});
 
 		if (options.toolRegistrations !== undefined) {
 			assertNoCodingToolsOnChatSurface(options.toolRegistrations);
@@ -1387,6 +1323,7 @@ export class TanStackConversationHost
 		this.runTurnMetadata.set(requestId, control);
 
 		const waiter = this.createAnswerWaiter(conversationId, requestId);
+		this.runProgress.start(conversationId, requestId, input.midRun === true);
 
 		let admitted = false;
 		try {
@@ -1529,7 +1466,12 @@ export class TanStackConversationHost
 			const notifySettled = (preserveReplyState?: boolean) => {
 				if (settledNotified) return;
 				settledNotified = true;
-				this.settleAdmittedSubmission(conversationId, requestId, preserveReplyState);
+				this.settleAdmittedSubmission(
+					conversationId,
+					requestId,
+					preserveReplyState,
+					joinedExisting,
+				);
 			};
 
 			try {
@@ -1542,6 +1484,7 @@ export class TanStackConversationHost
 				const policyState = await this.readPolicyState(conversationId);
 				const emojiPolicy = await this.effectiveEmojiPolicy(conversationId, policyState.policy);
 				const rawText = (run?.currentCallText.trim() || result.text.trim()).trim();
+				if (run !== undefined && rawText.length > 0) this.runProgress.visible(conversationId);
 				const sanitized =
 					rawText.length === 0
 						? undefined
@@ -1554,6 +1497,7 @@ export class TanStackConversationHost
 				}
 
 				if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
+					const delegated = await this.runProgress.delegated(conversationId, kind, run);
 					await this.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
 						activityId,
 						entryId,
@@ -1561,6 +1505,14 @@ export class TanStackConversationHost
 						reason: "answer_has_no_text",
 						status: "unanswered",
 					} satisfies StoredSubmissionState);
+					if (!delegated && kind === "chat") {
+						await this.runProgress.unanswered({
+							conversationId,
+							kind,
+							reason: "answer_has_no_text",
+							submissionRequestId: requestId,
+						});
+					}
 					notifySettled();
 					waiterResolve(undefined);
 					return;
@@ -1592,6 +1544,8 @@ export class TanStackConversationHost
 					notifySettled(joinedExisting);
 				}
 			} catch (error) {
+				const run = operationId === undefined ? undefined : this.runsByOperation.get(operationId);
+				const delegated = await this.runProgress.failure(conversationId, kind, run);
 				this.finishActiveRun(
 					conversationId,
 					error instanceof Error ? error.message : String(error),
@@ -1602,7 +1556,7 @@ export class TanStackConversationHost
 					await this.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
 						activityId,
 						kind,
-						reason,
+						reason: delegated ? `delegated:${reason}` : reason,
 						status: "unanswered",
 					} satisfies StoredSubmissionState);
 					const aborted =
@@ -1620,10 +1574,19 @@ export class TanStackConversationHost
 							requestId,
 						});
 					}
+					await this.runProgress.unanswered({
+						conversationId,
+						kind,
+						reason,
+						submissionRequestId: requestId,
+					});
 				}
 				notifySettled();
 				waiterResolve(undefined);
 			} finally {
+				if (joinedExisting || (this.activeSubmissions.get(conversationId)?.size ?? 0) <= 1) {
+					this.runProgress.stop(conversationId);
+				}
 				if (!joinedExisting && operationId !== undefined) {
 					this.primaryRequestByOperation.delete(operationId);
 					this.latestRequestByOperation.delete(operationId);
@@ -1821,6 +1784,12 @@ export class TanStackConversationHost
 					onBeforeToolCall: (mwCtx, hookCtx) => {
 						this.handleToolExecuting(threadId, mwCtx.runId, hookCtx.toolCallId, hookCtx.toolName);
 					},
+					onAfterToolCall: async (mwCtx, hookCtx) => {
+						if (!hookCtx.ok) return;
+						const run = this.runsByOperation.get(mwCtx.runId);
+						if (run === undefined) return;
+						await this.runProgress.result(threadId, run, hookCtx.toolName, hookCtx.result);
+					},
 					onError: (mwCtx, info) => {
 						this.finishActiveRun(
 							threadId,
@@ -1874,6 +1843,7 @@ export class TanStackConversationHost
 								kind,
 								submissionRequestId: turn.inputId,
 							});
+							this.runProgress.start(threadId, turn.inputId, true);
 							if (!this.submissionWaiters.has(`${threadId}\0${turn.inputId}`)) {
 								this.recoveredTurns.set(turn.operationId, {
 									activityId:
@@ -1990,6 +1960,7 @@ export class TanStackConversationHost
 		const lastAssistant = messages.toReversed().find((message) => message.role === "assistant");
 		const fallbackText = lastAssistant === undefined ? "" : modelMessageText(lastAssistant).trim();
 		const rawText = (run.currentCallText.trim() || fallbackText).trim();
+		if (rawText.length > 0) this.runProgress.visible(threadId);
 
 		const policyState = await this.readPolicyState(threadId);
 		const emojiPolicy = await this.effectiveEmojiPolicy(threadId, policyState.policy);
@@ -2003,6 +1974,7 @@ export class TanStackConversationHost
 		this.finishActiveRun(threadId);
 
 		if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
+			const delegated = await this.runProgress.delegated(threadId, kind, run);
 			await this.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
 				activityId,
 				entryId,
@@ -2010,6 +1982,14 @@ export class TanStackConversationHost
 				reason: "answer_has_no_text",
 				status: "unanswered",
 			} satisfies StoredSubmissionState);
+			if (!delegated && kind === "chat") {
+				await this.runProgress.unanswered({
+					conversationId: threadId,
+					kind,
+					reason: "answer_has_no_text",
+					submissionRequestId: requestId,
+				});
+			}
 			this.settleAdmittedSubmission(threadId, requestId);
 			return;
 		}
@@ -2037,6 +2017,7 @@ export class TanStackConversationHost
 		} else {
 			this.settleAdmittedSubmission(threadId, requestId);
 		}
+		this.runProgress.stop(threadId);
 	}
 
 	private ensureActiveRun(
@@ -2062,35 +2043,17 @@ export class TanStackConversationHost
 			extra?.submissionRequestId === undefined
 				? undefined
 				: this.runTurnMetadata.get(extra.submissionRequestId);
-		const created: RunTrackState = {
-			attempt: 1,
-			currentCallText: "",
-			currentCallToolNames: [],
-			draftTools: new Map(),
-			failure: undefined,
-			generationIndex: 0,
-			generationStartedAtMs: undefined,
+		const created = createRunTrackState({
 			kind: extra?.kind ?? meta?.kind ?? "chat",
-			lastFinishReason: null,
-			lengthContinuations: 0,
 			model:
 				provider !== undefined && model !== undefined
 					? { modelId: model, providerId: provider }
 					: undefined,
-			narrationRound: 0,
 			operationId,
-			partialText: "",
-			partialThinking: "",
-			rewriteContinuations: 0,
 			runningRequest: meta?.runningRequest ?? "",
-			settled: false,
 			startedAtMs: this.activeRunSince(threadId) ?? Date.now(),
-			streamFlushAfterLineByGen: new Map(),
-			streamFlushQueue: Promise.resolve(),
 			submissionRequestId: extra?.submissionRequestId,
-			tools: new Map(),
-			turns: 0,
-		};
+		});
 		this.runsByOperation.set(operationId, created);
 		this.activeRuns.set(threadId, created);
 		return created;
@@ -2098,25 +2061,12 @@ export class TanStackConversationHost
 
 	private handleStreamChunk(threadId: string, operationId: string, chunk: StreamChunk): void {
 		const run = this.ensureActiveRun(threadId, operationId);
+		applyRunChunk(run, chunk);
 		switch (chunk.type) {
-			case EventType.RUN_STARTED: {
-				run.turns += 1;
-				run.generationIndex += 1;
-				run.generationStartedAtMs = chunk.timestamp ?? Date.now();
-				run.lastFinishReason = null;
-				run.currentCallText = "";
-				run.currentCallToolNames = [];
-				run.partialText = "";
-				run.partialThinking = "";
-				run.draftTools.clear();
-				run.tools.clear();
+			case EventType.RUN_STARTED:
 				this.emitLiveRunSnapshot(threadId, run);
 				break;
-			}
-			case EventType.TEXT_MESSAGE_CONTENT: {
-				run.currentCallText += chunk.delta;
-				run.partialText += chunk.delta;
-				this.emitLiveRunSnapshot(threadId, run);
+			case EventType.TEXT_MESSAGE_CONTENT:
 				if (this.options.onNarration !== undefined) {
 					const partialSnapshot = run.partialText;
 					const genIndex = run.generationIndex;
@@ -2124,72 +2074,22 @@ export class TanStackConversationHost
 						.then(() => this.flushStreamLinesForRun(threadId, run, partialSnapshot, genIndex))
 						.catch(() => undefined);
 				}
-				break;
-			}
-			case EventType.REASONING_MESSAGE_CONTENT: {
-				run.partialThinking += chunk.delta;
 				this.emitLiveRunSnapshot(threadId, run);
 				break;
-			}
-			case EventType.TOOL_CALL_START: {
-				run.currentCallToolNames.push(chunk.toolCallName);
-				run.draftTools.set(chunk.toolCallId, {
-					argumentsText: "",
-					callId: chunk.toolCallId,
-					toolName: chunk.toolCallName,
-				});
+			case EventType.REASONING_MESSAGE_CONTENT:
+			case EventType.TOOL_CALL_START:
+			case EventType.TOOL_CALL_ARGS:
 				this.emitLiveRunSnapshot(threadId, run);
 				break;
-			}
-			case EventType.TOOL_CALL_ARGS: {
-				const draft = run.draftTools.get(chunk.toolCallId);
-				if (draft !== undefined) {
-					draft.argumentsText += chunk.delta;
-					this.emitLiveRunSnapshot(threadId, run);
-				}
+			case EventType.TOOL_CALL_END:
+				this.emitLiveRunSnapshot(threadId, run);
 				break;
-			}
-			case EventType.TOOL_CALL_END: {
-				const draft = run.draftTools.get(chunk.toolCallId);
-				if (draft !== undefined) {
-					run.draftTools.delete(chunk.toolCallId);
-					run.tools.set(chunk.toolCallId, {
-						argumentsText: argumentsTextOf(draft.argumentsText),
-						callId: draft.callId,
-						output: undefined,
-						status: "pending",
-						toolName: draft.toolName,
-					});
-					this.emitLiveRunSnapshot(threadId, run);
-				}
+			case EventType.TOOL_CALL_RESULT:
+				this.runProgress.tools(threadId, run);
+				this.emitLiveRunSnapshot(threadId, run);
 				break;
-			}
-			case EventType.TOOL_CALL_RESULT: {
-				const slot = run.tools.get(chunk.toolCallId);
-				if (slot !== undefined) {
-					slot.status = "done";
-					slot.output = toolResultOutputText(chunk.content);
-					const errorFlag =
-						(chunk as { readonly error?: unknown }).error !== undefined ||
-						(
-							chunk as {
-								readonly metadata?: {
-									readonly tanstack?: { readonly toolResultOutcome?: unknown };
-								};
-							}
-						).metadata?.tanstack?.toolResultOutcome !== undefined;
-					if (errorFlag) {
-						(slot as { isError?: boolean }).isError = true;
-					}
-					this.emitLiveRunSnapshot(threadId, run);
-				}
-				break;
-			}
-			case EventType.RUN_FINISHED: {
-				const finishReason =
-					(chunk as { readonly finishReason?: string | null }).finishReason ?? null;
-				run.lastFinishReason = finishReason;
-				if (finishReason === "tool_calls" && this.options.onNarration !== undefined) {
+			case EventType.RUN_FINISHED:
+				if (run.lastFinishReason === "tool_calls" && this.options.onNarration !== undefined) {
 					const callText = run.currentCallText;
 					const toolNames = [...run.currentCallToolNames];
 					run.streamFlushQueue = run.streamFlushQueue
@@ -2197,13 +2097,9 @@ export class TanStackConversationHost
 						.catch(() => undefined);
 				}
 				break;
-			}
-			case EventType.RUN_ERROR: {
-				run.failure = chunk.message;
-				run.attempt += 1;
+			case EventType.RUN_ERROR:
 				this.emitLiveRunSnapshot(threadId, run);
 				break;
-			}
 		}
 	}
 
@@ -2214,18 +2110,8 @@ export class TanStackConversationHost
 		toolName: string,
 	): void {
 		const run = this.ensureActiveRun(threadId, operationId);
-		const existing = run.tools.get(toolCallId);
-		if (existing !== undefined) {
-			existing.status = "running";
-		} else {
-			run.tools.set(toolCallId, {
-				argumentsText: undefined,
-				callId: toolCallId,
-				output: undefined,
-				status: "running",
-				toolName,
-			});
-		}
+		executeRunTool(run, toolCallId, toolName);
+		this.runProgress.tools(threadId, run);
 		this.emitLiveRunSnapshot(threadId, run);
 	}
 
@@ -2251,27 +2137,7 @@ export class TanStackConversationHost
 
 	private emitLiveRunSnapshot(threadId: string, run: RunTrackState): void {
 		const onLiveRun = this.options.onLiveRun;
-		if (onLiveRun === undefined) return;
-		onLiveRun({
-			attempt: run.attempt,
-			conversationId: threadId,
-			draftTools: [...run.draftTools.values()].map((draft) => ({
-				argumentsText: argumentsTextOf(draft.argumentsText),
-				callId: draft.callId,
-				toolName: draft.toolName,
-			})),
-			failure: run.failure,
-			generationStartedAtMs: run.generationStartedAtMs,
-			model: run.model,
-			partialText: run.partialText.length === 0 ? undefined : run.partialText,
-			partialThinking: run.partialThinking.length === 0 ? undefined : run.partialThinking,
-			retry: undefined,
-			runId: run.operationId,
-			settled: false,
-			startedAtMs: run.startedAtMs,
-			tools: [...run.tools.values()],
-			turns: run.turns,
-		});
+		onLiveRun?.(liveRunSnapshot(threadId, run));
 	}
 
 	private async flushStreamLinesForRun(
@@ -2671,6 +2537,7 @@ export class TanStackConversationHost
 	}
 
 	async abortConversation(conversationId: string): Promise<void> {
+		this.runProgress.stop(conversationId);
 		this.clearActivityTimer(conversationId);
 		const window = (await this.metadata.get(
 			NS_WINDOW,
@@ -3100,6 +2967,7 @@ export class TanStackConversationHost
 
 	async close(options?: { readonly recoverable?: boolean | undefined }): Promise<void> {
 		this.closed = true;
+		this.runProgress.stop();
 		for (const scheduled of this.activityTimers.values()) clearTimeout(scheduled.timer);
 		this.activityTimers.clear();
 		for (const hold of this.busyHolds.values()) {
@@ -3521,11 +3389,13 @@ export class TanStackConversationHost
 		conversationId: string,
 		submissionRequestId: string | undefined,
 		preserveReplyState?: boolean,
+		joined?: boolean,
 	): void {
 		if (submissionRequestId === undefined) return;
 		try {
 			this.options.onSubmissionSettled?.({
 				conversationId,
+				...(joined === true ? { joined: true } : {}),
 				...(preserveReplyState === true ? { preserveReplyState: true } : {}),
 				submissionRequestId,
 			});

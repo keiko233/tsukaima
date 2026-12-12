@@ -340,7 +340,7 @@ export function createWorkspaceToolsExtension(options: WorkspaceToolsOptions): D
 						...result,
 						parentSessionId: sourceSessionId,
 						status: "spawned",
-						next: "Workspace agent is now running this goal. Use workspace_status to check progress or read its reply, and workspace_send to queue constraints or interrupt. You will also be notified when it finishes.",
+						next: "The workspace is running independently and the user has already received a delegation confirmation. End this turn without another user-facing message. Do not poll workspace_status unless the user asks for a status update or you are handling its completion notification.",
 					};
 				},
 				(result) => ({

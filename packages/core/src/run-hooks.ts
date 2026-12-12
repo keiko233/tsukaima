@@ -47,7 +47,8 @@ export interface ConversationNarration {
 	 * twice.
 	 */
 	readonly narrationId: string;
-	readonly kind: "tool-preamble" | "length-prefix" | "stream-line";
+	readonly kind: "progress" | "tool-preamble" | "length-prefix" | "stream-line";
+	readonly progressKind?: "delegated" | "working";
 	readonly text: string;
 	/** Tools called by the same assistant message (`tool-preamble` only). */
 	readonly toolNames: readonly string[];

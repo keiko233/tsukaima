@@ -142,6 +142,8 @@ export async function startLifecycleRuntime(input: {
 		config,
 		contextProvider: graph.contextProvider,
 		conversationGateService: gates.conversationGateService,
+		conversationPolicy: graph.conversationPolicy,
+		progressNoticeMs: graph.progressNoticeMs,
 		conversationRuns: graph.conversationRuns,
 		decisionModels: graph.decisionModels,
 		domainDatabase: () => domainDatabase,

@@ -60,6 +60,7 @@ export interface LifecycleOptions {
 	readonly plugins?: readonly TsukaimaPlugin[];
 	/** Reply chunking, quote behavior, delivery reconciliation, and answer recovery timing. */
 	readonly reply?: {
+		readonly progressNoticeMs?: number;
 		readonly pendingGraceMs?: number;
 		readonly reconcileIntervalMs?: number;
 		readonly reconcileLookbackMs?: number;

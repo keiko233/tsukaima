@@ -18,6 +18,7 @@ import type { AiProviderRegistry } from "../services/ai-provider-registry.ts";
 import type { DrizzleContextProvider } from "../services/context-provider.ts";
 import { ConversationGateService } from "../services/conversation-gate.ts";
 import type { ConversationRunService } from "../services/conversation-runs.ts";
+import type { ConversationPolicyService } from "../services/conversation-policy.ts";
 import type { NativeDecisionModels } from "../services/decision-models.ts";
 import type { ModelRoleResolver } from "../services/model-role-routing.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
@@ -30,6 +31,7 @@ import type { ToolCompressionService } from "../services/tool-compression.ts";
 import { isDirectSendToolName } from "../services/tool-names.ts";
 import type { LifecycleChannelIngress } from "./channel-ingress.ts";
 import type { LifecycleModelRuntime } from "./model-runtime.ts";
+import { deliverConversationProgress } from "./conversation-progress.ts";
 import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 
 export function createSidechatAndGateServices(input: {
@@ -230,6 +232,8 @@ export function createLifecycleConversationHost(input: {
 	readonly config: TsukaimaConfig;
 	readonly contextProvider: DrizzleContextProvider;
 	readonly conversationGateService: ConversationGatePort | undefined;
+	readonly conversationPolicy: ConversationPolicyService;
+	readonly progressNoticeMs: number | undefined;
 	readonly conversationRuns: ConversationRunService;
 	readonly decisionModels: NativeDecisionModels;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
@@ -274,6 +278,7 @@ export function createLifecycleConversationHost(input: {
 		...(input.harnessPersistence === undefined
 			? {}
 			: { persistence: input.harnessPersistence.persistence }),
+		...(input.progressNoticeMs === undefined ? {} : { progressNoticeMs: input.progressNoticeMs }),
 		...(input.modelOverride !== undefined
 			? {}
 			: {
@@ -350,7 +355,41 @@ export function createLifecycleConversationHost(input: {
 				event.submissionRequestId,
 				event.preserveReplyState === true,
 			);
+			if (event.joined !== true) return;
+			const sessionId = input.sessionIdForDurableConversation(event.conversationId);
+			if (sessionId === undefined) return;
+			void input.replyExpectations
+				.settle({
+					conversationId: sessionId,
+					detail: "joined_primary_turn",
+					state: "suppressed",
+					submissionRequestId: event.submissionRequestId,
+				})
+				.catch((error: unknown) => {
+					input.runtimeLog.warn("joined reply expectation could not be settled", {
+						conversationId: event.conversationId,
+						error: error instanceof Error ? error.message : String(error),
+						submissionRequestId: event.submissionRequestId,
+					});
+				});
 		},
+		onTurnUnanswered: async (event) => {
+			if (event.kind !== "chat" || event.cancelled) return;
+			const sessionId = input.sessionIdForDurableConversation(event.conversationId);
+			if (sessionId === undefined) return;
+			const expectation = await input.replyExpectations.get(sessionId, event.submissionRequestId);
+			if (expectation !== undefined && expectation.kind !== "chat") return;
+			await input.replyDispatcher.handleTurnFailure(event);
+		},
+		onProgress: (event) =>
+			deliverConversationProgress({
+				...event,
+				policy: input.conversationPolicy,
+				readConversationKind: (conversationId) =>
+					input.turnAuth.readConversationKind(conversationId),
+				replyDispatcher: input.replyDispatcher,
+				runtimeLog: input.runtimeLog,
+			}),
 		onLiveRun: (state) => {
 			input.channelIngress.forwardLiveRun(state);
 		},

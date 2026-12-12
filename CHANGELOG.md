@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- core,server: acknowledge delegated work and provide bounded progress and failure feedback for silent IM turns.
+
 ## [0.49.4] - 2026-12-12
 
 ### Added

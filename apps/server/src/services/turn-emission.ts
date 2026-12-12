@@ -6,7 +6,14 @@ import type { MessagePart } from "@tsukaima/contracts";
  * separately so a sticker, image, or file send does not look like chat text: only text sends
  * suppress a later preamble or a repeated final answer.
  */
-export type TurnEmissionKind = "narration" | "text" | "sticker" | "media" | "file" | "stream-line";
+export type TurnEmissionKind =
+	| "narration"
+	| "progress"
+	| "text"
+	| "sticker"
+	| "media"
+	| "file"
+	| "stream-line";
 
 export interface TurnEmission {
 	readonly kind: TurnEmissionKind;
@@ -88,6 +95,22 @@ export class TurnEmissionTracker {
 		return texts;
 	}
 
+	/** Generic working notices do not count as an answer or suppress a later failure notice. */
+	hasVisibleOutput(conversationId: string, excludeId?: string): boolean {
+		for (const entry of this.#turns.get(conversationId) ?? []) {
+			if (entry.id === excludeId || entry.kind === "progress") continue;
+			const text = entry.text?.trim() ?? "";
+			if (
+				text.length > 0
+					? isSubstantive(text)
+					: entry.kind !== "narration" && entry.kind !== "stream-line"
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Capture the turn's emissions before an await can admit a newer turn. */
 	capture(conversationId: string): TurnEmissionSnapshot {
 		const emissions = this.#turns.get(conversationId) ?? [];
@@ -95,6 +118,7 @@ export class TurnEmissionTracker {
 		const sentTexts: string[] = [];
 		let substantiveOutbound = false;
 		for (const entry of emissions) {
+			if (entry.kind === "progress") continue;
 			const text = entry.text?.trim() ?? "";
 			if (text.length > 0 && isSubstantive(text)) substantiveOutbound = true;
 			if (text.length === 0) {
