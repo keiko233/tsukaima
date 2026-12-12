@@ -8,7 +8,7 @@
 	},
 	"dependencies": {
 		"@inlang/paraglide-js": "^3.2.2",
-		"@tanstack/ai": "1.12.0",
+		"@tanstack/ai": "1.13.0",
 		"@tsukaima/contracts": "workspace:*",
 		"@tsukaima/core": "workspace:*",
 		"@tsukaima/sdk": "workspace:*",
