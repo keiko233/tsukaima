@@ -205,6 +205,8 @@ export {
 	detectRigidRhythm,
 	extractPhraseCandidates,
 	formatAvoidListNudge,
+	isPostSendMetaReport,
+	isPostSendMetaReportParts,
 	needsRepetitionRewrite,
 	sanitizeOutboundMetaLeaks,
 	shapedReplyDelayMs,

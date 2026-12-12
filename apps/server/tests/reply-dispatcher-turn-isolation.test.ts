@@ -394,4 +394,57 @@ describe("reply dispatcher turn isolation", () => {
 			await lifecycle.stop();
 		}
 	});
+
+	test("suppresses post-send internal meta-reports after a current-chat tool send, but allows them when no mid-turn send occurred", async () => {
+		const { lifecycle } = await createHarness();
+		try {
+			const dispatcher = lifecycle.replyDispatcher;
+
+			// Case 1: Current-chat tool send already delivered text -> third-person meta-report is suppressed.
+			dispatcher.beginTurn("durable-1");
+			dispatcher.recordTurnToolSend({
+				durableConversationId: "durable-1",
+				text: "能用，截屏和控件树都正常。",
+			});
+			const suppressedAfterText = await dispatcher.handleAnswer(
+				answer({
+					entryId: "answer-meta-after-text",
+					text: "已发给她了，顺便附了张桌面截图作证据。",
+				}),
+			);
+			expect(suppressedAfterText).toMatchObject({
+				deliveryStatus: "suppressed",
+				reason: "already_sent_via_tool",
+			});
+
+			// Case 2: Current-chat media-only tool send -> third-person meta-report is suppressed.
+			dispatcher.beginTurn("durable-1");
+			dispatcher.noteDirectSendParts("durable-1", [{ mediaId: "media-1", type: "image" }]);
+			const suppressedAfterMedia = await dispatcher.handleAnswer(
+				answer({
+					entryId: "answer-meta-after-media",
+					text: "已发给她了，顺便附了张桌面截图作证据。",
+				}),
+			);
+			expect(suppressedAfterMedia).toMatchObject({
+				deliveryStatus: "suppressed",
+				reason: "already_sent_via_tool",
+			});
+
+			// Case 3: No mid-turn send in this conversation (e.g. cross-chat send) -> allowed to send.
+			dispatcher.beginTurn("durable-1");
+			const crossChatAllowed = await dispatcher.handleAnswer(
+				answer({
+					entryId: "answer-cross-chat-report",
+					text: "已发给她了。",
+				}),
+			);
+			expect(crossChatAllowed).toMatchObject({
+				deliveryStatus: "sent",
+				text: "已发给她了。",
+			});
+		} finally {
+			await lifecycle.stop();
+		}
+	});
 });

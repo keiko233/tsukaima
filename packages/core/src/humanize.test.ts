@@ -4,6 +4,7 @@ import {
 	detectOverusedPhrases,
 	detectRigidRhythm,
 	extractPhraseCandidates,
+	isPostSendMetaReport,
 	sanitizeOutboundMetaLeaks,
 	shapedReplyDelayMs,
 } from "./humanize.ts";
@@ -305,5 +306,25 @@ describe("humanize: thinking tag meta-leak", () => {
 		const normal = sanitizeOutboundMetaLeaks("[09:00] 早餐\n[18:30] 会议(线下): 讨论方案");
 		expect(normal.modified).toBe(false);
 		expect(normal.text).toBe("[09:00] 早餐\n[18:30] 会议(线下): 讨论方案");
+	});
+});
+
+describe("humanize: post-send meta-report detection", () => {
+	test("detects third-person delivery reports and standalone send confirmations", () => {
+		expect(isPostSendMetaReport("已发给她了，顺便附了张桌面截图作证据。")).toBe(true);
+		expect(isPostSendMetaReport("已经发给他了。")).toBe(true);
+		expect(isPostSendMetaReport("好的，已经帮你发到群里了")).toBe(true);
+		expect(isPostSendMetaReport("已发送。")).toBe(true);
+		expect(isPostSendMetaReport("消息已发送")).toBe(true);
+		expect(isPostSendMetaReport("Message sent.")).toBe(true);
+		expect(isPostSendMetaReport("Sent it to her.")).toBe(true);
+		expect(isPostSendMetaReport("Already sent to them")).toBe(true);
+	});
+
+	test("preserves legitimate user-facing follow-ups and empty text", () => {
+		expect(isPostSendMetaReport("")).toBe(false);
+		expect(isPostSendMetaReport("发过去了，你看看收到没")).toBe(false);
+		expect(isPostSendMetaReport("Owed tail after a tool send.")).toBe(false);
+		expect(isPostSendMetaReport("贴纸发错了，重发一个")).toBe(false);
 	});
 });
