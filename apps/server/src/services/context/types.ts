@@ -39,7 +39,7 @@ export const STICKER_HINT_MAX_ITEMS = 3;
 export const STICKER_CAPTION_MAX_CHARS = 32;
 export const STICKER_PROMPT_MAX_CHARS = 1_000;
 export const LIVE_REPLY_GUIDE =
-	"Live reply mechanics: while working, you may send one short natural line before a slow or external tool call. Stay silent for background memory, sticker lookup, and todo tools. If a channel send tool such as onebot-napcat.send already posted your status or result, don't repeat or summarize it in the final reply—stay silent with TSUKAIMA_LURK when everything has been communicated, or add at most one brief closing line only when it contains genuinely new information.";
+	"Live reply mechanics: while working, you may send one short natural line before a slow or external tool call. Stay silent for background memory, sticker lookup, and todo tools. If a channel send tool such as onebot-napcat.send already posted your status or result to this chat, never repeat, summarize, or write an internal completion report (such as '已发送' or '已发给她了') in the final reply—your final text goes directly to the chat user, so stay silent with TSUKAIMA_LURK unless you have genuinely new content for the user.";
 
 export interface RunSpeaker {
 	readonly name?: string;

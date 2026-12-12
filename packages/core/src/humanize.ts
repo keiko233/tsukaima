@@ -533,3 +533,35 @@ export function shapedReplyDelayMs(input: ShapedReplyDelayInput): number {
 	const jitter = 0.85 + 0.3 * Math.max(0, Math.min(1, random()));
 	return Math.max(0, Math.min(maxMs, Math.round(maxMs * lengthFactor * hourFactor * jitter)));
 }
+
+const META_REPORT_FILLER_PREFIX = String.raw`(?:(?:好的?|好了|嗯|行|ok|okay|done)[,，.。\s]+)?`;
+
+const THIRD_PERSON_SEND_REPORT = new RegExp(
+	`^${META_REPORT_FILLER_PREFIX}(?:(?:我)?(?:已|已经)(?:帮你|替你|为你)?(?:把[^，。！？\\n]{0,30})?(?:发|发送|转|转发|回|回复|传|送)(?:过去)?(?:给|到)(?:她|他|它|对方|群里|群|那[边里]|用户|主人|老板|管理员)|(?:i(?:'ve| have)\\s+)?(?:already\\s+)?(?:sent|forwarded|replied|delivered)(?:\\s+(?:it|that|this|the\\s+(?:message|reply|screenshot|image|file)))?\\s+to\\s+(?:her|him|them|the\\s+(?:user|group|chat|recipient)))`,
+	"iu",
+);
+
+const STANDALONE_SEND_ACK = new RegExp(
+	`^${META_REPORT_FILLER_PREFIX}(?:(?:消息|回复|内容|结果|截图|图片|文件)?(?:已|已经)?(?:成功)?(?:发送|发出|送达|发过去|发好|发完|传过去)(?:了|啦)?[。！!.]*|(?:(?:the\\s+)?(?:message|reply|response|screenshot|image|file)\\s+(?:has\\s+been\\s+|was\\s+)?)?(?:already\\s+)?sent[.!]*)$`,
+	"iu",
+);
+
+/**
+ * Detect internal post-tool-send status reports (e.g. "已发给她了，顺便附了张桌面截图作证据。" or
+ * "消息已发送。") that the model occasionally emits as its final turn text after a channel send tool
+ * already delivered to the current conversation.
+ */
+export function isPostSendMetaReport(text: string): boolean {
+	const trimmed = text.trim();
+	if (trimmed.length === 0) return false;
+	return THIRD_PERSON_SEND_REPORT.test(trimmed) || STANDALONE_SEND_ACK.test(trimmed);
+}
+
+/** True when outbound parts contain no media and their combined text is a post-send meta-report. */
+export function isPostSendMetaReportParts(
+	parts: readonly { readonly type: string; readonly text?: string }[],
+): boolean {
+	if (parts.some((part) => part.type !== "text")) return false;
+	const text = parts.map((part) => part.text ?? "").join("\n");
+	return isPostSendMetaReport(text);
+}

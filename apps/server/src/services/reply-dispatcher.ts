@@ -14,6 +14,8 @@ import {
 	type ConversationNarration,
 	type FastLaneReply,
 	extractLurkMarker,
+	isPostSendMetaReport,
+	isPostSendMetaReportParts,
 	prepareOutboundParts,
 	resolveOutboundEmojiPolicy,
 	sanitizeOutboundEmojiText,
@@ -1449,16 +1451,22 @@ export class ReplyDispatcher {
 			return { deliveryStatus: "suppressed", reason: "lurk", text: lurk.text };
 		}
 
+		const suppress = async (
+			reason: "already_shown" | "already_sent_via_tool",
+			text: string,
+		): Promise<ReplyDeliveryOutcome> => {
+			await this.#settleIntent(database, session.sessionId, answer.entryId);
+			await this.#settleExpectation(answer, session.sessionId, "suppressed", reason);
+			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
+			return { deliveryStatus: "suppressed", reason, text };
+		};
 		const stripped = stripNarratedPrefix(shownThisTurn, lurk.text);
 		if (stripped.duplicate) {
 			this.#logger.debug("assistant answer repeats text already shown this turn", {
 				conversationId: answer.conversationId,
 				entryId: answer.entryId,
 			});
-			await this.#settleIntent(database, session.sessionId, answer.entryId);
-			await this.#settleExpectation(answer, session.sessionId, "suppressed", "already_shown");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
-			return { deliveryStatus: "suppressed", reason: "already_shown", text: stripped.text };
+			return suppress("already_shown", stripped.text);
 		}
 		const answerText = stripped.text;
 		// The turn already showed substantive outbound content (a narration, a streamed line, or a
@@ -1466,15 +1474,18 @@ export class ReplyDispatcher {
 		// missing reply: settle the expectation instead of waiting for a follow-up send.
 		const midTurnSubstantive =
 			(recovered !== true && emissions.substantiveOutbound) || durableShown.substantive;
-		if (midTurnSubstantive && answerText.replace(NARRATION_IGNORABLE, "").length === 0) {
-			this.#logger.debug("assistant answer empty after mid-turn outbound content", {
+		if (
+			midTurnSubstantive &&
+			(answerText.replace(NARRATION_IGNORABLE, "").length === 0 || isPostSendMetaReport(answerText))
+		) {
+			this.#logger.debug("assistant answer suppressed after mid-turn outbound content", {
 				conversationId: answer.conversationId,
 				entryId: answer.entryId,
 			});
-			await this.#settleIntent(database, session.sessionId, answer.entryId);
-			await this.#settleExpectation(answer, session.sessionId, "suppressed", "already_shown");
-			await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
-			return { deliveryStatus: "suppressed", reason: "already_shown", text: answerText };
+			return suppress(
+				isPostSendMetaReport(answerText) ? "already_sent_via_tool" : "already_shown",
+				answerText,
+			);
 		}
 		if (answer.truncated === true) {
 			// Continuation was unavailable or the budget is spent: deliver the cut text as-is and
@@ -1510,25 +1521,16 @@ export class ReplyDispatcher {
 		let effectiveTransformedParts = transformed.parts;
 		if (turnToolSends !== undefined && turnToolSends.length > 0) {
 			effectiveTransformedParts = suppressDuplicateTextParts(transformed.parts, turnToolSends);
-			if (effectiveTransformedParts.length === 0) {
+			if (
+				effectiveTransformedParts.length === 0 ||
+				isPostSendMetaReportParts(effectiveTransformedParts)
+			) {
 				this.#logger.info("assistant final text suppressed after channel tool send", {
 					conversationId: answer.conversationId,
 					entryId: answer.entryId,
 					sessionId: session.sessionId,
 				});
-				await this.#settleIntent(database, session.sessionId, answer.entryId);
-				await this.#settleExpectation(
-					answer,
-					session.sessionId,
-					"suppressed",
-					"already_sent_via_tool",
-				);
-				await this.#settleRun(session.sessionId, "suppressed", undefined, anchor);
-				return {
-					deliveryStatus: "suppressed",
-					reason: "already_sent_via_tool",
-					text: lurk.text,
-				};
+				return suppress("already_sent_via_tool", lurk.text);
 			}
 		}
 		const sanitizedParts = this.#sanitizeOutboundParts(

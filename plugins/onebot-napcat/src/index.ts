@@ -11,6 +11,7 @@ import { OneBotChannelAdapter } from "./adapter.ts";
 import { oneBotPluginConfigSchema, resolveOneBotState, type OneBotPluginConfig } from "./config.ts";
 import { safeEndpoint } from "./logging.ts";
 import { oneBotNapCatManifest } from "./manifest.ts";
+import { formatSendToolResult } from "./send-note.ts";
 import type {
 	OneBotAudioTranscribe,
 	OneBotConfig,
@@ -114,7 +115,7 @@ const TOOL_DESCRIPTIONS: Record<OneBotActionMethod, string> = {
 	react: "Add or remove an emoji reaction on a message by messageId (or [msg:<id>]).",
 	readHistory:
 		"Read bounded platform history for the current chat (or an explicit target), including [msg:<id>] references.",
-	send: "Send text/media parts to the current chat (when target is omitted) or an explicit private/group target.",
+	send: "Send text/media parts to the current chat (when target is omitted) or an explicit private/group target. If you send to the current chat, reply with TSUKAIMA_LURK afterward unless you have genuinely new content for the user.",
 	sendForward:
 		"Send a combined/forward message bundle to the current chat (when target is omitted) or an explicit target.",
 	setAvatar: "Change the bot account avatar (disabled by default; admin only).",
@@ -825,9 +826,7 @@ function registerTools(context: PluginContext, runtime: OneBotRuntime): void {
 						],
 					} satisfies ToolResult;
 				}
-				return {
-					content: [{ text: JSON.stringify(outcome.result ?? null), type: "text" }],
-				} satisfies ToolResult;
+				return formatSendToolResult(method, input, toolContext, outcome.result);
 			},
 			lazy,
 			name: `onebot-napcat.${method}`,
