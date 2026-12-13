@@ -140,7 +140,9 @@ function deliveryModeLabel(mode: MessageDeliveryMode): string {
 }
 
 function deliveryModeClass(mode: MessageDeliveryMode): string {
-	return mode === "interrupt" ? "border-border-strong text-ink-soft" : "border-border text-muted-foreground";
+	return mode === "interrupt"
+		? "border-border-strong text-ink-soft"
+		: "border-border text-muted-foreground";
 }
 
 function DeliveryModeBadge({ mode }: { mode: MessageDeliveryMode }) {
@@ -265,6 +267,23 @@ function InlineMedia({ media }: { media: MediaContent & { mediaId: string } }) {
 }
 
 function MediaChip({ media }: { media: MediaContent }) {
+	const [audioFailed, setAudioFailed] = useState(false);
+	if (media.mediaKind === "audio" && media.mediaId !== undefined && !audioFailed) {
+		return (
+			<div className="flex max-w-full flex-col gap-1 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5">
+				<audio
+					controls
+					preload="metadata"
+					src={runtimeUrl(`/media/${encodeURIComponent(media.mediaId)}`)}
+					onError={() => setAudioFailed(true)}
+					className="h-8 max-w-[18rem]"
+				/>
+				{media.transcript?.trim() ? (
+					<span className="text-[11px] text-muted-foreground">{media.transcript.trim()}</span>
+				) : null}
+			</div>
+		);
+	}
 	return (
 		<span className="inline-flex items-center gap-1 rounded-lg bg-background/60 px-2 py-1 text-[11px] text-muted-foreground">
 			<PartIcon type={media.mediaKind} />
@@ -628,9 +647,7 @@ function SegmentHeader({ segment }: { segment: SegmentStatusActivityContent }) {
 	return (
 		<div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-[12px] leading-5 text-muted-foreground">
 			<span className="font-medium text-ink-soft">{m.run_segment_title()}</span>
-			<span>
-				{segmentTriggerLabel(segment.triggerKind)}
-			</span>
+			<span>{segmentTriggerLabel(segment.triggerKind)}</span>
 			{tone === "completed" || tone === "working" ? null : (
 				<span className={statusToneClass(tone)}>{segmentStatusLabel(segment.status)}</span>
 			)}
@@ -857,11 +874,7 @@ function AssistantRow({
 								elapsedSeconds={elapsed}
 							/>
 						) : timeIso === undefined ? null : (
-							<time
-								className="font-mono"
-								dateTime={timeIso}
-								title={formatDateTime(timeIso)}
-							>
+							<time className="font-mono" dateTime={timeIso} title={formatDateTime(timeIso)}>
 								{formatTimestamp(timeIso)}
 							</time>
 						)}

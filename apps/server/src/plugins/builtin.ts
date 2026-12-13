@@ -6,6 +6,7 @@ import { mediaUnderstandingPlugin } from "@tsukaima-plugin/media-understanding";
 import { oneBotNapCatPlugin } from "@tsukaima-plugin/onebot-napcat";
 import { proactiveSchedulerPlugin } from "@tsukaima-plugin/proactive-scheduler";
 import { skillsPlugin } from "@tsukaima-plugin/skills";
+import { speechGenerationPlugin } from "@tsukaima-plugin/speech-generation";
 import { stickerMemePlugin } from "@tsukaima-plugin/sticker-meme";
 import { videoGenerationPlugin } from "@tsukaima-plugin/video-generation";
 import type { TsukaimaPlugin } from "@tsukaima/sdk";
@@ -29,4 +30,5 @@ export const builtinPlugins: readonly TsukaimaPlugin[] = [
 	videoGenerationPlugin,
 	mediaUnderstandingPlugin,
 	deviceControlPlugin,
+	speechGenerationPlugin,
 ];

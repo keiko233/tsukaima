@@ -30,6 +30,7 @@
         "@tsukaima-plugin/onebot-napcat": "workspace:*",
         "@tsukaima-plugin/proactive-scheduler": "workspace:*",
         "@tsukaima-plugin/skills": "workspace:*",
+        "@tsukaima-plugin/speech-generation": "workspace:*",
         "@tsukaima-plugin/sticker-meme": "workspace:*",
         "@tsukaima-plugin/video-generation": "workspace:*",
         "@tsukaima/cache": "workspace:*",

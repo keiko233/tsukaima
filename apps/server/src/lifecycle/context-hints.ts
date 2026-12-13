@@ -124,16 +124,41 @@ async function renderMediaGenerationHints(input: {
 		}
 		if (entries.length >= 8) break;
 	}
-	if (!hasImage && !hasVideo) return undefined;
-	const toolsToUse = [
-		...(hasImage ? ["generate_image (for generating or editing images)"] : []),
-		...(hasVideo ? ["generate_video and video_job_status (for generating videos)"] : []),
-	].join(" and ");
-	const text = [
-		`Media generation tools available via tool_search: load and call ${toolsToUse} directly when a user asks to draw, generate, or edit images or videos—never claim you cannot generate media, and do not spawn a workspace/sandbox for ordinary image/video generation. Pass providerId/modelId when the user asks for a specific backend (such as acp:antigravity for agy or acp:codex for codex):`,
-		...entries,
-	].join("\n");
-	return text.length <= 1_000 ? text : text.slice(0, 1_000);
+	let speechHint: string | undefined;
+	if (
+		(await input.pluginSettings.isEnabled("speech-generation")) &&
+		input.pluginHost.context("speech-generation") !== undefined
+	) {
+		try {
+			const raw = await input.pluginHost.invokeRpc("speech-generation.turnContext", {});
+			const candidate =
+				typeof raw === "object" && raw !== null
+					? (raw as { readonly text?: unknown }).text
+					: undefined;
+			if (typeof candidate === "string" && candidate.trim().length > 0) {
+				speechHint = candidate.trim();
+			}
+		} catch {
+			// Ignore transient speech turn-context RPC errors.
+		}
+	}
+	if (!hasImage && !hasVideo && speechHint === undefined) return undefined;
+	const blocks: string[] = [];
+	if (hasImage || hasVideo) {
+		const toolsToUse = [
+			...(hasImage ? ["generate_image (for generating or editing images)"] : []),
+			...(hasVideo ? ["generate_video and video_job_status (for generating videos)"] : []),
+		].join(" and ");
+		blocks.push(
+			`Media generation tools available via tool_search: load and call ${toolsToUse} directly when a user asks to draw, generate, or edit images or videos—never claim you cannot generate media, and do not spawn a workspace/sandbox for ordinary image/video generation. Pass providerId/modelId when the user asks for a specific backend (such as acp:antigravity for agy or acp:codex for codex):`,
+			...entries,
+		);
+	}
+	if (speechHint !== undefined) {
+		blocks.push(speechHint);
+	}
+	const text = blocks.join("\n");
+	return text.length <= 1_400 ? text : text.slice(0, 1_400);
 }
 
 async function renderWorkspaceModelHints(pluginHost: PluginHost): Promise<string | undefined> {
