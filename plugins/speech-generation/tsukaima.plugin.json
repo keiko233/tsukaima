@@ -1,0 +1,106 @@
+{
+	"name": "speech-generation",
+	"version": "0.1.0",
+	"apiVersion": "1",
+	"kind": "builtin",
+	"migrations": { "directory": "migrations" },
+	"permissions": [
+		"ui.panel",
+		"tools",
+		"media.read",
+		"media.write",
+		"conversation.read",
+		"channel.send",
+		"storage.global",
+		"audit.write",
+		"ingress.http",
+		"ingress.public"
+	],
+	"tools": [],
+	"hooks": [{ "name": "after.reply" }],
+	"ui": [],
+	"configSchema": {
+		"type": "object",
+		"properties": {
+			"enabled": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_enabled",
+				"descriptionKey": "config_enabled_hint"
+			},
+			"autoReplyMode": {
+				"type": "string",
+				"enum": ["off", "mirror-audio", "always"],
+				"default": "off",
+				"titleKey": "config_auto_reply_mode",
+				"descriptionKey": "config_auto_reply_mode_hint"
+			},
+			"defaultVoiceProfileId": {
+				"type": "string",
+				"default": "",
+				"titleKey": "config_default_voice_profile",
+				"descriptionKey": "config_default_voice_profile_hint"
+			},
+			"defaultBackendId": {
+				"type": "string",
+				"default": "host-models",
+				"titleKey": "config_default_backend",
+				"descriptionKey": "config_default_backend_hint"
+			},
+			"defaultFormat": {
+				"type": "string",
+				"enum": ["mp3", "wav", "opus", "ogg", "aac"],
+				"default": "mp3",
+				"titleKey": "config_default_format",
+				"descriptionKey": "config_default_format_hint"
+			},
+			"maxAutoReplyChars": {
+				"type": "integer",
+				"minimum": 40,
+				"maximum": 2500,
+				"default": 600,
+				"titleKey": "config_max_auto_chars",
+				"descriptionKey": "config_max_auto_chars_hint"
+			},
+			"maxToolChars": {
+				"type": "integer",
+				"minimum": 100,
+				"maximum": 10000,
+				"default": 2500,
+				"titleKey": "config_max_tool_chars",
+				"descriptionKey": "config_max_tool_chars_hint"
+			},
+			"refUrlTtlSeconds": {
+				"type": "integer",
+				"minimum": 5,
+				"maximum": 300,
+				"default": 30,
+				"titleKey": "config_ref_url_ttl",
+				"descriptionKey": "config_ref_url_ttl_hint"
+			},
+			"fishAudioApiKey": {
+				"type": "string",
+				"default": "",
+				"titleKey": "config_fish_api_key",
+				"descriptionKey": "config_fish_api_key_hint"
+			},
+			"openaiSpeechApiKey": {
+				"type": "string",
+				"default": "",
+				"titleKey": "config_openai_speech_api_key",
+				"descriptionKey": "config_openai_speech_api_key_hint"
+			},
+			"backendsJson": {
+				"type": "string",
+				"default": "[]",
+				"titleKey": "config_backends_json",
+				"descriptionKey": "config_backends_json_hint"
+			}
+		}
+	},
+	"configEnv": {
+		"fishAudioApiKey": "FISH_AUDIO_API_KEY",
+		"openaiSpeechApiKey": "OPENAI_SPEECH_API_KEY"
+	},
+	"secretKeys": ["fishAudioApiKey", "openaiSpeechApiKey"]
+}
