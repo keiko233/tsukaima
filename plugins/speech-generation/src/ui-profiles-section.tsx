@@ -19,15 +19,15 @@ import {
 	usePluginRpc,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
-import { Mic, Play, Plus, Trash2, Upload, Volume2 } from "lucide-react";
-import { useState, type ChangeEvent } from "react";
+import { Edit3, Mic, Play, Plus, Trash2, Volume2, X } from "lucide-react";
+import { useState } from "react";
 import {
 	SPEECH_PROFILES_DELETE_RPC,
 	SPEECH_PROFILES_UPSERT_RPC,
-	SPEECH_REFS_UPLOAD_RPC,
 	SPEECH_SYNTHESIZE_PREVIEW_RPC,
 } from "./manifest.ts";
 import type { SpeechGenerationSnapshot } from "./rpc.ts";
+import { SpeechClipTrimmer, type ClipSlotTarget } from "./ui-clip-trimmer.tsx";
 
 interface PreviewResult {
 	readonly backendId: string;
@@ -43,19 +43,6 @@ function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const reader = new FileReader();
-		reader.addEventListener("load", () => resolve(String(reader.result ?? "")), { once: true });
-		reader.addEventListener(
-			"error",
-			() => reject(reader.error ?? new Error("Failed to read audio file")),
-			{ once: true },
-		);
-		reader.readAsDataURL(file);
-	});
-}
-
 export function SpeechProfilesSection(props: {
 	readonly onSnapshotChange: (snapshot: SpeechGenerationSnapshot) => void;
 	readonly profiles: readonly VoiceProfile[];
@@ -69,7 +56,8 @@ export function SpeechProfilesSection(props: {
 	const [description, setDescription] = useState("");
 	const [preferredDriver, setPreferredDriver] = useState<SpeechDriverKind | "">("");
 	const [defaultSpeed, setDefaultSpeed] = useState("1.0");
-	const [refMediaId, setRefMediaId] = useState("");
+	const [primaryRef, setPrimaryRef] = useState<VoiceReferenceClip | undefined>();
+	const [emotionRefs, setEmotionRefs] = useState<Record<string, VoiceReferenceClip>>({});
 	const [refPromptText, setRefPromptText] = useState("");
 	const [refLanguage, setRefLanguage] = useState<SpeechLanguage>("auto");
 	const [fishRefId, setFishRefId] = useState("");
@@ -82,38 +70,43 @@ export function SpeechProfilesSection(props: {
 	const [previewing, setPreviewing] = useState(false);
 	const [previewResult, setPreviewResult] = useState<PreviewResult | null>(null);
 
-	const handleUploadClip = async (event: ChangeEvent<HTMLInputElement>) => {
-		const file = event.target.files?.[0];
-		if (file === undefined) return;
-		try {
-			const base64 = await readFileAsDataUrl(file);
-			const uploaded = await rpc.call<{
-				readonly mediaId: string;
-				readonly mimeType: string;
-				readonly sha256: string;
-			}>(SPEECH_REFS_UPLOAD_RPC, {
-				base64,
-				fileName: file.name,
-				mimeType: file.type || "audio/wav",
-			});
-			setRefMediaId(uploaded.mediaId);
-		} catch (error) {
-			toast.error("Upload failed", errorMessage(error));
+	const handleLoadProfileForEdit = (profile: VoiceProfile) => {
+		setName(profile.name);
+		setProfileId(profile.id);
+		setDescription(profile.description);
+		setPreferredDriver(profile.preferredDriver ?? "");
+		setDefaultSpeed(String(profile.defaultSpeed));
+		setPrimaryRef(profile.primaryRef);
+		setEmotionRefs({ ...profile.emotionRefs });
+		setRefPromptText(profile.primaryRef?.promptText ?? "");
+		setRefLanguage(profile.primaryRef?.language ?? "auto");
+		setFishRefId(profile.providerBindings.fishAudio?.referenceId ?? "");
+		setOpenAiVoice(profile.providerBindings.openai?.voice ?? "");
+		setPreviewProfileId(profile.id);
+	};
+
+	const handleClipUploaded = (slot: ClipSlotTarget, clip: VoiceReferenceClip) => {
+		if (slot === "primary") {
+			setPrimaryRef(clip);
+			setRefPromptText(clip.promptText);
+			setRefLanguage(clip.language);
+			return;
 		}
+		setEmotionRefs((prev) => ({ ...prev, [slot]: clip }));
 	};
 
 	const handleSaveProfile = async () => {
 		if (name.trim().length === 0) return;
 		setSaving(true);
 		try {
-			const primaryRef: VoiceReferenceClip | undefined =
-				refMediaId.trim().length > 0
-					? {
+			const effectivePrimary: VoiceReferenceClip | undefined =
+				primaryRef === undefined
+					? undefined
+					: {
+							...primaryRef,
 							language: refLanguage,
-							mediaId: refMediaId.trim(),
 							promptText: refPromptText.trim(),
-						}
-					: undefined;
+						};
 			const speedNum = Number.parseFloat(defaultSpeed);
 			const res = await rpc.call<{
 				readonly profile: VoiceProfile;
@@ -121,10 +114,11 @@ export function SpeechProfilesSection(props: {
 			}>(SPEECH_PROFILES_UPSERT_RPC, {
 				defaultSpeed: Number.isFinite(speedNum) ? Math.min(3, Math.max(0.25, speedNum)) : 1,
 				description: description.trim(),
+				emotionRefs,
 				...(profileId.trim().length > 0 ? { id: profileId.trim() } : {}),
 				name: name.trim(),
 				preferredDriver: preferredDriver === "" ? null : preferredDriver,
-				...(primaryRef === undefined ? {} : { primaryRef }),
+				...(effectivePrimary === undefined ? {} : { primaryRef: effectivePrimary }),
 				providerBindings: {
 					...(fishRefId.trim().length > 0 ? { fishAudio: { referenceId: fishRefId.trim() } } : {}),
 					...(openAiVoice.trim().length > 0 ? { openai: { voice: openAiVoice.trim() } } : {}),
@@ -135,6 +129,8 @@ export function SpeechProfilesSection(props: {
 			setName("");
 			setProfileId("");
 			setDescription("");
+			setPrimaryRef(undefined);
+			setEmotionRefs({});
 		} catch (error) {
 			toast.error("Save failed", errorMessage(error));
 		} finally {
@@ -182,98 +178,145 @@ export function SpeechProfilesSection(props: {
 					/>
 				) : (
 					<div className="space-y-2">
-						{props.profiles.map((profile) => (
-							<div
-								key={profile.id}
-								className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 p-3"
-							>
-								<div>
-									<div className="text-sm font-medium">
-										{profile.name}{" "}
-										<code className="font-mono text-xs text-muted-foreground">({profile.id})</code>
+						{props.profiles.map((profile) => {
+							const emoKeys = Object.keys(profile.emotionRefs);
+							return (
+								<div
+									key={profile.id}
+									className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 p-3"
+								>
+									<div>
+										<div className="text-sm font-medium">
+											{profile.name}{" "}
+											<code className="font-mono text-xs text-muted-foreground">
+												({profile.id})
+											</code>
+										</div>
+										<div className="text-xs text-muted-foreground">
+											{profile.preferredDriver ?? "auto"} · {profile.defaultSpeed}x
+											{profile.primaryRef
+												? ` · ref:${profile.primaryRef.mediaId.slice(0, 10)}`
+												: ""}
+											{emoKeys.length > 0 ? ` · emo:[${emoKeys.join(", ")}]` : ""}
+											{profile.description ? ` · ${profile.description}` : ""}
+										</div>
 									</div>
-									<div className="text-xs text-muted-foreground">
-										{profile.preferredDriver ?? "auto"} · {profile.defaultSpeed}x
-										{profile.primaryRef ? ` · ref:${profile.primaryRef.mediaId.slice(0, 12)}` : ""}
-										{profile.description ? ` · ${profile.description}` : ""}
+									<div className="flex items-center gap-1.5">
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => handleLoadProfileForEdit(profile)}
+										>
+											<Edit3 className="size-3.5" />
+											{t.t("profiles_edit")}
+										</Button>
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => setPreviewProfileId(profile.id)}
+										>
+											<Volume2 className="size-3.5" />
+											{profile.id}
+										</Button>
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => void handleDeleteProfile(profile.id)}
+										>
+											<Trash2 className="size-3.5" />
+											{t.t("profiles_delete")}
+										</Button>
 									</div>
 								</div>
-								<div className="flex items-center gap-1.5">
-									<Button size="sm" variant="ghost" onClick={() => setPreviewProfileId(profile.id)}>
-										<Volume2 className="size-3.5" />
-										{profile.id}
-									</Button>
-									<Button
-										size="sm"
-										variant="ghost"
-										onClick={() => void handleDeleteProfile(profile.id)}
-									>
-										<Trash2 className="size-3.5" />
-										{t.t("profiles_delete")}
-									</Button>
-								</div>
-							</div>
-						))}
+							);
+						})}
 					</div>
 				)}
 
-				<div className="mt-4 grid gap-3 rounded-lg border border-border/70 p-3 sm:grid-cols-2">
-					<Field label={t.t("profiles_name")}>
-						<Input value={name} onChange={setName} />
-					</Field>
-					<Field label={t.t("profiles_id")}>
-						<Input placeholder="auto-slug" value={profileId} onChange={setProfileId} />
-					</Field>
-					<Field label={t.t("profiles_driver")}>
-						<select
-							className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
-							value={preferredDriver}
-							onChange={(e) => setPreferredDriver(e.target.value as SpeechDriverKind | "")}
-						>
-							<option value="">auto</option>
-							{SPEECH_DRIVER_KINDS.map((kind) => (
-								<option key={kind} value={kind}>
-									{kind}
-								</option>
-							))}
-						</select>
-					</Field>
-					<Field label={t.t("profiles_speed")}>
-						<Input value={defaultSpeed} onChange={setDefaultSpeed} />
-					</Field>
-					<Field label={t.t("profiles_ref_prompt")}>
-						<Input value={refPromptText} onChange={setRefPromptText} />
-					</Field>
-					<Field label={t.t("profiles_ref_lang")}>
-						<select
-							className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
-							value={refLanguage}
-							onChange={(e) => setRefLanguage(e.target.value as SpeechLanguage)}
-						>
-							{SPEECH_LANGUAGES.map((lang) => (
-								<option key={lang} value={lang}>
-									{lang}
-								</option>
-							))}
-						</select>
-					</Field>
-					<Field label={t.t("profiles_fish_ref_id")}>
-						<Input value={fishRefId} onChange={setFishRefId} />
-					</Field>
-					<Field label={t.t("profiles_openai_voice")}>
-						<Input placeholder="alloy" value={openAiVoice} onChange={setOpenAiVoice} />
-					</Field>
-					<div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-						<label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted/60">
-							<Upload className="size-3.5" />
-							{t.t("profiles_upload_ref")}
-							<input accept="audio/*" className="hidden" type="file" onChange={handleUploadClip} />
-						</label>
-						{refMediaId ? (
-							<span className="font-mono text-xs text-muted-foreground">
-								{t.t("profiles_ref_bound", { mediaId: refMediaId })}
+				<div className="mt-4 space-y-3 rounded-lg border border-border/70 p-3">
+					<div className="grid gap-3 sm:grid-cols-2">
+						<Field label={t.t("profiles_name")}>
+							<Input value={name} onChange={setName} />
+						</Field>
+						<Field label={t.t("profiles_id")}>
+							<Input placeholder="auto-slug" value={profileId} onChange={setProfileId} />
+						</Field>
+						<Field label={t.t("profiles_driver")}>
+							<select
+								className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
+								value={preferredDriver}
+								onChange={(e) => setPreferredDriver(e.target.value as SpeechDriverKind | "")}
+							>
+								<option value="">auto</option>
+								{SPEECH_DRIVER_KINDS.map((kind) => (
+									<option key={kind} value={kind}>
+										{kind}
+									</option>
+								))}
+							</select>
+						</Field>
+						<Field label={t.t("profiles_speed")}>
+							<Input value={defaultSpeed} onChange={setDefaultSpeed} />
+						</Field>
+						<Field label={t.t("profiles_ref_prompt")}>
+							<Input value={refPromptText} onChange={setRefPromptText} />
+						</Field>
+						<Field label={t.t("profiles_ref_lang")}>
+							<select
+								className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
+								value={refLanguage}
+								onChange={(e) => setRefLanguage(e.target.value as SpeechLanguage)}
+							>
+								{SPEECH_LANGUAGES.map((lang) => (
+									<option key={lang} value={lang}>
+										{lang}
+									</option>
+								))}
+							</select>
+						</Field>
+						<Field label={t.t("profiles_fish_ref_id")}>
+							<Input value={fishRefId} onChange={setFishRefId} />
+						</Field>
+						<Field label={t.t("profiles_openai_voice")}>
+							<Input placeholder="alloy" value={openAiVoice} onChange={setOpenAiVoice} />
+						</Field>
+					</div>
+
+					<SpeechClipTrimmer
+						defaultLanguage={refLanguage}
+						defaultPromptText={refPromptText}
+						onClipUploaded={handleClipUploaded}
+					/>
+
+					<div className="flex flex-wrap items-center gap-2">
+						{primaryRef ? (
+							<span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs">
+								{t.t("profiles_ref_bound", { mediaId: primaryRef.mediaId.slice(0, 12) })}
+								<button type="button" onClick={() => setPrimaryRef(undefined)}>
+									<X className="size-3" />
+								</button>
 							</span>
 						) : null}
+						{Object.entries(emotionRefs).map(([emo, clip]) => (
+							<span
+								key={emo}
+								className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs"
+							>
+								{emo}:{clip.mediaId.slice(0, 8)}
+								<button
+									type="button"
+									onClick={() =>
+										setEmotionRefs((prev) => {
+											const next = { ...prev };
+											delete next[emo];
+											return next;
+										})
+									}
+								>
+									<X className="size-3" />
+								</button>
+							</span>
+						))}
 						<div className="ml-auto">
 							<Button
 								disabled={saving || name.trim().length === 0}

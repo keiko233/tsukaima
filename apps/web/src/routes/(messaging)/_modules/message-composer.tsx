@@ -11,10 +11,12 @@ import {
 	SelectItem,
 	SelectTrigger,
 } from "@tsukaima/ui/components/motion/select";
+import type { MessagePart } from "@tsukaima/contracts";
 import type { MessageDeliveryMode, MessageSummary } from "@/lib/api";
 import { orpc } from "@/lib/api";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
+import { VoiceComposerButton } from "./voice-composer-button";
 
 /** Read the per-session mode, upgrading the old `queue` value written before steer existed. */
 function storedDeliveryMode(key: string): MessageDeliveryMode {
@@ -47,6 +49,7 @@ export function MessageComposer({
 	modeRequest?: { mode: MessageDeliveryMode; nonce: number } | undefined;
 	onSend: (input: {
 		mode: MessageDeliveryMode;
+		parts?: MessagePart[];
 		references?: { messageId?: string; sessionId: string }[];
 		text: string;
 	}) => Promise<MessageSummary>;
@@ -93,10 +96,11 @@ export function MessageComposer({
 		localStorage.setItem(modeKey, next);
 	};
 
-	const submit = async (value: string) => {
+	const submit = async (value: string, parts?: MessagePart[]) => {
 		try {
 			const message = await onSend({
 				mode,
+				...(parts === undefined || parts.length === 0 ? {} : { parts }),
 				...(references.length === 0
 					? {}
 					: { references: references.map((reference) => ({ sessionId: reference.sessionId })) }),
@@ -284,6 +288,15 @@ export function MessageComposer({
 					leadingAction={
 						<span className="flex items-center gap-0.5">
 							{referencePicker}
+							<VoiceComposerButton
+								disabled={disabled || sending}
+								onAppendTranscript={(spoken) =>
+									updateText(text.trim().length === 0 ? spoken : `${text.trimEnd()} ${spoken}`)
+								}
+								onSendVoice={async (payload) => {
+									await submit(payload.text, payload.parts);
+								}}
+							/>
 							{modeSelect}
 						</span>
 					}

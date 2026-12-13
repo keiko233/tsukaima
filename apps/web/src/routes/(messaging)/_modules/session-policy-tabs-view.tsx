@@ -26,6 +26,7 @@ import {
 	textareaClass,
 } from "../../_modules/policy/conversation-policy-fields";
 import { InlineError } from "../../_modules/shell/primitives";
+import { PolicyRevisionHistorySection, SessionVoiceOverrideCard } from "./session-voice-card";
 
 export const listValue = (values: readonly string[]): string => values.join(", ");
 export const splitValue = (value: string): string[] =>
@@ -404,9 +405,7 @@ export function PolicyPacingTabView({
 					</div>
 
 					<div className="space-y-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">
-							{m.policy_section_social()}
-						</h3>
+						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_social()}</h3>
 						<PolicySocialFields draft={draft} onChange={onChange} />
 					</div>
 
@@ -442,6 +441,7 @@ export interface PolicyPersonaTabViewProps {
 	personaId: string;
 	personas: readonly PersonaSummary[];
 	savingPersona?: boolean;
+	sessionId?: string;
 }
 
 export function PolicyPersonaTabView({
@@ -459,6 +459,7 @@ export function PolicyPersonaTabView({
 	personaId,
 	personas,
 	savingPersona = false,
+	sessionId,
 }: PolicyPersonaTabViewProps) {
 	const selectedPersona = personas.find((entry) => entry.id === personaId);
 
@@ -515,30 +516,10 @@ export function PolicyPersonaTabView({
 				</div>
 			</section>
 
-			<section className="space-y-2 border-t border-border/60 pt-3">
-				<h3 className="text-xs font-semibold text-foreground">{m.policy_history()}</h3>
-				{history === undefined || history.length === 0 ? (
-					<p className="text-[11px] text-muted-foreground">{m.policy_history_empty()}</p>
-				) : (
-					<ul className="space-y-1.5">
-						{history.map((revision) => (
-							<li
-								key={revision.id}
-								className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-[11px]"
-							>
-								<span className="min-w-0 truncate">
-									{m.policy_version({ version: revision.policy.version })} · {revision.createdAt}
-								</span>
-								{revision.isActive ? (
-									<span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-										{m.policy_revision_active()}
-									</span>
-								) : null}
-							</li>
-						))}
-					</ul>
-				)}
-			</section>
+			{sessionId ? (
+				<SessionVoiceOverrideCard selectedPersona={selectedPersona} sessionId={sessionId} />
+			) : null}
+			<PolicyRevisionHistorySection history={history} />
 		</PolicyTabShell>
 	);
 }

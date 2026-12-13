@@ -60,5 +60,20 @@
 	"backends_add_fish": "添加 Fish Audio 模板",
 	"backends_add_siliconflow": "添加 SiliconFlow 模板",
 	"save_settings": "保存配置",
-	"saved_toast": "语音合成配置已保存"
+	"saved_toast": "语音合成配置已保存",
+	"profiles_edit": "编辑",
+	"trim_heading": "参考干声波形裁剪与录音",
+	"trim_hint": "上传音频或直接使用麦克风录制，可裁剪 3–10 秒黄金干声区间并按情绪槽位绑定。",
+	"trim_record_start": "麦克风录制",
+	"trim_record_stop": "停止录制",
+	"trim_slot": "绑定槽位",
+	"trim_slot_primary": "主说话人干声",
+	"trim_start_sec": "起点（秒）",
+	"trim_end_sec": "终点（秒）",
+	"trim_preview": "试听选段",
+	"trim_apply_upload": "裁剪并上传 WAV",
+	"trim_uploaded_toast": "参考干声已裁剪并写入媒体库",
+	"trim_upload_failed": "上传参考干声失败",
+	"trim_decode_failed": "无法解码音频文件",
+	"trim_mic_unavailable": "无法访问麦克风"
 }

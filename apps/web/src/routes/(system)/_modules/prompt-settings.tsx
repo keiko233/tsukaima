@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
-import type { PersonaSummary, PromptKey } from "@tsukaima/contracts";
+import type { PersonaSummary, PersonaVoiceBinding, PromptKey } from "@tsukaima/contracts";
 import {
 	Disclosure,
 	DisclosurePanel,
@@ -15,6 +15,12 @@ import {
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+import {
+	PersonaIdentityInputs,
+	PersonaVoiceFields,
+	normalizePersonaVoiceDraft,
+	samePersonaVoice,
+} from "./persona-voice-fields";
 
 const labels: Record<PromptKey, () => string> = {
 	"chat-system": m.prompts_chat,
@@ -54,10 +60,7 @@ function PromptText({
 	const id = useId();
 	return (
 		<div className="space-y-1.5">
-			<label
-				htmlFor={id}
-				className="block text-xs font-medium text-muted-foreground"
-			>
+			<label htmlFor={id} className="block text-xs font-medium text-muted-foreground">
 				{label}
 			</label>
 			<textarea
@@ -72,13 +75,11 @@ function PromptText({
 }
 
 function ErrorText({ error }: { error: Error | null }) {
-	return (
-		error && (
-			<p role="alert" className="text-xs text-destructive">
-				{error.message}
-			</p>
-		)
-	);
+	return error ? (
+		<p role="alert" className="text-xs text-destructive">
+			{error.message}
+		</p>
+	) : null;
 }
 
 function EditorHeading({ children, meta }: { children: ReactNode; meta?: ReactNode }) {
@@ -185,9 +186,10 @@ function TemplateEditor({
 function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGlobal: boolean }) {
 	const client = useQueryClient();
 	const [draft, setDraft] = useState<string>();
+	const [voiceDraft, setVoiceDraft] = useState<PersonaVoiceBinding | undefined>(persona.voice);
 	const refresh = () => client.invalidateQueries({ queryKey: orpc.admin.personas.key() });
 	const save = useMutation(
-		orpc.admin.personas.updatePrompt.mutationOptions({
+		orpc.admin.personas.upsert.mutationOptions({
 			onSuccess: async () => {
 				await refresh();
 				setDraft(undefined);
@@ -195,23 +197,28 @@ function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGloba
 		}),
 	);
 	const bind = useMutation(orpc.admin.personas.bindPersona.mutationOptions({ onSuccess: refresh }));
+	const nextPrompt = draft ?? persona.prompt;
+	const voiceChanged = !samePersonaVoice(voiceDraft, persona.voice);
+	const dirty = (draft !== undefined && draft !== persona.prompt) || voiceChanged;
 	return (
 		<div className="space-y-4">
-			<EditorHeading meta={isGlobal ? m.prompts_global() : undefined}>
-				{persona.name}
-			</EditorHeading>
-			<PromptText
-				label={m.prompts_persona()}
-				value={draft ?? persona.prompt}
-				onChange={(text) => setDraft(text)}
-			/>
+			<EditorHeading meta={isGlobal ? m.prompts_global() : undefined}>{persona.name}</EditorHeading>
+			<PersonaVoiceFields value={voiceDraft} onChange={setVoiceDraft} />
+			<PromptText label={m.prompts_persona()} value={nextPrompt} onChange={setDraft} />
 			<ActionBar>
 				<Button
 					size="sm"
-					disabled={!draft?.trim() || draft === persona.prompt || save.isPending}
-					onClick={() => {
-						if (draft !== undefined) save.mutate({ id: persona.id, prompt: draft });
-					}}
+					disabled={!nextPrompt.trim() || !dirty || save.isPending}
+					onClick={() =>
+						save.mutate({
+							id: persona.id,
+							name: persona.name,
+							prompt: nextPrompt,
+							selfAliases: persona.selfAliases,
+							summary: persona.summary,
+							voice: normalizePersonaVoiceDraft(voiceDraft),
+						})
+					}
 				>
 					{m.prompts_save()}
 				</Button>
@@ -223,13 +230,14 @@ function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGloba
 				>
 					{m.prompts_bind_global()}
 				</Button>
-				{draft && (
+				{dirty && (
 					<Button
 						size="sm"
 						variant="ghost"
 						disabled={save.isPending}
 						onClick={() => {
 							setDraft(undefined);
+							setVoiceDraft(persona.voice);
 							save.reset();
 							void refresh();
 						}}
@@ -248,12 +256,14 @@ function NewPersona() {
 	const [name, setName] = useState("");
 	const [summary, setSummary] = useState("");
 	const [prompt, setPrompt] = useState("");
+	const [voice, setVoice] = useState<PersonaVoiceBinding>();
 	const create = useMutation(
 		orpc.admin.personas.upsert.mutationOptions({
 			onSuccess: async () => {
 				setName("");
 				setSummary("");
 				setPrompt("");
+				setVoice(undefined);
 				await client.invalidateQueries({ queryKey: orpc.admin.personas.key() });
 			},
 		}),
@@ -263,36 +273,24 @@ function NewPersona() {
 			className="space-y-4"
 			onSubmit={(event) => {
 				event.preventDefault();
-				create.mutate({ name, summary, prompt });
+				const normalizedVoice = normalizePersonaVoiceDraft(voice);
+				create.mutate({
+					name,
+					prompt,
+					summary,
+					...(normalizedVoice === null ? {} : { voice: normalizedVoice }),
+				});
 			}}
 		>
 			<EditorHeading>{m.prompts_create_persona()}</EditorHeading>
-			<div className="grid gap-3 sm:grid-cols-2">
-				<label className="space-y-1.5 text-xs">
-					<span className="block text-xs font-medium text-muted-foreground">
-						{m.prompts_persona_name()}
-					</span>
-					<input
-						className={inputClass}
-						required
-						maxLength={120}
-						value={name}
-						onChange={(event) => setName(event.target.value)}
-					/>
-				</label>
-				<label className="space-y-1.5 text-xs">
-					<span className="block text-xs font-medium text-muted-foreground">
-						{m.prompts_persona_summary()}
-					</span>
-					<input
-						className={inputClass}
-						required
-						maxLength={1_000}
-						value={summary}
-						onChange={(event) => setSummary(event.target.value)}
-					/>
-				</label>
-			</div>
+			<PersonaIdentityInputs
+				inputClass={inputClass}
+				name={name}
+				onNameChange={setName}
+				onSummaryChange={setSummary}
+				summary={summary}
+			/>
+			<PersonaVoiceFields value={voice} onChange={setVoice} />
 			<PromptText label={m.prompts_persona()} value={prompt} onChange={setPrompt} />
 			<ActionBar>
 				<Button type="submit" size="sm" disabled={create.isPending || !prompt.trim()}>
@@ -307,9 +305,7 @@ function NewPersona() {
 function SelectorGroup({ children, title }: { children: ReactNode; title: string }) {
 	return (
 		<div>
-			<h3 className="px-3 pb-1 text-[13px] font-medium text-muted-foreground">
-				{title}
-			</h3>
+			<h3 className="px-3 pb-1 text-[13px] font-medium text-muted-foreground">{title}</h3>
 			<ul>{children}</ul>
 		</div>
 	);

@@ -101,3 +101,7 @@ export function useToast(): ToastApi {
 	if (value === null) throw new Error("useToast must be used within ToastProvider");
 	return value;
 }
+
+export function useOptionalToast(): ToastApi | null {
+	return useContext(ToastContext);
+}

@@ -39,6 +39,15 @@ export {
 	SPEECH_TURN_CONTEXT_RPC,
 	speechGenerationManifest,
 } from "./manifest.ts";
+export {
+	computeWaveformPeaks,
+	encodeAudioChannelsToWav,
+	encodeInt16PcmToWav,
+	parseWavBytes,
+	sliceChannelSamples,
+	type SlicedAudioClip,
+	type WavDecodedAudio,
+} from "./audio-wav-trim.ts";
 export { VoiceProfileStore } from "./profile-store.ts";
 export { ReferenceAudioIngress } from "./ref-ingress.ts";
 export { renderSpeechTurnContextHint, type SpeechGenerationSnapshot } from "./rpc.ts";
