@@ -649,6 +649,13 @@ export class LocalModelRegistry implements PluginModelRegistry {
 	async transcribeAudio(
 		request: PluginAudioTranscribeRequest,
 	): Promise<PluginAudioTranscribeResult> {
+		if (request.providerId !== undefined) {
+			const explicit = this.#providers.get(request.providerId);
+			if (explicit?.transcribeAudio !== undefined) return explicit.transcribeAudio(request);
+			if (explicit?.audioTranscribe !== undefined) {
+				return explicit.audioTranscribe.transcribeAudio(request);
+			}
+		}
 		const providers = this.#providersFor(request.modelId, "audio.transcribe");
 		for (const provider of providers) {
 			if (provider.transcribeAudio !== undefined) return provider.transcribeAudio(request);

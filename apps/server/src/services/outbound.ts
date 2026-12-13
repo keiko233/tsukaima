@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 import {
 	messagePartsText,
 	messagePartSchema,
@@ -593,7 +593,12 @@ export class OutboundService {
 			})
 			.from(conversations)
 			.innerJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
-			.where(eq(conversations.durableConversationId, durableConversationId))
+			.where(
+				or(
+					eq(conversations.durableConversationId, durableConversationId),
+					eq(conversations.id, durableConversationId),
+				),
+			)
 			.orderBy(desc(conversations.updatedAt))
 			.limit(1);
 		if (row === undefined) {

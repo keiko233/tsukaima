@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { messagePartSchema } from "../base.ts";
 import { modelSelectionSchema, thinkingLevelSchema } from "../policy.ts";
 import { modelRefSchema } from "./diagnostics-and-settings.ts";
 import { logLevelSchema, messageDeliveryModeSchema } from "./messages.ts";
@@ -110,6 +111,7 @@ export const sessionsSendInputSchema = z.object({
 	 * generation, and `follow-up` runs after the current turn settles.
 	 */
 	mode: messageDeliveryModeSchema.optional(),
+	parts: z.array(messagePartSchema).max(16).optional(),
 	references: z
 		.array(
 			z.object({
