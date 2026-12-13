@@ -13,6 +13,7 @@ import {
 	resolveToolName,
 	resolveToolPolicy,
 	submitVideoJobPluginModel,
+	synthesizeSpeechPluginModel,
 	type AuditEntry,
 	type TsukaimaPlugin,
 	type PluginContext,
@@ -20,6 +21,8 @@ import {
 	type PluginDecisionChoiceResult,
 	type PluginImageGenerateRequest,
 	type PluginImageGenerateResult,
+	type PluginSpeechSynthesizeRequest,
+	type PluginSpeechSynthesizeResult,
 	type PluginVideoGenerateRequest,
 	type PluginVideoJobHandle,
 	type PluginVideoJobStatus,
@@ -452,6 +455,13 @@ export class PluginHost {
 		request: PluginImageGenerateRequest,
 	): Promise<PluginImageGenerateResult> {
 		return await generateImagePluginModel(this.#modelProviders, request);
+	}
+
+	/** Runs speech synthesis through a registered provider implementing `synthesizeSpeech`. */
+	async synthesizeSpeechModel(
+		request: PluginSpeechSynthesizeRequest,
+	): Promise<PluginSpeechSynthesizeResult> {
+		return await synthesizeSpeechPluginModel(this.#modelProviders, request);
 	}
 
 	/** Submits an async video generation job through a registered provider. */
@@ -1300,6 +1310,8 @@ export class PluginHost {
 								},
 							},
 				),
+			synthesizeSpeech: async (request: PluginSpeechSynthesizeRequest) =>
+				await synthesizeSpeechPluginModel(this.#modelProviders, request),
 			generateImage: async (request: PluginImageGenerateRequest) =>
 				await generateImagePluginModel(this.#modelProviders, request),
 			submitVideoJob: async (request: PluginVideoGenerateRequest) =>

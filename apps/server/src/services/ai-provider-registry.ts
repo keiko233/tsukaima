@@ -50,10 +50,13 @@ import {
 	type PluginModelOutputModality,
 	type PluginModelProvider,
 	type PluginModelReasoningLevel,
+	type PluginSpeechSynthesizeRequest,
+	type PluginSpeechSynthesizeResult,
 	type PluginVideoGenerateRequest,
 	type PluginVideoJobHandle,
 	type PluginVideoJobStatus,
 } from "@tsukaima/sdk";
+import { synthesizeOpenAiSpeech, transcribeOpenAiAudio } from "./ai-provider-audio.ts";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
 import {
@@ -1253,52 +1256,34 @@ export class AiProviderRegistry {
 					vectors: (payload.data ?? []).map((item) => item.embedding ?? []),
 				};
 			},
-			transcribeAudio: async (request) => {
-				if (!configured) throw new Error(`AI provider ${providerId} is not configured`);
-				if (profile.kind !== "openai" && profile.kind !== "openai-compatible") {
-					throw new Error(`Audio transcription is not supported by ${profile.kind} provider`);
-				}
-				const model =
-					enabledModels.find(
-						(candidate) =>
-							candidate.id === request.modelId &&
-							aiProviderModelCapabilities(candidate).includes("audio.transcribe"),
-					) ??
-					enabledModels.find((candidate) =>
-						aiProviderModelCapabilities(candidate).includes("audio.transcribe"),
-					);
-				if (model === undefined) {
-					throw new Error("No enabled audio-transcribe model is configured");
-				}
-				const form = new FormData();
-				form.set("model", model.id);
-				const bytes =
-					typeof request.audio === "string"
-						? new TextEncoder().encode(request.audio)
-						: request.audio instanceof ArrayBuffer
-							? new Uint8Array(request.audio)
-							: request.audio;
-				const mimeType = request.mimeType ?? "application/octet-stream";
-				form.set("file", new Blob([bytes], { type: mimeType }), "audio");
-				const response = await this.#fetch(`${baseUrl}/audio/transcriptions`, {
-					body: form,
-					headers: { ...headers, authorization: `Bearer ${apiKey}` },
-					method: "POST",
-				});
-				if (!response.ok) {
-					throw new Error(`Audio transcription failed with ${response.status}`);
-				}
-				const payload = (await response.json()) as {
-					readonly language?: string;
-					readonly text?: string;
-				};
-				return {
-					...(payload.language === undefined ? {} : { language: payload.language }),
-					modelId: model.id,
+			transcribeAudio: async (request) =>
+				await transcribeOpenAiAudio({
+					apiKey,
+					baseUrl,
+					capabilitiesOf: aiProviderModelCapabilities,
+					configured,
+					enabledModels,
+					fetchImpl: this.#fetch,
+					headers,
+					kind: profile.kind,
 					providerId,
-					text: payload.text ?? "",
-				};
-			},
+					request,
+				}),
+			synthesizeSpeech: async (
+				request: PluginSpeechSynthesizeRequest,
+			): Promise<PluginSpeechSynthesizeResult> =>
+				await synthesizeOpenAiSpeech({
+					apiKey,
+					baseUrl,
+					capabilitiesOf: aiProviderModelCapabilities,
+					configured,
+					enabledModels,
+					fetchImpl: this.#fetch,
+					headers,
+					kind: profile.kind,
+					providerId,
+					request,
+				}),
 			decideChoice: async (
 				request: PluginDecisionChoiceRequest,
 			): Promise<PluginDecisionChoiceResult> => {

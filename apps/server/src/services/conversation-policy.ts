@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 import {
 	type ConversationPacingPolicy,
 	type ConversationPolicy,
@@ -11,6 +11,7 @@ import {
 	type PersonaBinding,
 	type personaPromptUpdateSchema,
 	type PersonaSummary,
+	type PersonaVoiceBinding,
 	type PolicyRevision,
 } from "@tsukaima/contracts";
 import type { ConversationAgentSettings, ConversationHostLike } from "@tsukaima/core";
@@ -27,7 +28,17 @@ import type { Logger } from "../logging.ts";
 import { readRuntimeSettings } from "../runtime-settings.ts";
 import { isUndefined, omit, omitBy } from "es-toolkit";
 import type { z } from "zod";
+import {
+	DEFAULT_PERSONA_BEHAVIOR,
+	mergePersonaBehaviorVoice,
+	parsePersonaAliases,
+	parsePersonaBehavior,
+	toPersonaSummary,
+	type PersonaBehavior,
+} from "./persona-behavior.ts";
 import { PromptConflictError } from "./prompts.ts";
+
+export { DEFAULT_PERSONA_BEHAVIOR, parsePersonaBehavior, type PersonaBehavior };
 
 const nowIso = (): string => new Date().toISOString();
 
@@ -40,78 +51,8 @@ const parsePolicy = (value: string): ConversationPolicy => {
 	}
 };
 
-const parseAliases = (value: string | null): string[] => {
-	if (value === null) return [];
-	try {
-		const parsed: unknown = JSON.parse(value);
-		return Array.isArray(parsed)
-			? parsed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
-			: [];
-	} catch {
-		return [];
-	}
-};
-
 type PersonaRow = typeof personas.$inferSelect;
 type BindingRow = typeof personaBindings.$inferSelect;
-
-/**
- * Persona behavior settings stored in `personas.behavior_json`. Imported DSH personas carry
- * `complete` (the persona is a complete system prompt, so the shared chat base prompt is
- * omitted) and `includeRuntimeContext` (`false` drops runtime facts such as the clock from the
- * turn context). Unknown keys are ignored and `null` means "use the default".
- */
-export interface PersonaBehavior {
-	readonly complete: boolean;
-	readonly includeRuntimeContext: boolean;
-}
-
-export const DEFAULT_PERSONA_BEHAVIOR: PersonaBehavior = {
-	complete: false,
-	includeRuntimeContext: true,
-};
-
-export function parsePersonaBehavior(json: string | null | undefined): PersonaBehavior {
-	if (json === null || json === undefined || json.trim().length === 0) {
-		return DEFAULT_PERSONA_BEHAVIOR;
-	}
-	try {
-		const parsed: unknown = JSON.parse(json);
-		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-			return DEFAULT_PERSONA_BEHAVIOR;
-		}
-		const record = parsed as Record<string, unknown>;
-		return {
-			complete:
-				typeof record.complete === "boolean" ? record.complete : DEFAULT_PERSONA_BEHAVIOR.complete,
-			includeRuntimeContext:
-				typeof record.includeRuntimeContext === "boolean"
-					? record.includeRuntimeContext
-					: DEFAULT_PERSONA_BEHAVIOR.includeRuntimeContext,
-		};
-	} catch {
-		return DEFAULT_PERSONA_BEHAVIOR;
-	}
-}
-
-const toPersonaSummary = (row: PersonaRow): PersonaSummary => {
-	let prompt = "";
-	try {
-		const parsed: unknown = JSON.parse(row.promptJson);
-		prompt = typeof parsed === "string" ? parsed : row.promptJson;
-	} catch {
-		prompt = row.promptJson;
-	}
-	return {
-		createdAt: row.createdAt,
-		id: row.id,
-		isActive: row.isActive === 1,
-		name: row.name,
-		prompt,
-		selfAliases: parseAliases(row.aliasesJson),
-		summary: row.summary,
-	};
-};
 
 const toBinding = (row: BindingRow): PersonaBinding => ({
 	chatKind: row.chatKind ?? null,
@@ -758,6 +699,31 @@ export class ConversationPolicyService {
 		return this.#resolvePersona(this.#db(), session);
 	}
 
+	async personaForDurableConversation(conversationId: string): Promise<PersonaSummary | undefined> {
+		const database = this.#db();
+		const [session] = await database
+			.select({
+				chatId: conversations.chatObjectId,
+				id: conversations.id,
+				kind: conversations.kind,
+			})
+			.from(conversations)
+			.where(
+				or(
+					eq(conversations.durableConversationId, conversationId),
+					eq(conversations.id, conversationId),
+				),
+			)
+			.orderBy(desc(conversations.updatedAt))
+			.limit(1);
+		if (session === undefined) return undefined;
+		return await this.#resolvePersona(database, {
+			chatKind: session.kind,
+			chatObjectId: session.chatId,
+			conversationId: session.id,
+		});
+	}
+
 	/** The bound persona together with its stored behavior settings. */
 	async personaProfileForSession(session: {
 		chatKind: string;
@@ -889,12 +855,13 @@ export class ConversationPolicyService {
 	}
 
 	async upsertPersona(input: {
-		id?: string;
-		isActive?: boolean;
+		id?: string | undefined;
+		isActive?: boolean | undefined;
 		name: string;
 		prompt: string;
-		selfAliases?: string[];
+		selfAliases?: string[] | undefined;
 		summary: string;
+		voice?: PersonaVoiceBinding | null | undefined;
 	}): Promise<PersonaSummary> {
 		const database = this.#db();
 		const id = input.id ?? randomUUID();
@@ -903,11 +870,12 @@ export class ConversationPolicyService {
 			const isActive = input.isActive ?? true;
 			const aliases = [
 				...new Set(
-					input.selfAliases ?? (existing === undefined ? [] : parseAliases(existing.aliasesJson)),
+					input.selfAliases ??
+						(existing === undefined ? [] : parsePersonaAliases(existing.aliasesJson)),
 				),
 			];
 			const now = nowIso();
-			const behavior = existing?.behaviorJson ?? "{}";
+			const behavior = mergePersonaBehaviorVoice(existing?.behaviorJson, input.voice);
 			const row = {
 				aliasesJson: JSON.stringify(aliases),
 				behaviorJson: behavior,

@@ -607,14 +607,7 @@ export const adminRouter = {
 			context.lifecycle.conversationPolicy.listPersonas(),
 		),
 		upsert: adminBase.admin.personas.upsert.handler(async ({ context, input }) => {
-			const persona = await context.lifecycle.conversationPolicy.upsertPersona({
-				name: input.name,
-				prompt: input.prompt,
-				summary: input.summary,
-				...(input.id === undefined ? {} : { id: input.id }),
-				...(input.isActive === undefined ? {} : { isActive: input.isActive }),
-				...(input.selfAliases === undefined ? {} : { selfAliases: input.selfAliases }),
-			});
+			const persona = await context.lifecycle.conversationPolicy.upsertPersona(input);
 			await context.lifecycle.writeAudit({
 				action: "persona.upsert",
 				payload: { isActive: persona.isActive },

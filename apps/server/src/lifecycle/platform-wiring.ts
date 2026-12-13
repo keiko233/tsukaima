@@ -331,6 +331,7 @@ export function createPlatformExecutionGraph(params: {
 		chatHistory,
 		config,
 		conversationGate: host.conversationGateService,
+		conversationPolicy,
 		conversationRouter: () => conversationRouter,
 		mcpOAuthCallback: host.mcpOAuthCallback,
 		media,
