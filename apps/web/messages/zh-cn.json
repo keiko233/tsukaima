@@ -1326,5 +1326,22 @@
 	"composer_voice_transcribing": "正在转写…",
 	"composer_voice_empty": "未在录音中识别到语音内容。",
 	"composer_voice_failed": "语音处理失败",
-	"composer_voice_unavailable": "无法访问麦克风"
+	"composer_voice_unavailable": "无法访问麦克风",
+	"voice_call_open": "发起实时语音通话",
+	"voice_call_title": "全双工实时语音通话",
+	"voice_call_connecting": "连接中…",
+	"voice_call_listening": "正在聆听",
+	"voice_call_thinking": "思考中…",
+	"voice_call_speaking": "正在播报",
+	"voice_call_muted_badge": "已静音",
+	"voice_call_mute": "静音",
+	"voice_call_unmute": "取消静音",
+	"voice_call_interrupt": "打断播报",
+	"voice_call_hangup": "挂断",
+	"voice_call_you": "你",
+	"voice_call_assistant": "助手",
+	"voice_call_waiting_hint": "直接开口对话即可——助手播报期间开口说话会自动触发 Barge-in 秒级打断。",
+	"voice_call_text_placeholder": "或输入文字直接触发语音回复…",
+	"voice_call_send_text": "发送",
+	"voice_call_ws_closed": "实时语音连接已断开"
 }

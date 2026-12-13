@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useChat } from "@tanstack/ai-react";
-import { ChevronLeft, MessageCircle, PanelRight, Square } from "lucide-react";
+import { ChevronLeft, MessageCircle, PanelRight, PhoneCall, Square } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import {
@@ -33,6 +33,7 @@ import {
 	storedInspectorTab,
 	type InspectorTab,
 } from "./session-inspector-sidebar";
+import { VoiceCallModal } from "./voice-call-modal";
 
 const CONTEXT_PANEL_KEY = "tsukaima.webui.context-panel";
 const INSPECTOR_TAB_KEY = "tsukaima.webui.inspector-tab";
@@ -95,6 +96,7 @@ export function ChatPage({
 	const wideContextPane = useMediaQuery("(min-width: 1024px)");
 	const [desktopContextOpen, setDesktopContextOpen] = useState<boolean>(() => storedContextOpen());
 	const [drawerContextOpen, setDrawerContextOpen] = useState(false);
+	const [voiceCallOpen, setVoiceCallOpen] = useState(false);
 	const [modeRequest, setModeRequest] = useState<{ mode: "steer" | "interrupt"; nonce: number }>();
 	const [inspectorTab, setInspectorTab] = useState<InspectorTab>(() => storedInspectorTab(surface));
 	const setSurfaceInspectorTab = (tab: InspectorTab) => {
@@ -392,6 +394,18 @@ export function ChatPage({
 				) : null}
 				<div className="flex-1" />
 				<div className="flex shrink-0 items-center gap-1">
+					{archived ? null : (
+						<Button
+							type="button"
+							variant={voiceCallOpen ? "secondary" : "ghost"}
+							size="xs"
+							aria-label={m.voice_call_open()}
+							title={m.voice_call_open()}
+							onClick={() => setVoiceCallOpen(true)}
+						>
+							<PhoneCall aria-hidden="true" className="size-3.5" />
+						</Button>
+					)}
 					{surface === "workspace" ? (
 						<Button
 							type="button"
@@ -588,6 +602,12 @@ export function ChatPage({
 					</aside>
 				</div>
 			) : null}
+			<VoiceCallModal
+				conversationId={detail.id}
+				open={voiceCallOpen}
+				sessionTitle={detail.title}
+				onClose={() => setVoiceCallOpen(false)}
+			/>
 		</div>
 	);
 }

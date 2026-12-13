@@ -1326,5 +1326,22 @@
 	"composer_voice_transcribing": "Transcribing…",
 	"composer_voice_empty": "No speech detected in recording.",
 	"composer_voice_failed": "Voice recording failed",
-	"composer_voice_unavailable": "Microphone is unavailable"
+	"composer_voice_unavailable": "Microphone is unavailable",
+	"voice_call_open": "Start live voice call",
+	"voice_call_title": "Live Voice Call",
+	"voice_call_connecting": "Connecting…",
+	"voice_call_listening": "Listening",
+	"voice_call_thinking": "Thinking…",
+	"voice_call_speaking": "Speaking",
+	"voice_call_muted_badge": "Mic muted",
+	"voice_call_mute": "Mute",
+	"voice_call_unmute": "Unmute",
+	"voice_call_interrupt": "Interrupt",
+	"voice_call_hangup": "End call",
+	"voice_call_you": "You",
+	"voice_call_assistant": "Assistant",
+	"voice_call_waiting_hint": "Speak naturally — barge-in automatically interrupts playback when you start talking.",
+	"voice_call_text_placeholder": "Or type a spoken prompt…",
+	"voice_call_send_text": "Send prompt",
+	"voice_call_ws_closed": "Voice call disconnected"
 }

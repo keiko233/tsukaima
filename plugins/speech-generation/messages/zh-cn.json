@@ -75,5 +75,16 @@
 	"trim_uploaded_toast": "参考干声已裁剪并写入媒体库",
 	"trim_upload_failed": "上传参考干声失败",
 	"trim_decode_failed": "无法解码音频文件",
-	"trim_mic_unavailable": "无法访问麦克风"
+	"trim_mic_unavailable": "无法访问麦克风",
+	"stream_tokens_heading": "全双工实时语音流与作用域机器令牌",
+	"stream_tokens_subheading": "为桌面悬浮球、移动端或边缘语音终端签发最小权限 Better Auth 令牌（仅限 ingress:speech-generation 作用域）。",
+	"stream_endpoint_label": "主端口 WebSocket 路由",
+	"stream_token_name_placeholder": "例如：桌面语音助手 或 客厅麦克风终端",
+	"stream_token_issue_button": "签发语音流令牌",
+	"stream_token_once_notice": "请立即复制保存——原始 tsk_m_* 密钥仅在签发时显示一次：",
+	"stream_tokens_empty": "暂未签发外部语音流机器令牌（WebUI 网页通话会自动复用当前登录会话，无需手动填码）。",
+	"stream_token_revoke_button": "吊销",
+	"stream_token_issued_toast": "已签发语音流作用域机器令牌",
+	"stream_token_revoked_toast": "已吊销该语音流机器令牌",
+	"stream_token_action_failed": "令牌操作失败"
 }

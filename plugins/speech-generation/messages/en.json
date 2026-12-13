@@ -75,5 +75,16 @@
 	"trim_uploaded_toast": "Reference clip trimmed and uploaded",
 	"trim_upload_failed": "Reference upload failed",
 	"trim_decode_failed": "Could not decode audio file",
-	"trim_mic_unavailable": "Microphone access is unavailable"
+	"trim_mic_unavailable": "Microphone access is unavailable",
+	"stream_tokens_heading": "Full-Duplex Voice Stream & Scoped Machine Tokens",
+	"stream_tokens_subheading": "Issue least-privilege Better Auth tokens (scoped to ingress:speech-generation) for external desktop, mobile, or IoT voice satellites.",
+	"stream_endpoint_label": "WebSocket ingress",
+	"stream_token_name_placeholder": "e.g. Desktop Voice Overlay or Living Room Mic",
+	"stream_token_issue_button": "Issue stream token",
+	"stream_token_once_notice": "Copy this secret now — raw tsk_m_* tokens are shown only once:",
+	"stream_tokens_empty": "No external voice stream machine tokens issued yet (WebUI sessions authenticate automatically via cookies).",
+	"stream_token_revoke_button": "Revoke",
+	"stream_token_issued_toast": "Issued scoped voice stream token",
+	"stream_token_revoked_toast": "Revoked voice stream token",
+	"stream_token_action_failed": "Token operation failed"
 }
