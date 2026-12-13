@@ -13,6 +13,7 @@ import {
 	type SpeechGenerationConfig,
 } from "./config.ts";
 import type { VoiceProfileStore } from "./profile-store.ts";
+import type { RealtimeVoiceStreamGateway } from "./realtime-stream.ts";
 import type { ReferenceAudioIngress } from "./ref-ingress.ts";
 import type { SpeechSynthesizerService } from "./service.ts";
 import { decodeBase64AudioPayload, type SpeechTranscribeService } from "./transcribe.ts";
@@ -26,6 +27,8 @@ export interface SpeechGenerationSnapshot {
 	readonly defaultVoiceProfileId: string;
 	readonly enabled: boolean;
 	readonly profiles: readonly VoiceProfile[];
+	readonly realtimeStreamMounted: boolean;
+	readonly realtimeStreamWsPath?: string | undefined;
 	readonly refIngressMounted: boolean;
 }
 
@@ -37,6 +40,7 @@ function asRecord(input: unknown): Record<string, unknown> {
 
 export async function buildSpeechSnapshot(options: {
 	readonly config: SpeechGenerationConfig;
+	readonly realtimeStream?: RealtimeVoiceStreamGateway | undefined;
 	readonly refIngress: ReferenceAudioIngress;
 	readonly store: VoiceProfileStore;
 }): Promise<SpeechGenerationSnapshot> {
@@ -55,6 +59,10 @@ export async function buildSpeechSnapshot(options: {
 		defaultVoiceProfileId: options.config.defaultVoiceProfileId,
 		enabled: options.config.enabled,
 		profiles,
+		realtimeStreamMounted: options.realtimeStream?.available ?? false,
+		...(options.realtimeStream?.wsPath === undefined
+			? {}
+			: { realtimeStreamWsPath: options.realtimeStream.wsPath }),
 		refIngressMounted: options.refIngress.available,
 	};
 }
@@ -101,15 +109,17 @@ export function registerSpeechRpc(options: {
 	readonly context: PluginContext;
 	readonly getConfig: () => SpeechGenerationConfig;
 	readonly onProfilesChanged?: (() => Promise<void>) | undefined;
+	readonly realtimeStream?: RealtimeVoiceStreamGateway | undefined;
 	readonly refIngress: ReferenceAudioIngress;
 	readonly store: VoiceProfileStore;
 	readonly synthesizer: SpeechSynthesizerService;
 	readonly transcriber?: SpeechTranscribeService | undefined;
 }): void {
-	const { context, getConfig, refIngress, store, synthesizer, transcriber } = options;
+	const { context, getConfig, realtimeStream, refIngress, store, synthesizer, transcriber } =
+		options;
 
 	context.rpc.register("snapshot", async () => {
-		return await buildSpeechSnapshot({ config: getConfig(), refIngress, store });
+		return await buildSpeechSnapshot({ config: getConfig(), realtimeStream, refIngress, store });
 	});
 
 	context.rpc.register("turnContext", async () => {
@@ -127,7 +137,12 @@ export function registerSpeechRpc(options: {
 		await options.onProfilesChanged?.();
 		return {
 			profile,
-			snapshot: await buildSpeechSnapshot({ config: getConfig(), refIngress, store }),
+			snapshot: await buildSpeechSnapshot({
+				config: getConfig(),
+				realtimeStream,
+				refIngress,
+				store,
+			}),
 		};
 	});
 
@@ -139,7 +154,12 @@ export function registerSpeechRpc(options: {
 		await options.onProfilesChanged?.();
 		return {
 			deleted,
-			snapshot: await buildSpeechSnapshot({ config: getConfig(), refIngress, store }),
+			snapshot: await buildSpeechSnapshot({
+				config: getConfig(),
+				realtimeStream,
+				refIngress,
+				store,
+			}),
 		};
 	});
 
@@ -202,7 +222,12 @@ export function registerSpeechRpc(options: {
 		});
 		return {
 			binding,
-			snapshot: await buildSpeechSnapshot({ config: getConfig(), refIngress, store }),
+			snapshot: await buildSpeechSnapshot({
+				config: getConfig(),
+				realtimeStream,
+				refIngress,
+				store,
+			}),
 		};
 	});
 
@@ -303,5 +328,36 @@ export function registerSpeechRpc(options: {
 			text: outcome.text,
 			transcribed: outcome.transcribed,
 		};
+	});
+
+	context.rpc.register("tokens.list", async () => {
+		if (context.ingress === undefined) return [];
+		return await context.ingress.listTokens();
+	});
+
+	context.rpc.register("tokens.issue", async (rawInput) => {
+		if (context.ingress === undefined) {
+			throw new Error("Plugin ingress token registry is unavailable");
+		}
+		const record = asRecord(rawInput);
+		const name = typeof record.name === "string" ? record.name.trim() : "";
+		if (name.length === 0) throw new Error("Token name is required");
+		const expiresInDays =
+			typeof record.expiresInDays === "number" && Number.isFinite(record.expiresInDays)
+				? Math.max(1, Math.min(3650, Math.trunc(record.expiresInDays)))
+				: undefined;
+		return await context.ingress.issueToken({
+			...(expiresInDays === undefined ? {} : { expiresInDays }),
+			name,
+		});
+	});
+
+	context.rpc.register("tokens.revoke", async (rawInput) => {
+		if (context.ingress === undefined) return { revoked: false };
+		const record = asRecord(rawInput);
+		const tokenId = typeof record.tokenId === "string" ? record.tokenId.trim() : "";
+		if (tokenId.length === 0) throw new Error("tokenId is required");
+		const revoked = await context.ingress.revokeToken(tokenId);
+		return { revoked };
 	});
 }

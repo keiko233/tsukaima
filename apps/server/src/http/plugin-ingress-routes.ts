@@ -123,6 +123,13 @@ export function createPluginIngressPlugin(deps: {
 			const handle = deps.ingress.attachWebSocket(upgrade, {
 				close: (code, reason) => ws.close(code, reason),
 				send: (data) => {
+					const rawSender = ws.raw as {
+						readonly send?: (payload: string | Uint8Array) => unknown;
+					};
+					if (data instanceof Uint8Array && typeof rawSender.send === "function") {
+						rawSender.send(data);
+						return;
+					}
 					ws.send(data);
 				},
 			});

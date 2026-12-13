@@ -218,6 +218,7 @@ export function createDefaultPluginBindings(input: {
 				return {
 					personaId: persona.id,
 					personaName: persona.name,
+					personaPrompt: persona.prompt,
 					...(persona.voice === undefined ? {} : { voice: persona.voice }),
 				};
 			},

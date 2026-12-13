@@ -7,6 +7,7 @@ export const GENERATE_SPEECH_TOOL = `${SPEECH_GENERATION_PLUGIN_ID}.generate_spe
 export const GENERATE_SPEECH_MODEL_NAME = "generate_speech";
 
 export const SPEECH_REF_INGRESS_SUBPATH = "/refs/clip.wav";
+export const SPEECH_STREAM_INGRESS_SUBPATH = "/stream";
 
 export const SPEECH_SNAPSHOT_RPC = `${SPEECH_GENERATION_RPC_PREFIX}snapshot`;
 export const SPEECH_TURN_CONTEXT_RPC = `${SPEECH_GENERATION_RPC_PREFIX}turnContext`;
@@ -19,6 +20,9 @@ export const SPEECH_BINDINGS_SET_RPC = `${SPEECH_GENERATION_RPC_PREFIX}bindings.
 export const SPEECH_BACKENDS_MODELS_RPC = `${SPEECH_GENERATION_RPC_PREFIX}backends.listModels`;
 export const SPEECH_SYNTHESIZE_PREVIEW_RPC = `${SPEECH_GENERATION_RPC_PREFIX}synthesizePreview`;
 export const SPEECH_TRANSCRIBE_RPC = `${SPEECH_GENERATION_RPC_PREFIX}transcribe`;
+export const SPEECH_TOKENS_LIST_RPC = `${SPEECH_GENERATION_RPC_PREFIX}tokens.list`;
+export const SPEECH_TOKENS_ISSUE_RPC = `${SPEECH_GENERATION_RPC_PREFIX}tokens.issue`;
+export const SPEECH_TOKENS_REVOKE_RPC = `${SPEECH_GENERATION_RPC_PREFIX}tokens.revoke`;
 
 export const speechGenerationManifest: PluginManifest = pluginManifestSchema.parse({
 	apiVersion: "1",
@@ -120,6 +124,8 @@ export const speechGenerationManifest: PluginManifest = pluginManifestSchema.par
 		"audit.write",
 		"ingress.http",
 		"ingress.public",
+		"ingress.ws",
+		"ingress.tokens",
 	],
 	secretKeys: ["fishAudioApiKey", "openaiSpeechApiKey"],
 	tools: [],

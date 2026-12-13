@@ -59,6 +59,7 @@ export const PERSONA_VOICE_RESOLVER_BINDING = "speech-generation.personaVoiceRes
 export interface PluginResolvedPersonaVoice {
 	readonly personaId: string;
 	readonly personaName: string;
+	readonly personaPrompt?: string | undefined;
 	readonly voice?: PersonaVoiceBinding | undefined;
 }
 
