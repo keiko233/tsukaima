@@ -247,10 +247,23 @@ describe("admitted submission settlement", () => {
 
 	test("a steer admitted into a working run is marked mid-run", async () => {
 		const admitted: AdmittedTurn[] = [];
+		const answers: string[] = [];
+		const settled: Array<{
+			readonly conversationId: string;
+			readonly joined?: boolean;
+			readonly preserveReplyState?: boolean;
+			readonly submissionRequestId: string;
+		}> = [];
 		const host = new TanStackConversationHost({
 			model: createSlowStreamingModel(["slow ", "synthetic ", "answer ", "chunks"], {
 				delayMs: 60,
 			}),
+			onAnswer: (answer) => {
+				answers.push(answer.text);
+			},
+			onSubmissionSettled: (event) => {
+				settled.push(event);
+			},
 			onTurnAdmitted: (turn) => {
 				admitted.push(turn);
 			},
@@ -273,13 +286,25 @@ describe("admitted submission settlement", () => {
 				submittedAtMs: now + 1,
 				whenBusy: "steer",
 			});
+			await waitFor(() => settled.length === 2 && answers.length === 1);
 			expect(admitted).toHaveLength(2);
 			expect(admitted[1]).toMatchObject({
 				midRun: true,
 				senderExternalId: "10002",
 				whenBusy: "steer",
 			});
-			await host.abortConversation(conversationId);
+			expect(answers).toHaveLength(1);
+			expect(settled).toContainEqual({
+				conversationId,
+				joined: true,
+				preserveReplyState: true,
+				submissionRequestId: admitted[1]!.submissionRequestId,
+			});
+			expect(settled).toContainEqual({
+				conversationId,
+				preserveReplyState: true,
+				submissionRequestId: admitted[0]!.submissionRequestId,
+			});
 		} finally {
 			await host.close();
 		}

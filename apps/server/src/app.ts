@@ -56,6 +56,7 @@ export interface CreateAppOptions {
 	/** Reply chunking, quote behavior, and pending-delivery reconciliation timing. */
 	readonly reply?: {
 		readonly pendingGraceMs?: number;
+		readonly progressNoticeMs?: number;
 		readonly reconcileIntervalMs?: number;
 		readonly reconcileLookbackMs?: number;
 		readonly replyAsQuote?: ReplyAsQuoteMode | boolean;

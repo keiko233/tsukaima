@@ -350,3 +350,4 @@ export {
 	type ChatCompactionSummarizerOptions,
 	type CreateChatCompactionMiddlewareOptions,
 } from "./compaction/index.ts";
+export { RunWatchdog, spawnedWorkspaceId, type RunProgress } from "./run-watchdog.ts";

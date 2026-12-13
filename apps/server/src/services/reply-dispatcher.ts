@@ -41,6 +41,9 @@ import type { FollowUpIntentStore } from "./follow-up-intents.ts";
 import type { ReplyExpectation, ReplyExpectationStore } from "./reply-expectations.ts";
 import { TurnEmissionTracker, type TurnEmissionSnapshot } from "./turn-emission.ts";
 import { resolveReplyQuoteTarget } from "./reply-quote-target.ts";
+import { recoverUnansweredExpectation, unansweredAnswer } from "./turn-failure.ts";
+import { suppressDuplicateTextParts } from "./outbound-dedup.ts";
+export { suppressDuplicateTextParts } from "./outbound-dedup.ts";
 
 /**
  * How outbound replies reference the message they answer. `auto` leaves the decision to the
@@ -178,155 +181,6 @@ export function stripNarratedPrefix(
 	if (finalRemainder === undefined) return { duplicate: false, text: trimmed };
 	const substantive = finalRemainder.replace(NARRATION_IGNORABLE, "").length;
 	return { duplicate: substantive === 0, text: substantive === 0 ? "" : finalRemainder };
-}
-
-const DEDUP_PUNCTUATION = /[。.!！?？…~～,，;；:：]/u;
-const DEDUP_BOUNDARY_START = /^[\s。.!！?？…~～,，;；:：]/u;
-const DEDUP_BOUNDARY_ONLY = /^[\s。.!！?？…~～,，;；:：]*$/u;
-const SENTENCE_SEGMENT = /[^。！？!?;；\r\n]+[。！？!?;；]?/gu;
-
-const normalizeForDedup = (text: string): string =>
-	text.replace(/\s+/gu, " ").trim().toLocaleLowerCase();
-
-const stemForDedup = (text: string): string => {
-	const normalized = normalizeForDedup(text);
-	let end = normalized.length;
-	while (end > 0 && DEDUP_PUNCTUATION.test(normalized.charAt(end - 1))) end -= 1;
-	while (end > 0 && normalized.charAt(end - 1) === " ") end -= 1;
-	return normalized.slice(0, end);
-};
-
-interface TextDedupContext {
-	readonly combined: string;
-	readonly normalizedSent: ReadonlySet<string>;
-	readonly originalCandidates: readonly string[];
-	readonly stems: ReadonlySet<string>;
-}
-
-const isDuplicateFragment = (fragment: string, context: TextDedupContext): boolean => {
-	const normalized = normalizeForDedup(fragment);
-	if (normalized.length === 0) return true;
-	const stem = stemForDedup(fragment);
-	if (context.normalizedSent.has(normalized) || context.stems.has(stem)) return true;
-	if (normalized === context.combined) return true;
-	for (const candidate of context.normalizedSent) {
-		if (
-			normalized.startsWith(candidate) &&
-			DEDUP_BOUNDARY_ONLY.test(normalized.slice(candidate.length))
-		) {
-			return true;
-		}
-		if (
-			candidate.startsWith(normalized) &&
-			DEDUP_BOUNDARY_ONLY.test(candidate.slice(normalized.length))
-		) {
-			return true;
-		}
-	}
-	return false;
-};
-
-const stripDuplicatePrefix = (line: string, context: TextDedupContext): string | undefined => {
-	const lower = line.toLocaleLowerCase();
-	for (const candidate of context.originalCandidates) {
-		const lowerCandidate = candidate.toLocaleLowerCase();
-		if (!lower.startsWith(lowerCandidate)) continue;
-		const rest = line.slice(candidate.length);
-		if (rest.length > 0 && !DEDUP_BOUNDARY_START.test(rest)) continue;
-		const remainder = rest.replace(DEDUP_BOUNDARY_START, "").trim();
-		return remainder.length === 0 ? undefined : remainder;
-	}
-	for (const candidate of context.normalizedSent) {
-		if (candidate.length < 2 || !lower.startsWith(candidate)) continue;
-		const rest = line.slice(candidate.length);
-		if (rest.length > 0 && !DEDUP_BOUNDARY_START.test(rest)) continue;
-		const remainder = rest.replace(DEDUP_BOUNDARY_START, "").trim();
-		if (remainder.length > 0) return remainder;
-	}
-	return undefined;
-};
-
-const dedupeTextLine = (line: string, context: TextDedupContext): string | undefined => {
-	const trimmed = line.trim();
-	if (trimmed.length === 0) return undefined;
-	if (isDuplicateFragment(trimmed, context)) return undefined;
-	const stripped = stripDuplicatePrefix(trimmed, context);
-	if (stripped !== undefined) return stripped;
-	const segments = [...trimmed.matchAll(SENTENCE_SEGMENT)]
-		.map((match) => match[0].trim())
-		.filter((segment) => segment.length > 0);
-	if (segments.length > 1) {
-		const kept = segments.filter((segment) => !isDuplicateFragment(segment, context));
-		const joined = kept.join("").trim();
-		if (joined !== trimmed) return joined.length === 0 ? undefined : joined;
-	}
-	return trimmed;
-};
-
-/**
- * Drop text already delivered by `onebot-napcat.send` in this turn, matching exact parts,
- * repeated lines, and duplicated prefixes. Media/sticker parts always survive, and genuinely
- * new text inside a partially duplicated line is kept.
- */
-export function suppressDuplicateTextParts(
-	parts: readonly MessagePart[],
-	sentTexts: readonly string[],
-): MessagePart[] {
-	const originals = [
-		...new Set(sentTexts.map((entry) => entry.trim()).filter((entry) => entry.length > 0)),
-	]
-		.flatMap((entry) => [entry, ...entry.split(/\r?\n/u).map((line) => line.trim())])
-		.filter((entry) => entry.length > 0)
-		.toSorted((left, right) => right.length - left.length);
-	const normalizedSent = new Set<string>();
-	const stems = new Set<string>();
-	for (const entry of sentTexts) {
-		const entryNormalized = normalizeForDedup(entry);
-		if (entryNormalized.length > 0) {
-			normalizedSent.add(entryNormalized);
-			stems.add(stemForDedup(entry));
-		}
-		for (const line of entry.split(/\r?\n/u)) {
-			const lineNormalized = normalizeForDedup(line);
-			if (lineNormalized.length === 0) continue;
-			normalizedSent.add(lineNormalized);
-			stems.add(stemForDedup(line));
-		}
-	}
-	const combined = normalizeForDedup(sentTexts.join(" "));
-	const context: TextDedupContext = {
-		combined,
-		normalizedSent,
-		originalCandidates: originals,
-		stems,
-	};
-	const finalText = normalizeForDedup(
-		parts
-			.filter((part): part is Extract<MessagePart, { type: "text" }> => part.type === "text")
-			.map((part) => part.text)
-			.join(" "),
-	);
-	if (
-		finalText.length > 0 &&
-		(finalText === combined || normalizedSent.has(finalText) || stems.has(stemForDedup(finalText)))
-	) {
-		return parts.filter((part) => part.type !== "text");
-	}
-	const output: MessagePart[] = [];
-	for (const part of parts) {
-		if (part.type !== "text") {
-			output.push(part);
-			continue;
-		}
-		const keptLines: string[] = [];
-		for (const line of part.text.split(/\r?\n/u)) {
-			const deduped = dedupeTextLine(line, context);
-			if (deduped !== undefined) keptLines.push(deduped);
-		}
-		const text = keptLines.join("\n").trim();
-		if (text.length > 0) output.push({ text, type: "text" });
-	}
-	return output;
 }
 
 export interface ReplyDispatcherOptions {
@@ -619,6 +473,14 @@ export class ReplyDispatcher {
 		return this.#emissions.hasTextEmitted(durableConversationId);
 	}
 
+	hasVisibleOutputThisTurn(durableConversationId: string, excludeId?: string): boolean {
+		return this.#emissions.hasVisibleOutput(durableConversationId, excludeId);
+	}
+
+	sessionIdFor(durableConversationId: string): Promise<string | undefined> {
+		return this.#sessionIdFor(durableConversationId);
+	}
+
 	/**
 	 * Reset all per-turn dispatcher state when a turn is admitted. Without this, state from a
 	 * previous turn (tool sends, shown narrations, last narration instant) would leak into the
@@ -680,9 +542,15 @@ export class ReplyDispatcher {
 	#recordNarrationShown(narration: ConversationNarration): string | undefined {
 		const text = narration.text.trim();
 		if (text.length === 0) return undefined;
+		const kind =
+			narration.kind === "stream-line"
+				? "stream-line"
+				: narration.kind === "progress" && narration.progressKind !== "delegated"
+					? "progress"
+					: "narration";
 		this.#emissions.record(narration.conversationId, {
 			id: narration.narrationId,
-			kind: narration.kind === "stream-line" ? "stream-line" : "narration",
+			kind,
 			text,
 		});
 		return text;
@@ -717,17 +585,23 @@ export class ReplyDispatcher {
 		// inside the minimum interval. Dropping it loses text the reader never receives. A
 		// streamed line is the same: it is answer text, already read by the model's stream.
 		const owed = narration.kind === "length-prefix" || narration.kind === "stream-line";
-		if (!owed && this.#alreadyNarrated(narration)) {
+		if (!owed && narration.kind !== "progress" && this.#alreadyNarrated(narration)) {
 			return { deliveryStatus: "skipped", reason: "already_shown" };
 		}
 		if (!owed && this.hasDirectSendThisTurn(narration.conversationId)) {
 			return { deliveryStatus: "skipped", reason: "direct-send" };
 		}
+		if (
+			narration.kind === "progress" &&
+			this.hasVisibleOutputThisTurn(narration.conversationId, narration.narrationId)
+		) {
+			return { deliveryStatus: "skipped", reason: "already_shown" };
+		}
 		let policy: ConversationPolicy = defaultConversationPolicy;
 		try {
 			policy = (await this.#policy?.effectivePolicy(session.sessionId)) ?? policy;
 		} catch {}
-		if (!owed && !policy.pacing.narrationEnabled) {
+		if (!owed && narration.kind !== "progress" && !policy.pacing.narrationEnabled) {
 			return { deliveryStatus: "skipped", reason: "disabled" };
 		}
 		// Preamble narration is a courtesy: when two rounds produce preambles too close together,
@@ -736,6 +610,8 @@ export class ReplyDispatcher {
 		const lastNarrationAtMs = this.#lastNarrationAtMs.get(narration.conversationId);
 		if (
 			!owed &&
+			narration.kind !== "progress" &&
+			narration.progressKind !== "delegated" &&
 			lastNarrationAtMs !== undefined &&
 			nowMs - lastNarrationAtMs < policy.pacing.narrationMinIntervalMs
 		) {
@@ -1276,6 +1152,16 @@ export class ReplyDispatcher {
 
 	async handleAnswer(answer: ConversationAnswer): Promise<ReplyDeliveryOutcome | undefined> {
 		return this.handleAnswerOnce(answer);
+	}
+
+	/** An unexpected terminal turn still owes its initiator a concise, recoverable outcome. */
+	async handleTurnFailure(input: {
+		readonly conversationId: string;
+		readonly reason: string;
+		readonly submissionRequestId: string;
+	}): Promise<ReplyDeliveryOutcome | undefined> {
+		if (this.hasVisibleOutputThisTurn(input.conversationId)) return undefined;
+		return this.handleAnswer(unansweredAnswer(input));
 	}
 
 	/**
@@ -2094,6 +1980,16 @@ export class ReplyDispatcher {
 			return "skipped";
 		}
 		if (resolution.status === "unanswered") {
+			const recovery = await recoverUnansweredExpectation({
+				database: this.#databaseOrThrow(),
+				expectations: this.#expectations,
+				sessionId,
+				submissionRequestId: expectation.submissionRequestId,
+			});
+			if (recovery === "settled") {
+				return "done";
+			}
+			if (recovery === "pending") return "skipped";
 			await this.#expectations.settle({
 				conversationId: sessionId,
 				detail: resolution.reason,

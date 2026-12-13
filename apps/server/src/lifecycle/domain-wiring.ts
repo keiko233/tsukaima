@@ -131,6 +131,7 @@ export interface LifecycleDomainGraph {
 	readonly modelRoleResolver: ModelRoleResolver;
 	readonly modelRuntime: LifecycleModelRuntime;
 	readonly modelUsageLedger: ModelUsageLedger;
+	readonly progressNoticeMs: number | undefined;
 	readonly outbound: OutboundService;
 	readonly pluginConversations: PluginConversationService;
 	readonly pluginDatabases: PluginDatabaseStore;
@@ -488,6 +489,7 @@ export function createLifecycleDomainGraph(
 		modelRoleResolver,
 		modelRuntime,
 		modelUsageLedger,
+		progressNoticeMs: options?.reply?.progressNoticeMs,
 		outbound,
 		pluginConversations,
 		pluginDatabases,

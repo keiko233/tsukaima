@@ -12,7 +12,8 @@ import type { FastLaneInterjector, FastLaneReply } from "../interject.ts";
 import type { CoreLogger } from "../logger.ts";
 import type { ModelPort } from "../model.ts";
 import type { Extension, ModelThinkingLevel } from "../model-types.ts";
-import type { ChatRunExtensionOptions, ConversationNarration } from "../run-hooks.ts";
+import type { ChatRunExtensionOptions, ChatRunKind, ConversationNarration } from "../run-hooks.ts";
+import type { RunProgress } from "../run-watchdog.ts";
 
 const ACTIVITY_REQUEST_SEPARATOR = "#";
 
@@ -132,11 +133,27 @@ export interface DurableConversationHostOptions {
 	}) => void;
 	readonly onSubmissionSettled?: (event: {
 		readonly conversationId: string;
+		/** A steer shares the primary run's answer and must not owe a second delivery. */
+		readonly joined?: boolean;
 		readonly preserveReplyState?: boolean;
 		readonly submissionRequestId: string;
 	}) => void;
+	readonly onProgress?: (input: {
+		readonly conversationId: string;
+		readonly progress: RunProgress;
+		readonly submissionRequestId: string;
+		readonly toolNames: readonly string[];
+	}) => Promise<boolean>;
+	readonly onTurnUnanswered?: (input: {
+		readonly cancelled: boolean;
+		readonly conversationId: string;
+		readonly kind: ChatRunKind;
+		readonly reason: string;
+		readonly submissionRequestId: string;
+	}) => Promise<void> | void;
 	readonly onTurnAdmitted?: (turn: AdmittedTurn) => Promise<void> | void;
 	readonly policy?: ActivityAggregationPolicy;
+	readonly progressNoticeMs?: number;
 	readonly readConversationKind?: (conversationId: string) => Promise<string | undefined>;
 	readonly resolveFallbackModelRef?: (ref: {
 		readonly modelId: string;
