@@ -47,6 +47,10 @@ export const ROLE_GROUPS: readonly {
 				label: () => m.settings_models_role_audio_transcribe(),
 			},
 			{
+				capability: "audio.tts",
+				label: () => m.settings_models_role_audio_tts(),
+			},
+			{
 				capability: "media.understand",
 				label: () => m.settings_models_role_media_understand(),
 			},
@@ -212,7 +216,10 @@ export function RoleRows({
 					onChange={(value) => {
 						if (role.primary === undefined) return;
 						if (value === undefined) {
-							onSave(role.primary, fallbacks.filter((_, position) => position !== index));
+							onSave(
+								role.primary,
+								fallbacks.filter((_, position) => position !== index),
+							);
 							return;
 						}
 						onSave(

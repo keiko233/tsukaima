@@ -23,6 +23,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_models_primary: () => "Primary model",
 		settings_models_resolved: () => "Currently serving",
 		settings_models_role_audio_transcribe: () => "Speech to text",
+		settings_models_role_audio_tts: () => "Text to speech",
 		settings_models_role_chat: () => "Chat",
 		settings_models_role_decision: () => "Gate / decision model",
 		settings_models_role_embedding: () => "Embedding model",
@@ -124,7 +125,13 @@ describe("model role cards", () => {
 	});
 
 	test("explains an unresolved role instead of rendering a blank selector", () => {
-		const html = render(role({ eligible: [], resolved: undefined, usage: { calls: 0, inputTokens: 0, outputTokens: 0 } }));
+		const html = render(
+			role({
+				eligible: [],
+				resolved: undefined,
+				usage: { calls: 0, inputTokens: 0, outputTokens: 0 },
+			}),
+		);
 		expect(html).toContain("No model resolves for this role yet");
 		expect(html).toContain("No model advertises this capability");
 	});
@@ -161,6 +168,7 @@ describe("model role cards", () => {
 			"video.generate",
 			"video.image2video",
 			"audio.transcribe",
+			"audio.tts",
 			"media.understand",
 		]);
 	});

@@ -31,19 +31,21 @@ The [Embodied Device and Game Control spec](embodied-device-control.md) defines 
 
 The [Plugin SDK Single-Port Ingress and Better Auth Machine Tokens spec](plugin-ingress-and-machine-auth.md) defines `context.ingress` single-port HTTP/WebSocket multiplexing on the main Elysia listener, Better Auth `bearer()` integration, and scoped revocable machine tokens (`auth_machine_tokens`).
 
+The [Speech synthesis, inbound STT, and Persona voice binding spec](speech-and-persona-voice.md) defines policy-routed inbound speech-to-text, `MediaService`-backed `VoiceProfile` zero-shot reference clips, the 4-tier Persona voice cascade, multi-backend TTS drivers (OpenAI/SiliconFlow, IndexTTS-2/2.5, GPT-SoVITS `api_v2`, Fish Audio `s3-pro`), deterministic speech script sanitization, and the Phase 2 `context.ingress` real-time voice protocol.
+
 ## Priority order
 
-| Phase | Spec | Why first |
-| --- | --- | --- |
-| 0 | [DSH baseline and audit](dsh-baseline.md) | Locks the compared deployment and feature inventory. |
-| 1 | [NapCat operational parity](napcat-operations.md) | Makes cutover safe for real QQ traffic. |
-| 2 | [Conversation policy and humanlike pacing](conversation-policy.md) | Restores group behavior without hard-coded DSH logic. |
-| 3 | [Plugin host maturity](plugin-host.md) | Delivers migrations, task surfaces, tool policy, UI slots, and outbound hooks before feature plugins. |
-| 4 | [Memory and context](memory-context.md) | Preserves DSH persona/group continuity and enables review. |
-| 5 | [Sticker and meme](sticker-meme.md) | Restores learned expression behavior. |
-| 6 | [Search and fetch](search-fetch.md) | Adds factual grounding and third-party tools. |
-| 7 | [Proactive and scheduled messages](proactive-scheduler.md) | Restores nudges, reminders, and supervised proactive turns. |
-| 9 | [Migration compatibility](migration-compatibility.md) | Required before importing the actual DSH deployment. |
+| Phase | Spec                                                               | Why first                                                                                             |
+| ----- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| 0     | [DSH baseline and audit](dsh-baseline.md)                          | Locks the compared deployment and feature inventory.                                                  |
+| 1     | [NapCat operational parity](napcat-operations.md)                  | Makes cutover safe for real QQ traffic.                                                               |
+| 2     | [Conversation policy and humanlike pacing](conversation-policy.md) | Restores group behavior without hard-coded DSH logic.                                                 |
+| 3     | [Plugin host maturity](plugin-host.md)                             | Delivers migrations, task surfaces, tool policy, UI slots, and outbound hooks before feature plugins. |
+| 4     | [Memory and context](memory-context.md)                            | Preserves DSH persona/group continuity and enables review.                                            |
+| 5     | [Sticker and meme](sticker-meme.md)                                | Restores learned expression behavior.                                                                 |
+| 6     | [Search and fetch](search-fetch.md)                                | Adds factual grounding and third-party tools.                                                         |
+| 7     | [Proactive and scheduled messages](proactive-scheduler.md)         | Restores nudges, reminders, and supervised proactive turns.                                           |
+| 9     | [Migration compatibility](migration-compatibility.md)              | Required before importing the actual DSH deployment.                                                  |
 
 ## Global contracts and conventions
 

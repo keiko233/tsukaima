@@ -65,6 +65,11 @@ import type {
 import { pluginStatusInputSchema } from "@tsukaima/contracts";
 import type { PluginStatusSnapshot } from "@tsukaima/contracts";
 import { MODEL_CAPABILITIES } from "./model-capabilities.ts";
+import {
+	synthesizeSpeechPluginModel,
+	type PluginSpeechSynthesizeRequest,
+	type PluginSpeechSynthesizeResult,
+} from "./speech.ts";
 
 export {
 	DEFAULT_TOOL_POLICY,
@@ -660,6 +665,12 @@ export class LocalModelRegistry implements PluginModelRegistry {
 		request: PluginAudioTranscribeRequest,
 	): Promise<PluginAudioTranscribeResult> {
 		return await this.transcribeAudio(request);
+	}
+
+	async synthesizeSpeech(
+		request: PluginSpeechSynthesizeRequest,
+	): Promise<PluginSpeechSynthesizeResult> {
+		return await synthesizeSpeechPluginModel(this.#providers, request);
 	}
 
 	async decideChoice(request: PluginDecisionChoiceRequest): Promise<PluginDecisionChoiceResult> {
@@ -1566,6 +1577,7 @@ export function allocateModelToolNames(
  */
 const STATIC_TOOL_PREFIXES = [
 	"proactive-scheduler",
+	"speech-generation",
 	"openai-compatible",
 	"onebot-napcat",
 	"sticker-meme",
