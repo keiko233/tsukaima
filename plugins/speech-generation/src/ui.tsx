@@ -1,0 +1,226 @@
+"use client";
+
+import {
+	Alert,
+	Button,
+	PluginConfigForm,
+	PluginPage,
+	PluginSection,
+	StatGrid,
+	definePluginUi,
+	usePluginI18n,
+	usePluginPanel,
+	usePluginRpc,
+	usePluginToast,
+} from "@tsukaima/sdk/ui";
+import { Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import type { SpeechBackendConfig } from "./config.ts";
+import { i18n } from "./i18n.ts";
+import { SPEECH_SNAPSHOT_RPC, speechGenerationManifest } from "./manifest.ts";
+import type { SpeechGenerationSnapshot } from "./rpc.ts";
+import { SpeechProfilesSection } from "./ui-profiles-section.tsx";
+
+const BACKEND_PRESETS: Readonly<Record<string, SpeechBackendConfig>> = {
+	fish: {
+		baseUrl: "https://api.fish.audio",
+		driver: "fish-audio",
+		enabled: true,
+		fishModel: "s3-pro",
+		format: "mp3",
+		id: "fish-cloud",
+		name: "Fish Audio S3-Pro",
+		timeoutMs: 45_000,
+	},
+	gptsovits: {
+		baseUrl: "http://127.0.0.1:9880",
+		driver: "gpt-sovits",
+		enabled: true,
+		format: "wav",
+		id: "gptsovits-local",
+		name: "Local GPT-SoVITS v2",
+		sharedRefMode: "ingress-url",
+		timeoutMs: 60_000,
+	},
+	indextts: {
+		baseUrl: "http://127.0.0.1:8000",
+		driver: "indextts",
+		enabled: true,
+		format: "wav",
+		id: "indextts-local",
+		name: "Local IndexTTS-2 / 2.5",
+		sharedRefMode: "ingress-url",
+		timeoutMs: 60_000,
+	},
+	siliconflow: {
+		baseUrl: "https://api.siliconflow.cn/v1",
+		defaultModel: "FunAudioLLM/CosyVoice2-0.5B",
+		dialect: "siliconflow",
+		driver: "openai-compatible",
+		enabled: true,
+		format: "mp3",
+		id: "siliconflow-tts",
+		name: "SiliconFlow CosyVoice2 / IndexTTS-2",
+		timeoutMs: 45_000,
+	},
+};
+
+function SpeechOverviewPanel() {
+	const t = usePluginI18n();
+	const rpc = usePluginRpc();
+	const [snapshot, setSnapshot] = useState<SpeechGenerationSnapshot | null>(null);
+
+	const loadSnapshot = useCallback(async () => {
+		try {
+			const next = await rpc.call<SpeechGenerationSnapshot>(SPEECH_SNAPSHOT_RPC);
+			if (next !== null && typeof next === "object" && Array.isArray(next.backends)) {
+				setSnapshot(next);
+			}
+		} catch {
+			// Ignore transient load error during initial plugin mount.
+		}
+	}, [rpc]);
+
+	useEffect(() => {
+		void loadSnapshot();
+	}, [loadSnapshot]);
+
+	const backends = snapshot?.backends ?? [];
+	const profiles = snapshot?.profiles ?? [];
+	const bindings = snapshot?.conversationBindings ?? [];
+
+	return (
+		<PluginPage description={t.t("plugin_description")} title={t.t("panel_overview_title")}>
+			<StatGrid
+				items={[
+					{
+						label: t.t("backends_heading"),
+						value: backends.filter((b) => b.enabled).length,
+					},
+					{ label: t.t("profiles_heading"), value: profiles.length },
+					{
+						label: t.t("config_auto_reply_mode"),
+						value: snapshot?.autoReplyMode ?? "off",
+					},
+					{
+						label: "Conversation overrides",
+						value: bindings.length,
+					},
+				]}
+			/>
+
+			<PluginSection title={t.t("backends_heading")}>
+				<div className="grid gap-2 sm:grid-cols-2">
+					{backends.map((backend) => (
+						<div
+							key={backend.id}
+							className="rounded-lg border border-border/70 bg-background/50 p-3 text-xs"
+						>
+							<div className="flex items-center justify-between gap-2">
+								<span className="text-sm font-medium">{backend.name}</span>
+								<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+									{backend.driver}
+								</span>
+							</div>
+							<div className="mt-1 font-mono text-[11px] text-muted-foreground">
+								id={backend.id}
+								{backend.baseUrl ? ` · ${backend.baseUrl}` : ""}
+								{backend.defaultModel ? ` · ${backend.defaultModel}` : ""}
+								{backend.fishModel ? ` · ${backend.fishModel}` : ""}
+							</div>
+						</div>
+					))}
+				</div>
+			</PluginSection>
+
+			<SpeechProfilesSection profiles={profiles} onSnapshotChange={setSnapshot} />
+		</PluginPage>
+	);
+}
+
+function SpeechSettingsPanel() {
+	const t = usePluginI18n();
+	const panel = usePluginPanel();
+	const toast = usePluginToast();
+	const schema = panel.plugin.configSchema ?? speechGenerationManifest.configSchema;
+
+	const appendPreset = async (presetKey: keyof typeof BACKEND_PRESETS) => {
+		const preset = BACKEND_PRESETS[presetKey];
+		if (preset === undefined) return;
+		const currentRaw = panel.config.value.backendsJson;
+		let parsed: SpeechBackendConfig[] = [];
+		if (typeof currentRaw === "string" && currentRaw.trim().length > 0) {
+			try {
+				const decoded: unknown = JSON.parse(currentRaw);
+				if (Array.isArray(decoded)) parsed = decoded as SpeechBackendConfig[];
+			} catch {
+				parsed = [];
+			}
+		}
+		if (!parsed.some((item) => item.id === preset.id)) {
+			parsed = [...parsed, preset];
+		}
+		await panel.config.save({
+			...panel.config.value,
+			backendsJson: JSON.stringify(parsed, null, 2),
+		});
+		toast.success(t.t("saved_toast"));
+	};
+
+	return (
+		<PluginPage description={t.t("plugin_description")} title={t.t("panel_settings_title")}>
+			<Alert tone="info">{t.t("config_backends_json_hint")}</Alert>
+			<div className="flex flex-wrap gap-2">
+				<Button size="sm" variant="ghost" onClick={() => void appendPreset("indextts")}>
+					<Plus className="size-3.5" />
+					{t.t("backends_add_indextts")}
+				</Button>
+				<Button size="sm" variant="ghost" onClick={() => void appendPreset("gptsovits")}>
+					<Plus className="size-3.5" />
+					{t.t("backends_add_gptsovits")}
+				</Button>
+				<Button size="sm" variant="ghost" onClick={() => void appendPreset("fish")}>
+					<Plus className="size-3.5" />
+					{t.t("backends_add_fish")}
+				</Button>
+				<Button size="sm" variant="ghost" onClick={() => void appendPreset("siliconflow")}>
+					<Plus className="size-3.5" />
+					{t.t("backends_add_siliconflow")}
+				</Button>
+			</div>
+			<PluginSection title={t.t("panel_settings_title")}>
+				<PluginConfigForm
+					saving={panel.config.saving}
+					schema={schema}
+					secretKeys={panel.plugin.secretKeys}
+					secretsSet={panel.config.secretsSet}
+					translate={(key) => t.t(key)}
+					value={panel.config.value}
+					onSave={panel.config.save}
+				/>
+			</PluginSection>
+		</PluginPage>
+	);
+}
+
+export default definePluginUi({
+	description: (t) => t("plugin_description"),
+	displayName: (t) => t("plugin_name"),
+	i18n,
+	icon: "message",
+	panels: [
+		{
+			component: SpeechOverviewPanel,
+			icon: "activity",
+			id: "overview",
+			title: (t) => t("panel_overview_title"),
+		},
+		{
+			component: SpeechSettingsPanel,
+			icon: "settings",
+			id: "settings",
+			rendersConfig: true,
+			title: (t) => t("panel_settings_title"),
+		},
+	],
+});

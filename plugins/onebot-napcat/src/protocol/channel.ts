@@ -6,6 +6,9 @@ import {
 	type MessagePart,
 	type MessageQuote,
 } from "@tsukaima/contracts";
+import { fetchOneBotInboundMedia, inboundMediaBytes } from "./inbound-media.ts";
+
+export { inboundMediaBytes };
 import type {
 	ChannelHistoryItem,
 	ChannelHistoryOptions,
@@ -113,42 +116,6 @@ const idStringOf = (value: unknown): string | undefined =>
 		: typeof value === "number" && Number.isFinite(value)
 			? String(value)
 			: undefined;
-
-const decodeBase64 = (value: string, bare: boolean): Uint8Array | undefined => {
-	let text = value.trim();
-	if (text.startsWith("base64://")) text = text.slice("base64://".length);
-	else if (text.startsWith("data:")) {
-		const separator = text.indexOf(",");
-		if (separator < 0 || !text.slice(5, separator).includes(";base64")) return undefined;
-		text = text.slice(separator + 1);
-	} else if (!bare) {
-		return undefined;
-	}
-	text = text.replace(/\s+/gu, "");
-	if (text.length === 0) return undefined;
-	const bytes = Buffer.from(text, "base64");
-	return bytes.byteLength === 0 ? undefined : new Uint8Array(bytes);
-};
-
-/**
- * Decode the bytes NapCat returns for `get_image`/`get_file`. Both actions answer with media
- * metadata; only an inline `base64` (or an inline `base64://`/data URL) is usable here. A plain
- * CDN URL is deliberately ignored so the host's guarded HTTP path, not the plugin, handles it.
- */
-export function inboundMediaBytes(raw: unknown): Uint8Array | undefined {
-	const response = recordOf(raw);
-	if (response === undefined) return undefined;
-	const data = recordOf(response.data) ?? response;
-	const inline = stringOf(data.base64);
-	if (inline !== undefined) return decodeBase64(inline, true);
-	for (const key of ["data", "file", "path"] as const) {
-		const value = stringOf(data[key]);
-		if (value === undefined) continue;
-		const bytes = decodeBase64(value, false);
-		if (bytes !== undefined) return bytes;
-	}
-	return undefined;
-}
 
 /** QQ renders an `image` segment as a native animated sticker when these fields are set. */
 const NATIVE_STICKER_SUMMARY = "[动画表情]";
@@ -635,30 +602,12 @@ export class OneBotChannel {
 		if (this.config.fetchInboundMedia !== undefined) {
 			return await this.config.fetchInboundMedia(part);
 		}
-		const timeoutMs = this.config.fetchInboundMediaTimeoutMs ?? DEFAULT_INBOUND_MEDIA_TIMEOUT_MS;
-		const maxBytes = this.config.fetchInboundMediaMaxBytes ?? DEFAULT_INBOUND_MEDIA_MAX_BYTES;
-		let data: unknown;
-		if (part.type === "image" || part.type === "sticker") {
-			const reference = part.channelRef ?? part.sourceUrl;
-			if (reference === undefined) return undefined;
-			data = await this.readAction("get_image", { file: reference }, timeoutMs);
-		} else if (part.type === "file" || part.type === "video") {
-			const reference = part.channelRef ?? part.sourceUrl;
-			if (reference === undefined) return undefined;
-			data = await this.readAction(
-				"get_file",
-				part.channelRef === undefined ? { file: reference } : { file_id: reference },
-				timeoutMs,
-			);
-		} else {
-			return undefined;
-		}
-		const bytes = inboundMediaBytes(data);
-		if (bytes === undefined) return undefined;
-		if (bytes.byteLength > maxBytes) {
-			throw new Error("Inbound media exceeds the channel media size cap");
-		}
-		return bytes;
+		return await fetchOneBotInboundMedia({
+			maxBytes: this.config.fetchInboundMediaMaxBytes ?? DEFAULT_INBOUND_MEDIA_MAX_BYTES,
+			part,
+			readAction: (action, params, timeoutMs) => this.readAction(action, params, timeoutMs),
+			timeoutMs: this.config.fetchInboundMediaTimeoutMs ?? DEFAULT_INBOUND_MEDIA_TIMEOUT_MS,
+		});
 	}
 
 	/** Discover the groups NapCat already knows. Used to supplement policy-filtered targets. */

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { conversationPolicyPatchSchema, conversationPolicySchema } from "../policy.ts";
+import { personaVoiceBindingSchema } from "../speech.ts";
 
 // ─── Conversation policy and personas ───────────────────────────────────────
 
@@ -71,6 +72,7 @@ export const personaSummarySchema = z.object({
 	prompt: z.string(),
 	selfAliases: z.array(z.string()),
 	summary: z.string(),
+	voice: personaVoiceBindingSchema.optional(),
 });
 export type PersonaSummary = z.infer<typeof personaSummarySchema>;
 
@@ -111,6 +113,7 @@ export const personaUpsertInputSchema = z
 		prompt: z.string().trim().min(1).max(20_000),
 		selfAliases: z.array(z.string().trim().min(1)).max(50).optional(),
 		summary: z.string().trim().min(1).max(1_000),
+		voice: personaVoiceBindingSchema.nullable().optional(),
 	})
 	.strict();
 

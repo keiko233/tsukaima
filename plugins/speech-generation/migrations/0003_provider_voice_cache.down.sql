@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS plugin_speech_generation_provider_voice_cache;

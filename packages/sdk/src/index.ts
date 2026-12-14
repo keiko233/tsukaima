@@ -180,6 +180,16 @@ export type {
 	PluginRoutingPolicyRef,
 } from "./media-generation.ts";
 export {
+	PERSONA_VOICE_RESOLVER_BINDING,
+	synthesizeSpeechPluginModel,
+	type PluginPersonaVoiceResolverPort,
+	type PluginResolvedPersonaVoice,
+	type PluginSpeechReferenceAudio,
+	type PluginSpeechSynthesizePort,
+	type PluginSpeechSynthesizeRequest,
+	type PluginSpeechSynthesizeResult,
+} from "./speech.ts";
+export {
 	allocateModelToolNames,
 	cancelVideoJobPluginModel,
 	completePluginModel,

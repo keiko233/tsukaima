@@ -229,6 +229,7 @@ describe("plugin host", () => {
 				"video-generation",
 				"media-understanding",
 				"device-control",
+				"speech-generation",
 				"fake-channel",
 			]);
 			expect(plugins[1]).toEqual(

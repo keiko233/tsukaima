@@ -143,6 +143,7 @@ export const MODEL_ROUTING_ROLES = [
 	"video.generate",
 	"video.image2video",
 	"audio.transcribe",
+	"audio.tts",
 	"media.understand",
 ] as const;
 

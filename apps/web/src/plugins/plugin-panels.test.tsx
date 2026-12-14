@@ -13,6 +13,8 @@ import stickerUi from "../../../../plugins/sticker-meme/src/ui.tsx";
 import videoGenerationUi from "../../../../plugins/video-generation/src/ui.tsx";
 import deviceControlUi from "../../../../plugins/device-control/src/ui.tsx";
 import { deviceControlManifest } from "../../../../plugins/device-control/src/manifest.ts";
+import speechGenerationUi from "../../../../plugins/speech-generation/src/ui.tsx";
+import { speechGenerationManifest } from "../../../../plugins/speech-generation/src/manifest.ts";
 import { i18n as acpI18n } from "../../../../plugins/acp/src/i18n.ts";
 import { i18n as imageGenerationI18n } from "../../../../plugins/image-generation/src/i18n.ts";
 import { i18n as mcpI18n } from "../../../../plugins/mcp/src/i18n.ts";
@@ -22,6 +24,7 @@ import { i18n as skillsI18n } from "../../../../plugins/skills/src/i18n.ts";
 import { i18n as stickerI18n } from "../../../../plugins/sticker-meme/src/i18n.ts";
 import { i18n as videoGenerationI18n } from "../../../../plugins/video-generation/src/i18n.ts";
 import { i18n as deviceControlI18n } from "../../../../plugins/device-control/src/i18n.ts";
+import { i18n as speechGenerationI18n } from "../../../../plugins/speech-generation/src/i18n.ts";
 import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 
 const plugin: PluginSummary = {
@@ -361,7 +364,12 @@ describe("built-in plugin panels", () => {
 		expect(en).toContain("Emergency stop all");
 		expect(en).toContain("Built-in Host ADB &amp; Wireless Pairing");
 		expect(en).toContain("No device nodes connected");
-		const zh = renderPanel(deviceControlUi, deviceControlI18n.bind("zh-cn"), devicePlugin, "overview");
+		const zh = renderPanel(
+			deviceControlUi,
+			deviceControlI18n.bind("zh-cn"),
+			devicePlugin,
+			"overview",
+		);
 		expect(zh).toContain("设备与自动驾驶");
 		expect(zh).toContain("全局紧急急停");
 		expect(zh).toContain("暂无已连接的设备节点");
@@ -375,5 +383,44 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("Better Auth 边缘节点令牌");
 		expect(zhSettings).toContain("群聊操控与自动驾驶仅限管理员");
 		expect(zhSettings).toContain("敏感应用拦截黑名单");
+	});
+
+	test("renders the speech-generation overview and settings panels in en and zh-cn", () => {
+		const speechPlugin: PluginSummary = {
+			...plugin,
+			config: { enabled: true },
+			configSchema: speechGenerationManifest.configSchema,
+			id: "speech-generation",
+			name: "speech-generation",
+			permissions: speechGenerationManifest.permissions,
+			secretKeys: speechGenerationManifest.secretKeys,
+		};
+		const en = renderPanel(
+			speechGenerationUi,
+			speechGenerationI18n.bind("en"),
+			speechPlugin,
+			"overview",
+		);
+		expect(en).toContain("Voice Profiles &amp; Preview");
+		expect(en).toContain("Persona Voice Profiles");
+		expect(en).toContain("Synthesize preview");
+		const zh = renderPanel(
+			speechGenerationUi,
+			speechGenerationI18n.bind("zh-cn"),
+			speechPlugin,
+			"overview",
+		);
+		expect(zh).toContain("音色档案与试听");
+		expect(zh).toContain("Persona 角色音色档案");
+		expect(zh).toContain("合成试听");
+		const zhSettings = renderPanel(
+			speechGenerationUi,
+			speechGenerationI18n.bind("zh-cn"),
+			speechPlugin,
+			"settings",
+		);
+		expect(zhSettings).toContain("自动语音回复模式");
+		expect(zhSettings).toContain("添加 IndexTTS-2 模板");
+		expect(zhSettings).toContain("添加 GPT-SoVITS 模板");
 	});
 });

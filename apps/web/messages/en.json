@@ -1205,6 +1205,7 @@
 	"settings_models_role_video_generate": "Video generation",
 	"settings_models_role_video_image2video": "Image to video",
 	"settings_models_role_audio_transcribe": "Speech to text",
+	"settings_models_role_audio_tts": "Text to speech",
 	"settings_models_role_media_understand": "Media understanding",
 	"settings_models_primary": "Primary model",
 	"settings_models_fallbacks": "Fallbacks",

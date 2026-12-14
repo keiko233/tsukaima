@@ -9,7 +9,10 @@ import {
 import {
 	MEDIA_ROUTING_POLICIES_BINDING,
 	MEDIA_USAGE_RECORDER_BINDING,
+	MODEL_CAPABILITIES,
+	PERSONA_VOICE_RESOLVER_BINDING,
 	type PluginMediaUsagePort,
+	type PluginPersonaVoiceResolverPort,
 	type PluginRoutingPoliciesPort,
 } from "@tsukaima/sdk";
 import {
@@ -35,6 +38,7 @@ import {
 	CHAT_HISTORY_SERVICE_BINDING,
 	type ChatHistoryService,
 } from "../services/chat-history-service.ts";
+import type { ConversationPolicyService } from "../services/conversation-policy.ts";
 import type { ConversationRouter } from "../services/conversation-router.ts";
 import type { DataHygieneStickerPort } from "../services/data-hygiene.ts";
 import type { MediaService } from "../services/media-service.ts";
@@ -148,6 +152,7 @@ export function createDefaultPluginBindings(input: {
 	readonly chatHistory: ChatHistoryService;
 	readonly config: TsukaimaConfig;
 	readonly conversationGate: () => ConversationGatePort | undefined;
+	readonly conversationPolicy?: ConversationPolicyService | undefined;
 	readonly conversationRouter: () => ConversationRouter;
 	readonly mcpOAuthCallback: {
 		readonly get: () => McpOAuthCallbackHandler | undefined;
@@ -190,12 +195,35 @@ export function createDefaultPluginBindings(input: {
 	};
 	const mediaUsageRecorder: PluginMediaUsagePort = {
 		record: (usage) => {
+			const kind = usage.capability.startsWith("video")
+				? "video"
+				: usage.capability.startsWith("audio")
+					? "audio"
+					: "image";
 			input.modelUsageLedger.recordUsage({
 				...usage,
-				kind: usage.capability.startsWith("video") ? "video" : "image",
+				kind,
 			});
 		},
 	};
+	if (
+		!pluginBindings.has(PERSONA_VOICE_RESOLVER_BINDING) &&
+		input.conversationPolicy !== undefined
+	) {
+		const policy = input.conversationPolicy;
+		const personaVoiceResolver: PluginPersonaVoiceResolverPort = {
+			resolveForConversation: async (conversationId) => {
+				const persona = await policy.personaForDurableConversation(conversationId);
+				if (persona === undefined) return undefined;
+				return {
+					personaId: persona.id,
+					personaName: persona.name,
+					...(persona.voice === undefined ? {} : { voice: persona.voice }),
+				};
+			},
+		};
+		pluginBindings.set(PERSONA_VOICE_RESOLVER_BINDING, personaVoiceResolver);
+	}
 	if (!pluginBindings.has(MEDIA_ROUTING_POLICIES_BINDING)) {
 		pluginBindings.set(MEDIA_ROUTING_POLICIES_BINDING, mediaRoutingPolicies);
 	}
@@ -260,31 +288,121 @@ export function createDefaultPluginBindings(input: {
 			ONEBOT_AUDIO_TRANSCRIBE_BINDING,
 			async (audioInput: {
 				readonly audio?: Uint8Array;
+				readonly channelRef?: string;
+				readonly durationMs?: number;
 				readonly mimeType?: string;
 				readonly sourceUrl?: string;
 			}) => {
-				if (audioInput.audio === undefined) return undefined;
-				for (const provider of input.pluginHost().modelProviders()) {
+				let audioBytes = audioInput.audio;
+				if (audioBytes === undefined) {
+					const channel = input.channels
+						.list()
+						.find(
+							(adapter) => adapter.kind === ONEBOT_CHANNEL_KIND && adapter.fetchMedia !== undefined,
+						);
+					if (channel?.fetchMedia !== undefined) {
+						try {
+							const fetched = await channel.fetchMedia({
+								...(audioInput.channelRef === undefined
+									? {}
+									: { channelRef: audioInput.channelRef }),
+								...(audioInput.durationMs === undefined
+									? {}
+									: { durationMs: audioInput.durationMs }),
+								...(audioInput.mimeType === undefined ? {} : { mimeType: audioInput.mimeType }),
+								...(audioInput.sourceUrl === undefined ? {} : { sourceUrl: audioInput.sourceUrl }),
+								type: "audio",
+							});
+							if (fetched !== undefined && fetched.byteLength > 0) audioBytes = fetched;
+						} catch (error) {
+							input.runtimeLog.debug("OneBot audio bytes unavailable through channel", {
+								error: error instanceof Error ? error.message : String(error),
+							});
+						}
+					}
+				}
+				if (
+					audioBytes === undefined &&
+					audioInput.sourceUrl !== undefined &&
+					/^https?:\/\//iu.test(audioInput.sourceUrl)
+				) {
 					try {
-						const transcribe =
-							provider.transcribeAudio !== undefined
-								? (req: { readonly audio: Uint8Array; readonly mimeType?: string }) =>
-										provider.transcribeAudio!(req)
-								: provider.audioTranscribe !== undefined
-									? (req: { readonly audio: Uint8Array; readonly mimeType?: string }) =>
-											provider.audioTranscribe!.transcribeAudio(req)
-									: undefined;
-						if (transcribe === undefined) continue;
-						const result = await transcribe({
-							audio: audioInput.audio,
-							...(audioInput.mimeType === undefined ? {} : { mimeType: audioInput.mimeType }),
+						const stored = await input.media.storeFromUrl(audioInput.sourceUrl, {
+							kind: "audio",
+							source: "channel",
 						});
+						audioBytes = await input.media.readBytes(stored.sha256);
+					} catch (error) {
+						input.runtimeLog.debug("OneBot audio URL could not be fetched for transcription", {
+							error: error instanceof Error ? error.message : String(error),
+						});
+					}
+				}
+				if (audioBytes === undefined || audioBytes.byteLength === 0) return undefined;
+
+				const providers = input.pluginHost().modelProviders();
+				const byId = new Map(providers.map((provider) => [provider.id, provider]));
+				const policy = input
+					.routingPolicies()
+					.find((entry) => entry.capability === MODEL_CAPABILITIES.audioTranscribe);
+				const targets: Array<{
+					readonly modelId?: string;
+					readonly provider: (typeof providers)[number];
+				}> = [];
+				const seen = new Set<string>();
+				const pushTarget = (
+					provider: (typeof providers)[number] | undefined,
+					modelId?: string,
+				): void => {
+					if (provider === undefined) return;
+					if (provider.transcribeAudio === undefined && provider.audioTranscribe === undefined) {
+						return;
+					}
+					const key = `${provider.id}\0${modelId ?? ""}`;
+					if (seen.has(key)) return;
+					seen.add(key);
+					targets.push(modelId === undefined ? { provider } : { modelId, provider });
+				};
+				if (policy !== undefined) {
+					pushTarget(byId.get(policy.primary.providerId), policy.primary.modelId);
+					for (const fb of policy.fallbacks ?? []) {
+						pushTarget(byId.get(fb.providerId), fb.modelId);
+					}
+				}
+				for (const provider of providers) {
+					if (![...seen].some((key) => key.startsWith(`${provider.id}\0`))) {
+						pushTarget(provider);
+					}
+				}
+
+				for (const target of targets) {
+					try {
+						if ((await target.provider.isConfigured?.()) === false) continue;
+						const req = {
+							audio: audioBytes,
+							...(target.modelId === undefined ? {} : { modelId: target.modelId }),
+							...(audioInput.mimeType === undefined ? {} : { mimeType: audioInput.mimeType }),
+						};
+						const result =
+							target.provider.transcribeAudio !== undefined
+								? await target.provider.transcribeAudio(req)
+								: await target.provider.audioTranscribe!.transcribeAudio(req);
 						const text = result.text.trim();
-						if (text.length > 0) return text;
+						if (text.length > 0) {
+							input.modelUsageLedger.recordUsage({
+								capability: MODEL_CAPABILITIES.audioTranscribe,
+								count: 1,
+								kind: "audio",
+								modelId: result.modelId,
+								providerId: result.providerId,
+							});
+							return text;
+						}
 					} catch (error) {
 						input.runtimeLog.debug("OneBot audio transcription failed; degrading gracefully", {
 							error: error instanceof Error ? error.message : String(error),
-							providerId: provider.id,
+							...(target.modelId === undefined ? {} : { modelId: target.modelId }),
+							providerId: target.provider.id,
 						});
 					}
 				}

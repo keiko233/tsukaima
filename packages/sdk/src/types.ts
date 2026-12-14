@@ -14,6 +14,11 @@ import type {
 } from "./host.ts";
 import type { PluginManifest } from "./manifest.ts";
 import type { PluginPermission } from "./permissions.ts";
+import type {
+	PluginSpeechSynthesizePort,
+	PluginSpeechSynthesizeRequest,
+	PluginSpeechSynthesizeResult,
+} from "./speech.ts";
 
 export interface PluginLogger {
 	trace(message: string, details?: unknown): void;
@@ -533,6 +538,12 @@ export interface PluginModelProvider {
 	): Promise<PluginAudioTranscribeResult> | PluginAudioTranscribeResult;
 	/** Object-shaped audio-transcribe port alias. */
 	audioTranscribe?: PluginAudioTranscribePort;
+	/** Optional text-to-speech port (`audio.tts` capability). */
+	synthesizeSpeech?(
+		request: PluginSpeechSynthesizeRequest,
+	): Promise<PluginSpeechSynthesizeResult> | PluginSpeechSynthesizeResult;
+	/** Object-shaped speech-synthesis port alias. */
+	speechSynthesize?: PluginSpeechSynthesizePort;
 	/** Optional native decision-choice port (`decision.choice` capability). */
 	decideChoice?(
 		request: PluginDecisionChoiceRequest,
@@ -582,6 +593,8 @@ export interface PluginModelRegistry {
 	transcribeAudio(request: PluginAudioTranscribeRequest): Promise<PluginAudioTranscribeResult>;
 	/** Object-shaped alias for `transcribeAudio`. */
 	audioTranscribe?(request: PluginAudioTranscribeRequest): Promise<PluginAudioTranscribeResult>;
+	/** Run text-to-speech synthesis through the selected provider/model capability port. */
+	synthesizeSpeech?(request: PluginSpeechSynthesizeRequest): Promise<PluginSpeechSynthesizeResult>;
 	/** Run a constrained decision choice through the selected provider/model capability port. */
 	decideChoice(request: PluginDecisionChoiceRequest): Promise<PluginDecisionChoiceResult>;
 	/** Run image generation or editing through the selected provider/model capability port. */
