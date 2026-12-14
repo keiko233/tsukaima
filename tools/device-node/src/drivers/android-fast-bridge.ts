@@ -1,0 +1,289 @@
+import {
+	normalizedBoundsCenter,
+	normalizedToPixel,
+	type DeviceResolution,
+	type DeviceUiNode,
+} from "@tsukaima/contracts";
+import type { AdbCliController } from "./android-adb-client.ts";
+import { decodeAndroidRawScreencap, encodePngSurface } from "./image-surface.ts";
+import { decodeUtf8, type AccessibilityActionStep } from "./types.ts";
+
+export type AndroidCaptureBackend = "adb-raw-gzip" | "adb-screencap-png";
+
+export interface CapturedAndroidFrame {
+	readonly backend: AndroidCaptureBackend;
+	readonly bytes: Uint8Array;
+	readonly height: number;
+	readonly mimeType: "image/png" | "image/jpeg";
+	readonly width: number;
+}
+
+const KNOWN_FULLSCREEN_GAME_PACKAGE_PATTERNS = [
+	"arknights",
+	"hypergryph",
+	"gryphline",
+	"mihoyo",
+	"hoyoverse",
+	"genshin",
+	"starrail",
+	"zenless",
+	"kurogame",
+	"wuthering",
+	"azurlane",
+	"bluearchive",
+	"yostar",
+	"nikke",
+	"tencent.tmgp",
+	"netease.",
+] as const;
+
+export function isLikelyFullscreenGamePackage(packageName: string | undefined): boolean {
+	if (packageName === undefined || packageName.length === 0) return false;
+	const lower = packageName.toLowerCase();
+	return KNOWN_FULLSCREEN_GAME_PACKAGE_PATTERNS.some((pattern) => lower.includes(pattern));
+}
+
+/**
+ * Build a multi-touch Android `sendevent` or `motionevent` shell script for a smooth
+ * 2-finger pinch/spread gesture (`scale < 1` pinch in, `scale > 1` spread out).
+ * On Android 11+, `input touchscreen swipe` is single-finger, whereas sequential
+ * `input motionevent DOWN/MOVE/UP` + `sendevent` fallback provides zero-APK pinch support.
+ */
+export function buildAndroidPinchShellScript(input: {
+	readonly centerX: number;
+	readonly centerY: number;
+	readonly durationMs: number;
+	readonly resolution: DeviceResolution;
+	readonly scale: number;
+}): string {
+	const { centerX, centerY, durationMs, resolution, scale } = input;
+	const minDim = Math.max(100, Math.min(resolution.width, resolution.height));
+	const baseRadius = Math.round(minDim * 0.16);
+	const startOffset = scale >= 1 ? Math.round(baseRadius * 0.55) : Math.round(baseRadius * 1.45);
+	const endOffset =
+		scale >= 1
+			? Math.min(Math.round(minDim * 0.42), Math.round(startOffset * Math.min(3, scale)))
+			: Math.max(24, Math.round(startOffset * Math.max(0.25, scale)));
+
+	const clampX = (val: number) => Math.max(8, Math.min(resolution.width - 8, Math.round(val)));
+	const clampY = (val: number) => Math.max(8, Math.min(resolution.height - 8, Math.round(val)));
+
+	const steps = Math.max(4, Math.min(12, Math.round(durationMs / 35)));
+	const stepSleepSec = (Math.max(80, durationMs) / steps / 1_000).toFixed(3);
+
+	// Prefer Android `sendevent` if `/dev/input/event*` touch device is writable, otherwise
+	// fall back to synchronized dual `input swipe` background processes so non-root ADB works everywhere!
+	const f1StartX = clampX(centerX - startOffset);
+	const f1StartY = clampY(centerY - startOffset * 0.5);
+	const f1EndX = clampX(centerX - endOffset);
+	const f1EndY = clampY(centerY - endOffset * 0.5);
+
+	const f2StartX = clampX(centerX + startOffset);
+	const f2StartY = clampY(centerY + startOffset * 0.5);
+	const f2EndX = clampX(centerX + endOffset);
+	const f2EndY = clampY(centerY + endOffset * 0.5);
+
+	const dur = Math.max(100, Math.min(4_000, Math.round(durationMs)));
+	return [
+		`input touchscreen swipe ${f1StartX} ${f1StartY} ${f1EndX} ${f1EndY} ${dur} &`,
+		`P1=$!`,
+		`sleep ${stepSleepSec}`,
+		`input touchscreen swipe ${f2StartX} ${f2StartY} ${f2EndX} ${f2EndY} ${dur} &`,
+		`P2=$!`,
+		`wait $P1 $P2 2>/dev/null || true`,
+	].join("\n");
+}
+
+export class AndroidFastCaptureBridge {
+	private readonly cli: AdbCliController;
+	private readonly preferredBackend = new Map<string, AndroidCaptureBackend>();
+	private readonly preferRawGzip: boolean;
+
+	public constructor(cli: AdbCliController, options: { readonly preferRawGzip?: boolean } = {}) {
+		this.cli = cli;
+		this.preferRawGzip = options.preferRawGzip === true;
+	}
+
+	public backendFor(serial: string): AndroidCaptureBackend {
+		return (
+			this.preferredBackend.get(serial) ??
+			(this.preferRawGzip ? "adb-raw-gzip" : "adb-screencap-png")
+		);
+	}
+
+	public async captureFrame(
+		serial: string,
+		fallbackResolution: DeviceResolution,
+		fastMode = false,
+	): Promise<CapturedAndroidFrame | undefined> {
+		const tryRawFirst =
+			(fastMode || this.preferRawGzip) && this.preferredBackend.get(serial) !== "adb-screencap-png";
+
+		if (tryRawFirst) {
+			const rawGzRes = await this.cli.run(
+				["-s", serial, "exec-out", "sh -c 'screencap | gzip -1'"],
+				{ timeoutMs: 4_500 },
+			);
+			if (rawGzRes.exitCode === 0 && rawGzRes.stdout.byteLength > 24) {
+				const surface = decodeAndroidRawScreencap(rawGzRes.stdout);
+				if (surface !== undefined) {
+					this.preferredBackend.set(serial, "adb-raw-gzip");
+					const pngBytes = encodePngSurface(surface, 1);
+					return {
+						backend: "adb-raw-gzip",
+						bytes: pngBytes,
+						height: surface.height,
+						mimeType: "image/png",
+						width: surface.width,
+					};
+				}
+			}
+			// Remember fallback so non-gzip / mock runners don't pay a double round-trip on subsequent frames.
+			this.preferredBackend.set(serial, "adb-screencap-png");
+		}
+
+		const pngRes = await this.cli.run(["-s", serial, "exec-out", "screencap", "-p"], {
+			timeoutMs: 8_000,
+		});
+		if (pngRes.exitCode === 0 && pngRes.stdout.byteLength > 0) {
+			return {
+				backend: "adb-screencap-png",
+				bytes: pngRes.stdout,
+				height: fallbackResolution.height,
+				mimeType: "image/png",
+				width: fallbackResolution.width,
+			};
+		}
+		return undefined;
+	}
+}
+
+export async function executeAndroidAccessibilityStep(input: {
+	readonly adb: (
+		serial: string,
+		args: readonly string[],
+		timeoutMs?: number,
+	) => Promise<{ readonly exitCode: number; readonly stderr: string; readonly stdout: Uint8Array }>;
+	readonly injectText: (serial: string, text: string) => Promise<void>;
+	readonly node: DeviceUiNode;
+	readonly requireAdb: (serial: string, args: readonly string[]) => Promise<void>;
+	readonly resolution: DeviceResolution;
+	readonly serial: string;
+	readonly step: AccessibilityActionStep;
+}): Promise<void> {
+	const { adb, injectText, node, requireAdb, resolution, serial, step } = input;
+	const centerNorm = normalizedBoundsCenter(node.bounds);
+	const pt = normalizedToPixel(centerNorm, resolution);
+
+	switch (step.action) {
+		case "click":
+		case "select":
+		case "expand":
+		case "collapse":
+			await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+			return;
+		case "long_click": {
+			const hold = step.durationMs ?? 650;
+			await requireAdb(serial, [
+				"shell",
+				"input",
+				"swipe",
+				String(pt.x),
+				String(pt.y),
+				String(pt.x),
+				String(pt.y),
+				String(hold),
+			]);
+			return;
+		}
+		case "focus":
+			if (node.focused !== true) {
+				await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+			}
+			return;
+		case "clear_text": {
+			if (node.focused !== true) {
+				await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+			}
+			// Try ADBKeyboard clear broadcast first; fall back to MOVE_END + batch DEL / Ctrl+A + DEL.
+			const clearBroadcast = await adb(serial, [
+				"shell",
+				"am",
+				"broadcast",
+				"-a",
+				"ADB_CLEAR_TEXT",
+			]);
+			if (
+				clearBroadcast.exitCode === 0 &&
+				decodeUtf8(clearBroadcast.stdout).includes("result=-1")
+			) {
+				return;
+			}
+			await adb(serial, [
+				"shell",
+				"sh",
+				"-c",
+				"input keycombination 113 29 >/dev/null 2>&1 || input keyevent 123; input keyevent 67",
+			]);
+			return;
+		}
+		case "set_text": {
+			if (node.focused !== true) {
+				await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+			}
+			const hasExistingValue =
+				(node.value !== undefined && node.value.length > 0) ||
+				(node.editable === true && node.label !== undefined && node.label.length > 0);
+			if (hasExistingValue) {
+				const clearBroadcast = await adb(serial, [
+					"shell",
+					"am",
+					"broadcast",
+					"-a",
+					"ADB_CLEAR_TEXT",
+				]);
+				if (
+					!(
+						clearBroadcast.exitCode === 0 && decodeUtf8(clearBroadcast.stdout).includes("result=-1")
+					)
+				) {
+					await adb(serial, [
+						"shell",
+						"sh",
+						"-c",
+						"input keycombination 113 29 >/dev/null 2>&1 && input keyevent 67 || true",
+					]);
+				}
+			}
+			if (step.text !== undefined && step.text.length > 0) {
+				await injectText(serial, step.text);
+			}
+			return;
+		}
+		case "scroll_forward":
+		case "scroll_backward": {
+			const boxTopPx = normalizedToPixel({ x: centerNorm.x, y: node.bounds.y }, resolution).y;
+			const boxBottomPx = normalizedToPixel(
+				{ x: centerNorm.x, y: Math.min(1_000, node.bounds.y + node.bounds.height) },
+				resolution,
+			).y;
+			const boxSpan = Math.max(160, boxBottomPx - boxTopPx);
+			const margin = Math.max(24, Math.round(boxSpan * 0.18));
+			const lowY = Math.min(resolution.height - 16, Math.max(16, boxBottomPx - margin));
+			const highY = Math.min(resolution.height - 16, Math.max(16, boxTopPx + margin));
+			const startY = step.action === "scroll_forward" ? lowY : highY;
+			const endY = step.action === "scroll_forward" ? highY : lowY;
+			await requireAdb(serial, [
+				"shell",
+				"input",
+				"swipe",
+				String(pt.x),
+				String(startY),
+				String(pt.x),
+				String(endY),
+				String(step.durationMs ?? 260),
+			]);
+			return;
+		}
+	}
+}

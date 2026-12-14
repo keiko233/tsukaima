@@ -22,11 +22,11 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 		gateway.config.allowRemoteShell &&
 		targets.some((target) => target.capabilities.includes("shell"));
 	const toolList = hasShell
-		? "device_list, device_observe, device_act, device_exec, device_watch, device_autopilot"
-		: "device_list, device_observe, device_act, device_watch, device_autopilot";
+		? "device_list, device_observe, device_a11y, device_act, device_exec, device_watch, device_autopilot"
+		: "device_list, device_observe, device_a11y, device_act, device_watch, device_autopilot";
 
 	const lines: string[] = [
-		`Embodied device control available via tool_search (load ${toolList}; use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):`,
+		`Embodied device control available via tool_search (load ${toolList}; prefer device_a11y for fast semantic UI queries/actions, use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):`,
 	];
 	for (const target of targets.slice(0, 6)) {
 		const app =
@@ -183,6 +183,7 @@ export function registerDeviceControlRpc(
 		}
 		const parsed = devicePreviewFrameRequestSchema.parse(isPlainObject(input) ? input : {});
 		const captured = await frameHub.acquireFrame({
+			...(parsed.bakeSom === undefined ? {} : { bakeSom: parsed.bakeSom }),
 			fresh: parsed.fresh,
 			...(parsed.includeUiTree === undefined ? {} : { includeUiTree: parsed.includeUiTree }),
 			maxWidth: parsed.maxWidth,

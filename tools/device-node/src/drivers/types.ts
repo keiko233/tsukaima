@@ -3,6 +3,7 @@ import type {
 	DeviceObservationResult,
 	DeviceObserveOptions,
 	DeviceTargetDescriptor,
+	DeviceUiNode,
 } from "@tsukaima/contracts";
 
 export interface ExecCommandOptions {
@@ -21,8 +22,16 @@ export interface CommandRunner {
 	run(command: readonly string[], options?: ExecCommandOptions): Promise<ExecCommandResult>;
 }
 
+export type AccessibilityActionStep = Extract<DeviceActionStep, { kind: "a11y" }>;
+
 export interface DeviceDriver {
+	close?(): Promise<void>;
 	detectHumanActivity?(targetId: string): Promise<string | undefined>;
+	executeAccessibilityAction?(
+		targetId: string,
+		step: AccessibilityActionStep,
+		node: DeviceUiNode,
+	): Promise<void>;
 	executePrimitive(targetId: string, step: DeviceActionStep): Promise<void>;
 	readonly id: string;
 	listTargets(): Promise<readonly DeviceTargetDescriptor[]>;

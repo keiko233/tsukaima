@@ -3,6 +3,7 @@ import {
 	deviceActionStepSchema,
 	deviceActiveAppSchema,
 	deviceResolutionSchema,
+	deviceUiNodeSchema,
 } from "./device-control.ts";
 
 export const devicePreviewMimeTypeSchema = z.enum(["image/png", "image/jpeg", "image/webp"]);
@@ -11,21 +12,26 @@ export type DevicePreviewMimeType = z.infer<typeof devicePreviewMimeTypeSchema>;
 export const devicePreviewFrameMetaSchema = z.object({
 	activeApp: deviceActiveAppSchema.optional(),
 	autopilotActive: z.boolean(),
+	captureBackend: z.string().trim().min(1).max(64).optional(),
 	capturedAtMs: z.number().int().nonnegative(),
 	frameUnavailableReason: z.string().max(512).optional(),
 	height: z.number().int().min(1).max(32_768),
 	humanOverrideUntilMs: z.number().int().nonnegative().optional(),
+	inputBackend: z.string().trim().min(1).max(64).optional(),
 	mimeType: devicePreviewMimeTypeSchema,
 	nativeResolution: deviceResolutionSchema,
 	seq: z.number().int().nonnegative(),
 	somAnnotated: z.boolean(),
 	targetId: z.string().trim().min(1).max(128),
 	uiNodeCount: z.number().int().nonnegative(),
+	uiNodes: z.array(deviceUiNodeSchema).max(250).optional(),
+	uiTreeSkippedReason: z.string().max(256).optional(),
 	width: z.number().int().min(1).max(32_768),
 });
 export type DevicePreviewFrameMeta = z.infer<typeof devicePreviewFrameMetaSchema>;
 
 export const devicePreviewFrameRequestSchema = z.object({
+	bakeSom: z.boolean().optional(),
 	fresh: z.boolean().default(false),
 	includeUiTree: z.boolean().optional(),
 	maxWidth: z.number().int().min(160).max(2_560).default(640),
@@ -56,6 +62,7 @@ export const deviceTakeoverLeaseResultSchema = z.object({
 export type DeviceTakeoverLeaseResult = z.infer<typeof deviceTakeoverLeaseResultSchema>;
 
 export const devicePreviewActRequestSchema = z.object({
+	bakeSom: z.boolean().optional(),
 	maxWidth: z.number().int().min(160).max(2_560).default(1_280),
 	refreshAfter: z.boolean().default(true),
 	settleMs: z.number().int().min(0).max(3_000).default(120),
@@ -68,14 +75,17 @@ export type DevicePreviewActRequest = z.infer<typeof devicePreviewActRequestSche
 
 export const deviceConsoleClientMessageSchema = z.discriminatedUnion("type", [
 	z.object({
-		fps: z.number().min(0.25).max(8).default(1),
+		bakeSom: z.boolean().optional(),
+		fps: z.number().min(0.25).max(30).default(2),
 		maxWidth: z.number().int().min(160).max(2_560).default(1_280),
 		som: z.boolean().default(false),
 		targetId: z.string().trim().min(1).max(128),
 		type: z.literal("console.subscribe"),
 	}),
 	z.object({
+		bakeSom: z.boolean().optional(),
 		fresh: z.boolean().default(true),
+		includeUiTree: z.boolean().optional(),
 		som: z.boolean().optional(),
 		type: z.literal("console.refresh"),
 	}),
@@ -99,6 +109,13 @@ export const deviceConsoleServerMessageSchema = z.discriminatedUnion("type", [
 		type: z.literal("console.meta"),
 	}),
 	z.object({
+		capturedAtMs: z.number().int().nonnegative(),
+		targetId: z.string().trim().min(1).max(128),
+		type: z.literal("console.tree"),
+		uiNodes: z.array(deviceUiNodeSchema).max(250),
+		uiTreeSkippedReason: z.string().max(256).optional(),
+	}),
+	z.object({
 		completedSteps: z.number().int().nonnegative().optional(),
 		error: z.string().max(512).optional(),
 		humanOverrideUntilMs: z.number().int().nonnegative().optional(),
@@ -114,7 +131,7 @@ export const deviceConsoleServerMessageSchema = z.discriminatedUnion("type", [
 ]);
 export type DeviceConsoleServerMessage = z.infer<typeof deviceConsoleServerMessageSchema>;
 
-const CONSOLE_HEADER_MAX_BYTES = 64 * 1024;
+const CONSOLE_HEADER_MAX_BYTES = 128 * 1024;
 
 export function encodeDeviceConsoleBinaryFrame(
 	meta: DevicePreviewFrameMeta,

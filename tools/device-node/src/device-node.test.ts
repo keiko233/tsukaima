@@ -9,6 +9,7 @@ import {
 import {
 	AdbCliController,
 	AndroidAdbDriver,
+	executeMicroMacro,
 	LinuxDesktopDriver,
 	TINY_PNG_BASE64,
 	parseAndroidUiautomatorXml,
@@ -39,7 +40,9 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 		});
 		expect(nodes).toHaveLength(3);
 		expect(nodes[0]).toEqual({
+			actions: ["click", "focus"],
 			bounds: { height: 150, width: 200, x: 750, y: 800 },
+			depth: 1,
 			enabled: true,
 			interactive: true,
 			label: "开始行动 & 部署",
@@ -50,8 +53,12 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 		});
 		expect(nodes[1]?.ref).toBe("#2");
 		expect(nodes[1]?.role).toBe("checkbox");
+		expect(nodes[1]?.checkable).toBe(true);
+		expect(nodes[1]?.checked).toBe(true);
 		expect(nodes[2]).toEqual(
 			expect.objectContaining({
+				actions: ["click", "focus", "set_text", "clear_text"],
+				editable: true,
 				focused: true,
 				ref: "#3",
 				role: "textbox",
@@ -60,9 +67,21 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 		);
 	});
 
-	test("discovers ADB targets, captures frames + UI tree, and dispatches normalized touch & CJK text", async () => {
+	test("discovers ADB targets, supports RawWithGzip fastCapture + uiautomator circuit-breaker, 2-finger pinch, and native a11y set_text", async () => {
 		const calls: string[][] = [];
 		const pngBytes = new Uint8Array(Buffer.from(TINY_PNG_BASE64, "base64"));
+
+		// Build a 2x2 RGBA_8888 RawWithGzip framebuffer payload
+		const rawFb = new Uint8Array(16 + 2 * 2 * 4);
+		const fbView = new DataView(rawFb.buffer);
+		fbView.setUint32(0, 2, true);
+		fbView.setUint32(4, 2, true);
+		fbView.setUint32(8, 1, true); // RGBA_8888
+		fbView.setUint32(12, 0, true);
+		rawFb.fill(180, 16);
+		const rawFbGz = new Uint8Array(Bun.gzipSync(rawFb));
+
+		let simulateUiTreeHang = false;
 		const runner: CommandRunner = {
 			async run(cmd) {
 				calls.push([...cmd]);
@@ -88,23 +107,27 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 						),
 					};
 				}
+				if (joined.includes("screencap | gzip -1")) {
+					return { exitCode: 0, stderr: "", stdout: rawFbGz };
+				}
 				if (joined.includes("exec-out screencap -p")) {
 					return { exitCode: 0, stderr: "", stdout: pngBytes };
 				}
-				if (joined.includes("uiautomator dump /dev/tty")) {
+				if (joined.includes("uiautomator dump")) {
+					if (simulateUiTreeHang) {
+						return { exitCode: 124, stderr: "timed out", stdout: new Uint8Array() };
+					}
 					return {
 						exitCode: 0,
 						stderr: "",
 						stdout: utf8(`UI hierchary dumped to: /dev/tty\n${SAMPLE_UIAUTOMATOR_XML}`),
 					};
 				}
-				if (joined.includes("ADB_INPUT_B64")) {
+				if (joined.includes("ADB_CLEAR_TEXT") || joined.includes("ADB_INPUT_B64")) {
 					return {
 						exitCode: 0,
 						stderr: "",
-						stdout: utf8(
-							"Broadcasting: Intent { act=ADB_INPUT_B64 } Broadcast completed: result=-1",
-						),
+						stdout: utf8("Broadcasting: Intent {} Broadcast completed: result=-1"),
 					};
 				}
 				return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
@@ -120,6 +143,7 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 					packageName: "com.hypergryph.arknights",
 					title: "com.hypergryph.arknights/.MainActivity",
 				},
+				capabilities: expect.arrayContaining(["a11y", "ui.tree", "frame.capture"]),
 				label: "Android Pixel Tablet (emulator-5554)",
 				platform: "android",
 				resolution: { height: 1080, width: 1920 },
@@ -137,28 +161,71 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 		expect(obs.frame?.base64Data).toBe(TINY_PNG_BASE64);
 		expect(obs.uiNodes).toHaveLength(3);
 
+		// FastCapture switches to RawWithGzip and trips circuit-breaker on uiautomator hang
+		simulateUiTreeHang = true;
+		const fastObs1 = await driver.observe({
+			fastCapture: true,
+			includeFrame: true,
+			includeUiTree: true,
+			maxUiNodes: 50,
+			somGrid: false,
+			targetId: "android:emulator-5554",
+		});
+		expect(fastObs1.captureBackend).toBe("adb-raw-gzip");
+		expect(fastObs1.uiTreeSkippedReason).toContain("Skipped blocking uiautomator dump");
+
+		const callCountBeforeFast2 = calls.length;
+		const fastObs2 = await driver.observe({
+			fastCapture: true,
+			includeFrame: true,
+			includeUiTree: true,
+			maxUiNodes: 50,
+			somGrid: false,
+			targetId: "android:emulator-5554",
+		});
+		expect(fastObs2.uiTreeSkippedReason).toContain("Skipped blocking uiautomator dump");
+		// Second fastCapture skipped uiautomator entirely without invoking adb uiautomator dump!
+		expect(
+			calls.slice(callCountBeforeFast2).some((c) => c.join(" ").includes("uiautomator dump")),
+		).toBe(false);
+		simulateUiTreeHang = false;
+
 		await driver.executePrimitive("android:emulator-5554", {
 			action: "tap",
 			kind: "touch",
-			x: 850,
-			y: 875,
+			x: 500,
+			y: 500,
 		});
 		await driver.executePrimitive("android:emulator-5554", {
-			action: "type_text",
-			kind: "keyboard",
-			text: "剿灭作战",
+			action: "pinch",
+			durationMs: 240,
+			kind: "touch",
+			scale: 0.5,
+			x: 500,
+			y: 500,
 		});
+		expect(calls.some((cmd) => cmd.join(" ").includes("input touchscreen swipe"))).toBe(true);
 
-		expect(calls).toContainEqual([
-			"adb",
-			"-s",
-			"emulator-5554",
-			"shell",
-			"input",
-			"tap",
-			"1632",
-			"945",
-		]);
+		// Native Android accessibility set_text clears previous value and injects CJK text
+		const macroRes = await executeMicroMacro({
+			driver,
+			request: {
+				observeAfter: false,
+				settleMs: 0,
+				steps: [
+					{
+						action: "set_text",
+						kind: "a11y",
+						selector: { resourceId: "search_input" },
+						text: "剿灭作战",
+					},
+				],
+				targetId: "android:emulator-5554",
+				yieldOnHumanInput: false,
+			},
+		});
+		expect(macroRes.ok).toBe(true);
+		expect(calls.some((cmd) => cmd.includes("ADB_CLEAR_TEXT"))).toBe(true);
 		expect(
 			calls.some(
 				(cmd) =>

@@ -1,14 +1,26 @@
-import type { DeviceObservationResult, DeviceWatcherSpec } from "@tsukaima/contracts";
+import {
+	matchesDeviceUiSelector,
+	type DeviceObservationResult,
+	type DeviceWatcherSpec,
+} from "@tsukaima/contracts";
+import {
+	computeLumaFrameDelta,
+	computeMeanLuma,
+	decodePngSurface,
+	extractRoiLumaGrid,
+	type LumaGrid,
+} from "./drivers/image-surface.ts";
 import type { DeviceDriver } from "./drivers/types.ts";
 
 interface RunningWatcher {
 	busy: boolean;
-	lastFrameBytes: Uint8Array | undefined;
+	lastFallbackBytes: Uint8Array | undefined;
+	lastLumaGrid: LumaGrid | undefined;
 	readonly spec: DeviceWatcherSpec;
 	readonly timer: ReturnType<typeof setInterval>;
 }
 
-function estimateFrameDelta(prev: Uint8Array, next: Uint8Array): number {
+function estimateCompressedByteDeltaFallback(prev: Uint8Array, next: Uint8Array): number {
 	const len = Math.min(prev.byteLength, next.byteLength);
 	if (len === 0) return prev.byteLength === next.byteLength ? 0 : 1;
 	const stride = Math.max(1, Math.floor(len / 512));
@@ -21,20 +33,6 @@ function estimateFrameDelta(prev: Uint8Array, next: Uint8Array): number {
 	const lengthPenalty =
 		Math.abs(prev.byteLength - next.byteLength) / Math.max(prev.byteLength, next.byteLength);
 	return Math.min(1, (samples === 0 ? 0 : diffSum / samples) * 0.7 + lengthPenalty * 0.3);
-}
-
-function estimateRoiMeanByte(bytes: Uint8Array): number {
-	if (bytes.byteLength === 0) return 0;
-	// Skip the fixed 8-byte PNG signature + 25-byte IHDR header when present.
-	const start = bytes.byteLength > 40 ? 33 : 0;
-	const stride = Math.max(1, Math.floor((bytes.byteLength - start) / 256));
-	let total = 0;
-	let count = 0;
-	for (let idx = start; idx < bytes.byteLength; idx += stride) {
-		total += bytes[idx] ?? 0;
-		count += 1;
-	}
-	return count === 0 ? 0 : total / count;
 }
 
 export class EdgeWatcherEngine {
@@ -54,7 +52,8 @@ export class EdgeWatcherEngine {
 		this.remove(spec.watcherId);
 		const entry: RunningWatcher = {
 			busy: false,
-			lastFrameBytes: undefined,
+			lastFallbackBytes: undefined,
+			lastLumaGrid: undefined,
 			spec,
 			timer: setInterval(() => {
 				void this.evaluate(entry);
@@ -94,6 +93,7 @@ export class EdgeWatcherEngine {
 			const needsFrame = condition.kind === "frame_delta" || condition.kind === "roi_luma";
 			const needsTree = condition.kind === "text_match" || condition.kind === "ui_selector";
 			const obs = await driver.observe({
+				fastCapture: true,
 				includeFrame: needsFrame,
 				includeUiTree: needsTree,
 				maxUiNodes: 120,
@@ -123,23 +123,16 @@ export class EdgeWatcherEngine {
 			case "text_match": {
 				const needle = cond.caseSensitive === true ? cond.pattern : cond.pattern.toLowerCase();
 				const matchedNode = (obs.uiNodes ?? []).find((node) => {
-					const hay = `${node.label ?? ""} ${node.value ?? ""}`;
+					const hay = `${node.label ?? ""} ${node.value ?? ""} ${node.contentDescription ?? ""}`;
 					return (cond.caseSensitive === true ? hay : hay.toLowerCase()).includes(needle);
 				});
 				if (matchedNode !== undefined) {
-					return `Matched text "${cond.pattern}" on ${matchedNode.ref} (${matchedNode.label ?? matchedNode.value ?? ""})`;
+					return `Matched text "${cond.pattern}" on ${matchedNode.ref} (${matchedNode.label ?? matchedNode.value ?? matchedNode.contentDescription ?? ""})`;
 				}
 				return undefined;
 			}
 			case "ui_selector": {
-				const matched = (obs.uiNodes ?? []).find((node) => {
-					const roleOk =
-						cond.role === undefined || node.role.toLowerCase() === cond.role.toLowerCase();
-					const labelOk =
-						cond.labelContains === undefined ||
-						(node.label ?? "").toLowerCase().includes(cond.labelContains.toLowerCase());
-					return roleOk && labelOk;
-				});
+				const matched = (obs.uiNodes ?? []).find((node) => matchesDeviceUiSelector(node, cond));
 				if (matched !== undefined) {
 					return `UI selector matched ${matched.ref} (${matched.role}${matched.label ? ` "${matched.label}"` : ""})`;
 				}
@@ -147,20 +140,36 @@ export class EdgeWatcherEngine {
 			}
 			case "frame_delta": {
 				if (obs.frame === undefined) return undefined;
-				const current = new Uint8Array(Buffer.from(obs.frame.base64Data, "base64"));
-				const previous = entry.lastFrameBytes;
-				entry.lastFrameBytes = current;
+				const currentBytes = new Uint8Array(Buffer.from(obs.frame.base64Data, "base64"));
+				const decoded =
+					obs.frame.mimeType === "image/png" ? decodePngSurface(currentBytes) : undefined;
+				if (decoded !== undefined) {
+					const grid = extractRoiLumaGrid(decoded, cond.roi, 128);
+					const prevGrid = entry.lastLumaGrid;
+					entry.lastLumaGrid = grid;
+					if (prevGrid === undefined) return undefined;
+					const delta = computeLumaFrameDelta(prevGrid, grid);
+					if (delta >= cond.threshold) {
+						return `Frame delta ${delta.toFixed(3)} >= ${cond.threshold}`;
+					}
+					return undefined;
+				}
+				const previous = entry.lastFallbackBytes;
+				entry.lastFallbackBytes = currentBytes;
 				if (previous === undefined) return undefined;
-				const delta = estimateFrameDelta(previous, current);
-				if (delta >= cond.threshold) {
-					return `Frame delta ${delta.toFixed(3)} >= ${cond.threshold}`;
+				const fallbackDelta = estimateCompressedByteDeltaFallback(previous, currentBytes);
+				if (fallbackDelta >= cond.threshold) {
+					return `Frame delta ${fallbackDelta.toFixed(3)} >= ${cond.threshold}`;
 				}
 				return undefined;
 			}
 			case "roi_luma": {
 				if (obs.frame === undefined) return undefined;
 				const bytes = new Uint8Array(Buffer.from(obs.frame.base64Data, "base64"));
-				const luma = estimateRoiMeanByte(bytes);
+				const decoded = obs.frame.mimeType === "image/png" ? decodePngSurface(bytes) : undefined;
+				if (decoded === undefined) return undefined;
+				const grid = extractRoiLumaGrid(decoded, cond.roi, 128);
+				const luma = computeMeanLuma(grid);
 				const triggered = cond.comparator === "lt" ? luma < cond.threshold : luma > cond.threshold;
 				if (triggered) {
 					return `ROI luma ${luma.toFixed(1)} ${cond.comparator} ${cond.threshold}`;

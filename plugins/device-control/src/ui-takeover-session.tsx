@@ -20,6 +20,8 @@ import {
 const TAKEOVER_LEASE_MS = 15_000;
 const TAKEOVER_HEARTBEAT_MS = 5_000;
 
+export type ConsoleStreamFps = 1 | 2 | 5 | 10 | 15;
+
 export function clampNorm(value: number): number {
 	return Math.min(1_000, Math.max(0, Math.round(value)));
 }
@@ -53,7 +55,7 @@ export interface TakeoverConsoleSession {
 }
 
 export function useTakeoverConsoleSession(options: {
-	readonly fps: 1 | 2 | 4;
+	readonly fps: ConsoleStreamFps;
 	readonly interactive: boolean;
 	readonly somOverlay: boolean;
 	readonly targetId: string;
@@ -84,7 +86,9 @@ export function useTakeoverConsoleSession(options: {
 		async (fresh = false) => {
 			try {
 				const res = await rpc.call<DevicePreviewFrameResponse>(DEVICE_PREVIEW_FRAME_RPC, {
+					bakeSom: false,
 					fresh,
+					includeUiTree: somOverlay,
 					maxWidth: 1_280,
 					som: somOverlay,
 					targetId,
@@ -117,6 +121,7 @@ export function useTakeoverConsoleSession(options: {
 			setTransportMode("ws");
 			ws.send(
 				JSON.stringify({
+					bakeSom: false,
 					fps,
 					maxWidth: 1_280,
 					som: somOverlay,
@@ -150,6 +155,19 @@ export function useTakeoverConsoleSession(options: {
 					const msg = JSON.parse(event.data) as DeviceConsoleServerMessage;
 					if (msg.type === "console.meta") {
 						setMeta(msg.meta);
+					} else if (msg.type === "console.tree") {
+						setMeta((prev) =>
+							prev === null
+								? null
+								: {
+										...prev,
+										uiNodeCount: msg.uiNodes.length,
+										uiNodes: msg.uiNodes,
+										...(msg.uiTreeSkippedReason === undefined
+											? {}
+											: { uiTreeSkippedReason: msg.uiTreeSkippedReason }),
+									},
+						);
 					} else if (msg.type === "console.ack" && !msg.ok && msg.error) {
 						toast.error(t.t("action_failed"), msg.error);
 					}
@@ -181,6 +199,7 @@ export function useTakeoverConsoleSession(options: {
 		if (ws !== null && ws.readyState === WebSocket.OPEN) {
 			ws.send(
 				JSON.stringify({
+					bakeSom: false,
 					fps,
 					maxWidth: 1_280,
 					som: somOverlay,
@@ -196,7 +215,7 @@ export function useTakeoverConsoleSession(options: {
 	useEffect(() => {
 		if (transportMode !== "rpc") return;
 		void fetchRpcFrame(false);
-		const intervalMs = Math.max(250, Math.round(1_000 / fps));
+		const intervalMs = Math.max(100, Math.round(1_000 / fps));
 		const timer = setInterval(() => {
 			void fetchRpcFrame(false);
 		}, intervalMs);
@@ -261,6 +280,7 @@ export function useTakeoverConsoleSession(options: {
 					readonly frame?: DevicePreviewFrameResponse;
 					readonly ok: boolean;
 				}>(DEVICE_PREVIEW_ACT_RPC, {
+					bakeSom: false,
 					maxWidth: 1_280,
 					refreshAfter: true,
 					settleMs,
@@ -287,7 +307,15 @@ export function useTakeoverConsoleSession(options: {
 	const triggerManualRefresh = useCallback(() => {
 		const ws = wsRef.current;
 		if (ws !== null && ws.readyState === WebSocket.OPEN) {
-			ws.send(JSON.stringify({ fresh: true, som: somOverlay, type: "console.refresh" }));
+			ws.send(
+				JSON.stringify({
+					bakeSom: false,
+					fresh: true,
+					includeUiTree: somOverlay,
+					som: somOverlay,
+					type: "console.refresh",
+				}),
+			);
 		} else {
 			void fetchRpcFrame(true);
 		}

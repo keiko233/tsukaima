@@ -19,7 +19,33 @@ export {
 	resolveAdbKeyPaths,
 	type AdbCliControllerOptions,
 } from "./drivers/android-adb-client.ts";
+export {
+	AndroidFastCaptureBridge,
+	buildAndroidPinchShellScript,
+	executeAndroidAccessibilityStep,
+	isLikelyFullscreenGamePackage,
+	type AndroidCaptureBackend,
+	type CapturedAndroidFrame,
+} from "./drivers/android-fast-bridge.ts";
 export { parseAndroidUiautomatorXml } from "./drivers/android-xml.ts";
+export {
+	computeLumaFrameDelta,
+	computeMeanLuma,
+	cropRgbaSurfaceNormalized,
+	decodeAndroidRawScreencap,
+	decodePngSurface,
+	encodePngSurface,
+	extractRoiLumaGrid,
+	type LumaGrid,
+	type RgbaImageSurface,
+} from "./drivers/image-surface.ts";
+export {
+	ATSPI_EXEC_ACTION_SCRIPT,
+	ATSPI_TREE_PROBE_SCRIPT,
+	normalizeLinuxAtSpiEntries,
+	tryExecuteLinuxAtSpiAction,
+	type RawLinuxAtSpiEntry,
+} from "./drivers/linux-a11y-bridge.ts";
 export {
 	decodeCapturedImageBytes,
 	parseJpegDimensions,
@@ -45,6 +71,7 @@ export {
 export {
 	createBunCommandRunner,
 	decodeUtf8,
+	type AccessibilityActionStep,
 	type CommandRunner,
 	type DeviceDriver,
 	type ExecCommandOptions,

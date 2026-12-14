@@ -15,8 +15,12 @@ export const deviceWatcherConditionSchema = z.discriminatedUnion("kind", [
 		pattern: z.string().trim().min(1).max(256),
 	}),
 	z.object({
+		checked: z.boolean().optional(),
+		enabled: z.boolean().optional(),
+		focused: z.boolean().optional(),
 		kind: z.literal("ui_selector"),
 		labelContains: z.string().trim().min(1).max(256).optional(),
+		resourceId: z.string().trim().min(1).max(256).optional(),
 		role: z.string().trim().min(1).max(128).optional(),
 	}),
 	z.object({

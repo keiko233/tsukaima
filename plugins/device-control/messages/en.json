@@ -131,10 +131,10 @@
 	"console_close": "Close",
 	"console_takeover_toggle": "Interactive Takeover (pause AI)",
 	"console_view_only_badge": "View-only monitor",
-	"console_som_toggle": "SoM [0..1000] #ref overlay",
+	"console_som_toggle": "Vector SoM & a11y #ref inspector",
 	"console_stream_ws": "WS live stream",
 	"console_stream_rpc": "RPC fallback",
-	"console_pointer_hint": "Left-click: tap/click · Drag: swipe/drag · Right-click: context/long-press · Wheel: scroll",
+	"console_pointer_hint": "Click: tap/click · Drag: swipe · Right-click: long-press · Click #ref badge: semantic a11y action",
 	"console_text_placeholder": "Type text (supports CJK / Unicode) and send to focused input…",
 	"console_send_text": "Send text",
 	"console_quick_back": "Back",
@@ -146,5 +146,6 @@
 	"console_quick_backspace": "Backspace",
 	"console_quick_tab": "Tab",
 	"console_quick_super": "Super",
-	"console_quick_alttab": "Alt+Tab"
+	"console_quick_alttab": "Alt+Tab",
+	"console_a11y_actions_label": "a11y"
 }
