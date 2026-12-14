@@ -18,6 +18,7 @@ import {
 	type OneBotTransportFactory,
 } from "@tsukaima-plugin/onebot-napcat";
 import { createApp } from "../src/app.ts";
+import { deliverConversationProgress } from "../src/lifecycle/conversation-progress.ts";
 import { TsukaimaLifecycle } from "../src/lifecycle.ts";
 
 const directories: string[] = [];
@@ -298,6 +299,51 @@ describe("chat progress and terminal feedback", () => {
 			await waitFor(() => (workspaceRequests === 1 ? true : undefined));
 			expect(parentCalls).toEqual(["workspace_spawn", "tool-result"]);
 			expect(sentText(sends).join("\n")).not.toContain("这次处理没有正常完成");
+		} finally {
+			await dispose();
+		}
+	}, 15_000);
+
+	test("delivers at most one working notice per turn even across repeated triggers", async () => {
+		const { lifecycle, sends } = await startHarness(createFakeModel({ responses: ["ok"] }));
+		try {
+			const session = await seedPrivateChat(lifecycle);
+			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
+			const first = await deliverConversationProgress({
+				conversationId: session.durableConversationId,
+				policy: lifecycle.conversationPolicy,
+				progress: { kind: "working", milestone: "idle:1" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+				runtimeLog: lifecycle.logger,
+				submissionRequestId: "req-1",
+				toolNames: [],
+			});
+			const secondSameReq = await deliverConversationProgress({
+				conversationId: session.durableConversationId,
+				policy: lifecycle.conversationPolicy,
+				progress: { kind: "working", milestone: "idle:2" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+				runtimeLog: lifecycle.logger,
+				submissionRequestId: "req-1",
+				toolNames: [],
+			});
+			const secondJoinedReq = await deliverConversationProgress({
+				conversationId: session.durableConversationId,
+				policy: lifecycle.conversationPolicy,
+				progress: { kind: "working", milestone: "idle:3" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+				runtimeLog: lifecycle.logger,
+				submissionRequestId: "req-2",
+				toolNames: [],
+			});
+			expect(first).toBe(true);
+			expect(secondSameReq).toBe(false);
+			expect(secondJoinedReq).toBe(false);
+			expect(sentText(sends)).toHaveLength(1);
+			expect(sentText(sends)[0]).toContain("我还在处理，有结果就告诉你。");
 		} finally {
 			await dispose();
 		}

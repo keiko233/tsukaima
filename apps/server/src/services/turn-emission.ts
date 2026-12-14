@@ -83,6 +83,13 @@ export class TurnEmissionTracker {
 		return (this.#turns.get(conversationId) ?? []).some((entry) => entry.kind === "text");
 	}
 
+	/** True when a working progress notice has already been emitted during this turn. */
+	hasProgressEmitted(conversationId: string, excludeId?: string): boolean {
+		return (this.#turns.get(conversationId) ?? []).some(
+			(entry) => entry.id !== excludeId && entry.kind === "progress",
+		);
+	}
+
 	/** Narrated and streamed lines, optionally excluding one id still being decided. */
 	narratedTexts(conversationId: string, excludeId?: string): string[] {
 		const texts: string[] = [];

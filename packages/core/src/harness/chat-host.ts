@@ -1419,6 +1419,9 @@ export class TanStackConversationHost
 			});
 			return receipt.status;
 		} catch (error) {
+			if ((this.activeSubmissions.get(conversationId)?.size ?? 0) === 0) {
+				this.runProgress.stop(conversationId);
+			}
 			if (admitted) this.settleAdmittedSubmission(conversationId, requestId);
 			waiter.resolve(undefined);
 			throw error;
@@ -1973,51 +1976,54 @@ export class TanStackConversationHost
 
 		this.finishActiveRun(threadId);
 
-		if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
-			const delegated = await this.runProgress.delegated(threadId, kind, run);
+		try {
+			if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
+				const delegated = await this.runProgress.delegated(threadId, kind, run);
+				await this.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
+					activityId,
+					entryId,
+					kind,
+					reason: "answer_has_no_text",
+					status: "unanswered",
+				} satisfies StoredSubmissionState);
+				if (!delegated && kind === "chat") {
+					await this.runProgress.unanswered({
+						conversationId: threadId,
+						kind,
+						reason: "answer_has_no_text",
+						submissionRequestId: requestId,
+					});
+				}
+				this.settleAdmittedSubmission(threadId, requestId);
+				return;
+			}
+
 			await this.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
 				activityId,
 				entryId,
 				kind,
-				reason: "answer_has_no_text",
-				status: "unanswered",
+				status: "answered",
+				text: sanitized.text,
+				...(truncated ? { truncated: true } : {}),
 			} satisfies StoredSubmissionState);
-			if (!delegated && kind === "chat") {
-				await this.runProgress.unanswered({
-					conversationId: threadId,
-					kind,
-					reason: "answer_has_no_text",
-					submissionRequestId: requestId,
-				});
+
+			const answer: ConversationAnswer = {
+				activityId,
+				conversationId: threadId,
+				entryId,
+				submissionRequestId: requestId,
+				text: sanitized.text,
+				...(truncated ? { truncated: true } : {}),
+			};
+			if (kind === "chat" && this.options.onAnswer !== undefined) {
+				this.settleAdmittedSubmission(threadId, requestId, true);
+				await Promise.resolve(this.options.onAnswer(answer)).catch(() => undefined);
+			} else {
+				this.settleAdmittedSubmission(threadId, requestId);
 			}
-			this.settleAdmittedSubmission(threadId, requestId);
-			return;
+		} finally {
+			this.runProgress.stop(threadId);
 		}
-
-		await this.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
-			activityId,
-			entryId,
-			kind,
-			status: "answered",
-			text: sanitized.text,
-			...(truncated ? { truncated: true } : {}),
-		} satisfies StoredSubmissionState);
-
-		const answer: ConversationAnswer = {
-			activityId,
-			conversationId: threadId,
-			entryId,
-			submissionRequestId: requestId,
-			text: sanitized.text,
-			...(truncated ? { truncated: true } : {}),
-		};
-		if (kind === "chat" && this.options.onAnswer !== undefined) {
-			this.settleAdmittedSubmission(threadId, requestId, true);
-			await Promise.resolve(this.options.onAnswer(answer)).catch(() => undefined);
-		} else {
-			this.settleAdmittedSubmission(threadId, requestId);
-		}
-		this.runProgress.stop(threadId);
 	}
 
 	private ensureActiveRun(
@@ -2067,6 +2073,9 @@ export class TanStackConversationHost
 				this.emitLiveRunSnapshot(threadId, run);
 				break;
 			case EventType.TEXT_MESSAGE_CONTENT:
+				if (sanitizeOutboundMetaLeaks(run.currentCallText).text.trim().length > 0) {
+					this.runProgress.visible(threadId);
+				}
 				if (this.options.onNarration !== undefined) {
 					const partialSnapshot = run.partialText;
 					const genIndex = run.generationIndex;

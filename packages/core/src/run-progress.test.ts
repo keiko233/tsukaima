@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toolDefinition } from "@tanstack/ai";
+import { EventType, toolDefinition } from "@tanstack/ai";
 import { fakeText } from "@tanstack/ai/testing";
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import type { MessageEnvelope } from "@tsukaima/contracts";
@@ -398,5 +398,57 @@ test("keeps failed spawns silent and suppresses generic notices after visible ou
 	} finally {
 		releaseTool();
 		await visible.close();
+	}
+});
+
+test("suppresses working notices once text chunks start streaming", async () => {
+	const progress: RunProgress[] = [];
+	const answers: ConversationAnswer[] = [];
+	const adapter = fakeText({ model: "synthetic-stream" });
+	adapter.setResponses([{ text: "first part " }]);
+	let firstChunkSent!: () => void;
+	const firstChunkSeen = new Promise<void>((resolve) => (firstChunkSent = resolve));
+	let releaseSecondChunk!: () => void;
+	const secondChunkGate = new Promise<void>((resolve) => (releaseSecondChunk = resolve));
+	const baseChatStream = adapter.chatStream.bind(adapter);
+	adapter.chatStream = async function* (options) {
+		let streamed = false;
+		for await (const chunk of baseChatStream(options)) {
+			if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+				if (streamed) continue;
+				streamed = true;
+				yield { ...chunk, content: "first part ", delta: "first part " };
+				firstChunkSent();
+				await secondChunkGate;
+				yield { ...chunk, content: "first part second part", delta: "second part" };
+				continue;
+			}
+			yield chunk;
+		}
+	};
+	const host = new TanStackConversationHost({
+		adapter,
+		onAnswer: (answer) => {
+			answers.push(answer);
+		},
+		onProgress: async (event) => {
+			progress.push(event.progress);
+			return true;
+		},
+		persistence: memoryPersistence(),
+		progressNoticeMs: 15,
+	});
+	try {
+		const conversationId = await host.createConversation();
+		await submit(host, conversationId, "slow-streaming");
+		await firstChunkSeen;
+		await Bun.sleep(40);
+		expect(progress).toHaveLength(0);
+		releaseSecondChunk();
+		expect((await waitFor(() => answers[0])).text).toBe("first part second part");
+		expect(progress).toHaveLength(0);
+	} finally {
+		releaseSecondChunk();
+		await host.close();
 	}
 });

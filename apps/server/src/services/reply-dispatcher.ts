@@ -477,6 +477,10 @@ export class ReplyDispatcher {
 		return this.#emissions.hasVisibleOutput(durableConversationId, excludeId);
 	}
 
+	hasWorkingProgressThisTurn(durableConversationId: string, excludeId?: string): boolean {
+		return this.#emissions.hasProgressEmitted(durableConversationId, excludeId);
+	}
+
 	sessionIdFor(durableConversationId: string): Promise<string | undefined> {
 		return this.#sessionIdFor(durableConversationId);
 	}
@@ -593,7 +597,9 @@ export class ReplyDispatcher {
 		}
 		if (
 			narration.kind === "progress" &&
-			this.hasVisibleOutputThisTurn(narration.conversationId, narration.narrationId)
+			(this.hasVisibleOutputThisTurn(narration.conversationId, narration.narrationId) ||
+				(narration.progressKind === "working" &&
+					this.hasWorkingProgressThisTurn(narration.conversationId, narration.narrationId)))
 		) {
 			return { deliveryStatus: "skipped", reason: "already_shown" };
 		}
