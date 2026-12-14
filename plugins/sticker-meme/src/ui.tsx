@@ -2228,13 +2228,8 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "puzzle",
-	panels: [
-		{
-			component: StickerPanel,
-			icon: "puzzle",
-			id: "library",
-			title: (t) => t("panel_library"),
-		},
-	],
+	icon: "sticker",
+	sidebar: { mode: "panels" },
+	surface: "workbench",
+	panels: [{ component: StickerPanel, icon: "sticker", id: "library", title: (t) => t("panel_library") }],
 });

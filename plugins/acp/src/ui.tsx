@@ -1791,12 +1791,7 @@ export default definePluginUi({
 	displayName: (t) => t("plugin_name"),
 	i18n,
 	icon: "terminal",
-	panels: [
-		{
-			component: AcpPanel,
-			icon: "terminal",
-			id: "acp",
-			title: (t) => t("panel_acp"),
-		},
-	],
+	sidebar: { mode: "panels" },
+	surface: "workbench",
+	panels: [{ component: AcpPanel, icon: "terminal", id: "acp", title: (t) => t("panel_acp") }],
 });

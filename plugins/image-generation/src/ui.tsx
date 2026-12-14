@@ -408,7 +408,10 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "activity",
+	icon: "image",
+	layout: "narrow",
+	sidebar: { mode: "none" },
+	surface: "extension",
 	panels: [
 		{
 			component: ImageGenerationPanel,
