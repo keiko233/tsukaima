@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PluginUiDefinition } from "../types.ts";
+import { definePluginUi, resolvePluginUi } from "./define.ts";
 import {
 	HOST_UI_VERSION,
 	UiComponentRenderer,
@@ -66,5 +67,38 @@ describe("declarative UI component registry", () => {
 		);
 		expect(html).toContain("Generic plugin UI fallback");
 		expect(html).toContain("not-installed");
+	});
+});
+
+describe("resolvePluginUi surface, layout, and sidebar defaults", () => {
+	test("defaults to extension surface, narrow layout, and no sidebar", () => {
+		const resolved = resolvePluginUi(
+			"image-generation",
+			definePluginUi({
+				panels: [{ component: () => null, id: "main", title: () => "Main" }],
+			}),
+		);
+		expect(resolved.surface).toBe("extension");
+		expect(resolved.layout).toBe("narrow");
+		expect(resolved.pinnable).toBe(false);
+		expect(resolved.sidebar).toEqual({ mode: "none" });
+	});
+
+	test("resolves workbench surface with wide default layout and explicit fullbleed/sidebar overrides", () => {
+		const workbench = resolvePluginUi(
+			"device-control",
+			definePluginUi({
+				icon: "monitor",
+				layout: "fullbleed",
+				panels: [{ component: () => null, id: "overview", title: () => "Overview" }],
+				sidebar: { mode: "panels" },
+				surface: "workbench",
+			}),
+		);
+		expect(workbench.surface).toBe("workbench");
+		expect(workbench.layout).toBe("fullbleed");
+		expect(workbench.pinnable).toBe(true);
+		expect(workbench.sidebar).toEqual({ mode: "panels" });
+		expect(workbench.icon).toBe("monitor");
 	});
 });

@@ -1100,12 +1100,7 @@ export default definePluginUi({
 	displayName: (t) => t("plugin_name"),
 	i18n,
 	icon: "plug",
-	panels: [
-		{
-			component: McpPanel,
-			icon: "plug",
-			id: "servers",
-			title: (t) => t("panel_mcp"),
-		},
-	],
+	sidebar: { mode: "panels" },
+	surface: "workbench",
+	panels: [{ component: McpPanel, icon: "plug", id: "servers", title: (t) => t("panel_mcp") }],
 });

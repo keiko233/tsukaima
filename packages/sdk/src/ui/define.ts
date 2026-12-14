@@ -11,7 +11,30 @@ export type PluginPanelIcon =
 	| "chart"
 	| "message"
 	| "terminal"
-	| "puzzle";
+	| "puzzle"
+	| "monitor"
+	| "sticker"
+	| "mic"
+	| "image"
+	| "folder"
+	| "shield";
+
+/**
+ * Classifies how the WebUI presents a plugin across navigation and workspace surfaces:
+ * - `workbench`: rich multi-view or asset/control console that can own a sidebar and be pinned to the rail.
+ * - `channel`: messaging transport/account connector.
+ * - `extension`: lightweight capability or provider configuration plugin.
+ */
+export type PluginUiSurface = "workbench" | "channel" | "extension";
+
+/** Content column width policy inside the plugin workspace host. */
+export type PluginUiLayout = "narrow" | "wide" | "fullbleed";
+
+/** Declares whether and how a plugin occupies the unified AdminShell sidebar slot. */
+export type PluginSidebarDefinition =
+	| { readonly mode: "none" }
+	| { readonly mode: "panels" }
+	| { readonly mode: "custom"; readonly component: ComponentType };
 
 export interface PluginPanelDefinition {
 	readonly id: string;
@@ -30,6 +53,14 @@ export interface PluginUiModuleDefinition {
 	readonly displayName?: (t: (key: string) => string) => string;
 	readonly description?: (t: (key: string) => string) => string;
 	readonly icon?: PluginPanelIcon;
+	/** Surface role for grouping and workspace presentation. Defaults to `"extension"`. */
+	readonly surface?: PluginUiSurface;
+	/** Content width policy. Defaults to `"narrow"`. */
+	readonly layout?: PluginUiLayout;
+	/** Allows users to pin the plugin directly to the primary AppRail. */
+	readonly pinnable?: boolean;
+	/** Optional sidebar behavior inside the unified AdminShell. Defaults to `{ mode: "none" }`. */
+	readonly sidebar?: PluginSidebarDefinition;
 	/** Paraglide binding or dictionary source. Omit for host-language-only panels. */
 	readonly i18n?: PluginI18nSource;
 	readonly panels: readonly PluginPanelDefinition[];
@@ -49,6 +80,10 @@ export interface ResolvedPluginUi {
 	readonly displayName: (t: (key: string) => string) => string;
 	readonly description: (t: (key: string) => string) => string;
 	readonly icon?: PluginPanelIcon;
+	readonly surface: PluginUiSurface;
+	readonly layout: PluginUiLayout;
+	readonly pinnable: boolean;
+	readonly sidebar: PluginSidebarDefinition;
 	readonly panels: readonly PluginPanelDefinition[];
 }
 
@@ -56,12 +91,19 @@ export function resolvePluginUi(
 	pluginId: string,
 	definition: PluginUiModuleDefinition,
 ): ResolvedPluginUi {
+	const surface: PluginUiSurface = definition.surface ?? "extension";
+	const layout: PluginUiLayout = definition.layout ?? (surface === "workbench" ? "wide" : "narrow");
+	const sidebar: PluginSidebarDefinition = definition.sidebar ?? { mode: "none" };
 	return {
-		displayName: definition.displayName ?? (() => pluginId),
 		description: definition.description ?? (() => ""),
+		displayName: definition.displayName ?? (() => pluginId),
 		...(definition.icon === undefined ? {} : { icon: definition.icon }),
+		layout,
 		panels: definition.panels,
+		pinnable: definition.pinnable ?? surface === "workbench",
 		pluginId,
+		sidebar,
+		surface,
 	};
 }
 

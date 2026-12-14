@@ -233,6 +233,9 @@ export default definePluginUi({
 	displayName: (t) => t("plugin_name"),
 	i18n,
 	icon: "puzzle",
+	layout: "narrow",
+	sidebar: { mode: "none" },
+	surface: "extension",
 	panels: [
 		{
 			component: SkillsPanel,

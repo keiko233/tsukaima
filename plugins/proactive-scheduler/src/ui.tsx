@@ -636,7 +636,7 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "puzzle",
+	icon: "activity",
 	panels: [
 		{
 			component: SchedulerPanel,

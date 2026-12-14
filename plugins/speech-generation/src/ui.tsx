@@ -209,7 +209,11 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "message",
+	icon: "mic",
+	layout: "wide",
+	pinnable: true,
+	sidebar: { mode: "panels" },
+	surface: "workbench",
 	panels: [
 		{
 			component: SpeechOverviewPanel,

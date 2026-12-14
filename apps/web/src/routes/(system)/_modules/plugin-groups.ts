@@ -1,3 +1,4 @@
+import type { PluginPanelIcon, PluginUiSurface } from "@tsukaima/sdk/ui";
 import type { PluginRow, PluginStatusSnapshot } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 
@@ -10,6 +11,34 @@ export const PLUGIN_GROUP_ORDER: readonly PluginGroupId[] = [
 	"tasks",
 	"other",
 ];
+
+export const PLUGIN_SURFACE_ORDER: readonly PluginUiSurface[] = [
+	"workbench",
+	"channel",
+	"extension",
+];
+
+const WORKBENCH_PLUGIN_IDS = new Set([
+	"acp",
+	"device-control",
+	"mcp",
+	"speech-generation",
+	"sticker-meme",
+]);
+
+const BUILTIN_PLUGIN_ICONS: Record<string, PluginPanelIcon> = {
+	acp: "terminal",
+	"device-control": "monitor",
+	"image-generation": "image",
+	mcp: "plug",
+	"media-understanding": "image",
+	"onebot-napcat": "plug",
+	"proactive-scheduler": "activity",
+	skills: "puzzle",
+	"speech-generation": "mic",
+	"sticker-meme": "sticker",
+	"video-generation": "image",
+};
 
 export function pluginGroupLabel(group: PluginGroupId): string {
 	switch (group) {
@@ -26,10 +55,36 @@ export function pluginGroupLabel(group: PluginGroupId): string {
 	}
 }
 
+export function pluginSurfaceLabel(surface: PluginUiSurface): string {
+	switch (surface) {
+		case "workbench":
+			return m.plugins_surface_workbench();
+		case "channel":
+			return m.plugins_surface_channel();
+		case "extension":
+			return m.plugins_surface_extension();
+	}
+}
+
 export function providesChannel(plugin: PluginRow): boolean {
 	return plugin.permissions.some(
 		(permission) => permission === "channel.manage" || permission === "channel.interact",
 	);
+}
+
+/** Classifies a plugin into its WebUI navigation surface tier before lazy UI bundles load. */
+export function pluginSurface(plugin: PluginRow): PluginUiSurface {
+	if (providesChannel(plugin)) return "channel";
+	if (WORKBENCH_PLUGIN_IDS.has(plugin.id)) return "workbench";
+	return "extension";
+}
+
+export function isPluginPinnable(plugin: PluginRow): boolean {
+	return pluginSurface(plugin) === "workbench";
+}
+
+export function pluginRailIcon(pluginId: string): PluginPanelIcon {
+	return BUILTIN_PLUGIN_ICONS[pluginId] ?? "puzzle";
 }
 
 /** The manifest has no explicit category, so derive it from what the plugin provides. */

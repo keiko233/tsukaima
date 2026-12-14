@@ -2,30 +2,34 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { Pin, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import type { PluginUiSurface } from "@tsukaima/sdk/ui";
+import { Button, Skeleton } from "@tsukaima/sdk/ui";
 import { EditorialGroup, EditorialSwitch } from "@tsukaima/ui";
 import { Input } from "@tsukaima/ui/components/motion/input";
 import { cn } from "@tsukaima/ui/lib/utils";
-import { Skeleton } from "@tsukaima/sdk/ui";
 import { orpc, type PluginRow } from "@/lib/api";
+import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { PluginPanelIconGlyph } from "../../_modules/shell/plugin-icon";
 import { SystemPage } from "./page-header";
 import {
-	PLUGIN_GROUP_ORDER,
-	pluginGroup,
-	pluginGroupLabel,
-	pluginInitials,
+	isPluginPinnable,
+	PLUGIN_SURFACE_ORDER,
 	pluginKindLabel,
 	pluginProblem,
+	pluginRailIcon,
+	pluginSurface,
+	pluginSurfaceLabel,
 	providesChannel,
-	type PluginGroupId,
 } from "./plugin-groups";
 
 export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const pinnedIds = usePinnedPlugins();
 	const setEnabled = useMutation(
 		orpc.admin.plugins.setEnabled.mutationOptions({
 			onError: (error) =>
@@ -38,15 +42,18 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 		}),
 	);
 	const problem = pluginProblem(plugin);
+	const pinnable = isPluginPinnable(plugin);
+	const isPinned = pinnedIds.includes(plugin.id);
+
 	return (
-		<div className="flex min-h-[56px] flex-wrap items-center gap-4 border-t border-border px-4 py-3 first:border-t-0">
-			<span className="grid size-8 shrink-0 place-items-center rounded-lg bg-line2 font-mono text-[11px] text-ink-soft">
-				{pluginInitials(plugin.name)}
+		<div className="flex min-h-[56px] flex-wrap items-center gap-3.5 border-t border-border px-4 py-3 first:border-t-0">
+			<span className="grid size-8 shrink-0 place-items-center rounded-lg bg-line2 text-ink-soft">
+				<PluginPanelIconGlyph className="size-4" icon={pluginRailIcon(plugin.id)} />
 			</span>
 			<Link
 				className="min-w-40 flex-1 outline-none focus-visible:underline"
 				params={{ pluginId: plugin.id }}
-				to="/settings/plugins/$pluginId"
+				to="/plugins/$pluginId"
 			>
 				<span className="block truncate text-[13px] font-medium text-ink">{plugin.name}</span>
 				<span className="block truncate font-mono text-xs text-muted-foreground">
@@ -59,6 +66,17 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 					{problem.text}
 				</span>
 			)}
+			{pinnable ? (
+				<Button
+					aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()}
+					aria-pressed={isPinned}
+					size="sm"
+					variant={isPinned ? "secondary" : "ghost"}
+					onClick={() => togglePinnedPlugin(plugin.id)}
+				>
+					<Pin className="size-3.5" />
+				</Button>
+			) : null}
 			<EditorialSwitch
 				aria-label={`${m.plugins_enable()} ${plugin.name}`}
 				checked={plugin.enabled === 1}
@@ -71,18 +89,22 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 
 export function PluginListPage({
 	channelsOnly = false,
+	surfaceFilter,
 	title,
 }: {
-	channelsOnly?: boolean;
-	title: string;
+	readonly channelsOnly?: boolean;
+	readonly surfaceFilter?: PluginUiSurface;
+	readonly title: string;
 }) {
 	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
 	const [search, setSearch] = useState("");
 	const grouped = useMemo(() => {
 		const query = search.trim().toLowerCase();
-		const groups = new Map<PluginGroupId, PluginRow[]>();
+		const groups = new Map<PluginUiSurface, PluginRow[]>();
 		for (const plugin of pluginsQuery.data ?? []) {
 			if (channelsOnly && !providesChannel(plugin)) continue;
+			const surface = pluginSurface(plugin);
+			if (surfaceFilter !== undefined && surface !== surfaceFilter) continue;
 			if (
 				query.length > 0 &&
 				!plugin.id.toLowerCase().includes(query) &&
@@ -90,51 +112,54 @@ export function PluginListPage({
 			) {
 				continue;
 			}
-			const group = pluginGroup(plugin);
-			groups.set(group, [...(groups.get(group) ?? []), plugin]);
+			groups.set(surface, [...(groups.get(surface) ?? []), plugin]);
 		}
-		return PLUGIN_GROUP_ORDER.flatMap((group) => {
-			const rows = groups.get(group);
-			return rows === undefined ? [] : [{ group, rows }];
+		return PLUGIN_SURFACE_ORDER.flatMap((surface) => {
+			const rows = groups.get(surface);
+			return rows === undefined ? [] : [{ rows, surface }];
 		});
-	}, [channelsOnly, pluginsQuery.data, search]);
+	}, [channelsOnly, pluginsQuery.data, search, surfaceFilter]);
 
 	return (
-		<SystemPage
-			title={title}
-			actions={
-				<Input
-					aria-label={m.plugins_search_placeholder()}
-					placeholder={m.plugins_search_placeholder()}
-					value={search}
-					onChange={setSearch}
-					leftIcon={<Search />}
-					classNames={{ field: "h-8 w-56 rounded-lg", input: "text-[13px]", root: "gap-0" }}
-				/>
-			}
-		>
-			{pluginsQuery.isPending ? (
-				<div className="space-y-2">
-					<Skeleton className="h-14 w-full" />
-					<Skeleton className="h-14 w-full" />
-				</div>
-			) : pluginsQuery.isError ? (
-				<p className="text-sm text-terra">{pluginsQuery.error.message}</p>
-			) : grouped.length === 0 ? (
-				<p className="py-8 text-center text-[13px] text-muted-foreground">
-					{search.length === 0 ? m.plugins_empty() : m.plugins_no_matches()}
-				</p>
-			) : (
-				<div className="space-y-8">
-					{grouped.map(({ group, rows }) => (
-						<EditorialGroup framed key={group} title={pluginGroupLabel(group)}>
-							{rows.map((plugin) => (
-								<PluginRowItem key={plugin.id} plugin={plugin} />
+		<div className="min-h-0 flex-1 overflow-y-auto">
+			<div className="mx-auto w-full max-w-4xl px-4 pt-6 pb-16 sm:px-8 md:pt-10">
+				<SystemPage
+					title={title}
+					actions={
+						<Input
+							aria-label={m.plugins_search_placeholder()}
+							placeholder={m.plugins_search_placeholder()}
+							value={search}
+							onChange={setSearch}
+							leftIcon={<Search />}
+							classNames={{ field: "h-8 w-56 rounded-lg", input: "text-[13px]", root: "gap-0" }}
+						/>
+					}
+				>
+					{pluginsQuery.isPending ? (
+						<div className="space-y-2">
+							<Skeleton className="h-14 w-full" />
+							<Skeleton className="h-14 w-full" />
+						</div>
+					) : pluginsQuery.isError ? (
+						<p className="text-sm text-terra">{pluginsQuery.error.message}</p>
+					) : grouped.length === 0 ? (
+						<p className="py-8 text-center text-[13px] text-muted-foreground">
+							{search.length === 0 ? m.plugins_empty() : m.plugins_no_matches()}
+						</p>
+					) : (
+						<div className="space-y-8">
+							{grouped.map(({ rows, surface }) => (
+								<EditorialGroup framed key={surface} title={pluginSurfaceLabel(surface)}>
+									{rows.map((plugin) => (
+										<PluginRowItem key={plugin.id} plugin={plugin} />
+									))}
+								</EditorialGroup>
 							))}
-						</EditorialGroup>
-					))}
-				</div>
-			)}
-		</SystemPage>
+						</div>
+					)}
+				</SystemPage>
+			</div>
+		</div>
 	);
 }

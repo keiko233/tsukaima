@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { m } from "@/paraglide/messages";
-import { PluginListPage } from "./_modules/plugin-list";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(system)/settings/plugins/")({
-	component: () => <PluginListPage title={m.nav_plugins()} />,
+	beforeLoad: () => {
+		throw redirect({ replace: true, to: "/plugins" });
+	},
 });

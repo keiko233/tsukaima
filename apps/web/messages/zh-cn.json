@@ -1343,5 +1343,19 @@
 	"voice_call_waiting_hint": "直接开口对话即可——助手播报期间开口说话会自动触发 Barge-in 秒级打断。",
 	"voice_call_text_placeholder": "或输入文字直接触发语音回复…",
 	"voice_call_send_text": "发送",
-	"voice_call_ws_closed": "实时语音连接已断开"
+	"voice_call_ws_closed": "实时语音连接已断开",
+	"plugins_surface_workbench": "工作台",
+	"plugins_surface_channel": "渠道",
+	"plugins_surface_extension": "能力扩展",
+	"plugins_pin": "固定到主导航栏",
+	"plugins_unpin": "从主导航栏取消固定",
+	"plugins_pinned_badge": "已固定",
+	"plugins_capabilities_toggle": "能力与权限声明",
+	"plugins_all_overview": "全部插件",
+	"settings_models_plugins_title": "插件提供的多模态能力",
+	"settings_models_plugins_open": "前往配置",
+	"memories_sidebar_scopes": "作用域",
+	"memories_sidebar_review": "审核队列",
+	"memories_sidebar_all": "全部记忆",
+	"memories_sidebar_pending": "待审核"
 }

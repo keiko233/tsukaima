@@ -144,6 +144,9 @@ export default definePluginUi({
 	displayName: (t) => t("plugin_name"),
 	i18n,
 	icon: "plug",
+	layout: "narrow",
+	sidebar: { mode: "none" },
+	surface: "channel",
 	panels: [
 		{
 			component: ConnectionPanel,

@@ -521,7 +521,7 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "activity",
+	icon: "image",
 	panels: [
 		{
 			component: VideoGenerationPanel,

@@ -245,7 +245,11 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "terminal",
+	icon: "monitor",
+	layout: "fullbleed",
+	pinnable: true,
+	sidebar: { mode: "panels" },
+	surface: "workbench",
 	panels: [
 		{
 			component: DeviceOverviewPanel,

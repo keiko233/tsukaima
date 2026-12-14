@@ -1,17 +1,8 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import { Suspense, Component, useState, type ReactNode } from "react";
-import {
-	Activity,
-	ChartNoAxesColumn,
-	List,
-	MessageSquare,
-	Plug,
-	Puzzle,
-	Settings,
-	Terminal,
-} from "lucide-react";
-import type { PluginPanelIcon, PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
+import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 import {
 	Alert,
 	Button,
@@ -30,18 +21,8 @@ import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import type { PluginRow } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
+import { PluginPanelIconGlyph } from "../../_modules/shell/plugin-icon";
 import { isStale, pluginProblem } from "./plugin-groups";
-
-const PANEL_ICONS: Record<PluginPanelIcon, ReactNode> = {
-	activity: <Activity className="size-4" />,
-	chart: <ChartNoAxesColumn className="size-4" />,
-	list: <List className="size-4" />,
-	message: <MessageSquare className="size-4" />,
-	plug: <Plug className="size-4" />,
-	puzzle: <Puzzle className="size-4" />,
-	settings: <Settings className="size-4" />,
-	terminal: <Terminal className="size-4" />,
-};
 
 function statusMessage(plugin: PluginRow, i18n: PluginI18n | null): string | undefined {
 	const status = plugin.status;
@@ -91,7 +72,11 @@ export function PluginProblemsSection({
 		<EditorialGroup framed title={m.plugins_tab_status()}>
 			<div className="space-y-4 p-4">
 				<div className="space-y-1">
-					<p className={problem.tone === "amber" ? "text-[13px] text-amber" : "text-[13px] text-terra"}>
+					<p
+						className={
+							problem.tone === "amber" ? "text-[13px] text-amber" : "text-[13px] text-terra"
+						}
+					>
 						{problem.text}
 					</p>
 					{message ? <p className="text-[13px]">{message}</p> : null}
@@ -172,21 +157,33 @@ function ChipRow({ label, items }: { label: string; items: readonly string[] }) 
 	);
 }
 
+/** Demoted into a collapsible disclosure so low-frequency metadata never crowds the workspace. */
 export function PluginCapabilitiesSection({ plugin }: { plugin: PluginRow }) {
-	const empty =
+	const count =
 		plugin.tools.length +
-			plugin.rpcMethods.length +
-			plugin.modelProviders.length +
-			plugin.permissions.length ===
-		0;
-	if (empty) return null;
+		plugin.rpcMethods.length +
+		plugin.modelProviders.length +
+		plugin.permissions.length;
+	if (count === 0) return null;
 	return (
-		<EditorialGroup framed title={m.plugins_provides()}>
-			<ChipRow items={plugin.tools} label={m.plugins_facts_tools()} />
-			<ChipRow items={plugin.rpcMethods} label={m.plugins_facts_rpc()} />
-			<ChipRow items={plugin.modelProviders} label={m.plugins_facts_providers()} />
-			<ChipRow items={plugin.permissions} label={m.plugins_facts_permissions()} />
-		</EditorialGroup>
+		<details className="group border-t border-border pt-4">
+			<summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-medium text-muted-foreground outline-none hover:text-ink focus-visible:text-ink">
+				<ChevronRight
+					aria-hidden="true"
+					className="size-3.5 transition-transform group-open:rotate-90"
+				/>
+				<span>{m.plugins_capabilities_toggle()}</span>
+				<span className="font-mono text-[11px] text-faint">({count})</span>
+			</summary>
+			<div className="mt-3">
+				<EditorialGroup framed>
+					<ChipRow items={plugin.tools} label={m.plugins_facts_tools()} />
+					<ChipRow items={plugin.rpcMethods} label={m.plugins_facts_rpc()} />
+					<ChipRow items={plugin.modelProviders} label={m.plugins_facts_providers()} />
+					<ChipRow items={plugin.permissions} label={m.plugins_facts_permissions()} />
+				</EditorialGroup>
+			</div>
+		</details>
 	);
 }
 
@@ -215,12 +212,30 @@ export class PanelBoundary extends Component<
 	}
 }
 
-export function PanelHost({ plugin, ui }: { plugin: PluginRow; ui: PluginUiModuleDefinition }) {
-	const [active, setActive] = useState(ui.panels[0]?.id);
+export function PanelHost({
+	activePanelId,
+	hideTabs = false,
+	onPanelChange,
+	plugin,
+	ui,
+}: {
+	readonly activePanelId?: string;
+	readonly hideTabs?: boolean;
+	readonly onPanelChange?: (panelId: string) => void;
+	readonly plugin: PluginRow;
+	readonly ui: PluginUiModuleDefinition;
+}) {
+	const [localActive, setLocalActive] = useState(ui.panels[0]?.id);
 	const i18n = usePluginPanel().i18n;
-	const panel = ui.panels.find((candidate) => candidate.id === active) ?? ui.panels[0];
+	const effectiveActive = activePanelId ?? localActive;
+	const panel = ui.panels.find((candidate) => candidate.id === effectiveActive) ?? ui.panels[0];
 	if (panel === undefined) return null;
 	const Panel = panel.component;
+
+	const handleSelect = (nextId: string) => {
+		setLocalActive(nextId);
+		onPanelChange?.(nextId);
+	};
 
 	const content = (
 		<PanelBoundary key={panel.id} pluginId={plugin.id}>
@@ -230,16 +245,16 @@ export function PanelHost({ plugin, ui }: { plugin: PluginRow; ui: PluginUiModul
 		</PanelBoundary>
 	);
 
-	if (ui.panels.length === 1) return content;
+	if (ui.panels.length === 1 || hideTabs) return content;
 
 	return (
-		<EditorialTabs value={panel.id} onValueChange={setActive}>
+		<EditorialTabs value={panel.id} onValueChange={handleSelect}>
 			<EditorialTabsList aria-label={plugin.name}>
 				{ui.panels.map((candidate) => (
 					<EditorialTabsTrigger
 						key={candidate.id}
 						value={candidate.id}
-						icon={candidate.icon ? PANEL_ICONS[candidate.icon] : undefined}
+						icon={candidate.icon ? <PluginPanelIconGlyph icon={candidate.icon} /> : undefined}
 					>
 						{candidate.title((key) => i18n.t(key))}
 					</EditorialTabsTrigger>

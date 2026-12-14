@@ -45,6 +45,13 @@ export interface PluginRpcApi {
 	call<T = unknown>(method: string, input?: unknown): Promise<T>;
 }
 
+export interface PluginNavigationApi {
+	readonly activePanelId: string | undefined;
+	readonly subView: string | undefined;
+	setActivePanelId(panelId: string): void;
+	setSubView(view: string | undefined): void;
+}
+
 export interface PluginPanelContextValue {
 	readonly plugin: PluginSummary;
 	readonly status: PluginStatusSnapshot | null;
@@ -52,8 +59,16 @@ export interface PluginPanelContextValue {
 	readonly config: PluginConfigApi;
 	readonly i18n: PluginI18n;
 	readonly notify: PluginNotifyApi;
+	readonly navigation?: PluginNavigationApi;
 	refresh(): Promise<void>;
 }
+
+const NOOP_NAVIGATION: PluginNavigationApi = {
+	activePanelId: undefined,
+	setActivePanelId: () => {},
+	setSubView: () => {},
+	subView: undefined,
+};
 
 const PluginPanelContext = createContext<PluginPanelContextValue | null>(null);
 
@@ -116,10 +131,29 @@ export function PluginPanelProvider({
 		[localesKey, value.i18n.locale, value.i18n.locales],
 	);
 
+	const setActivePanelId = useCallback((panelId: string) => {
+		latestRef.current.navigation?.setActivePanelId(panelId);
+	}, []);
+	const setSubView = useCallback((view: string | undefined) => {
+		latestRef.current.navigation?.setSubView(view);
+	}, []);
+	const activePanelId = value.navigation?.activePanelId;
+	const subView = value.navigation?.subView;
+	const stableNavigation = useMemo<PluginNavigationApi>(
+		() => ({
+			activePanelId,
+			setActivePanelId,
+			setSubView,
+			subView,
+		}),
+		[activePanelId, setActivePanelId, setSubView, subView],
+	);
+
 	const stableValue = useMemo<PluginPanelContextValue>(
 		() => ({
 			config: stableConfig,
 			i18n: stableI18n,
+			navigation: stableNavigation,
 			notify: stableNotify,
 			plugin: value.plugin,
 			refresh: stableRefresh,
@@ -129,6 +163,7 @@ export function PluginPanelProvider({
 		[
 			stableConfig,
 			stableI18n,
+			stableNavigation,
 			stableNotify,
 			stableRefresh,
 			stableRpc,
@@ -162,4 +197,8 @@ export function usePluginI18n(): PluginI18n {
 
 export function usePluginToast(): PluginNotifyApi {
 	return usePluginPanel().notify;
+}
+
+export function usePluginNavigation(): PluginNavigationApi {
+	return usePluginPanel().navigation ?? NOOP_NAVIGATION;
 }

@@ -8,7 +8,7 @@ test.describe("settings sections", () => {
 		await expect(settingsNav).toBeVisible();
 
 		for (const section of [
-			{ heading: "General", path: "/settings" },
+			{ heading: "General", path: "/settings/general" },
 			{ heading: "Sessions", path: "/settings/policies" },
 			{ heading: "Maintenance", path: "/settings/maintenance" },
 			{ heading: "Updates", path: "/settings/upgrades" },
