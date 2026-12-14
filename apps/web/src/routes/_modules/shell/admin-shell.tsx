@@ -14,16 +14,29 @@ import {
 } from "react";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { useMediaQuery } from "../hooks/use-media-query";
+import { SettingsSidebar } from "../../../routes/(system)/_modules/settings-layout";
+import { TasksSidebar } from "../../../routes/(tasks)/_modules/tasks-page";
 import { AppRail } from "./app-rail";
 import { ChatSidebar } from "./chat-sidebar";
 import { GroupsSidebar } from "./groups-sidebar";
+import { MemoriesSidebar } from "./memories-sidebar";
+import { PluginsSidebar } from "./plugins-sidebar";
 import { RequestsSidebar } from "./requests-sidebar";
-import { TasksSidebar } from "../../../routes/(tasks)/_modules/tasks-page";
 import { UsersSidebar } from "./users-sidebar";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 
 type MobilePane = "content" | "sidebar";
-type ShellSection = "chats" | "groups" | "requests" | "tasks" | "users" | "workspace" | null;
+type ShellSection =
+	| "chats"
+	| "groups"
+	| "memories"
+	| "plugins"
+	| "requests"
+	| "settings"
+	| "tasks"
+	| "users"
+	| "workspace"
+	| null;
 
 interface ShellNavigation {
 	mobile: boolean;
@@ -61,12 +74,15 @@ function sectionFor(pathname: string): ShellSection {
 	if (pathname === "/users" || pathname.startsWith("/users/")) return "users";
 	if (pathname === "/groups" || pathname.startsWith("/groups/")) return "groups";
 	if (pathname === "/requests" || pathname.startsWith("/requests/")) return "requests";
+	if (pathname === "/memories" || pathname.startsWith("/memories/")) return "memories";
+	if (pathname === "/plugins" || pathname.startsWith("/plugins/")) return "plugins";
+	if (pathname === "/settings" || pathname.startsWith("/settings/")) return "settings";
 	return null;
 }
 
 function selectedIdFor(
 	pathname: string,
-	section: "groups" | "requests" | "tasks" | "users",
+	section: "groups" | "plugins" | "requests" | "tasks" | "users",
 ): string | undefined {
 	const prefix = `/${section}/`;
 	if (!pathname.startsWith(prefix)) return undefined;
@@ -86,7 +102,11 @@ function isMobileContentPath(pathname: string): boolean {
 		pathname !== "/tasks" &&
 		pathname !== "/users" &&
 		pathname !== "/groups" &&
-		pathname !== "/requests"
+		pathname !== "/requests" &&
+		pathname !== "/plugins" &&
+		pathname !== "/plugins/" &&
+		pathname !== "/settings" &&
+		pathname !== "/settings/"
 	);
 }
 
@@ -99,6 +119,8 @@ function isFullBleedRoute(pathname: string): boolean {
 		pathname.startsWith("/users") ||
 		pathname.startsWith("/groups") ||
 		pathname.startsWith("/requests") ||
+		pathname.startsWith("/memories") ||
+		pathname.startsWith("/plugins") ||
 		pathname.startsWith("/settings")
 	);
 }
@@ -159,7 +181,11 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 	const contentVisible = !hasSidebar || !mobile || mobilePane === "content";
 	const fullBleed = isFullBleedRoute(pathname);
 	const selectedId =
-		section === "users" || section === "groups" || section === "requests" || section === "tasks"
+		section === "users" ||
+		section === "groups" ||
+		section === "requests" ||
+		section === "tasks" ||
+		section === "plugins"
 			? selectedIdFor(pathname, section)
 			: undefined;
 
@@ -202,6 +228,11 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 							{section === "requests" ? (
 								<RequestsSidebar onNavigate={showContent} selectedId={selectedId} />
 							) : null}
+							{section === "memories" ? <MemoriesSidebar onNavigate={showContent} /> : null}
+							{section === "plugins" ? (
+								<PluginsSidebar onNavigate={showContent} selectedPluginId={selectedId} />
+							) : null}
+							{section === "settings" ? <SettingsSidebar onNavigate={showContent} /> : null}
 							{!mobile && sidebarVisible ? (
 								<div
 									role="separator"

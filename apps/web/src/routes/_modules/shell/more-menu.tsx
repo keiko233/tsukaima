@@ -3,9 +3,9 @@
 import { Link } from "@tanstack/react-router";
 import {
 	Brain,
+	Inbox,
 	LogOut,
 	Moon,
-	Puzzle,
 	Settings,
 	Sun,
 	Terminal,
@@ -29,7 +29,7 @@ function MenuLink({
 }: {
 	icon: LucideIcon;
 	label: string;
-	to: "/groups" | "/settings" | "/settings/memories" | "/settings/plugins" | "/users";
+	to: "/groups" | "/memories" | "/requests" | "/settings" | "/users";
 }) {
 	return (
 		<EditorialPopoverClose render={<Link to={to} />} className={ITEM_CLASS}>
@@ -68,7 +68,7 @@ export function MoreMenu({
 	theme,
 	username,
 }: {
-	/** Mobile has no rail, so the menu also carries Users, Groups and Settings. */
+	/** Mobile has no rail, so the menu also carries Requests, Users, Groups, Memories and Settings. */
 	compact: boolean;
 	onSignOut: () => void;
 	onToggleLogs: () => void;
@@ -85,16 +85,21 @@ export function MoreMenu({
 					{m.auth_signed_in_as({ username })}
 				</div>
 			)}
-			<div className={cn("flex flex-col gap-0.5", username !== undefined && "border-t border-border pt-1.5")}>
+			<div
+				className={cn(
+					"flex flex-col gap-0.5",
+					username !== undefined && "border-t border-border pt-1.5",
+				)}
+			>
 				{compact ? (
 					<>
+						<MenuLink icon={Inbox} label={m.tab_requests()} to="/requests" />
 						<MenuLink icon={UsersRound} label={m.tab_users()} to="/users" />
 						<MenuLink icon={Users} label={m.tab_groups()} to="/groups" />
+						<MenuLink icon={Brain} label={m.nav_memories()} to="/memories" />
+						<MenuLink icon={Settings} label={m.nav_settings()} to="/settings" />
 					</>
 				) : null}
-				<MenuLink icon={Puzzle} label={m.nav_plugins()} to="/settings/plugins" />
-				<MenuLink icon={Brain} label={m.nav_memories()} to="/settings/memories" />
-				{compact ? <MenuLink icon={Settings} label={m.nav_settings()} to="/settings" /> : null}
 				<MenuButton icon={Terminal} onClick={onToggleLogs}>
 					{m.logs_title()}
 				</MenuButton>

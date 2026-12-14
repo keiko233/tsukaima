@@ -3,10 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+	Brain,
 	CalendarClock,
 	Inbox,
 	MessageSquare,
 	MoreHorizontal,
+	Puzzle,
 	Settings,
 	SquareTerminal,
 	Terminal,
@@ -14,23 +16,24 @@ import {
 	UsersRound,
 	type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-	EditorialPopover,
-	EditorialPopoverContent,
-	EditorialPopoverTrigger,
-} from "@tsukaima/ui";
+import { useEffect, useMemo, useState } from "react";
+import { EditorialPopover, EditorialPopoverContent, EditorialPopoverTrigger } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey, authSessionQueryOptions } from "@/lib/auth";
+import { usePinnedPlugins } from "@/lib/pinned-plugins";
 import { applyTheme, getInitialTheme, type Theme } from "@/lib/theme";
 import { m } from "@/paraglide/messages";
+import { pluginRailIcon } from "../../(system)/_modules/plugin-groups";
 import { LogPanel } from "./log-panel";
 import { MoreMenu } from "./more-menu";
+import { PluginPanelIconGlyph } from "./plugin-icon";
 
 type RailDestination =
 	| "/"
 	| "/groups"
+	| "/memories"
+	| "/plugins"
 	| "/requests"
 	| "/settings"
 	| "/tasks"
@@ -63,10 +66,7 @@ function RailBadge({ count }: { count: number }) {
 
 function OverdueDot() {
 	return (
-		<span
-			aria-hidden="true"
-			className="absolute top-1 right-1 size-1.5 rounded-full bg-amber"
-		/>
+		<span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-amber" />
 	);
 }
 
@@ -176,6 +176,14 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 		orpc.admin.requests.list.queryOptions({ input: { status: "pending" } }),
 	);
 	const scheduleSummary = useQuery(orpc.admin.schedules.summary.queryOptions({ input: {} }));
+	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
+	const pinnedIds = usePinnedPlugins();
+	const pinnedPlugins = useMemo(() => {
+		const list = pluginsQuery.data ?? [];
+		return pinnedIds
+			.map((id) => list.find((plugin) => plugin.id === id && plugin.enabled === 1))
+			.filter((plugin): plugin is NonNullable<typeof plugin> => plugin !== undefined);
+	}, [pinnedIds, pluginsQuery.data]);
 	const pendingCount = pendingRequests.data?.length ?? 0;
 	const hasOverdue = (scheduleSummary.data?.overdue ?? 0) > 0;
 	const signOut = useMutation({
@@ -209,12 +217,12 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 	}, []);
 
 	const tabs = variant === "tabs";
+	const activePinnedId = pinnedPlugins.find(
+		(plugin) =>
+			pathname === `/plugins/${plugin.id}` || pathname.startsWith(`/plugins/${plugin.id}/`),
+	)?.id;
 	const moreContent = (
-		<EditorialPopoverContent
-			side={tabs ? "top" : "right"}
-			align="end"
-			className="w-56 p-2"
-		>
+		<EditorialPopoverContent side={tabs ? "top" : "right"} align="end" className="w-56 p-2">
 			<MoreMenu
 				compact={tabs}
 				onSignOut={() => signOut.mutate()}
@@ -253,11 +261,10 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 						to="/tasks"
 					/>
 					<TabLink
-						active={destinationActive("/requests", pathname)}
-						badge={pendingCount}
-						icon={Inbox}
-						label={m.tab_requests()}
-						to="/requests"
+						active={destinationActive("/plugins", pathname)}
+						icon={Puzzle}
+						label={m.nav_plugins()}
+						to="/plugins"
 					/>
 					<EditorialPopover open={moreOpen} onOpenChange={setMoreOpen}>
 						<EditorialPopoverTrigger
@@ -281,7 +288,13 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 						title="Tsukaima"
 						className="grid size-8 shrink-0 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					>
-						<img src="/brand/tsukaima-square.svg" alt="" className="size-8" width={32} height={32} />
+						<img
+							src="/brand/tsukaima-square.svg"
+							alt=""
+							className="size-8"
+							width={32}
+							height={32}
+						/>
 					</Link>
 
 					<div className="scrollbar-hide mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto">
@@ -323,6 +336,47 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 							label={m.tab_requests()}
 							to="/requests"
 						/>
+						<RailLink
+							active={destinationActive("/memories", pathname)}
+							icon={Brain}
+							label={m.nav_memories()}
+							to="/memories"
+						/>
+						<RailLink
+							active={destinationActive("/plugins", pathname) && activePinnedId === undefined}
+							icon={Puzzle}
+							label={m.nav_plugins()}
+							to="/plugins"
+						/>
+
+						{pinnedPlugins.length > 0 ? (
+							<>
+								<div aria-hidden="true" className="my-1.5 h-px w-5 shrink-0 bg-border" />
+								{pinnedPlugins.map((plugin) => {
+									const active = activePinnedId === plugin.id;
+									return (
+										<Link
+											key={plugin.id}
+											to="/plugins/$pluginId"
+											params={{ pluginId: plugin.id }}
+											aria-current={active ? "page" : undefined}
+											aria-label={plugin.name}
+											title={plugin.name}
+											className={cn(RAIL_ITEM_CLASS, active && RAIL_ACTIVE_CLASS)}
+										>
+											<PluginPanelIconGlyph
+												className="size-[18px]"
+												icon={pluginRailIcon(plugin.id)}
+											/>
+											<span
+												aria-hidden="true"
+												className="absolute right-1 bottom-1 size-1.5 rounded-full bg-sage"
+											/>
+										</Link>
+									);
+								})}
+							</>
+						) : null}
 					</div>
 
 					<div className="mt-1 flex w-full shrink-0 flex-col items-center gap-1">

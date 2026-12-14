@@ -1343,5 +1343,19 @@
 	"voice_call_waiting_hint": "Speak naturally — barge-in automatically interrupts playback when you start talking.",
 	"voice_call_text_placeholder": "Or type a spoken prompt…",
 	"voice_call_send_text": "Send prompt",
-	"voice_call_ws_closed": "Voice call disconnected"
+	"voice_call_ws_closed": "Voice call disconnected",
+	"plugins_surface_workbench": "Workbenches",
+	"plugins_surface_channel": "Channels",
+	"plugins_surface_extension": "Extensions",
+	"plugins_pin": "Pin to navigation rail",
+	"plugins_unpin": "Unpin from navigation rail",
+	"plugins_pinned_badge": "Pinned",
+	"plugins_capabilities_toggle": "Capabilities & permissions",
+	"plugins_all_overview": "All plugins",
+	"settings_models_plugins_title": "Multimodal plugin pipelines",
+	"settings_models_plugins_open": "Configure",
+	"memories_sidebar_scopes": "Scopes",
+	"memories_sidebar_review": "Review queue",
+	"memories_sidebar_all": "All memories",
+	"memories_sidebar_pending": "Pending review"
 }

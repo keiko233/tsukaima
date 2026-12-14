@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Pin, RefreshCw, Search, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MemoryRow, MemoryScope, MemoryStatus } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
@@ -65,12 +65,24 @@ function StatusFilter({
 	);
 }
 
-export function MemoriesPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function MemoriesPage({
+	embedded = false,
+	initialScope,
+	initialStatus,
+}: {
+	embedded?: boolean;
+	initialScope?: MemoryScope;
+	initialStatus?: MemoryStatus;
+} = {}) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
-	const [scope, setScope] = useState<MemoryScope | "">("");
+	const [scope, setScope] = useState<MemoryScope | "">(initialScope ?? "");
 	const [kind, setKind] = useState("");
-	const [status, setStatus] = useState<MemoryStatus | "">("");
+	const [status, setStatus] = useState<MemoryStatus | "">(initialStatus ?? "");
+	useEffect(() => {
+		setScope(initialScope ?? "");
+		setStatus(initialStatus ?? "");
+	}, [initialScope, initialStatus]);
 	const [search, setSearch] = useState("");
 	const [compactConversationId, setCompactConversationId] = useState("");
 	const [editing, setEditing] = useState<MemoryRow | undefined>();
