@@ -21,6 +21,17 @@ export {
 } from "./drivers/android-adb-client.ts";
 export { parseAndroidUiautomatorXml } from "./drivers/android-xml.ts";
 export {
+	computeLumaFrameDelta,
+	computeMeanLuma,
+	cropRgbaSurfaceNormalized,
+	decodeAndroidRawScreencap,
+	decodePngSurface,
+	encodePngSurface,
+	extractRoiLumaGrid,
+	type LumaGrid,
+	type RgbaImageSurface,
+} from "./drivers/image-surface.ts";
+export {
 	decodeCapturedImageBytes,
 	parseJpegDimensions,
 	type CapturedLinuxFrame,
@@ -45,6 +56,7 @@ export {
 export {
 	createBunCommandRunner,
 	decodeUtf8,
+	type AccessibilityActionStep,
 	type CommandRunner,
 	type DeviceDriver,
 	type ExecCommandOptions,

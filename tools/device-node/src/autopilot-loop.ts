@@ -167,6 +167,7 @@ export class EdgeAutopilotEngine {
 
 			try {
 				const obs = await driver.observe({
+					fastCapture: true,
 					includeFrame: true,
 					includeUiTree: false,
 					maxUiNodes: 20,

@@ -65,6 +65,7 @@ export function pixelBoundsToNormalized(
 export const DEVICE_CAPABILITIES = [
 	"frame.capture",
 	"ui.tree",
+	"a11y",
 	"pointer",
 	"touch",
 	"keyboard",
@@ -76,6 +77,38 @@ export const DEVICE_CAPABILITIES = [
 
 export const deviceCapabilitySchema = z.enum(DEVICE_CAPABILITIES);
 export type DeviceCapability = z.infer<typeof deviceCapabilitySchema>;
+
+export const DEVICE_A11Y_ACTIONS = [
+	"click",
+	"long_click",
+	"focus",
+	"set_text",
+	"clear_text",
+	"scroll_forward",
+	"scroll_backward",
+	"expand",
+	"collapse",
+	"select",
+] as const;
+
+export const deviceA11yActionSchema = z.enum(DEVICE_A11Y_ACTIONS);
+export type DeviceA11yAction = z.infer<typeof deviceA11yActionSchema>;
+
+export const deviceUiSelectorSchema = z.object({
+	checked: z.boolean().optional(),
+	editable: z.boolean().optional(),
+	enabled: z.boolean().optional(),
+	focused: z.boolean().optional(),
+	index: z.number().int().min(0).max(250).optional(),
+	interactive: z.boolean().optional(),
+	labelContains: z.string().trim().min(1).max(256).optional(),
+	resourceId: z.string().trim().min(1).max(256).optional(),
+	role: z.string().trim().min(1).max(128).optional(),
+	scrollable: z.boolean().optional(),
+	selected: z.boolean().optional(),
+	textContains: z.string().trim().min(1).max(256).optional(),
+});
+export type DeviceUiSelector = z.infer<typeof deviceUiSelectorSchema>;
 
 export const DEVICE_PLATFORMS = ["linux", "windows", "macos", "android", "ios", "virtual"] as const;
 export const devicePlatformSchema = z.enum(DEVICE_PLATFORMS);
@@ -97,18 +130,68 @@ export const deviceActiveAppSchema = z.object({
 export type DeviceActiveApp = z.infer<typeof deviceActiveAppSchema>;
 
 export const deviceUiNodeSchema = z.object({
+	actions: z.array(deviceA11yActionSchema).max(12).optional(),
 	bounds: normalizedBoundsSchema,
+	checkable: z.boolean().optional(),
+	checked: z.boolean().optional(),
+	contentDescription: z.string().max(512).optional(),
+	depth: z.number().int().min(0).max(64).optional(),
+	editable: z.boolean().optional(),
 	enabled: z.boolean().optional(),
 	focused: z.boolean().optional(),
 	interactive: z.boolean(),
 	label: z.string().max(512).optional(),
 	packageName: z.string().max(256).optional(),
+	password: z.boolean().optional(),
 	ref: z.string().regex(/^#[0-9]+$/u, "UI node ref must match #<number>"),
 	resourceId: z.string().max(256).optional(),
 	role: z.string().trim().min(1).max(128),
+	scrollable: z.boolean().optional(),
+	selected: z.boolean().optional(),
 	value: z.string().max(512).optional(),
 });
 export type DeviceUiNode = z.infer<typeof deviceUiNodeSchema>;
+
+export function matchesDeviceUiSelector(node: DeviceUiNode, selector: DeviceUiSelector): boolean {
+	if (selector.role !== undefined && node.role.toLowerCase() !== selector.role.toLowerCase()) {
+		return false;
+	}
+	if (selector.resourceId !== undefined) {
+		const rid = (node.resourceId ?? "").toLowerCase();
+		if (!rid.includes(selector.resourceId.toLowerCase())) return false;
+	}
+	const query = selector.textContains ?? selector.labelContains;
+	if (query !== undefined) {
+		const needle = query.toLowerCase();
+		const hay = [node.label, node.value, node.contentDescription, node.resourceId]
+			.filter((part): part is string => typeof part === "string" && part.length > 0)
+			.join(" ")
+			.toLowerCase();
+		if (!hay.includes(needle)) return false;
+	}
+	if (selector.interactive !== undefined && node.interactive !== selector.interactive) {
+		return false;
+	}
+	if (selector.checked !== undefined && Boolean(node.checked) !== selector.checked) {
+		return false;
+	}
+	if (selector.selected !== undefined && Boolean(node.selected) !== selector.selected) {
+		return false;
+	}
+	if (selector.focused !== undefined && Boolean(node.focused) !== selector.focused) {
+		return false;
+	}
+	if (selector.enabled !== undefined && (node.enabled !== false) !== selector.enabled) {
+		return false;
+	}
+	if (selector.editable !== undefined && Boolean(node.editable) !== selector.editable) {
+		return false;
+	}
+	if (selector.scrollable !== undefined && Boolean(node.scrollable) !== selector.scrollable) {
+		return false;
+	}
+	return true;
+}
 
 export const deviceAutopilotStateSchema = z.object({
 	active: z.boolean(),
@@ -126,7 +209,9 @@ export const deviceTargetDescriptorSchema = z.object({
 	activeApp: deviceActiveAppSchema.optional(),
 	autopilot: deviceAutopilotStateSchema.optional(),
 	capabilities: z.array(deviceCapabilitySchema).min(1).max(16),
+	captureBackend: z.string().trim().min(1).max(64).optional(),
 	humanYieldUntilMs: z.number().int().nonnegative().optional(),
+	inputBackend: z.string().trim().min(1).max(64).optional(),
 	label: z.string().trim().min(1).max(256),
 	nodeId: z.string().trim().min(1).max(128).optional(),
 	platform: devicePlatformSchema,
@@ -145,6 +230,7 @@ export const deviceCapturedFrameSchema = z.object({
 export type DeviceCapturedFrame = z.infer<typeof deviceCapturedFrameSchema>;
 
 export const deviceObserveOptionsSchema = z.object({
+	fastCapture: z.boolean().optional(),
 	includeFrame: z.boolean().default(true),
 	includeUiTree: z.boolean().default(true),
 	maxUiNodes: z.number().int().min(1).max(250).default(80),
@@ -157,12 +243,15 @@ export type DeviceObserveOptions = z.infer<typeof deviceObserveOptionsSchema>;
 export const deviceObservationResultSchema = z.object({
 	activeApp: deviceActiveAppSchema.optional(),
 	capturedAtMs: z.number().int().nonnegative(),
+	captureBackend: z.string().trim().min(1).max(64).optional(),
 	compactTree: z.string().max(32_000).optional(),
 	frame: deviceCapturedFrameSchema.optional(),
 	frameUnavailableReason: z.string().max(512).optional(),
+	inputBackend: z.string().trim().min(1).max(64).optional(),
 	resolution: deviceResolutionSchema,
 	targetId: z.string().trim().min(1).max(128),
 	uiNodes: z.array(deviceUiNodeSchema).max(250).optional(),
+	uiTreeSkippedReason: z.string().max(256).optional(),
 });
 export type DeviceObservationResult = z.infer<typeof deviceObservationResultSchema>;
 
@@ -204,6 +293,14 @@ export const deviceActionStepSchema = z.discriminatedUnion("kind", [
 		y: normalizedCoordSchema.optional(),
 	}),
 	z.object({
+		action: deviceA11yActionSchema,
+		durationMs: z.number().int().min(0).max(10_000).optional(),
+		kind: z.literal("a11y"),
+		selector: deviceUiSelectorSchema.optional(),
+		targetRef: targetRefSchema,
+		text: z.string().max(4_096).optional(),
+	}),
+	z.object({
 		action: z.enum(["press", "down", "up", "type_text", "hotkey"]),
 		holdMs: z.number().int().min(0).max(10_000).optional(),
 		key: z.string().trim().min(1).max(64).optional(),
@@ -225,19 +322,36 @@ export const deviceActionStepSchema = z.discriminatedUnion("kind", [
 			.optional(),
 	}),
 	z.object({
-		action: z.enum(["focus_window", "launch_app", "back", "home", "recents", "clipboard_set"]),
+		action: z.enum([
+			"focus_window",
+			"launch_app",
+			"back",
+			"home",
+			"recents",
+			"notifications",
+			"quick_settings",
+			"clipboard_set",
+		]),
 		kind: z.literal("system"),
 		target: z.string().max(1_024).optional(),
 	}),
 	z.object({
+		checked: z.boolean().optional(),
+		enabled: z.boolean().optional(),
+		focused: z.boolean().optional(),
 		kind: z.literal("wait_ui"),
+		negate: z.boolean().optional(),
+		resourceId: z.string().trim().min(1).max(256).optional(),
 		role: z.string().trim().min(1).max(128).optional(),
 		textContains: z.string().trim().min(1).max(256).optional(),
 		timeoutMs: z.number().int().min(50).max(30_000).default(3_000),
 	}),
 	z.object({
+		checked: z.boolean().optional(),
 		kind: z.literal("assert_text"),
 		negate: z.boolean().optional(),
+		resourceId: z.string().trim().min(1).max(256).optional(),
+		role: z.string().trim().min(1).max(128).optional(),
 		textContains: z.string().trim().min(1).max(256),
 	}),
 ]);
