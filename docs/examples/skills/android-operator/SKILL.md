@@ -1,13 +1,15 @@
 ---
 name: android-operator
-description: Operate Android phones, tablets, and emulators via ADB/scrcpy using uiautomator #ref trees, normalized touch gestures, CJK text injection, and Scoped Memory VFS.
-version: 1.0.0
+description: Operate Android phones, tablets, and emulators via ADB/scrcpy using device_a11y semantic queries/actions, uiautomator #ref trees, normalized touch/pinch gestures, CJK text injection, and Scoped Memory VFS.
+version: 1.1.0
 tags:
   - device-control
   - android
   - scrcpy
+  - accessibility
 allowed-tools:
   - device_list
+  - device_a11y
   - device_observe
   - device_act
   - device_watch
@@ -21,13 +23,11 @@ allowed-tools:
 ## Workflow
 
 1. **Inspect Connected Android Targets**:
-   - Call `device_list` to locate `android:<serial>` targets, screen orientation (`width` x `height`), and current `packageName`.
+   - Call `device_list` to locate `android:<serial>` targets, screen orientation (`width` x `height`), `captureBackend`, and current `packageName`.
    - Use `system` step `{ "kind": "system", "action": "launch_app", "target": "<package.name>" }` to jump directly to a target app rather than swiping across home screens.
-2. **Leverage `uiautomator` `#ref` Hierarchy**:
-   - Call `device_observe` to obtain pruned `#1..#N` interactive nodes mapped from `uiautomator dump`.
-   - Prefer `{ "kind": "touch", "action": "tap", "targetRef": "#N" }` for standard Android views (`button`, `textbox`, `switch`, `scroll_area`).
-   - For scrolling lists, issue `{ "kind": "touch", "action": "swipe", "x": 500, "y": 780, "toX": 500, "toY": 240, "durationMs": 320 }`.
-3. **Unicode & CJK Input**:
-   - Focus the `textbox` `#ref` first, then send `{ "kind": "keyboard", "action": "type_text", "text": "..." }` in the same `device_act` batch; the edge driver automatically handles Unicode/CJK via `ADB_INPUT_B64` or clipboard paste.
-4. **Persist Learned Navigation**:
-   - Record verified package names and deep-link intents under `/shared/devices/android/` using `mem_patch` so future sessions skip UI exploration.
+2. **Semantic `device_a11y` First, Vision `device_observe` Second**:
+   - For standard native Android apps, call `device_a11y({ op: "query", interactiveOnly: true })` or `device_a11y({ op: "act", action: "click", query: "..." })` to inspect and operate `button`, `textbox`, `switch`, and `scroll_area` elements with zero screenshot latency.
+   - Use `device_a11y({ op: "act", action: "set_text", role: "textbox", text: "..." })` to clear and populate CJK/Unicode text atomically, or `action: "scroll_forward"` to advance lists.
+   - Call `device_observe` when visual layout context is needed or when operating custom OpenGL/Unity canvases without accessibility nodes; use `{ "kind": "touch", "action": "pinch", "scale": 0.6 }` for two-finger zoom gestures.
+3. **Persist Learned Navigation**:
+   - Record verified package names, `resourceId` selectors, and deep-link intents under `/shared/devices/android/` using `mem_patch` so future sessions skip UI exploration.
