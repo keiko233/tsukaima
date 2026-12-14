@@ -16,7 +16,7 @@ import {
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
 import { Gamepad2, OctagonAlert, Unplug } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
 import { i18n } from "./i18n.ts";
 import {
@@ -45,6 +45,9 @@ function DeviceOverviewPanel() {
 		null,
 	);
 
+	const feedbackRef = useRef({ t, toast });
+	feedbackRef.current = { t, toast };
+
 	const loadSnapshot = useCallback(async () => {
 		try {
 			const next = await rpc.call<DeviceControlSnapshot>(DEVICE_SNAPSHOT_RPC);
@@ -52,9 +55,9 @@ function DeviceOverviewPanel() {
 				setSnapshot(next);
 			}
 		} catch (error) {
-			toast.error(t.t("action_failed"), errorMessage(error));
+			feedbackRef.current.toast.error(feedbackRef.current.t.t("action_failed"), errorMessage(error));
 		}
-	}, [rpc, t, toast]);
+	}, [rpc]);
 
 	useEffect(() => {
 		void loadSnapshot();

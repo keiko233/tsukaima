@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 import {
 	Alert,
@@ -82,13 +82,20 @@ export function PluginDetail({ plugin }: { plugin: PluginRow }) {
 			},
 		}),
 	);
-	const refreshQuery = async () => {
+	const toastRef = useRef(toast);
+	toastRef.current = toast;
+	const updateConfigRef = useRef(updateConfig);
+	updateConfigRef.current = updateConfig;
+
+	const refreshQuery = useCallback(async () => {
 		try {
 			await queryClient.invalidateQueries({ queryKey: orpc.admin.plugins.key() });
 		} catch (error) {
-			toast.error(m.plugins_status_refresh_failed(), { description: errorMessage(error) });
+			toastRef.current.error(m.plugins_status_refresh_failed(), {
+				description: errorMessage(error),
+			});
 		}
-	};
+	}, [queryClient]);
 
 	useEffect(() => {
 		if (loader === undefined) {
@@ -130,38 +137,66 @@ export function PluginDetail({ plugin }: { plugin: PluginRow }) {
 		setPanelOpen(true);
 	};
 
-	const context = {
-		config: {
-			save: async (patch: Record<string, unknown>) => {
-				await updateConfig.mutateAsync({ config: patch, pluginId: plugin.id });
-			},
+	const locale = getLocale();
+	const fallbackI18n = useMemo<PluginI18n>(
+		() => ({
+			formatDate: (value: Date | number | string) => String(value),
+			formatNumber: (value: number) => String(value),
+			locale,
+			locales: [locale],
+			t: (key: string) => key,
+		}),
+		[locale],
+	);
+	const saveConfig = useCallback(
+		async (patch: Record<string, unknown>) => {
+			await updateConfigRef.current.mutateAsync({ config: patch, pluginId: plugin.id });
+		},
+		[plugin.id],
+	);
+	const configApi = useMemo(
+		() => ({
+			save: saveConfig,
 			saving: updateConfig.isPending,
 			secretsSet: plugin.secretsSet,
 			value: plugin.config,
-		},
-		i18n: t ?? {
-			formatDate: (value: Date | number | string) => String(value),
-			formatNumber: (value: number) => String(value),
-			locale: getLocale(),
-			locales: [getLocale()],
-			t: (key: string) => key,
-		},
-		notify: {
+		}),
+		[plugin.config, plugin.secretsSet, saveConfig, updateConfig.isPending],
+	);
+	const notifyApi = useMemo(
+		() => ({
 			error: (message: string, detail?: string) =>
-				toast.error(message, detail === undefined ? undefined : { description: detail }),
+				toastRef.current.error(message, detail === undefined ? undefined : { description: detail }),
 			info: (message: string, detail?: string) =>
-				toast.info(message, detail === undefined ? undefined : { description: detail }),
+				toastRef.current.info(message, detail === undefined ? undefined : { description: detail }),
 			success: (message: string, detail?: string) =>
-				toast.success(message, detail === undefined ? undefined : { description: detail }),
-		},
-		plugin,
-		refresh: refreshQuery,
-		rpc: {
+				toastRef.current.success(
+					message,
+					detail === undefined ? undefined : { description: detail },
+				),
+		}),
+		[],
+	);
+	const rpcApi = useMemo(
+		() => ({
 			call: async <T,>(method: string, input?: unknown): Promise<T> =>
 				(await client.admin.plugins.rpc({ input, method, pluginId: plugin.id })) as T,
-		},
-		status: plugin.status,
-	};
+		}),
+		[plugin.id],
+	);
+	const i18nApi = t ?? fallbackI18n;
+	const context = useMemo(
+		() => ({
+			config: configApi,
+			i18n: i18nApi,
+			notify: notifyApi,
+			plugin,
+			refresh: refreshQuery,
+			rpc: rpcApi,
+			status: plugin.status,
+		}),
+		[configApi, i18nApi, notifyApi, plugin, plugin.status, refreshQuery, rpcApi],
+	);
 
 	return (
 		<div className="space-y-8">

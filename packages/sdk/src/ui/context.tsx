@@ -1,6 +1,13 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useMemo,
+	useRef,
+	type ReactNode,
+} from "react";
 import type { PluginRow, PluginStatusSnapshot } from "@tsukaima/contracts";
 import type { PluginI18n } from "../i18n/index.ts";
 
@@ -57,7 +64,80 @@ export function PluginPanelProvider({
 	value: PluginPanelContextValue;
 	children: ReactNode;
 }) {
-	return <PluginPanelContext.Provider value={value}>{children}</PluginPanelContext.Provider>;
+	const latestRef = useRef(value);
+	latestRef.current = value;
+
+	const stableRpc = useMemo<PluginRpcApi>(
+		() => ({
+			call: <T = unknown,>(method: string, input?: unknown): Promise<T> =>
+				latestRef.current.rpc.call<T>(method, input),
+		}),
+		[],
+	);
+
+	const stableNotify = useMemo<PluginNotifyApi>(
+		() => ({
+			error: (message: string, description?: string) =>
+				latestRef.current.notify.error(message, description),
+			info: (message: string, description?: string) =>
+				latestRef.current.notify.info(message, description),
+			success: (message: string, description?: string) =>
+				latestRef.current.notify.success(message, description),
+		}),
+		[],
+	);
+
+	const stableRefresh = useCallback(() => latestRef.current.refresh(), []);
+
+	const stableConfigSave = useCallback(
+		(patch: Record<string, unknown>) => latestRef.current.config.save(patch),
+		[],
+	);
+
+	const stableConfig = useMemo<PluginConfigApi>(
+		() => ({
+			save: stableConfigSave,
+			saving: value.config.saving,
+			secretsSet: value.config.secretsSet,
+			value: value.config.value,
+		}),
+		[stableConfigSave, value.config.saving, value.config.secretsSet, value.config.value],
+	);
+
+	const localesKey = value.i18n.locales.join("\0");
+	const stableI18n = useMemo<PluginI18n>(
+		() => ({
+			formatDate: (dateValue, options) => latestRef.current.i18n.formatDate(dateValue, options),
+			formatNumber: (numValue, options) => latestRef.current.i18n.formatNumber(numValue, options),
+			locale: value.i18n.locale,
+			locales: value.i18n.locales,
+			t: (key, params) => latestRef.current.i18n.t(key, params),
+		}),
+		[localesKey, value.i18n.locale, value.i18n.locales],
+	);
+
+	const stableValue = useMemo<PluginPanelContextValue>(
+		() => ({
+			config: stableConfig,
+			i18n: stableI18n,
+			notify: stableNotify,
+			plugin: value.plugin,
+			refresh: stableRefresh,
+			rpc: stableRpc,
+			status: value.status,
+		}),
+		[
+			stableConfig,
+			stableI18n,
+			stableNotify,
+			stableRefresh,
+			stableRpc,
+			value.plugin,
+			value.status,
+		],
+	);
+
+	return <PluginPanelContext.Provider value={stableValue}>{children}</PluginPanelContext.Provider>;
 }
 
 export function usePluginPanel(): PluginPanelContextValue {
