@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
@@ -16,9 +18,20 @@ import deviceControlUi from "../../../../plugins/device-control/src/ui.tsx";
 import { DeviceTakeoverModal } from "../../../../plugins/device-control/src/ui-takeover-modal.tsx";
 import {
 	buildDeviceFrameHttpUrl,
+	computeThumbnailRetryDelayMs,
 	DeviceTargetCard,
 } from "../../../../plugins/device-control/src/ui-target-card.tsx";
-import { deviceControlManifest } from "../../../../plugins/device-control/src/manifest.ts";
+import { useTakeoverConsoleSession } from "../../../../plugins/device-control/src/ui-takeover-session.tsx";
+import { updatePluginRowsWithStatus } from "../lib/plugin-status-cache.ts";
+import type { PluginRow } from "@tsukaima/contracts";
+import {
+	DEVICE_ADB_STATUS_RPC,
+	DEVICE_LIST_TOKENS_RPC,
+	DEVICE_PREVIEW_TAKEOVER_RPC,
+	DEVICE_SNAPSHOT_RPC,
+	DEVICE_SSH_STATUS_RPC,
+	deviceControlManifest,
+} from "../../../../plugins/device-control/src/manifest.ts";
 import speechGenerationUi from "../../../../plugins/speech-generation/src/ui.tsx";
 import { speechGenerationManifest } from "../../../../plugins/speech-generation/src/manifest.ts";
 import { i18n as acpI18n } from "../../../../plugins/acp/src/i18n.ts";
@@ -32,6 +45,18 @@ import { i18n as videoGenerationI18n } from "../../../../plugins/video-generatio
 import { i18n as deviceControlI18n } from "../../../../plugins/device-control/src/i18n.ts";
 import { i18n as speechGenerationI18n } from "../../../../plugins/speech-generation/src/i18n.ts";
 import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
+
+function TakeoverProbe({ targetId }: { readonly targetId: string }) {
+	useTakeoverConsoleSession({
+		fps: 5,
+		interactive: true,
+		somOverlay: false,
+		targetId,
+	});
+	return null;
+}
+
+function FakeHtmlIFrameElement() {}
 
 const plugin: PluginSummary = {
 	apiVersion: "1",
@@ -508,5 +533,337 @@ describe("built-in plugin panels", () => {
 		expect(zhSettings).toContain("自动语音回复模式");
 		expect(zhSettings).toContain("添加 IndexTTS-2 模板");
 		expect(zhSettings).toContain("添加 GPT-SoVITS 模板");
+	});
+
+	test("deduplicates semantically identical plugin.status rows in updatePluginRowsWithStatus and backs off thumbnail errors", () => {
+		const rowA: PluginRow = {
+			...plugin,
+			id: "device-control",
+			modelProviders: [],
+			name: "device-control",
+			rpcMethods: [],
+			status: {
+				code: "status_connected",
+				level: "ok",
+				metrics: { nodes: 1, targets: 2 },
+				summary: "1 node(s), 2 target(s) online",
+				updatedAt: "2026-01-01T00:00:00.000Z",
+			},
+			tools: [],
+			ui: [],
+		};
+		const rowB: PluginRow = { ...rowA, id: "mcp", name: "mcp", status: null };
+		const rows = [rowA, rowB];
+
+		// Same semantic status with newer updatedAt -> null (no setQueryData re-render loop)
+		expect(
+			updatePluginRowsWithStatus(rows, "device-control", {
+				code: "status_connected",
+				level: "ok",
+				metrics: { nodes: 1, targets: 2 },
+				summary: "1 node(s), 2 target(s) online",
+				updatedAt: "2026-01-01T00:00:05.000Z",
+			}),
+		).toBeNull();
+		expect(updatePluginRowsWithStatus(rows, "mcp", null)).toBeNull();
+
+		// Real change -> updates target row while preserving sibling row reference
+		const updated = updatePluginRowsWithStatus(rows, "device-control", {
+			code: "status_connected",
+			level: "ok",
+			metrics: { nodes: 1, targets: 3 },
+			summary: "1 node(s), 3 target(s) online",
+			updatedAt: "2026-01-01T00:00:10.000Z",
+		});
+		expect(updated).not.toBeNull();
+		expect(updated?.[0]?.status?.metrics?.targets).toBe(3);
+		expect(updated?.[1]).toBe(rowB);
+
+		// Thumbnail retry backoff caps after 3 consecutive errors instead of infinite 1.8s polling
+		expect(computeThumbnailRetryDelayMs(0)).toBe(1_800);
+		expect(computeThumbnailRetryDelayMs(1)).toBe(3_600);
+		expect(computeThumbnailRetryDelayMs(2)).toBe(7_200);
+		expect(computeThumbnailRetryDelayMs(3)).toBe(14_400);
+		expect(computeThumbnailRetryDelayMs(4)).toBeNull();
+	});
+
+	test("keeps device-control RPC effects and takeover WebSocket stable across repeated parent status re-renders", async () => {
+		const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+		const prevWin = (globalThis as Record<string, unknown>).window;
+		const prevDoc = (globalThis as Record<string, unknown>).document;
+		const prevWs = (globalThis as Record<string, unknown>).WebSocket;
+		const prevHtmlEl = (globalThis as Record<string, unknown>).HTMLElement;
+
+		class FakeWebSocket {
+			static readonly CONNECTING = 0;
+			static readonly OPEN = 1;
+			static readonly CLOSING = 2;
+			static readonly CLOSED = 3;
+			static instances: FakeWebSocket[] = [];
+
+			binaryType = "blob";
+			closeCallsWhileConnecting = 0;
+			closed = false;
+			listeners = new Map<string, Set<(ev: unknown) => void>>();
+			readyState = FakeWebSocket.CONNECTING;
+			sent: string[] = [];
+			readonly url: string;
+
+			constructor(url: string) {
+				this.url = url;
+				FakeWebSocket.instances.push(this);
+			}
+			addEventListener(type: string, fn: (ev: unknown) => void) {
+				const set = this.listeners.get(type) ?? new Set();
+				set.add(fn);
+				this.listeners.set(type, set);
+			}
+			removeEventListener(type: string, fn: (ev: unknown) => void) {
+				this.listeners.get(type)?.delete(fn);
+			}
+			send(payload: string) {
+				this.sent.push(payload);
+			}
+			close() {
+				if (this.readyState === FakeWebSocket.CONNECTING) {
+					this.closeCallsWhileConnecting += 1;
+				}
+				this.closed = true;
+				this.readyState = FakeWebSocket.CLOSED;
+			}
+			triggerOpen() {
+				this.readyState = FakeWebSocket.OPEN;
+				for (const fn of this.listeners.get("open") ?? []) fn({});
+			}
+		}
+
+		interface FakeNode {
+			addEventListener(): void;
+			appendChild(child: FakeNode): FakeNode;
+			children: FakeNode[];
+			getBoundingClientRect(): { bottom: number; height: number; left: number; right: number; top: number; width: number; x: number; y: number };
+			scrollLeft: number;
+			scrollTop: number;
+			insertBefore(child: FakeNode): FakeNode;
+			namespaceURI?: string;
+			nodeType: number;
+			nodeValue?: string;
+			ownerDocument: unknown;
+			removeAttribute(): void;
+			removeChild(child: FakeNode): FakeNode;
+			removeEventListener(): void;
+			setAttribute(): void;
+			style: Record<string, unknown>;
+			tagName?: string;
+		}
+
+		const doc: {
+			activeElement: null;
+			addEventListener(): void;
+			body?: FakeNode;
+			createElement(tag: string): FakeNode;
+			createElementNS(_ns: string, tag: string): FakeNode;
+			createTextNode(text: string): FakeNode;
+			defaultView?: unknown;
+			documentElement?: FakeNode;
+			nodeType: number;
+			removeEventListener(): void;
+			visibilityState: string;
+		} = {
+			activeElement: null,
+			addEventListener() {},
+			createElement(tag: string): FakeNode {
+				return {
+					addEventListener() {},
+					appendChild(c) {
+						this.children.push(c);
+						return c;
+					},
+					children: [],
+					getBoundingClientRect: () => ({ bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 }),
+					scrollLeft: 0,
+					scrollTop: 0,
+					insertBefore(c) {
+						this.children.push(c);
+						return c;
+					},
+					namespaceURI: "http://www.w3.org/1999/xhtml",
+					nodeType: 1,
+					ownerDocument: doc,
+					removeAttribute() {},
+					removeChild(c) {
+						return c;
+					},
+					removeEventListener() {},
+					setAttribute() {},
+					style: {},
+					tagName: tag.toUpperCase(),
+				};
+			},
+			createElementNS(_ns: string, tag: string) {
+				return doc.createElement(tag);
+			},
+			createTextNode(text: string): FakeNode {
+				return {
+					addEventListener() {},
+					appendChild(c) {
+						return c;
+					},
+					children: [],
+					getBoundingClientRect: () => ({ bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 }),
+					scrollLeft: 0,
+					scrollTop: 0,
+					insertBefore(c) {
+						return c;
+					},
+					nodeType: 3,
+					nodeValue: text,
+					ownerDocument: doc,
+					removeAttribute() {},
+					removeChild(c) {
+						return c;
+					},
+					removeEventListener() {},
+					setAttribute() {},
+					style: {},
+				};
+			},
+			nodeType: 9,
+			removeEventListener() {},
+			visibilityState: "visible",
+		};
+		doc.body = doc.createElement("body");
+		doc.documentElement = doc.body;
+		const win = {
+			addEventListener() {},
+			document: doc,
+			removeEventListener() {},
+			event: undefined,
+			HTMLIFrameElement: FakeHtmlIFrameElement,
+			location: { host: "127.0.0.1:7420", protocol: "http:" },
+		};
+		doc.defaultView = win;
+
+		(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+		(globalThis as Record<string, unknown>).window = win;
+		(globalThis as Record<string, unknown>).document = doc;
+		(globalThis as Record<string, unknown>).WebSocket = FakeWebSocket;
+		(globalThis as Record<string, unknown>).HTMLElement = FakeHtmlIFrameElement;
+
+		try {
+			const rpcCounts = new Map<string, number>();
+			const OverviewPanel = deviceControlUi.panels[0]!.component;
+
+			const container = doc.createElement("div");
+			const root = createRoot(container as unknown as Element);
+
+			const renderHostTurn = async (turn: number, targetId: string, withTakeover: boolean) => {
+				const dcPlugin: PluginSummary = {
+					...plugin,
+					id: "device-control",
+					name: "device-control",
+					permissions: deviceControlManifest.permissions,
+					status: {
+						code: "status_connected",
+						level: "ok",
+						metrics: { nodes: 1, targets: turn },
+						summary: `turn ${turn}`,
+						updatedAt: new Date(1_700_000_000_000 + turn * 1_000).toISOString(),
+					},
+				};
+				// Deliberately pass brand-new inline rpc/notify/i18n/config objects on every render
+				await act(async () => {
+					root.render(
+						<PluginPanelProvider
+							value={{
+								config: {
+									save: async () => {},
+									saving: false,
+									secretsSet: [],
+									value: {},
+								},
+								i18n: deviceControlI18n.bind("en"),
+								notify: { error: () => {}, info: () => {}, success: () => {} },
+								plugin: dcPlugin,
+								refresh: async () => {},
+								rpc: {
+									call: async <T,>(method: string): Promise<T> => {
+										rpcCounts.set(method, (rpcCounts.get(method) ?? 0) + 1);
+										if (method === DEVICE_SNAPSHOT_RPC) {
+											return { events: [], listenEndpoint: null, nodes: [], watchers: [] } as T;
+										}
+										if (method === DEVICE_SSH_STATUS_RPC) {
+											return { available: true, enabled: true, hosts: [], keyDir: "/tmp", keyPersisted: true, knownHostsPath: "/tmp/kh" } as T;
+										}
+										if (method === DEVICE_ADB_STATUS_RPC) {
+											return { available: true, devices: [], enabled: true, keyDir: "/tmp", keyPersisted: true, mdnsAvailable: false, mdnsServices: [], savedEndpoints: [] } as T;
+										}
+										if (method === DEVICE_LIST_TOKENS_RPC) return [] as T;
+										return { ok: true } as T;
+									},
+								},
+								status: dcPlugin.status,
+							}}
+						>
+							<OverviewPanel />
+							{withTakeover ? <TakeoverProbe targetId={targetId} /> : null}
+						</PluginPanelProvider>,
+					);
+				});
+			};
+
+			await renderHostTurn(1, "linux:box-1", true);
+			// Re-render while WebSocket is still CONNECTING -> must not destroy and recreate WS!
+			await renderHostTurn(2, "linux:box-1", true);
+			expect(FakeWebSocket.instances).toHaveLength(1);
+			const ws1 = FakeWebSocket.instances[0]!;
+			expect(ws1.closeCallsWhileConnecting).toBe(0);
+
+			await act(async () => {
+				ws1.triggerOpen();
+			});
+
+			// 3 more status re-renders after WS OPEN -> zero reconnects, zero extra RPC calls, single subscribe!
+			await renderHostTurn(3, "linux:box-1", true);
+			await renderHostTurn(4, "linux:box-1", true);
+			await renderHostTurn(5, "linux:box-1", true);
+
+			expect(FakeWebSocket.instances).toHaveLength(1);
+			expect(rpcCounts.get(DEVICE_SNAPSHOT_RPC)).toBe(1);
+			expect(rpcCounts.get(DEVICE_SSH_STATUS_RPC)).toBe(1);
+			expect(rpcCounts.get(DEVICE_ADB_STATUS_RPC)).toBe(1);
+			expect(rpcCounts.get(DEVICE_LIST_TOKENS_RPC)).toBe(1);
+			expect(rpcCounts.get(DEVICE_PREVIEW_TAKEOVER_RPC) ?? 0).toBe(0);
+
+			const ws1Messages = ws1.sent.map((raw) => JSON.parse(raw) as { type: string });
+			expect(ws1Messages.filter((m) => m.type === "console.subscribe")).toHaveLength(1);
+			expect(ws1Messages.filter((m) => m.type === "console.takeover")).toHaveLength(1);
+
+			// Switch targetId -> creates ws2 in CONNECTING, then unmount immediately while CONNECTING
+			await renderHostTurn(6, "linux:box-2", true);
+			expect(FakeWebSocket.instances).toHaveLength(2);
+			const ws2 = FakeWebSocket.instances[1]!;
+			await renderHostTurn(7, "linux:box-2", false);
+			expect(ws2.closeCallsWhileConnecting).toBe(0);
+			// Once handshake finishes after unmount, ws2 closes cleanly without subscribing
+			ws2.triggerOpen();
+			expect(ws2.closed).toBe(true);
+			expect(ws2.sent).toHaveLength(0);
+
+			await act(async () => {
+				root.unmount();
+			});
+			await Bun.sleep(25);
+		} finally {
+			(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+			if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
+			else (globalThis as Record<string, unknown>).window = prevWin;
+			if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
+			else (globalThis as Record<string, unknown>).document = prevDoc;
+			if (prevWs === undefined) delete (globalThis as Record<string, unknown>).WebSocket;
+			else (globalThis as Record<string, unknown>).WebSocket = prevWs;
+			if (prevHtmlEl === undefined) delete (globalThis as Record<string, unknown>).HTMLElement;
+			else (globalThis as Record<string, unknown>).HTMLElement = prevHtmlEl;
+		}
 	});
 });

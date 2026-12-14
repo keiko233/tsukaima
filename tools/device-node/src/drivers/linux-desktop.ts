@@ -1,6 +1,5 @@
 import {
 	normalizedBoundsCenter,
-	normalizedToPixel,
 	type DeviceActionStep,
 	type DeviceCapability,
 	type DeviceObservationResult,
@@ -15,12 +14,24 @@ import {
 	detectLinuxActiveWindow,
 	detectLinuxResolution,
 	formatMissingFrameReason,
+	hasSessionTool,
 	parseJpegDimensions,
 	parsePngDimensions,
 	probeLinuxAtSpiNodes,
 	SESSION_DISCOVERY_SCRIPT,
 	type DiscoveredLinuxSession,
+	type LinuxCaptureBackendCache,
 } from "./linux-capture.ts";
+import {
+	executeLinuxPrimitiveStep,
+	normalizeWaylandMod,
+	readLinuxPointerLocation,
+} from "./linux-input.ts";
+import {
+	buildLocalLinuxSession,
+	parseDiscoveredLinuxSession,
+	resolveLinuxTargetProfile,
+} from "./linux-session.ts";
 import {
 	createBunCommandRunner,
 	decodeUtf8,
@@ -34,24 +45,6 @@ import {
 export { parseJpegDimensions, parsePngDimensions, type DiscoveredLinuxSession };
 
 const HUMAN_POINTER_DRIFT_PX = 24;
-
-const WAYLAND_MODIFIERS = new Set([
-	"ctrl",
-	"control",
-	"alt",
-	"shift",
-	"super",
-	"logo",
-	"win",
-	"meta",
-]);
-
-function normalizeWaylandMod(mod: string): string {
-	const lower = mod.toLowerCase();
-	if (lower === "control") return "ctrl";
-	if (lower === "super" || lower === "win" || lower === "meta") return "logo";
-	return lower;
-}
 
 export interface LinuxDesktopDriverOptions {
 	readonly allowHeadlessTarget?: boolean;
@@ -69,6 +62,7 @@ export interface LinuxDesktopDriverOptions {
 export class LinuxDesktopDriver implements DeviceDriver {
 	private readonly allowHeadlessTarget: boolean;
 	private cachedSession: DiscoveredLinuxSession | undefined;
+	private captureCache: LinuxCaptureBackendCache = {};
 	private readonly enableAtSpi: boolean;
 	private readonly explicitDisplay: string | undefined;
 	private readonly explicitSessionType: "x11" | "wayland" | undefined;
@@ -107,8 +101,20 @@ export class LinuxDesktopDriver implements DeviceDriver {
 
 	private describeInputBackend(session: DiscoveredLinuxSession): string {
 		if (session.kind === "headless") return "none";
-		if (session.eisSocket !== undefined) return "libei+atspi2";
-		return session.kind === "wayland" ? "ydotool/wtype+atspi2" : "xdotool+atspi2";
+		return resolveLinuxTargetProfile({
+			enableAtSpi: this.enableAtSpi,
+			includeShellCapability: this.includeShellCapability,
+			session,
+		}).inputBackend;
+	}
+
+	private setCachedSession(next: DiscoveredLinuxSession): DiscoveredLinuxSession {
+		const prev = this.cachedSession;
+		if (prev?.kind !== next.kind || prev?.display !== next.display) {
+			this.captureCache = {};
+		}
+		this.cachedSession = next;
+		return next;
 	}
 
 	private async resolveSession(forceRefresh = false): Promise<DiscoveredLinuxSession> {
@@ -116,74 +122,21 @@ export class LinuxDesktopDriver implements DeviceDriver {
 			return this.cachedSession;
 		}
 		if (this.explicitSessionType !== undefined || !this.remote) {
-			const localWayland =
-				this.explicitSessionType === "wayland" ||
-				(this.explicitSessionType === undefined &&
-					(process.env.XDG_SESSION_TYPE === "wayland" ||
-						process.env.WAYLAND_DISPLAY !== undefined));
-			const display =
-				this.explicitDisplay ?? (localWayland ? process.env.WAYLAND_DISPLAY : process.env.DISPLAY);
-			const kind: DiscoveredLinuxSession["kind"] = localWayland
-				? "wayland"
-				: display !== undefined
-					? "x11"
-					: "headless";
-			const eisSocket = process.env.LIBEI_SOCKET;
-			const env: Record<string, string> = {};
-			if (kind === "wayland" && display !== undefined) env.WAYLAND_DISPLAY = display;
-			if (kind === "x11" && display !== undefined) env.DISPLAY = display;
-			if (eisSocket !== undefined && eisSocket.length > 0) env.LIBEI_SOCKET = eisSocket;
-			this.cachedSession = {
-				...(display === undefined ? {} : { display }),
-				...(eisSocket === undefined || eisSocket.length === 0 ? {} : { eisSocket }),
-				env,
-				kind,
-			};
-			return this.cachedSession;
+			return this.setCachedSession(
+				buildLocalLinuxSession({
+					explicitDisplay: this.explicitDisplay,
+					explicitSessionType: this.explicitSessionType,
+				}),
+			);
 		}
 
 		const res = await this.runner.run(["sh", "-c", SESSION_DISCOVERY_SCRIPT], {
 			timeoutMs: 4_000,
 		});
 		if (res.exitCode === 0) {
-			const line = decodeUtf8(res.stdout).trim().split(/\r?\n/u)[0] ?? "";
-			const [rawKind, xdgDir, sock, eisSock, rawComp] = line.split("|");
-			const env: Record<string, string> = {};
-			if (xdgDir !== undefined && xdgDir.length > 0) {
-				env.XDG_RUNTIME_DIR = xdgDir;
-			}
-			if (eisSock !== undefined && eisSock.length > 0) {
-				env.LIBEI_SOCKET = eisSock;
-			}
-			const compositor =
-				rawComp === "gamescope" || rawComp === "wlroots" || rawComp === "x11" ? rawComp : undefined;
-			if (rawKind === "wayland" && sock !== undefined && sock.length > 0) {
-				env.WAYLAND_DISPLAY = sock;
-				this.cachedSession = {
-					...(compositor === undefined ? {} : { compositor }),
-					display: sock,
-					...(eisSock !== undefined && eisSock.length > 0 ? { eisSocket: eisSock } : {}),
-					env,
-					kind: "wayland",
-				};
-				return this.cachedSession;
-			}
-			if (rawKind === "x11" && sock !== undefined && sock.length > 0) {
-				env.DISPLAY = sock;
-				this.cachedSession = {
-					...(compositor === undefined ? {} : { compositor }),
-					display: sock,
-					...(eisSock !== undefined && eisSock.length > 0 ? { eisSocket: eisSock } : {}),
-					env,
-					kind: "x11",
-				};
-				return this.cachedSession;
-			}
-			this.cachedSession = { env, kind: "headless" };
-			return this.cachedSession;
+			return this.setCachedSession(parseDiscoveredLinuxSession(decodeUtf8(res.stdout)));
 		}
-		this.cachedSession = { env: {}, kind: "headless" };
-		return this.cachedSession;
+		return this.setCachedSession({ env: {}, kind: "headless" });
 	}
 
 	private async exec(
@@ -237,23 +190,18 @@ export class LinuxDesktopDriver implements DeviceDriver {
 			this.detectResolution(session),
 			detectLinuxActiveWindow((cmd, opts) => this.exec(cmd, opts), session),
 		]);
-		const capabilities: DeviceCapability[] = [
-			...(this.includeShellCapability ? (["shell"] as const) : []),
-			"frame.capture",
-			"ui.tree",
-			...(this.enableAtSpi ? (["a11y"] as const) : []),
-			"pointer",
-			"keyboard",
-			"system",
-			"autopilot",
-		];
+		const profile = resolveLinuxTargetProfile({
+			enableAtSpi: this.enableAtSpi,
+			includeShellCapability: this.includeShellCapability,
+			session,
+		});
 		const prefix = this.hostLabel ?? "Linux Desktop";
 		return [
 			{
 				...(activeApp === undefined ? {} : { activeApp }),
-				capabilities,
-				captureBackend: session.kind === "wayland" ? "wayland-grim" : "x11-maim",
-				inputBackend: this.describeInputBackend(session),
+				capabilities: profile.capabilities,
+				captureBackend: profile.captureBackend,
+				inputBackend: profile.inputBackend,
 				label: `${prefix} (${session.kind.toUpperCase()}${session.display ? ` ${session.display}` : ""})`,
 				platform: "linux",
 				resolution,
@@ -265,7 +213,7 @@ export class LinuxDesktopDriver implements DeviceDriver {
 	public async detectHumanActivity(_targetId: string): Promise<string | undefined> {
 		const session = await this.resolveSession(false);
 		if (this.lastSyntheticPointer === undefined) return undefined;
-		const loc = await this.readPointerLocation(session);
+		const loc = await readLinuxPointerLocation((cmd, opts) => this.exec(cmd, opts), session);
 		if (loc === undefined) return undefined;
 		const dx = Math.abs(loc.x - this.lastSyntheticPointer.x);
 		const dy = Math.abs(loc.y - this.lastSyntheticPointer.y);
@@ -282,9 +230,9 @@ export class LinuxDesktopDriver implements DeviceDriver {
 		if (keys.length === 0) return;
 		const session = await this.resolveSession(false);
 		for (const key of keys) {
-			if (session.kind === "wayland") {
+			if (session.kind === "wayland" && hasSessionTool(session, "wtype")) {
 				await this.exec(["wtype", "-m", normalizeWaylandMod(key)], { timeoutMs: 1_500 });
-			} else if (session.kind === "x11") {
+			} else if (session.kind === "x11" && hasSessionTool(session, "xdotool")) {
 				await this.exec(["xdotool", "keyup", key], { timeoutMs: 1_500 });
 			}
 		}
@@ -311,7 +259,13 @@ export class LinuxDesktopDriver implements DeviceDriver {
 				: this.detectResolution(session),
 			detectLinuxActiveWindow(execFn, session),
 			options.includeFrame
-				? captureLinuxScreenshot(execFn, session, hintRes, options.fastCapture === true)
+				? captureLinuxScreenshot(
+						execFn,
+						session,
+						hintRes,
+						options.fastCapture === true,
+						this.captureCache,
+					)
 				: Promise.resolve(undefined),
 		]);
 		const resolution = capturedFrame?.dimensions ?? detectedRes;
@@ -320,7 +274,7 @@ export class LinuxDesktopDriver implements DeviceDriver {
 		}
 		const uiNodes =
 			options.includeUiTree && this.enableAtSpi
-				? await probeLinuxAtSpiNodes(execFn, resolution, options.maxUiNodes)
+				? await probeLinuxAtSpiNodes(execFn, resolution, options.maxUiNodes, session)
 				: undefined;
 
 		return {
@@ -359,7 +313,7 @@ export class LinuxDesktopDriver implements DeviceDriver {
 	): Promise<void> {
 		const session = await this.resolveSession(false);
 		const resolution = this.lastObservedResolution ?? (await this.detectResolution(session));
-		if (this.enableAtSpi) {
+		if (this.enableAtSpi && hasSessionTool(session, "atspi")) {
 			const handled = await tryExecuteLinuxAtSpiAction({
 				exec: (cmd, opts) => this.exec(cmd, opts),
 				node,
@@ -419,260 +373,21 @@ export class LinuxDesktopDriver implements DeviceDriver {
 	public async executePrimitive(_targetId: string, step: DeviceActionStep): Promise<void> {
 		const shouldRefresh = this.remote && this.cachedSession?.kind === "headless";
 		const session = await this.resolveSession(shouldRefresh);
+		if (session.kind === "headless") {
+			throw new Error("linux_input_unavailable: no active Wayland or X11 display session");
+		}
 		const resolution = await this.detectResolution(session);
-		switch (step.kind) {
-			case "pointer":
-			case "touch": {
-				const pt = normalizedToPixel({ x: step.x ?? 500, y: step.y ?? 500 }, resolution);
-				if (step.action === "move") {
-					await this.movePointer(session, pt.x, pt.y);
-				} else if (step.action === "click" || step.action === "tap") {
-					if (session.kind === "x11") {
-						this.lastSyntheticPointer = pt;
-						await this.exec(["xdotool", "mousemove", String(pt.x), String(pt.y), "click", "1"]);
-					} else {
-						await this.movePointer(session, pt.x, pt.y);
-						await this.clickButton(session, "1");
-					}
-				} else if (step.action === "right_click" || step.action === "long_press") {
-					if (session.kind === "x11") {
-						this.lastSyntheticPointer = pt;
-						await this.exec(["xdotool", "mousemove", String(pt.x), String(pt.y), "click", "3"]);
-					} else {
-						await this.movePointer(session, pt.x, pt.y);
-						await this.clickButton(session, "3");
-					}
-				} else if (step.action === "double_click") {
-					if (session.kind === "wayland") {
-						await this.movePointer(session, pt.x, pt.y);
-						await this.clickButton(session, "1");
-						await Bun.sleep(70);
-						await this.clickButton(session, "1");
-					} else {
-						this.lastSyntheticPointer = pt;
-						await this.exec([
-							"xdotool",
-							"mousemove",
-							String(pt.x),
-							String(pt.y),
-							"click",
-							"--repeat",
-							"2",
-							"--delay",
-							"70",
-							"1",
-						]);
-					}
-				} else if (step.action === "drag" || step.action === "swipe") {
-					const end = normalizedToPixel(
-						{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
-						resolution,
-					);
-					await this.movePointer(session, pt.x, pt.y);
-					if (session.kind === "wayland") {
-						await this.exec(["ydotool", "click", "0x40"]);
-						await Bun.sleep(Math.min(1_000, Math.max(40, step.durationMs ?? 180)));
-						await this.movePointer(session, end.x, end.y);
-						await this.exec(["ydotool", "click", "0x80"]);
-					} else {
-						await this.exec(["xdotool", "mousedown", "1"]);
-						await Bun.sleep(Math.min(1_000, Math.max(40, step.durationMs ?? 180)));
-						await this.movePointer(session, end.x, end.y);
-						await this.exec(["xdotool", "mouseup", "1"]);
-					}
-				} else if (step.kind === "pointer" && step.action === "scroll") {
-					await this.movePointer(session, pt.x, pt.y);
-					const button = (step.deltaY ?? 120) >= 0 ? "5" : "4";
-					await this.clickButton(session, button);
-				}
-				return;
-			}
-			case "keyboard": {
-				if (step.action === "type_text" && step.text !== undefined) {
-					await this.typeUnicodeText(session, step.text);
-					return;
-				}
-				if (step.action === "hotkey" && step.keys !== undefined && step.keys.length > 0) {
-					await this.sendHotkey(session, step.keys);
-					return;
-				}
-				const key = step.key ?? step.keys?.[0];
-				if (key === undefined) return;
-				if (session.kind === "wayland") {
-					await this.sendWaylandKey(key, step.action, step.holdMs);
-					return;
-				}
-				if (step.action === "down") {
-					this.heldKeys.add(key);
-					await this.exec(["xdotool", "keydown", key]);
-				} else if (step.action === "up") {
-					this.heldKeys.delete(key);
-					await this.exec(["xdotool", "keyup", key]);
-				} else if (step.holdMs !== undefined && step.holdMs > 0) {
-					this.heldKeys.add(key);
-					await this.exec(["xdotool", "keydown", key]);
-					await Bun.sleep(step.holdMs);
-					this.heldKeys.delete(key);
-					await this.exec(["xdotool", "keyup", key]);
-				} else {
-					await this.exec(["xdotool", "key", "--clearmodifiers", key]);
-				}
-				return;
-			}
-			case "system": {
-				if (step.action === "focus_window" && step.target !== undefined) {
-					await this.exec(["wmctrl", "-a", step.target]);
-				} else if (step.action === "launch_app" && step.target !== undefined) {
-					await this.exec(["sh", "-c", `nohup ${step.target} >/dev/null 2>&1 &`]);
-				} else if (step.action === "clipboard_set" && step.target !== undefined) {
-					await this.setClipboard(session, step.target);
-				}
-				return;
-			}
-			case "a11y":
-			case "gamepad":
-			case "wait_ui":
-			case "assert_text":
-				return;
-		}
-	}
-
-	private async movePointer(session: DiscoveredLinuxSession, x: number, y: number): Promise<void> {
-		this.lastSyntheticPointer = { x, y };
-		if (session.kind === "wayland") {
-			if (session.eisSocket !== undefined) {
-				const eiRes = await this.exec(
-					["ei-client", "--socket", session.eisSocket, "pointer-abs", String(x), String(y)],
-					{ timeoutMs: 1_500 },
-				);
-				if (eiRes.exitCode === 0) return;
-			}
-			await this.exec(["ydotool", "mousemove", "--absolute", "-x", String(x), "-y", String(y)]);
-			return;
-		}
-		await this.exec(["xdotool", "mousemove", String(x), String(y)]);
-	}
-
-	private async clickButton(session: DiscoveredLinuxSession, button: string): Promise<void> {
-		if (session.kind === "wayland") {
-			if (session.eisSocket !== undefined) {
-				const eiRes = await this.exec(
-					["ei-client", "--socket", session.eisSocket, "button", button],
-					{ timeoutMs: 1_500 },
-				);
-				if (eiRes.exitCode === 0) return;
-			}
-			const code = button === "3" ? "0xC1" : button === "4" || button === "5" ? "0xC2" : "0xC0";
-			await this.exec(["ydotool", "click", code]);
-			return;
-		}
-		await this.exec(["xdotool", "click", button]);
-	}
-
-	private async sendHotkey(
-		session: DiscoveredLinuxSession,
-		keys: readonly string[],
-	): Promise<void> {
-		if (session.kind === "wayland") {
-			const args: string[] = ["wtype"];
-			const heldMods: string[] = [];
-			for (const rawKey of keys) {
-				if (WAYLAND_MODIFIERS.has(rawKey.toLowerCase())) {
-					const mod = normalizeWaylandMod(rawKey);
-					heldMods.push(mod);
-					args.push("-M", mod);
-				} else {
-					args.push("-k", rawKey);
-				}
-			}
-			for (const mod of heldMods.toReversed()) {
-				args.push("-m", mod);
-			}
-			const res = await this.exec(args);
-			if (res.exitCode === 0) return;
-		}
-		await this.exec(["xdotool", "key", "--clearmodifiers", keys.join("+")]);
-	}
-
-	private async sendWaylandKey(
-		key: string,
-		action: "press" | "down" | "up" | "type_text" | "hotkey",
-		holdMs?: number,
-	): Promise<void> {
-		const isMod = WAYLAND_MODIFIERS.has(key.toLowerCase());
-		if (action === "down" && isMod) {
-			this.heldKeys.add(key);
-			await this.exec(["wtype", "-M", normalizeWaylandMod(key)]);
-			return;
-		}
-		if (action === "up" && isMod) {
-			this.heldKeys.delete(key);
-			await this.exec(["wtype", "-m", normalizeWaylandMod(key)]);
-			return;
-		}
-		if (holdMs !== undefined && holdMs > 0 && isMod) {
-			const mod = normalizeWaylandMod(key);
-			this.heldKeys.add(key);
-			await this.exec(["wtype", "-M", mod]);
-			await Bun.sleep(holdMs);
-			this.heldKeys.delete(key);
-			await this.exec(["wtype", "-m", mod]);
-			return;
-		}
-		await this.exec(["wtype", "-k", key]);
-	}
-
-	private async setClipboard(session: DiscoveredLinuxSession, text: string): Promise<boolean> {
-		if (session.kind === "wayland") {
-			const wl = await this.exec(["wl-copy"], { stdin: text, timeoutMs: 2_000 });
-			if (wl.exitCode === 0) return true;
-		}
-		const xclip = await this.exec(["xclip", "-selection", "clipboard"], {
-			stdin: text,
-			timeoutMs: 2_000,
-		});
-		return xclip.exitCode === 0;
-	}
-
-	private async typeUnicodeText(session: DiscoveredLinuxSession, text: string): Promise<void> {
-		if (session.kind === "wayland") {
-			const wtype = await this.exec(["wtype", "--", text]);
-			if (wtype.exitCode === 0) return;
-			if (await this.setClipboard(session, text)) {
-				await this.sendHotkey(session, ["ctrl", "v"]);
-				return;
-			}
-			await this.exec(["ydotool", "type", "--", text]);
-			return;
-		}
-		if (!/^[\x20-\x7e]+$/u.test(text) && (await this.setClipboard(session, text))) {
-			await this.exec(["xdotool", "key", "--clearmodifiers", "ctrl+v"]);
-			return;
-		}
-		await this.exec(["xdotool", "type", "--clearmodifiers", "--delay", "12", "--", text]);
-	}
-
-	private async readPointerLocation(
-		session: DiscoveredLinuxSession,
-	): Promise<{ readonly x: number; readonly y: number } | undefined> {
-		if (session.kind === "wayland") {
-			const hypr = await this.exec(["hyprctl", "cursorpos"], { timeoutMs: 1_200 });
-			if (hypr.exitCode === 0) {
-				const match = /^\s*(-?\d+)\s*,\s*(-?\d+)\s*$/u.exec(decodeUtf8(hypr.stdout));
-				if (match !== null) {
-					return { x: Number(match[1]), y: Number(match[2]) };
-				}
-			}
-			return undefined;
-		}
-		const res = await this.exec(["xdotool", "getmouselocation", "--shell"], {
-			timeoutMs: 1_500,
-		});
-		if (res.exitCode !== 0) return undefined;
-		const out = decodeUtf8(res.stdout);
-		const xMatch = /^X=(\d+)$/mu.exec(out);
-		const yMatch = /^Y=(\d+)$/mu.exec(out);
-		if (xMatch === null || yMatch === null) return undefined;
-		return { x: Number(xMatch[1]), y: Number(yMatch[1]) };
+		await executeLinuxPrimitiveStep(
+			{
+				exec: (cmd, opts) => this.exec(cmd, opts),
+				heldKeys: this.heldKeys,
+				onSyntheticPointer: (pt) => {
+					this.lastSyntheticPointer = pt;
+				},
+				resolution,
+				session,
+			},
+			step,
+		);
 	}
 }

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
 	AndroidAdbDriver,
 	buildRemoteShellCommand,
+	executeMicroMacro,
 	LinuxDesktopDriver,
 	parsePngDimensions,
 	parseWaydroidStatusOutput,
@@ -424,5 +425,138 @@ describe("SshKeyManager, SshCommandRunner, and remote Wayland/Waydroid drivers",
 		} finally {
 			await rm(dir, { force: true, recursive: true });
 		}
+	});
+
+	test("propagates KDE Wayland DBUS_SESSION_BUS_ADDRESS for spectacle, prunes unavailable input/a11y capabilities, and fails executePrimitive on non-zero exit", async () => {
+		const png1920x1080 = makePngHeaderBytes(1920, 1080);
+		const executed: {
+			readonly cmd: readonly string[];
+			readonly env?: Record<string, string | undefined>;
+		}[] = [];
+
+		const kdeRunner: CommandRunner = {
+			async run(cmd, opts) {
+				executed.push({ cmd, ...(opts?.env === undefined ? {} : { env: opts.env }) });
+				if (cmd[0] === "sh" && (cmd[2] ?? "").includes("XDG_RUNTIME_DIR")) {
+					const discoveryLine = [
+						"wayland",
+						"/run/user/1000",
+						"wayland-0",
+						"",
+						"kde",
+						"spectacle,qdbus6,gdbus,python3",
+						[
+							"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+							"XDG_SESSION_TYPE=wayland",
+							"XDG_CURRENT_DESKTOP=KDE",
+							"KDE_FULL_SESSION=true",
+							"DISPLAY=:1",
+							"XAUTHORITY=/run/user/1000/xauth_test",
+						].join("\t"),
+					].join("|");
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode(`${discoveryLine}\n`),
+					};
+				}
+				if (cmd[0] === "sh" && (cmd[2] ?? "").includes("spectacle -b -n -o")) {
+					// Spectacle on KDE Wayland silently exits 0 without producing a file unless DBus session bus is set!
+					if (opts?.env?.DBUS_SESSION_BUS_ADDRESS === "unix:path=/run/user/1000/bus") {
+						return { exitCode: 0, stderr: "", stdout: png1920x1080 };
+					}
+					return { exitCode: 1, stderr: "", stdout: new Uint8Array() };
+				}
+				return { exitCode: 127, stderr: "command not found", stdout: new Uint8Array() };
+			},
+		};
+
+		const driver = new LinuxDesktopDriver({
+			hostLabel: "Plasma Workstation",
+			includeShellCapability: true,
+			remote: true,
+			runner: kdeRunner,
+			targetId: "linux:plasma-box",
+		});
+
+		const targets = await driver.listTargets();
+		expect(targets).toHaveLength(1);
+		expect(targets[0]?.captureBackend).toBe("wayland-spectacle");
+		expect(targets[0]?.inputBackend).toBe("none");
+		expect(targets[0]?.capabilities).toEqual(["shell", "frame.capture", "system"]);
+
+		const obs = await driver.observe({
+			includeFrame: true,
+			includeUiTree: true,
+			maxUiNodes: 40,
+			somGrid: false,
+			targetId: "linux:plasma-box",
+		});
+		expect(obs.frame?.mimeType).toBe("image/png");
+		expect(obs.captureBackend).toBe("wayland-spectacle");
+		expect(obs.resolution).toEqual({ height: 1080, width: 1920 });
+		// Must not waste SSH round-trips on missing grim, wlr-randr, hyprctl, or swaymsg
+		expect(executed.some((c) => c.cmd[0] === "grim")).toBe(false);
+		expect(executed.some((c) => c.cmd[0] === "wlr-randr")).toBe(false);
+		expect(executed.some((c) => c.cmd[0] === "hyprctl")).toBe(false);
+		expect(executed.some((c) => c.cmd[0] === "swaymsg")).toBe(false);
+
+		const captureCall = executed.find(
+			(c) => c.cmd[0] === "sh" && (c.cmd[2] ?? "").includes("spectacle -b -n -o"),
+		);
+		expect(captureCall?.env).toEqual(
+			expect.objectContaining({
+				DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+				DISPLAY: ":1",
+				KDE_FULL_SESSION: "true",
+				TSK_CAPTURE_TMP: "/run/user/1000",
+				WAYLAND_DISPLAY: "wayland-0",
+				XAUTHORITY: "/run/user/1000/xauth_test",
+				XDG_CURRENT_DESKTOP: "KDE",
+				XDG_RUNTIME_DIR: "/run/user/1000",
+				XDG_SESSION_TYPE: "wayland",
+			}),
+		);
+
+		// Attempting pointer/keyboard synthesis when backends are absent must report failure, not ok:true
+		const actOutcome = await executeMicroMacro({
+			driver,
+			request: {
+				observeAfter: false,
+				settleMs: 0,
+				steps: [{ action: "click", kind: "pointer", x: 500, y: 500 }],
+				targetId: "linux:plasma-box",
+				yieldOnHumanInput: false,
+			},
+		});
+		expect(actOutcome.ok).toBe(false);
+		expect(actOutcome.completedSteps).toBe(0);
+		expect(actOutcome.abortedReason).toContain("linux_input_unavailable(pointer)");
+
+		// Even on X11 where xdotool is expected, a non-zero exitCode must fail the action step
+		const failingX11Driver = new LinuxDesktopDriver({
+			display: ":0",
+			runner: {
+				async run(cmd) {
+					if (cmd[0] === "xdotool") {
+						return { exitCode: 127, stderr: "xdotool: not found", stdout: new Uint8Array() };
+					}
+					return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+				},
+			},
+			sessionType: "x11",
+		});
+		const x11Outcome = await executeMicroMacro({
+			driver: failingX11Driver,
+			request: {
+				observeAfter: false,
+				settleMs: 0,
+				steps: [{ action: "type_text", kind: "keyboard", text: "hello" }],
+				targetId: "linux:x11-0",
+				yieldOnHumanInput: false,
+			},
+		});
+		expect(x11Outcome.ok).toBe(false);
+		expect(x11Outcome.abortedReason).toContain("linux_input_failed(type_text)");
 	});
 });

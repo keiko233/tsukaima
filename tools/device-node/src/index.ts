@@ -50,6 +50,7 @@ export {
 	decodeCapturedImageBytes,
 	parseJpegDimensions,
 	type CapturedLinuxFrame,
+	type LinuxCaptureBackendCache,
 } from "./drivers/linux-capture.ts";
 export {
 	LinuxDesktopDriver,
@@ -57,6 +58,13 @@ export {
 	type DiscoveredLinuxSession,
 	type LinuxDesktopDriverOptions,
 } from "./drivers/linux-desktop.ts";
+export {
+	assertLinuxExecSucceeded,
+	parseDiscoveredLinuxSession,
+	resolveLinuxTargetProfile,
+	SESSION_DISCOVERY_SCRIPT,
+	type LinuxCompositorKind,
+} from "./drivers/linux-session.ts";
 export { MockDeviceDriver, TINY_PNG_BASE64, type MockTargetState } from "./drivers/mock-driver.ts";
 export {
 	buildRemoteShellCommand,

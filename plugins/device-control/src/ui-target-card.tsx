@@ -7,6 +7,14 @@ import { useEffect, useState } from "react";
 import { DEVICE_CONTROL_PLUGIN_ID, DEVICE_FRAME_INGRESS_SUBPATH } from "./manifest.ts";
 
 const THUMBNAIL_REFRESH_MS = 1_800;
+const THUMBNAIL_MAX_ERROR_RETRIES = 3;
+const THUMBNAIL_MAX_BACKOFF_MS = 30_000;
+
+export function computeThumbnailRetryDelayMs(consecutiveErrors: number): number | null {
+	if (consecutiveErrors <= 0) return THUMBNAIL_REFRESH_MS;
+	if (consecutiveErrors > THUMBNAIL_MAX_ERROR_RETRIES) return null;
+	return Math.min(THUMBNAIL_MAX_BACKOFF_MS, THUMBNAIL_REFRESH_MS * 2 ** consecutiveErrors);
+}
 
 export function buildDeviceFrameHttpUrl(options: {
 	readonly fresh?: boolean;
@@ -35,28 +43,36 @@ export function DeviceTargetCard(props: {
 	const [tick, setTick] = useState<number>(() => 1);
 	const [frameLoaded, setFrameLoaded] = useState(false);
 	const [frameError, setFrameError] = useState(false);
+	const [consecutiveErrors, setConsecutiveErrors] = useState(0);
 	const [manualFresh, setManualFresh] = useState(false);
 
 	useEffect(() => {
+		setConsecutiveErrors(0);
+		setFrameError(false);
+		setFrameLoaded(false);
+	}, [target.captureBackend, target.targetId]);
+
+	useEffect(() => {
 		if (!canCaptureFrame || typeof document === "undefined") return;
+		if (!frameLoaded && !frameError) return;
+		const delayMs = computeThumbnailRetryDelayMs(frameError ? consecutiveErrors : 0);
+		if (delayMs === null) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		const scheduleNext = () => {
+		const scheduleNext = (waitMs: number) => {
 			timer = setTimeout(() => {
 				if (document.visibilityState === "visible") {
 					setManualFresh(false);
 					setTick((prev) => prev + 1);
 				} else {
-					scheduleNext();
+					scheduleNext(waitMs);
 				}
-			}, THUMBNAIL_REFRESH_MS);
+			}, waitMs);
 		};
-		if (frameLoaded || frameError) {
-			scheduleNext();
-		}
+		scheduleNext(delayMs);
 		return () => {
 			if (timer !== undefined) clearTimeout(timer);
 		};
-	}, [canCaptureFrame, frameError, frameLoaded, tick]);
+	}, [canCaptureFrame, consecutiveErrors, frameError, frameLoaded, tick]);
 
 	const activeAppText =
 		target.activeApp?.title ?? target.activeApp?.packageName ?? target.activeApp?.appId;
@@ -73,6 +89,7 @@ export function DeviceTargetCard(props: {
 		: null;
 
 	const triggerRefresh = () => {
+		setConsecutiveErrors(0);
 		setFrameError(false);
 		setManualFresh(true);
 		setTick((prev) => prev + 1);
@@ -96,8 +113,10 @@ export function DeviceTargetCard(props: {
 							onError={() => {
 								setFrameLoaded(false);
 								setFrameError(true);
+								setConsecutiveErrors((prev) => prev + 1);
 							}}
 							onLoad={() => {
+								setConsecutiveErrors(0);
 								setFrameError(false);
 								setFrameLoaded(true);
 							}}
