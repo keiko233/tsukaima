@@ -148,7 +148,7 @@
         "@tanstack/ai": "1.13.1",
         "@tanstack/ai-anthropic": "1.4.0",
         "@tanstack/ai-compaction": "1.1.1",
-        "@tanstack/ai-gemini": "1.5.0",
+        "@tanstack/ai-gemini": "1.6.0",
         "@tanstack/ai-harness": "0.8.0",
         "@tanstack/ai-openai": "1.3.0",
         "@tanstack/ai-persistence": "1.2.0",
@@ -941,7 +941,7 @@
 
     "@tanstack/ai-event-client": ["@tanstack/ai-event-client@1.2.0", "", { "dependencies": { "@tanstack/devtools-event-client": "^0.4.1" } }, "sha512-TvGe2ph27AiDjqCbERQu7ots/Q1E747JO5oPigw/t3wG0H9BRGmobPQGVI7ti4hjx3dcHTzOKgBweeyzTxQqRg=="],
 
-    "@tanstack/ai-gemini": ["@tanstack/ai-gemini@1.5.0", "", { "dependencies": { "@google/genai": "^2.10.0", "@tanstack/ai-utils": "^1.1.0", "partial-json": "^0.1.7" }, "peerDependencies": { "@tanstack/ai": "^1.13.0" } }, "sha512-PpmU+6QLvvAjA0OUFteZg+22vYVSzoJP1EqRBChkRlliIRbK/AFcLZLTti/I+Pn7BM9pXRkiqOZ5xGssSDuWFg=="],
+    "@tanstack/ai-gemini": ["@tanstack/ai-gemini@1.6.0", "", { "dependencies": { "@google/genai": "^2.10.0", "@tanstack/ai-utils": "^1.1.0", "partial-json": "^0.1.7" }, "peerDependencies": { "@tanstack/ai": "^1.14.0" } }, "sha512-2zRu6bxTpK+BLIrCLebXecG0MGXqhJwq6HAp73EV4I3fbEn4Ut87hpj/zIMO00japjkm+UxCIRzxa+4dmFHH7Q=="],
 
     "@tanstack/ai-harness": ["@tanstack/ai-harness@0.8.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "@tanstack/store": "^0.11.1" }, "peerDependencies": { "@opentelemetry/api": ">=1.9.0", "@tanstack/ai": "^1.12.0", "@tanstack/ai-persistence": "^1.2.0", "@vscode/ripgrep": "^1.15.0", "turndown": "^7.2.0" }, "optionalPeers": ["@opentelemetry/api", "@vscode/ripgrep", "turndown"] }, "sha512-1jhuKQ1XqIzeakh2x9eyxpbw/WvHgwZ2tZ4UUzcZG1m4FhtrUanJC1vRprk9vsRT+PuqyOnP/H8L/K+4GqNJag=="],
 
