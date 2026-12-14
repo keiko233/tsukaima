@@ -15,14 +15,24 @@ export function PluginRoute() {
 	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
 	const plugin = pluginsQuery.data?.find((candidate) => candidate.id === pluginId);
 
-	const handlePanelChange = useCallback(
-		(panelId: string) => {
+	const handleNavigate = useCallback(
+		(panelId: string, view?: string) => {
 			void navigate({
 				replace: true,
-				search: (prev) => ({ ...prev, panel: panelId }),
+				search: {
+					panel: panelId,
+					...(view === undefined ? {} : { view }),
+				},
 			});
 		},
 		[navigate],
+	);
+
+	const handlePanelChange = useCallback(
+		(panelId: string) => {
+			handleNavigate(panelId, undefined);
+		},
+		[handleNavigate],
 	);
 
 	const handleSubViewChange = useCallback(
@@ -73,6 +83,7 @@ export function PluginRoute() {
 	return (
 		<PluginDetail
 			activePanelId={search.panel}
+			onNavigate={handleNavigate}
 			onPanelChange={handlePanelChange}
 			onSubViewChange={handleSubViewChange}
 			plugin={plugin}
