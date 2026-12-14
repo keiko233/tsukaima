@@ -1,20 +1,23 @@
+import type { DeviceActiveApp, DeviceResolution, DeviceUiNode } from "@tsukaima/contracts";
 import {
-	pixelBoundsToNormalized,
-	type DeviceActiveApp,
-	type DeviceResolution,
-	type DeviceUiNode,
-} from "@tsukaima/contracts";
+	ATSPI_TREE_PROBE_SCRIPT,
+	normalizeLinuxAtSpiEntries,
+	type RawLinuxAtSpiEntry,
+} from "./linux-a11y-bridge.ts";
 import { decodeUtf8, type ExecCommandOptions, type ExecCommandResult } from "./types.ts";
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
 export interface DiscoveredLinuxSession {
+	readonly compositor?: "gamescope" | "hyprland" | "sway" | "wlroots" | "gnome" | "kde" | "x11";
 	readonly display?: string;
+	readonly eisSocket?: string;
 	readonly env: Readonly<Record<string, string>>;
 	readonly kind: "wayland" | "x11" | "headless";
 }
 
 export interface CapturedLinuxFrame {
+	readonly backend?: string;
 	readonly bytes: Uint8Array;
 	readonly dimensions?: DeviceResolution;
 	readonly mimeType: "image/png" | "image/jpeg";
@@ -77,11 +80,19 @@ export function parseJpegDimensions(bytes: Uint8Array): DeviceResolution | undef
 	return undefined;
 }
 
-export function decodeCapturedImageBytes(bytes: Uint8Array): CapturedLinuxFrame | undefined {
+export function decodeCapturedImageBytes(
+	bytes: Uint8Array,
+	backend?: string,
+): CapturedLinuxFrame | undefined {
 	if (bytes.byteLength < 16) return undefined;
 	const pngDims = parsePngDimensions(bytes);
 	if (pngDims !== undefined) {
-		return { bytes, dimensions: pngDims, mimeType: "image/png" };
+		return {
+			...(backend === undefined ? {} : { backend }),
+			bytes,
+			dimensions: pngDims,
+			mimeType: "image/png",
+		};
 	}
 	let isPngMagic = true;
 	for (let i = 0; i < PNG_MAGIC.length; i += 1) {
@@ -91,11 +102,16 @@ export function decodeCapturedImageBytes(bytes: Uint8Array): CapturedLinuxFrame 
 		}
 	}
 	if (isPngMagic) {
-		return { bytes, mimeType: "image/png" };
+		return {
+			...(backend === undefined ? {} : { backend }),
+			bytes,
+			mimeType: "image/png",
+		};
 	}
 	if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
 		const jpegDims = parseJpegDimensions(bytes);
 		return {
+			...(backend === undefined ? {} : { backend }),
 			bytes,
 			...(jpegDims === undefined ? {} : { dimensions: jpegDims }),
 			mimeType: "image/jpeg",
@@ -107,10 +123,18 @@ export function decodeCapturedImageBytes(bytes: Uint8Array): CapturedLinuxFrame 
 export const SESSION_DISCOVERY_SCRIPT = [
 	'UID_NUM="$(id -u 2>/dev/null || printf 1000)"',
 	'XDG_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}"',
-	'for cand in "$XDG_DIR"/wayland-*; do',
-	'  case "$cand" in *.lock|*"*") continue ;; esac',
+	'EIS_SOCK=""',
+	'for e in "$XDG_DIR"/gamescope-*-ei "$XDG_DIR"/eis-*; do',
+	'  case "$e" in *.lock|*"*") continue ;; esac',
+	'  if [ -S "$e" ]; then EIS_SOCK="$e"; break; fi',
+	"done",
+	'for cand in "$XDG_DIR"/wayland-* "$XDG_DIR"/gamescope-*; do',
+	'  case "$cand" in *.lock|*-ei|*"*") continue ;; esac',
 	'  if [ -S "$cand" ]; then',
-	'    printf "wayland|%s|%s\\n" "$XDG_DIR" "$(basename "$cand")"',
+	'    BASE="$(basename "$cand")"',
+	'    COMP="wlroots"',
+	'    case "$BASE" in gamescope-*) COMP="gamescope" ;; esac',
+	'    printf "wayland|%s|%s|%s|%s\\n" "$XDG_DIR" "$BASE" "$EIS_SOCK" "$COMP"',
 	"    exit 0",
 	"  fi",
 	"done",
@@ -118,11 +142,11 @@ export const SESSION_DISCOVERY_SCRIPT = [
 	'  case "$xsock" in *"*") continue ;; esac',
 	'  if [ -S "$xsock" ]; then',
 	'    NUM="${xsock#/tmp/.X11-unix/X}"',
-	'    printf "x11|%s|:%s\\n" "$XDG_DIR" "$NUM"',
+	'    printf "x11|%s|:%s|%s|x11\\n" "$XDG_DIR" "$NUM" "$EIS_SOCK"',
 	"    exit 0",
 	"  fi",
 	"done",
-	'printf "headless|%s|\\n" "$XDG_DIR"',
+	'printf "headless|%s|||\\n" "$XDG_DIR"',
 ].join("\n");
 
 const WAYLAND_CAPTURE_FALLBACK_SCRIPT = [
@@ -131,6 +155,9 @@ const WAYLAND_CAPTURE_FALLBACK_SCRIPT = [
 	'cleanup() { rm -rf "$WORK_DIR" >/dev/null 2>&1 || true; }',
 	"trap cleanup EXIT",
 	'OUT_FILE="$WORK_DIR/shot.png"',
+	"if command -v wayshot >/dev/null 2>&1; then",
+	"  wayshot --stdout 2>/dev/null && exit 0",
+	"fi",
 	"if command -v weston-screenshooter >/dev/null 2>&1; then",
 	'  (cd "$WORK_DIR" && weston-screenshooter >/dev/null 2>&1) || true',
 	'  for cand in "$WORK_DIR"/wayland-screenshot-*.png; do',
@@ -163,39 +190,6 @@ const X11_CAPTURE_FALLBACK_SCRIPT = [
 	"fi",
 	"exit 1",
 ].join("\n");
-
-export const ATSPI_PROBE_SCRIPT = `
-import json, sys
-try:
-    import gi
-    gi.require_version('Atspi', '2.0')
-    from gi.repository import Atspi
-    desktop = Atspi.get_desktop(0)
-    out = []
-    def walk(node, depth=0):
-        if not node or len(out) >= int(sys.argv[1]) or depth > 9:
-            return
-        try:
-            state = node.get_state_set()
-            if state.contains(Atspi.StateType.SHOWING):
-                comp = node.get_component_iface()
-                if comp:
-                    ext = comp.get_extents(Atspi.CoordType.SCREEN)
-                    role = node.get_role_name() or "widget"
-                    name = (node.get_name() or "").strip()
-                    interactive = role in ("push button", "toggle button", "check box", "radio button", "text", "entry", "combo box", "menu item", "page tab", "link")
-                    if ext.width > 0 and ext.height > 0 and (interactive or name):
-                        out.append({"role": role.replace(" ", "_"), "label": name, "interactive": interactive, "x": ext.x, "y": ext.y, "w": ext.width, "h": ext.height})
-            for i in range(min(node.get_child_count(), 40)):
-                walk(node.get_child_at_index(i), depth + 1)
-        except Exception:
-            pass
-    for i in range(desktop.get_child_count()):
-        walk(desktop.get_child_at_index(i), 0)
-    print(json.dumps(out))
-except Exception:
-    print("[]")
-`.trim();
 
 export async function detectLinuxResolution(
 	exec: ScopedLinuxExec,
@@ -249,6 +243,20 @@ export async function detectLinuxActiveWindow(
 				}
 			} catch {}
 		}
+		const sway = await exec(["swaymsg", "-t", "get_tree"], { timeoutMs: 1_500 });
+		if (sway.exitCode === 0) {
+			const text = decodeUtf8(sway.stdout);
+			const focusedMatch =
+				/"focused"\s*:\s*true[\s\S]{0,600}?"name"\s*:\s*"([^"]+)"(?:[\s\S]{0,400}?"app_id"\s*:\s*"([^"]*)")?/u.exec(
+					text,
+				);
+			if (focusedMatch?.[1] !== undefined) {
+				return {
+					...(focusedMatch[2] ? { appId: focusedMatch[2] } : {}),
+					title: focusedMatch[1],
+				};
+			}
+		}
 		return undefined;
 	}
 	const winRes = await exec(["xdotool", "getactivewindow"], { timeoutMs: 1_500 });
@@ -269,11 +277,21 @@ export async function captureLinuxScreenshot(
 	exec: ScopedLinuxExec,
 	session: DiscoveredLinuxSession,
 	hintResolution: DeviceResolution,
+	fastCapture = false,
 ): Promise<CapturedLinuxFrame | undefined> {
 	if (session.kind === "wayland") {
+		// On high-frequency fastCapture (live console / VLA loop), prefer lossless-free fast JPEG
+		// via `grim -t jpeg -q 82 -` when supported, falling back immediately to `grim -t png -`.
+		if (fastCapture) {
+			const grimJpeg = await exec(["grim", "-t", "jpeg", "-q", "82", "-"], { timeoutMs: 4_000 });
+			if (grimJpeg.exitCode === 0 && grimJpeg.stdout.byteLength > 0) {
+				const decoded = decodeCapturedImageBytes(grimJpeg.stdout, "wayland-grim-jpeg");
+				if (decoded !== undefined) return decoded;
+			}
+		}
 		const grim = await exec(["grim", "-t", "png", "-"], { timeoutMs: 6_000 });
 		if (grim.exitCode === 0 && grim.stdout.byteLength > 0) {
-			const decoded = decodeCapturedImageBytes(grim.stdout);
+			const decoded = decodeCapturedImageBytes(grim.stdout, "wayland-grim-png");
 			if (decoded !== undefined) return decoded;
 		}
 		const fallback = await exec(["sh", "-c", WAYLAND_CAPTURE_FALLBACK_SCRIPT], {
@@ -281,18 +299,28 @@ export async function captureLinuxScreenshot(
 			timeoutMs: 8_000,
 		});
 		if (fallback.exitCode === 0 && fallback.stdout.byteLength > 0) {
-			return decodeCapturedImageBytes(fallback.stdout);
+			return decodeCapturedImageBytes(fallback.stdout, "wayland-portal-fallback");
 		}
 		return undefined;
 	}
 
-	for (const cmd of [
-		["maim", "--format=png", "--hidecursor"],
-		["import", "-window", "root", "png:-"],
+	if (fastCapture) {
+		const maimJpeg = await exec(["maim", "--format=jpg", "--quality=8", "--hidecursor"], {
+			timeoutMs: 4_000,
+		});
+		if (maimJpeg.exitCode === 0 && maimJpeg.stdout.byteLength > 0) {
+			const decoded = decodeCapturedImageBytes(maimJpeg.stdout, "x11-maim-jpeg");
+			if (decoded !== undefined) return decoded;
+		}
+	}
+
+	for (const [backend, cmd] of [
+		["x11-maim-png", ["maim", "--format=png", "--hidecursor"]],
+		["x11-import-png", ["import", "-window", "root", "png:-"]],
 	] as const) {
 		const res = await exec(cmd, { timeoutMs: 6_000 });
 		if (res.exitCode === 0 && res.stdout.byteLength > 0) {
-			const decoded = decodeCapturedImageBytes(res.stdout);
+			const decoded = decodeCapturedImageBytes(res.stdout, backend);
 			if (decoded !== undefined) return decoded;
 		}
 	}
@@ -304,7 +332,7 @@ export async function captureLinuxScreenshot(
 		timeoutMs: 8_000,
 	});
 	if (x11Fallback.exitCode === 0 && x11Fallback.stdout.byteLength > 0) {
-		return decodeCapturedImageBytes(x11Fallback.stdout);
+		return decodeCapturedImageBytes(x11Fallback.stdout, "x11-ffmpeg-fallback");
 	}
 	return undefined;
 }
@@ -314,7 +342,7 @@ export function formatMissingFrameReason(session: DiscoveredLinuxSession): strin
 		return "No active Wayland or X11 display socket detected on this Linux host (headless SSH session). Start a desktop session or launch headless Waydroid/Cage/Weston first.";
 	}
 	if (session.kind === "wayland") {
-		return `Screenshot capture failed on WAYLAND (${session.display ?? "wayland-0"}): install grim (for wlroots/Cage/Sway/Hyprland), spectacle, gnome-screenshot, or run headless weston with --debug for weston-screenshooter.`;
+		return `Screenshot capture failed on WAYLAND (${session.display ?? "wayland-0"}): install grim / wayshot (for wlroots/Cage/Sway/Hyprland/gamescope), spectacle, gnome-screenshot, or run headless weston with --debug for weston-screenshooter.`;
 	}
 	return `Screenshot capture failed on X11 (${session.display ?? ":0"}): install maim, scrot, imagemagick (import), or ffmpeg.`;
 }
@@ -324,32 +352,14 @@ export async function probeLinuxAtSpiNodes(
 	resolution: DeviceResolution,
 	maxNodes: number,
 ): Promise<DeviceUiNode[] | undefined> {
-	const res = await exec(["python3", "-c", ATSPI_PROBE_SCRIPT, String(maxNodes)], {
+	const res = await exec(["python3", "-c", ATSPI_TREE_PROBE_SCRIPT, String(maxNodes)], {
 		timeoutMs: 3_500,
 	});
 	if (res.exitCode !== 0) return undefined;
 	try {
-		const raw = JSON.parse(decodeUtf8(res.stdout)) as readonly {
-			readonly h: number;
-			readonly interactive: boolean;
-			readonly label: string;
-			readonly role: string;
-			readonly w: number;
-			readonly x: number;
-			readonly y: number;
-		}[];
+		const raw = JSON.parse(decodeUtf8(res.stdout)) as readonly RawLinuxAtSpiEntry[];
 		if (!Array.isArray(raw)) return undefined;
-		return raw.slice(0, maxNodes).map((item, index) => ({
-			bounds: pixelBoundsToNormalized(
-				{ x1: item.x, x2: item.x + item.w, y1: item.y, y2: item.y + item.h },
-				resolution,
-			),
-			enabled: true,
-			interactive: item.interactive,
-			...(item.label.length > 0 ? { label: item.label.slice(0, 512) } : {}),
-			ref: `#${index + 1}`,
-			role: item.role.slice(0, 128),
-		}));
+		return normalizeLinuxAtSpiEntries(raw, resolution, maxNodes);
 	} catch {
 		return undefined;
 	}

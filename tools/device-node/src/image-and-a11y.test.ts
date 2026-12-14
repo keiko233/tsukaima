@@ -8,9 +8,15 @@ import {
 	encodePngSurface,
 	executeMicroMacro,
 	extractRoiLumaGrid,
+	LinuxDesktopDriver,
 	MockDeviceDriver,
+	type CommandRunner,
 	type RgbaImageSurface,
 } from "./index.ts";
+
+function utf8(text: string): Uint8Array {
+	return new TextEncoder().encode(text);
+}
 
 function buildQuadrantSurface(
 	width: number,
@@ -209,5 +215,110 @@ describe("image-surface pixel codecs, ROI luma/delta watchers, and semantic a11y
 			text: "Amiya",
 		});
 		expect(driver.executedSteps[2]?.step.kind).toBe("touch");
+	});
+
+	test("dispatches Linux background AT-SPI2 semantic actions without stealing X11/Wayland mouse cursor and discovers gamescope EIS sockets", async () => {
+		const calls: string[][] = [];
+		const runner: CommandRunner = {
+			async run(cmd) {
+				calls.push([...cmd]);
+				const joined = cmd.join(" ");
+				if (cmd[0] === "sh" && cmd[1] === "-c" && joined.includes("gamescope-*-ei")) {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: utf8(
+							"wayland|/run/user/1000|gamescope-0|/run/user/1000/gamescope-0-ei|gamescope\n",
+						),
+					};
+				}
+				if (cmd[0] === "wlr-randr") {
+					return { exitCode: 0, stderr: "", stdout: utf8("  1920x1080 px, 60.000 Hz (current)\n") };
+				}
+				if (cmd[0] === "python3" && cmd[2]?.includes("collect_actions")) {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: utf8(
+							JSON.stringify([
+								{
+									actions: ["click", "activate"],
+									depth: 2,
+									editable: false,
+									enabled: true,
+									focused: false,
+									h: 108,
+									interactive: true,
+									label: "Confirm Export",
+									resourceId: "btn_export",
+									role: "push_button",
+									w: 192,
+									x: 960,
+									y: 540,
+								},
+							]),
+						),
+					};
+				}
+				if (cmd[0] === "python3" && cmd[2]?.includes("score_node")) {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: utf8('{"ok": true, "via": "atspi.action:click"}\n'),
+					};
+				}
+				if (cmd[0] === "ei-client") {
+					return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+				}
+				return { exitCode: 1, stderr: "", stdout: new Uint8Array() };
+			},
+		};
+
+		const driver = new LinuxDesktopDriver({
+			remote: true,
+			runner,
+			targetId: "linux:gamescope-host",
+		});
+		const targets = await driver.listTargets();
+		expect(targets[0]?.inputBackend).toBe("libei+atspi2");
+		expect(targets[0]?.capabilities).toContain("a11y");
+
+		const macroOutcome = await executeMicroMacro({
+			driver,
+			request: {
+				observeAfter: false,
+				settleMs: 0,
+				steps: [
+					{
+						action: "click",
+						kind: "a11y",
+						selector: { labelContains: "Confirm Export", role: "push_button" },
+					},
+				],
+				targetId: "linux:gamescope-host",
+				yieldOnHumanInput: false,
+			},
+		});
+		expect(macroOutcome.ok).toBe(true);
+		// Verified: background AT-SPI2 action succeeded WITHOUT calling ei-client / ydotool / xdotool pointer movement!
+		expect(
+			calls.some((c) => c[0] === "ei-client" || c[0] === "ydotool" || c[0] === "xdotool"),
+		).toBe(false);
+
+		// Explicit pointer click uses discovered gamescope libei socket
+		await driver.executePrimitive("linux:gamescope-host", {
+			action: "click",
+			kind: "pointer",
+			x: 500,
+			y: 500,
+		});
+		expect(calls).toContainEqual([
+			"ei-client",
+			"--socket",
+			"/run/user/1000/gamescope-0-ei",
+			"pointer-abs",
+			"960",
+			"540",
+		]);
 	});
 });

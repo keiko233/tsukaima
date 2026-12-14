@@ -40,6 +40,13 @@ export {
 	type RgbaImageSurface,
 } from "./drivers/image-surface.ts";
 export {
+	ATSPI_EXEC_ACTION_SCRIPT,
+	ATSPI_TREE_PROBE_SCRIPT,
+	normalizeLinuxAtSpiEntries,
+	tryExecuteLinuxAtSpiAction,
+	type RawLinuxAtSpiEntry,
+} from "./drivers/linux-a11y-bridge.ts";
+export {
 	decodeCapturedImageBytes,
 	parseJpegDimensions,
 	type CapturedLinuxFrame,
