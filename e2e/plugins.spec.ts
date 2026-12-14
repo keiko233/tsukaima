@@ -51,17 +51,18 @@ test.describe("built-in plugin panels", () => {
 		const errors = captureBrowserErrors(page);
 
 		for (const plugin of PLUGINS) {
-			await page.goto(new URL(`/settings/plugins/${plugin.id}`, stack.webUrl).toString());
+			await page.goto(new URL(`/plugins/${plugin.id}`, stack.webUrl).toString());
 			await expect(page.getByRole("heading", { name: plugin.name, level: 1 })).toBeVisible();
 			await expect(page.getByRole("heading", { name: plugin.panel, level: 2 })).toBeVisible();
 			await expect(page.getByText(plugin.control, { exact: true }).first()).toBeVisible();
 		}
 
-		// The old /plugins route redirects into the settings surface.
-		await page.goto(new URL("/plugins", stack.webUrl).toString());
-		await expect(page).toHaveURL(/\/settings\/plugins$/u);
+		// Legacy settings plugin routes redirect into the promoted Plugins surface.
+		await page.goto(new URL("/settings/plugins", stack.webUrl).toString());
+		await expect(page).toHaveURL(/\/plugins$/u);
+		const pluginsNav = page.getByRole("navigation", { name: "Plugins" });
 		for (const plugin of PLUGINS) {
-			await expect(page.locator(`a[href$="/settings/plugins/${plugin.id}"]`)).toBeVisible();
+			await expect(pluginsNav.locator(`a[href$="/plugins/${plugin.id}"]`)).toBeVisible();
 		}
 		expect(errors).toEqual([]);
 	});
@@ -74,6 +75,7 @@ test.describe("onebot settings panel", () => {
 		const errors = captureBrowserErrors(page);
 
 		await page.goto(new URL("/settings/plugins/onebot-napcat", stack.webUrl).toString());
+		await expect(page).toHaveURL(/\/plugins\/onebot-napcat$/u);
 		await page.getByRole("tab", { name: "Settings" }).click();
 		// The plugin's own settings panel renders the form, so the generic section stays hidden
 		// instead of listing every field twice.
