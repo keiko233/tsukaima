@@ -1,6 +1,7 @@
 export {
 	createChatCompactionMiddleware,
 	createChatCompactionSummarizer,
+	estimateChatMessageTokens,
 	formatCompactionMessagesTranscript,
 	resolveCompactionBackground,
 	resolveCompactionMaxTokens,

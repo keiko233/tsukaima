@@ -79,8 +79,13 @@ export async function ingestObservationResult(
 	context: PluginContext,
 	observation: DeviceObservationResult,
 	includeInlineImage: boolean,
+	conversationId?: string,
 ): Promise<{ readonly mediaRecord?: PluginMediaRecord; readonly toolResult: ToolResult }> {
 	let mediaRecord: PluginMediaRecord | undefined;
+	const scopedConversationId =
+		conversationId !== undefined && conversationId.trim().length > 0
+			? conversationId.trim()
+			: undefined;
 	if (observation.frame !== undefined && context.media !== undefined) {
 		try {
 			const bytes = new Uint8Array(Buffer.from(observation.frame.base64Data, "base64"));
@@ -90,6 +95,12 @@ export async function ingestObservationResult(
 				kind: "image",
 				metadata: {
 					capturedAtMs: observation.capturedAtMs,
+					...(scopedConversationId === undefined
+						? {}
+						: {
+								conversationId: scopedConversationId,
+								conversationIds: [scopedConversationId],
+							}),
 					somAnnotated: observation.frame.somAnnotated === true,
 					targetId: observation.targetId,
 				},
@@ -126,6 +137,9 @@ export async function ingestObservationResult(
 			: [
 					`Frame stored: [image mediaId=${mediaRecord.id}] (${mediaRecord.mimeType}, ${mediaRecord.sizeBytes} bytes${observation.frame?.somAnnotated === true ? ", SoM [0..1000] grid" : ""})`,
 				]),
+		...(observation.frame === undefined && observation.frameUnavailableReason !== undefined
+			? [`Frame unavailable: ${observation.frameUnavailableReason}`]
+			: []),
 		"Coordinates: normalized [0, 1000] x [0, 1000] (or pass targetRef such as #1 to device_act).",
 		...(compactTree === undefined ? [] : ["UI hierarchy:", compactTree]),
 	];

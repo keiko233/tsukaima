@@ -159,6 +159,7 @@ export const deviceObservationResultSchema = z.object({
 	capturedAtMs: z.number().int().nonnegative(),
 	compactTree: z.string().max(32_000).optional(),
 	frame: deviceCapturedFrameSchema.optional(),
+	frameUnavailableReason: z.string().max(512).optional(),
 	resolution: deviceResolutionSchema,
 	targetId: z.string().trim().min(1).max(128),
 	uiNodes: z.array(deviceUiNodeSchema).max(250).optional(),

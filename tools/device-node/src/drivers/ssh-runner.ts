@@ -471,6 +471,9 @@ export class SshCommandRunner implements CommandRunner {
 			};
 		}
 
+		// Prefer wlroots headless compositors (`cage` / `sway`) first so `grim`
+		// (`zwlr_screencopy_manager_v1`) and `wtype` work natively; pass `--debug`
+		// when falling back to `weston` so `weston-screenshooter` is enabled.
 		const script =
 			action === "start_headless"
 				? [
@@ -483,20 +486,29 @@ export class SshCommandRunner implements CommandRunner {
 						'  if [ -S "$cand" ]; then SOCK="$(basename "$cand")"; break; fi',
 						"done",
 						'if [ -z "$SOCK" ]; then',
-						"  if command -v weston >/dev/null 2>&1; then",
-						"    nohup weston --backend=headless-backend.so --socket=wayland-tsukaima --width=1280 --height=720 >/dev/null 2>&1 </dev/null &",
+						"  if command -v cage >/dev/null 2>&1; then",
+						"    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 nohup cage -s -- waydroid show-full-ui >/dev/null 2>&1 </dev/null &",
+						"    sleep 1",
+						'    printf "started_cage_headless\\n"',
+						"    exit 0",
+						"  elif command -v sway >/dev/null 2>&1; then",
+						"    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 nohup sway >/dev/null 2>&1 </dev/null &",
+						"    for _i in 1 2 3 4 5 6 7 8 9 10; do",
+						'      for cand in "$XDG_DIR"/wayland-*; do',
+						'        case "$cand" in *.lock|*"*") continue ;; esac',
+						'        if [ -S "$cand" ]; then SOCK="$(basename "$cand")"; break 2; fi',
+						"      done",
+						"      sleep 0.2",
+						"    done",
+						"  elif command -v weston >/dev/null 2>&1; then",
+						"    nohup weston --backend=headless-backend.so --debug --socket=wayland-tsukaima --width=1280 --height=720 >/dev/null 2>&1 </dev/null &",
 						"    for _i in 1 2 3 4 5 6 7 8 9 10; do",
 						'      [ -S "$XDG_DIR/wayland-tsukaima" ] && break',
 						"      sleep 0.2",
 						"    done",
 						'    SOCK="wayland-tsukaima"',
-						"  elif command -v cage >/dev/null 2>&1; then",
-						"    WLR_BACKENDS=headless nohup cage -s -- waydroid show-full-ui >/dev/null 2>&1 </dev/null &",
-						"    sleep 1",
-						'    printf "started_cage_headless\\n"',
-						"    exit 0",
 						"  else",
-						'    printf "missing_headless_compositor: install weston or cage\\n" >&2',
+						'    printf "missing_headless_compositor: install cage, sway, or weston\\n" >&2',
 						"    exit 2",
 						"  fi",
 						"fi",

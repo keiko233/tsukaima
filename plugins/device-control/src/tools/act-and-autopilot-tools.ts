@@ -128,7 +128,12 @@ export function registerDeviceActAndAutopilotTools(
 					},
 				);
 				if (outcome.observation !== undefined) {
-					const ingested = await ingestObservationResult(context, outcome.observation, true);
+					const ingested = await ingestObservationResult(
+						context,
+						outcome.observation,
+						true,
+						invocation.conversationId,
+					);
 					const header = JSON.stringify({
 						abortedReason: outcome.abortedReason,
 						completedSteps: outcome.completedSteps,

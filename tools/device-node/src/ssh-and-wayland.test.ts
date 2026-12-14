@@ -311,4 +311,118 @@ describe("SshKeyManager, SshCommandRunner, and remote Wayland/Waydroid drivers",
 			"360",
 		]);
 	});
+
+	test("falls back when grim fails on headless Wayland, reports frameUnavailableReason when headless, and prefers cage on start_headless", async () => {
+		const png1280x720 = makePngHeaderBytes(1280, 720);
+		let headless = true;
+		let fallbackAvailable = false;
+
+		const runner: CommandRunner = {
+			async run(cmd) {
+				if (cmd[0] === "sh" && (cmd[2] ?? "").includes("XDG_RUNTIME_DIR")) {
+					const out = headless
+						? "headless|/run/user/1000|\n"
+						: "wayland|/run/user/1000|wayland-tsukaima\n";
+					return { exitCode: 0, stderr: "", stdout: new TextEncoder().encode(out) };
+				}
+				if (cmd[0] === "grim") {
+					return {
+						exitCode: 1,
+						stderr: "compositor doesn't support zwlr_screencopy_manager_v1",
+						stdout: new Uint8Array(),
+					};
+				}
+				if (cmd[0] === "sh" && (cmd[2] ?? "").includes("weston-screenshooter")) {
+					if (fallbackAvailable) {
+						return { exitCode: 0, stderr: "", stdout: png1280x720 };
+					}
+					return { exitCode: 1, stderr: "", stdout: new Uint8Array() };
+				}
+				return { exitCode: 127, stderr: "", stdout: new Uint8Array() };
+			},
+		};
+
+		const driver = new LinuxDesktopDriver({
+			allowHeadlessTarget: true,
+			enableAtSpi: false,
+			remote: true,
+			runner,
+			targetId: "linux:headless-box",
+		});
+
+		const headlessObs = await driver.observe({
+			includeFrame: true,
+			includeUiTree: false,
+			maxUiNodes: 10,
+			somGrid: true,
+			targetId: "linux:headless-box",
+		});
+		expect(headlessObs.frame).toBeUndefined();
+		expect(headlessObs.frameUnavailableReason).toContain("headless SSH session");
+
+		// Once Cage/Weston starts remotely, observe() re-probes without requiring listTargets() first.
+		headless = false;
+		const missingToolObs = await driver.observe({
+			includeFrame: true,
+			includeUiTree: false,
+			maxUiNodes: 10,
+			somGrid: true,
+			targetId: "linux:headless-box",
+		});
+		expect(missingToolObs.frame).toBeUndefined();
+		expect(missingToolObs.frameUnavailableReason).toContain("WAYLAND");
+
+		fallbackAvailable = true;
+		const fallbackObs = await driver.observe({
+			includeFrame: true,
+			includeUiTree: false,
+			maxUiNodes: 10,
+			somGrid: true,
+			targetId: "linux:headless-box",
+		});
+		expect(fallbackObs.frame?.mimeType).toBe("image/png");
+		expect(fallbackObs.resolution).toEqual({ height: 720, width: 1280 });
+		expect(fallbackObs.frameUnavailableReason).toBeUndefined();
+
+		const dir = await mkdtemp(join(tmpdir(), "tsk-ssh-headless-"));
+		let capturedHeadlessScript = "";
+		try {
+			const sshMock: CommandRunner = {
+				async run(cmd) {
+					const last = cmd[cmd.length - 1] ?? "";
+					if (last.includes("started_cage_headless")) {
+						capturedHeadlessScript = last;
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: new TextEncoder().encode("started_cage_headless\n"),
+						};
+					}
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode(
+							"__WD_BIN__=1\n__WD_STATUS_START__\nSession:\tRUNNING\n__WD_STATUS_END__\n",
+						),
+					};
+				},
+			};
+			const km = new SshKeyManager({ runner: sshMock, sshHomeDir: dir });
+			const sshRunner = new SshCommandRunner({
+				controlDir: dir,
+				endpoint: "198.51.100.51:22",
+				keyManager: km,
+				runner: sshMock,
+				username: "keiko",
+			});
+			const res = await sshRunner.manageWaydroid("start_headless");
+			expect(res.ok).toBe(true);
+			expect(capturedHeadlessScript.indexOf("command -v cage")).toBeLessThan(
+				capturedHeadlessScript.indexOf("command -v weston"),
+			);
+			expect(capturedHeadlessScript).toContain("--debug");
+		} finally {
+			await rm(dir, { force: true, recursive: true });
+		}
+	});
 });

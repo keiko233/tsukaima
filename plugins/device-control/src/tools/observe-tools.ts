@@ -83,6 +83,7 @@ export function registerDeviceObserveTools(
 					context,
 					observation,
 					includeInlineImage,
+					invocation.conversationId,
 				);
 				return toolResult;
 			} catch (error) {

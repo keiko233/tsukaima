@@ -259,7 +259,17 @@ async function validateLocalFilePath(
  * Secret-free projection of a canonical media row. `sourceUrl` and any blob path are omitted
  * so plugin code only receives stable identifiers and content metadata.
  */
+function parseStoredMetadata(raw: string | null): unknown {
+	if (raw === null || raw.trim().length === 0) return undefined;
+	try {
+		return JSON.parse(raw) as unknown;
+	} catch {
+		return undefined;
+	}
+}
+
 function toRecord(media: StoredMedia): PluginMediaRecord {
+	const metadata = parseStoredMetadata(media.metadataJson);
 	return {
 		createdAt: media.createdAt,
 		durationMs: media.durationMs,
@@ -267,6 +277,7 @@ function toRecord(media: StoredMedia): PluginMediaRecord {
 		height: media.height,
 		id: media.id,
 		kind: media.kind,
+		...(metadata === undefined ? {} : { metadata }),
 		mimeType: media.mimeType,
 		sha256: media.sha256,
 		sizeBytes: media.sizeBytes,

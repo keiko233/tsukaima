@@ -1,15 +1,23 @@
 import {
 	normalizedToPixel,
-	pixelBoundsToNormalized,
 	type DeviceActionStep,
-	type DeviceActiveApp,
 	type DeviceCapability,
 	type DeviceObservationResult,
 	type DeviceObserveOptions,
 	type DeviceResolution,
 	type DeviceTargetDescriptor,
-	type DeviceUiNode,
 } from "@tsukaima/contracts";
+import {
+	captureLinuxScreenshot,
+	detectLinuxActiveWindow,
+	detectLinuxResolution,
+	formatMissingFrameReason,
+	parseJpegDimensions,
+	parsePngDimensions,
+	probeLinuxAtSpiNodes,
+	SESSION_DISCOVERY_SCRIPT,
+	type DiscoveredLinuxSession,
+} from "./linux-capture.ts";
 import {
 	createBunCommandRunner,
 	decodeUtf8,
@@ -19,79 +27,9 @@ import {
 	type ExecCommandResult,
 } from "./types.ts";
 
+export { parseJpegDimensions, parsePngDimensions, type DiscoveredLinuxSession };
+
 const HUMAN_POINTER_DRIFT_PX = 24;
-
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
-
-export function parsePngDimensions(bytes: Uint8Array): DeviceResolution | undefined {
-	if (bytes.byteLength < 24) return undefined;
-	for (let i = 0; i < PNG_MAGIC.length; i += 1) {
-		if (bytes[i] !== PNG_MAGIC[i]) return undefined;
-	}
-	// IHDR chunk tag at bytes 12..15
-	if (bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) {
-		return undefined;
-	}
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const width = view.getUint32(16, false);
-	const height = view.getUint32(20, false);
-	if (width < 1 || width > 32_768 || height < 1 || height > 32_768) return undefined;
-	return { height, width };
-}
-
-const SESSION_DISCOVERY_SCRIPT = [
-	'UID_NUM="$(id -u 2>/dev/null || printf 1000)"',
-	'XDG_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}"',
-	'for cand in "$XDG_DIR"/wayland-*; do',
-	'  case "$cand" in *.lock|*"*") continue ;; esac',
-	'  if [ -S "$cand" ]; then',
-	'    printf "wayland|%s|%s\\n" "$XDG_DIR" "$(basename "$cand")"',
-	"    exit 0",
-	"  fi",
-	"done",
-	"for xsock in /tmp/.X11-unix/X*; do",
-	'  case "$xsock" in *"*") continue ;; esac',
-	'  if [ -S "$xsock" ]; then',
-	'    NUM="${xsock#/tmp/.X11-unix/X}"',
-	'    printf "x11|%s|:%s\\n" "$XDG_DIR" "$NUM"',
-	"    exit 0",
-	"  fi",
-	"done",
-	'printf "headless|%s|\\n" "$XDG_DIR"',
-].join("\n");
-
-const ATSPI_PROBE_SCRIPT = `
-import json, sys
-try:
-    import gi
-    gi.require_version('Atspi', '2.0')
-    from gi.repository import Atspi
-    desktop = Atspi.get_desktop(0)
-    out = []
-    def walk(node, depth=0):
-        if not node or len(out) >= int(sys.argv[1]) or depth > 9:
-            return
-        try:
-            state = node.get_state_set()
-            if state.contains(Atspi.StateType.SHOWING):
-                comp = node.get_component_iface()
-                if comp:
-                    ext = comp.get_extents(Atspi.CoordType.SCREEN)
-                    role = node.get_role_name() or "widget"
-                    name = (node.get_name() or "").strip()
-                    interactive = role in ("push button", "toggle button", "check box", "radio button", "text", "entry", "combo box", "menu item", "page tab", "link")
-                    if ext.width > 0 and ext.height > 0 and (interactive or name):
-                        out.append({"role": role.replace(" ", "_"), "label": name, "interactive": interactive, "x": ext.x, "y": ext.y, "w": ext.width, "h": ext.height})
-            for i in range(min(node.get_child_count(), 40)):
-                walk(node.get_child_at_index(i), depth + 1)
-        except Exception:
-            pass
-    for i in range(desktop.get_child_count()):
-        walk(desktop.get_child_at_index(i), 0)
-    print(json.dumps(out))
-except Exception:
-    print("[]")
-`.trim();
 
 const WAYLAND_MODIFIERS = new Set([
 	"ctrl",
@@ -109,12 +47,6 @@ function normalizeWaylandMod(mod: string): string {
 	if (lower === "control") return "ctrl";
 	if (lower === "super" || lower === "win" || lower === "meta") return "logo";
 	return lower;
-}
-
-export interface DiscoveredLinuxSession {
-	readonly display?: string;
-	readonly env: Readonly<Record<string, string>>;
-	readonly kind: "wayland" | "x11" | "headless";
 }
 
 export interface LinuxDesktopDriverOptions {
@@ -239,6 +171,19 @@ export class LinuxDesktopDriver implements DeviceDriver {
 		});
 	}
 
+	private async detectResolution(session: DiscoveredLinuxSession): Promise<DeviceResolution> {
+		const detected = await detectLinuxResolution(
+			(cmd, opts) => this.exec(cmd, opts),
+			session,
+			this.lastObservedResolution,
+			this.fallbackResolution,
+		);
+		if (detected.observed !== undefined) {
+			this.lastObservedResolution = detected.observed;
+		}
+		return detected.resolution;
+	}
+
 	public async listTargets(): Promise<readonly DeviceTargetDescriptor[]> {
 		const session = await this.resolveSession(this.remote);
 		if (session.kind === "headless") {
@@ -260,7 +205,7 @@ export class LinuxDesktopDriver implements DeviceDriver {
 
 		const [resolution, activeApp] = await Promise.all([
 			this.detectResolution(session),
-			this.detectActiveWindow(session),
+			detectLinuxActiveWindow((cmd, opts) => this.exec(cmd, opts), session),
 		]);
 		const capabilities: DeviceCapability[] = [
 			...(this.includeShellCapability ? (["shell"] as const) : []),
@@ -313,39 +258,48 @@ export class LinuxDesktopDriver implements DeviceDriver {
 	}
 
 	public async observe(options: DeviceObserveOptions): Promise<DeviceObservationResult> {
-		const session = await this.resolveSession(false);
+		const shouldRefresh = this.remote && this.cachedSession?.kind === "headless";
+		const session = await this.resolveSession(shouldRefresh);
 		if (session.kind === "headless") {
 			return {
 				capturedAtMs: Date.now(),
+				...(options.includeFrame
+					? { frameUnavailableReason: formatMissingFrameReason(session) }
+					: {}),
 				resolution: this.lastObservedResolution ?? this.fallbackResolution,
 				targetId: options.targetId,
 			};
 		}
-		const [detectedRes, activeApp, frameBytes] = await Promise.all([
+		const execFn = (cmd: readonly string[], opts?: ExecCommandOptions) => this.exec(cmd, opts);
+		const hintRes = this.lastObservedResolution ?? this.fallbackResolution;
+		const [detectedRes, activeApp, capturedFrame] = await Promise.all([
 			this.detectResolution(session),
-			this.detectActiveWindow(session),
-			options.includeFrame ? this.captureScreenshotPng(session) : Promise.resolve(undefined),
+			detectLinuxActiveWindow(execFn, session),
+			options.includeFrame
+				? captureLinuxScreenshot(execFn, session, hintRes)
+				: Promise.resolve(undefined),
 		]);
-		const pngDims = frameBytes === undefined ? undefined : parsePngDimensions(frameBytes);
-		const resolution = pngDims ?? detectedRes;
-		if (pngDims !== undefined) {
-			this.lastObservedResolution = pngDims;
+		const resolution = capturedFrame?.dimensions ?? detectedRes;
+		if (capturedFrame?.dimensions !== undefined) {
+			this.lastObservedResolution = capturedFrame.dimensions;
 		}
 		const uiNodes =
 			options.includeUiTree && this.enableAtSpi
-				? await this.probeAtSpiNodes(resolution, options.maxUiNodes)
+				? await probeLinuxAtSpiNodes(execFn, resolution, options.maxUiNodes)
 				: undefined;
 
 		return {
 			...(activeApp === undefined ? {} : { activeApp }),
 			capturedAtMs: Date.now(),
-			...(frameBytes === undefined
-				? {}
+			...(capturedFrame === undefined
+				? options.includeFrame
+					? { frameUnavailableReason: formatMissingFrameReason(session) }
+					: {}
 				: {
 						frame: {
-							base64Data: Buffer.from(frameBytes).toString("base64"),
+							base64Data: Buffer.from(capturedFrame.bytes).toString("base64"),
 							height: resolution.height,
-							mimeType: "image/png",
+							mimeType: capturedFrame.mimeType,
 							somAnnotated: false,
 							width: resolution.width,
 						},
@@ -357,7 +311,8 @@ export class LinuxDesktopDriver implements DeviceDriver {
 	}
 
 	public async executePrimitive(_targetId: string, step: DeviceActionStep): Promise<void> {
-		const session = await this.resolveSession(false);
+		const shouldRefresh = this.remote && this.cachedSession?.kind === "headless";
+		const session = await this.resolveSession(shouldRefresh);
 		const resolution = await this.detectResolution(session);
 		switch (step.kind) {
 			case "pointer":
@@ -565,120 +520,5 @@ export class LinuxDesktopDriver implements DeviceDriver {
 		const yMatch = /^Y=(\d+)$/mu.exec(out);
 		if (xMatch === null || yMatch === null) return undefined;
 		return { x: Number(xMatch[1]), y: Number(yMatch[1]) };
-	}
-
-	private async detectResolution(session: DiscoveredLinuxSession): Promise<DeviceResolution> {
-		if (session.kind === "wayland") {
-			const wlr = await this.exec(["wlr-randr"], { timeoutMs: 2_000 });
-			if (wlr.exitCode === 0) {
-				const match = /(\d{3,5})x(\d{3,5})\s+px[^\r\n]*current/iu.exec(decodeUtf8(wlr.stdout));
-				if (match !== null) {
-					const parsed = { height: Number(match[2]), width: Number(match[1]) };
-					this.lastObservedResolution = parsed;
-					return parsed;
-				}
-			}
-			if (this.lastObservedResolution !== undefined) {
-				return this.lastObservedResolution;
-			}
-			return this.fallbackResolution;
-		}
-		const res = await this.exec(["xdpyinfo"], { timeoutMs: 2_000 });
-		if (res.exitCode === 0) {
-			const match = /dimensions:\s+(\d+)x(\d+)\s+pixels/iu.exec(decodeUtf8(res.stdout));
-			if (match !== null) return { height: Number(match[2]), width: Number(match[1]) };
-		}
-		return this.lastObservedResolution ?? this.fallbackResolution;
-	}
-
-	private async detectActiveWindow(
-		session: DiscoveredLinuxSession,
-	): Promise<DeviceActiveApp | undefined> {
-		if (session.kind === "wayland") {
-			const hypr = await this.exec(["hyprctl", "activewindow", "-j"], { timeoutMs: 1_500 });
-			if (hypr.exitCode === 0) {
-				try {
-					const parsed = JSON.parse(decodeUtf8(hypr.stdout)) as {
-						readonly address?: string;
-						readonly class?: string;
-						readonly pid?: number;
-						readonly title?: string;
-					};
-					if (parsed.class !== undefined || parsed.title !== undefined) {
-						return {
-							...(parsed.class ? { appId: parsed.class } : {}),
-							...(typeof parsed.pid === "number" && parsed.pid >= 0 ? { pid: parsed.pid } : {}),
-							...(parsed.title ? { title: parsed.title } : {}),
-							...(parsed.address ? { windowId: parsed.address } : {}),
-						};
-					}
-				} catch {}
-			}
-			return undefined;
-		}
-		const winRes = await this.exec(["xdotool", "getactivewindow"], { timeoutMs: 1_500 });
-		if (winRes.exitCode !== 0) return undefined;
-		const windowId = decodeUtf8(winRes.stdout).trim();
-		if (windowId.length === 0) return undefined;
-		const nameRes = await this.exec(["xdotool", "getwindowname", windowId], {
-			timeoutMs: 1_500,
-		});
-		const title = nameRes.exitCode === 0 ? decodeUtf8(nameRes.stdout).trim() : undefined;
-		return {
-			...(title !== undefined && title.length > 0 ? { title } : {}),
-			windowId,
-		};
-	}
-
-	private async captureScreenshotPng(
-		session: DiscoveredLinuxSession,
-	): Promise<Uint8Array | undefined> {
-		const candidates: readonly (readonly string[])[] =
-			session.kind === "wayland"
-				? [["grim", "-t", "png", "-"]]
-				: [
-						["maim", "--format=png", "--hidecursor"],
-						["import", "-window", "root", "png:-"],
-					];
-		for (const cmd of candidates) {
-			const res = await this.exec(cmd, { timeoutMs: 6_000 });
-			if (res.exitCode === 0 && res.stdout.byteLength > 0) return res.stdout;
-		}
-		return undefined;
-	}
-
-	private async probeAtSpiNodes(
-		resolution: DeviceResolution,
-		maxNodes: number,
-	): Promise<DeviceUiNode[] | undefined> {
-		const res = await this.exec(["python3", "-c", ATSPI_PROBE_SCRIPT, String(maxNodes)], {
-			timeoutMs: 3_500,
-		});
-		if (res.exitCode !== 0) return undefined;
-		try {
-			const raw = JSON.parse(decodeUtf8(res.stdout)) as readonly {
-				readonly h: number;
-				readonly interactive: boolean;
-				readonly label: string;
-				readonly role: string;
-				readonly w: number;
-				readonly x: number;
-				readonly y: number;
-			}[];
-			if (!Array.isArray(raw)) return undefined;
-			return raw.slice(0, maxNodes).map((item, index) => ({
-				bounds: pixelBoundsToNormalized(
-					{ x1: item.x, x2: item.x + item.w, y1: item.y, y2: item.y + item.h },
-					resolution,
-				),
-				enabled: true,
-				interactive: item.interactive,
-				...(item.label.length > 0 ? { label: item.label.slice(0, 512) } : {}),
-				ref: `#${index + 1}`,
-				role: item.role.slice(0, 128),
-			}));
-		} catch {
-			return undefined;
-		}
 	}
 }

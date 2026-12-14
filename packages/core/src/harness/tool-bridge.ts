@@ -1,8 +1,11 @@
 import { TOOL_SEARCH_TOOL_NAME, type Extension, type ToolRegistration } from "../model-types.ts";
 import {
 	type AnyTool,
+	type ContentPart,
 	type JSONSchema,
 	convertSchemaToJsonSchema,
+	isContentPart,
+	isContentPartArray,
 	searchLazyTools,
 	toolDefinition,
 } from "@tanstack/ai";
@@ -78,26 +81,78 @@ function namesIncludeEntry(names: ReadonlySet<string>, entry: BridgedToolEntry):
 	return entry.aliases.some((alias) => names.has(alias));
 }
 
-function unwrapDurableToolResult(result: unknown): unknown {
+export function unwrapDurableToolResult(result: unknown): unknown {
 	if (result === undefined || result === null) return "";
+	if (isContentPartArray(result)) return result;
 	if (!isPlainRecord(result)) return result;
 
-	const blocks = Array.isArray(result.output)
-		? result.output
+	const hasOutputArray = Array.isArray(result.output);
+	const blocks = hasOutputArray
+		? (result.output as readonly unknown[])
 		: Array.isArray(result.content)
-			? result.content
+			? (result.content as readonly unknown[])
 			: undefined;
-	if (blocks === undefined) return result;
+	if (blocks === undefined && !Array.isArray(result.images)) return result;
 
 	const texts: string[] = [];
-	for (const block of blocks) {
-		if (isPlainRecord(block) && block.type === "text" && typeof block.text === "string") {
-			texts.push(block.text);
+	const mediaParts: ContentPart[] = [];
+	for (const block of blocks ?? []) {
+		if (!isPlainRecord(block)) continue;
+		if (block.type === "text") {
+			if (typeof block.text === "string") {
+				texts.push(block.text);
+			} else if (typeof block.content === "string") {
+				texts.push(block.content);
+			}
+			continue;
+		}
+		if (
+			block.type === "image" &&
+			typeof block.data === "string" &&
+			block.data.length > 0 &&
+			typeof block.mimeType === "string" &&
+			block.mimeType.length > 0
+		) {
+			mediaParts.push({
+				source: { mimeType: block.mimeType, type: "data", value: block.data },
+				type: "image",
+			});
+			continue;
+		}
+		if (isContentPart(block)) {
+			mediaParts.push(block);
 		}
 	}
-	const combined = texts.length > 0 ? texts.join("\n") : JSON.stringify(result);
+
+	if (!hasOutputArray && Array.isArray(result.images)) {
+		for (const img of result.images) {
+			if (
+				isPlainRecord(img) &&
+				typeof img.data === "string" &&
+				img.data.length > 0 &&
+				typeof img.mimeType === "string" &&
+				img.mimeType.length > 0
+			) {
+				mediaParts.push({
+					source: { mimeType: img.mimeType, type: "data", value: img.data },
+					type: "image",
+				});
+			}
+		}
+	}
+
+	const combined =
+		texts.length > 0 ? texts.join("\n") : mediaParts.length > 0 ? "" : JSON.stringify(result);
 	if (result.isError === true) {
 		throw new Error(combined.length > 0 ? combined : "Tool execution failed");
+	}
+	if (mediaParts.length > 0) {
+		const parts: ContentPart[] = [];
+		if (combined.length > 0) {
+			parts.push({ content: combined, type: "text" });
+		}
+		parts.push(...mediaParts);
+		return parts;
 	}
 	return combined;
 }
