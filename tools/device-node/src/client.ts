@@ -1,18 +1,26 @@
 import { hostname as osHostname } from "node:os";
 import {
+	DEVICE_EXEC_OUTPUT_MAX_CHARS,
 	deviceHostEnvelopeSchema,
+	type DeviceExecResult,
 	type DeviceHostCommandPayload,
 	type DeviceNodeEnvelope,
 	type DeviceTargetDescriptor,
 } from "@tsukaima/contracts";
 import { EdgeAutopilotEngine } from "./autopilot-loop.ts";
-import type { DeviceDriver } from "./drivers/types.ts";
+import {
+	createBunCommandRunner,
+	decodeUtf8,
+	type CommandRunner,
+	type DeviceDriver,
+} from "./drivers/types.ts";
 import { executeMicroMacro } from "./macro-runner.ts";
 import { EdgeWatcherEngine } from "./watcher-engine.ts";
 
 export interface DeviceNodeClientOptions {
 	/** Append ?access_token=... only when a proxy strips Authorization headers (default: false). */
 	readonly allowQueryTokenFallback?: boolean;
+	readonly allowShellExec?: boolean;
 	readonly authToken?: string;
 	readonly defaultVlaBackendUrl?: string;
 	readonly defaultVlaModel?: string;
@@ -22,6 +30,7 @@ export interface DeviceNodeClientOptions {
 	readonly nodeId: string;
 	readonly nodeName?: string;
 	readonly reconnectDelayMs?: number;
+	readonly shellRunner?: CommandRunner;
 	readonly version?: string;
 	readonly yieldCooldownMs?: number;
 }
@@ -34,12 +43,14 @@ export class DeviceNodeClient {
 	private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 	private readonly options: DeviceNodeClientOptions;
 	private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+	private readonly shellRunner: CommandRunner;
 	private socket: WebSocket | undefined;
 	private readonly watchers: EdgeWatcherEngine;
 
 	public constructor(options: DeviceNodeClientOptions) {
 		this.options = options;
 		this.drivers = options.drivers;
+		this.shellRunner = options.shellRunner ?? createBunCommandRunner();
 		const resolveDriver = (targetId: string) => this.driverByTarget.get(targetId);
 
 		this.watchers = new EdgeWatcherEngine({
@@ -110,7 +121,7 @@ export class DeviceNodeClient {
 					nodeName: this.options.nodeName ?? this.options.nodeId,
 					targets,
 					type: "node.hello",
-					version: this.options.version ?? "0.49.0",
+					version: this.options.version ?? "0.49.5",
 				});
 			});
 
@@ -244,6 +255,39 @@ export class DeviceNodeClient {
 					},
 					request: commandPayload.request,
 				});
+			}
+			case "exec": {
+				if (this.options.allowShellExec !== true) {
+					throw new Error("remote_shell_disabled");
+				}
+				await this.ensureDriver(commandPayload.request.targetId);
+				const req = commandPayload.request;
+				const startedAt = Date.now();
+				const body = req.background
+					? `( ${req.command} ) >/dev/null 2>&1 </dev/null & printf '%s\\n' "$!"`
+					: req.command;
+				const fullScript =
+					req.cwd === undefined ? body : `cd -- '${req.cwd.replaceAll("'", "'\\''")}' && ${body}`;
+				const res = await this.shellRunner.run(["sh", "-lc", fullScript], {
+					...(req.env === undefined ? {} : { env: req.env }),
+					...(req.stdin === undefined ? {} : { stdin: req.stdin }),
+					timeoutMs: req.timeoutMs,
+				});
+				const rawOut = decodeUtf8(res.stdout);
+				const truncated =
+					rawOut.length > DEVICE_EXEC_OUTPUT_MAX_CHARS ||
+					res.stderr.length > DEVICE_EXEC_OUTPUT_MAX_CHARS;
+				const out: DeviceExecResult = {
+					durationMs: Math.max(0, Date.now() - startedAt),
+					exitCode: res.exitCode,
+					ok: res.exitCode === 0,
+					stderr: res.stderr.slice(0, DEVICE_EXEC_OUTPUT_MAX_CHARS),
+					stdout: rawOut.slice(0, DEVICE_EXEC_OUTPUT_MAX_CHARS),
+					targetId: req.targetId,
+					...(res.exitCode === 124 ? { timedOut: true } : {}),
+					...(truncated ? { truncated: true } : {}),
+				};
+				return out;
 			}
 			case "watch.upsert": {
 				await this.ensureDriver(commandPayload.watcher.targetId);

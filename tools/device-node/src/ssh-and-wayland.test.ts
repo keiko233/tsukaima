@@ -1,0 +1,314 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	AndroidAdbDriver,
+	buildRemoteShellCommand,
+	LinuxDesktopDriver,
+	parsePngDimensions,
+	parseWaydroidStatusOutput,
+	posixShellQuote,
+	SshCommandRunner,
+	SshKeyManager,
+	type CommandRunner,
+	type ExecCommandOptions,
+} from "./index.ts";
+
+function makePngHeaderBytes(width: number, height: number): Uint8Array {
+	const buf = new Uint8Array(24);
+	buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+	buf.set([0x00, 0x00, 0x00, 0x0d], 8);
+	buf.set([0x49, 0x48, 0x44, 0x52], 12);
+	const view = new DataView(buf.buffer);
+	view.setUint32(16, width, false);
+	view.setUint32(20, height, false);
+	return buf;
+}
+
+describe("SshKeyManager, SshCommandRunner, and remote Wayland/Waydroid drivers", () => {
+	test("provisions persistent Ed25519 SSH keypair with 0700/0600 permissions", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "tsk-ssh-keys-"));
+		try {
+			const keys = new SshKeyManager({ sshHomeDir: join(dir, "ssh") });
+			const probe = await keys.probeClient();
+			expect(probe.available).toBe(true);
+			expect(probe.keyPersisted).toBe(true);
+			expect(probe.publicKey).toContain("ssh-ed25519 ");
+			expect(probe.publicKey).toContain("tsukaima-device-control");
+			const keyStat = await stat(keys.privateKeyPath);
+			expect(keyStat.mode & 0o777).toBe(0o600);
+		} finally {
+			await rm(dir, { force: true, recursive: true });
+		}
+	});
+
+	test("quotes POSIX arguments safely, disables PTY (-T), uses short ControlPath, and discovers Waydroid", async () => {
+		expect(posixShellQuote("plain-arg_1.0")).toBe("plain-arg_1.0");
+		expect(posixShellQuote("it's $(rm -rf /)")).toBe("'it'\\''s $(rm -rf /)'");
+		expect(
+			buildRemoteShellCommand(["grim", "-t", "png", "-"], {
+				WAYLAND_DISPLAY: "wayland-0",
+				XDG_RUNTIME_DIR: "/run/user/1000",
+			}),
+		).toBe("env WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 grim -t png -");
+
+		const dir = await mkdtemp(join(tmpdir(), "tsk-ssh-runner-"));
+		const recordedCalls: { readonly cmd: readonly string[]; readonly opts?: ExecCommandOptions }[] =
+			[];
+		let adbConnected = false;
+
+		const mockLocalRunner: CommandRunner = {
+			async run(cmd, opts) {
+				recordedCalls.push({ cmd, ...(opts === undefined ? {} : { opts }) });
+				if (cmd[0] === "ssh-keygen") {
+					return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+				}
+				const remoteScript = cmd[cmd.length - 1] ?? "";
+				if (remoteScript.includes("uname -s -n")) {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode("Linux example-box\n"),
+					};
+				}
+				if (remoteScript.includes("__WD_BIN__")) {
+					const out = [
+						"__WD_BIN__=1",
+						"__WD_STATUS_START__",
+						"Session:\tRUNNING",
+						"Container:\tRUNNING",
+						"Vendor type:\tMAINLINE",
+						"IP address:\t192.168.240.112",
+						"__WD_STATUS_END__",
+						"__WD_ADB_START__",
+						"List of devices attached",
+						adbConnected ? "192.168.240.112:5555\tdevice" : "",
+						"__WD_ADB_END__",
+					].join("\n");
+					return { exitCode: 0, stderr: "", stdout: new TextEncoder().encode(out) };
+				}
+				if (remoteScript.includes("adb connect 192.168.240.112:5555")) {
+					adbConnected = true;
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode("connected to 192.168.240.112:5555\n"),
+					};
+				}
+				if (remoteScript.includes("echo hello")) {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode("hello\n"),
+					};
+				}
+				return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+			},
+		};
+
+		try {
+			const keyManager = new SshKeyManager({ runner: mockLocalRunner, sshHomeDir: dir });
+			const ssh = new SshCommandRunner({
+				controlDir: dir,
+				endpoint: "198.51.100.50:2222",
+				keyManager,
+				runner: mockLocalRunner,
+				username: "test-user",
+			});
+			expect(ssh.controlSocketPath.length).toBeLessThan(96);
+
+			const conn = await ssh.probeConnection();
+			expect(conn).toEqual({
+				connected: true,
+				remoteHostname: "example-box",
+				state: "connected",
+			});
+			const firstSshCall = recordedCalls.find((entry) => entry.cmd[0] === "ssh");
+			expect(firstSshCall?.cmd).toContain("-T");
+			expect(firstSshCall?.cmd).toContain("ControlMaster=auto");
+			expect(firstSshCall?.cmd).toContain("-p");
+			expect(firstSshCall?.cmd).toContain("2222");
+			expect(firstSshCall?.cmd).toContain("test-user@198.51.100.50");
+
+			const wd = await ssh.probeWaydroid(true);
+			expect(wd.available).toBe(true);
+			expect(wd.sessionState).toBe("running");
+			expect(wd.containerIp).toBe("192.168.240.112");
+			expect(wd.adbSerial).toBe("192.168.240.112:5555");
+			expect(wd.adbConnected).toBe(true);
+
+			const execRes = await ssh.execShell({
+				command: "echo hello",
+				cwd: "/var/lib/waydroid",
+				targetId: "linux:example-host",
+				timeoutMs: 5_000,
+			});
+			expect(execRes.ok).toBe(true);
+			expect(execRes.stdout).toBe("hello\n");
+
+			expect(
+				parseWaydroidStatusOutput("Session:\tSTOPPED\nContainer:\tFROZEN\n").sessionState,
+			).toBe("frozen");
+		} finally {
+			await rm(dir, { force: true, recursive: true });
+		}
+	});
+
+	test("discovers remote Wayland sockets, parses PNG IHDR dimensions without xdpyinfo, and isolates remote Waydroid ADB targets", async () => {
+		const png2560x1440 = makePngHeaderBytes(2560, 1440);
+		expect(parsePngDimensions(png2560x1440)).toEqual({ height: 1440, width: 2560 });
+
+		const waylandCommands: {
+			readonly cmd: readonly string[];
+			readonly env?: Record<string, string | undefined>;
+		}[] = [];
+		let headless = true;
+
+		const remoteMockRunner: CommandRunner = {
+			async run(cmd, opts) {
+				waylandCommands.push({
+					cmd,
+					...(opts?.env === undefined ? {} : { env: { ...opts.env } }),
+				});
+				if (cmd[0] === "sh" && (cmd[2] ?? "").includes("XDG_RUNTIME_DIR")) {
+					const out = headless
+						? "headless|/run/user/1000|\n"
+						: "wayland|/run/user/1000|wayland-tsukaima\n";
+					return { exitCode: 0, stderr: "", stdout: new TextEncoder().encode(out) };
+				}
+				if (cmd[0] === "wlr-randr") {
+					return { exitCode: 127, stderr: "not installed", stdout: new Uint8Array() };
+				}
+				if (cmd[0] === "grim") {
+					return { exitCode: 0, stderr: "", stdout: png2560x1440 };
+				}
+				if (cmd[0] === "python3") {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode(
+							JSON.stringify([
+								{
+									h: 144,
+									interactive: true,
+									label: "Start Battle",
+									role: "push_button",
+									w: 256,
+									x: 1280,
+									y: 720,
+								},
+							]),
+						),
+					};
+				}
+				if (cmd[0] === "adb" && cmd[1] === "devices") {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode(
+							"List of devices attached\n192.168.240.112:5555 device product:waydroid_x86_64 model:Waydroid_x86_64 transport_id:2\n",
+						),
+					};
+				}
+				if (cmd[0] === "adb" && cmd.includes("wm")) {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode("Physical size: 1280x720\n"),
+					};
+				}
+				if (cmd[0] === "adb" && cmd.includes("dumpsys")) {
+					return {
+						exitCode: 0,
+						stderr: "",
+						stdout: new TextEncoder().encode(
+							"topResumedActivity=ActivityRecord{1a u0 com.hypergryph.arknights/com.u8.sdk.U8UnityContext t4}\n",
+						),
+					};
+				}
+				return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+			},
+		};
+
+		const linuxDriver = new LinuxDesktopDriver({
+			allowHeadlessTarget: true,
+			hostLabel: "Example",
+			includeShellCapability: true,
+			remote: true,
+			runner: remoteMockRunner,
+			targetId: "linux:example-host",
+		});
+
+		// 1. Pure headless server before Weston starts still exposes shell-capable Linux target.
+		const headlessTargets = await linuxDriver.listTargets();
+		expect(headlessTargets).toHaveLength(1);
+		expect(headlessTargets[0]?.capabilities).toEqual(["shell", "system"]);
+		expect(headlessTargets[0]?.label).toBe("Example (Headless SSH)");
+
+		// 2. Once headless Weston + Waydroid start, target upgrades to full Wayland GUI capabilities.
+		headless = false;
+		const guiTargets = await linuxDriver.listTargets();
+		expect(guiTargets[0]?.capabilities).toContain("frame.capture");
+		expect(guiTargets[0]?.capabilities).toContain("shell");
+		expect(guiTargets[0]?.label).toBe("Example (WAYLAND wayland-tsukaima)");
+
+		const obs = await linuxDriver.observe({
+			includeFrame: true,
+			includeUiTree: true,
+			maxUiNodes: 20,
+			somGrid: true,
+			targetId: "linux:example-host",
+		});
+		expect(obs.resolution).toEqual({ height: 1440, width: 2560 });
+		expect(obs.uiNodes?.[0]?.label).toBe("Start Battle");
+
+		await linuxDriver.executePrimitive("linux:example-host", {
+			action: "type_text",
+			kind: "keyboard",
+			text: "waydroid",
+		});
+		await linuxDriver.executePrimitive("linux:example-host", {
+			action: "hotkey",
+			keys: ["ctrl", "l"],
+			kind: "keyboard",
+		});
+		const wtypeCall = waylandCommands.find(
+			(item) => item.cmd[0] === "wtype" && item.cmd[1] === "--",
+		);
+		expect(wtypeCall?.env?.WAYLAND_DISPLAY).toBe("wayland-tsukaima");
+		expect(wtypeCall?.env?.XDG_RUNTIME_DIR).toBe("/run/user/1000");
+
+		// 3. Remote AndroidAdbDriver over the same runner namespaces Waydroid targets per Linux host.
+		const remoteWaydroidDriver = new AndroidAdbDriver({
+			labelPrefix: "Waydroid @ Example",
+			runner: remoteMockRunner,
+			targetIdPrefix: "android:example-host:",
+		});
+		const wdTargets = await remoteWaydroidDriver.listTargets();
+		expect(wdTargets).toHaveLength(1);
+		expect(wdTargets[0]?.targetId).toBe("android:example-host:192.168.240.112:5555");
+		expect(wdTargets[0]?.label).toContain("Waydroid @ Example");
+		expect(wdTargets[0]?.activeApp?.packageName).toBe("com.hypergryph.arknights");
+
+		await remoteWaydroidDriver.executePrimitive("android:example-host:192.168.240.112:5555", {
+			action: "tap",
+			kind: "touch",
+			x: 500,
+			y: 500,
+		});
+		const tapCall = waylandCommands.find(
+			(item) => item.cmd[0] === "adb" && item.cmd.includes("tap"),
+		);
+		expect(tapCall?.cmd).toEqual([
+			"adb",
+			"-s",
+			"192.168.240.112:5555",
+			"shell",
+			"input",
+			"tap",
+			"640",
+			"360",
+		]);
+	});
+});

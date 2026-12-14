@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS = 1_200;
+export const DEVICE_EXEC_OUTPUT_MAX_CHARS = 32_000;
 
 export const normalizedCoordSchema = z.number().min(0).max(1_000);
 
@@ -69,6 +70,7 @@ export const DEVICE_CAPABILITIES = [
 	"keyboard",
 	"gamepad",
 	"system",
+	"shell",
 	"autopilot",
 ] as const;
 
@@ -258,3 +260,33 @@ export const deviceActResultSchema = z.object({
 	totalSteps: z.number().int().min(1),
 });
 export type DeviceActResult = z.infer<typeof deviceActResultSchema>;
+
+export const deviceExecEnvKeySchema = z
+	.string()
+	.regex(
+		/^[A-Za-z_][A-Za-z0-9_]*$/u,
+		"Environment variable names must match [A-Za-z_][A-Za-z0-9_]*",
+	);
+
+export const deviceExecRequestSchema = z.object({
+	background: z.boolean().default(false),
+	command: z.string().trim().min(1).max(16_384),
+	cwd: z.string().trim().min(1).max(1_024).optional(),
+	env: z.record(deviceExecEnvKeySchema, z.string().max(4_096)).optional(),
+	stdin: z.string().max(65_536).optional(),
+	targetId: z.string().trim().min(1).max(128),
+	timeoutMs: z.number().int().min(200).max(120_000).default(15_000),
+});
+export type DeviceExecRequest = z.infer<typeof deviceExecRequestSchema>;
+
+export const deviceExecResultSchema = z.object({
+	durationMs: z.number().int().nonnegative(),
+	exitCode: z.number().int(),
+	ok: z.boolean(),
+	stderr: z.string().max(DEVICE_EXEC_OUTPUT_MAX_CHARS),
+	stdout: z.string().max(DEVICE_EXEC_OUTPUT_MAX_CHARS),
+	targetId: z.string().trim().min(1).max(128),
+	timedOut: z.boolean().optional(),
+	truncated: z.boolean().optional(),
+});
+export type DeviceExecResult = z.infer<typeof deviceExecResultSchema>;

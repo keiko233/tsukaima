@@ -20,8 +20,23 @@ export {
 	type AdbCliControllerOptions,
 } from "./drivers/android-adb-client.ts";
 export { parseAndroidUiautomatorXml } from "./drivers/android-xml.ts";
-export { LinuxDesktopDriver, type LinuxDesktopDriverOptions } from "./drivers/linux-desktop.ts";
+export {
+	LinuxDesktopDriver,
+	parsePngDimensions,
+	type DiscoveredLinuxSession,
+	type LinuxDesktopDriverOptions,
+} from "./drivers/linux-desktop.ts";
 export { MockDeviceDriver, TINY_PNG_BASE64, type MockTargetState } from "./drivers/mock-driver.ts";
+export {
+	buildRemoteShellCommand,
+	parseSshVersion,
+	parseWaydroidStatusOutput,
+	posixShellQuote,
+	SshCommandRunner,
+	SshKeyManager,
+	type SshCommandRunnerOptions,
+	type SshKeyManagerOptions,
+} from "./drivers/ssh-runner.ts";
 export {
 	createBunCommandRunner,
 	decodeUtf8,

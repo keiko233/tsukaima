@@ -58,15 +58,19 @@ export interface AndroidAdbDriverOptions {
 	readonly adbBin?: string;
 	readonly adbHomeDir?: string;
 	readonly cli?: AdbCliController;
+	readonly labelPrefix?: string;
 	readonly runner?: CommandRunner;
 	readonly serialFilter?: readonly string[];
+	readonly targetIdPrefix?: string;
 }
 
 export class AndroidAdbDriver implements DeviceDriver {
 	public readonly cli: AdbCliController;
 	public readonly id = "android-adb";
+	private readonly labelPrefix: string;
 	private readonly resolutions = new Map<string, DeviceResolution>();
 	private readonly serialFilter: ReadonlySet<string> | undefined;
+	private readonly targetIdPrefix: string;
 
 	public constructor(options: AndroidAdbDriverOptions = {}) {
 		this.cli =
@@ -80,6 +84,8 @@ export class AndroidAdbDriver implements DeviceDriver {
 			options.serialFilter === undefined || options.serialFilter.length === 0
 				? undefined
 				: new Set(options.serialFilter);
+		this.targetIdPrefix = options.targetIdPrefix ?? "android:";
+		this.labelPrefix = options.labelPrefix ?? "Android";
 	}
 
 	public async listTargets(): Promise<readonly DeviceTargetDescriptor[]> {
@@ -91,7 +97,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 		const targets: DeviceTargetDescriptor[] = [];
 		for (const dev of devices) {
 			if (this.serialFilter !== undefined && !this.serialFilter.has(dev.serial)) continue;
-			const targetId = `android:${dev.serial}`;
+			const targetId = `${this.targetIdPrefix}${dev.serial}`;
 			const [sizeRes, actRes] = await Promise.all([
 				this.adb(dev.serial, ["shell", "wm", "size"], 3_000),
 				this.adb(dev.serial, ["shell", "dumpsys", "activity", "activities"], 3_500),
@@ -114,7 +120,9 @@ export class AndroidAdbDriver implements DeviceDriver {
 					"system",
 					"autopilot",
 				],
-				label: dev.model ? `Android ${dev.model} (${dev.serial})` : `Android (${dev.serial})`,
+				label: dev.model
+					? `${this.labelPrefix} ${dev.model} (${dev.serial})`
+					: `${this.labelPrefix} (${dev.serial})`,
 				platform: "android",
 				resolution,
 				targetId,
@@ -253,6 +261,9 @@ export class AndroidAdbDriver implements DeviceDriver {
 	}
 
 	private serialFromTarget(targetId: string): string {
+		if (targetId.startsWith(this.targetIdPrefix)) {
+			return targetId.slice(this.targetIdPrefix.length);
+		}
 		return targetId.startsWith("android:") ? targetId.slice("android:".length) : targetId;
 	}
 
