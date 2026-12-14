@@ -18,7 +18,10 @@ import {
 	type OneBotTransportFactory,
 } from "@tsukaima-plugin/onebot-napcat";
 import { createApp } from "../src/app.ts";
-import { deliverConversationProgress } from "../src/lifecycle/conversation-progress.ts";
+import {
+	createConversationProgressState,
+	deliverConversationProgress,
+} from "../src/lifecycle/conversation-progress.ts";
 import { TsukaimaLifecycle } from "../src/lifecycle.ts";
 
 const directories: string[] = [];
@@ -171,7 +174,8 @@ describe("chat progress and terminal feedback", () => {
 				submittedAtMs: Date.now(),
 			});
 			await waitFor(() => sentText(sends)[1]);
-			expect(sentText(sends)[0]).toContain("我还在处理，有结果就告诉你。");
+			expect(sends.some((action) => action.action === "set_input_status")).toBe(true);
+			expect(sentText(sends)[0]).not.toContain("我还在处理，有结果就告诉你。");
 			expect(sentText(sends)[1]).toContain("synthetic finished answer");
 		} finally {
 			await dispose();
@@ -293,8 +297,8 @@ describe("chat progress and terminal feedback", () => {
 				forceSubmit: true,
 				submittedAtMs: Date.now(),
 			});
-			await waitFor(() => sentText(sends).find((text) => text.includes("已经交给独立工作区")));
-			expect(sentText(sends).join("\n")).toContain("已经交给独立工作区处理了，完成后我会告诉你。");
+			await waitFor(() => sentText(sends)[0]);
+			expect(sentText(sends)[0]).not.toContain("已经交给独立工作区处理了");
 			releaseWorkspace();
 			await waitFor(() => (workspaceRequests === 1 ? true : undefined));
 			expect(parentCalls).toEqual(["workspace_spawn", "tool-result"]);
@@ -312,7 +316,7 @@ describe("chat progress and terminal feedback", () => {
 			const first = await deliverConversationProgress({
 				conversationId: session.durableConversationId,
 				policy: lifecycle.conversationPolicy,
-				progress: { kind: "working", milestone: "idle:1" },
+				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:1" },
 				readConversationKind: () => Promise.resolve("private"),
 				replyDispatcher: lifecycle.replyDispatcher,
 				runtimeLog: lifecycle.logger,
@@ -322,7 +326,7 @@ describe("chat progress and terminal feedback", () => {
 			const secondSameReq = await deliverConversationProgress({
 				conversationId: session.durableConversationId,
 				policy: lifecycle.conversationPolicy,
-				progress: { kind: "working", milestone: "idle:2" },
+				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:2" },
 				readConversationKind: () => Promise.resolve("private"),
 				replyDispatcher: lifecycle.replyDispatcher,
 				runtimeLog: lifecycle.logger,
@@ -332,7 +336,7 @@ describe("chat progress and terminal feedback", () => {
 			const secondJoinedReq = await deliverConversationProgress({
 				conversationId: session.durableConversationId,
 				policy: lifecycle.conversationPolicy,
-				progress: { kind: "working", milestone: "idle:3" },
+				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:3" },
 				readConversationKind: () => Promise.resolve("private"),
 				replyDispatcher: lifecycle.replyDispatcher,
 				runtimeLog: lifecycle.logger,
@@ -343,7 +347,104 @@ describe("chat progress and terminal feedback", () => {
 			expect(secondSameReq).toBe(false);
 			expect(secondJoinedReq).toBe(false);
 			expect(sentText(sends)).toHaveLength(1);
-			expect(sentText(sends)[0]).toContain("我还在处理，有结果就告诉你。");
+			expect(sentText(sends)[0]).not.toContain("我还在处理，有结果就告诉你。");
+		} finally {
+			await dispose();
+		}
+	}, 15_000);
+
+	test("uses persona composer, enforces cross-turn cooldown with typing fallback, and guards group pure thinking", async () => {
+		const { lifecycle, sends } = await startHarness(createFakeModel({ responses: ["ok"] }));
+		try {
+			const session = await seedPrivateChat(lifecycle);
+			const state = createConversationProgressState();
+			let nowMs = 1_000_000;
+
+			// Group chat pure thinking (no non-silent tool) stays silent.
+			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
+			const groupThinking = await deliverConversationProgress({
+				conversationId: session.durableConversationId,
+				now: () => nowMs,
+				policy: lifecycle.conversationPolicy,
+				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:group" },
+				readConversationKind: () => Promise.resolve("group"),
+				replyDispatcher: lifecycle.replyDispatcher,
+				runtimeLog: lifecycle.logger,
+				state,
+				submissionRequestId: "req-group-1",
+				toolNames: [],
+			});
+			expect(groupThinking).toBe(false);
+			expect(sentText(sends)).toHaveLength(0);
+
+			// Turn 1 in private chat uses persona-composed text.
+			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
+			const turn1 = await deliverConversationProgress({
+				composeText: async () => "鱼鱼还在帮你翻呢，等下哦",
+				conversationId: session.durableConversationId,
+				now: () => nowMs,
+				policy: lifecycle.conversationPolicy,
+				progress: { hasNonSilentTool: true, kind: "working", milestone: "idle:t1" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+				runtimeLog: lifecycle.logger,
+				state,
+				submissionRequestId: "req-turn-1",
+				toolNames: ["web_search"],
+				workingCooldownMs: 600_000,
+			});
+			expect(turn1).toBe(true);
+			expect(sentText(sends)).toHaveLength(1);
+			expect(sentText(sends)[0]).toContain("鱼鱼还在帮你翻呢，等下哦");
+
+			// Turn 2 one minute later is within cross-turn cooldown: no chat bubble, only typing pulse.
+			nowMs += 60_000;
+			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
+			const typingCountBefore = sends.filter((a) => a.action === "set_input_status").length;
+			const turn2 = await deliverConversationProgress({
+				composeText: async () => "不应发出的第二条",
+				conversationId: session.durableConversationId,
+				now: () => nowMs,
+				policy: lifecycle.conversationPolicy,
+				progress: { hasNonSilentTool: true, kind: "working", milestone: "idle:t2" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+				runtimeLog: lifecycle.logger,
+				state,
+				submissionRequestId: "req-turn-2",
+				toolNames: ["web_search"],
+				workingCooldownMs: 600_000,
+			});
+			expect(turn2).toBe(false);
+			expect(sentText(sends)).toHaveLength(1);
+			expect(sends.filter((a) => a.action === "set_input_status").length).toBeGreaterThan(
+				typingCountBefore,
+			);
+
+			// Turn 3 after cooldown expires: drops progress if real output arrives during composition.
+			nowMs += 600_000;
+			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
+			let pending = true;
+			const turn3 = await deliverConversationProgress({
+				composeText: async () => {
+					pending = false;
+					return "迟到的进度提示";
+				},
+				conversationId: session.durableConversationId,
+				isStillPending: () => pending,
+				now: () => nowMs,
+				policy: lifecycle.conversationPolicy,
+				progress: { hasNonSilentTool: true, kind: "working", milestone: "idle:t3" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+				runtimeLog: lifecycle.logger,
+				state,
+				submissionRequestId: "req-turn-3",
+				toolNames: ["web_search"],
+				workingCooldownMs: 600_000,
+			});
+			expect(turn3).toBe(false);
+			expect(sentText(sends)).toHaveLength(1);
 		} finally {
 			await dispose();
 		}
