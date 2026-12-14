@@ -186,3 +186,36 @@ no external `tools/device-node` daemon is required:
     ADB endpoints, persisting remembered endpoints in `storage.global` (`adb.savedEndpoints`) and
     automatically healing `offline` or dropped endpoints on server startup and periodic background
     polls (`hostAdbPollIntervalMs`).
+
+## Built-in Host Linux SSH & embedded Waydroid dual-plane bridge
+
+In addition to Android direct connect, `plugins/device-control` runs an in-process **Built-in Host
+Linux SSH** manager (`HostSshManager`, mounting `nodeId: "host-ssh:<hostId>"`) so Tsukaima can
+actively connect to remote Linux desktops, homelab servers, and embedded Waydroid containers over
+standard OpenSSH (`sshd` port 22) without pre-installing any remote `device-node` daemon:
+
+- **Persistent Ed25519 Keys & OpenSSH Multiplexing (`<TSUKAIMA_DATA_DIR>/device-control/ssh`)**:
+  `SshKeyManager` auto-provisions an unencrypted `id_ed25519` / `id_ed25519.pub` keypair (`0o700`
+  directory, `0o600` private key) and `known_hosts` file in the persistent data volume.
+  `SshCommandRunner` passes `-T` (8-bit clean binary stdout for PNG capture) and
+  `ControlMaster=auto` with a short hashed `/tmp/tsk-ssh-<sha256-16>` Unix domain socket so GUI
+  observations, shell commands, and remote Waydroid ADB calls reuse one warm SSH connection.
+- **Dual-Plane Target Mounting (Linux Host + Remote Waydroid / ADB)**:
+  - **Linux Plane (`linux:<hostId>`)**: `LinuxDesktopDriver` probes remote `/run/user/$UID/wayland-*`
+    and `/tmp/.X11-unix/X*` sockets automatically, parses `grim` PNG `IHDR` headers directly when
+    `xdpyinfo`/`wlr-randr` are absent, and supports native Wayland `wtype`/`ydotool` keyboard and
+    pointer fallbacks. On headless servers with no active compositor yet, `linux:<hostId>` mounts
+    with `["shell", "system"]` capabilities and upgrades automatically to full GUI capabilities once
+    a headless Wayland compositor (`weston --backend=headless-backend.so` or `cage`) starts.
+  - **Guarded `device_exec` Chat Tool (`device-control.exec`)**: Executes POSIX shell commands,
+    file/package administration, and container/Waydroid orchestration on `"shell"`-capable Linux
+    targets, gated by `allowRemoteShell`, `adminOnlyAct`, surface isolation (`surface: "chat"`), and
+    audit logging.
+  - **Embedded Waydroid / Android Plane (`android:<hostId>:<serial>`)**: When `discoverWaydroid` is
+    enabled, `HostSshManager` inspects `waydroid status` over the same `SshCommandRunner`, connects
+    the remote host's `adb` to Waydroid's bridge IP (`192.168.240.112:5555`), and mounts discovered
+    Waydroid/Redroid/USB Android instances as namespaced `android` targets with full `uiautomator`
+    `#ref` accessibility trees, touch gestures, and zero-token `EdgeWatcherEngine` monitoring.
+- **Admin Management RPCs (`device-control.ssh.{status,connect,disconnect,waydroid}`)**:
+  Expose public-key retrieval, strict endpoint/username validation, `storage.global`
+  (`ssh.savedHosts`) auto-reconnect, and one-click headless Weston + Waydroid session startup.

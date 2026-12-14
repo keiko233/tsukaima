@@ -25,6 +25,7 @@ import {
 	deviceControlManifest,
 } from "./manifest.ts";
 import { DeviceHostAdbSection } from "./ui-adb-section.tsx";
+import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
 import { DeviceTokensSection } from "./ui-tokens-section.tsx";
 
 function errorMessage(error: unknown): string {
@@ -123,6 +124,8 @@ function DeviceOverviewPanel() {
 
 			<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
 
+			<DeviceHostLinuxSshSection onSnapshotChange={setSnapshot} />
+
 			<DeviceTokensSection listenEndpoint={snapshot?.listenEndpoint ?? null} />
 
 			<PluginSection title={t.t("section_nodes")}>
@@ -135,10 +138,7 @@ function DeviceOverviewPanel() {
 				) : (
 					<div className="space-y-3">
 						{nodes.map((node) => (
-							<div
-								key={node.nodeId}
-								className="space-y-2 rounded-lg border border-border/70 p-3"
-							>
+							<div key={node.nodeId} className="space-y-2 rounded-lg border border-border/70 p-3">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<div>
 										<div className="text-sm font-medium">{node.nodeName}</div>
@@ -172,8 +172,7 @@ function DeviceOverviewPanel() {
 											<div>
 												<span className="font-medium">{target.label}</span>{" "}
 												<code className="font-mono text-[11px] text-muted-foreground">
-													({target.targetId} · {target.resolution.width}x
-													{target.resolution.height})
+													({target.targetId} · {target.resolution.width}x{target.resolution.height})
 												</code>
 											</div>
 											<div className="flex flex-wrap gap-1">
