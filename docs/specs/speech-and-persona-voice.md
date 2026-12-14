@@ -1,6 +1,6 @@
 # Speech synthesis, inbound STT, and Persona voice binding
 
-Status: Phase 1 implemented; Phase 2 full-duplex streaming specified
+Status: Phase 1 and Phase 2 implemented
 Owner: `@tsukaima/contracts`, `@tsukaima/sdk`, `@tsukaima/server`, `@tsukaima-plugin/onebot-napcat`, `@tsukaima-plugin/speech-generation`, `@tsukaima/web`
 
 ## 1. Purpose and current boundary
@@ -282,10 +282,20 @@ synthesis:
     `VoiceProfile`s & uploading zero-shot reference clips, binding Personas/conversations, and
     auditioning live previews.
 
-## 9. Phase 2 roadmap: real-time full-duplex voice over `context.ingress`
+## 9. Phase 2: WebUI voice UX and real-time full-duplex voice over `context.ingress`
 
-Phase 1 deliberately keeps channel media delivery discrete (`MessagePart` `type: "audio"`). Phase 2
-builds real-time low-latency voice calls on top of `context.ingress` without opening extra ports:
+Phase 2 completes both interactive WebUI voice authoring and real-time full-duplex voice calls on
+top of `context.ingress` without opening extra ports:
+
+- **WebUI voice UX**:
+  - Inline Persona voice binding & live audition inside Prompt Settings (`PersonaVoiceFields`) and
+    per-session conversation voice override inside the Session Inspector (`SessionVoiceOverrideCard`).
+  - Browser waveform reference clip trimmer & microphone recorder (`audio-wav-trim.ts` +
+    `SpeechClipTrimmer`) supporting frame-accurate 16-bit WAV slicing for `primaryRef` and
+    per-emotion `emotionRefs`.
+  - Chat composer microphone recorder (`VoiceComposerButton` + `speech-generation.transcribe` RPC +
+    `sessions.send` optional `parts`) supporting both draft transcription and voice-bubble delivery
+    that triggers `mirror-audio` Persona replies.
 
 - **Transport**: `context.ingress.registerWebSocket("/stream", { auth: { mode: "scoped", scope: "ingress:speech-generation" } })`
   at `/ws/plugins/speech-generation/stream` (authenticated via Better Auth admin session or

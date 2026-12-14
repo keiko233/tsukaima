@@ -54,6 +54,11 @@ export default defineConfig({
 				changeOrigin: true,
 				target: serverTarget,
 			},
+			"/ws": {
+				changeOrigin: true,
+				target: serverTarget,
+				ws: true,
+			},
 		},
 		strictPort: true,
 	},

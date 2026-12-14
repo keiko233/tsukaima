@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { conversations } from "@tsukaima/db";
-import { aiProviderModelSchema } from "@tsukaima/contracts";
+import { aiProviderModelSchema, type MachineTokenCreated } from "@tsukaima/contracts";
 import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
 import {
 	ONEBOT_AUDIO_TRANSCRIBE_BINDING,
@@ -477,4 +477,203 @@ describe("OneBot get_record audio fetch, policy-routed STT, and 4-tier Persona v
 			expect(outboundAudioFound).toBe(true);
 			expect(ttsVoices).toContain("coral");
 		}));
+
+	test("streams full-duplex VAD -> STT -> Persona-voice sentence TTS over /ws/plugins/speech-generation/stream with scoped machine tokens", async () => {
+		const dataDir = await fs.mkdtemp(join(tmpdir(), "tsukaima-speech-ws-"));
+		tempDirs.push(dataDir);
+		const { app, auth, lifecycle } = createApp({
+			TSUKAIMA_ADMIN_PASSWORD: "example-admin-password-5678",
+			TSUKAIMA_ADMIN_USERNAME: "admin",
+			TSUKAIMA_AUTH_SECRET: "example-auth-secret-placeholder-for-speech-ws-01",
+			TSUKAIMA_DATA_DIR: dataDir,
+		});
+		app.listen({ hostname: "127.0.0.1", port: 0 });
+		const port = app.server?.port;
+		if (port === undefined) throw new Error("expected Elysia listener port");
+		const baseHttp = `http://127.0.0.1:${port}`;
+		const baseWs = `ws://127.0.0.1:${port}`;
+		lifecycle.pluginHost.ingress.setPublicBaseUrl(baseHttp);
+
+		await lifecycle.start();
+		await auth.ensureInitialized();
+
+		try {
+			const synthesizedVoices: string[] = [];
+			lifecycle.pluginHost.registerModelProvider("duplex-prov", {
+				complete: async (req) => {
+					const reply = "收到你的实时语音啦！这是第二句流式回复。";
+					req.onTextDelta?.("收到你的实时语音啦！");
+					req.onTextDelta?.("这是第二句流式回复。");
+					return { modelId: "duplex-chat", providerId: "duplex-prov", text: reply };
+				},
+				createPort: () => ({ modelId: "duplex-chat", models: {}, providerId: "duplex-prov" }),
+				id: "duplex-prov",
+				listModels: () => [
+					{ capabilities: [MODEL_CAPABILITIES.basicChat], id: "duplex-chat" },
+					{ capabilities: [MODEL_CAPABILITIES.audioTranscribe], id: "duplex-stt" },
+					{ capabilities: [MODEL_CAPABILITIES.audioTts], id: "duplex-tts" },
+				],
+				synthesizeSpeech: async (req) => {
+					synthesizedVoices.push(req.voice ?? "default");
+					return {
+						audio: new Uint8Array([0x49, 0x44, 0x33, synthesizedVoices.length]),
+						durationMs: 360,
+						mimeType: "audio/mpeg",
+						modelId: "duplex-tts",
+						providerId: "duplex-prov",
+					};
+				},
+				transcribeAudio: async () => ({
+					language: "zh",
+					modelId: "duplex-stt",
+					providerId: "duplex-prov",
+					text: "呼叫白面鸮",
+				}),
+			});
+
+			lifecycle.routingPolicies = [
+				{
+					capability: MODEL_CAPABILITIES.basicChat,
+					fallbacks: [],
+					primary: { modelId: "duplex-chat", providerId: "duplex-prov" },
+				},
+				{
+					capability: MODEL_CAPABILITIES.audioTranscribe,
+					fallbacks: [],
+					primary: { modelId: "duplex-stt", providerId: "duplex-prov" },
+				},
+				{
+					capability: MODEL_CAPABILITIES.audioTts,
+					fallbacks: [],
+					primary: { modelId: "duplex-tts", providerId: "duplex-prov" },
+				},
+			];
+
+			await lifecycle.pluginHost.invokeRpc("speech-generation.profiles.upsert", {
+				id: "ptilopsis-voice",
+				name: "Ptilopsis",
+				providerBindings: { openai: { voice: "sage" } },
+			});
+			const persona = await lifecycle.conversationPolicy.upsertPersona({
+				name: "Ptilopsis",
+				prompt: "You are Ptilopsis.",
+				summary: "Duplex test persona",
+				voice: { voiceProfileId: "ptilopsis-voice" },
+			});
+			const chat = await createLocalChat(lifecycle, {
+				sessionTitle: "Duplex Call",
+				title: "Duplex Voice Chat",
+			});
+			await lifecycle.conversationPolicy.bindPersona({
+				conversationId: chat.sessionId,
+				personaId: persona.id,
+				scope: "conversation",
+			});
+
+			// Issue scoped machine token for ingress:speech-generation
+			const issued = (await lifecycle.pluginHost.invokeRpc("speech-generation.tokens.issue", {
+				expiresInDays: 30,
+				name: "Desktop Voice Overlay",
+			})) as MachineTokenCreated;
+			expect(issued.secret.startsWith("tsk_m_")).toBe(true);
+			expect(issued.token.scopes).toEqual(["ingress:speech-generation"]);
+
+			// Foreign-scoped machine token is rejected on WebSocket upgrade
+			const foreign = await auth.machineTokens.create({
+				name: "Foreign Token",
+				scopes: ["ingress:mcp"],
+			});
+			const rejected = await new Promise<boolean>((resolve) => {
+				const badWs = new WebSocket(
+					`${baseWs}/ws/plugins/speech-generation/stream?access_token=${encodeURIComponent(foreign.secret)}`,
+				);
+				badWs.addEventListener("open", () => {
+					badWs.close();
+					resolve(false);
+				});
+				badWs.addEventListener("error", () => resolve(true));
+				badWs.addEventListener("close", () => resolve(true));
+			});
+			expect(rejected).toBe(true);
+
+			// Connect authenticated WebSocket client and run full PCM VAD -> STT -> multi-sentence TTS loop
+			const jsonEvents: Array<Record<string, unknown>> = [];
+			const binaryChunks: Uint8Array[] = [];
+
+			const ws = new WebSocket(
+				`${baseWs}/ws/plugins/speech-generation/stream?access_token=${encodeURIComponent(issued.secret)}`,
+			);
+			ws.binaryType = "arraybuffer";
+
+			await new Promise<void>((resolve, reject) => {
+				ws.addEventListener("open", () => resolve(), { once: true });
+				ws.addEventListener("error", () => reject(new Error("ws open failed")), { once: true });
+			});
+
+			ws.addEventListener("message", (ev) => {
+				if (ev.data instanceof ArrayBuffer) {
+					binaryChunks.push(new Uint8Array(ev.data));
+					return;
+				}
+				if (typeof ev.data === "string") {
+					jsonEvents.push(JSON.parse(ev.data) as Record<string, unknown>);
+				}
+			});
+
+			ws.send(
+				JSON.stringify({
+					conversationId: chat.sessionId,
+					sampleRate: 16_000,
+					silenceHoldMs: 120,
+					type: "session.start",
+					vadThreshold: 0.03,
+				}),
+			);
+
+			for (let i = 0; i < 40 && !jsonEvents.some((e) => e.type === "session.ready"); i += 1) {
+				await Bun.sleep(15);
+			}
+			const ready = jsonEvents.find((e) => e.type === "session.ready");
+			expect(ready).toBeDefined();
+			expect(ready?.voiceProfileId).toBe("ptilopsis-voice");
+			expect(ready?.personaName).toBe("Ptilopsis");
+
+			// Stream 6 frames (120 ms) of 440 Hz tone PCM followed by 8 frames (160 ms) of silence
+			const tone = new Int16Array(320);
+			for (let i = 0; i < 320; i += 1) {
+				tone[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / 16_000) * 14_000);
+			}
+			const silence = new Int16Array(320);
+			for (let i = 0; i < 6; i += 1) {
+				ws.send(new Uint8Array(tone.buffer));
+			}
+			for (let i = 0; i < 8; i += 1) {
+				ws.send(new Uint8Array(silence.buffer));
+			}
+
+			for (let i = 0; i < 60 && !jsonEvents.some((e) => e.type === "turn.complete"); i += 1) {
+				await Bun.sleep(20);
+			}
+
+			expect(jsonEvents.some((e) => e.type === "vad.speech_start")).toBe(true);
+			expect(jsonEvents.some((e) => e.type === "vad.speech_end")).toBe(true);
+			expect(jsonEvents.some((e) => e.type === "stt.transcript" && e.text === "呼叫白面鸮")).toBe(
+				true,
+			);
+			expect(jsonEvents.some((e) => e.type === "turn.complete")).toBe(true);
+			expect(binaryChunks.length).toBe(2);
+			expect(synthesizedVoices).toEqual(["sage", "sage"]);
+
+			ws.send(JSON.stringify({ type: "session.stop" }));
+			ws.close();
+
+			const revoked = (await lifecycle.pluginHost.invokeRpc("speech-generation.tokens.revoke", {
+				tokenId: issued.token.id,
+			})) as { revoked: boolean };
+			expect(revoked.revoked).toBe(true);
+		} finally {
+			await lifecycle.stop();
+			await app.stop(true);
+		}
+	});
 });

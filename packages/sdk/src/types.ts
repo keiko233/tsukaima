@@ -274,6 +274,7 @@ export interface PluginModelCompleteRequest {
 	readonly maxTokens?: number;
 	readonly reasoning?: PluginModelReasoningLevel;
 	readonly temperature?: number;
+	readonly onTextDelta?: ((delta: string) => void) | undefined;
 	readonly signal?: AbortSignal;
 }
 

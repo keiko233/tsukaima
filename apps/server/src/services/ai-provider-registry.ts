@@ -1154,9 +1154,21 @@ export class AiProviderRegistry {
 					topP: model.topP,
 				});
 				try {
+					const onDelta = request.onTextDelta;
 					const result = await chat({
 						abortController,
 						adapter: resolved.adapter,
+						...(onDelta === undefined
+							? {}
+							: {
+									middleware: [
+										{
+											onChunk(_ctx, chunk) {
+												if (chunk.type === "TEXT_MESSAGE_CONTENT") onDelta(chunk.delta);
+											},
+										},
+									],
+								}),
 						messages,
 						...(modelOptions === undefined ? {} : { modelOptions }),
 						...(request.reasoning !== undefined && model.supportsReasoning

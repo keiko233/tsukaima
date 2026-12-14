@@ -70,6 +70,7 @@ export interface SpeechSynthesizeJobInput {
 
 export type SpeechSynthesizeOutcome =
 	| {
+			readonly audio: Uint8Array;
 			readonly backendId: string;
 			readonly durationMs?: number | undefined;
 			readonly emotion?: string | undefined;
@@ -311,6 +312,7 @@ export class SpeechSynthesizerService {
 			});
 
 			return {
+				audio: result.audio,
 				backendId: target.backend.id,
 				...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
 				...(prepared.emotion === undefined ? {} : { emotion: prepared.emotion }),

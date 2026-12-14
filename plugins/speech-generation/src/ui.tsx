@@ -20,6 +20,7 @@ import { i18n } from "./i18n.ts";
 import { SPEECH_SNAPSHOT_RPC, speechGenerationManifest } from "./manifest.ts";
 import type { SpeechGenerationSnapshot } from "./rpc.ts";
 import { SpeechProfilesSection } from "./ui-profiles-section.tsx";
+import { SpeechStreamTokensSection } from "./ui-tokens-section.tsx";
 
 const BACKEND_PRESETS: Readonly<Record<string, SpeechBackendConfig>> = {
 	fish: {
@@ -134,6 +135,7 @@ function SpeechOverviewPanel() {
 			</PluginSection>
 
 			<SpeechProfilesSection profiles={profiles} onSnapshotChange={setSnapshot} />
+			<SpeechStreamTokensSection realtimeStreamPath={snapshot?.realtimeStreamWsPath ?? null} />
 		</PluginPage>
 	);
 }

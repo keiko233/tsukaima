@@ -3,7 +3,9 @@
 	"version": "0.1.0",
 	"apiVersion": "1",
 	"kind": "builtin",
-	"migrations": { "directory": "migrations" },
+	"migrations": {
+		"directory": "migrations"
+	},
 	"permissions": [
 		"ui.panel",
 		"tools",
@@ -14,10 +16,16 @@
 		"storage.global",
 		"audit.write",
 		"ingress.http",
-		"ingress.public"
+		"ingress.public",
+		"ingress.ws",
+		"ingress.tokens"
 	],
 	"tools": [],
-	"hooks": [{ "name": "after.reply" }],
+	"hooks": [
+		{
+			"name": "after.reply"
+		}
+	],
 	"ui": [],
 	"configSchema": {
 		"type": "object",

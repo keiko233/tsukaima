@@ -5,6 +5,7 @@ import { parseSpeechGenerationConfig, type SpeechGenerationConfig } from "./conf
 import { clearGptSovitsWeightCache } from "./drivers/gpt-sovits.ts";
 import { speechGenerationManifest } from "./manifest.ts";
 import { VoiceProfileStore } from "./profile-store.ts";
+import { RealtimeVoiceStreamGateway } from "./realtime-stream.ts";
 import { ReferenceAudioIngress } from "./ref-ingress.ts";
 import { registerSpeechRpc } from "./rpc.ts";
 import { SpeechSynthesizerService } from "./service.ts";
@@ -32,6 +33,10 @@ export {
 	SPEECH_PROFILES_LIST_RPC,
 	SPEECH_PROFILES_UPSERT_RPC,
 	SPEECH_REF_INGRESS_SUBPATH,
+	SPEECH_STREAM_INGRESS_SUBPATH,
+	SPEECH_TOKENS_ISSUE_RPC,
+	SPEECH_TOKENS_LIST_RPC,
+	SPEECH_TOKENS_REVOKE_RPC,
 	SPEECH_REFS_UPLOAD_RPC,
 	SPEECH_SNAPSHOT_RPC,
 	SPEECH_SYNTHESIZE_PREVIEW_RPC,
@@ -49,7 +54,15 @@ export {
 	type WavDecodedAudio,
 } from "./audio-wav-trim.ts";
 export { VoiceProfileStore } from "./profile-store.ts";
+export { RealtimeVoiceStreamGateway } from "./realtime-stream.ts";
+export {
+	computeInt16Rms,
+	RealtimePcmVad,
+	type RealtimeVadEvents,
+	type RealtimeVadOptions,
+} from "./realtime-vad.ts";
 export { ReferenceAudioIngress } from "./ref-ingress.ts";
+export { IncrementalSentenceSplitter } from "./sentence-splitter.ts";
 export { renderSpeechTurnContextHint, type SpeechGenerationSnapshot } from "./rpc.ts";
 export {
 	prepareSpeechScript,
@@ -118,6 +131,13 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 			store,
 		});
 		const transcriber = new SpeechTranscribeService({ context });
+		const realtimeStream = new RealtimeVoiceStreamGateway({
+			context,
+			getConfig: () => currentConfig,
+			ingress: context.ingress,
+			synthesizer,
+			transcriber,
+		});
 
 		const recentToolVoiceAtMs = new Map<string, number>();
 		const autoVoiceInFlight = new Set<string>();
@@ -126,6 +146,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 		const syncStatus = async (): Promise<void> => {
 			if (!currentConfig.enabled) {
 				refIngress.dispose();
+				realtimeStream.dispose();
 				context.ui.setStatus({
 					code: "status_disabled",
 					level: "warning",
@@ -134,6 +155,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 				return;
 			}
 			refIngress.mount();
+			realtimeStream.mount();
 			const profiles = await store.listProfiles().catch(() => []);
 			const enabledBackends = currentConfig.backends.filter((b) => b.enabled).length;
 			context.ui.setStatus({
@@ -141,6 +163,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 				details: {
 					autoReplyMode: currentConfig.autoReplyMode,
 					defaultBackendId: currentConfig.defaultBackendId,
+					realtimeStreamMounted: realtimeStream.available,
 					refIngressMounted: refIngress.available,
 				},
 				level: "ok",
@@ -154,6 +177,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 
 		const disposers: Array<() => void> = [];
 		disposers.push(() => refIngress.dispose());
+		disposers.push(() => realtimeStream.dispose());
 		if (context.settings !== undefined) {
 			disposers.push(
 				context.settings.onChange((nextRaw) => {
@@ -176,6 +200,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 			context,
 			getConfig: () => currentConfig,
 			onProfilesChanged: syncStatus,
+			realtimeStream,
 			refIngress,
 			store,
 			synthesizer,
