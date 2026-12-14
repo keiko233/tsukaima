@@ -1,0 +1,2106 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tsukaima · UI/UX 架构重构设计稿（Plugin Sidebar &amp; 场景分层）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+	--paper: #faf9f7;
+	--side: #f3f2ee;
+	--rail: #efeeea;
+	--surface: #ffffff;
+	--ink: #1f1e1d;
+	--ink-soft: #3d3b37;
+	--muted: #6b6861;
+	--faint: #858279;
+	--line: rgba(31, 30, 29, 0.10);
+	--line2: rgba(31, 30, 29, 0.18);
+	--accent: #48667b;
+	--accent-soft: rgba(72, 102, 123, 0.11);
+	--accent-fg: #faf9f7;
+	--sage: #3b6b51;
+	--sage-soft: rgba(59, 107, 81, 0.12);
+	--amber: #946a1c;
+	--amber-soft: rgba(148, 106, 28, 0.12);
+	--terra: #b5483d;
+	--terra-soft: rgba(181, 72, 61, 0.12);
+	--hover: rgba(31, 30, 29, 0.045);
+	--active: rgba(31, 30, 29, 0.08);
+	--field-bg: rgba(255, 255, 255, 0.65);
+	--bar-bg: #e7e5df;
+	--serif: "Newsreader", "Noto Serif SC", Georgia, serif;
+	--sans: "IBM Plex Sans", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+	--mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+	color-scheme: light;
+}
+:root[data-theme="dark"] {
+	--paper: #191a1c;
+	--side: #141517;
+	--rail: #101113;
+	--surface: #202226;
+	--ink: #ece9e2;
+	--ink-soft: #d2cec5;
+	--muted: #9a968d;
+	--faint: #6f6c65;
+	--line: rgba(236, 233, 226, 0.085);
+	--line2: rgba(236, 233, 226, 0.16);
+	--accent: #8faec4;
+	--accent-soft: rgba(143, 174, 196, 0.14);
+	--accent-fg: #141517;
+	--sage: #7bb395;
+	--sage-soft: rgba(123, 179, 149, 0.14);
+	--amber: #d7ab57;
+	--amber-soft: rgba(215, 171, 87, 0.14);
+	--terra: #e27c72;
+	--terra-soft: rgba(226, 124, 114, 0.14);
+	--hover: rgba(236, 233, 226, 0.045);
+	--active: rgba(236, 233, 226, 0.085);
+	--field-bg: rgba(236, 233, 226, 0.035);
+	--bar-bg: #0b0c0d;
+	color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+	background: var(--bar-bg);
+	color: var(--ink);
+	font: 400 13.5px/1.55 var(--sans);
+	-webkit-font-smoothing: antialiased;
+	display: flex;
+	flex-direction: column;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+input, select, textarea { font: inherit; color: var(--ink); }
+code, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* Preview Bar */
+.preview-bar {
+	height: 40px;
+	flex: none;
+	background: var(--bar-bg);
+	border-bottom: 1px solid var(--line);
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 12px;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.preview-bar::-webkit-scrollbar { display: none; }
+.preview-badge {
+	font: 600 10.5px/1 var(--mono);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--accent);
+	background: var(--accent-soft);
+	padding: 4px 7px;
+	border-radius: 5px;
+	white-space: nowrap;
+}
+.preview-pills {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: 1;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.preview-pills::-webkit-scrollbar { display: none; }
+.pill {
+	font-size: 12px;
+	color: var(--muted);
+	padding: 4px 9px;
+	border-radius: 6px;
+	white-space: nowrap;
+	transition: background 0.14s, color 0.14s;
+}
+.pill:hover { background: var(--hover); color: var(--ink); }
+.pill.on { background: var(--active); color: var(--ink); font-weight: 500; }
+.preview-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: none;
+	margin-left: auto;
+}
+.seg {
+	display: inline-flex;
+	background: var(--side);
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	padding: 2px;
+	gap: 2px;
+}
+.seg button {
+	font-size: 11.5px;
+	padding: 3px 8px;
+	border-radius: 5px;
+	color: var(--muted);
+	transition: background 0.12s, color 0.12s;
+}
+.seg button.on { background: var(--active); color: var(--ink); font-weight: 500; }
+
+/* Viewport Stage */
+.stage {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	align-items: stretch;
+	justify-content: center;
+	overflow: hidden;
+	background: var(--bar-bg);
+}
+.stage.mobile-mode {
+	padding: 16px;
+	align-items: center;
+}
+.shell {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	background: var(--paper);
+	position: relative;
+	overflow: hidden;
+}
+.stage.mobile-mode .shell {
+	flex: none;
+	width: 390px;
+	height: min(780px, 100%);
+	border-radius: 26px;
+	border: 1px solid var(--line2);
+	box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.55);
+	flex-direction: column;
+}
+
+/* App Rail */
+.rail {
+	width: 52px;
+	flex: none;
+	background: var(--rail);
+	border-right: 1px solid var(--line);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 10px 0;
+	gap: 4px;
+	z-index: 10;
+}
+.rail-logo {
+	width: 32px;
+	height: 32px;
+	border-radius: 8px;
+	display: grid;
+	place-items: center;
+	margin-bottom: 6px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font: 600 14px var(--serif);
+}
+.rail-group {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	width: 100%;
+}
+.rail-sep {
+	width: 22px;
+	height: 1px;
+	background: var(--line2);
+	margin: 6px 0;
+}
+.rail-spacer { flex: 1; }
+.rbtn {
+	width: 36px;
+	height: 36px;
+	border-radius: 8px;
+	display: grid;
+	place-items: center;
+	color: var(--muted);
+	position: relative;
+	transition: background 0.14s, color 0.14s;
+}
+.rbtn:hover { background: var(--hover); color: var(--ink); }
+.rbtn.on { background: var(--active); color: var(--ink); }
+.rbtn.on::before {
+	content: "";
+	position: absolute;
+	left: -8px;
+	top: 8px;
+	bottom: 8px;
+	width: 2.5px;
+	border-radius: 2px;
+	background: var(--accent);
+}
+.rbtn svg {
+	width: 18px;
+	height: 18px;
+	stroke: currentColor;
+	fill: none;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.rbtn .badge {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	min-width: 14px;
+	height: 14px;
+	padding: 0 3px;
+	border-radius: 99px;
+	background: var(--ink);
+	color: var(--paper);
+	font: 600 9px/14px var(--mono);
+	text-align: center;
+}
+.rbtn .dot-amber {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--amber);
+}
+.rbtn.pinned-plugin {
+	border: 1px solid transparent;
+}
+.rbtn.pinned-plugin .pin-dot {
+	position: absolute;
+	bottom: 3px;
+	right: 3px;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--sage);
+}
+
+/* Mobile Tab Bar */
+.mobile-tabs {
+	display: none;
+	height: 58px;
+	flex: none;
+	background: var(--rail);
+	border-top: 1px solid var(--line);
+	grid-template-columns: repeat(5, 1fr);
+}
+.mtab {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	font-size: 10.5px;
+	color: var(--muted);
+	position: relative;
+}
+.mtab.on { color: var(--ink); font-weight: 500; }
+.mtab svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Body Area (Sidebar + Main) */
+.shell-body {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	position: relative;
+}
+
+/* Unified Resizable Sidebar */
+.sidebar {
+	width: 260px;
+	flex: none;
+	background: var(--side);
+	border-right: 1px solid var(--line);
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	position: relative;
+}
+.sidebar-resizer {
+	position: absolute;
+	top: 0;
+	right: -3px;
+	bottom: 0;
+	width: 6px;
+	cursor: col-resize;
+	z-index: 15;
+}
+.sidebar-resizer:hover, .sidebar-resizer.dragging {
+	background: var(--accent-soft);
+}
+.side-head {
+	flex: none;
+	padding: 14px 12px 10px;
+	border-bottom: 1px solid var(--line);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.side-title-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 28px;
+}
+.side-title {
+	font: 600 14px/1.2 var(--sans);
+	color: var(--ink);
+	flex: 1;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.side-back {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 12px;
+	color: var(--muted);
+	padding: 4px 7px;
+	margin-left: -6px;
+	border-radius: 6px;
+}
+.side-back:hover { background: var(--hover); color: var(--ink); }
+.side-back svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.icon-btn {
+	width: 28px;
+	height: 28px;
+	border-radius: 6px;
+	display: grid;
+	place-items: center;
+	color: var(--muted);
+	transition: background 0.12s, color 0.12s;
+}
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.icon-btn.on { color: var(--accent); background: var(--accent-soft); }
+.icon-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+.search-wrap {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+.search-wrap svg {
+	position: absolute;
+	left: 9px;
+	width: 14px;
+	height: 14px;
+	stroke: var(--faint);
+	fill: none;
+	stroke-width: 1.8;
+	pointer-events: none;
+}
+.search-input {
+	width: 100%;
+	height: 30px;
+	padding: 0 10px 0 28px;
+	border-radius: 7px;
+	border: 1px solid var(--line);
+	background: var(--field-bg);
+	font-size: 12.5px;
+	outline: none;
+}
+.search-input:focus { border-color: var(--accent); }
+
+.side-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 10px 8px 18px;
+}
+.side-group-label {
+	font: 600 10.5px/1 var(--sans);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--faint);
+	padding: 12px 8px 6px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.side-group-label:first-child { padding-top: 4px; }
+.sitem {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 8px;
+	border-radius: 7px;
+	color: var(--muted);
+	font-size: 13px;
+	text-align: left;
+	transition: background 0.12s, color 0.12s;
+	margin-bottom: 1px;
+}
+.sitem:hover { background: var(--hover); color: var(--ink); }
+.sitem.on { background: var(--active); color: var(--ink); font-weight: 500; }
+.sitem .s-icon {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	display: grid;
+	place-items: center;
+	color: var(--faint);
+}
+.sitem.on .s-icon { color: var(--accent); }
+.sitem .s-icon svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.sitem .s-main { flex: 1; min-width: 0; }
+.sitem .s-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sitem .s-sub { display: block; font: 11px var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sitem .s-meta {
+	font: 11px var(--mono);
+	color: var(--faint);
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+.sdot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--faint); }
+.sdot.ok { background: var(--sage); }
+.sdot.warn { background: var(--amber); }
+.sdot.err { background: var(--terra); }
+.pill-ct {
+	font: 500 10.5px var(--mono);
+	padding: 1px 6px;
+	border-radius: 99px;
+	background: var(--active);
+	color: var(--ink-soft);
+}
+.pill-ct.amber { background: var(--amber-soft); color: var(--amber); }
+.side-footer-note {
+	margin: 10px 8px 0;
+	padding: 8px 10px;
+	border-left: 2px solid var(--accent);
+	background: var(--accent-soft);
+	border-radius: 0 6px 6px 0;
+	font-size: 11.5px;
+	color: var(--ink-soft);
+	line-height: 1.45;
+}
+
+/* Main Content */
+.main {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--paper);
+	overflow: hidden;
+}
+.mobile-topbar {
+	display: none;
+	height: 46px;
+	flex: none;
+	border-bottom: 1px solid var(--line);
+	padding: 0 10px;
+	align-items: center;
+	gap: 8px;
+	background: var(--paper);
+}
+.main-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+}
+.col-narrow { max-width: 740px; margin: 0 auto; padding: 32px 36px 72px; }
+.col-wide { max-width: 1060px; margin: 0 auto; padding: 28px 36px 72px; }
+.fullbleed { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Editorial Typography & Primitives */
+.eyebrow {
+	font: 500 11.5px var(--mono);
+	color: var(--muted);
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.eyebrow button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.page-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 14px;
+	flex-wrap: wrap;
+	padding-bottom: 16px;
+}
+.page-head h1 {
+	font: 500 28px/1.15 var(--serif);
+	margin: 4px 0 0;
+	letter-spacing: -0.015em;
+	color: var(--ink);
+}
+.page-meta {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-top: 6px;
+	font-size: 12px;
+	color: var(--muted);
+	flex-wrap: wrap;
+}
+.page-meta .sep { width: 1px; height: 11px; background: var(--line2); }
+.page-head-right {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	padding: 0 11px;
+	border-radius: 7px;
+	font-size: 12.5px;
+	font-weight: 500;
+	border: 1px solid var(--line2);
+	background: transparent;
+	color: var(--ink);
+	transition: background 0.12s, border-color 0.12s;
+}
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.btn.primary:hover { opacity: 0.9; }
+.btn.accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.btn.danger { color: var(--terra); border-color: var(--terra-soft); background: var(--terra-soft); }
+.btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
+.btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+
+.sw {
+	width: 34px;
+	height: 20px;
+	border-radius: 99px;
+	background: var(--line2);
+	position: relative;
+	transition: background 0.15s;
+	flex: none;
+}
+.sw::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--paper);
+	transition: left 0.15s;
+}
+.sw.on { background: var(--accent); }
+.sw.on::after { left: 16px; }
+
+.tabs {
+	display: flex;
+	gap: 22px;
+	border-bottom: 1px solid var(--line);
+	margin-bottom: 24px;
+}
+.tab {
+	padding: 9px 0;
+	font-size: 13px;
+	color: var(--muted);
+	position: relative;
+}
+.tab:hover { color: var(--ink); }
+.tab.on { color: var(--ink); font-weight: 500; }
+.tab.on::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -1px;
+	height: 2px;
+	background: var(--accent);
+}
+
+.kpis {
+	display: flex;
+	margin-bottom: 26px;
+	flex-wrap: wrap;
+	gap: 16px 0;
+}
+.kpi {
+	flex: 1;
+	min-width: 120px;
+	padding: 0 18px;
+	border-left: 1px solid var(--line);
+}
+.kpi:first-child { padding-left: 0; border-left: 0; }
+.kpi b {
+	display: block;
+	font: 400 26px/1.15 var(--serif);
+	font-variant-numeric: tabular-nums;
+	color: var(--ink);
+}
+.kpi span { font-size: 12px; color: var(--muted); }
+
+.sec-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	margin: 24px 0 8px;
+}
+.sec-head:first-child { margin-top: 0; }
+.sec-head h2 {
+	font: 600 11px var(--sans);
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: var(--muted);
+	margin: 0;
+}
+.sec-link { font-size: 12px; color: var(--accent); font-weight: 500; }
+.sec-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.hairline-list { border-top: 1px solid var(--line); }
+.hrow {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 4px;
+	border-bottom: 1px solid var(--line);
+	flex-wrap: wrap;
+}
+.hrow.clickable { cursor: pointer; }
+.hrow.clickable:hover { background: var(--hover); }
+.hrow-label { flex: 1; min-width: 180px; }
+.hrow-label strong { display: block; font-weight: 500; font-size: 13.5px; color: var(--ink); }
+.hrow-label span { display: block; font-size: 12px; color: var(--muted); }
+.tag {
+	font: 500 11px var(--mono);
+	padding: 2px 7px;
+	border-radius: 5px;
+	border: 1px solid var(--line);
+	color: var(--muted);
+}
+.tag.sage { color: var(--sage); background: var(--sage-soft); border-color: transparent; }
+.tag.amber { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+.tag.terra { color: var(--terra); background: var(--terra-soft); border-color: transparent; }
+.tag.accent { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+
+.drawer-indent {
+	margin: 4px 0 12px 10px;
+	padding: 8px 0 8px 14px;
+	border-left: 2px solid var(--accent);
+	font-size: 12.5px;
+	color: var(--ink-soft);
+}
+
+.field-input, .field-select {
+	height: 32px;
+	border-radius: 7px;
+	border: 1px solid var(--line2);
+	background: var(--field-bg);
+	padding: 0 10px;
+	font-size: 13px;
+	outline: none;
+}
+.field-input:focus, .field-select:focus { border-color: var(--accent); }
+
+/* Device Control Full-bleed Console */
+.dc-toolbar {
+	flex: none;
+	height: 48px;
+	border-bottom: 1px solid var(--line);
+	padding: 0 16px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	background: var(--paper);
+	overflow-x: auto;
+}
+.dc-stage {
+	flex: 1;
+	min-height: 0;
+	background: #0d0e10;
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+	overflow: hidden;
+}
+.dc-screen {
+	width: 100%;
+	max-width: 820px;
+	aspect-ratio: 16 / 9;
+	border-radius: 10px;
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	background: linear-gradient(135deg, #1a212b 0%, #141920 55%, #1d2428 100%);
+	position: relative;
+	overflow: hidden;
+	box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+	display: flex;
+	flex-direction: column;
+}
+.dc-screen.portrait {
+	max-width: 310px;
+	aspect-ratio: 9 / 17;
+}
+.dc-mock-top {
+	height: 28px;
+	background: rgba(0, 0, 0, 0.35);
+	border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 12px;
+	font: 11px var(--mono);
+	color: #aeb6c2;
+}
+.dc-mock-body {
+	flex: 1;
+	padding: 18px;
+	position: relative;
+	display: grid;
+	grid-template-columns: 180px 1fr;
+	gap: 14px;
+}
+.dc-screen.portrait .dc-mock-body {
+	grid-template-columns: 1fr;
+}
+.dc-mock-card {
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 8px;
+	padding: 12px;
+	color: #d6dbe2;
+	font-size: 12px;
+}
+.som-box {
+	position: absolute;
+	border: 1.5px solid #7bb395;
+	background: rgba(123, 179, 149, 0.12);
+	border-radius: 5px;
+	cursor: pointer;
+	transition: background 0.12s;
+}
+.som-box:hover { background: rgba(123, 179, 149, 0.28); }
+.som-id {
+	position: absolute;
+	top: -10px;
+	left: -2px;
+	background: #7bb395;
+	color: #101412;
+	font: 600 10px/14px var(--mono);
+	padding: 0 4px;
+	border-radius: 3px;
+}
+.dc-quickbar {
+	flex: none;
+	height: 44px;
+	border-top: 1px solid var(--line);
+	background: var(--side);
+	padding: 0 16px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	overflow-x: auto;
+}
+
+/* Sticker Grid */
+.sticker-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+	gap: 14px;
+}
+.sticker-tile {
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--surface);
+	display: flex;
+	flex-direction: column;
+}
+.sticker-art {
+	height: 112px;
+	display: grid;
+	place-items: center;
+	font-size: 40px;
+	background: var(--side);
+	position: relative;
+}
+.sticker-info {
+	padding: 10px 11px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.sticker-title { font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.sticker-tags { font: 11px var(--mono); color: var(--muted); }
+.sticker-actions { display: flex; gap: 6px; margin-top: 2px; }
+
+/* Memory VFS Editor */
+.vfs-editor {
+	width: 100%;
+	min-height: 260px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--field-bg);
+	padding: 14px 16px;
+	font: 13px/1.65 var(--mono);
+	color: var(--ink);
+	resize: vertical;
+	outline: none;
+}
+.vfs-editor:focus { border-color: var(--accent); }
+
+/* Log Drawer */
+.log-drawer {
+	position: absolute;
+	left: 52px;
+	right: 0;
+	bottom: 0;
+	height: 190px;
+	background: var(--rail);
+	border-top: 1px solid var(--line2);
+	display: none;
+	flex-direction: column;
+	z-index: 30;
+}
+.log-drawer.open { display: flex; }
+.log-head {
+	height: 32px;
+	padding: 0 12px;
+	border-bottom: 1px solid var(--line);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font: 500 11.5px var(--mono);
+	color: var(--muted);
+}
+.log-body {
+	flex: 1;
+	overflow: auto;
+	padding: 8px 12px;
+	font: 11.5px/1.6 var(--mono);
+	color: var(--ink-soft);
+}
+
+/* Toast */
+.toast-wrap {
+	position: fixed;
+	right: 18px;
+	bottom: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	z-index: 99;
+	pointer-events: none;
+}
+.toast {
+	background: var(--ink);
+	color: var(--paper);
+	padding: 8px 13px;
+	border-radius: 8px;
+	font-size: 12.5px;
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+/* Mobile Layout Overrides */
+.stage.mobile-mode .rail { display: none; }
+.stage.mobile-mode .mobile-tabs { display: grid; }
+.stage.mobile-mode .sidebar { width: 100% !important; border-right: 0; }
+.stage.mobile-mode .sidebar-resizer { display: none; }
+.stage.mobile-mode .shell.m-pane-content .sidebar { display: none; }
+.stage.mobile-mode .shell.m-pane-sidebar .main { display: none; }
+.stage.mobile-mode .shell.m-pane-content .mobile-tabs { display: none; }
+.stage.mobile-mode .mobile-topbar { display: flex; }
+.stage.mobile-mode .col-narrow,
+.stage.mobile-mode .col-wide { padding: 18px 16px 40px; }
+.stage.mobile-mode .log-drawer { left: 0; }
+.stage.mobile-mode .dc-mock-body { grid-template-columns: 1fr; }
+
+@media (max-width: 767px) {
+	.rail { display: none; }
+	.mobile-tabs { display: grid; }
+	.sidebar { width: 100% !important; border-right: 0; }
+	.sidebar-resizer { display: none; }
+	.shell.m-pane-content .sidebar { display: none; }
+	.shell.m-pane-sidebar .main { display: none; }
+	.shell.m-pane-content .mobile-tabs { display: none; }
+	.mobile-topbar { display: flex; }
+	.col-narrow, .col-wide { padding: 18px 16px 40px; }
+	.log-drawer { left: 0; }
+}
+</style>
+</head>
+<body>
+	<!-- Design Prototype Control Bar -->
+	<div class="preview-bar" role="region" aria-label="设计稿场景切换">
+		<span class="preview-badge">UX Prototype</span>
+		<div class="preview-pills" id="scenarioPills"></div>
+		<div class="preview-actions">
+			<div class="seg" role="group" aria-label="视口切换">
+				<button type="button" id="vpDesktop" class="on">桌面三栏</button>
+				<button type="button" id="vpMobile">移动端 390px</button>
+			</div>
+			<div class="seg" role="group" aria-label="主题切换">
+				<button type="button" id="thDark" class="on">Deep Ink</button>
+				<button type="button" id="thLight">Warm Paper</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- Application Stage -->
+	<div class="stage" id="stage">
+		<div class="shell m-pane-content" id="shell">
+			<!-- Desktop App Rail -->
+			<nav class="rail" id="rail" aria-label="主导航"></nav>
+
+			<!-- Unified Sidebar + Main Content -->
+			<div class="shell-body">
+				<aside class="sidebar" id="sidebar" aria-label="侧边栏"></aside>
+				<main class="main" id="main">
+					<div class="mobile-topbar" id="mobileTopbar"></div>
+					<div id="mainContent" style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;"></div>
+				</main>
+			</div>
+
+			<!-- Mobile Bottom Tab Bar -->
+			<nav class="mobile-tabs" id="mobileTabs" aria-label="移动端导航"></nav>
+
+			<!-- Live Log Drawer -->
+			<div class="log-drawer" id="logDrawer" aria-label="实时日志">
+				<div class="log-head">
+					<span>RUNTIME LOGS · Ctrl+`</span>
+					<button type="button" class="btn sm" id="closeLogs">收起</button>
+				</div>
+				<div class="log-body" id="logBody">
+					<div><span style="color:var(--faint)">12:48:02</span> <span style="color:var(--sage)">INFO</span> [shell] Unified AdminShell sidebar mounted (width: 260px)</div>
+					<div><span style="color:var(--faint)">12:48:03</span> <span style="color:var(--sage)">INFO</span> [plugin-ui] Loaded surface metadata for 11 plugins (5 workbenches, 1 channel, 5 extensions)</div>
+					<div><span style="color:var(--faint)">12:48:05</span> <span style="color:var(--accent)">DEBUG</span> [device-control] LiveConsoleIngressController subscribed target=kde-desktop (60fps, a11y=AT-SPI2)</div>
+					<div><span style="color:var(--faint)">12:48:09</span> <span style="color:var(--amber)">WARN</span> [mcp] Server "postgres-prod" requires OAuth re-authorization</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+const ICONS = {
+	chat: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+	workspace: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2.5L7 15"/><path d="M13 15h4"/></svg>',
+	tasks: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+	directory: '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+	memories: '<svg viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>',
+	plugins: '<svg viewBox="0 0 24 24"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.315 8.685a.98.98 0 0 1 .837-.276c.47.07.802.48.968.925a2.501 2.501 0 1 0 3.214-3.214c-.446-.166-.855-.497-.925-.968a.979.979 0 0 1 .276-.837l1.61-1.61a2.404 2.404 0 0 1 1.705-.707c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>',
+	settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>',
+	logs: '<svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+	monitor: '<svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+	sticker: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>',
+	plug: '<svg viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>',
+	mic: '<svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+	image: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
+	pin: '<svg viewBox="0 0 24 24"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>',
+	back: '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
+	search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+	folder: '<svg viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>',
+	file: '<svg viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>',
+	chev: '<svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+};
+
+const STATE = {
+	section: "plugins", // plugins | memories | settings | chats | tasks
+	pluginId: "device-control", // null = plugins overview
+	pluginSub: "kde-desktop",
+	pluginTab: "config",
+	pluginSearch: "",
+	pinnedPlugins: ["device-control", "sticker-meme"],
+	mobileMode: false,
+	mobilePane: "content", // sidebar | content
+	theme: "dark",
+	sidebarWidth: 260,
+	logsOpen: false,
+
+	// Device Control state
+	dcSom: true,
+	dcTakeover: false,
+	dcSelectedSom: 2,
+	dcTargets: [
+		{ id: "kde-desktop", name: "Host Linux · KDE", transport: "Wayland · AT-SPI2", res: "1920×1080", fps: 60, status: "ok", portrait: false, app: "VS Code + Konsole" },
+		{ id: "pixel-adb", name: "Pixel 9 Pro · ADB", transport: "USB · scrcpy", res: "1080×2400", fps: 45, status: "ok", portrait: true, app: "微信 / 系统设置" },
+		{ id: "waydroid-ak", name: "Waydroid · Arknights", transport: "SSH + ADB Bridge", res: "1920×1080", fps: 30, status: "warn", portrait: false, app: "明日方舟 · 剿灭作战" },
+	],
+
+	// Sticker Meme state
+	stickerPack: "review",
+	stickers: [
+		{ id: "s1", emoji: "🐱", title: "盯——", pack: "cat", tags: "猫, 无语, 凝视", status: "approved" },
+		{ id: "s2", emoji: "🫠", title: "当场融化", pack: "daily", tags: "社死, 崩溃", status: "approved" },
+		{ id: "s3", emoji: "☕", title: "续命美式", pack: "daily", tags: "早安, 加班", status: "approved" },
+		{ id: "s4", emoji: "😼", title: "计划通", pack: "cat", tags: "得意, 邪魅", status: "approved" },
+		{ id: "c1", emoji: "🦊", title: "狐疑.webp", pack: "review", tags: "候选 · 群聊自动采集", status: "pending" },
+		{ id: "c2", emoji: "🤯", title: "脑子过载.gif", pack: "review", tags: "候选 · 群聊自动采集", status: "pending" },
+		{ id: "c3", emoji: "🫡", title: "收到老板.png", pack: "review", tags: "候选 · 私聊自动采集", status: "pending" },
+	],
+
+	// MCP state
+	mcpServerId: "github",
+	mcpExpandedTool: "create_pull_request",
+	mcpServers: [
+		{
+			id: "github", name: "GitHub MCP", transport: "Streamable HTTP · https://api.githubcopilot.com/mcp/", status: "ok", enabled: true,
+			tools: [
+				{ name: "create_pull_request", desc: "在目标仓库创建 Pull Request 并关联分支与说明", schema: "{ owner, repo, title, head, base }" },
+				{ name: "search_code", desc: "按关键词与仓库路径检索代码片段", schema: "{ q, per_page }" },
+				{ name: "get_issue", desc: "读取指定 Issue 的完整正文与标签", schema: "{ owner, repo, issue_number }" },
+			],
+		},
+		{
+			id: "postgres-prod", name: "Postgres ReadOnly", transport: "SSE · https://db-mcp.internal/sse", status: "warn", enabled: true, needsOAuth: true,
+			tools: [
+				{ name: "query_readonly", desc: "执行只读 SQL 查询并返回 JSON 结果集", schema: "{ sql, limit }" },
+			],
+		},
+		{
+			id: "filesystem", name: "Local Workspace FS", transport: "stdio · npx @modelcontextprotocol/server-filesystem", status: "idle", enabled: false,
+			tools: [
+				{ name: "read_file", desc: "读取授权目录内的文本文件", schema: "{ path }" },
+			],
+		},
+	],
+
+	// Plugins Catalog
+	plugins: [
+		{ id: "device-control", name: "Device Control", version: "0.53.1", tier: "workbench", sidebarMode: "custom-slot", layout: "fullbleed", icon: "monitor", enabled: true, status: "ok", sub: "3 台设备在线" },
+		{ id: "sticker-meme", name: "Sticker & Meme", version: "0.53.1", tier: "workbench", sidebarMode: "structured", layout: "wide", icon: "sticker", enabled: true, status: "ok", sub: "3 条待审核" },
+		{ id: "mcp", name: "MCP Servers", version: "0.53.1", tier: "workbench", sidebarMode: "structured", layout: "wide", icon: "plug", enabled: true, status: "warn", sub: "1 个需授权" },
+		{ id: "speech-generation", name: "Speech Studio", version: "0.53.1", tier: "workbench", sidebarMode: "structured", layout: "wide", icon: "mic", enabled: true, status: "ok", sub: "4 个音色" },
+		{ id: "acp", name: "ACP Coding Agents", version: "0.53.1", tier: "workbench", sidebarMode: "structured", layout: "wide", icon: "workspace", enabled: true, status: "ok", sub: "2 个运行时" },
+		{ id: "onebot-napcat", name: "OneBot / NapCat", version: "0.53.1", tier: "channel", sidebarMode: "none", layout: "narrow", icon: "chat", enabled: true, status: "ok", sub: "QQ 已连接" },
+		{ id: "image-generation", name: "Image Generation", version: "0.53.1", tier: "extension", sidebarMode: "none", layout: "narrow", icon: "image", enabled: true, status: "ok", sub: "Nano Banana Pro" },
+		{ id: "video-generation", name: "Video Generation", version: "0.53.1", tier: "extension", sidebarMode: "none", layout: "narrow", icon: "image", enabled: true, status: "ok", sub: "Veo 3" },
+		{ id: "media-understanding", name: "Media Understanding", version: "0.53.1", tier: "extension", sidebarMode: "none", layout: "narrow", icon: "image", enabled: true, status: "ok", sub: "Gemini Flash" },
+		{ id: "skills", name: "Agent Skills", version: "0.53.1", tier: "extension", sidebarMode: "none", layout: "narrow", icon: "plugins", enabled: true, status: "ok", sub: "6 个已加载" },
+		{ id: "proactive-scheduler", name: "Proactive Scheduler", version: "0.53.1", tier: "extension", sidebarMode: "none", layout: "narrow", icon: "tasks", enabled: true, status: "ok", sub: "联动 /tasks" },
+	],
+
+	// Image Gen config state
+	imgProvider: "gemini-imagen",
+	imgAspect: "16:9",
+	imgSafety: "standard",
+
+	// Memories VFS state
+	memNode: "/global/preferences.md",
+	memNodes: [
+		{ path: "/global/preferences.md", scope: "global", rev: "r14", updated: "2 小时前", content: "# 全局偏好\n\n- 沟通语言：中文为主，技术术语保留英文原名。\n- 代码提交规范：按原子补丁拆分，作者 keiko233 <i@majokeiko.com>。\n- WebUI 审美：Paper & Ink Editorial，拒绝 card-in-card 嵌套。" },
+		{ path: "/persona/tsukaima-core.md", scope: "persona", rev: "r8", updated: "昨天", content: "# 人设基线\n\n- 语气简洁、直接、像并肩协作的工程师同伴。\n- 遇到架构分歧时主动指出问题并给出可落地方案。" },
+		{ path: "/users/keiko233/homelab.md", scope: "user", rev: "r21", updated: "3 天前", content: "# Homelab 环境\n\n- 主力 Linux 桌面：KDE Plasma Wayland。\n- 容器编排偏好 Podman，支持 Redroid / Waydroid 桥接。" },
+		{ path: "/chat/general/ui-refactor.md", scope: "chat", rev: "r3", updated: "刚刚", content: "# 当前对话上下文\n\n- 正在梳理 Tsukaima 插件与设置 UX 架构。\n- 重点引入 Plugin Sidebar 与按场景分层的布局模型。" },
+	],
+
+	// Settings state
+	settingsTab: "general",
+	logLevel: "info",
+	runCardMode: "compact",
+	toolCompression: true,
+};
+
+const SCENARIOS = [
+	{ id: "hub", label: "插件中心", apply: () => { STATE.section = "plugins"; STATE.pluginId = null; STATE.mobilePane = "sidebar"; } },
+	{ id: "dc", label: "工作台 · Device Control", apply: () => { STATE.section = "plugins"; STATE.pluginId = "device-control"; STATE.pluginSub = "kde-desktop"; STATE.mobilePane = "content"; } },
+	{ id: "sticker", label: "资产库 · Sticker", apply: () => { STATE.section = "plugins"; STATE.pluginId = "sticker-meme"; STATE.stickerPack = "review"; STATE.mobilePane = "content"; } },
+	{ id: "mcp", label: "连接器 · MCP", apply: () => { STATE.section = "plugins"; STATE.pluginId = "mcp"; STATE.mcpServerId = "github"; STATE.mobilePane = "content"; } },
+	{ id: "img", label: "轻量配置 · Image Gen", apply: () => { STATE.section = "plugins"; STATE.pluginId = "image-generation"; STATE.pluginTab = "config"; STATE.mobilePane = "content"; } },
+	{ id: "mem", label: "独立工作台 · Memory VFS", apply: () => { STATE.section = "memories"; STATE.memNode = "/global/preferences.md"; STATE.mobilePane = "content"; } },
+	{ id: "set", label: "纯净设置 · Settings", apply: () => { STATE.section = "settings"; STATE.settingsTab = "general"; STATE.mobilePane = "content"; } },
+];
+
+function toast(msg) {
+	const wrap = document.getElementById("toastWrap");
+	const el = document.createElement("div");
+	el.className = "toast";
+	el.textContent = msg;
+	wrap.appendChild(el);
+	setTimeout(() => { el.remove(); }, 2200);
+}
+
+function getActiveScenarioId() {
+	if (STATE.section === "memories") return "mem";
+	if (STATE.section === "settings") return "set";
+	if (STATE.section === "plugins") {
+		if (!STATE.pluginId) return "hub";
+		if (STATE.pluginId === "device-control") return "dc";
+		if (STATE.pluginId === "sticker-meme") return "sticker";
+		if (STATE.pluginId === "mcp") return "mcp";
+		if (STATE.pluginId === "image-generation") return "img";
+	}
+	return "hub";
+}
+
+function togglePin(pluginId) {
+	const idx = STATE.pinnedPlugins.indexOf(pluginId);
+	const p = STATE.plugins.find((x) => x.id === pluginId);
+	if (idx >= 0) {
+		STATE.pinnedPlugins.splice(idx, 1);
+		toast(`已从主导航取消固定 ${p ? p.name : pluginId}`);
+	} else {
+		STATE.pinnedPlugins.push(pluginId);
+		toast(`已固定 ${p ? p.name : pluginId} 到主导航栏`);
+	}
+	render();
+}
+
+function renderPreviewBar() {
+	const activeId = getActiveScenarioId();
+	const container = document.getElementById("scenarioPills");
+	container.innerHTML = SCENARIOS.map((s) =>
+		`<button type="button" class="pill ${s.id === activeId ? "on" : ""}" data-scenario="${s.id}">${s.label}</button>`
+	).join("");
+	container.querySelectorAll("[data-scenario]").forEach((btn) => {
+		btn.addEventListener("click", () => {
+			const s = SCENARIOS.find((x) => x.id === btn.dataset.scenario);
+			if (s) { s.apply(); render(); }
+		});
+	});
+}
+
+function renderRail() {
+	const rail = document.getElementById("rail");
+	const pinnedItems = STATE.pinnedPlugins
+		.map((id) => STATE.plugins.find((p) => p.id === id))
+		.filter(Boolean);
+
+	const isPinnedActive = (id) => STATE.section === "plugins" && STATE.pluginId === id;
+	const isPluginsHubActive = STATE.section === "plugins" && !STATE.pinnedPlugins.includes(STATE.pluginId);
+
+	rail.innerHTML = `
+		<button type="button" class="rail-logo" title="Tsukaima" data-rail="plugins">使</button>
+		<div class="rail-group">
+			<button type="button" class="rbtn ${STATE.section === "chats" ? "on" : ""}" title="聊天" data-rail="chats">${ICONS.chat}</button>
+			<button type="button" class="rbtn" title="工作区 (Workspace)" data-toast="工作区保持独立全幅模式">${ICONS.workspace}</button>
+			<button type="button" class="rbtn ${STATE.section === "tasks" ? "on" : ""}" title="定时任务 (联动 Proactive)" data-rail="tasks">${ICONS.tasks}<span class="dot-amber"></span></button>
+			<button type="button" class="rbtn" title="目录 (用户/群组/请求)" data-toast="用户/群组/请求可聚合为目录入口">${ICONS.directory}<span class="badge">2</span></button>
+			<button type="button" class="rbtn ${STATE.section === "memories" ? "on" : ""}" title="记忆工作台 (Scoped Memory VFS)" data-rail="memories">${ICONS.memories}</button>
+			<button type="button" class="rbtn ${isPluginsHubActive ? "on" : ""}" title="插件与扩展中心" data-rail="plugins">${ICONS.plugins}</button>
+		</div>
+		${pinnedItems.length ? `<div class="rail-sep" title="已固定的插件工作台"></div>
+		<div class="rail-group">
+			${pinnedItems.map((p) => `
+				<button type="button" class="rbtn pinned-plugin ${isPinnedActive(p.id) ? "on" : ""}" title="${p.name}（已固定到主栏）" data-open-plugin="${p.id}">
+					${ICONS[p.icon] || ICONS.plugins}
+					<span class="pin-dot"></span>
+				</button>
+			`).join("")}
+		</div>` : ""}
+		<div class="rail-spacer"></div>
+		<div class="rail-group">
+			<button type="button" class="rbtn ${STATE.section === "settings" ? "on" : ""}" title="系统设置" data-rail="settings">${ICONS.settings}</button>
+			<button type="button" class="rbtn ${STATE.logsOpen ? "on" : ""}" title="实时日志 (Ctrl+\`)" id="railLogs">${ICONS.logs}</button>
+		</div>
+	`;
+
+	rail.querySelectorAll("[data-rail]").forEach((el) => {
+		el.addEventListener("click", () => {
+			const target = el.dataset.rail;
+			STATE.section = target;
+			if (target === "plugins") {
+				STATE.pluginId = null;
+				STATE.mobilePane = "sidebar";
+			} else if (target === "settings") {
+				STATE.mobilePane = STATE.mobileMode ? "sidebar" : "content";
+			} else {
+				STATE.mobilePane = "content";
+			}
+			render();
+		});
+	});
+	rail.querySelectorAll("[data-open-plugin]").forEach((el) => {
+		el.addEventListener("click", () => {
+			STATE.section = "plugins";
+			STATE.pluginId = el.dataset.openPlugin;
+			STATE.mobilePane = "content";
+			render();
+		});
+	});
+	rail.querySelectorAll("[data-toast]").forEach((el) => {
+		el.addEventListener("click", () => toast(el.dataset.toast));
+	});
+	document.getElementById("railLogs").addEventListener("click", () => {
+		STATE.logsOpen = !STATE.logsOpen;
+		render();
+	});
+}
+
+function renderMobileTabs() {
+	const tabs = document.getElementById("mobileTabs");
+	tabs.innerHTML = `
+		<button type="button" class="mtab ${STATE.section === "chats" ? "on" : ""}" data-mrail="chats">${ICONS.chat}<span>聊天</span></button>
+		<button type="button" class="mtab ${STATE.section === "tasks" ? "on" : ""}" data-mrail="tasks">${ICONS.tasks}<span>任务</span></button>
+		<button type="button" class="mtab ${STATE.section === "memories" ? "on" : ""}" data-mrail="memories">${ICONS.memories}<span>记忆</span></button>
+		<button type="button" class="mtab ${STATE.section === "plugins" ? "on" : ""}" data-mrail="plugins">${ICONS.plugins}<span>插件</span></button>
+		<button type="button" class="mtab ${STATE.section === "settings" ? "on" : ""}" data-mrail="settings">${ICONS.settings}<span>设置</span></button>
+	`;
+	tabs.querySelectorAll("[data-mrail]").forEach((btn) => {
+		btn.addEventListener("click", () => {
+			STATE.section = btn.dataset.mrail;
+			if (STATE.section === "plugins") STATE.pluginId = null;
+			STATE.mobilePane = "sidebar";
+			render();
+		});
+	});
+}
+
+function renderSidebar() {
+	const aside = document.getElementById("sidebar");
+	aside.style.width = STATE.sidebarWidth + "px";
+	let html = "";
+
+	const currentPlugin = STATE.section === "plugins" && STATE.pluginId
+		? STATE.plugins.find((p) => p.id === STATE.pluginId)
+		: null;
+
+	// Case 1: Plugin owns its own Sidebar (Custom Slot or Structured)
+	if (currentPlugin && currentPlugin.sidebarMode !== "none") {
+		const isPinned = STATE.pinnedPlugins.includes(currentPlugin.id);
+		const modeLabel = currentPlugin.sidebarMode === "custom-slot" ? "插槽式自定义 Sidebar" : "结构化声明式 Sidebar";
+		html += `
+			<div class="side-head">
+				<div class="side-title-row">
+					<button type="button" class="side-back" id="backToPlugins">${ICONS.back}<span>插件</span></button>
+					<span style="flex:1"></span>
+					<button type="button" class="icon-btn ${isPinned ? "on" : ""}" id="pinCurrentPlugin" title="${isPinned ? "取消固定到主导航" : "固定到主导航"}">${ICONS.pin}</button>
+				</div>
+				<div style="display:flex;flex-direction:column;gap:4px">
+					<span class="side-title">${currentPlugin.name}</span>
+					<div><span class="tag accent">${modeLabel}</span></div>
+				</div>
+			</div>
+			<div class="side-scroll">
+		`;
+
+		if (currentPlugin.id === "device-control") {
+			html += `<div class="side-group-label"><span>实时设备</span><span>${STATE.dcTargets.length}</span></div>`;
+			html += STATE.dcTargets.map((t) => `
+				<button type="button" class="sitem ${STATE.pluginSub === t.id ? "on" : ""}" data-dc-sub="${t.id}">
+					<span class="sdot ${t.status}"></span>
+					<span class="s-main">
+						<span class="s-title">${t.name}</span>
+						<span class="s-sub">${t.transport} · ${t.fps}fps</span>
+					</span>
+				</button>
+			`).join("");
+			html += `<div class="side-group-label"><span>桥接与配置</span></div>`;
+			[
+				{ id: "bridges", title: "ADB / SSH 桥接管理", icon: "plug" },
+				{ id: "tokens", title: "Machine Tokens", icon: "logs" },
+				{ id: "settings", title: "插件配置与诊断", icon: "settings" },
+			].forEach((item) => {
+				html += `
+					<button type="button" class="sitem ${STATE.pluginSub === item.id ? "on" : ""}" data-dc-sub="${item.id}">
+						<span class="s-icon">${ICONS[item.icon]}</span>
+						<span class="s-main"><span class="s-title">${item.title}</span></span>
+					</button>
+				`;
+			});
+			html += `<div class="side-footer-note">宿主提供顶部「返回 + Pin」，插件接管下方 Sidebar 槽位，右侧全幅展示实时画面。</div>`;
+		} else if (currentPlugin.id === "sticker-meme") {
+			const pendingCount = STATE.stickers.filter((s) => s.status === "pending").length;
+			const approvedCount = STATE.stickers.filter((s) => s.status === "approved").length;
+			html += `<div class="side-group-label"><span>审核流</span></div>`;
+			html += `
+				<button type="button" class="sitem ${STATE.stickerPack === "review" ? "on" : ""}" data-pack="review">
+					<span class="s-icon">${ICONS.sticker}</span>
+					<span class="s-main"><span class="s-title">待审核候选</span></span>
+					${pendingCount ? `<span class="pill-ct amber">${pendingCount}</span>` : `<span class="pill-ct">0</span>`}
+				</button>
+			`;
+			html += `<div class="side-group-label"><span>表情包分包</span></div>`;
+			[
+				{ id: "all", title: "全部已入库", count: approvedCount },
+				{ id: "cat", title: "猫猫反应", count: STATE.stickers.filter((s) => s.status === "approved" && s.pack === "cat").length },
+				{ id: "daily", title: "日常吐槽", count: STATE.stickers.filter((s) => s.status === "approved" && s.pack === "daily").length },
+			].forEach((pk) => {
+				html += `
+					<button type="button" class="sitem ${STATE.stickerPack === pk.id ? "on" : ""}" data-pack="${pk.id}">
+						<span class="s-icon">${ICONS.folder}</span>
+						<span class="s-main"><span class="s-title">${pk.title}</span></span>
+						<span class="pill-ct">${pk.count}</span>
+					</button>
+				`;
+			});
+			html += `<div class="side-group-label"><span>管理</span></div>`;
+			html += `
+				<button type="button" class="sitem ${STATE.stickerPack === "settings" ? "on" : ""}" data-pack="settings">
+					<span class="s-icon">${ICONS.settings}</span>
+					<span class="s-main"><span class="s-title">采集策略与诊断</span></span>
+				</button>
+			`;
+		} else if (currentPlugin.id === "mcp") {
+			html += `<div class="side-group-label"><span>MCP Servers</span><span>${STATE.mcpServers.length}</span></div>`;
+			html += STATE.mcpServers.map((s) => `
+				<button type="button" class="sitem ${STATE.mcpServerId === s.id ? "on" : ""}" data-mcp="${s.id}">
+					<span class="sdot ${s.status === "ok" ? "ok" : s.status === "warn" ? "warn" : ""}"></span>
+					<span class="s-main">
+						<span class="s-title">${s.name}</span>
+						<span class="s-sub">${s.tools.length} tools${s.needsOAuth ? " · 需 OAuth" : ""}</span>
+					</span>
+				</button>
+			`).join("");
+			html += `
+				<div style="padding:10px 6px 0">
+					<button type="button" class="btn sm" style="width:100%;justify-content:center" id="addMcpBtn">+ 添加 MCP Server</button>
+				</div>
+			`;
+		} else {
+			html += `<div class="side-group-label"><span>工作台视图</span></div>`;
+			html += `
+				<button type="button" class="sitem on"><span class="s-icon">${ICONS[currentPlugin.icon] || ICONS.plugins}</span><span class="s-main"><span class="s-title">主工作区</span></span></button>
+				<button type="button" class="sitem" data-toast="切到 ${currentPlugin.name} 配置与诊断"><span class="s-icon">${ICONS.settings}</span><span class="s-main"><span class="s-title">配置与诊断</span></span></button>
+			`;
+		}
+		html += `</div>`;
+	}
+	// Case 2: Plugins Hub Sidebar (also stays visible for lightweight config plugins like image-generation)
+	else if (STATE.section === "plugins") {
+		const q = STATE.pluginSearch.trim().toLowerCase();
+		const filtered = STATE.plugins.filter((p) => !q || p.name.toLowerCase().includes(q) || p.id.includes(q));
+		const groups = [
+			{ key: "workbench", label: "工作台插件 · 独立 Sidebar" },
+			{ key: "channel", label: "IM 渠道与连接器" },
+			{ key: "extension", label: "能力扩展 · 轻量配置" },
+		];
+		html += `
+			<div class="side-head">
+				<div class="side-title-row">
+					<span class="side-title">插件与扩展</span>
+					<span class="pill-ct">${STATE.plugins.length}</span>
+				</div>
+				<div class="search-wrap">
+					${ICONS.search}
+					<input class="search-input" id="pluginSearchInput" placeholder="搜索插件..." value="${STATE.pluginSearch}">
+				</div>
+			</div>
+			<div class="side-scroll">
+				<button type="button" class="sitem ${STATE.pluginId === null ? "on" : ""}" data-select-plugin="">
+					<span class="s-icon">${ICONS.plugins}</span>
+					<span class="s-main"><span class="s-title">全部插件总览</span></span>
+				</button>
+		`;
+		groups.forEach((g) => {
+			const rows = filtered.filter((p) => p.tier === g.key);
+			if (!rows.length) return;
+			html += `<div class="side-group-label"><span>${g.label}</span></div>`;
+			rows.forEach((p) => {
+				const pending = p.id === "sticker-meme" ? STATE.stickers.filter((s) => s.status === "pending").length : 0;
+				const sub = p.id === "sticker-meme" ? `${pending} 条待审核` : p.sub;
+				html += `
+					<button type="button" class="sitem ${STATE.pluginId === p.id ? "on" : ""}" data-select-plugin="${p.id}">
+						<span class="sdot ${p.enabled ? p.status : ""}"></span>
+						<span class="s-main">
+							<span class="s-title">${p.name}</span>
+							<span class="s-sub">${sub}</span>
+						</span>
+						<span class="s-meta">${p.sidebarMode !== "none" ? ICONS.chev : ""}</span>
+					</button>
+				`;
+			});
+		});
+		html += `</div>`;
+	}
+	// Case 3: Memories VFS Sidebar
+	else if (STATE.section === "memories") {
+		html += `
+			<div class="side-head">
+				<div class="side-title-row">
+					<span class="side-title">Scoped Memory VFS</span>
+					<span class="pill-ct amber">2 待审</span>
+				</div>
+			</div>
+			<div class="side-scroll">
+				<div class="side-group-label"><span>虚拟目录树 (chroot mounts)</span></div>
+				${STATE.memNodes.map((n) => `
+					<button type="button" class="sitem ${STATE.memNode === n.path ? "on" : ""}" data-mem="${n.path}">
+						<span class="s-icon">${ICONS.file}</span>
+						<span class="s-main">
+							<span class="s-title mono" style="font-size:12px">${n.path}</span>
+							<span class="s-sub">${n.scope} · ${n.rev} · ${n.updated}</span>
+						</span>
+					</button>
+				`).join("")}
+				<div class="side-footer-note">记忆从 /settings/memories 升级为独立工作台，直接承载 Scoped Memory VFS 目录树与审核流。</div>
+			</div>
+		`;
+	}
+	// Case 4: Clean Settings Sidebar (Unified inside AdminShell!)
+	else if (STATE.section === "settings") {
+		const groups = [
+			{ label: "偏好与外观", items: [{ id: "general", title: "通用" }] },
+			{
+				label: "智能体核心",
+				items: [
+					{ id: "models", title: "模型与多模态路由" },
+					{ id: "policies", title: "会话策略与工具压缩" },
+					{ id: "prompts", title: "提示词与人设" },
+				],
+			},
+			{
+				label: "系统运维",
+				items: [
+					{ id: "upgrades", title: "更新与仓库" },
+					{ id: "maintenance", title: "维护与数据清理" },
+				],
+			},
+		];
+		html += `
+			<div class="side-head">
+				<div class="side-title-row"><span class="side-title">系统设置</span></div>
+			</div>
+			<div class="side-scroll">
+		`;
+		groups.forEach((g) => {
+			html += `<div class="side-group-label"><span>${g.label}</span></div>`;
+			g.items.forEach((it) => {
+				html += `
+					<button type="button" class="sitem ${STATE.settingsTab === it.id ? "on" : ""}" data-set="${it.id}">
+						<span class="s-main"><span class="s-title">${it.title}</span></span>
+					</button>
+				`;
+			});
+		});
+		html += `<div class="side-footer-note">已移除重复的「渠道」、移出「插件」与「记忆」，并将原「工具压缩」并入会话策略，且共享主壳可拖拽宽度与移动端返回栈。</div>`;
+		html += `</div>`;
+	}
+	// Case 5: Chats / Tasks placeholder preview
+	else {
+		html += `
+			<div class="side-head"><div class="side-title-row"><span class="side-title">${STATE.section === "chats" ? "聊天会话" : "定时任务"}</span></div></div>
+			<div class="side-scroll">
+				<button type="button" class="sitem on"><span class="sdot ok"></span><span class="s-main"><span class="s-title">${STATE.section === "chats" ? "WebUI · 主对话" : "每日 09:00 晨报提醒"}</span><span class="s-sub">点击上方场景标签体验核心重构</span></span></button>
+			</div>
+		`;
+	}
+
+	html += `<div class="sidebar-resizer" id="sidebarResizer" title="拖拽调整侧边栏宽度"></div>`;
+	aside.innerHTML = html;
+
+	// Bind sidebar events
+	const backBtn = document.getElementById("backToPlugins");
+	if (backBtn) backBtn.addEventListener("click", () => { STATE.pluginId = null; STATE.mobilePane = "sidebar"; render(); });
+	const pinBtn = document.getElementById("pinCurrentPlugin");
+	if (pinBtn) pinBtn.addEventListener("click", () => togglePin(currentPlugin.id));
+
+	const searchInput = document.getElementById("pluginSearchInput");
+	if (searchInput) {
+		searchInput.addEventListener("input", (e) => {
+			STATE.pluginSearch = e.target.value;
+			const pos = e.target.selectionStart;
+			renderSidebar();
+			const next = document.getElementById("pluginSearchInput");
+			if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+		});
+	}
+
+	aside.querySelectorAll("[data-select-plugin]").forEach((el) => {
+		el.addEventListener("click", () => {
+			const id = el.dataset.selectPlugin || null;
+			STATE.pluginId = id;
+			if (id === "device-control") STATE.pluginSub = "kde-desktop";
+			if (id === "sticker-meme") STATE.stickerPack = "review";
+			if (id === "mcp") STATE.mcpServerId = "github";
+			STATE.mobilePane = "content";
+			render();
+		});
+	});
+	aside.querySelectorAll("[data-dc-sub]").forEach((el) => {
+		el.addEventListener("click", () => { STATE.pluginSub = el.dataset.dcSub; STATE.mobilePane = "content"; render(); });
+	});
+	aside.querySelectorAll("[data-pack]").forEach((el) => {
+		el.addEventListener("click", () => { STATE.stickerPack = el.dataset.pack; STATE.mobilePane = "content"; render(); });
+	});
+	aside.querySelectorAll("[data-mcp]").forEach((el) => {
+		el.addEventListener("click", () => { STATE.mcpServerId = el.dataset.mcp; STATE.mobilePane = "content"; render(); });
+	});
+	const addMcpBtn = document.getElementById("addMcpBtn");
+	if (addMcpBtn) addMcpBtn.addEventListener("click", () => {
+		const id = `custom-${STATE.mcpServers.length + 1}`;
+		STATE.mcpServers.push({ id, name: `Custom MCP #${STATE.mcpServers.length + 1}`, transport: "Streamable HTTP · https://example.local/mcp", status: "ok", enabled: true, tools: [{ name: "ping", desc: "健康检查", schema: "{}" }] });
+		STATE.mcpServerId = id;
+		toast("已添加示例 MCP Server");
+		render();
+	});
+	aside.querySelectorAll("[data-mem]").forEach((el) => {
+		el.addEventListener("click", () => { STATE.memNode = el.dataset.mem; STATE.mobilePane = "content"; render(); });
+	});
+	aside.querySelectorAll("[data-set]").forEach((el) => {
+		el.addEventListener("click", () => { STATE.settingsTab = el.dataset.set; STATE.mobilePane = "content"; render(); });
+	});
+	aside.querySelectorAll("[data-toast]").forEach((el) => {
+		el.addEventListener("click", () => toast(el.dataset.toast));
+	});
+
+	// Resizer drag
+	const resizer = document.getElementById("sidebarResizer");
+	if (resizer) {
+		resizer.addEventListener("pointerdown", (e) => {
+			e.preventDefault();
+			resizer.classList.add("dragging");
+			const startX = e.clientX;
+			const startW = STATE.sidebarWidth;
+			const onMove = (ev) => {
+				STATE.sidebarWidth = Math.max(220, Math.min(360, startW + ev.clientX - startX));
+				aside.style.width = STATE.sidebarWidth + "px";
+			};
+			const onUp = () => {
+				resizer.classList.remove("dragging");
+				window.removeEventListener("pointermove", onMove);
+				window.removeEventListener("pointerup", onUp);
+			};
+			window.addEventListener("pointermove", onMove);
+			window.addEventListener("pointerup", onUp);
+		});
+	}
+}
+
+function renderMobileTopbar() {
+	const bar = document.getElementById("mobileTopbar");
+	let title = "Tsukaima";
+	if (STATE.section === "plugins") {
+		const p = STATE.plugins.find((x) => x.id === STATE.pluginId);
+		title = p ? p.name : "插件总览";
+	} else if (STATE.section === "memories") {
+		title = STATE.memNode;
+	} else if (STATE.section === "settings") {
+		const map = { general: "通用设置", models: "模型与多模态路由", policies: "会话策略与工具压缩", prompts: "提示词与人设", upgrades: "更新与仓库", maintenance: "维护与数据清理" };
+		title = map[STATE.settingsTab] || "系统设置";
+	}
+	bar.innerHTML = `
+		<button type="button" class="side-back" id="mobileBackBtn">${ICONS.back}<span>返回</span></button>
+		<span class="side-title" style="font-size:13.5px">${title}</span>
+	`;
+	document.getElementById("mobileBackBtn").addEventListener("click", () => {
+		STATE.mobilePane = "sidebar";
+		render();
+	});
+}
+
+function renderMain() {
+	const root = document.getElementById("mainContent");
+	const plugin = STATE.section === "plugins" && STATE.pluginId ? STATE.plugins.find((p) => p.id === STATE.pluginId) : null;
+
+	// 1. Device Control Full-bleed Workbench
+	if (plugin && plugin.id === "device-control") {
+		const target = STATE.dcTargets.find((t) => t.id === STATE.pluginSub);
+		if (target) {
+			const somNodes = [
+				{ id: 1, label: "Sidebar / Explorer", role: "tree", top: "7%", left: "2.5%", w: "24%", h: "86%" },
+				{ id: 2, label: "Primary Workspace Pane", role: "region", top: "24%", left: "30.5%", w: "66%", h: "30%" },
+				{ id: 3, label: "Terminal Input", role: "textbox", top: "58%", left: "30.5%", w: "66%", h: "26%" },
+			];
+			const activeSom = somNodes.find((n) => n.id === STATE.dcSelectedSom) || somNodes[0];
+			root.innerHTML = `
+				<div class="fullbleed">
+					<div class="dc-toolbar">
+						<span class="sdot ${target.status}"></span>
+						<strong style="font-size:13.5px">${target.name}</strong>
+						<span class="tag">${target.res}</span>
+						<span class="tag">${target.fps} FPS</span>
+						<span class="tag">${target.transport}</span>
+						<span style="flex:1"></span>
+						<button type="button" class="btn sm ${STATE.dcSom ? "accent" : ""}" id="toggleSom">SoM 叠加: ${STATE.dcSom ? "开" : "关"}</button>
+						<button type="button" class="btn sm ${STATE.dcTakeover ? "primary" : ""}" id="toggleTakeover">${STATE.dcTakeover ? "人工接管中" : "接管控制"}</button>
+						<button type="button" class="btn sm" id="dcShot">截图</button>
+					</div>
+					<div class="dc-stage">
+						<div class="dc-screen ${target.portrait ? "portrait" : ""}">
+							<div class="dc-mock-top">
+								<span>${target.app}</span>
+								<span>${STATE.dcTakeover ? "HUMAN LEASE · 120s" : "AI READY"}</span>
+							</div>
+							<div class="dc-mock-body">
+								${target.portrait ? "" : `<div class="dc-mock-card"><div style="color:#8faec4;font-weight:500;margin-bottom:8px">Workspace</div><div style="opacity:.7;line-height:1.8">apps/web/<br>packages/sdk/<br>plugins/device-control/</div></div>`}
+								<div class="dc-mock-card" style="display:flex;flex-direction:column;gap:10px">
+									<div style="font-weight:500;color:#ece9e2">${target.app}</div>
+									<div style="font-size:11.5px;color:#9a968d">全幅画布直接占满右侧空间，不再被 max-w-4xl 窄栏或顶部冗余元信息挤压。</div>
+									<div style="margin-top:auto;font:11px var(--mono);color:#7bb395">a11y selected: #${activeSom.id} [${activeSom.role}] ${activeSom.label}</div>
+								</div>
+								${STATE.dcSom ? somNodes.map((n) => `
+									<div class="som-box" data-som="${n.id}" style="top:${n.top};left:${n.left};width:${n.w};height:${n.h};${n.id === STATE.dcSelectedSom ? "border-color:#d7ab57;background:rgba(215,171,87,0.18)" : ""}">
+										<span class="som-id" style="${n.id === STATE.dcSelectedSom ? "background:#d7ab57" : ""}">#${n.id}</span>
+									</div>
+								`).join("") : ""}
+							</div>
+						</div>
+					</div>
+					<div class="dc-quickbar">
+						<span class="mono" style="font-size:11.5px;color:var(--muted)">快捷原语:</span>
+						<button type="button" class="btn sm" data-dc-act="Home">Home</button>
+						<button type="button" class="btn sm" data-dc-act="Back">Back</button>
+						<button type="button" class="btn sm" data-dc-act="刷新 A11y 树">刷新 A11y</button>
+						<span style="flex:1"></span>
+						<span class="mono" style="font-size:11px;color:var(--faint)">URL: /plugins/device-control/targets/${target.id}</span>
+					</div>
+				</div>
+			`;
+			document.getElementById("toggleSom").addEventListener("click", () => { STATE.dcSom = !STATE.dcSom; renderMain(); });
+			document.getElementById("toggleTakeover").addEventListener("click", () => {
+				STATE.dcTakeover = !STATE.dcTakeover;
+				toast(STATE.dcTakeover ? "已申请人工接管租约，AI 暂停操作" : "已归还控制权给 Agent");
+				renderMain();
+			});
+			document.getElementById("dcShot").addEventListener("click", () => toast(`已捕获 ${target.name} 实时帧`));
+			root.querySelectorAll("[data-som]").forEach((el) => {
+				el.addEventListener("click", () => { STATE.dcSelectedSom = Number(el.dataset.som); renderMain(); });
+			});
+			root.querySelectorAll("[data-dc-act]").forEach((el) => {
+				el.addEventListener("click", () => toast(`已向 ${target.name} 发送 ${el.dataset.dcAct}`));
+			});
+			return;
+		}
+		// Device Control sub-pages (bridges / tokens / settings)
+		root.innerHTML = `
+			<div class="main-scroll"><div class="col-narrow">
+				<div class="eyebrow"><span>plugins / device-control / ${STATE.pluginSub}</span></div>
+				<div class="page-head">
+					<div>
+						<h1>${STATE.pluginSub === "bridges" ? "ADB / SSH 桥接管理" : STATE.pluginSub === "tokens" ? "Machine Tokens" : "插件配置与诊断"}</h1>
+						<div class="page-meta"><span>次级管理视图收在插件 Sidebar 底部，不干扰主屏设备操控。</span></div>
+					</div>
+				</div>
+				<div class="hairline-list">
+					<div class="hrow"><div class="hrow-label"><strong>Host ADB Bridge</strong><span>监听内置 ADB 守护进程，自动发现 USB / Waydroid 设备</span></div><span class="tag sage">运行中</span></div>
+					<div class="hrow"><div class="hrow-label"><strong>Linux SSH Node · homelab</strong><span>Wayland 桌面透传 + AT-SPI2 语义树</span></div><span class="tag sage">已连接</span></div>
+					<div class="hrow"><div class="hrow-label"><strong>能力与权限声明</strong><span>12 tools · 8 RPC · ingress.ws</span></div><span class="tag">已收纳至诊断页</span></div>
+				</div>
+			</div></div>
+		`;
+		return;
+	}
+
+	// 2. Sticker Meme Asset Library
+	if (plugin && plugin.id === "sticker-meme") {
+		const isReview = STATE.stickerPack === "review";
+		const list = isReview
+			? STATE.stickers.filter((s) => s.status === "pending")
+			: STATE.stickers.filter((s) => s.status === "approved" && (STATE.stickerPack === "all" || s.pack === STATE.stickerPack));
+		root.innerHTML = `
+			<div class="main-scroll"><div class="col-wide">
+				<div class="eyebrow"><span>plugins / sticker-meme / ${STATE.stickerPack}</span></div>
+				<div class="page-head">
+					<div>
+						<h1>${isReview ? "待审核候选表情" : STATE.stickerPack === "settings" ? "采集策略与诊断" : "表情包资产库"}</h1>
+						<div class="page-meta"><span>左侧结构化分包 Sidebar + 右侧宽屏网格，审完一条左侧角标实时更新。</span></div>
+					</div>
+					${isReview && list.length ? `<div class="page-head-right"><button type="button" class="btn primary sm" id="approveAll">全部通过 (${list.length})</button></div>` : ""}
+				</div>
+				${STATE.stickerPack === "settings" ? `
+					<div class="hairline-list">
+						<div class="hrow"><div class="hrow-label"><strong>自动采集群聊高频表情</strong><span>进入候选队列等待人工确认，避免污染正式库</span></div><button type="button" class="sw on" data-toast="已切换采集策略"></button></div>
+					</div>
+				` : list.length === 0 ? `<p style="color:var(--muted);padding:32px 0">当前分组暂无条目。</p>` : `
+					<div class="sticker-grid">
+						${list.map((s) => `
+							<div class="sticker-tile">
+								<div class="sticker-art">${s.emoji}</div>
+								<div class="sticker-info">
+									<div class="sticker-title">${s.title}</div>
+									<div class="sticker-tags">${s.tags}</div>
+									${isReview ? `
+										<div class="sticker-actions">
+											<button type="button" class="btn primary sm" style="flex:1;justify-content:center" data-st-ok="${s.id}">通过</button>
+											<button type="button" class="btn danger sm" data-st-no="${s.id}">拒绝</button>
+										</div>
+									` : ""}
+								</div>
+							</div>
+						`).join("")}
+					</div>
+				`}
+			</div></div>
+		`;
+		const approveAll = document.getElementById("approveAll");
+		if (approveAll) approveAll.addEventListener("click", () => {
+			STATE.stickers.forEach((s) => { if (s.status === "pending") { s.status = "approved"; s.pack = "daily"; } });
+			toast("已全部入库至「日常吐槽」");
+			render();
+		});
+		root.querySelectorAll("[data-st-ok]").forEach((btn) => {
+			btn.addEventListener("click", () => {
+				const s = STATE.stickers.find((x) => x.id === btn.dataset.stOk);
+				if (s) { s.status = "approved"; s.pack = "daily"; toast(`已通过 ${s.title}`); render(); }
+			});
+		});
+		root.querySelectorAll("[data-st-no]").forEach((btn) => {
+			btn.addEventListener("click", () => {
+				STATE.stickers = STATE.stickers.filter((x) => x.id !== btn.dataset.stNo);
+				toast("已拒绝该候选表情");
+				render();
+			});
+		});
+		return;
+	}
+
+	// 3. MCP Master-Detail Inspector
+	if (plugin && plugin.id === "mcp") {
+		const srv = STATE.mcpServers.find((s) => s.id === STATE.mcpServerId) || STATE.mcpServers[0];
+		root.innerHTML = `
+			<div class="main-scroll"><div class="col-wide">
+				<div class="eyebrow"><span>plugins / mcp / servers / ${srv.id}</span></div>
+				<div class="page-head">
+					<div>
+						<h1>${srv.name}</h1>
+						<div class="page-meta">
+							<span class="mono">${srv.transport}</span>
+							<span class="sep"></span>
+							<span class="tag ${srv.status === "ok" ? "sage" : srv.status === "warn" ? "amber" : ""}">${srv.status === "ok" ? "已连接" : srv.status === "warn" ? "需 OAuth 授权" : "已停用"}</span>
+						</div>
+					</div>
+					<div class="page-head-right">
+						<button type="button" class="btn sm" id="mcpReconnect">重连</button>
+						<button type="button" class="sw ${srv.enabled ? "on" : ""}" id="mcpToggle" aria-label="启用服务器"></button>
+					</div>
+				</div>
+				${srv.needsOAuth ? `
+					<div class="drawer-indent" style="border-left-color:var(--amber);display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px">
+						<span>该 MCP Server 需要重新完成 OAuth 授权后方可暴露工具。</span>
+						<button type="button" class="btn primary sm" id="mcpAuth">立即授权</button>
+					</div>
+				` : ""}
+				<div class="kpis">
+					<div class="kpi"><b>${srv.tools.length}</b><span>已注册工具</span></div>
+					<div class="kpi"><b>42 ms</b><span>最近心跳延迟</span></div>
+					<div class="kpi"><b>0</b><span>24h 调用错误</span></div>
+				</div>
+				<div class="sec-head"><h2>暴露的工具（点击展开参数 Schema）</h2></div>
+				<div class="hairline-list">
+					${srv.tools.map((t) => {
+						const open = STATE.mcpExpandedTool === t.name;
+						return `
+							<div class="hrow clickable" data-mcp-tool="${t.name}">
+								<div class="hrow-label"><strong class="mono">${t.name}</strong><span>${t.desc}</span></div>
+								<span class="tag">${open ? "收起" : "Schema"}</span>
+							</div>
+							${open ? `<div class="drawer-indent"><div class="mono" style="font-size:12px">inputSchema: ${t.schema}</div></div>` : ""}
+						`;
+					}).join("")}
+				</div>
+			</div></div>
+		`;
+		document.getElementById("mcpToggle").addEventListener("click", () => {
+			srv.enabled = !srv.enabled;
+			srv.status = srv.enabled ? (srv.needsOAuth ? "warn" : "ok") : "idle";
+			toast(`${srv.name} 已${srv.enabled ? "启用" : "停用"}`);
+			render();
+		});
+		document.getElementById("mcpReconnect").addEventListener("click", () => toast(`正在重连 ${srv.name}...`));
+		const authBtn = document.getElementById("mcpAuth");
+		if (authBtn) authBtn.addEventListener("click", () => { srv.needsOAuth = false; srv.status = "ok"; toast("OAuth 授权已完成"); render(); });
+		root.querySelectorAll("[data-mcp-tool]").forEach((row) => {
+			row.addEventListener("click", () => {
+				STATE.mcpExpandedTool = STATE.mcpExpandedTool === row.dataset.mcpTool ? null : row.dataset.mcpTool;
+				renderMain();
+			});
+		});
+		return;
+	}
+
+	// 4. Lightweight Config Plugin (image-generation, onebot-napcat, etc.)
+	if (plugin) {
+		root.innerHTML = `
+			<div class="main-scroll"><div class="col-narrow">
+				<div class="eyebrow">
+					<button type="button" id="crumbPlugins">插件</button>
+					<span>/</span>
+					<span>${plugin.id}</span>
+				</div>
+				<div class="page-head">
+					<div>
+						<h1>${plugin.name}</h1>
+						<div class="page-meta">
+							<span class="mono">v${plugin.version}</span>
+							<span class="sep"></span>
+							<span>${plugin.tier === "channel" ? "IM 渠道插件" : "轻量扩展 · 保持在插件列表 Sidebar 下"}</span>
+						</div>
+					</div>
+					<div class="page-head-right">
+						<button type="button" class="sw ${plugin.enabled ? "on" : ""}" id="toggleLightPlugin" aria-label="启用插件"></button>
+					</div>
+				</div>
+				<div class="tabs">
+					<button type="button" class="tab ${STATE.pluginTab === "config" ? "on" : ""}" data-ptab="config">配置</button>
+					<button type="button" class="tab ${STATE.pluginTab === "about" ? "on" : ""}" data-ptab="about">能力与权限（原首屏 Chips 收纳于此）</button>
+				</div>
+				${STATE.pluginTab === "config" ? `
+					<div class="hairline-list">
+						<div class="hrow">
+							<div class="hrow-label"><strong>默认生成引擎</strong><span>无需再点“打开控制面板”，配置直接呈现在首屏</span></div>
+							<select class="field-select" id="imgProvSelect">
+								<option value="gemini-imagen" ${STATE.imgProvider === "gemini-imagen" ? "selected" : ""}>Gemini Imagen / Nano Banana</option>
+								<option value="openai-image" ${STATE.imgProvider === "openai-image" ? "selected" : ""}>OpenAI gpt-image-1</option>
+							</select>
+						</div>
+						<div class="hrow">
+							<div class="hrow-label"><strong>默认画幅</strong><span>对话未指定比例时生效</span></div>
+							<select class="field-select" id="imgAspectSelect">
+								<option value="16:9" ${STATE.imgAspect === "16:9" ? "selected" : ""}>16:9 宽屏</option>
+								<option value="1:1" ${STATE.imgAspect === "1:1" ? "selected" : ""}>1:1 方形</option>
+								<option value="3:4" ${STATE.imgAspect === "3:4" ? "selected" : ""}>3:4 竖版</option>
+							</select>
+						</div>
+					</div>
+					<div style="margin-top:18px;display:flex;justify-content:flex-end">
+						<button type="button" class="btn primary" id="saveLightCfg">保存配置</button>
+					</div>
+				` : `
+					<div class="hairline-list">
+						<div class="hrow"><div class="hrow-label"><strong>Tools</strong><span>generate_image, edit_image</span></div></div>
+						<div class="hrow"><div class="hrow-label"><strong>Permissions</strong><span>media.write, network.outbound</span></div></div>
+						<div class="hrow"><div class="hrow-label"><strong>说明</strong><span>低频元信息移至「能力与权限」次级 Tab，不再抢占日常配置首屏。</span></div></div>
+					</div>
+				`}
+			</div></div>
+		`;
+		document.getElementById("crumbPlugins").addEventListener("click", () => { STATE.pluginId = null; render(); });
+		document.getElementById("toggleLightPlugin").addEventListener("click", () => { plugin.enabled = !plugin.enabled; toast(`${plugin.name} 已${plugin.enabled ? "启用" : "停用"}`); render(); });
+		root.querySelectorAll("[data-ptab]").forEach((el) => { el.addEventListener("click", () => { STATE.pluginTab = el.dataset.ptab; renderMain(); }); });
+		const saveBtn = document.getElementById("saveLightCfg");
+		if (saveBtn) saveBtn.addEventListener("click", () => {
+			STATE.imgProvider = document.getElementById("imgProvSelect").value;
+			STATE.imgAspect = document.getElementById("imgAspectSelect").value;
+			toast("已保存插件配置");
+		});
+		return;
+	}
+
+	// 5. Plugins Hub Overview
+	if (STATE.section === "plugins") {
+		const enabledCount = STATE.plugins.filter((p) => p.enabled).length;
+		root.innerHTML = `
+			<div class="main-scroll"><div class="col-wide">
+				<div class="eyebrow"><span>plugins</span></div>
+				<div class="page-head">
+					<div>
+						<h1>插件与扩展中心</h1>
+						<div class="page-meta"><span>从 /settings 独立为一等入口；按场景自动匹配「自定义 Sidebar 工作台」或「轻量配置页」。</span></div>
+					</div>
+				</div>
+				<div class="kpis">
+					<div class="kpi"><b>${enabledCount}/${STATE.plugins.length}</b><span>已启用插件</span></div>
+					<div class="kpi"><b>5</b><span>独立工作台 (含 Sidebar)</span></div>
+					<div class="kpi"><b>${STATE.pinnedPlugins.length}</b><span>已固定至主导航</span></div>
+				</div>
+				<div class="sec-head"><h2>工作台级插件（支持 Pin 到主栏 + 独立 Sidebar）</h2></div>
+				<div class="hairline-list">
+					${STATE.plugins.filter((p) => p.tier === "workbench").map((p) => {
+						const pinned = STATE.pinnedPlugins.includes(p.id);
+						return `
+							<div class="hrow">
+								<span class="sdot ${p.status}"></span>
+								<div class="hrow-label clickable" data-open="${p.id}">
+									<strong>${p.name}</strong>
+									<span>${p.sidebarMode === "custom-slot" ? "全幅画布 + 自定义 Sidebar" : "宽栏工作区 + 结构化 Sidebar"} · ${p.sub}</span>
+								</div>
+								<button type="button" class="btn sm ${pinned ? "accent" : ""}" data-pin="${p.id}">${pinned ? "已固定" : "固定到主栏"}</button>
+								<button type="button" class="btn sm" data-open="${p.id}">进入工作台</button>
+							</div>
+						`;
+					}).join("")}
+				</div>
+				<div class="sec-head"><h2>渠道与轻量能力扩展</h2></div>
+				<div class="hairline-list">
+					${STATE.plugins.filter((p) => p.tier !== "workbench").map((p) => `
+						<div class="hrow clickable" data-open="${p.id}">
+							<span class="sdot ${p.enabled ? p.status : ""}"></span>
+							<div class="hrow-label">
+								<strong>${p.name}</strong>
+								<span>${p.tier === "channel" ? "IM 渠道" : "轻量配置页"} · ${p.sub}</span>
+							</div>
+							<span class="tag">${p.tier === "channel" ? "Channel" : "Extension"}</span>
+						</div>
+					`).join("")}
+				</div>
+			</div></div>
+		`;
+		root.querySelectorAll("[data-open]").forEach((el) => {
+			el.addEventListener("click", () => {
+				STATE.pluginId = el.dataset.open;
+				if (STATE.pluginId === "device-control") STATE.pluginSub = "kde-desktop";
+				if (STATE.pluginId === "sticker-meme") STATE.stickerPack = "review";
+				if (STATE.pluginId === "mcp") STATE.mcpServerId = "github";
+				STATE.mobilePane = "content";
+				render();
+			});
+		});
+		root.querySelectorAll("[data-pin]").forEach((el) => {
+			el.addEventListener("click", () => togglePin(el.dataset.pin));
+		});
+		return;
+	}
+
+	// 6. Memories VFS Workbench
+	if (STATE.section === "memories") {
+		const node = STATE.memNodes.find((n) => n.path === STATE.memNode) || STATE.memNodes[0];
+		root.innerHTML = `
+			<div class="main-scroll"><div class="col-wide">
+				<div class="eyebrow"><span>memories / vfs</span></div>
+				<div class="page-head">
+					<div>
+						<h1 class="mono" style="font-size:24px">${node.path}</h1>
+						<div class="page-meta">
+							<span class="tag accent">scope: ${node.scope}</span>
+							<span>${node.rev}</span>
+							<span class="sep"></span>
+							<span>更新于 ${node.updated}</span>
+						</div>
+					</div>
+					<div class="page-head-right">
+						<button type="button" class="btn primary sm" id="saveMem">保存修订</button>
+					</div>
+				</div>
+				<textarea class="vfs-editor" id="memEditor">${node.content}</textarea>
+			</div></div>
+		`;
+		document.getElementById("saveMem").addEventListener("click", () => {
+			node.content = document.getElementById("memEditor").value;
+			node.updated = "刚刚";
+			toast(`已写入 ${node.path} 新修订版本`);
+			render();
+		});
+		return;
+	}
+
+	// 7. Clean Settings Pages
+	if (STATE.section === "settings") {
+		if (STATE.settingsTab === "models") {
+			root.innerHTML = `
+				<div class="main-scroll"><div class="col-narrow">
+					<div class="eyebrow"><span>settings / models</span></div>
+					<div class="page-head"><div><h1>模型与多模态路由</h1><div class="page-meta"><span>对话模型与插件提供的多模态能力在这里统一联动，点击直达对应插件配置。</span></div></div></div>
+					<div class="sec-head"><h2>核心对话模型</h2></div>
+					<div class="hairline-list">
+						<div class="hrow"><div class="hrow-label"><strong>Primary Chat</strong><span>gemini-2.5-pro · 默认主对话与工具调用</span></div><span class="tag sage">已就绪</span></div>
+						<div class="hrow"><div class="hrow-label"><strong>Fast / Summary</strong><span>gemini-2.5-flash · 记忆压缩与轻量路由</span></div><span class="tag sage">已就绪</span></div>
+					</div>
+					<div class="sec-head"><h2>插件提供的多模态管线</h2></div>
+					<div class="hairline-list">
+						<div class="hrow clickable" data-jump-plugin="image-generation"><div class="hrow-label"><strong>图像生成</strong><span>由 Image Generation 插件提供</span></div><span class="sec-link">前往配置 →</span></div>
+						<div class="hrow clickable" data-jump-plugin="speech-generation"><div class="hrow-label"><strong>语音合成与音色</strong><span>由 Speech Studio 插件提供</span></div><span class="sec-link">前往工作台 →</span></div>
+					</div>
+				</div></div>
+			`;
+			root.querySelectorAll("[data-jump-plugin]").forEach((el) => {
+				el.addEventListener("click", () => { STATE.section = "plugins"; STATE.pluginId = el.dataset.jumpPlugin; render(); });
+			});
+			return;
+		}
+		if (STATE.settingsTab === "policies") {
+			root.innerHTML = `
+				<div class="main-scroll"><div class="col-narrow">
+					<div class="eyebrow"><span>settings / policies</span></div>
+					<div class="page-head"><div><h1>会话策略与工具压缩</h1><div class="page-meta"><span>将原名不副实的独立“工具”页收拢为上下文策略子节。</span></div></div></div>
+					<div class="hairline-list">
+						<div class="hrow"><div class="hrow-label"><strong>启用工具输出自动压缩</strong><span>超长 Tool Result 自动摘要以节省上下文窗口</span></div><button type="button" class="sw ${STATE.toolCompression ? "on" : ""}" id="toggleComp"></button></div>
+						<div class="hrow"><div class="hrow-label"><strong>默认回复节奏</strong><span>合并短时间连续消息后统一推理</span></div><span class="tag">800ms</span></div>
+					</div>
+				</div></div>
+			`;
+			document.getElementById("toggleComp").addEventListener("click", () => { STATE.toolCompression = !STATE.toolCompression; toast("已更新工具压缩策略"); renderMain(); });
+			return;
+		}
+		root.innerHTML = `
+			<div class="main-scroll"><div class="col-narrow">
+				<div class="eyebrow"><span>settings / ${STATE.settingsTab}</span></div>
+				<div class="page-head"><div><h1>${STATE.settingsTab === "general" ? "通用设置" : STATE.settingsTab === "prompts" ? "提示词与人设" : STATE.settingsTab === "upgrades" ? "更新与仓库" : "维护与数据清理"}</h1><div class="page-meta"><span>纳入统一 AdminShell 侧边栏，移动端可正常进入通用设置详情。</span></div></div></div>
+				<div class="hairline-list">
+					<div class="hrow">
+						<div class="hrow-label"><strong>界面主题</strong><span>Warm Paper 亮色 / Deep Ink 暗色</span></div>
+						<div class="seg">
+							<button type="button" class="${STATE.theme === "light" ? "on" : ""}" data-set-theme="light">亮色</button>
+							<button type="button" class="${STATE.theme === "dark" ? "on" : ""}" data-set-theme="dark">暗色</button>
+						</div>
+					</div>
+					<div class="hrow">
+						<div class="hrow-label"><strong>RunCard 展示密度</strong><span>控制聊天流中工具调用卡片默认展开程度</span></div>
+						<select class="field-select" id="runCardSelect">
+							<option value="compact" ${STATE.runCardMode === "compact" ? "selected" : ""}>紧凑折叠</option>
+							<option value="detailed" ${STATE.runCardMode === "detailed" ? "selected" : ""}>详细展开</option>
+						</select>
+					</div>
+					<div class="hrow">
+						<div class="hrow-label"><strong>服务端日志级别</strong><span>实时生效并同步至底部日志抽屉</span></div>
+						<select class="field-select" id="logLevelSelect">
+							<option value="debug" ${STATE.logLevel === "debug" ? "selected" : ""}>debug</option>
+							<option value="info" ${STATE.logLevel === "info" ? "selected" : ""}>info</option>
+							<option value="warn" ${STATE.logLevel === "warn" ? "selected" : ""}>warn</option>
+						</select>
+					</div>
+				</div>
+			</div></div>
+		`;
+		root.querySelectorAll("[data-set-theme]").forEach((b) => {
+			b.addEventListener("click", () => { setTheme(b.dataset.setTheme); });
+		});
+		const rc = document.getElementById("runCardSelect");
+		if (rc) rc.addEventListener("change", () => { STATE.runCardMode = rc.value; toast("已保存展示偏好"); });
+		const ll = document.getElementById("logLevelSelect");
+		if (ll) ll.addEventListener("change", () => { STATE.logLevel = ll.value; toast(`日志级别已切换为 ${ll.value}`); });
+		return;
+	}
+
+	// Fallback (Chats / Tasks)
+	root.innerHTML = `
+		<div class="main-scroll"><div class="col-narrow">
+			<div class="eyebrow"><span>${STATE.section}</span></div>
+			<div class="page-head"><div><h1>${STATE.section === "chats" ? "聊天主视图" : "定时任务中心"}</h1><div class="page-meta"><span>此区域保持原有三栏交互；请点击左侧「插件」「记忆」「设置」或顶部场景胶囊体验本次重构。</span></div></div></div>
+		</div></div>
+	`;
+}
+
+function setTheme(theme) {
+	STATE.theme = theme;
+	document.documentElement.setAttribute("data-theme", theme);
+	document.getElementById("thDark").classList.toggle("on", theme === "dark");
+	document.getElementById("thLight").classList.toggle("on", theme === "light");
+	renderMain();
+}
+
+function render() {
+	document.getElementById("stage").classList.toggle("mobile-mode", STATE.mobileMode);
+	document.getElementById("vpDesktop").classList.toggle("on", !STATE.mobileMode);
+	document.getElementById("vpMobile").classList.toggle("on", STATE.mobileMode);
+
+	const shell = document.getElementById("shell");
+	shell.classList.toggle("m-pane-sidebar", STATE.mobilePane === "sidebar");
+	shell.classList.toggle("m-pane-content", STATE.mobilePane === "content");
+
+	document.getElementById("logDrawer").classList.toggle("open", STATE.logsOpen);
+
+	renderPreviewBar();
+	renderRail();
+	renderMobileTabs();
+	renderSidebar();
+	renderMobileTopbar();
+	renderMain();
+}
+
+// Top preview bar controls
+document.getElementById("vpDesktop").addEventListener("click", () => { STATE.mobileMode = false; render(); });
+document.getElementById("vpMobile").addEventListener("click", () => { STATE.mobileMode = true; render(); });
+document.getElementById("thDark").addEventListener("click", () => setTheme("dark"));
+document.getElementById("thLight").addEventListener("click", () => setTheme("light"));
+document.getElementById("closeLogs").addEventListener("click", () => { STATE.logsOpen = false; render(); });
+
+window.addEventListener("keydown", (e) => {
+	if ((e.ctrlKey || e.metaKey) && e.key === "`") {
+		e.preventDefault();
+		STATE.logsOpen = !STATE.logsOpen;
+		render();
+	}
+});
+
+render();
+</script>
+</body>
+</html>

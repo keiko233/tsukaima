@@ -33,6 +33,8 @@ The [Plugin SDK Single-Port Ingress and Better Auth Machine Tokens spec](plugin-
 
 The [Speech synthesis, inbound STT, and Persona voice binding spec](speech-and-persona-voice.md) defines policy-routed inbound speech-to-text, `MediaService`-backed `VoiceProfile` zero-shot reference clips, the 4-tier Persona voice cascade, multi-backend TTS drivers (OpenAI/SiliconFlow, IndexTTS-2/2.5, GPT-SoVITS `api_v2`, Fish Audio `s3-pro`), deterministic speech script sanitization, and the Phase 2 `context.ingress` real-time voice protocol.
 
+The [WebUI Plugin Sidebar & Information Architecture Redesign spec](webui-plugin-sidebar-and-ia.md) unifies `AdminShell` sidebars across Chats, Memories, Plugins, and Settings, promotes Plugins and Scoped Memory VFS to first-class navigation with pinnable workbenches, and extends `@tsukaima/sdk/ui` with plugin surface tiers, layout modes, sidebar slots, and URL-synced panel navigation.
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
