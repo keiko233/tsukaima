@@ -102,6 +102,7 @@ export interface PluginMediaRecord {
 	readonly height: number | null;
 	readonly id: string;
 	readonly kind: PluginMediaKind;
+	readonly metadata?: unknown;
 	readonly mimeType: string;
 	readonly sha256: string;
 	readonly sizeBytes: number;

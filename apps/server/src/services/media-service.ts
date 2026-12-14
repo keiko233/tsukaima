@@ -239,6 +239,14 @@ export class MediaService {
 		const existing = await this.findBySha(sha256);
 		if (existing !== undefined) {
 			await this.#ensureBlob(sha256, bytes);
+			const mergedJson = mergeMediaConversationMetadata(existing.metadataJson, input.metadata);
+			if (mergedJson !== undefined && mergedJson !== existing.metadataJson) {
+				await database
+					.update(media)
+					.set({ metadataJson: mergedJson })
+					.where(eq(media.id, existing.id));
+				return { ...existing, metadataJson: mergedJson };
+			}
 			return existing;
 		}
 		const id = randomUUID();
@@ -412,4 +420,44 @@ function toStoredMedia(row: typeof media.$inferSelect): StoredMedia {
 		sourceUrl: row.sourceUrl,
 		width: row.width,
 	};
+}
+
+function mergeMediaConversationMetadata(
+	existingJson: string | null,
+	incomingMetadata: unknown,
+): string | undefined {
+	if (
+		typeof incomingMetadata !== "object" ||
+		incomingMetadata === null ||
+		Array.isArray(incomingMetadata)
+	) {
+		return undefined;
+	}
+	const incoming = incomingMetadata as Record<string, unknown>;
+	const convId =
+		typeof incoming.conversationId === "string" && incoming.conversationId.trim().length > 0
+			? incoming.conversationId.trim()
+			: undefined;
+	if (convId === undefined) return undefined;
+	let base: Record<string, unknown> = {};
+	if (existingJson !== null) {
+		try {
+			const parsed = JSON.parse(existingJson) as unknown;
+			if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+				base = { ...(parsed as Record<string, unknown>) };
+			}
+		} catch {}
+	}
+	const existingIds = Array.isArray(base.conversationIds)
+		? base.conversationIds.filter((item): item is string => typeof item === "string")
+		: typeof base.conversationId === "string"
+			? [base.conversationId]
+			: [];
+	if (existingIds.includes(convId)) return existingJson ?? undefined;
+	const nextIds = [...existingIds, convId].slice(-32);
+	return JSON.stringify({
+		...incoming,
+		...base,
+		conversationIds: nextIds,
+	});
 }

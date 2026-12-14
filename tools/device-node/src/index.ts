@@ -21,6 +21,11 @@ export {
 } from "./drivers/android-adb-client.ts";
 export { parseAndroidUiautomatorXml } from "./drivers/android-xml.ts";
 export {
+	decodeCapturedImageBytes,
+	parseJpegDimensions,
+	type CapturedLinuxFrame,
+} from "./drivers/linux-capture.ts";
+export {
 	LinuxDesktopDriver,
 	parsePngDimensions,
 	type DiscoveredLinuxSession,

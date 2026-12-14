@@ -219,3 +219,22 @@ standard OpenSSH (`sshd` port 22) without pre-installing any remote `device-node
 - **Admin Management RPCs (`device-control.ssh.{status,connect,disconnect,waydroid}`)**:
   Expose public-key retrieval, strict endpoint/username validation, `storage.global`
   (`ssh.savedHosts`) auto-reconnect, and one-click headless Weston + Waydroid session startup.
+## Multimodal tool vision, SoM coordinate overlay, and WebUI live takeover console
+
+To ensure LLM agents directly perceive live device viewports and operators can inspect or manually take over remote Linux desktops, headless Wayland compositors, and embedded Waydroid screens from the WebUI without opening extra ports:
+
+- **End-to-End Multimodal Tool Image Bridge (`packages/core/src/harness/tool-bridge.ts`)**:
+  - `unwrapDurableToolResult` converts `ToolResult.images` and `{ type: "image", data, mimeType }` content blocks into TanStack AI `ContentPart[]` (`{ type: "text", content }` + `{ type: "image", source: { type: "data", mimeType, value } }`) so vision-capable chat models receive actual screenshots on `device_observe` and `device_act({ observeAfter: true })`.
+  - `estimateChatMessageTokens` prices base64 media `ContentPart`s at a bounded `1_200` vision-token budget rather than raw `base64.length / 4` character counts, preventing premature context compaction.
+  - `ingestObservationResult` tags stored frames with `{ conversationId, pluginId: "device-control", somAnnotated, targetId }`, and `plugins/media-understanding` permits `understand_media` fallback analysis on generated tool media scoped to the same `conversationId`.
+- **Headless Wayland / X11 Capture & Session Re-Probe (`tools/device-node/src/drivers/linux-capture.ts`)**:
+  - Wayland capture falls back across `grim -t png -`, `weston-screenshooter` (inside an isolated `mktemp -d` staging directory), `spectacle -b -n`, and `gnome-screenshot`.
+  - X11 capture falls back across `maim`, ImageMagick `import -window root`, `scrot`, and single-frame `ffmpeg -f x11grab`.
+  - `SshCommandRunner.manageWaydroid("start_headless")` prefers wlroots headless compositors (`cage` -> `sway`) before `weston --backend=headless-backend.so --debug` so `grim` works zero-config, and `LinuxDesktopDriver` automatically re-probes display sockets when a session transitions from `"headless"` to active Wayland/X11.
+- **Zero-Native-Dependency Set-of-Mark Renderer & `DeviceFrameHub` (`plugins/device-control/src/{som-renderer,frame-hub}.ts`)**:
+  - Pure TypeScript + `node:zlib` PNG RGBA codec downscales high-DPI captures (`maxWidth`, default `1280` for agent vision and `640` for WebUI thumbnails) and draws `[0..1000]` dashed 200-unit grid rulers plus emerald `#ref` accessibility bounding boxes and 5x7 glyph tags directly onto the image.
+  - `DeviceFrameHub` coalesces concurrent `acquireFrame()` requests per target into a single upstream `observe()` flight, piggybacks on `gateway.onObservation` events emitted during agent tool turns, and caches per-resolution/SoM variants.
+- **Single-Port Admin Preview & Interactive Takeover Ingress (`plugins/device-control/src/live-console-ingress.ts`)**:
+  - `GET /api/plugins/device-control/frame` (`auth: { mode: "admin" }`, `Cache-Control: no-store, max-age=0`) serves downscaled live PNG thumbnails for `DeviceTargetCard`.
+  - `WS /ws/plugins/device-control/console` (`auth: { mode: "admin" }`) streams binary frames (`[4-byte BE uint32 headerLen][UTF-8 JSON DevicePreviewFrameMeta][image bytes]`) and accepts `console.subscribe`, `console.refresh`, `console.takeover`, and `console.act` (with RPC fallbacks `device-control.preview.{frame,takeover,act}`).
+  - Enabling **Interactive Takeover** in `DeviceTakeoverModal` acquires and renews a Human-First Yield lease (`humanYieldUntilMs`), automatically stopping active `device_autopilot` loops and causing concurrent AI `device_act` calls to yield cleanly with `human_input_yield_active` until the operator switches to View-Only or closes the modal.

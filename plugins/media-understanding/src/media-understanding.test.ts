@@ -554,4 +554,38 @@ describe("understand_media tool", () => {
 		})) as { readonly text?: string };
 		expect(result.text).toContain("mediaId=media-video");
 	});
+
+	test("allows generated tool media scoped to the caller conversation and denies other conversations", async () => {
+		const base = fakeMedia("image", "image/png");
+		const generatedMedia: FakeMedia = {
+			bytes: base.bytes,
+			record: {
+				...base.record,
+				metadata: {
+					conversationId: "conversation-1",
+					conversationIds: ["conversation-1"],
+					targetId: "linux:example-host",
+				},
+				source: "generated",
+			},
+		};
+		const harness = makeContext({
+			media: generatedMedia,
+			models: [visionModel],
+			recentParts: [],
+		});
+		await mediaUnderstandingPlugin.setup(harness.context);
+		const allowed = await invoke(harness.context, { mediaId: generatedMedia.record.id });
+		expect(allowed.text).toContain("a synthetic description");
+
+		const otherConv = await harness.context.tools.invoke(
+			MEDIA_UNDERSTANDING_TOOL,
+			{ mediaId: generatedMedia.record.id },
+			{ conversationId: "conversation-2" },
+		);
+		expect(otherConv.ok).toBe(true);
+		if (otherConv.ok) {
+			expect(otherConv.result.content[0]?.text).toContain("media_not_in_conversation");
+		}
+	});
 });

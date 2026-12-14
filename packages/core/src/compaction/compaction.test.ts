@@ -13,6 +13,7 @@ import { createDrizzleHarnessPersistence, createDrizzleLogStore } from "../persi
 import {
 	createChatCompactionMiddleware,
 	createChatCompactionSummarizer,
+	estimateChatMessageTokens,
 	formatCompactionMessagesTranscript,
 	resolveCompactionBackground,
 	resolveCompactionMaxTokens,
@@ -411,5 +412,27 @@ describe("chat compaction middleware", () => {
 		} finally {
 			await host.close();
 		}
+	});
+
+	test("estimates multimodal tool image ContentPart[] at bounded vision tokens instead of base64 byte length", () => {
+		const largeBase64 = "A".repeat(240_000);
+		const msg: ModelMessage = {
+			content: [
+				{ content: "Target: linux:box (1280x720)", type: "text" },
+				{
+					source: { mimeType: "image/jpeg", type: "data", value: largeBase64 },
+					type: "image",
+				},
+			],
+			role: "tool",
+			toolCallId: "tc-frame-1",
+		};
+		const estimated = estimateChatMessageTokens(msg);
+		expect(estimated).toBeGreaterThan(1_200);
+		expect(estimated).toBeLessThan(1_500);
+		const transcript = formatCompactionMessagesTranscript([msg]);
+		expect(transcript).toContain("(tool result): Target: linux:box (1280x720)");
+		expect(transcript).toContain("[image]");
+		expect(transcript).not.toContain("AAAAAAAAAA");
 	});
 });

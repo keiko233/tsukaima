@@ -24,6 +24,7 @@ const DEFAULT_FALLBACK_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOOL_RESULT_CHARS = 2_000;
 const DEFAULT_MAX_MESSAGE_CHARS = 2_000;
 const DEFAULT_KEEP_RECENT_TOOL_RESULTS = 3;
+const ESTIMATED_TOKENS_PER_MEDIA_PART = 1_200;
 
 const INLINE_IMAGE_DATA = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+/giu;
 const LONG_BASE64_RUN = /[a-z0-9+/]{200,}={0,2}/giu;
@@ -79,6 +80,30 @@ function modelMessageText(content: ModelMessage["content"]): string {
 		}
 	}
 	return parts.join("\n");
+}
+
+/**
+ * Estimate prompt tokens for a `ModelMessage` without counting raw base64 payload bytes on
+ * multimodal `ContentPart[]` tool or user messages as 1 token per 4 base64 characters.
+ */
+export function estimateChatMessageTokens(message: ModelMessage): number {
+	let charCount = 0;
+	let mediaTokens = 0;
+	if (typeof message.content === "string") {
+		charCount += message.content.length;
+	} else if (Array.isArray(message.content)) {
+		for (const part of message.content) {
+			if (part.type === "text") {
+				charCount += part.content.length;
+			} else {
+				mediaTokens += ESTIMATED_TOKENS_PER_MEDIA_PART;
+			}
+		}
+	}
+	if (message.toolCalls?.length) {
+		charCount += JSON.stringify(message.toolCalls).length;
+	}
+	return Math.ceil(charCount / 4) + mediaTokens;
 }
 
 /**
@@ -343,7 +368,7 @@ export function createChatCompactionMiddleware(
 		continueOnError: true,
 		countTokens: "usage",
 		durable: true,
-		...(options.estimateTokens === undefined ? {} : { estimateTokens: options.estimateTokens }),
+		estimateTokens: options.estimateTokens ?? estimateChatMessageTokens,
 		maxTokens,
 		...(options.native === undefined ? {} : { native: options.native }),
 		...(options.onCompact === undefined ? {} : { onCompact: options.onCompact }),

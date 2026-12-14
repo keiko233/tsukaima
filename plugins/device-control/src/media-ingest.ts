@@ -5,6 +5,14 @@ import {
 	type DeviceUiNode,
 } from "@tsukaima/contracts";
 import type { PluginContext, PluginMediaRecord, ToolResult } from "@tsukaima/sdk";
+import { renderSomAndScaleFrame } from "./som-renderer.ts";
+
+export interface IngestObservationOptions {
+	readonly maxInlineWidth?: number;
+	readonly somGrid?: boolean;
+}
+
+const DEFAULT_LLM_MAX_WIDTH = 1_280;
 
 export function formatCompactUiTree(nodes: readonly DeviceUiNode[]): string {
 	if (nodes.length === 0) return "(no accessibility/UI nodes extracted)";
@@ -79,23 +87,64 @@ export async function ingestObservationResult(
 	context: PluginContext,
 	observation: DeviceObservationResult,
 	includeInlineImage: boolean,
+	conversationId?: string,
+	options: IngestObservationOptions = {},
 ): Promise<{ readonly mediaRecord?: PluginMediaRecord; readonly toolResult: ToolResult }> {
 	let mediaRecord: PluginMediaRecord | undefined;
-	if (observation.frame !== undefined && context.media !== undefined) {
+	const scopedConversationId =
+		conversationId !== undefined && conversationId.trim().length > 0
+			? conversationId.trim()
+			: undefined;
+
+	let effectiveFrame = observation.frame;
+	let effectiveBytes: Uint8Array | undefined;
+	if (observation.frame !== undefined) {
+		const rawBytes = new Uint8Array(Buffer.from(observation.frame.base64Data, "base64"));
+		const wantSom = options.somGrid ?? true;
+		const maxWidth = options.maxInlineWidth ?? DEFAULT_LLM_MAX_WIDTH;
+		const shouldDrawSom = wantSom && observation.frame.somAnnotated !== true;
+		const rendered = renderSomAndScaleFrame(
+			{
+				bytes: rawBytes,
+				maxWidth,
+				mimeType: observation.frame.mimeType,
+				somGrid: shouldDrawSom,
+				...(observation.uiNodes === undefined ? {} : { uiNodes: observation.uiNodes }),
+			},
+			{ height: observation.frame.height, width: observation.frame.width },
+		);
+		effectiveBytes = rendered.bytes;
+		if (rendered.bytes !== rawBytes || rendered.somAnnotated) {
+			effectiveFrame = {
+				base64Data: Buffer.from(rendered.bytes).toString("base64"),
+				height: rendered.height,
+				mimeType: rendered.mimeType,
+				somAnnotated: observation.frame.somAnnotated === true || rendered.somAnnotated,
+				width: rendered.width,
+			};
+		}
+	}
+
+	if (effectiveFrame !== undefined && effectiveBytes !== undefined && context.media !== undefined) {
 		try {
-			const bytes = new Uint8Array(Buffer.from(observation.frame.base64Data, "base64"));
 			mediaRecord = await context.media.store({
-				bytes,
-				height: observation.frame.height,
+				bytes: effectiveBytes,
+				height: effectiveFrame.height,
 				kind: "image",
 				metadata: {
 					capturedAtMs: observation.capturedAtMs,
-					somAnnotated: observation.frame.somAnnotated === true,
+					...(scopedConversationId === undefined
+						? {}
+						: {
+								conversationId: scopedConversationId,
+								conversationIds: [scopedConversationId],
+							}),
+					somAnnotated: effectiveFrame.somAnnotated === true,
 					targetId: observation.targetId,
 				},
-				mimeType: observation.frame.mimeType,
+				mimeType: effectiveFrame.mimeType,
 				source: "generated",
-				width: observation.frame.width,
+				width: effectiveFrame.width,
 			});
 		} catch (error) {
 			context.logger.warn("failed to persist device frame into MediaStore", {
@@ -124,20 +173,23 @@ export async function ingestObservationResult(
 		...(mediaRecord === undefined
 			? []
 			: [
-					`Frame stored: [image mediaId=${mediaRecord.id}] (${mediaRecord.mimeType}, ${mediaRecord.sizeBytes} bytes${observation.frame?.somAnnotated === true ? ", SoM [0..1000] grid" : ""})`,
+					`Frame stored: [image mediaId=${mediaRecord.id}] (${mediaRecord.mimeType}, ${mediaRecord.sizeBytes} bytes${effectiveFrame?.somAnnotated === true ? ", SoM [0..1000] grid" : ""})`,
 				]),
+		...(effectiveFrame === undefined && observation.frameUnavailableReason !== undefined
+			? [`Frame unavailable: ${observation.frameUnavailableReason}`]
+			: []),
 		"Coordinates: normalized [0, 1000] x [0, 1000] (or pass targetRef such as #1 to device_act).",
 		...(compactTree === undefined ? [] : ["UI hierarchy:", compactTree]),
 	];
 
 	const toolResult: ToolResult = {
 		content: [{ text: summaryLines.join("\n"), type: "text" }],
-		...(includeInlineImage && observation.frame !== undefined
+		...(includeInlineImage && effectiveFrame !== undefined
 			? {
 					images: [
 						{
-							data: observation.frame.base64Data,
-							mimeType: observation.frame.mimeType,
+							data: effectiveFrame.base64Data,
+							mimeType: effectiveFrame.mimeType,
 						},
 					],
 				}

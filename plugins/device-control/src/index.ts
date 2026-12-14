@@ -2,8 +2,10 @@ import { fileURLToPath } from "node:url";
 import { isPlainObject } from "es-toolkit";
 import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
 import { parseDeviceControlConfig } from "./config.ts";
+import { DeviceFrameHub } from "./frame-hub.ts";
 import { HostAdbManager, type HostAdbManagerOptions } from "./host-adb-manager.ts";
 import { HostSshManager, type HostSshManagerOptions } from "./host-ssh-manager.ts";
+import { LiveConsoleIngressController } from "./live-console-ingress.ts";
 import { deviceControlManifest } from "./manifest.ts";
 import { registerDeviceControlRpc } from "./rpc.ts";
 import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-tools.ts";
@@ -21,6 +23,7 @@ export {
 	DEVICE_ADB_STATUS_RPC,
 	DEVICE_AUTOPILOT_MODEL_NAME,
 	DEVICE_AUTOPILOT_TOOL,
+	DEVICE_CONSOLE_WS_INGRESS_SUBPATH,
 	DEVICE_CONTROL_INGRESS_SCOPE,
 	DEVICE_CONTROL_PATHS_BINDING,
 	DEVICE_CONTROL_PLUGIN_ID,
@@ -29,6 +32,7 @@ export {
 	DEVICE_EMERGENCY_STOP_RPC,
 	DEVICE_EXEC_MODEL_NAME,
 	DEVICE_EXEC_TOOL,
+	DEVICE_FRAME_INGRESS_SUBPATH,
 	DEVICE_HEALTH_INGRESS_SUBPATH,
 	DEVICE_ISSUE_TOKEN_RPC,
 	DEVICE_LIST_MODEL_NAME,
@@ -37,6 +41,9 @@ export {
 	DEVICE_NODE_INGRESS_SUBPATH,
 	DEVICE_OBSERVE_MODEL_NAME,
 	DEVICE_OBSERVE_TOOL,
+	DEVICE_PREVIEW_ACT_RPC,
+	DEVICE_PREVIEW_FRAME_RPC,
+	DEVICE_PREVIEW_TAKEOVER_RPC,
 	DEVICE_REVOKE_TOKEN_RPC,
 	DEVICE_SNAPSHOT_RPC,
 	DEVICE_SSH_CONNECT_RPC,
@@ -59,6 +66,11 @@ export {
 	type DeviceEventRecord,
 } from "./config.ts";
 export {
+	DeviceFrameHub,
+	type AcquirePreviewFrameOptions,
+	type HubCapturedFrame,
+} from "./frame-hub.ts";
+export {
 	HostAdbManager,
 	resolveHostAdbHomeDir,
 	type DeviceControlPathsBinding,
@@ -69,6 +81,7 @@ export {
 	resolveHostSshHomeDir,
 	type HostSshManagerOptions,
 } from "./host-ssh-manager.ts";
+export { LiveConsoleIngressController, executeAdminTakeoverAct } from "./live-console-ingress.ts";
 export {
 	evaluateCallerAuthorization,
 	evaluateHumanYieldFence,
@@ -76,11 +89,22 @@ export {
 	evaluateTargetAppFence,
 	type PolicyFenceDecision,
 } from "./policy-fence.ts";
+export {
+	decodePngToRgba,
+	downscaleRgbaSurface,
+	drawSomOverlayInPlace,
+	encodeRgbaToPng,
+	renderSomAndScaleFrame,
+	type RenderDeviceFrameInput,
+	type RenderedDeviceFrame,
+	type RgbaSurface,
+} from "./som-renderer.ts";
 export { DeviceGatewayService } from "./ws-gateway.ts";
 export {
 	formatCompactUiTree,
 	ingestObservationResult,
 	resolveActionStepsWithSnapshot,
+	type IngestObservationOptions,
 } from "./media-ingest.ts";
 export { registerDeviceControlRpc, renderDeviceTurnContextHint } from "./rpc.ts";
 
@@ -89,7 +113,9 @@ export interface DeviceControlPluginOptions extends HostAdbManagerOptions {
 }
 
 interface Runtime {
+	readonly consoleIngress: LiveConsoleIngressController;
 	disposeSettings?: (() => void) | undefined;
+	readonly frameHub: DeviceFrameHub;
 	readonly gateway: DeviceGatewayService;
 	readonly hostAdb: HostAdbManager;
 	readonly hostSsh: HostSshManager;
@@ -147,13 +173,16 @@ export function createDeviceControlPlugin(
 			const gateway = new DeviceGatewayService(context.logger, config, context.ingress, () =>
 				updatePluginStatus(context, gateway),
 			);
+			const frameHub = new DeviceFrameHub(gateway);
+			const consoleIngress = new LiveConsoleIngressController(context, gateway, frameHub);
 			const hostAdb = new HostAdbManager(context, gateway, config, options);
 			const hostSsh = new HostSshManager(context, gateway, config, options.ssh);
 			registerDeviceObserveTools(context, gateway);
 			registerDeviceActAndAutopilotTools(context, gateway);
 			registerDeviceExecTool(context, gateway);
-			registerDeviceControlRpc(context, gateway, hostAdb, hostSsh);
+			registerDeviceControlRpc(context, gateway, hostAdb, hostSsh, frameHub);
 			await gateway.start();
+			consoleIngress.start();
 			await Promise.all([hostAdb.start(), hostSsh.start()]);
 
 			const disposeSettings = settings?.onChange((next) => {
@@ -162,15 +191,25 @@ export function createDeviceControlPlugin(
 					gateway.configure(updated),
 					hostAdb.configure(updated),
 					hostSsh.configure(updated),
-				]).catch((error: unknown) => {
-					context.logger.error("failed to reconfigure device-control plugin", {
-						error: error instanceof Error ? error.message : String(error),
+				])
+					.then(() => {
+						if (updated.enabled) {
+							consoleIngress.start();
+						} else {
+							consoleIngress.stop();
+						}
+					})
+					.catch((error: unknown) => {
+						context.logger.error("failed to reconfigure device-control plugin", {
+							error: error instanceof Error ? error.message : String(error),
+						});
 					});
-				});
 			});
 
 			runtimes.set(context, {
+				consoleIngress,
 				...(disposeSettings === undefined ? {} : { disposeSettings }),
+				frameHub,
 				gateway,
 				hostAdb,
 				hostSsh,
@@ -182,6 +221,8 @@ export function createDeviceControlPlugin(
 			if (runtime === undefined) return;
 			runtimes.delete(context);
 			runtime.disposeSettings?.();
+			runtime.consoleIngress.stop();
+			runtime.frameHub.stop();
 			await Promise.all([runtime.hostAdb.stop(), runtime.hostSsh.stop()]);
 			await runtime.gateway.stop();
 			context.ui.setStatus(null);

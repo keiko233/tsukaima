@@ -6,6 +6,7 @@ import { defaultConversationPolicy, type ConversationPolicy } from "@tsukaima/co
 import { z } from "zod";
 import { LURK_MARKER, extractLurkMarker } from "../trigger.ts";
 import { TOOL_SEARCH_TOOL_NAME } from "../index.ts";
+import { unwrapDurableToolResult } from "./tool-bridge.ts";
 import { type ContextPromptProvider } from "../context.ts";
 import type { AppendConversationInput, ConversationAnswer } from "./chat-host-types.ts";
 import {
@@ -749,6 +750,93 @@ describe("TanStackConversationHost", () => {
 			expect(answer.text).toContain("survive crash and answer");
 		} finally {
 			await host2.close();
+		}
+	});
+
+	test("delivers multimodal ContentPart[] (text + image) from bridged plugin tools to model adapter", async () => {
+		const samplePngB64 =
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+		const directUnwrapped = unwrapDurableToolResult({
+			content: [{ text: "raw frame summary", type: "text" }],
+			images: [{ data: samplePngB64, mimeType: "image/png" }],
+		});
+		expect(directUnwrapped).toEqual([
+			{ content: "raw frame summary", type: "text" },
+			{
+				source: { mimeType: "image/png", type: "data", value: samplePngB64 },
+				type: "image",
+			},
+		]);
+
+		let round2ToolContent: unknown;
+		const adapter = fakeText({ model: "fake-vision-chat" });
+		adapter.setResponses([
+			{
+				toolCalls: [
+					{
+						input: { targetId: "linux:workstation" },
+						id: "tc-observe-1",
+						name: "device_observe",
+					},
+				],
+			},
+			({ request }) => {
+				const toolMsg = request.messages.find((msg) => msg.role === "tool");
+				round2ToolContent = toolMsg?.content;
+				return { text: "I can see the 1x1 Wayland viewport screenshot." };
+			},
+		]);
+
+		const answers: ConversationAnswer[] = [];
+		const host = new TanStackConversationHost({
+			adapter,
+			extensions: [
+				{
+					name: "device-control",
+					tools: [
+						{
+							description: "Capture viewport screenshot",
+							execute: async () => ({
+								output: [
+									{ text: "Target: linux:workstation (1280x720)", type: "text" },
+									{ data: samplePngB64, mimeType: "image/png", type: "image" },
+								],
+							}),
+							name: "device_observe",
+							parameters: {
+								properties: { targetId: { type: "string" } },
+								type: "object",
+							},
+						},
+					],
+				},
+			],
+			onAnswer: (answer) => {
+				answers.push(answer);
+			},
+		});
+
+		try {
+			const convId = await host.createConversation();
+			await host.updatePolicy(convId, makeTestPolicy());
+			await host.appendInbound({
+				classification: "direct",
+				conversationId: convId,
+				envelope: makeEnvelope("m-vision-1", "check my Linux screen"),
+				submittedAtMs: Date.now(),
+			});
+
+			const answer = await waitFor(() => answers[0]);
+			expect(answer.text).toContain("1x1 Wayland viewport screenshot");
+			expect(round2ToolContent).toEqual([
+				{ content: "Target: linux:workstation (1280x720)", type: "text" },
+				{
+					source: { mimeType: "image/png", type: "data", value: samplePngB64 },
+					type: "image",
+				},
+			]);
+		} finally {
+			await host.close();
 		}
 	});
 });

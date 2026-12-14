@@ -1,8 +1,15 @@
 import { isPlainObject } from "es-toolkit";
-import { DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS } from "@tsukaima/contracts";
+import {
+	DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS,
+	devicePreviewFrameRequestSchema,
+	deviceTakeoverLeaseRequestSchema,
+	type DevicePreviewFrameResponse,
+} from "@tsukaima/contracts";
 import type { PluginContext } from "@tsukaima/sdk";
+import type { DeviceFrameHub } from "./frame-hub.ts";
 import type { HostAdbManager } from "./host-adb-manager.ts";
 import type { HostSshManager } from "./host-ssh-manager.ts";
+import { executeAdminTakeoverAct } from "./live-console-ingress.ts";
 import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): string | undefined {
@@ -26,8 +33,12 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 			target.activeApp?.title ?? target.activeApp?.packageName ?? target.activeApp?.appId ?? "idle";
 		const autopilot =
 			target.autopilot?.active === true ? ` [autopilot: ${target.autopilot.goal ?? "on"}]` : "";
+		const humanYield =
+			target.humanYieldUntilMs !== undefined && target.humanYieldUntilMs > Date.now()
+				? " [human-takeover]"
+				: "";
 		lines.push(
-			`- target="${target.targetId}" (${target.platform}, ${target.resolution.width}x${target.resolution.height}, app="${app}", caps=${target.capabilities.join(",")})${autopilot}`,
+			`- target="${target.targetId}" (${target.platform}, ${target.resolution.width}x${target.resolution.height}, app="${app}", caps=${target.capabilities.join(",")})${autopilot}${humanYield}`,
 		);
 	}
 	for (const ev of events) {
@@ -44,6 +55,7 @@ export function registerDeviceControlRpc(
 	gateway: DeviceGatewayService,
 	hostAdb?: HostAdbManager,
 	hostSsh?: HostSshManager,
+	frameHub?: DeviceFrameHub,
 ): void {
 	context.rpc.register("snapshot", () => gateway.snapshot());
 
@@ -163,5 +175,65 @@ export function registerDeviceControlRpc(
 		}
 		const result = await hostSsh.waydroid(input);
 		return { ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("preview.frame", async (input): Promise<DevicePreviewFrameResponse> => {
+		if (frameHub === undefined) {
+			throw new Error("DeviceFrameHub is not initialized");
+		}
+		const parsed = devicePreviewFrameRequestSchema.parse(isPlainObject(input) ? input : {});
+		const captured = await frameHub.acquireFrame({
+			fresh: parsed.fresh,
+			...(parsed.includeUiTree === undefined ? {} : { includeUiTree: parsed.includeUiTree }),
+			maxWidth: parsed.maxWidth,
+			som: parsed.som,
+			targetId: parsed.targetId,
+		});
+		return {
+			...captured.meta,
+			...(captured.bytes === undefined
+				? {}
+				: { base64Data: Buffer.from(captured.bytes).toString("base64") }),
+		};
+	});
+
+	context.rpc.register("preview.takeover", async (input) => {
+		if (frameHub === undefined) {
+			throw new Error("DeviceFrameHub is not initialized");
+		}
+		const parsed = deviceTakeoverLeaseRequestSchema.parse(isPlainObject(input) ? input : {});
+		const lease = await frameHub.setTakeoverLease({
+			active: parsed.active,
+			leaseMs: parsed.leaseMs,
+			...(parsed.reason === undefined ? {} : { reason: parsed.reason }),
+			targetId: parsed.targetId,
+		});
+		return { ...lease, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("preview.act", async (input) => {
+		if (frameHub === undefined) {
+			throw new Error("DeviceFrameHub is not initialized");
+		}
+		const outcome = await executeAdminTakeoverAct(context, gateway, frameHub, input);
+		return {
+			...(outcome.actResult === undefined ? {} : { actResult: outcome.actResult }),
+			...(outcome.error === undefined ? {} : { error: outcome.error }),
+			...(outcome.frame === undefined
+				? {}
+				: {
+						frame: {
+							...outcome.frame.meta,
+							...(outcome.frame.bytes === undefined
+								? {}
+								: { base64Data: Buffer.from(outcome.frame.bytes).toString("base64") }),
+						},
+					}),
+			...(outcome.humanOverrideUntilMs === undefined
+				? {}
+				: { humanOverrideUntilMs: outcome.humanOverrideUntilMs }),
+			ok: outcome.ok,
+			snapshot: gateway.snapshot(),
+		};
 	});
 }

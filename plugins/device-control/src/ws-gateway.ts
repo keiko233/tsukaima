@@ -19,12 +19,7 @@ import {
 	type DeviceWatcherSpec,
 } from "@tsukaima/contracts";
 import type { PluginIngressRegistry, PluginLogger } from "@tsukaima/sdk";
-import type {
-	ConnectedDeviceNodeSummary,
-	DeviceControlConfig,
-	DeviceControlSnapshot,
-	DeviceEventRecord,
-} from "./config.ts";
+import type { DeviceControlConfig, DeviceControlSnapshot, DeviceEventRecord } from "./config.ts";
 import {
 	DEVICE_CONTROL_INGRESS_SCOPE,
 	DEVICE_HEALTH_INGRESS_SUBPATH,
@@ -32,6 +27,10 @@ import {
 } from "./manifest.ts";
 import {
 	applyDeviceNodeEvent,
+	applyManualHumanYieldLease,
+	buildGatewaySnapshot,
+	invokeLocalNodeHandler,
+	mergeTargetDescriptorsPreservingYield,
 	type ConnectedNodeSession,
 	type GatewayIngressSocket,
 	type GatewaySocketData,
@@ -61,6 +60,7 @@ export class DeviceGatewayService {
 	private readonly localRefreshHooks = new Map<string, () => Promise<void>>();
 	private readonly logger: PluginLogger;
 	private readonly nodes = new Map<string, ConnectedNodeSession>();
+	private readonly observationListeners = new Set<(obs: DeviceObservationResult) => void>();
 	private readonly onStateChange: (() => void) | undefined;
 	private readonly pending = new Map<string, PendingGatewayRpc>();
 	private readonly sockets = new Set<GatewayIngressSocket>();
@@ -96,6 +96,46 @@ export class DeviceGatewayService {
 		return this.currentConfig.enabled && this.disposeWs !== undefined;
 	}
 
+	public onObservation(listener: (obs: DeviceObservationResult) => void): () => void {
+		this.observationListeners.add(listener);
+		return () => {
+			this.observationListeners.delete(listener);
+		};
+	}
+
+	public async setHumanYieldLease(
+		targetId: string,
+		leaseMs: number,
+		reason?: string,
+		recordEvent = false,
+	): Promise<{ readonly humanOverrideUntilMs?: number; readonly ok: boolean }> {
+		const applied = applyManualHumanYieldLease({
+			events: this.events,
+			leaseMs,
+			nodes: this.nodes,
+			...(reason === undefined ? {} : { reason }),
+			recordEvent,
+			targetId,
+		});
+		if (applied === null) return { ok: false };
+		if (applied.pausedAutopilot) {
+			await this.autopilot({
+				action: "stop",
+				fps: 2,
+				maxDurationMs: 60_000,
+				targetId,
+				yieldOnHumanInput: true,
+			}).catch(() => undefined);
+		}
+		this.onStateChange?.();
+		return {
+			...(applied.humanOverrideUntilMs === undefined
+				? {}
+				: { humanOverrideUntilMs: applied.humanOverrideUntilMs }),
+			ok: true,
+		};
+	}
+
 	public registerLocalRefreshHook(id: string, hook: (() => Promise<void>) | undefined): void {
 		if (hook === undefined) {
 			this.localRefreshHooks.delete(id);
@@ -116,7 +156,7 @@ export class DeviceGatewayService {
 	public mountLocalNode(spec: LocalNodeMountSpec): void {
 		const now = Date.now();
 		const existing = this.nodes.get(spec.nodeId);
-		const targets = new Map(spec.targets.map((t) => [t.targetId, t]));
+		const targets = mergeTargetDescriptorsPreservingYield(spec.targets, existing?.targets);
 		this.nodes.set(spec.nodeId, {
 			authActorId: "host",
 			authKind: "builtin-host",
@@ -296,39 +336,15 @@ export class DeviceGatewayService {
 	}
 
 	public snapshot(): DeviceControlSnapshot {
-		const nodes: ConnectedDeviceNodeSummary[] = Array.from(this.nodes.values(), (session) => ({
-			authActorId: session.authActorId,
-			authKind: session.authKind,
-			...(session.builtin === true ? { builtin: true } : {}),
-			connectedAtMs: session.connectedAtMs,
-			...(session.hostname === undefined ? {} : { hostname: session.hostname }),
-			lastHeartbeatMs: session.lastHeartbeatMs,
-			nodeId: session.nodeId,
-			nodeName: session.nodeName,
-			...(session.remoteAddress === undefined ? {} : { remoteAddress: session.remoteAddress }),
-			targets: Array.from(session.targets.values(), (t) => ({ ...t, nodeId: session.nodeId })),
-			version: session.version,
-		}));
-		let activeAutopilots = 0;
-		for (const node of nodes) {
-			for (const target of node.targets) {
-				if (target.autopilot?.active === true) activeAutopilots += 1;
-			}
-		}
-		return {
-			activeAutopilots,
-			allowRemoteShell: this.currentConfig.allowRemoteShell,
-			enabled: this.currentConfig.enabled,
-			events: [...this.events],
-			hostAdbEnabled: this.currentConfig.hostAdbEnabled,
-			hostSshEnabled: this.currentConfig.hostSshEnabled,
+		return buildGatewaySnapshot({
+			config: this.currentConfig,
+			events: this.events,
 			httpHealthEndpoint: this.httpHealthEndpoint,
-			ingressScope: DEVICE_CONTROL_INGRESS_SCOPE,
 			listenEndpoint: this.listenEndpoint,
 			listening: this.isListening,
-			nodes,
-			watchers: Array.from(this.watchers.values()),
-		};
+			nodes: this.nodes,
+			watchers: this.watchers,
+		});
 	}
 
 	public recentEvents(limit = 8): readonly DeviceEventRecord[] {
@@ -357,6 +373,11 @@ export class DeviceGatewayService {
 				session.targets.set(parsed.targetId, { ...existing, activeApp: parsed.activeApp });
 			}
 		}
+		for (const listener of this.observationListeners) {
+			try {
+				listener(parsed);
+			} catch {}
+		}
 		return parsed;
 	}
 
@@ -365,8 +386,15 @@ export class DeviceGatewayService {
 		if (located === null) throw new Error(`target_not_found:${request.targetId}`);
 		const raw = await this.sendCommand(located.nodeId, { command: "act", request }, signal);
 		const parsed = deviceActResultSchema.parse(raw);
-		if (parsed.observation?.uiNodes !== undefined) {
-			this.latestUiNodes.set(parsed.targetId, parsed.observation.uiNodes);
+		if (parsed.observation !== undefined) {
+			if (parsed.observation.uiNodes !== undefined) {
+				this.latestUiNodes.set(parsed.targetId, parsed.observation.uiNodes);
+			}
+			for (const listener of this.observationListeners) {
+				try {
+					listener(parsed.observation);
+				} catch {}
+			}
 		}
 		return parsed;
 	}
@@ -489,7 +517,12 @@ export class DeviceGatewayService {
 		const session = this.nodes.get(nodeId);
 		if (session === undefined) return Promise.reject(new Error(`node_offline:${nodeId}`));
 		if (session.localHandler !== undefined) {
-			return this.invokeLocalHandler(session.localHandler, payload, signal);
+			return invokeLocalNodeHandler(
+				session.localHandler,
+				payload,
+				this.resolveCommandTimeoutMs(payload),
+				signal,
+			);
 		}
 		const socket = session.socket;
 		if (socket === undefined) return Promise.reject(new Error(`node_offline:${nodeId}`));
@@ -530,37 +563,6 @@ export class DeviceGatewayService {
 		});
 	}
 
-	private invokeLocalHandler(
-		handler: LocalNodeCommandHandler,
-		payload: DeviceHostCommandPayload,
-		signal?: AbortSignal,
-	): Promise<unknown> {
-		if (signal?.aborted === true) {
-			return Promise.reject(new Error("command_aborted"));
-		}
-		const timeoutMs = this.resolveCommandTimeoutMs(payload);
-		return new Promise<unknown>((resolve, reject) => {
-			let settled = false;
-			const finish = (fn: () => void) => {
-				if (settled) return;
-				settled = true;
-				clearTimeout(timer);
-				signal?.removeEventListener("abort", onAbort);
-				fn();
-			};
-			const onAbort = () => finish(() => reject(new Error("command_aborted")));
-			const timer = setTimeout(
-				() => finish(() => reject(new Error(`command_timeout:${payload.command}`))),
-				timeoutMs,
-			);
-			signal?.addEventListener("abort", onAbort, { once: true });
-			void handler(payload, signal).then(
-				(res) => finish(() => resolve(res)),
-				(err: unknown) => finish(() => reject(err instanceof Error ? err : new Error(String(err)))),
-			);
-		});
-	}
-
 	private handleMessage(socket: GatewayIngressSocket, raw: string): void {
 		let parsedJson: unknown;
 		try {
@@ -587,7 +589,7 @@ export class DeviceGatewayService {
 					} catch {}
 				}
 				socket.state.nodeId = envelope.nodeId;
-				const targets = new Map(envelope.targets.map((t) => [t.targetId, t]));
+				const targets = mergeTargetDescriptorsPreservingYield(envelope.targets, previous?.targets);
 				this.nodes.set(envelope.nodeId, {
 					authActorId: socket.principal.actorId,
 					authKind: socket.principal.kind,
@@ -624,7 +626,10 @@ export class DeviceGatewayService {
 				if (session === undefined || session.socket !== socket) return;
 				session.lastHeartbeatMs = Date.now();
 				if (envelope.targets !== undefined) {
-					session.targets = new Map(envelope.targets.map((t) => [t.targetId, t]));
+					session.targets = mergeTargetDescriptorsPreservingYield(
+						envelope.targets,
+						session.targets,
+					);
 				}
 				this.onStateChange?.();
 				break;
