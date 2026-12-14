@@ -36,6 +36,7 @@ const savedEndpointsArraySchema = z.array(adbSavedEndpointSchema);
 
 export interface DeviceControlPathsBinding {
 	readonly adbHomeDir?: string;
+	readonly sshHomeDir?: string;
 }
 
 export interface HostAdbManagerOptions {
@@ -137,7 +138,7 @@ export class HostAdbManager {
 			resolveDriver,
 		});
 
-		this.gateway.setLocalRefreshHook(async () => {
+		this.gateway.registerLocalRefreshHook(HOST_ADB_NODE_ID, async () => {
 			if (this.isEnabled) await this.reconcile();
 		});
 	}

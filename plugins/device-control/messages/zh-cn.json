@@ -87,5 +87,11 @@
 	"adb_disconnect_done": "已断开 ADB 设备连接。",
 	"adb_forget_button": "移除记忆",
 	"adb_endpoint_forgotten": "已从自动重连列表中移除该端点。",
-	"adb_saved_offline": "已保存 · 未连接"
+	"adb_saved_offline": "已保存 · 未连接",
+	"config_host_ssh_enabled": "启用后端内置 Linux SSH 与 Waydroid 直连",
+	"config_host_ssh_enabled_hint": "无需在目标机预装守护进程，直接通过多路复用 OpenSSH 主动连接 Linux 桌面、无头服务器及内嵌 Waydroid 容器。",
+	"config_host_ssh_poll_interval": "内置 Linux SSH 自动重连轮询间隔（毫秒）",
+	"config_host_ssh_poll_interval_hint": "后台巡检并自动恢复断开的 SSH 会话、同步远端 Wayland 与 Waydroid 目标状态的时间间隔。",
+	"config_allow_remote_shell": "允许受控的远程 Linux Shell 命令执行 (device_exec)",
+	"config_allow_remote_shell_hint": "允许已授权调用方在已连接 Linux 目标上执行带全量审计的 Shell 命令及容器 / Waydroid 运维操作。"
 }

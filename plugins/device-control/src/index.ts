@@ -3,9 +3,11 @@ import { isPlainObject } from "es-toolkit";
 import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
 import { parseDeviceControlConfig } from "./config.ts";
 import { HostAdbManager, type HostAdbManagerOptions } from "./host-adb-manager.ts";
+import { HostSshManager, type HostSshManagerOptions } from "./host-ssh-manager.ts";
 import { deviceControlManifest } from "./manifest.ts";
 import { registerDeviceControlRpc } from "./rpc.ts";
 import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-tools.ts";
+import { registerDeviceExecTool } from "./tools/exec-tools.ts";
 import { registerDeviceObserveTools } from "./tools/observe-tools.ts";
 import { DeviceGatewayService } from "./ws-gateway.ts";
 
@@ -25,6 +27,8 @@ export {
 	DEVICE_CONTROL_RPC_PREFIX,
 	DEVICE_DISCONNECT_NODE_RPC,
 	DEVICE_EMERGENCY_STOP_RPC,
+	DEVICE_EXEC_MODEL_NAME,
+	DEVICE_EXEC_TOOL,
 	DEVICE_HEALTH_INGRESS_SUBPATH,
 	DEVICE_ISSUE_TOKEN_RPC,
 	DEVICE_LIST_MODEL_NAME,
@@ -35,10 +39,15 @@ export {
 	DEVICE_OBSERVE_TOOL,
 	DEVICE_REVOKE_TOKEN_RPC,
 	DEVICE_SNAPSHOT_RPC,
+	DEVICE_SSH_CONNECT_RPC,
+	DEVICE_SSH_DISCONNECT_RPC,
+	DEVICE_SSH_STATUS_RPC,
+	DEVICE_SSH_WAYDROID_RPC,
 	DEVICE_TURN_CONTEXT_RPC,
 	DEVICE_WATCH_MODEL_NAME,
 	DEVICE_WATCH_TOOL,
 	HOST_ADB_NODE_ID,
+	HOST_SSH_NODE_PREFIX,
 	deviceControlManifest,
 } from "./manifest.ts";
 export {
@@ -56,6 +65,11 @@ export {
 	type HostAdbManagerOptions,
 } from "./host-adb-manager.ts";
 export {
+	HostSshManager,
+	resolveHostSshHomeDir,
+	type HostSshManagerOptions,
+} from "./host-ssh-manager.ts";
+export {
 	evaluateCallerAuthorization,
 	evaluateHumanYieldFence,
 	evaluateStepIntentFence,
@@ -70,10 +84,15 @@ export {
 } from "./media-ingest.ts";
 export { registerDeviceControlRpc, renderDeviceTurnContextHint } from "./rpc.ts";
 
+export interface DeviceControlPluginOptions extends HostAdbManagerOptions {
+	readonly ssh?: HostSshManagerOptions;
+}
+
 interface Runtime {
 	disposeSettings?: (() => void) | undefined;
 	readonly gateway: DeviceGatewayService;
 	readonly hostAdb: HostAdbManager;
+	readonly hostSsh: HostSshManager;
 }
 
 const runtimes = new WeakMap<PluginContext, Runtime>();
@@ -89,7 +108,7 @@ function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayServic
 		? "status_disabled"
 		: snap.nodes.length > 0
 			? "status_connected"
-			: snap.listening || snap.hostAdbEnabled
+			: snap.listening || snap.hostAdbEnabled || snap.hostSshEnabled
 				? "status_listening"
 				: "status_gateway_idle";
 	const summary = !snap.enabled
@@ -98,8 +117,8 @@ function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayServic
 			? `${snap.nodes.length} node(s), ${targetCount} target(s) online`
 			: snap.listening
 				? `Mounted on ${snap.listenEndpoint ?? "host ingress"}`
-				: snap.hostAdbEnabled
-					? "Built-in Host ADB ready"
+				: snap.hostAdbEnabled || snap.hostSshEnabled
+					? "Built-in Host ADB/SSH ready"
 					: "Ready (host ingress unavailable)";
 	context.ui.setStatus({
 		code,
@@ -115,7 +134,9 @@ function updatePluginStatus(context: PluginContext, gateway: DeviceGatewayServic
 	});
 }
 
-export function createDeviceControlPlugin(options: HostAdbManagerOptions = {}): TsukaimaPlugin {
+export function createDeviceControlPlugin(
+	options: DeviceControlPluginOptions = {},
+): TsukaimaPlugin {
 	return {
 		manifest: deviceControlManifest,
 		rootDir: fileURLToPath(new URL("../", import.meta.url)),
@@ -127,27 +148,32 @@ export function createDeviceControlPlugin(options: HostAdbManagerOptions = {}): 
 				updatePluginStatus(context, gateway),
 			);
 			const hostAdb = new HostAdbManager(context, gateway, config, options);
+			const hostSsh = new HostSshManager(context, gateway, config, options.ssh);
 			registerDeviceObserveTools(context, gateway);
 			registerDeviceActAndAutopilotTools(context, gateway);
-			registerDeviceControlRpc(context, gateway, hostAdb);
+			registerDeviceExecTool(context, gateway);
+			registerDeviceControlRpc(context, gateway, hostAdb, hostSsh);
 			await gateway.start();
-			await hostAdb.start();
+			await Promise.all([hostAdb.start(), hostSsh.start()]);
 
 			const disposeSettings = settings?.onChange((next) => {
 				const updated = parseDeviceControlConfig(recordValue(next));
-				void Promise.all([gateway.configure(updated), hostAdb.configure(updated)]).catch(
-					(error: unknown) => {
-						context.logger.error("failed to reconfigure device-control plugin", {
-							error: error instanceof Error ? error.message : String(error),
-						});
-					},
-				);
+				void Promise.all([
+					gateway.configure(updated),
+					hostAdb.configure(updated),
+					hostSsh.configure(updated),
+				]).catch((error: unknown) => {
+					context.logger.error("failed to reconfigure device-control plugin", {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				});
 			});
 
 			runtimes.set(context, {
 				...(disposeSettings === undefined ? {} : { disposeSettings }),
 				gateway,
 				hostAdb,
+				hostSsh,
 			});
 			updatePluginStatus(context, gateway);
 		},
@@ -156,7 +182,7 @@ export function createDeviceControlPlugin(options: HostAdbManagerOptions = {}): 
 			if (runtime === undefined) return;
 			runtimes.delete(context);
 			runtime.disposeSettings?.();
-			await runtime.hostAdb.stop();
+			await Promise.all([runtime.hostAdb.stop(), runtime.hostSsh.stop()]);
 			await runtime.gateway.stop();
 			context.ui.setStatus(null);
 		},

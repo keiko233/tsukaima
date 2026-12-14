@@ -87,5 +87,11 @@
 	"adb_disconnect_done": "Disconnected ADB endpoint.",
 	"adb_forget_button": "Forget",
 	"adb_endpoint_forgotten": "Removed endpoint from auto-reconnect list.",
-	"adb_saved_offline": "saved · disconnected"
+	"adb_saved_offline": "saved · disconnected",
+	"config_host_ssh_enabled": "Enable built-in Host Linux SSH & Waydroid bridge",
+	"config_host_ssh_enabled_hint": "Actively connect to remote Linux desktops, headless servers, and embedded Waydroid containers over multiplexed OpenSSH without pre-installing a remote daemon.",
+	"config_host_ssh_poll_interval": "Host Linux SSH auto-reconnect interval (ms)",
+	"config_host_ssh_poll_interval_hint": "Background polling interval for healing dropped SSH sessions and refreshing remote Wayland / Waydroid targets.",
+	"config_allow_remote_shell": "Allow guarded remote Linux shell execution (device_exec)",
+	"config_allow_remote_shell_hint": "Permit authorized callers to run audited POSIX shell commands and manage Waydroid / containers on connected Linux targets."
 }

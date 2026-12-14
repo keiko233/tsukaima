@@ -2,6 +2,7 @@ import { isPlainObject } from "es-toolkit";
 import { DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS } from "@tsukaima/contracts";
 import type { PluginContext } from "@tsukaima/sdk";
 import type { HostAdbManager } from "./host-adb-manager.ts";
+import type { HostSshManager } from "./host-ssh-manager.ts";
 import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): string | undefined {
@@ -10,8 +11,15 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 	const events = gateway.recentEvents(4);
 	if (targets.length === 0 && events.length === 0) return undefined;
 
+	const hasShell =
+		gateway.config.allowRemoteShell &&
+		targets.some((target) => target.capabilities.includes("shell"));
+	const toolList = hasShell
+		? "device_list, device_observe, device_act, device_exec, device_watch, device_autopilot"
+		: "device_list, device_observe, device_act, device_watch, device_autopilot";
+
 	const lines: string[] = [
-		"Embodied device control available via tool_search (load device_list, device_observe, device_act, device_watch, device_autopilot; use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):",
+		`Embodied device control available via tool_search (load ${toolList}; use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):`,
 	];
 	for (const target of targets.slice(0, 6)) {
 		const app =
@@ -35,6 +43,7 @@ export function registerDeviceControlRpc(
 	context: PluginContext,
 	gateway: DeviceGatewayService,
 	hostAdb?: HostAdbManager,
+	hostSsh?: HostSshManager,
 ): void {
 	context.rpc.register("snapshot", () => gateway.snapshot());
 
@@ -122,6 +131,37 @@ export function registerDeviceControlRpc(
 			throw new Error("Built-in Host ADB manager is not initialized");
 		}
 		const result = await hostAdb.disconnect(input);
+		return { ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("ssh.status", async () => {
+		if (hostSsh === undefined) {
+			throw new Error("Built-in Host Linux SSH manager is not initialized");
+		}
+		return await hostSsh.status();
+	});
+
+	context.rpc.register("ssh.connect", async (input) => {
+		if (hostSsh === undefined) {
+			throw new Error("Built-in Host Linux SSH manager is not initialized");
+		}
+		const result = await hostSsh.connect(input);
+		return { ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("ssh.disconnect", async (input) => {
+		if (hostSsh === undefined) {
+			throw new Error("Built-in Host Linux SSH manager is not initialized");
+		}
+		const result = await hostSsh.disconnect(input);
+		return { ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("ssh.waydroid", async (input) => {
+		if (hostSsh === undefined) {
+			throw new Error("Built-in Host Linux SSH manager is not initialized");
+		}
+		const result = await hostSsh.waydroid(input);
 		return { ...result, snapshot: gateway.snapshot() };
 	});
 }
