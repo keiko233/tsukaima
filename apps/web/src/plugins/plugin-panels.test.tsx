@@ -288,7 +288,7 @@ describe("built-in plugin panels", () => {
 		expect(html).toContain("Maximum images per call");
 		expect(html).toContain("Available models");
 		const zh = renderPanel(imageGenerationUi, imageGenerationI18n.bind("zh-cn"), imagePlugin);
-		expect(zh).toContain("提供方模式");
+		expect(zh).toContain("提供商模式");
 		expect(zh).toContain("自动（路由策略）");
 		expect(zh).toContain("工具描述");
 		expect(zh).toContain("提示词约束");
@@ -313,7 +313,7 @@ describe("built-in plugin panels", () => {
 		expect(html).toContain("Maximum wait (ms)");
 		expect(html).toContain("Recent tasks");
 		const zh = renderPanel(videoGenerationUi, videoGenerationI18n.bind("zh-cn"), videoPlugin);
-		expect(zh).toContain("提供方模式");
+		expect(zh).toContain("提供商模式");
 		expect(zh).toContain("生成工具描述");
 		expect(zh).toContain("状态工具描述");
 		expect(zh).toContain("提示词约束");
@@ -381,7 +381,7 @@ describe("built-in plugin panels", () => {
 			["en", "overview", "Emergency stop all"],
 			["en", "bridges", "Built-in Host ADB"],
 			["en", "tokens", "Better Auth Edge Node Tokens"],
-			["zh-cn", "overview", "全局紧急急停"],
+			["zh-cn", "overview", "全局紧急停止"],
 			["zh-cn", "bridges", "后端内置 Linux SSH 与 Waydroid 直连"],
 			["zh-cn", "tokens", "Better Auth 边缘节点令牌"],
 			["zh-cn", "settings", "敏感应用拦截黑名单"],

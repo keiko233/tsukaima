@@ -224,7 +224,11 @@ export function clampWorkerCount(value: string, fallback: number): number {
 }
 
 export function emitStickerDataChanged(): void {
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(new CustomEvent(STICKER_SIDEBAR_SYNC_EVENT));
+	const eventTarget = globalThis as typeof globalThis & {
+		readonly CustomEvent?: new (type: string) => Event;
+		readonly window?: EventTarget;
+	};
+	if (eventTarget.window && eventTarget.CustomEvent) {
+		eventTarget.window.dispatchEvent(new eventTarget.CustomEvent(STICKER_SIDEBAR_SYNC_EVENT));
 	}
 }
