@@ -19,6 +19,7 @@ import {
 	resolveDeviceGatewayUrl,
 } from "../../../tools/device-node/src/index.ts";
 import { createApp } from "../src/app.ts";
+import { PluginStatusStore } from "../src/services/plugin-status.ts";
 
 const directories: string[] = [];
 const TEST_ADMIN = { password: "example-admin-password-5678", username: "admin" };
@@ -182,5 +183,45 @@ describe("device-control <-> device-node over main server single-port ingress & 
 			await lifecycle.stop();
 			await app.stop(true);
 		}
+	});
+
+	test("suppresses redundant SSE broadcasts in PluginStatusStore when semantic status is unchanged", () => {
+		const store = new PluginStatusStore();
+		const notifications: Array<{ pluginId: string; summary: string | null }> = [];
+		const unsub = store.subscribe((pluginId, status) => {
+			notifications.push({ pluginId, summary: status?.summary ?? null });
+		});
+
+		store.set("device-control", {
+			code: "status_connected",
+			level: "ok",
+			metrics: { nodes: 1, targets: 1 },
+			summary: "1 node(s), 1 target(s) online",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		});
+		// Identical semantic content with a newer timestamp must not notify SSE listeners
+		store.set("device-control", {
+			code: "status_connected",
+			level: "ok",
+			metrics: { nodes: 1, targets: 1 },
+			summary: "1 node(s), 1 target(s) online",
+			updatedAt: "2026-01-01T00:00:05.000Z",
+		});
+		expect(notifications).toHaveLength(1);
+
+		store.set("device-control", {
+			code: "status_connected",
+			level: "ok",
+			metrics: { nodes: 1, targets: 2 },
+			summary: "1 node(s), 2 target(s) online",
+			updatedAt: "2026-01-01T00:00:10.000Z",
+		});
+		expect(notifications).toHaveLength(2);
+
+		store.clear("device-control");
+		store.clear("device-control");
+		expect(notifications).toHaveLength(3);
+		expect(notifications[2]?.summary).toBeNull();
+		unsub();
 	});
 });

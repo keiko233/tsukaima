@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { orpc } from "./api";
 import { setLiveBaseline } from "./live-baseline-store";
 import { invalidateMessageLists, refreshMessageInCache } from "./message-cache";
+import { updatePluginRowsWithStatus } from "./plugin-status-cache";
 import { runtimeUrl } from "./runtime-url";
 import { publishSessionStreamEvent } from "./tanstack-ai/session-stream-bus";
 
@@ -99,10 +100,10 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 				void queryClient.invalidateQueries({ queryKey: orpc.admin.plugins.key() });
 				return;
 			}
-			queryClient.setQueryData(
-				orpc.admin.plugins.list.queryKey(),
-				rows.map((row) => (row.id === event.pluginId ? { ...row, status: event.status } : row)),
-			);
+			const nextRows = updatePluginRowsWithStatus(rows, event.pluginId, event.status);
+			if (nextRows !== null) {
+				queryClient.setQueryData(orpc.admin.plugins.list.queryKey(), nextRows);
+			}
 			return;
 		}
 		case "schedule.changed":

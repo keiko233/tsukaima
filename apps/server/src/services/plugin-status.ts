@@ -1,4 +1,4 @@
-import type { PluginStatusSnapshot } from "@tsukaima/contracts";
+import { isSamePluginStatusSemantic, type PluginStatusSnapshot } from "@tsukaima/contracts";
 
 type StatusListener = (pluginId: string, status: PluginStatusSnapshot | null) => void;
 
@@ -22,6 +22,10 @@ export class PluginStatusStore {
 		if (status === null) {
 			if (!this.#statuses.delete(pluginId)) return;
 		} else {
+			const current = this.#statuses.get(pluginId);
+			if (current !== undefined && isSamePluginStatusSemantic(current, status)) {
+				return;
+			}
 			this.#statuses.set(pluginId, status);
 		}
 		for (const listener of this.#listeners) {
