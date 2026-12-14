@@ -210,7 +210,7 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("重新扫描");
 	});
 
-	test("renders the sticker-meme library panel in en and zh-cn", () => {
+	test("renders the sticker-meme Asset Studio panels in en and zh-cn", () => {
 		const stickerPlugin: PluginSummary = {
 			...plugin,
 			id: "sticker-meme",
@@ -218,46 +218,26 @@ describe("built-in plugin panels", () => {
 			permissions: ["ui.panel", "media.read", "media.write"],
 			secretKeys: ["telegramBotToken"],
 		};
-		const html = renderPanel(stickerUi, stickerI18n.bind("en"), stickerPlugin);
-		expect(html).toContain("Sticker library");
-		expect(html).toContain("Add sticker from URL");
-		expect(html).toContain("Steal from QQ chat");
-		expect(html).toContain("Uncategorized stickers");
-		expect(html).toContain("No sticker packs yet");
-		expect(html).toContain("Telegram bot token");
-		expect(html).toContain("Bot token");
-		expect(html).toContain("Animated format");
-		expect(html).toContain("Video format");
-		expect(html).toContain("Classification model");
-		expect(html).toContain("Auto (configured vision model)");
-		expect(html).toContain("Save model settings");
-		expect(html).toContain("Import workers");
-		expect(html).toContain("Semantic workers");
-		expect(html).toContain("Classify in a separate background job");
-		expect(html).toContain("Turn prompt injection");
-		expect(html).toContain("Inject sticker decision prompt");
-		expect(html).toContain("Save prompt settings");
-		expect(html).toContain("Expand a pack to browse its stickers");
-		expect(html).not.toContain("No items in this view.");
-		const zh = renderPanel(stickerUi, stickerI18n.bind("zh-cn"), stickerPlugin);
-		expect(zh).toContain("表情包素材库");
-		expect(zh).toContain("从 URL 添加表情包");
-		expect(zh).toContain("从 QQ 聊天偷表情包");
-		expect(zh).toContain("无分类的表情包");
-		expect(zh).toContain("还没有表情包");
-		expect(zh).toContain("Telegram 机器人 Token");
-		expect(zh).toContain("动态表情格式");
-		expect(zh).toContain("视频表情格式");
-		expect(zh).toContain("分类模型");
-		expect(zh).toContain("自动（使用已配置的视觉模型）");
-		expect(zh).toContain("保存模型设置");
-		expect(zh).toContain("导入并发数");
-		expect(zh).toContain("语义并发数");
-		expect(zh).toContain("在独立后台任务中分类");
-		expect(zh).toContain("回合提示词注入");
-		expect(zh).toContain("启用表情包决策提示词注入");
-		expect(zh).toContain("保存提示词设置");
-		expect(zh).toContain("展开表情包即可浏览素材");
+		expect(stickerUi.sidebar?.mode).toBe("custom");
+		expect(stickerUi.panels.map((p) => p.id)).toEqual([
+			"library",
+			"candidates",
+			"import",
+			"settings",
+		]);
+		for (const [locale, expected] of [
+			[
+				"en",
+				["Sticker library", "Learned candidates", "Import &amp; Export", "Telegram bot token"],
+			],
+			["zh-cn", ["表情包素材库", "学习候选", "导入与导出", "Telegram 机器人 Token"]],
+		] as const) {
+			const i18n = stickerI18n.bind(locale);
+			const ids = ["library", "candidates", "import", "settings"] as const;
+			for (let idx = 0; idx < ids.length; idx += 1) {
+				expect(renderPanel(stickerUi, i18n, stickerPlugin, ids[idx])).toContain(expected[idx]);
+			}
+		}
 	});
 
 	test("renders the ACP CLI providers panel in en and zh-cn", () => {
@@ -641,7 +621,16 @@ describe("built-in plugin panels", () => {
 			addEventListener(): void;
 			appendChild(child: FakeNode): FakeNode;
 			children: FakeNode[];
-			getBoundingClientRect(): { bottom: number; height: number; left: number; right: number; top: number; width: number; x: number; y: number };
+			getBoundingClientRect(): {
+				bottom: number;
+				height: number;
+				left: number;
+				right: number;
+				top: number;
+				width: number;
+				x: number;
+				y: number;
+			};
 			scrollLeft: number;
 			scrollTop: number;
 			insertBefore(child: FakeNode): FakeNode;
@@ -680,7 +669,16 @@ describe("built-in plugin panels", () => {
 						return c;
 					},
 					children: [],
-					getBoundingClientRect: () => ({ bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 }),
+					getBoundingClientRect: () => ({
+						bottom: 0,
+						height: 0,
+						left: 0,
+						right: 0,
+						top: 0,
+						width: 0,
+						x: 0,
+						y: 0,
+					}),
 					scrollLeft: 0,
 					scrollTop: 0,
 					insertBefore(c) {
@@ -710,7 +708,16 @@ describe("built-in plugin panels", () => {
 						return c;
 					},
 					children: [],
-					getBoundingClientRect: () => ({ bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 }),
+					getBoundingClientRect: () => ({
+						bottom: 0,
+						height: 0,
+						left: 0,
+						right: 0,
+						top: 0,
+						width: 0,
+						x: 0,
+						y: 0,
+					}),
 					scrollLeft: 0,
 					scrollTop: 0,
 					insertBefore(c) {
@@ -793,10 +800,26 @@ describe("built-in plugin panels", () => {
 											return { events: [], listenEndpoint: null, nodes: [], watchers: [] } as T;
 										}
 										if (method === DEVICE_SSH_STATUS_RPC) {
-											return { available: true, enabled: true, hosts: [], keyDir: "/tmp", keyPersisted: true, knownHostsPath: "/tmp/kh" } as T;
+											return {
+												available: true,
+												enabled: true,
+												hosts: [],
+												keyDir: "/tmp",
+												keyPersisted: true,
+												knownHostsPath: "/tmp/kh",
+											} as T;
 										}
 										if (method === DEVICE_ADB_STATUS_RPC) {
-											return { available: true, devices: [], enabled: true, keyDir: "/tmp", keyPersisted: true, mdnsAvailable: false, mdnsServices: [], savedEndpoints: [] } as T;
+											return {
+												available: true,
+												devices: [],
+												enabled: true,
+												keyDir: "/tmp",
+												keyPersisted: true,
+												mdnsAvailable: false,
+												mdnsServices: [],
+												savedEndpoints: [],
+											} as T;
 										}
 										if (method === DEVICE_LIST_TOKENS_RPC) return [] as T;
 										return { ok: true } as T;

@@ -198,7 +198,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"plugins/sticker-meme/src/sticker-meme.test.ts": 3618,
 	"plugins/sticker-meme/src/telegram-import.ts": 826,
 	"plugins/sticker-meme/src/tools.ts": 958,
-	"plugins/sticker-meme/src/ui.tsx": 2240,
 	"plugins/video-generation/src/index.ts": 735,
 	"plugins/video-generation/src/ui.tsx": 533,
 	"tools/migration/src/remote-baseline.ts": 1053,
