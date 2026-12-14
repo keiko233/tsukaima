@@ -165,5 +165,11 @@
 	"batch_enable_all": "全选筛选结果",
 	"batch_disable_all": "取消全选筛选结果",
 	"expand_all": "全部展开",
-	"collapse_all": "全部收起"
+	"collapse_all": "全部收起",
+	"panel_runtimes": "运行时与认证",
+	"panel_profiles": "配置档案",
+	"panel_models": "模型目录",
+	"sidebar_workspace": "工作区",
+	"sidebar_profiles": "已配置档案",
+	"sidebar_no_profiles": "暂无配置档案"
 }

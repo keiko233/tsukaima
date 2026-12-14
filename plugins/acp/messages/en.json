@@ -165,5 +165,11 @@
 	"batch_enable_all": "Select all filtered",
 	"batch_disable_all": "Deselect all filtered",
 	"expand_all": "Expand all",
-	"collapse_all": "Collapse all"
+	"collapse_all": "Collapse all",
+	"panel_runtimes": "Runtimes & Auth",
+	"panel_profiles": "Profiles",
+	"panel_models": "Model Catalog",
+	"sidebar_workspace": "Workspace",
+	"sidebar_profiles": "Configured profiles",
+	"sidebar_no_profiles": "No profiles yet"
 }

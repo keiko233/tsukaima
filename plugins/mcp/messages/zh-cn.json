@@ -99,5 +99,10 @@
 	"oauth_status_authorized": "OAuth 已授权",
 	"oauth_status_pending": "等待用户完成 OAuth 授权",
 	"oauth_status_unauthenticated": "OAuth 未授权",
-	"oauth_status_error": "OAuth 认证失败"
+	"oauth_status_error": "OAuth 认证失败",
+	"panel_add": "添加服务器",
+	"sidebar_workspace": "工作区",
+	"sidebar_servers": "已配置服务器",
+	"sidebar_no_servers": "暂无服务器",
+	"show_all_servers": "查看全部服务器"
 }

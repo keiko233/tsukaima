@@ -174,23 +174,27 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("试运行");
 	});
 
-	test("renders the MCP server panel in en and zh-cn", () => {
+	test("renders the MCP workbench panels in en and zh-cn", () => {
 		const mcpPlugin: PluginSummary = {
 			...plugin,
 			id: "mcp",
 			name: "mcp",
 			permissions: ["ui.panel", "tools", "audit.write", "storage.global"],
 		};
-		const html = renderPanel(mcpUi, mcpI18n.bind("en"), mcpPlugin);
-		expect(html).toContain("MCP servers");
-		expect(html).toContain("Add MCP server");
-		expect(html).toContain("Access scope");
-		expect(html).toContain("Loading MCP servers…");
-		const zh = renderPanel(mcpUi, mcpI18n.bind("zh-cn"), mcpPlugin);
-		expect(zh).toContain("MCP 服务器");
-		expect(zh).toContain("添加 MCP 服务器");
-		expect(zh).toContain("使用权限");
-		expect(zh).toContain("正在加载 MCP 服务器…");
+		expect(mcpUi.sidebar?.mode).toBe("custom");
+		expect(mcpUi.panels.map((p) => p.id)).toEqual(["servers", "add"]);
+		const enServers = renderPanel(mcpUi, mcpI18n.bind("en"), mcpPlugin, "servers");
+		expect(enServers).toContain("MCP servers");
+		expect(enServers).toContain("Loading MCP servers…");
+		const enAdd = renderPanel(mcpUi, mcpI18n.bind("en"), mcpPlugin, "add");
+		expect(enAdd).toContain("Add MCP server");
+		expect(enAdd).toContain("Access scope");
+		const zhServers = renderPanel(mcpUi, mcpI18n.bind("zh-cn"), mcpPlugin, "servers");
+		expect(zhServers).toContain("MCP 服务器");
+		expect(zhServers).toContain("正在加载 MCP 服务器…");
+		const zhAdd = renderPanel(mcpUi, mcpI18n.bind("zh-cn"), mcpPlugin, "add");
+		expect(zhAdd).toContain("添加 MCP 服务器");
+		expect(zhAdd).toContain("使用权限");
 		expect(mcpI18n.bind("en").t("auth_oauth_authorization_code")).toContain("OAuth");
 		expect(mcpI18n.bind("zh-cn").t("auth_oauth_authorization_code")).toContain("OAuth");
 	});
@@ -240,33 +244,29 @@ describe("built-in plugin panels", () => {
 		}
 	});
 
-	test("renders the ACP CLI providers panel in en and zh-cn", () => {
+	test("renders the ACP workbench panels in en and zh-cn", () => {
 		const acpPluginSummary: PluginSummary = {
 			...plugin,
 			id: "acp",
 			name: "acp",
-			permissions: [
-				"ui.panel",
-				"models.provide",
-				"tools",
-				"audit.write",
-				"net.outbound",
-				"fs.scoped",
-				"proc.spawn",
-			],
+			permissions: ["ui.panel", "models.provide", "tools", "audit.write"],
 		};
-		const html = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary);
-		expect(html).toContain("CLI &amp; ACP runtime manager");
-		expect(html).toContain("ACP profiles");
-		expect(html).toContain("+ Antigravity");
-		expect(html).toContain("+ Codex");
-		expect(html).toContain("+ Claude Code");
-		expect(html).toContain("Custom packages");
-		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary);
-		expect(zh).toContain("CLI 与 ACP 运行时管理");
-		expect(zh).toContain("ACP 配置");
-		expect(zh).toContain("+ 自定义");
-		expect(zh).toContain("自定义包");
+		expect(acpUi.sidebar?.mode).toBe("custom");
+		expect(acpUi.panels.map((p) => p.id)).toEqual(["runtimes", "profiles", "models"]);
+		const enRun = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary, "runtimes");
+		expect(enRun).toContain("CLI &amp; ACP runtime manager");
+		expect(enRun).toContain("Custom packages");
+		const enProf = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary, "profiles");
+		expect(enProf).toContain("ACP profiles");
+		expect(enProf).toContain("+ Antigravity");
+		expect(enProf).toContain("+ Codex");
+		expect(enProf).toContain("+ Claude Code");
+		const zhRun = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary, "runtimes");
+		expect(zhRun).toContain("CLI 与 ACP 运行时管理");
+		expect(zhRun).toContain("自定义包");
+		const zhProf = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary, "profiles");
+		expect(zhProf).toContain("ACP 配置");
+		expect(zhProf).toContain("+ 自定义");
 	});
 
 	test("renders the image-generation panel in en and zh-cn", () => {
@@ -346,7 +346,7 @@ describe("built-in plugin panels", () => {
 			name: "acp",
 			permissions: ["ui.panel", "models.provide", "tools", "audit.write"],
 		};
-		const html = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary);
+		const html = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary, "models");
 		expect(html).toContain("gpt-5.4");
 		expect(html).toContain("Codex");
 		expect(html).toContain("128k");
@@ -355,7 +355,7 @@ describe("built-in plugin panels", () => {
 		expect(html).toContain("Select all filtered");
 		expect(html).toContain("Deselect all filtered");
 		expect(html).toContain("Enabled only");
-		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary);
+		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary, "models");
 		expect(zh).toContain("详情");
 		expect(zh).toContain("全选筛选结果");
 	});

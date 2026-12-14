@@ -99,5 +99,10 @@
 	"oauth_status_authorized": "OAuth authorized",
 	"oauth_status_pending": "OAuth pending user consent",
 	"oauth_status_unauthenticated": "OAuth not authorized",
-	"oauth_status_error": "OAuth error"
+	"oauth_status_error": "OAuth error",
+	"panel_add": "Add server",
+	"sidebar_workspace": "Workspace",
+	"sidebar_servers": "Configured servers",
+	"sidebar_no_servers": "No servers yet",
+	"show_all_servers": "Show all servers"
 }
