@@ -19,6 +19,14 @@ export {
 	resolveAdbKeyPaths,
 	type AdbCliControllerOptions,
 } from "./drivers/android-adb-client.ts";
+export {
+	AndroidFastCaptureBridge,
+	buildAndroidPinchShellScript,
+	executeAndroidAccessibilityStep,
+	isLikelyFullscreenGamePackage,
+	type AndroidCaptureBackend,
+	type CapturedAndroidFrame,
+} from "./drivers/android-fast-bridge.ts";
 export { parseAndroidUiautomatorXml } from "./drivers/android-xml.ts";
 export {
 	computeLumaFrameDelta,
