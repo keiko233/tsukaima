@@ -84,6 +84,7 @@ export function registerDeviceObserveTools(
 					observation,
 					includeInlineImage,
 					invocation.conversationId,
+					{ somGrid: parsed.data.somGrid },
 				);
 				return toolResult;
 			} catch (error) {
