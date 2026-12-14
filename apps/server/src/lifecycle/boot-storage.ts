@@ -35,6 +35,7 @@ export async function prepareLifecycleDirectories(dataDir: string): Promise<void
 	await mkdir(join(dataDir, "acp", "tools"), { recursive: true });
 	await mkdir(join(dataDir, "acp", "artifacts"), { recursive: true });
 	await mkdir(join(dataDir, "device-control", "adb"), { recursive: true });
+	await mkdir(join(dataDir, "device-control", "ssh"), { recursive: true });
 }
 
 export function enableDailyFileLogSink(input: {

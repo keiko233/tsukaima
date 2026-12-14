@@ -4,12 +4,15 @@ import { DEFAULT_BLOCKED_APP_PATTERNS } from "./manifest.ts";
 
 export interface DeviceControlConfig {
 	readonly adminOnlyAct: boolean;
+	readonly allowRemoteShell: boolean;
 	readonly blockedAppPatterns: readonly string[];
 	readonly commandTimeoutMs: number;
 	readonly defaultAllowedApps: readonly string[];
 	readonly enabled: boolean;
 	readonly hostAdbEnabled: boolean;
 	readonly hostAdbPollIntervalMs: number;
+	readonly hostSshEnabled: boolean;
+	readonly hostSshPollIntervalMs: number;
 	readonly yieldCooldownMs: number;
 }
 
@@ -39,9 +42,11 @@ export interface DeviceEventRecord {
 
 export interface DeviceControlSnapshot {
 	readonly activeAutopilots: number;
+	readonly allowRemoteShell: boolean;
 	readonly enabled: boolean;
 	readonly events: readonly DeviceEventRecord[];
 	readonly hostAdbEnabled: boolean;
+	readonly hostSshEnabled: boolean;
 	readonly httpHealthEndpoint: string | null;
 	readonly ingressScope: string;
 	readonly listenEndpoint: string | null;
@@ -67,12 +72,15 @@ export function parseDeviceControlConfig(raw: unknown): DeviceControlConfig {
 	const record = isPlainObject(raw) ? raw : {};
 	return {
 		adminOnlyAct: record.adminOnlyAct !== false,
+		allowRemoteShell: record.allowRemoteShell !== false,
 		blockedAppPatterns: splitAppPatterns(record.blockedAppPatterns, DEFAULT_BLOCKED_APP_PATTERNS),
 		commandTimeoutMs: clampInt(record.commandTimeoutMs, 15_000, 500, 120_000),
 		defaultAllowedApps: splitAppPatterns(record.defaultAllowedApps, ""),
 		enabled: record.enabled !== false,
 		hostAdbEnabled: record.hostAdbEnabled !== false,
 		hostAdbPollIntervalMs: clampInt(record.hostAdbPollIntervalMs, 10_000, 2_000, 120_000),
+		hostSshEnabled: record.hostSshEnabled !== false,
+		hostSshPollIntervalMs: clampInt(record.hostSshPollIntervalMs, 15_000, 2_000, 120_000),
 		yieldCooldownMs: clampInt(record.yieldCooldownMs, 3_000, 0, 60_000),
 	};
 }

@@ -1,8 +1,9 @@
 import { z } from "zod";
 import {
-	deviceAutopilotStateSchema,
-	deviceObserveOptionsSchema,
 	deviceActRequestSchema,
+	deviceAutopilotStateSchema,
+	deviceExecRequestSchema,
+	deviceObserveOptionsSchema,
 	deviceTargetDescriptorSchema,
 	normalizedBoundsSchema,
 } from "./device-control.ts";
@@ -119,6 +120,7 @@ export type DeviceNodeEnvelope = z.infer<typeof deviceNodeEnvelopeSchema>;
 export const deviceHostCommandPayloadSchema = z.discriminatedUnion("command", [
 	z.object({ command: z.literal("observe"), options: deviceObserveOptionsSchema }),
 	z.object({ command: z.literal("act"), request: deviceActRequestSchema }),
+	z.object({ command: z.literal("exec"), request: deviceExecRequestSchema }),
 	z.object({ command: z.literal("watch.upsert"), watcher: deviceWatcherSpecSchema }),
 	z.object({
 		command: z.literal("watch.remove"),

@@ -41,6 +41,26 @@
 				"titleKey": "config_host_adb_poll_interval",
 				"descriptionKey": "config_host_adb_poll_interval_hint"
 			},
+			"hostSshEnabled": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_host_ssh_enabled",
+				"descriptionKey": "config_host_ssh_enabled_hint"
+			},
+			"hostSshPollIntervalMs": {
+				"type": "integer",
+				"minimum": 2000,
+				"maximum": 120000,
+				"default": 15000,
+				"titleKey": "config_host_ssh_poll_interval",
+				"descriptionKey": "config_host_ssh_poll_interval_hint"
+			},
+			"allowRemoteShell": {
+				"type": "boolean",
+				"default": true,
+				"titleKey": "config_allow_remote_shell",
+				"descriptionKey": "config_allow_remote_shell_hint"
+			},
 			"adminOnlyAct": {
 				"type": "boolean",
 				"default": true,

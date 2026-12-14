@@ -363,6 +363,7 @@ describe("built-in plugin panels", () => {
 		expect(en).toContain("Devices &amp; Autopilot");
 		expect(en).toContain("Emergency stop all");
 		expect(en).toContain("Built-in Host ADB &amp; Wireless Pairing");
+		expect(en).toContain("Built-in Linux SSH &amp; Waydroid Bridge");
 		expect(en).toContain("No device nodes connected");
 		const zh = renderPanel(
 			deviceControlUi,
@@ -372,6 +373,7 @@ describe("built-in plugin panels", () => {
 		);
 		expect(zh).toContain("设备与自动驾驶");
 		expect(zh).toContain("全局紧急急停");
+		expect(zh).toContain("后端内置 Linux SSH 与 Waydroid 直连");
 		expect(zh).toContain("暂无已连接的设备节点");
 		const zhSettings = renderPanel(
 			deviceControlUi,

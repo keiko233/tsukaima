@@ -75,6 +75,7 @@ RUN apt-get update \
 		curl \
 		ffmpeg \
 		git \
+		openssh-client \
 		pkg-config \
 		python3 \
 		python3-pip \

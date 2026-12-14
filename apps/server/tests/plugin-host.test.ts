@@ -268,6 +268,7 @@ describe("plugin host", () => {
 				{ modelName: "device_act", name: "device-control.act", surface: "chat" },
 				{ modelName: "device_watch", name: "device-control.watch", surface: "chat" },
 				{ modelName: "device_autopilot", name: "device-control.autopilot", surface: "chat" },
+				{ modelName: "device_exec", name: "device-control.exec", surface: "chat" },
 			]);
 			expect(lifecycle.pluginHost.rpcMethods()).toEqual(
 				expect.arrayContaining([
@@ -282,6 +283,10 @@ describe("plugin host", () => {
 					"device-control.adb.pair",
 					"device-control.adb.connect",
 					"device-control.adb.disconnect",
+					"device-control.ssh.status",
+					"device-control.ssh.connect",
+					"device-control.ssh.disconnect",
+					"device-control.ssh.waydroid",
 				]),
 			);
 			const snapshot = await lifecycle.pluginHost.invokeRpc("device-control.snapshot", {});

@@ -5,6 +5,7 @@ export const DEVICE_CONTROL_RPC_PREFIX = `${DEVICE_CONTROL_PLUGIN_ID}.`;
 export const DEVICE_CONTROL_INGRESS_SCOPE = `ingress:${DEVICE_CONTROL_PLUGIN_ID}`;
 export const DEVICE_CONTROL_PATHS_BINDING = `${DEVICE_CONTROL_PLUGIN_ID}.paths`;
 export const HOST_ADB_NODE_ID = "host-adb";
+export const HOST_SSH_NODE_PREFIX = "host-ssh:";
 
 export const DEVICE_NODE_INGRESS_SUBPATH = "/node";
 export const DEVICE_HEALTH_INGRESS_SUBPATH = "/health";
@@ -12,12 +13,14 @@ export const DEVICE_HEALTH_INGRESS_SUBPATH = "/health";
 export const DEVICE_LIST_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.list`;
 export const DEVICE_OBSERVE_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.observe`;
 export const DEVICE_ACT_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.act`;
+export const DEVICE_EXEC_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.exec`;
 export const DEVICE_WATCH_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.watch`;
 export const DEVICE_AUTOPILOT_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.autopilot`;
 
 export const DEVICE_LIST_MODEL_NAME = "device_list";
 export const DEVICE_OBSERVE_MODEL_NAME = "device_observe";
 export const DEVICE_ACT_MODEL_NAME = "device_act";
+export const DEVICE_EXEC_MODEL_NAME = "device_exec";
 export const DEVICE_WATCH_MODEL_NAME = "device_watch";
 export const DEVICE_AUTOPILOT_MODEL_NAME = "device_autopilot";
 
@@ -34,6 +37,11 @@ export const DEVICE_ADB_PAIR_RPC = `${DEVICE_CONTROL_RPC_PREFIX}adb.pair`;
 export const DEVICE_ADB_CONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}adb.connect`;
 export const DEVICE_ADB_DISCONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}adb.disconnect`;
 
+export const DEVICE_SSH_STATUS_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.status`;
+export const DEVICE_SSH_CONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.connect`;
+export const DEVICE_SSH_DISCONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.disconnect`;
+export const DEVICE_SSH_WAYDROID_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.waydroid`;
+
 export const DEFAULT_BLOCKED_APP_PATTERNS =
 	"1password,bitwarden,keepass,polkit,gksudo,pkexec,alipay,wechatpay";
 
@@ -46,6 +54,12 @@ export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse(
 				default: true,
 				descriptionKey: "config_admin_only_act_hint",
 				titleKey: "config_admin_only_act",
+				type: "boolean",
+			},
+			allowRemoteShell: {
+				default: true,
+				descriptionKey: "config_allow_remote_shell_hint",
+				titleKey: "config_allow_remote_shell",
 				type: "boolean",
 			},
 			blockedAppPatterns: {
@@ -86,6 +100,20 @@ export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse(
 				maximum: 120_000,
 				minimum: 2_000,
 				titleKey: "config_host_adb_poll_interval",
+				type: "integer",
+			},
+			hostSshEnabled: {
+				default: true,
+				descriptionKey: "config_host_ssh_enabled_hint",
+				titleKey: "config_host_ssh_enabled",
+				type: "boolean",
+			},
+			hostSshPollIntervalMs: {
+				default: 15_000,
+				descriptionKey: "config_host_ssh_poll_interval_hint",
+				maximum: 120_000,
+				minimum: 2_000,
+				titleKey: "config_host_ssh_poll_interval",
 				type: "integer",
 			},
 			yieldCooldownMs: {

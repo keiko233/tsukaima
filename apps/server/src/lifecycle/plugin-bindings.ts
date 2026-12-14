@@ -185,6 +185,7 @@ export function createDefaultPluginBindings(input: {
 	});
 	pluginBindings.set("device-control.paths", {
 		adbHomeDir: join(input.config.dataDir, "device-control", "adb"),
+		sshHomeDir: join(input.config.dataDir, "device-control", "ssh"),
 	});
 	pluginBindings.set(MEMORY_SERVICE_BINDING, input.memory);
 	pluginBindings.set(CHAT_HISTORY_SERVICE_BINDING, input.chatHistory);

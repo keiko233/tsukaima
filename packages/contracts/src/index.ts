@@ -7,6 +7,7 @@ export * from "./memory-vfs.ts";
 export * from "./device-control.ts";
 export * from "./device-control-protocol.ts";
 export * from "./device-control-adb.ts";
+export * from "./device-control-ssh.ts";
 export * from "./machine-tokens.ts";
 export * from "./speech.ts";
 
