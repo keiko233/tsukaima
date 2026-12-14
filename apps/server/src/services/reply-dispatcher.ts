@@ -486,6 +486,47 @@ export class ReplyDispatcher {
 	}
 
 	/**
+	 * Emit a non-intrusive channel typing indicator for an active private chat turn without
+	 * persisting any chat message or altering per-turn emission state.
+	 */
+	async pulseTyping(durableConversationId: string): Promise<boolean> {
+		if (this.hasVisibleOutputThisTurn(durableConversationId)) return false;
+		const database = this.#database();
+		if (database === undefined) return false;
+		const [session] = await database
+			.select({
+				channelId: chatObjects.channelId,
+				chatKind: chatObjects.kind,
+				platformConversationId: chatObjects.platformConversationId,
+			})
+			.from(conversations)
+			.innerJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
+			.where(eq(conversations.durableConversationId, durableConversationId))
+			.orderBy(desc(conversations.updatedAt))
+			.limit(1);
+		if (
+			session === undefined ||
+			session.chatKind !== "private" ||
+			session.channelId === null ||
+			session.platformConversationId === null
+		) {
+			return false;
+		}
+		if (this.hasVisibleOutputThisTurn(durableConversationId)) return false;
+		try {
+			await this.#channels.sendTyping(
+				session.channelId,
+				"private",
+				session.platformConversationId,
+				true,
+			);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	/**
 	 * Reset all per-turn dispatcher state when a turn is admitted. Without this, state from a
 	 * previous turn (tool sends, shown narrations, last narration instant) would leak into the
 	 * next turn and wrongly suppress a legitimate repeated reply.

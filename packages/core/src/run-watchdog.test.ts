@@ -135,4 +135,70 @@ describe("run watchdog", () => {
 			bounded.stopAll();
 		}
 	});
+
+	test("emits typing before working and ignores silent background tools", async () => {
+		const events: Array<{ readonly progress: RunProgress; readonly toolNames: readonly string[] }> =
+			[];
+		const watchdog = new RunWatchdog({
+			delayMs: 25,
+			thinkingDelayMs: 60,
+			typingDelayMs: 8,
+			notify: async (_conversationId, _requestId, toolNames, progress) => {
+				events.push({ progress, toolNames });
+				return true;
+			},
+		});
+		try {
+			watchdog.start("synthetic-chat", "req-1");
+			watchdog.observe(
+				"synthetic-chat",
+				[
+					{
+						argumentsText: undefined,
+						callId: "c1",
+						output: undefined,
+						status: "running",
+						toolName: "mem_grep",
+					},
+				],
+				false,
+			);
+			await Bun.sleep(15);
+			expect(events.map((e) => e.progress.kind)).toEqual(["typing"]);
+			// Silent tool should NOT accelerate from thinkingDelayMs (60ms) to delayMs (25ms).
+			await Bun.sleep(20);
+			expect(events.map((e) => e.progress.kind)).toEqual(["typing"]);
+			// Starting a non-silent tool accelerates to delayMs (already elapsed > 25ms).
+			watchdog.observe(
+				"synthetic-chat",
+				[
+					{
+						argumentsText: undefined,
+						callId: "c1",
+						output: undefined,
+						status: "done",
+						toolName: "mem_grep",
+					},
+					{
+						argumentsText: undefined,
+						callId: "c2",
+						output: undefined,
+						status: "running",
+						toolName: "web_search",
+					},
+				],
+				false,
+			);
+			await Bun.sleep(15);
+			const working = events.find((e) => e.progress.kind === "working");
+			expect(working?.toolNames).toEqual(["web_search"]);
+			expect(working?.progress).toEqual({
+				hasNonSilentTool: true,
+				kind: "working",
+				milestone: expect.stringMatching(/^idle:/),
+			});
+		} finally {
+			watchdog.stopAll();
+		}
+	});
 });

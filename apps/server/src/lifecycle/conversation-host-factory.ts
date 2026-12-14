@@ -31,7 +31,7 @@ import type { ToolCompressionService } from "../services/tool-compression.ts";
 import { isDirectSendToolName } from "../services/tool-names.ts";
 import type { LifecycleChannelIngress } from "./channel-ingress.ts";
 import type { LifecycleModelRuntime } from "./model-runtime.ts";
-import { deliverConversationProgress } from "./conversation-progress.ts";
+import { createConversationProgressCoordinator } from "./conversation-progress.ts";
 import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 
 export function createSidechatAndGateServices(input: {
@@ -253,6 +253,18 @@ export function createLifecycleConversationHost(input: {
 	readonly toolCompression: ToolCompressionService;
 	readonly turnAuth: TurnAuthTracker;
 }): TanStackConversationHost {
+	const progressCoordinator = createConversationProgressCoordinator({
+		contextProvider: input.contextProvider,
+		decisionModels: input.decisionModels,
+		domainDatabase: input.domainDatabase,
+		modelRuntime: input.modelRuntime,
+		pluginHost: input.pluginHost,
+		policy: input.conversationPolicy,
+		readConversationKind: (conversationId) => input.turnAuth.readConversationKind(conversationId),
+		replyDispatcher: input.replyDispatcher,
+		runtimeLog: input.runtimeLog,
+		socialProfiles: input.socialProfiles,
+	});
 	return new TanStackConversationHost({
 		busyArbiter: async (arbiterInput) => input.sidechatService?.decide(arbiterInput),
 		checkRepetitionRewrite: (conversationId, replyText) =>
@@ -381,15 +393,7 @@ export function createLifecycleConversationHost(input: {
 			if (expectation !== undefined && expectation.kind !== "chat") return;
 			await input.replyDispatcher.handleTurnFailure(event);
 		},
-		onProgress: (event) =>
-			deliverConversationProgress({
-				...event,
-				policy: input.conversationPolicy,
-				readConversationKind: (conversationId) =>
-					input.turnAuth.readConversationKind(conversationId),
-				replyDispatcher: input.replyDispatcher,
-				runtimeLog: input.runtimeLog,
-			}),
+		onProgress: (event) => progressCoordinator.deliver(event),
 		onLiveRun: (state) => {
 			input.channelIngress.forwardLiveRun(state);
 		},
