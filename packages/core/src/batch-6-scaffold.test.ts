@@ -3,14 +3,10 @@ import { conversationPolicySchema, defaultConversationPolicy } from "@tsukaima/c
 import {
 	FailOpenConversationGate,
 	GateCircuitBreaker,
-	composeInterjectPrompt,
 	detectOverusedPhrases,
 	detectRigidRhythm,
-	isIdentityProbe,
-	isTrailingFollowUp,
 	sanitizeOutboundMetaLeaks,
 	shapedReplyDelayMs,
-	shouldInterject,
 } from "./index.ts";
 
 const policy = conversationPolicySchema.parse(defaultConversationPolicy);
@@ -131,53 +127,6 @@ describe("Batch 6 scaffold", () => {
 		expect(recovered.decision).toBe("SKIP");
 		expect(recovered.source).toBe("gate");
 		expect(gate.health().state).toBe("closed");
-	});
-
-	test("fast-lane interject rejects identity probes and trailing follow-ups, accepts urgent direct asks", () => {
-		const interjectPolicy = {
-			sidechat: { ...policy.sidechat, interjectEnabled: true },
-		};
-		expect(isIdentityProbe("你是谁？")).toBe(true);
-		expect(isTrailingFollowUp("对了还有一件事")).toBe(true);
-
-		expect(
-			shouldInterject({
-				classification: "direct",
-				policy: interjectPolicy,
-				runAgeMs: 5_000,
-				text: "你是谁？",
-			}),
-		).toEqual({ interject: false, reason: "identity-probe" });
-
-		expect(
-			shouldInterject({
-				classification: "direct",
-				policy: interjectPolicy,
-				runAgeMs: 5_000,
-				text: "对了，帮我也看一下日志",
-			}),
-		).toEqual({ interject: false, reason: "trailing-followup" });
-
-		expect(
-			shouldInterject({
-				classification: "direct",
-				policy: interjectPolicy,
-				runAgeMs: 5_000,
-				text: "在吗？急事问一下",
-			}).interject,
-		).toBe(true);
-
-		const prompt = composeInterjectPrompt({
-			messageText: "在吗？急事问一下",
-			personaAnchor: "You are Iris (cheerful helper).",
-			recentLines: ["user: check the build"],
-			relationLevel: "L2",
-			runningTaskSummary: "long report generation",
-			senderName: "Bob",
-		});
-		expect(prompt.system).toContain("Iris");
-		expect(prompt.system).toContain("L2");
-		expect(prompt.user).toContain("Bob");
 	});
 });
 

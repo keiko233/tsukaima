@@ -236,20 +236,6 @@ export {
 	type UndirectedGroupGateInput,
 } from "./gate.ts";
 export {
-	composeInterjectPrompt,
-	isIdentityProbe,
-	isTrailingFollowUp,
-	shouldInterject,
-	type ComposedInterjectPrompt,
-	type FastLaneInterjectInput,
-	type FastLaneInterjectResult,
-	type FastLaneInterjector,
-	type FastLaneReply,
-	type InterjectDecision,
-	type InterjectEvaluationInput,
-	type InterjectPromptInput,
-} from "./interject.ts";
-export {
 	containsUnicodeEmoji,
 	extractUnicodeEmojis,
 	resolveOutboundEmojiPolicy,

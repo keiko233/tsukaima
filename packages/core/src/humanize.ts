@@ -36,15 +36,6 @@ const CJK_RUN = /\p{Script=Han}{3,}/gu;
 /** Fenced code blocks are quoted material: never learn catchphrases or sanitize inside them. */
 const FENCED_CODE = /```[\s\S]*?```|~~~[\s\S]*?~~~/gu;
 
-/** Common short filler/tick starters or closers (both CJK and English) to check dynamically. */
-const KNOWN_TICK_PATTERNS = [
-	/^(?:哈哈+|呵呵+|嘿嘿+|嘻嘻+|嗯嗯+|哦哦+|哎呀|诶呀|呜呜+)/u,
-	/^(?:确实|其实|毕竟|说实话|怎么说呢|有一说一|老实说|讲真|不过话说回来|话说回来)/u,
-	/^(?:好的呢|好呀|好哒|没问题呀|当然啦|那当然|没事哒)/u,
-	/^(?:haha+|hehe+|honestly|actually|well,|to be fair|you know)/iu,
-	/(?:哈哈+|哒|呢呀|啦呀|的说|罢辽|罢了)$/u,
-];
-
 /**
  * Extract normalized opener, closer, and short clause candidates from one assistant reply.
  * Each reply contributes each unique candidate at most once so frequency counts distinct replies.
@@ -67,10 +58,6 @@ export function extractPhraseCandidates(replyText: string): string[] {
 	for (const clause of clauses) {
 		// Short standalone clauses (e.g. "哈哈", "确实", "没关系", "honestly") are strong tick signals.
 		if (clause.length <= 12) add(clause);
-		for (const pattern of KNOWN_TICK_PATTERNS) {
-			const match = pattern.exec(clause);
-			if (match !== null) add(match[0]);
-		}
 		if (CJK_CHAR.test(clause)) {
 			// Capture leading 2..4 CJK char openers (e.g. "怎么说呢", "我觉得").
 			const prefix = /^[\p{Script=Han}]{2,4}/u.exec(clause);
