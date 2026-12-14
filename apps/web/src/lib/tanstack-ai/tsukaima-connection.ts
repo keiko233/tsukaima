@@ -10,6 +10,7 @@ import type {
 import type {
 	MessageDeliveryMode,
 	MessagePage,
+	MessagePart,
 	MessageSummary,
 	RunSegmentSummary,
 	SessionsAbortResult,
@@ -30,6 +31,7 @@ const HYDRATE_PAGE_SIZE = 40;
 
 export interface TsukaimaSendInput {
 	readonly mode?: MessageDeliveryMode;
+	readonly parts?: MessagePart[];
 	readonly references?: Array<{ messageId?: string; sessionId: string }>;
 	readonly sessionId: string;
 	readonly target: "tsukaima";
@@ -306,12 +308,14 @@ export function createTsukaimaConnection(
 			const text = latestUserText(messages);
 			if (text.length === 0) return;
 			const mode = isDeliveryMode(data?.mode) ? data.mode : undefined;
+			const parts = Array.isArray(data?.parts) ? (data.parts as MessagePart[]) : undefined;
 			const references = readReferences(data?.references);
 			control.awaitingTerminal = true;
 			const connection = await getDeps();
 			try {
 				const result = await connection.sendMessage({
 					...(mode === undefined ? {} : { mode }),
+					...(parts === undefined || parts.length === 0 ? {} : { parts }),
 					...(references === undefined ? {} : { references }),
 					sessionId: runContext.threadId || sessionId,
 					target: "tsukaima",

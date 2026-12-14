@@ -17,7 +17,7 @@ import {
 	synthesizeOpenAiSpeech,
 	transcribeOpenAiAudio,
 } from "../src/services/ai-provider-audio.ts";
-import { createLocalChat, listMessagePage } from "../src/services/webui.ts";
+import { createLocalChat, listMessagePage, sendMessage } from "../src/services/webui.ts";
 
 const tempDirs: string[] = [];
 
@@ -371,5 +371,110 @@ describe("OneBot get_record audio fetch, policy-routed STT, and 4-tier Persona v
 			} finally {
 				disposeChannel();
 			}
+		}));
+
+	test("transcribes WebUI recorded audio via speech-generation.transcribe and mirrors Persona voice on audio MessageParts", async () =>
+		await withServerLifecycle(async (lifecycle) => {
+			lifecycle.pluginHost.registerModelProvider("webui-stt", {
+				createPort: () => ({ modelId: "whisper-web", models: {}, providerId: "webui-stt" }),
+				id: "webui-stt",
+				listModels: () => [
+					{ capabilities: [MODEL_CAPABILITIES.audioTranscribe], id: "whisper-web" },
+				],
+				transcribeAudio: async () => ({
+					language: "zh",
+					modelId: "whisper-web",
+					providerId: "webui-stt",
+					text: "请用语音回答我",
+				}),
+			});
+
+			const ttsVoices: string[] = [];
+			lifecycle.pluginHost.registerModelProvider("webui-tts", {
+				createPort: () => ({ modelId: "tts-web", models: {}, providerId: "webui-tts" }),
+				id: "webui-tts",
+				listModels: () => [{ capabilities: [MODEL_CAPABILITIES.audioTts], id: "tts-web" }],
+				synthesizeSpeech: async (req) => {
+					ttsVoices.push(req.voice ?? "default");
+					return {
+						audio: new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x09]),
+						durationMs: 950,
+						mimeType: "audio/mpeg",
+						modelId: "tts-web",
+						providerId: "webui-tts",
+					};
+				},
+			});
+
+			await lifecycle.pluginHost.invokeRpc("speech-generation.profiles.upsert", {
+				id: "mirror-persona-voice",
+				name: "Mirror Voice",
+				providerBindings: { openai: { voice: "coral" } },
+			});
+
+			const persona = await lifecycle.conversationPolicy.upsertPersona({
+				name: "MirrorPersona",
+				prompt: "You speak warmly.",
+				summary: "Mirror voice persona",
+				voice: { autoReplyMode: "mirror-audio", voiceProfileId: "mirror-persona-voice" },
+			});
+			const created = await createLocalChat(lifecycle, {
+				sessionTitle: "Voice Session",
+				title: "Voice WebUI Chat",
+			});
+			await lifecycle.conversationPolicy.bindPersona({
+				conversationId: created.sessionId,
+				personaId: persona.id,
+				scope: "conversation",
+			});
+
+			const transcribed = (await lifecycle.pluginHost.invokeRpc("speech-generation.transcribe", {
+				base64: `data:audio/webm;base64,${Buffer.from("fake-webm-voice").toString("base64")}`,
+				durationMs: 1_800,
+				mimeType: "audio/webm",
+				storeMedia: true,
+			})) as {
+				readonly mediaId: string;
+				readonly mimeType: string;
+				readonly sha256: string;
+				readonly text: string;
+				readonly transcribed: boolean;
+			};
+			expect(transcribed.transcribed).toBe(true);
+			expect(transcribed.text).toBe("请用语音回答我");
+			expect(transcribed.mediaId.length).toBeGreaterThan(0);
+
+			const sent = await sendMessage(lifecycle, {
+				parts: [
+					{
+						durationMs: 1_800,
+						mediaId: transcribed.mediaId,
+						mimeType: transcribed.mimeType,
+						sha256: transcribed.sha256,
+						transcript: transcribed.text,
+						transcriptStatus: "ok",
+						type: "audio",
+					},
+				],
+				sessionId: created.sessionId,
+				target: "tsukaima",
+				text: transcribed.text,
+			});
+			expect(sent.parts[0]?.type).toBe("audio");
+
+			// Wait for deterministic fake model reply + after.reply mirror-audio hook to deliver outbound audio bubble
+			let outboundAudioFound = false;
+			for (let attempt = 0; attempt < 30; attempt += 1) {
+				const page = await listMessagePage(lifecycle, { sessionId: created.sessionId });
+				outboundAudioFound = page.messages.some(
+					(msg) =>
+						msg.direction === "outbound" &&
+						msg.parts.some((part) => part.type === "audio" && typeof part.mediaId === "string"),
+				);
+				if (outboundAudioFound) break;
+				await Bun.sleep(40);
+			}
+			expect(outboundAudioFound).toBe(true);
+			expect(ttsVoices).toContain("coral");
 		}));
 });

@@ -393,9 +393,7 @@ export function SessionInspectorSidebar({
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-				<h2 className="text-[14px] font-semibold text-ink">
-					{m.inspector_title()}
-				</h2>
+				<h2 className="text-[14px] font-semibold text-ink">{m.inspector_title()}</h2>
 				{onClose ? (
 					<Button
 						type="button"
@@ -421,15 +419,15 @@ export function SessionInspectorSidebar({
 				className="flex min-h-0 flex-1 flex-col"
 			>
 				<div className="shrink-0 py-1">
-					<EditorialTabsList aria-label={m.inspector_title()} className="flex-wrap gap-0.5 border-b-0 px-2">
+					<EditorialTabsList
+						aria-label={m.inspector_title()}
+						className="flex-wrap gap-0.5 border-b-0 px-2"
+					>
 						<EditorialTabsTrigger value="context" className={TAB_CLASS}>
 							{m.inspector_tab_context()}
 						</EditorialTabsTrigger>
 						<EditorialTabsTrigger value="commands" className={TAB_CLASS}>
-							<span className="inline-flex items-center gap-1">
-								{m.inspector_tab_commands()}
-								
-							</span>
+							<span className="inline-flex items-center gap-1">{m.inspector_tab_commands()}</span>
 						</EditorialTabsTrigger>
 						<EditorialTabsTrigger value="trigger" className={TAB_CLASS}>
 							{m.inspector_tab_trigger()}
@@ -456,7 +454,6 @@ export function SessionInspectorSidebar({
 				>
 					<ContextPanel embedded enabled={activeTab === "context"} sessionId={sessionId} />
 				</EditorialTabsContent>
-
 				<EditorialTabsContent
 					value="commands"
 					keepMounted={false}
@@ -509,7 +506,6 @@ export function SessionInspectorSidebar({
 						}
 					/>
 				</EditorialTabsContent>
-
 				<EditorialTabsContent
 					value="trigger"
 					keepMounted={false}
@@ -595,6 +591,7 @@ export function SessionInspectorSidebar({
 						personaId={personaId}
 						personas={personas.data ?? []}
 						savingPersona={savePersona.isPending}
+						sessionId={sessionId}
 					/>
 				</EditorialTabsContent>
 

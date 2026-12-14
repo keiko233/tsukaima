@@ -18,6 +18,7 @@ export const SPEECH_BINDINGS_LIST_RPC = `${SPEECH_GENERATION_RPC_PREFIX}bindings
 export const SPEECH_BINDINGS_SET_RPC = `${SPEECH_GENERATION_RPC_PREFIX}bindings.setConversation`;
 export const SPEECH_BACKENDS_MODELS_RPC = `${SPEECH_GENERATION_RPC_PREFIX}backends.listModels`;
 export const SPEECH_SYNTHESIZE_PREVIEW_RPC = `${SPEECH_GENERATION_RPC_PREFIX}synthesizePreview`;
+export const SPEECH_TRANSCRIBE_RPC = `${SPEECH_GENERATION_RPC_PREFIX}transcribe`;
 
 export const speechGenerationManifest: PluginManifest = pluginManifestSchema.parse({
 	apiVersion: "1",

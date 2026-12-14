@@ -15,6 +15,7 @@ import {
 import type { VoiceProfileStore } from "./profile-store.ts";
 import type { ReferenceAudioIngress } from "./ref-ingress.ts";
 import type { SpeechSynthesizerService } from "./service.ts";
+import { decodeBase64AudioPayload, type SpeechTranscribeService } from "./transcribe.ts";
 
 export interface SpeechGenerationSnapshot {
 	readonly autoReplyMode: SpeechAutoReplyMode;
@@ -32,27 +33,6 @@ function asRecord(input: unknown): Record<string, unknown> {
 	return typeof input === "object" && input !== null && !Array.isArray(input)
 		? (input as Record<string, unknown>)
 		: {};
-}
-
-function decodeBase64Payload(raw: string): {
-	readonly bytes: Uint8Array;
-	readonly detectedMime?: string | undefined;
-} {
-	const trimmed = raw.trim();
-	if (trimmed.startsWith("data:")) {
-		const comma = trimmed.indexOf(",");
-		if (comma < 0) throw new Error("Invalid data URL payload");
-		const header = trimmed.slice(5, comma);
-		const mime = header.split(";")[0]?.trim();
-		const b64 = trimmed.slice(comma + 1).replace(/\s+/gu, "");
-		const bytes = new Uint8Array(Buffer.from(b64, "base64"));
-		return {
-			bytes,
-			...(mime && mime.length > 0 ? { detectedMime: mime } : {}),
-		};
-	}
-	const bytes = new Uint8Array(Buffer.from(trimmed.replace(/\s+/gu, ""), "base64"));
-	return { bytes };
 }
 
 export async function buildSpeechSnapshot(options: {
@@ -124,8 +104,9 @@ export function registerSpeechRpc(options: {
 	readonly refIngress: ReferenceAudioIngress;
 	readonly store: VoiceProfileStore;
 	readonly synthesizer: SpeechSynthesizerService;
+	readonly transcriber?: SpeechTranscribeService | undefined;
 }): void {
-	const { context, getConfig, refIngress, store, synthesizer } = options;
+	const { context, getConfig, refIngress, store, synthesizer, transcriber } = options;
 
 	context.rpc.register("snapshot", async () => {
 		return await buildSpeechSnapshot({ config: getConfig(), refIngress, store });
@@ -169,7 +150,7 @@ export function registerSpeechRpc(options: {
 		const record = asRecord(rawInput);
 		const base64 = typeof record.base64 === "string" ? record.base64 : "";
 		if (base64.trim().length === 0) throw new Error("base64 audio payload is required");
-		const decoded = decodeBase64Payload(base64);
+		const decoded = decodeBase64AudioPayload(base64);
 		if (decoded.bytes.byteLength === 0) throw new Error("Decoded reference audio is empty");
 		if (decoded.bytes.byteLength > 25 * 1024 * 1024) {
 			throw new Error("Reference audio clip exceeds 25 MB limit");
@@ -274,6 +255,53 @@ export function registerSpeechRpc(options: {
 			providerId: outcome.providerId,
 			sanitizedText: outcome.sanitizedText,
 			source: outcome.source,
+		};
+	});
+
+	context.rpc.register("transcribe", async (rawInput) => {
+		if (transcriber === undefined) {
+			throw new Error("SpeechTranscribeService is unavailable");
+		}
+		const record = asRecord(rawInput);
+		const base64 = typeof record.base64 === "string" ? record.base64 : "";
+		if (base64.trim().length === 0) throw new Error("base64 audio payload is required");
+		const decoded = decodeBase64AudioPayload(base64);
+		const explicitMime =
+			typeof record.mimeType === "string" && record.mimeType.trim().length > 0
+				? record.mimeType.trim()
+				: undefined;
+		const outcome = await transcriber.transcribe({
+			allowUnconfigured: record.allowUnconfigured === true,
+			audio: decoded.bytes,
+			...(typeof record.durationMs === "number" && Number.isFinite(record.durationMs)
+				? { durationMs: record.durationMs }
+				: {}),
+			...(typeof record.fileName === "string" ? { fileName: record.fileName } : {}),
+			mimeType: explicitMime ?? decoded.detectedMime ?? "audio/wav",
+			...(typeof record.modelId === "string" && record.modelId.trim().length > 0
+				? { modelId: record.modelId.trim() }
+				: {}),
+			...(typeof record.providerId === "string" && record.providerId.trim().length > 0
+				? { providerId: record.providerId.trim() }
+				: {}),
+			storeMedia: record.storeMedia === true,
+		});
+		return {
+			...(outcome.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
+			...(outcome.language === undefined ? {} : { language: outcome.language }),
+			...(outcome.media === undefined
+				? {}
+				: {
+						mediaId: outcome.media.id,
+						mediaUrl: `/media/${encodeURIComponent(outcome.media.id)}`,
+						sha256: outcome.media.sha256,
+						sizeBytes: outcome.media.sizeBytes,
+					}),
+			mimeType: outcome.mimeType,
+			...(outcome.modelId === undefined ? {} : { modelId: outcome.modelId }),
+			...(outcome.providerId === undefined ? {} : { providerId: outcome.providerId }),
+			text: outcome.text,
+			transcribed: outcome.transcribed,
 		};
 	});
 }

@@ -853,6 +853,7 @@ export const adminRouter = {
 			try {
 				return await sendMessage(context.lifecycle, {
 					...(input.mode === undefined ? {} : { mode: input.mode }),
+					...(input.parts === undefined ? {} : { parts: input.parts }),
 					...(input.references === undefined ? {} : { references: input.references }),
 					sessionId: input.sessionId,
 					target: input.target,

@@ -7,6 +7,7 @@ mock.module("@/paraglide/messages", () => ({
 		composer_placeholder: () => "Type a message...",
 		composer_reference_placeholder: () => "Search sessions...",
 		composer_reference_remove: () => "Remove reference",
+		composer_voice_record: () => "Record voice message",
 		delivery_mode: () => "Delivery mode",
 		delivery_mode_follow_up: () => "Follow-up",
 		delivery_mode_follow_up_hint: () => "Wait for the current turn to finish, then run separately.",

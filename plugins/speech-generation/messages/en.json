@@ -60,5 +60,20 @@
 	"backends_add_fish": "Add Fish Audio preset",
 	"backends_add_siliconflow": "Add SiliconFlow preset",
 	"save_settings": "Save settings",
-	"saved_toast": "Speech settings saved"
+	"saved_toast": "Speech settings saved",
+	"profiles_edit": "Edit",
+	"trim_heading": "Reference Clip Waveform Trimmer",
+	"trim_hint": "Upload an audio file or record from your microphone to trim a clean 3–10 s reference clip.",
+	"trim_record_start": "Record mic",
+	"trim_record_stop": "Stop",
+	"trim_slot": "Target slot",
+	"trim_slot_primary": "Primary speaker clip",
+	"trim_start_sec": "Start (s)",
+	"trim_end_sec": "End (s)",
+	"trim_preview": "Play selection",
+	"trim_apply_upload": "Trim & upload WAV",
+	"trim_uploaded_toast": "Reference clip trimmed and uploaded",
+	"trim_upload_failed": "Reference upload failed",
+	"trim_decode_failed": "Could not decode audio file",
+	"trim_mic_unavailable": "Microphone access is unavailable"
 }

@@ -295,9 +295,11 @@ export interface PluginEmbeddingResult {
 }
 
 export interface PluginAudioTranscribeRequest {
+	readonly providerId?: string;
 	readonly modelId?: string;
 	readonly audio: Uint8Array | ArrayBuffer | string;
 	readonly mimeType?: string;
+	readonly signal?: AbortSignal;
 }
 
 export interface PluginAudioTranscribeResult {

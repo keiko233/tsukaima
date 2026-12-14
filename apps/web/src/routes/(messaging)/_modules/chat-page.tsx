@@ -10,6 +10,7 @@ import {
 	ResizableHandle,
 	ResizablePanel,
 } from "@tsukaima/ui/components/editorial/resizable";
+import type { MessagePart } from "@tsukaima/contracts";
 import { client, orpc, type DeliveryStatus } from "@/lib/api";
 import { invalidateMessageLists, upsertMessagesInCache } from "@/lib/message-cache";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -222,6 +223,7 @@ export function ChatPage({
 
 	const handleSend = async (input: {
 		mode: "steer" | "follow-up" | "interrupt";
+		parts?: MessagePart[];
 		references?: { messageId?: string; sessionId: string }[];
 		text: string;
 	}) => {
@@ -237,6 +239,7 @@ export function ChatPage({
 						.sendMessage(input.text, {
 							body: {
 								mode: input.mode,
+								parts: input.parts,
 								onSent: (message: Awaited<ReturnType<typeof client.admin.sessions.send>>) => {
 									resolve(message);
 									void afterSent(message);
@@ -256,7 +259,10 @@ export function ChatPage({
 						id: `local:${Date.now()}`,
 						kind: "webui",
 						occurredAt: new Date().toISOString(),
-						parts: [{ text: input.text, type: "text" as const }],
+						parts:
+							input.parts && input.parts.length > 0
+								? input.parts
+								: [{ text: input.text, type: "text" as const }],
 						platformMessageId: null,
 						replyToMessageId: null,
 						runId: null,
@@ -501,7 +507,10 @@ export function ChatPage({
 										now={now}
 										onLoadOlder={() => void loadOlder()}
 										{...(surface === "workspace"
-											? { onRequestMode: (mode: "steer" | "interrupt") => setModeRequest({ mode, nonce: Date.now() }) }
+											? {
+													onRequestMode: (mode: "steer" | "interrupt") =>
+														setModeRequest({ mode, nonce: Date.now() }),
+												}
 											: {})}
 										sessionGenerating={chat.sessionGenerating}
 										sessionId={sessionId}

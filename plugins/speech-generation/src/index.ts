@@ -9,6 +9,7 @@ import { ReferenceAudioIngress } from "./ref-ingress.ts";
 import { registerSpeechRpc } from "./rpc.ts";
 import { SpeechSynthesizerService } from "./service.ts";
 import { registerSpeechTools } from "./tools.ts";
+import { SpeechTranscribeService } from "./transcribe.ts";
 
 export {
 	BUILTIN_HOST_MODELS_BACKEND,
@@ -34,9 +35,19 @@ export {
 	SPEECH_REFS_UPLOAD_RPC,
 	SPEECH_SNAPSHOT_RPC,
 	SPEECH_SYNTHESIZE_PREVIEW_RPC,
+	SPEECH_TRANSCRIBE_RPC,
 	SPEECH_TURN_CONTEXT_RPC,
 	speechGenerationManifest,
 } from "./manifest.ts";
+export {
+	computeWaveformPeaks,
+	encodeAudioChannelsToWav,
+	encodeInt16PcmToWav,
+	parseWavBytes,
+	sliceChannelSamples,
+	type SlicedAudioClip,
+	type WavDecodedAudio,
+} from "./audio-wav-trim.ts";
 export { VoiceProfileStore } from "./profile-store.ts";
 export { ReferenceAudioIngress } from "./ref-ingress.ts";
 export { renderSpeechTurnContextHint, type SpeechGenerationSnapshot } from "./rpc.ts";
@@ -52,6 +63,12 @@ export {
 	type SpeechSynthesizeOutcome,
 	type VoiceResolutionSource,
 } from "./service.ts";
+export {
+	decodeBase64AudioPayload,
+	SpeechTranscribeService,
+	type SpeechTranscribeJobInput,
+	type SpeechTranscribeOutcome,
+} from "./transcribe.ts";
 
 interface SpeechPluginRuntime {
 	readonly disposers: Array<() => void>;
@@ -100,6 +117,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 			refIngress,
 			store,
 		});
+		const transcriber = new SpeechTranscribeService({ context });
 
 		const recentToolVoiceAtMs = new Map<string, number>();
 		const autoVoiceInFlight = new Set<string>();
@@ -161,6 +179,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 			refIngress,
 			store,
 			synthesizer,
+			transcriber,
 		});
 
 		disposers.push(
@@ -191,7 +210,10 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 					}
 				}
 
-				const lastToolVoice = recentToolVoiceAtMs.get(conversationId);
+				const convSummary = await context.conversations?.get(conversationId).catch(() => undefined);
+				const durableId = convSummary?.durableConversationId ?? conversationId;
+				const lastToolVoice =
+					recentToolVoiceAtMs.get(conversationId) ?? recentToolVoiceAtMs.get(durableId);
 				if (lastToolVoice !== undefined && Date.now() - lastToolVoice < 8_000) {
 					return;
 				}
@@ -222,7 +244,7 @@ export const speechGenerationPlugin: TsukaimaPlugin = {
 							type: "audio",
 						};
 						await context.outbound.sendToConversation({
-							conversationId,
+							conversationId: durableId,
 							parts: [audioPart],
 						});
 					} finally {
