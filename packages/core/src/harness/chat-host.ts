@@ -106,7 +106,6 @@ import {
 	liveRunSnapshot,
 	type RunTrackState,
 } from "./run-track-state.ts";
-import { shouldInterject } from "../interject.ts";
 import { type CoreLogger, createFallbackCoreLogger } from "../logger.ts";
 import { type ModelPort, createFakeModel } from "../model.ts";
 import { busyDisposition, directFlushDecision } from "../output-pacing.ts";
@@ -1102,8 +1101,6 @@ export class TanStackConversationHost
 		const now = Date.now();
 		const working = await this.isConversationWorking(conversationId);
 		const arbitrationEnabled = policy.sidechat.enabled && this.options.busyArbiter !== undefined;
-		const interjectEnabled =
-			policy.sidechat.interjectEnabled && this.options.fastLaneInterjector !== undefined;
 
 		if (
 			!working &&
@@ -1127,80 +1124,6 @@ export class TanStackConversationHost
 					Math.min(policy.pacing.burstSettleMs, remaining),
 				);
 				return undefined;
-			}
-		}
-
-		// Optional fast-lane busy interjection
-		if (working && interjectEnabled && envelopes.length === 1) {
-			const latest = envelopes.at(-1);
-			const latestText =
-				latest === undefined ? "" : messagePartsText((latest as unknown as MessageEnvelope).parts);
-			const runAgeMs = now - (this.activeRunSince(conversationId) ?? now);
-			const eligibility = shouldInterject({
-				classification: latest?.turnContext?.classification,
-				policy,
-				runAgeMs,
-				text: latestText,
-			});
-			if (
-				eligibility.interject &&
-				this.options.fastLaneInterjector !== undefined &&
-				this.canInterrupt(conversationId, policy.sidechat.maxInterruptsPerMinute, now)
-			) {
-				const activeRun = this.activeRuns.get(conversationId);
-				const senderName = latest?.sender?.displayName;
-				const fastResult = await withTimeout(
-					Promise.resolve(
-						this.options.fastLaneInterjector({
-							conversationId,
-							messageText: latestText,
-							policy,
-							recentLines: [],
-							runAgeMs,
-							runningRequest: activeRun?.runningRequest ?? "",
-							...(senderName === undefined ? {} : { senderName }),
-						}),
-					).catch(() => undefined),
-					Math.max(100, policy.sidechat.interjectTimeoutMs) + 250,
-					undefined,
-				);
-				const replyText = fastResult?.text?.trim();
-				if (fastResult?.handled === true && replyText !== undefined && replyText.length > 0) {
-					await this.metadata.set(NS_WINDOW, conversationId, {
-						closedAtMs: Date.now(),
-						envelopes,
-						openedAtMs: window.openedAtMs,
-						status: "closed",
-					} satisfies ActivityWindowState);
-					this.clearBusyHold(conversationId);
-					this.recordInterrupt(conversationId, now);
-					const interjectId = `interject:${activityId}:${latest?.id ?? String(now)}`;
-					const emojiPolicy = await this.effectiveEmojiPolicy(conversationId, policy);
-					const sanitized = sanitizeOutboundEmojiText(replyText, { policy: emojiPolicy });
-					if (!sanitized.becameEmpty) {
-						void Promise.resolve(
-							this.options.onFastLaneReply?.({
-								conversationId,
-								interjectId,
-								text: sanitized.text,
-							}),
-						).catch((error: unknown) => {
-							this.logger.warn("Fast-lane reply delivery failed", {
-								conversationId,
-								error,
-								interjectId,
-							});
-						});
-					}
-					const closedEvent: ActivityWindowEvent = {
-						activityId,
-						conversationId,
-						envelopeCount: envelopes.length,
-						type: "closed",
-					};
-					this.emitActivityEvent(closedEvent);
-					return closedEvent;
-				}
 			}
 		}
 

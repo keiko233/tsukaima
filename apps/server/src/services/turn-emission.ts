@@ -6,14 +6,7 @@ import type { MessagePart } from "@tsukaima/contracts";
  * separately so a sticker, image, or file send does not look like chat text: only text sends
  * suppress a later preamble or a repeated final answer.
  */
-export type TurnEmissionKind =
-	| "narration"
-	| "progress"
-	| "text"
-	| "sticker"
-	| "media"
-	| "file"
-	| "stream-line";
+export type TurnEmissionKind = "narration" | "text" | "sticker" | "media" | "file" | "stream-line";
 
 export interface TurnEmission {
 	readonly kind: TurnEmissionKind;
@@ -83,13 +76,6 @@ export class TurnEmissionTracker {
 		return (this.#turns.get(conversationId) ?? []).some((entry) => entry.kind === "text");
 	}
 
-	/** True when a working progress notice has already been emitted during this turn. */
-	hasProgressEmitted(conversationId: string, excludeId?: string): boolean {
-		return (this.#turns.get(conversationId) ?? []).some(
-			(entry) => entry.id !== excludeId && entry.kind === "progress",
-		);
-	}
-
 	/** Narrated and streamed lines, optionally excluding one id still being decided. */
 	narratedTexts(conversationId: string, excludeId?: string): string[] {
 		const texts: string[] = [];
@@ -102,10 +88,10 @@ export class TurnEmissionTracker {
 		return texts;
 	}
 
-	/** Generic working notices do not count as an answer or suppress a later failure notice. */
+	/** True when the turn has already emitted visible content to the chat. */
 	hasVisibleOutput(conversationId: string, excludeId?: string): boolean {
 		for (const entry of this.#turns.get(conversationId) ?? []) {
-			if (entry.id === excludeId || entry.kind === "progress") continue;
+			if (entry.id === excludeId) continue;
 			const text = entry.text?.trim() ?? "";
 			if (
 				text.length > 0
@@ -125,7 +111,6 @@ export class TurnEmissionTracker {
 		const sentTexts: string[] = [];
 		let substantiveOutbound = false;
 		for (const entry of emissions) {
-			if (entry.kind === "progress") continue;
 			const text = entry.text?.trim() ?? "";
 			if (text.length > 0 && isSubstantive(text)) substantiveOutbound = true;
 			if (text.length === 0) {

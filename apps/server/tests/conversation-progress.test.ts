@@ -18,10 +18,7 @@ import {
 	type OneBotTransportFactory,
 } from "@tsukaima-plugin/onebot-napcat";
 import { createApp } from "../src/app.ts";
-import {
-	createConversationProgressState,
-	deliverConversationProgress,
-} from "../src/lifecycle/conversation-progress.ts";
+import { deliverConversationProgress } from "../src/lifecycle/conversation-progress.ts";
 import { TsukaimaLifecycle } from "../src/lifecycle.ts";
 
 const directories: string[] = [];
@@ -161,7 +158,7 @@ function sentText(actions: ReturnType<typeof createTransportSpy>["actions"]): st
 }
 
 describe("chat progress and terminal feedback", () => {
-	test("sends progress before a slow model's final answer", async () => {
+	test("pulses typing before a slow model's final answer without synthesizing text", async () => {
 		const { lifecycle, sends } = await startHarness(
 			createSlowStreamingModel(["synthetic finished answer"], { delayMs: 100 }),
 		);
@@ -173,16 +170,16 @@ describe("chat progress and terminal feedback", () => {
 				forceSubmit: true,
 				submittedAtMs: Date.now(),
 			});
-			await waitFor(() => sentText(sends)[1]);
+			await waitFor(() => sentText(sends)[0]);
 			expect(sends.some((action) => action.action === "set_input_status")).toBe(true);
-			expect(sentText(sends)[0]).not.toContain("我还在处理，有结果就告诉你。");
-			expect(sentText(sends)[1]).toContain("synthetic finished answer");
+			expect(sentText(sends)).toHaveLength(1);
+			expect(sentText(sends)[0]).toContain("synthetic finished answer");
 		} finally {
 			await dispose();
 		}
 	}, 15_000);
 
-	test("delivers a retryable failure for empty chat output but keeps background silence", async () => {
+	test("settles empty chat output without forging a hardcoded failure message", async () => {
 		const { lifecycle, sends } = await startHarness(createFakeModel({ responses: ["", ""] }));
 		try {
 			const session = await seedPrivateChat(lifecycle);
@@ -192,8 +189,8 @@ describe("chat progress and terminal feedback", () => {
 				forceSubmit: true,
 				submittedAtMs: Date.now(),
 			});
-			await waitFor(() => sentText(sends)[0]);
-			expect(sentText(sends)[0]).toContain("这次处理没有正常完成，你可以让我再试一次。");
+			await Bun.sleep(80);
+			expect(sentText(sends)).toHaveLength(0);
 			const background = await lifecycle.conversationHost!.runBackgroundTurn({
 				conversationId: session.durableConversationId,
 				kind: "proactive",
@@ -201,13 +198,13 @@ describe("chat progress and terminal feedback", () => {
 			});
 			expect(background.text).toBe("");
 			await Bun.sleep(50);
-			expect(sentText(sends)).toHaveLength(1);
+			expect(sentText(sends)).toHaveLength(0);
 		} finally {
 			await dispose();
 		}
 	}, 15_000);
 
-	test("acknowledges a successful workspace result and ends without polling", async () => {
+	test("lets the parent agent report workspace completion without synthetic delegation notices", async () => {
 		const parentCalls: string[] = [];
 		let workspaceRequests = 0;
 		let releaseWorkspace!: () => void;
@@ -297,154 +294,55 @@ describe("chat progress and terminal feedback", () => {
 				forceSubmit: true,
 				submittedAtMs: Date.now(),
 			});
-			await waitFor(() => sentText(sends)[0]);
-			expect(sentText(sends)[0]).not.toContain("已经交给独立工作区处理了");
-			releaseWorkspace();
 			await waitFor(() => (workspaceRequests === 1 ? true : undefined));
+			// No synthetic delegation message was sent while workspace is running.
+			expect(sentText(sends)).toHaveLength(0);
+			releaseWorkspace();
+			await waitFor(() => sentText(sends)[0]);
 			expect(parentCalls).toEqual(["workspace_spawn", "tool-result"]);
-			expect(sentText(sends).join("\n")).not.toContain("这次处理没有正常完成");
-		} finally {
-			await dispose();
-		}
-	}, 15_000);
-
-	test("delivers at most one working notice per turn even across repeated triggers", async () => {
-		const { lifecycle, sends } = await startHarness(createFakeModel({ responses: ["ok"] }));
-		try {
-			const session = await seedPrivateChat(lifecycle);
-			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
-			const first = await deliverConversationProgress({
-				conversationId: session.durableConversationId,
-				policy: lifecycle.conversationPolicy,
-				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:1" },
-				readConversationKind: () => Promise.resolve("private"),
-				replyDispatcher: lifecycle.replyDispatcher,
-				runtimeLog: lifecycle.logger,
-				submissionRequestId: "req-1",
-				toolNames: [],
-			});
-			const secondSameReq = await deliverConversationProgress({
-				conversationId: session.durableConversationId,
-				policy: lifecycle.conversationPolicy,
-				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:2" },
-				readConversationKind: () => Promise.resolve("private"),
-				replyDispatcher: lifecycle.replyDispatcher,
-				runtimeLog: lifecycle.logger,
-				submissionRequestId: "req-1",
-				toolNames: [],
-			});
-			const secondJoinedReq = await deliverConversationProgress({
-				conversationId: session.durableConversationId,
-				policy: lifecycle.conversationPolicy,
-				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:3" },
-				readConversationKind: () => Promise.resolve("private"),
-				replyDispatcher: lifecycle.replyDispatcher,
-				runtimeLog: lifecycle.logger,
-				submissionRequestId: "req-2",
-				toolNames: [],
-			});
-			expect(first).toBe(true);
-			expect(secondSameReq).toBe(false);
-			expect(secondJoinedReq).toBe(false);
 			expect(sentText(sends)).toHaveLength(1);
-			expect(sentText(sends)[0]).not.toContain("我还在处理，有结果就告诉你。");
+			expect(sentText(sends)[0]).toContain("synthetic result reported");
 		} finally {
 			await dispose();
 		}
 	}, 15_000);
 
-	test("uses persona composer, enforces cross-turn cooldown with typing fallback, and guards group pure thinking", async () => {
+	test("deliverConversationProgress pulses typing only in private chats while still pending", async () => {
 		const { lifecycle, sends } = await startHarness(createFakeModel({ responses: ["ok"] }));
 		try {
 			const session = await seedPrivateChat(lifecycle);
-			const state = createConversationProgressState();
-			let nowMs = 1_000_000;
-
-			// Group chat pure thinking (no non-silent tool) stays silent.
 			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
-			const groupThinking = await deliverConversationProgress({
+
+			// Group chats never emit typing pulses.
+			const groupPulse = await deliverConversationProgress({
 				conversationId: session.durableConversationId,
-				now: () => nowMs,
-				policy: lifecycle.conversationPolicy,
-				progress: { hasNonSilentTool: false, kind: "working", milestone: "idle:group" },
+				progress: { kind: "typing" },
 				readConversationKind: () => Promise.resolve("group"),
 				replyDispatcher: lifecycle.replyDispatcher,
-				runtimeLog: lifecycle.logger,
-				state,
-				submissionRequestId: "req-group-1",
-				toolNames: [],
 			});
-			expect(groupThinking).toBe(false);
+			expect(groupPulse).toBe(false);
+
+			// Settled / non-pending turns do not emit typing pulses.
+			const notPending = await deliverConversationProgress({
+				conversationId: session.durableConversationId,
+				isStillPending: () => false,
+				progress: { kind: "typing" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+			});
+			expect(notPending).toBe(false);
+
+			// Active pending private turn emits a typing pulse and zero chat bubbles.
+			const privatePulse = await deliverConversationProgress({
+				conversationId: session.durableConversationId,
+				isStillPending: () => true,
+				progress: { kind: "typing" },
+				readConversationKind: () => Promise.resolve("private"),
+				replyDispatcher: lifecycle.replyDispatcher,
+			});
+			expect(privatePulse).toBe(true);
+			expect(sends.some((a) => a.action === "set_input_status")).toBe(true);
 			expect(sentText(sends)).toHaveLength(0);
-
-			// Turn 1 in private chat uses persona-composed text.
-			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
-			const turn1 = await deliverConversationProgress({
-				composeText: async () => "鱼鱼还在帮你翻呢，等下哦",
-				conversationId: session.durableConversationId,
-				now: () => nowMs,
-				policy: lifecycle.conversationPolicy,
-				progress: { hasNonSilentTool: true, kind: "working", milestone: "idle:t1" },
-				readConversationKind: () => Promise.resolve("private"),
-				replyDispatcher: lifecycle.replyDispatcher,
-				runtimeLog: lifecycle.logger,
-				state,
-				submissionRequestId: "req-turn-1",
-				toolNames: ["web_search"],
-				workingCooldownMs: 600_000,
-			});
-			expect(turn1).toBe(true);
-			expect(sentText(sends)).toHaveLength(1);
-			expect(sentText(sends)[0]).toContain("鱼鱼还在帮你翻呢，等下哦");
-
-			// Turn 2 one minute later is within cross-turn cooldown: no chat bubble, only typing pulse.
-			nowMs += 60_000;
-			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
-			const typingCountBefore = sends.filter((a) => a.action === "set_input_status").length;
-			const turn2 = await deliverConversationProgress({
-				composeText: async () => "不应发出的第二条",
-				conversationId: session.durableConversationId,
-				now: () => nowMs,
-				policy: lifecycle.conversationPolicy,
-				progress: { hasNonSilentTool: true, kind: "working", milestone: "idle:t2" },
-				readConversationKind: () => Promise.resolve("private"),
-				replyDispatcher: lifecycle.replyDispatcher,
-				runtimeLog: lifecycle.logger,
-				state,
-				submissionRequestId: "req-turn-2",
-				toolNames: ["web_search"],
-				workingCooldownMs: 600_000,
-			});
-			expect(turn2).toBe(false);
-			expect(sentText(sends)).toHaveLength(1);
-			expect(sends.filter((a) => a.action === "set_input_status").length).toBeGreaterThan(
-				typingCountBefore,
-			);
-
-			// Turn 3 after cooldown expires: drops progress if real output arrives during composition.
-			nowMs += 600_000;
-			lifecycle.replyDispatcher.beginTurn(session.durableConversationId);
-			let pending = true;
-			const turn3 = await deliverConversationProgress({
-				composeText: async () => {
-					pending = false;
-					return "迟到的进度提示";
-				},
-				conversationId: session.durableConversationId,
-				isStillPending: () => pending,
-				now: () => nowMs,
-				policy: lifecycle.conversationPolicy,
-				progress: { hasNonSilentTool: true, kind: "working", milestone: "idle:t3" },
-				readConversationKind: () => Promise.resolve("private"),
-				replyDispatcher: lifecycle.replyDispatcher,
-				runtimeLog: lifecycle.logger,
-				state,
-				submissionRequestId: "req-turn-3",
-				toolNames: ["web_search"],
-				workingCooldownMs: 600_000,
-			});
-			expect(turn3).toBe(false);
-			expect(sentText(sends)).toHaveLength(1);
 		} finally {
 			await dispose();
 		}
