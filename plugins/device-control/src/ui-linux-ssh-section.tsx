@@ -29,7 +29,7 @@ import {
 	Trash2,
 	Unplug,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
 import {
 	DEVICE_SSH_CONNECT_RPC,
@@ -62,6 +62,9 @@ export function DeviceHostLinuxSshSection(props: {
 	const [connectingBusy, setConnectingBusy] = useState(false);
 	const [busyHostAction, setBusyHostAction] = useState<string | null>(null);
 
+	const feedbackRef = useRef({ t, toast });
+	feedbackRef.current = { t, toast };
+
 	const loadStatus = useCallback(
 		async (notifyOnError = false) => {
 			setLoadingStatus(true);
@@ -72,13 +75,16 @@ export function DeviceHostLinuxSshSection(props: {
 				}
 			} catch (error) {
 				if (notifyOnError) {
-					toast.error(t.t("action_failed"), errorMessage(error));
+					feedbackRef.current.toast.error(
+						feedbackRef.current.t.t("action_failed"),
+						errorMessage(error),
+					);
 				}
 			} finally {
 				setLoadingStatus(false);
 			}
 		},
-		[rpc, t, toast],
+		[rpc],
 	);
 
 	useEffect(() => {

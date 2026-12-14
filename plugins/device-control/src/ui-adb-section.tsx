@@ -17,7 +17,7 @@ import {
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
 import { Link2, Radar, RefreshCw, Smartphone, Trash2, Unplug, Wifi } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
 import {
 	DEVICE_ADB_CONNECT_RPC,
@@ -52,6 +52,8 @@ export function DeviceHostAdbSection(props: {
 	const [rememberEndpoint, setRememberEndpoint] = useState(true);
 	const [connectingBusy, setConnectingBusy] = useState(false);
 
+	const feedbackRef = useRef({ t, toast });
+	feedbackRef.current = { t, toast };
 	const loadStatus = useCallback(
 		async (notifyOnError = false) => {
 			setLoadingStatus(true);
@@ -62,13 +64,13 @@ export function DeviceHostAdbSection(props: {
 				}
 			} catch (error) {
 				if (notifyOnError) {
-					toast.error(t.t("action_failed"), errorMessage(error));
+					feedbackRef.current.toast.error(feedbackRef.current.t.t("action_failed"), errorMessage(error));
 				}
 			} finally {
 				setLoadingStatus(false);
 			}
 		},
-		[rpc, t, toast],
+		[rpc],
 	);
 
 	useEffect(() => {

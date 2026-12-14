@@ -494,11 +494,43 @@ export function drawSomOverlayInPlace(
 	}
 }
 
+function peekPngHeaderSize(
+	bytes: Uint8Array,
+): { readonly height: number; readonly width: number } | undefined {
+	if (bytes.byteLength < 24) return undefined;
+	for (let i = 0; i < PNG_SIGNATURE.byteLength; i += 1) {
+		if (bytes[i] !== PNG_SIGNATURE[i]) return undefined;
+	}
+	if (bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) {
+		return undefined;
+	}
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const width = view.getUint32(16, false);
+	const height = view.getUint32(20, false);
+	if (width < 1 || width > 32_768 || height < 1 || height > 32_768) return undefined;
+	return { height, width };
+}
+
 export function renderSomAndScaleFrame(
 	input: RenderDeviceFrameInput,
 	fallbackSize?: { readonly height: number; readonly width: number },
 ): RenderedDeviceFrame {
 	if (input.mimeType === "image/png") {
+		if (!input.somGrid) {
+			const headerSize = peekPngHeaderSize(input.bytes);
+			if (
+				headerSize !== undefined &&
+				(input.maxWidth === undefined || input.maxWidth < 16 || headerSize.width <= input.maxWidth)
+			) {
+				return {
+					bytes: input.bytes,
+					height: headerSize.height,
+					mimeType: "image/png",
+					somAnnotated: false,
+					width: headerSize.width,
+				};
+			}
+		}
 		const decoded = decodePngToRgba(input.bytes);
 		if (decoded !== undefined) {
 			const needsScale =

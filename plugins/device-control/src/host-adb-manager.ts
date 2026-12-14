@@ -368,13 +368,14 @@ export class HostAdbManager {
 			if (unauthorized) continue;
 
 			const attempt = await this.cli.connect(endpoint);
-			const now = Date.now();
-			const { lastError: _oldErr, ...rest } = saved;
-			this.savedEndpoints.set(endpoint, {
-				...rest,
-				...(attempt.connected ? { lastConnectedAtMs: now } : { lastError: attempt.message }),
-			});
-			dirty = true;
+			if (attempt.connected) {
+				const { lastError: _oldErr, ...rest } = saved;
+				this.savedEndpoints.set(endpoint, { ...rest, lastConnectedAtMs: Date.now() });
+				dirty = true;
+			} else if (saved.lastError !== attempt.message) {
+				this.savedEndpoints.set(endpoint, { ...saved, lastError: attempt.message });
+				dirty = true;
+			}
 		}
 		if (dirty) await this.persistSavedEndpoints();
 	}

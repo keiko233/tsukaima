@@ -19,6 +19,7 @@ import { pluginManifestSchema } from "./manifest.ts";
 import { PermissionDeniedError, hasPermission, permissionMatches } from "./permissions.ts";
 import { PluginRuntime } from "./runtime.ts";
 import type { AuditEntry } from "./host.ts";
+import { isSamePluginStatusSemantic, type PluginStatusSnapshot } from "@tsukaima/contracts";
 import type { PluginModelCompleteRequest, PluginTool } from "./types.ts";
 
 const manifest = pluginManifestSchema.parse({
@@ -682,5 +683,57 @@ describe("plugin sdk", () => {
 			expect(registration.aliases).not.toContain("deliver");
 			expect(registration.aliases).not.toContain("tool_search");
 		}
+	});
+
+	test("deduplicates semantically identical plugin statuses in UiBridge.setStatus", async () => {
+		const emitted: Array<PluginStatusSnapshot | null> = [];
+		const ui = new LocalUiBridge({
+			grantedPermissions: ["ui.panel"],
+			onStatus: (status) => emitted.push(status),
+			pluginId: "device-control",
+		});
+
+		ui.setStatus({
+			code: "status_connected",
+			details: { endpoint: "ws://127.0.0.1:7420/ws/plugins/device-control/node" },
+			level: "ok",
+			metrics: { autopilots: 0, nodes: 1, targets: 2, watchers: 0 },
+			summary: "1 node(s), 2 target(s) online",
+		});
+		expect(emitted).toHaveLength(1);
+		const firstSnapshot = ui.currentStatus();
+		expect(firstSnapshot).not.toBeNull();
+
+		await Bun.sleep(5);
+		ui.setStatus({
+			code: "status_connected",
+			details: { endpoint: "ws://127.0.0.1:7420/ws/plugins/device-control/node" },
+			level: "ok",
+			metrics: { watchers: 0, targets: 2, nodes: 1, autopilots: 0 },
+			summary: "1 node(s), 2 target(s) online",
+		});
+		expect(emitted).toHaveLength(1);
+		expect(ui.currentStatus()?.updatedAt).toBe(firstSnapshot?.updatedAt);
+
+		ui.setStatus({
+			code: "status_connected",
+			details: { endpoint: "ws://127.0.0.1:7420/ws/plugins/device-control/node" },
+			level: "ok",
+			metrics: { autopilots: 1, nodes: 1, targets: 2, watchers: 0 },
+			summary: "1 node(s), 2 target(s) online",
+		});
+		expect(emitted).toHaveLength(2);
+
+		ui.setStatus(null);
+		ui.setStatus(null);
+		expect(emitted).toHaveLength(3);
+		expect(emitted[2]).toBeNull();
+
+		expect(
+			isSamePluginStatusSemantic(
+				{ level: "ok", metrics: { a: 1 }, summary: "up", updatedAt: "2026-01-01T00:00:00.000Z" },
+				{ level: "ok", metrics: { a: 1 }, summary: "up", updatedAt: "2026-01-01T00:05:00.000Z" },
+			),
+		).toBe(true);
 	});
 });

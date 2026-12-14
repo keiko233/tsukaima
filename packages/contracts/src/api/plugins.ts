@@ -32,6 +32,59 @@ export const pluginStatusSnapshotSchema = pluginStatusInputSchema.extend({
 });
 export type PluginStatusSnapshot = z.infer<typeof pluginStatusSnapshotSchema>;
 
+function isSameStatusScalarRecord(
+	left: Readonly<Record<string, string | number | boolean | null>> | undefined,
+	right: Readonly<Record<string, string | number | boolean | null>> | undefined,
+): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined) return false;
+	const leftKeys = Object.keys(left);
+	const rightKeys = Object.keys(right);
+	if (leftKeys.length !== rightKeys.length) return false;
+	for (const key of leftKeys) {
+		if (!Object.hasOwn(right, key) || !Object.is(left[key], right[key])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function isSameStatusProgress(
+	left: PluginStatusInput["progress"],
+	right: PluginStatusInput["progress"],
+): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined) return false;
+	return (
+		Object.is(left.current, right.current) &&
+		Object.is(left.total, right.total) &&
+		left.label === right.label
+	);
+}
+
+/**
+ * Compares two plugin status payloads semantically while ignoring `updatedAt`.
+ */
+export function isSamePluginStatusSemantic(
+	leftInput: PluginStatusInput | PluginStatusSnapshot | null | undefined,
+	rightInput: PluginStatusInput | PluginStatusSnapshot | null | undefined,
+): boolean {
+	const left = leftInput ?? null;
+	const right = rightInput ?? null;
+	if (left === right) return true;
+	if (left === null || right === null) return false;
+	return (
+		left.level === right.level &&
+		left.code === right.code &&
+		left.summary === right.summary &&
+		left.message === right.message &&
+		Object.is(left.staleAfterMs, right.staleAfterMs) &&
+		isSameStatusProgress(left.progress, right.progress) &&
+		isSameStatusScalarRecord(left.metrics, right.metrics) &&
+		isSameStatusScalarRecord(left.details, right.details)
+	);
+}
+
 export const pluginUiDefinitionSchema = z.object({
 	component: z.string(),
 	data: z.record(z.string(), z.unknown()),

@@ -62,7 +62,7 @@ import type {
 	PluginUiDefinition,
 	ToolInvocationContext,
 } from "./types.ts";
-import { pluginStatusInputSchema } from "@tsukaima/contracts";
+import { isSamePluginStatusSemantic, pluginStatusInputSchema } from "@tsukaima/contracts";
 import type { PluginStatusSnapshot } from "@tsukaima/contracts";
 import { MODEL_CAPABILITIES } from "./model-capabilities.ts";
 import {
@@ -364,6 +364,7 @@ export class LocalUiBridge {
 			return;
 		}
 		if (input === null) {
+			if (this.#status === null) return;
 			this.#status = null;
 			this.#onStatus?.(null);
 			return;
@@ -380,6 +381,9 @@ export class LocalUiBridge {
 			(details !== undefined && Object.keys(details).length > 32)
 		) {
 			console.warn("tsukaima: dropped plugin status with too many fields");
+			return;
+		}
+		if (isSamePluginStatusSemantic(this.#status, parsed.data)) {
 			return;
 		}
 		const status: PluginStatusSnapshot = {

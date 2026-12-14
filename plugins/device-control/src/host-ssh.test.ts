@@ -430,6 +430,11 @@ describe("built-in Host Linux SSH & Waydroid dual-plane bridge", () => {
 			sshReachable = true;
 			const statusHealed = (await host2.rpc.invoke("ssh.status", {})) as SshHostStatus;
 			expect(statusHealed.hosts[0]?.connected).toBe(true);
+			const firstConnectedAt = statusHealed.hosts[0]?.lastConnectedAtMs;
+			expect(typeof firstConnectedAt).toBe("number");
+			await Bun.sleep(10);
+			const statusSteady = (await host2.rpc.invoke("ssh.status", {})) as SshHostStatus;
+			expect(statusSteady.hosts[0]?.lastConnectedAtMs).toBe(firstConnectedAt);
 			expect(statusHealed.hosts[0]?.androidTargets).toEqual([
 				"android:test-user-198.51.100.77:192.168.240.112:5555",
 			]);
