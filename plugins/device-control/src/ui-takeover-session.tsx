@@ -19,6 +19,7 @@ import {
 
 const TAKEOVER_LEASE_MS = 15_000;
 const TAKEOVER_HEARTBEAT_MS = 5_000;
+const ERROR_TOAST_COOLDOWN_MS = 4_000;
 
 export type ConsoleStreamFps = 1 | 2 | 5 | 10 | 15;
 
@@ -43,6 +44,10 @@ export function buildConsoleWsUrl(): string | null {
 	if (typeof window === "undefined") return null;
 	const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
 	return `${proto}//${window.location.host}/ws/plugins/${DEVICE_CONTROL_PLUGIN_ID}${DEVICE_CONSOLE_WS_INGRESS_SUBPATH}`;
+}
+
+function buildSubscriptionKey(targetId: string, fps: number, somOverlay: boolean): string {
+	return `${targetId}|${fps}|${somOverlay ? 1 : 0}`;
 }
 
 export interface TakeoverConsoleSession {
@@ -72,6 +77,19 @@ export function useTakeoverConsoleSession(options: {
 
 	const wsRef = useRef<WebSocket | null>(null);
 	const objectUrlRef = useRef<string | null>(null);
+	const appliedSubKeyRef = useRef<string | null>(null);
+	const appliedInteractiveRef = useRef<boolean | null>(null);
+	const lastErrorToastRef = useRef<{ atMs: number; message: string }>({ atMs: 0, message: "" });
+	const latestRef = useRef({ fps, interactive, rpc, somOverlay, t, targetId, toast });
+	latestRef.current = { fps, interactive, rpc, somOverlay, t, targetId, toast };
+
+	const notifyThrottledError = useCallback((detail: string) => {
+		const now = Date.now();
+		const prev = lastErrorToastRef.current;
+		if (prev.message === detail && now - prev.atMs < ERROR_TOAST_COOLDOWN_MS) return;
+		lastErrorToastRef.current = { atMs: now, message: detail };
+		latestRef.current.toast.error(latestRef.current.t.t("action_failed"), detail);
+	}, []);
 
 	const updateObjectUrl = useCallback((nextUrl: string, revokeOld = true) => {
 		const prev = objectUrlRef.current;
@@ -84,14 +102,15 @@ export function useTakeoverConsoleSession(options: {
 
 	const fetchRpcFrame = useCallback(
 		async (fresh = false) => {
+			const cur = latestRef.current;
 			try {
-				const res = await rpc.call<DevicePreviewFrameResponse>(DEVICE_PREVIEW_FRAME_RPC, {
+				const res = await cur.rpc.call<DevicePreviewFrameResponse>(DEVICE_PREVIEW_FRAME_RPC, {
 					bakeSom: false,
 					fresh,
-					includeUiTree: somOverlay,
+					includeUiTree: cur.somOverlay,
 					maxWidth: 1_280,
-					som: somOverlay,
-					targetId,
+					som: cur.somOverlay,
+					targetId: cur.targetId,
 				});
 				if (res !== null && typeof res === "object") {
 					setMeta(res);
@@ -101,10 +120,13 @@ export function useTakeoverConsoleSession(options: {
 				}
 			} catch {}
 		},
-		[rpc, somOverlay, targetId, updateObjectUrl],
+		[updateObjectUrl],
 	);
 
+	// WebSocket lifecycle depends strictly on targetId; callbacks and stream options are read via refs.
 	useEffect(() => {
+		appliedSubKeyRef.current = null;
+		appliedInteractiveRef.current = null;
 		const wsUrl = buildConsoleWsUrl();
 		if (wsUrl === null || typeof WebSocket === "undefined") {
 			setTransportMode("rpc");
@@ -117,21 +139,29 @@ export function useTakeoverConsoleSession(options: {
 		wsRef.current = ws;
 
 		ws.addEventListener("open", () => {
-			if (closedByCleanup) return;
+			if (closedByCleanup) {
+				try {
+					ws.close(1000, "modal_closed");
+				} catch {}
+				return;
+			}
+			const cur = latestRef.current;
+			appliedSubKeyRef.current = buildSubscriptionKey(targetId, cur.fps, cur.somOverlay);
+			appliedInteractiveRef.current = cur.interactive;
 			setTransportMode("ws");
 			ws.send(
 				JSON.stringify({
 					bakeSom: false,
-					fps,
+					fps: cur.fps,
 					maxWidth: 1_280,
-					som: somOverlay,
+					som: cur.somOverlay,
 					targetId,
 					type: "console.subscribe",
 				}),
 			);
 			ws.send(
 				JSON.stringify({
-					active: interactive,
+					active: cur.interactive,
 					leaseMs: TAKEOVER_LEASE_MS,
 					type: "console.takeover",
 				}),
@@ -169,7 +199,15 @@ export function useTakeoverConsoleSession(options: {
 									},
 						);
 					} else if (msg.type === "console.ack" && !msg.ok && msg.error) {
-						toast.error(t.t("action_failed"), msg.error);
+						notifyThrottledError(msg.error);
+					} else if (msg.type === "console.error") {
+						if (msg.code === "capture_failed") {
+							setMeta((prev) =>
+								prev === null ? null : { ...prev, frameUnavailableReason: msg.message },
+							);
+						} else {
+							notifyThrottledError(msg.message);
+						}
 					}
 				} catch {}
 			}
@@ -179,34 +217,43 @@ export function useTakeoverConsoleSession(options: {
 			if (!closedByCleanup) setTransportMode("rpc");
 		});
 		ws.addEventListener("close", () => {
+			appliedSubKeyRef.current = null;
+			appliedInteractiveRef.current = null;
 			if (!closedByCleanup) setTransportMode("rpc");
 		});
 
 		return () => {
 			closedByCleanup = true;
-			wsRef.current = null;
-			try {
-				if (ws.readyState === WebSocket.OPEN) {
+			if (wsRef.current === ws) wsRef.current = null;
+			appliedSubKeyRef.current = null;
+			appliedInteractiveRef.current = null;
+			if (ws.readyState === WebSocket.OPEN) {
+				try {
 					ws.send(JSON.stringify({ active: false, leaseMs: 1_000, type: "console.takeover" }));
-				}
-				ws.close(1000, "modal_closed");
-			} catch {}
+					ws.close(1000, "modal_closed");
+				} catch {}
+			}
 		};
-	}, [targetId, toast, t, updateObjectUrl]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [targetId]);
 
 	useEffect(() => {
 		const ws = wsRef.current;
+		const nextSubKey = buildSubscriptionKey(targetId, fps, somOverlay);
 		if (ws !== null && ws.readyState === WebSocket.OPEN) {
-			ws.send(
-				JSON.stringify({
-					bakeSom: false,
-					fps,
-					maxWidth: 1_280,
-					som: somOverlay,
-					targetId,
-					type: "console.subscribe",
-				}),
-			);
+			if (appliedSubKeyRef.current !== nextSubKey) {
+				appliedSubKeyRef.current = nextSubKey;
+				ws.send(
+					JSON.stringify({
+						bakeSom: false,
+						fps,
+						maxWidth: 1_280,
+						som: somOverlay,
+						targetId,
+						type: "console.subscribe",
+					}),
+				);
+			}
 		} else if (transportMode === "rpc") {
 			void fetchRpcFrame(true);
 		}
@@ -220,12 +267,14 @@ export function useTakeoverConsoleSession(options: {
 			void fetchRpcFrame(false);
 		}, intervalMs);
 		return () => clearInterval(timer);
-	}, [fetchRpcFrame, fps, transportMode]);
+	}, [fetchRpcFrame, fps, somOverlay, targetId, transportMode]);
 
 	useEffect(() => {
-		const pushLease = (active: boolean) => {
+		const pushLease = (active: boolean, isHeartbeat: boolean) => {
 			const ws = wsRef.current;
 			if (ws !== null && ws.readyState === WebSocket.OPEN) {
+				if (!isHeartbeat && appliedInteractiveRef.current === active) return;
+				appliedInteractiveRef.current = active;
 				ws.send(
 					JSON.stringify({
 						active,
@@ -233,21 +282,24 @@ export function useTakeoverConsoleSession(options: {
 						type: "console.takeover",
 					}),
 				);
-			} else {
-				void rpc
-					.call(DEVICE_PREVIEW_TAKEOVER_RPC, {
-						active,
-						leaseMs: TAKEOVER_LEASE_MS,
-						targetId,
-					})
-					.catch(() => undefined);
+				return;
 			}
+			if (ws !== null && ws.readyState === WebSocket.CONNECTING) {
+				return;
+			}
+			void latestRef.current.rpc
+				.call(DEVICE_PREVIEW_TAKEOVER_RPC, {
+					active,
+					leaseMs: TAKEOVER_LEASE_MS,
+					targetId,
+				})
+				.catch(() => undefined);
 		};
-		pushLease(interactive);
+		pushLease(interactive, false);
 		if (!interactive) return;
-		const timer = setInterval(() => pushLease(true), TAKEOVER_HEARTBEAT_MS);
+		const timer = setInterval(() => pushLease(true, true), TAKEOVER_HEARTBEAT_MS);
 		return () => clearInterval(timer);
-	}, [interactive, rpc, targetId]);
+	}, [interactive, targetId, transportMode]);
 
 	useEffect(() => {
 		return () => {
@@ -260,7 +312,8 @@ export function useTakeoverConsoleSession(options: {
 
 	const dispatchSteps = useCallback(
 		async (steps: readonly DeviceActionStep[], settleMs = 110) => {
-			if (!interactive || steps.length === 0) return;
+			const cur = latestRef.current;
+			if (!cur.interactive || steps.length === 0) return;
 			const ws = wsRef.current;
 			if (ws !== null && ws.readyState === WebSocket.OPEN) {
 				ws.send(
@@ -275,7 +328,7 @@ export function useTakeoverConsoleSession(options: {
 			}
 			setActing(true);
 			try {
-				const res = await rpc.call<{
+				const res = await cur.rpc.call<{
 					readonly error?: string;
 					readonly frame?: DevicePreviewFrameResponse;
 					readonly ok: boolean;
@@ -284,42 +337,43 @@ export function useTakeoverConsoleSession(options: {
 					maxWidth: 1_280,
 					refreshAfter: true,
 					settleMs,
-					som: somOverlay,
+					som: cur.somOverlay,
 					steps,
 					takeoverLeaseMs: TAKEOVER_LEASE_MS,
-					targetId,
+					targetId: cur.targetId,
 				});
 				if (res && !res.ok && res.error) {
-					toast.error(t.t("action_failed"), res.error);
+					notifyThrottledError(res.error);
 				} else if (res?.frame?.base64Data) {
 					setMeta(res.frame);
 					updateObjectUrl(`data:${res.frame.mimeType};base64,${res.frame.base64Data}`, false);
 				}
 			} catch (error) {
-				toast.error(t.t("action_failed"), error instanceof Error ? error.message : String(error));
+				notifyThrottledError(error instanceof Error ? error.message : String(error));
 			} finally {
 				setActing(false);
 			}
 		},
-		[interactive, rpc, somOverlay, t, targetId, toast, updateObjectUrl],
+		[notifyThrottledError, updateObjectUrl],
 	);
 
 	const triggerManualRefresh = useCallback(() => {
 		const ws = wsRef.current;
+		const cur = latestRef.current;
 		if (ws !== null && ws.readyState === WebSocket.OPEN) {
 			ws.send(
 				JSON.stringify({
 					bakeSom: false,
 					fresh: true,
-					includeUiTree: somOverlay,
-					som: somOverlay,
+					includeUiTree: cur.somOverlay,
+					som: cur.somOverlay,
 					type: "console.refresh",
 				}),
 			);
 		} else {
 			void fetchRpcFrame(true);
 		}
-	}, [fetchRpcFrame, somOverlay]);
+	}, [fetchRpcFrame]);
 
 	return {
 		acting,

@@ -20,11 +20,13 @@ import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 interface ConsoleSocketState {
 	bakeSom: boolean;
+	closed: boolean;
 	disposeHubListener?: (() => void) | undefined;
 	fps: number;
 	inFlightPush: boolean;
 	lastSentSeq: number;
 	maxWidth: number;
+	messageQueue: Promise<void>;
 	readonly principal: PluginIngressPrincipal;
 	som: boolean;
 	takeoverActive: boolean;
@@ -216,10 +218,12 @@ export class LiveConsoleIngressController {
 				},
 				createInitialState: (principal) => ({
 					bakeSom: false,
+					closed: false,
 					fps: 2,
 					inFlightPush: false,
 					lastSentSeq: 0,
 					maxWidth: 1_280,
+					messageQueue: Promise.resolve(),
 					principal,
 					som: false,
 					takeoverActive: false,
@@ -227,8 +231,14 @@ export class LiveConsoleIngressController {
 				}),
 				maxPayloadBytes: MAX_CONSOLE_WS_PAYLOAD_BYTES,
 				message: (socket, raw) => {
+					if (socket.state.closed) return;
 					const text = typeof raw === "string" ? raw : new TextDecoder().decode(raw);
-					void this.handleWsMessage(socket, text);
+					socket.state.messageQueue = socket.state.messageQueue
+						.then(async () => {
+							if (socket.state.closed) return;
+							await this.handleWsMessage(socket, text);
+						})
+						.catch(() => undefined);
 				},
 				open: (socket) => {
 					this.sockets.add(socket);
@@ -252,6 +262,7 @@ export class LiveConsoleIngressController {
 	}
 
 	private teardownSocket(socket: ConsoleIngressSocket): void {
+		socket.state.closed = true;
 		this.sockets.delete(socket);
 		if (socket.state.timer !== undefined) {
 			clearInterval(socket.state.timer);
@@ -259,10 +270,15 @@ export class LiveConsoleIngressController {
 		}
 		socket.state.disposeHubListener?.();
 		socket.state.disposeHubListener = undefined;
-		if (socket.state.takeoverActive && socket.state.targetId !== undefined) {
-			const tid = socket.state.targetId;
-			socket.state.takeoverActive = false;
-			void this.frameHub.setTakeoverLease({ active: false, targetId: tid }).catch(() => undefined);
+		const previousTargetId = socket.state.targetId;
+		const wasTakeoverActive = socket.state.takeoverActive;
+		socket.state.targetId = undefined;
+		socket.state.takeoverActive = false;
+		socket.state.inFlightPush = false;
+		if (wasTakeoverActive && previousTargetId !== undefined) {
+			void this.frameHub
+				.setTakeoverLease({ active: false, targetId: previousTargetId })
+				.catch(() => undefined);
 		}
 	}
 
@@ -359,16 +375,9 @@ export class LiveConsoleIngressController {
 		forceFreshTree = false,
 	): Promise<void> {
 		const targetId = socket.state.targetId;
-		if (targetId === undefined || socket.state.inFlightPush) return;
+		if (socket.state.closed || targetId === undefined || socket.state.inFlightPush) return;
 		socket.state.inFlightPush = true;
 		try {
-			if (socket.state.takeoverActive) {
-				await this.frameHub.setTakeoverLease({
-					active: true,
-					leaseMs: socket.state.takeoverLeaseMs,
-					targetId,
-				});
-			}
 			const intervalMs = Math.round(1_000 / Math.max(0.25, socket.state.fps));
 			const captured = await this.frameHub.acquireFrame({
 				bakeSom: socket.state.bakeSom,
@@ -381,8 +390,10 @@ export class LiveConsoleIngressController {
 				targetId,
 				...(forceFreshTree ? { uiTreeMaxAgeMs: 0 } : {}),
 			});
+			if (socket.state.closed || socket.state.targetId !== targetId) return;
 			this.sendWsFrame(socket, captured.meta, captured.bytes);
 		} catch (error) {
+			if (socket.state.closed) return;
 			this.sendWsJson(socket, {
 				code: "capture_failed",
 				message: error instanceof Error ? error.message : String(error),
@@ -491,6 +502,7 @@ export class LiveConsoleIngressController {
 					});
 					return;
 				}
+				const activeChanged = socket.state.takeoverActive !== msg.active;
 				socket.state.takeoverActive = msg.active;
 				socket.state.takeoverLeaseMs = msg.leaseMs;
 				const lease = await this.frameHub.setTakeoverLease({
@@ -506,7 +518,9 @@ export class LiveConsoleIngressController {
 					ok: lease.ok,
 					type: "console.ack",
 				});
-				await this.pushFrameToSocket(socket, false);
+				if (activeChanged) {
+					await this.pushFrameToSocket(socket, false);
+				}
 				break;
 			}
 			case "console.act": {

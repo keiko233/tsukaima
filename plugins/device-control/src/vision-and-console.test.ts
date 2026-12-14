@@ -19,8 +19,10 @@ import {
 	decodePngToRgba,
 	DEVICE_ACT_TOOL,
 	DEVICE_OBSERVE_TOOL,
+	DeviceGatewayService,
 	deviceControlManifest,
 	deviceControlPlugin,
+	parseDeviceControlConfig,
 	encodeRgbaToPng,
 	renderSomAndScaleFrame,
 } from "./index.ts";
@@ -54,6 +56,7 @@ interface ConsoleTestHarness {
 	readonly mediaRecords: PluginMediaRecord[];
 	readonly nodeEndpoint: string;
 	readonly rpc: LocalRpcBridge;
+	readonly statusEmissions: readonly unknown[];
 }
 
 async function createConsoleHarness(): Promise<ConsoleTestHarness> {
@@ -61,6 +64,7 @@ async function createConsoleHarness(): Promise<ConsoleTestHarness> {
 	const rpc = new LocalRpcBridge();
 	const audits: AuditEntry[] = [];
 	const mediaRecords: PluginMediaRecord[] = [];
+	const statusEmissions: unknown[] = [];
 	let baseUrl = "http://127.0.0.1:0";
 
 	const ingress = new LocalIngressBridge({
@@ -215,6 +219,9 @@ async function createConsoleHarness(): Promise<ConsoleTestHarness> {
 				return rec;
 			},
 		},
+		onStatus: (status) => {
+			statusEmissions.push(status);
+		},
 		pluginId,
 		rpc,
 		settings: {
@@ -243,6 +250,7 @@ async function createConsoleHarness(): Promise<ConsoleTestHarness> {
 			hostServer.stop(true);
 		},
 		context,
+		statusEmissions,
 		mediaRecords,
 		nodeEndpoint: snap.listenEndpoint,
 		rpc,
@@ -488,6 +496,173 @@ describe("Set-of-Mark renderer, DeviceFrameHub single-flight cache, and live tak
 					expect.objectContaining({ completedSteps: 1, ok: true }),
 				);
 			}
+		} finally {
+			await client.close();
+			await harness.cleanup();
+		}
+	});
+
+	test("converges gateway onStateChange across lease renewals & identical local mounts, and serializes console target-switch WS commands", async () => {
+		// 1. Direct DeviceGatewayService state-change convergence
+		let stateChanges = 0;
+		const noopLogger = {
+			child() {
+				return noopLogger;
+			},
+			debug() {},
+			error() {},
+			info() {},
+			trace() {},
+			warn() {},
+		};
+		const gw = new DeviceGatewayService(noopLogger, parseDeviceControlConfig({}), undefined, () => {
+			stateChanges += 1;
+		});
+		const targetSpec = {
+			capabilities: ["frame.capture", "pointer", "system"] as const,
+			captureBackend: "wayland-spectacle",
+			inputBackend: "ydotool",
+			label: "Workstation",
+			platform: "linux" as const,
+			resolution: { height: 1080, width: 1920 },
+			targetId: "linux:box-a",
+		};
+
+		gw.mountLocalNode({
+			handler: async () => ({}),
+			hostname: "box-a.example",
+			nodeId: "builtin:host-ssh:box-a",
+			nodeName: "Built-in Linux SSH (box-a)",
+			targets: [{ ...targetSpec, capabilities: [...targetSpec.capabilities] }],
+			version: "0.53.0",
+		});
+		expect(stateChanges).toBe(1);
+
+		// Re-mounting identical target descriptors must not trigger onStateChange
+		gw.mountLocalNode({
+			handler: async () => ({}),
+			hostname: "box-a.example",
+			nodeId: "builtin:host-ssh:box-a",
+			nodeName: "Built-in Linux SSH (box-a)",
+			targets: [{ ...targetSpec, capabilities: [...targetSpec.capabilities] }],
+			version: "0.53.0",
+		});
+		expect(stateChanges).toBe(1);
+
+		// Activating lease triggers 1 state change; renewing an active lease triggers 0; clearing triggers 1
+		await gw.setHumanYieldLease("linux:box-a", 15_000, "takeover");
+		expect(stateChanges).toBe(2);
+		await gw.setHumanYieldLease("linux:box-a", 15_000, "takeover");
+		await gw.setHumanYieldLease("linux:box-a", 15_000, "takeover");
+		expect(stateChanges).toBe(2);
+		await gw.setHumanYieldLease("linux:box-a", 0, "release");
+		expect(stateChanges).toBe(3);
+
+		// 2. Serialized console WS messages across target switches & zero per-frame status broadcasts
+		const harness = await createConsoleHarness();
+		const framePng = makeSolidPngBase64(160, 90, [15, 23, 42]);
+		const driver = new MockDeviceDriver([
+			{
+				frameBase64: framePng,
+				label: "Target Alpha",
+				platform: "android",
+				resolution: { height: 720, width: 1280 },
+				targetId: "android:example:alpha",
+				uiNodes: [],
+			},
+			{
+				frameBase64: framePng,
+				label: "Target Beta",
+				platform: "android",
+				resolution: { height: 720, width: 1280 },
+				targetId: "android:example:beta",
+				uiNodes: [],
+			},
+		]);
+		const client = new DeviceNodeClient({
+			authToken: "secret-edge-token",
+			drivers: [driver],
+			gatewayUrl: harness.nodeEndpoint,
+			nodeId: "node-dual",
+		});
+		await client.connect();
+
+		try {
+			const wsUrl = `${harness.baseUrl.replace(/^http:/u, "ws:")}/ws/plugins/device-control/console?test_admin=1`;
+			const ws = new WebSocket(wsUrl);
+			ws.binaryType = "arraybuffer";
+			const messages: DeviceConsoleServerMessage[] = [];
+			const frames: ArrayBuffer[] = [];
+
+			await new Promise<void>((resolve, reject) => {
+				ws.addEventListener("open", () => resolve(), { once: true });
+				ws.addEventListener("error", () => reject(new Error("ws_open_failed")), { once: true });
+			});
+			ws.addEventListener("message", (ev) => {
+				if (typeof ev.data === "string") {
+					messages.push(JSON.parse(ev.data) as DeviceConsoleServerMessage);
+				} else if (ev.data instanceof ArrayBuffer) {
+					frames.push(ev.data);
+				}
+			});
+
+			// Send subscribe -> takeover -> switch subscribe -> takeover -> act back-to-back without awaiting
+			ws.send(
+				JSON.stringify({
+					fps: 10,
+					maxWidth: 640,
+					som: false,
+					targetId: "android:example:alpha",
+					type: "console.subscribe",
+				}),
+			);
+			ws.send(JSON.stringify({ active: true, leaseMs: 15_000, type: "console.takeover" }));
+			ws.send(
+				JSON.stringify({
+					fps: 10,
+					maxWidth: 640,
+					som: false,
+					targetId: "android:example:beta",
+					type: "console.subscribe",
+				}),
+			);
+			ws.send(JSON.stringify({ active: true, leaseMs: 15_000, type: "console.takeover" }));
+			ws.send(
+				JSON.stringify({
+					requestId: "switch-act-1",
+					settleMs: 0,
+					steps: [{ action: "tap", kind: "touch", x: 400, y: 400 }],
+					type: "console.act",
+				}),
+			);
+
+			const deadline = Date.now() + 3_000;
+			while (
+				(!messages.some((m) => m.type === "console.ack" && m.requestId === "switch-act-1") ||
+					frames.length < 3) &&
+				Date.now() < deadline
+			) {
+				await Bun.sleep(15);
+			}
+
+			expect(messages.filter((m) => m.type === "console.error")).toEqual([]);
+			const actAck = messages.find(
+				(m): m is Extract<DeviceConsoleServerMessage, { type: "console.ack" }> =>
+					m.type === "console.ack" && m.requestId === "switch-act-1",
+			);
+			expect(actAck?.ok).toBe(true);
+			expect(driver.executedSteps.at(-1)?.targetId).toBe("android:example:beta");
+
+			// Streaming additional frames under active takeover must not emit new plugin.status snapshots
+			const emissionsBeforeFrames = harness.statusEmissions.length;
+			const targetFrameCount = frames.length + 3;
+			while (frames.length < targetFrameCount && Date.now() < deadline) {
+				await Bun.sleep(20);
+			}
+			expect(harness.statusEmissions.length).toBe(emissionsBeforeFrames);
+
+			ws.close();
+			await Bun.sleep(30);
 		} finally {
 			await client.close();
 			await harness.cleanup();
