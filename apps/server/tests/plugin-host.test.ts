@@ -265,6 +265,7 @@ describe("plugin host", () => {
 			expect(deviceTools).toEqual([
 				{ modelName: "device_list", name: "device-control.list", surface: "chat" },
 				{ modelName: "device_observe", name: "device-control.observe", surface: "chat" },
+				{ modelName: "device_a11y", name: "device-control.a11y", surface: "chat" },
 				{ modelName: "device_act", name: "device-control.act", surface: "chat" },
 				{ modelName: "device_watch", name: "device-control.watch", surface: "chat" },
 				{ modelName: "device_autopilot", name: "device-control.autopilot", surface: "chat" },

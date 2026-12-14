@@ -18,23 +18,41 @@ export function formatCompactUiTree(nodes: readonly DeviceUiNode[]): string {
 	if (nodes.length === 0) return "(no accessibility/UI nodes extracted)";
 	return nodes
 		.map((node) => {
+			const indent =
+				node.depth !== undefined && node.depth > 0 ? "  ".repeat(Math.min(6, node.depth)) : "";
 			const center = normalizedBoundsCenter(node.bounds);
 			const label =
 				node.label !== undefined && node.label.trim().length > 0
 					? ` "${node.label.replaceAll('"', '\\"')}"`
 					: "";
+			const desc =
+				node.contentDescription !== undefined && node.contentDescription.trim().length > 0
+					? ` desc="${node.contentDescription.replaceAll('"', '\\"')}"`
+					: "";
 			const value =
 				node.value !== undefined && node.value.trim().length > 0
-					? ` val="${node.value.replaceAll('"', '\\"')}"`
+					? ` val="${node.password === true ? "***" : node.value.replaceAll('"', '\\"')}"`
+					: "";
+			const resId =
+				node.resourceId !== undefined && node.resourceId.trim().length > 0
+					? ` id="${node.resourceId}"`
 					: "";
 			const flags = [
 				node.interactive ? "interactive" : undefined,
+				node.editable === true ? "editable" : undefined,
+				node.scrollable === true ? "scrollable" : undefined,
+				node.checked === true ? "checked" : node.checkable === true ? "unchecked" : undefined,
+				node.selected === true ? "selected" : undefined,
 				node.focused === true ? "focused" : undefined,
 				node.enabled === false ? "disabled" : undefined,
 			]
 				.filter((flag): flag is string => flag !== undefined)
 				.join(",");
-			return `[${node.ref} ${node.role}${label}${value} (${center.x},${center.y}) bounds=${node.bounds.x},${node.bounds.y},${node.bounds.width}x${node.bounds.height}${flags.length > 0 ? ` ${flags}` : ""}]`;
+			const actions =
+				node.actions !== undefined && node.actions.length > 0
+					? ` actions=${node.actions.join("|")}`
+					: "";
+			return `${indent}[${node.ref} ${node.role}${label}${desc}${value}${resId} (${center.x},${center.y}) bounds=${node.bounds.x},${node.bounds.y},${node.bounds.width}x${node.bounds.height}${flags.length > 0 ? ` ${flags}` : ""}${actions}]`;
 		})
 		.join("\n");
 }
@@ -77,6 +95,9 @@ export function resolveActionStepsWithSnapshot(
 				y: step.y ?? center.y,
 			});
 			continue;
+		}
+		if (step.kind === "a11y" && step.targetRef !== undefined && !byRef.has(step.targetRef)) {
+			return { error: `target_ref_not_found:${step.targetRef}`, steps: [] };
 		}
 		resolved.push(step);
 	}
@@ -178,7 +199,10 @@ export async function ingestObservationResult(
 		...(effectiveFrame === undefined && observation.frameUnavailableReason !== undefined
 			? [`Frame unavailable: ${observation.frameUnavailableReason}`]
 			: []),
-		"Coordinates: normalized [0, 1000] x [0, 1000] (or pass targetRef such as #1 to device_act).",
+		...(observation.uiTreeSkippedReason === undefined
+			? []
+			: [`UI tree note: ${observation.uiTreeSkippedReason}`]),
+		"Coordinates: normalized [0, 1000] x [0, 1000] (or pass targetRef / semantic a11y steps to device_act / device_a11y).",
 		...(compactTree === undefined ? [] : ["UI hierarchy:", compactTree]),
 	];
 

@@ -14,6 +14,7 @@ export const DEVICE_CONSOLE_WS_INGRESS_SUBPATH = "/console";
 
 export const DEVICE_LIST_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.list`;
 export const DEVICE_OBSERVE_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.observe`;
+export const DEVICE_A11Y_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.a11y`;
 export const DEVICE_ACT_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.act`;
 export const DEVICE_EXEC_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.exec`;
 export const DEVICE_WATCH_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.watch`;
@@ -21,6 +22,7 @@ export const DEVICE_AUTOPILOT_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.autopilot`;
 
 export const DEVICE_LIST_MODEL_NAME = "device_list";
 export const DEVICE_OBSERVE_MODEL_NAME = "device_observe";
+export const DEVICE_A11Y_MODEL_NAME = "device_a11y";
 export const DEVICE_ACT_MODEL_NAME = "device_act";
 export const DEVICE_EXEC_MODEL_NAME = "device_exec";
 export const DEVICE_WATCH_MODEL_NAME = "device_watch";

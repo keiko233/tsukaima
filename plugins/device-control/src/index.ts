@@ -8,6 +8,7 @@ import { HostSshManager, type HostSshManagerOptions } from "./host-ssh-manager.t
 import { LiveConsoleIngressController } from "./live-console-ingress.ts";
 import { deviceControlManifest } from "./manifest.ts";
 import { registerDeviceControlRpc } from "./rpc.ts";
+import { registerDeviceAccessibilityTool } from "./tools/a11y-tools.ts";
 import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-tools.ts";
 import { registerDeviceExecTool } from "./tools/exec-tools.ts";
 import { registerDeviceObserveTools } from "./tools/observe-tools.ts";
@@ -15,6 +16,8 @@ import { DeviceGatewayService } from "./ws-gateway.ts";
 
 export {
 	DEFAULT_BLOCKED_APP_PATTERNS,
+	DEVICE_A11Y_MODEL_NAME,
+	DEVICE_A11Y_TOOL,
 	DEVICE_ACT_MODEL_NAME,
 	DEVICE_ACT_TOOL,
 	DEVICE_ADB_CONNECT_RPC,
@@ -178,6 +181,7 @@ export function createDeviceControlPlugin(
 			const hostAdb = new HostAdbManager(context, gateway, config, options);
 			const hostSsh = new HostSshManager(context, gateway, config, options.ssh);
 			registerDeviceObserveTools(context, gateway);
+			registerDeviceAccessibilityTool(context, gateway);
 			registerDeviceActAndAutopilotTools(context, gateway);
 			registerDeviceExecTool(context, gateway);
 			registerDeviceControlRpc(context, gateway, hostAdb, hostSsh, frameHub);

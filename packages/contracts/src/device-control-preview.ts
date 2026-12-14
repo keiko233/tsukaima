@@ -75,7 +75,7 @@ export type DevicePreviewActRequest = z.infer<typeof devicePreviewActRequestSche
 
 export const deviceConsoleClientMessageSchema = z.discriminatedUnion("type", [
 	z.object({
-		bakeSom: z.boolean().default(false),
+		bakeSom: z.boolean().optional(),
 		fps: z.number().min(0.25).max(30).default(2),
 		maxWidth: z.number().int().min(160).max(2_560).default(1_280),
 		som: z.boolean().default(false),

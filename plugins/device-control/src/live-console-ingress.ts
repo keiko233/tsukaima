@@ -19,6 +19,7 @@ import { evaluateStepIntentFence, evaluateTargetAppFence } from "./policy-fence.
 import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 interface ConsoleSocketState {
+	bakeSom: boolean;
 	disposeHubListener?: (() => void) | undefined;
 	fps: number;
 	inFlightPush: boolean;
@@ -142,11 +143,15 @@ export async function executeAdminTakeoverAct(
 		const frame = req.refreshAfter
 			? await frameHub
 					.acquireFrame({
+						...(req.bakeSom === undefined ? {} : { bakeSom: req.bakeSom }),
+						fastCapture: true,
 						fresh: true,
 						includeUiTree: req.som,
 						maxWidth: req.maxWidth,
 						som: req.som,
 						targetId: req.targetId,
+						// Force an immediate UI tree refresh right after a user action when SoM is visible
+						uiTreeMaxAgeMs: 0,
 					})
 					.catch(() => undefined)
 			: undefined;
@@ -210,7 +215,8 @@ export class LiveConsoleIngressController {
 					this.teardownSocket(socket);
 				},
 				createInitialState: (principal) => ({
-					fps: 1,
+					bakeSom: false,
+					fps: 2,
 					inFlightPush: false,
 					lastSentSeq: 0,
 					maxWidth: 1_280,
@@ -271,10 +277,13 @@ export class LiveConsoleIngressController {
 		}
 		const maxWidth = parseMaxWidthParam(url.searchParams.get("maxWidth"), 640);
 		const som = parseBoolParam(url.searchParams.get("som"), false);
+		const bakeSom = parseBoolParam(url.searchParams.get("bakeSom"), som);
 		const fresh = parseBoolParam(url.searchParams.get("fresh"), false);
 
 		try {
 			const captured = await this.frameHub.acquireFrame({
+				bakeSom,
+				fastCapture: !bakeSom,
 				fresh,
 				includeUiTree: som,
 				maxWidth,
@@ -344,7 +353,11 @@ export class LiveConsoleIngressController {
 		} catch {}
 	}
 
-	private async pushFrameToSocket(socket: ConsoleIngressSocket, fresh: boolean): Promise<void> {
+	private async pushFrameToSocket(
+		socket: ConsoleIngressSocket,
+		fresh: boolean,
+		forceFreshTree = false,
+	): Promise<void> {
 		const targetId = socket.state.targetId;
 		if (targetId === undefined || socket.state.inFlightPush) return;
 		socket.state.inFlightPush = true;
@@ -358,12 +371,15 @@ export class LiveConsoleIngressController {
 			}
 			const intervalMs = Math.round(1_000 / Math.max(0.25, socket.state.fps));
 			const captured = await this.frameHub.acquireFrame({
+				bakeSom: socket.state.bakeSom,
+				fastCapture: socket.state.fps >= 4 || !socket.state.bakeSom,
 				fresh,
 				includeUiTree: socket.state.som,
-				maxAgeMs: Math.max(250, Math.round(intervalMs * 0.85)),
+				maxAgeMs: Math.max(50, Math.round(intervalMs * 0.85)),
 				maxWidth: socket.state.maxWidth,
 				som: socket.state.som,
 				targetId,
+				...(forceFreshTree ? { uiTreeMaxAgeMs: 0 } : {}),
 			});
 			this.sendWsFrame(socket, captured.meta, captured.bytes);
 		} catch (error) {
@@ -383,6 +399,7 @@ export class LiveConsoleIngressController {
 		fps: number,
 		maxWidth: number,
 		som: boolean,
+		bakeSom: boolean,
 	): void {
 		if (socket.state.timer !== undefined) {
 			clearInterval(socket.state.timer);
@@ -395,12 +412,13 @@ export class LiveConsoleIngressController {
 		socket.state.fps = fps;
 		socket.state.maxWidth = maxWidth;
 		socket.state.som = som;
+		socket.state.bakeSom = bakeSom;
 
 		socket.state.disposeHubListener = this.frameHub.subscribeTarget(targetId, () => {
 			void this.pushFrameToSocket(socket, false);
 		});
 
-		const intervalMs = Math.max(125, Math.round(1_000 / fps));
+		const intervalMs = Math.max(66, Math.round(1_000 / fps));
 		socket.state.timer = setInterval(() => {
 			void this.pushFrameToSocket(socket, true);
 		}, intervalMs);
@@ -443,14 +461,24 @@ export class LiveConsoleIngressController {
 						targetId: socket.state.targetId,
 					});
 				}
-				this.attachSubscription(socket, msg.targetId, msg.fps, msg.maxWidth, msg.som);
+				this.attachSubscription(
+					socket,
+					msg.targetId,
+					msg.fps,
+					msg.maxWidth,
+					msg.som,
+					msg.bakeSom ?? msg.som,
+				);
 				break;
 			}
 			case "console.refresh": {
 				if (msg.som !== undefined) {
 					socket.state.som = msg.som;
 				}
-				await this.pushFrameToSocket(socket, msg.fresh);
+				if (msg.bakeSom !== undefined) {
+					socket.state.bakeSom = msg.bakeSom;
+				}
+				await this.pushFrameToSocket(socket, msg.fresh, msg.includeUiTree === true);
 				break;
 			}
 			case "console.takeover": {
@@ -498,6 +526,7 @@ export class LiveConsoleIngressController {
 					this.gateway,
 					this.frameHub,
 					{
+						bakeSom: socket.state.bakeSom,
 						maxWidth: socket.state.maxWidth,
 						refreshAfter: true,
 						settleMs: msg.settleMs,
