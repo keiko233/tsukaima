@@ -350,11 +350,4 @@ export {
 	type ChatCompactionSummarizerOptions,
 	type CreateChatCompactionMiddlewareOptions,
 } from "./compaction/index.ts";
-export {
-	composeProgressPrompt,
-	pickFallbackProgressText,
-	sanitizeProgressDraft,
-	type ComposedProgressPrompt,
-	type ProgressPromptInput,
-} from "./progress-prompt.ts";
 export { RunWatchdog, spawnedWorkspaceId, type RunProgress } from "./run-watchdog.ts";

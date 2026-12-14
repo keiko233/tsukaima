@@ -1,11 +1,9 @@
 import type { ChatRunKind } from "../run-hooks.ts";
-import { extractLurkMarker } from "../trigger.ts";
 import { sanitizeOutboundMetaLeaks } from "../humanize.ts";
 import { delegatedWorkspaceId, RunWatchdog, spawnedWorkspaceId } from "../run-watchdog.ts";
+import { extractLurkMarker } from "../trigger.ts";
 import type { DurableConversationHostOptions, LiveRunSnapshot } from "./chat-host-types.ts";
 
-const DEFAULT_WORKING_PROGRESS_MS = 45_000;
-const DEFAULT_THINKING_PROGRESS_MS = 75_000;
 const DEFAULT_TYPING_PROGRESS_MS = 6_000;
 
 interface ProgressRun {
@@ -20,13 +18,7 @@ export function createRunProgressObserver(input: {
 	readonly options: DurableConversationHostOptions;
 }) {
 	const delegations = new Map<string, string>();
-	const explicitDelayMs = input.options.progressNoticeMs;
-	const delayMs = explicitDelayMs ?? DEFAULT_WORKING_PROGRESS_MS;
-	const thinkingDelayMs = explicitDelayMs ?? DEFAULT_THINKING_PROGRESS_MS;
-	const typingDelayMs =
-		explicitDelayMs === undefined
-			? DEFAULT_TYPING_PROGRESS_MS
-			: Math.max(1, Math.floor(explicitDelayMs / 2));
+	const typingDelayMs = input.options.progressNoticeMs ?? DEFAULT_TYPING_PROGRESS_MS;
 
 	const isStillPending = (conversationId: string): boolean => {
 		const run = input.activeRun(conversationId);
@@ -39,18 +31,13 @@ export function createRunProgressObserver(input: {
 	};
 
 	const watchdog = new RunWatchdog({
-		delayMs,
-		thinkingDelayMs,
 		typingDelayMs,
 		notify: async (conversationId, requestId, toolNames, progress) => {
 			if (input.options.onProgress === undefined) return false;
 			const run = input.activeRun(conversationId);
 			if (run?.kind !== "chat") return false;
 			if (extractLurkMarker(sanitizeOutboundMetaLeaks(run.currentCallText).text).lurk) return false;
-			if (
-				(progress.kind === "working" || progress.kind === "typing") &&
-				input.options.hasDirectSend?.(conversationId) === true
-			) {
+			if (input.options.hasDirectSend?.(conversationId) === true) {
 				watchdog.visible(conversationId);
 				return false;
 			}
@@ -73,14 +60,14 @@ export function createRunProgressObserver(input: {
 		): Promise<boolean> {
 			if (kind !== "chat") return false;
 			if (run === undefined) {
-				return (await watchdog.flush(conversationId)) || delegations.has(conversationId);
+				return watchdog.isDelegated(conversationId) || delegations.has(conversationId);
 			}
 			const delegated = delegatedWorkspaceId([...run.tools.values()]);
 			if (delegated !== undefined) {
 				delegations.set(conversationId, delegated.sessionId);
-				await watchdog.delegate(conversationId, delegated.toolName, delegated.sessionId);
+				watchdog.delegate(conversationId);
 			}
-			return (await watchdog.flush(conversationId)) || delegations.has(conversationId);
+			return watchdog.isDelegated(conversationId) || delegations.has(conversationId);
 		},
 		async failure(
 			conversationId: string,
@@ -116,7 +103,7 @@ export function createRunProgressObserver(input: {
 			});
 			if (sessionId === undefined) return false;
 			delegations.set(conversationId, sessionId);
-			await watchdog.delegate(conversationId, toolName, sessionId);
+			watchdog.delegate(conversationId);
 			return true;
 		},
 		start(conversationId: string, requestId: string, join: boolean): void {
@@ -152,7 +139,9 @@ export function createRunProgressObserver(input: {
 			) {
 				return;
 			}
-			if (await watchdog.flush(event.conversationId)) return;
+			if (watchdog.isDelegated(event.conversationId) || delegations.has(event.conversationId)) {
+				return;
+			}
 			await input.options.onTurnUnanswered?.({ cancelled: false, ...event });
 		},
 	};
