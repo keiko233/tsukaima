@@ -92,8 +92,7 @@ export function resolvePluginUi(
 	definition: PluginUiModuleDefinition,
 ): ResolvedPluginUi {
 	const surface: PluginUiSurface = definition.surface ?? "extension";
-	const layout: PluginUiLayout =
-		definition.layout ?? (surface === "workbench" ? "wide" : "narrow");
+	const layout: PluginUiLayout = definition.layout ?? (surface === "workbench" ? "wide" : "narrow");
 	const sidebar: PluginSidebarDefinition = definition.sidebar ?? { mode: "none" };
 	return {
 		description: definition.description ?? (() => ""),
