@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import { PluginPanelProvider, type PluginSummary } from "@tsukaima/sdk/ui";
 import mcpUi from "../../../../plugins/mcp/src/ui.tsx";
@@ -12,6 +13,11 @@ import skillsUi from "../../../../plugins/skills/src/ui.tsx";
 import stickerUi from "../../../../plugins/sticker-meme/src/ui.tsx";
 import videoGenerationUi from "../../../../plugins/video-generation/src/ui.tsx";
 import deviceControlUi from "../../../../plugins/device-control/src/ui.tsx";
+import { DeviceTakeoverModal } from "../../../../plugins/device-control/src/ui-takeover-modal.tsx";
+import {
+	buildDeviceFrameHttpUrl,
+	DeviceTargetCard,
+} from "../../../../plugins/device-control/src/ui-target-card.tsx";
 import { deviceControlManifest } from "../../../../plugins/device-control/src/manifest.ts";
 import speechGenerationUi from "../../../../plugins/speech-generation/src/ui.tsx";
 import { speechGenerationManifest } from "../../../../plugins/speech-generation/src/manifest.ts";
@@ -385,6 +391,84 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("Better Auth 边缘节点令牌");
 		expect(zhSettings).toContain("群聊操控与自动驾驶仅限管理员");
 		expect(zhSettings).toContain("敏感应用拦截黑名单");
+	});
+
+	test("renders device-control live screen thumbnail cards and interactive takeover console in en and zh-cn", () => {
+		const devicePlugin: PluginSummary = {
+			...plugin,
+			config: { enabled: true },
+			configSchema: deviceControlManifest.configSchema,
+			id: "device-control",
+			name: "device-control",
+			permissions: deviceControlManifest.permissions,
+			secretKeys: deviceControlManifest.secretKeys,
+		};
+		const waydroidTarget: DeviceTargetDescriptor = {
+			activeApp: { packageName: "com.hypergryph.arknights", title: "Waydroid - Arknights" },
+			capabilities: ["frame.capture", "ui.tree", "touch", "keyboard", "system"],
+			humanYieldUntilMs: Date.now() + 15_000,
+			label: "Waydroid @ Homelab",
+			platform: "android",
+			resolution: { height: 720, width: 1280 },
+			targetId: "android:homelab:192.168.240.112:5555",
+		};
+		const headlessLinuxTarget: DeviceTargetDescriptor = {
+			capabilities: ["shell", "system"],
+			label: "Linux SSH @ Homelab",
+			platform: "linux",
+			resolution: { height: 1080, width: 1920 },
+			targetId: "linux:homelab",
+		};
+
+		expect(
+			buildDeviceFrameHttpUrl({
+				maxWidth: 640,
+				som: false,
+				targetId: waydroidTarget.targetId,
+				tick: 3,
+			}),
+		).toContain("/api/plugins/device-control/frame?");
+
+		const renderWithProvider = (locale: "en" | "zh-cn") =>
+			renderToStaticMarkup(
+				<PluginPanelProvider
+					value={{
+						config: {
+							save: async () => {},
+							saving: false,
+							secretsSet: [],
+							value: { enabled: true },
+						},
+						i18n: deviceControlI18n.bind(locale),
+						notify: { error: () => {}, info: () => {}, success: () => {} },
+						plugin: devicePlugin,
+						refresh: async () => {},
+						rpc: { call: async <T,>() => ({ ok: true }) as T },
+						status: plugin.status,
+					}}
+				>
+					<div>
+						<DeviceTargetCard target={waydroidTarget} onOpenConsole={() => {}} />
+						<DeviceTargetCard target={headlessLinuxTarget} onOpenConsole={() => {}} />
+						<DeviceTakeoverModal target={waydroidTarget} onClose={() => {}} />
+					</div>
+				</PluginPanelProvider>,
+			);
+
+		const enHtml = renderWithProvider("en");
+		expect(enHtml).toContain("/api/plugins/device-control/frame?");
+		expect(enHtml).toContain("Live Takeover");
+		expect(enHtml).toContain("Human takeover active");
+		expect(enHtml).toContain("Headless shell session");
+		expect(enHtml).toContain("Interactive Takeover (pause AI)");
+		expect(enHtml).toContain("SoM [0..1000] #ref overlay");
+
+		const zhHtml = renderWithProvider("zh-cn");
+		expect(zhHtml).toContain("实时接管");
+		expect(zhHtml).toContain("人类接管中");
+		expect(zhHtml).toContain("当前为无头 Shell 会话");
+		expect(zhHtml).toContain("交互接管（暂停 AI 操控）");
+		expect(zhHtml).toContain("SoM [0..1000] #ref 视觉标尺");
 	});
 
 	test("renders the speech-generation overview and settings panels in en and zh-cn", () => {

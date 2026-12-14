@@ -1,5 +1,6 @@
 "use client";
 
+import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
 import {
 	Alert,
 	Button,
@@ -26,6 +27,8 @@ import {
 } from "./manifest.ts";
 import { DeviceHostAdbSection } from "./ui-adb-section.tsx";
 import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
+import { DeviceTakeoverModal } from "./ui-takeover-modal.tsx";
+import { DeviceTargetCard } from "./ui-target-card.tsx";
 import { DeviceTokensSection } from "./ui-tokens-section.tsx";
 
 function errorMessage(error: unknown): string {
@@ -38,6 +41,9 @@ function DeviceOverviewPanel() {
 	const toast = usePluginToast();
 	const [snapshot, setSnapshot] = useState<DeviceControlSnapshot | null>(null);
 	const [stopping, setStopping] = useState(false);
+	const [activeConsoleTarget, setActiveConsoleTarget] = useState<DeviceTargetDescriptor | null>(
+		null,
+	);
 
 	const loadSnapshot = useCallback(async () => {
 		try {
@@ -138,7 +144,7 @@ function DeviceOverviewPanel() {
 				) : (
 					<div className="space-y-3">
 						{nodes.map((node) => (
-							<div key={node.nodeId} className="space-y-2 rounded-lg border border-border/70 p-3">
+							<div key={node.nodeId} className="space-y-2.5 rounded-lg border border-border/70 p-3">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<div>
 										<div className="text-sm font-medium">{node.nodeName}</div>
@@ -163,34 +169,13 @@ function DeviceOverviewPanel() {
 										</Button>
 									)}
 								</div>
-								<div className="space-y-1.5">
+								<div className="space-y-2">
 									{node.targets.map((target) => (
-										<div
+										<DeviceTargetCard
 											key={target.targetId}
-											className="flex flex-wrap items-center justify-between gap-2 rounded bg-muted/40 px-2.5 py-1.5 text-xs"
-										>
-											<div>
-												<span className="font-medium">{target.label}</span>{" "}
-												<code className="font-mono text-[11px] text-muted-foreground">
-													({target.targetId} · {target.resolution.width}x{target.resolution.height})
-												</code>
-											</div>
-											<div className="flex flex-wrap gap-1">
-												{target.autopilot?.active ? (
-													<span className="rounded bg-primary/15 px-1.5 py-0.5 font-medium text-primary">
-														{t.t("autopilot_active")}
-													</span>
-												) : null}
-												{target.capabilities.map((cap) => (
-													<code
-														key={cap}
-														className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
-													>
-														{cap}
-													</code>
-												))}
-											</div>
-										</div>
+											target={target}
+											onOpenConsole={setActiveConsoleTarget}
+										/>
 									))}
 								</div>
 							</div>
@@ -218,6 +203,16 @@ function DeviceOverviewPanel() {
 					</div>
 				)}
 			</PluginSection>
+
+			{activeConsoleTarget !== null ? (
+				<DeviceTakeoverModal
+					target={activeConsoleTarget}
+					onClose={() => {
+						setActiveConsoleTarget(null);
+						void loadSnapshot();
+					}}
+				/>
+			) : null}
 		</PluginPage>
 	);
 }
