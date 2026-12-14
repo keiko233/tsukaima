@@ -147,5 +147,14 @@
 	"console_quick_tab": "Tab",
 	"console_quick_super": "Super",
 	"console_quick_alttab": "Alt+Tab",
-	"console_a11y_actions_label": "a11y"
+	"console_a11y_actions_label": "a11y",
+	"panel_bridges": "Host Bridges",
+	"panel_tokens": "Edge Tokens",
+	"sidebar_workspace": "Workspace",
+	"sidebar_live_targets": "Live Targets",
+	"sidebar_all_targets": "All devices",
+	"sidebar_no_targets": "No live targets",
+	"bridges_description": "Connect Android devices via built-in Host ADB and remote Linux or Waydroid hosts over multiplexed OpenSSH.",
+	"tokens_panel_description": "Manage least-privilege Better Auth machine tokens for external device-node daemons.",
+	"show_all_targets": "Show all devices"
 }

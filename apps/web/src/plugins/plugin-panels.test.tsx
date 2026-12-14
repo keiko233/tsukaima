@@ -360,8 +360,8 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("全选筛选结果");
 	});
 
-	test("renders the device-control overview and settings panels in en and zh-cn", () => {
-		const devicePlugin: PluginSummary = {
+	test("renders the device-control workbench panels in en and zh-cn", () => {
+		const dc: PluginSummary = {
 			...plugin,
 			config: { enabled: true },
 			configSchema: deviceControlManifest.configSchema,
@@ -370,32 +370,25 @@ describe("built-in plugin panels", () => {
 			permissions: deviceControlManifest.permissions,
 			secretKeys: deviceControlManifest.secretKeys,
 		};
-		const en = renderPanel(deviceControlUi, deviceControlI18n.bind("en"), devicePlugin, "overview");
-		expect(en).toContain("Devices &amp; Autopilot");
-		expect(en).toContain("Emergency stop all");
-		expect(en).toContain("Built-in Host ADB &amp; Wireless Pairing");
-		expect(en).toContain("Built-in Linux SSH &amp; Waydroid Bridge");
-		expect(en).toContain("No device nodes connected");
-		const zh = renderPanel(
-			deviceControlUi,
-			deviceControlI18n.bind("zh-cn"),
-			devicePlugin,
+		expect(deviceControlUi.sidebar?.mode).toBe("custom");
+		expect(deviceControlUi.panels.map((p) => p.id)).toEqual([
 			"overview",
-		);
-		expect(zh).toContain("设备与自动驾驶");
-		expect(zh).toContain("全局紧急急停");
-		expect(zh).toContain("后端内置 Linux SSH 与 Waydroid 直连");
-		expect(zh).toContain("暂无已连接的设备节点");
-		const zhSettings = renderPanel(
-			deviceControlUi,
-			deviceControlI18n.bind("zh-cn"),
-			devicePlugin,
+			"bridges",
+			"tokens",
 			"settings",
-		);
-		expect(zh).toContain("后端内置 Host ADB 直连与无线配对");
-		expect(zh).toContain("Better Auth 边缘节点令牌");
-		expect(zhSettings).toContain("群聊操控与自动驾驶仅限管理员");
-		expect(zhSettings).toContain("敏感应用拦截黑名单");
+		]);
+		const cases = [
+			["en", "overview", "Emergency stop all"],
+			["en", "bridges", "Built-in Host ADB"],
+			["en", "tokens", "Better Auth Edge Node Tokens"],
+			["zh-cn", "overview", "全局紧急急停"],
+			["zh-cn", "bridges", "后端内置 Linux SSH 与 Waydroid 直连"],
+			["zh-cn", "tokens", "Better Auth 边缘节点令牌"],
+			["zh-cn", "settings", "敏感应用拦截黑名单"],
+		] as const;
+		for (const [loc, id, needle] of cases) {
+			expect(renderPanel(deviceControlUi, deviceControlI18n.bind(loc), dc, id)).toContain(needle);
+		}
 	});
 
 	test("renders device-control live screen thumbnail cards and interactive takeover console in en and zh-cn", () => {
@@ -760,6 +753,8 @@ describe("built-in plugin panels", () => {
 		try {
 			const rpcCounts = new Map<string, number>();
 			const OverviewPanel = deviceControlUi.panels[0]!.component;
+			const BridgesPanel = deviceControlUi.panels[1]!.component;
+			const TokensPanel = deviceControlUi.panels[2]!.component;
 
 			const container = doc.createElement("div");
 			const root = createRoot(container as unknown as Element);
@@ -829,6 +824,8 @@ describe("built-in plugin panels", () => {
 							}}
 						>
 							<OverviewPanel />
+							<BridgesPanel />
+							<TokensPanel />
 							{withTakeover ? <TakeoverProbe targetId={targetId} /> : null}
 						</PluginPanelProvider>,
 					);
@@ -852,7 +849,7 @@ describe("built-in plugin panels", () => {
 			await renderHostTurn(5, "linux:box-1", true);
 
 			expect(FakeWebSocket.instances).toHaveLength(1);
-			expect(rpcCounts.get(DEVICE_SNAPSHOT_RPC)).toBe(1);
+			expect(rpcCounts.get(DEVICE_SNAPSHOT_RPC)).toBe(3);
 			expect(rpcCounts.get(DEVICE_SSH_STATUS_RPC)).toBe(1);
 			expect(rpcCounts.get(DEVICE_ADB_STATUS_RPC)).toBe(1);
 			expect(rpcCounts.get(DEVICE_LIST_TOKENS_RPC)).toBe(1);

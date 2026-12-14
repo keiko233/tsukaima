@@ -147,5 +147,14 @@
 	"console_quick_tab": "Tab",
 	"console_quick_super": "Super",
 	"console_quick_alttab": "Alt+Tab",
-	"console_a11y_actions_label": "无障碍动作"
+	"console_a11y_actions_label": "无障碍动作",
+	"panel_bridges": "宿主机桥接",
+	"panel_tokens": "节点令牌",
+	"sidebar_workspace": "工作区",
+	"sidebar_live_targets": "在线目标",
+	"sidebar_all_targets": "全部设备",
+	"sidebar_no_targets": "暂无在线目标",
+	"bridges_description": "通过内置宿主机 ADB 连接 Android 设备，或通过多路复用 OpenSSH 桥接远程 Linux 与 Waydroid 宿主机。",
+	"tokens_panel_description": "管理外部设备节点守护进程连接单端口入口所需的最小权限机器令牌。",
+	"show_all_targets": "查看全部设备"
 }
