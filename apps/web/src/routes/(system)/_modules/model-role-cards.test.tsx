@@ -73,6 +73,7 @@ mock.module("@/lib/api", () => {
 
 mock.module("@/lib/toast", () => ({
 	errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+	useOptionalToast: () => null,
 	useToast: () => ({
 		dismiss: () => {},
 		error: () => "",
