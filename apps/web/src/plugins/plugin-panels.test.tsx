@@ -469,8 +469,8 @@ describe("built-in plugin panels", () => {
 		expect(zhHtml).toContain("矢量 SoM 网格与无障碍 #ref 检查器");
 	});
 
-	test("renders the speech-generation overview and settings panels in en and zh-cn", () => {
-		const speechPlugin: PluginSummary = {
+	test("renders the speech-generation workbench panels in en and zh-cn", () => {
+		const sp: PluginSummary = {
 			...plugin,
 			config: { enabled: true },
 			configSchema: speechGenerationManifest.configSchema,
@@ -479,33 +479,27 @@ describe("built-in plugin panels", () => {
 			permissions: speechGenerationManifest.permissions,
 			secretKeys: speechGenerationManifest.secretKeys,
 		};
-		const en = renderPanel(
-			speechGenerationUi,
-			speechGenerationI18n.bind("en"),
-			speechPlugin,
+		expect(speechGenerationUi.sidebar?.mode).toBe("custom");
+		expect(speechGenerationUi.panels.map((p) => p.id)).toEqual([
 			"overview",
-		);
-		expect(en).toContain("Voice Profiles &amp; Preview");
-		expect(en).toContain("Persona Voice Profiles");
-		expect(en).toContain("Synthesize preview");
-		const zh = renderPanel(
-			speechGenerationUi,
-			speechGenerationI18n.bind("zh-cn"),
-			speechPlugin,
-			"overview",
-		);
-		expect(zh).toContain("音色档案与试听");
-		expect(zh).toContain("Persona 角色音色档案");
-		expect(zh).toContain("合成试听");
-		const zhSettings = renderPanel(
-			speechGenerationUi,
-			speechGenerationI18n.bind("zh-cn"),
-			speechPlugin,
+			"profiles",
+			"tokens",
 			"settings",
-		);
-		expect(zhSettings).toContain("自动语音回复模式");
-		expect(zhSettings).toContain("添加 IndexTTS-2 模板");
-		expect(zhSettings).toContain("添加 GPT-SoVITS 模板");
+		]);
+		const cases = [
+			["en", "overview", "Configured TTS Backends"],
+			["en", "profiles", "Synthesize preview"],
+			["en", "tokens", "Full-Duplex Voice Stream"],
+			["zh-cn", "overview", "已配置的 TTS 后端"],
+			["zh-cn", "profiles", "合成试听"],
+			["zh-cn", "tokens", "全双工实时语音流"],
+			["zh-cn", "settings", "自动语音回复模式"],
+		] as const;
+		for (const [loc, id, needle] of cases) {
+			expect(renderPanel(speechGenerationUi, speechGenerationI18n.bind(loc), sp, id)).toContain(
+				needle,
+			);
+		}
 	});
 
 	test("deduplicates semantically identical plugin.status rows in updatePluginRowsWithStatus and backs off thumbnail errors", () => {
