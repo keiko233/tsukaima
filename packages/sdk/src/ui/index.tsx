@@ -48,11 +48,13 @@ export {
 	usePluginConfig,
 	usePluginI18n,
 	usePluginPanel,
+	usePluginNavigation,
 	usePluginRpc,
 	usePluginToast,
 } from "./context.tsx";
 export type {
 	PluginConfigApi,
+	PluginNavigationApi,
 	PluginNotifyApi,
 	PluginPanelContextValue,
 	PluginRpcApi,
@@ -78,7 +80,10 @@ export { definePluginUi, resolvePluginUi } from "./define.ts";
 export type {
 	PluginPanelDefinition,
 	PluginPanelIcon,
+	PluginSidebarDefinition,
+	PluginUiLayout,
 	PluginUiModuleDefinition,
+	PluginUiSurface,
 	PluginUiLoader,
 	PluginUiModule,
 	ResolvedPluginUi,
