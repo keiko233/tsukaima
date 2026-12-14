@@ -190,9 +190,6 @@ mock.module("@/paraglide/messages", () => ({
 		policy_social_self_ratio_window: () => "Self-message ratio sample size",
 		policy_social_unanswered_silence_hours: () => "Unanswered silence window (hours)",
 		policy_social_unanswered_threshold: () => "Unanswered streak threshold",
-		policy_sidechat_interject_enabled: () => "Fast-lane busy interjection",
-		policy_sidechat_interject_hint: () =>
-			"Only urgent direct messages while a long turn is working.",
 		policy_section_generation: () => "Generation",
 		policy_generation_hint: () => "Sampling overrides for OpenAI-compatible requests.",
 		policy_length_truncation: () => "When the output limit is reached",
@@ -476,7 +473,6 @@ describe("SessionInspectorSidebar views", () => {
 		expect(html).toContain("Dynamic overused-phrase avoid-list");
 		expect(html).toContain("Pre-model gate");
 		expect(html).toContain("Gate burst completion (SEND/WAIT)");
-		expect(html).toContain("Fast-lane busy interjection");
 		expect(html).not.toContain("Unsaved changes");
 	});
 

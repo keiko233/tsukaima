@@ -185,9 +185,7 @@ export function PolicyWorkspaceDelegationField({ draft, onChange }: PolicyFields
 					onChange((current) => ({ ...current, workspaceDelegationEnabled: value }))
 				}
 			/>
-			<p className="text-xs text-muted-foreground">
-				{m.policy_workspace_delegation_hint()}
-			</p>
+			<p className="text-xs text-muted-foreground">{m.policy_workspace_delegation_hint()}</p>
 		</div>
 	);
 }
@@ -202,9 +200,7 @@ export function PolicySandboxWorkspaceField({ draft, onChange }: PolicyFieldsPro
 					onChange((current) => ({ ...current, sandboxWorkspaceEnabled: value }))
 				}
 			/>
-			<p className="text-xs text-muted-foreground">
-				{m.policy_sandbox_workspace_hint()}
-			</p>
+			<p className="text-xs text-muted-foreground">{m.policy_sandbox_workspace_hint()}</p>
 		</div>
 	);
 }
@@ -334,9 +330,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 					label={m.policy_direct_flush()}
 					onChange={(value) => updatePacing({ directFlushEnabled: value })}
 				/>
-				<p className="text-xs text-muted-foreground">
-					{m.policy_direct_flush_hint()}
-				</p>
+				<p className="text-xs text-muted-foreground">{m.policy_direct_flush_hint()}</p>
 				<Toggle
 					checked={draft.pacing.narrationEnabled}
 					label={m.policy_narration()}
@@ -462,14 +456,6 @@ export function PolicySidechatFields({
 				onChange={(value) => updateSidechat({ enabled: value })}
 			/>
 			<p className="text-xs text-muted-foreground">{m.policy_sidechat_hint()}</p>
-			<Toggle
-				checked={draft.sidechat.interjectEnabled}
-				label={m.policy_sidechat_interject_enabled()}
-				onChange={(value) => updateSidechat({ interjectEnabled: value })}
-			/>
-			<p className="text-xs text-muted-foreground">
-				{m.policy_sidechat_interject_hint()}
-			</p>
 			<PolicySelectField
 				label={m.policy_sidechat_model()}
 				hint={m.policy_sidechat_model_hint()}
@@ -698,9 +684,7 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 				</Field>
 			</div>
 			<div className="preference-row space-y-1.5 border-b border-border py-3 last:border-b-0">
-				<span className="text-[13px] text-ink">
-					{m.policy_compaction_preset()}
-				</span>
+				<span className="text-[13px] text-ink">{m.policy_compaction_preset()}</span>
 				<div className="flex flex-wrap gap-1.5">
 					{(Object.keys(conversationCompactionPresets) as ConversationCompactionPreset[]).map(
 						(id) => (
@@ -718,9 +702,7 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 						),
 					)}
 				</div>
-				<p className="text-xs text-muted-foreground">
-					{m.policy_compaction_preset_hint()}
-				</p>
+				<p className="text-xs text-muted-foreground">{m.policy_compaction_preset_hint()}</p>
 			</div>
 		</>
 	);
@@ -799,9 +781,7 @@ export function PolicyMemoryConsolidationFields({ draft, onChange }: PolicyField
 	};
 	return (
 		<>
-			<p className="text-xs text-muted-foreground">
-				{m.policy_memory_consolidation_hint()}
-			</p>
+			<p className="text-xs text-muted-foreground">{m.policy_memory_consolidation_hint()}</p>
 			<div className="grid grid-cols-2">
 				<Field label={m.policy_memory_consolidation_idle()}>
 					<input
