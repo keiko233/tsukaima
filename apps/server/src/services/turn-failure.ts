@@ -1,14 +1,15 @@
-import type { ConversationAnswer } from "@tsukaima/core";
 import { messages, replyDispatchIntents, type TsukaimaDatabase } from "@tsukaima/db";
 import { and, eq } from "drizzle-orm";
 import type { ReplyExpectationStore } from "./reply-expectations.ts";
-
-export const TURN_FAILURE_TEXT = "这次处理没有正常完成，你可以让我再试一次。";
 
 export function turnFailureEntryId(submissionRequestId: string): string {
 	return `failure:${submissionRequestId}`;
 }
 
+/**
+ * Reconcile any legacy `failure:<submissionRequestId>` outbound row persisted before synthetic
+ * turn-failure messages were removed so crash recovery still settles cleanly.
+ */
 export async function recoverUnansweredExpectation(input: {
 	readonly database: TsukaimaDatabase;
 	readonly expectations: ReplyExpectationStore;
@@ -38,16 +39,4 @@ export async function recoverUnansweredExpectation(input: {
 		submissionRequestId: input.submissionRequestId,
 	});
 	return "settled";
-}
-
-export function unansweredAnswer(input: {
-	readonly conversationId: string;
-	readonly submissionRequestId: string;
-}): ConversationAnswer {
-	return {
-		conversationId: input.conversationId,
-		entryId: turnFailureEntryId(input.submissionRequestId),
-		submissionRequestId: input.submissionRequestId,
-		text: TURN_FAILURE_TEXT,
-	};
 }

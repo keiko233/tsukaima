@@ -47,7 +47,7 @@ async function submit(host: TanStackConversationHost, conversationId: string, id
 }
 
 describe("long-running chat feedback", () => {
-	test("latches a real spawn result after the live run is removed", async () => {
+	test("latches a real spawn result after the live run is removed without emitting synthetic progress", async () => {
 		const progress: RunProgress[] = [];
 		const run = { currentCallText: "", kind: "chat" as const, tools: new Map() };
 		let active: typeof run | undefined = run;
@@ -70,7 +70,7 @@ describe("long-running chat feedback", () => {
 					},
 				],
 			});
-			expect(progress).toEqual([{ kind: "delegated", sessionId: "synthetic-workspace" }]);
+			expect(progress).toHaveLength(0);
 			active = undefined;
 			expect(await observer.failure("synthetic-chat", "chat", undefined)).toBe(true);
 		} finally {
@@ -78,7 +78,7 @@ describe("long-running chat feedback", () => {
 		}
 	});
 
-	test("reports a silent slow model without delaying its final answer", async () => {
+	test("emits a passive typing pulse for a silent slow model without delaying its final answer", async () => {
 		const adapter = fakeText({ model: "synthetic-slow" });
 		let release!: () => void;
 		let started!: () => void;
@@ -103,17 +103,14 @@ describe("long-running chat feedback", () => {
 				return true;
 			},
 			persistence: memoryPersistence(),
-			progressNoticeMs: 20,
+			progressNoticeMs: 15,
 		});
 		try {
 			const conversationId = await host.createConversation();
 			await submit(host, conversationId, "slow-model");
 			await running;
-			await waitFor(() => progress.find((event) => event.kind === "working"));
-			expect(progress).toEqual([
-				{ kind: "typing" },
-				{ hasNonSilentTool: false, kind: "working", milestone: expect.stringMatching(/^idle:/) },
-			]);
+			await waitFor(() => progress.find((event) => event.kind === "typing"));
+			expect(progress).toEqual([{ kind: "typing" }]);
 			release();
 			expect((await waitFor(() => answers[0])).text).toBe("synthetic slow answer");
 		} finally {
@@ -184,7 +181,7 @@ describe("long-running chat feedback", () => {
 		}
 	});
 
-	test("acknowledges only a successful delegation and does not add an empty-answer failure", async () => {
+	test("tracks a successful delegation without emitting synthetic text or empty-answer failure", async () => {
 		const spawn = toolDefinition({
 			description: "Spawn a synthetic governed workspace",
 			inputSchema: z.object({ goal: z.string() }),
@@ -220,16 +217,15 @@ describe("long-running chat feedback", () => {
 		try {
 			const conversationId = await host.createConversation();
 			await submit(host, conversationId, "delegated-model");
-			await waitFor(() => progress[0]);
-			expect(progress).toEqual([{ kind: "delegated", sessionId: "synthetic-workspace" }]);
-			await Bun.sleep(30);
+			await Bun.sleep(40);
+			expect(progress).toHaveLength(0);
 			expect(failures).toHaveLength(0);
 		} finally {
 			await host.close();
 		}
 	});
 
-	test("reports empty and failed chat answers once, without narrating tool errors as delegations", async () => {
+	test("reports empty and failed chat answers once, without treating tool errors as delegations", async () => {
 		const failures: Array<{ readonly kind: string; readonly reason: string }> = [];
 		const progress: RunProgress[] = [];
 		const empty = new TanStackConversationHost({
@@ -314,16 +310,15 @@ test("does not report a later model failure after a successful delegation", asyn
 	try {
 		const conversationId = await host.createConversation();
 		await submit(host, conversationId, "delegated-error-model");
-		await waitFor(() => progress[0]);
-		await Bun.sleep(30);
-		expect(progress).toEqual([{ kind: "delegated", sessionId: "synthetic-workspace-error" }]);
+		await Bun.sleep(40);
+		expect(progress).toHaveLength(0);
 		expect(failures).toHaveLength(0);
 	} finally {
 		await host.close();
 	}
 });
 
-test("keeps failed spawns silent and suppresses generic notices after visible output", async () => {
+test("keeps failed spawns silent and suppresses typing after visible output", async () => {
 	const failedSpawn = toolDefinition({
 		description: "Fail a synthetic workspace spawn",
 		inputSchema: z.object({ goal: z.string() }),
@@ -355,7 +350,7 @@ test("keeps failed spawns silent and suppresses generic notices after visible ou
 		const conversationId = await failed.createConversation();
 		await submit(failed, conversationId, "failed-spawn");
 		await waitFor(() => failures[0]);
-		expect(progress.some((event) => event.kind === "delegated")).toBe(false);
+		expect(failures).toHaveLength(1);
 	} finally {
 		await failed.close();
 	}
@@ -404,7 +399,7 @@ test("keeps failed spawns silent and suppresses generic notices after visible ou
 	}
 });
 
-test("suppresses working notices once text chunks start streaming", async () => {
+test("suppresses typing once text chunks start streaming", async () => {
 	const progress: RunProgress[] = [];
 	const answers: ConversationAnswer[] = [];
 	const adapter = fakeText({ model: "synthetic-stream" });

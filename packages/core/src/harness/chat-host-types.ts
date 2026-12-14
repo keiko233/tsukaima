@@ -8,7 +8,6 @@ import type { BusyArbiter } from "../busy-arbiter.ts";
 import type { ContextPromptProvider, TurnTrigger } from "../context.ts";
 import type { ConversationExecutionLock } from "../execution-lock.ts";
 import type { ConversationGatePort } from "../gate.ts";
-import type { FastLaneInterjector, FastLaneReply } from "../interject.ts";
 import type { CoreLogger } from "../logger.ts";
 import type { ModelPort } from "../model.ts";
 import type { Extension, ModelThinkingLevel } from "../model-types.ts";
@@ -114,7 +113,6 @@ export interface DurableConversationHostOptions {
 	readonly conversationGate?: ConversationGatePort;
 	readonly executionLock?: ConversationExecutionLock;
 	readonly extensions?: readonly Extension[];
-	readonly fastLaneInterjector?: FastLaneInterjector;
 	readonly hasDirectSend?: (conversationId: string) => boolean;
 	readonly isDirectSendTool?: (toolName: string) => boolean;
 	readonly logger?: CoreLogger;
@@ -122,7 +120,6 @@ export interface DurableConversationHostOptions {
 	readonly onActivityEvent?: (event: ActivityWindowEvent) => void;
 	readonly onAnswer?: (answer: ConversationAnswer) => Promise<void> | void;
 	readonly onBackgroundTurnAdmitted?: (turn: AdmittedTurn) => Promise<void> | void;
-	readonly onFastLaneReply?: (reply: FastLaneReply) => Promise<void> | void;
 	readonly onLiveRun?: (state: LiveRunSnapshot) => void;
 	readonly onNarration?: (narration: ConversationNarration) => Promise<void> | void;
 	readonly onRunInterrupted?: (input: { readonly conversationId: string }) => Promise<void> | void;

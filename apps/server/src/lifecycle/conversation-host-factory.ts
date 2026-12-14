@@ -1,11 +1,8 @@
 import {
 	ConversationExecutionLock,
 	TanStackConversationHost,
-	composeInterjectPrompt,
 	modelPortToTextAdapter,
 	type ConversationGatePort,
-	type FastLaneInterjectInput,
-	type FastLaneInterjectResult,
 	type ModelPort,
 	type TsukaimaPersistenceBundle,
 } from "@tsukaima/core";
@@ -25,7 +22,7 @@ import type { PluginHost } from "../services/plugin-host.ts";
 import type { PromptService } from "../services/prompts.ts";
 import type { ReplyDispatcher } from "../services/reply-dispatcher.ts";
 import type { ReplyExpectationStore } from "../services/reply-expectations.ts";
-import { SidechatService, resolveSidechatTarget } from "../services/sidechat.ts";
+import { SidechatService } from "../services/sidechat.ts";
 import type { SocialProfileService } from "../services/social-profile.ts";
 import type { ToolCompressionService } from "../services/tool-compression.ts";
 import { isDirectSendToolName } from "../services/tool-names.ts";
@@ -142,90 +139,6 @@ export function createSidechatAndGateServices(input: {
 	return { conversationGateService, sidechatService };
 }
 
-export async function runFastLaneInterject(
-	interjectInput: FastLaneInterjectInput,
-	deps: {
-		readonly contextProvider: DrizzleContextProvider;
-		readonly decisionModels: NativeDecisionModels;
-		readonly domainDatabase: () => TsukaimaDatabase | undefined;
-		readonly modelRuntime: LifecycleModelRuntime;
-		readonly pluginHost: PluginHost;
-		readonly runtimeLog: Logger;
-		readonly sessionIdForDurableConversation: (durableConversationId: string) => string | undefined;
-		readonly socialProfiles: SocialProfileService;
-	},
-): Promise<FastLaneInterjectResult | undefined> {
-	const active = deps.modelRuntime.activeModelTarget();
-	const eligible = (
-		await deps.pluginHost.listModels({ capability: MODEL_CAPABILITIES.sidechat }).catch(() => [])
-	).map((candidate) => ({ modelId: candidate.id, providerId: candidate.providerId }));
-	const configured =
-		interjectInput.policy.sidechat.interjectModel?.trim() ||
-		interjectInput.policy.sidechat.model?.trim();
-	const database = deps.domainDatabase();
-	const fallback =
-		configured !== undefined && configured.length > 0
-			? undefined
-			: database === undefined
-				? undefined
-				: (await readRuntimeSettings(database)).sidechatModelId;
-	const requested =
-		configured !== undefined && configured.length > 0 ? configured : fallback?.trim();
-	const target =
-		requested === undefined || requested.length === 0 || deps.decisionModels.supports(requested)
-			? (active ?? eligible[0])
-			: (resolveSidechatTarget(eligible, requested, active) ?? active);
-	if (target === undefined) return undefined;
-
-	const sessionId = deps.sessionIdForDurableConversation(interjectInput.conversationId);
-	const [personaAnchor, socialProfile] = await Promise.all([
-		deps.contextProvider.personaAnchor(interjectInput.conversationId),
-		sessionId === undefined
-			? Promise.resolve(undefined)
-			: deps.socialProfiles.getProfile(sessionId).catch(() => undefined),
-	]);
-	const prompt = composeInterjectPrompt({
-		messageText: interjectInput.messageText,
-		personaAnchor,
-		recentLines: interjectInput.recentLines,
-		...(socialProfile === undefined ? {} : { relationLevel: socialProfile.level }),
-		runningTaskSummary: interjectInput.runningRequest,
-		...(interjectInput.senderName === undefined ? {} : { senderName: interjectInput.senderName }),
-	});
-	const controller = new AbortController();
-	const timer = setTimeout(
-		() => controller.abort(),
-		Math.max(100, interjectInput.policy.sidechat.interjectTimeoutMs),
-	);
-	timer.unref?.();
-	try {
-		const result = await deps.pluginHost.completeModel(
-			{
-				maxTokens: interjectInput.policy.sidechat.interjectMaxTokens,
-				messages: [
-					{ content: prompt.system, role: "system" },
-					{ content: prompt.user, role: "user" },
-				],
-				modelId: target.modelId,
-				providerId: target.providerId,
-				reasoning: "minimal",
-				signal: controller.signal,
-			},
-			MODEL_CAPABILITIES.sidechat,
-		);
-		const text = result.text.trim();
-		return text.length === 0 ? { handled: false, reason: "empty" } : { handled: true, text };
-	} catch (error) {
-		deps.runtimeLog.debug("fast-lane interjection failed; falling back to busy handling", {
-			conversationId: interjectInput.conversationId,
-			error: error instanceof Error ? error.message : String(error),
-		});
-		return undefined;
-	} finally {
-		clearTimeout(timer);
-	}
-}
-
 export function createLifecycleConversationHost(input: {
 	readonly aiProviders: AiProviderRegistry;
 	readonly channelIngress: LifecycleChannelIngress;
@@ -254,16 +167,8 @@ export function createLifecycleConversationHost(input: {
 	readonly turnAuth: TurnAuthTracker;
 }): TanStackConversationHost {
 	const progressCoordinator = createConversationProgressCoordinator({
-		contextProvider: input.contextProvider,
-		decisionModels: input.decisionModels,
-		domainDatabase: input.domainDatabase,
-		modelRuntime: input.modelRuntime,
-		pluginHost: input.pluginHost,
-		policy: input.conversationPolicy,
 		readConversationKind: (conversationId) => input.turnAuth.readConversationKind(conversationId),
 		replyDispatcher: input.replyDispatcher,
-		runtimeLog: input.runtimeLog,
-		socialProfiles: input.socialProfiles,
 	});
 	return new TanStackConversationHost({
 		busyArbiter: async (arbiterInput) => input.sidechatService?.decide(arbiterInput),
@@ -274,17 +179,6 @@ export function createLifecycleConversationHost(input: {
 			? {}
 			: { conversationGate: input.conversationGateService }),
 		executionLock: input.executionLock,
-		fastLaneInterjector: (interjectInput) =>
-			runFastLaneInterject(interjectInput, {
-				contextProvider: input.contextProvider,
-				decisionModels: input.decisionModels,
-				domainDatabase: input.domainDatabase,
-				modelRuntime: input.modelRuntime,
-				pluginHost: input.pluginHost,
-				runtimeLog: input.runtimeLog,
-				sessionIdForDurableConversation: input.sessionIdForDurableConversation,
-				socialProfiles: input.socialProfiles,
-			}),
 		logger: input.logger.child("tsukaima::core::host"),
 		model: input.model,
 		...(input.harnessPersistence === undefined
@@ -318,9 +212,6 @@ export function createLifecycleConversationHost(input: {
 		resolveFallbackModelRef: (ref) => input.modelRuntime.resolveSyncAcpModelRef(ref),
 		resolveToolDescription: (tool) => input.toolCompression.resolveDescription(tool),
 		onActivityEvent: (event) => input.channelIngress.forwardActivityEvent(event),
-		onFastLaneReply: async (reply) => {
-			await input.replyDispatcher.handleFastLaneReply(reply);
-		},
 		onAnswer: async (answer) => {
 			await input.replyDispatcher.handleAnswer(answer);
 		},
