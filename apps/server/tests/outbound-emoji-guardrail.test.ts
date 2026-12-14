@@ -226,21 +226,6 @@ describe("outbound Unicode emoji guardrail", () => {
 		expect(lastPrivateText()).toBe("正在处理稍等");
 	});
 
-	test("fast-lane busy interjection strips emoji", async () => {
-		const session = await createExternalPrivateSession("peer-interject");
-		await slowPacingOff(session.sessionId);
-		const dispatcher = harness.lifecycle.replyDispatcher;
-		harness.onebot.actions.splice(0);
-
-		const outcome = await dispatcher.handleFastLaneReply({
-			conversationId: session.durableConversationId,
-			interjectId: "interject-1",
-			text: "稍等😏",
-		});
-		expect(outcome).toMatchObject({ deliveryStatus: "sent", text: "稍等" });
-		expect(lastPrivateText()).toBe("稍等");
-	});
-
 	test("OutboundService strips emoji, drops emoji-only sends, and keeps stickers untouched", async () => {
 		const session = await createExternalPrivateSession("peer-outbound");
 		await slowPacingOff(session.sessionId);

@@ -12,7 +12,6 @@ import {
 	type ConversationAnswer,
 	type ConversationExecutionLock,
 	type ConversationNarration,
-	type FastLaneReply,
 	extractLurkMarker,
 	isPostSendMetaReport,
 	isPostSendMetaReportParts,
@@ -41,7 +40,7 @@ import type { FollowUpIntentStore } from "./follow-up-intents.ts";
 import type { ReplyExpectation, ReplyExpectationStore } from "./reply-expectations.ts";
 import { TurnEmissionTracker, type TurnEmissionSnapshot } from "./turn-emission.ts";
 import { resolveReplyQuoteTarget } from "./reply-quote-target.ts";
-import { recoverUnansweredExpectation, unansweredAnswer } from "./turn-failure.ts";
+import { recoverUnansweredExpectation } from "./turn-failure.ts";
 import { suppressDuplicateTextParts } from "./outbound-dedup.ts";
 export { suppressDuplicateTextParts } from "./outbound-dedup.ts";
 
@@ -477,10 +476,6 @@ export class ReplyDispatcher {
 		return this.#emissions.hasVisibleOutput(durableConversationId, excludeId);
 	}
 
-	hasWorkingProgressThisTurn(durableConversationId: string, excludeId?: string): boolean {
-		return this.#emissions.hasProgressEmitted(durableConversationId, excludeId);
-	}
-
 	sessionIdFor(durableConversationId: string): Promise<string | undefined> {
 		return this.#sessionIdFor(durableConversationId);
 	}
@@ -587,12 +582,7 @@ export class ReplyDispatcher {
 	#recordNarrationShown(narration: ConversationNarration): string | undefined {
 		const text = narration.text.trim();
 		if (text.length === 0) return undefined;
-		const kind =
-			narration.kind === "stream-line"
-				? "stream-line"
-				: narration.kind === "progress" && narration.progressKind !== "delegated"
-					? "progress"
-					: "narration";
+		const kind = narration.kind === "stream-line" ? "stream-line" : "narration";
 		this.#emissions.record(narration.conversationId, {
 			id: narration.narrationId,
 			kind,
@@ -630,25 +620,17 @@ export class ReplyDispatcher {
 		// inside the minimum interval. Dropping it loses text the reader never receives. A
 		// streamed line is the same: it is answer text, already read by the model's stream.
 		const owed = narration.kind === "length-prefix" || narration.kind === "stream-line";
-		if (!owed && narration.kind !== "progress" && this.#alreadyNarrated(narration)) {
+		if (!owed && this.#alreadyNarrated(narration)) {
 			return { deliveryStatus: "skipped", reason: "already_shown" };
 		}
 		if (!owed && this.hasDirectSendThisTurn(narration.conversationId)) {
 			return { deliveryStatus: "skipped", reason: "direct-send" };
 		}
-		if (
-			narration.kind === "progress" &&
-			(this.hasVisibleOutputThisTurn(narration.conversationId, narration.narrationId) ||
-				(narration.progressKind === "working" &&
-					this.hasWorkingProgressThisTurn(narration.conversationId, narration.narrationId)))
-		) {
-			return { deliveryStatus: "skipped", reason: "already_shown" };
-		}
 		let policy: ConversationPolicy = defaultConversationPolicy;
 		try {
 			policy = (await this.#policy?.effectivePolicy(session.sessionId)) ?? policy;
 		} catch {}
-		if (!owed && narration.kind !== "progress" && !policy.pacing.narrationEnabled) {
+		if (!owed && !policy.pacing.narrationEnabled) {
 			return { deliveryStatus: "skipped", reason: "disabled" };
 		}
 		// Preamble narration is a courtesy: when two rounds produce preambles too close together,
@@ -657,8 +639,6 @@ export class ReplyDispatcher {
 		const lastNarrationAtMs = this.#lastNarrationAtMs.get(narration.conversationId);
 		if (
 			!owed &&
-			narration.kind !== "progress" &&
-			narration.progressKind !== "delegated" &&
 			lastNarrationAtMs !== undefined &&
 			nowMs - lastNarrationAtMs < policy.pacing.narrationMinIntervalMs
 		) {
@@ -950,140 +930,6 @@ export class ReplyDispatcher {
 	}
 
 	/**
-	 * Deliver an out-of-band fast-lane busy interjection reply without touching the active main
-	 * turn's reply expectation or `#emissions` state. Deduplicated by `interjectId`.
-	 */
-	handleFastLaneReply(reply: FastLaneReply): Promise<ReplyDeliveryOutcome | undefined> {
-		return this.#runOutboundLane(
-			reply.conversationId,
-			() => this.#handleFastLaneReplyNow(reply),
-			async () => ({ deliveryStatus: "skipped", reason: "cancelled" }),
-		);
-	}
-
-	async #handleFastLaneReplyNow(reply: FastLaneReply): Promise<ReplyDeliveryOutcome | undefined> {
-		const database = this.#database();
-		if (database === undefined) return undefined;
-		const [session] = await database
-			.select({
-				chatId: chatObjects.id,
-				chatKind: chatObjects.kind,
-				channelId: chatObjects.channelId,
-				platformConversationId: chatObjects.platformConversationId,
-				sessionId: conversations.id,
-			})
-			.from(conversations)
-			.innerJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
-			.where(eq(conversations.durableConversationId, reply.conversationId))
-			.orderBy(desc(conversations.updatedAt))
-			.limit(1);
-		if (session === undefined) return { deliveryStatus: "skipped", reason: "no_domain_session" };
-		let policy: ConversationPolicy = defaultConversationPolicy;
-		try {
-			policy = (await this.#policy?.effectivePolicy(session.sessionId)) ?? policy;
-		} catch {}
-		const sanitized = this.#sanitizeOutboundText(
-			reply.text,
-			session.chatKind,
-			policy,
-			reply.conversationId,
-			reply.interjectId,
-		);
-		const prepared = prepareOutboundParts([{ text: sanitized, type: "text" }], policy.pacing);
-		if (prepared.units.length === 0) return { deliveryStatus: "skipped", reason: "empty_output" };
-		const chatKind: ChatKind = session.chatKind;
-		const external = isExternalChat(chatKind);
-		const channelKind =
-			external && session.channelId !== null
-				? this.#channels.get(session.channelId)?.kind
-				: undefined;
-		const now = new Date().toISOString();
-		const id = randomUUID();
-		const runs = this.#runs?.();
-		const anchor = await runs?.activeAnchor(session.sessionId);
-		const seq = (await runs?.allocateSeq(session.sessionId)) ?? 0;
-		const inserted = await database
-			.insert(messages)
-			.values({
-				chatObjectId: session.chatId,
-				contentText: prepared.text,
-				conversationId: session.sessionId,
-				deliveryStatus: external ? "pending" : "sent",
-				direction: "outbound",
-				durableEntryId: reply.interjectId,
-				id,
-				ingestedAt: now,
-				kind: external ? (channelKind ?? "plugin") : chatKind,
-				occurredAt: now,
-				partsJson: JSON.stringify(prepared.parts),
-				...(anchor === undefined ? {} : { runId: anchor.runId, segmentIndex: anchor.segmentIndex }),
-				seq,
-				senderDisplayName: "Tsukaima",
-				senderExternalId: "tsukaima",
-				updatedAt: now,
-			})
-			.onConflictDoNothing()
-			.returning({ id: messages.id });
-		if (inserted.length === 0) return { deliveryStatus: "skipped", reason: "duplicate" };
-		if (!external) {
-			this.#emitAfterReply({
-				channelId: null,
-				chatObjectId: session.chatId,
-				deliveryStatus: "sent",
-				entryId: reply.interjectId,
-				sessionId: session.sessionId,
-				text: prepared.text,
-			});
-			return { deliveryStatus: "sent", text: prepared.text };
-		}
-		if (session.channelId === null || session.platformConversationId === null) {
-			const deliveryStatus = await this.#fail(
-				database,
-				id,
-				session.sessionId,
-				"External chat has no destination",
-				{ channelId: session.channelId, platformConversationId: session.platformConversationId },
-			);
-			this.#emitAfterReply({
-				channelId: session.channelId,
-				chatObjectId: session.chatId,
-				deliveryStatus,
-				entryId: reply.interjectId,
-				sessionId: session.sessionId,
-				text: prepared.text,
-			});
-			return { deliveryStatus, text: prepared.text };
-		}
-		const deliveryStatus = await this.#deliverNow(
-			database,
-			{
-				channelId: session.channelId,
-				chatKind,
-				conversationId: reply.conversationId,
-				id,
-				narration: true,
-				parts: prepared.parts,
-				plan: prepared.units.map((parts) => ({ parts })),
-				platformConversationId: session.platformConversationId,
-				policy,
-				sessionId: session.sessionId,
-				units: prepared.units,
-			},
-			session.channelId,
-			session.platformConversationId,
-		);
-		this.#emitAfterReply({
-			channelId: session.channelId,
-			chatObjectId: session.chatId,
-			deliveryStatus,
-			entryId: reply.interjectId,
-			sessionId: session.sessionId,
-			text: prepared.text,
-		});
-		return { deliveryStatus, text: prepared.text };
-	}
-
-	/**
 	 * Record an outbound send delivered by a channel tool (`onebot-napcat.send`) during an active
 	 * turn so `handleAnswer` can suppress duplicate final text while preserving standalone media.
 	 */
@@ -1201,14 +1047,49 @@ export class ReplyDispatcher {
 		return this.handleAnswerOnce(answer);
 	}
 
-	/** An unexpected terminal turn still owes its initiator a concise, recoverable outcome. */
+	/**
+	 * Settle an unanswered or failed turn without forging a hardcoded assistant message.
+	 *
+	 * The harness records the failure in logs, audit, and durable reply expectations so recovery
+	 * never loops, while leaving all user-facing speech to the agent itself.
+	 */
 	async handleTurnFailure(input: {
 		readonly conversationId: string;
 		readonly reason: string;
 		readonly submissionRequestId: string;
 	}): Promise<ReplyDeliveryOutcome | undefined> {
-		if (this.hasVisibleOutputThisTurn(input.conversationId)) return undefined;
-		return this.handleAnswer(unansweredAnswer(input));
+		const hadVisible = this.hasVisibleOutputThisTurn(input.conversationId);
+		this.#endTurn(input.conversationId);
+		this.#lastNarrationAtMs.delete(input.conversationId);
+		const sessionId = await this.#sessionIdFor(input.conversationId);
+		if (sessionId !== undefined) {
+			await this.#expectations.settle({
+				conversationId: sessionId,
+				detail: hadVisible ? `visible_output:${input.reason}` : input.reason,
+				state: hadVisible ? "settled" : "abandoned",
+				submissionRequestId: input.submissionRequestId,
+			});
+			await this.#audit({
+				action: "message.turn-unanswered",
+				actorKind: "system",
+				payload: {
+					hadVisibleOutput: hadVisible,
+					reason: input.reason,
+					submissionRequestId: input.submissionRequestId,
+				},
+				result: hadVisible ? "ok" : "denied",
+				targetId: sessionId,
+				targetKind: "session",
+			});
+		}
+		if (!hadVisible) {
+			this.#logger.warn("chat turn ended without visible output; settled without synthetic reply", {
+				conversationId: input.conversationId,
+				reason: input.reason,
+				submissionRequestId: input.submissionRequestId,
+			});
+		}
+		return { deliveryStatus: "skipped", reason: hadVisible ? "already_shown" : input.reason };
 	}
 
 	/**

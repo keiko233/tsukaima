@@ -2,15 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDrizzleMetadataStore, type ConversationAnswer } from "@tsukaima/core";
+import type { ConversationAnswer } from "@tsukaima/core";
 import { and, eq } from "drizzle-orm";
-import {
-	chatObjects,
-	conversations,
-	messages,
-	replyDispatchExpectations,
-	replyDispatchIntents,
-} from "@tsukaima/db";
+import { chatObjects, conversations, messages, replyDispatchExpectations } from "@tsukaima/db";
 import { createApp } from "../src/app.ts";
 
 const directories: string[] = [];
@@ -109,10 +103,19 @@ async function outboundFor(
 }
 
 describe("reply dispatcher recovery", () => {
-	test("a terminal failure follows working notices but not substantive narration", async () => {
+	test("a terminal failure settles expectations without forging a synthetic outbound message", async () => {
 		const { database, lifecycle } = await createHarness();
 		try {
-			const firstRequest = "synthetic-visible-submission";
+			const now = Date.now();
+			const visibleReq = "synthetic-visible-submission";
+			await database.insert(replyDispatchExpectations).values({
+				conversationId: "session-1",
+				createdAtMs: now,
+				kind: "chat",
+				state: "pending",
+				submissionRequestId: visibleReq,
+				updatedAtMs: now,
+			});
 			lifecycle.replyDispatcher.beginTurn("durable-1");
 			await lifecycle.replyDispatcher.handleNarration({
 				conversationId: "durable-1",
@@ -125,109 +128,35 @@ describe("reply dispatcher recovery", () => {
 				await lifecycle.replyDispatcher.handleTurnFailure({
 					conversationId: "durable-1",
 					reason: "answer_has_no_text",
-					submissionRequestId: firstRequest,
+					submissionRequestId: visibleReq,
 				}),
-			).toBeUndefined();
-			expect(await outboundFor(database, `failure:${firstRequest}`)).toBe(0);
-
-			const secondRequest = "synthetic-working-submission";
-			lifecycle.replyDispatcher.beginTurn("durable-1");
-			await lifecycle.replyDispatcher.handleNarration({
-				conversationId: "durable-1",
-				kind: "progress",
-				narrationId: "synthetic-working-narration",
-				progressKind: "working",
-				text: "Synthetic working notice",
-				toolNames: [],
-			});
-			expect(
-				(
-					await lifecycle.replyDispatcher.handleTurnFailure({
-						conversationId: "durable-1",
-						reason: "answer_has_no_text",
-						submissionRequestId: secondRequest,
-					})
-				)?.deliveryStatus,
-			).toBe("sent");
-		} finally {
-			await lifecycle.stop();
-		}
-	});
-
-	test("a dispatched turn failure settles recovery without sending a duplicate", async () => {
-		const { database, lifecycle } = await createHarness();
-		try {
-			const submissionRequestId = "synthetic-failed-submission";
-			const now = Date.now();
-			await createDrizzleMetadataStore(database).set(
-				"tsukaima:chat:submission",
-				`durable-1\0${submissionRequestId}`,
-				{
-					activityId: "durable-1:activity",
-					kind: "chat",
-					reason: "answer_has_no_text",
-					status: "unanswered",
-				},
+			).toEqual({ deliveryStatus: "skipped", reason: "already_shown" });
+			expect((await lifecycle.replyExpectations.get("session-1", visibleReq))?.state).toBe(
+				"settled",
 			);
+			expect(await outboundFor(database, `failure:${visibleReq}`)).toBe(0);
+
+			const silentReq = "synthetic-failed-submission";
 			await database.insert(replyDispatchExpectations).values({
 				conversationId: "session-1",
 				createdAtMs: now,
 				kind: "chat",
 				state: "pending",
-				submissionRequestId,
+				submissionRequestId: silentReq,
 				updatedAtMs: now,
 			});
-			const outcome = await lifecycle.replyDispatcher.handleTurnFailure({
-				conversationId: "durable-1",
-				reason: "synthetic model failure",
-				submissionRequestId,
-			});
-			expect(outcome?.deliveryStatus).toBe("sent");
-			await database
-				.update(messages)
-				.set({ deliveryStatus: "pending" })
-				.where(eq(messages.durableEntryId, `failure:${submissionRequestId}`));
-			const [expectation] = await database
-				.select()
-				.from(replyDispatchExpectations)
-				.where(eq(replyDispatchExpectations.submissionRequestId, submissionRequestId));
-			if (expectation === undefined) throw new Error("reply expectation missing");
-			await database
-				.update(replyDispatchExpectations)
-				.set({ state: "pending" })
-				.where(eq(replyDispatchExpectations.submissionRequestId, submissionRequestId));
-			const recovered = await lifecycle.replyDispatcher.recoverUndispatchedAnswers();
-			expect(recovered).toEqual({ conversations: 1, recovered: 0, skipped: 1 });
-			expect((await lifecycle.replyExpectations.get("session-1", submissionRequestId))?.state).toBe(
-				"pending",
+			lifecycle.replyDispatcher.beginTurn("durable-1");
+			expect(
+				await lifecycle.replyDispatcher.handleTurnFailure({
+					conversationId: "durable-1",
+					reason: "synthetic model failure",
+					submissionRequestId: silentReq,
+				}),
+			).toEqual({ deliveryStatus: "skipped", reason: "synthetic model failure" });
+			expect((await lifecycle.replyExpectations.get("session-1", silentReq))?.state).toBe(
+				"abandoned",
 			);
-			await database
-				.update(messages)
-				.set({ deliveryStatus: "sent" })
-				.where(eq(messages.durableEntryId, `failure:${submissionRequestId}`));
-			expect(await lifecycle.replyDispatcher.recoverUndispatchedAnswers()).toEqual({
-				conversations: 1,
-				recovered: 0,
-				skipped: 0,
-			});
-			expect(await lifecycle.replyDispatcher.recoverUndispatchedAnswers()).toEqual({
-				conversations: 0,
-				recovered: 0,
-				skipped: 0,
-			});
-			const [after] = await database
-				.select()
-				.from(replyDispatchExpectations)
-				.where(eq(replyDispatchExpectations.submissionRequestId, submissionRequestId));
-			expect(after?.state).toBe("settled");
-			expect(after?.lastDetail).toBe("turn_failure_sent");
-			const intents = await database
-				.select()
-				.from(replyDispatchIntents)
-				.where(eq(replyDispatchIntents.conversationId, "session-1"));
-			expect(intents).toHaveLength(1);
-			expect(intents[0]?.durableEntryId).toBe(`failure:${submissionRequestId}`);
-			expect(await outboundFor(database, `failure:${submissionRequestId}`)).toBe(1);
+			expect(await outboundFor(database, `failure:${silentReq}`)).toBe(0);
 		} finally {
 			await lifecycle.stop();
 		}
