@@ -109,8 +109,11 @@ describe("long-running chat feedback", () => {
 			const conversationId = await host.createConversation();
 			await submit(host, conversationId, "slow-model");
 			await running;
-			await waitFor(() => progress[0]);
-			expect(progress).toEqual([{ kind: "working", milestone: expect.stringMatching(/^idle:/) }]);
+			await waitFor(() => progress.find((event) => event.kind === "working"));
+			expect(progress).toEqual([
+				{ kind: "typing" },
+				{ hasNonSilentTool: false, kind: "working", milestone: expect.stringMatching(/^idle:/) },
+			]);
 			release();
 			expect((await waitFor(() => answers[0])).text).toBe("synthetic slow answer");
 		} finally {

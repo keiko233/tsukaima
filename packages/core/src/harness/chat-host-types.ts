@@ -140,7 +140,9 @@ export interface DurableConversationHostOptions {
 	}) => void;
 	readonly onProgress?: (input: {
 		readonly conversationId: string;
+		readonly isStillPending?: () => boolean;
 		readonly progress: RunProgress;
+		readonly runningRequest?: string;
 		readonly submissionRequestId: string;
 		readonly toolNames: readonly string[];
 	}) => Promise<boolean>;
