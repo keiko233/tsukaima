@@ -13,6 +13,8 @@ interface WatchState {
 	settled: boolean;
 	timer: ReturnType<typeof setTimeout>;
 	visible: boolean;
+	workingAttempts: number;
+	workingDeliveredCount: number;
 	readonly requestId: string;
 }
 
@@ -47,6 +49,8 @@ export function delegatedWorkspaceId(
 export class RunWatchdog {
 	readonly #delayMs: number;
 	readonly #intervalMs: number;
+	readonly #maxWorkingAttempts: number;
+	readonly #maxWorkingNotices: number;
 	readonly #notify: (
 		conversationId: string,
 		requestId: string,
@@ -60,6 +64,8 @@ export class RunWatchdog {
 	constructor(options: {
 		readonly delayMs: number;
 		readonly intervalMs?: number;
+		readonly maxWorkingNotices?: number;
+		readonly maxWorkingRetries?: number;
 		readonly notify: (
 			conversationId: string,
 			requestId: string,
@@ -70,6 +76,8 @@ export class RunWatchdog {
 	}) {
 		this.#delayMs = Math.max(1, options.delayMs);
 		this.#intervalMs = Math.max(this.#delayMs, options.intervalMs ?? 60_000);
+		this.#maxWorkingNotices = Math.max(0, Math.floor(options.maxWorkingNotices ?? 1));
+		this.#maxWorkingAttempts = 1 + Math.max(0, Math.floor(options.maxWorkingRetries ?? 1));
 		this.#notify = options.notify;
 		this.#now = options.now ?? Date.now;
 	}
@@ -86,6 +94,8 @@ export class RunWatchdog {
 			settled: false,
 			timer: this.#schedule(conversationId, requestId, this.#delayMs),
 			visible: false,
+			workingAttempts: 0,
+			workingDeliveredCount: 0,
 			requestId,
 		});
 	}
@@ -164,12 +174,25 @@ export class RunWatchdog {
 			if (state === undefined || state.settled) return;
 			this.#enqueue(state, conversationId, requestId, async () => {
 				if (state.settled || this.#states.get(conversationId) !== state) return;
-				if (state.delegated || state.visible) return;
+				if (
+					state.delegated ||
+					state.visible ||
+					state.workingDeliveredCount >= this.#maxWorkingNotices ||
+					state.workingAttempts >= this.#maxWorkingAttempts
+				) {
+					return;
+				}
+				state.workingAttempts += 1;
 				const delivered = await this.#notify(conversationId, requestId, state.activeToolNames, {
 					kind: "working",
 					milestone: `idle:${this.#now()}`,
 				}).catch(() => false);
-				state.lastNoticeAtMs = delivered ? this.#now() : 0;
+				if (delivered) {
+					state.workingDeliveredCount += 1;
+					state.lastNoticeAtMs = this.#now();
+				} else {
+					state.lastNoticeAtMs = 0;
+				}
 			});
 		}, delayMs);
 		timer.unref?.();
@@ -181,6 +204,13 @@ export class RunWatchdog {
 		clearTimeout(state.timer);
 		if (state.delegated) {
 			state.flushed = true;
+			return;
+		}
+		if (
+			state.visible ||
+			state.workingDeliveredCount >= this.#maxWorkingNotices ||
+			state.workingAttempts >= this.#maxWorkingAttempts
+		) {
 			return;
 		}
 		const elapsed = this.#now() - state.lastNoticeAtMs;

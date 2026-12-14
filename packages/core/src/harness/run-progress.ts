@@ -22,6 +22,10 @@ export function createRunProgressObserver(input: {
 			const run = input.activeRun(conversationId);
 			if (run?.kind !== "chat") return false;
 			if (extractLurkMarker(sanitizeOutboundMetaLeaks(run.currentCallText).text).lurk) return false;
+			if (progress.kind === "working" && input.options.hasDirectSend?.(conversationId) === true) {
+				watchdog.visible(conversationId);
+				return false;
+			}
 			return input.options.onProgress({
 				conversationId,
 				progress,

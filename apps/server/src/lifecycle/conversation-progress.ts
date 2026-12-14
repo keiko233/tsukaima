@@ -13,7 +13,7 @@ export function progressNarration(input: {
 	const progressId =
 		input.progress.kind === "delegated"
 			? `delegated:${input.progress.sessionId}`
-			: `${input.submissionRequestId}:${input.progress.milestone}`;
+			: `working:${input.submissionRequestId}`;
 	return {
 		conversationId: input.conversationId,
 		kind: "progress" as const,
@@ -41,6 +41,7 @@ export async function deliverConversationProgress(input: {
 	if (kind !== "private" && kind !== "group") return false;
 	if (input.replyDispatcher.hasVisibleOutputThisTurn(input.conversationId)) return false;
 	if (input.progress.kind === "working") {
+		if (input.replyDispatcher.hasWorkingProgressThisTurn(input.conversationId)) return false;
 		const sessionId = await input.replyDispatcher.sessionIdFor(input.conversationId);
 		if (sessionId === undefined) return false;
 		const policy = await input.policy.effectivePolicy(sessionId);

@@ -100,4 +100,39 @@ describe("run watchdog", () => {
 			watchdog.stopAll();
 		}
 	});
+
+	test("delivers at most one working notice per turn and caps failed retries", async () => {
+		const delivered: RunProgress[] = [];
+		const once = new RunWatchdog({
+			delayMs: 5,
+			intervalMs: 5,
+			notify: async (_conversationId, _requestId, _toolNames, event) => {
+				delivered.push(event);
+				return true;
+			},
+		});
+		try {
+			once.start("synthetic-chat", "synthetic-request");
+			await Bun.sleep(35);
+			expect(delivered).toHaveLength(1);
+		} finally {
+			once.stopAll();
+		}
+
+		const failed: RunProgress[] = [];
+		const bounded = new RunWatchdog({
+			delayMs: 5,
+			notify: async (_conversationId, _requestId, _toolNames, event) => {
+				failed.push(event);
+				return false;
+			},
+		});
+		try {
+			bounded.start("synthetic-chat", "synthetic-request");
+			await Bun.sleep(35);
+			expect(failed).toHaveLength(2);
+		} finally {
+			bounded.stopAll();
+		}
+	});
 });
