@@ -133,6 +133,7 @@ export class SshKeyManager {
 	private readonly runner: CommandRunner;
 	public readonly sshBin: string;
 	public readonly sshKeygenBin: string;
+	private cachedSshVersion: { readonly sshVersion?: string } | undefined;
 
 	public constructor(options: SshKeyManagerOptions = {}) {
 		this.homeDir =
@@ -200,23 +201,28 @@ export class SshKeyManager {
 		readonly publicKey?: string;
 		readonly sshVersion?: string;
 	}> {
-		const res = await this.runner.run([this.sshBin, "-V"], { timeoutMs: 4_000 });
-		const versionText = `${res.stderr}\n${decodeUtf8(res.stdout)}`.trim();
-		// OpenSSH `ssh -V` exits 0 and writes its version banner to stderr.
-		if (res.exitCode !== 0 && !versionText.toLowerCase().includes("openssh")) {
-			return {
-				available: false,
-				error: summarizeSshError(res),
-				keyPersisted: this.isKeyPersisted(),
-			};
+		if (this.cachedSshVersion === undefined) {
+			const res = await this.runner.run([this.sshBin, "-V"], { timeoutMs: 4_000 });
+			const versionText = `${res.stderr}\n${decodeUtf8(res.stdout)}`.trim();
+			// OpenSSH `ssh -V` exits 0 and writes its version banner to stderr.
+			if (res.exitCode !== 0 && !versionText.toLowerCase().includes("openssh")) {
+				return {
+					available: false,
+					error: summarizeSshError(res),
+					keyPersisted: this.isKeyPersisted(),
+				};
+			}
+			const sshVersion = parseSshVersion(versionText);
+			this.cachedSshVersion = sshVersion === undefined ? {} : { sshVersion };
 		}
 		const keys = await this.ensureKeyPair();
-		const sshVersion = parseSshVersion(versionText);
 		return {
 			available: true,
 			keyPersisted: keys.keyPersisted,
 			...(keys.publicKey === undefined ? {} : { publicKey: keys.publicKey }),
-			...(sshVersion === undefined ? {} : { sshVersion }),
+			...(this.cachedSshVersion.sshVersion === undefined
+				? {}
+				: { sshVersion: this.cachedSshVersion.sshVersion }),
 		};
 	}
 }

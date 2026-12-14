@@ -28,6 +28,8 @@ import {
 import {
 	applyDeviceNodeEvent,
 	applyManualHumanYieldLease,
+	areTargetMapsSemanticallyEqual,
+	hasMountedNodeChanged,
 	buildGatewaySnapshot,
 	invokeLocalNodeHandler,
 	mergeTargetDescriptorsPreservingYield,
@@ -127,7 +129,7 @@ export class DeviceGatewayService {
 				yieldOnHumanInput: true,
 			}).catch(() => undefined);
 		}
-		this.onStateChange?.();
+		if (applied.stateChanged) this.onStateChange?.();
 		return {
 			...(applied.humanOverrideUntilMs === undefined
 				? {}
@@ -157,6 +159,13 @@ export class DeviceGatewayService {
 		const now = Date.now();
 		const existing = this.nodes.get(spec.nodeId);
 		const targets = mergeTargetDescriptorsPreservingYield(spec.targets, existing?.targets);
+		const nextMeta = {
+			...(spec.hostname === undefined ? {} : { hostname: spec.hostname }),
+			nodeName: spec.nodeName,
+			targets,
+			version: spec.version,
+		};
+		const changed = hasMountedNodeChanged(existing, nextMeta, now);
 		this.nodes.set(spec.nodeId, {
 			authActorId: "host",
 			authKind: "builtin-host",
@@ -175,7 +184,7 @@ export class DeviceGatewayService {
 				void spec.handler({ command: "watch.upsert", watcher }).catch(() => undefined);
 			}
 		}
-		this.onStateChange?.();
+		if (changed) this.onStateChange?.();
 	}
 
 	public unmountLocalNode(nodeId: string): boolean {
@@ -624,14 +633,18 @@ export class DeviceGatewayService {
 			case "node.heartbeat": {
 				const session = this.nodes.get(envelope.nodeId);
 				if (session === undefined || session.socket !== socket) return;
-				session.lastHeartbeatMs = Date.now();
+				const now = Date.now();
+				session.lastHeartbeatMs = now;
+				let targetsChanged = false;
 				if (envelope.targets !== undefined) {
-					session.targets = mergeTargetDescriptorsPreservingYield(
+					const nextTargets = mergeTargetDescriptorsPreservingYield(
 						envelope.targets,
 						session.targets,
 					);
+					targetsChanged = !areTargetMapsSemanticallyEqual(session.targets, nextTargets, now);
+					session.targets = nextTargets;
 				}
-				this.onStateChange?.();
+				if (targetsChanged) this.onStateChange?.();
 				break;
 			}
 			case "node.result": {

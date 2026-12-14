@@ -326,6 +326,8 @@ export class HostSshManager {
 	}
 
 	private async reconcileRuntime(rt: ManagedSshHostRuntime): Promise<boolean> {
+		const wasConnected = rt.connected;
+		const prevError = rt.host.lastError;
 		const conn = await rt.sshRunner.probeConnection();
 		if (!conn.connected) {
 			rt.connected = false;
@@ -334,7 +336,7 @@ export class HostSshManager {
 				...rt.host,
 				...(conn.error === undefined ? {} : { lastError: conn.error }),
 			};
-			if (rt.saved) {
+			if (rt.saved && prevError !== rt.host.lastError) {
 				this.savedHosts.set(rt.host.hostId, rt.host);
 				await this.persistSavedHosts();
 			}
@@ -372,14 +374,18 @@ export class HostSshManager {
 		rt.linuxTargetId = linuxTargets[0]?.targetId;
 		rt.androidTargets = androidTargets.map((t) => t.targetId);
 		rt.waydroid = waydroidStatus;
-		const { lastError: _cleared, ...cleanHost } = rt.host;
-		rt.host = {
-			...cleanHost,
-			lastConnectedAtMs: now,
-		};
-		if (rt.saved) {
-			this.savedHosts.set(rt.host.hostId, rt.host);
-			await this.persistSavedHosts();
+		const shouldPersistConnected =
+			!wasConnected || rt.host.lastConnectedAtMs === undefined || prevError !== undefined;
+		if (shouldPersistConnected) {
+			const { lastError: _cleared, ...cleanHost } = rt.host;
+			rt.host = {
+				...cleanHost,
+				lastConnectedAtMs: now,
+			};
+			if (rt.saved) {
+				this.savedHosts.set(rt.host.hostId, rt.host);
+				await this.persistSavedHosts();
+			}
 		}
 
 		const title = rt.host.label ?? rt.host.hostId;

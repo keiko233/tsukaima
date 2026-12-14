@@ -75,6 +75,108 @@ export function mergeTargetDescriptorsPreservingYield(
 	);
 }
 
+function isSameActiveApp(
+	left: DeviceTargetDescriptor["activeApp"],
+	right: DeviceTargetDescriptor["activeApp"],
+): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined) return false;
+	return (
+		left.appId === right.appId &&
+		left.packageName === right.packageName &&
+		left.pid === right.pid &&
+		left.title === right.title &&
+		left.windowId === right.windowId
+	);
+}
+
+function isSameAutopilotState(
+	left: DeviceTargetDescriptor["autopilot"],
+	right: DeviceTargetDescriptor["autopilot"],
+): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined) return false;
+	return (
+		left.active === right.active &&
+		left.backendUrl === right.backendUrl &&
+		left.fps === right.fps &&
+		left.framesProcessed === right.framesProcessed &&
+		left.goal === right.goal &&
+		left.lastActionSummary === right.lastActionSummary &&
+		left.model === right.model &&
+		left.startedAtMs === right.startedAtMs
+	);
+}
+
+function isSameTargetDescriptorSemantic(
+	left: DeviceTargetDescriptor,
+	right: DeviceTargetDescriptor,
+	nowMs: number,
+): boolean {
+	if (
+		left.targetId !== right.targetId ||
+		left.label !== right.label ||
+		left.platform !== right.platform ||
+		left.nodeId !== right.nodeId ||
+		left.captureBackend !== right.captureBackend ||
+		left.inputBackend !== right.inputBackend ||
+		left.resolution.width !== right.resolution.width ||
+		left.resolution.height !== right.resolution.height ||
+		left.capabilities.length !== right.capabilities.length
+	) {
+		return false;
+	}
+	for (let i = 0; i < left.capabilities.length; i += 1) {
+		if (left.capabilities[i] !== right.capabilities[i]) return false;
+	}
+	const leftYieldActive = left.humanYieldUntilMs !== undefined && left.humanYieldUntilMs > nowMs;
+	const rightYieldActive = right.humanYieldUntilMs !== undefined && right.humanYieldUntilMs > nowMs;
+	if (leftYieldActive !== rightYieldActive) return false;
+	return (
+		isSameActiveApp(left.activeApp, right.activeApp) &&
+		isSameAutopilotState(left.autopilot, right.autopilot)
+	);
+}
+
+export function areTargetMapsSemanticallyEqual(
+	left: ReadonlyMap<string, DeviceTargetDescriptor>,
+	right: ReadonlyMap<string, DeviceTargetDescriptor>,
+	nowMs = Date.now(),
+): boolean {
+	if (left.size !== right.size) return false;
+	for (const [targetId, leftTarget] of left) {
+		const rightTarget = right.get(targetId);
+		if (
+			rightTarget === undefined ||
+			!isSameTargetDescriptorSemantic(leftTarget, rightTarget, nowMs)
+		) {
+			return false;
+		}
+	}
+	return true;
+}
+
+export function hasMountedNodeChanged(
+	existing: ConnectedNodeSession | undefined,
+	next: {
+		readonly hostname?: string;
+		readonly nodeName: string;
+		readonly targets: ReadonlyMap<string, DeviceTargetDescriptor>;
+		readonly version: string;
+	},
+	nowMs = Date.now(),
+): boolean {
+	if (existing === undefined) return true;
+	if (
+		existing.hostname !== next.hostname ||
+		existing.nodeName !== next.nodeName ||
+		existing.version !== next.version
+	) {
+		return true;
+	}
+	return !areTargetMapsSemanticallyEqual(existing.targets, next.targets, nowMs);
+}
+
 export function buildGatewaySnapshot(input: {
 	readonly config: DeviceControlConfig;
 	readonly events: readonly DeviceEventRecord[];
@@ -157,16 +259,23 @@ export function applyManualHumanYieldLease(input: {
 	readonly reason?: string;
 	readonly recordEvent: boolean;
 	readonly targetId: string;
-}): { readonly humanOverrideUntilMs?: number; readonly pausedAutopilot: boolean } | null {
+}): {
+	readonly humanOverrideUntilMs?: number;
+	readonly pausedAutopilot: boolean;
+	readonly stateChanged: boolean;
+} | null {
 	for (const session of input.nodes.values()) {
 		const target = session.targets.get(input.targetId);
 		if (target === undefined) continue;
 		const now = Date.now();
+		const hadActiveLease = target.humanYieldUntilMs !== undefined && target.humanYieldUntilMs > now;
 		if (input.leaseMs <= 0) {
-			const cleared: DeviceTargetDescriptor = { ...target };
-			delete (cleared as { humanYieldUntilMs?: number }).humanYieldUntilMs;
-			session.targets.set(input.targetId, cleared);
-			return { pausedAutopilot: false };
+			if (target.humanYieldUntilMs !== undefined) {
+				const cleared: DeviceTargetDescriptor = { ...target };
+				delete (cleared as { humanYieldUntilMs?: number }).humanYieldUntilMs;
+				session.targets.set(input.targetId, cleared);
+			}
+			return { pausedAutopilot: false, stateChanged: hadActiveLease };
 		}
 		const untilMs = now + input.leaseMs;
 		const pausedAutopilot = target.autopilot?.active === true;
@@ -187,7 +296,8 @@ export function applyManualHumanYieldLease(input: {
 				targetId: input.targetId,
 			});
 		}
-		return { humanOverrideUntilMs: untilMs, pausedAutopilot };
+		const stateChanged = !hadActiveLease || pausedAutopilot || input.recordEvent;
+		return { humanOverrideUntilMs: untilMs, pausedAutopilot, stateChanged };
 	}
 	return null;
 }
