@@ -134,7 +134,7 @@ export function ProviderModelList({
 		return <p className="text-xs text-muted-foreground">{m.settings_ai_providers_models_empty()}</p>;
 	}
 	return (
-		<div className="space-y-3">
+		<div className="flex flex-col gap-3">
 			<ModelListToolbar
 				activeFilter={listState.filterId}
 				allExpanded={listState.allExpanded}
@@ -162,7 +162,7 @@ export function ProviderModelList({
 			{filteredSummaries.length === 0 ? (
 				<p className="text-xs text-muted-foreground">{m.settings_ai_providers_no_matches()}</p>
 			) : (
-				<div className="space-y-3">
+				<div className="flex flex-col gap-3">
 					{groups.map((group) => (
 						<ModelGroupSection
 							key={group.key}
@@ -199,7 +199,7 @@ export function ProviderModelList({
 										onToggleEnabled={(enabled) => updateModel(model.id, { ...model, enabled })}
 										onToggleExpanded={() => listState.toggleExpanded(model.id)}
 									>
-										<div className="space-y-3">
+										<div className="flex flex-col gap-3">
 											<div className="flex flex-wrap items-center gap-2">
 												{toggle("supportsTools", m.settings_ai_providers_cap_tools())}
 												{toggle("supportsReasoning", m.settings_ai_providers_cap_reasoning())}

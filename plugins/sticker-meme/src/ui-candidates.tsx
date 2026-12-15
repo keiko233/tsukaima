@@ -160,7 +160,7 @@ export function StickerCandidatesPanel() {
 			title={t.t("candidates")}
 		>
 			{loading && candidates.length === 0 ? (
-				<div className="flex items-center border-t border-border pt-4">
+				<div className="flex items-center border-t border-border py-3">
 					<Spinner label={t.t("loading_library")} />
 				</div>
 			) : candidates.length === 0 ? (

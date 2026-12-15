@@ -14,6 +14,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { Modal, ModalActions } from "../../_modules/ui/modal";
 import { SelectionPicker } from "./model-controls";
 
 /** Roles rendered as `modelPolicies` capabilities, grouped the way an operator thinks about them. */
@@ -83,6 +84,7 @@ function RoleModelRow({
 	hint,
 	label,
 	models,
+	noneLabel,
 	onChange,
 	children,
 	value,
@@ -92,17 +94,18 @@ function RoleModelRow({
 	readonly hint?: React.ReactNode;
 	readonly label: string;
 	readonly models: readonly ModelCatalogEntry[];
+	readonly noneLabel: string;
 	readonly onChange: (value: ModelSelection | undefined) => void;
 	readonly value: ModelSelection | undefined;
 }) {
 	return (
-		<PreferenceRow label={label} {...(hint === undefined ? {} : { hint })}>
-			<div className="flex flex-col items-end gap-1">
+		<PreferenceRow align="start" label={label} {...(hint === undefined ? {} : { hint })}>
+			<div className="flex min-w-0 flex-col gap-1.5">
 				<SelectionPicker
 					ariaLabel={label}
 					disabled={disabled}
 					models={models}
-					noneLabel={m.settings_models_clear()}
+					noneLabel={noneLabel}
 					unavailableLabel={m.settings_models_unavailable()}
 					value={value}
 					onChange={onChange}
@@ -130,10 +133,19 @@ export function RoleRows({
 	readonly onSave: (primary: ModelSelection, fallbacks: readonly ModelSelection[]) => void;
 }) {
 	const [showAll, setShowAll] = useState(false);
+	const [confirmClear, setConfirmClear] = useState(false);
 	const offered = showAll ? catalog : role.eligible;
 	const resolved = role.resolved;
 	const fallbacks = role.fallbacks;
 	const noEligible = role.eligible.length === 0 && !showAll;
+	const isTaken = (model: ModelCatalogEntry) =>
+		(role.primary?.providerId === model.providerId && role.primary.modelId === model.id) ||
+		fallbacks.some(
+			(fallback) => fallback.providerId === model.providerId && fallback.modelId === model.id,
+		);
+	// A fallback that repeats the primary or another fallback is rejected by the host,
+	// so the button only ever offers a model the role is not already using.
+	const nextFallback = offered.find((model) => !isTaken(model));
 	return (
 		<>
 			<RoleModelRow
@@ -165,28 +177,27 @@ export function RoleRows({
 				}
 				label={label}
 				models={offered}
+				noneLabel={m.settings_models_clear()}
 				value={role.primary}
 				onChange={(value) => {
 					if (value === undefined) {
-						onClear();
+						setConfirmClear(true);
 						return;
 					}
 					onSave(value, fallbacks);
 				}}
 			>
-				<div className="flex flex-wrap justify-end gap-1">
+				<div className="flex flex-wrap gap-1">
 					<Button
 						size="xs"
 						variant="ghost"
-						disabled={disabled || role.primary === undefined}
+						disabled={disabled || role.primary === undefined || nextFallback === undefined}
 						leadingIcon={<Plus />}
 						onClick={() => {
-							if (role.primary === undefined) return;
-							const next = offered[0];
-							if (next === undefined) return;
+							if (role.primary === undefined || nextFallback === undefined) return;
 							onSave(role.primary, [
 								...fallbacks,
-								{ modelId: next.id, providerId: next.providerId },
+								{ modelId: nextFallback.id, providerId: nextFallback.providerId },
 							]);
 						}}
 					>
@@ -197,7 +208,7 @@ export function RoleRows({
 						variant="ghost"
 						disabled={disabled || role.primary === undefined}
 						leadingIcon={<Trash2 />}
-						onClick={onClear}
+						onClick={() => setConfirmClear(true)}
 					>
 						{m.settings_models_clear()}
 					</Button>
@@ -212,23 +223,65 @@ export function RoleRows({
 					disabled={disabled}
 					label={`${m.settings_models_fallbacks()} ${index + 1}`}
 					models={offered}
+					noneLabel={m.settings_models_remove_fallback()}
 					value={fallback}
 					onChange={(value) => {
-						if (role.primary === undefined) return;
-						if (value === undefined) {
-							onSave(
-								role.primary,
-								fallbacks.filter((_, position) => position !== index),
-							);
-							return;
-						}
+						if (role.primary === undefined || value === undefined) return;
 						onSave(
 							role.primary,
 							fallbacks.map((entry, position) => (position === index ? value : entry)),
 						);
 					}}
-				/>
+				>
+					<div className="flex flex-wrap gap-1">
+						<Button
+							size="xs"
+							variant="ghost"
+							disabled={disabled || role.primary === undefined}
+							leadingIcon={<Trash2 />}
+							onClick={() => {
+								if (role.primary === undefined) return;
+								onSave(
+									role.primary,
+									fallbacks.filter((_, position) => position !== index),
+								);
+							}}
+						>
+							{m.settings_models_remove_fallback()}
+						</Button>
+					</div>
+				</RoleModelRow>
 			))}
+			<Modal
+				open={confirmClear}
+				onOpenChange={setConfirmClear}
+				title={m.settings_models_clear()}
+				description={m.settings_models_clear_confirm({ role: label })}
+			>
+				<ModalActions>
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						disabled={disabled}
+						onClick={() => setConfirmClear(false)}
+					>
+						{m.cancel()}
+					</Button>
+					<Button
+						type="button"
+						variant="danger"
+						size="sm"
+						disabled={disabled}
+						onClick={() => {
+							setConfirmClear(false);
+							onClear();
+						}}
+					>
+						{m.settings_models_clear()}
+					</Button>
+				</ModalActions>
+			</Modal>
 		</>
 	);
 }

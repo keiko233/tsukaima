@@ -70,8 +70,8 @@ export function PluginProblemsSection({
 	const progress = status.progress;
 	return (
 		<EditorialGroup framed title={m.plugins_tab_status()}>
-			<div className="space-y-4 p-4">
-				<div className="space-y-1">
+			<div className="flex flex-col gap-4 py-3">
+				<div className="flex flex-col gap-1">
 					<p
 						className={
 							problem.tone === "amber" ? "text-[13px] text-amber" : "text-[13px] text-terra"
@@ -89,7 +89,7 @@ export function PluginProblemsSection({
 					</p>
 				</div>
 				{progress ? (
-					<div className="space-y-1.5">
+					<div className="flex flex-col gap-1.5">
 						<div className="flex justify-between text-xs text-muted-foreground">
 							<span>{progress.label}</span>
 							<span className="font-mono">
@@ -118,7 +118,7 @@ export function PluginProblemsSection({
 					</div>
 				) : null}
 				{metrics.length > 0 ? (
-					<div className="space-y-2">
+					<div className="flex flex-col gap-2">
 						<div className="text-xs font-medium text-muted-foreground">
 							{m.plugins_status_metrics()}
 						</div>
@@ -126,7 +126,7 @@ export function PluginProblemsSection({
 					</div>
 				) : null}
 				{details.length > 0 ? (
-					<div className="space-y-2">
+					<div className="flex flex-col gap-2">
 						<div className="text-xs font-medium text-muted-foreground">
 							{m.plugins_status_details()}
 						</div>
@@ -141,7 +141,7 @@ export function PluginProblemsSection({
 function ChipRow({ label, items }: { label: string; items: readonly string[] }) {
 	if (items.length === 0) return null;
 	return (
-		<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5 border-t border-border px-4 py-3 first:border-t-0">
+		<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5 border-t border-border py-3 first:border-t-0">
 			<span className="w-24 shrink-0 text-[13px] text-ink">{label}</span>
 			<span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
 				{items.map((item) => (
@@ -166,7 +166,7 @@ export function PluginCapabilitiesSection({ plugin }: { plugin: PluginRow }) {
 		plugin.permissions.length;
 	if (count === 0) return null;
 	return (
-		<details className="group border-t border-border pt-4">
+		<details className="group flex flex-col gap-3 border-t border-border pt-4">
 			<summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-medium text-muted-foreground outline-none hover:text-ink focus-visible:text-ink">
 				<ChevronRight
 					aria-hidden="true"
@@ -175,14 +175,12 @@ export function PluginCapabilitiesSection({ plugin }: { plugin: PluginRow }) {
 				<span>{m.plugins_capabilities_toggle()}</span>
 				<span className="font-mono text-[11px] text-faint">({count})</span>
 			</summary>
-			<div className="mt-3">
-				<EditorialGroup framed>
+			<EditorialGroup framed>
 					<ChipRow items={plugin.tools} label={m.plugins_facts_tools()} />
 					<ChipRow items={plugin.rpcMethods} label={m.plugins_facts_rpc()} />
 					<ChipRow items={plugin.modelProviders} label={m.plugins_facts_providers()} />
 					<ChipRow items={plugin.permissions} label={m.plugins_facts_permissions()} />
 				</EditorialGroup>
-			</div>
 		</details>
 	);
 }
@@ -201,7 +199,7 @@ export class PanelBoundary extends Component<
 		if (this.state.error === null) return this.props.children;
 		return (
 			<Alert tone="danger" title={m.plugins_panel_error()}>
-				<div className="space-y-2">
+				<div className="flex flex-col gap-2">
 					<p className="font-mono text-[11px]">{this.state.error}</p>
 					<Button size="sm" variant="secondary" onClick={() => this.setState({ error: null })}>
 						{m.plugins_panel_retry()}

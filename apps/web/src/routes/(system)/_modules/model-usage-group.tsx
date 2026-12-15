@@ -39,16 +39,15 @@ export function ModelUsageGroup() {
 	const settings = settingsQuery.data;
 	const disabled = updateSettings.isPending;
 	const available = settings?.availableModels ?? [];
-	const sidechatOptions = [
-		...NATIVE_DECISION_MODELS.map((model) => ({
-			label: `${model.label} · ${model.apiKeyEnv}`,
-			value: model.id,
-		})),
-		...(settings?.models ?? []).map((model) => ({
-			label: modelOptionLabel(model),
-			value: model.id,
-		})),
-	];
+	// Catalog ids can shadow a native id, which would render two options with one value.
+	const sidechatOptions = new Map<string, string>();
+	for (const model of NATIVE_DECISION_MODELS) {
+		sidechatOptions.set(model.id, `${model.label} · ${model.apiKeyEnv}`);
+	}
+	for (const model of settings?.models ?? []) {
+		if (!sidechatOptions.has(model.id)) sidechatOptions.set(model.id, modelOptionLabel(model));
+	}
+	const sidechatOptionList = [...sidechatOptions].map(([value, label]) => ({ label, value }));
 	const memoryOptions = available.map((model) => ({
 		label: modelOptionLabel(model),
 		value: model.id,
@@ -57,7 +56,7 @@ export function ModelUsageGroup() {
 	return (
 		<EditorialGroup framed title={m.settings_models_group_usage()}>
 			<PreferenceRow label={m.settings_models_role_chat()}>
-				<div className="flex gap-2">
+				<div className="flex flex-col gap-2 sm:flex-row">
 					<SelectionPicker
 						ariaLabel={m.settings_models_role_chat()}
 						disabled={disabled}
@@ -76,7 +75,7 @@ export function ModelUsageGroup() {
 				</div>
 			</PreferenceRow>
 			<PreferenceRow label={m.settings_models_role_workspace()}>
-				<div className="flex gap-2">
+				<div className="flex flex-col gap-2 sm:flex-row">
 					<SelectionPicker
 						ariaLabel={m.settings_models_role_workspace()}
 						disabled={disabled}
@@ -99,7 +98,7 @@ export function ModelUsageGroup() {
 					ariaLabel={m.settings_sidechat_model_label()}
 					disabled={disabled}
 					noneLabel={m.settings_sidechat_model_active()}
-					options={sidechatOptions}
+					options={sidechatOptionList}
 					unavailableLabel={m.settings_sidechat_model_unavailable()}
 					value={settings?.sidechatModelId}
 					onChange={(value) => updateSettings.mutate({ sidechatModelId: value })}
@@ -110,7 +109,7 @@ export function ModelUsageGroup() {
 					ariaLabel={m.settings_gate_model_label()}
 					disabled={disabled}
 					noneLabel={m.settings_gate_model_default()}
-					options={sidechatOptions}
+					options={sidechatOptionList}
 					unavailableLabel={m.settings_sidechat_model_unavailable()}
 					value={settings?.gateModelId}
 					onChange={(value) => updateSettings.mutate({ gateModelId: value })}
@@ -139,7 +138,7 @@ export function ModelUsageGroup() {
 				/>
 			</PreferenceRow>
 			{settings !== undefined && available.length === 0 ? (
-				<p className="px-4 py-3 text-xs text-amber">{m.settings_model_defaults_empty()}</p>
+				<p className="py-3 text-xs text-amber">{m.settings_model_defaults_empty()}</p>
 			) : null}
 		</EditorialGroup>
 	);

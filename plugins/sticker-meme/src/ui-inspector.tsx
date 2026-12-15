@@ -4,6 +4,7 @@ import {
 	Button,
 	EditorialSwitch,
 	Field,
+	FieldSelect,
 	Input,
 	PreferenceRow,
 	ProgressBar,
@@ -16,7 +17,6 @@ import {
 import { Save, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
-	controlClass,
 	emitStickerDataChanged,
 	type ItemRow,
 	joinList,
@@ -217,19 +217,17 @@ export function StickerInspector(props: {
 
 			<div className="space-y-3 border-t border-border/70 pt-3">
 				<Field label={t.t("item_pack")}>
-					<select
-						aria-label={t.t("item_pack")}
-						className={cn("w-full", controlClass)}
+					<FieldSelect
+						label={t.t("item_pack")}
+						options={[
+							...(hasValidPack
+								? []
+								: [{ label: t.t("uncategorized_pack_name"), value: "" }]),
+							...packs.map((pack) => ({ label: pack.name, value: pack.id })),
+						]}
 						value={hasValidPack ? packId : ""}
-						onChange={(event) => setPackId(event.target.value)}
-					>
-						{!hasValidPack ? <option value="">{t.t("uncategorized_pack_name")}</option> : null}
-						{packs.map((pack) => (
-							<option key={pack.id} value={pack.id}>
-								{pack.name}
-							</option>
-						))}
-					</select>
+						onChange={setPackId}
+					/>
 				</Field>
 				<Field label={t.t("item_name")}>
 					<Input aria-label={t.t("item_name")} value={name} onChange={setName} />

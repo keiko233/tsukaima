@@ -57,7 +57,7 @@ export function SelectionPicker({
 			value={value === undefined ? UNSET : modelSelectionKey(value)}
 			onValueChange={(next) => onChange(next === UNSET ? undefined : parseModelSelectionKey(next))}
 		>
-			<EditorialSelectTrigger {...triggerProps(control)} className="w-full min-w-48 font-mono">
+			<EditorialSelectTrigger {...triggerProps(control)} className="w-full font-mono">
 				<EditorialSelectValue />
 			</EditorialSelectTrigger>
 			<EditorialSelectContent>
@@ -109,7 +109,7 @@ export function ModelIdPicker({
 				onChange(resolved);
 			}}
 		>
-			<EditorialSelectTrigger {...triggerProps(control)} className="w-full min-w-48 font-mono">
+			<EditorialSelectTrigger {...triggerProps(control)} className="w-full font-mono">
 				<EditorialSelectValue />
 			</EditorialSelectTrigger>
 			<EditorialSelectContent>
@@ -143,7 +143,7 @@ export function ThinkingPicker({
 			value={value ?? UNSET}
 			onValueChange={(next) => onChange(next === UNSET ? null : (next as ThinkingLevel))}
 		>
-			<EditorialSelectTrigger {...triggerProps(control)} className="w-full min-w-24">
+			<EditorialSelectTrigger {...triggerProps(control)} className="w-full sm:w-28">
 				<EditorialSelectValue />
 			</EditorialSelectTrigger>
 			<EditorialSelectContent>

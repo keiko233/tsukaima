@@ -169,7 +169,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"packages/ui/src/components/motion/animated-toast-stack.tsx": 473,
 	"packages/ui/src/components/motion/loader.tsx": 585,
 	"packages/ui/src/components/motion/popover-morph.tsx": 507,
-	"packages/ui/src/components/motion/select.tsx": 506,
 	"packages/ui/src/components/motion/tabs.tsx": 797,
 	"plugins/acp/src/artifacts.ts": 927,
 	"plugins/acp/src/config.ts": 724,

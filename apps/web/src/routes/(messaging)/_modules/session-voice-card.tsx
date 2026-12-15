@@ -13,7 +13,7 @@ import { Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { Field, fieldClass } from "../../_modules/policy/conversation-policy-fields";
+import { FieldSelect } from "../../_modules/ui/field-select";
 
 const SPEECH_PLUGIN_ID = "speech-generation";
 
@@ -89,33 +89,30 @@ export function SessionVoiceOverrideCard(props: {
 				) : null}
 			</div>
 
-			<Field label={m.persona_voice_profile()}>
-				<select
-					className={fieldClass}
-					value={voiceProfileId}
-					onChange={(e) => setVoiceProfileId(e.target.value)}
-				>
-					<option value="">{m.session_voice_follow_persona()}</option>
-					{profiles.map((profile) => (
-						<option key={profile.id} value={profile.id}>
-							{profile.name} ({profile.id})
-						</option>
-					))}
-				</select>
-			</Field>
+			<FieldSelect
+				label={m.persona_voice_profile()}
+				options={[
+					{ label: m.session_voice_follow_persona(), value: "" },
+					...profiles.map((profile) => ({
+						label: `${profile.name} (${profile.id})`,
+						value: profile.id,
+					})),
+				]}
+				value={voiceProfileId}
+				onChange={setVoiceProfileId}
+			/>
 
-			<Field label={m.persona_voice_auto_mode()}>
-				<select
-					className={fieldClass}
-					value={autoReplyMode}
-					onChange={(e) => setAutoReplyMode(e.target.value as PersonaAutoVoiceMode)}
-				>
-					<option value="inherit">{m.persona_voice_mode_inherit()}</option>
-					<option value="off">{m.persona_voice_mode_off()}</option>
-					<option value="mirror-audio">{m.persona_voice_mode_mirror()}</option>
-					<option value="always">{m.persona_voice_mode_always()}</option>
-				</select>
-			</Field>
+			<FieldSelect
+				label={m.persona_voice_auto_mode()}
+				options={[
+					{ label: m.persona_voice_mode_inherit(), value: "inherit" },
+					{ label: m.persona_voice_mode_off(), value: "off" },
+					{ label: m.persona_voice_mode_mirror(), value: "mirror-audio" },
+					{ label: m.persona_voice_mode_always(), value: "always" },
+				]}
+				value={autoReplyMode}
+				onChange={(value) => setAutoReplyMode(value as PersonaAutoVoiceMode)}
+			/>
 
 			<Button
 				type="button"

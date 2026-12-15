@@ -7,6 +7,13 @@ import {
 	type PersonaVoiceBinding,
 	type VoiceProfile,
 } from "@tsukaima/contracts";
+import {
+	EditorialSelect,
+	EditorialSelectContent,
+	EditorialSelectItem,
+	EditorialSelectTrigger,
+	EditorialSelectValue,
+} from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Play, Volume2 } from "lucide-react";
 import { useState } from "react";
@@ -16,8 +23,38 @@ import { m } from "@/paraglide/messages";
 
 const SPEECH_PLUGIN_ID = "speech-generation";
 
-const selectClass =
+const inputClass =
 	"h-8 w-full rounded-md border border-border bg-card px-2.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+function VoiceSelect({
+	label,
+	onChange,
+	options,
+	value,
+}: {
+	label: string;
+	onChange: (value: string) => void;
+	options: readonly { readonly label: string; readonly value: string }[];
+	value: string;
+}) {
+	return (
+		<div className="flex flex-col gap-1 text-xs">
+			<span className="block font-medium text-muted-foreground">{label}</span>
+			<EditorialSelect value={value} onValueChange={onChange}>
+				<EditorialSelectTrigger aria-label={label} variant="field">
+					<EditorialSelectValue />
+				</EditorialSelectTrigger>
+				<EditorialSelectContent>
+					{options.map((option) => (
+						<EditorialSelectItem key={option.value} value={option.value} label={option.label}>
+							{option.label}
+						</EditorialSelectItem>
+					))}
+				</EditorialSelectContent>
+			</EditorialSelect>
+		</div>
+	);
+}
 
 export function normalizePersonaVoiceDraft(
 	value: PersonaVoiceBinding | undefined,
@@ -113,7 +150,7 @@ export function PersonaVoiceFields(props: {
 	};
 
 	return (
-		<div className="space-y-3 rounded-lg border border-border/80 bg-card/40 p-3">
+		<div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/40 p-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
 					<Volume2 className="size-3.5 text-muted-foreground" />
@@ -132,78 +169,51 @@ export function PersonaVoiceFields(props: {
 			</div>
 
 			<div className="grid gap-3 sm:grid-cols-2">
-				<label className="space-y-1 text-xs">
-					<span className="block font-medium text-muted-foreground">
-						{m.persona_voice_profile()}
-					</span>
-					<select
-						className={selectClass}
-						value={current.voiceProfileId ?? ""}
-						onChange={(e) =>
-							props.onChange({
-								...current,
-								voiceProfileId: e.target.value.length > 0 ? e.target.value : null,
-							})
-						}
-					>
-						<option value="">{m.persona_voice_unassigned()}</option>
-						{profiles.map((profile) => (
-							<option key={profile.id} value={profile.id}>
-								{profile.name} ({profile.id})
-							</option>
-						))}
-					</select>
-				</label>
+				<VoiceSelect
+					label={m.persona_voice_profile()}
+					options={[
+						{ label: m.persona_voice_unassigned(), value: "" },
+						...profiles.map((profile) => ({
+							label: `${profile.name} (${profile.id})`,
+							value: profile.id,
+						})),
+					]}
+					value={current.voiceProfileId ?? ""}
+					onChange={(value) =>
+						props.onChange({ ...current, voiceProfileId: value.length > 0 ? value : null })
+					}
+				/>
 
-				<label className="space-y-1 text-xs">
-					<span className="block font-medium text-muted-foreground">
-						{m.persona_voice_auto_mode()}
-					</span>
-					<select
-						className={selectClass}
-						value={current.autoReplyMode ?? "inherit"}
-						onChange={(e) =>
-							props.onChange({
-								...current,
-								autoReplyMode: e.target.value as PersonaAutoVoiceMode,
-							})
-						}
-					>
-						<option value="inherit">{m.persona_voice_mode_inherit()}</option>
-						<option value="off">{m.persona_voice_mode_off()}</option>
-						<option value="mirror-audio">{m.persona_voice_mode_mirror()}</option>
-						<option value="always">{m.persona_voice_mode_always()}</option>
-					</select>
-				</label>
+				<VoiceSelect
+					label={m.persona_voice_auto_mode()}
+					options={[
+						{ label: m.persona_voice_mode_inherit(), value: "inherit" },
+						{ label: m.persona_voice_mode_off(), value: "off" },
+						{ label: m.persona_voice_mode_mirror(), value: "mirror-audio" },
+						{ label: m.persona_voice_mode_always(), value: "always" },
+					]}
+					value={current.autoReplyMode ?? "inherit"}
+					onChange={(value) =>
+						props.onChange({ ...current, autoReplyMode: value as PersonaAutoVoiceMode })
+					}
+				/>
 
-				<label className="space-y-1 text-xs">
-					<span className="block font-medium text-muted-foreground">
-						{m.persona_voice_emotion()}
-					</span>
-					<select
-						className={selectClass}
-						value={current.defaultEmotion ?? ""}
-						onChange={(e) => {
-							const val = e.target.value;
-							const next = { ...current };
-							if (val.length === 0) {
-								delete next.defaultEmotion;
-							} else {
-								next.defaultEmotion = val;
-							}
-							props.onChange(next);
-						}}
-					>
-						<option value="">auto</option>
-						{SPEECH_EMOTIONS.map((emo) => (
-							<option key={emo} value={emo}>
-								{emo}
-							</option>
-						))}
-					</select>
-				</label>
+				<VoiceSelect
+					label={m.persona_voice_emotion()}
+					options={[
+						{ label: "auto", value: "" },
+						...SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion })),
+					]}
+					value={current.defaultEmotion ?? ""}
+					onChange={(value) => {
+						const next = { ...current };
+						if (value.length === 0) delete next.defaultEmotion;
+						else next.defaultEmotion = value;
+						props.onChange(next);
+					}}
+				/>
 
-				<label className="space-y-1 text-xs">
+				<label className="flex flex-col gap-1 text-xs">
 					<span className="block font-medium text-muted-foreground">{m.persona_voice_speed()}</span>
 					<input
 						type="number"
@@ -211,7 +221,7 @@ export function PersonaVoiceFields(props: {
 						max={3}
 						step={0.05}
 						placeholder="1.0"
-						className={selectClass}
+						className={inputClass}
 						value={current.speed ?? ""}
 						onChange={(e) => {
 							const parsed = Number.parseFloat(e.target.value);
@@ -248,7 +258,7 @@ export function PersonaIdentityInputs(props: {
 }) {
 	return (
 		<div className="grid gap-3 sm:grid-cols-2">
-			<label className="space-y-1.5 text-xs">
+			<label className="flex flex-col gap-1.5 text-xs">
 				<span className="block text-xs font-medium text-muted-foreground">
 					{m.prompts_persona_name()}
 				</span>
@@ -260,7 +270,7 @@ export function PersonaIdentityInputs(props: {
 					onChange={(event) => props.onNameChange(event.target.value)}
 				/>
 			</label>
-			<label className="space-y-1.5 text-xs">
+			<label className="flex flex-col gap-1.5 text-xs">
 				<span className="block text-xs font-medium text-muted-foreground">
 					{m.prompts_persona_summary()}
 				</span>

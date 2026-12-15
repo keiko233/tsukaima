@@ -142,7 +142,7 @@ export function AiProviderCards() {
 	}
 
 	return (
-		<div className="space-y-2">
+		<div className="flex flex-col gap-2">
 			{providersQuery.isError ? (
 				<p role="alert" className="text-sm text-destructive">
 					{m.settings_ai_providers_error()}
@@ -150,7 +150,7 @@ export function AiProviderCards() {
 			) : null}
 			<EditorialGroup framed title={m.settings_models_group_providers()}>
 				{!providersQuery.isError && profiles.length === 0 ? (
-					<p className="border-b border-border px-4 py-3 text-muted-foreground">
+					<p className="border-b border-border py-3 text-muted-foreground">
 						{m.settings_ai_providers_empty()}
 					</p>
 				) : null}
@@ -162,21 +162,17 @@ export function AiProviderCards() {
 						onManage={() => setEditing({ id: profile.providerId, kind: "edit" })}
 					/>
 				))}
-				<PreferenceRow
-					label={
-						<Button
-							size="sm"
-							variant="ghost"
-							className="-ms-2"
-							leadingIcon={<Plus />}
-							onClick={() => setEditing({ kind: "new" })}
-						>
-							{m.settings_ai_providers_add()}
-						</Button>
-					}
-				>
-					{null}
-				</PreferenceRow>
+				<div className="flex justify-start py-2">
+					<Button
+						size="sm"
+						variant="ghost"
+						className="-ms-2"
+						leadingIcon={<Plus />}
+						onClick={() => setEditing({ kind: "new" })}
+					>
+						{m.settings_ai_providers_add()}
+					</Button>
+				</div>
 			</EditorialGroup>
 		</div>
 	);

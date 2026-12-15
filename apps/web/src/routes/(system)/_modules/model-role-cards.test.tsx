@@ -10,9 +10,13 @@ mock.module("@tanstack/react-router", () => ({
 
 mock.module("@/paraglide/messages", () => ({
 	m: {
+		cancel: () => "Cancel",
+		close: () => "Close",
 		effort_default: () => "Default",
 		settings_models_add_fallback: () => "Add fallback",
 		settings_models_clear: () => "Clear policy",
+		settings_models_clear_confirm: ({ role: name }: Record<string, string>) => `Clear ${name}?`,
+		settings_models_remove_fallback: () => "Remove fallback",
 		settings_models_cross_link: () => "Defaults stay in General settings.",
 		settings_models_fallbacks: () => "Fallbacks",
 		settings_models_group_conversation: () => "Conversation & workspace",

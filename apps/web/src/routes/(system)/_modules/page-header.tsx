@@ -23,9 +23,9 @@ export function SystemPageHeader({
 	title,
 }: SystemPageHeaderProps) {
 	return (
-		<header className={cn("mb-6 space-y-3", className)}>
+		<header className={cn("mb-6 flex flex-col gap-3", className)}>
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div className="min-w-0 space-y-1">
+				<div className="flex min-w-0 flex-col gap-1">
 					{eyebrow != null && <div className="text-xs text-muted-foreground">{eyebrow}</div>}
 					<h1 className="text-[22px] leading-tight font-semibold text-ink">{title}</h1>
 					{meta != null && (

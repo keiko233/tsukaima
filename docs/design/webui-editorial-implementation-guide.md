@@ -202,7 +202,7 @@ use) re-export from `packages/sdk/src/ui/index.tsx`. These APIs are frozen when 
 | :-- | :-- | :-- | :-- |
 | `tabs.tsx` | `EditorialTabs`, `EditorialTabsList`, `EditorialTabsTrigger`, `EditorialTabsContent` | `@ui-sdk/react/tabs` | Underline style: 1px `--line` baseline, active = `data-[selected]` → `text-ink` + 2px `--accent` underline. Controlled via `value`/`onValueChange`. Keep API close to existing `motion/tabs` (`value`, `onValueChange`, `children`) so swaps are mechanical. |
 | `switch.tsx` | `EditorialSwitch` | `@ui-sdk/react/switch` | Same props as existing `motion/switch` (`checked`, `onCheckedChange`, `disabled`, `aria-label`). |
-| `select.tsx` | `EditorialSelect` | `@ui-sdk/react/select` | Compact trigger (hairline `--line2` border, 28px). API mirrors existing `Select`/`SelectItem` composition (see `packages/ui/src/components/motion/select.tsx`) so consumers only change import path. |
+| `select.tsx` | `EditorialSelect` | `@ui-sdk/react/select` | Compact trigger (hairline `--line2` border, 28px). The only select in the app: the hand-rolled `motion/select` listbox was removed and every call site composes these parts. |
 | `disclosure.tsx` | `Disclosure`, `DisclosureTrigger`, `DisclosurePanel` | `@ui-sdk/react/accordion` | Single-item expandable; panel has the 2px accent left rail. Basis for `ExpandableRow`. |
 | `dialog.tsx` | `EditorialDialog` parts | `@ui-sdk/react/dialog` | Replaces `routes/_modules/ui/modal.tsx` internals later; modal.tsx itself is Foundation-deferred (not in any batch). |
 | `popover.tsx` | `EditorialPopover` parts | `@ui-sdk/react/popover` | Thin; used by app-rail "More" menu (3E). |

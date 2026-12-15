@@ -7,7 +7,7 @@ import { m } from "@/paraglide/messages";
 function SettingsMaintenancePage() {
 	return (
 		<SystemPage title={m.settings_tab_maintenance()}>
-			<div className="space-y-7">
+			<div className="flex flex-col gap-7">
 				<DataHygieneCard />
 				<RuntimeMaintenanceCard />
 			</div>

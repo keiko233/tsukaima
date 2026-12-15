@@ -13,6 +13,7 @@ import { useId, type ReactNode } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { NumberField } from "../../_modules/ui/number-field";
 
 export type SourceFilter = "all" | ToolSourceKind;
 export type StatusFilter = "all" | "needsCompression" | ToolCompressionStatus;
@@ -177,17 +178,15 @@ export function NumberRow({
 	return (
 		<PreferenceRow hint={hint} hintId={`${id}-hint`} htmlFor={id} label={label}>
 			<div className="flex justify-end">
-				<input
-					aria-describedby={`${id}-hint`}
-					aria-invalid={!valid}
+				<NumberField
 					className={numberInputClass}
+					describedBy={`${id}-hint`}
 					id={id}
+					invalid={!valid}
 					max={max}
 					min={min}
-					step={1}
-					type="number"
 					value={value}
-					onChange={(event) => onChange(Number(event.target.value))}
+					onChange={onChange}
 				/>
 			</div>
 		</PreferenceRow>

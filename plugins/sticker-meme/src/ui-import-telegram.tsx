@@ -5,10 +5,10 @@ import {
 	Button,
 	EditorialSwitch,
 	Field,
+	FieldSelect,
 	Input,
 	PluginSection,
 	PreferenceRow,
-	cn,
 	usePluginConfig,
 	usePluginI18n,
 	usePluginRpc,
@@ -20,7 +20,6 @@ import { JobProgressCard } from "./ui-inspector.tsx";
 import {
 	AUTO_MODEL_OPTION,
 	clampWorkerCount,
-	controlClass,
 	CUSTOM_MODEL_OPTION,
 	decodeModelOption,
 	emitStickerDataChanged,
@@ -161,65 +160,66 @@ export function StickerTelegramImportTab(props: {
 				</PreferenceRow>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<Field label={t.t("telegram_animated_format")}>
-						<select
-							aria-label={t.t("telegram_animated_format")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("telegram_animated_format")}
+							options={[
+								{ label: t.t("telegram_animated_gif"), value: "gif" },
+								{ label: t.t("telegram_animated_thumbnail"), value: "thumbnail" },
+							]}
 							value={telegramAnimatedFormat}
-							onChange={(e) => setTelegramAnimatedFormat(e.target.value as TelegramAnimatedFormat)}
-						>
-							<option value="gif">{t.t("telegram_animated_gif")}</option>
-							<option value="thumbnail">{t.t("telegram_animated_thumbnail")}</option>
-						</select>
+							onChange={(value) => setTelegramAnimatedFormat(value as TelegramAnimatedFormat)}
+						/>
 					</Field>
 					<Field label={t.t("telegram_video_format")}>
-						<select
-							aria-label={t.t("telegram_video_format")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("telegram_video_format")}
+							options={[
+								{ label: t.t("telegram_video_gif"), value: "gif" },
+								{ label: t.t("telegram_video_thumbnail"), value: "thumbnail" },
+							]}
 							value={telegramVideoFormat}
-							onChange={(e) => setTelegramVideoFormat(e.target.value as TelegramVideoFormat)}
-						>
-							<option value="gif">{t.t("telegram_video_gif")}</option>
-							<option value="thumbnail">{t.t("telegram_video_thumbnail")}</option>
-						</select>
+							onChange={(value) => setTelegramVideoFormat(value as TelegramVideoFormat)}
+						/>
 					</Field>
 					<Field label={t.t("semantic_mode")}>
-						<select
-							aria-label={t.t("semantic_mode")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("semantic_mode")}
+							options={[
+								{ label: t.t("semantic_mode_heuristic"), value: "heuristic" },
+								{ label: t.t("semantic_mode_auto"), value: "auto" },
+								{ label: t.t("semantic_mode_vision"), value: "vision" },
+							]}
 							value={semanticMode}
-							onChange={(e) => setSemanticMode(e.target.value as SemanticMode)}
-						>
-							<option value="heuristic">{t.t("semantic_mode_heuristic")}</option>
-							<option value="auto">{t.t("semantic_mode_auto")}</option>
-							<option value="vision">{t.t("semantic_mode_vision")}</option>
-						</select>
+							onChange={(value) => setSemanticMode(value as SemanticMode)}
+						/>
 					</Field>
 					<Field label={t.t("semantic_model")}>
-						<select
-							aria-label={t.t("semantic_model")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("semantic_model")}
+							options={[
+								{ label: t.t("semantic_model_auto"), value: AUTO_MODEL_OPTION },
+								...(configuredCustom
+									? [
+											{
+												label: t.t("semantic_model_custom", {
+													model: configModelId || "custom",
+												}),
+												value: CUSTOM_MODEL_OPTION,
+											},
+										]
+									: []),
+								...availableModels.map((model) => ({
+									label: `${model.name} (${model.providerId} · ${
+										model.supportsImage
+											? t.t("semantic_model_vision_tag")
+											: t.t("semantic_model_text_tag")
+									})`,
+									value: encodeModelOption(model.providerId, model.id),
+								})),
+							]}
 							value={selectedModelChoice}
-							onChange={(e) => setSelectedModelChoice(e.target.value)}
-						>
-							<option value={AUTO_MODEL_OPTION}>{t.t("semantic_model_auto")}</option>
-							{configuredCustom ? (
-								<option value={CUSTOM_MODEL_OPTION}>
-									{t.t("semantic_model_custom", { model: configModelId || "custom" })}
-								</option>
-							) : null}
-							{availableModels.map((model) => (
-								<option
-									key={encodeModelOption(model.providerId, model.id)}
-									value={encodeModelOption(model.providerId, model.id)}
-								>
-									{model.name} ({model.providerId} ·{" "}
-									{model.supportsImage
-										? t.t("semantic_model_vision_tag")
-										: t.t("semantic_model_text_tag")}
-									)
-								</option>
-							))}
-						</select>
+							onChange={setSelectedModelChoice}
+						/>
 					</Field>
 					<Field label={t.t("import_concurrency")}>
 						<Input

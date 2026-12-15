@@ -67,16 +67,22 @@ export function EditorialSelect<Value extends string>({
 export function EditorialSelectTrigger({
 	children,
 	className,
+	variant = "inline",
 	...props
 }: Omit<ComponentProps<typeof SelectTrigger>, "children" | "className"> & {
 	children: ReactNode;
 	className?: string;
+	/** `field` matches the dense form controls (`fieldClass`) used outside settings groups. */
+	variant?: "inline" | "field";
 }) {
 	return (
 		<SelectTrigger
 			{...props}
 			className={cn(
-				"inline-flex h-7 max-w-full min-w-0 items-center justify-between gap-2 rounded-sm border border-muted-foreground bg-paper px-2 text-start text-sm data-open:border-accent-ink data-disabled:opacity-50 [&>[data-slot=select-value]]:truncate",
+				"inline-flex max-w-full min-w-0 items-center justify-between gap-2 border text-start outline-none focus-visible:ring-2 focus-visible:ring-ring data-open:border-accent-ink data-disabled:opacity-50 [&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:truncate",
+				variant === "field"
+					? "h-8 w-full rounded-md border-line2 bg-card px-2.5 text-[13px] text-ink"
+					: "h-7 rounded-sm border-muted-foreground bg-paper px-2 text-sm",
 				className,
 			)}
 		>
@@ -97,7 +103,7 @@ export function EditorialSelectContent({
 			sideOffset={4}
 			{...props}
 			className={cn(
-				"z-50 max-h-(--available-height) min-w-(--anchor-width) overflow-auto rounded-sm border border-line2 bg-popover p-1 text-popover-foreground shadow-md",
+				"z-50 max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) overflow-auto rounded-sm border border-line2 bg-popover p-1 text-popover-foreground shadow-md",
 				className,
 			)}
 		/>
@@ -121,7 +127,8 @@ export function EditorialSelectItem({
 				className,
 			)}
 		>
-			{children}
+			{/* Long option text wraps instead of widening the popup past the viewport. */}
+			<div className="min-w-0 flex-1 wrap-anywhere text-start">{children}</div>
 			<SelectItemIndicator className="shrink-0 text-accent-ink">
 				<Check className="size-3.5" aria-hidden="true" />
 			</SelectItemIndicator>

@@ -7,7 +7,7 @@ import { m } from "@/paraglide/messages";
 function SettingsPoliciesPage() {
 	return (
 		<SystemPage title={m.settings_nav_sessions()}>
-			<div className="space-y-8">
+			<div className="flex flex-col gap-8">
 				<PolicyDefaultsCard />
 				<ToolCompressionSettings />
 			</div>

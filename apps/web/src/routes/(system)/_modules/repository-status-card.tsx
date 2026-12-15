@@ -93,7 +93,7 @@ function GitIdentitySection() {
 	const valid = nameValue.trim().length > 0 && /^[\w.+-]+@[\w.-]+$/u.test(emailValue.trim());
 	return (
 		<ExpandableRow summary={m.repository_identity()}>
-			<div className="mt-2 space-y-2">
+			<div className="mt-2 flex flex-col gap-2">
 				<p className="text-xs text-muted-foreground">
 					{m.repository_identity_help()}
 				</p>
@@ -222,10 +222,10 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 		}),
 	);
 	return (
-		<div className="space-y-3">
+		<div className="flex flex-col gap-3">
 			<EditorialGroup framed title={m.repository_title()}>
 				{status.isError ? (
-					<div className="px-4 py-3">
+					<div className="py-3">
 						<InlineError
 							message={`${m.repository_load_failed()}: ${status.error.message}`}
 							onRetry={() => void status.refetch()}
@@ -233,11 +233,11 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 						/>
 					</div>
 				) : status.data === undefined ? (
-					<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
+					<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
 				) : (
 					<RepositoryRows status={status.data} />
 				)}
-				<div className="px-4 py-1">
+				<div className="py-1">
 					<GitIdentitySection />
 				</div>
 			</EditorialGroup>

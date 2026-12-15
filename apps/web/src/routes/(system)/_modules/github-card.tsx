@@ -117,7 +117,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 					</div>
 				</PreferenceRow>
 				{status.error === null ? null : (
-					<p className="px-4 py-3 text-xs text-terra">{status.error}</p>
+					<p className="py-3 text-xs text-terra">{status.error}</p>
 				)}
 			</>
 		);
@@ -168,7 +168,7 @@ export function GitHubCard() {
 	return (
 		<EditorialGroup framed title={m.github_title()}>
 			{status.isError ? (
-				<div className="px-4 py-3">
+				<div className="py-3">
 					<InlineError
 						message={`${m.github_load_failed()}: ${status.error.message}`}
 						onRetry={() => void status.refetch()}
@@ -176,7 +176,7 @@ export function GitHubCard() {
 					/>
 				</div>
 			) : status.data === undefined ? (
-				<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
+				<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
 			) : (
 				<LoginSection status={status.data} />
 			)}
@@ -209,10 +209,10 @@ export function GitHubActivityCard() {
 	if (!enabled) return null;
 
 	return (
-		<div className="space-y-7">
+		<div className="flex flex-col gap-7">
 				<EditorialGroup framed title={m.github_runs()}>
 					{runs.isError ? (
-						<div className="px-4 py-3">
+						<div className="py-3">
 							<InlineError
 								message={`${m.github_load_failed()}: ${runs.error.message}`}
 								onRetry={() => void runs.refetch()}
@@ -220,11 +220,11 @@ export function GitHubActivityCard() {
 							/>
 						</div>
 					) : runs.data === undefined ? (
-						<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
+						<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
 					) : runs.data.length === 0 ? (
-						<p className="px-4 py-3 text-xs text-muted-foreground">{m.github_runs_empty()}</p>
+						<p className="py-3 text-xs text-muted-foreground">{m.github_runs_empty()}</p>
 					) : (
-						<div className="overflow-x-auto px-4">
+						<div className="overflow-x-auto py-3">
 							<table aria-label={m.github_runs()} className="w-full text-xs">
 								<thead className="border-b border-border text-muted-foreground">
 									<tr>
@@ -267,7 +267,7 @@ export function GitHubActivityCard() {
 				</EditorialGroup>
 				<EditorialGroup framed title={m.github_pulls()}>
 					{pulls.isError ? (
-						<div className="px-4 py-3">
+						<div className="py-3">
 							<InlineError
 								message={`${m.github_load_failed()}: ${pulls.error.message}`}
 								onRetry={() => void pulls.refetch()}
@@ -275,11 +275,11 @@ export function GitHubActivityCard() {
 							/>
 						</div>
 					) : pulls.data === undefined ? (
-						<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
+						<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
 					) : pulls.data.length === 0 ? (
-						<p className="px-4 py-3 text-xs text-muted-foreground">{m.github_pulls_empty()}</p>
+						<p className="py-3 text-xs text-muted-foreground">{m.github_pulls_empty()}</p>
 					) : (
-						<ul className="divide-y divide-border px-4">
+						<ul className="divide-y divide-border">
 							{pulls.data.map((pull) => (
 								<li
 									key={pull.number}

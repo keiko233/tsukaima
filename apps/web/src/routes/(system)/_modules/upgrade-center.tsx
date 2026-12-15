@@ -125,7 +125,7 @@ function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
 				</span>
 			</InfoRow>
 			{check.reason === undefined ? null : (
-				<p className="px-4 py-3 text-xs text-amber">{reasonLabel(check.reason)}</p>
+				<p className="py-3 text-xs text-amber">{reasonLabel(check.reason)}</p>
 			)}
 		</>
 	);
@@ -198,11 +198,11 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 		finalize.isPending === false;
 
 	return (
-		<div className="space-y-7">
-			<div className="space-y-3">
+		<div className="flex flex-col gap-7">
+			<div className="flex flex-col gap-3">
 				<EditorialGroup framed title={m.upgrade_title()}>
 					{check.isError ? (
-						<div className="px-4 py-3">
+						<div className="py-3">
 							<InlineError
 								message={check.error.message}
 								onRetry={() => void check.refetch()}
@@ -210,23 +210,23 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 							/>
 						</div>
 					) : check.data === undefined ? (
-						<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
+						<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
 					) : (
 						<CheckSummary check={check.data} />
 					)}
 					{check.data?.mode === "fast_forward" ? (
-						<p className="px-4 py-3 text-xs text-muted-foreground">
+						<p className="py-3 text-xs text-muted-foreground">
 							{m.upgrade_fast_forward_description()}
 						</p>
 					) : null}
 					{check.data?.mode === "workspace" ? (
-						<p className="flex items-start gap-1.5 px-4 py-3 text-xs text-amber">
+						<p className="flex items-start gap-1.5 py-3 text-xs text-amber">
 							<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
 							{m.upgrade_workspace_description()}
 						</p>
 					) : null}
 					{check.data?.dirty === true ? (
-						<p className="flex items-start gap-1.5 px-4 py-3 text-xs text-amber">
+						<p className="flex items-start gap-1.5 py-3 text-xs text-amber">
 							<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
 							{m.upgrade_dirty_description()}
 						</p>
@@ -267,7 +267,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 
 			<EditorialGroup framed title={m.upgrade_status()}>
 				{latest === null || latest === undefined ? (
-					<p className="px-4 py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
+					<p className="py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
 				) : (
 					<>
 						<InfoRow
@@ -287,7 +287,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 							{shortCommit(latest.currentCommit)} → {shortCommit(latest.targetCommit)}
 						</InfoRow>
 						{latest.error === null ? null : (
-							<p className="px-4 py-3 text-xs text-terra">{latest.error}</p>
+							<p className="py-3 text-xs text-terra">{latest.error}</p>
 						)}
 						{latest.mode === "workspace" && latest.workspaceSessionId !== null ? (
 							<PreferenceRow
@@ -316,9 +316,9 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 
 			<EditorialGroup framed title={m.upgrade_history()}>
 				{history.data === undefined || history.data.length === 0 ? (
-					<p className="px-4 py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
+					<p className="py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
 				) : (
-					<div className="overflow-x-auto px-4">
+					<div className="overflow-x-auto py-3">
 						<table
 							aria-label={m.upgrade_history()}
 							className="w-full whitespace-nowrap text-start text-xs"

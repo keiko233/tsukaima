@@ -28,6 +28,7 @@ import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { FieldSelect } from "../../_modules/ui/field-select";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 const fieldClass =
@@ -397,15 +398,16 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 			</label>
 			<label className="block text-[11px] text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_action()}</span>
-				<select
-					className={fieldClass}
+				<FieldSelect
+					label={m.tasks_action()}
+					options={[
+						{ label: m.tasks_action_agent(), value: "agent_turn" },
+						{ label: m.tasks_action_workspace(), value: "workspace_turn" },
+						{ label: m.tasks_action_notify(), value: "notify" },
+					]}
 					value={actionKind}
-					onChange={(event) => setActionKind(event.target.value as typeof actionKind)}
-				>
-					<option value="agent_turn">{m.tasks_action_agent()}</option>
-					<option value="workspace_turn">{m.tasks_action_workspace()}</option>
-					<option value="notify">{m.tasks_action_notify()}</option>
-				</select>
+					onChange={(value) => setActionKind(value as typeof actionKind)}
+				/>
 			</label>
 			<label className="block text-[11px] text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_prompt_label()}</span>
@@ -418,15 +420,16 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 			<div className="grid grid-cols-2 gap-2">
 				<label className="block text-[11px] text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_recurrence()}</span>
-					<select
-						className={fieldClass}
-						value={recurrenceKind}
-						onChange={(event) => setRecurrenceKind(event.target.value as typeof recurrenceKind)}
-					>
-						<option value="once">{m.tasks_recurrence_once()}</option>
-						<option value="interval">{m.tasks_recurrence_interval()}</option>
-						<option value="calendar">{m.tasks_recurrence_calendar()}</option>
-					</select>
+					<FieldSelect
+					label={m.tasks_recurrence()}
+					options={[
+						{ label: m.tasks_recurrence_once(), value: "once" },
+						{ label: m.tasks_recurrence_interval(), value: "interval" },
+						{ label: m.tasks_recurrence_calendar(), value: "calendar" },
+					]}
+					value={recurrenceKind}
+					onChange={(value) => setRecurrenceKind(value as typeof recurrenceKind)}
+				/>
 				</label>
 				<label className="block text-[11px] text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_time_zone()}</span>
@@ -505,15 +508,16 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 			<div className="grid grid-cols-2 gap-2">
 				<label className="block text-[11px] text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_catch_up()}</span>
-					<select
-						className={fieldClass}
-						value={catchUp}
-						onChange={(event) => setCatchUp(event.target.value as typeof catchUp)}
-					>
-						<option value="skip">{m.tasks_catch_up_skip()}</option>
-						<option value="latest">{m.tasks_catch_up_latest()}</option>
-						<option value="all">{m.tasks_catch_up_all()}</option>
-					</select>
+					<FieldSelect
+					label={m.tasks_catch_up()}
+					options={[
+						{ label: m.tasks_catch_up_skip(), value: "skip" },
+						{ label: m.tasks_catch_up_latest(), value: "latest" },
+						{ label: m.tasks_catch_up_all(), value: "all" },
+					]}
+					value={catchUp}
+					onChange={(value) => setCatchUp(value as typeof catchUp)}
+				/>
 				</label>
 				<div className="flex items-end pb-1">
 					<EditorialSwitch

@@ -24,6 +24,11 @@ mock.module("@/paraglide/messages", () => ({
 		settings_ai_providers_base_url_required: () =>
 			"Required endpoint base URL (e.g. https://api.example.com/v1)",
 		settings_ai_providers_cancel: () => "Cancel",
+		cancel: () => "Cancel",
+		close: () => "Close",
+		policy_reset_draft: () => "Discard",
+		save: () => "Save",
+		settings_unsaved_changes: () => "Unsaved changes",
 		settings_ai_providers_cap_image: () => "Image input",
 		settings_ai_providers_cap_reasoning: () => "Reasoning",
 		settings_ai_providers_cap_sidechat: () => "Sidechat",
@@ -31,6 +36,8 @@ mock.module("@/paraglide/messages", () => ({
 		settings_ai_providers_collapse: () => "Collapse",
 		settings_ai_providers_collapse_all: () => "Collapse all",
 		settings_ai_providers_delete: () => "Delete",
+		settings_ai_providers_delete_confirm: ({ name }: Record<string, string>) =>
+			`Delete ${name}?`,
 		settings_ai_providers_description: () => "Configure AI providers",
 		settings_ai_providers_deselect_all: () => "Deselect all filtered",
 		settings_ai_providers_discover: () => "Discover models",

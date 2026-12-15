@@ -71,7 +71,7 @@ export function DirectoryDetailPage({
 					</div>
 					{trailing}
 				</header>
-				<div className="space-y-4 pt-4">{children}</div>
+				<div className="flex flex-col gap-4 pt-4">{children}</div>
 			</div>
 			</div>
 			{footer === undefined ? null : (

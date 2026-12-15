@@ -1,11 +1,15 @@
 import { Pin } from "lucide-react";
+import type { ReactNode } from "react";
 import type { MemoryRow } from "@tsukaima/contracts";
 
 /** Pure row renderer shared by the memories page and its WebUI smoke test. */
 export function MemoryRows({
+	actions,
 	emptyLabel = "No memories match these filters.",
 	memories,
 }: {
+	/** Per-memory controls, rendered inside the row so they stay next to their memory. */
+	readonly actions?: (memory: MemoryRow) => ReactNode;
 	readonly emptyLabel?: string;
 	readonly memories: readonly MemoryRow[];
 }) {
@@ -20,7 +24,7 @@ export function MemoryRows({
 				<li
 					key={memory.id}
 					data-memory-id={memory.id}
-					className="border-t border-border py-3 last:border-b"
+					className="flex flex-col gap-1.5 border-t border-border py-3 last:border-b"
 				>
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
 						<span className="tracking-wide uppercase">
@@ -33,10 +37,13 @@ export function MemoryRows({
 						<span className="min-w-0 truncate text-faint">{memory.id}</span>
 						<span className="ms-auto tabular-nums text-faint">{memory.updatedAt}</span>
 					</div>
-					<p className="mt-1.5 break-words text-sm text-ink">{memory.summary}</p>
+					<p className="break-words text-sm text-ink">{memory.summary}</p>
 					{memory.content !== memory.summary ? (
-						<p className="mt-1 break-words text-xs text-muted-foreground">{memory.content}</p>
+						<p className="break-words text-xs text-muted-foreground">{memory.content}</p>
 					) : null}
+					{actions === undefined ? null : (
+						<div className="flex flex-wrap items-center gap-1">{actions(memory)}</div>
+					)}
 				</li>
 			))}
 		</ul>

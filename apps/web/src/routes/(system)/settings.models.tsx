@@ -26,7 +26,7 @@ function MultimodalPluginLinks() {
 			{plugins.map((plugin) => (
 				<div
 					key={plugin.id}
-					className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0"
+					className="flex items-center justify-between gap-4 border-t border-border py-3 first:border-t-0"
 				>
 					<div className="min-w-0">
 						<span className="block truncate text-[13px] font-medium text-ink">{plugin.name}</span>
@@ -50,7 +50,7 @@ function MultimodalPluginLinks() {
 function SettingsModelsPage() {
 	return (
 		<SystemPage description={m.settings_models_description()} title={m.settings_tab_models()}>
-			<div className="space-y-7">
+			<div className="flex flex-col gap-7">
 				<AiProviderCards />
 				<ModelUsageGroup />
 				<ModelRoleCards />

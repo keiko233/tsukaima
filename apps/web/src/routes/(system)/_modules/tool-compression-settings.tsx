@@ -14,12 +14,13 @@ import {
 	PreferenceRow,
 	cn,
 } from "@tsukaima/ui";
-import { AlertTriangle, RefreshCw, Save, Sparkles } from "lucide-react";
+import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
 import { useId, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { FormActionBar } from "../../_modules/ui/form-action-bar";
 import { ToolCatalog } from "./tool-catalog";
 import {
 	NumberRow,
@@ -84,7 +85,7 @@ function Stat({ label, value, warn }: { label: string; value: string; warn?: boo
 
 function AlertSummary({ alert }: { alert: ToolCompressionAlert }) {
 	return (
-		<div className="space-y-1.5 text-xs">
+		<div className="flex flex-col gap-1.5 text-xs">
 			<div className="flex flex-wrap gap-x-4 gap-y-1">
 				<Stat label={m.tools_compression_stat_saved()} value={formatAmount(alert.totalSavedTokens)} />
 				<Stat
@@ -159,11 +160,10 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 		Number.isInteger(current.scheduleIntervalMinutes) &&
 		current.scheduleIntervalMinutes >= 5 &&
 		current.scheduleIntervalMinutes <= 43_200;
-	const canSave = draft !== null && minCharsValid && intervalValid && !update.isPending;
 	const hint = current.targetPromptHint ?? "";
 
 	return (
-		<div className="space-y-7">
+		<div className="flex flex-col gap-7">
 			<EditorialGroup framed title={m.tools_compression_settings_title()}>
 				<SwitchRow
 					checked={current.enabled}
@@ -258,7 +258,7 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 				/>
 			</EditorialGroup>
 			<EditorialGroup framed title={m.tools_compression_hint_label()}>
-				<div className="px-4 py-3">
+				<div className="py-3">
 					<textarea
 						aria-label={m.tools_compression_hint_label()}
 						aria-describedby={`${id}-hint-help`}
@@ -277,44 +277,31 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					</div>
 				</div>
 			</EditorialGroup>
-			<div className="flex flex-wrap items-center gap-2">
-				<Button
-					disabled={!canSave}
-					leadingIcon={<Save />}
-					loading={update.isPending}
-					size="sm"
-					onClick={() => {
-						update.mutate({
-							enabled: current.enabled,
-							hookTriggerOnNewTools: current.hookTriggerOnNewTools,
-							minDescriptionChars: current.minDescriptionChars,
-							onToolsUpdated: current.onToolsUpdated,
-							scheduleAutoCompress: current.scheduleAutoCompress,
-							scheduleEnabled: current.scheduleEnabled,
-							scheduleIntervalMinutes: current.scheduleIntervalMinutes,
-							scope: current.scope,
-							targetPromptHint: hint.trim().length === 0 ? null : hint.trim(),
-						});
-					}}
-				>
-					{m.tools_compression_save_settings()}
-				</Button>
-				{draft === null ? null : (
-					<Button
-						disabled={update.isPending}
-						size="sm"
-						variant="ghost"
-						onClick={() => setDraft(null)}
-					>
-						{m.tools_compression_discard_changes()}
-					</Button>
-				)}
-				{minCharsValid && intervalValid ? null : (
-					<p role="alert" className="basis-full text-xs text-terra">
-						{m.tools_compression_validation_error()}
-					</p>
-				)}
-			</div>
+			<FormActionBar
+				dirty={draft !== null}
+				saveDisabled={!minCharsValid || !intervalValid}
+				saveLabel={m.tools_compression_save_settings()}
+				saving={update.isPending}
+				onDiscard={() => setDraft(null)}
+				onSave={() => {
+					update.mutate({
+						enabled: current.enabled,
+						hookTriggerOnNewTools: current.hookTriggerOnNewTools,
+						minDescriptionChars: current.minDescriptionChars,
+						onToolsUpdated: current.onToolsUpdated,
+						scheduleAutoCompress: current.scheduleAutoCompress,
+						scheduleEnabled: current.scheduleEnabled,
+						scheduleIntervalMinutes: current.scheduleIntervalMinutes,
+						scope: current.scope,
+						targetPromptHint: hint.trim().length === 0 ? null : hint.trim(),
+					});
+				}}
+			/>
+			{minCharsValid && intervalValid ? null : (
+				<p role="alert" className="text-xs text-terra">
+					{m.tools_compression_validation_error()}
+				</p>
+			)}
 		</div>
 	);
 }
@@ -363,7 +350,7 @@ export function ToolCompressionSettings() {
 
 	const { alert, settings, tools } = state.data;
 	return (
-		<div className="space-y-7">
+		<div className="flex flex-col gap-7">
 			<AlertBanner
 				alert={alert}
 				checking={check.isPending}

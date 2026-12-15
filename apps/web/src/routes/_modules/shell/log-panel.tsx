@@ -19,12 +19,12 @@ import {
 import { Button, IconButton } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
 import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@tsukaima/ui/components/motion/select";
+	EditorialSelect,
+	EditorialSelectContent,
+	EditorialSelectItem,
+	EditorialSelectTrigger,
+	EditorialSelectValue,
+} from "@tsukaima/ui";
 import { logLevels as LOG_LEVELS, orpc, type LogLevel } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useLogStream } from "@/lib/use-log-stream";
@@ -183,22 +183,24 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 						value={search}
 						onChange={setSearch}
 					/>
-					<Select
+					<EditorialSelect
 						value={filterLevel}
 						onValueChange={(value) => setFilterLevel(value as LogFilter)}
 					>
-						<SelectTrigger className="h-8 w-32 text-xs">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">{m.diagnostics_logs_all_levels()}</SelectItem>
+						<EditorialSelectTrigger aria-label={m.diagnostics_logs_all_levels()} className="w-32">
+							<EditorialSelectValue />
+						</EditorialSelectTrigger>
+						<EditorialSelectContent>
+							<EditorialSelectItem value="all">
+								{m.diagnostics_logs_all_levels()}
+							</EditorialSelectItem>
 							{LOG_LEVELS.map((level) => (
-								<SelectItem key={level} value={level}>
+								<EditorialSelectItem key={level} value={level}>
 									{level}
-								</SelectItem>
+								</EditorialSelectItem>
 							))}
-						</SelectContent>
-					</Select>
+						</EditorialSelectContent>
+					</EditorialSelect>
 					<Button
 						aria-pressed={follow}
 						leadingIcon={<ArrowDownToLine />}

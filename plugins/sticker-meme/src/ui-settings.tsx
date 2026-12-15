@@ -5,6 +5,7 @@ import {
 	Button,
 	EditorialSwitch,
 	Field,
+	FieldSelect,
 	Input,
 	PluginPage,
 	PluginSection,
@@ -21,7 +22,6 @@ import { DEFAULT_STICKER_DECISION_PROMPT, STICKER_DECISION_PROMPT_MAX_CHARS } fr
 import { JobProgressCard } from "./ui-inspector.tsx";
 import {
 	AUTO_MODEL_OPTION,
-	controlClass,
 	CUSTOM_MODEL_OPTION,
 	decodeModelOption,
 	encodeModelOption,
@@ -277,43 +277,42 @@ export function StickerSettingsPanel() {
 			<PluginSection description={t.t("semantic_hint")} title={t.t("semantic")}>
 				<div className="space-y-3">
 					<PreferenceRow label={t.t("semantic_mode")}>
-						<select
-							aria-label={t.t("semantic_mode")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("semantic_mode")}
+							options={[
+								{ label: t.t("semantic_mode_heuristic"), value: "heuristic" },
+								{ label: t.t("semantic_mode_auto"), value: "auto" },
+								{ label: t.t("semantic_mode_vision"), value: "vision" },
+							]}
 							value={semanticMode}
-							onChange={(e) => setSemanticMode(e.target.value as SemanticMode)}
-						>
-							<option value="heuristic">{t.t("semantic_mode_heuristic")}</option>
-							<option value="auto">{t.t("semantic_mode_auto")}</option>
-							<option value="vision">{t.t("semantic_mode_vision")}</option>
-						</select>
+							onChange={(value) => setSemanticMode(value as SemanticMode)}
+						/>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("semantic_model")}>
-						<select
-							aria-label={t.t("semantic_model")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("semantic_model")}
+							options={[
+								{ label: t.t("semantic_model_auto"), value: AUTO_MODEL_OPTION },
+								...(configuredCustom
+									? [
+											{
+												label: t.t("semantic_model_custom", { model: configModelId || "custom" }),
+												value: CUSTOM_MODEL_OPTION,
+											},
+										]
+									: []),
+								...availableModels.map((model) => ({
+									label: `${model.name} (${model.providerId} · ${
+										model.supportsImage
+											? t.t("semantic_model_vision_tag")
+											: t.t("semantic_model_text_tag")
+									})`,
+									value: encodeModelOption(model.providerId, model.id),
+								})),
+							]}
 							value={selectedModelChoice}
-							onChange={(e) => setSelectedModelChoice(e.target.value)}
-						>
-							<option value={AUTO_MODEL_OPTION}>{t.t("semantic_model_auto")}</option>
-							{configuredCustom ? (
-								<option value={CUSTOM_MODEL_OPTION}>
-									{t.t("semantic_model_custom", { model: configModelId || "custom" })}
-								</option>
-							) : null}
-							{availableModels.map((model) => (
-								<option
-									key={encodeModelOption(model.providerId, model.id)}
-									value={encodeModelOption(model.providerId, model.id)}
-								>
-									{model.name} ({model.providerId} ·{" "}
-									{model.supportsImage
-										? t.t("semantic_model_vision_tag")
-										: t.t("semantic_model_text_tag")}
-									)
-								</option>
-							))}
-						</select>
+							onChange={setSelectedModelChoice}
+						/>
 					</PreferenceRow>
 					{availableModels.length === 0 && !configuredCustom ? (
 						<div className="text-[11px] text-muted-foreground">{t.t("semantic_models_empty")}</div>
@@ -329,18 +328,12 @@ export function StickerSettingsPanel() {
 						{t.t("semantic_model_save")}
 					</Button>
 					<PreferenceRow label={t.t("semantic_pack")}>
-						<select
-							aria-label={t.t("semantic_pack")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("semantic_pack")}
+							options={packs.map((pack) => ({ label: pack.name, value: pack.id }))}
 							value={reclassifyPackId}
-							onChange={(e) => setReclassifyPackId(e.target.value)}
-						>
-							{packs.map((pack) => (
-								<option key={pack.id} value={pack.id}>
-									{pack.name}
-								</option>
-							))}
-						</select>
+							onChange={setReclassifyPackId}
+						/>
 					</PreferenceRow>
 					<Button
 						disabled={reclassifying || reclassifyPackId.length === 0}
