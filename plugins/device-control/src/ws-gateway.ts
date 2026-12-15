@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import {
 	deviceActResultSchema,
 	deviceExecResultSchema,
 	deviceNodeEnvelopeSchema,
 	deviceObservationResultSchema,
+	isTskbFrame,
 	type DeviceActRequest,
 	type DeviceActResult,
 	type DeviceAutopilotRequest,
@@ -14,6 +14,9 @@ import {
 	type DeviceNodeEventPayload,
 	type DeviceObservationResult,
 	type DeviceObserveOptions,
+	type DeviceStreamKeyframeCommand,
+	type DeviceStreamStartCommand,
+	type DeviceStreamStopCommand,
 	type DeviceTargetDescriptor,
 	type DeviceUiNode,
 	type DeviceWatcherSpec,
@@ -27,17 +30,22 @@ import {
 } from "./manifest.ts";
 import {
 	applyDeviceNodeEvent,
-	dispatchRemoteNodeCommand,
 	applyManualHumanYieldLease,
-	areTargetMapsSemanticallyEqual,
-	hasMountedNodeChanged,
+	applyNodeHeartbeat,
+	applyNodeHelloHandshake,
 	buildGatewaySnapshot,
+	dispatchRemoteNodeCommand,
+	handleNodeBinaryMessage,
+	hasMountedNodeChanged,
 	invokeLocalNodeHandler,
 	mergeTargetDescriptorsPreservingYield,
+	resolveNodeCapabilities,
+	type BinaryMediaListener,
 	type ConnectedNodeSession,
 	type GatewayIngressSocket,
 	type GatewaySocketData,
 	type LocalNodeCommandHandler,
+	type NodeCapabilities,
 	type PendingGatewayRpc,
 } from "./ws-gateway-events.ts";
 
@@ -54,6 +62,7 @@ export interface LocalNodeMountSpec {
 }
 
 export class DeviceGatewayService {
+	private readonly binaryMediaListeners = new Set<BinaryMediaListener>();
 	private currentConfig: DeviceControlConfig;
 	private disposeHttp: (() => void) | undefined;
 	private disposeWs: (() => void) | undefined;
@@ -125,6 +134,35 @@ export class DeviceGatewayService {
 		return () => {
 			this.disconnectListeners.delete(listener);
 		};
+	}
+	public onBinaryMedia(listener: BinaryMediaListener): () => void {
+		this.binaryMediaListeners.add(listener);
+		return () => {
+			this.binaryMediaListeners.delete(listener);
+		};
+	}
+
+	public getNodeCapabilities(targetId: string): NodeCapabilities | null {
+		return resolveNodeCapabilities(this.nodes, targetId);
+	}
+
+	public sendBinaryToNode(nodeId: string, packet: Uint8Array): boolean {
+		const session = this.nodes.get(nodeId);
+		if (session?.socket === undefined || session.binaryFrames !== true) return false;
+		try {
+			session.socket.send(packet);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	public sendStreamCommand(
+		nodeId: string,
+		payload: DeviceStreamStartCommand | DeviceStreamStopCommand | DeviceStreamKeyframeCommand,
+		signal?: AbortSignal,
+	): Promise<unknown> {
+		return this.sendCommand(nodeId, payload, signal);
 	}
 
 	public async setHumanYieldLease(
@@ -270,12 +308,19 @@ export class DeviceGatewayService {
 					const nodeId = socket.state.nodeId;
 					if (nodeId !== undefined) this.detachNode(nodeId, socket);
 				},
-				createInitialState: (principal) => ({
-					nodeId: undefined,
-					principal,
-				}),
+				createInitialState: (principal) => ({ nodeId: undefined, principal }),
 				maxPayloadBytes: MAX_WS_PAYLOAD_BYTES,
 				message: (socket, rawMessage) => {
+					if (rawMessage instanceof Uint8Array && isTskbFrame(rawMessage)) {
+						handleNodeBinaryMessage({
+							binaryMediaListeners: this.binaryMediaListeners,
+							nodes: this.nodes,
+							pending: this.pending,
+							rawPacket: rawMessage,
+							socket,
+						});
+						return;
+					}
 					const text =
 						typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage);
 					this.handleMessage(socket, text);
@@ -298,11 +343,8 @@ export class DeviceGatewayService {
 		const enabledChanged = this.currentConfig.enabled !== next.enabled;
 		this.currentConfig = next;
 		if (enabledChanged) {
-			if (!next.enabled) {
-				await this.stop();
-			} else {
-				await this.start();
-			}
+			if (!next.enabled) await this.stop();
+			else await this.start();
 		} else {
 			this.onStateChange?.();
 		}
@@ -580,67 +622,19 @@ export class DeviceGatewayService {
 		const envelope = checked.data;
 		switch (envelope.type) {
 			case "node.hello": {
-				const now = Date.now();
-				const previous = this.nodes.get(envelope.nodeId);
-				if (previous?.builtin === true) {
-					try {
-						socket.close(1008, "reserved_builtin_node_id");
-					} catch {}
-					return;
-				}
-				if (previous?.socket !== undefined && previous.socket !== socket) {
-					try {
-						previous.socket.close(1000, "superseded");
-					} catch {}
-				}
-				socket.state.nodeId = envelope.nodeId;
-				const targets = mergeTargetDescriptorsPreservingYield(envelope.targets, previous?.targets);
-				this.nodes.set(envelope.nodeId, {
-					authActorId: socket.principal.actorId,
-					authKind: socket.principal.kind,
-					connectedAtMs: now,
-					...(envelope.hostname === undefined ? {} : { hostname: envelope.hostname }),
-					lastHeartbeatMs: now,
-					nodeId: envelope.nodeId,
-					nodeName: envelope.nodeName,
-					...(socket.remoteAddress === undefined ? {} : { remoteAddress: socket.remoteAddress }),
-					socket,
-					targets,
-					version: envelope.version,
-				});
-				this.sendEnvelope(socket, {
-					acceptedAtMs: now,
+				const accepted = applyNodeHelloHandshake({
+					envelope,
 					heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
-					nodeId: envelope.nodeId,
-					type: "host.welcome",
+					nodes: this.nodes,
+					sendEnvelope: (sock, env) => this.sendEnvelope(sock, env),
+					socket,
+					watchers: this.watchers,
 				});
-				for (const watcher of this.watchers.values()) {
-					if (targets.has(watcher.targetId)) {
-						this.sendEnvelope(socket, {
-							payload: { command: "watch.upsert", watcher },
-							requestId: randomUUID(),
-							type: "host.command",
-						});
-					}
-				}
-				this.onStateChange?.();
+				if (accepted) this.onStateChange?.();
 				break;
 			}
 			case "node.heartbeat": {
-				const session = this.nodes.get(envelope.nodeId);
-				if (session === undefined || session.socket !== socket) return;
-				const now = Date.now();
-				session.lastHeartbeatMs = now;
-				let targetsChanged = false;
-				if (envelope.targets !== undefined) {
-					const nextTargets = mergeTargetDescriptorsPreservingYield(
-						envelope.targets,
-						session.targets,
-					);
-					targetsChanged = !areTargetMapsSemanticallyEqual(session.targets, nextTargets, now);
-					session.targets = nextTargets;
-				}
-				if (targetsChanged) this.onStateChange?.();
+				if (applyNodeHeartbeat(this.nodes, socket, envelope)) this.onStateChange?.();
 				break;
 			}
 			case "node.result": {
@@ -659,9 +653,7 @@ export class DeviceGatewayService {
 					events: this.events,
 					payload: envelope.payload,
 					removeOnceWatcher: (watcherId) => {
-						if (this.watchers.get(watcherId)?.once === true) {
-							this.watchers.delete(watcherId);
-						}
+						if (this.watchers.get(watcherId)?.once === true) this.watchers.delete(watcherId);
 					},
 					session,
 					yieldCooldownMs: this.currentConfig.yieldCooldownMs,
