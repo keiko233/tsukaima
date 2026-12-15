@@ -454,6 +454,7 @@ export class HostSshManager {
 			}
 			case "watch.remove":
 				return { removed: rt.watchers.remove(payload.watcherId) };
+			case "action_policy":
 			case "autopilot": {
 				const req = payload.request;
 				if (req.action === "emergency_stop") {
@@ -465,7 +466,8 @@ export class HostSshManager {
 					throw new Error(`target_not_found:${req.targetId}`);
 				}
 				if (req.action === "status") return rt.autopilot.status(req.targetId);
-				if (req.action === "stop") return await rt.autopilot.stop(req.targetId, "stopped");
+				if (req.action === "stop")
+					return await rt.autopilot.stop(req.targetId, "stopped", req.executionId);
 				return rt.autopilot.start(req);
 			}
 			case "emergency_stop":

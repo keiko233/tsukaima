@@ -33,7 +33,14 @@ export interface ConnectedDeviceNodeSummary {
 export interface DeviceEventRecord {
 	readonly detail: string;
 	readonly id: string;
-	readonly kind: "watcher.triggered" | "human.intervened" | "autopilot.status";
+	readonly executionId?: string;
+	readonly goalId?: string;
+	readonly kind:
+		| "watcher.triggered"
+		| "human.intervened"
+		| "autopilot.status"
+		| "action_policy.status"
+		| "node.disconnected";
 	readonly nodeId: string;
 	readonly occurredAtMs: number;
 	readonly targetId: string;

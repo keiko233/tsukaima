@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { goalStatusSchema } from "../goals.ts";
 import { scheduleActionKindSchema, scheduleStatusSchema } from "../schedules.ts";
 import { liveEventTimestampSchema } from "./internal.ts";
 import { deliveryStatusSchema, sessionBaselineSchema } from "./messages.ts";
@@ -113,7 +114,17 @@ export const liveSessionBaselineEventSchema = liveEventTimestampSchema.extend({
 });
 export type LiveSessionBaselineEvent = z.infer<typeof liveSessionBaselineEventSchema>;
 
+export const liveGoalUpdatedEventSchema = liveEventTimestampSchema.extend({
+	goalId: z.string().min(1),
+	sessionId: z.string().min(1),
+	stage: z.string(),
+	status: goalStatusSchema,
+	type: z.literal("goal.updated"),
+});
+export type LiveGoalUpdatedEvent = z.infer<typeof liveGoalUpdatedEventSchema>;
+
 export const liveEventSchema = z.discriminatedUnion("type", [
+	liveGoalUpdatedEventSchema,
 	liveSnapshotEventSchema,
 	liveHeartbeatEventSchema,
 	liveMessageReceivedEventSchema,

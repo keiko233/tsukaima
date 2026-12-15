@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
 	DeviceHostCommandPayload,
+	DeviceHostEnvelope,
 	DeviceNodeEventPayload,
 	DeviceTargetDescriptor,
 	DeviceWatcherSpec,
@@ -319,6 +320,7 @@ export function applyDeviceNodeEvent(input: {
 			removeOnceWatcher(payload.watcherId);
 			appendEventRing(events, {
 				detail: payload.detail,
+				...(payload.goalId === undefined ? {} : { goalId: payload.goalId }),
 				id: randomUUID(),
 				kind: "watcher.triggered",
 				nodeId: session.nodeId,
@@ -349,22 +351,27 @@ export function applyDeviceNodeEvent(input: {
 			});
 			break;
 		}
+		case "action_policy.status":
 		case "autopilot.status": {
+			const policyState =
+				payload.event === "action_policy.status" ? payload.policy : payload.autopilot;
 			const target = session.targets.get(payload.targetId);
 			if (target !== undefined) {
 				session.targets.set(payload.targetId, {
 					...target,
-					autopilot: payload.autopilot,
+					autopilot: policyState,
 				});
 			}
 			appendEventRing(events, {
 				detail:
 					payload.reason ??
-					(payload.autopilot.active
-						? `Autopilot running (${payload.autopilot.goal ?? "goal"})`
-						: "Autopilot stopped"),
+					(policyState.active
+						? `Action-policy loop running (${policyState.goal ?? "subtask"})`
+						: "Action-policy loop stopped"),
+				...(policyState.executionId === undefined ? {} : { executionId: policyState.executionId }),
+				...(policyState.goalId === undefined ? {} : { goalId: policyState.goalId }),
 				id: randomUUID(),
-				kind: "autopilot.status",
+				kind: payload.event,
 				nodeId: session.nodeId,
 				occurredAtMs: payload.occurredAtMs,
 				targetId: payload.targetId,
@@ -372,4 +379,50 @@ export function applyDeviceNodeEvent(input: {
 			break;
 		}
 	}
+}
+
+export function dispatchRemoteNodeCommand(options: {
+	nodeId: string;
+	payload: DeviceHostCommandPayload;
+	pending: Map<string, PendingGatewayRpc>;
+	sendEnvelope: (socket: GatewayIngressSocket, envelope: DeviceHostEnvelope) => void;
+	signal?: AbortSignal | undefined;
+	socket: GatewayIngressSocket;
+	timeoutMs: number;
+}): Promise<unknown> {
+	const { nodeId, payload, pending, sendEnvelope, signal, socket, timeoutMs } = options;
+	const requestId = randomUUID();
+	return new Promise<unknown>((resolve, reject) => {
+		const onAbort = () => {
+			const active = pending.get(requestId);
+			if (active === undefined) return;
+			clearTimeout(active.timer);
+			pending.delete(requestId);
+			reject(new Error("command_aborted"));
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			pending.delete(requestId);
+			reject(new Error(`command_timeout:${payload.command}`));
+		}, timeoutMs);
+		if (signal?.aborted === true) {
+			clearTimeout(timer);
+			reject(new Error("command_aborted"));
+			return;
+		}
+		signal?.addEventListener("abort", onAbort, { once: true });
+		pending.set(requestId, {
+			nodeId,
+			reject: (err) => {
+				signal?.removeEventListener("abort", onAbort);
+				reject(err);
+			},
+			resolve: (res) => {
+				signal?.removeEventListener("abort", onAbort);
+				resolve(res);
+			},
+			timer,
+		});
+		sendEnvelope(socket, { payload, requestId, type: "host.command" });
+	});
 }

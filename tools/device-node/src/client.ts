@@ -61,6 +61,7 @@ export class DeviceNodeClient {
 						detail,
 						event: "watcher.triggered",
 						occurredAtMs: Date.now(),
+						...(spec.goalId === undefined ? {} : { goalId: spec.goalId }),
 						targetId: spec.targetId,
 						watcherId: spec.watcherId,
 					},
@@ -297,6 +298,7 @@ export class DeviceNodeClient {
 			case "watch.remove": {
 				return { removed: this.watchers.remove(commandPayload.watcherId) };
 			}
+			case "action_policy":
 			case "autopilot": {
 				const req = commandPayload.request;
 				if (req.action === "emergency_stop") {
@@ -306,7 +308,8 @@ export class DeviceNodeClient {
 				if (req.targetId === undefined) throw new Error("target_id_required");
 				await this.ensureDriver(req.targetId);
 				if (req.action === "status") return this.autopilot.status(req.targetId);
-				if (req.action === "stop") return await this.autopilot.stop(req.targetId, "stopped");
+				if (req.action === "stop")
+					return await this.autopilot.stop(req.targetId, "stopped", req.executionId);
 				return this.autopilot.start(req);
 			}
 			case "emergency_stop": {

@@ -29,7 +29,7 @@ import type {
 } from "./chat-host-types.ts";
 
 /** Execution surface allowed to receive a given tool. */
-export type TsukaimaToolSurface = "chat" | "coding" | "both";
+export type TsukaimaToolSurface = "chat" | "coding" | "goal" | "both";
 
 /** Native coding tools that must NEVER be injected into ordinary IM chat sessions. */
 export const RESERVED_CODING_TOOL_NAMES: ReadonlySet<string> = new Set([

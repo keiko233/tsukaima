@@ -43,6 +43,10 @@ export interface TurnAuthTrackerDeps {
 export class TurnAuthTracker {
 	readonly turnSenders = new Map<string, Map<string, TurnSenderBinding>>();
 	readonly workspaceCompletionPrincipals = new Map<string, WorkspaceCompletionPrincipal>();
+	private readonly goalPrincipals = new Map<
+		string,
+		{ readonly isAdmin: boolean; readonly senderId: string | null }
+	>();
 	private readonly sessionKindByDurableId = new Map<string, string>();
 	private readonly deps: TurnAuthTrackerDeps;
 
@@ -59,6 +63,18 @@ export class TurnAuthTracker {
 
 	deleteCompletionPrincipal(completionRequestId: string): void {
 		this.workspaceCompletionPrincipals.delete(completionRequestId);
+	}
+
+	/**
+	 * Freezes the Goal owner's verified identity for the Goal's own session. Background Goal
+	 * turns have no ambient IM sender, so device and elevated tools must resolve this snapshot
+	 * instead of falling back to an unauthenticated `goal` conversation.
+	 */
+	registerGoalPrincipal(
+		durableConversationId: string,
+		principal: { readonly isAdmin: boolean; readonly senderId: string | null },
+	): void {
+		this.goalPrincipals.set(durableConversationId, principal);
 	}
 
 	clearCompletionPrincipals(): void {
@@ -234,6 +250,19 @@ export class TurnAuthTracker {
 	async resolveToolCallerContext(
 		durableConversationId: string,
 	): Promise<Awaited<ReturnType<typeof resolveImCallerContext>>> {
+		const goalPrincipal = this.goalPrincipals.get(durableConversationId);
+		if (goalPrincipal !== undefined) {
+			return await resolveImCallerContext({
+				conversationId: durableConversationId,
+				database: this.deps.domainDatabase(),
+				overrides: {
+					isAdmin: goalPrincipal.isAdmin,
+					...(goalPrincipal.isAdmin ? { role: "admin" } : {}),
+					turnBoundSender: goalPrincipal.senderId,
+				},
+				settings: this.deps.pluginSettings(),
+			});
+		}
 		const adminPrincipal =
 			this.workspaceCompletionAdminPrincipal(durableConversationId) ??
 			(await this.scheduleAdminPrincipal(durableConversationId));
@@ -335,6 +364,7 @@ export class TurnAuthTracker {
 			capabilities: policy.capabilities,
 			chatSurfaceOmitted: host.modelToolNamesNotForSurface("chat"),
 			codingSurfaceOmitted: host.modelToolNamesNotForSurface("coding"),
+			goalSurfaceOmitted: host.modelToolNamesNotForSurface("goal"),
 			kind,
 			proactiveTools,
 			readFailed,

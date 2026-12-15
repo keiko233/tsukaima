@@ -18,6 +18,7 @@ import type { DependencyInstaller } from "../services/dependency-installer.ts";
 import type { FollowUpIntentStore } from "../services/follow-up-intents.ts";
 import { GitHubCliService, githubHostFromApiUrl } from "../services/github-cli-service.ts";
 import { GitHubService } from "../services/github-service.ts";
+import type { GoalService } from "../services/goals/goal-service.ts";
 import type { HookBus } from "../services/hook-bus.ts";
 import type { MediaService } from "../services/media-service.ts";
 import type { MemoryService } from "../services/memory-service.ts";
@@ -60,6 +61,7 @@ import {
 } from "./tool-extensions.ts";
 import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 import type { LifecycleOptions } from "./types.ts";
+import { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
 import { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
 
 export interface PlatformExecutionGraph {
@@ -67,6 +69,8 @@ export interface PlatformExecutionGraph {
 	readonly dataHygiene: DataHygieneService;
 	readonly github: GitHubService;
 	readonly githubAuth: GitHubCliService;
+	readonly goalCoordinator: LifecycleGoalCoordinator;
+	readonly goals: GoalService;
 	readonly pluginConversations: PluginConversationService;
 	readonly pluginHost: PluginHost;
 	readonly repository: RepositoryService;
@@ -425,6 +429,24 @@ export function createPlatformExecutionGraph(params: {
 	});
 	localRefs.dataHygiene = dataHygiene;
 
+	const goalCoordinator = new LifecycleGoalCoordinator({
+		conversationHost: host.conversationHost,
+		domainDatabase: host.domainDatabase,
+		hooks,
+		onGoalSessionStarted: async (goal) => {
+			turnAuth.registerGoalPrincipal(goal.durableConversationId, {
+				isAdmin: goal.ownerIsAdmin,
+				senderId: goal.ownerPlatformId ?? goal.ownerUserId,
+			});
+			await turnAuth.applySessionToolPolicy(goal.durableConversationId, {
+				capabilities: goal.allowedCapabilities,
+			});
+		},
+		pluginHost: () => pluginHost,
+		runtimeLog,
+		sessionMessaging: () => sessionMessaging,
+	});
+
 	const toolExtensions = createLifecycleToolExtensions({
 		activeModelProviderId: () => modelRuntime.activeProviderId,
 		applyRuntimeSettings: host.applyRuntimeSettings,
@@ -435,6 +457,7 @@ export function createPlatformExecutionGraph(params: {
 		dataHygiene,
 		domainDatabase: host.domainDatabase,
 		env,
+		goals: goalCoordinator.service,
 		pluginHost,
 		promptHooks,
 		restartCoordinator,
@@ -456,6 +479,8 @@ export function createPlatformExecutionGraph(params: {
 		dataHygiene,
 		github,
 		githubAuth,
+		goalCoordinator,
+		goals: goalCoordinator.service,
 		pluginConversations,
 		pluginHost,
 		repository,

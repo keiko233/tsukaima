@@ -18,7 +18,7 @@ export const chatObjects = sqliteTable(
 		createdAt: text("created_at").notNull().default(now),
 		id: text("id").primaryKey(),
 		kind: text("kind", {
-			enum: ["private", "group", "webui", "workspace", "task", "plugin"],
+			enum: ["private", "group", "webui", "workspace", "goal", "task", "plugin"],
 		}).notNull(),
 		muted: integer("muted").notNull().default(0),
 		pinned: integer("pinned").notNull().default(0),
@@ -56,7 +56,7 @@ export const conversations = sqliteTable(
 		id: text("id").primaryKey(),
 		isReceiving: integer("is_receiving").notNull().default(0),
 		kind: text("kind", {
-			enum: ["private", "group", "webui", "workspace", "task", "plugin"],
+			enum: ["private", "group", "webui", "workspace", "goal", "task", "plugin"],
 		}).notNull(),
 		/** Monotonic timeline allocator for `messages.seq` and run segment anchors. */
 		nextSeq: integer("next_seq").notNull().default(1),

@@ -8,3 +8,4 @@ export * from "./schema/schedules-and-features.ts";
 export * from "./schema/harness.ts";
 export * from "./schema/memory-vfs.ts";
 export * from "./schema/auth-machine-tokens.ts";
+export * from "./schema/goals.ts";

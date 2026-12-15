@@ -64,11 +64,12 @@ function deliveryNotice(status: DeliveryStatus): string {
 }
 
 function chatKindLabel(
-	kind: "private" | "group" | "webui" | "workspace" | "task" | "plugin",
+	kind: "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin",
 ): string {
 	if (kind === "group") return m.external_group_chat();
 	if (kind === "private") return m.external_private_chat();
 	if (kind === "workspace") return m.workspace_kind();
+	if (kind === "goal") return m.tab_goals();
 	return m.local_chat();
 }
 

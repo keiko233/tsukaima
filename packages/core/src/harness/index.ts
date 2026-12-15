@@ -7,6 +7,7 @@ import {
 } from "./types.ts";
 
 export const TSUKAIMA_CHAT_HARNESS_NAME = HARNESS_NAMES.chat;
+export const TSUKAIMA_GOAL_HARNESS_NAME = HARNESS_NAMES.goal;
 export const TSUKAIMA_WORKSPACE_HARNESS_NAME = HARNESS_NAMES.workspace;
 
 export {
@@ -85,15 +86,16 @@ export function assertNoCodingToolsOnChatSurface(
 }
 
 /**
- * Filter unified tool registrations for a target harness surface (`chat` vs `workspace`).
- * Always strips coding-only and reserved coding tools from the `chat` surface.
+ * Filter unified tool registrations for a target harness surface
+ * (`chat`, `goal`, or `workspace`). Chat and Goal surfaces always strip coding-only and
+ * reserved coding tools; the Goal surface is a non-coding operational surface.
  */
 export function filterToolsForSurface(
 	registrations: readonly TsukaimaToolRegistration[],
 	surface: HarnessSurface,
 ): AnyTool[] {
 	const allowed = registrations.filter((registration) => {
-		if (surface === "chat") {
+		if (surface === "chat" || surface === "goal") {
 			if (registration.surface === "coding") return false;
 			if (
 				RESERVED_CODING_TOOL_NAMES.has(registration.name) ||
@@ -105,7 +107,7 @@ export function filterToolsForSurface(
 		}
 		return registration.surface === "coding" || registration.surface === "both";
 	});
-	if (surface === "chat") {
+	if (surface === "chat" || surface === "goal") {
 		assertNoCodingToolsOnChatSurface(allowed);
 	}
 	return allowed.map((registration) => registration.tool);

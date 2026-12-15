@@ -43,6 +43,8 @@ import {
 	createDataHygieneToolsExtension,
 } from "../services/data-hygiene-tools.ts";
 import { readGitIdentity } from "../services/git-identity.ts";
+import type { GoalService } from "../services/goals/goal-service.ts";
+import { GOAL_TOOL_NAMES, createGoalToolsExtension } from "../services/goals/goal-tools.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
 import type { PromptHookService } from "../services/prompt-hooks.ts";
 import { PROMPT_TOOL_NAMES, createPromptTools } from "../services/prompt-tools.ts";
@@ -91,6 +93,7 @@ export function reservedModelToolNames(): readonly string[] {
 		...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
 		...DATA_HYGIENE_ADMIN_TOOL_NAMES,
 		...CHAT_SELF_TUNE_TOOL_NAMES,
+		...GOAL_TOOL_NAMES,
 	];
 }
 
@@ -101,6 +104,7 @@ export interface LifecycleToolExtensions {
 	readonly chatSelfTuneToolsExtension: DurableExtension;
 	readonly codingAgentToolsExtension: DurableExtension;
 	readonly dataHygieneToolsExtension: DurableExtension;
+	readonly goalToolsExtension: DurableExtension;
 	readonly scheduleToolsExtension: DurableExtension;
 	readonly toolCompressionToolsExtension: DurableExtension;
 	readonly workspaceToolsExtension: DurableExtension;
@@ -116,6 +120,7 @@ export function createLifecycleToolExtensions(input: {
 	readonly dataHygiene: DataHygieneService;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly env: Readonly<Record<string, string | undefined>>;
+	readonly goals: GoalService;
 	readonly pluginHost: PluginHost;
 	readonly promptHooks: PromptHookService;
 	readonly restartCoordinator: RestartCoordinator;
@@ -363,6 +368,23 @@ export function createLifecycleToolExtensions(input: {
 		service: input.dataHygiene,
 	});
 
+	const goalToolsExtension = createGoalToolsExtension({
+		audit: input.audit,
+		logger: input.runtimeLog,
+		resolveCaller: async (durableConversationId) => {
+			const caller = await input.turnAuth.resolveToolCallerContext(durableConversationId);
+			return {
+				...(caller.chatKind === undefined ? {} : { chatKind: caller.chatKind }),
+				...(caller.isAdmin === undefined ? {} : { isAdmin: caller.isAdmin }),
+				...(caller.senderPlatformId === undefined ? {} : { platformId: caller.senderPlatformId }),
+				...(caller.domainConversationId === undefined
+					? {}
+					: { sessionId: caller.domainConversationId }),
+			};
+		},
+		service: input.goals,
+	});
+
 	return {
 		adminOpsToolsExtension,
 		adminRuntimeToolsExtension,
@@ -370,6 +392,7 @@ export function createLifecycleToolExtensions(input: {
 		chatSelfTuneToolsExtension,
 		codingAgentToolsExtension,
 		dataHygieneToolsExtension,
+		goalToolsExtension,
 		scheduleToolsExtension,
 		toolCompressionToolsExtension,
 		workspaceToolsExtension,
@@ -454,5 +477,6 @@ export function buildDynamicHostExtensions(input: {
 		input.extensions.toolCompressionToolsExtension,
 		input.extensions.dataHygieneToolsExtension,
 		input.extensions.chatSelfTuneToolsExtension,
+		input.extensions.goalToolsExtension,
 	];
 }

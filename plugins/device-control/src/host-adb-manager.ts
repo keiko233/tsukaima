@@ -433,6 +433,7 @@ export class HostAdbManager {
 				return { ok: true, watcherId: commandPayload.watcher.watcherId };
 			case "watch.remove":
 				return { removed: this.watchers.remove(commandPayload.watcherId) };
+			case "action_policy":
 			case "autopilot": {
 				const req = commandPayload.request;
 				if (req.action === "emergency_stop") {
@@ -441,7 +442,8 @@ export class HostAdbManager {
 				}
 				if (req.targetId === undefined) throw new Error("target_id_required");
 				if (req.action === "status") return this.autopilot.status(req.targetId);
-				if (req.action === "stop") return await this.autopilot.stop(req.targetId, "stopped");
+				if (req.action === "stop")
+					return await this.autopilot.stop(req.targetId, "stopped", req.executionId);
 				return this.autopilot.start(req);
 			}
 			case "emergency_stop":

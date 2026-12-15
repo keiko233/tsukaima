@@ -42,7 +42,9 @@ export type PluginHookName =
 	| "session.baseline"
 	| "tools.changed"
 	| "tool.compression.alert"
-	| "workspace.status";
+	| "workspace.status"
+	| "goal.external_event"
+	| "goal.updated";
 
 export interface PluginHook {
 	name: PluginHookName;

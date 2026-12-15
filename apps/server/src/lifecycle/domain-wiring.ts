@@ -33,6 +33,7 @@ import { DependencyInstaller } from "../services/dependency-installer.ts";
 import type { FollowUpIntentStore } from "../services/follow-up-intents.ts";
 import type { GitHubCliService } from "../services/github-cli-service.ts";
 import type { GitHubService } from "../services/github-service.ts";
+import type { GoalService } from "../services/goals/goal-service.ts";
 import { HookBus } from "../services/hook-bus.ts";
 import type { MediaService } from "../services/media-service.ts";
 import type { MemoryService } from "../services/memory-service.ts";
@@ -70,6 +71,7 @@ import type { McpOAuthCallbackHandler } from "./plugin-bindings.ts";
 import type { LifecycleToolExtensions } from "./tool-extensions.ts";
 import { TurnAuthTracker } from "./turn-auth-tracker.ts";
 import type { LifecycleOptions, LifecycleState } from "./types.ts";
+import type { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
 import type { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
 
 export interface LifecycleHostCallbacks {
@@ -122,6 +124,8 @@ export interface LifecycleDomainGraph {
 	readonly followUpIntents: FollowUpIntentStore;
 	readonly github: GitHubService;
 	readonly githubAuth: GitHubCliService;
+	readonly goalCoordinator: LifecycleGoalCoordinator;
+	readonly goals: GoalService;
 	readonly hooks: HookBus;
 	readonly logger: Logger;
 	readonly logs: LogBuffer;
@@ -438,6 +442,8 @@ export function createLifecycleDomainGraph(
 		dataHygiene,
 		github,
 		githubAuth,
+		goalCoordinator,
+		goals,
 		pluginConversations,
 		pluginHost,
 		repository,
@@ -480,6 +486,8 @@ export function createLifecycleDomainGraph(
 		followUpIntents,
 		github,
 		githubAuth,
+		goalCoordinator,
+		goals,
 		hooks,
 		logger,
 		logs,
@@ -556,6 +564,7 @@ export class LifecycleServiceContainer {
 	readonly followUpIntents: FollowUpIntentStore;
 	readonly github: GitHubService;
 	readonly githubAuth: GitHubCliService;
+	readonly goals: GoalService;
 	readonly replyDispatcher: ReplyDispatcher;
 	readonly sessionBaselines: SessionBaselineStore;
 	readonly outbound: OutboundService;
@@ -597,6 +606,7 @@ export class LifecycleServiceContainer {
 		this.followUpIntents = g.followUpIntents;
 		this.github = g.github;
 		this.githubAuth = g.githubAuth;
+		this.goals = g.goals;
 		this.hooks = g.hooks;
 		this.logger = g.logger;
 		this.logs = g.logs;

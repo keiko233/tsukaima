@@ -387,8 +387,13 @@ describe("built-in plugin panels", () => {
 			["zh-cn", "settings", "敏感应用拦截黑名单"],
 		] as const;
 		for (const [loc, id, needle] of cases) {
-			expect(renderPanel(deviceControlUi, deviceControlI18n.bind(loc), dc, id)).toContain(needle);
+			const rendered = renderPanel(deviceControlUi, deviceControlI18n.bind(loc), dc, id);
+			expect(rendered).toContain(needle);
+			expect(rendered).not.toContain("自动驾驶");
 		}
+		expect(deviceControlI18n.bind("zh-cn").t("panel_overview")).toBe("设备与自主操作");
+		expect(deviceControlI18n.bind("zh-cn").t("autopilot_active")).toBe("局部自主操作运行中");
+		expect(deviceControlI18n.bind("en").t("panel_overview")).toBe("Devices & Autonomous Operation");
 	});
 
 	test("renders device-control live screen thumbnail cards and interactive takeover console in en and zh-cn", () => {
@@ -463,7 +468,7 @@ describe("built-in plugin panels", () => {
 
 		const zhHtml = renderWithProvider("zh-cn");
 		expect(zhHtml).toContain("实时接管");
-		expect(zhHtml).toContain("人类接管中");
+		expect(zhHtml).toContain("人工接管中");
 		expect(zhHtml).toContain("当前为无头 Shell 会话");
 		expect(zhHtml).toContain("交互接管（暂停 AI 操控）");
 		expect(zhHtml).toContain("矢量 SoM 网格与无障碍 #ref 检查器");

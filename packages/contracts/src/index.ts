@@ -218,3 +218,4 @@ export const durableDocumentKinds = {
 	activityPolicy: "tsukaima.conversationPolicy",
 	activityWindow: "tsukaima.activityWindow",
 } as const;
+export * from "./goals.ts";

@@ -322,10 +322,14 @@ export class ChatToolCatalog {
 		return list;
 	}
 
-	modelToolNamesNotForSurface(surface: "chat" | "coding"): readonly string[] {
+	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[] {
 		this.rebuild();
 		return this.entries
-			.filter((entry) => entry.surface !== "both" && entry.surface !== surface)
+			.filter((entry) => {
+				if (entry.surface === "both") return false;
+				if (surface === "goal") return entry.surface === "coding";
+				return entry.surface !== surface;
+			})
 			.map((entry) => entry.name);
 	}
 
@@ -346,7 +350,7 @@ export class ChatToolCatalog {
 	resolveForThread(
 		access: ThreadToolAccessState,
 		omittedWhenUnconfigured?: readonly string[],
-		surface: "chat" | "workspace" = "chat",
+		surface: "chat" | "workspace" | "goal" = "chat",
 	): {
 		readonly deferred: readonly BridgedToolEntry[];
 		readonly offered: readonly BridgedToolEntry[];
@@ -370,7 +374,11 @@ export class ChatToolCatalog {
 			if (entry.visibility === "internal") continue;
 			if (entry.callers !== undefined && !entry.callers.includes("model")) continue;
 			if (!allowedNames.has(entry.name)) continue;
-			if (surface === "chat" && RESERVED_CODING_TOOL_NAMES.has(entry.name)) continue;
+			if (
+				(surface === "chat" || surface === "goal") &&
+				(RESERVED_CODING_TOOL_NAMES.has(entry.name) || entry.surface === "coding")
+			)
+				continue;
 
 			if (namesIncludeEntry(removedSet, entry)) continue;
 
@@ -399,7 +407,7 @@ export class ChatToolCatalog {
 	buildChatToolsForThread(input: {
 		readonly access: ThreadToolAccessState;
 		readonly onDiscovered: (names: readonly string[]) => Promise<void> | void;
-		readonly surface?: "chat" | "workspace" | undefined;
+		readonly surface?: "chat" | "workspace" | "goal" | undefined;
 		readonly threadId: string;
 	}): AnyTool[] {
 		const { deferred, offered } = this.resolveForThread(
@@ -537,7 +545,7 @@ export class ChatToolCatalog {
 	inspectForThread(
 		access: ThreadToolAccessState,
 		omittedWhenUnconfigured?: readonly string[],
-		surface: "chat" | "workspace" = "chat",
+		surface: "chat" | "workspace" | "goal" = "chat",
 	): {
 		readonly deferred: readonly { description: string; name: string; schema: JSONSchema }[];
 		readonly offered: readonly { description: string; name: string; schema: JSONSchema }[];

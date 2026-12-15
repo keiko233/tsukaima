@@ -120,6 +120,9 @@ export function evaluateCallerAuthorization(
 	if (invocation.chatKind === "group" && !isVerifiedAdmin) {
 		return { allowed: false, reason: "admin_required" };
 	}
+	if (invocation.chatKind === "goal" && elevatedIntent && !isVerifiedAdmin) {
+		return { allowed: false, reason: "admin_required" };
+	}
 	if (
 		elevatedIntent &&
 		invocation.chatKind !== undefined &&

@@ -43,7 +43,7 @@ import {
 import { roundsToRunSteps } from "./conversation-runs.ts";
 import { computeOmittedSessionTools } from "./session-tool-policy.ts";
 
-type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
+type ChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
 
 /** Store the adapter's own kind; the WebUI must not know which platforms exist. */
 export const toMessageKind = (channelKind: string | undefined): string => channelKind ?? "plugin";
@@ -536,12 +536,19 @@ export async function getSession(
 					surface: "workspace",
 					threadId: row.session.id,
 				}
-			: {
-					endpoint: "/api/harness/chat",
-					harness: HARNESS_NAMES.chat,
-					surface: "chat",
-					threadId: row.session.durableConversationId,
-				};
+			: row.chat.kind === "goal"
+				? {
+						endpoint: "/api/harness/chat",
+						harness: HARNESS_NAMES.goal,
+						surface: "goal",
+						threadId: row.session.durableConversationId,
+					}
+				: {
+						endpoint: "/api/harness/chat",
+						harness: HARNESS_NAMES.chat,
+						surface: "chat",
+						threadId: row.session.durableConversationId,
+					};
 	return {
 		baseline: await readSessionBaseline(lifecycle, sessionId, row.session.durableConversationId),
 		channelId: row.chatChannelId,
@@ -615,6 +622,7 @@ export async function getSessionContextStats(
 		capabilities: policy.capabilities,
 		chatSurfaceOmitted: host.modelToolNamesNotForSurface("chat"),
 		codingSurfaceOmitted: host.modelToolNamesNotForSurface("coding"),
+		goalSurfaceOmitted: host.modelToolNamesNotForSurface("goal"),
 		kind,
 		proactiveTools,
 		sandboxWorkspaceEnabled: policy.sandboxWorkspaceEnabled === true,

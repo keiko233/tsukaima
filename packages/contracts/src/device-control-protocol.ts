@@ -41,6 +41,7 @@ export const deviceWatcherSpecSchema = z.object({
 	condition: deviceWatcherConditionSchema,
 	conversationId: z.string().trim().min(1).max(128).optional(),
 	createdAtMs: z.number().int().nonnegative(),
+	goalId: z.string().trim().min(1).max(128).optional(),
 	intervalMs: z.number().int().min(200).max(60_000).default(1_000),
 	label: z.string().trim().min(1).max(256).optional(),
 	once: z.boolean().default(true),
@@ -49,22 +50,29 @@ export const deviceWatcherSpecSchema = z.object({
 });
 export type DeviceWatcherSpec = z.infer<typeof deviceWatcherSpecSchema>;
 
-export const deviceAutopilotRequestSchema = z.object({
+export const deviceActionPolicyRequestSchema = z.object({
 	action: z.enum(["start", "stop", "status", "emergency_stop"]),
 	backendUrl: z.string().url().max(512).optional(),
+	executionId: z.string().trim().min(1).max(128).optional(),
 	fps: z.number().min(0.5).max(30).default(10),
 	goal: z.string().trim().min(1).max(1_024).optional(),
+	goalId: z.string().trim().min(1).max(128).optional(),
 	maxDurationMs: z.number().int().min(500).max(600_000).default(30_000),
 	model: z.string().trim().min(1).max(256).optional(),
+	requestTimeoutMs: z.number().int().min(500).max(60_000).optional(),
 	targetId: z.string().trim().min(1).max(128).optional(),
 	yieldOnHumanInput: z.boolean().default(true),
 });
-export type DeviceAutopilotRequest = z.infer<typeof deviceAutopilotRequestSchema>;
+export type DeviceActionPolicyRequest = z.infer<typeof deviceActionPolicyRequestSchema>;
+export const deviceAutopilotRequestSchema = deviceActionPolicyRequestSchema;
+export type DeviceAutopilotRequest = DeviceActionPolicyRequest;
 
 export const deviceNodeEventPayloadSchema = z.discriminatedUnion("event", [
 	z.object({
 		detail: z.string().max(1_024),
 		event: z.literal("watcher.triggered"),
+		eventSeq: z.number().int().nonnegative().optional(),
+		goalId: z.string().trim().min(1).max(128).optional(),
 		occurredAtMs: z.number().int().nonnegative(),
 		targetId: z.string().trim().min(1).max(128),
 		watcherId: z.string().trim().min(1).max(128),
@@ -80,6 +88,13 @@ export const deviceNodeEventPayloadSchema = z.discriminatedUnion("event", [
 		autopilot: deviceAutopilotStateSchema,
 		event: z.literal("autopilot.status"),
 		occurredAtMs: z.number().int().nonnegative(),
+		reason: z.string().max(256).optional(),
+		targetId: z.string().trim().min(1).max(128),
+	}),
+	z.object({
+		event: z.literal("action_policy.status"),
+		occurredAtMs: z.number().int().nonnegative(),
+		policy: deviceAutopilotStateSchema,
 		reason: z.string().max(256).optional(),
 		targetId: z.string().trim().min(1).max(128),
 	}),
@@ -130,6 +145,7 @@ export const deviceHostCommandPayloadSchema = z.discriminatedUnion("command", [
 		command: z.literal("watch.remove"),
 		watcherId: z.string().trim().min(1).max(128),
 	}),
+	z.object({ command: z.literal("action_policy"), request: deviceActionPolicyRequestSchema }),
 	z.object({ command: z.literal("autopilot"), request: deviceAutopilotRequestSchema }),
 	z.object({
 		clearWatchers: z.boolean().optional(),

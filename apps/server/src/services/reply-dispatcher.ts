@@ -58,7 +58,7 @@ function normalizeReplyAsQuoteMode(
 	return value ?? "auto";
 }
 
-type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
+type ChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
 
 const DEFAULT_SPLIT_MAX_CHARS = 2_000;
 const DEFAULT_PENDING_GRACE_MS = 15_000;

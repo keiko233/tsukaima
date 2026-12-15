@@ -180,7 +180,7 @@ export interface RawHostToolInfo {
 	readonly extensionName: string;
 	readonly name: string;
 	readonly parameters: unknown;
-	readonly surface: "chat" | "coding" | "both";
+	readonly surface: "chat" | "coding" | "both" | "goal";
 }
 
 export interface AdmittedTurn {

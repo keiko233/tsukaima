@@ -1,6 +1,14 @@
 import { z } from "zod";
 
-export const chatKindSchema = z.enum(["private", "group", "webui", "workspace", "task", "plugin"]);
+export const chatKindSchema = z.enum([
+	"private",
+	"group",
+	"webui",
+	"workspace",
+	"goal",
+	"task",
+	"plugin",
+]);
 
 export const createLocalChatOutputSchema = z.object({
 	chatId: z.string(),

@@ -72,6 +72,7 @@ export const DEVICE_CAPABILITIES = [
 	"gamepad",
 	"system",
 	"shell",
+	"action_policy",
 	"autopilot",
 ] as const;
 
@@ -193,17 +194,22 @@ export function matchesDeviceUiSelector(node: DeviceUiNode, selector: DeviceUiSe
 	return true;
 }
 
-export const deviceAutopilotStateSchema = z.object({
+export const deviceActionPolicyStateSchema = z.object({
 	active: z.boolean(),
 	backendUrl: z.string().max(512).optional(),
+	executionId: z.string().trim().min(1).max(128).optional(),
 	fps: z.number().min(0.5).max(60).optional(),
 	framesProcessed: z.number().int().nonnegative().optional(),
 	goal: z.string().max(1_024).optional(),
+	goalId: z.string().trim().min(1).max(128).optional(),
 	lastActionSummary: z.string().max(256).optional(),
 	model: z.string().max(256).optional(),
 	startedAtMs: z.number().int().nonnegative().optional(),
+	statusReason: z.string().max(256).optional(),
 });
-export type DeviceAutopilotState = z.infer<typeof deviceAutopilotStateSchema>;
+export type DeviceActionPolicyState = z.infer<typeof deviceActionPolicyStateSchema>;
+export const deviceAutopilotStateSchema = deviceActionPolicyStateSchema;
+export type DeviceAutopilotState = DeviceActionPolicyState;
 
 export const deviceTargetDescriptorSchema = z.object({
 	activeApp: deviceActiveAppSchema.optional(),

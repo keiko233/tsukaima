@@ -268,6 +268,7 @@ describe("plugin host", () => {
 				{ modelName: "device_a11y", name: "device-control.a11y", surface: "chat" },
 				{ modelName: "device_act", name: "device-control.act", surface: "chat" },
 				{ modelName: "device_watch", name: "device-control.watch", surface: "chat" },
+				{ modelName: "device_policy", name: "device-control.policy", surface: "chat" },
 				{ modelName: "device_autopilot", name: "device-control.autopilot", surface: "chat" },
 				{ modelName: "device_exec", name: "device-control.exec", surface: "chat" },
 			]);

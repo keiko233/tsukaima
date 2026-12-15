@@ -2,16 +2,21 @@ import { z } from "zod";
 import { outboundEmojiPolicySchema } from "./policy.ts";
 
 /** Execution surface served by the unified TanStack AI Harness host. */
-export const harnessSurfaceSchema = z.enum(["chat", "workspace"]);
+export const harnessSurfaceSchema = z.enum(["chat", "workspace", "goal"]);
 export type HarnessSurface = z.infer<typeof harnessSurfaceSchema>;
 
 /** Stable harness identifiers stored in `harness_logs.harness` and `harness_session_index.harness`. */
 export const HARNESS_NAMES = {
 	chat: "tsukaima/chat",
+	goal: "tsukaima/goal",
 	workspace: "tsukaima/workspace",
 } as const;
 
-export const harnessNameSchema = z.enum([HARNESS_NAMES.chat, HARNESS_NAMES.workspace]);
+export const harnessNameSchema = z.enum([
+	HARNESS_NAMES.chat,
+	HARNESS_NAMES.goal,
+	HARNESS_NAMES.workspace,
+]);
 export type HarnessName = z.infer<typeof harnessNameSchema>;
 
 /** Server mount descriptor used by WebUI clients (`createHarnessClient`) to connect via SSE. */
@@ -30,7 +35,7 @@ export type HarnessSessionDescriptor = z.infer<typeof harnessSessionDescriptorSc
 export const outboundEmojiChannelContextSchema = z
 	.object({
 		channelKind: z.string().min(1).optional(),
-		chatKind: z.enum(["private", "group", "webui", "workspace", "task", "plugin"]),
+		chatKind: z.enum(["private", "group", "webui", "workspace", "goal", "task", "plugin"]),
 		policy: outboundEmojiPolicySchema.optional(),
 	})
 	.strict();

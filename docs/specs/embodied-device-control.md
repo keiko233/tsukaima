@@ -21,13 +21,13 @@ code changes for every new app or game. Instead, this specification splits devic
 
 - **Shared Protocol Contracts (`packages/contracts/src/device-control.ts`)**: A Universal
   Capability Hardware Abstraction Layer (HAL), normalized `[0, 1000]` viewport coordinate space,
-  micro-macro action steps with UI assertions, edge watcher rules, VLA autopilot configuration, and
+  micro-macro action steps with UI assertions, edge watcher rules, local action-policy loop configuration (compat alias: autopilot; long-running orchestration lives in [goal-execution-surface.md](goal-execution-surface.md)), and
   bidirectional WebSocket JSON-RPC envelopes.
 - **Built-in Control-Plane Plugin (`plugins/device-control`)**: An authenticated reverse-WebSocket
   gateway inside `@tsukaima/server` that manages remote or local edge nodes, enforces target app
   allowlists/blocklists and human-yield guardrails, stores annotated Set-of-Mark (SoM) frames in
   `MediaStore`, exposes five chat tools (`device_list`, `device_observe`, `device_act`,
-  `device_watch`, `device_autopilot`), injects active device/watcher status into `<turn-context>`,
+  `device_watch`, `device_policy` (compat alias: `device_autopilot`)), injects active device/watcher status into `<turn-context>`,
   and provides a bilingual (`en` / `zh-cn`) WebUI control panel with an emergency kill-switch.
 - **Cross-Platform Edge Daemon (`tools/device-node`)**: A standalone Bun daemon running on the
   user's desktop, gaming rig, or Android host that dials into `plugins/device-control`, discovers

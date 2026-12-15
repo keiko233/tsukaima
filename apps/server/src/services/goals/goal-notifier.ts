@@ -1,0 +1,113 @@
+import type { GoalEvent, GoalEventType, GoalRecord } from "@tsukaima/contracts";
+import { TERMINAL_GOAL_STATUSES } from "@tsukaima/contracts";
+import type { GoalRepository } from "./goal-repository.ts";
+
+export const HIGH_SIGNAL_GOAL_EVENTS: ReadonlySet<GoalEventType> = new Set([
+	"completed",
+	"failed",
+	"cancelled",
+	"needs_attention",
+	"human_intervened",
+	"budget_exhausted",
+]);
+
+export interface GoalParentNotificationPayload {
+	readonly eventSeq: number;
+	readonly eventType: GoalEventType;
+	readonly goalId: string;
+	readonly message: string;
+	readonly parentSessionId: string;
+	readonly requestId: string;
+	readonly terminal: boolean;
+}
+
+export interface GoalParentNotifierPort {
+	notifyParent(payload: GoalParentNotificationPayload): Promise<void>;
+}
+
+const DEFAULT_MIN_NOTIFY_INTERVAL_MS = 5_000;
+
+export class GoalNotifier {
+	private readonly minNotifyIntervalMs: number;
+	private readonly onError: ((error: unknown, requestId: string) => void) | undefined;
+	private readonly port: GoalParentNotifierPort | undefined;
+	private readonly repo: GoalRepository;
+	private readonly sentRequestIds = new Set<string>();
+
+	constructor(options: {
+		readonly minNotifyIntervalMs?: number | undefined;
+		readonly onError?: ((error: unknown, requestId: string) => void) | undefined;
+		readonly port?: GoalParentNotifierPort | undefined;
+		readonly repo: GoalRepository;
+	}) {
+		this.repo = options.repo;
+		this.port = options.port;
+		this.minNotifyIntervalMs = options.minNotifyIntervalMs ?? DEFAULT_MIN_NOTIFY_INTERVAL_MS;
+		this.onError = options.onError;
+	}
+
+	async maybeNotify(goal: GoalRecord, event: GoalEvent): Promise<boolean> {
+		if (this.port === undefined || goal.parentSessionId === null) return false;
+		if (!HIGH_SIGNAL_GOAL_EVENTS.has(event.eventType)) return false;
+
+		const isTerminal =
+			event.eventType === "completed" ||
+			event.eventType === "failed" ||
+			event.eventType === "cancelled" ||
+			TERMINAL_GOAL_STATUSES.has(goal.status);
+
+		if (isTerminal && goal.notificationState.terminalNotified) return false;
+		if (event.seq <= goal.notificationState.lastNotifiedEventSeq) return false;
+
+		const nowMs = Date.now();
+		if (
+			!isTerminal &&
+			goal.notificationState.lastNotifiedAtMs !== undefined &&
+			nowMs - goal.notificationState.lastNotifiedAtMs < this.minNotifyIntervalMs
+		) {
+			return false;
+		}
+
+		const requestId = `goal-notify:${goal.id}:${isTerminal ? "terminal" : event.seq}`;
+		if (this.sentRequestIds.has(requestId)) return false;
+		this.sentRequestIds.add(requestId);
+
+		const message = formatGoalNotification(goal, event);
+		try {
+			await this.port.notifyParent({
+				eventSeq: event.seq,
+				eventType: event.eventType,
+				goalId: goal.id,
+				message,
+				parentSessionId: goal.parentSessionId,
+				requestId,
+				terminal: isTerminal,
+			});
+		} catch (error) {
+			// Allow a later high-signal event or recovery pass to retry the same notification.
+			this.sentRequestIds.delete(requestId);
+			this.onError?.(error, requestId);
+			throw error;
+		}
+
+		this.repo.transition(goal.id, goal.version, {
+			notificationState: {
+				lastNotifiedAtMs: nowMs,
+				lastNotifiedEventSeq: event.seq,
+				terminalNotified: goal.notificationState.terminalNotified || isTerminal,
+			},
+		});
+		return true;
+	}
+}
+
+export function formatGoalNotification(goal: GoalRecord, event: GoalEvent): string {
+	const header = `[Goal ${goal.id}] ${goal.title} (${goal.status})`;
+	const detail =
+		goal.summary ??
+		goal.failureReason ??
+		goal.checkpoint.lastReason ??
+		(typeof event.payload.reason === "string" ? event.payload.reason : undefined);
+	const body = detail === undefined ? `Event: ${event.eventType}` : `${event.eventType}: ${detail}`;
+	return `${header}\n${body}\n(System notification only — do not spawn another autonomous loop unless the user asks.)`;
+}

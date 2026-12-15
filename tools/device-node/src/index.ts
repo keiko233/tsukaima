@@ -1,7 +1,9 @@
 export {
 	EdgeAutopilotEngine,
+	LocalActionPolicyEngine,
 	parseVlaActionResponse,
 	type EdgeAutopilotEngineOptions,
+	type LocalActionPolicyEngineOptions,
 } from "./autopilot-loop.ts";
 export {
 	buildDriversFromSpec,
