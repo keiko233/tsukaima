@@ -1,8 +1,9 @@
 import type { GoalRecord } from "@tsukaima/contracts";
-import type { TanStackConversationHost } from "@tsukaima/core";
+import type { BackgroundTurnImage, TanStackConversationHost } from "@tsukaima/core";
 
 export interface GoalHostTurnInput {
 	readonly goal: GoalRecord;
+	readonly images?: readonly BackgroundTurnImage[] | undefined;
 	readonly prompt: string;
 	readonly signal: AbortSignal;
 }
@@ -41,6 +42,9 @@ export async function runGoalHostTurn(
 		const result = await Promise.race([
 			host.submitBackgroundTurn({
 				conversationId: goalConversationId,
+				...(input.images === undefined || input.images.length === 0
+					? {}
+					: { images: input.images }),
 				kind: "proactive",
 				prompt: input.prompt,
 			}),

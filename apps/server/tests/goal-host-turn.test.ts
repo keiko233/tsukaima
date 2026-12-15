@@ -50,4 +50,33 @@ describe("Goal host turn bridge", () => {
 		await expect(turn).rejects.toThrow("goal_turn_aborted");
 		expect(abortCalls).toBe(1);
 	});
+
+	test("forwards attached images to submitBackgroundTurn for multimodal Goal vision", async () => {
+		let capturedImages: readonly { readonly data: string; readonly mimeType: string }[] | undefined;
+		const host = {
+			async abortConversation() {},
+			async submitBackgroundTurn(input: {
+				readonly images?: readonly { readonly data: string; readonly mimeType: string }[];
+			}) {
+				capturedImages = input.images;
+				return {
+					activityId: "activity-2",
+					entryId: "entry-2",
+					requestId: "request-2",
+					submissionRequestId: "submission-2",
+					text: "GOAL_CONTINUE: saw frame",
+				};
+			},
+		};
+
+		const result = await runGoalHostTurn(host, {
+			goal: syntheticGoal,
+			images: [{ data: "QUJDRA==", mimeType: "image/png" }],
+			prompt: "Inspect screen",
+			signal: new AbortController().signal,
+		});
+
+		expect(result.text).toBe("GOAL_CONTINUE: saw frame");
+		expect(capturedImages).toEqual([{ data: "QUJDRA==", mimeType: "image/png" }]);
+	});
 });

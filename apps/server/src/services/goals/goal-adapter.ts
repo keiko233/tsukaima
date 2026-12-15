@@ -9,6 +9,7 @@ export type GoalStepOutcome =
 			readonly kind: "continue";
 			readonly nextRunAfterMs?: number | undefined;
 			readonly stage?: string | undefined;
+			readonly stagnantObservations?: number | undefined;
 			readonly summary?: string | undefined;
 	  }
 	| {
@@ -17,6 +18,7 @@ export type GoalStepOutcome =
 			readonly checkpoint?: GoalCheckpoint | undefined;
 			readonly costDeltaUsd?: number | undefined;
 			readonly kind: "wait";
+			readonly stagnantObservations?: number | undefined;
 			readonly nextRunAfterMs?: number | undefined;
 			readonly reason: string;
 			readonly stage?: string | undefined;
@@ -33,6 +35,7 @@ export type GoalStepOutcome =
 			readonly checkpoint?: GoalCheckpoint | undefined;
 			readonly kind: "needs_attention";
 			readonly reason: string;
+			readonly stagnantObservations?: number | undefined;
 	  }
 	| {
 			readonly actionsDelta?: number | undefined;
@@ -46,10 +49,18 @@ export type GoalStepOutcome =
 			readonly reason: string;
 	  };
 
+export interface GoalTurnImage {
+	readonly data: string;
+	readonly mimeType: string;
+}
+
 export interface GoalStepContext {
 	readonly goal: GoalRecord;
 	readonly pendingMessages: readonly string[];
-	readonly runModelTurn: (prompt: string) => Promise<{ readonly text: string }>;
+	readonly runModelTurn: (
+		prompt: string,
+		options?: { readonly images?: readonly GoalTurnImage[] },
+	) => Promise<{ readonly text: string }>;
 	readonly signal: AbortSignal;
 }
 

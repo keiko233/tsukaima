@@ -358,6 +358,7 @@ export function createPlatformExecutionGraph(params: {
 			conversationPolicy.roleForDurableConversation(conversationId),
 		turnSender: (conversationId) => turnAuth.boundTurnSender(conversationId),
 		scheduledAdminPrincipal: async (conversationId) =>
+			turnAuth.goalAdminPrincipal(conversationId) ??
 			turnAuth.workspaceCompletionAdminPrincipal(conversationId) ??
 			(await turnAuth.boundScheduledAdminPrincipal(conversationId)),
 		conversations: pluginConversations,

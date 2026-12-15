@@ -28,7 +28,7 @@ export interface GoalCoordinatorDeps {
 	readonly sessionMessaging: () => SessionMessagingService;
 }
 
-function createPluginDeviceGoalPort(pluginHost: () => PluginHost): DeviceGoalPort {
+export function createPluginDeviceGoalPort(pluginHost: () => PluginHost): DeviceGoalPort {
 	return {
 		async emergencyStop(targetId?: string): Promise<void> {
 			await pluginHost().invokeRpc("device-control.emergencyStop", {
@@ -36,12 +36,38 @@ function createPluginDeviceGoalPort(pluginHost: () => PluginHost): DeviceGoalPor
 				...(targetId === undefined ? {} : { targetId }),
 			});
 		},
-		hasTarget(_targetId: string): boolean {
-			return true;
+		async hasTarget(targetId: string): Promise<boolean> {
+			try {
+				const snapshot = (await pluginHost().invokeRpc("device-control.snapshot", {})) as
+					| {
+							readonly enabled?: boolean;
+							readonly nodes?: readonly {
+								readonly targets?: readonly { readonly targetId?: string }[];
+							}[];
+					  }
+					| undefined;
+				if (snapshot?.enabled === false || !Array.isArray(snapshot?.nodes)) return false;
+				return snapshot.nodes.some(
+					(node) =>
+						Array.isArray(node.targets) &&
+						node.targets.some(
+							(target: { readonly targetId?: string }) => target.targetId === targetId,
+						),
+				);
+			} catch {
+				return false;
+			}
 		},
-		async observe(targetId: string): Promise<DeviceObservationResult> {
-			const res = await pluginHost().invokeRpc("device-control.goalObserve", { targetId });
-			return res as DeviceObservationResult;
+		async observe(
+			targetId: string,
+			_signal?: AbortSignal,
+			conversationId?: string,
+		): Promise<DeviceObservationResult & { readonly mediaId?: string }> {
+			const res = await pluginHost().invokeRpc("device-control.goalObserve", {
+				...(conversationId === undefined ? {} : { conversationId }),
+				targetId,
+			});
+			return res as DeviceObservationResult & { readonly mediaId?: string };
 		},
 		async stopActionPolicy(
 			targetId: string,
@@ -114,12 +140,17 @@ export class LifecycleGoalCoordinator {
 		});
 
 		const modelPort: GoalModelTurnPort = {
-			async runGoalTurn({ goal, prompt, signal }) {
+			async runGoalTurn({ goal, images, prompt, signal }) {
 				const host = deps.conversationHost();
 				if (host === undefined) {
 					throw new Error("Conversation host is not ready");
 				}
-				return runGoalHostTurn(host, { goal, prompt, signal });
+				return runGoalHostTurn(host, {
+					goal,
+					...(images === undefined || images.length === 0 ? {} : { images }),
+					prompt,
+					signal,
+				});
 			},
 		};
 

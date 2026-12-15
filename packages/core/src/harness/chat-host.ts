@@ -59,6 +59,7 @@ import {
 	type AdmittedTurn,
 	type AppendConversationInput,
 	type AppendConversationResult,
+	type BackgroundTurnImage,
 	type BackgroundTurnInput,
 	type BackgroundTurnOrigin,
 	type BackgroundTurnResult,
@@ -133,6 +134,7 @@ import {
 	envelopeObservedAtMs,
 	envelopesForArbitration as formatEnvelopesForArbitration,
 	envelopesToText as formatStoredEnvelopesToText,
+	buildBackgroundUserInput,
 	envelopesToUserInput as formatStoredEnvelopesToUserInput,
 	envelopeTrigger as extractEnvelopeTrigger,
 	envelopeTurnInput as extractEnvelopeTurnInput,
@@ -1015,6 +1017,7 @@ export class TanStackConversationHost
 
 	private async dispatchTurnSubmission(input: {
 		readonly activityId: string;
+		readonly backgroundImages?: readonly BackgroundTurnImage[] | undefined;
 		readonly backgroundPrompt?: string | undefined;
 		readonly conversationId: string;
 		readonly envelopes: readonly StoredEnvelope[];
@@ -1101,8 +1104,13 @@ export class TanStackConversationHost
 				},
 			};
 			const message =
-				input.backgroundPrompt ??
-				(await this.envelopesToUserInput(input.envelopes, resolvedAdapter.adapter));
+				input.backgroundPrompt !== undefined
+					? buildBackgroundUserInput(
+							input.backgroundPrompt,
+							input.backgroundImages,
+							resolvedAdapter.adapter,
+						)
+					: await this.envelopesToUserInput(input.envelopes, resolvedAdapter.adapter);
 			const op = session.send(message, { ...turnOptions, mode: sendMode });
 
 			const receipt = await op.receipt;
@@ -1362,6 +1370,9 @@ export class TanStackConversationHost
 
 		await this.dispatchTurnSubmission({
 			activityId,
+			...(input.images === undefined || input.images.length === 0
+				? {}
+				: { backgroundImages: input.images }),
 			backgroundPrompt: content,
 			conversationId,
 			envelopes: [],

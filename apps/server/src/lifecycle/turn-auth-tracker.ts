@@ -77,6 +77,17 @@ export class TurnAuthTracker {
 		this.goalPrincipals.set(durableConversationId, principal);
 	}
 
+	/**
+	 * Returns a verified admin principal for an admin-owned Goal conversation so plugin tools
+	 * (e.g. `device_exec`) executed inside the Goal receive `isAdmin: true`, while non-admin
+	 * Goals remain fail-closed (`undefined`).
+	 */
+	goalAdminPrincipal(durableConversationId: string): SchedulePrincipal | undefined {
+		const principal = this.goalPrincipals.get(durableConversationId);
+		if (principal?.isAdmin !== true) return undefined;
+		return { admin: true, id: principal.senderId ?? "goal-admin", kind: "im" };
+	}
+
 	clearCompletionPrincipals(): void {
 		this.workspaceCompletionPrincipals.clear();
 	}

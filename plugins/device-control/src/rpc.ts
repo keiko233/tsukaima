@@ -10,6 +10,7 @@ import type { DeviceFrameHub } from "./frame-hub.ts";
 import type { HostAdbManager } from "./host-adb-manager.ts";
 import type { HostSshManager } from "./host-ssh-manager.ts";
 import { executeAdminTakeoverAct } from "./live-console-ingress.ts";
+import { formatCompactUiTree, ingestObservationResult } from "./media-ingest.ts";
 import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): string | undefined {
@@ -67,13 +68,45 @@ export function registerDeviceControlRpc(
 		const record = isPlainObject(input) ? input : {};
 		const targetId = typeof record.targetId === "string" ? record.targetId.trim() : "";
 		if (targetId.length === 0) throw new Error("targetId is required");
-		return await gateway.observe({
+		const conversationId =
+			typeof record.conversationId === "string" && record.conversationId.trim().length > 0
+				? record.conversationId.trim()
+				: undefined;
+		const observation = await gateway.observe({
 			includeFrame: true,
 			includeUiTree: true,
 			maxUiNodes: 200,
 			somGrid: true,
 			targetId,
 		});
+		const compactTree =
+			observation.compactTree ??
+			(observation.uiNodes === undefined ? undefined : formatCompactUiTree(observation.uiNodes));
+		if (observation.frame === undefined) {
+			return {
+				...observation,
+				...(compactTree === undefined ? {} : { compactTree }),
+			};
+		}
+		const ingested = await ingestObservationResult(context, observation, true, conversationId, {
+			somGrid: true,
+		});
+		const inlineImage = ingested.toolResult.images?.[0];
+		return {
+			...observation,
+			...(compactTree === undefined ? {} : { compactTree }),
+			...(inlineImage === undefined
+				? {}
+				: {
+						frame: {
+							...observation.frame,
+							base64Data: inlineImage.data,
+							mimeType: inlineImage.mimeType,
+							somAnnotated: true,
+						},
+					}),
+			...(ingested.mediaRecord === undefined ? {} : { mediaId: ingested.mediaRecord.id }),
+		};
 	});
 
 	context.rpc.register("stopActionPolicy", async (input) => {

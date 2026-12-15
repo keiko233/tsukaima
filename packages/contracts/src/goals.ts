@@ -96,6 +96,7 @@ export type GoalChecklistItem = z.infer<typeof goalChecklistItemSchema>;
 
 export const goalCheckpointSchema = z.object({
 	actionId: z.string().trim().min(1).max(128).optional(),
+	lastActiveApp: z.string().max(256).optional(),
 	lastFrameHash: z.string().trim().min(1).max(128).optional(),
 	lastMediaId: z.string().trim().min(1).max(128).optional(),
 	lastReason: z.string().max(512).optional(),

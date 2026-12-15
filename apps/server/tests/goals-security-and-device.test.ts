@@ -12,8 +12,13 @@ import {
 	openDomainDatabase,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
+import { parseDeviceControlConfig } from "../../../plugins/device-control/src/config.ts";
+import { evaluateCallerAuthorization } from "../../../plugins/device-control/src/policy-fence.ts";
+import { createPluginDeviceGoalPort } from "../src/lifecycle/goal-coordinator.ts";
+import { TurnAuthTracker } from "../src/lifecycle/turn-auth-tracker.ts";
 import {
 	DeviceGoalAdapter,
+	computeObservationFingerprint,
 	type DeviceGoalPort,
 } from "../src/services/goals/device-goal-adapter.ts";
 import { GoalAdapterRegistry } from "../src/services/goals/goal-adapter.ts";
@@ -659,5 +664,151 @@ describe("DeviceGoalAdapter and external device events", () => {
 		} finally {
 			db.$client.close();
 		}
+	});
+
+	test("hashes full-frame head/mid/tail + activeApp + frameUnavailableReason, detects frame unavailability & process changes, attaches images, checks snapshot hasTarget, and propagates admin auth for Goal device_exec", async () => {
+		// 1. Full-frame fingerprint hashing detects middle/tail differences even with identical first 2048 bytes
+		const sharedHead = "A".repeat(2_200);
+		const obsA = makeFakeObservation(`${sharedHead}${"B".repeat(2_200)}${"C".repeat(2_200)}`);
+		const obsB = makeFakeObservation(`${sharedHead}${"X".repeat(2_200)}${"C".repeat(2_200)}`);
+		const obsC = makeFakeObservation(`${sharedHead}${"B".repeat(2_200)}${"Z".repeat(2_200)}`);
+		expect(computeObservationFingerprint(obsA)).not.toBe(computeObservationFingerprint(obsB));
+		expect(computeObservationFingerprint(obsA)).not.toBe(computeObservationFingerprint(obsC));
+
+		const obsOtherApp: DeviceObservationResult = {
+			...obsA,
+			activeApp: { packageName: "com.android.launcher3", title: "Launcher" },
+		};
+		expect(computeObservationFingerprint(obsA)).not.toBe(
+			computeObservationFingerprint(obsOtherApp),
+		);
+
+		const obsUnavailable: DeviceObservationResult = {
+			activeApp: { packageName: "com.hypergryph.arknights", title: "Arknights" },
+			capturedAtMs: Date.now(),
+			frameUnavailableReason: "waydroid_screencap_timeout",
+			resolution: { height: 720, width: 1280 },
+			targetId: "android:demo-device",
+		};
+		expect(computeObservationFingerprint(obsA)).not.toBe(
+			computeObservationFingerprint(obsUnavailable),
+		);
+
+		// 2. createPluginDeviceGoalPort().hasTarget checks device-control.snapshot instead of hardcoding true
+		let snapshotTargets = [{ targetId: "android:demo-device" }];
+		const fakePluginHost = {
+			async invokeRpc(name: string) {
+				if (name === "device-control.snapshot") {
+					return { enabled: true, nodes: [{ targets: snapshotTargets }] };
+				}
+				return undefined;
+			},
+		};
+		const livePort = createPluginDeviceGoalPort(() => fakePluginHost as never);
+		expect(await livePort.hasTarget("android:demo-device")).toBe(true);
+		snapshotTargets = [];
+		expect(await livePort.hasTarget("android:demo-device")).toBe(false);
+
+		// 3. DeviceGoalAdapter attaches frame images, detects activeApp exit/change, and triggers needs_attention on consecutive frame_unavailable
+		const db = await createTestDatabase();
+		try {
+			const capturedPrompts: string[] = [];
+			const capturedImages: Array<
+				readonly { readonly data: string; readonly mimeType: string }[] | undefined
+			> = [];
+			let stepIndex = 0;
+			const scriptedObs: Array<DeviceObservationResult & { readonly mediaId?: string }> = [
+				{
+					...makeFakeObservation("FRAME_ARKNIGHTS_1"),
+					activeApp: { packageName: "com.hypergryph.arknights", title: "Arknights" },
+					mediaId: "media-som-1",
+				},
+				{
+					...makeFakeObservation("FRAME_LAUNCHER_2"),
+					activeApp: { packageName: "com.android.launcher3", title: "Launcher" },
+					mediaId: "media-som-2",
+				},
+				obsUnavailable,
+				obsUnavailable,
+			];
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: async () => true,
+				observe: async () => {
+					const obs = scriptedObs[Math.min(stepIndex, scriptedObs.length - 1)]!;
+					stepIndex += 1;
+					return obs;
+				},
+				stopActionPolicy: async () => undefined,
+			};
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			const runner = new GoalRunner({
+				adapters,
+				modelPort: {
+					async runGoalTurn({ images, prompt }) {
+						capturedPrompts.push(prompt);
+						capturedImages.push(images);
+						return { text: "GOAL_CONTINUE: next step" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({ adapters, notifier, repo, runner });
+
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Monitor Arknights battle",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => repo.get(created.goalId)?.status === "needs_attention", 4_000);
+
+			// Step 1 attached the SoM frame image and persisted mediaId
+			expect(capturedImages[0]).toEqual([{ data: "FRAME_ARKNIGHTS_1", mimeType: "image/jpeg" }]);
+			expect(capturedPrompts[0]).toContain("mediaId=media-som-1");
+			expect(capturedPrompts[0]).toContain("device_observe");
+
+			// Step 2 reported [PROCESS_CHANGED: previous=... -> current=...] when foreground app switched to launcher
+			expect(capturedPrompts[1]).toContain(
+				"[PROCESS_CHANGED: previous=com.hypergryph.arknights -> current=com.android.launcher3]",
+			);
+
+			// Step 3 surfaced frameUnavailableReason without attaching an image; step 4 triggered needs_attention
+			expect(capturedPrompts[2]).toContain("frameUnavailableReason=waydroid_screencap_timeout");
+			expect(capturedImages[2]).toBeUndefined();
+			expect(repo.get(created.goalId)?.failureReason).toBe(
+				"frame_unavailable:waydroid_screencap_timeout",
+			);
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+
+		// 4. Goal admin principal propagation allows device_exec for admin-owned Goals and blocks non-admin/group callers
+		const tracker = new TurnAuthTracker({} as never);
+		tracker.registerGoalPrincipal("goal:admin-owned", { isAdmin: true, senderId: "qq-admin" });
+		tracker.registerGoalPrincipal("goal:member-owned", { isAdmin: false, senderId: "qq-member" });
+		expect(tracker.goalAdminPrincipal("goal:admin-owned")).toEqual({
+			admin: true,
+			id: "qq-admin",
+			kind: "im",
+		});
+		expect(tracker.goalAdminPrincipal("goal:member-owned")).toBeUndefined();
+		expect(tracker.goalAdminPrincipal("goal:unknown")).toBeUndefined();
+
+		const fenceConfig = parseDeviceControlConfig({});
+		expect(
+			evaluateCallerAuthorization({ chatKind: "goal", isAdmin: true }, fenceConfig, true),
+		).toEqual({ allowed: true });
+		expect(
+			evaluateCallerAuthorization({ chatKind: "goal", isAdmin: false }, fenceConfig, true),
+		).toEqual({ allowed: false, reason: "admin_required" });
+		expect(
+			evaluateCallerAuthorization({ chatKind: "group", isAdmin: false }, fenceConfig, true),
+		).toEqual({ allowed: false, reason: "admin_required" });
 	});
 });
