@@ -7,6 +7,12 @@ import {
 	deviceTargetDescriptorSchema,
 	normalizedBoundsSchema,
 } from "./device-control.ts";
+import {
+	deviceStreamCodecSchema,
+	deviceStreamKeyframeCommandSchema,
+	deviceStreamStartCommandSchema,
+	deviceStreamStopCommandSchema,
+} from "./device-control-binary.ts";
 
 export const deviceWatcherConditionSchema = z.discriminatedUnion("kind", [
 	z.object({
@@ -108,12 +114,15 @@ export type DeviceNodeEventPayload = z.infer<typeof deviceNodeEventPayloadSchema
 
 export const deviceNodeEnvelopeSchema = z.discriminatedUnion("type", [
 	z.object({
+		binaryFrames: z.boolean().optional(),
 		hostname: z.string().trim().min(1).max(256).optional(),
 		nodeId: z.string().trim().min(1).max(128),
 		nodeName: z.string().trim().min(1).max(256),
+		protocolVersion: z.number().int().min(1).max(2).optional(),
 		targets: z.array(deviceTargetDescriptorSchema).max(64),
 		type: z.literal("node.hello"),
 		version: z.string().trim().min(1).max(64),
+		videoCodecs: z.array(deviceStreamCodecSchema).max(8).optional(),
 	}),
 	z.object({
 		nodeId: z.string().trim().min(1).max(128),
@@ -152,14 +161,19 @@ export const deviceHostCommandPayloadSchema = z.discriminatedUnion("command", [
 		command: z.literal("emergency_stop"),
 		targetId: z.string().trim().min(1).max(128).optional(),
 	}),
+	deviceStreamStartCommandSchema,
+	deviceStreamStopCommandSchema,
+	deviceStreamKeyframeCommandSchema,
 ]);
 export type DeviceHostCommandPayload = z.infer<typeof deviceHostCommandPayloadSchema>;
 
 export const deviceHostEnvelopeSchema = z.discriminatedUnion("type", [
 	z.object({
 		acceptedAtMs: z.number().int().nonnegative(),
+		binaryFrames: z.boolean().optional(),
 		heartbeatIntervalMs: z.number().int().min(1_000).max(60_000),
 		nodeId: z.string().trim().min(1).max(128),
+		protocolVersion: z.number().int().min(1).max(2).optional(),
 		type: z.literal("host.welcome"),
 	}),
 	z.object({

@@ -5,6 +5,7 @@ import {
 	deviceResolutionSchema,
 	deviceUiNodeSchema,
 } from "./device-control.ts";
+import { deviceStreamCodecSchema } from "./device-control-binary.ts";
 
 export const devicePreviewMimeTypeSchema = z.enum(["image/png", "image/jpeg", "image/webp"]);
 export type DevicePreviewMimeType = z.infer<typeof devicePreviewMimeTypeSchema>;
@@ -76,8 +77,9 @@ export type DevicePreviewActRequest = z.infer<typeof devicePreviewActRequestSche
 export const deviceConsoleClientMessageSchema = z.discriminatedUnion("type", [
 	z.object({
 		bakeSom: z.boolean().optional(),
-		fps: z.number().min(0.25).max(30).default(2),
+		fps: z.number().min(0.25).max(60).default(2),
 		maxWidth: z.number().int().min(160).max(2_560).default(1_280),
+		preferStream: z.enum(["auto", "h264", "hevc", "jpeg", "polling"]).optional(),
 		som: z.boolean().default(false),
 		targetId: z.string().trim().min(1).max(128),
 		type: z.literal("console.subscribe"),
@@ -99,6 +101,9 @@ export const deviceConsoleClientMessageSchema = z.discriminatedUnion("type", [
 		settleMs: z.number().int().min(0).max(3_000).default(120),
 		steps: z.array(deviceActionStepSchema).min(1).max(16),
 		type: z.literal("console.act"),
+	}),
+	z.object({
+		type: z.literal("console.request_keyframe"),
 	}),
 ]);
 export type DeviceConsoleClientMessage = z.infer<typeof deviceConsoleClientMessageSchema>;
@@ -127,6 +132,16 @@ export const deviceConsoleServerMessageSchema = z.discriminatedUnion("type", [
 		code: z.string().trim().min(1).max(128),
 		message: z.string().max(512),
 		type: z.literal("console.error"),
+	}),
+	z.object({
+		active: z.boolean(),
+		codec: deviceStreamCodecSchema.optional(),
+		fps: z.number().min(1).max(60).optional(),
+		mode: z.enum(["webcodecs", "jpeg-stream", "polling"]),
+		streamId: z.string().trim().min(1).max(128).optional(),
+		streamSlot: z.number().int().min(0).max(255).optional(),
+		targetId: z.string().trim().min(1).max(128),
+		type: z.literal("console.stream"),
 	}),
 ]);
 export type DeviceConsoleServerMessage = z.infer<typeof deviceConsoleServerMessageSchema>;
