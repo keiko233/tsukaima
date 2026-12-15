@@ -1,3 +1,4 @@
+pub mod active_window;
 pub mod atspi;
 
 use crate::protocol::control::{ActiveApp, NormalizedBounds, UiNode};
@@ -8,6 +9,24 @@ pub trait AccessibilityBackend: Send + Sync {
     fn query_ui_tree(&self, max_nodes: usize) -> Result<Vec<UiNode>>;
     fn active_app(&self) -> Option<ActiveApp>;
     fn perform_action(&self, node_ref: &str, action: &str, text: Option<&str>) -> Result<()>;
+}
+
+/// Graceful fallback accessibility backend when AT-SPI2 is unavailable;
+/// still reports the focused window via compositor IPC.
+pub struct NoopAccessibilityBackend;
+
+impl AccessibilityBackend for NoopAccessibilityBackend {
+    fn query_ui_tree(&self, _max_nodes: usize) -> Result<Vec<UiNode>> {
+        Ok(Vec::new())
+    }
+
+    fn active_app(&self) -> Option<ActiveApp> {
+        active_window::detect_active_app()
+    }
+
+    fn perform_action(&self, node_ref: &str, _action: &str, _text: Option<&str>) -> Result<()> {
+        anyhow::bail!("accessibility backend unavailable; cannot perform action on {node_ref}")
+    }
 }
 
 pub struct MockAccessibilityBackend {
