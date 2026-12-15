@@ -14,7 +14,7 @@
     },
     "apps/server": {
       "name": "@tsukaima/server",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@better-auth/drizzle-adapter": "1.7.30",
         "@orpc/server": "1.17.3",
@@ -51,9 +51,9 @@
     },
     "apps/web": {
       "name": "@tsukaima/web",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
-        "@fontsource-variable/inter": "5.3.1",
+        "@fontsource-variable/inter": "5.3.2",
         "@fontsource-variable/jetbrains-mono": "5.3.1",
         "@fontsource/noto-sans-sc": "5.3.2",
         "@inlang/paraglide-js": "^3.2.2",
@@ -99,7 +99,7 @@
     },
     "packages/cache": {
       "name": "@tsukaima/cache",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@keyv/sqlite": "6.2.0",
         "keyv": "6.2.0",
@@ -111,7 +111,7 @@
     },
     "packages/chaos": {
       "name": "@tsukaima/chaos",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@tanstack/ai": "1.13.1",
         "@tanstack/ai-harness": "0.8.0",
@@ -123,7 +123,7 @@
     },
     "packages/coding": {
       "name": "@tsukaima/coding",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@tanstack/ai": "1.13.1",
         "@tanstack/ai-harness": "0.8.0",
@@ -135,7 +135,7 @@
     },
     "packages/contracts": {
       "name": "@tsukaima/contracts",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@orpc/contract": "1.17.3",
         "zod": "4.6.7",
@@ -143,7 +143,7 @@
     },
     "packages/core": {
       "name": "@tsukaima/core",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@tanstack/ai": "1.13.1",
         "@tanstack/ai-anthropic": "1.4.0",
@@ -160,7 +160,7 @@
     },
     "packages/db": {
       "name": "@tsukaima/db",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "drizzle-orm": "0.45.4",
       },
@@ -170,7 +170,7 @@
     },
     "packages/migration": {
       "name": "@tsukaima/migration",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@tsukaima/db": "workspace:*",
         "drizzle-orm": "0.45.4",
@@ -179,14 +179,14 @@
     },
     "packages/plugin-registry": {
       "name": "@tsukaima/plugin-registry",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@tsukaima/sdk": "workspace:*",
       },
     },
     "packages/sdk": {
       "name": "@tsukaima/sdk",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@tsukaima/contracts": "workspace:*",
         "@tsukaima/ui": "workspace:*",
@@ -211,7 +211,7 @@
     },
     "packages/ui": {
       "name": "@tsukaima/ui",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@ui-sdk/core": "0.1.0-beta.25",
         "@ui-sdk/react": "0.1.0-beta.25",
@@ -234,7 +234,7 @@
     },
     "plugins/acp": {
       "name": "@tsukaima-plugin/acp",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tanstack/ai": "1.13.1",
@@ -254,7 +254,7 @@
     },
     "plugins/device-control": {
       "name": "@tsukaima-plugin/device-control",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -274,7 +274,7 @@
     },
     "plugins/image-generation": {
       "name": "@tsukaima-plugin/image-generation",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -293,7 +293,7 @@
     },
     "plugins/mcp": {
       "name": "@tsukaima-plugin/mcp",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@modelcontextprotocol/sdk": "1.32.2",
@@ -313,7 +313,7 @@
     },
     "plugins/media-understanding": {
       "name": "@tsukaima-plugin/media-understanding",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -332,7 +332,7 @@
     },
     "plugins/onebot-napcat": {
       "name": "@tsukaima-plugin/onebot-napcat",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -351,7 +351,7 @@
     },
     "plugins/proactive-scheduler": {
       "name": "@tsukaima-plugin/proactive-scheduler",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -370,7 +370,7 @@
     },
     "plugins/skills": {
       "name": "@tsukaima-plugin/skills",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -389,7 +389,7 @@
     },
     "plugins/speech-generation": {
       "name": "@tsukaima-plugin/speech-generation",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -407,7 +407,7 @@
     },
     "plugins/sticker-meme": {
       "name": "@tsukaima-plugin/sticker-meme",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -434,7 +434,7 @@
     },
     "plugins/video-generation": {
       "name": "@tsukaima-plugin/video-generation",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -453,7 +453,7 @@
     },
     "tools/device-node": {
       "name": "@tsukaima/device-node",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "bin": {
         "tsukaima-device-node": "./src/cli.ts",
       },
@@ -464,7 +464,7 @@
     },
     "tools/migration": {
       "name": "@tsukaima/migration-cli",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "bin": {
         "tsukaima-migration": "./src/cli.ts",
       },
@@ -474,7 +474,7 @@
     },
     "tools/ops": {
       "name": "@tsukaima/ops",
-      "version": "0.53.2",
+      "version": "0.56.0",
       "bin": {
         "tsukaima-backup-drill": "./backup-drill.ts",
         "tsukaima-secret-scan": "./secret-scan.ts",
@@ -635,7 +635,7 @@
 
     "@exodus/bytes": ["@exodus/bytes@1.16.0", "", { "peerDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "optionalPeers": ["@noble/hashes"] }, "sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA=="],
 
-    "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.1", "", {}, "sha512-McJ04rv2/XRd98ijTMKdCTKTDn3DLEiKQ3ZwZ2/DZ+SZPLDVyBkmECYEOV322SwIljiiUzis+IZ6NxZ7+bUPQQ=="],
+    "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.2", "", {}, "sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A=="],
 
     "@fontsource-variable/jetbrains-mono": ["@fontsource-variable/jetbrains-mono@5.3.1", "", {}, "sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg=="],
 
