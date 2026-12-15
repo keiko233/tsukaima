@@ -1,5 +1,9 @@
 import { and, sql, type SQL } from "drizzle-orm";
-import { messagePartSchema, type MessagePart } from "@tsukaima/contracts";
+import {
+	messagePartSchema,
+	type ConversationGatePolicy,
+	type MessagePart,
+} from "@tsukaima/contracts";
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../../logging.ts";
 import type { ConversationPolicyService } from "../conversation-policy.ts";
@@ -127,6 +131,7 @@ export interface DrizzleContextProviderOptions {
 	readonly deviceControlHints?: () => Promise<string | undefined>;
 	readonly stickerPolicy?: () => Promise<StickerPolicyState | undefined>;
 	readonly capabilitySwitches?: () => Promise<ChatCapabilitySwitches | undefined>;
+	readonly usesDecisionModel?: (policy: ConversationGatePolicy) => Promise<boolean>;
 }
 
 export interface ContextMemoryInspectionItem {
@@ -172,6 +177,7 @@ export interface ContextRuntimeDeps {
 	readonly timeZone: string | undefined;
 	readonly turnBudget: number;
 	readonly deviceControlHints: DrizzleContextProviderOptions["deviceControlHints"];
+	readonly usesDecisionModel: DrizzleContextProviderOptions["usesDecisionModel"];
 	readonly workspaceModelHints: DrizzleContextProviderOptions["workspaceModelHints"];
 }
 

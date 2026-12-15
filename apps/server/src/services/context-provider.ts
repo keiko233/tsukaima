@@ -96,6 +96,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			stickerPolicy: options.stickerPolicy,
 			timeZone: options.timeZone,
 			turnBudget,
+			usesDecisionModel: options.usesDecisionModel,
 			workspaceModelHints: options.workspaceModelHints,
 		};
 	}

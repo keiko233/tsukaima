@@ -103,6 +103,7 @@ export interface ConversationRouterOptions {
 	readonly onInboundPersisted?: (input: {
 		readonly chatObjectId: string;
 		readonly classification: "ambient" | "direct" | "soft";
+		readonly decisionGated?: boolean;
 		readonly envelope: MessageEnvelope;
 		readonly sessionId: string;
 	}) => void;
@@ -355,8 +356,15 @@ export class ConversationRouter {
 					: undefined);
 			const nowMs = this.#now();
 			const text = messageText(message.parts);
+			const gate = this.#conversationGate?.();
+			const decisionGated =
+				message.conversationKey.kind === "group" &&
+				policy.gate.enabled &&
+				policy.gate.undirectedGroupReply &&
+				gate?.usesDecisionModel !== undefined &&
+				(await gate.usesDecisionModel(policy.gate));
 			const quietFeedback =
-				message.conversationKey.kind === "group"
+				message.conversationKey.kind === "group" && !decisionGated
 					? detectQuietFeedback(text)
 					: { quietRequested: false };
 			if (quietFeedback.quietRequested) {
@@ -386,16 +394,6 @@ export class ConversationRouter {
 					nowMs,
 				) ?? false;
 			const escalation = policy.trigger.recentActivityEscalation;
-			const gate = this.#conversationGate?.();
-			// A configured decision model is the only judge of undirected group messages, so the
-			// hardcoded heuristics below are skipped. Direct triggers, access rules, and quiet modes
-			// remain deterministic.
-			const decisionGated =
-				message.conversationKey.kind === "group" &&
-				policy.gate.enabled &&
-				policy.gate.undirectedGroupReply &&
-				gate?.usesDecisionModel !== undefined &&
-				(await gate.usesDecisionModel(policy.gate));
 			const lowSubstanceReaction =
 				message.conversationKey.kind === "group" && !decisionGated && isLowSubstanceReaction(text);
 			const botRatioHigh =
@@ -676,6 +674,7 @@ export class ConversationRouter {
 				this.#onInboundPersisted?.({
 					chatObjectId: target.chatObjectId,
 					classification: effectiveTrigger.classification,
+					...(decisionGated ? { decisionGated: true } : {}),
 					envelope: hydratedMessage,
 					sessionId: target.sessionId,
 				});
@@ -719,6 +718,7 @@ export class ConversationRouter {
 				this.#onInboundPersisted?.({
 					chatObjectId: target.chatObjectId,
 					classification: effectiveTrigger.classification,
+					...(decisionGated ? { decisionGated: true } : {}),
 					envelope: hydratedMessage,
 					sessionId: target.sessionId,
 				});

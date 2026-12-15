@@ -176,6 +176,7 @@ export async function renderParticipationGuidance(
 	policy: ConversationPolicy,
 	request: TurnContextRequest,
 	soft: boolean,
+	decisionGated = false,
 ): Promise<string | undefined> {
 	const notes: string[] = [];
 	const nowMs = request.nowMs;
@@ -191,14 +192,14 @@ export async function renderParticipationGuidance(
 		);
 	}
 
-	if (latestText.length > 0 && detectQuietFeedback(latestText).quietRequested) {
+	if (!decisionGated && latestText.length > 0 && detectQuietFeedback(latestText).quietRequested) {
 		notes.push(
 			`Someone in this chat is asking you to be quieter or stop interrupting. Respect it immediately without arguing or over-apologizing: consider calling chat_settings_adjust (e.g. posture="quiet" or quietMinutes) and/or chat_context_note, then reply very briefly or output ${LURK_MARKER} to stay silent.`,
 		);
 	}
 
 	if (session.chatKind === "group") {
-		if (latestText.length > 0 && isLowSubstanceReaction(latestText)) {
+		if (!decisionGated && latestText.length > 0 && isLowSubstanceReaction(latestText)) {
 			notes.push(
 				`The latest message looks like a brief reaction or acknowledgment ("${snippet(latestText, 30)}"). Do not force a follow-up if the exchange is naturally done; reply with ${LURK_MARKER}.`,
 			);

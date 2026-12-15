@@ -591,18 +591,16 @@ export class SocialProfileService implements SocialProfileBridge {
 	async recordInbound(input: {
 		readonly conversationId: string;
 		readonly nowMs?: number;
+		readonly skipRefusalDetection?: boolean;
 		readonly text?: string;
 		readonly timezoneOffsetMinutes?: number;
 	}): Promise<HumanProfile | undefined> {
 		return this.#serialize(input.conversationId, () => this.#recordInboundNow(input));
 	}
 
-	async #recordInboundNow(input: {
-		readonly conversationId: string;
-		readonly nowMs?: number;
-		readonly text?: string;
-		readonly timezoneOffsetMinutes?: number;
-	}): Promise<HumanProfile | undefined> {
+	async #recordInboundNow(
+		input: Parameters<SocialProfileService["recordInbound"]>[0],
+	): Promise<HumanProfile | undefined> {
 		const database = this.#database();
 		if (database === undefined) return undefined;
 		const nowMs = input.nowMs ?? this.#now();
@@ -611,8 +609,7 @@ export class SocialProfileService implements SocialProfileBridge {
 		const existing =
 			(await this.getProfile(input.conversationId)) ??
 			emptyHumanProfile(input.conversationId, nowMs);
-		const tz = input.timezoneOffsetMinutes ?? 0;
-		const bucket = localHourBucket(nowMs, tz);
+		const bucket = localHourBucket(nowMs, input.timezoneOffsetMinutes ?? 0);
 		const activeHours = {
 			...existing.activeHours,
 			[bucket]: (existing.activeHours[bucket] ?? 0) + 1,
@@ -621,7 +618,10 @@ export class SocialProfileService implements SocialProfileBridge {
 		const reopened =
 			existing.updatedAtMs === 0 || nowMs - existing.updatedAtMs >= REOPEN_IDLE_GAP_MS;
 		const answeredProactive = existing.unansweredStreak > 0;
-		const refusal = input.text === undefined ? { refused: false } : detectRefusal(input.text);
+		const refusal =
+			input.skipRefusalDetection || input.text === undefined
+				? { refused: false }
+				: detectRefusal(input.text);
 		const refusalCooldownMs = policy.social.refusalCooldownHours * HOUR_MS;
 		const nextRefusedAt = refusal.refused ? nowMs : existing.refusedAt;
 		// A real inbound message answers the unanswered streak, so its silence lifts. A new refusal
