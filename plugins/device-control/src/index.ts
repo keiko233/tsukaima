@@ -117,6 +117,8 @@ export interface DeviceControlPluginOptions extends HostAdbManagerOptions {
 
 interface Runtime {
 	readonly consoleIngress: LiveConsoleIngressController;
+	disposeDeviceEvents?: (() => void) | undefined;
+	disposeDisconnectEvents?: (() => void) | undefined;
 	disposeSettings?: (() => void) | undefined;
 	readonly frameHub: DeviceFrameHub;
 	readonly gateway: DeviceGatewayService;
@@ -176,6 +178,48 @@ export function createDeviceControlPlugin(
 			const gateway = new DeviceGatewayService(context.logger, config, context.ingress, () =>
 				updatePluginStatus(context, gateway),
 			);
+			const disposeDeviceEvents = gateway.onDeviceEvent((_nodeId, payload) => {
+				if (payload.event === "watcher.triggered") {
+					void context.events.emit("goal.external_event", {
+						...(payload.eventSeq === undefined ? {} : { eventSeq: payload.eventSeq }),
+						...(payload.goalId === undefined ? {} : { goalId: payload.goalId }),
+						kind: "watcher.triggered",
+						payload: { detail: payload.detail, watcherId: payload.watcherId },
+						targetId: payload.targetId,
+					});
+				} else if (payload.event === "human.intervened") {
+					void context.events.emit("goal.external_event", {
+						kind: "human.intervened",
+						payload: { reason: payload.reason },
+						reason: payload.reason,
+						targetId: payload.targetId,
+					});
+				} else if (
+					payload.event === "action_policy.status" ||
+					payload.event === "autopilot.status"
+				) {
+					const st = payload.event === "action_policy.status" ? payload.policy : payload.autopilot;
+					void context.events.emit("goal.external_event", {
+						...(st.executionId === undefined ? {} : { executionId: st.executionId }),
+						...(st.goalId === undefined ? {} : { goalId: st.goalId }),
+						kind: payload.event,
+						payload: {
+							active: st.active,
+							status: st.active ? "running" : (st.statusReason ?? payload.reason ?? "stopped"),
+						},
+						reason: st.statusReason ?? payload.reason,
+						targetId: payload.targetId,
+					});
+				}
+			});
+			const disposeDisconnectEvents = gateway.onNodeDisconnected((nodeId, targetIds) => {
+				void context.events.emit("goal.external_event", {
+					kind: "node.disconnected",
+					payload: { nodeId },
+					reason: `device_node_disconnected:${nodeId}`,
+					targetIds,
+				});
+			});
 			const frameHub = new DeviceFrameHub(gateway);
 			const consoleIngress = new LiveConsoleIngressController(context, gateway, frameHub);
 			const hostAdb = new HostAdbManager(context, gateway, config, options);
@@ -212,6 +256,8 @@ export function createDeviceControlPlugin(
 
 			runtimes.set(context, {
 				consoleIngress,
+				disposeDeviceEvents,
+				disposeDisconnectEvents,
 				...(disposeSettings === undefined ? {} : { disposeSettings }),
 				frameHub,
 				gateway,
@@ -224,6 +270,8 @@ export function createDeviceControlPlugin(
 			const runtime = runtimes.get(context);
 			if (runtime === undefined) return;
 			runtimes.delete(context);
+			runtime.disposeDeviceEvents?.();
+			runtime.disposeDisconnectEvents?.();
 			runtime.disposeSettings?.();
 			runtime.consoleIngress.stop();
 			runtime.frameHub.stop();

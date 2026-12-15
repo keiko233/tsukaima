@@ -1,15 +1,18 @@
+import { randomUUID } from "node:crypto";
 import {
 	deviceActionStepSchema,
+	type DeviceActionPolicyRequest,
+	type DeviceActionPolicyState,
 	type DeviceActionStep,
-	type DeviceAutopilotRequest,
-	type DeviceAutopilotState,
 } from "@tsukaima/contracts";
 import type { DeviceDriver } from "./drivers/types.ts";
 
-const VLA_SYSTEM_PROMPT = `You are a real-time Vision-Language-Action (VLA) device/game controller operating in normalized [0, 1000] viewport coordinates.
-Given the user goal and current frame, output ONLY compact JSON:
+const VLA_SYSTEM_PROMPT = `You are a real-time Vision-Language-Action (VLA) local action-policy controller operating in normalized [0, 1000] viewport coordinates.
+Given the subtask objective and current frame, output ONLY compact JSON:
 {"done":false,"summary":"short status","steps":[{"kind":"pointer","action":"click","x":500,"y":500}]}
-Supported step kinds: pointer, touch, keyboard, gamepad. Set "done":true when the goal is achieved.`;
+Supported step kinds: pointer, touch, keyboard, gamepad. Set "done":true when the local subtask is achieved.`;
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 
 interface ParsedVlaDecision {
 	readonly done: boolean;
@@ -45,65 +48,96 @@ export function parseVlaActionResponse(rawText: string): ParsedVlaDecision {
 	}
 }
 
-interface ActiveAutopilotLoop {
+interface ActiveActionPolicyLoop {
+	readonly abortController: AbortController;
 	cancelled: boolean;
-	state: DeviceAutopilotState;
+	readonly executionId: string;
+	state: DeviceActionPolicyState;
 	readonly targetId: string;
 }
 
-export interface EdgeAutopilotEngineOptions {
+export interface LocalActionPolicyEngineOptions {
 	readonly defaultBackendUrl?: string;
 	readonly defaultModel?: string;
+	readonly defaultRequestTimeoutMs?: number;
 	readonly fetchImpl?: typeof fetch;
 	readonly onHumanIntervened: (targetId: string, reason: string) => void;
-	readonly onStatusChange: (targetId: string, state: DeviceAutopilotState, reason?: string) => void;
+	readonly onStatusChange: (
+		targetId: string,
+		state: DeviceActionPolicyState,
+		reason?: string,
+	) => void;
 	readonly resolveDriver: (targetId: string) => DeviceDriver | undefined;
 }
 
-export class EdgeAutopilotEngine {
+export type EdgeAutopilotEngineOptions = LocalActionPolicyEngineOptions;
+
+export class LocalActionPolicyEngine {
 	private readonly defaultBackendUrl: string;
 	private readonly defaultModel: string;
+	private readonly defaultRequestTimeoutMs: number;
 	private readonly fetchImpl: typeof fetch;
-	private readonly loops = new Map<string, ActiveAutopilotLoop>();
-	private readonly onHumanIntervened: EdgeAutopilotEngineOptions["onHumanIntervened"];
-	private readonly onStatusChange: EdgeAutopilotEngineOptions["onStatusChange"];
-	private readonly resolveDriver: EdgeAutopilotEngineOptions["resolveDriver"];
+	private readonly loops = new Map<string, ActiveActionPolicyLoop>();
+	private readonly onHumanIntervened: LocalActionPolicyEngineOptions["onHumanIntervened"];
+	private readonly onStatusChange: LocalActionPolicyEngineOptions["onStatusChange"];
+	private readonly resolveDriver: LocalActionPolicyEngineOptions["resolveDriver"];
 
-	public constructor(options: EdgeAutopilotEngineOptions) {
+	public constructor(options: LocalActionPolicyEngineOptions) {
 		this.defaultBackendUrl =
 			options.defaultBackendUrl ?? "http://127.0.0.1:8081/v1/chat/completions";
 		this.defaultModel = options.defaultModel ?? "gamescaling-0.8b";
+		this.defaultRequestTimeoutMs = options.defaultRequestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 		this.fetchImpl = options.fetchImpl ?? fetch;
 		this.resolveDriver = options.resolveDriver;
 		this.onStatusChange = options.onStatusChange;
 		this.onHumanIntervened = options.onHumanIntervened;
 	}
 
-	public status(targetId: string): DeviceAutopilotState {
+	public status(targetId: string): DeviceActionPolicyState {
 		return this.loops.get(targetId)?.state ?? { active: false };
 	}
 
-	public start(request: DeviceAutopilotRequest): DeviceAutopilotState {
+	public start(request: DeviceActionPolicyRequest): DeviceActionPolicyState {
 		const targetId = request.targetId;
 		if (targetId === undefined) throw new Error("target_id_required");
 		if (request.goal === undefined) throw new Error("autopilot_goal_required");
 		const driver = this.resolveDriver(targetId);
 		if (driver === undefined) throw new Error(`driver_not_found:${targetId}`);
 
-		void this.stop(targetId, "superseded");
+		// Cancel any previous loop synchronously before registering the new executionId so
+		// late callbacks from the superseded loop cannot mutate or delete the new loop.
+		const previous = this.loops.get(targetId);
+		if (previous !== undefined) {
+			previous.cancelled = true;
+			previous.abortController.abort(new Error("superseded"));
+			this.loops.delete(targetId);
+			void driver.releaseAllInputs?.(targetId)?.catch(() => undefined);
+			this.onStatusChange(
+				targetId,
+				{ ...previous.state, active: false, statusReason: "superseded" },
+				"superseded",
+			);
+		}
+
+		const executionId = request.executionId ?? `pol-${randomUUID().slice(0, 12)}`;
 		const backendUrl = request.backendUrl ?? this.defaultBackendUrl;
 		const model = request.model ?? this.defaultModel;
-		const initialState: DeviceAutopilotState = {
+		const initialState: DeviceActionPolicyState = {
 			active: true,
 			backendUrl,
+			executionId,
 			fps: request.fps,
 			framesProcessed: 0,
 			goal: request.goal,
+			...(request.goalId === undefined ? {} : { goalId: request.goalId }),
 			model,
 			startedAtMs: Date.now(),
+			statusReason: "started",
 		};
-		const loop: ActiveAutopilotLoop = {
+		const loop: ActiveActionPolicyLoop = {
+			abortController: new AbortController(),
 			cancelled: false,
+			executionId,
 			state: initialState,
 			targetId,
 		};
@@ -113,16 +147,25 @@ export class EdgeAutopilotEngine {
 		return initialState;
 	}
 
-	public async stop(targetId: string, reason = "stopped"): Promise<DeviceAutopilotState> {
+	public async stop(
+		targetId: string,
+		reason = "stopped",
+		expectedExecutionId?: string,
+	): Promise<DeviceActionPolicyState> {
 		const existing = this.loops.get(targetId);
 		if (existing === undefined) return { active: false };
+		if (expectedExecutionId !== undefined && existing.executionId !== expectedExecutionId) {
+			return existing.state;
+		}
 		existing.cancelled = true;
+		existing.abortController.abort(new Error(reason));
 		this.loops.delete(targetId);
 		const driver = this.resolveDriver(targetId);
 		await driver?.releaseAllInputs?.(targetId);
-		const finalState: DeviceAutopilotState = {
+		const finalState: DeviceActionPolicyState = {
 			...existing.state,
 			active: false,
+			statusReason: reason,
 		};
 		this.onStatusChange(targetId, finalState, reason);
 		return finalState;
@@ -137,30 +180,58 @@ export class EdgeAutopilotEngine {
 		}
 	}
 
+	private isCurrentLoop(loop: ActiveActionPolicyLoop): boolean {
+		return !loop.cancelled && this.loops.get(loop.targetId) === loop;
+	}
+
+	private async finishLoop(
+		loop: ActiveActionPolicyLoop,
+		reason: string,
+		driver: DeviceDriver,
+	): Promise<void> {
+		if (this.loops.get(loop.targetId) !== loop) return;
+		loop.cancelled = true;
+		loop.abortController.abort(new Error(reason));
+		this.loops.delete(loop.targetId);
+		await driver.releaseAllInputs?.(loop.targetId);
+		const finalState: DeviceActionPolicyState = {
+			...loop.state,
+			active: false,
+			statusReason: reason,
+		};
+		loop.state = finalState;
+		this.onStatusChange(loop.targetId, finalState, reason);
+	}
+
 	private async runLoop(
 		driver: DeviceDriver,
-		loop: ActiveAutopilotLoop,
-		request: DeviceAutopilotRequest,
+		loop: ActiveActionPolicyLoop,
+		request: DeviceActionPolicyRequest,
 		backendUrl: string,
 		model: string,
 	): Promise<void> {
 		const tickIntervalMs = Math.max(33, Math.round(1_000 / request.fps));
 		const deadline = Date.now() + request.maxDurationMs;
+		const requestTimeoutMs = request.requestTimeoutMs ?? this.defaultRequestTimeoutMs;
 
-		while (!loop.cancelled && Date.now() < deadline) {
+		while (this.isCurrentLoop(loop) && Date.now() < deadline) {
 			const tickStart = Date.now();
 			if (request.yieldOnHumanInput && driver.detectHumanActivity !== undefined) {
 				const humanReason = await driver.detectHumanActivity(loop.targetId);
+				if (!this.isCurrentLoop(loop)) return;
 				if (humanReason !== undefined) {
 					loop.cancelled = true;
+					loop.abortController.abort(new Error(`human_intervened:${humanReason}`));
 					this.loops.delete(loop.targetId);
 					await driver.releaseAllInputs?.(loop.targetId);
 					this.onHumanIntervened(loop.targetId, humanReason);
-					this.onStatusChange(
-						loop.targetId,
-						{ ...loop.state, active: false },
-						`human_intervened:${humanReason}`,
-					);
+					const finalState: DeviceActionPolicyState = {
+						...loop.state,
+						active: false,
+						statusReason: `human_intervened:${humanReason}`,
+					};
+					loop.state = finalState;
+					this.onStatusChange(loop.targetId, finalState, `human_intervened:${humanReason}`);
 					return;
 				}
 			}
@@ -174,20 +245,23 @@ export class EdgeAutopilotEngine {
 					somGrid: false,
 					targetId: loop.targetId,
 				});
-				if (loop.cancelled) return;
+				if (!this.isCurrentLoop(loop)) return;
 				const decision = await this.queryVlaEndpoint({
 					backendUrl,
 					frameBase64: obs.frame?.base64Data,
 					goal: request.goal ?? "",
 					mimeType: obs.frame?.mimeType ?? "image/png",
 					model,
+					requestTimeoutMs,
+					signal: loop.abortController.signal,
 				});
-				if (loop.cancelled) return;
+				if (!this.isCurrentLoop(loop)) return;
 
 				for (const step of decision.steps) {
-					if (loop.cancelled) break;
+					if (!this.isCurrentLoop(loop)) break;
 					await driver.executePrimitive(loop.targetId, step);
 				}
+				if (!this.isCurrentLoop(loop)) return;
 
 				loop.state = {
 					...loop.state,
@@ -196,26 +270,43 @@ export class EdgeAutopilotEngine {
 				};
 
 				if (decision.done) {
-					await this.stop(loop.targetId, decision.summary ?? "goal_completed");
+					await this.finishLoop(loop, decision.summary ?? "goal_completed", driver);
 					return;
 				}
 			} catch (error) {
-				await this.stop(
-					loop.targetId,
+				if (!this.isCurrentLoop(loop)) return;
+				await this.finishLoop(
+					loop,
 					`vla_error:${error instanceof Error ? error.message : String(error)}`,
+					driver,
 				);
 				return;
 			}
 
 			const elapsed = Date.now() - tickStart;
-			if (!loop.cancelled && elapsed < tickIntervalMs) {
-				await Bun.sleep(tickIntervalMs - elapsed);
+			if (this.isCurrentLoop(loop) && elapsed < tickIntervalMs) {
+				await this.sleepWithAbort(tickIntervalMs - elapsed, loop.abortController.signal);
 			}
 		}
 
-		if (!loop.cancelled) {
-			await this.stop(loop.targetId, "max_duration_reached");
+		if (this.isCurrentLoop(loop)) {
+			await this.finishLoop(loop, "max_duration_reached", driver);
 		}
+	}
+
+	private sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+		if (signal.aborted || ms <= 0) return Promise.resolve();
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => {
+				signal.removeEventListener("abort", onAbort);
+				resolve();
+			}, ms);
+			const onAbort = () => {
+				clearTimeout(timer);
+				resolve();
+			};
+			signal.addEventListener("abort", onAbort, { once: true });
+		});
 	}
 
 	private async queryVlaEndpoint(input: {
@@ -224,6 +315,8 @@ export class EdgeAutopilotEngine {
 		readonly goal: string;
 		readonly mimeType: string;
 		readonly model: string;
+		readonly requestTimeoutMs: number;
+		readonly signal: AbortSignal;
 	}): Promise<ParsedVlaDecision> {
 		const userContent =
 			input.frameBase64 === undefined
@@ -235,6 +328,8 @@ export class EdgeAutopilotEngine {
 							type: "image_url",
 						},
 					];
+		const timeoutSignal = AbortSignal.timeout(input.requestTimeoutMs);
+		const combinedSignal = AbortSignal.any([input.signal, timeoutSignal]);
 		const response = await this.fetchImpl(input.backendUrl, {
 			body: JSON.stringify({
 				max_tokens: 256,
@@ -247,6 +342,7 @@ export class EdgeAutopilotEngine {
 			}),
 			headers: { "content-type": "application/json" },
 			method: "POST",
+			signal: combinedSignal,
 		});
 		if (!response.ok) {
 			throw new Error(`HTTP_${response.status}`);
@@ -262,3 +358,6 @@ export class EdgeAutopilotEngine {
 			: { done: false, steps: [] };
 	}
 }
+
+export const EdgeAutopilotEngine = LocalActionPolicyEngine;
+export type EdgeAutopilotEngine = LocalActionPolicyEngine;

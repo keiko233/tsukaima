@@ -22,8 +22,8 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 		gateway.config.allowRemoteShell &&
 		targets.some((target) => target.capabilities.includes("shell"));
 	const toolList = hasShell
-		? "device_list, device_observe, device_a11y, device_act, device_exec, device_watch, device_autopilot"
-		: "device_list, device_observe, device_a11y, device_act, device_watch, device_autopilot";
+		? "device_list, device_observe, device_a11y, device_act, device_exec, device_watch, device_policy (compat: device_autopilot)"
+		: "device_list, device_observe, device_a11y, device_act, device_watch, device_policy (compat: device_autopilot)";
 
 	const lines: string[] = [
 		`Embodied device control available via tool_search (load ${toolList}; prefer device_a11y for fast semantic UI queries/actions, use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):`,
@@ -32,7 +32,7 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 		const app =
 			target.activeApp?.title ?? target.activeApp?.packageName ?? target.activeApp?.appId ?? "idle";
 		const autopilot =
-			target.autopilot?.active === true ? ` [autopilot: ${target.autopilot.goal ?? "on"}]` : "";
+			target.autopilot?.active === true ? ` [action-policy: ${target.autopilot.goal ?? "on"}]` : "";
 		const humanYield =
 			target.humanYieldUntilMs !== undefined && target.humanYieldUntilMs > Date.now()
 				? " [human-takeover]"
@@ -62,6 +62,37 @@ export function registerDeviceControlRpc(
 	context.rpc.register("turnContext", () => ({
 		text: renderDeviceTurnContextHint(gateway) ?? null,
 	}));
+
+	context.rpc.register("goalObserve", async (input) => {
+		const record = isPlainObject(input) ? input : {};
+		const targetId = typeof record.targetId === "string" ? record.targetId.trim() : "";
+		if (targetId.length === 0) throw new Error("targetId is required");
+		return await gateway.observe({
+			includeFrame: true,
+			includeUiTree: true,
+			maxUiNodes: 200,
+			somGrid: true,
+			targetId,
+		});
+	});
+
+	context.rpc.register("stopActionPolicy", async (input) => {
+		const record = isPlainObject(input) ? input : {};
+		const targetId = typeof record.targetId === "string" ? record.targetId.trim() : "";
+		if (targetId.length === 0) throw new Error("targetId is required");
+		const executionId =
+			typeof record.executionId === "string" && record.executionId.trim().length > 0
+				? record.executionId.trim()
+				: undefined;
+		return await gateway.autopilot({
+			action: "stop",
+			...(executionId === undefined ? {} : { executionId }),
+			fps: 2,
+			maxDurationMs: 30_000,
+			targetId,
+			yieldOnHumanInput: true,
+		});
+	});
 
 	context.rpc.register("emergencyStop", async (input) => {
 		const record = isPlainObject(input) ? input : {};

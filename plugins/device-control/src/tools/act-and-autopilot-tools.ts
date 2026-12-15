@@ -11,6 +11,8 @@ import {
 	DEVICE_ACT_TOOL,
 	DEVICE_AUTOPILOT_MODEL_NAME,
 	DEVICE_AUTOPILOT_TOOL,
+	DEVICE_POLICY_MODEL_NAME,
+	DEVICE_POLICY_TOOL,
 	DEVICE_WATCH_MODEL_NAME,
 	DEVICE_WATCH_TOOL,
 } from "../manifest.ts";
@@ -68,7 +70,7 @@ export function registerDeviceActAndAutopilotTools(
 ): void {
 	const actTool: PluginTool = {
 		description:
-			"Execute a guarded sequence of normalized [0, 1000] or #ref UI actions (pointer, touch, keyboard/CJK text, gamepad, system focus/intents, wait_ui, assert_text) on a connected device or game window. Use an android: target with touch steps for Android/Waydroid content (including Unity); a linux: pointer targets only native desktop surfaces. Aborts immediately on assertion mismatch or physical human input.",
+			"Execute a short, guarded sequence of normalized [0, 1000] or #ref UI actions (pointer, touch, keyboard/CJK text, gamepad, system focus/intents, wait_ui, assert_text) on a connected device or game window. Use only for brief immediate steps; for multi-phase, long-running, or open-ended work (such as playing a game, waiting on downloads/installs, or cross-app workflows), call goal_start instead so the parent chat stays non-blocking. Use an android: target with touch steps for Android/Waydroid content (including Unity); a linux: pointer targets only native desktop surfaces. Aborts immediately on assertion mismatch or physical human input.",
 		async execute(input, invocation) {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
 			const targetId = defaultTargetId(input, gateway);
@@ -245,6 +247,9 @@ export function registerDeviceActAndAutopilotTools(
 							: { conversationId: invocation.conversationId }),
 						createdAtMs: Date.now(),
 						intervalMs,
+						...(typeof input.goalId === "string" && input.goalId.trim().length > 0
+							? { goalId: input.goalId.trim() }
+							: {}),
 						...(typeof input.label === "string" && input.label.trim().length > 0
 							? { label: input.label.trim() }
 							: {}),
@@ -269,6 +274,10 @@ export function registerDeviceActAndAutopilotTools(
 						"Watcher trigger rule (kind: text_match | ui_selector | frame_delta | roi_luma).",
 					type: "object",
 				},
+				goalId: {
+					description: "Optional Goal ID to wake when this watcher triggers.",
+					type: "string",
+				},
 				intervalMs: { maximum: 60_000, minimum: 200, type: "integer" },
 				label: { type: "string" },
 				once: { type: "boolean" },
@@ -287,108 +296,117 @@ export function registerDeviceActAndAutopilotTools(
 		requiredPermissions: ["tools"],
 	};
 
-	const autopilotTool: PluginTool = {
-		description:
-			"Control high-frequency (up to 30 Hz) edge VLA autopilot policies (such as local GameScaling-0.8B/2B or NitroGen servers) or trigger a global emergency_stop kill-switch.",
-		async execute(input, invocation) {
-			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
-			const targetId = defaultTargetId(input, gateway);
-			const parsed = deviceAutopilotRequestSchema.safeParse({
-				...input,
-				...(targetId === undefined ? {} : { targetId }),
+	const executeLocalActionPolicy = async (
+		toolId: string,
+		input: Record<string, unknown>,
+		invocation: ToolInvocationContext,
+	): Promise<ToolResult> => {
+		if (!gateway.config.enabled) return jsonText({ error: "disabled" });
+		const targetId = defaultTargetId(input, gateway);
+		const parsed = deviceAutopilotRequestSchema.safeParse({
+			...input,
+			...(targetId === undefined ? {} : { targetId }),
+		});
+		if (!parsed.success) {
+			return jsonText({ error: "invalid_autopilot_request", issues: parsed.error.issues });
+		}
+		const auth = evaluateCallerAuthorization(
+			invocation,
+			gateway.config,
+			parsed.data.action === "start" || parsed.data.action === "emergency_stop",
+		);
+		if (!auth.allowed) {
+			await recordAudit(context, invocation, toolId, "denied", parsed.data.targetId, auth.reason);
+			return jsonText({ error: auth.reason });
+		}
+		if (parsed.data.action === "start") {
+			if (parsed.data.targetId === undefined) return jsonText({ error: "target_id_required" });
+			if (parsed.data.goal === undefined) return jsonText({ error: "autopilot_goal_required" });
+			const located = gateway.findTarget(parsed.data.targetId);
+			if (located === null) {
+				return jsonText({ error: `target_not_found:${parsed.data.targetId}` });
+			}
+			for (const fence of [
+				evaluateHumanYieldFence(located.target),
+				evaluateTargetAppFence(located.target.activeApp, gateway.config),
+			]) {
+				if (!fence.allowed) {
+					await recordAudit(
+						context,
+						invocation,
+						toolId,
+						"denied",
+						parsed.data.targetId,
+						fence.reason,
+					);
+					return jsonText({ detail: fence.detail, error: fence.reason });
+				}
+			}
+		}
+		try {
+			const result = await gateway.autopilot(parsed.data, invocation.signal);
+			await recordAudit(context, invocation, toolId, "ok", parsed.data.targetId, undefined, {
+				action: parsed.data.action,
 			});
-			if (!parsed.success) {
-				return jsonText({ error: "invalid_autopilot_request", issues: parsed.error.issues });
-			}
-			const auth = evaluateCallerAuthorization(
-				invocation,
-				gateway.config,
-				parsed.data.action === "start" || parsed.data.action === "emergency_stop",
-			);
-			if (!auth.allowed) {
-				await recordAudit(
-					context,
-					invocation,
-					DEVICE_AUTOPILOT_TOOL,
-					"denied",
-					parsed.data.targetId,
-					auth.reason,
-				);
-				return jsonText({ error: auth.reason });
-			}
-			if (parsed.data.action === "start") {
-				if (parsed.data.targetId === undefined) return jsonText({ error: "target_id_required" });
-				if (parsed.data.goal === undefined) return jsonText({ error: "autopilot_goal_required" });
-				const located = gateway.findTarget(parsed.data.targetId);
-				if (located === null) {
-					return jsonText({ error: `target_not_found:${parsed.data.targetId}` });
-				}
-				for (const fence of [
-					evaluateHumanYieldFence(located.target),
-					evaluateTargetAppFence(located.target.activeApp, gateway.config),
-				]) {
-					if (!fence.allowed) {
-						await recordAudit(
-							context,
-							invocation,
-							DEVICE_AUTOPILOT_TOOL,
-							"denied",
-							parsed.data.targetId,
-							fence.reason,
-						);
-						return jsonText({ detail: fence.detail, error: fence.reason });
-					}
-				}
-			}
-			try {
-				const result = await gateway.autopilot(parsed.data, invocation.signal);
-				await recordAudit(
-					context,
-					invocation,
-					DEVICE_AUTOPILOT_TOOL,
-					"ok",
-					parsed.data.targetId,
-					undefined,
-					{ action: parsed.data.action },
-				);
-				return jsonText({ action: parsed.data.action, ok: true, result });
-			} catch (error) {
-				return jsonText({ error: error instanceof Error ? error.message : String(error) });
-			}
+			return jsonText({ action: parsed.data.action, ok: true, result });
+		} catch (error) {
+			return jsonText({ error: error instanceof Error ? error.message : String(error) });
+		}
+	};
+
+	const policyParameters: PluginTool["parameters"] = {
+		properties: {
+			action: { enum: ["start", "stop", "status", "emergency_stop"], type: "string" },
+			backendUrl: {
+				description:
+					"Optional local OpenAI-compatible VLA endpoint (for example http://127.0.0.1:8081/v1/chat/completions).",
+				type: "string",
+			},
+			executionId: {
+				description: "Optional execution ID for stopping a specific loop run.",
+				type: "string",
+			},
+			fps: { maximum: 30, minimum: 0.5, type: "number" },
+			goal: {
+				description: "Short-horizon local action-policy objective (not a full long-running Goal).",
+				type: "string",
+			},
+			goalId: { description: "Optional owning Goal ID to bind status callbacks.", type: "string" },
+			maxDurationMs: { maximum: 600_000, minimum: 500, type: "integer" },
+			model: { type: "string" },
+			requestTimeoutMs: { maximum: 60_000, minimum: 500, type: "integer" },
+			targetId: { type: "string" },
+			yieldOnHumanInput: { type: "boolean" },
 		},
+		required: ["action"],
+		type: "object",
+	};
+
+	const policyTool: PluginTool = {
+		description:
+			"Start, inspect, or stop a short-horizon high-frequency (0.5-30 Hz) local action-policy loop on the edge node (or trigger global emergency_stop). This is a low-level local motion/control primitive—use goal_start for multi-phase or long-running work.",
+		execute: (input, invocation) => executeLocalActionPolicy(DEVICE_POLICY_TOOL, input, invocation),
+		modelName: DEVICE_POLICY_MODEL_NAME,
+		name: DEVICE_POLICY_TOOL,
+		parameters: policyParameters,
+		policy: { lazy: true, maxConcurrent: 1, surface: "chat", timeoutMs: 20_000 },
+		requiredPermissions: ["tools", "audit.write"],
+	};
+
+	const autopilotCompatTool: PluginTool = {
+		description:
+			"[Deprecated alias for device_policy] Control a short-horizon local action-policy loop on the edge node or trigger emergency_stop. Prefer device_policy for local loops and goal_start for long-running work.",
+		execute: (input, invocation) =>
+			executeLocalActionPolicy(DEVICE_AUTOPILOT_TOOL, input, invocation),
 		modelName: DEVICE_AUTOPILOT_MODEL_NAME,
 		name: DEVICE_AUTOPILOT_TOOL,
-		parameters: {
-			properties: {
-				action: { enum: ["start", "stop", "status", "emergency_stop"], type: "string" },
-				backendUrl: {
-					description:
-						"Optional local OpenAI-compatible VLA endpoint (for example http://127.0.0.1:8081/v1/chat/completions).",
-					type: "string",
-				},
-				fps: { maximum: 30, minimum: 0.5, type: "number" },
-				goal: {
-					description: "Natural-language tactical/locomotion objective for the VLA policy.",
-					type: "string",
-				},
-				maxDurationMs: { maximum: 600_000, minimum: 500, type: "integer" },
-				model: { type: "string" },
-				targetId: { type: "string" },
-				yieldOnHumanInput: { type: "boolean" },
-			},
-			required: ["action"],
-			type: "object",
-		},
-		policy: {
-			lazy: true,
-			maxConcurrent: 1,
-			surface: "chat",
-			timeoutMs: 20_000,
-		},
+		parameters: policyParameters,
+		policy: { lazy: true, maxConcurrent: 1, surface: "chat", timeoutMs: 20_000 },
 		requiredPermissions: ["tools", "audit.write"],
 	};
 
 	context.tools.register(actTool);
 	context.tools.register(watchTool);
-	context.tools.register(autopilotTool);
+	context.tools.register(policyTool);
+	context.tools.register(autopilotCompatTool);
 }

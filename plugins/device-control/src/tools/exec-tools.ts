@@ -53,7 +53,7 @@ export function registerDeviceExecTool(
 ): void {
 	const execTool: PluginTool = {
 		description:
-			"Execute a guarded shell command on a connected shell-capable Linux device target (system administration, file operations, package/service management, headless Weston/Cage Wayland compositors, or Waydroid/container lifecycle).",
+			"Execute a short guarded shell command on a connected shell-capable Linux device target. For long-running installations, builds, downloads, or service-readiness waits, use goal_start instead of blocking chat with a long synchronous device_exec call.",
 		async execute(input, invocation) {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
 			if (!gateway.config.allowRemoteShell) {

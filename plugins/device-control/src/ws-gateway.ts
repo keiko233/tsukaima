@@ -27,6 +27,7 @@ import {
 } from "./manifest.ts";
 import {
 	applyDeviceNodeEvent,
+	dispatchRemoteNodeCommand,
 	applyManualHumanYieldLease,
 	areTargetMapsSemanticallyEqual,
 	hasMountedNodeChanged,
@@ -62,6 +63,12 @@ export class DeviceGatewayService {
 	private readonly localRefreshHooks = new Map<string, () => Promise<void>>();
 	private readonly logger: PluginLogger;
 	private readonly nodes = new Map<string, ConnectedNodeSession>();
+	private readonly deviceEventListeners = new Set<
+		(nodeId: string, payload: DeviceNodeEventPayload) => void
+	>();
+	private readonly disconnectListeners = new Set<
+		(nodeId: string, targetIds: readonly string[]) => void
+	>();
 	private readonly observationListeners = new Set<(obs: DeviceObservationResult) => void>();
 	private readonly onStateChange: (() => void) | undefined;
 	private readonly pending = new Map<string, PendingGatewayRpc>();
@@ -83,17 +90,16 @@ export class DeviceGatewayService {
 	public get config(): DeviceControlConfig {
 		return this.currentConfig;
 	}
-
 	public get listenEndpoint(): string | null {
-		if (!this.isListening || this.ingress === undefined) return null;
-		return this.ingress.wsUrl(DEVICE_NODE_INGRESS_SUBPATH);
+		return !this.isListening || this.ingress === undefined
+			? null
+			: this.ingress.wsUrl(DEVICE_NODE_INGRESS_SUBPATH);
 	}
-
 	public get httpHealthEndpoint(): string | null {
-		if (!this.isListening || this.ingress === undefined) return null;
-		return this.ingress.httpUrl(DEVICE_HEALTH_INGRESS_SUBPATH);
+		return !this.isListening || this.ingress === undefined
+			? null
+			: this.ingress.httpUrl(DEVICE_HEALTH_INGRESS_SUBPATH);
 	}
-
 	public get isListening(): boolean {
 		return this.currentConfig.enabled && this.disposeWs !== undefined;
 	}
@@ -102,6 +108,22 @@ export class DeviceGatewayService {
 		this.observationListeners.add(listener);
 		return () => {
 			this.observationListeners.delete(listener);
+		};
+	}
+	public onDeviceEvent(
+		listener: (nodeId: string, payload: DeviceNodeEventPayload) => void,
+	): () => void {
+		this.deviceEventListeners.add(listener);
+		return () => {
+			this.deviceEventListeners.delete(listener);
+		};
+	}
+	public onNodeDisconnected(
+		listener: (nodeId: string, targetIds: readonly string[]) => void,
+	): () => void {
+		this.disconnectListeners.add(listener);
+		return () => {
+			this.disconnectListeners.delete(listener);
 		};
 	}
 
@@ -535,40 +557,14 @@ export class DeviceGatewayService {
 		}
 		const socket = session.socket;
 		if (socket === undefined) return Promise.reject(new Error(`node_offline:${nodeId}`));
-		const requestId = randomUUID();
-		const timeoutMs = this.resolveCommandTimeoutMs(payload);
-		return new Promise<unknown>((resolve, reject) => {
-			const onAbort = () => {
-				const active = this.pending.get(requestId);
-				if (active === undefined) return;
-				clearTimeout(active.timer);
-				this.pending.delete(requestId);
-				reject(new Error("command_aborted"));
-			};
-			const timer = setTimeout(() => {
-				signal?.removeEventListener("abort", onAbort);
-				this.pending.delete(requestId);
-				reject(new Error(`command_timeout:${payload.command}`));
-			}, timeoutMs);
-			if (signal?.aborted === true) {
-				clearTimeout(timer);
-				reject(new Error("command_aborted"));
-				return;
-			}
-			signal?.addEventListener("abort", onAbort, { once: true });
-			this.pending.set(requestId, {
-				nodeId,
-				reject: (err) => {
-					signal?.removeEventListener("abort", onAbort);
-					reject(err);
-				},
-				resolve: (res) => {
-					signal?.removeEventListener("abort", onAbort);
-					resolve(res);
-				},
-				timer,
-			});
-			this.sendEnvelope(socket, { payload, requestId, type: "host.command" });
+		return dispatchRemoteNodeCommand({
+			nodeId,
+			payload,
+			pending: this.pending,
+			sendEnvelope: (sock, env) => this.sendEnvelope(sock, env),
+			signal,
+			socket,
+			timeoutMs: this.resolveCommandTimeoutMs(payload),
 		});
 	}
 
@@ -670,6 +666,8 @@ export class DeviceGatewayService {
 					session,
 					yieldCooldownMs: this.currentConfig.yieldCooldownMs,
 				});
+				for (const listener of this.deviceEventListeners)
+					listener(envelope.nodeId, envelope.payload);
 				this.onStateChange?.();
 				break;
 			}
@@ -679,8 +677,10 @@ export class DeviceGatewayService {
 	private detachNode(nodeId: string, socket: GatewayIngressSocket): void {
 		const session = this.nodes.get(nodeId);
 		if (session === undefined || session.socket !== socket) return;
-		for (const targetId of session.targets.keys()) this.latestUiNodes.delete(targetId);
+		const detachedTargetIds = [...session.targets.keys()];
+		for (const targetId of detachedTargetIds) this.latestUiNodes.delete(targetId);
 		this.nodes.delete(nodeId);
+		for (const listener of this.disconnectListeners) listener(nodeId, detachedTargetIds);
 		for (const [reqId, pending] of this.pending) {
 			if (pending.nodeId === nodeId) {
 				clearTimeout(pending.timer);
