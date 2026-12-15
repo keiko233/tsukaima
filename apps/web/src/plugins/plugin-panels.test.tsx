@@ -174,23 +174,27 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("试运行");
 	});
 
-	test("renders the MCP server panel in en and zh-cn", () => {
+	test("renders the MCP workbench panels in en and zh-cn", () => {
 		const mcpPlugin: PluginSummary = {
 			...plugin,
 			id: "mcp",
 			name: "mcp",
 			permissions: ["ui.panel", "tools", "audit.write", "storage.global"],
 		};
-		const html = renderPanel(mcpUi, mcpI18n.bind("en"), mcpPlugin);
-		expect(html).toContain("MCP servers");
-		expect(html).toContain("Add MCP server");
-		expect(html).toContain("Access scope");
-		expect(html).toContain("Loading MCP servers…");
-		const zh = renderPanel(mcpUi, mcpI18n.bind("zh-cn"), mcpPlugin);
-		expect(zh).toContain("MCP 服务器");
-		expect(zh).toContain("添加 MCP 服务器");
-		expect(zh).toContain("使用权限");
-		expect(zh).toContain("正在加载 MCP 服务器…");
+		expect(mcpUi.sidebar?.mode).toBe("custom");
+		expect(mcpUi.panels.map((p) => p.id)).toEqual(["servers", "add"]);
+		const enServers = renderPanel(mcpUi, mcpI18n.bind("en"), mcpPlugin, "servers");
+		expect(enServers).toContain("MCP servers");
+		expect(enServers).toContain("Loading MCP servers…");
+		const enAdd = renderPanel(mcpUi, mcpI18n.bind("en"), mcpPlugin, "add");
+		expect(enAdd).toContain("Add MCP server");
+		expect(enAdd).toContain("Access scope");
+		const zhServers = renderPanel(mcpUi, mcpI18n.bind("zh-cn"), mcpPlugin, "servers");
+		expect(zhServers).toContain("MCP 服务器");
+		expect(zhServers).toContain("正在加载 MCP 服务器…");
+		const zhAdd = renderPanel(mcpUi, mcpI18n.bind("zh-cn"), mcpPlugin, "add");
+		expect(zhAdd).toContain("添加 MCP 服务器");
+		expect(zhAdd).toContain("使用权限");
 		expect(mcpI18n.bind("en").t("auth_oauth_authorization_code")).toContain("OAuth");
 		expect(mcpI18n.bind("zh-cn").t("auth_oauth_authorization_code")).toContain("OAuth");
 	});
@@ -210,7 +214,7 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("重新扫描");
 	});
 
-	test("renders the sticker-meme library panel in en and zh-cn", () => {
+	test("renders the sticker-meme Asset Studio panels in en and zh-cn", () => {
 		const stickerPlugin: PluginSummary = {
 			...plugin,
 			id: "sticker-meme",
@@ -218,75 +222,51 @@ describe("built-in plugin panels", () => {
 			permissions: ["ui.panel", "media.read", "media.write"],
 			secretKeys: ["telegramBotToken"],
 		};
-		const html = renderPanel(stickerUi, stickerI18n.bind("en"), stickerPlugin);
-		expect(html).toContain("Sticker library");
-		expect(html).toContain("Add sticker from URL");
-		expect(html).toContain("Steal from QQ chat");
-		expect(html).toContain("Uncategorized stickers");
-		expect(html).toContain("No sticker packs yet");
-		expect(html).toContain("Telegram bot token");
-		expect(html).toContain("Bot token");
-		expect(html).toContain("Animated format");
-		expect(html).toContain("Video format");
-		expect(html).toContain("Classification model");
-		expect(html).toContain("Auto (configured vision model)");
-		expect(html).toContain("Save model settings");
-		expect(html).toContain("Import workers");
-		expect(html).toContain("Semantic workers");
-		expect(html).toContain("Classify in a separate background job");
-		expect(html).toContain("Turn prompt injection");
-		expect(html).toContain("Inject sticker decision prompt");
-		expect(html).toContain("Save prompt settings");
-		expect(html).toContain("Expand a pack to browse its stickers");
-		expect(html).not.toContain("No items in this view.");
-		const zh = renderPanel(stickerUi, stickerI18n.bind("zh-cn"), stickerPlugin);
-		expect(zh).toContain("表情包素材库");
-		expect(zh).toContain("从 URL 添加表情包");
-		expect(zh).toContain("从 QQ 聊天偷表情包");
-		expect(zh).toContain("无分类的表情包");
-		expect(zh).toContain("还没有表情包");
-		expect(zh).toContain("Telegram 机器人 Token");
-		expect(zh).toContain("动态表情格式");
-		expect(zh).toContain("视频表情格式");
-		expect(zh).toContain("分类模型");
-		expect(zh).toContain("自动（使用已配置的视觉模型）");
-		expect(zh).toContain("保存模型设置");
-		expect(zh).toContain("导入并发数");
-		expect(zh).toContain("语义并发数");
-		expect(zh).toContain("在独立后台任务中分类");
-		expect(zh).toContain("回合提示词注入");
-		expect(zh).toContain("启用表情包决策提示词注入");
-		expect(zh).toContain("保存提示词设置");
-		expect(zh).toContain("展开表情包即可浏览素材");
+		expect(stickerUi.sidebar?.mode).toBe("custom");
+		expect(stickerUi.panels.map((p) => p.id)).toEqual([
+			"library",
+			"candidates",
+			"import",
+			"settings",
+		]);
+		for (const [locale, expected] of [
+			[
+				"en",
+				["Sticker library", "Learned candidates", "Import &amp; Export", "Telegram bot token"],
+			],
+			["zh-cn", ["表情包素材库", "学习候选", "导入与导出", "Telegram 机器人 Token"]],
+		] as const) {
+			const i18n = stickerI18n.bind(locale);
+			const ids = ["library", "candidates", "import", "settings"] as const;
+			for (let idx = 0; idx < ids.length; idx += 1) {
+				expect(renderPanel(stickerUi, i18n, stickerPlugin, ids[idx])).toContain(expected[idx]);
+			}
+		}
 	});
 
-	test("renders the ACP CLI providers panel in en and zh-cn", () => {
+	test("renders the ACP workbench panels in en and zh-cn", () => {
 		const acpPluginSummary: PluginSummary = {
 			...plugin,
 			id: "acp",
 			name: "acp",
-			permissions: [
-				"ui.panel",
-				"models.provide",
-				"tools",
-				"audit.write",
-				"net.outbound",
-				"fs.scoped",
-				"proc.spawn",
-			],
+			permissions: ["ui.panel", "models.provide", "tools", "audit.write"],
 		};
-		const html = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary);
-		expect(html).toContain("CLI &amp; ACP runtime manager");
-		expect(html).toContain("ACP profiles");
-		expect(html).toContain("+ Antigravity");
-		expect(html).toContain("+ Codex");
-		expect(html).toContain("+ Claude Code");
-		expect(html).toContain("Custom packages");
-		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary);
-		expect(zh).toContain("CLI 与 ACP 运行时管理");
-		expect(zh).toContain("ACP 配置");
-		expect(zh).toContain("+ 自定义");
-		expect(zh).toContain("自定义包");
+		expect(acpUi.sidebar?.mode).toBe("custom");
+		expect(acpUi.panels.map((p) => p.id)).toEqual(["runtimes", "profiles", "models"]);
+		const enRun = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary, "runtimes");
+		expect(enRun).toContain("CLI &amp; ACP runtime manager");
+		expect(enRun).toContain("Custom packages");
+		const enProf = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary, "profiles");
+		expect(enProf).toContain("ACP profiles");
+		expect(enProf).toContain("+ Antigravity");
+		expect(enProf).toContain("+ Codex");
+		expect(enProf).toContain("+ Claude Code");
+		const zhRun = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary, "runtimes");
+		expect(zhRun).toContain("CLI 与 ACP 运行时管理");
+		expect(zhRun).toContain("自定义包");
+		const zhProf = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary, "profiles");
+		expect(zhProf).toContain("ACP 配置");
+		expect(zhProf).toContain("+ 自定义");
 	});
 
 	test("renders the image-generation panel in en and zh-cn", () => {
@@ -308,7 +288,7 @@ describe("built-in plugin panels", () => {
 		expect(html).toContain("Maximum images per call");
 		expect(html).toContain("Available models");
 		const zh = renderPanel(imageGenerationUi, imageGenerationI18n.bind("zh-cn"), imagePlugin);
-		expect(zh).toContain("提供方模式");
+		expect(zh).toContain("提供商模式");
 		expect(zh).toContain("自动（路由策略）");
 		expect(zh).toContain("工具描述");
 		expect(zh).toContain("提示词约束");
@@ -333,7 +313,7 @@ describe("built-in plugin panels", () => {
 		expect(html).toContain("Maximum wait (ms)");
 		expect(html).toContain("Recent tasks");
 		const zh = renderPanel(videoGenerationUi, videoGenerationI18n.bind("zh-cn"), videoPlugin);
-		expect(zh).toContain("提供方模式");
+		expect(zh).toContain("提供商模式");
 		expect(zh).toContain("生成工具描述");
 		expect(zh).toContain("状态工具描述");
 		expect(zh).toContain("提示词约束");
@@ -366,7 +346,7 @@ describe("built-in plugin panels", () => {
 			name: "acp",
 			permissions: ["ui.panel", "models.provide", "tools", "audit.write"],
 		};
-		const html = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary);
+		const html = renderPanel(acpUi, acpI18n.bind("en"), acpPluginSummary, "models");
 		expect(html).toContain("gpt-5.4");
 		expect(html).toContain("Codex");
 		expect(html).toContain("128k");
@@ -375,13 +355,13 @@ describe("built-in plugin panels", () => {
 		expect(html).toContain("Select all filtered");
 		expect(html).toContain("Deselect all filtered");
 		expect(html).toContain("Enabled only");
-		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary);
+		const zh = renderPanel(acpUi, acpI18n.bind("zh-cn"), acpPluginSummary, "models");
 		expect(zh).toContain("详情");
 		expect(zh).toContain("全选筛选结果");
 	});
 
-	test("renders the device-control overview and settings panels in en and zh-cn", () => {
-		const devicePlugin: PluginSummary = {
+	test("renders the device-control workbench panels in en and zh-cn", () => {
+		const dc: PluginSummary = {
 			...plugin,
 			config: { enabled: true },
 			configSchema: deviceControlManifest.configSchema,
@@ -390,32 +370,25 @@ describe("built-in plugin panels", () => {
 			permissions: deviceControlManifest.permissions,
 			secretKeys: deviceControlManifest.secretKeys,
 		};
-		const en = renderPanel(deviceControlUi, deviceControlI18n.bind("en"), devicePlugin, "overview");
-		expect(en).toContain("Devices &amp; Autopilot");
-		expect(en).toContain("Emergency stop all");
-		expect(en).toContain("Built-in Host ADB &amp; Wireless Pairing");
-		expect(en).toContain("Built-in Linux SSH &amp; Waydroid Bridge");
-		expect(en).toContain("No device nodes connected");
-		const zh = renderPanel(
-			deviceControlUi,
-			deviceControlI18n.bind("zh-cn"),
-			devicePlugin,
+		expect(deviceControlUi.sidebar?.mode).toBe("custom");
+		expect(deviceControlUi.panels.map((p) => p.id)).toEqual([
 			"overview",
-		);
-		expect(zh).toContain("设备与自动驾驶");
-		expect(zh).toContain("全局紧急急停");
-		expect(zh).toContain("后端内置 Linux SSH 与 Waydroid 直连");
-		expect(zh).toContain("暂无已连接的设备节点");
-		const zhSettings = renderPanel(
-			deviceControlUi,
-			deviceControlI18n.bind("zh-cn"),
-			devicePlugin,
+			"bridges",
+			"tokens",
 			"settings",
-		);
-		expect(zh).toContain("后端内置 Host ADB 直连与无线配对");
-		expect(zh).toContain("Better Auth 边缘节点令牌");
-		expect(zhSettings).toContain("群聊操控与自动驾驶仅限管理员");
-		expect(zhSettings).toContain("敏感应用拦截黑名单");
+		]);
+		const cases = [
+			["en", "overview", "Emergency stop all"],
+			["en", "bridges", "Built-in Host ADB"],
+			["en", "tokens", "Better Auth Edge Node Tokens"],
+			["zh-cn", "overview", "全局紧急停止"],
+			["zh-cn", "bridges", "后端内置 Linux SSH 与 Waydroid 直连"],
+			["zh-cn", "tokens", "Better Auth 边缘节点令牌"],
+			["zh-cn", "settings", "敏感应用拦截黑名单"],
+		] as const;
+		for (const [loc, id, needle] of cases) {
+			expect(renderPanel(deviceControlUi, deviceControlI18n.bind(loc), dc, id)).toContain(needle);
+		}
 	});
 
 	test("renders device-control live screen thumbnail cards and interactive takeover console in en and zh-cn", () => {
@@ -496,8 +469,8 @@ describe("built-in plugin panels", () => {
 		expect(zhHtml).toContain("矢量 SoM 网格与无障碍 #ref 检查器");
 	});
 
-	test("renders the speech-generation overview and settings panels in en and zh-cn", () => {
-		const speechPlugin: PluginSummary = {
+	test("renders the speech-generation workbench panels in en and zh-cn", () => {
+		const sp: PluginSummary = {
 			...plugin,
 			config: { enabled: true },
 			configSchema: speechGenerationManifest.configSchema,
@@ -506,33 +479,27 @@ describe("built-in plugin panels", () => {
 			permissions: speechGenerationManifest.permissions,
 			secretKeys: speechGenerationManifest.secretKeys,
 		};
-		const en = renderPanel(
-			speechGenerationUi,
-			speechGenerationI18n.bind("en"),
-			speechPlugin,
+		expect(speechGenerationUi.sidebar?.mode).toBe("custom");
+		expect(speechGenerationUi.panels.map((p) => p.id)).toEqual([
 			"overview",
-		);
-		expect(en).toContain("Voice Profiles &amp; Preview");
-		expect(en).toContain("Persona Voice Profiles");
-		expect(en).toContain("Synthesize preview");
-		const zh = renderPanel(
-			speechGenerationUi,
-			speechGenerationI18n.bind("zh-cn"),
-			speechPlugin,
-			"overview",
-		);
-		expect(zh).toContain("音色档案与试听");
-		expect(zh).toContain("Persona 角色音色档案");
-		expect(zh).toContain("合成试听");
-		const zhSettings = renderPanel(
-			speechGenerationUi,
-			speechGenerationI18n.bind("zh-cn"),
-			speechPlugin,
+			"profiles",
+			"tokens",
 			"settings",
-		);
-		expect(zhSettings).toContain("自动语音回复模式");
-		expect(zhSettings).toContain("添加 IndexTTS-2 模板");
-		expect(zhSettings).toContain("添加 GPT-SoVITS 模板");
+		]);
+		const cases = [
+			["en", "overview", "Configured TTS Backends"],
+			["en", "profiles", "Synthesize preview"],
+			["en", "tokens", "Full-Duplex Voice Stream"],
+			["zh-cn", "overview", "已配置的 TTS 后端"],
+			["zh-cn", "profiles", "合成试听"],
+			["zh-cn", "tokens", "全双工实时语音流"],
+			["zh-cn", "settings", "自动语音回复模式"],
+		] as const;
+		for (const [loc, id, needle] of cases) {
+			expect(renderPanel(speechGenerationUi, speechGenerationI18n.bind(loc), sp, id)).toContain(
+				needle,
+			);
+		}
 	});
 
 	test("deduplicates semantically identical plugin.status rows in updatePluginRowsWithStatus and backs off thumbnail errors", () => {
@@ -641,7 +608,16 @@ describe("built-in plugin panels", () => {
 			addEventListener(): void;
 			appendChild(child: FakeNode): FakeNode;
 			children: FakeNode[];
-			getBoundingClientRect(): { bottom: number; height: number; left: number; right: number; top: number; width: number; x: number; y: number };
+			getBoundingClientRect(): {
+				bottom: number;
+				height: number;
+				left: number;
+				right: number;
+				top: number;
+				width: number;
+				x: number;
+				y: number;
+			};
 			scrollLeft: number;
 			scrollTop: number;
 			insertBefore(child: FakeNode): FakeNode;
@@ -680,7 +656,16 @@ describe("built-in plugin panels", () => {
 						return c;
 					},
 					children: [],
-					getBoundingClientRect: () => ({ bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 }),
+					getBoundingClientRect: () => ({
+						bottom: 0,
+						height: 0,
+						left: 0,
+						right: 0,
+						top: 0,
+						width: 0,
+						x: 0,
+						y: 0,
+					}),
 					scrollLeft: 0,
 					scrollTop: 0,
 					insertBefore(c) {
@@ -710,7 +695,16 @@ describe("built-in plugin panels", () => {
 						return c;
 					},
 					children: [],
-					getBoundingClientRect: () => ({ bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 }),
+					getBoundingClientRect: () => ({
+						bottom: 0,
+						height: 0,
+						left: 0,
+						right: 0,
+						top: 0,
+						width: 0,
+						x: 0,
+						y: 0,
+					}),
 					scrollLeft: 0,
 					scrollTop: 0,
 					insertBefore(c) {
@@ -753,6 +747,8 @@ describe("built-in plugin panels", () => {
 		try {
 			const rpcCounts = new Map<string, number>();
 			const OverviewPanel = deviceControlUi.panels[0]!.component;
+			const BridgesPanel = deviceControlUi.panels[1]!.component;
+			const TokensPanel = deviceControlUi.panels[2]!.component;
 
 			const container = doc.createElement("div");
 			const root = createRoot(container as unknown as Element);
@@ -793,10 +789,26 @@ describe("built-in plugin panels", () => {
 											return { events: [], listenEndpoint: null, nodes: [], watchers: [] } as T;
 										}
 										if (method === DEVICE_SSH_STATUS_RPC) {
-											return { available: true, enabled: true, hosts: [], keyDir: "/tmp", keyPersisted: true, knownHostsPath: "/tmp/kh" } as T;
+											return {
+												available: true,
+												enabled: true,
+												hosts: [],
+												keyDir: "/tmp",
+												keyPersisted: true,
+												knownHostsPath: "/tmp/kh",
+											} as T;
 										}
 										if (method === DEVICE_ADB_STATUS_RPC) {
-											return { available: true, devices: [], enabled: true, keyDir: "/tmp", keyPersisted: true, mdnsAvailable: false, mdnsServices: [], savedEndpoints: [] } as T;
+											return {
+												available: true,
+												devices: [],
+												enabled: true,
+												keyDir: "/tmp",
+												keyPersisted: true,
+												mdnsAvailable: false,
+												mdnsServices: [],
+												savedEndpoints: [],
+											} as T;
 										}
 										if (method === DEVICE_LIST_TOKENS_RPC) return [] as T;
 										return { ok: true } as T;
@@ -806,6 +818,8 @@ describe("built-in plugin panels", () => {
 							}}
 						>
 							<OverviewPanel />
+							<BridgesPanel />
+							<TokensPanel />
 							{withTakeover ? <TakeoverProbe targetId={targetId} /> : null}
 						</PluginPanelProvider>,
 					);
@@ -829,7 +843,7 @@ describe("built-in plugin panels", () => {
 			await renderHostTurn(5, "linux:box-1", true);
 
 			expect(FakeWebSocket.instances).toHaveLength(1);
-			expect(rpcCounts.get(DEVICE_SNAPSHOT_RPC)).toBe(1);
+			expect(rpcCounts.get(DEVICE_SNAPSHOT_RPC)).toBe(3);
 			expect(rpcCounts.get(DEVICE_SSH_STATUS_RPC)).toBe(1);
 			expect(rpcCounts.get(DEVICE_ADB_STATUS_RPC)).toBe(1);
 			expect(rpcCounts.get(DEVICE_LIST_TOKENS_RPC)).toBe(1);

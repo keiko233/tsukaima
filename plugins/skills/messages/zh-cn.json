@@ -1,5 +1,5 @@
 {
-	"plugin_name": "Agent Skills",
+	"plugin_name": "技能扩展（Skills）",
 	"plugin_description": "从配置的目录按需加载 Agent Skills，并提供给聊天与工作区回合。",
 	"panel_skills": "技能",
 	"skills": "技能",

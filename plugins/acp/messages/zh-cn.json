@@ -1,6 +1,6 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-	"plugin_name": "ACP CLI 提供方",
+	"plugin_name": "ACP CLI 提供商",
 	"plugin_description": "通过 ACP 协议接入 Antigravity、Codex、Claude Code 及自定义 CLI，提供模型与生图生视频能力。",
 	"panel_acp": "ACP 运行时",
 	"save": "保存",
@@ -49,7 +49,7 @@
 	"profile_remove": "删除配置",
 	"profile_enabled": "启用配置",
 	"profile_id": "配置 ID",
-	"profile_id_hint": "稳定的 Provider ID：{id}",
+	"profile_id_hint": "稳定的提供商 ID：{id}",
 	"profile_name": "显示名称",
 	"profile_name_placeholder": "可选标签",
 	"profile_preset": "预设",
@@ -75,8 +75,8 @@
 	"secret_env_format_error": "请按 KEY=VALUE 格式填写密钥环境变量，每行一项。",
 	"profile_invalid": "配置 {id} 无效：{issue}",
 	"capabilities_security": "能力与安全",
-	"enable_as_model_provider": "发布为模型提供方",
-	"enable_as_model_provider_hint": "将此配置中启用的模型提供给聊天与工作区回合。",
+	"enable_as_model_provider": "发布为模型提供商",
+	"enable_as_model_provider_hint": "将此配置中启用的模型开放给聊天与工作区对话。",
 	"tool_bridge_mode": "工具桥接",
 	"tool_bridge_mode_hint": "控制如何向 ACP 代理提供内置工具。",
 	"bridge_disabled": "禁用",
@@ -165,5 +165,11 @@
 	"batch_enable_all": "全选筛选结果",
 	"batch_disable_all": "取消全选筛选结果",
 	"expand_all": "全部展开",
-	"collapse_all": "全部收起"
+	"collapse_all": "全部收起",
+	"panel_runtimes": "运行时与认证",
+	"panel_profiles": "配置档案",
+	"panel_models": "模型目录",
+	"sidebar_workspace": "工作区",
+	"sidebar_profiles": "已配置档案",
+	"sidebar_no_profiles": "暂无配置档案"
 }

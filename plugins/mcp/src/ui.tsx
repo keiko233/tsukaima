@@ -27,6 +27,7 @@ import {
 	StatusDot,
 	definePluginUi,
 	usePluginI18n,
+	usePluginNavigation,
 	usePluginPanel,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
@@ -43,42 +44,8 @@ import {
 import { useEffect, useId, useState } from "react";
 import { i18n } from "./i18n.ts";
 import { MCP_PLUGIN_ID } from "./manifest.ts";
-
-type Scope = McpServerSnapshot["scope"];
-type Surface = McpServerSnapshot["surface"];
-type TransportType = "http" | "stdio";
-type AuthMode = "none" | "bearer" | "oauth_authorization_code" | "oauth_client_credentials";
-
-interface FormState {
-	allowedTools: string;
-	args: string;
-	authMode: AuthMode;
-	bearerToken: string;
-	command: string;
-	cwd: string;
-	deferred: boolean;
-	disabledTools: string;
-	editingId: string | undefined;
-	enabled: boolean;
-	env: string;
-	headers: string;
-	id: string;
-	name: string;
-	oauthAlgorithm: string;
-	oauthClientId: string;
-	oauthClientMetadataUrl: string;
-	oauthClientSecret: string;
-	oauthExpectedIssuer: string;
-	oauthPrivateKey: string;
-	oauthRedirectUri: string;
-	oauthScope: string;
-	oauthTokenAuthMethod: "" | McpOAuthTokenAuthMethod;
-	scope: Scope;
-	surface: Surface;
-	timeoutMs: string;
-	transportType: TransportType;
-	url: string;
-}
+import { McpSidebar } from "./ui-sidebar.tsx";
+import type { AuthMode, FormState } from "./ui-types.ts";
 
 const rpc = (method: string): string => `${MCP_PLUGIN_ID}.${method}`;
 
@@ -457,7 +424,12 @@ function ServerRow({
 	);
 }
 
-function McpPanel() {
+function McpPanel(props?: { readonly view?: "add" | "servers" }) {
+	const navigation = usePluginNavigation();
+	const view = props?.view ?? (navigation.activePanelId === "add" ? "add" : "servers");
+	const focusedServerId = (navigation.subView ?? "").startsWith("server:")
+		? (navigation.subView ?? "").slice(7)
+		: null;
 	const formId = useId();
 	const t = usePluginI18n();
 	const panel = usePluginPanel();
@@ -645,6 +617,7 @@ function McpPanel() {
 	};
 
 	const filtered = servers.filter((server) => {
+		if (focusedServerId !== null && server.id !== focusedServerId) return false;
 		const query = search.trim().toLowerCase();
 		if (query.length === 0) return true;
 		return (
@@ -655,444 +628,459 @@ function McpPanel() {
 	});
 	const noServers = servers.length === 0;
 	return (
-		<PluginPage description={t.t("description")} title={t.t("title")}>
-			<PluginSection title={t.t("overview")}>
-				<StatGrid
-					items={[
-						{ label: t.t("servers"), value: servers.length },
-						{
-							label: t.t("state_connected"),
-							value: servers.filter((server) => server.state === "connected").length,
-						},
-						{
-							label: t.t("tools"),
-							value: servers.reduce((total, server) => total + server.tools.length, 0),
-						},
-					]}
-				/>
-			</PluginSection>
+		<PluginPage
+			description={t.t("description")}
+			title={view === "add" ? t.t("panel_add") : t.t("title")}
+		>
+			{view === "servers" ? (
+				<PluginSection title={t.t("overview")}>
+					<StatGrid
+						items={[
+							{ label: t.t("servers"), value: servers.length },
+							{
+								label: t.t("state_connected"),
+								value: servers.filter((server) => server.state === "connected").length,
+							},
+							{
+								label: t.t("tools"),
+								value: servers.reduce((total, server) => total + server.tools.length, 0),
+							},
+						]}
+					/>
+				</PluginSection>
+			) : null}
 
-			<PluginSection
-				description={t.t("form_hint")}
-				actions={
-					form.editingId === undefined ? undefined : (
-						<Button
-							leadingIcon={<X />}
-							size="xs"
-							variant="ghost"
-							onClick={() => setForm(blankForm())}
-						>
-							{t.t("cancel")}
-						</Button>
-					)
-				}
-				title={form.editingId === undefined ? t.t("new_server") : t.t("edit_server")}
-			>
-				<PreferenceRow htmlFor={`${formId}-name`} label={t.t("name")}>
-					<Input id={`${formId}-name`} value={form.name} onChange={(value) => set("name", value)} />
-				</PreferenceRow>
-				<PreferenceRow htmlFor={`${formId}-id`} label={t.t("id")}>
-					<Input
-						id={`${formId}-id`}
-						disabled={form.editingId !== undefined}
-						value={form.id}
-						onChange={(value) => set("id", value)}
-					/>
-				</PreferenceRow>
-				<PreferenceRow htmlFor={`${formId}-transport`} label={t.t("transport")}>
-					<EditorialSelect
-						disabled={form.editingId !== undefined}
-						value={form.transportType}
-						onValueChange={(value) => set("transportType", value)}
-					>
-						<EditorialSelectTrigger aria-label={t.t("transport")} id={`${formId}-transport`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value="stdio">{t.t("transport_stdio")}</EditorialSelectItem>
-							<EditorialSelectItem value="http">{t.t("transport_http")}</EditorialSelectItem>
-						</EditorialSelectContent>
-					</EditorialSelect>
-				</PreferenceRow>
-				<PreferenceRow htmlFor={`${formId}-surface`} label={t.t("surface")}>
-					<EditorialSelect value={form.surface} onValueChange={(value) => set("surface", value)}>
-						<EditorialSelectTrigger aria-label={t.t("surface")} id={`${formId}-surface`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value="both">{t.t("surface_both")}</EditorialSelectItem>
-							<EditorialSelectItem value="chat">{t.t("surface_chat")}</EditorialSelectItem>
-							<EditorialSelectItem value="workspace">
-								{t.t("surface_workspace")}
-							</EditorialSelectItem>
-						</EditorialSelectContent>
-					</EditorialSelect>
-				</PreferenceRow>
-				<PreferenceRow htmlFor={`${formId}-scope`} label={t.t("scope")}>
-					<EditorialSelect value={form.scope} onValueChange={(value) => set("scope", value)}>
-						<EditorialSelectTrigger aria-label={t.t("scope")} id={`${formId}-scope`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value="admin">{t.t("scope_admin")}</EditorialSelectItem>
-							<EditorialSelectItem value="everyone">{t.t("scope_everyone")}</EditorialSelectItem>
-						</EditorialSelectContent>
-					</EditorialSelect>
-				</PreferenceRow>
-				{form.transportType === "stdio" ? (
-					<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
-						<Input
-							id={`${formId}-command`}
-							placeholder="bunx"
-							value={form.command}
-							onChange={(value) => set("command", value)}
-						/>
-					</PreferenceRow>
-				) : (
-					<PreferenceRow htmlFor={`${formId}-url`} label={t.t("url")}>
-						<Input
-							id={`${formId}-url`}
-							placeholder="https://example.invalid/mcp"
-							value={form.url}
-							onChange={(value) => set("url", value)}
-						/>
-					</PreferenceRow>
-				)}
-				<PreferenceRow htmlFor={`${formId}-timeout`} label={t.t("timeout")}>
-					<Input
-						id={`${formId}-timeout`}
-						type="number"
-						value={form.timeoutMs}
-						onChange={(value) => set("timeoutMs", value)}
-					/>
-				</PreferenceRow>
-				{form.transportType === "stdio" ? (
-					<>
-						<PreferenceRow htmlFor={`${formId}-args`} label={t.t("args")} hint={t.t("args_hint")}>
-							<textarea
-								id={`${formId}-args`}
-								className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-								value={form.args}
-								onChange={(event) => set("args", event.target.value)}
-							/>
-						</PreferenceRow>
-						<PreferenceRow htmlFor={`${formId}-cwd`} label={t.t("cwd")}>
-							<Input
-								id={`${formId}-cwd`}
-								value={form.cwd}
-								onChange={(value) => set("cwd", value)}
-							/>
-						</PreferenceRow>
-						<PreferenceRow htmlFor={`${formId}-env`} label={t.t("env")} hint={t.t("env_hint")}>
-							<textarea
-								id={`${formId}-env`}
-								className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-								value={form.env}
-								onChange={(event) => set("env", event.target.value)}
-							/>
-						</PreferenceRow>
-					</>
-				) : (
-					<>
-						<PreferenceRow htmlFor={`${formId}-auth_mode`} label={t.t("auth_mode")}>
-							<EditorialSelect
-								value={form.authMode}
-								onValueChange={(value) => set("authMode", value)}
+			{view === "add" || form.editingId !== undefined ? (
+				<PluginSection
+					description={t.t("form_hint")}
+					actions={
+						form.editingId === undefined ? undefined : (
+							<Button
+								leadingIcon={<X />}
+								size="xs"
+								variant="ghost"
+								onClick={() => setForm(blankForm())}
 							>
-								<EditorialSelectTrigger aria-label={t.t("auth_mode")} id={`${formId}-auth_mode`}>
-									<EditorialSelectValue />
-								</EditorialSelectTrigger>
-								<EditorialSelectContent>
-									<EditorialSelectItem value="none">{t.t("auth_none")}</EditorialSelectItem>
-									<EditorialSelectItem value="bearer">{t.t("auth_bearer")}</EditorialSelectItem>
-									<EditorialSelectItem value="oauth_authorization_code">
-										{t.t("auth_oauth_authorization_code")}
-									</EditorialSelectItem>
-									<EditorialSelectItem value="oauth_client_credentials">
-										{t.t("auth_oauth_client_credentials")}
-									</EditorialSelectItem>
-								</EditorialSelectContent>
-							</EditorialSelect>
+								{t.t("cancel")}
+							</Button>
+						)
+					}
+					title={form.editingId === undefined ? t.t("new_server") : t.t("edit_server")}
+				>
+					<PreferenceRow htmlFor={`${formId}-name`} label={t.t("name")}>
+						<Input
+							id={`${formId}-name`}
+							value={form.name}
+							onChange={(value) => set("name", value)}
+						/>
+					</PreferenceRow>
+					<PreferenceRow htmlFor={`${formId}-id`} label={t.t("id")}>
+						<Input
+							id={`${formId}-id`}
+							disabled={form.editingId !== undefined}
+							value={form.id}
+							onChange={(value) => set("id", value)}
+						/>
+					</PreferenceRow>
+					<PreferenceRow htmlFor={`${formId}-transport`} label={t.t("transport")}>
+						<EditorialSelect
+							disabled={form.editingId !== undefined}
+							value={form.transportType}
+							onValueChange={(value) => set("transportType", value)}
+						>
+							<EditorialSelectTrigger aria-label={t.t("transport")} id={`${formId}-transport`}>
+								<EditorialSelectValue />
+							</EditorialSelectTrigger>
+							<EditorialSelectContent>
+								<EditorialSelectItem value="stdio">{t.t("transport_stdio")}</EditorialSelectItem>
+								<EditorialSelectItem value="http">{t.t("transport_http")}</EditorialSelectItem>
+							</EditorialSelectContent>
+						</EditorialSelect>
+					</PreferenceRow>
+					<PreferenceRow htmlFor={`${formId}-surface`} label={t.t("surface")}>
+						<EditorialSelect value={form.surface} onValueChange={(value) => set("surface", value)}>
+							<EditorialSelectTrigger aria-label={t.t("surface")} id={`${formId}-surface`}>
+								<EditorialSelectValue />
+							</EditorialSelectTrigger>
+							<EditorialSelectContent>
+								<EditorialSelectItem value="both">{t.t("surface_both")}</EditorialSelectItem>
+								<EditorialSelectItem value="chat">{t.t("surface_chat")}</EditorialSelectItem>
+								<EditorialSelectItem value="workspace">
+									{t.t("surface_workspace")}
+								</EditorialSelectItem>
+							</EditorialSelectContent>
+						</EditorialSelect>
+					</PreferenceRow>
+					<PreferenceRow htmlFor={`${formId}-scope`} label={t.t("scope")}>
+						<EditorialSelect value={form.scope} onValueChange={(value) => set("scope", value)}>
+							<EditorialSelectTrigger aria-label={t.t("scope")} id={`${formId}-scope`}>
+								<EditorialSelectValue />
+							</EditorialSelectTrigger>
+							<EditorialSelectContent>
+								<EditorialSelectItem value="admin">{t.t("scope_admin")}</EditorialSelectItem>
+								<EditorialSelectItem value="everyone">{t.t("scope_everyone")}</EditorialSelectItem>
+							</EditorialSelectContent>
+						</EditorialSelect>
+					</PreferenceRow>
+					{form.transportType === "stdio" ? (
+						<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
+							<Input
+								id={`${formId}-command`}
+								placeholder="bunx"
+								value={form.command}
+								onChange={(value) => set("command", value)}
+							/>
 						</PreferenceRow>
-						{form.authMode === "bearer" ? (
-							<PreferenceRow htmlFor={`${formId}-bearer_token`} label={t.t("bearer_token")}>
-								<Input
-									id={`${formId}-bearer_token`}
-									type="password"
-									value={form.bearerToken}
-									onChange={(value) => set("bearerToken", value)}
+					) : (
+						<PreferenceRow htmlFor={`${formId}-url`} label={t.t("url")}>
+							<Input
+								id={`${formId}-url`}
+								placeholder="https://example.invalid/mcp"
+								value={form.url}
+								onChange={(value) => set("url", value)}
+							/>
+						</PreferenceRow>
+					)}
+					<PreferenceRow htmlFor={`${formId}-timeout`} label={t.t("timeout")}>
+						<Input
+							id={`${formId}-timeout`}
+							type="number"
+							value={form.timeoutMs}
+							onChange={(value) => set("timeoutMs", value)}
+						/>
+					</PreferenceRow>
+					{form.transportType === "stdio" ? (
+						<>
+							<PreferenceRow htmlFor={`${formId}-args`} label={t.t("args")} hint={t.t("args_hint")}>
+								<textarea
+									id={`${formId}-args`}
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									value={form.args}
+									onChange={(event) => set("args", event.target.value)}
 								/>
 							</PreferenceRow>
-						) : null}
-						{form.authMode === "oauth_authorization_code" ||
-						form.authMode === "oauth_client_credentials" ? (
-							<>
-								<PreferenceRow
-									htmlFor={`${formId}-oauth_client_id`}
-									label={t.t("oauth_client_id")}
-									hint={t.t("oauth_client_id_hint")}
+							<PreferenceRow htmlFor={`${formId}-cwd`} label={t.t("cwd")}>
+								<Input
+									id={`${formId}-cwd`}
+									value={form.cwd}
+									onChange={(value) => set("cwd", value)}
+								/>
+							</PreferenceRow>
+							<PreferenceRow htmlFor={`${formId}-env`} label={t.t("env")} hint={t.t("env_hint")}>
+								<textarea
+									id={`${formId}-env`}
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									value={form.env}
+									onChange={(event) => set("env", event.target.value)}
+								/>
+							</PreferenceRow>
+						</>
+					) : (
+						<>
+							<PreferenceRow htmlFor={`${formId}-auth_mode`} label={t.t("auth_mode")}>
+								<EditorialSelect
+									value={form.authMode}
+									onValueChange={(value) => set("authMode", value)}
 								>
+									<EditorialSelectTrigger aria-label={t.t("auth_mode")} id={`${formId}-auth_mode`}>
+										<EditorialSelectValue />
+									</EditorialSelectTrigger>
+									<EditorialSelectContent>
+										<EditorialSelectItem value="none">{t.t("auth_none")}</EditorialSelectItem>
+										<EditorialSelectItem value="bearer">{t.t("auth_bearer")}</EditorialSelectItem>
+										<EditorialSelectItem value="oauth_authorization_code">
+											{t.t("auth_oauth_authorization_code")}
+										</EditorialSelectItem>
+										<EditorialSelectItem value="oauth_client_credentials">
+											{t.t("auth_oauth_client_credentials")}
+										</EditorialSelectItem>
+									</EditorialSelectContent>
+								</EditorialSelect>
+							</PreferenceRow>
+							{form.authMode === "bearer" ? (
+								<PreferenceRow htmlFor={`${formId}-bearer_token`} label={t.t("bearer_token")}>
 									<Input
-										id={`${formId}-oauth_client_id`}
-										value={form.oauthClientId}
-										onChange={(value) => set("oauthClientId", value)}
-									/>
-								</PreferenceRow>
-								<PreferenceRow
-									htmlFor={`${formId}-oauth_client_secret`}
-									label={t.t("oauth_client_secret")}
-								>
-									<Input
-										id={`${formId}-oauth_client_secret`}
+										id={`${formId}-bearer_token`}
 										type="password"
-										value={form.oauthClientSecret}
-										onChange={(value) => set("oauthClientSecret", value)}
+										value={form.bearerToken}
+										onChange={(value) => set("bearerToken", value)}
 									/>
 								</PreferenceRow>
-								<PreferenceRow
-									htmlFor={`${formId}-oauth_scope`}
-									label={t.t("oauth_scope")}
-									hint={t.t("oauth_scope_hint")}
-								>
-									<Input
-										id={`${formId}-oauth_scope`}
-										placeholder="read write"
-										value={form.oauthScope}
-										onChange={(value) => set("oauthScope", value)}
-									/>
-								</PreferenceRow>
-								<PreferenceRow
-									htmlFor={`${formId}-oauth_token_auth_method`}
-									label={t.t("oauth_token_auth_method")}
-								>
-									<EditorialSelect<"auto" | McpOAuthTokenAuthMethod>
-										value={form.oauthTokenAuthMethod || "auto"}
-										onValueChange={(value) =>
-											set("oauthTokenAuthMethod", value === "auto" ? "" : value)
-										}
+							) : null}
+							{form.authMode === "oauth_authorization_code" ||
+							form.authMode === "oauth_client_credentials" ? (
+								<>
+									<PreferenceRow
+										htmlFor={`${formId}-oauth_client_id`}
+										label={t.t("oauth_client_id")}
+										hint={t.t("oauth_client_id_hint")}
 									>
-										<EditorialSelectTrigger
-											aria-label={t.t("oauth_token_auth_method")}
-											id={`${formId}-oauth_token_auth_method`}
+										<Input
+											id={`${formId}-oauth_client_id`}
+											value={form.oauthClientId}
+											onChange={(value) => set("oauthClientId", value)}
+										/>
+									</PreferenceRow>
+									<PreferenceRow
+										htmlFor={`${formId}-oauth_client_secret`}
+										label={t.t("oauth_client_secret")}
+									>
+										<Input
+											id={`${formId}-oauth_client_secret`}
+											type="password"
+											value={form.oauthClientSecret}
+											onChange={(value) => set("oauthClientSecret", value)}
+										/>
+									</PreferenceRow>
+									<PreferenceRow
+										htmlFor={`${formId}-oauth_scope`}
+										label={t.t("oauth_scope")}
+										hint={t.t("oauth_scope_hint")}
+									>
+										<Input
+											id={`${formId}-oauth_scope`}
+											placeholder="read write"
+											value={form.oauthScope}
+											onChange={(value) => set("oauthScope", value)}
+										/>
+									</PreferenceRow>
+									<PreferenceRow
+										htmlFor={`${formId}-oauth_token_auth_method`}
+										label={t.t("oauth_token_auth_method")}
+									>
+										<EditorialSelect<"auto" | McpOAuthTokenAuthMethod>
+											value={form.oauthTokenAuthMethod || "auto"}
+											onValueChange={(value) =>
+												set("oauthTokenAuthMethod", value === "auto" ? "" : value)
+											}
 										>
-											<EditorialSelectValue />
-										</EditorialSelectTrigger>
-										<EditorialSelectContent>
-											<EditorialSelectItem value="auto">
-												{t.t("oauth_auth_method_auto")}
-											</EditorialSelectItem>
-											<EditorialSelectItem value="client_secret_basic">
-												client_secret_basic
-											</EditorialSelectItem>
-											<EditorialSelectItem value="client_secret_post">
-												client_secret_post
-											</EditorialSelectItem>
-											{form.authMode === "oauth_authorization_code" ? (
-												<EditorialSelectItem value="none">
-													none (PKCE public client)
+											<EditorialSelectTrigger
+												aria-label={t.t("oauth_token_auth_method")}
+												id={`${formId}-oauth_token_auth_method`}
+											>
+												<EditorialSelectValue />
+											</EditorialSelectTrigger>
+											<EditorialSelectContent>
+												<EditorialSelectItem value="auto">
+													{t.t("oauth_auth_method_auto")}
 												</EditorialSelectItem>
-											) : (
-												<EditorialSelectItem value="private_key_jwt">
-													private_key_jwt
+												<EditorialSelectItem value="client_secret_basic">
+													client_secret_basic
 												</EditorialSelectItem>
-											)}
-										</EditorialSelectContent>
-									</EditorialSelect>
-								</PreferenceRow>
-								<PreferenceRow
-									htmlFor={`${formId}-oauth_expected_issuer`}
-									label={t.t("oauth_expected_issuer")}
-									hint={t.t("oauth_expected_issuer_hint")}
-								>
-									<Input
-										id={`${formId}-oauth_expected_issuer`}
-										placeholder="https://auth.example.invalid"
-										value={form.oauthExpectedIssuer}
-										onChange={(value) => set("oauthExpectedIssuer", value)}
-									/>
-								</PreferenceRow>
-								{form.authMode === "oauth_authorization_code" ? (
-									<>
-										<PreferenceRow
-											htmlFor={`${formId}-oauth_redirect_uri`}
-											label={t.t("oauth_redirect_uri")}
-											hint={t.t("oauth_redirect_uri_hint", {
-												url: defaultCallbackDisplayUrl(),
-											})}
-										>
-											<Input
-												id={`${formId}-oauth_redirect_uri`}
-												placeholder={defaultCallbackDisplayUrl()}
-												value={form.oauthRedirectUri}
-												onChange={(value) => set("oauthRedirectUri", value)}
-											/>
-										</PreferenceRow>
-										<PreferenceRow
-											htmlFor={`${formId}-oauth_client_metadata_url`}
-											label={t.t("oauth_client_metadata_url")}
-										>
-											<Input
-												id={`${formId}-oauth_client_metadata_url`}
-												placeholder="https://client.example.invalid/oauth-metadata.json"
-												value={form.oauthClientMetadataUrl}
-												onChange={(value) => set("oauthClientMetadataUrl", value)}
-											/>
-										</PreferenceRow>
-									</>
-								) : (
-									<>
-										<PreferenceRow
-											htmlFor={`${formId}-oauth_algorithm`}
-											label={t.t("oauth_algorithm")}
-										>
-											<Input
-												id={`${formId}-oauth_algorithm`}
-												placeholder="RS256"
-												value={form.oauthAlgorithm}
-												onChange={(value) => set("oauthAlgorithm", value)}
-											/>
-										</PreferenceRow>
-										<PreferenceRow
-											htmlFor={`${formId}-oauth_private_key`}
-											label={t.t("oauth_private_key")}
-											hint={t.t("oauth_private_key_hint")}
-										>
-											<textarea
-												id={`${formId}-oauth_private_key`}
-												className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-												value={form.oauthPrivateKey}
-												onChange={(event) => set("oauthPrivateKey", event.target.value)}
-											/>
-										</PreferenceRow>
-									</>
-								)}
-							</>
-						) : null}
+												<EditorialSelectItem value="client_secret_post">
+													client_secret_post
+												</EditorialSelectItem>
+												{form.authMode === "oauth_authorization_code" ? (
+													<EditorialSelectItem value="none">
+														none (PKCE public client)
+													</EditorialSelectItem>
+												) : (
+													<EditorialSelectItem value="private_key_jwt">
+														private_key_jwt
+													</EditorialSelectItem>
+												)}
+											</EditorialSelectContent>
+										</EditorialSelect>
+									</PreferenceRow>
+									<PreferenceRow
+										htmlFor={`${formId}-oauth_expected_issuer`}
+										label={t.t("oauth_expected_issuer")}
+										hint={t.t("oauth_expected_issuer_hint")}
+									>
+										<Input
+											id={`${formId}-oauth_expected_issuer`}
+											placeholder="https://auth.example.invalid"
+											value={form.oauthExpectedIssuer}
+											onChange={(value) => set("oauthExpectedIssuer", value)}
+										/>
+									</PreferenceRow>
+									{form.authMode === "oauth_authorization_code" ? (
+										<>
+											<PreferenceRow
+												htmlFor={`${formId}-oauth_redirect_uri`}
+												label={t.t("oauth_redirect_uri")}
+												hint={t.t("oauth_redirect_uri_hint", {
+													url: defaultCallbackDisplayUrl(),
+												})}
+											>
+												<Input
+													id={`${formId}-oauth_redirect_uri`}
+													placeholder={defaultCallbackDisplayUrl()}
+													value={form.oauthRedirectUri}
+													onChange={(value) => set("oauthRedirectUri", value)}
+												/>
+											</PreferenceRow>
+											<PreferenceRow
+												htmlFor={`${formId}-oauth_client_metadata_url`}
+												label={t.t("oauth_client_metadata_url")}
+											>
+												<Input
+													id={`${formId}-oauth_client_metadata_url`}
+													placeholder="https://client.example.invalid/oauth-metadata.json"
+													value={form.oauthClientMetadataUrl}
+													onChange={(value) => set("oauthClientMetadataUrl", value)}
+												/>
+											</PreferenceRow>
+										</>
+									) : (
+										<>
+											<PreferenceRow
+												htmlFor={`${formId}-oauth_algorithm`}
+												label={t.t("oauth_algorithm")}
+											>
+												<Input
+													id={`${formId}-oauth_algorithm`}
+													placeholder="RS256"
+													value={form.oauthAlgorithm}
+													onChange={(value) => set("oauthAlgorithm", value)}
+												/>
+											</PreferenceRow>
+											<PreferenceRow
+												htmlFor={`${formId}-oauth_private_key`}
+												label={t.t("oauth_private_key")}
+												hint={t.t("oauth_private_key_hint")}
+											>
+												<textarea
+													id={`${formId}-oauth_private_key`}
+													className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+													value={form.oauthPrivateKey}
+													onChange={(event) => set("oauthPrivateKey", event.target.value)}
+												/>
+											</PreferenceRow>
+										</>
+									)}
+								</>
+							) : null}
+							<PreferenceRow
+								htmlFor={`${formId}-headers`}
+								label={t.t("headers")}
+								hint={t.t("headers_hint")}
+							>
+								<textarea
+									id={`${formId}-headers`}
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									value={form.headers}
+									onChange={(event) => set("headers", event.target.value)}
+								/>
+							</PreferenceRow>
+						</>
+					)}
+					<>
 						<PreferenceRow
-							htmlFor={`${formId}-headers`}
-							label={t.t("headers")}
-							hint={t.t("headers_hint")}
+							htmlFor={`${formId}-allowed_tools`}
+							label={t.t("allowed_tools")}
+							hint={t.t("tool_filter_hint")}
 						>
-							<textarea
-								id={`${formId}-headers`}
-								className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-								value={form.headers}
-								onChange={(event) => set("headers", event.target.value)}
+							<Input
+								id={`${formId}-allowed_tools`}
+								value={form.allowedTools}
+								onChange={(value) => set("allowedTools", value)}
+							/>
+						</PreferenceRow>
+						<PreferenceRow
+							htmlFor={`${formId}-disabled_tools`}
+							label={t.t("disabled_tools")}
+							hint={t.t("tool_filter_hint")}
+						>
+							<Input
+								id={`${formId}-disabled_tools`}
+								value={form.disabledTools}
+								onChange={(value) => set("disabledTools", value)}
 							/>
 						</PreferenceRow>
 					</>
-				)}
-				<>
-					<PreferenceRow
-						htmlFor={`${formId}-allowed_tools`}
-						label={t.t("allowed_tools")}
-						hint={t.t("tool_filter_hint")}
-					>
-						<Input
-							id={`${formId}-allowed_tools`}
-							value={form.allowedTools}
-							onChange={(value) => set("allowedTools", value)}
+					<PreferenceRow label={t.t("enabled")} htmlFor={`${formId}-enabled`}>
+						<EditorialSwitch
+							id={`${formId}-enabled`}
+							checked={form.enabled}
+							onCheckedChange={(checked) => set("enabled", checked)}
 						/>
 					</PreferenceRow>
 					<PreferenceRow
-						htmlFor={`${formId}-disabled_tools`}
-						label={t.t("disabled_tools")}
-						hint={t.t("tool_filter_hint")}
+						label={t.t("deferred")}
+						hint={t.t("deferred_hint")}
+						htmlFor={`${formId}-deferred`}
 					>
-						<Input
-							id={`${formId}-disabled_tools`}
-							value={form.disabledTools}
-							onChange={(value) => set("disabledTools", value)}
+						<EditorialSwitch
+							id={`${formId}-deferred`}
+							checked={form.deferred}
+							onCheckedChange={(checked) => set("deferred", checked)}
 						/>
 					</PreferenceRow>
-				</>
-				<PreferenceRow label={t.t("enabled")} htmlFor={`${formId}-enabled`}>
-					<EditorialSwitch
-						id={`${formId}-enabled`}
-						checked={form.enabled}
-						onCheckedChange={(checked) => set("enabled", checked)}
-					/>
-				</PreferenceRow>
-				<PreferenceRow
-					label={t.t("deferred")}
-					hint={t.t("deferred_hint")}
-					htmlFor={`${formId}-deferred`}
-				>
-					<EditorialSwitch
-						id={`${formId}-deferred`}
-						checked={form.deferred}
-						onCheckedChange={(checked) => set("deferred", checked)}
-					/>
-				</PreferenceRow>
-				<div className="mt-3 flex justify-end">
-					<Button
-						disabled={busy || form.name.trim() === ""}
-						leadingIcon={<Plus />}
-						size="sm"
-						onClick={() => void save()}
-					>
-						{form.editingId === undefined ? t.t("add") : t.t("save")}
-					</Button>
-				</div>
-			</PluginSection>
-
-			<PluginSection title={t.t("servers")}>
-				<div className="mb-2 flex justify-end">
-					<Input
-						aria-label={t.t("search_hint")}
-						placeholder={t.t("search_hint")}
-						value={search}
-						onChange={setSearch}
-					/>
-				</div>
-				{loading && noServers ? (
-					<div className="text-[11px] text-muted-foreground">{t.t("loading")}</div>
-				) : filtered.length === 0 ? (
-					<EmptyState title={noServers ? t.t("no_servers") : t.t("no_matches")} />
-				) : (
-					<div>
-						{filtered.map((server) => (
-							<ServerRow
-								key={server.id}
-								busy={busy}
-								server={server}
-								onAuthorize={() => void authorizeServer(server.id)}
-								onClearOAuth={() =>
-									void run(
-										() => panel.rpc.call(rpc("clearOAuth"), { id: server.id }),
-										t.t("oauth_cleared"),
-									)
-								}
-								onCompleteOAuth={(value) => completeOAuthServer(server.id, value)}
-								onDelete={() =>
-									void run(() => panel.rpc.call(rpc("delete"), { id: server.id }), t.t("deleted"))
-								}
-								onEdit={() => setForm(formFromSnapshot(server))}
-								onReconnect={() =>
-									void run(
-										() => panel.rpc.call(rpc("reconnect"), { id: server.id }),
-										t.t("reconnected"),
-									)
-								}
-								onToggle={(enabled) =>
-									void run(
-										() => panel.rpc.call(rpc("toggle"), { enabled, id: server.id }),
-										enabled ? t.t("state_connected") : t.t("state_disconnected"),
-									)
-								}
-							/>
-						))}
+					<div className="mt-3 flex justify-end">
+						<Button
+							disabled={busy || form.name.trim() === ""}
+							leadingIcon={<Plus />}
+							size="sm"
+							onClick={() => void save()}
+						>
+							{form.editingId === undefined ? t.t("add") : t.t("save")}
+						</Button>
 					</div>
-				)}
-			</PluginSection>
+				</PluginSection>
+			) : null}
 
-			<PluginSection title={panel.plugin.name}>
-				<div className="text-xs text-muted-foreground">
-					{t.t("plugin_identity", { id: panel.plugin.id, version: panel.plugin.version })}
-				</div>
-			</PluginSection>
+			{view === "servers" ? (
+				<PluginSection title={t.t("servers")}>
+					<div className="mb-2 flex justify-end">
+						<Input
+							aria-label={t.t("search_hint")}
+							placeholder={t.t("search_hint")}
+							value={search}
+							onChange={setSearch}
+						/>
+					</div>
+					{loading && noServers ? (
+						<div className="text-[11px] text-muted-foreground">{t.t("loading")}</div>
+					) : filtered.length === 0 ? (
+						<EmptyState title={noServers ? t.t("no_servers") : t.t("no_matches")} />
+					) : (
+						<div>
+							{filtered.map((server) => (
+								<ServerRow
+									key={server.id}
+									busy={busy}
+									server={server}
+									onAuthorize={() => void authorizeServer(server.id)}
+									onClearOAuth={() =>
+										void run(
+											() => panel.rpc.call(rpc("clearOAuth"), { id: server.id }),
+											t.t("oauth_cleared"),
+										)
+									}
+									onCompleteOAuth={(value) => completeOAuthServer(server.id, value)}
+									onDelete={() =>
+										void run(() => panel.rpc.call(rpc("delete"), { id: server.id }), t.t("deleted"))
+									}
+									onEdit={() => setForm(formFromSnapshot(server))}
+									onReconnect={() =>
+										void run(
+											() => panel.rpc.call(rpc("reconnect"), { id: server.id }),
+											t.t("reconnected"),
+										)
+									}
+									onToggle={(enabled) =>
+										void run(
+											() => panel.rpc.call(rpc("toggle"), { enabled, id: server.id }),
+											enabled ? t.t("state_connected") : t.t("state_disconnected"),
+										)
+									}
+								/>
+							))}
+						</div>
+					)}
+				</PluginSection>
+			) : null}
 		</PluginPage>
 	);
+}
+
+function McpServersPanel() {
+	return <McpPanel view="servers" />;
+}
+
+function McpAddPanel() {
+	return <McpPanel view="add" />;
 }
 
 export default definePluginUi({
@@ -1100,7 +1088,12 @@ export default definePluginUi({
 	displayName: (t) => t("plugin_name"),
 	i18n,
 	icon: "plug",
-	sidebar: { mode: "panels" },
+	layout: "wide",
+	pinnable: true,
+	sidebar: { component: McpSidebar, mode: "custom" },
 	surface: "workbench",
-	panels: [{ component: McpPanel, icon: "plug", id: "servers", title: (t) => t("panel_mcp") }],
+	panels: [
+		{ component: McpServersPanel, icon: "plug", id: "servers", title: (t) => t("panel_mcp") },
+		{ component: McpAddPanel, icon: "settings", id: "add", title: (t) => t("panel_add") },
+	],
 });

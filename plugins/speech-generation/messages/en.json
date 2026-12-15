@@ -86,5 +86,11 @@
 	"stream_token_revoke_button": "Revoke",
 	"stream_token_issued_toast": "Issued scoped voice stream token",
 	"stream_token_revoked_toast": "Revoked voice stream token",
-	"stream_token_action_failed": "Token operation failed"
+	"stream_token_action_failed": "Token operation failed",
+	"panel_profiles_title": "Voice Profiles",
+	"panel_tokens_title": "Stream Tokens",
+	"sidebar_workspace": "Workspace",
+	"sidebar_profiles": "Profiles",
+	"sidebar_no_profiles": "No voice profiles yet",
+	"stat_conversation_overrides": "Conversation overrides"
 }

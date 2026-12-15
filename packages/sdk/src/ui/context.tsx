@@ -1,13 +1,6 @@
 "use client";
 
-import {
-	createContext,
-	useCallback,
-	useContext,
-	useMemo,
-	useRef,
-	type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
 import type { PluginRow, PluginStatusSnapshot } from "@tsukaima/contracts";
 import type { PluginI18n } from "../i18n/index.ts";
 
@@ -50,6 +43,8 @@ export interface PluginNavigationApi {
 	readonly subView: string | undefined;
 	setActivePanelId(panelId: string): void;
 	setSubView(view: string | undefined): void;
+	/** Atomically switch both the active panel and optional sub-view in one navigation. */
+	navigate?(panelId: string, subView?: string): void;
 }
 
 export interface PluginPanelContextValue {
@@ -65,6 +60,7 @@ export interface PluginPanelContextValue {
 
 const NOOP_NAVIGATION: PluginNavigationApi = {
 	activePanelId: undefined,
+	navigate: () => {},
 	setActivePanelId: () => {},
 	setSubView: () => {},
 	subView: undefined,
@@ -137,16 +133,27 @@ export function PluginPanelProvider({
 	const setSubView = useCallback((view: string | undefined) => {
 		latestRef.current.navigation?.setSubView(view);
 	}, []);
+	const navigate = useCallback((panelId: string, view?: string) => {
+		const nav = latestRef.current.navigation;
+		if (nav === undefined) return;
+		if (nav.navigate !== undefined) {
+			nav.navigate(panelId, view);
+			return;
+		}
+		nav.setActivePanelId(panelId);
+		nav.setSubView(view);
+	}, []);
 	const activePanelId = value.navigation?.activePanelId;
 	const subView = value.navigation?.subView;
 	const stableNavigation = useMemo<PluginNavigationApi>(
 		() => ({
 			activePanelId,
+			navigate,
 			setActivePanelId,
 			setSubView,
 			subView,
 		}),
-		[activePanelId, setActivePanelId, setSubView, subView],
+		[activePanelId, navigate, setActivePanelId, setSubView, subView],
 	);
 
 	const stableValue = useMemo<PluginPanelContextValue>(

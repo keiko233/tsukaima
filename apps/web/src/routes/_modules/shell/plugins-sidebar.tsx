@@ -1,12 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Pin, Puzzle, Search } from "lucide-react";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import {
+	PluginPanelProvider,
 	resolvePluginUi,
 	Skeleton,
+	type PluginNavigationApi,
 	type PluginUiModuleDefinition,
 	type ResolvedPluginUi,
 } from "@tsukaima/sdk/ui";
@@ -27,6 +29,7 @@ import {
 	pluginSurfaceLabel,
 } from "../../(system)/_modules/plugin-groups";
 import { PanelBoundary } from "../../(system)/_modules/plugin-detail-sections";
+import { usePluginHostContext } from "../../(system)/_modules/use-plugin-host-context";
 import { PluginPanelIconGlyph } from "./plugin-icon";
 
 interface LoadedPluginSidebar {
@@ -49,6 +52,86 @@ function StatusDot({ plugin }: { readonly plugin: PluginRow }) {
 	return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-sage" />;
 }
 
+function CustomPluginSidebarHost({
+	activePanelId,
+	component: SidebarComponent,
+	i18n,
+	onNavigate,
+	plugin,
+	subView,
+}: {
+	readonly activePanelId: string | undefined;
+	readonly component: ComponentType;
+	readonly i18n: PluginI18n | null;
+	readonly onNavigate: () => void;
+	readonly plugin: PluginRow;
+	readonly subView: string | undefined;
+}) {
+	const routerNavigate = useNavigate();
+
+	const navigateTo = useCallback(
+		(panelId: string, view?: string) => {
+			void routerNavigate({
+				params: { pluginId: plugin.id },
+				replace: true,
+				search: {
+					panel: panelId,
+					...(view === undefined ? {} : { view }),
+				},
+				to: "/plugins/$pluginId",
+			});
+			onNavigate();
+		},
+		[onNavigate, plugin.id, routerNavigate],
+	);
+
+	const setActivePanelId = useCallback(
+		(panelId: string) => {
+			navigateTo(panelId, undefined);
+		},
+		[navigateTo],
+	);
+
+	const setSubView = useCallback(
+		(view: string | undefined) => {
+			void routerNavigate({
+				params: { pluginId: plugin.id },
+				replace: true,
+				search: {
+					...(activePanelId === undefined ? {} : { panel: activePanelId }),
+					...(view === undefined ? {} : { view }),
+				},
+				to: "/plugins/$pluginId",
+			});
+			onNavigate();
+		},
+		[activePanelId, onNavigate, plugin.id, routerNavigate],
+	);
+
+	const navigation = useMemo<PluginNavigationApi>(
+		() => ({
+			activePanelId,
+			navigate: navigateTo,
+			setActivePanelId,
+			setSubView,
+			subView,
+		}),
+		[activePanelId, navigateTo, setActivePanelId, setSubView, subView],
+	);
+
+	const { context } = usePluginHostContext({ i18n, navigation, plugin });
+
+	return (
+		<PanelBoundary pluginId={plugin.id}>
+			<PluginPanelProvider value={context}>
+				<Suspense fallback={<Skeleton className="h-32 w-full" />}>
+					<SidebarComponent />
+				</Suspense>
+			</PluginPanelProvider>
+		</PanelBoundary>
+	);
+}
+
 export function PluginsSidebar({
 	onNavigate,
 	selectedPluginId,
@@ -60,8 +143,8 @@ export function PluginsSidebar({
 	const pinnedIds = usePinnedPlugins();
 	const [search, setSearch] = useState("");
 	const [loaded, setLoaded] = useState<LoadedPluginSidebar | null>(null);
-	const activePanelParam = useRouterState({
-		select: (state) => (state.location.search as { readonly panel?: string }).panel,
+	const routeSearch = useRouterState({
+		select: (state) => state.location.search as { readonly panel?: string; readonly view?: string },
 	});
 
 	const selectedPlugin = useMemo(
@@ -125,7 +208,7 @@ export function PluginsSidebar({
 		const t = (key: string) => (i18n === null ? key : i18n.t(key));
 		const title = i18n === null ? selectedPlugin.name : resolved.displayName(t);
 		const isPinned = pinnedIds.includes(selectedPlugin.id);
-		const currentPanelId = activePanelParam ?? resolved.panels[0]?.id;
+		const currentPanelId = routeSearch.panel ?? resolved.panels[0]?.id;
 
 		return (
 			<nav aria-label={title} className="flex min-h-0 flex-1 flex-col">
@@ -165,11 +248,14 @@ export function PluginsSidebar({
 
 				<div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-3">
 					{resolved.sidebar.mode === "custom" ? (
-						<PanelBoundary pluginId={selectedPlugin.id}>
-							<Suspense fallback={<Skeleton className="h-32 w-full" />}>
-								<resolved.sidebar.component />
-							</Suspense>
-						</PanelBoundary>
+						<CustomPluginSidebarHost
+							activePanelId={currentPanelId}
+							component={resolved.sidebar.component}
+							i18n={i18n}
+							onNavigate={onNavigate}
+							plugin={selectedPlugin}
+							subView={routeSearch.view}
+						/>
 					) : (
 						<ul className="space-y-px">
 							{resolved.panels.map((panel) => {

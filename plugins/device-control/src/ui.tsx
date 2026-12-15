@@ -11,6 +11,7 @@ import {
 	StatGrid,
 	definePluginUi,
 	usePluginI18n,
+	usePluginNavigation,
 	usePluginPanel,
 	usePluginRpc,
 	usePluginToast,
@@ -27,6 +28,7 @@ import {
 } from "./manifest.ts";
 import { DeviceHostAdbSection } from "./ui-adb-section.tsx";
 import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
+import { DeviceControlSidebar } from "./ui-sidebar.tsx";
 import { DeviceTakeoverModal } from "./ui-takeover-modal.tsx";
 import { DeviceTargetCard } from "./ui-target-card.tsx";
 import { DeviceTokensSection } from "./ui-tokens-section.tsx";
@@ -35,16 +37,11 @@ function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-function DeviceOverviewPanel() {
+function useDeviceSnapshot() {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
 	const [snapshot, setSnapshot] = useState<DeviceControlSnapshot | null>(null);
-	const [stopping, setStopping] = useState(false);
-	const [activeConsoleTarget, setActiveConsoleTarget] = useState<DeviceTargetDescriptor | null>(
-		null,
-	);
-
 	const feedbackRef = useRef({ t, toast });
 	feedbackRef.current = { t, toast };
 
@@ -55,13 +52,30 @@ function DeviceOverviewPanel() {
 				setSnapshot(next);
 			}
 		} catch (error) {
-			feedbackRef.current.toast.error(feedbackRef.current.t.t("action_failed"), errorMessage(error));
+			feedbackRef.current.toast.error(
+				feedbackRef.current.t.t("action_failed"),
+				errorMessage(error),
+			);
 		}
 	}, [rpc]);
 
 	useEffect(() => {
 		void loadSnapshot();
 	}, [loadSnapshot]);
+
+	return { loadSnapshot, setSnapshot, snapshot };
+}
+
+function DeviceOverviewPanel() {
+	const t = usePluginI18n();
+	const rpc = usePluginRpc();
+	const toast = usePluginToast();
+	const navigation = usePluginNavigation();
+	const { loadSnapshot, setSnapshot, snapshot } = useDeviceSnapshot();
+	const [stopping, setStopping] = useState(false);
+	const [activeConsoleTarget, setActiveConsoleTarget] = useState<DeviceTargetDescriptor | null>(
+		null,
+	);
 
 	const triggerEmergencyStop = async () => {
 		setStopping(true);
@@ -92,7 +106,19 @@ function DeviceOverviewPanel() {
 		}
 	};
 
+	const subView = navigation.subView ?? "";
+	const focusedTargetId = subView.startsWith("target:") ? subView.slice(7) : null;
+
 	const nodes = snapshot?.nodes ?? [];
+	const filteredNodes =
+		focusedTargetId === null
+			? nodes
+			: nodes
+					.map((node) => ({
+						...node,
+						targets: node.targets.filter((target) => target.targetId === focusedTargetId),
+					}))
+					.filter((node) => node.targets.length > 0);
 	const targetCount = nodes.reduce((acc, node) => acc + node.targets.length, 0);
 	const watchers = snapshot?.watchers ?? [];
 	const events = snapshot?.events ?? [];
@@ -102,15 +128,22 @@ function DeviceOverviewPanel() {
 			description={t.t("plugin_description")}
 			title={t.t("panel_overview")}
 			actions={
-				<Button
-					disabled={stopping}
-					size="sm"
-					variant="danger"
-					onClick={() => void triggerEmergencyStop()}
-				>
-					<OctagonAlert className="size-3.5" />
-					{t.t("emergency_stop")}
-				</Button>
+				<div className="flex flex-wrap items-center gap-2">
+					{focusedTargetId !== null ? (
+						<Button size="sm" variant="secondary" onClick={() => navigation.setSubView("")}>
+							{t.t("show_all_targets")}
+						</Button>
+					) : null}
+					<Button
+						disabled={stopping}
+						size="sm"
+						variant="danger"
+						onClick={() => void triggerEmergencyStop()}
+					>
+						<OctagonAlert className="size-3.5" />
+						{t.t("emergency_stop")}
+					</Button>
+				</div>
 			}
 		>
 			{snapshot?.listenEndpoint ? (
@@ -131,14 +164,8 @@ function DeviceOverviewPanel() {
 				]}
 			/>
 
-			<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
-
-			<DeviceHostLinuxSshSection onSnapshotChange={setSnapshot} />
-
-			<DeviceTokensSection listenEndpoint={snapshot?.listenEndpoint ?? null} />
-
 			<PluginSection title={t.t("section_nodes")}>
-				{nodes.length === 0 ? (
+				{filteredNodes.length === 0 ? (
 					<EmptyState
 						description={t.t("empty_nodes_desc")}
 						icon={<Gamepad2 className="size-6" />}
@@ -146,7 +173,7 @@ function DeviceOverviewPanel() {
 					/>
 				) : (
 					<div className="space-y-3">
-						{nodes.map((node) => (
+						{filteredNodes.map((node) => (
 							<div key={node.nodeId} className="space-y-2.5 rounded-lg border border-border/70 p-3">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<div>
@@ -220,6 +247,27 @@ function DeviceOverviewPanel() {
 	);
 }
 
+function DeviceBridgesPanel() {
+	const t = usePluginI18n();
+	const { setSnapshot } = useDeviceSnapshot();
+	return (
+		<PluginPage description={t.t("bridges_description")} title={t.t("panel_bridges")}>
+			<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
+			<DeviceHostLinuxSshSection onSnapshotChange={setSnapshot} />
+		</PluginPage>
+	);
+}
+
+function DeviceTokensPanel() {
+	const t = usePluginI18n();
+	const { snapshot } = useDeviceSnapshot();
+	return (
+		<PluginPage description={t.t("tokens_panel_description")} title={t.t("panel_tokens")}>
+			<DeviceTokensSection listenEndpoint={snapshot?.listenEndpoint ?? null} />
+		</PluginPage>
+	);
+}
+
 function DeviceSettingsPanel() {
 	const t = usePluginI18n();
 	const panel = usePluginPanel();
@@ -248,14 +296,29 @@ export default definePluginUi({
 	icon: "monitor",
 	layout: "fullbleed",
 	pinnable: true,
-	sidebar: { mode: "panels" },
+	sidebar: {
+		component: DeviceControlSidebar,
+		mode: "custom",
+	},
 	surface: "workbench",
 	panels: [
 		{
 			component: DeviceOverviewPanel,
-			icon: "activity",
+			icon: "monitor",
 			id: "overview",
 			title: (t) => t("panel_overview"),
+		},
+		{
+			component: DeviceBridgesPanel,
+			icon: "plug",
+			id: "bridges",
+			title: (t) => t("panel_bridges"),
+		},
+		{
+			component: DeviceTokensPanel,
+			icon: "shield",
+			id: "tokens",
+			title: (t) => t("panel_tokens"),
 		},
 		{
 			component: DeviceSettingsPanel,

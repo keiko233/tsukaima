@@ -20,6 +20,7 @@ import { i18n } from "./i18n.ts";
 import { SPEECH_SNAPSHOT_RPC, speechGenerationManifest } from "./manifest.ts";
 import type { SpeechGenerationSnapshot } from "./rpc.ts";
 import { SpeechProfilesSection } from "./ui-profiles-section.tsx";
+import { SpeechSidebar } from "./ui-sidebar.tsx";
 import { SpeechStreamTokensSection } from "./ui-tokens-section.tsx";
 
 const BACKEND_PRESETS: Readonly<Record<string, SpeechBackendConfig>> = {
@@ -66,8 +67,7 @@ const BACKEND_PRESETS: Readonly<Record<string, SpeechBackendConfig>> = {
 	},
 };
 
-function SpeechOverviewPanel() {
-	const t = usePluginI18n();
+function useSpeechSnapshot() {
 	const rpc = usePluginRpc();
 	const [snapshot, setSnapshot] = useState<SpeechGenerationSnapshot | null>(null);
 
@@ -86,6 +86,12 @@ function SpeechOverviewPanel() {
 		void loadSnapshot();
 	}, [loadSnapshot]);
 
+	return { setSnapshot, snapshot };
+}
+
+function SpeechOverviewPanel() {
+	const t = usePluginI18n();
+	const { snapshot } = useSpeechSnapshot();
 	const backends = snapshot?.backends ?? [];
 	const profiles = snapshot?.profiles ?? [];
 	const bindings = snapshot?.conversationBindings ?? [];
@@ -104,7 +110,7 @@ function SpeechOverviewPanel() {
 						value: snapshot?.autoReplyMode ?? "off",
 					},
 					{
-						label: "Conversation overrides",
+						label: t.t("stat_conversation_overrides"),
 						value: bindings.length,
 					},
 				]}
@@ -133,8 +139,25 @@ function SpeechOverviewPanel() {
 					))}
 				</div>
 			</PluginSection>
+		</PluginPage>
+	);
+}
 
-			<SpeechProfilesSection profiles={profiles} onSnapshotChange={setSnapshot} />
+function SpeechProfilesPanel() {
+	const t = usePluginI18n();
+	const { setSnapshot, snapshot } = useSpeechSnapshot();
+	return (
+		<PluginPage description={t.t("profiles_subheading")} title={t.t("panel_profiles_title")}>
+			<SpeechProfilesSection profiles={snapshot?.profiles ?? []} onSnapshotChange={setSnapshot} />
+		</PluginPage>
+	);
+}
+
+function SpeechTokensPanel() {
+	const t = usePluginI18n();
+	const { snapshot } = useSpeechSnapshot();
+	return (
+		<PluginPage description={t.t("stream_tokens_subheading")} title={t.t("panel_tokens_title")}>
 			<SpeechStreamTokensSection realtimeStreamPath={snapshot?.realtimeStreamWsPath ?? null} />
 		</PluginPage>
 	);
@@ -212,7 +235,10 @@ export default definePluginUi({
 	icon: "mic",
 	layout: "wide",
 	pinnable: true,
-	sidebar: { mode: "panels" },
+	sidebar: {
+		component: SpeechSidebar,
+		mode: "custom",
+	},
 	surface: "workbench",
 	panels: [
 		{
@@ -220,6 +246,18 @@ export default definePluginUi({
 			icon: "activity",
 			id: "overview",
 			title: (t) => t("panel_overview_title"),
+		},
+		{
+			component: SpeechProfilesPanel,
+			icon: "mic",
+			id: "profiles",
+			title: (t) => t("panel_profiles_title"),
+		},
+		{
+			component: SpeechTokensPanel,
+			icon: "shield",
+			id: "tokens",
+			title: (t) => t("panel_tokens_title"),
 		},
 		{
 			component: SpeechSettingsPanel,

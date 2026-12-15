@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Pin, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PluginUiModuleDefinition, ResolvedPluginUi } from "@tsukaima/sdk/ui";
 import {
 	Alert,
@@ -19,7 +19,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import type { PluginUiDefinition } from "@tsukaima/sdk";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import type { PluginRow } from "@/lib/api";
-import { client, orpc } from "@/lib/api";
+import { orpc } from "@/lib/api";
 import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -34,6 +34,7 @@ import {
 	PluginCapabilitiesSection,
 	PluginProblemsSection,
 } from "./plugin-detail-sections";
+import { usePluginHostContext } from "./use-plugin-host-context";
 
 type UiState =
 	| { readonly state: "loading" }
@@ -48,12 +49,14 @@ type UiState =
 
 export function PluginDetail({
 	activePanelId,
+	onNavigate,
 	onPanelChange,
 	onSubViewChange,
 	plugin,
 	subView,
 }: {
 	readonly activePanelId?: string;
+	readonly onNavigate?: (panelId: string, view?: string) => void;
 	readonly onPanelChange?: (panelId: string) => void;
 	readonly onSubViewChange?: (view: string | undefined) => void;
 	readonly plugin: PluginRow;
@@ -88,30 +91,6 @@ export function PluginDetail({
 			},
 		}),
 	);
-	const updateConfig = useMutation(
-		orpc.admin.plugins.updateConfig.mutationOptions({
-			onError: (error) =>
-				toast.error(m.toast_settings_save_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.toast_settings_saved());
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.plugins.key() });
-			},
-		}),
-	);
-	const toastRef = useRef(toast);
-	toastRef.current = toast;
-	const updateConfigRef = useRef(updateConfig);
-	updateConfigRef.current = updateConfig;
-
-	const refreshQuery = useCallback(async () => {
-		try {
-			await queryClient.invalidateQueries({ queryKey: orpc.admin.plugins.key() });
-		} catch (error) {
-			toastRef.current.error(m.plugins_status_refresh_failed(), {
-				description: errorMessage(error),
-			});
-		}
-	}, [queryClient]);
 
 	useEffect(() => {
 		if (loader === undefined) {
@@ -146,91 +125,43 @@ export function PluginDetail({
 	const panelOwnsConfig =
 		showPanels && ui.state === "ready" && ui.definition.panels.some((panel) => panel.rendersConfig);
 	const resolvedLayout = ui.state === "ready" ? ui.resolved.layout : "narrow";
-	const sidebarOwnsPanels =
-		showPanels &&
-		ui.state === "ready" &&
-		trusted &&
-		ui.resolved.sidebar.mode === "panels" &&
-		ui.definition.panels.length > 1;
+	const hasSidebar =
+		showPanels && ui.state === "ready" && trusted && ui.resolved.sidebar.mode !== "none";
+	const sidebarOwnsPanels = hasSidebar && ui.state === "ready" && ui.definition.panels.length > 1;
+	const compactWorkbenchHeader =
+		hasSidebar && !mobile && ui.state === "ready" && ui.resolved.surface === "workbench";
 	const pinnable = ui.state === "ready" ? ui.resolved.pinnable : isPluginPinnable(plugin);
 	const isPinned = pinnedIds.includes(plugin.id);
 
-	const locale = getLocale();
-	const fallbackI18n = useMemo<PluginI18n>(
-		() => ({
-			formatDate: (value: Date | number | string) => String(value),
-			formatNumber: (value: number) => String(value),
-			locale,
-			locales: [locale],
-			t: (key: string) => key,
-		}),
-		[locale],
-	);
-	const saveConfig = useCallback(
-		async (patch: Record<string, unknown>) => {
-			await updateConfigRef.current.mutateAsync({ config: patch, pluginId: plugin.id });
-		},
-		[plugin.id],
-	);
-	const configApi = useMemo(
-		() => ({
-			save: saveConfig,
-			saving: updateConfig.isPending,
-			secretsSet: plugin.secretsSet,
-			value: plugin.config,
-		}),
-		[plugin.config, plugin.secretsSet, saveConfig, updateConfig.isPending],
-	);
-	const notifyApi = useMemo(
-		() => ({
-			error: (message: string, detail?: string) =>
-				toastRef.current.error(message, detail === undefined ? undefined : { description: detail }),
-			info: (message: string, detail?: string) =>
-				toastRef.current.info(message, detail === undefined ? undefined : { description: detail }),
-			success: (message: string, detail?: string) =>
-				toastRef.current.success(
-					message,
-					detail === undefined ? undefined : { description: detail },
-				),
-		}),
-		[],
-	);
-	const rpcApi = useMemo(
-		() => ({
-			call: async <T,>(method: string, input?: unknown): Promise<T> =>
-				(await client.admin.plugins.rpc({ input, method, pluginId: plugin.id })) as T,
-		}),
-		[plugin.id],
-	);
 	const navigationApi = useMemo(
 		() => ({
 			activePanelId,
+			navigate: (panelId: string, view?: string) => {
+				if (onNavigate !== undefined) {
+					onNavigate(panelId, view);
+					return;
+				}
+				onPanelChange?.(panelId);
+				onSubViewChange?.(view);
+			},
 			setActivePanelId: (panelId: string) => onPanelChange?.(panelId),
 			setSubView: (view: string | undefined) => onSubViewChange?.(view),
 			subView,
 		}),
-		[activePanelId, onPanelChange, onSubViewChange, subView],
+		[activePanelId, onNavigate, onPanelChange, onSubViewChange, subView],
 	);
-	const i18nApi = t ?? fallbackI18n;
-	const context = useMemo(
-		() => ({
-			config: configApi,
-			i18n: i18nApi,
-			navigation: navigationApi,
-			notify: notifyApi,
-			plugin,
-			refresh: refreshQuery,
-			rpc: rpcApi,
-			status: plugin.status,
-		}),
-		[configApi, i18nApi, navigationApi, notifyApi, plugin, plugin.status, refreshQuery, rpcApi],
-	);
+
+	const { context, refresh, saveConfig, savingConfig } = usePluginHostContext({
+		i18n: t,
+		navigation: navigationApi,
+		plugin,
+	});
 
 	const containerClass =
 		resolvedLayout === "fullbleed"
-			? "w-full max-w-none px-4 pt-5 pb-12 sm:px-6"
+			? "w-full max-w-none px-4 pt-4 pb-12 sm:px-6"
 			: resolvedLayout === "wide"
-				? "mx-auto w-full max-w-5xl px-4 pt-6 pb-16 sm:px-8 md:pt-8"
+				? "mx-auto w-full max-w-6xl px-4 pt-5 pb-16 sm:px-8 md:pt-6"
 				: "mx-auto w-full max-w-[760px] px-4 pt-6 pb-16 sm:px-8 md:pt-10";
 
 	return (
@@ -248,26 +179,42 @@ export function PluginDetail({
 					</Button>
 				) : null}
 
-				<header className="flex flex-wrap items-center gap-3 border-b border-border pb-4">
-					<span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-line2 text-ink-soft">
-						<PluginPanelIconGlyph
-							className="size-4"
-							icon={ui.state === "ready" ? ui.resolved.icon : pluginRailIcon(plugin.id)}
-						/>
-					</span>
+				<header
+					className={cn(
+						"flex flex-wrap items-center gap-3 border-b border-border",
+						compactWorkbenchHeader ? "pb-3" : "pb-4",
+					)}
+				>
+					{compactWorkbenchHeader ? null : (
+						<span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-line2 text-ink-soft">
+							<PluginPanelIconGlyph
+								className="size-4"
+								icon={ui.state === "ready" ? ui.resolved.icon : pluginRailIcon(plugin.id)}
+							/>
+						</span>
+					)}
 					<div className="min-w-48 flex-1">
-						<nav
-							aria-label={m.nav_plugins()}
-							className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
-						>
-							<Link className="hover:text-ink" to="/plugins">
-								{m.nav_plugins()}
-							</Link>
-							<span aria-hidden="true">/</span>
-							<span className="font-mono">{plugin.id}</span>
-						</nav>
+						{compactWorkbenchHeader ? null : (
+							<nav
+								aria-label={m.nav_plugins()}
+								className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
+							>
+								<Link className="hover:text-ink" to="/plugins">
+									{m.nav_plugins()}
+								</Link>
+								<span aria-hidden="true">/</span>
+								<span className="font-mono">{plugin.id}</span>
+							</nav>
+						)}
 						<div className="flex flex-wrap items-baseline gap-2.5">
-							<h1 className="text-[20px] leading-tight font-semibold text-ink">{displayName}</h1>
+							<h1
+								className={cn(
+									"leading-tight font-semibold text-ink",
+									compactWorkbenchHeader ? "text-[17px]" : "text-[20px]",
+								)}
+							>
+								{displayName}
+							</h1>
 							<span className="font-mono text-xs text-muted-foreground">
 								{plugin.version} · {pluginKindLabel(plugin.kind)}
 							</span>
@@ -288,7 +235,7 @@ export function PluginDetail({
 						aria-label={m.plugins_refresh_status()}
 						size="sm"
 						variant="ghost"
-						onClick={() => void refreshQuery()}
+						onClick={() => void refresh()}
 					>
 						<RefreshCw className="size-3.5" />
 					</Button>
@@ -344,10 +291,8 @@ export function PluginDetail({
 									unset: m.plugins_config_unset(),
 									unsupported: m.plugins_config_unsupported(),
 								}}
-								onSave={async (patch) => {
-									await updateConfig.mutateAsync({ config: patch, pluginId: plugin.id });
-								}}
-								saving={updateConfig.isPending}
+								onSave={saveConfig}
+								saving={savingConfig}
 								schema={plugin.configSchema}
 								secretKeys={plugin.secretKeys}
 								secretsSet={plugin.secretsSet}

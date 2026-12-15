@@ -27,6 +27,7 @@ import {
 	useModelListState,
 	usePluginConfig,
 	usePluginI18n,
+	usePluginNavigation,
 	usePluginRpc,
 	usePluginToast,
 	type CompactModelSummary,
@@ -49,11 +50,19 @@ import {
 	syncAcpModels,
 	type AcpModelConfig,
 	type AcpPreset,
-	type AcpProfileConfig,
 	type AcpReasoningLevel,
 	type AcpToolBridgeMode,
 } from "./config.ts";
 import { i18n } from "./i18n.ts";
+import { AcpSidebar } from "./ui-sidebar.tsx";
+import {
+	errorMessage,
+	parseArgs,
+	parseEnvText,
+	profileToDraft,
+	type ProbeState,
+	type ProfileDraft,
+} from "./ui-types.ts";
 import type {
 	AcpCustomPackageStatus,
 	AcpRuntimeBinaryStatus,
@@ -72,64 +81,6 @@ import {
 	ACP_RUNTIME_UNINSTALL_RPC,
 } from "./manifest.ts";
 import type { AcpProbeResult } from "./probe.ts";
-
-interface ProfileDraft extends AcpProfileConfig {
-	readonly argsText: string;
-	readonly envText: string;
-}
-
-interface ProbeState {
-	readonly profileId: string;
-	readonly result?: AcpProbeResult;
-	readonly error?: string;
-}
-
-interface ParsedEnv {
-	readonly env: Record<string, string>;
-	readonly invalid: readonly string[];
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
-function parseArgs(text: string): string[] {
-	return text
-		.split(/\s+/u)
-		.map((entry) => entry.trim())
-		.filter((entry) => entry.length > 0);
-}
-
-function parseEnvText(text: string): ParsedEnv {
-	const env: Record<string, string> = {};
-	const invalid: string[] = [];
-	for (const line of text.split(/\r?\n/u)) {
-		const trimmed = line.trim();
-		if (trimmed.length === 0) continue;
-		const index = trimmed.indexOf("=");
-		const key = index <= 0 ? "" : trimmed.slice(0, index).trim();
-		if (key.length === 0) {
-			invalid.push(trimmed);
-			continue;
-		}
-		env[key] = trimmed.slice(index + 1).trim();
-	}
-	return { env, invalid };
-}
-
-function keyValueLines(values: Readonly<Record<string, string>>): string {
-	return Object.entries(values)
-		.map(([key, value]) => `${key}=${value}`)
-		.join("\n");
-}
-
-function profileToDraft(profile: AcpProfileConfig): ProfileDraft {
-	return {
-		...profile,
-		argsText: profile.args.join("\n"),
-		envText: keyValueLines(profile.env),
-	};
-}
 
 function readDraftProfiles(raw: Record<string, unknown>): readonly ProfileDraft[] {
 	const profiles: ProfileDraft[] = [];
@@ -476,7 +427,9 @@ function AuthLoginCard({
 			<div className="space-y-2">
 				{session.userCode === undefined ? null : (
 					<div className="flex flex-wrap items-center gap-2">
-						<span className="text-[11px] text-muted-foreground">{t.t("auth_login_code_label")}:</span>
+						<span className="text-[11px] text-muted-foreground">
+							{t.t("auth_login_code_label")}:
+						</span>
 						<code className="rounded bg-muted px-2 py-0.5 font-mono text-sm font-semibold tracking-widest">
 							{session.userCode}
 						</code>
@@ -735,7 +688,13 @@ function ModelRow({
 	);
 }
 
-function AcpPanel() {
+function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }) {
+	const navigation = usePluginNavigation();
+	const view =
+		props?.view ??
+		(navigation.activePanelId === "profiles" || navigation.activePanelId === "models"
+			? navigation.activePanelId
+			: "runtimes");
 	const t = usePluginI18n();
 	const config = usePluginConfig();
 	const rpc = usePluginRpc();
@@ -1161,17 +1120,12 @@ function AcpPanel() {
 			setProbeState({ profileId: activeProfile.id, result });
 			// The agent is authoritative: a model it no longer returns is removed rather than kept
 			// as a stale entry that fails every session.
-			const synced = syncAcpModels(
-				activeProfile.models,
-				result,
-				activeProfile.preset,
-				{
-					...(result.configOptions === undefined ? {} : { configOptions: result.configOptions }),
-					...(result.promptCapabilities === undefined
-						? {}
-						: { promptCapabilities: result.promptCapabilities }),
-				},
-			);
+			const synced = syncAcpModels(activeProfile.models, result, activeProfile.preset, {
+				...(result.configOptions === undefined ? {} : { configOptions: result.configOptions }),
+				...(result.promptCapabilities === undefined
+					? {}
+					: { promptCapabilities: result.promptCapabilities }),
+			});
 			setProfiles((current) =>
 				current.map((profile) =>
 					profile.id === activeProfile.id ? { ...profile, models: [...synced.models] } : profile,
@@ -1277,521 +1231,547 @@ function AcpPanel() {
 					onSubmitInput={(value) => void submitAuthLoginInput(activeLogin.preset, value)}
 				/>
 			)}
-			<PluginSection
-				actions={
-					<Button
-						disabled={runtimeLoading}
-						leadingIcon={<RefreshCw />}
-						loading={runtimeLoading}
-						size="sm"
-						variant="secondary"
-						onClick={() => void refreshRuntimeStatus()}
-					>
-						{t.t("runtime_refresh")}
-					</Button>
-				}
-				description={t.t("runtime_hint")}
-				title={t.t("runtime_section")}
-			>
-				{runtimeError === null ? null : (
-					<Alert tone="danger" title={t.t("runtime_status_failed")}>
-						{runtimeError}
-					</Alert>
-				)}
-				{runtimeStatus === null ? (
-					runtimeLoading ? (
-						<div className="text-[11px] text-muted-foreground">{t.t("runtime_loading")}</div>
-					) : null
-				) : (
-					<>
-						{runtimeStatus.runtimes.length === 0 ? (
-							<EmptyState title={t.t("no_runtimes")} />
-						) : (
-							<div>
-								{runtimeStatus.runtimes.map((runtime) => {
-									const loginPreset = LOGIN_RUNTIME_IDS[runtime.id];
-									const authStatus =
-										loginPreset === undefined
-											? undefined
-											: authProviders.find((provider) => provider.preset === loginPreset);
-									const isLoggingIn =
-										loginPreset !== undefined &&
-										(loginStarting === loginPreset ||
-											(activeLogin?.preset === loginPreset && activeLogin.status === "pending"));
-									return (
-										<RuntimeRow
-											key={runtime.id}
-											{...(authStatus === undefined ? {} : { authStatus })}
-											busy={runtimeBusy !== null}
-											loggingIn={isLoggingIn}
-											runtime={runtime}
-											onCheck={() => void refreshRuntimeStatus()}
-											onInstall={() => installRuntime(runtime)}
-											{...(loginPreset === undefined
-												? {}
-												: { onLogin: () => void startAuthLogin(loginPreset) })}
-											onUninstall={() => uninstallRuntime(runtime)}
-										/>
-									);
-								})}
-							</div>
-						)}
-						<div className="pt-2 font-mono text-[11px] break-all text-muted-foreground">
-							{t.t("tools_root_dir")}: {runtimeStatus.toolsRootDir}
-						</div>
-					</>
-				)}
-
-				<div className="mt-4 space-y-2 border-t border-line pt-3">
-					<div>
-						<div className="text-xs font-medium">{t.t("custom_packages")}</div>
-						<p className="text-[11px] text-muted-foreground">{t.t("custom_packages_hint")}</p>
-					</div>
-					<div className="flex flex-wrap items-center gap-2">
-						<Input
-							aria-label={t.t("custom_package_placeholder")}
-							className="min-w-0 flex-1 basis-44"
-							placeholder={t.t("custom_package_placeholder")}
-							value={newPackageName}
-							onChange={setNewPackageName}
-						/>
+			{view === "runtimes" ? (
+				<PluginSection
+					actions={
 						<Button
-							disabled={runtimeBusy !== null || newPackageName.trim().length === 0}
-							leadingIcon={<Plus />}
+							disabled={runtimeLoading}
+							leadingIcon={<RefreshCw />}
+							loading={runtimeLoading}
 							size="sm"
-							variant="outline"
-							onClick={() => void installCustomPackage()}
+							variant="secondary"
+							onClick={() => void refreshRuntimeStatus()}
 						>
-							{t.t("install_package")}
+							{t.t("runtime_refresh")}
 						</Button>
-					</div>
-					{runtimeStatus === null ? null : runtimeStatus.customPackages.length === 0 ? (
-						<div className="text-[11px] text-muted-foreground">{t.t("no_custom_packages")}</div>
-					) : (
-						<div>
-							{runtimeStatus.customPackages.map((pkg) => (
-								<CustomPackageRow
-									key={pkg.packageName}
-									busy={runtimeBusy !== null}
-									pkg={pkg}
-									onUninstall={() => uninstallCustomPackage(pkg)}
-								/>
-							))}
-						</div>
+					}
+					description={t.t("runtime_hint")}
+					title={t.t("runtime_section")}
+				>
+					{runtimeError === null ? null : (
+						<Alert tone="danger" title={t.t("runtime_status_failed")}>
+							{runtimeError}
+						</Alert>
 					)}
-				</div>
-			</PluginSection>
-
-			<PluginSection
-				actions={
-					<div className="flex flex-wrap gap-1.5">
-						<Button size="xs" variant="secondary" onClick={() => addPreset("antigravity")}>
-							{t.t("add_preset_antigravity")}
-						</Button>
-						<Button size="xs" variant="secondary" onClick={() => addPreset("codex")}>
-							{t.t("add_preset_codex")}
-						</Button>
-						<Button size="xs" variant="secondary" onClick={() => addPreset("claude-code")}>
-							{t.t("add_preset_claude")}
-						</Button>
-						<Button size="xs" variant="secondary" onClick={() => addPreset("custom")}>
-							{t.t("add_preset_custom")}
-						</Button>
-					</div>
-				}
-				description={t.t("profiles_hint")}
-				title={t.t("profiles_section")}
-			>
-				{activeProfile === undefined ? (
-					<EmptyState title={t.t("no_profiles")} description={t.t("no_profiles_hint")} />
-				) : (
-					<>
-						<PreferenceRow label={t.t("profile_select")}>
-							<div className="flex items-center gap-2">
-								<EditorialSelect
-									value={activeProfileId}
-									onValueChange={(value) => {
-										setSelectedProfileId(value);
-										setProbeState(null);
-									}}
-								>
-									<EditorialSelectTrigger
-										aria-label={t.t("profile_select")}
-										className="min-w-0 flex-1"
-									>
-										<EditorialSelectValue />
-									</EditorialSelectTrigger>
-									<EditorialSelectContent>
-										{profiles.map((profile) => (
-											<EditorialSelectItem key={profile.id} value={profile.id}>
-												{profile.name ?? profile.id} · {presetLabel(t.t, profile.preset)}
-											</EditorialSelectItem>
-										))}
-									</EditorialSelectContent>
-								</EditorialSelect>
-								<Button
-									size="iconSm"
-									variant="ghost"
-									aria-label={t.t("profile_remove")}
-									title={t.t("profile_remove")}
-									onClick={removeActiveProfile}
-								>
-									<Trash2 />
-								</Button>
+					{runtimeStatus === null ? (
+						runtimeLoading ? (
+							<div className="text-[11px] text-muted-foreground">{t.t("runtime_loading")}</div>
+						) : null
+					) : (
+						<>
+							{runtimeStatus.runtimes.length === 0 ? (
+								<EmptyState title={t.t("no_runtimes")} />
+							) : (
+								<div>
+									{runtimeStatus.runtimes.map((runtime) => {
+										const loginPreset = LOGIN_RUNTIME_IDS[runtime.id];
+										const authStatus =
+											loginPreset === undefined
+												? undefined
+												: authProviders.find((provider) => provider.preset === loginPreset);
+										const isLoggingIn =
+											loginPreset !== undefined &&
+											(loginStarting === loginPreset ||
+												(activeLogin?.preset === loginPreset && activeLogin.status === "pending"));
+										return (
+											<RuntimeRow
+												key={runtime.id}
+												{...(authStatus === undefined ? {} : { authStatus })}
+												busy={runtimeBusy !== null}
+												loggingIn={isLoggingIn}
+												runtime={runtime}
+												onCheck={() => void refreshRuntimeStatus()}
+												onInstall={() => installRuntime(runtime)}
+												{...(loginPreset === undefined
+													? {}
+													: { onLogin: () => void startAuthLogin(loginPreset) })}
+												onUninstall={() => uninstallRuntime(runtime)}
+											/>
+										);
+									})}
+								</div>
+							)}
+							<div className="pt-2 font-mono text-[11px] break-all text-muted-foreground">
+								{t.t("tools_root_dir")}: {runtimeStatus.toolsRootDir}
 							</div>
-						</PreferenceRow>
-						<PreferenceRow
-							hint={t.t("profile_id_hint", { id: activeProfile.id })}
-							label={t.t("profile_id")}
-						>
-							<Input disabled value={activeProfile.id} />
-						</PreferenceRow>
-						<PreferenceRow htmlFor={`${formId}-profile-name`} label={t.t("profile_name")}>
-							<Input
-								id={`${formId}-profile-name`}
-								placeholder={t.t("profile_name_placeholder")}
-								value={activeProfile.name ?? ""}
-								onChange={updateName}
-							/>
-						</PreferenceRow>
-						<PreferenceRow label={t.t("profile_preset")}>
-							<span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
-								{presetLabel(t.t, activeProfile.preset)}
-							</span>
-						</PreferenceRow>
-						<PreferenceRow label={t.t("profile_enabled")}>
-							<EditorialSwitch
-								ariaLabel={t.t("profile_enabled")}
-								checked={activeProfile.enabled}
-								onCheckedChange={updateEnabled}
-							/>
-						</PreferenceRow>
-						<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
-							<Input
-								id={`${formId}-command`}
-								placeholder="codex-acp"
-								value={activeProfile.command}
-								onChange={updateCommand}
-							/>
-						</PreferenceRow>
-						<PreferenceRow htmlFor={`${formId}-args`} hint={t.t("args_hint")} label={t.t("args")}>
-							<textarea
-								id={`${formId}-args`}
-								className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-								value={activeProfile.argsText}
-								onChange={(event) => updateArgs(event.target.value)}
-							/>
-						</PreferenceRow>
-						<PreferenceRow htmlFor={`${formId}-cwd`} hint={t.t("cwd_hint")} label={t.t("cwd")}>
-							<Input id={`${formId}-cwd`} value={activeProfile.cwd ?? ""} onChange={updateCwd} />
-						</PreferenceRow>
-						<NumberPreferenceRow
-							hint={t.t("request_timeout_hint")}
-							label={t.t("request_timeout")}
-							max={900_000}
-							min={1_000}
-							value={activeProfile.requestTimeoutMs}
-							onChange={(requestTimeoutMs) =>
-								updateActiveProfile((profile) => ({ ...profile, requestTimeoutMs }))
-							}
-						/>
-						<NumberPreferenceRow
-							hint={t.t("idle_ttl_hint")}
-							label={t.t("idle_ttl")}
-							max={3_600_000}
-							min={5_000}
-							value={activeProfile.idleTtlMs}
-							onChange={(idleTtlMs) =>
-								updateActiveProfile((profile) => ({ ...profile, idleTtlMs }))
-							}
-						/>
-						<PreferenceRow
-							htmlFor={`${formId}-env`}
-							hint={t.t("env_public_hint")}
-							label={t.t("env_public")}
-						>
-							<textarea
-								id={`${formId}-env`}
-								className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-								value={activeProfile.envText}
-								onChange={(event) => updateEnv(event.target.value)}
-							/>
-						</PreferenceRow>
-						<PreferenceRow
-							htmlFor={`${formId}-secret-env`}
-							hint={
-								<span>
-									{hasStoredSecrets ? `${t.t("env_secret_stored")} ` : ""}
-									{t.t("env_secret_hint")}
-								</span>
-							}
-							label={t.t("env_secret")}
-						>
-							<textarea
-								id={`${formId}-secret-env`}
-								className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-								placeholder={hasStoredSecrets ? t.t("env_secret_stored") : "KEY=VALUE"}
-								value={secretDraft}
-								onChange={(event) => updateSecretEnv(event.target.value)}
-							/>
-						</PreferenceRow>
+						</>
+					)}
 
-						<div className="mt-5 border-t border-line pt-3">
-							<div className="text-[13px] font-medium text-muted-foreground">
-								{t.t("capabilities_security")}
-							</div>
+					<div className="mt-4 space-y-2 border-t border-line pt-3">
+						<div>
+							<div className="text-xs font-medium">{t.t("custom_packages")}</div>
+							<p className="text-[11px] text-muted-foreground">{t.t("custom_packages_hint")}</p>
 						</div>
-						<PreferenceRow
-							hint={t.t("enable_as_model_provider_hint")}
-							label={t.t("enable_as_model_provider")}
-						>
-							<EditorialSwitch
-								ariaLabel={t.t("enable_as_model_provider")}
-								checked={activeProfile.enableAsModelProvider}
-								onCheckedChange={(enableAsModelProvider) =>
-									updateActiveProfile((profile) => ({
-										...profile,
-										enableAsModelProvider,
-									}))
-								}
+						<div className="flex flex-wrap items-center gap-2">
+							<Input
+								aria-label={t.t("custom_package_placeholder")}
+								className="min-w-0 flex-1 basis-44"
+								placeholder={t.t("custom_package_placeholder")}
+								value={newPackageName}
+								onChange={setNewPackageName}
 							/>
-						</PreferenceRow>
-						<PreferenceRow hint={t.t("tool_bridge_mode_hint")} label={t.t("tool_bridge_mode")}>
-							<EditorialSelect<AcpToolBridgeMode>
-								value={activeProfile.toolBridgeMode}
-								onValueChange={(toolBridgeMode) =>
-									updateActiveProfile((profile) => ({ ...profile, toolBridgeMode }))
-								}
-							>
-								<EditorialSelectTrigger aria-label={t.t("tool_bridge_mode")} className="w-full">
-									<EditorialSelectValue />
-								</EditorialSelectTrigger>
-								<EditorialSelectContent>
-									<EditorialSelectItem value="disabled">
-										{t.t("bridge_disabled")}
-									</EditorialSelectItem>
-									<EditorialSelectItem value="mcp-bridge">
-										{t.t("bridge_mcp_bridge")}
-									</EditorialSelectItem>
-									<EditorialSelectItem value="prompt-json">
-										{t.t("bridge_prompt_json")}
-									</EditorialSelectItem>
-								</EditorialSelectContent>
-							</EditorialSelect>
-						</PreferenceRow>
-						<PreferenceRow
-							hint={t.t("supports_image_generation_hint")}
-							label={t.t("supports_image_generation")}
-						>
-							<EditorialSwitch
-								ariaLabel={t.t("supports_image_generation")}
-								checked={activeProfile.supportsImageGeneration}
-								onCheckedChange={(supportsImageGeneration) =>
-									updateActiveProfile((profile) => ({
-										...profile,
-										supportsImageGeneration,
-									}))
-								}
-							/>
-						</PreferenceRow>
-						<PreferenceRow
-							hint={t.t("supports_video_generation_hint")}
-							label={t.t("supports_video_generation")}
-						>
-							<EditorialSwitch
-								ariaLabel={t.t("supports_video_generation")}
-								checked={activeProfile.supportsVideoGeneration}
-								onCheckedChange={(supportsVideoGeneration) =>
-									updateActiveProfile((profile) => ({
-										...profile,
-										supportsVideoGeneration,
-									}))
-								}
-							/>
-						</PreferenceRow>
-						<PreferenceRow
-							hint={t.t("supports_capability_tool_hint")}
-							label={t.t("supports_capability_tool")}
-						>
-							<EditorialSwitch
-								ariaLabel={t.t("supports_capability_tool")}
-								checked={activeProfile.supportsCapabilityTool}
-								onCheckedChange={(supportsCapabilityTool) =>
-									updateActiveProfile((profile) => ({
-										...profile,
-										supportsCapabilityTool,
-									}))
-								}
-							/>
-						</PreferenceRow>
-						<PreferenceRow
-							hint={t.t("allowed_capability_chat_hint")}
-							label={t.t("allowed_capability_chat")}
-						>
-							<EditorialSwitch
-								ariaLabel={t.t("allowed_capability_chat")}
-								checked={activeProfile.allowedCapabilityChat}
-								onCheckedChange={(allowedCapabilityChat) =>
-									updateActiveProfile((profile) => ({
-										...profile,
-										allowedCapabilityChat,
-									}))
-								}
-							/>
-						</PreferenceRow>
-
-						<div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-							{isAuthPreset(activeProfile.preset) ? (
-								<Button
-									disabled={
-										loginStarting === activeProfile.preset ||
-										(activeLogin?.preset === activeProfile.preset &&
-											activeLogin.status === "pending")
-									}
-									leadingIcon={<LogIn />}
-									loading={loginStarting === activeProfile.preset}
-									size="sm"
-									variant="secondary"
-									onClick={() => {
-										if (isAuthPreset(activeProfile.preset)) {
-											void startAuthLogin(activeProfile.preset);
-										}
-									}}
-								>
-									{loginStarting === activeProfile.preset
-										? t.t("auth_logging_in")
-										: t.t("auth_login")}
-								</Button>
-							) : null}
 							<Button
-								disabled={probing}
-								leadingIcon={<RefreshCw />}
+								disabled={runtimeBusy !== null || newPackageName.trim().length === 0}
+								leadingIcon={<Plus />}
 								size="sm"
-								variant="secondary"
-								onClick={() => void probeProfile()}
+								variant="outline"
+								onClick={() => void installCustomPackage()}
 							>
-								{probing ? t.t("probing") : t.t("probe")}
+								{t.t("install_package")}
 							</Button>
 						</div>
-						{probeState?.profileId !== activeProfileId ? null : probeState.error !== undefined ? (
-							<Alert tone="danger" title={t.t("probe_failed")}>
-								{probeState.error}
-							</Alert>
-						) : probeState.result === undefined ? null : (
-							<ProbeResultAlert result={probeState.result} />
-						)}
-					</>
-				)}
-			</PluginSection>
-
-			<PluginSection
-				description={
-					activeProfile === undefined
-						? undefined
-						: t.t("models_hint", {
-								enabled: String(enabledCount),
-								total: String(models.length),
-							})
-				}
-				title={t.t("models_section")}
-			>
-				{activeProfile === undefined ? (
-					<EmptyState title={t.t("no_profiles")} description={t.t("no_profiles_hint")} />
-				) : (
-					<div className="space-y-3">
-						<ModelListToolbar
-							activeFilter={list.filterId}
-							allExpanded={list.allExpanded}
-							collapseAllLabel={t.t("collapse_all")}
-							disableAllLabel={t.t("batch_disable_all")}
-							enableAllLabel={t.t("batch_enable_all")}
-							expandAllLabel={t.t("expand_all")}
-							filteredCount={filteredModels.length}
-							filters={filters}
-							groupBy={list.groupBy}
-							groupLabels={{
-								modelType: t.t("group_model_type"),
-								none: t.t("group_none"),
-								vendor: t.t("group_vendor"),
-							}}
-							query={list.query}
-							searchLabel={t.t("search_models")}
-							extra={
-								<>
-									<Input
-										aria-label={t.t("model_id_placeholder")}
-										className="min-w-0 flex-1 basis-44"
-										placeholder={t.t("model_id_placeholder")}
-										value={newModelId}
-										onChange={setNewModelId}
-									/>
-									<Button
-										disabled={newModelId.trim().length === 0}
-										leadingIcon={<Plus />}
-										size="sm"
-										variant="outline"
-										onClick={addModel}
-									>
-										{t.t("add_model")}
-									</Button>
-								</>
-							}
-							onDisableAll={() => setEnabledForFiltered(false)}
-							onEnableAll={() => setEnabledForFiltered(true)}
-							onFilterChange={list.setFilterId}
-							onGroupByChange={list.setGroupBy}
-							onQueryChange={list.setQuery}
-							onToggleExpandAll={list.toggleExpandAll}
-						/>
-
-						{models.length === 0 ? (
-							<EmptyState description={t.t("no_models_hint")} title={t.t("no_models")} />
-						) : filteredModels.length === 0 ? (
-							<EmptyState
-								description={t.t("no_matching_models_hint")}
-								title={t.t("no_matching_models")}
-							/>
+						{runtimeStatus === null ? null : runtimeStatus.customPackages.length === 0 ? (
+							<div className="text-[11px] text-muted-foreground">{t.t("no_custom_packages")}</div>
 						) : (
 							<div>
-								{groups.map((group) => (
-									<ModelGroupSection
-										key={group.key}
-										collapsible={collapsible}
-										collapsed={list.collapsed.has(group.key)}
-										group={group}
-										onToggle={() => list.toggleGroup(group.key)}
-									>
-										{group.models.map((summary) => {
-											const model = filteredModels.find((entry) => entry.id === summary.id);
-											if (model === undefined) return null;
-											return (
-												<ModelRow
-													key={model.id}
-													expanded={list.expanded.has(model.id)}
-													model={model}
-													onChange={(next) => updateModel(model.id, next)}
-													onRemove={() => removeModel(model.id)}
-													onToggleExpanded={() => list.toggleExpanded(model.id)}
-												/>
-											);
-										})}
-									</ModelGroupSection>
+								{runtimeStatus.customPackages.map((pkg) => (
+									<CustomPackageRow
+										key={pkg.packageName}
+										busy={runtimeBusy !== null}
+										pkg={pkg}
+										onUninstall={() => uninstallCustomPackage(pkg)}
+									/>
 								))}
 							</div>
 						)}
 					</div>
-				)}
-			</PluginSection>
+				</PluginSection>
+			) : null}
+
+			{view === "profiles" ? (
+				<PluginSection
+					actions={
+						<div className="flex flex-wrap gap-1.5">
+							<Button size="xs" variant="secondary" onClick={() => addPreset("antigravity")}>
+								{t.t("add_preset_antigravity")}
+							</Button>
+							<Button size="xs" variant="secondary" onClick={() => addPreset("codex")}>
+								{t.t("add_preset_codex")}
+							</Button>
+							<Button size="xs" variant="secondary" onClick={() => addPreset("claude-code")}>
+								{t.t("add_preset_claude")}
+							</Button>
+							<Button size="xs" variant="secondary" onClick={() => addPreset("custom")}>
+								{t.t("add_preset_custom")}
+							</Button>
+						</div>
+					}
+					description={t.t("profiles_hint")}
+					title={t.t("profiles_section")}
+				>
+					{activeProfile === undefined ? (
+						<EmptyState title={t.t("no_profiles")} description={t.t("no_profiles_hint")} />
+					) : (
+						<>
+							<PreferenceRow label={t.t("profile_select")}>
+								<div className="flex items-center gap-2">
+									<EditorialSelect
+										value={activeProfileId}
+										onValueChange={(value) => {
+											setSelectedProfileId(value);
+											setProbeState(null);
+										}}
+									>
+										<EditorialSelectTrigger
+											aria-label={t.t("profile_select")}
+											className="min-w-0 flex-1"
+										>
+											<EditorialSelectValue />
+										</EditorialSelectTrigger>
+										<EditorialSelectContent>
+											{profiles.map((profile) => (
+												<EditorialSelectItem key={profile.id} value={profile.id}>
+													{profile.name ?? profile.id} · {presetLabel(t.t, profile.preset)}
+												</EditorialSelectItem>
+											))}
+										</EditorialSelectContent>
+									</EditorialSelect>
+									<Button
+										size="iconSm"
+										variant="ghost"
+										aria-label={t.t("profile_remove")}
+										title={t.t("profile_remove")}
+										onClick={removeActiveProfile}
+									>
+										<Trash2 />
+									</Button>
+								</div>
+							</PreferenceRow>
+							<PreferenceRow
+								hint={t.t("profile_id_hint", { id: activeProfile.id })}
+								label={t.t("profile_id")}
+							>
+								<Input disabled value={activeProfile.id} />
+							</PreferenceRow>
+							<PreferenceRow htmlFor={`${formId}-profile-name`} label={t.t("profile_name")}>
+								<Input
+									id={`${formId}-profile-name`}
+									placeholder={t.t("profile_name_placeholder")}
+									value={activeProfile.name ?? ""}
+									onChange={updateName}
+								/>
+							</PreferenceRow>
+							<PreferenceRow label={t.t("profile_preset")}>
+								<span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
+									{presetLabel(t.t, activeProfile.preset)}
+								</span>
+							</PreferenceRow>
+							<PreferenceRow label={t.t("profile_enabled")}>
+								<EditorialSwitch
+									ariaLabel={t.t("profile_enabled")}
+									checked={activeProfile.enabled}
+									onCheckedChange={updateEnabled}
+								/>
+							</PreferenceRow>
+							<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
+								<Input
+									id={`${formId}-command`}
+									placeholder="codex-acp"
+									value={activeProfile.command}
+									onChange={updateCommand}
+								/>
+							</PreferenceRow>
+							<PreferenceRow htmlFor={`${formId}-args`} hint={t.t("args_hint")} label={t.t("args")}>
+								<textarea
+									id={`${formId}-args`}
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									value={activeProfile.argsText}
+									onChange={(event) => updateArgs(event.target.value)}
+								/>
+							</PreferenceRow>
+							<PreferenceRow htmlFor={`${formId}-cwd`} hint={t.t("cwd_hint")} label={t.t("cwd")}>
+								<Input id={`${formId}-cwd`} value={activeProfile.cwd ?? ""} onChange={updateCwd} />
+							</PreferenceRow>
+							<NumberPreferenceRow
+								hint={t.t("request_timeout_hint")}
+								label={t.t("request_timeout")}
+								max={900_000}
+								min={1_000}
+								value={activeProfile.requestTimeoutMs}
+								onChange={(requestTimeoutMs) =>
+									updateActiveProfile((profile) => ({ ...profile, requestTimeoutMs }))
+								}
+							/>
+							<NumberPreferenceRow
+								hint={t.t("idle_ttl_hint")}
+								label={t.t("idle_ttl")}
+								max={3_600_000}
+								min={5_000}
+								value={activeProfile.idleTtlMs}
+								onChange={(idleTtlMs) =>
+									updateActiveProfile((profile) => ({ ...profile, idleTtlMs }))
+								}
+							/>
+							<PreferenceRow
+								htmlFor={`${formId}-env`}
+								hint={t.t("env_public_hint")}
+								label={t.t("env_public")}
+							>
+								<textarea
+									id={`${formId}-env`}
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									value={activeProfile.envText}
+									onChange={(event) => updateEnv(event.target.value)}
+								/>
+							</PreferenceRow>
+							<PreferenceRow
+								htmlFor={`${formId}-secret-env`}
+								hint={
+									<span>
+										{hasStoredSecrets ? `${t.t("env_secret_stored")} ` : ""}
+										{t.t("env_secret_hint")}
+									</span>
+								}
+								label={t.t("env_secret")}
+							>
+								<textarea
+									id={`${formId}-secret-env`}
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									placeholder={hasStoredSecrets ? t.t("env_secret_stored") : "KEY=VALUE"}
+									value={secretDraft}
+									onChange={(event) => updateSecretEnv(event.target.value)}
+								/>
+							</PreferenceRow>
+
+							<div className="mt-5 border-t border-line pt-3">
+								<div className="text-[13px] font-medium text-muted-foreground">
+									{t.t("capabilities_security")}
+								</div>
+							</div>
+							<PreferenceRow
+								hint={t.t("enable_as_model_provider_hint")}
+								label={t.t("enable_as_model_provider")}
+							>
+								<EditorialSwitch
+									ariaLabel={t.t("enable_as_model_provider")}
+									checked={activeProfile.enableAsModelProvider}
+									onCheckedChange={(enableAsModelProvider) =>
+										updateActiveProfile((profile) => ({
+											...profile,
+											enableAsModelProvider,
+										}))
+									}
+								/>
+							</PreferenceRow>
+							<PreferenceRow hint={t.t("tool_bridge_mode_hint")} label={t.t("tool_bridge_mode")}>
+								<EditorialSelect<AcpToolBridgeMode>
+									value={activeProfile.toolBridgeMode}
+									onValueChange={(toolBridgeMode) =>
+										updateActiveProfile((profile) => ({ ...profile, toolBridgeMode }))
+									}
+								>
+									<EditorialSelectTrigger aria-label={t.t("tool_bridge_mode")} className="w-full">
+										<EditorialSelectValue />
+									</EditorialSelectTrigger>
+									<EditorialSelectContent>
+										<EditorialSelectItem value="disabled">
+											{t.t("bridge_disabled")}
+										</EditorialSelectItem>
+										<EditorialSelectItem value="mcp-bridge">
+											{t.t("bridge_mcp_bridge")}
+										</EditorialSelectItem>
+										<EditorialSelectItem value="prompt-json">
+											{t.t("bridge_prompt_json")}
+										</EditorialSelectItem>
+									</EditorialSelectContent>
+								</EditorialSelect>
+							</PreferenceRow>
+							<PreferenceRow
+								hint={t.t("supports_image_generation_hint")}
+								label={t.t("supports_image_generation")}
+							>
+								<EditorialSwitch
+									ariaLabel={t.t("supports_image_generation")}
+									checked={activeProfile.supportsImageGeneration}
+									onCheckedChange={(supportsImageGeneration) =>
+										updateActiveProfile((profile) => ({
+											...profile,
+											supportsImageGeneration,
+										}))
+									}
+								/>
+							</PreferenceRow>
+							<PreferenceRow
+								hint={t.t("supports_video_generation_hint")}
+								label={t.t("supports_video_generation")}
+							>
+								<EditorialSwitch
+									ariaLabel={t.t("supports_video_generation")}
+									checked={activeProfile.supportsVideoGeneration}
+									onCheckedChange={(supportsVideoGeneration) =>
+										updateActiveProfile((profile) => ({
+											...profile,
+											supportsVideoGeneration,
+										}))
+									}
+								/>
+							</PreferenceRow>
+							<PreferenceRow
+								hint={t.t("supports_capability_tool_hint")}
+								label={t.t("supports_capability_tool")}
+							>
+								<EditorialSwitch
+									ariaLabel={t.t("supports_capability_tool")}
+									checked={activeProfile.supportsCapabilityTool}
+									onCheckedChange={(supportsCapabilityTool) =>
+										updateActiveProfile((profile) => ({
+											...profile,
+											supportsCapabilityTool,
+										}))
+									}
+								/>
+							</PreferenceRow>
+							<PreferenceRow
+								hint={t.t("allowed_capability_chat_hint")}
+								label={t.t("allowed_capability_chat")}
+							>
+								<EditorialSwitch
+									ariaLabel={t.t("allowed_capability_chat")}
+									checked={activeProfile.allowedCapabilityChat}
+									onCheckedChange={(allowedCapabilityChat) =>
+										updateActiveProfile((profile) => ({
+											...profile,
+											allowedCapabilityChat,
+										}))
+									}
+								/>
+							</PreferenceRow>
+
+							<div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+								{isAuthPreset(activeProfile.preset) ? (
+									<Button
+										disabled={
+											loginStarting === activeProfile.preset ||
+											(activeLogin?.preset === activeProfile.preset &&
+												activeLogin.status === "pending")
+										}
+										leadingIcon={<LogIn />}
+										loading={loginStarting === activeProfile.preset}
+										size="sm"
+										variant="secondary"
+										onClick={() => {
+											if (isAuthPreset(activeProfile.preset)) {
+												void startAuthLogin(activeProfile.preset);
+											}
+										}}
+									>
+										{loginStarting === activeProfile.preset
+											? t.t("auth_logging_in")
+											: t.t("auth_login")}
+									</Button>
+								) : null}
+								<Button
+									disabled={probing}
+									leadingIcon={<RefreshCw />}
+									size="sm"
+									variant="secondary"
+									onClick={() => void probeProfile()}
+								>
+									{probing ? t.t("probing") : t.t("probe")}
+								</Button>
+							</div>
+							{probeState?.profileId !== activeProfileId ? null : probeState.error !== undefined ? (
+								<Alert tone="danger" title={t.t("probe_failed")}>
+									{probeState.error}
+								</Alert>
+							) : probeState.result === undefined ? null : (
+								<ProbeResultAlert result={probeState.result} />
+							)}
+						</>
+					)}
+				</PluginSection>
+			) : null}
+
+			{view === "models" ? (
+				<PluginSection
+					description={
+						activeProfile === undefined
+							? undefined
+							: t.t("models_hint", {
+									enabled: String(enabledCount),
+									total: String(models.length),
+								})
+					}
+					title={t.t("models_section")}
+				>
+					{activeProfile === undefined ? (
+						<EmptyState title={t.t("no_profiles")} description={t.t("no_profiles_hint")} />
+					) : (
+						<div className="space-y-3">
+							<ModelListToolbar
+								activeFilter={list.filterId}
+								allExpanded={list.allExpanded}
+								collapseAllLabel={t.t("collapse_all")}
+								disableAllLabel={t.t("batch_disable_all")}
+								enableAllLabel={t.t("batch_enable_all")}
+								expandAllLabel={t.t("expand_all")}
+								filteredCount={filteredModels.length}
+								filters={filters}
+								groupBy={list.groupBy}
+								groupLabels={{
+									modelType: t.t("group_model_type"),
+									none: t.t("group_none"),
+									vendor: t.t("group_vendor"),
+								}}
+								query={list.query}
+								searchLabel={t.t("search_models")}
+								extra={
+									<>
+										<Input
+											aria-label={t.t("model_id_placeholder")}
+											className="min-w-0 flex-1 basis-44"
+											placeholder={t.t("model_id_placeholder")}
+											value={newModelId}
+											onChange={setNewModelId}
+										/>
+										<Button
+											disabled={newModelId.trim().length === 0}
+											leadingIcon={<Plus />}
+											size="sm"
+											variant="outline"
+											onClick={addModel}
+										>
+											{t.t("add_model")}
+										</Button>
+									</>
+								}
+								onDisableAll={() => setEnabledForFiltered(false)}
+								onEnableAll={() => setEnabledForFiltered(true)}
+								onFilterChange={list.setFilterId}
+								onGroupByChange={list.setGroupBy}
+								onQueryChange={list.setQuery}
+								onToggleExpandAll={list.toggleExpandAll}
+							/>
+
+							{models.length === 0 ? (
+								<EmptyState description={t.t("no_models_hint")} title={t.t("no_models")} />
+							) : filteredModels.length === 0 ? (
+								<EmptyState
+									description={t.t("no_matching_models_hint")}
+									title={t.t("no_matching_models")}
+								/>
+							) : (
+								<div>
+									{groups.map((group) => (
+										<ModelGroupSection
+											key={group.key}
+											collapsible={collapsible}
+											collapsed={list.collapsed.has(group.key)}
+											group={group}
+											onToggle={() => list.toggleGroup(group.key)}
+										>
+											{group.models.map((summary) => {
+												const model = filteredModels.find((entry) => entry.id === summary.id);
+												if (model === undefined) return null;
+												return (
+													<ModelRow
+														key={model.id}
+														expanded={list.expanded.has(model.id)}
+														model={model}
+														onChange={(next) => updateModel(model.id, next)}
+														onRemove={() => removeModel(model.id)}
+														onToggleExpanded={() => list.toggleExpanded(model.id)}
+													/>
+												);
+											})}
+										</ModelGroupSection>
+									))}
+								</div>
+							)}
+						</div>
+					)}
+				</PluginSection>
+			) : null}
 		</PluginPage>
 	);
 }
+
+const AcpRuntimesPanel = () => <AcpPanel view="runtimes" />;
+const AcpProfilesPanel = () => <AcpPanel view="profiles" />;
+const AcpModelsPanel = () => <AcpPanel view="models" />;
 
 export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
 	icon: "terminal",
-	sidebar: { mode: "panels" },
+	layout: "wide",
+	pinnable: true,
+	sidebar: { component: AcpSidebar, mode: "custom" },
 	surface: "workbench",
-	panels: [{ component: AcpPanel, icon: "terminal", id: "acp", title: (t) => t("panel_acp") }],
+	panels: [
+		{
+			component: AcpRuntimesPanel,
+			icon: "terminal",
+			id: "runtimes",
+			title: (t) => t("panel_runtimes"),
+		},
+		{
+			component: AcpProfilesPanel,
+			icon: "settings",
+			id: "profiles",
+			title: (t) => t("panel_profiles"),
+		},
+		{ component: AcpModelsPanel, icon: "list", id: "models", title: (t) => t("panel_models") },
+	],
 });
