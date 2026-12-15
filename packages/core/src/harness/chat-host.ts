@@ -2288,39 +2288,32 @@ export class TanStackConversationHost
 				summarizeFailed = true;
 			}
 		}
-		if (summarizeFailed) {
-			const isChat = await this.options.contextProvider
-				?.isChatConversation?.(conversationId)
-				.catch(() => false);
-			if (isChat === true) {
-				return { compacted: false, entryId: null, submissionId: null };
-			}
+		const isChat =
+			this.options.contextProvider?.isChatConversation === undefined
+				? false
+				: await this.options.contextProvider.isChatConversation(conversationId).catch(() => false);
+		if (isChat && (summarizeFailed || summary === undefined || summary.trim().length === 0)) {
+			// A chat compaction that failed or returned empty must decline cleanly rather than
+			// silently overwriting active chat history with a truncated fallback excerpt.
+			return { compacted: false, entryId: null, submissionId: null };
 		}
-		if (
-			(summary === undefined || summary.trim().length === 0) &&
-			this.options.contextProvider?.isChatConversation !== undefined
-		) {
-			const isChat = await this.options.contextProvider
-				.isChatConversation(conversationId)
-				.catch(() => false);
-			if (!isChat) {
-				try {
-					const resolved = await this.resolveAdapterForThread(conversationId);
-					const summarizer = conversationSummarizer({ adapter: resolved.adapter });
-					const result = await summarizer(active, {
-						...(previousSummary === undefined ? {} : { previousSummary }),
-						threadId: conversationId,
-					});
-					const rawSummary = (typeof result === "string" ? result : result.summary).trim();
-					if (rawSummary.length > 0) {
-						summary = rawSummary;
-					}
-				} catch {
-					// Fall through to deterministic baseline summary on workspace summarization failure.
+		if ((summary === undefined || summary.trim().length === 0) && !isChat) {
+			try {
+				const resolved = await this.resolveAdapterForThread(conversationId);
+				const summarizer = conversationSummarizer({ adapter: resolved.adapter });
+				const result = await summarizer(active, {
+					...(previousSummary === undefined ? {} : { previousSummary }),
+					threadId: conversationId,
+				});
+				const rawSummary = (typeof result === "string" ? result : result.summary).trim();
+				if (rawSummary.length > 0) {
+					summary = rawSummary;
 				}
+			} catch {
+				// Fall through to deterministic baseline summary on workspace summarization failure.
 			}
 		}
-		if (summary === undefined || summary.trim().length === 0) {
+		if (!isChat && (summary === undefined || summary.trim().length === 0)) {
 			summary = fallbackBaselineSummary(previousSummary, transcript);
 		}
 		if (summary === undefined || summary.trim().length === 0) {

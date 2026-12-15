@@ -497,4 +497,34 @@ describe("Batch 1 acceptance: failed chat compaction", () => {
 			{ contextProvider: provider, model },
 		);
 	});
+	test("declines when chat summarizer returns empty instead of falling back to excerpt", async () => {
+		const model = createFakeModel({ responses: [] });
+		const provider: ContextPromptProvider = {
+			renderPersona: async () => "PERSONA",
+			summarizeCompaction: async () => "   ",
+			isChatConversation: async () => true,
+		};
+		await withHost(
+			async (host) => {
+				const conversationId = await host.createConversation();
+				await host.append({
+					conversationId,
+					envelope: conversationEnvelope("empty-summary-0", "hello world"),
+					forceSubmit: true,
+					submittedAtMs: 1_000,
+				});
+				for (let attempt = 0; attempt < 80; attempt += 1) {
+					const stats = await host.inspectConversationContext(conversationId);
+					if ((stats?.messageCount ?? 0) >= 2) break;
+					await Bun.sleep(20);
+				}
+				expect(await host.compactConversation(conversationId)).toMatchObject({
+					compacted: false,
+					entryId: null,
+					submissionId: null,
+				});
+			},
+			{ contextProvider: provider, model },
+		);
+	});
 });

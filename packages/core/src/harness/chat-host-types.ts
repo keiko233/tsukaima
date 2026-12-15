@@ -11,7 +11,7 @@ import type { ConversationGatePort } from "../gate.ts";
 import type { CoreLogger } from "../logger.ts";
 import type { ModelPort } from "../model.ts";
 import type { Extension, ModelThinkingLevel } from "../model-types.ts";
-import type { ChatRunExtensionOptions, ChatRunKind, ConversationNarration } from "../run-hooks.ts";
+import type { ChatRunKind, CheckRepetitionRewriteFn, ConversationNarration } from "../run-hooks.ts";
 import type { RunProgress } from "../run-watchdog.ts";
 
 const ACTIVITY_REQUEST_SEPARATOR = "#";
@@ -108,7 +108,7 @@ export interface BackgroundTurnResult {
 
 export interface DurableConversationHostOptions {
 	readonly busyArbiter?: BusyArbiter;
-	readonly checkRepetitionRewrite?: ChatRunExtensionOptions["checkRepetitionRewrite"];
+	readonly checkRepetitionRewrite?: CheckRepetitionRewriteFn;
 	readonly contextProvider?: ContextPromptProvider;
 	readonly conversationGate?: ConversationGatePort;
 	readonly executionLock?: ConversationExecutionLock;
