@@ -725,7 +725,7 @@ export interface PluginConversationSummary {
 	readonly chatObjectId: string | null;
 	readonly channelId: string | null;
 	readonly platformConversationId?: string | null;
-	readonly kind: "private" | "group" | "webui" | "workspace" | "task" | "plugin";
+	readonly kind: "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
 	readonly title: string;
 	readonly updatedAt: string;
 	readonly status: string;
@@ -949,7 +949,7 @@ export interface ToolPolicy {
 	readonly allowedTaskKinds?: readonly string[];
 }
 
-export type ToolSurface = "chat" | "coding" | "both";
+export type ToolSurface = "chat" | "coding" | "goal" | "both";
 
 export interface ToolInvocationContext {
 	readonly conversationId?: string;

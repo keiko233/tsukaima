@@ -211,6 +211,13 @@
 			"when": 1796999600000,
 			"tag": "0029_auth_machine_tokens",
 			"breakpoints": true
+		},
+		{
+			"idx": 30,
+			"version": "6",
+			"when": 1797321281877,
+			"tag": "0030_goal_execution_surface",
+			"breakpoints": true
 		}
 	]
 }

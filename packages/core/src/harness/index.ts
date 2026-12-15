@@ -7,6 +7,7 @@ import {
 } from "./types.ts";
 
 export const TSUKAIMA_CHAT_HARNESS_NAME = HARNESS_NAMES.chat;
+export const TSUKAIMA_GOAL_HARNESS_NAME = HARNESS_NAMES.goal;
 export const TSUKAIMA_WORKSPACE_HARNESS_NAME = HARNESS_NAMES.workspace;
 
 export {

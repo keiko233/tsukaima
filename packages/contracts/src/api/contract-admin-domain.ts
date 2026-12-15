@@ -29,6 +29,7 @@ import {
 	groupSummarySchema,
 	modelPolicyRowSchema,
 } from "./entities.ts";
+import { adminGoalsContract } from "./goals.ts";
 import { createLocalChatOutputSchema } from "./internal.ts";
 import {
 	chatSnapshotApplyResultSchema,
@@ -95,6 +96,7 @@ import {
 } from "./runtime-and-repo.ts";
 
 export const adminDomainContract = {
+	goals: adminGoalsContract,
 	chatSnapshot: {
 		apply: oc
 			.input(chatSnapshotIdInputSchema)

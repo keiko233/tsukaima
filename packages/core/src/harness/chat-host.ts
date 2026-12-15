@@ -266,7 +266,7 @@ export interface ConversationHostLike {
 		limit?: number,
 		throughEntryId?: string,
 	): Promise<EntryRecord[]>;
-	modelToolNamesNotForSurface(surface: "chat" | "coding"): readonly string[];
+	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[];
 	rawTools(): readonly RawHostToolInfo[];
 	readBaselineSummary(conversationId: string): Promise<string | null>;
 	resetConversation(conversationId: string, handoff?: string): Promise<void>;
@@ -2851,7 +2851,7 @@ export class TanStackConversationHost
 		);
 	}
 
-	modelToolNamesNotForSurface(surface: "chat" | "coding"): readonly string[] {
+	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[] {
 		return this.toolCatalog.modelToolNamesNotForSurface(surface);
 	}
 
