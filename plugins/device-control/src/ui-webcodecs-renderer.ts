@@ -3,12 +3,12 @@ import {
 	deviceVideoChunkMetaSchema,
 	encodeFastInputPayload,
 	encodeTskbFrame,
+	FastInputAction,
 	packFastInputFlags,
 	unpackImageFlags,
 	unpackVideoFlags,
 	type DeviceStreamCodec,
 	type DeviceVideoChunkMeta,
-	type FastInputAction,
 	type TskbDecodedFrame,
 } from "@tsukaima/contracts";
 
@@ -17,6 +17,103 @@ const DEFAULT_HEVC_CODEC = "hvc1.1.6.L93.B0";
 const MAX_DECODE_QUEUE_SIZE = 3;
 const KEYFRAME_REQUEST_COOLDOWN_MS = 500;
 const textDecoder = new TextDecoder();
+
+/** Standard Linux `input-event-codes.h` evdev keycodes keyed by DOM `KeyboardEvent.code`. */
+const DOM_CODE_TO_LINUX_EVDEV: Readonly<Record<string, number>> = {
+	AltLeft: 56,
+	AltRight: 100,
+	ArrowDown: 108,
+	ArrowLeft: 105,
+	ArrowRight: 106,
+	ArrowUp: 103,
+	Backquote: 41,
+	Backslash: 43,
+	Backspace: 14,
+	BracketLeft: 26,
+	BracketRight: 27,
+	Comma: 51,
+	ControlLeft: 29,
+	ControlRight: 97,
+	Delete: 111,
+	Digit0: 11,
+	Digit1: 2,
+	Digit2: 3,
+	Digit3: 4,
+	Digit4: 5,
+	Digit5: 6,
+	Digit6: 7,
+	Digit7: 8,
+	Digit8: 9,
+	Digit9: 10,
+	End: 107,
+	Enter: 28,
+	Equal: 13,
+	Escape: 1,
+	F1: 59,
+	F10: 68,
+	F11: 87,
+	F12: 88,
+	F2: 60,
+	F3: 61,
+	F4: 62,
+	F5: 63,
+	F6: 64,
+	F7: 65,
+	F8: 66,
+	F9: 67,
+	Home: 102,
+	Insert: 110,
+	KeyA: 30,
+	KeyB: 48,
+	KeyC: 46,
+	KeyD: 32,
+	KeyE: 18,
+	KeyF: 33,
+	KeyG: 34,
+	KeyH: 35,
+	KeyI: 23,
+	KeyJ: 36,
+	KeyK: 37,
+	KeyL: 38,
+	KeyM: 50,
+	KeyN: 49,
+	KeyO: 24,
+	KeyP: 25,
+	KeyQ: 16,
+	KeyR: 19,
+	KeyS: 31,
+	KeyT: 20,
+	KeyU: 22,
+	KeyV: 47,
+	KeyW: 17,
+	KeyX: 45,
+	KeyY: 21,
+	KeyZ: 44,
+	MetaLeft: 125,
+	MetaRight: 126,
+	Minus: 12,
+	PageDown: 109,
+	PageUp: 104,
+	Period: 52,
+	Quote: 40,
+	Semicolon: 39,
+	ShiftLeft: 42,
+	ShiftRight: 54,
+	Slash: 53,
+	Space: 57,
+	Tab: 15,
+};
+
+export type FastKeyInputAction = typeof FastInputAction.key_down | typeof FastInputAction.key_up;
+
+export interface FastKeyEventLike {
+	readonly altKey: boolean;
+	readonly code: string;
+	readonly ctrlKey: boolean;
+	readonly metaKey: boolean;
+	readonly repeat?: boolean | undefined;
+	readonly shiftKey: boolean;
+}
 
 export interface VideoFrameLike {
 	readonly codedHeight?: number;
@@ -65,6 +162,7 @@ export interface VideoDecoderLike {
 	reset(): void;
 }
 interface WebCodecsGlobalScope {
+	readonly document?: { readonly activeElement?: unknown };
 	readonly EncodedVideoChunk?: new (init: EncodedVideoChunkInitLike) => EncodedVideoChunkLike;
 	readonly VideoDecoder?: new (init: VideoDecoderInitLike) => VideoDecoderLike;
 	readonly createImageBitmap?: (blob: Blob) => Promise<ImageBitmapLike>;
@@ -97,6 +195,14 @@ export type FastInputDispatch = Omit<FastInputPacketParams, "seq" | "streamSlot"
 const getGlobals = (): WebCodecsGlobalScope => globalThis as unknown as WebCodecsGlobalScope;
 const toHexByte = (v: number): string => (v & 0xff).toString(16).toUpperCase().padStart(2, "0");
 const toError = (v: unknown): Error => (v instanceof Error ? v : new Error(String(v)));
+
+function isEditableElement(el: unknown): boolean {
+	if (typeof el !== "object" || el === null) return false;
+	const candidate = el as { readonly isContentEditable?: unknown; readonly tagName?: unknown };
+	if (candidate.isContentEditable === true) return true;
+	const tag = typeof candidate.tagName === "string" ? candidate.tagName.toUpperCase() : "";
+	return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
 
 export function isWebCodecsStreamAvailable(): boolean {
 	const g = getGlobals();
@@ -145,6 +251,10 @@ export function computeFastInputModifiers(event: {
 	);
 }
 
+export function domCodeToLinuxEvdevKeycode(code: string): number | undefined {
+	return Object.hasOwn(DOM_CODE_TO_LINUX_EVDEV, code) ? DOM_CODE_TO_LINUX_EVDEV[code] : undefined;
+}
+
 export function buildFastInputPacket(input: FastInputPacketParams): Uint8Array {
 	const payload = encodeFastInputPayload({
 		code: input.code ?? 0,
@@ -161,6 +271,60 @@ export function buildFastInputPacket(input: FastInputPacketParams): Uint8Array {
 		seq: input.seq,
 		timestampUs: input.timestampUs ?? Date.now() * 1_000,
 	});
+}
+
+export function buildFastKeyInputPacket(
+	event: FastKeyEventLike,
+	streamSlot: number,
+	seq: number,
+	action: FastKeyInputAction,
+	timestampUs?: number,
+): Uint8Array | null {
+	const keycode = domCodeToLinuxEvdevKeycode(event.code);
+	if (keycode === undefined) return null;
+	return buildFastInputPacket({
+		action,
+		code: keycode,
+		modifiers: computeFastInputModifiers(event),
+		seq,
+		streamSlot,
+		timestampUs,
+		xNorm: 0,
+		yNorm: 0,
+	});
+}
+
+export function forwardViewportKeyEvent(
+	event: FastKeyEventLike & {
+		readonly preventDefault: () => void;
+		readonly target?: unknown;
+	},
+	action: FastKeyInputAction,
+	dispatch: (input: FastInputDispatch) => boolean,
+): boolean {
+	if (event.code === "Escape") return false;
+	if (isEditableElement(event.target) || isEditableElement(getGlobals().document?.activeElement)) {
+		return false;
+	}
+	const keycode = domCodeToLinuxEvdevKeycode(event.code);
+	if (keycode === undefined) return false;
+	if (action === FastInputAction.key_down && event.repeat) {
+		event.preventDefault();
+		return true;
+	}
+	if (
+		!dispatch({
+			action,
+			code: keycode,
+			modifiers: computeFastInputModifiers(event),
+			xNorm: 0,
+			yNorm: 0,
+		})
+	) {
+		return false;
+	}
+	event.preventDefault();
+	return true;
 }
 
 function parseVideoChunkMeta(metaBytes: Uint8Array): DeviceVideoChunkMeta | undefined {
