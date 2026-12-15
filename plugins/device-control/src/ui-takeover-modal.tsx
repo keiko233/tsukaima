@@ -1,6 +1,11 @@
 "use client";
 
-import type { DeviceTargetDescriptor, DeviceUiNode } from "@tsukaima/contracts";
+import {
+	FastInputAction,
+	type DeviceStreamCodec,
+	type DeviceTargetDescriptor,
+	type DeviceUiNode,
+} from "@tsukaima/contracts";
 import { Button, Switch, usePluginI18n } from "@tsukaima/sdk/ui";
 import { Crosshair, Eye, Hand, RefreshCw, Sparkles, Wifi, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -11,7 +16,9 @@ import {
 	computeNormalizedPoint,
 	useTakeoverConsoleSession,
 	type ConsoleStreamFps,
+	type ConsoleStreamMode,
 } from "./ui-takeover-session.tsx";
+import { computeFastInputModifiers } from "./ui-webcodecs-renderer.ts";
 
 interface PointerDownRecord {
 	readonly button: number;
@@ -22,7 +29,29 @@ interface PointerDownRecord {
 }
 
 const DRAG_THRESHOLD_PX = 12;
-const STREAM_FPS_OPTIONS: readonly ConsoleStreamFps[] = [1, 2, 5, 10, 15];
+const FAST_MOVE_INTERVAL_MS = 16;
+const POLLING_FPS_OPTIONS: readonly ConsoleStreamFps[] = [1, 2, 5, 10, 15];
+const STREAMING_FPS_OPTIONS: readonly ConsoleStreamFps[] = [1, 2, 5, 10, 15, 30, 60];
+
+function formatCodecLabel(codec: DeviceStreamCodec | null): string {
+	if (codec === "hevc") return "HEVC";
+	if (codec === "jpeg") return "JPEG";
+	return "H.264";
+}
+
+function formatStreamModeBadge(
+	mode: ConsoleStreamMode,
+	codec: DeviceStreamCodec | null,
+	t: (key: string) => string,
+): string {
+	if (mode === "webcodecs") {
+		return `${t("console_mode_webcodecs")} ${formatCodecLabel(codec)}`;
+	}
+	if (mode === "jpeg-stream") {
+		return t("console_mode_jpeg_stream");
+	}
+	return t("console_mode_polling");
+}
 
 export function DeviceTakeoverModal(props: {
 	readonly onClose: () => void;
@@ -43,18 +72,76 @@ export function DeviceTakeoverModal(props: {
 		readonly y: number;
 	} | null>(null);
 	const pointerDownRef = useRef<PointerDownRecord | null>(null);
+	const lastFastMoveMsRef = useRef(0);
 
-	const { acting, dispatchSteps, frameSrc, meta, transportMode, triggerManualRefresh } =
-		useTakeoverConsoleSession({
-			fps,
-			interactive,
-			somOverlay,
-			targetId: target.targetId,
-		});
+	const session = useTakeoverConsoleSession({
+		fps,
+		interactive,
+		somOverlay,
+		targetId: target.targetId,
+	});
+	const {
+		acting,
+		canvasRef,
+		dispatchFastInput,
+		dispatchSteps,
+		frameSrc,
+		meta,
+		streamCodec,
+		streamMode,
+		transportMode,
+		triggerManualRefresh,
+	} = session;
 
 	const isAndroid = target.platform === "android";
+	const isStreaming = streamMode !== "polling";
+	const fpsOptions = isStreaming ? STREAMING_FPS_OPTIONS : POLLING_FPS_OPTIONS;
 
-	const handlePointerUp = (event: React.PointerEvent<HTMLImageElement>) => {
+	const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
+		if (!interactive) return;
+		const pt = computeNormalizedPoint(
+			event.clientX,
+			event.clientY,
+			event.currentTarget.getBoundingClientRect(),
+		);
+		if (isStreaming) {
+			dispatchFastInput({
+				action: FastInputAction.pointer_down,
+				code: event.button,
+				modifiers: computeFastInputModifiers(event),
+				xNorm: pt.x,
+				yNorm: pt.y,
+			});
+		}
+		pointerDownRef.current = {
+			button: event.button,
+			clientX: event.clientX,
+			clientY: event.clientY,
+			normX: pt.x,
+			normY: pt.y,
+		};
+	};
+
+	const handlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
+		const pt = computeNormalizedPoint(
+			event.clientX,
+			event.clientY,
+			event.currentTarget.getBoundingClientRect(),
+		);
+		setHoverCoord(pt);
+		if (!interactive || !isStreaming) return;
+		const now = Date.now();
+		if (now - lastFastMoveMsRef.current < FAST_MOVE_INTERVAL_MS) return;
+		lastFastMoveMsRef.current = now;
+		dispatchFastInput({
+			action: FastInputAction.pointer_move,
+			modifiers: computeFastInputModifiers(event),
+			xNorm: pt.x,
+			yNorm: pt.y,
+		});
+	};
+
+	const handlePointerUp = (event: React.PointerEvent<HTMLElement>) => {
 		const start = pointerDownRef.current;
 		pointerDownRef.current = null;
 		if (!interactive || start === null) return;
@@ -63,9 +150,22 @@ export function DeviceTakeoverModal(props: {
 			event.clientY,
 			event.currentTarget.getBoundingClientRect(),
 		);
-		const distPx = Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY);
 		setLastClickCoord(end);
 
+		if (
+			isStreaming &&
+			dispatchFastInput({
+				action: FastInputAction.pointer_up,
+				code: start.button,
+				modifiers: computeFastInputModifiers(event),
+				xNorm: end.x,
+				yNorm: end.y,
+			})
+		) {
+			return;
+		}
+
+		const distPx = Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY);
 		if (start.button === 2) {
 			void dispatchSteps([
 				isAndroid
@@ -113,6 +213,75 @@ export function DeviceTakeoverModal(props: {
 		]);
 	};
 
+	const handleWheel = (event: React.WheelEvent<HTMLElement>) => {
+		if (!interactive) return;
+		const pt = computeNormalizedPoint(
+			event.clientX,
+			event.clientY,
+			event.currentTarget.getBoundingClientRect(),
+		);
+		if (
+			isStreaming &&
+			dispatchFastInput({
+				action: FastInputAction.wheel,
+				deltaX: Math.round(event.deltaX),
+				deltaY: Math.round(event.deltaY),
+				modifiers: computeFastInputModifiers(event),
+				xNorm: pt.x,
+				yNorm: pt.y,
+			})
+		) {
+			return;
+		}
+		if (isAndroid) {
+			const delta = event.deltaY >= 0 ? -240 : 240;
+			void dispatchSteps([
+				{
+					action: "swipe",
+					durationMs: 220,
+					kind: "touch",
+					toX: pt.x,
+					toY: clampNorm(pt.y + delta),
+					x: pt.x,
+					y: pt.y,
+				},
+			]);
+		} else {
+			void dispatchSteps([
+				{
+					action: "scroll",
+					deltaY: Math.round(event.deltaY),
+					kind: "pointer",
+					x: pt.x,
+					y: pt.y,
+				},
+			]);
+		}
+	};
+
+	const viewportClass = `max-h-[60vh] max-w-full rounded border border-white/15 object-contain ${
+		interactive ? "cursor-crosshair" : "cursor-default"
+	}`;
+	const sharedViewportEvents = {
+		onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
+			if (interactive) event.preventDefault();
+		},
+		onDoubleClick: (event: React.MouseEvent<HTMLElement>) => {
+			if (!interactive || isAndroid || isStreaming) return;
+			const pt = computeNormalizedPoint(
+				event.clientX,
+				event.clientY,
+				event.currentTarget.getBoundingClientRect(),
+			);
+			void dispatchSteps([{ action: "double_click", kind: "pointer", x: pt.x, y: pt.y }]);
+		},
+		onPointerDown: handlePointerDown,
+		onPointerLeave: () => setHoverCoord(null),
+		onPointerMove: handlePointerMove,
+		onPointerUp: handlePointerUp,
+		onWheel: handleWheel,
+	};
+
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
 			<div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
@@ -124,6 +293,9 @@ export function DeviceTakeoverModal(props: {
 							<span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-[11px]">
 								<Wifi className="size-3 text-primary" />
 								{transportMode === "ws" ? t.t("console_stream_ws") : t.t("console_stream_rpc")}
+							</span>
+							<span className="inline-flex items-center rounded bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-medium text-primary">
+								{formatStreamModeBadge(streamMode, streamCodec, t.t)}
 							</span>
 							{meta?.captureBackend ? (
 								<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
@@ -173,7 +345,7 @@ export function DeviceTakeoverModal(props: {
 					</div>
 
 					<div className="flex items-center gap-1">
-						{STREAM_FPS_OPTIONS.map((rate) => (
+						{fpsOptions.map((rate) => (
 							<Button
 								key={rate}
 								size="sm"
@@ -190,88 +362,19 @@ export function DeviceTakeoverModal(props: {
 				</div>
 
 				<div className="relative flex min-h-[320px] flex-1 items-center justify-center overflow-auto bg-neutral-950 p-3">
-					{frameSrc !== null ? (
+					{isStreaming || frameSrc !== null ? (
 						<div className="relative inline-block select-none">
-							<img
-								alt={target.label}
-								className={`max-h-[60vh] max-w-full rounded border border-white/15 object-contain ${
-									interactive ? "cursor-crosshair" : "cursor-default"
-								}`}
-								draggable={false}
-								src={frameSrc}
-								onContextMenu={(event) => {
-									if (interactive) event.preventDefault();
-								}}
-								onDoubleClick={(event) => {
-									if (!interactive || isAndroid) return;
-									const pt = computeNormalizedPoint(
-										event.clientX,
-										event.clientY,
-										event.currentTarget.getBoundingClientRect(),
-									);
-									void dispatchSteps([
-										{ action: "double_click", kind: "pointer", x: pt.x, y: pt.y },
-									]);
-								}}
-								onPointerDown={(event) => {
-									if (!interactive) return;
-									const pt = computeNormalizedPoint(
-										event.clientX,
-										event.clientY,
-										event.currentTarget.getBoundingClientRect(),
-									);
-									pointerDownRef.current = {
-										button: event.button,
-										clientX: event.clientX,
-										clientY: event.clientY,
-										normX: pt.x,
-										normY: pt.y,
-									};
-								}}
-								onPointerLeave={() => setHoverCoord(null)}
-								onPointerMove={(event) => {
-									setHoverCoord(
-										computeNormalizedPoint(
-											event.clientX,
-											event.clientY,
-											event.currentTarget.getBoundingClientRect(),
-										),
-									);
-								}}
-								onPointerUp={handlePointerUp}
-								onWheel={(event) => {
-									if (!interactive) return;
-									const pt = computeNormalizedPoint(
-										event.clientX,
-										event.clientY,
-										event.currentTarget.getBoundingClientRect(),
-									);
-									if (isAndroid) {
-										const delta = event.deltaY >= 0 ? -240 : 240;
-										void dispatchSteps([
-											{
-												action: "swipe",
-												durationMs: 220,
-												kind: "touch",
-												toX: pt.x,
-												toY: clampNorm(pt.y + delta),
-												x: pt.x,
-												y: pt.y,
-											},
-										]);
-									} else {
-										void dispatchSteps([
-											{
-												action: "scroll",
-												deltaY: Math.round(event.deltaY),
-												kind: "pointer",
-												x: pt.x,
-												y: pt.y,
-											},
-										]);
-									}
-								}}
-							/>
+							{isStreaming ? (
+								<canvas ref={canvasRef} className={viewportClass} {...sharedViewportEvents} />
+							) : (
+								<img
+									alt={target.label}
+									className={viewportClass}
+									draggable={false}
+									src={frameSrc ?? ""}
+									{...sharedViewportEvents}
+								/>
+							)}
 
 							{somOverlay ? (
 								<DeviceSomVectorOverlay

@@ -156,5 +156,8 @@
 	"sidebar_no_targets": "No live targets",
 	"bridges_description": "Connect Android devices via built-in Host ADB and remote Linux or Waydroid hosts over multiplexed OpenSSH.",
 	"tokens_panel_description": "Manage least-privilege Better Auth machine tokens for external device-node daemons.",
-	"show_all_targets": "Show all devices"
+	"show_all_targets": "Show all devices",
+	"console_mode_webcodecs": "WebCodecs",
+	"console_mode_jpeg_stream": "JPEG Stream",
+	"console_mode_polling": "Polling"
 }
