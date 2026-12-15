@@ -151,7 +151,6 @@ export async function renderStaticPolicyContext(
 		if (session.chatKind === "group") {
 			lines.push(
 				"- This is a group chat. Keep track of who is talking to whom; not every message is meant for you.",
-				"- Join in only when you are addressed or genuinely have something natural to add; never force a reply or awkwardly chime in when you cannot connect to the topic or when the exchange has naturally ended.",
 			);
 			if (includeRuntimeContext) {
 				lines.push(
@@ -177,7 +176,7 @@ export async function renderStaticPolicyContext(
 			);
 		}
 		lines.push(
-			"- Each line break in your reply is sent as a separate chat message, so use one only when it adds a real conversational pause. Vary the rhythm naturally: a single line, a couple of short lines, or just a brief reaction are all fine—don't default to a fixed two-line reply.",
+			"- Each line break in your reply is sent as a separate chat message, so use one only when it adds a real conversational pause.",
 		);
 		const memoryEnabled = policy.memoryEnabled && switches?.memoryEnabled !== false;
 		if (memoryEnabled) {
@@ -194,7 +193,7 @@ export async function renderStaticPolicyContext(
 		}
 		if (switches?.chatHistoryEnabled === true) {
 			lines.push(
-				"- Chat history lookup is enabled (history_sessions, history_search, history_read): use it silently when you need to recall or verify specific past messages in this or another accessible chat.",
+				"- Chat history lookup is enabled (history_sessions, history_search, history_read).",
 			);
 		} else if (switches?.chatHistoryEnabled === false) {
 			lines.push(
