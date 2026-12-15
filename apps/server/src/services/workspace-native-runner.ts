@@ -3,12 +3,10 @@ import { mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { asc, eq } from "drizzle-orm";
 import {
-	EventType,
 	toolDefinition,
 	type AdapterYieldChunk,
 	type AnyTextAdapter,
 	type AnyTool,
-	type ContentPart,
 	type JSONSchema,
 	type TextOptions,
 } from "@tanstack/ai";
@@ -40,21 +38,12 @@ import {
 	assertNoCodingToolsOnChatSurface,
 	modelPortToTextAdapter,
 	type Api,
-	type AssistantMessageEvent,
 	type ConversationAgentSettings,
-	type ImageContent,
 	type LiveRunSnapshot,
-	type Message as PiMessage,
 	type Model,
-	type ModelContext as PiContext,
 	type ModelPort,
 	type Models,
-	type SimpleStreamOptions,
-	type TextContent,
-	type ThinkingContent,
-	type ToolCall as PiToolCall,
 	type TsukaimaToolRegistration,
-	type Usage as PiUsage,
 } from "@tsukaima/core";
 import type { SessionContextStats, WorkspaceTodoStatus } from "@tsukaima/contracts";
 import {
@@ -242,15 +231,6 @@ type AdapterMessageMetadata = {
 	document: unknown;
 };
 
-const ZERO_PI_USAGE: PiUsage = {
-	cacheRead: 0,
-	cacheWrite: 0,
-	cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
-	input: 0,
-	output: 0,
-	totalTokens: 0,
-};
-
 function estimateTextTokens(text: string): number {
 	if (text.length === 0) return 0;
 	return Math.ceil(Buffer.byteLength(text, "utf-8") / CHARS_PER_ESTIMATED_TOKEN);
@@ -268,577 +248,34 @@ function isModelPort(value: unknown): value is ModelPort {
 	return typeof candidate.models?.getModel === "function";
 }
 
-function parseJsonObject(raw: string): Record<string, PiToolCall["arguments"][string]> {
-	if (raw.trim().length === 0) return {};
-	try {
-		const parsed = JSON.parse(raw) as unknown;
-		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-			? (parsed as Record<string, PiToolCall["arguments"][string]>)
-			: {};
-	} catch {
-		return {};
-	}
-}
-
-function contentPartToPi(part: ContentPart): TextContent | ImageContent | undefined {
-	if (part.type === "text") {
-		return { text: part.content, type: "text" };
-	}
-	if (part.type === "image" && part.source.type === "data") {
-		return { data: part.source.value, mimeType: part.source.mimeType, type: "image" };
-	}
-	return undefined;
-}
-
-function toPiReasoningLevel(
-	reasoning: TextOptions["reasoning"],
-): SimpleStreamOptions["reasoning"] | undefined {
-	if (reasoning === undefined) return undefined;
-	const level =
-		typeof reasoning === "object" && reasoning !== null && "level" in reasoning
-			? (reasoning as { readonly level?: unknown }).level
-			: reasoning;
-	switch (level) {
-		case "minimal":
-		case "low":
-		case "medium":
-		case "high":
-		case "xhigh":
-			return level;
-		case "max":
-			return "xhigh";
-		default:
-			return undefined;
-	}
-}
-
-function toPiContext(options: TextOptions, model: Model<Api>): PiContext {
-	const systemPrompt = (options.systemPrompts ?? [])
-		.map((prompt) => (typeof prompt === "string" ? prompt : prompt.content))
-		.filter((text) => text.length > 0)
-		.join("\n\n");
-	const toolNameByCallId = new Map<string, string>();
-	const piMessages: PiMessage[] = [];
-	const baseTimestamp = Date.now();
-
-	for (const [index, msg] of options.messages.entries()) {
-		const timestamp = msg.createdAt?.getTime() ?? baseTimestamp + index;
-		if (msg.role === "user") {
-			if (typeof msg.content === "string") {
-				piMessages.push({ content: msg.content, role: "user", timestamp });
-			} else if (Array.isArray(msg.content)) {
-				const parts = msg.content
-					.map((part) => contentPartToPi(part))
-					.filter((part): part is TextContent | ImageContent => part !== undefined);
-				piMessages.push({
-					content: parts.length > 0 ? parts : "",
-					role: "user",
-					timestamp,
-				});
-			} else {
-				piMessages.push({ content: "", role: "user", timestamp });
+function createLegacyModelPortShim(input: {
+	readonly completeSimple?: Models["completeSimple"] | undefined;
+	readonly model: Model<Api>;
+	readonly streamSimple: Models["streamSimple"];
+}): ModelPort {
+	const completeSimple: Models["completeSimple"] =
+		input.completeSimple ??
+		(async (model, context, options) => {
+			const stream = input.streamSimple(model, context, options);
+			let result: Awaited<ReturnType<Models["completeSimple"]>> | undefined;
+			for await (const event of stream) {
+				if (event.type === "done") result = event.message;
+				else if (event.type === "error") result = event.error;
 			}
-			continue;
-		}
-		if (msg.role === "assistant") {
-			const blocks: (TextContent | ThinkingContent | PiToolCall)[] = [];
-			for (const thinking of msg.thinking ?? []) {
-				blocks.push({
-					thinking: thinking.content,
-					type: "thinking",
-					...(thinking.signature === undefined ? {} : { thinkingSignature: thinking.signature }),
-					...(thinking.redacted === undefined ? {} : { redacted: thinking.redacted }),
-				});
-			}
-			if (typeof msg.content === "string" && msg.content.length > 0) {
-				blocks.push({ text: msg.content, type: "text" });
-			} else if (Array.isArray(msg.content)) {
-				for (const part of msg.content) {
-					if (part.type === "text" && part.content.length > 0) {
-						blocks.push({ text: part.content, type: "text" });
-					}
-				}
-			}
-			for (const call of msg.toolCalls ?? []) {
-				toolNameByCallId.set(call.id, call.function.name);
-				blocks.push({
-					arguments: parseJsonObject(call.function.arguments),
-					id: call.id,
-					name: call.function.name,
-					type: "toolCall",
-				});
-			}
-			piMessages.push({
-				api: model.api,
-				content: blocks,
-				model: model.id,
-				provider: model.provider,
-				role: "assistant",
-				stopReason: (msg.toolCalls?.length ?? 0) > 0 ? "toolUse" : "stop",
-				timestamp,
-				usage: ZERO_PI_USAGE,
-			});
-			continue;
-		}
-		if (msg.role === "tool") {
-			const toolCallId = msg.toolCallId ?? "";
-			const toolName = toolNameByCallId.get(toolCallId) ?? msg.name ?? "";
-			const isError = typeof msg.error === "string" && msg.error.length > 0;
-			let content: (TextContent | ImageContent)[];
-			if (typeof msg.content === "string") {
-				content = [{ text: msg.content, type: "text" }];
-			} else if (Array.isArray(msg.content)) {
-				content = msg.content
-					.map((part) => contentPartToPi(part))
-					.filter((part): part is TextContent | ImageContent => part !== undefined);
-				if (content.length === 0) {
-					content = [{ text: msg.error ?? "", type: "text" }];
-				}
-			} else {
-				content = [{ text: msg.error ?? "", type: "text" }];
-			}
-			piMessages.push({
-				content,
-				isError,
-				role: "toolResult",
-				timestamp,
-				toolCallId,
-				toolName,
-			});
-		}
-	}
-
-	const tools = (options.tools ?? []).map((tool) => ({
-		description: tool.description,
-		name: tool.name,
-		parameters:
-			typeof tool.inputSchema === "object" && tool.inputSchema !== null
-				? (tool.inputSchema as Record<string, unknown>)
-				: { properties: {}, type: "object" },
-	}));
-
+			if (result !== undefined) return result;
+			return stream.result();
+		});
+	const models: Models = {
+		completeSimple,
+		getModel: () => input.model,
+		getModels: () => [input.model],
+		streamSimple: input.streamSimple,
+	} as unknown as Models;
 	return {
-		messages: piMessages,
-		...(systemPrompt.length > 0 ? { systemPrompt } : {}),
-		...(tools.length > 0 ? { tools } : {}),
-	};
-}
-
-function isSignalAborted(signal: AbortSignal | undefined): boolean {
-	return signal?.aborted === true;
-}
-
-function nextEventWithAbort(
-	iterator: AsyncIterator<AssistantMessageEvent>,
-	signal: AbortSignal | undefined,
-): Promise<IteratorResult<AssistantMessageEvent>> {
-	if (signal === undefined) return iterator.next();
-	if (isSignalAborted(signal)) return Promise.resolve({ done: true, value: undefined });
-	return new Promise<IteratorResult<AssistantMessageEvent>>((resolve, reject) => {
-		const onAbort = (): void => {
-			void iterator.return?.().catch(() => undefined);
-			resolve({ done: true, value: undefined });
-		};
-		signal.addEventListener("abort", onAbort, { once: true });
-		iterator.next().then(
-			(result) => {
-				signal.removeEventListener("abort", onAbort);
-				resolve(result);
-			},
-			(error) => {
-				signal.removeEventListener("abort", onAbort);
-				reject(error);
-			},
-		);
-	});
-}
-
-function mapFinishReason(
-	reason: Extract<AssistantMessageEvent, { readonly type: "done" }>["reason"],
-): "length" | "stop" | "tool_calls" {
-	switch (reason) {
-		case "length":
-			return "length";
-		case "toolUse":
-			return "tool_calls";
-		default:
-			return "stop";
-	}
-}
-
-interface PendingPiToolCall {
-	argsBuffer: string;
-	readonly index: number;
-	started: boolean;
-	toolCallId: string | undefined;
-	toolName: string | undefined;
-}
-
-/**
- * Compatibility `BaseTextAdapter` wrapping a legacy Pi `ModelPort` / `streamSimple` runtime
- * so existing callers and fake `ModelPort` test fixtures run inside `TanStackWorkspaceRunner`
- * until PR 6 removes `pi-ai`.
- */
-export class ModelPortTextAdapter extends BaseTextAdapter<
-	string,
-	Record<string, unknown>,
-	AdapterModalities,
-	AdapterMessageMetadata
-> {
-	readonly name: string;
-	override readonly api: string;
-	override readonly provider: string;
-	override readonly inputModalities: AdapterModalities;
-	readonly contextWindow: number;
-	readonly #piModel: Model<Api>;
-	readonly #streamSimple: Models["streamSimple"];
-	readonly #completeSimple: Models["completeSimple"] | undefined;
-
-	constructor(input: {
-		readonly completeSimple?: Models["completeSimple"] | undefined;
-		readonly model: Model<Api>;
-		readonly streamSimple: Models["streamSimple"];
-	}) {
-		super({}, input.model.id);
-		this.#piModel = input.model;
-		this.#streamSimple = input.streamSimple;
-		this.#completeSimple = input.completeSimple;
-		this.name = input.model.provider;
-		this.provider = input.model.provider;
-		this.api = input.model.api;
-		this.contextWindow = input.model.contextWindow;
-		this.inputModalities = input.model.input.filter(
-			(modality): modality is "text" | "image" => modality === "text" || modality === "image",
-		);
-	}
-
-	async *chatStream(
-		options: TextOptions<Record<string, unknown>>,
-	): AsyncIterable<AdapterYieldChunk> {
-		const signal = options.request?.signal ?? options.abortController?.signal;
-		if (isSignalAborted(signal)) return;
-		const runId = options.runId ?? this.generateId();
-		const threadId = options.threadId ?? "";
-		const modelId = this.#piModel.id;
-		const reasoning = toPiReasoningLevel(options.reasoning);
-		const piContext = toPiContext(options, this.#piModel);
-		const streamOptions: SimpleStreamOptions = {
-			...(reasoning === undefined ? {} : { reasoning }),
-			...(options.threadId === undefined ? {} : { sessionId: options.threadId }),
-			...(signal === undefined ? {} : { signal }),
-		};
-
-		const stream = this.#streamSimple(this.#piModel, piContext, streamOptions);
-		const iterator = stream[Symbol.asyncIterator]();
-		const thinkingMessageIds = new Map<number, string>();
-		const textMessageIds = new Map<number, string>();
-		const toolCalls = new Map<number, PendingPiToolCall>();
-		let toolCounter = 0;
-		let runStarted = false;
-		let runFinished = false;
-
-		const buildRunStarted = (): AdapterYieldChunk => {
-			runStarted = true;
-			return {
-				model: modelId,
-				runId,
-				threadId,
-				timestamp: Date.now(),
-				type: EventType.RUN_STARTED,
-				...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
-			};
-		};
-
-		try {
-			while (true) {
-				const step = await nextEventWithAbort(iterator, signal);
-				if (step.done) break;
-				const event = step.value;
-				if (isSignalAborted(signal)) break;
-
-				switch (event.type) {
-					case "start": {
-						if (!runStarted) yield buildRunStarted();
-						break;
-					}
-					case "thinking_start": {
-						if (!runStarted) yield buildRunStarted();
-						const messageId = `${runId}-thinking-${event.contentIndex}`;
-						thinkingMessageIds.set(event.contentIndex, messageId);
-						yield {
-							messageId,
-							timestamp: Date.now(),
-							type: EventType.REASONING_START,
-						};
-						yield {
-							messageId,
-							role: "reasoning",
-							timestamp: Date.now(),
-							type: EventType.REASONING_MESSAGE_START,
-						};
-						break;
-					}
-					case "thinking_delta": {
-						if (!runStarted) yield buildRunStarted();
-						let messageId = thinkingMessageIds.get(event.contentIndex);
-						if (messageId === undefined) {
-							messageId = `${runId}-thinking-${event.contentIndex}`;
-							thinkingMessageIds.set(event.contentIndex, messageId);
-							yield { messageId, timestamp: Date.now(), type: EventType.REASONING_START };
-							yield {
-								messageId,
-								role: "reasoning",
-								timestamp: Date.now(),
-								type: EventType.REASONING_MESSAGE_START,
-							};
-						}
-						yield {
-							delta: event.delta,
-							messageId,
-							timestamp: Date.now(),
-							type: EventType.REASONING_MESSAGE_CONTENT,
-						};
-						break;
-					}
-					case "thinking_end": {
-						const messageId = thinkingMessageIds.get(event.contentIndex);
-						if (messageId !== undefined) {
-							yield {
-								messageId,
-								timestamp: Date.now(),
-								type: EventType.REASONING_MESSAGE_END,
-							};
-							yield {
-								messageId,
-								timestamp: Date.now(),
-								type: EventType.REASONING_END,
-							};
-						}
-						break;
-					}
-					case "text_start": {
-						if (!runStarted) yield buildRunStarted();
-						const messageId = `${runId}-text-${event.contentIndex}`;
-						textMessageIds.set(event.contentIndex, messageId);
-						yield {
-							messageId,
-							model: modelId,
-							role: "assistant",
-							timestamp: Date.now(),
-							type: EventType.TEXT_MESSAGE_START,
-						};
-						break;
-					}
-					case "text_delta": {
-						if (!runStarted) yield buildRunStarted();
-						let messageId = textMessageIds.get(event.contentIndex);
-						if (messageId === undefined) {
-							messageId = `${runId}-text-${event.contentIndex}`;
-							textMessageIds.set(event.contentIndex, messageId);
-							yield {
-								messageId,
-								model: modelId,
-								role: "assistant",
-								timestamp: Date.now(),
-								type: EventType.TEXT_MESSAGE_START,
-							};
-						}
-						yield {
-							delta: event.delta,
-							messageId,
-							model: modelId,
-							timestamp: Date.now(),
-							type: EventType.TEXT_MESSAGE_CONTENT,
-						};
-						break;
-					}
-					case "text_end": {
-						const messageId = textMessageIds.get(event.contentIndex);
-						if (messageId !== undefined) {
-							yield {
-								messageId,
-								model: modelId,
-								timestamp: Date.now(),
-								type: EventType.TEXT_MESSAGE_END,
-							};
-						}
-						break;
-					}
-					case "toolcall_start": {
-						if (!runStarted) yield buildRunStarted();
-						const block = event.partial.content[event.contentIndex];
-						const callId = block?.type === "toolCall" && block.id.length > 0 ? block.id : undefined;
-						const toolName =
-							block?.type === "toolCall" && block.name.length > 0 ? block.name : undefined;
-						const index = toolCounter++;
-						const started = callId !== undefined && toolName !== undefined;
-						toolCalls.set(event.contentIndex, {
-							argsBuffer: "",
-							index,
-							started,
-							toolCallId: callId,
-							toolName,
-						});
-						if (started) {
-							yield {
-								index,
-								model: modelId,
-								timestamp: Date.now(),
-								toolCallId: callId,
-								toolCallName: toolName,
-								type: EventType.TOOL_CALL_START,
-							};
-						}
-						break;
-					}
-					case "toolcall_delta": {
-						if (!runStarted) yield buildRunStarted();
-						let entry = toolCalls.get(event.contentIndex);
-						if (entry === undefined) {
-							entry = {
-								argsBuffer: "",
-								index: toolCounter++,
-								started: false,
-								toolCallId: undefined,
-								toolName: undefined,
-							};
-							toolCalls.set(event.contentIndex, entry);
-						}
-						if (entry.started && entry.toolCallId !== undefined) {
-							yield {
-								delta: event.delta,
-								model: modelId,
-								timestamp: Date.now(),
-								toolCallId: entry.toolCallId,
-								type: EventType.TOOL_CALL_ARGS,
-							};
-						} else {
-							entry.argsBuffer += event.delta;
-						}
-						break;
-					}
-					case "toolcall_end": {
-						if (!runStarted) yield buildRunStarted();
-						const call = event.toolCall;
-						const entry = toolCalls.get(event.contentIndex);
-						const index = entry?.index ?? toolCounter++;
-						if (!entry?.started) {
-							yield {
-								index,
-								model: modelId,
-								timestamp: Date.now(),
-								toolCallId: call.id,
-								toolCallName: call.name,
-								type: EventType.TOOL_CALL_START,
-							};
-							const argsDelta =
-								entry !== undefined && entry.argsBuffer.length > 0
-									? entry.argsBuffer
-									: JSON.stringify(call.arguments ?? {});
-							yield {
-								delta: argsDelta,
-								model: modelId,
-								timestamp: Date.now(),
-								toolCallId: call.id,
-								type: EventType.TOOL_CALL_ARGS,
-							};
-						}
-						yield {
-							model: modelId,
-							timestamp: Date.now(),
-							toolCallId: call.id,
-							type: EventType.TOOL_CALL_END,
-						};
-						toolCalls.delete(event.contentIndex);
-						break;
-					}
-					case "done": {
-						if (!runStarted) yield buildRunStarted();
-						runFinished = true;
-						const usage = event.message.usage;
-						yield {
-							finishReason: mapFinishReason(event.reason),
-							model: modelId,
-							runId,
-							threadId,
-							timestamp: Date.now(),
-							type: EventType.RUN_FINISHED,
-							usage: {
-								completionTokens: usage.output,
-								promptTokens: usage.input,
-								totalTokens: usage.totalTokens,
-							},
-						};
-						break;
-					}
-					case "error": {
-						if (event.reason === "aborted" || isSignalAborted(signal)) {
-							return;
-						}
-						if (!runStarted) yield buildRunStarted();
-						runFinished = true;
-						const message = event.error.errorMessage ?? "Workspace model stream failed";
-						yield {
-							error: { message },
-							message,
-							model: modelId,
-							timestamp: Date.now(),
-							type: EventType.RUN_ERROR,
-						};
-						return;
-					}
-				}
-			}
-			if (!isSignalAborted(signal) && runStarted && !runFinished) {
-				yield {
-					finishReason: "stop",
-					model: modelId,
-					runId,
-					threadId,
-					timestamp: Date.now(),
-					type: EventType.RUN_FINISHED,
-				};
-			}
-		} finally {
-			await iterator.return?.().catch(() => undefined);
-		}
-	}
-
-	async structuredOutput(
-		options: StructuredOutputOptions<Record<string, unknown>>,
-	): Promise<StructuredOutputResult<unknown>> {
-		if (this.#completeSimple !== undefined) {
-			const piContext = toPiContext(options.chatOptions, this.#piModel);
-			const response = await this.#completeSimple(this.#piModel, piContext, {});
-			const rawText = response.content
-				.filter((block): block is TextContent => block.type === "text")
-				.map((block) => block.text)
-				.join("");
-			return {
-				data: JSON.parse(rawText) as unknown,
-				model: response.model,
-				rawText,
-				usage: {
-					completionTokens: response.usage.output,
-					promptTokens: response.usage.input,
-					totalTokens: response.usage.totalTokens,
-				},
-			};
-		}
-		let rawText = "";
-		for await (const chunk of this.chatStream(options.chatOptions)) {
-			if (chunk.type === EventType.TEXT_MESSAGE_CONTENT && typeof chunk.delta === "string") {
-				rawText += chunk.delta;
-			} else if (chunk.type === EventType.RUN_ERROR) {
-				throw new Error(chunk.message ?? "Structured output failed");
-			}
-		}
-		return {
-			data: JSON.parse(rawText) as unknown,
-			model: this.#piModel.id,
-			rawText,
-		};
-	}
+		modelId: input.model.id,
+		models,
+		providerId: input.model.provider,
+	} as ModelPort;
 }
 
 /** Adapt a host-owned plugin `ModelPort` into a TanStack AI `BaseTextAdapter`. */
@@ -1946,11 +1383,13 @@ export class WorkspaceNativeRunner {
 		const completeSimple = legacy.models?.completeSimple ?? legacy.runtime?.completeSimple;
 		if (streamSimple !== undefined) {
 			return {
-				adapter: new ModelPortTextAdapter({
-					completeSimple,
-					model: legacy.model,
-					streamSimple,
-				}),
+				adapter: modelPortToTextAdapter(
+					createLegacyModelPortShim({
+						completeSimple,
+						model: legacy.model,
+						streamSimple,
+					}),
+				),
 				contextWindow: legacy.model.contextWindow,
 			};
 		}

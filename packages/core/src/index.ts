@@ -135,16 +135,14 @@ export {
 	type TurnFormatOptions,
 } from "./turn-format.ts";
 export {
-	CHAT_RUN_EXTENSION_NAME,
 	LENGTH_CONTINUATION_PROMPT,
 	assistantMessageText,
 	assistantToolNames,
-	createChatRunExtension,
 	narrationCandidate,
 	runKindFromEntries,
 	samplingOverrides,
-	type ChatRunExtensionOptions,
 	type ChatRunKind,
+	type CheckRepetitionRewriteFn,
 	type ConversationNarration,
 	type RepetitionRewriteCheck,
 } from "./run-hooks.ts";
@@ -327,13 +325,4 @@ export {
 	type TanStackOpenAICompatibleConfig,
 	type TanStackProviderConfig,
 } from "./adapters/index.ts";
-export {
-	createChatCompactionMiddleware,
-	createChatCompactionSummarizer,
-	formatCompactionMessagesTranscript,
-	resolveCompactionBackground,
-	resolveCompactionMaxTokens,
-	type ChatCompactionSummarizerOptions,
-	type CreateChatCompactionMiddlewareOptions,
-} from "./compaction/index.ts";
 export { RunWatchdog, spawnedWorkspaceId, type RunProgress } from "./run-watchdog.ts";
