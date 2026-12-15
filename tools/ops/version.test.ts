@@ -3,12 +3,13 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	bumpVersions,
-	compareSemver,
-	checkManifestVersions,
 	assertVersionIncrease,
+	bumpVersions,
+	checkManifestVersions,
+	compareSemver,
 	nextVersion,
 	parseSemver,
+	readCargoPackageVersion,
 	workspaceManifestPaths,
 } from "./version.ts";
 
@@ -32,6 +33,25 @@ async function repository(version = "0.1.0"): Promise<string> {
 		);
 	}
 	return root;
+}
+
+async function addDeviceAgentCargoManifest(root: string, version = "0.1.0"): Promise<string> {
+	const manifestPath = join(root, "tools/device-agent-linux/Cargo.toml");
+	await fs.mkdir(join(root, "tools/device-agent-linux"), { recursive: true });
+	await fs.writeFile(
+		manifestPath,
+		[
+			"[package]",
+			'name = "tsukaima-device-agent-linux"',
+			`version = "${version}"`,
+			'edition = "2021"',
+			"",
+			"[dependencies]",
+			'serde = { version = "1.0", features = ["derive"] }',
+			"",
+		].join("\n"),
+	);
+	return manifestPath;
 }
 
 describe("version policy", () => {
@@ -69,6 +89,24 @@ describe("version policy", () => {
 		expect(changed).toHaveLength(5);
 		expect(checkManifestVersions(root, "0.2.0").mismatches).toEqual([]);
 		expect(await fs.readFile(join(root, "VERSION"), "utf8")).toBe("0.2.0\n");
+	});
+
+	test("checks and bumps tools/device-agent-linux/Cargo.toml when present", async () => {
+		const root = await repository("0.1.0");
+		const cargoPath = await addDeviceAgentCargoManifest(root, "0.1.0");
+		expect(checkManifestVersions(root, "0.1.0").mismatches).toEqual([]);
+
+		const changed = bumpVersions(root, "0.2.0");
+		expect(changed).toContain("tools/device-agent-linux/Cargo.toml");
+		const bumpedContent = await fs.readFile(cargoPath, "utf8");
+		expect(readCargoPackageVersion(bumpedContent)).toBe("0.2.0");
+		expect(bumpedContent).toContain('serde = { version = "1.0", features = ["derive"] }');
+		expect(checkManifestVersions(root, "0.2.0").mismatches).toEqual([]);
+
+		await addDeviceAgentCargoManifest(root, "0.1.9");
+		expect(checkManifestVersions(root, "0.2.0").mismatches).toEqual([
+			{ file: "tools/device-agent-linux/Cargo.toml", version: "0.1.9" },
+		]);
 	});
 
 	test("compares strict SemVer values and requires every deployment to increase", () => {

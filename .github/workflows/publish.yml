@@ -39,6 +39,8 @@ jobs:
     if: github.repository == vars.UPSTREAM_REPOSITORY && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: publish
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -97,3 +99,65 @@ jobs:
             --verify-tag \
             --title "v${{ steps.version.outputs.version }}" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  build-device-agent-linux:
+    needs: publish
+    if: github.repository == vars.UPSTREAM_REPOSITORY && github.ref == 'refs/heads/main'
+    environment: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.publish.outputs.version }}
+          token: ${{ secrets.PUBLISH_TOKEN || github.token }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/device-agent-linux
+
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path tools/device-agent-linux/Cargo.toml
+          strip tools/device-agent-linux/target/release/tsukaima-device-agent
+
+      - name: Package release archive
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          stage_dir="$RUNNER_TEMP/package"
+          out_dir="$RUNNER_TEMP/dist"
+          archive="tsukaima-device-agent-v${VERSION}-linux-${ARCH}.tar.gz"
+          mkdir -p "$stage_dir" "$out_dir"
+          cp tools/device-agent-linux/target/release/tsukaima-device-agent "$stage_dir/tsukaima-device-agent"
+          cp tools/device-agent-linux/README.md "$stage_dir/README.md"
+          cp tools/device-agent-linux/install.sh "$stage_dir/install.sh"
+          chmod +x "$stage_dir/tsukaima-device-agent" "$stage_dir/install.sh"
+          tar -C "$stage_dir" -czf "$out_dir/$archive" tsukaima-device-agent README.md install.sh
+          (cd "$out_dir" && sha256sum "$archive" > "${archive}.sha256")
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.PUBLISH_TOKEN || github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/dist"
+          archive="tsukaima-device-agent-v${VERSION}-linux-${ARCH}.tar.gz"
+          gh release upload "v${VERSION}" \
+            "$out_dir/$archive" \
+            "$out_dir/${archive}.sha256" \
+            --clobber

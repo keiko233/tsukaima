@@ -27,6 +27,21 @@ jobs:
       - run: bun run --filter '@tsukaima/web' build
       - run: bun run check
 
+  device-agent-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/device-agent-linux
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: cargo test --manifest-path tools/device-agent-linux/Cargo.toml
+      - run: cargo clippy --manifest-path tools/device-agent-linux/Cargo.toml --all-targets -- -D warnings
+      - run: cargo build --release --manifest-path tools/device-agent-linux/Cargo.toml
+
   e2e:
     runs-on: ubuntu-26.04
     container:
