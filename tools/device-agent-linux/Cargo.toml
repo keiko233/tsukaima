@@ -1,0 +1,45 @@
+[package]
+name = "tsukaima-device-agent-linux"
+version = "0.56.0"
+edition = "2021"
+description = "Native Linux device-control agent for Tsukaima (TSKB v1 binary streaming + low-latency input)"
+license = "MIT"
+
+[[bin]]
+name = "tsukaima-device-agent"
+path = "src/main.rs"
+
+[features]
+default = []
+wayland-portal = ["dep:ashpd", "dep:pipewire", "dep:reis"]
+x11 = ["dep:x11rb"]
+uinput = ["dep:evdev"]
+atspi = ["dep:zbus"]
+native-wayland = ["wayland-portal"]
+native-x11 = ["x11"]
+native-uinput = ["uinput"]
+native-atspi = ["atspi"]
+full = ["native-wayland", "native-x11", "native-uinput", "native-atspi"]
+
+[dependencies]
+anyhow = "1.0"
+arc-swap = "1.7"
+bytes = "1.9"
+clap = { version = "4.5", features = ["derive", "env"] }
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.42", features = ["full"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Optional native Linux desktop backends
+ashpd = { version = "0.10", optional = true, default-features = false, features = ["tokio"] }
+pipewire = { version = "0.8", optional = true }
+reis = { version = "0.4", optional = true, features = ["tokio"] }
+x11rb = { version = "0.13", optional = true, features = ["shm", "xtest", "randr"] }
+evdev = { version = "0.12", optional = true, features = ["tokio"] }
+zbus = { version = "5.3", optional = true, default-features = false, features = ["tokio"] }

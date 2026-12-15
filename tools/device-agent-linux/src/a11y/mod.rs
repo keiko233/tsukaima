@@ -1,0 +1,130 @@
+pub mod atspi;
+
+use crate::protocol::control::{ActiveApp, NormalizedBounds, UiNode};
+use anyhow::Result;
+use std::sync::Mutex;
+
+pub trait AccessibilityBackend: Send + Sync {
+    fn query_ui_tree(&self, max_nodes: usize) -> Result<Vec<UiNode>>;
+    fn active_app(&self) -> Option<ActiveApp>;
+    fn perform_action(&self, node_ref: &str, action: &str, text: Option<&str>) -> Result<()>;
+}
+
+pub struct MockAccessibilityBackend {
+    nodes: Mutex<Vec<UiNode>>,
+    active_app: Mutex<Option<ActiveApp>>,
+}
+
+impl Default for MockAccessibilityBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MockAccessibilityBackend {
+    pub fn new() -> Self {
+        let default_nodes = vec![
+            UiNode {
+                node_ref: "#1".into(),
+                role: "button".into(),
+                label: Some("Continue".into()),
+                value: None,
+                content_description: Some("Primary action button".into()),
+                resource_id: Some("btn_continue".into()),
+                package_name: Some("dev.tsukaima.mock".into()),
+                bounds: NormalizedBounds {
+                    x: 400.0,
+                    y: 450.0,
+                    width: 200.0,
+                    height: 80.0,
+                },
+                interactive: true,
+                enabled: Some(true),
+                focused: Some(false),
+                checked: None,
+                checkable: None,
+                editable: Some(false),
+                scrollable: Some(false),
+                selected: Some(false),
+                password: None,
+                depth: Some(1),
+                actions: Some(vec!["click".into(), "focus".into()]),
+            },
+            UiNode {
+                node_ref: "#2".into(),
+                role: "textbox".into(),
+                label: Some("Search".into()),
+                value: Some("Ready".into()),
+                content_description: None,
+                resource_id: Some("input_search".into()),
+                package_name: Some("dev.tsukaima.mock".into()),
+                bounds: NormalizedBounds {
+                    x: 100.0,
+                    y: 100.0,
+                    width: 400.0,
+                    height: 60.0,
+                },
+                interactive: true,
+                enabled: Some(true),
+                focused: Some(true),
+                checked: None,
+                checkable: None,
+                editable: Some(true),
+                scrollable: Some(false),
+                selected: Some(false),
+                password: None,
+                depth: Some(1),
+                actions: Some(vec!["click".into(), "focus".into(), "set_text".into()]),
+            },
+        ];
+
+        Self {
+            nodes: Mutex::new(default_nodes),
+            active_app: Mutex::new(Some(ActiveApp {
+                app_id: Some("dev.tsukaima.mock".into()),
+                title: Some("Tsukaima Mock App".into()),
+                pid: Some(std::process::id()),
+                window_id: Some("mock-win-1".into()),
+                package_name: None,
+            })),
+        }
+    }
+
+    pub fn set_nodes(&self, nodes: Vec<UiNode>) {
+        if let Ok(mut g) = self.nodes.lock() {
+            *g = nodes;
+        }
+    }
+}
+
+impl AccessibilityBackend for MockAccessibilityBackend {
+    fn query_ui_tree(&self, max_nodes: usize) -> Result<Vec<UiNode>> {
+        let nodes = self.nodes.lock().map(|g| g.clone()).unwrap_or_default();
+        Ok(nodes.into_iter().take(max_nodes).collect())
+    }
+
+    fn active_app(&self) -> Option<ActiveApp> {
+        self.active_app.lock().ok().and_then(|g| g.clone())
+    }
+
+    fn perform_action(&self, node_ref: &str, action: &str, text: Option<&str>) -> Result<()> {
+        if let Ok(mut nodes) = self.nodes.lock() {
+            if let Some(node) = nodes.iter_mut().find(|n| n.node_ref == node_ref) {
+                match action {
+                    "set_text" => {
+                        node.value = text.map(|s| s.to_string());
+                    }
+                    "clear_text" => {
+                        node.value = Some(String::new());
+                    }
+                    "focus" => {
+                        node.focused = Some(true);
+                    }
+                    _ => {}
+                }
+                return Ok(());
+            }
+        }
+        anyhow::bail!("UI node {node_ref} not found")
+    }
+}

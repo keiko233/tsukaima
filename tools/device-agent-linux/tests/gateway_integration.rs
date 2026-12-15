@@ -1,0 +1,256 @@
+use futures_util::{SinkExt, StreamExt};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::{mpsc, watch};
+use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::Message;
+use tsukaima_device_agent_linux::a11y::MockAccessibilityBackend;
+use tsukaima_device_agent_linux::capture::{CaptureBackend, MockCaptureBackend};
+use tsukaima_device_agent_linux::exec::shell::ShellExecutor;
+use tsukaima_device_agent_linux::gateway::client::{GatewayClient, GatewayClientConfig};
+use tsukaima_device_agent_linux::gateway::router::{AgentRouter, OutboundWsMessage};
+use tsukaima_device_agent_linux::input::coords::InputCoordinateMapper;
+use tsukaima_device_agent_linux::input::{MockInputBackend, RecordedInputEvent};
+use tsukaima_device_agent_linux::protocol::binary::{
+    modifiers, FastInputAction, FastInputPayload, FrameKind, ImageMimeId, TskbFrame,
+};
+use tsukaima_device_agent_linux::protocol::control::{
+    ObserveBinaryMeta, VideoChunkMeta,
+};
+
+#[tokio::test]
+async fn end_to_end_gateway_handshake_binary_observe_stream_and_fast_input() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server_task = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut captured_auth = String::new();
+        let mut captured_uri = String::new();
+        let mut ws = tokio_tungstenite::accept_hdr_async(tcp, |req: &Request, resp: Response| {
+            captured_uri = req.uri().to_string();
+            if let Some(h) = req.headers().get("Authorization") {
+                captured_auth = h.to_str().unwrap_or("").to_string();
+            }
+            Ok(resp)
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(captured_auth, "Bearer test-secret-token");
+        assert!(captured_uri.contains("access_token=test-secret-token"));
+
+        // 1. Expect node.hello v2
+        let hello_msg = ws.next().await.unwrap().unwrap();
+        let hello_json: serde_json::Value =
+            serde_json::from_str(hello_msg.to_text().unwrap()).unwrap();
+        assert_eq!(hello_json["type"], "node.hello");
+        assert_eq!(hello_json["protocolVersion"], 2);
+        assert_eq!(hello_json["binaryFrames"], true);
+        assert_eq!(
+            hello_json["videoCodecs"],
+            serde_json::json!(["h264", "jpeg"])
+        );
+
+        // 2. Send host.welcome
+        let welcome = serde_json::json!({
+            "type": "host.welcome",
+            "nodeId": "test-node",
+            "acceptedAtMs": 1765820000000u64,
+            "heartbeatIntervalMs": 30000,
+            "protocolVersion": 2,
+            "binaryFrames": true
+        });
+        ws.send(Message::Text(welcome.to_string().into()))
+            .await
+            .unwrap();
+
+        // 3. Send observe (includeFrame=true) -> expect TSKB 0x02 OBSERVE_BINARY
+        let obs_cmd = serde_json::json!({
+            "type": "host.command",
+            "requestId": "req-obs-1",
+            "payload": {
+                "command": "observe",
+                "options": {
+                    "targetId": "linux:display:0",
+                    "includeFrame": true,
+                    "includeUiTree": true
+                }
+            }
+        });
+        ws.send(Message::Text(obs_cmd.to_string().into()))
+            .await
+            .unwrap();
+
+        let obs_frame = loop {
+            match ws.next().await.unwrap().unwrap() {
+                Message::Binary(bin) => break TskbFrame::decode(bin).unwrap(),
+                Message::Text(_) => continue, // skip heartbeat if it arrived first
+                _ => continue,
+            }
+        };
+        assert_eq!(obs_frame.kind, FrameKind::ObserveBinary);
+        assert_eq!(obs_frame.image_mime().unwrap(), ImageMimeId::Png);
+        let obs_meta: ObserveBinaryMeta = serde_json::from_slice(&obs_frame.meta_bytes).unwrap();
+        assert_eq!(obs_meta.request_id, "req-obs-1");
+        assert_eq!(obs_meta.target_id, "linux:display:0");
+        assert_eq!(&obs_frame.payload_bytes[0..8], b"\x89PNG\r\n\x1a\n");
+
+        // 4. Send observe (includeFrame=false) -> expect JSON node.result
+        let obs_no_frame = serde_json::json!({
+            "type": "host.command",
+            "requestId": "req-obs-2",
+            "payload": {
+                "command": "observe",
+                "options": {
+                    "targetId": "linux:display:0",
+                    "includeFrame": false,
+                    "includeUiTree": true
+                }
+            }
+        });
+        ws.send(Message::Text(obs_no_frame.to_string().into()))
+            .await
+            .unwrap();
+
+        let res_obs_2 = loop {
+            if let Message::Text(t) = ws.next().await.unwrap().unwrap() {
+                let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == "node.result" && v["requestId"] == "req-obs-2" {
+                    break v;
+                }
+            }
+        };
+        assert_eq!(res_obs_2["ok"], true);
+        assert_eq!(res_obs_2["payload"]["targetId"], "linux:display:0");
+
+        // 5. Send incoming binary TSKB 0x03 FAST_INPUT
+        let fast_payload = FastInputPayload {
+            x_tenths: 2_500,
+            y_tenths: 7_500,
+            code: 1,
+            modifiers: modifiers::CTRL,
+            delta_x: 0,
+            delta_y: 0,
+        };
+        let fast_frame = TskbFrame::new_fast_input(
+            0,
+            FastInputAction::PointerDown,
+            1,
+            999_000,
+            fast_payload,
+        );
+        ws.send(Message::Binary(fast_frame.encode().unwrap()))
+            .await
+            .unwrap();
+
+        // 6. Start JPEG preview stream on slot 4 -> expect 0x04 PREVIEW_IMAGE with meta on frame 1, meta_len=0 on frame 2
+        let stream_start = serde_json::json!({
+            "type": "host.command",
+            "requestId": "req-stream-start",
+            "payload": {
+                "command": "stream.start",
+                "streamId": "stream-jpeg-1",
+                "targetId": "linux:display:0",
+                "streamSlot": 4,
+                "codec": "jpeg",
+                "fps": 30
+            }
+        });
+        ws.send(Message::Text(stream_start.to_string().into()))
+            .await
+            .unwrap();
+
+        let mut preview_frames = Vec::new();
+        while preview_frames.len() < 2 {
+            if let Message::Binary(bin) = ws.next().await.unwrap().unwrap() {
+                let f = TskbFrame::decode(bin).unwrap();
+                if f.kind == FrameKind::PreviewImage {
+                    preview_frames.push(f);
+                }
+            }
+        }
+        assert_eq!(preview_frames[0].stream_slot(), 4);
+        assert_eq!(preview_frames[0].image_mime().unwrap(), ImageMimeId::Jpeg);
+        let meta: VideoChunkMeta = serde_json::from_slice(&preview_frames[0].meta_bytes).unwrap();
+        assert_eq!(meta.stream_id, "stream-jpeg-1");
+        assert_eq!(meta.codec, "jpeg");
+        assert_eq!(&preview_frames[0].payload_bytes[0..2], &[0xFF, 0xD8]);
+        assert!(
+            preview_frames[1].meta_bytes.is_empty(),
+            "subsequent preview frames should have meta_len=0"
+        );
+
+        // 7. Stop stream cleanly
+        let stream_stop = serde_json::json!({
+            "type": "host.command",
+            "requestId": "req-stream-stop",
+            "payload": {
+                "command": "stream.stop",
+                "streamSlot": 4
+            }
+        });
+        ws.send(Message::Text(stream_stop.to_string().into()))
+            .await
+            .unwrap();
+
+        let stop_res = loop {
+            if let Message::Text(t) = ws.next().await.unwrap().unwrap() {
+                let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == "node.result" && v["requestId"] == "req-stream-stop" {
+                    break v;
+                }
+            }
+        };
+        assert_eq!(stop_res["ok"], true);
+        assert_eq!(stop_res["payload"]["stopped"], 1);
+
+        let _ = ws.close(None).await;
+    });
+
+    let capture = Arc::new(MockCaptureBackend::new(128, 96));
+    let mapper = InputCoordinateMapper::new(capture.resolution(), 1.0);
+    let input = Arc::new(MockInputBackend::new(mapper));
+    let a11y = Arc::new(MockAccessibilityBackend::new());
+    let (outbound_tx, outbound_rx) = mpsc::unbounded_channel::<OutboundWsMessage>();
+
+    let router = AgentRouter::new(
+        "test-node".into(),
+        "linux:display:0".into(),
+        capture,
+        input.clone(),
+        a11y,
+        ShellExecutor::new(true),
+        outbound_tx,
+    );
+
+    let cfg = GatewayClientConfig {
+        gateway_url: format!("ws://{addr}/api/device-control/ws"),
+        auth_token: Some("test-secret-token".into()),
+        allow_query_token_fallback: true,
+        node_id: "test-node".into(),
+        node_name: "Test Linux Node".into(),
+        hostname: Some("test-host".into()),
+        version: "0.56.0".into(),
+        video_codecs: vec!["h264".into(), "jpeg".into()],
+        reconnect_delay: Duration::ZERO,
+    };
+
+    let mut client = GatewayClient::new(cfg, router, outbound_rx);
+    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    let (client_res, server_res) = tokio::join!(client.run_once(shutdown_rx), server_task);
+    client_res.unwrap();
+    server_res.unwrap();
+
+    // Verify fast input was injected into MockInputBackend
+    let events = input.recorded_events();
+    assert!(events.iter().any(|e| matches!(
+        e,
+        RecordedInputEvent::FastInput {
+            action: FastInputAction::PointerDown,
+            payload
+        } if payload.x_tenths == 2_500 && payload.y_tenths == 7_500 && payload.code == 1
+    )));
+}
