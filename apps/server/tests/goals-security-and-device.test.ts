@@ -1,0 +1,401 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DeviceObservationResult } from "@tsukaima/contracts";
+import { ChatToolCatalog } from "../../../packages/core/src/harness/tool-bridge.ts";
+import {
+	chatObjects,
+	conversations,
+	migrateDomainDatabase,
+	openDomainDatabase,
+	type TsukaimaDatabase,
+} from "@tsukaima/db";
+import {
+	DeviceGoalAdapter,
+	type DeviceGoalPort,
+} from "../src/services/goals/device-goal-adapter.ts";
+import { GoalAdapterRegistry } from "../src/services/goals/goal-adapter.ts";
+import type { GoalCallerIdentity } from "../src/services/goals/goal-authorization.ts";
+import { GoalNotifier } from "../src/services/goals/goal-notifier.ts";
+import { GoalRepository } from "../src/services/goals/goal-repository.ts";
+import { GoalRunner } from "../src/services/goals/goal-runner.ts";
+import { GoalService, GoalServiceError } from "../src/services/goals/goal-service.ts";
+import { computeOmittedSessionTools } from "../src/services/session-tool-policy.ts";
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+	while (tempDirs.length > 0) {
+		const dir = tempDirs.pop()!;
+		await rm(dir, { force: true, recursive: true });
+	}
+});
+
+async function createTestDatabase(): Promise<TsukaimaDatabase> {
+	const dir = await mkdtemp(join(tmpdir(), "tsukaima-goals-sec-"));
+	tempDirs.push(dir);
+	const db = await openDomainDatabase(join(dir, "domain.sqlite"));
+	migrateDomainDatabase(db);
+	const now = new Date().toISOString();
+	db.insert(chatObjects)
+		.values({
+			createdAt: now,
+			id: "chat-obj-group-1001",
+			kind: "group",
+			platformConversationId: "1001",
+			status: "active",
+			title: "Group 1001",
+			updatedAt: now,
+		})
+		.run();
+	db.insert(conversations)
+		.values({
+			chatObjectId: "chat-obj-group-1001",
+			createdAt: now,
+			durableConversationId: "group:1001",
+			id: "group:1001",
+			isReceiving: 1,
+			kind: "group",
+			platformConversationId: "1001",
+			status: "active",
+			title: "Group 1001",
+			updatedAt: now,
+		})
+		.run();
+	return db;
+}
+
+const groupAdmin: GoalCallerIdentity = {
+	chatKind: "group",
+	isAdmin: true,
+	isSystem: false,
+	platformId: "qq-admin",
+	sessionId: "group:1001",
+	userId: "user-admin",
+};
+
+const groupMember: GoalCallerIdentity = {
+	chatKind: "group",
+	isAdmin: false,
+	isSystem: false,
+	platformId: "qq-member",
+	sessionId: "group:1001",
+	userId: "user-member",
+};
+
+const systemCaller: GoalCallerIdentity = {
+	chatKind: "webui",
+	isAdmin: true,
+	isSystem: true,
+	platformId: "system",
+	sessionId: "system:cron",
+	userId: "system",
+};
+
+async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (predicate()) return;
+		await Bun.sleep(15);
+	}
+	throw new Error("Timed out waiting for condition");
+}
+
+function makeFakeObservation(frameData: string): DeviceObservationResult {
+	return {
+		activeApp: { packageName: "com.example.game", title: "Demo Game" },
+		capturedAtMs: Date.now(),
+		compactTree: "btn#1 Play",
+		frame: {
+			base64Data: frameData,
+			height: 720,
+			mimeType: "image/jpeg",
+			width: 1280,
+		},
+		resolution: { height: 720, width: 1280 },
+		targetId: "android:demo-device",
+	};
+}
+
+function makeTool(name: string, description: string) {
+	return {
+		description,
+		execute: async () => ({ content: [] }),
+		name,
+		parameters: { properties: {}, type: "object" },
+	} as never;
+}
+
+describe("Goal surface isolation and authorization boundaries", () => {
+	test("strictly isolates Goal, Coding Workspace, and IM chat tool surfaces", () => {
+		const catalog = new ChatToolCatalog();
+		catalog.setNativeRegistrations([
+			{ name: "edit_repo", surface: "coding", tool: makeTool("edit_repo", "coding only") },
+			{ name: "goal_start", surface: "chat", tool: makeTool("goal_start", "chat only") },
+			{
+				name: "device_observe",
+				surface: "chat",
+				tool: makeTool("device_observe", "device observe"),
+			},
+			{ name: "shared_tool", surface: "both", tool: makeTool("shared_tool", "shared") },
+		]);
+
+		// Goal surface must omit coding-only tools
+		expect(catalog.modelToolNamesNotForSurface("goal")).toContain("edit_repo");
+		expect(catalog.modelToolNamesNotForSurface("goal")).not.toContain("device_observe");
+
+		const basePolicy = {
+			agentAccess: true,
+			capabilities: [] as readonly string[],
+			chatSurfaceOmitted: catalog.modelToolNamesNotForSurface("chat"),
+			codingSurfaceOmitted: catalog.modelToolNamesNotForSurface("coding"),
+			goalSurfaceOmitted: catalog.modelToolNamesNotForSurface("goal"),
+			proactiveTools: ["proactive_schedule"],
+			workspaceDelegationEnabled: false,
+		};
+
+		// Session tool policy: Goal sessions omit coding/workspace/admin-ops/prompt/schedule tools
+		const goalOmitted = computeOmittedSessionTools({ ...basePolicy, kind: "goal" });
+		expect(goalOmitted).toContain("edit_repo");
+		expect(goalOmitted).toContain("read");
+		expect(goalOmitted).toContain("bash");
+		expect(goalOmitted).toContain("proactive_schedule");
+		expect(goalOmitted).toContain("goal_start");
+		expect(goalOmitted).not.toContain("device_observe");
+
+		// Coding Workspace sessions omit Goal tools and chat-only tools
+		const workspaceOmitted = computeOmittedSessionTools({
+			...basePolicy,
+			capabilities: ["coding"],
+			kind: "workspace",
+		});
+		expect(workspaceOmitted).toContain("goal_start");
+		expect(workspaceOmitted).toContain("goal_pause");
+		expect(workspaceOmitted).toContain("goal_stop");
+		expect(workspaceOmitted).toContain("device_observe");
+
+		// Ordinary IM group chat omits coding tools
+		const imOmitted = computeOmittedSessionTools({ ...basePolicy, kind: "group" });
+		expect(imOmitted).toContain("edit_repo");
+	});
+
+	test("blocks group non-admin from creating device Goals or controlling admin Goals, and blocks system caller escalation", async () => {
+		const db = await createTestDatabase();
+		try {
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: () => true,
+				observe: async () => makeFakeObservation("frame-1"),
+				stopActionPolicy: async () => undefined,
+			};
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			const runner = new GoalRunner({
+				adapters,
+				modelPort: {
+					async runGoalTurn() {
+						return { text: "GOAL_WAIT: ready" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({ adapters, notifier, repo, runner });
+
+			// Group non-admin cannot create device Goal
+			await expect(
+				service.startGoal(groupMember, {
+					adapterKind: "device",
+					objective: "Control game",
+					targetId: "android:demo-device",
+				}),
+			).rejects.toBeInstanceOf(GoalServiceError);
+
+			// System caller cannot escalate privileges to create device Goal
+			await expect(
+				service.startGoal(systemCaller, {
+					adapterKind: "device",
+					objective: "System escalated goal",
+					targetId: "android:demo-device",
+				}),
+			).rejects.toBeInstanceOf(GoalServiceError);
+
+			// Group admin creates device Goal
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Farm daily stage",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => service.getGoal(groupAdmin, created.goalId).status === "waiting");
+
+			// Group non-admin cannot steer, pause, or stop admin's Goal
+			await expect(
+				service.sendToGoal(groupMember, {
+					goalId: created.goalId,
+					message: "Do something else",
+					mode: "steer",
+				}),
+			).rejects.toBeInstanceOf(GoalServiceError);
+			await expect(
+				service.pauseGoal(groupMember, { goalId: created.goalId }),
+			).rejects.toBeInstanceOf(GoalServiceError);
+			await expect(
+				service.stopGoal(groupMember, { goalId: created.goalId }),
+			).rejects.toBeInstanceOf(GoalServiceError);
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("fails closed when a required capability is revoked before step or resume", async () => {
+		const db = await createTestDatabase();
+		try {
+			const activeCaps = new Set<string>(["device.control"]);
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: () => true,
+				observe: async () => makeFakeObservation("frame-cap"),
+				stopActionPolicy: async () => undefined,
+			};
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			const runner = new GoalRunner({
+				activeCapabilities: () => activeCaps,
+				adapters,
+				modelPort: {
+					async runGoalTurn() {
+						return { text: "GOAL_WAIT: ok" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({
+				activeCapabilities: () => activeCaps,
+				adapters,
+				notifier,
+				repo,
+				runner,
+			});
+
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Check screen",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => service.getGoal(groupAdmin, created.goalId).status === "waiting");
+			await service.pauseGoal(groupAdmin, { goalId: created.goalId });
+
+			// Revoke device.control capability -> resume must fail closed
+			activeCaps.delete("device.control");
+			await expect(
+				service.resumeGoal(groupAdmin, { goalId: created.goalId }),
+			).rejects.toBeInstanceOf(GoalServiceError);
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+});
+
+describe("DeviceGoalAdapter and external device events", () => {
+	test("handles stagnant screen detection, stale executionId filtering, human takeover pause, and node disconnect", async () => {
+		const db = await createTestDatabase();
+		try {
+			const stopCalls: Array<{ targetId: string; executionId?: string }> = [];
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: () => true,
+				observe: async () => makeFakeObservation("IDENTICAL_FRAME_BYTES"),
+				stopActionPolicy: async (targetId, executionId) => {
+					stopCalls.push({ ...(executionId === undefined ? {} : { executionId }), targetId });
+					return undefined;
+				},
+			};
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			let mode: "wait" | "continue" = "wait";
+			const runner = new GoalRunner({
+				adapters,
+				modelPort: {
+					async runGoalTurn() {
+						return mode === "wait"
+							? { text: "GOAL_WAIT: Waiting for battle end" }
+							: { text: "GOAL_CONTINUE: Still fighting" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({ adapters, notifier, repo, runner });
+
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Play mission 1-7",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => service.getGoal(groupAdmin, created.goalId).status === "waiting");
+
+			// Bind an activeExecutionId on the goal
+			const waiting = repo.get(created.goalId)!;
+			repo.transition(waiting.id, waiting.version, { activeExecutionId: "exec-current-1" });
+
+			// Stale executionId on legacy autopilot.status must be ignored
+			await service.handleExternalEvent({
+				executionId: "exec-stale-0",
+				kind: "autopilot.status",
+				payload: { status: "failed" },
+				targetId: "android:demo-device",
+			});
+			expect(repo.get(created.goalId)!.activeExecutionId).toBe("exec-current-1");
+
+			// Matching executionId on action_policy.status clears activeExecutionId
+			await service.handleExternalEvent({
+				executionId: "exec-current-1",
+				kind: "action_policy.status",
+				payload: { status: "completed" },
+				targetId: "android:demo-device",
+			});
+			expect(repo.get(created.goalId)!.activeExecutionId).toBeNull();
+
+			// Human intervention safely pauses the Goal
+			await service.handleExternalEvent({
+				kind: "human.intervened",
+				reason: "physical_mouse_moved",
+				targetId: "android:demo-device",
+			});
+			expect(repo.get(created.goalId)!.status).toBe("paused");
+			expect(stopCalls.length).toBeGreaterThanOrEqual(1);
+
+			// Resume and simulate node disconnect -> needs_attention
+			await service.resumeGoal(groupAdmin, { goalId: created.goalId });
+			await waitFor(() => repo.get(created.goalId)!.status === "waiting");
+			await service.handleExternalEvent({
+				kind: "node.disconnected",
+				reason: "websocket_closed",
+				targetIds: ["android:demo-device"],
+			});
+			expect(repo.get(created.goalId)!.status).toBe("needs_attention");
+
+			// Resume in continue mode with identical frames -> stagnant screen triggers needs_attention
+			mode = "continue";
+			await service.resumeGoal(groupAdmin, { goalId: created.goalId });
+			await waitFor(() => repo.get(created.goalId)!.status === "needs_attention", 4_000);
+			expect(repo.get(created.goalId)!.failureReason).toContain("stagnant_screen_detected");
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+});

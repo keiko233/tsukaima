@@ -23,6 +23,7 @@ This file is the cross-session handoff record. Update it whenever implementation
   with current-chat addressing, OneBot parity, and inline/single-step stickers (`Batch 3`), and
   governed fail-closed IM-to-Workspace delegation, unified timezone-aware scheduling with
   quiet-hours deferral, and explicit plugin runtime boundaries (`Batch 4`).
+- Goal Execution Surface (`docs/specs/goal-execution-surface.md`, ADR `0011`, migration `0030_goal_execution_surface.sql`) is implemented as a peer surface to Chat and Coding Workspace (`chatKind = "goal"`, `tsukaima/goal`): dedicated `goals` and `goal_events` tables, non-blocking `goal_*` tools, independent `GoalRunner` (never holding parent chat locks), domain-agnostic `GoalAdapter` (`WorkflowGoalAdapter`, `DeviceGoalAdapter`), strict surface/privilege isolation, hardened `LocalActionPolicyEngine` (`device_policy` primary with `device_autopilot` compatibility alias; migrated away from misleading "自动驾驶"/"Autopilot" copy), and `/goals` WebUI management.
 - Bun workspace, strict TypeScript config, domain schema/migrations, Pi Durable Bun SQLite adapter, startup lifecycle, Elysia + oRPC API, and React/TanStack WebUI exist.
 - Implemented packages:
   - `packages/contracts`: message, conversation policy, activity window, submission, and admin event schemas.
