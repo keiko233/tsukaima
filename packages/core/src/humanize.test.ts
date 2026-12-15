@@ -6,6 +6,7 @@ import {
 	extractPhraseCandidates,
 	isPostSendMetaReport,
 	sanitizeOutboundMetaLeaks,
+	sanitizeOutboundText,
 	shapedReplyDelayMs,
 } from "./humanize.ts";
 
@@ -326,5 +327,21 @@ describe("humanize: post-send meta-report detection", () => {
 		expect(isPostSendMetaReport("发过去了，你看看收到没")).toBe(false);
 		expect(isPostSendMetaReport("Owed tail after a tool send.")).toBe(false);
 		expect(isPostSendMetaReport("贴纸发错了，重发一个")).toBe(false);
+	});
+});
+
+describe("humanize: single-edge sanitizeOutboundText", () => {
+	test("strips meta leaks and Unicode emoji in a single idempotent pass", () => {
+		const res = sanitizeOutboundText("<think>hidden</think>Hello world 😊", {
+			emojiPolicy: "forbid",
+			metaLeakSanitizeEnabled: true,
+		});
+		expect(res.metaModified).toBe(true);
+		expect(res.hadEmoji).toBe(true);
+		expect(res.text).toBe("Hello world");
+		const second = sanitizeOutboundText(res.text, { emojiPolicy: "forbid" });
+		expect(second.text).toBe("Hello world");
+		expect(second.metaModified).toBe(false);
+		expect(second.hadEmoji).toBe(false);
 	});
 });

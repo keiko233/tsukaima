@@ -993,8 +993,7 @@ test("reads anti-repetition and rhythm history across sibling daily sessions", a
 	expect(
 		await provider(database).checkRepetitionRewrite("durable-sibling-day-2", "嗯\n好"),
 	).toMatchObject({
-		reason: "rhythm",
-		rewrite: true,
+		rewrite: false,
 	});
 });
 

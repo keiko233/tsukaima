@@ -556,7 +556,7 @@ export class TanStackConversationHost
 			adapter: this.baseAdapter,
 			name: TSUKAIMA_CHAT_HARNESS_NAME,
 			plugins: () => [this.createChatSessionPlugin()],
-			systemPrompts: [PINNED_UNICODE_EMOJI_RULE],
+			systemPrompts: [],
 			durability: {
 				addRecordsToModelContext: imModelProjection,
 				logState: imLogState,
@@ -1847,7 +1847,11 @@ export class TanStackConversationHost
 			if (cleanText.length > 0) {
 				try {
 					const check = await this.options.checkRepetitionRewrite(threadId, cleanText);
-					if (check?.rewrite === true) {
+					const allowedByPolicy =
+						check?.reason === "rhythm"
+							? policy.humanization.rhythmVarietyEnabled
+							: policy.humanization.repetitionRewriteEnabled;
+					if (check?.rewrite === true && allowedByPolicy) {
 						run.rewriteContinuations += 1;
 						const prompt =
 							check.reason === "rhythm" ? RHYTHM_REWRITE_PROMPT : REPETITION_REWRITE_PROMPT;
