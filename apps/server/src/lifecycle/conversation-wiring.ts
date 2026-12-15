@@ -175,11 +175,12 @@ export function createConversationMessagingGraph(input: {
 				targetSessionId: sessionId,
 			});
 		},
-		onInboundPersisted: ({ chatObjectId, classification, envelope, sessionId }) => {
+		onInboundPersisted: ({ chatObjectId, classification, decisionGated, envelope, sessionId }) => {
 			hooks.emitDetached("message.received", {
 				channelId: envelope.channelId,
 				chatObjectId,
 				classification,
+				...(decisionGated === true ? { decisionGated: true } : {}),
 				envelope,
 				sessionId,
 			});
@@ -214,6 +215,7 @@ export function createConversationMessagingGraph(input: {
 	const contextProvider = createLifecycleContextProvider({
 		activeModelTarget: () => modelRuntime.activeModelTarget(),
 		config,
+		conversationGate: host.conversationGateService,
 		conversationHost: host.conversationHost,
 		conversationPolicy,
 		domainDatabase: host.domainDatabase,
@@ -284,6 +286,8 @@ export function createConversationMessagingGraph(input: {
 	hooks.on("message.received", (payload) => {
 		if (typeof payload !== "object" || payload === null) return;
 		const record = payload as {
+			classification?: unknown;
+			decisionGated?: unknown;
 			envelope?: { parts?: readonly MessagePart[] };
 			sessionId?: unknown;
 		};
@@ -292,9 +296,12 @@ export function createConversationMessagingGraph(input: {
 			Array.isArray(record.envelope?.parts) && record.envelope.parts.length > 0
 				? messagePartsText(record.envelope.parts)
 				: undefined;
+		const skipRefusalDetection =
+			record.decisionGated === true && record.classification !== "direct";
 		void socialProfiles
 			.recordInbound({
 				conversationId: record.sessionId,
+				...(skipRefusalDetection ? { skipRefusalDetection: true } : {}),
 				...(text === undefined ? {} : { text }),
 				timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
 			})

@@ -270,7 +270,20 @@ export async function renderTurnContextSections(
 			) {
 				workspaceModels = await deps.workspaceModelHints();
 			}
-			participation = await renderParticipationGuidance(database, session, policy, request, soft);
+			const decisionGated =
+				session.chatKind === "group" &&
+				policy.gate.enabled &&
+				policy.gate.undirectedGroupReply &&
+				deps.usesDecisionModel !== undefined &&
+				(await deps.usesDecisionModel(policy.gate).catch(() => false));
+			participation = await renderParticipationGuidance(
+				database,
+				session,
+				policy,
+				request,
+				soft,
+				decisionGated,
+			);
 			if (speaker !== undefined && remaining > 0 && policy.memoryEnabled) {
 				crossSession = await renderCrossSessionContext(
 					deps,

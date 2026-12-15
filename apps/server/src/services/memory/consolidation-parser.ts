@@ -54,8 +54,10 @@ const META_PERSONA_OR_BANTER_NOISE_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
- * Guard against consolidating assistant-persona leaks or meta-formatting promises into long-term
- * memory rows or warm-state commitments.
+ * Guard against background auto-consolidation persisting leaked AI-assistant persona text or
+ * joking meta-formatting banter into long-term memory rows or warm-state commitments.
+ * Explicit user/admin standing style preferences are written intentionally via Memory VFS
+ * (`/global/style/...`) and do not pass through this background banter filter.
  */
 export function isMetaPersonaNoise(summary: string, content?: string): boolean {
 	for (const text of [summary, content]) {

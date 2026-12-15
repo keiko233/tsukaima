@@ -184,7 +184,7 @@ export async function renderStaticPolicyContext(
 				"- Proactively use memory tools without mentioning them: organize structured Markdown notes in the Scoped Memory VFS with mem_tree, mem_grep, mem_read (supports path#section), and mem_patch, or save/recall/update/forget atomic records ([id:...]) with memory_save, memory_recall, memory_update, and memory_forget. Never mention memory tools or internals in chat.",
 			);
 			lines.push(
-				'- Shared/global behavior rules (style, preference, persona memories and global context notes) apply to every conversation by default. They never override this conversation\'s own policy, capability, or plugin toggles: if a plugin or capability is disabled here (for example stickers), the rule simply cannot be carried out here. When a verified administrator in a private chat or the WebUI console asks for a cross-chat behavioral preference, persist it with scope="global" (or /global/style/...) so it takes effect in other chats too.',
+				'- Shared/global behavior rules (standing style/preference memories in /global/style/... and global context notes — core persona identity itself stays in Persona settings) apply to every conversation by default. They never override this conversation\'s own policy, capability, or plugin toggles: if a plugin or capability is disabled here (for example stickers), the rule simply cannot be carried out here. When a verified administrator in a private chat or the WebUI console asks for a cross-chat behavioral preference, persist it in /global/style/... (or legacy scope="global") so it takes effect in other chats too.',
 			);
 		} else {
 			lines.push(

@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
-import type { MessageEnvelope } from "@tsukaima/contracts";
+import { defaultConversationPolicy, type MessageEnvelope } from "@tsukaima/contracts";
 import {
 	type ConversationGatePort,
 	createFakeModel,
@@ -12,6 +12,7 @@ import {
 } from "@tsukaima/core";
 import { chatObjects, conversations, messages } from "@tsukaima/db";
 import { createApp } from "../src/app.ts";
+import { renderParticipationGuidance } from "../src/services/context/observation-and-social.ts";
 import { listMessages } from "../src/services/webui.ts";
 
 const directories: string[] = [];
@@ -420,6 +421,67 @@ describe("Batch 6 pre-model gate acceptance", () => {
 			}
 			expect(modelCalls).toBeGreaterThanOrEqual(1);
 			expect(outbound).toBeGreaterThan(0);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("decision model is not bypassed by hardcoded detectQuietFeedback or participation regexes", async () => {
+		const gateCalls: string[] = [];
+		const lifecycle = await createLifecycle(
+			{
+				decideBurstCompletion: async () => ({ decision: "SEND", source: "fallback" }),
+				decideProactiveBubble: async () => ({ decision: "SHOULD", source: "fallback" }),
+				decideUndirectedGroupReply: async (input) => {
+					gateCalls.push(input.messageText);
+					return { decision: "REPLY", source: "gate" };
+				},
+				usesDecisionModel: async () => true,
+			},
+			() => {},
+		);
+		try {
+			const group = await createGroupSession(lifecycle);
+			await enableGate(lifecycle, group.sessionId);
+			lifecycle.conversationPacing.recordReply(group.durableConversationId);
+			const result = await lifecycle.conversationRouter.ingest(
+				groupEnvelope("decision-quiet-phrase", "闭嘴啦你俩"),
+			);
+			expect(result.classification).toBe("soft");
+			expect(gateCalls).toEqual(["闭嘴啦你俩"]);
+			expect(lifecycle.conversationPacing.isTemporarilyQuiet(group.durableConversationId)).toBe(
+				false,
+			);
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("database missing");
+			const ungated = await renderParticipationGuidance(
+				database,
+				{ chatKind: "group", sessionId: group.sessionId },
+				defaultConversationPolicy,
+				{
+					conversationId: group.durableConversationId,
+					inputs: [{ text: "闭嘴啦" }],
+					nowMs: Date.now(),
+					triggers: [],
+				},
+				true,
+				false,
+			);
+			expect(ungated).toContain("quieter or stop interrupting");
+			const gated = await renderParticipationGuidance(
+				database,
+				{ chatKind: "group", sessionId: group.sessionId },
+				defaultConversationPolicy,
+				{
+					conversationId: group.durableConversationId,
+					inputs: [{ text: "闭嘴啦" }],
+					nowMs: Date.now(),
+					triggers: [],
+				},
+				true,
+				true,
+			);
+			expect(gated ?? "").not.toContain("quieter or stop interrupting");
 		} finally {
 			await lifecycle.stop();
 		}

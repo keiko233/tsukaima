@@ -195,6 +195,13 @@ export function createLifecycleContextProvider(input: {
 		| undefined;
 	readonly config: TsukaimaConfig;
 	readonly conversationHost: () => TanStackConversationHost | undefined;
+	readonly conversationGate?: () =>
+		| {
+				readonly usesDecisionModel?: (
+					policy: import("@tsukaima/contracts").ConversationGatePolicy,
+				) => Promise<boolean>;
+		  }
+		| undefined;
 	readonly conversationPolicy: ConversationPolicyService;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly pluginHost: () => PluginHost;
@@ -228,6 +235,11 @@ export function createLifecycleContextProvider(input: {
 		logger: input.runtimeLog,
 		timeZone: input.config.timeZone,
 		policyService: input.conversationPolicy,
+		usesDecisionModel: async (gatePolicy) => {
+			const gate = input.conversationGate?.();
+			if (gate?.usesDecisionModel === undefined) return false;
+			return gate.usesDecisionModel(gatePolicy);
+		},
 		stickerPolicy: async () => {
 			const pluginSettings = input.pluginSettings();
 			const pluginHost = input.pluginHost();
