@@ -22,7 +22,7 @@ export function PluginPage({
 	embedded?: boolean;
 }) {
 	return (
-		<section className="space-y-5">
+		<section className="flex flex-col gap-5">
 			<h2 className={embedded ? "sr-only" : "font-semibold text-2xl text-ink"}>{title}</h2>
 			{(description != null || actions != null) && (
 				<div className="flex flex-wrap items-center justify-between gap-3">
@@ -53,7 +53,7 @@ export function PluginSection({
 			title={title}
 			description={description}
 			actions={actions}
-			className={cn("first:border-t-0 first:pt-0", className)}
+			className={className}
 		>
 			{children}
 		</EditorialGroup>
@@ -137,7 +137,7 @@ export function ProgressBar({
 }) {
 	const ratio = total === undefined || total <= 0 ? 0 : Math.min(1, Math.max(0, current / total));
 	return (
-		<div className="space-y-1.5">
+		<div className="flex flex-col gap-1.5">
 			<div className="flex items-center justify-between text-xs text-muted-foreground">
 				<span>{label}</span>
 				<span className="font-mono tabular-nums">
@@ -215,11 +215,11 @@ export function EmptyState({
 }) {
 	return (
 		<div className="grid place-items-center border-t border-border px-6 py-10 text-center">
-			<div className="max-w-md space-y-2">
+			<div className="flex max-w-md flex-col gap-2">
 				{icon ? <div className="mx-auto text-muted-foreground">{icon}</div> : null}
 				<div className="font-semibold text-lg text-ink">{title}</div>
 				{description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
-				{action ? <div className="pt-2">{action}</div> : null}
+				{action ? <div>{action}</div> : null}
 			</div>
 		</div>
 	);
@@ -258,7 +258,7 @@ export function Alert({
 						<Info className="size-4" />
 					)}
 				</span>
-				<div className="min-w-0 space-y-1">
+				<div className="flex min-w-0 flex-col gap-1">
 					{title ? <div className="font-medium">{title}</div> : null}
 					{children ? <div className="text-xs leading-5">{children}</div> : null}
 				</div>
@@ -318,7 +318,7 @@ export interface FieldProps extends ComponentPropsWithRef<"div"> {
 
 export function Field({ label, hint, error, required, className, children, ...rest }: FieldProps) {
 	return (
-		<div className={cn("space-y-1.5", className)} {...rest}>
+		<div className={cn("flex flex-col gap-1.5", className)} {...rest}>
 			{label ? (
 				<div className="text-xs font-medium text-foreground">
 					{label}

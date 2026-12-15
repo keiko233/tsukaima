@@ -8,8 +8,7 @@ import type {
 	DataHygieneState,
 	ModelCatalogEntry,
 } from "@tsukaima/contracts";
-import { Button, EditorialGroup, EditorialSelectItem } from "@tsukaima/ui";
-import { Save } from "lucide-react";
+import { EditorialGroup, EditorialSelectItem } from "@tsukaima/ui";
 import { useId, useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -19,6 +18,7 @@ import {
 	modelSelectionKey,
 	parseModelSelectionKey,
 } from "../../_modules/policy/conversation-policy-fields";
+import { FormActionBar } from "../../_modules/ui/form-action-bar";
 import { NumberSetting, SelectSetting, ToggleSetting } from "./data-hygiene-shared";
 
 const DEFAULT_HYGIENE_MODEL = "__default_hygiene_model__";
@@ -52,8 +52,7 @@ export function HygieneSettingsSection({
 			},
 		}),
 	);
-	const updateDraft = (patch: Partial<DataHygieneSettings>) =>
-		setDraft({ ...current, ...patch });
+	const updateDraft = (patch: Partial<DataHygieneSettings>) => setDraft({ ...current, ...patch });
 	const patch = useMemo((): DataHygieneSettingsPatch => {
 		if (draft === null) return {};
 		const diff: DataHygieneSettingsPatch = {};
@@ -118,135 +117,122 @@ export function HygieneSettingsSection({
 				model.id === current.model?.modelId && model.providerId === current.model?.providerId,
 		);
 	return (
-		<div className="space-y-3">
-		<EditorialGroup framed title={m.hygiene_settings_title()}>
-			<ToggleSetting
-				checked={current.enabled}
-				id={`${id}-enabled`}
-				label={m.hygiene_setting_enabled()}
-				onChange={(enabled) => updateDraft({ enabled })}
-			/>
-			<ToggleSetting
-				checked={current.scheduleEnabled}
-				id={`${id}-schedule-enabled`}
-				label={m.hygiene_setting_schedule_enabled()}
-				onChange={(scheduleEnabled) => updateDraft({ scheduleEnabled })}
-			/>
-			<NumberSetting
-				id={`${id}-schedule-interval`}
-				label={m.hygiene_setting_schedule_interval()}
-				max={43_200}
-				min={5}
-				value={current.scheduleIntervalMinutes}
-				onChange={(scheduleIntervalMinutes) => updateDraft({ scheduleIntervalMinutes })}
-			/>
-			<NumberSetting
-				id={`${id}-cooldown`}
-				label={m.hygiene_setting_cooldown()}
-				max={10_080}
-				min={1}
-				value={current.cooldownMinutes}
-				onChange={(cooldownMinutes) => updateDraft({ cooldownMinutes })}
-			/>
-			<NumberSetting
-				id={`${id}-memory-stale`}
-				label={m.hygiene_setting_memory_stale()}
-				max={365}
-				min={1}
-				value={current.memoryStaleThreshold}
-				onChange={(memoryStaleThreshold) => updateDraft({ memoryStaleThreshold })}
-			/>
-			<NumberSetting
-				id={`${id}-sticker-missing`}
-				label={m.hygiene_setting_sticker_missing()}
-				max={100_000}
-				min={1}
-				value={current.stickerMissingThreshold}
-				onChange={(stickerMissingThreshold) => updateDraft({ stickerMissingThreshold })}
-			/>
-			<NumberSetting
-				id={`${id}-max-items`}
-				label={m.hygiene_setting_max_items()}
-				max={1_000}
-				min={1}
-				value={current.maxItemsPerRun}
-				onChange={(maxItemsPerRun) => updateDraft({ maxItemsPerRun })}
-			/>
-			<ToggleSetting
-				checked={current.preRunSnapshotEnabled}
-				id={`${id}-snapshot`}
-				label={m.hygiene_setting_snapshot()}
-				onChange={(preRunSnapshotEnabled) => updateDraft({ preRunSnapshotEnabled })}
-			/>
-			<ToggleSetting
-				checked={current.dryRunDefault}
-				id={`${id}-dry-run-default`}
-				label={m.hygiene_setting_dry_run_default()}
-				onChange={(dryRunDefault) => updateDraft({ dryRunDefault })}
-			/>
-			<SelectSetting
-				id={`${id}-model`}
-				label={m.hygiene_setting_model()}
-				value={modelValue}
-				onChange={(value) => {
-					if (value === DEFAULT_HYGIENE_MODEL) {
-						updateDraft({ model: undefined });
-						return;
-					}
-					const parsed = parseModelSelectionKey(value);
-					if (parsed !== undefined) updateDraft({ model: parsed });
-				}}
-			>
-				<EditorialSelectItem value={DEFAULT_HYGIENE_MODEL}>
-					{m.hygiene_setting_model_default()}
-				</EditorialSelectItem>
-				{availableModels.map((model) => (
-					<EditorialSelectItem
-						key={`${model.providerId}:${model.id}`}
-						value={modelSelectionKey({ modelId: model.id, providerId: model.providerId })}
-					>
-						{modelOptionLabel(model)}
-					</EditorialSelectItem>
-				))}
-				{missingModel && current.model?.modelId !== undefined ? (
-					<EditorialSelectItem
-						label={`${current.model.modelId} · ${m.hygiene_setting_model_unavailable()}`}
-						value={modelValue}
-					>
-						{current.model.modelId} · {m.hygiene_setting_model_unavailable()}
-					</EditorialSelectItem>
-				) : null}
-			</SelectSetting>
-			{availableModels.length === 0 ? (
-				<p className="px-4 py-3 text-xs text-amber">{m.hygiene_model_empty()}</p>
-			) : null}
-		</EditorialGroup>
-		<div className="flex flex-wrap items-center gap-2">
-				<Button
-					disabled={!changed || !valid || update.isPending}
-					leadingIcon={<Save />}
-					loading={update.isPending}
-					size="sm"
-					onClick={() => update.mutate(patch)}
+		<div className="flex flex-col gap-3">
+			<EditorialGroup framed title={m.hygiene_settings_title()}>
+				<ToggleSetting
+					checked={current.enabled}
+					id={`${id}-enabled`}
+					label={m.hygiene_setting_enabled()}
+					onChange={(enabled) => updateDraft({ enabled })}
+				/>
+				<ToggleSetting
+					checked={current.scheduleEnabled}
+					id={`${id}-schedule-enabled`}
+					label={m.hygiene_setting_schedule_enabled()}
+					onChange={(scheduleEnabled) => updateDraft({ scheduleEnabled })}
+				/>
+				<NumberSetting
+					id={`${id}-schedule-interval`}
+					label={m.hygiene_setting_schedule_interval()}
+					max={43_200}
+					min={5}
+					value={current.scheduleIntervalMinutes}
+					onChange={(scheduleIntervalMinutes) => updateDraft({ scheduleIntervalMinutes })}
+				/>
+				<NumberSetting
+					id={`${id}-cooldown`}
+					label={m.hygiene_setting_cooldown()}
+					max={10_080}
+					min={1}
+					value={current.cooldownMinutes}
+					onChange={(cooldownMinutes) => updateDraft({ cooldownMinutes })}
+				/>
+				<NumberSetting
+					id={`${id}-memory-stale`}
+					label={m.hygiene_setting_memory_stale()}
+					max={365}
+					min={1}
+					value={current.memoryStaleThreshold}
+					onChange={(memoryStaleThreshold) => updateDraft({ memoryStaleThreshold })}
+				/>
+				<NumberSetting
+					id={`${id}-sticker-missing`}
+					label={m.hygiene_setting_sticker_missing()}
+					max={100_000}
+					min={1}
+					value={current.stickerMissingThreshold}
+					onChange={(stickerMissingThreshold) => updateDraft({ stickerMissingThreshold })}
+				/>
+				<NumberSetting
+					id={`${id}-max-items`}
+					label={m.hygiene_setting_max_items()}
+					max={1_000}
+					min={1}
+					value={current.maxItemsPerRun}
+					onChange={(maxItemsPerRun) => updateDraft({ maxItemsPerRun })}
+				/>
+				<ToggleSetting
+					checked={current.preRunSnapshotEnabled}
+					id={`${id}-snapshot`}
+					label={m.hygiene_setting_snapshot()}
+					onChange={(preRunSnapshotEnabled) => updateDraft({ preRunSnapshotEnabled })}
+				/>
+				<ToggleSetting
+					checked={current.dryRunDefault}
+					id={`${id}-dry-run-default`}
+					label={m.hygiene_setting_dry_run_default()}
+					onChange={(dryRunDefault) => updateDraft({ dryRunDefault })}
+				/>
+				<SelectSetting
+					id={`${id}-model`}
+					label={m.hygiene_setting_model()}
+					value={modelValue}
+					onChange={(value) => {
+						if (value === DEFAULT_HYGIENE_MODEL) {
+							updateDraft({ model: undefined });
+							return;
+						}
+						const parsed = parseModelSelectionKey(value);
+						if (parsed !== undefined) updateDraft({ model: parsed });
+					}}
 				>
-					{m.hygiene_settings_save()}
-				</Button>
-				{draft === null ? null : (
-					<Button
-						disabled={update.isPending}
-						size="sm"
-						variant="ghost"
-						onClick={() => setDraft(null)}
-					>
-						{m.hygiene_settings_discard()}
-					</Button>
-				)}
-				{valid ? null : (
-					<p role="alert" className="basis-full text-xs text-terra">
-						{m.hygiene_settings_invalid()}
-					</p>
-				)}
-		</div>
+					<EditorialSelectItem value={DEFAULT_HYGIENE_MODEL}>
+						{m.hygiene_setting_model_default()}
+					</EditorialSelectItem>
+					{availableModels.map((model) => (
+						<EditorialSelectItem
+							key={`${model.providerId}:${model.id}`}
+							value={modelSelectionKey({ modelId: model.id, providerId: model.providerId })}
+						>
+							{modelOptionLabel(model)}
+						</EditorialSelectItem>
+					))}
+					{missingModel && current.model?.modelId !== undefined ? (
+						<EditorialSelectItem
+							label={`${current.model.modelId} · ${m.hygiene_setting_model_unavailable()}`}
+							value={modelValue}
+						>
+							{current.model.modelId} · {m.hygiene_setting_model_unavailable()}
+						</EditorialSelectItem>
+					) : null}
+				</SelectSetting>
+				{availableModels.length === 0 ? (
+					<p className="py-3 text-xs text-amber">{m.hygiene_model_empty()}</p>
+				) : null}
+			</EditorialGroup>
+			<FormActionBar
+				dirty={changed}
+				saveDisabled={!valid}
+				saveLabel={m.hygiene_settings_save()}
+				saving={update.isPending}
+				onDiscard={() => setDraft(null)}
+				onSave={() => update.mutate(patch)}
+			/>
+			{valid ? null : (
+				<p role="alert" className="text-xs text-terra">
+					{m.hygiene_settings_invalid()}
+				</p>
+			)}
 		</div>
 	);
 }

@@ -26,6 +26,7 @@ import {
 	textareaClass,
 } from "../../_modules/policy/conversation-policy-fields";
 import { InlineError } from "../../_modules/shell/primitives";
+import { FieldSelect } from "../../_modules/ui/field-select";
 import { PolicyRevisionHistorySection, SessionVoiceOverrideCard } from "./session-voice-card";
 
 export const listValue = (values: readonly string[]): string => values.join(", ");
@@ -76,7 +77,7 @@ function PolicyTabShell({
 	}
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pt-2.5 pb-3">{children}</div>
+			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-2.5 pb-3">{children}</div>
 			{onSave ? (
 				<div className="shrink-0 border-t border-border/70 bg-background/80 px-3 py-2">
 					<div className="flex items-center justify-between gap-2">
@@ -153,94 +154,87 @@ export function PolicyTriggerTabView({
 		>
 			{draft === undefined ? null : (
 				<>
-					<div className="space-y-0.5">
+					<div className="flex flex-col gap-0.5">
 						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_trigger()}</h3>
 					</div>
 
 					<div className="grid grid-cols-2 gap-2.5">
-						<Field label={m.policy_private_access()}>
-							<select
-								className={fieldClass}
-								value={draft.trigger.privateAccess}
-								onChange={(event) =>
-									updateTrigger({
-										privateAccess: event.target
-											.value as ConversationPolicy["trigger"]["privateAccess"],
-									})
-								}
-							>
-								<option value="open">{m.access_open()}</option>
-								<option value="allowlist">{m.access_allowlist()}</option>
-								<option value="disabled">{m.access_disabled()}</option>
-							</select>
-						</Field>
-						<Field label={m.policy_group_access()}>
-							<select
-								className={fieldClass}
-								value={draft.trigger.groupAccess}
-								onChange={(event) =>
-									updateTrigger({
-										groupAccess: event.target.value as ConversationPolicy["trigger"]["groupAccess"],
-									})
-								}
-							>
-								<option value="open">{m.access_open()}</option>
-								<option value="allowlist">{m.access_allowlist()}</option>
-								<option value="disabled">{m.access_disabled()}</option>
-							</select>
-						</Field>
-					</div>
-
-					<Field label={m.policy_group_mentions()}>
-						<select
-							className={fieldClass}
-							value={draft.trigger.groupMentionMode}
-							onChange={(event) =>
+						<FieldSelect
+							label={m.policy_private_access()}
+							options={[
+								{ label: m.access_open(), value: "open" },
+								{ label: m.access_allowlist(), value: "allowlist" },
+								{ label: m.access_disabled(), value: "disabled" },
+							]}
+							value={draft.trigger.privateAccess}
+							onChange={(value) =>
 								updateTrigger({
-									groupMentionMode: event.target
-										.value as ConversationPolicy["trigger"]["groupMentionMode"],
+									privateAccess: value as ConversationPolicy["trigger"]["privateAccess"],
 								})
 							}
-						>
-							<option value="always">{m.mention_always()}</option>
-							<option value="smart">{m.mention_smart()}</option>
-							<option value="disabled">{m.mention_disabled()}</option>
-						</select>
-					</Field>
+						/>
+						<FieldSelect
+							label={m.policy_group_access()}
+							options={[
+								{ label: m.access_open(), value: "open" },
+								{ label: m.access_allowlist(), value: "allowlist" },
+								{ label: m.access_disabled(), value: "disabled" },
+							]}
+							value={draft.trigger.groupAccess}
+							onChange={(value) =>
+								updateTrigger({
+									groupAccess: value as ConversationPolicy["trigger"]["groupAccess"],
+								})
+							}
+						/>
+					</div>
+
+					<FieldSelect
+						label={m.policy_group_mentions()}
+						options={[
+							{ label: m.mention_always(), value: "always" },
+							{ label: m.mention_smart(), value: "smart" },
+							{ label: m.mention_disabled(), value: "disabled" },
+						]}
+						value={draft.trigger.groupMentionMode}
+						onChange={(value) =>
+							updateTrigger({
+								groupMentionMode: value as ConversationPolicy["trigger"]["groupMentionMode"],
+							})
+						}
+					/>
 
 					<div className="grid grid-cols-2 gap-2.5">
-						<Field label={m.policy_sticker_only()}>
-							<select
-								className={fieldClass}
-								value={draft.trigger.stickerOnly}
-								onChange={(event) =>
-									updateTrigger({
-										stickerOnly: event.target.value as ConversationPolicy["trigger"]["stickerOnly"],
-									})
-								}
-							>
-								<option value="wake">{m.media_wake()}</option>
-								<option value="text-only">{m.media_text_only()}</option>
-								<option value="lurk">{m.media_lurk()}</option>
-								<option value="ignore">{m.media_ignore()}</option>
-							</select>
-						</Field>
-						<Field label={m.policy_image_only()}>
-							<select
-								className={fieldClass}
-								value={draft.trigger.imageOnly}
-								onChange={(event) =>
-									updateTrigger({
-										imageOnly: event.target.value as ConversationPolicy["trigger"]["imageOnly"],
-									})
-								}
-							>
-								<option value="wake">{m.media_wake()}</option>
-								<option value="text-only">{m.media_text_only()}</option>
-								<option value="lurk">{m.media_lurk()}</option>
-								<option value="ignore">{m.media_ignore()}</option>
-							</select>
-						</Field>
+						<FieldSelect
+							label={m.policy_sticker_only()}
+							options={[
+								{ label: m.media_wake(), value: "wake" },
+								{ label: m.media_text_only(), value: "text-only" },
+								{ label: m.media_lurk(), value: "lurk" },
+								{ label: m.media_ignore(), value: "ignore" },
+							]}
+							value={draft.trigger.stickerOnly}
+							onChange={(value) =>
+								updateTrigger({
+									stickerOnly: value as ConversationPolicy["trigger"]["stickerOnly"],
+								})
+							}
+						/>
+						<FieldSelect
+							label={m.policy_image_only()}
+							options={[
+								{ label: m.media_wake(), value: "wake" },
+								{ label: m.media_text_only(), value: "text-only" },
+								{ label: m.media_lurk(), value: "lurk" },
+								{ label: m.media_ignore(), value: "ignore" },
+							]}
+							value={draft.trigger.imageOnly}
+							onChange={(value) =>
+								updateTrigger({
+									imageOnly: value as ConversationPolicy["trigger"]["imageOnly"],
+								})
+							}
+						/>
 					</div>
 
 					<Toggle
@@ -250,22 +244,20 @@ export function PolicyTriggerTabView({
 					/>
 
 					<div className="grid grid-cols-2 gap-2.5">
-						<Field label={m.policy_recent_activity()} hint={m.policy_recent_activity_hint()}>
-							<select
-								className={fieldClass}
-								value={draft.trigger.recentActivityEscalation}
-								onChange={(event) =>
-									updateTrigger({
-										recentActivityEscalation: event.target
-											.value as ConversationPolicy["trigger"]["recentActivityEscalation"],
-									})
-								}
-							>
-								<option value="off">{m.recent_activity_off()}</option>
-								<option value="throttled">{m.recent_activity_throttled()}</option>
-								<option value="always">{m.recent_activity_always()}</option>
-							</select>
-						</Field>
+						<FieldSelect
+							label={m.policy_recent_activity()}
+							options={[
+								{ label: m.recent_activity_off(), value: "off" },
+								{ label: m.recent_activity_throttled(), value: "throttled" },
+								{ label: m.recent_activity_always(), value: "always" },
+							]}
+							value={draft.trigger.recentActivityEscalation}
+							onChange={(value) =>
+								updateTrigger({
+									recentActivityEscalation: value as ConversationPolicy["trigger"]["recentActivityEscalation"],
+								})
+							}
+						/>
 						<Field label={m.policy_recent_activity_interval()}>
 							<input
 								type="number"
@@ -279,7 +271,7 @@ export function PolicyTriggerTabView({
 						</Field>
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<Toggle
 							checked={draft.notices.pokeObserve}
 							label={m.policy_poke_observe()}
@@ -371,52 +363,52 @@ export function PolicyPacingTabView({
 					<h3 className="text-xs font-semibold text-foreground">{m.policy_section_pacing()}</h3>
 					<PolicyPacingFields draft={draft} onChange={onChange} />
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_sidechat()}</h3>
 						<PolicySidechatFields draft={draft} models={sidechatModels} onChange={onChange} />
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">
 							{m.policy_section_compaction()}
 						</h3>
 						<PolicyCompactionFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">
 							{m.policy_section_generation()}
 						</h3>
 						<PolicyGenerationFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">
 							{m.policy_section_cross_session()}
 						</h3>
 						<PolicyCrossSessionFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">
 							{m.policy_section_memory_consolidation()}
 						</h3>
 						<PolicyMemoryConsolidationFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_social()}</h3>
 						<PolicySocialFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">
 							{m.policy_section_humanization()}
 						</h3>
 						<PolicyHumanizationFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="space-y-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_gate()}</h3>
 						<PolicyGateFields draft={draft} onChange={onChange} />
 					</div>
@@ -471,22 +463,17 @@ export function PolicyPersonaTabView({
 			isPending={isPending}
 			onRetry={onRetry}
 		>
-			<section className="space-y-3">
+			<section className="flex flex-col gap-3">
 				<h3 className="text-xs font-semibold text-foreground">{m.policy_section_persona()}</h3>
-				<Field label={m.policy_persona()}>
-					<select
-						className={fieldClass}
-						value={personaId}
-						onChange={(event) => onChangePersonaId(event.target.value)}
-					>
-						<option value="">{m.policy_no_persona()}</option>
-						{personas.map((persona) => (
-							<option key={persona.id} value={persona.id}>
-								{persona.name}
-							</option>
-						))}
-					</select>
-				</Field>
+				<FieldSelect
+					label={m.policy_persona()}
+					options={[
+						{ label: m.policy_no_persona(), value: "" },
+						...personas.map((persona) => ({ label: persona.name, value: persona.id })),
+					]}
+					value={personaId}
+					onChange={(value) => onChangePersonaId(value)}
+				/>
 				<Field label={m.policy_persona_aliases()} hint={m.policy_self_aliases_hint()}>
 					<textarea
 						className={textareaClass}

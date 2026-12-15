@@ -12,6 +12,7 @@ import {
 } from "@tsukaima/ui";
 import type { ReactNode } from "react";
 import { m } from "@/paraglide/messages";
+import { NumberField } from "../../_modules/ui/number-field";
 
 export const numberInputClass =
 	"h-8 w-28 rounded-md border border-line2 bg-card px-2 text-end font-mono text-[13px] text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -79,21 +80,23 @@ export function NumberSetting({
 	return (
 		<PreferenceRow label={label} htmlFor={id}>
 			<div className="flex justify-end">
-				<input
-					aria-invalid={!valid}
+				<NumberField
 					className={numberInputClass}
 					id={id}
+					invalid={!valid}
 					max={max}
 					min={min}
-					step={1}
-					type="number"
 					value={value}
-					onChange={(event) => onChange(Number(event.target.value))}
+					onChange={onChange}
 				/>
 			</div>
 			{valid ? null : (
 				<span className="basis-full text-xs text-terra">
-					{m.hygiene_validation_range({ min, max, current: value })}
+					{m.hygiene_validation_range({
+						min,
+						max,
+						current: Number.isFinite(value) ? value : "—",
+					})}
 				</span>
 			)}
 		</PreferenceRow>

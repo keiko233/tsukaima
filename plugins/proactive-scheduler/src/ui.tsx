@@ -349,7 +349,7 @@ function SchedulerPanel() {
 						{ label: t.t("stats_skipped"), value: stats?.skipped ?? 0 },
 					]}
 				/>
-				<div className="flex justify-end border-t border-border pt-4">
+				<div className="flex justify-end border-t border-border pt-3">
 					<Button leadingIcon={<Play />} size="sm" onClick={() => void runTick()}>
 						{t.t("tick")}
 					</Button>
@@ -457,7 +457,7 @@ function SchedulerPanel() {
 						<Input aria-label={t.t("policy_quiet")} value={quietRanges} onChange={setQuietRanges} />
 					</PreferenceRow>
 				</div>
-				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
 					<span className="flex items-center gap-2">
 						<EditorialSwitch
 							ariaLabel={t.t("policy_reset_arm")}

@@ -13,6 +13,7 @@ import {
 	Button,
 	EmptyState,
 	Field,
+	FieldSelect,
 	Input,
 	PluginSection,
 	usePluginI18n,
@@ -242,18 +243,15 @@ export function SpeechProfilesSection(props: {
 							<Input placeholder="auto-slug" value={profileId} onChange={setProfileId} />
 						</Field>
 						<Field label={t.t("profiles_driver")}>
-							<select
-								className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
+							<FieldSelect
+								label={t.t("profiles_driver")}
+								options={[
+									{ label: "auto", value: "" },
+									...SPEECH_DRIVER_KINDS.map((kind) => ({ label: kind, value: kind })),
+								]}
 								value={preferredDriver}
-								onChange={(e) => setPreferredDriver(e.target.value as SpeechDriverKind | "")}
-							>
-								<option value="">auto</option>
-								{SPEECH_DRIVER_KINDS.map((kind) => (
-									<option key={kind} value={kind}>
-										{kind}
-									</option>
-								))}
-							</select>
+								onChange={(value) => setPreferredDriver(value as SpeechDriverKind | "")}
+							/>
 						</Field>
 						<Field label={t.t("profiles_speed")}>
 							<Input value={defaultSpeed} onChange={setDefaultSpeed} />
@@ -262,17 +260,12 @@ export function SpeechProfilesSection(props: {
 							<Input value={refPromptText} onChange={setRefPromptText} />
 						</Field>
 						<Field label={t.t("profiles_ref_lang")}>
-							<select
-								className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
+							<FieldSelect
+								label={t.t("profiles_ref_lang")}
+								options={SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))}
 								value={refLanguage}
-								onChange={(e) => setRefLanguage(e.target.value as SpeechLanguage)}
-							>
-								{SPEECH_LANGUAGES.map((lang) => (
-									<option key={lang} value={lang}>
-										{lang}
-									</option>
-								))}
-							</select>
+								onChange={(value) => setRefLanguage(value as SpeechLanguage)}
+							/>
 						</Field>
 						<Field label={t.t("profiles_fish_ref_id")}>
 							<Input value={fishRefId} onChange={setFishRefId} />
@@ -334,31 +327,26 @@ export function SpeechProfilesSection(props: {
 			<PluginSection title={t.t("preview_heading")}>
 				<div className="grid gap-3 sm:grid-cols-3">
 					<Field label={t.t("profiles_id")}>
-						<select
-							className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
+						<FieldSelect
+							label={t.t("profiles_id")}
+							options={[
+								{ label: "default", value: "" },
+								...props.profiles.map((profile) => ({
+									label: `${profile.name} (${profile.id})`,
+									value: profile.id,
+								})),
+							]}
 							value={previewProfileId}
-							onChange={(e) => setPreviewProfileId(e.target.value)}
-						>
-							<option value="">default</option>
-							{props.profiles.map((p) => (
-								<option key={p.id} value={p.id}>
-									{p.name} ({p.id})
-								</option>
-							))}
-						</select>
+							onChange={setPreviewProfileId}
+						/>
 					</Field>
 					<Field label={t.t("preview_emotion_label")}>
-						<select
-							className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
+						<FieldSelect
+							label={t.t("preview_emotion_label")}
+							options={SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion }))}
 							value={previewEmotion}
-							onChange={(e) => setPreviewEmotion(e.target.value)}
-						>
-							{SPEECH_EMOTIONS.map((emo) => (
-								<option key={emo} value={emo}>
-									{emo}
-								</option>
-							))}
-						</select>
+							onChange={setPreviewEmotion}
+						/>
 					</Field>
 					<Field label={t.t("preview_text_label")}>
 						<Input

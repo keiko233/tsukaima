@@ -75,7 +75,7 @@ function GenericFallback({ definition, t }: DeclarativeUiRenderProps) {
 	}));
 	return (
 		<PluginSection title={title} description="Generic plugin UI fallback">
-			<div className="space-y-3">
+			<div className="flex flex-col gap-3">
 				<Alert tone="warning">
 					This plugin requested an unavailable UI component ({definition.component}).
 				</Alert>
@@ -95,7 +95,7 @@ function ApprovalCard({ definition, t }: DeclarativeUiRenderProps) {
 	const data = definition.data;
 	return (
 		<PluginSection title={t?.(definition.title) ?? definition.title}>
-			<div className="space-y-3">
+			<div className="flex flex-col gap-3">
 				<Alert tone="warning">
 					{String(data.summary ?? data.reason ?? "Approval is required")}
 				</Alert>
@@ -116,7 +116,7 @@ function MemoryReview({ definition, t }: DeclarativeUiRenderProps) {
 			{items.length === 0 ? (
 				<EmptyState title="No memories to review" />
 			) : (
-				<ul className="space-y-2 text-sm">
+				<ul className="flex flex-col gap-2 text-sm">
 					{items.map((item, index) => (
 						<li key={index} className="rounded-lg border border-border px-3 py-2">
 							{typeof item === "object" && item !== null
@@ -155,7 +155,7 @@ function TaskList({ definition, t }: DeclarativeUiRenderProps) {
 			{items.length === 0 ? (
 				<EmptyState title="No tasks" />
 			) : (
-				<ul className="space-y-2 text-sm">
+				<ul className="flex flex-col gap-2 text-sm">
 					{items.map((item, index) => {
 						const record = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
 						return (

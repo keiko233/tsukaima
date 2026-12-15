@@ -59,13 +59,13 @@ function HygieneSummary({
 }) {
 	const unknown = m.hygiene_unknown();
 	return (
-		<div className="space-y-2 px-4 py-3 text-xs">
+		<div className="flex flex-col gap-2 py-3 text-xs">
 			{health === null ? (
 				<p className="text-[13px] text-muted-foreground">{m.hygiene_not_checked_title()}</p>
 			) : health.healthy ? null : (
-				<div className="space-y-1">
+				<div className="flex flex-col gap-1">
 					<p className="text-[13px] text-amber">{m.hygiene_needs_attention_title()}</p>
-					<ul className="list-disc space-y-0.5 ps-5 text-[13px] text-amber">
+					<ul className="flex list-disc flex-col gap-0.5 ps-5 text-[13px] text-amber">
 						{health.reasons.map((reason) => (
 							<li key={reason}>{formatReason(reason)}</li>
 						))}
@@ -166,7 +166,7 @@ export function DataHygieneCardView({
 	state: DataHygieneState;
 }) {
 	return (
-		<div className="space-y-7">
+		<div className="flex flex-col gap-7">
 			<EditorialGroup framed title={m.hygiene_title()}>
 				<HygieneSummary health={state.health} runtime={state.runtime} />
 			</EditorialGroup>

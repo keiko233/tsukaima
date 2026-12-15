@@ -5,12 +5,12 @@ import { useEffect, useState } from "react";
 import type { ModelCatalogEntry, ModelSelection, ThinkingLevel } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@tsukaima/ui/components/motion/select";
+	EditorialSelect,
+	EditorialSelectContent,
+	EditorialSelectItem,
+	EditorialSelectTrigger,
+	EditorialSelectValue,
+} from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -157,18 +157,18 @@ export function SessionModelView({
 					hint={`${m.model_default_hint()}: ${defaultModelLabel}`}
 					label={m.model_choice_label()}
 				>
-					<Select
+					<EditorialSelect
 						value={modelDraft}
 						disabled={save.isPending}
 						onValueChange={(value) => setModelDraft(value)}
 					>
-						<SelectTrigger className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={INHERIT}>{m.model_choice_inherit()}</SelectItem>
+						<EditorialSelectTrigger aria-label={m.model_choice_label()} variant="field">
+							<EditorialSelectValue />
+						</EditorialSelectTrigger>
+						<EditorialSelectContent>
+							<EditorialSelectItem value={INHERIT}>{m.model_choice_inherit()}</EditorialSelectItem>
 							{models.map((model) => (
-								<SelectItem
+								<EditorialSelectItem
 									key={`${model.providerId}:${model.id}`}
 									value={modelSelectionKey({
 										modelId: model.id,
@@ -176,15 +176,15 @@ export function SessionModelView({
 									})}
 								>
 									{modelOptionLabel(model)}
-								</SelectItem>
+								</EditorialSelectItem>
 							))}
 							{missingSelectedModel ? (
-								<SelectItem value={modelDraft}>
+								<EditorialSelectItem value={modelDraft}>
 									{draftModel?.providerId} / {draftModel?.modelId} · {m.model_choice_unavailable()}
-								</SelectItem>
+								</EditorialSelectItem>
 							) : null}
-						</SelectContent>
-					</Select>
+						</EditorialSelectContent>
+					</EditorialSelect>
 				</Field>
 				{models.length === 0 ? (
 					<p className="text-[11px] text-muted-foreground">{m.model_choice_empty()}</p>
@@ -194,28 +194,28 @@ export function SessionModelView({
 					hint={`${m.model_effort_default_hint()}: ${defaultEffortLabel}`}
 					label={m.model_effort_label()}
 				>
-					<Select
+					<EditorialSelect
 						value={thinkingDraft}
 						disabled={save.isPending}
 						onValueChange={(value) => setThinkingDraft(value)}
 					>
-						<SelectTrigger className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={INHERIT}>{m.effort_default()}</SelectItem>
+						<EditorialSelectTrigger aria-label={m.model_effort_label()} variant="field">
+							<EditorialSelectValue />
+						</EditorialSelectTrigger>
+						<EditorialSelectContent>
+							<EditorialSelectItem value={INHERIT}>{m.effort_default()}</EditorialSelectItem>
 							{effortLevels.map((level) => (
-								<SelectItem key={level} value={level}>
+								<EditorialSelectItem key={level} value={level}>
 									{thinkingLevelLabel(level)}
-								</SelectItem>
+								</EditorialSelectItem>
 							))}
 							{missingSelectedEffort && draftThinking !== undefined ? (
-								<SelectItem value={draftThinking}>
+								<EditorialSelectItem value={draftThinking}>
 									{thinkingLevelLabel(draftThinking)} · {m.model_choice_unavailable()}
-								</SelectItem>
+								</EditorialSelectItem>
 							) : null}
-						</SelectContent>
-					</Select>
+						</EditorialSelectContent>
+					</EditorialSelect>
 				</Field>
 			</div>
 			<div className="shrink-0 border-t border-border/70 bg-background/80 px-3 py-2">
@@ -242,7 +242,7 @@ export function SessionModelView({
 								{m.policy_reset_draft()}
 							</Button>
 						) : null}
-						<Button type="button" size="sm" disabled={save.isPending} onClick={saveModel}>
+						<Button type="button" size="sm" disabled={!dirty || save.isPending} onClick={saveModel}>
 							{m.policy_save()}
 						</Button>
 					</div>

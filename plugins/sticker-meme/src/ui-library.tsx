@@ -226,7 +226,7 @@ export function StickerLibraryPanel() {
 			title={pageTitle}
 		>
 			{loading && stats === null ? (
-				<div className="flex items-center border-t border-border pt-4">
+				<div className="flex items-center border-t border-border py-3">
 					<Spinner label={t.t("loading_library")} />
 				</div>
 			) : null}

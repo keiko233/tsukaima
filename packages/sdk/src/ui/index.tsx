@@ -19,6 +19,8 @@ export {
 	StatusDot,
 } from "./components.tsx";
 export type { FieldProps } from "./components.tsx";
+export { FieldSelect } from "./field-select.tsx";
+export type { FieldSelectOption } from "./field-select.tsx";
 export { PluginConfigForm } from "./config-form.tsx";
 export type { PluginConfigFormProps, PluginConfigGroup } from "./config-form.tsx";
 export {
@@ -104,13 +106,6 @@ export {
 } from "@tsukaima/ui/components/motion/card";
 export { Checkbox } from "@tsukaima/ui/components/motion/checkbox";
 export { Input } from "@tsukaima/ui/components/motion/input";
-export {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@tsukaima/ui/components/motion/select";
 export { Switch } from "@tsukaima/ui/components/motion/switch";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/motion/tabs";
 export { cn } from "@tsukaima/ui/lib/utils";

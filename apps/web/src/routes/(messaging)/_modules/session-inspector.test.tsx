@@ -510,7 +510,7 @@ describe("SessionInspectorSidebar views", () => {
 		);
 
 		expect(html).toContain("Persona binding");
-		expect(html).toContain(">Tsukaima</option>");
+		expect(html).toMatch(/data-slot="select-value"[^>]*>Tsukaima</);
 		expect(html).toContain("Save persona aliases");
 		expect(html).toContain("Bind to this conversation");
 		expect(html).toContain("Policy history");

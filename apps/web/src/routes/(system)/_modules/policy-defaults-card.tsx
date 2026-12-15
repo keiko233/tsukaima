@@ -23,6 +23,7 @@ import {
 } from "../../_modules/policy/conversation-policy-fields";
 import { toPolicyPatch } from "../../_modules/policy/policy-patch";
 import { InlineError } from "../../_modules/shell/primitives";
+import { FormActionBar } from "../../_modules/ui/form-action-bar";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 function PolicySection({
@@ -40,7 +41,6 @@ function PolicySection({
 		<div id={id} tabIndex={-1} className="scroll-mt-16">
 			<EditorialGroup
 				framed
-				className="[&_.preference-row]:px-4 [&_p]:px-4 [&_p]:pb-3"
 				title={title}
 				actions={
 					<Button type="button" variant="ghost" size="xs" onClick={onReset}>
@@ -192,7 +192,7 @@ export function PolicyDefaultsCard() {
 	};
 
 	return (
-		<section aria-label={m.settings_tab_policies()} className="space-y-5">
+		<section aria-label={m.settings_tab_policies()} className="flex flex-col gap-5">
 			{policyQuery.isPending || draft === undefined ? (
 				<div className="py-4 text-center text-xs text-muted-foreground">
 					{m.policy_loading()}
@@ -201,7 +201,7 @@ export function PolicyDefaultsCard() {
 				<>
 					<nav
 						aria-label={m.settings_policy_jump_to()}
-						className="sticky top-0 z-10 flex gap-4 overflow-x-auto bg-background py-2"
+						className="sticky top-0 z-10 flex flex-wrap gap-x-4 gap-y-1 border-b border-border bg-background py-2"
 					>
 						{sections.map(({ id, label }) => (
 							<a
@@ -279,46 +279,29 @@ export function PolicyDefaultsCard() {
 						<PolicyGateFields draft={draft} onChange={change} />
 					</PolicySection>
 
-					<div
-						className={`flex flex-wrap items-center justify-between gap-2 py-3 ${dirty ? "sticky bottom-0 z-10 bg-background" : ""}`}
+					<FormActionBar
+						dirty={dirty}
+						discardDisabled={savePolicy.isPending || overrideAll.isPending}
+						saveDisabled={savePolicy.isPending || overrideAll.isPending}
+						saveLabel={m.settings_policy_defaults_save()}
+						saving={savePolicy.isPending}
+						onDiscard={() => {
+							if (policyQuery.data !== undefined) {
+								setDraft(structuredClone(policyQuery.data.policy));
+							}
+						}}
+						onSave={save}
 					>
-						<span className="text-xs text-amber">{dirty ? m.settings_unsaved_changes() : null}</span>
-						<div className="flex flex-wrap items-center justify-end gap-1.5">
-							{dirty ? (
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									disabled={savePolicy.isPending || overrideAll.isPending}
-									onClick={() => {
-										if (policyQuery.data !== undefined) {
-											setDraft(structuredClone(policyQuery.data.policy));
-										}
-									}}
-								>
-									{m.policy_reset_draft()}
-								</Button>
-							) : null}
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								disabled={savePolicy.isPending || overrideAll.isPending}
-								onClick={() => setOverrideOpen(true)}
-							>
-								{m.settings_policy_override_all()}
-							</Button>
-							<Button
-								type="button"
-								size="sm"
-								disabled={!dirty || savePolicy.isPending || overrideAll.isPending}
-								loading={savePolicy.isPending}
-								onClick={save}
-							>
-								{m.settings_policy_defaults_save()}
-							</Button>
-						</div>
-					</div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={savePolicy.isPending || overrideAll.isPending}
+							onClick={() => setOverrideOpen(true)}
+						>
+							{m.settings_policy_override_all()}
+						</Button>
+					</FormActionBar>
 				</>
 			)}
 

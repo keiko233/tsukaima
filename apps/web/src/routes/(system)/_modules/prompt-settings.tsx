@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import type { PersonaSummary, PersonaVoiceBinding, PromptKey } from "@tsukaima/contracts";
 import {
 	Disclosure,
@@ -10,11 +10,19 @@ import {
 	EditorialGroup,
 	EditorialSwitch,
 	PreferenceRow,
-	cn,
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+import {
+	ActionBar,
+	ConfirmDialog,
+	EditorHeading,
+	ErrorText,
+	PromptText,
+	SelectorGroup,
+	SelectorItem,
+} from "./prompt-selector";
 import {
 	PersonaIdentityInputs,
 	PersonaVoiceFields,
@@ -48,66 +56,21 @@ type Selection =
 	| { kind: "persona"; id: string }
 	| { kind: "new" };
 
-function PromptText({
-	label,
-	value,
-	onChange,
-}: {
-	label: string;
-	value: string;
-	onChange: (text: string) => void;
-}) {
-	const id = useId();
-	return (
-		<div className="space-y-1.5">
-			<label htmlFor={id} className="block text-xs font-medium text-muted-foreground">
-				{label}
-			</label>
-			<textarea
-				id={id}
-				className="block min-h-72 w-full resize-y rounded-md border border-border bg-card p-3 font-mono text-xs leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
-				maxLength={20_000}
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
-			/>
-		</div>
-	);
-}
-
-function ErrorText({ error }: { error: Error | null }) {
-	return error ? (
-		<p role="alert" className="text-xs text-destructive">
-			{error.message}
-		</p>
-	) : null;
-}
-
-function EditorHeading({ children, meta }: { children: ReactNode; meta?: ReactNode }) {
-	return (
-		<div className="flex flex-wrap items-baseline justify-between gap-2">
-			<h2 className="text-sm font-semibold text-ink">{children}</h2>
-			{meta == null ? null : <span className="text-xs text-muted-foreground">{meta}</span>}
-		</div>
-	);
-}
-
-function ActionBar({ children }: { children: ReactNode }) {
-	return (
-		<div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">{children}</div>
-	);
-}
-
 function TemplateEditor({
-	promptKey,
 	defaultText,
+	draft,
+	onDraftChange,
 	override,
+	promptKey,
 }: {
-	promptKey: PromptKey;
 	defaultText: string;
+	draft: string | undefined;
+	onDraftChange: (text: string | undefined) => void;
 	override: string | null;
+	promptKey: PromptKey;
 }) {
 	const client = useQueryClient();
-	const [draft, setDraft] = useState<{ text: string; expected: string | null }>();
+	const [confirmReset, setConfirmReset] = useState(false);
 	const mutation = useMutation(
 		orpc.admin.prompts.update.mutationOptions({
 			onSuccess: async () => {
@@ -115,19 +78,17 @@ function TemplateEditor({
 					client.invalidateQueries({ queryKey: orpc.admin.prompts.list.key() }),
 					client.invalidateQueries({ queryKey: orpc.admin.sessions.contextStats.key() }),
 				]);
-				setDraft(undefined);
+				onDraftChange(undefined);
 			},
 		}),
 	);
 	return (
-		<div className="space-y-4">
+		<div className="flex flex-col gap-4">
 			<EditorHeading>{labels[promptKey]()}</EditorHeading>
 			<PromptText
 				label={m.prompts_text()}
-				value={draft?.text ?? override ?? defaultText}
-				onChange={(text) =>
-					setDraft({ text, expected: draft?.expected === undefined ? override : draft.expected })
-				}
+				value={draft ?? override ?? defaultText}
+				onChange={onDraftChange}
 			/>
 			<Disclosure>
 				<DisclosureTrigger className="text-xs text-muted-foreground">
@@ -139,17 +100,14 @@ function TemplateEditor({
 					</pre>
 				</DisclosurePanel>
 			</Disclosure>
-			<ActionBar>
+			<ActionBar dirty={draft !== undefined}>
 				<Button
 					size="sm"
 					disabled={!draft || mutation.isPending}
 					onClick={() => {
-						if (draft)
-							mutation.mutate({
-								key: promptKey,
-								expectedOverride: draft.expected,
-								override: draft.text,
-							});
+						if (draft !== undefined) {
+							mutation.mutate({ key: promptKey, expectedOverride: override, override: draft });
+						}
 					}}
 				>
 					{m.prompts_save()}
@@ -158,9 +116,7 @@ function TemplateEditor({
 					size="sm"
 					variant="outline"
 					disabled={override === null || mutation.isPending}
-					onClick={() =>
-						mutation.mutate({ key: promptKey, expectedOverride: override, override: null })
-					}
+					onClick={() => setConfirmReset(true)}
 				>
 					{m.prompts_reset()}
 				</Button>
@@ -168,31 +124,58 @@ function TemplateEditor({
 					<Button
 						size="sm"
 						variant="ghost"
+						disabled={mutation.isPending}
 						onClick={() => {
-							setDraft(undefined);
+							onDraftChange(undefined);
 							mutation.reset();
-							void client.invalidateQueries({ queryKey: orpc.admin.prompts.list.key() });
 						}}
 					>
-						{m.prompts_reload()}
+						{m.policy_reset_draft()}
 					</Button>
 				)}
 			</ActionBar>
 			<ErrorText error={mutation.error} />
+			<ConfirmDialog
+				actionLabel={m.prompts_reset()}
+				description={m.prompts_reset_confirm({ name: labels[promptKey]() })}
+				loading={mutation.isPending}
+				open={confirmReset}
+				onConfirm={() =>
+					mutation.mutate(
+						{ key: promptKey, expectedOverride: override, override: null },
+						{ onSuccess: () => setConfirmReset(false) },
+					)
+				}
+				onOpenChange={setConfirmReset}
+				title={m.prompts_reset()}
+			/>
 		</div>
 	);
 }
 
-function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGlobal: boolean }) {
+function PersonaEditor({
+	draft,
+	isGlobal,
+	onDraftChange,
+	onVoiceDraftChange,
+	persona,
+	voiceDraft,
+}: {
+	draft: string | undefined;
+	isGlobal: boolean;
+	onDraftChange: (text: string | undefined) => void;
+	onVoiceDraftChange: (voice: PersonaVoiceBinding | undefined) => void;
+	persona: PersonaSummary;
+	voiceDraft: PersonaVoiceBinding | undefined;
+}) {
 	const client = useQueryClient();
-	const [draft, setDraft] = useState<string>();
-	const [voiceDraft, setVoiceDraft] = useState<PersonaVoiceBinding | undefined>(persona.voice);
+	const [confirmBind, setConfirmBind] = useState(false);
 	const refresh = () => client.invalidateQueries({ queryKey: orpc.admin.personas.key() });
 	const save = useMutation(
 		orpc.admin.personas.upsert.mutationOptions({
 			onSuccess: async () => {
 				await refresh();
-				setDraft(undefined);
+				onDraftChange(undefined);
 			},
 		}),
 	);
@@ -201,11 +184,11 @@ function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGloba
 	const voiceChanged = !samePersonaVoice(voiceDraft, persona.voice);
 	const dirty = (draft !== undefined && draft !== persona.prompt) || voiceChanged;
 	return (
-		<div className="space-y-4">
+		<div className="flex flex-col gap-4">
 			<EditorHeading meta={isGlobal ? m.prompts_global() : undefined}>{persona.name}</EditorHeading>
-			<PersonaVoiceFields value={voiceDraft} onChange={setVoiceDraft} />
-			<PromptText label={m.prompts_persona()} value={nextPrompt} onChange={setDraft} />
-			<ActionBar>
+			<PersonaVoiceFields value={voiceDraft} onChange={onVoiceDraftChange} />
+			<PromptText label={m.prompts_persona()} value={nextPrompt} onChange={onDraftChange} />
+			<ActionBar dirty={dirty}>
 				<Button
 					size="sm"
 					disabled={!nextPrompt.trim() || !dirty || save.isPending}
@@ -226,7 +209,7 @@ function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGloba
 					size="sm"
 					variant="outline"
 					disabled={isGlobal || bind.isPending}
-					onClick={() => bind.mutate({ personaId: persona.id, scope: "global" })}
+					onClick={() => setConfirmBind(true)}
 				>
 					{m.prompts_bind_global()}
 				</Button>
@@ -236,17 +219,30 @@ function PersonaEditor({ persona, isGlobal }: { persona: PersonaSummary; isGloba
 						variant="ghost"
 						disabled={save.isPending}
 						onClick={() => {
-							setDraft(undefined);
-							setVoiceDraft(persona.voice);
+							onDraftChange(undefined);
+							onVoiceDraftChange(persona.voice);
 							save.reset();
-							void refresh();
 						}}
 					>
-						{m.prompts_reload()}
+						{m.policy_reset_draft()}
 					</Button>
 				)}
 			</ActionBar>
 			<ErrorText error={save.error ?? bind.error} />
+			<ConfirmDialog
+				actionLabel={m.prompts_bind_global()}
+				description={m.prompts_bind_global_confirm({ name: persona.name })}
+				loading={bind.isPending}
+				open={confirmBind}
+				onConfirm={() =>
+					bind.mutate(
+						{ personaId: persona.id, scope: "global" },
+						{ onSuccess: () => setConfirmBind(false) },
+					)
+				}
+				onOpenChange={setConfirmBind}
+				title={m.prompts_bind_global()}
+			/>
 		</div>
 	);
 }
@@ -270,7 +266,7 @@ function NewPersona() {
 	);
 	return (
 		<form
-			className="space-y-4"
+			className="flex flex-col gap-4"
 			onSubmit={(event) => {
 				event.preventDefault();
 				const normalizedVoice = normalizePersonaVoiceDraft(voice);
@@ -292,49 +288,13 @@ function NewPersona() {
 			/>
 			<PersonaVoiceFields value={voice} onChange={setVoice} />
 			<PromptText label={m.prompts_persona()} value={prompt} onChange={setPrompt} />
-			<ActionBar>
+			<ActionBar dirty={name.trim().length > 0 || summary.trim().length > 0 || prompt.length > 0}>
 				<Button type="submit" size="sm" disabled={create.isPending || !prompt.trim()}>
 					{m.prompts_create_persona()}
 				</Button>
 			</ActionBar>
 			<ErrorText error={create.error} />
 		</form>
-	);
-}
-
-function SelectorGroup({ children, title }: { children: ReactNode; title: string }) {
-	return (
-		<div>
-			<h3 className="px-3 pb-1 text-[13px] font-medium text-muted-foreground">{title}</h3>
-			<ul>{children}</ul>
-		</div>
-	);
-}
-
-function SelectorItem({
-	children,
-	onClick,
-	selected,
-}: {
-	children: ReactNode;
-	onClick: () => void;
-	selected: boolean;
-}) {
-	return (
-		<li>
-			<button
-				type="button"
-				aria-current={selected ? "true" : undefined}
-				onClick={onClick}
-				className={cn(
-					"flex w-full items-center rounded-md px-3 py-1.5 text-start text-[13px] text-muted-foreground transition-colors",
-					"hover:bg-line2 hover:text-ink focus-visible:bg-line2 focus-visible:text-ink focus-visible:outline-none",
-					selected && "bg-line2 font-medium text-ink",
-				)}
-			>
-				<span className="min-w-0 truncate">{children}</span>
-			</button>
-		</li>
 	);
 }
 
@@ -353,6 +313,19 @@ export function PromptSettings() {
 		kind: "template",
 		key: "chat-system",
 	});
+	// Selections are keyed instead of remounted, so switching away from an edited prompt
+	// does not throw the draft away; a draft is only dropped once it is saved or discarded.
+	const [templateDrafts, setTemplateDrafts] = useState<Record<string, string>>({});
+	const [personaDrafts, setPersonaDrafts] = useState<Record<string, string>>({});
+	const [personaVoiceDrafts, setPersonaVoiceDrafts] = useState<
+		Record<string, PersonaVoiceBinding | undefined>
+	>({});
+	const selectionKey =
+		selection.kind === "template"
+			? `template:${selection.key}`
+			: selection.kind === "persona"
+				? `persona:${selection.id}`
+				: "new";
 	const accessId = useId();
 	const globalPersona = bindings.data?.find((binding) => binding.isActive && binding.isGlobal);
 	const activePersonas = (personas.data ?? []).filter((persona) => persona.isActive);
@@ -366,7 +339,7 @@ export function PromptSettings() {
 			: undefined;
 
 	return (
-		<div className="space-y-6">
+		<div className="flex flex-col gap-6">
 			<EditorialGroup framed>
 				<PreferenceRow
 					label={m.prompts_agent_access()}
@@ -420,20 +393,44 @@ export function PromptSettings() {
 				<div className="min-w-0 md:ps-5">
 					{selectedTemplate === undefined ? null : (
 						<TemplateEditor
-							key={selectedTemplate.key}
-							promptKey={selectedTemplate.key}
+							key={`template:${selectedTemplate.key}`}
 							defaultText={selectedTemplate.defaultText}
+							draft={templateDrafts[selectedTemplate.key]}
+							onDraftChange={(text) =>
+								setTemplateDrafts((current) =>
+									text === undefined
+										? Object.fromEntries(
+												Object.entries(current).filter(([key]) => key !== selectedTemplate.key),
+											)
+										: { ...current, [selectedTemplate.key]: text },
+								)
+							}
 							override={selectedTemplate.override}
+							promptKey={selectedTemplate.key}
 						/>
 					)}
 					{selectedPersona === undefined ? null : (
 						<PersonaEditor
-							key={selectedPersona.id}
-							persona={selectedPersona}
+							key={`persona:${selectedPersona.id}`}
+							draft={personaDrafts[selectedPersona.id]}
 							isGlobal={globalPersona?.personaId === selectedPersona.id}
+							onDraftChange={(text) =>
+								setPersonaDrafts((current) =>
+									text === undefined
+										? Object.fromEntries(
+												Object.entries(current).filter(([key]) => key !== selectedPersona.id),
+											)
+										: { ...current, [selectedPersona.id]: text },
+								)
+							}
+							onVoiceDraftChange={(voice) =>
+								setPersonaVoiceDrafts((current) => ({ ...current, [selectedPersona.id]: voice }))
+							}
+							persona={selectedPersona}
+							voiceDraft={personaVoiceDrafts[selectedPersona.id]}
 						/>
 					)}
-					{selection.kind === "new" ? <NewPersona /> : null}
+					{selection.kind === "new" ? <NewPersona key={selectionKey} /> : null}
 				</div>
 			</div>
 		</div>

@@ -54,7 +54,7 @@ function FilterSelect<Value extends string>({
 	value: Value;
 }) {
 	return (
-		<div className="space-y-1">
+		<div className="flex flex-col gap-1">
 			<label className={sectionLabelClass} htmlFor={id}>
 				{label}
 			</label>
@@ -127,7 +127,7 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 	);
 
 	return (
-		<Disclosure className="border-b border-border px-4 last:border-b-0">
+		<Disclosure className="border-b border-border last:border-b-0">
 			<DisclosureTrigger>
 				<span className="flex min-w-0 flex-col gap-1.5">
 					<span className="flex min-w-0 flex-wrap items-center gap-2">
@@ -154,8 +154,8 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 				</span>
 			</DisclosureTrigger>
 			<DisclosurePanel>
-				<div className="space-y-4">
-					<div className="space-y-2">
+				<div className="flex flex-col gap-4">
+					<div className="flex flex-col gap-2">
 						<div className="flex flex-wrap items-baseline justify-between gap-2">
 							<h4 className={sectionLabelClass}>{m.tools_compression_original_description()}</h4>
 							<span className="text-xs text-muted-foreground tabular-nums">
@@ -179,7 +179,7 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 							</pre>
 						)}
 					</div>
-					<div className="space-y-2">
+					<div className="flex flex-col gap-2">
 						{tool.status === "stale" ? (
 							<p className="text-xs text-warning">{m.tools_compression_stale_hint()}</p>
 						) : null}
@@ -325,7 +325,7 @@ export function ToolCatalog({
 			}
 			title={m.tools_compression_catalog_title()}
 		>
-			<div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+			<div className="grid gap-3 border-b border-border py-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
 				<FilterSelect
 					id={`${id}-source`}
 					label={m.tools_compression_filter_source()}
@@ -350,7 +350,7 @@ export function ToolCatalog({
 						</EditorialSelectItem>
 					))}
 				</FilterSelect>
-				<div className="space-y-1">
+				<div className="flex flex-col gap-1">
 					<label className={sectionLabelClass} htmlFor={`${id}-search`}>
 						{m.tools_compression_filter_search()}
 					</label>
@@ -364,11 +364,11 @@ export function ToolCatalog({
 					/>
 				</div>
 			</div>
-			<p className="border-b border-border px-4 py-2 font-mono text-xs text-muted-foreground tabular-nums">
+			<p className="border-b border-border py-2 font-mono text-xs text-muted-foreground tabular-nums">
 				{m.tools_compression_catalog_count({ shown: filtered.length, total: tools.length })}
 			</p>
 			{filtered.length === 0 ? (
-				<p className="px-4 py-6 text-[13px] text-muted-foreground">
+				<p className="py-6 text-[13px] text-muted-foreground">
 					{tools.length === 0
 						? m.tools_compression_catalog_empty_all()
 						: m.tools_compression_catalog_empty()}

@@ -32,13 +32,6 @@ export type { CheckboxProps } from "./components/motion/checkbox.tsx";
 export { Input } from "./components/motion/input.tsx";
 export type { InputProps } from "./components/motion/input.tsx";
 export { Loader } from "./components/motion/loader.tsx";
-export {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "./components/motion/select.tsx";
 export { Switch } from "./components/motion/switch.tsx";
 export type { SwitchProps } from "./components/motion/switch.tsx";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/motion/tabs.tsx";

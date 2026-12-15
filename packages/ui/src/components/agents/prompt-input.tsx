@@ -20,7 +20,12 @@ import {
 	MorphPopoverContent,
 	MorphPopoverTrigger,
 } from "@tsukaima/ui/components/motion/popover-morph";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@tsukaima/ui/components/motion/select";
+import {
+	EditorialSelect,
+	EditorialSelectContent,
+	EditorialSelectItem,
+	EditorialSelectTrigger,
+} from "@tsukaima/ui/components/editorial/select";
 import { SPRING_SWAP } from "@tsukaima/ui/lib/ease";
 import { useMessages } from "@tsukaima/ui/lib/i18n";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -105,7 +110,7 @@ export function PromptInput({
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const measurementRef = useRef<HTMLDivElement>(null);
 	const [internalValue, setInternalValue] = useState(defaultValue);
-	const [internalModel, setInternalModel] = useState(defaultModel ?? models[0]?.value);
+	const [internalModel, setInternalModel] = useState(defaultModel ?? models[0]?.value ?? "");
 	const [actionsOpen, setActionsOpen] = useState(false);
 	const currentValue = value ?? internalValue;
 	const currentModelValue = model ?? internalModel;
@@ -261,13 +266,16 @@ export function PromptInput({
 				) : null}
 				{leadingAction}
 				{models.length ? (
-					<Select
+					<EditorialSelect
 						value={currentModelValue}
 						onValueChange={setModel}
 						disabled={disabled || loading}
 						className="min-w-0"
 					>
-						<SelectTrigger className="h-7 w-auto max-w-52 rounded-md border-0 bg-transparent px-1.5 py-0 text-[11px] hover:bg-muted focus-visible:ring-2">
+						<EditorialSelectTrigger
+							aria-label={t("chooseModel")}
+							className="h-7 w-auto max-w-52 rounded-md border-0 bg-transparent px-1.5 py-0 text-[11px] hover:bg-muted"
+						>
 							<span className="flex min-w-0 items-center gap-1.5">
 								{currentModel?.icon ? (
 									<span className="grid size-4 shrink-0 place-items-center text-muted-foreground [&_svg]:size-3.5">
@@ -278,13 +286,13 @@ export function PromptInput({
 									{currentModel?.label ?? t("chooseModel")}
 								</span>
 							</span>
-						</SelectTrigger>
-						<SelectContent className="right-auto w-52 shadow-none">
+						</EditorialSelectTrigger>
+						<EditorialSelectContent align="start" className="w-52 shadow-none">
 							{models.map((option) => (
-								<SelectItem
+								<EditorialSelectItem
 									key={option.value}
 									value={option.value}
-									disabled={option.disabled}
+									{...(option.disabled === undefined ? {} : { disabled: option.disabled })}
 									className="py-2"
 								>
 									<span className="flex min-w-0 items-center gap-2">
@@ -295,10 +303,10 @@ export function PromptInput({
 										) : null}
 										<span className="min-w-0 truncate text-sm text-foreground">{option.label}</span>
 									</span>
-								</SelectItem>
+								</EditorialSelectItem>
 							))}
-						</SelectContent>
-					</Select>
+						</EditorialSelectContent>
+					</EditorialSelect>
 				) : null}
 
 				<Button

@@ -10,6 +10,7 @@ import {
 import {
 	Button,
 	Field,
+	FieldSelect,
 	Input,
 	usePluginI18n,
 	usePluginRpc,
@@ -270,18 +271,15 @@ export function SpeechClipTrimmer(props: {
 
 					<div className="grid gap-2.5 sm:grid-cols-4">
 						<Field label={t.t("trim_slot")}>
-							<select
-								className="h-9 w-full rounded-md border border-border bg-background px-2 text-xs"
+							<FieldSelect
+								label={t.t("trim_slot")}
+								options={[
+									{ label: t.t("trim_slot_primary"), value: "primary" },
+									...SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion })),
+								]}
 								value={slot}
-								onChange={(e) => setSlot(e.target.value as ClipSlotTarget)}
-							>
-								<option value="primary">{t.t("trim_slot_primary")}</option>
-								{SPEECH_EMOTIONS.map((emo) => (
-									<option key={emo} value={emo}>
-										{emo}
-									</option>
-								))}
-							</select>
+								onChange={(value) => setSlot(value as ClipSlotTarget)}
+							/>
 						</Field>
 						<Field label={t.t("trim_start_sec")}>
 							<Input
@@ -298,17 +296,12 @@ export function SpeechClipTrimmer(props: {
 							/>
 						</Field>
 						<Field label={t.t("profiles_ref_lang")}>
-							<select
-								className="h-9 w-full rounded-md border border-border bg-background px-2 text-xs"
+							<FieldSelect
+								label={t.t("profiles_ref_lang")}
+								options={SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))}
 								value={language}
-								onChange={(e) => setLanguage(e.target.value as SpeechLanguage)}
-							>
-								{SPEECH_LANGUAGES.map((lang) => (
-									<option key={lang} value={lang}>
-										{lang}
-									</option>
-								))}
-							</select>
+								onChange={(value) => setLanguage(value as SpeechLanguage)}
+							/>
 						</Field>
 					</div>
 

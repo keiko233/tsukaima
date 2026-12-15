@@ -5,9 +5,9 @@ import {
 	Button,
 	EmptyState,
 	Field,
+	FieldSelect,
 	Input,
 	PluginSection,
-	cn,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -16,7 +16,6 @@ import { RefreshCw, Upload } from "lucide-react";
 import pLimit from "p-limit";
 import { useCallback, useEffect, useState } from "react";
 import {
-	controlClass,
 	emitStickerDataChanged,
 	type ItemRow,
 	type PackRow,
@@ -89,19 +88,15 @@ export function StickerUrlImportTab(props: {
 				</Field>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<Field label={t.t("url_import_pack")}>
-						<select
-							aria-label={t.t("url_import_pack")}
-							className={cn("w-full", controlClass)}
+						<FieldSelect
+							label={t.t("url_import_pack")}
+							options={[
+								{ label: t.t("url_import_pack_default"), value: "" },
+								...packs.map((pack) => ({ label: pack.name, value: pack.id })),
+							]}
 							value={urlPackId}
-							onChange={(e) => setUrlPackId(e.target.value)}
-						>
-							<option value="">{t.t("url_import_pack_default")}</option>
-							{packs.map((pack) => (
-								<option key={pack.id} value={pack.id}>
-									{pack.name}
-								</option>
-							))}
-						</select>
+							onChange={setUrlPackId}
+						/>
 					</Field>
 					<Field label={t.t("url_import_name")}>
 						<Input aria-label={t.t("url_import_name")} value={urlName} onChange={setUrlName} />
@@ -229,19 +224,16 @@ export function StickerQqStealTab(props: {
 			<div className="space-y-3">
 				<div className="flex flex-wrap items-end justify-between gap-3">
 					<Field label={t.t("url_import_pack")}>
-						<select
-							aria-label={t.t("url_import_pack")}
-							className={cn("min-w-52", controlClass)}
+						<FieldSelect
+							className="min-w-52"
+							label={t.t("url_import_pack")}
+							options={[
+								{ label: t.t("url_import_pack_default"), value: "" },
+								...packs.map((pack) => ({ label: pack.name, value: pack.id })),
+							]}
 							value={qqStealPackId}
-							onChange={(e) => setQqStealPackId(e.target.value)}
-						>
-							<option value="">{t.t("url_import_pack_default")}</option>
-							{packs.map((pack) => (
-								<option key={pack.id} value={pack.id}>
-									{pack.name}
-								</option>
-							))}
-						</select>
+							onChange={setQqStealPackId}
+						/>
 					</Field>
 					<Button
 						disabled={loadingQqMedia}

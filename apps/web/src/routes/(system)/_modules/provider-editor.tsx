@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
 	aiProviderApiModeSchema,
 	aiProviderKindSchema,
@@ -23,9 +23,11 @@ import {
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
-import { Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { FormActionBar } from "../../_modules/ui/form-action-bar";
+import { Modal, ModalActions } from "../../_modules/ui/modal";
 import {
 	DEFAULT_BASE_URL_HINT,
 	type DraftState,
@@ -61,12 +63,16 @@ export function ProviderEditor({
 	const [draft, setDraft] = useState<DraftState>(() => draftFromProfile(profile));
 	const [manualModelId, setManualModelId] = useState("");
 	const [discovering, setDiscovering] = useState(false);
+	const [confirmDelete, setConfirmDelete] = useState(false);
 
+	// A refetch hands back a new object with the same content; keying the baseline on the
+	// serialized draft keeps in-progress edits instead of wiping them on every refetch.
+	const baselineKey = JSON.stringify(draftFromProfile(profile));
+	const baseline = useMemo(() => JSON.parse(baselineKey) as DraftState, [baselineKey]);
 	useEffect(() => {
-		if (!isNew && profile !== undefined) {
-			setDraft(draftFromProfile(profile));
-		}
-	}, [isNew, profile]);
+		if (!isNew) setDraft(baseline);
+	}, [baseline, isNew]);
+	const dirty = isNew || JSON.stringify(draft) !== baselineKey;
 
 	const supportsApiMode = draft.kind === "openai" || draft.kind === "openai-compatible";
 
@@ -142,10 +148,15 @@ export function ProviderEditor({
 		}
 		const trimmedKey = draft.apiKeyInput.trim();
 		const apiKey = draft.clearStoredKey ? null : trimmedKey.length > 0 ? trimmedKey : undefined;
-		await onSave({
-			...(apiKey === undefined ? {} : { apiKey }),
-			profile: candidate.data,
-		});
+		try {
+			await onSave({
+				...(apiKey === undefined ? {} : { apiKey }),
+				profile: candidate.data,
+			});
+		} catch {
+			// The caller already reports the failure; keep the draft so nothing typed is lost.
+			return;
+		}
 		setDraft((current) => ({ ...current, apiKeyInput: "", clearStoredKey: false }));
 	};
 
@@ -161,7 +172,7 @@ export function ProviderEditor({
 		(draft.name.trim().length > 0 ? draft.name.trim() : undefined) ?? providerKindLabel(draft.kind);
 
 	return (
-		<div className="space-y-6">
+		<div className="flex flex-col gap-6">
 			<EditorialGroup
 				framed
 				title={title}
@@ -313,7 +324,7 @@ export function ProviderEditor({
 					</Button>
 				}
 			>
-				<div className="space-y-3">
+				<div className="flex flex-col gap-3">
 					<div className="flex items-center gap-2">
 						<Input
 							disabled={busy}
@@ -341,31 +352,59 @@ export function ProviderEditor({
 				</div>
 			</EditorialGroup>
 
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div>
-					{onDelete !== undefined ? (
-						<Button
-							size="sm"
-							variant="ghost"
-							disabled={busy}
-							leadingIcon={<Trash2 />}
-							onClick={onDelete}
-						>
-							{m.settings_ai_providers_delete()}
-						</Button>
-					) : null}
-				</div>
-				<div className="flex gap-2">
-					{onCancel !== undefined ? (
-						<Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-							{m.settings_ai_providers_cancel()}
-						</Button>
-					) : null}
-					<Button size="sm" disabled={busy} leadingIcon={<Save />} onClick={() => void handleSave()}>
-						{busy ? m.settings_ai_providers_saving() : m.settings_ai_providers_save()}
+			<FormActionBar
+				dirty={dirty}
+				saveDisabled={busy}
+				saveLabel={busy ? m.settings_ai_providers_saving() : m.settings_ai_providers_save()}
+				onSave={() => void handleSave()}
+			>
+				{onDelete !== undefined ? (
+					<Button
+						size="sm"
+						variant="ghost"
+						disabled={busy}
+						leadingIcon={<Trash2 />}
+						onClick={() => setConfirmDelete(true)}
+					>
+						{m.settings_ai_providers_delete()}
 					</Button>
-				</div>
-			</div>
+				) : null}
+				{onCancel !== undefined ? (
+					<Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
+						{m.settings_ai_providers_cancel()}
+					</Button>
+				) : null}
+			</FormActionBar>
+			<Modal
+				open={confirmDelete}
+				onOpenChange={setConfirmDelete}
+				title={m.settings_ai_providers_delete()}
+				description={m.settings_ai_providers_delete_confirm({ name: title })}
+			>
+				<ModalActions>
+					<Button
+						type="button"
+						size="sm"
+						variant="ghost"
+						disabled={busy}
+						onClick={() => setConfirmDelete(false)}
+					>
+						{m.cancel()}
+					</Button>
+					<Button
+						type="button"
+						size="sm"
+						variant="danger"
+						disabled={busy}
+						onClick={() => {
+							setConfirmDelete(false);
+							onDelete?.();
+						}}
+					>
+						{m.settings_ai_providers_delete()}
+					</Button>
+				</ModalActions>
+			</Modal>
 		</div>
 	);
 }

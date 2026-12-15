@@ -46,7 +46,7 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 	const isPinned = pinnedIds.includes(plugin.id);
 
 	return (
-		<div className="flex min-h-[56px] flex-wrap items-center gap-3.5 border-t border-border px-4 py-3 first:border-t-0">
+		<div className="flex min-h-[56px] flex-wrap items-center gap-3.5 border-t border-border py-3 first:border-t-0">
 			<span className="grid size-8 shrink-0 place-items-center rounded-lg bg-line2 text-ink-soft">
 				<PluginPanelIconGlyph className="size-4" icon={pluginRailIcon(plugin.id)} />
 			</span>
@@ -137,7 +137,7 @@ export function PluginListPage({
 					}
 				>
 					{pluginsQuery.isPending ? (
-						<div className="space-y-2">
+						<div className="flex flex-col gap-2">
 							<Skeleton className="h-14 w-full" />
 							<Skeleton className="h-14 w-full" />
 						</div>
@@ -148,7 +148,7 @@ export function PluginListPage({
 							{search.length === 0 ? m.plugins_empty() : m.plugins_no_matches()}
 						</p>
 					) : (
-						<div className="space-y-8">
+						<div className="flex flex-col gap-8">
 							{grouped.map(({ rows, surface }) => (
 								<EditorialGroup framed key={surface} title={pluginSurfaceLabel(surface)}>
 									{rows.map((plugin) => (

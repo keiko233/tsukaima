@@ -114,7 +114,7 @@ export function SettingsPage() {
 
 	return (
 		<SystemPage description={m.settings_general_description()} title={m.settings_tab_general()}>
-			<div className="space-y-7">
+			<div className="flex flex-col gap-7">
 				<EditorialGroup framed title={m.settings_appearance_label()}>
 					<PreferenceRow label={m.settings_theme_label()}>
 						<SegmentedControl

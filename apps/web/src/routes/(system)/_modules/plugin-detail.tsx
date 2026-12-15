@@ -166,7 +166,7 @@ export function PluginDetail({
 
 	return (
 		<div className="min-h-0 flex-1 overflow-y-auto">
-			<div className={cn("space-y-6", containerClass)}>
+			<div className={cn("flex flex-col gap-6", containerClass)}>
 				{mobile ? (
 					<Button
 						className="-ml-2"
@@ -282,12 +282,14 @@ export function PluginDetail({
 
 				{panelOwnsConfig ? null : (
 					<EditorialGroup framed title={m.plugins_config_title()}>
-						<div className="p-4">
+						<div className="py-3">
 							<PluginConfigForm
 								labels={{
 									configured: m.plugins_config_configured(),
+									discard: m.policy_reset_draft(),
 									empty: m.plugins_config_empty(),
 									save: m.settings_save(),
+									unsaved: m.settings_unsaved_changes(),
 									unset: m.plugins_config_unset(),
 									unsupported: m.plugins_config_unsupported(),
 								}}
@@ -305,7 +307,7 @@ export function PluginDetail({
 
 				{plugin.ui.length > 0 && ui.state !== "ready" ? (
 					<EditorialGroup framed title={m.plugins_declarative_ui()}>
-						<div className="space-y-3 p-4">
+						<div className="flex flex-col gap-3 py-3">
 							{plugin.ui.map((definition) => (
 								<UiComponentRenderer
 									definition={definition as PluginUiDefinition}

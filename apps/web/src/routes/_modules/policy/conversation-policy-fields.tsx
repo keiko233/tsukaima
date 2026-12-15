@@ -37,7 +37,7 @@ export function Field({
 	label: string;
 }) {
 	return (
-		<label className="preference-row flex flex-col gap-1.5 border-b border-border py-3 text-[13px] text-ink last:border-b-0">
+		<label className="preference-row flex min-w-0 flex-col gap-1.5 border-b border-border py-3 text-[13px] text-ink last:border-b-0">
 			<span>{label}</span>
 			{children}
 			{hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
@@ -177,7 +177,7 @@ const compactionPresetLabels: Record<ConversationCompactionPreset, () => string>
 
 export function PolicyWorkspaceDelegationField({ draft, onChange }: PolicyFieldsProps) {
 	return (
-		<div className="space-y-1">
+		<div className="flex flex-col gap-1">
 			<Toggle
 				checked={draft.workspaceDelegationEnabled}
 				label={m.policy_workspace_delegation()}
@@ -192,7 +192,7 @@ export function PolicyWorkspaceDelegationField({ draft, onChange }: PolicyFields
 
 export function PolicySandboxWorkspaceField({ draft, onChange }: PolicyFieldsProps) {
 	return (
-		<div className="space-y-1">
+		<div className="flex flex-col gap-1">
 			<Toggle
 				checked={draft.sandboxWorkspaceEnabled}
 				label={m.policy_sandbox_workspace()}
@@ -212,7 +212,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 
 	return (
 		<>
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_burst_settle()}>
 					<input
 						type="number"
@@ -289,7 +289,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				</Field>
 			</div>
 
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_active_burst_window()}>
 					<input
 						type="number"
@@ -324,7 +324,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				/>
 			</Field>
 
-			<div className="space-y-2 border-t border-border/60 pt-2.5">
+			<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 				<Toggle
 					checked={draft.pacing.directFlushEnabled}
 					label={m.policy_direct_flush()}
@@ -362,7 +362,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				</PolicySelectField>
 			</div>
 
-			<div className="space-y-2 border-t border-border/60 pt-2.5">
+			<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
 				<Toggle
 					checked={draft.pacing.quietHours?.enabled === true}
 					label={m.policy_quiet_hours()}
@@ -376,7 +376,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 						})
 					}
 				/>
-				<div className="grid grid-cols-2">
+				<div className="grid grid-cols-2 items-end gap-x-4">
 					<Field label={m.policy_quiet_start()}>
 						<input
 							type="number"
@@ -539,7 +539,7 @@ export function PolicyGenerationFields({ draft, onChange }: PolicyFieldsProps) {
 	return (
 		<>
 			<p className="text-xs text-muted-foreground">{m.policy_generation_hint()}</p>
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<PolicySelectField
 					label={m.policy_length_truncation()}
 					value={draft.generation.lengthTruncation}
@@ -565,7 +565,7 @@ export function PolicyGenerationFields({ draft, onChange }: PolicyFieldsProps) {
 					/>
 				</Field>
 			</div>
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_temperature()}>
 					<input
 						type="number"
@@ -635,7 +635,7 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 				onChange={(value) => updateCompaction({ enabled: value })}
 			/>
 			<p className="text-xs text-muted-foreground">{m.policy_compaction_hint()}</p>
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field hint={m.policy_compaction_trigger_hint()} label={m.policy_compaction_trigger()}>
 					<input
 						type="number"
@@ -683,7 +683,7 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 					/>
 				</Field>
 			</div>
-			<div className="preference-row space-y-1.5 border-b border-border py-3 last:border-b-0">
+			<div className="preference-row flex flex-col gap-1.5 border-b border-border py-3 last:border-b-0">
 				<span className="text-[13px] text-ink">{m.policy_compaction_preset()}</span>
 				<div className="flex flex-wrap gap-1.5">
 					{(Object.keys(conversationCompactionPresets) as ConversationCompactionPreset[]).map(
@@ -782,7 +782,7 @@ export function PolicyMemoryConsolidationFields({ draft, onChange }: PolicyField
 	return (
 		<>
 			<p className="text-xs text-muted-foreground">{m.policy_memory_consolidation_hint()}</p>
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_memory_consolidation_idle()}>
 					<input
 						type="number"
@@ -881,7 +881,7 @@ export function PolicySocialFields({ draft, onChange }: PolicyFieldsProps) {
 				onChange={(value) => updateSocial({ homeChat: value })}
 			/>
 			<p className="text-xs text-muted-foreground">{m.policy_social_hint()}</p>
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_social_refusal_cooldown_hours()}>
 					<input
 						type="number"
@@ -956,7 +956,7 @@ export function PolicyHumanizationFields({ draft, onChange }: PolicyFieldsProps)
 				label={m.policy_humanization_anti_repetition()}
 				onChange={(value) => updateHumanization({ antiRepetitionEnabled: value })}
 			/>
-			<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_humanization_anti_repetition_window()}>
 					<input
 						type="number"

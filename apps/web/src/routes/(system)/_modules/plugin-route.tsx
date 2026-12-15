@@ -70,7 +70,7 @@ export function PluginRoute() {
 	if (plugin === undefined) {
 		return (
 			<div className="grid min-h-64 flex-1 place-items-center text-center">
-				<div className="space-y-2 p-6">
+				<div className="flex flex-col gap-2 p-6">
 					<p className="text-lg font-semibold text-ink">{m.plugins_unknown()}</p>
 					<p className="text-xs text-muted-foreground">{m.plugins_unknown_description()}</p>
 					<Link className="text-xs text-primary underline-offset-4 hover:underline" to="/plugins">

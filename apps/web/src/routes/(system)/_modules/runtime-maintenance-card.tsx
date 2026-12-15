@@ -1,12 +1,14 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Power, RefreshCw, Rocket, Square } from "lucide-react";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { EditorialGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 export function RuntimeMaintenanceCard() {
 	const toast = useToast();
@@ -40,12 +42,13 @@ export function RuntimeMaintenanceCard() {
 			},
 		}),
 	);
+	const [pendingMode, setPendingMode] = useState<"restart" | "update" | null>(null);
 	const status = restart.data;
 	const active = status?.status === "scheduled" || status?.status === "executing";
 	return (
 		<EditorialGroup framed title={m.runtime_maintenance_title()}>
 			{active ? (
-				<div className="space-y-0.5 border-b border-border px-4 py-3 text-xs text-amber">
+				<div className="flex flex-col gap-0.5 border-b border-border py-3 text-xs text-amber">
 					<div className="text-[13px]">
 						{status.mode === "update" ? m.runtime_update_pending() : m.runtime_restart_pending()}
 					</div>
@@ -55,19 +58,13 @@ export function RuntimeMaintenanceCard() {
 					<div>{status.reason}</div>
 				</div>
 			) : null}
-			<div className="flex flex-wrap gap-2 px-4 py-3">
+			<div className="flex flex-wrap gap-2 py-3">
 				<Button
 					disabled={schedule.isPending || active}
 					leadingIcon={<Power />}
 					size="sm"
 					variant="outline"
-					onClick={() =>
-						schedule.mutate({
-							delaySeconds: 60,
-							mode: "restart",
-							reason: "restart requested from WebUI",
-						})
-					}
+					onClick={() => setPendingMode("restart")}
 				>
 					{m.runtime_restart_in_minute()}
 				</Button>
@@ -75,13 +72,7 @@ export function RuntimeMaintenanceCard() {
 					disabled={schedule.isPending || active}
 					leadingIcon={<Rocket />}
 					size="sm"
-					onClick={() =>
-						schedule.mutate({
-							delaySeconds: 60,
-							mode: "update",
-							reason: "update requested from WebUI",
-						})
-					}
+					onClick={() => setPendingMode("update")}
 				>
 					{m.runtime_update_in_minute()}
 				</Button>
@@ -98,6 +89,52 @@ export function RuntimeMaintenanceCard() {
 					</Button>
 				) : null}
 			</div>
+			<Modal
+				open={pendingMode !== null}
+				onOpenChange={(open) => {
+					if (!open) setPendingMode(null);
+				}}
+				title={
+					pendingMode === "update" ? m.runtime_update_in_minute() : m.runtime_restart_in_minute()
+				}
+				description={
+					pendingMode === "update"
+						? m.runtime_update_confirm_description()
+						: m.runtime_restart_confirm_description()
+				}
+			>
+				<ModalActions>
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						disabled={schedule.isPending}
+						onClick={() => setPendingMode(null)}
+					>
+						{m.cancel()}
+					</Button>
+					<Button
+						type="button"
+						variant="danger"
+						size="sm"
+						loading={schedule.isPending}
+						onClick={() => {
+							const mode = pendingMode;
+							if (mode === null) return;
+							schedule.mutate(
+								{
+									delaySeconds: 60,
+									mode,
+									reason: `${mode} requested from WebUI`,
+								},
+								{ onSuccess: () => setPendingMode(null) },
+							);
+						}}
+					>
+						{pendingMode === "update" ? m.runtime_update_in_minute() : m.runtime_restart_in_minute()}
+					</Button>
+				</ModalActions>
+			</Modal>
 		</EditorialGroup>
 	);
 }

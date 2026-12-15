@@ -12,8 +12,11 @@ test.describe("conversation policy and approval state", () => {
 		// The conversation policy lives in the session inspector's Triggers tab.
 		const inspector = page.getByRole("complementary", { name: "Session inspector" });
 		await inspector.getByRole("tab", { name: "Triggers" }).click();
-		await expect(inspector.getByLabel("Private access")).toHaveValue("open");
-		await inspector.getByLabel("Private access").selectOption("allowlist");
+		const privateAccess = inspector.getByRole("combobox", { name: "Private access" });
+		await expect(privateAccess).toHaveText("Open");
+		await privateAccess.click();
+		await page.getByRole("option", { name: "Allowlist only" }).click();
+		await expect(privateAccess).toHaveText("Allowlist only");
 		await inspector.getByLabel("Allowlist IDs").fill("e2e-approved-peer");
 		await inspector.getByRole("button", { name: "Save policy" }).click();
 		await expect(page.getByText("Policy saved")).toBeVisible();
@@ -32,7 +35,9 @@ test.describe("conversation policy and approval state", () => {
 		await expect(page.getByRole("heading", { name: title })).toBeVisible();
 		const reloadedInspector = page.getByRole("complementary", { name: "Session inspector" });
 		await reloadedInspector.getByRole("tab", { name: "Triggers" }).click();
-		await expect(reloadedInspector.getByLabel("Private access")).toHaveValue("allowlist");
+		await expect(reloadedInspector.getByRole("combobox", { name: "Private access" })).toHaveText(
+			"Allowlist only",
+		);
 		await expect(reloadedInspector.getByLabel("Allowlist IDs")).toHaveValue("e2e-approved-peer");
 		// A second save must append a revision and keep exactly one active row.
 		await reloadedInspector.getByLabel("Allowlist IDs").fill("e2e-approved-peer-2");

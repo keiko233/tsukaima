@@ -4,12 +4,20 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Pin, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MemoryRow, MemoryScope, MemoryStatus } from "@tsukaima/contracts";
+import {
+	EditorialSelect,
+	EditorialSelectContent,
+	EditorialSelectItem,
+	EditorialSelectTrigger,
+	EditorialSelectValue,
+} from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
+import { NumberField } from "../../_modules/ui/number-field";
 import { MemoryRows } from "./memory-rows";
 import { SystemPage } from "./page-header";
 
@@ -41,27 +49,30 @@ const fieldClass =
 const textareaClass =
 	"min-h-16 w-full rounded-sm border border-line2 bg-transparent px-2 py-1.5 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-function StatusFilter({
-	value,
+function FilterSelect({
+	label,
 	onChange,
+	options,
+	value,
 }: {
-	value: MemoryStatus | "";
-	onChange: (value: MemoryStatus | "") => void;
+	label: string;
+	onChange: (value: string) => void;
+	options: readonly { readonly label: string; readonly value: string }[];
+	value: string;
 }) {
 	return (
-		<select
-			aria-label={m.memories_filter_status()}
-			className={fieldClass}
-			value={value}
-			onChange={(event) => onChange(event.target.value as MemoryStatus | "")}
-		>
-			<option value="">{m.memories_filter_all_statuses()}</option>
-			{STATUSES.map((status) => (
-				<option key={status} value={status}>
-					{m.memories_status({ status })}
-				</option>
-			))}
-		</select>
+		<EditorialSelect value={value} onValueChange={onChange}>
+			<EditorialSelectTrigger aria-label={label} variant="field">
+				<EditorialSelectValue />
+			</EditorialSelectTrigger>
+			<EditorialSelectContent>
+				{options.map((option) => (
+					<EditorialSelectItem key={option.value} value={option.value} label={option.label}>
+						{option.label}
+					</EditorialSelectItem>
+				))}
+			</EditorialSelectContent>
+		</EditorialSelect>
 	);
 }
 
@@ -185,6 +196,13 @@ export function MemoriesPage({
 		setImportance(memory.importance);
 		setExpiresAt(memory.expiresAt ?? "");
 	};
+	const editDirty =
+		editing !== undefined &&
+		(summary !== editing.summary ||
+			content !== editing.content ||
+			importance !== editing.importance ||
+			expiresAt !== (editing.expiresAt ?? ""));
+	const editValid = Number.isFinite(importance) && importance >= 0 && importance <= 1;
 	const saveEdit = () => {
 		if (editing === undefined) return;
 		update.mutate({
@@ -198,7 +216,7 @@ export function MemoriesPage({
 
 	const body = (
 		<>
-			<section className="space-y-3">
+			<section className="flex flex-col gap-3">
 				<header>
 					<h2 className="text-sm font-semibold text-ink">{m.memories_list_title()}</h2>
 				</header>
@@ -210,33 +228,33 @@ export function MemoriesPage({
 						onChange={setSearch}
 						leftIcon={<Search />}
 					/>
-					<select
-						aria-label={m.memories_filter_scope()}
-						className={fieldClass}
+					<FilterSelect
+						label={m.memories_filter_scope()}
+						options={[
+							{ label: m.memories_filter_all_scopes(), value: "" },
+							...SCOPES.map((value) => ({ label: m.memories_scope({ scope: value }), value })),
+						]}
 						value={scope}
-						onChange={(event) => setScope(event.target.value as MemoryScope | "")}
-					>
-						<option value="">{m.memories_filter_all_scopes()}</option>
-						{SCOPES.map((value) => (
-							<option key={value} value={value}>
-								{m.memories_scope({ scope: value })}
-							</option>
-						))}
-					</select>
-					<select
-						aria-label={m.memories_filter_kind()}
-						className={fieldClass}
+						onChange={(value) => setScope(value as MemoryScope | "")}
+					/>
+					<FilterSelect
+						label={m.memories_filter_kind()}
+						options={[
+							{ label: m.memories_filter_all_kinds(), value: "" },
+							...KINDS.map((value) => ({ label: m.memories_kind({ kind: value }), value })),
+						]}
 						value={kind}
-						onChange={(event) => setKind(event.target.value)}
-					>
-						<option value="">{m.memories_filter_all_kinds()}</option>
-						{KINDS.map((value) => (
-							<option key={value} value={value}>
-								{m.memories_kind({ kind: value })}
-							</option>
-						))}
-					</select>
-					<StatusFilter value={status} onChange={setStatus} />
+						onChange={setKind}
+					/>
+					<FilterSelect
+						label={m.memories_filter_status()}
+						options={[
+							{ label: m.memories_filter_all_statuses(), value: "" },
+							...STATUSES.map((value) => ({ label: m.memories_status({ status: value }), value })),
+						]}
+						value={status}
+						onChange={(value) => setStatus(value as MemoryStatus | "")}
+					/>
 				</div>
 				<div className="flex flex-wrap items-end gap-2">
 					<Button
@@ -271,61 +289,57 @@ export function MemoriesPage({
 				) : memories.isError ? (
 					<p className="text-sm text-destructive">{errorMessage(memories.error)}</p>
 				) : (
-					<>
-						<MemoryRows emptyLabel={m.memories_empty()} memories={memories.data} />
-						<div className="divide-y divide-border/60 border-t border-border">
-							{memories.data?.map((memory) => (
-								<div
-									key={`actions-${memory.id}`}
-									className="flex flex-wrap items-center gap-1 py-1"
+					<MemoryRows
+						actions={(memory) => (
+							<>
+								{memory.status === "pending" ? (
+									<>
+										<Button
+											size="sm"
+											variant="ghost"
+											disabled={action.isPending || reject.isPending}
+											onClick={() => action.mutate({ id: memory.id })}
+										>
+											<Check className="size-3.5" />
+											{m.memories_approve()}
+										</Button>
+										<Button
+											size="sm"
+											variant="ghost"
+											disabled={action.isPending || reject.isPending}
+											onClick={() => reject.mutate({ id: memory.id })}
+										>
+											<X className="size-3.5" />
+											{m.memories_reject()}
+										</Button>
+									</>
+								) : null}
+								<Button size="sm" variant="ghost" onClick={() => openEdit(memory)}>
+									{m.memories_edit()}
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									disabled={pin.isPending}
+									onClick={() => pin.mutate({ id: memory.id, pinned: !memory.pinned })}
 								>
-									<span className="min-w-0 max-w-40 truncate font-mono text-[11px] text-muted-foreground">
-										{memory.summary}
-									</span>
-									{memory.status === "pending" ? (
-										<>
-											<Button
-												size="sm"
-												variant="ghost"
-												onClick={() => action.mutate({ id: memory.id })}
-											>
-												<Check className="size-3.5" />
-												{m.memories_approve()}
-											</Button>
-											<Button
-												size="sm"
-												variant="ghost"
-												onClick={() => reject.mutate({ id: memory.id })}
-											>
-												<X className="size-3.5" />
-												{m.memories_reject()}
-											</Button>
-										</>
-									) : null}
-									<Button size="sm" variant="ghost" onClick={() => openEdit(memory)}>
-										{m.memories_edit()}
-									</Button>
-									<Button
-										size="sm"
-										variant="ghost"
-										onClick={() => pin.mutate({ id: memory.id, pinned: !memory.pinned })}
-									>
-										<Pin className="size-3.5" />
-										{memory.pinned ? m.memories_unpin() : m.memories_pin()}
-									</Button>
-									<Button
-										size="sm"
-										variant="ghost"
-										disabled={memory.status === "revoked"}
-										onClick={() => revoke.mutate({ id: memory.id })}
-									>
-										<Trash2 className="size-3.5" />
-										{m.memories_revoke()}
-									</Button>
-								</div>
-							))}
-						</div>
-					</>
+									<Pin className="size-3.5" />
+									{memory.pinned ? m.memories_unpin() : m.memories_pin()}
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									disabled={memory.status === "revoked" || revoke.isPending}
+									onClick={() => revoke.mutate({ id: memory.id })}
+								>
+									<Trash2 className="size-3.5" />
+									{m.memories_revoke()}
+								</Button>
+							</>
+						)}
+						emptyLabel={m.memories_empty()}
+						memories={memories.data}
+					/>
 				)}
 			</section>
 			<Modal
@@ -337,7 +351,7 @@ export function MemoriesPage({
 				description={m.memories_edit_description()}
 				className="max-w-xl"
 			>
-				<div className="space-y-3">
+				<div className="flex flex-col gap-3">
 					<label className="flex flex-col gap-1.5 text-xs font-medium">
 						<span>{m.memories_field_summary()}</span>
 						<textarea
@@ -357,14 +371,15 @@ export function MemoriesPage({
 					<div className="grid gap-3 sm:grid-cols-2">
 						<label className="flex flex-col gap-1.5 text-xs font-medium">
 							<span>{m.memories_field_importance()}</span>
-							<input
-								type="number"
+							<NumberField
+								className={fieldClass}
+								id="memory-importance"
+								invalid={!editValid}
 								min={0}
 								max={1}
 								step={0.05}
-								className={fieldClass}
 								value={importance}
-								onChange={(event) => setImportance(Number(event.target.value))}
+								onChange={setImportance}
 							/>
 						</label>
 						<label className="flex flex-col gap-1.5 text-xs font-medium">
@@ -385,7 +400,7 @@ export function MemoriesPage({
 						<Button variant="ghost" onClick={() => setEditing(undefined)}>
 							{m.cancel()}
 						</Button>
-						<Button disabled={update.isPending} onClick={saveEdit}>
+						<Button disabled={!editDirty || !editValid || update.isPending} onClick={saveEdit}>
 							{m.save()}
 						</Button>
 					</ModalActions>
@@ -394,7 +409,7 @@ export function MemoriesPage({
 		</>
 	);
 
-	if (embedded) return <div className="space-y-4">{body}</div>;
+	if (embedded) return <div className="flex flex-col gap-4">{body}</div>;
 	return (
 		<SystemPage description={m.memories_description()} title={m.nav_memories()}>
 			{body}

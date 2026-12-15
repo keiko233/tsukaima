@@ -24,9 +24,9 @@ export function EditorialPageHeader({
 }: EditorialPageHeaderProps) {
 	const Heading = headingLevel === 1 ? "h1" : "h2";
 	return (
-		<header className={cn("space-y-3", className)}>
+		<header className={cn("flex flex-col gap-3", className)}>
 			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="min-w-0 space-y-1">
+				<div className="flex min-w-0 flex-col gap-1">
 					{eyebrow != null && (
 						<div className="text-[13px] font-medium text-muted-foreground">
 							{eyebrow}

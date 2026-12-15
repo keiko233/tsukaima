@@ -13,6 +13,7 @@ import { useState } from "react";
 import { TERMINAL_GOAL_STATUSES, type GoalControlMode } from "@tsukaima/contracts";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+import { FieldSelect } from "../../_modules/ui/field-select";
 
 export function GoalsIndexPage() {
 	const navigate = useNavigate();
@@ -66,30 +67,32 @@ export function GoalsIndexPage() {
 				>
 					<div className="text-sm font-medium">{m.goals_create_heading()}</div>
 					<div className="grid gap-3 sm:grid-cols-2">
-						<label className="space-y-1 text-xs">
+						<div className="flex flex-col gap-1 text-xs">
 							<span className="text-muted-foreground">{m.goals_field_adapter()}</span>
-							<select
+							<FieldSelect
+								label={m.goals_field_adapter()}
+								options={[
+									{ label: m.goals_adapter_device(), value: "device" },
+									{ label: m.goals_adapter_workflow(), value: "workflow" },
+								]}
 								value={adapterKind}
-								onChange={(e) => setAdapterKind(e.target.value as "device" | "workflow")}
-								className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
-							>
-								<option value="device">{m.goals_adapter_device()}</option>
-								<option value="workflow">{m.goals_adapter_workflow()}</option>
-							</select>
-						</label>
-						<label className="space-y-1 text-xs">
+								onChange={(value) => setAdapterKind(value as "device" | "workflow")}
+							/>
+						</div>
+						<div className="flex flex-col gap-1 text-xs">
 							<span className="text-muted-foreground">{m.goals_field_mode()}</span>
-							<select
+							<FieldSelect
+								label={m.goals_field_mode()}
+								options={[
+									{ label: m.goals_mode_bounded(), value: "complete_when_done" },
+									{ label: m.goals_mode_open_ended(), value: "open_ended" },
+								]}
 								value={mode}
-								onChange={(e) =>
-									setMode(e.target.value as "complete_when_done" | "open_ended")
+								onChange={(value) =>
+									setMode(value as "complete_when_done" | "open_ended")
 								}
-								className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
-							>
-								<option value="complete_when_done">{m.goals_mode_bounded()}</option>
-								<option value="open_ended">{m.goals_mode_open_ended()}</option>
-							</select>
-						</label>
+							/>
+						</div>
 					</div>
 
 					<div className="grid gap-3 sm:grid-cols-2">
@@ -349,15 +352,17 @@ export function GoalDetailPage() {
 						}}
 						className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3"
 					>
-						<select
+						<FieldSelect
+							className="w-44"
+							label={m.goals_field_control_mode()}
+							options={[
+								{ label: m.goals_control_steer(), value: "steer" },
+								{ label: m.goals_control_follow_up(), value: "follow_up" },
+								{ label: m.goals_control_update_objective(), value: "update_objective" },
+							]}
 							value={steerMode}
-							onChange={(e) => setSteerMode(e.target.value as GoalControlMode)}
-							className="rounded border border-border bg-background px-2 py-1.5 text-xs"
-						>
-							<option value="steer">steer</option>
-							<option value="follow_up">follow_up</option>
-							<option value="update_objective">update_objective</option>
-						</select>
+							onChange={(value) => setSteerMode(value as GoalControlMode)}
+						/>
 						<input
 							type="text"
 							value={steerText}
