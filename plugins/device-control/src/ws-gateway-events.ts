@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type {
-	DeviceHostCommandPayload,
-	DeviceHostEnvelope,
-	DeviceNodeEventPayload,
-	DeviceTargetDescriptor,
-	DeviceWatcherSpec,
+import {
+	DeviceBinaryFrameKind,
+	decodeTskbFrame,
+	deviceObserveBinaryMetaSchema,
+	unpackImageFlags,
+	type DeviceHostCommandPayload,
+	type DeviceHostEnvelope,
+	type DeviceNodeEnvelope,
+	type DeviceNodeEventPayload,
+	type DeviceObservationResult,
+	type DeviceStreamCodec,
+	type DeviceTargetDescriptor,
+	type DeviceWatcherSpec,
+	type TskbDecodedFrame,
 } from "@tsukaima/contracts";
 import type { PluginIngressPrincipal, PluginIngressSocket } from "@tsukaima/sdk";
 import type {
@@ -27,9 +35,24 @@ export type LocalNodeCommandHandler = (
 	signal?: AbortSignal,
 ) => Promise<unknown>;
 
+export type BinaryMediaListener = (
+	nodeId: string,
+	rawPacket: Uint8Array,
+	decoded: TskbDecodedFrame,
+) => void;
+
+export interface NodeCapabilities {
+	readonly binaryFrames: boolean;
+	readonly nodeId: string;
+	readonly protocolVersion: number;
+	readonly supportsVideoStream: boolean;
+	readonly videoCodecs: readonly DeviceStreamCodec[];
+}
+
 export interface ConnectedNodeSession {
 	readonly authActorId: string;
 	readonly authKind: PluginIngressPrincipal["kind"] | "builtin-host";
+	readonly binaryFrames?: boolean;
 	readonly builtin?: boolean;
 	readonly connectedAtMs: number;
 	hostname?: string;
@@ -37,10 +60,12 @@ export interface ConnectedNodeSession {
 	readonly localHandler?: LocalNodeCommandHandler;
 	readonly nodeId: string;
 	nodeName: string;
+	readonly protocolVersion?: number;
 	readonly remoteAddress?: string;
 	readonly socket?: GatewayIngressSocket;
 	targets: Map<string, DeviceTargetDescriptor>;
 	version: string;
+	readonly videoCodecs?: readonly DeviceStreamCodec[];
 }
 
 export interface PendingGatewayRpc {
@@ -51,6 +76,7 @@ export interface PendingGatewayRpc {
 }
 
 const MAX_EVENT_RING = 32;
+const textDecoder = new TextDecoder();
 
 export function appendEventRing(events: DeviceEventRecord[], record: DeviceEventRecord): void {
 	events.push(record);
@@ -220,6 +246,182 @@ export function buildGatewaySnapshot(input: {
 		nodes,
 		watchers: Array.from(input.watchers.values()),
 	};
+}
+
+export function resolveNodeCapabilities(
+	nodes: ReadonlyMap<string, ConnectedNodeSession>,
+	targetId: string,
+): NodeCapabilities | null {
+	for (const session of nodes.values()) {
+		const target = session.targets.get(targetId);
+		if (target !== undefined) {
+			return {
+				binaryFrames: session.binaryFrames === true,
+				nodeId: session.nodeId,
+				protocolVersion: session.protocolVersion ?? 1,
+				supportsVideoStream: target.capabilities.includes("video.stream"),
+				videoCodecs: session.videoCodecs ?? [],
+			};
+		}
+	}
+	return null;
+}
+
+export function applyNodeHeartbeat(
+	nodes: ReadonlyMap<string, ConnectedNodeSession>,
+	socket: GatewayIngressSocket,
+	envelope: Extract<DeviceNodeEnvelope, { type: "node.heartbeat" }>,
+): boolean {
+	const session = nodes.get(envelope.nodeId);
+	if (session === undefined || session.socket !== socket) return false;
+	const now = Date.now();
+	session.lastHeartbeatMs = now;
+	if (envelope.targets === undefined) return false;
+	const nextTargets = mergeTargetDescriptorsPreservingYield(envelope.targets, session.targets);
+	const targetsChanged = !areTargetMapsSemanticallyEqual(session.targets, nextTargets, now);
+	session.targets = nextTargets;
+	return targetsChanged;
+}
+
+export function applyNodeHelloHandshake(options: {
+	readonly envelope: Extract<DeviceNodeEnvelope, { type: "node.hello" }>;
+	readonly heartbeatIntervalMs: number;
+	readonly nodes: Map<string, ConnectedNodeSession>;
+	readonly sendEnvelope: (socket: GatewayIngressSocket, envelope: DeviceHostEnvelope) => void;
+	readonly socket: GatewayIngressSocket;
+	readonly watchers: ReadonlyMap<string, DeviceWatcherSpec>;
+}): boolean {
+	const { envelope, heartbeatIntervalMs, nodes, sendEnvelope, socket, watchers } = options;
+	const now = Date.now();
+	const previous = nodes.get(envelope.nodeId);
+	if (previous?.builtin === true) {
+		try {
+			socket.close(1008, "reserved_builtin_node_id");
+		} catch {}
+		return false;
+	}
+	if (previous?.socket !== undefined && previous.socket !== socket) {
+		try {
+			previous.socket.close(1000, "superseded");
+		} catch {}
+	}
+	socket.state.nodeId = envelope.nodeId;
+	const targets = mergeTargetDescriptorsPreservingYield(envelope.targets, previous?.targets);
+	nodes.set(envelope.nodeId, {
+		authActorId: socket.principal.actorId,
+		authKind: socket.principal.kind,
+		...(envelope.binaryFrames === undefined ? {} : { binaryFrames: envelope.binaryFrames }),
+		connectedAtMs: now,
+		...(envelope.hostname === undefined ? {} : { hostname: envelope.hostname }),
+		lastHeartbeatMs: now,
+		nodeId: envelope.nodeId,
+		nodeName: envelope.nodeName,
+		...(envelope.protocolVersion === undefined
+			? {}
+			: { protocolVersion: envelope.protocolVersion }),
+		...(socket.remoteAddress === undefined ? {} : { remoteAddress: socket.remoteAddress }),
+		socket,
+		targets,
+		version: envelope.version,
+		...(envelope.videoCodecs === undefined ? {} : { videoCodecs: envelope.videoCodecs }),
+	});
+	const negotiatedBinary = envelope.binaryFrames === true;
+	const negotiatedVersion = negotiatedBinary ? 2 : Math.min(envelope.protocolVersion ?? 1, 2);
+	sendEnvelope(socket, {
+		acceptedAtMs: now,
+		...(negotiatedBinary
+			? { binaryFrames: true, protocolVersion: 2 }
+			: envelope.protocolVersion !== undefined || envelope.binaryFrames !== undefined
+				? { binaryFrames: false, protocolVersion: negotiatedVersion }
+				: {}),
+		heartbeatIntervalMs,
+		nodeId: envelope.nodeId,
+		type: "host.welcome",
+	});
+	for (const watcher of watchers.values()) {
+		if (targets.has(watcher.targetId)) {
+			sendEnvelope(socket, {
+				payload: { command: "watch.upsert", watcher },
+				requestId: randomUUID(),
+				type: "host.command",
+			});
+		}
+	}
+	return true;
+}
+
+export function handleNodeBinaryMessage(options: {
+	readonly binaryMediaListeners: ReadonlySet<BinaryMediaListener>;
+	readonly nodes: ReadonlyMap<string, ConnectedNodeSession>;
+	readonly pending: Map<string, PendingGatewayRpc>;
+	readonly rawPacket: Uint8Array;
+	readonly socket: GatewayIngressSocket;
+}): void {
+	const { binaryMediaListeners, nodes, pending, rawPacket, socket } = options;
+	const nodeId = socket.state.nodeId;
+	if (nodeId === undefined) return;
+	const session = nodes.get(nodeId);
+	if (session === undefined || session.socket !== socket) return;
+	const decoded = decodeTskbFrame(rawPacket);
+	if (decoded === null) return;
+
+	if (decoded.kind === DeviceBinaryFrameKind.OBSERVE_BINARY) {
+		if (decoded.metaBytes.byteLength === 0) return;
+		let rawMeta: unknown;
+		try {
+			rawMeta = JSON.parse(textDecoder.decode(decoded.metaBytes));
+		} catch {
+			return;
+		}
+		const checked = deviceObserveBinaryMetaSchema.safeParse(rawMeta);
+		if (!checked.success) return;
+		const meta = checked.data;
+		const rpc = pending.get(meta.requestId);
+		if (rpc === undefined || rpc.nodeId !== nodeId) return;
+		clearTimeout(rpc.timer);
+		pending.delete(meta.requestId);
+		const { mimeType } = unpackImageFlags(decoded.flags);
+		const frame =
+			decoded.payload.byteLength > 0
+				? {
+						base64Data: Buffer.from(
+							decoded.payload.buffer,
+							decoded.payload.byteOffset,
+							decoded.payload.byteLength,
+						).toString("base64"),
+						height: meta.resolution.height,
+						mimeType,
+						...(meta.somAnnotated === undefined ? {} : { somAnnotated: meta.somAnnotated }),
+						width: meta.resolution.width,
+					}
+				: undefined;
+		const observation: DeviceObservationResult = {
+			...(meta.activeApp === undefined ? {} : { activeApp: meta.activeApp }),
+			...(meta.captureBackend === undefined ? {} : { captureBackend: meta.captureBackend }),
+			capturedAtMs: meta.capturedAtMs,
+			...(frame === undefined ? {} : { frame }),
+			...(meta.frameUnavailableReason === undefined
+				? {}
+				: { frameUnavailableReason: meta.frameUnavailableReason }),
+			...(meta.inputBackend === undefined ? {} : { inputBackend: meta.inputBackend }),
+			resolution: meta.resolution,
+			targetId: meta.targetId,
+			...(meta.uiNodes === undefined ? {} : { uiNodes: meta.uiNodes }),
+		};
+		rpc.resolve(observation);
+		return;
+	}
+
+	if (
+		decoded.kind === DeviceBinaryFrameKind.VIDEO_CHUNK ||
+		decoded.kind === DeviceBinaryFrameKind.PREVIEW_IMAGE
+	) {
+		for (const listener of binaryMediaListeners) {
+			try {
+				listener(nodeId, rawPacket, decoded);
+			} catch {}
+		}
+	}
 }
 
 export function invokeLocalNodeHandler(

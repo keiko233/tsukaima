@@ -8,6 +8,7 @@ import { HostSshManager, type HostSshManagerOptions } from "./host-ssh-manager.t
 import { LiveConsoleIngressController } from "./live-console-ingress.ts";
 import { deviceControlManifest } from "./manifest.ts";
 import { registerDeviceControlRpc } from "./rpc.ts";
+import { DeviceStreamRelayHub } from "./stream-relay.ts";
 import { registerDeviceAccessibilityTool } from "./tools/a11y-tools.ts";
 import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-tools.ts";
 import { registerDeviceExecTool } from "./tools/exec-tools.ts";
@@ -102,7 +103,17 @@ export {
 	type RenderedDeviceFrame,
 	type RgbaSurface,
 } from "./som-renderer.ts";
+export {
+	DeviceStreamRelayHub,
+	type FastInputForwardOptions,
+	type FastInputForwardResult,
+	type StreamRelayMode,
+	type StreamSubscribeOptions,
+	type StreamSubscriber,
+	type StreamSubscriptionInfo,
+} from "./stream-relay.ts";
 export { DeviceGatewayService } from "./ws-gateway.ts";
+export type { BinaryMediaListener, NodeCapabilities } from "./ws-gateway-events.ts";
 export {
 	formatCompactUiTree,
 	ingestObservationResult,
@@ -124,6 +135,7 @@ interface Runtime {
 	readonly gateway: DeviceGatewayService;
 	readonly hostAdb: HostAdbManager;
 	readonly hostSsh: HostSshManager;
+	readonly streamRelay: DeviceStreamRelayHub;
 }
 
 const runtimes = new WeakMap<PluginContext, Runtime>();
@@ -225,7 +237,13 @@ export function createDeviceControlPlugin(
 				});
 			});
 			const frameHub = new DeviceFrameHub(gateway);
-			const consoleIngress = new LiveConsoleIngressController(context, gateway, frameHub);
+			const streamRelay = new DeviceStreamRelayHub(gateway);
+			const consoleIngress = new LiveConsoleIngressController(
+				context,
+				gateway,
+				frameHub,
+				streamRelay,
+			);
 			const hostAdb = new HostAdbManager(context, gateway, config, options);
 			const hostSsh = new HostSshManager(context, gateway, config, options.ssh);
 			registerDeviceObserveTools(context, gateway);
@@ -267,6 +285,7 @@ export function createDeviceControlPlugin(
 				gateway,
 				hostAdb,
 				hostSsh,
+				streamRelay,
 			});
 			updatePluginStatus(context, gateway);
 		},
@@ -278,6 +297,7 @@ export function createDeviceControlPlugin(
 			runtime.disposeDisconnectEvents?.();
 			runtime.disposeSettings?.();
 			runtime.consoleIngress.stop();
+			runtime.streamRelay.stop();
 			runtime.frameHub.stop();
 			await Promise.all([runtime.hostAdb.stop(), runtime.hostSsh.stop()]);
 			await runtime.gateway.stop();
