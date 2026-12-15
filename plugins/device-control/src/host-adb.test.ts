@@ -150,7 +150,7 @@ describe("built-in Host ADB wireless pairing, mDNS discovery, key persistence, a
 						stdout: utf8(`UI hierchary dumped to: /dev/tty\n${uiXml}`),
 					};
 				}
-				if (joined.startsWith("adb -s 192.168.1.88:42555 shell input tap ")) {
+				if (joined.startsWith("adb -s 192.168.1.88:42555 shell input touchscreen tap ")) {
 					tapCalls.push(joined);
 					return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
 				}
@@ -308,7 +308,7 @@ describe("built-in Host ADB wireless pairing, mDNS discovery, key persistence, a
 				).content[0]?.text ?? "{}",
 			);
 			expect(actRes.ok).toBe(true);
-			expect(tapCalls).toEqual(["adb -s 192.168.1.88:42555 shell input tap 1632 945"]);
+			expect(tapCalls).toEqual(["adb -s 192.168.1.88:42555 shell input touchscreen tap 1632 945"]);
 
 			// 7. Zero-token EdgeWatcher works directly on host-adb and injects into turnContext!
 			const watchTool = tools.find((t) => t.name === DEVICE_WATCH_TOOL)!;

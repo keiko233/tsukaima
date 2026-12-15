@@ -296,6 +296,7 @@ export class HostSshManager {
 		rt.watchers.clear();
 		await rt.autopilot.emergencyStopAll();
 		await rt.linuxDriver.releaseAllInputs().catch(() => undefined);
+		await rt.linuxDriver.close().catch(() => undefined);
 		rt.driverByTarget.clear();
 		rt.connected = false;
 		rt.state = "disconnected";

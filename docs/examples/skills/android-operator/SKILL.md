@@ -24,6 +24,7 @@ allowed-tools:
 
 1. **Inspect Connected Android Targets**:
    - Call `device_list` to locate `android:<serial>` targets, screen orientation (`width` x `height`), `captureBackend`, and current `packageName`.
+   - Waydroid windows still require the `android:` target for Android content. The surrounding `linux:` target is only for KDE panels, window controls, and other native desktop surfaces; its pointer clicks do not provide Unity touchscreen input.
    - Use `system` step `{ "kind": "system", "action": "launch_app", "target": "<package.name>" }` to jump directly to a target app rather than swiping across home screens.
 2. **Semantic `device_a11y` First, Vision `device_observe` Second**:
    - For standard native Android apps, call `device_a11y({ op: "query", interactiveOnly: true })` or `device_a11y({ op: "act", action: "click", query: "..." })` to inspect and operate `button`, `textbox`, `switch`, and `scroll_area` elements with zero screenshot latency.

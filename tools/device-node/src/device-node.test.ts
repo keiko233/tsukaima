@@ -196,6 +196,17 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 			x: 500,
 			y: 500,
 		});
+		expect(calls).toContainEqual([
+			"adb",
+			"-s",
+			"emulator-5554",
+			"shell",
+			"input",
+			"touchscreen",
+			"tap",
+			"1",
+			"1",
+		]);
 		await driver.executePrimitive("android:emulator-5554", {
 			action: "pinch",
 			durationMs: 240,

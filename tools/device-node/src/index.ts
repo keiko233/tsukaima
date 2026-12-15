@@ -84,6 +84,7 @@ export {
 	type DeviceDriver,
 	type ExecCommandOptions,
 	type ExecCommandResult,
+	type PersistentCommandProcess,
 } from "./drivers/types.ts";
 export { executeMicroMacro } from "./macro-runner.ts";
 export { EdgeWatcherEngine } from "./watcher-engine.ts";

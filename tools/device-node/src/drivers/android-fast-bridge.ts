@@ -180,13 +180,21 @@ export async function executeAndroidAccessibilityStep(input: {
 		case "select":
 		case "expand":
 		case "collapse":
-			await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+			await requireAdb(serial, [
+				"shell",
+				"input",
+				"touchscreen",
+				"tap",
+				String(pt.x),
+				String(pt.y),
+			]);
 			return;
 		case "long_click": {
 			const hold = step.durationMs ?? 650;
 			await requireAdb(serial, [
 				"shell",
 				"input",
+				"touchscreen",
 				"swipe",
 				String(pt.x),
 				String(pt.y),
@@ -198,12 +206,26 @@ export async function executeAndroidAccessibilityStep(input: {
 		}
 		case "focus":
 			if (node.focused !== true) {
-				await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+				await requireAdb(serial, [
+					"shell",
+					"input",
+					"touchscreen",
+					"tap",
+					String(pt.x),
+					String(pt.y),
+				]);
 			}
 			return;
 		case "clear_text": {
 			if (node.focused !== true) {
-				await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+				await requireAdb(serial, [
+					"shell",
+					"input",
+					"touchscreen",
+					"tap",
+					String(pt.x),
+					String(pt.y),
+				]);
 			}
 			// Try ADBKeyboard clear broadcast first; fall back to MOVE_END + batch DEL / Ctrl+A + DEL.
 			const clearBroadcast = await adb(serial, [
@@ -229,7 +251,14 @@ export async function executeAndroidAccessibilityStep(input: {
 		}
 		case "set_text": {
 			if (node.focused !== true) {
-				await requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+				await requireAdb(serial, [
+					"shell",
+					"input",
+					"touchscreen",
+					"tap",
+					String(pt.x),
+					String(pt.y),
+				]);
 			}
 			const hasExistingValue =
 				(node.value !== undefined && node.value.length > 0) ||
@@ -276,6 +305,7 @@ export async function executeAndroidAccessibilityStep(input: {
 			await requireAdb(serial, [
 				"shell",
 				"input",
+				"touchscreen",
 				"swipe",
 				String(pt.x),
 				String(startY),

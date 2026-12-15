@@ -118,6 +118,7 @@ export const SESSION_DISCOVERY_SCRIPT = [
 	"  fi",
 	"fi",
 	"if command -v python3 >/dev/null 2>&1; then",
+	'  python3 -c \'import ctypes.util, dbus; raise SystemExit(0 if ctypes.util.find_library("ei") else 1)\' >/dev/null 2>&1 && add_tool "kde_eis"',
 	'  HAS_ATSPI=""',
 	"  for td in /usr/lib/girepository-1.0 /usr/lib64/girepository-1.0 /usr/lib/*-linux-gnu/girepository-1.0 /usr/local/lib/girepository-1.0; do",
 	'    if [ -f "$td/Atspi-2.0.typelib" ]; then HAS_ATSPI="1"; break; fi',
@@ -363,12 +364,16 @@ export function resolveLinuxTargetProfile(input: {
 			captureBackend = tools.has("grim") ? "wayland-grim" : "wayland-portal-fallback";
 		}
 
-		const hasLibei = session.eisSocket !== undefined && tools.has("ei-client");
+		const hasLibei =
+			session.compositor === "kde"
+				? tools.has("kde_eis") && (session.env.DBUS_SESSION_BUS_ADDRESS?.length ?? 0) > 0
+				: session.eisSocket !== undefined && tools.has("ei-client");
 		const hasYdotool = tools.has("ydotool");
 		const hasWtype = tools.has("wtype");
 		canPointer = hasLibei || hasYdotool;
 		canKeyboard = hasWtype || hasYdotool;
-		if (hasLibei) inputParts.push("libei");
+		if (tools.has("kde_eis")) inputParts.push("kde-eis");
+		else if (hasLibei) inputParts.push("libei");
 		else if (hasYdotool && hasWtype) inputParts.push("ydotool/wtype");
 		else if (hasYdotool) inputParts.push("ydotool");
 		else if (hasWtype) inputParts.push("wtype");

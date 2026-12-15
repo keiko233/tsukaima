@@ -24,6 +24,7 @@ allowed-tools:
 ## Mode Routing by Game Genre
 
 1. **Tactical / Strategy / Turn-Based Games (Mode A + Mode B — e.g., Arknights, Card RPGs)**:
+   - For Android, Waydroid, or an emulator, always use its `android:` target and `kind: "touch"` steps. Never send Unity canvas input through the `linux:` desktop target: Wayland pointer clicks and Android touchscreen events are separate input channels.
    - Before entering a stage, inspect `/shared/games/<game>/` via `mem_tree` and `mem_read` for squad notes, tile maps, and operator deployment order.
    - **Bullet-Time / Pause-First Planning**: In real-time tactical games with pause-deploy mechanics (such as *Arknights*), trigger the pause/slow-time control first before running multimodal reasoning so cloud VLM latency never misses a wave.
    - Execute drag-and-directional deployments in one atomic `device_act` macro:

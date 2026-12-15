@@ -21,6 +21,7 @@ import {
 	type CommandRunner,
 	type ExecCommandOptions,
 	type ExecCommandResult,
+	type PersistentCommandProcess,
 } from "./types.ts";
 
 const SAFE_UNQUOTED_TOKEN = /^[A-Za-z0-9_./:@%+=,-]+$/u;
@@ -317,6 +318,12 @@ export class SshCommandRunner implements CommandRunner {
 			"-p",
 			String(this.port),
 		];
+	}
+
+	public spawn(command: readonly string[], options?: ExecCommandOptions): PersistentCommandProcess {
+		const remoteCmd = buildRemoteShellCommand(command, options?.env);
+		const argv = [...this.buildSshBaseArgs(), "--", `${this.username}@${this.bareHost}`, remoteCmd];
+		return Bun.spawn(argv, { stderr: "pipe", stdin: "pipe", stdout: "pipe" });
 	}
 
 	public async run(

@@ -9,6 +9,7 @@ import {
 	type DeviceUiNode,
 } from "@tsukaima/contracts";
 import { tryExecuteLinuxAtSpiAction } from "./linux-a11y-bridge.ts";
+import { createKdeEiInputBackend, type KdeEiInputBackend } from "./kde-ei-input-bridge.ts";
 import {
 	captureLinuxScreenshot,
 	detectLinuxActiveWindow,
@@ -75,6 +76,7 @@ export class LinuxDesktopDriver implements DeviceDriver {
 	private lastSyntheticPointer: { readonly x: number; readonly y: number } | undefined;
 	private readonly remote: boolean;
 	private readonly runner: CommandRunner;
+	private kdeEi: KdeEiInputBackend | undefined;
 	private readonly targetId: string;
 
 	public constructor(options: LinuxDesktopDriverOptions = {}) {
@@ -113,6 +115,10 @@ export class LinuxDesktopDriver implements DeviceDriver {
 		if (prev?.kind !== next.kind || prev?.display !== next.display) {
 			this.captureCache = {};
 		}
+		if (prev?.display !== next.display) {
+			this.closeKdeEi();
+			this.kdeEi = undefined;
+		}
 		this.cachedSession = next;
 		return next;
 	}
@@ -137,6 +143,18 @@ export class LinuxDesktopDriver implements DeviceDriver {
 			return this.setCachedSession(parseDiscoveredLinuxSession(decodeUtf8(res.stdout)));
 		}
 		return this.setCachedSession({ env: {}, kind: "headless" });
+	}
+
+	private spawn(command: readonly string[]) {
+		const session = this.cachedSession;
+		if (
+			session === undefined ||
+			!("spawn" in this.runner) ||
+			typeof this.runner.spawn !== "function"
+		) {
+			throw new Error("persistent input is unavailable");
+		}
+		return this.runner.spawn(command, { env: session.env });
 	}
 
 	private async exec(
@@ -225,13 +243,26 @@ export class LinuxDesktopDriver implements DeviceDriver {
 	}
 
 	public async releaseAllInputs(_targetId?: string): Promise<void> {
+		const usedKdeEi = this.kdeEi !== undefined;
+		this.closeKdeEi();
 		const keys = [...this.heldKeys];
 		this.heldKeys.clear();
-		if (keys.length === 0) return;
+		if (usedKdeEi || keys.length === 0) return;
 		const session = await this.resolveSession(false);
 		for (const key of keys) {
 			if (session.kind === "wayland" && hasSessionTool(session, "wtype")) {
 				await this.exec(["wtype", "-m", normalizeWaylandMod(key)], { timeoutMs: 1_500 });
+			} else if (session.kind === "wayland" && hasSessionTool(session, "ydotool")) {
+				await executeLinuxPrimitiveStep(
+					{
+						exec: (cmd, opts) => this.exec(cmd, opts),
+						heldKeys: new Set(),
+						onSyntheticPointer: () => undefined,
+						resolution: this.lastObservedResolution ?? this.fallbackResolution,
+						session,
+					},
+					{ action: "up", key, kind: "keyboard" },
+				);
 			} else if (session.kind === "x11" && hasSessionTool(session, "xdotool")) {
 				await this.exec(["xdotool", "keyup", key], { timeoutMs: 1_500 });
 			}
@@ -377,6 +408,9 @@ export class LinuxDesktopDriver implements DeviceDriver {
 			throw new Error("linux_input_unavailable: no active Wayland or X11 display session");
 		}
 		const resolution = await this.detectResolution(session);
+		if (session.compositor === "kde" && this.kdeEi === undefined) {
+			this.kdeEi = createKdeEiInputBackend(session, (command) => this.spawn(command));
+		}
 		await executeLinuxPrimitiveStep(
 			{
 				exec: (cmd, opts) => this.exec(cmd, opts),
@@ -386,8 +420,18 @@ export class LinuxDesktopDriver implements DeviceDriver {
 				},
 				resolution,
 				session,
+				...(this.kdeEi === undefined ? {} : { kdeEi: this.kdeEi }),
 			},
 			step,
 		);
+	}
+
+	public async close(): Promise<void> {
+		await this.releaseAllInputs();
+	}
+
+	private closeKdeEi(): void {
+		this.kdeEi?.close();
+		this.kdeEi = undefined;
 	}
 }
