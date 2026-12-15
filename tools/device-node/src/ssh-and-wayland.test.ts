@@ -307,6 +307,7 @@ describe("SshKeyManager, SshCommandRunner, and remote Wayland/Waydroid drivers",
 			"192.168.240.112:5555",
 			"shell",
 			"input",
+			"touchscreen",
 			"tap",
 			"640",
 			"360",
@@ -532,6 +533,55 @@ describe("SshKeyManager, SshCommandRunner, and remote Wayland/Waydroid drivers",
 		expect(actOutcome.ok).toBe(false);
 		expect(actOutcome.completedSteps).toBe(0);
 		expect(actOutcome.abortedReason).toContain("linux_input_unavailable(pointer)");
+
+		const ydotoolDriver = new LinuxDesktopDriver({
+			remote: true,
+			runner: {
+				async run(cmd, opts) {
+					if (cmd[0] === "sh" && (cmd[2] ?? "").includes("XDG_RUNTIME_DIR")) {
+						return {
+							exitCode: 0,
+							stderr: "",
+							stdout: new TextEncoder().encode("wayland|/run/user/1000|wayland-0||kde|ydotool\n"),
+						};
+					}
+					executed.push({ cmd, ...(opts?.env === undefined ? {} : { env: opts.env }) });
+					return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+				},
+			},
+			targetId: "linux:ydotool-box",
+		});
+		const beforeKeyboard = executed.length;
+		await ydotoolDriver.executePrimitive("linux:ydotool-box", {
+			action: "hotkey",
+			keys: ["ctrl", "l"],
+			kind: "keyboard",
+		});
+		expect(executed[beforeKeyboard]?.cmd).toEqual([
+			"ydotool",
+			"key",
+			"29:1",
+			"38:1",
+			"38:0",
+			"29:0",
+		]);
+		await ydotoolDriver.executePrimitive("linux:ydotool-box", {
+			action: "press",
+			key: "BackSpace",
+			kind: "keyboard",
+		});
+		expect(executed[beforeKeyboard + 1]?.cmd).toEqual(["ydotool", "key", "14:1", "14:0"]);
+		await ydotoolDriver.executePrimitive("linux:ydotool-box", {
+			action: "long_press",
+			durationMs: 0,
+			kind: "touch",
+			x: 500,
+			y: 500,
+		});
+		const longPressCommands = executed.slice(beforeKeyboard + 2).map((entry) => entry.cmd);
+		expect(longPressCommands).toContainEqual(["ydotool", "click", "0x40"]);
+		expect(longPressCommands).toContainEqual(["ydotool", "click", "0x80"]);
+		expect(longPressCommands).not.toContainEqual(["ydotool", "click", "0xC1"]);
 
 		// Even on X11 where xdotool is expected, a non-zero exitCode must fail the action step
 		const failingX11Driver = new LinuxDesktopDriver({

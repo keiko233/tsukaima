@@ -68,7 +68,7 @@ export function registerDeviceActAndAutopilotTools(
 ): void {
 	const actTool: PluginTool = {
 		description:
-			"Execute a guarded sequence of normalized [0, 1000] or #ref UI actions (pointer, touch, keyboard/CJK text, gamepad, system focus/intents, wait_ui, assert_text) on a connected device or game window. Aborts immediately on assertion mismatch or physical human input.",
+			"Execute a guarded sequence of normalized [0, 1000] or #ref UI actions (pointer, touch, keyboard/CJK text, gamepad, system focus/intents, wait_ui, assert_text) on a connected device or game window. Use an android: target with touch steps for Android/Waydroid content (including Unity); a linux: pointer targets only native desktop surfaces. Aborts immediately on assertion mismatch or physical human input.",
 		async execute(input, invocation) {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
 			const targetId = defaultTargetId(input, gateway);

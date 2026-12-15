@@ -281,16 +281,38 @@ export class AndroidAdbDriver implements DeviceDriver {
 			case "pointer": {
 				const pt = normalizedToPixel({ x: step.x ?? 500, y: step.y ?? 500 }, resolution);
 				if (step.action === "tap" || step.action === "click") {
-					await this.requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+					await this.requireAdb(serial, [
+						"shell",
+						"input",
+						"touchscreen",
+						"tap",
+						String(pt.x),
+						String(pt.y),
+					]);
 				} else if (step.action === "double_click") {
-					await this.requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+					await this.requireAdb(serial, [
+						"shell",
+						"input",
+						"touchscreen",
+						"tap",
+						String(pt.x),
+						String(pt.y),
+					]);
 					await Bun.sleep(60);
-					await this.requireAdb(serial, ["shell", "input", "tap", String(pt.x), String(pt.y)]);
+					await this.requireAdb(serial, [
+						"shell",
+						"input",
+						"touchscreen",
+						"tap",
+						String(pt.x),
+						String(pt.y),
+					]);
 				} else if (step.action === "long_press" || step.action === "right_click") {
 					const hold = step.durationMs ?? 650;
 					await this.requireAdb(serial, [
 						"shell",
 						"input",
+						"touchscreen",
 						"swipe",
 						String(pt.x),
 						String(pt.y),
@@ -306,6 +328,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 					await this.requireAdb(serial, [
 						"shell",
 						"input",
+						"touchscreen",
 						"swipe",
 						String(pt.x),
 						String(pt.y),

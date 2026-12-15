@@ -184,7 +184,7 @@ describe("built-in Host Linux SSH & Waydroid dual-plane bridge", () => {
 					if (remoteCmd.includes("uiautomator dump")) {
 						return { exitCode: 0, stderr: "", stdout: utf8(waydroidUiXml) };
 					}
-					if (remoteCmd.includes("input tap")) {
+					if (remoteCmd.includes("input touchscreen tap")) {
 						remoteTaps.push(remoteCmd);
 						return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
 					}
@@ -391,7 +391,7 @@ describe("built-in Host Linux SSH & Waydroid dual-plane bridge", () => {
 			);
 			expect(JSON.parse(actRes.content[0]!.text!).ok).toBe(true);
 			expect(remoteTaps).toHaveLength(1);
-			expect(remoteTaps[0]).toContain("input tap 1080 620");
+			expect(remoteTaps[0]).toContain("input touchscreen tap 1080 620");
 
 			await tools1.get(DEVICE_WATCH_TOOL)!.execute(
 				{

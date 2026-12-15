@@ -9,6 +9,7 @@ import {
 	type ScopedLinuxExec,
 } from "./linux-capture.ts";
 import { assertLinuxExecSucceeded } from "./linux-session.ts";
+import type { KdeEiInputBackend } from "./kde-ei-input-bridge.ts";
 import { decodeUtf8, type ExecCommandOptions } from "./types.ts";
 
 const WAYLAND_MODIFIERS = new Set([
@@ -21,6 +22,92 @@ const WAYLAND_MODIFIERS = new Set([
 	"win",
 	"meta",
 ]);
+
+const WAYLAND_YDOTOOL_KEYS: Readonly<Record<string, number>> = {
+	"0": 11,
+	"1": 2,
+	"2": 3,
+	"3": 4,
+	"4": 5,
+	"5": 6,
+	"6": 7,
+	"7": 8,
+	"8": 9,
+	"9": 10,
+	a: 30,
+	alt: 56,
+	arrowdown: 108,
+	arrowleft: 105,
+	arrowright: 106,
+	arrowup: 103,
+	b: 48,
+	backspace: 14,
+	c: 46,
+	ctrl: 29,
+	control: 29,
+	d: 32,
+	delete: 111,
+	down: 108,
+	e: 18,
+	end: 107,
+	enter: 28,
+	esc: 1,
+	escape: 1,
+	f: 33,
+	f1: 59,
+	f10: 68,
+	f11: 87,
+	f12: 88,
+	f2: 60,
+	f3: 61,
+	f4: 62,
+	f5: 63,
+	f6: 64,
+	f7: 65,
+	f8: 66,
+	f9: 67,
+	g: 34,
+	h: 35,
+	home: 102,
+	i: 23,
+	j: 36,
+	k: 37,
+	l: 38,
+	left: 105,
+	logo: 125,
+	m: 50,
+	meta: 125,
+	n: 49,
+	o: 24,
+	p: 25,
+	pagedown: 109,
+	pageup: 104,
+	q: 16,
+	r: 19,
+	return: 28,
+	right: 106,
+	s: 31,
+	shift: 42,
+	space: 57,
+	super: 125,
+	t: 20,
+	tab: 15,
+	u: 22,
+	up: 103,
+	v: 47,
+	w: 17,
+	win: 125,
+	x: 45,
+	y: 21,
+	z: 44,
+};
+
+function requireYdotoolKey(key: string): number {
+	const code = WAYLAND_YDOTOOL_KEYS[key.toLowerCase()];
+	if (code === undefined)
+		throw new Error(`linux_input_unavailable(keyboard): unsupported key ${key}`);
+	return code;
+}
 
 export function normalizeWaylandMod(mod: string): string {
 	const lower = mod.toLowerCase();
@@ -35,6 +122,21 @@ export interface LinuxInputExecutionContext {
 	readonly onSyntheticPointer: (pt: { readonly x: number; readonly y: number }) => void;
 	readonly resolution: DeviceResolution;
 	readonly session: DiscoveredLinuxSession;
+	readonly kdeEi?: KdeEiInputBackend;
+}
+
+async function runKdeEi(
+	ctx: LinuxInputExecutionContext,
+	command: readonly string[],
+): Promise<boolean> {
+	if (ctx.kdeEi === undefined) return false;
+	try {
+		await ctx.kdeEi.execute(command);
+		return true;
+	} catch (error) {
+		console.warn("KDE EIS input failed; using fallback", error);
+		return false;
+	}
 }
 
 async function execChecked(
@@ -51,6 +153,7 @@ async function movePointer(ctx: LinuxInputExecutionContext, x: number, y: number
 	ctx.onSyntheticPointer({ x, y });
 	const { exec, session } = ctx;
 	if (session.kind === "wayland") {
+		if (await runKdeEi(ctx, ["move", String(x), String(y)])) return;
 		if (session.eisSocket !== undefined && hasSessionTool(session, "ei-client")) {
 			const eiRes = await exec(
 				["ei-client", "--socket", session.eisSocket, "pointer-abs", String(x), String(y)],
@@ -91,7 +194,8 @@ async function clickButton(ctx: LinuxInputExecutionContext, button: string): Pro
 				"linux_input_unavailable(click): install ydotool (with ydotoold) or enable libei on Wayland",
 			);
 		}
-		const code = button === "3" ? "0xC1" : button === "4" || button === "5" ? "0xC2" : "0xC0";
+		const code =
+			button === "3" ? "0xC1" : button === "4" ? "0xC3" : button === "5" ? "0xC4" : "0xC0";
 		await execChecked(exec, "click", ["ydotool", "click", code]);
 		return;
 	}
@@ -118,12 +222,25 @@ async function sendHotkey(ctx: LinuxInputExecutionContext, keys: readonly string
 			}
 			const res = await exec(args);
 			if (res.exitCode === 0) return;
-			if (session.env.DISPLAY === undefined || !hasSessionTool(session, "xdotool")) {
+			if (
+				(session.env.DISPLAY === undefined || !hasSessionTool(session, "xdotool")) &&
+				!hasSessionTool(session, "ydotool")
+			) {
 				assertLinuxExecSucceeded(res, "hotkey", args);
 			}
 		}
 		if (session.env.DISPLAY !== undefined && hasSessionTool(session, "xdotool")) {
 			await execChecked(exec, "hotkey", ["xdotool", "key", "--clearmodifiers", keys.join("+")]);
+			return;
+		}
+		if (hasSessionTool(session, "ydotool")) {
+			const codes = keys.map(requireYdotoolKey);
+			await execChecked(exec, "hotkey", [
+				"ydotool",
+				"key",
+				...codes.map((code) => `${code}:1`),
+				...codes.toReversed().map((code) => `${code}:0`),
+			]);
 			return;
 		}
 		throw new Error("linux_input_unavailable(hotkey): wtype is not available on Wayland");
@@ -139,7 +256,34 @@ async function sendWaylandKey(
 ): Promise<void> {
 	const { exec, heldKeys, session } = ctx;
 	if (!hasSessionTool(session, "wtype")) {
-		throw new Error("linux_input_unavailable(keyboard): wtype is not available on Wayland");
+		if (!hasSessionTool(session, "ydotool")) {
+			throw new Error("linux_input_unavailable(keyboard): install wtype or ydotool");
+		}
+		const code = requireYdotoolKey(key);
+		const down = action === "down";
+		if (action === "down" || action === "up") {
+			await execChecked(exec, down ? "keydown" : "keyup", [
+				"ydotool",
+				"key",
+				`${code}:${down ? 1 : 0}`,
+			]);
+			if (down) heldKeys.add(key);
+			else heldKeys.delete(key);
+			return;
+		}
+		if (holdMs !== undefined && holdMs > 0) {
+			await execChecked(exec, "keydown", ["ydotool", "key", `${code}:1`]);
+			heldKeys.add(key);
+			try {
+				await Bun.sleep(holdMs);
+			} finally {
+				heldKeys.delete(key);
+				await execChecked(exec, "keyup", ["ydotool", "key", `${code}:0`]);
+			}
+		} else {
+			await execChecked(exec, "key", ["ydotool", "key", `${code}:1`, `${code}:0`]);
+		}
+		return;
 	}
 	const isMod = WAYLAND_MODIFIERS.has(key.toLowerCase());
 	if (action === "down" && isMod) {
@@ -258,6 +402,28 @@ export async function executeLinuxPrimitiveStep(
 		case "pointer":
 		case "touch": {
 			const pt = normalizedToPixel({ x: step.x ?? 500, y: step.y ?? 500 }, resolution);
+			ctx.onSyntheticPointer(pt);
+			if (
+				session.kind === "wayland" &&
+				(step.action === "click" || step.action === "tap") &&
+				(await runKdeEi(ctx, ["click", String(pt.x), String(pt.y)]))
+			) {
+				return;
+			}
+			if (
+				session.kind === "wayland" &&
+				step.action === "long_press" &&
+				(await runKdeEi(ctx, [
+					"drag",
+					String(pt.x),
+					String(pt.y),
+					String(pt.x),
+					String(pt.y),
+					String(step.durationMs ?? 650),
+				]))
+			) {
+				return;
+			}
 			if (step.action === "move") {
 				await movePointer(ctx, pt.x, pt.y);
 			} else if (step.action === "click" || step.action === "tap") {
@@ -273,9 +439,46 @@ export async function executeLinuxPrimitiveStep(
 					]);
 				} else {
 					await movePointer(ctx, pt.x, pt.y);
+					await Bun.sleep(35);
 					await clickButton(ctx, "1");
 				}
 			} else if (step.action === "right_click" || step.action === "long_press") {
+				if (step.action === "long_press") {
+					ctx.onSyntheticPointer(pt);
+					if (session.kind === "wayland" && hasSessionTool(session, "ydotool")) {
+						await execChecked(exec, "long_press_move", [
+							"ydotool",
+							"mousemove",
+							"--absolute",
+							"-x",
+							String(pt.x),
+							"-y",
+							String(pt.y),
+						]);
+						await Bun.sleep(35);
+						await execChecked(exec, "long_press_down", ["ydotool", "click", "0x40"]);
+						try {
+							await Bun.sleep(step.durationMs ?? 650);
+						} finally {
+							await execChecked(exec, "long_press_up", ["ydotool", "click", "0x80"]);
+						}
+					} else {
+						await execChecked(exec, "long_press_move", [
+							"xdotool",
+							"mousemove",
+							String(pt.x),
+							String(pt.y),
+							"mousedown",
+							"1",
+						]);
+						try {
+							await Bun.sleep(step.durationMs ?? 650);
+						} finally {
+							await execChecked(exec, "long_press_up", ["xdotool", "mouseup", "1"]);
+						}
+					}
+					return;
+				}
 				if (session.kind === "x11") {
 					ctx.onSyntheticPointer(pt);
 					await execChecked(exec, "right_click", [
@@ -316,6 +519,19 @@ export async function executeLinuxPrimitiveStep(
 					{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
 					resolution,
 				);
+				if (
+					session.kind === "wayland" &&
+					(await runKdeEi(ctx, [
+						"drag",
+						String(pt.x),
+						String(pt.y),
+						String(end.x),
+						String(end.y),
+						String(step.durationMs ?? 180),
+					]))
+				) {
+					return;
+				}
 				await movePointer(ctx, pt.x, pt.y);
 				if (session.kind === "wayland") {
 					if (!hasSessionTool(session, "ydotool")) {

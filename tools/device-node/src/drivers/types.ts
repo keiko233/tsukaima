@@ -18,7 +18,19 @@ export interface ExecCommandResult {
 	readonly stdout: Uint8Array;
 }
 
+export interface PersistentCommandProcess {
+	readonly exited: Promise<number>;
+	readonly stderr: ReadableStream<Uint8Array>;
+	readonly stdin: {
+		end(): unknown;
+		write(data: Uint8Array): number | Promise<number>;
+	};
+	readonly stdout: ReadableStream<Uint8Array>;
+	kill(): void;
+}
+
 export interface CommandRunner {
+	spawn?(command: readonly string[], options?: ExecCommandOptions): PersistentCommandProcess;
 	run(command: readonly string[], options?: ExecCommandOptions): Promise<ExecCommandResult>;
 }
 
@@ -41,6 +53,14 @@ export interface DeviceDriver {
 
 export function createBunCommandRunner(): CommandRunner {
 	return {
+		spawn(command, options) {
+			return Bun.spawn([...command], {
+				env: { ...process.env, ...options?.env },
+				stderr: "pipe",
+				stdin: "pipe",
+				stdout: "pipe",
+			});
+		},
 		async run(command, options) {
 			const [bin, ...args] = command;
 			if (bin === undefined) {
