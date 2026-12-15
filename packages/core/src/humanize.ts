@@ -1,3 +1,5 @@
+import type { OutboundEmojiPolicy } from "@tsukaima/contracts";
+import { sanitizeOutboundEmojiText } from "./emoji-guard.ts";
 import type { ConversationPacingPolicy } from "@tsukaima/contracts";
 import { boundedReplyDelayMs, splitOnNewlines } from "./output-pacing.ts";
 
@@ -551,4 +553,43 @@ export function isPostSendMetaReportParts(
 	if (parts.some((part) => part.type !== "text")) return false;
 	const text = parts.map((part) => part.text ?? "").join("\n");
 	return isPostSendMetaReport(text);
+}
+
+export interface OutboundTextSanitizeOptions {
+	readonly emojiPolicy?: OutboundEmojiPolicy;
+	readonly metaLeakSanitizeEnabled?: boolean;
+}
+
+export interface OutboundTextSanitizeResult {
+	readonly becameEmpty: boolean;
+	readonly hadEmoji: boolean;
+	readonly metaModified: boolean;
+	readonly removedEmojiCount: number;
+	readonly stripped: readonly string[];
+	readonly text: string;
+}
+
+/**
+ * Single-edge outbound text sanitizer combining meta-leak removal and Unicode emoji
+ * enforcement in one idempotent pass.
+ */
+export function sanitizeOutboundText(
+	text: string,
+	options: OutboundTextSanitizeOptions = {},
+): OutboundTextSanitizeResult {
+	const metaEnabled = options.metaLeakSanitizeEnabled ?? true;
+	const meta = metaEnabled
+		? sanitizeOutboundMetaLeaks(text)
+		: { modified: false, stripped: [] as readonly string[], text };
+	const emoji = sanitizeOutboundEmojiText(meta.text, {
+		policy: options.emojiPolicy ?? "forbid",
+	});
+	return {
+		becameEmpty: emoji.becameEmpty,
+		hadEmoji: emoji.hadEmoji,
+		metaModified: meta.modified,
+		removedEmojiCount: emoji.removedCount,
+		stripped: meta.stripped,
+		text: emoji.text,
+	};
 }

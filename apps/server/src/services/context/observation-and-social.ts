@@ -345,7 +345,7 @@ export async function checkConversationRepetitionRewrite(
 			if (check.rewrite) return { ...check, reason: "repetition" };
 		}
 	}
-	if (humanization.rhythmVarietyEnabled || humanization.repetitionRewriteEnabled) {
+	if (humanization.rhythmVarietyEnabled) {
 		const rhythm = detectRigidRhythm([...replies, replyText], {
 			window: humanization.rhythmWindow,
 		});

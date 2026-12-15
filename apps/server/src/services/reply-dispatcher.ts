@@ -17,8 +17,7 @@ import {
 	isPostSendMetaReportParts,
 	prepareOutboundParts,
 	resolveOutboundEmojiPolicy,
-	sanitizeOutboundEmojiText,
-	sanitizeOutboundMetaLeaks,
+	sanitizeOutboundText,
 	shapedReplyDelayMs,
 	withConversationLock,
 } from "@tsukaima/core";
@@ -857,29 +856,27 @@ export class ReplyDispatcher {
 		conversationId: string,
 		entryId: string,
 	): string {
-		let value = text;
-		if (policy.humanization.metaLeakSanitizeEnabled) {
-			const result = sanitizeOutboundMetaLeaks(value);
-			if (result.modified) {
-				this.#logger.warn("outbound meta-leak sanitized", {
-					conversationId,
-					entryId,
-					stripped: result.stripped,
-				});
-			}
-			value = result.text;
-		}
 		const emojiPolicy = resolveOutboundEmojiPolicy(chatKind, policy.pacing.emojiPolicy);
-		const emoji = sanitizeOutboundEmojiText(value, { policy: emojiPolicy });
-		if (emoji.hadEmoji) {
-			this.#logger.debug("outbound unicode emoji stripped", {
-				becameEmpty: emoji.becameEmpty,
+		const sanitized = sanitizeOutboundText(text, {
+			emojiPolicy,
+			metaLeakSanitizeEnabled: policy.humanization.metaLeakSanitizeEnabled,
+		});
+		if (sanitized.metaModified) {
+			this.#logger.warn("outbound meta-leak sanitized", {
 				conversationId,
 				entryId,
-				removedCount: emoji.removedCount,
+				stripped: sanitized.stripped,
 			});
 		}
-		return emoji.text;
+		if (sanitized.hadEmoji) {
+			this.#logger.debug("outbound unicode emoji stripped", {
+				becameEmpty: sanitized.becameEmpty,
+				conversationId,
+				entryId,
+				removedCount: sanitized.removedEmojiCount,
+			});
+		}
+		return sanitized.text;
 	}
 
 	#sanitizeOutboundParts(
@@ -898,18 +895,16 @@ export class ReplyDispatcher {
 				next.push(part);
 				continue;
 			}
-			let value = part.text;
-			if (policy.humanization.metaLeakSanitizeEnabled) {
-				const result = sanitizeOutboundMetaLeaks(value);
-				if (result.modified) {
-					for (const name of result.stripped) stripped.add(name);
-				}
-				value = result.text;
+			const sanitized = sanitizeOutboundText(part.text, {
+				emojiPolicy,
+				metaLeakSanitizeEnabled: policy.humanization.metaLeakSanitizeEnabled,
+			});
+			if (sanitized.metaModified) {
+				for (const name of sanitized.stripped) stripped.add(name);
 			}
-			const emoji = sanitizeOutboundEmojiText(value, { policy: emojiPolicy });
-			removedEmoji += emoji.removedCount;
-			if (emoji.text.length > 0) {
-				next.push({ text: emoji.text, type: "text" });
+			removedEmoji += sanitized.removedEmojiCount;
+			if (sanitized.text.length > 0) {
+				next.push({ text: sanitized.text, type: "text" });
 			}
 		}
 		if (stripped.size > 0) {
