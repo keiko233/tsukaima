@@ -10,7 +10,7 @@ const PLUGINS = [
 		panel: "Channel status",
 	},
 	{
-		control: "Dry run",
+		control: "Import stickers",
 		id: "sticker-meme",
 		name: "Sticker and meme packs",
 		panel: "Sticker library",
