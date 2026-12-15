@@ -25,6 +25,7 @@ export interface FrozenGoalOwnership {
 export function isVerifiedGoalAdmin(caller: GoalCallerIdentity): boolean {
 	// System callbacks must never escalate privileges to admin.
 	if (caller.isSystem === true) return false;
+	if (caller.isAdmin === false) return false;
 	return caller.chatKind === "webui" || caller.isAdmin === true;
 }
 
@@ -52,6 +53,13 @@ export function authorizeGoalCreate(
 	if (caller.chatKind === "workspace") {
 		return {
 			decision: { allowed: false, reason: "workspace_surface_denied" },
+			ownership,
+		};
+	}
+
+	if (caller.chatKind === "goal") {
+		return {
+			decision: { allowed: false, reason: "goal_surface_cannot_create_goal" },
 			ownership,
 		};
 	}

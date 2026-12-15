@@ -88,7 +88,7 @@ export function computeOmittedSessionTools(
 			...PROMPT_TOOL_NAMES,
 			...SCHEDULE_TOOL_NAMES,
 			...input.proactiveTools,
-			"goal_start",
+			...GOAL_TOOL_NAMES,
 		]) {
 			removed.add(name);
 		}

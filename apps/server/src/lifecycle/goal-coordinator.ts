@@ -9,6 +9,7 @@ import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
 import { DeviceGoalAdapter, type DeviceGoalPort } from "../services/goals/device-goal-adapter.ts";
 import { GoalAdapterRegistry, WorkflowGoalAdapter } from "../services/goals/goal-adapter.ts";
+import { runGoalHostTurn } from "../services/goals/goal-host-turn.ts";
 import { GoalNotifier } from "../services/goals/goal-notifier.ts";
 import { GoalRepository } from "../services/goals/goal-repository.ts";
 import { GoalRunner, type GoalModelTurnPort } from "../services/goals/goal-runner.ts";
@@ -21,6 +22,7 @@ export interface GoalCoordinatorDeps {
 	readonly conversationHost: () => TanStackConversationHost | undefined;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly hooks: HookBus;
+	readonly onGoalSessionStarted?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly runtimeLog: Logger;
 	readonly sessionMessaging: () => SessionMessagingService;
@@ -29,10 +31,10 @@ export interface GoalCoordinatorDeps {
 function createPluginDeviceGoalPort(pluginHost: () => PluginHost): DeviceGoalPort {
 	return {
 		async emergencyStop(targetId?: string): Promise<void> {
-			await pluginHost().invokeRpc(
-				"device-control.emergencyStop",
-				targetId === undefined ? {} : { targetId },
-			);
+			await pluginHost().invokeRpc("device-control.emergencyStop", {
+				clearWatchers: true,
+				...(targetId === undefined ? {} : { targetId }),
+			});
 		},
 		hasTarget(_targetId: string): boolean {
 			return true;
@@ -90,6 +92,12 @@ export class LifecycleGoalCoordinator {
 		};
 
 		const notifier = new GoalNotifier({
+			onError: (error, requestId) => {
+				this.log.warn("goal notification failed", {
+					error: error instanceof Error ? error.message : String(error),
+					requestId,
+				});
+			},
 			port: {
 				async notifyParent({ message, parentSessionId, requestId }) {
 					await deps.sessionMessaging().sendAgentMessage({
@@ -106,24 +114,12 @@ export class LifecycleGoalCoordinator {
 		});
 
 		const modelPort: GoalModelTurnPort = {
-			async runGoalTurn({ goal, prompt }) {
+			async runGoalTurn({ goal, prompt, signal }) {
 				const host = deps.conversationHost();
 				if (host === undefined) {
 					throw new Error("Conversation host is not ready");
 				}
-				const result = await host.submitBackgroundTurn({
-					conversationId: goal.durableConversationId,
-					kind: "proactive",
-					prompt,
-				});
-				const reply =
-					typeof result === "object" &&
-					result !== null &&
-					"reply" in result &&
-					typeof (result as { reply?: unknown }).reply === "string"
-						? (result as { reply: string }).reply
-						: "GOAL_CONTINUE: Step executed.";
-				return { text: reply };
+				return runGoalHostTurn(host, { goal, prompt, signal });
 			},
 		};
 
@@ -139,6 +135,7 @@ export class LifecycleGoalCoordinator {
 			adapters,
 			notifier,
 			onGoalUpdated: emitUpdate,
+			onSessionStarted: deps.onGoalSessionStarted,
 			repo,
 			runner,
 		});

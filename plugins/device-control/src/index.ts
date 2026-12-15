@@ -184,7 +184,11 @@ export function createDeviceControlPlugin(
 						...(payload.eventSeq === undefined ? {} : { eventSeq: payload.eventSeq }),
 						...(payload.goalId === undefined ? {} : { goalId: payload.goalId }),
 						kind: "watcher.triggered",
-						payload: { detail: payload.detail, watcherId: payload.watcherId },
+						payload: {
+							detail: payload.detail,
+							occurredAtMs: payload.occurredAtMs,
+							watcherId: payload.watcherId,
+						},
 						targetId: payload.targetId,
 					});
 				} else if (payload.event === "human.intervened") {

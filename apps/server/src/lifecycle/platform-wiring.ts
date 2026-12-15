@@ -433,6 +433,15 @@ export function createPlatformExecutionGraph(params: {
 		conversationHost: host.conversationHost,
 		domainDatabase: host.domainDatabase,
 		hooks,
+		onGoalSessionStarted: async (goal) => {
+			turnAuth.registerGoalPrincipal(goal.durableConversationId, {
+				isAdmin: goal.ownerIsAdmin,
+				senderId: goal.ownerPlatformId ?? goal.ownerUserId,
+			});
+			await turnAuth.applySessionToolPolicy(goal.durableConversationId, {
+				capabilities: goal.allowedCapabilities,
+			});
+		},
 		pluginHost: () => pluginHost,
 		runtimeLog,
 		sessionMessaging: () => sessionMessaging,

@@ -78,11 +78,14 @@ export class GoalRunner {
 		}
 	}
 
-	async recoverOnStartup(): Promise<readonly GoalRecord[]> {
+	async recoverOnStartup(
+		onRecover?: ((goal: GoalRecord) => Promise<void> | void) | undefined,
+	): Promise<readonly GoalRecord[]> {
 		this.shuttingDown = false;
 		const recoverable = this.repo.listRecoverable();
 		const results: GoalRecord[] = [];
 		for (const goal of recoverable) {
+			await onRecover?.(goal);
 			if (goal.status === "cancelling") {
 				const cancelled = this.repo.transition(
 					goal.id,
@@ -123,7 +126,7 @@ export class GoalRunner {
 						results.push(attention.goal);
 						this.emitUpdate(attention.goal, attention.event);
 						if (attention.event !== undefined) {
-							await this.notifier.maybeNotify(attention.goal, attention.event);
+							await this.notify(attention.goal, attention.event);
 						}
 					}
 					continue;
@@ -154,10 +157,11 @@ export class GoalRunner {
 			}
 			if (goal.status === "waiting") {
 				results.push(goal);
-				if (goal.nextRunAt !== null) {
-					const delay = Math.max(0, Date.parse(goal.nextRunAt) - Date.now());
-					this.schedule(goal.id, delay);
-				}
+				const delay =
+					goal.nextRunAt === null
+						? undefined
+						: Math.max(0, Date.parse(goal.nextRunAt) - Date.now());
+				this.scheduleIdleAware(goal, delay);
 				continue;
 			}
 			if (goal.status === "pending") {
@@ -190,6 +194,27 @@ export class GoalRunner {
 
 	private emitUpdate(goal: GoalRecord, event?: GoalEvent): void {
 		this.onGoalUpdated?.(goal, event);
+	}
+
+	private async notify(goal: GoalRecord, event: GoalEvent): Promise<void> {
+		try {
+			await this.notifier.maybeNotify(goal, event);
+		} catch {
+			// Notification delivery is best-effort. The notifier reports failures and clears its
+			// in-process request id so a later transition can retry.
+		}
+	}
+
+	private scheduleIdleAware(goal: GoalRecord, delayMs?: number): void {
+		const heartbeatMs =
+			goal.lastHeartbeatAt === null ? Date.parse(goal.createdAt) : Date.parse(goal.lastHeartbeatAt);
+		const idleDeadlineMs =
+			(Number.isFinite(heartbeatMs) ? heartbeatMs : Date.now()) + goal.budget.maxIdleMs;
+		const remainingIdleMs = Math.max(0, idleDeadlineMs - Date.now());
+		this.schedule(
+			goal.id,
+			delayMs === undefined ? remainingIdleMs : Math.min(delayMs, remainingIdleMs),
+		);
 	}
 
 	private async withGoalLock<T>(goalId: string, fn: () => Promise<T>): Promise<T> {
@@ -238,8 +263,7 @@ export class GoalRunner {
 					);
 					if (denied !== null) {
 						this.emitUpdate(denied.goal, denied.event);
-						if (denied.event !== undefined)
-							await this.notifier.maybeNotify(denied.goal, denied.event);
+						if (denied.event !== undefined) await this.notify(denied.goal, denied.event);
 					}
 					return;
 				}
@@ -285,8 +309,7 @@ export class GoalRunner {
 				);
 				if (updated !== null) {
 					this.emitUpdate(updated.goal, updated.event);
-					if (updated.event !== undefined)
-						await this.notifier.maybeNotify(updated.goal, updated.event);
+					if (updated.event !== undefined) await this.notify(updated.goal, updated.event);
 				}
 				return;
 			}
@@ -304,8 +327,7 @@ export class GoalRunner {
 				);
 				if (failed !== null) {
 					this.emitUpdate(failed.goal, failed.event);
-					if (failed.event !== undefined)
-						await this.notifier.maybeNotify(failed.goal, failed.event);
+					if (failed.event !== undefined) await this.notify(failed.goal, failed.event);
 				}
 				return;
 			}
@@ -317,8 +339,9 @@ export class GoalRunner {
 				current.status === "pending" ? { eventType: "started", payload: {} } : undefined,
 			);
 			if (started === null) return;
-			const runningGoal = started.goal;
+			let runningGoal = started.goal;
 			this.emitUpdate(runningGoal, started.event);
+			let sideEffectMarked = false;
 
 			const controller = new AbortController();
 			this.controllers.set(goalId, controller);
@@ -330,12 +353,34 @@ export class GoalRunner {
 				const outcome = await adapter.executeStep({
 					goal: runningGoal,
 					pendingMessages: queued,
-					runModelTurn: (prompt) =>
-						this.modelPort.runGoalTurn({
+					runModelTurn: async (prompt) => {
+						if (
+							!sideEffectMarked &&
+							runningGoal.adapterKind === "device" &&
+							runningGoal.targetId !== null
+						) {
+							// The model turn can dispatch mutating device tools. Persist the unknown-outcome
+							// flag before the turn; observation before this point has no side effect.
+							const marked = this.repo.transition(runningGoal.id, runningGoal.version, {
+								checkpoint: {
+									...runningGoal.checkpoint,
+									sideEffectPending: true,
+									updatedAt: new Date().toISOString(),
+								},
+							});
+							if (marked === null) {
+								throw new Error("goal_state_changed_before_side_effect");
+							}
+							runningGoal = marked.goal;
+							sideEffectMarked = true;
+							this.emitUpdate(runningGoal, marked.event);
+						}
+						return this.modelPort.runGoalTurn({
 							goal: runningGoal,
 							prompt,
 							signal: controller.signal,
-						}),
+						});
+					},
 					signal: controller.signal,
 				});
 
@@ -358,8 +403,14 @@ export class GoalRunner {
 				}
 
 				const latest = this.repo.get(goalId);
-				if (latest === null || latest.version !== runningGoal.version) {
-					// Stale worker result: goal was concurrently paused, stopped, or mutated.
+				if (latest === null) {
+					return;
+				}
+				if (latest.version !== runningGoal.version) {
+					// Stale worker result: the goal was concurrently paused/stopped or its objective
+					// was updated. An objective update leaves it running, so resume the loop instead
+					// of stranding it with no timer.
+					if (latest.status === "running") this.schedule(goalId, 0);
 					return;
 				}
 
@@ -399,7 +450,7 @@ export class GoalRunner {
 					);
 					if (done !== null) {
 						this.emitUpdate(done.goal, done.event);
-						if (done.event !== undefined) await this.notifier.maybeNotify(done.goal, done.event);
+						if (done.event !== undefined) await this.notify(done.goal, done.event);
 					}
 				} else if (outcome.kind === "needs_attention") {
 					const attn = this.repo.transition(
@@ -416,7 +467,7 @@ export class GoalRunner {
 					);
 					if (attn !== null) {
 						this.emitUpdate(attn.goal, attn.event);
-						if (attn.event !== undefined) await this.notifier.maybeNotify(attn.goal, attn.event);
+						if (attn.event !== undefined) await this.notify(attn.goal, attn.event);
 					}
 				} else if (outcome.kind === "pause") {
 					const paused = this.repo.transition(
@@ -446,8 +497,7 @@ export class GoalRunner {
 					);
 					if (failed !== null) {
 						this.emitUpdate(failed.goal, failed.event);
-						if (failed.event !== undefined)
-							await this.notifier.maybeNotify(failed.goal, failed.event);
+						if (failed.event !== undefined) await this.notify(failed.goal, failed.event);
 					}
 				} else if (outcome.kind === "wait") {
 					const nextRunAt =
@@ -472,9 +522,7 @@ export class GoalRunner {
 					);
 					if (waiting !== null) {
 						this.emitUpdate(waiting.goal, waiting.event);
-						if (outcome.nextRunAfterMs !== undefined) {
-							this.schedule(goalId, outcome.nextRunAfterMs);
-						}
+						this.scheduleIdleAware(waiting.goal, outcome.nextRunAfterMs);
 					}
 				} else {
 					const delayMs = outcome.nextRunAfterMs ?? 250;
@@ -501,23 +549,28 @@ export class GoalRunner {
 					);
 					if (cont !== null) {
 						this.emitUpdate(cont.goal, cont.event);
-						this.schedule(goalId, delayMs);
+						this.scheduleIdleAware(cont.goal, delayMs);
 					}
 				}
 			} catch (error) {
 				if (controller.signal.aborted || this.shuttingDown) return;
 				const latest = this.repo.get(goalId);
 				if (latest === null || latest.version !== runningGoal.version) return;
-				const reason = error instanceof Error ? error.message : String(error);
+				const errorReason = error instanceof Error ? error.message : String(error);
 				const failures = latest.usage.consecutiveFailures + 1;
 				const exceeded = failures >= latest.budget.maxConsecutiveFailures;
+				const unknownSideEffect = latest.checkpoint.sideEffectPending;
+				const requiresAttention = exceeded || unknownSideEffect;
+				const reason = unknownSideEffect
+					? `unknown_action_outcome_after_error:${errorReason}`
+					: errorReason;
 				const updated = this.repo.transition(
 					latest.id,
 					latest.version,
 					{
 						failureReason: reason,
 						lastHeartbeatAt: new Date().toISOString(),
-						status: exceeded ? "needs_attention" : "waiting",
+						status: requiresAttention ? "needs_attention" : "waiting",
 						usage: {
 							...latest.usage,
 							consecutiveFailures: failures,
@@ -525,16 +578,16 @@ export class GoalRunner {
 						},
 					},
 					{
-						eventType: exceeded ? "needs_attention" : "progress",
+						eventType: requiresAttention ? "needs_attention" : "progress",
 						payload: { consecutiveFailures: failures, error: reason },
 					},
 				);
 				if (updated !== null) {
 					this.emitUpdate(updated.goal, updated.event);
-					if (exceeded && updated.event !== undefined) {
-						await this.notifier.maybeNotify(updated.goal, updated.event);
-					} else if (!exceeded) {
-						this.schedule(goalId, Math.min(5_000, failures * 500));
+					if (requiresAttention && updated.event !== undefined) {
+						await this.notify(updated.goal, updated.event);
+					} else if (!requiresAttention) {
+						this.scheduleIdleAware(updated.goal, Math.min(5_000, failures * 500));
 					}
 				}
 			} finally {

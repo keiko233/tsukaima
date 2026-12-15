@@ -57,6 +57,7 @@ export interface GoalServiceOptions {
 	readonly adminOnlyDeviceGoal?: boolean | undefined;
 	readonly notifier: GoalNotifier;
 	readonly onGoalUpdated?: ((goal: GoalRecord, event?: GoalEvent) => void) | undefined;
+	readonly onSessionStarted?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly repo: GoalRepository;
 	readonly runner: GoalRunner;
 }
@@ -75,6 +76,7 @@ export class GoalService {
 	private readonly adminOnlyDeviceGoal: boolean;
 	private readonly notifier: GoalNotifier;
 	private readonly onGoalUpdated: GoalServiceOptions["onGoalUpdated"];
+	private readonly onSessionStarted: GoalServiceOptions["onSessionStarted"];
 	private readonly repo: GoalRepository;
 	private readonly runner: GoalRunner;
 
@@ -84,12 +86,13 @@ export class GoalService {
 		this.adminOnlyDeviceGoal = options.adminOnlyDeviceGoal ?? true;
 		this.notifier = options.notifier;
 		this.onGoalUpdated = options.onGoalUpdated;
+		this.onSessionStarted = options.onSessionStarted;
 		this.repo = options.repo;
 		this.runner = options.runner;
 	}
 
 	async start(): Promise<readonly GoalRecord[]> {
-		return this.runner.recoverOnStartup();
+		return this.runner.recoverOnStartup(this.onSessionStarted);
 	}
 
 	async stop(): Promise<void> {
@@ -98,6 +101,15 @@ export class GoalService {
 
 	private emit(goal: GoalRecord, event?: GoalEvent): void {
 		this.onGoalUpdated?.(goal, event);
+	}
+
+	private async notify(goal: GoalRecord, event: GoalEvent): Promise<void> {
+		try {
+			await this.notifier.maybeNotify(goal, event);
+		} catch {
+			// The notifier reports delivery failures; notification delivery must not fail a
+			// goal transition or block unrelated recovery.
+		}
 	}
 
 	private requireGoal(goalId: string): GoalRecord {
@@ -136,22 +148,32 @@ export class GoalService {
 			throw new GoalServiceError("BAD_REQUEST", `Unknown goal adapter: ${input.adapterKind}`);
 		}
 
+		const parentSessionId = input.parentSessionId ?? caller.sessionId ?? null;
+		if (input.idempotencyKey !== undefined) {
+			const replay = this.repo.findByIdempotencyKey(parentSessionId, input.idempotencyKey);
+			if (replay !== null) {
+				return {
+					created: false,
+					goalId: replay.id,
+					sessionId: replay.sessionId,
+					status: replay.status,
+				};
+			}
+		}
+
 		if (input.targetId !== undefined) {
 			const existingOnTarget = this.repo.listActiveForTarget(input.targetId);
 			if (existingOnTarget.length > 0) {
 				const conflict = existingOnTarget[0]!;
-				if (input.idempotencyKey === undefined) {
-					throw new GoalServiceError(
-						"CONFLICT",
-						`Target ${input.targetId} already has active goal ${conflict.id} (${conflict.status})`,
-					);
-				}
+				throw new GoalServiceError(
+					"CONFLICT",
+					`Target ${input.targetId} already has active goal ${conflict.id} (${conflict.status})`,
+				);
 			}
 		}
 
 		const budget = goalBudgetSchema.parse(input.budget ?? {});
 		const stopPolicy = goalStopPolicySchema.parse(input.stopPolicy ?? {});
-		const parentSessionId = input.parentSessionId ?? caller.sessionId ?? null;
 		const parentChatObjectId = this.repo.resolveParentChatObjectId(parentSessionId);
 		const allowedCapabilities =
 			input.allowedCapabilities ?? (input.adapterKind === "device" ? ["device.control"] : []);
@@ -175,6 +197,7 @@ export class GoalService {
 
 		if (created) {
 			this.emit(goal);
+			await this.onSessionStarted?.(goal);
 			this.runner.schedule(goal.id, 0);
 		}
 
@@ -246,7 +269,11 @@ export class GoalService {
 		this.runner.enqueueMessage(updatedGoal.id, `[${input.mode}] ${input.message}`);
 		this.emit(updatedGoal, event);
 
-		if (updatedGoal.status === "waiting" || updatedGoal.status === "pending") {
+		if (
+			updatedGoal.status === "running" ||
+			updatedGoal.status === "waiting" ||
+			updatedGoal.status === "pending"
+		) {
 			this.runner.schedule(updatedGoal.id, 0);
 		}
 
@@ -264,7 +291,6 @@ export class GoalService {
 		const reason = input.reason ?? "paused_by_user";
 		this.runner.abortInFlight(goal.id, reason);
 		const adapter = this.adapters.get(goal.adapterKind);
-		await adapter?.onPause?.(goal, reason);
 
 		const latest = this.requireGoal(goal.id);
 		if (latest.status === "paused" || TERMINAL_GOAL_STATUSES.has(latest.status)) {
@@ -288,6 +314,7 @@ export class GoalService {
 		);
 		const result = updated?.goal ?? this.requireGoal(goal.id);
 		this.emit(result, updated?.event);
+		await adapter?.onPause?.(goal, reason);
 		return result;
 	}
 
@@ -296,6 +323,9 @@ export class GoalService {
 		this.assertControl(caller, goal, "resume");
 		if (TERMINAL_GOAL_STATUSES.has(goal.status)) {
 			throw new GoalServiceError("CONFLICT", `Goal ${goal.id} is already ${goal.status}`);
+		}
+		if (goal.status === "cancelling") {
+			throw new GoalServiceError("CONFLICT", `Goal ${goal.id} is already cancelling`);
 		}
 		if (goal.status === "running" || goal.status === "pending") return goal;
 
@@ -330,6 +360,7 @@ export class GoalService {
 		);
 		const result = updated?.goal ?? this.requireGoal(goal.id);
 		this.emit(result, updated?.event);
+		await this.onSessionStarted?.(result);
 		this.runner.schedule(result.id, 0);
 		return result;
 	}
@@ -353,7 +384,14 @@ export class GoalService {
 		}
 
 		const adapter = this.adapters.get(current.adapterKind);
-		await adapter?.onStop?.(current, emergency, reason);
+		let cleanupError: unknown;
+		try {
+			await adapter?.onStop?.(current, emergency, reason);
+		} catch (error) {
+			// The Goal must still leave the non-terminal state; surface cleanup failure after the
+			// cancellation is recorded so a transient device RPC cannot strand it in `cancelling`.
+			cleanupError = error;
+		}
 
 		const latest = this.requireGoal(goal.id);
 		if (TERMINAL_GOAL_STATUSES.has(latest.status)) return latest;
@@ -372,13 +410,25 @@ export class GoalService {
 				actorKind: caller.chatKind === "webui" ? "admin" : "user",
 				eventType: "cancelled",
 				...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-				payload: { emergency, reason },
+				payload: {
+					emergency,
+					reason,
+					...(cleanupError === undefined
+						? {}
+						: {
+								cleanupError:
+									cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+							}),
+				},
 			},
 		);
 		const result = cancelled?.goal ?? this.requireGoal(goal.id);
 		this.emit(result, cancelled?.event);
 		if (cancelled?.event !== undefined) {
-			await this.notifier.maybeNotify(result, cancelled.event);
+			await this.notify(result, cancelled.event);
+		}
+		if (cleanupError !== undefined) {
+			throw cleanupError instanceof Error ? cleanupError : new Error(String(cleanupError));
 		}
 		return result;
 	}
@@ -397,7 +447,6 @@ export class GoalService {
 	): Promise<GoalRecord> {
 		this.runner.abortInFlight(goal.id, reason);
 		const adapter = this.adapters.get(goal.adapterKind);
-		await adapter?.onPause?.(goal, reason);
 
 		const latest = this.requireGoal(goal.id);
 		if (TERMINAL_GOAL_STATUSES.has(latest.status)) return latest;
@@ -420,8 +469,9 @@ export class GoalService {
 		const result = updated?.goal ?? this.requireGoal(goal.id);
 		this.emit(result, updated?.event);
 		if (updated?.event !== undefined) {
-			await this.notifier.maybeNotify(result, updated.event);
+			await this.notify(result, updated.event);
 		}
+		await adapter?.onPause?.(goal, reason);
 		return result;
 	}
 
@@ -454,12 +504,37 @@ export class GoalService {
 					await this.applyHumanTakeover(goal, event.reason ?? "device_human_yield");
 					continue;
 				}
-				if (
-					status === "stopped" ||
-					status === "completed" ||
-					status === "failed" ||
-					status === "budget_exhausted"
-				) {
+				if (status === "failed" || status === "budget_exhausted") {
+					const latest = this.repo.get(goal.id);
+					if (latest === null || !ACTIVE_GOAL_STATUSES.has(latest.status)) continue;
+					const reason =
+						status === "budget_exhausted"
+							? (event.reason ?? "device_action_budget_exhausted")
+							: (event.reason ?? "device_action_failed");
+					const updated = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							activeExecutionId: null,
+							failureReason: reason,
+							nextRunAt: null,
+							status: "needs_attention",
+						},
+						{
+							actorKind: "device",
+							eventType: status === "budget_exhausted" ? "budget_exhausted" : "needs_attention",
+							payload: { executionId: event.executionId, reason, status, ...event.payload },
+						},
+					);
+					if (updated !== null) {
+						this.emit(updated.goal, updated.event);
+						if (updated.event !== undefined) {
+							await this.notify(updated.goal, updated.event);
+						}
+					}
+					continue;
+				}
+				if (status === "stopped" || status === "completed") {
 					const cleared = this.repo.transition(
 						goal.id,
 						goal.version,
@@ -486,10 +561,20 @@ export class GoalService {
 			}
 
 			if (event.kind === "watcher.triggered") {
+				const occurredAtMs =
+					typeof event.payload?.occurredAtMs === "number" ? event.payload.occurredAtMs : undefined;
+				const watcherId =
+					typeof event.payload?.watcherId === "string" ? event.payload.watcherId : undefined;
+				const eventToken =
+					event.eventSeq !== undefined
+						? `seq:${event.eventSeq}`
+						: occurredAtMs === undefined
+							? undefined
+							: `at:${occurredAtMs}:${watcherId ?? "any"}`;
 				const idempotencyKey =
-					event.eventSeq === undefined
+					eventToken === undefined
 						? undefined
-						: `watcher:${goal.id}:${event.targetId ?? "any"}:${event.eventSeq}`;
+						: `watcher:${goal.id}:${event.targetId ?? "any"}:${eventToken}`;
 				const { duplicate, event: recorded } = this.repo.appendEvent(goal.id, {
 					actorKind: "device",
 					eventType: "watcher_triggered",
@@ -531,7 +616,7 @@ export class GoalService {
 				if (updated !== null) {
 					this.emit(updated.goal, updated.event);
 					if (updated.event !== undefined) {
-						await this.notifier.maybeNotify(updated.goal, updated.event);
+						await this.notify(updated.goal, updated.event);
 					}
 				}
 			}

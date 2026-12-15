@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeviceObservationResult } from "@tsukaima/contracts";
+import { filterToolsForSurface } from "../../../packages/core/src/harness/index.ts";
 import { ChatToolCatalog } from "../../../packages/core/src/harness/tool-bridge.ts";
 import {
 	chatObjects,
@@ -130,7 +131,7 @@ function makeTool(name: string, description: string) {
 describe("Goal surface isolation and authorization boundaries", () => {
 	test("strictly isolates Goal, Coding Workspace, and IM chat tool surfaces", () => {
 		const catalog = new ChatToolCatalog();
-		catalog.setNativeRegistrations([
+		const registrations = [
 			{ name: "edit_repo", surface: "coding", tool: makeTool("edit_repo", "coding only") },
 			{ name: "goal_start", surface: "chat", tool: makeTool("goal_start", "chat only") },
 			{
@@ -139,11 +140,17 @@ describe("Goal surface isolation and authorization boundaries", () => {
 				tool: makeTool("device_observe", "device observe"),
 			},
 			{ name: "shared_tool", surface: "both", tool: makeTool("shared_tool", "shared") },
-		]);
+		] as const;
+		catalog.setNativeRegistrations([...registrations]);
 
 		// Goal surface must omit coding-only tools
 		expect(catalog.modelToolNamesNotForSurface("goal")).toContain("edit_repo");
 		expect(catalog.modelToolNamesNotForSurface("goal")).not.toContain("device_observe");
+		expect(filterToolsForSurface([...registrations], "goal").map((tool) => tool.name)).toEqual([
+			"goal_start",
+			"device_observe",
+			"shared_tool",
+		]);
 
 		const basePolicy = {
 			agentAccess: true,
@@ -162,6 +169,7 @@ describe("Goal surface isolation and authorization boundaries", () => {
 		expect(goalOmitted).toContain("bash");
 		expect(goalOmitted).toContain("proactive_schedule");
 		expect(goalOmitted).toContain("goal_start");
+		expect(goalOmitted).toContain("goal_pause");
 		expect(goalOmitted).not.toContain("device_observe");
 
 		// Coding Workspace sessions omit Goal tools and chat-only tools
@@ -221,6 +229,23 @@ describe("Goal surface isolation and authorization boundaries", () => {
 					objective: "System escalated goal",
 					targetId: "android:demo-device",
 				}),
+			).rejects.toBeInstanceOf(GoalServiceError);
+
+			// Goal sessions cannot recursively create another Goal.
+			await expect(
+				service.startGoal(
+					{
+						chatKind: "goal",
+						isAdmin: true,
+						platformId: "goal-parent",
+						sessionId: "sess_goal_parent",
+					},
+					{
+						adapterKind: "device",
+						objective: "Recursive goal",
+						targetId: "android:demo-device-2",
+					},
+				),
 			).rejects.toBeInstanceOf(GoalServiceError);
 
 			// Group admin creates device Goal
@@ -392,6 +417,243 @@ describe("DeviceGoalAdapter and external device events", () => {
 			await service.resumeGoal(groupAdmin, { goalId: created.goalId });
 			await waitFor(() => repo.get(created.goalId)!.status === "needs_attention", 4_000);
 			expect(repo.get(created.goalId)!.failureReason).toContain("stagnant_screen_detected");
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("moves an active action-policy failure or budget exhaustion to needs_attention", async () => {
+		const db = await createTestDatabase();
+		try {
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: () => true,
+				observe: async () => makeFakeObservation("action-policy-frame"),
+				stopActionPolicy: async () => undefined,
+			};
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			const runner = new GoalRunner({
+				adapters,
+				modelPort: {
+					async runGoalTurn() {
+						return { text: "GOAL_WAIT: Waiting for action-policy" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({ adapters, notifier, repo, runner });
+
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Run a local action-policy loop",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => repo.get(created.goalId)!.status === "waiting");
+			const waiting = repo.get(created.goalId)!;
+			repo.transition(waiting.id, waiting.version, { activeExecutionId: "exec-failed" });
+
+			await service.handleExternalEvent({
+				executionId: "exec-failed",
+				kind: "action_policy.status",
+				payload: { status: "failed" },
+				targetId: "android:demo-device",
+			});
+			const failed = repo.get(created.goalId)!;
+			expect(failed.status).toBe("needs_attention");
+			expect(failed.failureReason).toBe("device_action_failed");
+			expect(failed.activeExecutionId).toBeNull();
+
+			await service.resumeGoal(groupAdmin, { goalId: created.goalId });
+			await waitFor(() => repo.get(created.goalId)!.status === "waiting");
+			const resumed = repo.get(created.goalId)!;
+			repo.transition(resumed.id, resumed.version, { activeExecutionId: "exec-budget" });
+			await service.handleExternalEvent({
+				executionId: "exec-budget",
+				kind: "action_policy.status",
+				payload: { status: "budget_exhausted" },
+				targetId: "android:demo-device",
+			});
+			expect(repo.get(created.goalId)!.status).toBe("needs_attention");
+			expect(repo.get(created.goalId)!.failureReason).toBe("device_action_budget_exhausted");
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("correlates watcher events by goalId and deduplicates by occurredAtMs", async () => {
+		const db = await createTestDatabase();
+		try {
+			let turns = 0;
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: () => true,
+				observe: async () => makeFakeObservation("watcher-frame"),
+				stopActionPolicy: async () => undefined,
+			};
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			const runner = new GoalRunner({
+				adapters,
+				modelPort: {
+					async runGoalTurn() {
+						turns += 1;
+						return { text: "GOAL_WAIT: Waiting for watcher" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({ adapters, notifier, repo, runner });
+
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Wait for a synthetic watcher",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => repo.get(created.goalId)!.status === "waiting");
+			const watcherEvent = {
+				goalId: created.goalId,
+				kind: "watcher.triggered" as const,
+				payload: {
+					detail: "synthetic watcher matched",
+					occurredAtMs: 1_700_000_000_000,
+					watcherId: "watch-synthetic",
+				},
+				targetId: "android:demo-device",
+			};
+
+			await service.handleExternalEvent(watcherEvent);
+			await waitFor(() => turns === 2 && repo.get(created.goalId)!.status === "waiting");
+			const watcherEvents = repo
+				.listEvents(created.goalId)
+				.filter((event) => event.eventType === "watcher_triggered");
+			expect(watcherEvents).toHaveLength(1);
+
+			await service.handleExternalEvent(watcherEvent);
+			await Bun.sleep(50);
+			expect(
+				repo.listEvents(created.goalId).filter((event) => event.eventType === "watcher_triggered"),
+			).toHaveLength(1);
+			expect(turns).toBe(2);
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("persists sideEffectPending before a device model turn and clears it on a safe outcome", async () => {
+		const db = await createTestDatabase();
+		try {
+			let releaseTurn!: () => void;
+			const turnGate = new Promise<void>((resolve) => {
+				releaseTurn = resolve;
+			});
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: () => true,
+				observe: async () => makeFakeObservation("side-effect-frame"),
+				stopActionPolicy: async () => undefined,
+			};
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			const runner = new GoalRunner({
+				adapters,
+				modelPort: {
+					async runGoalTurn() {
+						await turnGate;
+						return { text: "GOAL_WAIT: Safe observation complete" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({ adapters, notifier, repo, runner });
+
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Observe before acting",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => {
+				const goal = repo.get(created.goalId);
+				return goal?.status === "running" && goal.checkpoint.sideEffectPending;
+			});
+
+			releaseTurn();
+			await waitFor(() => repo.get(created.goalId)!.status === "waiting");
+			expect(repo.get(created.goalId)!.checkpoint.sideEffectPending).toBe(false);
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("keeps a Goal paused and cancels it even when device cleanup throws", async () => {
+		const db = await createTestDatabase();
+		try {
+			let failCleanup = true;
+			const fakePort: DeviceGoalPort = {
+				emergencyStop: async () => {},
+				hasTarget: () => true,
+				observe: async () => makeFakeObservation("cleanup-frame"),
+				stopActionPolicy: async () => {
+					if (failCleanup) {
+						failCleanup = false;
+						throw new Error("synthetic_cleanup_failure");
+					}
+					return undefined;
+				},
+			};
+			const repo = new GoalRepository(() => db);
+			const adapters = new GoalAdapterRegistry();
+			adapters.register(new DeviceGoalAdapter(() => fakePort));
+			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+			const runner = new GoalRunner({
+				adapters,
+				modelPort: {
+					async runGoalTurn() {
+						return { text: "GOAL_WAIT: Waiting before pause" };
+					},
+				},
+				notifier,
+				repo,
+			});
+			const service = new GoalService({ adapters, notifier, repo, runner });
+
+			const created = await service.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Pause safely",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => repo.get(created.goalId)!.status === "waiting");
+
+			await expect(service.pauseGoal(groupAdmin, { goalId: created.goalId })).rejects.toThrow(
+				"synthetic_cleanup_failure",
+			);
+			expect(repo.get(created.goalId)!.status).toBe("paused");
+
+			await service.resumeGoal(groupAdmin, { goalId: created.goalId });
+			await waitFor(() => repo.get(created.goalId)!.status === "waiting");
+			failCleanup = true;
+			await expect(service.stopGoal(groupAdmin, { goalId: created.goalId })).rejects.toThrow(
+				"synthetic_cleanup_failure",
+			);
+			expect(repo.get(created.goalId)!.status).toBe("cancelled");
+			expect(repo.get(created.goalId)!.failureReason).toBe("stopped_by_user");
 
 			await service.stop();
 		} finally {

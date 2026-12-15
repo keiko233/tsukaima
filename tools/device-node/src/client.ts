@@ -61,6 +61,7 @@ export class DeviceNodeClient {
 						detail,
 						event: "watcher.triggered",
 						occurredAtMs: Date.now(),
+						...(spec.goalId === undefined ? {} : { goalId: spec.goalId }),
 						targetId: spec.targetId,
 						watcherId: spec.watcherId,
 					},

@@ -113,6 +113,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			`- "GOAL_WAIT:" when waiting for a watcher or external event,`,
 			`- "GOAL_ATTENTION:" when human takeover, verification, or help is needed,`,
 			`- "GOAL_CONTINUE:" to proceed to the next bounded step.`,
+			`When registering a device_watch watcher for this Goal, pass goalId="${context.goal.id}" so its trigger wakes this Goal.`,
 		]
 			.filter((part) => part.length > 0)
 			.join("\n");

@@ -1614,7 +1614,7 @@ export class TanStackConversationHost
 							onDiscovered: async (names) => {
 								await this.recordDiscoveredTools(threadId, names);
 							},
-							surface: kind === "workspace" ? "workspace" : "chat",
+							surface: kind === "workspace" ? "workspace" : kind === "goal" ? "goal" : "chat",
 							threadId,
 						});
 

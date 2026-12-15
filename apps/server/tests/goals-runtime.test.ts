@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { GoalRecord } from "@tsukaima/contracts";
 import {
 	chatObjects,
 	conversations,
@@ -82,7 +83,10 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<voi
 function buildRuntime(
 	db: TsukaimaDatabase,
 	modelPort: GoalModelTurnPort,
-	options?: { readonly onNotify?: (parentSessionId: string, text: string) => void },
+	options?: {
+		readonly onNotify?: (parentSessionId: string, text: string) => void;
+		readonly onSessionStarted?: (goal: GoalRecord) => void;
+	},
 ) {
 	const notifications: Array<{ readonly parentSessionId: string; readonly text: string }> = [];
 	const repo = new GoalRepository(() => db);
@@ -98,7 +102,13 @@ function buildRuntime(
 		repo,
 	});
 	const runner = new GoalRunner({ adapters, modelPort, notifier, repo });
-	const service = new GoalService({ adapters, notifier, repo, runner });
+	const service = new GoalService({
+		adapters,
+		notifier,
+		onSessionStarted: options?.onSessionStarted,
+		repo,
+		runner,
+	});
 	return { adapters, notifications, notifier, repo, runner, service };
 }
 
@@ -196,6 +206,14 @@ describe("Goal runtime, non-blocking tools, budgets, and recovery", () => {
 					targetId: "linux:box-a",
 				}),
 			).rejects.toBeInstanceOf(GoalServiceError);
+			await expect(
+				service.startGoal(webuiAdmin, {
+					adapterKind: "workflow",
+					idempotencyKey: "idem-competing-2",
+					objective: "Competing task with a different idempotency key",
+					targetId: "linux:box-a",
+				}),
+			).rejects.toBeInstanceOf(GoalServiceError);
 
 			await service.stop();
 		} finally {
@@ -268,6 +286,188 @@ describe("Goal runtime, non-blocking tools, budgets, and recovery", () => {
 			expect(stoppedAgain.status).toBe("cancelled");
 
 			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("consumes steering and objective updates that arrive during a live step", async () => {
+		const db = await createTestDatabase();
+		try {
+			let releaseFirstTurn!: () => void;
+			const firstTurnGate = new Promise<void>((resolve) => {
+				releaseFirstTurn = resolve;
+			});
+			const prompts: string[] = [];
+			const { service } = buildRuntime(db, {
+				async runGoalTurn({ prompt }) {
+					prompts.push(prompt);
+					if (prompts.length === 1) await firstTurnGate;
+					return { text: "GOAL_WAIT: Standing by" };
+				},
+			});
+
+			const started = await service.startGoal(webuiAdmin, {
+				adapterKind: "workflow",
+				objective: "Initial objective",
+			});
+			await waitFor(
+				() =>
+					prompts.length === 1 && service.getGoal(webuiAdmin, started.goalId).status === "running",
+			);
+
+			await service.sendToGoal(webuiAdmin, {
+				goalId: started.goalId,
+				message: "Switch to lane B",
+				mode: "steer",
+			});
+			const updated = await service.sendToGoal(webuiAdmin, {
+				goalId: started.goalId,
+				message: "Do not fight the boss",
+				mode: "update_objective",
+			});
+			expect(updated.goal.objective).toBe("Do not fight the boss");
+			expect(updated.goal.status).toBe("running");
+
+			releaseFirstTurn();
+			await waitFor(
+				() =>
+					prompts.length >= 2 && service.getGoal(webuiAdmin, started.goalId).status === "waiting",
+				4_000,
+			);
+			expect(prompts[1]).toContain("[steer] Switch to lane B");
+			expect(prompts[1]).toContain("Objective: Do not fight the boss");
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("initializes the dedicated Goal session before the first scheduled step", async () => {
+		const db = await createTestDatabase();
+		try {
+			let initialized = false;
+			const initializedWhenTurnStarted: boolean[] = [];
+			const { service } = buildRuntime(
+				db,
+				{
+					async runGoalTurn() {
+						initializedWhenTurnStarted.push(initialized);
+						return { text: "GOAL_WAIT: Waiting for session policy" };
+					},
+				},
+				{
+					onSessionStarted: () => {
+						initialized = true;
+					},
+				},
+			);
+
+			const started = await service.startGoal(webuiAdmin, {
+				adapterKind: "workflow",
+				objective: "Wait for initialization",
+			});
+			await waitFor(() => initializedWhenTurnStarted.length === 1);
+			expect(initializedWhenTurnStarted[0]).toBe(true);
+			expect(service.getGoal(webuiAdmin, started.goalId).durableConversationId).toBe(
+				`goal:${started.goalId}`,
+			);
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("waiting Goal without nextRunAt still enforces maxIdleMs", async () => {
+		const db = await createTestDatabase();
+		try {
+			const { service } = buildRuntime(db, {
+				async runGoalTurn() {
+					return { text: "GOAL_WAIT: Waiting forever" };
+				},
+			});
+
+			const started = await service.startGoal(webuiAdmin, {
+				adapterKind: "workflow",
+				budget: { maxIdleMs: 1_000 },
+				objective: "Wait without a timer",
+				stopPolicy: { onBudgetExhausted: "pause" },
+			});
+			await waitFor(() => service.getGoal(webuiAdmin, started.goalId).status === "waiting");
+			await waitFor(() => service.getGoal(webuiAdmin, started.goalId).status === "paused", 3_000);
+			expect(service.getGoal(webuiAdmin, started.goalId).checkpoint.lastReason).toContain(
+				"max_idle_reached",
+			);
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("retries a transient Goal notification delivery failure", async () => {
+		const db = await createTestDatabase();
+		try {
+			const repo = new GoalRepository(() => db);
+			let attempts = 0;
+			const notifier = new GoalNotifier({
+				port: {
+					async notifyParent() {
+						attempts += 1;
+						if (attempts === 1) throw new Error("synthetic_delivery_failure");
+					},
+				},
+				repo,
+			});
+			const created = repo.create({
+				adapterKind: "workflow",
+				allowedCapabilities: [],
+				budget: {
+					maxActions: 10,
+					maxConsecutiveFailures: 3,
+					maxCostUsd: 1,
+					maxIdleMs: 60_000,
+					maxModelTurns: 10,
+					maxWallTimeMs: 60_000,
+				},
+				checklist: [],
+				constraints: [],
+				objective: "Notify once",
+				ownership: {
+					originChatKind: "webui",
+					ownerDisplayName: "Admin",
+					ownerIsAdmin: true,
+					ownerPlatformId: "admin-1",
+					ownerUserId: "user-admin-1",
+				},
+				parentChatObjectId: null,
+				parentSessionId: "chat:parent-1",
+				stage: "operating",
+				stopPolicy: {
+					mode: "complete_when_done",
+					onBudgetExhausted: "pause",
+					pauseOnHumanTakeover: true,
+				},
+				targetId: null,
+				title: "Notification retry",
+			}).goal;
+			const running = repo.transition(created.id, created.version, { status: "running" });
+			const completed = repo.transition(
+				running!.goal.id,
+				running!.goal.version,
+				{ status: "completed" },
+				{ eventType: "completed", payload: { summary: "done" } },
+			);
+			expect(completed?.event).toBeDefined();
+
+			await expect(notifier.maybeNotify(completed!.goal, completed!.event!)).rejects.toThrow(
+				"synthetic_delivery_failure",
+			);
+			const retried = await notifier.maybeNotify(repo.get(created.id)!, completed!.event!);
+			expect(retried).toBe(true);
+			expect(attempts).toBe(2);
 		} finally {
 			db.$client.close();
 		}
