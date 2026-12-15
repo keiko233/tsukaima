@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { uniq } from "es-toolkit";
-import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import {
 	messagePartSchema,
-	consumeProactiveMarkers,
 	type ConversationPolicy,
 	defaultConversationPolicy,
 	type MessagePart,
@@ -28,7 +26,7 @@ import {
 	replyDispatchIntents,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
-import type { AuditEntry, ChannelHistoryItem } from "@tsukaima/sdk";
+import type { AuditEntry } from "@tsukaima/sdk";
 import { previewText, type Logger } from "../logging.ts";
 import type { ChannelRegistry } from "./channel-registry.ts";
 import type { ConversationPacingTracker } from "./conversation-pacing.ts";
@@ -36,10 +34,9 @@ import type { ConversationPolicyService } from "./conversation-policy.ts";
 import type { ConversationRunService } from "./conversation-runs.ts";
 import type { HookBus } from "./hook-bus.ts";
 import type { FollowUpIntentStore } from "./follow-up-intents.ts";
-import type { ReplyExpectation, ReplyExpectationStore } from "./reply-expectations.ts";
+import type { ReplyExpectationStore } from "./reply-expectations.ts";
 import { TurnEmissionTracker, type TurnEmissionSnapshot } from "./turn-emission.ts";
 import { resolveReplyQuoteTarget } from "./reply-quote-target.ts";
-import { recoverUnansweredExpectation } from "./turn-failure.ts";
 import { suppressDuplicateTextParts } from "./outbound-dedup.ts";
 export { suppressDuplicateTextParts } from "./outbound-dedup.ts";
 
@@ -47,139 +44,37 @@ export { suppressDuplicateTextParts } from "./outbound-dedup.ts";
  * How outbound replies reference the message they answer. `auto` leaves the decision to the
  * agent, while `always` and `never` are explicit operator overrides.
  */
-export type ReplyAsQuoteMode = "auto" | "always" | "never";
+import {
+	reconcilePendingDeliveries as reconcilePendingDeliveriesImpl,
+	recoverUndispatchedAnswers as recoverUndispatchedAnswersImpl,
+	type ReplyRecoveryDeps,
+} from "./reply-dispatcher-recovery.ts";
+import {
+	DEFAULT_PENDING_GRACE_MS,
+	DEFAULT_RECONCILE_INTERVAL_MS,
+	DEFAULT_RECONCILE_LOOKBACK_MS,
+	DEFAULT_SPLIT_MAX_CHARS,
+	isExternalChat,
+	stripNarrationIgnorable,
+	type ReconcilePendingResult,
+	type RecoverAnswersResult,
+	type ReplyDeliveryOutcome,
+	normalizeReplyAsQuoteMode,
+	OutputCancelledError,
+	splitMessageParts,
+	stripNarratedPrefix,
+	type ChatKind,
+	type ReplyAsQuoteMode,
+} from "./reply-dispatcher-text.ts";
 
-function normalizeReplyAsQuoteMode(
-	value: ReplyAsQuoteMode | boolean | undefined,
-): ReplyAsQuoteMode {
-	if (value === true) return "always";
-	if (value === false) return "never";
-	return value ?? "auto";
-}
-
-type ChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
-
-const DEFAULT_SPLIT_MAX_CHARS = 2_000;
-const DEFAULT_PENDING_GRACE_MS = 15_000;
-const DEFAULT_RECONCILE_INTERVAL_MS = 60_000;
-const DEFAULT_RECONCILE_LOOKBACK_MS = 300_000;
-const isExternalChat = (kind: ChatKind): kind is "private" | "group" =>
-	kind === "private" || kind === "group";
-
-/**
- * Split text parts without dropping media parts. A long text part is sliced into chunks that
- * fit `maxChars`; non-text parts stay in order and are never dropped.
- */
-export function splitMessageParts(
-	parts: readonly MessagePart[],
-	maxChars = DEFAULT_SPLIT_MAX_CHARS,
-): MessagePart[][] {
-	const limit = Math.max(1, Math.floor(maxChars));
-	const chunks: MessagePart[][] = [];
-	let current: MessagePart[] = [];
-	let used = 0;
-	const flush = () => {
-		if (current.length > 0) chunks.push(current);
-		current = [];
-		used = 0;
-	};
-	for (const part of parts) {
-		if (part.type !== "text") {
-			current.push(part);
-			continue;
-		}
-		let remaining = part.text;
-		if (remaining.length === 0) continue;
-		while (remaining.length > 0) {
-			const room = limit - used;
-			if (room <= 0) {
-				flush();
-				continue;
-			}
-			const slice = remaining.slice(0, room);
-			current.push({ text: slice, type: "text" });
-			used += slice.length;
-			remaining = remaining.slice(slice.length);
-			if (remaining.length > 0) flush();
-			else if (used >= limit) flush();
-		}
-	}
-	flush();
-	return chunks.length === 0 ? [[]] : chunks;
-}
-
-/** Characters that carry no content: whitespace, punctuation, and symbols such as emoji. */
-const NARRATION_IGNORABLE = /[\s\p{P}\p{S}]/gu;
-
-/**
- * Drop a narration prefix a final answer repeats before its new text.
- *
- * A final answer may repeat the preamble it already narrated (or the cut prefix delivered for a
- * length continuation) and then continue. Sending that repeated prefix twice reads as a stutter,
- * so strip the longest matching already-shown prefix and send only the remainder. When nothing
- * substantive remains, the whole answer was already shown and must be suppressed.
- */
-function stripOneNarratedCandidate(trimmed: string, candidate: string): string | undefined {
-	if (trimmed === candidate) return "";
-	if (!trimmed.startsWith(candidate)) return undefined;
-	const next = trimmed.charAt(candidate.length);
-	const boundary = next === "" || /\s/u.test(next);
-	const terminal = /[.!?。！？…~～\n]$/u.test(candidate);
-	if (!boundary) return undefined;
-	if (!terminal && next !== "\n") return undefined;
-	return trimmed
-		.slice(candidate.length)
-		.replace(/^[ \t]*\n?[ \t]*/u, "")
-		.trim();
-}
-
-export function stripNarratedPrefix(
-	shown: readonly string[] | undefined,
-	text: string,
-): { readonly duplicate: boolean; readonly text: string } {
-	const trimmed = text.trim();
-	if (shown === undefined || shown.length === 0) return { duplicate: false, text: trimmed };
-	const candidates = shown.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
-	if (candidates.length === 0) return { duplicate: false, text: trimmed };
-
-	// First try longest single/joined match (preserves exact existing behavior).
-	const withJoined = [...candidates];
-	const joined = candidates.join("\n");
-	if (joined.length > 0) withJoined.push(joined);
-	let bestSingleRemainder: string | undefined;
-	for (const candidate of withJoined) {
-		const remainder = stripOneNarratedCandidate(trimmed, candidate);
-		if (remainder === undefined) continue;
-		if (bestSingleRemainder === undefined || remainder.length < bestSingleRemainder.length) {
-			bestSingleRemainder = remainder;
-		}
-	}
-
-	// Also strip ordered narrated/streamed chunks one by one across blank-line gaps (`\n\n`).
-	let sequential = trimmed;
-	let matchedSequential = false;
-	for (const candidate of candidates) {
-		const remainder = stripOneNarratedCandidate(sequential, candidate);
-		if (remainder === undefined) continue;
-		sequential = remainder;
-		matchedSequential = true;
-		if (sequential.length === 0) break;
-	}
-
-	let finalRemainder: string | undefined;
-	if (bestSingleRemainder !== undefined && matchedSequential) {
-		finalRemainder =
-			sequential.length <= bestSingleRemainder.length ? sequential : bestSingleRemainder;
-	} else if (matchedSequential) {
-		finalRemainder = sequential;
-	} else {
-		finalRemainder = bestSingleRemainder;
-	}
-
-	if (finalRemainder === undefined) return { duplicate: false, text: trimmed };
-	const substantive = finalRemainder.replace(NARRATION_IGNORABLE, "").length;
-	return { duplicate: substantive === 0, text: substantive === 0 ? "" : finalRemainder };
-}
+export {
+	splitMessageParts,
+	stripNarratedPrefix,
+	type ReconcilePendingResult,
+	type RecoverAnswersResult,
+	type ReplyAsQuoteMode,
+	type ReplyDeliveryOutcome,
+};
 
 export interface ReplyDispatcherOptions {
 	readonly audit: (entry: AuditEntry) => Promise<void>;
@@ -246,24 +141,6 @@ interface DeliveryTarget {
 	readonly policy: ConversationPolicy;
 	readonly sessionId: string;
 	readonly units: readonly MessagePart[][];
-}
-
-export interface ReplyDeliveryOutcome {
-	readonly deliveryStatus: "sent" | "failed" | "uncertain" | "skipped" | "suppressed";
-	readonly reason?: string;
-	readonly text?: string;
-}
-
-export interface ReconcilePendingResult {
-	readonly confirmed: number;
-	readonly skipped: number;
-	readonly uncertain: number;
-}
-
-export interface RecoverAnswersResult {
-	readonly conversations: number;
-	readonly recovered: number;
-	readonly skipped: number;
 }
 
 /**
@@ -844,7 +721,7 @@ export class ReplyDispatcher {
 				continue;
 			}
 			texts.push(text);
-			if (text.replace(NARRATION_IGNORABLE, "").length > 0) substantive = true;
+			if (stripNarrationIgnorable(text).length > 0) substantive = true;
 		}
 		return { substantive, texts };
 	}
@@ -1285,7 +1162,7 @@ export class ReplyDispatcher {
 			(recovered !== true && emissions.substantiveOutbound) || durableShown.substantive;
 		if (
 			midTurnSubstantive &&
-			(answerText.replace(NARRATION_IGNORABLE, "").length === 0 || isPostSendMetaReport(answerText))
+			(stripNarrationIgnorable(answerText).length === 0 || isPostSendMetaReport(answerText))
 		) {
 			this.#logger.debug("assistant answer suppressed after mid-turn outbound content", {
 				conversationId: answer.conversationId,
@@ -1599,6 +1476,33 @@ export class ReplyDispatcher {
 		return { parts, text };
 	}
 
+	#recoveryDeps(): ReplyRecoveryDeps {
+		return {
+			alreadyDispatched: (sessionId, entryId) => this.#alreadyDispatched(sessionId, entryId),
+			answersInFlight: this.#answersInFlight,
+			audit: (event) => this.#audit(event),
+			channels: this.#channels,
+			database: () => this.#database(),
+			databaseOrThrow: () => this.#databaseOrThrow(),
+			expectations: this.#expectations,
+			followUps: this.#followUps,
+			handleAnswerOnce: (input, createdAtMs) => this.handleAnswerOnce(input, createdAtMs),
+			isLegacyIntentReported: () => this.#legacyIntentReported,
+			logger: this.#logger,
+			markLegacyIntentReported: () => {
+				this.#legacyIntentReported = true;
+			},
+			markUncertain: (database, messageId, sessionId, reason, payload) =>
+				this.#markUncertain(database, messageId, sessionId, reason, payload),
+			now: () => this.#now(),
+			pendingGraceMs: this.#pendingGraceMs,
+			reconcileLookbackMs: this.#reconcileLookbackMs,
+			resolveAnswer: this.#resolveAnswer,
+			settleIntent: (database, sessionId, entryId) =>
+				this.#settleIntent(database, sessionId, entryId),
+		};
+	}
+
 	/** Startup and periodic reconciliation; never resends an unconfirmed pending row. */
 	async reconcilePendingDeliveries(
 		options: {
@@ -1607,128 +1511,7 @@ export class ReplyDispatcher {
 			nowMs?: number;
 		} = {},
 	): Promise<ReconcilePendingResult> {
-		const database = this.#database();
-		if (database === undefined) return { confirmed: 0, skipped: 0, uncertain: 0 };
-		const nowMs = options.nowMs ?? this.#now();
-		const graceMs = options.graceMs ?? this.#pendingGraceMs;
-		const lookbackMs = options.lookbackMs ?? this.#reconcileLookbackMs;
-		const cutoff = new Date(nowMs - graceMs).toISOString();
-		const rows = await database
-			.select({
-				channelId: chatObjects.channelId,
-				chatKind: chatObjects.kind,
-				contentText: messages.contentText,
-				id: messages.id,
-				occurredAt: messages.occurredAt,
-				platformConversationId: chatObjects.platformConversationId,
-				platformMessageId: messages.platformMessageId,
-				partsJson: messages.partsJson,
-				sessionId: messages.conversationId,
-			})
-			.from(messages)
-			.innerJoin(conversations, eq(conversations.id, messages.conversationId))
-			.innerJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
-			.where(
-				and(
-					eq(messages.direction, "outbound"),
-					eq(messages.deliveryStatus, "pending"),
-					lt(messages.occurredAt, cutoff),
-				),
-			)
-			.orderBy(asc(messages.occurredAt));
-		let confirmed = 0;
-		let uncertain = 0;
-		let skipped = 0;
-		for (const row of rows) {
-			const chatKind = row.chatKind;
-			const channelId = row.channelId;
-			const platformConversationId = row.platformConversationId;
-			if (!isExternalChat(chatKind) || channelId === null || platformConversationId === null) {
-				await this.#markUncertain(database, row.id, row.sessionId, "no destination to reconcile", {
-					channelId,
-					platformConversationId,
-				});
-				uncertain += 1;
-				continue;
-			}
-			const adapter = this.#channels.get(channelId);
-			if (adapter === undefined || adapter.readHistory === undefined) {
-				await this.#markUncertain(
-					database,
-					row.id,
-					row.sessionId,
-					"adapter has no read-history capability",
-					{ channelId, platformConversationId },
-				);
-				uncertain += 1;
-				continue;
-			}
-			let history: readonly ChannelHistoryItem[] = [];
-			try {
-				history = await adapter.readHistory(
-					{ channelId, kind: chatKind, platformConversationId },
-					{ limit: 50, sinceMs: nowMs - lookbackMs },
-				);
-			} catch (error) {
-				const reason = error instanceof Error ? error.message : String(error);
-				this.#logger.warn("pending delivery reconciliation read failed", {
-					error: reason,
-					messageId: row.id,
-				});
-				await this.#markUncertain(database, row.id, row.sessionId, reason, {
-					channelId,
-					platformConversationId,
-				});
-				uncertain += 1;
-				continue;
-			}
-			const match = findReconciled(history, row.platformMessageId, row.contentText);
-			if (match === undefined) {
-				await this.#markUncertain(
-					database,
-					row.id,
-					row.sessionId,
-					"pending delivery was not confirmed in bounded lookback",
-					{ channelId, platformConversationId, lookbackMs },
-				);
-				uncertain += 1;
-				continue;
-			}
-			await database
-				.update(messages)
-				.set({
-					deliveryStatus: "sent",
-					platformMessageId: match.platformMessageId,
-					updatedAt: new Date().toISOString(),
-				})
-				.where(eq(messages.id, row.id));
-			await this.#audit({
-				action: "message.reconcile-sent",
-				payload: {
-					platformConversationId,
-					platformMessageId: match.platformMessageId,
-				},
-				result: "ok",
-				targetId: row.sessionId,
-				targetKind: "session",
-			});
-			confirmed += 1;
-		}
-		if (uncertain > 0) {
-			this.#logger.warn("pending deliveries reconciled as uncertain", {
-				confirmed,
-				skipped,
-				uncertain,
-			});
-		} else if (rows.length > 0) {
-			this.#logger.debug("pending deliveries reconciled", {
-				candidateCount: rows.length,
-				confirmed,
-				skipped,
-				uncertain,
-			});
-		}
-		return { confirmed, skipped, uncertain };
+		return reconcilePendingDeliveriesImpl(this.#recoveryDeps(), options);
 	}
 
 	startPendingReconciliation(): void {
@@ -1748,371 +1531,8 @@ export class ReplyDispatcher {
 		this.#reconcileTimer.unref?.();
 	}
 
-	/**
-	 * Replay replies whose turn was admitted but whose answer never reached the outbound
-	 * transcript.
-	 *
-	 * Correctness comes from two durable records, never from transcript history:
-	 *
-	 * - The reply expectation is written *before* the durable submission exists, so a crash
-	 *   between "answer committed" and "observer claimed it" is still covered.
-	 * - Recovery resolves that exact submission by request id and dispatches only its terminal
-	 *   `answer` entry. Intermediate assistant entries, suppressed markers, and answers belonging
-	 *   to turns that were already handled are never candidates, so nothing is re-sent by
-	 *   inference.
-	 *
-	 * Every pending expectation is visited regardless of conversation age or activity, so a long
-	 * backlog or many idle conversations cannot starve recovery. `handleAnswer` still claims a
-	 * `reply_dispatch_intents` row and the outbound unique index keeps the send at-most-once, so
-	 * repeated sweeps and repeated boots are idempotent.
-	 */
 	async recoverUndispatchedAnswers(): Promise<RecoverAnswersResult> {
-		const database = this.#database();
-		const resolveAnswer = this.#resolveAnswer;
-		if (database === undefined || resolveAnswer === undefined) {
-			return { conversations: 0, recovered: 0, skipped: 0 };
-		}
-		await this.#reportUnrecoverableLegacyIntents(database);
-		// Every conversation with a pending expectation, with no recency or count window.
-		const conversationIds = await this.#expectations.pendingConversationIds();
-		let recovered = 0;
-		let skipped = 0;
-		for (const sessionId of conversationIds) {
-			const [conversation] = await database
-				.select({
-					channelId: chatObjects.channelId,
-					chatKind: chatObjects.kind,
-					durableConversationId: conversations.durableConversationId,
-				})
-				.from(conversations)
-				.innerJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
-				.where(eq(conversations.id, sessionId))
-				.limit(1);
-			if (conversation === undefined) continue;
-			const durableConversationId = conversation.durableConversationId;
-			if (durableConversationId.length === 0) continue;
-			// An external answer cannot be sent while its channel is down. Leave the expectation
-			// pending (nothing is claimed) so a later sweep retries it instead of losing it.
-			if (isExternalChat(conversation.chatKind)) {
-				const adapter =
-					conversation.channelId === null ? undefined : this.#channels.get(conversation.channelId);
-				if (adapter === undefined || adapter.diagnostics().connected !== true) {
-					skipped += 1;
-					continue;
-				}
-			}
-			const expectations = await this.#expectations.pending(sessionId);
-			for (const expectation of expectations) {
-				let outcome: "done" | "recovered" | "skipped";
-				try {
-					outcome = await this.#recoverExpectation({
-						durableConversationId,
-						expectation,
-						resolveAnswer,
-						sessionId,
-					});
-				} catch (error) {
-					// One conversation's failure must not starve every other pending expectation;
-					// the row stays pending and a later sweep retries it.
-					this.#logger.warn("answer recovery failed for one expectation", {
-						conversationId: durableConversationId,
-						error: error instanceof Error ? error.message : String(error),
-						submissionRequestId: expectation.submissionRequestId,
-					});
-					outcome = "skipped";
-				}
-				if (outcome === "recovered") recovered += 1;
-				else if (outcome === "skipped") skipped += 1;
-			}
-		}
-		if (recovered > 0 || skipped > 0) {
-			this.#logger.debug("answer recovery sweep finished", {
-				conversations: conversationIds.length,
-				recovered,
-				skipped,
-			});
-		}
-		return { conversations: conversationIds.length, recovered, skipped };
-	}
-
-	/**
-	 * Report claimed dispatch rows that predate reply expectations.
-	 *
-	 * The old ledger recorded only `(conversationId, durableEntryId)`, which carries no
-	 * submission request id. Replaying them would require scanning transcript history and could
-	 * resend suppressed or intermediate answers, so they are deliberately not recovered. They are
-	 * counted once per process so an operator knows a reply from before the upgrade may be lost
-	 * instead of assuming recovery covered it.
-	 */
-	async #reportUnrecoverableLegacyIntents(database: TsukaimaDatabase): Promise<void> {
-		if (this.#legacyIntentReported) return;
-		this.#legacyIntentReported = true;
-		const orphans = await database
-			.select({ sessionId: replyDispatchIntents.conversationId })
-			.from(replyDispatchIntents)
-			.where(eq(replyDispatchIntents.state, "claimed"));
-		if (orphans.length === 0) return;
-		const sessions = uniq(orphans.map((row) => row.sessionId));
-		this.#logger.warn(
-			"claimed dispatch intents without a reply expectation cannot be replayed safely",
-			{ count: orphans.length, sessions: sessions.length },
-		);
-		await this.#audit({
-			action: "message.answer-recovery-unavailable",
-			actorKind: "system",
-			payload: { conversations: sessions.length, intents: orphans.length },
-			reason: "legacy_dispatch_intents_have_no_submission_request_id",
-			result: "denied",
-			targetId: "reply-dispatch",
-			targetKind: "session",
-		});
-	}
-
-	/** Recover one expected turn. Returns whether it produced work or was deliberately skipped. */
-	async #recoverExpectation(input: {
-		readonly durableConversationId: string;
-		readonly expectation: ReplyExpectation;
-		readonly resolveAnswer: NonNullable<ReplyDispatcherOptions["resolveAnswer"]>;
-		readonly sessionId: string;
-	}): Promise<"done" | "recovered" | "skipped"> {
-		const { durableConversationId, expectation, resolveAnswer, sessionId } = input;
-		let resolution: Awaited<ReturnType<typeof resolveAnswer>>;
-		try {
-			resolution = await resolveAnswer(durableConversationId, expectation.submissionRequestId);
-		} catch (error) {
-			this.#logger.warn("durable submission resolution failed", {
-				conversationId: durableConversationId,
-				error: error instanceof Error ? error.message : String(error),
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			return "skipped";
-		}
-		if (resolution.status === "missing") {
-			// The expectation is written immediately before the durable commit, so a missing
-			// submission is either still in flight or a turn that never started. Only the latter
-			// may be abandoned, and the store applies the TTL.
-			await this.#expectations.abandonIfStale({
-				conversationId: sessionId,
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			return "skipped";
-		}
-		if (resolution.status === "pending") {
-			// Queued behind a busy run, still running, or its answer is not visible yet. Retry on a
-			// later sweep; queued turns keep their place in the durable queue.
-			return "skipped";
-		}
-		if (resolution.status === "unanswered") {
-			const recovery = await recoverUnansweredExpectation({
-				database: this.#databaseOrThrow(),
-				expectations: this.#expectations,
-				sessionId,
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			if (recovery === "settled") {
-				return "done";
-			}
-			if (recovery === "pending") return "skipped";
-			await this.#expectations.settle({
-				conversationId: sessionId,
-				detail: resolution.reason,
-				state: "abandoned",
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			await this.#audit({
-				action: "message.answer-recovered",
-				actorKind: "system",
-				payload: {
-					reason: resolution.reason,
-					submissionRequestId: expectation.submissionRequestId,
-				},
-				result: "denied",
-				targetId: sessionId,
-				targetKind: "session",
-			});
-			return "skipped";
-		}
-		// The live turn that owns this answer settles the expectation itself. Leave it pending
-		// instead of racing the live delivery; a later sweep sees it settled and stops.
-		if (this.#answersInFlight.has(`${durableConversationId}\u0000${resolution.entryId}`)) {
-			return "skipped";
-		}
-		await this.#expectations.recordAnswer({
-			conversationId: sessionId,
-			durableEntryId: resolution.entryId,
-			submissionRequestId: expectation.submissionRequestId,
-		});
-		if (await this.#alreadyDispatched(sessionId, resolution.entryId)) {
-			await this.#settleIntent(this.#databaseOrThrow(), sessionId, resolution.entryId);
-			await this.#expectations.settle({
-				conversationId: sessionId,
-				durableEntryId: resolution.entryId,
-				state: "settled",
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			return "done";
-		}
-		const background = expectation.kind === "background";
-		const consumed = background ? consumeProactiveMarkers(resolution.text) : undefined;
-		// The plugin suppresses the whole turn whenever a proactive marker is present, even when
-		// some text remains after it. Recovery must make the same decision instead of sending a
-		// fragment the original process deliberately withheld.
-		if (background && consumed?.marker !== undefined) {
-			// A schedule-later marker is a durable obligation, not silence. Hand it back to the
-			// originating plugin before settling; if that handoff cannot be persisted, leave the
-			// expectation pending so a later sweep retries instead of silently dropping it.
-			if (consumed.marker === "schedule-later") {
-				if (expectation.sourcePluginId === null || expectation.sourceFollowUpKind === null) {
-					await this.#expectations.settle({
-						conversationId: sessionId,
-						detail: "marker_schedule-later_missing_plugin_origin",
-						durableEntryId: resolution.entryId,
-						state: "abandoned",
-						submissionRequestId: expectation.submissionRequestId,
-					});
-					await this.#audit({
-						action: "message.answer-recovered",
-						actorKind: "system",
-						payload: {
-							entryId: resolution.entryId,
-							reason: "missing_plugin_origin",
-							submissionRequestId: expectation.submissionRequestId,
-						},
-						result: "denied",
-						targetId: sessionId,
-						targetKind: "session",
-					});
-					return "skipped";
-				}
-				const followUps = this.#followUps;
-				if (followUps === undefined) return "skipped";
-				try {
-					await followUps.record({
-						conversationId: sessionId,
-						delayMs: consumed.scheduleLaterMs ?? 30 * 60_000,
-						followUpKind: expectation.sourceFollowUpKind,
-						pluginId: expectation.sourcePluginId,
-						...(expectation.sourceTaskId === null
-							? {}
-							: { sourceTaskId: expectation.sourceTaskId }),
-						submissionRequestId: expectation.submissionRequestId,
-					});
-				} catch (error) {
-					this.#logger.warn("recovered follow-up intent could not be recorded", {
-						conversationId: durableConversationId,
-						error: error instanceof Error ? error.message : String(error),
-						pluginId: expectation.sourcePluginId,
-						submissionRequestId: expectation.submissionRequestId,
-					});
-					return "skipped";
-				}
-				await this.#expectations.settle({
-					conversationId: sessionId,
-					detail: "marker_schedule-later",
-					durableEntryId: resolution.entryId,
-					state: "suppressed",
-					submissionRequestId: expectation.submissionRequestId,
-				});
-				await this.#audit({
-					action: "message.answer-recovered",
-					actorKind: "system",
-					payload: {
-						entryId: resolution.entryId,
-						reason: "marker_schedule-later",
-						submissionRequestId: expectation.submissionRequestId,
-					},
-					result: "ok",
-					targetId: sessionId,
-					targetKind: "session",
-				});
-				return "recovered";
-			}
-			// Skip and lurk markers are deliberate silence with no follow-up obligation.
-			await this.#expectations.settle({
-				conversationId: sessionId,
-				detail: `marker_${consumed.marker}`,
-				durableEntryId: resolution.entryId,
-				state: "suppressed",
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			await this.#audit({
-				action: "message.answer-recovered",
-				actorKind: "system",
-				payload: {
-					entryId: resolution.entryId,
-					reason: `marker_${consumed.marker}`,
-					submissionRequestId: expectation.submissionRequestId,
-				},
-				result: "denied",
-				targetId: sessionId,
-				targetKind: "session",
-			});
-			return "skipped";
-		}
-		const text = consumed?.text ?? resolution.text;
-		if (text.length === 0) {
-			await this.#expectations.settle({
-				conversationId: sessionId,
-				detail: "empty_output",
-				durableEntryId: resolution.entryId,
-				state: "suppressed",
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			return "skipped";
-		}
-		const outcome = await this.handleAnswerOnce(
-			{
-				conversationId: durableConversationId,
-				entryId: resolution.entryId,
-				recovered: true,
-				submissionRequestId: expectation.submissionRequestId,
-				text,
-				...(resolution.truncated === true ? { truncated: true } : {}),
-			},
-			expectation.createdAtMs,
-		);
-		if (outcome?.deliveryStatus === "sent") {
-			await this.#expectations.settle({
-				conversationId: sessionId,
-				durableEntryId: resolution.entryId,
-				state: "settled",
-				submissionRequestId: expectation.submissionRequestId,
-			});
-			await this.#audit({
-				action: "message.answer-recovered",
-				actorKind: "system",
-				payload: { entryId: resolution.entryId },
-				result: "ok",
-				targetId: sessionId,
-				targetKind: "session",
-			});
-			this.#logger.info("undispatched answer recovered", {
-				conversationId: durableConversationId,
-				entryId: resolution.entryId,
-				sessionId,
-			});
-			return "recovered";
-		}
-		// Any terminal dispatch outcome (sent, failed, uncertain, suppressed, duplicate) settles
-		// the expectation: the outbound row's `deliveryStatus` carries the truth from here on.
-		// Retrying would risk a second send, which at-most-once delivery forbids.
-		await this.#expectations.settle({
-			conversationId: sessionId,
-			...(outcome?.reason === undefined ? {} : { detail: outcome.reason }),
-			durableEntryId: resolution.entryId,
-			state: outcome?.deliveryStatus === "suppressed" ? "suppressed" : "settled",
-			submissionRequestId: expectation.submissionRequestId,
-		});
-		await this.#audit({
-			action: "message.answer-recovered",
-			actorKind: "system",
-			payload: { entryId: resolution.entryId, status: outcome?.deliveryStatus ?? "missing" },
-			...(outcome?.reason === undefined ? {} : { reason: outcome.reason }),
-			result: "denied",
-			targetId: sessionId,
-			targetKind: "session",
-		});
-		return "skipped";
+		return recoverUndispatchedAnswersImpl(this.#recoveryDeps());
 	}
 
 	async #alreadyDispatched(sessionId: string, entryId: string): Promise<boolean> {
@@ -2521,29 +1941,4 @@ export class ReplyDispatcher {
 		});
 		return deliveryStatus;
 	}
-}
-
-class OutputCancelledError extends Error {
-	constructor() {
-		super("Output cancelled");
-		this.name = "OutputCancelledError";
-	}
-}
-
-function findReconciled(
-	history: readonly ChannelHistoryItem[],
-	platformMessageId: string | null,
-	contentText: string | null,
-): ChannelHistoryItem | undefined {
-	if (platformMessageId !== null && platformMessageId.length > 0) {
-		const exact = history.find((item) => item.platformMessageId === platformMessageId);
-		if (exact !== undefined) return exact;
-	}
-	const expected = contentText?.trim();
-	if (expected === undefined || expected.length === 0) return undefined;
-	return history.find((item) => {
-		const actual = item.text?.trim();
-		if (actual === undefined || actual.length === 0) return false;
-		return actual === expected || actual.includes(expected) || expected.includes(actual);
-	});
 }
