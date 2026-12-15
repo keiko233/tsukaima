@@ -335,6 +335,7 @@ export class TurnAuthTracker {
 			capabilities: policy.capabilities,
 			chatSurfaceOmitted: host.modelToolNamesNotForSurface("chat"),
 			codingSurfaceOmitted: host.modelToolNamesNotForSurface("coding"),
+			goalSurfaceOmitted: host.modelToolNamesNotForSurface("goal"),
 			kind,
 			proactiveTools,
 			readFailed,

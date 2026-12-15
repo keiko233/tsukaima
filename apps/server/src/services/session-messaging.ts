@@ -9,7 +9,7 @@ import type { Logger } from "../logging.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
 import type { PromptHook, PromptHookService } from "./prompt-hooks.ts";
 
-type ChatKind = "private" | "group" | "webui" | "workspace" | "task" | "plugin";
+type ChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
 
 export interface SessionMessagingOptions {
 	readonly abortWorkspace?: (sessionId: string) => Promise<boolean>;

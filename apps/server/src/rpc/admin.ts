@@ -4,6 +4,7 @@ import { MODEL_CAPABILITIES, type PluginModelInfo } from "@tsukaima/sdk";
 import { MODEL_ROUTING_ROLES } from "@tsukaima/contracts";
 import { conversations, modelPolicies, type memories } from "@tsukaima/db";
 import { adminBase, type TsukaimaApiContext } from "./base.ts";
+import { adminGoalsRouter } from "./goals.ts";
 import { ChatSnapshotBlockError } from "../services/chat-snapshot.ts";
 import {
 	abortSessionRun,
@@ -1103,6 +1104,7 @@ export const adminRouter = {
 			context.lifecycle.toolCompression.updateSettings(input),
 		),
 	},
+	goals: adminGoalsRouter,
 	users: {
 		get: adminBase.admin.users.get.handler(async ({ context, input }) =>
 			getUser(context.lifecycle, input.userId),

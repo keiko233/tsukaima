@@ -3,18 +3,19 @@ import { ADMIN_RUNTIME_TOOL_NAMES } from "./admin-runtime-tools.ts";
 import { ADMIN_SETTINGS_TOOL_NAMES } from "./admin-settings-tools.ts";
 import { CHAT_SELF_TUNE_TOOL_NAMES } from "./chat-self-tune-tools.ts";
 import { CODING_AGENT_TOOL_NAMES } from "./coding-agent-tools.ts";
-import { PROMPT_TOOL_NAMES } from "./prompt-tools.ts";
-import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "./tool-compression-tools.ts";
 import { DATA_HYGIENE_ADMIN_TOOL_NAMES } from "./data-hygiene-tools.ts";
+import { GOAL_TOOL_NAMES } from "./goals/goal-tools.ts";
+import { PROMPT_TOOL_NAMES } from "./prompt-tools.ts";
+import { SCHEDULE_TOOL_NAMES } from "./schedule-tools.ts";
+import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "./tool-compression-tools.ts";
 import {
 	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
 	SANDBOX_WORKSPACE_TOOL_NAMES,
 	WORKSPACE_CODING_TOOL_NAMES,
 	WORKSPACE_TOOL_NAMES,
 } from "./workspace-tools.ts";
-import { SCHEDULE_TOOL_NAMES } from "./schedule-tools.ts";
 
-/** Pi-native coding tools. They are not durable host tools, but the maintenance policy names them explicitly. */
+/** Pi-native coding tools. They are not durable host tools, but the maintenance & goal policies name them explicitly. */
 const NATIVE_CODING_TOOL_NAMES = ["read", "bash", "edit", "write"] as const;
 
 export interface ComputeOmittedSessionToolsInput {
@@ -24,6 +25,7 @@ export interface ComputeOmittedSessionToolsInput {
 	/** `host.modelToolNamesNotForSurface("chat")`. */
 	readonly chatSurfaceOmitted: readonly string[];
 	readonly codingSurfaceOmitted: readonly string[];
+	readonly goalSurfaceOmitted?: readonly string[];
 	readonly kind: string | undefined;
 	readonly proactiveTools: readonly string[];
 	/** True when the conversation kind could not be read; forces fail-closed omissions. */
@@ -44,9 +46,14 @@ export function computeOmittedSessionTools(
 ): readonly string[] {
 	const readFailed = input.readFailed === true;
 	const removed = new Set<string>();
-	const surface = input.kind === "workspace" ? "coding" : "chat";
+	const isGoal = !readFailed && input.kind === "goal";
+	const surface = input.kind === "workspace" ? "coding" : isGoal ? "goal" : "chat";
 	const surfaceOmitted =
-		surface === "coding" ? input.codingSurfaceOmitted : input.chatSurfaceOmitted;
+		surface === "coding"
+			? input.codingSurfaceOmitted
+			: surface === "goal"
+				? (input.goalSurfaceOmitted ?? input.chatSurfaceOmitted)
+				: input.chatSurfaceOmitted;
 	for (const name of surfaceOmitted) removed.add(name);
 	const codingAllowed =
 		!readFailed && input.kind === "workspace" && input.capabilities.includes("coding");
@@ -63,10 +70,31 @@ export function computeOmittedSessionTools(
 		!readFailed &&
 		input.sandboxWorkspaceEnabled === true &&
 		(input.kind === "webui" || input.kind === "private" || input.kind === "group");
-	// Admin terminal/file, settings, and runtime maintenance tools stay discoverable on the
-	// admin-capable surfaces (WebUI, workspace, and IM) but every IM execution is additionally
-	// admin-gated at runtime. Unknown kinds and transient reads must lose them so a failed lookup
-	// cannot widen the surface.
+
+	// Goal sessions are an isolated execution surface: no coding, workspace, proposal, admin-ops,
+	// prompt-mutation, or schedule tools; retain device/domain observation & action tools.
+	if (isGoal) {
+		for (const name of [
+			...NATIVE_CODING_TOOL_NAMES,
+			...CODING_AGENT_TOOL_NAMES,
+			...WORKSPACE_TOOL_NAMES,
+			...SANDBOX_WORKSPACE_TOOL_NAMES,
+			...ADMIN_OPS_TOOL_NAMES,
+			...ADMIN_SETTINGS_TOOL_NAMES,
+			...ADMIN_RUNTIME_TOOL_NAMES,
+			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
+			...DATA_HYGIENE_ADMIN_TOOL_NAMES,
+			...CHAT_SELF_TUNE_TOOL_NAMES,
+			...PROMPT_TOOL_NAMES,
+			...SCHEDULE_TOOL_NAMES,
+			...input.proactiveTools,
+			"goal_start",
+		]) {
+			removed.add(name);
+		}
+		return [...removed];
+	}
+
 	const adminOpsVisible =
 		!readFailed &&
 		(input.kind === "webui" || (input.kind === "workspace" && codingAllowed) || isImChat);
@@ -76,9 +104,6 @@ export function computeOmittedSessionTools(
 		for (const name of ADMIN_RUNTIME_TOOL_NAMES) removed.add(name);
 		for (const name of TOOL_COMPRESSION_ADMIN_TOOL_NAMES) removed.add(name);
 	}
-	// Data hygiene is an operator surface, not an ordinary chat tool: keep it on WebUI and
-	// admin-capable coding workspaces only. Sandbox, maintenance, IM chats, and unknown kinds
-	// lose the names; every surviving call is still authorization-checked at runtime.
 	const dataHygieneVisible =
 		!readFailed && (input.kind === "webui" || (input.kind === "workspace" && codingAllowed));
 	if (!dataHygieneVisible) {
@@ -89,14 +114,13 @@ export function computeOmittedSessionTools(
 		for (const name of CHAT_SELF_TUNE_TOOL_NAMES) removed.add(name);
 	}
 	if (input.kind === "webui" && !readFailed) {
-		// Coding tools are already omitted above; the branch stays explicit so the surface rule
-		// matches the documented role policy.
+		// WebUI chat retains Goal orchestration tools; coding tools were already omitted above.
 	} else if (input.kind === "workspace") {
+		// Coding/sandbox/maintenance workspaces must never spawn or control Goals.
+		for (const name of GOAL_TOOL_NAMES) removed.add(name);
 		if (isSandboxWorkspace) {
 			for (const name of WORKSPACE_TOOL_NAMES) removed.add(name);
 		} else if (isMaintenanceWorkspace) {
-			// Maintenance workspaces are a fully isolated surface: no workspace, coding, sandbox,
-			// admin, or native execution tools until an explicit maintenance tool is registered.
 			for (const name of [
 				...NATIVE_CODING_TOOL_NAMES,
 				...CODING_AGENT_TOOL_NAMES,
@@ -118,8 +142,6 @@ export function computeOmittedSessionTools(
 				if (!delegation.has(name) && !(sandboxAllowed && isSandboxTool)) removed.add(name);
 			}
 		} else {
-			// Sandbox tools are governed by their own policy switch, not the admin-only
-			// coding delegation switch, so a plain chat keeps them when sandbox is enabled.
 			for (const name of WORKSPACE_TOOL_NAMES) {
 				if (
 					!sandboxAllowed ||
@@ -130,6 +152,7 @@ export function computeOmittedSessionTools(
 			}
 		}
 	} else {
+		for (const name of GOAL_TOOL_NAMES) removed.add(name);
 		for (const name of WORKSPACE_TOOL_NAMES) removed.add(name);
 		for (const name of SCHEDULE_TOOL_NAMES) removed.add(name);
 		for (const name of input.proactiveTools) removed.add(name);
@@ -137,9 +160,6 @@ export function computeOmittedSessionTools(
 	if (!sandboxAllowed) {
 		for (const name of SANDBOX_WORKSPACE_TOOL_NAMES) removed.add(name);
 	}
-	// Prompt tools are discoverable on WebUI, coding workspaces, and IM chats. IM execution is
-	// still gated at runtime to a verified administrator inside `prompt-tools.ts`; unknown
-	// kinds, failed reads, and disabled agent access lose them entirely.
 	const promptVisible =
 		!readFailed &&
 		input.agentAccess &&

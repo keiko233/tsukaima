@@ -204,6 +204,7 @@ export async function startLifecycleRuntime(input: {
 		runtimeLog: graph.runtimeLog,
 	});
 	transition("ready", "ready");
+	await graph.goalCoordinator.start();
 	await startPostReadyBackgroundRunners({
 		promptHooks: graph.promptHooks,
 		runtimeLog: graph.runtimeLog,
@@ -253,6 +254,7 @@ export async function stopLifecycleRuntime(input: {
 	graph.pluginTasks.stop();
 	graph.schedules.stop();
 	graph.replyDispatcher.stopPendingReconciliation();
+	await graph.goalCoordinator.stop();
 	await graph.workspaceNative.dispose();
 	graph.aiProviders.stop();
 	await graph.pluginHost.stop();

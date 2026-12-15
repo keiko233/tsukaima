@@ -1,0 +1,547 @@
+import type { GoalEvent, GoalRecord } from "@tsukaima/contracts";
+import { TERMINAL_GOAL_STATUSES } from "@tsukaima/contracts";
+import type { GoalAdapterRegistry } from "./goal-adapter.ts";
+import { verifyGoalCapabilities } from "./goal-authorization.ts";
+import type { GoalNotifier } from "./goal-notifier.ts";
+import type { GoalRepository } from "./goal-repository.ts";
+import { evaluateGoalBudget } from "./goal-state-machine.ts";
+
+export interface GoalModelTurnPort {
+	runGoalTurn(input: {
+		readonly goal: GoalRecord;
+		readonly prompt: string;
+		readonly signal: AbortSignal;
+	}): Promise<{ readonly text: string }>;
+}
+
+export interface GoalRunnerOptions {
+	readonly adapters: GoalAdapterRegistry;
+	readonly activeCapabilities?: (() => ReadonlySet<string>) | undefined;
+	readonly modelPort: GoalModelTurnPort;
+	readonly notifier: GoalNotifier;
+	readonly onGoalUpdated?: ((goal: GoalRecord, event?: GoalEvent) => void) | undefined;
+	readonly repo: GoalRepository;
+}
+
+/**
+ * Independent, non-blocking per-Goal worker.
+ * - Never acquires parent chat locks.
+ * - Serializes execution per goalId via its own mutex map.
+ * - Executes bounded steps and parks on timers or external watcher events.
+ */
+export class GoalRunner {
+	private readonly activeCapabilities: (() => ReadonlySet<string>) | undefined;
+	private readonly adapters: GoalAdapterRegistry;
+	private readonly controllers = new Map<string, AbortController>();
+	private readonly goalLocks = new Map<string, Promise<void>>();
+	private readonly modelPort: GoalModelTurnPort;
+	private readonly notifier: GoalNotifier;
+	private readonly onGoalUpdated: GoalRunnerOptions["onGoalUpdated"];
+	private readonly pendingMessages = new Map<string, string[]>();
+	private readonly repo: GoalRepository;
+	private shuttingDown = false;
+	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+	constructor(options: GoalRunnerOptions) {
+		this.adapters = options.adapters;
+		this.activeCapabilities = options.activeCapabilities;
+		this.modelPort = options.modelPort;
+		this.notifier = options.notifier;
+		this.onGoalUpdated = options.onGoalUpdated;
+		this.repo = options.repo;
+	}
+
+	enqueueMessage(goalId: string, message: string): void {
+		const queue = this.pendingMessages.get(goalId) ?? [];
+		queue.push(message);
+		this.pendingMessages.set(goalId, queue);
+	}
+
+	schedule(goalId: string, delayMs = 0): void {
+		if (this.shuttingDown) return;
+		this.clearTimer(goalId);
+		const timer = setTimeout(
+			() => {
+				this.timers.delete(goalId);
+				void this.runBoundedStep(goalId);
+			},
+			Math.max(0, delayMs),
+		);
+		this.timers.set(goalId, timer);
+	}
+
+	abortInFlight(goalId: string, reason: string): void {
+		this.clearTimer(goalId);
+		const controller = this.controllers.get(goalId);
+		if (controller !== undefined && !controller.signal.aborted) {
+			controller.abort(new Error(reason));
+		}
+	}
+
+	async recoverOnStartup(): Promise<readonly GoalRecord[]> {
+		this.shuttingDown = false;
+		const recoverable = this.repo.listRecoverable();
+		const results: GoalRecord[] = [];
+		for (const goal of recoverable) {
+			if (goal.status === "cancelling") {
+				const cancelled = this.repo.transition(
+					goal.id,
+					goal.version,
+					{ activeExecutionId: null, status: "cancelled" },
+					{ eventType: "cancelled", payload: { reason: "recovered_cancelling" } },
+				);
+				if (cancelled !== null) {
+					results.push(cancelled.goal);
+					this.emitUpdate(cancelled.goal, cancelled.event);
+				}
+				continue;
+			}
+			if (goal.status === "running") {
+				// Never auto-replay a mutating action whose outcome was unknown before crash.
+				if (goal.checkpoint.sideEffectPending) {
+					const attention = this.repo.transition(
+						goal.id,
+						goal.version,
+						{
+							activeExecutionId: null,
+							checkpoint: {
+								...goal.checkpoint,
+								lastReason: "unknown_action_outcome_after_restart",
+								sideEffectPending: false,
+								updatedAt: new Date().toISOString(),
+							},
+							failureReason: "unknown_action_outcome_after_restart",
+							status: "needs_attention",
+						},
+						{
+							eventType: "needs_attention",
+							idempotencyKey: `recover-unknown:${goal.id}:v${goal.version}`,
+							payload: { reason: "unknown_action_outcome_after_restart" },
+						},
+					);
+					if (attention !== null) {
+						results.push(attention.goal);
+						this.emitUpdate(attention.goal, attention.event);
+						if (attention.event !== undefined) {
+							await this.notifier.maybeNotify(attention.goal, attention.event);
+						}
+					}
+					continue;
+				}
+				const paused = this.repo.transition(
+					goal.id,
+					goal.version,
+					{
+						activeExecutionId: null,
+						checkpoint: {
+							...goal.checkpoint,
+							lastReason: "recovered_paused_after_restart",
+							updatedAt: new Date().toISOString(),
+						},
+						status: "paused",
+					},
+					{
+						eventType: "pause_requested",
+						idempotencyKey: `recover-pause:${goal.id}:v${goal.version}`,
+						payload: { reason: "recovered_paused_after_restart" },
+					},
+				);
+				if (paused !== null) {
+					results.push(paused.goal);
+					this.emitUpdate(paused.goal, paused.event);
+				}
+				continue;
+			}
+			if (goal.status === "waiting") {
+				results.push(goal);
+				if (goal.nextRunAt !== null) {
+					const delay = Math.max(0, Date.parse(goal.nextRunAt) - Date.now());
+					this.schedule(goal.id, delay);
+				}
+				continue;
+			}
+			if (goal.status === "pending") {
+				results.push(goal);
+				this.schedule(goal.id, 10);
+			}
+		}
+		return results;
+	}
+
+	async shutdown(): Promise<void> {
+		this.shuttingDown = true;
+		for (const timer of this.timers.values()) clearTimeout(timer);
+		this.timers.clear();
+		for (const controller of this.controllers.values()) {
+			if (!controller.signal.aborted) controller.abort(new Error("server_shutdown"));
+		}
+		await Promise.allSettled(this.goalLocks.values());
+		this.controllers.clear();
+		this.pendingMessages.clear();
+	}
+
+	private clearTimer(goalId: string): void {
+		const timer = this.timers.get(goalId);
+		if (timer !== undefined) {
+			clearTimeout(timer);
+			this.timers.delete(goalId);
+		}
+	}
+
+	private emitUpdate(goal: GoalRecord, event?: GoalEvent): void {
+		this.onGoalUpdated?.(goal, event);
+	}
+
+	private async withGoalLock<T>(goalId: string, fn: () => Promise<T>): Promise<T> {
+		const previous = this.goalLocks.get(goalId) ?? Promise.resolve();
+		let release!: () => void;
+		const next = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const chained = previous.then(() => next);
+		this.goalLocks.set(goalId, chained);
+		await previous;
+		try {
+			return await fn();
+		} finally {
+			release();
+			if (this.goalLocks.get(goalId) === chained) {
+				this.goalLocks.delete(goalId);
+			}
+		}
+	}
+
+	async runBoundedStep(goalId: string): Promise<void> {
+		if (this.shuttingDown) return;
+		await this.withGoalLock(goalId, async () => {
+			if (this.shuttingDown) return;
+			const current = this.repo.get(goalId);
+			if (current === null) return;
+			if (
+				TERMINAL_GOAL_STATUSES.has(current.status) ||
+				current.status === "paused" ||
+				current.status === "needs_attention" ||
+				current.status === "cancelling"
+			) {
+				return;
+			}
+
+			// Verify capabilities have not been revoked since creation.
+			if (this.activeCapabilities !== undefined && current.allowedCapabilities.length > 0) {
+				const capCheck = verifyGoalCapabilities(current, this.activeCapabilities());
+				if (!capCheck.allowed) {
+					const denied = this.repo.transition(
+						current.id,
+						current.version,
+						{ failureReason: capCheck.reason, status: "needs_attention" },
+						{ eventType: "needs_attention", payload: { reason: capCheck.reason } },
+					);
+					if (denied !== null) {
+						this.emitUpdate(denied.goal, denied.event);
+						if (denied.event !== undefined)
+							await this.notifier.maybeNotify(denied.goal, denied.event);
+					}
+					return;
+				}
+			}
+
+			// Check budgets before spending another model turn.
+			const nowMs = Date.now();
+			const budgetCheck = evaluateGoalBudget({
+				budget: current.budget,
+				createdAtMs: Date.parse(current.createdAt) || nowMs,
+				lastHeartbeatAtMs:
+					current.lastHeartbeatAt === null ? undefined : Date.parse(current.lastHeartbeatAt),
+				nowMs,
+				usage: current.usage,
+			});
+			if (budgetCheck.exhausted) {
+				const targetStatus =
+					current.stopPolicy.onBudgetExhausted === "complete"
+						? "completed"
+						: current.stopPolicy.onBudgetExhausted === "needs_attention"
+							? "needs_attention"
+							: "paused";
+				const updated = this.repo.transition(
+					current.id,
+					current.version,
+					{
+						checkpoint: {
+							...current.checkpoint,
+							lastReason: budgetCheck.reason ?? "budget_exhausted",
+							updatedAt: new Date().toISOString(),
+						},
+						status: targetStatus,
+						summary:
+							targetStatus === "completed"
+								? `Budget reached (${budgetCheck.reason ?? "limit"})`
+								: current.summary,
+					},
+					{
+						eventType: "budget_exhausted",
+						idempotencyKey: `budget:${current.id}:v${current.version}`,
+						payload: { reason: budgetCheck.reason, targetStatus },
+					},
+				);
+				if (updated !== null) {
+					this.emitUpdate(updated.goal, updated.event);
+					if (updated.event !== undefined)
+						await this.notifier.maybeNotify(updated.goal, updated.event);
+				}
+				return;
+			}
+
+			const adapter = this.adapters.get(current.adapterKind);
+			if (adapter === undefined) {
+				const failed = this.repo.transition(
+					current.id,
+					current.version,
+					{ failureReason: `unknown_goal_adapter:${current.adapterKind}`, status: "failed" },
+					{
+						eventType: "failed",
+						payload: { reason: `unknown_goal_adapter:${current.adapterKind}` },
+					},
+				);
+				if (failed !== null) {
+					this.emitUpdate(failed.goal, failed.event);
+					if (failed.event !== undefined)
+						await this.notifier.maybeNotify(failed.goal, failed.event);
+				}
+				return;
+			}
+
+			const started = this.repo.transition(
+				current.id,
+				current.version,
+				{ lastHeartbeatAt: new Date().toISOString(), nextRunAt: null, status: "running" },
+				current.status === "pending" ? { eventType: "started", payload: {} } : undefined,
+			);
+			if (started === null) return;
+			const runningGoal = started.goal;
+			this.emitUpdate(runningGoal, started.event);
+
+			const controller = new AbortController();
+			this.controllers.set(goalId, controller);
+			const queued = this.pendingMessages.get(goalId) ?? [];
+			this.pendingMessages.delete(goalId);
+			const stepStartMs = Date.now();
+
+			try {
+				const outcome = await adapter.executeStep({
+					goal: runningGoal,
+					pendingMessages: queued,
+					runModelTurn: (prompt) =>
+						this.modelPort.runGoalTurn({
+							goal: runningGoal,
+							prompt,
+							signal: controller.signal,
+						}),
+					signal: controller.signal,
+				});
+
+				if (controller.signal.aborted || this.shuttingDown) {
+					// Preserve Goal intent cleanly on shutdown/abort without failing it.
+					if (this.shuttingDown) {
+						const latest = this.repo.get(goalId);
+						if (latest !== null && latest.status === "running") {
+							this.repo.transition(latest.id, latest.version, {
+								checkpoint: {
+									...latest.checkpoint,
+									lastReason: "interrupted_by_shutdown",
+									updatedAt: new Date().toISOString(),
+								},
+								status: "paused",
+							});
+						}
+					}
+					return;
+				}
+
+				const latest = this.repo.get(goalId);
+				if (latest === null || latest.version !== runningGoal.version) {
+					// Stale worker result: goal was concurrently paused, stopped, or mutated.
+					return;
+				}
+
+				const nextUsage = {
+					...latest.usage,
+					actions: latest.usage.actions + (outcome.actionsDelta ?? 0),
+					consecutiveFailures: 0,
+					estimatedCostUsd:
+						latest.usage.estimatedCostUsd +
+						("costDeltaUsd" in outcome && outcome.costDeltaUsd !== undefined
+							? outcome.costDeltaUsd
+							: 0),
+					modelTurns: latest.usage.modelTurns + 1,
+					stagnantObservations:
+						"checkpoint" in outcome &&
+						outcome.checkpoint?.lastFrameHash !== undefined &&
+						outcome.checkpoint.lastFrameHash === latest.checkpoint.lastFrameHash
+							? latest.usage.stagnantObservations + 1
+							: 0,
+					wallTimeMs: latest.usage.wallTimeMs + (Date.now() - stepStartMs),
+				};
+
+				if (outcome.kind === "complete") {
+					const done = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							activeExecutionId: null,
+							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
+							lastHeartbeatAt: new Date().toISOString(),
+							stage: "completed",
+							status: "completed",
+							summary: outcome.summary,
+							usage: nextUsage,
+						},
+						{ eventType: "completed", payload: { summary: outcome.summary } },
+					);
+					if (done !== null) {
+						this.emitUpdate(done.goal, done.event);
+						if (done.event !== undefined) await this.notifier.maybeNotify(done.goal, done.event);
+					}
+				} else if (outcome.kind === "needs_attention") {
+					const attn = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
+							failureReason: outcome.reason,
+							lastHeartbeatAt: new Date().toISOString(),
+							status: "needs_attention",
+							usage: nextUsage,
+						},
+						{ eventType: "needs_attention", payload: { reason: outcome.reason } },
+					);
+					if (attn !== null) {
+						this.emitUpdate(attn.goal, attn.event);
+						if (attn.event !== undefined) await this.notifier.maybeNotify(attn.goal, attn.event);
+					}
+				} else if (outcome.kind === "pause") {
+					const paused = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
+							lastHeartbeatAt: new Date().toISOString(),
+							status: "paused",
+							usage: nextUsage,
+						},
+						{ eventType: "pause_requested", payload: { reason: outcome.reason } },
+					);
+					if (paused !== null) this.emitUpdate(paused.goal, paused.event);
+				} else if (outcome.kind === "fail") {
+					const failed = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							activeExecutionId: null,
+							failureReason: outcome.reason,
+							lastHeartbeatAt: new Date().toISOString(),
+							status: "failed",
+							usage: nextUsage,
+						},
+						{ eventType: "failed", payload: { reason: outcome.reason } },
+					);
+					if (failed !== null) {
+						this.emitUpdate(failed.goal, failed.event);
+						if (failed.event !== undefined)
+							await this.notifier.maybeNotify(failed.goal, failed.event);
+					}
+				} else if (outcome.kind === "wait") {
+					const nextRunAt =
+						outcome.nextRunAfterMs === undefined
+							? null
+							: new Date(Date.now() + outcome.nextRunAfterMs).toISOString();
+					const waiting = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							...(outcome.activeExecutionId === undefined
+								? {}
+								: { activeExecutionId: outcome.activeExecutionId }),
+							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
+							lastHeartbeatAt: new Date().toISOString(),
+							nextRunAt,
+							stage: outcome.stage ?? "waiting",
+							status: "waiting",
+							usage: nextUsage,
+						},
+						{ eventType: "waiting", payload: { nextRunAt, reason: outcome.reason } },
+					);
+					if (waiting !== null) {
+						this.emitUpdate(waiting.goal, waiting.event);
+						if (outcome.nextRunAfterMs !== undefined) {
+							this.schedule(goalId, outcome.nextRunAfterMs);
+						}
+					}
+				} else {
+					const delayMs = outcome.nextRunAfterMs ?? 250;
+					const nextRunAt = new Date(Date.now() + delayMs).toISOString();
+					const cont = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							...(outcome.activeExecutionId === undefined
+								? {}
+								: { activeExecutionId: outcome.activeExecutionId }),
+							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
+							lastHeartbeatAt: new Date().toISOString(),
+							nextRunAt,
+							stage: outcome.stage ?? latest.stage,
+							status: "waiting",
+							...(outcome.summary === undefined ? {} : { summary: outcome.summary }),
+							usage: nextUsage,
+						},
+						{
+							eventType: "progress",
+							payload: { stage: outcome.stage ?? latest.stage, summary: outcome.summary },
+						},
+					);
+					if (cont !== null) {
+						this.emitUpdate(cont.goal, cont.event);
+						this.schedule(goalId, delayMs);
+					}
+				}
+			} catch (error) {
+				if (controller.signal.aborted || this.shuttingDown) return;
+				const latest = this.repo.get(goalId);
+				if (latest === null || latest.version !== runningGoal.version) return;
+				const reason = error instanceof Error ? error.message : String(error);
+				const failures = latest.usage.consecutiveFailures + 1;
+				const exceeded = failures >= latest.budget.maxConsecutiveFailures;
+				const updated = this.repo.transition(
+					latest.id,
+					latest.version,
+					{
+						failureReason: reason,
+						lastHeartbeatAt: new Date().toISOString(),
+						status: exceeded ? "needs_attention" : "waiting",
+						usage: {
+							...latest.usage,
+							consecutiveFailures: failures,
+							wallTimeMs: latest.usage.wallTimeMs + (Date.now() - stepStartMs),
+						},
+					},
+					{
+						eventType: exceeded ? "needs_attention" : "progress",
+						payload: { consecutiveFailures: failures, error: reason },
+					},
+				);
+				if (updated !== null) {
+					this.emitUpdate(updated.goal, updated.event);
+					if (exceeded && updated.event !== undefined) {
+						await this.notifier.maybeNotify(updated.goal, updated.event);
+					} else if (!exceeded) {
+						this.schedule(goalId, Math.min(5_000, failures * 500));
+					}
+				}
+			} finally {
+				if (this.controllers.get(goalId) === controller) {
+					this.controllers.delete(goalId);
+				}
+			}
+		});
+	}
+}

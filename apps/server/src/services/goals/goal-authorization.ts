@@ -1,0 +1,132 @@
+import type { GoalCreateInput, GoalRecord } from "@tsukaima/contracts";
+
+export interface GoalCallerIdentity {
+	readonly chatKind?: string | undefined;
+	readonly displayName?: string | undefined;
+	readonly isAdmin?: boolean | undefined;
+	readonly isSystem?: boolean | undefined;
+	readonly platformId?: string | undefined;
+	readonly sessionId?: string | undefined;
+	readonly userId?: string | undefined;
+}
+
+export type GoalAuthDecision =
+	| { readonly allowed: true }
+	| { readonly allowed: false; readonly reason: string };
+
+export interface FrozenGoalOwnership {
+	readonly originChatKind: string | null;
+	readonly ownerDisplayName: string | null;
+	readonly ownerIsAdmin: boolean;
+	readonly ownerPlatformId: string | null;
+	readonly ownerUserId: string | null;
+}
+
+export function isVerifiedGoalAdmin(caller: GoalCallerIdentity): boolean {
+	// System callbacks must never escalate privileges to admin.
+	if (caller.isSystem === true) return false;
+	return caller.chatKind === "webui" || caller.isAdmin === true;
+}
+
+export function authorizeGoalCreate(
+	caller: GoalCallerIdentity,
+	input: GoalCreateInput,
+	options?: { readonly adminOnlyDeviceGoal?: boolean | undefined },
+): { readonly decision: GoalAuthDecision; readonly ownership: FrozenGoalOwnership } {
+	const admin = isVerifiedGoalAdmin(caller);
+	const ownership: FrozenGoalOwnership = {
+		originChatKind: caller.chatKind ?? null,
+		ownerDisplayName: caller.displayName ?? null,
+		ownerIsAdmin: admin,
+		ownerPlatformId: caller.platformId ?? null,
+		ownerUserId: caller.userId ?? null,
+	};
+
+	if (caller.isSystem === true) {
+		return {
+			decision: { allowed: false, reason: "system_cannot_create_goal" },
+			ownership,
+		};
+	}
+
+	if (caller.chatKind === "workspace") {
+		return {
+			decision: { allowed: false, reason: "workspace_surface_denied" },
+			ownership,
+		};
+	}
+
+	if (
+		input.adapterKind === "device" &&
+		options?.adminOnlyDeviceGoal !== false &&
+		caller.chatKind === "group" &&
+		!admin
+	) {
+		return {
+			decision: { allowed: false, reason: "admin_required_for_group_device_goal" },
+			ownership,
+		};
+	}
+
+	return { decision: { allowed: true }, ownership };
+}
+
+export function isGoalOwner(caller: GoalCallerIdentity, goal: GoalRecord): boolean {
+	if (caller.isSystem === true) return false;
+	if (
+		caller.userId !== undefined &&
+		goal.ownerUserId !== null &&
+		caller.userId === goal.ownerUserId
+	) {
+		return true;
+	}
+	if (
+		caller.platformId !== undefined &&
+		goal.ownerPlatformId !== null &&
+		caller.platformId === goal.ownerPlatformId
+	) {
+		return true;
+	}
+	return false;
+}
+
+export function authorizeGoalControl(
+	caller: GoalCallerIdentity,
+	goal: GoalRecord,
+	action: "view" | "send" | "pause" | "resume" | "stop" | "takeover" | "emergency_stop",
+): GoalAuthDecision {
+	if (caller.isSystem === true) {
+		return { allowed: false, reason: "system_cannot_escalate_control" };
+	}
+
+	const admin = isVerifiedGoalAdmin(caller);
+	if (action === "emergency_stop") {
+		return admin
+			? { allowed: true }
+			: { allowed: false, reason: "admin_required_for_emergency_stop" };
+	}
+
+	if (admin) return { allowed: true };
+
+	if (isGoalOwner(caller, goal)) {
+		return { allowed: true };
+	}
+
+	if (goal.originChatKind === "group" || caller.chatKind === "group") {
+		return { allowed: false, reason: "forbidden_group_member_cannot_control_goal" };
+	}
+
+	return { allowed: false, reason: "forbidden_not_goal_owner" };
+}
+
+export function verifyGoalCapabilities(
+	goal: GoalRecord,
+	activeCapabilities: ReadonlySet<string>,
+): GoalAuthDecision {
+	for (const cap of goal.allowedCapabilities) {
+		if (!activeCapabilities.has(cap)) {
+			return { allowed: false, reason: `capability_revoked:${cap}` };
+		}
+	}
+	return { allowed: true };
+}

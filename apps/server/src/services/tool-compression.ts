@@ -50,7 +50,7 @@ interface DiscoveredTool {
 	readonly sourceId: string;
 	readonly sourceKind: ToolSourceKind;
 	readonly sourceLabel: string;
-	readonly surface: "chat" | "coding" | "both";
+	readonly surface: "chat" | "coding" | "both" | "goal";
 }
 
 export interface ToolCompressionMcpServerInfo {
@@ -894,7 +894,7 @@ export class ToolCompressionService {
 				sourceKind: tool.sourceKind,
 				sourceLabel: tool.sourceLabel,
 				status,
-				surface: tool.surface,
+				surface: tool.surface === "goal" ? "chat" : tool.surface,
 			});
 		}
 
