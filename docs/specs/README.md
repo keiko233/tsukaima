@@ -31,6 +31,8 @@ The [Goal Execution Surface spec](goal-execution-surface.md) defines the first-c
 
 The [Embodied Device and Game Control spec](embodied-device-control.md) defines the Capability HAL, reverse-WebSocket control-plane plugin (`plugins/device-control`), cross-platform edge daemon (`tools/device-node`), local action-policy loop (compat: autopilot), and Human-First Co-op safety guardrails across desktop OS, Android `scrcpy`/`ADB`, and 2D/3D games.
 
+The [Linux Native Device Agent and Binary Transport spec](linux-native-agent-and-binary-transport.md) extends device control with Protocol v2 capability negotiation, the `TSKB` v1 binary wire format (`VIDEO_CHUNK`, `OBSERVE_BINARY`, `FAST_INPUT`, `PREVIEW_IMAGE`) multiplexed over single-port reverse WebSockets, subscriber-refcounted on-demand video streaming, a WebUI WebCodecs `<canvas>` takeover console with JPEG fallback, and a Rust native Linux agent (`tools/device-agent-linux`) built on PipeWire ScreenCast, `libei`/`uinput`, and persistent `zbus` AT-SPI2 caching.
+
 The [Plugin SDK Single-Port Ingress and Better Auth Machine Tokens spec](plugin-ingress-and-machine-auth.md) defines `context.ingress` single-port HTTP/WebSocket multiplexing on the main Elysia listener, Better Auth `bearer()` integration, and scoped revocable machine tokens (`auth_machine_tokens`).
 
 The [Speech synthesis, inbound STT, and Persona voice binding spec](speech-and-persona-voice.md) defines policy-routed inbound speech-to-text, `MediaService`-backed `VoiceProfile` zero-shot reference clips, the 4-tier Persona voice cascade, multi-backend TTS drivers (OpenAI/SiliconFlow, IndexTTS-2/2.5, GPT-SoVITS `api_v2`, Fish Audio `s3-pro`), deterministic speech script sanitization, and the Phase 2 `context.ingress` real-time voice protocol.

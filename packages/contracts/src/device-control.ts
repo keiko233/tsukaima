@@ -64,6 +64,7 @@ export function pixelBoundsToNormalized(
 
 export const DEVICE_CAPABILITIES = [
 	"frame.capture",
+	"video.stream",
 	"ui.tree",
 	"a11y",
 	"pointer",
