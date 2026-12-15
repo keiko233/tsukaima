@@ -11,6 +11,7 @@ import {
 	Puzzle,
 	Settings,
 	SquareTerminal,
+	Target,
 	Terminal,
 	Users,
 	UsersRound,
@@ -36,6 +37,7 @@ type RailDestination =
 	| "/plugins"
 	| "/requests"
 	| "/settings"
+	| "/goals"
 	| "/tasks"
 	| "/users"
 	| "/workspace";
@@ -309,6 +311,12 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 							icon={SquareTerminal}
 							label={m.tab_workspace()}
 							to="/workspace"
+						/>
+						<RailLink
+							active={destinationActive("/goals", pathname)}
+							icon={Target}
+							label={m.tab_goals()}
+							to="/goals"
 						/>
 						<RailLink
 							active={destinationActive("/tasks", pathname)}

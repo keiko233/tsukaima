@@ -15,6 +15,7 @@ import {
 import { cn } from "@tsukaima/ui/lib/utils";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { SettingsSidebar } from "../../../routes/(system)/_modules/settings-layout";
+import { GoalsSidebar } from "../../../routes/(goals)/_modules/goals-sidebar";
 import { TasksSidebar } from "../../../routes/(tasks)/_modules/tasks-page";
 import { AppRail } from "./app-rail";
 import { ChatSidebar } from "./chat-sidebar";
@@ -28,6 +29,7 @@ import { WorkspaceSidebar } from "./workspace-sidebar";
 type MobilePane = "content" | "sidebar";
 type ShellSection =
 	| "chats"
+	| "goals"
 	| "groups"
 	| "memories"
 	| "plugins"
@@ -70,6 +72,7 @@ function storedSidebarWidth(): number {
 function sectionFor(pathname: string): ShellSection {
 	if (pathname === "/" || pathname.startsWith("/chat/")) return "chats";
 	if (pathname === "/workspace" || pathname.startsWith("/workspace/")) return "workspace";
+	if (pathname === "/goals" || pathname.startsWith("/goals/")) return "goals";
 	if (pathname === "/tasks" || pathname.startsWith("/tasks/")) return "tasks";
 	if (pathname === "/users" || pathname.startsWith("/users/")) return "users";
 	if (pathname === "/groups" || pathname.startsWith("/groups/")) return "groups";
@@ -82,7 +85,7 @@ function sectionFor(pathname: string): ShellSection {
 
 function selectedIdFor(
 	pathname: string,
-	section: "groups" | "plugins" | "requests" | "tasks" | "users",
+	section: "goals" | "groups" | "plugins" | "requests" | "tasks" | "users",
 ): string | undefined {
 	const prefix = `/${section}/`;
 	if (!pathname.startsWith(prefix)) return undefined;
@@ -99,6 +102,7 @@ function isMobileContentPath(pathname: string): boolean {
 	return (
 		pathname !== "/" &&
 		pathname !== "/workspace" &&
+		pathname !== "/goals" &&
 		pathname !== "/tasks" &&
 		pathname !== "/users" &&
 		pathname !== "/groups" &&
@@ -115,6 +119,7 @@ function isFullBleedRoute(pathname: string): boolean {
 		pathname === "/" ||
 		pathname.startsWith("/chat/") ||
 		pathname.startsWith("/workspace") ||
+		pathname.startsWith("/goals") ||
 		pathname.startsWith("/tasks") ||
 		pathname.startsWith("/users") ||
 		pathname.startsWith("/groups") ||
@@ -184,6 +189,7 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 		section === "users" ||
 		section === "groups" ||
 		section === "requests" ||
+		section === "goals" ||
 		section === "tasks" ||
 		section === "plugins"
 			? selectedIdFor(pathname, section)
@@ -216,6 +222,9 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 						>
 							{section === "chats" ? <ChatSidebar onNavigate={showContent} /> : null}
 							{section === "workspace" ? <WorkspaceSidebar onNavigate={showContent} /> : null}
+							{section === "goals" ? (
+								<GoalsSidebar onNavigate={showContent} selectedId={selectedId} />
+							) : null}
 							{section === "tasks" ? (
 								<TasksSidebar onNavigate={showContent} selectedId={selectedId} />
 							) : null}
