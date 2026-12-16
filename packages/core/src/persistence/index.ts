@@ -8,6 +8,18 @@ import { createDrizzleSessionIndexStore } from "./drizzle-session-index-store.ts
 export { createDrizzleLogStore, type DrizzleLogStoreOptions } from "./drizzle-log-store.ts";
 export { createDrizzleMetadataStore } from "./drizzle-metadata-store.ts";
 export { createDrizzleSessionIndexStore } from "./drizzle-session-index-store.ts";
+export {
+	compactHarnessHistory,
+	DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
+	inspectHarnessHistory,
+	stripInlineMediaData,
+	type CompactHarnessHistoryOptions,
+	type CompactHarnessHistoryResult,
+	type HarnessHistoryDatabase,
+	type HarnessHistoryReport,
+	type LogHistoryReport,
+	type StripInlineMediaResult,
+} from "./harness-history.ts";
 
 export interface DrizzleHarnessPersistenceOptions extends DrizzleLogStoreOptions {}
 

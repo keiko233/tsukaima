@@ -32,6 +32,8 @@ The WebUI uses the ANSI line, so the same output is colored in the browser as in
 - `debug` logs operational metadata (counts, timings, status codes, cache hits) without message text; `trace` logs include bounded single-line text previews (`previewText`, 120 chars) while preserving secret redaction.
 - The in-memory buffer retains the latest 5,000 entries by default (configurable via `TSUKAIMA_LOG_BUFFER_CAPACITY`).
 - Daily date-chunked file logs are written to `<TSUKAIMA_DATA_DIR>/logs/tsukaima-YYYY-MM-DD.log` by default (configurable via `TSUKAIMA_LOG_FILE_ENABLED`, `TSUKAIMA_LOG_DIR`, and `TSUKAIMA_LOG_RETENTION_DAYS`).
+- Harness log history (`harness_logs` and `harness_log_entries` in `domain.sqlite`) is compacted automatically on startup after a five-minute delay and then every 24 hours. The pass only touches inactive logs whose snapshot is valid, prunes records superseded by the snapshot, and replaces oversized inline media with text placeholders. Configure the cadence with `TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS` (default `86400000`, `0` disables) and `TSUKAIMA_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS` (default `300000`).
+- Harness hosts keep records since the latest snapshot (`keepLogRecords: "since-snapshot"`). A reader whose cursor predates the snapshot receives a `harness.gap` event and continues from the first stored record.
 - When `TSUKAIMA_LOG_LEVEL` is explicitly set in the environment, it overrides persisted database runtime settings on startup; runtime changes made in WebUI Settings take effect immediately.
 
 ## Transports

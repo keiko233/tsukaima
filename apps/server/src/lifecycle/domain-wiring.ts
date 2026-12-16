@@ -29,6 +29,7 @@ import type { FollowUpIntentStore } from "../services/follow-up-intents.ts";
 import type { GitHubCliService } from "../services/github-cli-service.ts";
 import type { GitHubService } from "../services/github-service.ts";
 import type { GoalService } from "../services/goals/goal-service.ts";
+import { HarnessHistoryRetentionService } from "../services/harness-history-retention.ts";
 import { HookBus } from "../services/hook-bus.ts";
 import type { MediaService } from "../services/media-service.ts";
 import type { MemoryService } from "../services/memory-service.ts";
@@ -97,6 +98,7 @@ export interface LifecycleDomainGraph {
 	readonly githubAuth: GitHubCliService;
 	readonly goalCoordinator: LifecycleGoalCoordinator;
 	readonly goals: GoalService;
+	readonly harnessHistoryRetention: HarnessHistoryRetentionService;
 	readonly hooks: HookBus;
 	readonly logger: Logger;
 	readonly logs: LogBuffer;
@@ -265,6 +267,17 @@ export function createLifecycleDomainGraph(
 	});
 	const conversationRuns = new ConversationRunService({ database: host.domainDatabase });
 	refs.conversationRuns = conversationRuns;
+
+	const harnessHistoryRetention = new HarnessHistoryRetentionService({
+		database: host.domainDatabase,
+		...(config.harnessHistoryRetentionInitialDelayMs === undefined
+			? {}
+			: { initialDelayMs: config.harnessHistoryRetentionInitialDelayMs }),
+		...(config.harnessHistoryRetentionIntervalMs === undefined
+			? {}
+			: { intervalMs: config.harnessHistoryRetentionIntervalMs }),
+		logger: runtimeLog,
+	});
 
 	const backupDrills = new BackupDrillScheduler({
 		intervalMs: options?.backupDrill?.intervalMs ?? config.backupDrillIntervalMs ?? 0,
@@ -459,6 +472,7 @@ export function createLifecycleDomainGraph(
 		githubAuth,
 		goalCoordinator,
 		goals,
+		harnessHistoryRetention,
 		hooks,
 		logger,
 		logs,
@@ -536,6 +550,7 @@ export class LifecycleServiceContainer {
 	readonly github: GitHubService;
 	readonly githubAuth: GitHubCliService;
 	readonly goals: GoalService;
+	readonly harnessHistoryRetention: HarnessHistoryRetentionService;
 	readonly replyDispatcher: ReplyDispatcher;
 	readonly sessionBaselines: SessionBaselineStore;
 	readonly outbound: OutboundService;
@@ -578,6 +593,7 @@ export class LifecycleServiceContainer {
 		this.github = g.github;
 		this.githubAuth = g.githubAuth;
 		this.goals = g.goals;
+		this.harnessHistoryRetention = g.harnessHistoryRetention;
 		this.hooks = g.hooks;
 		this.logger = g.logger;
 		this.logs = g.logs;

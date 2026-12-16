@@ -71,6 +71,8 @@ Recommended:
 | `TSUKAIMA_LOG_FILE_ENABLED` | Set to `false` to disable daily date-chunked file logs (enabled by default). |
 | `TSUKAIMA_LOG_DIR` | Directory for `tsukaima-YYYY-MM-DD.log` files (default `<data>/logs`). |
 | `TSUKAIMA_LOG_RETENTION_DAYS` | Optional number of days to keep daily log files. |
+| `TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS` | Harness history cleanup cadence (default `86400000`, `0` disables). |
+| `TSUKAIMA_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS` | Delay before the first cleanup pass (default `300000`). |
 | `TSUKAIMA_BACKUP_DRILL_INTERVAL_MS` | Optional scheduled backup drill cadence; unset/`0` disables it. |
 | `TSUKAIMA_BACKUP_DRILL_ROOT` | Optional drill output root (default `<data>/backup-drills`). |
 
@@ -295,7 +297,32 @@ bun run ops:backup-drill -- --data-dir "$TSUKAIMA_DATA_DIR"
 Then confirm `/healthz` and `/readyz`, open a local WebUI chat, and send one supervised message
 through the connected NapCat channel.
 
-## 9. Chat snapshots and aggregate recovery drills
+## 9. Harness history retention and manual cleanup
+
+Harness history compaction runs automatically inside the server for inactive logs. A log is
+eligible only when its snapshot parses with a supported `snapshot_version` and `snapshot_seq` is
+within `[first_seq - 1, head_seq]`. The pass deletes entries at or before the snapshot, rewrites
+`first_seq` to `snapshot_seq + 1`, and strips oversized inline media from the snapshot and later
+entries. Logs that are deleted, leased, woken, or have pending offers are skipped while the
+server is running.
+
+Operational checks:
+
+```sh
+# Disable automatic retention: set TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS=0 and restart.
+# Dry-run against a copy of domain.sqlite (never the live writer path):
+bun tools/ops/compact-harness-history.ts --db /path/to/domain.sqlite --json --top 20
+# Apply on a stopped server or a verified copy:
+bun tools/ops/compact-harness-history.ts --db /path/to/domain.sqlite --apply --vacuum --require-snapshot --skip-active
+```
+
+For an in-place production pass, stop the writer, preserve a consistent copy of `domain.sqlite`
+plus its WAL/SHM sidecars on separate storage, and pass `--allow-in-place` explicitly. Re-run
+`PRAGMA integrity_check` and `PRAGMA wal_checkpoint(TRUNCATE)` before starting the server. The
+daily file-log policy remains independent: set `TSUKAIMA_LOG_RETENTION_DAYS` to remove
+`tsukaima-YYYY-MM-DD.log` files older than the requested window.
+
+## 10. Chat snapshots and aggregate recovery drills
 
 ### Admin chat snapshots (per-chat logical checkpoint)
 

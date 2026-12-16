@@ -20,3 +20,26 @@ describe("config: time zone", () => {
 		);
 	});
 });
+
+describe("config: harness history retention", () => {
+	test("defaults retention timing to undefined so the service defaults apply", () => {
+		const config = loadConfig({});
+		expect(config.harnessHistoryRetentionIntervalMs).toBeUndefined();
+		expect(config.harnessHistoryRetentionInitialDelayMs).toBeUndefined();
+	});
+
+	test("accepts zero to disable and rejects negative values", () => {
+		expect(
+			loadConfig({
+				TSUKAIMA_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS: "0",
+				TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS: "0",
+			}),
+		).toMatchObject({
+			harnessHistoryRetentionInitialDelayMs: 0,
+			harnessHistoryRetentionIntervalMs: 0,
+		});
+		expect(() => loadConfig({ TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS: "-1" })).toThrow(
+			"TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS must be a non-negative integer",
+		);
+	});
+});

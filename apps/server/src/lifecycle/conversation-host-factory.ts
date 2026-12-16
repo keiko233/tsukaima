@@ -181,6 +181,9 @@ export function createLifecycleConversationHost(input: {
 		executionLock: input.executionLock,
 		logger: input.logger.child("tsukaima::core::host"),
 		model: input.model,
+		hostOptions: {
+			lifecycle: { retention: { keepLogRecords: "since-snapshot" } },
+		},
 		...(input.harnessPersistence === undefined
 			? {}
 			: { persistence: input.harnessPersistence.persistence }),
