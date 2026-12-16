@@ -218,6 +218,13 @@
 			"when": 1797321281877,
 			"tag": "0030_goal_execution_surface",
 			"breakpoints": true
+		},
+		{
+			"idx": 31,
+			"version": "6",
+			"when": 1797452131447,
+			"tag": "0031_agent_lineage_and_steer",
+			"breakpoints": true
 		}
 	]
 }

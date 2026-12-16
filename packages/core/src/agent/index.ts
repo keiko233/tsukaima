@@ -21,6 +21,13 @@ export {
 	type DeriveChildAuthChainInput,
 } from "./auth-chain.ts";
 export {
+	parseAuthChainSnapshot,
+	rehydrateAuthChain,
+	serializeAuthChain,
+	serializeAuthChainJson,
+	type RehydrateAuthChainOptions,
+} from "./auth-chain-snapshot.ts";
+export {
 	SubagentBus,
 	type SubagentBusOptions,
 	type SubagentParentNotification,

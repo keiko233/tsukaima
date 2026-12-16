@@ -153,12 +153,14 @@ export class TurnAuthTracker {
 					sender: null,
 					scheduled: false,
 					workspaceCompletionAdmin: false,
+					mixedSteerTainted: true,
 				});
 			}
 			entries.set(turn.submissionRequestId, {
 				sender: null,
 				scheduled: false,
 				workspaceCompletionAdmin: false,
+				mixedSteerTainted: true,
 			});
 			return;
 		}
@@ -316,9 +318,11 @@ export class TurnAuthTracker {
 		const tainted =
 			!hasGoalPrincipal &&
 			head !== undefined &&
-			head.sender === null &&
-			head.scheduled !== true &&
-			head.workspaceCompletionAdmin !== true;
+			(head.mixedSteerTainted === true ||
+				(head.sender === null &&
+					caller.chatKind !== "webui" &&
+					head.scheduled !== true &&
+					head.workspaceCompletionAdmin !== true));
 
 		let sandboxWorkspaceEnabled: boolean | undefined;
 		let workspaceDelegationEnabled: boolean | undefined;

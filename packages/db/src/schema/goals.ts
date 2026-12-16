@@ -59,6 +59,10 @@ export const goals = sqliteTable(
 		updatedAt: text("updated_at").notNull().default(now),
 		usageJson: text("usage_json").notNull().default("{}"),
 		version: integer("version").notNull().default(1),
+		traceId: text("trace_id"),
+		chainId: text("chain_id"),
+		agentId: text("agent_id"),
+		authChainSnapshotJson: text("auth_chain_snapshot_json"),
 	},
 	(table) => [
 		index("goals_status_next_run_idx").on(table.status, table.nextRunAt),
