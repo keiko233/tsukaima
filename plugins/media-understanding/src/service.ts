@@ -6,6 +6,7 @@ import {
 	type PluginModelCompleteMessage,
 	type PluginModelInfo,
 } from "@tsukaima/sdk";
+import { MEDIA_ROUTING_POLICIES_BINDING, type PluginRoutingPoliciesPort } from "@tsukaima/sdk";
 import {
 	MAX_MEDIA_BYTES,
 	modalityMatchesKind,
@@ -15,7 +16,6 @@ import {
 } from "./config.ts";
 import {
 	MEDIA_UNDERSTANDING_ROUTING_CAPABILITY,
-	MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING,
 	MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
 } from "./manifest.ts";
 
@@ -393,14 +393,14 @@ export class MediaUnderstandingService {
 	}
 
 	async #routingPolicyTarget(): Promise<ResolvedTarget | undefined> {
-		const policies = this.#context.dependencies?.get<
-			() => readonly { readonly capability: string; readonly primary: ResolvedTarget }[]
-		>(MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING);
+		const policies = this.#context.dependencies?.get<PluginRoutingPoliciesPort>(
+			MEDIA_ROUTING_POLICIES_BINDING,
+		);
 		if (policies === undefined) return undefined;
 		try {
-			const match = policies().find(
-				(policy) => policy.capability === MEDIA_UNDERSTANDING_ROUTING_CAPABILITY,
-			);
+			const match = policies
+				.list()
+				.find((policy) => policy.capability === MEDIA_UNDERSTANDING_ROUTING_CAPABILITY);
 			return match?.primary;
 		} catch {
 			return undefined;

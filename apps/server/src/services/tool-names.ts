@@ -8,7 +8,6 @@ import { resolveToolName } from "@tsukaima/sdk";
 const CHANNEL_CHAT_SEND_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"onebot-napcat.send",
 	"onebot-napcat.sendForward",
-	"onebot-napcat.send_message",
 ]);
 
 /** Resolve clean/hashed provider-safe names and match only the channel chat-send family. */

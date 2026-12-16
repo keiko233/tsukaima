@@ -283,7 +283,7 @@ export function createLifecycleContextProvider(input: {
 				promptAgentAccess = false;
 			}
 			return {
-				chatHistoryEnabled: await pluginSettings.isEnabled("chat-history"),
+				chatHistoryEnabled: await pluginSettings.isEnabled("history"),
 				memoryEnabled: await pluginSettings.isEnabled("memory"),
 				promptAgentAccess,
 			};

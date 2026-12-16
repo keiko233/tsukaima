@@ -21,10 +21,7 @@ import {
 	type McpOAuthCallbackParams,
 	type McpOAuthHost,
 } from "@tsukaima-plugin/mcp";
-import {
-	MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING,
-	MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
-} from "@tsukaima-plugin/media-understanding";
+import { MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING } from "@tsukaima-plugin/media-understanding";
 import {
 	ONEBOT_AUDIO_TRANSCRIBE_BINDING,
 	ONEBOT_CHANNEL_KIND,
@@ -232,7 +229,6 @@ export function createDefaultPluginBindings(input: {
 	if (!pluginBindings.has(MEDIA_USAGE_RECORDER_BINDING)) {
 		pluginBindings.set(MEDIA_USAGE_RECORDER_BINDING, mediaUsageRecorder);
 	}
-	pluginBindings.set(MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING, () => input.routingPolicies());
 	pluginBindings.set(
 		MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
 		async (frameInput: {

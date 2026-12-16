@@ -41,6 +41,8 @@ The [WebUI Plugin Sidebar & Information Architecture Redesign spec](webui-plugin
 
 The [AgentBase, Capability AuthChain, Native Subagents, and Tool Consolidation spec](agent-base-and-capability-chain.md) defines the composable `AgentBase` kernel (`packages/core/src/agent/`), monotonic `AuthChain` and 5-stage `ToolPolicyGate`, native `SubagentBus` (`agent_spawn`/`steer`/`status`/`stop`), unified `ProcessExecutor` and fail-closed `code_run`, and consolidated `admin_host`/`admin_config`/`admin_runtime` tools.
 
+The [Core–Plugin Decoupling, Redundancy Pruning, and V2 Harness Cutover spec](core-plugin-decoupling-and-pruning.md) eliminates inverted server-to-plugin imports, adds `ToolPolicy.silentBackground`, extracts pure-FFmpeg `animated-frame-sheet.ts`, wires the V2 `admin_*` / `code_run` tools live, prunes dead/deprecated code, breaks circular dependencies, and splits `PluginModelBroker` / `PluginRpcRegistry` out of `PluginHost`.
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
