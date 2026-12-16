@@ -564,7 +564,9 @@ describe("Batch 3 acceptance", () => {
 			.filter((action) => action.action === "send_group_msg" && action.params.group_id === "20001")
 			.flatMap((action) => segmentsOf(action));
 		expect(directiveSegments.every((segment) => segment.type === "text")).toBe(true);
-		expect(JSON.stringify(directiveSegments)).toContain("[sticker unavailable]");
+		// The legacy choose-token path is pruned: an inline sticker marker must not resolve to a
+		// sticker send and its raw token must never leak into the delivered text.
+		expect(JSON.stringify(directiveSegments)).not.toContain("sticker:st_legacy");
 	});
 
 	test("suppresses duplicate final text after a channel tool send while preserving stickers and new text", async () => {

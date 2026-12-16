@@ -540,66 +540,6 @@ export function registerStickerTools(
 		},
 		requiredPermissions: ["media.read", "conversation.read", "channel.send"],
 	});
-	context.tools.register({
-		description:
-			"Deprecated legacy token picker. Prefer sticker-meme.send, which sends the chosen sticker immediately and needs no token or reply marker. This tool only returns a single-use send token for older callers.",
-		async execute(input, invocation) {
-			const startedAt = Date.now();
-			const conversationId = invocation.conversationId;
-			if (conversationId === undefined || conversationId.trim().length === 0) {
-				log.debug("sticker tool rejected", {
-					durationMs: elapsedMs(startedAt),
-					reason: "missing_conversation",
-					tool: "sticker-meme.choose",
-				});
-				return text("A conversation is required to choose a sticker.");
-			}
-			const itemId = asString(input, "itemId");
-			const search = searchInput(input);
-			traceLog(log, "sticker tool invoked", {
-				...search,
-				itemId: itemId ?? null,
-				tool: "sticker-meme.choose",
-			});
-			const result = await selection.choose({
-				...search,
-				conversationId,
-				...(itemId === undefined ? {} : { itemId }),
-			});
-			log.debug("sticker tool completed", {
-				chosenId: result.itemId,
-				durationMs: elapsedMs(startedAt),
-				tokenIssued: true,
-				tool: "sticker-meme.choose",
-			});
-			return text(JSON.stringify(result));
-		},
-		name: "sticker-meme.choose",
-		parameters: {
-			properties: {
-				emotion: { type: "string" },
-				itemId: { type: "string" },
-				packId: { type: "string" },
-				personaId: { type: "string" },
-				query: {
-					description:
-						"Any of several names, characters, emotions, or keywords. Separate alternatives with spaces or commas.",
-					type: "string",
-				},
-				tags: { items: { type: "string" }, type: "array" },
-			},
-			type: "object",
-		},
-		policy: {
-			conversationAllowlist: true,
-			lazy: true,
-			maxConcurrent: 4,
-			maxPayloadBytes: 4_096,
-			surface: "chat",
-			timeoutMs: 15_000,
-		},
-		requiredPermissions: ["media.read", "conversation.read"],
-	});
 
 	if (extras?.learning !== undefined) {
 		const learning = extras.learning;

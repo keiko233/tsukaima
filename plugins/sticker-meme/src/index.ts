@@ -14,7 +14,6 @@ import { registerStickerTools } from "./tools.ts";
 import { StickerUrlImportService } from "./url-import.ts";
 
 export {
-	STICKER_MEME_DIRECTIVE_PATTERN,
 	STICKER_MEME_INLINE_MARKER_PATTERN,
 	STICKER_MEME_PLUGIN_ID,
 	STICKER_MEME_RPC_PREFIX,
@@ -68,7 +67,6 @@ export {
 	StickerSelectionService,
 	type AvailableStickerPack,
 	type StickerCandidate,
-	type StickerChooseResult,
 	type StickerSearchInput,
 	type StickerSendResolution,
 } from "./selection.ts";
@@ -138,13 +136,6 @@ interface StickerRuntime {
 
 const runtimes = new WeakMap<PluginContext, StickerRuntime>();
 
-function readTtl(value: unknown): number {
-	const seconds = recordValue(value).sendTokenTtlSeconds;
-	return typeof seconds === "number" && Number.isFinite(seconds)
-		? Math.max(5, Math.floor(seconds)) * 1_000
-		: 120_000;
-}
-
 async function updateStatus(context: PluginContext, repository: StickerRepository): Promise<void> {
 	const stats = await repository.stats();
 	context.ui.setStatus({
@@ -195,7 +186,6 @@ export const stickerMemePlugin: TsukaimaPlugin = {
 			logger: selectionLogger,
 			media,
 			repository,
-			tokenTtlMs: readTtl((await context.settings?.get()) ?? {}),
 		});
 		const learning = new LearningService({
 			...(context.audit === undefined ? {} : { audit: context.audit }),
@@ -258,9 +248,7 @@ export const stickerMemePlugin: TsukaimaPlugin = {
 				return result;
 			}),
 		);
-		runtime.unsubscribe = context.settings?.onChange(async (next) => {
-			const ttl = readTtl(next);
-			if (ttl > 0) context.logger.debug("sticker token TTL setting changed", { ttlMs: ttl });
+		runtime.unsubscribe = context.settings?.onChange(async () => {
 			await updateStatus(context, repository);
 		});
 		await updateStatus(context, repository);

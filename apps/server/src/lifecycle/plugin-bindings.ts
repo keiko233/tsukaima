@@ -93,14 +93,6 @@ export function createStickerHygienePort(
 					})
 				: [];
 		},
-		purgeExpiredSendTokens: async (nowMs) => {
-			const result = await pluginHost.invokeRpc("sticker-meme.hygiene.purgeTokens", {
-				nowMs,
-			});
-			return typeof (result as { deleted?: unknown }).deleted === "number"
-				? (result as { deleted: number }).deleted
-				: 0;
-		},
 		reclassifyMissingSemantics: async (options = {}) => {
 			const result = await pluginHost.invokeRpc("sticker-meme.hygiene.retag", options);
 			const updated = (result as { updated?: unknown }).updated;

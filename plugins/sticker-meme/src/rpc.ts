@@ -752,20 +752,6 @@ export function registerStickerRpc(context: PluginContext, services: ServiceBag)
 		return { skipped: result.skipped, updated: result.updated };
 	});
 
-	rpc.register("hygiene.purgeTokens", async (input) => {
-		const record = recordValue(input);
-		const nowMs = asNumber(record.nowMs) ?? Date.now();
-		const deleted = await repository.purgeExpiredSendTokens(nowMs);
-		await context.audit?.record({
-			action: "sticker.hygiene.purge_tokens",
-			actorKind: "system",
-			payload: { deleted, nowMs },
-			result: "ok",
-			targetKind: "sticker-hygiene",
-		});
-		return { deleted };
-	});
-
 	rpc.register("semantic.models", async () => {
 		const all = await context.models.listModels();
 		const sorted = [...all].toSorted((left, right) => {
