@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DeviceExecResult } from "@tsukaima/contracts";
 import type { DeviceControlSnapshot } from "./config.ts";
 import {
@@ -82,7 +86,10 @@ describe("host-ssh-agent-bootstrap", () => {
 		expect(script).toContain("'Keiko'\\''s Linux Box'");
 		expect(script).toContain("--allow-shell-exec");
 		expect(script).not.toContain("--auth-token");
-		expect(script).toContain("systemctl --user enable --now tsukaima-device-agent.service");
+		expect(script).toContain("systemctl --user enable tsukaima-device-agent.service");
+		expect(script).toContain("systemctl --user stop tsukaima-device-agent.service");
+		expect(script).toContain("systemctl --user restart tsukaima-device-agent.service");
+		expect(script).not.toContain("systemctl --user enable --now tsukaima-device-agent.service");
 		expect(script).toContain("loginctl enable-linger");
 		expect(script).toContain('nohup "$BIN_PATH"');
 		expect(script).toContain("pkill -x tsukaima-device");
@@ -370,5 +377,107 @@ describe("host-ssh-agent-bootstrap", () => {
 		expect(uninstallRes.installed).toBe(false);
 		expect(uninstallRes.serviceActive).toBe(false);
 		expect(uninstallRes.detail).toBe("uninstalled");
+	});
+
+	test("re-running install script restarts an already-running systemd agent with the new token", () => {
+		const root = fs.mkdtempSync(join(tmpdir(), "tsk-agent-reinstall-"));
+		const home = join(root, "home");
+		const mockBin = join(root, "bin");
+		const systemctlLog = join(root, "systemctl.log");
+		const agentStateFile = join(root, "running.env");
+		fs.mkdirSync(home, { recursive: true });
+		fs.mkdirSync(mockBin, { recursive: true });
+		fs.writeFileSync(agentStateFile, "OLD_TOKEN\n", "utf8");
+
+		const writeStub = (name: string, body: string) => {
+			const file = join(mockBin, name);
+			fs.writeFileSync(file, `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
+		};
+
+		writeStub(
+			"curl",
+			`out=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift 2; continue; fi
+  shift
+done
+: > "$out"`,
+		);
+		writeStub("sha256sum", "exit 0");
+		writeStub(
+			"tar",
+			`dir=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-C" ]; then dir="$2"; shift 2; continue; fi
+  shift
+done
+cat > "$dir/tsukaima-device-agent" <<'AGENT_EOF'
+#!/bin/sh
+case "\${1:-}" in
+  --version) echo "tsukaima-device-agent 0.59.0" ;;
+  doctor) echo "ok" ;;
+  install-service)
+    mkdir -p "$HOME/.config/systemd/user" "$HOME/.config/tsukaima-agent"
+    printf 'TSUKAIMA_AUTH_TOKEN=%s\\n' "\${TSUKAIMA_AUTH_TOKEN:-}" > "$HOME/.config/tsukaima-agent/env"
+    printf '[Service]\\nExecStart=%s\\n' "$HOME/.local/bin/tsukaima-device-agent" > "$HOME/.config/systemd/user/tsukaima-device-agent.service"
+    ;;
+esac
+AGENT_EOF
+chmod 0755 "$dir/tsukaima-device-agent"`,
+		);
+		writeStub("pkill", "exit 0");
+		writeStub("loginctl", "exit 0");
+		writeStub(
+			"systemctl",
+			`printf '%s\\n' "$*" >> ${JSON.stringify(systemctlLog)}
+case "\${2:-}" in
+  is-active|is-enabled) exit 0 ;;
+  enable)
+    for arg in "$@"; do
+      if [ "$arg" = "--now" ]; then exit 99; fi
+    done
+    exit 0
+    ;;
+  restart)
+    cat "$HOME/.config/tsukaima-agent/env" > ${JSON.stringify(agentStateFile)}
+    exit 0
+    ;;
+esac
+exit 0`,
+		);
+
+		try {
+			const script = buildSshAgentInstallScript({
+				authToken: "tsk_m_reissued_new_token",
+				downloadBaseUrl: "https://mirror.example.com/releases",
+				gatewayUrl: "wss://gw.example.com/ws/plugins/device-control/node",
+				mode: "install",
+				nodeId: "linux-agent:reinstall-test",
+				targetId: "linux:agent:reinstall-test",
+			});
+			const run = spawnSync("sh", ["-s"], {
+				encoding: "utf8",
+				env: {
+					HOME: home,
+					PATH: `${mockBin}:/usr/bin:/bin`,
+				},
+				input: script,
+			});
+			expect(run.status).toBe(0);
+			const probe = parseSshAgentProbeOutput(run.stdout);
+			expect(probe.detail).toBe("installed_systemd");
+			expect(probe.installed).toBe(true);
+			expect(probe.version).toBe("0.59.0");
+			expect(fs.readFileSync(agentStateFile, "utf8")).toContain(
+				"TSUKAIMA_AUTH_TOKEN=tsk_m_reissued_new_token",
+			);
+			const calls = fs.readFileSync(systemctlLog, "utf8");
+			expect(calls).toContain("--user enable tsukaima-device-agent.service");
+			expect(calls).toContain("--user stop tsukaima-device-agent.service");
+			expect(calls).toContain("--user restart tsukaima-device-agent.service");
+			expect(calls).not.toContain("--now");
+		} finally {
+			fs.rmSync(root, { force: true, recursive: true });
+		}
 	});
 });
