@@ -949,7 +949,11 @@ export interface ToolPolicy {
 	readonly allowedTaskKinds?: readonly string[];
 	/** True for read-only background lookups that should not trigger narration preambles or typing watchdogs. */
 	readonly silentBackground?: boolean | undefined;
+	/** Execution classification: fast inline chat lookup vs. heavy workspace task offload. */
+	readonly executionClass?: ToolExecutionClass | undefined;
 }
+
+export type ToolExecutionClass = "inline_fast" | "workspace_task";
 
 export type ToolSurface = "chat" | "coding" | "goal" | "both";
 

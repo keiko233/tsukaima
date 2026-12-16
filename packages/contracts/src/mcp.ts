@@ -111,6 +111,10 @@ export const mcpSurfaceSchema = z.enum(["chat", "workspace", "both"]);
 
 export const mcpScopeSchema = z.enum(["everyone", "admin"]);
 
+export const mcpExecutionClassSchema = z.enum(["inline_fast", "workspace_task"]);
+
+export type McpExecutionClass = z.infer<typeof mcpExecutionClassSchema>;
+
 export type McpScope = z.infer<typeof mcpScopeSchema>;
 
 export const mcpServerStateSchema = z.enum([
@@ -128,6 +132,7 @@ export const mcpServerConfigSchema = z.object({
 	deferred: z.boolean().default(true),
 	disabledTools: z.array(z.string().min(1)).optional(),
 	enabled: z.boolean().default(true),
+	executionClass: mcpExecutionClassSchema.optional(),
 	id: z
 		.string()
 		.min(1)
@@ -148,6 +153,7 @@ export const mcpServerCreateSchema = z.object({
 	deferred: z.boolean().default(true),
 	disabledTools: z.array(z.string().min(1)).optional(),
 	enabled: z.boolean().default(true),
+	executionClass: mcpExecutionClassSchema.optional(),
 	id: mcpServerConfigSchema.shape.id.optional(),
 	name: z.string().min(1).max(128),
 	scope: mcpScopeSchema.default("admin"),
@@ -164,6 +170,7 @@ export const mcpServerUpdateSchema = z.object({
 	deferred: z.boolean().optional(),
 	disabledTools: z.array(z.string().min(1)).optional(),
 	enabled: z.boolean().optional(),
+	executionClass: mcpExecutionClassSchema.optional(),
 	id: z.string().min(1),
 	name: z.string().min(1).max(128).optional(),
 	scope: mcpScopeSchema.optional(),
@@ -178,6 +185,7 @@ export const mcpServerIdInputSchema = z.object({ id: z.string().min(1) });
 
 export const mcpServerToggleInputSchema = z.object({
 	enabled: z.boolean(),
+	executionClass: mcpExecutionClassSchema.optional(),
 	id: z.string().min(1),
 });
 
@@ -274,6 +282,7 @@ export const mcpServerConfigViewSchema = z.object({
 	deferred: z.boolean(),
 	disabledTools: z.array(z.string()),
 	enabled: z.boolean(),
+	executionClass: mcpExecutionClassSchema.optional(),
 	id: z.string().min(1),
 	name: z.string().min(1),
 	scope: mcpScopeSchema,

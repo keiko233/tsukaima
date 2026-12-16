@@ -336,7 +336,7 @@ describe("mcp plugin", () => {
 									type: "stdio",
 								},
 							}),
-							{ chatKind: "workspace" },
+							{ chatKind: "workspace", isAdmin: true },
 						)
 					).text,
 				),
@@ -647,7 +647,7 @@ describe("mcp plugin", () => {
 
 			const allowedCallers = [
 				{ chatKind: "webui" },
-				{ chatKind: "workspace" },
+				{ chatKind: "workspace", isAdmin: true },
 				{ chatKind: "private", isAdmin: true, senderPlatformId: "10002" },
 				{ chatKind: "group", isAdmin: true, senderPlatformId: "10002" },
 			];
