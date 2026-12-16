@@ -8,7 +8,6 @@ export const MEDIA_UNDERSTANDING_MODEL_NAME = "understand_media";
 export const MEDIA_UNDERSTANDING_ROUTING_CAPABILITY = "media.understand";
 
 /** Host bindings the plugin reads; third-party plugins never receive them. */
-export const MEDIA_UNDERSTANDING_ROUTING_POLICIES_BINDING = "media.routingPolicies";
 export const MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING = "media.videoFrames";
 
 const modalitySchema = {

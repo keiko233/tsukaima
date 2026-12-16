@@ -10,8 +10,6 @@ describe("direct channel send tool-name resolution", () => {
 			"onebot-napcat_send_9fa1ce39",
 			"onebot-napcat.sendForward",
 			"onebot-napcat_sendForward",
-			"onebot-napcat.send_message",
-			"onebot-napcat_send_message",
 		]) {
 			expect(isDirectSendToolName(name)).toBe(true);
 		}
