@@ -575,9 +575,7 @@ export class PluginHost {
 				...(context.userId !== undefined || policy.userId === undefined
 					? {}
 					: { userId: policy.userId }),
-				...(context.isAdmin !== undefined || policy.isAdmin === undefined
-					? {}
-					: { isAdmin: policy.isAdmin }),
+				...(policy.isAdmin === undefined ? {} : { isAdmin: policy.isAdmin }),
 				...(context.role !== undefined || policy.role === undefined ? {} : { role: policy.role }),
 				...(context.taskKind !== undefined || policy.taskKind === undefined
 					? {}
