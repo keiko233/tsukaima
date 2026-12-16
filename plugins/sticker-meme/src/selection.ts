@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { compact, uniq } from "es-toolkit";
 import type { AuditEntry, PluginLogger, PluginMediaApi } from "@tsukaima/sdk";
 import { normalizeLabel, sanitizeModelText } from "./domain.ts";
@@ -54,21 +53,12 @@ export interface StickerSendResolution {
 	readonly pack: StickerPack;
 }
 
-export interface StickerChooseResult {
-	readonly conversationId: string;
-	readonly directive: string;
-	readonly expiresAt: string;
-	readonly itemId: string;
-	readonly sendToken: string;
-}
-
 export interface StickerSelectionOptions {
 	readonly audit?: { record(entry: AuditEntry): Promise<void> };
 	readonly logger?: PluginLogger | undefined;
 	readonly media: PluginMediaApi;
 	readonly now?: () => number;
 	readonly repository: StickerRepository;
-	readonly tokenTtlMs?: number;
 }
 
 const MAX_SEARCH_LIMIT = 25;
@@ -333,7 +323,6 @@ export class StickerSelectionService {
 	readonly #media: PluginMediaApi;
 	readonly #now: () => number;
 	readonly #repository: StickerRepository;
-	readonly #tokenTtlMs: number;
 
 	constructor(options: StickerSelectionOptions) {
 		this.#audit = options.audit;
@@ -341,7 +330,6 @@ export class StickerSelectionService {
 		this.#media = options.media;
 		this.#now = options.now ?? Date.now;
 		this.#repository = options.repository;
-		this.#tokenTtlMs = Math.max(5_000, options.tokenTtlMs ?? 120_000);
 	}
 
 	async search(input: StickerSearchInput): Promise<readonly StickerCandidate[]> {
@@ -468,81 +456,6 @@ export class StickerSelectionService {
 			skipped,
 		});
 		return candidates;
-	}
-
-	async choose(
-		input: StickerSearchInput & { readonly itemId?: string; readonly conversationId?: string },
-	): Promise<StickerChooseResult> {
-		const startedAt = Date.now();
-		const conversationId = input.conversationId?.trim();
-		if (conversationId === undefined || conversationId.length === 0) {
-			throw new Error("A conversation is required to choose a sticker");
-		}
-		traceLog(this.#logger, "sticker choose started", {
-			conversationId,
-			itemId: input.itemId ?? null,
-			query: input.query ?? null,
-		});
-		let item: StickerItem | undefined;
-		let pack: StickerPack | undefined;
-		if (input.itemId !== undefined) {
-			item = await this.#repository.getItem(input.itemId);
-			if (item !== undefined) pack = await this.#repository.getPack(item.packId);
-		} else {
-			const [best] = await this.search({ ...input, limit: 1 });
-			if (best !== undefined) {
-				item = await this.#repository.getItem(best.itemId);
-				if (item !== undefined) pack = await this.#repository.getPack(item.packId);
-			}
-		}
-		if (item === undefined || pack === undefined) {
-			await this.#recordDenied(conversationId, "not_found", input.itemId);
-			this.#logger?.debug("sticker choose failed", {
-				durationMs: elapsedMs(startedAt),
-				reason: "not_found",
-			});
-			throw new Error("No sticker candidate matched");
-		}
-		const denial = await this.#selectable(item, pack);
-		if (denial !== undefined) {
-			await this.#recordDenied(conversationId, denial, item.id);
-			this.#logger?.debug("sticker choose failed", {
-				durationMs: elapsedMs(startedAt),
-				itemId: item.id,
-				reason: denial,
-			});
-			throw new Error(`Sticker is not selectable: ${denial}`);
-		}
-		const token = `st_${randomUUID().replace(/-/gu, "")}`;
-		const expiresAt = new Date(this.#now() + this.#tokenTtlMs).toISOString();
-		await this.#repository.insertToken({
-			conversationId,
-			expiresAt,
-			itemId: item.id,
-			token,
-		});
-		await this.#audit?.record({
-			action: "sticker.token.issued",
-			actorKind: "agent",
-			payload: { expiresAt, itemId: item.id, packId: pack.id },
-			result: "ok",
-			targetId: item.id,
-			targetKind: "sticker-item",
-		});
-		this.#logger?.debug("sticker send token issued", {
-			durationMs: elapsedMs(startedAt),
-			expiresAt,
-			itemId: item.id,
-			packId: pack.id,
-			tokenIssued: true,
-		});
-		return {
-			conversationId,
-			directive: `[[sticker:${token}]]`,
-			expiresAt,
-			itemId: item.id,
-			sendToken: token,
-		};
 	}
 
 	/**

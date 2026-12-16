@@ -131,7 +131,6 @@ describe("DataHygieneService", () => {
 					0,
 					limit ?? 1,
 				),
-			purgeExpiredSendTokens: async () => 2,
 			reclassifyMissingSemantics: async () => ({ updated: 0 }),
 		};
 		const service = new DataHygieneService({
@@ -587,10 +586,6 @@ describe("DataHygieneService", () => {
 				stickerCalls.push("list");
 				return [];
 			},
-			purgeExpiredSendTokens: async () => {
-				stickerCalls.push("purge");
-				return 3;
-			},
 			reclassifyMissingSemantics: async () => ({ updated: 0 }),
 		};
 		const service = new DataHygieneService({
@@ -623,16 +618,16 @@ describe("DataHygieneService", () => {
 			});
 			expect(stickerCalls).toEqual([]);
 			const stickerOnly = await service.runDeterministicPass("sticker");
-			expect(stickerOnly.stickerExpiredSendTokensDeleted).toBe(3);
+			expect(stickerOnly.stickerExpiredSendTokensDeleted).toBe(0);
 			expect(stickerOnly.expiredStaleMemories).toBe(0);
-			expect(stickerCalls).toEqual(["purge", "list"]);
+			expect(stickerCalls).toEqual(["list"]);
 			const memoryOnly = await service.runDeterministicPass("memory");
 			expect(memoryOnly.stickerExpiredSendTokensDeleted).toBe(0);
 			expect((await memory.get((await database.select().from(memories))[0]!.id))?.status).toBe(
 				"expired",
 			);
 			const all = await service.runDeterministicPass("all");
-			expect(all.stickerExpiredSendTokensDeleted).toBe(3);
+			expect(all.stickerExpiredSendTokensDeleted).toBe(0);
 		} finally {
 			service.stop();
 		}

@@ -240,23 +240,12 @@ describe("sticker-meme host integration", () => {
 			};
 			expect(searchPayload.candidates.map((candidate) => candidate.itemId)).toContain("item-smile");
 
-			const chosen = (await lifecycle.pluginHost.invokeTool(
-				"sticker-meme.choose",
-				{ itemId: "item-smile" },
-				{ conversationId: durableConversationId },
-			)) as { ok: true; result: { content: readonly { text: string }[] } };
-			const choice = decodeToolText(chosen) as {
-				readonly directive: string;
-				readonly sendToken: string;
-			};
-			expect(choice.directive).toBe(`[[sticker:${choice.sendToken}]]`);
-
 			onebot.actions.length = 0;
 			await lifecycle.replyDispatcher.handleAnswer({
 				activityId: randomUUID(),
 				conversationId: durableConversationId,
 				entryId: "entry-sticker",
-				text: `Look ${choice.directive} now`,
+				text: "Look [sticker:item-smile] now",
 			});
 			const segments = segmentsOf(onebot.actions);
 			expect(segments.map((segment) => segment.type)).toEqual(["text", "image", "text"]);
@@ -332,25 +321,18 @@ describe("sticker-meme host integration", () => {
 				activityId: randomUUID(),
 				conversationId: durableConversationId,
 				entryId: "entry-invalid",
-				text: "Bad [[sticker:not-a-token]]",
+				text: "Bad [sticker:totally-unmatched-zzz]",
 			});
 			const fallbackSegments = segmentsOf(onebot.actions);
 			expect(fallbackSegments.some((segment) => segment.type === "image")).toBe(false);
-			expect(fallbackSegments.map((segment) => segment.data.text).join(" ")).toContain(
-				"[sticker unavailable]",
-			);
+			const fallbackText = fallbackSegments.map((segment) => segment.data.text).join(" ");
+			expect(fallbackText).toContain("Bad");
+			expect(fallbackText).not.toContain("[sticker:");
 			const audits = await database.select().from(auditLog);
-			expect(
-				audits.some(
-					(row) => row.action === "sticker.transform.rejected" && row.result === "denied",
-				),
-			).toBe(true);
 			expect(
 				audits.some((row) => row.action === "sticker.transform.sent" && row.result === "ok"),
 			).toBe(true);
-			expect(
-				audits.some((row) => row.action === "sticker.token.issued" && row.result === "ok"),
-			).toBe(true);
+			expect(audits.some((row) => row.action === "sticker.token.issued")).toBe(false);
 		} finally {
 			await lifecycle.stop();
 		}

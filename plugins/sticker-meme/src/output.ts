@@ -2,13 +2,12 @@ import type { MessagePart } from "@tsukaima/contracts";
 import type { AuditEntry, PluginLogger, PluginMediaApi } from "@tsukaima/sdk";
 import { normalizeText, sanitizeModelText, type StickerItem } from "./domain.ts";
 import { elapsedMs, traceLog } from "./logging.ts";
-import { STICKER_MEME_DIRECTIVE_PATTERN, STICKER_MEME_INLINE_MARKER_PATTERN } from "./manifest.ts";
+import { STICKER_MEME_INLINE_MARKER_PATTERN } from "./manifest.ts";
 import type { StickerRepository } from "./repository.ts";
 import { rankStickerItem, type StickerSelectionService } from "./selection.ts";
 
 export type StickerTextPiece =
 	| { readonly text: string; readonly type: "text" }
-	| { readonly token: string; readonly type: "directive" }
 	| { readonly query: string; readonly type: "inline" };
 
 export interface StickerReplyTransformPayload {
@@ -34,23 +33,15 @@ export interface StickerOutputOptions {
 	readonly selection?: StickerSelectionService;
 }
 
-const COMBINED_STICKER_PATTERN = new RegExp(
-	`${STICKER_MEME_DIRECTIVE_PATTERN.source}|${STICKER_MEME_INLINE_MARKER_PATTERN.source}`,
-	"giu",
-);
-
 const normalizeDirectiveText = (text: string, logger?: PluginLogger): StickerTextPiece[] => {
-	const pattern = new RegExp(COMBINED_STICKER_PATTERN.source, "giu");
+	const pattern = new RegExp(STICKER_MEME_INLINE_MARKER_PATTERN.source, "giu");
 	const pieces: StickerTextPiece[] = [];
 	let cursor = 0;
 	for (const match of text.matchAll(pattern)) {
 		const index = match.index ?? 0;
 		if (index > cursor) pieces.push({ text: text.slice(cursor, index), type: "text" });
-		const token = match[1] ?? match[2];
-		const inlineQuery = match[3]?.trim();
-		if (token !== undefined) {
-			pieces.push({ token, type: "directive" });
-		} else if (inlineQuery !== undefined && inlineQuery.length > 0) {
+		const inlineQuery = match[1]?.trim();
+		if (inlineQuery !== undefined && inlineQuery.length > 0) {
 			pieces.push({ query: inlineQuery, type: "inline" });
 		}
 		cursor = index + match[0].length;
@@ -64,7 +55,6 @@ const normalizeDirectiveText = (text: string, logger?: PluginLogger): StickerTex
 		return [{ text, type: "text" }];
 	}
 	traceLog(logger, "sticker directive text parsed", {
-		directiveCount: pieces.filter((piece) => piece.type === "directive").length,
 		inlineCount: pieces.filter((piece) => piece.type === "inline").length,
 		pieceCount: pieces.length,
 		textLength: text.length,
@@ -78,7 +68,7 @@ export function splitStickerDirectives(text: string, logger?: PluginLogger): Sti
 
 /** Remove stray sticker directives or inline markers so markup never reaches chat text. */
 export function stripStickerMarkers(text: string): string {
-	const stripped = text.replace(new RegExp(COMBINED_STICKER_PATTERN.source, "giu"), "");
+	const stripped = text.replace(new RegExp(STICKER_MEME_INLINE_MARKER_PATTERN.source, "giu"), "");
 	if (stripped === text) return text;
 	return stripped.replace(/[ \t]{2,}/gu, " ").trim();
 }
@@ -109,17 +99,6 @@ export function createStickerReplyTransform(options: StickerOutputOptions) {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
-	};
-	const reject = async (reason: string, itemId?: string): Promise<void> => {
-		await audit({
-			action: "sticker.transform.rejected",
-			actorKind: "plugin",
-			payload: { reason },
-			reason,
-			result: "denied",
-			...(itemId === undefined ? {} : { targetId: itemId }),
-			targetKind: "sticker-item",
-		});
 	};
 	const resolveInlineFallback = async (
 		query: string,
@@ -202,141 +181,34 @@ export function createStickerReplyTransform(options: StickerOutputOptions) {
 					if (clean.length > 0) output.push({ text: clean, type: "text" });
 					continue;
 				}
-				if (piece.type === "inline") {
-					// A send-tool call issues a token and returns a matching inline marker. Honour the
-					// explicit send even when its marker is used instead of the opaque directive, so the
-					// per-turn inline cap only limits markers written without a tool call.
-					const tokenBackedItemId = await options.repository.consumeTokenForItemName(
-						piece.query,
-						conversationId,
-					);
-					if (tokenBackedItemId !== undefined) {
-						directiveCount += 1;
-						const item = await options.repository.getItem(tokenBackedItemId);
-						const pack =
-							item === undefined ? undefined : await options.repository.getPack(item.packId);
-						const media =
-							item === undefined || item.mediaId.length === 0
-								? undefined
-								: await options.media.findById(item.mediaId);
-						if (
-							item === undefined ||
-							!item.enabled ||
-							item.revokedAt !== null ||
-							item.reviewStatus !== "approved" ||
-							media === undefined ||
-							pack === undefined ||
-							!pack.enabled
-						) {
-							await reject("item_unavailable", tokenBackedItemId);
-							output.push({ text: "[sticker unavailable]", type: "text" });
-							continue;
-						}
-						output.push(toStickerMessagePart(item));
-						await audit({
-							action: "sticker.transform.sent",
-							actorKind: "plugin",
-							payload: {
-								conversationId,
-								inline: true,
-								itemId: item.id,
-								packId: item.packId,
-								query: piece.query,
-								tokenBacked: true,
-							},
-							result: "ok",
-							targetId: item.id,
-							targetKind: "sticker-item",
-						});
-						resolvedCount += 1;
-						continue;
-					}
-					if (inlineCount >= maxInline) {
-						traceLog(logger, "sticker inline marker capped", {
-							maxInline,
-							query: piece.query,
-						});
-						continue;
-					}
-					directiveCount += 1;
-					const item = await resolveInlineFallback(piece.query, input.personaId);
-					if (item === undefined) {
-						traceLog(logger, "sticker inline marker unmatched", {
-							query: piece.query,
-						});
-						// Inline markers degrade silently when no sticker matches so chat text stays clean.
-						continue;
-					}
-					inlineCount += 1;
-					output.push(toStickerMessagePart(item));
-					await audit({
-						action: "sticker.transform.sent",
-						actorKind: "plugin",
-						payload: {
-							conversationId,
-							inline: true,
-							itemId: item.id,
-							packId: item.packId,
-							query: piece.query,
-						},
-						result: "ok",
-						targetId: item.id,
-						targetKind: "sticker-item",
+				if (inlineCount >= maxInline) {
+					traceLog(logger, "sticker inline marker capped", {
+						maxInline,
+						query: piece.query,
 					});
-					resolvedCount += 1;
 					continue;
 				}
 				directiveCount += 1;
-				const consumed = await options.repository.consumeToken(piece.token, conversationId);
-				if (consumed.failure !== undefined) {
-					traceLog(logger, "sticker directive unresolved", {
-						reason: consumed.failure,
+				const item = await resolveInlineFallback(piece.query, input.personaId);
+				if (item === undefined) {
+					traceLog(logger, "sticker inline marker unmatched", {
+						query: piece.query,
 					});
-					await reject(consumed.failure);
-					output.push({ text: "[sticker unavailable]", type: "text" });
+					// Inline markers degrade silently when no sticker matches so chat text stays clean.
 					continue;
 				}
-				const item = await options.repository.getItem(consumed.itemId ?? "");
-				if (
-					item === undefined ||
-					item.mediaId.length === 0 ||
-					!item.enabled ||
-					item.revokedAt !== null ||
-					item.reviewStatus !== "approved"
-				) {
-					traceLog(logger, "sticker directive unresolved", {
-						itemId: consumed.itemId ?? null,
-						reason: "item_unavailable",
-					});
-					await reject("item_unavailable", consumed.itemId);
-					output.push({ text: "[sticker unavailable]", type: "text" });
-					continue;
-				}
-				const pack = await options.repository.getPack(item.packId);
-				if (pack === undefined || !pack.enabled) {
-					traceLog(logger, "sticker directive unresolved", {
-						itemId: item.id,
-						reason: "pack_unavailable",
-					});
-					await reject("pack_unavailable", item.id);
-					output.push({ text: "[sticker unavailable]", type: "text" });
-					continue;
-				}
-				const media = await options.media.findById(item.mediaId);
-				if (media === undefined) {
-					traceLog(logger, "sticker directive unresolved", {
-						itemId: item.id,
-						reason: "media_missing",
-					});
-					await reject("media_missing", item.id);
-					output.push({ text: "[sticker unavailable]", type: "text" });
-					continue;
-				}
+				inlineCount += 1;
 				output.push(toStickerMessagePart(item));
 				await audit({
 					action: "sticker.transform.sent",
 					actorKind: "plugin",
-					payload: { conversationId, itemId: item.id, packId: item.packId },
+					payload: {
+						conversationId,
+						inline: true,
+						itemId: item.id,
+						packId: item.packId,
+						query: piece.query,
+					},
 					result: "ok",
 					targetId: item.id,
 					targetKind: "sticker-item",

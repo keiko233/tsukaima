@@ -491,7 +491,6 @@ describe("sticker selection and send tokens", () => {
 			media,
 			now,
 			repository,
-			tokenTtlMs: 60_000,
 		});
 		await repository.savePack({
 			id: "pack-main",
@@ -607,104 +606,19 @@ describe("sticker selection and send tokens", () => {
 		}
 	});
 
-	test("issues single-use, conversation-bound, short-TTL tokens and audits them", async () => {
-		const setup = await setupSelection();
-		const choice = await setup.selection.choose({
-			conversationId: "conversation-1",
-			itemId: "fresh",
-		});
-		expect(choice.directive).toBe(`[[sticker:${choice.sendToken}]]`);
-		expect((await setup.repository.getToken(choice.sendToken))?.conversationId).toBe(
-			"conversation-1",
-		);
-		expect(setup.audits.some((entry) => entry.action === "sticker.token.issued")).toBe(true);
-		expect(await setup.repository.consumeToken(choice.sendToken, "conversation-other")).toEqual({
-			failure: "wrong_conversation",
-		});
-		expect(await setup.repository.consumeToken(choice.sendToken, "conversation-1")).toEqual({
-			itemId: "fresh",
-		});
-		expect(await setup.repository.consumeToken(choice.sendToken, "conversation-1")).toEqual({
-			failure: "used",
-		});
-		const second = await setup.selection.choose({
-			conversationId: "conversation-1",
-			itemId: "fresh",
-		});
-		setup.advance(61_000);
-		expect(await setup.repository.consumeToken(second.sendToken, "conversation-1")).toEqual({
-			failure: "expired",
-		});
-	});
-
-	test("transforms directives into ordered media parts and downgrades invalid tokens safely", async () => {
-		const setup = await setupSelection();
-		const choice = await setup.selection.choose({
-			conversationId: "conversation-1",
-			itemId: "fresh",
-		});
-		const transform = createStickerReplyTransform({
-			audit: { record: async (entry) => void setup.audits.push(entry) },
-			media: setup.media,
-			repository: setup.repository,
-		});
-		const transformed = await transform({
-			conversationId: "conversation-1",
-			parts: [
-				{
-					text: `before [[sticker:${choice.sendToken}]] after <sticker token="invalid"/>`,
-					type: "text",
-				},
-			],
-		});
-		expect(transformed?.parts).toEqual([
-			{ text: "before ", type: "text" },
-			{
-				mediaId: expect.stringContaining("media-"),
-				mimeType: "image/png",
-				modelReadable: false,
-				previewText: "fresh",
-				sha256: expect.any(String),
-				type: "sticker",
-			},
-			{ text: " after ", type: "text" },
-			{ text: "[sticker unavailable]", type: "text" },
-		]);
-		expect(transformed?.text).toContain("before");
-		expect(JSON.stringify(transformed)).not.toContain("[[sticker:");
-		expect(JSON.stringify(transformed)).not.toContain("/tmp/");
-		expect(setup.audits.some((entry) => entry.action === "sticker.transform.rejected")).toBe(true);
-		expect(setup.audits.some((entry) => entry.action === "sticker.transform.sent")).toBe(true);
-
-		const missing = await setup.selection.choose({
-			conversationId: "conversation-1",
-			itemId: "fresh",
-		});
-		setup.media.remove(setup.fresh.mediaId);
-		const missingResult = await transform({
-			conversationId: "conversation-1",
-			parts: [{ text: `[[sticker:${missing.sendToken}]]`, type: "text" }],
-		});
-		expect(missingResult?.parts).toEqual([{ text: "[sticker unavailable]", type: "text" }]);
-	});
-
 	test("keeps legacy video sticker media deliverable as a video part", async () => {
 		const setup = await setupSelection();
 		await seedItem(setup.repository, setup.media, {
 			id: "video-sticker",
 			mimeType: "video/webm",
 		});
-		const choice = await setup.selection.choose({
-			conversationId: "conversation-1",
-			itemId: "video-sticker",
-		});
 		const transform = createStickerReplyTransform({
 			media: setup.media,
 			repository: setup.repository,
 		});
 		const transformed = await transform({
 			conversationId: "conversation-1",
-			parts: [{ text: `[[sticker:${choice.sendToken}]]`, type: "text" }],
+			parts: [{ text: "[sticker:video-sticker]", type: "text" }],
 		});
 		expect(transformed?.parts[0]).toMatchObject({
 			mimeType: "video/webm",
@@ -1035,7 +949,6 @@ describe("sticker learning and review", () => {
 			media: fixture.media,
 			now,
 			repository,
-			tokenTtlMs: 60_000,
 		});
 		return {
 			...fixture,
@@ -2124,18 +2037,6 @@ describe("sticker debug logging", () => {
 			candidateCount: 1,
 			durationMs: expect.any(Number),
 		});
-
-		const choice = await selection.choose({ conversationId: "conversation-1", itemId: "happy" });
-		expect(choice.itemId).toBe("happy");
-		const issued = entries.find(
-			(entry) => entry.level === "debug" && entry.message === "sticker send token issued",
-		);
-		expect(issued?.details).toMatchObject({
-			durationMs: expect.any(Number),
-			itemId: "happy",
-			packId: "pack-main",
-			tokenIssued: true,
-		});
 	});
 
 	test("emits debug candidate capture and trace envelope inspection", async () => {
@@ -2206,11 +2107,6 @@ describe("sticker debug logging", () => {
 		const { entries, logger } = createLogCapture();
 		await fixture.repository.savePack({ id: "pack-main", name: "Main" });
 		await seedItem(fixture.repository, fixture.media, { id: "fresh" });
-		const selection = new StickerSelectionService({
-			media: fixture.media,
-			repository: fixture.repository,
-		});
-		const choice = await selection.choose({ conversationId: "conversation-1", itemId: "fresh" });
 		const transform = createStickerReplyTransform({
 			logger,
 			media: fixture.media,
@@ -2219,7 +2115,7 @@ describe("sticker debug logging", () => {
 		const transformed = await transform({
 			conversationId: "conversation-1",
 			parts: [
-				{ text: `before [[sticker:${choice.sendToken}]] after`, type: "text" },
+				{ text: "before [sticker:fresh] after", type: "text" },
 				{ text: "no directive here", type: "text" },
 				{ text: "", type: "text" },
 			],
@@ -2228,7 +2124,7 @@ describe("sticker debug logging", () => {
 		const parsed = entries.find(
 			(entry) => entry.level === "trace" && entry.message === "sticker directive text parsed",
 		);
-		expect(parsed?.details).toMatchObject({ directiveCount: 1, pieceCount: 3 });
+		expect(parsed?.details).toMatchObject({ inlineCount: 1, pieceCount: 3 });
 		expect(
 			entries.some(
 				(entry) => entry.level === "trace" && entry.message === "sticker directive parse fallback",
@@ -2466,12 +2362,11 @@ describe("sticker debug logging", () => {
 		const searchTool = registered.find((tool) => tool.name === "sticker-meme.search");
 		expect(searchTool).toBeDefined();
 		await searchTool?.execute({ query: "happy" }, { conversationId: "conversation-1" });
-		const chooseTool = registered.find((tool) => tool.name === "sticker-meme.choose");
-		await chooseTool?.execute({ itemId: "tool-item" }, { conversationId: "conversation-1" });
+		expect(registered.find((tool) => tool.name === "sticker-meme.choose")).toBeUndefined();
 		const calls = entries.filter(
 			(entry) => entry.level === "trace" && entry.message === "sticker tool invoked",
 		);
-		expect(calls.length).toBeGreaterThanOrEqual(2);
+		expect(calls.length).toBeGreaterThanOrEqual(1);
 		const searchCompleted = entries.find(
 			(entry) =>
 				entry.level === "debug" &&
@@ -2481,17 +2376,6 @@ describe("sticker debug logging", () => {
 		expect(searchCompleted?.details).toMatchObject({
 			candidateCount: 1,
 			durationMs: expect.any(Number),
-		});
-		const chooseCompleted = entries.find(
-			(entry) =>
-				entry.level === "debug" &&
-				entry.message === "sticker tool completed" &&
-				(entry.details as { tool?: string }).tool === "sticker-meme.choose",
-		);
-		expect(chooseCompleted?.details).toMatchObject({
-			chosenId: "tool-item",
-			durationMs: expect.any(Number),
-			tokenIssued: true,
 		});
 	});
 
@@ -2555,7 +2439,6 @@ describe("sticker debug logging", () => {
 			media,
 			now: () => current,
 			repository,
-			tokenTtlMs: 60_000,
 		});
 
 		// 1. Pack with persona ID and approved items
@@ -3436,30 +3319,6 @@ describe("sticker decision prompt hints", () => {
 });
 
 describe("sticker hygiene", () => {
-	test("purges expired send tokens and keeps live tokens", async () => {
-		const fixture = baseFixture();
-		await fixture.repository.savePack({ id: "pack-main", name: "Main Pack" });
-		const item = await seedItem(fixture.repository, fixture.media, { id: "token-item" });
-		await fixture.repository.insertToken({
-			conversationId: "synthetic-conversation",
-			expiresAt: "2026-11-13T00:00:00.000Z",
-			itemId: item.id,
-			token: "expired-token",
-		});
-		await fixture.repository.insertToken({
-			conversationId: "synthetic-conversation",
-			expiresAt: "2026-11-14T00:00:00.000Z",
-			itemId: item.id,
-			token: "live-token",
-		});
-
-		expect(
-			await fixture.repository.purgeExpiredSendTokens(Date.parse("2026-11-13T12:00:00.000Z")),
-		).toBe(1);
-		expect(await fixture.repository.getToken("expired-token")).toBeUndefined();
-		expect(await fixture.repository.getToken("live-token")).toBeDefined();
-	});
-
 	test("lists bounded hygiene candidates for missing semantics and unnormalized tags", async () => {
 		const fixture = baseFixture();
 		await fixture.repository.savePack({ id: "pack-main", name: "Main Pack" });

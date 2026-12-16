@@ -39,7 +39,6 @@ export interface DataHygieneStickerPort {
 			readonly reasons: readonly string[];
 		}[]
 	>;
-	readonly purgeExpiredSendTokens: (nowMs?: number) => Promise<number>;
 	readonly reclassifyMissingSemantics: (options?: {
 		readonly dryRun?: boolean;
 		readonly limit?: number;
@@ -326,10 +325,9 @@ export class DataHygieneService {
 					nowMs: this.#now(),
 				})
 			: { auditLogsDeleted: 0, pluginTasksDeleted: 0, scheduleOccurrencesDeleted: 0 };
-		let stickerExpiredSendTokensDeleted = 0;
+		const stickerExpiredSendTokensDeleted = 0;
 		let missingStickerSemantics = 0;
 		if (stickerScope && sticker !== undefined) {
-			stickerExpiredSendTokensDeleted = await sticker.purgeExpiredSendTokens(this.#now());
 			missingStickerSemantics = (await sticker.listHygieneCandidates(max)).length;
 		}
 		const result: DataHygieneDeterministicPassResult = {

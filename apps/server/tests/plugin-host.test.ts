@@ -546,7 +546,8 @@ describe("plugin host", () => {
 			const stickerTools = lifecycle.pluginHost.modelToolNames("sticker-meme");
 			expect(stickerTools).toContain("sticker-meme_search");
 			expect(stickerTools).toContain("sticker-meme_send");
-			expect(stickerTools).toContain("sticker-meme_choose");
+			expect(stickerTools).toContain("sticker-meme_view");
+			expect(stickerTools).not.toContain("sticker-meme_choose");
 
 			const napcatTools = lifecycle.pluginHost.modelToolNames("onebot-napcat");
 			expect(napcatTools).toContain("onebot-napcat_send");

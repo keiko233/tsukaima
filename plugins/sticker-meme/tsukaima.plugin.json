@@ -112,9 +112,6 @@
 				"minimum": 5,
 				"type": "integer"
 			},
-			"sendTokenTtlSeconds": {
-				"type": "integer"
-			},
 			"telegramAnimatedFormat": {
 				"description": "gif renders animated Telegram TGS stickers to GIF; thumbnail keeps a still image.",
 				"enum": ["gif", "thumbnail"],

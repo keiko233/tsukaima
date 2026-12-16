@@ -220,9 +220,7 @@ export function StickerInspector(props: {
 					<FieldSelect
 						label={t.t("item_pack")}
 						options={[
-							...(hasValidPack
-								? []
-								: [{ label: t.t("uncategorized_pack_name"), value: "" }]),
+							...(hasValidPack ? [] : [{ label: t.t("uncategorized_pack_name"), value: "" }]),
 							...packs.map((pack) => ({ label: pack.name, value: pack.id })),
 						]}
 						value={hasValidPack ? packId : ""}
