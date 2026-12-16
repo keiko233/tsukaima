@@ -12,6 +12,7 @@ const DEFAULT_RELEASE_BASE = "https://github.com/keiko233/tsukaima/releases";
 const AGENT_BINARY_NAME = "tsukaima-device-agent";
 const SERVICE_UNIT_NAME = "tsukaima-device-agent.service";
 const SAFE_POSIX_TOKEN = /^[A-Za-z0-9_./:@%+=,-]+$/u;
+const SAFE_RELEASE_TAG = /^v\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.]+)?$/u;
 
 export function posixQuote(value: string): string {
 	if (value.length === 0) return "''";
@@ -53,18 +54,14 @@ export interface SshAgentProbeResult {
 	readonly version?: string;
 }
 
-function resolveDownloadBaseUrl(params: {
-	readonly downloadBaseUrl?: string;
-	readonly releaseVersion?: string;
-}): string {
-	if (params.downloadBaseUrl !== undefined && params.downloadBaseUrl.trim().length > 0) {
-		return params.downloadBaseUrl.trim().replace(/\/+$/u, "");
+function resolveReleaseTag(releaseVersion?: string): string | undefined {
+	const ver = releaseVersion?.trim();
+	if (ver === undefined || ver.length === 0 || ver === "latest") return undefined;
+	const tag = ver.startsWith("v") ? ver : `v${ver}`;
+	if (!SAFE_RELEASE_TAG.test(tag)) {
+		throw new Error(`Invalid device agent releaseVersion: ${releaseVersion ?? ""}`);
 	}
-	const ver = params.releaseVersion?.trim();
-	if (ver !== undefined && ver.length > 0 && ver !== "latest") {
-		return `${DEFAULT_RELEASE_BASE}/download/${ver.startsWith("v") ? ver : `v${ver}`}`;
-	}
-	return `${DEFAULT_RELEASE_BASE}/latest/download`;
+	return tag;
 }
 
 function buildProbeSnippet(): string {
@@ -113,7 +110,12 @@ function buildAgentCliFlags(params: {
 }
 
 export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams): string {
-	const baseUrl = resolveDownloadBaseUrl(params);
+	const releaseTag = resolveReleaseTag(params.releaseVersion);
+	const customBaseUrl =
+		params.downloadBaseUrl !== undefined && params.downloadBaseUrl.trim().length > 0
+			? params.downloadBaseUrl.trim().replace(/\/+$/u, "")
+			: undefined;
+	const useVersionedArchive = !(customBaseUrl !== undefined && releaseTag === undefined);
 	const hasToken =
 		params.readAuthTokenFromStdin === true ||
 		(params.authToken !== undefined && params.authToken.length > 0);
@@ -134,11 +136,30 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 		'TMP_DIR="$(mktemp -d)"',
 		'cleanup() { rm -rf "$TMP_DIR"; }',
 		"trap cleanup EXIT",
-		`BASE_URL=${posixQuote(baseUrl)}`,
-		`ARCHIVE="${AGENT_BINARY_NAME}-linux-\${ARCH}.tar.gz"`,
+		`RELEASES_BASE=${posixQuote(DEFAULT_RELEASE_BASE)}`,
+	];
+
+	if (customBaseUrl !== undefined) {
+		lines.push(`BASE_URL=${posixQuote(customBaseUrl)}`);
+		if (releaseTag !== undefined) lines.push(`TAG=${posixQuote(releaseTag)}`);
+	} else if (releaseTag !== undefined) {
+		lines.push(`TAG=${posixQuote(releaseTag)}`, 'BASE_URL="$RELEASES_BASE/download/$TAG"');
+	} else {
+		lines.push(
+			'LATEST_URL="$(curl -fsSLI -o /dev/null -w \'%{url_effective}\' "$RELEASES_BASE/latest" 2>/dev/null || true)"',
+			'TAG="${LATEST_URL##*/}"',
+			'case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) printf "TSK_DETAIL=latest_release_tag_unavailable\\n"; exit 1 ;; esac',
+			'BASE_URL="$RELEASES_BASE/download/$TAG"',
+		);
+	}
+
+	lines.push(
+		useVersionedArchive
+			? `ARCHIVE="${AGENT_BINARY_NAME}-\${TAG}-linux-\${ARCH}.tar.gz"`
+			: `ARCHIVE="${AGENT_BINARY_NAME}-linux-\${ARCH}.tar.gz"`,
 		'CHECKSUM="${ARCHIVE}.sha256"',
-		'curl -fsSL -o "$TMP_DIR/$ARCHIVE" "$BASE_URL/$ARCHIVE"',
-		'curl -fsSL -o "$TMP_DIR/$CHECKSUM" "$BASE_URL/$CHECKSUM"',
+		'curl -fsSL -o "$TMP_DIR/$ARCHIVE" "$BASE_URL/$ARCHIVE" || { printf "TSK_DETAIL=download_failed:%s\\n" "$BASE_URL/$ARCHIVE"; exit 1; }',
+		'curl -fsSL -o "$TMP_DIR/$CHECKSUM" "$BASE_URL/$CHECKSUM" || { printf "TSK_DETAIL=download_failed:%s\\n" "$BASE_URL/$CHECKSUM"; exit 1; }',
 		'(cd "$TMP_DIR" && sha256sum -c "$CHECKSUM" >/dev/null)',
 		`tar -C "$TMP_DIR" -xzf "$TMP_DIR/$ARCHIVE" ${AGENT_BINARY_NAME}`,
 		'mkdir -p "$HOME/.local/bin"',
@@ -149,7 +170,7 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 		'LEGACY_ENV="$HOME/.config/systemd/user/tsukaima-device-agent.env"',
 		'AGENT_ENV="$HOME/.config/tsukaima-agent/env"',
 		'TSK_DETAIL=""',
-	];
+	);
 
 	const emitInstallBlock = (indent: string): string[] => {
 		if (!hasInstallConfig || params.gatewayUrl === undefined) {
