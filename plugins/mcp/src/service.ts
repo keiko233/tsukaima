@@ -1241,15 +1241,13 @@ export class McpManager {
 	#pluginTool(config: McpServerConfig, tool: McpToolInfo): PluginTool {
 		const surface = config.surface === "workspace" ? "coding" : config.surface;
 		const scopeHint = config.scope === "admin" ? ", admin only" : "";
-		const description =
-			tool.description === undefined
-				? `${tool.name} (MCP server ${config.name}${scopeHint})`
-				: `${tool.description}\n(MCP server ${config.name}${scopeHint})`;
+		const description = `${tool.description ?? tool.name}${tool.description === undefined ? " " : "\n"}(MCP server ${config.name}${scopeHint})`;
 		const mediaHint =
 			this.#mediaBridge !== undefined && hasMediaInputSchema(tool.inputSchema)
 				? "\nPass chat mediaId or tsukaima://media/<mediaId> directly for local image/media inputs (auto-staged; no sandbox needed)."
 				: "";
 		return {
+			source: { id: config.id, kind: "mcp", label: config.name },
 			name: canonicalToolName(config.id, tool.name),
 			description: `${description}${mediaHint}`,
 			parameters:

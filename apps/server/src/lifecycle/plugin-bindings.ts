@@ -16,18 +16,17 @@ import {
 	type PluginRoutingPoliciesPort,
 } from "@tsukaima/sdk";
 import {
+	CHANNEL_AUDIO_TRANSCRIBE_BINDING,
+	CHANNEL_MENTION_NAME_BINDING,
+	CHANNEL_VIDEO_FRAME_EXTRACTOR_BINDING,
+	MEDIA_VIDEO_FRAMES_BINDING,
+} from "@tsukaima/sdk";
+import {
 	MCP_OAUTH_HOST_BINDING,
 	type McpOAuthCallbackOutcome,
 	type McpOAuthCallbackParams,
 	type McpOAuthHost,
-} from "@tsukaima-plugin/mcp";
-import { MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING } from "@tsukaima-plugin/media-understanding";
-import {
-	ONEBOT_AUDIO_TRANSCRIBE_BINDING,
-	ONEBOT_CHANNEL_KIND,
-	ONEBOT_MENTION_NAME_BINDING,
-	ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING,
-} from "@tsukaima-plugin/onebot-napcat";
+} from "@tsukaima/contracts";
 import type { TsukaimaConfig } from "../config.ts";
 import type { Logger } from "../logging.ts";
 import type { ChannelRegistry } from "../services/channel-registry.ts";
@@ -222,7 +221,7 @@ export function createDefaultPluginBindings(input: {
 		pluginBindings.set(MEDIA_USAGE_RECORDER_BINDING, mediaUsageRecorder);
 	}
 	pluginBindings.set(
-		MEDIA_UNDERSTANDING_VIDEO_FRAMES_BINDING,
+		MEDIA_VIDEO_FRAMES_BINDING,
 		async (frameInput: {
 			readonly durationMs?: number | undefined;
 			readonly maxFrames?: number | undefined;
@@ -270,12 +269,12 @@ export function createDefaultPluginBindings(input: {
 	};
 	pluginBindings.set(CONVERSATION_GATE_BINDING, proactiveGateBridge);
 	pluginBindings.set(
-		ONEBOT_MENTION_NAME_BINDING,
+		CHANNEL_MENTION_NAME_BINDING,
 		createMentionIdentityStore(input.conversationRouter),
 	);
-	if (!pluginBindings.has(ONEBOT_AUDIO_TRANSCRIBE_BINDING)) {
+	if (!pluginBindings.has(CHANNEL_AUDIO_TRANSCRIBE_BINDING)) {
 		pluginBindings.set(
-			ONEBOT_AUDIO_TRANSCRIBE_BINDING,
+			CHANNEL_AUDIO_TRANSCRIBE_BINDING,
 			async (audioInput: {
 				readonly audio?: Uint8Array;
 				readonly channelRef?: string;
@@ -285,11 +284,7 @@ export function createDefaultPluginBindings(input: {
 			}) => {
 				let audioBytes = audioInput.audio;
 				if (audioBytes === undefined) {
-					const channel = input.channels
-						.list()
-						.find(
-							(adapter) => adapter.kind === ONEBOT_CHANNEL_KIND && adapter.fetchMedia !== undefined,
-						);
+					const channel = input.channels.list().find((adapter) => adapter.fetchMedia !== undefined);
 					if (channel?.fetchMedia !== undefined) {
 						try {
 							const fetched = await channel.fetchMedia({
@@ -400,17 +395,13 @@ export function createDefaultPluginBindings(input: {
 			},
 		);
 	}
-	if (!pluginBindings.has(ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING)) {
+	if (!pluginBindings.has(CHANNEL_VIDEO_FRAME_EXTRACTOR_BINDING)) {
 		pluginBindings.set(
-			ONEBOT_VIDEO_FRAME_EXTRACTOR_BINDING,
+			CHANNEL_VIDEO_FRAME_EXTRACTOR_BINDING,
 			createVideoFrameExtractor({
 				logger: input.runtimeLog,
 				resolveBytes: async (videoInput) => {
-					const channel = input.channels
-						.list()
-						.find(
-							(adapter) => adapter.kind === ONEBOT_CHANNEL_KIND && adapter.fetchMedia !== undefined,
-						);
+					const channel = input.channels.list().find((adapter) => adapter.fetchMedia !== undefined);
 					if (channel?.fetchMedia !== undefined) {
 						try {
 							const bytes = await channel.fetchMedia({

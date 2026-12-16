@@ -757,10 +757,10 @@ export class ToolCompressionService {
 		const byName = new Map<string, DiscoveredTool>();
 		for (const entry of this.#options.pluginHost.toolCatalog()) {
 			const tool = entry.tool;
-			let sourceKind: ToolSourceKind = "plugin";
-			let sourceId = entry.pluginId;
-			let sourceLabel = entry.pluginName;
-			if (entry.pluginId === "mcp" && tool.name.startsWith("mcp.")) {
+			let sourceKind: ToolSourceKind = tool.source?.kind ?? "plugin";
+			let sourceId = tool.source?.id ?? entry.pluginId;
+			let sourceLabel = tool.source?.label ?? entry.pluginName;
+			if (tool.source === undefined && entry.pluginId === "mcp" && tool.name.startsWith("mcp.")) {
 				sourceKind = "mcp";
 				const rest = tool.name.slice("mcp.".length);
 				const matchedServerId = mcpIdsDesc.find((id) => rest.startsWith(`${id}.`));

@@ -8,7 +8,7 @@ import {
 } from "@tsukaima/core";
 import { chatObjects, conversations, type TsukaimaDatabase } from "@tsukaima/db";
 import { createPluginToolsExtension, type AuditEntry } from "@tsukaima/sdk";
-import { parseSkillsConfig } from "@tsukaima-plugin/skills";
+import { delimiter } from "node:path";
 import { eq } from "drizzle-orm";
 import type { TsukaimaConfig } from "../config.ts";
 import type { Logger } from "../logging.ts";
@@ -251,9 +251,11 @@ export function createLifecycleToolExtensions(input: {
 	const adminSkillRoots =
 		configuredSkillPaths === undefined || configuredSkillPaths.length === 0
 			? []
-			: parseSkillsConfig({ paths: configuredSkillPaths }, process.cwd(), {
-					TSUKAIMA_DATA_DIR: input.config.dataDir,
-				}).paths;
+			: configuredSkillPaths
+					.split(new RegExp(`[${delimiter === ";" ? ";" : ":"}\r\n]+`, "u"))
+					.map((entry) => entry.trim())
+					.filter((entry) => entry.length > 0)
+					.map((entry) => resolve(process.cwd(), entry));
 	const dataRoot = resolve(input.config.dataDir);
 	const adminAllowedRoots = [
 		...new Set(

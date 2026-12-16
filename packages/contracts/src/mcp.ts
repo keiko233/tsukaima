@@ -300,3 +300,28 @@ export const mcpServerDeleteResultSchema = z.object({
 	deleted: z.boolean(),
 	id: z.string().min(1),
 });
+
+export const MCP_OAUTH_HOST_BINDING = "mcp.oauthHost" as const;
+export const MCP_OAUTH_CALLBACK_PATH = "/api/mcp/oauth/callback" as const;
+
+export interface McpOAuthCallbackParams {
+	readonly code?: string;
+	readonly error?: string;
+	readonly errorDescription?: string;
+	readonly state?: string;
+}
+
+export interface McpOAuthCallbackOutcome {
+	readonly error?: string;
+	readonly ok: boolean;
+	readonly serverId?: string;
+}
+
+export interface McpOAuthHost {
+	/** Public base URL of the Tsukaima server, used when no browser origin is supplied. */
+	readonly publicUrl?: string;
+	/** Registers the HTTP callback handler for `/api/mcp/oauth/callback`. */
+	registerCallbackHandler?(
+		handler: (params: McpOAuthCallbackParams) => Promise<McpOAuthCallbackOutcome>,
+	): () => void;
+}

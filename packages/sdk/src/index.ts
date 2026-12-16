@@ -156,9 +156,13 @@ export type {
 	LegacyChannelCapability,
 } from "./host.ts";
 export {
+	CHANNEL_AUDIO_TRANSCRIBE_BINDING,
+	CHANNEL_MENTION_NAME_BINDING,
+	CHANNEL_VIDEO_FRAME_EXTRACTOR_BINDING,
 	expandChannelCapabilities,
 	expandLegacyChannelCapabilities,
 	hasChannelCapability,
+	type ChannelReplyAsQuoteMode,
 } from "./host.ts";
 export {
 	hasModelCapability,
@@ -168,6 +172,7 @@ export {
 export {
 	MEDIA_GENERATION_BINDING_KEYS,
 	MEDIA_ROUTING_POLICIES_BINDING,
+	MEDIA_VIDEO_FRAMES_BINDING,
 	MEDIA_TURN_HINTS_BINDING,
 	MEDIA_USAGE_RECORDER_BINDING,
 } from "./media-generation.ts";

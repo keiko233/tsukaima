@@ -1006,6 +1006,12 @@ export interface PluginTool {
 	 * earlier release exposed or for a stable shorthand that must survive catalog changes.
 	 */
 	readonly aliases?: readonly string[];
+	/** Optional declarative tool source metadata (e.g. MCP server id/label). */
+	readonly source?: {
+		readonly id?: string;
+		readonly kind: "builtin" | "mcp" | "plugin";
+		readonly label?: string;
+	};
 	/** Host-enforced execution policy. Defaults are model-visible, 30s, 4 concurrent. */
 	policy?: Partial<ToolPolicy>;
 	execute(

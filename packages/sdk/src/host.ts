@@ -137,6 +137,12 @@ export interface ChannelRequestDecision {
  * The floor a channel plugin implements. The host owns the registry; plugins own the
  * transport, normalization, and platform-specific actions.
  */
+export type ChannelReplyAsQuoteMode = "always" | "auto" | "never";
+
+export const CHANNEL_AUDIO_TRANSCRIBE_BINDING = "onebot.audioTranscribe" as const;
+export const CHANNEL_VIDEO_FRAME_EXTRACTOR_BINDING = "onebot.videoFrameExtractor" as const;
+export const CHANNEL_MENTION_NAME_BINDING = "onebot.mentionName" as const;
+
 export interface ChannelAdapter {
 	readonly id: string;
 	/** Written into `chat_objects.channelId` classification and `messages.kind`. */
@@ -151,6 +157,8 @@ export interface ChannelAdapter {
 		options?: SendOptions,
 	): Promise<SendResult>;
 	onEnvelope(handler: (envelope: MessageEnvelope) => void): void;
+	/** Optional configured reply-as-quote policy exposed by the channel adapter. */
+	replyAsQuoteMode?(): ChannelReplyAsQuoteMode;
 	/**
 	 * Optional channel-side read of inbound media bytes. The host prefers this over its own
 	 * HTTP egress, because a channel sidecar can already reach the platform CDN. The host still

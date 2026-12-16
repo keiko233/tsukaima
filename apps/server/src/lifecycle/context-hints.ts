@@ -2,14 +2,7 @@ import type { TanStackConversationHost } from "@tsukaima/core";
 import { skillsTurnContextResultSchema } from "@tsukaima/contracts";
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
-import {
-	parseImageGenerationConfig,
-	providerMatchesMode as imageProviderMatchesMode,
-} from "@tsukaima-plugin/image-generation";
-import {
-	parseVideoGenerationConfig,
-	providerMatchesMode as videoProviderMatchesMode,
-} from "@tsukaima-plugin/video-generation";
+
 import type { TsukaimaConfig } from "../config.ts";
 import type { Logger } from "../logging.ts";
 import { DrizzleContextProvider } from "../services/context-provider.ts";
@@ -20,66 +13,36 @@ import type { PluginSettingsStore } from "../services/plugin-settings.ts";
 import type { PromptService } from "../services/prompts.ts";
 import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 
-async function readMediaPluginConfig<T>(input: {
-	readonly parse: (raw: unknown) => T;
-	readonly pluginHost: PluginHost;
-	readonly pluginId: string;
-	readonly pluginSettings: PluginSettingsStore;
-	readonly runtimeLog: Logger;
-}): Promise<T | undefined> {
-	if (input.pluginHost.context(input.pluginId) === undefined) return undefined;
-	try {
-		return input.parse(await input.pluginSettings.read(input.pluginId));
-	} catch (error) {
-		input.runtimeLog.debug("media plugin settings unavailable", {
-			error: error instanceof Error ? error.message : String(error),
-			pluginId: input.pluginId,
-		});
-		return undefined;
-	}
-}
-
 async function renderMediaGenerationHints(input: {
 	readonly pluginHost: PluginHost;
 	readonly pluginSettings: PluginSettingsStore;
 	readonly runtimeLog: Logger;
 }): Promise<string | undefined> {
-	const imageConfig = await readMediaPluginConfig({
-		parse: parseImageGenerationConfig,
-		pluginHost: input.pluginHost,
-		pluginId: "image-generation",
-		pluginSettings: input.pluginSettings,
-		runtimeLog: input.runtimeLog,
-	});
-	const videoConfig = await readMediaPluginConfig({
-		parse: parseVideoGenerationConfig,
-		pluginHost: input.pluginHost,
-		pluginId: "video-generation",
-		pluginSettings: input.pluginSettings,
-		runtimeLog: input.runtimeLog,
-	});
-	const imageEnabled =
-		imageConfig !== undefined &&
-		imageConfig.enabled &&
-		input.pluginHost.context("image-generation") !== undefined;
-	const videoEnabled =
-		videoConfig !== undefined &&
-		videoConfig.enabled &&
-		input.pluginHost.context("video-generation") !== undefined;
-	if (!imageEnabled && !videoEnabled) return undefined;
+	const readEnabled = async (pluginId: string): Promise<boolean> => {
+		if (input.pluginHost.context(pluginId) === undefined) return false;
+		try {
+			const raw = await input.pluginSettings.read(pluginId);
+			if (typeof raw === "object" && raw !== null && "enabled" in raw) {
+				return (raw as { readonly enabled?: unknown }).enabled !== false;
+			}
+		} catch {
+			// Fall through to the enabled default when settings cannot be read.
+		}
+		return true;
+	};
+	const [imageEnabled, videoEnabled] = await Promise.all([
+		readEnabled("image-generation"),
+		readEnabled("video-generation"),
+	]);
 	const entries: string[] = [];
 	let hasImage = false;
 	let hasVideo = false;
 	for (const provider of input.pluginHost.modelProviders()) {
 		const canImage =
 			imageEnabled &&
-			imageConfig !== undefined &&
-			imageProviderMatchesMode(provider.id, imageConfig.mode) &&
 			(provider.generateImage !== undefined || provider.imageGenerate !== undefined);
 		const canVideo =
 			videoEnabled &&
-			videoConfig !== undefined &&
-			videoProviderMatchesMode(provider.id, videoConfig.mode) &&
 			(provider.submitVideoJob !== undefined || provider.videoGenerate !== undefined);
 		if (!canImage && !canVideo) continue;
 		try {

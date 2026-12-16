@@ -17,7 +17,7 @@ import type {
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { BackupDrillReport } from "@tsukaima/migration";
 import type { AuditEntry } from "@tsukaima/sdk";
-import type { McpOAuthCallbackOutcome, McpOAuthCallbackParams } from "@tsukaima-plugin/mcp";
+import type { McpOAuthCallbackOutcome, McpOAuthCallbackParams } from "@tsukaima/contracts";
 import { loadConfig, type TsukaimaConfig } from "./config.ts";
 import {
 	lookupSessionIdForDurableConversation,

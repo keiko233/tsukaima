@@ -10,37 +10,29 @@ import type {
 	OAuthClientMetadata,
 	OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { McpHttpAuthOAuth, McpOAuthSnapshot, McpOAuthStatus } from "@tsukaima/contracts";
+import {
+	MCP_OAUTH_CALLBACK_PATH,
+	MCP_OAUTH_HOST_BINDING,
+	type McpHttpAuthOAuth,
+	type McpOAuthCallbackOutcome,
+	type McpOAuthCallbackParams,
+	type McpOAuthHost,
+	type McpOAuthSnapshot,
+	type McpOAuthStatus,
+} from "@tsukaima/contracts";
+export {
+	MCP_OAUTH_CALLBACK_PATH,
+	MCP_OAUTH_HOST_BINDING,
+	type McpOAuthCallbackOutcome,
+	type McpOAuthCallbackParams,
+	type McpOAuthHost,
+};
 import type { PluginStorage } from "@tsukaima/sdk";
 import { isPlainObject } from "es-toolkit";
 
-export const MCP_OAUTH_HOST_BINDING = "mcp.oauthHost";
 export const MCP_OAUTH_STORAGE_KEY = "oauth";
-export const MCP_OAUTH_CALLBACK_PATH = "/api/mcp/oauth/callback";
 const DEFAULT_CALLBACK_ORIGIN = "http://127.0.0.1:7420";
 const PENDING_AUTH_TTL_MS = 15 * 60_000;
-
-export interface McpOAuthCallbackParams {
-	readonly code?: string;
-	readonly error?: string;
-	readonly errorDescription?: string;
-	readonly state?: string;
-}
-
-export interface McpOAuthCallbackOutcome {
-	readonly error?: string;
-	readonly ok: boolean;
-	readonly serverId?: string;
-}
-
-export interface McpOAuthHost {
-	/** Public base URL of the Tsukaima server, used when no browser origin is supplied. */
-	readonly publicUrl?: string;
-	/** Registers the HTTP callback handler for `/api/mcp/oauth/callback`. */
-	registerCallbackHandler?(
-		handler: (params: McpOAuthCallbackParams) => Promise<McpOAuthCallbackOutcome>,
-	): () => void;
-}
 
 export interface PendingMcpOAuthAuthorization {
 	readonly authorizationUrl: string;

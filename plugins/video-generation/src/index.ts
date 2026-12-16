@@ -9,7 +9,6 @@ import {
 	type PluginLogger,
 	type PluginMediaRecord,
 	type PluginMediaUsagePort,
-	type PluginModelInfo,
 	type PluginRoutingPoliciesPort,
 	type PluginRoutingPolicy,
 	type PluginRoutingPolicyRef,
@@ -32,6 +31,7 @@ import {
 	providerMatchesMode,
 	type VideoGenerationConfig,
 } from "./config.ts";
+import { buildVideoTurnContext, listCapabilityModels } from "./turn-context.ts";
 import {
 	VIDEO_GENERATION_MODEL_NAME,
 	VIDEO_GENERATION_PLUGIN_ID,
@@ -79,10 +79,6 @@ export {
 const AUDIT_SUBMITTED = "media.generate_video.submitted";
 const AUDIT_COMPLETED = "media.generate_video.completed";
 const AUDIT_FAILED = "media.generate_video.failed";
-const VIDEO_CAPABILITIES = [
-	MODEL_CAPABILITIES.videoGenerate,
-	MODEL_CAPABILITIES.videoImageToVideo,
-] as const;
 
 interface VideoPollTaskPayload {
 	readonly conversationId: string;
@@ -610,19 +606,6 @@ async function pollTask(
 }
 
 /** Enabled video-generation models visible to the panel, filtered by the configured mode. */
-async function listCapabilityModels(
-	context: PluginContext,
-	config: VideoGenerationConfig,
-): Promise<readonly PluginModelInfo[]> {
-	const seen = new Map<string, PluginModelInfo>();
-	for (const capability of VIDEO_CAPABILITIES) {
-		for (const model of await context.models.listModels({ capability })) {
-			if (!providerMatchesMode(model.providerId, config.mode)) continue;
-			seen.set(`${model.providerId}:${model.id}`, model);
-		}
-	}
-	return [...seen.values()];
-}
 
 function taskSummary(task: PluginTask): Record<string, unknown> {
 	const payload = parsePayload(task.payload);
@@ -684,6 +667,9 @@ export const videoGenerationPlugin: TsukaimaPlugin = {
 			const config = await readConfig(context);
 			return { models: await listCapabilityModels(context, config) };
 		});
+		context.rpc.register("video-generation.turnContext", async () =>
+			buildVideoTurnContext(context, await readConfig(context)),
+		);
 		context.rpc.register(VIDEO_GENERATION_RPC_LIST_TASKS, async (input) => {
 			const limit = isPlainObject(input) && typeof input.limit === "number" ? input.limit : 20;
 			const tasks = await context.tasks?.list({ kind: VIDEO_POLL_TASK_KIND, limit });

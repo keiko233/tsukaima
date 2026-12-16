@@ -23,6 +23,7 @@ export interface PluginRoutingPolicy {
 export const MEDIA_ROUTING_POLICIES_BINDING = "tsukaima.media.routingPolicies";
 export const MEDIA_USAGE_RECORDER_BINDING = "tsukaima.media.recordUsage";
 export const MEDIA_TURN_HINTS_BINDING = "tsukaima.media.turnHints";
+export const MEDIA_VIDEO_FRAMES_BINDING = "media-understanding.videoFrames";
 
 /** Read-only view of the active model routing policies (`image.generate`, `video.generate`, ...). */
 export interface PluginRoutingPoliciesPort {

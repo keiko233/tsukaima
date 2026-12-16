@@ -3,7 +3,6 @@ import { messagePartsText, type MessagePart } from "@tsukaima/contracts";
 import type { ConversationExecutionLock } from "@tsukaima/core";
 import { MigrationRegistry, PluginDatabaseStore } from "@tsukaima/plugin-registry";
 import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
-import { normalizeReplyAsQuote, ONEBOT_PLUGIN_ID } from "@tsukaima-plugin/onebot-napcat";
 import type { TsukaimaConfig } from "../config.ts";
 import type { Logger } from "../logging.ts";
 import { readRuntimeSettings } from "../runtime-settings.ts";
@@ -355,8 +354,10 @@ export function createConversationMessagingGraph(input: {
 			: { reconcileLookbackMs: options.reply.reconcileLookbackMs }),
 		...(options?.reply?.replyAsQuote === undefined
 			? {
-					resolveReplyAsQuote: async () =>
-						normalizeReplyAsQuote((await pluginSettings.read(ONEBOT_PLUGIN_ID)).replyAsQuote),
+					resolveReplyAsQuote: async () => {
+						const adapter = channels.list().find((item) => item.replyAsQuoteMode !== undefined);
+						return adapter?.replyAsQuoteMode?.() ?? "auto";
+					},
 				}
 			: { replyAsQuote: options.reply.replyAsQuote }),
 		...(options?.reply?.splitMaxChars === undefined
