@@ -8,29 +8,15 @@ import { LiveTurnPartsView } from "./live-run-message";
 import { RunCard, type RunCardRow, type RunCardTone } from "./run-card";
 import { OutputBlock, ThinkingBlock } from "./run-step-items";
 import { SubagentCard } from "./subagent-card";
-import { ToolCallRow, type ToolCallStatus } from "./tool-call-row";
-import type { RunRound } from "@tsukaima/contracts";
+import { ToolCallRow } from "./tool-call-row";
+import { computeRunStepCount } from "@tsukaima/contracts";
+import {
+	type ProcessRound,
+	type ProcessTool,
+	runRoundsToProcessRounds,
+} from "@/lib/process-rounds";
+export { type ProcessRound, type ProcessTool, runRoundsToProcessRounds };
 
-export interface ProcessTool {
-	argumentsText: string;
-	id: string;
-	isError: boolean;
-	name: string;
-	output: string;
-	state: ToolCallStatus;
-}
-
-export interface ProcessRound {
-	active: boolean;
-	durationMs?: number;
-	failure?: string;
-	model?: RunRound["model"];
-	roundIndex: number;
-	stopReason?: RunRound["stopReason"];
-	texts: string[];
-	thinking: string;
-	tools: ProcessTool[];
-}
 import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
 
 function processRows(
@@ -130,6 +116,17 @@ export function ProcessDisclosure({
 		...rounds.flatMap((round) => round.tools.map((tool) => tool.name)),
 		...subagents.map((subagent) => subagent.name),
 	];
+	const stepCount = computeRunStepCount(
+		rounds.map((round) => ({
+			toolCalls: round.tools.map((tool) => ({
+				argumentsText: tool.argumentsText,
+				isError: tool.isError,
+				output: tool.output,
+				toolName: tool.name,
+			})),
+		})),
+		{ extraCount: subagents.length },
+	);
 	const last = rounds.at(-1);
 	const tone: RunCardTone | undefined = rounds.some(
 		(round) => round.failure !== undefined || round.stopReason === "error",
@@ -148,52 +145,32 @@ export function ProcessDisclosure({
 			elapsedSeconds={seconds}
 			mode={mode}
 			rows={rows}
-			stepCount={names.length}
+			stepCount={stepCount}
 			tone={tone}
 			working={working}
 		/>
 	);
 }
 
-function runRoundsToProcessRounds(rounds: readonly RunRound[]): ProcessRound[] {
-	return rounds.map((round) => ({
-		active: false,
-		...(round.durationMs === undefined ? {} : { durationMs: round.durationMs }),
-		...(round.failure === undefined ? {} : { failure: round.failure }),
-		...(round.model === undefined ? {} : { model: round.model }),
-		roundIndex: round.roundIndex,
-		...(round.stopReason === undefined ? {} : { stopReason: round.stopReason }),
-		texts:
-			round.intermediateText !== undefined && round.intermediateText.trim().length > 0
-				? [round.intermediateText]
-				: [],
-		thinking: round.thinking ?? "",
-		tools: round.toolCalls.map((call, index) => ({
-			argumentsText: call.argumentsText ?? "",
-			id: call.callId ?? `tool-${round.roundIndex}-${index}`,
-			isError: call.isError === true,
-			name: call.toolName,
-			output: call.output ?? "",
-			state: call.isError === true ? "error" : "complete",
-		})),
-	}));
-}
-
 /** Collapsed run-card trigger that fetches full segment rounds only when expanded. */
 export function LazyProcessDisclosure({
+	deliveredTexts,
 	durationMs,
 	hasAnswer = false,
 	markdown,
 	roundCount,
 	segmentId,
 	sessionId,
+	stepCount,
 }: {
+	deliveredTexts?: ReadonlySet<string> | undefined;
 	durationMs?: number | undefined;
 	hasAnswer?: boolean;
 	markdown: boolean;
 	roundCount: number;
 	segmentId: string;
 	sessionId: string;
+	stepCount?: number | undefined;
 }) {
 	const [rounds, setRounds] = useState<ProcessRound[] | undefined>(undefined);
 	const [loading, setLoading] = useState(false);
@@ -220,7 +197,7 @@ export function LazyProcessDisclosure({
 		try {
 			const { client } = await import("@/lib/api");
 			const res = await client.admin.sessions.runSteps({ runSegmentId: segmentId, sessionId });
-			setRounds(runRoundsToProcessRounds(res.rounds ?? []));
+			setRounds(runRoundsToProcessRounds(res.rounds ?? [], deliveredTexts));
 		} catch {
 			setRounds([]);
 		} finally {
@@ -241,7 +218,9 @@ export function LazyProcessDisclosure({
 					<Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin text-ink-soft" />
 				) : null}
 				<span className="shrink-0 font-mono text-ink">
-					{roundCount > 0 ? m.run_card_steps({ n: roundCount }) : m.run_steps_summary()}
+					{(stepCount ?? roundCount) > 0
+						? m.run_card_steps({ n: stepCount ?? roundCount })
+						: m.run_steps_summary()}
 				</span>
 				<span className="flex-1" />
 				{seconds === undefined ? null : (

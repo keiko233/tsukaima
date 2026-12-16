@@ -1019,6 +1019,7 @@ export async function listMessagePage(
 			hasOlder && minSeq !== undefined
 				? await lifecycle.conversationRuns.listSegmentHeadersForConversation(input.sessionId, {
 						finalMessageIds: pageMessageIds,
+						includeRunning: true,
 						minSeq,
 					})
 				: await lifecycle.conversationRuns.listSegmentHeadersForConversation(input.sessionId);

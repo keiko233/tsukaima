@@ -465,6 +465,7 @@ export class ConversationRunService {
 		conversationId: string,
 		range: {
 			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly includeRunning?: boolean | undefined;
 			readonly maxSeq?: number | undefined;
 			readonly minSeq?: number | undefined;
 		},
@@ -480,12 +481,21 @@ export class ConversationRunService {
 			finalMessageIds.length === 0
 				? undefined
 				: inArray(conversationRunSegments.finalMessageId, finalMessageIds);
-		if (seqFilters.length === 0) {
-			if (messageFilter !== undefined) filters.push(messageFilter);
-			return filters;
+		const activeAnchor = this.#anchors.get(conversationId);
+		const runningFilter =
+			range.includeRunning === true
+				? activeAnchor?.status === "running"
+					? eq(conversationRunSegments.id, activeAnchor.segmentId)
+					: sql`${conversationRunSegments.id} = (SELECT id FROM conversation_run_segments WHERE conversation_id = ${conversationId} AND status = 'running' ORDER BY seq DESC, segment_index DESC LIMIT 1)`
+				: undefined;
+		const branches = [];
+		if (seqFilters.length > 0) {
+			branches.push(seqFilters.length === 1 ? seqFilters[0]! : and(...seqFilters)!);
 		}
-		const seqCondition = seqFilters.length === 1 ? seqFilters[0]! : and(...seqFilters)!;
-		filters.push(messageFilter === undefined ? seqCondition : or(seqCondition, messageFilter)!);
+		if (messageFilter !== undefined) branches.push(messageFilter);
+		if (runningFilter !== undefined && branches.length > 0) branches.push(runningFilter);
+		if (branches.length === 1) filters.push(branches[0]!);
+		else if (branches.length > 1) filters.push(or(...branches)!);
 		return filters;
 	}
 
@@ -493,6 +503,7 @@ export class ConversationRunService {
 		conversationId: string,
 		range: {
 			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly includeRunning?: boolean | undefined;
 			readonly maxSeq?: number | undefined;
 			readonly minSeq?: number | undefined;
 		} = {},
@@ -509,6 +520,7 @@ export class ConversationRunService {
 		conversationId: string,
 		range: {
 			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly includeRunning?: boolean | undefined;
 			readonly maxSeq?: number | undefined;
 			readonly minSeq?: number | undefined;
 		} = {},
