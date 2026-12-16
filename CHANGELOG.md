@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.58.4] - 2026-12-16
+
+### Fixed
+- perf: automate harness history retention (#276) (43df815f)
+- device-control: repair Wayland capture and add one-line agent install (#275) (94fcb585)
+- streaming and RunSteps consistency (#274) (b276295b)
+
 ## [0.58.3] - 2026-12-16
 
 ### Fixed

@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "tsukaima-device-agent-linux"
-version = "0.58.3"
+version = "0.58.4"
 dependencies = [
  "anyhow",
  "arc-swap",

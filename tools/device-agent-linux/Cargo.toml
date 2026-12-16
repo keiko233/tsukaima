@@ -1,6 +1,6 @@
 [package]
 name = "tsukaima-device-agent-linux"
-version = "0.58.3"
+version = "0.58.4"
 edition = "2021"
 description = "Native Linux device-control agent for Tsukaima (TSKB v1 binary streaming + low-latency input)"
 license = "MIT"
