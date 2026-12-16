@@ -70,8 +70,10 @@ describe("host-ssh-agent-bootstrap", () => {
 			targetId: "linux:box1",
 		});
 
-		expect(script).toContain("https://github.com/keiko233/tsukaima/releases/download/v0.56.0");
-		expect(script).toContain('ARCHIVE="tsukaima-device-agent-linux-${ARCH}.tar.gz"');
+		expect(script).toContain("RELEASES_BASE=https://github.com/keiko233/tsukaima/releases");
+		expect(script).toContain("TAG=v0.56.0");
+		expect(script).toContain('BASE_URL="$RELEASES_BASE/download/$TAG"');
+		expect(script).toContain('ARCHIVE="tsukaima-device-agent-${TAG}-linux-${ARCH}.tar.gz"');
 		expect(script).toContain('sha256sum -c "$CHECKSUM"');
 		expect(script).toContain('chmod 0755 "$STAGE_BIN" && mv -f "$STAGE_BIN" "$BIN_PATH"');
 		expect(script).toContain("umask 077");
@@ -93,7 +95,17 @@ describe("host-ssh-agent-bootstrap", () => {
 			readAuthTokenFromStdin: true,
 		});
 		expect(script).toContain("BASE_URL=https://mirror.example.com/releases");
+		expect(script).toContain('ARCHIVE="tsukaima-device-agent-linux-${ARCH}.tar.gz"');
 		expect(script).toContain("IFS= read -r TSK_STDIN_TOKEN");
+	});
+
+	test("buildSshAgentInstallScript rejects unsafe releaseVersion values", () => {
+		expect(() =>
+			buildSshAgentInstallScript({
+				mode: "install",
+				releaseVersion: "v1.0.0;rm -rf /",
+			}),
+		).toThrow("Invalid device agent releaseVersion");
 	});
 
 	test("buildSshAgentInstallScript upgrade mode preserves existing env and restarts systemd service", () => {
@@ -101,7 +113,11 @@ describe("host-ssh-agent-bootstrap", () => {
 			mode: "upgrade",
 			releaseVersion: "latest",
 		});
-		expect(script).toContain("https://github.com/keiko233/tsukaima/releases/latest/download");
+		expect(script).toContain("RELEASES_BASE=https://github.com/keiko233/tsukaima/releases");
+		expect(script).toContain('"$RELEASES_BASE/latest"');
+		expect(script).toContain('TAG="${LATEST_URL##*/}"');
+		expect(script).toContain('BASE_URL="$RELEASES_BASE/download/$TAG"');
+		expect(script).toContain('ARCHIVE="tsukaima-device-agent-${TAG}-linux-${ARCH}.tar.gz"');
 		expect(script).toContain('if [ -f "$UNIT_PATH" ]; then');
 		expect(script).toContain("tsukaima-device-agent.env");
 		expect(script).toContain("systemctl --user restart tsukaima-device-agent.service");
