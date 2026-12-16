@@ -244,6 +244,14 @@ export function registerDeviceControlRpc(
 		return { ...result, snapshot: gateway.snapshot() };
 	});
 
+	context.rpc.register("ssh.agent", async (input) => {
+		if (hostSsh === undefined) {
+			throw new Error("Built-in Host Linux SSH manager is not initialized");
+		}
+		const result = await hostSsh.manageNativeAgent(input, context);
+		return { ...result, snapshot: gateway.snapshot() };
+	});
+
 	context.rpc.register("preview.frame", async (input): Promise<DevicePreviewFrameResponse> => {
 		if (frameHub === undefined) {
 			throw new Error("DeviceFrameHub is not initialized");
