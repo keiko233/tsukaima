@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
+import { createBwrapProcessExecutor, createDirectProcessExecutor } from "@tsukaima/coding";
 import {
 	TOOL_SEARCH_TOOL_NAME,
+	ToolPolicyGate,
 	type DurableExtension,
 	type TanStackConversationHost,
 } from "@tsukaima/core";
@@ -26,6 +28,14 @@ import {
 	authorizeAdminSettingsToolCall,
 	createAdminSettingsToolsExtension,
 } from "../services/admin-settings-tools.ts";
+import {
+	CONSOLIDATED_ADMIN_TOOL_NAMES,
+	createConsolidatedAdminToolsExtension,
+} from "../services/admin-tools.ts";
+import { createServerAuditSink } from "../services/auth-chain-factory.ts";
+import { CODE_RUN_TOOL_NAME, createCodeRunToolRegistration } from "../services/code-run-tool.ts";
+import type { MediaService } from "../services/media-service.ts";
+import { SUBAGENT_TOOL_NAMES } from "../services/subagent-tools.ts";
 import {
 	CHAT_SELF_TUNE_TOOL_NAMES,
 	createChatSelfTuneToolsExtension,
@@ -94,6 +104,9 @@ export function reservedModelToolNames(): readonly string[] {
 		...DATA_HYGIENE_ADMIN_TOOL_NAMES,
 		...CHAT_SELF_TUNE_TOOL_NAMES,
 		...GOAL_TOOL_NAMES,
+		...CONSOLIDATED_ADMIN_TOOL_NAMES,
+		CODE_RUN_TOOL_NAME,
+		...SUBAGENT_TOOL_NAMES,
 	];
 }
 
@@ -102,7 +115,9 @@ export interface LifecycleToolExtensions {
 	readonly adminRuntimeToolsExtension: DurableExtension;
 	readonly adminSettingsToolsExtension: DurableExtension;
 	readonly chatSelfTuneToolsExtension: DurableExtension;
+	readonly codeRunToolsExtension: DurableExtension;
 	readonly codingAgentToolsExtension: DurableExtension;
+	readonly consolidatedAdminToolsExtension: DurableExtension;
 	readonly dataHygieneToolsExtension: DurableExtension;
 	readonly goalToolsExtension: DurableExtension;
 	readonly scheduleToolsExtension: DurableExtension;
@@ -121,6 +136,7 @@ export function createLifecycleToolExtensions(input: {
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly env: Readonly<Record<string, string | undefined>>;
 	readonly goals: GoalService;
+	readonly media?: MediaService | undefined;
 	readonly pluginHost: PluginHost;
 	readonly promptHooks: PromptHookService;
 	readonly restartCoordinator: RestartCoordinator;
@@ -271,6 +287,30 @@ export function createLifecycleToolExtensions(input: {
 		restart: input.restartCoordinator,
 	});
 
+	const availableModels = async () => {
+		const activeProviderId = input.activeModelProviderId();
+		const models = await input.pluginHost.listModels();
+		const ordered =
+			activeProviderId === undefined
+				? models
+				: [
+						...models.filter((model) => model.providerId === activeProviderId),
+						...models.filter((model) => model.providerId !== activeProviderId),
+					];
+		return ordered.map((model) => ({
+			capabilities: [...model.capabilities],
+			id: model.id,
+			providerId: model.providerId,
+			...(model.reasoning === undefined ? {} : { reasoningLevels: [...model.reasoning.levels] }),
+		}));
+	};
+	const adminSettingsPlugins = {
+		configViews: () => input.pluginHost.configViews(),
+		list: () => input.pluginHost.list(),
+		reload: (pluginId: string) => input.pluginHost.reload(pluginId),
+		setEnabled: input.setPluginEnabled,
+		updateConfig: input.updatePluginConfig,
+	};
 	const adminSettingsToolsExtension = createAdminSettingsToolsExtension({
 		applyRuntimeSettings: input.applyRuntimeSettings,
 		audit: input.audit,
@@ -278,35 +318,55 @@ export function createLifecycleToolExtensions(input: {
 			const caller = await input.turnAuth.resolveToolCallerContext(durableConversationId);
 			return authorizeAdminSettingsToolCall({ caller, toolName });
 		},
-		availableModels: async () => {
-			const activeProviderId = input.activeModelProviderId();
-			const models = await input.pluginHost.listModels();
-			const ordered =
-				activeProviderId === undefined
-					? models
-					: [
-							...models.filter((model) => model.providerId === activeProviderId),
-							...models.filter((model) => model.providerId !== activeProviderId),
-						];
-			return ordered.map((model) => ({
-				capabilities: [...model.capabilities],
-				id: model.id,
-				providerId: model.providerId,
-				...(model.reasoning === undefined ? {} : { reasoningLevels: [...model.reasoning.levels] }),
-			}));
-		},
+		availableModels,
 		database: input.domainDatabase,
 		logger: input.runtimeLog,
-		plugins: {
-			configViews: () => input.pluginHost.configViews(),
-			list: () => input.pluginHost.list(),
-			reload: (pluginId) => input.pluginHost.reload(pluginId),
-			setEnabled: input.setPluginEnabled,
-			updateConfig: input.updatePluginConfig,
-		},
+		plugins: adminSettingsPlugins,
 		policy: input.conversationPolicy,
 		resolveSessionId,
 	});
+
+	const v2PolicyGate = new ToolPolicyGate({
+		audit: createServerAuditSink(input.audit),
+	});
+	const resolveChatAuthChain = (durableConversationId: string) =>
+		input.turnAuth.buildAuthChain(durableConversationId, "chat");
+	const consolidatedAdminToolsExtension = createConsolidatedAdminToolsExtension({
+		audit: input.audit,
+		config: {
+			applyRuntimeSettings: input.applyRuntimeSettings,
+			availableModels,
+			database: input.domainDatabase,
+			plugins: adminSettingsPlugins,
+			policy: input.conversationPolicy,
+			resolveSessionId,
+		},
+		gate: v2PolicyGate,
+		host: {
+			allowedRoots: adminAllowedRoots,
+			root: dataRoot,
+		},
+		logger: input.runtimeLog,
+		resolveAuthChain: resolveChatAuthChain,
+		runtime: {
+			restart: input.restartCoordinator,
+		},
+	});
+	const codeRunToolsExtension: DurableExtension = {
+		name: "tsukaima-code-run",
+		tools: [
+			createCodeRunToolRegistration({
+				allowAdminHostFallback: input.env.TSUKAIMA_CODE_RUN_ALLOW_HOST === "1",
+				database: input.domainDatabase,
+				directExecutor: createDirectProcessExecutor(),
+				gate: v2PolicyGate,
+				isolatedExecutor: createBwrapProcessExecutor(),
+				logger: input.runtimeLog,
+				...(input.media === undefined ? {} : { media: input.media }),
+				resolveAuthChain: resolveChatAuthChain,
+			}),
+		],
+	};
 
 	const chatSelfTuneToolsExtension = createChatSelfTuneToolsExtension({
 		audit: input.audit,
@@ -390,7 +450,9 @@ export function createLifecycleToolExtensions(input: {
 		adminRuntimeToolsExtension,
 		adminSettingsToolsExtension,
 		chatSelfTuneToolsExtension,
+		codeRunToolsExtension,
 		codingAgentToolsExtension,
+		consolidatedAdminToolsExtension,
 		dataHygieneToolsExtension,
 		goalToolsExtension,
 		scheduleToolsExtension,
@@ -478,5 +540,7 @@ export function buildDynamicHostExtensions(input: {
 		input.extensions.dataHygieneToolsExtension,
 		input.extensions.chatSelfTuneToolsExtension,
 		input.extensions.goalToolsExtension,
+		input.extensions.consolidatedAdminToolsExtension,
+		input.extensions.codeRunToolsExtension,
 	];
 }
