@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.58.5] - 2026-12-16
+
+### Fixed
+- device-control: repair pointer down/up, targetId collisions, and token revocation (#277) (d57e311f)
+
 ## [0.58.4] - 2026-12-16
 
 ### Fixed
