@@ -45,6 +45,9 @@ The [Core–Plugin Decoupling, Redundancy Pruning, and V2 Harness Cutover spec](
 
 The [Message Streaming & RunSteps Consistency spec](message-streaming-and-run-steps-consistency.md) unifies `computeRunStepCount` across `@tsukaima/contracts`, partitions `RunTrackState` by generation round to eliminate 28->406 triangular tool duplication, adds read-time self-healing (`normalizeAndDedupeRunRounds`), guards `/rpc/*` compression against streaming responses, closes cold-session event gaps with synchronous dispatch and Hydrate-on-Connect, and preserves loaded transcript history across stream refreshes.
 
+
+The [Agent Workflow Isolation, Principal-Driven Tool Unification, MCP Offloading, and Bidirectional Steering spec](agent-workflow-isolation-and-bidirectional-steer.md) replaces flat tool registration and `admin_*` naming with constructive 4-surface tool isolation (`SurfaceToolAssembler`), principal-bound `ExecutionTargetRouter` (`exec`/`fs_*`/`config`/`runtime_control` routing admin to confined host/worktree and regular users fail-closed to Bubblewrap), heavy MCP offloading to scoped task workspaces (`workspace_dispatch`), and durable lineage-correlated bidirectional steering (`AgentSteerBus`).
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
