@@ -416,6 +416,30 @@ export class GoalRepository {
 		return { ...(appended === undefined ? {} : { event: appended }), goal: updated };
 	}
 
+	touchHeartbeat(
+		goalId: string,
+		expectedVersion?: number,
+		nowIso = new Date().toISOString(),
+	): boolean {
+		const db = this.database();
+		if (db === undefined) return false;
+		const condition =
+			expectedVersion === undefined
+				? and(eq(goals.id, goalId), eq(goals.status, "running"))
+				: and(
+						eq(goals.id, goalId),
+						eq(goals.status, "running"),
+						eq(goals.version, expectedVersion),
+					);
+		const updatedRows = db
+			.update(goals)
+			.set({ lastHeartbeatAt: nowIso, updatedAt: nowIso })
+			.where(condition)
+			.returning({ id: goals.id })
+			.all();
+		return updatedRows.length > 0;
+	}
+
 	resolveParentChatObjectId(parentSessionId: string | null): string | null {
 		if (parentSessionId === null) return null;
 		const db = this.requireDb();
