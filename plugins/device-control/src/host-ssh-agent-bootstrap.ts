@@ -118,6 +118,46 @@ function buildAgentCliFlags(params: {
 	return parts.join(" ");
 }
 
+function emitServiceStartOrRestartBlock(options: {
+	readonly detailNohup: string;
+	readonly detailSystemd: string;
+	readonly enableLinger: boolean;
+	readonly flags: string;
+	readonly indent: string;
+	readonly sourceAgentEnvBeforeNohup: boolean;
+}): string[] {
+	const { detailNohup, detailSystemd, enableLinger, flags, indent, sourceAgentEnvBeforeNohup } =
+		options;
+	const nohupLines = [
+		'mkdir -p "$HOME/.local/state"',
+		`pkill -x ${AGENT_PROCESS_NAME} >/dev/null 2>&1 || true`,
+		...(sourceAgentEnvBeforeNohup
+			? ["set -a", '[ -f "$AGENT_ENV" ] && . "$AGENT_ENV"', "set +a"]
+			: []),
+		`nohup "$BIN_PATH" ${flags} >"$HOME/.local/state/${AGENT_BINARY_NAME}.log" 2>&1 </dev/null &`,
+		`TSK_DETAIL="${detailNohup}"`,
+	];
+	return [
+		// Restart rather than `enable --now` so re-running install replaces an already-running agent/token.
+		`${indent}if command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable ${SERVICE_UNIT_NAME} >/dev/null 2>&1; then`,
+		`${indent}  systemctl --user stop ${SERVICE_UNIT_NAME} >/dev/null 2>&1 || true`,
+		`${indent}  pkill -x ${AGENT_PROCESS_NAME} >/dev/null 2>&1 || true`,
+		`${indent}  if systemctl --user restart ${SERVICE_UNIT_NAME} >/dev/null 2>&1; then`,
+		...(enableLinger
+			? [
+					`${indent}    command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true`,
+				]
+			: []),
+		`${indent}    TSK_DETAIL="${detailSystemd}"`,
+		`${indent}  else`,
+		...nohupLines.map((line) => `${indent}    ${line}`),
+		`${indent}  fi`,
+		`${indent}else`,
+		...nohupLines.map((line) => `${indent}  ${line}`),
+		`${indent}fi`,
+	];
+}
+
 export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams): string {
 	const releaseTag = resolveReleaseTag(params.releaseVersion);
 	const customBaseUrl =
@@ -209,15 +249,14 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 			`${indent}set -a; . "$TMP_ENV"; set +a`,
 			`${indent}"$BIN_PATH" install-service ${flags} --binary-path "$BIN_PATH" >/dev/null`,
 			`${indent}chmod 0600 "$AGENT_ENV" 2>/dev/null || true`,
-			`${indent}if command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable --now ${SERVICE_UNIT_NAME} >/dev/null 2>&1; then`,
-			`${indent}  command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true`,
-			`${indent}  TSK_DETAIL="installed_systemd"`,
-			`${indent}else`,
-			`${indent}  mkdir -p "$HOME/.local/state"`,
-			`${indent}  pkill -x ${AGENT_PROCESS_NAME} >/dev/null 2>&1 || true`,
-			`${indent}  nohup "$BIN_PATH" ${flags} >"$HOME/.local/state/${AGENT_BINARY_NAME}.log" 2>&1 </dev/null &`,
-			`${indent}  TSK_DETAIL="installed_nohup_fallback"`,
-			`${indent}fi`,
+			...emitServiceStartOrRestartBlock({
+				detailNohup: "installed_nohup_fallback",
+				detailSystemd: "installed_systemd",
+				enableLinger: true,
+				flags,
+				indent,
+				sourceAgentEnvBeforeNohup: false,
+			}),
 		];
 	};
 
@@ -239,17 +278,14 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 			upgradeBlock.push(
 				`  "$BIN_PATH" install-service ${flags} --binary-path "$BIN_PATH" >/dev/null`,
 				'  chmod 0600 "$AGENT_ENV" 2>/dev/null || true',
-				`  if command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable ${SERVICE_UNIT_NAME} >/dev/null 2>&1 && systemctl --user restart ${SERVICE_UNIT_NAME} >/dev/null 2>&1; then`,
-				'    TSK_DETAIL="upgraded_systemd"',
-				"  else",
-				'    mkdir -p "$HOME/.local/state"',
-				`    pkill -x ${AGENT_PROCESS_NAME} >/dev/null 2>&1 || true`,
-				"    set -a",
-				'    [ -f "$AGENT_ENV" ] && . "$AGENT_ENV"',
-				"    set +a",
-				`    nohup "$BIN_PATH" ${flags} >"$HOME/.local/state/${AGENT_BINARY_NAME}.log" 2>&1 </dev/null &`,
-				'    TSK_DETAIL="upgraded_nohup_fallback"',
-				"  fi",
+				...emitServiceStartOrRestartBlock({
+					detailNohup: "upgraded_nohup_fallback",
+					detailSystemd: "upgraded_systemd",
+					enableLinger: false,
+					flags,
+					indent: "  ",
+					sourceAgentEnvBeforeNohup: true,
+				}),
 			);
 		} else {
 			upgradeBlock.push(
