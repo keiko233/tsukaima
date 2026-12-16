@@ -52,6 +52,13 @@ async fn end_to_end_gateway_handshake_binary_observe_stream_and_fast_input() {
             hello_json["videoCodecs"],
             serde_json::json!(["h264", "jpeg"])
         );
+        let caps = hello_json["targets"][0]["capabilities"]
+            .as_array()
+            .expect("targets[0].capabilities must be an array");
+        assert!(
+            caps.iter().any(|c| c == "video.stream"),
+            "node.hello must advertise video.stream capability, got {caps:?}"
+        );
 
         // 2. Send host.welcome
         let welcome = serde_json::json!({
@@ -206,6 +213,30 @@ async fn end_to_end_gateway_handshake_binary_observe_stream_and_fast_input() {
         assert_eq!(stop_res["ok"], true);
         assert_eq!(stop_res["payload"]["stopped"], 1);
 
+        // 8. Send emergency_stop -> expect releasedKeys=true
+        let estop = serde_json::json!({
+            "type": "host.command",
+            "requestId": "req-estop-1",
+            "payload": {
+                "command": "emergency_stop",
+                "clearWatchers": true
+            }
+        });
+        ws.send(Message::Text(estop.to_string().into()))
+            .await
+            .unwrap();
+
+        let estop_res = loop {
+            if let Message::Text(t) = ws.next().await.unwrap().unwrap() {
+                let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == "node.result" && v["requestId"] == "req-estop-1" {
+                    break v;
+                }
+            }
+        };
+        assert_eq!(estop_res["ok"], true);
+        assert_eq!(estop_res["payload"]["releasedKeys"], true);
+
         let _ = ws.close(None).await;
     });
 
@@ -253,4 +284,9 @@ async fn end_to_end_gateway_handshake_binary_observe_stream_and_fast_input() {
             payload
         } if payload.x_tenths == 2_500 && payload.y_tenths == 7_500 && payload.code == 1
     )));
+    assert_eq!(
+        input.release_all_keys_count(),
+        1,
+        "emergency_stop must call release_all_keys()"
+    );
 }

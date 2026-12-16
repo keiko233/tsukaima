@@ -10,16 +10,18 @@ name = "tsukaima-device-agent"
 path = "src/main.rs"
 
 [features]
-default = []
-wayland-portal = ["dep:ashpd", "dep:pipewire", "dep:reis"]
+default = ["x11", "uinput", "atspi", "wayland-portal"]
+wayland-portal = ["dep:ashpd"]
 x11 = ["dep:x11rb"]
 uinput = ["dep:evdev"]
 atspi = ["dep:zbus"]
+pipewire-native = ["wayland-portal", "dep:pipewire"]
+wayland-eis = ["wayland-portal", "dep:reis"]
 native-wayland = ["wayland-portal"]
 native-x11 = ["x11"]
 native-uinput = ["uinput"]
 native-atspi = ["atspi"]
-full = ["native-wayland", "native-x11", "native-uinput", "native-atspi"]
+full = ["pipewire-native", "wayland-eis"]
 
 [dependencies]
 anyhow = "1.0"
@@ -36,10 +38,12 @@ tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
-# Optional native Linux desktop backends
+# Pure-Rust Linux desktop backends (enabled by default, zero C system deps)
 ashpd = { version = "0.10", optional = true, default-features = false, features = ["tokio"] }
-pipewire = { version = "0.8", optional = true }
-reis = { version = "0.4", optional = true, features = ["tokio"] }
 x11rb = { version = "0.13", optional = true, features = ["shm", "xtest", "randr"] }
 evdev = { version = "0.12", optional = true, features = ["tokio"] }
 zbus = { version = "5.3", optional = true, default-features = false, features = ["tokio"] }
+
+# Optional C-binding acceleration backends (require libpipewire-dev / libclang-dev)
+pipewire = { version = "0.8", optional = true }
+reis = { version = "0.4", optional = true, features = ["tokio"] }

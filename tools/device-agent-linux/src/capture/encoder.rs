@@ -694,7 +694,7 @@ mod tests {
 
         let mut frame = vec![0u8; 64 * 64 * 4];
         for i in 0..4u8 {
-            for px in frame.chunks_exact_mut(4) {
+            for px in frame.as_chunks_mut::<4>().0 {
                 px[0] = i.wrapping_mul(50);
                 px[1] = 100;
                 px[2] = 200;

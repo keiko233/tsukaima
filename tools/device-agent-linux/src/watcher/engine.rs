@@ -152,9 +152,7 @@ pub fn evaluate_condition(
         WatcherCondition::FrameDelta { roi, threshold } => {
             let current = capture.capture_frame().ok()?;
             let prev = prev_frame.replace(current.clone());
-            let Some(previous) = prev else {
-                return None;
-            };
+            let previous = prev?;
             let delta = current.compute_frame_delta(&previous, *roi).ok()?;
             if delta >= *threshold {
                 Some(format!(

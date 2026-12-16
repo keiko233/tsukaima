@@ -11,8 +11,8 @@ use crate::protocol::binary::{
 };
 use crate::protocol::control::{
     now_ms, now_us, ActRequest, ActResult, ActionStep, HostCommandPayload, NodeEnvelope,
-    ObservationResult, ObserveBinaryMeta, ObserveOptions, StreamStartRequest, TargetDescriptor,
-    UiSelector, VideoChunkMeta,
+    NodeEventPayload, ObservationResult, ObserveBinaryMeta, ObserveOptions, StreamStartRequest,
+    TargetDescriptor, UiSelector, VideoChunkMeta,
 };
 use crate::watcher::engine::EdgeWatcherEngine;
 use anyhow::{anyhow, Result};
@@ -77,8 +77,41 @@ impl AgentRouter {
             node_id.clone(),
             Arc::clone(&capture),
             Arc::clone(&a11y),
-            event_tx,
+            event_tx.clone(),
         ));
+
+        // Poll physical human-intervention signals from InputBackend and emit `human.intervened`.
+        let input_for_human = Arc::clone(&input);
+        let node_id_for_human = node_id.clone();
+        let target_id_for_human = target_id.clone();
+        let out_for_human = outbound_tx.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_millis(75));
+            let mut last_emitted_ms = 0u64;
+            loop {
+                ticker.tick().await;
+                if out_for_human.is_closed() {
+                    break;
+                }
+                if let Some(ev) = input_for_human.last_human_intervention() {
+                    if ev.occurred_at_ms > last_emitted_ms {
+                        last_emitted_ms = ev.occurred_at_ms;
+                        let env = NodeEnvelope::Event {
+                            node_id: node_id_for_human.clone(),
+                            payload: NodeEventPayload::HumanIntervened {
+                                target_id: target_id_for_human.clone(),
+                                reason: ev.reason,
+                                cooldown_ms: ev.cooldown_ms,
+                                occurred_at_ms: ev.occurred_at_ms,
+                            },
+                        };
+                        if event_tx.send(env).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
 
         Arc::new(Self {
             node_id,
@@ -107,6 +140,7 @@ impl AgentRouter {
     pub fn target_descriptor(&self) -> TargetDescriptor {
         let mut capabilities = vec![
             "frame.capture".to_string(),
+            "video.stream".to_string(),
             "ui.tree".to_string(),
             "a11y".to_string(),
             "pointer".to_string(),
@@ -210,6 +244,13 @@ impl AgentRouter {
                 target_id,
             } => {
                 let stopped_streams = self.stop_all_streams();
+                let keys_released = match self.input.release_all_keys() {
+                    Ok(()) => true,
+                    Err(err) => {
+                        tracing::warn!(%err, "failed to release all keys on emergency_stop");
+                        false
+                    }
+                };
                 let removed_watchers = if clear_watchers.unwrap_or(true) {
                     if let Some(ref tid) = target_id {
                         self.watchers.clear_for_target(tid)
@@ -225,6 +266,7 @@ impl AgentRouter {
                         "ok": true,
                         "stoppedStreams": stopped_streams,
                         "removedWatchers": removed_watchers,
+                        "releasedKeys": keys_released,
                     })),
                 );
             }
@@ -552,6 +594,7 @@ impl AgentRouter {
         let target_id = req.target_id.clone();
         let codec_name = req.codec.to_ascii_lowercase();
         let fps = req.fps.clamp(1, 60);
+        self.capture.set_target_fps(fps.max(30));
         let bitrate_kbps = req.bitrate_kbps.unwrap_or(2_500);
         let jpeg_quality = req.jpeg_quality.unwrap_or(75);
 
@@ -788,6 +831,9 @@ impl AgentRouter {
                     stopped += 1;
                 }
             }
+            if map.is_empty() {
+                self.capture.set_target_fps(2);
+            }
         }
         Ok(serde_json::json!({ "ok": true, "stopped": stopped }))
     }
@@ -800,6 +846,131 @@ impl AgentRouter {
                 stopped += 1;
             }
         }
+        self.capture.set_target_fps(2);
         stopped
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::a11y::MockAccessibilityBackend;
+    use crate::capture::MockCaptureBackend;
+    use crate::input::MockInputBackend;
+
+    #[tokio::test]
+    async fn target_descriptor_advertises_video_stream() {
+        let cap = Arc::new(MockCaptureBackend::new(640, 360));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let (tx, _rx) = mpsc::unbounded_channel();
+
+        let router = AgentRouter::new(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp,
+            a11y,
+            ShellExecutor::new(false),
+            tx,
+        );
+        let desc = router.target_descriptor();
+        assert!(
+            desc.capabilities.iter().any(|c| c == "video.stream"),
+            "capabilities must include video.stream, got {:?}",
+            desc.capabilities
+        );
+    }
+
+    #[tokio::test]
+    async fn emergency_stop_releases_all_keys() {
+        let cap = Arc::new(MockCaptureBackend::new(320, 240));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        let router = AgentRouter::new(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp.clone(),
+            a11y,
+            ShellExecutor::new(false),
+            tx,
+        );
+
+        router
+            .handle_command(
+                "req-estop".into(),
+                HostCommandPayload::EmergencyStop {
+                    clear_watchers: Some(true),
+                    target_id: None,
+                },
+            )
+            .await;
+
+        assert_eq!(inp.release_all_keys_count(), 1);
+        let msg = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .expect("should receive result")
+            .expect("channel open");
+        let OutboundWsMessage::Text(txt) = msg else {
+            panic!("expected JSON text result");
+        };
+        let v: serde_json::Value = serde_json::from_str(&txt).unwrap();
+        assert_eq!(v["requestId"], "req-estop");
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["payload"]["releasedKeys"], true);
+    }
+
+    #[tokio::test]
+    async fn emits_human_intervened_event_when_physical_input_detected() {
+        let cap = Arc::new(MockCaptureBackend::new(320, 240));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        let _router = AgentRouter::new(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp.clone(),
+            a11y,
+            ShellExecutor::new(false),
+            tx,
+        );
+
+        inp.simulate_human_intervention("physical_evdev_input", 4_000);
+
+        let msg = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .expect("should emit human.intervened event")
+            .expect("channel open");
+        let OutboundWsMessage::Text(txt) = msg else {
+            panic!("expected JSON text event");
+        };
+        let env: NodeEnvelope = serde_json::from_str(&txt).unwrap();
+        match env {
+            NodeEnvelope::Event {
+                node_id,
+                payload:
+                    NodeEventPayload::HumanIntervened {
+                        target_id,
+                        reason,
+                        cooldown_ms,
+                        occurred_at_ms,
+                    },
+            } => {
+                assert_eq!(node_id, "node-1");
+                assert_eq!(target_id, "linux:display:0");
+                assert_eq!(reason, "physical_evdev_input");
+                assert_eq!(cooldown_ms, 4_000);
+                assert!(occurred_at_ms > 0);
+            }
+            other => panic!("unexpected envelope: {other:?}"),
+        }
     }
 }

@@ -61,7 +61,7 @@ impl RawFrame {
             match self.format {
                 PixelFormat::Rgba => out.extend_from_slice(row_slice),
                 PixelFormat::Bgra => {
-                    for px in row_slice.chunks_exact(4) {
+                    for px in row_slice.as_chunks::<4>().0 {
                         out.push(px[2]); // R
                         out.push(px[1]); // G
                         out.push(px[0]); // B
@@ -90,7 +90,7 @@ impl RawFrame {
             ImageMimeId::Jpeg | ImageMimeId::Webp => {
                 // Convert RGBA -> RGB for JPEG
                 let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
-                for px in rgba.chunks_exact(4) {
+                for px in rgba.as_chunks::<4>().0 {
                     rgb.push(px[0]);
                     rgb.push(px[1]);
                     rgb.push(px[2]);
@@ -112,7 +112,7 @@ impl RawFrame {
         for row in ry..(ry + rh) {
             let row_start = (row as usize) * stride + (rx as usize) * 4;
             let row_slice = &self.data[row_start..row_start + (rw as usize) * 4];
-            for px in row_slice.chunks_exact(4) {
+            for px in row_slice.as_chunks::<4>().0 {
                 let (r, g, b) = match self.format {
                     PixelFormat::Rgba => (px[0] as f64, px[1] as f64, px[2] as f64),
                     PixelFormat::Bgra => (px[2] as f64, px[1] as f64, px[0] as f64),
@@ -146,7 +146,7 @@ impl RawFrame {
             let row_start = (row as usize) * stride + (rx as usize) * 4;
             let a_row = &self.data[row_start..row_start + (rw as usize) * 4];
             let b_row = &other.data[row_start..row_start + (rw as usize) * 4];
-            for (apx, bpx) in a_row.chunks_exact(4).zip(b_row.chunks_exact(4)) {
+            for (apx, bpx) in a_row.as_chunks::<4>().0.iter().zip(b_row.as_chunks::<4>().0.iter()) {
                 let (ar, ag, ab) = match self.format {
                     PixelFormat::Rgba => (apx[0] as i32, apx[1] as i32, apx[2] as i32),
                     PixelFormat::Bgra => (apx[2] as i32, apx[1] as i32, apx[0] as i32),

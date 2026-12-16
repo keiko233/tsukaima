@@ -18,6 +18,8 @@ pub trait CaptureBackend: Send + Sync {
     fn active_app(&self) -> Option<ActiveApp> {
         None
     }
+    /// Hint to adaptive background capture pumps (e.g. 2 FPS idle, 30–60 FPS during streaming).
+    fn set_target_fps(&self, _fps: u32) {}
 }
 
 /// Deterministic synthetic capture backend (`--backend mock`) for CI and integration tests.
@@ -67,7 +69,7 @@ impl CaptureBackend for MockCaptureBackend {
 
         let solid = self.solid_override.lock().ok().and_then(|g| *g);
         if let Some(px) = solid {
-            for chunk in buf.chunks_exact_mut(4) {
+            for chunk in buf.as_chunks_mut::<4>().0 {
                 chunk.copy_from_slice(&px);
             }
         } else {
@@ -75,8 +77,8 @@ impl CaptureBackend for MockCaptureBackend {
             for y in 0..h {
                 for x in 0..w {
                     let off = ((y * w + x) * 4) as usize;
-                    buf[off] = ((x as u8).wrapping_add(shift)) & 0xFF;
-                    buf[off + 1] = ((y as u8).wrapping_add(shift / 2)) & 0xFF;
+                    buf[off] = (x as u8).wrapping_add(shift);
+                    buf[off + 1] = (y as u8).wrapping_add(shift / 2);
                     buf[off + 2] = 0x80;
                     buf[off + 3] = 0xFF;
                 }

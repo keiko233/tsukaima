@@ -1,18 +1,36 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tracing_subscriber::EnvFilter;
-use tsukaima_device_agent_linux::a11y::{AccessibilityBackend, MockAccessibilityBackend};
+use tsukaima_device_agent_linux::a11y::atspi::AtSpiAccessibilityBackend;
+use tsukaima_device_agent_linux::a11y::{
+    AccessibilityBackend, MockAccessibilityBackend, NoopAccessibilityBackend,
+};
+use tsukaima_device_agent_linux::capture::wayland_portal::WaylandPortalCapture;
+use tsukaima_device_agent_linux::capture::x11_shm::X11CaptureBackend;
 use tsukaima_device_agent_linux::capture::{CaptureBackend, MockCaptureBackend};
-use tsukaima_device_agent_linux::config::{AgentCli, BackendMode};
+use tsukaima_device_agent_linux::config::{AgentCli, AgentCommand, BackendMode};
+use tsukaima_device_agent_linux::doctor::run_doctor;
 use tsukaima_device_agent_linux::exec::shell::ShellExecutor;
 use tsukaima_device_agent_linux::gateway::client::{GatewayClient, GatewayClientConfig};
 use tsukaima_device_agent_linux::gateway::router::{AgentRouter, OutboundWsMessage};
 use tsukaima_device_agent_linux::input::coords::InputCoordinateMapper;
+use tsukaima_device_agent_linux::input::uinput_evdev::UinputEvdevBackend;
+use tsukaima_device_agent_linux::input::wayland_eis::WaylandPortalInput;
+use tsukaima_device_agent_linux::input::x11_xtest::X11XTestBackend;
 use tsukaima_device_agent_linux::input::{InputBackend, MockInputBackend};
 use tsukaima_device_agent_linux::storage::portal_token::PortalTokenStore;
+use tsukaima_device_agent_linux::systemd::{
+    install_service_in_home, uninstall_service_in_home, user_home_dir, SERVICE_UNIT_NAME,
+};
+
+type BackendTriplet = (
+    Arc<dyn CaptureBackend>,
+    Arc<dyn InputBackend>,
+    Arc<dyn AccessibilityBackend>,
+);
 
 fn detect_hostname() -> Option<String> {
     std::env::var("HOSTNAME")
@@ -26,9 +44,194 @@ fn detect_hostname() -> Option<String> {
         })
 }
 
+async fn init_wayland_backends(scale_factor: f64) -> Result<BackendTriplet> {
+    let store = PortalTokenStore::with_default_path();
+    match WaylandPortalCapture::connect_unified(store).await {
+        Ok((cap, rd_handle)) => {
+            let res = cap.resolution();
+            let mapper = InputCoordinateMapper::new(res, scale_factor);
+            let inp: Arc<dyn InputBackend> =
+                Arc::new(WaylandPortalInput::from_unified(rd_handle, mapper));
+            let acc: Arc<dyn AccessibilityBackend> =
+                Arc::new(AtSpiAccessibilityBackend::connect_or_degraded(res).await);
+            tracing::info!(
+                capture = cap.backend_name(),
+                input = inp.backend_name(),
+                width = res.width,
+                height = res.height,
+                "initialized unified Wayland Portal backend"
+            );
+            Ok((Arc::new(cap), inp, acc))
+        }
+        Err(portal_err) => {
+            tracing::warn!(%portal_err, "XDG RemoteDesktop+ScreenCast portal unavailable; attempting wlroots grim + uinput fallback");
+            let cap = WaylandPortalCapture::connect_grim_fallback()
+                .with_context(|| format!("Wayland portal failed ({portal_err}) and grim fallback failed"))?;
+            let res = cap.resolution();
+            let mapper = InputCoordinateMapper::new(res, scale_factor);
+            let inp: Arc<dyn InputBackend> = Arc::new(
+                UinputEvdevBackend::open(mapper)
+                    .context("grim fallback requires writable /dev/uinput for input injection")?,
+            );
+            let acc: Arc<dyn AccessibilityBackend> =
+                Arc::new(AtSpiAccessibilityBackend::connect_or_degraded(res).await);
+            tracing::info!(
+                capture = cap.backend_name(),
+                input = inp.backend_name(),
+                width = res.width,
+                height = res.height,
+                "initialized Wayland grim + uinput fallback backend"
+            );
+            Ok((Arc::new(cap), inp, acc))
+        }
+    }
+}
+
+async fn init_x11_backends(scale_factor: f64) -> Result<BackendTriplet> {
+    let cap = X11CaptureBackend::connect().context("failed to connect to X11 display")?;
+    let res = cap.resolution();
+    let mapper = InputCoordinateMapper::new(res, scale_factor);
+    let inp: Arc<dyn InputBackend> = match X11XTestBackend::connect(mapper) {
+        Ok(xtest) => Arc::new(xtest),
+        Err(xtest_err) => {
+            tracing::warn!(%xtest_err, "X11 XTest unavailable; falling back to /dev/uinput");
+            Arc::new(UinputEvdevBackend::open(mapper)?)
+        }
+    };
+    let acc: Arc<dyn AccessibilityBackend> =
+        Arc::new(AtSpiAccessibilityBackend::connect_or_degraded(res).await);
+    tracing::info!(
+        capture = cap.backend_name(),
+        input = inp.backend_name(),
+        width = res.width,
+        height = res.height,
+        "initialized X11 desktop backend"
+    );
+    Ok((Arc::new(cap), inp, acc))
+}
+
+async fn init_uinput_backends(cli: &AgentCli) -> Result<BackendTriplet> {
+    let cap: Arc<dyn CaptureBackend> = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let store = PortalTokenStore::with_default_path();
+        match WaylandPortalCapture::connect(store).await {
+            Ok(c) => Arc::new(c),
+            Err(err) => {
+                tracing::warn!(%err, "Wayland ScreenCast portal failed; trying grim fallback");
+                match WaylandPortalCapture::connect_grim_fallback() {
+                    Ok(g) => Arc::new(g),
+                    Err(_) => Arc::new(MockCaptureBackend::new(cli.mock_width, cli.mock_height)),
+                }
+            }
+        }
+    } else if std::env::var_os("DISPLAY").is_some() {
+        match X11CaptureBackend::connect() {
+            Ok(c) => Arc::new(c),
+            Err(_) => Arc::new(MockCaptureBackend::new(cli.mock_width, cli.mock_height)),
+        }
+    } else {
+        Arc::new(MockCaptureBackend::new(cli.mock_width, cli.mock_height))
+    };
+
+    let res = cap.resolution();
+    let mapper = InputCoordinateMapper::new(res, cli.scale_factor);
+    let inp: Arc<dyn InputBackend> = Arc::new(
+        UinputEvdevBackend::open(mapper)
+            .context("failed to open /dev/uinput (check udev permissions / input group)")?,
+    );
+    let acc: Arc<dyn AccessibilityBackend> =
+        Arc::new(AtSpiAccessibilityBackend::connect_or_degraded(res).await);
+    tracing::info!(
+        capture = cap.backend_name(),
+        input = inp.backend_name(),
+        "initialized uinput backend"
+    );
+    Ok((cap, inp, acc))
+}
+
+fn init_mock_backends(cli: &AgentCli) -> BackendTriplet {
+    let cap = Arc::new(MockCaptureBackend::new(cli.mock_width, cli.mock_height));
+    let mapper = InputCoordinateMapper::new(cap.resolution(), cli.scale_factor);
+    let inp = Arc::new(MockInputBackend::new(mapper));
+    let acc = Arc::new(MockAccessibilityBackend::new());
+    (cap, inp, acc)
+}
+
+async fn init_auto_backends(cli: &AgentCli) -> BackendTriplet {
+    let has_wayland = std::env::var("WAYLAND_DISPLAY")
+        .ok()
+        .is_some_and(|v| !v.is_empty());
+    let has_x11 = std::env::var("DISPLAY")
+        .ok()
+        .is_some_and(|v| !v.is_empty());
+
+    if has_wayland {
+        tracing::info!("WAYLAND_DISPLAY detected; initializing Wayland backend");
+        match init_wayland_backends(cli.scale_factor).await {
+            Ok(triplet) => return triplet,
+            Err(err) => {
+                tracing::warn!(%err, "Wayland backend initialization failed");
+                if has_x11 {
+                    tracing::info!("falling back to X11/XWayland backend");
+                    if let Ok(triplet) = init_x11_backends(cli.scale_factor).await {
+                        return triplet;
+                    }
+                }
+            }
+        }
+    } else if has_x11 {
+        tracing::info!("DISPLAY detected; initializing X11 backend");
+        match init_x11_backends(cli.scale_factor).await {
+            Ok(triplet) => return triplet,
+            Err(err) => {
+                tracing::warn!(%err, "X11 backend initialization failed");
+            }
+        }
+    }
+
+    tracing::warn!(
+        "no usable Wayland or X11 display session detected; falling back to mock-synthetic backend"
+    );
+    let (cap, inp, _) = init_mock_backends(cli);
+    let acc: Arc<dyn AccessibilityBackend> = Arc::new(NoopAccessibilityBackend);
+    (cap, inp, acc)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = AgentCli::parse();
+
+    if let Some(cmd) = cli.command {
+        match cmd {
+            AgentCommand::Doctor => {
+                let report = run_doctor().await;
+                print!("{}", report.format_checklist());
+                return Ok(());
+            }
+            AgentCommand::InstallService(args) => {
+                let home = user_home_dir()?;
+                let installed = install_service_in_home(&home, &args)?;
+                println!("Installed systemd user unit: {}", installed.unit_path.display());
+                println!(
+                    "Wrote secret environment file (0600): {}",
+                    installed.env_file_path.display()
+                );
+                println!("\nEnable and start the service with:");
+                println!("  systemctl --user daemon-reload");
+                println!("  systemctl --user enable --now {SERVICE_UNIT_NAME}");
+                return Ok(());
+            }
+            AgentCommand::UninstallService => {
+                let home = user_home_dir()?;
+                if uninstall_service_in_home(&home)? {
+                    println!("Removed systemd user unit: {SERVICE_UNIT_NAME}");
+                    println!("Run `systemctl --user daemon-reload` to refresh systemd.");
+                } else {
+                    println!("No installed systemd user unit found ({SERVICE_UNIT_NAME}).");
+                }
+                return Ok(());
+            }
+        }
+    }
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -37,43 +240,18 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let (capture, input, a11y): (
-        Arc<dyn CaptureBackend>,
-        Arc<dyn InputBackend>,
-        Arc<dyn AccessibilityBackend>,
-    ) = match cli.backend {
-        BackendMode::Mock => {
-            let cap = Arc::new(MockCaptureBackend::new(cli.mock_width, cli.mock_height));
-            let mapper = InputCoordinateMapper::new(cap.resolution(), cli.scale_factor);
-            let inp = Arc::new(MockInputBackend::new(mapper));
-            let acc = Arc::new(MockAccessibilityBackend::new());
-            (cap, inp, acc)
-        }
-        BackendMode::Wayland => {
-            let store = PortalTokenStore::with_default_path();
-            let _ = tsukaima_device_agent_linux::capture::wayland_portal::WaylandPortalCapture::connect(store).await?;
-            anyhow::bail!("wayland backend initialized; pipewire frame pump requires active compositor session")
-        }
-        BackendMode::X11 => {
-            let _ = tsukaima_device_agent_linux::capture::x11_shm::X11CaptureBackend::connect()?;
-            anyhow::bail!("x11 backend initialized; requires active X11 DISPLAY")
-        }
-        BackendMode::Uinput => {
-            let cap = Arc::new(MockCaptureBackend::new(cli.mock_width, cli.mock_height));
-            let mapper = InputCoordinateMapper::new(cap.resolution(), cli.scale_factor);
-            let _ = tsukaima_device_agent_linux::input::uinput_evdev::UinputEvdevBackend::open(
-                mapper,
-            )?;
-            anyhow::bail!("uinput backend initialized; requires /dev/uinput write permissions")
-        }
-        BackendMode::Auto => {
-            tracing::info!("auto backend falling back to mock-synthetic backend (compile with --features full on a desktop session for native Wayland/X11/uinput)");
-            let cap = Arc::new(MockCaptureBackend::new(cli.mock_width, cli.mock_height));
-            let mapper = InputCoordinateMapper::new(cap.resolution(), cli.scale_factor);
-            let inp = Arc::new(MockInputBackend::new(mapper));
-            let acc = Arc::new(MockAccessibilityBackend::new());
-            (cap, inp, acc)
-        }
+    let gateway_url = cli
+        .gateway_url
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .context("missing required --gateway-url (or TSUKAIMA_GATEWAY_URL)")?;
+
+    let (capture, input, a11y): BackendTriplet = match cli.backend {
+        BackendMode::Mock => init_mock_backends(&cli),
+        BackendMode::Wayland => init_wayland_backends(cli.scale_factor).await?,
+        BackendMode::X11 => init_x11_backends(cli.scale_factor).await?,
+        BackendMode::Uinput => init_uinput_backends(&cli).await?,
+        BackendMode::Auto => init_auto_backends(&cli).await,
     };
 
     let (outbound_tx, outbound_rx) = mpsc::unbounded_channel::<OutboundWsMessage>();
@@ -89,7 +267,7 @@ async fn main() -> Result<()> {
     );
 
     let cfg = GatewayClientConfig {
-        gateway_url: cli.gateway_url,
+        gateway_url,
         auth_token: cli.auth_token,
         allow_query_token_fallback: cli.allow_query_token_fallback,
         node_name: cli.node_name.unwrap_or_else(|| cli.node_id.clone()),
