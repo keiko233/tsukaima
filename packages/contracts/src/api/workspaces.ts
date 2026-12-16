@@ -43,7 +43,13 @@ export const workspaceReferenceSchema = z.object({
 });
 export type WorkspaceReference = z.infer<typeof workspaceReferenceSchema>;
 
-export const workspaceKindSchema = z.enum(["coding", "maintenance", "sandbox"]);
+export const workspaceKindSchema = z.enum([
+	"coding",
+	"maintenance",
+	"sandbox",
+	"mcp_task",
+	"compute",
+]);
 export type WorkspaceKind = z.infer<typeof workspaceKindSchema>;
 
 export const workspaceSummarySchema = z.object({

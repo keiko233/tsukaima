@@ -28,6 +28,7 @@ export interface TurnSenderBinding {
 	readonly sender: string | null;
 	readonly scheduled: boolean;
 	readonly workspaceCompletionAdmin?: boolean;
+	readonly mixedSteerTainted?: boolean;
 }
 
 export interface LifecycleOptions {

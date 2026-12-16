@@ -167,10 +167,17 @@ export const workspaceSessions = sqliteTable(
 		tagsJson: text("tags_json").notNull().default("[]"),
 		taskId: text("task_id").references(() => codingTasks.id, { onDelete: "set null" }),
 		updatedAtMs: integer("updated_at_ms").notNull(),
-		workspaceKind: text("workspace_kind", { enum: ["coding", "maintenance", "sandbox"] })
+		workspaceKind: text("workspace_kind", {
+			enum: ["coding", "maintenance", "sandbox", "mcp_task", "compute"],
+		})
 			.notNull()
 			.default("coding"),
 		ownerUserId: text("owner_user_id"),
+		mcpServersJson: text("mcp_servers_json").notNull().default("[]"),
+		traceId: text("trace_id"),
+		chainId: text("chain_id"),
+		agentId: text("agent_id"),
+		authChainSnapshotJson: text("auth_chain_snapshot_json"),
 	},
 	(table) => [
 		index("workspace_sessions_task_idx").on(table.taskId),

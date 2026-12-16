@@ -339,6 +339,7 @@ export class LifecycleWorkspaceCoordinator {
 		if (database === undefined || this.workspaceService === undefined) return;
 		const [workspace] = await database
 			.select({
+				authChainSnapshotJson: workspaceSessions.authChainSnapshotJson,
 				ownerUserId: workspaceSessions.ownerUserId,
 				parentSessionId: workspaceSessions.parentSessionId,
 				workspaceKind: workspaceSessions.workspaceKind,
@@ -414,7 +415,14 @@ export class LifecycleWorkspaceCoordinator {
 		}
 		const completionRequestId = `${WORKSPACE_COMPLETION_REQUEST_PREFIX}${event.sessionId}:${randomUUID()}`;
 		let completionPrincipal: WorkspaceCompletionPrincipal | undefined;
-		if (verifiedOwnerUserId !== undefined) {
+		if (workspace?.authChainSnapshotJson != null) {
+			// Workspaces carrying a persisted AuthChain snapshot notify parent chat as a
+			// non-privileged notification principal (never re-synthesizing ambient forceAdmin).
+			completionPrincipal = {
+				forceAdmin: false,
+				senderId: verifiedOwnerUserId ?? "workspace-notification",
+			};
+		} else if (verifiedOwnerUserId !== undefined) {
 			completionPrincipal = { forceAdmin: true, senderId: verifiedOwnerUserId };
 		} else {
 			const [parent] = await database
