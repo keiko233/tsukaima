@@ -1,4 +1,11 @@
-import type { AdmittedTurn, TanStackConversationHost } from "@tsukaima/core";
+import type {
+	AdmittedTurn,
+	AgentSurface,
+	AuthChain,
+	AuthPreToolHook,
+	TanStackConversationHost,
+} from "@tsukaima/core";
+import { buildRootAuthChainFromCaller } from "../services/auth-chain-factory.ts";
 import { chatObjects, conversations, type TsukaimaDatabase } from "@tsukaima/db";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
@@ -285,6 +292,64 @@ export class TurnAuthTracker {
 					? { turnBoundSender: this.boundTurnSender(durableConversationId) }
 					: { isAdmin: true, turnBoundSender: adminPrincipal.id },
 			settings: this.deps.pluginSettings(),
+		});
+	}
+
+	/**
+	 * Builds a fail-closed root AuthChain for the given durable conversation and surface,
+	 * reflecting active turn-bound sender, mixed-steer tainting, Goal owner snapshot, and
+	 * ConversationPolicy flags.
+	 */
+	async buildAuthChain(
+		durableConversationId: string,
+		surface: AgentSurface,
+		options: {
+			readonly profileId?: string | undefined;
+			readonly hooks?: readonly AuthPreToolHook[] | undefined;
+			readonly deniedTools?: readonly string[] | undefined;
+		} = {},
+	): Promise<AuthChain> {
+		const caller = await this.resolveToolCallerContext(durableConversationId);
+		const entries = this.turnSenders.get(durableConversationId);
+		const head = entries?.values().next().value;
+		const hasGoalPrincipal = this.goalPrincipals.has(durableConversationId);
+		const tainted =
+			!hasGoalPrincipal &&
+			head !== undefined &&
+			head.sender === null &&
+			head.scheduled !== true &&
+			head.workspaceCompletionAdmin !== true;
+
+		let sandboxWorkspaceEnabled: boolean | undefined;
+		let workspaceDelegationEnabled: boolean | undefined;
+		const sessionId =
+			caller.domainConversationId ??
+			this.deps.sessionIdForDurableConversation(durableConversationId);
+		if (sessionId !== undefined) {
+			try {
+				const policy = await this.deps.conversationPolicy().effectivePolicy(sessionId);
+				sandboxWorkspaceEnabled = policy.sandboxWorkspaceEnabled;
+				workspaceDelegationEnabled = policy.workspaceDelegationEnabled;
+			} catch {
+				// Fail closed on policy read errors
+				sandboxWorkspaceEnabled = false;
+				workspaceDelegationEnabled = false;
+			}
+		}
+
+		return buildRootAuthChainFromCaller({
+			rootConversationId: durableConversationId,
+			surface,
+			caller,
+			...(options.profileId !== undefined ? { profileId: options.profileId } : {}),
+			...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
+			...(options.deniedTools !== undefined ? { deniedTools: options.deniedTools } : {}),
+			tainted,
+			...(tainted ? { taintReason: "mixed_steer" } : {}),
+			policyFlags: {
+				sandboxWorkspaceEnabled,
+				workspaceDelegationEnabled,
+			},
 		});
 	}
 
