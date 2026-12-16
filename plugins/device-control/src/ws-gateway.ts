@@ -38,7 +38,6 @@ import {
 	handleNodeBinaryMessage,
 	hasMountedNodeChanged,
 	invokeLocalNodeHandler,
-	mergeTargetDescriptorsPreservingYield,
 	resolveNodeCapabilities,
 	type BinaryMediaListener,
 	type ConnectedNodeSession,
@@ -48,6 +47,14 @@ import {
 	type NodeCapabilities,
 	type PendingGatewayRpc,
 } from "./ws-gateway-events.ts";
+import {
+	buildMountedLocalSession,
+	disconnectSessionsMatchingToken,
+	rewriteActResultToExposedTarget,
+	rewriteCommandPayloadToRawTarget,
+	rewriteExecResultToExposedTarget,
+	rewriteObservationToExposedTarget,
+} from "./ws-gateway-target-routing.ts";
 
 const HEARTBEAT_INTERVAL_MS = 10_000;
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
@@ -115,31 +122,23 @@ export class DeviceGatewayService {
 
 	public onObservation(listener: (obs: DeviceObservationResult) => void): () => void {
 		this.observationListeners.add(listener);
-		return () => {
-			this.observationListeners.delete(listener);
-		};
+		return () => void this.observationListeners.delete(listener);
 	}
 	public onDeviceEvent(
 		listener: (nodeId: string, payload: DeviceNodeEventPayload) => void,
 	): () => void {
 		this.deviceEventListeners.add(listener);
-		return () => {
-			this.deviceEventListeners.delete(listener);
-		};
+		return () => void this.deviceEventListeners.delete(listener);
 	}
 	public onNodeDisconnected(
 		listener: (nodeId: string, targetIds: readonly string[]) => void,
 	): () => void {
 		this.disconnectListeners.add(listener);
-		return () => {
-			this.disconnectListeners.delete(listener);
-		};
+		return () => void this.disconnectListeners.delete(listener);
 	}
 	public onBinaryMedia(listener: BinaryMediaListener): () => void {
 		this.binaryMediaListeners.add(listener);
-		return () => {
-			this.binaryMediaListeners.delete(listener);
-		};
+		return () => void this.binaryMediaListeners.delete(listener);
 	}
 
 	public getNodeCapabilities(targetId: string): NodeCapabilities | null {
@@ -218,30 +217,23 @@ export class DeviceGatewayService {
 	public mountLocalNode(spec: LocalNodeMountSpec): void {
 		const now = Date.now();
 		const existing = this.nodes.get(spec.nodeId);
-		const targets = mergeTargetDescriptorsPreservingYield(spec.targets, existing?.targets);
-		const nextMeta = {
-			...(spec.hostname === undefined ? {} : { hostname: spec.hostname }),
-			nodeName: spec.nodeName,
-			targets,
-			version: spec.version,
-		};
-		const changed = hasMountedNodeChanged(existing, nextMeta, now);
-		this.nodes.set(spec.nodeId, {
-			authActorId: "host",
-			authKind: "builtin-host",
-			builtin: true,
-			connectedAtMs: existing?.connectedAtMs ?? now,
-			...(spec.hostname === undefined ? {} : { hostname: spec.hostname }),
-			lastHeartbeatMs: now,
-			localHandler: spec.handler,
-			nodeId: spec.nodeId,
-			nodeName: spec.nodeName,
-			targets,
-			version: spec.version,
-		});
+		const session = buildMountedLocalSession({ existing, nodes: this.nodes, now, spec });
+		const changed = hasMountedNodeChanged(
+			existing,
+			{
+				...(spec.hostname === undefined ? {} : { hostname: spec.hostname }),
+				nodeName: spec.nodeName,
+				targets: session.targets,
+				version: spec.version,
+			},
+			now,
+		);
+		this.nodes.set(spec.nodeId, session);
 		for (const watcher of this.watchers.values()) {
-			if (targets.has(watcher.targetId)) {
-				void spec.handler({ command: "watch.upsert", watcher }).catch(() => undefined);
+			if (session.targets.has(watcher.targetId)) {
+				void spec
+					.handler(rewriteCommandPayloadToRawTarget(session, { command: "watch.upsert", watcher }))
+					.catch(() => undefined);
 			}
 		}
 		if (changed) this.onStateChange?.();
@@ -261,11 +253,10 @@ export class DeviceGatewayService {
 		if (session === undefined || session.builtin !== true) return;
 		applyDeviceNodeEvent({
 			events: this.events,
+			nodes: this.nodes,
 			payload,
 			removeOnceWatcher: (watcherId) => {
-				if (this.watchers.get(watcherId)?.once === true) {
-					this.watchers.delete(watcherId);
-				}
+				if (this.watchers.get(watcherId)?.once === true) this.watchers.delete(watcherId);
 			},
 			session,
 			yieldCooldownMs: this.currentConfig.yieldCooldownMs,
@@ -435,10 +426,11 @@ export class DeviceGatewayService {
 		}
 		if (located === null) throw new Error(`target_not_found:${options.targetId}`);
 		const raw = await this.sendCommand(located.nodeId, { command: "observe", options }, signal);
-		const parsed = deviceObservationResultSchema.parse(raw);
-		if (parsed.uiNodes !== undefined) {
-			this.latestUiNodes.set(parsed.targetId, parsed.uiNodes);
-		}
+		const parsed = rewriteObservationToExposedTarget(
+			this.nodes.get(located.nodeId),
+			deviceObservationResultSchema.parse(raw),
+		);
+		if (parsed.uiNodes !== undefined) this.latestUiNodes.set(parsed.targetId, parsed.uiNodes);
 		if (parsed.activeApp !== undefined) {
 			const session = this.nodes.get(located.nodeId);
 			const existing = session?.targets.get(parsed.targetId);
@@ -458,7 +450,10 @@ export class DeviceGatewayService {
 		const located = this.findTarget(request.targetId);
 		if (located === null) throw new Error(`target_not_found:${request.targetId}`);
 		const raw = await this.sendCommand(located.nodeId, { command: "act", request }, signal);
-		const parsed = deviceActResultSchema.parse(raw);
+		const parsed = rewriteActResultToExposedTarget(
+			this.nodes.get(located.nodeId),
+			deviceActResultSchema.parse(raw),
+		);
 		if (parsed.observation !== undefined) {
 			if (parsed.observation.uiNodes !== undefined) {
 				this.latestUiNodes.set(parsed.targetId, parsed.observation.uiNodes);
@@ -480,7 +475,10 @@ export class DeviceGatewayService {
 		}
 		if (located === null) throw new Error(`target_not_found:${request.targetId}`);
 		const raw = await this.sendCommand(located.nodeId, { command: "exec", request }, signal);
-		return deviceExecResultSchema.parse(raw);
+		return rewriteExecResultToExposedTarget(
+			this.nodes.get(located.nodeId),
+			deviceExecResultSchema.parse(raw),
+		);
 	}
 
 	public async upsertWatcher(
@@ -569,6 +567,15 @@ export class DeviceGatewayService {
 		return true;
 	}
 
+	public disconnectNodesByTokenId(tokenId: string): number {
+		return disconnectSessionsMatchingToken({
+			detachNode: (nodeId, socket) => this.detachNode(nodeId, socket),
+			nodes: this.nodes,
+			sockets: this.sockets,
+			tokenId,
+		});
+	}
+
 	private sendEnvelope(socket: GatewayIngressSocket, envelope: DeviceHostEnvelope): void {
 		try {
 			socket.send(JSON.stringify(envelope));
@@ -589,11 +596,12 @@ export class DeviceGatewayService {
 	): Promise<unknown> {
 		const session = this.nodes.get(nodeId);
 		if (session === undefined) return Promise.reject(new Error(`node_offline:${nodeId}`));
+		const routedPayload = rewriteCommandPayloadToRawTarget(session, payload);
 		if (session.localHandler !== undefined) {
 			return invokeLocalNodeHandler(
 				session.localHandler,
-				payload,
-				this.resolveCommandTimeoutMs(payload),
+				routedPayload,
+				this.resolveCommandTimeoutMs(routedPayload),
 				signal,
 			);
 		}
@@ -601,12 +609,12 @@ export class DeviceGatewayService {
 		if (socket === undefined) return Promise.reject(new Error(`node_offline:${nodeId}`));
 		return dispatchRemoteNodeCommand({
 			nodeId,
-			payload,
+			payload: routedPayload,
 			pending: this.pending,
 			sendEnvelope: (sock, env) => this.sendEnvelope(sock, env),
 			signal,
 			socket,
-			timeoutMs: this.resolveCommandTimeoutMs(payload),
+			timeoutMs: this.resolveCommandTimeoutMs(routedPayload),
 		});
 	}
 
@@ -649,8 +657,9 @@ export class DeviceGatewayService {
 			case "node.event": {
 				const session = this.nodes.get(envelope.nodeId);
 				if (session === undefined || session.socket !== socket) return;
-				applyDeviceNodeEvent({
+				const normalizedPayload = applyDeviceNodeEvent({
 					events: this.events,
+					nodes: this.nodes,
 					payload: envelope.payload,
 					removeOnceWatcher: (watcherId) => {
 						if (this.watchers.get(watcherId)?.once === true) this.watchers.delete(watcherId);
@@ -659,7 +668,7 @@ export class DeviceGatewayService {
 					yieldCooldownMs: this.currentConfig.yieldCooldownMs,
 				});
 				for (const listener of this.deviceEventListeners)
-					listener(envelope.nodeId, envelope.payload);
+					listener(envelope.nodeId, normalizedPayload);
 				this.onStateChange?.();
 				break;
 			}

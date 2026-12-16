@@ -170,6 +170,27 @@ impl AgentRouter {
         }
     }
 
+    fn resolve_target_ref_coords(
+        &self,
+        x: Option<f64>,
+        y: Option<f64>,
+        target_ref: Option<&str>,
+    ) -> Result<(Option<f64>, Option<f64>)> {
+        if x.is_some() && y.is_some() {
+            return Ok((x, y));
+        }
+        if let Some(tref) = target_ref {
+            let nodes = self.a11y.query_ui_tree(250)?;
+            let node = nodes
+                .iter()
+                .find(|n| n.node_ref == tref)
+                .ok_or_else(|| anyhow!("targetRef {tref} not found"))?;
+            let (cx, cy) = InputCoordinateMapper::bounds_center(node.bounds);
+            return Ok((Some(cx), Some(cy)));
+        }
+        Ok((x, y))
+    }
+
     /// Directly decodes and injects an incoming binary `TSKB 0x03 FAST_INPUT` frame (<1ms).
     pub fn handle_binary_frame(&self, raw: Bytes) -> Result<()> {
         let frame = TskbFrame::decode(raw)?;
@@ -518,19 +539,8 @@ impl AgentRouter {
                     duration_ms,
                     target_ref,
                 } => {
-                    let (rx, ry) = if x.is_some() && y.is_some() {
-                        (*x, *y)
-                    } else if let Some(ref tref) = target_ref {
-                        let nodes = self.a11y.query_ui_tree(250)?;
-                        let node = nodes
-                            .iter()
-                            .find(|n| n.node_ref == *tref)
-                            .ok_or_else(|| anyhow!("targetRef {tref} not found"))?;
-                        let (cx, cy) = InputCoordinateMapper::bounds_center(node.bounds);
-                        (Some(cx), Some(cy))
-                    } else {
-                        (*x, *y)
-                    };
+                    let (rx, ry) =
+                        self.resolve_target_ref_coords(*x, *y, target_ref.as_deref())?;
                     let resolved = ActionStep::Pointer {
                         action: action.clone(),
                         x: rx,
@@ -539,6 +549,30 @@ impl AgentRouter {
                         to_y: *to_y,
                         delta_y: *delta_y,
                         duration_ms: *duration_ms,
+                        target_ref: target_ref.clone(),
+                    };
+                    self.input.execute_step(&resolved)?;
+                }
+                ActionStep::Touch {
+                    action,
+                    x,
+                    y,
+                    to_x,
+                    to_y,
+                    duration_ms,
+                    scale,
+                    target_ref,
+                } => {
+                    let (rx, ry) =
+                        self.resolve_target_ref_coords(*x, *y, target_ref.as_deref())?;
+                    let resolved = ActionStep::Touch {
+                        action: action.clone(),
+                        x: rx,
+                        y: ry,
+                        to_x: *to_x,
+                        to_y: *to_y,
+                        duration_ms: *duration_ms,
+                        scale: *scale,
                         target_ref: target_ref.clone(),
                     };
                     self.input.execute_step(&resolved)?;
@@ -856,7 +890,7 @@ mod tests {
     use super::*;
     use crate::a11y::MockAccessibilityBackend;
     use crate::capture::MockCaptureBackend;
-    use crate::input::MockInputBackend;
+    use crate::input::{MockInputBackend, RecordedInputEvent};
 
     #[tokio::test]
     async fn target_descriptor_advertises_video_stream() {
@@ -971,6 +1005,59 @@ mod tests {
                 assert!(occurred_at_ms > 0);
             }
             other => panic!("unexpected envelope: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn resolves_touch_target_ref_to_bounds_center() {
+        let cap = Arc::new(MockCaptureBackend::new(320, 240));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let (tx, _rx) = mpsc::unbounded_channel();
+
+        let router = AgentRouter::new(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp.clone(),
+            a11y,
+            ShellExecutor::new(false),
+            tx,
+        );
+
+        router
+            .handle_command(
+                "req-touch".into(),
+                HostCommandPayload::Act {
+                    request: ActRequest {
+                        target_id: "linux:display:0".into(),
+                        steps: vec![ActionStep::Touch {
+                            action: "tap".into(),
+                            x: None,
+                            y: None,
+                            to_x: None,
+                            to_y: None,
+                            duration_ms: None,
+                            scale: None,
+                            target_ref: Some("#1".into()),
+                        }],
+                        observe_after: false,
+                        settle_ms: 0,
+                        yield_on_human_input: false,
+                    },
+                },
+            )
+            .await;
+
+        let events = inp.recorded_events();
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            RecordedInputEvent::ActionStep(ActionStep::Touch { x, y, .. }) => {
+                assert_eq!(*x, Some(500.0));
+                assert_eq!(*y, Some(490.0));
+            }
+            other => panic!("unexpected recorded event: {other:?}"),
         }
     }
 }

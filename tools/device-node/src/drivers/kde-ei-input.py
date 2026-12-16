@@ -122,6 +122,16 @@ class EisBridge:
 		if command == "move":
 			self.move_absolute(self.absolute, float(arguments[0]), float(arguments[1]))
 			self.emit(self.absolute)
+		elif command == "down":
+			self.move_absolute(self.absolute, float(arguments[0]), float(arguments[1]))
+			self.emit(self.absolute)
+			self.press_button(self.absolute, LEFT_BUTTON, True)
+			self.emit(self.absolute)
+		elif command == "up":
+			self.move_absolute(self.absolute, float(arguments[0]), float(arguments[1]))
+			self.emit(self.absolute)
+			self.press_button(self.absolute, LEFT_BUTTON, False)
+			self.emit(self.absolute)
 		elif command == "click":
 			self.move_absolute(self.absolute, float(arguments[0]), float(arguments[1]))
 			self.press_button(self.absolute, LEFT_BUTTON, True)
@@ -130,10 +140,14 @@ class EisBridge:
 			self.emit(self.absolute)
 		elif command == "drag":
 			start_x, start_y, end_x, end_y, duration = arguments
+			duration_seconds = float(duration)
 			self.move_absolute(self.absolute, float(start_x), float(start_y))
+			self.emit(self.absolute)
 			self.press_button(self.absolute, LEFT_BUTTON, True)
 			self.emit(self.absolute)
 			try:
+				if duration_seconds > 0:
+					time.sleep(0.03)
 				for index in range(1, 13):
 					ratio = index / 12.0
 					self.move_absolute(
@@ -142,7 +156,10 @@ class EisBridge:
 						float(start_y) + (float(end_y) - float(start_y)) * ratio,
 					)
 					self.emit(self.absolute)
-					time.sleep(float(duration) / 12000)
+					if duration_seconds > 0:
+						time.sleep(duration_seconds / 12000)
+				if duration_seconds > 0:
+					time.sleep(0.04)
 			finally:
 				self.press_button(self.absolute, LEFT_BUTTON, False)
 				self.emit(self.absolute)

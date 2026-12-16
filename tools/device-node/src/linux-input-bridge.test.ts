@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DeviceActionStep } from "@tsukaima/contracts";
 import { executeLinuxPrimitiveStep } from "./drivers/linux-input.ts";
 import { KdeEiInputBridge } from "./drivers/kde-ei-input-bridge.ts";
 import type { DiscoveredLinuxSession } from "./drivers/linux-session.ts";
@@ -36,24 +37,42 @@ async function fakeBridge(fail = false) {
 	};
 }
 
-function context(kdeEi: KdeEiInputBridge, calls: string[][]) {
-	const session: DiscoveredLinuxSession = {
-		compositor: "kde",
-		env: {},
-		kind: "wayland",
-		probedTools: new Set(["ydotool"]),
-	};
+const WAYLAND_SESSION: DiscoveredLinuxSession = {
+	compositor: "kde",
+	env: {},
+	kind: "wayland",
+	probedTools: new Set(["ydotool"]),
+};
+
+const X11_SESSION: DiscoveredLinuxSession = {
+	compositor: "x11",
+	env: {},
+	kind: "x11",
+	probedTools: new Set(["xdotool"]),
+};
+
+function context(
+	kdeEi: KdeEiInputBridge | undefined,
+	calls: string[][],
+	session: DiscoveredLinuxSession = WAYLAND_SESSION,
+) {
 	return {
 		exec: async (command: readonly string[]) => {
 			calls.push([...command]);
 			return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
 		},
 		heldKeys: new Set<string>(),
-		kdeEi,
+		...(kdeEi === undefined ? {} : { kdeEi }),
 		onSyntheticPointer: () => undefined,
 		resolution: { height: 1080, width: 1920 },
 		session,
 	};
+}
+
+function touchDownUp(action: "down" | "up"): DeviceActionStep {
+	// The touch contract only types gestures, but the shared pointer/touch dispatcher
+	// must also handle raw down/up steps when a caller sends them.
+	return { action, kind: "touch", x: 500, y: 500 } as unknown as DeviceActionStep;
 }
 
 describe("KDE absolute-pointer transactions", () => {
@@ -81,6 +100,101 @@ describe("KDE absolute-pointer transactions", () => {
 		}
 		await Bun.sleep(50);
 		expect(await commands()).toContain("release");
+	});
+
+	test("emits separate KDE EIS frames for pointer down and up without ydotool", async () => {
+		const { bridge, commands } = await fakeBridge();
+		try {
+			const calls: string[][] = [];
+			await executeLinuxPrimitiveStep(context(bridge, calls), {
+				action: "down",
+				kind: "pointer",
+				x: 500,
+				y: 500,
+			});
+			await executeLinuxPrimitiveStep(context(bridge, calls), {
+				action: "up",
+				kind: "pointer",
+				x: 500,
+				y: 500,
+			});
+			expect(await commands()).toEqual(["down 960 540", "up 960 540"]);
+			expect(calls).toEqual([]);
+		} finally {
+			bridge.close();
+		}
+	});
+
+	test("routes touch down and up through KDE EIS without ydotool", async () => {
+		const { bridge, commands } = await fakeBridge();
+		try {
+			const calls: string[][] = [];
+			await executeLinuxPrimitiveStep(context(bridge, calls), touchDownUp("down"));
+			await executeLinuxPrimitiveStep(context(bridge, calls), touchDownUp("up"));
+			expect(await commands()).toEqual(["down 960 540", "up 960 540"]);
+			expect(calls).toEqual([]);
+		} finally {
+			bridge.close();
+		}
+	});
+
+	test("falls back to ydotool button clicks on Wayland without KDE EIS", async () => {
+		const calls: string[][] = [];
+		const ctx = context(undefined, calls);
+		await executeLinuxPrimitiveStep(ctx, {
+			action: "down",
+			kind: "pointer",
+			x: 500,
+			y: 500,
+		});
+		await executeLinuxPrimitiveStep(ctx, {
+			action: "up",
+			kind: "pointer",
+			x: 500,
+			y: 500,
+		});
+		expect(calls).toEqual([
+			["ydotool", "mousemove", "--absolute", "-x", "960", "-y", "540"],
+			["ydotool", "click", "0x40"],
+			["ydotool", "mousemove", "--absolute", "-x", "960", "-y", "540"],
+			["ydotool", "click", "0x80"],
+		]);
+	});
+
+	test("uses xdotool mousedown and mouseup for pointer down and up on X11", async () => {
+		const calls: string[][] = [];
+		const ctx = context(undefined, calls, X11_SESSION);
+		await executeLinuxPrimitiveStep(ctx, {
+			action: "down",
+			kind: "pointer",
+			x: 500,
+			y: 500,
+		});
+		await executeLinuxPrimitiveStep(ctx, {
+			action: "up",
+			kind: "pointer",
+			x: 500,
+			y: 500,
+		});
+		expect(calls).toEqual([
+			["xdotool", "mousemove", "960", "540", "mousedown", "1"],
+			["xdotool", "mousemove", "960", "540", "mouseup", "1"],
+		]);
+	});
+
+	test("pauses pointer moves when durationMs is set", async () => {
+		const calls: string[][] = [];
+		const startedAt = performance.now();
+		await executeLinuxPrimitiveStep(context(undefined, calls, X11_SESSION), {
+			action: "move",
+			durationMs: 30,
+			kind: "pointer",
+			x: 500,
+			y: 500,
+		});
+		const elapsedMs = performance.now() - startedAt;
+		expect(calls).toEqual([["xdotool", "mousemove", "960", "540"]]);
+		expect(elapsedMs).toBeGreaterThanOrEqual(20);
 	});
 
 	test("keeps keyboard synthesis on ydotool", async () => {

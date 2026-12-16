@@ -13,6 +13,7 @@ import {
 } from "@tsukaima/sdk/ui";
 import { Copy, KeyRound, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import type { DeviceControlSnapshot } from "./config.ts";
 import {
 	DEVICE_ISSUE_TOKEN_RPC,
 	DEVICE_LIST_TOKENS_RPC,
@@ -23,7 +24,10 @@ function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-export function DeviceTokensSection(props: { readonly listenEndpoint: string | null }) {
+export function DeviceTokensSection(props: {
+	readonly listenEndpoint: string | null;
+	readonly onSnapshotChange?: (snapshot: DeviceControlSnapshot) => void;
+}) {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
@@ -66,7 +70,11 @@ export function DeviceTokensSection(props: { readonly listenEndpoint: string | n
 
 	const revokeToken = async (tokenId: string) => {
 		try {
-			await rpc.call(DEVICE_REVOKE_TOKEN_RPC, { tokenId });
+			const res = await rpc.call<{ readonly snapshot?: DeviceControlSnapshot }>(
+				DEVICE_REVOKE_TOKEN_RPC,
+				{ tokenId },
+			);
+			if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
 			if (newlyCreated?.token.id === tokenId) setNewlyCreated(null);
 			await loadTokens();
 			toast.info(t.t("token_revoked_toast"));
