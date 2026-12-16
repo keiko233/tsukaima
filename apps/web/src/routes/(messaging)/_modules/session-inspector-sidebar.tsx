@@ -23,7 +23,8 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { toPolicyPatch } from "../../_modules/policy/policy-patch";
 import { ContextPanel } from "./context-panel";
-import { WorkspaceInspectorTabs } from "./workspace-inspector";
+import { WorkspaceInspectorTabs, type InspectorTab } from "./workspace-inspector";
+export type { InspectorTab } from "./workspace-inspector";
 import { SessionCommandsView, type CommandFeedback } from "./session-commands-view";
 import { SessionModelView } from "./session-model-view";
 import { SessionSchedulesView } from "./session-schedules-view";
@@ -38,19 +39,6 @@ import {
 /** Neutral tab pills: the selected tab only gets a background, never an underline or accent. */
 const TAB_CLASS =
 	"min-h-8 rounded-md border-b-0 px-2 text-[12px] hover:bg-line2 data-selected:border-transparent data-selected:bg-line2";
-
-export type InspectorTab =
-	| "context"
-	| "commands"
-	| "model"
-	| "trigger"
-	| "pacing"
-	| "persona"
-	| "schedules"
-	| "todos"
-	| "sessions"
-	| "data"
-	| "git";
 
 const INSPECTOR_TAB_KEY = "tsukaima.webui.inspector-tab";
 

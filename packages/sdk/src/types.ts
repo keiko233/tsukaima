@@ -18,7 +18,7 @@ import type {
 	PluginSpeechSynthesizePort,
 	PluginSpeechSynthesizeRequest,
 	PluginSpeechSynthesizeResult,
-} from "./speech.ts";
+} from "./speech-types.ts";
 
 export interface PluginLogger {
 	trace(message: string, details?: unknown): void;

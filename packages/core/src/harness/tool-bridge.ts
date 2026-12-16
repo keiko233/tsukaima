@@ -10,7 +10,7 @@ import {
 	toolDefinition,
 } from "@tanstack/ai";
 import type { RawHostToolInfo, ToolDescriptionResolver } from "./chat-host-types.ts";
-import { filterToolsForSurface } from "./index.ts";
+import { filterToolsForSurface } from "./surface-isolation.ts";
 import {
 	RESERVED_CODING_TOOL_NAMES,
 	type TsukaimaToolRegistration,

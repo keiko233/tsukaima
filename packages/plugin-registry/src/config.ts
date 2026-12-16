@@ -1,4 +1,4 @@
-import { PluginRegistryError } from "./registry.ts";
+import { PluginRegistryError } from "./errors.ts";
 
 const jsonScalarTypes = new Set(["boolean", "number", "string"]);
 

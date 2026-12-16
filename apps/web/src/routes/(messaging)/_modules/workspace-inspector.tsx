@@ -14,7 +14,18 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { ContextPanel } from "./context-panel";
 import { SessionModelView } from "./session-model-view";
-import type { InspectorTab } from "./session-inspector-sidebar";
+export type InspectorTab =
+	| "context"
+	| "commands"
+	| "model"
+	| "trigger"
+	| "pacing"
+	| "persona"
+	| "schedules"
+	| "todos"
+	| "sessions"
+	| "data"
+	| "git";
 import { SessionSchedulesView } from "./session-schedules-view";
 import { WorkspaceGitPanel } from "./workspace-git-panel";
 
@@ -114,9 +125,7 @@ export function WorkspaceInspectorTabs({
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-				<h2 className="text-[13px] font-semibold text-ink">
-					{m.inspector_title()}
-				</h2>
+				<h2 className="text-[13px] font-semibold text-ink">{m.inspector_title()}</h2>
 				{onClose ? (
 					<Button
 						type="button"
@@ -168,9 +177,7 @@ export function WorkspaceInspectorTabs({
 						>
 							<span className="inline-flex items-center gap-1">
 								{m.workspace_inspector_todos()}
-								{isRunning ? (
-									<Loader2 aria-hidden="true" className="size-3 animate-spin" />
-								) : null}
+								{isRunning ? <Loader2 aria-hidden="true" className="size-3 animate-spin" /> : null}
 							</span>
 						</TabsTrigger>
 						<TabsTrigger

@@ -6,7 +6,12 @@ import {
 	type DeviceResolution,
 	type DeviceUiNode,
 } from "@tsukaima/contracts";
-import type { ScopedLinuxExec } from "./linux-capture.ts";
+import type { ExecCommandOptions, ExecCommandResult } from "./types.ts";
+
+export type ScopedLinuxExec = (
+	command: readonly string[],
+	options?: ExecCommandOptions,
+) => Promise<ExecCommandResult>;
 import { decodeUtf8, type AccessibilityActionStep } from "./types.ts";
 
 export interface RawLinuxAtSpiEntry {

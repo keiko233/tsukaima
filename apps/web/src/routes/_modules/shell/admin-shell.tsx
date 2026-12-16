@@ -2,9 +2,7 @@
 
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import {
-	createContext,
 	useCallback,
-	useContext,
 	useEffect,
 	useRef,
 	useState,
@@ -40,21 +38,8 @@ type ShellSection =
 	| "workspace"
 	| null;
 
-interface ShellNavigation {
-	mobile: boolean;
-	showContent: () => void;
-	showSidebar: () => void;
-}
-
-const ShellNavigationContext = createContext<ShellNavigation>({
-	mobile: false,
-	showContent: () => {},
-	showSidebar: () => {},
-});
-
-export function useShellNavigation(): ShellNavigation {
-	return useContext(ShellNavigationContext);
-}
+import { ShellNavigationContext } from "./shell-navigation";
+export { useShellNavigation } from "./shell-navigation";
 
 const SIDEBAR_WIDTH_KEY = "tsukaima.webui.sidebar-width.v2";
 const MIN_SIDEBAR_WIDTH = 232;

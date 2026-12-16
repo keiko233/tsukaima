@@ -2,7 +2,7 @@ import {
 	legacyProviderSafeToolName,
 	providerSafeToolName,
 	providerToolNameAliases,
-} from "./bridges.ts";
+} from "./tool-names.ts";
 import { hasPermission, type PluginPermission } from "./permissions.ts";
 import type { PluginTool, ToolInvocationContext, ToolPolicy, ToolSurface } from "./types.ts";
 

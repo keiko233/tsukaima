@@ -1,4 +1,4 @@
-import type { KeyvCache } from "./keyv-cache.ts";
+import type { CacheStreamStore } from "./stream-store.ts";
 
 export interface CacheStreamOptions {
 	/** Retained events per stream. Old events leave from the front. Default 200. */
@@ -38,13 +38,13 @@ function serializedBytes(value: unknown): number {
  * process this host runs; the append path is serialized per stream by a key lock.
  */
 export class CacheStream {
-	readonly #cache: KeyvCache;
+	readonly #cache: CacheStreamStore;
 	readonly #key: string;
 	readonly #maxEvents: number;
 	readonly #maxBytes: number;
 	readonly #ttlMs: number | undefined;
 
-	constructor(cache: KeyvCache, name: string, options: CacheStreamOptions = {}) {
+	constructor(cache: CacheStreamStore, name: string, options: CacheStreamOptions = {}) {
 		this.#cache = cache;
 		this.#key = `stream:${name}`;
 		this.#maxEvents = Math.max(1, Math.floor(options.maxEvents ?? DEFAULT_MAX_EVENTS));

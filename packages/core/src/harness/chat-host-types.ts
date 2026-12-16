@@ -12,7 +12,7 @@ import type { CoreLogger } from "../logger.ts";
 import type { ModelPort } from "../model.ts";
 import type { Extension, ModelThinkingLevel } from "../model-types.ts";
 import type { ChatRunKind, CheckRepetitionRewriteFn, ConversationNarration } from "../run-hooks.ts";
-import type { RunProgress } from "../run-watchdog.ts";
+import type { RunProgress } from "../run-watchdog-types.ts";
 
 const ACTIVITY_REQUEST_SEPARATOR = "#";
 

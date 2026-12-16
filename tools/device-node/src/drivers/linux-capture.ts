@@ -3,13 +3,14 @@ import {
 	ATSPI_TREE_PROBE_SCRIPT,
 	normalizeLinuxAtSpiEntries,
 	type RawLinuxAtSpiEntry,
+	type ScopedLinuxExec,
 } from "./linux-a11y-bridge.ts";
 import {
 	hasSessionTool,
 	SESSION_DISCOVERY_SCRIPT,
 	type DiscoveredLinuxSession,
 } from "./linux-session.ts";
-import { decodeUtf8, type ExecCommandOptions, type ExecCommandResult } from "./types.ts";
+import { decodeUtf8 } from "./types.ts";
 
 export { hasSessionTool, SESSION_DISCOVERY_SCRIPT, type DiscoveredLinuxSession };
 
@@ -28,10 +29,7 @@ export interface LinuxCaptureBackendCache {
 	skipMaimUntilMs?: number;
 }
 
-export type ScopedLinuxExec = (
-	command: readonly string[],
-	options?: ExecCommandOptions,
-) => Promise<ExecCommandResult>;
+export type { ScopedLinuxExec } from "./linux-a11y-bridge.ts";
 
 export function parsePngDimensions(bytes: Uint8Array): DeviceResolution | undefined {
 	if (bytes.byteLength < 24) return undefined;
