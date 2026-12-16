@@ -164,7 +164,7 @@ async function renderMediaGenerationHints(input: {
 async function renderWorkspaceModelHints(pluginHost: PluginHost): Promise<string | undefined> {
 	const entries: string[] = [];
 	for (const provider of pluginHost.modelProviders()) {
-		if (!provider.id.startsWith("acp:") && provider.runWorkspaceTurn === undefined) continue;
+		if (provider.runWorkspaceTurn === undefined) continue;
 		try {
 			if ((await provider.isConfigured?.()) === false) continue;
 			const models = (await provider.listModels?.()) ?? [];

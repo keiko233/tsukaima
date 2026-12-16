@@ -31,6 +31,7 @@ export function createRunProgressObserver(input: {
 	};
 
 	const watchdog = new RunWatchdog({
+		isSilentBackgroundTool: input.options.isSilentBackgroundTool,
 		typingDelayMs,
 		notify: async (conversationId, requestId, toolNames, progress) => {
 			if (input.options.onProgress === undefined) return false;

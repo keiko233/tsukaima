@@ -62,6 +62,7 @@ export function delegatedWorkspaceId(
  */
 export class RunWatchdog {
 	readonly #typingDelayMs: number;
+	readonly #isSilentBackgroundTool?: ((toolName: string) => boolean) | undefined;
 	readonly #notify: (
 		conversationId: string,
 		requestId: string,
@@ -71,6 +72,7 @@ export class RunWatchdog {
 	readonly #states = new Map<string, WatchState>();
 
 	constructor(options: {
+		readonly isSilentBackgroundTool?: ((toolName: string) => boolean) | undefined;
 		readonly typingDelayMs: number;
 		readonly notify: (
 			conversationId: string,
@@ -79,6 +81,7 @@ export class RunWatchdog {
 			progress: RunProgress,
 		) => Promise<boolean>;
 	}) {
+		this.#isSilentBackgroundTool = options.isSilentBackgroundTool;
 		this.#typingDelayMs = Math.max(1, options.typingDelayMs);
 		this.#notify = options.notify;
 	}
@@ -105,7 +108,11 @@ export class RunWatchdog {
 		const state = this.#states.get(conversationId);
 		if (state === undefined) return;
 		state.activeToolNames = tools
-			.filter((tool) => !isSilentBackgroundTool(tool.toolName) && tool.status !== "done")
+			.filter(
+				(tool) =>
+					!isSilentBackgroundTool(tool.toolName, this.#isSilentBackgroundTool) &&
+					tool.status !== "done",
+			)
 			.map((tool) => tool.toolName);
 		state.visible ||= visible;
 		if (state.visible) {

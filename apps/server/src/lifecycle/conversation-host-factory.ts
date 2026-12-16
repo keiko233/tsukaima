@@ -306,6 +306,7 @@ export function createLifecycleConversationHost(input: {
 			input.turnAuth.readConversationKind(durableConversationId),
 		isDirectSendTool: (toolName) =>
 			isDirectSendToolName(input.pluginHost.resolveModelToolName(toolName) ?? toolName),
+		isSilentBackgroundTool: (toolName) => input.pluginHost.isSilentBackgroundTool(toolName),
 		hasDirectSend: (conversationId) => input.replyDispatcher.hasDirectSendThisTurn(conversationId),
 		resolveImage: (part) => input.channelIngress.resolveHostImage(part),
 	});

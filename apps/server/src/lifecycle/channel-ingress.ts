@@ -7,9 +7,9 @@ import type {
 import type { ActivityWindowEvent, LiveRunSnapshot } from "@tsukaima/core";
 import { media, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
-import { buildAnimatedFrameSheet, isAnimatedImage } from "@tsukaima-plugin/sticker-meme";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
+import { buildAnimatedFrameSheet, isAnimatedImage } from "../services/animated-frame-sheet.ts";
 import type { ChannelRegistry } from "../services/channel-registry.ts";
 import type { ConversationRouter } from "../services/conversation-router.ts";
 import type { ConversationRunService } from "../services/conversation-runs.ts";

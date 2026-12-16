@@ -121,6 +121,7 @@ export interface DurableConversationHostOptions {
 	readonly extensions?: readonly Extension[];
 	readonly hasDirectSend?: (conversationId: string) => boolean;
 	readonly isDirectSendTool?: (toolName: string) => boolean;
+	readonly isSilentBackgroundTool?: (toolName: string) => boolean;
 	readonly logger?: CoreLogger;
 	readonly model?: ModelPort;
 	readonly onActivityEvent?: (event: ActivityWindowEvent) => void;
