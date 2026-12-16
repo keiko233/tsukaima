@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, dirname, resolve } from "node:path";
 
 const SEMVER =
 	/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
@@ -141,8 +141,12 @@ export function cargoManifestPaths(root: string): readonly string[] {
 	return paths.toSorted();
 }
 
-export function readCargoPackageVersion(content: string): string | undefined {
+export function readCargoPackageField(
+	content: string,
+	field: "name" | "version",
+): string | undefined {
 	let inPackageSection = false;
+	const pattern = new RegExp(`^\\s*${field}\\s*=\\s*"([^"]*)"`, "u");
 	for (const line of content.split(/\r?\n/u)) {
 		const trimmed = line.trim();
 		if (trimmed.startsWith("[")) {
@@ -150,10 +154,105 @@ export function readCargoPackageVersion(content: string): string | undefined {
 			continue;
 		}
 		if (!inPackageSection) continue;
-		const match = /^\s*version\s*=\s*"([^"]*)"/u.exec(line);
+		const match = pattern.exec(line);
 		if (match !== null) return match[1];
 	}
 	return undefined;
+}
+
+export function readCargoPackageName(content: string): string | undefined {
+	return readCargoPackageField(content, "name");
+}
+
+export function readCargoPackageVersion(content: string): string | undefined {
+	return readCargoPackageField(content, "version");
+}
+
+export function readCargoLockPackageVersion(
+	content: string,
+	packageName: string,
+): string | undefined {
+	let inPackageBlock = false;
+	let currentName: string | undefined;
+	let currentVersion: string | undefined;
+	for (const line of content.split(/\r?\n/u)) {
+		const trimmed = line.trim();
+		if (trimmed.startsWith("[")) {
+			if (inPackageBlock && currentName === packageName && currentVersion !== undefined) {
+				return currentVersion;
+			}
+			inPackageBlock = /^\[\[package\]\]\s*(?:#.*)?$/u.test(trimmed);
+			currentName = undefined;
+			currentVersion = undefined;
+			continue;
+		}
+		if (!inPackageBlock) continue;
+		const nameMatch = /^\s*name\s*=\s*"([^"]*)"/u.exec(line);
+		if (nameMatch !== null) {
+			currentName = nameMatch[1];
+			if (currentName === packageName && currentVersion !== undefined) return currentVersion;
+			continue;
+		}
+		const versionMatch = /^\s*version\s*=\s*"([^"]*)"/u.exec(line);
+		if (versionMatch !== null) {
+			currentVersion = versionMatch[1];
+			if (currentName === packageName) return currentVersion;
+		}
+	}
+	if (inPackageBlock && currentName === packageName) return currentVersion;
+	return undefined;
+}
+
+export function updateCargoLockPackageVersion(
+	content: string,
+	packageName: string,
+	next: string,
+): string {
+	const lines = content.split("\n");
+	let blockStart = -1;
+	let currentName: string | undefined;
+	let versionLineIndex = -1;
+	let updated = false;
+
+	const flushBlock = () => {
+		if (blockStart === -1 || currentName !== packageName || versionLineIndex === -1) return;
+		const line = lines[versionLineIndex] ?? "";
+		const match = /^(\s*version\s*=\s*")([^"]*)(".*)$/u.exec(line);
+		if (match === null) return;
+		lines[versionLineIndex] = `${match[1]}${next}${match[3]}`;
+		updated = true;
+	};
+
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index] ?? "";
+		const trimmed = line.trim();
+		if (trimmed.startsWith("[")) {
+			flushBlock();
+			if (updated) break;
+			if (/^\[\[package\]\]\s*(?:#.*)?$/u.test(trimmed)) {
+				blockStart = index;
+				currentName = undefined;
+				versionLineIndex = -1;
+			} else {
+				blockStart = -1;
+			}
+			continue;
+		}
+		if (blockStart === -1) continue;
+		const nameMatch = /^\s*name\s*=\s*"([^"]*)"/u.exec(line);
+		if (nameMatch !== null) {
+			currentName = nameMatch[1];
+			continue;
+		}
+		if (/^\s*version\s*=\s*"([^"]*)"/u.test(line)) {
+			versionLineIndex = index;
+		}
+	}
+	if (!updated) flushBlock();
+	if (!updated) {
+		throw new Error(`Cargo.lock is missing a [[package]] entry for ${packageName}`);
+	}
+	return lines.join("\n");
 }
 
 export function updateCargoPackageVersion(content: string, next: string): string {
@@ -188,9 +287,22 @@ export function checkManifestVersions(root: string, expected: string): VersionCh
 		}
 	}
 	for (const path of cargoManifestPaths(root)) {
-		const version = readCargoPackageVersion(readFileSync(path, "utf8")) ?? "(missing)";
+		const content = readFileSync(path, "utf8");
+		const version = readCargoPackageVersion(content) ?? "(missing)";
 		if (version !== expected) {
 			mismatches.push({ file: forkFileName(path.slice(root.length + 1)), version });
+		}
+		const lockPath = join(dirname(path), "Cargo.lock");
+		const packageName = readCargoPackageName(content);
+		if (existsSync(lockPath) && packageName !== undefined) {
+			const lockVersion =
+				readCargoLockPackageVersion(readFileSync(lockPath, "utf8"), packageName) ?? "(missing)";
+			if (lockVersion !== expected) {
+				mismatches.push({
+					file: forkFileName(lockPath.slice(root.length + 1)),
+					version: lockVersion,
+				});
+			}
 		}
 	}
 	return { expected, mismatches, version: expected };
@@ -224,9 +336,19 @@ export function bumpVersions(root: string, next: string): readonly string[] {
 	}
 	for (const path of cargoManifestPaths(root)) {
 		const content = readFileSync(path, "utf8");
-		if (readCargoPackageVersion(content) === next) continue;
-		writeFileSync(path, updateCargoPackageVersion(content, next));
-		changed.push(forkFileName(path.slice(root.length + 1)));
+		if (readCargoPackageVersion(content) !== next) {
+			writeFileSync(path, updateCargoPackageVersion(content, next));
+			changed.push(forkFileName(path.slice(root.length + 1)));
+		}
+		const lockPath = join(dirname(path), "Cargo.lock");
+		const packageName = readCargoPackageName(content);
+		if (existsSync(lockPath) && packageName !== undefined) {
+			const lockContent = readFileSync(lockPath, "utf8");
+			if (readCargoLockPackageVersion(lockContent, packageName) !== next) {
+				writeFileSync(lockPath, updateCargoLockPackageVersion(lockContent, packageName, next));
+				changed.push(forkFileName(lockPath.slice(root.length + 1)));
+			}
+		}
 	}
 	return changed;
 }

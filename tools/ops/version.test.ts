@@ -9,6 +9,7 @@ import {
 	compareSemver,
 	nextVersion,
 	parseSemver,
+	readCargoLockPackageVersion,
 	readCargoPackageVersion,
 	workspaceManifestPaths,
 } from "./version.ts";
@@ -54,6 +55,28 @@ async function addDeviceAgentCargoManifest(root: string, version = "0.1.0"): Pro
 	return manifestPath;
 }
 
+async function addDeviceAgentCargoLock(root: string, version = "0.1.0"): Promise<string> {
+	const lockPath = join(root, "tools/device-agent-linux/Cargo.lock");
+	await fs.mkdir(join(root, "tools/device-agent-linux"), { recursive: true });
+	await fs.writeFile(
+		lockPath,
+		[
+			"version = 4",
+			"",
+			"[[package]]",
+			'name = "serde"',
+			'version = "1.0.219"',
+			"",
+			"[[package]]",
+			'name = "tsukaima-device-agent-linux"',
+			`version = "${version}"`,
+			'dependencies = ["serde"]',
+			"",
+		].join("\n"),
+	);
+	return lockPath;
+}
+
 describe("version policy", () => {
 	test("accepts semantic versions and rejects loose labels", () => {
 		expect(parseSemver("0.1.0")).not.toBeNull();
@@ -91,21 +114,28 @@ describe("version policy", () => {
 		expect(await fs.readFile(join(root, "VERSION"), "utf8")).toBe("0.2.0\n");
 	});
 
-	test("checks and bumps tools/device-agent-linux/Cargo.toml when present", async () => {
+	test("checks and bumps tools/device-agent-linux/Cargo.toml and Cargo.lock when present", async () => {
 		const root = await repository("0.1.0");
 		const cargoPath = await addDeviceAgentCargoManifest(root, "0.1.0");
+		const lockPath = await addDeviceAgentCargoLock(root, "0.1.0");
 		expect(checkManifestVersions(root, "0.1.0").mismatches).toEqual([]);
 
 		const changed = bumpVersions(root, "0.2.0");
 		expect(changed).toContain("tools/device-agent-linux/Cargo.toml");
+		expect(changed).toContain("tools/device-agent-linux/Cargo.lock");
 		const bumpedContent = await fs.readFile(cargoPath, "utf8");
 		expect(readCargoPackageVersion(bumpedContent)).toBe("0.2.0");
 		expect(bumpedContent).toContain('serde = { version = "1.0", features = ["derive"] }');
+		const bumpedLock = await fs.readFile(lockPath, "utf8");
+		expect(readCargoLockPackageVersion(bumpedLock, "tsukaima-device-agent-linux")).toBe("0.2.0");
+		expect(readCargoLockPackageVersion(bumpedLock, "serde")).toBe("1.0.219");
 		expect(checkManifestVersions(root, "0.2.0").mismatches).toEqual([]);
 
 		await addDeviceAgentCargoManifest(root, "0.1.9");
+		await addDeviceAgentCargoLock(root, "0.1.8");
 		expect(checkManifestVersions(root, "0.2.0").mismatches).toEqual([
 			{ file: "tools/device-agent-linux/Cargo.toml", version: "0.1.9" },
+			{ file: "tools/device-agent-linux/Cargo.lock", version: "0.1.8" },
 		]);
 	});
 
