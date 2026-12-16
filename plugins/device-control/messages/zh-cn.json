@@ -164,5 +164,16 @@
 	"show_all_targets": "查看全部设备",
 	"console_mode_webcodecs": "WebCodecs",
 	"console_mode_jpeg_stream": "JPEG 实时流",
-	"console_mode_polling": "轮询"
+	"console_mode_polling": "轮询",
+	"ssh_agent_label": "Native Agent",
+	"ssh_agent_install_upgrade": "安装/升级 Native Agent",
+	"ssh_agent_upgrade": "升级 Native Agent",
+	"ssh_agent_check": "检查 Agent",
+	"ssh_agent_uninstall": "卸载",
+	"ssh_agent_action_done": "Native Linux Agent 操作已完成。",
+	"ssh_agent_action_failed": "Native Linux Agent 操作失败",
+	"ssh_agent_systemd_active": "systemd: 运行中",
+	"ssh_agent_systemd_inactive": "systemd: 未运行",
+	"ssh_agent_node_online": "节点在线",
+	"ssh_agent_not_installed": "未安装"
 }

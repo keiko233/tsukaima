@@ -3,6 +3,8 @@ import {
 	deriveSshHostId,
 	deviceExecRequestSchema,
 	deviceExecResultSchema,
+	deviceSshAgentManageRequestSchema,
+	deviceSshAgentManageResultSchema,
 	parseSshEndpointParts,
 	sshConnectInputSchema,
 	sshEndpointSchema,
@@ -125,5 +127,50 @@ describe("device-control-ssh contracts", () => {
 			sshVersion: "OpenSSH_9.2p1",
 		});
 		expect(status.hosts[0]?.waydroid?.sessionState).toBe("running");
+	});
+
+	test("validates SSH native Linux agent manage request and result schemas", () => {
+		const req = deviceSshAgentManageRequestSchema.parse({
+			action: "install",
+			gatewayUrl: "wss://bot.example.com/ws/plugins/device-control/node",
+			nodeId: "linux-agent:workstation_1",
+			releaseVersion: "v0.56.0-rc.1",
+			targetId: "linux:example-host-01",
+		});
+		expect(req.allowShellExec).toBe(true);
+		expect(req.releaseVersion).toBe("v0.56.0-rc.1");
+
+		expect(
+			deviceSshAgentManageRequestSchema.safeParse({
+				action: "install",
+				releaseVersion: "v1.0.0;rm -rf /",
+				targetId: "linux:example-host-01",
+			}).success,
+		).toBe(false);
+		expect(
+			deviceSshAgentManageRequestSchema.safeParse({
+				action: "install",
+				nodeId: "bad node id",
+				targetId: "linux:example-host-01",
+			}).success,
+		).toBe(false);
+
+		const res = deviceSshAgentManageResultSchema.parse({
+			action: "status",
+			arch: "x86_64",
+			binaryPath: "/home/spark/.local/bin/tsukaima-device-agent",
+			connectedNodeOnline: true,
+			doctorOutput: "capture: ok",
+			gatewayUrl: "wss://bot.example.com/ws/plugins/device-control/node",
+			installed: true,
+			nodeId: "linux-agent:example-host-01",
+			ok: true,
+			serviceActive: true,
+			serviceEnabled: true,
+			targetId: "linux:example-host-01",
+			version: "0.56.0",
+		});
+		expect(res.connectedNodeOnline).toBe(true);
+		expect(res.version).toBe("0.56.0");
 	});
 });

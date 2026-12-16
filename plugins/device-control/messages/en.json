@@ -164,5 +164,16 @@
 	"show_all_targets": "Show all devices",
 	"console_mode_webcodecs": "WebCodecs",
 	"console_mode_jpeg_stream": "JPEG Stream",
-	"console_mode_polling": "Polling"
+	"console_mode_polling": "Polling",
+	"ssh_agent_label": "Native Agent",
+	"ssh_agent_install_upgrade": "Install / Upgrade Native Agent",
+	"ssh_agent_upgrade": "Upgrade Native Agent",
+	"ssh_agent_check": "Check Agent",
+	"ssh_agent_uninstall": "Uninstall",
+	"ssh_agent_action_done": "Native Linux agent action completed.",
+	"ssh_agent_action_failed": "Native Linux agent action failed",
+	"ssh_agent_systemd_active": "systemd: active",
+	"ssh_agent_systemd_inactive": "systemd: inactive",
+	"ssh_agent_node_online": "node: online",
+	"ssh_agent_not_installed": "not installed"
 }

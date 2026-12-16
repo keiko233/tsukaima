@@ -1,6 +1,8 @@
 "use client";
 
 import type {
+	DeviceSshAgentAction,
+	DeviceSshAgentManageResult,
 	SshConnectResult,
 	SshDisconnectResult,
 	SshHostStatus,
@@ -31,7 +33,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
+import { LinuxSshAgentRow } from "./ui-linux-ssh-agent-row.tsx";
 import {
+	DEVICE_SSH_AGENT_RPC,
 	DEVICE_SSH_CONNECT_RPC,
 	DEVICE_SSH_DISCONNECT_RPC,
 	DEVICE_SSH_STATUS_RPC,
@@ -53,7 +57,6 @@ export function DeviceHostLinuxSshSection(props: {
 
 	const [status, setStatus] = useState<SshHostStatus | null>(null);
 	const [loadingStatus, setLoadingStatus] = useState(false);
-
 	const [endpoint, setEndpoint] = useState("");
 	const [username, setUsername] = useState("");
 	const [label, setLabel] = useState("");
@@ -61,6 +64,7 @@ export function DeviceHostLinuxSshSection(props: {
 	const [rememberHost, setRememberHost] = useState(true);
 	const [connectingBusy, setConnectingBusy] = useState(false);
 	const [busyHostAction, setBusyHostAction] = useState<string | null>(null);
+	const [agentStates, setAgentStates] = useState<Record<string, DeviceSshAgentManageResult>>({});
 
 	const feedbackRef = useRef({ t, toast });
 	feedbackRef.current = { t, toast };
@@ -70,9 +74,7 @@ export function DeviceHostLinuxSshSection(props: {
 			setLoadingStatus(true);
 			try {
 				const res = await rpc.call<SshHostStatus>(DEVICE_SSH_STATUS_RPC);
-				if (res !== null && typeof res === "object" && Array.isArray(res.hosts)) {
-					setStatus(res);
-				}
+				if (res !== null && typeof res === "object" && Array.isArray(res.hosts)) setStatus(res);
 			} catch (error) {
 				if (notifyOnError) {
 					feedbackRef.current.toast.error(
@@ -90,6 +92,17 @@ export function DeviceHostLinuxSshSection(props: {
 	useEffect(() => {
 		void loadStatus(false);
 	}, [loadStatus]);
+
+	const runHostAction = async (key: string, errKey: string, task: () => Promise<void>) => {
+		setBusyHostAction(key);
+		try {
+			await task();
+		} catch (error) {
+			toast.error(t.t(errKey), errorMessage(error));
+		} finally {
+			setBusyHostAction(null);
+		}
+	};
 
 	const copyPublicKey = async () => {
 		const pub = status?.publicKey;
@@ -135,9 +148,8 @@ export function DeviceHostLinuxSshSection(props: {
 		}
 	};
 
-	const handleDisconnect = async (hostId: string, forget: boolean) => {
-		setBusyHostAction(`${hostId}:disconnect`);
-		try {
+	const handleDisconnect = (hostId: string, forget: boolean) =>
+		runHostAction(`${hostId}:disconnect`, "action_failed", async () => {
 			const res = await rpc.call<SshRpcWithSnapshot<SshDisconnectResult>>(
 				DEVICE_SSH_DISCONNECT_RPC,
 				{ forget, hostId },
@@ -145,33 +157,33 @@ export function DeviceHostLinuxSshSection(props: {
 			if (res?.status !== undefined) setStatus(res.status);
 			if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
 			toast.info(forget ? t.t("ssh_host_forgotten") : t.t("ssh_disconnect_done"), res?.message);
-		} catch (error) {
-			toast.error(t.t("action_failed"), errorMessage(error));
-		} finally {
-			setBusyHostAction(null);
-		}
-	};
+		});
 
-	const handleWaydroidAction = async (hostId: string, action: SshWaydroidAction) => {
-		setBusyHostAction(`${hostId}:${action}`);
-		try {
+	const handleWaydroidAction = (hostId: string, action: SshWaydroidAction) =>
+		runHostAction(`${hostId}:${action}`, "action_failed", async () => {
 			const res = await rpc.call<SshRpcWithSnapshot<SshWaydroidActionResult>>(
 				DEVICE_SSH_WAYDROID_RPC,
 				{ action, hostId },
 			);
 			if (res?.status !== undefined) setStatus(res.status);
 			if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
-			if (res?.ok) {
-				toast.success(t.t("ssh_waydroid_action_done"), res.message);
-			} else {
-				toast.error(t.t("ssh_waydroid_action_failed"), res?.message ?? "");
+			if (res?.ok) toast.success(t.t("ssh_waydroid_action_done"), res.message);
+			else toast.error(t.t("ssh_waydroid_action_failed"), res?.message ?? "");
+		});
+
+	const handleAgentAction = (host: SshTrackedHostEntry, action: DeviceSshAgentAction) =>
+		runHostAction(`${host.hostId}:agent:${action}`, "ssh_agent_action_failed", async () => {
+			const res = await rpc.call<SshRpcWithSnapshot<DeviceSshAgentManageResult>>(
+				DEVICE_SSH_AGENT_RPC,
+				{ action, targetId: host.linuxTargetId ?? `linux:${host.hostId}` },
+			);
+			if (res !== null && typeof res === "object") {
+				setAgentStates((prev) => ({ ...prev, [host.hostId]: res }));
+				if (res.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
+				if (res.ok) toast.success(t.t("ssh_agent_action_done"), res.detail ?? res.version ?? "");
+				else toast.error(t.t("ssh_agent_action_failed"), res.detail ?? "");
 			}
-		} catch (error) {
-			toast.error(t.t("action_failed"), errorMessage(error));
-		} finally {
-			setBusyHostAction(null);
-		}
-	};
+		});
 
 	const hosts = status?.hosts ?? [];
 
@@ -211,9 +223,9 @@ export function DeviceHostLinuxSshSection(props: {
 							{status.sshVersion ?? "OpenSSH"} · {t.t("adb_ready")}
 						</span>
 						<span className="rounded bg-muted px-2 py-0.5 font-mono text-[11px]">
-							{status.allowRemoteShell
-								? t.t("ssh_shell_enabled_badge")
-								: t.t("ssh_shell_disabled_badge")}
+							{t.t(
+								status.allowRemoteShell ? "ssh_shell_enabled_badge" : "ssh_shell_disabled_badge",
+							)}
 						</span>
 					</div>
 				) : null}
@@ -288,6 +300,7 @@ export function DeviceHostLinuxSshSection(props: {
 						<div className="space-y-2">
 							{hosts.map((host) => {
 								const rowBusy = busyHostAction?.startsWith(`${host.hostId}:`) === true;
+								const agent = agentStates[host.hostId];
 								return (
 									<div
 										key={host.hostId}
@@ -301,11 +314,7 @@ export function DeviceHostLinuxSshSection(props: {
 														({host.username}@{host.endpoint})
 													</code>
 													<span
-														className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-															host.connected
-																? "bg-primary/15 text-primary"
-																: "bg-muted text-muted-foreground"
-														}`}
+														className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${host.connected ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}`}
 													>
 														{host.state}
 													</span>
@@ -329,29 +338,32 @@ export function DeviceHostLinuxSshSection(props: {
 											</div>
 											<div className="flex flex-wrap items-center gap-1.5">
 												{host.connected && host.waydroid?.available ? (
-													host.waydroid.sessionState === "running" ? (
-														<Button
-															disabled={rowBusy}
-															size="sm"
-															variant="ghost"
-															onClick={() => void handleWaydroidAction(host.hostId, "stop_session")}
-														>
+													<Button
+														disabled={rowBusy}
+														size="sm"
+														variant={
+															host.waydroid.sessionState === "running" ? "ghost" : "secondary"
+														}
+														onClick={() =>
+															void handleWaydroidAction(
+																host.hostId,
+																host.waydroid?.sessionState === "running"
+																	? "stop_session"
+																	: "start_headless",
+															)
+														}
+													>
+														{host.waydroid.sessionState === "running" ? (
 															<Square className="size-3" />
-															{t.t("ssh_waydroid_stop")}
-														</Button>
-													) : (
-														<Button
-															disabled={rowBusy}
-															size="sm"
-															variant="secondary"
-															onClick={() =>
-																void handleWaydroidAction(host.hostId, "start_headless")
-															}
-														>
+														) : (
 															<Play className="size-3" />
-															{t.t("ssh_waydroid_start_headless")}
-														</Button>
-													)
+														)}
+														{t.t(
+															host.waydroid.sessionState === "running"
+																? "ssh_waydroid_stop"
+																: "ssh_waydroid_start_headless",
+														)}
+													</Button>
 												) : null}
 												{host.connected ? (
 													<Button
@@ -387,6 +399,13 @@ export function DeviceHostLinuxSshSection(props: {
 												) : null}
 											</div>
 										</div>
+										{host.connected ? (
+											<LinuxSshAgentRow
+												agent={agent}
+												busy={rowBusy}
+												onAction={(action) => void handleAgentAction(host, action)}
+											/>
+										) : null}
 									</div>
 								);
 							})}

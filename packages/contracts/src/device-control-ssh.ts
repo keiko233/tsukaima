@@ -236,3 +236,41 @@ export const sshWaydroidActionResultSchema = z.object({
 	waydroid: waydroidContainerStatusSchema,
 });
 export type SshWaydroidActionResult = z.infer<typeof sshWaydroidActionResultSchema>;
+
+export const deviceSshAgentActionSchema = z.enum(["status", "install", "upgrade", "uninstall"]);
+export type DeviceSshAgentAction = z.infer<typeof deviceSshAgentActionSchema>;
+
+export const deviceSshAgentManageRequestSchema = z.object({
+	action: deviceSshAgentActionSchema,
+	allowShellExec: z.boolean().default(true),
+	downloadBaseUrl: z.string().url().optional(),
+	gatewayUrl: z.string().url().optional(),
+	nodeId: z
+		.string()
+		.regex(/^[A-Za-z0-9._:-]{1,96}$/u, "Expected valid nodeId identifier (1-96 safe chars)")
+		.optional(),
+	releaseVersion: z
+		.string()
+		.regex(/^(latest|v?\d+\.\d+\.\d+([-.][0-9A-Za-z.]+)?)$/u, "Expected 'latest' or semver tag")
+		.optional(),
+	targetId: z.string().min(1),
+});
+export type DeviceSshAgentManageRequest = z.infer<typeof deviceSshAgentManageRequestSchema>;
+
+export const deviceSshAgentManageResultSchema = z.object({
+	action: deviceSshAgentActionSchema,
+	arch: z.string().min(1).optional(),
+	binaryPath: z.string().min(1).optional(),
+	connectedNodeOnline: z.boolean(),
+	detail: z.string().optional(),
+	doctorOutput: z.string().optional(),
+	gatewayUrl: z.string().min(1).optional(),
+	installed: z.boolean(),
+	nodeId: z.string().min(1).optional(),
+	ok: z.boolean(),
+	serviceActive: z.boolean(),
+	serviceEnabled: z.boolean(),
+	targetId: z.string().min(1),
+	version: z.string().min(1).optional(),
+});
+export type DeviceSshAgentManageResult = z.infer<typeof deviceSshAgentManageResultSchema>;

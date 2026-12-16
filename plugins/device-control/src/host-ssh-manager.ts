@@ -7,6 +7,7 @@ import {
 	sshSavedHostSchema,
 	sshWaydroidActionInputSchema,
 	type DeviceHostCommandPayload,
+	type DeviceSshAgentManageResult,
 	type DeviceTargetDescriptor,
 	type SshConnectionState,
 	type SshConnectResult,
@@ -37,6 +38,7 @@ import {
 	DEVICE_CONTROL_PLUGIN_ID,
 	HOST_SSH_NODE_PREFIX,
 } from "./manifest.ts";
+import { executeSshAgentManage, resolveSshAgentHostId } from "./host-ssh-agent-bootstrap.ts";
 import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 const SAVED_SSH_HOSTS_STORAGE_KEY = "ssh.savedHosts";
@@ -604,18 +606,18 @@ export class HostSshManager {
 		};
 	}
 
-	public async waydroid(rawInput: unknown): Promise<SshWaydroidActionResult> {
-		if (!this.isEnabled) {
+	private requireEnabledRuntime(hostId: string): ManagedSshHostRuntime {
+		if (!this.isEnabled)
 			throw new Error("Built-in Host Linux SSH bridge is disabled in plugin settings");
-		}
+		const saved = this.savedHosts.get(hostId);
+		const rt = this.runtimes.get(hostId) ?? (saved ? this.ensureRuntime(saved, true) : undefined);
+		if (rt === undefined) throw new Error(`Unknown Linux SSH host: ${hostId}`);
+		return rt;
+	}
+
+	public async waydroid(rawInput: unknown): Promise<SshWaydroidActionResult> {
 		const input = sshWaydroidActionInputSchema.parse(rawInput);
-		const saved = this.savedHosts.get(input.hostId);
-		const rt =
-			this.runtimes.get(input.hostId) ??
-			(saved === undefined ? undefined : this.ensureRuntime(saved, true));
-		if (rt === undefined) {
-			throw new Error(`Unknown Linux SSH host: ${input.hostId}`);
-		}
+		const rt = this.requireEnabledRuntime(input.hostId);
 		const outcome = await rt.sshRunner.manageWaydroid(input.action);
 		await this.reconcileRuntime(rt);
 		this.lastReconcileAtMs = Date.now();
@@ -628,6 +630,23 @@ export class HostSshManager {
 			status: await this.status(false),
 			waydroid: rt.waydroid ?? outcome.waydroid,
 		};
+	}
+
+	public async manageNativeAgent(
+		rawInput: unknown,
+		ctx = this.context,
+	): Promise<DeviceSshAgentManageResult> {
+		const rt = this.requireEnabledRuntime(resolveSshAgentHostId(rawInput));
+		const res = await executeSshAgentManage({
+			context: ctx,
+			gateway: this.gateway,
+			hostId: rt.host.hostId,
+			hostLabel: rt.host.label,
+			rawInput,
+			sshRunner: rt.sshRunner,
+		});
+		await this.audit("ssh.agent", res.ok ? "ok" : "failed", res.targetId);
+		return res;
 	}
 
 	private async loadSavedHosts(): Promise<void> {

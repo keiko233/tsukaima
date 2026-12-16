@@ -47,6 +47,7 @@ export const DEVICE_SSH_STATUS_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.status`;
 export const DEVICE_SSH_CONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.connect`;
 export const DEVICE_SSH_DISCONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.disconnect`;
 export const DEVICE_SSH_WAYDROID_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.waydroid`;
+export const DEVICE_SSH_AGENT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.agent`;
 
 export const DEVICE_PREVIEW_FRAME_RPC = `${DEVICE_CONTROL_RPC_PREFIX}preview.frame`;
 export const DEVICE_PREVIEW_ACT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}preview.act`;
