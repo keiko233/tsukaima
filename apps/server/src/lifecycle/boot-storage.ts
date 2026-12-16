@@ -181,6 +181,20 @@ export async function resumePersistedDurableSessions(input: {
 	}
 }
 
+export function lookupDurableConversationIdForSession(
+	database: TsukaimaDatabase | undefined,
+	sessionId: string,
+): string | undefined {
+	if (database === undefined) return undefined;
+	const [row] = database
+		.select({ durableConversationId: conversations.durableConversationId })
+		.from(conversations)
+		.where(eq(conversations.id, sessionId))
+		.limit(1)
+		.all();
+	return row?.durableConversationId;
+}
+
 export function lookupSessionIdForDurableConversation(
 	database: TsukaimaDatabase | undefined,
 	durableConversationId: string,

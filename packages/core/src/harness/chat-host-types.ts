@@ -2,6 +2,7 @@ import type {
 	ActivityAggregationPolicy,
 	MessageEnvelope,
 	MessagePart,
+	RunRound,
 	TriggerClassification,
 } from "@tsukaima/contracts";
 import type { BusyArbiter } from "../busy-arbiter.ts";
@@ -209,14 +210,17 @@ export type LiveRunSnapshot = {
 		readonly toolName: string;
 	}[];
 	readonly failure: string | undefined;
+	readonly generationIndex?: number;
 	readonly generationStartedAtMs: number | undefined;
 	readonly model: { readonly modelId: string; readonly providerId: string } | undefined;
 	readonly partialText: string | undefined;
 	readonly partialThinking: string | undefined;
 	readonly retry: { readonly at: number; readonly error: string } | undefined;
+	readonly rounds?: readonly RunRound[];
 	readonly runId?: string;
 	readonly settled: boolean;
 	readonly startedAtMs: number;
+	readonly stepCount?: number;
 	readonly tools: readonly {
 		readonly argumentsText: string | undefined;
 		readonly callId: string;

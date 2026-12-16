@@ -6,11 +6,11 @@ import {
 	type RunSegmentStatus,
 	type RunSegmentSummary,
 	type RunSegmentTriggerKind,
-	type RunToolCall,
 } from "@tsukaima/contracts";
 import {
 	durationMs,
 	roundsToRunSteps,
+	SegmentRoundAccumulator,
 	type SegmentRow,
 	statusOf,
 	toSegmentHeaderSummary,
@@ -101,180 +101,6 @@ export interface SettleConversationRunInput {
 	readonly finalMessageId?: string | null | undefined;
 	readonly failureDetail?: string | null | undefined;
 	readonly rounds?: readonly RunRound[] | undefined;
-}
-
-const TOOL_ARGUMENTS_MAX_CHARS = 1_000;
-const TOOL_OUTPUT_MAX_CHARS = 4_000;
-const FAILURE_MAX_CHARS = 2_000;
-
-function clipText(value: string, max: number): string {
-	const trimmed = value.trim();
-	if (trimmed.length <= max) return trimmed;
-	return `${trimmed.slice(0, Math.max(0, max - 1))}…`;
-}
-
-function uncommittedText(value: string, committed: readonly string[]): string {
-	const right = value.trim();
-	if (right.length === 0) return "";
-	let remainder = right;
-	for (const text of committed) {
-		const left = text.trim();
-		if (left.length === 0 || !remainder.startsWith(left)) continue;
-		if (remainder.length === left.length) return "";
-		const next = remainder.charAt(left.length);
-		if (!/\s/u.test(next)) continue;
-		const candidate = remainder.slice(left.length).trim();
-		if (candidate.length < remainder.length) remainder = candidate;
-	}
-	return remainder;
-}
-
-interface MutableTrackedRound {
-	durationMs: number | undefined;
-	failure: string | undefined;
-	intermediateText: string;
-	model: { readonly modelId: string; readonly providerId: string } | undefined;
-	readonly roundIndex: number;
-	readonly startedAtMs: number;
-	stopReason: RunRound["stopReason"];
-	thinking: string;
-	toolCalls: RunToolCall[];
-}
-
-class SegmentRoundAccumulator {
-	readonly #rounds: MutableTrackedRound[] = [];
-	#turns = 0;
-	lastSignature = "";
-	runId: string | undefined;
-	segmentId: string | undefined;
-
-	constructor(runId?: string, segmentId?: string) {
-		this.runId = runId;
-		this.segmentId = segmentId;
-	}
-
-	observe(snapshot: LiveRunSnapshot, now = Date.now()): RunRound[] {
-		const hasBody =
-			snapshot.turns > 0 ||
-			snapshot.attempt !== undefined ||
-			(snapshot.partialThinking?.trim().length ?? 0) > 0 ||
-			(snapshot.partialText?.trim().length ?? 0) > 0 ||
-			snapshot.tools.length > 0 ||
-			snapshot.draftTools.length > 0 ||
-			snapshot.model !== undefined;
-		const newRound = snapshot.turns > this.#turns;
-		if (newRound && this.#rounds.length > 0) {
-			this.#closeCurrentRound(snapshot.failure, now);
-		}
-		if (!snapshot.settled && (newRound || (this.#rounds.length === 0 && hasBody))) {
-			this.#openRound(snapshot, now);
-		}
-		const current = this.#rounds.at(-1);
-		if (current !== undefined) {
-			if (snapshot.model !== undefined) {
-				current.model = {
-					modelId: snapshot.model.modelId,
-					providerId: snapshot.model.providerId,
-				};
-			}
-			const priorThinking = this.#rounds.slice(0, -1).map((round) => round.thinking);
-			const priorText = this.#rounds.slice(0, -1).map((round) => round.intermediateText);
-			const thinking = uncommittedText(snapshot.partialThinking ?? "", priorThinking);
-			if (thinking.length >= current.thinking.length) current.thinking = thinking;
-			const text = uncommittedText(snapshot.partialText ?? "", priorText);
-			if (text.length >= current.intermediateText.length) current.intermediateText = text;
-
-			for (const draft of snapshot.draftTools) {
-				if (snapshot.tools.some((tool) => tool.callId === draft.callId)) continue;
-				this.#upsertTool(current, {
-					argumentsText: clipText(draft.argumentsText ?? "", TOOL_ARGUMENTS_MAX_CHARS),
-					callId: draft.callId,
-					isError: false,
-					output: "",
-					status: "pending",
-					toolName: draft.toolName,
-				});
-			}
-			for (const tool of snapshot.tools) {
-				const existing = current.toolCalls.find((item) => item.callId === tool.callId);
-				this.#upsertTool(current, {
-					argumentsText: clipText(
-						tool.argumentsText ?? existing?.argumentsText ?? "",
-						TOOL_ARGUMENTS_MAX_CHARS,
-					),
-					callId: tool.callId,
-					isError: tool.isError === true || existing?.isError === true,
-					output: clipText(tool.output ?? "", TOOL_OUTPUT_MAX_CHARS),
-					status: tool.status,
-					toolName: tool.toolName,
-				});
-			}
-			if (current.toolCalls.length > 0) current.stopReason = "toolUse";
-		}
-		if (snapshot.settled) {
-			this.#closeCurrentRound(snapshot.failure, now);
-		}
-		this.#turns = snapshot.turns;
-		return this.rounds(snapshot.settled && snapshot.failure !== undefined);
-	}
-
-	rounds(keepFinalText = false): RunRound[] {
-		return this.#rounds.map((round, index) => {
-			const isLast = index === this.#rounds.length - 1;
-			const keepText =
-				round.intermediateText.length > 0 &&
-				(round.toolCalls.length > 0 || (keepFinalText && isLast));
-			return {
-				...(round.durationMs === undefined ? {} : { durationMs: round.durationMs }),
-				...(round.failure === undefined ? {} : { failure: round.failure }),
-				...(keepText ? { intermediateText: round.intermediateText } : {}),
-				...(round.model === undefined ? {} : { model: round.model }),
-				roundIndex: round.roundIndex,
-				...(round.stopReason === undefined ? {} : { stopReason: round.stopReason }),
-				...(round.thinking.length === 0 ? {} : { thinking: round.thinking }),
-				toolCalls: round.toolCalls.map((tool) => ({ ...tool })),
-			};
-		});
-	}
-
-	#openRound(snapshot: LiveRunSnapshot, now: number): void {
-		const startedAtMs = Math.max(
-			0,
-			Math.min(snapshot.generationStartedAtMs ?? snapshot.startedAtMs, now),
-		);
-		this.#rounds.push({
-			durationMs: undefined,
-			failure: undefined,
-			intermediateText: "",
-			model:
-				snapshot.model === undefined
-					? undefined
-					: { modelId: snapshot.model.modelId, providerId: snapshot.model.providerId },
-			roundIndex: this.#rounds.length,
-			startedAtMs,
-			stopReason: undefined,
-			thinking: "",
-			toolCalls: [],
-		});
-	}
-
-	#closeCurrentRound(failure: string | undefined, now: number): void {
-		const current = this.#rounds.at(-1);
-		if (current === undefined) return;
-		current.durationMs = Math.max(0, Math.floor(now - current.startedAtMs));
-		if (failure !== undefined) current.failure = clipText(failure, FAILURE_MAX_CHARS);
-		current.toolCalls = current.toolCalls.map((tool) =>
-			tool.status === "done" ? tool : { ...tool, status: "done" },
-		);
-		current.stopReason =
-			failure !== undefined ? "error" : current.toolCalls.length > 0 ? "toolUse" : "stop";
-	}
-
-	#upsertTool(round: MutableTrackedRound, call: RunToolCall): void {
-		const index = round.toolCalls.findIndex((tool) => tool.callId === call.callId);
-		if (index === -1) round.toolCalls.push(call);
-		else round.toolCalls[index] = call;
-	}
 }
 
 function toAnchor(segment: SegmentRow): ConversationRunAnchor {
@@ -639,6 +465,7 @@ export class ConversationRunService {
 		conversationId: string,
 		range: {
 			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly includeRunning?: boolean | undefined;
 			readonly maxSeq?: number | undefined;
 			readonly minSeq?: number | undefined;
 		},
@@ -654,12 +481,21 @@ export class ConversationRunService {
 			finalMessageIds.length === 0
 				? undefined
 				: inArray(conversationRunSegments.finalMessageId, finalMessageIds);
-		if (seqFilters.length === 0) {
-			if (messageFilter !== undefined) filters.push(messageFilter);
-			return filters;
+		const activeAnchor = this.#anchors.get(conversationId);
+		const runningFilter =
+			range.includeRunning === true
+				? activeAnchor?.status === "running"
+					? eq(conversationRunSegments.id, activeAnchor.segmentId)
+					: sql`${conversationRunSegments.id} = (SELECT id FROM conversation_run_segments WHERE conversation_id = ${conversationId} AND status = 'running' ORDER BY seq DESC, segment_index DESC LIMIT 1)`
+				: undefined;
+		const branches = [];
+		if (seqFilters.length > 0) {
+			branches.push(seqFilters.length === 1 ? seqFilters[0]! : and(...seqFilters)!);
 		}
-		const seqCondition = seqFilters.length === 1 ? seqFilters[0]! : and(...seqFilters)!;
-		filters.push(messageFilter === undefined ? seqCondition : or(seqCondition, messageFilter)!);
+		if (messageFilter !== undefined) branches.push(messageFilter);
+		if (runningFilter !== undefined && branches.length > 0) branches.push(runningFilter);
+		if (branches.length === 1) filters.push(branches[0]!);
+		else if (branches.length > 1) filters.push(or(...branches)!);
 		return filters;
 	}
 
@@ -667,6 +503,7 @@ export class ConversationRunService {
 		conversationId: string,
 		range: {
 			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly includeRunning?: boolean | undefined;
 			readonly maxSeq?: number | undefined;
 			readonly minSeq?: number | undefined;
 		} = {},
@@ -683,6 +520,7 @@ export class ConversationRunService {
 		conversationId: string,
 		range: {
 			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly includeRunning?: boolean | undefined;
 			readonly maxSeq?: number | undefined;
 			readonly minSeq?: number | undefined;
 		} = {},
@@ -694,7 +532,7 @@ export class ConversationRunService {
 				failureDetail: conversationRunSegments.failureDetail,
 				finalMessageId: conversationRunSegments.finalMessageId,
 				id: conversationRunSegments.id,
-				roundCount: sql<number>`coalesce(json_array_length(${conversationRunSegments.roundsJson}), 0)`,
+				roundsJson: conversationRunSegments.roundsJson,
 				runId: conversationRunSegments.runId,
 				segmentIndex: conversationRunSegments.segmentIndex,
 				seq: conversationRunSegments.seq,

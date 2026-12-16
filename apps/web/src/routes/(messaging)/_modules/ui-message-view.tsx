@@ -891,12 +891,18 @@ function AssistantRow({
 					/>
 				) : lazySegment !== undefined && sessionId !== undefined ? (
 					<LazyProcessDisclosure
+						deliveredTexts={
+							lazySegment.deliveredTexts !== undefined
+								? new Set(lazySegment.deliveredTexts)
+								: undefined
+						}
 						durationMs={lazySegment.durationMs}
 						hasAnswer={hasAnswer}
 						markdown={markdown}
 						roundCount={lazySegment.roundCount ?? 0}
 						segmentId={lazySegment.segmentId}
 						sessionId={sessionId}
+						stepCount={lazySegment.stepCount}
 					/>
 				) : null}
 				{hasAnswer ? (

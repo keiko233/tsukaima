@@ -76,8 +76,10 @@ export interface SegmentStatusActivityContent {
 	readonly triggerKind: RunSegmentSummary["triggerKind"];
 	readonly durationMs?: number;
 	readonly failureDetail?: string;
+	readonly deliveredTexts?: readonly string[];
 	readonly roundCount?: number;
 	readonly roundsLoaded?: boolean;
+	readonly stepCount?: number;
 }
 
 /** A child agent rendered inside the assistant turn. */
@@ -302,7 +304,11 @@ function messageMetadata(message: MessageSummary): TsukaimaMessageMetadata {
  * Convert one persisted transcript row to a canonical UI message. When the row owns a run
  * segment, the segment's rounds are laid out before the answer so the process reads top-down.
  */
-export function mapMessageSummary(message: MessageSummary, segment?: RunSegmentSummary): UIMessage {
+export function mapMessageSummary(
+	message: MessageSummary,
+	segment?: RunSegmentSummary,
+	deliveredTexts?: readonly string[],
+): UIMessage {
 	const parts: MessagePart[] = [];
 	if (segment !== undefined) {
 		if (segment.rounds.length > 0) {
@@ -312,6 +318,7 @@ export function mapMessageSummary(message: MessageSummary, segment?: RunSegmentS
 		} else if (segment.roundsLoaded === false && (segment.roundCount ?? 0) > 0) {
 			parts.push(
 				activityPart(TSUKAIMA_ACTIVITY.segmentRef, {
+					...(deliveredTexts !== undefined && deliveredTexts.length > 0 ? { deliveredTexts } : {}),
 					...(segment.durationMs === null ? {} : { durationMs: segment.durationMs }),
 					...(segment.failureDetail === null ? {} : { failureDetail: segment.failureDetail }),
 					roundCount: segment.roundCount ?? 0,
@@ -320,6 +327,7 @@ export function mapMessageSummary(message: MessageSummary, segment?: RunSegmentS
 					segmentId: segment.id,
 					segmentIndex: segment.segmentIndex,
 					status: segment.status,
+					...(segment.stepCount === undefined ? {} : { stepCount: segment.stepCount }),
 					triggerKind: segment.triggerKind,
 				} satisfies SegmentStatusActivityContent),
 			);
@@ -357,8 +365,12 @@ export function mapMessageSummary(message: MessageSummary, segment?: RunSegmentS
 }
 
 /** Convert a standalone persisted segment (no final answer row) to an assistant message. */
-export function mapSegment(segment: RunSegmentSummary): UIMessage {
+export function mapSegment(
+	segment: RunSegmentSummary,
+	deliveredTexts?: readonly string[],
+): UIMessage {
 	const status: SegmentStatusActivityContent = {
+		...(deliveredTexts !== undefined && deliveredTexts.length > 0 ? { deliveredTexts } : {}),
 		...(segment.durationMs === null ? {} : { durationMs: segment.durationMs }),
 		...(segment.failureDetail === null ? {} : { failureDetail: segment.failureDetail }),
 		...(segment.roundCount === undefined ? {} : { roundCount: segment.roundCount }),
@@ -367,6 +379,7 @@ export function mapSegment(segment: RunSegmentSummary): UIMessage {
 		segmentId: segment.id,
 		segmentIndex: segment.segmentIndex,
 		status: segment.status,
+		...(segment.stepCount === undefined ? {} : { stepCount: segment.stepCount }),
 		triggerKind: segment.triggerKind,
 	};
 	const parts: MessagePart[] = [activityPart(TSUKAIMA_ACTIVITY.segmentStatus, status)];
@@ -585,13 +598,25 @@ export function mapTimeline(input: {
 		messages: input.messages,
 		runSegments: input.runSegments,
 	});
+	const deliveredByRun = new Map<string, string[]>();
+	for (const message of input.messages) {
+		if (message.direction !== "outbound" || message.runId === null) continue;
+		const trimmed = message.contentText.trim();
+		if (trimmed.length === 0) continue;
+		const list = deliveredByRun.get(message.runId) ?? [];
+		list.push(trimmed);
+		deliveredByRun.set(message.runId, list);
+	}
 	return timeline.map((item) => {
 		switch (item.kind) {
-			case "message":
-				return mapMessageSummary(item.message, item.segment);
+			case "message": {
+				const runDelivered =
+					item.segment !== undefined ? deliveredByRun.get(item.segment.runId) : undefined;
+				return mapMessageSummary(item.message, item.segment, runDelivered);
+			}
 			case "segment":
 				return item.liveTurn === undefined
-					? mapSegment(item.segment)
+					? mapSegment(item.segment, deliveredByRun.get(item.segment.runId))
 					: mapHarnessLiveTurn(item.liveTurn, delivered);
 			case "live-run":
 				return mapHarnessLiveTurn(item.turn, delivered);

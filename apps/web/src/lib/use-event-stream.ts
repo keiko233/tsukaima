@@ -24,6 +24,7 @@ const EVENT_TYPES = [
 	"plugin.status",
 	"schedule.changed",
 	"tools.changed",
+	"run.state",
 	"session.baseline",
 	"workspace.status",
 ] as const;
@@ -86,6 +87,12 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			// The row is already persisted, but its delivery status is still moving. Wait for
 			// `after.reply` instead of refetching the transcript twice for one answer.
 			refreshConversation(queryClient);
+			return;
+		case "run.state":
+			publishSessionStreamEvent(
+				event.sessionId,
+				event.run?.settled ? "run.settled" : "message.received",
+			);
 			return;
 		case "after.reply":
 			publishSessionStreamEvent(event.sessionId, "after.reply");

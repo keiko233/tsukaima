@@ -20,6 +20,7 @@ import type { AuditEntry } from "@tsukaima/sdk";
 import type { McpOAuthCallbackOutcome, McpOAuthCallbackParams } from "@tsukaima/contracts";
 import { loadConfig, type TsukaimaConfig } from "./config.ts";
 import {
+	lookupDurableConversationIdForSession,
 	lookupSessionIdForDurableConversation,
 	writeDomainAudit,
 } from "./lifecycle/boot-storage.ts";
@@ -37,6 +38,7 @@ import {
 	type McpOAuthCallbackHandler,
 } from "./lifecycle/plugin-bindings.ts";
 import { startLifecycleRuntime, stopLifecycleRuntime } from "./lifecycle/runtime-runner.ts";
+import { SessionConversationIndex } from "./lifecycle/session-id-index.ts";
 import type { LifecycleOptions, LifecycleState } from "./lifecycle/types.ts";
 import type { DailyFileLogSink } from "./logging.ts";
 import type { RuntimeSettings } from "./runtime-settings.ts";
@@ -270,8 +272,26 @@ export class TsukaimaLifecycle extends LifecycleServiceContainer {
 		return this.pluginSettings.publicView(pluginId);
 	}
 
+	readonly sessionIndex = new SessionConversationIndex();
+
+	bindSessionConversation(sessionId: string, durableConversationId: string): void {
+		this.sessionIndex.bind(sessionId, durableConversationId);
+	}
+
 	sessionIdForDurableConversation(durableConversationId: string): string | undefined {
-		return lookupSessionIdForDurableConversation(this.domainDatabase, durableConversationId);
+		const cached = this.sessionIndex.sessionIdFor(durableConversationId);
+		if (cached !== undefined) return cached;
+		const found = lookupSessionIdForDurableConversation(this.domainDatabase, durableConversationId);
+		if (found !== undefined) this.sessionIndex.bind(found, durableConversationId);
+		return found;
+	}
+
+	durableConversationIdForSession(sessionId: string): string | undefined {
+		const cached = this.sessionIndex.durableIdFor(sessionId);
+		if (cached !== undefined) return cached;
+		const found = lookupDurableConversationIdForSession(this.domainDatabase, sessionId);
+		if (found !== undefined) this.sessionIndex.bind(sessionId, found);
+		return found;
 	}
 
 	triggerStats() {
@@ -308,6 +328,7 @@ export class TsukaimaLifecycle extends LifecycleServiceContainer {
 	}
 
 	async stop(): Promise<void> {
+		this.sessionIndex.clear();
 		await stopLifecycleRuntime({
 			conversationHost: this.conversationHost,
 			dailyFileSink: this.dailyFileSink,

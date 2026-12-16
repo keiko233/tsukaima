@@ -141,6 +141,8 @@ export const liveRunStateSchema = z.object({
 	 * would repeat the same reasoning and tool calls.
 	 */
 	rounds: z.array(runRoundSchema).optional(),
+	/** Unified step count across all rounds of this segment. */
+	stepCount: z.number().int().nonnegative().optional(),
 	/** Model calls, reasoning, and tools from rounds that already finished, in run order. */
 	steps: z.array(runStepSchema).optional(),
 	/** Tool calls the model is still emitting, before they start executing. */
@@ -195,6 +197,7 @@ export const liveRunPatchSchema = z.object({
 	retry: liveRunRetrySchema.nullable().optional(),
 	revision: z.number().int().nonnegative().optional(),
 	settled: z.boolean().optional(),
+	stepCount: z.number().int().nonnegative().optional(),
 	steps: z.array(runStepSchema).optional(),
 	tools: z.array(liveToolCallSchema).optional(),
 	turns: z.number().int().nonnegative().optional(),

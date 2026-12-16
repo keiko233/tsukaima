@@ -113,6 +113,43 @@ export async function resolveRequestThreadId(request: Request): Promise<string |
 
 const MIN_COMPRESS_BYTES = 1_024;
 const JSON_CONTENT_TYPE = /^application\/(?:[a-z0-9.+-]+\+)?json\b/iu;
+const STREAMING_CONTENT_TYPE =
+	/^(?:text\/event-stream|application\/(?:x-ndjson|jsonl|ndjson|stream\+json|octet-stream)|multipart\/)/iu;
+const STREAMING_PATH_PATTERN =
+	/(?:^|\/)(?:events\/(?:stream|logs)|stream(?:\/|$)|subscribe(?:\/|$))/iu;
+
+function isStreamingResponse(request: Request, response: Response): boolean {
+	const contentType = response.headers.get("content-type") ?? "";
+	if (STREAMING_CONTENT_TYPE.test(contentType)) return true;
+	const transferEncoding = response.headers.get("transfer-encoding")?.toLowerCase() ?? "";
+	if (transferEncoding.includes("chunked")) return true;
+	if (response.headers.get("x-accel-buffering")?.toLowerCase() === "no") return true;
+	const accept = request.headers.get("accept")?.toLowerCase() ?? "";
+	if (accept.includes("text/event-stream")) return true;
+	const cacheControl = response.headers.get("cache-control")?.toLowerCase() ?? "";
+	if (cacheControl.includes("no-transform")) return true;
+	let pathname = "";
+	try {
+		pathname = new URL(request.url).pathname;
+	} catch {
+		pathname = request.url;
+	}
+	return STREAMING_PATH_PATTERN.test(pathname);
+}
+
+function passthroughStreamingResponse(response: Response): Response {
+	const headers = new Headers(response.headers);
+	const existingCache = headers.get("cache-control")?.toLowerCase() ?? "";
+	if (!existingCache.includes("no-transform")) {
+		headers.set("cache-control", "no-cache, no-transform");
+	}
+	headers.set("x-accel-buffering", "no");
+	return new Response(response.body, {
+		headers,
+		status: response.status,
+		statusText: response.statusText,
+	});
+}
 
 function negotiateEncoding(acceptEncoding: string | null): "br" | "gzip" | undefined {
 	if (acceptEncoding === null || acceptEncoding.trim().length === 0) return undefined;
@@ -147,6 +184,7 @@ export async function maybeCompressJsonResponse(
 ): Promise<Response> {
 	if (request.method === "HEAD" || response.body === null) return response;
 	if (response.status === 204 || response.status === 304) return response;
+	if (isStreamingResponse(request, response)) return passthroughStreamingResponse(response);
 	if (response.headers.has("content-encoding")) return response;
 	const contentType = response.headers.get("content-type") ?? "";
 	if (!JSON_CONTENT_TYPE.test(contentType)) return response;

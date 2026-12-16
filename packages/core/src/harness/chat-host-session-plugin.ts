@@ -127,6 +127,10 @@ export class ChatHostSessionPlugin {
 		return this.activeRuns.has(conversationId);
 	}
 
+	listActiveRuns(): readonly [string, RunTrackState][] {
+		return [...this.activeRuns.entries()];
+	}
+
 	getRunByOperation(operationId: string): RunTrackState | undefined {
 		return this.runsByOperation.get(operationId);
 	}

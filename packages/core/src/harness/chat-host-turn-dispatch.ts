@@ -34,7 +34,7 @@ import {
 } from "./chat-host-types.ts";
 import { imTurnRecord, type ImLogState } from "./im-records.ts";
 import type { createRunProgressObserver } from "./run-progress.ts";
-import type { RunTrackState } from "./run-track-state.ts";
+import { freezeBeforeSteer, type RunTrackState } from "./run-track-state.ts";
 
 export interface DispatchTurnSubmissionInput {
 	readonly activityId: string;
@@ -250,6 +250,10 @@ export class ChatHostTurnDispatcher {
 					? "steer"
 					: "followUp"
 				: "prompt";
+			if (sendMode === "steer") {
+				const activeRun = this.deps.getActiveRun(conversationId);
+				if (activeRun !== undefined) freezeBeforeSteer(activeRun);
+			}
 			const turnOptions = {
 				context: {
 					activityId: input.activityId,

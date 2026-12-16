@@ -12,7 +12,6 @@ import type {
 	MessagePage,
 	MessagePart,
 	MessageSummary,
-	RunSegmentSummary,
 	SessionsAbortResult,
 } from "@tsukaima/contracts";
 import type { HarnessLiveTurn } from "../use-harness-session";
@@ -24,6 +23,7 @@ import {
 	stripDeliveredPreview,
 	TSUKAIMA_ACTIVITY,
 } from "./tsukaima-messages";
+import { SessionTranscriptStore } from "../session-message-store";
 import { subscribeSessionStream, type SessionStreamEvent } from "./session-stream-bus";
 
 /** Matches the reverse-cursor page the WebUI transcript already requests. */
@@ -267,6 +267,7 @@ export function createTsukaimaConnection(
 		return resolvedDeps;
 	}
 	const control: ConnectionControl = { awaitingTerminal: false };
+	const store = new SessionTranscriptStore(sessionId);
 
 	return {
 		cancelRun: async (run) => {
@@ -274,27 +275,42 @@ export function createTsukaimaConnection(
 			await connection.abort({ sessionId: run.threadId || sessionId });
 		},
 		hydrate: async (threadId: string, options?: ChatHydrateOptions) => {
+			if (threadId !== store.sessionId) store.reset(threadId);
+			const token = store.currentToken();
 			const connection = await getDeps();
 			const page = await connection.fetchMessages({
 				limit: options?.limit ?? HYDRATE_PAGE_SIZE,
 				sessionId: threadId,
 				...(options?.before === undefined ? {} : { cursor: options.before }),
 			});
+			if (options?.before !== undefined) {
+				store.applyOlderPage(token, page);
+			} else {
+				store.applyLatestPage(token, page);
+			}
 			const turn = connection.getHarnessLiveTurn(threadId);
 			const active = turn !== undefined && isWorking(turn) ? turn : undefined;
+			const effectiveCursor =
+				options?.before !== undefined
+					? page.nextCursor
+					: (store.oldestLoadedCursor ?? page.nextCursor);
 			const result: ChatHydrationResult = {
 				activeRun: active === undefined ? null : { runId: liveRunId(active) },
 				interrupts: null,
-				// The live overlay only belongs on the newest page; an older page is history.
-				messages: mapTimeline({
-					...(options?.before === undefined && active !== undefined ? { liveTurn: active } : {}),
-					messages: page.messages,
-					runSegments: page.runSegments,
-				}),
+				// The live overlay only belongs on the newest page; an older page returns only the prepended slice.
+				messages: mapTimeline(
+					options?.before !== undefined
+						? { messages: page.messages, runSegments: page.runSegments }
+						: {
+								...(active !== undefined ? { liveTurn: active } : {}),
+								messages: store.orderedMessages(),
+								runSegments: store.orderedSegments(),
+							},
+				),
 				page:
-					page.nextCursor === null
+					effectiveCursor === null
 						? { truncated: false }
-						: { cursor: page.nextCursor, truncated: true },
+						: { cursor: effectiveCursor, truncated: true },
 			};
 			return result;
 		},
@@ -329,7 +345,7 @@ export function createTsukaimaConnection(
 			}
 		},
 		subscribe: (abortSignal?: AbortSignal) =>
-			streamSubscription(sessionId, getDeps, control, abortSignal),
+			streamSubscription(sessionId, getDeps, control, store, abortSignal),
 	};
 }
 
@@ -337,6 +353,7 @@ async function* streamSubscription(
 	sessionId: string,
 	getDeps: () => Promise<TsukaimaConnectionDeps>,
 	control: ConnectionControl,
+	store: SessionTranscriptStore,
 	abortSignal: AbortSignal | undefined,
 ): AsyncGenerator<StreamChunk> {
 	const deps = await getDeps();
@@ -346,10 +363,7 @@ async function* streamSubscription(
 	let projection: LiveProjection | undefined;
 	let lastTurn: HarnessLiveTurn | undefined;
 	let failedRunId: string | undefined;
-	let latest: { messages: MessageSummary[]; runSegments: RunSegmentSummary[] } = {
-		messages: [],
-		runSegments: [],
-	};
+
 	let chain: Promise<void> = Promise.resolve();
 
 	const notify = () => {
@@ -363,7 +377,8 @@ async function* streamSubscription(
 		notify();
 	};
 	const currentTurn = () => deps.getHarnessLiveTurn(sessionId);
-	const delivered = (turn: HarnessLiveTurn | undefined) => deliveredTextsFor(latest.messages, turn);
+	const delivered = (turn: HarnessLiveTurn | undefined) =>
+		deliveredTextsFor(store.orderedMessages(), turn);
 
 	const phaseSnapshot = (turn: HarnessLiveTurn): StreamChunk => ({
 		activityType: TSUKAIMA_ACTIVITY.phase,
@@ -400,8 +415,8 @@ async function* streamSubscription(
 			snapshotChunk(
 				mapTimeline({
 					...(turn === undefined ? {} : { liveTurn: turn }),
-					messages: latest.messages,
-					runSegments: latest.runSegments,
+					messages: store.orderedMessages(),
+					runSegments: store.orderedSegments(),
 				}),
 			),
 		);
@@ -478,10 +493,10 @@ async function* streamSubscription(
 	};
 
 	const refreshTranscript = async (): Promise<boolean> => {
+		const token = store.currentToken();
 		try {
 			const page = await deps.fetchMessages({ limit: HYDRATE_PAGE_SIZE, sessionId });
-			latest = { messages: page.messages, runSegments: page.runSegments };
-			return true;
+			return store.applyLatestPage(token, page);
 		} catch {
 			return false;
 		}

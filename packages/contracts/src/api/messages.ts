@@ -115,6 +115,8 @@ export const runSegmentSummarySchema = z.object({
 	triggerKind: runSegmentTriggerKindSchema,
 	status: runSegmentStatusSchema,
 	roundCount: z.number().int().nonnegative().optional(),
+	/** Unified step count computed via `computeRunStepCount`, identical across collapsed and expanded views. */
+	stepCount: z.number().int().nonnegative().optional(),
 	roundsLoaded: z.boolean().optional(),
 	rounds: z.array(runRoundSchema),
 	finalMessageId: z.string().nullable(),

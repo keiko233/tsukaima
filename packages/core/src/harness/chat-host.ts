@@ -66,6 +66,7 @@ import type {
 	ConversationContextInspection,
 	DurableConversationHostOptions,
 	InspectConversationContextOptions,
+	LiveRunSnapshot,
 	RawHostToolInfo,
 	SeedConversationBaselineResult,
 	SubmissionAnswerResolution,
@@ -73,7 +74,9 @@ import type {
 import { imEnvelopeRecord, imLogState, imModelProjection, type ImLogState } from "./im-records.ts";
 import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
 import { createRunProgressObserver } from "./run-progress.ts";
+import { liveRunSnapshot } from "./run-track-state.ts";
 import { ConversationSessionCache } from "./session-cache.ts";
+import { ThreadEventBus } from "./thread-event-bus.ts";
 import {
 	TSUKAIMA_CHAT_HARNESS_NAME,
 	assertNoCodingToolsOnChatSurface,
@@ -203,6 +206,7 @@ export class TanStackConversationHost
 	private readonly discoveredToolsByThread = new Map<string, Set<string>>();
 	private readonly toolAccessCache = new Map<string, ThreadToolAccessState>();
 	private readonly sessionCache: ConversationSessionCache;
+	private readonly threadEvents = new ThreadEventBus();
 	private readonly resolvedAdapterByThread = new Map<string, AnyTextAdapter>();
 	private explicitAdapter = false;
 	private closed = false;
@@ -252,6 +256,7 @@ export class TanStackConversationHost
 				this.turnDispatcher.hasActiveSubmissions(threadId),
 			maxOpenSessions: options.maxOpenSessions,
 			onEvict: (threadId) => {
+				this.threadEvents.detachSession(threadId);
 				this.resolvedAdapterByThread.delete(threadId);
 				this.contextCoordinator.clearConversation(threadId);
 			},
@@ -494,7 +499,11 @@ export class TanStackConversationHost
 	async openSession(threadId: string): Promise<HarnessSession> {
 		return this.sessionCache.open(
 			threadId,
-			() => this.harnessHost.open(this.chatHarness, { threadId }),
+			async () => {
+				const session = await this.harnessHost.open(this.chatHarness, { threadId });
+				this.threadEvents.attachSession(threadId, (handler) => session.onEvent(handler));
+				return session;
+			},
 			() => this.closed,
 		);
 	}
@@ -527,27 +536,24 @@ export class TanStackConversationHost
 	}
 
 	subscribeEvents(threadId: string, listener: (event: SessionEvent) => void): () => void {
-		let stopped = false;
-		let unsubscribe: (() => void) | undefined;
+		const unsubscribe = this.threadEvents.subscribe(threadId, listener);
 		const releasePin = this.sessionCache.addSubscriber(threadId);
-		void this.openSession(threadId)
-			.then((session) => {
-				if (stopped) return;
-				unsubscribe = session.onEvent((live) => {
-					listener({
-						cursor: "live",
-						event: live.event,
-						operationId: live.operationId,
-						threadId,
-					});
-				});
-			})
-			.catch(() => undefined);
+		void this.openSession(threadId).catch(() => undefined);
 		return () => {
-			stopped = true;
-			unsubscribe?.();
+			unsubscribe();
 			releasePin();
 		};
+	}
+
+	getActiveRunSnapshot(conversationId: string): LiveRunSnapshot | undefined {
+		const run = this.sessionPlugin.getActiveRun(conversationId);
+		return run === undefined ? undefined : liveRunSnapshot(conversationId, run);
+	}
+
+	listActiveRunSnapshots(): LiveRunSnapshot[] {
+		return this.sessionPlugin
+			.listActiveRuns()
+			.map(([conversationId, run]) => liveRunSnapshot(conversationId, run));
 	}
 
 	async waitForAnswer(
@@ -991,6 +997,7 @@ export class TanStackConversationHost
 		await this.harnessHost.close({ recoverable: options?.recoverable === true });
 		await this.turnDispatcher.waitForPendingSubmissions();
 		await waitForPendingTransactions();
+		this.threadEvents.clear();
 		this.sessionCache.clear();
 	}
 
