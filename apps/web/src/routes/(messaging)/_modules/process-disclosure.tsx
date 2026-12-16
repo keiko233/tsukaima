@@ -2,7 +2,6 @@
 
 import { ChevronDown, Loader2 } from "lucide-react";
 import { useState } from "react";
-import { client } from "@/lib/api";
 import type { RunCardDefault } from "@/lib/run-card-preference";
 import { m } from "@/paraglide/messages";
 import { LiveTurnPartsView } from "./live-run-message";
@@ -219,6 +218,7 @@ export function LazyProcessDisclosure({
 		if (loading) return;
 		setLoading(true);
 		try {
+			const { client } = await import("@/lib/api");
 			const res = await client.admin.sessions.runSteps({ runSegmentId: segmentId, sessionId });
 			setRounds(runRoundsToProcessRounds(res.rounds ?? []));
 		} catch {
