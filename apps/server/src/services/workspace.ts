@@ -39,7 +39,12 @@ import {
 } from "./sandbox-files.ts";
 import type { MediaService } from "./media-service.ts";
 import { inspectWorkspaceGit } from "./workspace-git.ts";
-import { SANDBOX_MAX_ACTIVE_PER_PARENT } from "./workspace-authorization.ts";
+import {
+	SANDBOX_MAX_ACTIVE_PER_PARENT,
+	type CreateWorkspaceResult,
+	type SandboxRequester,
+	type WorkspaceModelSelection,
+} from "./workspace-types.ts";
 
 const WORKSPACE_CAPABILITIES = ["coding"];
 const SANDBOX_CAPABILITIES = ["sandbox"];
@@ -112,17 +117,7 @@ export interface CreateWorkspaceInput {
 }
 
 /** A workspace model may omit the provider (active default) or omit modelId when provider is given. */
-export interface WorkspaceModelSelection {
-	readonly modelId?: string;
-	readonly providerId?: string;
-}
-
-export interface CreateWorkspaceResult {
-	readonly chatId: string;
-	readonly sessionId: string;
-	readonly taskId: string | null;
-	readonly workspaceKind: WorkspaceKind;
-}
+export type { CreateWorkspaceResult, SandboxRequester, WorkspaceModelSelection };
 
 export interface StartWorkspaceTaskInput {
 	readonly goal: string;
@@ -130,11 +125,6 @@ export interface StartWorkspaceTaskInput {
 		readonly messageId?: string | undefined;
 		readonly sessionId: string;
 	}[];
-}
-
-export interface SandboxRequester {
-	readonly isAdmin: boolean;
-	readonly senderPlatformId: string | undefined;
 }
 
 type WorkspaceRow = typeof workspaceSessions.$inferSelect;

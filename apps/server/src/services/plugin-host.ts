@@ -1,19 +1,11 @@
 import {
 	allocateModelToolNames,
-	cancelVideoJobPluginModel,
-	completePluginModel,
 	createPluginContext,
-	collectPluginModels,
-	decideChoicePluginModel,
-	generateImagePluginModel,
 	hasPermission,
 	LocalStorageBridge,
-	pollVideoJobPluginModel,
 	providerSafeToolName,
 	resolveToolName,
 	resolveToolPolicy,
-	submitVideoJobPluginModel,
-	synthesizeSpeechPluginModel,
 	type AuditEntry,
 	type TsukaimaPlugin,
 	type PluginContext,
@@ -33,7 +25,6 @@ import {
 	type PluginModelInfo,
 	type PluginModelProvider,
 	type PluginModelQuery,
-	type PluginRpcHandler,
 	type PluginSettingsApi,
 	type PluginTool,
 	type PluginToolInvocationResult,
@@ -82,6 +73,8 @@ import {
 	persistPluginLifecycleState,
 } from "./plugin-host-persistence.ts";
 import { PluginIngressService } from "./plugin-ingress.ts";
+import { PluginModelBroker } from "./plugin-model-broker.ts";
+import { PluginRpcRegistry } from "./plugin-rpc-registry.ts";
 import type { KeyvCache } from "@tsukaima/cache";
 
 export interface PluginHostOptions {
@@ -201,15 +194,13 @@ export class PluginHost {
 	 * process memory cannot accidentally treat a manifest-only plugin as executable.
 	 */
 	readonly #runtimeModules = new Set<string>();
-	readonly #modelProviders = new Map<string, PluginModelProvider>();
-	readonly #modelProviderOwners = new Map<string, string>();
+	readonly #models: PluginModelBroker;
 	readonly #prepared = new Set<string>();
 	readonly #registry = new PluginRegistry();
-	readonly #rpcHandlers = new Map<string, PluginRpcHandler>();
+	readonly #rpc: PluginRpcRegistry;
 	readonly #requests: RequestService;
 	readonly #started: string[] = [];
 	readonly #statuses: PluginStatusStore;
-	readonly #rpcOwners = new Map<string, string>();
 	readonly #cache: KeyvCache | undefined;
 	readonly #database: (() => TsukaimaDatabase | undefined) | undefined;
 	readonly #media: MediaService | undefined;
@@ -234,6 +225,13 @@ export class PluginHost {
 		this.#turnSender = options.turnSender;
 		this.#hooks = options.hooks;
 		this.#logger = options.logger.child("tsukaima::server::plugins");
+		this.#models = new PluginModelBroker({
+			...(options.onHostModelMessage === undefined
+				? {}
+				: { onHostModelMessage: options.onHostModelMessage }),
+			...(options.onModelMessage === undefined ? {} : { onModelMessage: options.onModelMessage }),
+		});
+		this.#rpc = new PluginRpcRegistry(this.#logger);
 		this.#requests = options.requests;
 		this.channels = options.channels;
 		this.settings = options.settings;
@@ -309,15 +307,11 @@ export class PluginHost {
 								retainData: state.retainData,
 							},
 						}),
-				modelProviders: [...this.#modelProviderOwners.entries()]
-					.filter(([, owner]) => owner === installed.manifest.name)
-					.map(([providerId]) => providerId),
+				modelProviders: this.#models.providerIdsForOwner(installed.manifest.name),
 				name: installed.manifest.name,
 				permissions: installed.manifest.permissions,
 				runMode: installed.runMode,
-				rpcMethods: [...this.#rpcOwners.entries()]
-					.filter(([, owner]) => owner === installed.manifest.name)
-					.map(([method]) => method),
+				rpcMethods: this.#rpc.methodsForOwner(installed.manifest.name),
 				secretKeys: installed.manifest.secretKeys,
 				secretsSet: [...view.secretsSet],
 				status: this.#statuses.get(installed.manifest.name) ?? null,
@@ -394,33 +388,21 @@ export class PluginHost {
 
 	/** Model providers contributed by started plugins, first registration wins. */
 	modelProviders(): readonly PluginModelProvider[] {
-		return [...this.#modelProviders.values()];
+		return this.#models.providers();
 	}
 
 	modelProvider(providerId: string): PluginModelProvider | undefined {
-		return this.#modelProviders.get(providerId);
+		return this.#models.provider(providerId);
 	}
 
 	/** Registers a host-owned or plugin-owned model provider into the shared registry. */
 	registerModelProvider(ownerId: string, provider: PluginModelProvider): () => void {
-		if (this.#modelProviders.has(provider.id)) {
-			throw new Error(`Model provider ${provider.id} is already registered`);
-		}
-		this.#modelProviders.set(provider.id, provider);
-		this.#modelProviderOwners.set(provider.id, ownerId);
-		return () => {
-			this.#modelProviders.delete(provider.id);
-			this.#modelProviderOwners.delete(provider.id);
-		};
+		return this.#models.registerProvider(ownerId, provider);
 	}
 
 	/** Secret-free model catalog reported by started providers, stamped with plugin owners. */
 	async listModels(query?: PluginModelQuery): Promise<readonly PluginModelInfo[]> {
-		const catalog = await collectPluginModels(this.#modelProviders.values(), query);
-		return catalog.map((model) => {
-			const ownerId = this.#modelProviderOwners.get(model.providerId);
-			return ownerId === undefined ? model : { ...model, pluginId: ownerId };
-		});
+		return await this.#models.listModels(query);
 	}
 
 	/**
@@ -431,9 +413,7 @@ export class PluginHost {
 		request: PluginModelCompleteRequest,
 		capability: string,
 	): Promise<PluginModelCompleteResult> {
-		return await completePluginModel(this.#modelProviders, request, {
-			onMessage: (message) => this.#options.onHostModelMessage?.(message, capability),
-		});
+		return await this.#models.completeHost(request, capability);
 	}
 
 	/**
@@ -443,30 +423,26 @@ export class PluginHost {
 		request: PluginDecisionChoiceRequest,
 		capability = "decision.choice",
 	): Promise<PluginDecisionChoiceResult> {
-		return await decideChoicePluginModel(this.#modelProviders, request, {
-			onMessage: (message) => this.#options.onHostModelMessage?.(message, capability),
-		});
+		return await this.#models.decideChoiceHost(request, capability);
 	}
 
-	/**
-	 * Runs image generation through a registered provider implementing `generateImage`.
-	 */
+	/** Runs image generation through a registered provider implementing `generateImage`. */
 	async generateImageModel(
 		request: PluginImageGenerateRequest,
 	): Promise<PluginImageGenerateResult> {
-		return await generateImagePluginModel(this.#modelProviders, request);
+		return await this.#models.generateImage(request);
 	}
 
 	/** Runs speech synthesis through a registered provider implementing `synthesizeSpeech`. */
 	async synthesizeSpeechModel(
 		request: PluginSpeechSynthesizeRequest,
 	): Promise<PluginSpeechSynthesizeResult> {
-		return await synthesizeSpeechPluginModel(this.#modelProviders, request);
+		return await this.#models.synthesizeSpeech(request);
 	}
 
 	/** Submits an async video generation job through a registered provider. */
 	async submitVideoJobModel(request: PluginVideoGenerateRequest): Promise<PluginVideoJobHandle> {
-		return await submitVideoJobPluginModel(this.#modelProviders, request);
+		return await this.#models.submitVideoJob(request);
 	}
 
 	/** Polls an async video generation job handle. */
@@ -474,45 +450,21 @@ export class PluginHost {
 		handle: PluginVideoJobHandle,
 		signal?: AbortSignal,
 	): Promise<PluginVideoJobStatus> {
-		return await pollVideoJobPluginModel(this.#modelProviders, handle, signal);
+		return await this.#models.pollVideoJob(handle, signal);
 	}
 
 	/** Cancels an async video generation job if the provider supports cancellation. */
 	async cancelVideoJobModel(handle: PluginVideoJobHandle): Promise<void> {
-		await cancelVideoJobPluginModel(this.#modelProviders, handle);
+		await this.#models.cancelVideoJob(handle);
 	}
 
 	/** Invoke a WebUI-visible plugin RPC method. Methods are namespaced by plugin id. */
 	async invokeRpc(method: string, input: unknown, pluginId?: string): Promise<unknown> {
-		if (pluginId !== undefined && !method.startsWith(`${pluginId}.`)) {
-			throw new Error(`Plugin RPC method ${method} does not belong to ${pluginId}`);
-		}
-		const handler = this.#rpcHandlers.get(method);
-		if (handler === undefined) throw new Error(`Unknown plugin RPC method: ${method}`);
-		const owner = this.#rpcOwners.get(method) ?? pluginId;
-		const startedAt = performance.now();
-		this.#logger.trace("plugin RPC invoked", { method, pluginId: owner });
-		try {
-			const result = await handler(input);
-			this.#logger.debug("plugin RPC completed", {
-				durationMs: Math.round(performance.now() - startedAt),
-				method,
-				pluginId: owner,
-			});
-			return result;
-		} catch (error) {
-			this.#logger.warn("plugin RPC failed", {
-				durationMs: Math.round(performance.now() - startedAt),
-				error,
-				method,
-				pluginId: owner,
-			});
-			throw error;
-		}
+		return await this.#rpc.invoke(method, input, pluginId);
 	}
 
 	rpcMethods(): readonly string[] {
-		return [...this.#rpcHandlers.keys()];
+		return this.#rpc.methods();
 	}
 
 	/**
@@ -907,10 +859,8 @@ export class PluginHost {
 			}
 		}
 		this.#started.length = 0;
-		this.#rpcHandlers.clear();
-		this.#rpcOwners.clear();
-		this.#modelProviders.clear();
-		this.#modelProviderOwners.clear();
+		this.#rpc.clear();
+		this.#models.clear();
 	}
 
 	async applySettings(pluginId: string, patch: Record<string, unknown>): Promise<unknown> {
@@ -1178,9 +1128,7 @@ export class PluginHost {
 			});
 			this.#logger.trace("plugin registered surfaces", {
 				pluginId,
-				rpcMethods: [...this.#rpcOwners.entries()]
-					.filter(([, owner]) => owner === pluginId)
-					.map(([method]) => method),
+				rpcMethods: this.#rpc.methodsForOwner(pluginId),
 				tools: context.tools.list().map((tool) => tool.name),
 			});
 			if (context.tools.list().length > 0) {
@@ -1217,16 +1165,8 @@ export class PluginHost {
 		}
 		const index = this.#started.indexOf(pluginId);
 		if (index !== -1) this.#started.splice(index, 1);
-		for (const [method, owner] of this.#rpcOwners) {
-			if (owner !== pluginId) continue;
-			this.#rpcHandlers.delete(method);
-			this.#rpcOwners.delete(method);
-		}
-		for (const [providerId, owner] of this.#modelProviderOwners) {
-			if (owner !== pluginId) continue;
-			this.#modelProviders.delete(providerId);
-			this.#modelProviderOwners.delete(providerId);
-		}
+		this.#rpc.removeByOwner(pluginId);
+		this.#models.removeByOwner(pluginId);
 		this.ingress.clearPlugin(pluginId);
 		this.#statuses.clear(pluginId);
 		this.#prepared.delete(pluginId);
@@ -1262,89 +1202,8 @@ export class PluginHost {
 			get: async () => this.settings.read(pluginId),
 			onChange: (handler) => this.settings.onChange(pluginId, handler),
 		};
-		const models = {
-			getProvider: (id: string) => this.#modelProviders.get(id),
-			listProviders: () => [...this.#modelProviders.values()],
-			listModels: (query?: PluginModelQuery) => this.listModels(query),
-			findModel: async (modelId: string, providerId?: string) => {
-				const catalog = await collectPluginModels(
-					this.#modelProviders.values(),
-					providerId === undefined ? {} : { providerId },
-				);
-				const found = catalog.find((model) => model.id === modelId);
-				if (found === undefined) return undefined;
-				const ownerId = this.#modelProviderOwners.get(found.providerId);
-				return ownerId === undefined ? found : { ...found, pluginId: ownerId };
-			},
-			complete: async (request: PluginModelCompleteRequest) =>
-				await completePluginModel(
-					this.#modelProviders,
-					request,
-					this.#options.onModelMessage === undefined
-						? {}
-						: {
-								onMessage: (message) => {
-									this.#options.onModelMessage?.(message, pluginId);
-								},
-							},
-				),
-			embed: async (request: Parameters<NonNullable<PluginModelProvider["embed"]>>[0]) => {
-				return await this.#runEmbedding(request);
-			},
-			embedding: async (request: Parameters<NonNullable<PluginModelProvider["embed"]>>[0]) => {
-				return await this.#runEmbedding(request);
-			},
-			transcribeAudio: async (
-				request: Parameters<NonNullable<PluginModelProvider["transcribeAudio"]>>[0],
-			) => {
-				return await this.#runAudioTranscribe(request);
-			},
-			audioTranscribe: async (
-				request: Parameters<NonNullable<PluginModelProvider["transcribeAudio"]>>[0],
-			) => {
-				return await this.#runAudioTranscribe(request);
-			},
-			decideChoice: async (request: PluginDecisionChoiceRequest) =>
-				await decideChoicePluginModel(
-					this.#modelProviders,
-					request,
-					this.#options.onModelMessage === undefined
-						? {}
-						: {
-								onMessage: (message) => {
-									this.#options.onModelMessage?.(message, pluginId);
-								},
-							},
-				),
-			synthesizeSpeech: async (request: PluginSpeechSynthesizeRequest) =>
-				await synthesizeSpeechPluginModel(this.#modelProviders, request),
-			generateImage: async (request: PluginImageGenerateRequest) =>
-				await generateImagePluginModel(this.#modelProviders, request),
-			submitVideoJob: async (request: PluginVideoGenerateRequest) =>
-				await submitVideoJobPluginModel(this.#modelProviders, request),
-			pollVideoJob: async (handle: PluginVideoJobHandle, signal?: AbortSignal) =>
-				await pollVideoJobPluginModel(this.#modelProviders, handle, signal),
-			cancelVideoJob: async (handle: PluginVideoJobHandle) => {
-				await cancelVideoJobPluginModel(this.#modelProviders, handle);
-			},
-			registerProvider: (provider: PluginModelProvider): (() => void) =>
-				this.registerModelProvider(pluginId, provider),
-		};
-		const rpc = {
-			list: () => [...this.#rpcHandlers.keys()].map((method) => ({ method })),
-			register: (method: string, handler: PluginRpcHandler): (() => void) => {
-				const name = `${pluginId}.${method}`;
-				if (this.#rpcHandlers.has(name)) {
-					throw new Error(`Plugin RPC method ${name} is already registered`);
-				}
-				this.#rpcHandlers.set(name, handler);
-				this.#rpcOwners.set(name, pluginId);
-				return () => {
-					this.#rpcHandlers.delete(name);
-					this.#rpcOwners.delete(name);
-				};
-			},
-		};
+		const models = this.#models.forPlugin(pluginId);
+		const rpc = this.#rpc.forPlugin(pluginId);
 		const runMode = this.#registry.get(pluginId)?.runMode ?? "host";
 		const storage =
 			this.#storage?.bridge(pluginId, manifest.permissions) ?? new LocalStorageBridge();
@@ -1439,71 +1298,5 @@ export class PluginHost {
 			settings,
 			audit: { record: async (entry: AuditEntry) => this.#audit(entry) },
 		});
-	}
-
-	async #providersForCapability(
-		modelId: string | undefined,
-		capability: string,
-	): Promise<readonly PluginModelProvider[]> {
-		const providers = [...this.#modelProviders.values()];
-		const matching: PluginModelProvider[] = [];
-		const fallback: PluginModelProvider[] = [];
-		for (const provider of providers) {
-			if ((await provider.isConfigured?.()) === false) continue;
-			let descriptors:
-				| Awaited<ReturnType<NonNullable<PluginModelProvider["listModels"]>>>
-				| undefined;
-			try {
-				descriptors = await provider.listModels?.();
-			} catch {
-				descriptors = undefined;
-			}
-			if (descriptors === undefined) {
-				fallback.push(provider);
-				continue;
-			}
-			const matches =
-				modelId === undefined
-					? descriptors.some((model) => model.capabilities.includes(capability))
-					: descriptors.some(
-							(model) => model.id === modelId && model.capabilities.includes(capability),
-						);
-			if (matches) matching.push(provider);
-		}
-		return matching.length > 0 ? matching : fallback;
-	}
-
-	async #runEmbedding(request: Parameters<NonNullable<PluginModelProvider["embed"]>>[0]) {
-		const candidates = await this.#providersForCapability(request.modelId, "embedding");
-		let lastError: unknown;
-		for (const provider of candidates) {
-			try {
-				if (provider.embed !== undefined) return await provider.embed(request);
-				if (provider.embedding !== undefined) return await provider.embedding.embed(request);
-			} catch (error) {
-				lastError = error;
-			}
-		}
-		if (lastError instanceof Error) throw lastError;
-		throw new Error(`No embedding provider for ${request.modelId ?? "default"}`);
-	}
-
-	async #runAudioTranscribe(
-		request: Parameters<NonNullable<PluginModelProvider["transcribeAudio"]>>[0],
-	) {
-		const candidates = await this.#providersForCapability(request.modelId, "audio.transcribe");
-		let lastError: unknown;
-		for (const provider of candidates) {
-			try {
-				if (provider.transcribeAudio !== undefined) return await provider.transcribeAudio(request);
-				if (provider.audioTranscribe !== undefined) {
-					return await provider.audioTranscribe.transcribeAudio(request);
-				}
-			} catch (error) {
-				lastError = error;
-			}
-		}
-		if (lastError instanceof Error) throw lastError;
-		throw new Error(`No audio-transcribe provider for ${request.modelId ?? "default"}`);
 	}
 }

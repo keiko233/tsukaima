@@ -3,21 +3,12 @@ import type { ConversationPolicy } from "@tsukaima/contracts";
 import type { ResolvedImCallerContext } from "./im-caller-context.ts";
 import {
 	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
+	SANDBOX_MAX_ACTIVE_PER_PARENT,
 	SANDBOX_WORKSPACE_TOOL_NAMES,
-} from "./workspace-tools.ts";
+	type WorkspaceCallerAuthorization,
+} from "./workspace-types.ts";
 
-export interface WorkspaceCallerAuthorization {
-	readonly allowed: boolean;
-	readonly callerId?: string;
-	readonly channelId?: string;
-	readonly chatKind?: string;
-	readonly isAdmin?: boolean;
-	readonly platformConversationId?: string;
-	readonly reason?: string;
-	readonly sessionId?: string;
-}
-
-export const SANDBOX_MAX_ACTIVE_PER_PARENT = 10;
+export { SANDBOX_MAX_ACTIVE_PER_PARENT, type WorkspaceCallerAuthorization };
 
 const IM_DELEGATION_TOOL_NAMES: ReadonlySet<string> = new Set(IM_WORKSPACE_DELEGATION_TOOL_NAMES);
 
