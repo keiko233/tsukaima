@@ -7,28 +7,23 @@ import type { GitIdentity } from "./git-identity.ts";
 import type { PromptHookService } from "./prompt-hooks.ts";
 import type { ScheduleService } from "./schedule-service.ts";
 import type { SessionMessagingService } from "./session-messaging.ts";
-import type { WorkspaceService } from "./workspace.ts";
+import {
+	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
+	SANDBOX_WORKSPACE_TOOL_NAMES,
+	type WorkspaceCallerAuthorization,
+	type WorkspaceToolServicePort,
+} from "./workspace-types.ts";
 
 export const WORKSPACE_TOOLS_EXTENSION_NAME = "tsukaima-workspace-tools";
 export const WORKSPACE_GIT_IDENTITY_TOOL_NAME = "workspace_git_identity";
 /** Workspace tools that must never be discoverable from chat, IM, task, or plugin surfaces. */
 export const WORKSPACE_CODING_TOOL_NAMES = [WORKSPACE_GIT_IDENTITY_TOOL_NAME] as const;
-/**
- * Governed delegation tools exposed to authorized IM conversations (`private`/`group` when
- * `policy.workspaceDelegationEnabled === true`). Strictly excludes coding tools and prompt hooks.
- */
-export const IM_WORKSPACE_DELEGATION_TOOL_NAMES = [
-	"workspace_spawn",
-	"workspace_status",
-	"workspace_send",
-	"session_lookup",
-] as const;
-/** Isolated document/data workspaces available to ordinary private/group chat participants. */
-export const SANDBOX_WORKSPACE_TOOL_NAMES = [
-	"sandbox_spawn",
-	"sandbox_status",
-	"sandbox_send",
-] as const;
+export {
+	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
+	SANDBOX_WORKSPACE_TOOL_NAMES,
+	type WorkspaceCallerAuthorization,
+	type WorkspaceToolServicePort,
+};
 export const WORKSPACE_TOOL_NAMES = [
 	...IM_WORKSPACE_DELEGATION_TOOL_NAMES,
 	...SANDBOX_WORKSPACE_TOOL_NAMES,
@@ -36,17 +31,6 @@ export const WORKSPACE_TOOL_NAMES = [
 	"hook_list",
 	...WORKSPACE_CODING_TOOL_NAMES,
 ] as const;
-
-export interface WorkspaceCallerAuthorization {
-	readonly allowed: boolean;
-	readonly callerId?: string;
-	readonly channelId?: string;
-	readonly chatKind?: string;
-	readonly isAdmin?: boolean;
-	readonly platformConversationId?: string;
-	readonly reason?: string;
-	readonly sessionId?: string;
-}
 
 export interface WorkspaceToolsOptions {
 	readonly audit?: (entry: AuditEntry) => Promise<void> | void;
@@ -68,7 +52,7 @@ export interface WorkspaceToolsOptions {
 	readonly promptHooks: PromptHookService;
 	readonly resolveSessionId: (durableConversationId: string) => Promise<string | undefined>;
 	readonly schedules?: ScheduleService;
-	readonly workspace: WorkspaceService;
+	readonly workspace: WorkspaceToolServicePort;
 }
 
 function text(value: unknown): { output: { text: string; type: "text" }[] } {

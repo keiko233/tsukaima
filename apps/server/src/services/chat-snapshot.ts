@@ -15,7 +15,9 @@ import {
 	messages,
 	socialProfiles,
 } from "@tsukaima/db";
-import type { TsukaimaLifecycle } from "../lifecycle.ts";
+import type { ConversationExecutionLock, TanStackConversationHost } from "@tsukaima/core";
+import type { TsukaimaDatabase } from "@tsukaima/db";
+import type { AuditEntry } from "@tsukaima/sdk";
 import { warmDedupeKey } from "./memory-service.ts";
 
 type ConversationDbRow = typeof conversations.$inferSelect;
@@ -95,8 +97,17 @@ function emptyPreview(blocks: readonly ChatSnapshotBlock[]): ChatSnapshotPreview
  * every apply first captures an undo checkpoint. Shared/global/user/persona memory is never
  * mutated; it is surfaced as an explicit, previewed quarantine scope.
  */
+/** Narrow host port consumed by `ChatSnapshotService` (breaks the lifecycle <-> chat-snapshot cycle). */
+export interface ChatSnapshotHostPort {
+	readonly conversationHost: TanStackConversationHost | undefined;
+	readonly domainDatabase: TsukaimaDatabase | undefined;
+	readonly executionLock: ConversationExecutionLock;
+	readonly memory: { scheduleEmbeddingBackfill(): unknown };
+	writeAudit(entry: AuditEntry): Promise<void>;
+}
+
 export class ChatSnapshotService {
-	constructor(private readonly lifecycle: TsukaimaLifecycle) {}
+	constructor(private readonly lifecycle: ChatSnapshotHostPort) {}
 
 	private database() {
 		const database = this.lifecycle.domainDatabase;
