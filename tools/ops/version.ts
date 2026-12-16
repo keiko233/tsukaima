@@ -6,6 +6,7 @@ const SEMVER =
 	/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
 
 const WORKSPACE_DIRECTORIES = ["apps", "packages", "plugins", "tools"] as const;
+const CARGO_MANIFEST_RELATIVE_PATHS = ["tools/device-agent-linux/Cargo.toml"] as const;
 
 export interface VersionMismatch {
 	readonly file: string;
@@ -130,13 +131,66 @@ export function workspaceManifestPaths(root: string): readonly string[] {
 	return paths.toSorted();
 }
 
+/** Existing Cargo manifests that must carry the workspace VERSION verbatim. */
+export function cargoManifestPaths(root: string): readonly string[] {
+	const paths: string[] = [];
+	for (const relativePath of CARGO_MANIFEST_RELATIVE_PATHS) {
+		const manifest = join(root, relativePath);
+		if (existsSync(manifest)) paths.push(manifest);
+	}
+	return paths.toSorted();
+}
+
+export function readCargoPackageVersion(content: string): string | undefined {
+	let inPackageSection = false;
+	for (const line of content.split(/\r?\n/u)) {
+		const trimmed = line.trim();
+		if (trimmed.startsWith("[")) {
+			inPackageSection = /^\[package\]\s*(?:#.*)?$/u.test(trimmed);
+			continue;
+		}
+		if (!inPackageSection) continue;
+		const match = /^\s*version\s*=\s*"([^"]*)"/u.exec(line);
+		if (match !== null) return match[1];
+	}
+	return undefined;
+}
+
+export function updateCargoPackageVersion(content: string, next: string): string {
+	let inPackageSection = false;
+	let updated = false;
+	const lines = content.split("\n");
+	const rewritten = lines.map((line) => {
+		const trimmed = line.trim();
+		if (trimmed.startsWith("[")) {
+			inPackageSection = /^\[package\]\s*(?:#.*)?$/u.test(trimmed);
+			return line;
+		}
+		if (!inPackageSection || updated) return line;
+		const match = /^(\s*version\s*=\s*")([^"]*)(".*)$/u.exec(line);
+		if (match === null) return line;
+		updated = true;
+		return `${match[1]}${next}${match[3]}`;
+	});
+	if (!updated) {
+		throw new Error("Cargo.toml is missing a [package] version field");
+	}
+	return rewritten.join("\n");
+}
+
 export function checkManifestVersions(root: string, expected: string): VersionCheck {
 	const mismatches: VersionMismatch[] = [];
 	for (const path of workspaceManifestPaths(root)) {
 		const manifest = JSON.parse(readFileSync(path, "utf8")) as { version?: unknown };
 		const version = typeof manifest.version === "string" ? manifest.version : "(missing)";
 		if (version !== expected) {
-			mismatches.push({ file: path.slice(root.length + 1), version });
+			mismatches.push({ file: forkFileName(path.slice(root.length + 1)), version });
+		}
+	}
+	for (const path of cargoManifestPaths(root)) {
+		const version = readCargoPackageVersion(readFileSync(path, "utf8")) ?? "(missing)";
+		if (version !== expected) {
+			mismatches.push({ file: forkFileName(path.slice(root.length + 1)), version });
 		}
 	}
 	return { expected, mismatches, version: expected };
@@ -166,6 +220,12 @@ export function bumpVersions(root: string, next: string): readonly string[] {
 		if (manifest.version === next) continue;
 		manifest.version = next;
 		writeFileSync(path, `${JSON.stringify(manifest, null, "\t")}\n`);
+		changed.push(forkFileName(path.slice(root.length + 1)));
+	}
+	for (const path of cargoManifestPaths(root)) {
+		const content = readFileSync(path, "utf8");
+		if (readCargoPackageVersion(content) === next) continue;
+		writeFileSync(path, updateCargoPackageVersion(content, next));
 		changed.push(forkFileName(path.slice(root.length + 1)));
 	}
 	return changed;
@@ -232,7 +292,7 @@ if (import.meta.main) {
 			assertVersionIncrease(version, option(argv, "--previous"));
 			console.log(`version ${version} is a valid deployment bump`);
 		} else if (command === "workspace-paths") {
-			for (const path of workspaceManifestPaths(root))
+			for (const path of [...workspaceManifestPaths(root), ...cargoManifestPaths(root)])
 				console.log(forkFileName(path.slice(root.length + 1)));
 		} else if (command === "help" || command === "--help" || command === "-h") {
 			console.log(usage());
