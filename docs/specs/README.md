@@ -39,6 +39,8 @@ The [Speech synthesis, inbound STT, and Persona voice binding spec](speech-and-p
 
 The [WebUI Plugin Sidebar & Information Architecture Redesign spec](webui-plugin-sidebar-and-ia.md) unifies `AdminShell` sidebars across Chats, Memories, Plugins, and Settings, promotes Plugins and Scoped Memory VFS to first-class navigation with pinnable workbenches, and extends `@tsukaima/sdk/ui` with plugin surface tiers, layout modes, sidebar slots, and URL-synced panel navigation.
 
+The [AgentBase, Capability AuthChain, Native Subagents, and Tool Consolidation spec](agent-base-and-capability-chain.md) defines the composable `AgentBase` kernel (`packages/core/src/agent/`), monotonic `AuthChain` and 5-stage `ToolPolicyGate`, native `SubagentBus` (`agent_spawn`/`steer`/`status`/`stop`), unified `ProcessExecutor` and fail-closed `code_run`, and consolidated `admin_host`/`admin_config`/`admin_runtime` tools.
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
