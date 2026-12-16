@@ -1,3 +1,4 @@
+import type { AuthChain, ToolPolicyGate } from "@tsukaima/core";
 import type { GoalCreateInput, GoalRecord } from "@tsukaima/contracts";
 
 export interface GoalCallerIdentity {
@@ -137,4 +138,29 @@ export function verifyGoalCapabilities(
 		}
 	}
 	return { allowed: true };
+}
+
+/**
+ * Evaluates Goal create/control actions through ToolPolicyGate using a bound AuthChain,
+ * enforcing surface isolation (Goal/Coding cannot create new Goals), tainting, and audit.
+ */
+export async function authorizeGoalActionWithChain(input: {
+	readonly chain: AuthChain;
+	readonly gate: ToolPolicyGate;
+	readonly action: "create" | "control" | "emergency_stop";
+	readonly toolName?: string | undefined;
+}): Promise<GoalAuthDecision> {
+	const requiredCapabilities =
+		input.action === "create" ? (["goal.create"] as const) : (["goal.control"] as const);
+	const decision = await input.gate.evaluate({
+		chain: input.chain,
+		toolName: input.toolName ?? `goal_${input.action}`,
+		action: input.action,
+		args: {},
+		requiredCapabilities,
+		requiresAdmin: input.action === "emergency_stop",
+	});
+	return decision.allowed
+		? { allowed: true }
+		: { allowed: false, reason: decision.reason ?? decision.code };
 }
