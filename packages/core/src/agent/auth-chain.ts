@@ -25,7 +25,8 @@ export class AuthChainViolationError extends Error {
  * Goals, sidechat, and maintenance agents cannot spawn any children.
  */
 export const SURFACE_TRANSITIONS: Readonly<Record<AgentSurface, ReadonlySet<AgentSurface>>> = {
-	chat: new Set<AgentSurface>(["coding", "goal", "sidechat", "maintenance"]),
+	chat: new Set<AgentSurface>(["workspace", "coding", "goal", "sidechat", "maintenance"]),
+	workspace: new Set<AgentSurface>(["sidechat", "maintenance"]),
 	coding: new Set<AgentSurface>(["sidechat", "maintenance"]),
 	goal: new Set<AgentSurface>(),
 	sidechat: new Set<AgentSurface>(),
@@ -37,6 +38,7 @@ export const ADMIN_ONLY_CAPABILITIES: ReadonlySet<AgentCapability> = new Set<Age
 	"admin.host",
 	"admin.config",
 	"admin.runtime",
+	"admin.mcp",
 	"device.shell",
 	"code.run.network",
 ]);

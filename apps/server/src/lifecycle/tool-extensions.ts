@@ -84,6 +84,7 @@ import {
 } from "../services/workspace-tools.ts";
 import type { WorkspaceService } from "../services/workspace.ts";
 import { resolveSessionIdForDurableConversation } from "./boot-storage.ts";
+import { UNIFIED_RESERVED_TOOL_NAMES } from "./surface-tool-assembler.ts";
 import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 
 /**
@@ -107,6 +108,7 @@ export function reservedModelToolNames(): readonly string[] {
 		...CONSOLIDATED_ADMIN_TOOL_NAMES,
 		CODE_RUN_TOOL_NAME,
 		...SUBAGENT_TOOL_NAMES,
+		...UNIFIED_RESERVED_TOOL_NAMES,
 	];
 }
 

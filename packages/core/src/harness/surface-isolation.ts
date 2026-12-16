@@ -1,7 +1,10 @@
 import type { AnyTool } from "@tanstack/ai";
 import { HARNESS_NAMES, type HarnessSurface } from "@tsukaima/contracts";
 import {
+	RESERVED_CHAT_ONLY_TOOL_NAMES,
 	RESERVED_CODING_TOOL_NAMES,
+	RESERVED_EXEC_TOOL_NAMES,
+	RESERVED_GOAL_ONLY_TOOL_NAMES,
 	SurfaceIsolationError,
 	type TsukaimaToolRegistration,
 } from "./types.ts";
@@ -54,4 +57,67 @@ export function filterToolsForSurface(
 		assertNoCodingToolsOnChatSurface(allowed);
 	}
 	return allowed.map((registration) => registration.tool);
+}
+
+/**
+ * Constructive 4-surface isolation invariant assertion.
+ * Throws `SurfaceIsolationError` if any tool registration violates surface boundaries.
+ */
+export function assertSurfaceToolIsolation(
+	surface: "chat" | "workspace" | "coding" | "goal" | "maintenance",
+	registrations: readonly TsukaimaToolRegistration[],
+): void {
+	for (const registration of registrations) {
+		const names = [registration.name, registration.tool.name];
+		if (surface === "chat") {
+			if (
+				registration.surface === "coding" ||
+				registration.surface === "workspace" ||
+				registration.surface === "goal" ||
+				registration.surface === "maintenance" ||
+				names.some(
+					(n) =>
+						RESERVED_CODING_TOOL_NAMES.has(n) ||
+						RESERVED_GOAL_ONLY_TOOL_NAMES.has(n) ||
+						n === "parent_steer",
+				)
+			) {
+				throw new SurfaceIsolationError("chat", registration.name);
+			}
+		} else if (surface === "workspace" || surface === "coding") {
+			if (
+				registration.surface === "chat" ||
+				registration.surface === "goal" ||
+				names.some(
+					(n) => RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) || RESERVED_GOAL_ONLY_TOOL_NAMES.has(n),
+				)
+			) {
+				throw new SurfaceIsolationError("workspace", registration.name);
+			}
+		} else if (surface === "goal") {
+			if (
+				registration.surface === "coding" ||
+				registration.surface === "workspace" ||
+				registration.surface === "chat" ||
+				names.some(
+					(n) =>
+						RESERVED_CODING_TOOL_NAMES.has(n) ||
+						RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) ||
+						RESERVED_EXEC_TOOL_NAMES.has(n),
+				)
+			) {
+				throw new SurfaceIsolationError("goal", registration.name);
+			}
+		} else if (surface === "maintenance") {
+			if (
+				registration.surface === "chat" ||
+				registration.surface === "goal" ||
+				names.some(
+					(n) => RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) || RESERVED_GOAL_ONLY_TOOL_NAMES.has(n),
+				)
+			) {
+				throw new SurfaceIsolationError("workspace", registration.name);
+			}
+		}
+	}
 }

@@ -3,6 +3,7 @@ export {
 	TSUKAIMA_GOAL_HARNESS_NAME,
 	TSUKAIMA_WORKSPACE_HARNESS_NAME,
 	assertNoCodingToolsOnChatSurface,
+	assertSurfaceToolIsolation,
 	filterToolsForSurface,
 } from "./surface-isolation.ts";
 export {
@@ -47,7 +48,10 @@ export {
 	type ThreadToolAccessState,
 } from "./tool-bridge.ts";
 export {
+	RESERVED_CHAT_ONLY_TOOL_NAMES,
 	RESERVED_CODING_TOOL_NAMES,
+	RESERVED_EXEC_TOOL_NAMES,
+	RESERVED_GOAL_ONLY_TOOL_NAMES,
 	SurfaceIsolationError,
 	type OpenAIStreamSanitizerOptions,
 	type ResolveModelAdapterInput,

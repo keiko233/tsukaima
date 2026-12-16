@@ -18,6 +18,9 @@ export const DEFAULT_CHAT_CAPABILITIES: readonly AgentCapability[] = [
 	"memory.write",
 	"code.run",
 	"code.run.network",
+	"workspace.read",
+	"workspace.write",
+	"workspace.exec",
 	"goal.create",
 	"goal.control",
 	"device.observe",
@@ -26,6 +29,7 @@ export const DEFAULT_CHAT_CAPABILITIES: readonly AgentCapability[] = [
 	"admin.host",
 	"admin.config",
 	"admin.runtime",
+	"admin.mcp",
 	"subagent.spawn",
 	"plugin.invoke",
 ];
@@ -52,6 +56,7 @@ export function defaultCapabilitiesForSurface(surface: AgentSurface): readonly A
 	switch (surface) {
 		case "chat":
 			return DEFAULT_CHAT_CAPABILITIES;
+		case "workspace":
 		case "coding":
 			return DEFAULT_CODING_CAPABILITIES;
 		case "goal":

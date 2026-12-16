@@ -188,7 +188,7 @@ export interface RawHostToolInfo {
 	readonly extensionName: string;
 	readonly name: string;
 	readonly parameters: unknown;
-	readonly surface: "chat" | "coding" | "both" | "goal";
+	readonly surface: "chat" | "coding" | "workspace" | "goal" | "maintenance" | "both";
 }
 
 export interface AdmittedTurn {

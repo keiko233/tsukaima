@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { RESERVED_CODING_TOOL_NAMES } from "../harness/types.ts";
+import {
+	RESERVED_CHAT_ONLY_TOOL_NAMES,
+	RESERVED_CODING_TOOL_NAMES,
+	RESERVED_EXEC_TOOL_NAMES,
+	RESERVED_GOAL_ONLY_TOOL_NAMES,
+} from "../harness/types.ts";
 import type { JsonValue } from "../model-types.ts";
 import { ADMIN_ONLY_CAPABILITIES } from "./auth-chain.ts";
 import type {
@@ -128,19 +133,48 @@ export class ToolPolicyGate {
 			}
 		}
 
-		// Stage 3: Surface isolation & capability/admin verification
+		// Stage 3: Constructive 4-surface isolation & capability/admin verification
 		if (
 			(chain.surface === "chat" || chain.surface === "sidechat") &&
 			(RESERVED_CODING_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_CODING_TOOL_NAMES.has(canonical))
+				RESERVED_CODING_TOOL_NAMES.has(canonical) ||
+				RESERVED_GOAL_ONLY_TOOL_NAMES.has(request.toolName) ||
+				RESERVED_GOAL_ONLY_TOOL_NAMES.has(canonical) ||
+				request.toolName === "parent_steer" ||
+				canonical === "parent_steer")
 		) {
 			return deny(
 				"surface_isolated",
-				`Coding tool "${canonical}" is forbidden on "${chain.surface}" surface`,
+				`Tool "${canonical}" is forbidden on "${chain.surface}" surface`,
 			);
 		}
 		if (
-			(chain.surface === "goal" || chain.surface === "coding") &&
+			(chain.surface === "workspace" ||
+				chain.surface === "coding" ||
+				chain.surface === "maintenance") &&
+			(RESERVED_CHAT_ONLY_TOOL_NAMES.has(request.toolName) ||
+				RESERVED_CHAT_ONLY_TOOL_NAMES.has(canonical) ||
+				RESERVED_GOAL_ONLY_TOOL_NAMES.has(request.toolName) ||
+				RESERVED_GOAL_ONLY_TOOL_NAMES.has(canonical))
+		) {
+			return deny(
+				"surface_isolated",
+				`Tool "${canonical}" is forbidden on "${chain.surface}" surface`,
+			);
+		}
+		if (
+			chain.surface === "goal" &&
+			(RESERVED_CODING_TOOL_NAMES.has(request.toolName) ||
+				RESERVED_CODING_TOOL_NAMES.has(canonical) ||
+				RESERVED_CHAT_ONLY_TOOL_NAMES.has(request.toolName) ||
+				RESERVED_CHAT_ONLY_TOOL_NAMES.has(canonical) ||
+				RESERVED_EXEC_TOOL_NAMES.has(request.toolName) ||
+				RESERVED_EXEC_TOOL_NAMES.has(canonical))
+		) {
+			return deny("surface_isolated", `Tool "${canonical}" is forbidden on "goal" surface`);
+		}
+		if (
+			(chain.surface === "goal" || chain.surface === "coding" || chain.surface === "workspace") &&
 			request.requiredCapabilities.includes("goal.create")
 		) {
 			return deny("surface_isolated", `Surface "${chain.surface}" cannot create new goals`);

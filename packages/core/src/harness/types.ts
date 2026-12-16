@@ -29,7 +29,7 @@ import type {
 } from "./chat-host-types.ts";
 
 /** Execution surface allowed to receive a given tool. */
-export type TsukaimaToolSurface = "chat" | "coding" | "goal" | "both";
+export type TsukaimaToolSurface = "chat" | "coding" | "workspace" | "goal" | "maintenance" | "both";
 
 /** Native coding tools that must NEVER be injected into ordinary IM chat sessions. */
 export const RESERVED_CODING_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -41,6 +41,42 @@ export const RESERVED_CODING_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"powershell",
 	"read",
 	"write",
+]);
+
+/** Unified execution & management tool names bound to principal-driven routers. */
+export const RESERVED_EXEC_TOOL_NAMES: ReadonlySet<string> = new Set([
+	"exec",
+	"fs_read",
+	"fs_write",
+	"fs_edit",
+	"fs_list",
+	"config",
+	"runtime_control",
+	"mcp_manage",
+]);
+
+/** Chat-surface orchestration tools that must never leak onto Workspace, Goal, or Maintenance. */
+export const RESERVED_CHAT_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+	"workspace_dispatch",
+	"agent_steer",
+	"agent_status",
+	"agent_stop",
+	"goal_create",
+	"goal_list",
+	"goal_status",
+	"goal_control",
+	"schedule_create",
+	"schedule_list",
+	"schedule_update",
+	"schedule_delete",
+]);
+
+/** Goal-surface lifecycle tools that must never leak onto Chat, Workspace, or Maintenance. */
+export const RESERVED_GOAL_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+	"goal_checkpoint",
+	"goal_complete",
+	"goal_pause",
+	"goal_fail",
 ]);
 
 /** Unified TanStack AI tool registration annotated with Tsukaima surface and policy metadata. */
