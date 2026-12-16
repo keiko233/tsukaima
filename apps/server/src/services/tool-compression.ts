@@ -803,7 +803,8 @@ export class ToolCompressionService {
 				sourceId: raw.extensionName,
 				sourceKind: "builtin",
 				sourceLabel: raw.extensionName,
-				surface: raw.surface,
+				surface:
+					raw.surface === "workspace" || raw.surface === "maintenance" ? "coding" : raw.surface,
 			});
 		}
 

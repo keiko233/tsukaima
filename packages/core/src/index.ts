@@ -207,7 +207,10 @@ export {
 	type OutboundEmojiPartsResult,
 } from "./emoji-guard.ts";
 export {
+	RESERVED_CHAT_ONLY_TOOL_NAMES,
 	RESERVED_CODING_TOOL_NAMES,
+	RESERVED_EXEC_TOOL_NAMES,
+	RESERVED_GOAL_ONLY_TOOL_NAMES,
 	SurfaceIsolationError,
 	TSUKAIMA_CHAT_HARNESS_NAME,
 	TSUKAIMA_WORKSPACE_HARNESS_NAME,
@@ -215,6 +218,7 @@ export {
 	activityIdFromSubmissionRequestId,
 	activitySubmissionRequestId,
 	assertNoCodingToolsOnChatSurface,
+	assertSurfaceToolIsolation,
 	createAdapterBackedModelPort,
 	createFakeTextAdapter,
 	filterToolsForSurface,

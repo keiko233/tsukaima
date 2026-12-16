@@ -1,6 +1,6 @@
 import type { JsonObject, JsonValue } from "../model-types.ts";
 
-export type AgentSurface = "chat" | "coding" | "goal" | "maintenance" | "sidechat";
+export type AgentSurface = "chat" | "coding" | "workspace" | "goal" | "maintenance" | "sidechat";
 
 export type AuthChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "internal";
 
@@ -21,6 +21,7 @@ export type AgentCapability =
 	| "admin.host"
 	| "admin.config"
 	| "admin.runtime"
+	| "admin.mcp"
 	| "subagent.spawn"
 	| "plugin.invoke";
 

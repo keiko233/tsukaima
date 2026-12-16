@@ -354,10 +354,14 @@ export class SubagentBus {
 		this.assertLineageControl(callerChain, target);
 
 		const targetChain = target.handle.getCurrentChain();
-		if (
-			callerChain.tainted ||
-			isMixedSteerPrincipal(targetChain.principal, callerChain.principal)
-		) {
+		const mixedPrincipal = isMixedSteerPrincipal(targetChain.principal, callerChain.principal);
+		if (targetChain.principal.isAdmin && (callerChain.tainted || mixedPrincipal)) {
+			throw new AuthChainViolationError(
+				"principal_mismatch_denied",
+				`Cannot steer admin run "${runId}" from a different or tainted principal`,
+			);
+		}
+		if (callerChain.tainted || mixedPrincipal) {
 			this.propagateTaintRecursive(target, "ancestor_tainted_steer");
 		}
 		target.handle.enqueueSteer({
