@@ -1,6 +1,6 @@
 {
 	"name": "@tsukaima/device-node",
-	"version": "0.57.1",
+	"version": "0.57.2",
 	"private": true,
 	"bin": {
 		"tsukaima-device-node": "./src/cli.ts"
