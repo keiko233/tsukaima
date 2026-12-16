@@ -31,6 +31,11 @@ import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
 import { DeviceControlSidebar } from "./ui-sidebar.tsx";
 import { DeviceTakeoverModal } from "./ui-takeover-modal.tsx";
 import { DeviceTargetCard } from "./ui-target-card.tsx";
+import {
+	getCachedDeviceSnapshot,
+	publishDeviceSnapshot,
+	subscribeDeviceSnapshot,
+} from "./ui-snapshot-store.ts";
 import { DeviceTokensSection } from "./ui-tokens-section.tsx";
 
 function errorMessage(error: unknown): string {
@@ -41,9 +46,16 @@ function useDeviceSnapshot() {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
-	const [snapshot, setSnapshot] = useState<DeviceControlSnapshot | null>(null);
+	const [snapshot, setSnapshotState] = useState<DeviceControlSnapshot | null>(() =>
+		getCachedDeviceSnapshot(),
+	);
 	const feedbackRef = useRef({ t, toast });
 	feedbackRef.current = { t, toast };
+
+	const setSnapshot = useCallback((next: DeviceControlSnapshot | null) => {
+		setSnapshotState(next);
+		if (next !== null) publishDeviceSnapshot(next);
+	}, []);
 
 	const loadSnapshot = useCallback(async () => {
 		try {
@@ -57,10 +69,12 @@ function useDeviceSnapshot() {
 				errorMessage(error),
 			);
 		}
-	}, [rpc]);
+	}, [rpc, setSnapshot]);
 
 	useEffect(() => {
+		const unsubscribe = subscribeDeviceSnapshot((next) => setSnapshotState(next));
 		void loadSnapshot();
+		return unsubscribe;
 	}, [loadSnapshot]);
 
 	return { loadSnapshot, setSnapshot, snapshot };
@@ -260,10 +274,13 @@ function DeviceBridgesPanel() {
 
 function DeviceTokensPanel() {
 	const t = usePluginI18n();
-	const { snapshot } = useDeviceSnapshot();
+	const { setSnapshot, snapshot } = useDeviceSnapshot();
 	return (
 		<PluginPage description={t.t("tokens_panel_description")} title={t.t("panel_tokens")}>
-			<DeviceTokensSection listenEndpoint={snapshot?.listenEndpoint ?? null} />
+			<DeviceTokensSection
+				listenEndpoint={snapshot?.listenEndpoint ?? null}
+				onSnapshotChange={setSnapshot}
+			/>
 		</PluginPage>
 	);
 }

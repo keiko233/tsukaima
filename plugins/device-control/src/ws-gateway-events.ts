@@ -22,6 +22,12 @@ import type {
 	DeviceEventRecord,
 } from "./config.ts";
 import { DEVICE_CONTROL_INGRESS_SCOPE } from "./manifest.ts";
+import {
+	assignUniqueTargetsForNode,
+	rewriteCommandPayloadToRawTarget,
+	rewriteEventPayloadToExposedTarget,
+	toExposedTargetId,
+} from "./ws-gateway-target-routing.ts";
 
 export interface GatewaySocketData {
 	nodeId: string | undefined;
@@ -52,15 +58,18 @@ export interface NodeCapabilities {
 export interface ConnectedNodeSession {
 	readonly authActorId: string;
 	readonly authKind: PluginIngressPrincipal["kind"] | "builtin-host";
+	readonly authTokenId?: string;
 	readonly binaryFrames?: boolean;
 	readonly builtin?: boolean;
 	readonly connectedAtMs: number;
+	exposedTargetByRawId?: Map<string, string>;
 	hostname?: string;
 	lastHeartbeatMs: number;
 	readonly localHandler?: LocalNodeCommandHandler;
 	readonly nodeId: string;
 	nodeName: string;
 	readonly protocolVersion?: number;
+	rawTargetByExposedId?: Map<string, string>;
 	readonly remoteAddress?: string;
 	readonly socket?: GatewayIngressSocket;
 	targets: Map<string, DeviceTargetDescriptor>;
@@ -277,9 +286,16 @@ export function applyNodeHeartbeat(
 	const now = Date.now();
 	session.lastHeartbeatMs = now;
 	if (envelope.targets === undefined) return false;
-	const nextTargets = mergeTargetDescriptorsPreservingYield(envelope.targets, session.targets);
-	const targetsChanged = !areTargetMapsSemanticallyEqual(session.targets, nextTargets, now);
-	session.targets = nextTargets;
+	const assigned = assignUniqueTargetsForNode({
+		nextTargets: envelope.targets,
+		nodeId: envelope.nodeId,
+		nodes,
+		prevSession: session,
+	});
+	const targetsChanged = !areTargetMapsSemanticallyEqual(session.targets, assigned.targets, now);
+	session.targets = assigned.targets;
+	session.exposedTargetByRawId = assigned.exposedTargetByRawId;
+	session.rawTargetByExposedId = assigned.rawTargetByExposedId;
 	return targetsChanged;
 }
 
@@ -306,12 +322,19 @@ export function applyNodeHelloHandshake(options: {
 		} catch {}
 	}
 	socket.state.nodeId = envelope.nodeId;
-	const targets = mergeTargetDescriptorsPreservingYield(envelope.targets, previous?.targets);
-	nodes.set(envelope.nodeId, {
+	const assigned = assignUniqueTargetsForNode({
+		nextTargets: envelope.targets,
+		nodeId: envelope.nodeId,
+		nodes,
+		prevSession: previous,
+	});
+	const session: ConnectedNodeSession = {
 		authActorId: socket.principal.actorId,
 		authKind: socket.principal.kind,
+		...(socket.principal.tokenId === undefined ? {} : { authTokenId: socket.principal.tokenId }),
 		...(envelope.binaryFrames === undefined ? {} : { binaryFrames: envelope.binaryFrames }),
 		connectedAtMs: now,
+		exposedTargetByRawId: assigned.exposedTargetByRawId,
 		...(envelope.hostname === undefined ? {} : { hostname: envelope.hostname }),
 		lastHeartbeatMs: now,
 		nodeId: envelope.nodeId,
@@ -319,12 +342,14 @@ export function applyNodeHelloHandshake(options: {
 		...(envelope.protocolVersion === undefined
 			? {}
 			: { protocolVersion: envelope.protocolVersion }),
+		rawTargetByExposedId: assigned.rawTargetByExposedId,
 		...(socket.remoteAddress === undefined ? {} : { remoteAddress: socket.remoteAddress }),
 		socket,
-		targets,
+		targets: assigned.targets,
 		version: envelope.version,
 		...(envelope.videoCodecs === undefined ? {} : { videoCodecs: envelope.videoCodecs }),
-	});
+	};
+	nodes.set(envelope.nodeId, session);
 	const negotiatedBinary = envelope.binaryFrames === true;
 	const negotiatedVersion = negotiatedBinary ? 2 : Math.min(envelope.protocolVersion ?? 1, 2);
 	sendEnvelope(socket, {
@@ -339,9 +364,9 @@ export function applyNodeHelloHandshake(options: {
 		type: "host.welcome",
 	});
 	for (const watcher of watchers.values()) {
-		if (targets.has(watcher.targetId)) {
+		if (assigned.targets.has(watcher.targetId)) {
 			sendEnvelope(socket, {
-				payload: { command: "watch.upsert", watcher },
+				payload: rewriteCommandPayloadToRawTarget(session, { command: "watch.upsert", watcher }),
 				requestId: randomUUID(),
 				type: "host.command",
 			});
@@ -405,7 +430,7 @@ export function handleNodeBinaryMessage(options: {
 				: { frameUnavailableReason: meta.frameUnavailableReason }),
 			...(meta.inputBackend === undefined ? {} : { inputBackend: meta.inputBackend }),
 			resolution: meta.resolution,
-			targetId: meta.targetId,
+			targetId: toExposedTargetId(session, meta.targetId),
 			...(meta.uiNodes === undefined ? {} : { uiNodes: meta.uiNodes }),
 		};
 		rpc.resolve(observation);
@@ -507,16 +532,26 @@ export function applyManualHumanYieldLease(input: {
 
 export function applyDeviceNodeEvent(input: {
 	readonly events: DeviceEventRecord[];
+	readonly nodes: ReadonlyMap<string, ConnectedNodeSession>;
 	readonly payload: DeviceNodeEventPayload;
 	readonly removeOnceWatcher: (watcherId: string) => void;
 	readonly session: ConnectedNodeSession;
 	readonly yieldCooldownMs: number;
-}): void {
-	const { events, payload, removeOnceWatcher, session, yieldCooldownMs } = input;
+}): DeviceNodeEventPayload {
+	const { events, nodes, removeOnceWatcher, session, yieldCooldownMs } = input;
+	const payload = rewriteEventPayloadToExposedTarget(session, input.payload);
 	switch (payload.event) {
 		case "targets.updated": {
-			session.targets = mergeTargetDescriptorsPreservingYield(payload.targets, session.targets);
-			break;
+			const assigned = assignUniqueTargetsForNode({
+				nextTargets: payload.targets,
+				nodeId: session.nodeId,
+				nodes,
+				prevSession: session,
+			});
+			session.targets = assigned.targets;
+			session.exposedTargetByRawId = assigned.exposedTargetByRawId;
+			session.rawTargetByExposedId = assigned.rawTargetByExposedId;
+			return { ...payload, targets: Array.from(assigned.targets.values()) };
 		}
 		case "watcher.triggered": {
 			removeOnceWatcher(payload.watcherId);
@@ -530,7 +565,7 @@ export function applyDeviceNodeEvent(input: {
 				targetId: payload.targetId,
 				watcherId: payload.watcherId,
 			});
-			break;
+			return payload;
 		}
 		case "human.intervened": {
 			const cooldown = Math.max(payload.cooldownMs, yieldCooldownMs);
@@ -551,7 +586,7 @@ export function applyDeviceNodeEvent(input: {
 				occurredAtMs: payload.occurredAtMs,
 				targetId: payload.targetId,
 			});
-			break;
+			return payload;
 		}
 		case "action_policy.status":
 		case "autopilot.status": {
@@ -578,7 +613,7 @@ export function applyDeviceNodeEvent(input: {
 				occurredAtMs: payload.occurredAtMs,
 				targetId: payload.targetId,
 			});
-			break;
+			return payload;
 		}
 	}
 }

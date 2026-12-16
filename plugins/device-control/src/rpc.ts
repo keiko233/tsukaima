@@ -178,12 +178,13 @@ export function registerDeviceControlRpc(
 	});
 
 	context.rpc.register("tokens.revoke", async (input) => {
-		if (context.ingress === undefined) return { revoked: false };
+		if (context.ingress === undefined) return { disconnectedNodes: 0, revoked: false };
 		const record = isPlainObject(input) ? input : {};
 		const tokenId = typeof record.tokenId === "string" ? record.tokenId.trim() : "";
 		if (tokenId.length === 0) throw new Error("tokenId is required");
 		const revoked = await context.ingress.revokeToken(tokenId);
-		return { revoked };
+		const disconnectedNodes = revoked ? gateway.disconnectNodesByTokenId(tokenId) : 0;
+		return { disconnectedNodes, revoked, snapshot: gateway.snapshot() };
 	});
 
 	context.rpc.register("adb.status", async () => {

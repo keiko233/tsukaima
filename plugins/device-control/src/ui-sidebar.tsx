@@ -5,6 +5,11 @@ import { Cable, KeyRound, Monitor, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
 import { DEVICE_SNAPSHOT_RPC } from "./manifest.ts";
+import {
+	getCachedDeviceSnapshot,
+	publishDeviceSnapshot,
+	subscribeDeviceSnapshot,
+} from "./ui-snapshot-store.ts";
 
 function navItemClass(active: boolean): string {
 	return cn(
@@ -19,13 +24,16 @@ export function DeviceControlSidebar() {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const navigation = usePluginNavigation();
-	const [snapshot, setSnapshot] = useState<DeviceControlSnapshot | null>(null);
+	const [snapshot, setSnapshot] = useState<DeviceControlSnapshot | null>(() =>
+		getCachedDeviceSnapshot(),
+	);
 
 	const loadSnapshot = useCallback(async () => {
 		try {
 			const next = await rpc.call<DeviceControlSnapshot>(DEVICE_SNAPSHOT_RPC);
 			if (next !== null && typeof next === "object" && Array.isArray(next.nodes)) {
 				setSnapshot(next);
+				publishDeviceSnapshot(next);
 			}
 		} catch {
 			// Keep last known targets if transient snapshot refresh fails.
@@ -33,7 +41,9 @@ export function DeviceControlSidebar() {
 	}, [rpc]);
 
 	useEffect(() => {
+		const unsubscribe = subscribeDeviceSnapshot((next) => setSnapshot(next));
 		void loadSnapshot();
+		return unsubscribe;
 	}, [loadSnapshot]);
 
 	const activePanel = navigation.activePanelId ?? "overview";
@@ -49,7 +59,7 @@ export function DeviceControlSidebar() {
 	};
 
 	const allTargets = (snapshot?.nodes ?? []).flatMap((node) =>
-		node.targets.map((target) => ({ nodeName: node.nodeName, target })),
+		node.targets.map((target) => ({ nodeId: node.nodeId, nodeName: node.nodeName, target })),
 	);
 
 	return (
@@ -112,12 +122,12 @@ export function DeviceControlSidebar() {
 					</div>
 				) : (
 					<div className="space-y-0.5">
-						{allTargets.map(({ target }) => {
+						{allTargets.map(({ nodeId, target }) => {
 							const subView = `target:${target.targetId}`;
 							const isActive = activePanel === "overview" && activeSubView === subView;
 							return (
 								<button
-									key={target.targetId}
+									key={`${nodeId}:${target.targetId}`}
 									type="button"
 									className={navItemClass(isActive)}
 									onClick={() => navigateTo("overview", subView)}

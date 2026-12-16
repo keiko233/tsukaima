@@ -424,8 +424,41 @@ export async function executeLinuxPrimitiveStep(
 			) {
 				return;
 			}
+			if (
+				session.kind === "wayland" &&
+				(step.action === "down" || step.action === "up") &&
+				(await runKdeEi(ctx, [step.action, String(pt.x), String(pt.y)]))
+			) {
+				return;
+			}
 			if (step.action === "move") {
 				await movePointer(ctx, pt.x, pt.y);
+				if (step.durationMs !== undefined && step.durationMs > 0) {
+					await Bun.sleep(Math.min(1_000, step.durationMs));
+				}
+			} else if (step.action === "down" || step.action === "up") {
+				if (session.kind === "x11") {
+					await execChecked(exec, step.action, [
+						"xdotool",
+						"mousemove",
+						String(pt.x),
+						String(pt.y),
+						step.action === "down" ? "mousedown" : "mouseup",
+						"1",
+					]);
+				} else {
+					await movePointer(ctx, pt.x, pt.y);
+					if (!hasSessionTool(session, "ydotool")) {
+						throw new Error(
+							`linux_input_unavailable(${step.action}): ydotool is not available on Wayland`,
+						);
+					}
+					await execChecked(exec, step.action, [
+						"ydotool",
+						"click",
+						step.action === "down" ? "0x40" : "0x80",
+					]);
+				}
 			} else if (step.action === "click" || step.action === "tap") {
 				if (session.kind === "x11") {
 					ctx.onSyntheticPointer(pt);
