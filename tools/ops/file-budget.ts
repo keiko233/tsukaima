@@ -160,7 +160,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"packages/migration/src/phase9.test.ts": 940,
 	"packages/migration/src/pipeline.ts": 1402,
 	"packages/migration/src/session-v4.ts": 859,
-	"packages/sdk/src/bridges.ts": 2296,
 	"packages/sdk/src/types.ts": 1142,
 	"packages/ui/src/components/agents/ai-sidebar.tsx": 972,
 	"packages/ui/src/components/agents/approval-card/index.tsx": 469,
