@@ -43,6 +43,8 @@ The [AgentBase, Capability AuthChain, Native Subagents, and Tool Consolidation s
 
 The [Core–Plugin Decoupling, Redundancy Pruning, and V2 Harness Cutover spec](core-plugin-decoupling-and-pruning.md) eliminates inverted server-to-plugin imports, adds `ToolPolicy.silentBackground`, extracts pure-FFmpeg `animated-frame-sheet.ts`, wires the V2 `admin_*` / `code_run` tools live, prunes dead/deprecated code, breaks circular dependencies, and splits `PluginModelBroker` / `PluginRpcRegistry` out of `PluginHost`.
 
+The [Message Streaming & RunSteps Consistency spec](message-streaming-and-run-steps-consistency.md) unifies `computeRunStepCount` across `@tsukaima/contracts`, partitions `RunTrackState` by generation round to eliminate 28->406 triangular tool duplication, adds read-time self-healing (`normalizeAndDedupeRunRounds`), guards `/rpc/*` compression against streaming responses, closes cold-session event gaps with synchronous dispatch and Hydrate-on-Connect, and preserves loaded transcript history across stream refreshes.
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |

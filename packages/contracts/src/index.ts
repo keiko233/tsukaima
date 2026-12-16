@@ -12,6 +12,7 @@ export * from "./device-control-binary.ts";
 export * from "./device-control-preview.ts";
 export * from "./machine-tokens.ts";
 export * from "./speech.ts";
+export * from "./run-steps-count.ts";
 
 export const conversationKeySchema = z.object({
 	groupId: z.string().min(1).optional(),

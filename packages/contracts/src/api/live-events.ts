@@ -2,6 +2,7 @@ import { z } from "zod";
 import { goalStatusSchema } from "../goals.ts";
 import { scheduleActionKindSchema, scheduleStatusSchema } from "../schedules.ts";
 import { liveEventTimestampSchema } from "./internal.ts";
+import { liveRunEventSchema } from "./live-runs.ts";
 import { deliveryStatusSchema, sessionBaselineSchema } from "./messages.ts";
 import { pluginStatusSnapshotSchema } from "./plugins.ts";
 import { workspaceTaskStatusSchema } from "./workspaces.ts";
@@ -135,6 +136,7 @@ export const liveEventSchema = z.discriminatedUnion("type", [
 	livePluginStatusEventSchema,
 	liveScheduleChangedEventSchema,
 	liveToolsChangedEventSchema,
+	liveRunEventSchema,
 	liveSessionBaselineEventSchema,
 	liveWorkspaceStatusEventSchema,
 ]);
