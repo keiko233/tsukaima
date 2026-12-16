@@ -80,7 +80,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			logger: options.logger.child("tsukaima::server::context"),
 			mediaGenerationHints: options.mediaGenerationHints,
 			mediaUnderstandingHints: options.mediaUnderstandingHints,
-			memoryBudget: options.budgetChars ?? turnBudget,
+			memoryBudget: turnBudget,
 			memoryService,
 			memoryTopK: options.memoryTopK ?? DEFAULT_MEMORY_TOP_K,
 			observationLimit: options.observationLimit ?? DEFAULT_OBSERVATION_LIMIT,

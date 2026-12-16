@@ -87,7 +87,7 @@ function provider(
 		policyService: policy,
 	});
 	return new DrizzleContextProvider({
-		budgetChars: 1_200,
+		turnBudgetChars: 1_200,
 		database: () => database,
 		logger,
 		memoryService: memory,
@@ -112,7 +112,7 @@ describe("hybrid memory retrieval", () => {
 			policyService: policy,
 		});
 		const context = new DrizzleContextProvider({
-			budgetChars: 1_200,
+			turnBudgetChars: 1_200,
 			database: () => database,
 			logger,
 			memoryService: memory,
