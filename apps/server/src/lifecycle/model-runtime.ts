@@ -171,10 +171,7 @@ export class LifecycleModelRuntime {
 			return undefined;
 		}
 		const provider = this.deps.pluginHost().modelProvider(ref.providerId);
-		if (
-			provider === undefined ||
-			(!provider.id.startsWith("acp:") && provider.runWorkspaceTurn === undefined)
-		) {
+		if (provider === undefined || provider.runWorkspaceTurn === undefined) {
 			return undefined;
 		}
 		const configured = provider.isConfigured?.();
@@ -211,7 +208,7 @@ export class LifecycleModelRuntime {
 		const models = (await provider.listModels?.()) ?? [];
 		const targetModelId = ref.modelId ?? models[0]?.id;
 		if (targetModelId === undefined) return undefined;
-		if (!provider.id.startsWith("acp:") && provider.runWorkspaceTurn === undefined) {
+		if (provider.runWorkspaceTurn === undefined) {
 			return conversationHost?.resolveModelRef({ modelId: targetModelId, providerId });
 		}
 		const matched = models.find((model) => model.id === targetModelId);

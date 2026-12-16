@@ -90,21 +90,16 @@ export function isSubstantiveNarration(text: string): boolean {
 	return [...text.replace(NARRATION_IGNORABLE, "")].length >= 2;
 }
 
-const SILENT_TOOL_NAMES: ReadonlySet<string> = new Set([
-	"sticker-meme.list_packs",
-	"sticker-meme.search",
-	"sticker-meme_list_packs",
-	"sticker-meme_search",
-	"sticker_meme_list_packs",
-	"sticker_meme_search",
-]);
-
 /**
- * True for tools that only read background state: memory, sticker lookup, and todos. A round
+ * True for tools that only read background state: built-in memory/todos or plugin tools whose
+ * declared `ToolPolicy.silentBackground` is `true` (supplied via `isPluginSilent`). A round
  * that calls nothing else has nothing to announce, so it never narrates a preamble.
  * Names arrive model-visible (`.` or `_` separated, optionally legacy hash-suffixed).
  */
-export function isSilentBackgroundTool(name: string): boolean {
+export function isSilentBackgroundTool(
+	name: string,
+	isPluginSilent?: (toolName: string) => boolean,
+): boolean {
 	const trimmed = name.trim().replace(/_[0-9a-f]{8}$/u, "");
 	if (trimmed.length === 0) return false;
 	const normalized = trimmed.toLocaleLowerCase();
@@ -116,7 +111,7 @@ export function isSilentBackgroundTool(name: string): boolean {
 		return true;
 	}
 	if (normalized.startsWith("todo_") || normalized.startsWith("todo.")) return true;
-	return SILENT_TOOL_NAMES.has(normalized);
+	return isPluginSilent?.(name) === true;
 }
 
 /**
@@ -128,6 +123,7 @@ export function narrationCandidate(input: {
 	readonly policy: ConversationPolicy;
 	readonly runKind: ChatRunKind;
 	readonly isDirectSendTool?: (toolName: string) => boolean;
+	readonly isSilentBackgroundTool?: (toolName: string) => boolean;
 	readonly directSendEarlier?: boolean;
 }):
 	| { readonly narrate: true; readonly text: string; readonly toolNames: string[] }
@@ -138,7 +134,10 @@ export function narrationCandidate(input: {
 	const toolNames = assistantToolNames(input.message);
 	// A round that only reads background memory, stickers, or todos is not worth a preamble:
 	// the model is looking something up, not doing slow visible work.
-	if (toolNames.length > 0 && toolNames.every((name) => isSilentBackgroundTool(name))) {
+	if (
+		toolNames.length > 0 &&
+		toolNames.every((name) => isSilentBackgroundTool(name, input.isSilentBackgroundTool))
+	) {
 		return { narrate: false, reason: "silent-tools" };
 	}
 	if (toolNames.some((name) => input.isDirectSendTool?.(name) === true)) {

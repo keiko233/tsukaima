@@ -947,6 +947,8 @@ export interface ToolPolicy {
 	readonly maxPayloadBytes?: number;
 	/** Optional task-kind gate (`scheduled`, `proactive`, `coding`, ...). */
 	readonly allowedTaskKinds?: readonly string[];
+	/** True for read-only background lookups that should not trigger narration preambles or typing watchdogs. */
+	readonly silentBackground?: boolean | undefined;
 }
 
 export type ToolSurface = "chat" | "coding" | "goal" | "both";
@@ -1046,6 +1048,8 @@ export interface PluginToolRegistration {
 	readonly aliases?: readonly string[];
 	/** Set for tools the model must load through `tool_search` first. */
 	readonly deferred?: true;
+	/** Set for read-only background lookups that skip narration preambles and typing watchdogs. */
+	readonly silentBackground?: true;
 	readonly surface?: ToolSurface;
 	execute(
 		args: unknown,

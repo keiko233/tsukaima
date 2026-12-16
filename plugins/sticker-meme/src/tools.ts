@@ -26,6 +26,14 @@ export interface StickerToolExtras {
 }
 
 const text = (value: string): ToolResult => ({ content: [{ text: value, type: "text" }] });
+const SILENT_CHAT_READ_POLICY = {
+	lazy: false,
+	maxConcurrent: 4,
+	maxPayloadBytes: 4_096,
+	silentBackground: true,
+	surface: "chat" as const,
+	timeoutMs: 10_000,
+};
 
 /** Bounded inspection payload; larger files are rejected instead of base64-encoded. */
 const MAX_VIEW_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -314,13 +322,7 @@ export function registerStickerTools(
 			properties: {},
 			type: "object",
 		},
-		policy: {
-			lazy: false,
-			maxConcurrent: 4,
-			maxPayloadBytes: 4_096,
-			surface: "chat",
-			timeoutMs: 10_000,
-		},
+		policy: SILENT_CHAT_READ_POLICY,
 		requiredPermissions: ["media.read"],
 	});
 	context.tools.register({
@@ -381,13 +383,7 @@ export function registerStickerTools(
 			},
 			type: "object",
 		},
-		policy: {
-			lazy: false,
-			maxConcurrent: 4,
-			maxPayloadBytes: 4_096,
-			surface: "chat",
-			timeoutMs: 10_000,
-		},
+		policy: SILENT_CHAT_READ_POLICY,
 		requiredPermissions: ["media.read"],
 	});
 	context.tools.register({

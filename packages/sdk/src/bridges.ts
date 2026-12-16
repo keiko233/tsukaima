@@ -1805,6 +1805,7 @@ export function createPluginToolsExtension(
 		const registration: PluginToolRegistration = {
 			description: tool.description,
 			...(resolvedPolicy.lazy ? { deferred: true as const } : {}),
+			...(resolvedPolicy.silentBackground === true ? { silentBackground: true as const } : {}),
 			surface: resolvedPolicy.surface ?? "both",
 			async execute(args, api, toolContext) {
 				const input = isPlainObject(args) ? args : {};

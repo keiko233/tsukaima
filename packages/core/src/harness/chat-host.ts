@@ -1940,7 +1940,10 @@ export class TanStackConversationHost
 		const policyState = await this.readPolicyState(threadId);
 		const policy = policyState.policy;
 		if (!policy.pacing.narrationEnabled || run.kind !== "chat") return;
-		if (toolNames.length > 0 && toolNames.every((name) => isSilentBackgroundTool(name))) {
+		if (
+			toolNames.length > 0 &&
+			toolNames.every((name) => isSilentBackgroundTool(name, this.options.isSilentBackgroundTool))
+		) {
 			return;
 		}
 		if (toolNames.some((name) => this.options.isDirectSendTool?.(name) === true)) {

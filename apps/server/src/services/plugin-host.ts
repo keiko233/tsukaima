@@ -812,6 +812,14 @@ export class PluginHost {
 		return resolveToolName(trimmed, tools);
 	}
 
+	/** True when a registered plugin tool declares `policy.silentBackground: true`. */
+	isSilentBackgroundTool(name: string): boolean {
+		const canonical = this.resolveModelToolName(name) ?? name.trim();
+		if (canonical.length === 0) return false;
+		const tool = this.tools().find((entry) => entry.name === canonical);
+		return tool !== undefined && resolveToolPolicy(tool).silentBackground === true;
+	}
+
 	#toolOwner(name: string): string | undefined {
 		for (const pluginId of this.#started) {
 			const context = this.#contexts.get(pluginId);

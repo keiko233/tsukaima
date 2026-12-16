@@ -426,7 +426,7 @@ describe("media generation phase 3", () => {
 				const workspaceSection = populatedSections.find(
 					(section) => section.key === "workspace-models",
 				);
-				expect(workspaceSection?.text).not.toContain("tasks such as image generation");
+				expect(workspaceSection?.text ?? "").not.toContain("tasks such as image generation");
 
 				// Deferred tool descriptions must match both Chinese and English discovery terms,
 				// and the model-facing names stay `generate_image` / `generate_video`.
