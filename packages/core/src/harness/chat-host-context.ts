@@ -49,6 +49,7 @@ export interface ChatHostContextDeps {
 	) => Promise<{ readonly modelId: string; readonly providerId: string }>;
 	readonly getDefaultModelRef: () => { readonly modelId: string; readonly providerId: string };
 	readonly getModelPort: () => ModelPort | undefined;
+	readonly getSession: (conversationId: string) => HarnessSession | undefined;
 	readonly hasSession: (conversationId: string) => boolean;
 	readonly logger: CoreLogger;
 	readonly metadata: MetadataStore;
@@ -233,6 +234,18 @@ export class ChatHostContextCoordinator {
 			acc += tokens;
 		}
 		await sessionApi.replaceTranscript([summaryMessage, ...kept], { compaction: true });
+		await this.deps.metadata
+			.set(NS_META, `baseline:${conversationId}`, summary)
+			.catch(() => undefined);
+		await this.deps.metadata
+			.set(NS_META, `context-stats:${conversationId}`, {
+				messageCount: kept.length + 1,
+				messagesTokens:
+					estimateModelMessageTokens(summaryMessage) +
+					kept.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0),
+				updatedAtMs: Date.now(),
+			})
+			.catch(() => undefined);
 		return {
 			compacted: true,
 			entryId: `compact:${Date.now()}`,
@@ -328,14 +341,35 @@ export class ChatHostContextCoordinator {
 	}
 
 	async readBaselineSummary(conversationId: string): Promise<string | null> {
-		const session = await this.deps.openSession(conversationId).catch(() => undefined);
-		const messages =
-			session === undefined ? [] : await session.transcript().catch(() => [] as ModelMessage[]);
-		return (
-			previousSummaryFromModelMessages(messages) ??
-			(await this.readStoredBaseline(conversationId)) ??
-			null
-		);
+		const openSession = this.deps.getSession(conversationId);
+		if (openSession !== undefined) {
+			const messages = await openSession.transcript().catch(() => [] as ModelMessage[]);
+			const fromTranscript = previousSummaryFromModelMessages(messages);
+			if (fromTranscript !== undefined) return fromTranscript;
+		}
+		return (await this.readStoredBaseline(conversationId)) ?? null;
+	}
+
+	private async readCachedTranscriptStats(
+		conversationId: string,
+	): Promise<{ readonly messageCount: number; readonly messagesTokens: number } | undefined> {
+		const raw = await this.deps.metadata
+			.get(NS_META, `context-stats:${conversationId}`)
+			.catch(() => null);
+		if (typeof raw !== "object" || raw === null) return undefined;
+		const record = raw as { messageCount?: unknown; messagesTokens?: unknown };
+		if (
+			typeof record.messageCount !== "number" ||
+			typeof record.messagesTokens !== "number" ||
+			!Number.isFinite(record.messageCount) ||
+			!Number.isFinite(record.messagesTokens)
+		) {
+			return undefined;
+		}
+		return {
+			messageCount: Math.max(0, Math.trunc(record.messageCount)),
+			messagesTokens: Math.max(0, Math.trunc(record.messagesTokens)),
+		};
 	}
 
 	async inspectContext(
@@ -389,9 +423,14 @@ export class ChatHostContextCoordinator {
 			return undefined;
 		}
 
-		const session = await this.deps.openSession(conversationId);
+		const session =
+			options.refresh === true
+				? await this.deps.openSession(conversationId)
+				: this.deps.getSession(conversationId);
 		const [messages, policyState, access, settings, kind] = await Promise.all([
-			session.transcript().catch(() => [] as ModelMessage[]),
+			session === undefined
+				? Promise.resolve<ModelMessage[] | undefined>(undefined)
+				: session.transcript().catch(() => [] as ModelMessage[]),
 			this.deps.readPolicyState(conversationId),
 			this.deps.readToolAccessState(conversationId),
 			this.deps.safeThreadSettings(conversationId),
@@ -493,16 +532,50 @@ export class ChatHostContextCoordinator {
 			otherSystemTokens += tokens;
 		}
 
-		const active = activeModelMessages(messages);
-		const messageBaseline = previousSummaryFromModelMessages(messages);
-		const storedBaseline =
-			messageBaseline === undefined ? await this.readStoredBaseline(conversationId) : undefined;
-		const baselineSummary = messageBaseline ?? storedBaseline ?? null;
-		const hasStoredBaselineOnly =
-			active.length === 0 && messageBaseline === undefined && storedBaseline !== undefined;
-		const messagesTokens =
-			active.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0) +
-			(hasStoredBaselineOnly ? estimateTextTokens(formatCompactionSummary(storedBaseline)) : 0);
+		let messageCount = 0;
+		let messagesTokens = 0;
+		let baselineSummary: string | null = null;
+		if (messages !== undefined) {
+			const active = activeModelMessages(messages);
+			const messageBaseline = previousSummaryFromModelMessages(messages);
+			const storedBaseline =
+				messageBaseline === undefined ? await this.readStoredBaseline(conversationId) : undefined;
+			baselineSummary = messageBaseline ?? storedBaseline ?? null;
+			const hasStoredBaselineOnly =
+				active.length === 0 && messageBaseline === undefined && storedBaseline !== undefined;
+			messageCount = active.length + (hasStoredBaselineOnly ? 1 : 0);
+			messagesTokens =
+				active.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0) +
+				(hasStoredBaselineOnly ? estimateTextTokens(formatCompactionSummary(storedBaseline)) : 0);
+			await this.deps.metadata
+				.set(NS_META, `context-stats:${conversationId}`, {
+					messageCount,
+					messagesTokens,
+					updatedAtMs: Date.now(),
+				})
+				.catch(() => undefined);
+		} else {
+			const [storedBaseline, cachedStats] = await Promise.all([
+				this.readStoredBaseline(conversationId),
+				this.readCachedTranscriptStats(conversationId),
+			]);
+			baselineSummary = storedBaseline ?? null;
+			const estimated = cachedStats ?? options.fallbackTranscriptStats;
+			const baselineTokens =
+				storedBaseline === undefined
+					? 0
+					: estimateTextTokens(formatCompactionSummary(storedBaseline));
+			if (estimated !== undefined && (estimated.messageCount > 0 || estimated.messagesTokens > 0)) {
+				messageCount = estimated.messageCount;
+				messagesTokens =
+					cachedStats !== undefined
+						? estimated.messagesTokens
+						: estimated.messagesTokens + baselineTokens;
+			} else if (storedBaseline !== undefined) {
+				messageCount = 1;
+				messagesTokens = baselineTokens;
+			}
+		}
 		const usedTokens =
 			toolsTokens +
 			personaTokens +
@@ -537,7 +610,7 @@ export class ChatHostContextCoordinator {
 			deferredToolsTokens,
 			freeSpaceTokens,
 			measuredUsageTokens: null,
-			messageCount: active.length + (hasStoredBaselineOnly ? 1 : 0),
+			messageCount,
 			model: modelRef,
 			sections: sectionItems,
 			tokenSource: "estimated",

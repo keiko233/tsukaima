@@ -81,9 +81,42 @@ function namesIncludeEntry(names: ReadonlySet<string>, entry: BridgedToolEntry):
 	return entry.aliases.some((alias) => names.has(alias));
 }
 
-export function unwrapDurableToolResult(result: unknown): unknown {
+export interface UnwrapDurableToolResultOptions {
+	readonly onEphemeralMedia?: ((parts: readonly ContentPart[]) => void) | undefined;
+}
+
+function isInlineDataMediaPart(part: ContentPart): boolean {
+	return (
+		part.type !== "text" &&
+		"source" in part &&
+		typeof part.source === "object" &&
+		part.source !== null &&
+		"type" in part.source &&
+		part.source.type === "data"
+	);
+}
+
+export function unwrapDurableToolResult(
+	result: unknown,
+	options?: UnwrapDurableToolResultOptions,
+): unknown {
 	if (result === undefined || result === null) return "";
-	if (isContentPartArray(result)) return result;
+	if (isContentPartArray(result)) {
+		if (options?.onEphemeralMedia === undefined) return result;
+		const ephemeral: ContentPart[] = [];
+		const durable: ContentPart[] = [];
+		for (const part of result) {
+			if (isInlineDataMediaPart(part)) ephemeral.push(part);
+			else durable.push(part);
+		}
+		if (ephemeral.length === 0) return result;
+		options.onEphemeralMedia(ephemeral);
+		if (durable.length === 0) return "[inline media attached for current turn]";
+		if (durable.every((part) => part.type === "text")) {
+			return durable.map((part) => part.content).join("\n");
+		}
+		return durable;
+	}
 	if (!isPlainRecord(result)) return result;
 
 	const hasOutputArray = Array.isArray(result.output);
@@ -147,6 +180,22 @@ export function unwrapDurableToolResult(result: unknown): unknown {
 		throw new Error(combined.length > 0 ? combined : "Tool execution failed");
 	}
 	if (mediaParts.length > 0) {
+		if (options?.onEphemeralMedia !== undefined) {
+			const ephemeral = mediaParts.filter(isInlineDataMediaPart);
+			const durableMedia = mediaParts.filter((part) => !isInlineDataMediaPart(part));
+			if (ephemeral.length > 0) {
+				options.onEphemeralMedia(ephemeral);
+				if (durableMedia.length === 0) {
+					return combined.length > 0 ? combined : "[inline media attached for current turn]";
+				}
+				const parts: ContentPart[] = [];
+				if (combined.length > 0) {
+					parts.push({ content: combined, type: "text" });
+				}
+				parts.push(...durableMedia);
+				return parts;
+			}
+		}
 		const parts: ContentPart[] = [];
 		if (combined.length > 0) {
 			parts.push({ content: combined, type: "text" });
@@ -161,6 +210,7 @@ function convertLegacyTool(
 	reg: ToolRegistration,
 	extensionName: string,
 	resolveThreadId: () => string,
+	onEphemeralToolImages?: (callId: string, parts: readonly ContentPart[]) => void,
 ): BridgedToolEntry {
 	const withMeta = reg as ToolRegistration & {
 		readonly aliases?: readonly string[];
@@ -188,7 +238,16 @@ function convertLegacyTool(
 			: { abortSignal: signal, signal }) as unknown as Parameters<ToolRegistration["execute"]>[2];
 		const input = isPlainRecord(args) ? args : {};
 		const result = await reg.execute(input, api, toolContext);
-		return unwrapDurableToolResult(result);
+		return unwrapDurableToolResult(
+			result,
+			onEphemeralToolImages === undefined || callId.length === 0
+				? undefined
+				: {
+						onEphemeralMedia: (parts) => {
+							onEphemeralToolImages(callId, parts);
+						},
+					},
+		);
 	});
 
 	const registration: TsukaimaToolRegistration = {
@@ -407,6 +466,9 @@ export class ChatToolCatalog {
 	buildChatToolsForThread(input: {
 		readonly access: ThreadToolAccessState;
 		readonly onDiscovered: (names: readonly string[]) => Promise<void> | void;
+		readonly onEphemeralToolImages?:
+			| ((callId: string, parts: readonly ContentPart[]) => void)
+			| undefined;
 		readonly surface?: "chat" | "workspace" | "goal" | undefined;
 		readonly threadId: string;
 	}): AnyTool[] {
@@ -421,7 +483,12 @@ export class ChatToolCatalog {
 			const legacyExt = this.legacyExtensions.get(entry.extensionName);
 			const legacyReg = legacyExt?.tools?.find((candidate) => candidate.name === entry.name);
 			if (legacyReg !== undefined) {
-				const rebound = convertLegacyTool(legacyReg, entry.extensionName, () => input.threadId);
+				const rebound = convertLegacyTool(
+					legacyReg,
+					entry.extensionName,
+					() => input.threadId,
+					input.onEphemeralToolImages,
+				);
 				return toolWithDescription(rebound.tool, desc);
 			}
 			return toolWithDescription(entry.tool, desc);

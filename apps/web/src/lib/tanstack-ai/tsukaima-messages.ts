@@ -38,6 +38,7 @@ export const TSUKAIMA_ACTIVITY = {
 	replyLurk: "tsukaima.reply-lurk",
 	replyTo: "tsukaima.reply-to",
 	round: "tsukaima.round",
+	segmentRef: "tsukaima.segment-ref",
 	segmentStatus: "tsukaima.segment-status",
 	subagent: "tsukaima.subagent",
 } as const;
@@ -75,6 +76,8 @@ export interface SegmentStatusActivityContent {
 	readonly triggerKind: RunSegmentSummary["triggerKind"];
 	readonly durationMs?: number;
 	readonly failureDetail?: string;
+	readonly roundCount?: number;
+	readonly roundsLoaded?: boolean;
 }
 
 /** A child agent rendered inside the assistant turn. */
@@ -302,8 +305,24 @@ function messageMetadata(message: MessageSummary): TsukaimaMessageMetadata {
 export function mapMessageSummary(message: MessageSummary, segment?: RunSegmentSummary): UIMessage {
 	const parts: MessagePart[] = [];
 	if (segment !== undefined) {
-		for (const round of segment.rounds) {
-			parts.push(...mapRoundParts(round, segment.id));
+		if (segment.rounds.length > 0) {
+			for (const round of segment.rounds) {
+				parts.push(...mapRoundParts(round, segment.id));
+			}
+		} else if (segment.roundsLoaded === false && (segment.roundCount ?? 0) > 0) {
+			parts.push(
+				activityPart(TSUKAIMA_ACTIVITY.segmentRef, {
+					...(segment.durationMs === null ? {} : { durationMs: segment.durationMs }),
+					...(segment.failureDetail === null ? {} : { failureDetail: segment.failureDetail }),
+					roundCount: segment.roundCount ?? 0,
+					roundsLoaded: false,
+					runId: segment.runId,
+					segmentId: segment.id,
+					segmentIndex: segment.segmentIndex,
+					status: segment.status,
+					triggerKind: segment.triggerKind,
+				} satisfies SegmentStatusActivityContent),
+			);
 		}
 	}
 	if (message.replyTo !== undefined) {
@@ -342,6 +361,8 @@ export function mapSegment(segment: RunSegmentSummary): UIMessage {
 	const status: SegmentStatusActivityContent = {
 		...(segment.durationMs === null ? {} : { durationMs: segment.durationMs }),
 		...(segment.failureDetail === null ? {} : { failureDetail: segment.failureDetail }),
+		...(segment.roundCount === undefined ? {} : { roundCount: segment.roundCount }),
+		...(segment.roundsLoaded === undefined ? {} : { roundsLoaded: segment.roundsLoaded }),
 		runId: segment.runId,
 		segmentId: segment.id,
 		segmentIndex: segment.segmentIndex,

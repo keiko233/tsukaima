@@ -207,4 +207,30 @@ describe("run segment page merge", () => {
 		]);
 		expect(merged.map((row) => row.id)).toEqual(["s-1", "s-2"]);
 	});
+
+	test("preserves already-loaded rounds when merged with an unloaded segment header", () => {
+		const loaded = segment("seg-1", 1, {
+			roundCount: 1,
+			rounds: [
+				{
+					roundIndex: 0,
+					stopReason: "stop",
+					thinking: "detailed reasoning",
+					toolCalls: [],
+				},
+			],
+			roundsLoaded: true,
+			status: "completed",
+		});
+		const headerOnly = segment("seg-1", 1, {
+			roundCount: 1,
+			rounds: [],
+			roundsLoaded: false,
+			status: "completed",
+		});
+		const merged = mergeRunSegments([loaded, headerOnly]);
+		expect(merged).toHaveLength(1);
+		expect(merged[0]?.rounds).toHaveLength(1);
+		expect(merged[0]?.roundsLoaded).toBe(true);
+	});
 });

@@ -229,7 +229,12 @@ export type LiveRunSnapshot = {
 };
 
 export interface InspectConversationContextOptions {
+	readonly fallbackTranscriptStats?: {
+		readonly messageCount: number;
+		readonly messagesTokens: number;
+	};
 	readonly omittedTools?: readonly string[];
+	readonly refresh?: boolean;
 }
 
 export interface ConversationContextInspection {

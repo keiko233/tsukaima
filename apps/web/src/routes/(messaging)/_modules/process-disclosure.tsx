@@ -1,6 +1,10 @@
 "use client";
 
+import { ChevronDown, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { client } from "@/lib/api";
 import type { RunCardDefault } from "@/lib/run-card-preference";
+import { m } from "@/paraglide/messages";
 import { LiveTurnPartsView } from "./live-run-message";
 import { RunCard, type RunCardRow, type RunCardTone } from "./run-card";
 import { OutputBlock, ThinkingBlock } from "./run-step-items";
@@ -149,5 +153,102 @@ export function ProcessDisclosure({
 			tone={tone}
 			working={working}
 		/>
+	);
+}
+
+function runRoundsToProcessRounds(rounds: readonly RunRound[]): ProcessRound[] {
+	return rounds.map((round) => ({
+		active: false,
+		...(round.durationMs === undefined ? {} : { durationMs: round.durationMs }),
+		...(round.failure === undefined ? {} : { failure: round.failure }),
+		...(round.model === undefined ? {} : { model: round.model }),
+		roundIndex: round.roundIndex,
+		...(round.stopReason === undefined ? {} : { stopReason: round.stopReason }),
+		texts:
+			round.intermediateText !== undefined && round.intermediateText.trim().length > 0
+				? [round.intermediateText]
+				: [],
+		thinking: round.thinking ?? "",
+		tools: round.toolCalls.map((call, index) => ({
+			argumentsText: call.argumentsText ?? "",
+			id: call.callId ?? `tool-${round.roundIndex}-${index}`,
+			isError: call.isError === true,
+			name: call.toolName,
+			output: call.output ?? "",
+			state: call.isError === true ? "error" : "complete",
+		})),
+	}));
+}
+
+/** Collapsed run-card trigger that fetches full segment rounds only when expanded. */
+export function LazyProcessDisclosure({
+	durationMs,
+	hasAnswer = false,
+	markdown,
+	roundCount,
+	segmentId,
+	sessionId,
+}: {
+	durationMs?: number | undefined;
+	hasAnswer?: boolean;
+	markdown: boolean;
+	roundCount: number;
+	segmentId: string;
+	sessionId: string;
+}) {
+	const [rounds, setRounds] = useState<ProcessRound[] | undefined>(undefined);
+	const [loading, setLoading] = useState(false);
+
+	if (rounds !== undefined) {
+		return (
+			<ProcessDisclosure
+				elapsedSeconds={
+					durationMs === undefined ? undefined : Math.round((durationMs / 1_000) * 10) / 10
+				}
+				hasAnswer={hasAnswer}
+				markdown={markdown}
+				mode="expanded"
+				rounds={rounds}
+				working={false}
+			/>
+		);
+	}
+
+	const seconds = durationMs === undefined ? undefined : Math.round((durationMs / 1_000) * 10) / 10;
+	const loadRounds = async () => {
+		if (loading) return;
+		setLoading(true);
+		try {
+			const res = await client.admin.sessions.runSteps({ runSegmentId: segmentId, sessionId });
+			setRounds(runRoundsToProcessRounds(res.rounds ?? []));
+		} catch {
+			setRounds([]);
+		} finally {
+			setLoading(false);
+		}
+	};
+
+	return (
+		<div className="w-full max-w-[46rem] overflow-hidden rounded-lg border border-border bg-sidebar">
+			<button
+				type="button"
+				aria-expanded={false}
+				disabled={loading}
+				onClick={() => void loadRounds()}
+				className="flex min-h-11 w-full items-center gap-2.5 px-3 text-left text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
+			>
+				{loading ? (
+					<Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin text-ink-soft" />
+				) : null}
+				<span className="shrink-0 font-mono text-ink">
+					{roundCount > 0 ? m.run_card_steps({ n: roundCount }) : m.run_steps_summary()}
+				</span>
+				<span className="flex-1" />
+				{seconds === undefined ? null : (
+					<span className="shrink-0 font-mono tabular-nums text-muted-foreground">{seconds}s</span>
+				)}
+				<ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+			</button>
+		</div>
 	);
 }

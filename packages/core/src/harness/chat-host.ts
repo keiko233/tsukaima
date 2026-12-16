@@ -45,6 +45,7 @@ import {
 	envelopesToText as formatStoredEnvelopesToText,
 	envelopesToUserInput as formatStoredEnvelopesToUserInput,
 	extractCompactionSummaryFromText,
+	extractDiscoveredToolsFromMessages,
 	modelMessageText,
 	type ActivityWindowState,
 	type StoredEnvelope,
@@ -72,6 +73,7 @@ import type {
 import { imEnvelopeRecord, imLogState, imModelProjection, type ImLogState } from "./im-records.ts";
 import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
 import { createRunProgressObserver } from "./run-progress.ts";
+import { ConversationSessionCache } from "./session-cache.ts";
 import {
 	TSUKAIMA_CHAT_HARNESS_NAME,
 	assertNoCodingToolsOnChatSurface,
@@ -87,6 +89,7 @@ import type {
 export interface TanStackConversationHostOptions extends DurableConversationHostOptions {
 	readonly adapter?: AnyTextAdapter | undefined;
 	readonly hostOptions?: Omit<HarnessHostOptions, "harnesses" | "persistence"> | undefined;
+	readonly maxOpenSessions?: number | undefined;
 	readonly persistence?: HarnessPersistence | undefined;
 	readonly resolveAdapter?:
 		| ((input: ResolveModelAdapterInput) => Promise<ResolvedModelAdapter>)
@@ -199,7 +202,7 @@ export class TanStackConversationHost
 
 	private readonly discoveredToolsByThread = new Map<string, Set<string>>();
 	private readonly toolAccessCache = new Map<string, ThreadToolAccessState>();
-	private readonly conversationSessions = new Map<string, HarnessSession>();
+	private readonly sessionCache: ConversationSessionCache;
 	private readonly resolvedAdapterByThread = new Map<string, AnyTextAdapter>();
 	private explicitAdapter = false;
 	private closed = false;
@@ -243,12 +246,24 @@ export class TanStackConversationHost
 			this.modelPort = createFakeModel();
 		}
 
+		this.sessionCache = new ConversationSessionCache({
+			isActive: (threadId) =>
+				this.sessionPlugin.hasActiveRun(threadId) ||
+				this.turnDispatcher.hasActiveSubmissions(threadId),
+			maxOpenSessions: options.maxOpenSessions,
+			onEvict: (threadId) => {
+				this.resolvedAdapterByThread.delete(threadId);
+				this.contextCoordinator.clearConversation(threadId);
+			},
+		});
+
 		this.contextCoordinator = new ChatHostContextCoordinator({
 			effectiveModelRefForThread: (conversationId) =>
 				this.effectiveModelRefForThread(conversationId),
 			getDefaultModelRef: () => this.defaultModelRef,
 			getModelPort: () => this.modelPort,
-			hasSession: (conversationId) => this.conversationSessions.has(conversationId),
+			getSession: (conversationId) => this.sessionCache.get(conversationId),
+			hasSession: (conversationId) => this.sessionCache.has(conversationId),
 			logger: this.logger,
 			metadata: this.metadata,
 			openSession: (conversationId) => this.openSession(conversationId),
@@ -363,7 +378,7 @@ export class TanStackConversationHost
 			dispatchTurnSubmission: (input) => this.turnDispatcher.dispatchTurnSubmission(input),
 			executionLock: this.executionLock,
 			getActiveRun: (conversationId) => this.sessionPlugin.getActiveRun(conversationId),
-			getSession: (conversationId) => this.conversationSessions.get(conversationId),
+			getSession: (conversationId) => this.sessionCache.get(conversationId),
 			isClosed: () => this.closed,
 			isConversationWorking: (conversationId) => this.isConversationWorking(conversationId),
 			logger: this.logger,
@@ -477,11 +492,11 @@ export class TanStackConversationHost
 	}
 
 	async openSession(threadId: string): Promise<HarnessSession> {
-		const cached = this.conversationSessions.get(threadId);
-		if (cached !== undefined) return cached;
-		const session = await this.harnessHost.open(this.chatHarness, { threadId });
-		this.conversationSessions.set(threadId, session);
-		return session;
+		return this.sessionCache.open(
+			threadId,
+			() => this.harnessHost.open(this.chatHarness, { threadId }),
+			() => this.closed,
+		);
 	}
 
 	private async appendNativeEnvelope(
@@ -514,6 +529,7 @@ export class TanStackConversationHost
 	subscribeEvents(threadId: string, listener: (event: SessionEvent) => void): () => void {
 		let stopped = false;
 		let unsubscribe: (() => void) | undefined;
+		const releasePin = this.sessionCache.addSubscriber(threadId);
 		void this.openSession(threadId)
 			.then((session) => {
 				if (stopped) return;
@@ -530,6 +546,7 @@ export class TanStackConversationHost
 		return () => {
 			stopped = true;
 			unsubscribe?.();
+			releasePin();
 		};
 	}
 
@@ -711,6 +728,9 @@ export class TanStackConversationHost
 		} else {
 			await this.metadata.set(NS_META, `baseline:${conversationId}`, null);
 		}
+		await this.metadata
+			.set(NS_META, `context-stats:${conversationId}`, null)
+			.catch(() => undefined);
 	}
 
 	async seedBaseline(
@@ -773,11 +793,8 @@ export class TanStackConversationHost
 		this.discoveredToolsByThread.delete(conversationId);
 		this.contextCoordinator.clearConversation(conversationId);
 		await this.abortConversation(conversationId).catch(() => undefined);
-		const session = this.conversationSessions.get(conversationId);
-		if (session !== undefined) {
-			this.conversationSessions.delete(conversationId);
-			await session.close().catch(() => undefined);
-		}
+		const session = this.sessionCache.delete(conversationId);
+		if (session !== undefined) await session.close().catch(() => undefined);
 	}
 
 	async inspectContext(
@@ -801,11 +818,11 @@ export class TanStackConversationHost
 			this.sessionPlugin.hasActiveRun(conversationId) ||
 			this.turnDispatcher.hasActiveSubmissions(conversationId)
 		) {
-			const session = this.conversationSessions.get(conversationId);
+			const session = this.sessionCache.get(conversationId);
 			const queued = session?.snapshot().queuedTurns ?? 0;
 			return { busy: true, pendingSubmissions: queued };
 		}
-		const session = this.conversationSessions.get(conversationId);
+		const session = this.sessionCache.get(conversationId);
 		if (session !== undefined) {
 			const snap = session.snapshot();
 			return {
@@ -974,7 +991,7 @@ export class TanStackConversationHost
 		await this.harnessHost.close({ recoverable: options?.recoverable === true });
 		await this.turnDispatcher.waitForPendingSubmissions();
 		await waitForPendingTransactions();
-		this.conversationSessions.clear();
+		this.sessionCache.clear();
 	}
 
 	private async readPolicyState(conversationId: string): Promise<StoredThreadPolicyState> {
@@ -1049,39 +1066,7 @@ export class TanStackConversationHost
 		conversationId: string,
 		messages: readonly ModelMessage[],
 	): string[] {
-		const searchCallIds = new Set<string>();
-		for (const msg of messages) {
-			if (msg.role !== "assistant" || msg.toolCalls === undefined) continue;
-			for (const call of msg.toolCalls) {
-				if (call.function.name === "tool_search") searchCallIds.add(call.id);
-			}
-		}
-		if (searchCallIds.size === 0) return [];
-		const discovered: string[] = [];
-		for (const msg of messages) {
-			if (
-				msg.role !== "tool" ||
-				msg.toolCallId === undefined ||
-				!searchCallIds.has(msg.toolCallId)
-			) {
-				continue;
-			}
-			try {
-				const parsed = JSON.parse(modelMessageText(msg)) as { tools?: unknown };
-				if (Array.isArray(parsed.tools)) {
-					for (const item of parsed.tools) {
-						if (
-							typeof item === "object" &&
-							item !== null &&
-							"name" in item &&
-							typeof (item as { name: unknown }).name === "string"
-						) {
-							discovered.push((item as { name: string }).name);
-						}
-					}
-				}
-			} catch {}
-		}
+		const discovered = extractDiscoveredToolsFromMessages(messages);
 		if (discovered.length > 0) {
 			let mem = this.discoveredToolsByThread.get(conversationId);
 			if (mem === undefined) {
@@ -1112,7 +1097,7 @@ export class TanStackConversationHost
 
 	private async safeThreadSettings(threadId: string) {
 		try {
-			const session = this.conversationSessions.get(threadId);
+			const session = this.sessionCache.get(threadId);
 			return await session?.threadSettings();
 		} catch {
 			return undefined;
@@ -1182,7 +1167,7 @@ export class TanStackConversationHost
 		) {
 			return true;
 		}
-		const session = this.conversationSessions.get(conversationId);
+		const session = this.sessionCache.get(conversationId);
 		if (session === undefined) return false;
 		return session.snapshot().status === "running";
 	}

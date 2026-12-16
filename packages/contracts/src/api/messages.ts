@@ -114,6 +114,8 @@ export const runSegmentSummarySchema = z.object({
 	triggerMessageId: z.string().nullable(),
 	triggerKind: runSegmentTriggerKindSchema,
 	status: runSegmentStatusSchema,
+	roundCount: z.number().int().nonnegative().optional(),
+	roundsLoaded: z.boolean().optional(),
 	rounds: z.array(runRoundSchema),
 	finalMessageId: z.string().nullable(),
 	startedAt: z.string(),

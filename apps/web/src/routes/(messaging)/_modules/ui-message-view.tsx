@@ -50,7 +50,12 @@ import { runtimeUrl } from "@/lib/runtime-url";
 import { formatDateTime, formatTimestamp } from "../../_modules/lib/format";
 import { MessageText } from "./message-text";
 import { RunStatusLabel, statusTone, statusToneClass } from "./run-status";
-import { ProcessDisclosure, type ProcessRound, type ProcessTool } from "./process-disclosure";
+import {
+	LazyProcessDisclosure,
+	ProcessDisclosure,
+	type ProcessRound,
+	type ProcessTool,
+} from "./process-disclosure";
 export type { ProcessRound, ProcessTool } from "./process-disclosure";
 import { type ToolCallStatus } from "./tool-call-row";
 
@@ -418,6 +423,7 @@ export interface ParsedAssistant {
 	replyLurk?: string;
 	replyTo?: MessageReplyPreview;
 	segment?: SegmentStatusActivityContent;
+	segmentRef?: SegmentStatusActivityContent;
 	subagents: SubagentActivityContent[];
 }
 
@@ -503,6 +509,9 @@ export function parseAssistant(message: UIMessage): ParsedAssistant {
 					if (content.detail !== undefined) loose().failure = content.detail;
 					continue;
 				}
+				case TSUKAIMA_ACTIVITY.segmentRef:
+					parsed.segmentRef = activityContent<SegmentStatusActivityContent>(part);
+					continue;
 				case TSUKAIMA_ACTIVITY.segmentStatus:
 					parsed.segment = activityContent<SegmentStatusActivityContent>(part);
 					continue;
@@ -656,6 +665,7 @@ export interface UiMessageRowProps {
 	onJumpToMessage?: ((messageId: string) => void) | undefined;
 	/** Switches the composer to a delivery mode so the next send steers or interrupts the run. */
 	onRequestMode?: ((mode: "steer" | "interrupt") => void) | undefined;
+	sessionId?: string | undefined;
 }
 
 function shouldRenderUserMarkdown(meta: TsukaimaMeta | undefined, markdown: boolean): boolean {
@@ -816,6 +826,7 @@ function AssistantRow({
 	phase,
 	active,
 	onRequestMode,
+	sessionId,
 }: {
 	message: UIMessage;
 	meta: TsukaimaMeta | undefined;
@@ -825,6 +836,7 @@ function AssistantRow({
 	phase: PhaseActivityContent | undefined;
 	active: boolean;
 	onRequestMode?: ((mode: "steer" | "interrupt") => void) | undefined;
+	sessionId?: string | undefined;
 }) {
 	const parsed = parseAssistant(message);
 	const effectivePhase = phase ?? parsed.phase;
@@ -834,6 +846,11 @@ function AssistantRow({
 	const processWorking = working || parsed.process.some((round) => round.active);
 	const timeIso = message.createdAt?.toISOString();
 	const showHeader = !grouped || active;
+	const lazySegment =
+		parsed.segmentRef ??
+		(parsed.segment?.roundsLoaded === false && (parsed.segment.roundCount ?? 0) > 0
+			? parsed.segment
+			: undefined);
 	const hasProcess = parsed.process.length > 0 || parsed.subagents.length > 0;
 	return (
 		<Message from="assistant" align="start" className="gap-2">
@@ -871,6 +888,15 @@ function AssistantRow({
 						rounds={parsed.process}
 						subagents={parsed.subagents}
 						working={processWorking}
+					/>
+				) : lazySegment !== undefined && sessionId !== undefined ? (
+					<LazyProcessDisclosure
+						durationMs={lazySegment.durationMs}
+						hasAnswer={hasAnswer}
+						markdown={markdown}
+						roundCount={lazySegment.roundCount ?? 0}
+						segmentId={lazySegment.segmentId}
+						sessionId={sessionId}
 					/>
 				) : null}
 				{hasAnswer ? (
@@ -940,6 +966,7 @@ export function UiMessageRow({
 	phase,
 	active,
 	onRequestMode,
+	sessionId,
 }: UiMessageRowProps) {
 	const meta = tsukaimaMeta(message);
 	if (message.role === "assistant") {
@@ -953,6 +980,7 @@ export function UiMessageRow({
 				now={now}
 				onRequestMode={onRequestMode}
 				phase={phase}
+				sessionId={sessionId}
 			/>
 		);
 	}

@@ -9,6 +9,7 @@ import { MCP_OAUTH_CALLBACK_PATH } from "@tsukaima/contracts";
 import { createPluginIngressPlugin } from "./http/plugin-ingress-routes.ts";
 import {
 	harnessUnavailableResponse,
+	maybeCompressJsonResponse,
 	mcpOAuthCallbackResponse,
 	resolveRequestThreadId,
 	safeMediaMime,
@@ -320,7 +321,7 @@ export function createApp(
 					} else {
 						httpLog.debug("RPC request completed", fields);
 					}
-					return result;
+					return await maybeCompressJsonResponse(request, result);
 				} catch (error) {
 					httpLog.error("RPC request failed", {
 						durationMs: Math.round(performance.now() - startedAt),
