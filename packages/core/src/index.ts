@@ -330,3 +330,5 @@ export {
 	type TanStackProviderConfig,
 } from "./adapters/index.ts";
 export { RunWatchdog, spawnedWorkspaceId, type RunProgress } from "./run-watchdog.ts";
+
+export * from "./agent/index.ts";
