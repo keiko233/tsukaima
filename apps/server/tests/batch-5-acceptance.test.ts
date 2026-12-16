@@ -163,7 +163,7 @@ describe("Batch 5 acceptance: hot path", () => {
 			},
 		});
 		const context = new DrizzleContextProvider({
-			budgetChars: 1_200,
+			turnBudgetChars: 1_200,
 			database: () => fixture.database,
 			logger,
 			memoryService: memory,
@@ -426,7 +426,7 @@ async function renderCrossSession(
 ): Promise<readonly { key: string; text: string }[]> {
 	const memory = memoryService(fixture);
 	const context = new DrizzleContextProvider({
-		budgetChars: 1_200,
+		turnBudgetChars: 1_200,
 		database: () => fixture.database,
 		logger,
 		memoryService: memory,
@@ -479,7 +479,7 @@ describe("Batch 5 acceptance: cross-session awareness", () => {
 		});
 		const memory = memoryService(fixture);
 		const context = new DrizzleContextProvider({
-			budgetChars: 1_200,
+			turnBudgetChars: 1_200,
 			database: () => fixture.database,
 			logger,
 			memoryService: memory,
@@ -790,7 +790,7 @@ describe("Batch 5 acceptance: private-to-group memory isolation", () => {
 			text: "Same speaker here.",
 		});
 		const context = new DrizzleContextProvider({
-			budgetChars: 1_200,
+			turnBudgetChars: 1_200,
 			database: () => fixture.database,
 			logger,
 			memoryService: memoryService(fixture),

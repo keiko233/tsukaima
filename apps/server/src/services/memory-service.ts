@@ -62,7 +62,6 @@ import {
 	EMBED_BATCH_SIZE,
 	EMBED_RETRY_BASE_MS,
 	EMBED_RETRY_MAX_MS,
-	MEMORY_COMPACTION_PROMPT_VERSION,
 	MEMORY_EXTRACTION_PROMPT_VERSION,
 	MEMORY_PLUGIN_ID,
 	MEMORY_SERVICE_BINDING,
@@ -103,7 +102,6 @@ import { isValidTimeZone } from "./schedule-time.ts";
 export {
 	BEHAVIORAL_DIRECTIVE_KINDS,
 	formatVfsTreeText,
-	MEMORY_COMPACTION_PROMPT_VERSION,
 	MEMORY_EXTRACTION_PROMPT_VERSION,
 	MEMORY_PLUGIN_ID,
 	MEMORY_SERVICE_BINDING,
@@ -348,29 +346,6 @@ export class MemoryService {
 		readonly durableConversationId?: string;
 	}): Promise<void> {
 		await noteConversationActivity(this.#ctx, input);
-	}
-
-	/** @deprecated Use {@link noteConversationActivity}; kept for plugin/test callers. */
-	async scheduleExtraction(input: {
-		readonly conversationId?: string;
-		readonly durableConversationId?: string;
-		readonly entryId?: string;
-		readonly activityId?: string;
-	}): Promise<void> {
-		await this.noteConversationActivity({
-			...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-			...(input.durableConversationId === undefined
-				? {}
-				: { durableConversationId: input.durableConversationId }),
-		});
-	}
-
-	/** @deprecated Use {@link noteConversationActivity}; kept for plugin/test callers. */
-	async scheduleCompaction(input: {
-		readonly conversationId?: string;
-		readonly durableConversationId?: string;
-	}): Promise<void> {
-		await this.noteConversationActivity(input);
 	}
 
 	async consolidateConversation(

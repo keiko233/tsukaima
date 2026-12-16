@@ -9,8 +9,6 @@ import type { PluginTaskService } from "../plugin-task-service.ts";
 export const MEMORY_PLUGIN_ID = "memory";
 export const MEMORY_SERVICE_BINDING = "tsukaima.memory.service";
 export const MEMORY_EXTRACTION_PROMPT_VERSION = "memory-extract-v1";
-/** @deprecated Pre-Batch-5 regex compaction version; consolidation uses its own version. */
-export const MEMORY_COMPACTION_PROMPT_VERSION = "memory-compact-v1";
 
 export const CONSOLIDATION_RETRY_BASE_MS = 30_000;
 export const CONSOLIDATION_TIMEOUT_MS = 90_000;

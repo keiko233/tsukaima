@@ -7,7 +7,6 @@ import {
 	type AdapterYieldChunk,
 	type AnyTextAdapter,
 	type AnyTool,
-	type JSONSchema,
 	type TextOptions,
 } from "@tanstack/ai";
 import {
@@ -37,12 +36,9 @@ import {
 import {
 	assertNoCodingToolsOnChatSurface,
 	modelPortToTextAdapter,
-	type Api,
 	type ConversationAgentSettings,
 	type LiveRunSnapshot,
-	type Model,
 	type ModelPort,
-	type Models,
 	type TsukaimaToolRegistration,
 } from "@tsukaima/core";
 import type { SessionContextStats, WorkspaceTodoStatus } from "@tsukaima/contracts";
@@ -188,40 +184,6 @@ export interface WorkspaceResolvedAdapter {
 	readonly contextWindow?: number | undefined;
 }
 
-/** Legacy Pi-shaped tool definition accepted as an additional workspace tool. */
-export interface LegacyWorkspaceToolDefinition {
-	readonly description: string;
-	execute(
-		toolCallId: string,
-		args: unknown,
-		signal?: AbortSignal,
-		onUpdate?: unknown,
-		ctx?: unknown,
-	): Promise<unknown> | unknown;
-	readonly label?: string;
-	readonly name: string;
-	readonly parameters: unknown;
-}
-
-export type WorkspaceAdditionalTool = AnyTool | LegacyWorkspaceToolDefinition;
-
-/** Legacy Pi model runtime shape accepted during the PR 3..PR 6 transition. */
-export interface LegacyWorkspaceModelResolution {
-	readonly model: Model<Api>;
-	readonly models?: Pick<Models, "completeSimple" | "streamSimple">;
-	readonly runtime?: {
-		readonly getModel?: (provider: string, id: string) => Model<Api> | undefined;
-		readonly streamSimple?: Models["streamSimple"];
-		readonly completeSimple?: Models["completeSimple"];
-	};
-}
-
-export type WorkspaceModelResolution =
-	| AnyTextAdapter
-	| WorkspaceResolvedAdapter
-	| ModelPort
-	| LegacyWorkspaceModelResolution;
-
 type AdapterModalities = readonly ("text" | "image")[];
 type AdapterMessageMetadata = {
 	text: unknown;
@@ -240,42 +202,6 @@ function isTextAdapter(value: unknown): value is AnyTextAdapter {
 	if (typeof value !== "object" || value === null) return false;
 	const candidate = value as { readonly chatStream?: unknown; readonly kind?: unknown };
 	return candidate.kind === "text" && typeof candidate.chatStream === "function";
-}
-
-function isModelPort(value: unknown): value is ModelPort {
-	if (typeof value !== "object" || value === null) return false;
-	const candidate = value as { readonly models?: { readonly getModel?: unknown } };
-	return typeof candidate.models?.getModel === "function";
-}
-
-function createLegacyModelPortShim(input: {
-	readonly completeSimple?: Models["completeSimple"] | undefined;
-	readonly model: Model<Api>;
-	readonly streamSimple: Models["streamSimple"];
-}): ModelPort {
-	const completeSimple: Models["completeSimple"] =
-		input.completeSimple ??
-		(async (model, context, options) => {
-			const stream = input.streamSimple(model, context, options);
-			let result: Awaited<ReturnType<Models["completeSimple"]>> | undefined;
-			for await (const event of stream) {
-				if (event.type === "done") result = event.message;
-				else if (event.type === "error") result = event.error;
-			}
-			if (result !== undefined) return result;
-			return stream.result();
-		});
-	const models: Models = {
-		completeSimple,
-		getModel: () => input.model,
-		getModels: () => [input.model],
-		streamSimple: input.streamSimple,
-	} as unknown as Models;
-	return {
-		modelId: input.model.id,
-		models,
-		providerId: input.model.provider,
-	} as ModelPort;
 }
 
 /** Adapt a host-owned plugin `ModelPort` into a TanStack AI `BaseTextAdapter`. */
@@ -338,7 +264,7 @@ export interface WorkspaceRunFinishedEvent {
 }
 
 export interface WorkspaceNativeRunnerOptions {
-	readonly additionalTools?: readonly WorkspaceAdditionalTool[] | undefined;
+	readonly additionalTools?: readonly AnyTool[] | undefined;
 	readonly agentDirRoot: string;
 	readonly audit?: (entry: AuditEntry) => Promise<void> | void;
 	readonly database: () => TsukaimaDatabase | undefined;
@@ -376,10 +302,6 @@ export interface WorkspaceNativeRunnerOptions {
 		| AnyTextAdapter
 		| WorkspaceResolvedAdapter;
 	readonly resolveAgentSettings: (sessionId: string) => Promise<ConversationAgentSettings>;
-	readonly resolveModel?: (ref: {
-		readonly modelId: string;
-		readonly providerId: string;
-	}) => Promise<WorkspaceModelResolution> | WorkspaceModelResolution;
 	/**
 	 * Optional lookup for providers that implement `runWorkspaceTurn` natively (e.g. ACP CLIs)
 	 * instead of running inside `TanStackWorkspaceRunner`.
@@ -533,7 +455,7 @@ function truncateLiveToolOutput(text: string): string {
 	)}${LIVE_TOOL_OUTPUT_TRUNCATION_MARKER}`;
 }
 
-function legacyToolResultText(result: unknown): string {
+function extractToolResultText(result: unknown): string {
 	if (typeof result === "string") return result;
 	const record = recordOf(result);
 	const content = Array.isArray(record.content) ? record.content : [];
@@ -544,34 +466,13 @@ function legacyToolResultText(result: unknown): string {
 		.join("\n");
 }
 
-function isTanStackTool(tool: WorkspaceAdditionalTool): tool is AnyTool {
-	return "__toolSide" in tool;
-}
-
-function toTanStackTool(tool: WorkspaceAdditionalTool): AnyTool {
-	if (RESERVED_WORKSPACE_TOOL_NAMES.has(tool.name)) {
-		throw new Error(`Workspace tool may not shadow reserved native coding tool: ${tool.name}`);
+function assertNoReservedWorkspaceToolShadowing(tools: readonly AnyTool[]): AnyTool[] {
+	for (const tool of tools) {
+		if (RESERVED_WORKSPACE_TOOL_NAMES.has(tool.name)) {
+			throw new Error(`Workspace tool may not shadow reserved native coding tool: ${tool.name}`);
+		}
 	}
-	if (isTanStackTool(tool)) return tool;
-	return toolDefinition({
-		description: tool.description,
-		inputSchema: tool.parameters as JSONSchema,
-		name: tool.name,
-	}).server(async (args, context) => {
-		const result = await tool.execute(
-			context?.toolCallId ?? randomUUID(),
-			args,
-			context?.abortSignal,
-			undefined,
-			undefined,
-		);
-		const text = legacyToolResultText(result);
-		return text.length > 0 ? text : result;
-	}) as unknown as AnyTool;
-}
-
-function toTanStackTools(tools: readonly WorkspaceAdditionalTool[]): AnyTool[] {
-	return tools.map(toTanStackTool);
+	return [...tools];
 }
 
 /**
@@ -1167,7 +1068,7 @@ export class WorkspaceNativeRunner {
 							}
 							if (type === "tool_execution_update") {
 								onEvent({
-									output: legacyToolResultText(event.partialResult),
+									output: extractToolResultText(event.partialResult),
 									toolCallId: String(event.toolCallId ?? ""),
 									type: "tool_update",
 								});
@@ -1176,7 +1077,7 @@ export class WorkspaceNativeRunner {
 							if (type === "tool_execution_end") {
 								onEvent({
 									isError: event.isError === true,
-									output: legacyToolResultText(event.result),
+									output: extractToolResultText(event.result),
 									toolCallId: String(event.toolCallId ?? ""),
 									toolName: String(event.toolName ?? ""),
 									type: "tool_end",
@@ -1215,7 +1116,9 @@ export class WorkspaceNativeRunner {
 		const persistence = this.#resolvePersistence();
 		const host = this.#ensureWorkspaceHost();
 		const reasoning = mapThinkingLevelToReasoning(agentSettings.thinkingLevel);
-		const callerAdditionalTools = toTanStackTools(this.#options.additionalTools ?? []);
+		const callerAdditionalTools = assertNoReservedWorkspaceToolShadowing(
+			this.#options.additionalTools ?? [],
+		);
 		const runner =
 			context.workspaceKind === "sandbox"
 				? await createTanStackWorkspaceRunner({
@@ -1365,35 +1268,7 @@ export class WorkspaceNativeRunner {
 			}
 			return resolved;
 		}
-		if (this.#options.resolveModel === undefined) {
-			throw new Error("Workspace runner requires resolveAdapter or resolveModel");
-		}
-		const resolved = await this.#options.resolveModel(settings.model);
-		if (isTextAdapter(resolved)) {
-			return { adapter: resolved };
-		}
-		if ("adapter" in resolved && isTextAdapter(resolved.adapter)) {
-			return resolved;
-		}
-		if (isModelPort(resolved)) {
-			return createModelPortTextAdapter(resolved, settings.model);
-		}
-		const legacy = resolved as LegacyWorkspaceModelResolution;
-		const streamSimple = legacy.models?.streamSimple ?? legacy.runtime?.streamSimple;
-		const completeSimple = legacy.models?.completeSimple ?? legacy.runtime?.completeSimple;
-		if (streamSimple !== undefined) {
-			return {
-				adapter: modelPortToTextAdapter(
-					createLegacyModelPortShim({
-						completeSimple,
-						model: legacy.model,
-						streamSimple,
-					}),
-				),
-				contextWindow: legacy.model.contextWindow,
-			};
-		}
-		throw new Error("Unsupported workspace model resolution");
+		throw new Error("Workspace runner requires resolveAdapter");
 	}
 
 	#composePrompt(text: string, context: string | undefined): string {
@@ -1488,7 +1363,7 @@ export class WorkspaceNativeRunner {
 	#toolCompressionTools(): AnyTool[] {
 		const service = this.#options.toolCompression?.();
 		if (service === undefined) return [];
-		return toTanStackTools(createWorkspaceToolCompressionTools(service));
+		return assertNoReservedWorkspaceToolShadowing(createWorkspaceToolCompressionTools(service));
 	}
 
 	/**
@@ -1501,7 +1376,7 @@ export class WorkspaceNativeRunner {
 		const memory = this.#options.memory?.();
 		const service = this.#options.dataHygiene?.();
 		if (memory === undefined || service === undefined) return [];
-		return toTanStackTools(
+		return assertNoReservedWorkspaceToolShadowing(
 			createMaintenanceDataHygieneTools({
 				...(this.#options.audit === undefined ? {} : { audit: this.#options.audit }),
 				memory,

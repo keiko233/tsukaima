@@ -65,7 +65,6 @@ function provider(
 	overrides: Partial<
 		Pick<
 			DrizzleContextProviderOptions,
-			| "budgetChars"
 			| "capabilitySwitches"
 			| "memoryTopK"
 			| "personaBudgetChars"
@@ -507,7 +506,7 @@ describe("DrizzleContextProvider", () => {
 			const full = provider(database);
 			const intactPersona = await full.renderPersona("42");
 			expect(intactPersona).toBe("P".repeat(600));
-			const tight = provider(database, { budgetChars: 120, personaBudgetChars: 80 });
+			const tight = provider(database, { turnBudgetChars: 120, personaBudgetChars: 80 });
 			const personaText = await tight.renderPersona("42");
 			const memoryText = await tight.renderMemories("42");
 			if (personaText === undefined || memoryText === undefined) {

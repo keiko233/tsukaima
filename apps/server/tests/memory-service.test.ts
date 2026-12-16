@@ -257,7 +257,7 @@ describe("background extraction", () => {
 			occurredAt: "2026-11-13T00:00:03.000Z",
 			senderUserId: null,
 		});
-		await memory.scheduleExtraction({ conversationId: "session-extract" });
+		await memory.noteConversationActivity({ conversationId: "session-extract" });
 		expect(await tasks.tick()).toBeGreaterThan(0);
 		const rows = await database
 			.select()

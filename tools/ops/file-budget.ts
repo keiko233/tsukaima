@@ -124,7 +124,7 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"apps/server/src/services/tool-compression.ts": 1011,
 	"apps/server/src/services/upgrade-service.ts": 1139,
 	"apps/server/src/services/webui.ts": 1670,
-	"apps/server/src/services/workspace-native-runner.ts": 2020,
+	"apps/server/src/services/workspace-native-runner.ts": 1886,
 	"apps/server/src/services/workspace-tools.ts": 740,
 	"apps/server/src/services/workspace.ts": 1396,
 	"apps/server/tests/admin-settings-tools.test.ts": 972,

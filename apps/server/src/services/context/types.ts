@@ -106,8 +106,6 @@ export interface DrizzleContextProviderOptions {
 	readonly logger: Logger;
 	readonly personaBudgetChars?: number;
 	readonly turnBudgetChars?: number;
-	/** @deprecated Pre-Batch-1 memory budget override, kept for existing tests. */
-	readonly budgetChars?: number;
 	readonly observationLimit?: number;
 	readonly timeZone?: string;
 	readonly memoryTopK?: number;
