@@ -124,6 +124,30 @@ function makeFakeObservation(frameData: string): DeviceObservationResult {
 	};
 }
 
+function makeStaticDevicePort(frameData: string): DeviceGoalPort {
+	return {
+		emergencyStop: async () => {},
+		hasTarget: () => true,
+		observe: async () => makeFakeObservation(frameData),
+		stopActionPolicy: async () => undefined,
+	};
+}
+
+function createDeviceGoalHarness(
+	db: TsukaimaDatabase,
+	port: DeviceGoalPort,
+	runGoalTurn: ConstructorParameters<typeof GoalRunner>[0]["modelPort"]["runGoalTurn"],
+	extra?: Partial<ConstructorParameters<typeof GoalRunner>[0]>,
+) {
+	const repo = new GoalRepository(() => db);
+	const adapters = new GoalAdapterRegistry();
+	adapters.register(new DeviceGoalAdapter(() => port));
+	const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
+	const runner = new GoalRunner({ adapters, modelPort: { runGoalTurn }, notifier, repo, ...extra });
+	const service = new GoalService({ adapters, notifier, repo, runner });
+	return { repo, runner, service };
+}
+
 function makeTool(name: string, description: string) {
 	return {
 		description,
@@ -432,27 +456,11 @@ describe("DeviceGoalAdapter and external device events", () => {
 	test("moves an active action-policy failure or budget exhaustion to needs_attention", async () => {
 		const db = await createTestDatabase();
 		try {
-			const fakePort: DeviceGoalPort = {
-				emergencyStop: async () => {},
-				hasTarget: () => true,
-				observe: async () => makeFakeObservation("action-policy-frame"),
-				stopActionPolicy: async () => undefined,
-			};
-			const repo = new GoalRepository(() => db);
-			const adapters = new GoalAdapterRegistry();
-			adapters.register(new DeviceGoalAdapter(() => fakePort));
-			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
-			const runner = new GoalRunner({
-				adapters,
-				modelPort: {
-					async runGoalTurn() {
-						return { text: "GOAL_WAIT: Waiting for action-policy" };
-					},
-				},
-				notifier,
-				repo,
-			});
-			const service = new GoalService({ adapters, notifier, repo, runner });
+			const { repo, service } = createDeviceGoalHarness(
+				db,
+				makeStaticDevicePort("action-policy-frame"),
+				async () => ({ text: "GOAL_WAIT: Waiting for action-policy" }),
+			);
 
 			const created = await service.startGoal(groupAdmin, {
 				adapterKind: "device",
@@ -497,28 +505,14 @@ describe("DeviceGoalAdapter and external device events", () => {
 		const db = await createTestDatabase();
 		try {
 			let turns = 0;
-			const fakePort: DeviceGoalPort = {
-				emergencyStop: async () => {},
-				hasTarget: () => true,
-				observe: async () => makeFakeObservation("watcher-frame"),
-				stopActionPolicy: async () => undefined,
-			};
-			const repo = new GoalRepository(() => db);
-			const adapters = new GoalAdapterRegistry();
-			adapters.register(new DeviceGoalAdapter(() => fakePort));
-			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
-			const runner = new GoalRunner({
-				adapters,
-				modelPort: {
-					async runGoalTurn() {
-						turns += 1;
-						return { text: "GOAL_WAIT: Waiting for watcher" };
-					},
+			const { repo, service } = createDeviceGoalHarness(
+				db,
+				makeStaticDevicePort("watcher-frame"),
+				async () => {
+					turns += 1;
+					return { text: "GOAL_WAIT: Waiting for watcher" };
 				},
-				notifier,
-				repo,
-			});
-			const service = new GoalService({ adapters, notifier, repo, runner });
+			);
 
 			const created = await service.startGoal(groupAdmin, {
 				adapterKind: "device",
@@ -564,28 +558,14 @@ describe("DeviceGoalAdapter and external device events", () => {
 			const turnGate = new Promise<void>((resolve) => {
 				releaseTurn = resolve;
 			});
-			const fakePort: DeviceGoalPort = {
-				emergencyStop: async () => {},
-				hasTarget: () => true,
-				observe: async () => makeFakeObservation("side-effect-frame"),
-				stopActionPolicy: async () => undefined,
-			};
-			const repo = new GoalRepository(() => db);
-			const adapters = new GoalAdapterRegistry();
-			adapters.register(new DeviceGoalAdapter(() => fakePort));
-			const notifier = new GoalNotifier({ port: { notifyParent: async () => {} }, repo });
-			const runner = new GoalRunner({
-				adapters,
-				modelPort: {
-					async runGoalTurn() {
-						await turnGate;
-						return { text: "GOAL_WAIT: Safe observation complete" };
-					},
+			const { repo, service } = createDeviceGoalHarness(
+				db,
+				makeStaticDevicePort("side-effect-frame"),
+				async () => {
+					await turnGate;
+					return { text: "GOAL_WAIT: Safe observation complete" };
 				},
-				notifier,
-				repo,
-			});
-			const service = new GoalService({ adapters, notifier, repo, runner });
+			);
 
 			const created = await service.startGoal(groupAdmin, {
 				adapterKind: "device",
@@ -810,5 +790,98 @@ describe("DeviceGoalAdapter and external device events", () => {
 		expect(
 			evaluateCallerAuthorization({ chatKind: "group", isAdmin: false }, fenceConfig, true),
 		).toEqual({ allowed: false, reason: "admin_required" });
+	});
+
+	test("aborts hung model turn via stepTimeoutMs, bounds hung observe without deadlocking, and reschedules after version-mismatch throw", async () => {
+		const db = await createTestDatabase();
+		try {
+			const repo = new GoalRepository(() => db);
+
+			// 1. Hung runModelTurn is aborted by stepTimeoutMs, records failureReason, and clears sideEffectPending
+			let aborted = false;
+			const stepErrors: string[] = [];
+			const { service: s1 } = createDeviceGoalHarness(
+				db,
+				makeStaticDevicePort("watchdog-frame"),
+				({ signal }) =>
+					new Promise((_r, reject) => {
+						signal.addEventListener("abort", () => {
+							aborted = true;
+							reject(signal.reason ?? new Error("aborted"));
+						});
+					}),
+				{ heartbeatIntervalMs: 25, onStepError: (_id, r) => stepErrors.push(r), stepTimeoutMs: 60 },
+			);
+			const g1 = await s1.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Watchdog",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => repo.get(g1.goalId)?.status === "needs_attention", 2_000);
+			expect(aborted).toBe(true);
+			expect(repo.get(g1.goalId)!.failureReason).toContain("step_timeout:60ms");
+			expect(repo.get(g1.goalId)!.checkpoint.sideEffectPending).toBe(false);
+			expect(stepErrors.some((r) => r.includes("step_timeout:60ms"))).toBe(true);
+			await s1.stop();
+
+			// 2. Hung devicePort.observe times out and does not deadlock subsequent steps
+			let observeCalls = 0;
+			const flakyPort = createPluginDeviceGoalPort(
+				() =>
+					({
+						invokeRpc: async (name: string) =>
+							name === "device-control.snapshot"
+								? { enabled: true, nodes: [{ targets: [{ targetId: "android:flaky" }] }] }
+								: ++observeCalls === 1
+									? await new Promise(() => {})
+									: makeFakeObservation("recovered-frame"),
+					}) as never,
+				{ hasTargetTimeoutMs: 40, observeTimeoutMs: 40 },
+			);
+			const { service: s2 } = createDeviceGoalHarness(db, flakyPort, async () => ({
+				text: "GOAL_DONE: recovered",
+			}));
+			const g2 = await s2.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Recover observe",
+				targetId: "android:flaky",
+			});
+			await waitFor(() => repo.get(g2.goalId)?.status === "completed", 3_000);
+			expect(observeCalls).toBe(2);
+			await s2.stop();
+
+			// 3. Version bump (update_objective) while a step throws reschedules cleanly instead of stranding in running
+			let turnCalls = 0;
+			let releaseFirst!: () => void;
+			const gate = new Promise<void>((r) => {
+				releaseFirst = r;
+			});
+			const { service: s3 } = createDeviceGoalHarness(
+				db,
+				makeStaticDevicePort("race-frame"),
+				async ({ goal }) => {
+					if (++turnCalls === 1) {
+						await gate;
+						throw new Error("mid_step_failure");
+					}
+					return { text: `GOAL_DONE: ${goal.objective}` };
+				},
+			);
+			const g3 = await s3.startGoal(groupAdmin, {
+				adapterKind: "device",
+				objective: "Initial",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => turnCalls === 1 && repo.get(g3.goalId)?.status === "running");
+			const cur = repo.get(g3.goalId)!;
+			repo.transition(cur.id, cur.version, { objective: "Updated objective" });
+			releaseFirst();
+			await waitFor(() => repo.get(g3.goalId)?.status === "completed", 2_000);
+			expect(turnCalls).toBe(2);
+			expect(repo.get(g3.goalId)?.summary).toBe("Updated objective");
+			await s3.stop();
+		} finally {
+			db.$client.close();
+		}
 	});
 });

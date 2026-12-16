@@ -72,13 +72,16 @@ export function registerDeviceControlRpc(
 			typeof record.conversationId === "string" && record.conversationId.trim().length > 0
 				? record.conversationId.trim()
 				: undefined;
-		const observation = await gateway.observe({
-			includeFrame: true,
-			includeUiTree: true,
-			maxUiNodes: 200,
-			somGrid: true,
-			targetId,
-		});
+		const observation = await gateway.observe(
+			{
+				includeFrame: true,
+				includeUiTree: true,
+				maxUiNodes: 200,
+				somGrid: true,
+				targetId,
+			},
+			AbortSignal.timeout(25_000),
+		);
 		const compactTree =
 			observation.compactTree ??
 			(observation.uiNodes === undefined ? undefined : formatCompactUiTree(observation.uiNodes));

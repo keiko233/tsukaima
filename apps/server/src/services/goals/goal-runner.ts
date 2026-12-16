@@ -15,13 +15,19 @@ export interface GoalModelTurnPort {
 	}): Promise<{ readonly text: string }>;
 }
 
+const DEFAULT_STEP_TIMEOUT_MS = 180_000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
+
 export interface GoalRunnerOptions {
 	readonly adapters: GoalAdapterRegistry;
 	readonly activeCapabilities?: (() => ReadonlySet<string>) | undefined;
+	readonly heartbeatIntervalMs?: number | undefined;
 	readonly modelPort: GoalModelTurnPort;
 	readonly notifier: GoalNotifier;
 	readonly onGoalUpdated?: ((goal: GoalRecord, event?: GoalEvent) => void) | undefined;
+	readonly onStepError?: ((goalId: string, reason: string) => void) | undefined;
 	readonly repo: GoalRepository;
+	readonly stepTimeoutMs?: number | undefined;
 }
 
 /**
@@ -35,21 +41,30 @@ export class GoalRunner {
 	private readonly adapters: GoalAdapterRegistry;
 	private readonly controllers = new Map<string, AbortController>();
 	private readonly goalLocks = new Map<string, Promise<void>>();
+	private readonly heartbeatIntervalMs: number;
 	private readonly modelPort: GoalModelTurnPort;
 	private readonly notifier: GoalNotifier;
 	private readonly onGoalUpdated: GoalRunnerOptions["onGoalUpdated"];
+	private readonly onStepError: GoalRunnerOptions["onStepError"];
 	private readonly pendingMessages = new Map<string, string[]>();
 	private readonly repo: GoalRepository;
 	private shuttingDown = false;
+	private readonly stepTimeoutMs: number;
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	constructor(options: GoalRunnerOptions) {
 		this.adapters = options.adapters;
 		this.activeCapabilities = options.activeCapabilities;
+		this.heartbeatIntervalMs = Math.max(
+			1,
+			options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS,
+		);
 		this.modelPort = options.modelPort;
 		this.notifier = options.notifier;
 		this.onGoalUpdated = options.onGoalUpdated;
+		this.onStepError = options.onStepError;
 		this.repo = options.repo;
+		this.stepTimeoutMs = Math.max(1, options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
 	}
 
 	enqueueMessage(goalId: string, message: string): void {
@@ -349,9 +364,29 @@ export class GoalRunner {
 			const queued = this.pendingMessages.get(goalId) ?? [];
 			this.pendingMessages.delete(goalId);
 			const stepStartMs = Date.now();
+			let timedOut = false;
+			let stepTimer: ReturnType<typeof setTimeout> | undefined;
+			const timeoutPromise = new Promise<never>((_resolve, reject) => {
+				stepTimer = setTimeout(() => {
+					timedOut = true;
+					const err = new Error(`step_timeout:${this.stepTimeoutMs}ms`);
+					if (!controller.signal.aborted) controller.abort(err);
+					reject(err);
+				}, this.stepTimeoutMs);
+				stepTimer.unref?.();
+			});
+			const heartbeatTimer = setInterval(() => {
+				if (this.shuttingDown || controller.signal.aborted) return;
+				try {
+					this.repo.touchHeartbeat(goalId, runningGoal.version);
+				} catch {
+					// Best-effort heartbeat; never crash the background interval.
+				}
+			}, this.heartbeatIntervalMs);
+			heartbeatTimer.unref?.();
 
 			try {
-				const outcome = await adapter.executeStep({
+				const stepPromise = adapter.executeStep({
 					goal: runningGoal,
 					pendingMessages: queued,
 					runModelTurn: async (prompt, options) => {
@@ -387,7 +422,12 @@ export class GoalRunner {
 					},
 					signal: controller.signal,
 				});
+				stepPromise.catch(() => {});
+				const outcome = await Promise.race([stepPromise, timeoutPromise]);
 
+				if (timedOut) {
+					throw new Error(`step_timeout:${this.stepTimeoutMs}ms`);
+				}
 				if (controller.signal.aborted || this.shuttingDown) {
 					// Preserve Goal intent cleanly on shutdown/abort without failing it.
 					if (this.shuttingDown) {
@@ -559,10 +599,18 @@ export class GoalRunner {
 					}
 				}
 			} catch (error) {
-				if (controller.signal.aborted || this.shuttingDown) return;
+				if (this.shuttingDown || (controller.signal.aborted && !timedOut)) return;
 				const latest = this.repo.get(goalId);
-				if (latest === null || latest.version !== runningGoal.version) return;
-				const errorReason = error instanceof Error ? error.message : String(error);
+				if (latest === null) return;
+				if (latest.version !== runningGoal.version) {
+					if (latest.status === "running") this.schedule(goalId, 0);
+					return;
+				}
+				const errorReason = timedOut
+					? `step_timeout:${this.stepTimeoutMs}ms`
+					: error instanceof Error
+						? error.message
+						: String(error);
 				const failures = latest.usage.consecutiveFailures + 1;
 				const exceeded = failures >= latest.budget.maxConsecutiveFailures;
 				const unknownSideEffect = latest.checkpoint.sideEffectPending;
@@ -570,10 +618,21 @@ export class GoalRunner {
 				const reason = unknownSideEffect
 					? `unknown_action_outcome_after_error:${errorReason}`
 					: errorReason;
+				this.onStepError?.(goalId, reason);
 				const updated = this.repo.transition(
 					latest.id,
 					latest.version,
 					{
+						...(unknownSideEffect
+							? {
+									checkpoint: {
+										...latest.checkpoint,
+										lastReason: reason,
+										sideEffectPending: false,
+										updatedAt: new Date().toISOString(),
+									},
+								}
+							: {}),
 						failureReason: reason,
 						lastHeartbeatAt: new Date().toISOString(),
 						status: requiresAttention ? "needs_attention" : "waiting",
@@ -597,6 +656,8 @@ export class GoalRunner {
 					}
 				}
 			} finally {
+				clearTimeout(stepTimer);
+				clearInterval(heartbeatTimer);
 				if (this.controllers.get(goalId) === controller) {
 					this.controllers.delete(goalId);
 				}

@@ -28,7 +28,65 @@ export interface GoalCoordinatorDeps {
 	readonly sessionMessaging: () => SessionMessagingService;
 }
 
-export function createPluginDeviceGoalPort(pluginHost: () => PluginHost): DeviceGoalPort {
+const DEFAULT_OBSERVE_TIMEOUT_MS = 30_000;
+const DEFAULT_HAS_TARGET_TIMEOUT_MS = 10_000;
+
+export interface PluginDeviceGoalPortOptions {
+	readonly hasTargetTimeoutMs?: number | undefined;
+	readonly observeTimeoutMs?: number | undefined;
+}
+
+async function raceWithTimeoutAndSignal<T>(
+	promise: Promise<T>,
+	timeoutMs: number,
+	timeoutMessage: string,
+	signal?: AbortSignal,
+): Promise<T> {
+	if (signal?.aborted) {
+		throw signal.reason instanceof Error
+			? signal.reason
+			: new Error(String(signal.reason ?? "aborted"));
+	}
+	promise.catch(() => {});
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let onAbort: (() => void) | undefined;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<never>((_resolve, reject) => {
+				timer = setTimeout(() => {
+					reject(new Error(timeoutMessage));
+				}, timeoutMs);
+				timer.unref?.();
+				if (signal !== undefined) {
+					onAbort = () => {
+						reject(
+							signal.reason instanceof Error
+								? signal.reason
+								: new Error(String(signal.reason ?? "aborted")),
+						);
+					};
+					signal.addEventListener("abort", onAbort, { once: true });
+				}
+			}),
+		]);
+	} finally {
+		if (timer !== undefined) clearTimeout(timer);
+		if (signal !== undefined && onAbort !== undefined) {
+			signal.removeEventListener("abort", onAbort);
+		}
+	}
+}
+
+export function createPluginDeviceGoalPort(
+	pluginHost: () => PluginHost,
+	options?: PluginDeviceGoalPortOptions,
+): DeviceGoalPort {
+	const observeTimeoutMs = Math.max(1, options?.observeTimeoutMs ?? DEFAULT_OBSERVE_TIMEOUT_MS);
+	const hasTargetTimeoutMs = Math.max(
+		1,
+		options?.hasTargetTimeoutMs ?? DEFAULT_HAS_TARGET_TIMEOUT_MS,
+	);
 	return {
 		async emergencyStop(targetId?: string): Promise<void> {
 			await pluginHost().invokeRpc("device-control.emergencyStop", {
@@ -38,7 +96,11 @@ export function createPluginDeviceGoalPort(pluginHost: () => PluginHost): Device
 		},
 		async hasTarget(targetId: string): Promise<boolean> {
 			try {
-				const snapshot = (await pluginHost().invokeRpc("device-control.snapshot", {})) as
+				const snapshot = (await raceWithTimeoutAndSignal(
+					pluginHost().invokeRpc("device-control.snapshot", {}),
+					hasTargetTimeoutMs,
+					`device_has_target_timeout:${hasTargetTimeoutMs}ms`,
+				)) as
 					| {
 							readonly enabled?: boolean;
 							readonly nodes?: readonly {
@@ -60,13 +122,18 @@ export function createPluginDeviceGoalPort(pluginHost: () => PluginHost): Device
 		},
 		async observe(
 			targetId: string,
-			_signal?: AbortSignal,
+			signal?: AbortSignal,
 			conversationId?: string,
 		): Promise<DeviceObservationResult & { readonly mediaId?: string }> {
-			const res = await pluginHost().invokeRpc("device-control.goalObserve", {
-				...(conversationId === undefined ? {} : { conversationId }),
-				targetId,
-			});
+			const res = await raceWithTimeoutAndSignal(
+				pluginHost().invokeRpc("device-control.goalObserve", {
+					...(conversationId === undefined ? {} : { conversationId }),
+					targetId,
+				}),
+				observeTimeoutMs,
+				`device_observe_timeout:${observeTimeoutMs}ms`,
+				signal,
+			);
 			return res as DeviceObservationResult & { readonly mediaId?: string };
 		},
 		async stopActionPolicy(
@@ -159,6 +226,9 @@ export class LifecycleGoalCoordinator {
 			modelPort,
 			notifier,
 			onGoalUpdated: emitUpdate,
+			onStepError: (goalId, reason) => {
+				this.log.warn("goal step error", { goalId, reason });
+			},
 			repo,
 		});
 
