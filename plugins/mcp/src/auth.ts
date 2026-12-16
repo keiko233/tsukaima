@@ -3,7 +3,11 @@ import type { ToolInvocationContext } from "@tsukaima/sdk";
 /** Fail-closed runtime gate shared by MCP management and admin-scoped MCP tools. */
 export function isAdminMcpCaller(invocation: ToolInvocationContext): boolean {
 	const kind = invocation.chatKind;
-	if (kind === "webui" || kind === "workspace") return true;
+	if (kind === "webui") return invocation.isAdmin !== false;
+	if (kind === "workspace" || kind === "goal") {
+		// Never grant blanket admin on workspace/goal surfaces; require verified isAdmin from AuthChain.
+		return invocation.isAdmin === true;
+	}
 	if ((kind === "private" || kind === "group") && invocation.isAdmin === true) {
 		return invocation.senderPlatformId !== undefined;
 	}
