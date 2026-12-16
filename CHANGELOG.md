@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.59.0] - 2026-12-16
+
+### Added
+- server: wire durable bidirectional AgentSteerBus between chat, workspace, and goal (#283) (38561e4c)
+- mcp,server: offload heavy MCP tools to scoped task workspaces (#282) (bb56800e)
+- coding,server: unify exec/fs/config/runtime tools under principal-bound router (#281) (ded90556)
+- core,server: enforce constructive surface-scoped tool isolation (#280) (77fd0e27)
+- db,core,server: persist agent lineage and frozen auth chains (#279) (dd992f5d)
+
+### Changed
+- specs: add agent workflow isolation and bidirectional steer spec (#278) (48054ef4)
+
 ## [0.58.5] - 2026-12-16
 
 ### Fixed
