@@ -1,23 +1,18 @@
 import { join } from "node:path";
 import { KeyvCache } from "@tsukaima/cache";
 import { DomainCodingStore } from "@tsukaima/coding";
-import { type RestartMode, type RestartStatus } from "@tsukaima/contracts";
 import {
 	ConversationExecutionLock,
 	ModelUsageLedger,
 	type ConversationGatePort,
 	type ModelPort,
-	type TanStackConversationHost,
-	type TsukaimaPersistenceBundle,
 } from "@tsukaima/core";
-import type { TsukaimaDatabase } from "@tsukaima/db";
-import type { BackupDrillReport } from "@tsukaima/migration";
 import type { MigrationRegistry, PluginDatabaseStore } from "@tsukaima/plugin-registry";
-import { MODEL_CAPABILITIES, type AuditEntry, type TsukaimaPlugin } from "@tsukaima/sdk";
+import { MODEL_CAPABILITIES, type TsukaimaPlugin } from "@tsukaima/sdk";
 import type { TsukaimaConfig } from "../config.ts";
 import { createLogger, type LogBuffer, type Logger } from "../logging.ts";
 import { builtinPlugins } from "../plugins/builtin.ts";
-import { readRuntimeSettings, type RuntimeSettings } from "../runtime-settings.ts";
+import { readRuntimeSettings } from "../runtime-settings.ts";
 import type { AiProviderRegistry } from "../services/ai-provider-registry.ts";
 import { BackupDrillScheduler } from "../services/backup-drill-scheduler.ts";
 import type { ChannelRegistry } from "../services/channel-registry.ts";
@@ -67,38 +62,14 @@ import { createConversationMessagingGraph } from "./conversation-wiring.ts";
 import { createPlatformExecutionGraph } from "./platform-wiring.ts";
 import { LifecycleModelRuntime } from "./model-runtime.ts";
 import { reconcileLifecycleRestartSettlement } from "./ops-coordinator.ts";
-import type { McpOAuthCallbackHandler } from "./plugin-bindings.ts";
 import type { LifecycleToolExtensions } from "./tool-extensions.ts";
 import { TurnAuthTracker } from "./turn-auth-tracker.ts";
-import type { LifecycleOptions, LifecycleState } from "./types.ts";
+import type { LifecycleOptions } from "./types.ts";
+import type { LifecycleHostCallbacks } from "./wiring-types.ts";
 import type { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
 import type { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
 
-export interface LifecycleHostCallbacks {
-	readonly applyRuntimeSettings: (settings: RuntimeSettings) => Promise<void>;
-	readonly audit: (entry: AuditEntry) => Promise<void>;
-	readonly cancelRestart: (reason?: string) => Promise<boolean>;
-	readonly conversationGateService: () => ConversationGatePort | undefined;
-	readonly conversationHost: () => TanStackConversationHost | undefined;
-	readonly currentState: () => LifecycleState["state"];
-	readonly domainDatabase: () => TsukaimaDatabase | undefined;
-	readonly harnessPersistence: () => TsukaimaPersistenceBundle | undefined;
-	readonly mcpOAuthCallback: {
-		readonly get: () => McpOAuthCallbackHandler | undefined;
-		readonly set: (handler: McpOAuthCallbackHandler | undefined) => void;
-	};
-	readonly refreshActiveModelProvider: () => Promise<void>;
-	readonly runBackupDrill: (runId?: string) => Promise<BackupDrillReport>;
-	readonly scheduleRestart: (input?: {
-		readonly delaySeconds?: number;
-		readonly mode?: RestartMode;
-		readonly reason?: string;
-		readonly requestedBy?: string;
-	}) => Promise<RestartStatus>;
-	readonly sessionIdForDurableConversation: (durableConversationId: string) => string | undefined;
-	readonly setPluginEnabled: (pluginId: string, enabled: boolean) => Promise<void>;
-	readonly updatePluginConfig: (pluginId: string, patch: Record<string, unknown>) => Promise<void>;
-}
+export type { LifecycleHostCallbacks } from "./wiring-types.ts";
 
 export interface LifecycleDomainGraph {
 	readonly aiProviders: AiProviderRegistry;

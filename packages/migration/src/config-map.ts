@@ -3,7 +3,19 @@ import { type DecisionEntry, type DecisionReport, summarizeDecisions } from "./d
 import { sha256String, stableStringify } from "./fs.ts";
 import { isRecord } from "./guards.ts";
 import { isHostSpecificKey, isIdentifyingKey, isSecretKey, redactSecrets } from "./secrets.ts";
-import type { NormalizedSetting } from "./normalize.ts";
+import type { DSH_SOURCE } from "./dsh-inspect.ts";
+
+export interface NormalizedSetting {
+	readonly sourceSystem: typeof DSH_SOURCE;
+	readonly sourceId: string;
+	readonly sourceHash: string;
+	readonly canonicalId: string;
+	readonly category: string;
+	readonly target: string;
+	readonly valueJson: string;
+	readonly secretsDetected: readonly string[];
+	readonly requiresManualDecision: boolean;
+}
 
 export const DSH_CONFIG_AREAS = [
 	"provider-model",

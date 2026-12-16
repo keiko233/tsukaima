@@ -13,7 +13,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { SandboxMount } from "./sandbox.ts";
+import type { SandboxMount, TaskSnapshotManifest } from "./sandbox-types.ts";
+export type { TaskSnapshotManifest } from "./sandbox-types.ts";
 
 /**
  * Disposable task snapshots for isolated execution.
@@ -51,18 +52,6 @@ export interface TaskSnapshotOptions {
  * entry's path, type, mode, size, and content digest, and never a host path. Dependency links are
  * deliberately excluded because they point at the install, not at task content.
  */
-export interface TaskSnapshotManifest {
-	readonly bytes: number;
-	readonly checksum: string;
-	readonly dependencyLinks: number;
-	readonly directories: number;
-	readonly files: number;
-	/** Sockets, devices, pipes, and symlinks that could leave the task tree; never copied. */
-	readonly skippedEntries: number;
-	readonly symlinks: number;
-	/** Dependency entries that could not be mapped into the snapshot or the install mount. */
-	readonly unresolvedDependencies: number;
-}
 
 export interface TaskSnapshot {
 	readonly manifest: TaskSnapshotManifest;

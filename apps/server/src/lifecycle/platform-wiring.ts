@@ -46,7 +46,7 @@ import { WorkspaceReferenceService } from "../services/workspace-references.ts";
 import { WorkspaceSqlService } from "../services/workspace-sql.ts";
 import { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import type { WorkspaceService } from "../services/workspace.ts";
-import type { LifecycleHostCallbacks } from "./domain-wiring.ts";
+import type { LifecycleHostCallbacks } from "./wiring-types.ts";
 import type { LifecycleModelRuntime } from "./model-runtime.ts";
 import {
 	createDefaultPluginBindings,

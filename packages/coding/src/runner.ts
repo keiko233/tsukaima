@@ -12,7 +12,8 @@ export const SCRUBBED_COMMAND_ENV: Readonly<Record<string, string>> = Object.fre
 	TZ: process.env.TZ ?? "UTC",
 });
 
-import type { SandboxExecutor } from "./sandbox.ts";
+import type { CommandResult, SandboxExecutor } from "./sandbox-types.ts";
+export type { CommandResult } from "./sandbox-types.ts";
 
 export interface RunnerConfig {
 	readonly allowedCommands: readonly string[];
@@ -35,21 +36,6 @@ export interface ExecOptions {
 	readonly signal?: AbortSignal;
 	/** Per-call timeout; defaults to the runner's configured timeout. */
 	readonly timeoutMs?: number;
-}
-
-export interface CommandResult {
-	readonly args: readonly string[];
-	/** True when an abort signal stopped the command; the process tree was killed. */
-	readonly cancelled?: boolean;
-	readonly command: string;
-	readonly durationMs: number;
-	readonly exitCode: number | null;
-	readonly signal: string | null;
-	readonly stderr: string;
-	readonly stderrTruncated: boolean;
-	readonly stdout: string;
-	readonly stdoutTruncated: boolean;
-	readonly timedOut: boolean;
 }
 
 export class CommandRejectedError extends Error {

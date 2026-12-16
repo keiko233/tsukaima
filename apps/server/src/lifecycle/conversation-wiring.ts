@@ -34,7 +34,7 @@ import type { SessionBaselineStore } from "../services/session-baseline.ts";
 import { SocialProfileService } from "../services/social-profile.ts";
 import type { LifecycleChannelIngress } from "./channel-ingress.ts";
 import { createLifecycleContextProvider } from "./context-hints.ts";
-import type { LifecycleHostCallbacks } from "./domain-wiring.ts";
+import type { LifecycleHostCallbacks } from "./wiring-types.ts";
 import type { LifecycleModelRuntime } from "./model-runtime.ts";
 import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 import type { LifecycleOptions } from "./types.ts";

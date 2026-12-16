@@ -5,8 +5,29 @@ import { LiveTurnPartsView } from "./live-run-message";
 import { RunCard, type RunCardRow, type RunCardTone } from "./run-card";
 import { OutputBlock, ThinkingBlock } from "./run-step-items";
 import { SubagentCard } from "./subagent-card";
-import { ToolCallRow } from "./tool-call-row";
-import type { ProcessRound } from "./ui-message-view";
+import { ToolCallRow, type ToolCallStatus } from "./tool-call-row";
+import type { RunRound } from "@tsukaima/contracts";
+
+export interface ProcessTool {
+	argumentsText: string;
+	id: string;
+	isError: boolean;
+	name: string;
+	output: string;
+	state: ToolCallStatus;
+}
+
+export interface ProcessRound {
+	active: boolean;
+	durationMs?: number;
+	failure?: string;
+	model?: RunRound["model"];
+	roundIndex: number;
+	stopReason?: RunRound["stopReason"];
+	texts: string[];
+	thinking: string;
+	tools: ProcessTool[];
+}
 import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
 
 function processRows(
@@ -130,4 +151,3 @@ export function ProcessDisclosure({
 		/>
 	);
 }
-

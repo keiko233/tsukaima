@@ -14,7 +14,11 @@ import {
 	type DecisionReport,
 	summarizeDecisions,
 } from "./decision.ts";
-import { mapDshConfigText, type ConfigMappingResult } from "./config-map.ts";
+import {
+	mapDshConfigText,
+	type ConfigMappingResult,
+	type NormalizedSetting,
+} from "./config-map.ts";
 import { importDshMemory, type ImportedSchedulerState } from "./memory-import.ts";
 import { parseDshMemePacks, type ImportedMemeItem, type ImportedMemePack } from "./meme-import.ts";
 import {
@@ -206,17 +210,7 @@ export interface NormalizedMemory {
 	readonly provenance?: Readonly<Record<string, unknown>>;
 }
 
-export interface NormalizedSetting {
-	readonly sourceSystem: typeof DSH_SOURCE;
-	readonly sourceId: string;
-	readonly sourceHash: string;
-	readonly canonicalId: string;
-	readonly category: string;
-	readonly target: string;
-	readonly valueJson: string;
-	readonly secretsDetected: readonly string[];
-	readonly requiresManualDecision: boolean;
-}
+export type { NormalizedSetting } from "./config-map.ts";
 
 export interface NormalizedSticker {
 	readonly sourceSystem: typeof DSH_SOURCE;

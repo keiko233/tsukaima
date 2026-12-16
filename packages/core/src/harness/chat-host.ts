@@ -86,7 +86,7 @@ import {
 	RHYTHM_REWRITE_PROMPT,
 	sanitizeOutboundMetaLeaks,
 } from "../humanize.ts";
-import { shouldCloseActivityWindow } from "../index.ts";
+import { shouldCloseActivityWindow } from "../activity-window.ts";
 import { createRunProgressObserver } from "./run-progress.ts";
 import {
 	applyRunChunk,
@@ -108,7 +108,10 @@ import {
 import { flushStreamLines } from "../stream-lines.ts";
 import { extractLurkMarker } from "../trigger.ts";
 import { type TurnFormatOptions } from "../turn-format.ts";
-import { TSUKAIMA_CHAT_HARNESS_NAME, assertNoCodingToolsOnChatSurface } from "./index.ts";
+import {
+	TSUKAIMA_CHAT_HARNESS_NAME,
+	assertNoCodingToolsOnChatSurface,
+} from "./surface-isolation.ts";
 import {
 	imEnvelopeRecord,
 	imLogState,

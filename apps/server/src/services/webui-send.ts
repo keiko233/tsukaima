@@ -8,7 +8,7 @@ import {
 	loadMentionLabels,
 	mentionLabelsForConversation,
 } from "./mention-labels.ts";
-import { requireDatabase, toMessageKind, toMessageSummary } from "./webui.ts";
+import { requireDatabase, toMessageKind, toMessageSummary } from "./webui-helpers.ts";
 
 export async function sendMessage(
 	lifecycle: TsukaimaLifecycle,

@@ -24,12 +24,8 @@ export interface InstallPluginOptions {
 	runMode?: PluginRunMode;
 }
 
-export class PluginRegistryError extends Error {
-	constructor(message: string, options?: ErrorOptions) {
-		super(message, options);
-		this.name = "PluginRegistryError";
-	}
-}
+import { PluginRegistryError } from "./errors.ts";
+export { PluginRegistryError } from "./errors.ts";
 
 export class PluginRegistry {
 	readonly #plugins = new Map<string, InstalledPlugin>();

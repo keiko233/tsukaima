@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@tsukaima/sdk/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
-import { useShellNavigation } from "../../_modules/shell/admin-shell";
+import { useShellNavigation } from "../../_modules/shell/shell-navigation";
 
 type SettingsPath =
 	| "/settings/general"

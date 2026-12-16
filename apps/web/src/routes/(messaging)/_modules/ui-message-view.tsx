@@ -33,7 +33,6 @@ import type {
 	MessageDeliveryMode,
 	MessageReplyPreview,
 	MessageSummary,
-	RunRound,
 	RunSegmentStatus,
 	RunSegmentTriggerKind,
 } from "@tsukaima/contracts";
@@ -51,7 +50,8 @@ import { runtimeUrl } from "@/lib/runtime-url";
 import { formatDateTime, formatTimestamp } from "../../_modules/lib/format";
 import { MessageText } from "./message-text";
 import { RunStatusLabel, statusTone, statusToneClass } from "./run-status";
-import { ProcessDisclosure } from "./process-disclosure";
+import { ProcessDisclosure, type ProcessRound, type ProcessTool } from "./process-disclosure";
+export type { ProcessRound, ProcessTool } from "./process-disclosure";
 import { type ToolCallStatus } from "./tool-call-row";
 
 type DeliveryStatus = MessageSummary["deliveryStatus"];
@@ -407,27 +407,6 @@ function ReplyDecisionDetails({
 }
 
 /* ── process model ────────────────────────────────────────────────────────── */
-
-interface ProcessTool {
-	argumentsText: string;
-	id: string;
-	isError: boolean;
-	name: string;
-	output: string;
-	state: ToolCallStatus;
-}
-
-export interface ProcessRound {
-	active: boolean;
-	durationMs?: number;
-	failure?: string;
-	model?: RunRound["model"];
-	roundIndex: number;
-	stopReason?: RunRound["stopReason"];
-	texts: string[];
-	thinking: string;
-	tools: ProcessTool[];
-}
 
 export interface ParsedAssistant {
 	answerMedia: MediaContent[];

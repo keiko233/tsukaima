@@ -1,11 +1,8 @@
 import type { LiveRunSnapshot } from "./harness/chat-host-types.ts";
 import { isSilentBackgroundTool } from "./run-hooks.ts";
 
-/**
- * Passive, non-verbal transport progress signal emitted while a turn is working before its
- * first visible output. The harness never fabricates chat text on the agent's behalf.
- */
-export type RunProgress = { readonly kind: "typing" };
+import type { RunProgress } from "./run-watchdog-types.ts";
+export type { RunProgress } from "./run-watchdog-types.ts";
 
 interface WatchState {
 	activeToolNames: string[];
