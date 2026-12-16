@@ -1,6 +1,6 @@
 import type { GoalEvent, GoalRecord } from "@tsukaima/contracts";
 import { TERMINAL_GOAL_STATUSES } from "@tsukaima/contracts";
-import type { GoalAdapterRegistry } from "./goal-adapter.ts";
+import type { GoalAdapterRegistry, GoalTurnImage } from "./goal-adapter.ts";
 import { verifyGoalCapabilities } from "./goal-authorization.ts";
 import type { GoalNotifier } from "./goal-notifier.ts";
 import type { GoalRepository } from "./goal-repository.ts";
@@ -9,6 +9,7 @@ import { evaluateGoalBudget } from "./goal-state-machine.ts";
 export interface GoalModelTurnPort {
 	runGoalTurn(input: {
 		readonly goal: GoalRecord;
+		readonly images?: readonly GoalTurnImage[] | undefined;
 		readonly prompt: string;
 		readonly signal: AbortSignal;
 	}): Promise<{ readonly text: string }>;
@@ -353,7 +354,7 @@ export class GoalRunner {
 				const outcome = await adapter.executeStep({
 					goal: runningGoal,
 					pendingMessages: queued,
-					runModelTurn: async (prompt) => {
+					runModelTurn: async (prompt, options) => {
 						if (
 							!sideEffectMarked &&
 							runningGoal.adapterKind === "device" &&
@@ -377,6 +378,9 @@ export class GoalRunner {
 						}
 						return this.modelPort.runGoalTurn({
 							goal: runningGoal,
+							...(options?.images === undefined || options.images.length === 0
+								? {}
+								: { images: options.images }),
 							prompt,
 							signal: controller.signal,
 						});
@@ -425,11 +429,13 @@ export class GoalRunner {
 							: 0),
 					modelTurns: latest.usage.modelTurns + 1,
 					stagnantObservations:
-						"checkpoint" in outcome &&
-						outcome.checkpoint?.lastFrameHash !== undefined &&
-						outcome.checkpoint.lastFrameHash === latest.checkpoint.lastFrameHash
-							? latest.usage.stagnantObservations + 1
-							: 0,
+						"stagnantObservations" in outcome && outcome.stagnantObservations !== undefined
+							? outcome.stagnantObservations
+							: "checkpoint" in outcome &&
+								  outcome.checkpoint?.lastFrameHash !== undefined &&
+								  outcome.checkpoint.lastFrameHash === latest.checkpoint.lastFrameHash
+								? latest.usage.stagnantObservations + 1
+								: 0,
 					wallTimeMs: latest.usage.wallTimeMs + (Date.now() - stepStartMs),
 				};
 

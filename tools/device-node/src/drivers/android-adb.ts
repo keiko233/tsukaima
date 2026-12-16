@@ -11,6 +11,7 @@ import {
 import { AdbCliController, parseAdbDevicesDetailed } from "./android-adb-client.ts";
 import {
 	AndroidFastCaptureBridge,
+	buildAndroidMotionDragShellScript,
 	buildAndroidPinchShellScript,
 	executeAndroidAccessibilityStep,
 	isLikelyFullscreenGamePackage,
@@ -320,7 +321,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 						String(pt.y),
 						String(hold),
 					]);
-				} else if (step.action === "swipe" || step.action === "drag") {
+				} else if (step.action === "swipe") {
 					const end = normalizedToPixel(
 						{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
 						resolution,
@@ -336,6 +337,24 @@ export class AndroidAdbDriver implements DeviceDriver {
 						String(end.y),
 						String(step.durationMs ?? 280),
 					]);
+				} else if (step.action === "drag") {
+					const end = normalizedToPixel(
+						{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
+						resolution,
+					);
+					const dragDurationMs = step.durationMs ?? 360;
+					const dragScript = buildAndroidMotionDragShellScript({
+						durationMs: dragDurationMs,
+						endX: end.x,
+						endY: end.y,
+						startX: pt.x,
+						startY: pt.y,
+					});
+					await this.requireAdb(
+						serial,
+						["shell", "sh", "-c", dragScript],
+						Math.max(5_000, dragDurationMs + 3_000),
+					);
 				} else if (step.kind === "touch" && step.action === "pinch") {
 					const pinchScript = buildAndroidPinchShellScript({
 						centerX: pt.x,
@@ -512,8 +531,12 @@ export class AndroidAdbDriver implements DeviceDriver {
 		return this.cli.run(["-s", serial, ...args], { timeoutMs });
 	}
 
-	private async requireAdb(serial: string, args: readonly string[]): Promise<void> {
-		const res = await this.adb(serial, args);
+	private async requireAdb(
+		serial: string,
+		args: readonly string[],
+		timeoutMs?: number,
+	): Promise<void> {
+		const res = await this.adb(serial, args, timeoutMs);
 		if (res.exitCode !== 0) {
 			throw new Error(`adb_command_failed (${args.join(" ")}): ${res.stderr.trim()}`);
 		}

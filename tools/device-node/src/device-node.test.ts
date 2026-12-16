@@ -6,6 +6,7 @@ import {
 	parseSkillDocument,
 	validateSkillFields,
 } from "../../../plugins/skills/src/frontmatter.ts";
+import { buildAndroidMotionDragShellScript } from "./drivers/android-fast-bridge.ts";
 import {
 	AdbCliController,
 	AndroidAdbDriver,
@@ -242,6 +243,73 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 				(cmd) =>
 					cmd.includes("ADB_INPUT_B64") && cmd.includes(Buffer.from("剿灭作战").toString("base64")),
 			),
+		).toBe(true);
+	});
+
+	test("buildAndroidMotionDragShellScript emits DOWN -> holdStart -> interpolated MOVE -> holdEnd -> UP with fallback and never CANCEL", async () => {
+		const enc = new TextEncoder();
+		const script = buildAndroidMotionDragShellScript({
+			durationMs: 360,
+			endX: 960,
+			endY: 540,
+			startX: 200,
+			startY: 900,
+		});
+		const lines = script.split("\n").map((line) => line.trim());
+		expect(lines[0]).toBe("if input touchscreen motionevent DOWN 200 900 2>/dev/null; then");
+		expect(lines[1]).toBe("sleep 0.140");
+		const moveLines = lines.filter((line) =>
+			line.startsWith("input touchscreen motionevent MOVE "),
+		);
+		expect(moveLines.length).toBeGreaterThanOrEqual(6);
+		expect(moveLines.length).toBeLessThanOrEqual(10);
+		expect(moveLines[moveLines.length - 1]).toBe("input touchscreen motionevent MOVE 960 540");
+		const upIdx = lines.indexOf("input touchscreen motionevent UP 960 540");
+		expect(upIdx).toBeGreaterThan(2);
+		expect(lines[upIdx - 1]).toBe("sleep 0.140");
+		expect(script).not.toContain("CANCEL");
+		expect(script).toContain(
+			"input touchscreen draganddrop 200 900 960 540 640 2>/dev/null || input touchscreen swipe 200 900 960 540 640",
+		);
+
+		// AndroidAdbDriver wires drag -> motionevent script, while swipe stays fast on input touchscreen swipe
+		const calls: string[][] = [];
+		const runner: CommandRunner = {
+			async run(cmd) {
+				calls.push([...cmd]);
+				if (cmd.join(" ").includes("wm size")) {
+					return { exitCode: 0, stderr: "", stdout: enc.encode("Physical size: 1920x1080\n") };
+				}
+				return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+			},
+		};
+		const driver = new AndroidAdbDriver({ runner });
+		await driver.executePrimitive("android:waydroid-1", {
+			action: "drag",
+			durationMs: 400,
+			kind: "pointer",
+			toX: 500,
+			toY: 500,
+			x: 100,
+			y: 800,
+		});
+		const dragCmd = calls.find((cmd) => cmd.includes("sh") && cmd.includes("-c"));
+		expect(dragCmd).toBeDefined();
+		expect(dragCmd?.at(-1)).toContain("input touchscreen motionevent DOWN");
+		expect(dragCmd?.at(-1)).toContain("input touchscreen motionevent UP");
+		expect(dragCmd?.at(-1)).not.toContain("CANCEL");
+
+		await driver.executePrimitive("android:waydroid-1", {
+			action: "swipe",
+			durationMs: 220,
+			kind: "touch",
+			toX: 800,
+			toY: 500,
+			x: 200,
+			y: 500,
+		});
+		expect(
+			calls.some((cmd) => cmd.includes("swipe") && !cmd.includes("sh") && cmd.at(-1) === "220"),
 		).toBe(true);
 	});
 });

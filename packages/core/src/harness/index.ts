@@ -30,6 +30,7 @@ export {
 	type AdmittedTurn,
 	type AppendConversationInput,
 	type AppendConversationResult,
+	type BackgroundTurnImage,
 	type BackgroundTurnInput,
 	type BackgroundTurnOrigin,
 	type BackgroundTurnResult,

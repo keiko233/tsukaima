@@ -83,9 +83,15 @@ export interface ActivityWindowEvent {
 	readonly type: "opened" | "closed";
 }
 
+export interface BackgroundTurnImage {
+	readonly data: string;
+	readonly mimeType: string;
+}
+
 export interface BackgroundTurnInput {
 	readonly context?: string;
 	readonly conversationId: string;
+	readonly images?: readonly BackgroundTurnImage[];
 	readonly kind: "scheduled" | "proactive";
 	readonly origin?: BackgroundTurnOrigin;
 	readonly prompt: string;

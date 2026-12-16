@@ -94,6 +94,63 @@ export function buildAndroidPinchShellScript(input: {
 	].join("\n");
 }
 
+export interface AndroidMotionDragOptions {
+	readonly durationMs?: number;
+	readonly endX: number;
+	readonly endY: number;
+	readonly holdEndMs?: number;
+	readonly holdStartMs?: number;
+	readonly startX: number;
+	readonly startY: number;
+}
+
+/**
+ * Build a precision Android 11+ `input touchscreen motionevent` drag shell script with
+ * start dwell (to pick up Unity/game drag handles) and end settle hold (to lock direction
+ * rings before `ACTION_UP`). Never emits `CANCEL`. Falls back cleanly to `draganddrop`
+ * then `swipe` on older Android (< 11) where `motionevent` is unavailable.
+ */
+export function buildAndroidMotionDragShellScript(input: AndroidMotionDragOptions): string {
+	const startX = Math.round(input.startX);
+	const startY = Math.round(input.startY);
+	const endX = Math.round(input.endX);
+	const endY = Math.round(input.endY);
+	const durationMs = Math.max(80, Math.min(8_000, Math.round(input.durationMs ?? 360)));
+	const holdStartMs = Math.max(0, Math.min(2_000, Math.round(input.holdStartMs ?? 140)));
+	const holdEndMs = Math.max(0, Math.min(2_000, Math.round(input.holdEndMs ?? 140)));
+	const steps = Math.max(6, Math.min(10, Math.round(durationMs / 45)));
+	const stepSleepSec = (durationMs / steps / 1_000).toFixed(3);
+	const holdStartSec = (holdStartMs / 1_000).toFixed(3);
+	const holdEndSec = (holdEndMs / 1_000).toFixed(3);
+	const fallbackDur = Math.max(120, Math.min(8_000, durationMs + holdStartMs + holdEndMs));
+
+	const motionLines: string[] = [
+		`if input touchscreen motionevent DOWN ${startX} ${startY} 2>/dev/null; then`,
+	];
+	if (holdStartMs > 0) {
+		motionLines.push(`	sleep ${holdStartSec}`);
+	}
+	for (let i = 1; i <= steps; i += 1) {
+		const t = i / steps;
+		const xi = Math.round(startX + (endX - startX) * t);
+		const yi = Math.round(startY + (endY - startY) * t);
+		motionLines.push(`	input touchscreen motionevent MOVE ${xi} ${yi}`);
+		if (i < steps) {
+			motionLines.push(`	sleep ${stepSleepSec}`);
+		}
+	}
+	if (holdEndMs > 0) {
+		motionLines.push(`	sleep ${holdEndSec}`);
+	}
+	motionLines.push(`	input touchscreen motionevent UP ${endX} ${endY}`);
+	motionLines.push("else");
+	motionLines.push(
+		`	input touchscreen draganddrop ${startX} ${startY} ${endX} ${endY} ${fallbackDur} 2>/dev/null || input touchscreen swipe ${startX} ${startY} ${endX} ${endY} ${fallbackDur}`,
+	);
+	motionLines.push("fi");
+	return motionLines.join("\n");
+}
+
 export class AndroidFastCaptureBridge {
 	private readonly cli: AdbCliController;
 	private readonly preferredBackend = new Map<string, AndroidCaptureBackend>();

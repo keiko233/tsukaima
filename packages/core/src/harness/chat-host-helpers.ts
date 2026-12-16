@@ -278,6 +278,29 @@ export function envelopesToText(
 	return attached.length === 0 ? text : `${attached.join("\n\n")}\n\n${text}`;
 }
 
+export function buildBackgroundUserInput(
+	prompt: string,
+	images: readonly { readonly data: string; readonly mimeType: string }[] | undefined,
+	adapter: AnyTextAdapter,
+): UserInput {
+	const acceptsImages = adapter.inputModalities?.includes("image") === true;
+	if (!acceptsImages || images === undefined || images.length === 0) {
+		return prompt;
+	}
+	const contentParts: ContentPart[] = [{ content: prompt, type: "text" }];
+	for (const img of images) {
+		contentParts.push({
+			source: {
+				mimeType: img.mimeType,
+				type: "data",
+				value: img.data,
+			},
+			type: "image",
+		});
+	}
+	return contentParts;
+}
+
 export async function envelopesToUserInput(
 	envelopes: readonly StoredEnvelope[],
 	adapter: AnyTextAdapter,
