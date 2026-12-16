@@ -45,7 +45,9 @@ deployer still refuses an equal or lower `VERSION`.
 
 ## Changelog rules
 
-`tools/ops/changelog.ts` groups the commits between the previous tag and the release tag:
+`tools/ops/changelog.ts` groups the commits between the previous release tag and the release
+commit. When `--since` is omitted it resolves the previous `v*` tag automatically, so a release
+never re-lists changes that were already published.
 
 | Prefix | Section |
 | --- | --- |

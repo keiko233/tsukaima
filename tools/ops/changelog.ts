@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { compareSemver, parseSemver } from "./version.ts";
 
 /**
  * Render and prepend one release section to CHANGELOG.md.
@@ -128,11 +129,33 @@ function option(argv: readonly string[], name: string): string | undefined {
 	return index === -1 ? undefined : argv[index + 1];
 }
 
+function git(root: string, args: readonly string[]): string {
+	return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+}
+
+/**
+ * Resolve the latest published release tag before `version` that is reachable from `until`.
+ */
+export function previousVersionTag(
+	root: string,
+	until: string,
+	version?: string,
+): string | undefined {
+	const matches = git(root, ["tag", "--merged", until, "--list", "v*"])
+		.split("\n")
+		.map((tag) => tag.trim())
+		.filter((tag) => parseSemver(tag.slice(1)) !== null)
+		.toSorted((left, right) => compareSemver(right.slice(1), left.slice(1)));
+	if (version === undefined) return matches[0];
+	if (parseSemver(version) === null) throw new Error(`not a semantic version: ${version}`);
+	return matches.find((tag) => compareSemver(tag.slice(1), version) < 0);
+}
+
 function usage(): string {
 	return `Usage: bun tools/ops/changelog.ts <version> [options]
 
 Options:
-  --since <ref>        Start of the commit range (default: the whole history).
+  --since <ref>        Start of the commit range (default: the previous version tag).
   --until <ref>        End of the commit range (default: HEAD).
   --date <YYYY-MM-DD>  Section date (default: today in UTC).
   --notes-file <path>  Also write the rendered section to this file.
@@ -148,8 +171,8 @@ if (import.meta.main) {
 		console.error(usage());
 		process.exit(1);
 	}
-	const since = option(argv, "--since");
 	const until = option(argv, "--until") ?? "HEAD";
+	const since = option(argv, "--since") ?? previousVersionTag(root, until, version);
 	const date = option(argv, "--date") ?? new Date().toISOString().slice(0, 10);
 	const notesFile = option(argv, "--notes-file");
 	const range = since === undefined ? until : `${since}..${until}`;

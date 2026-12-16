@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	CHANGELOG_HEADER,
 	classify,
 	insertSection,
 	parseSubject,
+	previousVersionTag,
 	renderSection,
 } from "./changelog.ts";
 
@@ -105,3 +110,95 @@ describe("insertSection", () => {
 		expect(result).toContain("## [0.1.0]");
 	});
 });
+
+describe("previousVersionTag", () => {
+	test("selects the latest release tag before the target commit", () => {
+		const root = mkdtempSync(join(tmpdir(), "tsukaima-changelog-"));
+		try {
+			git(root, ["init", "-q"]);
+			git(root, ["config", "user.name", "Test User"]);
+			git(root, ["config", "user.email", "test@example.com"]);
+			write(root, "README.md", "initial\n");
+			commit(root, "chore: initial");
+			git(root, ["tag", "v0.1.0"]);
+			write(root, "README.md", "feature\n");
+			commit(root, "feat: add feature");
+			git(root, ["tag", "v0.1.1"]);
+			write(root, "README.md", "fix\n");
+			commit(root, "fix: repair feature");
+
+			expect(previousVersionTag(root, "HEAD")).toBe("v0.1.1");
+			expect(previousVersionTag(root, "HEAD", "0.1.2")).toBe("v0.1.1");
+			expect(previousVersionTag(root, "v0.1.1", "0.1.1")).toBe("v0.1.0");
+		} finally {
+			rmSync(root, { force: true, recursive: true });
+		}
+	});
+
+	test("returns undefined when no release tag exists", () => {
+		const root = mkdtempSync(join(tmpdir(), "tsukaima-changelog-"));
+		try {
+			git(root, ["init", "-q"]);
+			git(root, ["config", "user.name", "Test User"]);
+			git(root, ["config", "user.email", "test@example.com"]);
+			write(root, "README.md", "initial\n");
+			commit(root, "chore: initial");
+
+			expect(previousVersionTag(root, "HEAD")).toBeUndefined();
+		} finally {
+			rmSync(root, { force: true, recursive: true });
+		}
+	});
+});
+
+describe("changelog CLI", () => {
+	test("uses the previous release tag when --since is omitted", () => {
+		const root = mkdtempSync(join(tmpdir(), "tsukaima-changelog-cli-"));
+		try {
+			git(root, ["init", "-q"]);
+			git(root, ["config", "user.name", "Test User"]);
+			git(root, ["config", "user.email", "test@example.com"]);
+			write(root, "README.md", "initial\n");
+			commit(root, "feat: initial feature");
+			git(root, ["tag", "v0.1.0"]);
+			write(root, "README.md", "fixed\n");
+			commit(root, "fix: repair feature");
+
+			const toolDir = join(root, "tools", "ops");
+			mkdirSync(toolDir, { recursive: true });
+			writeFileSync(
+				join(toolDir, "changelog.ts"),
+				readFileSync(join(import.meta.dirname, "changelog.ts")),
+			);
+			writeFileSync(
+				join(toolDir, "version.ts"),
+				readFileSync(join(import.meta.dirname, "version.ts")),
+			);
+			execFileSync(
+				process.execPath,
+				[join(toolDir, "changelog.ts"), "0.1.1", "--date", "2026-01-01"],
+				{ cwd: root, stdio: "ignore" },
+			);
+
+			const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+			expect(changelog).toContain("## [0.1.1] - 2026-01-01");
+			expect(changelog).toContain("- repair feature (");
+			expect(changelog).not.toContain("initial feature");
+		} finally {
+			rmSync(root, { force: true, recursive: true });
+		}
+	});
+});
+
+function git(root: string, args: readonly string[]): void {
+	execFileSync("git", args, { cwd: root, stdio: "ignore" });
+}
+
+function write(root: string, name: string, content: string): void {
+	writeFileSync(join(root, name), content);
+}
+
+function commit(root: string, message: string): void {
+	git(root, ["add", "-A"]);
+	git(root, ["commit", "-q", "-m", message]);
+}
