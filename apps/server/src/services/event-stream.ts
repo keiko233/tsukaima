@@ -6,7 +6,9 @@ import {
 	liveToolsChangedEventSchema,
 	liveWorkspaceStatusEventSchema,
 	type LiveEvent,
+	type LiveRunState,
 } from "@tsukaima/contracts";
+import type { LiveRunSnapshot } from "@tsukaima/core";
 import type { TsukaimaLifecycle } from "../lifecycle.ts";
 import { encodeSseEvent, type LogBuffer, type Logger } from "../logging.ts";
 import type { AuthService } from "./auth.ts";
@@ -158,6 +160,43 @@ export function createLogEventStream(
 			clearInterval(heartbeat);
 		};
 	});
+}
+
+function snapshotToLiveRunState(sessionId: string, snapshot: LiveRunSnapshot): LiveRunState {
+	return {
+		...(snapshot.attempt === undefined ? {} : { attempt: snapshot.attempt }),
+		...(snapshot.draftTools.length === 0
+			? {}
+			: {
+					draftTools: snapshot.draftTools.map((draft) => ({
+						...(draft.argumentsText === undefined ? {} : { argumentsText: draft.argumentsText }),
+						callId: draft.callId,
+						toolName: draft.toolName,
+					})),
+				}),
+		...(snapshot.failure === undefined ? {} : { failure: snapshot.failure }),
+		...(snapshot.model === undefined ? {} : { model: snapshot.model }),
+		...(snapshot.partialText === undefined ? {} : { partialText: snapshot.partialText }),
+		...(snapshot.partialThinking === undefined
+			? {}
+			: { partialThinking: snapshot.partialThinking }),
+		...(snapshot.retry === undefined ? {} : { retry: snapshot.retry }),
+		...(snapshot.rounds === undefined ? {} : { rounds: [...snapshot.rounds] }),
+		...(snapshot.runId === undefined ? {} : { runId: snapshot.runId }),
+		sessionId,
+		settled: snapshot.settled,
+		startedAtMs: snapshot.startedAtMs,
+		...(snapshot.stepCount === undefined ? {} : { stepCount: snapshot.stepCount }),
+		tools: snapshot.tools.map((tool) => ({
+			...(tool.argumentsText === undefined ? {} : { argumentsText: tool.argumentsText }),
+			callId: tool.callId,
+			...(tool.isError === undefined ? {} : { isError: tool.isError }),
+			...(tool.output === undefined ? {} : { output: tool.output }),
+			status: tool.status,
+			toolName: tool.toolName,
+		})),
+		turns: snapshot.turns,
+	};
 }
 
 function publish(
@@ -333,6 +372,18 @@ export function createLiveEventStream(
 				status,
 				timestamp: timestamp(),
 				type: "plugin.status",
+			});
+		}
+		// Hydrate-on-Connect: immediately push any in-flight runs from memory on the first burst.
+		for (const activeRun of lifecycle.conversationHost?.listActiveRunSnapshots() ?? []) {
+			const sessionId =
+				lifecycle.sessionIdForDurableConversation(activeRun.conversationId) ??
+				activeRun.conversationId;
+			publish(send, logger, {
+				run: snapshotToLiveRunState(sessionId, activeRun),
+				sessionId,
+				timestamp: timestamp(),
+				type: "run.state",
 			});
 		}
 		return () => {
