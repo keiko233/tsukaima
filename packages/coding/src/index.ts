@@ -178,3 +178,6 @@ export type {
 	TanStackWorkspaceRunOptions,
 	TanStackWorkspaceRunResult,
 } from "./tanstack-workspace-runner.ts";
+
+export { createBwrapProcessExecutor, createDirectProcessExecutor } from "./executor.ts";
+export type { ProcessExecRequest, ProcessExecResult, ProcessExecutor } from "./executor.ts";
