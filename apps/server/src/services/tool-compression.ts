@@ -807,7 +807,6 @@ export class ToolCompressionService {
 					raw.surface === "workspace" || raw.surface === "maintenance" ? "coding" : raw.surface,
 			});
 		}
-
 		return [...byName.values()].toSorted((left, right) => {
 			if (left.sourceKind !== right.sourceKind) {
 				const order: Record<ToolSourceKind, number> = { mcp: 0, plugin: 1, builtin: 2 };

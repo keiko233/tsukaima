@@ -259,10 +259,12 @@ export function createLifecycleToolExtensions(input: {
 					.filter((entry) => entry.length > 0)
 					.map((entry) => resolve(process.cwd(), entry));
 	const dataRoot = resolve(input.config.dataDir);
+	// Confine host roots to skills, mcp, configured skill paths, and repositoryRoot;
+	// never expose raw dataRoot (which contains SQLite databases and OAuth tokens).
+	const adminExecRoot = resolve(input.config.dataDir, "mcp");
 	const adminAllowedRoots = [
 		...new Set(
 			[
-				dataRoot,
 				resolve(input.config.dataDir, "skills"),
 				resolve(input.config.dataDir, "mcp"),
 				...adminSkillRoots,
@@ -278,7 +280,7 @@ export function createLifecycleToolExtensions(input: {
 			return authorizeAdminOpsToolCall({ caller, toolName });
 		},
 		logger: input.runtimeLog,
-		root: dataRoot,
+		root: adminExecRoot,
 	});
 
 	const adminRuntimeToolsExtension = createAdminRuntimeToolsExtension({

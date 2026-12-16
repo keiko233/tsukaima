@@ -163,9 +163,10 @@ export function createBwrapProcessExecutor(
 		}
 		let probeRes: { readonly ok: boolean; readonly reason?: string | undefined };
 		try {
+			const trueBin = (await resolveExecutable("true", COMMAND_PATH_DIRS)) ?? "/bin/true";
 			const probe = await runManagedProcess({
 				command: bwrap,
-				args: ["--version"],
+				args: ["--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--", trueBin],
 				cwd: "/",
 				env: SCRUBBED_COMMAND_ENV,
 				timeoutMs: 5_000,
@@ -174,7 +175,10 @@ export function createBwrapProcessExecutor(
 			probeRes =
 				probe.exitCode === 0
 					? { ok: true }
-					: { ok: false, reason: probe.stderr.trim() || "bwrap --version failed" };
+					: {
+							ok: false,
+							reason: probe.stderr.trim() || "bwrap namespace probe (--unshare-all) failed",
+						};
 		} catch (error) {
 			probeRes = { ok: false, reason: error instanceof Error ? error.message : String(error) };
 		}
@@ -205,12 +209,31 @@ export function createBwrapProcessExecutor(
 			const realCwd = await validateCwd(request.cwd, request.confineRoot ?? options.confineRoot);
 			const startedAt = Date.now();
 			const commandPath = await resolveCommandPath(request.command);
-			const argv = buildScratchBubblewrapArgv({
+			const baseArgv = buildScratchBubblewrapArgv({
 				args: request.args ?? [],
 				commandPath,
 				cwd: realCwd,
 				env: { ...SCRUBBED_COMMAND_ENV, ...request.env },
 			});
+			// Apply writableCwd, readOnlyMounts overlays (e.g. read-only inputs/), and network flag
+			const separatorIndex = baseArgv.indexOf("--");
+			const prefix = separatorIndex >= 0 ? baseArgv.slice(0, separatorIndex) : [...baseArgv];
+			const suffix = separatorIndex >= 0 ? baseArgv.slice(separatorIndex) : [];
+			if (request.writableCwd === false) {
+				const bindIdx = prefix.lastIndexOf("--bind");
+				if (bindIdx >= 0 && prefix[bindIdx + 1] === realCwd) {
+					prefix[bindIdx] = "--ro-bind";
+				}
+			}
+			if (request.network === "outbound") {
+				prefix.splice(1, 0, "--share-net");
+			}
+			for (const mount of request.readOnlyMounts ?? []) {
+				const chdirIdx = prefix.lastIndexOf("--chdir");
+				const insertAt = chdirIdx >= 0 ? chdirIdx : prefix.length;
+				prefix.splice(insertAt, 0, "--ro-bind", mount.hostPath, mount.mountPath);
+			}
+			const argv = [...prefix, ...suffix];
 			const res = await runManagedProcess({
 				command: resolvedBwrap,
 				args: argv,

@@ -144,6 +144,7 @@ export async function assertSafeWorktreePath(
 	worktreePath: string,
 	allowlist: readonly string[],
 	candidatePath: string,
+	options?: { readonly readOnlySubpaths?: readonly string[] | undefined },
 ): Promise<string> {
 	if (candidatePath.includes("\0")) {
 		throw new WorktreeError("Path contains a null byte");
@@ -156,6 +157,15 @@ export async function assertSafeWorktreePath(
 	const rel = relative(realWorktree, target);
 	if (rel.startsWith("..") || isAbsolute(rel) || rel === "") {
 		throw new WorktreeError(`Path "${candidatePath}" escapes the worktree`);
+	}
+	if (options?.readOnlySubpaths !== undefined) {
+		const normalizedRel = rel.replaceAll("\\", "/");
+		for (const ro of options.readOnlySubpaths) {
+			const cleanRo = ro.replace(/^\/+|\/+$/gu, "");
+			if (normalizedRel === cleanRo || normalizedRel.startsWith(`${cleanRo}/`)) {
+				throw new WorktreeError(`Path "${candidatePath}" targets read-only subpath "${cleanRo}"`);
+			}
+		}
 	}
 	let current = target;
 	while (true) {
