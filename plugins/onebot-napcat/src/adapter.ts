@@ -106,6 +106,10 @@ export class OneBotChannelAdapter implements ChannelAdapter {
 		return this.#channel;
 	}
 
+	replyAsQuoteMode(): "always" | "auto" | "never" {
+		return this.#config.replyAsQuote ?? "auto";
+	}
+
 	get config(): OneBotConfig {
 		return this.#config;
 	}

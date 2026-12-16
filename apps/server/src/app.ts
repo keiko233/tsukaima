@@ -5,7 +5,7 @@ import { ResponseHeadersPlugin } from "@orpc/server/plugins";
 import type { AnyHarness, HarnessHost } from "@tanstack/ai-harness";
 import { createHarnessHandler } from "@tanstack/ai-harness/server";
 import { media } from "@tsukaima/db";
-import { MCP_OAUTH_CALLBACK_PATH } from "@tsukaima-plugin/mcp";
+import { MCP_OAUTH_CALLBACK_PATH } from "@tsukaima/contracts";
 import { createPluginIngressPlugin } from "./http/plugin-ingress-routes.ts";
 import {
 	harnessUnavailableResponse,

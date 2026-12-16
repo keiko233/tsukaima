@@ -412,3 +412,8 @@ export const deviceExecResultSchema = z.object({
 	truncated: z.boolean().optional(),
 });
 export type DeviceExecResult = z.infer<typeof deviceExecResultSchema>;
+
+export const DEVICE_EMERGENCY_STOP_RPC = "device-control.emergencyStop" as const;
+export const DEVICE_SNAPSHOT_RPC = "device-control.snapshot" as const;
+export const DEVICE_GOAL_OBSERVE_RPC = "device-control.goalObserve" as const;
+export const DEVICE_STOP_ACTION_POLICY_RPC = "device-control.stopActionPolicy" as const;

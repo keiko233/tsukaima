@@ -4,6 +4,12 @@ import type {
 	GoalEvent,
 	GoalRecord,
 } from "@tsukaima/contracts";
+import {
+	DEVICE_EMERGENCY_STOP_RPC,
+	DEVICE_GOAL_OBSERVE_RPC,
+	DEVICE_SNAPSHOT_RPC,
+	DEVICE_STOP_ACTION_POLICY_RPC,
+} from "@tsukaima/contracts";
 import type { TanStackConversationHost } from "@tsukaima/core";
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
@@ -89,7 +95,7 @@ export function createPluginDeviceGoalPort(
 	);
 	return {
 		async emergencyStop(targetId?: string): Promise<void> {
-			await pluginHost().invokeRpc("device-control.emergencyStop", {
+			await pluginHost().invokeRpc(DEVICE_EMERGENCY_STOP_RPC, {
 				clearWatchers: true,
 				...(targetId === undefined ? {} : { targetId }),
 			});
@@ -97,7 +103,7 @@ export function createPluginDeviceGoalPort(
 		async hasTarget(targetId: string): Promise<boolean> {
 			try {
 				const snapshot = (await raceWithTimeoutAndSignal(
-					pluginHost().invokeRpc("device-control.snapshot", {}),
+					pluginHost().invokeRpc(DEVICE_SNAPSHOT_RPC, {}),
 					hasTargetTimeoutMs,
 					`device_has_target_timeout:${hasTargetTimeoutMs}ms`,
 				)) as
@@ -126,7 +132,7 @@ export function createPluginDeviceGoalPort(
 			conversationId?: string,
 		): Promise<DeviceObservationResult & { readonly mediaId?: string }> {
 			const res = await raceWithTimeoutAndSignal(
-				pluginHost().invokeRpc("device-control.goalObserve", {
+				pluginHost().invokeRpc(DEVICE_GOAL_OBSERVE_RPC, {
 					...(conversationId === undefined ? {} : { conversationId }),
 					targetId,
 				}),
@@ -140,7 +146,7 @@ export function createPluginDeviceGoalPort(
 			targetId: string,
 			executionId?: string,
 		): Promise<DeviceActionPolicyState | undefined> {
-			const res = await pluginHost().invokeRpc("device-control.stopActionPolicy", {
+			const res = await pluginHost().invokeRpc(DEVICE_STOP_ACTION_POLICY_RPC, {
 				...(executionId === undefined ? {} : { executionId }),
 				targetId,
 			});

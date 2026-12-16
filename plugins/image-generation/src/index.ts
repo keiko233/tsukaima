@@ -479,6 +479,20 @@ export const imageGenerationPlugin: TsukaimaPlugin = {
 			const config = await readConfig(context);
 			return { models: await listCapabilityModels(context, config) };
 		});
+		context.rpc.register("image-generation.turnContext", async () => {
+			const config = await readConfig(context);
+			if (!config.enabled) return { enabled: false, entries: [] };
+			const models = await listCapabilityModels(context, config).catch(() => []);
+			return {
+				enabled: true,
+				entries: models
+					.slice(0, 8)
+					.map(
+						(model) =>
+							`- image: providerId="${model.providerId}", modelId="${model.id}"${model.name ? ` (${model.name})` : ""}`,
+					),
+			};
+		});
 		const disposeSettings = context.settings?.onChange(async (next) => {
 			const config = parseImageGenerationConfig(recordValue(next));
 			// Re-register so the editable tool description reaches the model catalog immediately.

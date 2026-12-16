@@ -1,3 +1,9 @@
+export {
+	DEVICE_EMERGENCY_STOP_RPC,
+	DEVICE_GOAL_OBSERVE_RPC,
+	DEVICE_SNAPSHOT_RPC,
+	DEVICE_STOP_ACTION_POLICY_RPC,
+} from "@tsukaima/contracts";
 import { pluginManifestSchema, type PluginManifest } from "@tsukaima/sdk/manifest";
 
 export const DEVICE_CONTROL_PLUGIN_ID = "device-control";
@@ -30,11 +36,7 @@ export const DEVICE_WATCH_MODEL_NAME = "device_watch";
 export const DEVICE_POLICY_MODEL_NAME = "device_policy";
 export const DEVICE_AUTOPILOT_MODEL_NAME = "device_autopilot";
 
-export const DEVICE_SNAPSHOT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}snapshot`;
 export const DEVICE_TURN_CONTEXT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}turnContext`;
-export const DEVICE_GOAL_OBSERVE_RPC = "device-control.goalObserve";
-export const DEVICE_STOP_ACTION_POLICY_RPC = "device-control.stopActionPolicy";
-export const DEVICE_EMERGENCY_STOP_RPC = `${DEVICE_CONTROL_RPC_PREFIX}emergencyStop`;
 export const DEVICE_DISCONNECT_NODE_RPC = `${DEVICE_CONTROL_RPC_PREFIX}disconnectNode`;
 export const DEVICE_LIST_TOKENS_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.list`;
 export const DEVICE_ISSUE_TOKEN_RPC = `${DEVICE_CONTROL_RPC_PREFIX}tokens.issue`;

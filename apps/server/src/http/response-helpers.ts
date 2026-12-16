@@ -1,4 +1,4 @@
-import type { McpOAuthCallbackOutcome } from "@tsukaima-plugin/mcp";
+import type { McpOAuthCallbackOutcome } from "@tsukaima/contracts";
 
 /**
  * Media rows are written from channel uploads, so the served type must be inert. Only image and
