@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.58.1] - 2026-12-16
+
+### Changed
+- core: decompose chat-host.ts into four state-owning collaborator modules (PR 25) (#269) (7f1ebf53)
+- sdk: decompose bridges.ts into cohesive model, media, and tool-extension modules (PR 24) (#268) (610146d8)
+- server: prune legacy Pi transition shims and deprecated memory/context APIs (PR 23) (#267) (875e42c7)
+- server,sdk,contracts,plugins: invert reverse plugin imports and promote neutral contracts (PR 22) (#266) (aa5b22ed)
+- monorepo: eliminate all 14 import cycles and add check-cycles guard (PR 21) (#265) (b3f3134e)
+
+### Fixed
+- ops: scope release changelog to previous tag (#271) (7566119a)
+
 ## [0.58.0] - 2026-12-16
 
 ### Added
