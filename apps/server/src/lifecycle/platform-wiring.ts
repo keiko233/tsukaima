@@ -459,6 +459,7 @@ export function createPlatformExecutionGraph(params: {
 		domainDatabase: host.domainDatabase,
 		env,
 		goals: goalCoordinator.service,
+		media,
 		pluginHost,
 		promptHooks,
 		restartCoordinator,
