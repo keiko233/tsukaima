@@ -470,3 +470,24 @@ export function toStoredEnvelope(
 	}
 	return stored;
 }
+
+export function mergeNativeModelContext(
+	providerMessages: readonly ModelMessage[],
+	modelMessages: readonly ModelMessage[],
+): ModelMessage[] {
+	const known = new Set(providerMessages.map((message) => message.id));
+	const hasNewContext = modelMessages.some(
+		(message, index) => message.id !== providerMessages[index]?.id,
+	);
+	if (!hasNewContext) return [...providerMessages];
+	const missing = modelMessages.filter((message) => !known.has(message.id));
+	const lastProviderMessage = providerMessages.at(-1);
+	const lastModelIndex = modelMessages.findLastIndex(
+		(message) =>
+			message.id !== undefined &&
+			lastProviderMessage?.id !== undefined &&
+			message.id === lastProviderMessage.id,
+	);
+	if (lastModelIndex < 0) return [...providerMessages, ...missing];
+	return [...modelMessages.slice(0, lastModelIndex + 1), ...providerMessages.slice(0, -1)];
+}
