@@ -1,3 +1,6 @@
+import { CONSOLIDATED_ADMIN_TOOL_NAMES } from "./admin-tools.ts";
+import { CODE_RUN_TOOL_NAME } from "./code-run-tool.ts";
+import { SUBAGENT_TOOL_NAMES } from "./subagent-tools.ts";
 import { ADMIN_OPS_TOOL_NAMES } from "./admin-ops-tools.ts";
 import { ADMIN_RUNTIME_TOOL_NAMES } from "./admin-runtime-tools.ts";
 import { ADMIN_SETTINGS_TOOL_NAMES } from "./admin-settings-tools.ts";
@@ -89,6 +92,9 @@ export function computeOmittedSessionTools(
 			...SCHEDULE_TOOL_NAMES,
 			...input.proactiveTools,
 			...GOAL_TOOL_NAMES,
+			...CONSOLIDATED_ADMIN_TOOL_NAMES,
+			...SUBAGENT_TOOL_NAMES,
+			CODE_RUN_TOOL_NAME,
 		]) {
 			removed.add(name);
 		}
@@ -103,6 +109,7 @@ export function computeOmittedSessionTools(
 		for (const name of ADMIN_SETTINGS_TOOL_NAMES) removed.add(name);
 		for (const name of ADMIN_RUNTIME_TOOL_NAMES) removed.add(name);
 		for (const name of TOOL_COMPRESSION_ADMIN_TOOL_NAMES) removed.add(name);
+		for (const name of CONSOLIDATED_ADMIN_TOOL_NAMES) removed.add(name);
 	}
 	const dataHygieneVisible =
 		!readFailed && (input.kind === "webui" || (input.kind === "workspace" && codingAllowed));
@@ -159,6 +166,7 @@ export function computeOmittedSessionTools(
 	}
 	if (!sandboxAllowed) {
 		for (const name of SANDBOX_WORKSPACE_TOOL_NAMES) removed.add(name);
+		removed.add(CODE_RUN_TOOL_NAME);
 	}
 	const promptVisible =
 		!readFailed &&

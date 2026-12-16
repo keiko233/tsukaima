@@ -1,3 +1,4 @@
+import type { AuthChain, ToolPolicyGate } from "@tsukaima/core";
 import type { ConversationPolicy } from "@tsukaima/contracts";
 import type { ResolvedImCallerContext } from "./im-caller-context.ts";
 import {
@@ -145,4 +146,32 @@ export function authorizeSandboxToolCall(input: {
 		return { ...base, allowed: false, reason: "sender_required" };
 	}
 	return { ...base, allowed: true };
+}
+
+/**
+ * Evaluates workspace tool calls through ToolPolicyGate using a bound AuthChain,
+ * replacing ad-hoc caller checks while preserving fail-closed semantics.
+ */
+export async function authorizeWorkspaceActionWithChain(input: {
+	readonly chain: AuthChain;
+	readonly gate: ToolPolicyGate;
+	readonly action: "read" | "write" | "exec" | "spawn";
+	readonly toolName: string;
+}): Promise<{ readonly allowed: boolean; readonly reason?: string | undefined }> {
+	const capMap = {
+		read: "workspace.read",
+		write: "workspace.write",
+		exec: "workspace.exec",
+		spawn: "subagent.spawn",
+	} as const;
+	const decision = await input.gate.evaluate({
+		chain: input.chain,
+		toolName: input.toolName,
+		action: input.action,
+		args: {},
+		requiredCapabilities: [capMap[input.action]],
+	});
+	return decision.allowed
+		? { allowed: true }
+		: { allowed: false, reason: decision.reason ?? decision.code };
 }

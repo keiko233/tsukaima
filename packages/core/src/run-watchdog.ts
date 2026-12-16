@@ -20,11 +20,21 @@ interface WatchState {
 export function spawnedWorkspaceId(
 	tool: Pick<LiveRunSnapshot["tools"][number], "isError" | "output" | "toolName">,
 ): string | undefined {
-	if (tool.toolName !== "workspace_spawn" && tool.toolName !== "sandbox_spawn") return undefined;
+	if (
+		tool.toolName !== "workspace_spawn" &&
+		tool.toolName !== "sandbox_spawn" &&
+		tool.toolName !== "agent_spawn"
+	) {
+		return undefined;
+	}
 	if (tool.output === undefined || tool.isError === true) return undefined;
 	try {
 		const result: unknown = JSON.parse(tool.output);
 		if (typeof result !== "object" || result === null) return undefined;
+		if (tool.toolName === "agent_spawn") {
+			const sub = result as { readonly ok?: unknown; readonly run?: { readonly runId?: unknown } };
+			return sub.ok === true && typeof sub.run?.runId === "string" ? sub.run.runId : undefined;
+		}
 		const record = result as { readonly sessionId?: unknown; readonly status?: unknown };
 		return record.status === "spawned" && typeof record.sessionId === "string"
 			? record.sessionId
