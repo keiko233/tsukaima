@@ -637,12 +637,11 @@ export class WorkspaceNativeRunner {
 	}
 
 	#ensureWorkspaceHost(): HarnessHost {
-		if (this.#workspaceHost === undefined) {
-			this.#workspaceHost = createHarnessHost({
-				harnesses: [this.#ensureWorkspaceHarness()],
-				persistence: this.#resolvePersistence(),
-			});
-		}
+		this.#workspaceHost ??= createHarnessHost({
+			harnesses: [this.#ensureWorkspaceHarness()],
+			lifecycle: { retention: { keepLogRecords: "since-snapshot" } },
+			persistence: this.#resolvePersistence(),
+		});
 		return this.#workspaceHost;
 	}
 

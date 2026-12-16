@@ -257,12 +257,22 @@ export {
 	type TsukaimaWorkspaceTurnResult,
 } from "./harness/index.ts";
 export {
+	compactHarnessHistory,
 	createDrizzleHarnessPersistence,
 	createDrizzleLogStore,
 	createDrizzleMetadataStore,
 	createDrizzleSessionIndexStore,
+	DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
+	inspectHarnessHistory,
+	stripInlineMediaData,
+	type CompactHarnessHistoryOptions,
+	type CompactHarnessHistoryResult,
 	type DrizzleHarnessPersistenceOptions,
 	type DrizzleLogStoreOptions,
+	type HarnessHistoryDatabase,
+	type HarnessHistoryReport,
+	type LogHistoryReport,
+	type StripInlineMediaResult,
 } from "./persistence/index.ts";
 export {
 	compatibleReasoningLevels,

@@ -21,6 +21,8 @@ const configurationSchema = z.object({
 	dataDir: z.string().min(1),
 	/** GitHub REST base; override for GitHub Enterprise Server (`https://<host>/api/v3`). */
 	githubApiUrl: z.string().url(),
+	harnessHistoryRetentionInitialDelayMs: z.number().int().nonnegative().optional(),
+	harnessHistoryRetentionIntervalMs: z.number().int().nonnegative().optional(),
 	host: z.string().min(1),
 	logBufferCapacity: z.number().int().positive().max(100_000),
 	logDir: z.string().min(1).optional(),
@@ -70,6 +72,19 @@ function parseOptionalPositiveInt(
 	const parsed = Number(trimmed);
 	if (!Number.isInteger(parsed) || parsed <= 0) {
 		throw new Error(`${envName} must be a positive integer`);
+	}
+	return parsed;
+}
+
+function parseOptionalNonNegativeInt(
+	rawValue: string | undefined,
+	envName: string,
+): number | undefined {
+	const trimmed = rawValue?.trim() ?? "";
+	if (trimmed === "") return undefined;
+	const parsed = Number(trimmed);
+	if (!Number.isInteger(parsed) || parsed < 0) {
+		throw new Error(`${envName} must be a non-negative integer`);
 	}
 	return parsed;
 }
@@ -125,6 +140,14 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 		env.TSUKAIMA_LOG_RETENTION_DAYS,
 		"TSUKAIMA_LOG_RETENTION_DAYS",
 	);
+	const harnessHistoryRetentionInitialDelayMs = parseOptionalNonNegativeInt(
+		env.TSUKAIMA_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS,
+		"TSUKAIMA_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS",
+	);
+	const harnessHistoryRetentionIntervalMs = parseOptionalNonNegativeInt(
+		env.TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS,
+		"TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS",
+	);
 	const logFileEnabled = env.TSUKAIMA_LOG_FILE_ENABLED?.trim().toLowerCase() !== "false";
 	const rawLogDir = env.TSUKAIMA_LOG_DIR?.trim();
 	const logDir = logFileEnabled
@@ -144,6 +167,12 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 		codingSandbox: env.TSUKAIMA_CODING_SANDBOX?.trim() === "bubblewrap" ? "bubblewrap" : "host",
 		dataDir,
 		githubApiUrl: env.TSUKAIMA_GITHUB_API_URL?.trim() || "https://api.github.com",
+		...(harnessHistoryRetentionInitialDelayMs === undefined
+			? {}
+			: { harnessHistoryRetentionInitialDelayMs }),
+		...(harnessHistoryRetentionIntervalMs === undefined
+			? {}
+			: { harnessHistoryRetentionIntervalMs }),
 		host: env.TSUKAIMA_HOST ?? "127.0.0.1",
 		logBufferCapacity,
 		...(logDir === undefined ? {} : { logDir }),
