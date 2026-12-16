@@ -8,6 +8,7 @@ import {
 	executeSshAgentManage,
 	parseSshAgentProbeOutput,
 	posixQuote,
+	resolveSshAgentHostId,
 } from "./host-ssh-agent-bootstrap.ts";
 
 function makeExecResult(stdout: string, overrides?: Partial<DeviceExecResult>): DeviceExecResult {
@@ -84,6 +85,7 @@ describe("host-ssh-agent-bootstrap", () => {
 		expect(script).toContain("systemctl --user enable --now tsukaima-device-agent.service");
 		expect(script).toContain("loginctl enable-linger");
 		expect(script).toContain('nohup "$BIN_PATH"');
+		expect(script).toContain("pkill -x tsukaima-device");
 		expect(script).toContain('TSK_DETAIL="installed_nohup_fallback"');
 	});
 
@@ -110,8 +112,12 @@ describe("host-ssh-agent-bootstrap", () => {
 
 	test("buildSshAgentInstallScript upgrade mode preserves existing env and restarts systemd service", () => {
 		const script = buildSshAgentInstallScript({
+			allowShellExec: true,
+			gatewayUrl: "wss://gw.example.com/ws/plugins/device-control/node",
 			mode: "upgrade",
+			nodeId: "linux-agent:lab-01",
 			releaseVersion: "latest",
+			targetId: "linux:agent:lab-01",
 		});
 		expect(script).toContain("RELEASES_BASE=https://github.com/keiko233/tsukaima/releases");
 		expect(script).toContain('"$RELEASES_BASE/latest"');
@@ -120,8 +126,18 @@ describe("host-ssh-agent-bootstrap", () => {
 		expect(script).toContain('ARCHIVE="tsukaima-device-agent-${TAG}-linux-${ARCH}.tar.gz"');
 		expect(script).toContain('if [ -f "$UNIT_PATH" ]; then');
 		expect(script).toContain("tsukaima-device-agent.env");
+		expect(script).toContain('"$BIN_PATH" install-service');
+		expect(script).toContain("--target-id linux:agent:lab-01");
+		expect(script).toContain('[ -f "$AGENT_ENV" ] && . "$AGENT_ENV"');
+		expect(script).toContain("pkill -x tsukaima-device");
 		expect(script).toContain("systemctl --user restart tsukaima-device-agent.service");
 		expect(script).toContain('TSK_DETAIL="upgraded_systemd"');
+	});
+
+	test("resolveSshAgentHostId accepts both built-in SSH and native agent target IDs", () => {
+		expect(resolveSshAgentHostId({ targetId: "linux:lab-01" })).toBe("lab-01");
+		expect(resolveSshAgentHostId({ targetId: "linux:agent:lab-01" })).toBe("lab-01");
+		expect(resolveSshAgentHostId({ targetId: "" })).toBe("");
 	});
 
 	test("buildSshAgentUninstallScript disables service, runs uninstall-service, and removes binary", () => {
@@ -129,6 +145,7 @@ describe("host-ssh-agent-bootstrap", () => {
 		expect(script).toContain("systemctl --user disable --now tsukaima-device-agent.service");
 		expect(script).toContain('"$BIN_PATH" uninstall-service');
 		expect(script).toContain('rm -f "$BIN_PATH"');
+		expect(script).toContain("pkill -x tsukaima-device");
 		expect(script).toContain("TSK_DETAIL=uninstalled");
 	});
 
@@ -269,6 +286,7 @@ describe("host-ssh-agent-bootstrap", () => {
 		expect(execCalls).toHaveLength(1);
 		expect(execCalls[0]?.stdin).toBe("tsk_m_minted_secret_value\n");
 		expect(execCalls[0]?.command).not.toContain("tsk_m_minted_secret_value");
+		expect(execCalls[0]?.command).toContain("--target-id linux:agent:lab-01");
 		expect(result.ok).toBe(true);
 		expect(result.installed).toBe(true);
 		expect(result.serviceActive).toBe(true);
@@ -280,6 +298,7 @@ describe("host-ssh-agent-bootstrap", () => {
 
 	test("executeSshAgentManage upgrade & uninstall do not mint tokens and report accurate node status", async () => {
 		let issueCount = 0;
+		const upgradeCommands: string[] = [];
 		const ingress = {
 			defaultScope: "ingress:device-control",
 			httpPath: () => "/api/plugins/device-control",
@@ -305,8 +324,9 @@ describe("host-ssh-agent-bootstrap", () => {
 			sshRunner: {
 				bareHost: "192.0.2.40",
 				endpoint: "192.0.2.40:22",
-				execShell: async () =>
-					makeExecResult(
+				execShell: async (request) => {
+					upgradeCommands.push(request.command);
+					return makeExecResult(
 						[
 							"TSK_DETAIL=upgraded_systemd",
 							"TSK_ARCH=x86_64",
@@ -315,10 +335,13 @@ describe("host-ssh-agent-bootstrap", () => {
 							"TSK_SERVICE_ACTIVE=1",
 							"TSK_SERVICE_ENABLED=1",
 						].join("\n"),
-					),
+					);
+				},
 			},
 		});
 		expect(issueCount).toBe(0);
+		expect(upgradeCommands[0]).toContain("--target-id linux:agent:lab-01");
+		expect(upgradeCommands[0]).toContain('"$BIN_PATH" install-service');
 		expect(upgradeRes.ok).toBe(true);
 		expect(upgradeRes.version).toBe("0.57.0");
 		expect(upgradeRes.connectedNodeOnline).toBe(false);

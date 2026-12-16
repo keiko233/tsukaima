@@ -64,9 +64,10 @@ async fn init_wayland_backends(scale_factor: f64) -> Result<BackendTriplet> {
             Ok((Arc::new(cap), inp, acc))
         }
         Err(portal_err) => {
-            tracing::warn!(%portal_err, "XDG RemoteDesktop+ScreenCast portal unavailable; attempting wlroots grim + uinput fallback");
-            let cap = WaylandPortalCapture::connect_grim_fallback()
-                .with_context(|| format!("Wayland portal failed ({portal_err}) and grim fallback failed"))?;
+            tracing::warn!(%portal_err, "Wayland portal backend unavailable; attempting grim + uinput fallback");
+            let cap = WaylandPortalCapture::connect_grim_fallback().with_context(|| {
+                format!("Wayland portal failed ({portal_err}) and grim fallback failed")
+            })?;
             let res = cap.resolution();
             let mapper = InputCoordinateMapper::new(res, scale_factor);
             let inp: Arc<dyn InputBackend> = Arc::new(

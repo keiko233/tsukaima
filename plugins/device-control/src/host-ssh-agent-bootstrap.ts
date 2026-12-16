@@ -10,9 +10,15 @@ import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 const DEFAULT_RELEASE_BASE = "https://github.com/keiko233/tsukaima/releases";
 const AGENT_BINARY_NAME = "tsukaima-device-agent";
+const AGENT_PROCESS_NAME = "tsukaima-device";
 const SERVICE_UNIT_NAME = "tsukaima-device-agent.service";
 const SAFE_POSIX_TOKEN = /^[A-Za-z0-9_./:@%+=,-]+$/u;
 const SAFE_RELEASE_TAG = /^v\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.]+)?$/u;
+export const NATIVE_AGENT_TARGET_PREFIX = "linux:agent:";
+
+export function nativeAgentTargetId(hostId: string): string {
+	return `${NATIVE_AGENT_TARGET_PREFIX}${hostId}`;
+}
 
 export function posixQuote(value: string): string {
 	if (value.length === 0) return "''";
@@ -25,6 +31,9 @@ export function resolveSshAgentHostId(rawInput: unknown): string {
 	const raw = (rawInput as { targetId?: unknown }).targetId;
 	if (typeof raw !== "string") return "";
 	const trimmed = raw.trim();
+	if (trimmed.startsWith(NATIVE_AGENT_TARGET_PREFIX)) {
+		return trimmed.slice(NATIVE_AGENT_TARGET_PREFIX.length);
+	}
 	return trimmed.startsWith("linux:") ? trimmed.slice("linux:".length) : trimmed;
 }
 
@@ -121,6 +130,7 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 		(params.authToken !== undefined && params.authToken.length > 0);
 	const hasInstallConfig =
 		params.gatewayUrl !== undefined && params.gatewayUrl.length > 0 && hasToken;
+	const hasServiceRewriteConfig = params.gatewayUrl !== undefined && params.gatewayUrl.length > 0;
 	const nodeId = params.nodeId ?? "linux-desktop";
 	const targetId = params.targetId ?? "linux:display:0";
 
@@ -204,7 +214,7 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 			`${indent}  TSK_DETAIL="installed_systemd"`,
 			`${indent}else`,
 			`${indent}  mkdir -p "$HOME/.local/state"`,
-			`${indent}  pkill -x ${AGENT_BINARY_NAME} >/dev/null 2>&1 || true`,
+			`${indent}  pkill -x ${AGENT_PROCESS_NAME} >/dev/null 2>&1 || true`,
 			`${indent}  nohup "$BIN_PATH" ${flags} >"$HOME/.local/state/${AGENT_BINARY_NAME}.log" 2>&1 </dev/null &`,
 			`${indent}  TSK_DETAIL="installed_nohup_fallback"`,
 			`${indent}fi`,
@@ -212,18 +222,43 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 	};
 
 	if (params.mode === "upgrade") {
-		lines.push(
+		const upgradeBlock = [
 			'if [ -f "$UNIT_PATH" ]; then',
 			"  # Preserve existing ~/.config/systemd/user/tsukaima-device-agent.env and ~/.config/tsukaima-agent/env",
 			'  [ -f "$LEGACY_ENV" ] && chmod 0600 "$LEGACY_ENV" 2>/dev/null || true',
 			'  [ -f "$AGENT_ENV" ] && chmod 0600 "$AGENT_ENV" 2>/dev/null || true',
-			`  if command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user restart ${SERVICE_UNIT_NAME} >/dev/null 2>&1; then`,
-			'    TSK_DETAIL="upgraded_systemd"',
-			'  else TSK_DETAIL="upgraded_binary_systemd_unavailable"; fi',
-			"else",
-			...emitInstallBlock("  "),
-			"fi",
-		);
+		];
+		if (hasServiceRewriteConfig && params.gatewayUrl !== undefined) {
+			const flags = buildAgentCliFlags({
+				...(params.allowShellExec === undefined ? {} : { allowShellExec: params.allowShellExec }),
+				gatewayUrl: params.gatewayUrl,
+				nodeId,
+				...(params.nodeName === undefined ? {} : { nodeName: params.nodeName }),
+				targetId,
+			});
+			upgradeBlock.push(
+				`  "$BIN_PATH" install-service ${flags} --binary-path "$BIN_PATH" >/dev/null`,
+				'  chmod 0600 "$AGENT_ENV" 2>/dev/null || true',
+				`  if command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable ${SERVICE_UNIT_NAME} >/dev/null 2>&1 && systemctl --user restart ${SERVICE_UNIT_NAME} >/dev/null 2>&1; then`,
+				'    TSK_DETAIL="upgraded_systemd"',
+				"  else",
+				'    mkdir -p "$HOME/.local/state"',
+				`    pkill -x ${AGENT_PROCESS_NAME} >/dev/null 2>&1 || true`,
+				"    set -a",
+				'    [ -f "$AGENT_ENV" ] && . "$AGENT_ENV"',
+				"    set +a",
+				`    nohup "$BIN_PATH" ${flags} >"$HOME/.local/state/${AGENT_BINARY_NAME}.log" 2>&1 </dev/null &`,
+				'    TSK_DETAIL="upgraded_nohup_fallback"',
+				"  fi",
+			);
+		} else {
+			upgradeBlock.push(
+				`  if command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user restart ${SERVICE_UNIT_NAME} >/dev/null 2>&1; then`,
+				'    TSK_DETAIL="upgraded_systemd"',
+				'  else TSK_DETAIL="upgraded_binary_systemd_unavailable"; fi',
+			);
+		}
+		lines.push(...upgradeBlock, "else", ...emitInstallBlock("  "), "fi");
 	} else {
 		lines.push(...emitInstallBlock(""));
 	}
@@ -241,7 +276,7 @@ export function buildSshAgentUninstallScript(): string {
 		'[ -x "$BIN_PATH" ] && "$BIN_PATH" uninstall-service >/dev/null 2>&1 || true',
 		'rm -f "$UNIT_PATH"',
 		"command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 || true",
-		`pkill -x ${AGENT_BINARY_NAME} >/dev/null 2>&1 || true`,
+		`pkill -x ${AGENT_PROCESS_NAME} >/dev/null 2>&1 || true`,
 		'rm -f "$BIN_PATH"',
 		'printf "TSK_DETAIL=uninstalled\\n"',
 		buildProbeSnippet(),
@@ -353,6 +388,7 @@ export async function executeSshAgentManage(
 	const defaultNodeId = sanitizeNodeId(input.nodeId ?? `linux-agent:${options.hostId}`);
 	const resolvedGatewayUrl =
 		input.gatewayUrl ?? resolveDefaultGatewayUrl(options.context, options.gateway);
+	const agentTargetId = nativeAgentTargetId(options.hostId);
 
 	let script: string;
 	let stdinPayload: string | undefined;
@@ -383,7 +419,7 @@ export async function executeSshAgentManage(
 			...(options.hostLabel === undefined ? {} : { nodeName: options.hostLabel }),
 			readAuthTokenFromStdin: true,
 			...(input.releaseVersion === undefined ? {} : { releaseVersion: input.releaseVersion }),
-			targetId: input.targetId,
+			targetId: agentTargetId,
 		});
 		timeoutMs = 120_000;
 	} else {
@@ -395,7 +431,7 @@ export async function executeSshAgentManage(
 			nodeId: defaultNodeId,
 			...(options.hostLabel === undefined ? {} : { nodeName: options.hostLabel }),
 			...(input.releaseVersion === undefined ? {} : { releaseVersion: input.releaseVersion }),
-			targetId: input.targetId,
+			targetId: agentTargetId,
 		});
 		timeoutMs = 120_000;
 	}
@@ -417,7 +453,7 @@ export async function executeSshAgentManage(
 			(node) =>
 				node.builtin !== true &&
 				((effectiveNodeId !== undefined && node.nodeId === effectiveNodeId) ||
-					node.targets.some((t) => t.targetId === input.targetId)),
+					node.targets.some((t) => t.targetId === agentTargetId)),
 		);
 	const errorDetail =
 		!execRes.ok && execRes.stderr.trim().length > 0
@@ -438,7 +474,7 @@ export async function executeSshAgentManage(
 		ok: execRes.ok,
 		serviceActive: probe.serviceActive,
 		serviceEnabled: probe.serviceEnabled,
-		targetId: input.targetId,
+		targetId: agentTargetId,
 		...(probe.version === undefined ? {} : { version: probe.version }),
 	});
 }

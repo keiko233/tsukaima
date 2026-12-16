@@ -289,6 +289,7 @@ describe("plugin host", () => {
 					"device-control.ssh.connect",
 					"device-control.ssh.disconnect",
 					"device-control.ssh.waydroid",
+					"device-control.ssh.agentInstallCommand",
 				]),
 			);
 			const snapshot = await lifecycle.pluginHost.invokeRpc("device-control.snapshot", {});

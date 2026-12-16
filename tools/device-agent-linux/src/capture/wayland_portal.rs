@@ -39,22 +39,17 @@ pub struct WaylandPortalCapture {
 #[cfg(feature = "wayland-portal")]
 impl WaylandPortalCapture {
     /// Initializes a unified XDG `RemoteDesktop` + `ScreenCast` portal session
-    /// (single OS consent dialog), persists `restore_token` via `PortalTokenStore`,
+    /// (single OS consent dialog). XDG Desktop Portal forbids persistence on
+    /// RemoteDesktop sessions, so this path always uses `PersistMode::DoNot`
+    /// and does not read or write a `restore_token`.
     /// opens the PipeWire remote FD, starts the background frame pump, and returns
     /// both `WaylandPortalCapture` and a `UnifiedRemoteDesktopHandle` for `WaylandPortalInput`.
     pub async fn connect_unified(
         token_store: PortalTokenStore,
     ) -> Result<(Self, UnifiedRemoteDesktopHandle)> {
-        use crate::storage::portal_token::StoredPortalToken;
         use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop};
         use ashpd::desktop::screencast::{CursorMode, Screencast, SourceType};
         use ashpd::desktop::PersistMode;
-
-        let saved_token = token_store
-            .load()
-            .ok()
-            .flatten()
-            .map(|t| t.restore_token);
 
         let rd = RemoteDesktop::new().await.context("failed to connect to RemoteDesktop portal")?;
         let sc = Screencast::new().await.context("failed to connect to ScreenCast portal")?;
@@ -63,8 +58,8 @@ impl WaylandPortalCapture {
         rd.select_devices(
             &session,
             DeviceType::Keyboard | DeviceType::Pointer,
-            saved_token.as_deref(),
-            PersistMode::ExplicitlyRevoked,
+            None,
+            PersistMode::DoNot,
         )
         .await
         .context("RemoteDesktop::select_devices failed")?;
@@ -74,8 +69,8 @@ impl WaylandPortalCapture {
             CursorMode::Embedded,
             SourceType::Monitor.into(),
             false,
-            saved_token.as_deref(),
-            PersistMode::ExplicitlyRevoked,
+            None,
+            PersistMode::DoNot,
         )
         .await
         .context("Screencast::select_sources failed")?;
@@ -86,14 +81,6 @@ impl WaylandPortalCapture {
             .context("RemoteDesktop::start failed")?
             .response()
             .context("RemoteDesktop::start response failed")?;
-
-        if let Some(new_token) = response.restore_token() {
-            let _ = token_store.save(&StoredPortalToken {
-                restore_token: new_token.to_string(),
-                saved_at_ms: now_ms(),
-                compositor: std::env::var("XDG_CURRENT_DESKTOP").ok(),
-            });
-        }
 
         let stream = response
             .streams()
@@ -122,7 +109,7 @@ impl WaylandPortalCapture {
             Arc::clone(&ring),
             Arc::clone(&target_fps),
             Arc::clone(&stop_flag),
-        );
+        )?;
 
         let capture = Self {
             ring,
@@ -202,7 +189,7 @@ impl WaylandPortalCapture {
             Arc::clone(&ring),
             Arc::clone(&target_fps),
             Arc::clone(&stop_flag),
-        );
+        )?;
 
         Ok(Self {
             ring,
@@ -307,117 +294,134 @@ fn start_pipewire_frame_pump(
     ring: Arc<FrameRingBuffer>,
     target_fps: Arc<AtomicU32>,
     stop_flag: Arc<AtomicBool>,
-) -> &'static str {
+) -> Result<&'static str> {
     #[cfg(feature = "pipewire-native")]
     {
         spawn_native_pipewire_pump(pw_fd, node_id, resolution, ring, stop_flag);
         let _ = target_fps;
-        return "wayland-pipewire-native";
+        return Ok("wayland-pipewire-native");
     }
 
     #[cfg(not(feature = "pipewire-native"))]
     {
-        let has_gst = Command::new("gst-launch-1.0")
+        let has_gst_launch = Command::new("gst-launch-1.0")
             .arg("--version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
+        let has_pipewire_src = has_gst_launch
+            && Command::new("gst-inspect-1.0")
+                .arg("pipewiresrc")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
 
-        if has_gst {
-            spawn_gstreamer_pipewire_pump(
+        if has_gst_launch && has_pipewire_src {
+            start_gstreamer_pipewire_pump(
                 pw_fd,
                 node_id,
                 resolution,
                 ring,
                 target_fps,
                 stop_flag,
-            );
-            "wayland-portal-gst"
+            )
+            .context("failed to start gst-launch-1.0 pipewiresrc")?;
+            Ok("wayland-portal-gst")
         } else {
             tracing::warn!(
-                "gst-launch-1.0 not found; falling back to adaptive grim capture on wlroots"
+                has_gst_launch,
+                has_pipewire_src,
+                "GStreamer pipewiresrc unavailable (gst-launch-1.0={has_gst_launch}, pipewiresrc={has_pipewire_src}); falling back to adaptive grim capture on wlroots"
             );
             drop(pw_fd);
-            spawn_grim_pump(ring, target_fps, stop_flag);
-            "wayland-grim"
+            if Command::new("grim")
+                .arg("-h")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok()
+            {
+                spawn_grim_pump(ring, target_fps, stop_flag);
+                Ok("wayland-grim")
+            } else {
+                anyhow::bail!(
+                    "neither GStreamer pipewiresrc (install gst-plugin-pipewire) nor grim is available for Wayland capture"
+                )
+            }
         }
     }
 }
 
 #[cfg(all(feature = "wayland-portal", not(feature = "pipewire-native")))]
-fn spawn_gstreamer_pipewire_pump(
+fn start_gstreamer_pipewire_pump(
     pw_fd: std::os::fd::OwnedFd,
     node_id: u32,
     resolution: Resolution,
     ring: Arc<FrameRingBuffer>,
     target_fps: Arc<AtomicU32>,
     stop_flag: Arc<AtomicBool>,
-) {
+) -> Result<()> {
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
+
+    let raw_fd = pw_fd.as_raw_fd();
+    let w = resolution.width;
+    let h = resolution.height;
+    let frame_bytes = (w as usize) * (h as usize) * 4;
+
+    let mut cmd = Command::new("gst-launch-1.0");
+    cmd.args([
+        "-q",
+        "pipewiresrc",
+        &format!("fd={raw_fd}"),
+        &format!("path={node_id}"),
+        "do-timestamp=true",
+        "!",
+        "videoconvert",
+        "!",
+        &format!("video/x-raw,format=BGRA,width={w},height={h}"),
+        "!",
+        "fdsink",
+        "fd=1",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+
+    // Clear FD_CLOEXEC on the PipeWire FD in the child process so pipewiresrc can use it.
+    unsafe {
+        cmd.pre_exec(move || {
+            extern "C" {
+                fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+            }
+            const F_GETFD: i32 = 1;
+            const F_SETFD: i32 = 2;
+            const FD_CLOEXEC: i32 = 1;
+            let flags = fcntl(raw_fd, F_GETFD);
+            if flags >= 0 {
+                fcntl(raw_fd, F_SETFD, flags & !FD_CLOEXEC);
+            }
+            Ok(())
+        });
+    }
+
+    let mut child = cmd
+        .spawn()
+        .context("failed to spawn gst-launch-1.0 pipewiresrc")?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow!("gst-launch-1.0 stdout pipe unavailable"))?;
+
+    drop(pw_fd);
 
     let _ = std::thread::Builder::new()
         .name("tsukaima-gst-pw-pump".into())
         .spawn(move || {
-            let raw_fd = pw_fd.as_raw_fd();
-            let w = resolution.width;
-            let h = resolution.height;
-            let frame_bytes = (w as usize) * (h as usize) * 4;
-
-            let mut cmd = Command::new("gst-launch-1.0");
-            cmd.args([
-                "-q",
-                "pipewiresrc",
-                &format!("fd={raw_fd}"),
-                &format!("path={node_id}"),
-                "do-timestamp=true",
-                "!",
-                "videoconvert",
-                "!",
-                &format!("video/x-raw,format=BGRA,width={w},height={h}"),
-                "!",
-                "fdsink",
-                "fd=1",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-
-            // Clear FD_CLOEXEC on the PipeWire FD in the child process so pipewiresrc can use it.
-            unsafe {
-                cmd.pre_exec(move || {
-                    extern "C" {
-                        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-                    }
-                    const F_GETFD: i32 = 1;
-                    const F_SETFD: i32 = 2;
-                    const FD_CLOEXEC: i32 = 1;
-                    let flags = fcntl(raw_fd, F_GETFD);
-                    if flags >= 0 {
-                        fcntl(raw_fd, F_SETFD, flags & !FD_CLOEXEC);
-                    }
-                    Ok(())
-                });
-            }
-
-            let mut child = match cmd.spawn() {
-                Ok(c) => c,
-                Err(err) => {
-                    tracing::warn!(%err, "failed to spawn gst-launch-1.0 pipewiresrc; trying grim fallback");
-                    drop(pw_fd);
-                    run_grim_loop(ring, target_fps, stop_flag);
-                    return;
-                }
-            };
-
-            let Some(mut stdout) = child.stdout.take() else {
-                let _ = child.kill();
-                drop(pw_fd);
-                return;
-            };
-
             let mut buf = vec![0u8; frame_bytes];
             let mut received_any = false;
             while !stop_flag.load(Ordering::Relaxed) {
@@ -437,13 +441,13 @@ fn spawn_gstreamer_pipewire_pump(
 
             let _ = child.kill();
             let _ = child.wait();
-            drop(pw_fd);
 
             if !received_any && !stop_flag.load(Ordering::Relaxed) {
                 tracing::warn!("gst-launch-1.0 pipewiresrc produced no frames; falling back to grim");
                 run_grim_loop(ring, target_fps, stop_flag);
             }
         });
+    Ok(())
 }
 
 #[cfg(all(feature = "wayland-portal", feature = "pipewire-native"))]

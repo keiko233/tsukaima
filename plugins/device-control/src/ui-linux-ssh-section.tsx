@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
+import { LinuxAgentInstallCard } from "./ui-linux-agent-install-card.tsx";
 import { LinuxSshAgentRow } from "./ui-linux-ssh-agent-row.tsx";
 import {
 	DEVICE_SSH_AGENT_RPC,
@@ -248,6 +249,8 @@ export function DeviceHostLinuxSshSection(props: {
 						</code>
 					</div>
 				) : null}
+
+				<LinuxAgentInstallCard enabled={status?.enabled !== false} />
 
 				<div className="space-y-2.5 rounded-lg border border-border/70 p-3">
 					<div>

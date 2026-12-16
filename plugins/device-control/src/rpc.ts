@@ -1,11 +1,14 @@
 import { isPlainObject } from "es-toolkit";
 import {
 	DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS,
+	deviceSshAgentInstallCommandInputSchema,
+	deviceSshAgentInstallCommandSchema,
 	devicePreviewFrameRequestSchema,
 	deviceTakeoverLeaseRequestSchema,
 	type DevicePreviewFrameResponse,
 } from "@tsukaima/contracts";
 import type { PluginContext } from "@tsukaima/sdk";
+import type { AgentInstallCommand, DeviceAgentInstallIngress } from "./agent-install-ingress.ts";
 import type { DeviceFrameHub } from "./frame-hub.ts";
 import type { HostAdbManager } from "./host-adb-manager.ts";
 import type { HostSshManager } from "./host-ssh-manager.ts";
@@ -57,6 +60,7 @@ export function registerDeviceControlRpc(
 	hostAdb?: HostAdbManager,
 	hostSsh?: HostSshManager,
 	frameHub?: DeviceFrameHub,
+	agentInstallIngress?: DeviceAgentInstallIngress,
 ): void {
 	context.rpc.register("snapshot", () => gateway.snapshot());
 
@@ -250,6 +254,15 @@ export function registerDeviceControlRpc(
 		}
 		const result = await hostSsh.manageNativeAgent(input, context);
 		return { ...result, snapshot: gateway.snapshot() };
+	});
+
+	context.rpc.register("ssh.agentInstallCommand", async (input): Promise<AgentInstallCommand> => {
+		if (agentInstallIngress === undefined) {
+			throw new Error("Device agent install ingress is not initialized");
+		}
+		const parsed = deviceSshAgentInstallCommandInputSchema.parse(isPlainObject(input) ? input : {});
+		const issued = agentInstallIngress.issue(parsed);
+		return deviceSshAgentInstallCommandSchema.parse(issued);
 	});
 
 	context.rpc.register("preview.frame", async (input): Promise<DevicePreviewFrameResponse> => {

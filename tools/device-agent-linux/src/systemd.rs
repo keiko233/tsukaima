@@ -87,10 +87,7 @@ pub fn install_service_in_home(
         .with_context(|| format!("failed to create {}", env_dir.display()))?;
 
     let env_file_path = env_dir.join("env");
-    let mut env_content = String::from("# Tsukaima device-agent environment secrets (mode 0600)\n");
-    if let Some(ref token) = args.auth_token {
-        env_content.push_str(&format!("TSUKAIMA_AUTH_TOKEN={token}\n"));
-    }
+    let env_content = render_env_file(&env_file_path, args.auth_token.as_deref());
     std::fs::write(&env_file_path, env_content.as_bytes())
         .with_context(|| format!("failed to write {}", env_file_path.display()))?;
     set_mode_0600(&env_file_path);
@@ -105,6 +102,24 @@ pub fn install_service_in_home(
         unit_path,
         env_file_path,
     })
+}
+
+/// Keeps an existing token when `install-service` runs without `--auth-token`, so upgrades and
+/// unit rewrites do not erase credentials. An explicit token always replaces the file.
+fn render_env_file(path: &Path, explicit_token: Option<&str>) -> String {
+    let header = "# Tsukaima device-agent environment secrets (mode 0600)\n";
+    if let Some(token) = explicit_token.filter(|value| !value.trim().is_empty()) {
+        return format!("{header}TSUKAIMA_AUTH_TOKEN={token}\n");
+    }
+    if let Ok(existing) = std::fs::read_to_string(path) {
+        if existing
+            .lines()
+            .any(|line| line.trim_start().starts_with("TSUKAIMA_AUTH_TOKEN="))
+        {
+            return existing;
+        }
+    }
+    header.to_string()
 }
 
 /// Removes the systemd user unit file under `home_dir`. Returns `true` if a file was removed.
@@ -175,6 +190,18 @@ mod tests {
 
         let env_text = std::fs::read_to_string(&paths.env_file_path).unwrap();
         assert!(env_text.contains("TSUKAIMA_AUTH_TOKEN=super-secret-token-123"));
+
+        let rewrite_args = InstallServiceArgs {
+            auth_token: None,
+            node_id: "linux-agent-workstation".into(),
+            target_id: "linux:agent:workstation".into(),
+            ..args.clone()
+        };
+        let rewritten = install_service_in_home(&tmp_home, &rewrite_args).unwrap();
+        let rewritten_unit = std::fs::read_to_string(&rewritten.unit_path).unwrap();
+        assert!(rewritten_unit.contains("--target-id linux:agent:workstation"));
+        let rewritten_env = std::fs::read_to_string(&rewritten.env_file_path).unwrap();
+        assert!(rewritten_env.contains("TSUKAIMA_AUTH_TOKEN=super-secret-token-123"));
 
         #[cfg(unix)]
         {

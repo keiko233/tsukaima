@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { isPlainObject } from "es-toolkit";
 import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
+import { DeviceAgentInstallIngress } from "./agent-install-ingress.ts";
 import { parseDeviceControlConfig } from "./config.ts";
 import { DeviceFrameHub } from "./frame-hub.ts";
 import { HostAdbManager, type HostAdbManagerOptions } from "./host-adb-manager.ts";
@@ -25,6 +26,7 @@ export {
 	DEVICE_ADB_DISCONNECT_RPC,
 	DEVICE_ADB_PAIR_RPC,
 	DEVICE_ADB_STATUS_RPC,
+	DEVICE_AGENT_SCRIPT_INGRESS_SUBPATH,
 	DEVICE_AUTOPILOT_MODEL_NAME,
 	DEVICE_AUTOPILOT_TOOL,
 	DEVICE_CONSOLE_WS_INGRESS_SUBPATH,
@@ -52,6 +54,7 @@ export {
 	DEVICE_SNAPSHOT_RPC,
 	DEVICE_SSH_CONNECT_RPC,
 	DEVICE_SSH_DISCONNECT_RPC,
+	DEVICE_SSH_AGENT_INSTALL_COMMAND_RPC,
 	DEVICE_SSH_STATUS_RPC,
 	DEVICE_SSH_WAYDROID_RPC,
 	DEVICE_TURN_CONTEXT_RPC,
@@ -86,6 +89,12 @@ export {
 	type HostSshManagerOptions,
 } from "./host-ssh-manager.ts";
 export { LiveConsoleIngressController, executeAdminTakeoverAct } from "./live-console-ingress.ts";
+export {
+	DeviceAgentInstallIngress,
+	type AgentInstallCommand,
+	type AgentInstallSignedPayload,
+	type IssueAgentInstallUrlInput,
+} from "./agent-install-ingress.ts";
 export {
 	evaluateCallerAuthorization,
 	evaluateHumanYieldFence,
@@ -127,6 +136,7 @@ export interface DeviceControlPluginOptions extends HostAdbManagerOptions {
 }
 
 interface Runtime {
+	readonly agentInstallIngress: DeviceAgentInstallIngress;
 	readonly consoleIngress: LiveConsoleIngressController;
 	disposeDeviceEvents?: (() => void) | undefined;
 	disposeDisconnectEvents?: (() => void) | undefined;
@@ -244,15 +254,20 @@ export function createDeviceControlPlugin(
 				frameHub,
 				streamRelay,
 			);
+			const agentInstallIngress = new DeviceAgentInstallIngress({
+				gateway,
+				...(context.ingress === undefined ? {} : { ingress: context.ingress }),
+			});
 			const hostAdb = new HostAdbManager(context, gateway, config, options);
 			const hostSsh = new HostSshManager(context, gateway, config, options.ssh);
 			registerDeviceObserveTools(context, gateway);
 			registerDeviceAccessibilityTool(context, gateway);
 			registerDeviceActAndAutopilotTools(context, gateway);
 			registerDeviceExecTool(context, gateway);
-			registerDeviceControlRpc(context, gateway, hostAdb, hostSsh, frameHub);
+			registerDeviceControlRpc(context, gateway, hostAdb, hostSsh, frameHub, agentInstallIngress);
 			await gateway.start();
 			consoleIngress.start();
+			agentInstallIngress.start();
 			await Promise.all([hostAdb.start(), hostSsh.start()]);
 
 			const disposeSettings = settings?.onChange((next) => {
@@ -265,8 +280,10 @@ export function createDeviceControlPlugin(
 					.then(() => {
 						if (updated.enabled) {
 							consoleIngress.start();
+							agentInstallIngress.start();
 						} else {
 							consoleIngress.stop();
+							agentInstallIngress.stop();
 						}
 					})
 					.catch((error: unknown) => {
@@ -277,6 +294,7 @@ export function createDeviceControlPlugin(
 			});
 
 			runtimes.set(context, {
+				agentInstallIngress,
 				consoleIngress,
 				disposeDeviceEvents,
 				disposeDisconnectEvents,
@@ -296,6 +314,7 @@ export function createDeviceControlPlugin(
 			runtime.disposeDeviceEvents?.();
 			runtime.disposeDisconnectEvents?.();
 			runtime.disposeSettings?.();
+			runtime.agentInstallIngress.stop();
 			runtime.consoleIngress.stop();
 			runtime.streamRelay.stop();
 			runtime.frameHub.stop();

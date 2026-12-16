@@ -17,6 +17,7 @@ export const DEVICE_NODE_INGRESS_SUBPATH = "/node";
 export const DEVICE_HEALTH_INGRESS_SUBPATH = "/health";
 export const DEVICE_FRAME_INGRESS_SUBPATH = "/frame";
 export const DEVICE_CONSOLE_WS_INGRESS_SUBPATH = "/console";
+export const DEVICE_AGENT_SCRIPT_INGRESS_SUBPATH = "/device-agent.sh";
 
 export const DEVICE_LIST_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.list`;
 export const DEVICE_OBSERVE_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.observe`;
@@ -52,6 +53,7 @@ export const DEVICE_SSH_CONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.connect`;
 export const DEVICE_SSH_DISCONNECT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.disconnect`;
 export const DEVICE_SSH_WAYDROID_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.waydroid`;
 export const DEVICE_SSH_AGENT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.agent`;
+export const DEVICE_SSH_AGENT_INSTALL_COMMAND_RPC = `${DEVICE_CONTROL_RPC_PREFIX}ssh.agentInstallCommand`;
 
 export const DEVICE_PREVIEW_FRAME_RPC = `${DEVICE_CONTROL_RPC_PREFIX}preview.frame`;
 export const DEVICE_PREVIEW_ACT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}preview.act`;
@@ -155,6 +157,7 @@ export const deviceControlManifest: PluginManifest = pluginManifestSchema.parse(
 		"audit.write",
 		"ingress.http",
 		"ingress.ws",
+		"ingress.public",
 		"ingress.tokens",
 	],
 	secretKeys: [],

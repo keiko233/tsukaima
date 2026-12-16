@@ -13,6 +13,7 @@
 		"audit.write",
 		"ingress.http",
 		"ingress.ws",
+		"ingress.public",
 		"ingress.tokens"
 	],
 	"tools": [],

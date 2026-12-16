@@ -17,6 +17,25 @@ use std::time::Duration;
 
 const MAX_TRAVERSAL_DEPTH: u32 = 12;
 
+#[cfg(feature = "atspi")]
+async fn role_proxy<'a>(
+    conn: &zbus::Connection,
+    destination: &'a str,
+    path: &'a str,
+    interface: &'a str,
+) -> Result<zbus::Proxy<'a>> {
+    use zbus::proxy::CacheProperties;
+
+    zbus::proxy::Builder::new(conn)
+        .destination(destination)?
+        .path(path)?
+        .interface(interface)?
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await
+        .map_err(Into::into)
+}
+
 /// AT-SPI2 state bit indices (`AtspiStateType` bitset across two `u32` words).
 /// Bit `n` lives in `states[n / 32] & (1 << (n % 32))`.
 #[cfg(feature = "atspi")]
@@ -293,7 +312,7 @@ async fn traverse_atspi_tree(
     max_nodes: usize,
     active_app: Option<&ActiveApp>,
 ) -> Result<(Vec<UiNode>, HashMap<String, CachedNodeTarget>)> {
-    let registry = zbus::Proxy::new(
+    let registry = role_proxy(
         conn,
         "org.a11y.atspi.Registry",
         "/org/a11y/atspi/accessible/root",
@@ -317,7 +336,7 @@ async fn traverse_atspi_tree(
         if bus_name.is_empty() || path.as_str().is_empty() {
             continue;
         }
-        let app_proxy = match zbus::Proxy::new(
+        let app_proxy = match role_proxy(
             conn,
             bus_name.as_str(),
             path.as_str(),
@@ -384,7 +403,7 @@ async fn walk_accessible_bfs(
             continue;
         }
 
-        let Ok(acc_proxy) = zbus::Proxy::new(
+        let Ok(acc_proxy) = role_proxy(
             conn,
             bus_name.as_str(),
             obj_path.as_str(),
@@ -419,7 +438,7 @@ async fn walk_accessible_bfs(
         let selected = atspi_states::has_state(&states, atspi_states::SELECTED);
 
         // Query screen extents via org.a11y.atspi.Component.GetExtents(0 = ATSPI_COORD_TYPE_SCREEN)
-        let bounds = if let Ok(comp_proxy) = zbus::Proxy::new(
+        let bounds = if let Ok(comp_proxy) = role_proxy(
             conn,
             bus_name.as_str(),
             obj_path.as_str(),
