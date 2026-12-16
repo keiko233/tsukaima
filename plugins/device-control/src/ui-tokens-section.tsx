@@ -11,7 +11,7 @@ import {
 	usePluginRpc,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
-import { KeyRound, Trash2 } from "lucide-react";
+import { Copy, KeyRound, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
 	DEVICE_ISSUE_TOKEN_RPC,
@@ -75,7 +75,24 @@ export function DeviceTokensSection(props: { readonly listenEndpoint: string | n
 		}
 	};
 
+	const copyCommand = async (command: string) => {
+		if (typeof navigator === "undefined" || !navigator.clipboard) return;
+		try {
+			await navigator.clipboard.writeText(command);
+			toast.success(t.t("token_command_copied"));
+		} catch (error) {
+			toast.error(t.t("action_failed"), errorMessage(error));
+		}
+	};
+
 	const gatewayFlag = props.listenEndpoint ? ` --gateway "${props.listenEndpoint}"` : "";
+	const linuxGatewayUrl = props.listenEndpoint ?? "ws://<host>/ws/plugins/device-control/node";
+	const nodeCommand = newlyCreated
+		? `TSUKAIMA_DEVICE_NODE_TOKEN="${newlyCreated.secret}" bun tools/device-node/src/cli.ts${gatewayFlag}`
+		: "";
+	const linuxAgentCommand = newlyCreated
+		? `tsukaima-device-agent --gateway-url "${linuxGatewayUrl}" --auth-token "${newlyCreated.secret}" --node-id linux-desktop`
+		: "";
 
 	return (
 		<PluginSection title={t.t("section_tokens")}>
@@ -100,9 +117,39 @@ export function DeviceTokensSection(props: { readonly listenEndpoint: string | n
 
 				{newlyCreated ? (
 					<Alert tone="info">
-						<div className="space-y-1.5">
+						<div className="space-y-2.5">
 							<div className="text-xs font-medium">{t.t("token_once_notice")}</div>
-							<CodeBlock>{`TSUKAIMA_DEVICE_NODE_TOKEN="${newlyCreated.secret}" bun tools/device-node/src/cli.ts${gatewayFlag}`}</CodeBlock>
+							<div className="space-y-1">
+								<div className="flex items-center justify-between gap-2">
+									<span className="text-[11px] font-medium text-muted-foreground">
+										{t.t("token_connect_node_label")}
+									</span>
+									<Button size="sm" variant="ghost" onClick={() => void copyCommand(nodeCommand)}>
+										<Copy className="size-3" />
+										{t.t("token_copy_command")}
+									</Button>
+								</div>
+								<CodeBlock>{nodeCommand}</CodeBlock>
+							</div>
+							<div className="space-y-1">
+								<div className="flex items-center justify-between gap-2">
+									<span className="text-[11px] font-medium text-muted-foreground">
+										{t.t("token_connect_linux_label")}
+									</span>
+									<Button
+										size="sm"
+										variant="ghost"
+										onClick={() => void copyCommand(linuxAgentCommand)}
+									>
+										<Copy className="size-3" />
+										{t.t("token_copy_command")}
+									</Button>
+								</div>
+								<CodeBlock>{linuxAgentCommand}</CodeBlock>
+								<p className="text-[11px] text-muted-foreground">
+									{t.t("token_linux_service_hint")}
+								</p>
+							</div>
 						</div>
 					</Alert>
 				) : null}
@@ -122,11 +169,7 @@ export function DeviceTokensSection(props: { readonly listenEndpoint: string | n
 										({tok.tokenPrefix}… · {tok.scopes.join(", ")})
 									</code>
 								</div>
-								<Button
-									size="sm"
-									variant="ghost"
-									onClick={() => void revokeToken(tok.id)}
-								>
+								<Button size="sm" variant="ghost" onClick={() => void revokeToken(tok.id)}>
 									<Trash2 className="size-3.5" />
 									{t.t("token_revoke_button")}
 								</Button>

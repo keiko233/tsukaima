@@ -18,7 +18,7 @@ import {
 	type ConsoleStreamFps,
 	type ConsoleStreamMode,
 } from "./ui-takeover-session.tsx";
-import { computeFastInputModifiers } from "./ui-webcodecs-renderer.ts";
+import { computeFastInputModifiers, forwardViewportKeyEvent } from "./ui-webcodecs-renderer.ts";
 
 interface PointerDownRecord {
 	readonly button: number;
@@ -73,6 +73,7 @@ export function DeviceTakeoverModal(props: {
 	} | null>(null);
 	const pointerDownRef = useRef<PointerDownRecord | null>(null);
 	const lastFastMoveMsRef = useRef(0);
+	const viewportRef = useRef<HTMLDivElement | null>(null);
 
 	const session = useTakeoverConsoleSession({
 		fps,
@@ -99,6 +100,7 @@ export function DeviceTakeoverModal(props: {
 
 	const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
 		if (!interactive) return;
+		viewportRef.current?.focus();
 		const pt = computeNormalizedPoint(
 			event.clientX,
 			event.clientY,
@@ -363,7 +365,21 @@ export function DeviceTakeoverModal(props: {
 
 				<div className="relative flex min-h-[320px] flex-1 items-center justify-center overflow-auto bg-neutral-950 p-3">
 					{isStreaming || frameSrc !== null ? (
-						<div className="relative inline-block select-none">
+						<div
+							ref={viewportRef}
+							className="relative inline-block select-none outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
+							tabIndex={0}
+							onKeyDown={(event) => {
+								if (interactive && isStreaming) {
+									forwardViewportKeyEvent(event, FastInputAction.key_down, dispatchFastInput);
+								}
+							}}
+							onKeyUp={(event) => {
+								if (interactive && isStreaming) {
+									forwardViewportKeyEvent(event, FastInputAction.key_up, dispatchFastInput);
+								}
+							}}
+						>
 							{isStreaming ? (
 								<canvas ref={canvasRef} className={viewportClass} {...sharedViewportEvents} />
 							) : (

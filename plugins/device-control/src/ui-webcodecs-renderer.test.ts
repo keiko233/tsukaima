@@ -12,13 +12,17 @@ import {
 } from "@tsukaima/contracts";
 import {
 	buildFastInputPacket,
+	buildFastKeyInputPacket,
 	computeFastInputModifiers,
+	domCodeToLinuxEvdevKeycode,
+	forwardViewportKeyEvent,
 	isWebCodecsStreamAvailable,
 	parseAnnexBH264CodecString,
 	WebCodecsStreamPlayer,
 	type Canvas2DContextLike,
 	type CanvasLike,
 	type EncodedVideoChunkInitLike,
+	type FastInputDispatch,
 	type ImageBitmapLike,
 	type VideoDecoderConfigLike,
 	type VideoDecoderInitLike,
@@ -434,5 +438,189 @@ describe("buildFastInputPacket & computeFastInputModifiers", () => {
 			xTenths: 10_000,
 			yTenths: 0,
 		});
+	});
+});
+
+describe("domCodeToLinuxEvdevKeycode & keyboard FAST_INPUT", () => {
+	test("maps WASD, Enter, Esc, Arrows, navigation, F1-F12, modifiers, and punctuation to Linux evdev codes", () => {
+		const expected: ReadonlyArray<readonly [string, number]> = [
+			["KeyW", 17],
+			["KeyA", 30],
+			["KeyS", 31],
+			["KeyD", 32],
+			["Digit1", 2],
+			["Digit0", 11],
+			["Enter", 28],
+			["Escape", 1],
+			["Backspace", 14],
+			["Tab", 15],
+			["Space", 57],
+			["ArrowUp", 103],
+			["ArrowDown", 108],
+			["ArrowLeft", 105],
+			["ArrowRight", 106],
+			["Home", 102],
+			["End", 107],
+			["PageUp", 104],
+			["PageDown", 109],
+			["Insert", 110],
+			["Delete", 111],
+			["F1", 59],
+			["F10", 68],
+			["F11", 87],
+			["F12", 88],
+			["ShiftLeft", 42],
+			["ShiftRight", 54],
+			["ControlLeft", 29],
+			["ControlRight", 97],
+			["AltLeft", 56],
+			["AltRight", 100],
+			["MetaLeft", 125],
+			["MetaRight", 126],
+			["Minus", 12],
+			["Equal", 13],
+			["BracketLeft", 26],
+			["BracketRight", 27],
+			["Backslash", 43],
+			["Semicolon", 39],
+			["Quote", 40],
+			["Backquote", 41],
+			["Comma", 51],
+			["Period", 52],
+			["Slash", 53],
+		];
+		for (const [domCode, evdevCode] of expected) {
+			expect(domCodeToLinuxEvdevKeycode(domCode)).toBe(evdevCode);
+		}
+		expect(domCodeToLinuxEvdevKeycode("Unidentified")).toBeUndefined();
+		expect(domCodeToLinuxEvdevKeycode("toString")).toBeUndefined();
+		expect(domCodeToLinuxEvdevKeycode("")).toBeUndefined();
+	});
+
+	test("roundtrips key_down and key_up FAST_INPUT packets via buildFastKeyInputPacket", () => {
+		const downPacket = buildFastKeyInputPacket(
+			{ altKey: false, code: "KeyW", ctrlKey: true, metaKey: false, shiftKey: true },
+			5,
+			101,
+			FastInputAction.key_down,
+			555_000,
+		);
+		expect(downPacket).not.toBeNull();
+		const downFrame = decodeTskbFrame(downPacket!)!;
+		expect(downFrame.kind).toBe(DeviceBinaryFrameKind.FAST_INPUT);
+		expect(downFrame.seq).toBe(101);
+		expect(downFrame.timestampUs).toBe(555_000);
+		expect(unpackFastInputFlags(downFrame.flags)).toEqual({
+			action: FastInputAction.key_down,
+			streamSlot: 5,
+		});
+		expect(decodeFastInputPayload(downFrame.payload)).toEqual({
+			code: 17,
+			deltaX: 0,
+			deltaY: 0,
+			modifiers: 0x01 | 0x02,
+			xTenths: 0,
+			yTenths: 0,
+		});
+
+		const upPacket = buildFastKeyInputPacket(
+			{ altKey: true, code: "F12", ctrlKey: false, metaKey: true, shiftKey: false },
+			5,
+			102,
+			FastInputAction.key_up,
+			556_000,
+		);
+		expect(upPacket).not.toBeNull();
+		const upFrame = decodeTskbFrame(upPacket!)!;
+		expect(unpackFastInputFlags(upFrame.flags)).toEqual({
+			action: FastInputAction.key_up,
+			streamSlot: 5,
+		});
+		expect(decodeFastInputPayload(upFrame.payload)).toEqual({
+			code: 88,
+			deltaX: 0,
+			deltaY: 0,
+			modifiers: 0x04 | 0x08,
+			xTenths: 0,
+			yTenths: 0,
+		});
+
+		expect(
+			buildFastKeyInputPacket(
+				{ altKey: false, code: "UnknownKey", ctrlKey: false, metaKey: false, shiftKey: false },
+				5,
+				103,
+				FastInputAction.key_down,
+			),
+		).toBeNull();
+	});
+
+	test("forwardViewportKeyEvent dispatches mapped keys, skips Escape/editable inputs, and suppresses repeat key_down", () => {
+		const dispatched: FastInputDispatch[] = [];
+		let prevented = 0;
+		const makeEvent = (
+			overrides: Partial<{
+				altKey: boolean;
+				code: string;
+				ctrlKey: boolean;
+				metaKey: boolean;
+				repeat: boolean;
+				shiftKey: boolean;
+				target: unknown;
+			}>,
+		) => ({
+			altKey: overrides.altKey ?? false,
+			code: overrides.code ?? "KeyA",
+			ctrlKey: overrides.ctrlKey ?? false,
+			metaKey: overrides.metaKey ?? false,
+			preventDefault: () => {
+				prevented += 1;
+			},
+			repeat: overrides.repeat ?? false,
+			shiftKey: overrides.shiftKey ?? false,
+			target: overrides.target,
+		});
+
+		expect(
+			forwardViewportKeyEvent(
+				makeEvent({ code: "KeyA", shiftKey: true }),
+				FastInputAction.key_down,
+				(d) => {
+					dispatched.push(d);
+					return true;
+				},
+			),
+		).toBe(true);
+		expect(dispatched).toEqual([
+			{ action: FastInputAction.key_down, code: 30, modifiers: 0x01, xNorm: 0, yNorm: 0 },
+		]);
+		expect(prevented).toBe(1);
+
+		// Repeat key_down prevents default scroll/typing without duplicating key_down dispatch.
+		expect(
+			forwardViewportKeyEvent(
+				makeEvent({ code: "Space", repeat: true }),
+				FastInputAction.key_down,
+				(d) => {
+					dispatched.push(d);
+					return true;
+				},
+			),
+		).toBe(true);
+		expect(dispatched.length).toBe(1);
+		expect(prevented).toBe(2);
+
+		// Escape and editable targets are ignored without calling preventDefault().
+		expect(
+			forwardViewportKeyEvent(makeEvent({ code: "Escape" }), FastInputAction.key_down, () => true),
+		).toBe(false);
+		expect(
+			forwardViewportKeyEvent(
+				makeEvent({ code: "KeyD", target: { tagName: "INPUT" } }),
+				FastInputAction.key_down,
+				() => true,
+			),
+		).toBe(false);
+		expect(prevented).toBe(2);
 	});
 });
