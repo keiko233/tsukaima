@@ -1,126 +1,81 @@
-import { randomUUID } from "node:crypto";
-import { type EntryRecord, type Extension, type ToolRegistration } from "../model-types.ts";
+import type { AnyTextAdapter, ModelMessage } from "@tanstack/ai";
+import {
+	type AnyHarness,
+	type HarnessHost,
+	type HarnessHostOptions,
+	type HarnessPersistence,
+	type HarnessSession,
+	type SessionEvent,
+	type UserInput,
+	createHarnessHost,
+	defineHarness,
+	retryTransientErrors,
+} from "@tanstack/ai-harness";
+import { type MetadataStore, memoryPersistence } from "@tanstack/ai-persistence";
 import {
 	type ConversationPolicy,
 	type HarnessName,
 	type HarnessSurface,
-	type MessageEnvelope,
 	type OutboundEmojiPolicy,
 	conversationPolicyFromActivityAggregation,
 	conversationPolicySchema,
 	defaultConversationPolicy,
 	durableDocumentKinds,
-	messagePartsText,
 } from "@tsukaima/contracts";
-import { conversationSummarizer } from "@tanstack/ai-compaction";
-import {
-	type AnyTextAdapter,
-	type ChatMiddleware,
-	EventType,
-	type ModelMessage,
-	type StreamChunk,
-} from "@tanstack/ai";
-import {
-	type AnyHarness,
-	type FinishContext,
-	type HarnessHost,
-	type HarnessHostOptions,
-	type HarnessPersistence,
-	type HarnessSession,
-	type JoinContext,
-	type SessionEvent,
-	type TurnAdditions,
-	type UserInput,
-	createHarnessHost,
-	defineHarness,
-	definePlugin,
-	retryTransientErrors,
-} from "@tanstack/ai-harness";
-import { type MetadataStore, memoryPersistence } from "@tanstack/ai-persistence";
-import type { BusyArbitrationResult } from "../busy-arbiter.ts";
-import {
-	LENGTH_CONTINUATION_PROMPT,
-	PERSONA_SECTION_KEY,
-	POLICY_SECTION_KEY,
-	SYSTEM_SECTION_KEY,
-	TURN_CONTEXT_TAG,
-	TURN_CONTEXT_SECTION_PREFIX,
-	TURN_MEMORIES_KEY,
-	type ContextPromptProvider,
-	type TurnContextInput,
-	type TurnContextSnapshot,
-	type TurnTrigger,
-	fallbackBaselineSummary,
-	formatCompactionSummary,
-	renderTurnContextBlock,
-} from "../context.ts";
-import {
-	type ActivityWindowEvent,
-	type AdmittedTurn,
-	type AppendConversationInput,
-	type AppendConversationResult,
-	type BackgroundTurnImage,
-	type BackgroundTurnInput,
-	type BackgroundTurnOrigin,
-	type BackgroundTurnResult,
-	type CompactConversationResult,
-	type ConversationAgentSettings,
-	type ConversationAnswer,
-	type ConversationContextInspection,
-	type DurableConversationHostOptions,
-	type InspectConversationContextOptions,
-	type RawHostToolInfo,
-	type SeedConversationBaselineResult,
-	type SubmissionAnswerResolution,
-	activityIdFromSubmissionRequestId,
-	activitySubmissionRequestId,
-} from "./chat-host-types.ts";
-import { resolveOutboundEmojiPolicy, sanitizeOutboundEmojiText } from "../emoji-guard.ts";
+import { resolveOutboundEmojiPolicy } from "../emoji-guard.ts";
 import {
 	ConversationExecutionLock,
 	defaultConversationExecutionLock,
 	withConversationLock,
 } from "../execution-lock.ts";
-import {
-	REPETITION_REWRITE_PROMPT,
-	RHYTHM_REWRITE_PROMPT,
-	sanitizeOutboundMetaLeaks,
-} from "../humanize.ts";
-import { shouldCloseActivityWindow } from "../activity-window.ts";
-import { createRunProgressObserver } from "./run-progress.ts";
-import {
-	applyRunChunk,
-	createRunTrackState,
-	emptyLiveRunSnapshot,
-	executeRunTool,
-	liveRunSnapshot,
-	type RunTrackState,
-} from "./run-track-state.ts";
 import { type CoreLogger, createFallbackCoreLogger } from "../logger.ts";
 import { type ModelPort, createFakeModel } from "../model.ts";
-import { busyDisposition, directFlushDecision } from "../output-pacing.ts";
+import { type EntryRecord, type Extension, type ToolRegistration } from "../model-types.ts";
+import { waitForPendingTransactions } from "../persistence/transaction.ts";
+import type { TurnFormatOptions } from "../turn-format.ts";
+import { ChatHostActivityCoordinator } from "./chat-host-activity.ts";
+import { ChatHostContextCoordinator } from "./chat-host-context.ts";
 import {
-	type ChatRunKind,
-	isSilentBackgroundTool,
-	isSubstantiveNarration,
-	samplingOverrides,
-} from "../run-hooks.ts";
-import { flushStreamLines } from "../stream-lines.ts";
-import { extractLurkMarker } from "../trigger.ts";
-import { type TurnFormatOptions } from "../turn-format.ts";
+	COMPACT_COMMAND_NAME,
+	NS_META,
+	NS_POLICY,
+	NS_SUBMISSION,
+	NS_TOOLS,
+	NS_WINDOW,
+	envelopesToText as formatStoredEnvelopesToText,
+	envelopesToUserInput as formatStoredEnvelopesToUserInput,
+	extractCompactionSummaryFromText,
+	modelMessageText,
+	type ActivityWindowState,
+	type StoredEnvelope,
+	type StoredSubmissionState,
+	type StoredThreadPolicyState,
+} from "./chat-host-helpers.ts";
+import { ChatHostSessionPlugin } from "./chat-host-session-plugin.ts";
+import { ChatHostTurnDispatcher } from "./chat-host-turn-dispatch.ts";
+import type {
+	ActivityWindowEvent,
+	AppendConversationInput,
+	AppendConversationResult,
+	BackgroundTurnInput,
+	BackgroundTurnResult,
+	CompactConversationResult,
+	ConversationAgentSettings,
+	ConversationAnswer,
+	ConversationContextInspection,
+	DurableConversationHostOptions,
+	InspectConversationContextOptions,
+	RawHostToolInfo,
+	SeedConversationBaselineResult,
+	SubmissionAnswerResolution,
+} from "./chat-host-types.ts";
+import { imEnvelopeRecord, imLogState, imModelProjection, type ImLogState } from "./im-records.ts";
+import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
+import { createRunProgressObserver } from "./run-progress.ts";
 import {
 	TSUKAIMA_CHAT_HARNESS_NAME,
 	assertNoCodingToolsOnChatSurface,
 } from "./surface-isolation.ts";
-import {
-	imEnvelopeRecord,
-	imLogState,
-	imModelProjection,
-	imTurnRecord,
-	type ImLogState,
-} from "./im-records.ts";
-import { waitForPendingTransactions } from "../persistence/transaction.ts";
-import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
 import { ChatToolCatalog, type ThreadToolAccessState } from "./tool-bridge.ts";
 import type {
 	ResolveModelAdapterInput,
@@ -128,44 +83,6 @@ import type {
 	TsukaimaConversationHostPort,
 	TsukaimaToolRegistration,
 } from "./types.ts";
-
-import {
-	activeModelMessages,
-	chatTranscriptFromModelMessages,
-	COMPACT_COMMAND_NAME,
-	DEFAULT_CONTEXT_WINDOW,
-	envelopeObservedAtMs,
-	envelopesForArbitration as formatEnvelopesForArbitration,
-	envelopesToText as formatStoredEnvelopesToText,
-	buildBackgroundUserInput,
-	envelopesToUserInput as formatStoredEnvelopesToUserInput,
-	envelopeTrigger as extractEnvelopeTrigger,
-	envelopeTurnInput as extractEnvelopeTurnInput,
-	estimateModelMessageTokens,
-	estimateTextTokens,
-	extractCompactionSummaryFromMessage,
-	extractCompactionSummaryFromText,
-	MIN_COMPACTION_RESERVE_TOKENS,
-	modelMessageText,
-	NS_META,
-	NS_POLICY,
-	NS_RECEIPT,
-	NS_SUBMISSION,
-	NS_TOOLS,
-	NS_WINDOW,
-	PINNED_UNICODE_EMOJI_RULE,
-	previousSummaryFromModelMessages,
-	toReasoningRequest,
-	toStoredEnvelope as buildStoredEnvelope,
-	triggerSenderExternalId,
-	withTimeout,
-	type ActivityWindowState,
-	type MessageReceiptState,
-	type StoredEnvelope,
-	type StoredSubmissionState,
-	type StoredThreadPolicyState,
-	type TurnControl,
-} from "./chat-host-helpers.ts";
 
 export interface TanStackConversationHostOptions extends DurableConversationHostOptions {
 	readonly adapter?: AnyTextAdapter | undefined;
@@ -271,54 +188,19 @@ export class TanStackConversationHost
 	private readonly steerGraceMs: number;
 	private readonly toolCatalog: ChatToolCatalog;
 	private readonly runProgress: ReturnType<typeof createRunProgressObserver>;
+	private readonly contextCoordinator: ChatHostContextCoordinator;
+	private readonly sessionPlugin: ChatHostSessionPlugin;
+	private readonly turnDispatcher: ChatHostTurnDispatcher;
+	private readonly activityCoordinator: ChatHostActivityCoordinator;
 
 	private modelPort: ModelPort | undefined;
 	private baseAdapter: AnyTextAdapter;
 	private nextFallbackConversationId = 1;
 
-	private readonly activityTimers = new Map<string, { timer: ReturnType<typeof setTimeout> }>();
-	private readonly activityFlushes = new Set<string>();
-	private readonly pendingFlushes = new Set<Promise<void>>();
-	private readonly activeRuns = new Map<string, RunTrackState>();
-	private readonly runsByOperation = new Map<string, RunTrackState>();
-	private readonly activeSubmissions = new Map<string, Map<string, { startedAtMs: number }>>();
-	private readonly answerWaiters = new Map<
-		string,
-		{
-			readonly promise: Promise<ConversationAnswer | undefined>;
-			resolve: (answer: ConversationAnswer | undefined) => void;
-		}
-	>();
-	private readonly busyHolds = new Map<
-		string,
-		{
-			envelopeCount: number;
-			since: number;
-			timer?: ReturnType<typeof setTimeout>;
-			updatedAt: number;
-		}
-	>();
-	private readonly interruptTimes = new Map<string, number[]>();
-	private readonly turnContextSnapshots = new Map<string, TurnContextSnapshot>();
-	private readonly nativeJoinContexts = new Set<string>();
-	private readonly runTurnMetadata = new Map<string, TurnControl>();
 	private readonly discoveredToolsByThread = new Map<string, Set<string>>();
 	private readonly toolAccessCache = new Map<string, ThreadToolAccessState>();
 	private readonly conversationSessions = new Map<string, HarnessSession>();
 	private readonly resolvedAdapterByThread = new Map<string, AnyTextAdapter>();
-	private readonly operationToThread = new Map<string, string>();
-	private readonly primaryRequestByOperation = new Map<string, string>();
-	private readonly latestRequestByOperation = new Map<string, string>();
-	private readonly recoveredTurns = new Map<
-		string,
-		{
-			readonly activityId: string;
-			readonly kind: ChatRunKind;
-			readonly requestId: string;
-			readonly threadId: string;
-		}
-	>();
-	private readonly submissionWaiters = new Map<string, Promise<void>>();
 	private explicitAdapter = false;
 	private closed = false;
 
@@ -335,7 +217,7 @@ export class TanStackConversationHost
 		this.steerGraceMs = options.steerGraceMs ?? 3_000;
 		this.toolCatalog = new ChatToolCatalog(options.resolveToolDescription);
 		this.runProgress = createRunProgressObserver({
-			activeRun: (conversationId) => this.activeRuns.get(conversationId),
+			activeRun: (conversationId) => this.sessionPlugin.getActiveRun(conversationId),
 			options,
 		});
 
@@ -361,19 +243,160 @@ export class TanStackConversationHost
 			this.modelPort = createFakeModel();
 		}
 
+		this.contextCoordinator = new ChatHostContextCoordinator({
+			effectiveModelRefForThread: (conversationId) =>
+				this.effectiveModelRefForThread(conversationId),
+			getDefaultModelRef: () => this.defaultModelRef,
+			getModelPort: () => this.modelPort,
+			hasSession: (conversationId) => this.conversationSessions.has(conversationId),
+			logger: this.logger,
+			metadata: this.metadata,
+			openSession: (conversationId) => this.openSession(conversationId),
+			options: this.options,
+			persistence: this.persistence,
+			readPolicyState: (conversationId) => this.readPolicyState(conversationId),
+			readToolAccessState: (conversationId, extraDiscovered) =>
+				this.readToolAccessState(conversationId, extraDiscovered),
+			resetConversation: (conversationId, handoff) =>
+				this.resetConversation(conversationId, handoff),
+			resolveAdapterForThread: (conversationId) => this.resolveAdapterForThread(conversationId),
+			safeReadConversationKind: (conversationId) => this.safeReadConversationKind(conversationId),
+			safeThreadSettings: (threadId) => this.safeThreadSettings(threadId),
+			toolCatalog: this.toolCatalog,
+		});
+
+		this.sessionPlugin = new ChatHostSessionPlugin({
+			activeRunSince: (conversationId) => this.turnDispatcher.activeRunSince(conversationId),
+			buildSystemPrompts: (threadId, emojiPolicy) =>
+				this.contextCoordinator.buildSystemPrompts(threadId, emojiPolicy),
+			deleteOperationThread: (operationId) =>
+				this.turnDispatcher.deleteOperationThread(operationId),
+			effectiveEmojiPolicy: (conversationId, policy) =>
+				this.effectiveEmojiPolicy(conversationId, policy),
+			executeCompactionInSession: (conversationId, sessionApi, instructions) =>
+				this.contextCoordinator.executeCompactionInSession(
+					conversationId,
+					sessionApi,
+					instructions,
+				),
+			getBaseAdapter: () => this.baseAdapter,
+			getOperationThread: (operationId) => this.turnDispatcher.getOperationThread(operationId),
+			getResolvedAdapterForThread: (threadId) => this.resolvedAdapterByThread.get(threadId),
+			hasSubmissionWaiter: (key) => this.turnDispatcher.hasSubmissionWaiter(key),
+			injectTurnContextForRun: (
+				threadId,
+				operationId,
+				providerMessages,
+				turnMeta,
+				nativeEnvelopeIds,
+			) =>
+				this.contextCoordinator.injectTurnContextForRun(
+					threadId,
+					operationId,
+					providerMessages,
+					turnMeta,
+					nativeEnvelopeIds,
+				),
+			isClosed: () => this.closed,
+			metadata: this.metadata,
+			nativeEnvelopeIds: (threadId) => this.nativeEnvelopeIds(threadId),
+			options: this.options,
+			readPolicyState: (conversationId) => this.readPolicyState(conversationId),
+			readToolAccessState: (conversationId, extraDiscovered) =>
+				this.readToolAccessState(conversationId, extraDiscovered),
+			recordDiscoveredTools: (conversationId, names) =>
+				this.recordDiscoveredTools(conversationId, names),
+			resolveAdapterForThread: (conversationId) => this.resolveAdapterForThread(conversationId),
+			runProgress: this.runProgress,
+			safeReadConversationKind: (conversationId) => this.safeReadConversationKind(conversationId),
+			scanDiscoveredToolsFromMessages: (conversationId, messages) =>
+				this.scanDiscoveredToolsFromMessages(conversationId, messages),
+			setOperationThread: (operationId, threadId) =>
+				this.turnDispatcher.setOperationThread(operationId, threadId),
+			settleAdmittedSubmission: (conversationId, submissionRequestId, preserveReplyState, joined) =>
+				this.turnDispatcher.settleAdmittedSubmission(
+					conversationId,
+					submissionRequestId,
+					preserveReplyState,
+					joined,
+				),
+			toolCatalog: this.toolCatalog,
+			turnControlsForOperation: (threadId, operationId, joinedInputIds, messages) =>
+				this.turnDispatcher.turnControlsForOperation(
+					threadId,
+					operationId,
+					joinedInputIds,
+					messages,
+				),
+		});
+
+		this.turnDispatcher = new ChatHostTurnDispatcher({
+			deleteRunTurnMetadata: (requestId) => this.sessionPlugin.deleteRunTurnMetadata(requestId),
+			effectiveEmojiPolicy: (conversationId, policy) =>
+				this.effectiveEmojiPolicy(conversationId, policy),
+			envelopesToText: (envelopes) => this.envelopesToText(envelopes),
+			envelopesToUserInput: (envelopes, adapter) => this.envelopesToUserInput(envelopes, adapter),
+			executionLock: this.executionLock,
+			finishActiveRun: (threadId, failure, operationId) =>
+				this.sessionPlugin.finishActiveRun(threadId, failure, operationId),
+			getActiveRun: (conversationId) => this.sessionPlugin.getActiveRun(conversationId),
+			getRunByOperation: (operationId) => this.sessionPlugin.getRunByOperation(operationId),
+			isClosed: () => this.closed,
+			isConversationWorking: (conversationId) => this.isConversationWorking(conversationId),
+			logger: this.logger,
+			metadata: this.metadata,
+			openSession: (conversationId) => this.openSession(conversationId),
+			options: this.options,
+			readPolicyState: (conversationId) => this.readPolicyState(conversationId),
+			resolveAdapterForThread: (conversationId) => this.resolveAdapterForThread(conversationId),
+			resolveSubmissionAnswer: (conversationId, submissionRequestId) =>
+				this.resolveSubmissionAnswer(conversationId, submissionRequestId),
+			runProgress: this.runProgress,
+			setRunTurnMetadata: (requestId, control) =>
+				this.sessionPlugin.setRunTurnMetadata(requestId, control),
+		});
+
+		this.activityCoordinator = new ChatHostActivityCoordinator({
+			activeRunSince: (conversationId) => this.turnDispatcher.activeRunSince(conversationId),
+			appendNativeEnvelope: (conversationId, envelope, activityId) =>
+				this.appendNativeEnvelope(conversationId, envelope, activityId),
+			dispatchTurnSubmission: (input) => this.turnDispatcher.dispatchTurnSubmission(input),
+			executionLock: this.executionLock,
+			getActiveRun: (conversationId) => this.sessionPlugin.getActiveRun(conversationId),
+			getSession: (conversationId) => this.conversationSessions.get(conversationId),
+			isClosed: () => this.closed,
+			isConversationWorking: (conversationId) => this.isConversationWorking(conversationId),
+			logger: this.logger,
+			markNativeJoinContext: (operationId) => this.sessionPlugin.markNativeJoinContext(operationId),
+			metadata: this.metadata,
+			nativeEnvelopeIds: (threadId) => this.nativeEnvelopeIds(threadId),
+			openSession: (conversationId) => this.openSession(conversationId),
+			options: this.options,
+			policy: this.policy,
+			readPolicyState: (conversationId) => this.readPolicyState(conversationId),
+			steerGraceMs: this.steerGraceMs,
+			turnControlsForOperation: (threadId, operationId, joinedInputIds, messages) =>
+				this.turnDispatcher.turnControlsForOperation(
+					threadId,
+					operationId,
+					joinedInputIds,
+					messages,
+				),
+		});
+
 		this.chatHarness = defineHarness({
 			adapter: this.baseAdapter,
 			name: TSUKAIMA_CHAT_HARNESS_NAME,
-			plugins: () => [this.createChatSessionPlugin()],
+			plugins: () => [this.sessionPlugin.createChatSessionPlugin()],
 			systemPrompts: [],
 			durability: {
 				addRecordsToModelContext: imModelProjection,
 				logState: imLogState,
 			},
 			turn: {
-				beforeFinish: (ctx) => this.handleBeforeFinish(ctx),
+				beforeFinish: (ctx) => this.sessionPlugin.handleBeforeFinish(ctx),
 				canJoin: () => true,
-				onJoin: async (ctx) => this.handleNativeJoin(ctx),
+				onJoin: async (ctx) => this.activityCoordinator.handleNativeJoin(ctx),
 				onModelError: retryTransientErrors({ maxRetries: 2 }),
 			},
 		});
@@ -514,21 +537,7 @@ export class TanStackConversationHost
 		conversationId: string,
 		submissionId: string,
 	): Promise<ConversationAnswer | undefined> {
-		const key = `${conversationId}\0${submissionId}`;
-		const waiter = this.answerWaiters.get(key);
-		if (waiter !== undefined) return waiter.promise;
-		const resolved = await this.resolveSubmissionAnswer(conversationId, submissionId);
-		if (resolved.status === "answered") {
-			return {
-				activityId: activityIdFromSubmissionRequestId(submissionId),
-				conversationId,
-				entryId: resolved.entryId,
-				submissionRequestId: submissionId,
-				text: resolved.text,
-				...(resolved.truncated === true ? { truncated: true } : {}),
-			};
-		}
-		return undefined;
+		return this.turnDispatcher.waitForAnswer(conversationId, submissionId);
 	}
 
 	async createConversation(): Promise<string> {
@@ -572,771 +581,15 @@ export class TanStackConversationHost
 	}
 
 	async append(input: AppendConversationInput): Promise<AppendConversationResult> {
-		return withConversationLock(
-			input.conversationId,
-			() => this.appendLocked(input),
-			this.executionLock,
-		);
-	}
-
-	private async appendAmbient(input: AppendConversationInput): Promise<AppendConversationResult> {
-		const conversationId = input.conversationId;
-		const storedEnvelope = this.toStoredEnvelope(input.envelope, input);
-		const observed = await this.appendNativeEnvelope(
-			conversationId,
-			storedEnvelope,
-			`${conversationId}:observed`,
-		);
-		return {
-			activityId: `${conversationId}:observed`,
-			deduplicated: observed === "duplicate",
-			messageId: input.envelope.id,
-			status: observed,
-		};
-	}
-
-	private async turnControlsForOperation(
-		threadId: string,
-		operationId: string,
-		joinedInputIds: readonly string[] = [],
-		messages: readonly ModelMessage[] = [],
-	): Promise<TurnControl | undefined> {
-		const session = await this.openSession(threadId);
-		const state = (await session.logState()) as ImLogState | undefined;
-		if (state === undefined) return undefined;
-		const run = this.activeRuns.get(threadId);
-		const primaryInputId =
-			this.primaryRequestByOperation.get(operationId) ??
-			(run?.operationId === operationId ? run.submissionRequestId : undefined) ??
-			this.latestRequestByOperation.get(operationId);
-		const primaryIndex = state.turns.findIndex((turn) => turn.inputId === primaryInputId);
-		if (primaryIndex < 0) return undefined;
-		const primary = state.turns[primaryIndex];
-		if (primary === undefined) return undefined;
-		const latestInputId = this.latestRequestByOperation.get(operationId);
-		const latestIndex = state.turns.findIndex((turn) => turn.inputId === latestInputId);
-		const joined = new Set(joinedInputIds);
-		const controls = state.turns
-			.slice(primaryIndex, latestIndex < 0 ? undefined : latestIndex + 1)
-			.filter((turn) => {
-				if (turn.inputId === primary.inputId) return true;
-				return (
-					joined.has(turn.inputId) ||
-					messages.some((message) => message.id === `user-${turn.inputId}`)
-				);
-			});
-		return {
-			...primary,
-			inputs: controls.flatMap((turn) => turn.inputs),
-			triggers: controls.flatMap((turn) => turn.triggers),
-		};
-	}
-
-	private async appendLocked(input: AppendConversationInput): Promise<AppendConversationResult> {
-		if (this.closed) throw new Error("Conversation host is closed");
-		const conversationId = input.conversationId;
-		if (input.classification === "ambient") return this.appendAmbient(input);
-		await this.metadata.set(NS_META, `exists:${conversationId}`, true);
-
-		const receiptKey = `${conversationId}\0${input.envelope.id}`;
-		const existingReceipt = (await this.metadata.get(
-			NS_RECEIPT,
-			receiptKey,
-		)) as MessageReceiptState | null;
-		if (existingReceipt !== null) {
-			this.logger.debug("Conversation message deduplicated", {
-				activityId: existingReceipt.activityId,
-				conversationId,
-				messageId: existingReceipt.messageId,
-			});
-			return {
-				activityId: existingReceipt.activityId,
-				deduplicated: true,
-				messageId: existingReceipt.messageId,
-				status: "duplicate",
-			};
-		}
-
-		const policyState = await this.readPolicyState(conversationId);
-		const policy = policyState.policy;
-		if (!policy.enabled) throw new Error(`Conversation disabled: ${conversationId}`);
-		const pacing = policy.pacing;
-		const isolated = input.isolated === true;
-		const activityId = isolated
-			? `${conversationId}:activity:${input.envelope.id}`
-			: `${conversationId}:activity`;
-
-		const existingWindow = isolated
-			? null
-			: ((await this.metadata.get(NS_WINDOW, conversationId)) as ActivityWindowState | null);
-		const envelopes: StoredEnvelope[] = existingWindow?.envelopes ?? [];
-		const shouldOpen = existingWindow === null || existingWindow.status !== "collecting";
-		const storedEnvelope = this.toStoredEnvelope(input.envelope, input);
-		const nextEnvelopes = shouldOpen ? [storedEnvelope] : [...envelopes, storedEnvelope];
-
-		const firstMessageAtMs = envelopeObservedAtMs(nextEnvelopes[0]) ?? input.submittedAtMs;
-		const latestMessageAtMs = envelopeObservedAtMs(nextEnvelopes.at(-1)) ?? input.submittedAtMs;
-		const messageText = messagePartsText(input.envelope.parts);
-
-		const directFlush = directFlushDecision({
-			classification: input.classification ?? "direct",
-			pacing,
-			previousMessageAtMs: shouldOpen ? undefined : envelopeObservedAtMs(envelopes.at(-1)),
-			submittedAtMs: input.submittedAtMs,
-			text: messageText,
-		});
-		const longMessage =
-			!pacing.directFlushEnabled && messageText.length >= pacing.burstLongMessageThreshold;
-		const windowClosed = shouldCloseActivityWindow(
-			firstMessageAtMs,
-			input.submittedAtMs,
-			pacing,
-			latestMessageAtMs,
-		);
-		const burstWantsSubmit =
-			input.collectOnly !== true &&
-			(nextEnvelopes.length >= pacing.burstMaxMessages ||
-				directFlush.flush ||
-				longMessage ||
-				windowClosed);
-
-		const arbitrationEnabled = policy.sidechat.enabled && this.options.busyArbiter !== undefined;
-		const forceSubmit = input.forceSubmit === true || isolated;
-		let shouldSubmit = forceSubmit || burstWantsSubmit;
-
-		if (
-			shouldSubmit &&
-			!forceSubmit &&
-			!windowClosed &&
-			nextEnvelopes.length < pacing.burstMaxMessages &&
-			policy.gate.enabled &&
-			policy.gate.burstCompletion &&
-			this.options.conversationGate !== undefined &&
-			input.submittedAtMs - firstMessageAtMs < pacing.burstMaxWaitMs
-		) {
-			const gateDecision = await this.options.conversationGate.decideBurstCompletion({
-				conversationId,
-				elapsedMs: Math.max(0, input.submittedAtMs - firstMessageAtMs),
-				envelopeCount: nextEnvelopes.length,
-				messages: nextEnvelopes.map((env) =>
-					this.envelopeToText(env as unknown as MessageEnvelope),
-				),
-				policy: policy.gate,
-			});
-			if (gateDecision.decision === "WAIT") shouldSubmit = false;
-		}
-
-		const working = await this.isConversationWorking(conversationId);
-		if (shouldSubmit && !forceSubmit && arbitrationEnabled && working) {
-			shouldSubmit = false;
-		}
-
-		const activeSinceMs = this.activeRunSince(conversationId);
-		const midRun = activeSinceMs !== undefined || working;
-		const disposition = busyDisposition(activeSinceMs, input.submittedAtMs, this.steerGraceMs);
-		const whenBusy: "follow-up" | "steer" =
-			(isolated ? "follow-up" : input.whenBusy) ??
-			(disposition === "steer"
-				? policy.steerWhenBusy === "steer"
-					? "steer"
-					: "follow-up"
-				: "follow-up");
-
-		if (shouldSubmit && !isolated) this.clearActivityTimer(conversationId);
-
-		await this.metadata.set(NS_RECEIPT, receiptKey, {
-			acceptedAtMs: input.submittedAtMs,
-			activityId,
-			messageId: input.envelope.id,
-		} satisfies MessageReceiptState);
-
-		if (!isolated) {
-			await this.metadata.set(NS_WINDOW, conversationId, {
-				closedAtMs: shouldSubmit ? Date.now() : null,
-				envelopes: nextEnvelopes,
-				openedAtMs: shouldOpen ? input.submittedAtMs : existingWindow.openedAtMs,
-				status: shouldSubmit ? "submitted" : "collecting",
-			} satisfies ActivityWindowState);
-		}
-
-		if (shouldOpen) {
-			this.emitActivityEvent({
-				activityId,
-				conversationId,
-				envelopeCount: nextEnvelopes.length,
-				type: "opened",
-			});
-		}
-
-		const requestId = input.requestId ?? activitySubmissionRequestId(activityId, input.envelope.id);
-
-		if (!shouldSubmit) {
-			this.scheduleActivityFlush(conversationId, pacing.burstSettleMs);
-			return {
-				activityId,
-				deduplicated: false,
-				messageId: input.envelope.id,
-				status: "queued",
-			};
-		}
-
-		const status = await this.dispatchTurnSubmission({
-			activityId,
-			conversationId,
-			envelopes: nextEnvelopes,
-			kind: "chat",
-			midRun,
-			requestId,
-			whenBusy,
-			working,
-		});
-
-		this.emitActivityEvent({
-			activityId,
-			conversationId,
-			envelopeCount: nextEnvelopes.length,
-			type: "closed",
-		});
-
-		return {
-			activityId,
-			deduplicated: false,
-			messageId: input.envelope.id,
-			status,
-		};
-	}
-
-	private async handleNativeJoin(ctx: JoinContext): Promise<TurnAdditions | undefined> {
-		const threadId = ctx.session.threadId;
-		const provider = this.options.contextProvider;
-		if (provider?.renderTurnContext === undefined) return undefined;
-		const control = await this.turnControlsForOperation(
-			threadId,
-			ctx.operationId,
-			ctx.inputs.map((input) => input.inputId),
-		);
-		if (control === undefined) return undefined;
-		const sections = await provider.renderTurnContext({
-			conversationId: threadId,
-			inputs: control.inputs,
-			nativeEnvelopeIds: await this.nativeEnvelopeIds(threadId),
-			nowMs: Date.now(),
-			triggers: control.triggers,
-		});
-		this.nativeJoinContexts.add(ctx.operationId);
-		const content = renderTurnContextBlock(
-			sections.map((section) => ({
-				key: `${TURN_CONTEXT_SECTION_PREFIX}${section.key}`,
-				text: section.text,
-			})),
-		);
-		return content === undefined ? undefined : { ephemeral: [{ content, role: "user" }] };
+		return this.activityCoordinator.append(input);
 	}
 
 	async flushActivityWindow(conversationId: string): Promise<ActivityWindowEvent | undefined> {
-		let emitted: ActivityWindowEvent | undefined;
-		await withConversationLock(
-			conversationId,
-			async () => {
-				emitted = await this.flushActivityLocked(conversationId);
-			},
-			this.executionLock,
-		);
-		return emitted;
+		return this.activityCoordinator.flushActivityWindow(conversationId);
 	}
 
 	scheduleActivityFlushAfter(conversationId: string, delayMs: number): void {
-		this.scheduleActivityFlush(conversationId, Math.max(0, delayMs));
-	}
-
-	private scheduleActivityFlush(
-		conversationId: string,
-		delayMs = this.policy.pacing.burstSettleMs,
-	): void {
-		this.clearActivityTimer(conversationId);
-		const timer = setTimeout(() => {
-			this.activityTimers.delete(conversationId);
-			if (this.closed) return;
-			const flushing = this.flushActivity(conversationId).catch((error: unknown) => {
-				if (this.closed) return;
-				this.logger.error("Failed to flush activity window", { conversationId, error });
-			});
-			this.pendingFlushes.add(flushing);
-			void flushing.finally(() => this.pendingFlushes.delete(flushing));
-		}, delayMs);
-		timer.unref?.();
-		this.activityTimers.set(conversationId, { timer });
-	}
-
-	private clearActivityTimer(conversationId: string): void {
-		const scheduled = this.activityTimers.get(conversationId);
-		if (scheduled === undefined) return;
-		clearTimeout(scheduled.timer);
-		this.activityTimers.delete(conversationId);
-	}
-
-	private async flushActivity(conversationId: string): Promise<void> {
-		if (this.closed) return;
-		if (this.activityFlushes.has(conversationId)) return;
-		this.activityFlushes.add(conversationId);
-		try {
-			await withConversationLock(
-				conversationId,
-				() => this.flushActivityLocked(conversationId),
-				this.executionLock,
-			);
-		} finally {
-			this.activityFlushes.delete(conversationId);
-		}
-	}
-
-	private async flushActivityLocked(
-		conversationId: string,
-	): Promise<ActivityWindowEvent | undefined> {
-		if (this.closed) return undefined;
-		const window = (await this.metadata.get(
-			NS_WINDOW,
-			conversationId,
-		)) as ActivityWindowState | null;
-		if (window === null || window.status !== "collecting" || window.envelopes.length === 0) {
-			return undefined;
-		}
-		const policyState = await this.readPolicyState(conversationId);
-		const policy = policyState.policy;
-		if (!policy.enabled) return undefined;
-
-		const envelopes = window.envelopes;
-		const activityId = `${conversationId}:activity`;
-		const now = Date.now();
-		const working = await this.isConversationWorking(conversationId);
-		const arbitrationEnabled = policy.sidechat.enabled && this.options.busyArbiter !== undefined;
-
-		if (
-			!working &&
-			policy.gate.enabled &&
-			policy.gate.burstCompletion &&
-			this.options.conversationGate !== undefined &&
-			envelopes.length < policy.pacing.burstMaxMessages &&
-			now - window.openedAtMs < policy.pacing.burstMaxWaitMs
-		) {
-			const gateDecision = await this.options.conversationGate.decideBurstCompletion({
-				conversationId,
-				elapsedMs: Math.max(0, now - window.openedAtMs),
-				envelopeCount: envelopes.length,
-				messages: envelopes.map((env) => this.envelopeToText(env as unknown as MessageEnvelope)),
-				policy: policy.gate,
-			});
-			if (gateDecision.decision === "WAIT") {
-				const remaining = Math.max(1, policy.pacing.burstMaxWaitMs - (now - window.openedAtMs));
-				this.scheduleActivityFlush(
-					conversationId,
-					Math.min(policy.pacing.burstSettleMs, remaining),
-				);
-				return undefined;
-			}
-		}
-
-		let whenBusy: "follow-up" | "steer" =
-			busyDisposition(this.activeRunSince(conversationId), now, this.steerGraceMs) === "steer" &&
-			policy.steerWhenBusy === "steer"
-				? "steer"
-				: "follow-up";
-		let isWorkingNow = working;
-		const midRun = this.activeRunSince(conversationId) !== undefined || working;
-
-		if (working && arbitrationEnabled) {
-			const hold = this.busyHolds.get(conversationId);
-			const holdExpired = hold !== undefined && now - hold.since >= policy.sidechat.maxHoldMs;
-			if (holdExpired) {
-				this.clearBusyHold(conversationId);
-				whenBusy = "follow-up";
-			} else {
-				const runAgeMs = now - (this.activeRunSince(conversationId) ?? now);
-				const result =
-					runAgeMs < policy.sidechat.minRunAgeMs
-						? undefined
-						: await this.arbitrateBusy(conversationId, envelopes, policy);
-				const decision = result?.decision ?? "wait";
-				if (decision === "interrupt") {
-					if (this.canInterrupt(conversationId, policy.sidechat.maxInterruptsPerMinute, now)) {
-						const aborted = await this.abortWorkingRun(conversationId);
-						if (!aborted) {
-							this.holdBusyWindow(conversationId, envelopes.length, now, policy);
-							return undefined;
-						}
-						isWorkingNow = false;
-						this.recordInterrupt(conversationId, now);
-						try {
-							await this.options.onRunInterrupted?.({ conversationId });
-						} catch (error) {
-							this.logger.warn("Run interrupt observer failed", { conversationId, error });
-						}
-						this.clearBusyHold(conversationId);
-						whenBusy = "follow-up";
-					} else {
-						this.holdBusyWindow(conversationId, envelopes.length, now, policy);
-						return undefined;
-					}
-				} else if (decision === "steer") {
-					whenBusy = "steer";
-					this.clearBusyHold(conversationId);
-				} else {
-					this.holdBusyWindow(conversationId, envelopes.length, now, policy);
-					return undefined;
-				}
-			}
-		} else if (!working) {
-			this.clearBusyHold(conversationId);
-		}
-
-		await this.metadata.set(NS_WINDOW, conversationId, {
-			closedAtMs: Date.now(),
-			envelopes,
-			openedAtMs: window.openedAtMs,
-			status: "submitted",
-		} satisfies ActivityWindowState);
-
-		const requestId = activitySubmissionRequestId(activityId, envelopes[0]?.id ?? "window");
-		await this.dispatchTurnSubmission({
-			activityId,
-			conversationId,
-			envelopes,
-			kind: "chat",
-			midRun,
-			requestId,
-			whenBusy,
-			working: isWorkingNow,
-		});
-
-		const closedEvent: ActivityWindowEvent = {
-			activityId,
-			conversationId,
-			envelopeCount: envelopes.length,
-			type: "closed",
-		};
-		this.emitActivityEvent(closedEvent);
-		return closedEvent;
-	}
-
-	private async dispatchTurnSubmission(input: {
-		readonly activityId: string;
-		readonly backgroundImages?: readonly BackgroundTurnImage[] | undefined;
-		readonly backgroundPrompt?: string | undefined;
-		readonly conversationId: string;
-		readonly envelopes: readonly StoredEnvelope[];
-		readonly kind: ChatRunKind;
-		readonly midRun: boolean;
-		readonly origin?: BackgroundTurnOrigin | undefined;
-		readonly requestId: string;
-		readonly whenBusy: "follow-up" | "steer";
-		readonly working: boolean;
-	}): Promise<string> {
-		const { conversationId, requestId } = input;
-		const triggerSenderId =
-			input.kind === "chat" ? triggerSenderExternalId(input.envelopes) : undefined;
-		const session = await this.openSession(conversationId);
-		const resolvedAdapter = await this.resolveAdapterForThread(conversationId);
-		const policyState = await this.readPolicyState(conversationId);
-		const reasoning = toReasoningRequest(policyState.thinkingLevel);
-		const triggers = input.envelopes
-			.map((env) => this.envelopeTrigger(env))
-			.filter((trigger): trigger is TurnTrigger => trigger !== undefined);
-		const inputs = input.envelopes
-			.map((env) => this.envelopeTurnInput(env))
-			.filter((item): item is TurnContextInput => item !== undefined);
-
-		const control: TurnControl = {
-			activityId: input.activityId,
-			conversationId,
-			inputs,
-			kind: input.kind,
-			runningRequest: input.backgroundPrompt ?? this.envelopesToText(input.envelopes),
-			triggers,
-		};
-		this.runTurnMetadata.set(requestId, control);
-
-		const waiter = this.createAnswerWaiter(conversationId, requestId);
-		this.runProgress.start(conversationId, requestId, input.midRun === true);
-
-		let admitted = false;
-		try {
-			const turn: AdmittedTurn = {
-				activityId: input.activityId,
-				conversationId,
-				...(input.midRun ? { midRun: true } : {}),
-				...(input.origin === undefined ? {} : { origin: input.origin }),
-				...(triggerSenderId === undefined ? {} : { senderExternalId: triggerSenderId }),
-				submissionRequestId: requestId,
-				whenBusy: input.whenBusy,
-			};
-			admitted = true;
-			if (input.kind === "background") {
-				await this.options.onBackgroundTurnAdmitted?.(turn);
-			} else {
-				await this.options.onTurnAdmitted?.(turn);
-			}
-
-			await this.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
-				activityId: input.activityId,
-				kind: input.kind,
-				status: "queued",
-			} satisfies StoredSubmissionState);
-			await session.appendRecords({
-				inputId: `turn:${requestId}`,
-				records: [imTurnRecord({ ...control, inputId: requestId })],
-			});
-
-			const sendMode = input.working
-				? input.whenBusy === "steer"
-					? "steer"
-					: "followUp"
-				: "prompt";
-			const turnOptions = {
-				context: {
-					activityId: input.activityId,
-					inputs,
-					kind: input.kind,
-					requestId,
-					runningRequest: control.runningRequest,
-					triggers,
-				},
-				inputId: requestId,
-				overrides: {
-					adapter: resolvedAdapter.adapter,
-					...(reasoning === undefined ? {} : { reasoning }),
-				},
-			};
-			const message =
-				input.backgroundPrompt !== undefined
-					? buildBackgroundUserInput(
-							input.backgroundPrompt,
-							input.backgroundImages,
-							resolvedAdapter.adapter,
-						)
-					: await this.envelopesToUserInput(input.envelopes, resolvedAdapter.adapter);
-			const op = session.send(message, { ...turnOptions, mode: sendMode });
-
-			const receipt = await op.receipt;
-			if (receipt.status === "rejected") {
-				this.settleAdmittedSubmission(conversationId, requestId);
-				waiter.resolve(undefined);
-				throw new Error(`Submission rejected: ${receipt.reason}`);
-			}
-
-			await this.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
-				activityId: input.activityId,
-				kind: input.kind,
-				status: "placed",
-			} satisfies StoredSubmissionState);
-
-			let joinedExisting = false;
-			if (receipt.operationId !== undefined) {
-				this.operationToThread.set(receipt.operationId, conversationId);
-				this.latestRequestByOperation.set(receipt.operationId, requestId);
-				if (this.primaryRequestByOperation.has(receipt.operationId)) {
-					joinedExisting = true;
-				} else {
-					this.primaryRequestByOperation.set(receipt.operationId, requestId);
-				}
-			}
-
-			this.trackSubmission(conversationId, requestId);
-			const observation = this.observeTurnOperation({
-				activityId: input.activityId,
-				conversationId,
-				joinedExisting,
-				kind: input.kind,
-				operation: op,
-				...(receipt.operationId === undefined ? {} : { operationId: receipt.operationId }),
-				requestId,
-				waiterResolve: waiter.resolve,
-			});
-			this.submissionWaiters.set(`${conversationId}\0${requestId}`, observation);
-			void observation.finally(() => {
-				this.submissionWaiters.delete(`${conversationId}\0${requestId}`);
-			});
-			return receipt.status;
-		} catch (error) {
-			if ((this.activeSubmissions.get(conversationId)?.size ?? 0) === 0) {
-				this.runProgress.stop(conversationId);
-			}
-			if (admitted) this.settleAdmittedSubmission(conversationId, requestId);
-			waiter.resolve(undefined);
-			throw error;
-		}
-	}
-
-	private createAnswerWaiter(conversationId: string, submissionId: string) {
-		const key = `${conversationId}\0${submissionId}`;
-		let resolveFn!: (answer: ConversationAnswer | undefined) => void;
-		const promise = new Promise<ConversationAnswer | undefined>((resolve) => {
-			resolveFn = resolve;
-		});
-		this.answerWaiters.set(key, { promise, resolve: resolveFn });
-		return {
-			promise,
-			resolve: (answer: ConversationAnswer | undefined) => {
-				this.answerWaiters.delete(key);
-				resolveFn(answer);
-			},
-		};
-	}
-
-	private observeTurnOperation(input: {
-		readonly activityId: string;
-		readonly conversationId: string;
-		readonly joinedExisting?: boolean;
-		readonly kind: ChatRunKind;
-		readonly operation: PromiseLike<{ readonly text: string }>;
-		readonly operationId?: string;
-		readonly requestId: string;
-		readonly waiterResolve: (answer: ConversationAnswer | undefined) => void;
-	}): Promise<void> {
-		const {
-			activityId,
-			conversationId,
-			joinedExisting = false,
-			kind,
-			operation,
-			operationId,
-			requestId,
-			waiterResolve,
-		} = input;
-		return (async () => {
-			let settledNotified = false;
-			const notifySettled = (preserveReplyState?: boolean) => {
-				if (settledNotified) return;
-				settledNotified = true;
-				this.settleAdmittedSubmission(
-					conversationId,
-					requestId,
-					preserveReplyState,
-					joinedExisting,
-				);
-			};
-
-			try {
-				const result = await Promise.resolve(operation);
-				const run = operationId === undefined ? undefined : this.runsByOperation.get(operationId);
-				if (run !== undefined) {
-					await run.streamFlushQueue.catch(() => undefined);
-				}
-
-				const policyState = await this.readPolicyState(conversationId);
-				const emojiPolicy = await this.effectiveEmojiPolicy(conversationId, policyState.policy);
-				const rawText = (run?.currentCallText.trim() || result.text.trim()).trim();
-				if (run !== undefined && rawText.length > 0) this.runProgress.visible(conversationId);
-				const sanitized =
-					rawText.length === 0
-						? undefined
-						: sanitizeOutboundEmojiText(rawText, { policy: emojiPolicy });
-				const truncated = run?.lastFinishReason === "length";
-				const entryId = joinedExisting ? requestId : (run?.operationId ?? operationId ?? requestId);
-
-				if (!joinedExisting) {
-					this.finishActiveRun(conversationId, undefined, operationId);
-				}
-
-				if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
-					const delegated = await this.runProgress.delegated(conversationId, kind, run);
-					await this.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
-						activityId,
-						entryId,
-						kind,
-						reason: "answer_has_no_text",
-						status: "unanswered",
-					} satisfies StoredSubmissionState);
-					if (!delegated && kind === "chat") {
-						await this.runProgress.unanswered({
-							conversationId,
-							kind,
-							reason: "answer_has_no_text",
-							submissionRequestId: requestId,
-						});
-					}
-					notifySettled();
-					waiterResolve(undefined);
-					return;
-				}
-
-				await this.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
-					activityId,
-					entryId,
-					kind,
-					status: "answered",
-					text: sanitized.text,
-					...(truncated ? { truncated: true } : {}),
-				} satisfies StoredSubmissionState);
-
-				const answer: ConversationAnswer = {
-					activityId,
-					conversationId,
-					entryId,
-					submissionRequestId: requestId,
-					text: sanitized.text,
-					...(truncated ? { truncated: true } : {}),
-				};
-				waiterResolve(answer);
-
-				if (!joinedExisting && kind === "chat" && this.options.onAnswer !== undefined) {
-					notifySettled(true);
-					await this.options.onAnswer(answer);
-				} else {
-					notifySettled(joinedExisting);
-				}
-			} catch (error) {
-				const run = operationId === undefined ? undefined : this.runsByOperation.get(operationId);
-				const delegated = await this.runProgress.failure(conversationId, kind, run);
-				this.finishActiveRun(
-					conversationId,
-					error instanceof Error ? error.message : String(error),
-					operationId,
-				);
-				if (!this.closed) {
-					const reason = error instanceof Error ? error.message : String(error);
-					await this.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
-						activityId,
-						kind,
-						reason: delegated ? `delegated:${reason}` : reason,
-						status: "unanswered",
-					} satisfies StoredSubmissionState);
-					const aborted =
-						error instanceof Error &&
-						(error.name === "AbortError" || error.message === "Cancelled.");
-					if (aborted) {
-						this.logger.debug("Conversation turn aborted before completion", {
-							conversationId,
-							requestId,
-						});
-					} else {
-						this.logger.error("Failed to observe conversation answer", {
-							conversationId,
-							error,
-							requestId,
-						});
-					}
-					await this.runProgress.unanswered({
-						conversationId,
-						kind,
-						reason,
-						submissionRequestId: requestId,
-					});
-				}
-				notifySettled();
-				waiterResolve(undefined);
-			} finally {
-				if (joinedExisting || (this.activeSubmissions.get(conversationId)?.size ?? 0) <= 1) {
-					this.runProgress.stop(conversationId);
-				}
-				if (!joinedExisting && operationId !== undefined) {
-					this.primaryRequestByOperation.delete(operationId);
-					this.latestRequestByOperation.delete(operationId);
-				}
-				notifySettled();
-				this.untrackSubmission(conversationId, requestId);
-				this.runTurnMetadata.delete(requestId);
-			}
-		})();
+		this.activityCoordinator.scheduleActivityFlushAfter(conversationId, delayMs);
 	}
 
 	async runBackgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurnResult> {
@@ -1344,635 +597,7 @@ export class TanStackConversationHost
 	}
 
 	async submitBackgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurnResult> {
-		return withConversationLock(
-			input.conversationId,
-			() => this.submitBackgroundTurnLocked(input),
-			this.executionLock,
-		);
-	}
-
-	private async submitBackgroundTurnLocked(
-		input: BackgroundTurnInput,
-	): Promise<BackgroundTurnResult> {
-		const conversationId = input.conversationId;
-		await this.metadata.set(NS_META, `exists:${conversationId}`, true);
-		const policyState = await this.readPolicyState(conversationId);
-		if (!policyState.policy.enabled) {
-			throw new Error(`Conversation disabled: ${conversationId}`);
-		}
-		const content = [input.context?.trim(), input.prompt.trim()]
-			.filter((value): value is string => value !== undefined && value.length > 0)
-			.join("\n\n");
-		if (content.length === 0) {
-			throw new Error("Background turn prompt must not be empty");
-		}
-		const activityId = `${conversationId}:background`;
-		const requestId = input.requestId ?? `${activityId}:${randomUUID()}`;
-		const working = await this.isConversationWorking(conversationId);
-		const midRun = this.activeRunSince(conversationId) !== undefined || working;
-
-		await this.dispatchTurnSubmission({
-			activityId,
-			...(input.images === undefined || input.images.length === 0
-				? {}
-				: { backgroundImages: input.images }),
-			backgroundPrompt: content,
-			conversationId,
-			envelopes: [],
-			kind: "background",
-			midRun,
-			...(input.origin === undefined ? {} : { origin: input.origin }),
-			requestId,
-			whenBusy: "follow-up",
-			working,
-		});
-
-		const waiter = this.submissionWaiters.get(`${conversationId}\0${requestId}`);
-		if (waiter !== undefined) await waiter;
-
-		const stored = (await this.metadata.get(
-			NS_SUBMISSION,
-			`${conversationId}\0${requestId}`,
-		)) as StoredSubmissionState | null;
-		if (stored === null || (stored.status !== "answered" && stored.status !== "unanswered")) {
-			throw new Error("Background turn did not settle successfully");
-		}
-		return {
-			activityId,
-			entryId: stored.entryId ?? requestId,
-			requestId,
-			submissionRequestId: requestId,
-			text: stored.text ?? "",
-		};
-	}
-
-	private createChatSessionPlugin() {
-		return definePlugin({
-			lifetime: "session",
-			name: "tsukaima:chat-orchestration",
-			setup: async (ctx) => {
-				const threadId = ctx.session.threadId;
-				await this.resolveAdapterForThread(threadId).catch(() => undefined);
-
-				const middleware: ChatMiddleware = {
-					name: "tsukaima:chat-middleware",
-					onConfig: async (mwCtx, config) => {
-						if (mwCtx.phase !== "beforeModel") return undefined;
-						const [policyState, kind] = await Promise.all([
-							this.readPolicyState(threadId),
-							this.safeReadConversationKind(threadId),
-						]);
-						const emojiPolicy = await this.effectiveEmojiPolicy(threadId, policyState.policy);
-
-						// Discover any tools already returned by tool_search in earlier transcript messages
-						const discovered = this.scanDiscoveredToolsFromMessages(threadId, config.messages);
-						const access = await this.readToolAccessState(threadId, discovered);
-						const tools = this.toolCatalog.buildChatToolsForThread({
-							access,
-							onDiscovered: async (names) => {
-								await this.recordDiscoveredTools(threadId, names);
-							},
-							surface: kind === "workspace" ? "workspace" : kind === "goal" ? "goal" : "chat",
-							threadId,
-						});
-
-						// Build system prompts with pinned emoji prohibition
-						const nextSystemPrompts: string[] = [];
-						const provider = this.options.contextProvider;
-						if (provider !== undefined) {
-							const [systemRaw, personaRaw, policyRaw] = await Promise.all([
-								provider.renderSystem?.(threadId).catch(() => undefined),
-								provider.renderPersona(threadId).catch(() => undefined),
-								provider.renderPolicy?.(threadId).catch(() => undefined),
-							]);
-							if (systemRaw !== undefined && systemRaw.trim().length > 0) {
-								nextSystemPrompts.push(
-									`<${SYSTEM_SECTION_KEY}>\n${systemRaw}\n</${SYSTEM_SECTION_KEY}>`,
-								);
-							}
-							if (personaRaw !== undefined && personaRaw.trim().length > 0) {
-								nextSystemPrompts.push(
-									`<${PERSONA_SECTION_KEY}>\n${personaRaw}\n</${PERSONA_SECTION_KEY}>`,
-								);
-							}
-							if (policyRaw !== undefined && policyRaw.trim().length > 0) {
-								nextSystemPrompts.push(
-									`<${POLICY_SECTION_KEY}>\n${policyRaw}\n</${POLICY_SECTION_KEY}>`,
-								);
-							}
-						}
-						if (
-							emojiPolicy === "forbid" &&
-							!nextSystemPrompts.some((p) => p.includes("Never output Unicode emoji characters"))
-						) {
-							nextSystemPrompts.push(PINNED_UNICODE_EMOJI_RULE);
-						}
-
-						// Preserve thread instructions or other existing non-duplicate system prompts
-						const settings = await this.safeThreadSettings(threadId);
-						if (settings?.instructions !== undefined && settings.instructions.trim().length > 0) {
-							nextSystemPrompts.push(settings.instructions.trim());
-						}
-
-						// Render ephemeral <turn-context> into providerMessages only before actual model calls
-						let providerMessages = config.providerMessages ?? config.messages;
-						if (providerMessages !== config.messages) {
-							providerMessages = this.mergeNativeModelContext(providerMessages, config.messages);
-						}
-						if (
-							mwCtx.phase === "beforeModel" &&
-							provider?.renderTurnContext !== undefined &&
-							!this.nativeJoinContexts.has(mwCtx.runId)
-						) {
-							const turnMeta = await this.turnControlsForOperation(
-								threadId,
-								mwCtx.runId,
-								[],
-								config.messages,
-							);
-							const turnSnapshot = await this.resolveTurnContextSnapshot(
-								threadId,
-								mwCtx.runId,
-								provider,
-								turnMeta?.inputs ?? [],
-								turnMeta?.triggers ?? [],
-								await this.nativeEnvelopeIds(threadId),
-							);
-							if (turnSnapshot !== undefined) {
-								const block = renderTurnContextBlock(turnSnapshot.sections);
-								if (block !== undefined) {
-									providerMessages = this.injectTurnContextMessage(providerMessages, block);
-								}
-							}
-						}
-
-						const sampling = samplingOverrides(policyState.policy.generation);
-						const mergedModelOptions =
-							sampling === undefined
-								? config.modelOptions
-								: { ...config.modelOptions, ...sampling };
-
-						return {
-							...(mergedModelOptions === undefined ? {} : { modelOptions: mergedModelOptions }),
-							providerMessages,
-							systemPrompts: nextSystemPrompts,
-							tools,
-						};
-					},
-					onStart: (mwCtx) => {
-						this.ensureActiveRun(threadId, mwCtx.runId, mwCtx.provider, mwCtx.model);
-					},
-					onChunk: (mwCtx, chunk) => {
-						this.handleStreamChunk(threadId, mwCtx.runId, chunk);
-					},
-					onBeforeToolCall: (mwCtx, hookCtx) => {
-						this.handleToolExecuting(threadId, mwCtx.runId, hookCtx.toolCallId, hookCtx.toolName);
-					},
-					onAfterToolCall: async (mwCtx, hookCtx) => {
-						if (!hookCtx.ok) return;
-						const run = this.runsByOperation.get(mwCtx.runId);
-						if (run === undefined) return;
-						await this.runProgress.result(threadId, run, hookCtx.toolName, hookCtx.result);
-					},
-					onError: (mwCtx, info) => {
-						this.finishActiveRun(
-							threadId,
-							info.error instanceof Error ? info.error.message : String(info.error),
-							mwCtx.runId,
-						);
-						this.recoveredTurns.delete(mwCtx.runId);
-						this.operationToThread.delete(mwCtx.runId);
-					},
-					onAbort: (mwCtx) => {
-						this.finishActiveRun(threadId, undefined, mwCtx.runId);
-						this.recoveredTurns.delete(mwCtx.runId);
-						this.operationToThread.delete(mwCtx.runId);
-					},
-				};
-
-				return {
-					adapter: (turn) => {
-						if (turn.overrides?.adapter !== undefined) return turn.overrides.adapter;
-						return this.resolvedAdapterByThread.get(threadId) ?? this.baseAdapter;
-					},
-					commands: {
-						[COMPACT_COMMAND_NAME]: {
-							description: "Compact conversation transcript",
-							run: async (cmdInput: unknown) => {
-								const instructions =
-									typeof cmdInput === "object" &&
-									cmdInput !== null &&
-									"instructions" in cmdInput &&
-									typeof (cmdInput as { instructions?: unknown }).instructions === "string"
-										? (cmdInput as { instructions: string }).instructions
-										: undefined;
-								const result = await this.executeCompactionInSession(
-									threadId,
-									ctx.session,
-									instructions,
-								);
-								return result;
-							},
-						},
-					},
-					middleware: [middleware],
-					onTurnStart: (turn) => {
-						this.operationToThread.set(turn.operationId, threadId);
-						if (turn.inputId !== undefined) {
-							const turnContext = turn.context as
-								| { readonly activityId?: string; readonly kind?: ChatRunKind }
-								| undefined;
-							const kind = turnContext?.kind ?? "chat";
-							this.ensureActiveRun(threadId, turn.operationId, undefined, undefined, {
-								kind,
-								submissionRequestId: turn.inputId,
-							});
-							this.runProgress.start(threadId, turn.inputId, true);
-							if (!this.submissionWaiters.has(`${threadId}\0${turn.inputId}`)) {
-								this.recoveredTurns.set(turn.operationId, {
-									activityId:
-										turnContext?.activityId ?? activityIdFromSubmissionRequestId(turn.inputId),
-									kind,
-									requestId: turn.inputId,
-									threadId,
-								});
-								this.options.onSubmissionResumed?.({
-									conversationId: threadId,
-									placed: true,
-									requestId: turn.inputId,
-								});
-							}
-						}
-					},
-				};
-			},
-		});
-	}
-
-	private async handleBeforeFinish(ctx: FinishContext): Promise<TurnAdditions | undefined> {
-		const threadId = ctx.session.threadId;
-		const run = this.activeRuns.get(threadId);
-		if (run === undefined) return undefined;
-
-		const policyState = await this.readPolicyState(threadId);
-		const policy = policyState.policy;
-
-		if (run.kind === "chat" && run.lastFinishReason === "length") {
-			if (policy.generation.lengthTruncation !== "continue") {
-				return undefined;
-			}
-			const budget = policy.generation.maxLengthContinuations;
-			if (run.lengthContinuations >= budget) {
-				return undefined;
-			}
-			run.lengthContinuations += 1;
-			const prefixText = sanitizeOutboundMetaLeaks(run.currentCallText).text;
-			const lurk = extractLurkMarker(prefixText);
-			if (
-				!lurk.lurk &&
-				lurk.text.length > 0 &&
-				isSubstantiveNarration(lurk.text) &&
-				this.options.onNarration !== undefined &&
-				this.options.hasDirectSend?.(threadId) !== true
-			) {
-				const emojiPolicy = await this.effectiveEmojiPolicy(threadId, policy);
-				const sanitized = sanitizeOutboundEmojiText(lurk.text, { policy: emojiPolicy });
-				if (!sanitized.becameEmpty) {
-					const narrationId = `length:${ctx.operationId}:${run.lengthContinuations}`;
-					void Promise.resolve(
-						this.options.onNarration({
-							conversationId: threadId,
-							kind: "length-prefix",
-							narrationId,
-							text: sanitized.text,
-							toolNames: [],
-						}),
-					).catch(() => undefined);
-				}
-			}
-			return {
-				messages: [{ content: LENGTH_CONTINUATION_PROMPT, role: "user" }],
-			};
-		}
-
-		if (
-			run.kind === "chat" &&
-			this.options.checkRepetitionRewrite !== undefined &&
-			(policy.humanization.repetitionRewriteEnabled || policy.humanization.rhythmVarietyEnabled) &&
-			run.rewriteContinuations < 1
-		) {
-			const cleanText = extractLurkMarker(sanitizeOutboundMetaLeaks(run.currentCallText).text).text;
-			if (cleanText.length > 0) {
-				try {
-					const check = await this.options.checkRepetitionRewrite(threadId, cleanText);
-					const allowedByPolicy =
-						check?.reason === "rhythm"
-							? policy.humanization.rhythmVarietyEnabled
-							: policy.humanization.repetitionRewriteEnabled;
-					if (check?.rewrite === true && allowedByPolicy) {
-						run.rewriteContinuations += 1;
-						const prompt =
-							check.reason === "rhythm" ? RHYTHM_REWRITE_PROMPT : REPETITION_REWRITE_PROMPT;
-						return {
-							messages: [{ content: prompt, role: "user" }],
-						};
-					}
-				} catch {
-					// Fail open on rewrite check errors
-				}
-			}
-		}
-
-		const recovered = this.recoveredTurns.get(ctx.operationId);
-		if (recovered !== undefined) {
-			this.recoveredTurns.delete(ctx.operationId);
-			await this.finalizeRecoveredTurn(recovered, run, ctx.messages);
-		}
-
-		return undefined;
-	}
-
-	private async finalizeRecoveredTurn(
-		recovered: {
-			readonly activityId: string;
-			readonly kind: ChatRunKind;
-			readonly requestId: string;
-			readonly threadId: string;
-		},
-		run: RunTrackState,
-		messages: readonly ModelMessage[],
-	): Promise<void> {
-		const { activityId, kind, requestId, threadId } = recovered;
-		await run.streamFlushQueue.catch(() => undefined);
-
-		const lastAssistant = messages.toReversed().find((message) => message.role === "assistant");
-		const fallbackText = lastAssistant === undefined ? "" : modelMessageText(lastAssistant).trim();
-		const rawText = (run.currentCallText.trim() || fallbackText).trim();
-		if (rawText.length > 0) this.runProgress.visible(threadId);
-
-		const policyState = await this.readPolicyState(threadId);
-		const emojiPolicy = await this.effectiveEmojiPolicy(threadId, policyState.policy);
-		const sanitized =
-			rawText.length === 0
-				? undefined
-				: sanitizeOutboundEmojiText(rawText, { policy: emojiPolicy });
-		const truncated = run.lastFinishReason === "length";
-		const entryId = run.operationId;
-
-		this.finishActiveRun(threadId);
-
-		try {
-			if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
-				const delegated = await this.runProgress.delegated(threadId, kind, run);
-				await this.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
-					activityId,
-					entryId,
-					kind,
-					reason: "answer_has_no_text",
-					status: "unanswered",
-				} satisfies StoredSubmissionState);
-				if (!delegated && kind === "chat") {
-					await this.runProgress.unanswered({
-						conversationId: threadId,
-						kind,
-						reason: "answer_has_no_text",
-						submissionRequestId: requestId,
-					});
-				}
-				this.settleAdmittedSubmission(threadId, requestId);
-				return;
-			}
-
-			await this.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
-				activityId,
-				entryId,
-				kind,
-				status: "answered",
-				text: sanitized.text,
-				...(truncated ? { truncated: true } : {}),
-			} satisfies StoredSubmissionState);
-
-			const answer: ConversationAnswer = {
-				activityId,
-				conversationId: threadId,
-				entryId,
-				submissionRequestId: requestId,
-				text: sanitized.text,
-				...(truncated ? { truncated: true } : {}),
-			};
-			if (kind === "chat" && this.options.onAnswer !== undefined) {
-				this.settleAdmittedSubmission(threadId, requestId, true);
-				await Promise.resolve(this.options.onAnswer(answer)).catch(() => undefined);
-			} else {
-				this.settleAdmittedSubmission(threadId, requestId);
-			}
-		} finally {
-			this.runProgress.stop(threadId);
-		}
-	}
-
-	private ensureActiveRun(
-		threadId: string,
-		operationId: string,
-		provider?: string,
-		model?: string,
-		extra?: { readonly kind?: ChatRunKind; readonly submissionRequestId?: string },
-	): RunTrackState {
-		const existing = this.runsByOperation.get(operationId);
-		if (existing !== undefined && existing.operationId === operationId) {
-			if (extra?.submissionRequestId !== undefined && existing.submissionRequestId === undefined) {
-				existing.submissionRequestId = extra.submissionRequestId;
-			}
-			const currentMeta = this.runTurnMetadata.get(existing.submissionRequestId ?? "");
-			if (currentMeta !== undefined) existing.runningRequest = currentMeta.runningRequest;
-			if (provider !== undefined && model !== undefined) {
-				existing.model = { modelId: model, providerId: provider };
-			}
-			return existing;
-		}
-		const meta =
-			extra?.submissionRequestId === undefined
-				? undefined
-				: this.runTurnMetadata.get(extra.submissionRequestId);
-		const created = createRunTrackState({
-			kind: extra?.kind ?? meta?.kind ?? "chat",
-			model:
-				provider !== undefined && model !== undefined
-					? { modelId: model, providerId: provider }
-					: undefined,
-			operationId,
-			runningRequest: meta?.runningRequest ?? "",
-			startedAtMs: this.activeRunSince(threadId) ?? Date.now(),
-			submissionRequestId: extra?.submissionRequestId,
-		});
-		this.runsByOperation.set(operationId, created);
-		this.activeRuns.set(threadId, created);
-		return created;
-	}
-
-	private handleStreamChunk(threadId: string, operationId: string, chunk: StreamChunk): void {
-		const run = this.ensureActiveRun(threadId, operationId);
-		applyRunChunk(run, chunk);
-		switch (chunk.type) {
-			case EventType.RUN_STARTED:
-				this.emitLiveRunSnapshot(threadId, run);
-				break;
-			case EventType.TEXT_MESSAGE_CONTENT:
-				if (sanitizeOutboundMetaLeaks(run.currentCallText).text.trim().length > 0) {
-					this.runProgress.visible(threadId);
-				}
-				if (this.options.onNarration !== undefined) {
-					const partialSnapshot = run.partialText;
-					const genIndex = run.generationIndex;
-					run.streamFlushQueue = run.streamFlushQueue
-						.then(() => this.flushStreamLinesForRun(threadId, run, partialSnapshot, genIndex))
-						.catch(() => undefined);
-				}
-				this.emitLiveRunSnapshot(threadId, run);
-				break;
-			case EventType.REASONING_MESSAGE_CONTENT:
-			case EventType.TOOL_CALL_START:
-			case EventType.TOOL_CALL_ARGS:
-				this.emitLiveRunSnapshot(threadId, run);
-				break;
-			case EventType.TOOL_CALL_END:
-				this.emitLiveRunSnapshot(threadId, run);
-				break;
-			case EventType.TOOL_CALL_RESULT:
-				this.runProgress.tools(threadId, run);
-				this.emitLiveRunSnapshot(threadId, run);
-				break;
-			case EventType.RUN_FINISHED:
-				if (run.lastFinishReason === "tool_calls" && this.options.onNarration !== undefined) {
-					const callText = run.currentCallText;
-					const toolNames = [...run.currentCallToolNames];
-					run.streamFlushQueue = run.streamFlushQueue
-						.then(() => this.emitToolPreambleNarration(threadId, run, callText, toolNames))
-						.catch(() => undefined);
-				}
-				break;
-			case EventType.RUN_ERROR:
-				this.emitLiveRunSnapshot(threadId, run);
-				break;
-		}
-	}
-
-	private handleToolExecuting(
-		threadId: string,
-		operationId: string,
-		toolCallId: string,
-		toolName: string,
-	): void {
-		const run = this.ensureActiveRun(threadId, operationId);
-		executeRunTool(run, toolCallId, toolName);
-		this.runProgress.tools(threadId, run);
-		this.emitLiveRunSnapshot(threadId, run);
-	}
-
-	private finishActiveRun(threadId: string, failure?: string, operationId?: string): void {
-		const run = this.runsByOperation.get(operationId ?? "") ?? this.activeRuns.get(threadId);
-		if (run === undefined) return;
-		this.runsByOperation.delete(run.operationId);
-		this.nativeJoinContexts.delete(run.operationId);
-		if (this.activeRuns.get(threadId) === run) {
-			const replacement = [...this.runsByOperation.values()]
-				.filter((candidate) => this.operationToThread.get(candidate.operationId) === threadId)
-				.at(-1);
-			if (replacement === undefined) this.activeRuns.delete(threadId);
-			else this.activeRuns.set(threadId, replacement);
-		}
-		if (this.options.onLiveRun !== undefined) {
-			this.options.onLiveRun({
-				...emptyLiveRunSnapshot(threadId, run.startedAtMs),
-				...(failure === undefined ? {} : { failure }),
-			});
-		}
-	}
-
-	private emitLiveRunSnapshot(threadId: string, run: RunTrackState): void {
-		const onLiveRun = this.options.onLiveRun;
-		onLiveRun?.(liveRunSnapshot(threadId, run));
-	}
-
-	private async flushStreamLinesForRun(
-		threadId: string,
-		run: RunTrackState,
-		partialText: string,
-		generationIndex: number,
-	): Promise<void> {
-		const onNarration = this.options.onNarration;
-		if (onNarration === undefined || this.closed) return;
-		const policyState = await this.readPolicyState(threadId);
-		if (!policyState.policy.pacing.streamingLineFlushEnabled) return;
-		const kind = await this.safeReadConversationKind(threadId);
-		if (kind === "workspace" || kind === "task" || kind === "plugin") return;
-		const emojiPolicy = resolveOutboundEmojiPolicy(
-			kind ?? "",
-			policyState.policy.pacing.emojiPolicy,
-		);
-		const flushed = flushStreamLines({
-			afterLine: run.streamFlushAfterLineByGen.get(generationIndex) ?? 0,
-			enabled: true,
-			emojiPolicy,
-			partialText,
-			repetitionRewriteEnabled:
-				policyState.policy.humanization.repetitionRewriteEnabled ||
-				policyState.policy.humanization.rhythmVarietyEnabled,
-		});
-		run.streamFlushAfterLineByGen.set(generationIndex, flushed.afterLine);
-		for (const line of flushed.lines) {
-			if (this.closed) return;
-			await onNarration({
-				conversationId: threadId,
-				kind: "stream-line",
-				narrationId: `stream:${run.operationId}:g${generationIndex}:${line.index}`,
-				text: line.text,
-				toolNames: [],
-			});
-		}
-	}
-
-	private async emitToolPreambleNarration(
-		threadId: string,
-		run: RunTrackState,
-		callText: string,
-		toolNames: readonly string[],
-	): Promise<void> {
-		const onNarration = this.options.onNarration;
-		if (onNarration === undefined || this.closed) return;
-		const policyState = await this.readPolicyState(threadId);
-		const policy = policyState.policy;
-		if (!policy.pacing.narrationEnabled || run.kind !== "chat") return;
-		if (
-			toolNames.length > 0 &&
-			toolNames.every((name) => isSilentBackgroundTool(name, this.options.isSilentBackgroundTool))
-		) {
-			return;
-		}
-		if (toolNames.some((name) => this.options.isDirectSendTool?.(name) === true)) {
-			return;
-		}
-		if (this.options.hasDirectSend?.(threadId) === true) return;
-
-		const raw = sanitizeOutboundMetaLeaks(callText).text.trim();
-		const lurk = extractLurkMarker(raw);
-		if (lurk.lurk || lurk.text.length === 0 || !isSubstantiveNarration(lurk.text)) return;
-
-		const emojiPolicy = await this.effectiveEmojiPolicy(threadId, policy);
-		const sanitized = sanitizeOutboundEmojiText(lurk.text, { policy: emojiPolicy });
-		if (sanitized.becameEmpty || !isSubstantiveNarration(sanitized.text)) return;
-
-		run.narrationRound += 1;
-		const narrationId = `narration:${run.operationId}:${run.narrationRound}`;
-		await Promise.resolve(
-			onNarration({
-				conversationId: threadId,
-				kind: "tool-preamble",
-				narrationId,
-				text: sanitized.text,
-				toolNames: [...toolNames],
-			}),
-		).catch(() => undefined);
+		return this.turnDispatcher.submitBackgroundTurn(input);
 	}
 
 	async listEntries(
@@ -2073,102 +698,6 @@ export class TanStackConversationHost
 		);
 	}
 
-	private async executeCompactionInSession(
-		conversationId: string,
-		sessionApi: {
-			replaceTranscript: (
-				messages: Array<ModelMessage>,
-				options?: { compaction?: boolean },
-			) => Promise<void>;
-			transcript: () => Promise<Array<ModelMessage>>;
-		},
-		instructions?: string,
-	): Promise<CompactConversationResult> {
-		const messages = await sessionApi.transcript();
-		const active = activeModelMessages(messages);
-		if (active.length === 0) {
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-		const previousSummary = previousSummaryFromModelMessages(messages);
-		const transcript = chatTranscriptFromModelMessages(messages).trim();
-		if (transcript.length === 0) {
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-
-		let summary: string | undefined;
-		let summarizeFailed = false;
-		const summarize = this.options.contextProvider?.summarizeCompaction;
-		if (summarize !== undefined) {
-			const modelRef = await this.effectiveModelRefForThread(conversationId);
-			try {
-				summary = await summarize.call(this.options.contextProvider, {
-					conversationId,
-					...(instructions === undefined ? {} : { instructions }),
-					model: modelRef,
-					reason: "manual",
-					transcript,
-					...(previousSummary === undefined ? {} : { previousSummary }),
-				});
-			} catch {
-				summarizeFailed = true;
-			}
-		}
-		const isChat =
-			this.options.contextProvider?.isChatConversation === undefined
-				? false
-				: await this.options.contextProvider.isChatConversation(conversationId).catch(() => false);
-		if (isChat && (summarizeFailed || summary === undefined || summary.trim().length === 0)) {
-			// A chat compaction that failed or returned empty must decline cleanly rather than
-			// silently overwriting active chat history with a truncated fallback excerpt.
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-		if ((summary === undefined || summary.trim().length === 0) && !isChat) {
-			try {
-				const resolved = await this.resolveAdapterForThread(conversationId);
-				const summarizer = conversationSummarizer({ adapter: resolved.adapter });
-				const result = await summarizer(active, {
-					...(previousSummary === undefined ? {} : { previousSummary }),
-					threadId: conversationId,
-				});
-				const rawSummary = (typeof result === "string" ? result : result.summary).trim();
-				if (rawSummary.length > 0) {
-					summary = rawSummary;
-				}
-			} catch {
-				// Fall through to deterministic baseline summary on workspace summarization failure.
-			}
-		}
-		if (!isChat && (summary === undefined || summary.trim().length === 0)) {
-			summary = fallbackBaselineSummary(previousSummary, transcript);
-		}
-		if (summary === undefined || summary.trim().length === 0) {
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-
-		const summaryMessage: ModelMessage = {
-			content: formatCompactionSummary(summary),
-			role: "user",
-		};
-		const policyState = await this.readPolicyState(conversationId);
-		const keepTokens = policyState.policy.compaction.keepRecentTokens;
-		const kept: ModelMessage[] = [];
-		let acc = 0;
-		for (let i = active.length - 1; i >= 0; i -= 1) {
-			const msg = active[i]!;
-			if (extractCompactionSummaryFromMessage(msg) !== undefined) continue;
-			const tokens = estimateModelMessageTokens(msg);
-			if (acc + tokens > keepTokens && kept.length > 0) break;
-			kept.unshift(msg);
-			acc += tokens;
-		}
-		await sessionApi.replaceTranscript([summaryMessage, ...kept], { compaction: true });
-		return {
-			compacted: true,
-			entryId: `compact:${Date.now()}`,
-			submissionId: null,
-		};
-	}
-
 	async resetConversation(conversationId: string, handoff?: string): Promise<void> {
 		const session = await this.openSession(conversationId);
 		const trimmed = handoff?.trim();
@@ -2184,100 +713,30 @@ export class TanStackConversationHost
 		}
 	}
 
-	private async readStoredBaseline(conversationId: string): Promise<string | undefined> {
-		const raw = await this.metadata.get(NS_META, `baseline:${conversationId}`).catch(() => null);
-		if (typeof raw !== "string") return undefined;
-		const trimmed = raw.trim();
-		return trimmed.length === 0 ? undefined : trimmed;
-	}
-
 	async seedBaseline(
 		conversationId: string,
 		summary: string,
 	): Promise<SeedConversationBaselineResult> {
-		const trimmed = summary.trim();
-		if (trimmed.length === 0) return { method: "none", seeded: false, summaryChars: 0 };
-		await this.resetConversation(conversationId, formatCompactionSummary(trimmed));
-		return { method: "carry-forward", seeded: true, summaryChars: trimmed.length };
+		return this.contextCoordinator.seedBaseline(conversationId, summary);
 	}
 
 	async seedConversationBaseline(
 		targetConversationId: string,
 		sourceConversationId: string,
-		options: {
+		options?: {
 			readonly carryForwardPreviousSummary?: boolean;
 			readonly instructions?: string;
-		} = {},
+		},
 	): Promise<SeedConversationBaselineResult> {
-		const sourceSession = await this.openSession(sourceConversationId).catch(() => undefined);
-		if (sourceSession === undefined) return { method: "none", seeded: false, summaryChars: 0 };
-		const messages = await sourceSession.transcript().catch(() => []);
-		const previousSummary =
-			options.carryForwardPreviousSummary === false
-				? undefined
-				: (previousSummaryFromModelMessages(messages) ??
-					(await this.readStoredBaseline(sourceConversationId)));
-		const transcript = chatTranscriptFromModelMessages(messages).trim();
-
-		if (transcript.length === 0) {
-			if (previousSummary !== undefined && previousSummary.length > 0) {
-				await this.resetConversation(
-					targetConversationId,
-					formatCompactionSummary(previousSummary),
-				);
-				return {
-					method: "carry-forward",
-					seeded: true,
-					summaryChars: previousSummary.length,
-				};
-			}
-			return { method: "none", seeded: false, summaryChars: 0 };
-		}
-
-		const summarize = this.options.contextProvider?.summarizeCompaction;
-		if (summarize !== undefined) {
-			try {
-				const modelRef = await this.effectiveModelRefForThread(sourceConversationId);
-				const instructions = options.instructions?.trim();
-				const summary = await summarize.call(this.options.contextProvider, {
-					conversationId: sourceConversationId,
-					...(instructions === undefined || instructions.length === 0 ? {} : { instructions }),
-					model: modelRef,
-					reason: "manual",
-					transcript,
-					...(previousSummary === undefined ? {} : { previousSummary }),
-				});
-				const trimmed = summary?.trim();
-				if (trimmed !== undefined && trimmed.length > 0) {
-					await this.resetConversation(targetConversationId, formatCompactionSummary(trimmed));
-					return { method: "llm", seeded: true, summaryChars: trimmed.length };
-				}
-			} catch (error) {
-				this.logger.warn("Baseline compaction summary failed; falling back to excerpt", {
-					error: error instanceof Error ? error.message : String(error),
-					sourceConversationId,
-					targetConversationId,
-				});
-			}
-		}
-
-		const fallback = fallbackBaselineSummary(previousSummary, transcript);
-		if (fallback === undefined || fallback.length === 0) {
-			return { method: "none", seeded: false, summaryChars: 0 };
-		}
-		await this.resetConversation(targetConversationId, formatCompactionSummary(fallback));
-		return { method: "fallback", seeded: true, summaryChars: fallback.length };
+		return this.contextCoordinator.seedConversationBaseline(
+			targetConversationId,
+			sourceConversationId,
+			options,
+		);
 	}
 
 	async readBaselineSummary(conversationId: string): Promise<string | null> {
-		const session = await this.openSession(conversationId).catch(() => undefined);
-		const messages =
-			session === undefined ? [] : await session.transcript().catch(() => [] as ModelMessage[]);
-		return (
-			previousSummaryFromModelMessages(messages) ??
-			(await this.readStoredBaseline(conversationId)) ??
-			null
-		);
+		return this.contextCoordinator.readBaselineSummary(conversationId);
 	}
 
 	async interruptConversation(conversationId: string, _reason?: string): Promise<boolean> {
@@ -2288,7 +747,7 @@ export class TanStackConversationHost
 
 	async abortConversation(conversationId: string): Promise<void> {
 		this.runProgress.stop(conversationId);
-		this.clearActivityTimer(conversationId);
+		this.activityCoordinator.clearActivityTimer(conversationId);
 		const window = (await this.metadata.get(
 			NS_WINDOW,
 			conversationId,
@@ -2305,17 +764,14 @@ export class TanStackConversationHost
 			await session.cancel().catch(() => undefined);
 			await session.whenIdle({ signal: AbortSignal.timeout(5_000) }).catch(() => undefined);
 		}
-		this.finishActiveRun(conversationId);
+		this.sessionPlugin.finishActiveRun(conversationId);
 	}
 
 	async disposeConversation(conversationId: string): Promise<void> {
-		this.clearActivityTimer(conversationId);
-		this.clearBusyHold(conversationId);
-		this.activeSubmissions.delete(conversationId);
-		this.activityFlushes.delete(conversationId);
-		this.interruptTimes.delete(conversationId);
+		this.activityCoordinator.disposeConversation(conversationId);
+		this.turnDispatcher.disposeConversation(conversationId);
 		this.discoveredToolsByThread.delete(conversationId);
-		this.turnContextSnapshots.delete(conversationId);
+		this.contextCoordinator.clearConversation(conversationId);
 		await this.abortConversation(conversationId).catch(() => undefined);
 		const session = this.conversationSessions.get(conversationId);
 		if (session !== undefined) {
@@ -2328,217 +784,23 @@ export class TanStackConversationHost
 		conversationId: string,
 		options?: InspectConversationContextOptions,
 	): Promise<ConversationContextInspection> {
-		const inspected = await this.inspectConversationContext(conversationId, options);
-		if (inspected !== undefined) return inspected;
-		const modelRef = this.defaultModelRef;
-		return {
-			autocompact: {
-				backgroundTokens: 0,
-				bufferTokens: 0,
-				enabled: false,
-				keepRecentTokens: 0,
-			},
-			baselineSummary: null,
-			categories: {
-				memoriesTokens: 0,
-				messagesTokens: 0,
-				otherSystemTokens: 0,
-				personaTokens: 0,
-				policyTokens: 0,
-				toolsTokens: 0,
-				turnContextTokens: 0,
-			},
-			compacted: false,
-			contextWindow: DEFAULT_CONTEXT_WINDOW,
-			deferredToolsTokens: 0,
-			freeSpaceTokens: DEFAULT_CONTEXT_WINDOW,
-			measuredUsageTokens: null,
-			messageCount: 0,
-			model: modelRef,
-			sections: [],
-			tokenSource: "estimated",
-			tools: [],
-			usedPercent: 0,
-			usedTokens: 0,
-		};
+		return this.contextCoordinator.inspectContext(conversationId, options);
 	}
 
 	async inspectConversationContext(
 		conversationId: string,
-		options: InspectConversationContextOptions = {},
+		options?: InspectConversationContextOptions,
 	): Promise<ConversationContextInspection | undefined> {
-		const exists = await this.metadata.get(NS_META, `exists:${conversationId}`);
-		const sessionEntry = await this.persistence.stores.sessions
-			?.get({ threadId: conversationId })
-			.catch(() => undefined);
-		if (
-			exists !== true &&
-			sessionEntry === undefined &&
-			!this.conversationSessions.has(conversationId)
-		) {
-			return undefined;
-		}
-
-		const session = await this.openSession(conversationId);
-		const [messages, policyState, access, settings, kind] = await Promise.all([
-			session.transcript().catch(() => [] as ModelMessage[]),
-			this.readPolicyState(conversationId),
-			this.readToolAccessState(conversationId),
-			this.safeThreadSettings(conversationId),
-			this.safeReadConversationKind(conversationId),
-		]);
-		const modelRef = await this.effectiveModelRefForThread(conversationId);
-		const resolvedPiModel = this.modelPort?.models.getModel(modelRef.providerId, modelRef.modelId);
-		const contextWindow = resolvedPiModel?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
-
-		const comp = policyState.policy.compaction;
-		const reserveTokens =
-			comp.triggerTokens > 0 && contextWindow > 0
-				? Math.max(MIN_COMPACTION_RESERVE_TOKENS, contextWindow - comp.triggerTokens)
-				: comp.reserveTokens;
-		const bufferTokens = comp.enabled
-			? Math.min(reserveTokens, contextWindow > 0 ? contextWindow : reserveTokens)
-			: 0;
-
-		const { deferred, offered } = this.toolCatalog.inspectForThread(
-			access,
-			options.omittedTools,
-			kind === "workspace" ? "workspace" : "chat",
-		);
-		const toolsTokens = offered.length === 0 ? 0 : estimateTextTokens(JSON.stringify(offered));
-		const deferredToolsTokens =
-			deferred.length === 0 ? 0 : estimateTextTokens(JSON.stringify(deferred));
-		const toolItems = [
-			...offered.map((item) => ({
-				deferred: false,
-				description: item.description,
-				name: item.name,
-				tokens: estimateTextTokens(JSON.stringify(item)),
-			})),
-			...deferred.map((item) => ({
-				deferred: true,
-				description: item.description,
-				name: item.name,
-				tokens: estimateTextTokens(JSON.stringify(item)),
-			})),
-		];
-
-		const sectionItems: { key: string; text: string; tokens: number }[] = [];
-		let personaTokens = 0;
-		let policyTokens = 0;
-		let memoriesTokens = 0;
-		let turnContextTokens = 0;
-		let otherSystemTokens = 0;
-
-		const provider = this.options.contextProvider;
-		if (provider !== undefined) {
-			const [systemRaw, personaRaw, policyRaw, turnRaw] = await Promise.all([
-				provider.renderSystem?.(conversationId).catch(() => undefined),
-				provider.renderPersona(conversationId).catch(() => undefined),
-				provider.renderPolicy?.(conversationId).catch(() => undefined),
-				this.turnContextSnapshots.get(conversationId) !== undefined
-					? Promise.resolve(this.turnContextSnapshots.get(conversationId)?.sections)
-					: provider
-							.renderTurnContext?.({
-								conversationId,
-								inputs: [],
-								nowMs: Date.now(),
-								triggers: [],
-							})
-							.catch(() => undefined),
-			]);
-			const addSection = (key: string, value: string | undefined) => {
-				if (value === undefined || value.trim().length === 0) return;
-				const text = `<${key}>\n${value}\n</${key}>`;
-				const tokens = estimateTextTokens(text);
-				if (tokens <= 0) return;
-				sectionItems.push({ key, text, tokens });
-				if (key === PERSONA_SECTION_KEY) personaTokens += tokens;
-				else if (key === POLICY_SECTION_KEY) policyTokens += tokens;
-				else otherSystemTokens += tokens;
-			};
-			addSection(SYSTEM_SECTION_KEY, systemRaw);
-			addSection(PERSONA_SECTION_KEY, personaRaw);
-			addSection(POLICY_SECTION_KEY, policyRaw);
-			if (turnRaw !== undefined && turnRaw.length > 0) {
-				turnContextTokens += estimateTextTokens(`<${TURN_CONTEXT_TAG}>\n</${TURN_CONTEXT_TAG}>`);
-				for (const entry of turnRaw) {
-					const block = renderTurnContextBlock([entry]);
-					if (block === undefined) continue;
-					const tokens = estimateTextTokens(block);
-					const key = `${TURN_CONTEXT_SECTION_PREFIX}${entry.key}`;
-					sectionItems.push({ key, text: block, tokens });
-					if (entry.key === TURN_MEMORIES_KEY) memoriesTokens += tokens;
-					else turnContextTokens += tokens;
-				}
-			}
-		}
-
-		if (settings?.instructions !== undefined && settings.instructions.trim().length > 0) {
-			const text = `<instructions>\n${settings.instructions}\n</instructions>`;
-			const tokens = estimateTextTokens(text);
-			sectionItems.push({ key: "instructions", text, tokens });
-			otherSystemTokens += tokens;
-		}
-
-		const active = activeModelMessages(messages);
-		const messageBaseline = previousSummaryFromModelMessages(messages);
-		const storedBaseline =
-			messageBaseline === undefined ? await this.readStoredBaseline(conversationId) : undefined;
-		const baselineSummary = messageBaseline ?? storedBaseline ?? null;
-		const hasStoredBaselineOnly =
-			active.length === 0 && messageBaseline === undefined && storedBaseline !== undefined;
-		const messagesTokens =
-			active.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0) +
-			(hasStoredBaselineOnly ? estimateTextTokens(formatCompactionSummary(storedBaseline)) : 0);
-		const usedTokens =
-			toolsTokens +
-			personaTokens +
-			policyTokens +
-			memoriesTokens +
-			turnContextTokens +
-			otherSystemTokens +
-			messagesTokens;
-		const freeSpaceTokens =
-			contextWindow > 0 ? Math.max(0, contextWindow - usedTokens - bufferTokens) : 0;
-		const usedPercent = contextWindow > 0 ? Math.min(100, (usedTokens / contextWindow) * 100) : 0;
-
-		return {
-			autocompact: {
-				backgroundTokens: comp.backgroundTokens,
-				bufferTokens,
-				enabled: comp.enabled,
-				keepRecentTokens: comp.keepRecentTokens,
-			},
-			baselineSummary,
-			categories: {
-				memoriesTokens,
-				messagesTokens,
-				otherSystemTokens,
-				personaTokens,
-				policyTokens,
-				toolsTokens,
-				turnContextTokens,
-			},
-			compacted: baselineSummary !== null,
-			contextWindow,
-			deferredToolsTokens,
-			freeSpaceTokens,
-			measuredUsageTokens: null,
-			messageCount: active.length + (hasStoredBaselineOnly ? 1 : 0),
-			model: modelRef,
-			sections: sectionItems,
-			tokenSource: "estimated",
-			tools: toolItems,
-			usedPercent,
-			usedTokens,
-		};
+		return this.contextCoordinator.inspectConversationContext(conversationId, options);
 	}
 
 	async conversationActivity(
 		conversationId: string,
 	): Promise<{ busy: boolean; pendingSubmissions: number } | undefined> {
-		if (this.activeRuns.has(conversationId) || this.activeSubmissions.has(conversationId)) {
+		if (
+			this.sessionPlugin.hasActiveRun(conversationId) ||
+			this.turnDispatcher.hasActiveSubmissions(conversationId)
+		) {
 			const session = this.conversationSessions.get(conversationId);
 			const queued = session?.snapshot().queuedTurns ?? 0;
 			return { busy: true, pendingSubmissions: queued };
@@ -2555,17 +817,7 @@ export class TanStackConversationHost
 	}
 
 	async resumeActivityWindow(conversationId: string): Promise<void> {
-		const window = (await this.metadata.get(
-			NS_WINDOW,
-			conversationId,
-		)) as ActivityWindowState | null;
-		if (window === null || window.status !== "collecting" || window.envelopes.length === 0) {
-			return;
-		}
-		const policyState = await this.readPolicyState(conversationId);
-		const latest = envelopeObservedAtMs(window.envelopes.at(-1)) ?? window.openedAtMs;
-		const remainingMs = policyState.policy.pacing.burstSettleMs - (Date.now() - latest);
-		this.scheduleActivityFlush(conversationId, Math.max(0, remainingMs));
+		return this.activityCoordinator.resumeActivityWindow(conversationId);
 	}
 
 	async resumePending(): Promise<readonly string[]> {
@@ -2718,15 +970,9 @@ export class TanStackConversationHost
 	async close(options?: { readonly recoverable?: boolean | undefined }): Promise<void> {
 		this.closed = true;
 		this.runProgress.stop();
-		for (const scheduled of this.activityTimers.values()) clearTimeout(scheduled.timer);
-		this.activityTimers.clear();
-		for (const hold of this.busyHolds.values()) {
-			if (hold.timer !== undefined) clearTimeout(hold.timer);
-		}
-		this.busyHolds.clear();
-		await Promise.allSettled(Array.from(this.pendingFlushes));
+		await this.activityCoordinator.close();
 		await this.harnessHost.close({ recoverable: options?.recoverable === true });
-		await Promise.allSettled(Array.from(this.submissionWaiters.values()));
+		await this.turnDispatcher.waitForPendingSubmissions();
 		await waitForPendingTransactions();
 		this.conversationSessions.clear();
 	}
@@ -2918,27 +1164,6 @@ export class TanStackConversationHost
 		return { adapter: this.baseAdapter, modelRef };
 	}
 
-	private mergeNativeModelContext(
-		providerMessages: readonly ModelMessage[],
-		modelMessages: readonly ModelMessage[],
-	): ModelMessage[] {
-		const known = new Set(providerMessages.map((message) => message.id));
-		const hasNewContext = modelMessages.some(
-			(message, index) => message.id !== providerMessages[index]?.id,
-		);
-		if (!hasNewContext) return [...providerMessages];
-		const missing = modelMessages.filter((message) => !known.has(message.id));
-		const lastProviderMessage = providerMessages.at(-1);
-		const lastModelIndex = modelMessages.findLastIndex(
-			(message) =>
-				message.id !== undefined &&
-				lastProviderMessage?.id !== undefined &&
-				message.id === lastProviderMessage.id,
-		);
-		if (lastModelIndex < 0) return [...providerMessages, ...missing];
-		return [...modelMessages.slice(0, lastModelIndex + 1), ...providerMessages.slice(0, -1)];
-	}
-
 	private async nativeEnvelopeIds(threadId: string): Promise<readonly string[]> {
 		const session = await this.openSession(threadId);
 		const state = (await session.logState()) as ImLogState | undefined;
@@ -2950,60 +1175,11 @@ export class TanStackConversationHost
 		});
 	}
 
-	private async resolveTurnContextSnapshot(
-		threadId: string,
-		operationId: string,
-		provider: ContextPromptProvider,
-		inputs: readonly TurnContextInput[],
-		triggers: readonly TurnTrigger[],
-		nativeEnvelopeIds: readonly string[] = [],
-	): Promise<TurnContextSnapshot | undefined> {
-		if (provider.renderTurnContext === undefined) return undefined;
-		const cacheKey = `${threadId}:${operationId}`;
-		if (provider.refreshTurnContext !== true) {
-			const cached = this.turnContextSnapshots.get(cacheKey);
-			if (cached !== undefined) return cached;
-		}
-		try {
-			const nowMs = Date.now();
-			const sections = await provider.renderTurnContext({
-				conversationId: threadId,
-				inputs,
-				nativeEnvelopeIds,
-				nowMs,
-				triggers,
-			});
-			const snapshot: TurnContextSnapshot = {
-				renderedAtMs: nowMs,
-				sections: sections.map((entry) => ({ key: entry.key, text: entry.text })),
-			};
-			this.turnContextSnapshots.set(threadId, snapshot);
-			this.turnContextSnapshots.set(cacheKey, snapshot);
-			return snapshot;
-		} catch {
-			return undefined;
-		}
-	}
-
-	private injectTurnContextMessage(
-		messages: readonly ModelMessage[],
-		block: string,
-	): ModelMessage[] {
-		let index = messages.length;
-		while (index > 0) {
-			const previous = messages[index - 1];
-			if (previous === undefined) break;
-			if (previous.role === "assistant" && (previous.toolCalls?.length ?? 0) === 0) break;
-			index -= 1;
-		}
-		while (index < messages.length && messages[index]?.role !== "user") index += 1;
-		if (index >= messages.length) index = messages.length;
-		const ephemeralMsg: ModelMessage = { content: block, role: "user" };
-		return [...messages.slice(0, index), ephemeralMsg, ...messages.slice(index)];
-	}
-
 	private async isConversationWorking(conversationId: string): Promise<boolean> {
-		if (this.activeRuns.has(conversationId) || this.activeSubmissions.has(conversationId)) {
+		if (
+			this.sessionPlugin.hasActiveRun(conversationId) ||
+			this.turnDispatcher.hasActiveSubmissions(conversationId)
+		) {
 			return true;
 		}
 		const session = this.conversationSessions.get(conversationId);
@@ -3011,173 +1187,8 @@ export class TanStackConversationHost
 		return session.snapshot().status === "running";
 	}
 
-	private async arbitrateBusy(
-		conversationId: string,
-		envelopes: readonly StoredEnvelope[],
-		policy: ConversationPolicy,
-	): Promise<BusyArbitrationResult | undefined> {
-		const arbiter = this.options.busyArbiter;
-		if (arbiter === undefined) return undefined;
-		const activeRun = this.activeRuns.get(conversationId);
-		const input = {
-			conversationId,
-			partialAnswer: activeRun?.partialText ?? "",
-			pendingText: this.envelopesForArbitration(envelopes),
-			policy,
-			runAgeMs: Date.now() - (this.activeRunSince(conversationId) ?? Date.now()),
-			runningRequest: activeRun?.runningRequest ?? "",
-			toolsActive: (activeRun?.tools.size ?? 0) > 0,
-			turns: activeRun?.turns ?? 0,
-		};
-		return withTimeout(
-			Promise.resolve()
-				.then(() => arbiter(input))
-				.catch(() => undefined),
-			Math.max(100, policy.sidechat.timeoutMs) + 250,
-			undefined,
-		);
-	}
-
-	private async abortWorkingRun(conversationId: string): Promise<boolean> {
-		const session = await this.openSession(conversationId).catch(() => undefined);
-		if (session === undefined) return false;
-		try {
-			await session.cancel();
-			await session.whenIdle({ signal: AbortSignal.timeout(5_000) });
-			return true;
-		} catch {
-			return false;
-		}
-	}
-
-	private holdBusyWindow(
-		conversationId: string,
-		envelopeCount: number,
-		nowMs: number,
-		policy: ConversationPolicy,
-	): void {
-		const existing = this.busyHolds.get(conversationId);
-		if (existing !== undefined) {
-			existing.envelopeCount = envelopeCount;
-			existing.updatedAt = nowMs;
-			return;
-		}
-		const hold: {
-			envelopeCount: number;
-			since: number;
-			timer?: ReturnType<typeof setTimeout>;
-			updatedAt: number;
-		} = { envelopeCount, since: nowMs, updatedAt: nowMs };
-		this.busyHolds.set(conversationId, hold);
-		const timer = setTimeout(() => {
-			if (this.closed || this.busyHolds.get(conversationId) !== hold) return;
-			this.scheduleActivityFlush(conversationId, 0);
-		}, policy.sidechat.maxHoldMs);
-		timer.unref?.();
-		hold.timer = timer;
-
-		const session = this.conversationSessions.get(conversationId);
-		if (session !== undefined) {
-			void session
-				.whenIdle()
-				.then(() => {
-					if (this.closed || this.busyHolds.get(conversationId) !== hold) return;
-					this.busyHolds.delete(conversationId);
-					this.scheduleActivityFlush(conversationId, 0);
-				})
-				.catch(() => undefined);
-		}
-	}
-
-	private clearBusyHold(conversationId: string): void {
-		const hold = this.busyHolds.get(conversationId);
-		if (hold?.timer !== undefined) clearTimeout(hold.timer);
-		this.busyHolds.delete(conversationId);
-	}
-
-	private canInterrupt(conversationId: string, limit: number, nowMs: number): boolean {
-		if (limit <= 0) return false;
-		const recent = (this.interruptTimes.get(conversationId) ?? []).filter(
-			(ts) => nowMs - ts < 60_000,
-		);
-		this.interruptTimes.set(conversationId, recent);
-		return recent.length < limit;
-	}
-
-	private recordInterrupt(conversationId: string, nowMs: number): void {
-		const recent = (this.interruptTimes.get(conversationId) ?? []).filter(
-			(ts) => nowMs - ts < 60_000,
-		);
-		recent.push(nowMs);
-		this.interruptTimes.set(conversationId, recent);
-	}
-
-	private trackSubmission(conversationId: string, requestId: string): void {
-		const map = this.activeSubmissions.get(conversationId) ?? new Map();
-		map.set(requestId, { startedAtMs: Date.now() });
-		this.activeSubmissions.set(conversationId, map);
-	}
-
-	private untrackSubmission(conversationId: string, requestId: string): void {
-		const map = this.activeSubmissions.get(conversationId);
-		if (map === undefined) return;
-		map.delete(requestId);
-		if (map.size === 0) this.activeSubmissions.delete(conversationId);
-	}
-
-	private activeRunSince(conversationId: string): number | undefined {
-		const map = this.activeSubmissions.get(conversationId);
-		if (map === undefined || map.size === 0) return undefined;
-		let earliest: number | undefined;
-		for (const item of map.values()) {
-			if (earliest === undefined || item.startedAtMs < earliest) earliest = item.startedAtMs;
-		}
-		return earliest;
-	}
-
-	private settleAdmittedSubmission(
-		conversationId: string,
-		submissionRequestId: string | undefined,
-		preserveReplyState?: boolean,
-		joined?: boolean,
-	): void {
-		if (submissionRequestId === undefined) return;
-		try {
-			this.options.onSubmissionSettled?.({
-				conversationId,
-				...(joined === true ? { joined: true } : {}),
-				...(preserveReplyState === true ? { preserveReplyState: true } : {}),
-				submissionRequestId,
-			});
-		} catch (error) {
-			if (this.closed) return;
-			this.logger.error("Failed to settle admitted submission", {
-				conversationId,
-				error,
-				submissionRequestId,
-			});
-		}
-	}
-
-	private emitActivityEvent(event: ActivityWindowEvent): void {
-		try {
-			this.options.onActivityEvent?.(event);
-		} catch (error) {
-			this.logger.error("Activity event callback failed", {
-				activityId: event.activityId,
-				conversationId: event.conversationId,
-				error,
-				type: event.type,
-			});
-		}
-	}
-
 	private get turnFormat(): TurnFormatOptions {
 		return this.options.timeZone === undefined ? {} : { timeZone: this.options.timeZone };
-	}
-
-	private envelopeToText(envelope: MessageEnvelope): string {
-		return messagePartsText(envelope.parts);
 	}
 
 	private envelopesToText(envelopes: readonly StoredEnvelope[]): string {
@@ -3194,24 +1205,5 @@ export class TanStackConversationHost
 			this.turnFormat,
 			this.options.resolveImage,
 		);
-	}
-
-	private envelopesForArbitration(envelopes: readonly StoredEnvelope[]): string {
-		return formatEnvelopesForArbitration(envelopes);
-	}
-
-	private envelopeTrigger(envelope: StoredEnvelope): TurnTrigger | undefined {
-		return extractEnvelopeTrigger(envelope);
-	}
-
-	private envelopeTurnInput(envelope: StoredEnvelope): TurnContextInput | undefined {
-		return extractEnvelopeTurnInput(envelope);
-	}
-
-	private toStoredEnvelope(
-		envelope: MessageEnvelope,
-		input: Pick<AppendConversationInput, "attachedContext" | "turnContext">,
-	): StoredEnvelope {
-		return buildStoredEnvelope(envelope, input);
 	}
 }
