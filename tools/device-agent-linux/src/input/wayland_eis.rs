@@ -68,7 +68,7 @@ impl WaylandPortalInput {
             &session,
             DeviceType::Keyboard | DeviceType::Pointer,
             None,
-            PersistMode::ExplicitlyRevoked,
+            PersistMode::DoNot,
         )
         .await?;
         let response = rd.start(&session, None).await?.response()?;

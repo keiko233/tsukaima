@@ -3,6 +3,8 @@ import {
 	deriveSshHostId,
 	deviceExecRequestSchema,
 	deviceExecResultSchema,
+	deviceSshAgentInstallCommandInputSchema,
+	deviceSshAgentInstallCommandSchema,
 	deviceSshAgentManageRequestSchema,
 	deviceSshAgentManageResultSchema,
 	parseSshEndpointParts,
@@ -172,5 +174,41 @@ describe("device-control-ssh contracts", () => {
 		});
 		expect(res.connectedNodeOnline).toBe(true);
 		expect(res.version).toBe("0.56.0");
+	});
+
+	test("validates one-line agent install command request and result schemas", () => {
+		const input = deviceSshAgentInstallCommandInputSchema.parse({
+			nodeId: "linux-agent:workstation_1",
+			nodeName: "Example Workstation",
+			releaseVersion: "0.58.3",
+			targetId: "linux:agent:workstation_1",
+			ttlSeconds: 600,
+		});
+		expect(input.releaseVersion).toBe("0.58.3");
+
+		expect(
+			deviceSshAgentInstallCommandInputSchema.safeParse({
+				nodeId: "bad node id",
+			}).success,
+		).toBe(false);
+		expect(
+			deviceSshAgentInstallCommandInputSchema.safeParse({
+				ttlSeconds: 3_600,
+			}).success,
+		).toBe(false);
+
+		const result = deviceSshAgentInstallCommandSchema.parse({
+			command:
+				"curl -fsSL 'https://bot.example.com/api/plugins/device-control/device-agent.sh?token=abc' | sh",
+			curlCommand:
+				"curl -fsSL 'https://bot.example.com/api/plugins/device-control/device-agent.sh?token=abc' | sh",
+			expiresAtMs: 1_765_000_000_000,
+			nodeId: "linux-agent:workstation_1",
+			targetId: "linux:agent:workstation_1",
+			url: "https://bot.example.com/api/plugins/device-control/device-agent.sh?token=abc",
+			wgetCommand:
+				"wget -qO- 'https://bot.example.com/api/plugins/device-control/device-agent.sh?token=abc' | sh",
+		});
+		expect(result.command).toBe(result.curlCommand);
 	});
 });

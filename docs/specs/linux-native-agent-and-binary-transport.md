@@ -73,7 +73,7 @@ servers are required:
 |  - Media plane   (TSKB): PipeWire/X11-SHM -> VA-API/NVENC/x264 Annex-B -> VIDEO_CHUNK|
 |                          On-demand PNG/JPEG -> OBSERVE_BINARY / PREVIEW_IMAGE       |
 |                          FAST_INPUT -> reis (libei) / /dev/uinput (<5 ms injection) |
-|  - Persistent Subsystems: ashpd restore_token, zbus AT-SPI2 cache, EdgeWatcher,     |
+|  - Persistent Subsystems: standalone ScreenCast restore_token, zbus AT-SPI2 cache,  |
 |                           physical evdev human-yield monitor, guarded local shell   |
 +-------------------------------------------------------------------------------------+
 ```
@@ -242,10 +242,12 @@ cycles.
 Linux x86_64 and aarch64 desktops, laptops, and headless workstations.
 
 1. **Wayland Capture (`ashpd` + PipeWire ScreenCast)**:
-   - Uses XDG Desktop Portal `ScreenCast` (`ashpd`) with `PersistMode::ExplicitlyRevoked` and stores
-     the opaque `restore_token` in `$XDG_STATE_HOME/tsukaima/device-agent/portal-restore.json`
-     (`0o600` permissions). After one interactive consent dialog, subsequent agent restarts and
-     reboots restore the monitor/window PipeWire node silently without re-prompting.
+   - Uses an XDG Desktop Portal `ScreenCast` session (`ashpd`). The unified
+     `RemoteDesktop + ScreenCast` path always uses `PersistMode::DoNot`, because XDG Desktop Portal
+     1.22+ rejects persistence on `RemoteDesktop` sessions and otherwise fails `select_sources`.
+     The standalone ScreenCast-only path keeps `PersistMode::ExplicitlyRevoked` and persists the
+     opaque `restore_token` in `$XDG_DATA_HOME/tsukaima-agent/portal-token.json` (`0o600`
+     permissions) so subsequent restarts restore the PipeWire node silently.
    - Consumes `DMA-BUF` / `MemFd` buffers directly from PipeWire into a latest-frame ring buffer.
 2. **X11 Fallback (MIT-SHM)**:
    - When `WAYLAND_DISPLAY` is absent or the portal is unavailable (e.g. Xorg/i3/XFCE/Xvfb), opens a
@@ -336,9 +338,10 @@ vector overlay contract:
     `blockedAppPatterns` (password managers, banking, polkit/sudo) before forwarding to the node.
   - Physical human input detected by the Rust agent immediately revokes AI execution regardless of
     network connectivity and notifies the gateway via `human.intervened`.
-- **Portal Consent Persistence**: The XDG Desktop Portal `restore_token` is stored user-privately
-  (`0o600`), revocable at any time through desktop OS privacy settings (GNOME Settings / KDE System
-  Settings) or by deleting the state file.
+- **Portal Consent Persistence**: Only the standalone ScreenCast path stores `restore_token`
+  user-privately (`0o600`), revocable at any time through desktop OS privacy settings (GNOME
+  Settings / KDE System Settings) or by deleting the state file. The unified
+  `RemoteDesktop + ScreenCast` path uses `PersistMode::DoNot` and never persists a token.
 
 ## 9. Split PR delivery plan, acceptance criteria, and test matrix
 

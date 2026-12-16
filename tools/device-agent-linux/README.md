@@ -6,7 +6,7 @@ High-performance native Rust device-control agent for Linux desktops implementin
 
 - **Zero-C-Dependency Default Release Build**: Pure-Rust Linux desktop backends (`ashpd`, `x11rb`, `evdev`, `zbus`) are enabled **by default**, so `cargo build --release` works on any Linux desktop out of the box with **zero C system development headers**.
 - **Unified Wayland Portal & X11 Auto-Detection (`--backend auto`)**:
-  - **Wayland (`$WAYLAND_DISPLAY`)**: Unified `org.freedesktop.portal.RemoteDesktop` + `ScreenCast` session (single OS consent dialog, `restore_token` persisted at `0600`), PipeWire capture via `gst-launch-1.0 pipewiresrc` (with optional `pipewire-native` C acceleration and adaptive `grim` wlroots fallback for Hyprland/Sway), RemoteDesktop D-Bus input (`NotifyPointer*` / `NotifyKeyboard*` for KDE Plasma 6 & GNOME Wayland, with optional `wayland-eis` `reis` acceleration), and Hyprland/Sway compositor IPC active-window detection.
+  - **Wayland (`$WAYLAND_DISPLAY`)**: Unified `org.freedesktop.portal.RemoteDesktop` + `ScreenCast` session (single OS consent dialog; XDG Desktop Portal forbids persisting `RemoteDesktop` sessions, so it uses `PersistMode::DoNot`), PipeWire capture via `gst-launch-1.0 pipewiresrc` (with optional `pipewire-native` C acceleration and adaptive `grim` wlroots fallback for Hyprland/Sway), RemoteDesktop D-Bus input (`NotifyPointer*` / `NotifyKeyboard*` for KDE Plasma 6 & GNOME Wayland, with optional `wayland-eis` `reis` acceleration), and Hyprland/Sway compositor IPC active-window detection.
   - **X11 (`$DISPLAY`)**: Adaptive background `get_image` capture pump (2 FPS idle, 30–60 FPS while streaming), `_NET_ACTIVE_WINDOW` / `_NET_WM_NAME` / `WM_CLASS` / `_NET_WM_PID` metadata, persistent XTest input with keyboard mapping, and `query_pointer` drift detection for `human.intervened`.
   - **`/dev/uinput` (`evdev`)**: Persistent `VirtualDevice` (`FAST_INPUT`, ASCII `type_text`, `hotkey`, `release_all_keys`) plus background physical `/dev/input/event*` monitor for `human.intervened`.
   - **AT-SPI2 (`zbus`)**: Bounded `org.a11y.Bus` traversal normalized to `[0..1000]` with `#ref` labels and graceful degradation if desktop accessibility is disabled.
@@ -101,10 +101,12 @@ tsukaima-device-agent uninstall-service
 
 ## Wayland Portal `restore_token` Behavior
 
-When running on Wayland (`--backend auto` or `--backend wayland`), the agent opens a single unified `RemoteDesktop` + `ScreenCast` session with `PersistMode::ExplicitlyRevoked` and persists the returned `restore_token` atomically (mode `0600`) to:
+When running on Wayland (`--backend auto` or `--backend wayland`), the agent opens a single unified `RemoteDesktop` + `ScreenCast` session with `PersistMode::DoNot`. XDG Desktop Portal rejects persistence (`PersistMode::ExplicitlyRevoked` / `restore_token`) for `RemoteDesktop` sessions, which previously caused `Screencast::select_sources` to fail and forced an X11/XWayland fallback.
+
+The standalone ScreenCast-only path (`--backend uinput` when capture uses ScreenCast without input) still persists its opaque `restore_token` atomically (mode `0600`) to:
 
 ```text
 ~/.local/share/tsukaima-agent/portal-token.json
 ```
 
-(or `$XDG_DATA_HOME/tsukaima-agent/portal-token.json` when `XDG_DATA_HOME` is set). On subsequent restarts, the stored `restore_token` is supplied to `select_devices` and `select_sources` so GNOME Shell, KDE Plasma 6, and wlroots portals re-authorize the session silently without prompting again. Delete the file to force a fresh consent prompt.
+(or `$XDG_DATA_HOME/tsukaima-agent/portal-token.json` when `XDG_DATA_HOME` is set). On subsequent restarts, the stored `restore_token` is supplied to `select_sources` so GNOME Shell, KDE Plasma 6, and wlroots portals re-authorize ScreenCast silently without prompting again. Delete the file to force a fresh consent prompt.

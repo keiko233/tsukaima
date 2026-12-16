@@ -274,3 +274,36 @@ export const deviceSshAgentManageResultSchema = z.object({
 	version: z.string().min(1).optional(),
 });
 export type DeviceSshAgentManageResult = z.infer<typeof deviceSshAgentManageResultSchema>;
+
+export const deviceSshAgentInstallCommandInputSchema = z.object({
+	allowShellExec: z.boolean().optional(),
+	downloadBaseUrl: z.string().url().optional(),
+	nodeId: z
+		.string()
+		.regex(/^[A-Za-z0-9._:-]{1,96}$/u, "Expected valid nodeId identifier (1-96 safe chars)")
+		.optional(),
+	nodeName: z.string().trim().min(1).max(80).optional(),
+	releaseVersion: z
+		.string()
+		.regex(/^(latest|v?\d+\.\d+\.\d+([-.][0-9A-Za-z.]+)?)$/u, "Expected 'latest' or semver tag")
+		.optional(),
+	targetId: z
+		.string()
+		.regex(/^[A-Za-z0-9._:@-]{1,128}$/u, "Expected valid targetId identifier (1-128 safe chars)")
+		.optional(),
+	ttlSeconds: z.number().int().min(1).max(900).optional(),
+});
+export type DeviceSshAgentInstallCommandInput = z.infer<
+	typeof deviceSshAgentInstallCommandInputSchema
+>;
+
+export const deviceSshAgentInstallCommandSchema = z.object({
+	command: z.string().min(1),
+	curlCommand: z.string().min(1),
+	expiresAtMs: z.number().int().positive(),
+	nodeId: z.string().min(1),
+	targetId: z.string().min(1),
+	url: z.string().url(),
+	wgetCommand: z.string().min(1),
+});
+export type DeviceSshAgentInstallCommand = z.infer<typeof deviceSshAgentInstallCommandSchema>;

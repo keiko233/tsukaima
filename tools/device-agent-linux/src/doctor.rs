@@ -205,7 +205,7 @@ fn check_gstreamer_and_grim() -> DoctorCheck {
                 "grim available for wlroots fallback, but GStreamer pipewiresrc missing (gst-launch-1.0={has_gst_launch}, pipewiresrc={has_pw_src})"
             ),
             hint: Some(
-                "Install gstreamer1.0-tools and gstreamer1.0-pipewire for zero-C-dep PipeWire streaming."
+                "Install gst-launch-1.0 and gst-plugin-pipewire (Arch) or gstreamer1.0-tools + gstreamer1.0-pipewire (Debian/Ubuntu) for zero-C-dep PipeWire streaming."
                     .into(),
             ),
         }
@@ -215,7 +215,7 @@ fn check_gstreamer_and_grim() -> DoctorCheck {
             status: CheckStatus::Missing,
             detail: "Neither gst-launch-1.0 (pipewiresrc) nor grim found in PATH".into(),
             hint: Some(
-                "Install gstreamer1.0-tools + gstreamer1.0-pipewire (or grim on Sway/Hyprland)."
+                "Install gst-plugin-pipewire (Arch) or gstreamer1.0-tools + gstreamer1.0-pipewire (Debian/Ubuntu), or grim on Sway/Hyprland."
                     .into(),
             ),
         }

@@ -5,12 +5,15 @@ import { join } from "node:path";
 import type { MachineTokenCreated, MachineTokenSummary } from "@tsukaima/contracts";
 import {
 	DEVICE_ACT_TOOL,
+	DEVICE_AGENT_SCRIPT_INGRESS_SUBPATH,
 	DEVICE_ISSUE_TOKEN_RPC,
 	DEVICE_LIST_TOKENS_RPC,
 	DEVICE_LIST_TOOL,
 	DEVICE_OBSERVE_TOOL,
 	DEVICE_REVOKE_TOKEN_RPC,
 	DEVICE_SNAPSHOT_RPC,
+	DEVICE_SSH_AGENT_INSTALL_COMMAND_RPC,
+	type AgentInstallCommand,
 	type DeviceControlSnapshot,
 } from "@tsukaima-plugin/device-control";
 import {
@@ -223,5 +226,59 @@ describe("device-control <-> device-node over main server single-port ingress & 
 		expect(notifications).toHaveLength(3);
 		expect(notifications[2]?.summary).toBeNull();
 		unsub();
+	});
+
+	test("serves a short-lived one-time device-agent.sh install script from a signed RPC URL", async () => {
+		const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-dc-agent-install-"));
+		directories.push(directory);
+
+		const { app, auth, lifecycle } = createApp({
+			TSUKAIMA_ADMIN_PASSWORD: TEST_ADMIN.password,
+			TSUKAIMA_ADMIN_USERNAME: TEST_ADMIN.username,
+			TSUKAIMA_AUTH_SECRET: "example-auth-secret-placeholder-for-unit-tests-03",
+			TSUKAIMA_DATA_DIR: directory,
+		});
+		app.listen({ hostname: "127.0.0.1", port: 0 });
+		const port = app.server?.port;
+		if (port === undefined) throw new Error("expected Elysia listener port");
+		const baseHttp = `http://127.0.0.1:${port}`;
+		lifecycle.pluginHost.ingress.setPublicBaseUrl(baseHttp);
+
+		await lifecycle.start();
+		await auth.ensureInitialized();
+
+		try {
+			const generated = (await lifecycle.pluginHost.invokeRpc(
+				DEVICE_SSH_AGENT_INSTALL_COMMAND_RPC,
+				{ nodeId: "linux-agent:example-box", targetId: "linux:agent:example-box" },
+			)) as AgentInstallCommand;
+			expect(generated.command).toBe(generated.curlCommand);
+			expect(generated.curlCommand).toContain("curl -fsSL ");
+			expect(generated.curlCommand).toContain(" | sh");
+			expect(generated.url).toContain(DEVICE_AGENT_SCRIPT_INGRESS_SUBPATH);
+			expect(generated.url).not.toContain("tsk_m_");
+
+			const head = await fetch(generated.url, { method: "HEAD" });
+			expect(head.status).toBe(200);
+			expect(head.headers.get("content-type")).toContain("text/x-shellscript");
+
+			const response = await fetch(generated.url);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("cache-control")).toBe("no-store");
+			const script = await response.text();
+			expect(script).toContain("tsk_m_");
+			expect(script).toContain("--node-id linux-agent:example-box");
+			expect(script).toContain("--target-id linux:agent:example-box");
+			expect(script).toContain(
+				`--gateway-url ${baseHttp.replace(/^http:/u, "ws:")}/ws/plugins/device-control/node`,
+			);
+
+			const replay = await fetch(generated.url);
+			expect(replay.status).toBe(410);
+		} finally {
+			auth.stop();
+			await lifecycle.stop();
+			await app.stop(true);
+		}
 	});
 });
