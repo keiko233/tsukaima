@@ -835,6 +835,15 @@ describe("TanStackConversationHost", () => {
 					type: "image",
 				},
 			]);
+			// Inline image must remain ephemeral and NOT be persisted into durable transcript
+			const persistedSession = await (
+				host as unknown as {
+					openSession: (id: string) => Promise<{ transcript: () => Promise<unknown[]> }>;
+				}
+			).openSession(convId);
+			const persistedTranscript = await persistedSession.transcript();
+			expect(JSON.stringify(persistedTranscript)).toContain("Target: linux:workstation (1280x720)");
+			expect(JSON.stringify(persistedTranscript)).not.toContain(samplePngB64);
 		} finally {
 			await host.close();
 		}

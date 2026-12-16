@@ -491,3 +491,36 @@ export function mergeNativeModelContext(
 	if (lastModelIndex < 0) return [...providerMessages, ...missing];
 	return [...modelMessages.slice(0, lastModelIndex + 1), ...providerMessages.slice(0, -1)];
 }
+
+export function extractDiscoveredToolsFromMessages(messages: readonly ModelMessage[]): string[] {
+	const searchCallIds = new Set<string>();
+	for (const msg of messages) {
+		if (msg.role !== "assistant" || msg.toolCalls === undefined) continue;
+		for (const call of msg.toolCalls) {
+			if (call.function.name === "tool_search") searchCallIds.add(call.id);
+		}
+	}
+	if (searchCallIds.size === 0) return [];
+	const discovered: string[] = [];
+	for (const msg of messages) {
+		if (msg.role !== "tool" || msg.toolCallId === undefined || !searchCallIds.has(msg.toolCallId)) {
+			continue;
+		}
+		try {
+			const parsed = JSON.parse(modelMessageText(msg)) as { tools?: unknown };
+			if (Array.isArray(parsed.tools)) {
+				for (const item of parsed.tools) {
+					if (
+						typeof item === "object" &&
+						item !== null &&
+						"name" in item &&
+						typeof (item as { name: unknown }).name === "string"
+					) {
+						discovered.push((item as { name: string }).name);
+					}
+				}
+			}
+		} catch {}
+	}
+	return discovered;
+}

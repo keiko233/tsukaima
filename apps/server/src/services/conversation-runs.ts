@@ -1,15 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { LiveRunSnapshot } from "@tsukaima/core";
 import {
 	type RunRound,
 	type RunSegmentStatus,
 	type RunSegmentSummary,
 	type RunSegmentTriggerKind,
-	type RunStep,
 	type RunToolCall,
-	runRoundSchema,
 } from "@tsukaima/contracts";
+import {
+	durationMs,
+	roundsToRunSteps,
+	type SegmentRow,
+	statusOf,
+	toSegmentHeaderSummary,
+	toSegmentSummary,
+} from "./conversation-runs-helpers.ts";
+
+export { roundsToRunSteps };
 import {
 	conversationRunSegments,
 	conversationRuns,
@@ -18,7 +26,6 @@ import {
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
 
-type SegmentRow = typeof conversationRunSegments.$inferSelect;
 type RunRow = typeof conversationRuns.$inferSelect;
 
 /** Timeline anchor of one segment, as a live run and a message row both reference it. */
@@ -270,35 +277,6 @@ class SegmentRoundAccumulator {
 	}
 }
 
-const SEGMENT_STATUSES: ReadonlySet<string> = new Set([
-	"running",
-	"steered",
-	"completed",
-	"interrupted",
-	"failed",
-	"suppressed",
-]);
-
-function parseRounds(json: string): RunRound[] {
-	try {
-		const parsed = runRoundSchema.array().safeParse(JSON.parse(json));
-		return parsed.success ? parsed.data : [];
-	} catch {
-		return [];
-	}
-}
-
-function statusOf(value: string): RunSegmentStatus {
-	return SEGMENT_STATUSES.has(value) ? (value as RunSegmentStatus) : "running";
-}
-
-function durationMs(startedAt: string, endedAt: string): number {
-	const start = Date.parse(startedAt);
-	const end = Date.parse(endedAt);
-	if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
-	return Math.max(0, Math.round(end - start));
-}
-
 function toAnchor(segment: SegmentRow): ConversationRunAnchor {
 	return {
 		runId: segment.runId,
@@ -308,74 +286,6 @@ function toAnchor(segment: SegmentRow): ConversationRunAnchor {
 		triggerKind: segment.triggerKind,
 		status: statusOf(segment.status),
 	};
-}
-
-function toSegmentSummary(segment: SegmentRow): RunSegmentSummary {
-	return {
-		durationMs: segment.durationMs,
-		endedAt: segment.endedAt,
-		failureDetail: segment.failureDetail,
-		finalMessageId: segment.finalMessageId,
-		id: segment.id,
-		rounds: parseRounds(segment.roundsJson),
-		runId: segment.runId,
-		segmentIndex: segment.segmentIndex,
-		seq: segment.seq,
-		startedAt: segment.startedAt,
-		status: statusOf(segment.status),
-		triggerKind: segment.triggerKind,
-		triggerMessageId: segment.triggerMessageId,
-	};
-}
-
-/**
- * Persist one structured round as the same step chain the transcript already renders.
- *
- * Segments are the durable source of truth after a run ends, so a reader that only knows the
- * step protocol must still be able to expand an answer without reading provider entries.
- */
-export function roundsToRunSteps(rounds: readonly RunRound[]): RunStep[] {
-	const steps: RunStep[] = [];
-	let call = 0;
-	let elapsedMs = 0;
-	for (const round of rounds) {
-		call += 1;
-		const startedAtMs = elapsedMs;
-		const endMs =
-			round.durationMs === undefined ? undefined : startedAtMs + Math.max(0, round.durationMs);
-		steps.push({
-			attempt: 1,
-			call,
-			...(endMs === undefined ? {} : { endedAtMs: endMs }),
-			...(round.failure === undefined ? {} : { error: round.failure }),
-			kind: "model",
-			...(round.model === undefined
-				? {}
-				: { modelId: round.model.modelId, providerId: round.model.providerId }),
-			startedAtMs,
-			status: round.stopReason === "error" ? "failed" : "done",
-		});
-		if (round.thinking !== undefined && round.thinking.trim().length > 0) {
-			steps.push({ kind: "thinking", text: round.thinking });
-		}
-		if (round.intermediateText !== undefined && round.intermediateText.trim().length > 0) {
-			steps.push({ kind: "text", text: round.intermediateText });
-		}
-		for (const tool of round.toolCalls) {
-			steps.push({
-				argumentsText: tool.argumentsText,
-				isError: tool.isError,
-				kind: "tool",
-				output: tool.output,
-				toolName: tool.toolName,
-			});
-		}
-		if (round.failure !== undefined && round.stopReason === "error") {
-			steps.push({ detail: round.failure, kind: "failure" });
-		}
-		elapsedMs = endMs ?? elapsedMs;
-	}
-	return steps;
 }
 
 /**
@@ -725,23 +635,78 @@ export class ConversationRunService {
 		return finalSegment === undefined ? undefined : toSegmentSummary(finalSegment);
 	}
 
+	#segmentRangeFilters(
+		conversationId: string,
+		range: {
+			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly maxSeq?: number | undefined;
+			readonly minSeq?: number | undefined;
+		},
+	) {
+		const filters = [eq(conversationRunSegments.conversationId, conversationId)];
+		const seqFilters = [];
+		if (range.minSeq !== undefined)
+			seqFilters.push(sql`${conversationRunSegments.seq} >= ${range.minSeq}`);
+		if (range.maxSeq !== undefined)
+			seqFilters.push(sql`${conversationRunSegments.seq} <= ${range.maxSeq}`);
+		const finalMessageIds = range.finalMessageIds?.filter((id) => id.length > 0) ?? [];
+		const messageFilter =
+			finalMessageIds.length === 0
+				? undefined
+				: inArray(conversationRunSegments.finalMessageId, finalMessageIds);
+		if (seqFilters.length === 0) {
+			if (messageFilter !== undefined) filters.push(messageFilter);
+			return filters;
+		}
+		const seqCondition = seqFilters.length === 1 ? seqFilters[0]! : and(...seqFilters)!;
+		filters.push(messageFilter === undefined ? seqCondition : or(seqCondition, messageFilter)!);
+		return filters;
+	}
+
 	async listSegmentsForConversation(
 		conversationId: string,
-		range: { readonly minSeq?: number | undefined; readonly maxSeq?: number | undefined } = {},
+		range: {
+			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly maxSeq?: number | undefined;
+			readonly minSeq?: number | undefined;
+		} = {},
 	): Promise<RunSegmentSummary[]> {
-		const filters = [eq(conversationRunSegments.conversationId, conversationId)];
-		if (range.minSeq !== undefined) {
-			filters.push(sql`${conversationRunSegments.seq} >= ${range.minSeq}`);
-		}
-		if (range.maxSeq !== undefined) {
-			filters.push(sql`${conversationRunSegments.seq} <= ${range.maxSeq}`);
-		}
 		const rows = await this.#db()
 			.select()
 			.from(conversationRunSegments)
-			.where(and(...filters))
+			.where(and(...this.#segmentRangeFilters(conversationId, range)))
 			.orderBy(asc(conversationRunSegments.seq), asc(conversationRunSegments.segmentIndex));
 		return rows.map(toSegmentSummary);
+	}
+
+	async listSegmentHeadersForConversation(
+		conversationId: string,
+		range: {
+			readonly finalMessageIds?: readonly string[] | undefined;
+			readonly maxSeq?: number | undefined;
+			readonly minSeq?: number | undefined;
+		} = {},
+	): Promise<RunSegmentSummary[]> {
+		const rows = await this.#db()
+			.select({
+				durationMs: conversationRunSegments.durationMs,
+				endedAt: conversationRunSegments.endedAt,
+				failureDetail: conversationRunSegments.failureDetail,
+				finalMessageId: conversationRunSegments.finalMessageId,
+				id: conversationRunSegments.id,
+				roundCount: sql<number>`coalesce(json_array_length(${conversationRunSegments.roundsJson}), 0)`,
+				runId: conversationRunSegments.runId,
+				segmentIndex: conversationRunSegments.segmentIndex,
+				seq: conversationRunSegments.seq,
+				startedAt: conversationRunSegments.startedAt,
+				status: conversationRunSegments.status,
+				triggerKind: conversationRunSegments.triggerKind,
+				triggerMessageId: conversationRunSegments.triggerMessageId,
+			})
+			.from(conversationRunSegments)
+			.where(and(...this.#segmentRangeFilters(conversationId, range)))
+			.orderBy(asc(conversationRunSegments.seq), asc(conversationRunSegments.segmentIndex));
+		return rows.map(toSegmentHeaderSummary);
 	}
 
 	/**

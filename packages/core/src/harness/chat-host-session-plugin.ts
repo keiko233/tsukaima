@@ -1,6 +1,7 @@
 import {
 	type AnyTextAdapter,
 	type ChatMiddleware,
+	type ContentPart,
 	EventType,
 	type ModelMessage,
 	type StreamChunk,
@@ -111,6 +112,7 @@ export class ChatHostSessionPlugin {
 	private readonly runTurnMetadata = new Map<string, TurnControl>();
 	private readonly recoveredTurns = new Map<string, RecoveredTurn>();
 	private readonly nativeJoinContexts = new Set<string>();
+	private readonly ephemeralToolImages = new Map<string, Map<string, readonly ContentPart[]>>();
 	private readonly deps: ChatHostSessionPluginDeps;
 
 	constructor(deps: ChatHostSessionPluginDeps) {
@@ -167,6 +169,9 @@ export class ChatHostSessionPlugin {
 							onDiscovered: async (names) => {
 								await this.deps.recordDiscoveredTools(threadId, names);
 							},
+							onEphemeralToolImages: (callId, parts) => {
+								this.stashEphemeralToolImages(threadId, callId, parts);
+							},
 							surface: kind === "workspace" ? "workspace" : kind === "goal" ? "goal" : "chat",
 							threadId,
 						});
@@ -196,6 +201,8 @@ export class ChatHostSessionPlugin {
 								await this.deps.nativeEnvelopeIds(threadId),
 							);
 						}
+
+						providerMessages = this.injectEphemeralToolImages(threadId, providerMessages);
 
 						const sampling = samplingOverrides(policyState.policy.generation);
 						const mergedModelOptions =
@@ -543,8 +550,12 @@ export class ChatHostSessionPlugin {
 			const replacement = [...this.runsByOperation.values()]
 				.filter((candidate) => this.deps.getOperationThread(candidate.operationId) === threadId)
 				.at(-1);
-			if (replacement === undefined) this.activeRuns.delete(threadId);
-			else this.activeRuns.set(threadId, replacement);
+			if (replacement === undefined) {
+				this.activeRuns.delete(threadId);
+				this.ephemeralToolImages.delete(threadId);
+			} else {
+				this.activeRuns.set(threadId, replacement);
+			}
 		}
 		if (this.deps.options.onLiveRun !== undefined) {
 			this.deps.options.onLiveRun({
@@ -552,6 +563,49 @@ export class ChatHostSessionPlugin {
 				...(failure === undefined ? {} : { failure }),
 			});
 		}
+	}
+
+	private stashEphemeralToolImages(
+		threadId: string,
+		callId: string,
+		parts: readonly ContentPart[],
+	): void {
+		if (parts.length === 0) return;
+		let byCall = this.ephemeralToolImages.get(threadId);
+		if (byCall === undefined) {
+			byCall = new Map();
+			this.ephemeralToolImages.set(threadId, byCall);
+		}
+		byCall.delete(callId);
+		byCall.set(callId, parts);
+		while (byCall.size > 4) {
+			const oldest = byCall.keys().next().value;
+			if (oldest === undefined) break;
+			byCall.delete(oldest);
+		}
+	}
+
+	private injectEphemeralToolImages(threadId: string, messages: ModelMessage[]): ModelMessage[] {
+		const byCall = this.ephemeralToolImages.get(threadId);
+		if (byCall === undefined || byCall.size === 0) return messages;
+		let mutated = false;
+		const next = messages.map((msg) => {
+			if (msg.role !== "tool" || msg.toolCallId === undefined) return msg;
+			const parts = byCall.get(msg.toolCallId);
+			if (parts === undefined || parts.length === 0) return msg;
+			mutated = true;
+			const content: ContentPart[] = [];
+			if (typeof msg.content === "string") {
+				if (msg.content.length > 0) {
+					content.push({ content: msg.content, type: "text" });
+				}
+			} else if (Array.isArray(msg.content)) {
+				content.push(...msg.content);
+			}
+			content.push(...parts);
+			return { ...msg, content };
+		});
+		return mutated ? next : messages;
 	}
 
 	private emitLiveRunSnapshot(threadId: string, run: RunTrackState): void {

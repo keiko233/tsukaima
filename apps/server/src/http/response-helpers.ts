@@ -1,3 +1,4 @@
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import type { McpOAuthCallbackOutcome } from "@tsukaima/contracts";
 
 /**
@@ -108,4 +109,88 @@ export async function resolveRequestThreadId(request: Request): Promise<string |
 		}
 	}
 	return undefined;
+}
+
+const MIN_COMPRESS_BYTES = 1_024;
+const JSON_CONTENT_TYPE = /^application\/(?:[a-z0-9.+-]+\+)?json\b/iu;
+
+function negotiateEncoding(acceptEncoding: string | null): "br" | "gzip" | undefined {
+	if (acceptEncoding === null || acceptEncoding.trim().length === 0) return undefined;
+	let brQ = 0;
+	let gzipQ = 0;
+	for (const part of acceptEncoding.split(",")) {
+		const [rawCoding, ...params] = part.trim().toLowerCase().split(";");
+		const coding = rawCoding?.trim();
+		if (coding !== "br" && coding !== "gzip") continue;
+		let q = 1;
+		for (const param of params) {
+			const [key, value] = param.trim().split("=");
+			if (key === "q" && value !== undefined) {
+				const parsed = Number.parseFloat(value);
+				if (Number.isFinite(parsed)) q = Math.max(0, Math.min(1, parsed));
+			}
+		}
+		if (coding === "br") brQ = Math.max(brQ, q);
+		if (coding === "gzip") gzipQ = Math.max(gzipQ, q);
+	}
+	if (brQ === 0 && gzipQ === 0) return undefined;
+	return brQ >= gzipQ ? "br" : "gzip";
+}
+
+/**
+ * Negotiated brotli/gzip compression for JSON RPC responses. Leaves SSE, WebSocket, binary media,
+ * already-encoded, and tiny payloads untouched.
+ */
+export async function maybeCompressJsonResponse(
+	request: Request,
+	response: Response,
+): Promise<Response> {
+	if (request.method === "HEAD" || response.body === null) return response;
+	if (response.status === 204 || response.status === 304) return response;
+	if (response.headers.has("content-encoding")) return response;
+	const contentType = response.headers.get("content-type") ?? "";
+	if (!JSON_CONTENT_TYPE.test(contentType)) return response;
+	const encoding = negotiateEncoding(request.headers.get("accept-encoding"));
+	if (encoding === undefined) return response;
+
+	const raw = new Uint8Array(await response.arrayBuffer());
+	if (raw.byteLength < MIN_COMPRESS_BYTES) {
+		return new Response(raw, {
+			headers: response.headers,
+			status: response.status,
+			statusText: response.statusText,
+		});
+	}
+
+	const compressed =
+		encoding === "br"
+			? brotliCompressSync(raw, {
+					params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
+				})
+			: gzipSync(raw, { level: 6 });
+
+	const headers = new Headers(response.headers);
+	const existingVary = headers.get("vary");
+	if (existingVary === null) {
+		headers.set("vary", "Accept-Encoding");
+	} else if (!existingVary.toLowerCase().includes("accept-encoding")) {
+		headers.set("vary", `${existingVary}, Accept-Encoding`);
+	}
+
+	if (compressed.byteLength >= raw.byteLength) {
+		headers.set("content-length", String(raw.byteLength));
+		return new Response(raw, {
+			headers,
+			status: response.status,
+			statusText: response.statusText,
+		});
+	}
+
+	headers.set("content-encoding", encoding);
+	headers.set("content-length", String(compressed.byteLength));
+	return new Response(compressed, {
+		headers,
+		status: response.status,
+		statusText: response.statusText,
+	});
 }

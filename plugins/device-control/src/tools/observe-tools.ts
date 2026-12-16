@@ -103,7 +103,8 @@ export function registerDeviceObserveTools(
 					type: "boolean",
 				},
 				includeInlineImage: {
-					description: "Attach the captured frame directly for vision models (default true).",
+					description:
+						"Attach the captured frame ephemerally for the current turn's vision model (default true; stored durably in MediaStore by mediaId).",
 					type: "boolean",
 				},
 				includeUiTree: {

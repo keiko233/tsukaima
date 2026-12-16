@@ -34,7 +34,10 @@ export type ConversationTimelineItem =
 
 function hasSegmentActivity(segment: RunSegmentSummary): boolean {
 	return (
-		segment.rounds.length > 0 || segment.status === "failed" || segment.status === "interrupted"
+		segment.rounds.length > 0 ||
+		(segment.roundCount ?? 0) > 0 ||
+		segment.status === "failed" ||
+		segment.status === "interrupted"
 	);
 }
 

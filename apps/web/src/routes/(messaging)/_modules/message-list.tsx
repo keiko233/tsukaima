@@ -214,6 +214,7 @@ export function MessageList({
 											onJumpToMessage={jumpToMessage}
 											onRequestMode={onRequestMode}
 											phase={row.active ? phase : undefined}
+											sessionId={sessionId}
 										/>
 									)}
 								</div>

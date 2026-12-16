@@ -13,6 +13,8 @@ export interface IngestObservationOptions {
 }
 
 const DEFAULT_LLM_MAX_WIDTH = 1_280;
+const FALLBACK_INLINE_MAX_WIDTH = 800;
+const MAX_INLINE_IMAGE_BYTES = 512 * 1024;
 
 export function formatCompactUiTree(nodes: readonly DeviceUiNode[]): string {
 	if (nodes.length === 0) return "(no accessibility/UI nodes extracted)";
@@ -206,14 +208,41 @@ export async function ingestObservationResult(
 		...(compactTree === undefined ? [] : ["UI hierarchy:", compactTree]),
 	];
 
+	let inlineFrame = includeInlineImage ? effectiveFrame : undefined;
+	if (
+		inlineFrame !== undefined &&
+		effectiveBytes !== undefined &&
+		effectiveBytes.byteLength > MAX_INLINE_IMAGE_BYTES &&
+		inlineFrame.width > FALLBACK_INLINE_MAX_WIDTH
+	) {
+		const compact = renderSomAndScaleFrame(
+			{
+				bytes: effectiveBytes,
+				maxWidth: FALLBACK_INLINE_MAX_WIDTH,
+				mimeType: inlineFrame.mimeType,
+				somGrid: false,
+			},
+			{ height: inlineFrame.height, width: inlineFrame.width },
+		);
+		if (compact.bytes.byteLength < effectiveBytes.byteLength) {
+			inlineFrame = {
+				...inlineFrame,
+				base64Data: Buffer.from(compact.bytes).toString("base64"),
+				height: compact.height,
+				mimeType: compact.mimeType,
+				width: compact.width,
+			};
+		}
+	}
+
 	const toolResult: ToolResult = {
 		content: [{ text: summaryLines.join("\n"), type: "text" }],
-		...(includeInlineImage && effectiveFrame !== undefined
+		...(inlineFrame !== undefined
 			? {
 					images: [
 						{
-							data: effectiveFrame.base64Data,
-							mimeType: effectiveFrame.mimeType,
+							data: inlineFrame.base64Data,
+							mimeType: inlineFrame.mimeType,
 						},
 					],
 				}

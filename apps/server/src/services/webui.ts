@@ -264,6 +264,7 @@ async function readSessionBaseline(
 ): Promise<SessionBaseline | null> {
 	const baseline = await lifecycle.sessionBaselines.read(sessionId);
 	if (baseline === null || baseline.status !== "ready") return baseline;
+	if (baseline.summaryText !== null && baseline.summaryText.length > 0) return baseline;
 	const summaryText =
 		(await lifecycle.conversationHost?.readBaselineSummary(durableConversationId)) ?? null;
 	if (summaryText === baseline.summaryText) return baseline;
@@ -405,8 +406,22 @@ export async function getSessionContextStats(
 		sandboxWorkspaceEnabled: policy.sandboxWorkspaceEnabled === true,
 		workspaceDelegationEnabled: policy.workspaceDelegationEnabled === true,
 	});
+	const [transcriptAggregate] = await database
+		.select({
+			messageCount: sql<number>`count(*)`,
+			totalChars: sql<number>`coalesce(sum(length(${messages.contentText})), 0)`,
+		})
+		.from(messages)
+		.where(eq(messages.conversationId, sessionId));
+	const fallbackTranscriptStats = {
+		messageCount: Number(transcriptAggregate?.messageCount ?? 0),
+		messagesTokens: Math.ceil(Number(transcriptAggregate?.totalChars ?? 0) / 4),
+	};
 	const [inspection, contextDetails, baseline] = await Promise.all([
-		host.inspectConversationContext(session.durableConversationId, { omittedTools }),
+		host.inspectConversationContext(session.durableConversationId, {
+			fallbackTranscriptStats,
+			omittedTools,
+		}),
 		lifecycle.contextProvider.inspectContext(session.durableConversationId),
 		readSessionBaseline(lifecycle, sessionId, session.durableConversationId),
 	]);
@@ -976,21 +991,38 @@ export async function listMessagePage(
 		.where(filters)
 		.orderBy(desc(seqGroup), desc(messages.seq), desc(messages.occurredAt), desc(messages.id))
 		.limit(limit + 1);
+	const hasOlder = rows.length > limit;
 	const pageRows = rows.slice(0, limit);
 	const oldest = pageRows.at(-1);
 	const orderedRows = pageRows.toReversed();
 	const seqs = orderedRows.map((row) => row.seq).filter((seq) => seq > 0);
-	const minSeq = seqs.length === 0 ? 0 : Math.min(...seqs);
-	const maxSeq = seqs.length === 0 ? minSeq : Math.max(...seqs);
-	const runSegments =
-		orderedRows.length === 0
-			? input.cursor === undefined
-				? await lifecycle.conversationRuns.listSegmentsForConversation(input.sessionId)
-				: []
-			: await lifecycle.conversationRuns.listSegmentsForConversation(
-					input.sessionId,
-					input.cursor === undefined ? { minSeq } : { maxSeq, minSeq },
-				);
+	const minSeq = seqs.length === 0 ? undefined : Math.min(...seqs);
+	const maxSeq = seqs.length === 0 ? undefined : Math.max(...seqs);
+	const pageMessageIds = orderedRows.map((row) => row.id);
+	let runSegments: RunSegmentSummary[];
+	if (orderedRows.length === 0) {
+		runSegments =
+			input.cursor === undefined
+				? await lifecycle.conversationRuns.listSegmentHeadersForConversation(input.sessionId)
+				: [];
+	} else if (input.cursor !== undefined) {
+		runSegments =
+			minSeq === undefined || maxSeq === undefined
+				? []
+				: await lifecycle.conversationRuns.listSegmentHeadersForConversation(input.sessionId, {
+						finalMessageIds: pageMessageIds,
+						maxSeq,
+						minSeq,
+					});
+	} else {
+		runSegments =
+			hasOlder && minSeq !== undefined
+				? await lifecycle.conversationRuns.listSegmentHeadersForConversation(input.sessionId, {
+						finalMessageIds: pageMessageIds,
+						minSeq,
+					})
+				: await lifecycle.conversationRuns.listSegmentHeadersForConversation(input.sessionId);
+	}
 	return {
 		baseline: await readSessionBaseline(lifecycle, input.sessionId, session.durableConversationId),
 		messages: await toMessageSummaries(database, orderedRows, [session]),

@@ -66,7 +66,19 @@ function preferSegment(
 	) {
 		return candidateEnded > currentEnded ? candidate : current;
 	}
-	// Same state: a copied segment with more rounds or a later input is the newer read.
+	// Same state: never let an unloaded header overwrite already-loaded rounds.
+	if (
+		candidate.roundsLoaded === false &&
+		current.roundsLoaded !== false &&
+		current.rounds.length > 0
+	) {
+		return {
+			...candidate,
+			roundCount: current.roundCount ?? current.rounds.length,
+			rounds: current.rounds,
+			roundsLoaded: true,
+		};
+	}
 	if (candidate.rounds.length < current.rounds.length) return current;
 	return candidate;
 }
