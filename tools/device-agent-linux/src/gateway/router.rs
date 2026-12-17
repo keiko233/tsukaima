@@ -25,11 +25,12 @@ use crate::protocol::binary::{
     TskbFrame, VideoCodecId,
 };
 use crate::protocol::control::{
-    is_forbidden_key_chord, normalized_bounds_to_rect10k, now_ms, now_us, rect10k_center,
-    rect10k_to_normalized_bounds, ActRequest, ActResult, ActionChunk, ActionChunkResult,
-    ActionStep, ActiveApp, FastActionStep, FastPathExitReason, HostCommandPayload, NodeEnvelope,
-    NodeEventPayload, ObservationResult, ObserveBinaryMeta, ObserveOptions, Resolution,
-    StreamStartRequest, TargetDescriptor, UiNode, UiSelector, VideoChunkMeta,
+    base64_encode, is_forbidden_key_chord, normalized_bounds_to_rect10k, now_ms, now_us,
+    rect10k_center, rect10k_to_normalized_bounds, ActRequest, ActResult, ActionChunk,
+    ActionChunkResult, ActionStep, ActiveApp, CapturedFrame, FastActionStep, FastPathExitReason,
+    HostCommandPayload, NodeEnvelope, NodeEventPayload, ObservationResult, ObserveBinaryMeta,
+    ObserveOptions, Resolution, StreamStartRequest, TargetDescriptor, UiNode, UiSelector,
+    VideoChunkMeta,
 };
 use crate::watcher::engine::EdgeWatcherEngine;
 use anyhow::{anyhow, Result};
@@ -1634,23 +1635,54 @@ impl AgentRouter {
         }
 
         let observation = if request.observe_after {
+            let captured_at_ms = now_ms();
+            let mut resolution = self.capture.resolution();
+            let mut frame_seq = None;
+            let mut frame = None;
+            let mut frame_unavailable_reason = None;
+
+            match self.capture.capture_frame() {
+                Ok(raw_frame) => {
+                    frame_seq = Some(raw_frame.seq);
+                    match raw_frame.encode_image(ImageMimeId::Png, None, 82) {
+                        Ok((width, height, png_bytes)) => {
+                            resolution = Resolution { width, height };
+                            frame = Some(CapturedFrame {
+                                base64_data: base64_encode(&png_bytes),
+                                width,
+                                height,
+                                mime_type: "image/png".to_string(),
+                                som_annotated: Some(false),
+                            });
+                        }
+                        Err(err) => {
+                            resolution = raw_frame.resolution();
+                            frame_unavailable_reason = Some(err.to_string());
+                        }
+                    }
+                }
+                Err(err) => {
+                    frame_unavailable_reason = Some(err.to_string());
+                }
+            }
+
             Some(ObservationResult {
                 target_id: request.target_id.clone(),
-                captured_at_ms: now_ms(),
-                resolution: self.capture.resolution(),
+                captured_at_ms,
+                resolution,
                 active_app: self.current_active_app(),
                 ui_nodes: self.a11y.query_ui_tree(80).ok(),
                 capture_backend: Some(self.capture.backend_name().to_string()),
                 input_backend: Some(self.input.backend_name().to_string()),
-                frame_unavailable_reason: None,
+                frame_unavailable_reason,
                 ui_tree_skipped_reason: None,
-                frame_seq: None,
+                frame_seq,
                 candidates: None,
                 output_frame: None,
                 privacy_blocked_reason: None,
                 privacy_redacted_regions: None,
-                som_annotated: None,
-                frame: None,
+                som_annotated: Some(false),
+                frame,
             })
         } else {
             None
@@ -1943,6 +1975,24 @@ mod tests {
     use crate::capture::MockCaptureBackend;
     use crate::input::clipboard_atomic::MockClipboardBackend;
     use crate::input::{MockInputBackend, RecordedInputEvent};
+
+    struct FailingCaptureBackend {
+        resolution: Resolution,
+    }
+
+    impl CaptureBackend for FailingCaptureBackend {
+        fn backend_name(&self) -> &'static str {
+            "failing-test"
+        }
+
+        fn resolution(&self) -> Resolution {
+            self.resolution
+        }
+
+        fn capture_frame(&self) -> Result<crate::capture::ring_buffer::RawFrame> {
+            anyhow::bail!("synthetic capture failure")
+        }
+    }
 
     #[tokio::test]
     async fn target_descriptor_advertises_video_stream() {
@@ -2283,10 +2333,23 @@ mod tests {
                             to_x: None,
                             to_y: None,
                             duration_ms: None,
-                            hold_start_ms: None,
-                            hold_end_ms: None,
+                            hold_start_ms: Some(123),
+                            hold_end_ms: Some(456),
                             scale: None,
                             target_ref: Some("#1".into()),
+                            waypoints: None,
+                        },
+                        ActionStep::Pointer {
+                            action: "drag".into(),
+                            x: Some(100.0),
+                            y: Some(200.0),
+                            to_x: Some(300.0),
+                            to_y: Some(400.0),
+                            delta_y: None,
+                            duration_ms: Some(120),
+                            hold_start_ms: Some(234),
+                            hold_end_ms: Some(345),
+                            target_ref: None,
                             waypoints: None,
                         }],
                         observe_after: false,
@@ -2298,13 +2361,151 @@ mod tests {
             .await;
 
         let events = inp.recorded_events();
-        assert_eq!(events.len(), 1);
+        assert_eq!(events.len(), 2);
         match &events[0] {
-            RecordedInputEvent::ActionStep(ActionStep::Touch { x, y, .. }) => {
+            RecordedInputEvent::ActionStep(ActionStep::Touch {
+                x,
+                y,
+                hold_start_ms,
+                hold_end_ms,
+                ..
+            }) => {
                 assert_eq!(*x, Some(500.0));
                 assert_eq!(*y, Some(490.0));
+                assert_eq!(*hold_start_ms, Some(123));
+                assert_eq!(*hold_end_ms, Some(456));
             }
             other => panic!("unexpected recorded event: {other:?}"),
         }
+        match &events[1] {
+            RecordedInputEvent::ActionStep(ActionStep::Pointer {
+                hold_start_ms,
+                hold_end_ms,
+                ..
+            }) => {
+                assert_eq!(*hold_start_ms, Some(234));
+                assert_eq!(*hold_end_ms, Some(345));
+            }
+            other => panic!("unexpected recorded event: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn act_observe_after_captures_png_frame_and_frame_seq() {
+        let cap = Arc::new(MockCaptureBackend::new(64, 48));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let (tx, _rx) = mpsc::unbounded_channel();
+
+        let router = AgentRouter::new(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap.clone(),
+            inp,
+            a11y,
+            ShellExecutor::new(false),
+            tx,
+        );
+
+        let value = router
+            .handle_act(ActRequest {
+                target_id: "linux:display:0".into(),
+                steps: vec![],
+                observe_after: true,
+                settle_ms: 0,
+                yield_on_human_input: false,
+            })
+            .await
+            .unwrap();
+        let result: ActResult = serde_json::from_value(value).unwrap();
+        assert!(result.ok);
+        let observation = result
+            .observation
+            .expect("observe_after must attach observation");
+        assert_eq!(
+            observation.resolution,
+            Resolution {
+                width: 64,
+                height: 48
+            }
+        );
+        let captured_seq = cap
+            .ring()
+            .latest()
+            .expect("capture must populate ring buffer")
+            .seq;
+        assert_eq!(observation.frame_seq, Some(captured_seq));
+        assert_eq!(observation.som_annotated, Some(false));
+        let frame = observation
+            .frame
+            .expect("observe_after must attach captured frame");
+        assert_eq!(frame.width, 64);
+        assert_eq!(frame.height, 48);
+        assert_eq!(frame.mime_type, "image/png");
+        assert_eq!(frame.som_annotated, Some(false));
+        assert!(
+            frame.base64_data.starts_with(concat!("iVBOR", "w0KGgo")),
+            "frame payload must start with the PNG signature"
+        );
+    }
+
+    #[tokio::test]
+    async fn act_observe_after_reports_unavailable_frame_without_failing() {
+        let cap: Arc<dyn CaptureBackend> = Arc::new(FailingCaptureBackend {
+            resolution: Resolution {
+                width: 64,
+                height: 48,
+            },
+        });
+        let mapper = InputCoordinateMapper::new(
+            Resolution {
+                width: 64,
+                height: 48,
+            },
+            1.0,
+        );
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let (tx, _rx) = mpsc::unbounded_channel();
+
+        let router = AgentRouter::new(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp,
+            a11y,
+            ShellExecutor::new(false),
+            tx,
+        );
+
+        let value = router
+            .handle_act(ActRequest {
+                target_id: "linux:display:0".into(),
+                steps: vec![],
+                observe_after: true,
+                settle_ms: 0,
+                yield_on_human_input: false,
+            })
+            .await
+            .expect("capture failure must not fail the act response");
+        let result: ActResult = serde_json::from_value(value).unwrap();
+        assert!(result.ok);
+        let observation = result
+            .observation
+            .expect("observe_after must attach observation");
+        assert!(observation.frame.is_none());
+        assert_eq!(
+            observation.frame_unavailable_reason.as_deref(),
+            Some("synthetic capture failure")
+        );
+        assert_eq!(observation.frame_seq, None);
+        assert_eq!(
+            observation.resolution,
+            Resolution {
+                width: 64,
+                height: 48
+            }
+        );
     }
 }
