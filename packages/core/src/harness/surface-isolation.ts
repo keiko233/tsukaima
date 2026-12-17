@@ -1,10 +1,12 @@
 import type { AnyTool } from "@tanstack/ai";
 import { HARNESS_NAMES, type HarnessSurface } from "@tsukaima/contracts";
+import type { AgentSurface } from "../agent/types.ts";
 import {
 	RESERVED_CHAT_ONLY_TOOL_NAMES,
 	RESERVED_CODING_TOOL_NAMES,
 	RESERVED_EXEC_TOOL_NAMES,
 	RESERVED_GOAL_ONLY_TOOL_NAMES,
+	RESERVED_REALTIME_ONLY_TOOL_NAMES,
 	SurfaceIsolationError,
 	type TsukaimaToolRegistration,
 } from "./types.ts";
@@ -41,6 +43,13 @@ export function filterToolsForSurface(
 	surface: HarnessSurface,
 ): AnyTool[] {
 	const allowed = registrations.filter((registration) => {
+		const names = [registration.name, registration.tool.name];
+		if (
+			registration.surface === "realtime" ||
+			names.some((name) => RESERVED_REALTIME_ONLY_TOOL_NAMES.has(name))
+		) {
+			return false;
+		}
 		if (surface === "chat" || surface === "goal") {
 			if (registration.surface === "coding") return false;
 			if (
@@ -64,62 +73,100 @@ export function filterToolsForSurface(
  * Throws `SurfaceIsolationError` if any tool registration violates surface boundaries.
  */
 export function assertSurfaceToolIsolation(
-	surface: "chat" | "workspace" | "coding" | "goal" | "maintenance" | "realtime",
+	surface: AgentSurface,
 	registrations: readonly TsukaimaToolRegistration[],
 ): void {
 	for (const registration of registrations) {
 		const names = [registration.name, registration.tool.name];
-		if (surface === "chat") {
-			if (
-				registration.surface === "coding" ||
-				registration.surface === "workspace" ||
-				registration.surface === "goal" ||
-				registration.surface === "maintenance" ||
-				names.some(
-					(n) =>
-						RESERVED_CODING_TOOL_NAMES.has(n) ||
-						RESERVED_GOAL_ONLY_TOOL_NAMES.has(n) ||
-						n === "parent_steer",
-				)
-			) {
-				throw new SurfaceIsolationError("chat", registration.name);
+		switch (surface) {
+			case "chat": {
+				if (
+					registration.surface === "coding" ||
+					registration.surface === "workspace" ||
+					registration.surface === "goal" ||
+					registration.surface === "maintenance" ||
+					registration.surface === "realtime" ||
+					names.some(
+						(n) =>
+							RESERVED_CODING_TOOL_NAMES.has(n) ||
+							RESERVED_GOAL_ONLY_TOOL_NAMES.has(n) ||
+							RESERVED_REALTIME_ONLY_TOOL_NAMES.has(n) ||
+							n === "parent_steer",
+					)
+				) {
+					throw new SurfaceIsolationError("chat", registration.name);
+				}
+				break;
 			}
-		} else if (surface === "workspace" || surface === "coding") {
-			if (
-				registration.surface === "chat" ||
-				registration.surface === "goal" ||
-				names.some(
-					(n) => RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) || RESERVED_GOAL_ONLY_TOOL_NAMES.has(n),
-				)
-			) {
-				throw new SurfaceIsolationError("workspace", registration.name);
+			case "sidechat": {
+				throw new SurfaceIsolationError("sidechat", registration.name);
 			}
-		} else if (surface === "goal") {
-			if (
-				registration.surface === "coding" ||
-				registration.surface === "workspace" ||
-				registration.surface === "chat" ||
-				names.some(
-					(n) =>
-						RESERVED_CODING_TOOL_NAMES.has(n) ||
-						RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) ||
-						RESERVED_EXEC_TOOL_NAMES.has(n),
-				)
-			) {
-				throw new SurfaceIsolationError("goal", registration.name);
+			case "workspace":
+			case "coding": {
+				if (
+					registration.surface === "chat" ||
+					registration.surface === "goal" ||
+					registration.surface === "realtime" ||
+					names.some(
+						(n) =>
+							RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) ||
+							RESERVED_GOAL_ONLY_TOOL_NAMES.has(n) ||
+							RESERVED_REALTIME_ONLY_TOOL_NAMES.has(n),
+					)
+				) {
+					throw new SurfaceIsolationError("workspace", registration.name);
+				}
+				break;
 			}
-		} else if (surface === "maintenance") {
-			if (
-				registration.surface === "chat" ||
-				registration.surface === "goal" ||
-				names.some(
-					(n) => RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) || RESERVED_GOAL_ONLY_TOOL_NAMES.has(n),
-				)
-			) {
-				throw new SurfaceIsolationError("workspace", registration.name);
+			case "goal": {
+				if (
+					registration.surface === "coding" ||
+					registration.surface === "workspace" ||
+					registration.surface === "chat" ||
+					registration.surface === "realtime" ||
+					names.some(
+						(n) =>
+							RESERVED_CODING_TOOL_NAMES.has(n) ||
+							RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) ||
+							RESERVED_EXEC_TOOL_NAMES.has(n) ||
+							RESERVED_REALTIME_ONLY_TOOL_NAMES.has(n),
+					)
+				) {
+					throw new SurfaceIsolationError("goal", registration.name);
+				}
+				break;
 			}
-		} else if (surface === "realtime") {
-			throw new SurfaceIsolationError("realtime", registration.name);
+			case "maintenance": {
+				if (
+					registration.surface === "chat" ||
+					registration.surface === "goal" ||
+					registration.surface === "realtime" ||
+					names.some(
+						(n) =>
+							RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) ||
+							RESERVED_GOAL_ONLY_TOOL_NAMES.has(n) ||
+							RESERVED_REALTIME_ONLY_TOOL_NAMES.has(n),
+					)
+				) {
+					throw new SurfaceIsolationError("workspace", registration.name);
+				}
+				break;
+			}
+			case "realtime": {
+				if (
+					registration.surface !== "realtime" ||
+					!RESERVED_REALTIME_ONLY_TOOL_NAMES.has(registration.name) ||
+					!RESERVED_REALTIME_ONLY_TOOL_NAMES.has(registration.tool.name)
+				) {
+					throw new SurfaceIsolationError("realtime", registration.name);
+				}
+				break;
+			}
+			default: {
+				// oxlint-disable-next-line eslint/no-underscore-dangle
+				const _exhaustive: never = surface;
+				throw new SurfaceIsolationError(surface, registration.name);
+			}
 		}
 	}
 }

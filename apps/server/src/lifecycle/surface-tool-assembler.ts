@@ -4,6 +4,7 @@ import {
 	RESERVED_CODING_TOOL_NAMES,
 	RESERVED_EXEC_TOOL_NAMES,
 	RESERVED_GOAL_ONLY_TOOL_NAMES,
+	RESERVED_REALTIME_ONLY_TOOL_NAMES,
 	type TsukaimaToolRegistration,
 } from "@tsukaima/core";
 import type { AgentLinkSurface } from "@tsukaima/contracts";
@@ -31,23 +32,27 @@ export const UNIFIED_RESERVED_TOOL_NAMES: readonly string[] = [
 export const CHAT_SURFACE_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
 	...RESERVED_CODING_TOOL_NAMES,
 	...RESERVED_GOAL_ONLY_TOOL_NAMES,
+	...RESERVED_REALTIME_ONLY_TOOL_NAMES,
 	"parent_steer",
 ]);
 
 export const WORKSPACE_SURFACE_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
 	...RESERVED_CHAT_ONLY_TOOL_NAMES,
 	...RESERVED_GOAL_ONLY_TOOL_NAMES,
+	...RESERVED_REALTIME_ONLY_TOOL_NAMES,
 ]);
 
 export const GOAL_SURFACE_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
 	...RESERVED_CODING_TOOL_NAMES,
 	...RESERVED_CHAT_ONLY_TOOL_NAMES,
 	...RESERVED_EXEC_TOOL_NAMES,
+	...RESERVED_REALTIME_ONLY_TOOL_NAMES,
 ]);
 
 export const MAINTENANCE_SURFACE_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
 	...RESERVED_CHAT_ONLY_TOOL_NAMES,
 	...RESERVED_GOAL_ONLY_TOOL_NAMES,
+	...RESERVED_REALTIME_ONLY_TOOL_NAMES,
 ]);
 
 export interface AssembleSurfaceToolsOptions {
@@ -72,6 +77,7 @@ function filterBySurfacePolicy(
 	forbidden: ReadonlySet<string>,
 	allowedSurfaces: ReadonlySet<TsukaimaToolRegistration["surface"]>,
 	options: AssembleSurfaceToolsOptions = {},
+	constructiveAllowlist?: ReadonlySet<string>,
 ): TsukaimaToolRegistration[] {
 	const isAdmin = options.isAdmin === true;
 	const result: TsukaimaToolRegistration[] = [];
@@ -79,6 +85,12 @@ function filterBySurfacePolicy(
 	for (const reg of registrations) {
 		const name = reg.name;
 		const toolName = reg.tool.name;
+		if (
+			constructiveAllowlist !== undefined &&
+			(!constructiveAllowlist.has(name) || !constructiveAllowlist.has(toolName))
+		) {
+			continue;
+		}
 		if (forbidden.has(name) || forbidden.has(toolName)) {
 			continue;
 		}
@@ -86,8 +98,9 @@ function filterBySurfacePolicy(
 			continue;
 		}
 		const explicitlyAllowedExtra =
-			options.allowedExtraToolNames?.has(name) === true ||
-			options.allowedExtraToolNames?.has(toolName) === true;
+			constructiveAllowlist === undefined &&
+			(options.allowedExtraToolNames?.has(name) === true ||
+				options.allowedExtraToolNames?.has(toolName) === true);
 		if (!allowedSurfaces.has(reg.surface) && !explicitlyAllowedExtra) {
 			continue;
 		}
@@ -169,5 +182,23 @@ export function assembleMaintenanceSurfaceTools(
 		MAINTENANCE_SURFACE_FORBIDDEN_TOOLS,
 		new Set(["maintenance", "both"]),
 		options,
+	);
+}
+
+/**
+ * Constructive Realtime Co-Pilot surface tool assembler.
+ * Mounts strictly the reserved realtime tools with `surface: "realtime"` (never `"both"`).
+ */
+export function assembleRealtimeSurfaceTools(
+	registrations: readonly TsukaimaToolRegistration[],
+	options: AssembleSurfaceToolsOptions = {},
+): TsukaimaToolRegistration[] {
+	return filterBySurfacePolicy(
+		"realtime",
+		registrations,
+		new Set(),
+		new Set<TsukaimaToolRegistration["surface"]>(["realtime"]),
+		options,
+		RESERVED_REALTIME_ONLY_TOOL_NAMES,
 	);
 }

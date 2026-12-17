@@ -30,7 +30,14 @@ import type {
 } from "./chat-host-types.ts";
 
 /** Execution surface allowed to receive a given tool. */
-export type TsukaimaToolSurface = "chat" | "coding" | "workspace" | "goal" | "maintenance" | "both";
+export type TsukaimaToolSurface =
+	| "chat"
+	| "coding"
+	| "workspace"
+	| "goal"
+	| "maintenance"
+	| "realtime"
+	| "both";
 
 /** Native coding tools that must NEVER be injected into ordinary IM chat sessions. */
 export const RESERVED_CODING_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -78,6 +85,13 @@ export const RESERVED_GOAL_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"goal_complete",
 	"goal_pause",
 	"goal_fail",
+]);
+
+/** Realtime Co-Pilot tools admitted only on the `realtime` surface. */
+export const RESERVED_REALTIME_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+	"realtime_device_inspect",
+	"realtime_device_act",
+	"realtime_goal_control",
 ]);
 
 /** Unified TanStack AI tool registration annotated with Tsukaima surface and policy metadata. */
