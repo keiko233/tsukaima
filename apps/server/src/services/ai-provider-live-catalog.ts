@@ -1,4 +1,9 @@
-import type { AiProviderModel, AiProviderModelType } from "@tsukaima/contracts";
+import {
+	type AiProviderModel,
+	type AiProviderModelType,
+	type AiProviderReasoningLevel,
+} from "@tsukaima/contracts";
+import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import {
 	AUDIO_INPUT_PATTERN,
@@ -88,6 +93,58 @@ function parseGeminiModel(record: ModelRecord): AiProviderModel | undefined {
 	});
 }
 
+type LiveModelSeed = {
+	readonly id: string;
+	readonly reasoningLevels: readonly AiProviderReasoningLevel[];
+	readonly defaultReasoningLevel: AiProviderReasoningLevel;
+	readonly capabilities: readonly string[];
+};
+
+/**
+ * Gemini Live models are not returned by `/v1beta/models`; seed them so routing can offer the
+ * realtime co-pilot roles before an operator ever syncs the catalog.
+ */
+const GEMINI_LIVE_MODEL_SEEDS: readonly LiveModelSeed[] = [
+	{
+		id: "gemini-live-duplex-1",
+		reasoningLevels: ["low", "medium", "high"],
+		defaultReasoningLevel: "medium",
+		capabilities: [MODEL_CAPABILITIES.liveInteractive, MODEL_CAPABILITIES.liveDuplex],
+	},
+	{
+		id: "gemini-live-1",
+		reasoningLevels: ["minimal", "low", "medium", "high"],
+		defaultReasoningLevel: "low",
+		capabilities: [MODEL_CAPABILITIES.liveInteractive],
+	},
+];
+
+function seedGeminiLiveModels(models: AiProviderModel[]): void {
+	for (const seed of GEMINI_LIVE_MODEL_SEEDS) {
+		const overrides: Partial<AiProviderModel> = {
+			capabilities: [...seed.capabilities],
+			contextWindow: 64_000,
+			defaultReasoningLevel: seed.defaultReasoningLevel,
+			maxOutputTokens: 64_000,
+			modelType: "audio",
+			reasoningLevels: [...seed.reasoningLevels],
+			supportsSidechat: false,
+			supportsTranscribe: false,
+			supportsTts: false,
+			vendor: "google",
+		};
+		const index = models.findIndex((model) => model.id === seed.id);
+		if (index >= 0) {
+			const existing = models[index];
+			if (existing !== undefined) {
+				models[index] = createAiProviderModel(seed.id, { ...existing, ...overrides });
+			}
+		} else {
+			models.push(createAiProviderModel(seed.id, overrides));
+		}
+	}
+}
+
 export async function discoverGeminiModels(
 	options: DiscoverGeminiModelsOptions,
 ): Promise<DiscoverGeminiModelsResult> {
@@ -130,6 +187,7 @@ export async function discoverGeminiModels(
 		seen.add(model.id);
 		models.push(model);
 	}
+	seedGeminiLiveModels(models);
 	return { models, skippedCount };
 }
 

@@ -524,6 +524,20 @@ describe("AiProviderRegistry", () => {
 				supportsTools: false,
 				vendor: "google",
 			}),
+			expect.objectContaining({
+				capabilities: ["audio.live_interactive", "audio.live_duplex"],
+				contextWindow: 64_000,
+				id: "gemini-live-duplex-1",
+				maxOutputTokens: 64_000,
+				modelType: "audio",
+			}),
+			expect.objectContaining({
+				capabilities: ["audio.live_interactive"],
+				contextWindow: 64_000,
+				id: "gemini-live-1",
+				maxOutputTokens: 64_000,
+				modelType: "audio",
+			}),
 		]);
 		expect(requests).toHaveLength(4);
 	});
