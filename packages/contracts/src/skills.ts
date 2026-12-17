@@ -14,6 +14,10 @@ export const SKILL_RESOURCE_LIST_MAX = 100;
 export const SKILL_MAX_SKILLS = 200;
 /** Hard ceiling for the whole rendered catalog section. */
 export const SKILLS_TURN_CONTEXT_MAX_CHARS = 8_000;
+/** Unused agent-authored skills are flagged stale after 30 days of inactivity. */
+export const SKILL_STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1_000;
+/** Default tool-call threshold before the harness injects a skill distillation nudge. */
+export const DEFAULT_SKILL_NUDGE_TOOL_CALLS = 5;
 
 export const skillNameSchema = z
 	.string()
@@ -30,6 +34,23 @@ export type SkillSurface = z.infer<typeof skillSurfaceSchema>;
 export const skillScopeSchema = z.enum(["everyone", "admin"]);
 
 export type SkillScope = z.infer<typeof skillScopeSchema>;
+
+/** Autonomy mode controlling whether the agent proactively creates/patches skills or only suggests/waits. */
+export const skillAutonomyModeSchema = z.enum(["proactive", "suggest", "manual"]);
+
+export type SkillAutonomyMode = z.infer<typeof skillAutonomyModeSchema>;
+
+/** Provenance & usage telemetry attached to a skill summary. */
+export const skillUsageSchema = z.object({
+	authoredBy: z.enum(["user", "agent"]).optional(),
+	lastPatchedAtMs: z.number().int().nonnegative().optional(),
+	lastUsedAtMs: z.number().int().nonnegative().optional(),
+	loadCount: z.number().int().nonnegative().default(0),
+	patchCount: z.number().int().nonnegative().default(0),
+	stale: z.boolean().default(false),
+});
+
+export type SkillUsage = z.infer<typeof skillUsageSchema>;
 
 export const skillDiagnosticLevelSchema = z.enum(["warning", "error"]);
 
@@ -67,6 +88,7 @@ export type SkillDiagnostic = z.infer<typeof skillDiagnosticSchema>;
 
 export const skillSummarySchema = z.object({
 	allowedTools: z.array(z.string()).optional(),
+	category: z.string().min(1).optional(),
 	compatibility: z.string().optional(),
 	description: z.string(),
 	enabled: z.boolean(),
@@ -75,6 +97,7 @@ export const skillSummarySchema = z.object({
 	metadata: z.record(z.string(), z.string()).optional(),
 	name: skillNameSchema,
 	scope: skillScopeSchema.default("admin"),
+	usage: skillUsageSchema.optional(),
 });
 
 export type SkillSummary = z.infer<typeof skillSummarySchema>;
