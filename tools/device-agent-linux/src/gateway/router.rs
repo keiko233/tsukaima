@@ -594,6 +594,7 @@ impl AgentRouter {
                             privacy_blocked_reason: Some(code.to_string()),
                             privacy_redacted_regions: None,
                             som_annotated: Some(false),
+                            frame: None,
                         };
                         self.send_command_result(
                             request_id,
@@ -683,6 +684,7 @@ impl AgentRouter {
                                     privacy_blocked_reason: None,
                                     privacy_redacted_regions: None,
                                     som_annotated: Some(false),
+                                    frame: None,
                                 };
                                 self.send_command_result(
                                     request_id,
@@ -752,6 +754,7 @@ impl AgentRouter {
                                 privacy_blocked_reason: None,
                                 privacy_redacted_regions: None,
                                 som_annotated: None,
+                                frame: None,
                             };
                             self.send_command_result(
                                 request_id,
@@ -778,6 +781,7 @@ impl AgentRouter {
                         privacy_blocked_reason: None,
                         privacy_redacted_regions: None,
                         som_annotated: None,
+                        frame: None,
                     };
                     self.send_command_result(
                         request_id,
@@ -813,6 +817,7 @@ impl AgentRouter {
             privacy_blocked_reason: None,
             privacy_redacted_regions: None,
             som_annotated: None,
+            frame: None,
         };
         self.send_command_result(request_id, serde_json::to_value(obs).map_err(Into::into));
     }
@@ -1567,6 +1572,8 @@ impl AgentRouter {
                     to_y,
                     delta_y,
                     duration_ms,
+                    hold_start_ms,
+                    hold_end_ms,
                     target_ref,
                     waypoints,
                 } => {
@@ -1579,6 +1586,8 @@ impl AgentRouter {
                         to_y: *to_y,
                         delta_y: *delta_y,
                         duration_ms: *duration_ms,
+                        hold_start_ms: *hold_start_ms,
+                        hold_end_ms: *hold_end_ms,
                         target_ref: target_ref.clone(),
                         waypoints: waypoints.clone(),
                     };
@@ -1591,6 +1600,8 @@ impl AgentRouter {
                     to_x,
                     to_y,
                     duration_ms,
+                    hold_start_ms,
+                    hold_end_ms,
                     scale,
                     target_ref,
                     waypoints,
@@ -1603,6 +1614,8 @@ impl AgentRouter {
                         to_x: *to_x,
                         to_y: *to_y,
                         duration_ms: *duration_ms,
+                        hold_start_ms: *hold_start_ms,
+                        hold_end_ms: *hold_end_ms,
                         scale: *scale,
                         target_ref: target_ref.clone(),
                         waypoints: waypoints.clone(),
@@ -1637,6 +1650,7 @@ impl AgentRouter {
                 privacy_blocked_reason: None,
                 privacy_redacted_regions: None,
                 som_annotated: None,
+                frame: None,
             })
         } else {
             None
@@ -2269,6 +2283,8 @@ mod tests {
                             to_x: None,
                             to_y: None,
                             duration_ms: None,
+                            hold_start_ms: None,
+                            hold_end_ms: None,
                             scale: None,
                             target_ref: Some("#1".into()),
                             waypoints: None,

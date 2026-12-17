@@ -312,6 +312,61 @@ describe("Android uiautomator XML parser & ADB driver", () => {
 			calls.some((cmd) => cmd.includes("swipe") && !cmd.includes("sh") && cmd.at(-1) === "220"),
 		).toBe(true);
 	});
+
+	test("threads gesture hold timing onto drag and swipe scripts while keeping plain swipe fast", async () => {
+		const enc = new TextEncoder();
+		const calls: string[][] = [];
+		const runner: CommandRunner = {
+			async run(cmd) {
+				calls.push([...cmd]);
+				if (cmd.join(" ").includes("wm size")) {
+					return { exitCode: 0, stderr: "", stdout: enc.encode("Physical size: 1920x1080\n") };
+				}
+				return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+			},
+		};
+		const driver = new AndroidAdbDriver({ runner });
+
+		await driver.executePrimitive("android:waydroid-1", {
+			action: "drag",
+			durationMs: 400,
+			holdEndMs: 250,
+			holdStartMs: 500,
+			kind: "pointer",
+			toX: 500,
+			toY: 500,
+			x: 100,
+			y: 800,
+		});
+		const dragScript = calls
+			.filter((cmd) => cmd.includes("sh") && cmd.includes("-c"))
+			.at(-1)
+			?.at(-1);
+		expect(dragScript).toContain("input touchscreen motionevent DOWN");
+		expect(dragScript).toContain("sleep 0.500");
+		expect(dragScript).toContain("sleep 0.250");
+
+		calls.length = 0;
+		await driver.executePrimitive("android:waydroid-1", {
+			action: "swipe",
+			durationMs: 220,
+			holdStartMs: 300,
+			kind: "touch",
+			toX: 800,
+			toY: 500,
+			x: 200,
+			y: 500,
+		});
+		const swipeScript = calls
+			.filter((cmd) => cmd.includes("sh") && cmd.includes("-c"))
+			.at(-1)
+			?.at(-1);
+		expect(swipeScript).toContain("input touchscreen motionevent DOWN");
+		expect(swipeScript).toContain("sleep 0.300");
+		expect(
+			calls.some((cmd) => cmd.includes("swipe") && !cmd.includes("sh") && cmd.at(-1) === "220"),
+		).toBe(false);
+	});
 });
 
 describe("Linux desktop driver, VLA JSON parser, and starter skills", () => {

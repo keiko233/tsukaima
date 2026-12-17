@@ -371,6 +371,8 @@ export const deviceActionStepSchema = z.discriminatedUnion("kind", [
 			]),
 			deltaY: z.number().min(-5_000).max(5_000).optional(),
 			durationMs: z.number().int().min(0).max(10_000).optional(),
+			holdEndMs: z.number().int().min(0).max(DEVICE_PATH_MAX_HOLD_MS).optional(),
+			holdStartMs: z.number().int().min(0).max(DEVICE_PATH_MAX_HOLD_MS).optional(),
 			kind: z.literal("pointer"),
 			targetRef: targetRefSchema,
 			toX: normalizedCoordSchema.optional(),
@@ -388,6 +390,8 @@ export const deviceActionStepSchema = z.discriminatedUnion("kind", [
 		.object({
 			action: z.enum(["tap", "long_press", "swipe", "pinch", "path"]),
 			durationMs: z.number().int().min(0).max(10_000).optional(),
+			holdEndMs: z.number().int().min(0).max(DEVICE_PATH_MAX_HOLD_MS).optional(),
+			holdStartMs: z.number().int().min(0).max(DEVICE_PATH_MAX_HOLD_MS).optional(),
 			kind: z.literal("touch"),
 			scale: z.number().min(0.1).max(5).optional(),
 			targetRef: targetRefSchema,
