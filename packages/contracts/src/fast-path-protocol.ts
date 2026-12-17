@@ -3,11 +3,13 @@ import {
 	deviceActiveAppSchema,
 	devicePlatformSchema,
 	deviceResolutionSchema,
+	normalizedBoundsSchema,
 } from "./device-control.ts";
 import {
 	ACTION_CRITERIA_MAX_OPTIONS,
 	CandidateIdSchema,
 	DualFenceTokenSchema,
+	GroundingSourceSchema,
 	HexNonce64Schema,
 	MAX_TEXT_SLOTS_PER_SUBGOAL,
 	RiskTagSchema,
@@ -212,6 +214,7 @@ export type ActionChunkResult = z.infer<typeof ActionChunkResultSchema>;
 export const DeviceTargetFenceStateSchema = z.object({
 	activeApp: deviceActiveAppSchema.optional(),
 	agentBootNonce: HexNonce64Schema,
+	allocatedRunnerRunEpoch: SafeMonotonicCounterSchema.optional(),
 	devicePreemptSeq: SafeMonotonicCounterSchema,
 	outputId: z.string().trim().min(1).max(64).optional(),
 	platform: devicePlatformSchema,
@@ -221,3 +224,14 @@ export const DeviceTargetFenceStateSchema = z.object({
 	tskbExtFenceV1: z.boolean(),
 });
 export type DeviceTargetFenceState = z.infer<typeof DeviceTargetFenceStateSchema>;
+
+export const FastPathObserveRequestSchema = z.object({
+	annotateSom: z.boolean().default(true),
+	groundingOrder: z.array(GroundingSourceSchema).optional(),
+	includeUiTree: z.boolean().default(true),
+	outputId: z.string().trim().min(1).max(64).optional(),
+	privacyFailClosed: z.boolean().optional(),
+	roi: normalizedBoundsSchema.optional(),
+	targetId: z.string().trim().min(1).max(128),
+});
+export type FastPathObserveRequest = z.infer<typeof FastPathObserveRequestSchema>;
