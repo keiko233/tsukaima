@@ -5,6 +5,7 @@ import type { TurnContextInput, TurnTrigger } from "../context.ts";
 
 export const IM_ENVELOPE_RECORD_TYPE = "tsukaima.im.envelope";
 export const IM_TURN_RECORD_TYPE = "tsukaima.im.turn";
+export const IM_RUNTIME_UPDATE_RECORD_TYPE = "tsukaima.im.runtime_update";
 
 export interface ImEnvelopeRecord extends LogRecord {
 	readonly type: typeof IM_ENVELOPE_RECORD_TYPE;
@@ -24,6 +25,11 @@ export interface ImTurnControl {
 export interface ImTurnRecord extends LogRecord {
 	readonly type: typeof IM_TURN_RECORD_TYPE;
 	readonly turn: ImTurnControl;
+}
+
+export interface ImRuntimeUpdateRecord extends LogRecord {
+	readonly type: typeof IM_RUNTIME_UPDATE_RECORD_TYPE;
+	readonly message: ModelMessage;
 }
 
 export interface ImLogState {
@@ -77,6 +83,11 @@ export const imLogState: ReduceOptions<ImLogState> = {
 
 export const imModelProjection: ProjectOptions = {
 	record: ({ messages, record }) => {
+		if (isImRuntimeUpdateRecord(record)) {
+			return isDuplicateMessage(messages, record.message)
+				? undefined
+				: [...messages, record.message];
+		}
 		if (!isImEnvelopeRecord(record) || isDuplicateMessage(messages, record.message)) {
 			return undefined;
 		}
@@ -114,4 +125,12 @@ export function isImEnvelopeRecord(record: LogRecord): record is ImEnvelopeRecor
 
 export function isImTurnRecord(record: LogRecord): record is ImTurnRecord {
 	return record.type === IM_TURN_RECORD_TYPE;
+}
+
+export function imRuntimeUpdateRecord(message: ModelMessage): ImRuntimeUpdateRecord {
+	return { message, type: IM_RUNTIME_UPDATE_RECORD_TYPE };
+}
+
+export function isImRuntimeUpdateRecord(record: LogRecord): record is ImRuntimeUpdateRecord {
+	return record.type === IM_RUNTIME_UPDATE_RECORD_TYPE;
 }

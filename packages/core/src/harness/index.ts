@@ -81,3 +81,16 @@ export {
 	type ChatStepGuardEvaluation,
 	type ChatStepGuardKind,
 } from "./chat-host-step-guard.ts";
+export {
+	HARNESS_RULE_VERSION,
+	RUNTIME_EPOCH_META_PREFIX,
+	computeRuntimeCapabilitySnapshot,
+	diffCapabilitySnapshots,
+	hashToolSignature,
+	reconcileConversationRuntimeEpoch,
+	renderRuntimeUpdateBlock,
+	type ReconcileRuntimeEpochResult,
+	type RuntimeCapabilityDelta,
+	type RuntimeCapabilityInput,
+	type RuntimeCapabilitySnapshot,
+} from "./chat-host-runtime-epoch.ts";

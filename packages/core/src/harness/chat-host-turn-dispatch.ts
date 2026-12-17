@@ -34,6 +34,7 @@ import {
 } from "./chat-host-types.ts";
 import { imTurnRecord, type ImLogState } from "./im-records.ts";
 import type { createRunProgressObserver } from "./run-progress.ts";
+import { reconcileConversationRuntimeEpoch } from "./chat-host-runtime-epoch.ts";
 import { buildStepGuardFallbackText, shouldWrapUpChatRun } from "./chat-host-step-guard.ts";
 import { freezeBeforeSteer, type RunTrackState } from "./run-track-state.ts";
 
@@ -66,6 +67,10 @@ export interface ChatHostTurnDispatchDeps {
 	readonly finishActiveRun: (threadId: string, failure?: string, operationId?: string) => void;
 	readonly getActiveRun: (conversationId: string) => RunTrackState | undefined;
 	readonly getRunByOperation: (operationId: string) => RunTrackState | undefined;
+	readonly invalidateDiscoveredTools: (
+		conversationId: string,
+		names: readonly string[],
+	) => Promise<void>;
 	readonly isClosed: () => boolean;
 	readonly isConversationWorking: (conversationId: string) => Promise<boolean>;
 	readonly logger: CoreLogger;
@@ -245,6 +250,25 @@ export class ChatHostTurnDispatcher {
 				inputId: `turn:${requestId}`,
 				records: [imTurnRecord({ ...control, inputId: requestId })],
 			});
+			if (input.kind === "chat" && this.deps.options.getRuntimeCapabilitySnapshot !== undefined) {
+				try {
+					const snapshot = await this.deps.options.getRuntimeCapabilitySnapshot();
+					if (snapshot !== undefined) {
+						await reconcileConversationRuntimeEpoch({
+							conversationId,
+							current: snapshot,
+							invalidateDiscoveredTools: this.deps.invalidateDiscoveredTools,
+							metadata: this.deps.metadata,
+							session,
+						});
+					}
+				} catch (error) {
+					this.deps.logger.warn("Runtime epoch reconciliation failed; continuing turn", {
+						conversationId,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+			}
 
 			const sendMode = input.working
 				? input.whenBusy === "steer"
