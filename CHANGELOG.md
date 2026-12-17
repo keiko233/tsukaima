@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.63.2] - 2026-12-17
+
+### Added
+- device-control: larger live preview, floating and pop-out read-only viewers (#311) (6e9bff13)
+
+### Fixed
+- device-control: support self-signed TLS for agent install and wss (#313) (e52c8727)
+- goals: stop cut-off turns completing Goals and count real tool calls (#312) (4c78c4cc)
+
 ## [0.63.1] - 2026-12-17
 
 ### Fixed
