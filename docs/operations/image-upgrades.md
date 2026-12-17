@@ -67,8 +67,10 @@ image to their own GHCR namespace. They still cannot publish releases.
 | Duplicate checks | The publish workflow already ran `bun run check`; the image job only builds |
 | Updater sidecar | A COPY-only image, built for both architectures without emulation |
 
-Pull requests that touch the Dockerfile, lockfile, or `ops/image/` build the amd64 image without
-pushing, so a broken Dockerfile is caught before a release.
+Pull requests that touch the Dockerfile, `.dockerignore`, `ops/image/`, or the image workflow build
+the amd64 image without pushing, so a broken Dockerfile is caught before a release. Ordinary PRs,
+including dependency bumps, build nothing; a lockfile problem surfaces in the release build, which
+can be re-run from Actions → image → Run workflow.
 
 A warm release build rebuilds the source layer and the WebUI; a cold one (changed lockfile or
 Dockerfile) also reinstalls dependencies and is bounded by the slowest architecture, not their sum.

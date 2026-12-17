@@ -11,7 +11,9 @@ name: image
 #   3. A registry-backed BuildKit cache (mode=max), so a fresh runner starts warm.
 #
 # Called by publish.yml after a release is tagged. It can also be dispatched by hand to publish
-# an `edge` build of any ref, and runs without pushing on pull requests that touch the build.
+# an `edge` build of any ref, and runs (amd64 only, without pushing) on pull requests that touch
+# the Dockerfile or ops/image. Lockfile-only changes are not built per PR; a release build, or a
+# manual dispatch, covers them.
 
 on:
   workflow_call:
@@ -46,7 +48,6 @@ on:
     paths:
       - Dockerfile
       - .dockerignore
-      - bun.lock
       - ops/image/**
       - .github/workflows/image.yml
 
@@ -132,13 +133,8 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - arch: amd64
-            platform: linux/amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            platform: linux/arm64
-            runner: ubuntu-24.04-arm
+        # A pull request only proves the Dockerfile still builds, so one architecture is enough.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"amd64","platform":"linux/amd64","runner":"ubuntu-latest"}]' || '[{"arch":"amd64","platform":"linux/amd64","runner":"ubuntu-latest"},{"arch":"arm64","platform":"linux/arm64","runner":"ubuntu-24.04-arm"}]') }}
     steps:
       - uses: actions/checkout@v7
         with:
