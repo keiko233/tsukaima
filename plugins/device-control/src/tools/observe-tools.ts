@@ -49,7 +49,7 @@ export function registerDeviceObserveTools(
 
 	const observeTool: PluginTool = {
 		description:
-			"Capture a normalized [0, 1000] Set-of-Mark (SoM) viewport screenshot and structured accessibility/UI element tree (#1, #2, ...) from a connected desktop OS, Android device, or game window.",
+			'Capture a normalized [0, 1000] Set-of-Mark (SoM) viewport screenshot and structured accessibility/UI element tree (#1, #2, ...) from a connected desktop OS, Android device, or game window. Use only for single-shot inspection in Chat; do NOT poll device_observe in a multi-step or game loop—call goal_start({ adapterKind: "device", targetId, objective }) for sustained or multi-phase observation and control.',
 		async execute(input, invocation) {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
 			let targets = gateway.listTargets();

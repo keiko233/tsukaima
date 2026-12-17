@@ -32,6 +32,7 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 
 	const lines: string[] = [
 		`Embodied device control available via tool_search (load ${toolList}; prefer device_a11y for fast semantic UI queries/actions, use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):`,
+		`Routing: use direct device_* calls in Chat only for 1-2 quick inspection or atomic actions; for multi-step workflows, games, waiting/polling, or sustained UI interaction, call goal_start({ adapterKind: "device", targetId, objective }) instead of looping device_observe/device_act in Chat.`,
 	];
 	for (const target of targets.slice(0, 6)) {
 		const app =
