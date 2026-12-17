@@ -185,5 +185,20 @@
 	"ssh_agent_systemd_active": "systemd: 运行中",
 	"ssh_agent_systemd_inactive": "systemd: 未运行",
 	"ssh_agent_node_online": "节点在线",
-	"ssh_agent_not_installed": "未安装"
+	"ssh_agent_not_installed": "未安装",
+	"viewer_fps": "帧率",
+	"viewer_fullscreen": "全屏",
+	"viewer_float": "悬浮窗（可在本页任意拖动）",
+	"viewer_popout": "新窗口打开（仅查看）",
+	"viewer_close": "关闭",
+	"viewer_drag": "拖动以移动",
+	"viewer_resize": "调整大小",
+	"viewer_live_on": "在卡片内显示实时视频",
+	"viewer_live_off": "实时视频已开启——点击切换为静态快照",
+	"viewer_popup_blocked": "浏览器拦截了新窗口，请允许本站弹出窗口后重试。",
+	"viewer_target_offline": "该设备目标当前未连接，窗口会持续重试。",
+	"viewer_target_offline_short": "离线",
+	"viewer_popup_title_suffix": "实时画面",
+	"viewer_insecure_hint": "当前页面使用纯 HTTP 访问，浏览器会禁用 WebCodecs 视频解码，画面只能回退为 JPEG 帧流。请改用 HTTPS（或通过 localhost 访问）以获得 H.264 视频流。",
+	"viewer_https_notice": "当前页面通过 HTTP 访问，浏览器会禁用视频解码，实时画面只能使用 JPEG 图片流。改用 HTTPS 访问 WebUI 即可获得 H.264 视频流。"
 }

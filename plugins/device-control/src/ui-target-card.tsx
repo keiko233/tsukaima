@@ -1,10 +1,64 @@
 "use client";
 
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
-import { Button, usePluginI18n } from "@tsukaima/sdk/ui";
-import { Monitor, MonitorPlay, RefreshCw, ShieldAlert, Smartphone, Terminal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Button, usePluginI18n, usePluginToast } from "@tsukaima/sdk/ui";
+import {
+	ExternalLink,
+	Monitor,
+	MonitorPlay,
+	PictureInPicture2,
+	RefreshCw,
+	ShieldAlert,
+	Smartphone,
+	Terminal,
+	Video,
+	VideoOff,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { DEVICE_CONTROL_PLUGIN_ID, DEVICE_FRAME_INGRESS_SUBPATH } from "./manifest.ts";
+import { DeviceLiveViewer } from "./ui-live-viewer.tsx";
+import { openDeviceViewerPopup } from "./ui-viewer-popup.ts";
+import { openFloatingViewer } from "./ui-viewer-store.ts";
+
+const LIVE_PREF_KEY = "tsukaima.device-control.card-live";
+
+function readLivePreference(): boolean {
+	try {
+		return window.localStorage.getItem(LIVE_PREF_KEY) !== "off";
+	} catch {
+		return true;
+	}
+}
+
+function writeLivePreference(live: boolean): void {
+	try {
+		window.localStorage.setItem(LIVE_PREF_KEY, live ? "on" : "off");
+	} catch {}
+}
+
+/** True while the element is on screen and the tab is foregrounded, so idle cards drop their stream. */
+function useActivelyVisible(): readonly [React.RefObject<HTMLDivElement | null>, boolean] {
+	const ref = useRef<HTMLDivElement | null>(null);
+	const [intersecting, setIntersecting] = useState(true);
+	const [tabVisible, setTabVisible] = useState(
+		() => typeof document === "undefined" || document.visibilityState === "visible",
+	);
+	useEffect(() => {
+		const el = ref.current;
+		if (el === null || typeof IntersectionObserver === "undefined") return;
+		const observer = new IntersectionObserver((entries) => {
+			setIntersecting(entries.some((entry) => entry.isIntersecting));
+		});
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, []);
+	useEffect(() => {
+		const onChange = () => setTabVisible(document.visibilityState === "visible");
+		document.addEventListener("visibilitychange", onChange);
+		return () => document.removeEventListener("visibilitychange", onChange);
+	}, []);
+	return [ref, intersecting && tabVisible];
+}
 
 const THUMBNAIL_REFRESH_MS = 1_800;
 const THUMBNAIL_MAX_ERROR_RETRIES = 3;
@@ -38,6 +92,7 @@ export function DeviceTargetCard(props: {
 	readonly target: DeviceTargetDescriptor;
 }) {
 	const t = usePluginI18n();
+	const toast = usePluginToast();
 	const { target, onOpenConsole } = props;
 	const canCaptureFrame = target.capabilities.includes("frame.capture");
 	const [tick, setTick] = useState<number>(() => 1);
@@ -45,6 +100,14 @@ export function DeviceTargetCard(props: {
 	const [frameError, setFrameError] = useState(false);
 	const [consecutiveErrors, setConsecutiveErrors] = useState(0);
 	const [manualFresh, setManualFresh] = useState(false);
+	const [live, setLive] = useState(readLivePreference);
+	const [previewRef, previewActive] = useActivelyVisible();
+	const showLive = canCaptureFrame && live && previewActive;
+	const toggleLive = () => {
+		const next = !live;
+		setLive(next);
+		writeLivePreference(next);
+	};
 
 	useEffect(() => {
 		setConsecutiveErrors(0);
@@ -53,7 +116,7 @@ export function DeviceTargetCard(props: {
 	}, [target.captureBackend, target.targetId]);
 
 	useEffect(() => {
-		if (!canCaptureFrame || typeof document === "undefined") return;
+		if (!canCaptureFrame || showLive || !previewActive || typeof document === "undefined") return;
 		if (!frameLoaded && !frameError) return;
 		const delayMs = computeThumbnailRetryDelayMs(frameError ? consecutiveErrors : 0);
 		if (delayMs === null) return;
@@ -72,7 +135,7 @@ export function DeviceTargetCard(props: {
 		return () => {
 			if (timer !== undefined) clearTimeout(timer);
 		};
-	}, [canCaptureFrame, consecutiveErrors, frameError, frameLoaded, tick]);
+	}, [canCaptureFrame, consecutiveErrors, frameError, frameLoaded, previewActive, showLive, tick]);
 
 	const activeAppText =
 		target.activeApp?.title ?? target.activeApp?.packageName ?? target.activeApp?.appId;
@@ -81,7 +144,7 @@ export function DeviceTargetCard(props: {
 	const frameUrl = canCaptureFrame
 		? buildDeviceFrameHttpUrl({
 				fresh: manualFresh,
-				maxWidth: 640,
+				maxWidth: 960,
 				som: false,
 				targetId: target.targetId,
 				tick,
@@ -96,9 +159,30 @@ export function DeviceTargetCard(props: {
 	};
 
 	return (
-		<div className="grid gap-3 rounded-lg border border-border/60 bg-muted/25 p-3 md:grid-cols-[220px_1fr]">
-			<div className="relative overflow-hidden rounded-md border border-border/60 bg-black/85">
-				{canCaptureFrame && frameUrl !== null ? (
+		<div className="grid gap-3 rounded-lg border border-border/60 bg-muted/25 p-3 lg:grid-cols-[minmax(320px,3fr)_2fr]">
+			<div
+				ref={previewRef}
+				className="relative overflow-hidden rounded-md border border-border/60 bg-black/85"
+			>
+				{showLive ? (
+					<div
+						className="relative aspect-video w-full cursor-pointer"
+						role="button"
+						tabIndex={0}
+						title={t.t("preview_open_console")}
+						onClick={() => onOpenConsole(target)}
+						onKeyDown={(event) => {
+							if (event.key === "Enter" || event.key === " ") onOpenConsole(target);
+						}}
+					>
+						<DeviceLiveViewer
+							className="absolute inset-0"
+							maxWidth={1_280}
+							showControls={false}
+							target={target}
+						/>
+					</div>
+				) : canCaptureFrame && frameUrl !== null ? (
 					<button
 						className="group relative block aspect-video w-full cursor-pointer overflow-hidden text-left"
 						type="button"
@@ -160,14 +244,44 @@ export function DeviceTargetCard(props: {
 
 						<div className="flex items-center gap-1.5">
 							{canCaptureFrame ? (
-								<Button
-									size="sm"
-									title={t.t("preview_refresh")}
-									variant="ghost"
-									onClick={triggerRefresh}
-								>
-									<RefreshCw className="size-3.5" />
-								</Button>
+								<>
+									<Button
+										size="sm"
+										title={live ? t.t("viewer_live_off") : t.t("viewer_live_on")}
+										variant={live ? "secondary" : "ghost"}
+										onClick={toggleLive}
+									>
+										{live ? <Video className="size-3.5" /> : <VideoOff className="size-3.5" />}
+									</Button>
+									<Button
+										size="sm"
+										title={t.t("preview_refresh")}
+										variant="ghost"
+										onClick={triggerRefresh}
+									>
+										<RefreshCw className="size-3.5" />
+									</Button>
+									<Button
+										size="sm"
+										title={t.t("viewer_float")}
+										variant="ghost"
+										onClick={() => openFloatingViewer(target)}
+									>
+										<PictureInPicture2 className="size-3.5" />
+									</Button>
+									<Button
+										size="sm"
+										title={t.t("viewer_popout")}
+										variant="ghost"
+										onClick={() => {
+											if (!openDeviceViewerPopup(target.targetId)) {
+												toast.error(t.t("action_failed"), t.t("viewer_popup_blocked"));
+											}
+										}}
+									>
+										<ExternalLink className="size-3.5" />
+									</Button>
+								</>
 							) : null}
 							{canCaptureFrame ? (
 								<Button size="sm" variant="secondary" onClick={() => onOpenConsole(target)}>
