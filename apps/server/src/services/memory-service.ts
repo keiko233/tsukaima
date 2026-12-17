@@ -130,6 +130,8 @@ export {
 	type WarmStateSession,
 };
 
+export type { GoalMemoryLineage } from "./memory/goal-lineage.ts";
+
 export {
 	canonicalTextStem,
 	computeMemoryDedupeKey,
