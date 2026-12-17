@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.62.0] - 2026-12-17
+
+### Added
+- ci,server: publish multi-arch images and add upstream-only image upgrade mode (#299) (3d824fca)
+- skills: autonomous skills v2 (proactive invocation, skill_patch, distillation nudge) (#301) (fc4782d7)
+
+### Fixed
+- web,server: keep goal sessions out of chat and route them to /goals (#300) (9ea494d2)
+
 ## [0.61.0] - 2026-12-17
 
 ### Added
