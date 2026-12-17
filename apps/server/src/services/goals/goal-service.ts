@@ -202,6 +202,7 @@ export class GoalService {
 				return {
 					created: false,
 					goalId: replay.id,
+					notebookKey: this.repo.ensureNotebookKey(replay),
 					sessionId: replay.sessionId,
 					status: replay.status,
 				};
@@ -232,6 +233,7 @@ export class GoalService {
 			checklist: input.checklist ?? [],
 			constraints: input.constraints ?? [],
 			...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+			...(input.notebook === undefined ? {} : { notebook: input.notebook }),
 			objective: input.objective,
 			ownership,
 			parentChatObjectId,
@@ -251,6 +253,7 @@ export class GoalService {
 		return {
 			created,
 			goalId: goal.id,
+			notebookKey: this.repo.ensureNotebookKey(goal),
 			sessionId: goal.sessionId,
 			status: goal.status,
 		};
