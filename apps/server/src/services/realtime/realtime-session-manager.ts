@@ -58,6 +58,12 @@ import {
 	type RealtimeUsageBillingMode,
 	type RealtimeUsageRateTable,
 } from "./realtime-usage-tracker.ts";
+import {
+	constantTimeTeardownTokenMatch,
+	RealtimeSessionLivenessReaper,
+	type RealtimeLivenessDue,
+	type RealtimeSessionLiveness,
+} from "./realtime-liveness.ts";
 
 export {
 	REALTIME_CONTROL_WS_PATH,
@@ -81,6 +87,15 @@ export {
 	type RealtimeSessionStopReason,
 	type RealtimeSessionStopResult,
 } from "./realtime-session-core.ts";
+export {
+	constantTimeTeardownTokenMatch,
+	REALTIME_HEARTBEAT_INTERVAL_MS,
+	REALTIME_REAPER_INTERVAL_MS,
+	REALTIME_ZOMBIE_TIMEOUT_MS,
+	type RealtimeLivenessDue,
+	type RealtimeLivenessScheduler,
+	type RealtimeSessionLiveness,
+} from "./realtime-liveness.ts";
 
 /**
  * Owns the realtime session lifecycle: model resolution, interaction creation, interaction-scoped
@@ -92,6 +107,7 @@ export class RealtimeSessionManager {
 	readonly #broker: RealtimeSessionModelBroker;
 	readonly #leaseManager: RealtimeSessionLeasePort | undefined;
 	readonly #ledger: ModelUsageLedger;
+	readonly #liveness: RealtimeSessionLivenessReaper;
 	readonly #maxConcurrentSessions: number;
 	readonly #mintLimiter: RealtimeTokenMintLimiter;
 	readonly #now: () => number;
@@ -110,8 +126,24 @@ export class RealtimeSessionManager {
 		this.#broker = options.broker;
 		this.#leaseManager = options.leaseManager;
 		this.#ledger = options.ledger ?? new ModelUsageLedger();
-		this.#maxConcurrentSessions = normalizeConcurrency(options.maxConcurrentSessions);
 		this.#now = options.now ?? Date.now;
+		this.#liveness = new RealtimeSessionLivenessReaper({
+			now: this.#now,
+			port: {
+				listSessionLiveness: () => this.#sessionLivenessViews(),
+				releaseAllLeases: () => this.#leaseManager?.releaseAll?.() ?? 0,
+				stopSession: (realtimeSessionId, stopOptions) =>
+					this.stopSession(realtimeSessionId, stopOptions),
+			},
+			...(options.reaperIntervalMs === undefined
+				? {}
+				: { reaperIntervalMs: options.reaperIntervalMs }),
+			...(options.scheduler === undefined ? {} : { scheduler: options.scheduler }),
+			...(options.zombieTimeoutMs === undefined
+				? {}
+				: { zombieTimeoutMs: options.zombieTimeoutMs }),
+		});
+		this.#maxConcurrentSessions = normalizeConcurrency(options.maxConcurrentSessions);
 		this.#mintLimiter = new RealtimeTokenMintLimiter({
 			maxMints: normalizeMintLimit(options.maxTokenMintsPerMinute),
 			now: this.#now,
@@ -228,6 +260,7 @@ export class RealtimeSessionManager {
 				hardDeadlineAtMs,
 				input,
 				interactionId: interaction.interactionId,
+				lastActivityAtMs: nowMs,
 				modelId,
 				operatorId: caller.operatorId,
 				providerId,
@@ -240,6 +273,7 @@ export class RealtimeSessionManager {
 				webrtcEndpointUrl: interaction.webrtcEndpointUrl,
 			};
 			this.#sessions.set(realtimeSessionId, session);
+			this.#liveness.start();
 			reservation = undefined;
 			await auditRealtimeSessionEvent(this.#audit, "realtime.session.create", {
 				actorId: caller.operatorId,
@@ -331,11 +365,76 @@ export class RealtimeSessionManager {
 		session.stopPromise = this.#stopAndFinalize(session, options);
 		this.#stopping.set(realtimeSessionId, session.stopPromise);
 		this.#sessions.delete(realtimeSessionId);
+		if (this.#sessions.size === 0) this.#liveness.stop();
 		try {
 			return await session.stopPromise;
 		} finally {
 			this.#stopping.delete(realtimeSessionId);
 		}
+	}
+
+	/** Marks the control WebSocket as attached and refreshes liveness for the session. */
+	attachControlSocket(realtimeSessionId: string): boolean {
+		const session = this.#sessions.get(realtimeSessionId);
+		if (session === undefined) return false;
+		session.controlAttached = true;
+		session.lastActivityAtMs = this.#now();
+		return true;
+	}
+
+	/** Records one control WebSocket heartbeat. Returns false once the session is gone. */
+	heartbeat(realtimeSessionId: string): boolean {
+		const session = this.#sessions.get(realtimeSessionId);
+		if (session === undefined) return false;
+		session.lastActivityAtMs = this.#now();
+		return true;
+	}
+
+	/** Stops a session when its control WebSocket disconnects unexpectedly. */
+	async detachControlSocket(realtimeSessionId: string): Promise<RealtimeSessionStopResult> {
+		const session = this.#sessions.get(realtimeSessionId);
+		if (session === undefined) return { stopped: false };
+		session.controlAttached = false;
+		return this.stopSession(realtimeSessionId, { orphaned: true, reason: "ws_disconnect" });
+	}
+
+	/**
+	 * Unload-beacon teardown. The 256-bit teardown token is compared with `crypto.timingSafeEqual`
+	 * and a mismatch never reveals whether the session id exists.
+	 */
+	async teardownByToken(
+		realtimeSessionId: string,
+		teardownToken: string,
+	): Promise<RealtimeSessionStopResult> {
+		const session = this.#sessions.get(realtimeSessionId);
+		if (session === undefined) return { stopped: false };
+		if (!constantTimeTeardownTokenMatch(session.teardownToken, teardownToken)) {
+			return { stopped: false };
+		}
+		return this.stopSession(realtimeSessionId, { orphaned: true, reason: "beacon" });
+	}
+
+	/** Read-only liveness view, used by tests and diagnostics. */
+	sessionLiveness(realtimeSessionId: string): RealtimeSessionLiveness | undefined {
+		const session = this.#sessions.get(realtimeSessionId);
+		if (session === undefined) return undefined;
+		return Object.freeze({
+			controlAttached: session.controlAttached === true,
+			createdAtMs: session.createdAtMs,
+			hardDeadlineAtMs: session.hardDeadlineAtMs,
+			lastActivityAtMs: session.lastActivityAtMs,
+			realtimeSessionId: session.realtimeSessionId,
+		});
+	}
+
+	/** Runs one zombie / hard-deadline sweep immediately. */
+	async reap(): Promise<readonly RealtimeLivenessDue[]> {
+		return this.#liveness.reap();
+	}
+
+	/** Stops the reaper and tears down every active session during server shutdown. */
+	async shutdown(): Promise<number> {
+		return this.#liveness.shutdown();
 	}
 
 	session(realtimeSessionId: string): RealtimeSessionHandle | undefined {
@@ -375,6 +474,16 @@ export class RealtimeSessionManager {
 
 	usageLedger(): ModelUsageLedger {
 		return this.#ledger;
+	}
+
+	#sessionLivenessViews(): readonly RealtimeSessionLiveness[] {
+		return [...this.#sessions.values()].map((session) => ({
+			controlAttached: session.controlAttached === true,
+			createdAtMs: session.createdAtMs,
+			hardDeadlineAtMs: session.hardDeadlineAtMs,
+			lastActivityAtMs: session.lastActivityAtMs,
+			realtimeSessionId: session.realtimeSessionId,
+		}));
 	}
 
 	async #stopAndFinalize(

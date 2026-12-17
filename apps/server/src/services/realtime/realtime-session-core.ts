@@ -133,6 +133,11 @@ export type RealtimeSessionPromptResolver = (
 	input: RealtimeSessionPromptInput,
 ) => RealtimeSessionPromptContext | Promise<RealtimeSessionPromptContext>;
 
+export interface RealtimeSessionScheduler {
+	clearInterval(handle: unknown): void;
+	setInterval(callback: () => void, intervalMs: number): unknown;
+}
+
 export interface RealtimeSessionManagerOptions {
 	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
 	readonly broker: RealtimeSessionModelBroker;
@@ -147,9 +152,12 @@ export interface RealtimeSessionManagerOptions {
 	readonly promptContext?: RealtimeSessionPromptResolver | undefined;
 	readonly randomBytes?: ((size: number) => Uint8Array) | undefined;
 	readonly rates?: RealtimeUsageRateTable | undefined;
+	readonly reaperIntervalMs?: number | undefined;
+	readonly scheduler?: RealtimeSessionScheduler | undefined;
 	readonly tools?: readonly PluginLiveInteractionTool[] | undefined;
 	readonly tokenMintWindowMs?: number | undefined;
 	readonly usageBillingMode?: RealtimeUsageBillingMode | undefined;
+	readonly zombieTimeoutMs?: number | undefined;
 }
 
 export interface RealtimeSessionHandle {
@@ -176,6 +184,7 @@ export interface InternalRealtimeSession extends RealtimeSessionHandle {
 	readonly tokens: string[];
 	readonly webrtcEndpointUrl: string | undefined;
 	controlAttached?: boolean | undefined;
+	lastActivityAtMs: number;
 	stopPromise?: Promise<RealtimeSessionStopResult> | undefined;
 }
 
