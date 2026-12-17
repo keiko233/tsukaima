@@ -53,6 +53,8 @@ The [Cloud Decision Fast-Path v6 spec](cloud-decision-fast-path.md) defines the 
 
 The [Chat Step-Budget Guard, Device-to-Goal Handoff, and Runtime Epoch Awareness spec](chat-step-guard-and-runtime-epoch.md) closes silent max-step termination in Chat via three-layer wrap-up enforcement and deterministic fallback replies, adds Chat-to-Goal handoff guardrails and device-control routing hints for multi-step/game workflows, and introduces durable `<runtime-update>` session epoch deltas with stale tool-cache invalidation.
 
+The [Realtime Co-Pilot Agent and Gemini Live Interactions Integration spec](realtime-copilot-and-live-interactions.md) defines the zero-SDK `LiveSessionPort` (`gemini-live-duplex-1` and `gemini-live-1` over `v1beta` Live Interactions WebRTC/WebSocket), edge-redacted 1 FPS cloud vision with full-frame pre-crop Wayland Layer 0 & self-WebUI masking, constructive `surface: "realtime"` isolation with end-to-end `device.shell` Goal stripping, the 4-Signal Stale Call Gate with Two-Phase Out-of-Band risk approval and `TargetExecutionLeaseManager`, 3-row Rolling Captions, and dual-path duration/token usage accounting.
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
