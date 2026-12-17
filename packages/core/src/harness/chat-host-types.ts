@@ -14,6 +14,7 @@ import type { ModelPort } from "../model.ts";
 import type { Extension, ModelThinkingLevel } from "../model-types.ts";
 import type { ChatRunKind, CheckRepetitionRewriteFn, ConversationNarration } from "../run-hooks.ts";
 import type { RunProgress } from "../run-watchdog-types.ts";
+import type { RuntimeCapabilitySnapshot } from "./chat-host-runtime-epoch.ts";
 
 const ACTIVITY_REQUEST_SEPARATOR = "#";
 
@@ -120,6 +121,10 @@ export interface DurableConversationHostOptions {
 	readonly conversationGate?: ConversationGatePort;
 	readonly executionLock?: ConversationExecutionLock;
 	readonly extensions?: readonly Extension[];
+	readonly getRuntimeCapabilitySnapshot?: () =>
+		| RuntimeCapabilitySnapshot
+		| Promise<RuntimeCapabilitySnapshot | undefined>
+		| undefined;
 	readonly hasDirectSend?: (conversationId: string) => boolean;
 	readonly isDirectSendTool?: (toolName: string) => boolean;
 	readonly isSilentBackgroundTool?: (toolName: string) => boolean;

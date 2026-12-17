@@ -1,6 +1,8 @@
 import {
 	ConversationExecutionLock,
 	TanStackConversationHost,
+	computeRuntimeCapabilitySnapshot,
+	hashToolSignature,
 	modelPortToTextAdapter,
 	type ConversationGatePort,
 	type ModelPort,
@@ -11,6 +13,7 @@ import { MODEL_CAPABILITIES, type PluginModelReasoningLevel } from "@tsukaima/sd
 import type { TsukaimaConfig } from "../config.ts";
 import type { Logger } from "../logging.ts";
 import { readRuntimeSettings, type RuntimeSettings } from "../runtime-settings.ts";
+import { runtimeVersion } from "../version.ts";
 import type { AiProviderRegistry } from "../services/ai-provider-registry.ts";
 import type { DrizzleContextProvider } from "../services/context-provider.ts";
 import { ConversationGateService } from "../services/conversation-gate.ts";
@@ -175,6 +178,30 @@ export function createLifecycleConversationHost(input: {
 		checkRepetitionRewrite: (conversationId, replyText) =>
 			input.contextProvider.checkRepetitionRewrite(conversationId, replyText),
 		contextProvider: input.contextProvider,
+		getRuntimeCapabilitySnapshot: () => {
+			const tools = input.pluginHost.tools();
+			const toolDigests: Record<string, string> = {};
+			let hasDeviceControl = false;
+			let hasGoalSurface = false;
+			for (const tool of tools) {
+				const key = tool.modelName ?? tool.name;
+				toolDigests[key] = hashToolSignature({
+					description: tool.description,
+					name: key,
+					parameters: tool.parameters,
+				});
+				if (key.startsWith("device_")) hasDeviceControl = true;
+				if (key === "goal_start") hasGoalSurface = true;
+			}
+			return computeRuntimeCapabilitySnapshot({
+				appVersion: runtimeVersion(),
+				capabilityFlags: {
+					deviceControl: hasDeviceControl,
+					goalSurface: hasGoalSurface,
+				},
+				toolDigests,
+			});
+		},
 		...(input.conversationGateService === undefined
 			? {}
 			: { conversationGate: input.conversationGateService }),

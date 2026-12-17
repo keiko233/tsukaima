@@ -52,6 +52,7 @@ import {
 	type StoredSubmissionState,
 	type StoredThreadPolicyState,
 } from "./chat-host-helpers.ts";
+import { createDiscoveredToolInvalidator } from "./chat-host-runtime-epoch.ts";
 import { ChatHostSessionPlugin } from "./chat-host-session-plugin.ts";
 import { ChatHostTurnDispatcher } from "./chat-host-turn-dispatch.ts";
 import type {
@@ -361,6 +362,11 @@ export class TanStackConversationHost
 				this.sessionPlugin.finishActiveRun(threadId, failure, operationId),
 			getActiveRun: (conversationId) => this.sessionPlugin.getActiveRun(conversationId),
 			getRunByOperation: (operationId) => this.sessionPlugin.getRunByOperation(operationId),
+			invalidateDiscoveredTools: createDiscoveredToolInvalidator(
+				this.discoveredToolsByThread,
+				this.metadata,
+				this.toolAccessCache,
+			),
 			isClosed: () => this.closed,
 			isConversationWorking: (conversationId) => this.isConversationWorking(conversationId),
 			logger: this.logger,
