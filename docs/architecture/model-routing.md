@@ -141,10 +141,12 @@ registered provider blindly: a configured policy pins the provider order and the
 
 `decision.fast` is the vision model for the device-goal Fast-Path sub-loop. It needs no environment
 key: calls go through `PluginHost.completeModel` (usage recorded under `decision.fast`) against a
-provider/model resolved like any other role. Pick an image-capable chat model in WebUI
-Settings → Models, or the active conversation model is used. Native decision backends are
-text-only and are never selected for this role; with no usable model the Fast-Path reports
-`fast_decision_model_unconfigured` and the planner handles the sub-goal itself.
+provider/model resolved like any other role. Enabled vision-capable chat models are automatically
+eligible for this role and appear directly in WebUI Settings → Models; when none is available the
+active conversation model is the last-resort fallback, and Settings warns when that fallback is not
+vision-capable. Native decision backends are text-only and are never selected for this role; with no
+usable model the Fast-Path reports `fast_decision_model_unconfigured` and the planner handles the
+sub-goal itself.
 
 `admin.modelRouting.get` exposes the whole picture — the full catalog, each role's eligible models,
 its configured primary and fallbacks, the model currently resolved for it, how that model was

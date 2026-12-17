@@ -166,6 +166,8 @@ export {
 } from "./host.ts";
 export {
 	hasModelCapability,
+	hasVisionInput,
+	isVisionChatModel,
 	MODEL_CAPABILITIES,
 	type KnownModelCapability,
 } from "./model-capabilities.ts";

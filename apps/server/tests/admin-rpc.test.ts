@@ -282,7 +282,12 @@ describe("admin RPC", () => {
 				eligible: Array<{ id: string }>;
 				fallbacks: Array<{ modelId: string; providerId: string }>;
 				primary?: { modelId: string; providerId: string };
-				resolved?: { modelId: string; providerId: string; source: string };
+				resolved?: {
+					modelId: string;
+					providerId: string;
+					source: string;
+					visionCapable?: boolean;
+				};
 				usage: { calls: number };
 			}>;
 		};
@@ -292,6 +297,14 @@ describe("admin RPC", () => {
 		// Nothing is configured yet, so the role reports no eligible model rather than a guess.
 		expect(embeddingRole?.eligible).toEqual([]);
 		expect(embeddingRole?.primary).toBeUndefined();
+		const fastRole = routing.roles.find((role) => role.capability === "decision.fast");
+		expect(fastRole?.eligible.map((model) => model.id)).toEqual(["vision-reasoner"]);
+		expect(fastRole?.resolved).toEqual({
+			modelId: "vision-reasoner",
+			providerId: "openai-compatible",
+			source: "catalog",
+			visionCapable: true,
+		});
 
 		await request("admin/modelPolicies/set", {
 			capability: "chat.sidechat",

@@ -155,6 +155,57 @@ describe("plugin sdk", () => {
 		expect(await models.listModels({ capability: "vision", providerId: "provider-b" })).toEqual([]);
 	});
 
+	test("treats vision-capable chat models as decision.fast eligible", async () => {
+		const models = new LocalModelRegistry();
+		models.registerProvider({
+			id: "provider-vision",
+			createPort: () => {
+				throw new Error("not used");
+			},
+			listModels: () => [
+				{
+					capabilities: ["basic-chat", "vision"],
+					id: "vision-chat",
+					input: ["text", "image"],
+					modelType: "chat",
+				},
+				{
+					capabilities: ["basic-chat"],
+					id: "text-chat",
+					input: ["text"],
+					modelType: "chat",
+				},
+				{
+					capabilities: ["decision.choice", "vision"],
+					id: "vision-classifier",
+					input: ["text", "image"],
+					modelType: "classifier",
+				},
+				{
+					capabilities: ["image.generate", "vision"],
+					id: "vision-image",
+					input: ["text", "image"],
+					modelType: "image",
+				},
+				{
+					capabilities: ["decision.fast"],
+					id: "tagged-fast",
+					input: ["text"],
+					modelType: "chat",
+				},
+			],
+		});
+
+		expect(
+			(await models.listModels({ capability: "decision.fast" })).map((model) => model.id),
+		).toEqual(["vision-chat", "tagged-fast"]);
+		expect((await models.listModels({ capability: "vision" })).map((model) => model.id)).toEqual([
+			"vision-chat",
+			"vision-classifier",
+			"vision-image",
+		]);
+	});
+
 	test("routes native video/audio blocks to a provider complete handler", async () => {
 		const models = new LocalModelRegistry();
 		const seen: PluginModelCompleteRequest[] = [];

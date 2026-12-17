@@ -19,8 +19,10 @@ mock.module("@/paraglide/messages", () => ({
 		settings_models_remove_fallback: () => "Remove fallback",
 		settings_models_cross_link: () => "Defaults stay in General settings.",
 		settings_models_fallbacks: () => "Fallbacks",
+		settings_models_fast_not_vision: () => "The resolved model is not vision-capable.",
 		settings_models_group_conversation: () => "Conversation & workspace",
 		settings_models_group_decision: () => "Decision & background",
+		settings_models_group_device: () => "Device control",
 		settings_models_group_vector: () => "Vector & multimodal",
 		settings_models_matching_only: () => "Matching only",
 		settings_models_no_eligible: () => "No model advertises this capability.",
@@ -160,15 +162,46 @@ describe("model role cards", () => {
 		expect(html).toContain("Show all models");
 	});
 
+	test("warns when decision.fast resolves to an active non-vision model", () => {
+		const html = render(
+			role({
+				capability: "decision.fast",
+				resolved: {
+					modelId: "fast-chat",
+					providerId: "provider-a",
+					source: "active",
+					visionCapable: false,
+				},
+			}),
+		);
+		expect(html).toContain("text-amber");
+		expect(html).toContain("The resolved model is not vision-capable.");
+	});
+
+	test("does not warn when decision.fast resolves to a vision-capable model", () => {
+		const html = render(
+			role({
+				capability: "decision.fast",
+				resolved: {
+					modelId: "vision-chat",
+					providerId: "provider-a",
+					source: "catalog",
+					visionCapable: true,
+				},
+			}),
+		);
+		expect(html).not.toContain("The resolved model is not vision-capable.");
+	});
+
 	test("covers every routing role the host resolves", () => {
 		const capabilities = ROLE_GROUPS.flatMap((group) =>
 			group.roles.map((entry) => entry.capability),
 		);
 		expect(capabilities).toEqual([
 			"decision.choice",
-			"decision.fast",
 			"chat.sidechat",
 			"memory.extract",
+			"decision.fast",
 			"embedding",
 			"image.generate",
 			"image.edit",
@@ -178,5 +211,12 @@ describe("model role cards", () => {
 			"audio.tts",
 			"media.understand",
 		]);
+		expect(
+			ROLE_GROUPS.find((group) => group.id === "decision")?.roles.map((entry) => entry.capability),
+		).toEqual(["decision.choice", "chat.sidechat", "memory.extract"]);
+		expect(ROLE_GROUPS.find((group) => group.id === "device")?.title()).toBe("Device control");
+		expect(
+			ROLE_GROUPS.find((group) => group.id === "device")?.roles.map((entry) => entry.capability),
+		).toEqual(["decision.fast"]);
 	});
 });

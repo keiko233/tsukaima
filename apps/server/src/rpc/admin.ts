@@ -6,6 +6,7 @@ import { conversations, modelPolicies, type memories } from "@tsukaima/db";
 import { adminBase, type TsukaimaApiContext } from "./base.ts";
 import { adminGoalsRouter } from "./goals.ts";
 import { ChatSnapshotBlockError } from "../services/chat-snapshot.ts";
+import { resolvedModelVisionCapable } from "../services/model-role-routing.ts";
 import {
 	abortSessionRun,
 	compactSessionContext,
@@ -226,6 +227,7 @@ async function modelRoutingView(context: TsukaimaApiContext) {
 								modelId: resolved.target.modelId,
 								providerId: resolved.target.providerId,
 								source: resolved.source,
+								visionCapable: resolvedModelVisionCapable(catalog, resolved.target),
 							},
 						}),
 				unavailable:
