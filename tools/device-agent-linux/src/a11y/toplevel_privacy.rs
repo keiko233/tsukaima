@@ -16,8 +16,6 @@
 use crate::input::coords::{global_logical_rect_to_physical_px, OutputCoordinateFrame};
 use crate::protocol::control::{ActiveApp, FastPathExitReason, Resolution};
 use serde::Deserialize;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::time::Duration;
 use tokio::process::Command;
 
@@ -186,28 +184,32 @@ pub fn is_sensitive_overlay_layer(level: u32, namespace: &str) -> bool {
         .any(|pat| lower.contains(pat))
 }
 
+const FNV1A64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV1A64_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// Deterministic 64-bit FNV-1a lowercase 16-hex hash over UTF-8 bytes, bit-exact with
+/// TypeScript `fnv1a64Hex` (`apps/server/src/services/goals/fast-path-port-wiring.ts`).
+pub fn fnv1a64_hex(input: &str) -> String {
+    let mut hash = FNV1A64_OFFSET_BASIS;
+    for byte in input.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV1A64_PRIME);
+    }
+    format!("{hash:016x}")
+}
+
 /// Computes a stable focus window hash identifier used by `ActionChunk.expectedFocusWindowHash`.
+/// Matches TypeScript `computeActiveAppFocusWindowHash`: `fnv1a64Hex("{appId}|{windowId}")`,
+/// or `fnv1a64Hex("none")` when no active window is known.
 pub fn compute_focus_window_hash(active_app: Option<&ActiveApp>) -> String {
     let Some(app) = active_app else {
-        return "none".to_string();
+        return fnv1a64_hex("none");
     };
-    if let Some(ref wid) = app.window_id {
-        let trimmed = wid.trim();
-        if !trimmed.is_empty() {
-            let mut hasher = DefaultHasher::new();
-            trimmed.hash(&mut hasher);
-            if let Some(ref aid) = app.app_id {
-                aid.hash(&mut hasher);
-            }
-            return format!("{:016x}", hasher.finish());
-        }
-    }
-    let mut hasher = DefaultHasher::new();
-    app.app_id.as_deref().unwrap_or("").hash(&mut hasher);
-    app.package_name.as_deref().unwrap_or("").hash(&mut hasher);
-    app.pid.unwrap_or(0).hash(&mut hasher);
-    app.title.as_deref().unwrap_or("").hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    fnv1a64_hex(&format!(
+        "{}|{}",
+        app.app_id.as_deref().unwrap_or(""),
+        app.window_id.as_deref().unwrap_or("")
+    ))
 }
 
 /// Checks whether the currently active window matches `expected_focus_window_hash`
@@ -1478,5 +1480,75 @@ mod tests {
             &[rect]
         ));
         assert!(!point10k_in_redaction_rects([7000, 4000], 200, 100, &[]));
+    }
+
+    #[test]
+    fn fnv1a64_hex_matches_typescript_known_vectors() {
+        // Expected hex values were produced by running `fnv1a64Hex` from
+        // `apps/server/src/services/goals/fast-path-port-wiring.ts` with Bun.
+        let vectors = [
+            ("", "cbf29ce484222325"),
+            ("none", "3c0d17bad169557b"),
+            ("synthetic-app|synthetic-window", "33de1ce031bebdec"),
+            ("synthetic-app|", "7702448421a16152"),
+            ("|synthetic-window", "693e24b7af875261"),
+            ("|", "af63f14c8602103b"),
+            ("应用|窗口", "872673856eb00a7a"),
+            ("org.example.app|0xdeadbeef", "9582062ab68a091c"),
+            ("synthetic-app| synthetic-window ", "e324867a5c48a480"),
+        ];
+        for (input, expected) in vectors {
+            assert_eq!(fnv1a64_hex(input), expected, "input={input:?}");
+        }
+    }
+
+    #[test]
+    fn compute_focus_window_hash_matches_typescript_app_id_and_window_id_tuple() {
+        assert_eq!(compute_focus_window_hash(None), "3c0d17bad169557b");
+
+        let app = ActiveApp {
+            app_id: Some("synthetic-app".into()),
+            package_name: Some("ignored.package".into()),
+            pid: Some(4242),
+            title: Some("Synthetic Window Title".into()),
+            window_id: Some("synthetic-window".into()),
+        };
+        assert_eq!(compute_focus_window_hash(Some(&app)), "33de1ce031bebdec");
+        assert_eq!(
+            compute_focus_window_hash(Some(&ActiveApp {
+                app_id: Some("synthetic-app".into()),
+                window_id: Some(" synthetic-window ".into()),
+                ..app.clone()
+            })),
+            "e324867a5c48a480",
+            "window_id must not be trimmed"
+        );
+        assert_eq!(
+            compute_focus_window_hash(Some(&ActiveApp {
+                app_id: Some("synthetic-app".into()),
+                window_id: None,
+                ..app.clone()
+            })),
+            "7702448421a16152"
+        );
+        assert_eq!(
+            compute_focus_window_hash(Some(&ActiveApp {
+                app_id: None,
+                window_id: Some("synthetic-window".into()),
+                ..app.clone()
+            })),
+            "693e24b7af875261"
+        );
+        assert_eq!(
+            compute_focus_window_hash(Some(&ActiveApp {
+                app_id: Some("synthetic-app".into()),
+                package_name: None,
+                pid: None,
+                title: None,
+                window_id: Some("synthetic-window".into()),
+            })),
+            "33de1ce031bebdec",
+            "hash must depend only on app_id and window_id"
+        );
     }
 }
