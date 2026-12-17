@@ -19,6 +19,7 @@ import { AppRail } from "./app-rail";
 import { ChatSidebar } from "./chat-sidebar";
 import { GroupsSidebar } from "./groups-sidebar";
 import { MemoriesSidebar } from "./memories-sidebar";
+import { PluginOverlayHost } from "./plugin-overlay-host";
 import { PluginsSidebar } from "./plugins-sidebar";
 import { RequestsSidebar } from "./requests-sidebar";
 import { UsersSidebar } from "./users-sidebar";
@@ -265,6 +266,7 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 				</div>
 				{/* Detail panes (chat, run) are full-screen on mobile and navigate back to the list. */}
 				{mobile && (!hasSidebar || sidebarVisible) ? <AppRail variant="tabs" /> : null}
+				<PluginOverlayHost />
 			</div>
 		</ShellNavigationContext.Provider>
 	);

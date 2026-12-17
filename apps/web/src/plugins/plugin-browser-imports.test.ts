@@ -53,9 +53,13 @@ async function browserImportProblems(entry: string): Promise<string[]> {
 }
 
 describe("plugin browser imports", () => {
-	test("panel entry graphs never reach host-only SDK or node builtins", async () => {
+	test("panel and overlay entry graphs never reach host-only SDK or node builtins", async () => {
 		const entries = [
 			...new Bun.Glob("*/src/ui.tsx").scanSync({ cwd: PLUGINS_ROOT, onlyFiles: true }),
+			...new Bun.Glob("*/src/ui-overlay.tsx").scanSync({
+				cwd: PLUGINS_ROOT,
+				onlyFiles: true,
+			}),
 		];
 		expect(entries.length).toBeGreaterThan(0);
 		const results = await Promise.all(

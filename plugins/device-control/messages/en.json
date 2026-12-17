@@ -190,7 +190,7 @@
 	"ssh_agent_not_installed": "not installed",
 	"viewer_fps": "Frame rate",
 	"viewer_fullscreen": "Fullscreen",
-	"viewer_float": "Floating window (drag anywhere in this page)",
+	"viewer_float": "Floating window (stays open across pages)",
 	"viewer_popout": "Open in a new window (view only)",
 	"viewer_close": "Close",
 	"viewer_drag": "Drag to move",

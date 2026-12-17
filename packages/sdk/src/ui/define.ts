@@ -107,6 +107,25 @@ export function resolvePluginUi(
 	};
 }
 
+/**
+ * Plugin-owned UI rendered once by the persistent WebUI shell, outside any route panel.
+ * Use this for floating windows and other surfaces that must survive navigation.
+ */
+export interface PluginOverlayDefinition {
+	readonly component: ComponentType;
+	/** Paraglide binding or dictionary source. Omit for host-language-only overlays. */
+	readonly i18n?: PluginI18nSource;
+}
+
+/** Identity helper for a trusted plugin overlay entry. */
+export function definePluginOverlay(definition: PluginOverlayDefinition): PluginOverlayDefinition {
+	return definition;
+}
+
+export type PluginOverlayModule = { readonly default: PluginOverlayDefinition };
+
+export type PluginOverlayLoader = () => Promise<PluginOverlayModule>;
+
 export type PluginUiHost = (props: {
 	readonly pluginId: string;
 	readonly fallback: ReactNode;
