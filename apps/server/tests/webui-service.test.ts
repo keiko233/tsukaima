@@ -720,4 +720,26 @@ describe("WebUI chat and session service", () => {
 			await lifecycle.stop();
 		}
 	});
+
+	test("keeps workspace and goal chats out of the chat list", async () => {
+		const lifecycle = await createLifecycle();
+		try {
+			const visible = await createLocalChat(lifecycle, { sessionTitle: "Main", title: "Visible" });
+			const goalChat = await createLocalChat(lifecycle, {
+				sessionTitle: "Goal run",
+				title: "Goal chat",
+			});
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("Domain database is not ready");
+			await database
+				.update(chatObjects)
+				.set({ kind: "goal" })
+				.where(eq(chatObjects.id, goalChat.chatId));
+
+			const chats = await listChats(lifecycle, { status: "all" });
+			expect(chats.map((chat) => chat.id)).toEqual([visible.chatId]);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
 });
