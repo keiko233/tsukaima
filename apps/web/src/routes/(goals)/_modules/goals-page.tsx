@@ -14,6 +14,7 @@ import { TERMINAL_GOAL_STATUSES, type GoalControlMode } from "@tsukaima/contract
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { FieldSelect } from "../../_modules/ui/field-select";
+import { GoalTranscript } from "./goal-transcript";
 
 export function GoalsIndexPage() {
 	const navigate = useNavigate();
@@ -380,6 +381,13 @@ export function GoalDetailPage() {
 						</button>
 					</form>
 				) : null}
+
+				<div className="space-y-2 rounded-lg border border-border bg-card p-4">
+					<div className="text-xs font-medium">{m.goals_transcript_heading()}</div>
+					<div className="relative h-[560px] min-h-0 overflow-hidden rounded-md border border-border/60">
+						<GoalTranscript key={goal.sessionId} sessionId={goal.sessionId} />
+					</div>
+				</div>
 
 				<div className="space-y-2 rounded-lg border border-border bg-card p-4">
 					<div className="text-xs font-medium">{m.goals_events_heading()}</div>

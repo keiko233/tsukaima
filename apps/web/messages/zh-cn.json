@@ -1407,5 +1407,6 @@
 	"goals_steer_placeholder": "发送转向指令、补充说明或更新目标…",
 	"goals_budget_heading": "预算与消耗",
 	"goals_events_heading": "事件时间线",
-	"goals_events_empty": "暂无事件记录。"
+	"goals_events_empty": "暂无事件记录。",
+	"goals_transcript_heading": "执行过程"
 }
