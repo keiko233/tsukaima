@@ -57,7 +57,7 @@ non-Goal sessions, a VFS editor in the WebUI (none exists; see 4).
 - `GOAL_NOTEBOOK_KEY_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/` (1-48 lowercase ASCII
   letters, digits and inner `-`). Do **not** reuse `sanitizeSlugSegment` (it allows Unicode and
   falls back to `"note"`). An explicit `notebook` is accepted only from admin callers.
-- `toAsciiNotebookSlug(raw, fallback)`: NFKC, lowercase, non `[a-z0-9]+` to `-`, trim `-`, slice 36,
+- `toAsciiNotebookSlug(raw, fallback)`: NFKC, lowercase, non `[a-z0-9]+` to `-`, trim `-`, slice 20,
   fallback when empty.
 - `resolveGoalNotebookKey` (single pure helper, `services/goals/goal-notebook-key.ts`), order:
   1. explicit validated `notebook`;
@@ -67,8 +67,8 @@ non-Goal sessions, a VFS editor in the WebUI (none exists; see 4).
   4. `workflow` Goal: `workflow-<slug(ownerUserId ?? ownerPlatformId ?? parentChatObjectId ?? goalId)>`
      (plus the `-g-<chat>` suffix for group origin).
 - The VFS mount is `/projects/goal-<key>/` (`scope = "project"`, `owner_id = "goal-<key>"`).
-  Notebook paths must be lowercase ASCII with a lowercase `.md` extension (`paths.ts` rejects or
-  normalizes `Index.md`, `index.MD`, `Log/…` on `goal-*` mounts so case variants cannot shadow files).
+  Notebook paths must be lowercase ASCII with a lowercase `.md` extension (`notebook-writes.ts`
+  rejects non-lowercase notebook paths so case variants cannot shadow files).
 - Legacy rows (`notebook_key IS NULL`) resolve through the same pure helper and are lazily persisted
   with `UPDATE goals SET notebook_key = ? WHERE id = ? AND notebook_key IS NULL`, **without**
   `GoalRepository.transition` and without bumping `goals.version` (a version bump makes
@@ -97,20 +97,22 @@ New `services/memory/goal-lineage.ts`:
   group-origin Goals `user` memories and the parent warm-state person cards are excluded entirely.
 - `resolveSessionMounts` adds the parent `conversation` VFS mount (`ownerId = "chat:" +
   parentChatObjectId`) **read-only**.
-- **Effective policy:** `effectiveGoalMemoryPolicy` intersects the Goal's and the parent's
-  `memoryEnabled` and `sharedMemoryEnabled`. Parent missing/archived (`parent_session_id` is
+- **Effective policy:** `resolveGoalMemoryLineage` computes a `policy` field that intersects the
+  Goal's and the parent's `memoryEnabled` and `sharedMemoryEnabled`. Parent missing/archived
+  (`parent_session_id` is
   `ON DELETE SET NULL`) with `originChatKind !== "webui"` means empty lineage (fail closed); the
   notebook then depends only on the Goal's own policy. Policy is evaluated on every tool call and
   every turn render, so mid-run toggles take effect immediately.
 
 ### 3.3 Notebook mount and write chroot (G2, G4)
 
-Authorization lives server-side in `canWriteProjectMount(ctx, session, ownerId, actorKind)`:
+Authorization lives server-side in `authorizeVfsTargetWrite(ctx, session, target)` and its
+`authorizeProjectMountWrite` helper:
 
 - **Goal sessions** may write only `scope = "project"` with `ownerId === "goal-" +
   resolveGoalNotebookKey(goalRow)`, and only when the Goal row exists, `ownerIsAdmin === true`, and
-  effective Goal+parent `memoryEnabled !== false`. `actorKind: "system"` (the log fallback, 3.5) is
-  additionally allowed when the Goal is already terminal.
+  effective Goal+parent `memoryEnabled !== false`. `actorKind: "system"` is reserved for the
+  journal fallback (3.5), which only writes on settled statuses.
 - A Goal session is denied every other VFS mutation (`/global`, `/persona`, `/users/*`, `/chat/*`,
   other notebooks) and the legacy tools `memory.save`, `memory.update`, `memory.forget`
   (`resolveMemoryTool` returns a denial plus a `memory.tool.denied` audit). Goals keep
@@ -241,7 +243,7 @@ rows are left untouched.
 1. **PR 1 foundation**: schema + migration, contracts, `goal-notebook-key.ts`, repository mapping and
    lazy backfill, `goal_start`/RPC plumbing, canonical owner resolution, tests.
 2. **PR 2 memory access**: `goal-lineage.ts`, scope filter/recall/mount changes, write chroot and
-   `canWriteProjectMount`, tool denials + audits, notebook concurrency/quotas/kind, admin read mount,
+   `authorizeVfsTargetWrite`, tool denials + audits, notebook concurrency/quotas/kind, admin read mount,
    Goal manifest + untrusted wrapper, tests.
 3. **PR 3 protocol and guarantees**: prompt module + adapter wiring, `GoalNotebookWriter` + startup
    sweep, nudger + core guard + runtime setting, consolidation skips, tests.

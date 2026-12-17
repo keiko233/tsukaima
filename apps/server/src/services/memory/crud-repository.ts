@@ -35,6 +35,7 @@ export async function listMemories(
 	if (filters.subjectUserId !== undefined) {
 		conditions.push(eq(memories.subjectUserId, filters.subjectUserId));
 	}
+	if (filters.projectId !== undefined) conditions.push(eq(memories.projectId, filters.projectId));
 	if (filters.query !== undefined && filters.query.trim().length > 0) {
 		const pattern = `%${filters.query.trim()}%`;
 		conditions.push(

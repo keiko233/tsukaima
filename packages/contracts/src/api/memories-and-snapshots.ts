@@ -67,6 +67,8 @@ export const memoryListInputSchema = z
 		kind: z.string().min(1).optional(),
 		limit: z.number().int().positive().max(500).optional(),
 		offset: z.number().int().nonnegative().optional(),
+		/** Project notebook owner id, e.g. `goal-<notebookKey>`. */
+		projectId: z.string().min(1).max(128).optional(),
 		query: z.string().trim().max(500).optional(),
 		scope: memoryScopeSchema.optional(),
 		status: memoryStatusSchema.optional(),

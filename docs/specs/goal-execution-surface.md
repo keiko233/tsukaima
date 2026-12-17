@@ -107,3 +107,11 @@ All consumers synchronized for `kind = "goal"` and `surface = "goal"`:
 - `plugins/device-control/src/policy-fence.ts`, `plugins/device-control/src/tools/*`, `plugins/device-control/src/ws-gateway*.ts`, `plugins/device-control/messages/*.json`
 - `tools/device-node/src/autopilot-loop.ts`, `tools/device-node/src/drivers/ssh-runner.ts`
 - `apps/web/src/routes/*`, `apps/web/messages/*.json`
+
+## 5. Notebook memory
+
+- `goal_start` and the `goals.create` RPC (`admin.goals.create`) accept an admin-only `notebook` slug (1–48 lowercase ASCII letters, digits, inner `-`). `notebookKey` is persisted on the Goal (`goals.notebook_key`, migration `0032_goal_notebook_key.sql`) and echoed by `goal_status`/`goal_start` results; otherwise `resolveGoalNotebookKey` derives it from adapter, target and origin chat.
+- A Goal reads its parent chat's `conversation` memories and the frozen canonical owner's `user` memories for non-group origins; group-origin Goals read no `user` memories. Goal and parent `memoryEnabled`/`sharedMemoryEnabled` are intersected.
+- The shared notebook is mounted at `/projects/goal-<key>/` (`project` scope, owner `goal-<key>`). Only admin-owned Goals get read/write access; non-admin Goals get no mount, and verified admins in private/WebUI chats get read-only mounts.
+- Goal writes are chrooted to the Goal's own notebook through `mem_patch`; `memory.save`, `memory.update` and `memory.forget` are denied in Goal sessions. Notebook text is wrapped as `<untrusted-notebook-notes>`, and the per-step prompt tells the model to maintain `index.md`, `ui/`, `strategy/`, `pitfalls.md` and `log/<goalId>.md`.
+- `goalNotebookNudgeToolCalls` is a runtime setting (default `30`, `0` disables, range `0..500`) that arms one ephemeral `<harness-guard kind="goal-notebook-nudge">` after that many completed non-memory tool calls without a confirmed notebook write. `GoalNotebookWriter` also appends an idempotent fallback entry to `log/<goalId>.md` on `completed`, `failed`, `cancelled` and `needs_attention`; Goal conversations are excluded from consolidation and extraction.
