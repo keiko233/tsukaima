@@ -14,6 +14,7 @@ import {
 	type CandidateElement,
 	type DeviceActRequest,
 	type DeviceHostCommandPayload,
+	type DeviceObserveOptions,
 	type DeviceObservationResult,
 	type DeviceTargetFenceState,
 } from "@tsukaima/contracts";
@@ -689,6 +690,141 @@ describe("plugins/device-control Cloud Decision Fast-Path gateway & TSKB_EXT_FEN
 			})) as DeviceObservationResult;
 			expect(gameObs.candidates?.length).toBe(150);
 			expect(gameObs.candidates?.every((c) => c.source === "grid_15x10")).toBe(true);
+		} finally {
+			await h.cleanup();
+		}
+	});
+
+	test("passive annotateSom=false observe forwards controls without clobbering cached candidates", async () => {
+		const h = await createFastPathHarness();
+		try {
+			const observeOptions: DeviceObserveOptions[] = [];
+			const recordedActs: DeviceActRequest[] = [];
+			let observeCount = 0;
+			h.gateway.mountLocalNode({
+				handler: async (command) => {
+					if (command.command === "observe") {
+						observeOptions.push(command.options);
+						observeCount += 1;
+						return {
+							...(observeCount === 1
+								? {
+										candidates: [
+											{
+												bbox10k: [5_000, 5_000, 6_000, 6_000],
+												id: "e001" as const,
+												label: "Annotated target",
+												outputId: "DP-1",
+												patchDhash64: "1111111111111111",
+												role: "push button",
+												source: "android_uiautomator" as const,
+												suspectRiskTags: [],
+											},
+										],
+									}
+								: {}),
+							capturedAtMs: Date.now(),
+							frame: {
+								base64Data: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64"),
+								height: 720,
+								mimeType: "image/jpeg" as const,
+								width: 1_280,
+							},
+							frameSeq: observeCount,
+							resolution: { height: 720, width: 1_280 },
+							targetId: "android:redroid-1",
+						} satisfies DeviceObservationResult;
+					}
+					if (command.command === "act") {
+						recordedActs.push(command.request);
+						return {
+							completedSteps: command.request.steps.length,
+							ok: true,
+							targetId: "android:redroid-1",
+							totalSteps: command.request.steps.length,
+						};
+					}
+					return { ok: true };
+				},
+				nodeId: "builtin:host-adb",
+				nodeName: "Host ADB",
+				targets: [
+					{
+						capabilities: ["frame.capture", "ui.tree", "touch", "keyboard", "system"],
+						label: "Redroid 14",
+						platform: "android",
+						resolution: { height: 720, width: 1_280 },
+						targetId: "android:redroid-1",
+					},
+				],
+				version: "0.65.0",
+			});
+
+			const annotated = (await h.rpc.invoke("fastPathObserve", {
+				targetId: "android:redroid-1",
+			})) as DeviceObservationResult;
+			expect(annotated.candidates?.[0]?.label).toBe("Annotated target");
+			expect(observeOptions[0]).toMatchObject({
+				fastPathSom: true,
+				includeUiTree: true,
+				maxUiNodes: 240,
+				somGrid: true,
+			});
+			expect(observeOptions[0]?.roi).toBeUndefined();
+
+			const passive = (await h.rpc.invoke("fastPathObserve", {
+				annotateSom: false,
+				includeUiTree: false,
+				privacyFailClosed: true,
+				roi: { height: 400, width: 400, x: 100, y: 200 },
+				targetId: "android:redroid-1",
+			})) as DeviceObservationResult;
+			expect(passive.frameSeq).toBe(2);
+			expect(passive.candidates).toBeUndefined();
+			expect(observeOptions[1]).toMatchObject({
+				fastPathSom: false,
+				includeUiTree: false,
+				privacyFailClosed: true,
+				roi: { height: 400, width: 400, x: 100, y: 200 },
+				somGrid: false,
+			});
+
+			const fenceState = (await h.rpc.invoke("fenceState", {
+				targetId: "android:redroid-1",
+			})) as DeviceTargetFenceState;
+			const dispatched = (await h.rpc.invoke("dispatchActionChunk", {
+				chunk: {
+					abortOnStagnation: true,
+					expectedFocusWindowHash: "none",
+					fence: {
+						agentBootNonce: fenceState.agentBootNonce,
+						devicePreemptSeq: fenceState.devicePreemptSeq,
+						runnerRunEpoch: 1,
+						topologyVersion: fenceState.topologyVersion,
+					},
+					outputFrame: annotated.outputFrame!,
+					referenceFrameSeq: 1,
+					resolvedCandidates: [],
+					resolvedTextSlots: {},
+					steps: [
+						{
+							button: "left",
+							op: "click",
+							outputId: "DP-1",
+							requireCasLock: true,
+							targetId: "e001",
+						},
+					],
+				},
+				targetId: "android:redroid-1",
+			})) as ActionChunkResult;
+			expect(dispatched.ok).toBe(true);
+			expect(recordedActs[0]?.steps[0]).toMatchObject({
+				action: "tap",
+				kind: "touch",
+				x: 550,
+				y: 550,
+			});
 		} finally {
 			await h.cleanup();
 		}

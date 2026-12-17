@@ -19,6 +19,7 @@ import {
 	type FastPathExitReason,
 	type GroundingSource,
 	type HexNonce64,
+	type NormalizedBounds,
 } from "@tsukaima/contracts";
 import { z } from "zod";
 import {
@@ -59,10 +60,13 @@ export interface NodeFenceState {
 }
 
 export interface FastPathObserveInput {
+	readonly annotateSom?: boolean;
 	readonly groundingOrder?: readonly GroundingSource[];
 	readonly hotspotTemplates?: readonly HotspotTemplateCandidate[];
+	readonly includeUiTree?: boolean;
 	readonly outputId?: string;
 	readonly privacyFailClosed?: boolean;
+	readonly roi?: NormalizedBounds;
 	readonly targetId: string;
 }
 
@@ -234,18 +238,21 @@ export async function executeFastPathObserve(
 	const hotspotTemplates = (input.hotspotTemplates ?? []).map((t) =>
 		HotspotTemplateCandidateSchema.parse(t),
 	);
+	const annotateSom = input.annotateSom ?? true;
+	const includeUiTree = input.includeUiTree ?? true;
 	const observation = await gateway.observe(
 		{
 			fastCapture: true,
-			fastPathSom: true,
+			fastPathSom: annotateSom,
 			includeFrame: true,
-			includeUiTree: true,
+			includeUiTree,
 			maxUiNodes: 240,
 			...(input.outputId === undefined ? {} : { outputId: input.outputId }),
 			...(input.privacyFailClosed === undefined
 				? {}
 				: { privacyFailClosed: input.privacyFailClosed }),
-			somGrid: true,
+			...(input.roi === undefined ? {} : { roi: input.roi }),
+			somGrid: annotateSom,
 			targetId: input.targetId,
 		},
 		signal,
@@ -268,11 +275,12 @@ export async function executeFastPathObserve(
 		observation.privacyBlockedReason !== undefined ||
 		(observation.candidates !== undefined && observation.frame?.mimeType === "image/jpeg")
 	) {
-		if (observation.candidates !== undefined) {
+		if (annotateSom && observation.candidates !== undefined) {
 			state.cachedCandidates.set(observation.targetId, observation.candidates);
 		}
 		return { ...observation, frameSeq, outputFrame };
 	}
+	if (!annotateSom) return { ...observation, frameSeq, outputFrame };
 
 	const rgbaSurface =
 		observation.frame?.mimeType === "image/png"
