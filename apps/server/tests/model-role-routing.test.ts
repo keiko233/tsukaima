@@ -141,6 +141,23 @@ describe("model role routing", () => {
 		});
 	});
 
+	test("never falls back to the active model for protocol-specific live roles", async () => {
+		const resolved = await resolver({
+			active: { modelId: "slow-chat", providerId: "provider-a" },
+		}).resolve("audio.live_interactive");
+		expect(resolved).toBeUndefined();
+	});
+
+	test("keeps the active-model fallback for non-protocol roles", async () => {
+		const resolved = await resolver({
+			active: { modelId: "slow-chat", providerId: "provider-a" },
+		}).resolve("audio.tts");
+		expect(resolved).toEqual({
+			source: "active",
+			target: { modelId: "slow-chat", providerId: "provider-a" },
+		});
+	});
+
 	test("a conversation override wins over the configured policy", async () => {
 		const resolved = await resolver({
 			policies: [
