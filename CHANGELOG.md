@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.65.0] - 2026-12-17
+
+### Added
+- device-goal: anti-trial-and-error vision and stagnant-screen guidance (#325) (6cd030da)
+- device-control: inline JPEG frames, fine SoM grid, ROI zoom, and action trail overlay (#324) (874995fb)
+- device-control: capture observeAfter frames and sync Wayland input (#323) (29676048)
+- device-control: add gesture hold timing fields to contracts, ADB driver, and Linux agent (#322) (7ff79abe)
+
 ## [0.64.0] - 2026-12-17
 
 ### Added
