@@ -9,34 +9,49 @@ const SEEDED_MESSAGES = 120;
 /**
  * The WebUI transcript is cursor-paged. Seed a long history directly so the test exercises the
  * virtualizer and the older-page request, not only the first page the composer created.
+ *
+ * The server writes to the same WAL database, so this connection waits for its lock and commits
+ * the seed atomically. Message ids are session-scoped because a Playwright retry creates a new
+ * chat while `messages.id` is globally unique.
  */
 function seedTranscript(input: { count: number; databasePath: string; title: string }): void {
 	const script = `
 		import { Database } from "bun:sqlite";
 		const database = new Database(process.env.TSUKAIMA_E2E_DB);
-		const chat = database
-			.query("SELECT id FROM chat_objects WHERE title = ? LIMIT 1")
-			.get(process.env.TSUKAIMA_E2E_TITLE);
-		if (chat === null) throw new Error("Seeded chat was not found");
-		const session = database
-			.query("SELECT id FROM conversations WHERE chat_object_id = ? LIMIT 1")
-			.get(chat.id);
-		if (session === null) throw new Error("Seeded session was not found");
-		const insert = database.prepare(
-			"INSERT INTO messages (conversation_id, direction, id, kind, occurred_at, content_text, parts_json) VALUES (?, 'inbound', ?, 'webui', ?, ?, ?)",
-		);
-		const base = Date.parse("2026-01-01T00:00:00.000Z");
-		for (let index = 0; index < Number(process.env.TSUKAIMA_E2E_COUNT); index += 1) {
-			const text = "seed message " + index;
-			insert.run(
-				session.id,
-				"seed-" + index,
-				new Date(base + index * 1_000).toISOString(),
-				text,
-				JSON.stringify([{ text, type: "text" }]),
+		database.run("PRAGMA busy_timeout = 5000");
+		try {
+			const chat = database
+				.query("SELECT id FROM chat_objects WHERE title = ? LIMIT 1")
+				.get(process.env.TSUKAIMA_E2E_TITLE);
+			if (chat === null) throw new Error("Seeded chat was not found");
+			const session = database
+				.query("SELECT id FROM conversations WHERE chat_object_id = ? LIMIT 1")
+				.get(chat.id);
+			if (session === null) throw new Error("Seeded session was not found");
+			const insert = database.prepare(
+				"INSERT INTO messages (conversation_id, direction, id, kind, occurred_at, content_text, parts_json) VALUES (?, 'inbound', ?, 'webui', ?, ?, ?)",
 			);
+			const base = Date.parse("2026-01-01T00:00:00.000Z");
+			database.exec("BEGIN IMMEDIATE");
+			try {
+				for (let index = 0; index < Number(process.env.TSUKAIMA_E2E_COUNT); index += 1) {
+					const text = "seed message " + index;
+					insert.run(
+						session.id,
+						"seed-" + session.id + "-" + index,
+						new Date(base + index * 1_000).toISOString(),
+						text,
+						JSON.stringify([{ text, type: "text" }]),
+					);
+				}
+				database.exec("COMMIT");
+			} catch (error) {
+				database.exec("ROLLBACK");
+				throw error;
+			}
+		} finally {
+			database.close();
 		}
-		database.close();
 	`;
 	execFileSync("bun", ["-e", script], {
 		env: {
