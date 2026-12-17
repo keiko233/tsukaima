@@ -20,9 +20,8 @@ RUN --mount=type=bind,target=/ctx \
 	&& cd /ctx \
 	&& find . -mindepth 1 -maxdepth 3 \
 		\( -name node_modules -o -name .git \) -prune -o \
-		\( -name package.json -o -name bun.lock -o -name bunfig.toml \) -type f -print \
-		| sort \
-		| cpio -pdm /out 2>/dev/null
+		\( -name package.json -o -name bun.lock -o -name bunfig.toml \) -type f -print0 \
+		| xargs -0 -r cp --parents -t /out
 
 # Target `deps`: toolchain plus installed node_modules. Built on demand, not on every deploy.
 FROM ${BUN_IMAGE} AS deps
@@ -157,9 +156,8 @@ RUN mkdir -p /data /home/bun/.bun/install/cache \
 	&& chown -R bun:bun /home/bun/.bun \
 	&& chown bun:bun /app /data
 # Build identity. Declared last so a new revision only rewrites image metadata, never the layers
-# above. The repository tells the `image` upgrade mode where to look for newer releases; the
-# commit is what `/healthz` and the upgrade card report for an image that ships no usable
-# `.git` metadata.
+# above. The repository tells the `image` upgrade mode which registry to watch for newer
+# releases; the commit is shown as the running revision. Compose may override either.
 ARG TSUKAIMA_IMAGE_REPOSITORY=""
 ARG TSUKAIMA_COMMIT=""
 ENV TSUKAIMA_IMAGE_REPOSITORY=${TSUKAIMA_IMAGE_REPOSITORY} \
