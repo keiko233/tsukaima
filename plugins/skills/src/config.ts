@@ -1,6 +1,11 @@
 import { delimiter, resolve } from "node:path";
 import { isPlainObject } from "es-toolkit";
-import type { SkillScope, SkillSurface } from "@tsukaima/contracts";
+import {
+	DEFAULT_SKILL_NUDGE_TOOL_CALLS,
+	type SkillAutonomyMode,
+	type SkillScope,
+	type SkillSurface,
+} from "@tsukaima/contracts";
 
 export const DEFAULT_SKILLS_MAX_CATALOG_CHARS = 4_000;
 export const MIN_SKILLS_MAX_CATALOG_CHARS = 500;
@@ -8,10 +13,15 @@ export const MAX_SKILLS_MAX_CATALOG_CHARS = 8_000;
 export const DEFAULT_SKILLS_REFRESH_INTERVAL_MS = 30_000;
 export const MIN_SKILLS_REFRESH_INTERVAL_SECONDS = 5;
 export const MAX_SKILLS_REFRESH_INTERVAL_SECONDS = 3_600;
+export const MIN_SKILLS_AUTO_NUDGE_TOOL_CALLS = 3;
+export const MAX_SKILLS_AUTO_NUDGE_TOOL_CALLS = 30;
+export const DEFAULT_SKILLS_AUTONOMY_MODE: SkillAutonomyMode = "proactive";
 
 export interface SkillsConfig {
 	readonly adminSkills: ReadonlySet<string>;
 	readonly allowResources: boolean;
+	readonly autoNudgeToolCalls: number;
+	readonly autonomyMode: SkillAutonomyMode;
 	readonly disabled: ReadonlySet<string>;
 	readonly everyoneSkills: ReadonlySet<string>;
 	readonly maxCatalogChars: number;
@@ -49,6 +59,11 @@ function textValues(value: unknown): string[] {
 function clampedInteger(value: unknown, min: number, max: number, fallback: number): number {
 	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
 	return Math.min(max, Math.max(min, Math.floor(value)));
+}
+
+function parseAutonomyMode(value: unknown): SkillAutonomyMode {
+	if (value === "proactive" || value === "suggest" || value === "manual") return value;
+	return DEFAULT_SKILLS_AUTONOMY_MODE;
 }
 
 /**
@@ -102,9 +117,17 @@ export function parseSkillsConfig(
 		MAX_SKILLS_REFRESH_INTERVAL_SECONDS,
 		DEFAULT_SKILLS_REFRESH_INTERVAL_MS / 1_000,
 	);
+	const autoNudgeToolCalls = clampedInteger(
+		config.autoNudgeToolCalls,
+		MIN_SKILLS_AUTO_NUDGE_TOOL_CALLS,
+		MAX_SKILLS_AUTO_NUDGE_TOOL_CALLS,
+		DEFAULT_SKILL_NUDGE_TOOL_CALLS,
+	);
 	return {
 		adminSkills,
 		allowResources: typeof config.allowResources === "boolean" ? config.allowResources : true,
+		autoNudgeToolCalls,
+		autonomyMode: parseAutonomyMode(config.autonomyMode),
 		disabled,
 		everyoneSkills,
 		maxCatalogChars,

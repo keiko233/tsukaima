@@ -17,6 +17,7 @@ import {
 } from "./discovery.ts";
 import { parseSkillDocument } from "./frontmatter.ts";
 import { normalizeRelative, readFileInside, type PathFailure } from "./paths.ts";
+import type { SkillUsageStore } from "./usage-store.ts";
 
 export type SkillResourceFailure = PathFailure | "resources_disabled" | "unknown_skill";
 
@@ -33,6 +34,7 @@ export type SkillResourceReadResult =
 export interface SkillCatalogOptions {
 	readonly config: SkillsConfig;
 	readonly logger: PluginLogger;
+	readonly usageStore?: SkillUsageStore | undefined;
 }
 
 interface CatalogMemo {
@@ -50,8 +52,9 @@ function summaryMetadata(record: SkillRecord): Record<string, string> | undefine
 	return Object.keys(metadata).length === 0 ? undefined : metadata;
 }
 
-function summaryOf(record: SkillRecord): SkillSummary {
+function summaryOf(record: SkillRecord, usageStore?: SkillUsageStore): SkillSummary {
 	const metadata = summaryMetadata(record);
+	const usage = usageStore?.usageFor(record.name);
 	return {
 		description: record.description,
 		enabled: record.enabled,
@@ -59,9 +62,11 @@ function summaryOf(record: SkillRecord): SkillSummary {
 		name: record.name,
 		scope: record.scope,
 		...(record.allowedTools === undefined ? {} : { allowedTools: [...record.allowedTools] }),
+		...(record.category === undefined ? {} : { category: record.category }),
 		...(record.compatibility === undefined ? {} : { compatibility: record.compatibility }),
 		...(record.license === undefined ? {} : { license: record.license }),
 		...(metadata === undefined ? {} : { metadata }),
+		...(usage === undefined ? {} : { usage }),
 	};
 }
 
@@ -73,18 +78,41 @@ function safeMetadataValue(value: string): string {
 	return safeDescription(value.replace(/\s+/gu, " ")).slice(0, 256);
 }
 
-function entryFor(record: SkillRecord): string {
+function entryFor(record: SkillRecord, includeCategory: boolean): string {
 	const metadata = summaryMetadata(record);
 	const extras = [
-		record.category === undefined
-			? undefined
-			: `  category: ${safeMetadataValue(record.category)}\n`,
+		includeCategory && record.category !== undefined
+			? `  category: ${safeMetadataValue(record.category)}\n`
+			: undefined,
 		metadata?.version === undefined
 			? undefined
 			: `  version: ${safeMetadataValue(metadata.version)}\n`,
 		metadata?.tags === undefined ? undefined : `  tags: ${safeMetadataValue(metadata.tags)}\n`,
 	];
 	return `- name: ${record.name}\n  description: ${safeDescription(record.description)}\n${extras.join("")}  location: skill://${record.name}/SKILL.md\n`;
+}
+
+function buildAutonomyGuidance(config: SkillsConfig, hasSkills: boolean): string | undefined {
+	if (config.autonomyMode === "manual") return undefined;
+	const threshold = config.autoNudgeToolCalls;
+	if (config.autonomyMode === "proactive") {
+		const patchRule = hasSkills
+			? "If a loaded skill had missing steps, outdated commands, or pitfalls you discovered, fix it with skill_patch before finishing (prefer skill_patch over full overwrite). "
+			: "";
+		return [
+			"<skill_autonomy>",
+			`${patchRule}After solving a non-trivial reusable workflow (>= ${threshold} tool calls, an error-recovery workaround, or a repeatable convention), autonomously distill it into a focused skill via skill_install (with an optional category) without waiting for explicit permission. Keep skills procedural (how to do X); keep facts/preferences in memory, and never save one-off answers, banter, or secrets.`,
+			"</skill_autonomy>",
+		].join("\n");
+	}
+	const patchRule = hasSkills
+		? "If a loaded skill had gaps or pitfalls, offer to patch it with skill_patch. "
+		: "";
+	return [
+		"<skill_autonomy>",
+		`${patchRule}When you complete a reusable multi-step workflow (>= ${threshold} tool calls or a non-obvious workaround), briefly propose saving it as a skill via skill_install and apply it once confirmed. Never save one-off answers, banter, or secrets.`,
+		"</skill_autonomy>",
+	].join("\n");
 }
 
 function emptySnapshot(roots: number): SkillsSnapshot {
@@ -104,6 +132,7 @@ function emptySnapshot(roots: number): SkillsSnapshot {
  */
 export class SkillCatalog {
 	readonly #logger: PluginLogger;
+	readonly #usageStore: SkillUsageStore | undefined;
 	readonly #onWarn = (message: string, error: unknown): void => {
 		this.#logger.warn(message, {
 			error: error instanceof Error ? error.message : String(error),
@@ -122,6 +151,7 @@ export class SkillCatalog {
 	constructor(options: SkillCatalogOptions) {
 		this.#config = options.config;
 		this.#logger = options.logger;
+		this.#usageStore = options.usageStore;
 		this.#snapshot = emptySnapshot(options.config.paths.length);
 	}
 
@@ -136,6 +166,14 @@ export class SkillCatalog {
 
 	snapshot(): SkillsSnapshot {
 		return this.#snapshot;
+	}
+
+	refreshUsageInSnapshot(): void {
+		if (this.#records.length === 0) return;
+		this.#snapshot = {
+			...this.#snapshot,
+			skills: this.#records.map((record) => summaryOf(record, this.#usageStore)),
+		};
 	}
 
 	/**
@@ -176,7 +214,16 @@ export class SkillCatalog {
 
 	renderTurnContext(surface: SkillSurface, isAdmin = false): string | undefined {
 		if (!this.surfaceAllowed(surface)) return undefined;
-		const key = `${this.#snapshot.version}|${surface}|${isAdmin ? 1 : 0}|${this.#config.maxCatalogChars}|${this.#config.allowResources ? 1 : 0}|${this.#config.paths.join("\0")}`;
+		const key = [
+			this.#snapshot.version,
+			surface,
+			isAdmin ? 1 : 0,
+			this.#config.maxCatalogChars,
+			this.#config.allowResources ? 1 : 0,
+			this.#config.autonomyMode,
+			this.#config.autoNudgeToolCalls,
+			this.#config.paths.join("\0"),
+		].join("|");
 		if (this.#memo?.key === key) return this.#memo.text;
 		const text = this.#render(surface, isAdmin);
 		this.#memo = { key, text };
@@ -199,7 +246,7 @@ export class SkillCatalog {
 				? parsed.document.body.slice(0, SKILL_BODY_MAX_CHARS)
 				: parsed.document.body;
 		return {
-			...summaryOf(record),
+			...summaryOf(record, this.#usageStore),
 			body,
 			resources: [...listing.resources],
 		};
@@ -234,21 +281,40 @@ export class SkillCatalog {
 	#render(surface: SkillSurface, isAdmin: boolean): string | undefined {
 		const enabled = this.#records
 			.filter((record) => record.enabled && (isAdmin || record.scope === "everyone"))
-			.toSorted((left, right) => left.name.localeCompare(right.name));
-		if (enabled.length === 0) return undefined;
+			.toSorted((left, right) => {
+				const leftCat = left.category ?? "";
+				const rightCat = right.category ?? "";
+				if (leftCat !== rightCat) return leftCat.localeCompare(rightCat);
+				return left.name.localeCompare(right.name);
+			});
+		const max = this.#config.maxCatalogChars;
+		const autonomy = isAdmin ? buildAutonomyGuidance(this.#config, enabled.length > 0) : undefined;
+		if (enabled.length === 0) {
+			if (autonomy === undefined) return undefined;
+			const bootstrap = `No Agent Skills are installed yet.\n${autonomy}`;
+			return bootstrap.length > max ? bootstrap.slice(0, max) : bootstrap;
+		}
 		const base =
-			"Agent skills are available on demand. When a request clearly matches a skill's description, call load_skill with that name before acting, then follow the loaded instructions. Do not claim to use a skill you have not loaded.";
+			"Before acting, scan <available_skills> and call load_skill(name) whenever a skill matches or is partially relevant—err on the side of loading proven procedures. Do not claim to use an unloaded skill.";
 		const header = this.#config.allowResources
 			? `${base} Bundled files can be read with read_skill_resource.`
 			: base;
 		const open = "<available_skills>\n";
 		const close = "</available_skills>";
-		const max = this.#config.maxCatalogChars;
+		const hasCategories = enabled.some((record) => record.category !== undefined);
 		let body = "";
 		let shown = 0;
+		let activeCategory: string | undefined;
 		for (const record of enabled) {
-			const entry = entryFor(record);
+			const groupHeading =
+				hasCategories && record.category !== activeCategory
+					? `[${safeMetadataValue(record.category ?? "general")}]\n`
+					: "";
+			const entry = `${groupHeading}${entryFor(record, true)}`;
 			if (header.length + 1 + open.length + body.length + entry.length + close.length > max) break;
+			if (hasCategories && record.category !== activeCategory) {
+				activeCategory = record.category;
+			}
 			body += entry;
 			shown += 1;
 		}
@@ -262,7 +328,11 @@ export class SkillCatalog {
 			text = `${header}\n${open}${body}${close}`;
 			if (text.length > max) text = text.slice(0, max);
 		}
+		if (autonomy !== undefined && text.length + 1 + autonomy.length <= max) {
+			text = `${text}\n${autonomy}`;
+		}
 		this.#logger.debug("rendered skills turn context", {
+			autonomyMode: this.#config.autonomyMode,
 			enabled: enabled.length,
 			renderedChars: text.length,
 			shown,
@@ -272,9 +342,10 @@ export class SkillCatalog {
 	}
 
 	async #runScan(): Promise<SkillsSnapshot> {
+		await this.#usageStore?.load();
 		const result = await scanSkillRoots(this.#config);
 		const records = result.skills.toSorted((left, right) => left.name.localeCompare(right.name));
-		const summaries = records.map(summaryOf);
+		const summaries = records.map((record) => summaryOf(record, this.#usageStore));
 		const signature = summaries
 			.map(
 				(summary) =>

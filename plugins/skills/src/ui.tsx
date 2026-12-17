@@ -30,6 +30,7 @@ function errorMessage(error: unknown): string {
 }
 
 function SkillRow({
+	agentBadge,
 	busy,
 	detail,
 	onPreview,
@@ -37,7 +38,10 @@ function SkillRow({
 	previewLabel,
 	disabledLabel,
 	scopeLabel,
+	staleBadge,
+	usageLabel,
 }: {
+	readonly agentBadge: string;
 	readonly busy: boolean;
 	readonly detail: SkillDetail | null;
 	readonly onPreview: () => void;
@@ -45,6 +49,8 @@ function SkillRow({
 	readonly disabledLabel: string;
 	readonly scopeLabel: string;
 	readonly skill: SkillSummary;
+	readonly staleBadge: string;
+	readonly usageLabel?: string | undefined;
 }) {
 	const metadata = Object.entries(skill.metadata ?? {});
 	return (
@@ -52,7 +58,19 @@ function SkillRow({
 			summary={
 				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
 					<span className="font-mono">{skill.name}</span>
+					{skill.category === undefined ? null : (
+						<span className="font-mono text-[11px] text-muted-foreground">{skill.category}</span>
+					)}
 					<span className="text-[11px] text-muted-foreground">{scopeLabel}</span>
+					{skill.usage?.authoredBy === "agent" ? (
+						<span className="text-[11px] text-muted-foreground">{agentBadge}</span>
+					) : null}
+					{skill.usage?.stale === true ? (
+						<span className="text-[11px] text-amber-600 dark:text-amber-400">{staleBadge}</span>
+					) : null}
+					{usageLabel === undefined ? null : (
+						<span className="text-[11px] tabular-nums text-muted-foreground">{usageLabel}</span>
+					)}
 					{skill.enabled ? null : (
 						<span className="text-[11px] text-muted-foreground">{disabledLabel}</span>
 					)}
@@ -196,6 +214,7 @@ function SkillsPanel() {
 					<div>
 						{skills.map((skill) => (
 							<SkillRow
+								agentBadge={t.t("agent_authored_badge")}
 								busy={busy}
 								detail={detail !== null && detail.name === skill.name ? detail : null}
 								disabledLabel={t.t("disabled_badge")}
@@ -203,6 +222,13 @@ function SkillsPanel() {
 								previewLabel={t.t("preview")}
 								scopeLabel={skill.scope === "everyone" ? t.t("scope_everyone") : t.t("scope_admin")}
 								skill={skill}
+								staleBadge={t.t("stale_badge")}
+								usageLabel={
+									skill.usage !== undefined &&
+									(skill.usage.loadCount > 0 || skill.usage.patchCount > 0)
+										? `${skill.usage.loadCount}×`
+										: undefined
+								}
 								onPreview={() => void preview(skill.name)}
 							/>
 						))}

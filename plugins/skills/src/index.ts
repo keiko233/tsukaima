@@ -6,12 +6,15 @@ import { parseSkillsConfig } from "./config.ts";
 import { skillsManifest } from "./manifest.ts";
 import { registerSkillsRpc } from "./rpc.ts";
 import { registerSkillsTools } from "./tools.ts";
+import { SkillUsageStore } from "./usage-store.ts";
 
 export {
 	SKILLS_INSTALL_MODEL_NAME,
 	SKILLS_INSTALL_TOOL,
 	SKILLS_LOAD_MODEL_NAME,
 	SKILLS_LOAD_TOOL,
+	SKILLS_PATCH_MODEL_NAME,
+	SKILLS_PATCH_TOOL,
 	SKILLS_PLUGIN_ID,
 	SKILLS_READ_RESOURCE_MODEL_NAME,
 	SKILLS_READ_RESOURCE_TOOL,
@@ -23,10 +26,13 @@ export {
 	skillsManifest,
 } from "./manifest.ts";
 export {
+	DEFAULT_SKILLS_AUTONOMY_MODE,
 	DEFAULT_SKILLS_MAX_CATALOG_CHARS,
 	DEFAULT_SKILLS_REFRESH_INTERVAL_MS,
+	MAX_SKILLS_AUTO_NUDGE_TOOL_CALLS,
 	MAX_SKILLS_MAX_CATALOG_CHARS,
 	MAX_SKILLS_REFRESH_INTERVAL_SECONDS,
+	MIN_SKILLS_AUTO_NUDGE_TOOL_CALLS,
 	MIN_SKILLS_MAX_CATALOG_CHARS,
 	MIN_SKILLS_REFRESH_INTERVAL_SECONDS,
 	defaultSkillRoot,
@@ -69,11 +75,14 @@ export {
 	type SkillResourceFailure,
 	type SkillResourceReadResult,
 } from "./catalog.ts";
+export { installSkill, patchSkill, removeSkill, validateCategory } from "./skill-authoring.ts";
+export { SkillUsageStore, type SkillUsageStoreOptions } from "./usage-store.ts";
 export { registerSkillsRpc } from "./rpc.ts";
 export { isAdminSkillCaller, registerSkillsTools } from "./tools.ts";
 
 interface SkillsRuntime {
 	readonly catalog: SkillCatalog;
+	readonly usageStore: SkillUsageStore;
 	disposeSettings?: (() => void) | undefined;
 }
 
@@ -110,21 +119,30 @@ export const skillsPlugin: TsukaimaPlugin = {
 		const settings = context.settings;
 		const raw = settings === undefined ? {} : recordValue(await settings.get());
 		const config = parseSkillsConfig(raw);
+		const usageStore = new SkillUsageStore({
+			logger: context.logger.child?.("usage") ?? context.logger,
+			rootDir: config.paths[0],
+		});
 		const catalog = new SkillCatalog({
 			config,
 			logger: context.logger.child?.("catalog") ?? context.logger,
+			usageStore,
 		});
 		registerSkillsTools(context, catalog, {
 			onChanged: () => updateStatus(context, catalog),
+			usageStore,
 		});
 		registerSkillsRpc(context, catalog);
 		const disposeSettings = settings?.onChange(async (next) => {
-			catalog.configure(parseSkillsConfig(recordValue(next)));
+			const updated = parseSkillsConfig(recordValue(next));
+			usageStore.setRootDir(updated.paths[0]);
+			catalog.configure(updated);
 			await catalog.rescan();
 			updateStatus(context, catalog);
 		});
 		const runtime: SkillsRuntime = {
 			catalog,
+			usageStore,
 			...(disposeSettings === undefined ? {} : { disposeSettings }),
 		};
 		runtimes.set(context, runtime);
@@ -139,6 +157,7 @@ export const skillsPlugin: TsukaimaPlugin = {
 		updateStatus(context, catalog);
 		const snapshot = catalog.snapshot();
 		context.logger.info("skills ready", {
+			autonomyMode: config.autonomyMode,
 			diagnostics: snapshot.diagnostics.length,
 			enabled: snapshot.skills.filter((skill) => skill.enabled).length,
 			roots: snapshot.roots,
