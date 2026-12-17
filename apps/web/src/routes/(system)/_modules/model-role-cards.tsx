@@ -27,6 +27,7 @@ export const ROLE_GROUPS: readonly {
 		id: "decision",
 		roles: [
 			{ capability: "decision.choice", label: () => m.settings_models_role_decision() },
+			{ capability: "decision.fast", label: () => m.settings_models_role_decision_fast() },
 			{ capability: "chat.sidechat", label: () => m.settings_models_role_sidechat() },
 			{ capability: "memory.extract", label: () => m.settings_models_role_memory() },
 		],

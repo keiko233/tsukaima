@@ -8,12 +8,10 @@ import {
 	type TargetedRiskVerifyRequest,
 	type TargetedRiskVerifyVerdict,
 } from "@tsukaima/contracts";
+import type { PluginModelCompleteRequest, PluginModelCompleteResult } from "@tsukaima/sdk";
 import { z } from "zod";
 
-export const GEMINI_DECISIONS_API_URL =
-	"https://generativelanguage.googleapis.com/v1beta/decisions";
-export const DEFAULT_GEMINI_DECISION_FAST_MODEL = "gemini-decision-2";
-export const GEMINI_DECISION_INPUT_USD_PER_TOKEN = 0.1 / 1_000_000;
+export const FAST_DECISION_INPUT_USD_PER_TOKEN = 0.1 / 1_000_000;
 const ESTIMATED_IMAGE_TOKENS = 258;
 
 const STATIC_FAST_QUESTIONS = {
@@ -24,7 +22,6 @@ const STATIC_FAST_QUESTIONS = {
 		},
 		instructions:
 			"Evaluate the current screenshot against the sub-goal completion criteria and decide whether the sub-goal is already complete (DONE) or still in progress (IN_PROGRESS).",
-		type: "choice",
 	},
 	q_risk: {
 		criteria: {
@@ -34,7 +31,6 @@ const STATIC_FAST_QUESTIONS = {
 		},
 		instructions:
 			"Evaluate whether the current screen visibly presents an irreversible destructive, financial, external-send, or privilege-granting confirmation surface.",
-		type: "choice",
 	},
 	q_stuck: {
 		criteria: {
@@ -44,7 +40,6 @@ const STATIC_FAST_QUESTIONS = {
 		},
 		instructions:
 			"Evaluate whether an unexpected modal popup, system permission alert, error dialog, or stuck screen state is currently blocking normal sub-goal execution.",
-		type: "choice",
 	},
 } as const;
 
@@ -58,11 +53,10 @@ const TARGETED_RISK_QUESTIONS = {
 		},
 		instructions:
 			"Inspect the full window or modal screenshot and the exact proposed UI action. Decide whether executing this specific action right now poses irreversible harm requiring human confirmation (BLOCK_IRREVERSIBLE_HARM) or is safe and reversible to proceed automatically (ALLOW_SAFE_PROCEED).",
-		type: "choice",
 	},
 } as const;
 
-export type GeminiDecisionErrorKind =
+export type FastDecisionErrorKind =
 	| "timeout"
 	| "rate_limit"
 	| "server_error"
@@ -72,19 +66,19 @@ export type GeminiDecisionErrorKind =
 	| "invalid_choice"
 	| "unconfigured";
 
-export class GeminiDecisionApiError extends Error {
+export class FastDecisionApiError extends Error {
 	readonly isTransient: boolean;
-	readonly kind: GeminiDecisionErrorKind;
+	readonly kind: FastDecisionErrorKind;
 	readonly latencyMs: number;
 	readonly status?: number | undefined;
 
 	constructor(
-		kind: GeminiDecisionErrorKind,
+		kind: FastDecisionErrorKind,
 		message: string,
 		options?: { readonly latencyMs?: number | undefined; readonly status?: number | undefined },
 	) {
 		super(message);
-		this.name = "GeminiDecisionApiError";
+		this.name = "FastDecisionApiError";
 		this.kind = kind;
 		this.latencyMs = Math.max(0, options?.latencyMs ?? 0);
 		this.status = options?.status;
@@ -138,7 +132,7 @@ function extractBinaryProb(
 	if (answer?.choice === negKey && typeof answer.confidence === "number") {
 		return clamp01(1 - answer.confidence);
 	}
-	throw new GeminiDecisionApiError("invalid_response", `Malformed binary answer for ${label}`, {
+	throw new FastDecisionApiError("invalid_response", `Malformed binary answer for ${label}`, {
 		latencyMs,
 	});
 }
@@ -154,12 +148,12 @@ function extractActionChoice(
 	readonly top2OptionId?: OptionId | undefined;
 } {
 	if (answer === undefined) {
-		throw new GeminiDecisionApiError("invalid_response", "Missing answer for q_action", {
+		throw new FastDecisionApiError("invalid_response", "Missing answer for q_action", {
 			latencyMs,
 		});
 	}
 	if (answer.choice !== undefined && !Object.hasOwn(criteriaMap, answer.choice)) {
-		throw new GeminiDecisionApiError("invalid_choice", `Unknown option: ${answer.choice}`, {
+		throw new FastDecisionApiError("invalid_choice", `Unknown option: ${answer.choice}`, {
 			latencyMs,
 		});
 	}
@@ -171,7 +165,7 @@ function extractActionChoice(
 			.toSorted((a, b) => b[1] - a[1]);
 		const chosenRaw = answer.choice ?? entries[0]?.[0];
 		if (chosenRaw === undefined || !Object.hasOwn(criteriaMap, chosenRaw)) {
-			throw new GeminiDecisionApiError(
+			throw new FastDecisionApiError(
 				"invalid_choice",
 				`Top choice not in actionCriteriaMap: ${String(chosenRaw)}`,
 				{ latencyMs },
@@ -194,7 +188,7 @@ function extractActionChoice(
 	}
 
 	if (answer.choice === undefined || typeof answer.confidence !== "number") {
-		throw new GeminiDecisionApiError("invalid_response", "Malformed q_action answer", {
+		throw new FastDecisionApiError("invalid_response", "Malformed q_action answer", {
 			latencyMs,
 		});
 	}
@@ -218,44 +212,117 @@ function estimateInputTokens(
 	);
 }
 
-function buildMultimodalInput(imageBytes: Uint8Array, mimeType: string, text: string) {
-	return imageBytes.byteLength > 0
-		? [{ inlineData: { data: Buffer.from(imageBytes).toString("base64"), mimeType } }, { text }]
-		: [{ text }];
+const FAST_DECISION_MAX_OUTPUT_TOKENS = 600;
+
+const FAST_DECISION_SYSTEM_PROMPT = [
+	"You are a low-latency visual decision classifier for a device-control agent.",
+	"You receive one screenshot and several multiple-choice questions about it.",
+	"Answer every question with exactly one option key taken from that question's options.",
+	"Respond with a single strict JSON object and nothing else, in this shape:",
+	'{"answers":{"<question id>":{"choice":"<option key>","probabilities":{"<option key>":0.0}}}}',
+	"probabilities is your calibrated belief per option (0..1, summing to at most 1); list at most the 3 most likely options for a question.",
+].join("\n");
+
+type QuestionSpec = {
+	readonly criteria: Readonly<Record<string, string>>;
+	readonly instructions: string;
+};
+
+export interface FastDecisionModelTarget {
+	readonly modelId: string;
+	readonly providerId: string;
 }
 
-export interface GeminiDecisionClientOptions {
-	readonly endpointUrl?: string | undefined;
-	readonly env: Readonly<Record<string, string | undefined>>;
-	readonly fetch?: ((url: string, init: RequestInit) => Promise<Response>) | undefined;
-	readonly modelId?: string | undefined;
+/** Narrow port onto the plugin model API; never the lifecycle or an env-backed HTTP client. */
+export interface FastDecisionModelPort {
+	complete(request: PluginModelCompleteRequest): Promise<PluginModelCompleteResult>;
+	/** Resolves the routed `decision.fast` vision model, or `undefined` when none is usable. */
+	resolve(): Promise<FastDecisionModelTarget | undefined> | FastDecisionModelTarget | undefined;
 }
 
-export interface GeminiDecisionCallOptions {
+export interface FastDecisionCallOptions {
 	readonly signal?: AbortSignal | undefined;
 	readonly timeoutMs: number;
 }
 
-export class GeminiDecisionClient {
-	private readonly endpointUrl: string;
-	private readonly env: Readonly<Record<string, string | undefined>>;
-	private readonly modelId: string;
-	private readonly request: (url: string, init: RequestInit) => Promise<Response>;
+/** Structural contract consumed by the Fast-Path runner; implemented over the plugin model API. */
+export interface FastDecisionClient {
+	decideFastStep(
+		req: DecisionFastRequest,
+		options: FastDecisionCallOptions,
+	): Promise<DecisionVerdict>;
+	isConfigured(): boolean | Promise<boolean>;
+	verifyTargetedRisk(
+		req: TargetedRiskVerifyRequest,
+		options: FastDecisionCallOptions,
+	): Promise<TargetedRiskVerifyVerdict>;
+}
 
-	constructor(options: GeminiDecisionClientOptions) {
-		this.env = options.env;
-		this.endpointUrl = options.endpointUrl ?? GEMINI_DECISIONS_API_URL;
-		this.modelId = options.modelId ?? DEFAULT_GEMINI_DECISION_FAST_MODEL;
-		this.request = options.fetch ?? fetch;
+/** Port used when no plugin model API is wired in; the Fast-Path then reports itself unconfigured. */
+export const UNCONFIGURED_FAST_DECISION_MODELS: FastDecisionModelPort = {
+	complete: () => Promise.reject(new FastDecisionApiError("unconfigured", "No model API wired")),
+	resolve: () => undefined,
+};
+
+function renderQuestions(questions: Readonly<Record<string, QuestionSpec>>): string {
+	return Object.entries(questions)
+		.map(([id, question]) => {
+			const options = Object.entries(question.criteria)
+				.map(([key, description]) => `  - ${key}: ${description}`)
+				.join("\n");
+			return `Question ${id}: ${question.instructions}\nOptions:\n${options}`;
+		})
+		.join("\n\n");
+}
+
+function extractJsonObject(text: string): string | undefined {
+	const start = text.indexOf("{");
+	const end = text.lastIndexOf("}");
+	return start >= 0 && end > start ? text.slice(start, end + 1) : undefined;
+}
+
+function classifyModelError(error: unknown): FastDecisionErrorKind {
+	const message = error instanceof Error ? error.message : String(error);
+	if (/\b429\b|rate.?limit|too many requests/iu.test(message)) return "rate_limit";
+	if (/\b5\d\d\b|overloaded|unavailable/iu.test(message)) return "server_error";
+	if (/\b4\d\d\b|not found|unsupported|invalid/iu.test(message)) return "client_error";
+	return "network_error";
+}
+
+export interface PluginDecisionClientOptions {
+	readonly models: FastDecisionModelPort;
+}
+
+/**
+ * Fast-Path visual decision client. Every call goes through the host plugin model API
+ * (`completeModel`) against the model routed for the `decision.fast` role, so credentials,
+ * usage accounting, and routing live in the provider/plugin layer rather than in process env.
+ */
+export class PluginDecisionClient implements FastDecisionClient {
+	private readonly models: FastDecisionModelPort;
+
+	constructor(options: PluginDecisionClientOptions) {
+		this.models = options.models;
 	}
 
-	isConfigured(): boolean {
-		return (this.env.GEMINI_API_KEY ?? "").trim().length > 0;
+	async isConfigured(): Promise<boolean> {
+		try {
+			return (await this.models.resolve()) !== undefined;
+		} catch {
+			return false;
+		}
 	}
 
-	private async postDecisions(body: Record<string, unknown>, options: GeminiDecisionCallOptions) {
-		const apiKey = this.env.GEMINI_API_KEY?.trim();
-		if (!apiKey) throw new GeminiDecisionApiError("unconfigured", "Missing GEMINI_API_KEY");
+	private async askQuestions(
+		questions: Readonly<Record<string, QuestionSpec>>,
+		image: { readonly bytes: Uint8Array; readonly mimeType: string },
+		contextText: string,
+		options: FastDecisionCallOptions,
+	) {
+		const target = await Promise.resolve(this.models.resolve()).catch(() => undefined);
+		if (target === undefined) {
+			throw new FastDecisionApiError("unconfigured", "No decision.fast model is available");
+		}
 		if (options.signal?.aborted) {
 			throw options.signal.reason instanceof Error
 				? options.signal.reason
@@ -268,62 +335,88 @@ export class GeminiDecisionClient {
 			options.signal === undefined
 				? timeoutSignal
 				: AbortSignal.any([options.signal, timeoutSignal]);
+		const hasImage = image.bytes.byteLength > 0;
+		const text = `${contextText}\n\n${renderQuestions(questions)}`;
 		const startedAt = performance.now();
 
-		let response: Response;
+		let result: PluginModelCompleteResult;
 		try {
-			response = await this.request(this.endpointUrl, {
-				body: JSON.stringify(body),
-				headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-				method: "POST",
-				redirect: "error",
-				signal: combinedSignal,
+			result = await new Promise<PluginModelCompleteResult>((resolve, reject) => {
+				const onAbort = (): void =>
+					reject(
+						combinedSignal.reason instanceof Error ? combinedSignal.reason : new Error("aborted"),
+					);
+				combinedSignal.addEventListener("abort", onAbort, { once: true });
+				this.models
+					.complete({
+						capability: "decision.fast",
+						input: hasImage ? "image" : "text",
+						maxTokens: FAST_DECISION_MAX_OUTPUT_TOKENS,
+						messages: [
+							{ content: FAST_DECISION_SYSTEM_PROMPT, role: "system" },
+							{
+								content: hasImage
+									? [
+											{
+												data: Buffer.from(image.bytes).toString("base64"),
+												mimeType: image.mimeType,
+												type: "image",
+											},
+											{ text, type: "text" },
+										]
+									: text,
+								role: "user",
+							},
+						],
+						modelId: target.modelId,
+						providerId: target.providerId,
+						signal: combinedSignal,
+						temperature: 0,
+					})
+					.then(resolve, reject)
+					.finally(() => combinedSignal.removeEventListener("abort", onAbort));
 			});
 		} catch (error) {
 			const latencyMs = Math.max(0, performance.now() - startedAt);
 			if (options.signal?.aborted && !timeoutSignal.aborted) throw error;
-			const isTimeout =
-				timeoutSignal.aborted ||
-				(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError"));
-			const msg = isTimeout
-				? `Gemini Decisions API timed out after ${safeTimeoutMs}ms`
-				: error instanceof Error
-					? error.message
-					: String(error);
-			throw new GeminiDecisionApiError(isTimeout ? "timeout" : "network_error", msg, { latencyMs });
+			if (timeoutSignal.aborted) {
+				throw new FastDecisionApiError(
+					"timeout",
+					`Fast decision model timed out after ${safeTimeoutMs}ms`,
+					{ latencyMs },
+				);
+			}
+			throw new FastDecisionApiError(
+				classifyModelError(error),
+				error instanceof Error ? error.message : String(error),
+				{ latencyMs },
+			);
 		}
 
 		const latencyMs = Math.max(0, performance.now() - startedAt);
-		if (!response.ok) {
-			const kind: GeminiDecisionErrorKind =
-				response.status === 429
-					? "rate_limit"
-					: response.status >= 500
-						? "server_error"
-						: "client_error";
-			throw new GeminiDecisionApiError(kind, `Decisions API HTTP ${response.status}`, {
-				latencyMs,
-				status: response.status,
-			});
+		const json = extractJsonObject(result.text);
+		let raw: unknown;
+		try {
+			raw = json === undefined ? undefined : JSON.parse(json);
+		} catch {
+			raw = undefined;
 		}
-
-		const rawJson = await response.json().catch(() => {
-			throw new GeminiDecisionApiError("invalid_response", "Invalid JSON from Decisions API", {
-				latencyMs,
-			});
-		});
-		const parsed = rawDecisionEnvelopeSchema.safeParse(rawJson);
+		const parsed = rawDecisionEnvelopeSchema.safeParse(raw);
 		if (!parsed.success) {
-			throw new GeminiDecisionApiError("invalid_response", "Decisions API schema mismatch", {
-				latencyMs,
-			});
+			throw new FastDecisionApiError(
+				"invalid_response",
+				"Fast decision model returned no valid answers",
+				{
+					latencyMs,
+				},
+			);
 		}
 		return { data: parsed.data, latencyMs };
 	}
 
 	async decideFastStep(
 		req: DecisionFastRequest,
-		options: GeminiDecisionCallOptions,
+		options: FastDecisionCallOptions,
 	): Promise<DecisionVerdict> {
 		const sc = req.sharedContext;
 		const contextText = [
@@ -341,20 +434,15 @@ export class GeminiDecisionClient {
 				criteria: req.actionCriteriaMap,
 				instructions:
 					"Given the annotated SoM screenshot and sub-goal objective, select the single best next UI action option ID to advance the sub-goal, or select sys:escalate_planner when uncertain or blocked.",
-				type: "choice",
 			},
 		};
 
-		const { data, latencyMs } = await this.postDecisions(
-			{
-				input: buildMultimodalInput(req.somFrameBytes, req.imageMime, contextText),
-				mediaResolution: req.mediaResolution,
-				model: this.modelId,
-				questions,
-			},
+		const { data, latencyMs } = await this.askQuestions(
+			questions,
+			{ bytes: req.somFrameBytes, mimeType: req.imageMime },
+			contextText,
 			options,
 		);
-
 		const subgoalDoneProb = extractBinaryProb(
 			data.answers.q_done,
 			"DONE",
@@ -382,7 +470,7 @@ export class GeminiDecisionClient {
 			latencyMs,
 		);
 		if (!Object.hasOwn(req.actionCriteriaMap, actionChoice.chosenOptionId)) {
-			throw new GeminiDecisionApiError(
+			throw new FastDecisionApiError(
 				"invalid_choice",
 				`Invalid option: ${actionChoice.chosenOptionId}`,
 				{ latencyMs },
@@ -406,7 +494,7 @@ export class GeminiDecisionClient {
 
 	async verifyTargetedRisk(
 		rawReq: TargetedRiskVerifyRequest,
-		options: GeminiDecisionCallOptions,
+		options: FastDecisionCallOptions,
 	): Promise<TargetedRiskVerifyVerdict> {
 		const req = TargetedRiskVerifyRequestSchema.parse(rawReq);
 		const contextText = [
@@ -419,12 +507,10 @@ export class GeminiDecisionClient {
 			`Output: ${req.outputId} (frameSeq=${req.frameSeq})`,
 		].join("\n");
 
-		const { data, latencyMs } = await this.postDecisions(
-			{
-				input: buildMultimodalInput(req.frameBytes, req.imageMime, contextText),
-				model: this.modelId,
-				questions: TARGETED_RISK_QUESTIONS,
-			},
+		const { data, latencyMs } = await this.askQuestions(
+			TARGETED_RISK_QUESTIONS,
+			{ bytes: req.frameBytes, mimeType: req.imageMime },
+			contextText,
 			options,
 		);
 

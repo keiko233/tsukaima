@@ -47,6 +47,7 @@ import { WorkspaceSqlService } from "../services/workspace-sql.ts";
 import { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import type { WorkspaceService } from "../services/workspace.ts";
 import type { LifecycleHostCallbacks } from "./wiring-types.ts";
+import type { ModelRoleResolver } from "../services/model-role-routing.ts";
 import type { LifecycleModelRuntime } from "./model-runtime.ts";
 import {
 	createDefaultPluginBindings,
@@ -105,6 +106,7 @@ export function createPlatformExecutionGraph(params: {
 	readonly media: MediaService;
 	readonly memory: MemoryService;
 	readonly modelOverride: ModelPort | undefined;
+	readonly modelRoleResolver: ModelRoleResolver;
 	readonly modelRuntime: LifecycleModelRuntime;
 	readonly modelUsageLedger: ModelUsageLedger;
 	readonly options: LifecycleOptions | undefined;
@@ -146,6 +148,7 @@ export function createPlatformExecutionGraph(params: {
 		media,
 		memory,
 		modelOverride,
+		modelRoleResolver,
 		modelRuntime,
 		modelUsageLedger,
 		options,
@@ -433,8 +436,8 @@ export function createPlatformExecutionGraph(params: {
 	const goalCoordinator = new LifecycleGoalCoordinator({
 		conversationHost: host.conversationHost,
 		domainDatabase: host.domainDatabase,
-		env,
 		hooks,
+		modelRoleResolver,
 		onGoalSessionStarted: async (goal) => {
 			turnAuth.registerGoalPrincipal(goal.durableConversationId, {
 				isAdmin: goal.ownerIsAdmin,

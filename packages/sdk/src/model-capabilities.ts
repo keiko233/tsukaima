@@ -10,6 +10,8 @@ export const MODEL_CAPABILITIES = {
 	audioTts: "audio.tts",
 	basicChat: "basic-chat",
 	decisionChoice: "decision.choice",
+	/** The vision model used by the device-goal Fast-Path sub-loop. */
+	decisionFast: "decision.fast",
 	embedding: "embedding",
 	imageEdit: "image.edit",
 	imageGenerate: "image.generate",
