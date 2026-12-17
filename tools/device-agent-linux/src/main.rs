@@ -313,6 +313,7 @@ async fn main() -> Result<()> {
         gateway_url,
         auth_token: cli.auth_token,
         allow_query_token_fallback: cli.allow_query_token_fallback,
+        insecure_skip_tls_verify: cli.insecure_skip_tls_verify,
         node_name: cli.node_name.unwrap_or_else(|| cli.node_id.clone()),
         node_id: cli.node_id,
         hostname: detect_hostname(),

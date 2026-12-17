@@ -175,6 +175,8 @@
 	"ssh_install_command_node_placeholder": "可选节点 ID（默认 linux-agent:remote）",
 	"ssh_install_command_name_placeholder": "可选显示名称",
 	"ssh_install_command_target_placeholder": "可选目标 ID（默认 linux:agent:remote）",
+	"ssh_install_insecure_tls": "跳过 TLS 证书校验（自签证书）",
+	"ssh_install_insecure_tls_hint": "在安装命令中加入 -k，并让 agent 服务带上 --insecure-skip-tls-verify，使 wss:// 能连接使用自签证书的网关。连接仍然加密，但不会验证服务端身份；网关使用公共受信证书时请关闭。",
 	"ssh_agent_label": "Native Agent",
 	"ssh_agent_install_upgrade": "安装/升级 Native Agent",
 	"ssh_agent_upgrade": "升级 Native Agent",

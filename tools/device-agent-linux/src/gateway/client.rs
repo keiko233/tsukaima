@@ -3,6 +3,7 @@
 //! binary/text message dispatch.
 
 use crate::gateway::router::{AgentRouter, OutboundWsMessage};
+use crate::gateway::tls;
 use crate::protocol::binary::TSKB_EXT_FENCE_V1;
 use crate::protocol::control::{now_ms, HostEnvelope, NodeEnvelope};
 use anyhow::{anyhow, Context, Result};
@@ -19,6 +20,8 @@ pub struct GatewayClientConfig {
     pub gateway_url: String,
     pub auth_token: Option<String>,
     pub allow_query_token_fallback: bool,
+    /// Skip TLS certificate verification for `wss://` gateways (self-signed certificates).
+    pub insecure_skip_tls_verify: bool,
     pub node_id: String,
     pub node_name: String,
     pub hostname: Option<String>,
@@ -86,9 +89,11 @@ impl GatewayClient {
             self.config.allow_query_token_fallback,
         )?;
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(req)
-            .await
-            .context("WebSocket connection to Tsukaima gateway failed")?;
+        let connector = tls::build_connector(self.config.insecure_skip_tls_verify)?;
+        let (ws_stream, _) =
+            tokio_tungstenite::connect_async_tls_with_config(req, None, false, Some(connector))
+                .await
+                .context("WebSocket connection to Tsukaima gateway failed")?;
         let (mut ws_sink, mut ws_stream) = ws_stream.split();
 
         // Reset per-connection extension negotiation before awaiting host.welcome
@@ -235,7 +240,7 @@ impl GatewayClient {
                 return Ok(());
             }
             if let Err(err) = self.run_once(shutdown.clone()).await {
-                tracing::warn!(%err, "gateway session ended with error");
+                tracing::warn!(err = format!("{err:#}"), "gateway session ended with error");
             }
             if *shutdown.borrow() || self.config.reconnect_delay.is_zero() {
                 return Ok(());

@@ -4,6 +4,7 @@ import {
 	Button,
 	CodeBlock,
 	Input,
+	Switch,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -26,11 +27,15 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 	const [nodeId, setNodeId] = useState("");
 	const [nodeName, setNodeName] = useState("");
 	const [targetId, setTargetId] = useState("");
+	// Self-hosted gateways commonly sit behind a self-signed certificate, so skipping verification
+	// is the default here; it is shown explicitly and can be turned off for publicly trusted certs.
+	const [insecureTls, setInsecureTls] = useState(true);
 
 	const generate = async () => {
 		setBusy(true);
 		try {
 			const res = await rpc.call<AgentInstallCommand>(DEVICE_SSH_AGENT_INSTALL_COMMAND_RPC, {
+				insecureTls,
 				...(nodeId.trim().length === 0 ? {} : { nodeId: nodeId.trim() }),
 				...(nodeName.trim().length === 0 ? {} : { nodeName: nodeName.trim() }),
 				...(targetId.trim().length === 0 ? {} : { targetId: targetId.trim() }),
@@ -92,6 +97,13 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 					value={targetId}
 					onChange={setTargetId}
 				/>
+			</div>
+			<div className="flex items-start gap-2">
+				<Switch checked={insecureTls} onCheckedChange={setInsecureTls} />
+				<div>
+					<div className="text-xs font-medium">{t.t("ssh_install_insecure_tls")}</div>
+					<p className="text-[11px] text-muted-foreground">{t.t("ssh_install_insecure_tls_hint")}</p>
+				</div>
 			</div>
 			{command ? (
 				<div className="space-y-2">

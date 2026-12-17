@@ -194,4 +194,27 @@ describe("DeviceAgentInstallIngress", () => {
 			ingress.stop();
 		}
 	});
+
+	test("insecureTls relaxes curl/wget and starts the agent with --insecure-skip-tls-verify", async () => {
+		const { ingress, testIngress } = makeIngress();
+		try {
+			const strict = ingress.issue();
+			expect(strict.curlCommand).toStartWith("curl -fsSL ");
+			expect(strict.wgetCommand).not.toContain("--no-check-certificate");
+			const strictScript = await (
+				await testIngress.route().handler(new Request(strict.url))
+			).text();
+			expect(strictScript).not.toContain("--insecure-skip-tls-verify");
+
+			const relaxed = ingress.issue({ insecureTls: true });
+			expect(relaxed.curlCommand).toStartWith("curl -fsSLk ");
+			expect(relaxed.wgetCommand).toStartWith("wget -qO- --no-check-certificate ");
+			expect(ingress.verifyToken(tokenFromUrl(relaxed.url))?.insecureTls).toBe(true);
+			const script = await (await testIngress.route().handler(new Request(relaxed.url))).text();
+			expect(script).toContain("--insecure-skip-tls-verify");
+			expect(script).toContain("wss://bot.example.com/ws/plugins/device-control/node");
+		} finally {
+			ingress.stop();
+		}
+	});
 });

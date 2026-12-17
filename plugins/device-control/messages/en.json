@@ -175,6 +175,8 @@
 	"ssh_install_command_node_placeholder": "Optional node ID (default linux-agent:remote)",
 	"ssh_install_command_name_placeholder": "Optional display name",
 	"ssh_install_command_target_placeholder": "Optional target ID (default linux:agent:remote)",
+	"ssh_install_insecure_tls": "Skip TLS certificate verification (self-signed)",
+	"ssh_install_insecure_tls_hint": "Adds -k to the install command and --insecure-skip-tls-verify to the agent service so wss:// works with a self-signed certificate. The connection stays encrypted but the server is not authenticated; turn this off when the gateway has a publicly trusted certificate.",
 	"ssh_agent_label": "Native Agent",
 	"ssh_agent_install_upgrade": "Install / Upgrade Native Agent",
 	"ssh_agent_upgrade": "Upgrade Native Agent",

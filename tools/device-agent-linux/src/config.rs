@@ -48,6 +48,10 @@ pub struct InstallServiceArgs {
     #[arg(long, default_value_t = false)]
     pub allow_query_token_fallback: bool,
 
+    /// Skip TLS certificate verification for wss:// gateways (self-signed certificates)
+    #[arg(long, default_value_t = false)]
+    pub insecure_skip_tls_verify: bool,
+
     /// Stable node identifier
     #[arg(long, default_value = "linux-desktop")]
     pub node_id: String,
@@ -98,6 +102,10 @@ pub struct AgentCli {
     /// Append ?access_token=... when a reverse proxy strips Authorization headers
     #[arg(long, env = "TSUKAIMA_ALLOW_QUERY_TOKEN_FALLBACK", default_value_t = false)]
     pub allow_query_token_fallback: bool,
+
+    /// Skip TLS certificate verification for wss:// gateways (self-signed certificates)
+    #[arg(long, env = "TSUKAIMA_INSECURE_SKIP_TLS_VERIFY", default_value_t = false)]
+    pub insecure_skip_tls_verify: bool,
 
     /// Stable node identifier
     #[arg(long, env = "TSUKAIMA_NODE_ID", default_value = "linux-desktop")]
