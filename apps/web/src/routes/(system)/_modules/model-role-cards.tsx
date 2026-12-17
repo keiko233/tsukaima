@@ -57,6 +57,10 @@ export const ROLE_GROUPS: readonly {
 				label: () => m.settings_models_role_audio_tts(),
 			},
 			{
+				capability: "audio.live_interactive",
+				label: () => m.settings_models_role_audio_live_interactive(),
+			},
+			{
 				capability: "media.understand",
 				label: () => m.settings_models_role_media_understand(),
 			},
@@ -183,6 +187,12 @@ export function RoleRows({
 								output: String(role.usage.outputTokens),
 							})}
 						</span>
+						{role.usage.costUsd === undefined ? null : (
+							<span className="font-mono">
+								{" · "}
+								{m.settings_models_usage_cost({ cost: role.usage.costUsd.toFixed(2) })}
+							</span>
+						)}
 						{noEligible ? (
 							<span className="block text-amber">{m.settings_models_no_eligible()}</span>
 						) : null}

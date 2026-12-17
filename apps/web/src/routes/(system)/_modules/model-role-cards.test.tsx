@@ -30,6 +30,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_models_resolved: () => "Currently serving",
 		settings_models_role_audio_transcribe: () => "Speech to text",
 		settings_models_role_audio_tts: () => "Text to speech",
+		settings_models_role_audio_live_interactive: () => "Live interactive audio",
 		settings_models_role_chat: () => "Chat",
 		settings_models_role_decision: () => "Gate / decision model",
 		settings_models_role_decision_fast: () => "Device Fast-Path vision model",
@@ -55,6 +56,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_models_unresolved: () => "No model resolves for this role yet",
 		settings_models_usage: ({ calls, input, output }: Record<string, string>) =>
 			`${calls} calls · ${input} in · ${output} out`,
+		settings_models_usage_cost: ({ cost }: Record<string, string>) => `≈ $${cost}`,
 		toast_settings_save_failed: () => "Could not save settings",
 		toast_settings_saved: () => "Settings saved",
 	},
@@ -130,6 +132,14 @@ describe("model role cards", () => {
 		expect(html).toContain("from routing policy");
 		expect(html).toContain("3 calls");
 		expect(html).toContain("120 in");
+	});
+
+	test("shows aggregated cost only when the role usage carries it", () => {
+		const withCost = render(
+			role({ usage: { calls: 1, inputTokens: 10, outputTokens: 2, costUsd: 0.75 } }),
+		);
+		expect(withCost).toContain("≈ $0.75");
+		expect(render(role())).not.toContain("≈ $");
 	});
 
 	test("explains an unresolved role instead of rendering a blank selector", () => {
@@ -209,6 +219,7 @@ describe("model role cards", () => {
 			"video.image2video",
 			"audio.transcribe",
 			"audio.tts",
+			"audio.live_interactive",
 			"media.understand",
 		]);
 		expect(
