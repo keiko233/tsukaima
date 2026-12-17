@@ -178,6 +178,7 @@ export function createLifecycleDomainGraph(
 		memory?: MemoryService;
 		modelRoleResolver?: ModelRoleResolver;
 		modelRuntime?: LifecycleModelRuntime;
+		goalCoordinator?: LifecycleGoalCoordinator;
 		pluginHost?: PluginHost;
 		pluginSettings?: PluginSettingsStore;
 		promptHooks?: PromptHookService;
@@ -341,6 +342,7 @@ export function createLifecycleDomainGraph(
 		host,
 		modelRoleResolver,
 		modelRuntime,
+		onNotebookPatched: (event) => refs.goalCoordinator?.noteNotebookPatched(event),
 		options,
 		pluginHost: () => refs.pluginHost!,
 		promptHooks,
@@ -444,6 +446,7 @@ export function createLifecycleDomainGraph(
 	} = platform;
 	refs.schedules = schedules;
 	refs.upgrades = upgrades;
+	refs.goalCoordinator = goalCoordinator;
 	refs.pluginHost = pluginHost;
 	refs.aiProviders = aiProviders;
 

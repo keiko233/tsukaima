@@ -496,6 +496,17 @@ export async function patchVfsDocument(
 			{ id: nodeId, kind, scope: target.scope, status: targetStatus },
 			"ok",
 		);
+		if (notebookWrite !== undefined && actorKind !== "system") {
+			try {
+				ctx.onNotebookPatched?.({
+					goalId: notebookWrite.lineage.goalId,
+					ownerId: target.ownerId,
+					sessionId: resolved.session.id,
+				});
+			} catch {
+				// A nudge hint must never fail a successful notebook write.
+			}
+		}
 
 		return {
 			headingCount: metadata.headings.length,

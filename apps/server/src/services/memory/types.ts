@@ -253,6 +253,7 @@ export interface MemoryServiceOptions {
 	readonly id?: () => string;
 	readonly llmEnabled?: () => boolean;
 	readonly logger: Logger;
+	readonly onNotebookPatched?: ((event: NotebookPatchedEvent) => void) | undefined;
 	readonly now?: () => Date;
 	readonly policyService?: ConversationPolicyService;
 	readonly tasks?: PluginTaskService;
@@ -295,8 +296,15 @@ export interface MemoryRuntimeContext {
 	readonly noting: Map<string, Promise<void>>;
 	readonly now: () => Date;
 	readonly onMemoryMutated?: (row: MemoryRow) => Promise<void>;
+	readonly onNotebookPatched?: ((event: NotebookPatchedEvent) => void) | undefined;
 	readonly policyService: ConversationPolicyService | undefined;
 	readonly scheduleEmbeddingBackfill: (delayMs?: number) => Promise<void>;
 	readonly tasks: PluginTaskService | undefined;
 	readonly timeZone: string | undefined;
+}
+
+export interface NotebookPatchedEvent {
+	readonly goalId: string;
+	readonly ownerId: string;
+	readonly sessionId: string;
 }

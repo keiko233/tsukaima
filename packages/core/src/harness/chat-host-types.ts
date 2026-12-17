@@ -119,6 +119,7 @@ export interface DurableConversationHostOptions {
 	readonly checkRepetitionRewrite?: CheckRepetitionRewriteFn;
 	readonly contextProvider?: ContextPromptProvider;
 	readonly conversationGate?: ConversationGatePort;
+	readonly consumeGoalNudge?: ((conversationId: string) => string | undefined) | undefined;
 	readonly executionLock?: ConversationExecutionLock;
 	readonly extensions?: readonly Extension[];
 	readonly getRuntimeCapabilitySnapshot?: () =>

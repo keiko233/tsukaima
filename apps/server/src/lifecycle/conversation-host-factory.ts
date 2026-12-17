@@ -150,6 +150,7 @@ export function createLifecycleConversationHost(input: {
 	readonly contextProvider: DrizzleContextProvider;
 	readonly conversationGateService: ConversationGatePort | undefined;
 	readonly conversationPolicy: ConversationPolicyService;
+	readonly consumeGoalNudge?: ((conversationId: string) => string | undefined) | undefined;
 	readonly progressNoticeMs: number | undefined;
 	readonly conversationRuns: ConversationRunService;
 	readonly decisionModels: NativeDecisionModels;
@@ -219,6 +220,7 @@ export function createLifecycleConversationHost(input: {
 		...(input.conversationGateService === undefined
 			? {}
 			: { conversationGate: input.conversationGateService }),
+		consumeGoalNudge: input.consumeGoalNudge,
 		executionLock: input.executionLock,
 		logger: input.logger.child("tsukaima::core::host"),
 		model: input.model,

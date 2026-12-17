@@ -17,6 +17,7 @@ import { FollowUpIntentStore } from "../services/follow-up-intents.ts";
 import type { HookBus } from "../services/hook-bus.ts";
 import { MediaService } from "../services/media-service.ts";
 import { MemoryService } from "../services/memory-service.ts";
+import type { NotebookPatchedEvent } from "../services/memory/types.ts";
 import type { ModelRoleResolver } from "../services/model-role-routing.ts";
 import { OutboundService } from "../services/outbound.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
@@ -71,6 +72,7 @@ export function createConversationMessagingGraph(input: {
 	readonly modelRoleResolver: ModelRoleResolver;
 	readonly modelRuntime: LifecycleModelRuntime;
 	readonly options: LifecycleOptions | undefined;
+	readonly onNotebookPatched?: ((event: NotebookPatchedEvent) => void) | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly promptHooks: PromptHookService;
 	readonly prompts: PromptService;
@@ -268,6 +270,7 @@ export function createConversationMessagingGraph(input: {
 		llmEnabled: () =>
 			modelRuntime.memoryModel !== undefined && modelRuntime.memoryModel.providerId !== "fake",
 		logger: runtimeLog,
+		onNotebookPatched: input.onNotebookPatched,
 		policyService: conversationPolicy,
 		tasks: pluginTasks,
 		timeZone: config.timeZone,

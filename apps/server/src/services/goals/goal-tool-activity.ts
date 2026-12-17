@@ -16,6 +16,7 @@ export type GoalToolActivityListener = (activity?: GoalToolActivityEvent) => voi
 
 export class GoalToolActivityBus {
 	readonly #listeners = new Map<string, Set<GoalToolActivityListener>>();
+	readonly #allListeners = new Set<GoalToolActivityListener>();
 
 	subscribe(conversationId: string, listener: GoalToolActivityListener): () => void {
 		const set = this.#listeners.get(conversationId) ?? new Set<GoalToolActivityListener>();
@@ -29,13 +30,23 @@ export class GoalToolActivityBus {
 		};
 	}
 
+	subscribeAll(listener: GoalToolActivityListener): () => void {
+		this.#allListeners.add(listener);
+		return () => {
+			this.#allListeners.delete(listener);
+		};
+	}
+
 	emit = (activity: GoalToolActivityEvent | string | undefined): void => {
 		if (activity === undefined) return;
 		const event: GoalToolActivityEvent =
 			typeof activity === "string"
 				? { conversationId: activity, phase: "started", toolName: "unknown" }
 				: activity;
-		for (const listener of this.#listeners.get(event.conversationId) ?? []) {
+		for (const listener of [
+			...(this.#listeners.get(event.conversationId) ?? []),
+			...this.#allListeners,
+		]) {
 			try {
 				listener(event);
 			} catch {

@@ -14,6 +14,7 @@ import type { TanStackConversationHost } from "@tsukaima/core";
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
+import { readRuntimeSettingsSync } from "../runtime-settings.ts";
 import { DeviceGoalAdapter, type DeviceGoalPort } from "../services/goals/device-goal-adapter.ts";
 import {
 	createFastPathDeviceGoalPort,
@@ -29,6 +30,10 @@ import {
 	isGoalNotebookLogStatus,
 } from "../services/goals/goal-notebook-writer.ts";
 import { GoalNotifier } from "../services/goals/goal-notifier.ts";
+import {
+	DEFAULT_GOAL_NOTEBOOK_NUDGE_TOOL_CALLS,
+	GoalNotebookNudger,
+} from "../services/goals/goal-notebook-nudger.ts";
 import { GoalRepository } from "../services/goals/goal-repository.ts";
 import {
 	GoalRunner,
@@ -40,6 +45,7 @@ import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
 import type { HookBus } from "../services/hook-bus.ts";
 import type { MemoryService } from "../services/memory-service.ts";
 import type { ModelRoleResolver } from "../services/model-role-routing.ts";
+import type { NotebookPatchedEvent } from "../services/memory/types.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
 import { createGoalNotebookWriterPort } from "./goal-notebook-writer-port.ts";
@@ -188,6 +194,7 @@ export class LifecycleGoalCoordinator {
 	readonly service: GoalService;
 	/** Fed by the dynamic plugin-tool bridge; lets the runner see tool calls inside a step. */
 	readonly toolActivity = new GoalToolActivityBus();
+	readonly notebookNudger: GoalNotebookNudger;
 	private readonly log: Logger;
 	private disposeExternalEventHook: (() => void) | undefined;
 
@@ -204,6 +211,13 @@ export class LifecycleGoalCoordinator {
 				}),
 			}),
 		);
+		this.notebookNudger = new GoalNotebookNudger({
+			activity: this.toolActivity,
+			audit: deps.audit,
+			threshold: () =>
+				readRuntimeSettingsSync(deps.domainDatabase()).goalNotebookNudgeToolCalls ??
+				DEFAULT_GOAL_NOTEBOOK_NUDGE_TOOL_CALLS,
+		});
 
 		const writer = new GoalNotebookWriter(
 			createGoalNotebookWriterPort({
@@ -213,7 +227,11 @@ export class LifecycleGoalCoordinator {
 				memory: deps.memory,
 			}),
 		);
-		const emitUpdate = createGoalUpdateSink({ hooks: deps.hooks, log: this.log, writer });
+		const updateSink = createGoalUpdateSink({ hooks: deps.hooks, log: this.log, writer });
+		const emitUpdate = (goal: GoalRecord, event?: GoalEvent): void => {
+			if (goal.status !== "running") this.notebookNudger.forget(goal.durableConversationId);
+			updateSink(goal, event);
+		};
 
 		const notifier = new GoalNotifier({
 			onError: (error, requestId) => {
@@ -301,9 +319,18 @@ export class LifecycleGoalCoordinator {
 		}
 	}
 
+	consumeNudge(durableConversationId: string): string | undefined {
+		return this.notebookNudger.consumeNudge(durableConversationId);
+	}
+
+	noteNotebookPatched(event: NotebookPatchedEvent): void {
+		this.notebookNudger.noteNotebookPatched(`goal:${event.goalId}`);
+	}
+
 	async stop(): Promise<void> {
 		this.disposeExternalEventHook?.();
 		this.disposeExternalEventHook = undefined;
+		this.notebookNudger.dispose();
 		await this.service.stop();
 	}
 }

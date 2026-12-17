@@ -87,6 +87,7 @@ import {
 	type MemoryServiceOptions,
 	type MemoryStaleExpiryOptions,
 	type MemoryUpdateInput,
+	type NotebookPatchedEvent,
 	type RankedMemory,
 	type WarmStateSession,
 } from "./memory/types.ts";
@@ -126,6 +127,7 @@ export {
 	type MemoryUpdateInput,
 	type MemoryVfsPatchOutput,
 	type MemoryVfsReadOutput,
+	type NotebookPatchedEvent,
 	type RankedMemory,
 	type WarmStateSession,
 };
@@ -181,6 +183,7 @@ export class MemoryService {
 			noting: new Map<string, Promise<void>>(),
 			now: options.now ?? (() => new Date()),
 			onMemoryMutated: (row: MemoryRow) => this.vfs.syncFromLegacyMemory(row),
+			onNotebookPatched: options.onNotebookPatched,
 			policyService: options.policyService,
 			scheduleEmbeddingBackfill: (delayMs?: number) => this.scheduleEmbeddingBackfill(delayMs),
 			tasks: options.tasks,
