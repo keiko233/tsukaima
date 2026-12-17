@@ -13,11 +13,17 @@ import type { AuditEntry } from "@tsukaima/sdk";
 import { buildRealtimeActionChunk, dispatchRealtimeActionChunk } from "./realtime-action-chunk.ts";
 import { RealtimeApprovalController } from "./realtime-approval-controller.ts";
 import {
-	REALTIME_APPROVAL_AWAITING_STATUS,
+	buildPendingApprovalFunctionResult,
 	type PendingRealtimeApproval,
 	type RealtimeApprovalDecision,
 } from "./realtime-approval-store.ts";
 import type { FrameFenceEntry } from "./frame-fence-ring.ts";
+import {
+	invokeRealtimeGoalControl,
+	runRealtimeGoalControl,
+	type RealtimeGoalControlPort,
+	type RealtimeGoalControlSessionProvider,
+} from "./realtime-goal-control.ts";
 import {
 	buildRealtimeToolErrorResult as buildToolErrorResult,
 	realtimeErrorMessage as messageOf,
@@ -57,6 +63,8 @@ export interface RealtimeToolBridgeOptions {
 	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
 	readonly createApprovalId?: (() => string) | undefined;
 	readonly frameRing: RealtimeToolBridgeFrameRing;
+	readonly goalControl?: RealtimeGoalControlPort | undefined;
+	readonly goalSessionFor?: RealtimeGoalControlSessionProvider | undefined;
 	readonly goalStatusesForTarget: (targetId: string) => readonly GoalStatus[];
 	readonly invokeRpc: (method: string, input: unknown) => Promise<unknown>;
 	readonly leaseManager: RealtimeToolBridgeLeaseManager;
@@ -211,7 +219,10 @@ function buildInspectPayload(
 
 export class RealtimeToolBridge {
 	readonly #approvals: RealtimeApprovalController;
+	readonly #audit: RealtimeToolBridgeOptions["audit"];
 	readonly #frameRing: RealtimeToolBridgeFrameRing;
+	readonly #goalControl: RealtimeGoalControlPort | undefined;
+	readonly #goalSessionFor: RealtimeGoalControlSessionProvider | undefined;
 	readonly #goalStatusesForTarget: RealtimeToolBridgeOptions["goalStatusesForTarget"];
 	readonly #invokeRpc: RealtimeToolBridgeOptions["invokeRpc"];
 	readonly #leaseManager: RealtimeToolBridgeLeaseManager;
@@ -222,7 +233,10 @@ export class RealtimeToolBridge {
 	#lastFrameSeq = -1;
 
 	constructor(options: RealtimeToolBridgeOptions) {
+		this.#audit = options.audit;
 		this.#frameRing = options.frameRing;
+		this.#goalControl = options.goalControl;
+		this.#goalSessionFor = options.goalSessionFor;
 		this.#goalStatusesForTarget = options.goalStatusesForTarget;
 		this.#invokeRpc = options.invokeRpc;
 		this.#leaseManager = options.leaseManager;
@@ -251,11 +265,27 @@ export class RealtimeToolBridge {
 		if (input.call.toolName === "realtime_device_act") {
 			return await this.#act(input, input.call);
 		}
+		if (input.call.toolName === "realtime_goal_control") {
+			return await invokeRealtimeGoalControl({
+				audit: this.#audit,
+				call: input.call,
+				createApproval: (approval) => this.#approvals.create(approval),
+				fence: input.fence,
+				gatePorts: this.#gatePorts(),
+				goalControl: this.#goalControl,
+				goalSessionFor: this.#goalSessionFor,
+				isApprovalMutexHeld: () => this.#leaseManager.isApprovalMutexHeld(),
+				liveFenceReader: this.#liveFenceReader,
+				realtimeSessionId: input.realtimeSessionId,
+				targetId: this.#targetId,
+			});
+		}
+		const fallbackName = (input.call as { readonly toolName: string }).toolName;
 		return buildToolErrorResult({
 			callId,
 			code: "TOOL_NOT_IMPLEMENTED",
-			name: input.call.toolName,
-			reason: `${input.call.toolName}_is_not_implemented`,
+			name: fallbackName,
+			reason: `${fallbackName}_is_not_implemented`,
 		});
 	}
 
@@ -455,7 +485,7 @@ export class RealtimeToolBridge {
 					});
 				}
 				leaseTransferred = true;
-				return this.#pendingApprovalResult(pending.approval);
+				return buildPendingApprovalFunctionResult(pending.approval);
 			}
 
 			return await dispatchRealtimeActionChunk({
@@ -476,30 +506,44 @@ export class RealtimeToolBridge {
 		}
 	}
 
-	#pendingApprovalResult(approval: PendingRealtimeApproval): RealtimeToolFunctionResult {
-		return {
-			call_id: approval.callId,
-			event_type: "function_result",
-			is_error: false,
-			name: approval.name,
-			result: {
-				ok: false,
-				pendingConfirmation: true,
-				approvalId: approval.approvalId,
-				status: REALTIME_APPROVAL_AWAITING_STATUS,
-			},
-		};
-	}
-
 	async #executeApprovedAction(
 		approval: PendingRealtimeApproval,
 	): Promise<RealtimeToolFunctionResult> {
+		if (approval.execution.kind === "goal_control") {
+			if (this.#goalControl === undefined) {
+				return buildToolErrorResult({
+					callId: approval.callId,
+					code: "GOAL_CONTROL_UNAVAILABLE",
+					name: approval.name,
+					reason: "goal_control_port_unavailable",
+				});
+			}
+			const session = this.#goalSessionFor?.(approval.realtimeSessionId);
+			if (session === undefined) {
+				return buildToolErrorResult({
+					callId: approval.callId,
+					code: "GOAL_CONTROL_SESSION_UNAVAILABLE",
+					name: approval.name,
+					reason: "realtime_session_authority_unavailable",
+				});
+			}
+			return await runRealtimeGoalControl({
+				audit: this.#audit,
+				callId: approval.callId,
+				execution: approval.execution.control,
+				port: this.#goalControl,
+				realtimeSessionId: approval.realtimeSessionId,
+				session,
+				targetId: approval.targetId,
+			});
+		}
 		if (approval.execution.kind === "device_act") {
+			const { chunk } = approval.execution;
 			try {
 				return await this.#withDeadline(() =>
 					dispatchRealtimeActionChunk({
 						callId: approval.callId,
-						chunk: approval.execution.chunk,
+						chunk,
 						invokeRpc: this.#invokeRpc,
 						name: approval.name,
 						targetId: approval.targetId,
