@@ -145,6 +145,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		let lastMediaId: string | undefined;
 		let processChangedWarning: string | undefined;
 		let visionInstruction: string | undefined;
+		let stagnantScreenGuidance: string | undefined;
 		let turnImages: readonly GoalTurnImage[] | undefined;
 		let stagnantCount = context.goal.usage.stagnantObservations;
 
@@ -231,6 +232,10 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				stagnantCount = 0;
 			}
 
+			if (stagnantCount >= 1 && frameHash !== undefined) {
+				stagnantScreenGuidance = `[STAGNANT_SCREEN_WARNING: stagnantCount=${stagnantCount}] Screen did not visually change after the last step. Check the previous action marker on the screenshot, zoom in with device_observe({ roi }) or adjust coordinates/gesture type (e.g. touch swipe vs pointer path with holdStartMs) instead of repeating the same coordinates or running pixel-histogram shell scripts.`;
+			}
+
 			const previousAppId = context.goal.checkpoint.lastActiveApp;
 			if (previousAppId !== undefined && previousAppId !== currentAppId) {
 				processChangedWarning = `[PROCESS_CHANGED: previous=${previousAppId} -> current=${currentAppId}] Foreground app changed; verify whether the target app exited or crashed before acting.`;
@@ -248,8 +253,12 @@ export class DeviceGoalAdapter implements GoalAdapter {
 
 			if (!frameUnavailable && obs.frame !== undefined) {
 				turnImages = [{ data: obs.frame.base64Data, mimeType: obs.frame.mimeType }];
-				visionInstruction =
-					"A fresh SoM [0, 1000] screenshot of the current screen is attached to this turn. Inspect the attached frame directly before acting, and call device_observe whenever you need updated visual grounding after an action.";
+				visionInstruction = [
+					"A fresh SoM [0, 1000] screenshot of the current screen is attached to this turn. Inspect the attached frame directly before acting.",
+					"Use device_act({ observeAfter: true }) to receive the post-action SoM screenshot directly in the same tool call instead of issuing redundant device_observe calls after every action.",
+					"Use the [0, 1000] SoM grid lines and intersection labels on the image (never raw image pixel dimensions) to pick targets, and call device_observe({ roi: { x, y, width, height } }) with global [0, 1000] coordinates to zoom in whenever clicking small buttons or tiles.",
+					"On Android/Waydroid, use touch swipe (a fast flick) for scrolling and paging, and pointer/touch drag or path with holdStartMs/holdEndMs (or waypoint holdMs) for unit deployment and dragging.",
+				].join(" ");
 			} else {
 				visionInstruction = `WARNING: Live screenshot frame is unavailable (${unavailableReason}). Do NOT assume the app or game is still running; call device_observe to re-check or reply with GOAL_ATTENTION if the target is frozen or exited.`;
 			}
@@ -298,6 +307,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			...(fastPathNoteContext === undefined ? [] : [fastPathNoteContext]),
 			...(processChangedWarning === undefined ? [] : [processChangedWarning]),
 			...(visionInstruction === undefined ? [] : [visionInstruction]),
+			...(stagnantScreenGuidance === undefined ? [] : [stagnantScreenGuidance]),
 			`Budget usage: turns=${context.goal.usage.modelTurns + 1}/${context.goal.budget.maxModelTurns}, actions=${context.goal.usage.actions}/${context.goal.budget.maxActions}`,
 			constraintsBlock,
 			wakeupBlock,
