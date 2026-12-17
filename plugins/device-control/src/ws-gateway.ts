@@ -23,6 +23,7 @@ import {
 	type DeviceWatcherSpec,
 } from "@tsukaima/contracts";
 import type { PluginIngressRegistry, PluginLogger } from "@tsukaima/sdk";
+import { ActionTrailGateway } from "./action-trail.ts";
 import type { DeviceControlConfig, DeviceControlSnapshot, DeviceEventRecord } from "./config.ts";
 import {
 	createGatewayFastPathState,
@@ -82,7 +83,7 @@ export interface LocalNodeMountSpec {
 	readonly version: string;
 }
 
-export class DeviceGatewayService {
+export class DeviceGatewayService extends ActionTrailGateway {
 	private readonly binaryMediaListeners = new Set<BinaryMediaListener>();
 	private currentConfig: DeviceControlConfig;
 	private disposeHttp: (() => void) | undefined;
@@ -112,6 +113,7 @@ export class DeviceGatewayService {
 		ingress: PluginIngressRegistry | undefined,
 		onStateChange?: () => void,
 	) {
+		super();
 		this.logger = logger;
 		this.currentConfig = config;
 		this.ingress = ingress;
@@ -400,6 +402,7 @@ export class DeviceGatewayService {
 		await this.stopIngressOnly();
 		this.nodes.clear();
 		this.latestUiNodes.clear();
+		this.clearActionTrails();
 		this.fastPathState.cachedCandidates.clear();
 		this.fastPathState.frameSeqByTarget.clear();
 		this.onStateChange?.();
@@ -510,6 +513,7 @@ export class DeviceGatewayService {
 			this.nodes.get(located.nodeId),
 			deviceActResultSchema.parse(raw),
 		);
+		this.recordActActionTrail(parsed.targetId, request.steps, parsed.ok, parsed.completedSteps);
 		if (parsed.observation !== undefined) {
 			if (parsed.observation.uiNodes !== undefined) {
 				this.latestUiNodes.set(parsed.targetId, parsed.observation.uiNodes);

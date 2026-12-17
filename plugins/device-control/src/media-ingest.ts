@@ -2,19 +2,30 @@ import {
 	normalizedBoundsCenter,
 	type DeviceActionStep,
 	type DeviceObservationResult,
+	type DeviceResolution,
 	type DeviceUiNode,
+	type NormalizedBounds,
 } from "@tsukaima/contracts";
 import type { PluginContext, PluginMediaRecord, ToolResult } from "@tsukaima/sdk";
+import type { SomActionTrail } from "./action-trail.ts";
 import { renderSomAndScaleFrame } from "./som-renderer.ts";
 
 export interface IngestObservationOptions {
+	readonly jpegQuality?: number;
+	readonly lastActionTrail?: SomActionTrail;
 	readonly maxInlineWidth?: number;
+	readonly preferInlineJpeg?: boolean;
+	readonly roi?: NormalizedBounds;
 	readonly somGrid?: boolean;
+	readonly targetResolution?: DeviceResolution;
 }
 
 const DEFAULT_LLM_MAX_WIDTH = 1_280;
 const FALLBACK_INLINE_MAX_WIDTH = 800;
 const MAX_INLINE_IMAGE_BYTES = 512 * 1024;
+const INLINE_JPEG_THRESHOLD_BYTES = 256 * 1024;
+const DEFAULT_INLINE_JPEG_QUALITY = 84;
+const INLINE_JPEG_FALLBACK_QUALITIES = [70, 60] as const;
 
 export function formatCompactUiTree(nodes: readonly DeviceUiNode[]): string {
 	if (nodes.length === 0) return "(no accessibility/UI nodes extracted)";
@@ -111,6 +122,28 @@ export function resolveActionStepsWithSnapshot(
 	return { steps: resolved };
 }
 
+function encodePngAsJpeg(
+	bytes: Uint8Array,
+	width: number,
+	height: number,
+	quality: number,
+	maxWidth?: number,
+): { readonly bytes: Uint8Array; readonly height: number; readonly width: number } | undefined {
+	const rendered = renderSomAndScaleFrame(
+		{
+			bytes,
+			...(maxWidth === undefined ? {} : { maxWidth }),
+			jpegQuality: quality,
+			mimeType: "image/png",
+			outputMimeType: "image/jpeg",
+			somGrid: false,
+		},
+		{ height, width },
+	);
+	if (rendered.mimeType !== "image/jpeg") return undefined;
+	return rendered;
+}
+
 export async function ingestObservationResult(
 	context: PluginContext,
 	observation: DeviceObservationResult,
@@ -126,23 +159,39 @@ export async function ingestObservationResult(
 
 	let effectiveFrame = observation.frame;
 	let effectiveBytes: Uint8Array | undefined;
+	let drewSomOverlay = false;
 	if (observation.frame !== undefined) {
 		const rawBytes = new Uint8Array(Buffer.from(observation.frame.base64Data, "base64"));
 		const wantSom = options.somGrid ?? true;
 		const maxWidth = options.maxInlineWidth ?? DEFAULT_LLM_MAX_WIDTH;
 		const shouldDrawSom = wantSom && observation.frame.somAnnotated !== true;
+		const roiNeedsServerCrop =
+			options.roi !== undefined &&
+			options.roi.width > 0 &&
+			options.roi.height > 0 &&
+			(options.roi.width < 999 || options.roi.height < 999) &&
+			options.targetResolution !== undefined &&
+			observation.frame.width === options.targetResolution.width &&
+			observation.frame.height === options.targetResolution.height;
 		const rendered = renderSomAndScaleFrame(
 			{
 				bytes: rawBytes,
+				...(roiNeedsServerCrop ? { cropToRoi: true } : {}),
+				...(options.jpegQuality === undefined ? {} : { jpegQuality: options.jpegQuality }),
+				...(options.lastActionTrail === undefined
+					? {}
+					: { lastActionTrail: options.lastActionTrail }),
 				maxWidth,
 				mimeType: observation.frame.mimeType,
+				...(options.roi === undefined ? {} : { roi: options.roi }),
 				somGrid: shouldDrawSom,
 				...(observation.uiNodes === undefined ? {} : { uiNodes: observation.uiNodes }),
 			},
 			{ height: observation.frame.height, width: observation.frame.width },
 		);
 		effectiveBytes = rendered.bytes;
-		if (rendered.bytes !== rawBytes || rendered.somAnnotated) {
+		drewSomOverlay = rendered.somAnnotated;
+		if (rendered.bytes !== rawBytes || rendered.somAnnotated || roiNeedsServerCrop) {
 			effectiveFrame = {
 				base64Data: Buffer.from(rendered.bytes).toString("base64"),
 				height: rendered.height,
@@ -209,34 +258,94 @@ export async function ingestObservationResult(
 		...(observation.uiTreeSkippedReason === undefined
 			? []
 			: [`UI tree note: ${observation.uiTreeSkippedReason}`]),
-		"Coordinates: normalized [0, 1000] x [0, 1000] (or pass targetRef / semantic a11y steps to device_act / device_a11y).",
+		...(options.roi === undefined
+			? []
+			: [
+					`ROI zoom: global x=${Math.round(options.roi.x)}..${Math.round(options.roi.x + options.roi.width)}, y=${Math.round(options.roi.y)}..${Math.round(options.roi.y + options.roi.height)} (grid numbers remain full-screen [0..1000]).`,
+				]),
+		"Coordinates: normalized [0, 1000] x [0, 1000] matching the SoM grid numbers on the image (never use raw image pixel dimensions as coordinates; pass roi to device_observe to zoom into small targets).",
 		...(compactTree === undefined ? [] : ["UI hierarchy:", compactTree]),
 	];
 
 	let inlineFrame = includeInlineImage ? effectiveFrame : undefined;
-	if (
-		inlineFrame !== undefined &&
-		effectiveBytes !== undefined &&
-		effectiveBytes.byteLength > MAX_INLINE_IMAGE_BYTES &&
-		inlineFrame.width > FALLBACK_INLINE_MAX_WIDTH
-	) {
-		const compact = renderSomAndScaleFrame(
-			{
-				bytes: effectiveBytes,
-				maxWidth: FALLBACK_INLINE_MAX_WIDTH,
-				mimeType: inlineFrame.mimeType,
-				somGrid: false,
-			},
-			{ height: inlineFrame.height, width: inlineFrame.width },
-		);
-		if (compact.bytes.byteLength < effectiveBytes.byteLength) {
-			inlineFrame = {
-				...inlineFrame,
-				base64Data: Buffer.from(compact.bytes).toString("base64"),
-				height: compact.height,
-				mimeType: compact.mimeType,
-				width: compact.width,
-			};
+	if (inlineFrame !== undefined && effectiveBytes !== undefined) {
+		const preferInlineJpeg = options.preferInlineJpeg !== false;
+		const jpegQuality = options.jpegQuality ?? DEFAULT_INLINE_JPEG_QUALITY;
+		const shouldEncodeJpeg =
+			preferInlineJpeg &&
+			effectiveFrame?.mimeType === "image/png" &&
+			(effectiveBytes.byteLength > INLINE_JPEG_THRESHOLD_BYTES || drewSomOverlay);
+		let inlineBytes = effectiveBytes;
+
+		if (shouldEncodeJpeg) {
+			const qualities = [jpegQuality, ...INLINE_JPEG_FALLBACK_QUALITIES];
+			let encoded:
+				| { readonly bytes: Uint8Array; readonly height: number; readonly width: number }
+				| undefined;
+			for (const quality of qualities) {
+				const attempt = encodePngAsJpeg(
+					effectiveBytes,
+					inlineFrame.width,
+					inlineFrame.height,
+					quality,
+				);
+				if (attempt === undefined) break;
+				if (encoded === undefined || attempt.bytes.byteLength < encoded.bytes.byteLength) {
+					encoded = attempt;
+				}
+				if (attempt.bytes.byteLength <= MAX_INLINE_IMAGE_BYTES) break;
+			}
+			if (
+				encoded !== undefined &&
+				encoded.bytes.byteLength > MAX_INLINE_IMAGE_BYTES &&
+				inlineFrame.width > FALLBACK_INLINE_MAX_WIDTH
+			) {
+				const compact = encodePngAsJpeg(
+					effectiveBytes,
+					inlineFrame.width,
+					inlineFrame.height,
+					jpegQuality,
+					FALLBACK_INLINE_MAX_WIDTH,
+				);
+				if (compact !== undefined && compact.bytes.byteLength < encoded.bytes.byteLength) {
+					encoded = compact;
+				}
+			}
+			if (encoded !== undefined) {
+				inlineBytes = encoded.bytes;
+				inlineFrame = {
+					...inlineFrame,
+					base64Data: Buffer.from(encoded.bytes).toString("base64"),
+					height: encoded.height,
+					mimeType: "image/jpeg",
+					width: encoded.width,
+				};
+			}
+		}
+
+		if (
+			inlineFrame.mimeType === "image/png" &&
+			inlineBytes.byteLength > MAX_INLINE_IMAGE_BYTES &&
+			inlineFrame.width > FALLBACK_INLINE_MAX_WIDTH
+		) {
+			const compact = renderSomAndScaleFrame(
+				{
+					bytes: inlineBytes,
+					maxWidth: FALLBACK_INLINE_MAX_WIDTH,
+					mimeType: inlineFrame.mimeType,
+					somGrid: false,
+				},
+				{ height: inlineFrame.height, width: inlineFrame.width },
+			);
+			if (compact.bytes.byteLength < inlineBytes.byteLength) {
+				inlineFrame = {
+					...inlineFrame,
+					base64Data: Buffer.from(compact.bytes).toString("base64"),
+					height: compact.height,
+					mimeType: compact.mimeType,
+					width: compact.width,
+				};
+			}
 		}
 	}
 

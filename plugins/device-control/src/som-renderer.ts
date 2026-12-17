@@ -1,16 +1,21 @@
 import { deflateSync, inflateSync } from "node:zlib";
-import { normalizedToPixel, type DeviceUiNode } from "@tsukaima/contracts";
+import type { DeviceUiNode, NormalizedBounds } from "@tsukaima/contracts";
+import { encodeRgbaToJpeg } from "./jpeg-encoder.ts";
+import { drawSomOverlay, type RgbaSurface, type SomOverlayOptions } from "./som-overlay-draw.ts";
+import type { SomActionTrail } from "./action-trail.ts";
 
-export interface RgbaSurface {
-	readonly data: Uint8Array;
-	readonly height: number;
-	readonly width: number;
-}
+export type { RgbaSurface, SomOverlayOptions } from "./som-overlay-draw.ts";
+export type { SomActionTrail, SomActionTrailKind, SomActionTrailPoint } from "./action-trail.ts";
 
 export interface RenderDeviceFrameInput {
 	readonly bytes: Uint8Array;
+	readonly cropToRoi?: boolean;
+	readonly jpegQuality?: number;
+	readonly lastActionTrail?: SomActionTrail;
 	readonly maxWidth?: number;
 	readonly mimeType: "image/png" | "image/jpeg" | "image/webp";
+	readonly outputMimeType?: "image/png" | "image/jpeg";
+	readonly roi?: NormalizedBounds;
 	readonly somGrid: boolean;
 	readonly uiNodes?: readonly DeviceUiNode[];
 }
@@ -25,7 +30,6 @@ export interface RenderedDeviceFrame {
 
 const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MIN_SOM_DIMENSION_PX = 32;
-const SOM_TICKS = [200, 400, 600, 800] as const;
 
 const CRC_TABLE = (() => {
 	const table = new Uint32Array(256);
@@ -314,184 +318,58 @@ export function downscaleRgbaSurface(surface: RgbaSurface, maxWidth: number): Rg
 	return { data: dst, height: dstHeight, width: dstWidth };
 }
 
-// 5x7 bitmap glyphs for '0'-'9' and '#'. Each row is a 5-bit mask (bit 4 = leftmost).
-const GLYPHS_5X7: Readonly<Record<string, readonly number[]>> = {
-	"#": [0b01010, 0b11111, 0b01010, 0b01010, 0b11111, 0b01010, 0b00000],
-	"0": [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-	"1": [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-	"2": [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-	"3": [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
-	"4": [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-	"5": [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-	"6": [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-	"7": [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-	"8": [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-	"9": [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
-};
-
-function blendPixel(
+export function cropRgbaToNormalizedBounds(
 	surface: RgbaSurface,
-	x: number,
-	y: number,
-	r: number,
-	g: number,
-	b: number,
-	alpha: number,
-): void {
-	if (x < 0 || y < 0 || x >= surface.width || y >= surface.height) return;
-	const idx = (y * surface.width + x) * 4;
-	const inv = 255 - alpha;
-	surface.data[idx] = ((r * alpha + (surface.data[idx] ?? 0) * inv) / 255) | 0;
-	surface.data[idx + 1] = ((g * alpha + (surface.data[idx + 1] ?? 0) * inv) / 255) | 0;
-	surface.data[idx + 2] = ((b * alpha + (surface.data[idx + 2] ?? 0) * inv) / 255) | 0;
-	surface.data[idx + 3] = 255;
-}
-
-function fillRect(
-	surface: RgbaSurface,
-	x0: number,
-	y0: number,
-	w: number,
-	h: number,
-	r: number,
-	g: number,
-	b: number,
-	alpha: number,
-): void {
-	const startX = Math.max(0, x0);
-	const startY = Math.max(0, y0);
-	const endX = Math.min(surface.width, x0 + w);
-	const endY = Math.min(surface.height, y0 + h);
-	for (let y = startY; y < endY; y += 1) {
-		for (let x = startX; x < endX; x += 1) {
-			blendPixel(surface, x, y, r, g, b, alpha);
-		}
+	roi: NormalizedBounds,
+): RgbaSurface {
+	const xStart = Math.min(1_000, Math.max(0, roi.x));
+	const yStart = Math.min(1_000, Math.max(0, roi.y));
+	const xEnd = Math.min(1_000, Math.max(xStart, roi.x + roi.width));
+	const yEnd = Math.min(1_000, Math.max(yStart, roi.y + roi.height));
+	const left = Math.max(
+		0,
+		Math.min(surface.width - 1, Math.floor((xStart / 1_000) * surface.width)),
+	);
+	const top = Math.max(
+		0,
+		Math.min(surface.height - 1, Math.floor((yStart / 1_000) * surface.height)),
+	);
+	const right = Math.max(
+		left + 1,
+		Math.min(surface.width, Math.ceil((xEnd / 1_000) * surface.width)),
+	);
+	const bottom = Math.max(
+		top + 1,
+		Math.min(surface.height, Math.ceil((yEnd / 1_000) * surface.height)),
+	);
+	const width = right - left;
+	const height = bottom - top;
+	if (width === surface.width && height === surface.height) return surface;
+	const out = new Uint8Array(width * height * 4);
+	for (let y = 0; y < height; y += 1) {
+		const srcStart = ((top + y) * surface.width + left) * 4;
+		out.set(surface.data.subarray(srcStart, srcStart + width * 4), y * width * 4);
 	}
-}
-
-function drawBadgeLabel(
-	surface: RgbaSurface,
-	text: string,
-	anchorX: number,
-	anchorY: number,
-	scale: number,
-	bg: readonly [number, number, number, number],
-	fg: readonly [number, number, number],
-): void {
-	const pad = Math.max(2, scale);
-	const glyphW = 5 * scale;
-	const glyphH = 7 * scale;
-	const gap = scale;
-	const boxW = pad * 2 + text.length * glyphW + Math.max(0, text.length - 1) * gap;
-	const boxH = pad * 2 + glyphH;
-	const bx = Math.max(0, Math.min(surface.width - boxW, anchorX));
-	const by = Math.max(0, Math.min(surface.height - boxH, anchorY));
-	fillRect(surface, bx, by, boxW, boxH, bg[0], bg[1], bg[2], bg[3]);
-
-	for (let i = 0; i < text.length; i += 1) {
-		const glyph = GLYPHS_5X7[text[i] ?? ""];
-		if (glyph === undefined) continue;
-		const gx = bx + pad + i * (glyphW + gap);
-		const gy = by + pad;
-		for (let row = 0; row < 7; row += 1) {
-			const mask = glyph[row] ?? 0;
-			for (let col = 0; col < 5; col += 1) {
-				if ((mask & (1 << (4 - col))) === 0) continue;
-				fillRect(
-					surface,
-					gx + col * scale,
-					gy + row * scale,
-					scale,
-					scale,
-					fg[0],
-					fg[1],
-					fg[2],
-					255,
-				);
-			}
-		}
-	}
+	return { data: out, height, width };
 }
 
 export function drawSomOverlayInPlace(
 	surface: RgbaSurface,
 	uiNodes?: readonly DeviceUiNode[],
+	optionsOrRoi?: SomOverlayOptions | NormalizedBounds,
+	lastActionTrail?: SomActionTrail,
 ): void {
-	const { height, width } = surface;
-	const fontScale = width >= 960 ? 2 : 1;
-
-	// 1. Draw [0..1000] Set-of-Mark dashed coordinate grid + axis tick pills.
-	for (const tick of SOM_TICKS) {
-		const gx = Math.min(width - 1, Math.max(0, Math.round((tick / 1_000) * width)));
-		for (let y = 0; y < height; y += 1) {
-			if (((y >> 3) & 1) === 0) {
-				blendPixel(surface, gx, y, 56, 189, 248, 130);
-			}
-		}
-		drawBadgeLabel(surface, String(tick), gx + 2, 2, fontScale, [15, 23, 42, 205], [125, 211, 252]);
-
-		const gy = Math.min(height - 1, Math.max(0, Math.round((tick / 1_000) * height)));
-		for (let x = 0; x < width; x += 1) {
-			if (((x >> 3) & 1) === 0) {
-				blendPixel(surface, x, gy, 56, 189, 248, 130);
-			}
-		}
-		drawBadgeLabel(surface, String(tick), 2, gy + 2, fontScale, [15, 23, 42, 205], [125, 211, 252]);
-	}
-
-	// 2. Draw UI node bounding boxes and #ref badges (capped to 80 for visual clarity).
-	if (uiNodes === undefined || uiNodes.length === 0) return;
-	const thickness = width >= 960 ? 2 : 1;
-	for (const node of uiNodes.slice(0, 80)) {
-		const topLeft = normalizedToPixel({ x: node.bounds.x, y: node.bounds.y }, { height, width });
-		const bottomRight = normalizedToPixel(
-			{
-				x: Math.min(1_000, node.bounds.x + node.bounds.width),
-				y: Math.min(1_000, node.bounds.y + node.bounds.height),
-			},
-			{ height, width },
-		);
-		const boxW = Math.max(4, bottomRight.x - topLeft.x);
-		const boxH = Math.max(4, bottomRight.y - topLeft.y);
-		const color: readonly [number, number, number] = node.interactive
-			? [16, 185, 129]
-			: [245, 158, 11];
-
-		fillRect(surface, topLeft.x, topLeft.y, boxW, thickness, color[0], color[1], color[2], 225);
-		fillRect(
-			surface,
-			topLeft.x,
-			Math.max(0, topLeft.y + boxH - thickness),
-			boxW,
-			thickness,
-			color[0],
-			color[1],
-			color[2],
-			225,
-		);
-		fillRect(surface, topLeft.x, topLeft.y, thickness, boxH, color[0], color[1], color[2], 225);
-		fillRect(
-			surface,
-			Math.max(0, topLeft.x + boxW - thickness),
-			topLeft.y,
-			thickness,
-			boxH,
-			color[0],
-			color[1],
-			color[2],
-			225,
-		);
-
-		drawBadgeLabel(
-			surface,
-			node.ref,
-			topLeft.x,
-			Math.max(0, topLeft.y - (7 * fontScale + fontScale * 2)),
-			fontScale,
-			[color[0], color[1], color[2], 235],
-			[255, 255, 255],
-		);
-	}
+	const options: SomOverlayOptions =
+		optionsOrRoi !== undefined && "width" in optionsOrRoi
+			? {
+					...(lastActionTrail === undefined ? {} : { lastActionTrail }),
+					roi: optionsOrRoi,
+				}
+			: {
+					...optionsOrRoi,
+					...(lastActionTrail === undefined ? {} : { lastActionTrail }),
+				};
+	drawSomOverlay(surface, uiNodes, options);
 }
 
 function peekPngHeaderSize(
@@ -516,7 +394,18 @@ export function renderSomAndScaleFrame(
 	fallbackSize?: { readonly height: number; readonly width: number },
 ): RenderedDeviceFrame {
 	if (input.mimeType === "image/png") {
-		if (!input.somGrid) {
+		const outputMimeType = input.outputMimeType ?? "image/png";
+		const shouldCrop =
+			input.cropToRoi === true &&
+			input.roi !== undefined &&
+			input.roi.width > 0 &&
+			input.roi.height > 0;
+		if (
+			!input.somGrid &&
+			!shouldCrop &&
+			input.lastActionTrail === undefined &&
+			outputMimeType === "image/png"
+		) {
 			const headerSize = peekPngHeaderSize(input.bytes);
 			if (
 				headerSize !== undefined &&
@@ -533,35 +422,54 @@ export function renderSomAndScaleFrame(
 		}
 		const decoded = decodePngToRgba(input.bytes);
 		if (decoded !== undefined) {
+			const cropped = shouldCrop ? cropRgbaToNormalizedBounds(decoded, input.roi!) : decoded;
 			const needsScale =
-				input.maxWidth !== undefined && input.maxWidth >= 16 && decoded.width > input.maxWidth;
+				input.maxWidth !== undefined && input.maxWidth >= 16 && cropped.width > input.maxWidth;
 			const canDrawSom =
 				input.somGrid &&
-				decoded.width >= MIN_SOM_DIMENSION_PX &&
-				decoded.height >= MIN_SOM_DIMENSION_PX;
-			if (!needsScale && !canDrawSom) {
+				cropped.width >= MIN_SOM_DIMENSION_PX &&
+				cropped.height >= MIN_SOM_DIMENSION_PX;
+			const canDrawTrail = input.lastActionTrail !== undefined;
+			const cropChanged = cropped.width !== decoded.width || cropped.height !== decoded.height;
+			if (
+				!needsScale &&
+				!canDrawSom &&
+				!canDrawTrail &&
+				!cropChanged &&
+				outputMimeType === "image/png"
+			) {
 				return {
 					bytes: input.bytes,
-					height: decoded.height,
+					height: cropped.height,
 					mimeType: "image/png",
 					somAnnotated: false,
-					width: decoded.width,
+					width: cropped.width,
 				};
 			}
 			const working: RgbaSurface = needsScale
-				? downscaleRgbaSurface(decoded, input.maxWidth!)
+				? downscaleRgbaSurface(cropped, input.maxWidth!)
 				: {
-						data: new Uint8Array(decoded.data),
-						height: decoded.height,
-						width: decoded.width,
+						data: new Uint8Array(cropped.data),
+						height: cropped.height,
+						width: cropped.width,
 					};
-			if (canDrawSom) {
-				drawSomOverlayInPlace(working, input.uiNodes);
+			if (canDrawSom || canDrawTrail) {
+				drawSomOverlayInPlace(working, input.uiNodes, {
+					drawGrid: canDrawSom,
+					...(input.lastActionTrail === undefined
+						? {}
+						: { lastActionTrail: input.lastActionTrail }),
+					...(input.roi === undefined ? {} : { roi: input.roi }),
+				});
 			}
+			const bytes =
+				outputMimeType === "image/jpeg"
+					? encodeRgbaToJpeg(working, input.jpegQuality ?? 84)
+					: encodeRgbaToPng(working);
 			return {
-				bytes: encodeRgbaToPng(working),
+				bytes,
 				height: working.height,
-				mimeType: "image/png",
+				mimeType: outputMimeType,
 				somAnnotated: canDrawSom,
 				width: working.width,
 			};

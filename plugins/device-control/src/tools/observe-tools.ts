@@ -79,12 +79,19 @@ export function registerDeviceObserveTools(
 			try {
 				const observation = await gateway.observe(parsed.data, invocation.signal);
 				const includeInlineImage = input.includeInlineImage !== false;
+				const lastActionTrail = gateway.consumeOrPeekActionTrail(rawTargetId);
+				const targetResolution = gateway.findTarget(rawTargetId)?.target.resolution;
 				const { toolResult } = await ingestObservationResult(
 					context,
 					observation,
 					includeInlineImage,
 					invocation.conversationId,
-					{ somGrid: parsed.data.somGrid },
+					{
+						...(lastActionTrail === undefined ? {} : { lastActionTrail }),
+						...(parsed.data.roi === undefined ? {} : { roi: parsed.data.roi }),
+						somGrid: parsed.data.somGrid,
+						...(targetResolution === undefined ? {} : { targetResolution }),
+					},
 				);
 				return toolResult;
 			} catch (error) {
@@ -117,6 +124,18 @@ export function registerDeviceObserveTools(
 					maximum: 250,
 					minimum: 1,
 					type: "integer",
+				},
+				roi: {
+					description:
+						"Optional normalized [0, 1000] region of interest to zoom into (for example x: 200, y: 300, width: 400, height: 300). Returned grid numbers remain full-screen [0, 1000] coordinates.",
+					properties: {
+						height: { maximum: 1_000, minimum: 0, type: "number" },
+						width: { maximum: 1_000, minimum: 0, type: "number" },
+						x: { maximum: 1_000, minimum: 0, type: "number" },
+						y: { maximum: 1_000, minimum: 0, type: "number" },
+					},
+					required: ["x", "y", "width", "height"],
+					type: "object",
 				},
 				somGrid: {
 					description:

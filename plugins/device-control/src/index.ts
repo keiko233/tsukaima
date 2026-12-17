@@ -122,6 +122,7 @@ export {
 	type PolicyFenceDecision,
 } from "./policy-fence.ts";
 export {
+	cropRgbaToNormalizedBounds,
 	decodePngToRgba,
 	downscaleRgbaSurface,
 	drawSomOverlayInPlace,
@@ -130,7 +131,17 @@ export {
 	type RenderDeviceFrameInput,
 	type RenderedDeviceFrame,
 	type RgbaSurface,
+	type SomOverlayOptions,
 } from "./som-renderer.ts";
+export {
+	ACTION_TRAIL_TTL_MS,
+	ActionTrailStore,
+	extractActionTrail,
+	type SomActionTrail,
+	type SomActionTrailKind,
+	type SomActionTrailPoint,
+} from "./action-trail.ts";
+export { encodeRgbaToJpeg, type RgbaJpegSource } from "./jpeg-encoder.ts";
 export {
 	DeviceStreamRelayHub,
 	selectStreamCodec,
