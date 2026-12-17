@@ -1,6 +1,4 @@
 import {
-	ActionChunkResultSchema,
-	DEVICE_DISPATCH_ACTION_CHUNK_RPC,
 	DEVICE_FAST_PATH_OBSERVE_RPC,
 	deviceObservationResultSchema,
 	type CandidateElement,
@@ -11,8 +9,20 @@ import {
 	type OutputCoordinateFrame,
 	type RealtimeToolInvokeInput,
 } from "@tsukaima/contracts";
-import { buildRealtimeActionChunk } from "./realtime-action-chunk.ts";
+import type { AuditEntry } from "@tsukaima/sdk";
+import { buildRealtimeActionChunk, dispatchRealtimeActionChunk } from "./realtime-action-chunk.ts";
+import { RealtimeApprovalController } from "./realtime-approval-controller.ts";
+import {
+	REALTIME_APPROVAL_AWAITING_STATUS,
+	type PendingRealtimeApproval,
+	type RealtimeApprovalDecision,
+} from "./realtime-approval-store.ts";
 import type { FrameFenceEntry } from "./frame-fence-ring.ts";
+import {
+	buildRealtimeToolErrorResult as buildToolErrorResult,
+	realtimeErrorMessage as messageOf,
+	type RealtimeToolFunctionResult,
+} from "./realtime-tool-result.ts";
 import {
 	buildStaleCallFunctionResult,
 	evaluateStaleCallGate,
@@ -22,6 +32,8 @@ import {
 	type StaleCallGatePorts,
 } from "./stale-call-gate.ts";
 import type { TargetExecutionLease } from "./target-execution-lease.ts";
+
+export type { RealtimeToolFunctionResult } from "./realtime-tool-result.ts";
 
 export const REALTIME_TOOL_HARD_CEILING_MS = 4_500;
 export const REALTIME_INSPECT_RESULT_MAX_BYTES = 6 * 1024;
@@ -42,6 +54,8 @@ export interface RealtimeToolBridgeTimer {
 }
 
 export interface RealtimeToolBridgeOptions {
+	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
+	readonly createApprovalId?: (() => string) | undefined;
 	readonly frameRing: RealtimeToolBridgeFrameRing;
 	readonly goalStatusesForTarget: (targetId: string) => readonly GoalStatus[];
 	readonly invokeRpc: (method: string, input: unknown) => Promise<unknown>;
@@ -78,14 +92,6 @@ export interface RealtimeInspectToolPayload {
 	readonly ok: true;
 	readonly targetId: string;
 	readonly zoom?: RealtimeInspectZoom | RealtimeInspectResetZoom;
-}
-
-export interface RealtimeToolFunctionResult {
-	readonly call_id: string;
-	readonly event_type: "function_result";
-	readonly is_error: boolean;
-	readonly name: string;
-	readonly result: unknown;
 }
 
 type RealtimeInspectCall = Extract<
@@ -132,30 +138,6 @@ const INSPECT_STAGES = [
 	{ includeRisk: false, labelChars: 16, roleChars: 12 },
 	{ includeRisk: false, labelChars: 0, roleChars: 0 },
 ] as const;
-
-function messageOf(error: unknown): string {
-	const text = error instanceof Error ? error.message : String(error);
-	return (text.length === 0 ? "unknown_error" : text).slice(0, 512);
-}
-
-function buildToolErrorResult(input: {
-	readonly callId: string;
-	readonly code: string;
-	readonly name: string;
-	readonly reason: string;
-}): RealtimeToolFunctionResult {
-	return {
-		call_id: input.callId,
-		event_type: "function_result",
-		is_error: true,
-		name: input.name,
-		result: {
-			aborted: true,
-			code: input.code,
-			reason: input.reason.slice(0, 512),
-		},
-	};
-}
 
 function fallbackOutputFrame(
 	targetId: string,
@@ -228,6 +210,7 @@ function buildInspectPayload(
 }
 
 export class RealtimeToolBridge {
+	readonly #approvals: RealtimeApprovalController;
 	readonly #frameRing: RealtimeToolBridgeFrameRing;
 	readonly #goalStatusesForTarget: RealtimeToolBridgeOptions["goalStatusesForTarget"];
 	readonly #invokeRpc: RealtimeToolBridgeOptions["invokeRpc"];
@@ -247,9 +230,20 @@ export class RealtimeToolBridge {
 		this.#now = options.now ?? Date.now;
 		this.#targetId = options.targetId;
 		this.#timer = options.timer ?? DEFAULT_TIMER;
+		this.#approvals = new RealtimeApprovalController({
+			audit: options.audit,
+			createApprovalId: options.createApprovalId,
+			execute: (approval) => this.#executeApprovedAction(approval),
+			goalStatusesForTarget: options.goalStatusesForTarget,
+			leaseManager: options.leaseManager,
+			liveFenceReader: options.liveFenceReader,
+			now: this.#now,
+			timer: this.#timer,
+		});
 	}
 
 	async invokeTool(input: RealtimeToolInvokeInput): Promise<RealtimeToolFunctionResult> {
+		await this.#approvals.expireDue();
 		const callId = input.fence.callId;
 		if (input.call.toolName === "realtime_device_inspect") {
 			return await this.#inspect(callId, input.call);
@@ -263,6 +257,21 @@ export class RealtimeToolBridge {
 			name: input.call.toolName,
 			reason: `${input.call.toolName}_is_not_implemented`,
 		});
+	}
+
+	pendingApproval(): PendingRealtimeApproval | undefined {
+		return this.#approvals.pending()[0];
+	}
+
+	async expirePendingApprovals(): Promise<void> {
+		await this.#approvals.expireDue();
+	}
+
+	async resolveApproval(
+		approvalId: string,
+		decision: RealtimeApprovalDecision,
+	): Promise<RealtimeToolFunctionResult> {
+		return await this.#approvals.resolve(approvalId, decision);
 	}
 
 	#gatePorts(): StaleCallGatePorts {
@@ -358,6 +367,7 @@ export class RealtimeToolBridge {
 		const callId = input.fence.callId;
 		const callName = call.toolName;
 		let lease: TargetExecutionLease | undefined;
+		let leaseTransferred = false;
 
 		const operation = async (): Promise<RealtimeToolFunctionResult> => {
 			const decision = evaluateStaleCallGate(
@@ -376,14 +386,6 @@ export class RealtimeToolBridge {
 				return buildStaleCallFunctionResult({ callId, decision, name: callName });
 			}
 			lease = decision.lease;
-			if (decision.requiresApproval) {
-				return buildToolErrorResult({
-					callId,
-					code: "RISK_CONFIRMATION_REQUIRED",
-					name: callName,
-					reason: decision.reason,
-				});
-			}
 			const frame = decision.frame;
 			if (frame === undefined) {
 				return buildStaleCallFunctionResult({
@@ -419,44 +421,50 @@ export class RealtimeToolBridge {
 				});
 			}
 
-			let raw: unknown;
-			try {
-				raw = await this.#invokeRpc(DEVICE_DISPATCH_ACTION_CHUNK_RPC, {
-					chunk: built.chunk,
+			if (decision.requiresApproval) {
+				if (lease === undefined || lease.kind !== "approval_hold") {
+					return buildToolErrorResult({
+						callId,
+						code: "APPROVAL_LEASE_UNAVAILABLE",
+						name: callName,
+						reason: "approval_hold_lease_missing",
+					});
+				}
+				const pending = this.#approvals.create({
+					call,
+					callId,
+					execution: { chunk: built.chunk, kind: "device_act" },
+					fenceSnapshot: {
+						activeAppId: frame.activeAppId,
+						dualFence: frame.dualFence,
+						focusWindowHash: frame.focusWindowHash,
+					},
+					frameSnapshot: this.#frameRing.snapshot(frame.frameSeq) ?? frame,
+					lease,
+					name: callName,
+					realtimeSessionId: input.realtimeSessionId,
+					riskReason: decision.reason,
 					targetId: this.#targetId,
 				});
-			} catch (error) {
-				return buildToolErrorResult({
-					callId,
-					code: "ACTION_DISPATCH_FAILED",
-					name: callName,
-					reason: messageOf(error),
-				});
+				if (!pending.ok) {
+					return buildToolErrorResult({
+						callId,
+						code: pending.code,
+						name: callName,
+						reason: pending.reason,
+					});
+				}
+				leaseTransferred = true;
+				return this.#pendingApprovalResult(pending.approval);
 			}
-			const parsed = ActionChunkResultSchema.safeParse(raw);
-			if (!parsed.success) {
-				return buildToolErrorResult({
-					callId,
-					code: "ACTION_DISPATCH_FAILED",
-					name: callName,
-					reason: "invalid_action_chunk_result",
-				});
-			}
-			if (!parsed.data.ok) {
-				return buildToolErrorResult({
-					callId,
-					code: parsed.data.abortedReason ?? "ACTION_DISPATCH_FAILED",
-					name: callName,
-					reason: parsed.data.detail ?? "action_chunk_rejected_by_device",
-				});
-			}
-			return {
-				call_id: callId,
-				event_type: "function_result",
-				is_error: false,
+
+			return await dispatchRealtimeActionChunk({
+				callId,
+				chunk: built.chunk,
+				invokeRpc: this.#invokeRpc,
 				name: callName,
-				result: parsed.data,
-			};
+				targetId: this.#targetId,
+			});
 		};
 
 		try {
@@ -464,8 +472,49 @@ export class RealtimeToolBridge {
 		} catch (error) {
 			return this.#failure(callId, callName, "ACTION_DISPATCH_FAILED", error);
 		} finally {
-			if (lease !== undefined) this.#leaseManager.release(lease);
+			if (lease !== undefined && !leaseTransferred) this.#leaseManager.release(lease);
 		}
+	}
+
+	#pendingApprovalResult(approval: PendingRealtimeApproval): RealtimeToolFunctionResult {
+		return {
+			call_id: approval.callId,
+			event_type: "function_result",
+			is_error: false,
+			name: approval.name,
+			result: {
+				ok: false,
+				pendingConfirmation: true,
+				approvalId: approval.approvalId,
+				status: REALTIME_APPROVAL_AWAITING_STATUS,
+			},
+		};
+	}
+
+	async #executeApprovedAction(
+		approval: PendingRealtimeApproval,
+	): Promise<RealtimeToolFunctionResult> {
+		if (approval.execution.kind === "device_act") {
+			try {
+				return await this.#withDeadline(() =>
+					dispatchRealtimeActionChunk({
+						callId: approval.callId,
+						chunk: approval.execution.chunk,
+						invokeRpc: this.#invokeRpc,
+						name: approval.name,
+						targetId: approval.targetId,
+					}),
+				);
+			} catch (error) {
+				return this.#failure(approval.callId, approval.name, "APPROVAL_EXECUTION_FAILED", error);
+			}
+		}
+		return buildToolErrorResult({
+			callId: approval.callId,
+			code: "TOOL_NOT_IMPLEMENTED",
+			name: approval.name,
+			reason: "approval_execution_not_implemented",
+		});
 	}
 
 	async #withDeadline<T>(operation: () => Promise<T>): Promise<T> {

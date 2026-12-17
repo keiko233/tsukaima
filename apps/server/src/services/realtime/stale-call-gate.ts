@@ -41,6 +41,12 @@ export interface RealtimeLiveFence extends RealtimeRiskFenceSnapshot {
 	readonly isSensitiveWindow: boolean;
 }
 
+export interface RealtimeFenceSnapshot {
+	readonly activeAppId: string;
+	readonly dualFence: DualFenceToken;
+	readonly focusWindowHash: string;
+}
+
 export interface RealtimeLiveFenceReader {
 	observeClientSpeechEpoch(sessionId: string, clientSpeechEpochNow: number): number;
 	read(targetId: string): RealtimeLiveFence | undefined;
@@ -206,7 +212,7 @@ function selectCandidates(
 
 function checkSignal3(
 	tokens: readonly string[],
-	frame: FrameFenceEntry,
+	frame: RealtimeFenceSnapshot,
 	live: RealtimeLiveFence,
 ): { readonly code: StaleCallGateAbortCode; readonly reason: string } | undefined {
 	if (isSelfUi(tokens, live)) {
@@ -236,6 +242,23 @@ function checkSignal3(
 		return { code: "APP_DRIFT_OR_BLOCKED", reason: "dual_fence_drift" };
 	}
 	return undefined;
+}
+
+export function verifyRealtimeFenceSnapshot(
+	snapshot: RealtimeFenceSnapshot,
+	live: RealtimeLiveFence,
+): { readonly code: StaleCallGateAbortCode; readonly reason: string } | undefined {
+	return checkSignal3(
+		appTokens(snapshot.activeAppId, live.activeAppId, live.activeAppTitle),
+		snapshot,
+		live,
+	);
+}
+
+export function blockingGoalStatusForTarget(
+	statuses: readonly GoalStatus[],
+): GoalStatus | undefined {
+	return statuses.find((status) => BLOCKING_GOAL_STATUSES.has(status));
 }
 
 function abort(code: StaleCallGateAbortCode, reason: string): StaleCallGateDecision {
@@ -297,9 +320,7 @@ export function evaluateStaleCallGate(
 				`reference frame #${input.referenceFrameSeq} is missing, expired, or privacy-blocked`,
 			);
 		}
-		const blockingStatus = ports
-			.goalStatusesForTarget(input.targetId)
-			.find((status) => BLOCKING_GOAL_STATUSES.has(status));
+		const blockingStatus = blockingGoalStatusForTarget(ports.goalStatusesForTarget(input.targetId));
 		if (blockingStatus !== undefined) {
 			return abort(
 				"GOAL_ACTIVELY_OWNING_TARGET",

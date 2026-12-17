@@ -1,5 +1,7 @@
 import {
 	ActionChunkSchema,
+	ActionChunkResultSchema,
+	DEVICE_DISPATCH_ACTION_CHUNK_RPC,
 	canonicalizeKeyToken,
 	type ActionChunk,
 	type ActionStep,
@@ -8,6 +10,11 @@ import {
 	type NormPoint10k,
 } from "@tsukaima/contracts";
 import type { FrameFenceEntry } from "./frame-fence-ring.ts";
+import {
+	buildRealtimeToolErrorResult,
+	realtimeErrorMessage,
+	type RealtimeToolFunctionResult,
+} from "./realtime-tool-result.ts";
 
 export const REALTIME_ACTION_CHUNK_MAX_DURATION_MS = 3_500;
 const MAX_TEXT_SLOT_CHARS = 2_048;
@@ -317,4 +324,51 @@ export function buildRealtimeActionChunk(input: {
 		);
 	}
 	return { chunk: parsed.data, ok: true };
+}
+
+export async function dispatchRealtimeActionChunk(input: {
+	readonly callId: string;
+	readonly chunk: ActionChunk;
+	readonly invokeRpc: (method: string, input: unknown) => Promise<unknown>;
+	readonly name: string;
+	readonly targetId: string;
+}): Promise<RealtimeToolFunctionResult> {
+	let raw: unknown;
+	try {
+		raw = await input.invokeRpc(DEVICE_DISPATCH_ACTION_CHUNK_RPC, {
+			chunk: input.chunk,
+			targetId: input.targetId,
+		});
+	} catch (error) {
+		return buildRealtimeToolErrorResult({
+			callId: input.callId,
+			code: "ACTION_DISPATCH_FAILED",
+			name: input.name,
+			reason: realtimeErrorMessage(error),
+		});
+	}
+	const parsed = ActionChunkResultSchema.safeParse(raw);
+	if (!parsed.success) {
+		return buildRealtimeToolErrorResult({
+			callId: input.callId,
+			code: "ACTION_DISPATCH_FAILED",
+			name: input.name,
+			reason: "invalid_action_chunk_result",
+		});
+	}
+	if (!parsed.data.ok) {
+		return buildRealtimeToolErrorResult({
+			callId: input.callId,
+			code: parsed.data.abortedReason ?? "ACTION_DISPATCH_FAILED",
+			name: input.name,
+			reason: parsed.data.detail ?? "action_chunk_rejected_by_device",
+		});
+	}
+	return {
+		call_id: input.callId,
+		event_type: "function_result",
+		is_error: false,
+		name: input.name,
+		result: parsed.data,
+	};
 }
