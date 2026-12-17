@@ -17,10 +17,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const DRAG_DEFAULT_START_DWELL_MS: u64 = 40;
+const DRAG_DEFAULT_START_DWELL_MS: u64 = 60;
 const DRAG_DEFAULT_END_DWELL_MS: u64 = 120;
-const DRAG_MAX_START_DWELL_MS: u64 = 250;
-const DRAG_MAX_END_DWELL_MS: u64 = 1_000;
+const DRAG_MAX_START_DWELL_MS: u64 = 2_000;
 const DRAG_MIN_STEP_MS: u64 = 8;
 const DRAG_MIN_STEPS: u32 = 16;
 const DRAG_MAX_STEPS: u32 = 64;
@@ -91,19 +90,36 @@ fn sleep_if_positive(duration_ms: Option<u64>, max_ms: u64) {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DragOptions {
     start_dwell_ms: u64,
     end_dwell_ms: u64,
     max_ms: u64,
+    ease_out: bool,
 }
 
 impl Default for DragOptions {
     fn default() -> Self {
+        Self::drag(None, None)
+    }
+}
+
+impl DragOptions {
+    fn drag(hold_start_ms: Option<u64>, hold_end_ms: Option<u64>) -> Self {
         Self {
-            start_dwell_ms: DRAG_DEFAULT_START_DWELL_MS,
-            end_dwell_ms: DRAG_DEFAULT_END_DWELL_MS,
+            start_dwell_ms: hold_start_ms.unwrap_or(DRAG_DEFAULT_START_DWELL_MS),
+            end_dwell_ms: hold_end_ms.unwrap_or(DRAG_DEFAULT_END_DWELL_MS),
             max_ms: DRAG_MAX_MS,
+            ease_out: false,
+        }
+    }
+
+    fn swipe(hold_start_ms: Option<u64>, hold_end_ms: Option<u64>) -> Self {
+        Self {
+            start_dwell_ms: hold_start_ms.unwrap_or(0),
+            end_dwell_ms: hold_end_ms.unwrap_or(0),
+            max_ms: DRAG_MAX_MS,
+            ease_out: true,
         }
     }
 }
@@ -136,14 +152,8 @@ fn plan_motion(total_ms: u64, max_ms: u64) -> MotionTiming {
 
 fn plan_drag_timing(total_ms: u64, options: DragOptions) -> DragTiming {
     let max_ms = options.max_ms.max(DRAG_MIN_STEP_MS);
-    let start_dwell_ms = options
-        .start_dwell_ms
-        .min(DRAG_MAX_START_DWELL_MS)
-        .min(max_ms / 4);
-    let end_dwell_ms = options
-        .end_dwell_ms
-        .min(DRAG_MAX_END_DWELL_MS)
-        .min(max_ms / 2);
+    let start_dwell_ms = options.start_dwell_ms.min(DRAG_MAX_START_DWELL_MS);
+    let end_dwell_ms = options.end_dwell_ms.min(PATH_MAX_HOLD_MS);
     let motion_budget_ms = max_ms
         .saturating_sub(start_dwell_ms.saturating_add(end_dwell_ms))
         .max(DRAG_MIN_STEP_MS);
@@ -153,6 +163,15 @@ fn plan_drag_timing(total_ms: u64, options: DragOptions) -> DragTiming {
         start_dwell_ms,
         end_dwell_ms,
         motion,
+    }
+}
+
+fn motion_progress(step: u32, steps: u32, ease_out: bool) -> f64 {
+    let t = step as f64 / steps.max(1) as f64;
+    if ease_out {
+        0.3 * t + 0.7 * t * t
+    } else {
+        t
     }
 }
 
@@ -174,9 +193,10 @@ fn emit_interpolated_moves<B: InputBackend + ?Sized>(
     end_x: f64,
     end_y: f64,
     timing: MotionTiming,
+    ease_out: bool,
 ) -> Result<()> {
     for step in 1..=timing.steps {
-        let progress = step as f64 / timing.steps as f64;
+        let progress = motion_progress(step, timing.steps, ease_out);
         let current_x = start_x + (end_x - start_x) * progress;
         let current_y = start_y + (end_y - start_y) * progress;
         backend.inject_fast_input(
@@ -208,30 +228,19 @@ fn interpolated_drag_with_options<B: InputBackend + ?Sized>(
     if timing.start_dwell_ms > 0 {
         std::thread::sleep(Duration::from_millis(timing.start_dwell_ms));
     }
-    emit_interpolated_moves(backend, start_x, start_y, end_x, end_y, timing.motion)?;
-    if timing.end_dwell_ms > 0 {
-        std::thread::sleep(Duration::from_millis(timing.end_dwell_ms));
-    }
-    backend.inject_fast_input(FastInputAction::PointerUp, drag_payload(end_x, end_y))
-}
-
-fn interpolated_drag<B: InputBackend + ?Sized>(
-    backend: &B,
-    start_x: f64,
-    start_y: f64,
-    end_x: f64,
-    end_y: f64,
-    total_ms: u64,
-) -> Result<()> {
-    interpolated_drag_with_options(
+    emit_interpolated_moves(
         backend,
         start_x,
         start_y,
         end_x,
         end_y,
-        total_ms,
-        DragOptions::default(),
-    )
+        timing.motion,
+        options.ease_out,
+    )?;
+    if timing.end_dwell_ms > 0 {
+        std::thread::sleep(Duration::from_millis(timing.end_dwell_ms));
+    }
+    backend.inject_fast_input(FastInputAction::PointerUp, drag_payload(end_x, end_y))
 }
 
 fn interpolated_path<B: InputBackend + ?Sized>(
@@ -283,7 +292,7 @@ fn interpolated_path<B: InputBackend + ?Sized>(
     for segment in points.windows(2) {
         let (from_x, from_y, _) = segment[0];
         let (to_x, to_y, hold_ms) = segment[1];
-        emit_interpolated_moves(backend, from_x, from_y, to_x, to_y, motion)?;
+        emit_interpolated_moves(backend, from_x, from_y, to_x, to_y, motion, false)?;
         if hold_ms > 0 {
             std::thread::sleep(Duration::from_millis(hold_ms));
         }
@@ -306,6 +315,8 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
             to_y,
             delta_y,
             duration_ms,
+            hold_start_ms,
+            hold_end_ms,
             waypoints,
             ..
         } => {
@@ -374,13 +385,14 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
                 "drag" => {
                     let end_x = to_x.unwrap_or(nx).clamp(0.0, 1000.0);
                     let end_y = to_y.unwrap_or(ny).clamp(0.0, 1000.0);
-                    interpolated_drag(
+                    interpolated_drag_with_options(
                         backend,
                         nx,
                         ny,
                         end_x,
                         end_y,
                         duration_ms.unwrap_or(180).clamp(20, 2_000),
+                        DragOptions::drag(*hold_start_ms, *hold_end_ms),
                     )?;
                 }
                 "path" => {
@@ -405,6 +417,8 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
             to_x,
             to_y,
             duration_ms,
+            hold_start_ms,
+            hold_end_ms,
             waypoints,
             ..
         } => {
@@ -458,13 +472,19 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
                 "swipe" | "drag" => {
                     let end_x = to_x.unwrap_or(nx).clamp(0.0, 1000.0);
                     let end_y = to_y.unwrap_or(ny).clamp(0.0, 1000.0);
-                    interpolated_drag(
+                    let options = if action.eq_ignore_ascii_case("swipe") {
+                        DragOptions::swipe(*hold_start_ms, *hold_end_ms)
+                    } else {
+                        DragOptions::drag(*hold_start_ms, *hold_end_ms)
+                    };
+                    interpolated_drag_with_options(
                         backend,
                         nx,
                         ny,
                         end_x,
                         end_y,
                         duration_ms.unwrap_or(180).clamp(20, 2_000),
+                        options,
                     )?;
                 }
                 "path" => {
@@ -785,6 +805,42 @@ mod tests {
         }
     }
 
+    fn pointer_drag_with_holds(hold_start_ms: Option<u64>, hold_end_ms: Option<u64>) -> ActionStep {
+        ActionStep::Pointer {
+            action: "drag".into(),
+            x: Some(100.0),
+            y: Some(200.0),
+            to_x: Some(300.0),
+            to_y: Some(400.0),
+            delta_y: None,
+            duration_ms: Some(20),
+            hold_start_ms,
+            hold_end_ms,
+            target_ref: None,
+            waypoints: None,
+        }
+    }
+
+    fn touch_gesture_with_holds(
+        action: &str,
+        hold_start_ms: Option<u64>,
+        hold_end_ms: Option<u64>,
+    ) -> ActionStep {
+        ActionStep::Touch {
+            action: action.into(),
+            x: Some(100.0),
+            y: Some(200.0),
+            to_x: Some(300.0),
+            to_y: Some(400.0),
+            duration_ms: Some(20),
+            hold_start_ms,
+            hold_end_ms,
+            scale: None,
+            target_ref: None,
+            waypoints: None,
+        }
+    }
+
     fn payload(x_tenths: u16, y_tenths: u16, code: u16) -> FastInputPayload {
         FastInputPayload {
             x_tenths,
@@ -911,6 +967,7 @@ mod tests {
                 start_dwell_ms: 30,
                 end_dwell_ms: 80,
                 max_ms: 1_000,
+                ease_out: false,
             },
         )
         .unwrap();
@@ -978,7 +1035,17 @@ mod tests {
     }
 
     #[test]
-    fn touch_swipe_interpolates_like_pointer_drag() {
+    fn swipe_defaults_to_zero_dwell_and_accelerates_into_lift_off() {
+        let swipe_timing = plan_drag_timing(20, DragOptions::swipe(None, None));
+        assert_eq!(swipe_timing.start_dwell_ms, 0);
+        assert_eq!(swipe_timing.end_dwell_ms, 0);
+
+        let drag_timing = plan_drag_timing(20, DragOptions::default());
+        assert_eq!(drag_timing.start_dwell_ms, DRAG_DEFAULT_START_DWELL_MS);
+        assert_eq!(drag_timing.end_dwell_ms, DRAG_DEFAULT_END_DWELL_MS);
+        assert!(drag_timing.start_dwell_ms > 0);
+        assert!(drag_timing.end_dwell_ms > 0);
+
         let backend = mock_backend();
         execute_step_default(
             &backend,
@@ -992,7 +1059,69 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_interpolated_drag(&fast_events(&backend), 16);
+        let events = fast_events(&backend);
+        let steps = 16;
+        assert_eq!(events.len(), steps + 3);
+        assert_eq!(
+            events[0],
+            (FastInputAction::PointerMove, payload(1000, 2000, 1))
+        );
+        assert_eq!(
+            events[1],
+            (FastInputAction::PointerDown, payload(1000, 2000, 1))
+        );
+        let moves = &events[2..2 + steps];
+        assert!(moves
+            .iter()
+            .all(|(action, _)| *action == FastInputAction::PointerMove));
+        let linear_first_x = (1_000.0 + 2_000.0 / steps as f64).round() as u16;
+        assert!(
+            moves[0].1.x_tenths < linear_first_x,
+            "accelerating swipe should lag linear progress on the first move"
+        );
+        let first_step_delta = moves[1].1.x_tenths - moves[0].1.x_tenths;
+        let last_step_delta = moves[steps - 1].1.x_tenths - moves[steps - 2].1.x_tenths;
+        assert!(
+            last_step_delta > first_step_delta,
+            "swipe should accelerate toward lift-off"
+        );
+        assert_eq!(moves[steps - 1].1, payload(3000, 4000, 1));
+        assert_eq!(
+            events[steps + 2],
+            (FastInputAction::PointerUp, payload(3000, 4000, 1))
+        );
+    }
+
+    #[test]
+    fn drag_and_swipe_honor_explicit_hold_overrides() {
+        let drag_options = DragOptions::drag(Some(5), Some(7));
+        assert_eq!(drag_options.start_dwell_ms, 5);
+        assert_eq!(drag_options.end_dwell_ms, 7);
+        assert!(!drag_options.ease_out);
+
+        let swipe_options = DragOptions::swipe(Some(5), Some(7));
+        assert_eq!(swipe_options.start_dwell_ms, 5);
+        assert_eq!(swipe_options.end_dwell_ms, 7);
+        assert!(swipe_options.ease_out);
+
+        let backend = mock_backend();
+        let started = Instant::now();
+        execute_step_default(&backend, &pointer_drag_with_holds(Some(200), Some(150))).unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(200 + 150 + 16 * 8));
+
+        for action in ["drag", "swipe"] {
+            let backend = mock_backend();
+            let started = Instant::now();
+            execute_step_default(
+                &backend,
+                &touch_gesture_with_holds(action, Some(30), Some(40)),
+            )
+            .unwrap();
+            assert!(
+                started.elapsed() >= Duration::from_millis(30 + 40 + 16 * 8),
+                "{action} should honor explicit hold_start_ms/hold_end_ms"
+            );
+        }
     }
 
     #[test]

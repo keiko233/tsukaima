@@ -17,11 +17,36 @@ use std::time::Duration;
 use crate::capture::wayland_portal::UnifiedRemoteDesktopHandle;
 
 #[cfg(feature = "wayland-portal")]
+type PortalAck = std::sync::mpsc::SyncSender<()>;
+
+#[cfg(feature = "wayland-portal")]
+const PORTAL_SYNC_TIMEOUT: Duration = Duration::from_millis(500);
+
+#[cfg(feature = "wayland-portal")]
 enum PortalInputCmd {
-    PointerMotionAbs { stream: u32, x: f64, y: f64 },
-    PointerButton { button: i32, pressed: bool },
-    PointerAxis { dx: f64, dy: f64 },
-    KeyCode { code: i32, pressed: bool },
+    PointerMotionAbs {
+        stream: u32,
+        x: f64,
+        y: f64,
+    },
+    /// Motion and button are executed together and acknowledged after both D-Bus
+    /// calls finish, so `PointerDown`/`PointerUp` cannot race ahead of pending moves.
+    PointerButton {
+        stream: u32,
+        x: f64,
+        y: f64,
+        button: i32,
+        pressed: bool,
+        ack: PortalAck,
+    },
+    PointerAxis {
+        dx: f64,
+        dy: f64,
+    },
+    KeyCode {
+        code: i32,
+        pressed: bool,
+    },
 }
 
 #[cfg(feature = "wayland-portal")]
@@ -93,6 +118,46 @@ impl WaylandPortalInput {
             .map_err(|_| anyhow::anyhow!("wayland portal input worker channel closed"))
     }
 
+    fn send_pointer_button(
+        &self,
+        stream: u32,
+        x: f64,
+        y: f64,
+        button: i32,
+        pressed: bool,
+    ) -> Result<()> {
+        let (ack_tx, ack_rx) = std::sync::mpsc::sync_channel(1);
+        self.send_cmd(PortalInputCmd::PointerButton {
+            stream,
+            x,
+            y,
+            button,
+            pressed,
+            ack: ack_tx,
+        })?;
+        let wait_for_ack = || match ack_rx.recv_timeout(PORTAL_SYNC_TIMEOUT) {
+            Ok(()) => Ok(()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                tracing::warn!(
+                    timeout_ms = PORTAL_SYNC_TIMEOUT.as_millis(),
+                    "Wayland RemoteDesktop pointer button sync timed out; continuing without ack"
+                );
+                Ok(())
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(anyhow::anyhow!(
+                "wayland portal input worker exited before acknowledging pointer button"
+            )),
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle)
+                if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
+            {
+                tokio::task::block_in_place(wait_for_ack)
+            }
+            _ => wait_for_ack(),
+        }
+    }
+
     fn emit_key(&self, code: u16, pressed: bool) -> Result<()> {
         if let Ok(mut held) = self.held_keys.lock() {
             if pressed {
@@ -109,13 +174,98 @@ impl WaylandPortalInput {
 }
 
 #[cfg(feature = "wayland-portal")]
+async fn execute_portal_cmd(
+    rd: &ashpd::desktop::remote_desktop::RemoteDesktop<'static>,
+    session: &ashpd::desktop::Session<
+        'static,
+        ashpd::desktop::remote_desktop::RemoteDesktop<'static>,
+    >,
+    cmd: PortalInputCmd,
+) {
+    use ashpd::desktop::remote_desktop::KeyState;
+
+    match cmd {
+        PortalInputCmd::PointerMotionAbs { stream, x, y } => {
+            if let Err(err) = rd
+                .notify_pointer_motion_absolute(session, stream, x, y)
+                .await
+            {
+                tracing::debug!(%err, "Wayland RemoteDesktop pointer motion failed");
+            }
+        }
+        PortalInputCmd::PointerButton {
+            stream,
+            x,
+            y,
+            button,
+            pressed,
+            ack,
+        } => {
+            if let Err(err) = rd
+                .notify_pointer_motion_absolute(session, stream, x, y)
+                .await
+            {
+                tracing::debug!(
+                    %err,
+                    "Wayland RemoteDesktop pointer motion before button failed"
+                );
+            }
+            let state = if pressed {
+                KeyState::Pressed
+            } else {
+                KeyState::Released
+            };
+            if let Err(err) = rd.notify_pointer_button(session, button, state).await {
+                tracing::debug!(%err, "Wayland RemoteDesktop pointer button failed");
+            }
+            let _ = ack.send(());
+        }
+        PortalInputCmd::PointerAxis { dx, dy } => {
+            if let Err(err) = rd.notify_pointer_axis(session, dx, dy, true).await {
+                tracing::debug!(%err, "Wayland RemoteDesktop pointer axis failed");
+            }
+        }
+        PortalInputCmd::KeyCode { code, pressed } => {
+            let state = if pressed {
+                KeyState::Pressed
+            } else {
+                KeyState::Released
+            };
+            if let Err(err) = rd.notify_keyboard_keycode(session, code, state).await {
+                tracing::debug!(%err, "Wayland RemoteDesktop keyboard key failed");
+            }
+        }
+    }
+}
+
+/// Coalesces a queued run of consecutive `PointerMotionAbs` commands down to the newest
+/// motion. A motion immediately followed by a non-motion command is preserved so the
+/// barrier (e.g. `PointerButton`) always executes at the latest requested coordinate.
+#[cfg(feature = "wayland-portal")]
+fn drain_queued_portal_cmds(
+    first: PortalInputCmd,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<PortalInputCmd>,
+) -> (PortalInputCmd, Option<PortalInputCmd>) {
+    if !matches!(first, PortalInputCmd::PointerMotionAbs { .. }) {
+        return (first, None);
+    }
+    let mut latest = first;
+    while let Ok(next) = rx.try_recv() {
+        if matches!(next, PortalInputCmd::PointerMotionAbs { .. }) {
+            latest = next;
+        } else {
+            return (latest, Some(next));
+        }
+    }
+    (latest, None)
+}
+
+#[cfg(feature = "wayland-portal")]
 async fn run_portal_input_worker(
     rd: ashpd::desktop::remote_desktop::RemoteDesktop<'static>,
     session: ashpd::desktop::Session<'static, ashpd::desktop::remote_desktop::RemoteDesktop<'static>>,
     mut rx: tokio::sync::mpsc::UnboundedReceiver<PortalInputCmd>,
 ) {
-    use ashpd::desktop::remote_desktop::KeyState;
-
     #[cfg(feature = "wayland-eis")]
     {
         // Probe EIS FD when compiled with `--features wayland-eis` (libei acceleration).
@@ -130,33 +280,10 @@ async fn run_portal_input_worker(
     }
 
     while let Some(cmd) = rx.recv().await {
-        let res = match cmd {
-            PortalInputCmd::PointerMotionAbs { stream, x, y } => {
-                rd.notify_pointer_motion_absolute(&session, stream, x, y)
-                    .await
-            }
-            PortalInputCmd::PointerButton { button, pressed } => {
-                let state = if pressed {
-                    KeyState::Pressed
-                } else {
-                    KeyState::Released
-                };
-                rd.notify_pointer_button(&session, button, state).await
-            }
-            PortalInputCmd::PointerAxis { dx, dy } => {
-                rd.notify_pointer_axis(&session, dx, dy, true).await
-            }
-            PortalInputCmd::KeyCode { code, pressed } => {
-                let state = if pressed {
-                    KeyState::Pressed
-                } else {
-                    KeyState::Released
-                };
-                rd.notify_keyboard_keycode(&session, code, state).await
-            }
-        };
-        if let Err(err) = res {
-            tracing::debug!(%err, "Wayland RemoteDesktop portal input call failed");
+        let (to_execute, trailing) = drain_queued_portal_cmds(cmd, &mut rx);
+        execute_portal_cmd(&rd, &session, to_execute).await;
+        if let Some(trailing) = trailing {
+            execute_portal_cmd(&rd, &session, trailing).await;
         }
     }
 }
@@ -186,16 +313,8 @@ impl InputBackend for WaylandPortalInput {
             }
             FastInputAction::PointerDown | FastInputAction::PointerUp => {
                 let pressed = action == FastInputAction::PointerDown;
-                self.send_cmd(PortalInputCmd::PointerMotionAbs {
-                    stream: self.stream_node_id,
-                    x: lx,
-                    y: ly,
-                })?;
                 let btn = mouse_button_to_evdev(payload.code) as i32;
-                self.send_cmd(PortalInputCmd::PointerButton {
-                    button: btn,
-                    pressed,
-                })?;
+                self.send_pointer_button(self.stream_node_id, lx, ly, btn, pressed)?;
             }
             FastInputAction::Wheel => {
                 self.send_cmd(PortalInputCmd::PointerAxis {
@@ -319,3 +438,72 @@ impl InputBackend for WaylandPortalInput {
 
 /// Backward-compatible type alias.
 pub type WaylandEisInput = WaylandPortalInput;
+
+#[cfg(all(test, feature = "wayland-portal"))]
+mod tests {
+    use super::*;
+
+    fn motion(x: f64) -> PortalInputCmd {
+        PortalInputCmd::PointerMotionAbs { stream: 7, x, y: x }
+    }
+
+    fn button(x: f64) -> PortalInputCmd {
+        let (ack, _rx) = std::sync::mpsc::sync_channel(1);
+        PortalInputCmd::PointerButton {
+            stream: 7,
+            x,
+            y: x,
+            button: 0x110,
+            pressed: false,
+            ack,
+        }
+    }
+
+    #[test]
+    fn coalesces_consecutive_motions_to_the_latest() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tx.send(motion(0.1)).unwrap();
+        tx.send(motion(0.2)).unwrap();
+        tx.send(motion(0.3)).unwrap();
+
+        let (executed, trailing) = drain_queued_portal_cmds(motion(0.0), &mut rx);
+        assert!(matches!(
+            executed,
+            PortalInputCmd::PointerMotionAbs { x, .. } if x == 0.3
+        ));
+        assert!(trailing.is_none());
+    }
+
+    #[test]
+    fn preserves_motion_immediately_before_button() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tx.send(motion(0.2)).unwrap();
+        tx.send(button(0.3)).unwrap();
+        tx.send(motion(0.9)).unwrap();
+
+        let (executed, trailing) = drain_queued_portal_cmds(motion(0.1), &mut rx);
+        assert!(matches!(
+            executed,
+            PortalInputCmd::PointerMotionAbs { x, .. } if x == 0.2
+        ));
+        assert!(matches!(
+            trailing,
+            Some(PortalInputCmd::PointerButton { x, .. }) if x == 0.3
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(PortalInputCmd::PointerMotionAbs { x, .. }) if x == 0.9
+        ));
+    }
+
+    #[test]
+    fn non_motion_command_is_not_coalesced() {
+        let (_tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (executed, trailing) = drain_queued_portal_cmds(button(0.5), &mut rx);
+        assert!(matches!(
+            executed,
+            PortalInputCmd::PointerButton { x, .. } if x == 0.5
+        ));
+        assert!(trailing.is_none());
+    }
+}
