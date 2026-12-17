@@ -59,6 +59,9 @@ export async function renderTurnContextSections(
 		deps.logger.warn("turn context session unavailable", { error: errorMessage(error) });
 	}
 	const chat = session !== undefined && session.chatKind !== "workspace";
+	// Goals keep memory recall, the runtime clock and capability hints, but never social reply
+	// sections (speaker/admin guidance, participation, cross-session, stickers, live replies).
+	const socialChat = chat && session?.chatKind !== "goal";
 	const chatHistory =
 		session?.chatKind === "group" ||
 		session?.chatKind === "private" ||
@@ -124,7 +127,7 @@ export async function renderTurnContextSections(
 		}
 	}
 	let speaker: RunSpeakers | undefined;
-	if (chat && session !== undefined) {
+	if (socialChat && session !== undefined) {
 		try {
 			speaker = await currentSpeaker(database, session.sessionId, request);
 		} catch (error) {
@@ -132,7 +135,7 @@ export async function renderTurnContextSections(
 		}
 	}
 	let onebotAdmin: string | undefined;
-	if (chat && session !== undefined) {
+	if (socialChat && session !== undefined) {
 		const onebotAdmins = await resolveOneBotAdmins(deps, session);
 		if (onebotAdmins.length > 0) {
 			const adminSet = new Set(onebotAdmins);
@@ -171,6 +174,7 @@ export async function renderTurnContextSections(
 					deps,
 					{
 						directives: collected.directives,
+						notebookManifest: collected.notebookManifest,
 						ranked: collected.longTerm,
 						vfsDocs: collected.vfsDocs,
 						warm: collected.warm?.state,
@@ -188,7 +192,7 @@ export async function renderTurnContextSections(
 	}
 
 	let stickerHints: string | undefined;
-	if (chat) {
+	if (socialChat) {
 		const renderedStickers = await renderStickerHintsSection(deps, remaining);
 		stickerHints = renderedStickers.text;
 		remaining -= renderedStickers.consumedChars;
@@ -196,7 +200,7 @@ export async function renderTurnContextSections(
 
 	let skillCatalog: string | undefined;
 	let mediaUnderstanding: string | undefined;
-	if (chat && session !== undefined && deps.mediaUnderstandingHints !== undefined) {
+	if (socialChat && session !== undefined && deps.mediaUnderstandingHints !== undefined) {
 		try {
 			const rows = await database
 				.select({ partsJson: messages.partsJson })
@@ -248,7 +252,7 @@ export async function renderTurnContextSections(
 					? Promise.resolve(undefined)
 					: deps.capabilitySwitches().catch(() => undefined),
 			]);
-			if (isVerifiedChatAdmin && behavior.includeRuntimeContext) {
+			if (socialChat && isVerifiedChatAdmin && behavior.includeRuntimeContext) {
 				adminCapabilities = buildAdminCapabilitiesText({
 					allowPromptTools: switches?.promptAgentAccess !== false,
 					allowWorkspaceSpawn:
@@ -276,14 +280,9 @@ export async function renderTurnContextSections(
 				policy.gate.undirectedGroupReply &&
 				deps.usesDecisionModel !== undefined &&
 				(await deps.usesDecisionModel(policy.gate).catch(() => false));
-			participation = await renderParticipationGuidance(
-				database,
-				session,
-				policy,
-				request,
-				soft,
-				decisionGated,
-			);
+			participation = socialChat
+				? await renderParticipationGuidance(database, session, policy, request, soft, decisionGated)
+				: undefined;
 			if (speaker !== undefined && remaining > 0 && policy.memoryEnabled) {
 				crossSession = await renderCrossSessionContext(
 					deps,
@@ -299,7 +298,10 @@ export async function renderTurnContextSections(
 					consistency = await renderQaConsistency(deps, session.sessionId, speaker.text, remaining);
 				}
 			}
-			if (policy.humanization.antiRepetitionEnabled || policy.humanization.rhythmVarietyEnabled) {
+			if (
+				socialChat &&
+				(policy.humanization.antiRepetitionEnabled || policy.humanization.rhythmVarietyEnabled)
+			) {
 				const replyWindow = Math.max(
 					policy.humanization.antiRepetitionWindow,
 					policy.humanization.rhythmWindow,
@@ -344,7 +346,7 @@ export async function renderTurnContextSections(
 	push("media-understanding", mediaUnderstanding);
 	push("device-control", deviceControl);
 	push("workspace-models", workspaceModels);
-	if (chat && behavior.includeRuntimeContext) push("live-replies", LIVE_REPLY_GUIDE);
+	if (socialChat && behavior.includeRuntimeContext) push("live-replies", LIVE_REPLY_GUIDE);
 	push("participation", participation);
 	push("prompt-hooks", hooks);
 	push("cue", cue);

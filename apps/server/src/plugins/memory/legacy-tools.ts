@@ -89,11 +89,35 @@ export function recallTool(context: PluginContext, log: PluginLogger): PluginToo
 export function saveTool(context: PluginContext, log: PluginLogger): PluginTool {
 	return {
 		description:
-			"Proactively save a durable memory: persona/character settings (scope='persona'), hot memes/slang/in-jokes (kind='glossary'), user preferences, facts, people, relationships, events, or todos. When an administrator or the WebUI user states a cross-chat behavioral preference that must hold in every conversation (for example \"以后所有群都多发表情包\", \"以后说话统一简短点\"), save it with scope='global' and kind='style' or kind='preference' so it is injected into every chat turn regardless of the current topic; use scope='conversation' for anything that only applies to this chat. Shared writes are still gated by the conversation policy (sharedMemoryWriteEnabled) and may land as pending review.",
+			"Proactively save a durable memory: persona/character settings (scope='persona'), hot memes/slang/in-jokes (kind='glossary'), user preferences, facts, people, relationships, events, or todos. When an administrator or the WebUI user states a cross-chat behavioral preference that must hold in every conversation (for example \"以后所有群都多发表情包\", \"以后说话统一简短点\"), save it with scope='global' and kind='style' or kind='preference' so it is injected into every chat turn regardless of the current topic; use scope='conversation' for anything that only applies to this chat. Shared writes are still gated by the conversation policy (sharedMemoryWriteEnabled) and may land as pending review. scope='project' is not supported: use mem_patch to write Markdown files to a notebook mount such as /projects/goal-<key>/.",
 		execute: async (input, invocation) => {
 			const startedAt = performance.now();
 			const resolved = await resolveMemoryTool(context, log, invocation, "memory.save");
 			if (typeof resolved === "string") return text(resolved);
+			const requestedScope = inputScope(input);
+			if (requestedScope === "project") {
+				log.debug("memory.save rejected", {
+					conversationId: invocation.conversationId,
+					durationMs: elapsedMs(startedAt),
+					reason: "project_scope",
+					sessionId: resolved.session.id,
+					tool: "memory.save",
+				});
+				await context.audit?.record({
+					action: "memory.tool.denied",
+					actorKind: "agent",
+					payload: {
+						conversationId: resolved.session.id,
+						reason: "project_scope",
+						tool: "memory.save",
+					},
+					result: "denied",
+					targetKind: "memory",
+				});
+				return text(
+					"memory.save does not support scope='project': it creates orphan rows without a project id. Use mem_patch to write Markdown files to your notebook (/projects/goal-<key>/...).",
+				);
+			}
 			const summary = inputString(input, "summary");
 			if (summary === undefined) {
 				log.debug("memory.save rejected", {
@@ -106,7 +130,6 @@ export function saveTool(context: PluginContext, log: PluginLogger): PluginTool 
 				return text("summary is required");
 			}
 			const kind = inputString(input, "kind") ?? "fact";
-			const requestedScope = inputScope(input);
 			const subjectUserId = inputString(input, "subjectUserId");
 			const target = effectiveWrite(resolved, requestedScope);
 			if (subjectUserId !== undefined) {
@@ -207,8 +230,8 @@ export function saveTool(context: PluginContext, log: PluginLogger): PluginTool 
 				kind: { type: "string" },
 				scope: {
 					description:
-						"global = applies to every conversation (use with kind='style' or 'preference' for cross-chat behavioral rules); conversation = only this chat.",
-					enum: ["global", "persona", "user", "conversation", "project", "ephemeral"],
+						"global = applies to every conversation (use with kind='style' or 'preference' for cross-chat behavioral rules); conversation = only this chat. Project notebooks are written with mem_patch, not memory.save.",
+					enum: ["global", "persona", "user", "conversation", "ephemeral"],
 					type: "string",
 				},
 				subjectUserId: {

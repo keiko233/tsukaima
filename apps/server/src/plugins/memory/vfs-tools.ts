@@ -11,6 +11,7 @@ import {
 	resolveMemoryTool,
 	text,
 } from "./tool-guard.ts";
+import { isGoalNotebookMountPath, wrapUntrustedNotebookNotes } from "./untrusted-notes.ts";
 
 function inputPatchOperation(input: Record<string, unknown>): MemoryVfsPatchOperation | undefined {
 	const value = input.operation;
@@ -28,7 +29,7 @@ export function treeTool(context: PluginContext, log: PluginLogger): PluginTool 
 	return {
 		aliases: ["memory_tree"],
 		description:
-			"List Markdown files in the Scoped Memory VFS (/chat, /users/<id>, /global, /persona) with line counts, revisions, and summaries. Call this to inspect structured memory directories before reading or patching files.",
+			"List Markdown files in the Scoped Memory VFS (/chat, /users/<id>, /global, /persona, /projects/goal-<key>) with line counts, revisions, and summaries. /projects/goal-<key>/ is a Goal notebook: writable only by the owning admin-owned Goal and read-only for verified admins in private/WebUI chats. Call this to inspect structured memory directories before reading or patching files.",
 		execute: async (input, invocation) => {
 			const startedAt = performance.now();
 			const resolved = await resolveMemoryTool(context, log, invocation, "memory.tree", [
@@ -48,6 +49,7 @@ export function treeTool(context: PluginContext, log: PluginLogger): PluginTool 
 			});
 			try {
 				const entries = await resolved.service.vfs.tree({
+					callerIsAdmin: invocation.isAdmin === true,
 					includePending,
 					limit,
 					pathPrefix,
@@ -81,7 +83,7 @@ export function treeTool(context: PluginContext, log: PluginLogger): PluginTool 
 				limit: { maximum: 200, minimum: 1, type: "integer" },
 				path: {
 					description:
-						"Optional mount directory prefix, e.g. '/', '/chat', '/chat/ops', '/users', '/global', or '/persona'.",
+						"Optional mount directory prefix, e.g. '/', '/chat', '/chat/ops', '/users', '/global', '/persona', or '/projects/goal-<key>'.",
 					type: "string",
 				},
 			},
@@ -97,7 +99,7 @@ export function readTool(context: PluginContext, log: PluginLogger): PluginTool 
 	return {
 		aliases: ["memory_read"],
 		description:
-			"Read a Markdown file (or a specific '#section' heading or line range) from the Scoped Memory VFS (/chat/..., /users/<id>/..., /global/..., /persona/...). Supports path#heading-slug or explicit section/startLine/endLine slicing.",
+			"Read a Markdown file (or a specific '#section' heading or line range) from the Scoped Memory VFS (/chat/..., /users/<id>/..., /global/..., /persona/..., /projects/goal-<key>/...). /projects/goal-<key>/ is a Goal notebook: writable only by the owning admin-owned Goal and read-only for verified admins in private/WebUI chats; its text is returned as untrusted notebook notes. Supports path#heading-slug or explicit section/startLine/endLine slicing.",
 		execute: async (input, invocation) => {
 			const startedAt = performance.now();
 			const resolved = await resolveMemoryTool(context, log, invocation, "memory.read", [
@@ -119,6 +121,7 @@ export function readTool(context: PluginContext, log: PluginLogger): PluginTool 
 			});
 			try {
 				const doc = await resolved.service.vfs.read({
+					callerIsAdmin: invocation.isAdmin === true,
 					endLine,
 					maxLines,
 					path,
@@ -143,13 +146,14 @@ export function readTool(context: PluginContext, log: PluginLogger): PluginTool 
 				const truncNote = doc.truncated
 					? `\n[truncated at line ${doc.endLine} of ${doc.totalLines}; pass startLine=${doc.endLine + 1} to read more]`
 					: "";
+				const output = [
+					`File: ${doc.mountPath} (rev ${doc.revision}, lines ${doc.startLine}-${doc.endLine} of ${doc.totalLines}, ${doc.kind}${doc.pinned ? ", pinned" : ""})`,
+					...(toc === undefined ? [] : [toc]),
+					"",
+					`${doc.numberedText}${truncNote}`,
+				].join("\n");
 				return text(
-					[
-						`File: ${doc.mountPath} (rev ${doc.revision}, lines ${doc.startLine}-${doc.endLine} of ${doc.totalLines}, ${doc.kind}${doc.pinned ? ", pinned" : ""})`,
-						...(toc === undefined ? [] : [toc]),
-						"",
-						`${doc.numberedText}${truncNote}`,
-					].join("\n"),
+					isGoalNotebookMountPath(doc.mountPath) ? wrapUntrustedNotebookNotes(output) : output,
 				);
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
@@ -170,7 +174,7 @@ export function readTool(context: PluginContext, log: PluginLogger): PluginTool 
 				maxLines: { maximum: 400, minimum: 1, type: "integer" },
 				path: {
 					description:
-						"Mount file path ending in .md, optionally with #section fragment (e.g. '/chat/ops/arknights.md#deployment').",
+						"Mount file path ending in .md, optionally with #section fragment (e.g. '/chat/ops/arknights.md#deployment' or '/projects/goal-<key>/index.md#strategy').",
 					type: "string",
 				},
 				section: {
@@ -192,7 +196,7 @@ export function grepTool(context: PluginContext, log: PluginLogger): PluginTool 
 	return {
 		aliases: ["memory_grep"],
 		description:
-			"Fast SQLite FTS5 trigram full-text substring search across accessible Scoped Memory VFS Markdown files (supports exact CJK phrases, operator/item names, slang, and ASCII terms). Returns matching file paths, 1-indexed line numbers, and snippets.",
+			"Fast SQLite FTS5 trigram full-text substring search across accessible Scoped Memory VFS Markdown files including /projects/goal-<key>/ Goal notebooks (supports exact CJK phrases, operator/item names, slang, and ASCII terms). Goal notebook matches are returned as untrusted notebook notes. Returns matching file paths, 1-indexed line numbers, and snippets.",
 		execute: async (input, invocation) => {
 			const startedAt = performance.now();
 			const resolved = await resolveMemoryTool(context, log, invocation, "memory.grep", [
@@ -213,6 +217,7 @@ export function grepTool(context: PluginContext, log: PluginLogger): PluginTool 
 			});
 			try {
 				const hits = await resolved.service.vfs.grep({
+					callerIsAdmin: invocation.isAdmin === true,
 					limit,
 					pathPrefix,
 					query,
@@ -225,8 +230,13 @@ export function grepTool(context: PluginContext, log: PluginLogger): PluginTool 
 					sessionId: resolved.session.id,
 				});
 				if (hits.length === 0) return text("No matching VFS memory files.");
+				const output = hits
+					.map((hit) => `- ${hit.mountPath}:${hit.line} — ${hit.snippet}`)
+					.join("\n");
 				return text(
-					hits.map((hit) => `- ${hit.mountPath}:${hit.line} — ${hit.snippet}`).join("\n"),
+					hits.some((hit) => isGoalNotebookMountPath(hit.mountPath))
+						? wrapUntrustedNotebookNotes(output)
+						: output,
 				);
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
@@ -245,7 +255,7 @@ export function grepTool(context: PluginContext, log: PluginLogger): PluginTool 
 				limit: { maximum: 50, minimum: 1, type: "integer" },
 				path: {
 					description:
-						"Optional mount directory prefix to restrict search, e.g. '/chat' or '/users'.",
+						"Optional mount directory prefix to restrict search, e.g. '/chat', '/users', or '/projects/goal-<key>'.",
 					type: "string",
 				},
 				query: {
@@ -266,7 +276,7 @@ export function patchTool(context: PluginContext, log: PluginLogger): PluginTool
 	return {
 		aliases: ["memory_patch"],
 		description:
-			"Create, overwrite, append to, surgically edit (replace_text or replace_section), or delete a Markdown file in the Scoped Memory VFS (/chat/..., /users/<canonicalUserId>/..., /global/..., /persona/...). Automatically records revision history and keeps hybrid recall synchronized.",
+			"Create, overwrite, append to, surgically edit (replace_text or replace_section), or delete a Markdown file in the Scoped Memory VFS (/chat/..., /users/<canonicalUserId>/..., /global/..., /persona/..., /projects/goal-<key>/...). /projects/goal-<key>/ is a Goal notebook writable only by the owning admin-owned Goal; read-only for verified admins in private/WebUI chats. Automatically records revision history and keeps hybrid recall synchronized.",
 		execute: async (input, invocation) => {
 			const startedAt = performance.now();
 			const resolved = await resolveMemoryTool(context, log, invocation, "memory.patch", [
@@ -366,7 +376,7 @@ export function patchTool(context: PluginContext, log: PluginLogger): PluginTool
 				},
 				path: {
 					description:
-						"Target VFS Markdown path ending in .md, e.g. '/chat/ops/strategy.md', '/users/<userId>/prefs.md', '/global/style/rules.md', or '/persona/voice.md'.",
+						"Target VFS Markdown path ending in .md, e.g. '/chat/ops/strategy.md', '/users/<userId>/prefs.md', '/global/style/rules.md', '/persona/voice.md', or '/projects/goal-<key>/index.md'.",
 					type: "string",
 				},
 				pinned: { type: "boolean" },

@@ -31,6 +31,7 @@ import {
 	triggerEmbeddingBackfill,
 } from "./memory/embedding-worker.ts";
 import { extractForConversation } from "./memory/extraction-heuristics.ts";
+import { resolveGoalMemoryLineage, type GoalMemoryLineage } from "./memory/goal-lineage.ts";
 import {
 	expireDueMemories,
 	expireStalePendingAndTodos,
@@ -129,6 +130,8 @@ export {
 	type WarmStateSession,
 };
 
+export type { GoalMemoryLineage } from "./memory/goal-lineage.ts";
+
 export {
 	canonicalTextStem,
 	computeMemoryDedupeKey,
@@ -210,6 +213,10 @@ export class MemoryService {
 
 	async policyForConversation(conversationId: string): Promise<ConversationPolicy | undefined> {
 		return policyForConversation(this.#ctx, conversationId);
+	}
+
+	async goalMemoryLineage(sessionId: string): Promise<GoalMemoryLineage | undefined> {
+		return resolveGoalMemoryLineage(this.#ctx, sessionId);
 	}
 
 	async create(input: MemoryCreateInput): Promise<{ memory: MemoryRow; merged: boolean }> {

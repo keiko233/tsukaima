@@ -11,6 +11,14 @@ import { MEMORY_SERVICE_BINDING, type MemoryService } from "../../services/memor
 
 export const MAX_RECALL_LIMIT = 20;
 const MAX_PREVIEW_LENGTH = 120;
+const GOAL_LEGACY_MUTATION_TOOLS = new Set([
+	"memory.save",
+	"memory_save",
+	"memory.update",
+	"memory_update",
+	"memory.forget",
+	"memory_forget",
+]);
 
 export interface ResolvedMemoryTool {
 	readonly policy: ConversationPolicy;
@@ -81,6 +89,14 @@ function allowlistMatches(
 	});
 }
 
+function matchesGoalLegacyMutation(toolName: string, aliases: readonly string[]): boolean {
+	return [toolName, ...aliases].some(
+		(name) =>
+			GOAL_LEGACY_MUTATION_TOOLS.has(name) ||
+			GOAL_LEGACY_MUTATION_TOOLS.has(providerSafeToolName(name)),
+	);
+}
+
 export async function resolveMemoryTool(
 	context: PluginContext,
 	log: PluginLogger,
@@ -120,7 +136,25 @@ export async function resolveMemoryTool(
 		});
 		return "Memory tools are not available in workspace sessions.";
 	}
-	const policy = await service.policyForConversation(session.id);
+	if (session.kind === "goal" && matchesGoalLegacyMutation(toolName, aliases)) {
+		log.warn("memory tool denied", {
+			conversationId: durableConversationId,
+			reason: "goal_memory_chroot",
+			sessionId: session.id,
+			tool: toolName,
+		});
+		await context.audit?.record({
+			action: "memory.tool.denied",
+			actorKind: "agent",
+			payload: { conversationId: session.id, reason: "goal_memory_chroot", tool: toolName },
+			result: "denied",
+			targetKind: "memory",
+		});
+		return "memory.save, memory.update and memory.forget are not available in Goal sessions; use mem_patch on the Goal notebook instead.";
+	}
+	const lineage = session.kind === "goal" ? await service.goalMemoryLineage(session.id) : undefined;
+	const policy: ConversationPolicy | undefined =
+		lineage?.policy ?? (await service.policyForConversation(session.id));
 	if (policy === undefined) {
 		log.warn("memory tool denied", {
 			conversationId: durableConversationId,

@@ -8,6 +8,7 @@ import type {
 	MemoryVfsTreeEntry,
 } from "@tsukaima/contracts";
 import { conversationMembers, memoryVfsNodes, messages } from "@tsukaima/db";
+import { resolveGoalMemoryLineage } from "../goal-lineage.ts";
 import { chatSessionIds, isSnapshotIsolated, loadSession } from "../session-ownership.ts";
 import {
 	combine,
@@ -25,11 +26,25 @@ import {
 	resolveTargetFileMount,
 } from "./paths.ts";
 
+const GOAL_NOTEBOOK_TREE_LOG_LIMIT = 5;
+
 export type VfsNodeRow = typeof memoryVfsNodes.$inferSelect;
 
 export interface VisibleVfsMount {
 	readonly ownerId: string;
+	/** Read-only mounts can be listed, read and searched but never patched. */
+	readonly readOnly?: boolean | undefined;
 	readonly scope: MemoryVfsScope;
+}
+
+export interface SessionMountOptions {
+	/** Verified admin caller of a non-Goal chat turn; unlocks read-only Goal notebook mounts. */
+	readonly callerIsAdmin?: boolean | undefined;
+}
+
+/** Escapes `%`, `_` and `\` so user-controlled path segments cannot act as LIKE wildcards. */
+function escapeLike(value: string): string {
+	return value.replace(/[\\%_]/gu, (char) => `\\${char}`);
 }
 
 export interface ResolvedVfsSessionMounts {
@@ -115,51 +130,88 @@ export async function chatOwnerIdForSession(
 export async function resolveSessionMounts(
 	ctx: MemoryRuntimeContext,
 	sessionId: string,
+	options: SessionMountOptions = {},
 ): Promise<ResolvedVfsSessionMounts> {
 	const session = await loadSession(ctx, sessionId);
 	if (session === undefined) throw new Error("Conversation not found.");
 	if (session.kind === "workspace") {
 		throw new Error("Scoped Memory VFS is isolated from workspace sessions.");
 	}
-	const policy = await ctx.policyService?.effectivePolicy(session.id);
+	const isGoal = session.kind === "goal";
+	const lineage = isGoal ? await resolveGoalMemoryLineage(ctx, session.id) : undefined;
+	const policy = lineage?.policy ?? (await ctx.policyService?.effectivePolicy(session.id));
 	if (policy === undefined) throw new Error("Conversation policy not available.");
 	if (policy.memoryEnabled === false) {
 		throw new Error("Memory is disabled for this conversation.");
 	}
 
 	const chatOwnerId = await chatOwnerIdForSession(ctx, session);
-	const sessionIds = await chatSessionIds(ctx, session.id);
 	const database = ctx.db();
-	const [memberRows, senderRows, persona] = await Promise.all([
-		database
-			.select({ userId: conversationMembers.userId })
-			.from(conversationMembers)
-			.where(inArray(conversationMembers.conversationId, sessionIds)),
-		database
-			.select({ userId: messages.senderUserId })
-			.from(messages)
-			.where(and(inArray(messages.conversationId, sessionIds), eq(messages.direction, "inbound")))
-			.orderBy(desc(messages.occurredAt))
-			.limit(50),
-		ctx.policyService?.personaForSession({
-			chatKind: session.kind,
-			chatObjectId: session.chatObjectId,
-			conversationId: session.id,
-		}),
-	]);
+	const persona = await ctx.policyService?.personaForSession({
+		chatKind: session.kind,
+		chatObjectId: session.chatObjectId,
+		conversationId: session.id,
+	});
 
+	// Goals have no members or inbound messages; scanning them would find nothing, and widening
+	// the scan to the parent chat would pull every group member in. The frozen owner is the only
+	// participant a Goal may read `user` memories for (never for group-origin Goals).
 	const participantSet = new Set<string>();
-	for (const row of [...memberRows, ...senderRows]) {
-		if (row.userId !== null && row.userId.length > 0) participantSet.add(row.userId);
+	if (isGoal) {
+		if (lineage?.ownerUserId !== null && lineage?.ownerUserId !== undefined) {
+			participantSet.add(lineage.ownerUserId);
+		}
+	} else {
+		const sessionIds = await chatSessionIds(ctx, session.id);
+		const [memberRows, senderRows] = await Promise.all([
+			database
+				.select({ userId: conversationMembers.userId })
+				.from(conversationMembers)
+				.where(inArray(conversationMembers.conversationId, sessionIds)),
+			database
+				.select({ userId: messages.senderUserId })
+				.from(messages)
+				.where(and(inArray(messages.conversationId, sessionIds), eq(messages.direction, "inbound")))
+				.orderBy(desc(messages.occurredAt))
+				.limit(50),
+		]);
+		for (const row of [...memberRows, ...senderRows]) {
+			if (row.userId !== null && row.userId.length > 0) participantSet.add(row.userId);
+		}
 	}
 	const participants = [...participantSet];
 
 	const mounts: VisibleVfsMount[] = [{ ownerId: chatOwnerId, scope: "conversation" }];
+	if (lineage?.parentSessionId !== null && lineage?.parentSessionId !== undefined) {
+		const parent = await loadSession(ctx, lineage.parentSessionId);
+		if (parent !== undefined) {
+			const parentOwnerId = await chatOwnerIdForSession(ctx, parent);
+			if (parentOwnerId !== chatOwnerId) {
+				mounts.push({ ownerId: parentOwnerId, readOnly: true, scope: "conversation" });
+			}
+		}
+	}
 	if (policy.sharedMemoryEnabled !== false) {
 		mounts.push({ ownerId: "_", scope: "global" });
 		if (persona !== undefined) mounts.push({ ownerId: "_", scope: "persona" });
 		for (const userId of participants) {
 			mounts.push({ ownerId: userId, scope: "user" });
+		}
+	}
+	if (lineage?.notebookAllowed === true) {
+		mounts.push({ ownerId: lineage.notebookOwnerId, scope: "project" });
+	} else if (
+		!isGoal &&
+		options.callerIsAdmin === true &&
+		(session.kind === "private" || session.kind === "webui")
+	) {
+		// A verified admin in a private/WebUI chat can inspect (never edit) Goal notebooks.
+		const notebooks = await database
+			.selectDistinct({ ownerId: memoryVfsNodes.ownerId })
+			.from(memoryVfsNodes)
+			.where(and(eq(memoryVfsNodes.scope, "project"), like(memoryVfsNodes.ownerId, "goal-%")));
+		for (const notebook of notebooks) {
+			mounts.push({ ownerId: notebook.ownerId, readOnly: true, scope: "project" });
 		}
 	}
 
@@ -189,7 +241,7 @@ function buildMountPredicate(
 		filter.kind === "mount" && filter.prefix.length > 0
 			? or(
 					eq(memoryVfsNodes.vfsPath, filter.prefix),
-					like(memoryVfsNodes.vfsPath, `${filter.prefix.replace(/\/+$/gu, "")}/%`),
+					sql`${memoryVfsNodes.vfsPath} LIKE ${`${escapeLike(filter.prefix.replace(/\/+$/gu, ""))}/%`} ESCAPE '\\'`,
 				)
 			: undefined;
 	const now = nowIso(ctx.now());
@@ -214,13 +266,16 @@ function buildMountPredicate(
 export async function listVfsTree(
 	ctx: MemoryRuntimeContext,
 	input: {
+		readonly callerIsAdmin?: boolean | undefined;
 		readonly includePending?: boolean | undefined;
 		readonly limit?: number | undefined;
 		readonly pathPrefix?: string | undefined;
 		readonly sessionId: string;
 	},
 ): Promise<MemoryVfsTreeEntry[]> {
-	const resolved = await resolveSessionMounts(ctx, input.sessionId);
+	const resolved = await resolveSessionMounts(ctx, input.sessionId, {
+		callerIsAdmin: input.callerIsAdmin,
+	});
 	const predicate = buildMountPredicate(
 		ctx,
 		resolved,
@@ -229,11 +284,17 @@ export async function listVfsTree(
 	);
 	if (predicate === undefined) return [];
 	const limit = Math.min(200, Math.max(1, Math.floor(input.limit ?? 60)));
+	// Per-run journals sort before pitfalls/strategy/ui, so unbounded they would crowd the
+	// playbooks out of a Goal notebook listing. Show the newest few unless `log/` is requested.
+	const wantsLogs = /^\/?projects\/[^/]+\/log(\/|$)/u.test(input.pathPrefix ?? "");
+	const logCap = wantsLogs
+		? undefined
+		: sql`(${memoryVfsNodes.scope} != 'project' OR ${memoryVfsNodes.vfsPath} NOT LIKE 'log/%' OR ${memoryVfsNodes.id} IN (SELECT n2.id FROM memory_vfs_nodes n2 WHERE n2.scope = 'project' AND n2.owner_id = ${memoryVfsNodes.ownerId} AND n2.vfs_path LIKE 'log/%' ORDER BY n2.updated_at DESC LIMIT ${GOAL_NOTEBOOK_TREE_LOG_LIMIT}))`;
 	const rows = await ctx
 		.db()
 		.select()
 		.from(memoryVfsNodes)
-		.where(predicate)
+		.where(combine([predicate, logCap]))
 		.orderBy(desc(memoryVfsNodes.pinned), asc(memoryVfsNodes.scope), asc(memoryVfsNodes.vfsPath))
 		.limit(limit);
 
@@ -259,6 +320,7 @@ export async function listVfsTree(
 export async function readVfsDocument(
 	ctx: MemoryRuntimeContext,
 	input: {
+		readonly callerIsAdmin?: boolean | undefined;
 		readonly endLine?: number | undefined;
 		readonly maxLines?: number | undefined;
 		readonly path: string;
@@ -267,7 +329,9 @@ export async function readVfsDocument(
 		readonly startLine?: number | undefined;
 	},
 ): Promise<MemoryVfsReadOutput> {
-	const resolved = await resolveSessionMounts(ctx, input.sessionId);
+	const resolved = await resolveSessionMounts(ctx, input.sessionId, {
+		callerIsAdmin: input.callerIsAdmin,
+	});
 	const parsed = parsePathWithFragment(input.path);
 	const target = resolveTargetFileMount(parsed.rawPath, resolved.chatOwnerId);
 	const canReadMount = resolved.mounts.some(
@@ -326,6 +390,7 @@ export async function readVfsDocument(
 export async function grepVfsDocuments(
 	ctx: MemoryRuntimeContext,
 	input: {
+		readonly callerIsAdmin?: boolean | undefined;
 		readonly limit?: number | undefined;
 		readonly pathPrefix?: string | undefined;
 		readonly query: string;
@@ -334,7 +399,9 @@ export async function grepVfsDocuments(
 ): Promise<MemoryVfsGrepMatch[]> {
 	const query = input.query.trim();
 	if (query.length === 0) return [];
-	const resolved = await resolveSessionMounts(ctx, input.sessionId);
+	const resolved = await resolveSessionMounts(ctx, input.sessionId, {
+		callerIsAdmin: input.callerIsAdmin,
+	});
 	const predicate = buildMountPredicate(ctx, resolved, input.pathPrefix, false);
 	if (predicate === undefined) return [];
 	const limit = Math.min(50, Math.max(1, Math.floor(input.limit ?? 12)));
@@ -381,12 +448,12 @@ export async function grepVfsDocuments(
 	if (fallbackTokens.length > 0 || (!ftsRan && rawClean.length > 0)) {
 		const terms = fallbackTokens.length > 0 ? fallbackTokens : [rawClean];
 		const likeClauses = terms.flatMap((term) => {
-			const pattern = `%${term}%`;
+			const pattern = `%${escapeLike(term)}%`;
 			return [
-				like(memoryVfsNodes.vfsPath, pattern),
-				like(memoryVfsNodes.title, pattern),
-				like(memoryVfsNodes.summary, pattern),
-				like(memoryVfsNodes.markdownBody, pattern),
+				sql`${memoryVfsNodes.vfsPath} LIKE ${pattern} ESCAPE '\\'`,
+				sql`${memoryVfsNodes.title} LIKE ${pattern} ESCAPE '\\'`,
+				sql`${memoryVfsNodes.summary} LIKE ${pattern} ESCAPE '\\'`,
+				sql`${memoryVfsNodes.markdownBody} LIKE ${pattern} ESCAPE '\\'`,
 			];
 		});
 		const rows = await database

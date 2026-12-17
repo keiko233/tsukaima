@@ -13,6 +13,7 @@ import {
 	resolveSessionMounts,
 	type MemoryVfsReadOutput,
 	type ResolvedVfsSessionMounts,
+	type SessionMountOptions,
 } from "./mounts-and-search.ts";
 import {
 	patchVfsDocument,
@@ -42,11 +43,15 @@ export class ScopedMemoryVfsService {
 		return chatOwnerIdForSession(this.#ctx, session);
 	}
 
-	async resolveSessionMounts(sessionId: string): Promise<ResolvedVfsSessionMounts> {
-		return resolveSessionMounts(this.#ctx, sessionId);
+	async resolveSessionMounts(
+		sessionId: string,
+		options?: SessionMountOptions,
+	): Promise<ResolvedVfsSessionMounts> {
+		return resolveSessionMounts(this.#ctx, sessionId, options);
 	}
 
 	async tree(input: {
+		readonly callerIsAdmin?: boolean | undefined;
 		readonly includePending?: boolean | undefined;
 		readonly limit?: number | undefined;
 		readonly pathPrefix?: string | undefined;
@@ -56,6 +61,7 @@ export class ScopedMemoryVfsService {
 	}
 
 	async read(input: {
+		readonly callerIsAdmin?: boolean | undefined;
 		readonly endLine?: number | undefined;
 		readonly maxLines?: number | undefined;
 		readonly path: string;
@@ -67,6 +73,7 @@ export class ScopedMemoryVfsService {
 	}
 
 	async grep(input: {
+		readonly callerIsAdmin?: boolean | undefined;
 		readonly limit?: number | undefined;
 		readonly pathPrefix?: string | undefined;
 		readonly query: string;

@@ -1,8 +1,9 @@
-import { and, desc, eq, gt, inArray, isNull, like, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, like, ne, or, sql, type SQL } from "drizzle-orm";
 import type { MemoryScope, WarmStateAnswer, WarmStatePayload } from "@tsukaima/contracts";
 import { memories } from "@tsukaima/db";
 import { previewText } from "../../logging.ts";
 import { parseWarmState } from "./consolidation-parser.ts";
+import { readableMemorySessionIds, resolveGoalMemoryLineage } from "./goal-lineage.ts";
 import { chatSessionIds, loadSession, warmKeyForSession } from "./session-ownership.ts";
 import {
 	combine,
@@ -302,19 +303,53 @@ export async function recordSearch(
 	limit = 10,
 	filters?: { readonly kind?: string | undefined; readonly scope?: MemoryScope | undefined },
 ): Promise<RankedMemory[]> {
-	const sessionIds =
+	const session = conversationId === undefined ? undefined : await loadSession(ctx, conversationId);
+	const lineage =
+		session?.kind === "goal" && conversationId !== undefined
+			? await resolveGoalMemoryLineage(ctx, conversationId)
+			: undefined;
+	if (lineage !== undefined && lineage.policy.memoryEnabled === false) return [];
+	const ownSessionIds =
 		conversationId === undefined ? undefined : await chatSessionIds(ctx, conversationId);
-	const scopeCondition =
-		sessionIds === undefined
+	const readableSessionIds =
+		conversationId === undefined
 			? undefined
-			: or(
-					eq(memories.scope, "global"),
-					and(
-						eq(memories.scope, "persona"),
-						or(inArray(memories.conversationId, sessionIds), isNull(memories.conversationId)),
-					),
-					and(eq(memories.scope, "conversation"), inArray(memories.conversationId, sessionIds)),
+			: lineage === undefined
+				? ownSessionIds
+				: await readableMemorySessionIds(ctx, conversationId);
+	const scopes: (SQL | undefined)[] = [];
+	if (ownSessionIds !== undefined && readableSessionIds !== undefined) {
+		scopes.push(
+			eq(memories.scope, "global"),
+			and(
+				eq(memories.scope, "persona"),
+				or(inArray(memories.conversationId, ownSessionIds), isNull(memories.conversationId)),
+			),
+			and(eq(memories.scope, "conversation"), inArray(memories.conversationId, readableSessionIds)),
+		);
+		if (lineage !== undefined) {
+			// The frozen owner is only reachable while the parent chat is still there; a deleted
+			// parent fails closed for user memories as well as for the parent conversation.
+			if (lineage.parentSessionId !== null && lineage.ownerUserId !== null) {
+				scopes.push(
+					and(eq(memories.scope, "user"), eq(memories.subjectUserId, lineage.ownerUserId)),
 				);
+			}
+			if (lineage.notebookAllowed) {
+				scopes.push(
+					and(eq(memories.scope, "project"), eq(memories.projectId, lineage.notebookOwnerId)),
+				);
+			}
+		}
+	}
+	let scopeCondition = scopes.length === 0 ? undefined : or(...scopes);
+	if (
+		lineage !== undefined &&
+		lineage.policy.sharedMemoryEnabled === false &&
+		scopeCondition !== undefined
+	) {
+		scopeCondition = and(scopeCondition, ne(memories.visibility, "shared"));
+	}
 	const extraConditions: (SQL | undefined)[] = [scopeCondition];
 	if (filters?.kind !== undefined) extraConditions.push(eq(memories.kind, filters.kind));
 	if (filters?.scope !== undefined) extraConditions.push(eq(memories.scope, filters.scope));
