@@ -54,6 +54,7 @@ import {
 } from "../services/data-hygiene-tools.ts";
 import { readGitIdentity } from "../services/git-identity.ts";
 import type { GoalToolActivityEvent } from "../services/goals/goal-tool-activity.ts";
+import { resolveCanonicalGoalOwnerUserId } from "../services/goals/goal-owner-resolution.ts";
 import type { GoalService } from "../services/goals/goal-service.ts";
 import { GOAL_TOOL_NAMES, createGoalToolsExtension } from "../services/goals/goal-tools.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
@@ -440,6 +441,14 @@ export function createLifecycleToolExtensions(input: {
 		logger: input.runtimeLog,
 		resolveCaller: async (durableConversationId) => {
 			const caller = await input.turnAuth.resolveToolCallerContext(durableConversationId);
+			const userId = await resolveCanonicalGoalOwnerUserId(input.domainDatabase, {
+				...(caller.chatKind === undefined ? {} : { chatKind: caller.chatKind }),
+				...(caller.channelId === undefined ? {} : { channelId: caller.channelId }),
+				...(caller.senderPlatformId === undefined ? {} : { platformId: caller.senderPlatformId }),
+				...(caller.domainConversationId === undefined
+					? {}
+					: { sessionId: caller.domainConversationId }),
+			});
 			return {
 				...(caller.chatKind === undefined ? {} : { chatKind: caller.chatKind }),
 				...(caller.isAdmin === undefined ? {} : { isAdmin: caller.isAdmin }),
@@ -447,6 +456,7 @@ export function createLifecycleToolExtensions(input: {
 				...(caller.domainConversationId === undefined
 					? {}
 					: { sessionId: caller.domainConversationId }),
+				...(userId === undefined ? {} : { userId }),
 			};
 		},
 		service: input.goals,
