@@ -217,6 +217,7 @@ describe("model capabilities", () => {
 		expect(MODEL_CAPABILITIES.audioTranscribe).toBe("audio.transcribe");
 		expect(MODEL_CAPABILITIES.audioTts).toBe("audio.tts");
 		expect(MODEL_CAPABILITIES.decisionChoice).toBe("decision.choice");
+		expect(MODEL_CAPABILITIES.decisionFast).toBe("decision.fast");
 		expect(MODEL_CAPABILITIES.embedding).toBe("embedding");
 		expect(MODEL_CAPABILITIES.imageEdit).toBe("image.edit");
 		expect(MODEL_CAPABILITIES.imageGenerate).toBe("image.generate");

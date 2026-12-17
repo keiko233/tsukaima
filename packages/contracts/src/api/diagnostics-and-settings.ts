@@ -135,6 +135,7 @@ export type ModelCatalogEntry = z.infer<typeof modelCatalogEntrySchema>;
  */
 export const MODEL_ROUTING_ROLES = [
 	"decision.choice",
+	"decision.fast",
 	"chat.sidechat",
 	"memory.extract",
 	"embedding",

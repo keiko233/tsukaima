@@ -30,6 +30,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_models_role_audio_tts: () => "Text to speech",
 		settings_models_role_chat: () => "Chat",
 		settings_models_role_decision: () => "Gate / decision model",
+		settings_models_role_decision_fast: () => "Device Fast-Path vision model",
 		settings_models_role_embedding: () => "Embedding model",
 		settings_models_role_hygiene: () => "Hygiene",
 		settings_models_role_image_edit: () => "Image editing",
@@ -165,6 +166,7 @@ describe("model role cards", () => {
 		);
 		expect(capabilities).toEqual([
 			"decision.choice",
+			"decision.fast",
 			"chat.sidechat",
 			"memory.extract",
 			"embedding",

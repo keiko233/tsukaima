@@ -1200,6 +1200,7 @@
 	"settings_models_role_workspace": "工作区",
 	"settings_models_role_hygiene": "维护",
 	"settings_models_role_decision": "门控 / 决策模型",
+	"settings_models_role_decision_fast": "设备 Fast-Path 视觉模型",
 	"settings_models_role_sidechat": "侧聊判断",
 	"settings_models_role_memory": "记忆整理",
 	"settings_models_role_embedding": "向量模型",

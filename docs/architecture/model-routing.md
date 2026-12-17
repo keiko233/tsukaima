@@ -121,7 +121,7 @@ Only a positive classifier result starts a soft turn in an idle group.
 
 Every background role resolves through `ModelRoleResolver`
 (`apps/server/src/services/model-role-routing.ts`) instead of the host picking the first catalog
-entry. The roles are `decision.choice`, `chat.sidechat`, `memory.extract`, `embedding`,
+entry. The roles are `decision.choice`, `decision.fast`, `chat.sidechat`, `memory.extract`, `embedding`,
 `image.generate`, `image.edit`, `video.generate`, `video.image2video`, `audio.transcribe`, and
 `media.understand`.
 
@@ -138,6 +138,13 @@ resolver falls through to the next step and reports which step produced the answ
 backends resolve to their own provider id. `embedding` in particular no longer loops every
 registered provider blindly: a configured policy pins the provider order and the model, and
 `memory.embed` records the model that actually served it.
+
+`decision.fast` is the vision model for the device-goal Fast-Path sub-loop. It needs no environment
+key: calls go through `PluginHost.completeModel` (usage recorded under `decision.fast`) against a
+provider/model resolved like any other role. Pick an image-capable chat model in WebUI
+Settings → Models, or the active conversation model is used. Native decision backends are
+text-only and are never selected for this role; with no usable model the Fast-Path reports
+`fast_decision_model_unconfigured` and the planner handles the sub-goal itself.
 
 `admin.modelRouting.get` exposes the whole picture — the full catalog, each role's eligible models,
 its configured primary and fallbacks, the model currently resolved for it, how that model was

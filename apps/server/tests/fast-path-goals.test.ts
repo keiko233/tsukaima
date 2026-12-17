@@ -29,10 +29,11 @@ import {
 	type FastPathRunInput,
 } from "../src/services/goals/fast-path-runner.ts";
 import {
-	GEMINI_DECISION_INPUT_USD_PER_TOKEN,
-	GeminiDecisionApiError,
-	GeminiDecisionClient,
-} from "../src/services/goals/gemini-decision-client.ts";
+	FAST_DECISION_INPUT_USD_PER_TOKEN,
+	FastDecisionApiError,
+	type FastDecisionClient,
+} from "../src/services/goals/fast-decision-client.ts";
+import { makeFastDecisionClient } from "./fast-decision-test-port.ts";
 import { GoalAdapterRegistry } from "../src/services/goals/goal-adapter.ts";
 import type { GoalCallerIdentity } from "../src/services/goals/goal-authorization.ts";
 import { GoalNotifier } from "../src/services/goals/goal-notifier.ts";
@@ -178,7 +179,7 @@ const makeSpec = (objective = "Inspect PR") =>
 	});
 
 const makeClient = (handler: (url: string, init: RequestInit) => Promise<Response>) =>
-	new GeminiDecisionClient({ env: { GEMINI_API_KEY: "test-key" }, fetch: handler });
+	makeFastDecisionClient(handler);
 
 const fastReply = (payload: Record<string, unknown>) => ({
 	text: `GOAL_FAST_SUBGOAL: ${JSON.stringify({ completionCriteria: "Completed", estimatedDynamicSteps: 4, objective: "Execute", ...payload })}`,
@@ -187,7 +188,7 @@ const fastReply = (payload: Record<string, unknown>) => ({
 function setupHarness(
 	db: TsukaimaDatabase,
 	port: FastPathDeviceGoalPort,
-	client: GeminiDecisionClient,
+	client: FastDecisionClient,
 	turn: GoalModelTurnPort["runGoalTurn"],
 	existingRepo?: GoalRepository,
 ) {
@@ -317,7 +318,7 @@ describe("Cloud Decision Fast-Path server engine & crash-safe checkpoint fencing
 			expect(dispatched[0]?.steps[0]).toMatchObject({ op: "click", requireCasLock: true });
 			expect(dispatched[5]?.resolvedTextSlots).toEqual({ query: "tsukaima fast-path" });
 			expect(finalGoal.usage.actions).toBe(8);
-			const expectedUsd = 7_000 * GEMINI_DECISION_INPUT_USD_PER_TOKEN;
+			const expectedUsd = 7_000 * FAST_DECISION_INPUT_USD_PER_TOKEN;
 			expect(finalGoal.usage.estimatedCostUsd).toBeCloseTo(expectedUsd, 8);
 			await h.service.stop();
 		});
@@ -447,7 +448,7 @@ describe("Cloud Decision Fast-Path server engine & crash-safe checkpoint fencing
 				expect(riskyStage2).toBe(1);
 				expect(halted.failureReason).toContain("RISK_CONFIRMATION_REQUIRED");
 				expect(halted.usage.estimatedCostUsd).toBeCloseTo(
-					1_500 * GEMINI_DECISION_INPUT_USD_PER_TOKEN,
+					1_500 * FAST_DECISION_INPUT_USD_PER_TOKEN,
 					8,
 				);
 				await h.service.stop();
@@ -542,7 +543,7 @@ describe("Cloud Decision Fast-Path server engine & crash-safe checkpoint fencing
 			spec: makeSpec(),
 		});
 		await expect(badClient.decideFastStep(req, { timeoutMs: 1_000 })).rejects.toBeInstanceOf(
-			GeminiDecisionApiError,
+			FastDecisionApiError,
 		);
 
 		await withTestDb(async (db) => {

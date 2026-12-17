@@ -400,6 +400,7 @@ export function createLifecycleDomainGraph(
 		media,
 		memory,
 		modelOverride,
+		modelRoleResolver,
 		modelRuntime,
 		modelUsageLedger,
 		options,

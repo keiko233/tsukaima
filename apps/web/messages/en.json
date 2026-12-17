@@ -1200,6 +1200,7 @@
 	"settings_models_role_workspace": "Workspace",
 	"settings_models_role_hygiene": "Hygiene",
 	"settings_models_role_decision": "Gate / decision model",
+	"settings_models_role_decision_fast": "Device Fast-Path vision model",
 	"settings_models_role_sidechat": "Sidechat classifier",
 	"settings_models_role_memory": "Memory consolidation",
 	"settings_models_role_embedding": "Embedding model",

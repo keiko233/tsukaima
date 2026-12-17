@@ -20,10 +20,10 @@ import {
 } from "./fast-path-circuit-breaker.ts";
 import type { FastPathDeviceGoalPort, FastPathObservation } from "./fast-path-port-wiring.ts";
 import {
-	GEMINI_DECISION_INPUT_USD_PER_TOKEN,
-	GeminiDecisionApiError,
-	type GeminiDecisionClient,
-} from "./gemini-decision-client.ts";
+	FAST_DECISION_INPUT_USD_PER_TOKEN,
+	FastDecisionApiError,
+	type FastDecisionClient,
+} from "./fast-decision-client.ts";
 import {
 	buildActionChunkForOption,
 	buildDecisionFastRequest,
@@ -70,13 +70,13 @@ export interface FastPathRunResult {
 
 export interface FastPathRunnerOptions {
 	readonly circuitBreaker?: FastPathCircuitBreaker | undefined;
-	readonly decisionClient: GeminiDecisionClient;
+	readonly decisionClient: FastDecisionClient;
 	readonly now?: (() => number) | undefined;
 }
 
 export class FastPathRunner {
 	readonly circuitBreaker: FastPathCircuitBreaker;
-	private readonly decisionClient: GeminiDecisionClient;
+	private readonly decisionClient: FastDecisionClient;
 	private readonly now: () => number;
 
 	constructor(options: FastPathRunnerOptions) {
@@ -86,8 +86,8 @@ export class FastPathRunner {
 		this.now = options.now ?? Date.now;
 	}
 
-	isConfigured(): boolean {
-		return this.decisionClient.isConfigured();
+	async isConfigured(): Promise<boolean> {
+		return await this.decisionClient.isConfigured();
 	}
 
 	private async dispatchFencedChunk(
@@ -201,7 +201,7 @@ export class FastPathRunner {
 				},
 				{ signal, timeoutMs: spec.policy.fastApiTimeoutMs },
 			);
-			const extraCostUsd = stage2.inputTokens * GEMINI_DECISION_INPUT_USD_PER_TOKEN;
+			const extraCostUsd = stage2.inputTokens * FAST_DECISION_INPUT_USD_PER_TOKEN;
 			if (stage2.irreversibleHarmProb < spec.policy.targetedRiskBlockThreshold) {
 				return { extraCalls: 1, extraCostUsd };
 			}
@@ -225,7 +225,7 @@ export class FastPathRunner {
 					extraCostUsd: 0,
 				};
 			}
-			if (error instanceof GeminiDecisionApiError) {
+			if (error instanceof FastDecisionApiError) {
 				return {
 					blocked: { detail: error.message, reason: "API_TIMEOUT_OR_RATE_LIMIT" },
 					extraCalls: 0,
@@ -255,8 +255,8 @@ export class FastPathRunner {
 			stepDigests,
 		});
 
-		if (!this.decisionClient.isConfigured()) {
-			return finish("LOW_CONFIDENCE_ESCALATE", "gemini_decision_unconfigured");
+		if (!(await this.decisionClient.isConfigured())) {
+			return finish("LOW_CONFIDENCE_ESCALATE", "fast_decision_model_unconfigured");
 		}
 		if (this.circuitBreaker.isOpen()) {
 			return finish("CIRCUIT_BREAKER_BYPASS", "fast_path_circuit_breaker_open");
@@ -360,7 +360,7 @@ export class FastPathRunner {
 				});
 			} catch (error) {
 				if (rawInput.signal.aborted) throw error;
-				if (error instanceof GeminiDecisionApiError) {
+				if (error instanceof FastDecisionApiError) {
 					this.circuitBreaker.recordFastStepOutcome({
 						escalated: true,
 						latencyMs: error.latencyMs || spec.policy.fastApiTimeoutMs,
@@ -374,7 +374,7 @@ export class FastPathRunner {
 				throw error;
 			}
 
-			costDeltaUsd += verdict.inputTokens * GEMINI_DECISION_INPUT_USD_PER_TOKEN;
+			costDeltaUsd += verdict.inputTokens * FAST_DECISION_INPUT_USD_PER_TOKEN;
 			fastCallsMade += 1;
 			const recordStep = (escalated: boolean) =>
 				this.circuitBreaker.recordFastStepOutcome({

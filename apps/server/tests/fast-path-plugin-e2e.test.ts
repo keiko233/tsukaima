@@ -28,7 +28,7 @@ import {
 	computeActiveAppFocusWindowHash,
 	fnv1a64Hex,
 } from "../src/services/goals/fast-path-port-wiring.ts";
-import { GeminiDecisionClient } from "../src/services/goals/gemini-decision-client.ts";
+import { makeFastDecisionClient } from "./fast-decision-test-port.ts";
 import { GoalAdapterRegistry } from "../src/services/goals/goal-adapter.ts";
 import type { GoalCallerIdentity } from "../src/services/goals/goal-authorization.ts";
 import { GoalNotifier } from "../src/services/goals/goal-notifier.ts";
@@ -338,22 +338,19 @@ describe("cross-boundary Server <-> deviceControlPlugin <-> TSKB_EXT_FENCE_V1 E2
 
 		await withTestDb(async (db) => {
 			let fastTurn = 0;
-			const decisionClient = new GeminiDecisionClient({
-				env: { GEMINI_API_KEY: "e2e-key" },
-				fetch: async () => {
-					fastTurn += 1;
-					const choice = fastTurn === 1 ? "e001" : "sys:wait_500ms";
-					const done = fastTurn >= 2 ? 0.96 : 0.05;
-					return Response.json({
-						answers: {
-							q_action: { choice, confidence: 0.94, type: "choice" },
-							q_done: { probabilities: { DONE: done, IN_PROGRESS: 1 - done }, type: "choice" },
-							q_risk: { probabilities: { IRREVERSIBLE_RISK: 0.05, SAFE: 0.95 }, type: "choice" },
-							q_stuck: { probabilities: { NORMAL: 0.96, STUCK_OR_MODAL: 0.04 }, type: "choice" },
-						},
-						usageMetadata: { promptTokenCount: 800 },
-					});
-				},
+			const decisionClient = makeFastDecisionClient(async () => {
+				fastTurn += 1;
+				const choice = fastTurn === 1 ? "e001" : "sys:wait_500ms";
+				const done = fastTurn >= 2 ? 0.96 : 0.05;
+				return Response.json({
+					answers: {
+						q_action: { choice, confidence: 0.94, type: "choice" },
+						q_done: { probabilities: { DONE: done, IN_PROGRESS: 1 - done }, type: "choice" },
+						q_risk: { probabilities: { IRREVERSIBLE_RISK: 0.05, SAFE: 0.95 }, type: "choice" },
+						q_stuck: { probabilities: { NORMAL: 0.96, STUCK_OR_MODAL: 0.04 }, type: "choice" },
+					},
+					usageMetadata: { promptTokenCount: 800 },
+				});
 			});
 
 			let plannerTurn = 0;

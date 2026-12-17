@@ -13,6 +13,7 @@ const CATALOG: readonly PluginModelInfo[] = [
 	model("embed-1", "provider-a", ["embedding"]),
 	model("embed-2", "provider-b", ["embedding"]),
 	model("gemini-decision-1", "gemini-decision", ["decision.choice"]),
+	model("vision-fast", "provider-a", ["vision", "decision.fast"]),
 ];
 
 function resolver(options: {
@@ -102,6 +103,31 @@ describe("model role routing", () => {
 		expect(resolved).toEqual({
 			source: "native",
 			target: { modelId: "gemini-decision-1", providerId: "gemini-decision" },
+		});
+	});
+
+	test("routes decision.fast through policies and the capability catalog", async () => {
+		const resolved = await resolver({
+			policies: [
+				{
+					capability: "decision.fast",
+					primary: { modelId: "vision-fast", providerId: "provider-a" },
+				},
+			],
+		}).resolve("decision.fast");
+		expect(resolved).toEqual({
+			source: "policy",
+			target: { modelId: "vision-fast", providerId: "provider-a" },
+		});
+	});
+
+	test("does not honor the legacy bare-id runtime setting for decision.fast", async () => {
+		const resolved = await resolver({
+			runtimeModelIds: { "decision.fast": "fast-chat" },
+		}).resolve("decision.fast");
+		expect(resolved).toEqual({
+			source: "catalog",
+			target: { modelId: "vision-fast", providerId: "provider-a" },
 		});
 	});
 

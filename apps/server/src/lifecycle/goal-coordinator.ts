@@ -20,6 +20,7 @@ import {
 	type FastPathDeviceGoalPort,
 	type FastPathPortOptions,
 } from "../services/goals/fast-path-port-wiring.ts";
+import { createFastDecisionModelPort } from "../services/goals/fast-decision-model-port.ts";
 import { GoalAdapterRegistry, WorkflowGoalAdapter } from "../services/goals/goal-adapter.ts";
 import { runGoalHostTurn } from "../services/goals/goal-host-turn.ts";
 import { GoalNotifier } from "../services/goals/goal-notifier.ts";
@@ -27,14 +28,15 @@ import { GoalRepository } from "../services/goals/goal-repository.ts";
 import { GoalRunner, type GoalModelTurnPort } from "../services/goals/goal-runner.ts";
 import { GoalService, type ExternalGoalEvent } from "../services/goals/goal-service.ts";
 import type { HookBus } from "../services/hook-bus.ts";
+import type { ModelRoleResolver } from "../services/model-role-routing.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
 
 export interface GoalCoordinatorDeps {
 	readonly conversationHost: () => TanStackConversationHost | undefined;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
-	readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 	readonly hooks: HookBus;
+	readonly modelRoleResolver: Pick<ModelRoleResolver, "resolve">;
 	readonly onGoalSessionStarted?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly runtimeLog: Logger;
@@ -146,10 +148,14 @@ export class LifecycleGoalCoordinator {
 		this.log = deps.runtimeLog.child("tsukaima::server::goals");
 		const repo = new GoalRepository(deps.domainDatabase);
 		const adapters = new GoalAdapterRegistry();
-		const env = deps.env ?? process.env;
 		adapters.register(new WorkflowGoalAdapter());
 		adapters.register(
-			new DeviceGoalAdapter(() => createPluginDeviceGoalPort(deps.pluginHost), { env }),
+			new DeviceGoalAdapter(() => createPluginDeviceGoalPort(deps.pluginHost), {
+				decisionModels: createFastDecisionModelPort({
+					pluginHost: deps.pluginHost,
+					roles: deps.modelRoleResolver,
+				}),
+			}),
 		);
 
 		const emitUpdate = (goal: GoalRecord, event?: GoalEvent): void => {

@@ -13,7 +13,12 @@ import {
 	parsePlannerFastSubGoalSpec,
 } from "./fast-path-port-wiring.ts";
 import { FastPathCircuitBreaker, FastPathRunner } from "./fast-path-runner.ts";
-import { GeminiDecisionClient } from "./gemini-decision-client.ts";
+import {
+	PluginDecisionClient,
+	UNCONFIGURED_FAST_DECISION_MODELS,
+	type FastDecisionClient,
+	type FastDecisionModelPort,
+} from "./fast-decision-client.ts";
 import type {
 	GoalAdapter,
 	GoalStepContext,
@@ -46,8 +51,9 @@ export interface DeviceGoalPort {
 
 export interface DeviceGoalAdapterOptions {
 	readonly circuitBreaker?: FastPathCircuitBreaker | undefined;
-	readonly decisionClient?: GeminiDecisionClient | undefined;
-	readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+	readonly decisionClient?: FastDecisionClient | undefined;
+	/** Plugin model API port backing the Fast-Path visual decision client. */
+	readonly decisionModels?: FastDecisionModelPort | undefined;
 	readonly fastPathRunner?: FastPathRunner | undefined;
 }
 
@@ -103,7 +109,10 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		this.port = port;
 		this.circuitBreaker = options?.circuitBreaker ?? new FastPathCircuitBreaker();
 		const decisionClient =
-			options?.decisionClient ?? new GeminiDecisionClient({ env: options?.env ?? process.env });
+			options?.decisionClient ??
+			new PluginDecisionClient({
+				models: options?.decisionModels ?? UNCONFIGURED_FAST_DECISION_MODELS,
+			});
 		this.fastPathRunner =
 			options?.fastPathRunner ??
 			new FastPathRunner({ circuitBreaker: this.circuitBreaker, decisionClient });
@@ -229,7 +238,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		const fastPathHint =
 			targetId !== null &&
 			isFastPathDeviceGoalPort(devicePort) &&
-			this.fastPathRunner.isConfigured()
+			(await this.fastPathRunner.isConfigured())
 				? `- "GOAL_FAST_SUBGOAL: <json>" to delegate a multi-step visual UI sub-goal (>=4 dynamic steps) to the bounded fast-path runner with JSON {"objective":"...","completionCriteria":"...","estimatedDynamicSteps":4,"textSlots":{},"preApprovedRiskTags":[],"preflightSteps":[]},`
 				: undefined;
 
