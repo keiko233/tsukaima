@@ -1,9 +1,9 @@
 import {
 	deviceActResultSchema,
 	deviceExecResultSchema,
-	deviceNodeEnvelopeSchema,
 	deviceObservationResultSchema,
 	isTskbFrame,
+	type ActionChunkResult,
 	type DeviceActRequest,
 	type DeviceActResult,
 	type DeviceAutopilotRequest,
@@ -18,11 +18,25 @@ import {
 	type DeviceStreamStartCommand,
 	type DeviceStreamStopCommand,
 	type DeviceTargetDescriptor,
+	type DeviceTargetFenceState,
 	type DeviceUiNode,
 	type DeviceWatcherSpec,
 } from "@tsukaima/contracts";
 import type { PluginIngressRegistry, PluginLogger } from "@tsukaima/sdk";
 import type { DeviceControlConfig, DeviceControlSnapshot, DeviceEventRecord } from "./config.ts";
+import {
+	createGatewayFastPathState,
+	executeDispatchActionChunk,
+	executeFastPathObserve,
+	executeSendFastInput,
+	queryTargetFenceState,
+	resolveNodeFenceState,
+	stampNodeOperatorTakeover,
+	type FastPathObserveInput,
+	type NodeFenceState,
+	type SendFastInputInput,
+	type SendFastInputResult,
+} from "./fast-path-gateway.ts";
 import {
 	DEVICE_CONTROL_INGRESS_SCOPE,
 	DEVICE_HEALTH_INGRESS_SUBPATH,
@@ -31,11 +45,10 @@ import {
 import {
 	applyDeviceNodeEvent,
 	applyManualHumanYieldLease,
-	applyNodeHeartbeat,
-	applyNodeHelloHandshake,
 	buildGatewaySnapshot,
 	dispatchRemoteNodeCommand,
 	handleNodeBinaryMessage,
+	handleNodeTextMessage,
 	hasMountedNodeChanged,
 	invokeLocalNodeHandler,
 	resolveNodeCapabilities,
@@ -49,6 +62,7 @@ import {
 } from "./ws-gateway-events.ts";
 import {
 	buildMountedLocalSession,
+	detachRemoteNodeSession,
 	disconnectSessionsMatchingToken,
 	rewriteActResultToExposedTarget,
 	rewriteCommandPayloadToRawTarget,
@@ -74,6 +88,7 @@ export class DeviceGatewayService {
 	private disposeHttp: (() => void) | undefined;
 	private disposeWs: (() => void) | undefined;
 	private readonly events: DeviceEventRecord[] = [];
+	private readonly fastPathState = createGatewayFastPathState();
 	private readonly ingress: PluginIngressRegistry | undefined;
 	private readonly latestUiNodes = new Map<string, readonly DeviceUiNode[]>();
 	private readonly localRefreshHooks = new Map<string, () => Promise<void>>();
@@ -144,6 +159,45 @@ export class DeviceGatewayService {
 	public getNodeCapabilities(targetId: string): NodeCapabilities | null {
 		return resolveNodeCapabilities(this.nodes, targetId);
 	}
+	public getNodeFenceState(nodeId: string): NodeFenceState | null {
+		return resolveNodeFenceState(this.nodes, nodeId);
+	}
+	public stampOperatorTakeover(nodeId: string) {
+		return stampNodeOperatorTakeover(this.nodes, nodeId);
+	}
+	public fenceState(targetId: string): Promise<DeviceTargetFenceState> {
+		return queryTargetFenceState(this, this.nodes, targetId);
+	}
+	public fastPathObserve(
+		input: FastPathObserveInput,
+		signal?: AbortSignal,
+	): Promise<DeviceObservationResult> {
+		return executeFastPathObserve(this, this.nodes, this.fastPathState, input, signal);
+	}
+	public dispatchActionChunk(
+		targetId: string,
+		chunk: unknown,
+		signal?: AbortSignal,
+	): Promise<ActionChunkResult> {
+		return executeDispatchActionChunk(
+			this,
+			this.nodes,
+			this.fastPathState,
+			targetId,
+			chunk,
+			signal,
+		);
+	}
+	public sendFastInput(input: SendFastInputInput | unknown): SendFastInputResult {
+		return executeSendFastInput(this, this.nodes, this.fastPathState, input);
+	}
+	public sendNodeCommand(
+		nodeId: string,
+		payload: DeviceHostCommandPayload,
+		signal?: AbortSignal,
+	): Promise<unknown> {
+		return this.sendCommand(nodeId, payload, signal);
+	}
 
 	public sendBinaryToNode(nodeId: string, packet: Uint8Array): boolean {
 		const session = this.nodes.get(nodeId);
@@ -198,11 +252,8 @@ export class DeviceGatewayService {
 	}
 
 	public registerLocalRefreshHook(id: string, hook: (() => Promise<void>) | undefined): void {
-		if (hook === undefined) {
-			this.localRefreshHooks.delete(id);
-			return;
-		}
-		this.localRefreshHooks.set(id, hook);
+		if (hook === undefined) this.localRefreshHooks.delete(id);
+		else this.localRefreshHooks.set(id, hook);
 	}
 
 	public setLocalRefreshHook(hook: (() => Promise<void>) | undefined): void {
@@ -274,17 +325,17 @@ export class DeviceGatewayService {
 		this.disposeHttp = this.ingress.registerHttp(DEVICE_HEALTH_INGRESS_SUBPATH, {
 			auth: { mode: "scoped", scope: DEVICE_CONTROL_INGRESS_SCOPE },
 			handler: (_request, info) => {
-				const snap = this.snapshot();
+				const s = this.snapshot();
 				return Response.json({
-					activeAutopilots: snap.activeAutopilots,
-					allowRemoteShell: snap.allowRemoteShell,
-					connectedNodes: snap.nodes.length,
-					enabled: snap.enabled,
-					hostAdbEnabled: snap.hostAdbEnabled,
-					hostSshEnabled: snap.hostSshEnabled,
+					activeAutopilots: s.activeAutopilots,
+					allowRemoteShell: s.allowRemoteShell,
+					connectedNodes: s.nodes.length,
+					enabled: s.enabled,
+					hostAdbEnabled: s.hostAdbEnabled,
+					hostSshEnabled: s.hostSshEnabled,
 					ok: true,
 					principal: info.principal.actorId,
-					targets: snap.nodes.reduce((sum, node) => sum + node.targets.length, 0),
+					targets: s.nodes.reduce((sum, node) => sum + node.targets.length, 0),
 				});
 			},
 			methods: ["GET"],
@@ -296,8 +347,7 @@ export class DeviceGatewayService {
 				auth: { mode: "scoped", scope: DEVICE_CONTROL_INGRESS_SCOPE },
 				close: (socket) => {
 					this.sockets.delete(socket);
-					const nodeId = socket.state.nodeId;
-					if (nodeId !== undefined) this.detachNode(nodeId, socket);
+					if (socket.state.nodeId !== undefined) this.detachNode(socket.state.nodeId, socket);
 				},
 				createInitialState: (principal) => ({ nodeId: undefined, principal }),
 				maxPayloadBytes: MAX_WS_PAYLOAD_BYTES,
@@ -312,13 +362,21 @@ export class DeviceGatewayService {
 						});
 						return;
 					}
-					const text =
-						typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage);
-					this.handleMessage(socket, text);
+					handleNodeTextMessage({
+						deviceEventListeners: this.deviceEventListeners,
+						events: this.events,
+						heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
+						nodes: this.nodes,
+						onStateChange: this.onStateChange,
+						pending: this.pending,
+						raw: typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage),
+						sendEnvelope: (sock, env) => this.sendEnvelope(sock, env),
+						socket,
+						watchers: this.watchers,
+						yieldCooldownMs: this.currentConfig.yieldCooldownMs,
+					});
 				},
-				open: (socket) => {
-					this.sockets.add(socket);
-				},
+				open: (socket) => void this.sockets.add(socket),
 			},
 		);
 
@@ -333,18 +391,16 @@ export class DeviceGatewayService {
 	public async configure(next: DeviceControlConfig): Promise<void> {
 		const enabledChanged = this.currentConfig.enabled !== next.enabled;
 		this.currentConfig = next;
-		if (enabledChanged) {
-			if (!next.enabled) await this.stop();
-			else await this.start();
-		} else {
-			this.onStateChange?.();
-		}
+		if (enabledChanged) await (!next.enabled ? this.stop() : this.start());
+		else this.onStateChange?.();
 	}
 
 	public async stop(): Promise<void> {
 		await this.stopIngressOnly();
 		this.nodes.clear();
 		this.latestUiNodes.clear();
+		this.fastPathState.cachedCandidates.clear();
+		this.fastPathState.frameSeqByTarget.clear();
 		this.onStateChange?.();
 	}
 
@@ -375,9 +431,8 @@ export class DeviceGatewayService {
 	public listTargets(): readonly DeviceTargetDescriptor[] {
 		const out: DeviceTargetDescriptor[] = [];
 		for (const session of this.nodes.values()) {
-			for (const target of session.targets.values()) {
+			for (const target of session.targets.values())
 				out.push({ ...target, nodeId: session.nodeId });
-			}
 		}
 		return out;
 	}
@@ -509,16 +564,16 @@ export class DeviceGatewayService {
 
 	public listWatchers(conversationId?: string): readonly DeviceWatcherSpec[] {
 		const all = Array.from(this.watchers.values());
-		if (conversationId === undefined) return all;
-		return all.filter(
-			(item) => item.conversationId === undefined || item.conversationId === conversationId,
-		);
+		return conversationId === undefined
+			? all
+			: all.filter(
+					(item) => item.conversationId === undefined || item.conversationId === conversationId,
+				);
 	}
 
 	public async autopilot(request: DeviceAutopilotRequest, signal?: AbortSignal): Promise<unknown> {
-		if (request.action === "emergency_stop") {
+		if (request.action === "emergency_stop")
 			return await this.emergencyStop(request.targetId, false);
-		}
 		if (request.targetId === undefined) throw new Error("target_id_required");
 		const located = this.findTarget(request.targetId);
 		if (located === null) throw new Error(`target_not_found:${request.targetId}`);
@@ -583,10 +638,9 @@ export class DeviceGatewayService {
 	}
 
 	private resolveCommandTimeoutMs(payload: DeviceHostCommandPayload): number {
-		if (payload.command === "exec") {
-			return Math.max(this.currentConfig.commandTimeoutMs, payload.request.timeoutMs + 2_000);
-		}
-		return this.currentConfig.commandTimeoutMs;
+		return payload.command === "exec"
+			? Math.max(this.currentConfig.commandTimeoutMs, payload.request.timeoutMs + 2_000)
+			: this.currentConfig.commandTimeoutMs;
 	}
 
 	private sendCommand(
@@ -618,77 +672,15 @@ export class DeviceGatewayService {
 		});
 	}
 
-	private handleMessage(socket: GatewayIngressSocket, raw: string): void {
-		let parsedJson: unknown;
-		try {
-			parsedJson = JSON.parse(raw);
-		} catch {
-			return;
-		}
-		const checked = deviceNodeEnvelopeSchema.safeParse(parsedJson);
-		if (!checked.success) return;
-		const envelope = checked.data;
-		switch (envelope.type) {
-			case "node.hello": {
-				const accepted = applyNodeHelloHandshake({
-					envelope,
-					heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
-					nodes: this.nodes,
-					sendEnvelope: (sock, env) => this.sendEnvelope(sock, env),
-					socket,
-					watchers: this.watchers,
-				});
-				if (accepted) this.onStateChange?.();
-				break;
-			}
-			case "node.heartbeat": {
-				if (applyNodeHeartbeat(this.nodes, socket, envelope)) this.onStateChange?.();
-				break;
-			}
-			case "node.result": {
-				const pending = this.pending.get(envelope.requestId);
-				if (pending === undefined) return;
-				clearTimeout(pending.timer);
-				this.pending.delete(envelope.requestId);
-				if (envelope.ok) pending.resolve(envelope.payload);
-				else pending.reject(new Error(envelope.error ?? "edge_command_failed"));
-				break;
-			}
-			case "node.event": {
-				const session = this.nodes.get(envelope.nodeId);
-				if (session === undefined || session.socket !== socket) return;
-				const normalizedPayload = applyDeviceNodeEvent({
-					events: this.events,
-					nodes: this.nodes,
-					payload: envelope.payload,
-					removeOnceWatcher: (watcherId) => {
-						if (this.watchers.get(watcherId)?.once === true) this.watchers.delete(watcherId);
-					},
-					session,
-					yieldCooldownMs: this.currentConfig.yieldCooldownMs,
-				});
-				for (const listener of this.deviceEventListeners)
-					listener(envelope.nodeId, normalizedPayload);
-				this.onStateChange?.();
-				break;
-			}
-		}
-	}
-
 	private detachNode(nodeId: string, socket: GatewayIngressSocket): void {
-		const session = this.nodes.get(nodeId);
-		if (session === undefined || session.socket !== socket) return;
-		const detachedTargetIds = [...session.targets.keys()];
-		for (const targetId of detachedTargetIds) this.latestUiNodes.delete(targetId);
-		this.nodes.delete(nodeId);
-		for (const listener of this.disconnectListeners) listener(nodeId, detachedTargetIds);
-		for (const [reqId, pending] of this.pending) {
-			if (pending.nodeId === nodeId) {
-				clearTimeout(pending.timer);
-				pending.reject(new Error(`node_disconnected:${nodeId}`));
-				this.pending.delete(reqId);
-			}
-		}
-		this.onStateChange?.();
+		detachRemoteNodeSession({
+			disconnectListeners: this.disconnectListeners,
+			latestUiNodes: this.latestUiNodes,
+			nodeId,
+			nodes: this.nodes,
+			onStateChange: this.onStateChange,
+			pending: this.pending,
+			socket,
+		});
 	}
 }

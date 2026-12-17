@@ -3,6 +3,7 @@ import {
 	DeviceBinaryFrameKind,
 	decodeFastInputPayload,
 	decodeTskbFrame,
+	encodeTskbFrame,
 	packTskbFlags,
 	unpackStreamSlot,
 	type DeviceConsoleServerMessage,
@@ -13,7 +14,7 @@ import { evaluateHumanYieldFence, evaluateTargetAppFence } from "./policy-fence.
 import type { DeviceGatewayService } from "./ws-gateway.ts";
 
 export type StreamRelayMode = "webcodecs" | "jpeg-stream";
-export type PreferStreamOption = "auto" | "h264" | "hevc" | "jpeg" | "polling" | undefined;
+export type PreferStreamOption = "auto" | "h264" | "hevc" | "av1" | "jpeg" | "polling" | undefined;
 
 export interface StreamSubscriber {
 	readonly id: string;
@@ -67,7 +68,12 @@ export function selectStreamCodec(
 	videoCodecs: readonly DeviceStreamCodec[],
 ): DeviceStreamCodec | null {
 	if (preferStream === "polling" || videoCodecs.length === 0) return null;
-	if (preferStream === "h264" || preferStream === "hevc" || preferStream === "jpeg") {
+	if (
+		preferStream === "h264" ||
+		preferStream === "hevc" ||
+		preferStream === "av1" ||
+		preferStream === "jpeg"
+	) {
 		return videoCodecs.includes(preferStream) ? preferStream : (videoCodecs[0] ?? null);
 	}
 	return videoCodecs[0] ?? null;
@@ -314,10 +320,34 @@ export class DeviceStreamRelayHub {
 		}
 
 		const active = this.streamsByTarget.get(targetId);
-		const outPacket =
-			active !== undefined && unpackStreamSlot(decoded.flags) !== active.streamSlot
-				? rewriteTskbStreamSlot(rawPacket, active.streamSlot, decoded.flags)
-				: rawPacket;
+		const resolvedSlot = active !== undefined ? active.streamSlot : unpackStreamSlot(decoded.flags);
+		const fenceState = this.gateway.getNodeFenceState(located.nodeId);
+
+		let outPacket: Uint8Array;
+		if (fenceState?.agentBootNonce !== undefined && decoded.metaBytes.byteLength === 0) {
+			if (options.takeoverActive !== true) {
+				return { forwarded: false, reason: "fence_meta_required" };
+			}
+			const stamped = this.gateway.stampOperatorTakeover(located.nodeId);
+			outPacket = encodeTskbFrame({
+				flags: packTskbFlags(resolvedSlot, decoded.flags & 0xff),
+				kind: DeviceBinaryFrameKind.FAST_INPUT,
+				meta: {
+					agentBootNonce: stamped?.agentBootNonce ?? fenceState.agentBootNonce,
+					source: "operator_takeover",
+					takeoverEpoch: stamped?.takeoverEpoch ?? fenceState.takeoverEpoch,
+				},
+				payload: decoded.payload,
+				seq: decoded.seq,
+				timestampUs: decoded.timestampUs,
+			});
+		} else {
+			outPacket =
+				unpackStreamSlot(decoded.flags) !== resolvedSlot
+					? rewriteTskbStreamSlot(rawPacket, resolvedSlot, decoded.flags)
+					: rawPacket;
+		}
+
 		const sent = this.gateway.sendBinaryToNode(located.nodeId, outPacket);
 		return sent ? { forwarded: true } : { forwarded: false, reason: "node_binary_unavailable" };
 	}

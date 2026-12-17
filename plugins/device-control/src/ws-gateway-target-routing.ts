@@ -5,9 +5,14 @@ import type {
 	DeviceNodeEventPayload,
 	DeviceObservationResult,
 	DeviceTargetDescriptor,
+	DeviceUiNode,
 } from "@tsukaima/contracts";
 import type { LocalNodeMountSpec } from "./ws-gateway.ts";
-import type { ConnectedNodeSession } from "./ws-gateway-events.ts";
+import type {
+	ConnectedNodeSession,
+	GatewayIngressSocket,
+	PendingGatewayRpc,
+} from "./ws-gateway-events.ts";
 
 const MAX_TARGET_ID_LEN = 128;
 
@@ -20,6 +25,125 @@ export interface AssignedNodeTargets {
 function sanitizeTargetSegment(raw: string): string {
 	const cleaned = raw.replace(/[^A-Za-z0-9._:@-]+/gu, "-");
 	return cleaned.length > 0 ? cleaned : "node";
+}
+
+export function mergeTargetDescriptorsPreservingYield(
+	nextTargets: readonly DeviceTargetDescriptor[],
+	prevTargets?: ReadonlyMap<string, DeviceTargetDescriptor>,
+): Map<string, DeviceTargetDescriptor> {
+	const now = Date.now();
+	return new Map(
+		nextTargets.map((t) => {
+			const oldYield = prevTargets?.get(t.targetId)?.humanYieldUntilMs;
+			const keepYield =
+				oldYield !== undefined &&
+				oldYield > now &&
+				(t.humanYieldUntilMs === undefined || t.humanYieldUntilMs < oldYield);
+			return [t.targetId, keepYield ? { ...t, humanYieldUntilMs: oldYield } : t];
+		}),
+	);
+}
+
+function isSameActiveApp(
+	left: DeviceTargetDescriptor["activeApp"],
+	right: DeviceTargetDescriptor["activeApp"],
+): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined) return false;
+	return (
+		left.appId === right.appId &&
+		left.packageName === right.packageName &&
+		left.pid === right.pid &&
+		left.title === right.title &&
+		left.windowId === right.windowId
+	);
+}
+
+function isSameAutopilotState(
+	left: DeviceTargetDescriptor["autopilot"],
+	right: DeviceTargetDescriptor["autopilot"],
+): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined) return false;
+	return (
+		left.active === right.active &&
+		left.backendUrl === right.backendUrl &&
+		left.fps === right.fps &&
+		left.framesProcessed === right.framesProcessed &&
+		left.goal === right.goal &&
+		left.lastActionSummary === right.lastActionSummary &&
+		left.model === right.model &&
+		left.startedAtMs === right.startedAtMs
+	);
+}
+
+function isSameTargetDescriptorSemantic(
+	left: DeviceTargetDescriptor,
+	right: DeviceTargetDescriptor,
+	nowMs: number,
+): boolean {
+	if (
+		left.targetId !== right.targetId ||
+		left.label !== right.label ||
+		left.platform !== right.platform ||
+		left.nodeId !== right.nodeId ||
+		left.captureBackend !== right.captureBackend ||
+		left.inputBackend !== right.inputBackend ||
+		left.resolution.width !== right.resolution.width ||
+		left.resolution.height !== right.resolution.height ||
+		left.capabilities.length !== right.capabilities.length
+	) {
+		return false;
+	}
+	for (let i = 0; i < left.capabilities.length; i += 1) {
+		if (left.capabilities[i] !== right.capabilities[i]) return false;
+	}
+	const leftYieldActive = left.humanYieldUntilMs !== undefined && left.humanYieldUntilMs > nowMs;
+	const rightYieldActive = right.humanYieldUntilMs !== undefined && right.humanYieldUntilMs > nowMs;
+	if (leftYieldActive !== rightYieldActive) return false;
+	return (
+		isSameActiveApp(left.activeApp, right.activeApp) &&
+		isSameAutopilotState(left.autopilot, right.autopilot)
+	);
+}
+
+export function areTargetMapsSemanticallyEqual(
+	left: ReadonlyMap<string, DeviceTargetDescriptor>,
+	right: ReadonlyMap<string, DeviceTargetDescriptor>,
+	nowMs = Date.now(),
+): boolean {
+	if (left.size !== right.size) return false;
+	for (const [targetId, leftTarget] of left) {
+		const rightTarget = right.get(targetId);
+		if (
+			rightTarget === undefined ||
+			!isSameTargetDescriptorSemantic(leftTarget, rightTarget, nowMs)
+		) {
+			return false;
+		}
+	}
+	return true;
+}
+
+export function hasMountedNodeChanged(
+	existing: ConnectedNodeSession | undefined,
+	next: {
+		readonly hostname?: string;
+		readonly nodeName: string;
+		readonly targets: ReadonlyMap<string, DeviceTargetDescriptor>;
+		readonly version: string;
+	},
+	nowMs = Date.now(),
+): boolean {
+	if (existing === undefined) return true;
+	if (
+		existing.hostname !== next.hostname ||
+		existing.nodeName !== next.nodeName ||
+		existing.version !== next.version
+	) {
+		return true;
+	}
+	return !areTargetMapsSemanticallyEqual(existing.targets, next.targets, nowMs);
 }
 
 /**
@@ -221,6 +345,24 @@ export function rewriteExecResultToExposedTarget(
 	return exposedId === result.targetId ? result : { ...result, targetId: exposedId };
 }
 
+function hasTargetTopologyChanged(
+	prevTargets: ReadonlyMap<string, DeviceTargetDescriptor>,
+	nextTargets: ReadonlyMap<string, DeviceTargetDescriptor>,
+): boolean {
+	if (prevTargets.size !== nextTargets.size) return true;
+	for (const [tid, prev] of prevTargets) {
+		const next = nextTargets.get(tid);
+		if (
+			next === undefined ||
+			prev.resolution.width !== next.resolution.width ||
+			prev.resolution.height !== next.resolution.height
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function buildMountedLocalSession(options: {
 	readonly existing: ConnectedNodeSession | undefined;
 	readonly nodes: ReadonlyMap<string, ConnectedNodeSession>;
@@ -234,11 +376,18 @@ export function buildMountedLocalSession(options: {
 		nodes,
 		prevSession: existing,
 	});
+	const prevTopology = existing?.topologyVersion ?? 1;
+	const topologyVersion =
+		existing !== undefined && hasTargetTopologyChanged(existing.targets, assigned.targets)
+			? prevTopology + 1
+			: prevTopology;
 	return {
+		...(existing?.agentBootNonce === undefined ? {} : { agentBootNonce: existing.agentBootNonce }),
 		authActorId: "host",
 		authKind: "builtin-host",
 		builtin: true,
 		connectedAtMs: existing?.connectedAtMs ?? now,
+		devicePreemptSeq: existing?.devicePreemptSeq ?? 0,
 		exposedTargetByRawId: assigned.exposedTargetByRawId,
 		...(spec.hostname === undefined ? {} : { hostname: spec.hostname }),
 		lastHeartbeatMs: now,
@@ -246,9 +395,38 @@ export function buildMountedLocalSession(options: {
 		nodeId: spec.nodeId,
 		nodeName: spec.nodeName,
 		rawTargetByExposedId: assigned.rawTargetByExposedId,
+		...(existing?.takeoverEpoch === undefined ? {} : { takeoverEpoch: existing.takeoverEpoch }),
 		targets: assigned.targets,
+		topologyVersion,
 		version: spec.version,
 	};
+}
+
+export function detachRemoteNodeSession(options: {
+	readonly disconnectListeners: ReadonlySet<(nodeId: string, targetIds: readonly string[]) => void>;
+	readonly latestUiNodes: Map<string, readonly DeviceUiNode[]>;
+	readonly nodeId: string;
+	readonly nodes: Map<string, ConnectedNodeSession>;
+	readonly onStateChange?: (() => void) | undefined;
+	readonly pending: Map<string, PendingGatewayRpc>;
+	readonly socket: GatewayIngressSocket;
+}): void {
+	const { disconnectListeners, latestUiNodes, nodeId, nodes, onStateChange, pending, socket } =
+		options;
+	const session = nodes.get(nodeId);
+	if (session === undefined || session.socket !== socket) return;
+	const detachedTargetIds = [...session.targets.keys()];
+	for (const targetId of detachedTargetIds) latestUiNodes.delete(targetId);
+	nodes.delete(nodeId);
+	for (const listener of disconnectListeners) listener(nodeId, detachedTargetIds);
+	for (const [reqId, rpc] of pending) {
+		if (rpc.nodeId === nodeId) {
+			clearTimeout(rpc.timer);
+			rpc.reject(new Error(`node_disconnected:${nodeId}`));
+			pending.delete(reqId);
+		}
+	}
+	onStateChange?.();
 }
 
 export function disconnectSessionsMatchingToken(options: {
