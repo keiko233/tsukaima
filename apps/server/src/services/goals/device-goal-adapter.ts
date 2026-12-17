@@ -3,8 +3,17 @@ import type {
 	DeviceActionPolicyRequest,
 	DeviceActionPolicyState,
 	DeviceObservationResult,
+	GoalCheckpoint,
 	GoalRecord,
+	SubGoalSpec,
 } from "@tsukaima/contracts";
+import {
+	isFastPathDeviceGoalPort,
+	mapFastPathRunToGoalOutcome,
+	parsePlannerFastSubGoalSpec,
+} from "./fast-path-port-wiring.ts";
+import { FastPathCircuitBreaker, FastPathRunner } from "./fast-path-runner.ts";
+import { GeminiDecisionClient } from "./gemini-decision-client.ts";
 import type {
 	GoalAdapter,
 	GoalStepContext,
@@ -33,6 +42,13 @@ export interface DeviceGoalPort {
 		request: DeviceActionPolicyRequest,
 		signal?: AbortSignal,
 	): Promise<DeviceActionPolicyState>;
+}
+
+export interface DeviceGoalAdapterOptions {
+	readonly circuitBreaker?: FastPathCircuitBreaker | undefined;
+	readonly decisionClient?: GeminiDecisionClient | undefined;
+	readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+	readonly fastPathRunner?: FastPathRunner | undefined;
 }
 
 const MAX_STAGNANT_OBSERVATIONS = 3;
@@ -66,20 +82,35 @@ function resolveActiveAppId(obs: DeviceObservationResult): string {
 	return obs.activeApp?.packageName ?? obs.activeApp?.appId ?? obs.activeApp?.title ?? "unknown";
 }
 
+function stripStaleInFlight(checkpoint: GoalCheckpoint): GoalCheckpoint {
+	const { inFlightAction: _omittedInFlight, note: _omittedNote, ...rest } = checkpoint;
+	return rest;
+}
+
 /**
  * Embodied Device & Game Goal adapter:
- * Observe -> Decide (short act / local action policy / wait watcher) -> Verify -> Yield on human takeover.
+ * Observe -> Decide (short act / Fast-Path SubGoal / local action policy / wait watcher) -> Verify -> Yield on human takeover.
  * Never creates coding worktrees, proposals, or repository edits.
  */
 export class DeviceGoalAdapter implements GoalAdapter {
 	readonly kind = "device";
+	private readonly circuitBreaker: FastPathCircuitBreaker;
+	private readonly fastCallsByGoal = new Map<string, number>();
+	private readonly fastPathRunner: FastPathRunner;
 	private readonly port: () => DeviceGoalPort | undefined;
 
-	constructor(port: () => DeviceGoalPort | undefined) {
+	constructor(port: () => DeviceGoalPort | undefined, options?: DeviceGoalAdapterOptions) {
 		this.port = port;
+		this.circuitBreaker = options?.circuitBreaker ?? new FastPathCircuitBreaker();
+		const decisionClient =
+			options?.decisionClient ?? new GeminiDecisionClient({ env: options?.env ?? process.env });
+		this.fastPathRunner =
+			options?.fastPathRunner ??
+			new FastPathRunner({ circuitBreaker: this.circuitBreaker, decisionClient });
 	}
 
 	async executeStep(context: GoalStepContext): Promise<GoalStepOutcome> {
+		const stepStartedAtMs = Date.now();
 		const devicePort = this.port();
 		const targetId = context.goal.targetId;
 		if (devicePort === undefined) {
@@ -89,6 +120,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			return { kind: "needs_attention", reason: `device_target_offline:${targetId}` };
 		}
 
+		let initialObs: DeviceGoalObservationResult | undefined;
 		let observationSummary = "No target bound.";
 		let frameHash: string | undefined;
 		let currentAppId: string | undefined;
@@ -104,6 +136,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				context.signal,
 				context.goal.durableConversationId,
 			);
+			initialObs = obs;
 			frameHash = computeObservationFingerprint(obs);
 			currentAppId = resolveActiveAppId(obs);
 			lastMediaId = obs.mediaId;
@@ -159,15 +192,14 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			}
 
 			const appTitle = obs.activeApp?.title ?? obs.activeApp?.packageName ?? "unknown";
-			const summaryParts = [
+			observationSummary = [
 				`target=${targetId}`,
 				`app="${appTitle}"`,
 				`resolution=${obs.resolution.width}x${obs.resolution.height}`,
 				`uiTreeChars=${obs.compactTree?.length ?? 0}`,
 				...(lastMediaId === undefined ? [] : [`mediaId=${lastMediaId}`]),
 				...(frameUnavailable ? [`frameUnavailableReason=${unavailableReason}`] : []),
-			];
-			observationSummary = summaryParts.join(", ");
+			].join(", ");
 
 			if (!frameUnavailable && obs.frame !== undefined) {
 				turnImages = [{ data: obs.frame.base64Data, mimeType: obs.frame.mimeType }];
@@ -178,6 +210,14 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			}
 		}
 
+		const staleInFlight = context.goal.checkpoint.inFlightAction;
+		const unknownInFlightWarning =
+			staleInFlight?.lastActionOutcome === "unknown_inflight"
+				? `[UNKNOWN_INFLIGHT_ACTION: seq=${staleInFlight.lastDispatchedSeq}, digest="${staleInFlight.lastActionDigest}"] Previous fast-path action outcome was unknown before restart/interruption; inspect the attached live screenshot carefully to verify whether it already took effect before repeating any mutating click or submit.`
+				: undefined;
+		const fastPathNoteContext = context.goal.checkpoint.note
+			? `Previous fast-path diagnostic: ${context.goal.checkpoint.note}`
+			: undefined;
 		const steerBlock =
 			context.pendingMessages.length === 0
 				? ""
@@ -186,14 +226,22 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			context.goal.constraints.length === 0
 				? ""
 				: `\nConstraints:\n${context.goal.constraints.map((c) => `- ${c}`).join("\n")}`;
+		const fastPathHint =
+			targetId !== null &&
+			isFastPathDeviceGoalPort(devicePort) &&
+			this.fastPathRunner.isConfigured()
+				? `- "GOAL_FAST_SUBGOAL: <json>" to delegate a multi-step visual UI sub-goal (>=4 dynamic steps) to the bounded fast-path runner with JSON {"objective":"...","completionCriteria":"...","estimatedDynamicSteps":4,"textSlots":{},"preApprovedRiskTags":[],"preflightSteps":[]},`
+				: undefined;
 
 		const prompt = [
 			`You are operating a Tsukaima Device Goal (id=${context.goal.id}, target=${targetId ?? "none"}).`,
-			`Follow the operational loop: observe -> act (short micro-macro or local action policy) -> verify -> wait on watcher -> yield on human takeover.`,
+			`Follow the operational loop: observe -> act (short micro-macro, fast-path subgoal, or local action policy) -> verify -> wait on watcher -> yield on human takeover.`,
 			`Do NOT treat this as a coding repository task.`,
 			`Objective: ${context.goal.objective}`,
 			`Stage: ${context.goal.stage}`,
 			`Observation: ${observationSummary}`,
+			...(unknownInFlightWarning === undefined ? [] : [unknownInFlightWarning]),
+			...(fastPathNoteContext === undefined ? [] : [fastPathNoteContext]),
 			...(processChangedWarning === undefined ? [] : [processChangedWarning]),
 			...(visionInstruction === undefined ? [] : [visionInstruction]),
 			`Budget usage: turns=${context.goal.usage.modelTurns + 1}/${context.goal.budget.maxModelTurns}, actions=${context.goal.usage.actions}/${context.goal.budget.maxActions}`,
@@ -203,19 +251,23 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			`- "GOAL_DONE:" when the objective is achieved,`,
 			`- "GOAL_WAIT:" when waiting for a watcher or external event,`,
 			`- "GOAL_ATTENTION:" when human takeover, verification, or help is needed,`,
+			...(fastPathHint === undefined ? [] : [fastPathHint]),
 			`- "GOAL_CONTINUE:" to proceed to the next bounded step.`,
 			`When registering a device_watch watcher for this Goal, pass goalId="${context.goal.id}" so its trigger wakes this Goal.`,
 		]
 			.filter((part) => part.length > 0)
 			.join("\n");
 
+		const mainTurnStartMs = performance.now();
 		const reply = await context.runModelTurn(
 			prompt,
 			turnImages === undefined ? undefined : { images: turnImages },
 		);
+		this.circuitBreaker.recordMainLlmLatency(Math.max(1, performance.now() - mainTurnStartMs));
+
 		const text = reply.text.trim();
-		const checkpoint = {
-			...context.goal.checkpoint,
+		const checkpoint: GoalCheckpoint = {
+			...stripStaleInFlight(context.goal.checkpoint),
 			...(currentAppId === undefined ? {} : { lastActiveApp: currentAppId }),
 			...(frameHash === undefined ? {} : { lastFrameHash: frameHash }),
 			...(lastMediaId === undefined ? {} : { lastMediaId }),
@@ -224,6 +276,17 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			updatedAt: new Date().toISOString(),
 		};
 
+		if (text.startsWith("GOAL_FAST_SUBGOAL:")) {
+			return this.executeFastSubGoal({
+				baseCheckpoint: checkpoint,
+				context,
+				devicePort,
+				initialObs,
+				rawJsonText: text.slice("GOAL_FAST_SUBGOAL:".length).trim(),
+				stepStartedAtMs,
+				targetId,
+			});
+		}
 		if (text.startsWith("GOAL_DONE:")) {
 			return {
 				actionsDelta: 1,
@@ -281,6 +344,81 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		};
 	}
 
+	private async executeFastSubGoal(input: {
+		readonly baseCheckpoint: GoalCheckpoint;
+		readonly context: GoalStepContext;
+		readonly devicePort: DeviceGoalPort;
+		readonly initialObs: DeviceGoalObservationResult | undefined;
+		readonly rawJsonText: string;
+		readonly stepStartedAtMs: number;
+		readonly targetId: string | null;
+	}): Promise<GoalStepOutcome> {
+		const {
+			baseCheckpoint,
+			context,
+			devicePort,
+			initialObs,
+			rawJsonText,
+			stepStartedAtMs,
+			targetId,
+		} = input;
+		const bypass = (note: string, summary: string): GoalStepOutcome => ({
+			actionsDelta: 1,
+			checkpoint: { ...baseCheckpoint, note },
+			kind: "continue",
+			nextRunAfterMs: 150,
+			stage: "operating",
+			stagnantObservations: 0,
+			summary,
+		});
+
+		if (targetId === null || !isFastPathDeviceGoalPort(devicePort)) {
+			return bypass(
+				"[FAST_PATH_BYPASS: reason=fast_path_port_unavailable]",
+				"fast_path:port_unavailable",
+			);
+		}
+		const fenceState = await devicePort.getFenceNegotiationState(targetId, context.signal);
+		if (!fenceState.supported) {
+			return bypass(
+				"[FAST_PATH_BYPASS: reason=target_fence_unsupported]",
+				"fast_path:fence_unsupported",
+			);
+		}
+
+		let spec: SubGoalSpec;
+		try {
+			spec = parsePlannerFastSubGoalSpec({
+				fenceState,
+				goalId: context.goal.id,
+				goalVersion: context.goal.version,
+				initialObs,
+				modelTurns: context.goal.usage.modelTurns,
+				rawJsonText,
+			});
+		} catch (error) {
+			const msg = error instanceof Error ? error.message.slice(0, 240) : "invalid_json";
+			return bypass(`[FAST_PATH_INVALID_SPEC: ${msg}]`, "fast_path:invalid_subgoal_spec");
+		}
+
+		const fastCallsUsed = this.fastCallsByGoal.get(context.goal.id) ?? 0;
+		const fastResult = await this.fastPathRunner.runSubGoal({
+			baseCheckpoint,
+			budget: context.goal.budget,
+			currentUsage: { ...context.goal.usage, actions: context.goal.usage.actions + 1 },
+			durableConversationId: context.goal.durableConversationId,
+			fastCallsUsedInGoal: fastCallsUsed,
+			persistCheckpoint: context.persistCheckpoint,
+			port: devicePort,
+			signal: context.signal,
+			spec,
+			stepStartedAtMs,
+			targetId,
+		});
+		this.fastCallsByGoal.set(context.goal.id, fastCallsUsed + fastResult.fastCallsMade);
+		return mapFastPathRunToGoalOutcome(fastResult, context.goal.stopPolicy.pauseOnHumanTakeover);
+	}
+
 	async onPause(goal: GoalRecord): Promise<void> {
 		const devicePort = this.port();
 		if (devicePort === undefined || goal.targetId === null) return;
@@ -288,6 +426,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 	}
 
 	async onStop(goal: GoalRecord, emergency: boolean): Promise<void> {
+		this.fastCallsByGoal.delete(goal.id);
 		const devicePort = this.port();
 		if (devicePort === undefined) return;
 		if (emergency) {

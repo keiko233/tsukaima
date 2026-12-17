@@ -433,6 +433,7 @@ export function createPlatformExecutionGraph(params: {
 	const goalCoordinator = new LifecycleGoalCoordinator({
 		conversationHost: host.conversationHost,
 		domainDatabase: host.domainDatabase,
+		env,
 		hooks,
 		onGoalSessionStarted: async (goal) => {
 			turnAuth.registerGoalPrincipal(goal.durableConversationId, {

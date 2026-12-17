@@ -14,6 +14,12 @@ import type { TanStackConversationHost } from "@tsukaima/core";
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
 import { DeviceGoalAdapter, type DeviceGoalPort } from "../services/goals/device-goal-adapter.ts";
+import {
+	createFastPathDeviceGoalPort,
+	raceWithTimeoutAndSignal,
+	type FastPathDeviceGoalPort,
+	type FastPathPortOptions,
+} from "../services/goals/fast-path-port-wiring.ts";
 import { GoalAdapterRegistry, WorkflowGoalAdapter } from "../services/goals/goal-adapter.ts";
 import { runGoalHostTurn } from "../services/goals/goal-host-turn.ts";
 import { GoalNotifier } from "../services/goals/goal-notifier.ts";
@@ -27,6 +33,7 @@ import type { SessionMessagingService } from "../services/session-messaging.ts";
 export interface GoalCoordinatorDeps {
 	readonly conversationHost: () => TanStackConversationHost | undefined;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
+	readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 	readonly hooks: HookBus;
 	readonly onGoalSessionStarted?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly pluginHost: () => PluginHost;
@@ -37,63 +44,21 @@ export interface GoalCoordinatorDeps {
 const DEFAULT_OBSERVE_TIMEOUT_MS = 30_000;
 const DEFAULT_HAS_TARGET_TIMEOUT_MS = 10_000;
 
-export interface PluginDeviceGoalPortOptions {
+export interface PluginDeviceGoalPortOptions extends FastPathPortOptions {
 	readonly hasTargetTimeoutMs?: number | undefined;
 	readonly observeTimeoutMs?: number | undefined;
-}
-
-async function raceWithTimeoutAndSignal<T>(
-	promise: Promise<T>,
-	timeoutMs: number,
-	timeoutMessage: string,
-	signal?: AbortSignal,
-): Promise<T> {
-	if (signal?.aborted) {
-		throw signal.reason instanceof Error
-			? signal.reason
-			: new Error(String(signal.reason ?? "aborted"));
-	}
-	promise.catch(() => {});
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	let onAbort: (() => void) | undefined;
-	try {
-		return await Promise.race([
-			promise,
-			new Promise<never>((_resolve, reject) => {
-				timer = setTimeout(() => {
-					reject(new Error(timeoutMessage));
-				}, timeoutMs);
-				timer.unref?.();
-				if (signal !== undefined) {
-					onAbort = () => {
-						reject(
-							signal.reason instanceof Error
-								? signal.reason
-								: new Error(String(signal.reason ?? "aborted")),
-						);
-					};
-					signal.addEventListener("abort", onAbort, { once: true });
-				}
-			}),
-		]);
-	} finally {
-		if (timer !== undefined) clearTimeout(timer);
-		if (signal !== undefined && onAbort !== undefined) {
-			signal.removeEventListener("abort", onAbort);
-		}
-	}
 }
 
 export function createPluginDeviceGoalPort(
 	pluginHost: () => PluginHost,
 	options?: PluginDeviceGoalPortOptions,
-): DeviceGoalPort {
+): FastPathDeviceGoalPort {
 	const observeTimeoutMs = Math.max(1, options?.observeTimeoutMs ?? DEFAULT_OBSERVE_TIMEOUT_MS);
 	const hasTargetTimeoutMs = Math.max(
 		1,
 		options?.hasTargetTimeoutMs ?? DEFAULT_HAS_TARGET_TIMEOUT_MS,
 	);
-	return {
+	const basePort: DeviceGoalPort = {
 		async emergencyStop(targetId?: string): Promise<void> {
 			await pluginHost().invokeRpc(DEVICE_EMERGENCY_STOP_RPC, {
 				clearWatchers: true,
@@ -153,6 +118,7 @@ export function createPluginDeviceGoalPort(
 			return res as DeviceActionPolicyState | undefined;
 		},
 	};
+	return createFastPathDeviceGoalPort(basePort, pluginHost, options);
 }
 
 function isExternalGoalEvent(payload: unknown): payload is ExternalGoalEvent {
@@ -180,8 +146,11 @@ export class LifecycleGoalCoordinator {
 		this.log = deps.runtimeLog.child("tsukaima::server::goals");
 		const repo = new GoalRepository(deps.domainDatabase);
 		const adapters = new GoalAdapterRegistry();
+		const env = deps.env ?? process.env;
 		adapters.register(new WorkflowGoalAdapter());
-		adapters.register(new DeviceGoalAdapter(() => createPluginDeviceGoalPort(deps.pluginHost)));
+		adapters.register(
+			new DeviceGoalAdapter(() => createPluginDeviceGoalPort(deps.pluginHost), { env }),
+		);
 
 		const emitUpdate = (goal: GoalRecord, event?: GoalEvent): void => {
 			deps.hooks.emitDetached("goal.updated", {

@@ -389,6 +389,18 @@ export class GoalRunner {
 				const stepPromise = adapter.executeStep({
 					goal: runningGoal,
 					pendingMessages: queued,
+					persistCheckpoint: (nextCheckpoint) => {
+						const ok = this.repo.updateRunningCheckpoint(
+							runningGoal.id,
+							runningGoal.version,
+							nextCheckpoint,
+						);
+						if (ok) {
+							runningGoal = { ...runningGoal, checkpoint: nextCheckpoint };
+							if (nextCheckpoint.sideEffectPending) sideEffectMarked = true;
+						}
+						return ok;
+					},
 					runModelTurn: async (prompt, options) => {
 						if (
 							!sideEffectMarked &&
