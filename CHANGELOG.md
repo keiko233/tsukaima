@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.61.0] - 2026-12-17
+
+### Added
+- core,server: add runtime capability fingerprint and durable session epoch delta (#296) (f2ebd166)
+- core: add Chat step-budget wrap-up, device-to-goal handoff guard, and fallback reply (#295) (105844fc)
+- device-control: add Chat-vs-Goal routing hints to turnContext and device_observe (#294) (be4cd9e4)
+- server: route Fast-Path visual decisions through the plugin model API (#298) (e9c07692)
+
+### Changed
+- specs: add Chat step-budget guard, device-to-goal handoff, and runtime epoch spec (#293) (9d08e583)
+
 ## [0.60.1] - 2026-12-17
 
 ### Fixed
