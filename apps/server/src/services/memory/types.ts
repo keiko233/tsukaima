@@ -100,6 +100,7 @@ export interface MemoryListFilters {
 	readonly kind?: string | undefined;
 	readonly limit?: number | undefined;
 	readonly offset?: number | undefined;
+	readonly projectId?: string | undefined;
 	readonly query?: string | undefined;
 	readonly scope?: MemoryScope | undefined;
 	readonly status?: MemoryStatus | undefined;
