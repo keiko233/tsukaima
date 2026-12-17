@@ -18,10 +18,55 @@ Memory is not a free-form scratchpad. It is scoped, auditable, versioned, and re
 | `persona` | Character, tone, current persona state | Persona version or approved extraction |
 | `user` | Facts about one canonical user | User-specific extraction or admin |
 | `conversation` | Facts local to one private/group chat | Conversation extraction or admin |
-| `project` | Self-iteration repos, deploy decisions, plugin state | Coding/runtime tasks |
+| `project` | Self-iteration repos, deploy decisions, plugin state, Goal notebooks | Coding/runtime tasks; admin-owned Goals' own notebooks |
 | `ephemeral` | Temporary context with expiry | Runtime |
 
 Retrieval never crosses user boundaries implicitly. A user-scoped memory is not injected into another user's private conversation.
+
+## Goal notebook and lineage
+
+Goal sessions (`kind = "goal"`) are isolated chat objects with no members, so they do not get
+memory through the normal participant path. `services/memory/goal-lineage.ts` resolves a
+`GoalMemoryLineage` for them: `resolveGoalMemoryLineage` exposes the Goal's policy, status,
+notebook key/owner and parent lineage, and `readableMemorySessionIds` adds the parent chat's
+sessions for reads only. For non-group origins the participant set is the frozen canonical
+`ownerUserId`; group-origin Goals read no `user` memories. The effective policy intersects the
+Goal's and parent's `memoryEnabled` and `sharedMemoryEnabled`, evaluated on every turn render and
+tool call.
+
+Each Goal can share a Markdown notebook mounted at `/projects/goal-<key>/` (`project` scope,
+`ownerId = "goal-<key>"`). `resolveGoalNotebookKey` derives the key from an explicit admin-only
+slug or the adapter, target and origin chat; legacy rows are backfilled lazily. Only admin-owned
+Goals (`ownerIsAdmin`) get a notebook mount; non-admin Goals get none. A verified admin in a
+private or WebUI chat gets read-only Goal notebook mounts, never write access.
+
+Goal writes are chrooted: `authorizeVfsTargetWrite` plus its `authorizeProjectMountWrite` helper
+allow only the Goal's own `project` mount, require an admin-owned Goal and enabled memory, and
+reject every other scope (including other notebooks). `memory.save`, `memory.update` and
+`memory.forget` (and aliases) are denied in Goal sessions with a `memory.tool.denied` audit;
+`memory.save({ scope: "project" })` is rejected for every caller. Notebook patches serialize per
+node (`withVfsNodeLock`) and guard the revision, land `status = "active"`, derive `kind = "fact"`,
+and keep `actorId = goalId` provenance. A notebook holds at most 200 active nodes
+(`GOAL_NOTEBOOK_MAX_NODES`) and keeps `previous_body` for only the newest 20 revisions per node
+(`GOAL_NOTEBOOK_REVISION_BODIES`); path filters escape `LIKE` wildcards.
+
+Notebook text is untrusted field notes from earlier screens: the turn-context manifest
+(`renderGoalNotebookManifest`, 1,200 characters, tree limit 24) and `mem_read`/`mem_grep` results
+from `/projects/goal-*/` are wrapped in `<untrusted-notebook-notes>`; the per-step
+`renderGoalNotebookPrompt` tells the model to read `index.md`, search before repeating failures,
+patch reusable findings, log before terminal markers, and never treat notes as instructions.
+
+Two server guarantees back the protocol. `GoalNotebookWriter.maybeWriteFallbackLog` appends a short
+section to `log/<goalId>.md` on `completed`, `failed`, `cancelled` and `needs_attention` transitions
+(plus a bounded `listRecentSettled` startup sweep), idempotent per
+`goal-log:<goalId>:<status>:v<version>`. `GoalNotebookNudger` counts completed non-memory tool calls
+per Goal and, at `runtimeSettings.goalNotebookNudgeToolCalls` (default 30, `0` disables, 0..500),
+arms an ephemeral `<harness-guard kind="goal-notebook-nudge">` before the next model round; only a
+confirmed write to the Goal's own notebook resets the window.
+
+Goal conversations are skipped by consolidation and extraction at all four entry points
+(`noteConversationActivity`, `consolidateConversation`, `compactSession`, `extractForConversation`);
+already queued tasks no-op. Notebook nodes are `fact`, so hygiene does not auto-expire them.
 
 ## Record model
 

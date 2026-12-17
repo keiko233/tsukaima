@@ -27,7 +27,7 @@ The [Scoped Memory VFS spec](scoped-memory-vfs.md) upgrades flat memory rows to 
 hierarchical Markdown virtual filesystem with FTS5 `trigram` indexing, file-native `mem_*` tools,
 and modular decomposition of the memory and turn-context services.
 
-The [Goal Notebook Memory spec](goal-notebook-memory.md) gives Goal sessions read-only memory lineage from their parent chat, a per-notebook `/projects/goal-<key>/` VFS mount that only admin-owned Goals can write, a prompt and server-guarantee note-taking protocol, and closes Goal write access to chat-scoped memory.
+The [Goal Notebook Memory spec](goal-notebook-memory.md) gives Goal sessions read-only memory lineage from their parent chat, a per-notebook `/projects/goal-<key>/` VFS mount that only admin-owned Goals can write, a prompt and server-guarantee note-taking protocol, and closes Goal write access to chat-scoped memory (ADR `0012`, migration `0032_goal_notebook_key.sql`).
 
 The [Goal Execution Surface spec](goal-execution-surface.md) defines the first-class long-running Goal Session / Goal Run surface (`tsukaima/goal`, migration `0030`, ADR `0011`), non-blocking chat orchestration (`goal_start` / `goal_send` / `goal_pause` / `goal_resume` / `goal_stop`), domain-agnostic `GoalAdapter` (`workflow`, `device`), surface & caller isolation, local action-policy loop hardening, and WebUI Goals management.
 

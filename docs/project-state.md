@@ -24,6 +24,7 @@ This file is the cross-session handoff record. Update it whenever implementation
   governed fail-closed IM-to-Workspace delegation, unified timezone-aware scheduling with
   quiet-hours deferral, and explicit plugin runtime boundaries (`Batch 4`).
 - Goal Execution Surface (`docs/specs/goal-execution-surface.md`, ADR `0011`, migration `0030_goal_execution_surface.sql`) is implemented as a peer surface to Chat and Coding Workspace (`chatKind = "goal"`, `tsukaima/goal`): dedicated `goals` and `goal_events` tables, non-blocking `goal_*` tools, independent `GoalRunner` (never holding parent chat locks), domain-agnostic `GoalAdapter` (`WorkflowGoalAdapter`, `DeviceGoalAdapter`), strict surface/privilege isolation, hardened `LocalActionPolicyEngine` (`device_policy` primary with `device_autopilot` compatibility alias; migrated away from misleading "自动驾驶"/"Autopilot" copy), and `/goals` WebUI management.
+- Goal notebook memory (`docs/specs/goal-notebook-memory.md`, ADR `0012`, migration `0032_goal_notebook_key.sql`) is implemented: Goal sessions read parent-chat conversation memory plus the frozen owner's `user` memory for non-group origins, share admin-owned `/projects/goal-<key>/` notebooks through `mem_patch` under a write chroot with quotas, receive a per-step notebook prompt and an ephemeral `goalNotebookNudgeToolCalls` nudge, get an idempotent terminal journal fallback, and are skipped by consolidation and extraction.
 - Bun workspace, strict TypeScript config, domain schema/migrations, Pi Durable Bun SQLite adapter, startup lifecycle, Elysia + oRPC API, and React/TanStack WebUI exist.
 - Implemented packages:
   - `packages/contracts`: message, conversation policy, activity window, submission, and admin event schemas.
@@ -226,7 +227,7 @@ This file is the cross-session handoff record. Update it whenever implementation
 - `docs/operations/quality.md`
 - `docs/operations/runbook.md`
 - `docs/reviews/implementation-review-2026-11-12.md`
-- ADRs 0001–0007
+- ADRs 0001–0012
 
 This file may fall behind individual documents during rapid edits, but the documents above should always contain the most detailed truth.
 
