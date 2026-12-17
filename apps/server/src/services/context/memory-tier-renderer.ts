@@ -4,7 +4,9 @@ import type { TurnContextRequest } from "@tsukaima/core";
 import type { ConversationPolicy, MemoryVfsTreeEntry, WarmStatePayload } from "@tsukaima/contracts";
 import { memories, type TsukaimaDatabase } from "@tsukaima/db";
 import { renderWarmStateLines } from "../memory-consolidation.ts";
+import type { GoalMemoryLineage } from "../memory/goal-lineage.ts";
 import type { MemoryRecord, RankedMemory } from "../memory-service.ts";
+import { renderGoalNotebookManifest } from "./goal-notebook-manifest.ts";
 import {
 	recentMessages,
 	resolveContextSession,
@@ -37,6 +39,7 @@ async function buildMemoryScopeFilter(
 	session: { chatKind: string; chatObjectId: string | null; sessionId: string } | undefined,
 	sessionIds: readonly string[],
 	policy: ConversationPolicy,
+	lineage?: GoalMemoryLineage,
 ): Promise<SQL | undefined> {
 	const scopes: SQL[] = [eq(memories.scope, "global")];
 	if (session !== undefined) {
@@ -61,11 +64,29 @@ async function buildMemoryScopeFilter(
 				]),
 			);
 		}
-		const participants = await resolveParticipants(database, targetSessionIds);
-		if (participants.length > 0) {
-			scopes.push(
-				combine([eq(memories.scope, "user"), inArray(memories.subjectUserId, participants)]),
-			);
+		if (session.chatKind === "goal") {
+			// Goals have no members or inbound messages. Only the frozen owner's user memories are
+			// readable, and never for group-origin Goals (their lineage owner is null).
+			if (lineage?.ownerUserId !== null && lineage?.ownerUserId !== undefined) {
+				scopes.push(
+					combine([
+						eq(memories.scope, "user"),
+						inArray(memories.subjectUserId, [lineage.ownerUserId]),
+					]),
+				);
+			}
+			if (lineage?.notebookAllowed === true) {
+				scopes.push(
+					combine([eq(memories.scope, "project"), eq(memories.projectId, lineage.notebookOwnerId)]),
+				);
+			}
+		} else {
+			const participants = await resolveParticipants(database, targetSessionIds);
+			if (participants.length > 0) {
+				scopes.push(
+					combine([eq(memories.scope, "user"), inArray(memories.subjectUserId, participants)]),
+				);
+			}
 		}
 	}
 	const scopeCondition = or(...scopes);
@@ -85,6 +106,7 @@ export type CollectedContextMemories =
 			readonly directives: readonly MemoryRecord[];
 			readonly enabled: true;
 			readonly longTerm: readonly RankedMemory[];
+			readonly notebookManifest: string | undefined;
 			readonly policy: ConversationPolicy;
 			readonly recent: readonly RecentContextMessageRow[];
 			readonly vfsDocs: readonly MemoryVfsTreeEntry[];
@@ -106,10 +128,15 @@ export async function collectContextMemories(
 	const database = deps.database();
 	if (database === undefined) return undefined;
 	const session = resolvedSession ?? (await resolveContextSession(database, durableConversationId));
-	const policy =
+	let policy =
 		session === undefined
 			? await deps.policyService.effectivePolicy()
 			: await deps.policyService.effectivePolicy(session.sessionId);
+	const lineage =
+		session?.chatKind === "goal"
+			? await deps.memoryService.goalMemoryLineage(session.sessionId)
+			: undefined;
+	if (lineage !== undefined) policy = lineage.policy;
 	if (policy.memoryEnabled === false) {
 		return { enabled: false, policy };
 	}
@@ -119,12 +146,21 @@ export async function collectContextMemories(
 			? []
 			: session.chatKind === "workspace"
 				? [session.sessionId]
-				: await deps.memoryService.chatSessionIds(session.sessionId);
+				: session.chatKind === "goal"
+					? [...new Set([session.sessionId, ...(lineage?.parentSessionIds ?? [])])]
+					: await deps.memoryService.chatSessionIds(session.sessionId);
 	const warm =
 		session === undefined || session.chatKind === "workspace"
 			? undefined
 			: await deps.memoryService.warmState(session.sessionId);
-	const scopeFilter = await buildMemoryScopeFilter(deps, database, session, sessionIds, policy);
+	const scopeFilter = await buildMemoryScopeFilter(
+		deps,
+		database,
+		session,
+		sessionIds,
+		policy,
+		lineage,
+	);
 	const query = compact(
 		uniq([
 			...inputs
@@ -172,14 +208,28 @@ export async function collectContextMemories(
 				)
 					.filter((entry) => entry.pinned || entry.headingCount >= 2)
 					.slice(0, 6);
+	const notebookManifest =
+		session === undefined || lineage === undefined
+			? undefined
+			: await renderGoalNotebookManifest(deps, session, lineage);
 
-	return { directives, enabled: true, longTerm, policy, recent, vfsDocs, warm };
+	return {
+		directives,
+		enabled: true,
+		longTerm,
+		notebookManifest,
+		policy,
+		recent,
+		vfsDocs,
+		warm,
+	};
 }
 
 export function formatMemoryContext(
 	deps: ContextRuntimeDeps,
 	input: {
 		readonly directives?: readonly MemoryRecord[];
+		readonly notebookManifest?: string | undefined;
 		readonly ranked: readonly RankedMemory[];
 		readonly vfsDocs?: readonly MemoryVfsTreeEntry[];
 		readonly warm: WarmStatePayload | undefined;
@@ -195,6 +245,11 @@ export function formatMemoryContext(
 		used += line.length + 1;
 		return true;
 	};
+	const notebookManifest = input.notebookManifest?.trim();
+	if (notebookManifest !== undefined && notebookManifest.length > 0) {
+		// The notebook slice is reserved ahead of recall so ordinary memories cannot crowd it out.
+		push(truncateChars(notebookManifest, Math.max(1, memoryBudget - 1), MEMORY_TRUNCATION_NOTE));
+	}
 	const pool = input.ranked.slice(0, deps.memoryTopK);
 	const rankedIds = new Set(pool.map((entry) => entry.memory.id));
 	const directives: MemoryRecord[] = [];
@@ -276,6 +331,7 @@ export async function renderStandaloneMemories(
 			deps,
 			{
 				directives: collected.directives,
+				notebookManifest: collected.notebookManifest,
 				ranked: collected.longTerm,
 				vfsDocs: collected.vfsDocs,
 				warm: collected.warm?.state,
