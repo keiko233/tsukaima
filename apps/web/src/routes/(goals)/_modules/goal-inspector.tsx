@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useState } from "react";
 import type { GoalRecord } from "@tsukaima/contracts";
@@ -22,6 +23,13 @@ function BudgetRow({ label, value }: { label: string; value: string }) {
 
 function Overview({ goal }: { goal: GoalRecord }) {
 	const { budget, usage } = goal;
+	const notebookLink =
+		goal.notebookKey === null
+			? null
+			: {
+					key: goal.notebookKey,
+					search: { scope: "project" as const, projectId: `goal-${goal.notebookKey}` },
+				};
 	return (
 		<div className="space-y-4 p-3.5 text-xs">
 			<section>
@@ -40,6 +48,25 @@ function Overview({ goal }: { goal: GoalRecord }) {
 					</p>
 				) : null}
 			</section>
+			{notebookLink ? (
+				<section className="space-y-1.5">
+					<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+						{m.goals_notebook_label()}
+					</div>
+					<div className="flex items-center justify-between gap-2">
+						<code className="min-w-0 break-all font-mono text-[11px] text-ink">
+							{notebookLink.key}
+						</code>
+						<Link
+							to="/memories"
+							search={notebookLink.search}
+							className="shrink-0 text-[11px] font-medium text-accent-ink underline-offset-4 hover:underline"
+						>
+							{m.goals_notebook_open()}
+						</Link>
+					</div>
+				</section>
+			) : null}
 			<GoalRecoveryCard goal={goal} />
 			<section className="space-y-1.5">
 				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">

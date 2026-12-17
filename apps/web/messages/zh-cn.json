@@ -1413,6 +1413,8 @@
 	"goals_events_heading": "事件时间线",
 	"goals_events_empty": "暂无事件记录。",
 	"goals_tab_overview": "概览",
+	"goals_notebook_label": "笔记簿",
+	"goals_notebook_open": "查看记忆",
 	"goals_fast_path_model": "Fast-Path 模型",
 	"goals_fast_path_model_unconfigured": "未配置",
 	"goals_trace_source_planner": "规划器",

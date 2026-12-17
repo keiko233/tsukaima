@@ -1413,6 +1413,8 @@
 	"goals_events_heading": "Event Timeline",
 	"goals_events_empty": "No events recorded yet.",
 	"goals_tab_overview": "Overview",
+	"goals_notebook_label": "Notebook",
+	"goals_notebook_open": "Open memories",
 	"goals_fast_path_model": "Fast-Path model",
 	"goals_fast_path_model_unconfigured": "not configured",
 	"goals_trace_source_planner": "Planner",
