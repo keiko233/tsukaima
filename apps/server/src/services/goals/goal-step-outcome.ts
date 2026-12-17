@@ -51,8 +51,10 @@ export async function applyGoalStepOutcome(
 	latest: GoalRecord,
 	outcome: GoalStepOutcome,
 	nextUsage: GoalUsage,
+	options?: { readonly hasPendingWakeup?: boolean | undefined },
 ): Promise<void> {
 	const nowIso = new Date(deps.now()).toISOString();
+	const hasPendingWakeup = options?.hasPendingWakeup === true;
 
 	if (outcome.kind === "complete") {
 		const reset = resetRecoveryCheckpoint(latest, outcome.checkpoint);
@@ -157,10 +159,11 @@ export async function applyGoalStepOutcome(
 
 	if (outcome.kind === "wait") {
 		const reset = resetRecoveryCheckpoint(latest, outcome.checkpoint);
+		// If a watcher or steer arrived while this step was running, park only briefly (nextRunAt=now)
+		// so the wakeup is never lost and survives restart recovery.
+		const effectiveDelayMs = hasPendingWakeup ? 0 : outcome.nextRunAfterMs;
 		const nextRunAt =
-			outcome.nextRunAfterMs === undefined
-				? null
-				: new Date(deps.now() + outcome.nextRunAfterMs).toISOString();
+			effectiveDelayMs === undefined ? null : new Date(deps.now() + effectiveDelayMs).toISOString();
 		const waiting = deps.repo.transition(
 			latest.id,
 			latest.version,
@@ -176,19 +179,26 @@ export async function applyGoalStepOutcome(
 				status: "waiting",
 				usage: nextUsage,
 			},
-			{ eventType: "waiting", payload: { nextRunAt, reason: outcome.reason } },
+			{
+				eventType: "waiting",
+				payload: {
+					...(hasPendingWakeup ? { immediateWakeup: true } : {}),
+					nextRunAt,
+					reason: outcome.reason,
+				},
+			},
 		);
 		if (waiting !== null) {
 			deps.emitUpdate(waiting.goal, waiting.event);
 			if (reset.recovery !== undefined) {
 				deps.recovery.recordReset(waiting.goal, reset.recovery);
 			}
-			deps.scheduleIdleAware(waiting.goal, outcome.nextRunAfterMs);
+			deps.scheduleIdleAware(waiting.goal, effectiveDelayMs);
 		}
 		return;
 	}
 
-	const delayMs = outcome.nextRunAfterMs ?? 250;
+	const delayMs = hasPendingWakeup ? 0 : (outcome.nextRunAfterMs ?? 250);
 	const nextRunAt = new Date(deps.now() + delayMs).toISOString();
 	const reset = resetRecoveryCheckpoint(latest, outcome.checkpoint);
 	const continued = deps.repo.transition(
@@ -219,4 +229,130 @@ export async function applyGoalStepOutcome(
 		}
 		deps.scheduleIdleAware(continued.goal, delayMs);
 	}
+}
+
+export async function applyGoalStepError(
+	deps: GoalStepOutcomeDeps,
+	latest: GoalRecord,
+	input: {
+		readonly error: unknown;
+		readonly onStepError?: ((goalId: string, reason: string) => void) | undefined;
+		readonly stepStartMs: number;
+		readonly timedOut: boolean;
+		readonly timeoutReason: string;
+		readonly toolCalls: number;
+		readonly turnStarted: boolean;
+	},
+): Promise<{ readonly clearWakeups: boolean }> {
+	const errorReason = input.timedOut
+		? input.timeoutReason
+		: input.error instanceof Error
+			? input.error.message
+			: String(input.error);
+	const failures = latest.usage.consecutiveFailures + 1;
+	const exceeded = failures >= latest.budget.maxConsecutiveFailures;
+	const unknownSideEffect = latest.checkpoint.sideEffectPending;
+	const reason = unknownSideEffect
+		? `unknown_action_outcome_after_error:${errorReason}`
+		: errorReason;
+	const autoRecoverEnabled = latest.stopPolicy.autoRecover?.enabled === true;
+	const requiresAttention = exceeded || unknownSideEffect;
+	const nowMs = deps.now();
+	const nowIso = new Date(nowMs).toISOString();
+	const failureUsage: GoalUsage = {
+		...latest.usage,
+		consecutiveFailures: failures,
+		modelTurns: latest.usage.modelTurns + (input.turnStarted ? 1 : 0),
+		wallTimeMs: latest.usage.wallTimeMs + (nowMs - input.stepStartMs),
+	};
+	const failureCheckpoint: GoalCheckpoint = unknownSideEffect
+		? {
+				...latest.checkpoint,
+				lastReason: reason,
+				sideEffectPending: false,
+				updatedAt: nowIso,
+			}
+		: latest.checkpoint;
+	input.onStepError?.(latest.id, reason);
+	const failureEventPayload = {
+		consecutiveFailures: failures,
+		error: reason,
+		...(input.timedOut ? { ranMs: nowMs - input.stepStartMs, toolCalls: input.toolCalls } : {}),
+	};
+
+	if (autoRecoverEnabled) {
+		const recoveryResult = await deps.recovery.handleFailure({
+			checkpoint: failureCheckpoint,
+			classificationContext: {
+				consecutiveFailuresExhausted: exceeded,
+				sideEffectUnknown: unknownSideEffect,
+			},
+			failureReason: reason,
+			goal: latest,
+			reason,
+			usage: failureUsage,
+		});
+		if (recoveryResult.handled) return { clearWakeups: true };
+		const checkpoint = recoveryResult.checkpoint ?? failureCheckpoint;
+		const updated = deps.repo.transition(
+			latest.id,
+			latest.version,
+			{
+				checkpoint,
+				failureReason: reason,
+				lastHeartbeatAt: nowIso,
+				nextRunAt: null,
+				status: "needs_attention",
+				usage: failureUsage,
+			},
+			{ eventType: "needs_attention", payload: failureEventPayload },
+		);
+		if (updated !== null) {
+			deps.emitUpdate(updated.goal, updated.event);
+			await notifyBestEffort(deps.notifier, updated.goal, updated.event);
+		}
+		return { clearWakeups: true };
+	}
+
+	if (requiresAttention) {
+		const updated = deps.repo.transition(
+			latest.id,
+			latest.version,
+			{
+				checkpoint: failureCheckpoint,
+				failureReason: reason,
+				lastHeartbeatAt: nowIso,
+				nextRunAt: null,
+				status: "needs_attention",
+				usage: failureUsage,
+			},
+			{ eventType: "needs_attention", payload: failureEventPayload },
+		);
+		if (updated !== null) {
+			deps.emitUpdate(updated.goal, updated.event);
+			await notifyBestEffort(deps.notifier, updated.goal, updated.event);
+		}
+		return { clearWakeups: true };
+	}
+
+	const retryDelayMs = Math.min(5_000, failures * 500);
+	const nextRunAt = new Date(nowMs + retryDelayMs).toISOString();
+	const updated = deps.repo.transition(
+		latest.id,
+		latest.version,
+		{
+			checkpoint: failureCheckpoint,
+			failureReason: reason,
+			lastHeartbeatAt: nowIso,
+			nextRunAt,
+			status: "waiting",
+			usage: failureUsage,
+		},
+		{ eventType: "progress", payload: failureEventPayload },
+	);
+	if (updated !== null) {
+		deps.emitUpdate(updated.goal, updated.event);
+		deps.scheduleIdleAware(updated.goal, retryDelayMs);
+	}
+	return { clearWakeups: false };
 }

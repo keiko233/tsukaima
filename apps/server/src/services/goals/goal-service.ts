@@ -83,6 +83,28 @@ function deriveGoalTitle(input: GoalCreateInput): string {
 	return firstLine.length <= 72 ? firstLine : `${firstLine.slice(0, 69)}...`;
 }
 
+function formatWatcherWakeupDetail(event: ExternalGoalEvent): string {
+	const watcherId =
+		typeof event.payload?.watcherId === "string" ? event.payload.watcherId : undefined;
+	const detail = typeof event.payload?.detail === "string" ? event.payload.detail : undefined;
+	const parts = [
+		"watcher.triggered",
+		...(watcherId === undefined ? [] : [`watcherId=${watcherId}`]),
+		...(event.targetId === undefined ? [] : [`target=${event.targetId}`]),
+	];
+	return detail === undefined ? parts.join(" ") : `${parts.join(" ")}: ${detail}`;
+}
+
+function formatActionFinishedWakeupDetail(event: ExternalGoalEvent, status: string): string {
+	const parts = [
+		"action_finished",
+		`status=${status}`,
+		...(event.executionId === undefined ? [] : [`executionId=${event.executionId}`]),
+		...(event.targetId === undefined ? [] : [`target=${event.targetId}`]),
+	];
+	return event.reason === undefined ? parts.join(" ") : `${parts.join(" ")}: ${event.reason}`;
+}
+
 export class GoalService {
 	private readonly activeCapabilities: (() => ReadonlySet<string>) | undefined;
 	private readonly adapters: GoalAdapterRegistry;
@@ -567,8 +589,11 @@ export class GoalService {
 					);
 					if (cleared !== null) {
 						this.emit(cleared.goal, cleared.event);
-						if (cleared.goal.status === "waiting") {
-							this.runner.schedule(cleared.goal.id, 0);
+						if (cleared.goal.status === "waiting" || cleared.goal.status === "running") {
+							this.runner.notifyExternalWakeup(
+								cleared.goal.id,
+								formatActionFinishedWakeupDetail(event, status),
+							);
 						}
 					}
 				}
@@ -607,8 +632,8 @@ export class GoalService {
 				});
 				if (!duplicate) {
 					this.emit(goal, recorded);
-					if (goal.status === "waiting") {
-						this.runner.schedule(goal.id, 0);
+					if (goal.status === "waiting" || goal.status === "running") {
+						this.runner.notifyExternalWakeup(goal.id, formatWatcherWakeupDetail(event));
 					}
 				}
 				continue;

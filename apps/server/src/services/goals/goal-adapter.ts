@@ -70,6 +70,7 @@ export interface GoalTurnImage {
 export interface GoalStepContext {
 	readonly goal: GoalRecord;
 	readonly pendingMessages: readonly string[];
+	readonly pendingWakeups?: readonly string[] | undefined;
 	readonly persistCheckpoint?: ((checkpoint: GoalCheckpoint) => boolean) | undefined;
 	readonly runModelTurn: (
 		prompt: string,
@@ -131,6 +132,10 @@ export class WorkflowGoalAdapter implements GoalAdapter {
 			context.pendingMessages.length === 0
 				? ""
 				: `\nRecent user instructions:\n${context.pendingMessages.map((m) => `- ${m}`).join("\n")}`;
+		const wakeupBlock =
+			context.pendingWakeups === undefined || context.pendingWakeups.length === 0
+				? ""
+				: `\nWakeup events since last step:\n${context.pendingWakeups.map((w) => `- ${w}`).join("\n")}`;
 		const constraintsBlock =
 			context.goal.constraints.length === 0
 				? ""
@@ -141,6 +146,7 @@ export class WorkflowGoalAdapter implements GoalAdapter {
 			`Current stage: ${context.goal.stage}`,
 			`Turn ${context.goal.usage.modelTurns + 1}/${context.goal.budget.maxModelTurns}`,
 			constraintsBlock,
+			wakeupBlock,
 			steerBlock,
 			`Reply with a concise progress update. Prefix with "GOAL_DONE:" when complete, "GOAL_WAIT:" to pause for external events, or "GOAL_ATTENTION:" if user input is needed.`,
 		]
