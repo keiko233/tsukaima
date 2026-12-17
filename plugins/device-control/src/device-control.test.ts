@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
+import type { DeviceObserveOptions } from "@tsukaima/contracts";
 import {
 	createPluginContext,
 	LocalIngressBridge,
@@ -21,8 +22,10 @@ import {
 	DEVICE_LIST_TOOL,
 	DEVICE_OBSERVE_TOOL,
 	DEVICE_WATCH_TOOL,
+	decodePngToRgba,
 	deviceControlManifest,
 	deviceControlPlugin,
+	encodeRgbaToPng,
 } from "./index.ts";
 
 interface Harness {
@@ -155,6 +158,7 @@ async function createControlPlaneHarness(
 					height: input.height ?? 1080,
 					id: `media-${mediaRecords.length + 1}`,
 					kind: input.kind,
+					...(input.metadata === undefined ? {} : { metadata: input.metadata }),
 					mimeType: input.mimeType ?? "image/png",
 					sha256: "deadbeef",
 					sizeBytes: input.bytes.byteLength,
@@ -202,6 +206,21 @@ function parseToolJson(result: {
 	readonly content: readonly { readonly text: string }[];
 }): unknown {
 	return JSON.parse(result.content[0]?.text ?? "{}");
+}
+
+function makeSolidPngBase64(
+	width: number,
+	height: number,
+	rgb: readonly [number, number, number],
+): string {
+	const data = new Uint8Array(width * height * 4);
+	for (let index = 0; index < data.byteLength; index += 4) {
+		data[index] = rgb[0];
+		data[index + 1] = rgb[1];
+		data[index + 2] = rgb[2];
+		data[index + 3] = 255;
+	}
+	return Buffer.from(encodeRgbaToPng({ data, height, width })).toString("base64");
 }
 
 describe("plugins/device-control <-> tools/device-node end-to-end", () => {
@@ -599,6 +618,159 @@ describe("plugins/device-control <-> tools/device-node end-to-end", () => {
 			await client.close();
 			await harness.cleanup();
 			vlaServer.stop(true);
+		}
+	});
+
+	test("applies ROI zoom server-side and reports global coordinates when the edge driver ignores roi", async () => {
+		const harness = await createControlPlaneHarness();
+		const targetId = "android:test-roi";
+		const driver = new MockDeviceDriver([
+			{
+				activeApp: { packageName: "com.example.game", title: "Example Game" },
+				frameBase64: makeSolidPngBase64(320, 180, [20, 24, 34]),
+				label: "Example Game Target",
+				platform: "android",
+				resolution: { height: 180, width: 320 },
+				targetId,
+				uiNodes: [],
+			},
+		]);
+		const observeOptions: DeviceObserveOptions[] = [];
+		const origObserve = driver.observe.bind(driver);
+		driver.observe = async (options) => {
+			observeOptions.push(options);
+			const observation = await origObserve(options);
+			if (observation.frame === undefined) return observation;
+			return { ...observation, frame: { ...observation.frame, somAnnotated: false } };
+		};
+		const client = new DeviceNodeClient({
+			authToken: "secret-edge-token",
+			drivers: [driver],
+			gatewayUrl: harness.endpoint,
+			nodeId: "node-roi",
+		});
+		await client.connect();
+		try {
+			const roi = { height: 500, width: 500, x: 250, y: 250 };
+			const result = await harness.context.tools.invoke(
+				DEVICE_OBSERVE_TOOL,
+				{ includeUiTree: false, roi, somGrid: true, targetId },
+				{ chatKind: "webui", isAdmin: true },
+			);
+			expect(result.ok).toBe(true);
+			if (!result.ok) return;
+			expect(observeOptions[0]?.roi).toEqual(roi);
+			const text = result.result.content[0]?.text ?? "";
+			expect(text).toContain("ROI zoom: global x=250..750, y=250..750");
+			expect(text).toContain(
+				"Coordinates: normalized [0, 1000] x [0, 1000] matching the SoM grid numbers on the image (never use raw image pixel dimensions as coordinates; pass roi to device_observe to zoom into small targets).",
+			);
+			expect(result.result.images?.[0]?.mimeType).toBe("image/jpeg");
+			expect(harness.mediaRecords).toHaveLength(1);
+			expect(harness.mediaRecords[0]?.width).toBe(160);
+			expect(harness.mediaRecords[0]?.height).toBe(90);
+			expect(harness.mediaRecords[0]?.metadata).toEqual(
+				expect.objectContaining({ somAnnotated: true }),
+			);
+		} finally {
+			await client.close();
+			await harness.cleanup();
+		}
+	});
+
+	test("records last action trail, falls back to a fresh observe after a frame-less observeAfter, and overlays goalObserve", async () => {
+		const harness = await createControlPlaneHarness();
+		const targetId = "android:test-trail";
+		const driver = new MockDeviceDriver([
+			{
+				activeApp: { packageName: "com.example.game", title: "Example Game" },
+				frameBase64: makeSolidPngBase64(320, 180, [20, 24, 34]),
+				label: "Example Game Target",
+				platform: "android",
+				resolution: { height: 180, width: 320 },
+				targetId,
+				uiNodes: [],
+			},
+		]);
+		const observeOptions: DeviceObserveOptions[] = [];
+		let dropFrameOnce = false;
+		const origObserve = driver.observe.bind(driver);
+		driver.observe = async (options) => {
+			observeOptions.push(options);
+			const observation = await origObserve(options);
+			if (!dropFrameOnce) return observation;
+			dropFrameOnce = false;
+			const { frame: _dropped, ...rest } = observation;
+			return { ...rest, frameUnavailableReason: "legacy_driver_no_frame" };
+		};
+		const client = new DeviceNodeClient({
+			authToken: "secret-edge-token",
+			drivers: [driver],
+			gatewayUrl: harness.endpoint,
+			nodeId: "node-trail",
+		});
+		await client.connect();
+		try {
+			dropFrameOnce = true;
+			const actResult = await harness.context.tools.invoke(
+				DEVICE_ACT_TOOL,
+				{
+					observeAfter: true,
+					settleMs: 0,
+					steps: [{ action: "tap", kind: "touch", x: 500, y: 500 }],
+					targetId,
+				},
+				{ chatKind: "webui", isAdmin: true },
+			);
+			expect(actResult.ok).toBe(true);
+			if (!actResult.ok) return;
+			expect(observeOptions).toHaveLength(2);
+			expect(observeOptions[0]).toEqual(
+				expect.objectContaining({ includeFrame: true, includeUiTree: true }),
+			);
+			expect(observeOptions[1]).toEqual(
+				expect.objectContaining({
+					includeFrame: true,
+					includeUiTree: false,
+					somGrid: true,
+					targetId,
+				}),
+			);
+			const text = actResult.result.content[0]?.text ?? "";
+			expect(text).toContain('"ok":true');
+			expect(text).toContain(
+				"Coordinates: normalized [0, 1000] x [0, 1000] matching the SoM grid numbers on the image (never use raw image pixel dimensions as coordinates; pass roi to device_observe to zoom into small targets).",
+			);
+			const image = actResult.result.images?.[0];
+			expect(image?.mimeType).toBe("image/png");
+			const surface = decodePngToRgba(new Uint8Array(Buffer.from(image?.data ?? "", "base64")));
+			expect(surface).toBeDefined();
+			if (surface !== undefined) {
+				expect(surface.width).toBe(320);
+				expect(surface.height).toBe(180);
+				const index = (90 * surface.width + 165) * 4;
+				expect(surface.data[index]).toBeGreaterThan(200);
+				expect(surface.data[index + 1]).toBeGreaterThan(100);
+				expect(surface.data[index + 2]).toBeLessThan(60);
+			}
+
+			const goalObservation = (await harness.rpc.invoke("goalObserve", { targetId })) as {
+				readonly frame?: { readonly base64Data: string; readonly mimeType: string };
+			};
+			expect(goalObservation.frame?.mimeType).toBe("image/png");
+			const goalSurface = decodePngToRgba(
+				new Uint8Array(Buffer.from(goalObservation.frame?.base64Data ?? "", "base64")),
+			);
+			expect(goalSurface).toBeDefined();
+			if (goalSurface !== undefined) {
+				const index = (90 * goalSurface.width + 165) * 4;
+				expect(goalSurface.data[index]).toBeGreaterThan(200);
+				expect(goalSurface.data[index + 1]).toBeGreaterThan(100);
+				expect(goalSurface.data[index + 2]).toBeLessThan(60);
+			}
+		} finally {
+			await client.close();
+			await harness.cleanup();
 		}
 	});
 });

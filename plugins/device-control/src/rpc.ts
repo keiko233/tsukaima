@@ -99,7 +99,9 @@ export function registerDeviceControlRpc(
 				...(compactTree === undefined ? {} : { compactTree }),
 			};
 		}
+		const lastActionTrail = gateway.consumeOrPeekActionTrail(targetId);
 		const ingested = await ingestObservationResult(context, observation, true, conversationId, {
+			...(lastActionTrail === undefined ? {} : { lastActionTrail }),
 			somGrid: true,
 		});
 		const inlineImage = ingested.toolResult.images?.[0];

@@ -129,12 +129,32 @@ export function registerDeviceActAndAutopilotTools(
 						totalSteps: outcome.totalSteps,
 					},
 				);
-				if (outcome.observation !== undefined) {
+				let observation = outcome.observation;
+				if (parsed.data.observeAfter && observation?.frame === undefined) {
+					try {
+						observation = await gateway.observe(
+							{
+								includeFrame: true,
+								includeUiTree: false,
+								maxUiNodes: 80,
+								somGrid: true,
+								targetId,
+							},
+							invocation.signal,
+						);
+					} catch {}
+				}
+				if (observation !== undefined) {
+					const lastActionTrail = gateway.consumeOrPeekActionTrail(targetId);
 					const ingested = await ingestObservationResult(
 						context,
-						outcome.observation,
+						observation,
 						true,
 						invocation.conversationId,
+						{
+							...(lastActionTrail === undefined ? {} : { lastActionTrail }),
+							somGrid: true,
+						},
 					);
 					const header = JSON.stringify({
 						abortedReason: outcome.abortedReason,
@@ -191,6 +211,20 @@ export function registerDeviceActAndAutopilotTools(
 								description:
 									"Duration in milliseconds. For pointer/touch action='path' this is applied per segment (default 180, max 2000).",
 								maximum: 10_000,
+								minimum: 0,
+								type: "integer",
+							},
+							holdEndMs: {
+								description:
+									"Optional dwell after reaching the endpoint of a pointer/touch drag or swipe, in milliseconds (0-2000).",
+								maximum: 2_000,
+								minimum: 0,
+								type: "integer",
+							},
+							holdStartMs: {
+								description:
+									"Optional dwell after pressing before moving in a pointer/touch drag or swipe, in milliseconds (0-2000).",
+								maximum: 2_000,
 								minimum: 0,
 								type: "integer",
 							},
