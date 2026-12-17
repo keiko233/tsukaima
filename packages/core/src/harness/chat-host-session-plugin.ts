@@ -222,6 +222,8 @@ export class ChatHostSessionPlugin {
 							providerMessages,
 						);
 						const guarded = evaluateChatStepGuard({
+							consumeGoalNudge: this.deps.options.consumeGoalNudge,
+							conversationId: threadId,
 							maxChatToolSteps: this.deps.options.maxChatToolSteps,
 							providerMessages,
 							run: this.runsByOperation.get(mwCtx.runId) ?? this.activeRuns.get(threadId),

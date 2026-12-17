@@ -214,6 +214,8 @@ export const settingsViewSchema = z.object({
 	models: z.array(modelCatalogEntrySchema).optional(),
 	/** Default lightweight model for cheap pre-model conversation gating. */
 	gateModelId: z.string().optional(),
+	/** Completed non-memory tool calls per Goal before the notebook reminder; `0` disables it. */
+	goalNotebookNudgeToolCalls: z.number().int().min(0).max(500).optional(),
 	/** Default lightweight model for background memory consolidation. */
 	memoryModelId: z.string().optional(),
 	modelProviderId: z.string().optional(),
@@ -237,6 +239,8 @@ export const runtimeSettingsSchema = z.object({
 	chatThinking: thinkingLevelSchema.optional(),
 	/** Default lightweight model id for pre-model conversation gating (`ConversationGatePort`). */
 	gateModelId: z.string().min(1).optional(),
+	/** Completed non-memory tool calls per Goal before the notebook reminder; `0` disables it. */
+	goalNotebookNudgeToolCalls: z.number().int().min(0).max(500).optional(),
 	/** Default model for isolated maintenance (hygiene) workspaces. */
 	hygieneModel: modelSelectionSchema.optional(),
 	logLevel: logLevelSchema,
@@ -261,6 +265,7 @@ export const runtimeSettingsPatchSchema = z
 		chatModel: modelSelectionSchema.nullish(),
 		chatThinking: thinkingLevelSchema.nullish(),
 		gateModelId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
+		goalNotebookNudgeToolCalls: z.number().int().min(0).max(500).nullish(),
 		hygieneModel: modelSelectionSchema.nullish(),
 		logLevel: logLevelSchema.optional(),
 		memoryModelId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
@@ -274,6 +279,7 @@ export const runtimeSettingsPatchSchema = z
 			input.chatModel !== undefined ||
 			input.chatThinking !== undefined ||
 			input.gateModelId !== undefined ||
+			input.goalNotebookNudgeToolCalls !== undefined ||
 			input.hygieneModel !== undefined ||
 			input.logLevel !== undefined ||
 			input.memoryModelId !== undefined ||

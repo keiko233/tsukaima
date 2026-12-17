@@ -49,6 +49,7 @@ export type ChatStepGuardKind =
 	| "step-budget-exhausted"
 	| "device-goal-nudge"
 	| "device-goal-handoff"
+	| "goal-notebook-nudge"
 	| "skill-distillation-nudge";
 
 export interface ChatStepGuardEvaluation<TTool extends { readonly name: string }> {
@@ -192,6 +193,8 @@ function evaluateSkillDistillationNudge<TTool extends { readonly name: string }>
 }
 
 export function evaluateChatStepGuard<TTool extends { readonly name: string }>(input: {
+	readonly consumeGoalNudge?: ((conversationId: string) => string | undefined) | undefined;
+	readonly conversationId?: string | undefined;
 	readonly maxChatToolSteps?: number | undefined;
 	readonly providerMessages: readonly ModelMessage[];
 	readonly run: RunTrackState | undefined;
@@ -202,6 +205,25 @@ export function evaluateChatStepGuard<TTool extends { readonly name: string }>(i
 	const baseMessages = [...input.providerMessages];
 	const baseTools = [...input.tools];
 	const run = input.run;
+	if (
+		input.surface === "goal" &&
+		input.conversationId !== undefined &&
+		input.consumeGoalNudge !== undefined
+	) {
+		const text = input.consumeGoalNudge(input.conversationId);
+		if (text !== undefined && text.length > 0) {
+			const guardText = [
+				'<harness-guard kind="goal-notebook-nudge">',
+				text,
+				"</harness-guard>",
+			].join("\n");
+			return {
+				guardKind: "goal-notebook-nudge",
+				providerMessages: injectEphemeralGuardMessage(baseMessages, guardText),
+				tools: baseTools,
+			};
+		}
+	}
 	if (run === undefined || run.kind !== "chat") {
 		return { guardKind: "none", providerMessages: baseMessages, tools: baseTools };
 	}

@@ -14,6 +14,7 @@ export interface PublicRuntimeSettings {
 	readonly chatModel?: RuntimeSettings["chatModel"];
 	readonly chatThinking?: RuntimeSettings["chatThinking"];
 	readonly gateModelId?: string;
+	readonly goalNotebookNudgeToolCalls?: RuntimeSettings["goalNotebookNudgeToolCalls"];
 	readonly hygieneModel?: RuntimeSettings["hygieneModel"];
 	readonly logLevel: RuntimeSettings["logLevel"];
 	readonly memoryModelId?: string;
@@ -36,6 +37,7 @@ type SettingsValue = {
 	chatModel?: RuntimeSettings["chatModel"];
 	chatThinking?: RuntimeSettings["chatThinking"];
 	gateModelId?: string;
+	goalNotebookNudgeToolCalls?: RuntimeSettings["goalNotebookNudgeToolCalls"];
 	hygieneModel?: RuntimeSettings["hygieneModel"];
 	logLevel: RuntimeSettings["logLevel"];
 	memoryModelId?: string;
@@ -50,6 +52,9 @@ function normalize(input: RuntimeSettings): SettingsValue {
 		...(input.chatModel === undefined ? {} : { chatModel: input.chatModel }),
 		...(input.chatThinking === undefined ? {} : { chatThinking: input.chatThinking }),
 		...(input.gateModelId === undefined ? {} : { gateModelId: input.gateModelId }),
+		...(input.goalNotebookNudgeToolCalls === undefined
+			? {}
+			: { goalNotebookNudgeToolCalls: input.goalNotebookNudgeToolCalls }),
 		...(input.hygieneModel === undefined ? {} : { hygieneModel: input.hygieneModel }),
 		logLevel: input.logLevel,
 		...(input.memoryModelId === undefined ? {} : { memoryModelId: input.memoryModelId }),
@@ -84,6 +89,13 @@ export async function readRuntimeSettings(
 	return parseValue(rows[0]?.value) ?? { logLevel: DEFAULT_LOG_LEVEL };
 }
 
+/** Synchronous read for synchronous runtime decision ports backed by Bun SQLite. */
+export function readRuntimeSettingsSync(database: TsukaimaDatabase | undefined): RuntimeSettings {
+	if (database === undefined) return { logLevel: DEFAULT_LOG_LEVEL };
+	const row = database.select().from(meta).where(eq(meta.key, SETTINGS_KEY)).get();
+	return parseValue(row?.value) ?? { logLevel: DEFAULT_LOG_LEVEL };
+}
+
 /**
  * `TSUKAIMA_LOG_LEVEL` is a bootstrap default for a fresh install, not a per-restart override:
  * the operator's persisted choice (including `trace`) must survive a redeploy. Startup only
@@ -106,6 +118,9 @@ export function publicRuntimeSettings(settings: RuntimeSettings): PublicRuntimeS
 		...(settings.chatModel === undefined ? {} : { chatModel: settings.chatModel }),
 		...(settings.chatThinking === undefined ? {} : { chatThinking: settings.chatThinking }),
 		...(settings.gateModelId === undefined ? {} : { gateModelId: settings.gateModelId }),
+		...(settings.goalNotebookNudgeToolCalls === undefined
+			? {}
+			: { goalNotebookNudgeToolCalls: settings.goalNotebookNudgeToolCalls }),
 		...(settings.hygieneModel === undefined ? {} : { hygieneModel: settings.hygieneModel }),
 		logLevel: settings.logLevel,
 		...(settings.memoryModelId === undefined ? {} : { memoryModelId: settings.memoryModelId }),
@@ -138,6 +153,13 @@ export async function patchRuntimeSettings(
 			? undefined
 			: (patch.gateModelId ?? current.gateModelId);
 	if (gateModelId !== undefined) next.gateModelId = gateModelId;
+	const goalNotebookNudgeToolCalls =
+		patch.goalNotebookNudgeToolCalls === null
+			? undefined
+			: (patch.goalNotebookNudgeToolCalls ?? current.goalNotebookNudgeToolCalls);
+	if (goalNotebookNudgeToolCalls !== undefined) {
+		next.goalNotebookNudgeToolCalls = goalNotebookNudgeToolCalls;
+	}
 	const hygieneModel =
 		patch.hygieneModel === null ? undefined : (patch.hygieneModel ?? current.hygieneModel);
 	if (hygieneModel !== undefined) next.hygieneModel = hygieneModel;

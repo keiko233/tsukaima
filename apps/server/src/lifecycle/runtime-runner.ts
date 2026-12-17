@@ -143,6 +143,7 @@ export async function startLifecycleRuntime(input: {
 		contextProvider: graph.contextProvider,
 		conversationGateService: gates.conversationGateService,
 		conversationPolicy: graph.conversationPolicy,
+		consumeGoalNudge: (conversationId) => graph.goalCoordinator.consumeNudge(conversationId),
 		progressNoticeMs: graph.progressNoticeMs,
 		conversationRuns: graph.conversationRuns,
 		decisionModels: graph.decisionModels,

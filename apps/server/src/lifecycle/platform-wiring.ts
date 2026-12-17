@@ -22,6 +22,7 @@ import { GitHubService } from "../services/github-service.ts";
 import type { GoalService } from "../services/goals/goal-service.ts";
 import type { HookBus } from "../services/hook-bus.ts";
 import type { MediaService } from "../services/media-service.ts";
+import { createGoalNotebookResolver } from "../services/goals/goal-notebook-resolver.ts";
 import type { MemoryService } from "../services/memory-service.ts";
 import type { OutboundService } from "../services/outbound.ts";
 import { PluginConversationService } from "../services/plugin-conversation-service.ts";
@@ -443,6 +444,7 @@ export function createPlatformExecutionGraph(params: {
 		conversationHost: host.conversationHost,
 		domainDatabase: host.domainDatabase,
 		hooks,
+		memory: () => memory,
 		modelRoleResolver,
 		onGoalSessionStarted: async (goal) => {
 			turnAuth.registerGoalPrincipal(goal.durableConversationId, {
@@ -454,6 +456,7 @@ export function createPlatformExecutionGraph(params: {
 			});
 		},
 		pluginHost: () => pluginHost,
+		resolveNotebook: createGoalNotebookResolver(() => memory.vfs),
 		runtimeLog,
 		sessionMessaging: () => sessionMessaging,
 	});

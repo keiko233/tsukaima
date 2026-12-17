@@ -232,7 +232,9 @@ export async function extractForConversation(
 	if (session === undefined || ctx.policyService === undefined) {
 		return { candidates: 0, written: 0 };
 	}
-	if (session.kind === "workspace") return { candidates: 0, written: 0 };
+	if (session.kind === "workspace" || session.kind === "goal") {
+		return { candidates: 0, written: 0 };
+	}
 	const policy = await ctx.policyService.effectivePolicy(session.id);
 	if (policy.memoryEnabled === false) return { candidates: 0, written: 0 };
 	const rows = await database

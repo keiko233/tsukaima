@@ -3,6 +3,7 @@ import { TERMINAL_GOAL_STATUSES } from "@tsukaima/contracts";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { GoalAdapterRegistry, GoalTurnImage } from "./goal-adapter.ts";
 import { verifyGoalCapabilities } from "./goal-authorization.ts";
+import type { GoalNotebookInfo } from "./goal-notebook-prompt.ts";
 import type { GoalNotifier } from "./goal-notifier.ts";
 import { GoalRecoveryController } from "./goal-recovery-controller.ts";
 import { cancelPendingGoalRecovery, resumePendingGoalRecovery } from "./goal-recovery-policy.ts";
@@ -36,7 +37,12 @@ export interface GoalRunnerOptions {
 	readonly modelPort: GoalModelTurnPort;
 	readonly notifier: GoalNotifier;
 	readonly now?: (() => number) | undefined;
+	/** Resolves the notebook the model can use this step, or undefined when its tools are unavailable. */
+	readonly resolveNotebook?:
+		| ((goal: GoalRecord) => Promise<GoalNotebookInfo | undefined>)
+		| undefined;
 	readonly onGoalUpdated?: ((goal: GoalRecord, event?: GoalEvent) => void) | undefined;
+	readonly onSettledGoal?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly onStepError?: ((goalId: string, reason: string) => void) | undefined;
 	readonly random?: (() => number) | undefined;
 	readonly repo: GoalRepository;
@@ -61,7 +67,9 @@ export class GoalRunner {
 	private readonly notifier: GoalNotifier;
 	private readonly now: () => number;
 	private readonly onGoalUpdated: GoalRunnerOptions["onGoalUpdated"];
+	private readonly onSettledGoal: GoalRunnerOptions["onSettledGoal"];
 	private readonly onStepError: GoalRunnerOptions["onStepError"];
+	private readonly resolveNotebook: GoalRunnerOptions["resolveNotebook"];
 	private readonly pendingMessages = new Map<string, string[]>();
 	private readonly pendingWakeups = new Map<string, string[]>();
 	private readonly repo: GoalRepository;
@@ -84,7 +92,9 @@ export class GoalRunner {
 		this.notifier = options.notifier;
 		this.now = options.now ?? Date.now;
 		this.onGoalUpdated = options.onGoalUpdated;
+		this.onSettledGoal = options.onSettledGoal;
 		this.onStepError = options.onStepError;
+		this.resolveNotebook = options.resolveNotebook;
 		this.repo = options.repo;
 		this.stepTracer = new GoalStepTracer(options.repo);
 		this.stepTimeoutMs = Math.max(1, options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
@@ -171,6 +181,7 @@ export class GoalRunner {
 			notifier: this.notifier,
 			now: this.now,
 			...(onRecover === undefined ? {} : { onRecover }),
+			...(this.onSettledGoal === undefined ? {} : { onSettled: this.onSettledGoal }),
 			recovery: this.recovery,
 			repo: this.repo,
 			schedule: (goalId, delayMs) => this.schedule(goalId, delayMs),
@@ -459,8 +470,10 @@ export class GoalRunner {
 			heartbeatTimer.unref?.();
 
 			try {
+				const notebook = await this.resolveNotebook?.(runningGoal).catch(() => undefined);
 				const stepPromise = adapter.executeStep({
 					goal: runningGoal,
+					...(notebook === undefined ? {} : { notebook }),
 					pendingMessages: queued,
 					...(queuedWakeups.length === 0 ? {} : { pendingWakeups: queuedWakeups }),
 					persistCheckpoint: (nextCheckpoint) => {
