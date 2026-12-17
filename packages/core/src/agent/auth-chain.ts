@@ -57,6 +57,50 @@ export const TAINT_SAFE_CAPABILITIES: ReadonlySet<AgentCapability> = new Set<Age
 	"memory.read",
 ]);
 
+/** Default capabilities granted to a root Realtime Co-Pilot AuthChain. */
+export const DEFAULT_REALTIME_CAPABILITIES: readonly AgentCapability[] = [
+	"chat.reply",
+	"memory.read",
+	"device.observe",
+	"device.act",
+	"goal.create",
+	"goal.control",
+];
+
+/** Capabilities permanently denied on Realtime chains and every chain derived from them. */
+export const REALTIME_DENIED_CAPABILITIES: readonly AgentCapability[] = [
+	"device.shell",
+	"code.run",
+	"code.run.network",
+	"workspace.read",
+	"workspace.write",
+	"workspace.exec",
+	"admin.host",
+	"admin.config",
+	"admin.runtime",
+	"admin.mcp",
+	"memory.write",
+	"subagent.spawn",
+	"plugin.invoke",
+];
+
+/** Tool names permanently denied on Realtime chains and every chain derived from them. */
+export const REALTIME_DENIED_TOOLS: readonly string[] = ["device_exec", "device-control.exec"];
+
+export function applyPermanentSurfaceDenials(
+	surface: AgentSurface,
+	deniedCapabilities: Set<AgentCapability>,
+	deniedTools: Set<string>,
+): void {
+	if (surface !== "realtime") return;
+	for (const capability of REALTIME_DENIED_CAPABILITIES) {
+		deniedCapabilities.add(capability);
+	}
+	for (const tool of REALTIME_DENIED_TOOLS) {
+		deniedTools.add(tool);
+	}
+}
+
 const KNOWN_CHAT_KINDS: ReadonlySet<string> = new Set<AuthChatKind>([
 	"private",
 	"group",
@@ -105,6 +149,7 @@ export function createRootAuthChain(input: CreateRootAuthChainInput): AuthChain 
 	const tainted = input.tainted === true;
 	const deniedCapabilities = new Set<AgentCapability>(input.deniedCapabilities ?? []);
 	const deniedTools = new Set<string>(input.deniedTools ?? []);
+	applyPermanentSurfaceDenials(input.surface, deniedCapabilities, deniedTools);
 	const normalizedChatKind = normalizeAuthChatKind(input.principal.chatKind);
 
 	const principal: AuthPrincipal = {
@@ -210,6 +255,8 @@ export function deriveChildAuthChain(
 	for (const tool of spec.denyTools ?? []) {
 		deniedTools.add(tool);
 	}
+	applyPermanentSurfaceDenials(parent.surface, deniedCapabilities, deniedTools);
+	applyPermanentSurfaceDenials(spec.surface, deniedCapabilities, deniedTools);
 
 	const effective = new Set<AgentCapability>();
 	for (const cap of spec.requestedCapabilities) {
