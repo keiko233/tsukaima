@@ -1,4 +1,5 @@
 import type { GoalCheckpoint, GoalRecord } from "@tsukaima/contracts";
+import { goalNotebookPromptLines, type GoalNotebookInfo } from "./goal-notebook-prompt.ts";
 import type { GoalStepTraceInput } from "./goal-step-trace.ts";
 
 export interface GoalStepUsageDelta {
@@ -69,6 +70,8 @@ export interface GoalTurnImage {
 
 export interface GoalStepContext {
 	readonly goal: GoalRecord;
+	/** Set per step only when the model can actually use this Goal's notebook tools. */
+	readonly notebook?: GoalNotebookInfo | undefined;
 	readonly pendingMessages: readonly string[];
 	readonly pendingWakeups?: readonly string[] | undefined;
 	readonly persistCheckpoint?: ((checkpoint: GoalCheckpoint) => boolean) | undefined;
@@ -150,6 +153,7 @@ export class WorkflowGoalAdapter implements GoalAdapter {
 			constraintsBlock,
 			wakeupBlock,
 			steerBlock,
+			...goalNotebookPromptLines(context),
 			`Reply with a concise progress update. Prefix with "GOAL_DONE:" when complete, "GOAL_WAIT:" to pause for external events, or "GOAL_ATTENTION:" if user input is needed.`,
 		]
 			.filter((part) => part.length > 0)

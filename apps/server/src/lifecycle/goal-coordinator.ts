@@ -26,7 +26,11 @@ import { GoalAdapterRegistry, WorkflowGoalAdapter } from "../services/goals/goal
 import { runGoalHostTurn } from "../services/goals/goal-host-turn.ts";
 import { GoalNotifier } from "../services/goals/goal-notifier.ts";
 import { GoalRepository } from "../services/goals/goal-repository.ts";
-import { GoalRunner, type GoalModelTurnPort } from "../services/goals/goal-runner.ts";
+import {
+	GoalRunner,
+	type GoalModelTurnPort,
+	type GoalRunnerOptions,
+} from "../services/goals/goal-runner.ts";
 import { GoalService, type ExternalGoalEvent } from "../services/goals/goal-service.ts";
 import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
 import type { HookBus } from "../services/hook-bus.ts";
@@ -40,6 +44,7 @@ export interface GoalCoordinatorDeps {
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly hooks: HookBus;
 	readonly modelRoleResolver: Pick<ModelRoleResolver, "resolve">;
+	readonly resolveNotebook?: GoalRunnerOptions["resolveNotebook"];
 	readonly onGoalSessionStarted?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly runtimeLog: Logger;
@@ -217,6 +222,7 @@ export class LifecycleGoalCoordinator {
 				this.log.warn("goal step error", { goalId, reason });
 			},
 			repo,
+			resolveNotebook: deps.resolveNotebook,
 			subscribeToolActivity: (durableConversationId, listener) =>
 				this.toolActivity.subscribe(durableConversationId, listener),
 		});

@@ -12,6 +12,7 @@ import {
 	mapFastPathRunToGoalOutcome,
 	parsePlannerFastSubGoalSpec,
 } from "./fast-path-port-wiring.ts";
+import { goalNotebookPromptLines } from "./goal-notebook-prompt.ts";
 import { FastPathCircuitBreaker, FastPathRunner } from "./fast-path-runner.ts";
 import {
 	PluginDecisionClient,
@@ -301,6 +302,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			constraintsBlock,
 			wakeupBlock,
 			steerBlock,
+			...goalNotebookPromptLines(context),
 			`Prefix your reply with:`,
 			`- "GOAL_DONE:" when the objective is achieved,`,
 			`- "GOAL_WAIT:" when waiting for a watcher or external event,`,
