@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.64.0] - 2026-12-17
+
+### Added
+- web: Goal notebook in the WebUI, memory project filter and docs (4/4) (#320) (6a49ff3a)
+- goals: note-taking protocol, journal fallback and ephemeral nudge (3/4) (#319) (b1a299f4)
+- memory: Goal read lineage, notebook mounts and a write chroot (2/4) (#318) (5884b552)
+- goals: notebook key per Goal, notebook-memory spec and canonical owner (1/4) (#317) (02dabdfa)
+
+### Fixed
+- image: keep dependency layer cached across releases (#316) (ff38f972)
+
 ## [0.63.4] - 2026-12-17
 
 ### Fixed
