@@ -15,6 +15,15 @@ export type GoalAuthDecision =
 	| { readonly allowed: true }
 	| { readonly allowed: false; readonly reason: string };
 
+export type GoalControlAction =
+	| "view"
+	| "send"
+	| "pause"
+	| "resume"
+	| "stop"
+	| "takeover"
+	| "emergency_stop";
+
 export interface FrozenGoalOwnership {
 	readonly originChatKind: string | null;
 	readonly ownerDisplayName: string | null;
@@ -116,10 +125,30 @@ export function isParentSessionObserver(caller: GoalCallerIdentity, goal: GoalRe
 	);
 }
 
+function goalDenialContext(caller: GoalCallerIdentity, goal: GoalRecord): string {
+	const callerSessionMatchesParent =
+		caller.sessionId !== undefined &&
+		goal.parentSessionId !== null &&
+		caller.sessionId === goal.parentSessionId;
+	return [
+		`callerIsAdmin=${isVerifiedGoalAdmin(caller)}`,
+		`callerIsGoalOwner=${isGoalOwner(caller, goal)}`,
+		`callerHasIdentifiedSender=${caller.platformId !== undefined || caller.userId !== undefined}`,
+		`callerSessionMatchesParent=${callerSessionMatchesParent}`,
+		`callerIsSystem=${caller.isSystem === true}`,
+	].join(", ");
+}
+
+function expectedGoalAccess(action: GoalControlAction): string {
+	return action === "view"
+		? "expected Goal owner, admin, or parent session with no identified sender for view"
+		: "expected Goal owner or admin";
+}
+
 export function authorizeGoalControl(
 	caller: GoalCallerIdentity,
 	goal: GoalRecord,
-	action: "view" | "send" | "pause" | "resume" | "stop" | "takeover" | "emergency_stop",
+	action: GoalControlAction,
 ): GoalAuthDecision {
 	if (caller.isSystem === true) {
 		return { allowed: false, reason: "system_cannot_escalate_control" };
@@ -143,10 +172,40 @@ export function authorizeGoalControl(
 	}
 
 	if (goal.originChatKind === "group" || caller.chatKind === "group") {
-		return { allowed: false, reason: "forbidden_group_member_cannot_control_goal" };
+		return {
+			allowed: false,
+			reason: `forbidden_group_member_cannot_control_goal (${goalDenialContext(caller, goal)}; ${expectedGoalAccess(action)})`,
+		};
 	}
 
-	return { allowed: false, reason: "forbidden_not_goal_owner" };
+	return {
+		allowed: false,
+		reason: `forbidden_not_goal_owner (${goalDenialContext(caller, goal)}; ${expectedGoalAccess(action)})`,
+	};
+}
+
+/**
+ * Explains why a goal_list result may be empty without exposing platform identifiers.
+ */
+export function describeGoalListDenial(
+	caller: GoalCallerIdentity,
+	input?: { readonly parentSessionId?: string | undefined },
+): string | undefined {
+	if (isVerifiedGoalAdmin(caller)) return undefined;
+	const callerHasIdentifiedSender = caller.platformId !== undefined || caller.userId !== undefined;
+	const callerSessionMatchesParent =
+		caller.sessionId !== undefined && input?.parentSessionId !== undefined
+			? caller.sessionId === input.parentSessionId
+			: undefined;
+	const details = [
+		"callerIsAdmin=false",
+		`callerHasIdentifiedSender=${callerHasIdentifiedSender}`,
+		...(callerSessionMatchesParent === undefined
+			? []
+			: [`callerSessionMatchesParent=${callerSessionMatchesParent}`]),
+		...(caller.isSystem === true ? ["callerIsSystem=true"] : []),
+	];
+	return `no visible Goals for this caller (${details.join(", ")}); Goals are visible to their owner, an admin, or the parent session when the turn has no identified sender`;
 }
 
 export function verifyGoalCapabilities(

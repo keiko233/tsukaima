@@ -7,6 +7,7 @@ import { chatObjects, conversations, messages, type TsukaimaDatabase } from "@ts
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
+import { SYSTEM_NOTIFICATION_SENDER_ID } from "./im-caller-context.ts";
 import type { PromptHook, PromptHookService } from "./prompt-hooks.ts";
 
 type ChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
@@ -210,7 +211,8 @@ export class SessionMessagingService {
 		const senderName =
 			input.senderName ?? (direction === "system" ? "Tsukaima scheduler" : "WebUI admin");
 		const senderExternalId =
-			input.senderExternalId ?? (direction === "system" ? "tsukaima-system" : "webui-admin");
+			input.senderExternalId ??
+			(direction === "system" ? SYSTEM_NOTIFICATION_SENDER_ID : "webui-admin");
 		const parts: MessagePart[] =
 			input.parts === undefined || input.parts.length === 0
 				? [{ text, type: "text" }]

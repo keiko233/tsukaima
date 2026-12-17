@@ -12,6 +12,7 @@ import type { Logger } from "../logging.ts";
 import type { ChannelRegistry } from "./channel-registry.ts";
 import type { ConversationPolicyService } from "./conversation-policy.ts";
 import type { ConversationRunService } from "./conversation-runs.ts";
+import { SCHEDULER_SYSTEM_SENDER_ID } from "./im-caller-context.ts";
 import type {
 	ScheduleExecutionResult,
 	ScheduleExecutor,
@@ -210,7 +211,7 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 			direction: "system",
 			messageId,
 			requestId,
-			senderExternalId: "tsukaima-scheduler",
+			senderExternalId: SCHEDULER_SYSTEM_SENDER_ID,
 			senderName: "Tsukaima scheduler",
 			sessionId: effectiveSessionId,
 			source: "scheduler",
@@ -258,7 +259,7 @@ export class ScheduleExecutionService implements ScheduleExecutor {
 				partsJson: JSON.stringify([{ text: snapshot.prompt, type: "text" }]),
 				seq,
 				senderDisplayName: "Tsukaima scheduler",
-				senderExternalId: "tsukaima-scheduler",
+				senderExternalId: SCHEDULER_SYSTEM_SENDER_ID,
 				updatedAt: now,
 			});
 		}
