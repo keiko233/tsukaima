@@ -4,12 +4,20 @@ import {
 	deviceResolutionSchema,
 	deviceUiNodeSchema,
 } from "./device-control.ts";
+import {
+	CandidateElementSchema,
+	DualFenceTokenSchema,
+	HexNonce64Schema,
+	OutputCoordinateFrameSchema,
+	SafeMonotonicCounterSchema,
+} from "./fast-path-contracts.ts";
 
 export const TSKB_MAGIC = 0x54534b42;
 export const TSKB_VERSION = 1;
 export const TSKB_HEADER_BYTES = 24;
 export const TSKB_MAX_META_BYTES = 256 * 1024;
 export const FAST_INPUT_PAYLOAD_BYTES = 16;
+export const TSKB_EXT_FENCE_V1 = "tskb_ext_fence_v1" as const;
 
 export const DeviceBinaryFrameKind = {
 	VIDEO_CHUNK: 0x01,
@@ -20,7 +28,8 @@ export const DeviceBinaryFrameKind = {
 export type DeviceBinaryFrameKind =
 	(typeof DeviceBinaryFrameKind)[keyof typeof DeviceBinaryFrameKind];
 
-export const DEVICE_STREAM_CODECS = ["h264", "hevc", "jpeg"] as const;
+/** Unified 3-bit VideoCodecId table: 0=h264, 1=hevc, 2=av1, 3=jpeg (byte-identical with Rust binary.rs). */
+export const DEVICE_STREAM_CODECS = ["h264", "hevc", "av1", "jpeg"] as const;
 export const deviceStreamCodecSchema = z.enum(DEVICE_STREAM_CODECS);
 export type DeviceStreamCodec = z.infer<typeof deviceStreamCodecSchema>;
 
@@ -37,6 +46,24 @@ export const FastInputAction = {
 } as const;
 export type FastInputAction = (typeof FastInputAction)[keyof typeof FastInputAction];
 
+/**
+ * Mandatory TSKB 0x03 FastInput fence metadata when `tskb_ext_fence_v1` is negotiated.
+ * Distinguishes autonomous agent Fast-Path frames from server-verified WebUI operator takeover frames.
+ */
+export const fastInputFenceMetaSchema = z.discriminatedUnion("source", [
+	z.object({
+		fence: DualFenceTokenSchema,
+		outputId: z.string().trim().min(1).max(64).optional(),
+		source: z.literal("agent_fast_path"),
+	}),
+	z.object({
+		agentBootNonce: HexNonce64Schema,
+		source: z.literal("operator_takeover"),
+		takeoverEpoch: SafeMonotonicCounterSchema,
+	}),
+]);
+export type FastInputFenceMeta = z.infer<typeof fastInputFenceMetaSchema>;
+
 export const deviceVideoChunkMetaSchema = z.object({
 	codec: deviceStreamCodecSchema,
 	codecString: z.string().trim().min(1).max(64).optional(),
@@ -49,10 +76,15 @@ export type DeviceVideoChunkMeta = z.infer<typeof deviceVideoChunkMetaSchema>;
 
 export const deviceObserveBinaryMetaSchema = z.object({
 	activeApp: deviceActiveAppSchema.optional(),
+	candidates: z.array(CandidateElementSchema).max(240).optional(),
 	captureBackend: z.string().trim().min(1).max(64).optional(),
 	capturedAtMs: z.number().int().nonnegative(),
+	frameSeq: SafeMonotonicCounterSchema.optional(),
 	frameUnavailableReason: z.string().max(512).optional(),
 	inputBackend: z.string().trim().min(1).max(64).optional(),
+	outputFrame: OutputCoordinateFrameSchema.optional(),
+	privacyBlockedReason: z.string().max(128).optional(),
+	privacyRedactedRegions: z.number().int().nonnegative().optional(),
 	requestId: z.string().trim().min(1).max(128),
 	resolution: deviceResolutionSchema,
 	somAnnotated: z.boolean().optional(),
@@ -125,6 +157,7 @@ export interface FastInputPayload {
 }
 
 const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 function toUint8Array(input: Uint8Array | ArrayBufferLike): Uint8Array {
 	return input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -137,6 +170,13 @@ function isValidFrameKind(kind: number): kind is DeviceBinaryFrameKind {
 		kind === DeviceBinaryFrameKind.FAST_INPUT ||
 		kind === DeviceBinaryFrameKind.PREVIEW_IMAGE
 	);
+}
+
+/** RFC 1982 half-space modulo comparison for 32-bit unsigned TSKB frame sequence numbers. */
+export function isTskbSeqNewer(candidateSeq: number, baselineSeq: number): boolean {
+	const a = Math.trunc(candidateSeq) >>> 0;
+	const b = Math.trunc(baselineSeq) >>> 0;
+	return ((a - b) | 0) > 0;
 }
 
 export function isTskbFrame(bytes: Uint8Array | ArrayBufferLike): boolean {
@@ -159,7 +199,7 @@ export function packVideoFlags(
 	codec: DeviceStreamCodec,
 	keyframe: boolean,
 ): number {
-	const codecBits = codec === "hevc" ? 1 : codec === "jpeg" ? 2 : 0;
+	const codecBits = codec === "hevc" ? 1 : codec === "av1" ? 2 : codec === "jpeg" ? 3 : 0;
 	const lowFlags = ((codecBits & 0x07) << 1) | (keyframe ? 0x01 : 0x00);
 	return packTskbFlags(streamSlot, lowFlags);
 }
@@ -171,7 +211,8 @@ export function unpackVideoFlags(flags: number): {
 } {
 	const lowFlags = flags & 0xff;
 	const codecBits = (lowFlags >>> 1) & 0x07;
-	const codec: DeviceStreamCodec = codecBits === 1 ? "hevc" : codecBits === 2 ? "jpeg" : "h264";
+	const codec: DeviceStreamCodec =
+		codecBits === 1 ? "hevc" : codecBits === 2 ? "av1" : codecBits === 3 ? "jpeg" : "h264";
 	return {
 		codec,
 		keyframe: (lowFlags & 0x01) !== 0,
@@ -319,4 +360,53 @@ export function decodeFastInputPayload(
 		xTenths,
 		yTenths,
 	};
+}
+
+export function encodeFencedFastInputFrame(input: {
+	readonly action: FastInputAction;
+	readonly fenceMeta: FastInputFenceMeta;
+	readonly payload: FastInputPayload;
+	readonly seq: number;
+	readonly streamSlot?: number;
+	readonly timestampUs?: number;
+}): Uint8Array {
+	const validatedMeta = fastInputFenceMetaSchema.parse(input.fenceMeta);
+	return encodeTskbFrame({
+		flags: packFastInputFlags(input.streamSlot ?? 0, input.action),
+		kind: DeviceBinaryFrameKind.FAST_INPUT,
+		meta: validatedMeta,
+		payload: encodeFastInputPayload(input.payload),
+		seq: input.seq,
+		timestampUs: input.timestampUs ?? Date.now() * 1_000,
+	});
+}
+
+export function decodeFencedFastInputFrame(decoded: TskbDecodedFrame): {
+	readonly action: FastInputAction;
+	readonly fenceMeta: FastInputFenceMeta;
+	readonly payload: FastInputPayload;
+	readonly seq: number;
+	readonly streamSlot: number;
+	readonly timestampUs: number;
+} | null {
+	if (decoded.kind !== DeviceBinaryFrameKind.FAST_INPUT || decoded.metaBytes.byteLength === 0) {
+		return null;
+	}
+	const payload = decodeFastInputPayload(decoded.payload);
+	if (payload === null) return null;
+	try {
+		const rawJson: unknown = JSON.parse(textDecoder.decode(decoded.metaBytes));
+		const fenceMeta = fastInputFenceMetaSchema.parse(rawJson);
+		const { action, streamSlot } = unpackFastInputFlags(decoded.flags);
+		return {
+			action,
+			fenceMeta,
+			payload,
+			seq: decoded.seq,
+			streamSlot,
+			timestampUs: decoded.timestampUs,
+		};
+	} catch {
+		return null;
+	}
 }

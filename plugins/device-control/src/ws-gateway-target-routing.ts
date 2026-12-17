@@ -137,6 +137,10 @@ export function rewriteCommandPayloadToRawTarget(
 				? payload
 				: { ...payload, request: { ...payload.request, targetId: rawId } };
 		}
+		case "act.chunk": {
+			const rawId = map.get(payload.targetId);
+			return rawId === undefined ? payload : { ...payload, targetId: rawId };
+		}
 		case "exec": {
 			const rawId = map.get(payload.request.targetId);
 			return rawId === undefined

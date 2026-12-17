@@ -13,6 +13,11 @@ import {
 	deviceStreamStartCommandSchema,
 	deviceStreamStopCommandSchema,
 } from "./device-control-binary.ts";
+import {
+	ActionChunkSchema,
+	HexNonce64Schema,
+	SafeMonotonicCounterSchema,
+} from "./fast-path-contracts.ts";
 
 export const deviceWatcherConditionSchema = z.discriminatedUnion("kind", [
 	z.object({
@@ -84,7 +89,9 @@ export const deviceNodeEventPayloadSchema = z.discriminatedUnion("event", [
 		watcherId: z.string().trim().min(1).max(128),
 	}),
 	z.object({
+		agentBootNonce: HexNonce64Schema.optional(),
 		cooldownMs: z.number().int().nonnegative(),
+		devicePreemptSeq: SafeMonotonicCounterSchema.optional(),
 		event: z.literal("human.intervened"),
 		occurredAtMs: z.number().int().nonnegative(),
 		reason: z.string().max(256),
@@ -108,13 +115,16 @@ export const deviceNodeEventPayloadSchema = z.discriminatedUnion("event", [
 		event: z.literal("targets.updated"),
 		occurredAtMs: z.number().int().nonnegative(),
 		targets: z.array(deviceTargetDescriptorSchema).max(64),
+		topologyVersion: SafeMonotonicCounterSchema.optional(),
 	}),
 ]);
 export type DeviceNodeEventPayload = z.infer<typeof deviceNodeEventPayloadSchema>;
 
 export const deviceNodeEnvelopeSchema = z.discriminatedUnion("type", [
 	z.object({
+		agentBootNonce: HexNonce64Schema.optional(),
 		binaryFrames: z.boolean().optional(),
+		extensions: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
 		hostname: z.string().trim().min(1).max(256).optional(),
 		nodeId: z.string().trim().min(1).max(128),
 		nodeName: z.string().trim().min(1).max(256),
@@ -148,6 +158,11 @@ export type DeviceNodeEnvelope = z.infer<typeof deviceNodeEnvelopeSchema>;
 export const deviceHostCommandPayloadSchema = z.discriminatedUnion("command", [
 	z.object({ command: z.literal("observe"), options: deviceObserveOptionsSchema }),
 	z.object({ command: z.literal("act"), request: deviceActRequestSchema }),
+	z.object({
+		chunk: ActionChunkSchema,
+		command: z.literal("act.chunk"),
+		targetId: z.string().trim().min(1).max(128),
+	}),
 	z.object({ command: z.literal("exec"), request: deviceExecRequestSchema }),
 	z.object({ command: z.literal("watch.upsert"), watcher: deviceWatcherSpecSchema }),
 	z.object({
@@ -170,7 +185,9 @@ export type DeviceHostCommandPayload = z.infer<typeof deviceHostCommandPayloadSc
 export const deviceHostEnvelopeSchema = z.discriminatedUnion("type", [
 	z.object({
 		acceptedAtMs: z.number().int().nonnegative(),
+		agentBootNonce: HexNonce64Schema.optional(),
 		binaryFrames: z.boolean().optional(),
+		extensions: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
 		heartbeatIntervalMs: z.number().int().min(1_000).max(60_000),
 		nodeId: z.string().trim().min(1).max(128),
 		protocolVersion: z.number().int().min(1).max(2).optional(),
