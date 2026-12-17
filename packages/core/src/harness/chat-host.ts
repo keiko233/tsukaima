@@ -22,6 +22,7 @@ import {
 	defaultConversationPolicy,
 	durableDocumentKinds,
 } from "@tsukaima/contracts";
+import { harnessLoopStrategy } from "./chat-host-step-guard.ts";
 import { resolveOutboundEmojiPolicy } from "../emoji-guard.ts";
 import {
 	ConversationExecutionLock,
@@ -412,6 +413,7 @@ export class TanStackConversationHost
 
 		this.chatHarness = defineHarness({
 			adapter: this.baseAdapter,
+			agentLoopStrategy: harnessLoopStrategy(this.options.maxChatToolSteps),
 			name: TSUKAIMA_CHAT_HARNESS_NAME,
 			plugins: () => [this.sessionPlugin.createChatSessionPlugin()],
 			systemPrompts: [],

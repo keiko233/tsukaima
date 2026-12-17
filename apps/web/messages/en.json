@@ -1429,6 +1429,7 @@
 	"goals_trace_tokens": "{input} in · {output} out",
 	"goals_usage_fast_path_steps": "fast-path steps",
 	"goals_usage_fast_path_turns": "fast-path turns",
+	"goals_usage_tool_calls": "tool calls",
 	"goals_recovery_heading": "Auto-recovery",
 	"goals_recovery_enabled": "enabled",
 	"goals_recovery_disabled": "disabled",

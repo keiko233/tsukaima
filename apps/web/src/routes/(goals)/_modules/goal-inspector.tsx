@@ -57,6 +57,7 @@ function Overview({ goal }: { goal: GoalRecord }) {
 				/>
 				<BudgetRow label={m.goals_usage_fast_path_steps()} value={String(usage.fastPathSteps)} />
 				<BudgetRow label={m.goals_usage_fast_path_turns()} value={String(usage.fastPathTurns)} />
+				<BudgetRow label={m.goals_usage_tool_calls()} value={String(usage.toolCalls)} />
 			</section>
 		</div>
 	);

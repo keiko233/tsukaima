@@ -121,5 +121,8 @@ export function formatGoalNotification(goal: GoalRecord, event: GoalEvent): stri
 					typeof ranMs === "number" ? ` over ${Math.round(ranMs / 1_000)}s` : ""
 				}) before it timed out, so the executor was running, not dead. The last action's outcome is unknown: inspect the screen before repeating it. goal_status shows the recent events.`
 			: "";
-	return `${header}\n${body}${progress}\n(System notification only — do not spawn another autonomous loop unless the user asks.)`;
+	// `modelTurns` counts whole agentic turns, each of which may issue dozens of tool calls; say so
+	// explicitly so the parent does not read "1 turn" as "1 action".
+	const usage = `\nUsage: ${goal.usage.modelTurns} model turn(s), ${goal.usage.toolCalls} tool call(s) in total, ${Math.round(goal.usage.wallTimeMs / 1_000)}s. A turn is many tool calls, not one action.`;
+	return `${header}\n${body}${progress}${usage}\n(System notification only — do not spawn another autonomous loop unless the user asks.)`;
 }

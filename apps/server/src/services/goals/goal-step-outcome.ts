@@ -263,6 +263,7 @@ export async function applyGoalStepError(
 		...latest.usage,
 		consecutiveFailures: failures,
 		modelTurns: latest.usage.modelTurns + (input.turnStarted ? 1 : 0),
+		toolCalls: latest.usage.toolCalls + input.toolCalls,
 		wallTimeMs: latest.usage.wallTimeMs + (nowMs - input.stepStartMs),
 	};
 	const failureCheckpoint: GoalCheckpoint = unknownSideEffect

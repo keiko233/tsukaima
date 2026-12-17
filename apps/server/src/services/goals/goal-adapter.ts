@@ -78,6 +78,8 @@ export interface GoalStepContext {
 	) => Promise<{ readonly text: string }>;
 	readonly signal: AbortSignal;
 	readonly traceStep?: ((input: GoalStepTraceInput) => void) | undefined;
+	/** Model tool calls started so far in this step; lets an adapter tell a cut-off turn from a finished one. */
+	readonly toolCallsThisStep?: (() => number) | undefined;
 }
 
 export interface GoalExternalEvent {

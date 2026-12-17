@@ -7,6 +7,7 @@ import {
 	DEVICE_HARD_OBSERVE_THRESHOLD,
 	DEVICE_SOFT_CALL_THRESHOLD,
 	DEVICE_SOFT_OBSERVE_THRESHOLD,
+	HARNESS_MAX_LOOP_ITERATIONS,
 	buildStepGuardFallbackText,
 	evaluateChatStepGuard,
 	isDeviceLoopToolName,
@@ -295,5 +296,12 @@ describe("chat-host-step-guard", () => {
 			tools: SAMPLE_TOOLS,
 		});
 		expect(res.guardKind).toBe("none");
+	});
+});
+
+describe("harness loop ceiling", () => {
+	test("sits well above the chat step guard so long Goal turns are not cut mid tool call", () => {
+		expect(HARNESS_MAX_LOOP_ITERATIONS).toBeGreaterThan(50);
+		expect(HARNESS_MAX_LOOP_ITERATIONS).toBeGreaterThan(DEFAULT_MAX_CHAT_TOOL_STEPS);
 	});
 });

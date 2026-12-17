@@ -1429,6 +1429,7 @@
 	"goals_trace_tokens": "输入 {input} · 输出 {output}",
 	"goals_usage_fast_path_steps": "Fast-Path 步数",
 	"goals_usage_fast_path_turns": "Fast-Path 轮次",
+	"goals_usage_tool_calls": "工具调用",
 	"goals_recovery_heading": "自动恢复",
 	"goals_recovery_enabled": "已启用",
 	"goals_recovery_disabled": "未启用",

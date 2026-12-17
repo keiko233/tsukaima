@@ -199,4 +199,22 @@ describe("Goal step trace", () => {
 			} as never),
 		).toMatchObject({ errorCode: "timeout", ok: false, source: "planner", toolName: "device_act" });
 	});
+
+	test("traces the plugin's canonical tool name, which is what the bridge reports", () => {
+		expect(
+			plannerToolTraceInput({
+				durationMs: 5,
+				ok: true,
+				phase: "finished",
+				toolName: "device-control.act",
+			} as never),
+		).toMatchObject({ kind: "tool", ok: true, toolName: "device-control.act" });
+		expect(
+			plannerToolTraceInput({
+				ok: true,
+				phase: "finished",
+				toolName: "other-plugin.device_like",
+			} as never),
+		).toBeUndefined();
+	});
 });
