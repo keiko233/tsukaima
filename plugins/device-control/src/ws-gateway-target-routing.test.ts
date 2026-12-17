@@ -303,4 +303,94 @@ describe("DeviceGatewayService targetId collision routing and token revocation",
 			unsub();
 		}
 	});
+
+	test("accepts fast_path capabilities in node.hello and closes invalid pre-handshake envelopes with warning", async () => {
+		const ingress = new LocalIngressBridge({
+			baseUrl: () => "http://127.0.0.1:7420",
+			grantedPermissions: deviceControlManifest.permissions,
+			pluginId: "device-control",
+		});
+		const warnings: Array<{ readonly message: string; readonly meta?: Record<string, unknown> }> =
+			[];
+		const logger = {
+			debug() {},
+			error() {},
+			info() {},
+			trace() {},
+			warn(message: string, meta?: Record<string, unknown>) {
+				warnings.push(meta === undefined ? { message } : { message, meta });
+			},
+		};
+		const gateway = new DeviceGatewayService(
+			logger,
+			parseDeviceControlConfig({ enabled: true }),
+			ingress,
+		);
+		await gateway.start();
+
+		try {
+			const route = ingress.matchWebSocket("/node");
+			expect(route).toBeDefined();
+
+			const validClient = createFakeWsClient("mtok_valid_fast_path");
+			await route!.options.open?.(validClient.socket, validClient.socket.principal);
+			await route!.options.message(
+				validClient.socket,
+				JSON.stringify({
+					agentBootNonce: "0123456789abcdef",
+					binaryFrames: true,
+					extensions: ["tskb_ext_fence_v1"],
+					nodeId: "linux-agent:fast",
+					nodeName: "Fast Path Linux",
+					protocolVersion: 2,
+					targets: [
+						makeTarget("linux:agent:fast", {
+							capabilities: [
+								"frame.capture",
+								"video.stream",
+								"ui.tree",
+								"a11y",
+								"pointer",
+								"keyboard",
+								"system",
+								"fast_path.som",
+								"fast_path.fence_v1",
+								"shell",
+							],
+						}),
+					],
+					type: "node.hello",
+					version: "0.60.0",
+					videoCodecs: ["h264", "jpeg"],
+				}),
+			);
+			expect(validClient.closed).toEqual([]);
+			expect(validClient.sent[0]?.type).toBe("host.welcome");
+			expect(gateway.snapshot().nodes.map((n) => n.nodeId)).toEqual(["linux-agent:fast"]);
+
+			const badClient = createFakeWsClient("mtok_invalid_hello");
+			await route!.options.open?.(badClient.socket, badClient.socket.principal);
+			await route!.options.message(
+				badClient.socket,
+				JSON.stringify({
+					nodeId: "linux-agent:bad",
+					nodeName: "Bad Capabilities",
+					targets: [
+						{
+							...makeTarget("linux:agent:bad"),
+							capabilities: ["unsupported.capability"],
+						},
+					],
+					type: "node.hello",
+					version: "0.60.0",
+				}),
+			);
+			expect(badClient.closed).toEqual([{ code: 1008, reason: "invalid_node_envelope" }]);
+			expect(warnings.some((w) => w.message === "rejected invalid device node envelope")).toBe(
+				true,
+			);
+		} finally {
+			await gateway.stop();
+		}
+	});
 });

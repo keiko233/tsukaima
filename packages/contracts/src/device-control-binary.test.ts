@@ -340,15 +340,27 @@ describe("device-control binary transport (TSKB v1)", () => {
 
 	test("validates protocol v2 capability negotiation, stream commands, and console stream messages", () => {
 		expect(DEVICE_CAPABILITIES).toContain("video.stream");
+		expect(DEVICE_CAPABILITIES).toContain("fast_path.som");
+		expect(DEVICE_CAPABILITIES).toContain("fast_path.fence_v1");
 
 		const hello = deviceNodeEnvelopeSchema.parse({
+			agentBootNonce: "0123456789abcdef",
 			binaryFrames: true,
+			extensions: ["tskb_ext_fence_v1"],
 			nodeId: "linux-agent-1",
 			nodeName: "Workstation",
 			protocolVersion: 2,
 			targets: [
 				{
-					capabilities: ["frame.capture", "video.stream", "pointer", "keyboard", "a11y"],
+					capabilities: [
+						"frame.capture",
+						"video.stream",
+						"pointer",
+						"keyboard",
+						"a11y",
+						"fast_path.som",
+						"fast_path.fence_v1",
+					],
 					label: "Wayland Desktop",
 					platform: "linux",
 					resolution: { height: 1080, width: 1920 },
@@ -356,7 +368,7 @@ describe("device-control binary transport (TSKB v1)", () => {
 				},
 			],
 			type: "node.hello",
-			version: "0.56.0",
+			version: "0.60.0",
 			videoCodecs: ["h264", "hevc", "jpeg"],
 		});
 		expect(hello.type).toBe("node.hello");

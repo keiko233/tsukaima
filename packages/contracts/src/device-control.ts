@@ -80,6 +80,8 @@ export const DEVICE_CAPABILITIES = [
 	"shell",
 	"action_policy",
 	"autopilot",
+	"fast_path.som",
+	"fast_path.fence_v1",
 ] as const;
 
 export const deviceCapabilitySchema = z.enum(DEVICE_CAPABILITIES);

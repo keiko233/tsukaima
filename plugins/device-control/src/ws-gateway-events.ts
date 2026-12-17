@@ -16,7 +16,7 @@ import {
 	type DeviceWatcherSpec,
 	type TskbDecodedFrame,
 } from "@tsukaima/contracts";
-import type { PluginIngressPrincipal, PluginIngressSocket } from "@tsukaima/sdk";
+import type { PluginIngressPrincipal, PluginIngressSocket, PluginLogger } from "@tsukaima/sdk";
 import type {
 	ConnectedDeviceNodeSummary,
 	DeviceControlConfig,
@@ -303,6 +303,7 @@ export function handleNodeTextMessage(options: {
 	>;
 	readonly events: DeviceEventRecord[];
 	readonly heartbeatIntervalMs: number;
+	readonly logger?: PluginLogger | undefined;
 	readonly nodes: Map<string, ConnectedNodeSession>;
 	readonly onStateChange?: (() => void) | undefined;
 	readonly pending: Map<string, PendingGatewayRpc>;
@@ -316,10 +317,29 @@ export function handleNodeTextMessage(options: {
 	try {
 		parsedJson = JSON.parse(options.raw);
 	} catch {
+		options.logger?.warn("ignored invalid JSON frame from device node");
 		return;
 	}
 	const checked = deviceNodeEnvelopeSchema.safeParse(parsedJson);
-	if (!checked.success) return;
+	if (!checked.success) {
+		const msgType =
+			typeof parsedJson === "object" && parsedJson !== null
+				? (parsedJson as { readonly type?: unknown }).type
+				: undefined;
+		options.logger?.warn("rejected invalid device node envelope", {
+			issues: checked.error.issues.slice(0, 4).map((i) => ({
+				message: i.message,
+				path: i.path.join("."),
+			})),
+			type: typeof msgType === "string" ? msgType : undefined,
+		});
+		if (options.socket.state.nodeId === undefined) {
+			try {
+				options.socket.close(1008, "invalid_node_envelope");
+			} catch {}
+		}
+		return;
+	}
 	const envelope = checked.data;
 	switch (envelope.type) {
 		case "node.hello": {
