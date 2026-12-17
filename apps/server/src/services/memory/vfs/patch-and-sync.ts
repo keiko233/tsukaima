@@ -23,6 +23,14 @@ import {
 } from "./markdown.ts";
 import { chatOwnerIdForSession, resolveSessionMounts } from "./mounts-and-search.ts";
 import {
+	assertNotebookNodeQuota,
+	authorizeVfsTargetWrite,
+	NotebookWriteDenied,
+	pruneNotebookRevisionBodies,
+	withVfsNodeLock,
+	type NotebookWriteAuthorization,
+} from "./notebook-writes.ts";
+import {
 	formatMountPath,
 	parsePathWithFragment,
 	resolveTargetFileMount,
@@ -150,9 +158,28 @@ export async function patchVfsDocument(
 	let target = resolveTargetFileMount(parsedPath.rawPath, resolved.chatOwnerId);
 	const actorKind = input.actorKind ?? "agent";
 
-	if (target.scope === "project") {
-		throw new Error("Project VFS mounts are not writable from chat sessions.");
+	let notebookWrite: NotebookWriteAuthorization | undefined;
+	try {
+		notebookWrite = await authorizeVfsTargetWrite(ctx, resolved.session, target);
+	} catch (error) {
+		if (error instanceof NotebookWriteDenied) {
+			await ctx.audit?.({
+				action: "memory.tool.denied",
+				actorKind: "agent",
+				payload: {
+					conversationId: resolved.session.id,
+					scope: target.scope,
+					sessionKind: resolved.session.kind,
+					vfsPath: target.vfsPath,
+				},
+				reason: error.message,
+				result: "denied",
+				targetKind: "memory",
+			});
+		}
+		throw error;
 	}
+	const actorId = input.actorId ?? notebookWrite?.lineage.goalId ?? null;
 	if (target.scope === "user") {
 		if (!(await isCanonicalUser(ctx, target.ownerId))) {
 			throw new Error(
@@ -179,282 +206,308 @@ export async function patchVfsDocument(
 		};
 	}
 
-	const reviewRequired =
-		resolved.policy.memoryReviewRequired === true || (sharedContext && !sharedWritesAllowed);
-	const targetStatus: MemoryStatus = reviewRequired ? "pending" : "active";
-	const database = ctx.db();
-	const now = nowIso(ctx.now());
+	const applyPatch = async (): Promise<MemoryVfsPatchOutput> => {
+		// An admin-owned Goal's own notebook is never review-gated: pending files are hidden from
+		// tree/grep and expire, which would silently lose the notes.
+		const reviewRequired =
+			notebookWrite === undefined &&
+			(resolved.policy.memoryReviewRequired === true || (sharedContext && !sharedWritesAllowed));
+		const targetStatus: MemoryStatus = reviewRequired ? "pending" : "active";
+		const database = ctx.db();
+		const now = nowIso(ctx.now());
 
-	const [existing] = await database
-		.select()
-		.from(memoryVfsNodes)
-		.where(
-			and(
-				eq(memoryVfsNodes.scope, target.scope),
-				eq(memoryVfsNodes.ownerId, target.ownerId),
-				eq(memoryVfsNodes.vfsPath, target.vfsPath),
-			),
-		)
-		.limit(1);
+		const [existing] = await database
+			.select()
+			.from(memoryVfsNodes)
+			.where(
+				and(
+					eq(memoryVfsNodes.scope, target.scope),
+					eq(memoryVfsNodes.ownerId, target.ownerId),
+					eq(memoryVfsNodes.vfsPath, target.vfsPath),
+				),
+			)
+			.limit(1);
 
-	const isActiveExisting =
-		existing !== undefined && existing.status !== "revoked" && existing.revokedAt === null;
+		const isActiveExisting =
+			existing !== undefined && existing.status !== "revoked" && existing.revokedAt === null;
 
-	if (input.operation === "delete") {
-		if (!isActiveExisting || existing === undefined) {
-			throw new Error(`VFS file not found: '${target.mountPath}'.`);
-		}
-		const nextRevision = existing.revision + 1;
-		await database
-			.update(memoryVfsNodes)
-			.set({
-				revision: nextRevision,
-				revokedAt: now,
-				status: "revoked",
-				updatedAt: now,
-			})
-			.where(eq(memoryVfsNodes.id, existing.id));
-		await database.insert(memoryVfsRevisions).values({
-			actorId: input.actorId ?? null,
-			actorKind,
-			createdAt: now,
-			diffPreview: `delete: ${existing.vfsPath}`,
-			id: `vfsrev_${ctx.id()}`,
-			nodeId: existing.id,
-			operation: "delete",
-			previousBody: existing.markdownBody,
-			revision: nextRevision,
-			sourceConversationId: resolved.session.id,
-			summary: existing.summary,
-		});
-		if (existing.legacyMemoryId !== null) {
-			await database
-				.update(memories)
-				.set({ revokedAt: now, status: "revoked", updatedAt: now })
-				.where(eq(memories.id, existing.legacyMemoryId));
-		}
-		await recordAudit(
-			ctx,
-			"memory.vfs.delete",
-			{ id: existing.id, kind: existing.kind, scope: existing.scope, status: "revoked" },
-			"ok",
-		);
-		return {
-			headingCount: 0,
-			lineCount: 0,
-			mountPath: target.mountPath,
-			nodeId: existing.id,
-			operation: "delete",
-			revision: nextRevision,
-			scope: target.scope,
-			status: "revoked",
-			summary: existing.summary,
-			title: existing.title,
-		};
-	}
-
-	let nextBody: string;
-	switch (input.operation) {
-		case "create": {
-			if (isActiveExisting) {
-				throw new Error(
-					`VFS file '${target.mountPath}' already exists; use overwrite, append, replace_text, or replace_section.`,
-				);
-			}
-			if (input.content === undefined || input.content.trim().length === 0) {
-				throw new Error("content is required for mem_patch create.");
-			}
-			nextBody = `${normalizeNewlines(input.content).trimEnd()}\n`;
-			break;
-		}
-		case "overwrite": {
-			if (input.content === undefined || input.content.trim().length === 0) {
-				throw new Error("content is required for mem_patch overwrite.");
-			}
-			nextBody = `${normalizeNewlines(input.content).trimEnd()}\n`;
-			break;
-		}
-		case "append": {
-			if (input.content === undefined || input.content.trim().length === 0) {
-				throw new Error("content is required for mem_patch append.");
-			}
-			const base = isActiveExisting && existing !== undefined ? existing.markdownBody : "";
-			nextBody =
-				base.trim().length === 0
-					? `${normalizeNewlines(input.content).trimEnd()}\n`
-					: `${normalizeNewlines(base).trimEnd()}\n\n${normalizeNewlines(input.content).trimEnd()}\n`;
-			break;
-		}
-		case "replace_text": {
+		if (input.operation === "delete") {
 			if (!isActiveExisting || existing === undefined) {
 				throw new Error(`VFS file not found: '${target.mountPath}'.`);
 			}
-			if (input.oldText === undefined || input.oldText.length === 0) {
-				throw new Error("oldText is required for mem_patch replace_text.");
+			const nextRevision = existing.revision + 1;
+			await database
+				.update(memoryVfsNodes)
+				.set({
+					revision: nextRevision,
+					revokedAt: now,
+					status: "revoked",
+					updatedAt: now,
+				})
+				.where(eq(memoryVfsNodes.id, existing.id));
+			await database.insert(memoryVfsRevisions).values({
+				actorId,
+				actorKind,
+				createdAt: now,
+				diffPreview: `delete: ${existing.vfsPath}`,
+				id: `vfsrev_${ctx.id()}`,
+				nodeId: existing.id,
+				operation: "delete",
+				previousBody: existing.markdownBody,
+				revision: nextRevision,
+				sourceConversationId: resolved.session.id,
+				summary: existing.summary,
+			});
+			if (existing.legacyMemoryId !== null) {
+				await database
+					.update(memories)
+					.set({ revokedAt: now, status: "revoked", updatedAt: now })
+					.where(eq(memories.id, existing.legacyMemoryId));
 			}
-			if (input.newText === undefined) {
-				throw new Error("newText is required for mem_patch replace_text.");
-			}
-			const currentBody = normalizeNewlines(existing.markdownBody);
-			const needle = normalizeNewlines(input.oldText);
-			const firstIdx = currentBody.indexOf(needle);
-			if (firstIdx === -1) {
-				throw new Error("oldText was not found in target VFS file; read the file first.");
-			}
-			const secondIdx = currentBody.indexOf(needle, firstIdx + needle.length);
-			if (secondIdx !== -1) {
-				throw new Error("oldText matched multiple locations; provide more surrounding context.");
-			}
-			nextBody = `${(
-				currentBody.slice(0, firstIdx) +
-				normalizeNewlines(input.newText) +
-				currentBody.slice(firstIdx + needle.length)
-			).trimEnd()}\n`;
-			break;
+			await recordAudit(
+				ctx,
+				"memory.vfs.delete",
+				{ id: existing.id, kind: existing.kind, scope: existing.scope, status: "revoked" },
+				"ok",
+			);
+			return {
+				headingCount: 0,
+				lineCount: 0,
+				mountPath: target.mountPath,
+				nodeId: existing.id,
+				operation: "delete",
+				revision: nextRevision,
+				scope: target.scope,
+				status: "revoked",
+				summary: existing.summary,
+				title: existing.title,
+			};
 		}
-		case "replace_section": {
-			const heading = input.heading ?? parsedPath.section;
-			if (heading === undefined || heading.trim().length === 0) {
-				throw new Error("heading (or path#section) is required for mem_patch replace_section.");
+
+		let nextBody: string;
+		switch (input.operation) {
+			case "create": {
+				if (isActiveExisting) {
+					throw new Error(
+						`VFS file '${target.mountPath}' already exists; use overwrite, append, replace_text, or replace_section.`,
+					);
+				}
+				if (input.content === undefined || input.content.trim().length === 0) {
+					throw new Error("content is required for mem_patch create.");
+				}
+				nextBody = `${normalizeNewlines(input.content).trimEnd()}\n`;
+				break;
 			}
-			if (input.content === undefined) {
-				throw new Error("content is required for mem_patch replace_section.");
+			case "overwrite": {
+				if (input.content === undefined || input.content.trim().length === 0) {
+					throw new Error("content is required for mem_patch overwrite.");
+				}
+				nextBody = `${normalizeNewlines(input.content).trimEnd()}\n`;
+				break;
 			}
-			if (!isActiveExisting || existing === undefined) {
-				const cleanHeading = heading.trim().replace(/^#+\s*/u, "");
-				nextBody = `# ${input.title ?? cleanHeading}\n\n## ${cleanHeading}\n\n${normalizeNewlines(input.content).trim()}\n`;
-			} else {
-				nextBody = applySectionReplacement(existing.markdownBody, heading, input.content);
+			case "append": {
+				if (input.content === undefined || input.content.trim().length === 0) {
+					throw new Error("content is required for mem_patch append.");
+				}
+				const base = isActiveExisting && existing !== undefined ? existing.markdownBody : "";
+				nextBody =
+					base.trim().length === 0
+						? `${normalizeNewlines(input.content).trimEnd()}\n`
+						: `${normalizeNewlines(base).trimEnd()}\n\n${normalizeNewlines(input.content).trimEnd()}\n`;
+				break;
 			}
-			break;
+			case "replace_text": {
+				if (!isActiveExisting || existing === undefined) {
+					throw new Error(`VFS file not found: '${target.mountPath}'.`);
+				}
+				if (input.oldText === undefined || input.oldText.length === 0) {
+					throw new Error("oldText is required for mem_patch replace_text.");
+				}
+				if (input.newText === undefined) {
+					throw new Error("newText is required for mem_patch replace_text.");
+				}
+				const currentBody = normalizeNewlines(existing.markdownBody);
+				const needle = normalizeNewlines(input.oldText);
+				const firstIdx = currentBody.indexOf(needle);
+				if (firstIdx === -1) {
+					throw new Error("oldText was not found in target VFS file; read the file first.");
+				}
+				const secondIdx = currentBody.indexOf(needle, firstIdx + needle.length);
+				if (secondIdx !== -1) {
+					throw new Error("oldText matched multiple locations; provide more surrounding context.");
+				}
+				nextBody = `${(
+					currentBody.slice(0, firstIdx) +
+					normalizeNewlines(input.newText) +
+					currentBody.slice(firstIdx + needle.length)
+				).trimEnd()}\n`;
+				break;
+			}
+			case "replace_section": {
+				const heading = input.heading ?? parsedPath.section;
+				if (heading === undefined || heading.trim().length === 0) {
+					throw new Error("heading (or path#section) is required for mem_patch replace_section.");
+				}
+				if (input.content === undefined) {
+					throw new Error("content is required for mem_patch replace_section.");
+				}
+				if (!isActiveExisting || existing === undefined) {
+					const cleanHeading = heading.trim().replace(/^#+\s*/u, "");
+					nextBody = `# ${input.title ?? cleanHeading}\n\n## ${cleanHeading}\n\n${normalizeNewlines(input.content).trim()}\n`;
+				} else {
+					nextBody = applySectionReplacement(existing.markdownBody, heading, input.content);
+				}
+				break;
+			}
 		}
-	}
 
-	if (Buffer.byteLength(nextBody, "utf8") > MEMORY_VFS_MAX_BODY_BYTES) {
-		throw new Error(`VFS file exceeds maximum size of ${MEMORY_VFS_MAX_BODY_BYTES} bytes.`);
-	}
+		if (Buffer.byteLength(nextBody, "utf8") > MEMORY_VFS_MAX_BODY_BYTES) {
+			throw new Error(`VFS file exceeds maximum size of ${MEMORY_VFS_MAX_BODY_BYTES} bytes.`);
+		}
 
-	const fallbackTitle = (target.vfsPath.split("/").at(-1) ?? "note.md").replace(/\.md$/iu, "");
-	const metadata = extractMarkdownMetadata(nextBody, fallbackTitle, input.title, input.summary);
-	const kind =
-		target.vfsPath === "state/warm-state.md"
-			? "summary"
-			: (input.kind ?? existing?.kind ?? target.vfsPath.split("/")[0] ?? "fact");
-	const visibility =
-		target.scope === "global" || target.scope === "persona" || target.scope === "user"
-			? "shared"
-			: "private";
-	const importance = input.importance ?? existing?.importance ?? 0.6;
-	const confidence = input.confidence ?? existing?.confidence ?? 0.85;
-	const pinned = input.pinned === undefined ? (existing?.pinned ?? 0) : pinnedValue(input.pinned);
-	const expiresAt = input.expiresAt === undefined ? (existing?.expiresAt ?? null) : input.expiresAt;
+		const fallbackTitle = (target.vfsPath.split("/").at(-1) ?? "note.md").replace(/\.md$/iu, "");
+		const metadata = extractMarkdownMetadata(nextBody, fallbackTitle, input.title, input.summary);
+		// Notebook files are always `fact`: a first-segment kind such as `todo` would make hygiene
+		// auto-expire them after 30 days.
+		const kind =
+			notebookWrite !== undefined
+				? "fact"
+				: target.vfsPath === "state/warm-state.md"
+					? "summary"
+					: (input.kind ?? existing?.kind ?? target.vfsPath.split("/")[0] ?? "fact");
+		const visibility =
+			target.scope === "global" || target.scope === "persona" || target.scope === "user"
+				? "shared"
+				: "private";
+		const importance = input.importance ?? existing?.importance ?? 0.6;
+		const confidence =
+			input.confidence ?? existing?.confidence ?? (notebookWrite === undefined ? 0.85 : 1);
+		const defaultPinned = notebookWrite !== undefined && target.vfsPath === "index.md" ? 1 : 0;
+		const pinned =
+			input.pinned === undefined ? (existing?.pinned ?? defaultPinned) : pinnedValue(input.pinned);
+		const expiresAt =
+			input.expiresAt === undefined ? (existing?.expiresAt ?? null) : input.expiresAt;
 
-	const legacyMemoryId = await upsertLinkedLegacyMemory(ctx, {
-		confidence,
-		content: nextBody.trim(),
-		createdBy: actorKind,
-		existingLegacyId: existing?.legacyMemoryId ?? null,
-		expiresAt,
-		importance,
-		kind,
-		now,
-		ownerId: target.ownerId,
-		pinned,
-		scope: target.scope,
-		session: resolved.session,
-		status: targetStatus,
-		summary: metadata.summary,
-		vfsPath: target.vfsPath,
-		visibility,
-	});
-
-	const nodeId = existing?.id ?? `vfs_${legacyMemoryId}`;
-	const nextRevision = (existing?.revision ?? 0) + 1;
-	const headingsJson = JSON.stringify(metadata.headings);
-
-	if (existing === undefined) {
-		await database.insert(memoryVfsNodes).values({
+		if (existing === undefined && notebookWrite !== undefined) {
+			await assertNotebookNodeQuota(ctx, target.ownerId);
+		}
+		const legacyMemoryId = await upsertLinkedLegacyMemory(ctx, {
 			confidence,
-			createdAt: now,
+			content: nextBody.trim(),
 			createdBy: actorKind,
+			existingLegacyId: existing?.legacyMemoryId ?? null,
 			expiresAt,
-			headingsJson,
-			id: nodeId,
 			importance,
 			kind,
-			legacyMemoryId,
-			markdownBody: nextBody,
+			now,
 			ownerId: target.ownerId,
 			pinned,
-			revision: nextRevision,
-			revokedAt: null,
 			scope: target.scope,
-			sourceConversationId: resolved.session.id,
+			session: resolved.session,
 			status: targetStatus,
 			summary: metadata.summary,
-			title: metadata.title,
-			updatedAt: now,
 			vfsPath: target.vfsPath,
 			visibility,
 		});
-	} else {
-		await database
-			.update(memoryVfsNodes)
-			.set({
+
+		const nodeId = existing?.id ?? `vfs_${legacyMemoryId}`;
+		const nextRevision = (existing?.revision ?? 0) + 1;
+		const headingsJson = JSON.stringify(metadata.headings);
+
+		if (existing === undefined) {
+			await database.insert(memoryVfsNodes).values({
 				confidence,
+				createdAt: now,
+				createdBy: actorKind,
 				expiresAt,
 				headingsJson,
+				id: nodeId,
 				importance,
 				kind,
 				legacyMemoryId,
 				markdownBody: nextBody,
+				ownerId: target.ownerId,
 				pinned,
 				revision: nextRevision,
 				revokedAt: null,
+				scope: target.scope,
 				sourceConversationId: resolved.session.id,
 				status: targetStatus,
 				summary: metadata.summary,
 				title: metadata.title,
 				updatedAt: now,
+				vfsPath: target.vfsPath,
 				visibility,
-			})
-			.where(eq(memoryVfsNodes.id, existing.id));
-	}
+			});
+		} else {
+			const updated = await database
+				.update(memoryVfsNodes)
+				.set({
+					confidence,
+					expiresAt,
+					headingsJson,
+					importance,
+					kind,
+					legacyMemoryId,
+					markdownBody: nextBody,
+					pinned,
+					revision: nextRevision,
+					revokedAt: null,
+					sourceConversationId: resolved.session.id,
+					status: targetStatus,
+					summary: metadata.summary,
+					title: metadata.title,
+					updatedAt: now,
+					visibility,
+				})
+				.where(
+					and(eq(memoryVfsNodes.id, existing.id), eq(memoryVfsNodes.revision, existing.revision)),
+				)
+				.returning({ id: memoryVfsNodes.id });
+			if (updated.length === 0) {
+				throw new Error("VFS file changed concurrently; read it again and retry.");
+			}
+		}
 
-	await database.insert(memoryVfsRevisions).values({
-		actorId: input.actorId ?? null,
-		actorKind,
-		createdAt: now,
-		diffPreview: buildDiffPreview(existing?.markdownBody, nextBody, input.operation),
-		id: `vfsrev_${ctx.id()}`,
-		nodeId,
-		operation: input.operation,
-		previousBody: existing?.markdownBody ?? null,
-		revision: nextRevision,
-		sourceConversationId: resolved.session.id,
-		summary: metadata.summary,
-	});
+		await database.insert(memoryVfsRevisions).values({
+			actorId,
+			actorKind,
+			createdAt: now,
+			diffPreview: buildDiffPreview(existing?.markdownBody, nextBody, input.operation),
+			id: `vfsrev_${ctx.id()}`,
+			nodeId,
+			operation: input.operation,
+			previousBody: existing?.markdownBody ?? null,
+			revision: nextRevision,
+			sourceConversationId: resolved.session.id,
+			summary: metadata.summary,
+		});
+		if (notebookWrite !== undefined) await pruneNotebookRevisionBodies(ctx, nodeId);
 
-	void ctx.scheduleEmbeddingBackfill();
-	await recordAudit(
-		ctx,
-		`memory.vfs.${input.operation}`,
-		{ id: nodeId, kind, scope: target.scope, status: targetStatus },
-		"ok",
-	);
+		void ctx.scheduleEmbeddingBackfill();
+		await recordAudit(
+			ctx,
+			`memory.vfs.${input.operation}`,
+			{ id: nodeId, kind, scope: target.scope, status: targetStatus },
+			"ok",
+		);
 
-	return {
-		headingCount: metadata.headings.length,
-		lineCount: metadata.lineCount,
-		mountPath: target.mountPath,
-		nodeId,
-		operation: input.operation,
-		revision: nextRevision,
-		scope: target.scope,
-		status: targetStatus,
-		summary: metadata.summary,
-		title: metadata.title,
+		return {
+			headingCount: metadata.headings.length,
+			lineCount: metadata.lineCount,
+			mountPath: target.mountPath,
+			nodeId,
+			operation: input.operation,
+			revision: nextRevision,
+			scope: target.scope,
+			status: targetStatus,
+			summary: metadata.summary,
+			title: metadata.title,
+		};
 	};
+	return notebookWrite === undefined
+		? applyPatch()
+		: withVfsNodeLock(`project:${target.ownerId}:${target.vfsPath}`, applyPatch);
 }
 
 export async function syncVfsFromLegacyMemory(
