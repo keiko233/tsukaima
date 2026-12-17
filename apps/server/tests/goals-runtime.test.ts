@@ -215,6 +215,11 @@ describe("Goal runtime, non-blocking tools, budgets, and recovery", () => {
 				}),
 			).rejects.toBeInstanceOf(GoalServiceError);
 
+			expect(
+				service.listGoals(webuiAdmin, { sessionId: first.sessionId }).map((goal) => goal.id),
+			).toEqual([first.goalId]);
+			expect(service.listGoals(webuiAdmin, { sessionId: "sess_missing" })).toEqual([]);
+
 			await service.stop();
 		} finally {
 			db.$client.close();

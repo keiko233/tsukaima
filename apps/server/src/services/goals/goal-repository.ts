@@ -266,6 +266,7 @@ export class GoalRepository {
 		if (input?.parentSessionId !== undefined) {
 			conditions.push(eq(goals.parentSessionId, input.parentSessionId));
 		}
+		if (input?.sessionId !== undefined) conditions.push(eq(goals.sessionId, input.sessionId));
 		if (input?.status !== undefined) conditions.push(eq(goals.status, input.status));
 		if (input?.targetId !== undefined) conditions.push(eq(goals.targetId, input.targetId));
 		const limit = input?.limit ?? 100;

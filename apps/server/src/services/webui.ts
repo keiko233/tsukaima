@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import {
 	HARNESS_NAMES,
 	type HarnessSessionDescriptor,
@@ -174,7 +174,9 @@ export async function listChats(
 		.from(chatObjects)
 		.where(
 			and(
-				ne(chatObjects.kind, "workspace"),
+				// Workspace and goal sessions have their own surfaces (/workspace, /goals); listing
+				// them here would open them in the chat inspector, which does not apply to them.
+				notInArray(chatObjects.kind, ["workspace", "goal"]),
 				status === "all"
 					? undefined
 					: eq(chatObjects.status, status === "archived" ? "archived" : "active"),

@@ -210,6 +210,7 @@ export const goalListInputSchema = z
 		adapterKind: z.string().trim().min(1).max(64).optional(),
 		limit: z.number().int().min(1).max(200).optional(),
 		parentSessionId: z.string().trim().min(1).max(128).optional(),
+		sessionId: z.string().trim().min(1).max(128).optional(),
 		status: goalStatusSchema.optional(),
 		targetId: z.string().trim().min(1).max(128).optional(),
 	})
