@@ -1,4 +1,5 @@
 import { MODEL_ROUTING_ROLES } from "@tsukaima/contracts";
+import type { ModelUsageRecord } from "@tsukaima/core";
 import type { PluginModelInfo } from "@tsukaima/sdk";
 import type { TsukaimaApiContext } from "./base.ts";
 import { resolvedModelVisionCapable } from "../services/model-role-routing.ts";
@@ -26,6 +27,60 @@ export function toCatalogEntry(model: PluginModelInfo) {
 					},
 				}),
 		...(model.vendor === undefined ? {} : { vendor: model.vendor }),
+	};
+}
+
+/** Per-role usage totals; optional duration/cost fields only appear when a record carried them. */
+export interface RoleUsageAggregate {
+	readonly audioSeconds?: number;
+	readonly audioVideoSeconds?: number;
+	readonly cachedInputTokens?: number;
+	readonly calls: number;
+	readonly costUsd?: number;
+	readonly inputTokens: number;
+	readonly outputTokens: number;
+	readonly thoughtTokens?: number;
+}
+
+type NumericUsageField =
+	| "audioSeconds"
+	| "audioVideoSeconds"
+	| "cachedInputTokens"
+	| "costUsd"
+	| "thoughtTokens";
+
+function sumOptional(
+	records: readonly ModelUsageRecord[],
+	field: NumericUsageField,
+): number | undefined {
+	let total = 0;
+	let seen = false;
+	for (const record of records) {
+		const value = record[field];
+		if (value !== undefined) {
+			total += value;
+			seen = true;
+		}
+	}
+	return seen ? total : undefined;
+}
+
+/** Sums one role's ledger records, leaving absent optional fields out of the output entirely. */
+export function aggregateRoleUsage(records: readonly ModelUsageRecord[]): RoleUsageAggregate {
+	const thoughtTokens = sumOptional(records, "thoughtTokens");
+	const cachedInputTokens = sumOptional(records, "cachedInputTokens");
+	const audioSeconds = sumOptional(records, "audioSeconds");
+	const audioVideoSeconds = sumOptional(records, "audioVideoSeconds");
+	const costUsd = sumOptional(records, "costUsd");
+	return {
+		calls: records.reduce((total, record) => total + (record.count ?? 1), 0),
+		inputTokens: records.reduce((total, record) => total + record.inputTokens, 0),
+		outputTokens: records.reduce((total, record) => total + record.outputTokens, 0),
+		...(thoughtTokens === undefined ? {} : { thoughtTokens }),
+		...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+		...(audioSeconds === undefined ? {} : { audioSeconds }),
+		...(audioVideoSeconds === undefined ? {} : { audioVideoSeconds }),
+		...(costUsd === undefined ? {} : { costUsd }),
 	};
 }
 
@@ -78,11 +133,7 @@ export async function modelRoutingView(context: TsukaimaApiContext) {
 							model.id === resolved.target.modelId &&
 							model.providerId === resolved.target.providerId,
 					),
-				usage: {
-					calls: usageRecords.reduce((total, record) => total + (record.count ?? 1), 0),
-					inputTokens: usageRecords.reduce((total, record) => total + record.inputTokens, 0),
-					outputTokens: usageRecords.reduce((total, record) => total + record.outputTokens, 0),
-				},
+				usage: aggregateRoleUsage(usageRecords),
 			};
 		}),
 	);
