@@ -88,6 +88,7 @@ tsukaima-device-agent uninstall-service
 | `--gateway-url <URL>` | `TSUKAIMA_GATEWAY_URL` | *(required to run agent)* | Tsukaima gateway WebSocket URL |
 | `--auth-token <TOKEN>` | `TSUKAIMA_AUTH_TOKEN` | — | Bearer token sent in `Authorization: Bearer <token>` |
 | `--allow-query-token-fallback` | `TSUKAIMA_ALLOW_QUERY_TOKEN_FALLBACK` | `false` | Also append `?access_token=<token>` for proxies that strip `Authorization` |
+| `--insecure-skip-tls-verify` | `TSUKAIMA_INSECURE_SKIP_TLS_VERIFY` | `false` | Skip certificate verification for `wss://` gateways with self-signed certificates (still encrypted, server not authenticated) |
 | `--node-id <ID>` | `TSUKAIMA_NODE_ID` | `linux-desktop` | Stable node identifier |
 | `--node-name <NAME>` | `TSUKAIMA_NODE_NAME` | `<node-id>` | Display name reported in `node.hello` |
 | `--target-id <ID>` | `TSUKAIMA_TARGET_ID` | `linux:display:0` | Target ID advertised to the gateway |

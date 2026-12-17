@@ -21,6 +21,7 @@ export interface AgentInstallSignedPayload {
 	readonly downloadBaseUrl?: string;
 	readonly exp: number;
 	readonly gatewayUrl: string;
+	readonly insecureTls?: boolean;
 	readonly nodeId: string;
 	readonly nodeName?: string;
 	readonly nonce: string;
@@ -33,6 +34,7 @@ export type AgentInstallCommand = DeviceSshAgentInstallCommand;
 export interface IssueAgentInstallUrlInput {
 	readonly allowShellExec?: boolean | undefined;
 	readonly downloadBaseUrl?: string | undefined;
+	readonly insecureTls?: boolean | undefined;
 	readonly nodeId?: string | undefined;
 	readonly nodeName?: string | undefined;
 	readonly releaseVersion?: string | undefined;
@@ -125,6 +127,7 @@ function validatePayload(value: unknown): AgentInstallSignedPayload | undefined 
 	}
 	if (normalizeGatewayUrl(gatewayUrl) === undefined) return undefined;
 	const allowShellExec = raw.allowShellExec !== false;
+	const insecureTls = raw.insecureTls === true;
 	const nodeName =
 		typeof raw.nodeName === "string" && raw.nodeName.trim().length > 0
 			? raw.nodeName.trim().slice(0, 80)
@@ -142,6 +145,7 @@ function validatePayload(value: unknown): AgentInstallSignedPayload | undefined 
 		...(downloadBaseUrl === undefined ? {} : { downloadBaseUrl }),
 		exp,
 		gatewayUrl,
+		...(insecureTls ? { insecureTls } : {}),
 		nodeId,
 		...(nodeName === undefined ? {} : { nodeName }),
 		nonce,
@@ -152,8 +156,9 @@ function validatePayload(value: unknown): AgentInstallSignedPayload | undefined 
 
 /**
  * Serves a short-lived, HMAC-signed `device-agent.sh` endpoint so a remote machine can install the
- * native Linux agent with a single `curl -fsSL '<url>' | sh` command. Each signed URL is bound to
- * one install target, expires quickly, and is consumed on the first successful GET; the long-lived
+ * native Linux agent with a single `curl -fsSL '<url>' | sh` command (`-k` is added only when the
+ * operator opts into skipping TLS verification for self-signed gateways). Each signed URL is bound
+ * to one install target, expires quickly, and is consumed on the first successful GET; the long-lived
  * machine token is minted on demand and never appears in the URL or persisted script download.
  */
 export class DeviceAgentInstallIngress {
@@ -236,6 +241,7 @@ export class DeviceAgentInstallIngress {
 			...(downloadBaseUrl === undefined || downloadBaseUrl.length === 0 ? {} : { downloadBaseUrl }),
 			exp: expiresAtMs,
 			gatewayUrl,
+			...(input.insecureTls === true ? { insecureTls: true } : {}),
 			nodeId,
 			...(nodeName === undefined || nodeName.length === 0 ? {} : { nodeName }),
 			nonce: toBase64Url(randomBytes(18)),
@@ -247,8 +253,10 @@ export class DeviceAgentInstallIngress {
 		const token = `${encodedPayload}.${toBase64Url(sig)}`;
 		const url = `${this.ingress.httpUrl(DEVICE_AGENT_SCRIPT_INGRESS_SUBPATH)}?token=${encodeURIComponent(token)}`;
 		const quoted = posixQuote(url);
-		const curlCommand = `curl -fsSL ${quoted} | sh`;
-		const wgetCommand = `wget -qO- ${quoted} | sh`;
+		// `-k` only relaxes this one script fetch; the signed URL is single-use and the agent's own
+		// wss:// verification is controlled separately by the script's `--insecure-skip-tls-verify`.
+		const curlCommand = `curl -fsSL${input.insecureTls === true ? "k" : ""} ${quoted} | sh`;
+		const wgetCommand = `wget -qO-${input.insecureTls === true ? " --no-check-certificate" : ""} ${quoted} | sh`;
 		return {
 			command: curlCommand,
 			curlCommand,
@@ -347,6 +355,7 @@ export class DeviceAgentInstallIngress {
 				? {}
 				: { downloadBaseUrl: payload.downloadBaseUrl }),
 			gatewayUrl: payload.gatewayUrl,
+			...(payload.insecureTls === true ? { insecureTls: true } : {}),
 			mode: "install",
 			nodeId: payload.nodeId,
 			...(payload.nodeName === undefined ? {} : { nodeName: payload.nodeName }),

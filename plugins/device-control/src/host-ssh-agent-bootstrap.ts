@@ -42,6 +42,8 @@ export interface SshAgentInstallScriptParams {
 	readonly authToken?: string;
 	readonly downloadBaseUrl?: string;
 	readonly gatewayUrl?: string;
+	/** Adds `--insecure-skip-tls-verify` to the agent so wss:// works with self-signed gateways. */
+	readonly insecureTls?: boolean;
 	readonly mode: "install" | "upgrade";
 	readonly nodeId?: string;
 	readonly nodeName?: string;
@@ -102,6 +104,7 @@ export function buildSshAgentStatusScript(): string {
 function buildAgentCliFlags(params: {
 	readonly allowShellExec?: boolean;
 	readonly gatewayUrl: string;
+	readonly insecureTls?: boolean;
 	readonly nodeId: string;
 	readonly nodeName?: string;
 	readonly targetId: string;
@@ -115,6 +118,7 @@ function buildAgentCliFlags(params: {
 		parts.push(`--node-name ${posixQuote(params.nodeName.trim())}`);
 	}
 	if (params.allowShellExec !== false) parts.push("--allow-shell-exec");
+	if (params.insecureTls === true) parts.push("--insecure-skip-tls-verify");
 	return parts.join(" ");
 }
 
@@ -229,6 +233,7 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 		const flags = buildAgentCliFlags({
 			...(params.allowShellExec === undefined ? {} : { allowShellExec: params.allowShellExec }),
 			gatewayUrl: params.gatewayUrl,
+			...(params.insecureTls === undefined ? {} : { insecureTls: params.insecureTls }),
 			nodeId,
 			...(params.nodeName === undefined ? {} : { nodeName: params.nodeName }),
 			targetId,
@@ -271,6 +276,7 @@ export function buildSshAgentInstallScript(params: SshAgentInstallScriptParams):
 			const flags = buildAgentCliFlags({
 				...(params.allowShellExec === undefined ? {} : { allowShellExec: params.allowShellExec }),
 				gatewayUrl: params.gatewayUrl,
+				...(params.insecureTls === undefined ? {} : { insecureTls: params.insecureTls }),
 				nodeId,
 				...(params.nodeName === undefined ? {} : { nodeName: params.nodeName }),
 				targetId,

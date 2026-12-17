@@ -278,6 +278,8 @@ export type DeviceSshAgentManageResult = z.infer<typeof deviceSshAgentManageResu
 export const deviceSshAgentInstallCommandInputSchema = z.object({
 	allowShellExec: z.boolean().optional(),
 	downloadBaseUrl: z.string().url().optional(),
+	/** Skip TLS certificate verification (self-signed gateways) for the install fetch and agent. */
+	insecureTls: z.boolean().optional(),
 	nodeId: z
 		.string()
 		.regex(/^[A-Za-z0-9._:-]{1,96}$/u, "Expected valid nodeId identifier (1-96 safe chars)")

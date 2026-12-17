@@ -49,6 +49,9 @@ pub fn render_service_unit(args: &InstallServiceArgs, env_file_path: &Path) -> S
     if args.allow_query_token_fallback {
         exec_parts.push("--allow-query-token-fallback".to_string());
     }
+    if args.insecure_skip_tls_verify {
+        exec_parts.push("--insecure-skip-tls-verify".to_string());
+    }
     if args.allow_shell_exec {
         exec_parts.push("--allow-shell-exec".to_string());
     }
@@ -166,6 +169,7 @@ mod tests {
             gateway_url: "wss://gateway.example.com/api/device-control/ws".into(),
             auth_token: Some("super-secret-token-123".into()),
             allow_query_token_fallback: false,
+            insecure_skip_tls_verify: true,
             node_id: "linux-workstation".into(),
             node_name: Some("My Workstation".into()),
             target_id: "linux:display:0".into(),
@@ -184,6 +188,7 @@ mod tests {
         assert!(unit_text.contains("--gateway-url wss://gateway.example.com/api/device-control/ws"));
         assert!(unit_text.contains("--node-id linux-workstation"));
         assert!(unit_text.contains("--allow-shell-exec"));
+        assert!(unit_text.contains("--insecure-skip-tls-verify"));
         assert!(unit_text.contains("EnvironmentFile=-"));
         // Token must live in EnvironmentFile, not ExecStart CLI args
         assert!(!unit_text.contains("super-secret-token-123"));
