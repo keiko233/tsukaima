@@ -366,6 +366,7 @@ export class DeviceGatewayService {
 						deviceEventListeners: this.deviceEventListeners,
 						events: this.events,
 						heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
+						logger: this.logger,
 						nodes: this.nodes,
 						onStateChange: this.onStateChange,
 						pending: this.pending,
