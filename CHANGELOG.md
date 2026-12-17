@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.62.1] - 2026-12-17
+
+### Fixed
+- server: supervise Goal steps by activity instead of a fixed wall-clock timeout (#302) (4366dfb2)
+
 ## [0.62.0] - 2026-12-17
 
 ### Added
