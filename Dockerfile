@@ -6,14 +6,18 @@
 #   DEPS_IMAGE, so an ordinary build never runs `bun install`.
 # - CI (.github/workflows/image.yml) passes `DEPS_IMAGE=deps`, the stage below. The stage copies
 #   only manifests, so BuildKit's layer cache (registry-backed in CI) reuses node_modules until
-#   the lockfile or a manifest changes, whatever else in the repository moved.
+#   the lockfile or a dependency-bearing manifest field changes, whatever else in the repository
+#   moved.
 #
 # BUN_IMAGE is pinned by CI so the base layer, and every cache entry above it, stays stable.
 ARG BUN_IMAGE=oven/bun:latest
 ARG DEPS_IMAGE=${BUN_IMAGE}
 
-# Target `manifests`: only what `bun install` reads. The RUN re-executes when any file changes,
-# but its output is identical, so the COPY below (keyed by content) stays a cache hit.
+# Target `manifests`: only what `bun install` reads. Release bumps rewrite every workspace
+# package.json's `version`, which dependency resolution does not read; strip it so a version-only
+# bump cannot invalidate the dependency cache and re-export node_modules on every release. The RUN
+# re-executes when any file changes, but its normalized output is identical, so the COPY below
+# (keyed by content) stays a cache hit.
 FROM ${BUN_IMAGE} AS manifests
 RUN --mount=type=bind,target=/ctx \
 	mkdir -p /out \
@@ -21,7 +25,10 @@ RUN --mount=type=bind,target=/ctx \
 	&& find . -mindepth 1 -maxdepth 3 \
 		\( -name node_modules -o -name .git \) -prune -o \
 		\( -name package.json -o -name bun.lock -o -name bunfig.toml \) -type f -print0 \
-		| xargs -0 -r cp --parents -t /out
+		| xargs -0 -r cp --parents -t /out \
+	&& cd /out \
+	&& find . -name package.json -type f -print0 \
+		| bun -e 'const { readFileSync, writeFileSync } = require("node:fs"); for (const file of (await Bun.stdin.text()).split("\0").filter(Boolean)) { const manifest = JSON.parse(readFileSync(file, "utf8")); if ("version" in manifest) { delete manifest.version; writeFileSync(file, JSON.stringify(manifest, null, "\t") + "\n"); } }'
 
 # Target `deps`: toolchain plus installed node_modules. Built on demand, not on every deploy.
 FROM ${BUN_IMAGE} AS deps
