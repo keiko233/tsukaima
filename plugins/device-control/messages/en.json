@@ -185,5 +185,20 @@
 	"ssh_agent_systemd_active": "systemd: active",
 	"ssh_agent_systemd_inactive": "systemd: inactive",
 	"ssh_agent_node_online": "node: online",
-	"ssh_agent_not_installed": "not installed"
+	"ssh_agent_not_installed": "not installed",
+	"viewer_fps": "Frame rate",
+	"viewer_fullscreen": "Fullscreen",
+	"viewer_float": "Floating window (drag anywhere in this page)",
+	"viewer_popout": "Open in a new window (view only)",
+	"viewer_close": "Close",
+	"viewer_drag": "Drag to move",
+	"viewer_resize": "Resize",
+	"viewer_live_on": "Show live video in this card",
+	"viewer_live_off": "Live video on — click to use still snapshots",
+	"viewer_popup_blocked": "The browser blocked the new window. Allow pop-ups for this site and try again.",
+	"viewer_target_offline": "This device target is not connected. The window keeps retrying.",
+	"viewer_target_offline_short": "offline",
+	"viewer_popup_title_suffix": "Live view",
+	"viewer_insecure_hint": "This page is served over plain HTTP, so the browser disables WebCodecs video decoding and the stream falls back to JPEG frames. Serve the WebUI over HTTPS (or open it via localhost) to get H.264 video.",
+	"viewer_https_notice": "This page is served over plain HTTP, so the browser disables video decoding and live screens fall back to JPEG frames. Open the WebUI over HTTPS to get the H.264 video stream."
 }

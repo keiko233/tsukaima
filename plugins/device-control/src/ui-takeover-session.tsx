@@ -14,15 +14,23 @@ import {
 import { usePluginI18n, usePluginRpc, usePluginToast } from "@tsukaima/sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-	DEVICE_CONSOLE_WS_INGRESS_SUBPATH,
-	DEVICE_CONTROL_PLUGIN_ID,
 	DEVICE_PREVIEW_ACT_RPC,
 	DEVICE_PREVIEW_FRAME_RPC,
 	DEVICE_PREVIEW_TAKEOVER_RPC,
 } from "./manifest.ts";
 import {
+	buildConsoleWsUrl,
+	buildSubscriptionKey,
+	clampNorm,
+	computeNormalizedPoint,
+	DEFAULT_CONSOLE_MAX_WIDTH,
+	sendSubscribe,
+	sendWsJson,
+	type ConsoleStreamFps,
+	type ConsoleStreamMode,
+} from "./ui-console-protocol.ts";
+import {
 	buildFastInputPacket,
-	isWebCodecsStreamAvailable,
 	WebCodecsStreamPlayer,
 	type FastInputDispatch,
 } from "./ui-webcodecs-renderer.ts";
@@ -31,53 +39,8 @@ const TAKEOVER_LEASE_MS = 15_000;
 const TAKEOVER_HEARTBEAT_MS = 5_000;
 const ERROR_TOAST_COOLDOWN_MS = 4_000;
 
-export type ConsoleStreamFps = 1 | 2 | 5 | 10 | 15 | 30 | 60;
-export type ConsoleStreamMode = "webcodecs" | "jpeg-stream" | "polling";
-export type { FastInputDispatch };
-
-export function clampNorm(value: number): number {
-	return Math.min(1_000, Math.max(0, Math.round(value)));
-}
-
-export function computeNormalizedPoint(
-	clientX: number,
-	clientY: number,
-	rect: DOMRect,
-): { readonly x: number; readonly y: number } {
-	const width = Math.max(1, rect.width);
-	const height = Math.max(1, rect.height);
-	return {
-		x: clampNorm(((clientX - rect.left) / width) * 1_000),
-		y: clampNorm(((clientY - rect.top) / height) * 1_000),
-	};
-}
-
-export function buildConsoleWsUrl(): string | null {
-	if (typeof window === "undefined") return null;
-	const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-	return `${proto}//${window.location.host}/ws/plugins/${DEVICE_CONTROL_PLUGIN_ID}${DEVICE_CONSOLE_WS_INGRESS_SUBPATH}`;
-}
-
-const buildSubscriptionKey = (targetId: string, fps: number, som: boolean): string =>
-	`${targetId}|${fps}|${som ? 1 : 0}`;
-
-function sendWsJson(ws: WebSocket | null, payload: Record<string, unknown>): boolean {
-	if (ws === null || ws.readyState !== WebSocket.OPEN) return false;
-	ws.send(JSON.stringify(payload));
-	return true;
-}
-
-function sendSubscribe(ws: WebSocket, targetId: string, fps: number, som: boolean): void {
-	sendWsJson(ws, {
-		bakeSom: false,
-		fps,
-		maxWidth: 1_280,
-		preferStream: isWebCodecsStreamAvailable() ? "auto" : "jpeg",
-		som,
-		targetId,
-		type: "console.subscribe",
-	});
-}
+export type { ConsoleStreamFps, ConsoleStreamMode, FastInputDispatch };
+export { clampNorm, computeNormalizedPoint };
 
 export interface TakeoverConsoleSession {
 	readonly acting: boolean;
@@ -95,10 +58,15 @@ export interface TakeoverConsoleSession {
 export function useTakeoverConsoleSession(options: {
 	readonly fps: ConsoleStreamFps;
 	readonly interactive: boolean;
+	readonly maxWidth?: number;
 	readonly somOverlay: boolean;
 	readonly targetId: string;
+	/** Pure monitoring: never touches the takeover lease, so it cannot pause AI control. */
+	readonly viewOnly?: boolean;
 }): TakeoverConsoleSession {
 	const { fps, interactive, somOverlay, targetId } = options;
+	const maxWidth = options.maxWidth ?? DEFAULT_CONSOLE_MAX_WIDTH;
+	const viewOnly = options.viewOnly === true;
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
@@ -120,8 +88,8 @@ export function useTakeoverConsoleSession(options: {
 	const appliedSubKeyRef = useRef<string | null>(null);
 	const appliedInteractiveRef = useRef<boolean | null>(null);
 	const lastErrorToastRef = useRef<{ atMs: number; message: string }>({ atMs: 0, message: "" });
-	const latestRef = useRef({ fps, interactive, rpc, somOverlay, t, targetId, toast });
-	latestRef.current = { fps, interactive, rpc, somOverlay, t, targetId, toast };
+	const latestRef = useRef({ fps, interactive, maxWidth, rpc, somOverlay, t, targetId, toast });
+	latestRef.current = { fps, interactive, maxWidth, rpc, somOverlay, t, targetId, toast };
 
 	const canvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
 		canvasElRef.current = canvas;
@@ -151,7 +119,7 @@ export function useTakeoverConsoleSession(options: {
 					bakeSom: false,
 					fresh,
 					includeUiTree: cur.somOverlay,
-					maxWidth: 1_280,
+					maxWidth: cur.maxWidth,
 					som: cur.somOverlay,
 					targetId: cur.targetId,
 				});
@@ -205,15 +173,22 @@ export function useTakeoverConsoleSession(options: {
 				return;
 			}
 			const cur = latestRef.current;
-			appliedSubKeyRef.current = buildSubscriptionKey(targetId, cur.fps, cur.somOverlay);
+			appliedSubKeyRef.current = buildSubscriptionKey(
+				targetId,
+				cur.fps,
+				cur.somOverlay,
+				cur.maxWidth,
+			);
 			appliedInteractiveRef.current = cur.interactive;
 			setTransportMode("ws");
-			sendSubscribe(ws, targetId, cur.fps, cur.somOverlay);
-			sendWsJson(ws, {
-				active: cur.interactive,
-				leaseMs: TAKEOVER_LEASE_MS,
-				type: "console.takeover",
-			});
+			sendSubscribe(ws, targetId, cur.fps, cur.somOverlay, cur.maxWidth);
+			if (!viewOnly) {
+				sendWsJson(ws, {
+					active: cur.interactive,
+					leaseMs: TAKEOVER_LEASE_MS,
+					type: "console.takeover",
+				});
+			}
 		});
 
 		ws.addEventListener("message", (event) => {
@@ -298,7 +273,9 @@ export function useTakeoverConsoleSession(options: {
 			if (playerRef.current === player) playerRef.current = null;
 			if (ws.readyState === WebSocket.OPEN) {
 				try {
-					sendWsJson(ws, { active: false, leaseMs: 1_000, type: "console.takeover" });
+					if (!viewOnly) {
+						sendWsJson(ws, { active: false, leaseMs: 1_000, type: "console.takeover" });
+					}
 					ws.close(1000, "modal_closed");
 				} catch {}
 			}
@@ -308,16 +285,16 @@ export function useTakeoverConsoleSession(options: {
 
 	useEffect(() => {
 		const ws = wsRef.current;
-		const nextSubKey = buildSubscriptionKey(targetId, fps, somOverlay);
+		const nextSubKey = buildSubscriptionKey(targetId, fps, somOverlay, maxWidth);
 		if (ws !== null && ws.readyState === WebSocket.OPEN) {
 			if (appliedSubKeyRef.current !== nextSubKey) {
 				appliedSubKeyRef.current = nextSubKey;
-				sendSubscribe(ws, targetId, fps, somOverlay);
+				sendSubscribe(ws, targetId, fps, somOverlay, maxWidth);
 			}
 		} else if (transportMode === "rpc") {
 			void fetchRpcFrame(true);
 		}
-	}, [fetchRpcFrame, fps, somOverlay, targetId, transportMode]);
+	}, [fetchRpcFrame, fps, maxWidth, somOverlay, targetId, transportMode]);
 
 	useEffect(() => {
 		if (transportMode !== "rpc") return;
@@ -330,6 +307,7 @@ export function useTakeoverConsoleSession(options: {
 	}, [fetchRpcFrame, fps, somOverlay, targetId, transportMode]);
 
 	useEffect(() => {
+		if (viewOnly) return;
 		const pushLease = (active: boolean, isHeartbeat: boolean) => {
 			const ws = wsRef.current;
 			if (ws !== null && ws.readyState === WebSocket.OPEN) {
@@ -347,7 +325,7 @@ export function useTakeoverConsoleSession(options: {
 		if (!interactive) return;
 		const timer = setInterval(() => pushLease(true, true), TAKEOVER_HEARTBEAT_MS);
 		return () => clearInterval(timer);
-	}, [interactive, targetId, transportMode]);
+	}, [interactive, targetId, transportMode, viewOnly]);
 
 	useEffect(() => {
 		return () => {
@@ -392,7 +370,7 @@ export function useTakeoverConsoleSession(options: {
 					readonly ok: boolean;
 				}>(DEVICE_PREVIEW_ACT_RPC, {
 					bakeSom: false,
-					maxWidth: 1_280,
+					maxWidth: cur.maxWidth,
 					refreshAfter: true,
 					settleMs,
 					som: cur.somOverlay,

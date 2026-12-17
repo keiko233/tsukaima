@@ -27,7 +27,10 @@ import {
 	deviceControlManifest,
 } from "./manifest.ts";
 import { DeviceHostAdbSection } from "./ui-adb-section.tsx";
+import { getBrowserWindow } from "./ui-browser-window.ts";
+import { DeviceFloatingViewerHost } from "./ui-floating-viewer.tsx";
 import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
+import { DevicePopupViewer } from "./ui-popup-viewer.tsx";
 import { DeviceControlSidebar } from "./ui-sidebar.tsx";
 import { DeviceTakeoverModal } from "./ui-takeover-modal.tsx";
 import { DeviceTargetCard } from "./ui-target-card.tsx";
@@ -37,6 +40,7 @@ import {
 	subscribeDeviceSnapshot,
 } from "./ui-snapshot-store.ts";
 import { DeviceTokensSection } from "./ui-tokens-section.tsx";
+import { parseViewerPopupTargetId } from "./ui-viewer-popup.ts";
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -122,6 +126,20 @@ function DeviceOverviewPanel() {
 
 	const subView = navigation.subView ?? "";
 	const focusedTargetId = subView.startsWith("target:") ? subView.slice(7) : null;
+	const popupTargetId = parseViewerPopupTargetId(subView);
+	const popupTargetKnown =
+		popupTargetId !== null &&
+		(snapshot?.nodes ?? []).some((node) =>
+			node.targets.some((target) => target.targetId === popupTargetId),
+		);
+
+	// A standalone viewer window has no sidebar to refresh from, so keep looking for a target
+	// that is not connected yet (agent restarting) until it shows up.
+	useEffect(() => {
+		if (popupTargetId === null || popupTargetKnown) return;
+		const timer = setInterval(() => void loadSnapshot(), 5_000);
+		return () => clearInterval(timer);
+	}, [loadSnapshot, popupTargetId, popupTargetKnown]);
 
 	const nodes = snapshot?.nodes ?? [];
 	const filteredNodes =
@@ -136,6 +154,10 @@ function DeviceOverviewPanel() {
 	const targetCount = nodes.reduce((acc, node) => acc + node.targets.length, 0);
 	const watchers = snapshot?.watchers ?? [];
 	const events = snapshot?.events ?? [];
+
+	if (popupTargetId !== null) {
+		return <DevicePopupViewer snapshot={snapshot} targetId={popupTargetId} />;
+	}
 
 	return (
 		<PluginPage
@@ -168,6 +190,13 @@ function DeviceOverviewPanel() {
 			) : (
 				<Alert tone="warning">{t.t("gateway_inactive")}</Alert>
 			)}
+
+			{getBrowserWindow()?.isSecureContext === false &&
+			nodes.some((node) =>
+				node.targets.some((target) => target.capabilities.includes("frame.capture")),
+			) ? (
+				<Alert tone="info">{t.t("viewer_https_notice")}</Alert>
+			) : null}
 
 			<StatGrid
 				items={[
@@ -248,6 +277,8 @@ function DeviceOverviewPanel() {
 				)}
 			</PluginSection>
 
+			<DeviceFloatingViewerHost />
+
 			{activeConsoleTarget !== null ? (
 				<DeviceTakeoverModal
 					target={activeConsoleTarget}
@@ -268,6 +299,7 @@ function DeviceBridgesPanel() {
 		<PluginPage description={t.t("bridges_description")} title={t.t("panel_bridges")}>
 			<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
 			<DeviceHostLinuxSshSection onSnapshotChange={setSnapshot} />
+			<DeviceFloatingViewerHost />
 		</PluginPage>
 	);
 }
@@ -281,6 +313,7 @@ function DeviceTokensPanel() {
 				listenEndpoint={snapshot?.listenEndpoint ?? null}
 				onSnapshotChange={setSnapshot}
 			/>
+			<DeviceFloatingViewerHost />
 		</PluginPage>
 	);
 }
@@ -302,6 +335,7 @@ function DeviceSettingsPanel() {
 					onSave={panel.config.save}
 				/>
 			</PluginSection>
+			<DeviceFloatingViewerHost />
 		</PluginPage>
 	);
 }

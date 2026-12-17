@@ -459,7 +459,10 @@ describe("built-in plugin panels", () => {
 			);
 
 		const enHtml = renderWithProvider("en");
-		expect(enHtml).toContain("/api/plugins/device-control/frame?");
+		// Cards default to the read-only live viewer; the snapshot URL above is its fallback.
+		expect(enHtml).toContain("View-only monitor");
+		expect(enHtml).toContain("Floating window");
+		expect(enHtml).toContain("Open in a new window (view only)");
 		expect(enHtml).toContain("Live Takeover");
 		expect(enHtml).toContain("Human takeover active");
 		expect(enHtml).toContain("Headless shell session");
@@ -467,6 +470,9 @@ describe("built-in plugin panels", () => {
 		expect(enHtml).toContain("Vector SoM &amp; a11y #ref inspector");
 
 		const zhHtml = renderWithProvider("zh-cn");
+		expect(zhHtml).toContain("仅实时监看");
+		expect(zhHtml).toContain("悬浮窗");
+		expect(zhHtml).toContain("新窗口打开");
 		expect(zhHtml).toContain("实时接管");
 		expect(zhHtml).toContain("人工接管中");
 		expect(zhHtml).toContain("当前为无头 Shell 会话");
