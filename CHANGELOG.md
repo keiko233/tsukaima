@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.63.1] - 2026-12-17
+
+### Fixed
+- goals: coalesce mid-step watcher wakeups so GOAL_WAIT never strands (#310) (f02d9e44)
+
 ## [0.63.0] - 2026-12-17
 
 ### Added
