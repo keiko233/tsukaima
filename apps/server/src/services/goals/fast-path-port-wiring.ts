@@ -58,6 +58,7 @@ export function computeActiveAppFocusWindowHash(activeApp?: DeviceActiveApp): st
 
 export interface FastPathFenceState {
 	readonly activeApp?: DeviceActiveApp | undefined;
+	readonly allocatedRunnerRunEpoch?: number | undefined;
 	readonly agentBootNonce: HexNonce64;
 	readonly devicePreemptSeq: number;
 	readonly outputId?: string | undefined;
@@ -200,7 +201,7 @@ export function parsePlannerFastSubGoalSpec(input: {
 	const fence: DualFenceToken = {
 		agentBootNonce: input.fenceState.agentBootNonce,
 		devicePreemptSeq: input.fenceState.devicePreemptSeq,
-		runnerRunEpoch: input.goalVersion,
+		runnerRunEpoch: input.fenceState.allocatedRunnerRunEpoch ?? input.goalVersion,
 		topologyVersion: input.fenceState.topologyVersion,
 	};
 	const outputId =
@@ -288,6 +289,9 @@ export async function raceWithTimeoutAndSignal<T>(
 function unsupportedFence(raw?: Partial<FastPathFenceState>): FastPathFenceState {
 	return {
 		agentBootNonce: raw?.agentBootNonce ?? ZERO_BOOT_NONCE,
+		...(raw?.allocatedRunnerRunEpoch === undefined
+			? {}
+			: { allocatedRunnerRunEpoch: raw.allocatedRunnerRunEpoch }),
 		devicePreemptSeq: raw?.devicePreemptSeq ?? 0,
 		platform: raw?.platform ?? "linux",
 		resolution: raw?.resolution ?? { height: 720, width: 1_280 },

@@ -108,6 +108,7 @@ export interface GatewayFastPathState {
 	readonly cachedCandidates: Map<string, readonly CandidateElement[]>;
 	fastInputSeq: number;
 	readonly frameSeqByTarget: Map<string, number>;
+	readonly runnerRunEpochByNode: Map<string, number>;
 }
 
 export function createGatewayFastPathState(): GatewayFastPathState {
@@ -115,6 +116,7 @@ export function createGatewayFastPathState(): GatewayFastPathState {
 		cachedCandidates: new Map(),
 		fastInputSeq: 1,
 		frameSeqByTarget: new Map(),
+		runnerRunEpochByNode: new Map(),
 	};
 }
 
@@ -214,6 +216,7 @@ function resolveTargetFenceStateSync(
 export async function queryTargetFenceState(
 	gateway: DeviceGatewayService,
 	nodes: ReadonlyMap<string, ConnectedNodeSession>,
+	state: GatewayFastPathState,
 	targetId: string,
 ): Promise<DeviceTargetFenceState> {
 	let located = gateway.findTarget(targetId);
@@ -222,7 +225,13 @@ export async function queryTargetFenceState(
 		located = gateway.findTarget(targetId);
 	}
 	if (located === null) throw new Error(`target_not_found:${targetId}`);
-	return resolveTargetFenceStateSync(nodes.get(located.nodeId), located.target);
+	const fenceState = resolveTargetFenceStateSync(nodes.get(located.nodeId), located.target);
+	const allocatedRunnerRunEpoch = (state.runnerRunEpochByNode.get(located.nodeId) ?? 0) + 1;
+	state.runnerRunEpochByNode.set(located.nodeId, allocatedRunnerRunEpoch);
+	return DeviceTargetFenceStateSchema.parse({
+		...fenceState,
+		allocatedRunnerRunEpoch,
+	});
 }
 
 export async function executeFastPathObserve(
