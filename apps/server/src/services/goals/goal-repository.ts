@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
 	GOAL_STEP_EVENT_MAX_PER_GOAL,
+	goalStepEventSourceSchema,
 	goalBudgetSchema,
 	goalCheckpointSchema,
 	goalNotificationStateSchema,
@@ -359,18 +360,19 @@ export class GoalRepository {
 		const indices: Record<GoalStepEventSource, number> = {
 			fast_path: 0,
 			planner: 0,
+			recovery: 0,
 		};
 		for (const row of rows) {
 			const payload = parseJson<Record<string, unknown>>(row.payloadJson, {});
-			const source = payload.source;
+			const parsedSource = goalStepEventSourceSchema.safeParse(payload.source);
 			const index = payload.index;
 			if (
-				(source === "planner" || source === "fast_path") &&
+				parsedSource.success &&
 				typeof index === "number" &&
 				Number.isInteger(index) &&
-				index > indices[source]
+				index > indices[parsedSource.data]
 			) {
-				indices[source] = index;
+				indices[parsedSource.data] = index;
 			}
 		}
 		return indices;

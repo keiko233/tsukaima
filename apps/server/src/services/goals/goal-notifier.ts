@@ -103,10 +103,14 @@ export class GoalNotifier {
 
 export function formatGoalNotification(goal: GoalRecord, event: GoalEvent): string {
 	const header = `[Goal ${goal.id}] ${goal.title} (${goal.status})`;
+	const failureFirst =
+		event.eventType === "needs_attention" ||
+		event.eventType === "failed" ||
+		event.eventType === "budget_exhausted";
 	const detail =
-		goal.summary ??
-		goal.failureReason ??
-		goal.checkpoint.lastReason ??
+		(failureFirst
+			? (goal.failureReason ?? goal.checkpoint.lastReason ?? goal.summary)
+			: (goal.summary ?? goal.failureReason ?? goal.checkpoint.lastReason)) ??
 		(typeof event.payload.reason === "string" ? event.payload.reason : undefined);
 	const body = detail === undefined ? `Event: ${event.eventType}` : `${event.eventType}: ${detail}`;
 	const toolCalls = event.payload.toolCalls;

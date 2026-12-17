@@ -94,7 +94,7 @@ export const GOAL_STEP_EVENT_SUMMARY_MAX_CHARS = 300;
 export const GOAL_STEP_EVENT_MAX_PER_GOAL = 200;
 export const GOAL_STEP_EVENT_MAX_PAYLOAD_BYTES = 2_048;
 
-export const GOAL_STEP_EVENT_SOURCES = ["planner", "fast_path"] as const;
+export const GOAL_STEP_EVENT_SOURCES = ["planner", "fast_path", "recovery"] as const;
 export const goalStepEventSourceSchema = z.enum(GOAL_STEP_EVENT_SOURCES);
 export type GoalStepEventSource = z.infer<typeof goalStepEventSourceSchema>;
 
@@ -105,9 +105,38 @@ export const GOAL_STEP_EVENT_KINDS = [
 	"verify",
 	"escalate",
 	"tool",
+	"recovery",
 ] as const;
 export const goalStepEventKindSchema = z.enum(GOAL_STEP_EVENT_KINDS);
 export type GoalStepEventKind = z.infer<typeof goalStepEventKindSchema>;
+
+export const GOAL_RECOVERY_CLASSES = [
+	"recoverable_transient",
+	"recoverable_unknown_inflight",
+	"fatal",
+] as const;
+export const goalRecoveryClassSchema = z.enum(GOAL_RECOVERY_CLASSES);
+export type GoalRecoveryClass = z.infer<typeof goalRecoveryClassSchema>;
+
+export const GOAL_RECOVERY_DECISIONS = [
+	"classified",
+	"scheduled",
+	"resumed",
+	"exhausted",
+	"suppressed",
+	"reset",
+] as const;
+export const goalRecoveryDecisionSchema = z.enum(GOAL_RECOVERY_DECISIONS);
+export type GoalRecoveryDecision = z.infer<typeof goalRecoveryDecisionSchema>;
+
+export const goalStepRecoverySchema = z.object({
+	attempt: z.number().int().positive().max(100).optional(),
+	classification: goalRecoveryClassSchema,
+	decision: goalRecoveryDecisionSchema,
+	delayMs: z.number().int().nonnegative().max(86_400_000).optional(),
+	maxAttempts: z.number().int().positive().max(100).optional(),
+});
+export type GoalStepRecovery = z.infer<typeof goalStepRecoverySchema>;
 
 export const GOAL_STEP_MODEL_ROLES = ["decision.fast", "chat", "decision.choice"] as const;
 export const goalStepModelRoleSchema = z.enum(GOAL_STEP_MODEL_ROLES);
@@ -145,6 +174,7 @@ export const goalStepEventPayloadSchema = z
 		ok: z.boolean().optional(),
 		outputTokens: z.number().int().nonnegative().max(100_000_000).optional(),
 		providerId: shortTextSchema(128).optional(),
+		recovery: goalStepRecoverySchema.optional(),
 		screenshotRef: goalStepScreenshotRefSchema.optional(),
 		source: goalStepEventSourceSchema,
 		summary: shortTextSchema(GOAL_STEP_EVENT_SUMMARY_MAX_CHARS),
@@ -159,14 +189,73 @@ export const goalStepEventPayloadSchema = z
 	);
 export type GoalStepEventPayload = z.infer<typeof goalStepEventPayloadSchema>;
 
+export const GOAL_AUTO_RECOVER_DEFAULTS = {
+	backoffBaseMs: 5_000,
+	backoffMaxMs: 120_000,
+	enabled: false,
+	maxAttempts: 5,
+	windowMs: 1_800_000,
+} as const;
+
+export const goalAutoRecoverPolicySchema = z
+	.object({
+		backoffBaseMs: z
+			.number()
+			.int()
+			.min(1)
+			.max(600_000)
+			.default(GOAL_AUTO_RECOVER_DEFAULTS.backoffBaseMs),
+		backoffMaxMs: z
+			.number()
+			.int()
+			.min(1)
+			.max(3_600_000)
+			.default(GOAL_AUTO_RECOVER_DEFAULTS.backoffMaxMs),
+		enabled: z.boolean().default(GOAL_AUTO_RECOVER_DEFAULTS.enabled),
+		maxAttempts: z.number().int().min(1).max(20).default(GOAL_AUTO_RECOVER_DEFAULTS.maxAttempts),
+		windowMs: z
+			.number()
+			.int()
+			.min(1_000)
+			.max(86_400_000)
+			.default(GOAL_AUTO_RECOVER_DEFAULTS.windowMs),
+	})
+	.refine((policy) => policy.backoffMaxMs >= policy.backoffBaseMs, {
+		message: "backoffMaxMs must be greater than or equal to backoffBaseMs",
+		path: ["backoffMaxMs"],
+	});
+export type GoalAutoRecoverPolicy = z.infer<typeof goalAutoRecoverPolicySchema>;
+export const goalAutoRecoverPolicyInputSchema = z
+	.object({
+		backoffBaseMs: z.number().int().min(1).max(600_000).optional(),
+		backoffMaxMs: z.number().int().min(1).max(3_600_000).optional(),
+		enabled: z.boolean().optional(),
+		maxAttempts: z.number().int().min(1).max(20).optional(),
+		windowMs: z.number().int().min(1_000).max(86_400_000).optional(),
+	})
+	.refine(
+		(policy) =>
+			policy.backoffBaseMs === undefined ||
+			policy.backoffMaxMs === undefined ||
+			policy.backoffMaxMs >= policy.backoffBaseMs,
+		{
+			message: "backoffMaxMs must be greater than or equal to backoffBaseMs",
+			path: ["backoffMaxMs"],
+		},
+	);
+export type GoalAutoRecoverPolicyInput = z.infer<typeof goalAutoRecoverPolicyInputSchema>;
+
 export const goalStopPolicySchema = z.object({
+	autoRecover: goalAutoRecoverPolicySchema.optional(),
 	mode: z.enum(["complete_when_done", "open_ended"]).default("complete_when_done"),
 	onBudgetExhausted: z.enum(["pause", "needs_attention", "complete"]).default("pause"),
 	pauseOnHumanTakeover: z.boolean().default(true),
 });
 export type GoalStopPolicy = z.infer<typeof goalStopPolicySchema>;
 
-export const goalStopPolicyInputSchema = goalStopPolicySchema.partial();
+export const goalStopPolicyInputSchema = goalStopPolicySchema
+	.extend({ autoRecover: goalAutoRecoverPolicyInputSchema.optional() })
+	.partial();
 export type GoalStopPolicyInput = z.infer<typeof goalStopPolicyInputSchema>;
 
 export const goalChecklistItemSchema = z.object({
@@ -176,6 +265,17 @@ export const goalChecklistItemSchema = z.object({
 });
 export type GoalChecklistItem = z.infer<typeof goalChecklistItemSchema>;
 
+export const goalRecoveryStateSchema = z.object({
+	attempts: z.number().int().nonnegative().max(100).default(0),
+	lastClassification: goalRecoveryClassSchema.optional(),
+	lastReason: z.string().max(512).optional(),
+	lastResumedAtMs: z.number().int().nonnegative().optional(),
+	nextResumeAtMs: z.number().int().nonnegative().optional(),
+	pending: z.boolean().default(false),
+	windowStartedAtMs: z.number().int().nonnegative().optional(),
+});
+export type GoalRecoveryState = z.infer<typeof goalRecoveryStateSchema>;
+
 export const goalCheckpointSchema = z.object({
 	actionId: z.string().trim().min(1).max(128).optional(),
 	inFlightAction: InFlightActionCheckpointSchema.optional(),
@@ -184,6 +284,7 @@ export const goalCheckpointSchema = z.object({
 	lastMediaId: z.string().trim().min(1).max(128).optional(),
 	lastReason: z.string().max(512).optional(),
 	note: z.string().max(1_024).optional(),
+	recovery: goalRecoveryStateSchema.optional(),
 	sideEffectPending: z.boolean().default(false),
 	updatedAt: z.string().optional(),
 });

@@ -13,6 +13,7 @@ import {
 	Eye,
 	MousePointerClick,
 	OctagonAlert,
+	RefreshCw,
 	ShieldCheck,
 	Wrench,
 	X,
@@ -21,9 +22,9 @@ import {
 import { m } from "@/paraglide/messages";
 
 function sourceLabel(source: GoalStepEventPayload["source"]): string {
-	return source === "fast_path"
-		? m.goals_trace_source_fast_path()
-		: m.goals_trace_source_planner();
+	if (source === "fast_path") return m.goals_trace_source_fast_path();
+	if (source === "recovery") return m.goals_trace_source_recovery();
+	return m.goals_trace_source_planner();
 }
 
 function kindLabel(kind: GoalStepEventPayload["kind"]): string {
@@ -40,6 +41,8 @@ function kindLabel(kind: GoalStepEventPayload["kind"]): string {
 			return m.goals_trace_kind_escalate();
 		case "tool":
 			return m.goals_trace_kind_tool();
+		case "recovery":
+			return m.goals_trace_kind_recovery();
 	}
 }
 
@@ -57,6 +60,8 @@ function kindIcon(kind: GoalStepEventPayload["kind"]) {
 			return <OctagonAlert aria-hidden="true" className="size-3" />;
 		case "tool":
 			return <Wrench aria-hidden="true" className="size-3" />;
+		case "recovery":
+			return <RefreshCw aria-hidden="true" className="size-3" />;
 	}
 }
 
@@ -67,16 +72,21 @@ function formatDuration(durationMs: number): string {
 
 function SourceBadge({ source }: { readonly source: GoalStepEventPayload["source"] }) {
 	const fast = source === "fast_path";
+	const recovery = source === "recovery";
 	return (
 		<span
 			className={
 				fast
 					? "inline-flex items-center gap-1 rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-700 dark:text-violet-300"
-					: "inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:text-sky-300"
+					: recovery
+						? "inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300"
+						: "inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:text-sky-300"
 			}
 		>
 			{fast ? (
 				<Zap aria-hidden="true" className="size-3" />
+			) : recovery ? (
+				<RefreshCw aria-hidden="true" className="size-3" />
 			) : (
 				<Bot aria-hidden="true" className="size-3" />
 			)}

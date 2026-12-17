@@ -439,6 +439,7 @@ export function createPlatformExecutionGraph(params: {
 	localRefs.dataHygiene = dataHygiene;
 
 	const goalCoordinator = new LifecycleGoalCoordinator({
+		audit: host.audit,
 		conversationHost: host.conversationHost,
 		domainDatabase: host.domainDatabase,
 		hooks,

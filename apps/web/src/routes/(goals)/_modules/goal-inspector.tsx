@@ -6,6 +6,7 @@ import { Button } from "@tsukaima/ui/components/motion/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+import { GoalRecoveryCard } from "./goal-recovery-card";
 import { GoalFastPathModelHeader, GoalTimeline } from "./goal-timeline";
 
 type GoalInspectorTab = "overview" | "events";
@@ -39,6 +40,7 @@ function Overview({ goal }: { goal: GoalRecord }) {
 					</p>
 				) : null}
 			</section>
+			<GoalRecoveryCard goal={goal} />
 			<section className="space-y-1.5">
 				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
 					{m.goals_budget_heading()}
