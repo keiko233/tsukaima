@@ -283,6 +283,8 @@
 	"memories_filter_all_scopes": "All scopes",
 	"memories_filter_all_statuses": "All statuses",
 	"memories_filter_kind": "Filter by kind",
+	"memories_filter_project": "Project",
+	"memories_filter_project_clear": "Clear project filter",
 	"memories_filter_scope": "Filter by scope",
 	"memories_filter_status": "Filter by status",
 	"memories_kind": "Kind: {kind}",

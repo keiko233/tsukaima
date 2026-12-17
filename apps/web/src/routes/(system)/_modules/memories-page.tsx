@@ -18,6 +18,7 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
 import { NumberField } from "../../_modules/ui/number-field";
+import { ProjectFilterChip } from "./memories-project-filter";
 import { MemoryRows } from "./memory-rows";
 import { SystemPage } from "./page-header";
 
@@ -80,13 +81,19 @@ export function MemoriesPage({
 	embedded = false,
 	initialScope,
 	initialStatus,
+	projectFilter,
 }: {
 	embedded?: boolean;
 	initialScope?: MemoryScope;
 	initialStatus?: MemoryStatus;
+	projectFilter?: {
+		readonly onClear: () => void;
+		readonly projectId: string;
+	};
 } = {}) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const projectId = projectFilter?.projectId;
 	const [scope, setScope] = useState<MemoryScope | "">(initialScope ?? "");
 	const [kind, setKind] = useState("");
 	const [status, setStatus] = useState<MemoryStatus | "">(initialStatus ?? "");
@@ -104,13 +111,14 @@ export function MemoriesPage({
 
 	const filters = useMemo(
 		() => ({
+			...(projectId === undefined ? {} : { projectId }),
 			...(scope === "" ? {} : { scope }),
 			...(kind === "" ? {} : { kind }),
 			...(status === "" ? {} : { status }),
 			...(search.trim() === "" ? {} : { query: search.trim() }),
 			limit: 200,
 		}),
-		[kind, scope, search, status],
+		[kind, projectId, scope, search, status],
 	);
 	const memories = useQuery(orpc.admin.memory.list.queryOptions({ input: filters }));
 
@@ -256,6 +264,11 @@ export function MemoriesPage({
 						onChange={(value) => setStatus(value as MemoryStatus | "")}
 					/>
 				</div>
+				{projectFilter === undefined ? null : (
+					<div className="flex flex-wrap items-center gap-2">
+						<ProjectFilterChip projectId={projectFilter.projectId} onClear={projectFilter.onClear} />
+					</div>
+				)}
 				<div className="flex flex-wrap items-end gap-2">
 					<Button
 						variant="outline"

@@ -30,6 +30,14 @@ export function MemoryRows({
 						<span className="tracking-wide uppercase">
 							{memory.scope}/{memory.kind}
 						</span>
+						{memory.scope === "project" && memory.projectId !== null ? (
+							<>
+								<span aria-hidden="true">·</span>
+								<span className="min-w-0 truncate" title={memory.projectId}>
+									{memory.projectId}
+								</span>
+							</>
+						) : null}
 						<span aria-hidden="true">·</span>
 						<span>{memory.status}</span>
 						{memory.pinned ? <Pin className="size-3 text-accent-ink" aria-label="Pinned" /> : null}

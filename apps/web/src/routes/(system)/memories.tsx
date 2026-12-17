@@ -5,12 +5,15 @@ import { Button } from "@tsukaima/sdk/ui";
 import { m } from "@/paraglide/messages";
 import { useShellNavigation } from "../_modules/shell/admin-shell";
 import { MemoriesPage } from "./_modules/memories-page";
+import { clearProjectIdParam } from "./_modules/memories-project-filter";
 
 interface MemoriesSearch {
+	readonly projectId?: string;
 	readonly scope?: MemoryScope;
 	readonly status?: MemoryStatus;
 }
 
+const MAX_PROJECT_ID_LENGTH = 128;
 const VALID_SCOPES = new Set<string>([
 	"global",
 	"persona",
@@ -23,7 +26,14 @@ const VALID_STATUSES = new Set<string>(["active", "pending", "rejected", "expire
 
 function MemoriesWorkspaceRoute() {
 	const search = Route.useSearch();
+	const navigate = Route.useNavigate();
 	const { mobile, showSidebar } = useShellNavigation();
+	const clearProjectId = () => {
+		void navigate({
+			replace: true,
+			search: (previous) => clearProjectIdParam(previous),
+		});
+	};
 	return (
 		<div className="min-h-0 flex-1 overflow-y-auto">
 			<div className="mx-auto w-full max-w-5xl px-4 pt-6 pb-16 sm:px-8 md:pt-10">
@@ -41,6 +51,14 @@ function MemoriesWorkspaceRoute() {
 				<MemoriesPage
 					{...(search.scope === undefined ? {} : { initialScope: search.scope })}
 					{...(search.status === undefined ? {} : { initialStatus: search.status })}
+					{...(search.projectId === undefined
+						? {}
+						: {
+								projectFilter: {
+									onClear: clearProjectId,
+									projectId: search.projectId,
+								},
+							})}
 				/>
 			</div>
 		</div>
@@ -49,12 +67,20 @@ function MemoriesWorkspaceRoute() {
 
 export const Route = createFileRoute("/(system)/memories")({
 	component: MemoriesWorkspaceRoute,
-	validateSearch: (search: Record<string, unknown>): MemoriesSearch => ({
-		...(typeof search.scope === "string" && VALID_SCOPES.has(search.scope)
-			? { scope: search.scope as MemoryScope }
-			: {}),
-		...(typeof search.status === "string" && VALID_STATUSES.has(search.status)
-			? { status: search.status as MemoryStatus }
-			: {}),
-	}),
+	validateSearch: (search: Record<string, unknown>): MemoriesSearch => {
+		const projectId = typeof search.projectId === "string" ? search.projectId.trim() : undefined;
+		return {
+			...(projectId !== undefined &&
+			projectId.length > 0 &&
+			projectId.length <= MAX_PROJECT_ID_LENGTH
+				? { projectId }
+				: {}),
+			...(typeof search.scope === "string" && VALID_SCOPES.has(search.scope)
+				? { scope: search.scope as MemoryScope }
+				: {}),
+			...(typeof search.status === "string" && VALID_STATUSES.has(search.status)
+				? { status: search.status as MemoryStatus }
+				: {}),
+		};
+	},
 });

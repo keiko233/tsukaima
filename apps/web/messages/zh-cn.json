@@ -283,6 +283,8 @@
 	"memories_filter_all_scopes": "全部作用域",
 	"memories_filter_all_statuses": "全部状态",
 	"memories_filter_kind": "按类型筛选",
+	"memories_filter_project": "项目",
+	"memories_filter_project_clear": "清除项目筛选",
 	"memories_filter_scope": "按作用域筛选",
 	"memories_filter_status": "按状态筛选",
 	"memories_kind": "类型：{kind}",
