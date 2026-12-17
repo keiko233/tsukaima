@@ -1,15 +1,17 @@
 //! Command & binary fenced fast-input router for the Tsukaima Linux device agent.
 
 use crate::a11y::toplevel_privacy::{
-    matches_focus_window_hash, scan_live_toplevel_privacy, PrivacyScanOutcome,
+    matches_focus_window_hash, scan_live_toplevel_privacy, PixelRedactionRect, PrivacyScanOutcome,
 };
 use crate::a11y::AccessibilityBackend;
 use crate::capture::encoder::{
     encode_jpeg_preview, fit_output_size, EncoderConfig, FfmpegVideoEncoder,
 };
+use crate::capture::ring_buffer::RawFrame;
 use crate::capture::som_annotator::{
     annotate_som_frame, compute_patch_dhash64_on_frame, dhash64_hamming_distance,
-    parse_dhash64_hex, CAS_DHASH_MAX_HAMMING_DISTANCE,
+    encode_redacted_frame, filter_ui_nodes_against_redactions, parse_dhash64_hex,
+    CAS_DHASH_MAX_HAMMING_DISTANCE,
 };
 use crate::capture::CaptureBackend;
 use crate::exec::shell::ShellExecutor;
@@ -28,9 +30,9 @@ use crate::protocol::control::{
     base64_encode, is_forbidden_key_chord, normalized_bounds_to_rect10k, now_ms, now_us,
     rect10k_center, rect10k_to_normalized_bounds, ActRequest, ActResult, ActionChunk,
     ActionChunkResult, ActionStep, ActiveApp, CapturedFrame, FastActionStep, FastPathExitReason,
-    HostCommandPayload, NodeEnvelope, NodeEventPayload, ObservationResult, ObserveBinaryMeta,
-    ObserveOptions, Resolution, StreamStartRequest, TargetDescriptor, UiNode, UiSelector,
-    VideoChunkMeta,
+    HostCommandPayload, NodeEnvelope, NodeEventPayload, NormalizedBounds, ObservationResult,
+    ObserveBinaryMeta, ObserveOptions, Resolution, StreamStartRequest, TargetDescriptor, UiNode,
+    UiSelector, VideoChunkMeta,
 };
 use crate::watcher::engine::EdgeWatcherEngine;
 use anyhow::{anyhow, Result};
@@ -46,6 +48,22 @@ use tokio::task::JoinHandle;
 pub enum OutboundWsMessage {
     Text(String),
     Binary(Bytes),
+}
+
+fn encode_unannotated_observe_frame(
+    raw_frame: &RawFrame,
+    roi: Option<NormalizedBounds>,
+    mime: ImageMimeId,
+    redaction_rects: &[PixelRedactionRect],
+    privacy_scanned: bool,
+) -> Result<(Resolution, Bytes, Option<usize>)> {
+    let (width, height, payload_bytes, redacted_regions_applied) =
+        encode_redacted_frame(raw_frame, redaction_rects, roi, mime, 80)?;
+    Ok((
+        Resolution { width, height },
+        payload_bytes,
+        privacy_scanned.then_some(redacted_regions_applied),
+    ))
 }
 
 struct ActiveStream {
@@ -73,6 +91,8 @@ pub struct AgentRouter {
     active_runner_epoch: AtomicU64,
     active_takeover_epoch: AtomicU64,
     streams: Mutex<HashMap<u8, ActiveStream>>,
+    #[cfg(test)]
+    privacy_scan_override: Mutex<Option<PrivacyScanOutcome>>,
 }
 
 impl AgentRouter {
@@ -201,6 +221,8 @@ impl AgentRouter {
             active_runner_epoch: AtomicU64::new(0),
             active_takeover_epoch: AtomicU64::new(0),
             streams: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            privacy_scan_override: Mutex::new(None),
         })
     }
 
@@ -231,6 +253,40 @@ impl AgentRouter {
 
     fn current_active_app(&self) -> Option<ActiveApp> {
         self.a11y.active_app().or_else(|| self.capture.active_app())
+    }
+
+    #[cfg(test)]
+    fn set_privacy_scan_override(&self, outcome: Option<PrivacyScanOutcome>) {
+        if let Ok(mut guard) = self.privacy_scan_override.lock() {
+            *guard = outcome;
+        }
+    }
+
+    async fn scan_privacy(
+        &self,
+        requested_output_id: Option<&str>,
+        privacy_fail_closed: bool,
+        active_app: Option<&ActiveApp>,
+        fallback_frame: &OutputCoordinateFrame,
+    ) -> PrivacyScanOutcome {
+        #[cfg(test)]
+        if let Some(outcome) = self
+            .privacy_scan_override
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+        {
+            return outcome;
+        }
+        scan_live_toplevel_privacy(
+            self.capture.backend_name(),
+            requested_output_id,
+            privacy_fail_closed,
+            self.preempt.topology_version(),
+            active_app,
+            fallback_frame,
+        )
+        .await
     }
 
     pub fn target_descriptor(&self) -> TargetDescriptor {
@@ -552,61 +608,83 @@ impl AgentRouter {
         } else {
             options.max_ui_nodes
         };
-        let ui_nodes = if options.include_ui_tree || options.fast_path_som.unwrap_or(false) {
+        let mut ui_nodes = if options.include_ui_tree || options.fast_path_som.unwrap_or(false) {
             self.a11y.query_ui_tree(max_nodes).ok()
         } else {
             None
         };
 
         let want_fast_som = options.fast_path_som.unwrap_or(false);
+        let privacy_scanned = want_fast_som || options.privacy_fail_closed.is_some();
         let fallback_frame = self.default_output_frame(options.output_id.as_deref());
 
-        let (resolved_output_frame, redaction_rects) =
-            if want_fast_som || options.privacy_fail_closed.is_some() {
-                let privacy_fail_closed = options.privacy_fail_closed.unwrap_or(true);
-                match scan_live_toplevel_privacy(
-                    self.capture.backend_name(),
+        let (resolved_output_frame, redaction_rects) = if privacy_scanned {
+            let privacy_fail_closed = options.privacy_fail_closed.unwrap_or(true);
+            match self
+                .scan_privacy(
                     options.output_id.as_deref(),
                     privacy_fail_closed,
-                    self.preempt.topology_version(),
                     active_app.as_ref(),
                     &fallback_frame,
                 )
                 .await
-                {
-                    PrivacyScanOutcome::Allowed {
-                        output_frame,
-                        redaction_rects_px,
-                    } => (Some(output_frame), redaction_rects_px),
-                    PrivacyScanOutcome::Blocked { code, detail, .. } => {
-                        let obs = ObservationResult {
-                            target_id: options.target_id,
-                            captured_at_ms,
-                            resolution: self.capture.resolution(),
-                            active_app,
-                            ui_nodes: None,
-                            capture_backend: Some(self.capture.backend_name().to_string()),
-                            input_backend: Some(self.input.backend_name().to_string()),
-                            frame_unavailable_reason: Some(detail),
-                            ui_tree_skipped_reason: Some(code.to_string()),
-                            frame_seq: None,
-                            candidates: None,
-                            output_frame: Some(fallback_frame),
-                            privacy_blocked_reason: Some(code.to_string()),
-                            privacy_redacted_regions: None,
-                            som_annotated: Some(false),
-                            frame: None,
-                        };
-                        self.send_command_result(
-                            request_id,
-                            serde_json::to_value(obs).map_err(Into::into),
-                        );
-                        return;
-                    }
+            {
+                PrivacyScanOutcome::Allowed {
+                    output_frame,
+                    redaction_rects_px,
+                } => (Some(output_frame), redaction_rects_px),
+                PrivacyScanOutcome::Blocked { code, detail, .. } => {
+                    let obs = ObservationResult {
+                        target_id: options.target_id,
+                        captured_at_ms,
+                        resolution: self.capture.resolution(),
+                        active_app,
+                        ui_nodes: None,
+                        capture_backend: Some(self.capture.backend_name().to_string()),
+                        input_backend: Some(self.input.backend_name().to_string()),
+                        frame_unavailable_reason: Some(detail),
+                        ui_tree_skipped_reason: Some(code.to_string()),
+                        frame_seq: None,
+                        candidates: None,
+                        output_frame: Some(fallback_frame),
+                        privacy_blocked_reason: Some(code.to_string()),
+                        privacy_redacted_regions: None,
+                        som_annotated: Some(false),
+                        frame: None,
+                    };
+                    self.send_command_result(
+                        request_id,
+                        serde_json::to_value(obs).map_err(Into::into),
+                    );
+                    return;
                 }
-            } else {
-                (None, Vec::new())
-            };
+            }
+        } else {
+            (None, Vec::new())
+        };
+
+        if !redaction_rects.is_empty() {
+            if let Some(nodes) = ui_nodes.as_mut() {
+                let (frame_width, frame_height) = resolved_output_frame
+                    .as_ref()
+                    .map(|frame| {
+                        (
+                            frame.physical_capture_size.width,
+                            frame.physical_capture_size.height,
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        let resolution = self.capture.resolution();
+                        (resolution.width, resolution.height)
+                    });
+                filter_ui_nodes_against_redactions(
+                    nodes,
+                    frame_width,
+                    frame_height,
+                    &redaction_rects,
+                );
+            }
+        }
 
         if options.include_frame && self.binary_frames_negotiated() {
             match self.capture.capture_frame() {
@@ -701,16 +779,19 @@ impl AgentRouter {
                     } else {
                         ImageMimeId::Png
                     };
-                    match raw_frame.encode_image(mime, options.roi, 80) {
-                        Ok((w, h, payload_bytes)) => {
+                    match encode_unannotated_observe_frame(
+                        &raw_frame,
+                        options.roi,
+                        mime,
+                        &redaction_rects,
+                        privacy_scanned,
+                    ) {
+                        Ok((resolution, payload_bytes, privacy_redacted_regions)) => {
                             let meta = ObserveBinaryMeta {
                                 request_id: request_id.clone(),
                                 target_id: options.target_id.clone(),
                                 captured_at_ms,
-                                resolution: Resolution {
-                                    width: w,
-                                    height: h,
-                                },
+                                resolution,
                                 active_app: active_app.clone(),
                                 ui_nodes: ui_nodes.clone(),
                                 capture_backend: Some(self.capture.backend_name().to_string()),
@@ -720,7 +801,7 @@ impl AgentRouter {
                                 candidates: None,
                                 output_frame: resolved_output_frame.clone(),
                                 privacy_blocked_reason: None,
-                                privacy_redacted_regions: None,
+                                privacy_redacted_regions,
                                 som_annotated: None,
                             };
                             if let Ok(meta_json) = serde_json::to_vec(&meta) {
@@ -1980,6 +2061,30 @@ mod tests {
         resolution: Resolution,
     }
 
+    fn make_test_ui_node(node_ref: &str, label: &str, bounds: NormalizedBounds) -> UiNode {
+        UiNode {
+            actions: Some(vec!["click".into()]),
+            bounds,
+            checkable: None,
+            checked: None,
+            content_description: None,
+            depth: Some(1),
+            editable: Some(false),
+            enabled: Some(true),
+            focused: Some(false),
+            interactive: true,
+            label: Some(label.to_string()),
+            package_name: None,
+            password: None,
+            node_ref: node_ref.to_string(),
+            resource_id: Some(format!("id_{node_ref}")),
+            role: "button".to_string(),
+            scrollable: None,
+            selected: None,
+            value: None,
+        }
+    }
+
     impl CaptureBackend for FailingCaptureBackend {
         fn backend_name(&self) -> &'static str {
             "failing-test"
@@ -2507,5 +2612,127 @@ mod tests {
                 height: 48
             }
         );
+    }
+
+    #[tokio::test]
+    async fn unannotated_observe_applies_full_frame_redaction_before_roi_crop() {
+        let cap = Arc::new(MockCaptureBackend::new(200, 100));
+        cap.set_solid_rgba(Some([180, 80, 40, 255]));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        a11y.set_nodes(vec![
+            make_test_ui_node(
+                "#redacted",
+                "Redacted Entry",
+                NormalizedBounds {
+                    x: 600.0,
+                    y: 300.0,
+                    width: 200.0,
+                    height: 200.0,
+                },
+            ),
+            make_test_ui_node(
+                "#visible",
+                "Visible Button",
+                NormalizedBounds {
+                    x: 100.0,
+                    y: 100.0,
+                    width: 200.0,
+                    height: 200.0,
+                },
+            ),
+        ]);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let router = AgentRouter::new(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap.clone(),
+            inp,
+            a11y,
+            ShellExecutor::new(false),
+            tx,
+        );
+        let output_frame = OutputCoordinateFrame {
+            output_id: "DP-1".into(),
+            topology_version: 1,
+            physical_capture_size: Resolution {
+                width: 200,
+                height: 100,
+            },
+            logical_inject_size: Resolution {
+                width: 200,
+                height: 100,
+            },
+            scale_milli: 1_000,
+            transform_rot: 0,
+            output_logical_origin: Some((0, 0)),
+            global_desktop_logical_rect: None,
+        };
+        router.set_privacy_scan_override(Some(PrivacyScanOutcome::Allowed {
+            output_frame,
+            redaction_rects_px: vec![PixelRedactionRect {
+                x: 120,
+                y: 20,
+                width: 40,
+                height: 40,
+            }],
+        }));
+
+        router
+            .handle_command(
+                "req-unannotated".into(),
+                HostCommandPayload::Observe {
+                    options: ObserveOptions {
+                        target_id: "linux:display:0".into(),
+                        fast_capture: Some(false),
+                        fast_path_som: Some(false),
+                        include_frame: true,
+                        include_ui_tree: true,
+                        max_ui_nodes: 80,
+                        output_id: Some("DP-1".into()),
+                        privacy_fail_closed: Some(true),
+                        roi: Some(NormalizedBounds {
+                            x: 500.0,
+                            y: 0.0,
+                            width: 500.0,
+                            height: 1_000.0,
+                        }),
+                        som_grid: false,
+                    },
+                },
+            )
+            .await;
+
+        let msg = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let OutboundWsMessage::Binary(bin) = msg else {
+            panic!("expected TSKB OBSERVE_BINARY");
+        };
+        let tskb = TskbFrame::decode(bin).unwrap();
+        let meta: ObserveBinaryMeta = serde_json::from_slice(&tskb.meta_bytes).unwrap();
+        assert_eq!(meta.som_annotated, None);
+        assert_eq!(meta.privacy_redacted_regions, Some(1));
+        assert_eq!(
+            meta.resolution,
+            Resolution {
+                width: 100,
+                height: 100,
+            }
+        );
+        let ui_nodes = meta.ui_nodes.expect("ui tree must be included");
+        assert_eq!(ui_nodes.len(), 1);
+        assert_eq!(ui_nodes[0].label.as_deref(), Some("Visible Button"));
+
+        let decoded = image::load_from_memory(&tskb.payload_bytes)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(decoded.dimensions(), (100, 100));
+        let redacted = decoded.get_pixel(30, 30);
+        assert_eq!(redacted.0, [0, 0, 0, 255]);
+        let untouched = decoded.get_pixel(5, 5);
+        assert_eq!(untouched.0, [180, 80, 40, 255]);
     }
 }

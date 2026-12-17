@@ -81,37 +81,8 @@ impl RawFrame {
         roi: Option<NormalizedBounds>,
         jpeg_quality: u8,
     ) -> Result<(u32, u32, Bytes)> {
-        if mime == ImageMimeId::Webp {
-            return Err(anyhow!(
-                "UnsupportedMime: image/webp (webp feature not enabled)"
-            ));
-        }
-
         let (w, h, rgba) = self.to_rgba_bytes(roi)?;
-        let mut encoded = Vec::new();
-        match mime {
-            ImageMimeId::Png => {
-                let encoder = PngEncoder::new(&mut encoded);
-                encoder.write_image(&rgba, w, h, ColorType::Rgba8.into())?;
-            }
-            ImageMimeId::Jpeg => {
-                let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
-                for px in rgba.as_chunks::<4>().0 {
-                    rgb.push(px[0]);
-                    rgb.push(px[1]);
-                    rgb.push(px[2]);
-                }
-                let quality = jpeg_quality.clamp(10, 100);
-                let mut encoder = JpegEncoder::new_with_quality(&mut encoded, quality);
-                encoder.encode(&rgb, w, h, ColorType::Rgb8.into())?;
-            }
-            ImageMimeId::Webp => {
-                return Err(anyhow!(
-                    "UnsupportedMime: image/webp (webp feature not enabled)"
-                ));
-            }
-        }
-        Ok((w, h, Bytes::from(encoded)))
+        Ok((w, h, encode_rgba_image(&rgba, w, h, mime, jpeg_quality)?))
     }
 
     /// Computes mean BT.601 luminance (`0.0..=255.0`) within the normalized ROI.
@@ -203,6 +174,43 @@ impl RawFrame {
         let rh = rh.min(self.height.saturating_sub(y0)).max(1);
         (x0, y0, rw, rh)
     }
+}
+
+/// Encodes plain RGBA pixels as PNG or JPEG without any Base64 overhead.
+/// Explicitly rejects `ImageMimeId::Webp` until the WebP encoder feature is enabled.
+pub fn encode_rgba_image(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    mime: ImageMimeId,
+    jpeg_quality: u8,
+) -> Result<Bytes> {
+    if mime == ImageMimeId::Webp {
+        return Err(anyhow!(
+            "UnsupportedMime: image/webp (webp feature not enabled)"
+        ));
+    }
+
+    let mut encoded = Vec::new();
+    match mime {
+        ImageMimeId::Png => {
+            let encoder = PngEncoder::new(&mut encoded);
+            encoder.write_image(rgba, width, height, ColorType::Rgba8.into())?;
+        }
+        ImageMimeId::Jpeg => {
+            let mut rgb = Vec::with_capacity((width as usize) * (height as usize) * 3);
+            for px in rgba.as_chunks::<4>().0 {
+                rgb.push(px[0]);
+                rgb.push(px[1]);
+                rgb.push(px[2]);
+            }
+            let quality = jpeg_quality.clamp(10, 100);
+            let mut encoder = JpegEncoder::new_with_quality(&mut encoded, quality);
+            encoder.encode(&rgb, width, height, ColorType::Rgb8.into())?;
+        }
+        ImageMimeId::Webp => unreachable!("webp rejected above"),
+    }
+    Ok(Bytes::from(encoded))
 }
 
 /// Lock-free latest-frame buffer backed by `ArcSwap<Option<RawFrame>>`.

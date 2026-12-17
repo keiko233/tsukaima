@@ -10,7 +10,8 @@
 //!    and encode directly to JPEG via `JpegEncoder`.
 
 use crate::a11y::toplevel_privacy::PixelRedactionRect;
-use crate::capture::ring_buffer::RawFrame;
+use crate::capture::ring_buffer::{encode_rgba_image, RawFrame};
+use crate::protocol::binary::ImageMimeId;
 use crate::protocol::control::{
     normalized_bounds_to_rect10k, CandidateElement, GroundingSource, NormalizedBounds, RiskTag,
     UiNode,
@@ -66,6 +67,43 @@ pub fn apply_redaction_masks_rgba(
         }
     }
     applied
+}
+
+/// Converts `frame` to RGBA, applies full-frame physical redaction masks before any ROI crop,
+/// and returns `(width, height, rgba, redacted_regions_applied)` clipped to the ROI.
+pub fn to_redacted_rgba(
+    frame: &RawFrame,
+    redaction_rects: &[PixelRedactionRect],
+    roi: Option<NormalizedBounds>,
+) -> Result<(u32, u32, Vec<u8>, usize)> {
+    let (full_w, full_h, mut full_rgba) = frame.to_rgba_bytes(None)?;
+    let redacted_regions_applied =
+        apply_redaction_masks_rgba(&mut full_rgba, full_w, full_h, redaction_rects);
+    let (rx, ry, rw, rh) = frame.resolve_roi_pixels(roi);
+    if rx == 0 && ry == 0 && rw == full_w && rh == full_h {
+        return Ok((full_w, full_h, full_rgba, redacted_regions_applied));
+    }
+
+    let stride = (full_w as usize) * 4;
+    let mut cropped = Vec::with_capacity((rw as usize) * (rh as usize) * 4);
+    for row in ry..(ry + rh) {
+        let start = (row as usize) * stride + (rx as usize) * 4;
+        cropped.extend_from_slice(&full_rgba[start..start + (rw as usize) * 4]);
+    }
+    Ok((rw, rh, cropped, redacted_regions_applied))
+}
+
+/// Encodes `frame` with full-frame pre-crop Layer 0 redaction applied.
+pub fn encode_redacted_frame(
+    frame: &RawFrame,
+    redaction_rects: &[PixelRedactionRect],
+    roi: Option<NormalizedBounds>,
+    mime: ImageMimeId,
+    jpeg_quality: u8,
+) -> Result<(u32, u32, Bytes, usize)> {
+    let (w, h, rgba, redacted_regions_applied) = to_redacted_rgba(frame, redaction_rects, roi)?;
+    let encoded = encode_rgba_image(&rgba, w, h, mime, jpeg_quality)?;
+    Ok((w, h, encoded, redacted_regions_applied))
 }
 
 /// Converts a `0..=10000` `bbox10k` (`[x_min, y_min, x_max, y_max]`) to non-empty clipped
@@ -276,6 +314,25 @@ fn is_bbox_center_redacted(
     })
 }
 
+/// Removes UI nodes whose normalized bbox center falls inside a full-frame redaction rect.
+pub fn filter_ui_nodes_against_redactions(
+    ui_nodes: &mut Vec<UiNode>,
+    frame_width: u32,
+    frame_height: u32,
+    redaction_rects: &[PixelRedactionRect],
+) {
+    if redaction_rects.is_empty() || frame_width == 0 || frame_height == 0 {
+        return;
+    }
+    ui_nodes.retain(|node| {
+        if node.bounds.width <= 0.0 || node.bounds.height <= 0.0 {
+            return true;
+        }
+        let bbox10k = normalized_bounds_to_rect10k(node.bounds);
+        !is_bbox_center_redacted(bbox10k, frame_width, frame_height, redaction_rects)
+    });
+}
+
 // 3x5 bitmap glyphs for digits '0'..'9' (row-major 15 bits: bit 14 is top-left, bit 0 is bottom-right)
 const DIGIT_3X5: [u16; 10] = [
     0b111_101_101_101_111, // 0
@@ -429,15 +486,12 @@ pub fn annotate_som_frame(
     roi: Option<NormalizedBounds>,
     jpeg_quality: u8,
 ) -> Result<SomAnnotatedFrame> {
-    let (w, h, mut rgba) = frame.to_rgba_bytes(roi)?;
+    let (w, h, mut rgba, redacted_regions_applied) = to_redacted_rgba(frame, redaction_rects, roi)?;
     let safe_output_id = if output_id.trim().is_empty() {
         "default"
     } else {
         output_id.trim()
     };
-
-    // Step 1: Apply solid black REDACTED pixel masking BEFORE computing dHash or drawing badges
-    let redacted_regions_applied = apply_redaction_masks_rgba(&mut rgba, w, h, redaction_rects);
 
     // Step 2: Build CandidateElements and compute clean 64-bit patch_dhash64 on unannotated pixels
     let mut candidates: Vec<CandidateElement> = Vec::new();
@@ -452,7 +506,7 @@ pub fn annotate_som_frame(
             continue;
         }
         let bbox10k = normalized_bounds_to_rect10k(node.bounds);
-        if is_bbox_center_redacted(bbox10k, w, h, redaction_rects) {
+        if is_bbox_center_redacted(bbox10k, frame.width, frame.height, redaction_rects) {
             continue;
         }
 
@@ -513,7 +567,7 @@ pub fn annotate_som_frame(
                 let x_max =
                     (((c + 1) as u32 * 10_000) / COLS as u32).max((x_min + 1) as u32) as u16;
                 let bbox10k = [x_min, y_min, x_max.min(10_000), y_max.min(10_000)];
-                if is_bbox_center_redacted(bbox10k, w, h, redaction_rects) {
+                if is_bbox_center_redacted(bbox10k, frame.width, frame.height, redaction_rects) {
                     continue;
                 }
                 let idx = candidates.len() + 1;
@@ -731,6 +785,111 @@ mod tests {
         assert!(annotated.candidates[0]
             .suspect_risk_tags
             .contains(&RiskTag::ExternalSend));
+    }
+
+    #[test]
+    fn redaction_is_applied_in_full_frame_coordinates_before_roi_crop() {
+        let mut buf = vec![0u8; 200 * 100 * 4];
+        for px in buf.as_chunks_mut::<4>().0 {
+            px.copy_from_slice(&[200, 100, 50, 255]);
+        }
+        let frame = RawFrame {
+            width: 200,
+            height: 100,
+            format: PixelFormat::Rgba,
+            data: Bytes::from(buf),
+            captured_at_ms: 1_000,
+            captured_at_us: 1_000_000,
+            seq: 7,
+        };
+        let rect = PixelRedactionRect {
+            x: 120,
+            y: 20,
+            width: 40,
+            height: 40,
+        };
+        let roi = NormalizedBounds {
+            x: 500.0,
+            y: 0.0,
+            width: 500.0,
+            height: 1_000.0,
+        };
+
+        let (w, h, rgba, applied) = to_redacted_rgba(&frame, &[rect], Some(roi)).unwrap();
+        assert_eq!((w, h, applied), (100, 100, 1));
+        // Full-frame rect (120..160, 20..60) maps to (20..60, 20..60) in the ROI crop.
+        for y in 20..60u32 {
+            for x in 20..60u32 {
+                let idx = ((y * 100 + x) * 4) as usize;
+                assert_eq!(&rgba[idx..idx + 4], &[0, 0, 0, 255]);
+            }
+        }
+        for (x, y) in [(10u32, 10u32), (80, 80), (19, 20), (60, 20)] {
+            let idx = ((y * 100 + x) * 4) as usize;
+            assert_eq!(
+                &rgba[idx..idx + 4],
+                &[200, 100, 50, 255],
+                "pixel ({x},{y}) must remain untouched"
+            );
+        }
+    }
+
+    #[test]
+    fn roi_redaction_filters_ui_nodes_using_full_frame_coordinates() {
+        let frame = gradient_test_frame(200, 100);
+        let rect = PixelRedactionRect {
+            x: 120,
+            y: 20,
+            width: 40,
+            height: 40,
+        };
+        let roi = NormalizedBounds {
+            x: 500.0,
+            y: 0.0,
+            width: 500.0,
+            height: 1_000.0,
+        };
+
+        // Normalized center (700, 400) maps to full-frame pixel (140, 40), inside the redaction.
+        let redacted_node = make_ui_node(
+            "#secret",
+            "textbox",
+            "Redacted Entry",
+            NormalizedBounds {
+                x: 600.0,
+                y: 300.0,
+                width: 200.0,
+                height: 200.0,
+            },
+        );
+        // Normalized center (200, 200) maps to full-frame pixel (40, 20), outside the redaction.
+        let visible_node = make_ui_node(
+            "#visible",
+            "button",
+            "Visible Button",
+            NormalizedBounds {
+                x: 100.0,
+                y: 100.0,
+                width: 200.0,
+                height: 200.0,
+            },
+        );
+
+        let annotated = annotate_som_frame(
+            &frame,
+            &[redacted_node, visible_node],
+            &[rect],
+            "DP-1",
+            false,
+            Some(roi),
+            80,
+        )
+        .unwrap();
+        assert_eq!(annotated.width, 100);
+        assert_eq!(annotated.height, 100);
+        assert_eq!(annotated.redacted_regions_applied, 1);
+        assert_eq!(annotated.candidates.len(), 1);
+        assert_eq!(annotated.candidates[0].label, "Visible Button");
     }
 
     #[test]
