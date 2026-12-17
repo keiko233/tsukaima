@@ -282,11 +282,11 @@ function inferCapabilities(
 	const supportsTts =
 		readBoolean(record.supports_tts) ??
 		readBoolean(record.tts) ??
-		(output.has("audio") || TTS_MODEL_PATTERN.test(id));
+		(!id.includes("live-") && (output.has("audio") || TTS_MODEL_PATTERN.test(id)));
 	const supportsTranscribe =
 		readBoolean(record.supports_transcribe) ??
 		readBoolean(record.transcribe) ??
-		(TRANSCRIBE_MODEL_PATTERN.test(id) || modelType === "audio");
+		(!id.includes("live-") && (TRANSCRIBE_MODEL_PATTERN.test(id) || modelType === "audio"));
 	const supportsAudioOutput = readBoolean(record.supports_audio_output) ?? output.has("audio");
 	const supportsTools =
 		modelType !== "chat"

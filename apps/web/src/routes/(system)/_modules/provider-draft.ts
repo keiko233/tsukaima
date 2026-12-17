@@ -38,8 +38,10 @@ function modelCapabilitiesForSummary(model: AiProviderModel): readonly string[] 
 	if (model.supportsAudio) capabilities.add("audio-input");
 	if (model.supportsImageGeneration) capabilities.add("image.generate");
 	if (model.supportsVideoGeneration) capabilities.add("video.generate");
-	if (model.supportsTts || model.supportsAudioOutput) capabilities.add("audio.tts");
-	if (model.supportsTranscribe) capabilities.add("audio.transcribe");
+	const isLiveOnly = model.capabilities.includes("audio.live_interactive") && !model.supportsTts;
+	if (!isLiveOnly && (model.supportsTts || model.supportsAudioOutput))
+		capabilities.add("audio.tts");
+	if (!isLiveOnly && model.supportsTranscribe) capabilities.add("audio.transcribe");
 	if (model.supportsSidechat && isChat) capabilities.add("chat.sidechat");
 	return [...capabilities];
 }

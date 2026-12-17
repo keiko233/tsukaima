@@ -169,8 +169,11 @@ export function aiProviderModelCapabilities(model: AiProviderModel): readonly st
 		}
 	}
 	if (model.supportsAudio) capabilities.add(MODEL_CAPABILITIES.audioInput);
-	if (model.supportsTts || model.supportsAudioOutput) capabilities.add(MODEL_CAPABILITIES.audioTts);
-	if (model.supportsTranscribe) capabilities.add(MODEL_CAPABILITIES.audioTranscribe);
+	const isLiveOnly = custom.includes(MODEL_CAPABILITIES.liveInteractive) && !model.supportsTts;
+	if (!isLiveOnly && (model.supportsTts || model.supportsAudioOutput)) {
+		capabilities.add(MODEL_CAPABILITIES.audioTts);
+	}
+	if (!isLiveOnly && model.supportsTranscribe) capabilities.add(MODEL_CAPABILITIES.audioTranscribe);
 	if (model.supportsSidechat && isChat) capabilities.add(MODEL_CAPABILITIES.sidechat);
 	for (const capability of custom) capabilities.add(capability);
 	return [...capabilities];
