@@ -1410,5 +1410,21 @@
 	"goals_budget_heading": "Budget & Usage",
 	"goals_events_heading": "Event Timeline",
 	"goals_events_empty": "No events recorded yet.",
-	"goals_tab_overview": "Overview"
+	"goals_tab_overview": "Overview",
+	"goals_fast_path_model": "Fast-Path model",
+	"goals_fast_path_model_unconfigured": "not configured",
+	"goals_trace_source_planner": "Planner",
+	"goals_trace_source_fast_path": "Fast-Path",
+	"goals_trace_kind_observe": "Observe",
+	"goals_trace_kind_action": "Action",
+	"goals_trace_kind_decision": "Decision",
+	"goals_trace_kind_verify": "Verify",
+	"goals_trace_kind_escalate": "Escalate",
+	"goals_trace_kind_tool": "Tool",
+	"goals_trace_ok": "ok",
+	"goals_trace_failed": "failed",
+	"goals_trace_exit": "exit",
+	"goals_trace_tokens": "{input} in · {output} out",
+	"goals_usage_fast_path_steps": "fast-path steps",
+	"goals_usage_fast_path_turns": "fast-path turns"
 }

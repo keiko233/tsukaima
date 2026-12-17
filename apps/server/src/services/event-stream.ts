@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+	goalStatusSchema,
 	liveEventSchema,
 	liveScheduleChangedEventSchema,
 	liveSessionBaselineEventSchema,
@@ -47,6 +48,15 @@ const replyHookSchema = z.object({
 
 const afterReplyHookSchema = replyHookSchema.extend({
 	deliveryStatus: z.enum(["sent", "failed", "uncertain", "pending", "received", "accepted"]),
+});
+
+const goalUpdatedHookSchema = z.object({
+	goal: z.object({
+		id: z.string().min(1),
+		sessionId: z.string().min(1),
+		stage: z.string(),
+		status: goalStatusSchema,
+	}),
 });
 
 function heartbeatInterval(options: EventStreamOptions | undefined): number {
@@ -347,6 +357,22 @@ export function createLiveEventStream(
 					...parsed.data,
 					timestamp: timestamp(),
 					type: "after.reply",
+				});
+			}),
+			hooks.on("goal.updated", (payload) => {
+				const parsed = goalUpdatedHookSchema.safeParse(payload);
+				if (!parsed.success) {
+					logger?.warn("dropped invalid goal.updated hook payload");
+					return;
+				}
+				const { goal } = parsed.data;
+				publish(send, logger, {
+					goalId: goal.id,
+					sessionId: goal.sessionId,
+					stage: goal.stage,
+					status: goal.status,
+					timestamp: timestamp(),
+					type: "goal.updated",
 				});
 			}),
 		];

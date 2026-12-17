@@ -140,6 +140,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		let stagnantCount = context.goal.usage.stagnantObservations;
 
 		if (targetId !== null) {
+			const observeStartedAtMs = Date.now();
 			const obs = await devicePort.observe(
 				targetId,
 				context.signal,
@@ -151,6 +152,15 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			lastMediaId = obs.mediaId;
 			const frameUnavailable = obs.frameUnavailableReason !== undefined || obs.frame === undefined;
 			const unavailableReason = obs.frameUnavailableReason ?? "frame_missing";
+			context.traceStep?.({
+				durationMs: Math.max(0, Date.now() - observeStartedAtMs),
+				...(frameUnavailable ? { errorCode: unavailableReason } : {}),
+				kind: "observe",
+				ok: !frameUnavailable,
+				...(frameHash === undefined ? {} : { screenshotRef: frameHash }),
+				source: "planner",
+				summary: `Planner observed ${currentAppId} (${obs.candidates?.length ?? 0} candidates)`,
+			});
 
 			if (frameUnavailable) {
 				stagnantCount += 1;
@@ -371,20 +381,31 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			stepStartedAtMs,
 			targetId,
 		} = input;
-		const bypass = (note: string, summary: string): GoalStepOutcome => ({
-			actionsDelta: 1,
-			checkpoint: { ...baseCheckpoint, note },
-			kind: "continue",
-			nextRunAfterMs: 150,
-			stage: "operating",
-			stagnantObservations: 0,
-			summary,
-		});
+		const bypass = (note: string, summary: string, errorCode: string): GoalStepOutcome => {
+			context.traceStep?.({
+				durationMs: Math.max(0, Date.now() - stepStartedAtMs),
+				errorCode,
+				kind: "escalate",
+				ok: false,
+				source: "fast_path",
+				summary,
+			});
+			return {
+				actionsDelta: 1,
+				checkpoint: { ...baseCheckpoint, note },
+				kind: "continue",
+				nextRunAfterMs: 150,
+				stage: "operating",
+				stagnantObservations: 0,
+				summary,
+			};
+		};
 
 		if (targetId === null || !isFastPathDeviceGoalPort(devicePort)) {
 			return bypass(
 				"[FAST_PATH_BYPASS: reason=fast_path_port_unavailable]",
 				"fast_path:port_unavailable",
+				"fast_path_port_unavailable",
 			);
 		}
 		const fenceState = await devicePort.getFenceNegotiationState(targetId, context.signal);
@@ -392,6 +413,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			return bypass(
 				"[FAST_PATH_BYPASS: reason=target_fence_unsupported]",
 				"fast_path:fence_unsupported",
+				"target_fence_unsupported",
 			);
 		}
 
@@ -407,7 +429,11 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			});
 		} catch (error) {
 			const msg = error instanceof Error ? error.message.slice(0, 240) : "invalid_json";
-			return bypass(`[FAST_PATH_INVALID_SPEC: ${msg}]`, "fast_path:invalid_subgoal_spec");
+			return bypass(
+				`[FAST_PATH_INVALID_SPEC: ${msg}]`,
+				"fast_path:invalid_subgoal_spec",
+				"invalid_subgoal_spec",
+			);
 		}
 
 		const fastCallsUsed = this.fastCallsByGoal.get(context.goal.id) ?? 0;
@@ -423,6 +449,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			spec,
 			stepStartedAtMs,
 			targetId,
+			trace: context.traceStep,
 		});
 		this.fastCallsByGoal.set(context.goal.id, fastCallsUsed + fastResult.fastCallsMade);
 		return mapFastPathRunToGoalOutcome(fastResult, context.goal.stopPolicy.pauseOnHumanTakeover);

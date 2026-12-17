@@ -19,7 +19,7 @@ describe("createFastDecisionModelPort", () => {
 			},
 		});
 
-		expect(await port.resolve()).toEqual(target);
+		expect(await port.resolve()).toEqual({ ...target, source: "policy" });
 		await port.complete({ messages: [], modelId: "vision-model" });
 		expect(roles).toEqual(["decision.fast"]);
 		expect(completions).toEqual([{ capability: "decision.fast", modelId: "vision-model" }]);

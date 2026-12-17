@@ -36,6 +36,8 @@ This specification defines **Cloud Decision Fast-Path v6** across `@tsukaima/con
   - `DecisionFastRequestSchema`, `DecisionVerdictSchema`, `TargetedRiskVerifyRequestSchema`, `TargetedRiskVerifyVerdictSchema`, `FastPathExitReasonSchema` (17 deterministic exit reasons), `ActionChunkResultSchema`, and `DeviceTargetFenceStateSchema`.
 - **`packages/contracts/src/device-control-binary.ts`**:
   - `TSKB_EXT_FENCE_V1 = "tskb_ext_fence_v1"`, unified `DEVICE_STREAM_CODECS = ["h264", "hevc", "av1", "jpeg"]`, `isTskbSeqNewer`, `fastInputFenceMetaSchema`, `encodeFencedFastInputFrame`, and `decodeFencedFastInputFrame`.
+- **Goal step trace policy (`packages/contracts/src/goals.ts`)**:
+  - `step` events are ring-limited to the newest 200 per Goal (oldest evicted on write), each payload is capped at 2 KiB, and summaries are capped at 300 characters. Step writes use `GoalRepository.appendStepEvent` and never bump `goals.version`. Images, base64 inline data, and full model text are forbidden; only short summaries, hashes, and `screenshotRef` are stored.
 
 ## 4. Verification & Acceptance Criteria
 

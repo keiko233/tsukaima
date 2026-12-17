@@ -23,7 +23,9 @@ import {
 	FAST_DECISION_INPUT_USD_PER_TOKEN,
 	FastDecisionApiError,
 	type FastDecisionClient,
+	type FastDecisionModelTarget,
 } from "./fast-decision-client.ts";
+import { fastPathModelTraceFields, type GoalStepTraceInput } from "./goal-step-trace.ts";
 import {
 	buildActionChunkForOption,
 	buildDecisionFastRequest,
@@ -56,6 +58,7 @@ export interface FastPathRunInput {
 	readonly spec: SubGoalSpec;
 	readonly stepStartedAtMs?: number | undefined;
 	readonly targetId: string;
+	readonly trace?: ((input: GoalStepTraceInput) => void) | undefined;
 }
 
 export interface FastPathRunResult {
@@ -73,6 +76,20 @@ export interface FastPathRunnerOptions {
 	readonly decisionClient: FastDecisionClient;
 	readonly now?: (() => number) | undefined;
 }
+
+interface RiskGateVerification {
+	readonly blocked: boolean;
+	readonly errorCode?: string | undefined;
+	readonly harmProbability?: number | undefined;
+	readonly inputTokens?: number | undefined;
+	readonly latencyMs: number;
+	readonly outputTokens?: number | undefined;
+}
+
+type FastPathTraceInput = Omit<
+	GoalStepTraceInput,
+	"modelId" | "modelRole" | "modelSource" | "providerId" | "source"
+>;
 
 export class FastPathRunner {
 	readonly circuitBreaker: FastPathCircuitBreaker;
@@ -146,6 +163,7 @@ export class FastPathRunner {
 		readonly blocked?: { readonly detail: string; readonly reason: FastPathExitReason };
 		readonly extraCalls: number;
 		readonly extraCostUsd: number;
+		readonly verification?: RiskGateVerification | undefined;
 	}> {
 		if (SAFE_READONLY_SYSTEM_ACTIONS.has(verdict.chosenOptionId)) {
 			return { extraCalls: 0, extraCostUsd: 0 };
@@ -202,10 +220,18 @@ export class FastPathRunner {
 				{ signal, timeoutMs: spec.policy.fastApiTimeoutMs },
 			);
 			const extraCostUsd = stage2.inputTokens * FAST_DECISION_INPUT_USD_PER_TOKEN;
-			if (stage2.irreversibleHarmProb < spec.policy.targetedRiskBlockThreshold) {
-				return { extraCalls: 1, extraCostUsd };
+			const blocked = stage2.irreversibleHarmProb >= spec.policy.targetedRiskBlockThreshold;
+			const verification: RiskGateVerification = {
+				blocked,
+				harmProbability: stage2.irreversibleHarmProb,
+				inputTokens: stage2.inputTokens,
+				latencyMs: stage2.latencyMs,
+				...(stage2.outputTokens === undefined ? {} : { outputTokens: stage2.outputTokens }),
+			};
+			if (!blocked) {
+				return { extraCalls: 1, extraCostUsd, verification };
 			}
-			const blocked =
+			const blockedOutcome =
 				isUnwhitelistedEnter && unapproved.length === 0
 					? {
 							detail: "stage2_blocked_key_enter",
@@ -215,14 +241,20 @@ export class FastPathRunner {
 							detail: `${verdict.chosenOptionId}:${suspectTags.join(",")}`,
 							reason: "RISK_CONFIRMATION_REQUIRED" as const,
 						};
-			return { blocked, extraCalls: 1, extraCostUsd };
+			return { blocked: blockedOutcome, extraCalls: 1, extraCostUsd, verification };
 		} catch (error) {
 			if (signal.aborted) throw error;
+			const latencyMs = error instanceof FastDecisionApiError ? error.latencyMs : 0;
 			if (isUnwhitelistedEnter) {
 				return {
 					blocked: { detail: "stage2_verify_failed", reason: "KEY_ENTER_UNWHITELISTED_BLOCKED" },
 					extraCalls: 0,
 					extraCostUsd: 0,
+					verification: {
+						blocked: true,
+						errorCode: "stage2_verify_failed",
+						latencyMs,
+					},
 				};
 			}
 			if (error instanceof FastDecisionApiError) {
@@ -230,30 +262,73 @@ export class FastPathRunner {
 					blocked: { detail: error.message, reason: "API_TIMEOUT_OR_RATE_LIMIT" },
 					extraCalls: 0,
 					extraCostUsd: 0,
+					verification: {
+						blocked: true,
+						errorCode: error.kind,
+						latencyMs,
+					},
 				};
 			}
 			throw error;
 		}
 	}
 
+	private async resolveDecisionModel(): Promise<FastDecisionModelTarget | undefined> {
+		if (this.decisionClient.resolveModel === undefined) return undefined;
+		try {
+			return await this.decisionClient.resolveModel();
+		} catch {
+			return undefined;
+		}
+	}
+
 	async runSubGoal(rawInput: FastPathRunInput): Promise<FastPathRunResult> {
 		const spec = SubGoalSpecSchema.parse(rawInput.spec);
 		const stepStartedAtMs = rawInput.stepStartedAtMs ?? this.now();
+		const fastPathStartedAtMs = this.now();
+		const model = await this.resolveDecisionModel();
 		let workingCheckpoint: GoalCheckpoint = { ...rawInput.baseCheckpoint };
 		let actionsUsed = 0;
 		let costDeltaUsd = 0;
 		let fastCallsMade = 0;
+		let inputTokensTotal = 0;
+		let outputTokensTotal = 0;
 		const stepDigests: string[] = [];
 
-		const finish = (exitReason: FastPathExitReason, detail?: string): FastPathRunResult => ({
-			actionsDispatched: actionsUsed,
-			checkpoint: workingCheckpoint,
-			costDeltaUsd,
-			...(detail === undefined ? {} : { detail }),
-			exitReason,
-			fastCallsMade,
-			stepDigests,
-		});
+		const elapsedMs = (): number => Math.max(0, Math.round(this.now() - fastPathStartedAtMs));
+		const trace = (input: FastPathTraceInput): void => {
+			try {
+				rawInput.trace?.({
+					...input,
+					...fastPathModelTraceFields(model),
+					source: "fast_path",
+				});
+			} catch {
+				// Trace observers must never break device execution.
+			}
+		};
+		const finish = (exitReason: FastPathExitReason, detail?: string): FastPathRunResult => {
+			const succeeded = exitReason === "SUBGOAL_COMPLETED";
+			trace({
+				...(succeeded ? {} : { errorCode: exitReason }),
+				durationMs: elapsedMs(),
+				exitReason,
+				...(inputTokensTotal > 0 ? { inputTokens: inputTokensTotal } : {}),
+				kind: succeeded ? "verify" : "escalate",
+				ok: succeeded,
+				...(outputTokensTotal > 0 ? { outputTokens: outputTokensTotal } : {}),
+				summary: `Fast-Path ${exitReason}${detail === undefined ? "" : `: ${detail}`}`,
+			});
+			return {
+				actionsDispatched: actionsUsed,
+				checkpoint: workingCheckpoint,
+				costDeltaUsd,
+				...(detail === undefined ? {} : { detail }),
+				exitReason,
+				fastCallsMade,
+				stepDigests,
+			};
+		};
 
 		if (!(await this.decisionClient.isConfigured())) {
 			return finish("LOW_CONFIDENCE_ESCALATE", "fast_decision_model_unconfigured");
@@ -274,6 +349,7 @@ export class FastPathRunner {
 
 		if (spec.preflightChunk !== undefined) {
 			if (isBudgetExhausted()) return finish("BUDGET_STEPS_EXHAUSTED", "budget_before_preflight");
+			const preflightStartedAt = this.now();
 			const pre = await this.dispatchFencedChunk(
 				workingCheckpoint,
 				rawInput,
@@ -281,6 +357,19 @@ export class FastPathRunner {
 				"preflight:chunk",
 				spec.preflightChunk.referenceFrameSeq,
 			);
+			const preflightExit = pre.fenceRejected
+				? ("UNKNOWN_INFLIGHT_ESCALATED" as const)
+				: pre.result?.ok
+					? undefined
+					: (pre.result?.abortedReason ?? "CAS_FRAME_DRIFT_ABORT");
+			trace({
+				...(preflightExit === undefined ? {} : { errorCode: preflightExit }),
+				durationMs: Math.max(0, Math.round(this.now() - preflightStartedAt)),
+				...(preflightExit === undefined ? {} : { exitReason: preflightExit }),
+				kind: "action",
+				ok: preflightExit === undefined,
+				summary: `Preflight chunk (${spec.preflightChunk.steps.length} steps)`,
+			});
 			workingCheckpoint = pre.checkpoint;
 			if (pre.fenceRejected)
 				return finish("UNKNOWN_INFLIGHT_ESCALATED", "checkpoint_fence_rejected");
@@ -309,6 +398,7 @@ export class FastPathRunner {
 			if (isBudgetExhausted()) return finish("BUDGET_STEPS_EXHAUSTED", "goal_budget_exhausted");
 
 			let obs: FastPathObservation;
+			const observeStartedAt = this.now();
 			try {
 				obs = await rawInput.port.fastPathObserve(
 					{
@@ -325,14 +415,41 @@ export class FastPathRunner {
 				if (rawInput.signal.aborted) throw error;
 				const msg = error instanceof Error ? error.message : String(error);
 				const parsedExit = FastPathExitReasonSchema.safeParse(msg);
-				return finish(parsedExit.success ? parsedExit.data : "LOW_CONFIDENCE_ESCALATE", msg);
+				const exitReason = parsedExit.success ? parsedExit.data : "LOW_CONFIDENCE_ESCALATE";
+				trace({
+					durationMs: Math.max(0, Math.round(this.now() - observeStartedAt)),
+					errorCode: "observation_failed",
+					exitReason,
+					kind: "observe",
+					ok: false,
+					summary: `Observation failed: ${msg}`,
+				});
+				return finish(exitReason, msg);
 			}
-
-			const blockedObs = checkFastObservationBlocking(obs, spec);
-			if (blockedObs !== null) return finish(blockedObs.reason, blockedObs.detail);
+			const observeMs = Math.max(0, Math.round(this.now() - observeStartedAt));
 
 			const currentFingerprint = computeFastObservationFingerprint(obs);
+			const blockedObs = checkFastObservationBlocking(obs, spec);
+			if (blockedObs !== null) {
+				trace({
+					durationMs: observeMs,
+					errorCode: blockedObs.reason,
+					exitReason: blockedObs.reason,
+					kind: "observe",
+					ok: false,
+					summary: `Observation blocked: ${blockedObs.detail}`,
+				});
+				return finish(blockedObs.reason, blockedObs.detail);
+			}
+
 			const activeApp = obs.activeApp?.packageName ?? obs.activeApp?.appId ?? obs.activeApp?.title;
+			trace({
+				durationMs: observeMs,
+				kind: "observe",
+				ok: true,
+				screenshotRef: currentFingerprint,
+				summary: `Observed ${activeApp ?? "unknown app"} (${obs.candidates.length} candidates, frame #${obs.frameSeq})`,
+			});
 			workingCheckpoint = {
 				...workingCheckpoint,
 				...(activeApp === undefined ? {} : { lastActiveApp: activeApp }),
@@ -353,6 +470,7 @@ export class FastPathRunner {
 			});
 
 			let verdict: DecisionVerdict;
+			const decisionStartedAt = this.now();
 			try {
 				verdict = await this.decisionClient.decideFastStep(fastReq, {
 					signal: rawInput.signal,
@@ -361,6 +479,13 @@ export class FastPathRunner {
 			} catch (error) {
 				if (rawInput.signal.aborted) throw error;
 				if (error instanceof FastDecisionApiError) {
+					trace({
+						durationMs: Math.max(0, Math.round(error.latencyMs || this.now() - decisionStartedAt)),
+						errorCode: error.kind,
+						kind: "decision",
+						ok: false,
+						summary: `Decision failed: ${error.message}`,
+					});
 					this.circuitBreaker.recordFastStepOutcome({
 						escalated: true,
 						latencyMs: error.latencyMs || spec.policy.fastApiTimeoutMs,
@@ -376,6 +501,16 @@ export class FastPathRunner {
 
 			costDeltaUsd += verdict.inputTokens * FAST_DECISION_INPUT_USD_PER_TOKEN;
 			fastCallsMade += 1;
+			inputTokensTotal += verdict.inputTokens;
+			outputTokensTotal += verdict.outputTokens ?? 0;
+			trace({
+				durationMs: Math.max(0, Math.round(verdict.latencyMs)),
+				inputTokens: verdict.inputTokens,
+				kind: "decision",
+				ok: true,
+				...(verdict.outputTokens === undefined ? {} : { outputTokens: verdict.outputTokens }),
+				summary: `Decision ${verdict.chosenOptionId} (confidence ${Math.round(verdict.top1Confidence * 100)}%)`,
+			});
 			const recordStep = (escalated: boolean) =>
 				this.circuitBreaker.recordFastStepOutcome({
 					escalated,
@@ -412,6 +547,35 @@ export class FastPathRunner {
 			);
 			costDeltaUsd += riskOutcome.extraCostUsd;
 			fastCallsMade += riskOutcome.extraCalls;
+			if (riskOutcome.verification !== undefined) {
+				const verification = riskOutcome.verification;
+				if (verification.inputTokens !== undefined) {
+					inputTokensTotal += verification.inputTokens;
+				}
+				if (verification.outputTokens !== undefined) {
+					outputTokensTotal += verification.outputTokens;
+				}
+				const blocked = riskOutcome.blocked !== undefined || verification.blocked;
+				const harm =
+					verification.harmProbability === undefined
+						? ""
+						: ` (${Math.round(verification.harmProbability * 100)}% harm)`;
+				trace({
+					...(verification.errorCode === undefined && !blocked
+						? {}
+						: { errorCode: verification.errorCode ?? "risk_blocked" }),
+					durationMs: Math.max(0, Math.round(verification.latencyMs)),
+					...(verification.inputTokens === undefined
+						? {}
+						: { inputTokens: verification.inputTokens }),
+					kind: "verify",
+					ok: verification.errorCode === undefined && !blocked,
+					...(verification.outputTokens === undefined
+						? {}
+						: { outputTokens: verification.outputTokens }),
+					summary: `Targeted risk ${blocked ? "blocked" : "approved"}${harm}`,
+				});
+			}
 			if (riskOutcome.blocked !== undefined) {
 				recordStep(false);
 				return finish(riskOutcome.blocked.reason, riskOutcome.blocked.detail);
@@ -429,6 +593,7 @@ export class FastPathRunner {
 			}
 
 			const actionDigest = `s${step + 1}:${mapped.digest}`.slice(0, 80);
+			const actionStartedAt = this.now();
 			const dispatched = await this.dispatchFencedChunk(
 				workingCheckpoint,
 				rawInput,
@@ -436,6 +601,19 @@ export class FastPathRunner {
 				actionDigest,
 				obs.frameSeq,
 			);
+			const actionExit = dispatched.fenceRejected
+				? ("UNKNOWN_INFLIGHT_ESCALATED" as const)
+				: dispatched.result?.ok === false
+					? (dispatched.result.abortedReason ?? "CAS_FRAME_DRIFT_ABORT")
+					: undefined;
+			trace({
+				...(actionExit === undefined ? {} : { errorCode: actionExit }),
+				durationMs: Math.max(0, Math.round(this.now() - actionStartedAt)),
+				...(actionExit === undefined ? {} : { exitReason: actionExit }),
+				kind: "action",
+				ok: actionExit === undefined,
+				summary: `Action ${actionDigest} (${mapped.chunk.steps.length} steps)`,
+			});
 			workingCheckpoint = dispatched.checkpoint;
 			if (dispatched.fenceRejected) {
 				return finish("UNKNOWN_INFLIGHT_ESCALATED", "checkpoint_fence_rejected");

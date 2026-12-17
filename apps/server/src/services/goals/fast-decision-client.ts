@@ -4,6 +4,7 @@ import {
 	TargetedRiskVerifyVerdictSchema,
 	type DecisionFastRequest,
 	type DecisionVerdict,
+	type ModelRoutingSource,
 	type OptionId,
 	type TargetedRiskVerifyRequest,
 	type TargetedRiskVerifyVerdict,
@@ -102,12 +103,17 @@ const rawDecisionEnvelopeSchema = z.object({
 	answers: z.record(z.string(), rawAnswerSchema),
 	usage: z
 		.object({
+			completionTokens: z.number().int().nonnegative().optional(),
 			inputTokens: z.number().int().nonnegative().optional(),
+			outputTokens: z.number().int().nonnegative().optional(),
 			promptTokens: z.number().int().nonnegative().optional(),
 		})
 		.optional(),
 	usageMetadata: z
-		.object({ promptTokenCount: z.number().int().nonnegative().optional() })
+		.object({
+			candidatesTokenCount: z.number().int().nonnegative().optional(),
+			promptTokenCount: z.number().int().nonnegative().optional(),
+		})
 		.optional(),
 });
 
@@ -212,6 +218,16 @@ function estimateInputTokens(
 	);
 }
 
+function estimateOutputTokens(
+	envelope: z.infer<typeof rawDecisionEnvelopeSchema>,
+): number | undefined {
+	return (
+		envelope.usageMetadata?.candidatesTokenCount ??
+		envelope.usage?.outputTokens ??
+		envelope.usage?.completionTokens
+	);
+}
+
 const FAST_DECISION_MAX_OUTPUT_TOKENS = 600;
 
 const FAST_DECISION_SYSTEM_PROMPT = [
@@ -231,6 +247,7 @@ type QuestionSpec = {
 export interface FastDecisionModelTarget {
 	readonly modelId: string;
 	readonly providerId: string;
+	readonly source?: ModelRoutingSource | undefined;
 }
 
 /** Narrow port onto the plugin model API; never the lifecycle or an env-backed HTTP client. */
@@ -252,6 +269,11 @@ export interface FastDecisionClient {
 		options: FastDecisionCallOptions,
 	): Promise<DecisionVerdict>;
 	isConfigured(): boolean | Promise<boolean>;
+	/** Resolved model target used by the decision client, when available. */
+	resolveModel?():
+		| FastDecisionModelTarget
+		| undefined
+		| Promise<FastDecisionModelTarget | undefined>;
 	verifyTargetedRisk(
 		req: TargetedRiskVerifyRequest,
 		options: FastDecisionCallOptions,
@@ -305,12 +327,16 @@ export class PluginDecisionClient implements FastDecisionClient {
 		this.models = options.models;
 	}
 
-	async isConfigured(): Promise<boolean> {
+	async resolveModel(): Promise<FastDecisionModelTarget | undefined> {
 		try {
-			return (await this.models.resolve()) !== undefined;
+			return await Promise.resolve(this.models.resolve());
 		} catch {
-			return false;
+			return undefined;
 		}
+	}
+
+	async isConfigured(): Promise<boolean> {
+		return (await this.resolveModel()) !== undefined;
 	}
 
 	private async askQuestions(
@@ -477,10 +503,12 @@ export class PluginDecisionClient implements FastDecisionClient {
 			);
 		}
 
+		const outputTokens = estimateOutputTokens(data);
 		return DecisionVerdictSchema.parse({
 			chosenOptionId: actionChoice.chosenOptionId,
 			inputTokens: estimateInputTokens(data, contextText, req.somFrameBytes.byteLength > 0),
 			latencyMs,
+			...(outputTokens === undefined ? {} : { outputTokens }),
 			screenIrreversibleRiskProb,
 			stuckOrModalProb,
 			subgoalDoneProb,
@@ -528,11 +556,13 @@ export class PluginDecisionClient implements FastDecisionClient {
 				? clamp01(dist.ALLOW_SAFE_PROCEED)
 				: clamp01(1 - irreversibleHarmProb);
 
+		const outputTokens = estimateOutputTokens(data);
 		return TargetedRiskVerifyVerdictSchema.parse({
 			allowSafeProceedProb,
 			inputTokens: estimateInputTokens(data, contextText, req.frameBytes.byteLength > 0),
 			irreversibleHarmProb,
 			latencyMs,
+			...(outputTokens === undefined ? {} : { outputTokens }),
 		});
 	}
 }

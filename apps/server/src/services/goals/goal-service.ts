@@ -227,10 +227,17 @@ export class GoalService {
 		goalId: string,
 		afterSeq = 0,
 		limit = 100,
+		tail = false,
 	): readonly GoalEvent[] {
 		const goal = this.requireGoal(goalId);
 		this.assertControl(caller, goal, "view");
-		return this.repo.listEvents(goal.id, afterSeq, limit);
+		return this.repo.listEvents(goal.id, afterSeq, limit, tail);
+	}
+
+	listStepEvents(caller: GoalCallerIdentity, goalId: string, limit = 20): readonly GoalEvent[] {
+		const goal = this.requireGoal(goalId);
+		this.assertControl(caller, goal, "view");
+		return this.repo.listRecentStepEvents(goal.id, limit);
 	}
 
 	async sendToGoal(

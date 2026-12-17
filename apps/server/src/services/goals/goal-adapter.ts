@@ -1,56 +1,64 @@
 import type { GoalCheckpoint, GoalRecord } from "@tsukaima/contracts";
+import type { GoalStepTraceInput } from "./goal-step-trace.ts";
 
-export type GoalStepOutcome =
-	| {
-			readonly actionsDelta?: number | undefined;
-			readonly activeExecutionId?: string | null | undefined;
-			readonly checkpoint?: GoalCheckpoint | undefined;
-			readonly costDeltaUsd?: number | undefined;
-			readonly kind: "continue";
-			readonly nextRunAfterMs?: number | undefined;
-			readonly stage?: string | undefined;
-			readonly stagnantObservations?: number | undefined;
-			readonly summary?: string | undefined;
-	  }
-	| {
-			readonly actionsDelta?: number | undefined;
-			readonly activeExecutionId?: string | null | undefined;
-			readonly checkpoint?: GoalCheckpoint | undefined;
-			readonly costDeltaUsd?: number | undefined;
-			readonly kind: "wait";
-			readonly stagnantObservations?: number | undefined;
-			readonly nextRunAfterMs?: number | undefined;
-			readonly reason: string;
-			readonly stage?: string | undefined;
-	  }
-	| {
-			readonly actionsDelta?: number | undefined;
-			readonly checkpoint?: GoalCheckpoint | undefined;
-			readonly costDeltaUsd?: number | undefined;
-			readonly kind: "complete";
-			readonly summary: string;
-	  }
-	| {
-			readonly actionsDelta?: number | undefined;
-			readonly checkpoint?: GoalCheckpoint | undefined;
-			readonly costDeltaUsd?: number | undefined;
-			readonly kind: "needs_attention";
-			readonly reason: string;
-			readonly stagnantObservations?: number | undefined;
-	  }
-	| {
-			readonly actionsDelta?: number | undefined;
-			readonly checkpoint?: GoalCheckpoint | undefined;
-			readonly costDeltaUsd?: number | undefined;
-			readonly kind: "pause";
-			readonly reason: string;
-	  }
-	| {
-			readonly actionsDelta?: number | undefined;
-			readonly costDeltaUsd?: number | undefined;
-			readonly kind: "fail";
-			readonly reason: string;
-	  };
+export interface GoalStepUsageDelta {
+	readonly fastPathStepsDelta?: number | undefined;
+	readonly fastPathTurnsDelta?: number | undefined;
+}
+
+export type GoalStepOutcome = GoalStepUsageDelta &
+	(
+		| {
+				readonly actionsDelta?: number | undefined;
+				readonly activeExecutionId?: string | null | undefined;
+				readonly checkpoint?: GoalCheckpoint | undefined;
+				readonly costDeltaUsd?: number | undefined;
+				readonly kind: "continue";
+				readonly nextRunAfterMs?: number | undefined;
+				readonly stage?: string | undefined;
+				readonly stagnantObservations?: number | undefined;
+				readonly summary?: string | undefined;
+		  }
+		| {
+				readonly actionsDelta?: number | undefined;
+				readonly activeExecutionId?: string | null | undefined;
+				readonly checkpoint?: GoalCheckpoint | undefined;
+				readonly costDeltaUsd?: number | undefined;
+				readonly kind: "wait";
+				readonly stagnantObservations?: number | undefined;
+				readonly nextRunAfterMs?: number | undefined;
+				readonly reason: string;
+				readonly stage?: string | undefined;
+		  }
+		| {
+				readonly actionsDelta?: number | undefined;
+				readonly checkpoint?: GoalCheckpoint | undefined;
+				readonly costDeltaUsd?: number | undefined;
+				readonly kind: "complete";
+				readonly summary: string;
+		  }
+		| {
+				readonly actionsDelta?: number | undefined;
+				readonly checkpoint?: GoalCheckpoint | undefined;
+				readonly costDeltaUsd?: number | undefined;
+				readonly kind: "needs_attention";
+				readonly reason: string;
+				readonly stagnantObservations?: number | undefined;
+		  }
+		| {
+				readonly actionsDelta?: number | undefined;
+				readonly checkpoint?: GoalCheckpoint | undefined;
+				readonly costDeltaUsd?: number | undefined;
+				readonly kind: "pause";
+				readonly reason: string;
+		  }
+		| {
+				readonly actionsDelta?: number | undefined;
+				readonly costDeltaUsd?: number | undefined;
+				readonly kind: "fail";
+				readonly reason: string;
+		  }
+	);
 
 export interface GoalTurnImage {
 	readonly data: string;
@@ -66,6 +74,7 @@ export interface GoalStepContext {
 		options?: { readonly images?: readonly GoalTurnImage[] },
 	) => Promise<{ readonly text: string }>;
 	readonly signal: AbortSignal;
+	readonly traceStep?: ((input: GoalStepTraceInput) => void) | undefined;
 }
 
 export interface GoalExternalEvent {
