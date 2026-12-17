@@ -561,6 +561,7 @@ describe("plugin host", () => {
 				"load_skill",
 				"read_skill_resource",
 				"skill_install",
+				"skill_patch",
 				"skill_remove",
 				"skill_rescan",
 			]);
