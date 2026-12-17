@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.60.1] - 2026-12-17
+
+### Fixed
+- contracts,device-control: accept fast_path capabilities in node.hello (#292) (601f5fda)
+
 ## [0.60.0] - 2026-12-17
 
 ### Added
