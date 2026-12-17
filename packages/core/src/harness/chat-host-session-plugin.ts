@@ -27,12 +27,21 @@ import { extractLurkMarker } from "../trigger.ts";
 import {
 	COMPACT_COMMAND_NAME,
 	NS_SUBMISSION,
+	injectEphemeralToolImagesFromMap,
 	mergeNativeModelContext,
 	modelMessageText,
+	stashEphemeralToolImagesInMap,
 	type StoredSubmissionState,
 	type StoredThreadPolicyState,
 	type TurnControl,
 } from "./chat-host-helpers.ts";
+import {
+	CHAT_STEP_WRAP_UP_PROMPT,
+	buildStepGuardFallbackText,
+	evaluateChatStepGuard,
+	recordRunToolGuardStep,
+	shouldWrapUpChatRun,
+} from "./chat-host-step-guard.ts";
 import type { ChatHostContextCoordinator } from "./chat-host-context.ts";
 import type { ChatHostTurnDispatcher } from "./chat-host-turn-dispatch.ts";
 import {
@@ -168,15 +177,16 @@ export class ChatHostSessionPlugin {
 						// Discover any tools already returned by tool_search in earlier transcript messages
 						const discovered = this.deps.scanDiscoveredToolsFromMessages(threadId, config.messages);
 						const access = await this.deps.readToolAccessState(threadId, discovered);
+						const surface = kind === "workspace" ? "workspace" : kind === "goal" ? "goal" : "chat";
 						const tools = this.deps.toolCatalog.buildChatToolsForThread({
 							access,
 							onDiscovered: async (names) => {
 								await this.deps.recordDiscoveredTools(threadId, names);
 							},
 							onEphemeralToolImages: (callId, parts) => {
-								this.stashEphemeralToolImages(threadId, callId, parts);
+								stashEphemeralToolImagesInMap(this.ephemeralToolImages, threadId, callId, parts);
 							},
-							surface: kind === "workspace" ? "workspace" : kind === "goal" ? "goal" : "chat",
+							surface,
 							threadId,
 						});
 
@@ -206,7 +216,18 @@ export class ChatHostSessionPlugin {
 							);
 						}
 
-						providerMessages = this.injectEphemeralToolImages(threadId, providerMessages);
+						providerMessages = injectEphemeralToolImagesFromMap(
+							this.ephemeralToolImages,
+							threadId,
+							providerMessages,
+						);
+						const guarded = evaluateChatStepGuard({
+							maxChatToolSteps: this.deps.options.maxChatToolSteps,
+							providerMessages,
+							run: this.runsByOperation.get(mwCtx.runId) ?? this.activeRuns.get(threadId),
+							surface,
+							tools,
+						});
 
 						const sampling = samplingOverrides(policyState.policy.generation);
 						const mergedModelOptions =
@@ -216,9 +237,9 @@ export class ChatHostSessionPlugin {
 
 						return {
 							...(mergedModelOptions === undefined ? {} : { modelOptions: mergedModelOptions }),
-							providerMessages,
+							providerMessages: guarded.providerMessages,
 							systemPrompts: nextSystemPrompts,
-							tools,
+							tools: guarded.tools,
 						};
 					},
 					onStart: (mwCtx) => {
@@ -370,6 +391,16 @@ export class ChatHostSessionPlugin {
 			}
 		}
 
+		if (
+			shouldWrapUpChatRun(run, this.deps.options.maxChatToolSteps) &&
+			run.wrapUpContinuations < 1 &&
+			run.currentCallText.trim().length === 0
+		) {
+			run.wrapUpContinuations += 1;
+			run.forceWrapUp = true;
+			return { messages: [{ content: CHAT_STEP_WRAP_UP_PROMPT, role: "user" }] };
+		}
+
 		const recovered = this.recoveredTurns.get(ctx.operationId);
 		if (recovered !== undefined) {
 			this.recoveredTurns.delete(ctx.operationId);
@@ -404,25 +435,36 @@ export class ChatHostSessionPlugin {
 		this.finishActiveRun(threadId);
 
 		try {
+			let answerText = sanitized?.text;
+			let answerTruncated = truncated;
 			if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
 				const delegated = await this.deps.runProgress.delegated(threadId, kind, run);
-				await this.deps.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
-					activityId,
-					entryId,
-					kind,
-					reason: "answer_has_no_text",
-					status: "unanswered",
-				} satisfies StoredSubmissionState);
-				if (!delegated && kind === "chat") {
-					await this.deps.runProgress.unanswered({
-						conversationId: threadId,
+				if (
+					!delegated &&
+					kind === "chat" &&
+					shouldWrapUpChatRun(run, this.deps.options.maxChatToolSteps)
+				) {
+					answerText = buildStepGuardFallbackText(run);
+					answerTruncated = true;
+				} else {
+					await this.deps.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
+						activityId,
+						entryId,
 						kind,
 						reason: "answer_has_no_text",
-						submissionRequestId: requestId,
-					});
+						status: "unanswered",
+					} satisfies StoredSubmissionState);
+					if (!delegated && kind === "chat") {
+						await this.deps.runProgress.unanswered({
+							conversationId: threadId,
+							kind,
+							reason: "answer_has_no_text",
+							submissionRequestId: requestId,
+						});
+					}
+					this.deps.settleAdmittedSubmission(threadId, requestId);
+					return;
 				}
-				this.deps.settleAdmittedSubmission(threadId, requestId);
-				return;
 			}
 
 			await this.deps.metadata.set(NS_SUBMISSION, `${threadId}\0${requestId}`, {
@@ -430,8 +472,8 @@ export class ChatHostSessionPlugin {
 				entryId,
 				kind,
 				status: "answered",
-				text: sanitized.text,
-				...(truncated ? { truncated: true } : {}),
+				text: answerText!,
+				...(answerTruncated ? { truncated: true } : {}),
 			} satisfies StoredSubmissionState);
 
 			const answer: ConversationAnswer = {
@@ -439,8 +481,8 @@ export class ChatHostSessionPlugin {
 				conversationId: threadId,
 				entryId,
 				submissionRequestId: requestId,
-				text: sanitized.text,
-				...(truncated ? { truncated: true } : {}),
+				text: answerText!,
+				...(answerTruncated ? { truncated: true } : {}),
 			};
 			if (kind === "chat" && this.deps.options.onAnswer !== undefined) {
 				this.deps.settleAdmittedSubmission(threadId, requestId, true);
@@ -541,6 +583,7 @@ export class ChatHostSessionPlugin {
 	): void {
 		const run = this.ensureActiveRun(threadId, operationId);
 		executeRunTool(run, toolCallId, toolName);
+		recordRunToolGuardStep(run, toolName);
 		this.deps.runProgress.tools(threadId, run);
 		this.emitLiveRunSnapshot(threadId, run);
 	}
@@ -567,49 +610,6 @@ export class ChatHostSessionPlugin {
 				...(failure === undefined ? {} : { failure }),
 			});
 		}
-	}
-
-	private stashEphemeralToolImages(
-		threadId: string,
-		callId: string,
-		parts: readonly ContentPart[],
-	): void {
-		if (parts.length === 0) return;
-		let byCall = this.ephemeralToolImages.get(threadId);
-		if (byCall === undefined) {
-			byCall = new Map();
-			this.ephemeralToolImages.set(threadId, byCall);
-		}
-		byCall.delete(callId);
-		byCall.set(callId, parts);
-		while (byCall.size > 4) {
-			const oldest = byCall.keys().next().value;
-			if (oldest === undefined) break;
-			byCall.delete(oldest);
-		}
-	}
-
-	private injectEphemeralToolImages(threadId: string, messages: ModelMessage[]): ModelMessage[] {
-		const byCall = this.ephemeralToolImages.get(threadId);
-		if (byCall === undefined || byCall.size === 0) return messages;
-		let mutated = false;
-		const next = messages.map((msg) => {
-			if (msg.role !== "tool" || msg.toolCallId === undefined) return msg;
-			const parts = byCall.get(msg.toolCallId);
-			if (parts === undefined || parts.length === 0) return msg;
-			mutated = true;
-			const content: ContentPart[] = [];
-			if (typeof msg.content === "string") {
-				if (msg.content.length > 0) {
-					content.push({ content: msg.content, type: "text" });
-				}
-			} else if (Array.isArray(msg.content)) {
-				content.push(...msg.content);
-			}
-			content.push(...parts);
-			return { ...msg, content };
-		});
-		return mutated ? next : messages;
 	}
 
 	private emitLiveRunSnapshot(threadId: string, run: RunTrackState): void {

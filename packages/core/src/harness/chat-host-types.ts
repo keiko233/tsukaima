@@ -124,6 +124,7 @@ export interface DurableConversationHostOptions {
 	readonly isDirectSendTool?: (toolName: string) => boolean;
 	readonly isSilentBackgroundTool?: (toolName: string) => boolean;
 	readonly logger?: CoreLogger;
+	readonly maxChatToolSteps?: number;
 	readonly model?: ModelPort;
 	readonly onActivityEvent?: (event: ActivityWindowEvent) => void;
 	readonly onAnswer?: (answer: ConversationAnswer) => Promise<void> | void;

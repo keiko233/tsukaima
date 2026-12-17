@@ -34,6 +34,7 @@ import {
 } from "./chat-host-types.ts";
 import { imTurnRecord, type ImLogState } from "./im-records.ts";
 import type { createRunProgressObserver } from "./run-progress.ts";
+import { buildStepGuardFallbackText, shouldWrapUpChatRun } from "./chat-host-step-guard.ts";
 import { freezeBeforeSteer, type RunTrackState } from "./run-track-state.ts";
 
 export interface DispatchTurnSubmissionInput {
@@ -404,26 +405,38 @@ export class ChatHostTurnDispatcher {
 					this.deps.finishActiveRun(conversationId, undefined, operationId);
 				}
 
+				let answerText = sanitized?.text;
+				let answerTruncated = truncated;
 				if (rawText.length === 0 || sanitized === undefined || sanitized.becameEmpty) {
 					const delegated = await this.deps.runProgress.delegated(conversationId, kind, run);
-					await this.deps.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
-						activityId,
-						entryId,
-						kind,
-						reason: "answer_has_no_text",
-						status: "unanswered",
-					} satisfies StoredSubmissionState);
-					if (!delegated && kind === "chat") {
-						await this.deps.runProgress.unanswered({
-							conversationId,
+					if (
+						!delegated &&
+						kind === "chat" &&
+						run !== undefined &&
+						shouldWrapUpChatRun(run, this.deps.options.maxChatToolSteps)
+					) {
+						answerText = buildStepGuardFallbackText(run);
+						answerTruncated = true;
+					} else {
+						await this.deps.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
+							activityId,
+							entryId,
 							kind,
 							reason: "answer_has_no_text",
-							submissionRequestId: requestId,
-						});
+							status: "unanswered",
+						} satisfies StoredSubmissionState);
+						if (!delegated && kind === "chat") {
+							await this.deps.runProgress.unanswered({
+								conversationId,
+								kind,
+								reason: "answer_has_no_text",
+								submissionRequestId: requestId,
+							});
+						}
+						notifySettled();
+						waiterResolve(undefined);
+						return;
 					}
-					notifySettled();
-					waiterResolve(undefined);
-					return;
 				}
 
 				await this.deps.metadata.set(NS_SUBMISSION, `${conversationId}\0${requestId}`, {
@@ -431,8 +444,8 @@ export class ChatHostTurnDispatcher {
 					entryId,
 					kind,
 					status: "answered",
-					text: sanitized.text,
-					...(truncated ? { truncated: true } : {}),
+					text: answerText!,
+					...(answerTruncated ? { truncated: true } : {}),
 				} satisfies StoredSubmissionState);
 
 				const answer: ConversationAnswer = {
@@ -440,8 +453,8 @@ export class ChatHostTurnDispatcher {
 					conversationId,
 					entryId,
 					submissionRequestId: requestId,
-					text: sanitized.text,
-					...(truncated ? { truncated: true } : {}),
+					text: answerText!,
+					...(answerTruncated ? { truncated: true } : {}),
 				};
 				waiterResolve(answer);
 

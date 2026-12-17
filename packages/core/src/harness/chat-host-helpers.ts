@@ -524,3 +524,51 @@ export function extractDiscoveredToolsFromMessages(messages: readonly ModelMessa
 	}
 	return discovered;
 }
+
+export function stashEphemeralToolImagesInMap(
+	store: Map<string, Map<string, readonly ContentPart[]>>,
+	threadId: string,
+	callId: string,
+	parts: readonly ContentPart[],
+): void {
+	if (parts.length === 0) return;
+	let byCall = store.get(threadId);
+	if (byCall === undefined) {
+		byCall = new Map();
+		store.set(threadId, byCall);
+	}
+	byCall.delete(callId);
+	byCall.set(callId, parts);
+	while (byCall.size > 4) {
+		const oldest = byCall.keys().next().value;
+		if (oldest === undefined) break;
+		byCall.delete(oldest);
+	}
+}
+
+export function injectEphemeralToolImagesFromMap(
+	store: Map<string, Map<string, readonly ContentPart[]>>,
+	threadId: string,
+	messages: ModelMessage[],
+): ModelMessage[] {
+	const byCall = store.get(threadId);
+	if (byCall === undefined || byCall.size === 0) return messages;
+	let mutated = false;
+	const next = messages.map((msg) => {
+		if (msg.role !== "tool" || msg.toolCallId === undefined) return msg;
+		const parts = byCall.get(msg.toolCallId);
+		if (parts === undefined || parts.length === 0) return msg;
+		mutated = true;
+		const content: ContentPart[] = [];
+		if (typeof msg.content === "string") {
+			if (msg.content.length > 0) {
+				content.push({ content: msg.content, type: "text" });
+			}
+		} else if (Array.isArray(msg.content)) {
+			content.push(...msg.content);
+		}
+		content.push(...parts);
+		return { ...msg, content };
+	});
+	return mutated ? next : messages;
+}
