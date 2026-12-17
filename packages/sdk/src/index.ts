@@ -196,6 +196,28 @@ export {
 	type PluginSpeechSynthesizeRequest,
 	type PluginSpeechSynthesizeResult,
 } from "./speech.ts";
+export type {
+	PluginLiveActionReliabilityMode,
+	PluginLiveCancelInteractionRequest,
+	PluginLiveCancelInteractionResult,
+	PluginLiveCreateInteractionRequest,
+	PluginLiveCreateInteractionResult,
+	PluginLiveInteractionCapabilities,
+	PluginLiveInteractionContentPart,
+	PluginLiveInteractionStep,
+	PluginLiveInteractionTool,
+	PluginLiveMintEphemeralTokenRequest,
+	PluginLiveMintEphemeralTokenResult,
+	PluginLiveOpenServerWebSocketRequest,
+	PluginLiveRevokeEphemeralTokenRequest,
+	PluginLiveRevokeEphemeralTokenResult,
+	PluginLiveServerSocketCloseEvent,
+	PluginLiveServerSocketData,
+	PluginLiveServerWebSocket,
+	PluginLiveSessionProvider,
+	PluginLiveThinkingLevel,
+	PluginLiveTransportKind,
+} from "./live-session.ts";
 export {
 	allocateModelToolNames,
 	cancelVideoJobPluginModel,
