@@ -416,6 +416,25 @@ export class GoalRepository {
 		return { ...(appended === undefined ? {} : { event: appended }), goal: updated };
 	}
 
+	updateRunningCheckpoint(
+		goalId: string,
+		expectedVersion: number,
+		checkpoint: GoalCheckpoint,
+		nowIso = new Date().toISOString(),
+	): boolean {
+		const db = this.database();
+		if (db === undefined) return false;
+		const updatedRows = db
+			.update(goals)
+			.set({ checkpointJson: JSON.stringify(checkpoint), updatedAt: nowIso })
+			.where(
+				and(eq(goals.id, goalId), eq(goals.status, "running"), eq(goals.version, expectedVersion)),
+			)
+			.returning({ id: goals.id })
+			.all();
+		return updatedRows.length > 0;
+	}
+
 	touchHeartbeat(
 		goalId: string,
 		expectedVersion?: number,

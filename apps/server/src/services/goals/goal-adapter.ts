@@ -33,6 +33,7 @@ export type GoalStepOutcome =
 	| {
 			readonly actionsDelta?: number | undefined;
 			readonly checkpoint?: GoalCheckpoint | undefined;
+			readonly costDeltaUsd?: number | undefined;
 			readonly kind: "needs_attention";
 			readonly reason: string;
 			readonly stagnantObservations?: number | undefined;
@@ -40,11 +41,13 @@ export type GoalStepOutcome =
 	| {
 			readonly actionsDelta?: number | undefined;
 			readonly checkpoint?: GoalCheckpoint | undefined;
+			readonly costDeltaUsd?: number | undefined;
 			readonly kind: "pause";
 			readonly reason: string;
 	  }
 	| {
 			readonly actionsDelta?: number | undefined;
+			readonly costDeltaUsd?: number | undefined;
 			readonly kind: "fail";
 			readonly reason: string;
 	  };
@@ -57,6 +60,7 @@ export interface GoalTurnImage {
 export interface GoalStepContext {
 	readonly goal: GoalRecord;
 	readonly pendingMessages: readonly string[];
+	readonly persistCheckpoint?: ((checkpoint: GoalCheckpoint) => boolean) | undefined;
 	readonly runModelTurn: (
 		prompt: string,
 		options?: { readonly images?: readonly GoalTurnImage[] },
