@@ -473,6 +473,8 @@ export function buildDynamicHostExtensions(input: {
 	readonly conversationPolicy: ConversationPolicyService;
 	readonly extensions: LifecycleToolExtensions;
 	readonly logger: Logger;
+	/** Called when a model tool call starts and when it settles (Goal step supervision). */
+	readonly onToolActivity?: ((conversationId: string | undefined) => void) | undefined;
 	readonly pluginHost: PluginHost;
 	readonly prompts: PromptService;
 	readonly runtimeLog: Logger;
@@ -484,11 +486,17 @@ export function buildDynamicHostExtensions(input: {
 			? undefined
 			: createPluginToolsExtension(
 					() => input.pluginHost.tools(),
-					(name, toolInput, { conversationId, signal } = {}) =>
-						input.pluginHost.invokeTool(name, toolInput, {
-							...(conversationId === undefined ? {} : { conversationId }),
-							...(signal === undefined ? {} : { signal }),
-						}),
+					async (name, toolInput, { conversationId, signal } = {}) => {
+						input.onToolActivity?.(conversationId);
+						try {
+							return await input.pluginHost.invokeTool(name, toolInput, {
+								...(conversationId === undefined ? {} : { conversationId }),
+								...(signal === undefined ? {} : { signal }),
+							});
+						} finally {
+							input.onToolActivity?.(conversationId);
+						}
+					},
 					{
 						audit: input.audit,
 						debug: (message, fields) => {

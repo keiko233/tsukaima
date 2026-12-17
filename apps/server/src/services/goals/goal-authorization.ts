@@ -99,6 +99,23 @@ export function isGoalOwner(caller: GoalCallerIdentity, goal: GoalRecord): boole
 	return false;
 }
 
+/**
+ * Read-only access for the Goal's own parent chat when the turn has no identified sender, such as
+ * the system notification turn that reports a Goal outcome. Without it the agent that was just told
+ * "Goal X needs attention" cannot call goal_status / goal_list to explain why. Any turn with an
+ * identified sender still has to be the owner or an admin, and control actions are never granted.
+ */
+export function isParentSessionObserver(caller: GoalCallerIdentity, goal: GoalRecord): boolean {
+	return (
+		caller.isSystem !== true &&
+		caller.sessionId !== undefined &&
+		goal.parentSessionId !== null &&
+		caller.sessionId === goal.parentSessionId &&
+		caller.platformId === undefined &&
+		caller.userId === undefined
+	);
+}
+
 export function authorizeGoalControl(
 	caller: GoalCallerIdentity,
 	goal: GoalRecord,
@@ -118,6 +135,10 @@ export function authorizeGoalControl(
 	if (admin) return { allowed: true };
 
 	if (isGoalOwner(caller, goal)) {
+		return { allowed: true };
+	}
+
+	if (action === "view" && isParentSessionObserver(caller, goal)) {
 		return { allowed: true };
 	}
 

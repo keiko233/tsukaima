@@ -27,6 +27,7 @@ import { GoalNotifier } from "../services/goals/goal-notifier.ts";
 import { GoalRepository } from "../services/goals/goal-repository.ts";
 import { GoalRunner, type GoalModelTurnPort } from "../services/goals/goal-runner.ts";
 import { GoalService, type ExternalGoalEvent } from "../services/goals/goal-service.ts";
+import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
 import type { HookBus } from "../services/hook-bus.ts";
 import type { ModelRoleResolver } from "../services/model-role-routing.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
@@ -141,6 +142,8 @@ function isExternalGoalEvent(payload: unknown): payload is ExternalGoalEvent {
  */
 export class LifecycleGoalCoordinator {
 	readonly service: GoalService;
+	/** Fed by the dynamic plugin-tool bridge; lets the runner see tool calls inside a step. */
+	readonly toolActivity = new GoalToolActivityBus();
 	private readonly log: Logger;
 	private disposeExternalEventHook: (() => void) | undefined;
 
@@ -211,6 +214,8 @@ export class LifecycleGoalCoordinator {
 				this.log.warn("goal step error", { goalId, reason });
 			},
 			repo,
+			subscribeToolActivity: (durableConversationId, listener) =>
+				this.toolActivity.subscribe(durableConversationId, listener),
 		});
 
 		this.service = new GoalService({

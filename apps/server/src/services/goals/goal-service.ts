@@ -17,6 +17,7 @@ import {
 	authorizeGoalControl,
 	authorizeGoalCreate,
 	isGoalOwner,
+	isParentSessionObserver,
 	isVerifiedGoalAdmin,
 	verifyGoalCapabilities,
 	type GoalCallerIdentity,
@@ -212,7 +213,7 @@ export class GoalService {
 	listGoals(caller: GoalCallerIdentity, input?: GoalListInput): readonly GoalRecord[] {
 		const all = this.repo.list(input);
 		if (isVerifiedGoalAdmin(caller)) return all;
-		return all.filter((goal) => isGoalOwner(caller, goal));
+		return all.filter((goal) => isGoalOwner(caller, goal) || isParentSessionObserver(caller, goal));
 	}
 
 	getGoal(caller: GoalCallerIdentity, goalId: string): GoalRecord {

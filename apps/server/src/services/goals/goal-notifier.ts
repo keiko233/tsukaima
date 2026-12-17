@@ -109,5 +109,13 @@ export function formatGoalNotification(goal: GoalRecord, event: GoalEvent): stri
 		goal.checkpoint.lastReason ??
 		(typeof event.payload.reason === "string" ? event.payload.reason : undefined);
 	const body = detail === undefined ? `Event: ${event.eventType}` : `${event.eventType}: ${detail}`;
-	return `${header}\n${body}\n(System notification only — do not spawn another autonomous loop unless the user asks.)`;
+	const toolCalls = event.payload.toolCalls;
+	const ranMs = event.payload.ranMs;
+	const progress =
+		typeof toolCalls === "number" && toolCalls > 0
+			? `\nThe Goal turn was still issuing tool calls (${toolCalls} observed${
+					typeof ranMs === "number" ? ` over ${Math.round(ranMs / 1_000)}s` : ""
+				}) before it timed out, so the executor was running, not dead. The last action's outcome is unknown: inspect the screen before repeating it. goal_status shows the recent events.`
+			: "";
+	return `${header}\n${body}${progress}\n(System notification only — do not spawn another autonomous loop unless the user asks.)`;
 }

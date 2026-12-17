@@ -175,6 +175,7 @@ export async function startLifecycleRuntime(input: {
 		conversationPolicy: graph.conversationPolicy,
 		extensions: graph.toolExtensions,
 		logger: graph.logger,
+		onToolActivity: graph.goalCoordinator.toolActivity.emit,
 		pluginHost: graph.pluginHost,
 		prompts: graph.prompts,
 		runtimeLog: graph.runtimeLog,
