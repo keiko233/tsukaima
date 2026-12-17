@@ -16,6 +16,10 @@ export const MODEL_CAPABILITIES = {
 	imageEdit: "image.edit",
 	imageGenerate: "image.generate",
 	imageInput: "image-input",
+	/** The model supports a full-duplex live audio/video session (mic in, audio out). */
+	liveDuplex: "audio.live_duplex",
+	/** The model can take part in a live interactive session. */
+	liveInteractive: "audio.live_interactive",
 	/** The model may run background memory extraction and consolidation. */
 	memoryExtract: "memory.extract",
 	/** The model may describe or answer questions about inbound media. */
