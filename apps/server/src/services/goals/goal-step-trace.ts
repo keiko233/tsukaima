@@ -70,6 +70,7 @@ function normalizeGoalStepPayload(input: GoalStepTraceInput, index: number): Goa
 	add("ok", input.ok);
 	add("outputTokens", optionalCount(input.outputTokens, 100_000_000));
 	add("providerId", optionalText(input.providerId, 128));
+	add("recovery", input.recovery);
 	const screenshotRef = optionalText(input.screenshotRef, 128);
 	if (screenshotRef !== undefined && !/^data:|^blob:|;base64,/iu.test(screenshotRef)) {
 		add("screenshotRef", screenshotRef);

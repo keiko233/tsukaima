@@ -57,7 +57,9 @@ function summarizeGoal(goal: ReturnType<GoalService["getGoal"]>) {
 		budget: goal.budget,
 		failureReason: goal.failureReason,
 		goalId: goal.id,
+		nextRunAt: goal.nextRunAt,
 		objective: goal.objective,
+		recovery: goal.checkpoint.recovery ?? null,
 		sessionId: goal.sessionId,
 		stage: goal.stage,
 		status: goal.status,
@@ -124,6 +126,18 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 				stage: { type: "string" },
 				stopPolicy: {
 					properties: {
+						autoRecover: {
+							description:
+								"Opt-in bounded auto-resume for recoverable transient or unknown-inflight failures. Unknown outcomes are always re-observed before acting.",
+							properties: {
+								backoffBaseMs: { type: "integer" },
+								backoffMaxMs: { type: "integer" },
+								enabled: { type: "boolean" },
+								maxAttempts: { type: "integer" },
+								windowMs: { type: "integer" },
+							},
+							type: "object",
+						},
 						mode: { enum: ["complete_when_done", "open_ended"], type: "string" },
 						onBudgetExhausted: { enum: ["pause", "needs_attention", "complete"], type: "string" },
 						pauseOnHumanTakeover: { type: "boolean" },

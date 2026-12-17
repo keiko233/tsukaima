@@ -27,7 +27,7 @@ export function advanceGoalUsage(input: AdvanceGoalUsageInput): GoalUsage {
 			("costDeltaUsd" in outcome && outcome.costDeltaUsd !== undefined ? outcome.costDeltaUsd : 0),
 		fastPathSteps: usage.fastPathSteps + (outcome.fastPathStepsDelta ?? 0),
 		fastPathTurns: usage.fastPathTurns + (outcome.fastPathTurnsDelta ?? 0),
-		modelTurns: usage.modelTurns + 1,
+		modelTurns: usage.modelTurns + (outcome.modelTurnUsed === false ? 0 : 1),
 		stagnantObservations,
 		wallTimeMs: usage.wallTimeMs + input.wallTimeMs,
 	};

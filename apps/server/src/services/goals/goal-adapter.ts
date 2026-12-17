@@ -4,6 +4,8 @@ import type { GoalStepTraceInput } from "./goal-step-trace.ts";
 export interface GoalStepUsageDelta {
 	readonly fastPathStepsDelta?: number | undefined;
 	readonly fastPathTurnsDelta?: number | undefined;
+	/** Set false when an outcome parked before invoking the planner model. */
+	readonly modelTurnUsed?: boolean | undefined;
 }
 
 export type GoalStepOutcome = GoalStepUsageDelta &

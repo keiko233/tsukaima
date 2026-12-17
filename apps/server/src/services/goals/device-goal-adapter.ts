@@ -123,10 +123,18 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		const devicePort = this.port();
 		const targetId = context.goal.targetId;
 		if (devicePort === undefined) {
-			return { kind: "needs_attention", reason: "device_control_unavailable" };
+			return {
+				kind: "needs_attention",
+				modelTurnUsed: false,
+				reason: "device_control_unavailable",
+			};
 		}
 		if (targetId !== null && !(await devicePort.hasTarget(targetId))) {
-			return { kind: "needs_attention", reason: `device_target_offline:${targetId}` };
+			return {
+				kind: "needs_attention",
+				modelTurnUsed: false,
+				reason: `device_target_offline:${targetId}`,
+			};
 		}
 
 		let initialObs: DeviceGoalObservationResult | undefined;
@@ -164,6 +172,23 @@ export class DeviceGoalAdapter implements GoalAdapter {
 
 			if (frameUnavailable) {
 				stagnantCount += 1;
+				if (context.goal.stopPolicy.autoRecover?.enabled === true) {
+					const reason = `frame_unavailable:${unavailableReason}`;
+					return {
+						checkpoint: {
+							...context.goal.checkpoint,
+							lastActiveApp: currentAppId,
+							lastFrameHash: frameHash,
+							lastReason: reason,
+							sideEffectPending: false,
+							updatedAt: new Date().toISOString(),
+						},
+						kind: "needs_attention",
+						modelTurnUsed: false,
+						reason,
+						stagnantObservations: stagnantCount,
+					};
+				}
 				if (stagnantCount >= MAX_FRAME_UNAVAILABLE_OBSERVATIONS) {
 					const reason = `frame_unavailable:${unavailableReason}`;
 					return {
@@ -230,10 +255,15 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		}
 
 		const staleInFlight = context.goal.checkpoint.inFlightAction;
+		const recoveryUnknownInflight =
+			context.goal.checkpoint.recovery?.lastClassification === "recoverable_unknown_inflight" ||
+			context.goal.checkpoint.lastReason?.startsWith("unknown_action_outcome") === true;
 		const unknownInFlightWarning =
 			staleInFlight?.lastActionOutcome === "unknown_inflight"
 				? `[UNKNOWN_INFLIGHT_ACTION: seq=${staleInFlight.lastDispatchedSeq}, digest="${staleInFlight.lastActionDigest}"] Previous fast-path action outcome was unknown before restart/interruption; inspect the attached live screenshot carefully to verify whether it already took effect before repeating any mutating click or submit.`
-				: undefined;
+				: recoveryUnknownInflight
+					? `[UNKNOWN_INFLIGHT_ACTION: outcome unknown] The previous action outcome was unknown and the screen was just re-observed. Inspect the attached live screenshot carefully to verify whether it already took effect before repeating any mutating click or submit.`
+					: undefined;
 		const fastPathNoteContext = context.goal.checkpoint.note
 			? `Previous fast-path diagnostic: ${context.goal.checkpoint.note}`
 			: undefined;

@@ -23,6 +23,18 @@ import {
 	type GoalCallerIdentity,
 } from "./goal-authorization.ts";
 import type { GoalNotifier } from "./goal-notifier.ts";
+import {
+	handleActionPolicyTerminalFailure,
+	handleDeviceNodeDisconnect,
+	type GoalExternalFailureDeps,
+} from "./goal-external-failure.ts";
+import type { GoalRecoveryController } from "./goal-recovery-controller.ts";
+import {
+	cancelPendingGoalRecovery,
+	clearGoalRecovery,
+	prepareManualResumeCheckpoint,
+	recordFatalGoalRecovery,
+} from "./goal-recovery-policy.ts";
 import type { GoalRepository } from "./goal-repository.ts";
 import type { GoalRunner } from "./goal-runner.ts";
 
@@ -78,6 +90,7 @@ export class GoalService {
 	private readonly notifier: GoalNotifier;
 	private readonly onGoalUpdated: GoalServiceOptions["onGoalUpdated"];
 	private readonly onSessionStarted: GoalServiceOptions["onSessionStarted"];
+	private readonly recovery: GoalRecoveryController;
 	private readonly repo: GoalRepository;
 	private readonly runner: GoalRunner;
 
@@ -88,6 +101,7 @@ export class GoalService {
 		this.notifier = options.notifier;
 		this.onGoalUpdated = options.onGoalUpdated;
 		this.onSessionStarted = options.onSessionStarted;
+		this.recovery = options.runner.recovery;
 		this.repo = options.repo;
 		this.runner = options.runner;
 	}
@@ -111,6 +125,16 @@ export class GoalService {
 			// The notifier reports delivery failures; notification delivery must not fail a
 			// goal transition or block unrelated recovery.
 		}
+	}
+
+	private externalFailureDeps(): GoalExternalFailureDeps {
+		return {
+			emit: (goal, event) => this.emit(goal, event),
+			notify: (goal, event) => this.notify(goal, event),
+			recovery: this.recovery,
+			repo: this.repo,
+			runner: this.runner,
+		};
 	}
 
 	private requireGoal(goalId: string): GoalRecord {
@@ -309,6 +333,7 @@ export class GoalService {
 			latest.version,
 			{
 				activeExecutionId: null,
+				checkpoint: cancelPendingGoalRecovery(latest.checkpoint),
 				nextRunAt: null,
 				status: "paused",
 			},
@@ -349,6 +374,7 @@ export class GoalService {
 			goal.id,
 			goal.version,
 			{
+				checkpoint: prepareManualResumeCheckpoint(goal.checkpoint, goal.failureReason),
 				failureReason: null,
 				nextRunAt: new Date().toISOString(),
 				status: "waiting",
@@ -385,6 +411,7 @@ export class GoalService {
 		let current = this.requireGoal(goal.id);
 		if (current.status !== "cancelling" && !TERMINAL_GOAL_STATUSES.has(current.status)) {
 			const cancelling = this.repo.transition(current.id, current.version, {
+				checkpoint: clearGoalRecovery(current.checkpoint),
 				nextRunAt: null,
 				status: "cancelling",
 			});
@@ -409,6 +436,7 @@ export class GoalService {
 			{
 				activeExecutionId: null,
 				activeJobId: null,
+				checkpoint: clearGoalRecovery(latest.checkpoint),
 				failureReason: reason,
 				nextRunAt: null,
 				status: "cancelled",
@@ -459,11 +487,16 @@ export class GoalService {
 		const latest = this.requireGoal(goal.id);
 		if (TERMINAL_GOAL_STATUSES.has(latest.status)) return latest;
 		const nextStatus = latest.stopPolicy.pauseOnHumanTakeover ? "paused" : "needs_attention";
+		const checkpoint =
+			latest.stopPolicy.autoRecover?.enabled === true
+				? recordFatalGoalRecovery(latest.checkpoint, reason, Date.now())
+				: cancelPendingGoalRecovery(latest.checkpoint);
 		const updated = this.repo.transition(
 			latest.id,
 			latest.version,
 			{
 				activeExecutionId: null,
+				checkpoint,
 				nextRunAt: null,
 				status: nextStatus,
 			},
@@ -513,33 +546,12 @@ export class GoalService {
 					continue;
 				}
 				if (status === "failed" || status === "budget_exhausted") {
-					const latest = this.repo.get(goal.id);
-					if (latest === null || !ACTIVE_GOAL_STATUSES.has(latest.status)) continue;
-					const reason =
-						status === "budget_exhausted"
-							? (event.reason ?? "device_action_budget_exhausted")
-							: (event.reason ?? "device_action_failed");
-					const updated = this.repo.transition(
-						latest.id,
-						latest.version,
-						{
-							activeExecutionId: null,
-							failureReason: reason,
-							nextRunAt: null,
-							status: "needs_attention",
-						},
-						{
-							actorKind: "device",
-							eventType: status === "budget_exhausted" ? "budget_exhausted" : "needs_attention",
-							payload: { executionId: event.executionId, reason, status, ...event.payload },
-						},
-					);
-					if (updated !== null) {
-						this.emit(updated.goal, updated.event);
-						if (updated.event !== undefined) {
-							await this.notify(updated.goal, updated.event);
-						}
-					}
+					await handleActionPolicyTerminalFailure(this.externalFailureDeps(), goal, {
+						executionId: event.executionId,
+						payload: event.payload,
+						reason: event.reason,
+						status,
+					});
 					continue;
 				}
 				if (status === "stopped" || status === "completed") {
@@ -603,30 +615,10 @@ export class GoalService {
 			}
 
 			if (event.kind === "node.disconnected") {
-				this.runner.abortInFlight(goal.id, "node_disconnected");
-				const latest = this.repo.get(goal.id);
-				if (latest === null || !ACTIVE_GOAL_STATUSES.has(latest.status)) continue;
-				const updated = this.repo.transition(
-					latest.id,
-					latest.version,
-					{
-						activeExecutionId: null,
-						failureReason: event.reason ?? "device_node_disconnected",
-						nextRunAt: null,
-						status: "needs_attention",
-					},
-					{
-						actorKind: "device",
-						eventType: "needs_attention",
-						payload: { reason: event.reason ?? "device_node_disconnected", ...event.payload },
-					},
-				);
-				if (updated !== null) {
-					this.emit(updated.goal, updated.event);
-					if (updated.event !== undefined) {
-						await this.notify(updated.goal, updated.event);
-					}
-				}
+				await handleDeviceNodeDisconnect(this.externalFailureDeps(), goal.id, {
+					payload: event.payload,
+					reason: event.reason,
+				});
 			}
 		}
 	}

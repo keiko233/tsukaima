@@ -1,10 +1,15 @@
 import type { GoalEvent, GoalRecord } from "@tsukaima/contracts";
 import { TERMINAL_GOAL_STATUSES } from "@tsukaima/contracts";
+import type { AuditEntry } from "@tsukaima/sdk";
 import type { GoalAdapterRegistry, GoalTurnImage } from "./goal-adapter.ts";
 import { verifyGoalCapabilities } from "./goal-authorization.ts";
 import type { GoalNotifier } from "./goal-notifier.ts";
+import { GoalRecoveryController } from "./goal-recovery-controller.ts";
+import { cancelPendingGoalRecovery, resumePendingGoalRecovery } from "./goal-recovery-policy.ts";
 import type { GoalRepository } from "./goal-repository.ts";
 import { evaluateGoalBudget } from "./goal-state-machine.ts";
+import { recoverGoalsOnStartup } from "./goal-startup-recovery.ts";
+import { applyGoalStepOutcome } from "./goal-step-outcome.ts";
 import { createGoalStepWatchdog, type GoalToolActivitySubscriber } from "./goal-step-watchdog.ts";
 import { forwardGoalToolActivity, GoalStepTracer } from "./goal-step-trace.ts";
 import { advanceGoalUsage } from "./goal-usage.ts";
@@ -25,11 +30,14 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 export interface GoalRunnerOptions {
 	readonly adapters: GoalAdapterRegistry;
 	readonly activeCapabilities?: (() => ReadonlySet<string>) | undefined;
+	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
 	readonly heartbeatIntervalMs?: number | undefined;
 	readonly modelPort: GoalModelTurnPort;
 	readonly notifier: GoalNotifier;
+	readonly now?: (() => number) | undefined;
 	readonly onGoalUpdated?: ((goal: GoalRecord, event?: GoalEvent) => void) | undefined;
 	readonly onStepError?: ((goalId: string, reason: string) => void) | undefined;
+	readonly random?: (() => number) | undefined;
 	readonly repo: GoalRepository;
 	readonly stepMaxMs?: number | undefined;
 	readonly stepTimeoutMs?: number | undefined;
@@ -50,10 +58,12 @@ export class GoalRunner {
 	private readonly heartbeatIntervalMs: number;
 	private readonly modelPort: GoalModelTurnPort;
 	private readonly notifier: GoalNotifier;
+	private readonly now: () => number;
 	private readonly onGoalUpdated: GoalRunnerOptions["onGoalUpdated"];
 	private readonly onStepError: GoalRunnerOptions["onStepError"];
 	private readonly pendingMessages = new Map<string, string[]>();
 	private readonly repo: GoalRepository;
+	readonly recovery: GoalRecoveryController;
 	private shuttingDown = false;
 	private readonly stepMaxMs: number;
 	private readonly stepTracer: GoalStepTracer;
@@ -70,6 +80,7 @@ export class GoalRunner {
 		);
 		this.modelPort = options.modelPort;
 		this.notifier = options.notifier;
+		this.now = options.now ?? Date.now;
 		this.onGoalUpdated = options.onGoalUpdated;
 		this.onStepError = options.onStepError;
 		this.repo = options.repo;
@@ -77,6 +88,16 @@ export class GoalRunner {
 		this.stepTimeoutMs = Math.max(1, options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
 		this.stepMaxMs = Math.max(this.stepTimeoutMs, options.stepMaxMs ?? DEFAULT_STEP_MAX_MS);
 		this.subscribeToolActivity = options.subscribeToolActivity;
+		this.recovery = new GoalRecoveryController({
+			audit: options.audit,
+			emitUpdate: (goal, event) => this.emitUpdate(goal, event),
+			notifier: this.notifier,
+			now: this.now,
+			random: options.random,
+			repo: this.repo,
+			schedule: (goal, delayMs) => this.schedule(goal.id, delayMs),
+			tracer: this.stepTracer,
+		});
 	}
 
 	enqueueMessage(goalId: string, message: string): void {
@@ -106,98 +127,24 @@ export class GoalRunner {
 		}
 	}
 
+	cancelAutoRecovery(goalId: string): void {
+		this.clearTimer(goalId);
+	}
+
 	async recoverOnStartup(
 		onRecover?: ((goal: GoalRecord) => Promise<void> | void) | undefined,
 	): Promise<readonly GoalRecord[]> {
 		this.shuttingDown = false;
-		const recoverable = this.repo.listRecoverable();
-		const results: GoalRecord[] = [];
-		for (const goal of recoverable) {
-			await onRecover?.(goal);
-			if (goal.status === "cancelling") {
-				const cancelled = this.repo.transition(
-					goal.id,
-					goal.version,
-					{ activeExecutionId: null, status: "cancelled" },
-					{ eventType: "cancelled", payload: { reason: "recovered_cancelling" } },
-				);
-				if (cancelled !== null) {
-					results.push(cancelled.goal);
-					this.emitUpdate(cancelled.goal, cancelled.event);
-				}
-				continue;
-			}
-			if (goal.status === "running") {
-				// Never auto-replay a mutating action whose outcome was unknown before crash.
-				if (goal.checkpoint.sideEffectPending) {
-					const attention = this.repo.transition(
-						goal.id,
-						goal.version,
-						{
-							activeExecutionId: null,
-							checkpoint: {
-								...goal.checkpoint,
-								lastReason: "unknown_action_outcome_after_restart",
-								sideEffectPending: false,
-								updatedAt: new Date().toISOString(),
-							},
-							failureReason: "unknown_action_outcome_after_restart",
-							status: "needs_attention",
-						},
-						{
-							eventType: "needs_attention",
-							idempotencyKey: `recover-unknown:${goal.id}:v${goal.version}`,
-							payload: { reason: "unknown_action_outcome_after_restart" },
-						},
-					);
-					if (attention !== null) {
-						results.push(attention.goal);
-						this.emitUpdate(attention.goal, attention.event);
-						if (attention.event !== undefined) {
-							await this.notify(attention.goal, attention.event);
-						}
-					}
-					continue;
-				}
-				const paused = this.repo.transition(
-					goal.id,
-					goal.version,
-					{
-						activeExecutionId: null,
-						checkpoint: {
-							...goal.checkpoint,
-							lastReason: "recovered_paused_after_restart",
-							updatedAt: new Date().toISOString(),
-						},
-						status: "paused",
-					},
-					{
-						eventType: "pause_requested",
-						idempotencyKey: `recover-pause:${goal.id}:v${goal.version}`,
-						payload: { reason: "recovered_paused_after_restart" },
-					},
-				);
-				if (paused !== null) {
-					results.push(paused.goal);
-					this.emitUpdate(paused.goal, paused.event);
-				}
-				continue;
-			}
-			if (goal.status === "waiting") {
-				results.push(goal);
-				const delay =
-					goal.nextRunAt === null
-						? undefined
-						: Math.max(0, Date.parse(goal.nextRunAt) - Date.now());
-				this.scheduleIdleAware(goal, delay);
-				continue;
-			}
-			if (goal.status === "pending") {
-				results.push(goal);
-				this.schedule(goal.id, 10);
-			}
-		}
-		return results;
+		return recoverGoalsOnStartup({
+			emitUpdate: (goal, event) => this.emitUpdate(goal, event),
+			notifier: this.notifier,
+			now: this.now,
+			...(onRecover === undefined ? {} : { onRecover }),
+			recovery: this.recovery,
+			repo: this.repo,
+			schedule: (goalId, delayMs) => this.schedule(goalId, delayMs),
+			scheduleIdleAware: (goal, delayMs) => this.scheduleIdleAware(goal, delayMs),
+		});
 	}
 
 	async shutdown(): Promise<void> {
@@ -237,8 +184,8 @@ export class GoalRunner {
 		const heartbeatMs =
 			goal.lastHeartbeatAt === null ? Date.parse(goal.createdAt) : Date.parse(goal.lastHeartbeatAt);
 		const idleDeadlineMs =
-			(Number.isFinite(heartbeatMs) ? heartbeatMs : Date.now()) + goal.budget.maxIdleMs;
-		const remainingIdleMs = Math.max(0, idleDeadlineMs - Date.now());
+			(Number.isFinite(heartbeatMs) ? heartbeatMs : this.now()) + goal.budget.maxIdleMs;
+		const remainingIdleMs = Math.max(0, idleDeadlineMs - this.now());
 		this.schedule(
 			goal.id,
 			delayMs === undefined ? remainingIdleMs : Math.min(delayMs, remainingIdleMs),
@@ -283,10 +230,23 @@ export class GoalRunner {
 			if (this.activeCapabilities !== undefined && current.allowedCapabilities.length > 0) {
 				const capCheck = verifyGoalCapabilities(current, this.activeCapabilities());
 				if (!capCheck.allowed) {
+					const recoveryResult = await this.recovery.handleFailure({
+						classificationContext: { policyDenied: true },
+						failureReason: capCheck.reason,
+						goal: current,
+						reason: capCheck.reason,
+					});
 					const denied = this.repo.transition(
 						current.id,
 						current.version,
-						{ failureReason: capCheck.reason, status: "needs_attention" },
+						{
+							...(recoveryResult.checkpoint === undefined
+								? {}
+								: { checkpoint: recoveryResult.checkpoint }),
+							failureReason: capCheck.reason,
+							nextRunAt: null,
+							status: "needs_attention",
+						},
 						{ eventType: "needs_attention", payload: { reason: capCheck.reason } },
 					);
 					if (denied !== null) {
@@ -297,13 +257,30 @@ export class GoalRunner {
 				}
 			}
 
-			// Check budgets before spending another model turn.
-			const nowMs = Date.now();
+			const nowMs = this.now();
+			const autoResume =
+				current.status === "waiting"
+					? resumePendingGoalRecovery({
+							checkpoint: current.checkpoint,
+							nowMs,
+							policy: current.stopPolicy.autoRecover,
+						})
+					: { checkpoint: current.checkpoint };
+			const recoveryPending =
+				current.status === "waiting" &&
+				current.stopPolicy.autoRecover?.enabled === true &&
+				current.checkpoint.recovery?.pending === true;
+
+			// Check budgets before spending another model turn. A scheduled auto-recovery is
+			// actively waiting for its retry, not idle by neglect.
 			const budgetCheck = evaluateGoalBudget({
 				budget: current.budget,
 				createdAtMs: Date.parse(current.createdAt) || nowMs,
-				lastHeartbeatAtMs:
-					current.lastHeartbeatAt === null ? undefined : Date.parse(current.lastHeartbeatAt),
+				lastHeartbeatAtMs: recoveryPending
+					? undefined
+					: current.lastHeartbeatAt === null
+						? undefined
+						: Date.parse(current.lastHeartbeatAt),
 				nowMs,
 				usage: current.usage,
 			});
@@ -318,11 +295,12 @@ export class GoalRunner {
 					current.id,
 					current.version,
 					{
-						checkpoint: {
+						checkpoint: cancelPendingGoalRecovery({
 							...current.checkpoint,
 							lastReason: budgetCheck.reason ?? "budget_exhausted",
 							updatedAt: new Date().toISOString(),
-						},
+						}),
+						nextRunAt: null,
 						status: targetStatus,
 						summary:
 							targetStatus === "completed"
@@ -360,22 +338,55 @@ export class GoalRunner {
 				return;
 			}
 
+			const resuming = autoResume.resume !== undefined;
 			const started = this.repo.transition(
 				current.id,
 				current.version,
-				{ lastHeartbeatAt: new Date().toISOString(), nextRunAt: null, status: "running" },
-				current.status === "pending" ? { eventType: "started", payload: {} } : undefined,
+				{
+					...(resuming
+						? {
+								checkpoint: autoResume.checkpoint,
+								failureReason: null,
+								usage: {
+									...current.usage,
+									consecutiveFailures: 0,
+									stagnantObservations: 0,
+								},
+							}
+						: {}),
+					lastHeartbeatAt: new Date(nowMs).toISOString(),
+					nextRunAt: null,
+					status: "running",
+				},
+				resuming
+					? {
+							actorKind: "system",
+							eventType: "resume_requested",
+							payload: {
+								attempt: autoResume.resume!.attempt,
+								classification: autoResume.resume!.classification,
+								maxAttempts: autoResume.resume!.maxAttempts,
+								reason: "auto_recovery_resume",
+							},
+						}
+					: current.status === "pending"
+						? { eventType: "started", payload: {} }
+						: undefined,
 			);
 			if (started === null) return;
 			let runningGoal = started.goal;
 			this.emitUpdate(runningGoal, started.event);
+			if (autoResume.resume !== undefined) {
+				this.recovery.recordResumed(runningGoal, autoResume.resume);
+				await this.recovery.auditResumed(runningGoal, autoResume.resume);
+			}
 			let sideEffectMarked = false;
 
 			const controller = new AbortController();
 			this.controllers.set(goalId, controller);
 			const queued = this.pendingMessages.get(goalId) ?? [];
 			this.pendingMessages.delete(goalId);
-			const stepStartMs = Date.now();
+			const stepStartMs = this.now();
 			const trace = this.stepTracer.recorder(goalId, (event) =>
 				this.emitUpdate(runningGoal, event),
 			);
@@ -499,128 +510,21 @@ export class GoalRunner {
 					outcome,
 					previousFrameHash: latest.checkpoint.lastFrameHash,
 					usage: latest.usage,
-					wallTimeMs: Date.now() - stepStartMs,
+					wallTimeMs: this.now() - stepStartMs,
 				});
-
-				if (outcome.kind === "complete") {
-					const done = this.repo.transition(
-						latest.id,
-						latest.version,
-						{
-							activeExecutionId: null,
-							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
-							lastHeartbeatAt: new Date().toISOString(),
-							stage: "completed",
-							status: "completed",
-							summary: outcome.summary,
-							usage: nextUsage,
-						},
-						{ eventType: "completed", payload: { summary: outcome.summary } },
-					);
-					if (done !== null) {
-						this.emitUpdate(done.goal, done.event);
-						if (done.event !== undefined) await this.notify(done.goal, done.event);
-					}
-				} else if (outcome.kind === "needs_attention") {
-					const attn = this.repo.transition(
-						latest.id,
-						latest.version,
-						{
-							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
-							failureReason: outcome.reason,
-							lastHeartbeatAt: new Date().toISOString(),
-							status: "needs_attention",
-							usage: nextUsage,
-						},
-						{ eventType: "needs_attention", payload: { reason: outcome.reason } },
-					);
-					if (attn !== null) {
-						this.emitUpdate(attn.goal, attn.event);
-						if (attn.event !== undefined) await this.notify(attn.goal, attn.event);
-					}
-				} else if (outcome.kind === "pause") {
-					const paused = this.repo.transition(
-						latest.id,
-						latest.version,
-						{
-							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
-							lastHeartbeatAt: new Date().toISOString(),
-							status: "paused",
-							usage: nextUsage,
-						},
-						{ eventType: "pause_requested", payload: { reason: outcome.reason } },
-					);
-					if (paused !== null) this.emitUpdate(paused.goal, paused.event);
-				} else if (outcome.kind === "fail") {
-					const failed = this.repo.transition(
-						latest.id,
-						latest.version,
-						{
-							activeExecutionId: null,
-							failureReason: outcome.reason,
-							lastHeartbeatAt: new Date().toISOString(),
-							status: "failed",
-							usage: nextUsage,
-						},
-						{ eventType: "failed", payload: { reason: outcome.reason } },
-					);
-					if (failed !== null) {
-						this.emitUpdate(failed.goal, failed.event);
-						if (failed.event !== undefined) await this.notify(failed.goal, failed.event);
-					}
-				} else if (outcome.kind === "wait") {
-					const nextRunAt =
-						outcome.nextRunAfterMs === undefined
-							? null
-							: new Date(Date.now() + outcome.nextRunAfterMs).toISOString();
-					const waiting = this.repo.transition(
-						latest.id,
-						latest.version,
-						{
-							...(outcome.activeExecutionId === undefined
-								? {}
-								: { activeExecutionId: outcome.activeExecutionId }),
-							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
-							lastHeartbeatAt: new Date().toISOString(),
-							nextRunAt,
-							stage: outcome.stage ?? "waiting",
-							status: "waiting",
-							usage: nextUsage,
-						},
-						{ eventType: "waiting", payload: { nextRunAt, reason: outcome.reason } },
-					);
-					if (waiting !== null) {
-						this.emitUpdate(waiting.goal, waiting.event);
-						this.scheduleIdleAware(waiting.goal, outcome.nextRunAfterMs);
-					}
-				} else {
-					const delayMs = outcome.nextRunAfterMs ?? 250;
-					const nextRunAt = new Date(Date.now() + delayMs).toISOString();
-					const cont = this.repo.transition(
-						latest.id,
-						latest.version,
-						{
-							...(outcome.activeExecutionId === undefined
-								? {}
-								: { activeExecutionId: outcome.activeExecutionId }),
-							...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
-							lastHeartbeatAt: new Date().toISOString(),
-							nextRunAt,
-							stage: outcome.stage ?? latest.stage,
-							status: "waiting",
-							...(outcome.summary === undefined ? {} : { summary: outcome.summary }),
-							usage: nextUsage,
-						},
-						{
-							eventType: "progress",
-							payload: { stage: outcome.stage ?? latest.stage, summary: outcome.summary },
-						},
-					);
-					if (cont !== null) {
-						this.emitUpdate(cont.goal, cont.event);
-						this.scheduleIdleAware(cont.goal, delayMs);
-					}
-				}
+				await applyGoalStepOutcome(
+					{
+						emitUpdate: (goal, event) => this.emitUpdate(goal, event),
+						notifier: this.notifier,
+						now: this.now,
+						recovery: this.recovery,
+						repo: this.repo,
+						scheduleIdleAware: (goal, delayMs) => this.scheduleIdleAware(goal, delayMs),
+					},
+					latest,
+					outcome,
+					nextUsage,
+				);
 			} catch (error) {
 				if (this.shuttingDown || (controller.signal.aborted && !timedOut)) return;
 				const latest = this.repo.get(goalId);
@@ -637,53 +541,109 @@ export class GoalRunner {
 				const failures = latest.usage.consecutiveFailures + 1;
 				const exceeded = failures >= latest.budget.maxConsecutiveFailures;
 				const unknownSideEffect = latest.checkpoint.sideEffectPending;
-				const requiresAttention = exceeded || unknownSideEffect;
 				const reason = unknownSideEffect
 					? `unknown_action_outcome_after_error:${errorReason}`
 					: errorReason;
+				const autoRecoverEnabled = latest.stopPolicy.autoRecover?.enabled === true;
+				const requiresAttention = exceeded || unknownSideEffect;
+				const failureUsage = {
+					...latest.usage,
+					consecutiveFailures: failures,
+					modelTurns: latest.usage.modelTurns + (turnStarted ? 1 : 0),
+					wallTimeMs: latest.usage.wallTimeMs + (this.now() - stepStartMs),
+				};
+				const failureCheckpoint = unknownSideEffect
+					? {
+							...latest.checkpoint,
+							lastReason: reason,
+							sideEffectPending: false,
+							updatedAt: new Date(this.now()).toISOString(),
+						}
+					: latest.checkpoint;
 				this.onStepError?.(goalId, reason);
+				const failureEventPayload = {
+					consecutiveFailures: failures,
+					error: reason,
+					...(timedOut ? { ranMs: this.now() - stepStartMs, toolCalls: watchdog.signals() } : {}),
+				};
+				if (autoRecoverEnabled) {
+					const recoveryResult = await this.recovery.handleFailure({
+						checkpoint: failureCheckpoint,
+						classificationContext: {
+							consecutiveFailuresExhausted: exceeded,
+							sideEffectUnknown: unknownSideEffect,
+						},
+						failureReason: reason,
+						goal: latest,
+						reason,
+						usage: failureUsage,
+					});
+					if (recoveryResult.handled) return;
+					const checkpoint = recoveryResult.checkpoint ?? failureCheckpoint;
+					const updated = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							checkpoint,
+							failureReason: reason,
+							lastHeartbeatAt: new Date(this.now()).toISOString(),
+							nextRunAt: null,
+							status: "needs_attention",
+							usage: failureUsage,
+						},
+						{ eventType: "needs_attention", payload: failureEventPayload },
+					);
+					if (updated !== null) {
+						this.emitUpdate(updated.goal, updated.event);
+						if (updated.event !== undefined) {
+							await this.notify(updated.goal, updated.event);
+						}
+					}
+					return;
+				}
+				if (requiresAttention) {
+					const updated = this.repo.transition(
+						latest.id,
+						latest.version,
+						{
+							checkpoint: failureCheckpoint,
+							failureReason: reason,
+							lastHeartbeatAt: new Date(this.now()).toISOString(),
+							nextRunAt: null,
+							status: "needs_attention",
+							usage: failureUsage,
+						},
+						{ eventType: "needs_attention", payload: failureEventPayload },
+					);
+					if (updated !== null) {
+						this.emitUpdate(updated.goal, updated.event);
+						if (updated.event !== undefined) {
+							await this.notify(updated.goal, updated.event);
+						}
+					}
+					return;
+				}
+				const retryDelayMs = Math.min(5_000, failures * 500);
+				const nextRunAt = new Date(this.now() + retryDelayMs).toISOString();
 				const updated = this.repo.transition(
 					latest.id,
 					latest.version,
 					{
-						...(unknownSideEffect
-							? {
-									checkpoint: {
-										...latest.checkpoint,
-										lastReason: reason,
-										sideEffectPending: false,
-										updatedAt: new Date().toISOString(),
-									},
-								}
-							: {}),
+						checkpoint: failureCheckpoint,
 						failureReason: reason,
-						lastHeartbeatAt: new Date().toISOString(),
-						status: requiresAttention ? "needs_attention" : "waiting",
-						usage: {
-							...latest.usage,
-							consecutiveFailures: failures,
-							modelTurns: latest.usage.modelTurns + (turnStarted ? 1 : 0),
-							wallTimeMs: latest.usage.wallTimeMs + (Date.now() - stepStartMs),
-						},
+						lastHeartbeatAt: new Date(this.now()).toISOString(),
+						nextRunAt,
+						status: "waiting",
+						usage: failureUsage,
 					},
 					{
-						eventType: requiresAttention ? "needs_attention" : "progress",
-						payload: {
-							consecutiveFailures: failures,
-							error: reason,
-							...(timedOut
-								? { ranMs: Date.now() - stepStartMs, toolCalls: watchdog.signals() }
-								: {}),
-						},
+						eventType: "progress",
+						payload: failureEventPayload,
 					},
 				);
 				if (updated !== null) {
 					this.emitUpdate(updated.goal, updated.event);
-					if (requiresAttention && updated.event !== undefined) {
-						await this.notify(updated.goal, updated.event);
-					} else if (!requiresAttention) {
-						this.scheduleIdleAware(updated.goal, Math.min(5_000, failures * 500));
-					}
+					this.scheduleIdleAware(updated.goal, retryDelayMs);
 				}
 			} finally {
 				watchdog.dispose();

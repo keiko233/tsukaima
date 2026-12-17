@@ -12,6 +12,7 @@ import {
 } from "@tsukaima/contracts";
 import type { TanStackConversationHost } from "@tsukaima/core";
 import type { TsukaimaDatabase } from "@tsukaima/db";
+import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import { DeviceGoalAdapter, type DeviceGoalPort } from "../services/goals/device-goal-adapter.ts";
 import {
@@ -34,6 +35,7 @@ import type { PluginHost } from "../services/plugin-host.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
 
 export interface GoalCoordinatorDeps {
+	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
 	readonly conversationHost: () => TanStackConversationHost | undefined;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly hooks: HookBus;
@@ -207,6 +209,7 @@ export class LifecycleGoalCoordinator {
 
 		const runner = new GoalRunner({
 			adapters,
+			audit: deps.audit,
 			modelPort,
 			notifier,
 			onGoalUpdated: emitUpdate,
