@@ -10,6 +10,7 @@ import {
 } from "./linux-capture.ts";
 import { assertLinuxExecSucceeded } from "./linux-session.ts";
 import type { KdeEiInputBackend } from "./kde-ei-input-bridge.ts";
+import { executeLinuxPathGesture } from "./linux-pointer-path.ts";
 import { decodeUtf8, type ExecCommandOptions } from "./types.ts";
 
 const WAYLAND_MODIFIERS = new Set([
@@ -401,6 +402,10 @@ export async function executeLinuxPrimitiveStep(
 	switch (step.kind) {
 		case "pointer":
 		case "touch": {
+			if (step.action === "path") {
+				await executeLinuxPathGesture(ctx, step);
+				return;
+			}
 			const pt = normalizedToPixel({ x: step.x ?? 500, y: step.y ?? 500 }, resolution);
 			ctx.onSyntheticPointer(pt);
 			if (

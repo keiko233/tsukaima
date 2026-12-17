@@ -12,6 +12,7 @@ import { AdbCliController, parseAdbDevicesDetailed } from "./android-adb-client.
 import {
 	AndroidFastCaptureBridge,
 	buildAndroidMotionDragShellScript,
+	buildAndroidMotionPathShellScript,
 	buildAndroidPinchShellScript,
 	executeAndroidAccessibilityStep,
 	isLikelyFullscreenGamePackage,
@@ -355,6 +356,29 @@ export class AndroidAdbDriver implements DeviceDriver {
 						["shell", "sh", "-c", dragScript],
 						Math.max(5_000, dragDurationMs + 3_000),
 					);
+				} else if (step.action === "path") {
+					const waypoints = step.waypoints;
+					if (waypoints === undefined) {
+						throw new Error("android_path_requires_waypoints");
+					}
+					const motionWaypoints = waypoints.map((waypoint) => {
+						const point = normalizedToPixel({ x: waypoint.x, y: waypoint.y }, resolution);
+						return {
+							...(waypoint.holdMs === undefined ? {} : { holdMs: waypoint.holdMs }),
+							x: point.x,
+							y: point.y,
+						};
+					});
+					const pathDurationMs = step.durationMs ?? 180;
+					const pathScript = buildAndroidMotionPathShellScript({
+						durationMs: pathDurationMs,
+						waypoints: motionWaypoints,
+					});
+					const pathTimeoutMs = Math.max(
+						5_000,
+						Math.min(30_000, motionWaypoints.length * pathDurationMs + 5_000),
+					);
+					await this.requireAdb(serial, ["shell", "sh", "-c", pathScript], pathTimeoutMs);
 				} else if (step.kind === "touch" && step.action === "pinch") {
 					const pinchScript = buildAndroidPinchShellScript({
 						centerX: pt.x,

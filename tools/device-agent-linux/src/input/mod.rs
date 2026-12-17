@@ -11,11 +11,28 @@ use crate::input::coords::InputCoordinateMapper;
 use crate::input::keymap::key_name_to_evdev;
 use crate::input::preempt::PreemptCoordinator;
 use crate::protocol::binary::{FastInputAction, FastInputPayload};
-use crate::protocol::control::{now_ms, ActionStep};
-use anyhow::Result;
+use crate::protocol::control::{now_ms, ActionStep, ActionWaypoint};
+use anyhow::{bail, Result};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+const DRAG_DEFAULT_START_DWELL_MS: u64 = 40;
+const DRAG_DEFAULT_END_DWELL_MS: u64 = 120;
+const DRAG_MAX_START_DWELL_MS: u64 = 250;
+const DRAG_MAX_END_DWELL_MS: u64 = 1_000;
+const DRAG_MIN_STEP_MS: u64 = 8;
+const DRAG_MIN_STEPS: u32 = 16;
+const DRAG_MAX_STEPS: u32 = 64;
+const DRAG_MAX_MS: u64 = 2_000;
+
+const PATH_MIN_WAYPOINTS: usize = 2;
+const PATH_MAX_WAYPOINTS: usize = 16;
+const PATH_DEFAULT_SEGMENT_MS: u64 = 180;
+const PATH_MIN_SEGMENT_MS: u64 = 20;
+const PATH_MAX_SEGMENT_MS: u64 = 2_000;
+const PATH_MAX_HOLD_MS: u64 = 2_000;
+const PATH_MAX_TOTAL_MS: u64 = 15_000;
 
 /// Physical human input intervention event reported by an `InputBackend`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +91,130 @@ fn sleep_if_positive(duration_ms: Option<u64>, max_ms: u64) {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct DragOptions {
+    start_dwell_ms: u64,
+    end_dwell_ms: u64,
+    max_ms: u64,
+}
+
+impl Default for DragOptions {
+    fn default() -> Self {
+        Self {
+            start_dwell_ms: DRAG_DEFAULT_START_DWELL_MS,
+            end_dwell_ms: DRAG_DEFAULT_END_DWELL_MS,
+            max_ms: DRAG_MAX_MS,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MotionTiming {
+    steps: u32,
+    step_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DragTiming {
+    start_dwell_ms: u64,
+    end_dwell_ms: u64,
+    motion: MotionTiming,
+}
+
+fn plan_motion(total_ms: u64, max_ms: u64) -> MotionTiming {
+    let max_ms = max_ms.max(DRAG_MIN_STEP_MS);
+    let requested_ms = total_ms.clamp(DRAG_MIN_STEP_MS, max_ms);
+    let max_steps_by_budget = (max_ms / DRAG_MIN_STEP_MS).max(1) as u32;
+    let target_steps =
+        (requested_ms / 16).clamp(DRAG_MIN_STEPS as u64, DRAG_MAX_STEPS as u64) as u32;
+    let steps = target_steps.min(max_steps_by_budget).max(1);
+    let step_ms = (requested_ms / steps as u64)
+        .max(DRAG_MIN_STEP_MS)
+        .min(max_ms);
+    MotionTiming { steps, step_ms }
+}
+
+fn plan_drag_timing(total_ms: u64, options: DragOptions) -> DragTiming {
+    let max_ms = options.max_ms.max(DRAG_MIN_STEP_MS);
+    let start_dwell_ms = options
+        .start_dwell_ms
+        .min(DRAG_MAX_START_DWELL_MS)
+        .min(max_ms / 4);
+    let end_dwell_ms = options
+        .end_dwell_ms
+        .min(DRAG_MAX_END_DWELL_MS)
+        .min(max_ms / 2);
+    let motion_budget_ms = max_ms
+        .saturating_sub(start_dwell_ms.saturating_add(end_dwell_ms))
+        .max(DRAG_MIN_STEP_MS);
+    let requested_motion_ms = total_ms.clamp(DRAG_MIN_STEP_MS, motion_budget_ms);
+    let motion = plan_motion(requested_motion_ms, motion_budget_ms);
+    DragTiming {
+        start_dwell_ms,
+        end_dwell_ms,
+        motion,
+    }
+}
+
+fn drag_payload(x: f64, y: f64) -> FastInputPayload {
+    FastInputPayload {
+        x_tenths: (x * 10.0).round().clamp(0.0, 10_000.0) as u16,
+        y_tenths: (y * 10.0).round().clamp(0.0, 10_000.0) as u16,
+        code: 1,
+        modifiers: 0,
+        delta_x: 0,
+        delta_y: 0,
+    }
+}
+
+fn emit_interpolated_moves<B: InputBackend + ?Sized>(
+    backend: &B,
+    start_x: f64,
+    start_y: f64,
+    end_x: f64,
+    end_y: f64,
+    timing: MotionTiming,
+) -> Result<()> {
+    for step in 1..=timing.steps {
+        let progress = step as f64 / timing.steps as f64;
+        let current_x = start_x + (end_x - start_x) * progress;
+        let current_y = start_y + (end_y - start_y) * progress;
+        backend.inject_fast_input(
+            FastInputAction::PointerMove,
+            drag_payload(current_x, current_y),
+        )?;
+        std::thread::sleep(Duration::from_millis(timing.step_ms));
+    }
+    Ok(())
+}
+
+fn interpolated_drag_with_options<B: InputBackend + ?Sized>(
+    backend: &B,
+    start_x: f64,
+    start_y: f64,
+    end_x: f64,
+    end_y: f64,
+    total_ms: u64,
+    options: DragOptions,
+) -> Result<()> {
+    let start_x = start_x.clamp(0.0, 1_000.0);
+    let start_y = start_y.clamp(0.0, 1_000.0);
+    let end_x = end_x.clamp(0.0, 1_000.0);
+    let end_y = end_y.clamp(0.0, 1_000.0);
+    let timing = plan_drag_timing(total_ms, options);
+    let start = drag_payload(start_x, start_y);
+    backend.inject_fast_input(FastInputAction::PointerMove, start)?;
+    backend.inject_fast_input(FastInputAction::PointerDown, start)?;
+    if timing.start_dwell_ms > 0 {
+        std::thread::sleep(Duration::from_millis(timing.start_dwell_ms));
+    }
+    emit_interpolated_moves(backend, start_x, start_y, end_x, end_y, timing.motion)?;
+    if timing.end_dwell_ms > 0 {
+        std::thread::sleep(Duration::from_millis(timing.end_dwell_ms));
+    }
+    backend.inject_fast_input(FastInputAction::PointerUp, drag_payload(end_x, end_y))
+}
+
 fn interpolated_drag<B: InputBackend + ?Sized>(
     backend: &B,
     start_x: f64,
@@ -82,42 +223,73 @@ fn interpolated_drag<B: InputBackend + ?Sized>(
     end_y: f64,
     total_ms: u64,
 ) -> Result<()> {
-    let make_payload = |xt: u16, yt: u16| FastInputPayload {
-        x_tenths: xt,
-        y_tenths: yt,
-        code: 1,
-        modifiers: 0,
-        delta_x: 0,
-        delta_y: 0,
-    };
+    interpolated_drag_with_options(
+        backend,
+        start_x,
+        start_y,
+        end_x,
+        end_y,
+        total_ms,
+        DragOptions::default(),
+    )
+}
 
-    let start_xt = (start_x * 10.0).round().clamp(0.0, 10_000.0) as u16;
-    let start_yt = (start_y * 10.0).round().clamp(0.0, 10_000.0) as u16;
-    let start = make_payload(start_xt, start_yt);
+fn interpolated_path<B: InputBackend + ?Sized>(
+    backend: &B,
+    waypoints: Option<&[ActionWaypoint]>,
+    duration_ms: Option<u64>,
+) -> Result<()> {
+    let Some(waypoints) = waypoints else {
+        bail!("path action requires waypoints");
+    };
+    if waypoints.len() < PATH_MIN_WAYPOINTS || waypoints.len() > PATH_MAX_WAYPOINTS {
+        bail!(
+            "path action requires between {PATH_MIN_WAYPOINTS} and {PATH_MAX_WAYPOINTS} waypoints"
+        );
+    }
+    let points: Vec<(f64, f64, u64)> = waypoints
+        .iter()
+        .map(|waypoint| {
+            (
+                waypoint.x.clamp(0.0, 1_000.0),
+                waypoint.y.clamp(0.0, 1_000.0),
+                waypoint.hold_ms.unwrap_or(0).min(PATH_MAX_HOLD_MS),
+            )
+        })
+        .collect();
+    let segment_ms = duration_ms
+        .unwrap_or(PATH_DEFAULT_SEGMENT_MS)
+        .clamp(PATH_MIN_SEGMENT_MS, PATH_MAX_SEGMENT_MS);
+    let motion = plan_motion(segment_ms, PATH_MAX_SEGMENT_MS);
+    let total_ms = points
+        .iter()
+        .map(|(_, _, hold_ms)| *hold_ms)
+        .sum::<u64>()
+        .saturating_add(
+            (points.len().saturating_sub(1) as u64)
+                .saturating_mul((motion.steps as u64).saturating_mul(motion.step_ms)),
+        );
+    if total_ms > PATH_MAX_TOTAL_MS {
+        bail!("path gesture planned duration {total_ms}ms exceeds maximum {PATH_MAX_TOTAL_MS}ms");
+    }
+
+    let (first_x, first_y, first_hold_ms) = points[0];
+    let start = drag_payload(first_x, first_y);
     backend.inject_fast_input(FastInputAction::PointerMove, start)?;
     backend.inject_fast_input(FastInputAction::PointerDown, start)?;
-    if total_ms >= 50 {
-        std::thread::sleep(Duration::from_millis(25));
+    if first_hold_ms > 0 {
+        std::thread::sleep(Duration::from_millis(first_hold_ms));
     }
-
-    let steps = 10u32;
-    let step_ms = (total_ms / steps as u64).max(1);
-    for step in 1..=steps {
-        let progress = step as f64 / steps as f64;
-        let current_x = start_x + (end_x - start_x) * progress;
-        let current_y = start_y + (end_y - start_y) * progress;
-        let xt = (current_x * 10.0).round().clamp(0.0, 10_000.0) as u16;
-        let yt = (current_y * 10.0).round().clamp(0.0, 10_000.0) as u16;
-        backend.inject_fast_input(FastInputAction::PointerMove, make_payload(xt, yt))?;
-        std::thread::sleep(Duration::from_millis(step_ms));
+    for segment in points.windows(2) {
+        let (from_x, from_y, _) = segment[0];
+        let (to_x, to_y, hold_ms) = segment[1];
+        emit_interpolated_moves(backend, from_x, from_y, to_x, to_y, motion)?;
+        if hold_ms > 0 {
+            std::thread::sleep(Duration::from_millis(hold_ms));
+        }
     }
-
-    if total_ms >= 50 {
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    let end_xt = (end_x * 10.0).round().clamp(0.0, 10_000.0) as u16;
-    let end_yt = (end_y * 10.0).round().clamp(0.0, 10_000.0) as u16;
-    backend.inject_fast_input(FastInputAction::PointerUp, make_payload(end_xt, end_yt))
+    let (last_x, last_y, _) = points[points.len() - 1];
+    backend.inject_fast_input(FastInputAction::PointerUp, drag_payload(last_x, last_y))
 }
 
 /// Shared `ActionStep` execution helper used by native Linux input backends.
@@ -134,6 +306,7 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
             to_y,
             delta_y,
             duration_ms,
+            waypoints,
             ..
         } => {
             let nx = x.unwrap_or(500.0).clamp(0.0, 1000.0);
@@ -210,6 +383,9 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
                         duration_ms.unwrap_or(180).clamp(20, 2_000),
                     )?;
                 }
+                "path" => {
+                    interpolated_path(backend, waypoints.as_deref(), *duration_ms)?;
+                }
                 "scroll" | "wheel" => {
                     let dy = delta_y.unwrap_or(-120.0).round() as i32;
                     let p = make_payload(x_tenths, y_tenths, 0, dy);
@@ -229,6 +405,7 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
             to_x,
             to_y,
             duration_ms,
+            waypoints,
             ..
         } => {
             let nx = x.unwrap_or(500.0).clamp(0.0, 1000.0);
@@ -289,6 +466,9 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
                         end_y,
                         duration_ms.unwrap_or(180).clamp(20, 2_000),
                     )?;
+                }
+                "path" => {
+                    interpolated_path(backend, waypoints.as_deref(), *duration_ms)?;
                 }
                 other => {
                     tracing::debug!(action = other, "ignoring unsupported touch action");
@@ -541,6 +721,7 @@ mod tests {
             delta_y: None,
             duration_ms,
             target_ref: None,
+            waypoints: None,
         }
     }
 
@@ -561,6 +742,38 @@ mod tests {
             duration_ms,
             scale: None,
             target_ref: None,
+            waypoints: None,
+        }
+    }
+
+    fn pointer_path_step(waypoints: Vec<ActionWaypoint>, duration_ms: Option<u64>) -> ActionStep {
+        ActionStep::Pointer {
+            action: "path".into(),
+            x: None,
+            y: None,
+            to_x: None,
+            to_y: None,
+            delta_y: None,
+            duration_ms,
+            target_ref: None,
+            waypoints: Some(waypoints),
+        }
+    }
+
+    fn touch_path_step(
+        waypoints: Option<Vec<ActionWaypoint>>,
+        duration_ms: Option<u64>,
+    ) -> ActionStep {
+        ActionStep::Touch {
+            action: "path".into(),
+            x: None,
+            y: None,
+            to_x: None,
+            to_y: None,
+            duration_ms,
+            scale: None,
+            target_ref: None,
+            waypoints,
         }
     }
 
@@ -586,8 +799,8 @@ mod tests {
             .collect()
     }
 
-    fn assert_interpolated_drag(events: &[(FastInputAction, FastInputPayload)]) {
-        assert_eq!(events.len(), 13);
+    fn assert_interpolated_drag(events: &[(FastInputAction, FastInputPayload)], steps: usize) {
+        assert_eq!(events.len(), steps + 3);
         assert_eq!(
             events[0],
             (FastInputAction::PointerMove, payload(1000, 2000, 1))
@@ -596,15 +809,17 @@ mod tests {
             events[1],
             (FastInputAction::PointerDown, payload(1000, 2000, 1))
         );
-        for (index, (action, p)) in events[2..12].iter().enumerate() {
+        for (index, (action, p)) in events[2..2 + steps].iter().enumerate() {
             assert_eq!(*action, FastInputAction::PointerMove);
-            let step = (index + 1) as u16;
-            assert_eq!(p.x_tenths, 1000 + step * 200);
-            assert_eq!(p.y_tenths, 2000 + step * 200);
+            let progress = (index + 1) as f64 / steps as f64;
+            let expected_x = (1_000.0 + 2_000.0 * progress).round() as u16;
+            let expected_y = (2_000.0 + 2_000.0 * progress).round() as u16;
+            assert_eq!(p.x_tenths, expected_x);
+            assert_eq!(p.y_tenths, expected_y);
             assert_eq!(p.code, 1);
         }
         assert_eq!(
-            events[12],
+            events[steps + 2],
             (FastInputAction::PointerUp, payload(3000, 4000, 1))
         );
     }
@@ -656,8 +871,48 @@ mod tests {
             ),
         )
         .unwrap();
-        assert!(started.elapsed() >= Duration::from_millis(100));
-        assert_interpolated_drag(&fast_events(&backend));
+        assert!(started.elapsed() >= Duration::from_millis(250));
+        assert_interpolated_drag(&fast_events(&backend), 16);
+    }
+
+    #[test]
+    fn drag_timing_plan_is_bounded_and_keeps_minimum_motion_steps() {
+        let timing = plan_drag_timing(10_000, DragOptions::default());
+        assert!(timing.motion.steps >= 16);
+        assert!(timing.motion.step_ms >= 8);
+        assert!(timing.start_dwell_ms >= 30);
+        assert!(timing.end_dwell_ms >= 100);
+        let planned_ms = timing.start_dwell_ms
+            + timing.end_dwell_ms
+            + timing.motion.steps as u64 * timing.motion.step_ms;
+        assert!(planned_ms <= DRAG_MAX_MS);
+    }
+
+    #[test]
+    fn drag_honors_configured_start_and_end_dwells() {
+        let backend = mock_backend();
+        let started = Instant::now();
+        interpolated_drag_with_options(
+            &backend,
+            0.0,
+            0.0,
+            1_000.0,
+            1_000.0,
+            40,
+            DragOptions {
+                start_dwell_ms: 30,
+                end_dwell_ms: 80,
+                max_ms: 1_000,
+            },
+        )
+        .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(30 + 80 + 16 * 8));
+        let events = fast_events(&backend);
+        let move_count = events
+            .iter()
+            .filter(|(action, _)| *action == FastInputAction::PointerMove)
+            .count();
+        assert_eq!(move_count, 17);
     }
 
     #[test]
@@ -729,7 +984,165 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_interpolated_drag(&fast_events(&backend));
+        assert_interpolated_drag(&fast_events(&backend), 16);
+    }
+
+    #[test]
+    fn pointer_path_traverses_all_waypoints_in_one_press_release() {
+        let backend = mock_backend();
+        let started = Instant::now();
+        execute_step_default(
+            &backend,
+            &pointer_path_step(
+                vec![
+                    ActionWaypoint {
+                        x: 100.0,
+                        y: 200.0,
+                        hold_ms: Some(10),
+                    },
+                    ActionWaypoint {
+                        x: 300.0,
+                        y: 400.0,
+                        hold_ms: Some(20),
+                    },
+                    ActionWaypoint {
+                        x: 500.0,
+                        y: 400.0,
+                        hold_ms: Some(30),
+                    },
+                ],
+                Some(40),
+            ),
+        )
+        .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(60 + 32 * 8));
+        let events = fast_events(&backend);
+        assert_eq!(events.len(), 2 + 16 + 16 + 1);
+        assert_eq!(
+            events[0],
+            (FastInputAction::PointerMove, payload(1000, 2000, 1))
+        );
+        assert_eq!(
+            events[1],
+            (FastInputAction::PointerDown, payload(1000, 2000, 1))
+        );
+        for (action, p) in &events[2..18] {
+            assert_eq!(*action, FastInputAction::PointerMove);
+            assert_eq!(p.code, 1);
+        }
+        assert_eq!(
+            events[17],
+            (FastInputAction::PointerMove, payload(3000, 4000, 1))
+        );
+        for (action, p) in &events[18..34] {
+            assert_eq!(*action, FastInputAction::PointerMove);
+            assert_eq!(p.code, 1);
+        }
+        assert_eq!(
+            events[33],
+            (FastInputAction::PointerMove, payload(5000, 4000, 1))
+        );
+        assert_eq!(
+            events[34],
+            (FastInputAction::PointerUp, payload(5000, 4000, 1))
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|(action, _)| *action == FastInputAction::PointerDown)
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|(action, _)| *action == FastInputAction::PointerUp)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn touch_path_interpolates_and_honors_last_waypoint_hold() {
+        let backend = mock_backend();
+        let started = Instant::now();
+        execute_step_default(
+            &backend,
+            &touch_path_step(
+                Some(vec![
+                    ActionWaypoint {
+                        x: 200.0,
+                        y: 200.0,
+                        hold_ms: None,
+                    },
+                    ActionWaypoint {
+                        x: 800.0,
+                        y: 800.0,
+                        hold_ms: Some(50),
+                    },
+                ]),
+                None,
+            ),
+        )
+        .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(50 + 16 * 8));
+        let events = fast_events(&backend);
+        assert_eq!(events.len(), 2 + 16 + 1);
+        assert_eq!(
+            events[events.len() - 2],
+            (FastInputAction::PointerMove, payload(8000, 8000, 1))
+        );
+        assert_eq!(
+            events[events.len() - 1],
+            (FastInputAction::PointerUp, payload(8000, 8000, 1))
+        );
+    }
+
+    #[test]
+    fn path_rejects_missing_or_out_of_bounds_waypoints() {
+        let backend = mock_backend();
+        for step in [
+            touch_path_step(None, Some(40)),
+            touch_path_step(
+                Some(vec![ActionWaypoint {
+                    x: 100.0,
+                    y: 100.0,
+                    hold_ms: None,
+                }]),
+                Some(40),
+            ),
+            touch_path_step(
+                Some(
+                    (0..17)
+                        .map(|index| ActionWaypoint {
+                            x: index as f64 * 10.0,
+                            y: 100.0,
+                            hold_ms: None,
+                        })
+                        .collect(),
+                ),
+                Some(40),
+            ),
+        ] {
+            assert!(execute_step_default(&backend, &step).is_err());
+        }
+        assert!(backend.recorded_events().is_empty());
+    }
+
+    #[test]
+    fn path_rejects_durations_over_total_budget() {
+        let backend = mock_backend();
+        let waypoints = (0..16)
+            .map(|index| ActionWaypoint {
+                x: index as f64 * 20.0,
+                y: 500.0,
+                hold_ms: Some(2_000),
+            })
+            .collect();
+        let step = touch_path_step(Some(waypoints), Some(10_000));
+        let error = execute_step_default(&backend, &step).unwrap_err();
+        assert!(error.to_string().contains("exceeds maximum"));
+        assert!(backend.recorded_events().is_empty());
     }
 
     #[test]

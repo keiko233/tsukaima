@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	deviceActRequestSchema,
+	deviceActionStepSchema,
 	deviceHostEnvelopeSchema,
 	deviceNodeEnvelopeSchema,
 	deviceObservationResultSchema,
@@ -109,6 +110,98 @@ describe("device-control contracts", () => {
 		});
 		expect(act.steps).toHaveLength(6);
 		expect(act.yieldOnHumanInput).toBe(true);
+	});
+
+	test("validates continuous path gestures and bounded waypoints for pointer and touch", () => {
+		const act = deviceActRequestSchema.parse({
+			settleMs: 0,
+			steps: [
+				{
+					action: "path",
+					durationMs: 140,
+					kind: "touch",
+					waypoints: [
+						{ holdMs: 80, x: 120, y: 860 },
+						{ holdMs: 120, x: 520, y: 430 },
+						{ x: 690, y: 360 },
+					],
+				},
+				{
+					action: "path",
+					kind: "pointer",
+					waypoints: [
+						{ x: 100, y: 200 },
+						{ x: 300, y: 400 },
+					],
+				},
+			],
+			targetId: "android:waypoint-1",
+		});
+		expect(act.steps).toHaveLength(2);
+		expect(act.steps[0]).toEqual(
+			expect.objectContaining({
+				action: "path",
+				durationMs: 140,
+				kind: "touch",
+				waypoints: [
+					{ holdMs: 80, x: 120, y: 860 },
+					{ holdMs: 120, x: 520, y: 430 },
+					{ x: 690, y: 360 },
+				],
+			}),
+		);
+		expect(act.steps[1]).toEqual(expect.objectContaining({ action: "path", kind: "pointer" }));
+
+		const invalidSteps: unknown[] = [
+			{ action: "path", kind: "touch" },
+			{ action: "path", kind: "touch", waypoints: [{ x: 100, y: 100 }] },
+			{
+				action: "path",
+				kind: "touch",
+				waypoints: Array.from({ length: 17 }, (_, index) => ({ x: index, y: 100 })),
+			},
+			{
+				action: "path",
+				kind: "touch",
+				waypoints: [
+					{ x: 100, y: 100 },
+					{ x: 1_001, y: 100 },
+				],
+			},
+			{
+				action: "path",
+				kind: "touch",
+				waypoints: [
+					{ holdMs: 2_001, x: 100, y: 100 },
+					{ x: 200, y: 200 },
+				],
+			},
+			{
+				action: "path",
+				durationMs: 2_001,
+				kind: "touch",
+				waypoints: [
+					{ x: 100, y: 100 },
+					{ x: 200, y: 200 },
+				],
+			},
+			{
+				action: "path",
+				kind: "touch",
+				waypoints: Array.from({ length: 16 }, () => ({ holdMs: 2_000, x: 100, y: 100 })),
+			},
+			{
+				action: "drag",
+				kind: "pointer",
+				waypoints: [
+					{ x: 100, y: 100 },
+					{ x: 200, y: 200 },
+				],
+			},
+		];
+		for (const step of invalidSteps) {
+			expect(deviceActionStepSchema.safeParse(step).success).toBe(false);
+		}
 	});
 
 	test("validates edge watcher specs and bidirectional WS JSON-RPC envelopes", () => {

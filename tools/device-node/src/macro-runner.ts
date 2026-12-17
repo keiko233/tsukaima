@@ -38,6 +38,9 @@ async function resolveStepNodes(
 	readonly step: DeviceActionStep;
 }> {
 	if (step.kind === "pointer" || step.kind === "touch") {
+		if (step.action === "path") {
+			return { nodes: cachedNodes, step };
+		}
 		if (step.targetRef === undefined || (step.x !== undefined && step.y !== undefined)) {
 			return { nodes: cachedNodes, step };
 		}

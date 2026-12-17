@@ -70,6 +70,7 @@ describe("built-in Host Linux SSH & Waydroid dual-plane bridge", () => {
 		let waydroidAdbConnected = false;
 		let waydroidUiXml = SAMPLE_WAYDROID_XML;
 		const remoteTaps: string[] = [];
+		const remotePathScripts: string[] = [];
 		const shellExecCommands: string[] = [];
 
 		const mockRunner: CommandRunner = {
@@ -186,6 +187,10 @@ describe("built-in Host Linux SSH & Waydroid dual-plane bridge", () => {
 					}
 					if (remoteCmd.includes("input touchscreen tap")) {
 						remoteTaps.push(remoteCmd);
+						return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+					}
+					if (remoteCmd.includes("input touchscreen motionevent DOWN")) {
+						remotePathScripts.push(remoteCmd);
 						return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
 					}
 					if (remoteCmd.startsWith("cd -- ") || remoteCmd.startsWith("sh -lc ")) {
@@ -392,6 +397,32 @@ describe("built-in Host Linux SSH & Waydroid dual-plane bridge", () => {
 			expect(JSON.parse(actRes.content[0]!.text!).ok).toBe(true);
 			expect(remoteTaps).toHaveLength(1);
 			expect(remoteTaps[0]).toContain("input touchscreen tap 1080 620");
+
+			// 5b. Continuous path gesture over SSH/Waydroid runs one motionevent script
+			const pathRes = await tools1.get(DEVICE_ACT_TOOL)!.execute(
+				{
+					settleMs: 0,
+					steps: [
+						{
+							action: "path",
+							durationMs: 120,
+							kind: "touch",
+							waypoints: [
+								{ holdMs: 60, x: 120, y: 820 },
+								{ holdMs: 90, x: 500, y: 400 },
+								{ x: 620, y: 340 },
+							],
+						},
+					],
+					targetId: wdTargetId,
+				},
+				{ chatKind: "webui", isAdmin: true },
+			);
+			expect(JSON.parse(pathRes.content[0]!.text!).ok).toBe(true);
+			expect(remotePathScripts).toHaveLength(1);
+			expect(remotePathScripts[0]).toContain("input touchscreen motionevent DOWN 154 590");
+			expect(remotePathScripts[0]).toContain("input touchscreen motionevent UP 794 245");
+			expect(remotePathScripts[0]).not.toContain("CANCEL");
 
 			await tools1.get(DEVICE_WATCH_TOOL)!.execute(
 				{

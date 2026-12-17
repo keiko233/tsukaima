@@ -803,6 +803,15 @@ pub struct ActRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionWaypoint {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub hold_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum ActionStep {
     #[serde(rename = "pointer", rename_all = "camelCase")]
@@ -822,6 +831,8 @@ pub enum ActionStep {
         duration_ms: Option<u64>,
         #[serde(default)]
         target_ref: Option<String>,
+        #[serde(default)]
+        waypoints: Option<Vec<ActionWaypoint>>,
     },
     #[serde(rename = "touch", rename_all = "camelCase")]
     Touch {
@@ -840,6 +851,8 @@ pub enum ActionStep {
         scale: Option<f64>,
         #[serde(default)]
         target_ref: Option<String>,
+        #[serde(default)]
+        waypoints: Option<Vec<ActionWaypoint>>,
     },
     #[serde(rename = "a11y", rename_all = "camelCase")]
     A11y {
@@ -1162,5 +1175,57 @@ mod tests {
         }
         assert!(!is_forbidden_key_chord("Ctrl+Shift+V"));
         assert!(!is_forbidden_key_chord("Ctrl+C"));
+    }
+
+    #[test]
+    fn parses_pointer_and_touch_path_waypoints() {
+        let raw = r#"{
+            "targetId": "android:waydroid-1",
+            "steps": [
+                {
+                    "kind": "touch",
+                    "action": "path",
+                    "durationMs": 140,
+                    "waypoints": [
+                        { "x": 120, "y": 860, "holdMs": 80 },
+                        { "x": 520, "y": 430, "holdMs": 120 },
+                        { "x": 690, "y": 360 }
+                    ]
+                },
+                {
+                    "kind": "pointer",
+                    "action": "path",
+                    "waypoints": [
+                        { "x": 100, "y": 200 },
+                        { "x": 300, "y": 400, "holdMs": 40 }
+                    ]
+                }
+            ]
+        }"#;
+        let request: ActRequest = serde_json::from_str(raw).unwrap();
+        assert_eq!(request.steps.len(), 2);
+        match &request.steps[0] {
+            ActionStep::Touch {
+                action,
+                duration_ms,
+                waypoints,
+                ..
+            } => {
+                assert_eq!(action, "path");
+                assert_eq!(*duration_ms, Some(140));
+                let waypoints = waypoints.as_ref().unwrap();
+                assert_eq!(waypoints.len(), 3);
+                assert_eq!(waypoints[0].hold_ms, Some(80));
+                assert_eq!(waypoints[2].hold_ms, None);
+                assert_eq!(waypoints[2].x, 690.0);
+            }
+            other => panic!("unexpected step: {other:?}"),
+        }
+        match &request.steps[1] {
+            ActionStep::Pointer { waypoints, .. } => {
+                assert_eq!(waypoints.as_ref().unwrap().len(), 2);
+            }
+            other => panic!("unexpected step: {other:?}"),
+        }
     }
 }

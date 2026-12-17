@@ -389,6 +389,113 @@ describe("plugins/device-control <-> tools/device-node end-to-end", () => {
 		}
 	});
 
+	test("executes a continuous path gesture in one act step and fences it like drag", async () => {
+		const harness = await createControlPlaneHarness();
+		const driver = new MockDeviceDriver();
+		const client = new DeviceNodeClient({
+			authToken: "secret-edge-token",
+			drivers: [driver],
+			gatewayUrl: harness.endpoint,
+			nodeId: "node-path",
+			yieldCooldownMs: 2_500,
+		});
+		await client.connect();
+		const pathStep = {
+			action: "path" as const,
+			durationMs: 140,
+			kind: "touch" as const,
+			waypoints: [
+				{ holdMs: 80, x: 120, y: 860 },
+				{ holdMs: 120, x: 520, y: 430 },
+				{ x: 690, y: 360 },
+			],
+		};
+		try {
+			const workspaceCall = await harness.context.tools.invoke(
+				DEVICE_ACT_TOOL,
+				{ settleMs: 0, steps: [pathStep] },
+				{ chatKind: "workspace", isAdmin: true },
+			);
+			expect(workspaceCall.ok).toBe(true);
+			if (workspaceCall.ok) {
+				expect(parseToolJson(workspaceCall.result)).toEqual(
+					expect.objectContaining({ error: "surface_denied" }),
+				);
+			}
+			expect(driver.executedSteps).toHaveLength(0);
+
+			const actCall = await harness.context.tools.invoke(
+				DEVICE_ACT_TOOL,
+				{ settleMs: 0, steps: [pathStep] },
+				{ chatKind: "webui", isAdmin: true },
+			);
+			expect(actCall.ok).toBe(true);
+			if (actCall.ok) {
+				expect(parseToolJson(actCall.result)).toEqual(
+					expect.objectContaining({ completedSteps: 1, ok: true, totalSteps: 1 }),
+				);
+			}
+			expect(driver.executedSteps).toHaveLength(1);
+			expect(driver.executedSteps[0]?.step).toEqual(pathStep);
+
+			driver.triggerHumanIntervention("virtual:arknights-tablet", "physical_mouse_override");
+			const yielded = await harness.context.tools.invoke(
+				DEVICE_ACT_TOOL,
+				{ settleMs: 0, steps: [pathStep] },
+				{ chatKind: "webui", isAdmin: true },
+			);
+			expect(yielded.ok).toBe(true);
+			if (yielded.ok) {
+				expect(parseToolJson(yielded.result)).toEqual(
+					expect.objectContaining({
+						abortedReason: "human_intervened:physical_mouse_override",
+						completedSteps: 0,
+						ok: false,
+					}),
+				);
+			}
+		} finally {
+			await client.close();
+			await harness.cleanup();
+		}
+
+		const blockedHarness = await createControlPlaneHarness({ blockedAppPatterns: "1password" });
+		const blockedDriver = new MockDeviceDriver([
+			{
+				activeApp: { packageName: "com.agilebits.1password", title: "1Password" },
+				label: "Synthetic Blocked App Target",
+				platform: "android",
+				resolution: { height: 1080, width: 1920 },
+				targetId: "virtual:blocked-path-target",
+				uiNodes: [],
+			},
+		]);
+		const blockedClient = new DeviceNodeClient({
+			authToken: "secret-edge-token",
+			drivers: [blockedDriver],
+			gatewayUrl: blockedHarness.endpoint,
+			nodeId: "node-path-blocked",
+		});
+		await blockedClient.connect();
+		try {
+			const blocked = await blockedHarness.context.tools.invoke(
+				DEVICE_ACT_TOOL,
+				{ settleMs: 0, steps: [pathStep], targetId: "virtual:blocked-path-target" },
+				{ chatKind: "webui", isAdmin: true },
+			);
+			expect(blocked.ok).toBe(true);
+			if (blocked.ok) {
+				expect(parseToolJson(blocked.result)).toEqual(
+					expect.objectContaining({ detail: "1password", error: "blocked_sensitive_app" }),
+				);
+			}
+			expect(blockedDriver.executedSteps).toHaveLength(0);
+		} finally {
+			await blockedClient.close();
+			await blockedHarness.cleanup();
+		}
+	});
+
 	test("pushes zero-token edge watcher triggers into turnContext and runs local VLA autopilot + emergency kill-switch", async () => {
 		let vlaCalls = 0;
 		const vlaServer = Bun.serve({
