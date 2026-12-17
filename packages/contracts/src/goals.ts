@@ -314,6 +314,7 @@ export const goalRecordSchema = z.object({
 	activeJobId: z.string().nullable(),
 	adapterKind: z.string().min(1),
 	allowedCapabilities: z.array(z.string()),
+	authChainSnapshotJson: z.string().nullable().optional(),
 	budget: goalBudgetSchema,
 	checklist: z.array(goalChecklistItemSchema),
 	checkpoint: goalCheckpointSchema,
