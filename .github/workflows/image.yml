@@ -6,8 +6,9 @@ name: image
 #   1. Native runners. arm64 builds on an arm64 runner instead of under QEMU, and both
 #      architectures build in parallel; a manifest list stitches them together afterwards.
 #   2. Layer reuse. The Dockerfile copies only manifests before `bun install`, so node_modules
-#      is rebuilt only when the lockfile or a package.json changes. The apt/gh/uv layer is rebuilt
-#      only when the Dockerfile changes. A routine release rebuilds the source layer and the WebUI.
+#      is rebuilt only when the lockfile or a package.json dependency field changes. The apt/gh/uv
+#      layer is rebuilt only when the Dockerfile changes. A routine release rebuilds the source
+#      layer and the WebUI.
 #   3. A registry-backed BuildKit cache (mode=max), so a fresh runner starts warm.
 #
 # Called by publish.yml after a release is tagged. It can also be dispatched by hand to publish

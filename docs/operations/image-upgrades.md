@@ -59,11 +59,11 @@ image to their own GHCR namespace. They still cannot publish releases.
 | Cost | How it is avoided |
 | --- | --- |
 | arm64 under QEMU (5–10× slower) | Native arm64 runner; both architectures build in parallel and are merged into one manifest list |
-| `bun install` + native `canvas` build | Only `package.json`/`bun.lock` files enter the dependency layer, so it is rebuilt only when they change |
+| `bun install` + native `canvas` build | Only dependency-bearing manifest fields and `bun.lock` enter the dependency cache; release-managed `package.json` versions are stripped, so a routine version bump does not rebuild `node_modules` |
 | apt, `gh`, `uv` downloads | Their layer sits above the source and is rebuilt only when the Dockerfile changes |
 | Cold runners | Registry-backed BuildKit cache (`mode=max`, zstd), one cache per architecture |
 | Re-uploading 700 MB `node_modules` | The layer is content-addressed, so a code-only release pushes only the source layer |
-| Pulling it on the host | Same reason: an upgrade downloads a few megabytes, not the whole image |
+| Pulling it on the host | Same reason: an upgrade downloads only the changed source layer (tens of megabytes), not the full image |
 | Duplicate checks | The publish workflow already ran `bun run check`; the image job only builds |
 | Updater sidecar | A COPY-only image, built for both architectures without emulation |
 

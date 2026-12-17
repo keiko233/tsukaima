@@ -7,7 +7,9 @@
 #
 # Run this on the host at bootstrap (or any time dependency installation is convenient) so a
 # deploy never spends minutes in `bun install`. The key covers bun.lock, every workspace
-# manifest, and this Dockerfile's dependency stage, so a stale image is never reused.
+# manifest's dependency fields, and this Dockerfile's dependency stage, so a stale image is never
+# reused. Release-managed top-level `version` fields are ignored because `bun install` does not
+# read them and bumping them must not invalidate the dependency image.
 set -euo pipefail
 
 REPO="${REPO:-$(git rev-parse --show-toplevel)}"
@@ -31,12 +33,17 @@ log() {
 manifest_digest="$(
 	cd "$REPO"
 	{
-		cat package.json
+		printf 'package.json\0'
 		find apps packages plugins tools -maxdepth 2 -name package.json \
-			-not -path '*/node_modules/*' -print0 |
-			sort -z |
-			xargs -0 -r cat
-	} | sha256sum
+			-not -path '*/node_modules/*' -print0
+	} | sort -z | xargs -0 -r awk '
+		FNR == 1 { removed = 0 }
+		!removed && /^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*"[[:space:]]*,?[[:space:]]*$/ {
+			removed = 1
+			next
+		}
+		{ print }
+	' | sha256sum
 )"
 
 deps_key="$(
