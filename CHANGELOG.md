@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.60.0] - 2026-12-17
+
+### Added
+- server: implement cloud decision fast-path runner, risk gate, and non-bumping checkpoint fencing (#289) (2acf21b0)
+- device-control: wire TSKB_EXT_FENCE_V1 handshake, takeover stamping, and fast-path RPCs (#288) (1b498619)
+- device-agent-linux: implement Layer 0 fenced fast-input, Wayland privacy/SoM/clipboard, and preemption (#287) (53a7e91a)
+- contracts: add cloud decision fast-path contracts, TSKB_EXT_FENCE_V1, and unified codec IDs (#286) (9b5c05a8)
+
+### Changed
+- specs: add cloud decision fast-path v6 specification (#290) (d41a62f2)
+
 ## [0.59.1] - 2026-12-16
 
 ### Fixed
