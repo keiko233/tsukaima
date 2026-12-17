@@ -135,4 +135,24 @@ describe("TargetExecutionLeaseManager", () => {
 		expect(manager.release(second.lease)).toBe(false);
 		expect(manager.isLockedByRealtime("linux:demo:a")).toBe(false);
 	});
+
+	test("releases leases by owner and releases all leases during teardown", () => {
+		const { manager } = fixture();
+		const multi = new TargetExecutionLeaseManager({
+			maxInFlightToolCalls: 2,
+			now: () => START_MS,
+		});
+		expect(multi.acquire({ ownerId: "rtc_owner_a", targetId: "linux:demo:a" }).ok).toBe(true);
+		expect(multi.acquire({ ownerId: "rtc_owner_b", targetId: "linux:demo:b" }).ok).toBe(true);
+
+		expect(multi.releaseByOwner("rtc_owner_a")).toBe(1);
+		expect(multi.releaseByOwner("rtc_owner_a")).toBe(0);
+		expect(multi.isLockedByRealtime("linux:demo:a")).toBe(false);
+		expect(multi.isLockedByRealtime("linux:demo:b")).toBe(true);
+
+		expect(multi.releaseAll()).toBe(1);
+		expect(multi.isLockedByRealtime("linux:demo:b")).toBe(false);
+		expect(multi.releaseAll()).toBe(0);
+		expect(manager.maxInFlightToolCalls).toBe(1);
+	});
 });
