@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+	GOAL_STEP_EVENT_MAX_PER_GOAL,
 	goalBudgetSchema,
 	goalCheckpointSchema,
 	goalNotificationStateSchema,
@@ -14,11 +15,13 @@ import {
 	type GoalNotificationState,
 	type GoalRecord,
 	type GoalStatus,
+	type GoalStepEventPayload,
+	type GoalStepEventSource,
 	type GoalStopPolicy,
 	type GoalUsage,
 } from "@tsukaima/contracts";
 import { chatObjects, conversations, goalEvents, goals, type TsukaimaDatabase } from "@tsukaima/db";
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { FrozenGoalOwnership } from "./goal-authorization.ts";
 import { assertGoalTransition } from "./goal-state-machine.ts";
 
@@ -309,16 +312,119 @@ export class GoalRepository {
 		return rows.map(rowToGoalRecord);
 	}
 
-	listEvents(goalId: string, afterSeq = 0, limit = 100): readonly GoalEvent[] {
+	listEvents(goalId: string, afterSeq = 0, limit = 100, tail = false): readonly GoalEvent[] {
+		const db = this.requireDb();
+		const rows =
+			tail && afterSeq === 0
+				? db
+						.select()
+						.from(goalEvents)
+						.where(eq(goalEvents.goalId, goalId))
+						.orderBy(desc(goalEvents.seq))
+						.limit(limit)
+						.all()
+						.toReversed()
+				: db
+						.select()
+						.from(goalEvents)
+						.where(and(eq(goalEvents.goalId, goalId), gt(goalEvents.seq, afterSeq)))
+						.orderBy(asc(goalEvents.seq))
+						.limit(limit)
+						.all();
+		return rows.map(rowToGoalEvent);
+	}
+
+	listRecentStepEvents(goalId: string, limit = 20): readonly GoalEvent[] {
 		const db = this.requireDb();
 		const rows = db
 			.select()
 			.from(goalEvents)
-			.where(and(eq(goalEvents.goalId, goalId), gt(goalEvents.seq, afterSeq)))
-			.orderBy(asc(goalEvents.seq))
-			.limit(limit)
-			.all();
+			.where(and(eq(goalEvents.goalId, goalId), eq(goalEvents.eventType, "step")))
+			.orderBy(desc(goalEvents.seq))
+			.limit(Math.max(0, limit))
+			.all()
+			.toReversed();
 		return rows.map(rowToGoalEvent);
+	}
+
+	latestStepIndices(goalId: string): Record<GoalStepEventSource, number> {
+		const db = this.requireDb();
+		const rows = db
+			.select({ payloadJson: goalEvents.payloadJson })
+			.from(goalEvents)
+			.where(and(eq(goalEvents.goalId, goalId), eq(goalEvents.eventType, "step")))
+			.orderBy(desc(goalEvents.seq))
+			.limit(GOAL_STEP_EVENT_MAX_PER_GOAL)
+			.all();
+		const indices: Record<GoalStepEventSource, number> = {
+			fast_path: 0,
+			planner: 0,
+		};
+		for (const row of rows) {
+			const payload = parseJson<Record<string, unknown>>(row.payloadJson, {});
+			const source = payload.source;
+			const index = payload.index;
+			if (
+				(source === "planner" || source === "fast_path") &&
+				typeof index === "number" &&
+				Number.isInteger(index) &&
+				index > indices[source]
+			) {
+				indices[source] = index;
+			}
+		}
+		return indices;
+	}
+
+	/**
+	 * High-frequency step trace write: never bumps `goals.version` (so GoalRunner checkpoints do
+	 * not livelock), and ring-limits `step` events to the newest 200 per Goal. Lifecycle events
+	 * are not pruned.
+	 */
+	appendStepEvent(goalId: string, payload: GoalStepEventPayload): { readonly event: GoalEvent } {
+		const db = this.requireDb();
+		const nowIso = new Date().toISOString();
+		const id = `gev_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+		const event = db.transaction((tx) => {
+			const latest = tx
+				.select({ maxSeq: sql<number>`COALESCE(MAX(${goalEvents.seq}), 0)` })
+				.from(goalEvents)
+				.where(eq(goalEvents.goalId, goalId))
+				.get();
+			const row = {
+				actorId: null,
+				actorKind: "system",
+				createdAt: nowIso,
+				eventType: "step",
+				goalId,
+				id,
+				idempotencyKey: null,
+				payloadJson: JSON.stringify(payload),
+				seq: (latest?.maxSeq ?? 0) + 1,
+			};
+			tx.insert(goalEvents).values(row).run();
+			const kept = tx
+				.select({ seq: goalEvents.seq })
+				.from(goalEvents)
+				.where(and(eq(goalEvents.goalId, goalId), eq(goalEvents.eventType, "step")))
+				.orderBy(desc(goalEvents.seq))
+				.limit(GOAL_STEP_EVENT_MAX_PER_GOAL)
+				.all();
+			const oldestKept = kept.at(-1)?.seq;
+			if (oldestKept !== undefined) {
+				tx.delete(goalEvents)
+					.where(
+						and(
+							eq(goalEvents.goalId, goalId),
+							eq(goalEvents.eventType, "step"),
+							lt(goalEvents.seq, oldestKept),
+						),
+					)
+					.run();
+			}
+			return rowToGoalEvent(row);
+		});
+		return { event };
 	}
 
 	appendEvent(

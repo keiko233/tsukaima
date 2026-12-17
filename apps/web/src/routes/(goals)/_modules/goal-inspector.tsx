@@ -6,6 +6,7 @@ import { Button } from "@tsukaima/ui/components/motion/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+import { GoalFastPathModelHeader, GoalTimeline } from "./goal-timeline";
 
 type GoalInspectorTab = "overview" | "events";
 
@@ -52,36 +53,34 @@ function Overview({ goal }: { goal: GoalRecord }) {
 					label="failures"
 					value={`${usage.consecutiveFailures} / ${budget.maxConsecutiveFailures}`}
 				/>
+				<BudgetRow label={m.goals_usage_fast_path_steps()} value={String(usage.fastPathSteps)} />
+				<BudgetRow label={m.goals_usage_fast_path_turns()} value={String(usage.fastPathTurns)} />
 			</section>
 		</div>
 	);
 }
 
-function Events({ goalId }: { goalId: string }) {
+function Events({ goal }: { goal: GoalRecord }) {
 	const events = useQuery({
-		...orpc.admin.goals.events.queryOptions({ input: { goalId, limit: 100 } }),
+		...orpc.admin.goals.events.queryOptions({ input: { goalId: goal.id, limit: 200, tail: true } }),
 		refetchInterval: 3_000,
 	});
+	const routing = useQuery({
+		...orpc.admin.modelRouting.get.queryOptions(),
+		enabled: goal.adapterKind === "device",
+		staleTime: 30_000,
+	});
 	const rows = events.data ?? [];
-	if (rows.length === 0) {
-		return <p className="p-3.5 text-xs text-muted-foreground">{m.goals_events_empty()}</p>;
-	}
 	return (
-		<div className="space-y-1.5 p-3.5">
-			{rows.map((ev) => (
-				<div key={ev.id} className="border-b border-border/50 pb-1.5 text-xs last:border-b-0">
-					<div className="flex items-center gap-2">
-						<span className="font-mono text-[10px] text-muted-foreground">#{ev.seq}</span>
-						<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
-							{ev.eventType}
-						</span>
-						<span className="text-[11px] text-muted-foreground">{ev.actorKind}</span>
-					</div>
-					<code className="mt-1 block max-w-full truncate font-mono text-[11px] text-muted-foreground">
-						{JSON.stringify(ev.payload)}
-					</code>
-				</div>
-			))}
+		<div className="space-y-2 p-3.5">
+			{goal.adapterKind === "device" ? (
+				<GoalFastPathModelHeader events={rows} routing={routing.data} />
+			) : null}
+			{rows.length === 0 ? (
+				<p className="text-xs text-muted-foreground">{m.goals_events_empty()}</p>
+			) : (
+				<GoalTimeline events={rows} />
+			)}
 		</div>
 	);
 }
@@ -124,7 +123,7 @@ export function GoalInspector({ goal, onClose }: { goal: GoalRecord; onClose: ()
 				</Button>
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				{tab === "overview" ? <Overview goal={goal} /> : <Events goalId={goal.id} />}
+				{tab === "overview" ? <Overview goal={goal} /> : <Events goal={goal} />}
 			</div>
 		</div>
 	);

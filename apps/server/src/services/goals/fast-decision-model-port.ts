@@ -22,7 +22,7 @@ export function createFastDecisionModelPort(
 		resolve: async () => {
 			const resolved = await deps.roles.resolve(MODEL_CAPABILITIES.decisionFast);
 			if (resolved === undefined || resolved.source === "native") return undefined;
-			return resolved.target;
+			return { ...resolved.target, source: resolved.source };
 		},
 	};
 }

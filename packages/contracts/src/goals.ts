@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InFlightActionCheckpointSchema } from "./fast-path-contracts.ts";
+import { FastPathExitReasonSchema } from "./fast-path-protocol.ts";
 
 export const GOAL_STATUSES = [
 	"pending",
@@ -33,6 +34,7 @@ export const GOAL_EVENT_TYPES = [
 	"created",
 	"started",
 	"progress",
+	"step",
 	"waiting",
 	"observation_requested",
 	"action_started",
@@ -72,11 +74,90 @@ export const goalUsageSchema = z.object({
 	actions: z.number().int().nonnegative().default(0),
 	consecutiveFailures: z.number().int().nonnegative().default(0),
 	estimatedCostUsd: z.number().nonnegative().default(0),
+	/** Fast-Path actions dispatched; counts against `actions` as well. */
+	fastPathSteps: z.number().int().nonnegative().default(0),
+	/** Fast-Path decision model calls, including targeted risk verification calls. */
+	fastPathTurns: z.number().int().nonnegative().default(0),
 	modelTurns: z.number().int().nonnegative().default(0),
 	stagnantObservations: z.number().int().nonnegative().default(0),
 	wallTimeMs: z.number().int().nonnegative().default(0),
 });
 export type GoalUsage = z.infer<typeof goalUsageSchema>;
+
+/**
+ * Step trace retention policy: high-frequency `step` events are ring-limited to the newest 200
+ * per Goal (oldest evicted on write), each payload is capped at 2 KiB, and summaries are capped
+ * at 300 characters. Images, base64 blobs, and full model text are never stored here; only
+ * short summaries and opaque/hash screenshot references are allowed.
+ */
+export const GOAL_STEP_EVENT_SUMMARY_MAX_CHARS = 300;
+export const GOAL_STEP_EVENT_MAX_PER_GOAL = 200;
+export const GOAL_STEP_EVENT_MAX_PAYLOAD_BYTES = 2_048;
+
+export const GOAL_STEP_EVENT_SOURCES = ["planner", "fast_path"] as const;
+export const goalStepEventSourceSchema = z.enum(GOAL_STEP_EVENT_SOURCES);
+export type GoalStepEventSource = z.infer<typeof goalStepEventSourceSchema>;
+
+export const GOAL_STEP_EVENT_KINDS = [
+	"observe",
+	"action",
+	"decision",
+	"verify",
+	"escalate",
+	"tool",
+] as const;
+export const goalStepEventKindSchema = z.enum(GOAL_STEP_EVENT_KINDS);
+export type GoalStepEventKind = z.infer<typeof goalStepEventKindSchema>;
+
+export const GOAL_STEP_MODEL_ROLES = ["decision.fast", "chat", "decision.choice"] as const;
+export const goalStepModelRoleSchema = z.enum(GOAL_STEP_MODEL_ROLES);
+export type GoalStepModelRole = z.infer<typeof goalStepModelRoleSchema>;
+
+export const GOAL_STEP_MODEL_SOURCES = [
+	"policy",
+	"policy-fallback",
+	"runtime-setting",
+	"catalog",
+	"active",
+	"native",
+] as const;
+export const goalStepModelSourceSchema = z.enum(GOAL_STEP_MODEL_SOURCES);
+export type GoalStepModelSource = z.infer<typeof goalStepModelSourceSchema>;
+
+const shortTextSchema = (max: number) => z.string().trim().min(1).max(max);
+
+const goalStepScreenshotRefSchema = shortTextSchema(128).refine(
+	(value) => !/^data:|^blob:|;base64,/iu.test(value),
+	{ message: "screenshotRef must be a reference or hash, not inline image data" },
+);
+
+export const goalStepEventPayloadSchema = z
+	.object({
+		durationMs: z.number().int().nonnegative().max(86_400_000),
+		errorCode: shortTextSchema(128).optional(),
+		exitReason: FastPathExitReasonSchema.optional(),
+		index: z.number().int().nonnegative().max(1_000_000),
+		inputTokens: z.number().int().nonnegative().max(100_000_000).optional(),
+		kind: goalStepEventKindSchema,
+		modelId: shortTextSchema(128).optional(),
+		modelRole: goalStepModelRoleSchema.optional(),
+		modelSource: goalStepModelSourceSchema.optional(),
+		ok: z.boolean().optional(),
+		outputTokens: z.number().int().nonnegative().max(100_000_000).optional(),
+		providerId: shortTextSchema(128).optional(),
+		screenshotRef: goalStepScreenshotRefSchema.optional(),
+		source: goalStepEventSourceSchema,
+		summary: shortTextSchema(GOAL_STEP_EVENT_SUMMARY_MAX_CHARS),
+		toolName: shortTextSchema(128).optional(),
+	})
+	.strict()
+	.refine(
+		(payload) =>
+			new TextEncoder().encode(JSON.stringify(payload)).byteLength <=
+			GOAL_STEP_EVENT_MAX_PAYLOAD_BYTES,
+		{ message: `step event payload exceeds ${GOAL_STEP_EVENT_MAX_PAYLOAD_BYTES} bytes` },
+	);
+export type GoalStepEventPayload = z.infer<typeof goalStepEventPayloadSchema>;
 
 export const goalStopPolicySchema = z.object({
 	mode: z.enum(["complete_when_done", "open_ended"]).default("complete_when_done"),
@@ -152,17 +233,29 @@ export const goalRecordSchema = z.object({
 });
 export type GoalRecord = z.infer<typeof goalRecordSchema>;
 
-export const goalEventSchema = z.object({
-	actorId: z.string().nullable(),
-	actorKind: z.string(),
-	createdAt: z.string(),
-	eventType: goalEventTypeSchema,
-	goalId: z.string().min(1),
-	id: z.string().min(1),
-	idempotencyKey: z.string().nullable(),
-	payload: z.record(z.string(), z.unknown()),
-	seq: z.number().int().positive(),
-});
+export const goalEventSchema = z
+	.object({
+		actorId: z.string().nullable(),
+		actorKind: z.string(),
+		createdAt: z.string(),
+		eventType: goalEventTypeSchema,
+		goalId: z.string().min(1),
+		id: z.string().min(1),
+		idempotencyKey: z.string().nullable(),
+		payload: z.record(z.string(), z.unknown()),
+		seq: z.number().int().positive(),
+	})
+	.superRefine((event, ctx) => {
+		if (event.eventType !== "step") return;
+		const parsed = goalStepEventPayloadSchema.safeParse(event.payload);
+		if (!parsed.success) {
+			ctx.addIssue({
+				code: "custom",
+				message: `Invalid step event payload: ${parsed.error.issues[0]?.message ?? "invalid"}`,
+				path: ["payload"],
+			});
+		}
+	});
 export type GoalEvent = z.infer<typeof goalEventSchema>;
 
 export const goalCreateInputSchema = z.object({
@@ -221,5 +314,7 @@ export const goalEventsInputSchema = z.object({
 	afterSeq: z.number().int().nonnegative().optional(),
 	goalId: z.string().trim().min(1).max(128),
 	limit: z.number().int().min(1).max(200).optional(),
+	/** Return the newest `limit` events (oldest to newest) instead of the first page. */
+	tail: z.boolean().optional(),
 });
 export type GoalEventsInput = z.infer<typeof goalEventsInputSchema>;

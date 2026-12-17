@@ -1408,5 +1408,21 @@
 	"goals_budget_heading": "预算与消耗",
 	"goals_events_heading": "事件时间线",
 	"goals_events_empty": "暂无事件记录。",
-	"goals_tab_overview": "概览"
+	"goals_tab_overview": "概览",
+	"goals_fast_path_model": "Fast-Path 模型",
+	"goals_fast_path_model_unconfigured": "未配置",
+	"goals_trace_source_planner": "规划器",
+	"goals_trace_source_fast_path": "Fast-Path",
+	"goals_trace_kind_observe": "观察",
+	"goals_trace_kind_action": "执行动作",
+	"goals_trace_kind_decision": "决策",
+	"goals_trace_kind_verify": "校验",
+	"goals_trace_kind_escalate": "升级",
+	"goals_trace_kind_tool": "工具",
+	"goals_trace_ok": "成功",
+	"goals_trace_failed": "失败",
+	"goals_trace_exit": "退出原因",
+	"goals_trace_tokens": "输入 {input} · 输出 {output}",
+	"goals_usage_fast_path_steps": "Fast-Path 步数",
+	"goals_usage_fast_path_turns": "Fast-Path 轮次"
 }

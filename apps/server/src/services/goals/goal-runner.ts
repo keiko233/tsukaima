@@ -6,6 +6,8 @@ import type { GoalNotifier } from "./goal-notifier.ts";
 import type { GoalRepository } from "./goal-repository.ts";
 import { evaluateGoalBudget } from "./goal-state-machine.ts";
 import { createGoalStepWatchdog, type GoalToolActivitySubscriber } from "./goal-step-watchdog.ts";
+import { forwardGoalToolActivity, GoalStepTracer } from "./goal-step-trace.ts";
+import { advanceGoalUsage } from "./goal-usage.ts";
 
 export interface GoalModelTurnPort {
 	runGoalTurn(input: {
@@ -54,6 +56,7 @@ export class GoalRunner {
 	private readonly repo: GoalRepository;
 	private shuttingDown = false;
 	private readonly stepMaxMs: number;
+	private readonly stepTracer: GoalStepTracer;
 	private readonly stepTimeoutMs: number;
 	private readonly subscribeToolActivity: GoalRunnerOptions["subscribeToolActivity"];
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -70,6 +73,7 @@ export class GoalRunner {
 		this.onGoalUpdated = options.onGoalUpdated;
 		this.onStepError = options.onStepError;
 		this.repo = options.repo;
+		this.stepTracer = new GoalStepTracer(options.repo);
 		this.stepTimeoutMs = Math.max(1, options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
 		this.stepMaxMs = Math.max(this.stepTimeoutMs, options.stepMaxMs ?? DEFAULT_STEP_MAX_MS);
 		this.subscribeToolActivity = options.subscribeToolActivity;
@@ -372,6 +376,9 @@ export class GoalRunner {
 			const queued = this.pendingMessages.get(goalId) ?? [];
 			this.pendingMessages.delete(goalId);
 			const stepStartMs = Date.now();
+			const trace = this.stepTracer.recorder(goalId, (event) =>
+				this.emitUpdate(runningGoal, event),
+			);
 			let timedOut = false;
 			let timeoutReason = `step_timeout:${this.stepTimeoutMs}ms`;
 			let turnStarted = false;
@@ -384,7 +391,10 @@ export class GoalRunner {
 					if (!controller.signal.aborted) controller.abort(new Error(reason));
 				},
 				subscribeActivity: (listener) =>
-					this.subscribeToolActivity?.(runningGoal.durableConversationId, listener),
+					this.subscribeToolActivity?.(
+						runningGoal.durableConversationId,
+						forwardGoalToolActivity(listener, trace),
+					),
 			});
 			const timeoutPromise = watchdog.expired;
 			const heartbeatTimer = setInterval(() => {
@@ -447,6 +457,7 @@ export class GoalRunner {
 						});
 					},
 					signal: controller.signal,
+					traceStep: trace,
 				});
 				stepPromise.catch(() => {});
 				const outcome = await Promise.race([stepPromise, timeoutPromise]);
@@ -484,26 +495,12 @@ export class GoalRunner {
 					return;
 				}
 
-				const nextUsage = {
-					...latest.usage,
-					actions: latest.usage.actions + (outcome.actionsDelta ?? 0),
-					consecutiveFailures: 0,
-					estimatedCostUsd:
-						latest.usage.estimatedCostUsd +
-						("costDeltaUsd" in outcome && outcome.costDeltaUsd !== undefined
-							? outcome.costDeltaUsd
-							: 0),
-					modelTurns: latest.usage.modelTurns + 1,
-					stagnantObservations:
-						"stagnantObservations" in outcome && outcome.stagnantObservations !== undefined
-							? outcome.stagnantObservations
-							: "checkpoint" in outcome &&
-								  outcome.checkpoint?.lastFrameHash !== undefined &&
-								  outcome.checkpoint.lastFrameHash === latest.checkpoint.lastFrameHash
-								? latest.usage.stagnantObservations + 1
-								: 0,
-					wallTimeMs: latest.usage.wallTimeMs + (Date.now() - stepStartMs),
-				};
+				const nextUsage = advanceGoalUsage({
+					outcome,
+					previousFrameHash: latest.checkpoint.lastFrameHash,
+					usage: latest.usage,
+					wallTimeMs: Date.now() - stepStartMs,
+				});
 
 				if (outcome.kind === "complete") {
 					const done = this.repo.transition(

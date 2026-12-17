@@ -2,7 +2,10 @@ import {
 	goalActionInputSchema,
 	goalCreateInputSchema,
 	goalListInputSchema,
+	goalStepEventPayloadSchema,
 	goalSendInputSchema,
+	type GoalEvent,
+	type GoalStepEventPayload,
 } from "@tsukaima/contracts";
 import type { DurableExtension, DurableToolRegistration } from "@tsukaima/core";
 import type { AuditEntry } from "@tsukaima/sdk";
@@ -65,6 +68,13 @@ function summarizeGoal(goal: ReturnType<GoalService["getGoal"]>) {
 		updatedAt: goal.updatedAt,
 		usage: goal.usage,
 	};
+}
+
+function compactGoalStepEvent(
+	event: GoalEvent,
+): (GoalStepEventPayload & { readonly createdAt: string; readonly seq: number }) | null {
+	const parsed = goalStepEventPayloadSchema.safeParse(event.payload);
+	return parsed.success ? { ...parsed.data, createdAt: event.createdAt, seq: event.seq } : null;
 }
 
 export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableExtension {
@@ -159,19 +169,30 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 
 	const goalStatus: DurableToolRegistration = {
 		deferred: false,
-		description: "Inspect a Goal's current status, stage, budget usage, and recent events.",
+		description:
+			"Inspect a Goal's current status, stage, budget usage, recent events, and compact recent step trace (Planner tool calls and Fast-Path iterations/exit).",
 		async execute(args, api) {
 			try {
 				const caller = await deps.resolveCaller(String(api.conversationId));
-				const { eventLimit, goalId } = z
+				const { eventLimit, goalId, stepLimit } = z
 					.object({
 						eventLimit: z.number().int().min(0).max(50).default(10),
 						goalId: z.string().trim().min(1),
+						stepLimit: z.number().int().min(0).default(20),
 					})
 					.parse(args);
 				const goal = deps.service.getGoal(caller, goalId);
 				const events = eventLimit > 0 ? deps.service.listEvents(caller, goalId, 0, eventLimit) : [];
-				return okOutput({ events, goal: summarizeGoal(goal), ok: true });
+				const steps =
+					stepLimit > 0
+						? deps.service
+								.listStepEvents(caller, goalId, Math.min(50, stepLimit))
+								.flatMap((event) => {
+									const compact = compactGoalStepEvent(event);
+									return compact === null ? [] : [compact];
+								})
+						: [];
+				return okOutput({ events, goal: summarizeGoal(goal), ok: true, steps });
 			} catch (error) {
 				return errorOutput(error);
 			}
@@ -181,6 +202,10 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 			properties: {
 				eventLimit: { type: "integer" },
 				goalId: { type: "string" },
+				stepLimit: {
+					description: "Most recent step events to include (default 20, max 50)",
+					type: "integer",
+				},
 			},
 			required: ["goalId"],
 			type: "object",

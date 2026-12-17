@@ -53,6 +53,7 @@ import {
 	createDataHygieneToolsExtension,
 } from "../services/data-hygiene-tools.ts";
 import { readGitIdentity } from "../services/git-identity.ts";
+import type { GoalToolActivityEvent } from "../services/goals/goal-tool-activity.ts";
 import type { GoalService } from "../services/goals/goal-service.ts";
 import { GOAL_TOOL_NAMES, createGoalToolsExtension } from "../services/goals/goal-tools.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
@@ -474,7 +475,7 @@ export function buildDynamicHostExtensions(input: {
 	readonly extensions: LifecycleToolExtensions;
 	readonly logger: Logger;
 	/** Called when a model tool call starts and when it settles (Goal step supervision). */
-	readonly onToolActivity?: ((conversationId: string | undefined) => void) | undefined;
+	readonly onToolActivity?: ((activity: GoalToolActivityEvent) => void) | undefined;
 	readonly pluginHost: PluginHost;
 	readonly prompts: PromptService;
 	readonly runtimeLog: Logger;
@@ -487,14 +488,35 @@ export function buildDynamicHostExtensions(input: {
 			: createPluginToolsExtension(
 					() => input.pluginHost.tools(),
 					async (name, toolInput, { conversationId, signal } = {}) => {
-						input.onToolActivity?.(conversationId);
+						const startedAtMs = Date.now();
+						const report = (event: Omit<GoalToolActivityEvent, "conversationId">): void => {
+							if (conversationId !== undefined) {
+								input.onToolActivity?.({ ...event, conversationId });
+							}
+						};
+						report({ phase: "started", toolName: name });
 						try {
-							return await input.pluginHost.invokeTool(name, toolInput, {
+							const result = await input.pluginHost.invokeTool(name, toolInput, {
 								...(conversationId === undefined ? {} : { conversationId }),
 								...(signal === undefined ? {} : { signal }),
 							});
-						} finally {
-							input.onToolActivity?.(conversationId);
+							report({
+								durationMs: Math.max(0, Date.now() - startedAtMs),
+								...(result.ok ? {} : { errorCode: result.reason }),
+								ok: result.ok,
+								phase: "finished",
+								toolName: name,
+							});
+							return result;
+						} catch (error) {
+							report({
+								durationMs: Math.max(0, Date.now() - startedAtMs),
+								errorCode: "exception",
+								ok: false,
+								phase: "finished",
+								toolName: name,
+							});
+							throw error;
 						}
 					},
 					{

@@ -3,11 +3,22 @@
  * Goal supervision subscribes per running step so a turn that keeps calling tools is not
  * mistaken for a hung one.
  */
-export class GoalToolActivityBus {
-	readonly #listeners = new Map<string, Set<() => void>>();
+export interface GoalToolActivityEvent {
+	readonly conversationId: string;
+	readonly durationMs?: number | undefined;
+	readonly errorCode?: string | undefined;
+	readonly ok?: boolean | undefined;
+	readonly phase: "started" | "finished";
+	readonly toolName: string;
+}
 
-	subscribe(conversationId: string, listener: () => void): () => void {
-		const set = this.#listeners.get(conversationId) ?? new Set<() => void>();
+export type GoalToolActivityListener = (activity?: GoalToolActivityEvent) => void;
+
+export class GoalToolActivityBus {
+	readonly #listeners = new Map<string, Set<GoalToolActivityListener>>();
+
+	subscribe(conversationId: string, listener: GoalToolActivityListener): () => void {
+		const set = this.#listeners.get(conversationId) ?? new Set<GoalToolActivityListener>();
 		set.add(listener);
 		this.#listeners.set(conversationId, set);
 		return () => {
@@ -18,11 +29,15 @@ export class GoalToolActivityBus {
 		};
 	}
 
-	emit = (conversationId: string | undefined): void => {
-		if (conversationId === undefined) return;
-		for (const listener of this.#listeners.get(conversationId) ?? []) {
+	emit = (activity: GoalToolActivityEvent | string | undefined): void => {
+		if (activity === undefined) return;
+		const event: GoalToolActivityEvent =
+			typeof activity === "string"
+				? { conversationId: activity, phase: "started", toolName: "unknown" }
+				: activity;
+		for (const listener of this.#listeners.get(event.conversationId) ?? []) {
 			try {
-				listener();
+				listener(event);
 			} catch {
 				// Observers must never break tool routing.
 			}

@@ -27,6 +27,7 @@ const EVENT_TYPES = [
 	"run.state",
 	"session.baseline",
 	"workspace.status",
+	"goal.updated",
 ] as const;
 
 function refreshConversation(queryClient: QueryClient): void {
@@ -118,6 +119,9 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			return;
 		case "workspace.status":
 			void queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
+			return;
+		case "goal.updated":
+			void queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
 			return;
 		case "tools.changed":
 			void Promise.all([

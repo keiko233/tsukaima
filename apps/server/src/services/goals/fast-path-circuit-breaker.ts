@@ -108,12 +108,17 @@ export function mapFastPathRunToGoalOutcome(
 		sideEffectPending: false,
 		updatedAt: new Date().toISOString(),
 	};
+	const fastPathUsage = {
+		fastPathStepsDelta: fastResult.actionsDispatched,
+		fastPathTurnsDelta: fastResult.fastCallsMade,
+	};
 
 	if (fastResult.exitReason === "SUBGOAL_COMPLETED") {
 		return {
 			actionsDelta,
 			checkpoint,
 			costDeltaUsd: fastResult.costDeltaUsd,
+			...fastPathUsage,
 			kind: "continue",
 			nextRunAfterMs: 150,
 			stage: "verifying_subgoal",
@@ -127,6 +132,7 @@ export function mapFastPathRunToGoalOutcome(
 					actionsDelta,
 					checkpoint,
 					costDeltaUsd: fastResult.costDeltaUsd,
+					...fastPathUsage,
 					kind: "pause",
 					reason: "fast_path:USER_PHYSICAL_PREEMPTED",
 				}
@@ -134,6 +140,7 @@ export function mapFastPathRunToGoalOutcome(
 					actionsDelta,
 					checkpoint,
 					costDeltaUsd: fastResult.costDeltaUsd,
+					...fastPathUsage,
 					kind: "needs_attention",
 					reason: "fast_path:USER_PHYSICAL_PREEMPTED",
 					stagnantObservations: 0,
@@ -147,6 +154,7 @@ export function mapFastPathRunToGoalOutcome(
 			actionsDelta,
 			checkpoint,
 			costDeltaUsd: fastResult.costDeltaUsd,
+			...fastPathUsage,
 			kind: "needs_attention",
 			reason:
 				fastResult.detail === undefined
@@ -159,6 +167,7 @@ export function mapFastPathRunToGoalOutcome(
 		actionsDelta,
 		checkpoint,
 		costDeltaUsd: fastResult.costDeltaUsd,
+		...fastPathUsage,
 		kind: "continue",
 		nextRunAfterMs: 150,
 		stage: "operating",

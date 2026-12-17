@@ -112,6 +112,7 @@ export const DecisionVerdictSchema = z
 		chosenOptionId: OptionIdSchema,
 		inputTokens: z.number().int().nonnegative(),
 		latencyMs: z.number().nonnegative(),
+		outputTokens: z.number().int().nonnegative().optional(),
 		screenIrreversibleRiskProb: Prob01Schema,
 		stuckOrModalProb: Prob01Schema,
 		subgoalDoneProb: Prob01Schema,
@@ -171,6 +172,7 @@ export const TargetedRiskVerifyVerdictSchema = z.object({
 	inputTokens: z.number().int().nonnegative(),
 	irreversibleHarmProb: Prob01Schema,
 	latencyMs: z.number().nonnegative(),
+	outputTokens: z.number().int().nonnegative().optional(),
 });
 export type TargetedRiskVerifyVerdict = z.infer<typeof TargetedRiskVerifyVerdictSchema>;
 

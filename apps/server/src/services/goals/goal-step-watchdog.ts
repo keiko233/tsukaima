@@ -1,7 +1,9 @@
+import type { GoalToolActivityEvent, GoalToolActivityListener } from "./goal-tool-activity.ts";
+
 /** Subscribes to tool activity for a Goal's durable conversation; returns an unsubscribe. */
 export type GoalToolActivitySubscriber = (
 	durableConversationId: string,
-	listener: () => void,
+	listener: GoalToolActivityListener,
 ) => () => void;
 
 export interface GoalStepWatchdogOptions {
@@ -11,7 +13,9 @@ export interface GoalStepWatchdogOptions {
 	readonly maxMs: number;
 	readonly onExpire: (reason: string) => void;
 	/** Optional activity source; every signal counts as a tool call. Unsubscribed on dispose. */
-	readonly subscribeActivity?: ((listener: () => void) => (() => void) | undefined) | undefined;
+	readonly subscribeActivity?:
+		| ((listener: GoalToolActivityListener) => (() => void) | undefined)
+		| undefined;
 }
 
 export interface GoalStepWatchdog {
@@ -70,7 +74,7 @@ export function createGoalStepWatchdog(options: GoalStepWatchdogOptions): GoalSt
 	capTimer = setTimeout(() => trip(`step_timeout:cap_${maxMs}ms`), maxMs);
 	capTimer.unref?.();
 
-	const touch = (): void => {
+	const touch = (_activity?: GoalToolActivityEvent): void => {
 		if (settled) return;
 		signalCount += 1;
 		armIdle();

@@ -7,6 +7,7 @@ import {
 	FastInputAction,
 	FastPathPolicySchema,
 	goalBudgetSchema,
+	goalStepEventPayloadSchema,
 	goalUsageSchema,
 	SubGoalSpecSchema,
 	type ActionChunk,
@@ -570,6 +571,36 @@ describe("Cloud Decision Fast-Path server engine & crash-safe checkpoint fencing
 			const preempted = await runGoalToStatus(h, "paused", "linux:preempt");
 			expect(uploads).toBe(0);
 			expect(preempted.checkpoint.note).toContain("USER_PHYSICAL_PREEMPTED");
+			await h.service.stop();
+		});
+	});
+
+	test("traces Planner observe and Fast-Path iterations as step events and counts Fast-Path usage", async () => {
+		await withTestDb(async (db) => {
+			let turn = 0;
+			const client = makeClient(async () =>
+				++turn <= 2 ? mockVerdict("e001") : mockVerdict("sys:wait_500ms", { done: 0.95 }),
+			);
+			let plannerTurns = 0;
+			const plannerTurn: GoalModelTurnPort["runGoalTurn"] = async () =>
+				++plannerTurns === 1
+					? fastReply({ estimatedDynamicSteps: 5 })
+					: { text: "GOAL_DONE: traced" };
+			const h = setupHarness(db, makeStubPort(), client, plannerTurn);
+
+			const goal = await runGoalToStatus(h, "completed");
+			const steps = h.repo
+				.listEvents(goal.id, 0, 200, true)
+				.filter((event) => event.eventType === "step")
+				.map((event) => goalStepEventPayloadSchema.parse(event.payload));
+			expect(steps.some((step) => step.source === "planner" && step.kind === "observe")).toBe(true);
+			const fastSteps = steps.filter((step) => step.source === "fast_path");
+			expect(fastSteps.length).toBeGreaterThanOrEqual(3);
+			expect(fastSteps.some((step) => step.modelRole === "decision.fast")).toBe(true);
+			expect(fastSteps.at(-1)?.exitReason).toBeDefined();
+			expect(JSON.stringify(steps)).not.toContain("base64");
+			expect(goal.usage.fastPathSteps).toBeGreaterThan(0);
+			expect(goal.usage.fastPathTurns).toBeGreaterThan(0);
 			await h.service.stop();
 		});
 	});

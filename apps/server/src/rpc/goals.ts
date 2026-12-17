@@ -47,6 +47,7 @@ export const adminGoalsRouter = {
 				input.goalId,
 				input.afterSeq ?? 0,
 				input.limit ?? 100,
+				input.tail ?? false,
 			),
 		]),
 	),
