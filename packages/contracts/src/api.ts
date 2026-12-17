@@ -15,4 +15,5 @@ export * from "./api/live-events.ts";
 export * from "./api/live-runs.ts";
 export * from "./api/policy-and-personas.ts";
 export * from "./api/memories-and-snapshots.ts";
+export * from "./api/contract-realtime.ts";
 export * from "./api/contract.ts";
