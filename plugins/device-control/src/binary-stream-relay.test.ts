@@ -256,6 +256,7 @@ describe("Protocol v2 binary gateway, stream relay hub, and live console passthr
 			expect(v2Welcome?.nodeId).toBe("node-v2");
 			expect(v2Welcome?.protocolVersion).toBe(2);
 			expect(v2Welcome?.binaryFrames).toBe(true);
+			expect(v2Welcome?.blockedAppPatterns).toEqual(["1password", "keepass"]);
 
 			const v2Caps = harness.gateway.getNodeCapabilities("linux:main");
 			expect(v2Caps).toEqual({
@@ -309,6 +310,48 @@ describe("Protocol v2 binary gateway, stream relay hub, and live console passthr
 		} finally {
 			v2Ws?.close();
 			v1Ws?.close();
+			await harness.cleanup();
+		}
+	});
+
+	test("re-syncs blockedAppPatterns to connected nodes on config change", async () => {
+		const harness = await createBinaryHarness();
+		let ws: WebSocket | undefined;
+		try {
+			const messages: DeviceHostEnvelope[] = [];
+			ws = await openWs(harness.nodeEndpoint);
+			ws.addEventListener("message", (event) => {
+				if (typeof event.data === "string") {
+					messages.push(JSON.parse(event.data) as DeviceHostEnvelope);
+				}
+			});
+			ws.send(
+				JSON.stringify({
+					nodeId: "node-config-sync",
+					nodeName: "Synthetic Agent",
+					targets: [makeTarget("linux:sync")],
+					type: "node.hello",
+					version: "0.65.0",
+				}),
+			);
+			const welcomeMessages = (): Extract<DeviceHostEnvelope, { type: "host.welcome" }>[] =>
+				messages.filter(
+					(m): m is Extract<DeviceHostEnvelope, { type: "host.welcome" }> =>
+						m.type === "host.welcome",
+				);
+			await waitFor(() => welcomeMessages().length >= 1);
+			expect(welcomeMessages().at(-1)?.blockedAppPatterns).toEqual(["1password", "keepass"]);
+
+			await harness.gateway.configure(
+				parseDeviceControlConfig({
+					blockedAppPatterns: "acmevault, tsukaima webui",
+					enabled: true,
+				}),
+			);
+			await waitFor(() => welcomeMessages().length >= 2);
+			expect(welcomeMessages().at(-1)?.blockedAppPatterns).toEqual(["acmevault", "tsukaima webui"]);
+		} finally {
+			ws?.close();
 			await harness.cleanup();
 		}
 	});

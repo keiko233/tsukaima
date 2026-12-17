@@ -573,6 +573,8 @@ pub enum HostEnvelope {
         extensions: Option<Vec<String>>,
         #[serde(default)]
         agent_boot_nonce: Option<String>,
+        #[serde(default)]
+        blocked_app_patterns: Option<Vec<String>>,
     },
     #[serde(rename = "host.command", rename_all = "camelCase")]
     Command {

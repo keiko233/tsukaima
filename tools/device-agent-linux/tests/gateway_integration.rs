@@ -83,7 +83,8 @@ async fn end_to_end_gateway_handshake_binary_observe_stream_and_fast_input() {
             "acceptedAtMs": 1765820000000u64,
             "heartbeatIntervalMs": 30000,
             "protocolVersion": 2,
-            "binaryFrames": true
+            "binaryFrames": true,
+            "blockedAppPatterns": ["acmevault", "tsukaima webui"]
         });
         ws.send(Message::Text(welcome.to_string().into()))
             .await
@@ -267,6 +268,7 @@ async fn end_to_end_gateway_handshake_binary_observe_stream_and_fast_input() {
         ShellExecutor::new(true),
         outbound_tx,
     );
+    let router_for_assert = Arc::clone(&router);
 
     let cfg = GatewayClientConfig {
         gateway_url: format!("ws://{addr}/api/device-control/ws"),
@@ -287,6 +289,12 @@ async fn end_to_end_gateway_handshake_binary_observe_stream_and_fast_input() {
     let (client_res, server_res) = tokio::join!(client.run_once(shutdown_rx), server_task);
     client_res.unwrap();
     server_res.unwrap();
+
+    let synced_patterns = router_for_assert.blocked_app_patterns();
+    assert!(synced_patterns.iter().any(|pattern| pattern == "acmevault"));
+    assert!(synced_patterns
+        .iter()
+        .any(|pattern| pattern == "tsukaima webui"));
 
     let events = input.recorded_events();
     assert!(events.iter().any(|e| matches!(

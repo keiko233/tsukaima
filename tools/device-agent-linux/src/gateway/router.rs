@@ -1,7 +1,8 @@
 //! Command & binary fenced fast-input router for the Tsukaima Linux device agent.
 
 use crate::a11y::toplevel_privacy::{
-    matches_focus_window_hash, scan_live_toplevel_privacy, PixelRedactionRect, PrivacyScanOutcome,
+    is_sensitive_window_with_patterns, matches_focus_window_hash, point10k_in_redaction_rects,
+    scan_live_toplevel_privacy, PixelRedactionRect, PrivacyScanOutcome,
 };
 use crate::a11y::AccessibilityBackend;
 use crate::capture::encoder::{
@@ -50,6 +51,27 @@ pub enum OutboundWsMessage {
     Binary(Bytes),
 }
 
+#[derive(Default)]
+struct BlockedAppPatterns {
+    local: Vec<String>,
+    synced: Vec<String>,
+}
+
+fn normalize_blocked_patterns<I>(patterns: I) -> Vec<String>
+where
+    I: IntoIterator<Item = String>,
+{
+    let mut out = Vec::new();
+    for pattern in patterns {
+        let normalized = pattern.trim().to_ascii_lowercase();
+        if normalized.is_empty() || out.iter().any(|existing| existing == &normalized) {
+            continue;
+        }
+        out.push(normalized);
+    }
+    out
+}
+
 fn encode_unannotated_observe_frame(
     raw_frame: &RawFrame,
     roi: Option<NormalizedBounds>,
@@ -91,6 +113,7 @@ pub struct AgentRouter {
     active_runner_epoch: AtomicU64,
     active_takeover_epoch: AtomicU64,
     streams: Mutex<HashMap<u8, ActiveStream>>,
+    blocked_app_patterns: Mutex<BlockedAppPatterns>,
     #[cfg(test)]
     privacy_scan_override: Mutex<Option<PrivacyScanOutcome>>,
 }
@@ -221,6 +244,7 @@ impl AgentRouter {
             active_runner_epoch: AtomicU64::new(0),
             active_takeover_epoch: AtomicU64::new(0),
             streams: Mutex::new(HashMap::new()),
+            blocked_app_patterns: Mutex::new(BlockedAppPatterns::default()),
             #[cfg(test)]
             privacy_scan_override: Mutex::new(None),
         })
@@ -255,6 +279,39 @@ impl AgentRouter {
         self.a11y.active_app().or_else(|| self.capture.active_app())
     }
 
+    /// Adds local (CLI/env) Layer 0 blocked app/title patterns.
+    pub fn add_blocked_app_patterns(&self, patterns: &[String]) {
+        let normalized = normalize_blocked_patterns(patterns.iter().cloned());
+        if normalized.is_empty() {
+            return;
+        }
+        if let Ok(mut guard) = self.blocked_app_patterns.lock() {
+            guard.local.extend(normalized);
+            guard.local = normalize_blocked_patterns(std::mem::take(&mut guard.local));
+        }
+    }
+
+    /// Replaces dynamic `blockedAppPatterns` synced from the gateway handshake/config.
+    pub fn set_synced_blocked_app_patterns(&self, patterns: Vec<String>) {
+        if let Ok(mut guard) = self.blocked_app_patterns.lock() {
+            guard.synced = normalize_blocked_patterns(patterns);
+        }
+    }
+
+    pub fn blocked_app_patterns(&self) -> Vec<String> {
+        let Ok(guard) = self.blocked_app_patterns.lock() else {
+            return Vec::new();
+        };
+        normalize_blocked_patterns(
+            guard
+                .local
+                .iter()
+                .chain(guard.synced.iter())
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    }
+
     #[cfg(test)]
     fn set_privacy_scan_override(&self, outcome: Option<PrivacyScanOutcome>) {
         if let Ok(mut guard) = self.privacy_scan_override.lock() {
@@ -278,6 +335,7 @@ impl AgentRouter {
         {
             return outcome;
         }
+        let extra_blocked_patterns = self.blocked_app_patterns();
         scan_live_toplevel_privacy(
             self.capture.backend_name(),
             requested_output_id,
@@ -285,6 +343,7 @@ impl AgentRouter {
             self.preempt.topology_version(),
             active_app,
             fallback_frame,
+            &extra_blocked_patterns,
         )
         .await
     }
@@ -1026,6 +1085,32 @@ impl AgentRouter {
             );
         }
 
+        let blocked_patterns = self.blocked_app_patterns();
+        let scan_active_app = self.current_active_app();
+        let privacy_redaction_rects = match self
+            .scan_privacy(
+                Some(&chunk.output_frame.output_id),
+                false,
+                scan_active_app.as_ref(),
+                &chunk.output_frame,
+            )
+            .await
+        {
+            PrivacyScanOutcome::Allowed {
+                redaction_rects_px, ..
+            } => redaction_rects_px,
+            PrivacyScanOutcome::Blocked { code, detail, .. } => {
+                return self.abort_action_chunk(
+                    target_id,
+                    0,
+                    total_steps,
+                    runner_epoch,
+                    FastPathExitReason::PrivacyToplevelBlocked,
+                    format!("{code}: {detail}"),
+                );
+            }
+        };
+
         for step in &chunk.steps {
             // Re-verify fence & focus window hash prior to every step
             if let Err((reason, detail)) =
@@ -1053,6 +1138,28 @@ impl AgentRouter {
                         "focused window drifted away from expected '{}'",
                         chunk.expected_focus_window_hash
                     ),
+                );
+            }
+
+            let focused_sensitive = active_app.as_ref().is_some_and(|app| {
+                is_sensitive_window_with_patterns(
+                    app.app_id.as_deref(),
+                    app.title.as_deref(),
+                    &blocked_patterns,
+                ) || is_sensitive_window_with_patterns(
+                    app.package_name.as_deref(),
+                    None,
+                    &blocked_patterns,
+                )
+            });
+            if focused_sensitive {
+                return self.abort_action_chunk(
+                    target_id,
+                    completed_steps,
+                    total_steps,
+                    runner_epoch,
+                    FastPathExitReason::PrivacyToplevelBlocked,
+                    "focused window is a sensitive or self-UI surface",
                 );
             }
 
@@ -1167,6 +1274,25 @@ impl AgentRouter {
                             "click step missing both targetId and point10k",
                         );
                     };
+
+                    if point10k_in_redaction_rects(
+                        resolved_pt10k,
+                        chunk.output_frame.physical_capture_size.width,
+                        chunk.output_frame.physical_capture_size.height,
+                        &privacy_redaction_rects,
+                    ) {
+                        return self.abort_action_chunk(
+                            target_id,
+                            completed_steps,
+                            total_steps,
+                            runner_epoch,
+                            FastPathExitReason::PrivacyToplevelBlocked,
+                            format!(
+                                "resolved click point ({}, {}) lands inside a redacted Layer 0 region",
+                                resolved_pt10k[0], resolved_pt10k[1]
+                            ),
+                        );
+                    }
 
                     let (lx, ly) = chunk
                         .output_frame
@@ -2734,5 +2860,161 @@ mod tests {
         assert_eq!(redacted.0, [0, 0, 0, 255]);
         let untouched = decoded.get_pixel(5, 5);
         assert_eq!(untouched.0, [180, 80, 40, 255]);
+    }
+
+    fn test_output_frame(width: u32, height: u32) -> OutputCoordinateFrame {
+        OutputCoordinateFrame {
+            output_id: "DP-1".into(),
+            topology_version: 1,
+            physical_capture_size: Resolution { width, height },
+            logical_inject_size: Resolution { width, height },
+            scale_milli: 1_000,
+            transform_rot: 0,
+            output_logical_origin: Some((0, 0)),
+            global_desktop_logical_rect: None,
+        }
+    }
+
+    fn click_chunk(
+        fence: DualFenceToken,
+        output_frame: OutputCoordinateFrame,
+        point10k: [u16; 2],
+    ) -> ActionChunk {
+        ActionChunk {
+            fence,
+            output_frame,
+            reference_frame_seq: 1,
+            expected_focus_window_hash: "mock-win-1".into(),
+            steps: vec![FastActionStep::Click {
+                output_id: "DP-1".into(),
+                target_id: None,
+                point10k: Some(point10k),
+                button: "left".into(),
+                require_cas_lock: false,
+            }],
+            abort_on_stagnation: true,
+            resolved_candidates: Vec::new(),
+            resolved_text_slots: HashMap::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn act_chunk_rejects_sensitive_focused_window_and_synced_blocked_app() {
+        let cap = Arc::new(MockCaptureBackend::new(200, 100));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let preempt = PreemptCoordinator::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let router = AgentRouter::with_runtime(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp.clone(),
+            a11y.clone(),
+            MockClipboardBackend::new(true),
+            preempt.clone(),
+            InFlightMotionWindow::new(),
+            ShellExecutor::new(false),
+            tx,
+        );
+        let output_frame = test_output_frame(200, 100);
+
+        a11y.set_active_app(Some(ActiveApp {
+            app_id: Some("firefox".into()),
+            package_name: Some("firefox".into()),
+            pid: Some(1),
+            title: Some("Tsukaima WebUI".into()),
+            window_id: Some("mock-win-1".into()),
+        }));
+        let webui_res = router
+            .handle_act_chunk(
+                "linux:display:0".into(),
+                click_chunk(preempt.current_fence(1), output_frame.clone(), [500, 500]),
+            )
+            .await;
+        assert!(!webui_res.ok);
+        assert_eq!(
+            webui_res.aborted_reason,
+            Some(FastPathExitReason::PrivacyToplevelBlocked)
+        );
+        assert!(inp.recorded_events().is_empty());
+
+        router.set_synced_blocked_app_patterns(vec!["acmevault".into()]);
+        a11y.set_active_app(Some(ActiveApp {
+            app_id: Some("AcmeVault".into()),
+            package_name: Some("AcmeVault".into()),
+            pid: Some(2),
+            title: Some("Synthetic Vault".into()),
+            window_id: Some("mock-win-1".into()),
+        }));
+        let blocked_res = router
+            .handle_act_chunk(
+                "linux:display:0".into(),
+                click_chunk(preempt.current_fence(1), output_frame, [500, 500]),
+            )
+            .await;
+        assert!(!blocked_res.ok);
+        assert_eq!(
+            blocked_res.aborted_reason,
+            Some(FastPathExitReason::PrivacyToplevelBlocked)
+        );
+        assert!(inp.recorded_events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn act_chunk_rejects_resolved_points_inside_redacted_rects() {
+        let cap = Arc::new(MockCaptureBackend::new(200, 100));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let preempt = PreemptCoordinator::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let router = AgentRouter::with_runtime(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp.clone(),
+            a11y,
+            MockClipboardBackend::new(true),
+            preempt.clone(),
+            InFlightMotionWindow::new(),
+            ShellExecutor::new(false),
+            tx,
+        );
+        let output_frame = test_output_frame(200, 100);
+        router.set_privacy_scan_override(Some(PrivacyScanOutcome::Allowed {
+            output_frame: output_frame.clone(),
+            redaction_rects_px: vec![PixelRedactionRect {
+                x: 120,
+                y: 20,
+                width: 40,
+                height: 40,
+            }],
+        }));
+
+        // Normalized (7000, 4000) -> physical (140, 40), inside the redacted rect.
+        let rejected = router
+            .handle_act_chunk(
+                "linux:display:0".into(),
+                click_chunk(preempt.current_fence(1), output_frame.clone(), [7000, 4000]),
+            )
+            .await;
+        assert!(!rejected.ok);
+        assert_eq!(
+            rejected.aborted_reason,
+            Some(FastPathExitReason::PrivacyToplevelBlocked)
+        );
+        assert!(inp.recorded_events().is_empty());
+
+        // Normalized (2000, 2000) -> physical (40, 20), outside the redacted rect.
+        let allowed = router
+            .handle_act_chunk(
+                "linux:display:0".into(),
+                click_chunk(preempt.current_fence(1), output_frame, [2000, 2000]),
+            )
+            .await;
+        assert!(allowed.ok, "safe click should proceed: {allowed:?}");
+        assert!(!inp.recorded_events().is_empty());
     }
 }

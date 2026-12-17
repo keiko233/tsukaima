@@ -24,6 +24,14 @@ impl BackendMode {
     }
 }
 
+/// Parses comma/newline-separated `blockedAppPatterns` into normalized lowercase tokens.
+pub fn parse_blocked_app_patterns(raw: &str) -> Vec<String> {
+    raw.split([',', '\n'])
+        .map(|item| item.trim().to_ascii_lowercase())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
 #[derive(Debug, Clone, Subcommand)]
 pub enum AgentCommand {
     /// Inspect display server, Portal D-Bus, GStreamer/grim, FFmpeg encoders, /dev/uinput, and AT-SPI2
@@ -131,6 +139,10 @@ pub struct AgentCli {
     #[arg(long, env = "TSUKAIMA_SCALE_FACTOR", default_value_t = 1.0)]
     pub scale_factor: f64,
 
+    /// Extra comma-separated app/title substrings redacted and blocked at Layer 0
+    #[arg(long, env = "TSUKAIMA_BLOCKED_APP_PATTERNS", default_value = "")]
+    pub blocked_app_patterns: String,
+
     /// Mock display width when using `--backend mock`
     #[arg(long, default_value_t = 1280)]
     pub mock_width: u32,
@@ -165,6 +177,7 @@ mod tests {
         assert!(top.command.is_none());
         assert_eq!(top.gateway_url.as_deref(), Some("ws://127.0.0.1:4310/ws"));
         assert_eq!(top.backend, BackendMode::Mock);
+        assert!(top.blocked_app_patterns.is_empty());
 
         let doc = AgentCli::try_parse_from(["tsukaima-device-agent", "doctor"]).unwrap();
         assert!(matches!(doc.command, Some(AgentCommand::Doctor)));
@@ -192,5 +205,14 @@ mod tests {
         let uninst =
             AgentCli::try_parse_from(["tsukaima-device-agent", "uninstall-service"]).unwrap();
         assert!(matches!(uninst.command, Some(AgentCommand::UninstallService)));
+    }
+
+    #[test]
+    fn parses_blocked_app_patterns_from_commas_and_newlines() {
+        assert_eq!(
+            parse_blocked_app_patterns(" AcmeVault, acme-vault\n ,"),
+            vec!["acmevault".to_string(), "acme-vault".to_string()]
+        );
+        assert!(parse_blocked_app_patterns(" , \n ").is_empty());
     }
 }

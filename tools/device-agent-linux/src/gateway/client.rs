@@ -165,6 +165,7 @@ impl GatewayClient {
                                     binary_frames,
                                     protocol_version,
                                     extensions,
+                                    blocked_app_patterns,
                                     ..
                                 }) => {
                                     let use_binary = binary_frames.unwrap_or(true)
@@ -174,6 +175,8 @@ impl GatewayClient {
                                         .as_ref()
                                         .is_some_and(|exts| exts.iter().any(|e| e == TSKB_EXT_FENCE_V1));
                                     self.router.set_fence_ext_negotiated(fence_negotiated);
+                                    self.router
+                                        .set_synced_blocked_app_patterns(blocked_app_patterns.unwrap_or_default());
                                     let clamped = heartbeat_interval_ms.clamp(1_000, 60_000);
                                     heartbeat_interval = Some(tokio::time::interval(
                                         Duration::from_millis(clamped),

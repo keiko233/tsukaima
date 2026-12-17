@@ -187,6 +187,7 @@ export const deviceHostEnvelopeSchema = z.discriminatedUnion("type", [
 		acceptedAtMs: z.number().int().nonnegative(),
 		agentBootNonce: HexNonce64Schema.optional(),
 		binaryFrames: z.boolean().optional(),
+		blockedAppPatterns: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
 		extensions: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
 		heartbeatIntervalMs: z.number().int().min(1_000).max(60_000),
 		nodeId: z.string().trim().min(1).max(128),

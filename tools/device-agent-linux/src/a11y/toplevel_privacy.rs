@@ -81,6 +81,7 @@ const SENSITIVE_TITLE_PATTERNS: &[&str] = &[
     "authenticate",
     "unlock keyring",
     "pinentry",
+    "tsukaima webui",
 ];
 
 const SENSITIVE_LAYER_NAMESPACES: &[&str] = &[
@@ -104,14 +105,24 @@ const SENSITIVE_LAYER_NAMESPACES: &[&str] = &[
 /// Classifies whether a toplevel window (`app_id`/`class` + `title`) is a sensitive credential,
 /// payment, or privilege-escalation surface.
 pub fn is_sensitive_window(app_id: Option<&str>, title: Option<&str>) -> bool {
-    if let Some(app) = app_id {
-        let lower = app.to_ascii_lowercase();
+    is_sensitive_window_with_patterns(app_id, title, &[])
+}
+
+/// Same as [`is_sensitive_window`], plus extra dynamic `blockedAppPatterns` synced from the
+/// gateway/plugin config. Matching is case-insensitive substring matching on app id or title.
+pub fn is_sensitive_window_with_patterns(
+    app_id: Option<&str>,
+    title: Option<&str>,
+    extra_patterns: &[String],
+) -> bool {
+    let app_lower = app_id.map(str::to_ascii_lowercase);
+    let title_lower = title.map(str::to_ascii_lowercase);
+    if let Some(ref lower) = app_lower {
         if SENSITIVE_APP_PATTERNS.iter().any(|pat| lower.contains(pat)) {
             return true;
         }
     }
-    if let Some(t) = title {
-        let lower = t.to_ascii_lowercase();
+    if let Some(ref lower) = title_lower {
         if SENSITIVE_TITLE_PATTERNS
             .iter()
             .any(|pat| lower.contains(pat))
@@ -119,7 +130,45 @@ pub fn is_sensitive_window(app_id: Option<&str>, title: Option<&str>) -> bool {
             return true;
         }
     }
+    for pattern in extra_patterns {
+        let needle = pattern.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            continue;
+        }
+        let matches_app = app_lower
+            .as_deref()
+            .is_some_and(|lower| lower.contains(&needle));
+        let matches_title = title_lower
+            .as_deref()
+            .is_some_and(|lower| lower.contains(&needle));
+        if matches_app || matches_title {
+            return true;
+        }
+    }
     false
+}
+
+/// Returns `true` when a resolved `0..=10_000` point lands inside any full-frame physical
+/// redaction rectangle.
+pub fn point10k_in_redaction_rects(
+    point10k: [u16; 2],
+    frame_width: u32,
+    frame_height: u32,
+    rects: &[PixelRedactionRect],
+) -> bool {
+    if rects.is_empty() || frame_width == 0 || frame_height == 0 {
+        return false;
+    }
+    let px = ((point10k[0].min(10_000) as u64 * frame_width as u64) / 10_000)
+        .min((frame_width - 1) as u64) as u32;
+    let py = ((point10k[1].min(10_000) as u64 * frame_height as u64) / 10_000)
+        .min((frame_height - 1) as u64) as u32;
+    rects.iter().any(|r| {
+        px >= r.x
+            && px < r.x.saturating_add(r.width)
+            && py >= r.y
+            && py < r.y.saturating_add(r.height)
+    })
 }
 
 /// Classifies whether a `zwlr_layer_shell_v1` `top` (level 2) or `overlay` (level 3) surface
@@ -282,6 +331,28 @@ pub fn evaluate_hyprland_privacy_json(
     topology_version: u64,
     fallback_frame: &OutputCoordinateFrame,
 ) -> Result<PrivacyScanOutcome, String> {
+    evaluate_hyprland_privacy_json_with_patterns(
+        monitors_json,
+        clients_json,
+        layers_json,
+        requested_output_id,
+        topology_version,
+        fallback_frame,
+        &[],
+    )
+}
+
+/// Evaluates Hyprland privacy JSON with extra dynamic `blockedAppPatterns`.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_hyprland_privacy_json_with_patterns(
+    monitors_json: &str,
+    clients_json: &str,
+    layers_json: &str,
+    requested_output_id: Option<&str>,
+    topology_version: u64,
+    fallback_frame: &OutputCoordinateFrame,
+    extra_blocked_patterns: &[String],
+) -> Result<PrivacyScanOutcome, String> {
     let monitors: Vec<HyprMonitor> = serde_json::from_str(monitors_json)
         .map_err(|e| format!("invalid hyprctl monitors JSON: {e}"))?;
     let clients: Vec<HyprClient> = serde_json::from_str(clients_json)
@@ -363,7 +434,11 @@ pub fn evaluate_hyprland_privacy_json(
         } else {
             client.initial_class.as_str()
         };
-        let sensitive = is_sensitive_window(Some(app_class), Some(&client.title));
+        let sensitive = is_sensitive_window_with_patterns(
+            Some(app_class),
+            Some(&client.title),
+            extra_blocked_patterns,
+        );
         if !sensitive {
             continue;
         }
@@ -572,6 +647,23 @@ pub fn evaluate_sway_tree_privacy_json(
     topology_version: u64,
     fallback_frame: &OutputCoordinateFrame,
 ) -> Result<PrivacyScanOutcome, String> {
+    evaluate_sway_tree_privacy_json_with_patterns(
+        tree_json,
+        requested_output_id,
+        topology_version,
+        fallback_frame,
+        &[],
+    )
+}
+
+/// Evaluates Sway privacy JSON with extra dynamic `blockedAppPatterns`.
+pub fn evaluate_sway_tree_privacy_json_with_patterns(
+    tree_json: &str,
+    requested_output_id: Option<&str>,
+    topology_version: u64,
+    fallback_frame: &OutputCoordinateFrame,
+    extra_blocked_patterns: &[String],
+) -> Result<PrivacyScanOutcome, String> {
     let root: SwayNode =
         serde_json::from_str(tree_json).map_err(|e| format!("invalid sway tree JSON: {e}"))?;
 
@@ -675,7 +767,7 @@ pub fn evaluate_sway_tree_privacy_json(
                 .as_ref()
                 .and_then(|p| p.title.as_deref())
         });
-        if !is_sensitive_window(app_id, title) {
+        if !is_sensitive_window_with_patterns(app_id, title, extra_blocked_patterns) {
             continue;
         }
         if win.focused {
@@ -722,8 +814,29 @@ pub fn evaluate_unenumerable_wayland_compositor(
     active_app: Option<&ActiveApp>,
     fallback_frame: &OutputCoordinateFrame,
 ) -> PrivacyScanOutcome {
+    evaluate_unenumerable_wayland_compositor_with_patterns(
+        compositor_label,
+        privacy_fail_closed,
+        active_app,
+        fallback_frame,
+        &[],
+    )
+}
+
+/// Evaluates unenumerable-wayland behavior with extra dynamic `blockedAppPatterns`.
+pub fn evaluate_unenumerable_wayland_compositor_with_patterns(
+    compositor_label: &str,
+    privacy_fail_closed: bool,
+    active_app: Option<&ActiveApp>,
+    fallback_frame: &OutputCoordinateFrame,
+    extra_blocked_patterns: &[String],
+) -> PrivacyScanOutcome {
     if let Some(app) = active_app {
-        if is_sensitive_window(app.app_id.as_deref(), app.title.as_deref()) {
+        if is_sensitive_window_with_patterns(
+            app.app_id.as_deref().or(app.package_name.as_deref()),
+            app.title.as_deref(),
+            extra_blocked_patterns,
+        ) {
             return PrivacyScanOutcome::Blocked {
                 reason: FastPathExitReason::PrivacyToplevelBlocked,
                 code: PRIVACY_TOPLEVEL_BLOCKED_CODE,
@@ -758,10 +871,15 @@ pub async fn scan_live_toplevel_privacy(
     topology_version: u64,
     active_app: Option<&ActiveApp>,
     fallback_frame: &OutputCoordinateFrame,
+    extra_blocked_patterns: &[String],
 ) -> PrivacyScanOutcome {
     // 1. Always check active focused app first across all backends (including mock & X11)
     if let Some(app) = active_app {
-        if is_sensitive_window(app.app_id.as_deref(), app.title.as_deref()) {
+        if is_sensitive_window_with_patterns(
+            app.app_id.as_deref().or(app.package_name.as_deref()),
+            app.title.as_deref(),
+            extra_blocked_patterns,
+        ) {
             return PrivacyScanOutcome::Blocked {
                 reason: FastPathExitReason::PrivacyToplevelBlocked,
                 code: PRIVACY_TOPLEVEL_BLOCKED_CODE,
@@ -789,42 +907,46 @@ pub async fn scan_live_toplevel_privacy(
             .await
             .unwrap_or_default();
         if let (Some(m_json), Some(c_json)) = (mons, clients) {
-            if let Ok(outcome) = evaluate_hyprland_privacy_json(
+            if let Ok(outcome) = evaluate_hyprland_privacy_json_with_patterns(
                 &m_json,
                 &c_json,
                 &layers,
                 requested_output_id,
                 topology_version,
                 fallback_frame,
+                extra_blocked_patterns,
             ) {
                 return outcome;
             }
         }
-        return evaluate_unenumerable_wayland_compositor(
+        return evaluate_unenumerable_wayland_compositor_with_patterns(
             "Hyprland (IPC failed)",
             privacy_fail_closed,
             active_app,
             fallback_frame,
+            extra_blocked_patterns,
         );
     }
 
     // 3. Sway IPC (`swaymsg -t get_tree`)
     if std::env::var_os("SWAYSOCK").is_some() {
         if let Some(tree_json) = run_cmd_stdout("swaymsg", &["-t", "get_tree"]).await {
-            if let Ok(outcome) = evaluate_sway_tree_privacy_json(
+            if let Ok(outcome) = evaluate_sway_tree_privacy_json_with_patterns(
                 &tree_json,
                 requested_output_id,
                 topology_version,
                 fallback_frame,
+                extra_blocked_patterns,
             ) {
                 return outcome;
             }
         }
-        return evaluate_unenumerable_wayland_compositor(
+        return evaluate_unenumerable_wayland_compositor_with_patterns(
             "Sway (IPC failed)",
             privacy_fail_closed,
             active_app,
             fallback_frame,
+            extra_blocked_patterns,
         );
     }
 
@@ -833,11 +955,12 @@ pub async fn scan_live_toplevel_privacy(
         let desktop = std::env::var("XDG_CURRENT_DESKTOP")
             .or_else(|_| std::env::var("DESKTOP_SESSION"))
             .unwrap_or_else(|_| "unknown-wayland".to_string());
-        return evaluate_unenumerable_wayland_compositor(
+        return evaluate_unenumerable_wayland_compositor_with_patterns(
             &desktop,
             privacy_fail_closed,
             active_app,
             fallback_frame,
+            extra_blocked_patterns,
         );
     }
 
@@ -1131,5 +1254,229 @@ mod tests {
                 PrivacyScanOutcome::Allowed { .. }
             ));
         }
+    }
+
+    #[test]
+    fn tsukaima_webui_and_dynamic_blocked_patterns_are_sensitive() {
+        assert!(is_sensitive_window(
+            Some("firefox"),
+            Some("Tsukaima WebUI — Co-Pilot")
+        ));
+        assert!(is_sensitive_window(Some("firefox"), Some("Tsukaima WebUI")));
+        assert!(!is_sensitive_window(
+            Some("firefox"),
+            Some("Synthetic Documentation")
+        ));
+        assert!(is_sensitive_window_with_patterns(
+            Some("AcmeVault"),
+            None,
+            &["acmevault".to_string()]
+        ));
+        assert!(is_sensitive_window_with_patterns(
+            None,
+            Some("Acme Vault Login"),
+            &["acme vault".to_string()]
+        ));
+        assert!(!is_sensitive_window_with_patterns(
+            Some("firefox"),
+            Some("Synthetic Documentation"),
+            &["acmevault".to_string()]
+        ));
+    }
+
+    #[test]
+    fn hyprland_redacts_unfocused_self_webui_and_dynamic_blocked_panes() {
+        let monitors = r#"[{
+            "id": 0,
+            "name": "DP-1",
+            "width": 1920,
+            "height": 1080,
+            "scale": 1.0,
+            "x": 0,
+            "y": 0,
+            "transform": 0,
+            "activeWorkspace": { "id": 1, "name": "1" }
+        }]"#;
+        let clients = r#"[
+            {
+                "address": "0x101",
+                "mapped": true,
+                "hidden": false,
+                "at": [0, 0],
+                "size": [960, 1080],
+                "workspace": { "id": 1, "name": "1" },
+                "monitor": 0,
+                "class": "firefox",
+                "title": "Synthetic Documentation",
+                "focused": true,
+                "focusHistoryID": 0
+            },
+            {
+                "address": "0x102",
+                "mapped": true,
+                "hidden": false,
+                "at": [960, 0],
+                "size": [960, 1080],
+                "workspace": { "id": 1, "name": "1" },
+                "monitor": 0,
+                "class": "firefox",
+                "title": "Tsukaima WebUI",
+                "focused": false,
+                "focusHistoryID": 1
+            },
+            {
+                "address": "0x103",
+                "mapped": true,
+                "hidden": false,
+                "at": [0, 0],
+                "size": [480, 480],
+                "workspace": { "id": 1, "name": "1" },
+                "monitor": 0,
+                "class": "AcmeVault",
+                "title": "Synthetic Vault",
+                "focused": false,
+                "focusHistoryID": 2
+            }
+        ]"#;
+        let patterns = vec!["acmevault".to_string()];
+        let outcome = evaluate_hyprland_privacy_json_with_patterns(
+            monitors,
+            clients,
+            "{}",
+            Some("DP-1"),
+            4,
+            &sample_fallback_frame(),
+            &patterns,
+        )
+        .unwrap();
+        match outcome {
+            PrivacyScanOutcome::Allowed {
+                redaction_rects_px, ..
+            } => {
+                assert!(redaction_rects_px.contains(&PixelRedactionRect {
+                    x: 960,
+                    y: 0,
+                    width: 960,
+                    height: 1080,
+                }));
+                assert!(redaction_rects_px.contains(&PixelRedactionRect {
+                    x: 0,
+                    y: 0,
+                    width: 480,
+                    height: 480,
+                }));
+            }
+            other => panic!("expected Allowed with redactions, got {other:?}"),
+        }
+
+        let focused_webui = clients
+            .replace(r#""focused": true,"#, r#""focused": false,"#)
+            .replace(
+                r#""title": "Tsukaima WebUI",
+                "focused": false"#,
+                r#""title": "Tsukaima WebUI",
+                "focused": true"#,
+            );
+        let blocked = evaluate_hyprland_privacy_json_with_patterns(
+            monitors,
+            &focused_webui,
+            "{}",
+            Some("DP-1"),
+            4,
+            &sample_fallback_frame(),
+            &patterns,
+        )
+        .unwrap();
+        assert!(matches!(
+            blocked,
+            PrivacyScanOutcome::Blocked {
+                reason: FastPathExitReason::PrivacyToplevelBlocked,
+                code: "PRIVACY_TOPLEVEL_BLOCKED",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn sway_redacts_unfocused_self_webui_pane() {
+        let sway_tree = r#"{
+            "type": "root",
+            "nodes": [{
+                "type": "output",
+                "name": "eDP-1",
+                "scale": 1.0,
+                "transform": "normal",
+                "current_workspace": "2",
+                "rect": { "x": 0, "y": 0, "width": 1920, "height": 1080 },
+                "nodes": [{
+                    "type": "workspace",
+                    "name": "2",
+                    "nodes": [
+                        {
+                            "type": "con",
+                            "focused": true,
+                            "visible": true,
+                            "app_id": "Alacritty",
+                            "name": "synthetic-shell",
+                            "rect": { "x": 0, "y": 0, "width": 960, "height": 1080 }
+                        },
+                        {
+                            "type": "con",
+                            "focused": false,
+                            "visible": true,
+                            "app_id": "firefox",
+                            "name": "Tsukaima WebUI",
+                            "rect": { "x": 960, "y": 0, "width": 960, "height": 1080 }
+                        }
+                    ],
+                    "floating_nodes": []
+                }]
+            }]
+        }"#;
+        let outcome =
+            evaluate_sway_tree_privacy_json(sway_tree, Some("eDP-1"), 2, &sample_fallback_frame())
+                .unwrap();
+        match outcome {
+            PrivacyScanOutcome::Allowed {
+                redaction_rects_px, ..
+            } => {
+                assert_eq!(
+                    redaction_rects_px,
+                    vec![PixelRedactionRect {
+                        x: 960,
+                        y: 0,
+                        width: 960,
+                        height: 1080,
+                    }]
+                );
+            }
+            other => panic!("expected Allowed with self-WebUI redaction, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn point10k_in_redaction_rects_checks_clipped_full_frame_bounds() {
+        let rect = PixelRedactionRect {
+            x: 120,
+            y: 20,
+            width: 40,
+            height: 40,
+        };
+        assert!(point10k_in_redaction_rects([7000, 4000], 200, 100, &[rect]));
+        assert!(point10k_in_redaction_rects([6000, 2000], 200, 100, &[rect]));
+        assert!(!point10k_in_redaction_rects([200, 200], 200, 100, &[rect]));
+        assert!(!point10k_in_redaction_rects(
+            [8000, 2000],
+            200,
+            100,
+            &[rect]
+        ));
+        assert!(!point10k_in_redaction_rects(
+            [6000, 6000],
+            200,
+            100,
+            &[rect]
+        ));
+        assert!(!point10k_in_redaction_rects([7000, 4000], 200, 100, &[]));
     }
 }
