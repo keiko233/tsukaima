@@ -66,3 +66,18 @@ export {
 	type TsukaimaWorkspaceTurnInput,
 	type TsukaimaWorkspaceTurnResult,
 } from "./types.ts";
+export {
+	CHAT_STEP_WRAP_UP_PROMPT,
+	DEFAULT_MAX_CHAT_TOOL_STEPS,
+	DEVICE_HARD_CALL_THRESHOLD,
+	DEVICE_HARD_OBSERVE_THRESHOLD,
+	DEVICE_LOOP_TOOL_NAMES,
+	DEVICE_SOFT_CALL_THRESHOLD,
+	DEVICE_SOFT_OBSERVE_THRESHOLD,
+	buildStepGuardFallbackText,
+	evaluateChatStepGuard,
+	isDeviceLoopToolName,
+	recordRunToolGuardStep,
+	type ChatStepGuardEvaluation,
+	type ChatStepGuardKind,
+} from "./chat-host-step-guard.ts";

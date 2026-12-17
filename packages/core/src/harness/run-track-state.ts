@@ -18,14 +18,19 @@ export interface RunRoundDraft {
 
 export interface RunTrackState {
 	attempt: number;
+	consecutiveObserveCalls: number;
 	currentCallText: string;
 	currentCallToolNames: string[];
+	deviceToolCalls: number;
 	draftTools: Map<string, { argumentsText: string; callId: string; toolName: string }>;
 	failure: string | undefined;
+	forceWrapUp: boolean;
 	generationIndex: number;
 	generationStartedAtMs: number | undefined;
+	goalStarted: boolean;
 	kind: ChatRunKind;
 	lastFinishReason: string | null;
+	lastToolName: string | undefined;
 	lengthContinuations: number;
 	model: { readonly modelId: string; readonly providerId: string } | undefined;
 	narrationRound: number;
@@ -37,12 +42,15 @@ export interface RunTrackState {
 	runningRequest: string;
 	settled: boolean;
 	startedAtMs: number;
+	stepBudgetReached: boolean;
 	streamFlushAfterLineByGen: Map<number, number>;
 	streamFlushQueue: Promise<void>;
 	submissionRequestId: string | undefined;
 	toolCallRoundIndex: Map<string, number>;
 	tools: Map<string, LiveRunSnapshot["tools"][number]>;
+	totalToolCalls: number;
 	turns: number;
+	wrapUpContinuations: number;
 }
 
 export function createRunTrackState(input: {
@@ -55,14 +63,19 @@ export function createRunTrackState(input: {
 }): RunTrackState {
 	return {
 		attempt: 1,
+		consecutiveObserveCalls: 0,
 		currentCallText: "",
 		currentCallToolNames: [],
+		deviceToolCalls: 0,
 		draftTools: new Map(),
 		failure: undefined,
+		forceWrapUp: false,
 		generationIndex: 0,
 		generationStartedAtMs: undefined,
+		goalStarted: false,
 		kind: input.kind,
 		lastFinishReason: null,
+		lastToolName: undefined,
 		lengthContinuations: 0,
 		model: input.model,
 		narrationRound: 0,
@@ -74,12 +87,15 @@ export function createRunTrackState(input: {
 		runningRequest: input.runningRequest,
 		settled: false,
 		startedAtMs: input.startedAtMs,
+		stepBudgetReached: false,
 		streamFlushAfterLineByGen: new Map(),
 		streamFlushQueue: Promise.resolve(),
 		submissionRequestId: input.submissionRequestId,
 		toolCallRoundIndex: new Map(),
 		tools: new Map(),
+		totalToolCalls: 0,
 		turns: 0,
+		wrapUpContinuations: 0,
 	};
 }
 
