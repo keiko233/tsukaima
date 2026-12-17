@@ -327,17 +327,35 @@ export class AndroidAdbDriver implements DeviceDriver {
 						{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
 						resolution,
 					);
-					await this.requireAdb(serial, [
-						"shell",
-						"input",
-						"touchscreen",
-						"swipe",
-						String(pt.x),
-						String(pt.y),
-						String(end.x),
-						String(end.y),
-						String(step.durationMs ?? 280),
-					]);
+					if (step.holdStartMs !== undefined || step.holdEndMs !== undefined) {
+						const swipeDurationMs = step.durationMs ?? 280;
+						const swipeScript = buildAndroidMotionDragShellScript({
+							durationMs: swipeDurationMs,
+							endX: end.x,
+							endY: end.y,
+							holdEndMs: step.holdEndMs ?? 0,
+							holdStartMs: step.holdStartMs ?? 0,
+							startX: pt.x,
+							startY: pt.y,
+						});
+						await this.requireAdb(
+							serial,
+							["shell", "sh", "-c", swipeScript],
+							Math.max(5_000, swipeDurationMs + 3_000),
+						);
+					} else {
+						await this.requireAdb(serial, [
+							"shell",
+							"input",
+							"touchscreen",
+							"swipe",
+							String(pt.x),
+							String(pt.y),
+							String(end.x),
+							String(end.y),
+							String(step.durationMs ?? 280),
+						]);
+					}
 				} else if (step.action === "drag") {
 					const end = normalizedToPixel(
 						{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
@@ -348,6 +366,8 @@ export class AndroidAdbDriver implements DeviceDriver {
 						durationMs: dragDurationMs,
 						endX: end.x,
 						endY: end.y,
+						...(step.holdStartMs === undefined ? {} : { holdStartMs: step.holdStartMs }),
+						...(step.holdEndMs === undefined ? {} : { holdEndMs: step.holdEndMs }),
 						startX: pt.x,
 						startY: pt.y,
 					});

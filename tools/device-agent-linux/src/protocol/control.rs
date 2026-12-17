@@ -720,6 +720,19 @@ pub struct ObserveBinaryMeta {
     pub som_annotated: Option<bool>,
 }
 
+/// Inline base64 frame payload embedded in a JSON `ObservationResult.frame`
+/// when the binary frame channel was not negotiated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedFrame {
+    pub base64_data: String,
+    pub width: u32,
+    pub height: u32,
+    pub mime_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub som_annotated: Option<bool>,
+}
+
 /// Standard JSON observation result used when `includeFrame == false`, frame unavailable,
 /// privacy Fail-Closed blocked, or `binaryFrames` was not negotiated.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -752,6 +765,8 @@ pub struct ObservationResult {
     pub privacy_redacted_regions: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub som_annotated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<CapturedFrame>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -830,6 +845,10 @@ pub enum ActionStep {
         #[serde(default)]
         duration_ms: Option<u64>,
         #[serde(default)]
+        hold_start_ms: Option<u64>,
+        #[serde(default)]
+        hold_end_ms: Option<u64>,
+        #[serde(default)]
         target_ref: Option<String>,
         #[serde(default)]
         waypoints: Option<Vec<ActionWaypoint>>,
@@ -847,6 +866,10 @@ pub enum ActionStep {
         to_y: Option<f64>,
         #[serde(default)]
         duration_ms: Option<u64>,
+        #[serde(default)]
+        hold_start_ms: Option<u64>,
+        #[serde(default)]
+        hold_end_ms: Option<u64>,
         #[serde(default)]
         scale: Option<f64>,
         #[serde(default)]
@@ -1227,5 +1250,104 @@ mod tests {
             }
             other => panic!("unexpected step: {other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_pointer_and_touch_hold_timing() {
+        let raw = r#"{
+            "targetId": "android:waydroid-1",
+            "steps": [
+                {
+                    "kind": "pointer",
+                    "action": "drag",
+                    "x": 100,
+                    "y": 800,
+                    "toX": 500,
+                    "toY": 500,
+                    "durationMs": 400,
+                    "holdStartMs": 500,
+                    "holdEndMs": 250
+                },
+                {
+                    "kind": "touch",
+                    "action": "swipe",
+                    "x": 200,
+                    "y": 500,
+                    "toX": 800,
+                    "toY": 500,
+                    "durationMs": 220,
+                    "holdStartMs": 300
+                }
+            ]
+        }"#;
+        let request: ActRequest = serde_json::from_str(raw).unwrap();
+        assert_eq!(request.steps.len(), 2);
+        match &request.steps[0] {
+            ActionStep::Pointer {
+                hold_start_ms,
+                hold_end_ms,
+                ..
+            } => {
+                assert_eq!(*hold_start_ms, Some(500));
+                assert_eq!(*hold_end_ms, Some(250));
+            }
+            other => panic!("unexpected step: {other:?}"),
+        }
+        match &request.steps[1] {
+            ActionStep::Touch {
+                hold_start_ms,
+                hold_end_ms,
+                ..
+            } => {
+                assert_eq!(*hold_start_ms, Some(300));
+                assert_eq!(*hold_end_ms, None);
+            }
+            other => panic!("unexpected step: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn serializes_observation_result_with_captured_frame() {
+        let obs = ObservationResult {
+            target_id: "android:waydroid-1".into(),
+            captured_at_ms: 1_765_000_000_000,
+            resolution: Resolution {
+                width: 1920,
+                height: 1080,
+            },
+            active_app: None,
+            ui_nodes: None,
+            capture_backend: Some("scrcpy".into()),
+            input_backend: Some("adb-input+a11y".into()),
+            frame_unavailable_reason: None,
+            ui_tree_skipped_reason: None,
+            frame_seq: None,
+            candidates: None,
+            output_frame: None,
+            privacy_blocked_reason: None,
+            privacy_redacted_regions: None,
+            som_annotated: Some(true),
+            frame: Some(CapturedFrame {
+                base64_data: "iVBORw0KGgo=".into(),
+                width: 1920,
+                height: 1080,
+                mime_type: "image/png".into(),
+                som_annotated: Some(true),
+            }),
+        };
+        let v: serde_json::Value = serde_json::to_value(&obs).unwrap();
+        assert_eq!(v["frame"]["base64Data"], "iVBORw0KGgo=");
+        assert_eq!(v["frame"]["mimeType"], "image/png");
+        assert_eq!(v["frame"]["width"], 1920);
+        assert_eq!(v["frame"]["height"], 1080);
+        assert_eq!(v["frame"]["somAnnotated"], true);
+
+        let without_frame = ObservationResult {
+            frame: None,
+            som_annotated: None,
+            ..obs.clone()
+        };
+        let wv: serde_json::Value = serde_json::to_value(&without_frame).unwrap();
+        assert!(wv.get("frame").is_none());
     }
 }

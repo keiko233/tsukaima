@@ -204,6 +204,57 @@ describe("device-control contracts", () => {
 		}
 	});
 
+	test("accepts gesture hold timing on pointer drag and touch swipe steps", () => {
+		const drag = deviceActionStepSchema.parse({
+			action: "drag",
+			holdEndMs: 240,
+			holdStartMs: 120,
+			kind: "pointer",
+			toX: 600,
+			toY: 700,
+			x: 200,
+			y: 300,
+		});
+		expect(drag).toEqual(
+			expect.objectContaining({
+				action: "drag",
+				holdEndMs: 240,
+				holdStartMs: 120,
+				kind: "pointer",
+			}),
+		);
+
+		const swipe = deviceActionStepSchema.parse({
+			action: "swipe",
+			durationMs: 320,
+			holdEndMs: 0,
+			holdStartMs: 2_000,
+			kind: "touch",
+			toX: 640,
+			toY: 420,
+			x: 220,
+			y: 880,
+		});
+		expect(swipe).toEqual(
+			expect.objectContaining({
+				action: "swipe",
+				holdEndMs: 0,
+				holdStartMs: 2_000,
+				kind: "touch",
+			}),
+		);
+
+		const invalidSteps: unknown[] = [
+			{ action: "drag", holdEndMs: 500, holdStartMs: -1, kind: "pointer" },
+			{ action: "drag", holdEndMs: 2_001, holdStartMs: 100, kind: "pointer" },
+			{ action: "swipe", holdEndMs: -10, holdStartMs: 100, kind: "touch" },
+			{ action: "swipe", holdEndMs: 100, holdStartMs: 2_001, kind: "touch" },
+		];
+		for (const step of invalidSteps) {
+			expect(deviceActionStepSchema.safeParse(step).success).toBe(false);
+		}
+	});
+
 	test("validates edge watcher specs and bidirectional WS JSON-RPC envelopes", () => {
 		const watcher = deviceWatcherSpecSchema.parse({
 			condition: {
