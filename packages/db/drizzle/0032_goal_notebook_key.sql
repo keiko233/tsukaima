@@ -1,0 +1,1 @@
+ALTER TABLE `goals` ADD `notebook_key` text;

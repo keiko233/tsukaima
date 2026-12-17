@@ -24,6 +24,7 @@ import {
 import { chatObjects, conversations, goalEvents, goals, type TsukaimaDatabase } from "@tsukaima/db";
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { FrozenGoalOwnership } from "./goal-authorization.ts";
+import { resolveGoalNotebookKey } from "./goal-notebook-key.ts";
 import { assertGoalTransition } from "./goal-state-machine.ts";
 
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -51,6 +52,7 @@ function rowToGoalRecord(row: typeof goals.$inferSelect): GoalRecord {
 		id: row.id,
 		lastHeartbeatAt: row.lastHeartbeatAt,
 		nextRunAt: row.nextRunAt,
+		notebookKey: row.notebookKey,
 		notificationState: goalNotificationStateSchema.parse(parseJson(row.notificationStateJson, {})),
 		objective: row.objective,
 		originChatKind: row.originChatKind,
@@ -94,6 +96,8 @@ export interface CreateGoalRowInput {
 	readonly checklist: readonly GoalChecklistItem[];
 	readonly constraints: readonly string[];
 	readonly idempotencyKey?: string | undefined;
+	/** Explicit, validated notebook key; derived from the adapter/target/origin when omitted. */
+	readonly notebook?: string | undefined;
 	readonly objective: string;
 	readonly ownership: FrozenGoalOwnership;
 	readonly parentChatObjectId: string | null;
@@ -167,6 +171,16 @@ export class GoalRepository {
 		const defaultUsage = goalUsageSchema.parse({});
 		const defaultCheckpoint = goalCheckpointSchema.parse({});
 		const defaultNotification = goalNotificationStateSchema.parse({});
+		const notebookKey = resolveGoalNotebookKey({
+			adapterKind: input.adapterKind,
+			goalId,
+			notebookKey: input.notebook,
+			originChatKind: input.ownership.originChatKind,
+			ownerPlatformId: input.ownership.ownerPlatformId,
+			ownerUserId: input.ownership.ownerUserId,
+			parentChatObjectId: input.parentChatObjectId,
+			targetId: input.targetId,
+		});
 
 		db.transaction((tx) => {
 			tx.insert(chatObjects)
@@ -207,6 +221,7 @@ export class GoalRepository {
 					id: goalId,
 					idempotencyKey: input.idempotencyKey ?? null,
 					lastHeartbeatAt: nowIso,
+					notebookKey,
 					notificationStateJson: JSON.stringify(defaultNotification),
 					objective: input.objective,
 					originChatKind: input.ownership.originChatKind,
@@ -255,6 +270,22 @@ export class GoalRepository {
 		const db = this.requireDb();
 		const row = db.select().from(goals).where(eq(goals.id, goalId)).get();
 		return row === undefined ? null : rowToGoalRecord(row);
+	}
+
+	/**
+	 * Returns the Goal's notebook key, persisting the derived key for legacy rows. The write is
+	 * conditional and deliberately skips `transition`: bumping `version` mid-step would make the
+	 * runner discard an in-flight step result.
+	 */
+	ensureNotebookKey(goal: GoalRecord): string {
+		if (goal.notebookKey !== null) return goal.notebookKey;
+		const key = resolveGoalNotebookKey({ ...goal, goalId: goal.id });
+		this.requireDb()
+			.update(goals)
+			.set({ notebookKey: key })
+			.where(and(eq(goals.id, goal.id), sql`${goals.notebookKey} IS NULL`))
+			.run();
+		return key;
 	}
 
 	getBySessionId(sessionId: string): GoalRecord | null {

@@ -302,6 +302,13 @@ export const goalNotificationStateSchema = z.object({
 });
 export type GoalNotificationState = z.infer<typeof goalNotificationStateSchema>;
 
+/**
+ * Notebook keys name the cross-Goal VFS mount `/projects/goal-<key>/`. They are deliberately
+ * ASCII-only and lowercase so two callers can never collide through Unicode look-alikes or case.
+ */
+export const GOAL_NOTEBOOK_KEY_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
+export const goalNotebookKeySchema = z.string().regex(GOAL_NOTEBOOK_KEY_PATTERN);
+
 export const goalRecordSchema = z.object({
 	activeExecutionId: z.string().nullable(),
 	activeJobId: z.string().nullable(),
@@ -317,6 +324,8 @@ export const goalRecordSchema = z.object({
 	id: z.string().min(1),
 	lastHeartbeatAt: z.string().nullable(),
 	nextRunAt: z.string().nullable(),
+	/** Null only for legacy rows; resolve through `resolveGoalNotebookKey` on the server. */
+	notebookKey: goalNotebookKeySchema.nullable(),
 	notificationState: goalNotificationStateSchema,
 	objective: z.string().min(1),
 	originChatKind: z.string().nullable(),
@@ -371,6 +380,8 @@ export const goalCreateInputSchema = z.object({
 	checklist: z.array(goalChecklistItemSchema).max(64).optional(),
 	constraints: z.array(z.string().trim().min(1).max(512)).max(32).optional(),
 	idempotencyKey: z.string().trim().min(1).max(128).optional(),
+	/** Admin-only explicit notebook slug; otherwise derived from the adapter, target and origin. */
+	notebook: goalNotebookKeySchema.optional(),
 	objective: z.string().trim().min(1).max(4_000),
 	parentSessionId: z.string().trim().min(1).max(128).optional(),
 	stage: z.string().trim().min(1).max(128).optional(),
@@ -383,6 +394,7 @@ export type GoalCreateInput = z.infer<typeof goalCreateInputSchema>;
 export const goalStartResultSchema = z.object({
 	created: z.boolean(),
 	goalId: z.string().min(1),
+	notebookKey: goalNotebookKeySchema,
 	sessionId: z.string().min(1),
 	status: goalStatusSchema,
 });

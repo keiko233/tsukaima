@@ -32,7 +32,11 @@ export const adminGoalsRouter = {
 			await context.lifecycle.writeAudit({
 				action: "goal.create",
 				actorKind: "user",
-				payload: { adapterKind: input.adapterKind, targetId: input.targetId },
+				payload: {
+					adapterKind: input.adapterKind,
+					notebookKey: result.notebookKey,
+					targetId: input.targetId,
+				},
 				result: "ok",
 				targetId: result.goalId,
 				targetKind: "goal",

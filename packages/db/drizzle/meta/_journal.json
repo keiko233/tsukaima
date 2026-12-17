@@ -225,6 +225,13 @@
 			"when": 1797452131447,
 			"tag": "0031_agent_lineage_and_steer",
 			"breakpoints": true
+		},
+		{
+			"idx": 32,
+			"version": "6",
+			"when": 1797523396235,
+			"tag": "0032_goal_notebook_key",
+			"breakpoints": true
 		}
 	]
 }

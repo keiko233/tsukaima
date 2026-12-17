@@ -58,6 +58,7 @@ function summarizeGoal(goal: ReturnType<GoalService["getGoal"]>) {
 		failureReason: goal.failureReason,
 		goalId: goal.id,
 		nextRunAt: goal.nextRunAt,
+		notebookKey: goal.notebookKey,
 		objective: goal.objective,
 		recovery: goal.checkpoint.recovery ?? null,
 		sessionId: goal.sessionId,
@@ -92,7 +93,11 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 				await deps.audit({
 					action: "goal.start",
 					actorKind: caller.chatKind === "webui" ? "user" : "agent",
-					payload: { adapterKind: input.adapterKind, targetId: input.targetId },
+					payload: {
+						adapterKind: input.adapterKind,
+						notebookKey: result.notebookKey,
+						targetId: input.targetId,
+					},
 					result: "ok",
 					targetId: result.goalId,
 					targetKind: "goal",
@@ -122,6 +127,11 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 				},
 				constraints: { items: { type: "string" }, type: "array" },
 				idempotencyKey: { type: "string" },
+				notebook: {
+					description:
+						"Admin only. Optional lowercase notebook slug (a-z, 0-9, inner '-', max 48) shared by Goals that should accumulate the same notes. Defaults to a key derived from the adapter, target and origin chat.",
+					type: "string",
+				},
 				objective: { description: "What the Goal should accomplish", type: "string" },
 				stage: { type: "string" },
 				stopPolicy: {

@@ -74,6 +74,14 @@ export function authorizeGoalCreate(
 		};
 	}
 
+	// A caller-chosen notebook slug could address another owner's notes, so it is admin-only.
+	if (input.notebook !== undefined && !admin) {
+		return {
+			decision: { allowed: false, reason: "admin_required_for_explicit_notebook" },
+			ownership,
+		};
+	}
+
 	if (
 		input.adapterKind === "device" &&
 		options?.adminOnlyDeviceGoal !== false &&
