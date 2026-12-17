@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
 	DeviceBinaryFrameKind,
+	TSKB_EXT_FENCE_V1,
 	decodeTskbFrame,
+	deviceNodeEnvelopeSchema,
 	deviceObserveBinaryMetaSchema,
 	unpackImageFlags,
 	type DeviceHostCommandPayload,
@@ -23,11 +25,20 @@ import type {
 } from "./config.ts";
 import { DEVICE_CONTROL_INGRESS_SCOPE } from "./manifest.ts";
 import {
+	areTargetMapsSemanticallyEqual,
 	assignUniqueTargetsForNode,
+	hasMountedNodeChanged,
+	mergeTargetDescriptorsPreservingYield,
 	rewriteCommandPayloadToRawTarget,
 	rewriteEventPayloadToExposedTarget,
 	toExposedTargetId,
 } from "./ws-gateway-target-routing.ts";
+
+export {
+	areTargetMapsSemanticallyEqual,
+	hasMountedNodeChanged,
+	mergeTargetDescriptorsPreservingYield,
+};
 
 export interface GatewaySocketData {
 	nodeId: string | undefined;
@@ -56,13 +67,16 @@ export interface NodeCapabilities {
 }
 
 export interface ConnectedNodeSession {
+	agentBootNonce?: string;
 	readonly authActorId: string;
 	readonly authKind: PluginIngressPrincipal["kind"] | "builtin-host";
 	readonly authTokenId?: string;
 	readonly binaryFrames?: boolean;
 	readonly builtin?: boolean;
 	readonly connectedAtMs: number;
+	devicePreemptSeq?: number;
 	exposedTargetByRawId?: Map<string, string>;
+	extensions?: readonly string[];
 	hostname?: string;
 	lastHeartbeatMs: number;
 	readonly localHandler?: LocalNodeCommandHandler;
@@ -72,7 +86,9 @@ export interface ConnectedNodeSession {
 	rawTargetByExposedId?: Map<string, string>;
 	readonly remoteAddress?: string;
 	readonly socket?: GatewayIngressSocket;
+	takeoverEpoch?: number;
 	targets: Map<string, DeviceTargetDescriptor>;
+	topologyVersion?: number;
 	version: string;
 	readonly videoCodecs?: readonly DeviceStreamCodec[];
 }
@@ -86,131 +102,23 @@ export interface PendingGatewayRpc {
 
 const MAX_EVENT_RING = 32;
 const textDecoder = new TextDecoder();
+const lastPreemptedTakeoverEpoch = new WeakMap<ConnectedNodeSession, number>();
+
+export function markSessionTakeoverPreempted(session: ConnectedNodeSession): void {
+	const nextEpoch =
+		session.takeoverEpoch !== undefined && session.takeoverEpoch > 0 ? session.takeoverEpoch : 1;
+	session.takeoverEpoch = nextEpoch;
+	if (lastPreemptedTakeoverEpoch.get(session) !== nextEpoch) {
+		session.devicePreemptSeq = (session.devicePreemptSeq ?? 0) + 1;
+		lastPreemptedTakeoverEpoch.set(session, nextEpoch);
+	}
+}
 
 export function appendEventRing(events: DeviceEventRecord[], record: DeviceEventRecord): void {
 	events.push(record);
 	if (events.length > MAX_EVENT_RING) {
 		events.splice(0, events.length - MAX_EVENT_RING);
 	}
-}
-
-export function mergeTargetDescriptorsPreservingYield(
-	nextTargets: readonly DeviceTargetDescriptor[],
-	prevTargets?: ReadonlyMap<string, DeviceTargetDescriptor>,
-): Map<string, DeviceTargetDescriptor> {
-	const now = Date.now();
-	return new Map(
-		nextTargets.map((t) => {
-			const oldYield = prevTargets?.get(t.targetId)?.humanYieldUntilMs;
-			const keepYield =
-				oldYield !== undefined &&
-				oldYield > now &&
-				(t.humanYieldUntilMs === undefined || t.humanYieldUntilMs < oldYield);
-			return [t.targetId, keepYield ? { ...t, humanYieldUntilMs: oldYield } : t];
-		}),
-	);
-}
-
-function isSameActiveApp(
-	left: DeviceTargetDescriptor["activeApp"],
-	right: DeviceTargetDescriptor["activeApp"],
-): boolean {
-	if (left === right) return true;
-	if (left === undefined || right === undefined) return false;
-	return (
-		left.appId === right.appId &&
-		left.packageName === right.packageName &&
-		left.pid === right.pid &&
-		left.title === right.title &&
-		left.windowId === right.windowId
-	);
-}
-
-function isSameAutopilotState(
-	left: DeviceTargetDescriptor["autopilot"],
-	right: DeviceTargetDescriptor["autopilot"],
-): boolean {
-	if (left === right) return true;
-	if (left === undefined || right === undefined) return false;
-	return (
-		left.active === right.active &&
-		left.backendUrl === right.backendUrl &&
-		left.fps === right.fps &&
-		left.framesProcessed === right.framesProcessed &&
-		left.goal === right.goal &&
-		left.lastActionSummary === right.lastActionSummary &&
-		left.model === right.model &&
-		left.startedAtMs === right.startedAtMs
-	);
-}
-
-function isSameTargetDescriptorSemantic(
-	left: DeviceTargetDescriptor,
-	right: DeviceTargetDescriptor,
-	nowMs: number,
-): boolean {
-	if (
-		left.targetId !== right.targetId ||
-		left.label !== right.label ||
-		left.platform !== right.platform ||
-		left.nodeId !== right.nodeId ||
-		left.captureBackend !== right.captureBackend ||
-		left.inputBackend !== right.inputBackend ||
-		left.resolution.width !== right.resolution.width ||
-		left.resolution.height !== right.resolution.height ||
-		left.capabilities.length !== right.capabilities.length
-	) {
-		return false;
-	}
-	for (let i = 0; i < left.capabilities.length; i += 1) {
-		if (left.capabilities[i] !== right.capabilities[i]) return false;
-	}
-	const leftYieldActive = left.humanYieldUntilMs !== undefined && left.humanYieldUntilMs > nowMs;
-	const rightYieldActive = right.humanYieldUntilMs !== undefined && right.humanYieldUntilMs > nowMs;
-	if (leftYieldActive !== rightYieldActive) return false;
-	return (
-		isSameActiveApp(left.activeApp, right.activeApp) &&
-		isSameAutopilotState(left.autopilot, right.autopilot)
-	);
-}
-
-export function areTargetMapsSemanticallyEqual(
-	left: ReadonlyMap<string, DeviceTargetDescriptor>,
-	right: ReadonlyMap<string, DeviceTargetDescriptor>,
-	nowMs = Date.now(),
-): boolean {
-	if (left.size !== right.size) return false;
-	for (const [targetId, leftTarget] of left) {
-		const rightTarget = right.get(targetId);
-		if (
-			rightTarget === undefined ||
-			!isSameTargetDescriptorSemantic(leftTarget, rightTarget, nowMs)
-		) {
-			return false;
-		}
-	}
-	return true;
-}
-
-export function hasMountedNodeChanged(
-	existing: ConnectedNodeSession | undefined,
-	next: {
-		readonly hostname?: string;
-		readonly nodeName: string;
-		readonly targets: ReadonlyMap<string, DeviceTargetDescriptor>;
-		readonly version: string;
-	},
-	nowMs = Date.now(),
-): boolean {
-	if (existing === undefined) return true;
-	if (
-		existing.hostname !== next.hostname ||
-		existing.nodeName !== next.nodeName ||
-		existing.version !== next.version
-	) {
-		return true;
-	}
-	return !areTargetMapsSemanticallyEqual(existing.targets, next.targets, nowMs);
 }
 
 export function buildGatewaySnapshot(input: {
@@ -328,7 +236,18 @@ export function applyNodeHelloHandshake(options: {
 		nodes,
 		prevSession: previous,
 	});
+	const negotiatedBootNonce = (envelope.extensions ?? []).includes(TSKB_EXT_FENCE_V1)
+		? envelope.agentBootNonce
+		: undefined;
 	const session: ConnectedNodeSession = {
+		...(negotiatedBootNonce === undefined
+			? {}
+			: {
+					agentBootNonce: negotiatedBootNonce,
+					devicePreemptSeq: 0,
+					extensions: [TSKB_EXT_FENCE_V1],
+					topologyVersion: 1,
+				}),
 		authActorId: socket.principal.actorId,
 		authKind: socket.principal.kind,
 		...(socket.principal.tokenId === undefined ? {} : { authTokenId: socket.principal.tokenId }),
@@ -354,6 +273,9 @@ export function applyNodeHelloHandshake(options: {
 	const negotiatedVersion = negotiatedBinary ? 2 : Math.min(envelope.protocolVersion ?? 1, 2);
 	sendEnvelope(socket, {
 		acceptedAtMs: now,
+		...(negotiatedBootNonce === undefined
+			? {}
+			: { agentBootNonce: negotiatedBootNonce, extensions: [TSKB_EXT_FENCE_V1] }),
 		...(negotiatedBinary
 			? { binaryFrames: true, protocolVersion: 2 }
 			: envelope.protocolVersion !== undefined || envelope.binaryFrames !== undefined
@@ -373,6 +295,78 @@ export function applyNodeHelloHandshake(options: {
 		}
 	}
 	return true;
+}
+
+export function handleNodeTextMessage(options: {
+	readonly deviceEventListeners: ReadonlySet<
+		(nodeId: string, payload: DeviceNodeEventPayload) => void
+	>;
+	readonly events: DeviceEventRecord[];
+	readonly heartbeatIntervalMs: number;
+	readonly nodes: Map<string, ConnectedNodeSession>;
+	readonly onStateChange?: (() => void) | undefined;
+	readonly pending: Map<string, PendingGatewayRpc>;
+	readonly raw: string;
+	readonly sendEnvelope: (socket: GatewayIngressSocket, envelope: DeviceHostEnvelope) => void;
+	readonly socket: GatewayIngressSocket;
+	readonly watchers: Map<string, DeviceWatcherSpec>;
+	readonly yieldCooldownMs: number;
+}): void {
+	let parsedJson: unknown;
+	try {
+		parsedJson = JSON.parse(options.raw);
+	} catch {
+		return;
+	}
+	const checked = deviceNodeEnvelopeSchema.safeParse(parsedJson);
+	if (!checked.success) return;
+	const envelope = checked.data;
+	switch (envelope.type) {
+		case "node.hello": {
+			const accepted = applyNodeHelloHandshake({
+				envelope,
+				heartbeatIntervalMs: options.heartbeatIntervalMs,
+				nodes: options.nodes,
+				sendEnvelope: options.sendEnvelope,
+				socket: options.socket,
+				watchers: options.watchers,
+			});
+			if (accepted) options.onStateChange?.();
+			break;
+		}
+		case "node.heartbeat": {
+			if (applyNodeHeartbeat(options.nodes, options.socket, envelope)) options.onStateChange?.();
+			break;
+		}
+		case "node.result": {
+			const pending = options.pending.get(envelope.requestId);
+			if (pending === undefined) return;
+			clearTimeout(pending.timer);
+			options.pending.delete(envelope.requestId);
+			if (envelope.ok) pending.resolve(envelope.payload);
+			else pending.reject(new Error(envelope.error ?? "edge_command_failed"));
+			break;
+		}
+		case "node.event": {
+			const session = options.nodes.get(envelope.nodeId);
+			if (session === undefined || session.socket !== options.socket) return;
+			const normalizedPayload = applyDeviceNodeEvent({
+				events: options.events,
+				nodes: options.nodes,
+				payload: envelope.payload,
+				removeOnceWatcher: (watcherId) => {
+					if (options.watchers.get(watcherId)?.once === true) options.watchers.delete(watcherId);
+				},
+				session,
+				yieldCooldownMs: options.yieldCooldownMs,
+			});
+			for (const listener of options.deviceEventListeners) {
+				listener(envelope.nodeId, normalizedPayload);
+			}
+			options.onStateChange?.();
+			break;
+		}
+	}
 }
 
 export function handleNodeBinaryMessage(options: {
@@ -422,13 +416,22 @@ export function handleNodeBinaryMessage(options: {
 				: undefined;
 		const observation: DeviceObservationResult = {
 			...(meta.activeApp === undefined ? {} : { activeApp: meta.activeApp }),
+			...(meta.candidates === undefined ? {} : { candidates: meta.candidates }),
 			...(meta.captureBackend === undefined ? {} : { captureBackend: meta.captureBackend }),
 			capturedAtMs: meta.capturedAtMs,
 			...(frame === undefined ? {} : { frame }),
+			frameSeq: meta.frameSeq ?? decoded.seq,
 			...(meta.frameUnavailableReason === undefined
 				? {}
 				: { frameUnavailableReason: meta.frameUnavailableReason }),
 			...(meta.inputBackend === undefined ? {} : { inputBackend: meta.inputBackend }),
+			...(meta.outputFrame === undefined ? {} : { outputFrame: meta.outputFrame }),
+			...(meta.privacyBlockedReason === undefined
+				? {}
+				: { privacyBlockedReason: meta.privacyBlockedReason }),
+			...(meta.privacyRedactedRegions === undefined
+				? {}
+				: { privacyRedactedRegions: meta.privacyRedactedRegions }),
 			resolution: meta.resolution,
 			targetId: toExposedTargetId(session, meta.targetId),
 			...(meta.uiNodes === undefined ? {} : { uiNodes: meta.uiNodes }),
@@ -505,6 +508,10 @@ export function applyManualHumanYieldLease(input: {
 			}
 			return { pausedAutopilot: false, stateChanged: hadActiveLease };
 		}
+		if (!hadActiveLease || input.recordEvent) {
+			session.takeoverEpoch = (session.takeoverEpoch ?? 0) + 1;
+			markSessionTakeoverPreempted(session);
+		}
 		const untilMs = now + input.leaseMs;
 		const pausedAutopilot = target.autopilot?.active === true;
 		session.targets.set(input.targetId, {
@@ -542,6 +549,7 @@ export function applyDeviceNodeEvent(input: {
 	const payload = rewriteEventPayloadToExposedTarget(session, input.payload);
 	switch (payload.event) {
 		case "targets.updated": {
+			session.topologyVersion = payload.topologyVersion ?? (session.topologyVersion ?? 1) + 1;
 			const assigned = assignUniqueTargetsForNode({
 				nextTargets: payload.targets,
 				nodeId: session.nodeId,
@@ -568,6 +576,8 @@ export function applyDeviceNodeEvent(input: {
 			return payload;
 		}
 		case "human.intervened": {
+			session.devicePreemptSeq = payload.devicePreemptSeq ?? (session.devicePreemptSeq ?? 0) + 1;
+			if (payload.agentBootNonce !== undefined) session.agentBootNonce = payload.agentBootNonce;
 			const cooldown = Math.max(payload.cooldownMs, yieldCooldownMs);
 			const target = session.targets.get(payload.targetId);
 			if (target !== undefined) {

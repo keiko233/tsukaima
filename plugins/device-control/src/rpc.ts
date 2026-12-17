@@ -1,14 +1,15 @@
 import { isPlainObject } from "es-toolkit";
 import {
 	DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS,
+	devicePreviewFrameRequestSchema,
 	deviceSshAgentInstallCommandInputSchema,
 	deviceSshAgentInstallCommandSchema,
-	devicePreviewFrameRequestSchema,
 	deviceTakeoverLeaseRequestSchema,
 	type DevicePreviewFrameResponse,
 } from "@tsukaima/contracts";
 import type { PluginContext } from "@tsukaima/sdk";
 import type { AgentInstallCommand, DeviceAgentInstallIngress } from "./agent-install-ingress.ts";
+import { registerFastPathRpcHandlers } from "./fast-path-rpc-handlers.ts";
 import type { DeviceFrameHub } from "./frame-hub.ts";
 import type { HostAdbManager } from "./host-adb-manager.ts";
 import type { HostSshManager } from "./host-ssh-manager.ts";
@@ -62,6 +63,8 @@ export function registerDeviceControlRpc(
 	frameHub?: DeviceFrameHub,
 	agentInstallIngress?: DeviceAgentInstallIngress,
 ): void {
+	registerFastPathRpcHandlers(context, gateway);
+
 	context.rpc.register("snapshot", () => gateway.snapshot());
 
 	context.rpc.register("turnContext", () => ({

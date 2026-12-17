@@ -12,8 +12,9 @@ import {
 	type TskbDecodedFrame,
 } from "@tsukaima/contracts";
 
-const DEFAULT_H264_CODEC = "avc1.42E01F";
-const DEFAULT_HEVC_CODEC = "hvc1.1.6.L93.B0";
+export const DEFAULT_H264_CODEC = "avc1.42E01F";
+export const DEFAULT_HEVC_CODEC = "hvc1.1.6.L93.B0";
+export const DEFAULT_AV1_CODEC = "av01.0.08M.08";
 const MAX_DECODE_QUEUE_SIZE = 3;
 const KEYFRAME_REQUEST_COOLDOWN_MS = 500;
 const textDecoder = new TextDecoder();
@@ -337,15 +338,15 @@ function parseVideoChunkMeta(metaBytes: Uint8Array): DeviceVideoChunkMeta | unde
 	}
 }
 
-function resolveCodecString(
+export function resolveCodecString(
 	codec: DeviceStreamCodec,
 	payload: Uint8Array,
 	meta: DeviceVideoChunkMeta | undefined,
 ): string {
 	if (meta?.codecString) return meta.codecString;
-	return codec === "h264"
-		? (parseAnnexBH264CodecString(payload) ?? DEFAULT_H264_CODEC)
-		: DEFAULT_HEVC_CODEC;
+	if (codec === "h264") return parseAnnexBH264CodecString(payload) ?? DEFAULT_H264_CODEC;
+	if (codec === "av1") return DEFAULT_AV1_CODEC;
+	return DEFAULT_HEVC_CODEC;
 }
 
 export class WebCodecsStreamPlayer {
