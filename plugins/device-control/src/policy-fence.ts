@@ -1,7 +1,14 @@
-import type {
-	DeviceActionStep,
-	DeviceActiveApp,
-	DeviceTargetDescriptor,
+import {
+	DEVICE_PATH_DEFAULT_SEGMENT_MS,
+	DEVICE_PATH_MAX_HOLD_MS,
+	DEVICE_PATH_MAX_SEGMENT_MS,
+	DEVICE_PATH_MAX_TOTAL_MS,
+	DEVICE_PATH_MAX_WAYPOINTS,
+	DEVICE_PATH_MIN_SEGMENT_MS,
+	DEVICE_PATH_MIN_WAYPOINTS,
+	type DeviceActionStep,
+	type DeviceActiveApp,
+	type DeviceTargetDescriptor,
 } from "@tsukaima/contracts";
 import type { ToolInvocationContext } from "@tsukaima/sdk";
 import type { DeviceControlConfig } from "./config.ts";
@@ -15,6 +22,7 @@ export type PolicyFenceDecision =
 				| "admin_required"
 				| "app_not_in_allowlist"
 				| "blocked_sensitive_app"
+				| "gesture_bounds_exceeded"
 				| "human_input_yield_active"
 				| "surface_denied";
 	  };
@@ -62,11 +70,78 @@ export function evaluateTargetAppFence(
 	return { allowed: true };
 }
 
+function evaluatePathGestureFence(step: DeviceActionStep): PolicyFenceDecision {
+	if (step.kind !== "pointer" && step.kind !== "touch") return { allowed: true };
+	if (step.action !== "path") return { allowed: true };
+	const waypoints = step.waypoints;
+	if (waypoints === undefined) {
+		return {
+			allowed: false,
+			detail: "path_waypoints_required",
+			reason: "gesture_bounds_exceeded",
+		};
+	}
+	if (
+		waypoints.length < DEVICE_PATH_MIN_WAYPOINTS ||
+		waypoints.length > DEVICE_PATH_MAX_WAYPOINTS
+	) {
+		return {
+			allowed: false,
+			detail: "path_waypoints_out_of_range",
+			reason: "gesture_bounds_exceeded",
+		};
+	}
+	const rawSegmentMs = step.durationMs;
+	if (
+		rawSegmentMs !== undefined &&
+		(rawSegmentMs < 0 || rawSegmentMs > DEVICE_PATH_MAX_SEGMENT_MS)
+	) {
+		return {
+			allowed: false,
+			detail: "path_segment_duration_out_of_range",
+			reason: "gesture_bounds_exceeded",
+		};
+	}
+	const segmentMs =
+		rawSegmentMs === undefined
+			? DEVICE_PATH_DEFAULT_SEGMENT_MS
+			: Math.max(DEVICE_PATH_MIN_SEGMENT_MS, rawSegmentMs);
+	let totalMs = (waypoints.length - 1) * segmentMs;
+	for (const waypoint of waypoints) {
+		if (waypoint.x < 0 || waypoint.x > 1_000 || waypoint.y < 0 || waypoint.y > 1_000) {
+			return {
+				allowed: false,
+				detail: "path_coordinate_out_of_range",
+				reason: "gesture_bounds_exceeded",
+			};
+		}
+		const holdMs = waypoint.holdMs ?? 0;
+		if (holdMs < 0 || holdMs > DEVICE_PATH_MAX_HOLD_MS) {
+			return {
+				allowed: false,
+				detail: "path_hold_out_of_range",
+				reason: "gesture_bounds_exceeded",
+			};
+		}
+		totalMs += holdMs;
+	}
+	if (totalMs > DEVICE_PATH_MAX_TOTAL_MS) {
+		return {
+			allowed: false,
+			detail: "path_total_duration_exceeded",
+			reason: "gesture_bounds_exceeded",
+		};
+	}
+	return { allowed: true };
+}
+
 export function evaluateStepIntentFence(
 	steps: readonly DeviceActionStep[],
 	config: DeviceControlConfig,
 ): PolicyFenceDecision {
 	for (const step of steps) {
+		const gestureFence = evaluatePathGestureFence(step);
+		if (!gestureFence.allowed) return gestureFence;
 		if (step.kind !== "system" || step.target === undefined) continue;
 		const normalized = step.target.toLowerCase();
 		for (const pattern of config.blockedAppPatterns) {

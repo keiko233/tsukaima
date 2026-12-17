@@ -70,7 +70,7 @@ export function registerDeviceActAndAutopilotTools(
 ): void {
 	const actTool: PluginTool = {
 		description:
-			"Execute a short, guarded sequence of normalized [0, 1000] or #ref UI actions (pointer, touch, keyboard/CJK text, gamepad, system focus/intents, wait_ui, assert_text) on a connected device or game window. Use only for brief immediate steps; for multi-phase, long-running, or open-ended work (such as playing a game, waiting on downloads/installs, or cross-app workflows), call goal_start instead so the parent chat stays non-blocking. Use an android: target with touch steps for Android/Waydroid content (including Unity); a linux: pointer targets only native desktop surfaces. Aborts immediately on assertion mismatch or physical human input.",
+			"Execute a short, guarded sequence of normalized [0, 1000] or #ref UI actions (pointer, touch, keyboard/CJK text, gamepad, system focus/intents, wait_ui, assert_text) on a connected device or game window. For pointer/touch gestures that must stay continuous across multiple points (for example pressing a game unit card, dragging to a board tile, holding, then dragging in the facing direction and releasing), use action='path' with 2-16 waypoints [{x, y, holdMs?}] instead of separate drag/swipe steps; release happens automatically at the last waypoint. Use only for brief immediate steps; for multi-phase, long-running, or open-ended work (such as playing a game, waiting on downloads/installs, or cross-app workflows), call goal_start instead so the parent chat stays non-blocking. Use an android: target with touch steps for Android/Waydroid content (including Unity); a linux: pointer targets only native desktop surfaces. Aborts immediately on assertion mismatch or physical human input.",
 		async execute(input, invocation) {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
 			const targetId = defaultTargetId(input, gateway);
@@ -179,8 +179,60 @@ export function registerDeviceActAndAutopilotTools(
 				},
 				steps: {
 					description:
-						"Ordered action steps (kind: pointer | touch | keyboard | gamepad | system | wait_ui | assert_text).",
-					items: { type: "object" },
+						"Ordered action steps (kind: pointer | touch | a11y | keyboard | gamepad | system | wait_ui | assert_text). For pointer/touch action='path', provide waypoints (2-16 normalized [0,1000] points) and optional per-segment durationMs to keep one press-move-hold-release gesture continuous; the pointer presses at the first point and releases at the last point.",
+					items: {
+						properties: {
+							action: {
+								description:
+									"Kind-specific action. Pointer/touch supports move, click, double_click, right_click, down, up, drag, path, scroll, tap, long_press, swipe, pinch. Use 'path' for continuous multi-waypoint gestures such as game deploy + facing.",
+								type: "string",
+							},
+							durationMs: {
+								description:
+									"Duration in milliseconds. For pointer/touch action='path' this is applied per segment (default 180, max 2000).",
+								maximum: 10_000,
+								minimum: 0,
+								type: "integer",
+							},
+							kind: {
+								description: "Step kind.",
+								enum: [
+									"pointer",
+									"touch",
+									"a11y",
+									"keyboard",
+									"gamepad",
+									"system",
+									"wait_ui",
+									"assert_text",
+								],
+								type: "string",
+							},
+							waypoints: {
+								description:
+									"Required when action='path': 2-16 normalized [0,1000] waypoints. Moves to the first point, presses, interpolates through each waypoint, holds for each waypoint's holdMs (0-2000) if set, and releases at the last point. Example: [{x:120,y:860,holdMs:80},{x:520,y:430,holdMs:120},{x:690,y:360}] deploys a unit and drags its facing in one gesture.",
+								items: {
+									properties: {
+										holdMs: {
+											description:
+												"Optional dwell at this waypoint in milliseconds (0-2000), e.g. 120 on a board tile before dragging toward the facing direction.",
+											maximum: 2_000,
+											minimum: 0,
+											type: "integer",
+										},
+										x: { maximum: 1_000, minimum: 0, type: "number" },
+										y: { maximum: 1_000, minimum: 0, type: "number" },
+									},
+									required: ["x", "y"],
+									type: "object",
+								},
+								maxItems: 16,
+								minItems: 2,
+								type: "array",
+							},
+						},
+						type: "object",
+					},
 					type: "array",
 				},
 				targetId: {

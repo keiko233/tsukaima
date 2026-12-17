@@ -50,6 +50,7 @@ describe("built-in Host ADB wireless pairing, mDNS discovery, key persistence, a
 		let deviceState: "disconnected" | "device" | "offline" = "disconnected";
 		let uiXml = SAMPLE_UIAUTOMATOR_XML;
 		const tapCalls: string[] = [];
+		const pathScripts: string[] = [];
 		const connectAttempts: string[] = [];
 		const seenEnvs: (Readonly<Record<string, string | undefined>> | undefined)[] = [];
 
@@ -152,6 +153,10 @@ describe("built-in Host ADB wireless pairing, mDNS discovery, key persistence, a
 				}
 				if (joined.startsWith("adb -s 192.168.1.88:42555 shell input touchscreen tap ")) {
 					tapCalls.push(joined);
+					return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
+				}
+				if (joined.includes("input touchscreen motionevent DOWN")) {
+					pathScripts.push(joined);
 					return { exitCode: 0, stderr: "", stdout: new Uint8Array() };
 				}
 				return { exitCode: 1, stderr: `unexpected: ${joined}`, stdout: new Uint8Array() };
@@ -309,6 +314,37 @@ describe("built-in Host ADB wireless pairing, mDNS discovery, key persistence, a
 			);
 			expect(actRes.ok).toBe(true);
 			expect(tapCalls).toEqual(["adb -s 192.168.1.88:42555 shell input touchscreen tap 1632 945"]);
+
+			// 6b. Continuous path gesture maps waypoints to pixels and runs one motionevent script
+			const pathRes = JSON.parse(
+				(
+					await actTool.execute(
+						{
+							settleMs: 0,
+							steps: [
+								{
+									action: "path",
+									durationMs: 120,
+									kind: "touch",
+									waypoints: [
+										{ holdMs: 60, x: 125, y: 812.5 },
+										{ holdMs: 90, x: 375, y: 437.5 },
+										{ x: 500, y: 500 },
+									],
+								},
+							],
+						},
+						{ chatKind: "webui", isAdmin: true, senderPlatformId: "admin-1" },
+					)
+				).content[0]?.text ?? "{}",
+			);
+			expect(pathRes.ok).toBe(true);
+			expect(pathScripts).toHaveLength(1);
+			expect(pathScripts[0]).toContain("input touchscreen motionevent DOWN 240 878");
+			expect(pathScripts[0]).toContain("sleep 0.060");
+			expect(pathScripts[0]).toContain("sleep 0.090");
+			expect(pathScripts[0]).toContain("input touchscreen motionevent UP 960 540");
+			expect(pathScripts[0]).not.toContain("CANCEL");
 
 			// 7. Zero-token EdgeWatcher works directly on host-adb and injects into turnContext!
 			const watchTool = tools.find((t) => t.name === DEVICE_WATCH_TOOL)!;

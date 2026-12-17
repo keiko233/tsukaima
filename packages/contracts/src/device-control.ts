@@ -283,38 +283,125 @@ const targetRefSchema = z
 	.regex(/^#[0-9]+$/u)
 	.optional();
 
+export const DEVICE_PATH_MIN_WAYPOINTS = 2;
+export const DEVICE_PATH_MAX_WAYPOINTS = 16;
+export const DEVICE_PATH_DEFAULT_SEGMENT_MS = 180;
+export const DEVICE_PATH_MIN_SEGMENT_MS = 20;
+export const DEVICE_PATH_MAX_SEGMENT_MS = 2_000;
+export const DEVICE_PATH_MAX_HOLD_MS = 2_000;
+export const DEVICE_PATH_MAX_TOTAL_MS = 15_000;
+export const DEVICE_PATH_MIN_STEPS = 16;
+export const DEVICE_PATH_MAX_STEPS = 64;
+export const DEVICE_PATH_MIN_STEP_MS = 8;
+
+export const deviceActionWaypointSchema = z.object({
+	holdMs: z.number().int().min(0).max(DEVICE_PATH_MAX_HOLD_MS).optional(),
+	x: normalizedCoordSchema,
+	y: normalizedCoordSchema,
+});
+export type DeviceActionWaypoint = z.infer<typeof deviceActionWaypointSchema>;
+
+function clampPathSegmentMs(durationMs: number | undefined): number {
+	if (durationMs === undefined) return DEVICE_PATH_DEFAULT_SEGMENT_MS;
+	return Math.min(
+		DEVICE_PATH_MAX_SEGMENT_MS,
+		Math.max(DEVICE_PATH_MIN_SEGMENT_MS, Math.trunc(durationMs)),
+	);
+}
+
+function validatePathActionStep(
+	value: {
+		readonly action: string;
+		readonly durationMs?: number | undefined;
+		readonly waypoints?: readonly DeviceActionWaypoint[] | undefined;
+	},
+	ctx: z.RefinementCtx,
+): void {
+	if (value.action !== "path") {
+		if (value.waypoints !== undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "waypoints are only valid when action is 'path'",
+				path: ["waypoints"],
+			});
+		}
+		return;
+	}
+	if (value.waypoints === undefined) {
+		ctx.addIssue({
+			code: "custom",
+			message: "action 'path' requires 2-16 waypoints",
+			path: ["waypoints"],
+		});
+		return;
+	}
+	if (value.durationMs !== undefined && value.durationMs > DEVICE_PATH_MAX_SEGMENT_MS) {
+		ctx.addIssue({
+			code: "custom",
+			message: `path durationMs is per segment and must not exceed ${DEVICE_PATH_MAX_SEGMENT_MS}ms`,
+			path: ["durationMs"],
+		});
+	}
+	const segmentMs = clampPathSegmentMs(value.durationMs);
+	const totalMs =
+		(value.waypoints.length - 1) * segmentMs +
+		value.waypoints.reduce((sum, waypoint) => sum + (waypoint.holdMs ?? 0), 0);
+	if (totalMs > DEVICE_PATH_MAX_TOTAL_MS) {
+		ctx.addIssue({
+			code: "custom",
+			message: `path gesture total duration must not exceed ${DEVICE_PATH_MAX_TOTAL_MS}ms`,
+			path: ["waypoints"],
+		});
+	}
+}
+
 export const deviceActionStepSchema = z.discriminatedUnion("kind", [
-	z.object({
-		action: z.enum([
-			"move",
-			"click",
-			"double_click",
-			"right_click",
-			"down",
-			"up",
-			"drag",
-			"scroll",
-		]),
-		deltaY: z.number().min(-5_000).max(5_000).optional(),
-		durationMs: z.number().int().min(0).max(10_000).optional(),
-		kind: z.literal("pointer"),
-		targetRef: targetRefSchema,
-		toX: normalizedCoordSchema.optional(),
-		toY: normalizedCoordSchema.optional(),
-		x: normalizedCoordSchema.optional(),
-		y: normalizedCoordSchema.optional(),
-	}),
-	z.object({
-		action: z.enum(["tap", "long_press", "swipe", "pinch"]),
-		durationMs: z.number().int().min(0).max(10_000).optional(),
-		kind: z.literal("touch"),
-		scale: z.number().min(0.1).max(5).optional(),
-		targetRef: targetRefSchema,
-		toX: normalizedCoordSchema.optional(),
-		toY: normalizedCoordSchema.optional(),
-		x: normalizedCoordSchema.optional(),
-		y: normalizedCoordSchema.optional(),
-	}),
+	z
+		.object({
+			action: z.enum([
+				"move",
+				"click",
+				"double_click",
+				"right_click",
+				"down",
+				"up",
+				"drag",
+				"path",
+				"scroll",
+			]),
+			deltaY: z.number().min(-5_000).max(5_000).optional(),
+			durationMs: z.number().int().min(0).max(10_000).optional(),
+			kind: z.literal("pointer"),
+			targetRef: targetRefSchema,
+			toX: normalizedCoordSchema.optional(),
+			toY: normalizedCoordSchema.optional(),
+			waypoints: z
+				.array(deviceActionWaypointSchema)
+				.min(DEVICE_PATH_MIN_WAYPOINTS)
+				.max(DEVICE_PATH_MAX_WAYPOINTS)
+				.optional(),
+			x: normalizedCoordSchema.optional(),
+			y: normalizedCoordSchema.optional(),
+		})
+		.superRefine(validatePathActionStep),
+	z
+		.object({
+			action: z.enum(["tap", "long_press", "swipe", "pinch", "path"]),
+			durationMs: z.number().int().min(0).max(10_000).optional(),
+			kind: z.literal("touch"),
+			scale: z.number().min(0.1).max(5).optional(),
+			targetRef: targetRefSchema,
+			toX: normalizedCoordSchema.optional(),
+			toY: normalizedCoordSchema.optional(),
+			waypoints: z
+				.array(deviceActionWaypointSchema)
+				.min(DEVICE_PATH_MIN_WAYPOINTS)
+				.max(DEVICE_PATH_MAX_WAYPOINTS)
+				.optional(),
+			x: normalizedCoordSchema.optional(),
+			y: normalizedCoordSchema.optional(),
+		})
+		.superRefine(validatePathActionStep),
 	z.object({
 		action: deviceA11yActionSchema,
 		durationMs: z.number().int().min(0).max(10_000).optional(),

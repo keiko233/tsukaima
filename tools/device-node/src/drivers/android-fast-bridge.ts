@@ -1,4 +1,11 @@
 import {
+	DEVICE_PATH_DEFAULT_SEGMENT_MS,
+	DEVICE_PATH_MAX_HOLD_MS,
+	DEVICE_PATH_MAX_SEGMENT_MS,
+	DEVICE_PATH_MAX_TOTAL_MS,
+	DEVICE_PATH_MAX_WAYPOINTS,
+	DEVICE_PATH_MIN_SEGMENT_MS,
+	DEVICE_PATH_MIN_WAYPOINTS,
 	normalizedBoundsCenter,
 	normalizedToPixel,
 	type DeviceResolution,
@@ -6,6 +13,7 @@ import {
 } from "@tsukaima/contracts";
 import type { AdbCliController } from "./android-adb-client.ts";
 import { decodeAndroidRawScreencap, encodePngSurface } from "./image-surface.ts";
+import { planPathSegmentTiming } from "./pointer-path.ts";
 import { decodeUtf8, type AccessibilityActionStep } from "./types.ts";
 
 export type AndroidCaptureBackend = "adb-raw-gzip" | "adb-screencap-png";
@@ -149,6 +157,95 @@ export function buildAndroidMotionDragShellScript(input: AndroidMotionDragOption
 	);
 	motionLines.push("fi");
 	return motionLines.join("\n");
+}
+
+export interface AndroidMotionPathWaypoint {
+	readonly holdMs?: number;
+	readonly x: number;
+	readonly y: number;
+}
+
+export interface AndroidMotionPathOptions {
+	readonly durationMs?: number;
+	readonly waypoints: readonly AndroidMotionPathWaypoint[];
+}
+
+/**
+ * Build a continuous Android 11+ `input touchscreen motionevent` path gesture script.
+ * Presses at the first waypoint, interpolates through all waypoints with optional
+ * per-waypoint dwells, and releases only at the final waypoint. A 2-waypoint path falls
+ * back to draganddrop/swipe on older Android; multi-segment paths fail clearly when
+ * motionevent is unavailable.
+ */
+export function buildAndroidMotionPathShellScript(input: AndroidMotionPathOptions): string {
+	if (
+		input.waypoints.length < DEVICE_PATH_MIN_WAYPOINTS ||
+		input.waypoints.length > DEVICE_PATH_MAX_WAYPOINTS
+	) {
+		throw new Error(
+			`android_path_requires_${DEVICE_PATH_MIN_WAYPOINTS}_to_${DEVICE_PATH_MAX_WAYPOINTS}_waypoints`,
+		);
+	}
+	const waypoints = input.waypoints.map((waypoint) => ({
+		holdMs: Math.max(0, Math.min(DEVICE_PATH_MAX_HOLD_MS, Math.round(waypoint.holdMs ?? 0))),
+		x: Math.round(waypoint.x),
+		y: Math.round(waypoint.y),
+	}));
+	const segmentMs = Math.max(
+		DEVICE_PATH_MIN_SEGMENT_MS,
+		Math.min(
+			DEVICE_PATH_MAX_SEGMENT_MS,
+			Math.round(input.durationMs ?? DEVICE_PATH_DEFAULT_SEGMENT_MS),
+		),
+	);
+	const timing = planPathSegmentTiming(segmentMs);
+	const totalMs =
+		waypoints.reduce((sum, waypoint) => sum + waypoint.holdMs, 0) +
+		(waypoints.length - 1) * segmentMs;
+	if (totalMs > DEVICE_PATH_MAX_TOTAL_MS) {
+		throw new Error(`android_path_duration_exceeded:${totalMs}>${DEVICE_PATH_MAX_TOTAL_MS}`);
+	}
+	const first = waypoints[0];
+	const last = waypoints[waypoints.length - 1];
+	if (first === undefined || last === undefined) {
+		throw new Error("android_path_requires_waypoints");
+	}
+
+	const stepSleepSec = (timing.stepMs / 1_000).toFixed(3);
+	const lines: string[] = [
+		`if input touchscreen motionevent DOWN ${first.x} ${first.y} 2>/dev/null; then`,
+	];
+	if (first.holdMs > 0) lines.push(`\tsleep ${(first.holdMs / 1_000).toFixed(3)}`);
+	for (let index = 1; index < waypoints.length; index += 1) {
+		const from = waypoints[index - 1];
+		const to = waypoints[index];
+		if (from === undefined || to === undefined) {
+			throw new Error("android_path_waypoint_missing");
+		}
+		for (let step = 1; step <= timing.steps; step += 1) {
+			const progress = step / timing.steps;
+			const x = Math.round(from.x + (to.x - from.x) * progress);
+			const y = Math.round(from.y + (to.y - from.y) * progress);
+			lines.push(`\tinput touchscreen motionevent MOVE ${x} ${y}`);
+			lines.push(`\tsleep ${stepSleepSec}`);
+		}
+		if (to.holdMs > 0) lines.push(`\tsleep ${(to.holdMs / 1_000).toFixed(3)}`);
+	}
+	lines.push(`\tinput touchscreen motionevent UP ${last.x} ${last.y}`);
+	lines.push("else");
+	if (waypoints.length === 2) {
+		const fallbackDur = Math.max(120, Math.min(8_000, totalMs));
+		lines.push(
+			`\tinput touchscreen draganddrop ${first.x} ${first.y} ${last.x} ${last.y} ${fallbackDur} 2>/dev/null || input touchscreen swipe ${first.x} ${first.y} ${last.x} ${last.y} ${fallbackDur}`,
+		);
+	} else {
+		lines.push(
+			'\techo "android_path_unsupported: multi-segment path requires input touchscreen motionevent (Android 11+)" >&2',
+		);
+		lines.push("\texit 1");
+	}
+	lines.push("fi");
+	return lines.join("\n");
 }
 
 export class AndroidFastCaptureBridge {

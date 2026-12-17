@@ -1566,6 +1566,7 @@ impl AgentRouter {
                     delta_y,
                     duration_ms,
                     target_ref,
+                    waypoints,
                 } => {
                     let (rx, ry) = self.resolve_target_ref_coords(*x, *y, target_ref.as_deref())?;
                     let resolved = ActionStep::Pointer {
@@ -1577,6 +1578,7 @@ impl AgentRouter {
                         delta_y: *delta_y,
                         duration_ms: *duration_ms,
                         target_ref: target_ref.clone(),
+                        waypoints: waypoints.clone(),
                     };
                     self.input.execute_step(&resolved)?;
                 }
@@ -1589,6 +1591,7 @@ impl AgentRouter {
                     duration_ms,
                     scale,
                     target_ref,
+                    waypoints,
                 } => {
                     let (rx, ry) = self.resolve_target_ref_coords(*x, *y, target_ref.as_deref())?;
                     let resolved = ActionStep::Touch {
@@ -1600,6 +1603,7 @@ impl AgentRouter {
                         duration_ms: *duration_ms,
                         scale: *scale,
                         target_ref: target_ref.clone(),
+                        waypoints: waypoints.clone(),
                     };
                     self.input.execute_step(&resolved)?;
                 }
@@ -2267,6 +2271,7 @@ mod tests {
                             duration_ms: None,
                             scale: None,
                             target_ref: Some("#1".into()),
+                            waypoints: None,
                         }],
                         observe_after: false,
                         settle_ms: 0,

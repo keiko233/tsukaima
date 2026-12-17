@@ -67,6 +67,7 @@ export function resolveActionStepsWithSnapshot(
 		const missing = steps.find(
 			(step) =>
 				(step.kind === "pointer" || step.kind === "touch") &&
+				step.action !== "path" &&
 				step.targetRef !== undefined &&
 				(step.x === undefined || step.y === undefined),
 		);
@@ -81,6 +82,10 @@ export function resolveActionStepsWithSnapshot(
 	const byRef = new Map(cachedNodes.map((node) => [node.ref, node]));
 	const resolved: DeviceActionStep[] = [];
 	for (const step of steps) {
+		if ((step.kind === "pointer" || step.kind === "touch") && step.action === "path") {
+			resolved.push(step);
+			continue;
+		}
 		if (
 			(step.kind === "pointer" || step.kind === "touch") &&
 			step.targetRef !== undefined &&
