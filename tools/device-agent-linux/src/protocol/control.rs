@@ -1,8 +1,11 @@
 //! Text JSON control plane protocol types matching
-//! `packages/contracts/src/device-control-protocol.ts` and `device-control.ts`.
+//! `packages/contracts/src/device-control-protocol.ts`, `device-control.ts`,
+//! `device-control-binary.ts`, `fast-path-contracts.ts`, and `fast-path-protocol.ts`.
 
+use crate::input::coords::OutputCoordinateFrame;
+use crate::protocol::binary::DualFenceToken;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub const DEVICE_EXEC_OUTPUT_MAX_CHARS: usize = 32_000;
 
@@ -23,55 +26,55 @@ pub struct Resolution {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveApp {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiNode {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actions: Option<Vec<String>>,
     pub bounds: NormalizedBounds,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkable: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_description: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editable: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focused: Option<bool>,
     pub interactive: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<bool>,
     #[serde(rename = "ref")]
     pub node_ref: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource_id: Option<String>,
     pub role: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scrollable: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
 }
 
@@ -105,7 +108,11 @@ impl UiSelector {
                 return false;
             }
         }
-        if let Some(query) = self.text_contains.as_deref().or(self.label_contains.as_deref()) {
+        if let Some(query) = self
+            .text_contains
+            .as_deref()
+            .or(self.label_contains.as_deref())
+        {
             let needle = query.to_lowercase();
             let mut hay = String::new();
             for part in [
@@ -167,6 +174,292 @@ impl UiSelector {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GroundingSource {
+    #[serde(rename = "atspi")]
+    Atspi,
+    #[serde(rename = "dom")]
+    Dom,
+    #[serde(rename = "hotspot_template")]
+    HotspotTemplate,
+    #[serde(rename = "android_uiautomator")]
+    AndroidUiautomator,
+    #[serde(rename = "grid_15x10")]
+    Grid15x10,
+    #[serde(rename = "cv_contour_experimental")]
+    CvContourExperimental,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RiskTag {
+    #[serde(rename = "destructive_verb")]
+    DestructiveVerb,
+    #[serde(rename = "financial_commit")]
+    FinancialCommit,
+    #[serde(rename = "external_send")]
+    ExternalSend,
+    #[serde(rename = "privilege_grant")]
+    PrivilegeGrant,
+    #[serde(rename = "implicit_submit")]
+    ImplicitSubmit,
+    #[serde(rename = "blind_surface")]
+    BlindSurface,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateElement {
+    pub id: String,
+    pub role: String,
+    pub label: String,
+    #[serde(rename = "bbox10k")]
+    pub bbox10k: [u16; 4],
+    #[serde(rename = "patchDhash64")]
+    pub patch_dhash64: String,
+    pub source: GroundingSource,
+    pub output_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic_node_uid: Option<String>,
+    #[serde(default)]
+    pub suspect_risk_tags: Vec<RiskTag>,
+}
+
+fn default_click_button() -> String {
+    "left".to_string()
+}
+
+fn default_type_method() -> String {
+    "auto".to_string()
+}
+
+fn default_paste_chord() -> String {
+    "auto".to_string()
+}
+
+fn default_wait_settled_max_ms() -> u64 {
+    550
+}
+
+fn default_quiet_diff_ratio() -> f64 {
+    0.0025
+}
+
+/// Fast-Path atomic action step inside `ActionChunk` (`packages/contracts/src/fast-path-contracts.ts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op")]
+pub enum FastActionStep {
+    #[serde(rename = "click", rename_all = "camelCase")]
+    Click {
+        output_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_id: Option<String>,
+        #[serde(default, rename = "point10k", skip_serializing_if = "Option::is_none")]
+        point10k: Option<[u16; 2]>,
+        #[serde(default = "default_click_button")]
+        button: String,
+        #[serde(default = "default_true")]
+        require_cas_lock: bool,
+    },
+    #[serde(rename = "type_slot", rename_all = "camelCase")]
+    TypeSlot {
+        output_id: String,
+        text_slot_key: String,
+        #[serde(default)]
+        clear_first: bool,
+        #[serde(default = "default_type_method")]
+        method: String,
+        #[serde(default = "default_paste_chord")]
+        paste_chord: String,
+    },
+    #[serde(rename = "key", rename_all = "camelCase")]
+    Key { output_id: String, chord: String },
+    #[serde(rename = "scroll", rename_all = "camelCase")]
+    Scroll {
+        output_id: String,
+        #[serde(rename = "anchor10k")]
+        anchor10k: [u16; 2],
+        #[serde(default, rename = "dx10k")]
+        dx10k: i32,
+        #[serde(rename = "dy10k")]
+        dy10k: i32,
+    },
+    #[serde(rename = "wait_settled", rename_all = "camelCase")]
+    WaitSettled {
+        output_id: String,
+        #[serde(default = "default_wait_settled_max_ms")]
+        max_wait_ms: u64,
+        #[serde(default = "default_quiet_diff_ratio")]
+        quiet_diff_ratio: f64,
+        #[serde(default, rename = "region10k", skip_serializing_if = "Option::is_none")]
+        region10k: Option<[u16; 4]>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionChunk {
+    pub fence: DualFenceToken,
+    pub output_frame: OutputCoordinateFrame,
+    pub reference_frame_seq: u64,
+    pub expected_focus_window_hash: String,
+    pub steps: Vec<FastActionStep>,
+    #[serde(default = "default_true")]
+    pub abort_on_stagnation: bool,
+    #[serde(default)]
+    pub resolved_candidates: Vec<CandidateElement>,
+    #[serde(default)]
+    pub resolved_text_slots: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FastPathExitReason {
+    #[serde(rename = "SUBGOAL_COMPLETED")]
+    SubgoalCompleted,
+    #[serde(rename = "LOW_CONFIDENCE_ESCALATE")]
+    LowConfidenceEscalate,
+    #[serde(rename = "MODAL_OR_STUCK_DETECTED")]
+    ModalOrStuckDetected,
+    #[serde(rename = "VISUAL_STAGNATION_ABORT")]
+    VisualStagnationAbort,
+    #[serde(rename = "CAS_FRAME_DRIFT_ABORT")]
+    CasFrameDriftAbort,
+    #[serde(rename = "FOCUS_WINDOW_DRIFT_ABORT")]
+    FocusWindowDriftAbort,
+    #[serde(rename = "DISPLAY_TOPOLOGY_CHANGED")]
+    DisplayTopologyChanged,
+    #[serde(rename = "PRIVACY_TOPLEVEL_BLOCKED")]
+    PrivacyToplevelBlocked,
+    #[serde(rename = "PRIVACY_ENUM_UNAVAILABLE_FAIL_CLOSED")]
+    PrivacyEnumUnavailableFailClosed,
+    #[serde(rename = "RISK_CONFIRMATION_REQUIRED")]
+    RiskConfirmationRequired,
+    #[serde(rename = "KEY_ENTER_UNWHITELISTED_BLOCKED")]
+    KeyEnterUnwhitelistedBlocked,
+    #[serde(rename = "USER_PHYSICAL_PREEMPTED")]
+    UserPhysicalPreempted,
+    #[serde(rename = "API_TIMEOUT_OR_RATE_LIMIT")]
+    ApiTimeoutOrRateLimit,
+    #[serde(rename = "UNKNOWN_INFLIGHT_ESCALATED")]
+    UnknownInflightEscalated,
+    #[serde(rename = "CLIPBOARD_BACKEND_UNAVAILABLE")]
+    ClipboardBackendUnavailable,
+    #[serde(rename = "CIRCUIT_BREAKER_BYPASS")]
+    CircuitBreakerBypass,
+    #[serde(rename = "BUDGET_STEPS_EXHAUSTED")]
+    BudgetStepsExhausted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionChunkResult {
+    pub ok: bool,
+    pub target_id: String,
+    pub completed_steps: usize,
+    pub total_steps: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aborted_reason: Option<FastPathExitReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_fence: Option<DualFenceToken>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_frame_seq: Option<u64>,
+}
+
+/// Canonicalizes a single key token matching `canonicalizeKeyToken` in `fast-path-contracts.ts`.
+pub fn canonicalize_key_token(raw_token: &str) -> String {
+    let lowered = raw_token.trim().to_ascii_lowercase();
+    match lowered.as_str() {
+        "alt_l" | "alt_r" | "altgr" | "altleft" | "altright" | "lalt" | "leftalt" | "ralt"
+        | "rightalt" => "alt".into(),
+        "bksp" | "bs" => "backspace".into(),
+        "cmd" | "command" | "leftmeta" | "logo" | "lsuper" | "meta" | "metaleft" | "metaright"
+        | "rightmeta" | "rsuper" | "super_l" | "super_r" | "win" => "super".into(),
+        "control" | "control_l" | "control_r" | "controlleft" | "controlright" | "lctrl"
+        | "leftctrl" | "rctrl" | "rightctrl" => "ctrl".into(),
+        "del" => "delete".into(),
+        "leftshift" | "lshift" | "rightshift" | "rshift" | "shift_l" | "shift_r" | "shiftleft"
+        | "shiftright" => "shift".into(),
+        "print" | "printscreen" | "prtsc" => "sysrq".into(),
+        "ret" | "return" => "enter".into(),
+        _ => lowered,
+    }
+}
+
+/// Canonicalizes a key chord (`" Alt + Control + Del "` -> `"alt+ctrl+delete"`).
+pub fn canonicalize_key_chord(raw: &str) -> String {
+    let mut set = BTreeSet::new();
+    for part in raw.split('+') {
+        let tok = canonicalize_key_token(part);
+        if !tok.is_empty() {
+            set.insert(tok);
+        }
+    }
+    set.into_iter().collect::<Vec<_>>().join("+")
+}
+
+/// Checks whether a key chord is a forbidden high-risk system chord (`Ctrl+Alt+Delete`,
+/// `Ctrl+Alt+Backspace`, `Super+L`, `Ctrl+Alt+F1..F12`, or any `SysRq` chord).
+pub fn is_forbidden_key_chord(raw: &str) -> bool {
+    let canonical = canonicalize_key_chord(raw);
+    if canonical.is_empty() {
+        return true;
+    }
+    if canonical.split('+').any(|t| t == "sysrq") {
+        return true;
+    }
+    if matches!(
+        canonical.as_str(),
+        "alt+ctrl+delete" | "alt+backspace+ctrl" | "l+super"
+    ) {
+        return true;
+    }
+    for n in 1..=12 {
+        if canonical == format!("alt+ctrl+f{n}") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Converts a `NormalizedBounds` (`0.0..=1000.0`) to a non-degenerate `NormRect10k` (`0..=10000`).
+pub fn normalized_bounds_to_rect10k(bounds: NormalizedBounds) -> [u16; 4] {
+    let x_min = (bounds.x * 10.0).round().clamp(0.0, 9_999.0) as u16;
+    let y_min = (bounds.y * 10.0).round().clamp(0.0, 9_999.0) as u16;
+    let x_max = ((bounds.x + bounds.width) * 10.0)
+        .round()
+        .clamp((x_min + 1) as f64, 10_000.0) as u16;
+    let y_max = ((bounds.y + bounds.height) * 10.0)
+        .round()
+        .clamp((y_min + 1) as f64, 10_000.0) as u16;
+    [x_min, y_min, x_max, y_max]
+}
+
+/// Converts a `NormRect10k` (`[xMin, yMin, xMax, yMax]`) back to `NormalizedBounds` (`0.0..=1000.0`).
+pub fn rect10k_to_normalized_bounds(rect: [u16; 4]) -> NormalizedBounds {
+    let [x_min, y_min, x_max, y_max] = rect;
+    let x = ((x_min as f64) / 10.0).clamp(0.0, 1000.0);
+    let y = ((y_min as f64) / 10.0).clamp(0.0, 1000.0);
+    let width = ((x_max.saturating_sub(x_min) as f64) / 10.0).clamp(0.1, 1000.0);
+    let height = ((y_max.saturating_sub(y_min) as f64) / 10.0).clamp(0.1, 1000.0);
+    NormalizedBounds {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+pub fn rect10k_center(rect: [u16; 4]) -> [u16; 2] {
+    let cx = (((rect[0] as u32 + rect[2] as u32) as f64) / 2.0)
+        .round()
+        .clamp(0.0, 10_000.0) as u16;
+    let cy = (((rect[1] as u32 + rect[3] as u32) as f64) / 2.0)
+        .round()
+        .clamp(0.0, 10_000.0) as u16;
+    [cx, cy]
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetDescriptor {
@@ -201,6 +494,10 @@ pub enum NodeEnvelope {
         protocol_version: u32,
         binary_frames: bool,
         video_codecs: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extensions: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_boot_nonce: Option<String>,
     },
     #[serde(rename = "node.heartbeat", rename_all = "camelCase")]
     Heartbeat {
@@ -245,14 +542,21 @@ pub enum NodeEventPayload {
         reason: String,
         cooldown_ms: u64,
         occurred_at_ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device_preempt_seq: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_boot_nonce: Option<String>,
     },
     #[serde(rename = "targets.updated", rename_all = "camelCase")]
     TargetsUpdated {
         occurred_at_ms: u64,
         targets: Vec<TargetDescriptor>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topology_version: Option<u64>,
     },
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum HostEnvelope {
@@ -265,6 +569,10 @@ pub enum HostEnvelope {
         protocol_version: Option<u32>,
         #[serde(default)]
         binary_frames: Option<bool>,
+        #[serde(default)]
+        extensions: Option<Vec<String>>,
+        #[serde(default)]
+        agent_boot_nonce: Option<String>,
     },
     #[serde(rename = "host.command", rename_all = "camelCase")]
     Command {
@@ -313,6 +621,11 @@ pub enum HostCommandPayload {
     Observe { options: ObserveOptions },
     #[serde(rename = "act")]
     Act { request: ActRequest },
+    #[serde(rename = "act.chunk", rename_all = "camelCase")]
+    ActChunk {
+        target_id: String,
+        chunk: ActionChunk,
+    },
     #[serde(rename = "exec")]
     Exec { request: ExecRequest },
     #[serde(rename = "watch.upsert")]
@@ -357,12 +670,18 @@ pub struct ObserveOptions {
     pub target_id: String,
     #[serde(default)]
     pub fast_capture: Option<bool>,
+    #[serde(default)]
+    pub fast_path_som: Option<bool>,
     #[serde(default = "default_true")]
     pub include_frame: bool,
     #[serde(default = "default_true")]
     pub include_ui_tree: bool,
     #[serde(default = "default_max_ui_nodes")]
     pub max_ui_nodes: usize,
+    #[serde(default)]
+    pub output_id: Option<String>,
+    #[serde(default)]
+    pub privacy_fail_closed: Option<bool>,
     #[serde(default)]
     pub roi: Option<NormalizedBounds>,
     #[serde(default = "default_true")]
@@ -377,38 +696,62 @@ pub struct ObserveBinaryMeta {
     pub target_id: String,
     pub captured_at_ms: u64,
     pub resolution: Resolution,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_app: Option<ActiveApp>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_nodes: Option<Vec<UiNode>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_backend: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_backend: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_unavailable_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidates: Option<Vec<CandidateElement>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_frame: Option<OutputCoordinateFrame>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_blocked_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_redacted_regions: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub som_annotated: Option<bool>,
 }
 
-/// Standard JSON observation result used when `includeFrame == false` or frame unavailable
-/// or binaryFrames was not negotiated.
+/// Standard JSON observation result used when `includeFrame == false`, frame unavailable,
+/// privacy Fail-Closed blocked, or `binaryFrames` was not negotiated.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObservationResult {
     pub target_id: String,
     pub captured_at_ms: u64,
     pub resolution: Resolution,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_app: Option<ActiveApp>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_nodes: Option<Vec<UiNode>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_backend: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_backend: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_unavailable_reason: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_tree_skipped_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidates: Option<Vec<CandidateElement>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_frame: Option<OutputCoordinateFrame>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_blocked_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_redacted_regions: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub som_annotated: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -691,21 +1034,25 @@ mod tests {
             node_id: "linux-box".into(),
             node_name: "Linux Desktop".into(),
             hostname: Some("workstation".into()),
-            version: "0.56.0".into(),
+            version: "0.59.1".into(),
             targets: vec![],
             protocol_version: 2,
             binary_frames: true,
             video_codecs: vec!["h264".into(), "jpeg".into()],
+            extensions: Some(vec!["tskb_ext_fence_v1".into()]),
+            agent_boot_nonce: Some("a1b2c3d4e5f60718".into()),
         };
         let v: serde_json::Value = serde_json::to_value(&hello).unwrap();
         assert_eq!(v["type"], "node.hello");
         assert_eq!(v["protocolVersion"], 2);
         assert_eq!(v["binaryFrames"], true);
         assert_eq!(v["videoCodecs"], serde_json::json!(["h264", "jpeg"]));
+        assert_eq!(v["extensions"], serde_json::json!(["tskb_ext_fence_v1"]));
+        assert_eq!(v["agentBootNonce"], "a1b2c3d4e5f60718");
     }
 
     #[test]
-    fn parses_host_command_envelopes() {
+    fn parses_host_command_envelopes_including_act_chunk() {
         let raw = r#"{
             "type": "host.command",
             "requestId": "req-1",
@@ -732,5 +1079,88 @@ mod tests {
             }
             other => panic!("unexpected envelope: {other:?}"),
         }
+
+        let chunk_raw = r#"{
+            "type": "host.command",
+            "requestId": "req-chunk-1",
+            "payload": {
+                "command": "act.chunk",
+                "targetId": "linux:display:0",
+                "chunk": {
+                    "fence": {
+                        "agentBootNonce": "0123456789abcdef",
+                        "devicePreemptSeq": 0,
+                        "runnerRunEpoch": 3,
+                        "topologyVersion": 1
+                    },
+                    "outputFrame": {
+                        "outputId": "DP-1",
+                        "topologyVersion": 1,
+                        "physicalCaptureSize": { "width": 1920, "height": 1080 },
+                        "logicalInjectSize": { "width": 1920, "height": 1080 },
+                        "scaleMilli": 1000,
+                        "transformRot": 0
+                    },
+                    "referenceFrameSeq": 12,
+                    "expectedFocusWindowHash": "mock-win-1",
+                    "resolvedCandidates": [
+                        {
+                            "id": "e001",
+                            "role": "button",
+                            "label": "Sign In",
+                            "bbox10k": [100, 200, 800, 600],
+                            "patchDhash64": "0123456789abcdef",
+                            "source": "atspi",
+                            "outputId": "DP-1"
+                        }
+                    ],
+                    "resolvedTextSlots": { "username": "keiko233" },
+                    "steps": [
+                        { "op": "click", "outputId": "DP-1", "targetId": "e001" },
+                        { "op": "type_slot", "outputId": "DP-1", "textSlotKey": "username", "method": "clipboard" }
+                    ]
+                }
+            }
+        }"#;
+        let parsed_chunk: HostEnvelope = serde_json::from_str(chunk_raw).unwrap();
+        match parsed_chunk {
+            HostEnvelope::Command {
+                request_id,
+                payload: HostCommandPayload::ActChunk { target_id, chunk },
+            } => {
+                assert_eq!(request_id, "req-chunk-1");
+                assert_eq!(target_id, "linux:display:0");
+                assert_eq!(chunk.steps.len(), 2);
+                assert_eq!(chunk.resolved_candidates[0].id, "e001");
+            }
+            other => panic!("unexpected chunk envelope: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn forbidden_key_chord_canonicalization_matches_typescript() {
+        assert_eq!(
+            canonicalize_key_chord(" Alt + Control + Del "),
+            "alt+ctrl+delete"
+        );
+        for forbidden in [
+            "Ctrl+Alt+Delete",
+            "Control+Alt+Del",
+            "LeftCtrl+RightAlt+Delete",
+            "Super+L",
+            "Win+L",
+            "Ctrl+Alt+BackSpace",
+            "Ctrl+Alt+F2",
+            "Control+LeftAlt+F12",
+            "Alt+SysRq+b",
+            "Alt+PrintScreen+r",
+        ] {
+            assert!(
+                is_forbidden_key_chord(forbidden),
+                "expected {forbidden} to be forbidden"
+            );
+        }
+        assert!(!is_forbidden_key_chord("Ctrl+Shift+V"));
+        assert!(!is_forbidden_key_chord("Ctrl+C"));
     }
 }

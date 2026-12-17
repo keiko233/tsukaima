@@ -16,7 +16,12 @@ use tsukaima_device_agent_linux::doctor::run_doctor;
 use tsukaima_device_agent_linux::exec::shell::ShellExecutor;
 use tsukaima_device_agent_linux::gateway::client::{GatewayClient, GatewayClientConfig};
 use tsukaima_device_agent_linux::gateway::router::{AgentRouter, OutboundWsMessage};
+use tsukaima_device_agent_linux::input::clipboard_atomic::{
+    ClipboardBackend, WaylandDataControlClipboard,
+};
 use tsukaima_device_agent_linux::input::coords::InputCoordinateMapper;
+use tsukaima_device_agent_linux::input::cursor_probe::{CursorVelocityProbe, InFlightMotionWindow};
+use tsukaima_device_agent_linux::input::preempt::PreemptCoordinator;
 use tsukaima_device_agent_linux::input::uinput_evdev::UinputEvdevBackend;
 use tsukaima_device_agent_linux::input::wayland_eis::WaylandPortalInput;
 use tsukaima_device_agent_linux::input::x11_xtest::X11XTestBackend;
@@ -44,7 +49,10 @@ fn detect_hostname() -> Option<String> {
         })
 }
 
-async fn init_wayland_backends(scale_factor: f64) -> Result<BackendTriplet> {
+async fn init_wayland_backends(
+    scale_factor: f64,
+    preempt: &Arc<PreemptCoordinator>,
+) -> Result<BackendTriplet> {
     let store = PortalTokenStore::with_default_path();
     match WaylandPortalCapture::connect_unified(store).await {
         Ok((cap, rd_handle)) => {
@@ -71,7 +79,7 @@ async fn init_wayland_backends(scale_factor: f64) -> Result<BackendTriplet> {
             let res = cap.resolution();
             let mapper = InputCoordinateMapper::new(res, scale_factor);
             let inp: Arc<dyn InputBackend> = Arc::new(
-                UinputEvdevBackend::open(mapper)
+                UinputEvdevBackend::open_with_preempt(mapper, Some(Arc::clone(preempt)))
                     .context("grim fallback requires writable /dev/uinput for input injection")?,
             );
             let acc: Arc<dyn AccessibilityBackend> =
@@ -88,7 +96,10 @@ async fn init_wayland_backends(scale_factor: f64) -> Result<BackendTriplet> {
     }
 }
 
-async fn init_x11_backends(scale_factor: f64) -> Result<BackendTriplet> {
+async fn init_x11_backends(
+    scale_factor: f64,
+    preempt: &Arc<PreemptCoordinator>,
+) -> Result<BackendTriplet> {
     let cap = X11CaptureBackend::connect().context("failed to connect to X11 display")?;
     let res = cap.resolution();
     let mapper = InputCoordinateMapper::new(res, scale_factor);
@@ -96,7 +107,10 @@ async fn init_x11_backends(scale_factor: f64) -> Result<BackendTriplet> {
         Ok(xtest) => Arc::new(xtest),
         Err(xtest_err) => {
             tracing::warn!(%xtest_err, "X11 XTest unavailable; falling back to /dev/uinput");
-            Arc::new(UinputEvdevBackend::open(mapper)?)
+            Arc::new(UinputEvdevBackend::open_with_preempt(
+                mapper,
+                Some(Arc::clone(preempt)),
+            )?)
         }
     };
     let acc: Arc<dyn AccessibilityBackend> =
@@ -111,7 +125,10 @@ async fn init_x11_backends(scale_factor: f64) -> Result<BackendTriplet> {
     Ok((Arc::new(cap), inp, acc))
 }
 
-async fn init_uinput_backends(cli: &AgentCli) -> Result<BackendTriplet> {
+async fn init_uinput_backends(
+    cli: &AgentCli,
+    preempt: &Arc<PreemptCoordinator>,
+) -> Result<BackendTriplet> {
     let cap: Arc<dyn CaptureBackend> = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         let store = PortalTokenStore::with_default_path();
         match WaylandPortalCapture::connect(store).await {
@@ -136,7 +153,7 @@ async fn init_uinput_backends(cli: &AgentCli) -> Result<BackendTriplet> {
     let res = cap.resolution();
     let mapper = InputCoordinateMapper::new(res, cli.scale_factor);
     let inp: Arc<dyn InputBackend> = Arc::new(
-        UinputEvdevBackend::open(mapper)
+        UinputEvdevBackend::open_with_preempt(mapper, Some(Arc::clone(preempt)))
             .context("failed to open /dev/uinput (check udev permissions / input group)")?,
     );
     let acc: Arc<dyn AccessibilityBackend> =
@@ -157,23 +174,21 @@ fn init_mock_backends(cli: &AgentCli) -> BackendTriplet {
     (cap, inp, acc)
 }
 
-async fn init_auto_backends(cli: &AgentCli) -> BackendTriplet {
+async fn init_auto_backends(cli: &AgentCli, preempt: &Arc<PreemptCoordinator>) -> BackendTriplet {
     let has_wayland = std::env::var("WAYLAND_DISPLAY")
         .ok()
         .is_some_and(|v| !v.is_empty());
-    let has_x11 = std::env::var("DISPLAY")
-        .ok()
-        .is_some_and(|v| !v.is_empty());
+    let has_x11 = std::env::var("DISPLAY").ok().is_some_and(|v| !v.is_empty());
 
     if has_wayland {
         tracing::info!("WAYLAND_DISPLAY detected; initializing Wayland backend");
-        match init_wayland_backends(cli.scale_factor).await {
+        match init_wayland_backends(cli.scale_factor, preempt).await {
             Ok(triplet) => return triplet,
             Err(err) => {
                 tracing::warn!(%err, "Wayland backend initialization failed");
                 if has_x11 {
                     tracing::info!("falling back to X11/XWayland backend");
-                    if let Ok(triplet) = init_x11_backends(cli.scale_factor).await {
+                    if let Ok(triplet) = init_x11_backends(cli.scale_factor, preempt).await {
                         return triplet;
                     }
                 }
@@ -181,7 +196,7 @@ async fn init_auto_backends(cli: &AgentCli) -> BackendTriplet {
         }
     } else if has_x11 {
         tracing::info!("DISPLAY detected; initializing X11 backend");
-        match init_x11_backends(cli.scale_factor).await {
+        match init_x11_backends(cli.scale_factor, preempt).await {
             Ok(triplet) => return triplet,
             Err(err) => {
                 tracing::warn!(%err, "X11 backend initialization failed");
@@ -211,7 +226,10 @@ async fn main() -> Result<()> {
             AgentCommand::InstallService(args) => {
                 let home = user_home_dir()?;
                 let installed = install_service_in_home(&home, &args)?;
-                println!("Installed systemd user unit: {}", installed.unit_path.display());
+                println!(
+                    "Installed systemd user unit: {}",
+                    installed.unit_path.display()
+                );
                 println!(
                     "Wrote secret environment file (0600): {}",
                     installed.env_file_path.display()
@@ -247,22 +265,46 @@ async fn main() -> Result<()> {
         .filter(|s| !s.trim().is_empty())
         .context("missing required --gateway-url (or TSUKAIMA_GATEWAY_URL)")?;
 
+    let preempt = PreemptCoordinator::new();
+    let motion_window = InFlightMotionWindow::new();
+
     let (capture, input, a11y): BackendTriplet = match cli.backend {
         BackendMode::Mock => init_mock_backends(&cli),
-        BackendMode::Wayland => init_wayland_backends(cli.scale_factor).await?,
-        BackendMode::X11 => init_x11_backends(cli.scale_factor).await?,
-        BackendMode::Uinput => init_uinput_backends(&cli).await?,
-        BackendMode::Auto => init_auto_backends(&cli).await,
+        BackendMode::Wayland => init_wayland_backends(cli.scale_factor, &preempt).await?,
+        BackendMode::X11 => init_x11_backends(cli.scale_factor, &preempt).await?,
+        BackendMode::Uinput => init_uinput_backends(&cli, &preempt).await?,
+        BackendMode::Auto => init_auto_backends(&cli, &preempt).await,
     };
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    // Mount standalone async physical /dev/input/event* monitor across ALL backends
+    // (including WaylandPortalInput); fall back to CursorVelocityProbe only when 0 evdev
+    // streams are readable.
+    if cli.backend != BackendMode::Mock {
+        let monitored_evdev = preempt.spawn_evdev_monitor(Arc::clone(&input), shutdown_rx.clone());
+        if monitored_evdev == 0 {
+            let probe = CursorVelocityProbe::new(
+                Arc::clone(&preempt),
+                Arc::clone(&input),
+                Arc::clone(&motion_window),
+            );
+            drop(probe.spawn(shutdown_rx.clone()));
+        }
+    }
 
     let (outbound_tx, outbound_rx) = mpsc::unbounded_channel::<OutboundWsMessage>();
     let shell = ShellExecutor::new(cli.allow_shell_exec);
-    let router = AgentRouter::new(
+    let clipboard: Arc<dyn ClipboardBackend> = Arc::new(WaylandDataControlClipboard::probe());
+    let router = AgentRouter::with_runtime(
         cli.node_id.clone(),
         cli.target_id.clone(),
         capture,
         input,
         a11y,
+        clipboard,
+        preempt,
+        motion_window,
         shell,
         outbound_tx,
     );
@@ -280,7 +322,6 @@ async fn main() -> Result<()> {
     };
 
     let mut client = GatewayClient::new(cfg, router, outbound_rx);
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
     tokio::spawn(async move {
         let _ = tokio::signal::ctrl_c().await;

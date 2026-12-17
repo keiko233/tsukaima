@@ -1,5 +1,6 @@
 pub mod active_window;
 pub mod atspi;
+pub mod toplevel_privacy;
 
 use crate::protocol::control::{ActiveApp, NormalizedBounds, UiNode};
 use anyhow::Result;
@@ -112,6 +113,12 @@ impl MockAccessibilityBackend {
     pub fn set_nodes(&self, nodes: Vec<UiNode>) {
         if let Ok(mut g) = self.nodes.lock() {
             *g = nodes;
+        }
+    }
+
+    pub fn set_active_app(&self, app: Option<ActiveApp>) {
+        if let Ok(mut g) = self.active_app.lock() {
+            *g = app;
         }
     }
 }

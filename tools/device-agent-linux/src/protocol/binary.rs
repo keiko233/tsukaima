@@ -16,6 +16,7 @@
 //! ```
 
 use bytes::{BufMut, Bytes, BytesMut};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const TSKB_MAGIC: [u8; 4] = *b"TSKB";
@@ -23,6 +24,85 @@ pub const TSKB_VERSION: u8 = 1;
 pub const TSKB_HEADER_LEN: usize = 24;
 pub const TSKB_MAX_META_LEN: usize = 256 * 1024;
 pub const FAST_INPUT_PAYLOAD_LEN: usize = 16;
+pub const TSKB_EXT_FENCE_V1: &str = "tskb_ext_fence_v1";
+
+/// RFC 1982 half-space modulo comparison for 32-bit unsigned TSKB frame sequence numbers.
+pub fn is_tskb_seq_newer(candidate: u32, baseline: u32) -> bool {
+    (candidate.wrapping_sub(baseline) as i32) > 0
+}
+
+/// Validates a CSPRNG 64-bit hex daemon boot nonce (`^[0-9a-f]{16}$`).
+pub fn is_valid_hex_nonce64(nonce: &str) -> bool {
+    nonce.len() == 16
+        && nonce
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Single-writer dual generation fence token + daemon boot nonce isolation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DualFenceToken {
+    pub agent_boot_nonce: String,
+    pub device_preempt_seq: u64,
+    pub runner_run_epoch: u64,
+    pub topology_version: u64,
+}
+
+/// Mandatory TSKB `0x03 FAST_INPUT` fence metadata when `tskb_ext_fence_v1` is negotiated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source")]
+pub enum FastInputFenceMeta {
+    #[serde(rename = "agent_fast_path", rename_all = "camelCase")]
+    AgentFastPath {
+        fence: DualFenceToken,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_id: Option<String>,
+    },
+    #[serde(rename = "operator_takeover", rename_all = "camelCase")]
+    OperatorTakeover {
+        agent_boot_nonce: String,
+        takeover_epoch: u64,
+    },
+}
+
+impl FastInputFenceMeta {
+    pub fn decode(meta_bytes: &[u8]) -> Result<Self, BinaryProtocolError> {
+        if meta_bytes.is_empty() {
+            return Err(BinaryProtocolError::InvalidFenceMeta(
+                "empty fast-input fence metadata".into(),
+            ));
+        }
+        let parsed: Self = serde_json::from_slice(meta_bytes)
+            .map_err(|e| BinaryProtocolError::InvalidFenceMeta(e.to_string()))?;
+        match &parsed {
+            Self::AgentFastPath { fence, output_id } => {
+                if !is_valid_hex_nonce64(&fence.agent_boot_nonce) {
+                    return Err(BinaryProtocolError::InvalidFenceMeta(
+                        "agentBootNonce must be 16 lowercase hex chars".into(),
+                    ));
+                }
+                if let Some(oid) = output_id {
+                    if oid.trim().is_empty() || oid.len() > 64 {
+                        return Err(BinaryProtocolError::InvalidFenceMeta(
+                            "outputId must be 1..=64 non-whitespace chars".into(),
+                        ));
+                    }
+                }
+            }
+            Self::OperatorTakeover {
+                agent_boot_nonce, ..
+            } => {
+                if !is_valid_hex_nonce64(agent_boot_nonce) {
+                    return Err(BinaryProtocolError::InvalidFenceMeta(
+                        "agentBootNonce must be 16 lowercase hex chars".into(),
+                    ));
+                }
+            }
+        }
+        Ok(parsed)
+    }
+}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum BinaryProtocolError {
@@ -46,6 +126,8 @@ pub enum BinaryProtocolError {
     InvalidFastInputAction(u8),
     #[error("invalid fast input payload length: expected {FAST_INPUT_PAYLOAD_LEN}, got {0}")]
     InvalidFastInputPayloadLen(usize),
+    #[error("invalid fast input fence metadata: {0}")]
+    InvalidFenceMeta(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,12 +153,15 @@ impl TryFrom<u8> for FrameKind {
     }
 }
 
+/// Unified 3-bit VideoCodecId table: 0=h264, 1=hevc, 2=av1, 3=jpeg
+/// (byte-identical with `packages/contracts/src/device-control-binary.ts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum VideoCodecId {
     H264 = 0,
     Hevc = 1,
     Av1 = 2,
+    Jpeg = 3,
 }
 
 impl VideoCodecId {
@@ -85,6 +170,7 @@ impl VideoCodecId {
             Self::H264 => "h264",
             Self::Hevc => "hevc",
             Self::Av1 => "av1",
+            Self::Jpeg => "jpeg",
         }
     }
 
@@ -93,6 +179,7 @@ impl VideoCodecId {
             "h264" | "avc" => Some(Self::H264),
             "hevc" | "h265" => Some(Self::Hevc),
             "av1" => Some(Self::Av1),
+            "jpeg" | "jpg" | "mjpeg" => Some(Self::Jpeg),
             _ => None,
         }
     }
@@ -106,6 +193,7 @@ impl TryFrom<u8> for VideoCodecId {
             0 => Ok(Self::H264),
             1 => Ok(Self::Hevc),
             2 => Ok(Self::Av1),
+            3 => Ok(Self::Jpeg),
             other => Err(BinaryProtocolError::InvalidVideoCodec(other)),
         }
     }
@@ -280,6 +368,10 @@ impl TskbFrame {
         FastInputAction::try_from(self.low_flags() & 0x0F)
     }
 
+    pub fn decode_fence_meta(&self) -> Result<FastInputFenceMeta, BinaryProtocolError> {
+        FastInputFenceMeta::decode(&self.meta_bytes)
+    }
+
     pub fn new_video_chunk(
         stream_slot: u8,
         keyframe: bool,
@@ -351,15 +443,35 @@ impl TskbFrame {
         }
     }
 
+    /// Constructs a `TSKB_EXT_FENCE_V1` fenced `0x03 FAST_INPUT` binary frame.
+    pub fn new_fenced_fast_input(
+        stream_slot: u8,
+        action: FastInputAction,
+        seq: u32,
+        timestamp_us: u64,
+        fence_meta: &FastInputFenceMeta,
+        payload: FastInputPayload,
+    ) -> Self {
+        let meta_vec =
+            serde_json::to_vec(fence_meta).expect("FastInputFenceMeta JSON serialization");
+        Self {
+            kind: FrameKind::FastInput,
+            flags: Self::fast_input_flags(stream_slot, action),
+            seq,
+            timestamp_us,
+            meta_bytes: Bytes::from(meta_vec),
+            payload_bytes: Bytes::copy_from_slice(&payload.encode()),
+        }
+    }
+
     pub fn encode(&self) -> Result<Bytes, BinaryProtocolError> {
         let meta_len = self.meta_bytes.len();
         if meta_len > TSKB_MAX_META_LEN {
             return Err(BinaryProtocolError::MetaTooLarge(meta_len));
         }
 
-        let mut buf = BytesMut::with_capacity(
-            TSKB_HEADER_LEN + meta_len + self.payload_bytes.len(),
-        );
+        let mut buf =
+            BytesMut::with_capacity(TSKB_HEADER_LEN + meta_len + self.payload_bytes.len());
         buf.put_slice(&TSKB_MAGIC);
         buf.put_u8(TSKB_VERSION);
         buf.put_u8(self.kind as u8);
@@ -429,6 +541,123 @@ mod tests {
     use super::*;
 
     #[test]
+    fn video_codec_golden_vectors_match_typescript_contract() {
+        let golden: &[(VideoCodecId, bool, u16, &str)] = &[
+            (VideoCodecId::H264, true, 0x0701, "h264"),
+            (VideoCodecId::H264, false, 0x0700, "h264"),
+            (VideoCodecId::Hevc, true, 0x0703, "hevc"),
+            (VideoCodecId::Hevc, false, 0x0702, "hevc"),
+            (VideoCodecId::Av1, true, 0x0705, "av1"),
+            (VideoCodecId::Av1, false, 0x0704, "av1"),
+            (VideoCodecId::Jpeg, true, 0x0707, "jpeg"),
+            (VideoCodecId::Jpeg, false, 0x0706, "jpeg"),
+        ];
+
+        for &(codec, keyframe, expected_flags, expected_name) in golden {
+            assert_eq!(codec.as_str(), expected_name);
+            assert_eq!(VideoCodecId::from_name(expected_name), Some(codec));
+            let flags = TskbFrame::video_chunk_flags(7, keyframe, codec);
+            assert_eq!(
+                flags, expected_flags,
+                "mismatch for ({codec:?}, keyframe={keyframe})"
+            );
+
+            let frame = TskbFrame::new_video_chunk(
+                7,
+                keyframe,
+                codec,
+                42,
+                1_700_000_000_123_456,
+                Bytes::new(),
+                Bytes::from_static(&[0xAA, 0xBB]),
+            );
+            let encoded = frame.encode().unwrap();
+            assert_eq!(u16::from_be_bytes([encoded[6], encoded[7]]), expected_flags);
+            let decoded = TskbFrame::decode(encoded).unwrap();
+            assert_eq!(decoded.stream_slot(), 7);
+            assert_eq!(decoded.is_keyframe(), keyframe);
+            assert_eq!(decoded.video_codec().unwrap(), codec);
+        }
+
+        assert!(matches!(
+            VideoCodecId::try_from(4),
+            Err(BinaryProtocolError::InvalidVideoCodec(4))
+        ));
+    }
+
+    #[test]
+    fn tskb_seq_wraparound_comparison_matches_rfc1982() {
+        assert!(is_tskb_seq_newer(2, 1));
+        assert!(!is_tskb_seq_newer(1, 2));
+        assert!(!is_tskb_seq_newer(5, 5));
+        assert!(is_tskb_seq_newer(0x0000_0000, 0xFFFF_FFFF));
+        assert!(is_tskb_seq_newer(0x0000_0010, 0xFFFF_FFF0));
+        assert!(!is_tskb_seq_newer(0xFFFF_FFF0, 0x0000_0010));
+    }
+
+    #[test]
+    fn fenced_fast_input_roundtrip_for_agent_and_operator_takeover() {
+        let payload = FastInputPayload {
+            x_tenths: 5_000,
+            y_tenths: 5_000,
+            code: 1,
+            modifiers: 0,
+            delta_x: 0,
+            delta_y: 0,
+        };
+        let agent_meta = FastInputFenceMeta::AgentFastPath {
+            fence: DualFenceToken {
+                agent_boot_nonce: "0123456789abcdef".into(),
+                device_preempt_seq: 3,
+                runner_run_epoch: 11,
+                topology_version: 2,
+            },
+            output_id: Some("DP-1".into()),
+        };
+        let frame = TskbFrame::new_fenced_fast_input(
+            0,
+            FastInputAction::PointerDown,
+            9,
+            123_456,
+            &agent_meta,
+            payload,
+        );
+        let wire = frame.encode().unwrap();
+        let decoded = TskbFrame::decode(wire).unwrap();
+        assert_eq!(decoded.decode_fence_meta().unwrap(), agent_meta);
+        let json_val: serde_json::Value = serde_json::from_slice(&decoded.meta_bytes).unwrap();
+        assert_eq!(json_val["source"], "agent_fast_path");
+        assert_eq!(json_val["outputId"], "DP-1");
+        assert_eq!(json_val["fence"]["agentBootNonce"], "0123456789abcdef");
+        assert_eq!(json_val["fence"]["devicePreemptSeq"], 3);
+        assert_eq!(json_val["fence"]["runnerRunEpoch"], 11);
+        assert_eq!(json_val["fence"]["topologyVersion"], 2);
+
+        let operator_meta = FastInputFenceMeta::OperatorTakeover {
+            agent_boot_nonce: "0123456789abcdef".into(),
+            takeover_epoch: 1,
+        };
+        let op_frame = TskbFrame::new_fenced_fast_input(
+            0,
+            FastInputAction::PointerMove,
+            10,
+            123_999,
+            &operator_meta,
+            payload,
+        );
+        let dec_op = TskbFrame::decode(op_frame.encode().unwrap()).unwrap();
+        assert_eq!(dec_op.decode_fence_meta().unwrap(), operator_meta);
+        let op_json: serde_json::Value = serde_json::from_slice(&dec_op.meta_bytes).unwrap();
+        assert_eq!(op_json["source"], "operator_takeover");
+        assert_eq!(op_json["agentBootNonce"], "0123456789abcdef");
+        assert_eq!(op_json["takeoverEpoch"], 1);
+
+        // Empty meta is rejected by decode_fence_meta
+        let unfenced = TskbFrame::new_fast_input(0, FastInputAction::PointerMove, 1, 0, payload);
+        assert!(unfenced.decode_fence_meta().is_err());
+    }
+
+    #[test]
     fn video_chunk_header_byte_layout_exact() {
         let meta = Bytes::from_static(br#"{"streamId":"s1","targetId":"linux:0"}"#);
         let payload = Bytes::from_static(&[0x00, 0x00, 0x00, 0x01, 0x65, 0x88]);
@@ -446,7 +675,6 @@ mod tests {
         assert_eq!(&encoded[0..4], b"TSKB");
         assert_eq!(encoded[4], 1);
         assert_eq!(encoded[5], 0x01);
-        // stream_slot = 7 (0x07), low = keyframe(1) | (hevc(1) << 1) = 0x03
         assert_eq!(&encoded[6..8], &[0x07, 0x03]);
         assert_eq!(&encoded[8..12], &42u32.to_be_bytes());
         assert_eq!(&encoded[12..20], &1_700_000_000_123_456u64.to_be_bytes());
@@ -543,7 +771,10 @@ mod tests {
         let dec_frame = TskbFrame::decode(encoded).unwrap();
         assert_eq!(dec_frame.kind, FrameKind::FastInput);
         assert_eq!(dec_frame.stream_slot(), 1);
-        assert_eq!(dec_frame.fast_input_action().unwrap(), FastInputAction::Wheel);
+        assert_eq!(
+            dec_frame.fast_input_action().unwrap(),
+            FastInputAction::Wheel
+        );
         assert_eq!(
             FastInputPayload::decode(&dec_frame.payload_bytes).unwrap(),
             payload

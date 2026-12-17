@@ -1,7 +1,9 @@
 //! WebSocket gateway client with Bearer auth header, optional query-token fallback,
-//! `node.hello` v2 capability negotiation, heartbeat loop, and binary/text message dispatch.
+//! `node.hello` v2 capability + `tskb_ext_fence_v1` negotiation, heartbeat loop, and
+//! binary/text message dispatch.
 
 use crate::gateway::router::{AgentRouter, OutboundWsMessage};
+use crate::protocol::binary::TSKB_EXT_FENCE_V1;
 use crate::protocol::control::{now_ms, HostEnvelope, NodeEnvelope};
 use anyhow::{anyhow, Context, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -89,6 +91,9 @@ impl GatewayClient {
             .context("WebSocket connection to Tsukaima gateway failed")?;
         let (mut ws_sink, mut ws_stream) = ws_stream.split();
 
+        // Reset per-connection extension negotiation before awaiting host.welcome
+        self.router.set_fence_ext_negotiated(false);
+
         let hello = NodeEnvelope::Hello {
             node_id: self.config.node_id.clone(),
             node_name: self.config.node_name.clone(),
@@ -98,6 +103,8 @@ impl GatewayClient {
             protocol_version: 2,
             binary_frames: true,
             video_codecs: self.config.video_codecs.clone(),
+            extensions: Some(vec![TSKB_EXT_FENCE_V1.to_string()]),
+            agent_boot_nonce: Some(self.router.agent_boot_nonce().to_string()),
         };
         let hello_json = serde_json::to_string(&hello)?;
         ws_sink.send(Message::Text(hello_json.into())).await?;
@@ -152,11 +159,16 @@ impl GatewayClient {
                                     heartbeat_interval_ms,
                                     binary_frames,
                                     protocol_version,
+                                    extensions,
                                     ..
                                 }) => {
                                     let use_binary = binary_frames.unwrap_or(true)
                                         && protocol_version.unwrap_or(2) >= 2;
                                     self.router.set_binary_frames_negotiated(use_binary);
+                                    let fence_negotiated = extensions
+                                        .as_ref()
+                                        .is_some_and(|exts| exts.iter().any(|e| e == TSKB_EXT_FENCE_V1));
+                                    self.router.set_fence_ext_negotiated(fence_negotiated);
                                     let clamped = heartbeat_interval_ms.clamp(1_000, 60_000);
                                     heartbeat_interval = Some(tokio::time::interval(
                                         Duration::from_millis(clamped),
@@ -164,6 +176,7 @@ impl GatewayClient {
                                     tracing::info!(
                                         heartbeat_interval_ms = clamped,
                                         binary_frames = use_binary,
+                                        tskb_ext_fence_v1 = fence_negotiated,
                                         "connected to Tsukaima gateway"
                                     );
                                 }
@@ -190,7 +203,7 @@ impl GatewayClient {
                         }
                         Some(Ok(Message::Binary(bin))) => {
                             if let Err(err) = self.router.handle_binary_frame(bin) {
-                                tracing::warn!(%err, "failed to handle inbound binary frame");
+                                tracing::warn!(%err, "rejected inbound binary frame");
                             }
                         }
                         Some(Ok(Message::Ping(p))) => {
