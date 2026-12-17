@@ -45,8 +45,9 @@ The [Core–Plugin Decoupling, Redundancy Pruning, and V2 Harness Cutover spec](
 
 The [Message Streaming & RunSteps Consistency spec](message-streaming-and-run-steps-consistency.md) unifies `computeRunStepCount` across `@tsukaima/contracts`, partitions `RunTrackState` by generation round to eliminate 28->406 triangular tool duplication, adds read-time self-healing (`normalizeAndDedupeRunRounds`), guards `/rpc/*` compression against streaming responses, closes cold-session event gaps with synchronous dispatch and Hydrate-on-Connect, and preserves loaded transcript history across stream refreshes.
 
-
 The [Agent Workflow Isolation, Principal-Driven Tool Unification, MCP Offloading, and Bidirectional Steering spec](agent-workflow-isolation-and-bidirectional-steer.md) replaces flat tool registration and `admin_*` naming with constructive 4-surface tool isolation (`SurfaceToolAssembler`), principal-bound `ExecutionTargetRouter` (`exec`/`fs_*`/`config`/`runtime_control` routing admin to confined host/worktree and regular users fail-closed to Bubblewrap), heavy MCP offloading to scoped task workspaces (`workspace_dispatch`), and durable lineage-correlated bidirectional steering (`AgentSteerBus`).
+
+The [Cloud Decision Fast-Path v6 spec](cloud-decision-fast-path.md) defines the `gemini-decision-2` `/v1beta/decisions` visual UI fast loop (`FastPathRunner`), `TSKB_EXT_FENCE_V1` dual-epoch fencing and WebUI `operator_takeover` packet stamping, Wayland Layer 0 toplevel/layer-shell privacy Fail-Closed redaction, clean pre-overlay `dHash` CAS `act.chunk` execution, `< 1ms` `evdev` physical human preemption, event-driven atomic Wayland clipboard slot injection, and Dual-Signal Stage-2 risk gating.
 
 ## Priority order
 
