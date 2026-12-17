@@ -1,6 +1,8 @@
 /** Capability tag -> concise chip, in display order. Unknown tags fall through as-is. */
 export const MODEL_CAPABILITY_CHIPS: Readonly<Record<string, string>> = {
 	"audio-input": "audio",
+	"audio.live_duplex": "duplex",
+	"audio.live_interactive": "live",
 	"audio.transcribe": "stt",
 	"audio.tts": "tts",
 	"decision.choice": "decision",
@@ -108,7 +110,11 @@ export function modelListFilters(labels: {
 		{ id: "embedding", label: labels.embedding, match: (model) => hasChip(model, "embed") },
 		{ id: "image", label: labels.image, match: (model) => hasChip(model, "img-gen") },
 		{ id: "video", label: labels.video, match: (model) => hasChip(model, "vid-gen") },
-		{ id: "audio", label: labels.audio, match: (model) => hasChip(model, "audio", "tts", "stt") },
+		{
+			id: "audio",
+			label: labels.audio,
+			match: (model) => hasChip(model, "audio", "tts", "stt", "duplex", "live"),
+		},
 	];
 }
 
