@@ -444,6 +444,7 @@ export function createPlatformExecutionGraph(params: {
 		conversationHost: host.conversationHost,
 		domainDatabase: host.domainDatabase,
 		hooks,
+		memory: () => memory,
 		modelRoleResolver,
 		onGoalSessionStarted: async (goal) => {
 			turnAuth.registerGoalPrincipal(goal.durableConversationId, {

@@ -22,7 +22,7 @@ import {
 	type GoalUsage,
 } from "@tsukaima/contracts";
 import { chatObjects, conversations, goalEvents, goals, type TsukaimaDatabase } from "@tsukaima/db";
-import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import type { FrozenGoalOwnership } from "./goal-authorization.ts";
 import { resolveGoalNotebookKey } from "./goal-notebook-key.ts";
 import { assertGoalTransition } from "./goal-state-machine.ts";
@@ -340,6 +340,23 @@ export class GoalRepository {
 			.from(goals)
 			.where(inArray(goals.status, ["pending", "running", "waiting", "cancelling"]))
 			.orderBy(asc(goals.updatedAt))
+			.all();
+		return rows.map(rowToGoalRecord);
+	}
+
+	listRecentSettled(sinceIso: string, limit = 50): readonly GoalRecord[] {
+		const db = this.requireDb();
+		const rows = db
+			.select()
+			.from(goals)
+			.where(
+				and(
+					inArray(goals.status, ["completed", "failed", "cancelled", "needs_attention"]),
+					gte(goals.updatedAt, sinceIso),
+				),
+			)
+			.orderBy(desc(goals.updatedAt))
+			.limit(Math.max(0, limit))
 			.all();
 		return rows.map(rowToGoalRecord);
 	}

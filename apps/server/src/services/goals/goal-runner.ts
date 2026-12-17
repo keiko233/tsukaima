@@ -42,6 +42,7 @@ export interface GoalRunnerOptions {
 		| ((goal: GoalRecord) => Promise<GoalNotebookInfo | undefined>)
 		| undefined;
 	readonly onGoalUpdated?: ((goal: GoalRecord, event?: GoalEvent) => void) | undefined;
+	readonly onSettledGoal?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly onStepError?: ((goalId: string, reason: string) => void) | undefined;
 	readonly random?: (() => number) | undefined;
 	readonly repo: GoalRepository;
@@ -66,6 +67,7 @@ export class GoalRunner {
 	private readonly notifier: GoalNotifier;
 	private readonly now: () => number;
 	private readonly onGoalUpdated: GoalRunnerOptions["onGoalUpdated"];
+	private readonly onSettledGoal: GoalRunnerOptions["onSettledGoal"];
 	private readonly onStepError: GoalRunnerOptions["onStepError"];
 	private readonly resolveNotebook: GoalRunnerOptions["resolveNotebook"];
 	private readonly pendingMessages = new Map<string, string[]>();
@@ -90,6 +92,7 @@ export class GoalRunner {
 		this.notifier = options.notifier;
 		this.now = options.now ?? Date.now;
 		this.onGoalUpdated = options.onGoalUpdated;
+		this.onSettledGoal = options.onSettledGoal;
 		this.onStepError = options.onStepError;
 		this.resolveNotebook = options.resolveNotebook;
 		this.repo = options.repo;
@@ -178,6 +181,7 @@ export class GoalRunner {
 			notifier: this.notifier,
 			now: this.now,
 			...(onRecover === undefined ? {} : { onRecover }),
+			...(this.onSettledGoal === undefined ? {} : { onSettled: this.onSettledGoal }),
 			recovery: this.recovery,
 			repo: this.repo,
 			schedule: (goalId, delayMs) => this.schedule(goalId, delayMs),

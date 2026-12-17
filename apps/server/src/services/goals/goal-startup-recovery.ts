@@ -4,11 +4,14 @@ import type { GoalRecoveryController } from "./goal-recovery-controller.ts";
 import { clearGoalRecovery } from "./goal-recovery-policy.ts";
 import type { GoalRepository } from "./goal-repository.ts";
 
+const DEFAULT_SETTLED_LOG_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export interface GoalStartupRecoveryDeps {
 	readonly emitUpdate: (goal: GoalRecord, event?: GoalEvent) => void;
 	readonly notifier: GoalNotifier;
 	readonly now?: (() => number) | undefined;
 	readonly onRecover?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
+	readonly onSettled?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly recovery: GoalRecoveryController;
 	readonly repo: GoalRepository;
 	readonly schedule: (goalId: string, delayMs?: number) => void;
@@ -180,6 +183,16 @@ export async function recoverGoalsOnStartup(
 		if (goal.status === "pending") {
 			results.push(goal);
 			deps.schedule(goal.id, 10);
+		}
+	}
+	if (deps.onSettled !== undefined) {
+		const settledSinceIso = new Date(now() - DEFAULT_SETTLED_LOG_WINDOW_MS).toISOString();
+		for (const goal of deps.repo.listRecentSettled(settledSinceIso)) {
+			try {
+				await deps.onSettled(goal);
+			} catch {
+				// The fallback log is best-effort and must never fail startup recovery.
+			}
 		}
 	}
 	return results;

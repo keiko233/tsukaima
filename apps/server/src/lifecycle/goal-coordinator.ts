@@ -24,6 +24,10 @@ import {
 import { createFastDecisionModelPort } from "../services/goals/fast-decision-model-port.ts";
 import { GoalAdapterRegistry, WorkflowGoalAdapter } from "../services/goals/goal-adapter.ts";
 import { runGoalHostTurn } from "../services/goals/goal-host-turn.ts";
+import {
+	GoalNotebookWriter,
+	isGoalNotebookLogStatus,
+} from "../services/goals/goal-notebook-writer.ts";
 import { GoalNotifier } from "../services/goals/goal-notifier.ts";
 import { GoalRepository } from "../services/goals/goal-repository.ts";
 import {
@@ -34,21 +38,54 @@ import {
 import { GoalService, type ExternalGoalEvent } from "../services/goals/goal-service.ts";
 import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
 import type { HookBus } from "../services/hook-bus.ts";
+import type { MemoryService } from "../services/memory-service.ts";
 import type { ModelRoleResolver } from "../services/model-role-routing.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
+import { createGoalNotebookWriterPort } from "./goal-notebook-writer-port.ts";
 
 export interface GoalCoordinatorDeps {
 	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
 	readonly conversationHost: () => TanStackConversationHost | undefined;
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly hooks: HookBus;
+	readonly memory: () => MemoryService | undefined;
 	readonly modelRoleResolver: Pick<ModelRoleResolver, "resolve">;
 	readonly resolveNotebook?: GoalRunnerOptions["resolveNotebook"];
 	readonly onGoalSessionStarted?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly runtimeLog: Logger;
 	readonly sessionMessaging: () => SessionMessagingService;
+}
+
+export interface GoalUpdateSinkDeps {
+	readonly hooks: Pick<HookBus, "emitDetached">;
+	readonly log: Logger;
+	readonly writer?: Pick<GoalNotebookWriter, "maybeWriteFallbackLog"> | undefined;
+}
+
+/**
+ * The single Goal update sink. Every transition fans out through here; settled statuses also
+ * schedule the terminal notebook fallback without delaying the transition itself.
+ */
+export function createGoalUpdateSink(
+	deps: GoalUpdateSinkDeps,
+): (goal: GoalRecord, event?: GoalEvent) => void {
+	return (goal, event) => {
+		deps.hooks.emitDetached("goal.updated", {
+			...(event === undefined ? {} : { event }),
+			goal,
+		});
+		if (deps.writer !== undefined && isGoalNotebookLogStatus(goal.status)) {
+			void deps.writer.maybeWriteFallbackLog(goal).catch((error: unknown) => {
+				deps.log.warn("goal notebook fallback log failed", {
+					error: error instanceof Error ? error.message : String(error),
+					goalId: goal.id,
+					status: goal.status,
+				});
+			});
+		}
+	};
 }
 
 const DEFAULT_OBSERVE_TIMEOUT_MS = 30_000;
@@ -168,12 +205,15 @@ export class LifecycleGoalCoordinator {
 			}),
 		);
 
-		const emitUpdate = (goal: GoalRecord, event?: GoalEvent): void => {
-			deps.hooks.emitDetached("goal.updated", {
-				...(event === undefined ? {} : { event }),
-				goal,
-			});
-		};
+		const writer = new GoalNotebookWriter(
+			createGoalNotebookWriterPort({
+				audit: deps.audit,
+				database: deps.domainDatabase,
+				log: this.log.child("notebook"),
+				memory: deps.memory,
+			}),
+		);
+		const emitUpdate = createGoalUpdateSink({ hooks: deps.hooks, log: this.log, writer });
 
 		const notifier = new GoalNotifier({
 			onError: (error, requestId) => {
@@ -221,6 +261,7 @@ export class LifecycleGoalCoordinator {
 			onStepError: (goalId, reason) => {
 				this.log.warn("goal step error", { goalId, reason });
 			},
+			onSettledGoal: (goal) => writer.maybeWriteFallbackLog(goal),
 			repo,
 			resolveNotebook: deps.resolveNotebook,
 			subscribeToolActivity: (durableConversationId, listener) =>
