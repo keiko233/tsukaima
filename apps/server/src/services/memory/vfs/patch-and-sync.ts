@@ -381,12 +381,17 @@ export async function patchVfsDocument(
 				: "private";
 		const importance = input.importance ?? existing?.importance ?? 0.6;
 		const confidence =
-			input.confidence ?? existing?.confidence ?? (notebookWrite === undefined ? 0.85 : 1);
+			notebookWrite === undefined ? (input.confidence ?? existing?.confidence ?? 0.85) : 1;
 		const defaultPinned = notebookWrite !== undefined && target.vfsPath === "index.md" ? 1 : 0;
 		const pinned =
 			input.pinned === undefined ? (existing?.pinned ?? defaultPinned) : pinnedValue(input.pinned);
+		// Notebook notes are durable playbooks: a model-supplied decay or expiry must not erase them.
 		const expiresAt =
-			input.expiresAt === undefined ? (existing?.expiresAt ?? null) : input.expiresAt;
+			notebookWrite !== undefined
+				? null
+				: input.expiresAt === undefined
+					? (existing?.expiresAt ?? null)
+					: input.expiresAt;
 
 		if (existing === undefined && notebookWrite !== undefined) {
 			await assertNotebookNodeQuota(ctx, target.ownerId);
