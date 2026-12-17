@@ -5,7 +5,7 @@ import {
 	pollVideoJobPluginModel,
 	submitVideoJobPluginModel,
 } from "./media-model-bridge.ts";
-import { MODEL_CAPABILITIES } from "./model-capabilities.ts";
+import { isVisionChatModel, MODEL_CAPABILITIES } from "./model-capabilities.ts";
 import {
 	synthesizeSpeechPluginModel,
 	type PluginSpeechSynthesizeRequest,
@@ -471,7 +471,7 @@ async function resolveCompletionTarget(
 				descriptors.find(
 					(descriptor) =>
 						(request.capability === undefined ||
-							descriptor.capabilities.includes(request.capability)) &&
+							matchesModelCapability(descriptor, request.capability)) &&
 						(request.input === undefined || (descriptor.input?.includes(request.input) ?? false)),
 				) ?? descriptors[0];
 			if (matched === undefined) {
@@ -638,6 +638,13 @@ export async function decideChoicePluginModel(
 	};
 }
 
+function matchesModelCapability(descriptor: PluginModelDescriptor, capability: string): boolean {
+	return (
+		descriptor.capabilities.includes(capability) ||
+		(capability === MODEL_CAPABILITIES.decisionFast && isVisionChatModel(descriptor))
+	);
+}
+
 export async function collectPluginModels(
 	providers: Iterable<PluginModelProvider>,
 	query: PluginModelQuery = {},
@@ -660,7 +667,7 @@ export async function collectPluginModels(
 		for (const descriptor of descriptors) {
 			if (descriptor.id.trim().length === 0 || seen.has(descriptor.id)) continue;
 			seen.add(descriptor.id);
-			if (query.capability !== undefined && !descriptor.capabilities.includes(query.capability)) {
+			if (query.capability !== undefined && !matchesModelCapability(descriptor, query.capability)) {
 				continue;
 			}
 			if (query.input !== undefined && !descriptor.input?.includes(query.input)) continue;

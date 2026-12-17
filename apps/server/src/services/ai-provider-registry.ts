@@ -140,6 +140,8 @@ export function aiProviderModelCapabilities(model: AiProviderModel): readonly st
 	const isChat = model.modelType === "chat" || model.modelType === "classifier";
 	if (isChat) capabilities.add(MODEL_CAPABILITIES.basicChat);
 	if (model.modelType === "classifier") capabilities.add(MODEL_CAPABILITIES.decisionChoice);
+	if (model.modelType === "chat" && model.supportsImage)
+		capabilities.add(MODEL_CAPABILITIES.decisionFast);
 	if (model.modelType === "embedding") capabilities.add(MODEL_CAPABILITIES.embedding);
 	if (isChat && (model.supportsTools || model.supportsReasoning)) {
 		capabilities.add(MODEL_CAPABILITIES.memoryExtract);

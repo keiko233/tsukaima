@@ -466,6 +466,62 @@ describe("plugin host", () => {
 			);
 		}));
 
+	test("derives decision.fast eligibility from enabled vision chat models", async () =>
+		withApp({}, async (lifecycle) => {
+			await lifecycle.aiProviders.upsert({
+				apiKey: "synthetic-provider-key",
+				profile: {
+					baseUrl: "https://models.example/v1",
+					enabled: true,
+					id: "default",
+					kind: "openai-compatible",
+					models: [
+						{ enabled: true, id: "vision-chat", supportsImage: true },
+						{
+							enabled: true,
+							id: "vision-classifier",
+							modelType: "classifier",
+							supportsImage: true,
+						},
+						{ enabled: true, id: "text-chat" },
+						{ enabled: false, id: "disabled-vision", supportsImage: true },
+					],
+				},
+			});
+			const dispose = lifecycle.pluginHost.registerModelProvider("synthetic-plugin", {
+				createPort: () => {
+					throw new Error("not used");
+				},
+				id: "plugin-vision",
+				listModels: () => [
+					{
+						capabilities: ["basic-chat", "vision"],
+						id: "plugin-vision-chat",
+						input: ["text", "image"],
+						modelType: "chat",
+					},
+					{
+						capabilities: ["basic-chat"],
+						id: "plugin-text-chat",
+						input: ["text"],
+						modelType: "chat",
+					},
+				],
+			});
+			try {
+				const eligible = await lifecycle.pluginHost.listModels({
+					capability: "decision.fast",
+				});
+				expect(eligible.map((model) => model.id)).toEqual(["vision-chat", "plugin-vision-chat"]);
+				expect(await lifecycle.modelRoleResolver.resolve("decision.fast")).toEqual({
+					source: "catalog",
+					target: { modelId: "vision-chat", providerId: "openai-compatible" },
+				});
+			} finally {
+				dispose();
+			}
+		}));
+
 	test("publishes status snapshots and stops a disabled plugin", async () =>
 		withApp({}, async (lifecycle) => {
 			const plugins = await lifecycle.pluginHost.list();

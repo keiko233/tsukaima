@@ -27,11 +27,15 @@ export const ROLE_GROUPS: readonly {
 		id: "decision",
 		roles: [
 			{ capability: "decision.choice", label: () => m.settings_models_role_decision() },
-			{ capability: "decision.fast", label: () => m.settings_models_role_decision_fast() },
 			{ capability: "chat.sidechat", label: () => m.settings_models_role_sidechat() },
 			{ capability: "memory.extract", label: () => m.settings_models_role_memory() },
 		],
 		title: () => m.settings_models_group_decision(),
+	},
+	{
+		id: "device",
+		roles: [{ capability: "decision.fast", label: () => m.settings_models_role_decision_fast() }],
+		title: () => m.settings_models_group_device(),
 	},
 	{
 		id: "vector",
@@ -139,6 +143,11 @@ export function RoleRows({
 	const resolved = role.resolved;
 	const fallbacks = role.fallbacks;
 	const noEligible = role.eligible.length === 0 && !showAll;
+	const fastNotVision =
+		role.capability === "decision.fast" &&
+		resolved !== undefined &&
+		(resolved.visionCapable === false ||
+			(resolved.source === "active" && resolved.visionCapable !== true));
 	const isTaken = (model: ModelCatalogEntry) =>
 		(role.primary?.providerId === model.providerId && role.primary.modelId === model.id) ||
 		fallbacks.some(
@@ -162,6 +171,9 @@ export function RoleRows({
 						)}
 						{role.unavailable ? (
 							<span className="text-amber"> · {m.settings_models_unavailable()}</span>
+						) : null}
+						{fastNotVision ? (
+							<span className="block text-amber">{m.settings_models_fast_not_vision()}</span>
 						) : null}
 						<span className="font-mono">
 							{" · "}

@@ -40,3 +40,27 @@ export function hasModelCapability(
 ): boolean {
 	return model.capabilities.includes(capability);
 }
+
+/** True when a descriptor advertises image input or a vision capability. */
+export function hasVisionInput(model: {
+	readonly capabilities: readonly string[];
+	readonly input?: readonly string[] | undefined;
+}): boolean {
+	return (
+		model.input?.includes("image") === true ||
+		model.capabilities.includes(MODEL_CAPABILITIES.vision) ||
+		model.capabilities.includes(MODEL_CAPABILITIES.imageInput)
+	);
+}
+
+/**
+ * True when a descriptor is a default chat model that can see images. `modelType` absent means
+ * `chat` in the plugin model contract.
+ */
+export function isVisionChatModel(model: {
+	readonly capabilities: readonly string[];
+	readonly input?: readonly string[] | undefined;
+	readonly modelType?: string | undefined;
+}): boolean {
+	return (model.modelType === undefined || model.modelType === "chat") && hasVisionInput(model);
+}

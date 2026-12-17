@@ -184,6 +184,8 @@ export const modelRoleRoutingSchema = z.object({
 			modelId: z.string().min(1),
 			providerId: z.string().min(1),
 			source: modelRoutingSourceSchema,
+			/** Whether the resolved model accepts image input. */
+			visionCapable: z.boolean().optional(),
 		})
 		.optional(),
 	/** True when the model the host resolved is not offered by the role's capability catalog. */

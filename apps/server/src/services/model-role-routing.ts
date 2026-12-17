@@ -1,6 +1,5 @@
 import type { ModelPolicy, ModelRef } from "@tsukaima/core";
-import type { PluginModelInfo } from "@tsukaima/sdk";
-import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
+import { hasVisionInput, MODEL_CAPABILITIES, type PluginModelInfo } from "@tsukaima/sdk";
 import type { ModelRoutingSource, ModelRoutingRole } from "@tsukaima/contracts";
 import { nativeDecisionProviderId } from "./decision-models.ts";
 
@@ -48,6 +47,17 @@ function findTarget(
 		(model) => model.id === ref.modelId && model.providerId === ref.providerId,
 	);
 	return match === undefined ? undefined : { modelId: match.id, providerId: match.providerId };
+}
+
+/** Whether the resolved target advertises image input in the live catalog. */
+export function resolvedModelVisionCapable(
+	catalog: readonly PluginModelInfo[],
+	target: ModelRoleTarget,
+): boolean {
+	const model = catalog.find(
+		(candidate) => candidate.providerId === target.providerId && candidate.id === target.modelId,
+	);
+	return model !== undefined && hasVisionInput(model);
 }
 
 /**
