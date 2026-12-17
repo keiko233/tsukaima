@@ -16,6 +16,8 @@ export type GoalStepTraceInput = Omit<GoalStepEventPayload, "index" | "summary">
 	readonly summary: string;
 };
 
+const DEVICE_TOOL_NAME = /^(?:device-control\.|device_)/u;
+
 const INLINE_IMAGE_DATA =
 	/data:[^\s"']+;base64,[A-Za-z0-9+/=]+|blob:[^\s"']+|[A-Za-z0-9+/]{96,}={0,2}/giu;
 
@@ -123,7 +125,9 @@ export function plannerToolTraceInput(
 ): GoalStepTraceInput | undefined {
 	if (activity.phase !== "finished") return undefined;
 	const toolName = optionalText(activity.toolName, 128);
-	if (toolName === undefined || !toolName.startsWith("device_")) return undefined;
+	// The bridge reports the plugin's canonical name (`device-control.act`), not the model-facing
+	// alias (`device_act`); accept both so the trace does not silently drop every tool call.
+	if (toolName === undefined || !DEVICE_TOOL_NAME.test(toolName)) return undefined;
 	const ok = activity.ok === true;
 	const errorCode = ok ? undefined : (optionalText(activity.errorCode, 128) ?? "tool_failed");
 	return {

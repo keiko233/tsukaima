@@ -390,6 +390,20 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				summary: text.slice(0, 256),
 			};
 		}
+		if ((context.toolCallsThisStep?.() ?? 0) > 0) {
+			// The turn issued tool calls and then ended without a verdict, e.g. cut off by the model
+			// loop ceiling or trailing narration. That is progress, not completion; only an explicit
+			// GOAL_DONE finishes the Goal. A later turn with no tool calls falls through to complete.
+			return {
+				actionsDelta: 1,
+				checkpoint,
+				kind: "continue",
+				nextRunAfterMs: 500,
+				stage: "operating",
+				stagnantObservations: stagnantCount,
+				summary: text.slice(0, 256) || "turn_ended_without_goal_prefix",
+			};
+		}
 		return {
 			actionsDelta: 1,
 			checkpoint,

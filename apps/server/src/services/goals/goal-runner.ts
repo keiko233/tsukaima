@@ -430,6 +430,7 @@ export class GoalRunner {
 			let timedOut = false;
 			let timeoutReason = `step_timeout:${this.stepTimeoutMs}ms`;
 			let turnStarted = false;
+			let toolCallsStarted = 0;
 			const watchdog = createGoalStepWatchdog({
 				idleMs: this.stepTimeoutMs,
 				maxMs: this.stepMaxMs,
@@ -438,11 +439,13 @@ export class GoalRunner {
 					timeoutReason = reason;
 					if (!controller.signal.aborted) controller.abort(new Error(reason));
 				},
-				subscribeActivity: (listener) =>
-					this.subscribeToolActivity?.(
-						runningGoal.durableConversationId,
-						forwardGoalToolActivity(listener, trace),
-					),
+				subscribeActivity: (listener) => {
+					const forward = forwardGoalToolActivity(listener, trace);
+					return this.subscribeToolActivity?.(runningGoal.durableConversationId, (activity) => {
+						if (activity?.phase === "started") toolCallsStarted += 1;
+						forward(activity);
+					});
+				},
 			});
 			const timeoutPromise = watchdog.expired;
 			const heartbeatTimer = setInterval(() => {
@@ -506,6 +509,7 @@ export class GoalRunner {
 						});
 					},
 					signal: controller.signal,
+					toolCallsThisStep: () => toolCallsStarted,
 					traceStep: trace,
 				});
 				stepPromise.catch(() => {});
@@ -554,6 +558,7 @@ export class GoalRunner {
 				const nextUsage = advanceGoalUsage({
 					outcome,
 					previousFrameHash: latest.checkpoint.lastFrameHash,
+					toolCalls: toolCallsStarted,
 					usage: latest.usage,
 					wallTimeMs: this.now() - stepStartMs,
 				});
@@ -602,7 +607,7 @@ export class GoalRunner {
 						stepStartMs,
 						timedOut,
 						timeoutReason,
-						toolCalls: watchdog.signals(),
+						toolCalls: toolCallsStarted,
 						turnStarted,
 					},
 				);

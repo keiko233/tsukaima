@@ -4,6 +4,7 @@ import type { GoalStepOutcome } from "./goal-adapter.ts";
 export interface AdvanceGoalUsageInput {
 	readonly outcome: GoalStepOutcome;
 	readonly previousFrameHash?: string | undefined;
+	readonly toolCalls?: number | undefined;
 	readonly usage: GoalUsage;
 	readonly wallTimeMs: number;
 }
@@ -29,6 +30,7 @@ export function advanceGoalUsage(input: AdvanceGoalUsageInput): GoalUsage {
 		fastPathTurns: usage.fastPathTurns + (outcome.fastPathTurnsDelta ?? 0),
 		modelTurns: usage.modelTurns + (outcome.modelTurnUsed === false ? 0 : 1),
 		stagnantObservations,
+		toolCalls: usage.toolCalls + (input.toolCalls ?? 0),
 		wallTimeMs: usage.wallTimeMs + input.wallTimeMs,
 	};
 }

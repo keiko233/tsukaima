@@ -1,8 +1,19 @@
-import type { ModelMessage } from "@tanstack/ai";
+import { type ModelMessage, maxIterations } from "@tanstack/ai";
 import { DEFAULT_SKILL_NUDGE_TOOL_CALLS } from "@tsukaima/contracts";
 import type { RunTrackState } from "./run-track-state.ts";
 
 export const DEFAULT_MAX_CHAT_TOOL_STEPS = 24;
+/**
+ * Model-call ceiling for one turn on the shared chat harness. The library default of 50 cut
+ * long Goal turns off mid tool call; chat is already bounded by the step guard well below this,
+ * and Goal turns are bounded by their watchdog, so this is only a runaway backstop.
+ */
+export const HARNESS_MAX_LOOP_ITERATIONS = 100;
+
+/** The ceiling never undercuts a deliberately raised chat guard, so the guard stays the binding limit. */
+export function harnessLoopStrategy(maxChatToolSteps?: number) {
+	return maxIterations(Math.max(HARNESS_MAX_LOOP_ITERATIONS, (maxChatToolSteps ?? 0) + 8));
+}
 export const DEVICE_SOFT_CALL_THRESHOLD = 4;
 export const DEVICE_HARD_CALL_THRESHOLD = 6;
 export const DEVICE_SOFT_OBSERVE_THRESHOLD = 3;

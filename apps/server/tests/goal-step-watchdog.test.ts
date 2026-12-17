@@ -300,6 +300,7 @@ describe("formatGoalNotification diagnostics", () => {
 			id: "goal_x",
 			status: "needs_attention",
 			title: "T",
+			usage: { modelTurns: 1, toolCalls: 52, wallTimeMs: 181_000 },
 		};
 		const text = formatGoalNotification(
 			goal as never,
@@ -312,5 +313,88 @@ describe("formatGoalNotification diagnostics", () => {
 			{ eventType: "needs_attention", payload: { toolCalls: 0 }, seq: 3 } as never,
 		);
 		expect(quiet).not.toContain("not dead");
+	});
+
+	test("reports real tool calls so a one-turn Goal is not read as one action", () => {
+		const text = formatGoalNotification(
+			{
+				id: "goal_x",
+				status: "completed",
+				summary: "done",
+				title: "T",
+				usage: { modelTurns: 1, toolCalls: 50, wallTimeMs: 198_000 },
+			} as never,
+			{ eventType: "completed", payload: {}, seq: 4 } as never,
+		);
+		expect(text).toContain("1 model turn(s), 50 tool call(s)");
+		expect(text).toContain("198s");
+	});
+});
+
+describe("GoalRunner tool-call accounting and cut-off turns", () => {
+	const started = {
+		conversationId: "c",
+		phase: "started",
+		toolName: "device-control.act",
+	} as const;
+
+	test("counts started tool calls into usage and treats a cut-off turn as progress", async () => {
+		const db = await createTestDatabase();
+		const listeners = new Set<(activity?: unknown) => void>();
+		let turns = 0;
+		const { repo, service } = createHarness(
+			db,
+			async () => {
+				turns += 1;
+				if (turns === 1) {
+					// Three calls start and settle, then the turn ends with narration and no verdict.
+					for (let i = 0; i < 3; i += 1) {
+						for (const listener of listeners) listener(started);
+						for (const listener of listeners) listener({ ...started, ok: true, phase: "finished" });
+					}
+					return { text: "Before I can click on anything I need to verify the tap." };
+				}
+				return { text: "GOAL_DONE: finished" };
+			},
+			{
+				subscribeToolActivity: (_conversationId, listener) => {
+					listeners.add(listener as (activity?: unknown) => void);
+					return () => listeners.delete(listener as (activity?: unknown) => void);
+				},
+			},
+		);
+		try {
+			const goal = await service.startGoal(owner, {
+				adapterKind: "device",
+				objective: "Synthetic cut-off turn",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => repo.get(goal.goalId)?.status === "completed", 5_000);
+			const record = repo.get(goal.goalId)!;
+			expect(turns).toBe(2);
+			expect(record.usage.modelTurns).toBe(2);
+			expect(record.usage.toolCalls).toBe(3);
+			expect(record.summary).toBe("finished");
+		} finally {
+			await service.stop();
+		}
+	});
+
+	test("an unprefixed reply with no tool calls still completes the Goal", async () => {
+		const db = await createTestDatabase();
+		const { repo, service } = createHarness(db, async () => ({ text: "Everything is done." }), {
+			subscribeToolActivity: () => () => {},
+		});
+		try {
+			const goal = await service.startGoal(owner, {
+				adapterKind: "device",
+				objective: "Synthetic prose-only turn",
+				targetId: "android:demo-device",
+			});
+			await waitFor(() => repo.get(goal.goalId)?.status === "completed");
+			expect(repo.get(goal.goalId)!.usage.toolCalls).toBe(0);
+		} finally {
+			await service.stop();
+		}
 	});
 });

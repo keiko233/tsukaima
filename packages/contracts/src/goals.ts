@@ -80,6 +80,11 @@ export const goalUsageSchema = z.object({
 	fastPathTurns: z.number().int().nonnegative().default(0),
 	modelTurns: z.number().int().nonnegative().default(0),
 	stagnantObservations: z.number().int().nonnegative().default(0),
+	/**
+	 * Model tool calls issued across all steps. One step is a whole agentic model turn, so
+	 * `modelTurns` and `actions` undercount real work; this is informational and never budgeted.
+	 */
+	toolCalls: z.number().int().nonnegative().default(0),
 	wallTimeMs: z.number().int().nonnegative().default(0),
 });
 export type GoalUsage = z.infer<typeof goalUsageSchema>;
