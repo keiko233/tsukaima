@@ -1,5 +1,6 @@
 pub mod encoder;
 pub mod ring_buffer;
+pub mod som_annotator;
 pub mod wayland_portal;
 pub mod x11_shm;
 
@@ -85,7 +86,14 @@ impl CaptureBackend for MockCaptureBackend {
             }
         }
 
-        let frame = self.ring.push(w, h, PixelFormat::Rgba, Bytes::from(buf), now_ms(), now_us());
+        let frame = self.ring.push(
+            w,
+            h,
+            PixelFormat::Rgba,
+            Bytes::from(buf),
+            now_ms(),
+            now_us(),
+        );
         Ok((*frame).clone())
     }
 

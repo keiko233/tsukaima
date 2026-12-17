@@ -1,16 +1,18 @@
-//! Persistent `/dev/uinput` VirtualDevice + physical `/dev/input/event*` human-input monitor
-//! (pure Rust `evdev`, enabled by default).
+//! Persistent `/dev/uinput` VirtualDevice input backend (pure Rust `evdev`, enabled by default).
+//!
+//! Physical `/dev/input/event*` preemption monitoring is handled asynchronously via
+//! `evdev::EventStream` inside `PreemptCoordinator` (zero `std::thread::sleep` polling threads).
 
-use crate::input::coords::InputCoordinateMapper;
+use crate::input::coords::{norm10k_to_uinput_abs, InputCoordinateMapper, OutputCoordinateFrame};
 use crate::input::keymap::{
     evdev_codes, key_name_to_evdev, mouse_button_to_evdev, text_to_keystrokes,
 };
+use crate::input::preempt::PreemptCoordinator;
 use crate::input::{execute_step_default, HumanIntervention, InputBackend};
 use crate::protocol::binary::{FastInputAction, FastInputPayload};
-use crate::protocol::control::{now_ms, ActionStep};
+use crate::protocol::control::ActionStep;
 use anyhow::Result;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,14 +20,21 @@ use std::time::Duration;
 pub struct UinputEvdevBackend {
     device: Mutex<evdev::uinput::VirtualDevice>,
     mapper: InputCoordinateMapper,
+    output_frame: Mutex<Option<OutputCoordinateFrame>>,
     held_keys: Mutex<HashSet<u16>>,
-    last_physical_input_ms: Arc<AtomicU64>,
-    stop_flag: Arc<AtomicBool>,
+    preempt: Mutex<Option<Arc<PreemptCoordinator>>>,
 }
 
 #[cfg(feature = "uinput")]
 impl UinputEvdevBackend {
     pub fn open(mapper: InputCoordinateMapper) -> Result<Self> {
+        Self::open_with_preempt(mapper, None)
+    }
+
+    pub fn open_with_preempt(
+        mapper: InputCoordinateMapper,
+        preempt: Option<Arc<PreemptCoordinator>>,
+    ) -> Result<Self> {
         use evdev::uinput::VirtualDeviceBuilder;
         use evdev::{
             AbsInfo, AbsoluteAxisType, AttributeSet, Key, RelativeAxisType, UinputAbsSetup,
@@ -45,14 +54,10 @@ impl UinputEvdevBackend {
         rel.insert(RelativeAxisType::REL_WHEEL);
         rel.insert(RelativeAxisType::REL_HWHEEL);
 
-        let abs_x = UinputAbsSetup::new(
-            AbsoluteAxisType::ABS_X,
-            AbsInfo::new(0, 0, 65_535, 0, 0, 1),
-        );
-        let abs_y = UinputAbsSetup::new(
-            AbsoluteAxisType::ABS_Y,
-            AbsInfo::new(0, 0, 65_535, 0, 0, 1),
-        );
+        let abs_x =
+            UinputAbsSetup::new(AbsoluteAxisType::ABS_X, AbsInfo::new(0, 0, 65_535, 0, 0, 1));
+        let abs_y =
+            UinputAbsSetup::new(AbsoluteAxisType::ABS_Y, AbsInfo::new(0, 0, 65_535, 0, 0, 1));
 
         let device = VirtualDeviceBuilder::new()?
             .name("Tsukaima Virtual Input")
@@ -62,17 +67,29 @@ impl UinputEvdevBackend {
             .with_absolute_axis(&abs_y)?
             .build()?;
 
-        let last_physical_input_ms = Arc::new(AtomicU64::new(0));
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        spawn_physical_input_monitor(Arc::clone(&last_physical_input_ms), Arc::clone(&stop_flag));
-
         Ok(Self {
             device: Mutex::new(device),
             mapper,
+            output_frame: Mutex::new(None),
             held_keys: Mutex::new(HashSet::new()),
-            last_physical_input_ms,
-            stop_flag,
+            preempt: Mutex::new(preempt),
         })
+    }
+
+    pub fn set_output_coordinate_frame(&self, frame: Option<OutputCoordinateFrame>) {
+        if let Ok(mut g) = self.output_frame.lock() {
+            *g = frame;
+        }
+    }
+
+    fn resolve_uinput_abs(&self, payload: &FastInputPayload) -> (i32, i32) {
+        if let Ok(guard) = self.output_frame.lock() {
+            if let Some(ref frame) = *guard {
+                return norm10k_to_uinput_abs(frame, payload.x_tenths, payload.y_tenths);
+            }
+        }
+        self.mapper
+            .normalized_to_uinput_abs(payload.normalized_x(), payload.normalized_y())
     }
 
     fn emit_key(&self, code: u16, pressed: bool) -> Result<()> {
@@ -95,91 +112,6 @@ impl UinputEvdevBackend {
 }
 
 #[cfg(feature = "uinput")]
-impl Drop for UinputEvdevBackend {
-    fn drop(&mut self) {
-        self.stop_flag.store(true, Ordering::Relaxed);
-    }
-}
-
-/// Scans readable non-Tsukaima `/dev/input/event*` devices in non-blocking mode
-/// to detect physical keyboard/mouse input for `human.intervened`.
-#[cfg(feature = "uinput")]
-fn spawn_physical_input_monitor(
-    last_physical_input_ms: Arc<AtomicU64>,
-    stop_flag: Arc<AtomicBool>,
-) {
-    use std::os::fd::AsRawFd;
-
-    let _ = std::thread::Builder::new()
-        .name("tsukaima-evdev-monitor".into())
-        .spawn(move || {
-            let mut devices: Vec<evdev::Device> = Vec::new();
-            for (_path, dev) in evdev::enumerate() {
-                let name = dev.name().unwrap_or("");
-                if name.contains("Tsukaima") {
-                    continue;
-                }
-                let has_keys = dev.supported_keys().is_some();
-                let has_rel = dev.supported_relative_axes().is_some();
-                if !has_keys && !has_rel {
-                    continue;
-                }
-                // Set O_NONBLOCK so fetch_events never stalls the monitor loop.
-                let fd = dev.as_raw_fd();
-                unsafe {
-                    extern "C" {
-                        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-                    }
-                    const F_GETFL: i32 = 3;
-                    const F_SETFL: i32 = 4;
-                    const O_NONBLOCK: i32 = 0o4000;
-                    let flags = fcntl(fd, F_GETFL);
-                    if flags >= 0 {
-                        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-                    }
-                }
-                devices.push(dev);
-            }
-
-            if devices.is_empty() {
-                tracing::debug!(
-                    "no readable physical /dev/input/event* devices; evdev physical-input monitor inactive"
-                );
-                return;
-            }
-
-            tracing::info!(
-                device_count = devices.len(),
-                "monitoring physical /dev/input/event* devices for human intervention"
-            );
-
-            while !stop_flag.load(Ordering::Relaxed) {
-                let mut saw_input = false;
-                for dev in &mut devices {
-                    match dev.fetch_events() {
-                        Ok(iter) => {
-                            for ev in iter {
-                                if ev.event_type() == evdev::EventType::KEY
-                                    || ev.event_type() == evdev::EventType::RELATIVE
-                                    || ev.event_type() == evdev::EventType::ABSOLUTE
-                                {
-                                    saw_input = true;
-                                }
-                            }
-                        }
-                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(_) => {}
-                    }
-                }
-                if saw_input {
-                    last_physical_input_ms.store(now_ms(), Ordering::Relaxed);
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
-        });
-}
-
-#[cfg(feature = "uinput")]
 impl InputBackend for UinputEvdevBackend {
     fn backend_name(&self) -> &'static str {
         "uinput-evdev"
@@ -189,12 +121,16 @@ impl InputBackend for UinputEvdevBackend {
         self.mapper
     }
 
+    fn set_preempt_coordinator(&self, preempt: Arc<PreemptCoordinator>) {
+        if let Ok(mut g) = self.preempt.lock() {
+            *g = Some(preempt);
+        }
+    }
+
     fn inject_fast_input(&self, action: FastInputAction, payload: FastInputPayload) -> Result<()> {
         use evdev::{AbsoluteAxisType, EventType, InputEvent, RelativeAxisType};
 
-        let (ax, ay) = self
-            .mapper
-            .normalized_to_uinput_abs(payload.normalized_x(), payload.normalized_y());
+        let (ax, ay) = self.resolve_uinput_abs(&payload);
 
         match action {
             FastInputAction::PointerMove => {
@@ -325,15 +261,21 @@ impl InputBackend for UinputEvdevBackend {
     }
 
     fn last_human_input_ms(&self) -> u64 {
-        self.last_physical_input_ms.load(Ordering::Relaxed)
+        self.preempt
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|p| p.last_human_input_ms()))
+            .unwrap_or(0)
     }
 
     fn last_human_intervention(&self) -> Option<HumanIntervention> {
-        let ts = self.last_human_input_ms();
+        let guard = self.preempt.lock().ok()?;
+        let p = guard.as_ref()?;
+        let ts = p.last_human_input_ms();
         if ts > 0 {
             Some(HumanIntervention {
-                reason: "physical_evdev_input".into(),
-                cooldown_ms: 5_000,
+                reason: p.last_reason(),
+                cooldown_ms: p.cooldown_ms(),
                 occurred_at_ms: ts,
             })
         } else {
@@ -352,6 +294,15 @@ impl UinputEvdevBackend {
             "uinput/evdev input backend is not compiled in; rebuild with `--features uinput`"
         )
     }
+
+    pub fn open_with_preempt(
+        _mapper: InputCoordinateMapper,
+        _preempt: Option<Arc<PreemptCoordinator>>,
+    ) -> Result<Self> {
+        anyhow::bail!(
+            "uinput/evdev input backend is not compiled in; rebuild with `--features uinput`"
+        )
+    }
 }
 
 #[cfg(not(feature = "uinput"))]
@@ -364,7 +315,11 @@ impl InputBackend for UinputEvdevBackend {
         unreachable!()
     }
 
-    fn inject_fast_input(&self, _action: FastInputAction, _payload: FastInputPayload) -> Result<()> {
+    fn inject_fast_input(
+        &self,
+        _action: FastInputAction,
+        _payload: FastInputPayload,
+    ) -> Result<()> {
         anyhow::bail!("uinput/evdev input backend is not compiled in")
     }
 

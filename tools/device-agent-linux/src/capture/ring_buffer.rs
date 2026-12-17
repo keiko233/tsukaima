@@ -74,12 +74,19 @@ impl RawFrame {
     }
 
     /// Encodes the frame (or ROI) as PNG or JPEG without any Base64 overhead.
+    /// Explicitly rejects `ImageMimeId::Webp` until the WebP encoder feature is enabled.
     pub fn encode_image(
         &self,
         mime: ImageMimeId,
         roi: Option<NormalizedBounds>,
         jpeg_quality: u8,
     ) -> Result<(u32, u32, Bytes)> {
+        if mime == ImageMimeId::Webp {
+            return Err(anyhow!(
+                "UnsupportedMime: image/webp (webp feature not enabled)"
+            ));
+        }
+
         let (w, h, rgba) = self.to_rgba_bytes(roi)?;
         let mut encoded = Vec::new();
         match mime {
@@ -87,8 +94,7 @@ impl RawFrame {
                 let encoder = PngEncoder::new(&mut encoded);
                 encoder.write_image(&rgba, w, h, ColorType::Rgba8.into())?;
             }
-            ImageMimeId::Jpeg | ImageMimeId::Webp => {
-                // Convert RGBA -> RGB for JPEG
+            ImageMimeId::Jpeg => {
                 let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
                 for px in rgba.as_chunks::<4>().0 {
                     rgb.push(px[0]);
@@ -98,6 +104,11 @@ impl RawFrame {
                 let quality = jpeg_quality.clamp(10, 100);
                 let mut encoder = JpegEncoder::new_with_quality(&mut encoded, quality);
                 encoder.encode(&rgb, w, h, ColorType::Rgb8.into())?;
+            }
+            ImageMimeId::Webp => {
+                return Err(anyhow!(
+                    "UnsupportedMime: image/webp (webp feature not enabled)"
+                ));
             }
         }
         Ok((w, h, Bytes::from(encoded)))
@@ -146,7 +157,12 @@ impl RawFrame {
             let row_start = (row as usize) * stride + (rx as usize) * 4;
             let a_row = &self.data[row_start..row_start + (rw as usize) * 4];
             let b_row = &other.data[row_start..row_start + (rw as usize) * 4];
-            for (apx, bpx) in a_row.as_chunks::<4>().0.iter().zip(b_row.as_chunks::<4>().0.iter()) {
+            for (apx, bpx) in a_row
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(b_row.as_chunks::<4>().0.iter())
+            {
                 let (ar, ag, ab) = match self.format {
                     PixelFormat::Rgba => (apx[0] as i32, apx[1] as i32, apx[2] as i32),
                     PixelFormat::Bgra => (apx[2] as i32, apx[1] as i32, apx[0] as i32),
@@ -155,8 +171,8 @@ impl RawFrame {
                     PixelFormat::Rgba => (bpx[0] as i32, bpx[1] as i32, bpx[2] as i32),
                     PixelFormat::Bgra => (bpx[2] as i32, bpx[1] as i32, bpx[0] as i32),
                 };
-                let delta = ((ar - br).abs() + (ag - bg).abs() + (ab - bb).abs()) as f64
-                    / (3.0 * 255.0);
+                let delta =
+                    ((ar - br).abs() + (ag - bg).abs() + (ab - bb).abs()) as f64 / (3.0 * 255.0);
                 diff_sum += delta;
                 pixel_count += 1;
             }
@@ -261,7 +277,6 @@ mod tests {
 
     #[test]
     fn bgra_to_rgba_and_luma_and_delta() {
-        // Pure red in BGRA is [0, 0, 255, 255]
         let red_bgra = solid_frame(16, 16, PixelFormat::Bgra, [0, 0, 255, 255]);
         let white_rgba = solid_frame(16, 16, PixelFormat::Rgba, [255, 255, 255, 255]);
 
@@ -285,7 +300,6 @@ mod tests {
         assert!(delta_same < 1e-6);
 
         let delta_diff = red_bgra.compute_frame_delta(&white_rgba, None).unwrap();
-        // R diff = 0, G diff = 255, B diff = 255 => 2/3
         assert!((delta_diff - (2.0 / 3.0)).abs() < 0.01);
     }
 
@@ -302,8 +316,23 @@ mod tests {
         assert_eq!((pw, ph), (32, 32));
         assert_eq!(&png_bytes[0..8], b"\x89PNG\r\n\x1a\n");
 
-        let (jw, jh, jpg_bytes) = frame.encode_image(ImageMimeId::Jpeg, Some(roi), 75).unwrap();
+        let (jw, jh, jpg_bytes) = frame
+            .encode_image(ImageMimeId::Jpeg, Some(roi), 75)
+            .unwrap();
         assert_eq!((jw, jh), (32, 32));
         assert_eq!(&jpg_bytes[0..2], &[0xFF, 0xD8]);
+    }
+
+    #[test]
+    fn encode_image_webp_fails_fast_instead_of_silent_jpeg() {
+        let frame = solid_frame(32, 32, PixelFormat::Rgba, [10, 20, 30, 255]);
+        let err = frame
+            .encode_image(ImageMimeId::Webp, None, 80)
+            .expect_err("ImageMimeId::Webp must fail fast when webp feature is not enabled");
+        assert!(
+            err.to_string()
+                .contains("UnsupportedMime: image/webp (webp feature not enabled)"),
+            "unexpected error message: {err}"
+        );
     }
 }

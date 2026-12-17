@@ -1,16 +1,20 @@
+pub mod clipboard_atomic;
 pub mod coords;
+pub mod cursor_probe;
 pub mod keymap;
+pub mod preempt;
 pub mod uinput_evdev;
 pub mod wayland_eis;
 pub mod x11_xtest;
 
 use crate::input::coords::InputCoordinateMapper;
 use crate::input::keymap::key_name_to_evdev;
+use crate::input::preempt::PreemptCoordinator;
 use crate::protocol::binary::{FastInputAction, FastInputPayload};
 use crate::protocol::control::{now_ms, ActionStep};
 use anyhow::Result;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Physical human input intervention event reported by an `InputBackend`.
@@ -43,6 +47,8 @@ pub trait InputBackend: Send + Sync {
     fn type_text(&self, text: &str) -> Result<()>;
     fn hotkey(&self, keys: &[String]) -> Result<()>;
     fn release_all_keys(&self) -> Result<()>;
+
+    fn set_preempt_coordinator(&self, _preempt: Arc<PreemptCoordinator>) {}
 
     fn last_human_input_ms(&self) -> u64 {
         0
@@ -389,6 +395,7 @@ pub struct MockInputBackend {
     events: Mutex<Vec<RecordedInputEvent>>,
     release_all_calls: AtomicU32,
     human_intervention: Mutex<Option<HumanIntervention>>,
+    preempt: Mutex<Option<Arc<PreemptCoordinator>>>,
 }
 
 impl MockInputBackend {
@@ -398,6 +405,7 @@ impl MockInputBackend {
             events: Mutex::new(Vec::new()),
             release_all_calls: AtomicU32::new(0),
             human_intervention: Mutex::new(None),
+            preempt: Mutex::new(None),
         }
     }
 
@@ -415,13 +423,22 @@ impl MockInputBackend {
         self.release_all_calls.load(Ordering::Relaxed)
     }
 
-    /// Simulates a physical human intervention event (useful for router integration tests).
+    /// Simulates a physical human intervention event and immediately wakes any attached
+    /// `PreemptCoordinator` in `< 1ms`.
     pub fn simulate_human_intervention(&self, reason: impl Into<String>, cooldown_ms: u64) {
+        let reason_str = reason.into();
+        let maybe_preempt = self.preempt.lock().ok().and_then(|g| g.clone());
+        let occurred_at_ms = if let Some(ref coord) = maybe_preempt {
+            let (_seq, ts) = coord.record_human_preempt(&reason_str, cooldown_ms, Some(self));
+            ts
+        } else {
+            now_ms().max(1)
+        };
         if let Ok(mut g) = self.human_intervention.lock() {
             *g = Some(HumanIntervention {
-                reason: reason.into(),
+                reason: reason_str,
                 cooldown_ms,
-                occurred_at_ms: now_ms().max(1),
+                occurred_at_ms,
             });
         }
     }
@@ -434,6 +451,12 @@ impl InputBackend for MockInputBackend {
 
     fn coordinate_mapper(&self) -> InputCoordinateMapper {
         self.mapper
+    }
+
+    fn set_preempt_coordinator(&self, preempt: Arc<PreemptCoordinator>) {
+        if let Ok(mut g) = self.preempt.lock() {
+            *g = Some(preempt);
+        }
     }
 
     fn inject_fast_input(&self, action: FastInputAction, payload: FastInputPayload) -> Result<()> {

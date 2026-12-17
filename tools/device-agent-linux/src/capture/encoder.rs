@@ -65,6 +65,20 @@ pub struct EncodedVideoUnit {
 /// Probes `ffmpeg -hide_banner -encoders` and local GPU device nodes to select
 /// the best available hardware or software encoder.
 pub async fn probe_best_encoder(codec: VideoCodecId) -> Result<HwEncoderKind> {
+    match codec {
+        VideoCodecId::Av1 => {
+            return Err(anyhow!(
+                "UnsupportedCodec: av1 Annex-B pipe encoder is not enabled on Linux device-agent"
+            ));
+        }
+        VideoCodecId::Jpeg => {
+            return Err(anyhow!(
+                "UnsupportedCodec: jpeg uses still-frame 0x04 PREVIEW_IMAGE encoding, not Annex-B video pipe"
+            ));
+        }
+        VideoCodecId::H264 | VideoCodecId::Hevc => {}
+    }
+
     let output = Command::new("ffmpeg")
         .args(["-hide_banner", "-encoders"])
         .stdout(Stdio::piped())
@@ -81,7 +95,7 @@ pub async fn probe_best_encoder(codec: VideoCodecId) -> Result<HwEncoderKind> {
     let has_nvidia_dev = Path::new("/dev/nvidia0").exists();
 
     match codec {
-        VideoCodecId::H264 | VideoCodecId::Av1 => {
+        VideoCodecId::H264 => {
             if has_vaapi_dev && text.contains("h264_vaapi") {
                 Ok(HwEncoderKind::H264Vaapi)
             } else if has_nvidia_dev && text.contains("h264_nvenc") {
@@ -103,6 +117,12 @@ pub async fn probe_best_encoder(codec: VideoCodecId) -> Result<HwEncoderKind> {
                 Err(anyhow!("no supported HEVC encoder found in ffmpeg"))
             }
         }
+        VideoCodecId::Av1 => Err(anyhow!(
+            "UnsupportedCodec: av1 Annex-B pipe encoder is not enabled on Linux device-agent"
+        )),
+        VideoCodecId::Jpeg => Err(anyhow!(
+            "UnsupportedCodec: jpeg uses still-frame 0x04 PREVIEW_IMAGE encoding, not Annex-B video pipe"
+        )),
     }
 }
 
@@ -214,6 +234,7 @@ fn find_start_codes(data: &[u8]) -> Vec<(usize, usize)> {
 /// so every IDR keyframe carries inline parameter sets and RFC 6381 codec string.
 pub struct AccessUnitAssembler {
     codec: VideoCodecId,
+    splitter: AnnexBSplitter,
     cached_vps: Option<Bytes>,
     cached_sps: Option<Bytes>,
     cached_pps: Option<Bytes>,
@@ -224,6 +245,7 @@ impl AccessUnitAssembler {
     pub fn new(codec: VideoCodecId) -> Self {
         Self {
             codec,
+            splitter: AnnexBSplitter::new(),
             cached_vps: None,
             cached_sps: None,
             cached_pps: None,
@@ -231,12 +253,51 @@ impl AccessUnitAssembler {
         }
     }
 
-    pub fn ingest_nalu(&mut self, nalu: AnnexBNalu) -> Option<EncodedVideoUnit> {
+    fn ensure_annex_b_supported(&self) -> Result<()> {
+        match self.codec {
+            VideoCodecId::H264 | VideoCodecId::Hevc => Ok(()),
+            VideoCodecId::Av1 => Err(anyhow!(
+                "UnsupportedCodec: av1 uses OBU framing and cannot be routed into Annex-B assembler"
+            )),
+            VideoCodecId::Jpeg => Err(anyhow!(
+                "UnsupportedCodec: jpeg is a still-frame format and cannot be routed into Annex-B assembler"
+            )),
+        }
+    }
+
+    /// Pushes a raw byte chunk into the Annex-B splitter and assembles complete access units.
+    pub fn push_chunk(&mut self, chunk: &[u8]) -> Result<Vec<EncodedVideoUnit>> {
+        self.ensure_annex_b_supported()?;
+        let nalus = self.splitter.push(chunk);
+        let mut units = Vec::new();
+        for nalu in nalus {
+            if let Some(unit) = self.ingest_nalu(nalu)? {
+                units.push(unit);
+            }
+        }
+        Ok(units)
+    }
+
+    /// Flushes any trailing buffered Annex-B NALU into access units.
+    pub fn flush(&mut self) -> Result<Vec<EncodedVideoUnit>> {
+        self.ensure_annex_b_supported()?;
+        let nalus = self.splitter.flush();
+        let mut units = Vec::new();
+        for nalu in nalus {
+            if let Some(unit) = self.ingest_nalu(nalu)? {
+                units.push(unit);
+            }
+        }
+        Ok(units)
+    }
+
+    pub fn ingest_nalu(&mut self, nalu: AnnexBNalu) -> Result<Option<EncodedVideoUnit>> {
+        self.ensure_annex_b_supported()?;
         if nalu.data.is_empty() {
-            return None;
+            return Ok(None);
         }
         match self.codec {
-            VideoCodecId::H264 | VideoCodecId::Av1 => {
+            VideoCodecId::H264 => {
                 let nal_type = nalu.data[0] & 0x1F;
                 match nal_type {
                     7 => {
@@ -244,11 +305,11 @@ impl AccessUnitAssembler {
                             self.codec_string = Some(cs);
                         }
                         self.cached_sps = Some(nalu.data);
-                        None
+                        Ok(None)
                     }
                     8 => {
                         self.cached_pps = Some(nalu.data);
-                        None
+                        Ok(None)
                     }
                     5 => {
                         let mut out = BytesMut::new();
@@ -262,25 +323,25 @@ impl AccessUnitAssembler {
                         }
                         out.extend_from_slice(&[0, 0, 0, 1]);
                         out.extend_from_slice(&nalu.data);
-                        Some(EncodedVideoUnit {
+                        Ok(Some(EncodedVideoUnit {
                             data: out.freeze(),
                             keyframe: true,
-                            codec: self.codec,
+                            codec: VideoCodecId::H264,
                             codec_string: self.codec_string.clone(),
-                        })
+                        }))
                     }
                     1 => {
                         let mut out = BytesMut::with_capacity(4 + nalu.data.len());
                         out.extend_from_slice(&[0, 0, 0, 1]);
                         out.extend_from_slice(&nalu.data);
-                        Some(EncodedVideoUnit {
+                        Ok(Some(EncodedVideoUnit {
                             data: out.freeze(),
                             keyframe: false,
-                            codec: self.codec,
+                            codec: VideoCodecId::H264,
                             codec_string: None,
-                        })
+                        }))
                     }
-                    _ => None,
+                    _ => Ok(None),
                 }
             }
             VideoCodecId::Hevc => {
@@ -288,16 +349,16 @@ impl AccessUnitAssembler {
                 match nal_type {
                     32 => {
                         self.cached_vps = Some(nalu.data);
-                        None
+                        Ok(None)
                     }
                     33 => {
                         self.cached_sps = Some(nalu.data);
                         self.codec_string = Some("hvc1.1.6.L93.B0".to_string());
-                        None
+                        Ok(None)
                     }
                     34 => {
                         self.cached_pps = Some(nalu.data);
-                        None
+                        Ok(None)
                     }
                     19 | 20 => {
                         let mut out = BytesMut::new();
@@ -315,27 +376,33 @@ impl AccessUnitAssembler {
                         }
                         out.extend_from_slice(&[0, 0, 0, 1]);
                         out.extend_from_slice(&nalu.data);
-                        Some(EncodedVideoUnit {
+                        Ok(Some(EncodedVideoUnit {
                             data: out.freeze(),
                             keyframe: true,
                             codec: VideoCodecId::Hevc,
                             codec_string: self.codec_string.clone(),
-                        })
+                        }))
                     }
                     0 | 1 => {
                         let mut out = BytesMut::with_capacity(4 + nalu.data.len());
                         out.extend_from_slice(&[0, 0, 0, 1]);
                         out.extend_from_slice(&nalu.data);
-                        Some(EncodedVideoUnit {
+                        Ok(Some(EncodedVideoUnit {
                             data: out.freeze(),
                             keyframe: false,
                             codec: VideoCodecId::Hevc,
                             codec_string: None,
-                        })
+                        }))
                     }
-                    _ => None,
+                    _ => Ok(None),
                 }
             }
+            VideoCodecId::Av1 => Err(anyhow!(
+                "UnsupportedCodec: av1 uses OBU framing and cannot be routed into Annex-B assembler"
+            )),
+            VideoCodecId::Jpeg => Err(anyhow!(
+                "UnsupportedCodec: jpeg is a still-frame format and cannot be routed into Annex-B assembler"
+            )),
         }
     }
 }
@@ -356,7 +423,6 @@ impl FfmpegVideoEncoder {
     }
 
     pub async fn spawn_with_kind(config: EncoderConfig, hw_kind: HwEncoderKind) -> Result<Self> {
-        // Ensure even dimensions for YUV420P encoders
         let width = (config.width & !1).max(2);
         let height = (config.height & !1).max(2);
         let fps = config.fps.clamp(1, 120);
@@ -521,26 +587,26 @@ impl FfmpegVideoEncoder {
         let codec = hw_kind.codec_id();
 
         tokio::spawn(async move {
-            let mut splitter = AnnexBSplitter::new();
             let mut assembler = AccessUnitAssembler::new(codec);
             let mut read_buf = vec![0u8; 64 * 1024];
             loop {
                 match stdout.read(&mut read_buf).await {
                     Ok(0) => break,
-                    Ok(n) => {
-                        for nalu in splitter.push(&read_buf[..n]) {
-                            if let Some(unit) = assembler.ingest_nalu(nalu) {
+                    Ok(n) => match assembler.push_chunk(&read_buf[..n]) {
+                        Ok(units) => {
+                            for unit in units {
                                 if tx.send(unit).await.is_err() {
                                     return;
                                 }
                             }
                         }
-                    }
+                        Err(_) => return,
+                    },
                     Err(_) => break,
                 }
             }
-            for nalu in splitter.flush() {
-                if let Some(unit) = assembler.ingest_nalu(nalu) {
+            if let Ok(units) = assembler.flush() {
+                for unit in units {
                     let _ = tx.send(unit).await;
                 }
             }
@@ -624,56 +690,62 @@ mod tests {
 
     #[test]
     fn parses_h264_sps_rfc6381_codec_string() {
-        // Baseline profile 66 (0x42), constraints 0xC0, level 3.1 (0x1F)
         let sps = [0x67, 0x42, 0xC0, 0x1F, 0xDA, 0x01];
         assert_eq!(
             parse_h264_sps_codec_string(&sps).as_deref(),
             Some("avc1.42C01F")
         );
-        // High profile 100 (0x64), constraints 0x00, level 4.0 (0x28)
         let sps_high = [0x67, 0x64, 0x00, 0x28, 0xAC];
         assert_eq!(
             parse_h264_sps_codec_string(&sps_high).as_deref(),
             Some("avc1.640028")
         );
-        // Non-SPS NALU
         assert_eq!(parse_h264_sps_codec_string(&[0x68, 0xCE, 0x3C, 0x80]), None);
     }
 
     #[test]
     fn annex_b_splitter_and_assembler_inline_sps_pps_on_idr() {
         let mut stream = Vec::new();
-        // SPS (4-byte start code)
         stream.extend_from_slice(&[0, 0, 0, 1, 0x67, 0x42, 0xC0, 0x1E]);
-        // PPS (3-byte start code)
         stream.extend_from_slice(&[0, 0, 1, 0x68, 0xCE, 0x3C, 0x80]);
-        // IDR (4-byte start code)
         stream.extend_from_slice(&[0, 0, 0, 1, 0x65, 0x88, 0x84]);
-        // Non-IDR P-frame
         stream.extend_from_slice(&[0, 0, 0, 1, 0x41, 0x9A, 0x01]);
 
-        let mut splitter = AnnexBSplitter::new();
-        let mut nalus = splitter.push(&stream[..10]);
-        nalus.extend(splitter.push(&stream[10..]));
-        nalus.extend(splitter.flush());
-        assert_eq!(nalus.len(), 4);
-
         let mut assembler = AccessUnitAssembler::new(VideoCodecId::H264);
-        let units: Vec<_> = nalus
-            .into_iter()
-            .filter_map(|n| assembler.ingest_nalu(n))
-            .collect();
+        let mut units = assembler.push_chunk(&stream[..10]).unwrap();
+        units.extend(assembler.push_chunk(&stream[10..]).unwrap());
+        units.extend(assembler.flush().unwrap());
         assert_eq!(units.len(), 2);
 
         assert!(units[0].keyframe);
         assert_eq!(units[0].codec_string.as_deref(), Some("avc1.42C01E"));
-        // Contains SPS + PPS + IDR inline
-        assert!(units[0].data.windows(4).any(|w| w == [0x67, 0x42, 0xC0, 0x1E]));
-        assert!(units[0].data.windows(4).any(|w| w == [0x68, 0xCE, 0x3C, 0x80]));
+        assert!(units[0]
+            .data
+            .windows(4)
+            .any(|w| w == [0x67, 0x42, 0xC0, 0x1E]));
+        assert!(units[0]
+            .data
+            .windows(4)
+            .any(|w| w == [0x68, 0xCE, 0x3C, 0x80]));
         assert!(units[0].data.windows(3).any(|w| w == [0x65, 0x88, 0x84]));
 
         assert!(!units[1].keyframe);
         assert!(units[1].codec_string.is_none());
+    }
+
+    #[tokio::test]
+    async fn av1_and_jpeg_fail_fast_in_probe_and_annex_b_assembler() {
+        let av1_probe = probe_best_encoder(VideoCodecId::Av1).await;
+        assert!(av1_probe.is_err());
+        let jpeg_probe = probe_best_encoder(VideoCodecId::Jpeg).await;
+        assert!(jpeg_probe.is_err());
+
+        let sample_chunk = [0u8, 0, 0, 1, 0x65, 0x88];
+        let mut av1_asm = AccessUnitAssembler::new(VideoCodecId::Av1);
+        assert!(av1_asm.push_chunk(&sample_chunk).is_err());
+
+        let mut jpeg_asm = AccessUnitAssembler::new(VideoCodecId::Jpeg);
+        assert!(jpeg_asm.push_chunk(&sample_chunk).is_err());
     }
 
     #[tokio::test]
@@ -688,7 +760,6 @@ mod tests {
         })
         .await
         else {
-            // Skip gracefully on hosts without libx264/ffmpeg
             return;
         };
 
@@ -702,7 +773,6 @@ mod tests {
             }
             enc.push_rgba_frame(&frame).await.unwrap();
         }
-        // Close stdin to flush remaining buffered frames
         enc.stdin.take();
 
         let mut units = Vec::new();
