@@ -49,6 +49,14 @@ const configurationSchema = z.object({
 	 * default; forks can point this at their own canonical remote.
 	 */
 	upgradeRemote: z.string().min(1),
+	/**
+	 * `source` upgrades the git checkout inside the container (the default). `image` is the
+	 * upstream-only mode: the checkout is never modified and a newer published image is applied by
+	 * the external updater.
+	 */
+	upgradeMode: z.enum(["source", "image"]),
+	/** Registry repository (no tag) the image upgrade mode watches; baked into published images. */
+	imageRepository: z.string(),
 	webDistDir: z.string().min(1),
 	webOrigin: z.string().url().optional(),
 	/** Additional origins accepted by Better Auth's origin check, comma-separated in env. */
@@ -187,6 +195,8 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 		secureCookies: env.TSUKAIMA_AUTH_SECURE_COOKIES === "true" || publicUrl.startsWith("https://"),
 		timeZone: rawTimeZone.length > 0 ? rawTimeZone : defaultTimeZone,
 		upgradeRemote: env.TSUKAIMA_UPGRADE_REMOTE?.trim() || "origin",
+		upgradeMode: env.TSUKAIMA_UPGRADE_MODE?.trim() || "source",
+		imageRepository: env.TSUKAIMA_IMAGE_REPOSITORY?.trim() ?? "",
 		webDistDir,
 		webOrigin,
 		trustedOrigins: [

@@ -6,6 +6,7 @@ path, Docker network name, or public URL.
 
 Related documents:
 
+- [Published images and the two upgrade modes](image-upgrades.md)
 - [Production runbook](runbook.md)
 - [Privacy and synthetic data](privacy.md)
 - [Workspace and hooks architecture](../architecture/workspace-and-hooks.md)
@@ -255,6 +256,11 @@ checkouts/virtualenvs/configs, and `<data>/mcp/bin/` for standalone MCP binaries
 the live Git checkout clean for Settings → Upgrades.
 
 ## 8. Upstream upgrades from Settings
+
+This section describes the default `source` mode, where the checkout inside the container is
+upgraded. A deployment that runs the CI-published image as released can use `image` mode instead,
+which replaces the container and never touches the checkout; see
+[Published images and the two upgrade modes](image-upgrades.md).
 
 Settings → Upgrades compares the checkout with `TSUKAIMA_UPGRADE_REMOTE` (default `origin`) and
 the current branch. The server fetches that remote and shows ahead/behind counts, the current and

@@ -1,0 +1,57 @@
+# Upstream-only deployment: run the published image, never build or modify source.
+#
+#   <deployment-root>/compose.yaml            this file
+#   <deployment-root>/.env                    copy of ops/image/.env.example, filled in
+#   <deployment-root>/secrets/runtime.env     copy of ops/deploy/runtime.env.example, mode 0600
+#   <deployment-root>/data/                   persistent data (created on first start)
+#
+# Upgrades: see docs/operations/image-upgrades.md. The `updater` service (profile `updater`) lets
+# Settings -> Upgrades apply a newer image; without it, run
+#   docker compose pull && docker compose up -d
+# or `ops/image/updater/updater.sh apply <version>` on the host.
+name: tsukaima
+
+services:
+  tsukaima:
+    image: ${TSUKAIMA_IMAGE_REPO:?set TSUKAIMA_IMAGE_REPO in .env}:${TSUKAIMA_IMAGE_TAG:?set TSUKAIMA_IMAGE_TAG in .env}
+    container_name: tsukaima
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file:
+      - ./secrets/runtime.env
+    environment:
+      NODE_ENV: production
+      TSUKAIMA_HOST: 0.0.0.0
+      TSUKAIMA_PORT: "7420"
+      TSUKAIMA_DATA_DIR: /data
+      TSUKAIMA_PUBLIC_URL: ${TSUKAIMA_PUBLIC_URL:?set TSUKAIMA_PUBLIC_URL in .env}
+      TSUKAIMA_TRUSTED_ORIGINS: ${TSUKAIMA_TRUSTED_ORIGINS:-}
+      TSUKAIMA_TRUSTED_PROXIES: ${TSUKAIMA_TRUSTED_PROXIES:-172.16.0.0/12}
+      TSUKAIMA_CODING_SANDBOX: ${TSUKAIMA_CODING_SANDBOX:-host}
+      # The image is the version. The app only checks the registry for newer release tags and
+      # hands the target version to the updater; it never edits /app and holds no Docker socket.
+      # Set TSUKAIMA_UPGRADE_MODE=source in .env to upgrade the checkout inside the container instead.
+      TSUKAIMA_UPGRADE_MODE: ${TSUKAIMA_UPGRADE_MODE:-image}
+      TSUKAIMA_IMAGE_REPOSITORY: ${TSUKAIMA_IMAGE_REPO}
+    ports:
+      - "${TSUKAIMA_BIND_ADDR:-127.0.0.1}:7420:7420"
+    volumes:
+      - ./data:/data
+
+  # Optional. This is the only container with the Docker socket (root on the host), and it only
+  # runs ops/image/updater/updater.sh: it pulls "$TSUKAIMA_IMAGE_REPO:<release version>" and
+  # recreates the `tsukaima` service, nothing else. Enable with COMPOSE_PROFILES=updater in .env.
+  updater:
+    profiles: ["updater"]
+    image: ${TSUKAIMA_IMAGE_REPO}-updater:${TSUKAIMA_UPDATER_TAG:-latest}
+    container_name: tsukaima-updater
+    restart: unless-stopped
+    pull_policy: always
+    environment:
+      TSUKAIMA_ROOT: ${TSUKAIMA_ROOT:?set TSUKAIMA_ROOT in .env}
+      TSUKAIMA_IMAGE_REPO: ${TSUKAIMA_IMAGE_REPO}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same absolute path inside and outside: Compose resolves ./data against it and hands the
+      # result to the host's Docker daemon.
+      - ${TSUKAIMA_ROOT}:${TSUKAIMA_ROOT}

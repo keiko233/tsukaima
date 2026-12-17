@@ -38,7 +38,12 @@ Related documents:
    - updates `VERSION` and every workspace manifest together;
    - prepends the release section to `CHANGELOG.md` and writes the same text as release notes;
    - commits `chore(release): <version>`, creates an annotated `v<version>` tag, and pushes both;
-   - creates the GitHub release for that tag.
+   - creates the GitHub release for that tag;
+   - builds and publishes the multi-architecture image to GHCR with the release's SemVer tags
+     (`image` job, see [Published images](image-upgrades.md)).
+
+The image is published by the same run, after the tag exists. Consumers of the `image` upgrade mode
+see a release only once its image is in the registry. Fork and local builds use `ops/deploy/*`.
 
 Deployment stays a separate, explicit step: run the deploy script against the release commit. The
 deployer still refuses an equal or lower `VERSION`.

@@ -100,7 +100,7 @@ interface WorkspaceReview {
 	readonly worktreeHead: string;
 }
 
-function toRecord(row: UpgradeRow): UpgradeRecord {
+export function toRecord(row: UpgradeRow): UpgradeRecord {
 	return {
 		ahead: row.ahead,
 		autoFinalize: row.autoFinalize,

@@ -1,12 +1,30 @@
 # syntax=docker/dockerfile:1.29
 
-# Dependencies live in a prepared image (ops/deploy/prepare-deps.sh) tagged with the lockfile and
-# workspace-manifest hash. A deploy reuses that image, so an ordinary image build never runs
-# `bun install`; only a lockfile or manifest change prepares a new one.
-ARG DEPS_IMAGE=oven/bun:latest
+# Two ways to get dependencies, both keyed by the lockfile and workspace manifests:
+#
+# - Host deploys (ops/deploy/deploy.sh) prepare a `tsukaima-deps:<key>` image once and pass it as
+#   DEPS_IMAGE, so an ordinary build never runs `bun install`.
+# - CI (.github/workflows/image.yml) passes `DEPS_IMAGE=deps`, the stage below. The stage copies
+#   only manifests, so BuildKit's layer cache (registry-backed in CI) reuses node_modules until
+#   the lockfile or a manifest changes, whatever else in the repository moved.
+#
+# BUN_IMAGE is pinned by CI so the base layer, and every cache entry above it, stays stable.
+ARG BUN_IMAGE=oven/bun:latest
+ARG DEPS_IMAGE=${BUN_IMAGE}
+
+# Target `manifests`: only what `bun install` reads. The RUN re-executes when any file changes,
+# but its output is identical, so the COPY below (keyed by content) stays a cache hit.
+FROM ${BUN_IMAGE} AS manifests
+RUN --mount=type=bind,target=/ctx \
+	mkdir -p /out \
+	&& cd /ctx \
+	&& find . -mindepth 1 -maxdepth 3 \
+		\( -name node_modules -o -name .git \) -prune -o \
+		\( -name package.json -o -name bun.lock -o -name bunfig.toml \) -type f -print0 \
+		| xargs -0 -r cp --parents -t /out
 
 # Target `deps`: toolchain plus installed node_modules. Built on demand, not on every deploy.
-FROM oven/bun:latest AS deps
+FROM ${BUN_IMAGE} AS deps
 WORKDIR /app
 ENV CI=1
 
@@ -25,15 +43,14 @@ RUN apt-get update \
 		librsvg2-dev \
 	&& rm -rf /var/lib/apt/lists/*
 
-# The repository is the build context. node_modules, data, and local env files are excluded by
-# .dockerignore so the prepared image always comes from the checked-out git revision.
-COPY . .
+COPY --from=manifests /out/ ./
 RUN --mount=type=cache,target=/root/.bun/install/cache \
 	bun install --frozen-lockfile
 
-# Target `build` and `runtime`: the deployable image. Everything up to the dependency image is
-# already prepared, so this only re-checks out source, builds the WebUI, and prunes dev packages.
-FROM ${DEPS_IMAGE} AS build
+# Target `deps-ready`: the dependency source, whichever way it was produced. The runtime stage
+# copies node_modules from here rather than from `build`, so a WebUI build that writes into
+# node_modules (Vite's cache) can never change the layer's content hash.
+FROM ${DEPS_IMAGE} AS deps-ready
 WORKDIR /app
 ENV CI=1
 RUN test -d /app/node_modules || { \
@@ -41,6 +58,9 @@ RUN test -d /app/node_modules || { \
 		exit 1; \
 	}
 
+# Target `build` and `runtime`: the deployable image. Everything up to the dependency image is
+# already prepared, so this only re-checks out source, builds the WebUI, and prunes dev packages.
+FROM deps-ready AS build
 COPY . .
 RUN bun run check:version
 RUN bun run --filter '@tsukaima/web' build
@@ -55,7 +75,7 @@ RUN mkdir -p /runtime \
 		[ "$entry" = "/app/node_modules" ] || cp -a "$entry" /runtime/; \
 	done
 
-FROM oven/bun:latest AS runtime
+FROM ${BUN_IMAGE} AS runtime
 # Pin upstream CLIs so device-flow, token refresh, and runtime tooling stay reproducible.
 ARG GH_VERSION=2.107.0
 # `uv` runs Python-based stdio MCP servers and skills. JavaScript servers use the image's own
@@ -127,7 +147,7 @@ ENV NODE_ENV=production \
 # Ownership is applied during the copy: a separate `chown -R /app` rewrote the whole tree into
 # another layer, which doubled the image and cost ~25 s per build. `bun` stays able to write
 # /app/.git so governed workspace worktrees keep working.
-COPY --from=build --chown=bun:bun /app/node_modules /app/node_modules
+COPY --from=deps-ready --chown=bun:bun /app/node_modules /app/node_modules
 COPY --from=build --chown=bun:bun /runtime /app
 # /app itself keeps the WORKDIR owner, and a governed deployment reload or in-container upgrade
 # has to create or replace working-tree entries, node_modules, and WebUI dist there. Also ensure
@@ -135,6 +155,13 @@ COPY --from=build --chown=bun:bun /runtime /app
 RUN mkdir -p /data /home/bun/.bun/install/cache \
 	&& chown -R bun:bun /home/bun/.bun \
 	&& chown bun:bun /app /data
+# Build identity. Declared last so a new revision only rewrites image metadata, never the layers
+# above. The repository tells the `image` upgrade mode which registry to watch for newer
+# releases; the commit is shown as the running revision. Compose may override either.
+ARG TSUKAIMA_IMAGE_REPOSITORY=""
+ARG TSUKAIMA_COMMIT=""
+ENV TSUKAIMA_IMAGE_REPOSITORY=${TSUKAIMA_IMAGE_REPOSITORY} \
+	TSUKAIMA_COMMIT=${TSUKAIMA_COMMIT}
 USER bun
 EXPOSE 7420
 VOLUME ["/data"]

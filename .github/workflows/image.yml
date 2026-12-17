@@ -1,0 +1,297 @@
+name: image
+
+# Builds the runtime image for linux/amd64 and linux/arm64 and publishes it to GHCR.
+#
+# Speed comes from three choices:
+#   1. Native runners. arm64 builds on an arm64 runner instead of under QEMU, and both
+#      architectures build in parallel; a manifest list stitches them together afterwards.
+#   2. Layer reuse. The Dockerfile copies only manifests before `bun install`, so node_modules
+#      is rebuilt only when the lockfile or a package.json changes. The apt/gh/uv layer is rebuilt
+#      only when the Dockerfile changes. A routine release rebuilds the source layer and the WebUI.
+#   3. A registry-backed BuildKit cache (mode=max), so a fresh runner starts warm.
+#
+# Called by publish.yml after a release is tagged. It can also be dispatched by hand to publish
+# an `edge` build of any ref, and runs (amd64 only, without pushing) on pull requests that touch
+# the Dockerfile or ops/image. Lockfile-only changes are not built per PR; a release build, or a
+# manual dispatch, covers them.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref (normally the release tag) to build
+        required: true
+        type: string
+      branch:
+        description: Branch the in-container upgrade mode tracks inside the image
+        required: false
+        type: string
+        default: main
+      channel:
+        description: "release (version tags, latest) or edge (edge, sha tags only)"
+        required: false
+        type: string
+        default: release
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to build
+        required: true
+        type: string
+        default: main
+      branch:
+        description: Branch the in-container upgrade mode tracks inside the image
+        required: false
+        type: string
+        default: main
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - ops/image/**
+      - .github/workflows/image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUN_IMAGE: oven/bun:1.4.5
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      updater_image: ${{ steps.meta.outputs.updater_image }}
+      version: ${{ steps.meta.outputs.version }}
+      revision: ${{ steps.meta.outputs.revision }}
+      branch: ${{ steps.meta.outputs.branch }}
+      tags: ${{ steps.meta.outputs.tags }}
+      push: ${{ steps.meta.outputs.push }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+
+      - name: Compute image name and tags
+        id: meta
+        env:
+          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          CHANNEL: ${{ inputs.channel || 'edge' }}
+          BRANCH: ${{ inputs.branch || 'main' }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${REPOSITORY,,}"
+          version="$(tr -d '[:space:]' < VERSION)"
+          revision="$(git rev-parse HEAD)"
+          push=true
+          [[ "$EVENT" == "pull_request" ]] && push=false
+          # Tags are the contract the in-app `image` upgrade mode reads: bare SemVer tags are
+          # releases, everything else (latest, edge, sha-*, buildcache-*) is ignored by it.
+          if [[ "$CHANNEL" == "release" ]]; then
+            tags="$version"
+            if [[ "$version" != *-* ]]; then
+              major="${version%%.*}"
+              rest="${version#*.}"
+              minor="${rest%%.*}"
+              tags="$tags"$'\n'"$major.$minor"$'\n'"$major"$'\n'"latest"
+            fi
+          else
+            tags="edge"
+          fi
+          tags="$tags"$'\n'"sha-${revision::12}"
+          {
+            echo "image=$image"
+            echo "updater_image=$image-updater"
+            echo "version=$version"
+            echo "revision=$revision"
+            echo "branch=$BRANCH"
+            echo "push=$push"
+            echo "tags<<EOF"
+            echo "$tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "image=$image version=$version push=$push"
+          echo "$tags"
+
+  build:
+    needs: prepare
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        # A pull request only proves the Dockerfile still builds, so one architecture is enough.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"amd64","platform":"linux/amd64","runner":"ubuntu-latest"}]' || '[{"arch":"amd64","platform":"linux/amd64","runner":"ubuntu-latest"},{"arch":"arm64","platform":"linux/arm64","runner":"ubuntu-24.04-arm"}]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          # A depth-1 `.git` is a few MB and is all the image needs: the in-container upgrade
+          # mode fetches the rest from `origin`. Credentials must not be written into it.
+          fetch-depth: 1
+          persist-credentials: false
+
+      # A tag checkout is a detached HEAD, which the in-container upgrade mode refuses to
+      # upgrade. Put the image's checkout on the tracked branch.
+      - name: Attach the checkout to its branch
+        env:
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+        run: git switch -C "$BRANCH"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: needs.prepare.outputs.push == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            BUN_IMAGE=${{ env.BUN_IMAGE }}
+            DEPS_IMAGE=deps
+            TSUKAIMA_IMAGE_REPOSITORY=${{ needs.prepare.outputs.image }}
+            TSUKAIMA_COMMIT=${{ needs.prepare.outputs.revision }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+          provenance: false
+          sbom: false
+          # Pushed untagged: the merge job tags one multi-arch manifest list. A pull request
+          # builds only to prove the Dockerfile still works and never writes the cache.
+          outputs: ${{ needs.prepare.outputs.push == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', needs.prepare.outputs.image) || 'type=cacheonly' }}
+          cache-from: type=registry,ref=${{ needs.prepare.outputs.image }}:buildcache-${{ matrix.arch }}
+          cache-to: ${{ needs.prepare.outputs.push == 'true' && format('type=registry,ref={0}:buildcache-{1},mode=max,compression=zstd,compression-level=3,force-compression=true,image-manifest=true,oci-mediatypes=true', needs.prepare.outputs.image, matrix.arch) || '' }}
+
+      - name: Export digest
+        if: needs.prepare.outputs.push == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        if: needs.prepare.outputs.push == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.push == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create the multi-arch manifest
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          TAGS: ${{ needs.prepare.outputs.tags }}
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          set -euo pipefail
+          tag_args=()
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] && tag_args+=(-t "$IMAGE:$tag")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${tag_args[@]}" \
+            $(printf "$IMAGE@sha256:%s " *)
+
+      - name: Inspect
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+  # The updater sidecar is a COPY-only image, so a multi-platform build needs no emulation.
+  updater:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: ops/image
+          sparse-checkout-cone-mode: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: needs.prepare.outputs.push == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute updater tags
+        id: tags
+        env:
+          IMAGE: ${{ needs.prepare.outputs.updater_image }}
+          TAGS: ${{ needs.prepare.outputs.tags }}
+        run: |
+          {
+            echo "list<<EOF"
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] && echo "$IMAGE:$tag"
+            done <<< "$TAGS"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: ops/image/updater
+          platforms: linux/amd64,linux/arm64
+          push: ${{ needs.prepare.outputs.push == 'true' }}
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+          provenance: false
+          sbom: false
