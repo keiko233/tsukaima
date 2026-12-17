@@ -128,7 +128,7 @@ export async function noteConversationActivity(
 	try {
 		const session = await resolveSessionInput(ctx, input);
 		if (session === undefined || ctx.policyService === undefined) return;
-		if (session.kind === "workspace") return;
+		if (session.kind === "workspace" || session.kind === "goal") return;
 		const policy = await ctx.policyService.effectivePolicy(session.id);
 		if (policy.memoryEnabled === false || policy.memoryCompactionEnabled === false) return;
 		const previous = ctx.noting.get(session.id) ?? Promise.resolve();
@@ -301,6 +301,7 @@ export async function consolidateConversation(
 		return { reason: "no-session", status: "skipped" };
 	}
 	if (session.kind === "workspace") return { reason: "workspace", status: "skipped" };
+	if (session.kind === "goal") return { reason: "goal", status: "skipped" };
 	const policy = await ctx.policyService.effectivePolicy(session.id);
 	if (policy.memoryEnabled === false || policy.memoryCompactionEnabled === false) {
 		return { reason: "disabled", status: "skipped" };
@@ -507,7 +508,9 @@ export async function compactSession(
 ): Promise<MemoryCompactOutput> {
 	const session = await loadSession(ctx, input.conversationId);
 	if (session === undefined) throw new Error("Conversation not found");
-	if (session.kind === "workspace") return { created: false, memory: undefined };
+	if (session.kind === "workspace" || session.kind === "goal") {
+		return { created: false, memory: undefined };
+	}
 	const result = await consolidateConversation(
 		ctx,
 		session.id,
