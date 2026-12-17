@@ -38,6 +38,7 @@ export interface PluginLiveCreateInteractionRequest {
 	readonly inputSteps?: readonly PluginLiveInteractionStep[] | undefined;
 	readonly languageCode?: string | undefined;
 	readonly modelId?: string | undefined;
+	readonly providerId?: string | undefined;
 	readonly signal?: AbortSignal | undefined;
 	readonly systemInstruction: string;
 	readonly thinkingLevel?: PluginLiveThinkingLevel | undefined;
@@ -57,6 +58,7 @@ export interface PluginLiveCreateInteractionResult {
 export interface PluginLiveMintEphemeralTokenRequest {
 	readonly interactionId: string;
 	readonly maxDurationSeconds?: number | undefined;
+	readonly providerId?: string | undefined;
 	readonly signal?: AbortSignal | undefined;
 }
 
@@ -68,6 +70,7 @@ export interface PluginLiveMintEphemeralTokenResult {
 export interface PluginLiveRevokeEphemeralTokenRequest {
 	readonly authToken: string;
 	readonly interactionId: string;
+	readonly providerId?: string | undefined;
 	readonly signal?: AbortSignal | undefined;
 }
 
@@ -77,6 +80,7 @@ export interface PluginLiveRevokeEphemeralTokenResult {
 
 export interface PluginLiveCancelInteractionRequest {
 	readonly interactionId: string;
+	readonly providerId?: string | undefined;
 	readonly signal?: AbortSignal | undefined;
 }
 
@@ -97,6 +101,7 @@ export interface PluginLiveOpenServerWebSocketRequest {
 	readonly onClose?: ((event: PluginLiveServerSocketCloseEvent) => void) | undefined;
 	readonly onError?: ((error: Error) => void) | undefined;
 	readonly onMessage: (data: PluginLiveServerSocketData) => void;
+	readonly providerId?: string | undefined;
 	readonly signal?: AbortSignal | undefined;
 }
 

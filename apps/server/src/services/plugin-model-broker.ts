@@ -11,6 +11,17 @@ import {
 	type PluginDecisionChoiceResult,
 	type PluginImageGenerateRequest,
 	type PluginImageGenerateResult,
+	type PluginLiveCancelInteractionRequest,
+	type PluginLiveCancelInteractionResult,
+	type PluginLiveCreateInteractionRequest,
+	type PluginLiveCreateInteractionResult,
+	type PluginLiveMintEphemeralTokenRequest,
+	type PluginLiveMintEphemeralTokenResult,
+	type PluginLiveOpenServerWebSocketRequest,
+	type PluginLiveRevokeEphemeralTokenRequest,
+	type PluginLiveRevokeEphemeralTokenResult,
+	type PluginLiveServerWebSocket,
+	type PluginLiveSessionProvider,
 	type PluginModelCompleteRequest,
 	type PluginModelCompleteResult,
 	type PluginModelInfo,
@@ -134,6 +145,41 @@ export class PluginModelBroker {
 		await cancelVideoJobPluginModel(this.#providers, handle);
 	}
 
+	async createLiveInteraction(
+		request: PluginLiveCreateInteractionRequest,
+	): Promise<PluginLiveCreateInteractionResult> {
+		const liveSession = await this.#liveSession(request);
+		return await liveSession.createLiveInteraction(request);
+	}
+
+	async mintLiveEphemeralToken(
+		request: PluginLiveMintEphemeralTokenRequest,
+	): Promise<PluginLiveMintEphemeralTokenResult> {
+		const liveSession = await this.#liveSession(request);
+		return await liveSession.mintLiveEphemeralToken(request);
+	}
+
+	async revokeLiveEphemeralToken(
+		request: PluginLiveRevokeEphemeralTokenRequest,
+	): Promise<PluginLiveRevokeEphemeralTokenResult> {
+		const liveSession = await this.#liveSession(request);
+		return await liveSession.revokeLiveEphemeralToken(request);
+	}
+
+	async cancelLiveInteraction(
+		request: PluginLiveCancelInteractionRequest,
+	): Promise<PluginLiveCancelInteractionResult> {
+		const liveSession = await this.#liveSession(request);
+		return await liveSession.cancelLiveInteraction(request);
+	}
+
+	async openLiveServerWebSocket(
+		request: PluginLiveOpenServerWebSocketRequest,
+	): Promise<PluginLiveServerWebSocket> {
+		const liveSession = await this.#liveSession(request);
+		return await liveSession.openLiveServerWebSocket(request);
+	}
+
 	/** Builds the scoped `context.models` API exposed to a specific plugin. */
 	forPlugin(pluginId: string): PluginModelRegistry {
 		return {
@@ -236,6 +282,36 @@ export class PluginModelBroker {
 			if (matches) matching.push(provider);
 		}
 		return matching.length > 0 ? matching : fallback;
+	}
+
+	async #liveSession(request: {
+		readonly providerId?: string | undefined;
+	}): Promise<PluginLiveSessionProvider> {
+		if (request.providerId !== undefined) {
+			const provider = this.#providers.get(request.providerId);
+			if (provider === undefined) throw new Error("Model provider is not registered");
+			if ((await provider.isConfigured?.()) === false) {
+				throw new Error("Live interaction provider is not configured");
+			}
+			if (provider.liveSession === undefined) {
+				throw new Error("Model provider does not support live interactions");
+			}
+			return provider.liveSession;
+		}
+		let unconfigured = false;
+		for (const provider of this.#providers.values()) {
+			if (provider.liveSession === undefined) continue;
+			if ((await provider.isConfigured?.()) === false) {
+				unconfigured = true;
+				continue;
+			}
+			return provider.liveSession;
+		}
+		throw new Error(
+			unconfigured
+				? "Live interaction provider is not configured"
+				: "No live interaction provider is registered",
+		);
 	}
 
 	async #runEmbedding(request: Parameters<NonNullable<PluginModelProvider["embed"]>>[0]) {

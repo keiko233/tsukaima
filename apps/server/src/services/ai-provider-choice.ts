@@ -1,9 +1,23 @@
-import type { PluginDecisionChoiceRequest } from "@tsukaima/sdk";
+import type { PluginDecisionChoiceRequest, PluginDecisionChoiceResult } from "@tsukaima/sdk";
 
 export interface DecidedChoice {
 	readonly choice: string;
 	readonly confidence?: number;
 	readonly reason?: string;
+}
+
+export function toDecisionResult(
+	modelId: string,
+	providerId: string,
+	choice: DecidedChoice,
+): PluginDecisionChoiceResult {
+	return {
+		choice: choice.choice,
+		modelId,
+		providerId,
+		...(choice.confidence === undefined ? {} : { confidence: choice.confidence }),
+		...(choice.reason === undefined ? {} : { reason: choice.reason }),
+	};
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

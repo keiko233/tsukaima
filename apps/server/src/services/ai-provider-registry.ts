@@ -61,6 +61,7 @@ import {
 	parseDecisionJson,
 	requestOpenAiChoice,
 	requestSystemOneChoice,
+	toDecisionResult,
 } from "./ai-provider-choice.ts";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
@@ -69,6 +70,7 @@ import {
 	createAiProviderModel,
 	discoverAiProviderModels,
 } from "./ai-provider-discovery.ts";
+import { GeminiLiveInteractionsClient } from "./ai-provider-live-gemini.ts";
 import type { PluginHost } from "./plugin-host.ts";
 
 export const AI_PROVIDERS_META_KEY = "ai-providers:config";
@@ -1040,9 +1042,19 @@ export class AiProviderRegistry {
 		const headers = profile.defaultHeaders ?? {};
 		const enabledModels = entry.enabledModels;
 		const configured = entry.configured;
+		const liveSession =
+			profile.kind === "gemini"
+				? new GeminiLiveInteractionsClient({
+						apiKey,
+						baseUrl,
+						fetch: this.#fetch,
+						providerId,
+					})
+				: undefined;
 
 		return {
 			id: providerId,
+			...(liveSession === undefined ? {} : { liveSession }),
 			isConfigured: () => configured,
 			listModels: () =>
 				configured ? enabledModels.map((model) => toAiProviderModelDescriptor(model, profile)) : [],
@@ -1301,13 +1313,7 @@ export class AiProviderRegistry {
 							)
 						: undefined;
 				if (systemOne !== undefined) {
-					return {
-						choice: systemOne.choice,
-						modelId: model.id,
-						providerId,
-						...(systemOne.confidence === undefined ? {} : { confidence: systemOne.confidence }),
-						...(systemOne.reason === undefined ? {} : { reason: systemOne.reason }),
-					};
+					return toDecisionResult(model.id, providerId, systemOne);
 				}
 
 				const effectiveApiMode = resolveModelApiMode(model, profile.apiMode);
@@ -1324,13 +1330,7 @@ export class AiProviderRegistry {
 						request,
 						options,
 					);
-					return {
-						choice: decided.choice,
-						modelId: model.id,
-						providerId,
-						...(decided.confidence === undefined ? {} : { confidence: decided.confidence }),
-						...(decided.reason === undefined ? {} : { reason: decided.reason }),
-					};
+					return toDecisionResult(model.id, providerId, decided);
 				}
 
 				const resolved = await this.resolveAdapter({
@@ -1372,13 +1372,7 @@ export class AiProviderRegistry {
 					if (parsed === undefined) {
 						throw new Error("Decision model did not return a known option");
 					}
-					return {
-						choice: parsed.choice,
-						modelId: model.id,
-						providerId,
-						...(parsed.confidence === undefined ? {} : { confidence: parsed.confidence }),
-						...(parsed.reason === undefined ? {} : { reason: parsed.reason }),
-					};
+					return toDecisionResult(model.id, providerId, parsed);
 				} finally {
 					request.signal?.removeEventListener("abort", onAbort);
 				}
