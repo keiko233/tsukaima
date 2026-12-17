@@ -8,7 +8,7 @@ import type { DurableExtension, DurableToolRegistration } from "@tsukaima/core";
 import type { AuditEntry } from "@tsukaima/sdk";
 import { z } from "zod";
 import type { Logger } from "../../logging.ts";
-import type { GoalCallerIdentity } from "./goal-authorization.ts";
+import { describeGoalListDenial, type GoalCallerIdentity } from "./goal-authorization.ts";
 import { GoalServiceError, type GoalService } from "./goal-service.ts";
 
 export const GOAL_TOOLS_EXTENSION_NAME = "tsukaima-goal-tools";
@@ -138,7 +138,8 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 				const caller = await deps.resolveCaller(String(api.conversationId));
 				const input = goalListInputSchema.parse(args ?? {});
 				const goals = deps.service.listGoals(caller, input).map(summarizeGoal);
-				return okOutput({ goals, ok: true });
+				const hint = goals.length === 0 ? describeGoalListDenial(caller, input) : undefined;
+				return okOutput({ goals, ok: true, ...(hint === undefined ? {} : { hint }) });
 			} catch (error) {
 				return errorOutput(error);
 			}

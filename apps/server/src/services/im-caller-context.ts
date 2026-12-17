@@ -51,6 +51,17 @@ export interface OneBotAdminConfig {
 
 const DEFAULT_ONEBOT_CHANNEL_ID = "onebot";
 
+/**
+ * Synthetic external sender ids bound to host-generated system turns. They are not human
+ * identities and must never be treated as an identified IM sender.
+ */
+export const SYSTEM_NOTIFICATION_SENDER_ID = "tsukaima-system";
+export const SCHEDULER_SYSTEM_SENDER_ID = "tsukaima-scheduler";
+
+export function isHostSystemSender(sender: string | null | undefined): boolean {
+	return sender === SYSTEM_NOTIFICATION_SENDER_ID || sender === SCHEDULER_SYSTEM_SENDER_ID;
+}
+
 export function extractOneBotAdminUsers(settings: unknown): string[] {
 	const rawAdmins = (settings as { adminUsers?: unknown } | undefined)?.adminUsers;
 	if (!Array.isArray(rawAdmins)) return [];
@@ -117,8 +128,15 @@ export async function resolveImCallerContext(
 	const turnBoundSender = overrides.turnBoundSender;
 	const senderIsTurnBound = turnBoundSender !== undefined;
 	if (senderIsTurnBound) {
-		resolvedSenderPlatformId = turnBoundSender ?? undefined;
-		resolvedUserId = turnBoundSender ?? undefined;
+		if (isHostSystemSender(turnBoundSender)) {
+			// Host system turns have no human sender. Keep the turn bound so private chats do not
+			// fall back to the peer id, but leave the identified sender empty.
+			resolvedSenderPlatformId = undefined;
+			resolvedUserId = undefined;
+		} else {
+			resolvedSenderPlatformId = turnBoundSender ?? undefined;
+			resolvedUserId = turnBoundSender ?? undefined;
+		}
 	}
 	let resolvedIsAdmin = overrides.isAdmin;
 	let resolvedRole = overrides.role;
