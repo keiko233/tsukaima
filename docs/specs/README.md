@@ -49,6 +49,8 @@ The [Agent Workflow Isolation, Principal-Driven Tool Unification, MCP Offloading
 
 The [Cloud Decision Fast-Path v6 spec](cloud-decision-fast-path.md) defines the `gemini-decision-2` `/v1beta/decisions` visual UI fast loop (`FastPathRunner`), `TSKB_EXT_FENCE_V1` dual-epoch fencing and WebUI `operator_takeover` packet stamping, Wayland Layer 0 toplevel/layer-shell privacy Fail-Closed redaction, clean pre-overlay `dHash` CAS `act.chunk` execution, `< 1ms` `evdev` physical human preemption, event-driven atomic Wayland clipboard slot injection, and Dual-Signal Stage-2 risk gating.
 
+The [Chat Step-Budget Guard, Device-to-Goal Handoff, and Runtime Epoch Awareness spec](chat-step-guard-and-runtime-epoch.md) closes silent max-step termination in Chat via three-layer wrap-up enforcement and deterministic fallback replies, adds Chat-to-Goal handoff guardrails and device-control routing hints for multi-step/game workflows, and introduces durable `<runtime-update>` session epoch deltas with stale tool-cache invalidation.
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
