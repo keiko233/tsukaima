@@ -7,9 +7,11 @@ export const SKILLS_READ_RESOURCE_TOOL = `${SKILLS_PLUGIN_ID}.read_resource`;
 export const SKILLS_LOAD_MODEL_NAME = "load_skill";
 export const SKILLS_READ_RESOURCE_MODEL_NAME = "read_skill_resource";
 export const SKILLS_INSTALL_TOOL = `${SKILLS_PLUGIN_ID}.install`;
+export const SKILLS_PATCH_TOOL = `${SKILLS_PLUGIN_ID}.patch`;
 export const SKILLS_REMOVE_TOOL = `${SKILLS_PLUGIN_ID}.remove`;
 export const SKILLS_RESCAN_TOOL = `${SKILLS_PLUGIN_ID}.rescan`;
 export const SKILLS_INSTALL_MODEL_NAME = "skill_install";
+export const SKILLS_PATCH_MODEL_NAME = "skill_patch";
 export const SKILLS_REMOVE_MODEL_NAME = "skill_remove";
 export const SKILLS_RESCAN_MODEL_NAME = "skill_rescan";
 
@@ -28,6 +30,25 @@ export const skillsManifest: PluginManifest = pluginManifestSchema.parse({
 				descriptionKey: "config_allow_resources_hint",
 				titleKey: "config_allow_resources",
 				type: "boolean",
+			},
+			autoNudgeToolCalls: {
+				descriptionKey: "config_auto_nudge_tool_calls_hint",
+				maximum: 30,
+				minimum: 3,
+				titleKey: "config_auto_nudge_tool_calls",
+				type: "integer",
+			},
+			autonomyMode: {
+				default: "proactive",
+				descriptionKey: "config_autonomy_mode_hint",
+				enum: ["proactive", "suggest", "manual"],
+				enumLabels: {
+					manual: "config_autonomy_mode_manual",
+					proactive: "config_autonomy_mode_proactive",
+					suggest: "config_autonomy_mode_suggest",
+				},
+				titleKey: "config_autonomy_mode",
+				type: "string",
 			},
 			disabled: {
 				descriptionKey: "config_disabled_hint",
@@ -88,5 +109,5 @@ export const skillsManifest: PluginManifest = pluginManifestSchema.parse({
 	secretKeys: [],
 	tools: [],
 	ui: [],
-	version: "0.1.0",
+	version: "0.2.0",
 });

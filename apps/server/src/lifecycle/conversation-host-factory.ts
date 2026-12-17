@@ -8,6 +8,7 @@ import {
 	type ModelPort,
 	type TsukaimaPersistenceBundle,
 } from "@tsukaima/core";
+import { skillsSnapshotSchema } from "@tsukaima/contracts";
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import { MODEL_CAPABILITIES, type PluginModelReasoningLevel } from "@tsukaima/sdk";
 import type { TsukaimaConfig } from "../config.ts";
@@ -178,7 +179,7 @@ export function createLifecycleConversationHost(input: {
 		checkRepetitionRewrite: (conversationId, replyText) =>
 			input.contextProvider.checkRepetitionRewrite(conversationId, replyText),
 		contextProvider: input.contextProvider,
-		getRuntimeCapabilitySnapshot: () => {
+		getRuntimeCapabilitySnapshot: async () => {
 			const tools = input.pluginHost.tools();
 			const toolDigests: Record<string, string> = {};
 			let hasDeviceControl = false;
@@ -193,12 +194,25 @@ export function createLifecycleConversationHost(input: {
 				if (key.startsWith("device_")) hasDeviceControl = true;
 				if (key === "goal_start") hasGoalSurface = true;
 			}
+			const skillDigests: Record<string, string> = {};
+			if (input.pluginHost.context("skills") !== undefined) {
+				try {
+					const raw = await input.pluginHost.invokeRpc("skills.snapshot", {});
+					const parsed = skillsSnapshotSchema.safeParse(raw);
+					if (parsed.success) {
+						for (const skill of parsed.data.skills) {
+							if (skill.enabled) skillDigests[skill.name] = skill.fingerprint;
+						}
+					}
+				} catch {}
+			}
 			return computeRuntimeCapabilitySnapshot({
 				appVersion: runtimeVersion(),
 				capabilityFlags: {
 					deviceControl: hasDeviceControl,
 					goalSurface: hasGoalSurface,
 				},
+				skillDigests,
 				toolDigests,
 			});
 		},

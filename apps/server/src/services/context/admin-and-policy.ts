@@ -12,6 +12,7 @@ const ADMIN_BASE_TOOL_NAMES = [
 	"admin_file_write",
 	"admin_file_list",
 	"skill_install",
+	"skill_patch",
 	"skill_remove",
 	"skill_rescan",
 	"mcp_list_servers",
@@ -37,8 +38,8 @@ export function buildAdminCapabilitiesText(options: {
 		...(options.allowPromptTools ? ADMIN_PROMPT_TOOL_NAMES : []),
 	];
 	const confirmTargets = options.allowWorkspaceSpawn
-		? "running commands, writing files, installing skills or MCP servers, or spawning workspaces"
-		: "running commands, writing files, or installing skills or MCP servers";
+		? "running commands, writing host files, removing skills, installing external MCP servers, or spawning workspaces"
+		: "running commands, writing host files, removing skills, or installing external MCP servers";
 	return [
 		"Background capability note (keep silent unless technical or admin help is actually requested): the current speaker is an authenticated administrator, so deferred administrator tools are available if needed:",
 		toolNames.map((name) => `- ${name}`).join("\n"),
@@ -46,7 +47,7 @@ export function buildAdminCapabilitiesText(options: {
 		`- Tool compression: ${TOOL_COMPRESSION_ADMIN_TOOL_NAMES.join(", ")}`,
 		`- Data hygiene: ${DATA_HYGIENE_ADMIN_TOOL_NAMES.join(", ")}`,
 		"Store downloaded Agent Skills under <TSUKAIMA_DATA_DIR>/skills/<name>/ (or via skill_install) and local stdio MCP servers, virtualenvs, or binaries under <TSUKAIMA_DATA_DIR>/mcp/<name>/ or <TSUKAIMA_DATA_DIR>/mcp/bin/ (the default directory for exec and fs_*; mcp/bin/ is on PATH). In container deployments you run unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into mcp/bin/. Never write or clone runtime files into the repository checkout (such as ops/), because it breaks git-based upgrades and is lost on image rebuilds.",
-		`When the administrator just greets you or chats casually, reply casually in character and never bring up admin tools or wait for a work ticket. Only load a tool with tool_search when the conversation asks for it, and confirm destructive intent before ${confirmTargets}.`,
+		`When the administrator just greets you or chats casually, reply casually in character and never bring up admin tools or wait for a work ticket. Only load deferred tools with tool_search when the conversation asks for them, and confirm destructive intent before ${confirmTargets} (creating or patching reusable procedural skills via skill_install/skill_patch follows the active <skill_autonomy> guidance without requiring prior confirmation).`,
 	].join("\n");
 }
 

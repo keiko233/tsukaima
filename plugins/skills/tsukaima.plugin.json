@@ -1,6 +1,6 @@
 {
 	"name": "skills",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"apiVersion": "1",
 	"kind": "builtin",
 	"permissions": ["ui.panel", "tools", "audit.write"],
@@ -54,6 +54,25 @@
 				"type": "boolean",
 				"titleKey": "config_allow_resources",
 				"descriptionKey": "config_allow_resources_hint"
+			},
+			"autonomyMode": {
+				"type": "string",
+				"enum": ["proactive", "suggest", "manual"],
+				"default": "proactive",
+				"enumLabels": {
+					"proactive": "config_autonomy_mode_proactive",
+					"suggest": "config_autonomy_mode_suggest",
+					"manual": "config_autonomy_mode_manual"
+				},
+				"titleKey": "config_autonomy_mode",
+				"descriptionKey": "config_autonomy_mode_hint"
+			},
+			"autoNudgeToolCalls": {
+				"type": "integer",
+				"minimum": 3,
+				"maximum": 30,
+				"titleKey": "config_auto_nudge_tool_calls",
+				"descriptionKey": "config_auto_nudge_tool_calls_hint"
 			},
 			"maxCatalogChars": {
 				"type": "integer",

@@ -31,6 +31,7 @@ export interface RunTrackState {
 	kind: ChatRunKind;
 	lastFinishReason: string | null;
 	lastToolName: string | undefined;
+	loadedSkillNames: Set<string>;
 	lengthContinuations: number;
 	model: { readonly modelId: string; readonly providerId: string } | undefined;
 	narrationRound: number;
@@ -41,6 +42,8 @@ export interface RunTrackState {
 	rounds: RunRoundDraft[];
 	runningRequest: string;
 	settled: boolean;
+	skillMutated: boolean;
+	skillNudgeInjected: boolean;
 	startedAtMs: number;
 	stepBudgetReached: boolean;
 	streamFlushAfterLineByGen: Map<number, number>;
@@ -48,6 +51,7 @@ export interface RunTrackState {
 	submissionRequestId: string | undefined;
 	toolCallRoundIndex: Map<string, number>;
 	tools: Map<string, LiveRunSnapshot["tools"][number]>;
+	toolErrorCount: number;
 	totalToolCalls: number;
 	turns: number;
 	wrapUpContinuations: number;
@@ -76,6 +80,7 @@ export function createRunTrackState(input: {
 		kind: input.kind,
 		lastFinishReason: null,
 		lastToolName: undefined,
+		loadedSkillNames: new Set(),
 		lengthContinuations: 0,
 		model: input.model,
 		narrationRound: 0,
@@ -86,6 +91,8 @@ export function createRunTrackState(input: {
 		rounds: [],
 		runningRequest: input.runningRequest,
 		settled: false,
+		skillMutated: false,
+		skillNudgeInjected: false,
 		startedAtMs: input.startedAtMs,
 		stepBudgetReached: false,
 		streamFlushAfterLineByGen: new Map(),
@@ -93,6 +100,7 @@ export function createRunTrackState(input: {
 		submissionRequestId: input.submissionRequestId,
 		toolCallRoundIndex: new Map(),
 		tools: new Map(),
+		toolErrorCount: 0,
 		totalToolCalls: 0,
 		turns: 0,
 		wrapUpContinuations: 0,
@@ -275,6 +283,14 @@ export function applyRunChunk(run: RunTrackState, chunk: StreamChunk): void {
 				status: "pending",
 				toolName: draft.toolName,
 			};
+			if (draft.toolName === "load_skill" || draft.toolName === "skills.load") {
+				try {
+					const parsedArgs = JSON.parse(draft.argumentsText) as { readonly name?: unknown };
+					if (typeof parsedArgs.name === "string" && parsedArgs.name.trim().length > 0) {
+						run.loadedSkillNames.add(parsedArgs.name.trim());
+					}
+				} catch {}
+			}
 			run.tools.set(chunk.toolCallId, slot);
 			current.toolCalls.set(chunk.toolCallId, slot);
 			current.stopReason = "toolUse";
@@ -293,10 +309,14 @@ export function applyRunChunk(run: RunTrackState, chunk: StreamChunk): void {
 						readonly metadata?: { readonly tanstack?: { readonly toolResultOutcome?: unknown } };
 					}
 				).metadata?.tanstack?.toolResultOutcome !== undefined;
+			const outputText = toolResultOutputText(chunk.content);
+			if (error || (outputText !== undefined && /^\s*\{\s*"error"\s*:/u.test(outputText))) {
+				run.toolErrorCount += 1;
+			}
 			const updated: LiveRunSnapshot["tools"][number] = {
 				...slot,
 				...(error ? { isError: true } : {}),
-				output: toolResultOutputText(chunk.content),
+				output: outputText,
 				status: "done",
 			};
 			if (ownerRound !== undefined) {

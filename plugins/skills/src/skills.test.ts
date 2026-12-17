@@ -16,6 +16,8 @@ import {
 	SKILLS_INSTALL_TOOL,
 	SKILLS_LOAD_MODEL_NAME,
 	SKILLS_LOAD_TOOL,
+	SKILLS_PATCH_MODEL_NAME,
+	SKILLS_PATCH_TOOL,
 	SKILLS_READ_RESOURCE_MODEL_NAME,
 	SKILLS_READ_RESOURCE_TOOL,
 	SKILLS_REMOVE_MODEL_NAME,
@@ -150,6 +152,7 @@ describe("skills plugin", () => {
 				SKILLS_LOAD_TOOL,
 				SKILLS_READ_RESOURCE_TOOL,
 				SKILLS_INSTALL_TOOL,
+				SKILLS_PATCH_TOOL,
 				SKILLS_REMOVE_TOOL,
 				SKILLS_RESCAN_TOOL,
 			]);
@@ -157,6 +160,7 @@ describe("skills plugin", () => {
 				SKILLS_LOAD_MODEL_NAME,
 				SKILLS_READ_RESOURCE_MODEL_NAME,
 				SKILLS_INSTALL_MODEL_NAME,
+				SKILLS_PATCH_MODEL_NAME,
 				SKILLS_REMOVE_MODEL_NAME,
 				SKILLS_RESCAN_MODEL_NAME,
 			]);
@@ -789,10 +793,7 @@ describe("parseSkillsConfig", () => {
 describe("SkillCatalog", () => {
 	test("bumps the version only when the catalog signature changes", async () => {
 		const root = await fixture();
-		const skill = await writeSkill(root, "alpha", {
-			description: "Alpha skill",
-			name: "alpha",
-		});
+		const skill = await writeSkill(root, "alpha", { description: "Alpha skill", name: "alpha" });
 		const catalog = new SkillCatalog({
 			config: parseSkillsConfig({ paths: [root] }),
 			logger: quietLogger,

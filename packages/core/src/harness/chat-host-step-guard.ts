@@ -1,4 +1,5 @@
 import type { ModelMessage } from "@tanstack/ai";
+import { DEFAULT_SKILL_NUDGE_TOOL_CALLS } from "@tsukaima/contracts";
 import type { RunTrackState } from "./run-track-state.ts";
 
 export const DEFAULT_MAX_CHAT_TOOL_STEPS = 24;
@@ -6,6 +7,7 @@ export const DEVICE_SOFT_CALL_THRESHOLD = 4;
 export const DEVICE_HARD_CALL_THRESHOLD = 6;
 export const DEVICE_SOFT_OBSERVE_THRESHOLD = 3;
 export const DEVICE_HARD_OBSERVE_THRESHOLD = 4;
+export { DEFAULT_SKILL_NUDGE_TOOL_CALLS };
 
 export const CHAT_STEP_WRAP_UP_PROMPT =
 	"Your tool-call loop ended without a final reply to the user. Tools are now disabled for this turn—summarize what you observed or completed so far, explain any blocker, and state the recommended next step concisely in the user's language.";
@@ -35,12 +37,18 @@ export type ChatStepGuardKind =
 	| "step-budget-warning"
 	| "step-budget-exhausted"
 	| "device-goal-nudge"
-	| "device-goal-handoff";
+	| "device-goal-handoff"
+	| "skill-distillation-nudge";
 
 export interface ChatStepGuardEvaluation<TTool extends { readonly name: string }> {
 	readonly guardKind: ChatStepGuardKind;
 	readonly providerMessages: ModelMessage[];
 	readonly tools: TTool[];
+}
+
+export interface RecordRunToolGuardMeta {
+	readonly isError?: boolean | undefined;
+	readonly skillName?: string | undefined;
 }
 
 export function isDeviceLoopToolName(toolName: string): boolean {
@@ -57,9 +65,36 @@ export function isGoalStartToolName(toolName: string): boolean {
 	return toolName === "goal_start" || toolName.endsWith(".goal_start");
 }
 
-export function recordRunToolGuardStep(run: RunTrackState, toolName: string): void {
+export function isSkillLoadToolName(toolName: string): boolean {
+	return toolName === "load_skill" || toolName === "skills.load";
+}
+
+export function isSkillMutateToolName(toolName: string): boolean {
+	return (
+		toolName === "skill_install" ||
+		toolName === "skills.install" ||
+		toolName === "skill_patch" ||
+		toolName === "skills.patch"
+	);
+}
+
+export function recordRunToolGuardStep(
+	run: RunTrackState,
+	toolName: string,
+	meta?: RecordRunToolGuardMeta,
+): void {
 	run.totalToolCalls += 1;
 	run.lastToolName = toolName;
+	if (meta?.isError === true) {
+		run.toolErrorCount += 1;
+	}
+	if (isSkillMutateToolName(toolName)) {
+		run.skillMutated = true;
+	}
+	if (isSkillLoadToolName(toolName) && meta?.skillName !== undefined) {
+		const trimmed = meta.skillName.trim();
+		if (trimmed.length > 0) run.loadedSkillNames.add(trimmed);
+	}
 	if (isGoalStartToolName(toolName)) {
 		run.goalStarted = true;
 		run.consecutiveObserveCalls = 0;
@@ -113,17 +148,62 @@ export function injectEphemeralGuardMessage(
 	return [...messages, { content: guardText, role: "user" }];
 }
 
+function evaluateSkillDistillationNudge<TTool extends { readonly name: string }>(input: {
+	readonly baseMessages: ModelMessage[];
+	readonly baseTools: TTool[];
+	readonly run: RunTrackState;
+	readonly skillNudgeToolCalls?: number | undefined;
+}): ChatStepGuardEvaluation<TTool> | undefined {
+	const { baseMessages, baseTools, run } = input;
+	if (run.skillMutated || run.skillNudgeInjected) return undefined;
+	if (!baseTools.some((tool) => isSkillMutateToolName(tool.name))) return undefined;
+	const threshold = Math.max(3, input.skillNudgeToolCalls ?? DEFAULT_SKILL_NUDGE_TOOL_CALLS);
+	const loadedSkillSnag = run.loadedSkillNames.size > 0 && run.toolErrorCount >= 1;
+	const complexWorkflow = run.totalToolCalls >= threshold;
+	if (!complexWorkflow && !loadedSkillSnag) return undefined;
+
+	run.skillNudgeInjected = true;
+	const loadedList = [...run.loadedSkillNames].join(", ");
+	const body =
+		run.loadedSkillNames.size > 0
+			? `You loaded skill(s) [${loadedList}] during this multi-step run. Before finishing, check if any missing step, outdated command, or pitfall you hit should be patched via skill_patch; if nothing reusable changed, ignore this cue and finish normally.`
+			: `This run used ${run.totalToolCalls} tool calls${run.toolErrorCount > 0 ? ` (${run.toolErrorCount} error recovery)` : ""}. Before finishing, if you discovered a reusable procedure or non-obvious workaround worth keeping for future sessions, distill it into a focused skill via skill_install (following your <skill_autonomy> guidance); otherwise ignore this cue and reply normally.`;
+	const guardText = [
+		`<harness-guard kind="skill-distillation-nudge" steps="${run.totalToolCalls}" errors="${run.toolErrorCount}">`,
+		body,
+		"</harness-guard>",
+	].join("\n");
+	return {
+		guardKind: "skill-distillation-nudge",
+		providerMessages: injectEphemeralGuardMessage(baseMessages, guardText),
+		tools: baseTools,
+	};
+}
+
 export function evaluateChatStepGuard<TTool extends { readonly name: string }>(input: {
 	readonly maxChatToolSteps?: number | undefined;
 	readonly providerMessages: readonly ModelMessage[];
 	readonly run: RunTrackState | undefined;
+	readonly skillNudgeToolCalls?: number | undefined;
 	readonly surface: "chat" | "goal" | "workspace";
 	readonly tools: readonly TTool[];
 }): ChatStepGuardEvaluation<TTool> {
 	const baseMessages = [...input.providerMessages];
 	const baseTools = [...input.tools];
 	const run = input.run;
-	if (input.surface !== "chat" || run === undefined || run.kind !== "chat") {
+	if (run === undefined || run.kind !== "chat") {
+		return { guardKind: "none", providerMessages: baseMessages, tools: baseTools };
+	}
+	if (input.surface === "workspace") {
+		const nudge = evaluateSkillDistillationNudge({
+			baseMessages,
+			baseTools,
+			run,
+			skillNudgeToolCalls: input.skillNudgeToolCalls,
+		});
+		return nudge ?? { guardKind: "none", providerMessages: baseMessages, tools: baseTools };
+	}
+	if (input.surface !== "chat") {
 		return { guardKind: "none", providerMessages: baseMessages, tools: baseTools };
 	}
 
@@ -197,6 +277,14 @@ export function evaluateChatStepGuard<TTool extends { readonly name: string }>(i
 			tools: baseTools,
 		};
 	}
+
+	const skillNudge = evaluateSkillDistillationNudge({
+		baseMessages,
+		baseTools,
+		run,
+		skillNudgeToolCalls: input.skillNudgeToolCalls,
+	});
+	if (skillNudge !== undefined) return skillNudge;
 
 	return { guardKind: "none", providerMessages: baseMessages, tools: baseTools };
 }

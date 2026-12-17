@@ -215,4 +215,85 @@ describe("chat-host-step-guard", () => {
 		}
 		expect(shouldWrapUpChatRun(deviceRun)).toBe(true);
 	});
+
+	test("injects a single non-blocking skill-distillation-nudge after >= 5 tool calls when skill tools are present", () => {
+		const toolsWithSkills = [
+			...SAMPLE_TOOLS,
+			{ name: "load_skill" },
+			{ name: "skill_install" },
+			{ name: "skill_patch" },
+		];
+		const run = makeChatRun("chat");
+		for (let i = 0; i < 4; i += 1) recordRunToolGuardStep(run, "mem_read");
+		expect(
+			evaluateChatStepGuard({
+				providerMessages: SAMPLE_MESSAGES,
+				run,
+				surface: "chat",
+				tools: toolsWithSkills,
+			}).guardKind,
+		).toBe("none");
+
+		recordRunToolGuardStep(run, "mem_read"); // 5th tool call
+		const nudged = evaluateChatStepGuard({
+			providerMessages: SAMPLE_MESSAGES,
+			run,
+			surface: "chat",
+			tools: toolsWithSkills,
+		});
+		expect(nudged.guardKind).toBe("skill-distillation-nudge");
+		expect(nudged.tools).toHaveLength(toolsWithSkills.length);
+		expect(String(nudged.providerMessages.at(-1)?.content)).toContain("skill-distillation-nudge");
+		expect(String(nudged.providerMessages.at(-1)?.content)).toContain("skill_install");
+
+		// Fires at most once per run
+		recordRunToolGuardStep(run, "mem_read");
+		const second = evaluateChatStepGuard({
+			providerMessages: SAMPLE_MESSAGES,
+			run,
+			surface: "chat",
+			tools: toolsWithSkills,
+		});
+		expect(second.guardKind).toBe("none");
+	});
+
+	test("nudges skill_patch immediately when a loaded skill encounters a tool error, and skips if already mutated", () => {
+		const toolsWithSkills = [...SAMPLE_TOOLS, { name: "skill_patch" }];
+		const run = makeChatRun("chat");
+		recordRunToolGuardStep(run, "load_skill", { skillName: "deploy-check" });
+		recordRunToolGuardStep(run, "mem_read", { isError: true });
+		const nudged = evaluateChatStepGuard({
+			providerMessages: SAMPLE_MESSAGES,
+			run,
+			surface: "workspace",
+			tools: toolsWithSkills,
+		});
+		expect(nudged.guardKind).toBe("skill-distillation-nudge");
+		expect(String(nudged.providerMessages.at(-1)?.content)).toContain("deploy-check");
+		expect(String(nudged.providerMessages.at(-1)?.content)).toContain("skill_patch");
+
+		// If the agent already called skill_patch or skill_install, never nudge
+		const mutatedRun = makeChatRun("chat");
+		for (let i = 0; i < 5; i += 1) recordRunToolGuardStep(mutatedRun, "mem_read");
+		recordRunToolGuardStep(mutatedRun, "skill_install");
+		const skipped = evaluateChatStepGuard({
+			providerMessages: SAMPLE_MESSAGES,
+			run: mutatedRun,
+			surface: "chat",
+			tools: toolsWithSkills,
+		});
+		expect(skipped.guardKind).toBe("none");
+	});
+
+	test("never injects skill-distillation-nudge when skill authoring tools are unavailable", () => {
+		const run = makeChatRun("chat");
+		for (let i = 0; i < 6; i += 1) recordRunToolGuardStep(run, "mem_read");
+		const res = evaluateChatStepGuard({
+			providerMessages: SAMPLE_MESSAGES,
+			run,
+			surface: "chat",
+			tools: SAMPLE_TOOLS,
+		});
+		expect(res.guardKind).toBe("none");
+	});
 });
