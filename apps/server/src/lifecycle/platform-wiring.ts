@@ -17,6 +17,7 @@ import { DataHygieneService } from "../services/data-hygiene.ts";
 import type { DependencyInstaller } from "../services/dependency-installer.ts";
 import type { FollowUpIntentStore } from "../services/follow-up-intents.ts";
 import { GitHubCliService, githubHostFromApiUrl } from "../services/github-cli-service.ts";
+import { createUpgradePort } from "./upgrade-wiring.ts";
 import { GitHubService } from "../services/github-service.ts";
 import type { GoalService } from "../services/goals/goal-service.ts";
 import type { HookBus } from "../services/hook-bus.ts";
@@ -40,7 +41,7 @@ import { ScheduleService } from "../services/schedule-service.ts";
 import { SessionMessagingService } from "../services/session-messaging.ts";
 import type { SocialProfileService } from "../services/social-profile.ts";
 import { ToolCompressionService } from "../services/tool-compression.ts";
-import { UpgradeService } from "../services/upgrade-service.ts";
+import type { UpgradePort } from "../services/upgrade-port.ts";
 import type { WorkspaceNativeRunner } from "../services/workspace-native-runner.ts";
 import { WorkspaceReferenceService } from "../services/workspace-references.ts";
 import { WorkspaceSqlService } from "../services/workspace-sql.ts";
@@ -78,7 +79,7 @@ export interface PlatformExecutionGraph {
 	readonly sessionMessaging: SessionMessagingService;
 	readonly toolCompression: ToolCompressionService;
 	readonly toolExtensions: LifecycleToolExtensions;
-	readonly upgrades: UpgradeService;
+	readonly upgrades: UpgradePort;
 	readonly workspace: WorkspaceService;
 	readonly workspaceCoordinator: LifecycleWorkspaceCoordinator;
 	readonly workspaceNative: WorkspaceNativeRunner;
@@ -302,19 +303,23 @@ export function createPlatformExecutionGraph(params: {
 		logger: runtimeLog,
 		repositoryPath: config.repositoryRoot,
 	});
-	const upgrades = new UpgradeService({
-		audit: host.audit,
-		coding: codingStore,
-		database: host.domainDatabase,
-		defaultRemote: config.upgradeRemote,
-		dependencyInstaller,
-		ensureWorktree: (taskId) => workspaceCoordinator.ensureWorkspaceWorktree(taskId),
-		logger: runtimeLog,
-		repositoryRoot: config.repositoryRoot,
-		restart: { cancel: host.cancelRestart, schedule: host.scheduleRestart },
-		token: () => github.gitCredential(),
-		updatePreparer,
-		workspace,
+	const upgrades = createUpgradePort({
+		config,
+		image: { audit: host.audit, database: host.domainDatabase, logger: runtimeLog },
+		source: () => ({
+			audit: host.audit,
+			coding: codingStore,
+			database: host.domainDatabase,
+			defaultRemote: config.upgradeRemote,
+			dependencyInstaller,
+			ensureWorktree: (taskId) => workspaceCoordinator.ensureWorkspaceWorktree(taskId),
+			logger: runtimeLog,
+			repositoryRoot: config.repositoryRoot,
+			restart: { cancel: host.cancelRestart, schedule: host.scheduleRestart },
+			token: () => github.gitCredential(),
+			updatePreparer,
+			workspace,
+		}),
 	});
 
 	const pluginConversations = new PluginConversationService({

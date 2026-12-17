@@ -14,7 +14,12 @@ export const restartStatusSchema = z.object({
 });
 export type RestartStatus = z.infer<typeof restartStatusSchema>;
 
-export const upgradeModeSchema = z.enum(["fast_forward", "workspace"]);
+/**
+ * `fast_forward` and `workspace` upgrade the git checkout inside the container. `image` is the
+ * upstream-only mode: the server never touches the checkout, it hands a target version to the
+ * external updater, which pulls the published image.
+ */
+export const upgradeModeSchema = z.enum(["fast_forward", "workspace", "image"]);
 export type UpgradeMode = z.infer<typeof upgradeModeSchema>;
 
 export const upgradeRecordStatusSchema = z.enum([

@@ -100,6 +100,22 @@ jobs:
             --title "v${{ steps.version.outputs.version }}" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
 
+  # Publishing the image is the last step of a release: the in-app `image` upgrade mode treats a
+  # bare SemVer tag in the registry as "this release is installable", so the tag must not exist
+  # before its image does. A tag pushed with GITHUB_TOKEN does not trigger other workflows, which
+  # is why this is a called workflow rather than a `push: tags` trigger.
+  image:
+    needs: publish
+    if: github.repository == vars.UPSTREAM_REPOSITORY && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+    with:
+      ref: v${{ needs.publish.outputs.version }}
+      branch: main
+      channel: release
+
   build-device-agent-linux:
     needs: publish
     if: github.repository == vars.UPSTREAM_REPOSITORY && github.ref == 'refs/heads/main'

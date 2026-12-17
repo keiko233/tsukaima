@@ -84,7 +84,7 @@ export const runtimeUpgrades = sqliteTable(
 		currentVersion: text("current_version").notNull(),
 		error: text("error"),
 		id: text("id").primaryKey(),
-		mode: text("mode", { enum: ["fast_forward", "workspace"] }).notNull(),
+		mode: text("mode", { enum: ["fast_forward", "workspace", "image"] }).notNull(),
 		remote: text("remote").notNull(),
 		restartId: text("restart_id"),
 		status: text("status", {

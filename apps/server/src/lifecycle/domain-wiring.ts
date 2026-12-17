@@ -54,7 +54,7 @@ import { SessionBaselineStore } from "../services/session-baseline.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
 import type { SocialProfileService } from "../services/social-profile.ts";
 import type { ToolCompressionService } from "../services/tool-compression.ts";
-import type { UpgradeService } from "../services/upgrade-service.ts";
+import type { UpgradePort } from "../services/upgrade-port.ts";
 import type { WorkspaceNativeRunner } from "../services/workspace-native-runner.ts";
 import type { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import type { WorkspaceService } from "../services/workspace.ts";
@@ -135,7 +135,7 @@ export interface LifecycleDomainGraph {
 	readonly toolExtensions: LifecycleToolExtensions;
 	readonly turnAuth: TurnAuthTracker;
 	readonly updatePreparer: NonNullable<LifecycleOptions["updatePreparer"]>;
-	readonly upgrades: UpgradeService;
+	readonly upgrades: UpgradePort;
 	readonly workspace: WorkspaceService;
 	readonly workspaceCoordinator: LifecycleWorkspaceCoordinator;
 	readonly workspaceNative: WorkspaceNativeRunner;
@@ -187,7 +187,7 @@ export function createLifecycleDomainGraph(
 		schedules?: ScheduleService;
 		sessionMessaging?: SessionMessagingService;
 		toolCompression?: ToolCompressionService;
-		upgrades?: UpgradeService;
+		upgrades?: UpgradePort;
 		workspace?: WorkspaceService;
 		workspaceNative?: WorkspaceNativeRunner;
 	} = {};
@@ -561,7 +561,7 @@ export class LifecycleServiceContainer {
 	readonly dependencyInstaller: DependencyInstaller;
 	readonly updatePreparer: NonNullable<LifecycleOptions["updatePreparer"]>;
 	readonly sessionMessaging: SessionMessagingService;
-	readonly upgrades: UpgradeService;
+	readonly upgrades: UpgradePort;
 	readonly workspace: WorkspaceService;
 	readonly workspaceTodos: WorkspaceTodoService;
 	readonly workspaceNative: WorkspaceNativeRunner;

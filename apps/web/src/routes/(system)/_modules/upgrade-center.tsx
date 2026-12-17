@@ -66,12 +66,33 @@ function recordStatusLabel(status: UpgradeRecord["status"]): string {
 	}
 }
 
+function modeLabel(mode: UpgradeRecord["mode"]): string {
+	switch (mode) {
+		case "fast_forward":
+			return m.upgrade_mode_fast_forward();
+		case "image":
+			return m.upgrade_mode_image();
+		default:
+			return m.upgrade_mode_workspace();
+	}
+}
+
 function reasonLabel(reason: string | undefined): string | undefined {
 	switch (reason) {
 		case "detached_head":
 			return m.upgrade_reason_detached_head();
 		case "fetch_failed":
 			return m.upgrade_reason_fetch_failed();
+		case "current_version_invalid":
+			return m.upgrade_reason_current_version_invalid();
+		case "image_repository_not_configured":
+			return m.upgrade_reason_image_repository_not_configured();
+		case "image_updater_not_running":
+			return m.upgrade_reason_image_updater_not_running();
+		case "no_release_tags":
+			return m.upgrade_reason_no_release_tags();
+		case "registry_unreachable":
+			return m.upgrade_reason_registry_unreachable();
 		case "invalid_branch":
 			return m.upgrade_reason_invalid_branch();
 		case "remote_not_configured":
@@ -86,12 +107,7 @@ function reasonLabel(reason: string | undefined): string | undefined {
 }
 
 function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
-	const mode =
-		check.mode === "none"
-			? undefined
-			: check.mode === "fast_forward"
-				? m.upgrade_mode_fast_forward()
-				: m.upgrade_mode_workspace();
+	const mode = check.mode === "none" ? undefined : modeLabel(check.mode);
 	return (
 		<>
 			{check.status === "up_to_date" ? null : (
@@ -143,7 +159,12 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 		...orpc.admin.upgrade.status.queryOptions(),
 		refetchInterval: (query) => {
 			const value = query.state.data?.status;
-			return value === "running" || value === "ready" || value === "merging" ? 5_000 : false;
+			return value === "running" ||
+				value === "ready" ||
+				value === "merging" ||
+				value === "restarting"
+				? 5_000
+				: false;
 		},
 	});
 	const history = useQuery(orpc.admin.upgrade.history.queryOptions());
@@ -194,6 +215,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 	const canFinalize =
 		latest !== null &&
 		latest !== undefined &&
+		latest.mode !== "image" &&
 		(latest.status === "ready" || latest.status === "running") &&
 		finalize.isPending === false;
 
@@ -218,6 +240,9 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 						<p className="py-3 text-xs text-muted-foreground">
 							{m.upgrade_fast_forward_description()}
 						</p>
+					) : null}
+					{check.data?.mode === "image" ? (
+						<p className="py-3 text-xs text-muted-foreground">{m.upgrade_image_description()}</p>
 					) : null}
 					{check.data?.mode === "workspace" ? (
 						<p className="flex items-start gap-1.5 py-3 text-xs text-amber">
@@ -275,11 +300,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 								<span className={recordTone(latest.status)}>{recordStatusLabel(latest.status)}</span>
 							}
 							mono
-							hint={
-								latest.mode === "fast_forward"
-									? m.upgrade_mode_fast_forward()
-									: m.upgrade_mode_workspace()
-							}
+							hint={modeLabel(latest.mode)}
 						>
 							{latest.currentVersion} → {latest.targetVersion}
 						</InfoRow>
@@ -355,9 +376,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 											{shortCommit(record.currentCommit)} → {shortCommit(record.targetCommit)}
 										</td>
 										<td className="py-2 pe-4 text-muted-foreground">
-											{record.mode === "fast_forward"
-												? m.upgrade_mode_fast_forward()
-												: m.upgrade_mode_workspace()}
+											{modeLabel(record.mode)}
 										</td>
 										<td className="py-2 font-mono tabular-nums text-muted-foreground">
 											{new Date(record.createdAt).toLocaleString()}

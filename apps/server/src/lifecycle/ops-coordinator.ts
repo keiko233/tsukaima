@@ -21,7 +21,7 @@ import type {
 } from "../services/restart-coordinator.ts";
 import type { ScheduleService } from "../services/schedule-service.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
-import type { UpgradeService } from "../services/upgrade-service.ts";
+import type { UpgradePort } from "../services/upgrade-port.ts";
 
 /**
  * Report the exact artifact this process runs.
@@ -69,7 +69,7 @@ export async function reconcileLifecycleRestartSettlement(input: {
 	readonly intent: RestartIntent;
 	readonly outcome: RestartSettlementOutcome;
 	readonly runtimeLog: Logger;
-	readonly upgrades: UpgradeService | undefined;
+	readonly upgrades: UpgradePort | undefined;
 }): Promise<void> {
 	const deploymentId = input.intent.metadata.deploymentId;
 	if (typeof deploymentId === "string" && deploymentId.length > 0) {
