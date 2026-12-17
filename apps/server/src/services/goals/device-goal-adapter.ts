@@ -271,6 +271,10 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			context.pendingMessages.length === 0
 				? ""
 				: `\nUser guidance:\n${context.pendingMessages.map((m) => `- ${m}`).join("\n")}`;
+		const wakeupBlock =
+			context.pendingWakeups === undefined || context.pendingWakeups.length === 0
+				? ""
+				: `\nWakeup events since last step:\n${context.pendingWakeups.map((w) => `- ${w}`).join("\n")}`;
 		const constraintsBlock =
 			context.goal.constraints.length === 0
 				? ""
@@ -295,6 +299,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 			...(visionInstruction === undefined ? [] : [visionInstruction]),
 			`Budget usage: turns=${context.goal.usage.modelTurns + 1}/${context.goal.budget.maxModelTurns}, actions=${context.goal.usage.actions}/${context.goal.budget.maxActions}`,
 			constraintsBlock,
+			wakeupBlock,
 			steerBlock,
 			`Prefix your reply with:`,
 			`- "GOAL_DONE:" when the objective is achieved,`,
