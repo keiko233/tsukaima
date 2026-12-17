@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.63.3] - 2026-12-17
+
+### Fixed
+- device-agent: scale H.264 streams correctly and encode on the GPU (#314) (652ccd82)
+
 ## [0.63.2] - 2026-12-17
 
 ### Added
