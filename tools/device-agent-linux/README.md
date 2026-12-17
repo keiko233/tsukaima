@@ -49,11 +49,25 @@ cargo build --release --features full --manifest-path tools/device-agent-linux/C
 
 ---
 
+## Video encoding (GPU acceleration)
+
+H.264/HEVC streams are encoded by an `ffmpeg` subprocess. At first use the agent runs a tiny real test encode for each candidate and picks the first one that works, in this order:
+
+1. **VA-API** (AMD via Mesa, Intel via `intel-media-driver`): every `/dev/dri/renderD*` node is tried, because hybrid machines often have the usable GPU on a node other than `renderD128`. Colour conversion (RGBA→NV12) and downscaling run on the GPU (`hwupload,scale_vaapi`); drivers that cannot take RGB surfaces fall back to CPU conversion automatically.
+2. **NVENC** (NVIDIA proprietary driver with `/dev/nvidia0`).
+3. **libx264 / libx265** (CPU).
+
+The choice is logged at `info` level and shown by `tsukaima-device-agent doctor`. Override it with `TSUKAIMA_DEVICE_AGENT_ENCODER=auto|vaapi|nvenc|software`; forcing `vaapi` or `nvenc` fails the stream instead of silently using the CPU when that encoder is unusable.
+
+When the WebUI asks for a smaller stream (`maxWidth`/`maxHeight`), the capture is scaled by ffmpeg while keeping the aspect ratio; it never upscales.
+
+---
+
 ## Subcommands (`doctor`, `install-service`, `uninstall-service`)
 
 ### Environment Diagnostics (`doctor`)
 
-Inspect Wayland/X11 session variables, XDG Desktop Portal D-Bus, GStreamer `pipewiresrc` / `grim`, FFmpeg encoders (`h264_vaapi` / `h264_nvenc` / `libx264`), `/dev/uinput` write permissions, and AT-SPI2 availability:
+Inspect Wayland/X11 session variables, XDG Desktop Portal D-Bus, GStreamer `pipewiresrc` / `grim`, the FFmpeg encoder that will actually be used (`h264_vaapi` / `h264_nvenc` / `libx264`), `/dev/uinput` write permissions, and AT-SPI2 availability:
 
 ```bash
 tsukaima-device-agent doctor
