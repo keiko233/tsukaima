@@ -28,7 +28,6 @@ import {
 } from "./manifest.ts";
 import { DeviceHostAdbSection } from "./ui-adb-section.tsx";
 import { getBrowserWindow } from "./ui-browser-window.ts";
-import { DeviceFloatingViewerHost } from "./ui-floating-viewer.tsx";
 import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
 import { DevicePopupViewer } from "./ui-popup-viewer.tsx";
 import { DeviceControlSidebar } from "./ui-sidebar.tsx";
@@ -277,8 +276,6 @@ function DeviceOverviewPanel() {
 				)}
 			</PluginSection>
 
-			<DeviceFloatingViewerHost />
-
 			{activeConsoleTarget !== null ? (
 				<DeviceTakeoverModal
 					target={activeConsoleTarget}
@@ -299,7 +296,6 @@ function DeviceBridgesPanel() {
 		<PluginPage description={t.t("bridges_description")} title={t.t("panel_bridges")}>
 			<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
 			<DeviceHostLinuxSshSection onSnapshotChange={setSnapshot} />
-			<DeviceFloatingViewerHost />
 		</PluginPage>
 	);
 }
@@ -313,7 +309,6 @@ function DeviceTokensPanel() {
 				listenEndpoint={snapshot?.listenEndpoint ?? null}
 				onSnapshotChange={setSnapshot}
 			/>
-			<DeviceFloatingViewerHost />
 		</PluginPage>
 	);
 }
@@ -335,7 +330,6 @@ function DeviceSettingsPanel() {
 					onSave={panel.config.save}
 				/>
 			</PluginSection>
-			<DeviceFloatingViewerHost />
 		</PluginPage>
 	);
 }

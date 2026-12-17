@@ -190,7 +190,7 @@
 	"ssh_agent_not_installed": "未安装",
 	"viewer_fps": "帧率",
 	"viewer_fullscreen": "全屏",
-	"viewer_float": "悬浮窗（可在本页任意拖动）",
+	"viewer_float": "悬浮窗（切换页面后仍会保留）",
 	"viewer_popout": "新窗口打开（仅查看）",
 	"viewer_close": "关闭",
 	"viewer_drag": "拖动以移动",

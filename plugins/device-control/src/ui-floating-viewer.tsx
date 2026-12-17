@@ -189,7 +189,7 @@ function FloatingViewerWindow(props: {
 	);
 }
 
-/** Renders every open floating viewer. Mount once per panel; state lives in the viewer store. */
+/** Renders every open floating viewer. Mounted once by the persistent shell overlay host. */
 export function DeviceFloatingViewerHost() {
 	const viewers = useFloatingViewers();
 	const { loaded, targets: latest } = useLatestTargets();

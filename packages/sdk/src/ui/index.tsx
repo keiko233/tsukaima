@@ -78,8 +78,11 @@ export type {
 	PluginUiComponentName,
 	UiComponentResolution,
 } from "./registry.tsx";
-export { definePluginUi, resolvePluginUi } from "./define.ts";
+export { definePluginOverlay, definePluginUi, resolvePluginUi } from "./define.ts";
 export type {
+	PluginOverlayDefinition,
+	PluginOverlayLoader,
+	PluginOverlayModule,
 	PluginPanelDefinition,
 	PluginPanelIcon,
 	PluginSidebarDefinition,
