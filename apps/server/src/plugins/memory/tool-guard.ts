@@ -120,7 +120,8 @@ export async function resolveMemoryTool(
 		});
 		return "Memory tools are not available in workspace sessions.";
 	}
-	const policy = await service.policyForConversation(session.id);
+	const lineage = session.kind === "goal" ? await service.goalMemoryLineage(session.id) : undefined;
+	const policy = lineage?.policy ?? (await service.policyForConversation(session.id));
 	if (policy === undefined) {
 		log.warn("memory tool denied", {
 			conversationId: durableConversationId,
