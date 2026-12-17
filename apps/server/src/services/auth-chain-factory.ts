@@ -65,6 +65,8 @@ export function defaultCapabilitiesForSurface(surface: AgentSurface): readonly A
 			return [];
 		case "maintenance":
 			return ["memory.read", "memory.write"];
+		case "realtime":
+			return [];
 	}
 }
 

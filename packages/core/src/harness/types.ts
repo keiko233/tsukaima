@@ -15,6 +15,7 @@ import type {
 	OutboundEmojiPolicy,
 	ThinkingLevel,
 } from "@tsukaima/contracts";
+import type { AgentSurface } from "../agent/types.ts";
 import type {
 	ActivityWindowEvent,
 	AppendConversationInput,
@@ -232,10 +233,10 @@ export interface TsukaimaWorkspaceRunnerPort {
 
 /** Error raised when a caller attempts to expose coding execution tools on an IM chat surface. */
 export class SurfaceIsolationError extends Error {
-	readonly surface: HarnessSurface;
+	readonly surface: AgentSurface;
 	readonly toolName: string;
 
-	constructor(surface: HarnessSurface, toolName: string) {
+	constructor(surface: AgentSurface, toolName: string) {
 		super(
 			`Surface isolation violation: tool ${JSON.stringify(toolName)} cannot be registered on surface ${JSON.stringify(surface)}.`,
 		);

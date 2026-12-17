@@ -18,7 +18,9 @@ export const agentLinks = sqliteTable(
 		childSessionId: text("child_session_id")
 			.notNull()
 			.references(() => conversations.id, { onDelete: "cascade" }),
-		surface: text("surface", { enum: ["chat", "workspace", "goal", "maintenance"] }).notNull(),
+		surface: text("surface", {
+			enum: ["chat", "workspace", "goal", "maintenance", "realtime"],
+		}).notNull(),
 		workspaceKind: text("workspace_kind"),
 		runId: text("run_id"),
 		status: text("status", {

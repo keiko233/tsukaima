@@ -64,7 +64,7 @@ export function filterToolsForSurface(
  * Throws `SurfaceIsolationError` if any tool registration violates surface boundaries.
  */
 export function assertSurfaceToolIsolation(
-	surface: "chat" | "workspace" | "coding" | "goal" | "maintenance",
+	surface: "chat" | "workspace" | "coding" | "goal" | "maintenance" | "realtime",
 	registrations: readonly TsukaimaToolRegistration[],
 ): void {
 	for (const registration of registrations) {
@@ -118,6 +118,8 @@ export function assertSurfaceToolIsolation(
 			) {
 				throw new SurfaceIsolationError("workspace", registration.name);
 			}
+		} else if (surface === "realtime") {
+			throw new SurfaceIsolationError("realtime", registration.name);
 		}
 	}
 }

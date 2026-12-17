@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-export const agentLinkSurfaceSchema = z.enum(["chat", "workspace", "goal", "maintenance"]);
+export const agentLinkSurfaceSchema = z.enum([
+	"chat",
+	"workspace",
+	"goal",
+	"maintenance",
+	"realtime",
+]);
 export type AgentLinkSurface = z.infer<typeof agentLinkSurfaceSchema>;
 
 export const agentLinkStatusSchema = z.enum([
@@ -49,7 +55,7 @@ export type AuthPrincipalSnapshot = z.infer<typeof authPrincipalSnapshotSchema>;
 export const authLineageEntrySnapshotSchema = z.object({
 	agentId: z.string().min(1),
 	profileId: z.string().min(1),
-	surface: z.enum(["chat", "coding", "workspace", "goal", "maintenance", "sidechat"]),
+	surface: z.enum(["chat", "coding", "workspace", "goal", "maintenance", "sidechat", "realtime"]),
 	depth: z.number().int().nonnegative(),
 	spawnedAtMs: z.number().int().nonnegative(),
 });
@@ -60,7 +66,7 @@ export const authChainSnapshotSchema = z.object({
 	chainId: z.string().min(1),
 	rootConversationId: z.string().min(1),
 	principal: authPrincipalSnapshotSchema,
-	surface: z.enum(["chat", "coding", "workspace", "goal", "maintenance", "sidechat"]),
+	surface: z.enum(["chat", "coding", "workspace", "goal", "maintenance", "sidechat", "realtime"]),
 	effectiveCapabilities: z.array(z.string()),
 	deniedCapabilities: z.array(z.string()),
 	deniedTools: z.array(z.string()),

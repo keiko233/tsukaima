@@ -1,6 +1,13 @@
 import type { JsonObject, JsonValue } from "../model-types.ts";
 
-export type AgentSurface = "chat" | "coding" | "workspace" | "goal" | "maintenance" | "sidechat";
+export type AgentSurface =
+	| "chat"
+	| "coding"
+	| "workspace"
+	| "goal"
+	| "maintenance"
+	| "sidechat"
+	| "realtime";
 
 export type AuthChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "internal";
 
