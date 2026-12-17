@@ -261,14 +261,16 @@ export class RealtimeApprovalController {
 		}
 		const drift = verifyRealtimeFenceSnapshot(approval.fenceSnapshot, live);
 		if (drift !== undefined) return drift;
-		const blockingStatus = blockingGoalStatusForTarget(
-			this.#goalStatusesForTarget(approval.targetId),
-		);
-		if (blockingStatus !== undefined) {
-			return {
-				code: "GOAL_ACTIVELY_OWNING_TARGET",
-				reason: `target ${approval.targetId} has a ${blockingStatus} Goal`,
-			};
+		if (approval.execution.kind === "device_act") {
+			const blockingStatus = blockingGoalStatusForTarget(
+				this.#goalStatusesForTarget(approval.targetId),
+			);
+			if (blockingStatus !== undefined) {
+				return {
+					code: "GOAL_ACTIVELY_OWNING_TARGET",
+					reason: `target ${approval.targetId} has a ${blockingStatus} Goal`,
+				};
+			}
 		}
 		return undefined;
 	}

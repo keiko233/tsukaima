@@ -179,7 +179,10 @@ describe("RealtimeToolBridge two-phase approval", () => {
 		expect(Object.isFrozen(pending)).toBe(true);
 		expect(Object.isFrozen(pending?.frameSnapshot)).toBe(true);
 		expect(Object.isFrozen(pending?.frameSnapshot?.resolvedCandidates)).toBe(true);
-		expect(Object.isFrozen(pending?.execution.chunk.steps)).toBe(true);
+		const execution = pending?.execution;
+		expect(execution?.kind).toBe("device_act");
+		if (execution?.kind !== "device_act") throw new Error("expected device action");
+		expect(Object.isFrozen(execution.chunk.steps)).toBe(true);
 		expect(Array.from(fixture.timer.active.values()).map((task) => task.ms)).toEqual([
 			REALTIME_APPROVAL_TTL_MS,
 		]);

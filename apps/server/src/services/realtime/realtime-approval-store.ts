@@ -1,6 +1,8 @@
 import type { ActionChunk, DualFenceToken, RealtimeToolInvokeInput } from "@tsukaima/contracts";
 import type { FrameFenceEntry } from "./frame-fence-ring.ts";
+import type { RealtimeGoalControlExecution } from "./realtime-goal-control.ts";
 import type { TargetExecutionLease } from "./target-execution-lease.ts";
+import type { RealtimeToolFunctionResult } from "./realtime-tool-result.ts";
 
 export const REALTIME_APPROVAL_TTL_MS = 15_000;
 export const REALTIME_APPROVAL_MAX_PENDING = 1;
@@ -20,7 +22,14 @@ export interface RealtimeDeviceActApprovalExecution {
 	readonly kind: "device_act";
 }
 
-export type RealtimeApprovalExecution = RealtimeDeviceActApprovalExecution;
+export interface RealtimeGoalControlApprovalExecution {
+	readonly control: RealtimeGoalControlExecution;
+	readonly kind: "goal_control";
+}
+
+export type RealtimeApprovalExecution =
+	| RealtimeDeviceActApprovalExecution
+	| RealtimeGoalControlApprovalExecution;
 
 export interface PendingRealtimeApproval {
 	readonly approvalId: string;
@@ -71,6 +80,23 @@ export type RealtimeApprovalResolveResult =
 export interface RealtimeApprovalStoreOptions {
 	readonly createApprovalId?: (() => string) | undefined;
 	readonly now?: (() => number) | undefined;
+}
+
+export function buildPendingApprovalFunctionResult(
+	approval: Pick<PendingRealtimeApproval, "approvalId" | "callId" | "name">,
+): RealtimeToolFunctionResult {
+	return {
+		call_id: approval.callId,
+		event_type: "function_result",
+		is_error: false,
+		name: approval.name,
+		result: {
+			ok: false,
+			pendingConfirmation: true,
+			approvalId: approval.approvalId,
+			status: REALTIME_APPROVAL_AWAITING_STATUS,
+		},
+	};
 }
 
 interface SettledApproval {
