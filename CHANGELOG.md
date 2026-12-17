@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.63.0] - 2026-12-17
+
+### Added
+- goals: add bounded opt-in auto-recovery (#308) (cd9a0802)
+- goals: record Goal step trace and show it as a timeline (#307) (bfa72c3f)
+- device-control: add continuous path gestures and drag dwell (#306) (6973ef60)
+- settings: make decision.fast picker list vision chat models (#305) (b0e7a31c)
+- web: show the goal execution process like chat and workspace (#303) (a57e1cd0)
+
+### Fixed
+- goals: allow parent chat to read Goal status after notifications (#304) (69529f16)
+
 ## [0.62.1] - 2026-12-17
 
 ### Fixed
