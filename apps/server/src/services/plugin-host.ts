@@ -96,9 +96,10 @@ export interface PluginHostOptions {
 	 * ambient group message cannot upgrade a non-admin caller's privileges.
 	 */
 	readonly turnSender?: (conversationId: string) => string | null | undefined;
-	/** Admin creator snapshot of the active scheduled turn, when the schedule was admin-created. */
+	/** Tool-scoped admin creator snapshot for scheduled turns and Goals. */
 	readonly scheduledAdminPrincipal?: (
 		conversationId: string,
+		toolName: string,
 	) => Promise<SchedulePrincipal | undefined>;
 	readonly hooks: HookBus;
 	readonly logger: Logger;
@@ -611,12 +612,11 @@ export class PluginHost {
 			return canonical === tool.name ? [canonical] : [];
 		});
 		const conversation = context.conversationId;
-		// An admin-created scheduled turn carries the creator's persisted privilege snapshot.
-		// Non-admin or legacy schedules resolve no scheduled principal and stay fail-closed.
+		// Admin-created scheduled turns carry the creator snapshot; others stay fail-closed.
 		const scheduledPrincipal =
-			conversation === undefined
-				? undefined
-				: await this.#options.scheduledAdminPrincipal?.(conversation);
+			conversation !== undefined
+				? await this.#options.scheduledAdminPrincipal?.(conversation, tool.name)
+				: undefined;
 		const caller = await resolveImCallerContext({
 			conversationId: conversation,
 			database: this.#database?.(),

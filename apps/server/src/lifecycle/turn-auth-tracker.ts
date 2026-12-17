@@ -23,6 +23,7 @@ import {
 	type ScheduledTurn,
 } from "../services/schedule-service.ts";
 import { computeOmittedSessionTools } from "../services/session-tool-policy.ts";
+import { isGoalDeviceShellTool } from "./goal-shell-guard.ts";
 import {
 	WORKSPACE_COMPLETION_REQUEST_PREFIX,
 	type TurnSenderBinding,
@@ -52,7 +53,11 @@ export class TurnAuthTracker {
 	readonly workspaceCompletionPrincipals = new Map<string, WorkspaceCompletionPrincipal>();
 	private readonly goalPrincipals = new Map<
 		string,
-		{ readonly isAdmin: boolean; readonly senderId: string | null }
+		{
+			readonly allowDeviceShell: boolean | undefined;
+			readonly isAdmin: boolean;
+			readonly senderId: string | null;
+		}
 	>();
 	private readonly sessionKindByDurableId = new Map<string, string>();
 	private readonly deps: TurnAuthTrackerDeps;
@@ -79,19 +84,34 @@ export class TurnAuthTracker {
 	 */
 	registerGoalPrincipal(
 		durableConversationId: string,
-		principal: { readonly isAdmin: boolean; readonly senderId: string | null },
+		principal: {
+			readonly allowDeviceShell?: boolean | undefined;
+			readonly isAdmin: boolean;
+			readonly senderId: string | null;
+		},
 	): void {
-		this.goalPrincipals.set(durableConversationId, principal);
+		this.goalPrincipals.set(durableConversationId, {
+			allowDeviceShell: principal.allowDeviceShell,
+			isAdmin: principal.isAdmin,
+			senderId: principal.senderId,
+		});
 	}
 
 	/**
 	 * Returns a verified admin principal for an admin-owned Goal conversation so plugin tools
-	 * (e.g. `device_exec`) executed inside the Goal receive `isAdmin: true`, while non-admin
-	 * Goals remain fail-closed (`undefined`).
+	 * executed inside the Goal receive `isAdmin: true`, while non-admin Goals remain fail-closed.
+	 * When the Goal's persisted AuthChainSnapshot denies `device.shell` / `device_exec`, shell
+	 * tools fail closed while approved `device_act` steps keep the admin principal.
 	 */
-	goalAdminPrincipal(durableConversationId: string): SchedulePrincipal | undefined {
+	goalAdminPrincipal(
+		durableConversationId: string,
+		toolName?: string,
+	): SchedulePrincipal | undefined {
 		const principal = this.goalPrincipals.get(durableConversationId);
 		if (principal?.isAdmin !== true) return undefined;
+		if (principal.allowDeviceShell === false && isGoalDeviceShellTool(toolName)) {
+			return undefined;
+		}
 		return { admin: true, id: principal.senderId ?? "goal-admin", kind: "im" };
 	}
 
@@ -391,6 +411,7 @@ export class TurnAuthTracker {
 		durableConversationId: string,
 		policy: {
 			readonly capabilities: readonly string[];
+			readonly extraRemovedTools?: readonly string[] | undefined;
 			readonly sandboxWorkspaceEnabled?: boolean;
 			readonly workspaceDelegationEnabled?: boolean;
 		},
@@ -439,18 +460,21 @@ export class TurnAuthTracker {
 		} catch {
 			agentAccess = false;
 		}
-		const removed = computeOmittedSessionTools({
-			agentAccess,
-			capabilities: policy.capabilities,
-			chatSurfaceOmitted: host.modelToolNamesNotForSurface("chat"),
-			codingSurfaceOmitted: host.modelToolNamesNotForSurface("coding"),
-			goalSurfaceOmitted: host.modelToolNamesNotForSurface("goal"),
-			kind,
-			proactiveTools,
-			readFailed,
-			sandboxWorkspaceEnabled: policy.sandboxWorkspaceEnabled === true,
-			workspaceDelegationEnabled: policy.workspaceDelegationEnabled === true,
-		});
+		const removed = new Set(
+			computeOmittedSessionTools({
+				agentAccess,
+				capabilities: policy.capabilities,
+				chatSurfaceOmitted: host.modelToolNamesNotForSurface("chat"),
+				codingSurfaceOmitted: host.modelToolNamesNotForSurface("coding"),
+				goalSurfaceOmitted: host.modelToolNamesNotForSurface("goal"),
+				kind,
+				proactiveTools,
+				readFailed,
+				sandboxWorkspaceEnabled: policy.sandboxWorkspaceEnabled === true,
+				workspaceDelegationEnabled: policy.workspaceDelegationEnabled === true,
+			}),
+		);
+		for (const toolName of policy.extraRemovedTools ?? []) removed.add(toolName);
 		try {
 			await host.updateToolAccess(durableConversationId, { remove: [...removed] });
 		} catch (error) {
