@@ -32,11 +32,16 @@ export const logSnapshotSchema = z.object({
 export type LogSnapshot = z.infer<typeof logSnapshotSchema>;
 
 export const modelUsageRecordSchema = z.object({
+	audioSeconds: z.number().nonnegative().optional(),
+	audioVideoSeconds: z.number().nonnegative().optional(),
+	cachedInputTokens: z.number().int().nonnegative().optional(),
 	capability: z.string(),
+	costUsd: z.number().nonnegative().optional(),
 	inputTokens: z.number().int(),
 	modelId: z.string(),
 	outputTokens: z.number().int(),
 	providerId: z.string(),
+	thoughtTokens: z.number().int().nonnegative().optional(),
 });
 
 export const modelRefSchema = modelSelectionSchema;
@@ -145,6 +150,7 @@ export const MODEL_ROUTING_ROLES = [
 	"video.image2video",
 	"audio.transcribe",
 	"audio.tts",
+	"audio.live_interactive",
 	"media.understand",
 ] as const;
 
@@ -163,9 +169,14 @@ export const modelRoutingSourceSchema = z.enum([
 export type ModelRoutingSource = z.infer<typeof modelRoutingSourceSchema>;
 
 export const modelRoleUsageSchema = z.object({
+	audioSeconds: z.number().nonnegative().optional(),
+	audioVideoSeconds: z.number().nonnegative().optional(),
+	cachedInputTokens: z.number().int().nonnegative().optional(),
 	calls: z.number().int().nonnegative(),
+	costUsd: z.number().nonnegative().optional(),
 	inputTokens: z.number().int().nonnegative(),
 	outputTokens: z.number().int().nonnegative(),
+	thoughtTokens: z.number().int().nonnegative().optional(),
 });
 export type ModelRoleUsage = z.infer<typeof modelRoleUsageSchema>;
 

@@ -37,6 +37,12 @@ const RUNTIME_SETTING_ROLES = new Set<string>([
 	MODEL_CAPABILITIES.embedding,
 ]);
 
+/**
+ * Roles a specific wire protocol serves. They must never fall back to the active conversation
+ * model, because that plain chat model cannot speak the protocol (e.g. Live Interactions).
+ */
+const PROTOCOL_SPECIFIC_ROLES = new Set<string>(["audio.live_interactive"]);
+
 const empty = (): ResolvedModelRole | undefined => undefined;
 
 function findTarget(
@@ -109,6 +115,7 @@ export class ModelRoleResolver {
 		if (first !== undefined) {
 			return { source: "catalog", target: { modelId: first.id, providerId: first.providerId } };
 		}
+		if (PROTOCOL_SPECIFIC_ROLES.has(capability)) return empty();
 		const active = this.#catalog.active();
 		return active === undefined ? empty() : { source: "active", target: active };
 	}

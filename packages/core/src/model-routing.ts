@@ -31,6 +31,9 @@ export interface ModelRef {
 }
 
 export interface ModelUsageRecord {
+	readonly audioSeconds?: number;
+	readonly audioVideoSeconds?: number;
+	readonly cachedInputTokens?: number;
 	readonly capability: ModelCapability;
 	readonly inputTokens: number;
 	readonly modelId: string;
@@ -39,6 +42,7 @@ export interface ModelUsageRecord {
 	readonly kind?: ModelUsageKind;
 	readonly count?: number;
 	readonly costUsd?: number;
+	readonly thoughtTokens?: number;
 }
 
 export class ModelUsageLedger {
@@ -72,6 +76,9 @@ export class ModelUsageLedger {
 
 	/** Record usage for non-AssistantMessage calls (image/video generation, decision, etc.). */
 	recordUsage(entry: {
+		readonly audioSeconds?: number;
+		readonly audioVideoSeconds?: number;
+		readonly cachedInputTokens?: number;
 		readonly capability: ModelCapability;
 		readonly count?: number;
 		readonly costUsd?: number;
@@ -80,6 +87,7 @@ export class ModelUsageLedger {
 		readonly modelId: string;
 		readonly outputTokens?: number;
 		readonly providerId: string;
+		readonly thoughtTokens?: number;
 	}): ModelUsageRecord {
 		const record: ModelUsageRecord = {
 			capability: entry.capability,
@@ -87,9 +95,17 @@ export class ModelUsageLedger {
 			modelId: entry.modelId,
 			outputTokens: entry.outputTokens ?? 0,
 			providerId: entry.providerId,
+			...(entry.audioSeconds === undefined ? {} : { audioSeconds: entry.audioSeconds }),
+			...(entry.audioVideoSeconds === undefined
+				? {}
+				: { audioVideoSeconds: entry.audioVideoSeconds }),
+			...(entry.cachedInputTokens === undefined
+				? {}
+				: { cachedInputTokens: entry.cachedInputTokens }),
 			...(entry.count === undefined ? {} : { count: entry.count }),
 			...(entry.costUsd === undefined ? {} : { costUsd: entry.costUsd }),
 			...(entry.kind === undefined ? {} : { kind: entry.kind }),
+			...(entry.thoughtTokens === undefined ? {} : { thoughtTokens: entry.thoughtTokens }),
 		};
 		this.#records.push(record);
 		return record;

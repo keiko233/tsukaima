@@ -195,4 +195,44 @@ describe("ModelUsageLedger", () => {
 		expect(ledger.records).toHaveLength(2);
 		expect(ledger.totals).toEqual({ inputTokens: 50, outputTokens: 22 });
 	});
+
+	test("carries optional duration and cost fields through recordUsage", () => {
+		const ledger = new ModelUsageLedger();
+		const record = ledger.recordUsage({
+			audioSeconds: 1.5,
+			audioVideoSeconds: 2,
+			cachedInputTokens: 8,
+			capability: "audio.live_interactive",
+			costUsd: 0.4,
+			inputTokens: 11,
+			modelId: "gemini-live-1",
+			outputTokens: 3,
+			providerId: "gemini",
+			thoughtTokens: 5,
+		});
+		expect(record).toEqual({
+			audioSeconds: 1.5,
+			audioVideoSeconds: 2,
+			cachedInputTokens: 8,
+			capability: "audio.live_interactive",
+			costUsd: 0.4,
+			inputTokens: 11,
+			modelId: "gemini-live-1",
+			outputTokens: 3,
+			providerId: "gemini",
+			thoughtTokens: 5,
+		});
+	});
+
+	test("leaves optional usage fields absent when the caller omits them", () => {
+		const ledger = new ModelUsageLedger();
+		const record = ledger.recordUsage({
+			capability: "audio.tts",
+			modelId: "tts-1",
+			providerId: "provider-a",
+		});
+		expect(record.thoughtTokens).toBeUndefined();
+		expect("costUsd" in record).toBe(false);
+		expect("audioSeconds" in record).toBe(false);
+	});
 });
