@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+	CandidateElementSchema,
+	OutputCoordinateFrameSchema,
+	SafeMonotonicCounterSchema,
+} from "./fast-path-contracts.ts";
 
 export const DEVICE_CONTROL_TURN_CONTEXT_MAX_CHARS = 1_200;
 export const DEVICE_EXEC_OUTPUT_MAX_CHARS = 32_000;
@@ -238,9 +243,12 @@ export type DeviceCapturedFrame = z.infer<typeof deviceCapturedFrameSchema>;
 
 export const deviceObserveOptionsSchema = z.object({
 	fastCapture: z.boolean().optional(),
+	fastPathSom: z.boolean().optional(),
 	includeFrame: z.boolean().default(true),
 	includeUiTree: z.boolean().default(true),
 	maxUiNodes: z.number().int().min(1).max(250).default(80),
+	outputId: z.string().trim().min(1).max(64).optional(),
+	privacyFailClosed: z.boolean().optional(),
 	roi: normalizedBoundsSchema.optional(),
 	somGrid: z.boolean().default(true),
 	targetId: z.string().trim().min(1).max(128),
@@ -249,13 +257,19 @@ export type DeviceObserveOptions = z.infer<typeof deviceObserveOptionsSchema>;
 
 export const deviceObservationResultSchema = z.object({
 	activeApp: deviceActiveAppSchema.optional(),
+	candidates: z.array(CandidateElementSchema).max(240).optional(),
 	capturedAtMs: z.number().int().nonnegative(),
 	captureBackend: z.string().trim().min(1).max(64).optional(),
 	compactTree: z.string().max(32_000).optional(),
 	frame: deviceCapturedFrameSchema.optional(),
+	frameSeq: SafeMonotonicCounterSchema.optional(),
 	frameUnavailableReason: z.string().max(512).optional(),
 	inputBackend: z.string().trim().min(1).max(64).optional(),
+	outputFrame: OutputCoordinateFrameSchema.optional(),
+	privacyBlockedReason: z.string().max(128).optional(),
+	privacyRedactedRegions: z.number().int().nonnegative().optional(),
 	resolution: deviceResolutionSchema,
+	somAnnotated: z.boolean().optional(),
 	targetId: z.string().trim().min(1).max(128),
 	uiNodes: z.array(deviceUiNodeSchema).max(250).optional(),
 	uiTreeSkippedReason: z.string().max(256).optional(),
