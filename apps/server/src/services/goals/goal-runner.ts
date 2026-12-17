@@ -5,6 +5,7 @@ import { verifyGoalCapabilities } from "./goal-authorization.ts";
 import type { GoalNotifier } from "./goal-notifier.ts";
 import type { GoalRepository } from "./goal-repository.ts";
 import { evaluateGoalBudget } from "./goal-state-machine.ts";
+import { createGoalStepWatchdog, type GoalToolActivitySubscriber } from "./goal-step-watchdog.ts";
 
 export interface GoalModelTurnPort {
 	runGoalTurn(input: {
@@ -16,6 +17,7 @@ export interface GoalModelTurnPort {
 }
 
 const DEFAULT_STEP_TIMEOUT_MS = 180_000;
+const DEFAULT_STEP_MAX_MS = 600_000;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 
 export interface GoalRunnerOptions {
@@ -27,7 +29,9 @@ export interface GoalRunnerOptions {
 	readonly onGoalUpdated?: ((goal: GoalRecord, event?: GoalEvent) => void) | undefined;
 	readonly onStepError?: ((goalId: string, reason: string) => void) | undefined;
 	readonly repo: GoalRepository;
+	readonly stepMaxMs?: number | undefined;
 	readonly stepTimeoutMs?: number | undefined;
+	readonly subscribeToolActivity?: GoalToolActivitySubscriber | undefined;
 }
 
 /**
@@ -49,7 +53,9 @@ export class GoalRunner {
 	private readonly pendingMessages = new Map<string, string[]>();
 	private readonly repo: GoalRepository;
 	private shuttingDown = false;
+	private readonly stepMaxMs: number;
 	private readonly stepTimeoutMs: number;
+	private readonly subscribeToolActivity: GoalRunnerOptions["subscribeToolActivity"];
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	constructor(options: GoalRunnerOptions) {
@@ -65,6 +71,8 @@ export class GoalRunner {
 		this.onStepError = options.onStepError;
 		this.repo = options.repo;
 		this.stepTimeoutMs = Math.max(1, options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
+		this.stepMaxMs = Math.max(this.stepTimeoutMs, options.stepMaxMs ?? DEFAULT_STEP_MAX_MS);
+		this.subscribeToolActivity = options.subscribeToolActivity;
 	}
 
 	enqueueMessage(goalId: string, message: string): void {
@@ -365,16 +373,20 @@ export class GoalRunner {
 			this.pendingMessages.delete(goalId);
 			const stepStartMs = Date.now();
 			let timedOut = false;
-			let stepTimer: ReturnType<typeof setTimeout> | undefined;
-			const timeoutPromise = new Promise<never>((_resolve, reject) => {
-				stepTimer = setTimeout(() => {
+			let timeoutReason = `step_timeout:${this.stepTimeoutMs}ms`;
+			let turnStarted = false;
+			const watchdog = createGoalStepWatchdog({
+				idleMs: this.stepTimeoutMs,
+				maxMs: this.stepMaxMs,
+				onExpire: (reason) => {
 					timedOut = true;
-					const err = new Error(`step_timeout:${this.stepTimeoutMs}ms`);
-					if (!controller.signal.aborted) controller.abort(err);
-					reject(err);
-				}, this.stepTimeoutMs);
-				stepTimer.unref?.();
+					timeoutReason = reason;
+					if (!controller.signal.aborted) controller.abort(new Error(reason));
+				},
+				subscribeActivity: (listener) =>
+					this.subscribeToolActivity?.(runningGoal.durableConversationId, listener),
 			});
+			const timeoutPromise = watchdog.expired;
 			const heartbeatTimer = setInterval(() => {
 				if (this.shuttingDown || controller.signal.aborted) return;
 				try {
@@ -402,6 +414,8 @@ export class GoalRunner {
 						return ok;
 					},
 					runModelTurn: async (prompt, options) => {
+						turnStarted = true;
+						watchdog.rearm();
 						if (
 							!sideEffectMarked &&
 							runningGoal.adapterKind === "device" &&
@@ -438,7 +452,7 @@ export class GoalRunner {
 				const outcome = await Promise.race([stepPromise, timeoutPromise]);
 
 				if (timedOut) {
-					throw new Error(`step_timeout:${this.stepTimeoutMs}ms`);
+					throw new Error(timeoutReason);
 				}
 				if (controller.signal.aborted || this.shuttingDown) {
 					// Preserve Goal intent cleanly on shutdown/abort without failing it.
@@ -619,7 +633,7 @@ export class GoalRunner {
 					return;
 				}
 				const errorReason = timedOut
-					? `step_timeout:${this.stepTimeoutMs}ms`
+					? timeoutReason
 					: error instanceof Error
 						? error.message
 						: String(error);
@@ -651,12 +665,19 @@ export class GoalRunner {
 						usage: {
 							...latest.usage,
 							consecutiveFailures: failures,
+							modelTurns: latest.usage.modelTurns + (turnStarted ? 1 : 0),
 							wallTimeMs: latest.usage.wallTimeMs + (Date.now() - stepStartMs),
 						},
 					},
 					{
 						eventType: requiresAttention ? "needs_attention" : "progress",
-						payload: { consecutiveFailures: failures, error: reason },
+						payload: {
+							consecutiveFailures: failures,
+							error: reason,
+							...(timedOut
+								? { ranMs: Date.now() - stepStartMs, toolCalls: watchdog.signals() }
+								: {}),
+						},
 					},
 				);
 				if (updated !== null) {
@@ -668,7 +689,7 @@ export class GoalRunner {
 					}
 				}
 			} finally {
-				clearTimeout(stepTimer);
+				watchdog.dispose();
 				clearInterval(heartbeatTimer);
 				if (this.controllers.get(goalId) === controller) {
 					this.controllers.delete(goalId);
