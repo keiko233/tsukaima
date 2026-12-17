@@ -4,7 +4,9 @@ use crate::a11y::toplevel_privacy::{
     matches_focus_window_hash, scan_live_toplevel_privacy, PrivacyScanOutcome,
 };
 use crate::a11y::AccessibilityBackend;
-use crate::capture::encoder::{encode_jpeg_preview, EncoderConfig, FfmpegVideoEncoder};
+use crate::capture::encoder::{
+    encode_jpeg_preview, fit_output_size, EncoderConfig, FfmpegVideoEncoder,
+};
 use crate::capture::som_annotator::{
     annotate_som_frame, compute_patch_dhash64_on_frame, dhash64_hamming_distance,
     parse_dhash64_hex, CAS_DHASH_MAX_HAMMING_DISTANCE,
@@ -1721,15 +1723,13 @@ impl AgentRouter {
 
             let codec_id = VideoCodecId::from_name(&codec_name).unwrap_or(VideoCodecId::H264);
             let res = capture.resolution();
+            let (out_width, out_height) =
+                fit_output_size(res.width, res.height, req.max_width, req.max_height);
             let enc_cfg = EncoderConfig {
-                width: req
-                    .max_width
-                    .map(|mw| mw.min(res.width))
-                    .unwrap_or(res.width),
-                height: req
-                    .max_height
-                    .map(|mh| mh.min(res.height))
-                    .unwrap_or(res.height),
+                input_width: res.width,
+                input_height: res.height,
+                width: out_width,
+                height: out_height,
                 fps,
                 bitrate_kbps,
                 codec: codec_id,

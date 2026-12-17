@@ -62,14 +62,16 @@ pub async fn run_doctor() -> DoctorReport {
     checks.push(check_display_env());
     checks.push(check_xdg_portal_dbus().await);
     checks.push(check_gstreamer_and_grim());
-    checks.push(check_ffmpeg_encoders());
+    checks.push(check_ffmpeg_encoders().await);
     checks.push(check_uinput_permissions());
     checks.push(check_atspi_bus().await);
     DoctorReport { checks }
 }
 
 fn check_display_env() -> DoctorCheck {
-    let wayland = std::env::var("WAYLAND_DISPLAY").ok().filter(|s| !s.is_empty());
+    let wayland = std::env::var("WAYLAND_DISPLAY")
+        .ok()
+        .filter(|s| !s.is_empty());
     let x11 = std::env::var("DISPLAY").ok().filter(|s| !s.is_empty());
     let desktop = std::env::var("XDG_CURRENT_DESKTOP")
         .ok()
@@ -153,7 +155,9 @@ async fn check_xdg_portal_dbus() -> DoctorCheck {
                 name: "XDG Desktop Portal".into(),
                 status: CheckStatus::Missing,
                 detail: format!("Session D-Bus unavailable: {err}"),
-                hint: Some("Ensure DBUS_SESSION_BUS_ADDRESS is set in your desktop session.".into()),
+                hint: Some(
+                    "Ensure DBUS_SESSION_BUS_ADDRESS is set in your desktop session.".into(),
+                ),
             },
         }
     }
@@ -222,7 +226,7 @@ fn check_gstreamer_and_grim() -> DoctorCheck {
     }
 }
 
-fn check_ffmpeg_encoders() -> DoctorCheck {
+async fn check_ffmpeg_encoders() -> DoctorCheck {
     let output = Command::new("ffmpeg")
         .args(["-hide_banner", "-encoders"])
         .stdout(Stdio::piped())
@@ -245,26 +249,34 @@ fn check_ffmpeg_encoders() -> DoctorCheck {
                     found.push(enc);
                 }
             }
-            let vaapi_dev = Path::new("/dev/dri/renderD128").exists();
-            let nv_dev = Path::new("/dev/nvidia0").exists();
+            let selected = crate::capture::encoder::describe_selected_encoder(
+                crate::protocol::binary::VideoCodecId::H264,
+            )
+            .await;
             if found.is_empty() {
                 DoctorCheck {
                     name: "FFmpeg Video Encoders".into(),
                     status: CheckStatus::Warn,
-                    detail: "ffmpeg installed, but no H.264/HEVC encoder found (JPEG fallback only)".into(),
+                    detail:
+                        "ffmpeg installed, but no H.264/HEVC encoder found (JPEG fallback only)"
+                            .into(),
                     hint: Some("Install ffmpeg with libx264, VA-API, or NVENC support.".into()),
                 }
             } else {
                 DoctorCheck {
                     name: "FFmpeg Video Encoders".into(),
-                    status: CheckStatus::Ok,
-                    detail: format!(
-                        "{} (renderD128={}, nvidia0={})",
-                        found.join(", "),
-                        vaapi_dev,
-                        nv_dev
-                    ),
-                    hint: None,
+                    status: if matches!(&selected, Ok(d) if d.starts_with("lib")) {
+                        CheckStatus::Warn
+                    } else {
+                        CheckStatus::Ok
+                    },
+                    detail: match &selected {
+                        Ok(selected) => format!("H.264 uses {selected}; available: {}", found.join(", ")),
+                        Err(err) => format!("no usable H.264 encoder ({err}); listed: {}", found.join(", ")),
+                    },
+                    hint: matches!(&selected, Ok(d) if d.starts_with("lib")).then(|| {
+                        "No usable GPU encoder was found, so video is encoded on the CPU. Install the VA-API driver (AMD: mesa, Intel: intel-media-driver) or NVIDIA drivers with NVENC, or set TSUKAIMA_DEVICE_AGENT_ENCODER=vaapi|nvenc|software.".into()
+                    }),
                 }
             }
         }
