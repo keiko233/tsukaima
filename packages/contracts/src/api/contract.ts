@@ -10,6 +10,7 @@ import {
 	machineTokenSummarySchema,
 } from "../machine-tokens.ts";
 import { adminDomainContract } from "./contract-admin-domain.ts";
+import { adminRealtimeContract } from "./contract-realtime.ts";
 import { adminRuntimeContract } from "./contract-admin-runtime.ts";
 import { authStatusOutputSchema } from "./rpc-inputs.ts";
 
@@ -19,6 +20,7 @@ export const appContract = oc.router({
 	admin: {
 		...adminDomainContract,
 		...adminRuntimeContract,
+		realtime: adminRealtimeContract,
 	},
 	auth: {
 		machineTokens: {
