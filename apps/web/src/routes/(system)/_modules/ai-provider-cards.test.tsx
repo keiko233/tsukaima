@@ -111,6 +111,7 @@ mock.module("@/lib/api", () => {
 		queryOptions: () => ({ queryFn: async () => undefined, queryKey: ["admin"] }),
 	};
 	return {
+		client: {},
 		orpc: {
 			admin: {
 				aiProviders: {
