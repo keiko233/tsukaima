@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.66.0] - 2026-12-18
+
+### Added
+- realtime: routes, RPC router, lifecycle wiring (3f2) (#345) (1b9936e4)
+- realtime: session manager, liveness reaper and server websocket bridge (3f1) (#344) (766438b1)
+- web: zero-SDK realtime WebRTC client (4c) (#343) (7b39e8bb)
+- web: realtime video compositor (4b) (#342) (3479880f)
+- web: rolling captions reducer (4a) (#341) (c75427f9)
+- realtime: frame poller and tool bridge with two-phase approval (3e) (#340) (5b959530)
+- server: zero-SDK Gemini Live Interactions client and broker methods (3b) (#339) (5e3544d7)
+- realtime: target lease, frame fence ring and 4-signal stale call gate (3c) (#338) (53ae2825)
+- server: add the realtime usage tracker (3d2) (#337) (3c006908)
+- server: add the duplex prompt harness (3d1) (#336) (29176b0e)
+- server: seed gemini live models and keep them out of tts/transcribe roles (3a) (#335) (9587e2e2)
+- goals: strip device_exec from goals spawned by realtime (2e) (#334) (d28dbcf8)
+- device-agent: Layer 0 redaction before ROI crop, self-WebUI masking, FNV-1a focus hash (1a) (#333) (465494b2)
+- device-control: non-clobbering observe, focus hash on local targets, per-node runner epoch (1b) (#332) (9ec95bfd)
+- contracts: realtime co-pilot schemas, admin.realtime contract and LiveSessionPort types (2c) (#330) (a140bb7a)
+- core: constructive realtime agent surface with permanent denials (2d) (#331) (ebf67606)
+- server: audio.live_interactive role, usage duration/cost fields, routing view extraction (2b) (#329) (8d9b83c1)
+- sdk: live model capabilities and model-list helper extraction (2a) (#328) (707e51fb)
+
+### Changed
+- specs: add Realtime Co-Pilot Agent and Live Interactions spec (#327) (b90eb596)
+
 ## [0.65.0] - 2026-12-17
 
 ### Added

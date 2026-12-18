@@ -1,6 +1,6 @@
 {
 	"name": "@tsukaima/migration-cli",
-	"version": "0.65.0",
+	"version": "0.66.0",
 	"private": true,
 	"bin": {
 		"tsukaima-migration": "./src/cli.ts"
