@@ -77,6 +77,8 @@ mock.module("@/paraglide/messages", () => ({
 	}),
 }));
 
+mock.module("@/lib/api", () => ({ client: {}, orpc: {} }));
+
 const hadLocation = "location" in globalThis;
 const prevLocation = globalThis.location;
 if (!hadLocation || prevLocation === undefined) {

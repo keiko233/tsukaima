@@ -7,7 +7,7 @@ import {
 	type RealtimeDeviceTargetItem,
 } from "@tsukaima/contracts";
 import { useCallback, useMemo, useState } from "react";
-import { client, orpc, type PluginRow } from "@/lib/api";
+import { orpc, type PluginRow } from "@/lib/api";
 
 export const VOICE_ONLY_TARGET_VALUE = "__voice_only__";
 export const REALTIME_TARGET_SNAPSHOT_POLL_MS = 10_000;
@@ -305,7 +305,7 @@ export function useRealtimeDeviceTargets(options: {
 		enabled: pluginEnabled,
 		queryFn: async () =>
 			deviceControlTargetSnapshotSchema.parse(
-				await client.admin.plugins.rpc({
+				await orpc.admin.plugins.rpc.call({
 					input: {},
 					method: DEVICE_SNAPSHOT_RPC,
 					pluginId: "device-control",
