@@ -12,7 +12,11 @@ import { evaluateGoalBudget } from "./goal-state-machine.ts";
 import { recoverGoalsOnStartup } from "./goal-startup-recovery.ts";
 import { applyGoalStepError, applyGoalStepOutcome } from "./goal-step-outcome.ts";
 import { createGoalStepWatchdog, type GoalToolActivitySubscriber } from "./goal-step-watchdog.ts";
-import { forwardGoalToolActivity, GoalStepTracer } from "./goal-step-trace.ts";
+import {
+	forwardGoalToolActivity,
+	GoalStepTracer,
+	type GoalStepTraceInput,
+} from "./goal-step-trace.ts";
 import { advanceGoalUsage } from "./goal-usage.ts";
 
 export interface GoalModelTurnPort {
@@ -21,6 +25,7 @@ export interface GoalModelTurnPort {
 		readonly images?: readonly GoalTurnImage[] | undefined;
 		readonly prompt: string;
 		readonly signal: AbortSignal;
+		readonly traceStep?: ((input: GoalStepTraceInput) => void) | undefined;
 	}): Promise<{ readonly text: string }>;
 }
 
@@ -536,6 +541,7 @@ export class GoalRunner {
 								: { images: options.images }),
 							prompt,
 							signal: controller.signal,
+							traceStep: trace,
 						});
 					},
 					signal: controller.signal,

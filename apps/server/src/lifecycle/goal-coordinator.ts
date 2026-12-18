@@ -42,7 +42,10 @@ import {
 	type GoalTargetLeasePort,
 } from "../services/goals/goal-runner.ts";
 import { GoalService, type ExternalGoalEvent } from "../services/goals/goal-service.ts";
+import { goalStepModelTraceFields } from "../services/goals/goal-step-trace.ts";
 import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
+import { runLiveDeviceGoalTurn } from "../services/goals/live-device-goal-turn.ts";
+import { createPluginHostRealtimeBroker } from "../services/realtime/realtime-plugin-broker.ts";
 import type { HookBus } from "../services/hook-bus.ts";
 import type { MemoryService } from "../services/memory-service.ts";
 import type { ModelRoleResolver } from "../services/model-role-routing.ts";
@@ -257,18 +260,66 @@ export class LifecycleGoalCoordinator {
 			repo,
 		});
 
+		const liveBroker = createPluginHostRealtimeBroker(deps.pluginHost);
 		const modelPort: GoalModelTurnPort = {
-			async runGoalTurn({ goal, images, prompt, signal }) {
+			async runGoalTurn({ goal, images, prompt, signal, traceStep }) {
 				const host = deps.conversationHost();
 				if (host === undefined) {
 					throw new Error("Conversation host is not ready");
 				}
-				return runGoalHostTurn(host, {
-					goal,
-					...(images === undefined || images.length === 0 ? {} : { images }),
-					prompt,
-					signal,
-				});
+				if (
+					goal.adapterKind === "device" &&
+					readRuntimeSettingsSync(deps.domainDatabase()).deviceGoalLiveEnabled === true
+				) {
+					const liveOutcome = await runLiveDeviceGoalTurn({
+						broker: liveBroker,
+						goal,
+						host,
+						...(images === undefined || images.length === 0 ? {} : { images }),
+						modelRoleResolver: deps.modelRoleResolver,
+						prompt,
+						signal,
+						...(deps.targetLease === undefined ? {} : { targetLease: deps.targetLease }),
+						...(traceStep === undefined ? {} : { traceStep }),
+					});
+					if (liveOutcome.kind === "completed") return { text: liveOutcome.text };
+				}
+				const chatStartedAtMs = Date.now();
+				const chatResolved = await deps.modelRoleResolver
+					.resolve("chat.reply")
+					.catch(() => undefined);
+				const chatTraceTarget =
+					chatResolved === undefined
+						? undefined
+						: { ...chatResolved.target, source: chatResolved.source };
+				try {
+					const reply = await runGoalHostTurn(host, {
+						goal,
+						...(images === undefined || images.length === 0 ? {} : { images }),
+						prompt,
+						signal,
+					});
+					traceStep?.({
+						durationMs: Math.max(0, Date.now() - chatStartedAtMs),
+						kind: "decision",
+						...goalStepModelTraceFields("chat", chatTraceTarget),
+						ok: true,
+						source: "planner",
+						summary: "Planner chat.reply turn completed",
+					});
+					return reply;
+				} catch (error) {
+					traceStep?.({
+						durationMs: Math.max(0, Date.now() - chatStartedAtMs),
+						errorCode: "chat_turn_failed",
+						kind: "decision",
+						...goalStepModelTraceFields("chat", chatTraceTarget),
+						ok: false,
+						source: "planner",
+						summary: "Planner chat.reply turn failed",
+					});
+					throw error;
+				}
 			},
 		};
 
