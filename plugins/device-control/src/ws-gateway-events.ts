@@ -142,6 +142,10 @@ export function buildGatewaySnapshot(input: {
 		nodeName: session.nodeName,
 		...(session.remoteAddress === undefined ? {} : { remoteAddress: session.remoteAddress }),
 		targets: Array.from(session.targets.values(), (t) => ({ ...t, nodeId: session.nodeId })),
+		...(session.extensions?.includes(TSKB_EXT_FENCE_V1) === true &&
+		session.agentBootNonce !== undefined
+			? { tskbExtFenceV1: true }
+			: {}),
 		version: session.version,
 	}));
 	let activeAutopilots = 0;

@@ -8,6 +8,8 @@ import {
 	realtimeSessionCreateInputSchema,
 	realtimeSessionTicketSchema,
 	realtimeToolCallSchema,
+	deviceControlTargetSnapshotSchema,
+	isRealtimeEligibleDeviceTarget,
 	realtimeToolInvokeInputSchema,
 	realtimeUsageSnapshotSchema,
 } from "./index.ts";
@@ -275,5 +277,62 @@ describe("realtime co-pilot contracts", () => {
 				totalTokens: 1.5,
 			}).success,
 		).toBe(false);
+	});
+
+	test("strips sensitive node/snapshot fields and aligns realtime device eligibility", () => {
+		const parsed = deviceControlTargetSnapshotSchema.parse({
+			activeAutopilots: 1,
+			allowRemoteShell: false,
+			enabled: true,
+			events: [{ detail: "synthetic", id: "e1" }],
+			hostAdbEnabled: true,
+			listening: true,
+			nodes: [
+				{
+					authActorId: "admin:secret",
+					authKind: "machine-token",
+					hostname: "private-host.internal",
+					nodeId: "node-synthetic-1",
+					nodeName: "Synthetic Remote",
+					remoteAddress: "10.99.0.12",
+					targets: [
+						{
+							capabilities: ["frame.capture", "pointer"],
+							extraSecretField: "must-strip",
+							humanYieldUntilMs: 1_770_000_050_000,
+							label: "Synthetic Display",
+							platform: "linux",
+							resolution: { height: 1_080, width: 1_920 },
+							targetId: "linux:synthetic:0",
+						},
+						{
+							capabilities: ["shell"],
+							label: "Synthetic Shell Only",
+							platform: "linux",
+							resolution: { height: 720, width: 1_280 },
+							targetId: "ssh:synthetic:22",
+						},
+					],
+					tskbExtFenceV1: true,
+					version: "0.66.0",
+				},
+			],
+			watchers: [],
+		});
+		expect(Object.keys(parsed).toSorted()).toEqual(["enabled", "listening", "nodes"]);
+		const node = parsed.nodes[0]!;
+		expect("remoteAddress" in node).toBe(false);
+		expect("hostname" in node).toBe(false);
+		expect("authActorId" in node).toBe(false);
+		expect("extraSecretField" in node.targets[0]!).toBe(false);
+		expect(isRealtimeEligibleDeviceTarget(node, node.targets[0]!)).toBe(true);
+		expect(isRealtimeEligibleDeviceTarget(node, node.targets[1]!)).toBe(false);
+		expect(
+			isRealtimeEligibleDeviceTarget(
+				{ builtin: false, tskbExtFenceV1: undefined },
+				node.targets[0]!,
+			),
+		).toBe(false);
+		expect(isRealtimeEligibleDeviceTarget({ builtin: true }, node.targets[0]!)).toBe(true);
 	});
 });

@@ -51,6 +51,7 @@ mock.module("@/lib/api", () => {
 		},
 	};
 	return {
+		client: {},
 		orpc: {
 			admin: {
 				memory: {

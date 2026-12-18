@@ -23,6 +23,7 @@ mock.module("@/paraglide/messages", () => ({
 }));
 
 mock.module("@/lib/api", () => ({
+	client: {},
 	orpc: {
 		admin: {
 			sessions: {

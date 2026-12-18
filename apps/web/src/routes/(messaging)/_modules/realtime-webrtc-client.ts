@@ -35,6 +35,7 @@ export interface TsukaimaLiveWebRtcClientOptions {
 	readonly ticket: RealtimeSessionTicket;
 	readonly micTrack: MediaStreamTrack;
 	readonly micStream: MediaStream;
+	readonly enableVideo?: boolean | undefined;
 	readonly initialVideoTrack?: MediaStreamTrack | null | undefined;
 	readonly audioElement?: { srcObject: unknown } | null | undefined;
 	readonly createPeerConnection: (configuration: RTCConfiguration) => RTCPeerConnection;
@@ -206,9 +207,10 @@ export class TsukaimaLiveWebRtcClient {
 				if (audioElement) audioElement.srcObject = stream;
 			});
 			pc.addTransceiver(micTrack, { direction: "sendrecv", streams: [micStream] });
-			const videoSender = pc.addTransceiver("video", { direction: "sendonly" }).sender;
-			connection.videoSender = videoSender;
-			if (this.#videoTrack) await videoSender.replaceTrack(this.#videoTrack);
+			if (options.enableVideo ?? options.ticket.targetId !== null) {
+				connection.videoSender = pc.addTransceiver("video", { direction: "sendonly" }).sender;
+				if (this.#videoTrack) await connection.videoSender.replaceTrack(this.#videoTrack);
+			}
 			const dc = pc.createDataChannel("events");
 			connection.dc = dc;
 			this.#attachDataChannel(dc, connection);
@@ -467,7 +469,6 @@ export class TsukaimaLiveWebRtcClient {
 			throw new Error("REALTIME_CONNECTION_ABORTED");
 		}
 	}
-
 	#withTimeout<T>(promise: Promise<T>, timeoutMs: number, code: string): Promise<T> {
 		let timer: number | undefined;
 		const timeout = new Promise<never>((_, reject) => {
@@ -477,7 +478,6 @@ export class TsukaimaLiveWebRtcClient {
 			if (timer !== undefined) this.#options.clearTimeout(timer);
 		});
 	}
-
 	#sleep(delayMs: number): Promise<void> {
 		return new Promise((resolve) => {
 			const handle = this.#options.setTimeout(() => {
@@ -487,7 +487,6 @@ export class TsukaimaLiveWebRtcClient {
 			this.#reconnectSleep = { handle, resolve };
 		});
 	}
-
 	#cancelReconnectSleep(): void {
 		const sleep = this.#reconnectSleep;
 		if (!sleep) return;

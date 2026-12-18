@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { deviceActionStepSchema, normalizedBoundsSchema } from "./device-control.ts";
+import {
+	deviceActionStepSchema,
+	deviceCapabilitySchema,
+	devicePlatformSchema,
+	deviceResolutionSchema,
+	normalizedBoundsSchema,
+} from "./device-control.ts";
 import { goalControlModeSchema } from "./goals.ts";
 
 export const LIVE_INTERACTION_MODELS = ["gemini-live-duplex-1", "gemini-live-1"] as const;
@@ -147,3 +153,40 @@ export const realtimeUsageSnapshotSchema = z.object({
 	webrtcZeroTurnMinApplied: z.boolean().default(false),
 });
 export type RealtimeUsageSnapshot = z.output<typeof realtimeUsageSnapshotSchema>;
+
+export const realtimeDeviceTargetItemSchema = z.object({
+	autopilot: z.object({ active: z.boolean() }).optional(),
+	capabilities: z.array(deviceCapabilitySchema).min(1).max(16),
+	humanYieldUntilMs: z.number().int().nonnegative().optional(),
+	label: z.string().trim().min(1).max(256),
+	platform: devicePlatformSchema,
+	resolution: deviceResolutionSchema,
+	targetId: z.string().trim().min(1).max(128),
+});
+export type RealtimeDeviceTargetItem = z.infer<typeof realtimeDeviceTargetItemSchema>;
+
+export const realtimeDeviceNodeSummarySchema = z.object({
+	builtin: z.boolean().optional(),
+	nodeId: z.string().trim().min(1).max(128),
+	nodeName: z.string().trim().min(1).max(256),
+	targets: z.array(realtimeDeviceTargetItemSchema).readonly(),
+	tskbExtFenceV1: z.boolean().optional(),
+});
+export type RealtimeDeviceNodeSummary = z.infer<typeof realtimeDeviceNodeSummarySchema>;
+
+export const deviceControlTargetSnapshotSchema = z.object({
+	enabled: z.boolean(),
+	listening: z.boolean(),
+	nodes: z.array(realtimeDeviceNodeSummarySchema).readonly(),
+});
+export type DeviceControlTargetSnapshot = z.infer<typeof deviceControlTargetSnapshotSchema>;
+
+export function isRealtimeEligibleDeviceTarget(
+	node: Pick<RealtimeDeviceNodeSummary, "builtin" | "tskbExtFenceV1">,
+	target: Pick<RealtimeDeviceTargetItem, "capabilities">,
+): boolean {
+	return (
+		target.capabilities.includes("frame.capture") &&
+		(node.builtin === true || node.tskbExtFenceV1 === true)
+	);
+}

@@ -54,6 +54,7 @@ mock.module("@/lib/api", () => {
 		queryOptions: () => ({ queryFn: async () => undefined, queryKey: queryKey() }),
 	};
 	return {
+		client: {},
 		orpc: {
 			admin: {
 				hygiene: {

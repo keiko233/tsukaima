@@ -123,10 +123,6 @@ function frozenRedactedFrame(frame: RealtimeRedactedFrame): RealtimeRedactedFram
 	return Object.freeze(frame);
 }
 
-/**
- * Polls the edge-redacted observe RPC at 1 FPS. Only unannotated observe results are accepted;
- * raw media streams are never tapped. A privacy block never converts or forwards image bytes.
- */
 export class RealtimeFramePoller {
 	readonly #fenceReader: RealtimeFrameFencePort;
 	readonly #frameRing: FrameFenceRing;
@@ -137,6 +133,7 @@ export class RealtimeFramePoller {
 	readonly #sink: RealtimeFramePollerSink;
 	readonly #targetId: string;
 	#inFlight: Promise<void> | undefined;
+	#lastBlockedReason: string | undefined;
 	#lastFrameSeq = -1;
 	#runEpoch = 0;
 	#running = false;
@@ -186,22 +183,38 @@ export class RealtimeFramePoller {
 	}
 
 	async #poll(runEpoch: number): Promise<void> {
-		const raw = await this.#invokeRpc(
-			DEVICE_FAST_PATH_OBSERVE_RPC,
-			buildRealtimeFramePollPayload(this.#targetId),
-		);
+		let observation: DeviceObservationResult;
+		try {
+			const raw = await this.#invokeRpc(
+				DEVICE_FAST_PATH_OBSERVE_RPC,
+				buildRealtimeFramePollPayload(this.#targetId),
+			);
+			if (runEpoch !== this.#runEpoch) return;
+			observation = deviceObservationResultSchema.parse(raw);
+		} catch (error) {
+			if (runEpoch === this.#runEpoch) {
+				await this.#handleHardwareUnavailable("TARGET_UNAVAILABLE", "unknown");
+			}
+			throw error;
+		}
 		if (runEpoch !== this.#runEpoch) return;
 
-		const observation = deviceObservationResultSchema.parse(raw);
 		const fence = this.#fenceReader.read(this.#targetId);
 		const capturedAtMs = this.#now();
-		const frameSeq = this.#nextFrameSeq(observation.frameSeq);
-		const outputFrame =
-			observation.outputFrame ?? buildFallbackOutputFrame(this.#targetId, observation, fence);
+		const activeAppId = fence?.activeAppId ?? activeAppIdFromObservation(observation);
 		const blockedReason =
 			observation.privacyBlockedReason ??
 			(fence === undefined ? "LIVE_FENCE_UNAVAILABLE" : undefined);
-		const activeAppId = fence?.activeAppId ?? activeAppIdFromObservation(observation);
+
+		if (blockedReason === undefined && observation.frame === undefined) {
+			const reason = observation.frameUnavailableReason ?? "FRAME_UNAVAILABLE";
+			await this.#handleHardwareUnavailable(reason, activeAppId);
+			return;
+		}
+
+		const frameSeq = this.#nextFrameSeq(observation.frameSeq);
+		const outputFrame =
+			observation.outputFrame ?? buildFallbackOutputFrame(this.#targetId, observation, fence);
 		const dualFence = fence?.dualFence ?? UNAVAILABLE_DUAL_FENCE;
 		const focusWindowHash = fence?.focusWindowHash ?? UNAVAILABLE_FOCUS_HASH;
 
@@ -218,6 +231,7 @@ export class RealtimeFramePoller {
 		this.#frameRing.store(entry);
 
 		if (blockedReason !== undefined) {
+			this.#lastBlockedReason = blockedReason;
 			await this.#sink.emitPrivacyBlock({
 				activeAppId,
 				capturedAtMs,
@@ -231,6 +245,7 @@ export class RealtimeFramePoller {
 
 		const capturedFrame = observation.frame;
 		if (capturedFrame === undefined) return;
+		this.#lastBlockedReason = undefined;
 		const imageBytes = Uint8Array.from(Buffer.from(capturedFrame.base64Data, "base64"));
 		await this.#sink.pushFrame(
 			frozenRedactedFrame({
@@ -245,6 +260,22 @@ export class RealtimeFramePoller {
 				targetId: this.#targetId,
 			}),
 		);
+	}
+
+	async #handleHardwareUnavailable(reason: string, activeAppId: string): Promise<void> {
+		this.#frameRing.clear();
+		if (this.#lastBlockedReason === reason) return;
+		this.#lastBlockedReason = reason;
+		try {
+			await this.#sink.emitPrivacyBlock({
+				activeAppId,
+				capturedAtMs: this.#now(),
+				frameSeq: Math.max(0, this.#lastFrameSeq),
+				reason,
+				targetId: this.#targetId,
+				type: "realtime.frame.privacy_blocked",
+			});
+		} catch {}
 	}
 
 	#nextFrameSeq(reported: number | undefined): number {

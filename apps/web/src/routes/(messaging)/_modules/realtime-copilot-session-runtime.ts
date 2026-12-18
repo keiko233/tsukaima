@@ -20,6 +20,7 @@ import {
 } from "./realtime-video-compositor";
 import { TsukaimaLiveWebRtcClient, type RealtimeFunctionCall } from "./realtime-webrtc-client";
 
+export const REALTIME_GRACEFUL_STOP_TIMEOUT_MS = 3_500;
 export type RealtimeFrameMime = "image/jpeg" | "image/png" | "image/webp";
 
 export interface LiveRealtimeSession {
@@ -34,11 +35,63 @@ export interface LiveRealtimeSession {
 	pendingZoom: RealtimeZoomHint | null;
 	privacyBlocked: boolean;
 	rtcReady: boolean;
+	stopping: boolean;
 	teardownToken: string | null;
 	videoAttached: boolean;
 	videoEpoch: number;
 	videoQueue: Promise<void>;
 	wsReady: boolean;
+}
+
+export async function requestRealtimeMicrophoneStream(): Promise<{
+	readonly stream: MediaStream;
+	readonly track: MediaStreamTrack;
+}> {
+	if (
+		typeof navigator === "undefined" ||
+		typeof navigator.mediaDevices?.getUserMedia !== "function"
+	) {
+		throw new Error("MIC_UNAVAILABLE");
+	}
+	const stream = await navigator.mediaDevices.getUserMedia({
+		audio: {
+			autoGainControl: true,
+			channelCount: 1,
+			echoCancellation: true,
+			noiseSuppression: true,
+		},
+	});
+	const track = stream.getAudioTracks()[0];
+	if (track === undefined) {
+		stopMediaStream(stream);
+		throw new Error("MIC_TRACK_UNAVAILABLE");
+	}
+	return { stream, track };
+}
+
+export function bindRealtimeControlSocket(
+	live: LiveRealtimeSession,
+	handlers: {
+		readonly onClose: () => void;
+		readonly onError: () => void;
+		readonly onMessage: (record: Record<string, unknown>) => void;
+	},
+): void {
+	live.ws.addEventListener("message", (event) => {
+		if (typeof event.data !== "string" || live.closed || live.stopping) return;
+		try {
+			const parsed: unknown = JSON.parse(event.data);
+			if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+				handlers.onMessage(parsed as Record<string, unknown>);
+			}
+		} catch {}
+	});
+	live.ws.addEventListener("error", () => {
+		if (!live.closed && !live.stopping) handlers.onError();
+	});
+	live.ws.addEventListener("close", () => {
+		if (!live.closed && !live.stopping) handlers.onClose();
+	});
 }
 
 export function prepareLiveCanvas(canvas: HTMLCanvasElement | null): HTMLCanvasElement {
@@ -67,6 +120,7 @@ export function createLiveRealtimeSession(input: {
 		privacyBlocked: false,
 		realtimeSessionId: input.ticket.realtimeSessionId,
 		rtcReady: false,
+		stopping: false,
 		teardownToken: input.ticket.teardownToken,
 		videoAttached: false,
 		videoEpoch: 0,
@@ -74,6 +128,47 @@ export function createLiveRealtimeSession(input: {
 		ws: input.ws,
 		wsReady: false,
 	};
+}
+
+export function createBrowserWebRtcClient(input: {
+	readonly audio: HTMLAudioElement;
+	readonly enableVideo: boolean;
+	readonly getActiveLive: () => LiveRealtimeSession | null;
+	readonly micStream: MediaStream;
+	readonly micTrack: MediaStreamTrack;
+	readonly now: () => number;
+	readonly onEvent: (event: Record<string, unknown>) => void;
+	readonly ticket: RealtimeSessionTicket;
+}): TsukaimaLiveWebRtcClient {
+	return new TsukaimaLiveWebRtcClient({
+		audioElement: input.audio,
+		clearTimeout: (handle) =>
+			globalThis.clearTimeout(handle as unknown as ReturnType<typeof setTimeout>),
+		createMediaStream: (tracks) =>
+			tracks === undefined ? new MediaStream() : new MediaStream([...tracks]),
+		createPeerConnection: (configuration) => new RTCPeerConnection(configuration),
+		enableVideo: input.enableVideo,
+		fetch: (url, init) => globalThis.fetch(url, init),
+		micStream: input.micStream,
+		micTrack: input.micTrack,
+		now: () => input.now(),
+		onEvent: input.onEvent,
+		onFunctionCall: async (call) => {
+			const active = input.getActiveLive();
+			return active === null || active.closed || active.stopping
+				? {
+						isError: true,
+						result: { aborted: true, code: "SESSION_CLOSED", reason: "session_closed" },
+					}
+				: await invokeRealtimeFunction(active, call);
+		},
+		refreshToken: async () =>
+			await client.admin.realtime.refreshToken({
+				realtimeSessionId: input.ticket.realtimeSessionId,
+			}),
+		setTimeout: (handler, delayMs) => globalThis.setTimeout(handler, delayMs) as unknown as number,
+		ticket: input.ticket,
+	});
 }
 
 export function stopMediaStream(stream: MediaStream | null | undefined): void {
@@ -164,7 +259,7 @@ export function enqueueFrame(
 	const epoch = live.videoEpoch;
 	live.videoQueue = live.videoQueue
 		.then(async () => {
-			if (live.closed || live.videoEpoch !== epoch) return;
+			if (live.closed || live.stopping || live.videoEpoch !== epoch) return;
 			if (live.compositor === null) {
 				live.compositor = createCompositorForLive(live, mime);
 				if (live.pendingZoom !== null) {
@@ -173,21 +268,25 @@ export function enqueueFrame(
 				}
 			}
 			const presented = await live.compositor.presentFrame({ bytes });
-			if (!presented || live.closed || live.videoEpoch !== epoch || live.compositor === null) {
+			if (
+				!presented ||
+				live.closed ||
+				live.stopping ||
+				live.videoEpoch !== epoch ||
+				live.compositor === null
+			) {
 				return;
 			}
 			if (!live.videoAttached) {
 				const track = live.compositor.getVideoTrack();
 				if (track !== null) {
 					await live.client.setVideoTrack(track as unknown as MediaStreamTrack);
-					if (live.closed || live.videoEpoch !== epoch) return;
+					if (live.closed || live.stopping || live.videoEpoch !== epoch) return;
 					live.videoAttached = true;
 				}
 			}
-			if (live.privacyBlocked) {
-				live.privacyBlocked = false;
-				onVisible();
-			}
+			live.privacyBlocked = false;
+			onVisible();
 		})
 		.catch(() => {});
 }
@@ -219,7 +318,7 @@ export async function invokeRealtimeFunction(
 	live: LiveRealtimeSession,
 	call: RealtimeFunctionCall,
 ): Promise<RealtimeToolInvokeOutput> {
-	if (live.closed) {
+	if (live.closed || live.stopping) {
 		return {
 			isError: true,
 			result: { aborted: true, code: "SESSION_CLOSED", reason: "session_closed" },
@@ -259,7 +358,63 @@ export async function invokeRealtimeFunction(
 	return output;
 }
 
-/** Tears down WebSocket, WebRTC, compositor, audio, and microphone; sends the unload beacon. */
+export interface GracefulStopLiveSessionOptions {
+	readonly clearTimeoutFn?: ((handle: unknown) => void) | undefined;
+	readonly setTimeoutFn?: ((handler: () => void, ms: number) => unknown) | undefined;
+	readonly stopRpc?: ((realtimeSessionId: string) => Promise<unknown>) | undefined;
+	readonly timeoutMs?: number | undefined;
+}
+
+export async function stopLiveSessionGracefully(
+	live: LiveRealtimeSession,
+	options: GracefulStopLiveSessionOptions = {},
+): Promise<void> {
+	if (live.closed) return;
+	live.stopping = true;
+	live.videoEpoch += 1;
+	stopMediaStream(live.micStream);
+	const compositor = live.compositor;
+	live.compositor = null;
+	live.videoAttached = false;
+	if (compositor !== null) {
+		try {
+			compositor.blank();
+			compositor.dispose();
+		} catch {}
+	}
+	try {
+		live.audio.pause();
+		live.audio.srcObject = null;
+	} catch {}
+	void live.client.complete().catch(() => {});
+
+	const stopRpc =
+		options.stopRpc ??
+		((realtimeSessionId: string) => client.admin.realtime.stopSession({ realtimeSessionId }));
+	const timeoutMs = options.timeoutMs ?? REALTIME_GRACEFUL_STOP_TIMEOUT_MS;
+	const schedule =
+		options.setTimeoutFn ??
+		((handler: () => void, ms: number) => globalThis.setTimeout(handler, ms));
+	const cancelTimer =
+		options.clearTimeoutFn ??
+		((handle: unknown) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>));
+
+	let timer: unknown;
+	try {
+		await Promise.race([
+			stopRpc(live.realtimeSessionId),
+			new Promise<never>((_, reject) => {
+				timer = schedule(() => reject(new Error("REALTIME_STOP_TIMEOUT")), Math.max(0, timeoutMs));
+			}),
+		]);
+		teardownLiveSessionResources(live, false);
+	} catch {
+		teardownLiveSessionResources(live, true);
+	} finally {
+		if (timer !== undefined) cancelTimer(timer);
+	}
+}
+
 export function teardownLiveSessionResources(live: LiveRealtimeSession, beacon: boolean): boolean {
 	if (live.closed) return false;
 	live.closed = true;

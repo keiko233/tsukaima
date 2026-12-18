@@ -1,5 +1,7 @@
 import type { AnyTool } from "@tanstack/ai";
 import {
+	DEVICE_FENCE_STATE_RPC,
+	DeviceTargetFenceStateSchema,
 	realtimeActArgsSchema,
 	realtimeGoalControlArgsSchema,
 	realtimeInspectArgsSchema,
@@ -20,15 +22,23 @@ import type {
 	RealtimeControlServerEvent,
 	RealtimePortFunctionResult,
 } from "../services/realtime/realtime-runtime-port.ts";
+import {
+	RealtimeSessionError,
+	type RealtimeSessionHandle,
+	type RealtimeSessionModelBroker,
+} from "../services/realtime/realtime-session-core.ts";
 import type { RealtimeToolFunctionResult } from "../services/realtime/realtime-tool-result.ts";
-import type {
-	RealtimeWsBridgeScheduler,
-	RealtimeWsFunctionCall,
+import {
+	RealtimeWsBridge,
+	type RealtimeWsBridgeScheduler,
+	type RealtimeWsFunctionCall,
+	type RealtimeWsFunctionResult,
 } from "../services/realtime/realtime-ws-bridge.ts";
 import type { RealtimeLiveFence } from "../services/realtime/stale-call-gate.ts";
 import { assembleRealtimeSurfaceTools } from "./surface-tool-assembler.ts";
 
 export const REALTIME_FENCE_EVENT_TYPE = "realtime.frame";
+export const REALTIME_FENCE_REFRESH_TIMEOUT_MS = 1_500;
 
 export const REALTIME_APPROVAL_NOT_FOUND: RealtimeToolFunctionResult = Object.freeze({
 	call_id: "realtime_approval",
@@ -280,4 +290,136 @@ export function buildRealtimeSessionClosedEvent(
 	reason: string,
 ): RealtimeControlServerEvent {
 	return { reason, realtimeSessionId, type: "realtime.session.closed" };
+}
+
+export interface RealtimeFenceStateStore {
+	readonly epochs: Map<string, number>;
+	readonly fences: Map<string, RealtimeLiveFence>;
+	readonly inFlight: Map<string, Promise<void>>;
+	readonly invokeRpc: (method: string, input: unknown) => Promise<unknown>;
+	readonly onWarn: (error: unknown, targetId: string) => void;
+	readonly scheduler: RealtimeCoordinatorScheduler;
+}
+
+export async function verifyRealtimeSessionTarget(options: {
+	readonly invokeRpc: (method: string, input: unknown) => Promise<unknown>;
+	readonly scheduler: RealtimeCoordinatorScheduler;
+	readonly targetId: string;
+}): Promise<void> {
+	let timerHandle: unknown;
+	try {
+		const timeout = new Promise<never>((_resolve, reject) => {
+			timerHandle = options.scheduler.setTimeout(() => {
+				reject(new Error(`realtime_fence_verify_timeout:${REALTIME_FENCE_REFRESH_TIMEOUT_MS}ms`));
+			}, REALTIME_FENCE_REFRESH_TIMEOUT_MS);
+		});
+		const raw = await Promise.race([
+			options.invokeRpc(DEVICE_FENCE_STATE_RPC, { targetId: options.targetId }),
+			timeout,
+		]);
+		const fence = toLiveFence(DeviceTargetFenceStateSchema.parse(raw));
+		if (fence === undefined) {
+			throw new RealtimeSessionError(
+				"TARGET_UNAVAILABLE",
+				"The selected device target does not support realtime fencing.",
+			);
+		}
+	} catch (error) {
+		if (error instanceof RealtimeSessionError) throw error;
+		throw new RealtimeSessionError(
+			"TARGET_UNAVAILABLE",
+			"The selected device target is unavailable.",
+			{ cause: error },
+		);
+	} finally {
+		if (timerHandle !== undefined) options.scheduler.clearTimeout(timerHandle);
+	}
+}
+
+export async function refreshTargetLiveFence(
+	store: RealtimeFenceStateStore,
+	targetId: string,
+): Promise<void> {
+	const existing = store.inFlight.get(targetId);
+	if (existing !== undefined) return await existing;
+	const epoch = (store.epochs.get(targetId) ?? 0) + 1;
+	store.epochs.set(targetId, epoch);
+	let timerHandle: unknown;
+	let refresh: Promise<void> | undefined;
+	refresh = (async () => {
+		try {
+			const timeout = new Promise<never>((_resolve, reject) => {
+				timerHandle = store.scheduler.setTimeout(() => {
+					reject(
+						new Error(`realtime_fence_refresh_timeout:${REALTIME_FENCE_REFRESH_TIMEOUT_MS}ms`),
+					);
+				}, REALTIME_FENCE_REFRESH_TIMEOUT_MS);
+			});
+			const raw = await Promise.race([
+				store.invokeRpc(DEVICE_FENCE_STATE_RPC, { targetId }),
+				timeout,
+			]);
+			if (store.epochs.get(targetId) !== epoch) return;
+			const fence = toLiveFence(DeviceTargetFenceStateSchema.parse(raw));
+			if (fence === undefined) store.fences.delete(targetId);
+			else store.fences.set(targetId, fence);
+		} catch (error) {
+			if (store.epochs.get(targetId) === epoch) {
+				store.epochs.set(targetId, epoch + 1);
+				store.fences.delete(targetId);
+			}
+			store.onWarn(error, targetId);
+		} finally {
+			if (timerHandle !== undefined) store.scheduler.clearTimeout(timerHandle);
+			if (store.inFlight.get(targetId) === refresh) store.inFlight.delete(targetId);
+		}
+	})();
+	store.inFlight.set(targetId, refresh);
+	return await refresh;
+}
+
+export function createCoordinatorWsBridge(options: {
+	readonly broker: RealtimeSessionModelBroker;
+	readonly enableVideo: boolean;
+	readonly handle: RealtimeSessionHandle;
+	readonly isClosing: () => boolean;
+	readonly onBroadcast: (event: RealtimeControlServerEvent) => void;
+	readonly onDisconnectStop: () => void;
+	readonly onFunctionCall: (call: RealtimeWsFunctionCall) => Promise<RealtimeWsFunctionResult>;
+	readonly onWarn: (msg: string, meta: Record<string, unknown>) => void;
+	readonly scheduler: RealtimeCoordinatorScheduler;
+}): RealtimeWsBridge {
+	const { handle } = options;
+	const realtimeSessionId = handle.realtimeSessionId;
+	return new RealtimeWsBridge({
+		broker: options.broker,
+		enableVideo: options.enableVideo,
+		interactionId: handle.interactionId,
+		modelId: handle.modelId,
+		onClose: (event) => {
+			if (options.isClosing()) return;
+			options.onWarn("realtime provider websocket closed", {
+				code: event.code,
+				realtimeSessionId,
+			});
+			options.onDisconnectStop();
+		},
+		onError: (error) => {
+			options.onWarn("realtime provider websocket error", {
+				error: messageOf(error),
+				realtimeSessionId,
+			});
+		},
+		onFunctionCall: options.onFunctionCall,
+		onOutputAudio: (chunk) => {
+			if (chunk.data.length === 0) return;
+			options.onBroadcast(buildRealtimeAudioOutputEvent(realtimeSessionId, chunk.data));
+		},
+		onOutputInterrupted: (info) => {
+			options.onBroadcast(buildRealtimeAudioInterruptedEvent(realtimeSessionId, info.flushedBytes));
+		},
+		providerId: handle.providerId,
+		scheduler: options.scheduler,
+		usageTracker: handle.usageTracker,
+	});
 }

@@ -278,6 +278,7 @@ describe("admin realtime RPC", () => {
 	test("maps realtime session failures to stable errors without leaking internals", async () => {
 		const codes: RealtimeSessionErrorCode[] = [
 			"SESSION_NOT_FOUND",
+			"TARGET_UNAVAILABLE",
 			"TOKEN_RATE_LIMITED",
 			"MAX_CONCURRENT_SESSIONS",
 			"MODEL_UNAVAILABLE",
@@ -289,6 +290,7 @@ describe("admin realtime RPC", () => {
 			SESSION_EXPIRED: 400,
 			SESSION_INVALID: 400,
 			SESSION_NOT_FOUND: 404,
+			TARGET_UNAVAILABLE: 400,
 			TOKEN_MINT_FAILED: 502,
 			TOKEN_RATE_LIMITED: 429,
 		};

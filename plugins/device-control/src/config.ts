@@ -27,6 +27,7 @@ export interface ConnectedDeviceNodeSummary {
 	readonly nodeName: string;
 	readonly remoteAddress?: string;
 	readonly targets: readonly DeviceTargetDescriptor[];
+	readonly tskbExtFenceV1?: boolean;
 	readonly version: string;
 }
 

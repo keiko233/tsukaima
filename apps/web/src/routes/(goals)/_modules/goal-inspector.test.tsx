@@ -22,7 +22,7 @@ mock.module("@tanstack/react-router", () => ({
 	},
 }));
 
-mock.module("@/lib/api", () => ({ orpc: {} }));
+mock.module("@/lib/api", () => ({ client: {}, orpc: {} }));
 
 mock.module("@/paraglide/messages", () => ({
 	m: {

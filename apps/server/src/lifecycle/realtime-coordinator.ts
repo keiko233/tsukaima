@@ -1,7 +1,5 @@
 import {
 	DEVICE_FAST_PATH_OBSERVE_RPC,
-	DEVICE_FENCE_STATE_RPC,
-	DeviceTargetFenceStateSchema,
 	type GoalStatus,
 	type RealtimeApprovalResolveInput,
 	type RealtimePendingApproval,
@@ -44,10 +42,10 @@ import {
 import { RealtimeSessionManager } from "../services/realtime/realtime-session-manager.ts";
 import { RealtimeToolBridge } from "../services/realtime/realtime-tool-bridge.ts";
 import type { RealtimeToolFunctionResult } from "../services/realtime/realtime-tool-result.ts";
-import {
+import type {
 	RealtimeWsBridge,
-	type RealtimeWsFunctionCall,
-	type RealtimeWsFunctionResult,
+	RealtimeWsFunctionCall,
+	RealtimeWsFunctionResult,
 } from "../services/realtime/realtime-ws-bridge.ts";
 import type {
 	RealtimeLiveFence,
@@ -57,21 +55,21 @@ import { TargetExecutionLeaseManager } from "../services/realtime/target-executi
 import {
 	DEFAULT_REALTIME_COORDINATOR_SCHEDULER,
 	REALTIME_APPROVAL_NOT_FOUND,
-	buildRealtimeInteractionTools,
 	buildRealtimeApprovalEvent,
-	buildRealtimeAudioInterruptedEvent,
-	buildRealtimeAudioOutputEvent,
 	buildRealtimeFrameEvent,
+	buildRealtimeInteractionTools,
 	buildRealtimePrivacyBlockEvent,
 	buildRealtimeSessionClosedEvent,
 	buildRealtimeToolResultEvent,
+	createCoordinatorWsBridge,
 	messageOf,
 	parseWsToolCall,
 	recordOf,
+	refreshTargetLiveFence,
 	targetIdFromRpcInput,
-	toLiveFence,
 	toPendingApproval,
 	toPortFunctionResult,
+	verifyRealtimeSessionTarget,
 	type RealtimeCoordinatorScheduler,
 } from "./realtime-tool-wire.ts";
 
@@ -105,17 +103,13 @@ interface RealtimeSessionRuntime {
 	wsBridge: RealtimeWsBridge | undefined;
 }
 
-/**
- * Owns the realtime runtime graph: per-target leases shared with GoalRunner, liveness-managed
- * sessions, the edge-redacted 1 FPS frame pipeline, the tool/approval bridge, and the optional
- * server-owned provider WebSocket for `server_ws`.
- */
 export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 	readonly leaseManager: TargetExecutionLeaseManager;
 	readonly #approvalOwners = new Map<string, string>();
 	readonly #audit: RealtimeCoordinatorDeps["audit"];
 	readonly #broker: RealtimeSessionModelBroker;
 	readonly #deps: RealtimeCoordinatorDeps;
+	readonly #fenceEpochs = new Map<string, number>();
 	readonly #fenceRefresh = new Map<string, Promise<void>>();
 	readonly #fences = new Map<string, RealtimeLiveFence>();
 	readonly #goalRepo: GoalRepository;
@@ -154,10 +148,9 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 			maxTokenMintsPerMinute:
 				deps.maxTokenMintsPerMinute ?? REALTIME_DEFAULT_TOKEN_MINTS_PER_MINUTE,
 			now: this.#now,
-			onSessionStopped: (realtimeSessionId, info) =>
-				this.#onSessionStopped(realtimeSessionId, info),
-			pendingApprovalFor: (realtimeSessionId) => {
-				const pending = this.#sessions.get(realtimeSessionId)?.toolBridge?.pendingApproval();
+			onSessionStopped: (id, info) => this.#onSessionStopped(id, info),
+			pendingApprovalFor: (id) => {
+				const pending = this.#sessions.get(id)?.toolBridge?.pendingApproval();
 				return pending === undefined ? null : toPendingApproval(pending);
 			},
 			...(deps.randomBytes === undefined ? {} : { randomBytes: deps.randomBytes }),
@@ -165,30 +158,31 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 			...(deps.zombieTimeoutMs === undefined ? {} : { zombieTimeoutMs: deps.zombieTimeoutMs }),
 			scheduler: this.#scheduler,
 			tools: buildRealtimeInteractionTools(),
+			verifyTarget: (targetId) =>
+				verifyRealtimeSessionTarget({
+					invokeRpc: this.#deps.invokeRpc,
+					scheduler: this.#scheduler,
+					targetId,
+				}),
 		});
 	}
 
 	async refreshLiveFence(targetId: string): Promise<void> {
-		const inFlight = this.#fenceRefresh.get(targetId);
-		if (inFlight !== undefined) return await inFlight;
-		const refresh = (async () => {
-			try {
-				const raw = await this.#deps.invokeRpc(DEVICE_FENCE_STATE_RPC, { targetId });
-				const fence = toLiveFence(DeviceTargetFenceStateSchema.parse(raw));
-				if (fence === undefined) this.#fences.delete(targetId);
-				else this.#fences.set(targetId, fence);
-			} catch (error) {
-				this.#fences.delete(targetId);
-				this.#runtimeLog.warn("realtime live fence refresh failed", {
-					error: messageOf(error),
-					targetId,
-				});
-			}
-		})().finally(() => {
-			this.#fenceRefresh.delete(targetId);
-		});
-		this.#fenceRefresh.set(targetId, refresh);
-		return await refresh;
+		await refreshTargetLiveFence(
+			{
+				epochs: this.#fenceEpochs,
+				fences: this.#fences,
+				inFlight: this.#fenceRefresh,
+				invokeRpc: this.#deps.invokeRpc,
+				onWarn: (error, target) =>
+					this.#runtimeLog.warn("realtime live fence refresh failed", {
+						error: messageOf(error),
+						targetId: target,
+					}),
+				scheduler: this.#scheduler,
+			},
+			targetId,
+		);
 	}
 
 	async createSession(
@@ -213,6 +207,23 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 				orphaned: true,
 				reason: "stop",
 			});
+			if (error instanceof RealtimeSessionError && error.code === "TARGET_UNAVAILABLE") {
+				await this.#safeAudit({
+					action: "realtime.session.create",
+					actorId: sessionCaller.operatorId,
+					actorKind: "user",
+					payload: {
+						code: "TARGET_UNAVAILABLE",
+						conversationId: handle.conversationId,
+						stage: "post_handshake_fence",
+						targetId: handle.targetId,
+					},
+					reason: "TARGET_UNAVAILABLE",
+					result: "denied",
+					targetId: ticket.realtimeSessionId,
+					targetKind: "realtime-session",
+				});
+			}
 			throw error;
 		}
 		return ticket;
@@ -221,36 +232,25 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 	listSessions(): readonly RealtimeSessionSummary[] {
 		return this.#manager.listSessions();
 	}
-
 	status(realtimeSessionId: string): RealtimeSessionSummary | null {
 		return (
-			this.#manager
-				.listSessions()
-				.find((summary) => summary.realtimeSessionId === realtimeSessionId) ?? null
+			this.#manager.listSessions().find((s) => s.realtimeSessionId === realtimeSessionId) ?? null
 		);
 	}
-
 	async refreshToken(realtimeSessionId: string): Promise<RealtimeTokenRefreshOutput> {
 		return await this.#manager.refreshToken(realtimeSessionId);
 	}
-
 	async stopSession(
 		realtimeSessionId: string,
 	): Promise<RealtimeStopSessionOutput & { readonly usage?: unknown }> {
-		return await this.#manager.stopSession(realtimeSessionId, {
-			orphaned: true,
-			reason: "stop",
-		});
+		return await this.#manager.stopSession(realtimeSessionId, { orphaned: true, reason: "stop" });
 	}
-
 	heartbeat(realtimeSessionId: string): boolean {
 		return this.#manager.heartbeat(realtimeSessionId);
 	}
-
 	async detachControlSocket(realtimeSessionId: string): Promise<void> {
 		await this.#manager.detachControlSocket(realtimeSessionId);
 	}
-
 	async teardownByToken(
 		realtimeSessionId: string,
 		teardownToken: string,
@@ -272,9 +272,7 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 					realtimeSessionId,
 					type: "realtime.approval",
 				});
-			} catch {
-				// A dead control socket is detached by the route close handler.
-			}
+			} catch {}
 		}
 		return true;
 	}
@@ -303,8 +301,7 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 
 	async resolveApproval(input: RealtimeApprovalResolveInput): Promise<RealtimePortFunctionResult> {
 		const ownerId = this.#approvalOwners.get(input.approvalId);
-		const state = ownerId === undefined ? undefined : this.#sessions.get(ownerId);
-		const bridge = state?.toolBridge;
+		const bridge = ownerId === undefined ? undefined : this.#sessions.get(ownerId)?.toolBridge;
 		if (ownerId === undefined || bridge === undefined) {
 			await this.#safeAudit({
 				action: "realtime.approval.resolve",
@@ -338,16 +335,17 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 	}
 
 	async #performShutdown(): Promise<void> {
-		const activeCount = this.#sessions.size;
-		this.#runtimeLog.info("stopping realtime coordinator", { activeCount });
+		this.#runtimeLog.info("stopping realtime coordinator", { activeCount: this.#sessions.size });
 		const stopped = await this.#manager.shutdown();
 		for (const realtimeSessionId of Array.from(this.#sessions.keys())) {
 			await this.#onSessionStopped(realtimeSessionId, {
 				orphaned: true,
 				reason: "shutdown",
+				targetId: null,
 			});
 		}
 		this.#fences.clear();
+		this.#fenceEpochs.clear();
 		this.#approvalOwners.clear();
 		this.#speechEpochs.clear();
 		this.#fenceRefresh.clear();
@@ -421,11 +419,31 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 		const realtimeSessionId = handle.realtimeSessionId;
 		if (handle.targetId !== null) {
 			await this.refreshLiveFence(handle.targetId);
+			if (!this.#fences.has(handle.targetId)) {
+				throw new RealtimeSessionError(
+					"TARGET_UNAVAILABLE",
+					"The selected device target disconnected during session startup.",
+				);
+			}
 			if (state.closing) return;
 			state.poller?.start();
 		}
 		if (handle.transport !== "server_ws") return;
-		const bridge = this.#createWsBridge(handle, realtimeSessionId, enableVideo, () => state);
+		const bridge = createCoordinatorWsBridge({
+			broker: this.#broker,
+			enableVideo,
+			handle,
+			isClosing: () => state.closing,
+			onBroadcast: (event) => this.#broadcast(realtimeSessionId, event),
+			onDisconnectStop: () => {
+				void this.#manager
+					.stopSession(realtimeSessionId, { orphaned: true, reason: "ws_disconnect" })
+					.catch(() => {});
+			},
+			onFunctionCall: (call) => this.#handleWsFunctionCall(realtimeSessionId, call),
+			onWarn: (msg, meta) => this.#runtimeLog.warn(msg, meta),
+			scheduler: this.#scheduler,
+		});
 		state.wsBridge = bridge;
 		void bridge.connect().catch((error: unknown) => {
 			if (state.closing) return;
@@ -436,53 +454,6 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 			void this.#manager
 				.stopSession(realtimeSessionId, { orphaned: true, reason: "ws_disconnect" })
 				.catch(() => {});
-		});
-	}
-
-	#createWsBridge(
-		handle: RealtimeSessionHandle,
-		realtimeSessionId: string,
-		enableVideo: boolean,
-		state: () => RealtimeSessionRuntime,
-	): RealtimeWsBridge {
-		return new RealtimeWsBridge({
-			broker: this.#broker,
-			enableVideo,
-			interactionId: handle.interactionId,
-			modelId: handle.modelId,
-			onClose: (event) => {
-				if (state().closing) return;
-				this.#runtimeLog.warn("realtime provider websocket closed", {
-					code: event.code,
-					realtimeSessionId,
-				});
-				void this.#manager
-					.stopSession(realtimeSessionId, { orphaned: true, reason: "ws_disconnect" })
-					.catch(() => {});
-			},
-			onError: (error) => {
-				this.#runtimeLog.warn("realtime provider websocket error", {
-					error: messageOf(error),
-					realtimeSessionId,
-				});
-			},
-			onFunctionCall: (call) => this.#handleWsFunctionCall(realtimeSessionId, call),
-			onOutputAudio: (chunk) => {
-				if (chunk.data.length === 0) return;
-				this.#broadcast(
-					realtimeSessionId,
-					buildRealtimeAudioOutputEvent(realtimeSessionId, chunk.data),
-				);
-			},
-			onOutputInterrupted: (info) => {
-				this.#broadcast(
-					realtimeSessionId,
-					buildRealtimeAudioInterruptedEvent(realtimeSessionId, info.flushedBytes),
-				);
-			},
-			providerId: handle.providerId,
-			scheduler: this.#scheduler,
-			usageTracker: handle.usageTracker,
 		});
 	}
 
@@ -554,7 +525,7 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 		const epoch = this.#speechEpochs.get(realtimeSessionId) ?? 0;
 		const rawReference = (toolCall.arguments as { readonly referenceFrameSeq?: unknown })
 			.referenceFrameSeq;
-		const input: RealtimeToolInvokeInput = {
+		const result = await this.#invokeSessionTool(session, {
 			call: toolCall,
 			fence: {
 				callId: call.callId,
@@ -564,8 +535,7 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 				...(typeof rawReference === "number" ? { referenceFrameSeq: rawReference } : {}),
 			},
 			realtimeSessionId,
-		};
-		const result = await this.#invokeSessionTool(session, input);
+		});
 		return { isError: result.is_error, result: recordOf(result.result) };
 	}
 
@@ -635,9 +605,7 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 		for (const socket of state.subscribers) {
 			try {
 				socket.send(event);
-			} catch {
-				// The route close handler removes dead control sockets.
-			}
+			} catch {}
 		}
 	}
 
@@ -648,6 +616,15 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 		state.poller?.stop();
 		state.toolBridge?.dispose();
 		this.#speechEpochs.delete(realtimeSessionId);
+		if (
+			info.targetId !== null &&
+			!this.#manager
+				.listSessions()
+				.some((s) => s.realtimeSessionId !== realtimeSessionId && s.targetId === info.targetId)
+		) {
+			this.#fences.delete(info.targetId);
+			this.#fenceEpochs.delete(info.targetId);
+		}
 		for (const [approvalId, ownerId] of this.#approvalOwners) {
 			if (ownerId === realtimeSessionId) this.#approvalOwners.delete(approvalId);
 		}
@@ -675,9 +652,7 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 	async #safeAudit(entry: AuditEntry): Promise<void> {
 		try {
 			await this.#audit?.(entry);
-		} catch {
-			// Audit availability must not change privileged realtime outcomes.
-		}
+		} catch {}
 	}
 }
 

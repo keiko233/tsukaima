@@ -181,7 +181,7 @@ function resolveTargetFenceStateSync(
 			devicePreemptSeq: session.devicePreemptSeq ?? 0,
 			platform: target.platform,
 			resolution: target.resolution,
-			supported: true,
+			supported: target.capabilities.includes("frame.capture"),
 			topologyVersion: session.topologyVersion ?? 1,
 			tskbExtFenceV1: true,
 		});

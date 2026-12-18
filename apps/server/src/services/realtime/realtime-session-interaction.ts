@@ -9,6 +9,7 @@ import {
 	isRecord,
 	isTerminalCancelError,
 	REALTIME_DEFAULT_SYSTEM_INSTRUCTION,
+	REALTIME_VOICE_ONLY_SYSTEM_INSTRUCTION,
 	RealtimeSessionError,
 	type CancelAttemptResult,
 	type RealtimeSessionModelBroker,
@@ -75,7 +76,12 @@ export async function resolveRealtimePrompt(
 		modelId,
 		providerId,
 		targetId: input.targetId ?? null,
-	})) ?? { baseInstruction: REALTIME_DEFAULT_SYSTEM_INSTRUCTION };
+	})) ?? {
+		baseInstruction:
+			input.targetId === undefined
+				? REALTIME_VOICE_ONLY_SYSTEM_INSTRUCTION
+				: REALTIME_DEFAULT_SYSTEM_INSTRUCTION,
+	};
 	return {
 		baseInstruction: context.baseInstruction,
 		...(context.personaName === undefined ? {} : { personaName: context.personaName }),

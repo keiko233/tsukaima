@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { client } from "@/lib/api";
 import { runtimeWsUrl } from "@/lib/runtime-url";
 import {
+	classifyRealtimeCreateError,
 	evaluateRealtimeApprovalControl,
+	isRealtimeHardwareUnavailableReason,
 	parseRealtimeCaptionEvent,
 	realtimeApprovalDeadlineDelays,
 	reconcileRealtimeApprovalArmState,
@@ -17,18 +19,20 @@ import {
 	type RealtimeCopilotStatus,
 } from "./realtime-copilot-logic";
 import {
+	bindRealtimeControlSocket,
+	createBrowserWebRtcClient,
 	createLiveRealtimeSession,
 	enqueueFrame,
 	enqueuePrivacyBlock,
-	invokeRealtimeFunction,
 	prepareLiveCanvas,
+	requestRealtimeMicrophoneStream,
 	sendWsJson,
+	stopLiveSessionGracefully,
 	stopMediaStream,
 	stopSessionByBeacon,
 	teardownLiveSessionResources,
 	type LiveRealtimeSession,
 } from "./realtime-copilot-session-runtime";
-import { TsukaimaLiveWebRtcClient } from "./realtime-webrtc-client";
 import { applyCaption, createRollingCaptions, type RollingCaptionsState } from "./rolling-captions";
 
 const DEFAULT_NOW = () => Date.now();
@@ -43,26 +47,28 @@ interface CloseLiveSessionOptions {
 export interface UseRealtimeCopilotSessionOptions {
 	readonly conversationId: string;
 	readonly now?: (() => number) | undefined;
+	readonly onTargetError?: (() => void) | undefined;
 	readonly targetId?: string | undefined;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: undefined;
 }
 
 export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOptions) {
 	const { conversationId, targetId } = options;
 	const now = options.now ?? DEFAULT_NOW;
+	const onTargetErrorRef = useRef(options.onTargetError);
+	onTargetErrorRef.current = options.onTargetError;
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const liveRef = useRef<LiveRealtimeSession | null>(null);
 	const generationRef = useRef(0);
 	const mountedRef = useRef(true);
 	const startInFlightRef = useRef(false);
+	const stopInFlightRef = useRef<{
+		readonly realtimeSessionId: string;
+		readonly teardownToken: string;
+	} | null>(null);
 	const [status, setStatus] = useState<RealtimeCopilotStatus>("idle");
 	const [errorKey, setErrorKey] = useState<RealtimeCopilotErrorKey | null>(null);
 	const [captions, setCaptions] = useState<RollingCaptionsState>(() => createRollingCaptions());
+	const [videoVisible, setVideoVisible] = useState(false);
 	const [privacyBlocked, setPrivacyBlocked] = useState(false);
 	const [pendingApproval, setPendingApproval] = useState<RealtimePendingApproval | null>(null);
 	const [approvalArm, setApprovalArm] = useState<RealtimeApprovalArmState | null>(null);
@@ -70,7 +76,7 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 	const [resolvingApprovalId, setResolvingApprovalId] = useState<string | null>(null);
 
 	const markLiveIfReady = useCallback((live: LiveRealtimeSession) => {
-		if (live.closed || liveRef.current !== live) return;
+		if (live.closed || live.stopping || liveRef.current !== live) return;
 		if (live.wsReady && live.rtcReady) setStatus("live");
 	}, []);
 
@@ -114,6 +120,7 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 			if (liveRef.current === live) liveRef.current = null;
 			if (!teardownLiveSessionResources(live, closeOptions.beacon)) return;
 			if (!closeOptions.updateStatus) return;
+			setVideoVisible(false);
 			setPrivacyBlocked(false);
 			setPendingApproval(null);
 			setApprovalArm(null);
@@ -124,12 +131,29 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 		[],
 	);
 
+	const blankVideo = useCallback(() => {
+		const live = liveRef.current;
+		if (live === null || live.closed || live.stopping) {
+			setVideoVisible(false);
+			setPrivacyBlocked(false);
+			return;
+		}
+		enqueuePrivacyBlock(live, () => {
+			setVideoVisible(false);
+			setPrivacyBlocked(false);
+		});
+	}, []);
+
 	const start = useCallback(async () => {
-		if (liveRef.current !== null || startInFlightRef.current) return;
+		if (liveRef.current !== null || startInFlightRef.current || stopInFlightRef.current !== null) {
+			return;
+		}
 		startInFlightRef.current = true;
 		const generation = ++generationRef.current;
+		const enableVideo = targetId !== undefined;
 		setStatus("starting");
 		setErrorKey(null);
+		setVideoVisible(false);
 		setPrivacyBlocked(false);
 		setCaptions(createRollingCaptions());
 		clearApproval();
@@ -138,30 +162,16 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 		let live: LiveRealtimeSession | null = null;
 		let stage: RealtimeCopilotErrorKey = "mic";
 		try {
-			if (
-				typeof navigator === "undefined" ||
-				typeof navigator.mediaDevices?.getUserMedia !== "function"
-			) {
-				throw new Error("MIC_UNAVAILABLE");
-			}
-			micStream = await navigator.mediaDevices.getUserMedia({
-				audio: {
-					autoGainControl: true,
-					channelCount: 1,
-					echoCancellation: true,
-					noiseSuppression: true,
-				},
-			});
+			const mic = await requestRealtimeMicrophoneStream();
+			micStream = mic.stream;
 			if (generation !== generationRef.current || !mountedRef.current) {
 				stopMediaStream(micStream);
 				return;
 			}
-			const micTrack = micStream.getAudioTracks()[0];
-			if (micTrack === undefined) throw new Error("MIC_TRACK_UNAVAILABLE");
 			stage = "session";
 			ticket = await client.admin.realtime.createSession({
 				conversationId,
-				enableVideo: true,
+				enableVideo,
 				transport: "webrtc",
 				...(targetId === undefined ? {} : { targetId }),
 			});
@@ -183,58 +193,36 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 				),
 			);
 			let activeLive: LiveRealtimeSession | null = null;
-			const handleProviderEvent = (event: Record<string, unknown>): void => {
-				const current = activeLive;
-				if (current === null || current.closed) return;
-				const caption = parseRealtimeCaptionEvent(event);
-				if (caption !== null) {
-					setCaptions((previous) => applyCaption(previous, caption, now()));
-				}
-				const type =
-					typeof event.event_type === "string"
-						? event.event_type
-						: typeof event.type === "string"
-							? event.type
-							: "";
-				if (type === "interaction.requires_reconnection") {
-					current.rtcReady = false;
-					setStatus("reconnecting");
-				} else if (type === "interaction.connected") {
-					current.rtcReady = true;
-					markLiveIfReady(current);
-					void current.audio.play().catch(() => {});
-				}
-			};
-			const webRtc = new TsukaimaLiveWebRtcClient({
-				ticket: sessionTicket,
-				micTrack,
+			const webRtc = createBrowserWebRtcClient({
+				audio,
+				enableVideo,
+				getActiveLive: () => activeLive,
 				micStream,
-				audioElement: audio,
-				createPeerConnection: (configuration) => new RTCPeerConnection(configuration),
-				createMediaStream: (tracks) =>
-					tracks === undefined ? new MediaStream() : new MediaStream([...tracks]),
-				fetch: (url, init) => globalThis.fetch(url, init),
-				setTimeout: (handler, delayMs) =>
-					globalThis.setTimeout(handler, delayMs) as unknown as number,
-				clearTimeout: (handle) =>
-					globalThis.clearTimeout(handle as unknown as ReturnType<typeof setTimeout>),
-				now: () => now(),
-				onFunctionCall: async (call) =>
-					activeLive === null || activeLive.closed
-						? {
-								isError: true,
-								result: {
-									aborted: true,
-									code: "SESSION_CLOSED",
-									reason: "session_closed",
-								},
-							}
-						: await invokeRealtimeFunction(activeLive, call),
-				onEvent: handleProviderEvent,
-				refreshToken: async () =>
-					await client.admin.realtime.refreshToken({
-						realtimeSessionId: sessionTicket.realtimeSessionId,
-					}),
+				micTrack: mic.track,
+				now,
+				onEvent: (event) => {
+					const current = activeLive;
+					if (current === null || current.closed || current.stopping) return;
+					const caption = parseRealtimeCaptionEvent(event);
+					if (caption !== null) {
+						setCaptions((previous) => applyCaption(previous, caption, now()));
+					}
+					const type =
+						typeof event.event_type === "string"
+							? event.event_type
+							: typeof event.type === "string"
+								? event.type
+								: "";
+					if (type === "interaction.requires_reconnection") {
+						current.rtcReady = false;
+						setStatus("reconnecting");
+					} else if (type === "interaction.connected") {
+						current.rtcReady = true;
+						markLiveIfReady(current);
+						void current.audio.play().catch(() => {});
+					}
+				},
+				ticket: sessionTicket,
 			});
 			live = createLiveRealtimeSession({
 				audio,
@@ -246,88 +234,81 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 			});
 			activeLive = live;
 			liveRef.current = live;
-			const handleControlMessage = (message: Record<string, unknown>): void => {
-				const current = activeLive;
-				if (current === null || current.closed) return;
-				const type = typeof message.type === "string" ? message.type : "";
-				switch (type) {
-					case "realtime.ready": {
-						current.wsReady = true;
-						sendWsJson(current.ws, { type: "ping" });
-						markLiveIfReady(current);
-						break;
-					}
-					case "realtime.ping": {
-						sendWsJson(current.ws, { type: "pong" });
-						break;
-					}
-					case "realtime.frame": {
-						enqueueFrame(current, message, () => setPrivacyBlocked(false));
-						break;
-					}
-					case "realtime.frame.privacy_blocked": {
-						enqueuePrivacyBlock(current, () => setPrivacyBlocked(true));
-						break;
-					}
-					case "realtime.approval": {
-						if (message.pendingApproval === null || message.pendingApproval === undefined) {
-							applyPendingApproval(null);
-							break;
-						}
-						const parsed = realtimePendingApprovalSchema.safeParse(message.pendingApproval);
-						if (parsed.success) applyPendingApproval(parsed.data);
-						break;
-					}
-					case "realtime.session.closed": {
-						const reason = typeof message.reason === "string" ? message.reason : "";
-						const normal =
-							reason === "stop" ||
-							reason === "beacon" ||
-							reason === "hard_deadline" ||
-							reason === "shutdown";
-						closeLiveSession(current, {
+			bindRealtimeControlSocket(live, {
+				onClose: () => {
+					if (activeLive !== null) {
+						closeLiveSession(activeLive, {
 							beacon: false,
-							errorKey: normal ? null : "connection",
-							status: normal ? "stopped" : "error",
+							errorKey: "connection",
+							status: "error",
 							updateStatus: true,
 						});
-						break;
 					}
-				}
-			};
-			ws.addEventListener("message", (event) => {
-				if (typeof event.data !== "string" || live === null || live.closed) return;
-				let parsed: unknown;
-				try {
-					parsed = JSON.parse(event.data);
-				} catch {
-					return;
-				}
-				const record = asRecord(parsed);
-				if (record !== undefined) handleControlMessage(record);
-			});
-			ws.addEventListener("error", () => {
-				if (live !== null && !live.closed) setErrorKey("connection");
-			});
-			ws.addEventListener("close", () => {
-				if (live === null || live.closed) return;
-				closeLiveSession(live, {
-					beacon: false,
-					errorKey: "connection",
-					status: "error",
-					updateStatus: true,
-				});
+				},
+				onError: () => setErrorKey("connection"),
+				onMessage: (message) => {
+					const current = activeLive;
+					if (current === null || current.closed || current.stopping) return;
+					switch (typeof message.type === "string" ? message.type : "") {
+						case "realtime.ready":
+							current.wsReady = true;
+							sendWsJson(current.ws, { type: "ping" });
+							markLiveIfReady(current);
+							break;
+						case "realtime.ping":
+							sendWsJson(current.ws, { type: "pong" });
+							break;
+						case "realtime.frame":
+							enqueueFrame(current, message, () => {
+								setVideoVisible(true);
+								setPrivacyBlocked(false);
+							});
+							break;
+						case "realtime.frame.privacy_blocked": {
+							const showBadge = !isRealtimeHardwareUnavailableReason(message.reason);
+							enqueuePrivacyBlock(current, () => {
+								setVideoVisible(false);
+								setPrivacyBlocked(showBadge);
+							});
+							break;
+						}
+						case "realtime.approval": {
+							if (message.pendingApproval === null || message.pendingApproval === undefined) {
+								applyPendingApproval(null);
+								break;
+							}
+							const parsed = realtimePendingApprovalSchema.safeParse(message.pendingApproval);
+							if (parsed.success) applyPendingApproval(parsed.data);
+							break;
+						}
+						case "realtime.session.closed": {
+							const reason = typeof message.reason === "string" ? message.reason : "";
+							const normal =
+								reason === "stop" ||
+								reason === "beacon" ||
+								reason === "hard_deadline" ||
+								reason === "shutdown";
+							closeLiveSession(current, {
+								beacon: false,
+								errorKey: normal ? null : "connection",
+								status: normal ? "stopped" : "error",
+								updateStatus: true,
+							});
+							break;
+						}
+					}
+				},
 			});
 			void webRtc
 				.connect()
 				.then(() => {
-					if (live === null || live.closed) return;
+					if (live === null || live.closed || live.stopping) return;
 					live.rtcReady = true;
 					markLiveIfReady(live);
 					void live.audio.play().catch(() => {});
 				})
 				.catch(() => {
-					if (live === null || live.closed) return;
+					if (live === null || live.closed || live.stopping) return;
 					closeLiveSession(live, {
 						beacon: true,
 						errorKey: "connection",
@@ -335,7 +316,9 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 						updateStatus: true,
 					});
 				});
-		} catch {
+		} catch (error) {
+			const mappedStage = stage === "session" ? classifyRealtimeCreateError(error) : stage;
+			if (mappedStage === "target") onTargetErrorRef.current?.();
 			if (live !== null) {
 				closeLiveSession(live, {
 					beacon: true,
@@ -349,7 +332,7 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 			stopMediaStream(micStream);
 			if (generation === generationRef.current && mountedRef.current) {
 				setStatus("error");
-				setErrorKey(stage);
+				setErrorKey(mappedStage);
 			}
 		} finally {
 			startInFlightRef.current = false;
@@ -369,20 +352,35 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 		const live = liveRef.current;
 		if (live === null) {
 			setStatus((previous) =>
-				previous === "starting" || previous === "connecting" || previous === "live"
+				previous === "starting" ||
+				previous === "connecting" ||
+				previous === "live" ||
+				previous === "reconnecting"
 					? "stopped"
 					: previous,
 			);
 			return;
 		}
+		if (live.stopping || live.closed) return;
+		if (live.teardownToken !== null) {
+			stopInFlightRef.current = {
+				realtimeSessionId: live.realtimeSessionId,
+				teardownToken: live.teardownToken,
+			};
+		}
 		setStatus("stopping");
-		closeLiveSession(live, {
-			beacon: true,
-			errorKey: null,
-			status: "stopped",
-			updateStatus: true,
+		setVideoVisible(false);
+		setPrivacyBlocked(false);
+		clearApproval();
+		void stopLiveSessionGracefully(live).finally(() => {
+			stopInFlightRef.current = null;
+			if (liveRef.current === live) liveRef.current = null;
+			if (mountedRef.current) {
+				setErrorKey(null);
+				setStatus("stopped");
+			}
 		});
-	}, [closeLiveSession]);
+	}, [clearApproval]);
 
 	const resolveApproval = useCallback(
 		async (decision: RealtimeApprovalDecision) => {
@@ -439,30 +437,27 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 
 	useEffect(() => {
 		mountedRef.current = true;
-		const onPageHide = (): void => {
+		const flushUnloadTeardown = (): void => {
 			const live = liveRef.current;
-			if (live === null) return;
-			closeLiveSession(live, {
-				beacon: true,
-				errorKey: null,
-				status: "stopped",
-				updateStatus: false,
-			});
-		};
-		window.addEventListener("pagehide", onPageHide);
-		return () => {
-			mountedRef.current = false;
-			generationRef.current += 1;
-			window.removeEventListener("pagehide", onPageHide);
-			const live = liveRef.current;
-			if (live !== null) {
+			const pendingStop = stopInFlightRef.current;
+			stopInFlightRef.current = null;
+			if (live !== null && !live.closed) {
 				closeLiveSession(live, {
 					beacon: true,
 					errorKey: null,
 					status: "stopped",
 					updateStatus: false,
 				});
+			} else if (pendingStop !== null) {
+				stopSessionByBeacon(pendingStop.realtimeSessionId, pendingStop.teardownToken);
 			}
+		};
+		window.addEventListener("pagehide", flushUnloadTeardown);
+		return () => {
+			mountedRef.current = false;
+			generationRef.current += 1;
+			window.removeEventListener("pagehide", flushUnloadTeardown);
+			flushUnloadTeardown();
 		};
 	}, [closeLiveSession]);
 
@@ -476,6 +471,7 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 	return {
 		approvalControl,
 		approvalResolving,
+		blankVideo,
 		canvasRef,
 		captions,
 		errorKey,
@@ -485,5 +481,6 @@ export function useRealtimeCopilotSession(options: UseRealtimeCopilotSessionOpti
 		start,
 		status,
 		stop,
+		videoVisible,
 	};
 }

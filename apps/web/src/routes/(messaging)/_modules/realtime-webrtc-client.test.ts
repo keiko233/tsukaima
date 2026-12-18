@@ -205,6 +205,7 @@ interface HarnessOptions {
 	fetch?: (call: FetchCall, index: number) => Promise<Pick<Response, "json" | "ok" | "status">>;
 	autoConnect?: boolean;
 	completeIce?: boolean;
+	enableVideo?: boolean;
 	initialVideoTrack?: MediaStreamTrack | null;
 }
 
@@ -255,6 +256,7 @@ function createHarness(options: HarnessOptions = {}) {
 		ticket,
 		micTrack,
 		micStream,
+		...(options.enableVideo === undefined ? {} : { enableVideo: options.enableVideo }),
 		initialVideoTrack: options.initialVideoTrack,
 		audioElement,
 		createPeerConnection,
@@ -715,5 +717,14 @@ describe("TsukaimaLiveWebRtcClient token refresh", () => {
 		const h = createHarness({ tokenExpiresInMs: 100_000 });
 		await expect(h.client.connect()).rejects.toThrow("REALTIME_AUTH_TOKEN_EXPIRED");
 		expect(h.fetchCalls).toHaveLength(0);
+	});
+
+	test("skips adding a sendonly video transceiver in voice-only mode (enableVideo: false)", async () => {
+		const h = await connected({ enableVideo: false });
+		expect(h.pc.transceivers).toHaveLength(1);
+		expect(h.pc.transceivers[0]?.kind).toBe("audio");
+		await expect(
+			h.client.setVideoTrack(makeTrack("video", "unused-video")),
+		).resolves.toBeUndefined();
 	});
 });

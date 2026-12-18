@@ -19,7 +19,13 @@ export type RealtimeCopilotStatus =
 	| "stopped"
 	| "error";
 
-export type RealtimeCopilotErrorKey = "approval" | "connection" | "generic" | "mic" | "session";
+export type RealtimeCopilotErrorKey =
+	| "approval"
+	| "connection"
+	| "generic"
+	| "mic"
+	| "session"
+	| "target";
 
 export type RealtimeApprovalDecision = "approve" | "deny";
 
@@ -41,6 +47,30 @@ export interface RealtimeApprovalControlState {
 export interface RealtimeApprovalDeadlineDelays {
 	readonly armInMs: number | undefined;
 	readonly expireInMs: number | undefined;
+}
+
+export function isRealtimeHardwareUnavailableReason(reason: unknown): boolean {
+	return reason === "TARGET_UNAVAILABLE" || reason === "FRAME_UNAVAILABLE";
+}
+
+export function classifyRealtimeCreateError(error: unknown): "session" | "target" {
+	const record = asRecord(error);
+	const code = typeof record?.code === "string" ? record.code : "";
+	const status = typeof record?.status === "number" ? record.status : 0;
+	const message =
+		typeof record?.message === "string"
+			? record.message
+			: error instanceof Error
+				? error.message
+				: "";
+	if (
+		code === "BAD_REQUEST" ||
+		status === 400 ||
+		/device target|target_unavailable/iu.test(message)
+	) {
+		return "target";
+	}
+	return "session";
 }
 
 function approvalExpiryMs(expiresAt: string, mountedAtMs: number, ttlMs: number): number {
@@ -99,7 +129,6 @@ export function evaluateRealtimeApprovalControl(
 	};
 }
 
-/** Delays until the arm and expiry boundaries, or `undefined` when already past. */
 export function realtimeApprovalDeadlineDelays(
 	arm: RealtimeApprovalArmState | null,
 	nowMs: number,
@@ -223,7 +252,6 @@ function transcriptionCaption(
 	return text ? { interim, source, text } : null;
 }
 
-/** Extracts rolling-caption deltas from Gemini Live and simplified transcript events. */
 export function parseRealtimeCaptionEvent(event: Record<string, unknown>): CaptionEvent | null {
 	const type = firstString(event.event_type, event.type)?.toLowerCase() ?? "";
 	const serverContent = asRecord(event.server_content) ?? asRecord(event.serverContent);
