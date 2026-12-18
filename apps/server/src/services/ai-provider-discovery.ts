@@ -10,6 +10,10 @@ import {
 	type AiProviderReasoningLevel,
 } from "@tsukaima/contracts";
 import type { Logger } from "../logging.ts";
+import { discoverGeminiModels } from "./ai-provider-live-catalog.ts";
+
+export { syncAiProviderModels } from "./ai-provider-live-catalog.ts";
+export type { SyncAiProviderModelsResult } from "./ai-provider-live-catalog.ts";
 
 export const DEFAULT_PROVIDER_BASE_URLS: Readonly<
 	Record<Exclude<AiProviderKind, "openai-compatible">, string>
@@ -30,18 +34,11 @@ export interface AiProviderDiscoveryOptions {
 	readonly probeEmbeddings?: boolean | undefined;
 }
 
-export interface SyncAiProviderModelsResult {
-	readonly addedCount: number;
-	readonly models: readonly AiProviderModel[];
-	readonly removedCount: number;
-	readonly updatedCount: number;
-}
-
-interface ModelRecord {
+export interface ModelRecord {
 	readonly [key: string]: unknown;
 }
 
-interface ModelsResponse {
+export interface ModelsResponse {
 	readonly data?: readonly ModelRecord[];
 	readonly first_id?: string;
 	readonly has_more?: boolean;
@@ -49,22 +46,23 @@ interface ModelsResponse {
 	readonly models?: readonly ModelRecord[];
 }
 
-const REASONING_MODEL_PATTERN =
+export const REASONING_MODEL_PATTERN =
 	/(?:^|[/_.-])(?:o[134](?:-|$)|reason|think|deepseek-r1|deepseek-v4|qwq|qwen[34]|magistral|magi|gemini-(?:2\.5|[34])|claude-(?:opus|sonnet|haiku)-[45]|claude-3-7|gpt-[56](?:[.-]|$)|grok-[45])/iu;
-const IMAGE_MODEL_PATTERN =
+export const IMAGE_MODEL_PATTERN =
 	/(?:vision|llava|pixtral|gemma3|qwen(?:2\.5|3|4)?-vl|vl-|gpt-4o|gpt-4\.1|gemini|claude-(?:opus-|sonnet-|haiku-)?(?:3|4|5)|glm-4(?:\.\d+)?v|internvl)/iu;
 const EMBEDDING_MODEL_PATTERN = /(?:^|[/_.-])(?:embed(?:ding)?|bge-|e5-|gte-|text-embedding)/iu;
 const TTS_MODEL_PATTERN = /(?:^|[/_.-])(?:tts|speech-|voice|audio-speech|cosyvoice|chattts)/iu;
 const TRANSCRIBE_MODEL_PATTERN = /(?:^|[/_.-])(?:whisper|transcribe|asr|speech-to-text|stt)/iu;
 const IMAGE_GENERATION_PATTERN =
 	/(?:^|[/_.-])(?:dall-?e|gpt-image|imagen|flux|stable-diffusion|sdxl|kolors|seedream|midjourney|qwen-image|hunyuan-image)/iu;
-const VIDEO_GENERATION_PATTERN =
+export const VIDEO_GENERATION_PATTERN =
 	/(?:^|[/_.-])(?:kling|veo|sora|hailuo|minimax-video|video-|hunyuan-video|wan-?(?:2)?|seedance|runway|luma)/iu;
 const CLASSIFIER_MODEL_PATTERN =
 	/(?:^|[/_.-])(?:decision|classifier|classify|system-?one|jev-|router|moderation|guard)/iu;
-const VISION_CAPABLE_FAMILIES =
+export const VISION_CAPABLE_FAMILIES =
 	/(?:gemini-(?:[234]|pro|flash)|claude-(?:opus-|sonnet-|haiku-)?(?:3|4|5)|gpt-4o|gpt-4\.1|gpt-[56](?:[.-]|$)|qwen[34]?-?(?:vl|max)|internvl|pixtral)/iu;
-const AUDIO_INPUT_PATTERN = /(?:^|[/_.-])(?:audio|omni|realtime|gpt-4o-audio|gemini-[234])/iu;
+export const AUDIO_INPUT_PATTERN =
+	/(?:^|[/_.-])(?:audio|omni|realtime|gpt-4o-audio|gemini-[234])/iu;
 
 /**
  * Embedding ids worth probing on endpoints whose `/models` omits them. The probe is a real
@@ -84,7 +82,7 @@ export function createAiProviderModel(
 	return aiProviderModelSchema.parse({ id, ...overrides });
 }
 
-function positiveInteger(...values: readonly unknown[]): number | undefined {
+export function positiveInteger(...values: readonly unknown[]): number | undefined {
 	for (const value of values) {
 		if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
 	}
@@ -97,7 +95,7 @@ function stringArray(value: unknown): readonly string[] {
 		: [];
 }
 
-function stringSet(values: unknown): ReadonlySet<string> {
+export function stringSet(values: unknown): ReadonlySet<string> {
 	return new Set(stringArray(values).map((value) => value.toLowerCase()));
 }
 
@@ -107,11 +105,11 @@ function readRecord(value: unknown): Record<string, unknown> | undefined {
 		: undefined;
 }
 
-function readText(value: unknown): string | undefined {
+export function readText(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-function readBoolean(value: unknown): boolean | undefined {
+export function readBoolean(value: unknown): boolean | undefined {
 	return typeof value === "boolean" ? value : undefined;
 }
 
@@ -192,7 +190,7 @@ function collectModalities(
 	);
 }
 
-function parseModelType(record: ModelRecord, id: string): AiProviderModelType {
+export function parseModelType(record: ModelRecord, id: string): AiProviderModelType {
 	const declared =
 		readText(record.type) ?? readText(record.model_type) ?? readText(record.modelType);
 	if (declared !== undefined) {
@@ -284,11 +282,11 @@ function inferCapabilities(
 	const supportsTts =
 		readBoolean(record.supports_tts) ??
 		readBoolean(record.tts) ??
-		(output.has("audio") || TTS_MODEL_PATTERN.test(id));
+		(!id.includes("live-") && (output.has("audio") || TTS_MODEL_PATTERN.test(id)));
 	const supportsTranscribe =
 		readBoolean(record.supports_transcribe) ??
 		readBoolean(record.transcribe) ??
-		(TRANSCRIBE_MODEL_PATTERN.test(id) || modelType === "audio");
+		(!id.includes("live-") && (TRANSCRIBE_MODEL_PATTERN.test(id) || modelType === "audio"));
 	const supportsAudioOutput = readBoolean(record.supports_audio_output) ?? output.has("audio");
 	const supportsTools =
 		modelType !== "chat"
@@ -386,57 +384,6 @@ function parseAnthropicModel(record: ModelRecord): AiProviderModel | undefined {
 	});
 }
 
-function parseGeminiModel(record: ModelRecord): AiProviderModel | undefined {
-	const rawName = readText(record.name) ?? readText(record.id);
-	if (rawName === undefined) return undefined;
-	const id = rawName.startsWith("models/") ? rawName.slice("models/".length) : rawName;
-	if (id.length === 0) return undefined;
-	const displayName = readText(record.displayName) ?? readText(record.display_name);
-	const methods = stringSet(record.supportedGenerationMethods);
-	let modelType: AiProviderModelType = parseModelType(record, id);
-	if (methods.size > 0) {
-		const canGenerateContent =
-			methods.has("generatecontent") || methods.has("streamgeneratecontent");
-		const canEmbed = methods.has("embedcontent") || methods.has("batchembedcontents");
-		const canPredict = methods.has("predict") || methods.has("predictlongrunning");
-		if (canEmbed && !canGenerateContent) modelType = "embedding";
-		else if (canPredict && !canGenerateContent) {
-			modelType = VIDEO_GENERATION_PATTERN.test(id) ? "video" : "image";
-		} else if (canGenerateContent) {
-			modelType = modelType === "embedding" ? "chat" : modelType;
-		}
-	}
-	const isChat = modelType === "chat";
-	const supportsReasoning =
-		readBoolean(record.thinking) ??
-		(isChat && (REASONING_MODEL_PATTERN.test(id) || /gemini-(?:2\.5|[34])/iu.test(id)));
-	const supportsImage =
-		isChat &&
-		(IMAGE_MODEL_PATTERN.test(id) || VISION_CAPABLE_FAMILIES.test(id) || id.includes("gemini"));
-	const supportsAudio = isChat && (id.includes("gemini") || AUDIO_INPUT_PATTERN.test(id));
-	const supportsVideoInput = isChat && id.includes("gemini");
-	return createAiProviderModel(id, {
-		contextWindow:
-			positiveInteger(record.inputTokenLimit, record.context_length, record.contextWindow) ??
-			128_000,
-		enabled: false,
-		maxOutputTokens:
-			positiveInteger(record.outputTokenLimit, record.max_output_tokens, record.maxOutputTokens) ??
-			8_192,
-		modelType,
-		...(displayName === undefined ? {} : { name: displayName }),
-		supportsAudio,
-		supportsImage,
-		supportsImageGeneration: modelType === "image",
-		supportsReasoning,
-		supportsSidechat: isChat,
-		supportsTools: isChat,
-		supportsVideoGeneration: modelType === "video",
-		supportsVideoInput,
-		vendor: "google",
-	});
-}
-
 async function probeEmbeddingModel(
 	fetchImplementation: typeof globalThis.fetch,
 	baseUrl: string,
@@ -466,7 +413,7 @@ async function probeEmbeddingModel(
 	}
 }
 
-async function fetchDiscoveryJson(
+export async function fetchDiscoveryJson(
 	fetchImplementation: typeof globalThis.fetch,
 	url: string,
 	headers: Readonly<Record<string, string>>,
@@ -577,42 +524,20 @@ export async function discoverAiProviderModels(
 			afterId = payload.last_id;
 		}
 	} else if (options.kind === "gemini") {
-		const endpointBase =
-			baseUrl.endsWith("/v1beta") || baseUrl.endsWith("/v1")
-				? `${baseUrl}/models`
-				: `${baseUrl}/v1beta/models`;
-		const url = new URL(endpointBase);
-		url.searchParams.set("key", apiKey);
-		const payload = await fetchDiscoveryJson(
-			fetchImplementation,
-			url.toString(),
-			{
-				...options.headers,
-				accept: "application/json",
-			},
+		const gemini = await discoverGeminiModels({
+			apiKey,
+			baseUrl,
+			fetch: fetchImplementation,
+			headers: options.headers,
 			logger,
-			options.kind,
 			startedAt,
-		);
-		const records = Array.isArray(payload.models)
-			? payload.models
-			: Array.isArray(payload.data)
-				? payload.data
-				: [];
-		for (const record of records) {
-			if (typeof record !== "object" || record === null) {
-				skippedCount += 1;
-				continue;
-			}
-			const model = parseGeminiModel(record);
-			if (model === undefined) {
-				skippedCount += 1;
-				continue;
-			}
+		});
+		for (const model of gemini.models) {
 			if (seen.has(model.id)) continue;
 			seen.add(model.id);
 			models.push(model);
 		}
+		skippedCount += gemini.skippedCount;
 	} else {
 		const modelsUrl = new URL(`${baseUrl}/models`);
 		if (options.kind === "openai-compatible") {
@@ -701,93 +626,4 @@ export async function discoverAiProviderModels(
 		skippedCount,
 	});
 	return { models, skippedCount, warnings };
-}
-
-const PRESERVED_RUNTIME_FIELDS = [
-	"enabled",
-	"temperature",
-	"topP",
-	"stop",
-	"requestTimeoutMs",
-	"capabilities",
-	"supportsSidechat",
-] as const satisfies readonly (keyof AiProviderModel)[];
-
-const REFRESHED_UPSTREAM_FIELDS = [
-	"apiMode",
-	"contextWindow",
-	"defaultReasoningLevel",
-	"maxOutputTokens",
-	"modelType",
-	"name",
-	"reasoningLevels",
-	"supportsAudio",
-	"supportsAudioOutput",
-	"supportsImage",
-	"supportsImageGeneration",
-	"supportsReasoning",
-	"supportsTools",
-	"supportsTranscribe",
-	"supportsTts",
-	"supportsVideoGeneration",
-	"supportsVideoInput",
-	"thinkingLevelMap",
-	"vendor",
-	"free",
-] as const satisfies readonly (keyof AiProviderModel)[];
-
-function upstreamFields(model: AiProviderModel): Record<string, unknown> {
-	const fields: Record<string, unknown> = {};
-	for (const field of REFRESHED_UPSTREAM_FIELDS) {
-		const value = model[field];
-		if (value === undefined) continue;
-		fields[field] = Array.isArray(value) ? [...value] : value;
-	}
-	return fields;
-}
-
-function preservedFields(model: AiProviderModel): Record<string, unknown> {
-	const fields: Record<string, unknown> = {};
-	for (const field of PRESERVED_RUNTIME_FIELDS) {
-		const value = model[field];
-		if (value === undefined) continue;
-		fields[field] = Array.isArray(value) ? [...value] : value;
-	}
-	return fields;
-}
-
-/**
- * Reconciles a saved catalog with newly discovered models while preserving operator runtime tweaks.
- */
-export function syncAiProviderModels(
-	existing: readonly AiProviderModel[],
-	discovered: readonly AiProviderModel[],
-): SyncAiProviderModelsResult {
-	const existingById = new Map(existing.map((model) => [model.id, model]));
-	const discoveredIds = new Set(discovered.map((model) => model.id));
-	const models: AiProviderModel[] = [];
-	let addedCount = 0;
-	let updatedCount = 0;
-
-	for (const upstream of discovered) {
-		const previous = existingById.get(upstream.id);
-		if (previous === undefined) {
-			addedCount += 1;
-			models.push(upstream);
-			continue;
-		}
-		const next = createAiProviderModel(upstream.id, {
-			...upstreamFields(upstream),
-			...preservedFields(previous),
-		});
-		if (JSON.stringify(next) !== JSON.stringify(previous)) updatedCount += 1;
-		models.push(next);
-	}
-
-	let removedCount = 0;
-	for (const model of existing) {
-		if (!discoveredIds.has(model.id)) removedCount += 1;
-	}
-
-	return { addedCount, models, removedCount, updatedCount };
 }

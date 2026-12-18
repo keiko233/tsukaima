@@ -57,6 +57,11 @@ import {
 	type PluginVideoJobStatus,
 } from "@tsukaima/sdk";
 import { synthesizeOpenAiSpeech, transcribeOpenAiAudio } from "./ai-provider-audio.ts";
+import {
+	parseDecisionJson,
+	requestOpenAiChoice,
+	requestSystemOneChoice,
+} from "./ai-provider-choice.ts";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
 import {
@@ -100,12 +105,6 @@ interface ImageResponseItem {
 	readonly b64_json?: string;
 	readonly revised_prompt?: string;
 	readonly url?: string;
-}
-
-interface DecidedChoice {
-	readonly choice: string;
-	readonly confidence?: number;
-	readonly reason?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -170,8 +169,11 @@ export function aiProviderModelCapabilities(model: AiProviderModel): readonly st
 		}
 	}
 	if (model.supportsAudio) capabilities.add(MODEL_CAPABILITIES.audioInput);
-	if (model.supportsTts || model.supportsAudioOutput) capabilities.add(MODEL_CAPABILITIES.audioTts);
-	if (model.supportsTranscribe) capabilities.add(MODEL_CAPABILITIES.audioTranscribe);
+	const isLiveOnly = custom.includes(MODEL_CAPABILITIES.liveInteractive) && !model.supportsTts;
+	if (!isLiveOnly && (model.supportsTts || model.supportsAudioOutput)) {
+		capabilities.add(MODEL_CAPABILITIES.audioTts);
+	}
+	if (!isLiveOnly && model.supportsTranscribe) capabilities.add(MODEL_CAPABILITIES.audioTranscribe);
 	if (model.supportsSidechat && isChat) capabilities.add(MODEL_CAPABILITIES.sidechat);
 	for (const capability of custom) capabilities.add(capability);
 	return [...capabilities];
@@ -265,39 +267,6 @@ function thinkingLevelsFromModel(
 		if (fallback !== undefined) entries.push(fallback);
 	}
 	return entries;
-}
-
-function clampConfidence(value: unknown): number | undefined {
-	return typeof value === "number" && Number.isFinite(value)
-		? Math.min(1, Math.max(0, value))
-		: undefined;
-}
-
-function parseDecisionJson(text: string, optionKeys: readonly string[]): DecidedChoice | undefined {
-	const start = text.indexOf("{");
-	const end = text.lastIndexOf("}");
-	const candidate = start >= 0 && end > start ? text.slice(start, end + 1) : text;
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(candidate);
-	} catch {
-		const matched = optionKeys.find((key) => text.trim() === key || text.includes(key));
-		return matched === undefined ? undefined : { choice: matched };
-	}
-	if (!isRecord(parsed)) return undefined;
-	const choice = typeof parsed.choice === "string" ? parsed.choice : undefined;
-	if (choice === undefined || !optionKeys.includes(choice)) {
-		const matched = optionKeys.find((key) => text.includes(key));
-		return matched === undefined ? undefined : { choice: matched };
-	}
-	const confidence = clampConfidence(parsed.confidence);
-	return {
-		choice,
-		...(confidence === undefined ? {} : { confidence }),
-		...(typeof parsed.reason === "string" && parsed.reason.length > 0
-			? { reason: parsed.reason }
-			: {}),
-	};
 }
 
 function hasNativeMediaPart(messages: readonly PluginModelCompleteMessage[]): boolean {
@@ -1321,7 +1290,8 @@ export class AiProviderRegistry {
 				const systemOne =
 					(profile.kind === "openai" || profile.kind === "openai-compatible") &&
 					model.classifierApi === "typesafe-system-one"
-						? await this.#requestSystemOneChoice(
+						? await requestSystemOneChoice(
+								this.#fetch,
 								baseUrl,
 								apiKey,
 								headers,
@@ -1345,7 +1315,8 @@ export class AiProviderRegistry {
 					(profile.kind === "openai" || profile.kind === "openai-compatible") &&
 					effectiveApiMode !== "openai-responses"
 				) {
-					const decided = await this.#requestOpenAiChoice(
+					const decided = await requestOpenAiChoice(
+						this.#fetch,
 						baseUrl,
 						apiKey,
 						headers,
@@ -1666,102 +1637,5 @@ export class AiProviderRegistry {
 			onMessage: onMessage === undefined ? undefined : (message) => onMessage(message),
 			providerId,
 		});
-	}
-
-	async #requestSystemOneChoice(
-		baseUrl: string,
-		apiKey: string,
-		headers: Readonly<Record<string, string>>,
-		modelId: string,
-		request: PluginDecisionChoiceRequest,
-		options: Readonly<Record<string, string>>,
-	): Promise<DecidedChoice | undefined> {
-		const response = await this.#fetch(`${baseUrl}/systemone`, {
-			body: JSON.stringify({
-				model: modelId,
-				questions: {
-					routing: { criteria: options, instructions: request.instructions, type: "choice" },
-				},
-				state: request.context,
-			}),
-			headers: {
-				...headers,
-				authorization: `Bearer ${apiKey}`,
-				"content-type": "application/json",
-			},
-			method: "POST",
-			...(request.signal === undefined ? {} : { signal: request.signal }),
-		});
-		if (!response.ok) {
-			if (response.status === 404 || response.status === 405) return undefined;
-			throw new Error(`Decision request failed with ${response.status}`);
-		}
-		const payload = (await response.json()) as {
-			readonly answers?: {
-				readonly routing?: {
-					readonly choice?: unknown;
-					readonly confidence?: unknown;
-					readonly reason?: unknown;
-				};
-			};
-		};
-		const answer = payload.answers?.routing;
-		const choice = typeof answer?.choice === "string" ? answer.choice : undefined;
-		if (choice === undefined || !Object.hasOwn(options, choice)) return undefined;
-		const confidence = clampConfidence(answer?.confidence);
-		return {
-			choice,
-			...(confidence === undefined ? {} : { confidence }),
-			...(typeof answer?.reason === "string" && answer.reason.length > 0
-				? { reason: answer.reason }
-				: {}),
-		};
-	}
-
-	async #requestOpenAiChoice(
-		baseUrl: string,
-		apiKey: string,
-		headers: Readonly<Record<string, string>>,
-		modelId: string,
-		request: PluginDecisionChoiceRequest,
-		options: Readonly<Record<string, string>>,
-	): Promise<DecidedChoice> {
-		const optionKeys = Object.keys(options);
-		const system = [
-			"You are a routing classifier. Choose exactly one option and answer with JSON only.",
-			`Options: ${optionKeys.map((key) => `${key} (${options[key]})`).join("; ")}.`,
-			'Answer with {"choice":"<option key>","confidence":<0..1>,"reason":"<short reason>"}.',
-		].join("\n");
-		const response = await this.#fetch(`${baseUrl}/chat/completions`, {
-			body: JSON.stringify({
-				messages: [
-					{ content: system, role: "system" },
-					{ content: request.context, role: "user" },
-				],
-				model: modelId,
-				...(request.maxTokens === undefined ? {} : { max_tokens: request.maxTokens }),
-				response_format: { type: "json_object" },
-				temperature: 0,
-			}),
-			headers: {
-				...headers,
-				authorization: `Bearer ${apiKey}`,
-				"content-type": "application/json",
-			},
-			method: "POST",
-			...(request.signal === undefined ? {} : { signal: request.signal }),
-		});
-		if (!response.ok) {
-			throw new Error(`Decision request failed with ${response.status}`);
-		}
-		const payload = (await response.json()) as {
-			readonly choices?: readonly { readonly message?: { readonly content?: string | null } }[];
-		};
-		const text = payload.choices?.[0]?.message?.content ?? "";
-		const parsed = parseDecisionJson(text, optionKeys);
-		if (parsed === undefined) {
-			throw new Error("Decision model did not return a known option");
-		}
-		return parsed;
 	}
 }

@@ -110,8 +110,7 @@ export const BUDGET_RULES: readonly BudgetRule[] = [
 export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"apps/server/src/rpc/admin.ts": 1029,
 	"apps/server/src/services/admin-settings-tools.ts": 812,
-	"apps/server/src/services/ai-provider-discovery.ts": 793,
-	"apps/server/src/services/ai-provider-registry.ts": 1768,
+	"apps/server/src/services/ai-provider-registry.ts": 1641,
 	"apps/server/src/services/chat-history-service.ts": 743,
 	"apps/server/src/services/conversation-policy.ts": 1047,
 	"apps/server/src/services/conversation-router.ts": 1420,
