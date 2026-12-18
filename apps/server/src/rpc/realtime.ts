@@ -49,6 +49,11 @@ const ERROR_RESPONSES: Record<
 		message: "Realtime session not found.",
 		status: 404,
 	},
+	TARGET_UNAVAILABLE: {
+		code: "BAD_REQUEST",
+		message: "The selected device target is offline or unavailable.",
+		status: 400,
+	},
 	TOKEN_MINT_FAILED: {
 		code: "BAD_GATEWAY",
 		message: "Realtime token mint failed.",

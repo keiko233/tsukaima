@@ -70,6 +70,7 @@ export {
 	REALTIME_DEFAULT_MAX_CONCURRENT_SESSIONS,
 	REALTIME_DEFAULT_SYSTEM_INSTRUCTION,
 	REALTIME_DEFAULT_TOKEN_MINTS_PER_MINUTE,
+	REALTIME_VOICE_ONLY_SYSTEM_INSTRUCTION,
 	REALTIME_SESSION_ID_PATTERN,
 	REALTIME_TOKEN_MINT_WINDOW_MS,
 	RealtimeSessionError,
@@ -120,6 +121,7 @@ export class RealtimeSessionManager {
 	readonly #stopping = new Map<string, Promise<RealtimeSessionStopResult>>();
 	readonly #tools: readonly PluginLiveInteractionTool[];
 	readonly #usageBillingMode: RealtimeUsageBillingMode | undefined;
+	readonly #verifyTarget: ((targetId: string) => Promise<void>) | undefined;
 	#createLock: Promise<void> = Promise.resolve();
 
 	constructor(options: RealtimeSessionManagerOptions) {
@@ -157,6 +159,7 @@ export class RealtimeSessionManager {
 		this.#rates = options.rates;
 		this.#tools = options.tools ?? [];
 		this.#usageBillingMode = options.usageBillingMode;
+		this.#verifyTarget = options.verifyTarget;
 	}
 
 	get activeSessionCount(): number {
@@ -183,6 +186,9 @@ export class RealtimeSessionManager {
 		let initialModelId: string | undefined;
 		let supersededCount = 0;
 		try {
+			if (input.targetId !== undefined) {
+				await this.#verifyTarget?.(input.targetId);
+			}
 			reservation = this.#mintLimiter.reserve(caller.operatorId);
 			const resolved = await resolveRealtimeModel(this.#broker, input);
 			initialModelId = resolved.modelId;
@@ -199,7 +205,7 @@ export class RealtimeSessionManager {
 				modelId: resolved.modelId,
 				prompt,
 				providerId: resolved.providerId,
-				tools: this.#tools,
+				tools: input.targetId === undefined ? [] : this.#tools,
 			});
 			const modelId = interaction.modelId;
 			const providerId = interaction.providerId;
@@ -297,11 +303,15 @@ export class RealtimeSessionManager {
 		} catch (error) {
 			if (reservation !== undefined) this.#mintLimiter.release(caller.operatorId, reservation);
 			const code = error instanceof RealtimeSessionError ? error.code : errorCode(error);
-			const denied = code === "TOKEN_RATE_LIMITED" || code === "MAX_CONCURRENT_SESSIONS";
+			const denied =
+				code === "TOKEN_RATE_LIMITED" ||
+				code === "MAX_CONCURRENT_SESSIONS" ||
+				code === "TARGET_UNAVAILABLE";
 			await auditRealtimeSessionEvent(this.#audit, "realtime.session.create", {
 				actorId: caller.operatorId,
 				payload: {
 					conversationId: input.conversationId,
+					targetId: input.targetId ?? null,
 					...(code === undefined ? {} : { code }),
 				},
 				...(code === undefined ? {} : { reason: code }),
@@ -364,10 +374,10 @@ export class RealtimeSessionManager {
 		}
 		const session = this.#sessions.get(realtimeSessionId);
 		if (session === undefined) return { stopped: false };
-		session.stopPromise = this.#stopAndFinalize(session, options);
-		this.#stopping.set(realtimeSessionId, session.stopPromise);
 		this.#sessions.delete(realtimeSessionId);
 		if (this.#sessions.size === 0) this.#liveness.stop();
+		session.stopPromise = this.#stopAndFinalize(session, options);
+		this.#stopping.set(realtimeSessionId, session.stopPromise);
 		try {
 			return await session.stopPromise;
 		} finally {
@@ -494,7 +504,17 @@ export class RealtimeSessionManager {
 	): Promise<RealtimeSessionStopResult> {
 		const reason = options.reason ?? "stop";
 		const orphaned = options.orphaned ?? session.controlAttached !== true;
-		const teardown = await this.#teardownUpstream(session, orphaned);
+		const leaseCount = this.#leaseManager?.releaseByOwner(session.realtimeSessionId) ?? 0;
+		try {
+			await this.#onSessionStopped?.(session.realtimeSessionId, {
+				orphaned,
+				reason,
+				targetId: session.targetId,
+			});
+		} catch {
+			// Session cleanup callbacks must never prevent teardown completion.
+		}
+		const teardown = await this.#teardownUpstream(session, orphaned, leaseCount);
 		const usage = session.usageTracker.finalize();
 		await auditRealtimeSessionEvent(this.#audit, "realtime.session.stop", {
 			actorId: session.operatorId,
@@ -516,17 +536,15 @@ export class RealtimeSessionManager {
 			result: teardown.auditErrors.length === 0 ? "ok" : "failed",
 			targetId: session.realtimeSessionId,
 		});
-		try {
-			await this.#onSessionStopped?.(session.realtimeSessionId, { orphaned, reason });
-		} catch {
-			// Session cleanup callbacks must never prevent teardown completion.
-		}
 		return { stopped: true, usage };
 	}
 
-	async #teardownUpstream(session: InternalSession, orphaned: boolean): Promise<StopTeardown> {
+	async #teardownUpstream(
+		session: InternalSession,
+		orphaned: boolean,
+		leaseCount: number,
+	): Promise<StopTeardown> {
 		const errors: string[] = [];
-		const leaseCount = this.#leaseManager?.releaseByOwner(session.realtimeSessionId) ?? 0;
 		const uniqueTokens = [...new Set(session.tokens)];
 		let revokedTokens = 0;
 		for (const token of uniqueTokens) {

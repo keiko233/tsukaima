@@ -32,6 +32,8 @@ export const REALTIME_DEFAULT_TOKEN_MINTS_PER_MINUTE = 5;
 export const REALTIME_TOKEN_MINT_WINDOW_MS = 60_000;
 export const REALTIME_DEFAULT_SYSTEM_INSTRUCTION =
 	"You are Tsukaima's realtime co-pilot. Help the operator observe and operate the selected device target using the available realtime tools, and stay concise and grounded in what you can verify.";
+export const REALTIME_VOICE_ONLY_SYSTEM_INSTRUCTION =
+	"You are Tsukaima's realtime voice co-pilot running in voice-only mode with no bound device target. Do not claim you can see a screen or invoke device tools; help the operator verbally and concisely.";
 
 export const REALTIME_SESSION_ID_PATTERN = /^rtc_[0-9a-f]{24}$/u;
 export const REALTIME_SESSION_ID_BYTES = 12;
@@ -48,7 +50,8 @@ export type RealtimeSessionErrorCode =
 	| "MODEL_UNAVAILABLE"
 	| "TOKEN_MINT_FAILED"
 	| "INTERACTION_CREATE_FAILED"
-	| "SESSION_INVALID";
+	| "SESSION_INVALID"
+	| "TARGET_UNAVAILABLE";
 
 export class RealtimeSessionError extends Error {
 	readonly code: RealtimeSessionErrorCode;
@@ -83,6 +86,7 @@ export interface RealtimeSessionStopOptions {
 export interface RealtimeSessionStopInfo {
 	readonly orphaned: boolean;
 	readonly reason: RealtimeSessionStopReason;
+	readonly targetId: string | null;
 }
 
 export interface RealtimeSessionStopResult extends RealtimeStopSessionOutput {
@@ -165,6 +169,7 @@ export interface RealtimeSessionManagerOptions {
 	readonly tools?: readonly PluginLiveInteractionTool[] | undefined;
 	readonly tokenMintWindowMs?: number | undefined;
 	readonly usageBillingMode?: RealtimeUsageBillingMode | undefined;
+	readonly verifyTarget?: ((targetId: string) => Promise<void>) | undefined;
 	readonly zombieTimeoutMs?: number | undefined;
 }
 
