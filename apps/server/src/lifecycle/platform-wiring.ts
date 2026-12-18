@@ -65,6 +65,7 @@ import {
 import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 import type { LifecycleOptions } from "./types.ts";
 import { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
+import { createGoalSessionAuthHandler } from "./goal-shell-guard.ts";
 import { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
 
 export interface PlatformExecutionGraph {
@@ -366,8 +367,8 @@ export function createPlatformExecutionGraph(params: {
 		conversationRole: (conversationId) =>
 			conversationPolicy.roleForDurableConversation(conversationId),
 		turnSender: (conversationId) => turnAuth.boundTurnSender(conversationId),
-		scheduledAdminPrincipal: async (conversationId) =>
-			turnAuth.goalAdminPrincipal(conversationId) ??
+		scheduledAdminPrincipal: async (conversationId, toolName) =>
+			turnAuth.goalAdminPrincipal(conversationId, toolName) ??
 			turnAuth.workspaceCompletionAdminPrincipal(conversationId) ??
 			(await turnAuth.boundScheduledAdminPrincipal(conversationId)),
 		conversations: pluginConversations,
@@ -446,15 +447,7 @@ export function createPlatformExecutionGraph(params: {
 		hooks,
 		memory: () => memory,
 		modelRoleResolver,
-		onGoalSessionStarted: async (goal) => {
-			turnAuth.registerGoalPrincipal(goal.durableConversationId, {
-				isAdmin: goal.ownerIsAdmin,
-				senderId: goal.ownerPlatformId ?? goal.ownerUserId,
-			});
-			await turnAuth.applySessionToolPolicy(goal.durableConversationId, {
-				capabilities: goal.allowedCapabilities,
-			});
-		},
+		onGoalSessionStarted: createGoalSessionAuthHandler({ turnAuth }),
 		pluginHost: () => pluginHost,
 		resolveNotebook: createGoalNotebookResolver(() => memory.vfs),
 		runtimeLog,

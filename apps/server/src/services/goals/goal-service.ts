@@ -12,6 +12,8 @@ import {
 	type GoalSendInput,
 	type GoalStartResult,
 } from "@tsukaima/contracts";
+import { deriveChildAuthChain, serializeAuthChainJson, type AuthChain } from "@tsukaima/core";
+import { DEFAULT_GOAL_CAPABILITIES } from "../auth-chain-factory.ts";
 import type { GoalAdapterRegistry } from "./goal-adapter.ts";
 import {
 	authorizeGoalControl,
@@ -46,6 +48,10 @@ export class GoalServiceError extends Error {
 		this.name = "GoalServiceError";
 		this.code = code;
 	}
+}
+
+export interface GoalStartOptions {
+	readonly parentAuthChain?: AuthChain | undefined;
 }
 
 export interface ExternalGoalEvent {
@@ -182,7 +188,11 @@ export class GoalService {
 	 * Fast-accept Goal creation: validates auth, persists Goal + dedicated session + initial event,
 	 * schedules independent Goal worker, and returns immediately without holding parent chat lock.
 	 */
-	async startGoal(caller: GoalCallerIdentity, rawInput: GoalCreateInput): Promise<GoalStartResult> {
+	async startGoal(
+		caller: GoalCallerIdentity,
+		rawInput: GoalCreateInput,
+		options?: GoalStartOptions,
+	): Promise<GoalStartResult> {
 		const input = goalCreateInputSchema.parse(rawInput);
 		const { decision, ownership } = authorizeGoalCreate(caller, input, {
 			adminOnlyDeviceGoal: this.adminOnlyDeviceGoal,
@@ -223,12 +233,28 @@ export class GoalService {
 		const budget = goalBudgetSchema.parse(input.budget ?? {});
 		const stopPolicy = goalStopPolicySchema.parse(input.stopPolicy ?? {});
 		const parentChatObjectId = this.repo.resolveParentChatObjectId(parentSessionId);
-		const allowedCapabilities =
+		const baseAllowedCapabilities =
 			input.allowedCapabilities ?? (input.adapterKind === "device" ? ["device.control"] : []);
+		const childAuthChain =
+			options?.parentAuthChain === undefined
+				? undefined
+				: deriveChildAuthChain(options.parentAuthChain, {
+						profileId: "goal",
+						surface: "goal",
+						retainAdmin: true,
+						requestedCapabilities: DEFAULT_GOAL_CAPABILITIES,
+					});
+		const allowedCapabilities =
+			childAuthChain === undefined
+				? baseAllowedCapabilities
+				: baseAllowedCapabilities.filter((capability) => capability !== "device.shell");
 
 		const { created, goal } = this.repo.create({
 			adapterKind: input.adapterKind,
 			allowedCapabilities,
+			...(childAuthChain === undefined
+				? {}
+				: { authChainSnapshotJson: serializeAuthChainJson(childAuthChain) }),
 			budget,
 			checklist: input.checklist ?? [],
 			constraints: input.constraints ?? [],

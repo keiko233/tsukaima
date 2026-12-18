@@ -42,6 +42,7 @@ function rowToGoalRecord(row: typeof goals.$inferSelect): GoalRecord {
 		activeJobId: row.activeJobId,
 		adapterKind: row.adapterKind,
 		allowedCapabilities: parseJson<string[]>(row.allowedCapabilitiesJson, []),
+		authChainSnapshotJson: row.authChainSnapshotJson,
 		budget: goalBudgetSchema.parse(parseJson(row.budgetJson, {})),
 		checklist: parseJson<GoalChecklistItem[]>(row.checklistJson, []),
 		checkpoint: goalCheckpointSchema.parse(parseJson(row.checkpointJson, {})),
@@ -92,6 +93,7 @@ function rowToGoalEvent(row: typeof goalEvents.$inferSelect): GoalEvent {
 export interface CreateGoalRowInput {
 	readonly adapterKind: string;
 	readonly allowedCapabilities: readonly string[];
+	readonly authChainSnapshotJson?: string | null | undefined;
 	readonly budget: GoalBudget;
 	readonly checklist: readonly GoalChecklistItem[];
 	readonly constraints: readonly string[];
@@ -212,6 +214,7 @@ export class GoalRepository {
 				.values({
 					adapterKind: input.adapterKind,
 					allowedCapabilitiesJson: JSON.stringify(input.allowedCapabilities),
+					authChainSnapshotJson: input.authChainSnapshotJson ?? null,
 					budgetJson: JSON.stringify(input.budget),
 					checklistJson: JSON.stringify(input.checklist),
 					checkpointJson: JSON.stringify(defaultCheckpoint),
