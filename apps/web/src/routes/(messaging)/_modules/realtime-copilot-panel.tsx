@@ -3,11 +3,14 @@
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { Play, ShieldAlert, Square, VideoOff } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { m } from "@/paraglide/messages";
-import type { RealtimeCopilotErrorKey, RealtimeCopilotStatus } from "./realtime-copilot-logic";
 import { RealtimeApprovalPill } from "./realtime-approval-pill";
+import type { RealtimeCopilotErrorKey, RealtimeCopilotStatus } from "./realtime-copilot-logic";
+import { RealtimeTargetSelector } from "./realtime-target-selector";
 import { captionRowText } from "./rolling-captions";
 import { useRealtimeCopilotSession } from "./use-realtime-copilot-session";
+import { useRealtimeDeviceTargets } from "./use-realtime-device-targets";
 
 const STATUS_TONE: Record<RealtimeCopilotStatus, string> = {
 	connecting: "border-border bg-muted/50 text-foreground",
@@ -57,6 +60,8 @@ function errorLabel(errorKey: RealtimeCopilotErrorKey): string {
 			return m.realtime_copilot_error_connection();
 		case "session":
 			return m.realtime_copilot_error_session();
+		case "target":
+			return m.realtime_copilot_error_target();
 		case "approval":
 			return m.realtime_copilot_error_approval();
 		default:
@@ -64,18 +69,17 @@ function errorLabel(errorKey: RealtimeCopilotErrorKey): string {
 	}
 }
 
-export interface RealtimeCopilotPanelProps {
-	readonly conversationId: string;
-	readonly targetId?: string | undefined;
-}
-
-export function RealtimeCopilotPanel(props: RealtimeCopilotPanelProps) {
-	const session = useRealtimeCopilotSession({
-		conversationId: props.conversationId,
-		...(props.targetId === undefined ? {} : { targetId: props.targetId }),
-	});
+function RealtimeCopilotPanelView(props: {
+	readonly canStart: boolean;
+	readonly hasTarget: boolean;
+	readonly onStart: () => void;
+	readonly selectorSlot?: ReactNode;
+	readonly session: ReturnType<typeof useRealtimeCopilotSession>;
+}) {
+	const { canStart, hasTarget, onStart, selectorSlot, session } = props;
 	const active = ACTIVE_STATUSES.has(session.status);
-	const showVideo = active && !session.privacyBlocked;
+	const showVideo = active && hasTarget && session.videoVisible;
+	const actionDisabled = active ? session.status === "stopping" : !canStart;
 
 	return (
 		<section className="space-y-2.5" aria-label={m.realtime_copilot_title()}>
@@ -94,12 +98,15 @@ export function RealtimeCopilotPanel(props: RealtimeCopilotPanelProps) {
 				</span>
 			</div>
 
+			{selectorSlot}
+
 			<div className="flex items-center justify-between gap-2">
 				<Button
 					type="button"
 					size="sm"
 					variant={active ? "secondary" : "primary"}
-					onClick={() => (active ? session.stop() : void session.start())}
+					disabled={actionDisabled}
+					onClick={() => (active ? session.stop() : onStart())}
 				>
 					{active ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
 					{active ? m.realtime_copilot_stop() : m.realtime_copilot_start()}
@@ -161,5 +168,78 @@ export function RealtimeCopilotPanel(props: RealtimeCopilotPanelProps) {
 				)}
 			</div>
 		</section>
+	);
+}
+
+function RealtimeCopilotControlledPanel(props: {
+	readonly conversationId: string;
+	readonly targetId: string;
+}) {
+	const session = useRealtimeCopilotSession(props);
+	return (
+		<RealtimeCopilotPanelView
+			canStart={session.status !== "stopping"}
+			hasTarget
+			onStart={() => void session.start()}
+			session={session}
+		/>
+	);
+}
+
+function RealtimeCopilotManagedPanel(props: { readonly conversationId: string }) {
+	const [statusSnapshot, setStatusSnapshot] = useState<RealtimeCopilotStatus>("idle");
+	const [boundTargetId, setBoundTargetId] = useState<string | undefined>(undefined);
+	const sessionActive = ACTIVE_STATUSES.has(statusSnapshot);
+	const targets = useRealtimeDeviceTargets({ boundTargetId, sessionActive });
+	const effectiveTargetId = sessionActive ? boundTargetId : targets.state.effectiveTargetId;
+	const session = useRealtimeCopilotSession({
+		conversationId: props.conversationId,
+		onTargetError: () => void targets.invalidateTargets(),
+		...(effectiveTargetId === undefined ? {} : { targetId: effectiveTargetId }),
+	});
+	useEffect(() => setStatusSnapshot(session.status), [session.status]);
+
+	const activeNow = ACTIVE_STATUSES.has(session.status);
+	const blankVideo = session.blankVideo;
+	useEffect(() => {
+		if (activeNow && targets.state.kind === "active_target_disconnected") blankVideo();
+	}, [activeNow, blankVideo, targets.state.kind]);
+
+	return (
+		<RealtimeCopilotPanelView
+			canStart={targets.state.canStart && session.status !== "stopping"}
+			hasTarget={effectiveTargetId !== undefined}
+			onStart={() => {
+				if (!targets.state.canStart) return;
+				setBoundTargetId(targets.state.effectiveTargetId);
+				setStatusSnapshot("starting");
+				void session.start();
+			}}
+			selectorSlot={
+				<RealtimeTargetSelector
+					state={targets.state}
+					refreshing={targets.refreshing}
+					onSelect={targets.selectTarget}
+					onRefresh={() => void targets.invalidateTargets()}
+				/>
+			}
+			session={session}
+		/>
+	);
+}
+
+export interface RealtimeCopilotPanelProps {
+	readonly conversationId: string;
+	readonly targetId?: string | undefined;
+}
+
+export function RealtimeCopilotPanel(props: RealtimeCopilotPanelProps) {
+	return props.targetId !== undefined ? (
+		<RealtimeCopilotControlledPanel
+			conversationId={props.conversationId}
+			targetId={props.targetId}
+		/>
+	) : (
+		<RealtimeCopilotManagedPanel conversationId={props.conversationId} />
 	);
 }
