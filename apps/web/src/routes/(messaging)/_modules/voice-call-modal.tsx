@@ -12,6 +12,7 @@ import {
 	startMicPcmStream,
 	type MicPcmStreamController,
 } from "./voice-call-audio";
+import { RealtimeCopilotPanel } from "./realtime-copilot-panel";
 
 const VOICE_STREAM_WS_PATH = "/ws/plugins/speech-generation/stream";
 
@@ -45,6 +46,7 @@ export function VoiceCallModal(props: {
 	const [userTranscript, setUserTranscript] = useState("");
 	const [assistantCaption, setAssistantCaption] = useState("");
 	const [textDraft, setTextDraft] = useState("");
+	const [copilotOpen, setCopilotOpen] = useState(false);
 
 	const wsRef = useRef<WebSocket | null>(null);
 	const micRef = useRef<MicPcmStreamController | null>(null);
@@ -284,7 +286,7 @@ export function VoiceCallModal(props: {
 			aria-label={m.voice_call_title()}
 			className="fixed inset-0 z-50 grid place-items-center bg-black/55 px-4 backdrop-blur-xs"
 		>
-			<div className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-background p-5 shadow-2xl">
+			<div className="flex max-h-[85vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-background p-5 shadow-2xl">
 				<div className="flex items-start justify-between gap-3">
 					<div className="min-w-0">
 						<div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -409,6 +411,12 @@ export function VoiceCallModal(props: {
 						{m.voice_call_hangup()}
 					</Button>
 				</div>
+
+				<label className="flex items-center gap-1.5 self-start text-[11px] font-medium text-muted-foreground">
+					<input type="checkbox" checked={copilotOpen} onChange={() => setCopilotOpen((v) => !v)} />
+					{m.realtime_copilot_title()}
+				</label>
+				{copilotOpen ? <RealtimeCopilotPanel conversationId={conversationId} /> : null}
 			</div>
 		</div>
 	);
