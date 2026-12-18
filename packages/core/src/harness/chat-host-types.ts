@@ -1,3 +1,4 @@
+import type { ContentPart } from "@tanstack/ai";
 import type {
 	ActivityAggregationPolicy,
 	MessageEnvelope,
@@ -301,4 +302,11 @@ export interface SeedConversationBaselineResult {
 	readonly method: "llm" | "carry-forward" | "fallback" | "none";
 	readonly seeded: boolean;
 	readonly summaryChars: number;
+}
+
+export interface ResolveToolsForConversationOptions {
+	readonly onEphemeralToolImages?:
+		| ((callId: string, parts: readonly ContentPart[]) => void)
+		| undefined;
+	readonly surface?: "chat" | "workspace" | "goal" | undefined;
 }

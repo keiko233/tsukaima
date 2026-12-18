@@ -5,6 +5,7 @@ import {
 	type GoalEvent,
 	type GoalStepEventPayload,
 	type GoalStepEventSource,
+	type GoalStepModelRole,
 	type GoalStepModelSource,
 	type ModelRoutingSource,
 } from "@tsukaima/contracts";
@@ -101,23 +102,36 @@ function normalizeGoalStepPayload(input: GoalStepTraceInput, index: number): Goa
 
 export interface GoalStepModelTraceFields {
 	readonly modelId?: string | undefined;
-	readonly modelRole: "decision.fast";
+	readonly modelRole: GoalStepModelRole;
 	readonly modelSource?: GoalStepModelSource | undefined;
 	readonly providerId?: string | undefined;
 }
 
-export function fastPathModelTraceFields(
-	target: FastDecisionModelTarget | undefined,
+export function goalStepModelTraceFields(
+	modelRole: GoalStepModelRole,
+	target:
+		| {
+				readonly modelId?: string | undefined;
+				readonly providerId?: string | undefined;
+				readonly source?: ModelRoutingSource | undefined;
+		  }
+		| undefined,
 ): GoalStepModelTraceFields {
 	const providerId = optionalText(target?.providerId, 128);
 	const modelId = optionalText(target?.modelId, 128);
 	const modelSource = goalStepModelSource(target?.source);
 	return {
-		modelRole: "decision.fast",
+		modelRole,
 		...(providerId === undefined ? {} : { providerId }),
 		...(modelId === undefined ? {} : { modelId }),
 		...(modelSource === undefined ? {} : { modelSource }),
 	};
+}
+
+export function fastPathModelTraceFields(
+	target: FastDecisionModelTarget | undefined,
+): GoalStepModelTraceFields {
+	return goalStepModelTraceFields("decision.fast", target);
 }
 
 export function plannerToolTraceInput(

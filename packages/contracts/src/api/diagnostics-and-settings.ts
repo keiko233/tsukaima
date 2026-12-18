@@ -223,6 +223,8 @@ export const settingsViewSchema = z.object({
 	logLevel: logLevelSchema,
 	/** Models that plugins advertise for the busy-run sidechat classifier. */
 	models: z.array(modelCatalogEntrySchema).optional(),
+	/** Whether device goals may route turns through the audio.live_interactive model (default off). */
+	deviceGoalLiveEnabled: z.boolean().optional(),
 	/** Default lightweight model for cheap pre-model conversation gating. */
 	gateModelId: z.string().optional(),
 	/** Completed non-memory tool calls per Goal before the notebook reminder; `0` disables it. */
@@ -248,6 +250,8 @@ export const runtimeSettingsSchema = z.object({
 	chatModel: modelSelectionSchema.optional(),
 	/** Default reasoning effort for chat sessions. */
 	chatThinking: thinkingLevelSchema.optional(),
+	/** Whether device goals may route turns through the audio.live_interactive model (default off). */
+	deviceGoalLiveEnabled: z.boolean().optional(),
 	/** Default lightweight model id for pre-model conversation gating (`ConversationGatePort`). */
 	gateModelId: z.string().min(1).optional(),
 	/** Completed non-memory tool calls per Goal before the notebook reminder; `0` disables it. */
@@ -275,6 +279,7 @@ export const runtimeSettingsPatchSchema = z
 	.object({
 		chatModel: modelSelectionSchema.nullish(),
 		chatThinking: thinkingLevelSchema.nullish(),
+		deviceGoalLiveEnabled: z.boolean().nullish(),
 		gateModelId: z.union([z.string().min(1), z.literal(""), z.null()]).optional(),
 		goalNotebookNudgeToolCalls: z.number().int().min(0).max(500).nullish(),
 		hygieneModel: modelSelectionSchema.nullish(),
@@ -289,6 +294,7 @@ export const runtimeSettingsPatchSchema = z
 		(input) =>
 			input.chatModel !== undefined ||
 			input.chatThinking !== undefined ||
+			input.deviceGoalLiveEnabled !== undefined ||
 			input.gateModelId !== undefined ||
 			input.goalNotebookNudgeToolCalls !== undefined ||
 			input.hygieneModel !== undefined ||

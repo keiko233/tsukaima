@@ -1,4 +1,4 @@
-import type { AnyTextAdapter, ModelMessage } from "@tanstack/ai";
+import type { AnyTextAdapter, AnyTool, ModelMessage } from "@tanstack/ai";
 import {
 	type AnyHarness,
 	type HarnessHost,
@@ -70,6 +70,7 @@ import type {
 	InspectConversationContextOptions,
 	LiveRunSnapshot,
 	RawHostToolInfo,
+	ResolveToolsForConversationOptions,
 	SeedConversationBaselineResult,
 	SubmissionAnswerResolution,
 } from "./chat-host-types.ts";
@@ -138,6 +139,10 @@ export interface ConversationHostLike {
 	): Promise<EntryRecord[]>;
 	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[];
 	rawTools(): readonly RawHostToolInfo[];
+	resolveToolsForConversation?(
+		conversationId: string,
+		options?: ResolveToolsForConversationOptions,
+	): Promise<readonly AnyTool[]>;
 	readBaselineSummary(conversationId: string): Promise<string | null>;
 	resetConversation(conversationId: string, handoff?: string): Promise<void>;
 	resolveModelRef(ref: {
@@ -925,31 +930,11 @@ export class TanStackConversationHost
 		conversationId: string,
 		options: { readonly remove: readonly string[] },
 	): Promise<void> {
-		await withConversationLock(
-			conversationId,
-			async () => {
-				let existing: ThreadToolAccessState | null = null;
-				try {
-					existing = (await this.metadata.get(
-						NS_TOOLS,
-						conversationId,
-					)) as ThreadToolAccessState | null;
-				} catch {
-					existing = this.toolAccessCache.get(conversationId) ?? null;
-				}
-				if (existing === null) {
-					existing = this.toolAccessCache.get(conversationId) ?? null;
-				}
-				const next: ThreadToolAccessState = {
-					...(existing?.allowlist === undefined ? {} : { allowlist: existing.allowlist }),
-					...(existing?.discovered === undefined ? {} : { discovered: existing.discovered }),
-					removed: [...options.remove],
-				};
-				this.toolAccessCache.set(conversationId, next);
-				await this.metadata.set(NS_TOOLS, conversationId, next);
-			},
-			this.executionLock,
-		);
+		await this.mutateToolAccess(conversationId, (existing) => ({
+			...(existing?.allowlist === undefined ? {} : { allowlist: existing.allowlist }),
+			...(existing?.discovered === undefined ? {} : { discovered: existing.discovered }),
+			removed: [...options.remove],
+		}));
 	}
 
 	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[] {
@@ -960,30 +945,10 @@ export class TanStackConversationHost
 		conversationId: string,
 		allowedNames: readonly string[],
 	): Promise<void> {
-		await withConversationLock(
-			conversationId,
-			async () => {
-				let existing: ThreadToolAccessState | null = null;
-				try {
-					existing = (await this.metadata.get(
-						NS_TOOLS,
-						conversationId,
-					)) as ThreadToolAccessState | null;
-				} catch {
-					existing = this.toolAccessCache.get(conversationId) ?? null;
-				}
-				if (existing === null) {
-					existing = this.toolAccessCache.get(conversationId) ?? null;
-				}
-				const next: ThreadToolAccessState = {
-					allowlist: [...allowedNames],
-					...(existing?.discovered === undefined ? {} : { discovered: existing.discovered }),
-				};
-				this.toolAccessCache.set(conversationId, next);
-				await this.metadata.set(NS_TOOLS, conversationId, next);
-			},
-			this.executionLock,
-		);
+		await this.mutateToolAccess(conversationId, (existing) => ({
+			allowlist: [...allowedNames],
+			...(existing?.discovered === undefined ? {} : { discovered: existing.discovered }),
+		}));
 	}
 
 	installExtensions(next: readonly Extension[]): void {
@@ -992,6 +957,25 @@ export class TanStackConversationHost
 
 	rawTools(): readonly RawHostToolInfo[] {
 		return this.toolCatalog.rawTools();
+	}
+
+	async resolveToolsForConversation(
+		conversationId: string,
+		options?: ResolveToolsForConversationOptions,
+	): Promise<readonly AnyTool[]> {
+		const [access, kind] = await Promise.all([
+			this.readToolAccessState(conversationId),
+			this.safeReadConversationKind(conversationId),
+		]);
+		const surface =
+			options?.surface ?? (kind === "workspace" ? "workspace" : kind === "goal" ? "goal" : "chat");
+		return this.toolCatalog.buildChatToolsForThread({
+			access,
+			onDiscovered: (names) => this.recordDiscoveredTools(conversationId, names),
+			onEphemeralToolImages: options?.onEphemeralToolImages,
+			surface,
+			threadId: conversationId,
+		});
 	}
 
 	async shutdown(options?: { readonly recoverable?: boolean | undefined }): Promise<void> {
@@ -1027,21 +1011,37 @@ export class TanStackConversationHost
 		return { policy: this.policy };
 	}
 
+	private async mutateToolAccess(
+		conversationId: string,
+		build: (existing: ThreadToolAccessState | null) => ThreadToolAccessState,
+	): Promise<void> {
+		await withConversationLock(
+			conversationId,
+			async () => {
+				const next = build(await this.readStoredToolAccess(conversationId));
+				this.toolAccessCache.set(conversationId, next);
+				await this.metadata.set(NS_TOOLS, conversationId, next);
+			},
+			this.executionLock,
+		);
+	}
+
+	private async readStoredToolAccess(id: string): Promise<ThreadToolAccessState | null> {
+		try {
+			const stored = (await this.metadata.get(NS_TOOLS, id)) as ThreadToolAccessState | null;
+			if (stored !== null) {
+				this.toolAccessCache.set(id, stored);
+				return stored;
+			}
+		} catch {}
+		return this.toolAccessCache.get(id) ?? null;
+	}
+
 	private async readToolAccessState(
 		conversationId: string,
 		extraDiscovered: readonly string[] = [],
 	): Promise<ThreadToolAccessState> {
-		let stored: ThreadToolAccessState | null = null;
-		try {
-			stored = (await this.metadata.get(NS_TOOLS, conversationId)) as ThreadToolAccessState | null;
-		} catch {
-			stored = this.toolAccessCache.get(conversationId) ?? null;
-		}
-		if (stored === null) {
-			stored = this.toolAccessCache.get(conversationId) ?? null;
-		} else {
-			this.toolAccessCache.set(conversationId, stored);
-		}
+		const stored = await this.readStoredToolAccess(conversationId);
 		const memDiscovered = this.discoveredToolsByThread.get(conversationId);
 		const discovered = new Set<string>([
 			...(stored?.discovered ?? []),
@@ -1059,22 +1059,17 @@ export class TanStackConversationHost
 		conversationId: string,
 		names: readonly string[],
 	): Promise<void> {
-		let mem = this.discoveredToolsByThread.get(conversationId);
-		if (mem === undefined) {
-			mem = new Set();
-			this.discoveredToolsByThread.set(conversationId, mem);
-		}
+		const mem = this.discoveredToolsByThread.get(conversationId) ?? new Set<string>();
+		this.discoveredToolsByThread.set(conversationId, mem);
 		for (const name of names) mem.add(name);
-		const existing = (await this.metadata.get(
-			NS_TOOLS,
-			conversationId,
-		)) as ThreadToolAccessState | null;
-		const merged = new Set([...(existing?.discovered ?? []), ...mem]);
-		await this.metadata.set(NS_TOOLS, conversationId, {
+		const existing = await this.readStoredToolAccess(conversationId);
+		const next: ThreadToolAccessState = {
 			...(existing?.allowlist === undefined ? {} : { allowlist: existing.allowlist }),
-			discovered: [...merged],
+			discovered: [...new Set([...(existing?.discovered ?? []), ...mem])],
 			...(existing?.removed === undefined ? {} : { removed: existing.removed }),
-		} satisfies ThreadToolAccessState);
+		};
+		this.toolAccessCache.set(conversationId, next);
+		await this.metadata.set(NS_TOOLS, conversationId, next);
 	}
 
 	private scanDiscoveredToolsFromMessages(
@@ -1083,11 +1078,8 @@ export class TanStackConversationHost
 	): string[] {
 		const discovered = extractDiscoveredToolsFromMessages(messages);
 		if (discovered.length > 0) {
-			let mem = this.discoveredToolsByThread.get(conversationId);
-			if (mem === undefined) {
-				mem = new Set();
-				this.discoveredToolsByThread.set(conversationId, mem);
-			}
+			const mem = this.discoveredToolsByThread.get(conversationId) ?? new Set<string>();
+			this.discoveredToolsByThread.set(conversationId, mem);
 			for (const name of discovered) mem.add(name);
 		}
 		return discovered;
