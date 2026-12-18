@@ -7,6 +7,7 @@ import { createHarnessHandler } from "@tanstack/ai-harness/server";
 import { media } from "@tsukaima/db";
 import { MCP_OAUTH_CALLBACK_PATH } from "@tsukaima/contracts";
 import { createPluginIngressPlugin } from "./http/plugin-ingress-routes.ts";
+import { createRealtimeRoutesPlugin } from "./http/realtime-routes.ts";
 import {
 	harnessUnavailableResponse,
 	maybeCompressJsonResponse,
@@ -339,6 +340,7 @@ export function createApp(
 			{ parse: "none" },
 		)
 		.use(createPluginIngressPlugin({ auth, ingress: lifecycle.pluginHost.ingress }))
+		.use(createRealtimeRoutesPlugin({ auth, realtime: lifecycle.realtime }))
 		.get("/*", async ({ request, status }) => {
 			const pathname = new URL(request.url).pathname;
 			const response = await staticWeb.response(pathname);
