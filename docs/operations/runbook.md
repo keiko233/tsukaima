@@ -9,6 +9,7 @@ Related documents:
 
 - [Docker deployment](deployment.md)
 - [Privacy and synthetic data](privacy.md)
+- [Realtime Co-Pilot operations](realtime-copilot.md)
 - [Startup lifecycle](../architecture/startup-lifecycle.md)
 - [DSH migration](../migration/dsh.md) and [Migration Kit](../migration/migration-kit.md)
 - [Quality gates](quality.md)
