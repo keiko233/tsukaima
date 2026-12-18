@@ -39,6 +39,7 @@ import {
 	GoalRunner,
 	type GoalModelTurnPort,
 	type GoalRunnerOptions,
+	type GoalTargetLeasePort,
 } from "../services/goals/goal-runner.ts";
 import { GoalService, type ExternalGoalEvent } from "../services/goals/goal-service.ts";
 import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
@@ -62,6 +63,7 @@ export interface GoalCoordinatorDeps {
 	readonly pluginHost: () => PluginHost;
 	readonly runtimeLog: Logger;
 	readonly sessionMessaging: () => SessionMessagingService;
+	readonly targetLease?: GoalTargetLeasePort | undefined;
 }
 
 export interface GoalUpdateSinkDeps {
@@ -284,6 +286,7 @@ export class LifecycleGoalCoordinator {
 			resolveNotebook: deps.resolveNotebook,
 			subscribeToolActivity: (durableConversationId, listener) =>
 				this.toolActivity.subscribe(durableConversationId, listener),
+			...(deps.targetLease === undefined ? {} : { targetLease: deps.targetLease }),
 		});
 
 		this.service = new GoalService({

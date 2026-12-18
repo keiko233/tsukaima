@@ -111,6 +111,18 @@ export class RealtimeApprovalController {
 		}
 	}
 
+	/** Releases pending approval leases and timers when the owning realtime session stops. */
+	dispose(): void {
+		for (const approval of this.#store.pending()) {
+			this.#leaseManager.release(approval.lease);
+		}
+		for (const handle of this.#timers.values()) {
+			this.#timer.clearTimeout(handle);
+		}
+		this.#timers.clear();
+		this.#store.clear();
+	}
+
 	async resolve(
 		approvalId: string,
 		decision: RealtimeApprovalDecision,

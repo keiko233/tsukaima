@@ -69,7 +69,9 @@ import type { LifecycleOptions } from "./types.ts";
 import type { LifecycleHostCallbacks } from "./wiring-types.ts";
 import type { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
 import type { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
+import { createLifecycleRealtimeCoordinator } from "./realtime-coordinator.ts";
 import type { RealtimeRuntimePort } from "../services/realtime/realtime-runtime-port.ts";
+import { createPluginHostRealtimeBroker } from "../services/realtime/realtime-plugin-broker.ts";
 
 export type { LifecycleHostCallbacks } from "./wiring-types.ts";
 
@@ -122,7 +124,7 @@ export interface LifecycleDomainGraph {
 	readonly plugins: readonly TsukaimaPlugin[];
 	readonly promptHooks: PromptHookService;
 	readonly prompts: PromptService;
-	readonly realtime: RealtimeRuntimePort | undefined;
+	readonly realtime: (RealtimeRuntimePort & { readonly shutdown: () => Promise<void> }) | undefined;
 	readonly replyDispatcher: ReplyDispatcher;
 	readonly replyExpectations: ReplyExpectationStore;
 	readonly repository: RepositoryService;
@@ -435,6 +437,7 @@ export function createLifecycleDomainGraph(
 		goals,
 		pluginConversations,
 		pluginHost,
+		realtimeLeaseManager,
 		repository,
 		schedules,
 		sessionMessaging,
@@ -451,6 +454,17 @@ export function createLifecycleDomainGraph(
 	refs.goalCoordinator = goalCoordinator;
 	refs.pluginHost = pluginHost;
 	refs.aiProviders = aiProviders;
+
+	const realtime = createLifecycleRealtimeCoordinator({
+		audit: host.audit,
+		broker: createPluginHostRealtimeBroker(() => pluginHost),
+		domainDatabase: host.domainDatabase,
+		goals: () => goals,
+		invokeRpc: (method, input) => pluginHost.invokeRpc(method, input),
+		leaseManager: realtimeLeaseManager,
+		ledger: modelUsageLedger,
+		runtimeLog,
+	});
 
 	return {
 		aiProviders,
@@ -501,7 +515,7 @@ export function createLifecycleDomainGraph(
 		plugins,
 		promptHooks,
 		prompts,
-		realtime: undefined,
+		realtime,
 		replyDispatcher,
 		replyExpectations,
 		repository,

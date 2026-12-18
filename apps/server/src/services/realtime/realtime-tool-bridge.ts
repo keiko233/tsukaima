@@ -293,6 +293,10 @@ export class RealtimeToolBridge {
 		return this.#approvals.pending()[0];
 	}
 
+	dispose(): void {
+		this.#approvals.dispose();
+	}
+
 	async expirePendingApprovals(): Promise<void> {
 		await this.#approvals.expireDue();
 	}

@@ -111,6 +111,7 @@ export class RealtimeSessionManager {
 	readonly #maxConcurrentSessions: number;
 	readonly #mintLimiter: RealtimeTokenMintLimiter;
 	readonly #now: () => number;
+	readonly #onSessionStopped: RealtimeSessionManagerOptions["onSessionStopped"];
 	readonly #pendingApprovalFor: RealtimeSessionManagerOptions["pendingApprovalFor"];
 	readonly #promptContext: RealtimeSessionPromptResolver | undefined;
 	readonly #randomBytes: (size: number) => Uint8Array;
@@ -149,6 +150,7 @@ export class RealtimeSessionManager {
 			now: this.#now,
 			windowMs: Math.max(1, Math.trunc(options.tokenMintWindowMs ?? REALTIME_TOKEN_MINT_WINDOW_MS)),
 		});
+		this.#onSessionStopped = options.onSessionStopped;
 		this.#pendingApprovalFor = options.pendingApprovalFor;
 		this.#promptContext = options.promptContext;
 		this.#randomBytes = options.randomBytes ?? randomBytes;
@@ -514,6 +516,11 @@ export class RealtimeSessionManager {
 			result: teardown.auditErrors.length === 0 ? "ok" : "failed",
 			targetId: session.realtimeSessionId,
 		});
+		try {
+			await this.#onSessionStopped?.(session.realtimeSessionId, { orphaned, reason });
+		} catch {
+			// Session cleanup callbacks must never prevent teardown completion.
+		}
 		return { stopped: true, usage };
 	}
 
