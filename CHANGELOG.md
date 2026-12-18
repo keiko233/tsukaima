@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.67.1] - 2026-12-18
+
+### Added
+- goals: add optional audio.live_interactive runner for device goals (#348) (7d1f4b75)
+
 ## [0.67.0] - 2026-12-18
 
 ### Added
