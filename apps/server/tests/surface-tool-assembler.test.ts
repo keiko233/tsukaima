@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { AnyTool } from "@tanstack/ai";
-import type { TsukaimaToolRegistration } from "@tsukaima/core";
+import { RESERVED_REALTIME_ONLY_TOOL_NAMES, type TsukaimaToolRegistration } from "@tsukaima/core";
 import {
 	assembleChatSurfaceTools,
 	assembleGoalSurfaceTools,
 	assembleMaintenanceSurfaceTools,
+	assembleRealtimeSurfaceTools,
 	assembleWorkspaceSurfaceTools,
 } from "../src/lifecycle/surface-tool-assembler.ts";
 
@@ -33,6 +34,9 @@ describe("surface-tool-assembler", () => {
 		reg("device_tap", "goal"),
 		reg("memory_consolidate", "maintenance"),
 		reg("mcp_weather_now", "chat"),
+		reg("realtime_device_inspect", "realtime"),
+		reg("realtime_device_act", "realtime"),
+		reg("realtime_goal_control", "realtime"),
 	];
 
 	test("Chat surface gets chat orchestration and inline tools, never workspace/goal/parent_steer", () => {
@@ -88,5 +92,41 @@ describe("surface-tool-assembler", () => {
 		expect(maintNames).toContain("memory_search");
 		expect(maintNames).not.toContain("workspace_dispatch");
 		expect(maintNames).not.toContain("goal_checkpoint");
+	});
+
+	test("Realtime surface mounts only the reserved realtime tools and bans both", () => {
+		const names = assembleRealtimeSurfaceTools(allTools).map((tool) => tool.name);
+		expect(names).toEqual([
+			"realtime_device_inspect",
+			"realtime_device_act",
+			"realtime_goal_control",
+		]);
+
+		const bothRegistrations = [...RESERVED_REALTIME_ONLY_TOOL_NAMES].map((name) =>
+			reg(name, "both"),
+		);
+		expect(assembleRealtimeSurfaceTools(bothRegistrations)).toEqual([]);
+
+		const forged = [
+			reg("device_exec", "realtime"),
+			reg("workspace_dispatch", "realtime"),
+			reg("realtime_device_inspect_extra", "realtime"),
+		];
+		expect(assembleRealtimeSurfaceTools(forged)).toEqual([]);
+	});
+
+	test("Realtime-only tools never leak onto Chat, Workspace, Goal, or Maintenance surfaces", () => {
+		const assemblers = [
+			assembleChatSurfaceTools,
+			assembleWorkspaceSurfaceTools,
+			assembleGoalSurfaceTools,
+			assembleMaintenanceSurfaceTools,
+		];
+		for (const assemble of assemblers) {
+			const names = assemble(allTools, { isAdmin: true }).map((tool) => tool.name);
+			for (const realtimeToolName of RESERVED_REALTIME_ONLY_TOOL_NAMES) {
+				expect(names).not.toContain(realtimeToolName);
+			}
+		}
 	});
 });

@@ -4,6 +4,7 @@ import {
 	RESERVED_CODING_TOOL_NAMES,
 	RESERVED_EXEC_TOOL_NAMES,
 	RESERVED_GOAL_ONLY_TOOL_NAMES,
+	RESERVED_REALTIME_ONLY_TOOL_NAMES,
 } from "../harness/types.ts";
 import type { JsonValue } from "../model-types.ts";
 import { ADMIN_ONLY_CAPABILITIES } from "./auth-chain.ts";
@@ -43,6 +44,14 @@ function isToolDenied(
 		}
 	}
 	return false;
+}
+
+function hasReservedToolName(
+	request: ToolGateRequest,
+	canonical: string,
+	reserved: ReadonlySet<string>,
+): boolean {
+	return reserved.has(request.toolName) || reserved.has(canonical);
 }
 
 async function runHookWithTimeout(
@@ -133,45 +142,64 @@ export class ToolPolicyGate {
 			}
 		}
 
-		// Stage 3: Constructive 4-surface isolation & capability/admin verification
-		if (
-			(chain.surface === "chat" || chain.surface === "sidechat") &&
-			(RESERVED_CODING_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_CODING_TOOL_NAMES.has(canonical) ||
-				RESERVED_GOAL_ONLY_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_GOAL_ONLY_TOOL_NAMES.has(canonical) ||
-				request.toolName === "parent_steer" ||
-				canonical === "parent_steer")
-		) {
-			return deny(
-				"surface_isolated",
-				`Tool "${canonical}" is forbidden on "${chain.surface}" surface`,
-			);
-		}
-		if (
-			(chain.surface === "workspace" ||
-				chain.surface === "coding" ||
-				chain.surface === "maintenance") &&
-			(RESERVED_CHAT_ONLY_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_CHAT_ONLY_TOOL_NAMES.has(canonical) ||
-				RESERVED_GOAL_ONLY_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_GOAL_ONLY_TOOL_NAMES.has(canonical))
-		) {
-			return deny(
-				"surface_isolated",
-				`Tool "${canonical}" is forbidden on "${chain.surface}" surface`,
-			);
-		}
-		if (
-			chain.surface === "goal" &&
-			(RESERVED_CODING_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_CODING_TOOL_NAMES.has(canonical) ||
-				RESERVED_CHAT_ONLY_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_CHAT_ONLY_TOOL_NAMES.has(canonical) ||
-				RESERVED_EXEC_TOOL_NAMES.has(request.toolName) ||
-				RESERVED_EXEC_TOOL_NAMES.has(canonical))
-		) {
-			return deny("surface_isolated", `Tool "${canonical}" is forbidden on "goal" surface`);
+		// Stage 3: Constructive surface isolation & capability/admin verification
+		switch (chain.surface) {
+			case "chat":
+			case "sidechat": {
+				if (
+					hasReservedToolName(request, canonical, RESERVED_CODING_TOOL_NAMES) ||
+					hasReservedToolName(request, canonical, RESERVED_GOAL_ONLY_TOOL_NAMES) ||
+					hasReservedToolName(request, canonical, RESERVED_REALTIME_ONLY_TOOL_NAMES) ||
+					request.toolName === "parent_steer" ||
+					canonical === "parent_steer"
+				) {
+					return deny(
+						"surface_isolated",
+						`Tool "${canonical}" is forbidden on "${chain.surface}" surface`,
+					);
+				}
+				break;
+			}
+			case "workspace":
+			case "coding":
+			case "maintenance": {
+				if (
+					hasReservedToolName(request, canonical, RESERVED_CHAT_ONLY_TOOL_NAMES) ||
+					hasReservedToolName(request, canonical, RESERVED_GOAL_ONLY_TOOL_NAMES) ||
+					hasReservedToolName(request, canonical, RESERVED_REALTIME_ONLY_TOOL_NAMES)
+				) {
+					return deny(
+						"surface_isolated",
+						`Tool "${canonical}" is forbidden on "${chain.surface}" surface`,
+					);
+				}
+				break;
+			}
+			case "goal": {
+				if (
+					hasReservedToolName(request, canonical, RESERVED_CODING_TOOL_NAMES) ||
+					hasReservedToolName(request, canonical, RESERVED_CHAT_ONLY_TOOL_NAMES) ||
+					hasReservedToolName(request, canonical, RESERVED_EXEC_TOOL_NAMES) ||
+					hasReservedToolName(request, canonical, RESERVED_REALTIME_ONLY_TOOL_NAMES)
+				) {
+					return deny("surface_isolated", `Tool "${canonical}" is forbidden on "goal" surface`);
+				}
+				break;
+			}
+			case "realtime": {
+				if (
+					!RESERVED_REALTIME_ONLY_TOOL_NAMES.has(request.toolName) ||
+					!RESERVED_REALTIME_ONLY_TOOL_NAMES.has(canonical)
+				) {
+					return deny("surface_isolated", `Tool "${canonical}" is forbidden on "realtime" surface`);
+				}
+				break;
+			}
+			default: {
+				// oxlint-disable-next-line eslint/no-underscore-dangle
+				const _exhaustive: never = chain.surface;
+				return deny("surface_isolated", `Unhandled surface "${chain.surface}"`);
+			}
 		}
 		if (
 			(chain.surface === "goal" || chain.surface === "coding" || chain.surface === "workspace") &&

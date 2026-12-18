@@ -3,6 +3,7 @@ import {
 	HARNESS_NAMES,
 	adminEventSchema,
 	activityAggregationPolicySchema,
+	agentLinkSurfaceSchema,
 	conversationPolicyFromActivityAggregation,
 	conversationCompactionPresets,
 	conversationPolicyPatchSchema,
@@ -121,6 +122,9 @@ describe("contracts", () => {
 	});
 
 	test("validates TanStack AI harness, emoji guardrail, and MCP media bridge contracts", () => {
+		expect(agentLinkSurfaceSchema.parse("realtime")).toBe("realtime");
+		expect(() => agentLinkSurfaceSchema.parse("coding")).toThrow();
+
 		expect(
 			harnessSessionDescriptorSchema.parse({
 				endpoint: "/api/harness/chat",

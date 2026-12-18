@@ -790,7 +790,7 @@ export class ToolCompressionService {
 		}
 
 		for (const raw of this.#options.rawHostTools?.() ?? []) {
-			if (raw.extensionName === PLUGIN_TOOLS_EXTENSION_NAME) continue;
+			if (raw.extensionName === PLUGIN_TOOLS_EXTENSION_NAME || raw.surface === "realtime") continue;
 			const canonical = raw.canonicalName ?? raw.name;
 			if (byName.has(canonical)) continue;
 			byName.set(canonical, {

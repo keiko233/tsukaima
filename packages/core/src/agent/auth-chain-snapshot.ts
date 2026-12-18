@@ -8,6 +8,7 @@ import {
 	ADMIN_ONLY_CAPABILITIES,
 	AuthChainViolationError,
 	TAINT_SAFE_CAPABILITIES,
+	applyPermanentSurfaceDenials,
 	normalizeAuthChatKind,
 } from "./auth-chain.ts";
 import type {
@@ -166,6 +167,11 @@ export function rehydrateAuthChain(
 			deniedCapabilities.add(rawCap as AgentCapability);
 		}
 	}
+	const deniedTools = new Set<string>(snapshot.deniedTools);
+	for (const entry of snapshot.lineage) {
+		applyPermanentSurfaceDenials(entry.surface, deniedCapabilities, deniedTools);
+	}
+	applyPermanentSurfaceDenials(snapshot.surface, deniedCapabilities, deniedTools);
 
 	const effectiveCapabilities = new Set<AgentCapability>();
 	for (const rawCap of snapshot.effectiveCapabilities) {
@@ -192,7 +198,7 @@ export function rehydrateAuthChain(
 		surface: normalizeSurface(snapshot.surface),
 		effectiveCapabilities,
 		deniedCapabilities,
-		deniedTools: new Set<string>(snapshot.deniedTools),
+		deniedTools,
 		inheritedHooks,
 		lineage,
 		tainted,

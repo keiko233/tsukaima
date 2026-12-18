@@ -1,5 +1,6 @@
 import {
 	createRootAuthChain,
+	DEFAULT_REALTIME_CAPABILITIES,
 	normalizeAuthChatKind,
 	type AgentCapability,
 	type AgentSurface,
@@ -52,6 +53,8 @@ export const DEFAULT_GOAL_CAPABILITIES: readonly AgentCapability[] = [
 	"plugin.invoke",
 ];
 
+export { DEFAULT_REALTIME_CAPABILITIES };
+
 export function defaultCapabilitiesForSurface(surface: AgentSurface): readonly AgentCapability[] {
 	switch (surface) {
 		case "chat":
@@ -65,6 +68,8 @@ export function defaultCapabilitiesForSurface(surface: AgentSurface): readonly A
 			return [];
 		case "maintenance":
 			return ["memory.read", "memory.write"];
+		case "realtime":
+			return DEFAULT_REALTIME_CAPABILITIES;
 	}
 }
 

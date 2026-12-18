@@ -7,8 +7,12 @@ export {
 export {
 	ADMIN_ONLY_CAPABILITIES,
 	AuthChainViolationError,
+	DEFAULT_REALTIME_CAPABILITIES,
+	REALTIME_DENIED_CAPABILITIES,
+	REALTIME_DENIED_TOOLS,
 	SURFACE_TRANSITIONS,
 	TAINT_SAFE_CAPABILITIES,
+	applyPermanentSurfaceDenials,
 	createRootAuthChain,
 	currentAgentId,
 	deriveChildAuthChain,
