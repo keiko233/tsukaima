@@ -55,6 +55,8 @@ The [Chat Step-Budget Guard, Device-to-Goal Handoff, and Runtime Epoch Awareness
 
 The [Realtime Co-Pilot Agent and Gemini Live Interactions Integration spec](realtime-copilot-and-live-interactions.md) defines the zero-SDK `LiveSessionPort` (`gemini-live-duplex-1` and `gemini-live-1` over `v1beta` Live Interactions WebRTC/WebSocket), edge-redacted 1 FPS cloud vision with full-frame pre-crop Wayland Layer 0 & self-WebUI masking, constructive `surface: "realtime"` isolation with end-to-end `device.shell` Goal stripping, the 4-Signal Stale Call Gate with Two-Phase Out-of-Band risk approval and `TargetExecutionLeaseManager`, 3-row Rolling Captions, and dual-path duration/token usage accounting.
 
+The [Realtime Co-Pilot Device Target Selection and Binding spec](realtime-copilot-device-target.md) extends Realtime Co-Pilot with field-stripped `device-control.snapshot` target discovery, remote `TSKB_EXT_FENCE_V1` `frame.capture` eligibility alignment, an inline zero-portal `<RealtimeTargetSelector>` state machine inside `RealtimeCopilotPanel`, two-stage TOCTOU-free session target gating with `1.5s` epoch-fenced `refreshLiveFence`, full voice-only session isolation, `FrameFenceRing` clearing on mid-session disconnect, and race-free server/client graceful teardown.
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
