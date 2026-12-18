@@ -80,6 +80,11 @@ export interface RealtimeSessionStopOptions {
 	readonly reason?: RealtimeSessionStopReason | undefined;
 }
 
+export interface RealtimeSessionStopInfo {
+	readonly orphaned: boolean;
+	readonly reason: RealtimeSessionStopReason;
+}
+
 export interface RealtimeSessionStopResult extends RealtimeStopSessionOutput {
 	readonly usage?: RealtimeUsageSnapshot | undefined;
 }
@@ -146,6 +151,9 @@ export interface RealtimeSessionManagerOptions {
 	readonly maxConcurrentSessions?: number | undefined;
 	readonly maxTokenMintsPerMinute?: number | undefined;
 	readonly now?: (() => number) | undefined;
+	readonly onSessionStopped?:
+		| ((realtimeSessionId: string, info: RealtimeSessionStopInfo) => Promise<void> | void)
+		| undefined;
 	readonly pendingApprovalFor?:
 		| ((realtimeSessionId: string) => RealtimeSessionSummary["pendingApproval"])
 		| undefined;

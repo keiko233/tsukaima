@@ -67,6 +67,7 @@ import type { LifecycleOptions } from "./types.ts";
 import { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
 import { createGoalSessionAuthHandler } from "./goal-shell-guard.ts";
 import { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
+import { TargetExecutionLeaseManager } from "../services/realtime/target-execution-lease.ts";
 
 export interface PlatformExecutionGraph {
 	readonly aiProviders: AiProviderRegistry;
@@ -77,6 +78,7 @@ export interface PlatformExecutionGraph {
 	readonly goals: GoalService;
 	readonly pluginConversations: PluginConversationService;
 	readonly pluginHost: PluginHost;
+	readonly realtimeLeaseManager: TargetExecutionLeaseManager;
 	readonly repository: RepositoryService;
 	readonly schedules: ScheduleService;
 	readonly sessionMessaging: SessionMessagingService;
@@ -440,6 +442,7 @@ export function createPlatformExecutionGraph(params: {
 	});
 	localRefs.dataHygiene = dataHygiene;
 
+	const realtimeLeaseManager = new TargetExecutionLeaseManager();
 	const goalCoordinator = new LifecycleGoalCoordinator({
 		audit: host.audit,
 		conversationHost: host.conversationHost,
@@ -452,6 +455,7 @@ export function createPlatformExecutionGraph(params: {
 		resolveNotebook: createGoalNotebookResolver(() => memory.vfs),
 		runtimeLog,
 		sessionMessaging: () => sessionMessaging,
+		targetLease: realtimeLeaseManager,
 	});
 
 	const toolExtensions = createLifecycleToolExtensions({
@@ -491,6 +495,7 @@ export function createPlatformExecutionGraph(params: {
 		goals: goalCoordinator.service,
 		pluginConversations,
 		pluginHost,
+		realtimeLeaseManager,
 		repository,
 		schedules,
 		sessionMessaging,

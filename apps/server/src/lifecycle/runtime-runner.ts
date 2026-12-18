@@ -258,6 +258,7 @@ export async function stopLifecycleRuntime(input: {
 	graph.pluginTasks.stop();
 	graph.schedules.stop();
 	graph.replyDispatcher.stopPendingReconciliation();
+	await graph.realtime?.shutdown();
 	await graph.goalCoordinator.stop();
 	await graph.workspaceNative.dispose();
 	graph.aiProviders.stop();
