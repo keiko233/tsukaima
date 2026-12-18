@@ -123,6 +123,7 @@ export interface RealtimeRoutesPort {
 		realtimeSessionId: string,
 		message: RealtimeClientControlMessage,
 	): Promise<void> | void;
+	status(realtimeSessionId: string): RealtimeSessionSummary | null;
 	subscribeControlSocket(realtimeSessionId: string, socket: RealtimeControlSocket): boolean;
 	teardownByToken(
 		realtimeSessionId: string,
