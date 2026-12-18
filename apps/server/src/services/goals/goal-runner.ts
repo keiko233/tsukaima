@@ -24,6 +24,10 @@ export interface GoalModelTurnPort {
 	}): Promise<{ readonly text: string }>;
 }
 
+export interface GoalTargetLeasePort {
+	readonly isLockedByRealtime: (targetId: string) => boolean;
+}
+
 const DEFAULT_STEP_TIMEOUT_MS = 180_000;
 const DEFAULT_STEP_MAX_MS = 600_000;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
@@ -49,6 +53,7 @@ export interface GoalRunnerOptions {
 	readonly stepMaxMs?: number | undefined;
 	readonly stepTimeoutMs?: number | undefined;
 	readonly subscribeToolActivity?: GoalToolActivitySubscriber | undefined;
+	readonly targetLease?: GoalTargetLeasePort | undefined;
 }
 
 /**
@@ -79,6 +84,7 @@ export class GoalRunner {
 	private readonly stepTracer: GoalStepTracer;
 	private readonly stepTimeoutMs: number;
 	private readonly subscribeToolActivity: GoalRunnerOptions["subscribeToolActivity"];
+	private readonly targetLease: GoalTargetLeasePort | undefined;
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	constructor(options: GoalRunnerOptions) {
@@ -100,6 +106,7 @@ export class GoalRunner {
 		this.stepTimeoutMs = Math.max(1, options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS);
 		this.stepMaxMs = Math.max(this.stepTimeoutMs, options.stepMaxMs ?? DEFAULT_STEP_MAX_MS);
 		this.subscribeToolActivity = options.subscribeToolActivity;
+		this.targetLease = options.targetLease;
 		this.recovery = new GoalRecoveryController({
 			audit: options.audit,
 			emitUpdate: (goal, event) => this.emitUpdate(goal, event),
@@ -267,6 +274,16 @@ export class GoalRunner {
 				current.status === "cancelling"
 			) {
 				this.pendingWakeups.delete(goalId);
+				return;
+			}
+
+			// Realtime micro-actions hold a short lease on the target. Defer without consuming
+			// budget or transitioning waiting -> running until the operator's action finishes.
+			if (
+				current.targetId !== null &&
+				this.targetLease?.isLockedByRealtime(current.targetId) === true
+			) {
+				this.schedule(goalId, 250);
 				return;
 			}
 
