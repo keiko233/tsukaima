@@ -146,17 +146,52 @@ function firstText(value: unknown): string | undefined {
 	return undefined;
 }
 
-export function extractModelTextFromEvent(event: RealtimeWsDict): {
-	readonly replace?: boolean;
-	readonly text: string;
-} | null {
-	const type = (
+const MAX_TRACKED_EVENT_TYPES = 12;
+const MAX_EVENT_TYPE_CHARS = 48;
+
+export function liveEventTypeOf(event: RealtimeWsDict): string {
+	return (
 		typeof event.event_type === "string"
 			? event.event_type
 			: typeof event.type === "string"
 				? event.type
-				: ""
-	).toLowerCase();
+				: "unknown"
+	)
+		.trim()
+		.slice(0, MAX_EVENT_TYPE_CHARS)
+		.toLowerCase();
+}
+
+export function recordLiveEventType(counts: Map<string, number>, event: RealtimeWsDict): void {
+	const type = liveEventTypeOf(event) || "unknown";
+	const existing = counts.get(type);
+	if (existing !== undefined) {
+		counts.set(type, existing + 1);
+		return;
+	}
+	if (counts.size < MAX_TRACKED_EVENT_TYPES) {
+		counts.set(type, 1);
+		return;
+	}
+	counts.set("other", (counts.get("other") ?? 0) + 1);
+}
+
+export function formatLiveEventDiagnostics(
+	counts: ReadonlyMap<string, number>,
+	meta: { readonly initialImagePresent: boolean; readonly toolCount: number },
+): string {
+	const events =
+		counts.size === 0
+			? "none"
+			: [...counts.entries()].map(([type, count]) => `${type}:${count}`).join(",");
+	return `events=${events} initialImage=${meta.initialImagePresent ? "yes" : "no"} tools=${meta.toolCount}`;
+}
+
+export function extractModelTextFromEvent(event: RealtimeWsDict): {
+	readonly replace?: boolean;
+	readonly text: string;
+} | null {
+	const type = liveEventTypeOf(event);
 	const serverContent = isRecord(event.server_content)
 		? event.server_content
 		: isRecord(event.serverContent)
@@ -211,13 +246,7 @@ export function extractModelTextFromEvent(event: RealtimeWsDict): {
 }
 
 export function isTurnCompleteEvent(event: RealtimeWsDict): boolean {
-	const type = (
-		typeof event.event_type === "string"
-			? event.event_type
-			: typeof event.type === "string"
-				? event.type
-				: ""
-	).toLowerCase();
+	const type = liveEventTypeOf(event);
 	if (
 		type === "interaction.completed" ||
 		type === "turn.complete" ||

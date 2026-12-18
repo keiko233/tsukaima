@@ -578,25 +578,36 @@ describe("runLiveDeviceGoalTurn", () => {
 		expect(await hsPromise).toEqual({ kind: "fallback", reason: "live_handshake_timeout" });
 		expect(hsFixture.cancelRequests).toHaveLength(1);
 
-		// Silent response timeout after handshake falls back cleanly.
+		// Silent response timeout after handshake falls back cleanly with event diagnostics.
 		const respSched = createFakeScheduler();
 		const respFixture = makeBrokerFixture();
+		const respTraces: GoalStepTraceInput[] = [];
 		const respPromise = runLiveDeviceGoalTurn({
 			broker: respFixture.broker,
 			goal: makeGoal(),
 			host,
+			images: [{ data: "FRAME_BYTES", mimeType: "image/jpeg" }],
 			modelRoleResolver: { resolve: async () => makeResolved() },
 			prompt: "Observe",
 			responseTimeoutMs: 50,
 			scheduler: respSched.scheduler,
 			signal: new AbortController().signal,
+			traceStep: (entry) => respTraces.push(entry),
 		});
 		await flushMicrotasks();
 		respFixture.sockets[0]!.emitMessage({ event_type: "interaction.connected" });
+		respFixture.sockets[0]!.emitMessage({
+			event_type: "output.audio.append",
+			data: "SECRET_AUDIO_PAYLOAD",
+		});
 		await flushMicrotasks();
 		respSched.runTimeouts();
 		expect(await respPromise).toEqual({ kind: "fallback", reason: "live_response_timeout" });
 		expect(respFixture.cancelRequests).toHaveLength(1);
+		const timeoutTrace = respTraces.find((entry) => entry.errorCode === "live_response_timeout");
+		expect(timeoutTrace?.summary).toContain("events=interaction.connected:1,output.audio.append:1");
+		expect(timeoutTrace?.summary).toContain("initialImage=yes tools=0");
+		expect(timeoutTrace?.summary).not.toContain("SECRET_AUDIO_PAYLOAD");
 	});
 
 	test("enforces Goal tool allowlist and realtime targetLease lock with paired error function_result", async () => {
