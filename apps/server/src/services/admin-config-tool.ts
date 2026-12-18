@@ -26,18 +26,8 @@ import { adaptDurableToolRegistration } from "./tool-registration-adapter.ts";
 
 export const ADMIN_CONFIG_TOOL_NAME = "admin_config";
 
-const RUNTIME_PATCH_KEYS = new Set<string>([
-	"chatModel",
-	"chatThinking",
-	"gateModelId",
-	"hygieneModel",
-	"logLevel",
-	"memoryModelId",
-	"modelProviderId",
-	"sidechatModelId",
-	"workspaceModel",
-	"workspaceThinking",
-]);
+// Keep in sync with packages/contracts runtimeSettingsPatchSchema so new settings work via admin_config.
+const RUNTIME_PATCH_KEYS = new Set<string>(Object.keys(runtimeSettingsPatchSchema.shape));
 
 const GIT_IDENTITY_KEYS = new Set<string>(["name", "email"]);
 

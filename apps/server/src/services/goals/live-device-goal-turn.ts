@@ -19,9 +19,11 @@ import {
 	executeLiveGoalToolCall,
 	extractInlineImage,
 	extractModelTextFromEvent,
+	formatLiveEventDiagnostics,
 	GOAL_VERDICT_PREFIX,
 	isTurnCompleteEvent,
 	readTokenTotals,
+	recordLiveEventType,
 	toLiveInteractionTools,
 } from "./live-device-goal-protocol.ts";
 
@@ -168,6 +170,13 @@ export async function runLiveDeviceGoalTurn(
 		source: resolved.source,
 	};
 	const usageTotals = { inputTokens: 0, outputTokens: 0 };
+	const seenEventTypes = new Map<string, number>();
+	const initialImagePresent = input.images?.[0] !== undefined;
+	const eventDiagnostics = (): string =>
+		formatLiveEventDiagnostics(seenEventTypes, {
+			initialImagePresent,
+			toolCount: liveTools.length,
+		});
 	let accumulatedText = "";
 	let totalToolCalls = 0;
 	let executedToolCalls = 0;
@@ -220,7 +229,7 @@ export async function runLiveDeviceGoalTurn(
 					errorCode: "live_empty_response",
 					kind: "escalate",
 					ok: false,
-					summary: "Live interaction returned no output; falling back to chat.reply",
+					summary: `Live interaction returned no output (${eventDiagnostics()}); falling back to chat.reply`,
 				},
 				activeTarget,
 			);
@@ -343,6 +352,7 @@ export async function runLiveDeviceGoalTurn(
 			settleTurn({ kind: "fallback", reason: code });
 		},
 		onEvent: (event) => {
+			recordLiveEventType(seenEventTypes, event);
 			readTokenTotals(event, usageTotals);
 			const textPart = extractModelTextFromEvent(event);
 			if (textPart !== null) {
@@ -423,7 +433,7 @@ export async function runLiveDeviceGoalTurn(
 					errorCode: "live_response_timeout",
 					kind: "escalate",
 					ok: false,
-					summary: "Live model produced no response in time; falling back to chat.reply",
+					summary: `Live model produced no response in time (${eventDiagnostics()}); falling back to chat.reply`,
 				},
 				activeTarget,
 			);

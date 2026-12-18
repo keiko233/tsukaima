@@ -3,8 +3,10 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolPolicyGate, type AuthChain } from "@tsukaima/core";
+import { migrateDomainDatabase, openDomainDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import { createLogger } from "../src/logging.ts";
+import { readRuntimeSettings } from "../src/runtime-settings.ts";
 import {
 	ADMIN_CONFIG_TOOL_NAME,
 	ADMIN_HOST_TOOL_NAME,
@@ -209,5 +211,74 @@ describe("Consolidated admin tools behind ToolPolicyGate", () => {
 		const serializedAudit = JSON.stringify(auditEntries);
 		expect(serializedAudit).not.toContain("fake-api-key-value");
 		expect(serializedAudit).toContain("apiKey");
+	});
+
+	test("admin_config settings:update accepts all runtimeSettingsPatchSchema keys and rejects unknown keys", async () => {
+		const dir = await makeTempDir("tsukaima-admin-config-keys-");
+		const db = await openDomainDatabase(join(dir, "domain.sqlite"));
+		migrateDomainDatabase(db);
+		const gate = new ToolPolicyGate({ audit: createServerAuditSink(() => undefined) });
+		const adminChain = buildRootAuthChainFromCaller({
+			rootConversationId: "conv-cfg-keys",
+			surface: "chat",
+			caller: { chatKind: "webui", isAdmin: true },
+		});
+		const applied: unknown[] = [];
+
+		const ext = createConsolidatedAdminToolsExtension({
+			gate,
+			logger: createLogger({ level: "error" }),
+			resolveAuthChain: async () => adminChain,
+			config: {
+				applyRuntimeSettings: async (settings) => {
+					applied.push(settings);
+				},
+				database: () => db,
+				resolveSessionId: async () => "sess-cfg-keys",
+				policy: {
+					effectivePolicy: async () => ({}) as never,
+					updateConversationPolicy: async () => ({}) as never,
+				} as never,
+				plugins: {
+					list: async () => [],
+					configViews: async () => [],
+					reload: async () => undefined,
+					setEnabled: async () => undefined,
+					updateConfig: async () => undefined,
+				},
+			},
+		});
+
+		const cfgTool = ext.tools?.find((t) => t.name === ADMIN_CONFIG_TOOL_NAME);
+		expect(cfgTool).toBeDefined();
+
+		const okRes = await cfgTool!.execute(
+			{
+				domain: "settings",
+				action: "update",
+				patch: { deviceGoalLiveEnabled: true, goalNotebookNudgeToolCalls: 12 },
+			},
+			testApi("conv-cfg-keys"),
+			undefined,
+		);
+		expect(JSON.parse(okRes.output[0]!.text!).ok).toBe(true);
+		const persisted = await readRuntimeSettings(db);
+		expect(persisted.deviceGoalLiveEnabled).toBe(true);
+		expect(persisted.goalNotebookNudgeToolCalls).toBe(12);
+		expect(applied).toHaveLength(1);
+
+		const badRes = await cfgTool!.execute(
+			{
+				domain: "settings",
+				action: "update",
+				patch: { unknownSyntheticKey: true },
+			},
+			testApi("conv-cfg-keys"),
+			undefined,
+		);
+		expect(JSON.parse(badRes.output[0]!.text!)).toMatchObject({
+			ok: false,
+			error: 'Unsupported runtime settings patch key "unknownSyntheticKey"',
+		});
 	});
 });
