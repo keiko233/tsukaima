@@ -69,6 +69,7 @@ import type { LifecycleOptions } from "./types.ts";
 import type { LifecycleHostCallbacks } from "./wiring-types.ts";
 import type { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
 import type { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
+import type { RealtimeRuntimePort } from "../services/realtime/realtime-runtime-port.ts";
 
 export type { LifecycleHostCallbacks } from "./wiring-types.ts";
 
@@ -121,6 +122,7 @@ export interface LifecycleDomainGraph {
 	readonly plugins: readonly TsukaimaPlugin[];
 	readonly promptHooks: PromptHookService;
 	readonly prompts: PromptService;
+	readonly realtime: RealtimeRuntimePort | undefined;
 	readonly replyDispatcher: ReplyDispatcher;
 	readonly replyExpectations: ReplyExpectationStore;
 	readonly repository: RepositoryService;
@@ -499,6 +501,7 @@ export function createLifecycleDomainGraph(
 		plugins,
 		promptHooks,
 		prompts,
+		realtime: undefined,
 		replyDispatcher,
 		replyExpectations,
 		repository,
@@ -549,6 +552,7 @@ export class LifecycleServiceContainer {
 	readonly media: MediaService;
 	readonly promptHooks: PromptHookService;
 	readonly prompts: PromptService;
+	readonly realtime: RealtimeRuntimePort | undefined;
 	readonly replyExpectations: ReplyExpectationStore;
 	readonly followUpIntents: FollowUpIntentStore;
 	readonly github: GitHubService;
@@ -616,6 +620,7 @@ export class LifecycleServiceContainer {
 		this.pluginTasks = g.pluginTasks;
 		this.promptHooks = g.promptHooks;
 		this.prompts = g.prompts;
+		this.realtime = g.realtime;
 		this.replyDispatcher = g.replyDispatcher;
 		this.replyExpectations = g.replyExpectations;
 		this.repository = g.repository;
