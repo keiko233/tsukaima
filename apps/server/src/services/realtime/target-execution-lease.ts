@@ -162,6 +162,26 @@ export class TargetExecutionLeaseManager {
 		return true;
 	}
 
+	/** Releases every lease owned by `ownerId`, returning the number of leases removed. */
+	releaseByOwner(ownerId: string): number {
+		this.#pruneExpired();
+		let released = 0;
+		for (const [targetId, lease] of this.#leases) {
+			if (lease.ownerId !== ownerId) continue;
+			this.#leases.delete(targetId);
+			released += 1;
+		}
+		return released;
+	}
+
+	/** Releases every active lease, used during server shutdown teardown. */
+	releaseAll(): number {
+		this.#pruneExpired();
+		const released = this.#leases.size;
+		this.#leases.clear();
+		return released;
+	}
+
 	leaseFor(targetId: string): TargetExecutionLease | undefined {
 		this.#pruneExpired();
 		return this.#leases.get(targetId);
