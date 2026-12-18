@@ -70,8 +70,8 @@ import {
 	rewriteExecResultToExposedTarget,
 	rewriteObservationToExposedTarget,
 } from "./ws-gateway-target-routing.ts";
+import { createConfigSync, HEARTBEAT_INTERVAL_MS } from "./ws-gateway-welcome.ts";
 
-const HEARTBEAT_INTERVAL_MS = 10_000;
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
 
 export interface LocalNodeMountSpec {
@@ -95,6 +95,7 @@ export class DeviceGatewayService extends ActionTrailGateway {
 	private readonly localRefreshHooks = new Map<string, () => Promise<void>>();
 	private readonly logger: PluginLogger;
 	private readonly nodes = new Map<string, ConnectedNodeSession>();
+	private readonly configSync = createConfigSync(this.nodes, this.sendEnvelope.bind(this));
 	private readonly deviceEventListeners = new Set<
 		(nodeId: string, payload: DeviceNodeEventPayload) => void
 	>();
@@ -365,6 +366,7 @@ export class DeviceGatewayService extends ActionTrailGateway {
 						return;
 					}
 					handleNodeTextMessage({
+						blockedAppPatterns: this.currentConfig.blockedAppPatterns,
 						deviceEventListeners: this.deviceEventListeners,
 						events: this.events,
 						heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
@@ -392,10 +394,13 @@ export class DeviceGatewayService extends ActionTrailGateway {
 	}
 
 	public async configure(next: DeviceControlConfig): Promise<void> {
-		const enabledChanged = this.currentConfig.enabled !== next.enabled;
+		const previous = this.currentConfig;
 		this.currentConfig = next;
-		if (enabledChanged) await (!next.enabled ? this.stop() : this.start());
-		else this.onStateChange?.();
+		if (previous.enabled !== next.enabled) await (!next.enabled ? this.stop() : this.start());
+		else {
+			this.configSync.sync(previous.blockedAppPatterns, next.blockedAppPatterns);
+			this.onStateChange?.();
+		}
 	}
 
 	public async stop(): Promise<void> {

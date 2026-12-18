@@ -33,6 +33,7 @@ import {
 	rewriteEventPayloadToExposedTarget,
 	toExposedTargetId,
 } from "./ws-gateway-target-routing.ts";
+import { buildNodeHelloWelcomeEnvelope } from "./ws-gateway-welcome.ts";
 
 export {
 	areTargetMapsSemanticallyEqual,
@@ -208,6 +209,7 @@ export function applyNodeHeartbeat(
 }
 
 export function applyNodeHelloHandshake(options: {
+	readonly blockedAppPatterns?: readonly string[] | undefined;
 	readonly envelope: Extract<DeviceNodeEnvelope, { type: "node.hello" }>;
 	readonly heartbeatIntervalMs: number;
 	readonly nodes: Map<string, ConnectedNodeSession>;
@@ -269,22 +271,16 @@ export function applyNodeHelloHandshake(options: {
 		...(envelope.videoCodecs === undefined ? {} : { videoCodecs: envelope.videoCodecs }),
 	};
 	nodes.set(envelope.nodeId, session);
-	const negotiatedBinary = envelope.binaryFrames === true;
-	const negotiatedVersion = negotiatedBinary ? 2 : Math.min(envelope.protocolVersion ?? 1, 2);
-	sendEnvelope(socket, {
-		acceptedAtMs: now,
-		...(negotiatedBootNonce === undefined
-			? {}
-			: { agentBootNonce: negotiatedBootNonce, extensions: [TSKB_EXT_FENCE_V1] }),
-		...(negotiatedBinary
-			? { binaryFrames: true, protocolVersion: 2 }
-			: envelope.protocolVersion !== undefined || envelope.binaryFrames !== undefined
-				? { binaryFrames: false, protocolVersion: negotiatedVersion }
-				: {}),
-		heartbeatIntervalMs,
-		nodeId: envelope.nodeId,
-		type: "host.welcome",
-	});
+	sendEnvelope(
+		socket,
+		buildNodeHelloWelcomeEnvelope({
+			blockedAppPatterns: options.blockedAppPatterns,
+			envelope,
+			heartbeatIntervalMs,
+			negotiatedBootNonce,
+			now,
+		}),
+	);
 	for (const watcher of watchers.values()) {
 		if (assigned.targets.has(watcher.targetId)) {
 			sendEnvelope(socket, {
@@ -298,6 +294,7 @@ export function applyNodeHelloHandshake(options: {
 }
 
 export function handleNodeTextMessage(options: {
+	readonly blockedAppPatterns?: readonly string[] | undefined;
 	readonly deviceEventListeners: ReadonlySet<
 		(nodeId: string, payload: DeviceNodeEventPayload) => void
 	>;
@@ -344,6 +341,7 @@ export function handleNodeTextMessage(options: {
 	switch (envelope.type) {
 		case "node.hello": {
 			const accepted = applyNodeHelloHandshake({
+				blockedAppPatterns: options.blockedAppPatterns,
 				envelope,
 				heartbeatIntervalMs: options.heartbeatIntervalMs,
 				nodes: options.nodes,

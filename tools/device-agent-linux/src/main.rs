@@ -11,7 +11,9 @@ use tsukaima_device_agent_linux::a11y::{
 use tsukaima_device_agent_linux::capture::wayland_portal::WaylandPortalCapture;
 use tsukaima_device_agent_linux::capture::x11_shm::X11CaptureBackend;
 use tsukaima_device_agent_linux::capture::{CaptureBackend, MockCaptureBackend};
-use tsukaima_device_agent_linux::config::{AgentCli, AgentCommand, BackendMode};
+use tsukaima_device_agent_linux::config::{
+    parse_blocked_app_patterns, AgentCli, AgentCommand, BackendMode,
+};
 use tsukaima_device_agent_linux::doctor::run_doctor;
 use tsukaima_device_agent_linux::exec::shell::ShellExecutor;
 use tsukaima_device_agent_linux::gateway::client::{GatewayClient, GatewayClientConfig};
@@ -308,6 +310,7 @@ async fn main() -> Result<()> {
         shell,
         outbound_tx,
     );
+    router.add_blocked_app_patterns(&parse_blocked_app_patterns(&cli.blocked_app_patterns));
 
     let cfg = GatewayClientConfig {
         gateway_url,
