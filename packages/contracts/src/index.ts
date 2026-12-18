@@ -10,6 +10,7 @@ export * from "./device-control-adb.ts";
 export * from "./device-control-ssh.ts";
 export * from "./device-control-binary.ts";
 export * from "./device-control-preview.ts";
+export * from "./realtime-copilot.ts";
 export * from "./fast-path-contracts.ts";
 export * from "./fast-path-protocol.ts";
 export * from "./machine-tokens.ts";

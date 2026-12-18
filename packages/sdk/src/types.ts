@@ -13,6 +13,7 @@ import type {
 	PluginSettingsApi,
 } from "./host.ts";
 import type { PluginManifest } from "./manifest.ts";
+import type { PluginLiveSessionProvider } from "./live-session.ts";
 import type { PluginPermission } from "./permissions.ts";
 import type {
 	PluginSpeechSynthesizePort,
@@ -577,6 +578,7 @@ export interface PluginModelProvider {
 	runWorkspaceTurn?(request: PluginWorkspaceTurnRequest): Promise<PluginWorkspaceTurnResult>;
 	/** Optional cleanup for a stateful workspace session created by `runWorkspaceTurn`. */
 	disposeWorkspaceSession?(sessionKey: string): Promise<void> | void;
+	readonly liveSession?: PluginLiveSessionProvider | undefined;
 }
 
 export interface PluginModelRegistry {
