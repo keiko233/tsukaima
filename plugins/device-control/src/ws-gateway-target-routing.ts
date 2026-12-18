@@ -459,3 +459,31 @@ export function disconnectSessionsMatchingToken(options: {
 	}
 	return disconnected;
 }
+
+const localRefreshCooldownState = new WeakMap<
+	object,
+	{ inFlight: Promise<void> | undefined; lastFinishedAtMs: number }
+>();
+
+export async function runThrottledLocalRefresh(
+	owner: object,
+	hooks: ReadonlyMap<string, () => Promise<void>>,
+	cooldownMs = 5_000,
+	nowMs = Date.now(),
+): Promise<void> {
+	if (hooks.size === 0) return;
+	let state = localRefreshCooldownState.get(owner);
+	if (state === undefined) {
+		state = { inFlight: undefined, lastFinishedAtMs: -Infinity };
+		localRefreshCooldownState.set(owner, state);
+	}
+	if (state.inFlight !== undefined) return await state.inFlight;
+	if (nowMs - state.lastFinishedAtMs < cooldownMs) return;
+	const current = state;
+	const run = Promise.allSettled(Array.from(hooks.values(), (fn) => fn())).then(() => {
+		current.lastFinishedAtMs = Date.now();
+		if (current.inFlight === run) current.inFlight = undefined;
+	});
+	current.inFlight = run;
+	await run;
+}

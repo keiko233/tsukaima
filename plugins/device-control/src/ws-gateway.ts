@@ -69,6 +69,7 @@ import {
 	rewriteCommandPayloadToRawTarget,
 	rewriteExecResultToExposedTarget,
 	rewriteObservationToExposedTarget,
+	runThrottledLocalRefresh,
 } from "./ws-gateway-target-routing.ts";
 import { createConfigSync, HEARTBEAT_INTERVAL_MS } from "./ws-gateway-welcome.ts";
 
@@ -264,8 +265,8 @@ export class DeviceGatewayService extends ActionTrailGateway {
 	}
 
 	public async refreshLocalProviders(): Promise<void> {
-		if (!this.currentConfig.enabled || this.localRefreshHooks.size === 0) return;
-		await Promise.allSettled(Array.from(this.localRefreshHooks.values(), (fn) => fn()));
+		if (!this.currentConfig.enabled) return;
+		await runThrottledLocalRefresh(this, this.localRefreshHooks);
 	}
 
 	public mountLocalNode(spec: LocalNodeMountSpec): void {
