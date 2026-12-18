@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.67.2] - 2026-12-18
+
+### Fixed
+- server: sync admin_config patch keys and add live goal timeout diagnostics (#349) (14258ace)
+
 ## [0.67.1] - 2026-12-18
 
 ### Added
