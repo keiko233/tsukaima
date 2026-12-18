@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.67.0] - 2026-12-18
+
+### Added
+- realtime: device target selection and binding for Realtime Co-Pilot (#347) (ac050d7d)
+
 ## [0.66.0] - 2026-12-18
 
 ### Added
