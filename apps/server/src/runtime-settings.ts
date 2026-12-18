@@ -13,6 +13,7 @@ export type { RuntimeSettings, RuntimeSettingsPatch };
 export interface PublicRuntimeSettings {
 	readonly chatModel?: RuntimeSettings["chatModel"];
 	readonly chatThinking?: RuntimeSettings["chatThinking"];
+	readonly deviceGoalLiveEnabled?: RuntimeSettings["deviceGoalLiveEnabled"];
 	readonly gateModelId?: string;
 	readonly goalNotebookNudgeToolCalls?: RuntimeSettings["goalNotebookNudgeToolCalls"];
 	readonly hygieneModel?: RuntimeSettings["hygieneModel"];
@@ -36,6 +37,7 @@ export const DEFAULT_LOG_LEVEL = "info" as const;
 type SettingsValue = {
 	chatModel?: RuntimeSettings["chatModel"];
 	chatThinking?: RuntimeSettings["chatThinking"];
+	deviceGoalLiveEnabled?: RuntimeSettings["deviceGoalLiveEnabled"];
 	gateModelId?: string;
 	goalNotebookNudgeToolCalls?: RuntimeSettings["goalNotebookNudgeToolCalls"];
 	hygieneModel?: RuntimeSettings["hygieneModel"];
@@ -51,6 +53,9 @@ function normalize(input: RuntimeSettings): SettingsValue {
 	return {
 		...(input.chatModel === undefined ? {} : { chatModel: input.chatModel }),
 		...(input.chatThinking === undefined ? {} : { chatThinking: input.chatThinking }),
+		...(input.deviceGoalLiveEnabled === undefined
+			? {}
+			: { deviceGoalLiveEnabled: input.deviceGoalLiveEnabled }),
 		...(input.gateModelId === undefined ? {} : { gateModelId: input.gateModelId }),
 		...(input.goalNotebookNudgeToolCalls === undefined
 			? {}
@@ -117,6 +122,9 @@ export function publicRuntimeSettings(settings: RuntimeSettings): PublicRuntimeS
 	return {
 		...(settings.chatModel === undefined ? {} : { chatModel: settings.chatModel }),
 		...(settings.chatThinking === undefined ? {} : { chatThinking: settings.chatThinking }),
+		...(settings.deviceGoalLiveEnabled === undefined
+			? {}
+			: { deviceGoalLiveEnabled: settings.deviceGoalLiveEnabled }),
 		...(settings.gateModelId === undefined ? {} : { gateModelId: settings.gateModelId }),
 		...(settings.goalNotebookNudgeToolCalls === undefined
 			? {}
@@ -153,6 +161,13 @@ export async function patchRuntimeSettings(
 			? undefined
 			: (patch.gateModelId ?? current.gateModelId);
 	if (gateModelId !== undefined) next.gateModelId = gateModelId;
+	const deviceGoalLiveEnabled =
+		patch.deviceGoalLiveEnabled === null
+			? undefined
+			: (patch.deviceGoalLiveEnabled ?? current.deviceGoalLiveEnabled);
+	if (deviceGoalLiveEnabled !== undefined) {
+		next.deviceGoalLiveEnabled = deviceGoalLiveEnabled;
+	}
 	const goalNotebookNudgeToolCalls =
 		patch.goalNotebookNudgeToolCalls === null
 			? undefined

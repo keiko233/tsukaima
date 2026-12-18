@@ -143,7 +143,12 @@ export const goalStepRecoverySchema = z.object({
 });
 export type GoalStepRecovery = z.infer<typeof goalStepRecoverySchema>;
 
-export const GOAL_STEP_MODEL_ROLES = ["decision.fast", "chat", "decision.choice"] as const;
+export const GOAL_STEP_MODEL_ROLES = [
+	"decision.fast",
+	"chat",
+	"decision.choice",
+	"audio.live_interactive",
+] as const;
 export const goalStepModelRoleSchema = z.enum(GOAL_STEP_MODEL_ROLES);
 export type GoalStepModelRole = z.infer<typeof goalStepModelRoleSchema>;
 
