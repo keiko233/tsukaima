@@ -7,9 +7,11 @@ import {
 	decodeTskbFrame,
 	DecisionFastRequestSchema,
 	DecisionVerdictSchema,
+	DeviceTargetFenceStateSchema,
 	DualFenceTokenSchema,
 	encodeFencedFastInputFrame,
 	FastInputAction,
+	FastPathObserveRequestSchema,
 	formatCandidateId,
 	goalCheckpointSchema,
 	isForbiddenKeyChord,
@@ -235,6 +237,53 @@ describe("Cloud Decision Fast-Path Zod v4 contracts & TSKB_EXT_FENCE_V1 wire cod
 				top1Confidence: 0.4,
 				top2Confidence: 0.7,
 				top2OptionId: "sys:escalate_planner",
+			}).success,
+		).toBe(false);
+	});
+
+	test("accepts optional allocatedRunnerRunEpoch on fence state and defaults observe request flags", () => {
+		const fenceState = {
+			agentBootNonce: "0123456789abcdef",
+			devicePreemptSeq: 1,
+			platform: "android" as const,
+			resolution: { height: 720, width: 1_280 },
+			supported: true,
+			topologyVersion: 1,
+			tskbExtFenceV1: false,
+		};
+		expect(DeviceTargetFenceStateSchema.parse(fenceState).allocatedRunnerRunEpoch).toBeUndefined();
+		expect(
+			DeviceTargetFenceStateSchema.parse({ ...fenceState, allocatedRunnerRunEpoch: 7 })
+				.allocatedRunnerRunEpoch,
+		).toBe(7);
+		expect(
+			DeviceTargetFenceStateSchema.safeParse({ ...fenceState, allocatedRunnerRunEpoch: -1 })
+				.success,
+		).toBe(false);
+
+		const defaults = FastPathObserveRequestSchema.parse({ targetId: "android:redroid-1" });
+		expect(defaults).toEqual({
+			annotateSom: true,
+			includeUiTree: true,
+			targetId: "android:redroid-1",
+		});
+		const passive = FastPathObserveRequestSchema.parse({
+			annotateSom: false,
+			includeUiTree: false,
+			privacyFailClosed: true,
+			roi: { height: 500, width: 500, x: 100, y: 200 },
+			targetId: "android:redroid-1",
+		});
+		expect(passive).toMatchObject({
+			annotateSom: false,
+			includeUiTree: false,
+			privacyFailClosed: true,
+			roi: { height: 500, width: 500, x: 100, y: 200 },
+		});
+		expect(
+			FastPathObserveRequestSchema.safeParse({
+				roi: { height: 500, width: 500, x: 1_001, y: 0 },
+				targetId: "android:redroid-1",
 			}).success,
 		).toBe(false);
 	});

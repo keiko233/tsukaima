@@ -11,6 +11,7 @@ import {
 	encodeFencedFastInputFrame,
 	type ActionChunkResult,
 	type CandidateElement,
+	type DeviceActiveApp,
 	type DeviceObservationResult,
 	type DeviceTargetDescriptor,
 	type DeviceTargetFenceState,
@@ -19,6 +20,7 @@ import {
 	type FastPathExitReason,
 	type GroundingSource,
 	type HexNonce64,
+	type NormalizedBounds,
 } from "@tsukaima/contracts";
 import { z } from "zod";
 import {
@@ -59,10 +61,13 @@ export interface NodeFenceState {
 }
 
 export interface FastPathObserveInput {
+	readonly annotateSom?: boolean;
 	readonly groundingOrder?: readonly GroundingSource[];
 	readonly hotspotTemplates?: readonly HotspotTemplateCandidate[];
+	readonly includeUiTree?: boolean;
 	readonly outputId?: string;
 	readonly privacyFailClosed?: boolean;
+	readonly roi?: NormalizedBounds;
 	readonly targetId: string;
 }
 
@@ -103,6 +108,7 @@ export interface GatewayFastPathState {
 	readonly cachedCandidates: Map<string, readonly CandidateElement[]>;
 	fastInputSeq: number;
 	readonly frameSeqByTarget: Map<string, number>;
+	readonly runnerRunEpochByNode: Map<string, number>;
 }
 
 export function createGatewayFastPathState(): GatewayFastPathState {
@@ -110,6 +116,7 @@ export function createGatewayFastPathState(): GatewayFastPathState {
 		cachedCandidates: new Map(),
 		fastInputSeq: 1,
 		frameSeqByTarget: new Map(),
+		runnerRunEpochByNode: new Map(),
 	};
 }
 
@@ -209,6 +216,7 @@ function resolveTargetFenceStateSync(
 export async function queryTargetFenceState(
 	gateway: DeviceGatewayService,
 	nodes: ReadonlyMap<string, ConnectedNodeSession>,
+	state: GatewayFastPathState,
 	targetId: string,
 ): Promise<DeviceTargetFenceState> {
 	let located = gateway.findTarget(targetId);
@@ -217,7 +225,13 @@ export async function queryTargetFenceState(
 		located = gateway.findTarget(targetId);
 	}
 	if (located === null) throw new Error(`target_not_found:${targetId}`);
-	return resolveTargetFenceStateSync(nodes.get(located.nodeId), located.target);
+	const fenceState = resolveTargetFenceStateSync(nodes.get(located.nodeId), located.target);
+	const allocatedRunnerRunEpoch = (state.runnerRunEpochByNode.get(located.nodeId) ?? 0) + 1;
+	state.runnerRunEpochByNode.set(located.nodeId, allocatedRunnerRunEpoch);
+	return DeviceTargetFenceStateSchema.parse({
+		...fenceState,
+		allocatedRunnerRunEpoch,
+	});
 }
 
 export async function executeFastPathObserve(
@@ -234,18 +248,21 @@ export async function executeFastPathObserve(
 	const hotspotTemplates = (input.hotspotTemplates ?? []).map((t) =>
 		HotspotTemplateCandidateSchema.parse(t),
 	);
+	const annotateSom = input.annotateSom ?? true;
+	const includeUiTree = input.includeUiTree ?? true;
 	const observation = await gateway.observe(
 		{
 			fastCapture: true,
-			fastPathSom: true,
+			fastPathSom: annotateSom,
 			includeFrame: true,
-			includeUiTree: true,
+			includeUiTree,
 			maxUiNodes: 240,
 			...(input.outputId === undefined ? {} : { outputId: input.outputId }),
 			...(input.privacyFailClosed === undefined
 				? {}
 				: { privacyFailClosed: input.privacyFailClosed }),
-			somGrid: true,
+			...(input.roi === undefined ? {} : { roi: input.roi }),
+			somGrid: annotateSom,
 			targetId: input.targetId,
 		},
 		signal,
@@ -268,11 +285,12 @@ export async function executeFastPathObserve(
 		observation.privacyBlockedReason !== undefined ||
 		(observation.candidates !== undefined && observation.frame?.mimeType === "image/jpeg")
 	) {
-		if (observation.candidates !== undefined) {
+		if (annotateSom && observation.candidates !== undefined) {
 			state.cachedCandidates.set(observation.targetId, observation.candidates);
 		}
 		return { ...observation, frameSeq, outputFrame };
 	}
+	if (!annotateSom) return { ...observation, frameSeq, outputFrame };
 
 	const rgbaSurface =
 		observation.frame?.mimeType === "image/png"
@@ -306,11 +324,55 @@ function toLatestDualFence(
 	};
 }
 
+const FNV1A_64_OFFSET = 0xcbf29ce484222325n;
+const FNV1A_64_PRIME = 0x100000001b3n;
+const FNV1A_64_MASK = 0xffffffffffffffffn;
+const focusHashEncoder = new TextEncoder();
+
+export function fnv1a64Hex(input: string): string {
+	let hash = FNV1A_64_OFFSET;
+	for (const byte of focusHashEncoder.encode(input)) {
+		hash ^= BigInt(byte);
+		hash = (hash * FNV1A_64_PRIME) & FNV1A_64_MASK;
+	}
+	return hash.toString(16).padStart(16, "0");
+}
+
+export function computeActiveAppFocusWindowHash(activeApp?: DeviceActiveApp): string {
+	return activeApp === undefined
+		? fnv1a64Hex("none")
+		: fnv1a64Hex(`${activeApp.appId ?? ""}|${activeApp.windowId ?? ""}`);
+}
+
+export function matchesFocusWindowHash(
+	expectedFocusWindowHash: string | undefined,
+	activeApp?: DeviceActiveApp,
+): boolean {
+	const expected = expectedFocusWindowHash?.trim() ?? "";
+	if (expected.length === 0 || expected === "*") return true;
+	const computed = computeActiveAppFocusWindowHash(activeApp);
+	if (computed.toLowerCase() === expected.toLowerCase()) return true;
+	if (activeApp === undefined) return expected.toLowerCase() === "none";
+	const windowId = activeApp.windowId?.trim();
+	if (windowId !== undefined && windowId === expected) return true;
+	const appId = activeApp.appId?.trim();
+	return appId !== undefined && appId.toLowerCase() === expected.toLowerCase();
+}
+
+function isRemoteFenceV1(session: ConnectedNodeSession | undefined): boolean {
+	return (
+		session?.builtin !== true &&
+		session?.extensions?.includes(TSKB_EXT_FENCE_V1) === true &&
+		session.agentBootNonce !== undefined
+	);
+}
+
 function checkTargetAndDualFence(
 	gateway: DeviceGatewayService,
 	session: ConnectedNodeSession | undefined,
 	target: DeviceTargetDescriptor,
 	fence: DualFenceToken,
+	expectedFocusWindowHash?: string,
 ): {
 	readonly abortedReason?: FastPathExitReason;
 	readonly detail?: string;
@@ -364,6 +426,17 @@ function checkTargetAndDualFence(
 			};
 		}
 	}
+	if (
+		!isRemoteFenceV1(session) &&
+		!matchesFocusWindowHash(expectedFocusWindowHash, target.activeApp)
+	) {
+		return {
+			abortedReason: "FOCUS_WINDOW_DRIFT_ABORT",
+			detail: `focus_window_drift:expected=${expectedFocusWindowHash ?? "*"},actual=${computeActiveAppFocusWindowHash(target.activeApp)}`,
+			...(latestFence === undefined ? {} : { latestFence }),
+			ok: false,
+		};
+	}
 	return { ...(latestFence === undefined ? {} : { latestFence }), ok: true };
 }
 
@@ -383,8 +456,15 @@ export async function executeDispatchActionChunk(
 	}
 	if (located === null) throw new Error(`target_not_found:${targetId}`);
 	const session = nodes.get(located.nodeId);
+	const isRemoteFence = isRemoteFenceV1(session);
 
-	const precheck = checkTargetAndDualFence(gateway, session, located.target, chunk.fence);
+	const precheck = checkTargetAndDualFence(
+		gateway,
+		session,
+		located.target,
+		chunk.fence,
+		chunk.expectedFocusWindowHash,
+	);
 	if (!precheck.ok) {
 		return ActionChunkResultSchema.parse({
 			...(precheck.abortedReason === undefined ? {} : { abortedReason: precheck.abortedReason }),
@@ -397,12 +477,7 @@ export async function executeDispatchActionChunk(
 		});
 	}
 
-	const isRemoteFenceV1 =
-		session?.builtin !== true &&
-		session?.extensions?.includes(TSKB_EXT_FENCE_V1) === true &&
-		session.agentBootNonce !== undefined;
-
-	if (isRemoteFenceV1) {
+	if (isRemoteFence) {
 		const rawRes = await gateway.sendNodeCommand(
 			located.nodeId,
 			{ chunk, command: "act.chunk", targetId },
@@ -433,6 +508,7 @@ export async function executeDispatchActionChunk(
 			nodes.get(liveLocated.nodeId),
 			liveLocated.target,
 			chunk.fence,
+			chunk.expectedFocusWindowHash,
 		);
 		if (!stepCheck.ok) {
 			return ActionChunkResultSchema.parse({

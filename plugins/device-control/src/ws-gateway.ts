@@ -168,7 +168,7 @@ export class DeviceGatewayService extends ActionTrailGateway {
 		return stampNodeOperatorTakeover(this.nodes, nodeId);
 	}
 	public fenceState(targetId: string): Promise<DeviceTargetFenceState> {
-		return queryTargetFenceState(this, this.nodes, targetId);
+		return queryTargetFenceState(this, this.nodes, this.fastPathState, targetId);
 	}
 	public fastPathObserve(
 		input: FastPathObserveInput,
