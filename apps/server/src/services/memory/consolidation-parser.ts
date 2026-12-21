@@ -10,6 +10,7 @@ import {
 	type WarmStatePayload,
 } from "@tsukaima/contracts";
 import { isValidTimeZone, localParts } from "../schedule-time.ts";
+import { normalizeRelativeTemporalAnchors } from "./temporal-anchors.ts";
 
 export const MEMORY_CONSOLIDATION_PROMPT_VERSION = "memory-consolidate-v3";
 /** Evidence key that carries the structured {@link WarmStatePayload} on a `summary` memory. */
@@ -72,14 +73,29 @@ export function isMetaPersonaNoise(summary: string, content?: string): boolean {
 /** Drop obviously leaked assistant-persona or meta-formatting items from parsed consolidation JSON. */
 export function sanitizeConsolidationOutput(
 	output: MemoryConsolidationOutput,
+	options: {
+		readonly referenceDate?: Date | undefined;
+		readonly timeZone?: string | undefined;
+	} = {},
 ): MemoryConsolidationOutput {
+	const anchor = options.referenceDate;
+	const normalize = (value: string) =>
+		anchor === undefined
+			? value
+			: normalizeRelativeTemporalAnchors(value, anchor, options.timeZone);
 	return {
-		memories: output.memories.filter(
-			(memory) => !isMetaPersonaNoise(memory.summary, memory.content),
-		),
+		memories: output.memories
+			.filter((memory) => !isMetaPersonaNoise(memory.summary, memory.content))
+			.map((memory) => ({
+				...memory,
+				...(memory.content === undefined ? {} : { content: normalize(memory.content) }),
+				summary: normalize(memory.summary),
+			})),
 		state: {
 			...output.state,
-			commitments: output.state.commitments.filter((item) => !isMetaPersonaNoise(item.text)),
+			commitments: output.state.commitments
+				.filter((item) => !isMetaPersonaNoise(item.text))
+				.map((item) => ({ ...item, text: normalize(item.text) })),
 		},
 	};
 }

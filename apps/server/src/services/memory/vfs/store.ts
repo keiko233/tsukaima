@@ -18,6 +18,7 @@ import {
 import {
 	patchVfsDocument,
 	syncVfsFromLegacyMemory,
+	type MemoryVfsBitemporalOptions,
 	type MemoryVfsPatchOutput,
 } from "./patch-and-sync.ts";
 
@@ -83,13 +84,10 @@ export class ScopedMemoryVfsService {
 	}
 
 	async patch(
-		input: MemoryVfsPatchInput & {
-			readonly actorId?: string | undefined;
-			readonly actorKind?: "agent" | "user" | "migration" | "system" | "task" | undefined;
-			readonly sessionId: string;
-		},
+		input: MemoryVfsPatchInput & MemoryVfsBitemporalOptions,
 	): Promise<MemoryVfsPatchOutput> {
-		return patchVfsDocument(this.#ctx, input);
+		const out = await patchVfsDocument(this.#ctx, input);
+		return out;
 	}
 
 	async syncFromLegacyMemory(row: MemoryRow): Promise<void> {
