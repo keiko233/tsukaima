@@ -1,4 +1,5 @@
 import type { RealtimeSessionCreateInput } from "@tsukaima/contracts";
+import type { AuthChain } from "@tsukaima/core";
 import { MODEL_CAPABILITIES, type PluginLiveInteractionTool } from "@tsukaima/sdk";
 import {
 	GEMINI_LIVE_FALLBACK_MODEL,
@@ -70,13 +71,17 @@ export async function resolveRealtimePrompt(
 	input: RealtimeSessionCreateInput,
 	modelId: string,
 	providerId: string,
+	authChain?: AuthChain,
 ): Promise<RealtimeSessionPromptContext> {
-	const context = (await resolver?.({
-		conversationId: input.conversationId,
-		modelId,
-		providerId,
-		targetId: input.targetId ?? null,
-	})) ?? {
+	const context = (await resolver?.(
+		{
+			conversationId: input.conversationId,
+			modelId,
+			providerId,
+			targetId: input.targetId ?? null,
+		},
+		authChain,
+	)) ?? {
 		baseInstruction:
 			input.targetId === undefined
 				? REALTIME_VOICE_ONLY_SYSTEM_INSTRUCTION
@@ -84,6 +89,9 @@ export async function resolveRealtimePrompt(
 	};
 	return {
 		baseInstruction: context.baseInstruction,
+		...(context.memorySnapshotXml === undefined
+			? {}
+			: { memorySnapshotXml: context.memorySnapshotXml }),
 		...(context.personaName === undefined ? {} : { personaName: context.personaName }),
 	};
 }
@@ -98,6 +106,9 @@ function buildSystemInstruction(
 		baseInstruction: prompt.baseInstruction,
 		greetFirst: input.greetFirst,
 		interruptionLevel: input.interruptionLevel,
+		...(prompt.memorySnapshotXml === undefined
+			? {}
+			: { memorySnapshotXml: prompt.memorySnapshotXml }),
 		modelId,
 		preset: input.preset,
 	});

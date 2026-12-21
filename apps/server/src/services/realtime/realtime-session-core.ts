@@ -135,11 +135,13 @@ export interface RealtimeSessionPromptInput {
 
 export interface RealtimeSessionPromptContext {
 	readonly baseInstruction: string;
+	readonly memorySnapshotXml?: string | undefined;
 	readonly personaName?: string | undefined;
 }
 
 export type RealtimeSessionPromptResolver = (
 	input: RealtimeSessionPromptInput,
+	authChain?: AuthChain,
 ) => RealtimeSessionPromptContext | Promise<RealtimeSessionPromptContext>;
 
 export interface RealtimeSessionScheduler {

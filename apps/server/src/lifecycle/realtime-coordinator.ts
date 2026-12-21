@@ -75,6 +75,12 @@ import {
 
 export { createRealtimeToolRegistrations } from "./realtime-tool-wire.ts";
 export type { RealtimeCoordinatorScheduler } from "./realtime-tool-wire.ts";
+import type { MemoryService } from "../services/memory-service.ts";
+import {
+	archiveRealtimeTranscript,
+	resolveRealtimePromptWithSnapshot,
+	type RealtimeTranscriptTurn,
+} from "../services/realtime/realtime-memory-snapshot.ts";
 
 export interface RealtimeCoordinatorDeps {
 	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
@@ -86,6 +92,7 @@ export interface RealtimeCoordinatorDeps {
 	readonly leaseManager?: TargetExecutionLeaseManager | undefined;
 	readonly ledger: ModelUsageLedger;
 	readonly maxConcurrentSessions?: number | undefined;
+	readonly memory?: (() => MemoryService | undefined) | undefined;
 	readonly maxTokenMintsPerMinute?: number | undefined;
 	readonly now?: (() => number) | undefined;
 	readonly randomBytes?: ((size: number) => Uint8Array) | undefined;
@@ -96,7 +103,9 @@ export interface RealtimeCoordinatorDeps {
 }
 
 interface RealtimeSessionRuntime {
+	readonly conversationId: string;
 	readonly subscribers: Set<RealtimeControlSocket>;
+	readonly transcriptTurns: RealtimeTranscriptTurn[];
 	closing: boolean;
 	poller: RealtimeFramePoller | undefined;
 	toolBridge: RealtimeToolBridge | undefined;
@@ -153,6 +162,12 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 				const pending = this.#sessions.get(id)?.toolBridge?.pendingApproval();
 				return pending === undefined ? null : toPendingApproval(pending);
 			},
+			promptContext: (promptInput, authChain) =>
+				resolveRealtimePromptWithSnapshot({
+					authChain,
+					memory: () => deps.memory?.(),
+					promptInput,
+				}),
 			...(deps.randomBytes === undefined ? {} : { randomBytes: deps.randomBytes }),
 			...(deps.reaperIntervalMs === undefined ? {} : { reaperIntervalMs: deps.reaperIntervalMs }),
 			...(deps.zombieTimeoutMs === undefined ? {} : { zombieTimeoutMs: deps.zombieTimeoutMs }),
@@ -355,9 +370,11 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 	#buildSessionState(handle: RealtimeSessionHandle): RealtimeSessionRuntime {
 		const state: RealtimeSessionRuntime = {
 			closing: false,
+			conversationId: handle.conversationId,
 			poller: undefined,
 			subscribers: new Set(),
 			toolBridge: undefined,
+			transcriptTurns: [],
 			wsBridge: undefined,
 		};
 		const realtimeSessionId = handle.realtimeSessionId;
@@ -602,6 +619,13 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 	#broadcast(realtimeSessionId: string, event: RealtimeControlServerEvent): void {
 		const state = this.#sessions.get(realtimeSessionId);
 		if (state === undefined) return;
+		if (event.type === "realtime.tool_result" && state.transcriptTurns.length < 200) {
+			state.transcriptTurns.push({
+				role: "tool",
+				text: JSON.stringify(event.result.result),
+				toolName: typeof event.result.name === "string" ? event.result.name : null,
+			});
+		}
 		for (const socket of state.subscribers) {
 			try {
 				socket.send(event);
@@ -633,6 +657,14 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 			buildRealtimeSessionClosedEvent(realtimeSessionId, info.reason),
 		);
 		this.#sessions.delete(realtimeSessionId);
+		if (state.transcriptTurns.length > 0) {
+			void archiveRealtimeTranscript({
+				conversationId: state.conversationId,
+				memory: this.#deps.memory?.(),
+				realtimeSessionId,
+				turns: state.transcriptTurns,
+			}).catch(() => {});
+		}
 		for (const socket of state.subscribers) {
 			try {
 				socket.close(1000, "session_closed");
