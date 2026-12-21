@@ -492,3 +492,75 @@ test("creates auth_machine_tokens with cascade delete from auth_user and unique 
 		raw.close();
 	}
 });
+
+test("creates memory_episodes L2 archive with dual trigram/porter FTS5 and tombstone eviction", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const database = await openDomainDatabase(join(directory, "domain.sqlite"));
+	const raw = database.$client;
+	try {
+		migrateDomainDatabase(database);
+		raw
+			.query(
+				"INSERT INTO conversations (id, durable_conversation_id, kind, status) VALUES (?, ?, ?, ?)",
+			)
+			.run("conv-ep-1", "durable-ep-1", "private", "active");
+		raw
+			.query(
+				"INSERT INTO memory_episodes (id, conversation_id, harness_log_id, seq_start, seq_end, surface, scope, owner_id, role_summary, tool_name, content_text, content_sha256, char_count, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				"ep-1",
+				"conv-ep-1",
+				"log-ep-1",
+				1,
+				2,
+				"chat",
+				"conversation",
+				"conv-ep-1",
+				"tool:web_fetch",
+				"web_fetch",
+				"已确认明日备份与容灾演练 automated backups verified",
+				"sha256-ep-1",
+				38,
+				"2026-12-21T01:00:00.000Z",
+			);
+
+		const trigramHits = raw
+			.query(
+				"SELECT e.id FROM memory_episodes_fts_trigram f JOIN memory_episodes e ON e.rowid = f.rowid WHERE memory_episodes_fts_trigram MATCH ?",
+			)
+			.all('"容灾演练"') as { id: string }[];
+		expect(trigramHits).toEqual([{ id: "ep-1" }]);
+
+		const porterHits = raw
+			.query(
+				"SELECT e.id FROM memory_episodes_fts_porter f JOIN memory_episodes e ON e.rowid = f.rowid WHERE memory_episodes_fts_porter MATCH ?",
+			)
+			.all('"backup"') as { id: string }[];
+		expect(porterHits).toEqual([{ id: "ep-1" }]);
+
+		raw
+			.query("UPDATE memory_episodes SET status = 'tombstoned', revoked_at = ? WHERE id = ?")
+			.run("2026-12-21T02:00:00.000Z", "ep-1");
+		expect(
+			raw
+				.query(
+					"SELECT rowid FROM memory_episodes_fts_trigram WHERE memory_episodes_fts_trigram MATCH ?",
+				)
+				.all('"容灾演练"'),
+		).toHaveLength(0);
+		expect(
+			raw
+				.query(
+					"SELECT rowid FROM memory_episodes_fts_porter WHERE memory_episodes_fts_porter MATCH ?",
+				)
+				.all('"backup"'),
+		).toHaveLength(0);
+
+		const integrity = raw.query("PRAGMA integrity_check").get() as { integrity_check: string };
+		expect(integrity.integrity_check).toBe("ok");
+	} finally {
+		raw.close();
+	}
+});
