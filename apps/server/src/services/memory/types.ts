@@ -108,6 +108,7 @@ export interface MemoryListFilters {
 }
 
 export interface MemoryRecallInput {
+	readonly allowQueryEmbedding?: boolean | undefined;
 	readonly conversationId?: string | undefined;
 	readonly limit?: number | undefined;
 	readonly query?: string | undefined;

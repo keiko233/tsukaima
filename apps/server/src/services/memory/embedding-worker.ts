@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, ne, or, sql, type SQL } from "drizzle-orm";
-import { memories } from "@tsukaima/db";
+import { memories, memoryVfsChunks, memoryVfsNodes } from "@tsukaima/db";
+import { encodeFloat32Blob } from "./vfs/sync-and-chunks.ts";
 import { createPluginTask } from "./session-ownership.ts";
 import { errorMessage, nowIso } from "./tokenizer-scoring.ts";
 import {
@@ -202,4 +203,116 @@ export async function triggerEmbeddingBackfill(
 	ctx.embeddingState.failures = 0;
 	await scheduleEmbeddingBackfill(ctx, 0);
 	return embedPendingMemories(ctx);
+}
+
+export async function embedPendingChunks(
+	ctx: MemoryRuntimeContext,
+	limit = EMBED_BATCH_SIZE,
+): Promise<MemoryEmbedPendingResult> {
+	if (ctx.embed === undefined) {
+		return {
+			embedded: 0,
+			lastError: "embedding provider is not configured",
+			pending: 0,
+			status: "unavailable",
+		};
+	}
+	const database = ctx.db();
+	const currentModel = await ctx.embeddingModelId?.().catch(() => undefined);
+	const now = nowIso(ctx.now());
+	const dirtyCond =
+		currentModel === undefined
+			? isNull(memoryVfsChunks.embeddingBlob)
+			: (or(
+					isNull(memoryVfsChunks.embeddingBlob),
+					ne(memoryVfsChunks.embeddingModel, currentModel),
+				) ?? sql`1 = 1`);
+
+	const rows = await database
+		.select({
+			chunkText: memoryVfsChunks.chunkText,
+			id: memoryVfsChunks.id,
+		})
+		.from(memoryVfsChunks)
+		.innerJoin(memoryVfsNodes, eq(memoryVfsNodes.id, memoryVfsChunks.nodeId))
+		.where(
+			and(
+				eq(memoryVfsNodes.status, "active"),
+				isNull(memoryVfsNodes.revokedAt),
+				or(isNull(memoryVfsNodes.validUntil), sql`${memoryVfsNodes.validUntil} > ${now}`),
+				dirtyCond,
+			),
+		)
+		.orderBy(
+			desc(memoryVfsNodes.pinned),
+			desc(memoryVfsNodes.importance),
+			desc(memoryVfsChunks.updatedAt),
+		)
+		.limit(Math.max(1, limit));
+
+	if (rows.length === 0) {
+		return { embedded: 0, pending: 0, status: "ok" };
+	}
+
+	let result: MemoryEmbeddingResult | undefined;
+	try {
+		result = await ctx.embed(rows.map((r) => r.chunkText));
+	} catch (error) {
+		const reason = errorMessage(error);
+		recordEmbeddingError(ctx, reason);
+		return { embedded: 0, lastError: reason, pending: rows.length, status: "error" };
+	}
+	if (result === undefined || result.status !== "ok") {
+		const reason = result === undefined ? "embedding provider returned no result" : result.reason;
+		recordEmbeddingError(ctx, reason);
+		return {
+			embedded: 0,
+			lastError: reason,
+			pending: rows.length,
+			status: result?.status ?? "unavailable",
+		};
+	}
+	if (
+		result.vectors.length !== rows.length ||
+		result.vectors.some((v) => v.length === 0 || !v.every((n) => Number.isFinite(n)))
+	) {
+		const reason = "embedding provider returned invalid chunk vector batch";
+		recordEmbeddingError(ctx, reason);
+		return { embedded: 0, lastError: reason, pending: rows.length, status: "error" };
+	}
+
+	const modelId = result.modelId ?? currentModel ?? "unknown";
+	let embedded = 0;
+	database.transaction((tx) => {
+		for (const [idx, row] of rows.entries()) {
+			const vec = result.vectors[idx];
+			if (vec === undefined) continue;
+			tx.update(memoryVfsChunks)
+				.set({
+					embeddingBlob: encodeFloat32Blob(vec),
+					embeddingDim: vec.length,
+					embeddingModel: modelId,
+					updatedAt: now,
+				})
+				.where(eq(memoryVfsChunks.id, row.id))
+				.run();
+			embedded += 1;
+		}
+	});
+
+	const [remRow] = await database
+		.select({ value: sql<number>`count(*)` })
+		.from(memoryVfsChunks)
+		.innerJoin(memoryVfsNodes, eq(memoryVfsNodes.id, memoryVfsChunks.nodeId))
+		.where(
+			and(
+				eq(memoryVfsNodes.status, "active"),
+				isNull(memoryVfsNodes.revokedAt),
+				or(isNull(memoryVfsNodes.validUntil), sql`${memoryVfsNodes.validUntil} > ${now}`),
+				dirtyCond,
+			),
+		);
+	const pending = Number(remRow?.value ?? 0);
+	if (pending > 0) void scheduleEmbeddingBackfill(ctx);
+	return { embedded, modelId, pending, status: "ok" };
 }
