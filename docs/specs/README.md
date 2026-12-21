@@ -57,6 +57,8 @@ The [Realtime Co-Pilot Agent and Gemini Live Interactions Integration spec](real
 
 The [Realtime Co-Pilot Device Target Selection and Binding spec](realtime-copilot-device-target.md) extends Realtime Co-Pilot with field-stripped `device-control.snapshot` target discovery, remote `TSKB_EXT_FENCE_V1` `frame.capture` eligibility alignment, an inline zero-portal `<RealtimeTargetSelector>` state machine inside `RealtimeCopilotPanel`, two-stage TOCTOU-free session target gating with `1.5s` epoch-fenced `refreshLiveFence`, full voice-only session isolation, `FrameFenceRing` clearing on mid-session disconnect, and race-free server/client graceful teardown.
 
+The [Tiered Memory (L0/L1/L2) and Lossless Harness Compaction spec](tiered-memory-and-lossless-harness.md) adds the lossless L2 episode archive (`memory_episodes` + dual `trigram` / `porter unicode61` FTS5, migration `0033`), constructive `chat`+`goal`-only `episode_search`/`episode_read` isolation, L1 bi-temporal transactional Scoped VFS with `Float32` section chunks and `60ms`-bounded `RRF (k = 60)` hybrid recall (migration `0034`), reserved L0 turn-renderer budget floor with `L0ManifestCache`, 3-tier lossless microcompaction with a 3-strike circuit breaker, frozen-`AuthChain` Realtime `<memory-snapshot>` + transcript archival, and chrooted `PostGoalConsolidator` outcome summaries (ADR `0013`).
+
 ## Priority order
 
 | Phase | Spec                                                               | Why first                                                                                             |
