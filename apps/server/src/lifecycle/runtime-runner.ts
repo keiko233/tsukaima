@@ -151,6 +151,7 @@ export async function startLifecycleRuntime(input: {
 		executionLock: graph.executionLock,
 		harnessPersistence,
 		logger: graph.logger,
+		memory: graph.memory,
 		model,
 		modelOverride: graph.modelOverride,
 		modelRuntime: graph.modelRuntime,

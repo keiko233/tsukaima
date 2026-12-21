@@ -177,6 +177,7 @@ export interface DurableConversationHostOptions {
 	readonly resolveImage?: (
 		part: MessagePart,
 	) => Promise<{ data: string; mimeType: string } | undefined>;
+	readonly episodeStore?: import("./microcompact.ts").EpisodeStorePort | undefined;
 	readonly resolveToolDescription?: ToolDescriptionResolver;
 	readonly responses?: readonly string[];
 	readonly steerGraceMs?: number;

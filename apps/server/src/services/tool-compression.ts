@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { estimateTextTokens, type RawHostToolInfo } from "@tsukaima/core";
+import type { RawHostToolInfo } from "@tsukaima/core";
 import {
 	TOOL_COMPRESSION_MAX_DESCRIPTION_CHARS,
 	toolCompressionSettingsPatchSchema,
@@ -21,6 +20,17 @@ import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import type { HookBus } from "./hook-bus.ts";
 import type { PluginHost } from "./plugin-host.ts";
+import {
+	defaultRuntimeMeta,
+	estimateTokens,
+	hashText,
+	isInScope,
+	isoOrNull,
+	parseJsonObject,
+	summarizeParameters,
+	type DiscoveredTool,
+	type RuntimeMetaState,
+} from "./tool-compression-helpers.ts";
 import type { WorkspaceService } from "./workspace.ts";
 
 const SETTINGS_META_KEY = "tool-compression-settings";
@@ -28,30 +38,8 @@ const RUNTIME_META_KEY = "tool-compression-runtime";
 const PLUGIN_TOOLS_EXTENSION_NAME = "tsukaima-plugin-tools";
 const DEFAULT_TICK_INTERVAL_MS = 30_000;
 const DEFAULT_HOOK_DEBOUNCE_MS = 800;
-const MAX_PARAMETERS_SUMMARY_CHARS = 800;
 
 type OverrideRow = typeof toolCompressionOverrides.$inferSelect;
-
-interface RuntimeMetaState {
-	hookEventsCount: number;
-	lastCheckedAtMs: number | null;
-	lastSpawnedAtMs: number | null;
-	lastSpawnedSessionId: string | null;
-	scheduleNextRunAtMs: number | null;
-}
-
-interface DiscoveredTool {
-	readonly deferred: boolean;
-	readonly modelName: string;
-	readonly name: string;
-	readonly originalDescription: string;
-	readonly originalHash: string;
-	readonly parametersSummary: string | undefined;
-	readonly sourceId: string;
-	readonly sourceKind: ToolSourceKind;
-	readonly sourceLabel: string;
-	readonly surface: "chat" | "coding" | "both" | "goal";
-}
 
 export interface ToolCompressionMcpServerInfo {
 	readonly id: string;
@@ -75,84 +63,6 @@ export interface ToolCompressionServiceOptions {
 	readonly workspace: () => Pick<WorkspaceService, "create" | "sendToWorkspace"> | undefined;
 }
 
-function defaultRuntimeMeta(): RuntimeMetaState {
-	return {
-		hookEventsCount: 0,
-		lastCheckedAtMs: null,
-		lastSpawnedAtMs: null,
-		lastSpawnedSessionId: null,
-		scheduleNextRunAtMs: null,
-	};
-}
-
-function hashText(text: string): string {
-	return createHash("sha256").update(text).digest("hex");
-}
-
-function estimateTokens(text: string): number {
-	return text.length === 0 ? 0 : estimateTextTokens(text);
-}
-
-function summarizeParameters(parameters: unknown): string | undefined {
-	if (typeof parameters !== "object" || parameters === null || Array.isArray(parameters)) {
-		return undefined;
-	}
-	const record = parameters as {
-		readonly properties?: unknown;
-		readonly required?: unknown;
-	};
-	if (typeof record.properties !== "object" || record.properties === null) {
-		return undefined;
-	}
-	const requiredSet = new Set(
-		Array.isArray(record.required)
-			? record.required.filter((entry): entry is string => typeof entry === "string")
-			: [],
-	);
-	const lines: string[] = [];
-	for (const [key, value] of Object.entries(record.properties as Record<string, unknown>)) {
-		const prop =
-			typeof value === "object" && value !== null
-				? (value as { readonly description?: unknown; readonly type?: unknown })
-				: {};
-		const typeLabel = typeof prop.type === "string" ? prop.type : "unknown";
-		const reqMarker = requiredSet.has(key) ? "*" : "";
-		const desc =
-			typeof prop.description === "string" && prop.description.trim().length > 0
-				? `: ${prop.description.replace(/\s+/gu, " ").trim().slice(0, 120)}`
-				: "";
-		lines.push(`${key}${reqMarker} (${typeLabel})${desc}`);
-	}
-	if (lines.length === 0) return undefined;
-	const summary = lines.join("; ");
-	return summary.length <= MAX_PARAMETERS_SUMMARY_CHARS
-		? summary
-		: `${summary.slice(0, MAX_PARAMETERS_SUMMARY_CHARS - 1)}…`;
-}
-
-function isInScope(sourceKind: ToolSourceKind, scope: ToolCompressionSettings["scope"]): boolean {
-	if (scope === "all") return true;
-	if (scope === "plugin") return sourceKind === "mcp" || sourceKind === "plugin";
-	return sourceKind === "mcp";
-}
-
-function parseJsonObject<T>(raw: string | undefined): T | undefined {
-	if (raw === undefined) return undefined;
-	try {
-		return JSON.parse(raw) as T;
-	} catch {
-		return undefined;
-	}
-}
-
-function isoOrNull(ms: number | null): string | null {
-	return ms === null ? null : new Date(ms).toISOString();
-}
-
-/**
- * Owns user-space tool description compression overrides, upstream drift detection,
- * hook-driven re-compression, periodic check scheduling, and Workspace Agent spawning.
- */
 export class ToolCompressionService {
 	readonly #options: ToolCompressionServiceOptions;
 	readonly #logger: Logger;

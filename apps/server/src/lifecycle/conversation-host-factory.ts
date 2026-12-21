@@ -158,6 +158,7 @@ export function createLifecycleConversationHost(input: {
 	readonly executionLock: ConversationExecutionLock;
 	readonly harnessPersistence: TsukaimaPersistenceBundle | undefined;
 	readonly logger: Logger;
+	readonly memory?: import("../services/memory-service.ts").MemoryService | undefined;
 	readonly model: ModelPort;
 	readonly modelOverride: ModelPort | undefined;
 	readonly modelRuntime: LifecycleModelRuntime;
@@ -221,6 +222,7 @@ export function createLifecycleConversationHost(input: {
 			? {}
 			: { conversationGate: input.conversationGateService }),
 		consumeGoalNudge: input.consumeGoalNudge,
+		...(input.memory === undefined ? {} : { episodeStore: input.memory.episodeStorePort() }),
 		executionLock: input.executionLock,
 		logger: input.logger.child("tsukaima::core::host"),
 		model: input.model,

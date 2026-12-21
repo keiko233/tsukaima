@@ -1,0 +1,275 @@
+import { createHash } from "node:crypto";
+import type { ModelMessage } from "@tanstack/ai";
+import { estimateModelMessageTokens } from "./chat-host-helpers.ts";
+
+export const DEFAULT_MICROCOMPACT_THRESHOLD_CHARS = 1_200;
+export const DEFAULT_KEEP_RECENT_TOOL_TURNS = 2;
+export const DEFAULT_KEEP_RECENT_MESSAGES = 6;
+export const MAX_CONSECUTIVE_COMPACTION_FAILURES = 3;
+
+export interface EpisodeArchiveItem {
+	readonly contentText: string;
+	readonly occurredAt?: string | undefined;
+	readonly roleSummary: string;
+	readonly seq: number;
+	readonly toolName?: string | null | undefined;
+}
+
+export interface ArchivedEpisodePointer {
+	readonly episodeId: string;
+	readonly seq: number;
+}
+
+/**
+ * Narrow structural port linking `@tsukaima/core` 3-tier harness compaction to the L2 SQLite
+ * episode archive (`memory_episodes`) without coupling `@tsukaima/core` to server services.
+ */
+export interface EpisodeStorePort {
+	archiveEntries(input: {
+		readonly conversationId: string;
+		readonly entries: readonly EpisodeArchiveItem[];
+		readonly harnessLogId?: string | undefined;
+		readonly surface?: "chat" | "goal" | undefined;
+	}): Promise<readonly ArchivedEpisodePointer[]>;
+}
+
+export interface MicrocompactOptions {
+	readonly episodePointersByIndex?: ReadonlyMap<number, ArchivedEpisodePointer> | undefined;
+	readonly keepRecentMessages?: number | undefined;
+	readonly keepRecentToolTurns?: number | undefined;
+	readonly thresholdChars?: number | undefined;
+}
+
+export interface MicrocompactResult {
+	readonly changed: boolean;
+	readonly compactedCount: number;
+	readonly estimatedTokensAfter: number;
+	readonly estimatedTokensBefore: number;
+	readonly messages: ModelMessage[];
+	readonly savedChars: number;
+}
+
+function shortSha256(text: string): string {
+	return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
+}
+
+function serializeMessagePayload(content: ModelMessage["content"]): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	const chunks: string[] = [];
+	for (const part of content) {
+		if (part.type === "text") {
+			chunks.push(part.content);
+		} else {
+			chunks.push(JSON.stringify(part));
+		}
+	}
+	return chunks.join("\n");
+}
+
+function inferToolName(
+	messages: readonly ModelMessage[],
+	index: number,
+	msg: ModelMessage,
+): string {
+	if (msg.role === "tool" && msg.toolCallId !== undefined) {
+		for (let i = index - 1; i >= 0; i -= 1) {
+			const prev = messages[i];
+			if (prev?.role === "assistant" && Array.isArray(prev.toolCalls)) {
+				const matched = prev.toolCalls.find((tc) => tc.id === msg.toolCallId);
+				if (matched?.function?.name) return matched.function.name;
+			}
+		}
+	}
+	return "tool_result";
+}
+
+function buildPointerStub(input: {
+	readonly charCount: number;
+	readonly episodeRef: string;
+	readonly hash: string;
+	readonly toolName: string;
+}): string {
+	return `[Archived tool output (${input.toolName}, ${input.charCount} chars, sha256:${input.hash}) -> episode:${input.episodeRef}. Call episode_read or episode_search if exact raw lines are needed.]`;
+}
+
+/**
+ * Stage A: Persist active messages to L2 `memory_episodes` prior to microcompaction or summary
+ * eviction so zero raw ground truth is ever lost.
+ */
+export async function archiveMessagesToEpisodes(input: {
+	readonly conversationId: string;
+	readonly episodeStore: EpisodeStorePort | undefined;
+	readonly harnessLogId?: string | undefined;
+	readonly messages: readonly ModelMessage[];
+	readonly surface?: "chat" | "goal" | undefined;
+}): Promise<Map<number, ArchivedEpisodePointer>> {
+	const map = new Map<number, ArchivedEpisodePointer>();
+	if (input.episodeStore === undefined || input.messages.length === 0) {
+		return map;
+	}
+	const entries: EpisodeArchiveItem[] = [];
+	const seqToIndex = new Map<number, number>();
+	for (const [idx, msg] of input.messages.entries()) {
+		const text = serializeMessagePayload(msg.content).trim();
+		if (text.length === 0) continue;
+		const toolName = msg.role === "tool" ? inferToolName(input.messages, idx, msg) : null;
+		const seq = idx + 1;
+		seqToIndex.set(seq, idx);
+		entries.push({
+			contentText: text,
+			roleSummary: toolName !== null ? `tool:${toolName}` : msg.role,
+			seq,
+			toolName,
+		});
+	}
+	if (entries.length === 0) return map;
+	const archived = await input.episodeStore.archiveEntries({
+		conversationId: input.conversationId,
+		entries,
+		...(input.harnessLogId === undefined ? {} : { harnessLogId: input.harnessLogId }),
+		...(input.surface === undefined ? {} : { surface: input.surface }),
+	});
+	for (const item of archived) {
+		const idx = seqToIndex.get(item.seq);
+		if (idx !== undefined) {
+			map.set(idx, item);
+		}
+	}
+	return map;
+}
+
+/**
+ * Stage B: Zero-LLM deterministic microcompaction. Collapses bulky tool results (`> 1,200` chars)
+ * outside the protected tail window into compact L2 episode pointers while keeping message roles
+ * and `toolCallId` pairings intact.
+ */
+export function microcompactToolPayloads(
+	messages: readonly ModelMessage[],
+	options: MicrocompactOptions = {},
+): MicrocompactResult {
+	const thresholdChars = Math.max(
+		256,
+		Math.trunc(options.thresholdChars ?? DEFAULT_MICROCOMPACT_THRESHOLD_CHARS),
+	);
+	const keepRecentMessages = Math.max(
+		1,
+		Math.trunc(options.keepRecentMessages ?? DEFAULT_KEEP_RECENT_MESSAGES),
+	);
+	const keepRecentToolTurns = Math.max(
+		0,
+		Math.trunc(options.keepRecentToolTurns ?? DEFAULT_KEEP_RECENT_TOOL_TURNS),
+	);
+
+	const estimatedTokensBefore = messages.reduce(
+		(sum, msg) => sum + estimateModelMessageTokens(msg),
+		0,
+	);
+	if (messages.length <= keepRecentMessages) {
+		return {
+			changed: false,
+			compactedCount: 0,
+			estimatedTokensAfter: estimatedTokensBefore,
+			estimatedTokensBefore,
+			messages: [...messages],
+			savedChars: 0,
+		};
+	}
+
+	const protectedIndices = new Set<number>();
+	for (let i = Math.max(0, messages.length - keepRecentMessages); i < messages.length; i += 1) {
+		protectedIndices.add(i);
+	}
+	let toolTurnsSeen = 0;
+	for (let i = messages.length - 1; i >= 0 && toolTurnsSeen < keepRecentToolTurns; i -= 1) {
+		if (messages[i]?.role === "tool") {
+			protectedIndices.add(i);
+			toolTurnsSeen += 1;
+		}
+	}
+
+	let compactedCount = 0;
+	let savedChars = 0;
+	const nextMessages: ModelMessage[] = messages.map((msg, idx) => {
+		if (protectedIndices.has(idx) || msg.role !== "tool") {
+			return msg;
+		}
+		const serialized = serializeMessagePayload(msg.content);
+		if (serialized.length <= thresholdChars || serialized.startsWith("[Archived tool output (")) {
+			return msg;
+		}
+		const pointer = options.episodePointersByIndex?.get(idx);
+		const episodeRef = pointer !== undefined ? pointer.episodeId : `seq:${idx + 1}`;
+		const toolName = inferToolName(messages, idx, msg);
+		const stub = buildPointerStub({
+			charCount: serialized.length,
+			episodeRef,
+			hash: shortSha256(serialized),
+			toolName,
+		});
+		if (stub.length >= serialized.length) return msg;
+		compactedCount += 1;
+		savedChars += serialized.length - stub.length;
+		return {
+			...msg,
+			content: stub,
+		};
+	});
+
+	const estimatedTokensAfter =
+		compactedCount === 0
+			? estimatedTokensBefore
+			: nextMessages.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0);
+
+	return {
+		changed: compactedCount > 0,
+		compactedCount,
+		estimatedTokensAfter,
+		estimatedTokensBefore,
+		messages: nextMessages,
+		savedChars,
+	};
+}
+
+/**
+ * Stage C circuit breaker preventing infinite per-turn LLM summarization retries when an upstream
+ * summarization endpoint consistently times out or errors (`MAX_CONSECUTIVE_COMPACTION_FAILURES = 3`).
+ */
+export class CompactionCircuitBreaker {
+	readonly #failures = new Map<string, number>();
+	readonly #maxFailures: number;
+
+	constructor(maxFailures: number = MAX_CONSECUTIVE_COMPACTION_FAILURES) {
+		this.#maxFailures = Math.max(1, Math.trunc(maxFailures));
+	}
+
+	static key(threadId: string, epoch = 0): string {
+		return `${threadId}::${epoch}`;
+	}
+
+	failureCount(threadId: string, epoch = 0): number {
+		return this.#failures.get(CompactionCircuitBreaker.key(threadId, epoch)) ?? 0;
+	}
+
+	isOpen(threadId: string, epoch = 0): boolean {
+		return this.failureCount(threadId, epoch) >= this.#maxFailures;
+	}
+
+	recordFailure(threadId: string, epoch = 0): number {
+		const k = CompactionCircuitBreaker.key(threadId, epoch);
+		const next = (this.#failures.get(k) ?? 0) + 1;
+		this.#failures.set(k, next);
+		return next;
+	}
+
+	recordSuccess(threadId: string, epoch = 0): void {
+		this.#failures.delete(CompactionCircuitBreaker.key(threadId, epoch));
+	}
+
+	reset(threadId: string): void {
+		const prefix = `${threadId}::`;
+		for (const k of this.#failures.keys()) {
+			if (k.startsWith(prefix)) this.#failures.delete(k);
+		}
+	}
+}
