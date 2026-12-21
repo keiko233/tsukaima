@@ -3,6 +3,7 @@ import type {
 	MemoryVfsPatchInput,
 	MemoryVfsTreeEntry,
 } from "@tsukaima/contracts";
+import { L0ManifestCache } from "../../context/l0-manifest-cache.ts";
 import type { MemoryRow, MemoryRuntimeContext } from "../types.ts";
 import {
 	chatOwnerIdForSession,
@@ -31,9 +32,14 @@ export {
 
 export class ScopedMemoryVfsService {
 	readonly #ctx: MemoryRuntimeContext;
+	readonly #l0Cache = new L0ManifestCache<readonly MemoryVfsTreeEntry[]>();
 
 	constructor(ctx: MemoryRuntimeContext) {
 		this.#ctx = ctx;
+	}
+
+	get l0ManifestCache(): L0ManifestCache<readonly MemoryVfsTreeEntry[]> {
+		return this.#l0Cache;
 	}
 
 	async chatOwnerIdForSession(session: {
@@ -58,7 +64,21 @@ export class ScopedMemoryVfsService {
 		readonly pathPrefix?: string | undefined;
 		readonly sessionId: string;
 	}): Promise<MemoryVfsTreeEntry[]> {
-		return listVfsTree(this.#ctx, input);
+		const cacheable =
+			input.includePending !== true &&
+			(input.pathPrefix === undefined || input.pathPrefix === "/") &&
+			input.callerIsAdmin !== true &&
+			(input.limit ?? 60) === 16;
+		if (cacheable) {
+			const hit = this.#l0Cache.get("session", input.sessionId);
+			if (hit !== undefined) return [...hit];
+		}
+		const observedRev = this.#l0Cache.currentRevision("session", input.sessionId);
+		const entries = await listVfsTree(this.#ctx, input);
+		if (cacheable) {
+			this.#l0Cache.set("session", input.sessionId, entries, observedRev);
+		}
+		return entries;
 	}
 
 	async read(input: {
@@ -87,10 +107,12 @@ export class ScopedMemoryVfsService {
 		input: MemoryVfsPatchInput & MemoryVfsBitemporalOptions,
 	): Promise<MemoryVfsPatchOutput> {
 		const out = await patchVfsDocument(this.#ctx, input);
+		this.#l0Cache.clear();
 		return out;
 	}
 
 	async syncFromLegacyMemory(row: MemoryRow): Promise<void> {
 		await syncVfsFromLegacyMemory(this.#ctx, row);
+		this.#l0Cache.clear();
 	}
 }

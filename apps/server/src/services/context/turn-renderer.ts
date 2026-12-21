@@ -17,7 +17,12 @@ import {
 	buildOneBotAdminText,
 	resolveOneBotAdmins,
 } from "./admin-and-policy.ts";
-import { collectContextMemories, formatMemoryContext } from "./memory-tier-renderer.ts";
+import {
+	collectContextMemories,
+	formatMemoryContext,
+	hasNonEmptyCollectedMemories,
+	type CollectedContextMemories,
+} from "./memory-tier-renderer.ts";
 import {
 	renderCrossSessionContext,
 	renderObservationWindow,
@@ -43,6 +48,23 @@ import {
 	type ResolvedContextSession,
 	type RunSpeakers,
 } from "./types.ts";
+
+export const MIN_L0_MEMORY_FLOOR_CHARS = 1_600;
+const FULL_FLOOR_BUDGET_THRESHOLD = 4_500;
+const PROPORTIONAL_L0_FLOOR_RATIO = 0.35;
+
+export function resolveL0MemoryFloorChars(totalBudget: number, hasMemoryContent: boolean): number {
+	if (!hasMemoryContent || totalBudget <= 0) return 0;
+	if (totalBudget >= FULL_FLOOR_BUDGET_THRESHOLD) return MIN_L0_MEMORY_FLOOR_CHARS;
+	return Math.floor(totalBudget * PROPORTIONAL_L0_FLOOR_RATIO);
+}
+
+export function computeObservationBudget(totalBudget: number, hasMemoryContent: boolean): number {
+	if (totalBudget <= 0) return 0;
+	const maxShare = Math.floor(totalBudget * 0.75);
+	const floor = resolveL0MemoryFloorChars(totalBudget, hasMemoryContent);
+	return Math.min(maxShare, Math.max(0, totalBudget - floor));
+}
 
 export async function renderTurnContextSections(
 	deps: ContextRuntimeDeps,
@@ -101,6 +123,21 @@ export async function renderTurnContextSections(
 		? request.triggers.findLast((trigger) => trigger.cue !== undefined)?.cue
 		: undefined;
 
+	let collectedMemories: CollectedContextMemories | undefined;
+	if (chat && session !== undefined) {
+		try {
+			collectedMemories = await collectContextMemories(
+				deps,
+				request.conversationId,
+				session,
+				request.inputs,
+			);
+		} catch (error) {
+			deps.logger.warn("memory context unavailable", { error: errorMessage(error) });
+		}
+	}
+	const hasMemoryContent = hasNonEmptyCollectedMemories(collectedMemories);
+
 	let remaining = deps.turnBudget;
 	let observation: string | undefined;
 	let observationSenders: readonly PlatformSpeaker[] = [];
@@ -112,13 +149,8 @@ export async function renderTurnContextSections(
 				if (input.platformMessageId !== undefined) ownInputs.add(input.platformMessageId);
 			}
 			for (const envelopeId of request.nativeEnvelopeIds ?? []) ownInputs.add(envelopeId);
-			const window = await renderObservationWindow(
-				deps,
-				database,
-				session,
-				Math.floor(remaining * 0.75),
-				ownInputs,
-			);
+			const obsBudget = computeObservationBudget(remaining, hasMemoryContent);
+			const window = await renderObservationWindow(deps, database, session, obsBudget, ownInputs);
 			observation = window.text;
 			observationSenders = window.recentSenders;
 			remaining -= observation?.length ?? 0;
@@ -161,31 +193,23 @@ export async function renderTurnContextSections(
 		}
 	}
 	let recalled: string | undefined;
-	if (chat && session !== undefined && remaining > 0) {
+	if (chat && session !== undefined && remaining > 0 && collectedMemories?.enabled === true) {
 		try {
-			const collected = await collectContextMemories(
+			recalled = formatMemoryContext(
 				deps,
-				request.conversationId,
-				session,
-				request.inputs,
+				{
+					directives: collectedMemories.directives,
+					notebookManifest: collectedMemories.notebookManifest,
+					ranked: collectedMemories.longTerm,
+					vfsDocs: collectedMemories.vfsDocs,
+					warm: collectedMemories.warm?.state,
+				},
+				remaining,
+				speaker?.speakers.flatMap((entry) =>
+					entry.name === undefined ? [entry.userId] : [entry.userId, entry.name],
+				) ?? [],
 			);
-			if (collected !== undefined && collected.enabled) {
-				recalled = formatMemoryContext(
-					deps,
-					{
-						directives: collected.directives,
-						notebookManifest: collected.notebookManifest,
-						ranked: collected.longTerm,
-						vfsDocs: collected.vfsDocs,
-						warm: collected.warm?.state,
-					},
-					remaining,
-					speaker?.speakers.flatMap((entry) =>
-						entry.name === undefined ? [entry.userId] : [entry.userId, entry.name],
-					) ?? [],
-				);
-				remaining -= recalled?.length ?? 0;
-			}
+			remaining -= recalled?.length ?? 0;
 		} catch (error) {
 			deps.logger.warn("memory context unavailable", { error: errorMessage(error) });
 		}
