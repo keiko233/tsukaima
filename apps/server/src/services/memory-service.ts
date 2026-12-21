@@ -6,7 +6,9 @@ import type {
 	WarmStateAnswer,
 	WarmStatePayload,
 } from "@tsukaima/contracts";
-import type { TsukaimaDatabase } from "@tsukaima/db";
+import { desc, eq } from "drizzle-orm";
+import type { EpisodeArchiverPort } from "@tsukaima/core";
+import { memoryEpisodes, type TsukaimaDatabase } from "@tsukaima/db";
 import {
 	compactSession,
 	consolidateConversation,
@@ -24,6 +26,19 @@ import {
 	revokeMemory,
 	updateMemory,
 } from "./memory/crud-repository.ts";
+import {
+	archiveDirectEpisodes,
+	createEpisodeArchiver,
+	readEpisode,
+	searchEpisodes,
+	tombstoneEpisodesForConversation,
+	tombstoneEpisodesForUser,
+	type DirectEpisodeInput,
+	type EpisodeReadInput,
+	type EpisodeReadOutput,
+	type EpisodeSearchHit,
+	type EpisodeSearchInput,
+} from "./memory/episode-archive.ts";
 import {
 	embedPendingMemories,
 	getEmbeddingStatus,
@@ -133,6 +148,13 @@ export {
 };
 
 export type { GoalMemoryLineage } from "./memory/goal-lineage.ts";
+export type {
+	DirectEpisodeInput,
+	EpisodeReadInput,
+	EpisodeReadOutput,
+	EpisodeSearchHit,
+	EpisodeSearchInput,
+} from "./memory/episode-archive.ts";
 
 export {
 	canonicalTextStem,
@@ -440,5 +462,44 @@ export class MemoryService {
 
 	async scheduleEmbeddingBackfill(delayMs = EMBED_BACKFILL_DELAY_MS): Promise<void> {
 		await scheduleEmbeddingBackfill(this.#ctx, delayMs);
+	}
+
+	episodeArchiver(): EpisodeArchiverPort {
+		return createEpisodeArchiver(this.#ctx);
+	}
+
+	async archiveEpisodes(
+		inputs: readonly DirectEpisodeInput[],
+	): Promise<readonly { readonly episodeId: string; readonly seqStart: number }[]> {
+		return archiveDirectEpisodes(this.#ctx, inputs);
+	}
+
+	async searchEpisodes(input: EpisodeSearchInput): Promise<EpisodeSearchHit[]> {
+		return searchEpisodes(this.#ctx, input);
+	}
+
+	async readEpisode(input: EpisodeReadInput): Promise<EpisodeReadOutput> {
+		return readEpisode(this.#ctx, input);
+	}
+
+	async listRecentEpisodeIds(conversationId: string, limit = 8): Promise<readonly string[]> {
+		const rows = await this.#ctx
+			.db()
+			.select({ id: memoryEpisodes.id })
+			.from(memoryEpisodes)
+			.where(eq(memoryEpisodes.conversationId, conversationId))
+			.orderBy(desc(memoryEpisodes.seqEnd))
+			.limit(Math.max(1, Math.min(20, limit)));
+		return rows.map((row) => row.id);
+	}
+
+	async tombstoneEpisodesForConversation(conversationId: string): Promise<number> {
+		const count = await tombstoneEpisodesForConversation(this.#ctx, conversationId);
+		return count;
+	}
+
+	async tombstoneEpisodesForUser(userId: string): Promise<number> {
+		const count = await tombstoneEpisodesForUser(this.#ctx, userId);
+		return count;
 	}
 }

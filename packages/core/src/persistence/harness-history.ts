@@ -32,8 +32,21 @@ export interface HarnessHistoryReport {
 	readonly totalSupersededEntryCount: number;
 }
 
+export interface EpisodeArchiverEntry {
+	readonly recordJson: string;
+	readonly seq: number;
+}
+
+export interface EpisodeArchiverPort {
+	archiveBeforePrune(input: {
+		readonly entries: readonly EpisodeArchiverEntry[];
+		readonly logId: string;
+	}): Promise<number>;
+}
+
 export interface CompactHarnessHistoryOptions {
 	readonly batchSize?: number;
+	readonly episodeArchiver?: EpisodeArchiverPort;
 	readonly minImageBytes?: number;
 	readonly pruneBeforeSnapshot?: boolean;
 	readonly requireSnapshot?: boolean;
@@ -399,6 +412,9 @@ export async function compactHarnessHistory(
 		`SELECT COUNT(*) AS entry_count, COALESCE(SUM(LENGTH(record_json)), 0) AS entry_bytes
 		 FROM harness_log_entries WHERE log_id = ? AND seq <= ?`,
 	);
+	const selectSupersededStmt = db.query(
+		`SELECT seq, record_json FROM harness_log_entries WHERE log_id = ? AND seq <= ? ORDER BY seq`,
+	);
 	const deleteSupersededStmt = db.query(
 		`DELETE FROM harness_log_entries WHERE log_id = ? AND seq <= ?`,
 	);
@@ -522,6 +538,26 @@ export async function compactHarnessHistory(
 			reclaimedJsonBytes += compactedSnap.savedBytes;
 		}
 
+		if (
+			options.episodeArchiver !== undefined &&
+			pruneBeforeSnapshot &&
+			snapshot.valid &&
+			row.snapshot_seq !== null
+		) {
+			const supersededRows = selectSupersededStmt.all(logId, row.snapshot_seq) as Array<{
+				readonly record_json: string;
+				readonly seq: number;
+			}>;
+			if (supersededRows.length > 0) {
+				await options.episodeArchiver.archiveBeforePrune({
+					entries: supersededRows.map((entry) => ({
+						recordJson: entry.record_json,
+						seq: entry.seq,
+					})),
+					logId,
+				});
+			}
+		}
 		const pruned = pruneLog(logId);
 		if (pruned.pruned > 0) {
 			entriesPruned += pruned.pruned;

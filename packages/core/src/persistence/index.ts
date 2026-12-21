@@ -15,6 +15,8 @@ export {
 	stripInlineMediaData,
 	type CompactHarnessHistoryOptions,
 	type CompactHarnessHistoryResult,
+	type EpisodeArchiverEntry,
+	type EpisodeArchiverPort,
 	type HarnessHistoryDatabase,
 	type HarnessHistoryReport,
 	type LogHistoryReport,

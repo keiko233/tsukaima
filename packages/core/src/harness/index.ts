@@ -48,6 +48,7 @@ export {
 	type ThreadToolAccessState,
 } from "./tool-bridge.ts";
 export {
+	RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES,
 	RESERVED_CHAT_ONLY_TOOL_NAMES,
 	RESERVED_CODING_TOOL_NAMES,
 	RESERVED_EXEC_TOOL_NAMES,

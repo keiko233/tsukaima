@@ -94,6 +94,16 @@ export const RESERVED_REALTIME_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"realtime_goal_control",
 ]);
 
+/** Read-only L2 episode archive tools admitted strictly on `chat` and `goal` surfaces. */
+export const RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+	"episode_search",
+	"episode_read",
+	"memory.episode_search",
+	"memory.episode_read",
+	"memory_episode_search",
+	"memory_episode_read",
+]);
+
 /** Unified TanStack AI tool registration annotated with Tsukaima surface and policy metadata. */
 export interface TsukaimaToolRegistration {
 	readonly lazy?: boolean | undefined;

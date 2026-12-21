@@ -2,6 +2,7 @@ import {
 	compactHarnessHistory,
 	DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
 	type CompactHarnessHistoryResult,
+	type EpisodeArchiverPort,
 } from "@tsukaima/core";
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
@@ -11,6 +12,7 @@ export const DEFAULT_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS = 5 * 60 * 1_000
 
 export interface HarnessHistoryRetentionServiceOptions {
 	readonly database: () => TsukaimaDatabase | undefined;
+	readonly episodeArchiver?: () => EpisodeArchiverPort | undefined;
 	readonly initialDelayMs?: number;
 	readonly intervalMs?: number;
 	readonly logger: Logger;
@@ -19,6 +21,7 @@ export interface HarnessHistoryRetentionServiceOptions {
 
 export class HarnessHistoryRetentionService {
 	readonly #database: () => TsukaimaDatabase | undefined;
+	readonly #episodeArchiver: (() => EpisodeArchiverPort | undefined) | undefined;
 	readonly #initialDelayMs: number;
 	readonly #intervalMs: number;
 	readonly #logger: Logger;
@@ -31,6 +34,7 @@ export class HarnessHistoryRetentionService {
 
 	constructor(options: HarnessHistoryRetentionServiceOptions) {
 		this.#database = options.database;
+		this.#episodeArchiver = options.episodeArchiver;
 		this.#initialDelayMs = Math.max(
 			0,
 			options.initialDelayMs ?? DEFAULT_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS,
@@ -102,7 +106,9 @@ export class HarnessHistoryRetentionService {
 		if (database === undefined) return undefined;
 		this.#running = true;
 		try {
+			const archiver = this.#episodeArchiver?.();
 			const result = await compactHarnessHistory(database, {
+				...(archiver === undefined ? {} : { episodeArchiver: archiver }),
 				minImageBytes: this.#minImageBytes,
 				pruneBeforeSnapshot: true,
 				requireSnapshot: true,
