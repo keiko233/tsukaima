@@ -29,6 +29,10 @@ import {
 	GoalNotebookWriter,
 	isGoalNotebookLogStatus,
 } from "../services/goals/goal-notebook-writer.ts";
+import {
+	PostGoalConsolidator,
+	isPostGoalTerminalStatus,
+} from "../services/goals/post-goal-consolidator.ts";
 import { GoalNotifier } from "../services/goals/goal-notifier.ts";
 import {
 	DEFAULT_GOAL_NOTEBOOK_NUDGE_TOOL_CALLS,
@@ -70,6 +74,7 @@ export interface GoalCoordinatorDeps {
 }
 
 export interface GoalUpdateSinkDeps {
+	readonly consolidator?: Pick<PostGoalConsolidator, "maybeConsolidateOutcome"> | undefined;
 	readonly hooks: Pick<HookBus, "emitDetached">;
 	readonly log: Logger;
 	readonly writer?: Pick<GoalNotebookWriter, "maybeWriteFallbackLog"> | undefined;
@@ -90,6 +95,15 @@ export function createGoalUpdateSink(
 		if (deps.writer !== undefined && isGoalNotebookLogStatus(goal.status)) {
 			void deps.writer.maybeWriteFallbackLog(goal).catch((error: unknown) => {
 				deps.log.warn("goal notebook fallback log failed", {
+					error: error instanceof Error ? error.message : String(error),
+					goalId: goal.id,
+					status: goal.status,
+				});
+			});
+		}
+		if (deps.consolidator !== undefined && isPostGoalTerminalStatus(goal.status)) {
+			void deps.consolidator.maybeConsolidateOutcome(goal).catch((error: unknown) => {
+				deps.log.warn("post-goal outcome consolidation failed", {
 					error: error instanceof Error ? error.message : String(error),
 					goalId: goal.id,
 					status: goal.status,
@@ -224,15 +238,20 @@ export class LifecycleGoalCoordinator {
 				DEFAULT_GOAL_NOTEBOOK_NUDGE_TOOL_CALLS,
 		});
 
-		const writer = new GoalNotebookWriter(
-			createGoalNotebookWriterPort({
-				audit: deps.audit,
-				database: deps.domainDatabase,
-				log: this.log.child("notebook"),
-				memory: deps.memory,
-			}),
-		);
-		const updateSink = createGoalUpdateSink({ hooks: deps.hooks, log: this.log, writer });
+		const notebookPort = createGoalNotebookWriterPort({
+			audit: deps.audit,
+			database: deps.domainDatabase,
+			log: this.log.child("notebook"),
+			memory: deps.memory,
+		});
+		const writer = new GoalNotebookWriter(notebookPort);
+		const consolidator = new PostGoalConsolidator(notebookPort);
+		const updateSink = createGoalUpdateSink({
+			consolidator,
+			hooks: deps.hooks,
+			log: this.log,
+			writer,
+		});
 		const emitUpdate = (goal: GoalRecord, event?: GoalEvent): void => {
 			if (goal.status !== "running") this.notebookNudger.forget(goal.durableConversationId);
 			updateSink(goal, event);
@@ -332,7 +351,10 @@ export class LifecycleGoalCoordinator {
 			onStepError: (goalId, reason) => {
 				this.log.warn("goal step error", { goalId, reason });
 			},
-			onSettledGoal: (goal) => writer.maybeWriteFallbackLog(goal),
+			onSettledGoal: async (goal) => {
+				await writer.maybeWriteFallbackLog(goal);
+				await consolidator.maybeConsolidateOutcome(goal);
+			},
 			repo,
 			resolveNotebook: deps.resolveNotebook,
 			subscribeToolActivity: (durableConversationId, listener) =>
