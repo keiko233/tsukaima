@@ -564,3 +564,55 @@ test("creates memory_episodes L2 archive with dual trigram/porter FTS5 and tombs
 		raw.close();
 	}
 });
+
+test("adds bi-temporal VFS metadata columns and cascading memory_vfs_chunks Float32 blob storage", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const database = await openDomainDatabase(join(directory, "domain.sqlite"));
+	const raw = database.$client;
+	try {
+		migrateDomainDatabase(database);
+		raw
+			.query(
+				"INSERT INTO memory_vfs_nodes (id, scope, owner_id, vfs_path, title, summary, markdown_body, created_by, valid_from, source_episode_ids_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				"vfs-bt-1",
+				"global",
+				"_",
+				"ops/backup.md",
+				"Backup Policy",
+				"Daily WAL snapshot",
+				"# Backup Policy\n\nDaily WAL snapshot",
+				"system",
+				"2026-12-21T00:00:00.000Z",
+				'["ep-1"]',
+			);
+		const vec = new Float32Array([0.25, -0.5, 0.75]);
+		raw
+			.query(
+				"INSERT INTO memory_vfs_chunks (id, node_id, chunk_index, heading_path, chunk_text, content_sha256, embedding_model, embedding_dim, embedding_blob) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				"chk-1",
+				"vfs-bt-1",
+				0,
+				"Backup Policy",
+				"Daily WAL snapshot",
+				"sha-chk-1",
+				"test-embed-1",
+				3,
+				new Uint8Array(vec.buffer),
+			);
+		const loaded = raw
+			.query("SELECT embedding_dim, embedding_blob FROM memory_vfs_chunks WHERE id = ?")
+			.get("chk-1") as { embedding_blob: Uint8Array; embedding_dim: number };
+		expect(loaded.embedding_dim).toBe(3);
+		expect(loaded.embedding_blob.byteLength).toBe(12);
+
+		raw.query("DELETE FROM memory_vfs_nodes WHERE id = ?").run("vfs-bt-1");
+		expect(raw.query("SELECT id FROM memory_vfs_chunks").all()).toHaveLength(0);
+	} finally {
+		raw.close();
+	}
+});
