@@ -12,6 +12,7 @@ import {
 } from "@tsukaima/db";
 import { createLogger } from "../src/logging.ts";
 import { buildRootAuthChainFromCaller } from "../src/services/auth-chain-factory.ts";
+import { ConversationPolicyService } from "../src/services/conversation-policy.ts";
 import { MemoryService } from "../src/services/memory-service.ts";
 import { buildDuplexSystemInstruction } from "../src/services/realtime/duplex-prompt-harness.ts";
 import {
@@ -132,18 +133,25 @@ describe("Realtime Co-Pilot scope-frozen L0 <memory-snapshot> & L2 transcript ar
 				status: "active",
 			});
 
+			const logger = createLogger({ level: "error" });
+			const policyService = new ConversationPolicyService({
+				database: () => database,
+				host: () => undefined,
+				logger,
+			});
 			const memory = new MemoryService({
 				database: () => database,
-				logger: createLogger({ level: "error" }),
+				logger,
+				policyService,
 			});
-			await memory.create({
-				content: "Operator prefers concise Mandarin status confirmations.",
-				conversationId: "conv-rt-1",
-				importance: 0.9,
-				kind: "preference",
+			await memory.vfs.patch({
+				actorId: "user-rt-1",
+				actorKind: "user",
+				content: "# Status Style\n\nOperator prefers concise Mandarin status confirmations.\n",
+				operation: "create",
+				path: "/chat/preferences/status-style.md",
 				pinned: true,
-				scope: "conversation",
-				status: "active",
+				sessionId: "conv-rt-1",
 				summary: "Operator prefers concise Mandarin status confirmations.",
 			});
 
