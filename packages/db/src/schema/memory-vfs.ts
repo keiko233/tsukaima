@@ -1,8 +1,22 @@
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+	customType,
+	index,
+	integer,
+	real,
+	sqliteTable,
+	text,
+	uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { conversations } from "./conversations.ts";
 import { now } from "./internal.ts";
 import { memories } from "./memories-and-system.ts";
+
+const float32Blob = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+	dataType() {
+		return "blob";
+	},
+});
 
 export const memoryVfsNodes = sqliteTable(
 	"memory_vfs_nodes",
@@ -31,14 +45,18 @@ export const memoryVfsNodes = sqliteTable(
 		sourceConversationId: text("source_conversation_id").references(() => conversations.id, {
 			onDelete: "set null",
 		}),
+		sourceEpisodeIdsJson: text("source_episode_ids_json").notNull().default("[]"),
 		status: text("status", {
 			enum: ["active", "pending", "rejected", "expired", "revoked"],
 		})
 			.notNull()
 			.default("active"),
 		summary: text("summary").notNull(),
+		supersededById: text("superseded_by_id"),
 		title: text("title").notNull(),
 		updatedAt: text("updated_at").notNull().default(now),
+		validFrom: text("valid_from"),
+		validUntil: text("valid_until"),
 		vfsPath: text("vfs_path").notNull(),
 		visibility: text("visibility").notNull().default("private"),
 	},
@@ -55,6 +73,29 @@ export const memoryVfsNodes = sqliteTable(
 			table.updatedAt,
 		),
 		index("memory_vfs_status_expiry_idx").on(table.status, table.expiresAt),
+		index("memory_vfs_temporal_validity_idx").on(table.status, table.validUntil),
+	],
+);
+
+export const memoryVfsChunks = sqliteTable(
+	"memory_vfs_chunks",
+	{
+		chunkIndex: integer("chunk_index").notNull(),
+		chunkText: text("chunk_text").notNull(),
+		contentSha256: text("content_sha256").notNull(),
+		embeddingBlob: float32Blob("embedding_blob"),
+		embeddingDim: integer("embedding_dim"),
+		embeddingModel: text("embedding_model"),
+		headingPath: text("heading_path").notNull().default(""),
+		id: text("id").primaryKey(),
+		nodeId: text("node_id")
+			.notNull()
+			.references(() => memoryVfsNodes.id, { onDelete: "cascade" }),
+		updatedAt: text("updated_at").notNull().default(now),
+	},
+	(table) => [
+		uniqueIndex("memory_vfs_chunks_node_idx").on(table.nodeId, table.chunkIndex),
+		index("memory_vfs_chunks_sha_idx").on(table.nodeId, table.contentSha256),
 	],
 );
 

@@ -40,6 +40,7 @@ import {
 	type EpisodeSearchInput,
 } from "./memory/episode-archive.ts";
 import {
+	embedPendingChunks,
 	embedPendingMemories,
 	getEmbeddingStatus,
 	scheduleEmbeddingBackfill,
@@ -462,6 +463,10 @@ export class MemoryService {
 
 	async scheduleEmbeddingBackfill(delayMs = EMBED_BACKFILL_DELAY_MS): Promise<void> {
 		await scheduleEmbeddingBackfill(this.#ctx, delayMs);
+	}
+
+	async embedPendingChunks(limit = EMBED_BATCH_SIZE): Promise<MemoryEmbedPendingResult> {
+		return embedPendingChunks(this.#ctx, limit);
 	}
 
 	episodeArchiver(): EpisodeArchiverPort {

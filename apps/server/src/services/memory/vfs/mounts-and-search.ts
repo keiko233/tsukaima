@@ -259,6 +259,7 @@ function buildMountPredicate(
 		statusClause,
 		isNull(memoryVfsNodes.revokedAt),
 		or(isNull(memoryVfsNodes.expiresAt), gt(memoryVfsNodes.expiresAt, now)),
+		or(isNull(memoryVfsNodes.validUntil), gt(memoryVfsNodes.validUntil, now)),
 		visibilityClause,
 	]);
 }
