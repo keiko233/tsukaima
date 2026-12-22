@@ -87,36 +87,28 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 		]);
 		await database.insert(chatObjects).values([
 			{
-				channelId: "webui",
 				createdAt: now,
-				externalChatId: "alpha",
 				id: "dm:alpha",
 				kind: "private",
 				title: "Alpha DM",
 				updatedAt: now,
 			},
 			{
-				channelId: "onebot",
 				createdAt: now,
-				externalChatId: "30001",
 				id: "group:30001",
 				kind: "group",
 				title: "Shared Group",
 				updatedAt: now,
 			},
 			{
-				channelId: "webui",
 				createdAt: now,
-				externalChatId: "ws-1",
 				id: "ws:1",
 				kind: "private",
 				title: "Coding Workspace",
 				updatedAt: now,
 			},
 			{
-				channelId: "webui",
 				createdAt: now,
-				externalChatId: "goal-1",
 				id: "goal:1",
 				kind: "private",
 				title: "Goal Session",
@@ -125,11 +117,9 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 		]);
 		await database.insert(conversations).values([
 			{
-				channelId: "webui",
 				chatObjectId: "dm:alpha",
 				createdAt: now,
 				durableConversationId: "log-chat-alpha",
-				externalChatId: "alpha",
 				id: "conv-priv-a",
 				kind: "private",
 				status: "active",
@@ -137,11 +127,9 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 				updatedAt: now,
 			},
 			{
-				channelId: "onebot",
 				chatObjectId: "group:30001",
 				createdAt: now,
 				durableConversationId: "log-grp-1",
-				externalChatId: "30001",
 				id: "conv-grp-1",
 				kind: "group",
 				status: "active",
@@ -149,11 +137,9 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 				updatedAt: now,
 			},
 			{
-				channelId: "webui",
 				chatObjectId: "ws:1",
 				createdAt: now,
 				durableConversationId: "log-ws-1",
-				externalChatId: "ws-1",
 				id: "conv-ws-1",
 				kind: "workspace",
 				status: "active",
@@ -161,11 +147,9 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 				updatedAt: now,
 			},
 			{
-				channelId: "webui",
 				chatObjectId: "goal:1",
 				createdAt: now,
 				durableConversationId: "log-goal-1",
-				externalChatId: "goal-1",
 				id: "conv-goal-1",
 				kind: "goal",
 				status: "active",
@@ -211,33 +195,32 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 		const synthToken = ["sk", "proj", "SyntheticTokenValue1234567890"].join("-");
 		await database.insert(harnessLogs).values([
 			{
-				deleted: 0,
+				deleted: false,
 				firstSeq: 1,
 				harness: "tsukaima-chat",
 				headSeq: 3,
 				logId: "log-chat-alpha",
-				released: 1,
+				released: true,
 				snapshotSeq: 2,
-				snapshotStateJson: JSON.stringify({ messages: [] }),
+				snapshotStateJson: JSON.stringify({ sessions: [] }),
 				snapshotVersion: "7",
 				updatedAt: Date.now(),
 			},
 			{
-				deleted: 0,
+				deleted: false,
 				firstSeq: 1,
 				harness: "tsukaima-workspace",
 				headSeq: 2,
 				logId: "log-ws-1",
-				released: 1,
+				released: true,
 				snapshotSeq: 1,
-				snapshotStateJson: JSON.stringify({ messages: [] }),
+				snapshotStateJson: JSON.stringify({ sessions: [] }),
 				snapshotVersion: "7",
 				updatedAt: Date.now(),
 			},
 		]);
 		await database.insert(harnessLogEntries).values([
 			{
-				createdAt: Date.now(),
 				logId: "log-chat-alpha",
 				recordJson: JSON.stringify({
 					message: {
@@ -248,7 +231,6 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 				seq: 1,
 			},
 			{
-				createdAt: Date.now(),
 				logId: "log-chat-alpha",
 				recordJson: JSON.stringify({
 					message: {
@@ -260,7 +242,6 @@ describe("PR 1: L2 lossless episode archive, dual FTS5, & constructive surface i
 				seq: 2,
 			},
 			{
-				createdAt: Date.now(),
 				logId: "log-ws-1",
 				recordJson: JSON.stringify({
 					message: { content: "Workspace internal diff output", role: "assistant" },
