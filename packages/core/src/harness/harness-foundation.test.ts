@@ -13,6 +13,7 @@ import {
 	SurfaceIsolationError,
 	TSUKAIMA_CHAT_HARNESS_NAME,
 	assertNoCodingToolsOnChatSurface,
+	assertSurfaceToolIsolation,
 	filterToolsForSurface,
 	type TsukaimaToolRegistration,
 } from "./index.ts";
@@ -108,5 +109,26 @@ describe("TanStack AI harness foundation", () => {
 		} finally {
 			await host.close({ recoverable: true });
 		}
+	});
+
+	test("constructively admits episode_search and episode_read on chat and goal while rejecting workspace/maintenance/realtime", () => {
+		const epSearch = toolDefinition({
+			description: "Search archived episodes",
+			inputSchema: z.object({ query: z.string() }),
+			name: "episode_search",
+		}).server(async () => ({ hits: [] }));
+		const reg: TsukaimaToolRegistration = {
+			name: "memory.episode_search",
+			surface: "both",
+			tool: epSearch,
+		};
+		expect(filterToolsForSurface([reg], "chat").map((t) => t.name)).toEqual(["episode_search"]);
+		expect(filterToolsForSurface([reg], "goal").map((t) => t.name)).toEqual(["episode_search"]);
+		expect(filterToolsForSurface([reg], "workspace")).toEqual([]);
+		expect(() => assertSurfaceToolIsolation("chat", [reg])).not.toThrow();
+		expect(() => assertSurfaceToolIsolation("goal", [reg])).not.toThrow();
+		expect(() => assertSurfaceToolIsolation("workspace", [reg])).toThrow(SurfaceIsolationError);
+		expect(() => assertSurfaceToolIsolation("maintenance", [reg])).toThrow(SurfaceIsolationError);
+		expect(() => assertSurfaceToolIsolation("realtime", [reg])).toThrow(SurfaceIsolationError);
 	});
 });

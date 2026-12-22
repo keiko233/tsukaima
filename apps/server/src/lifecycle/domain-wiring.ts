@@ -275,6 +275,7 @@ export function createLifecycleDomainGraph(
 
 	const harnessHistoryRetention = new HarnessHistoryRetentionService({
 		database: host.domainDatabase,
+		episodeArchiver: () => refs.memory?.episodeArchiver(),
 		...(config.harnessHistoryRetentionInitialDelayMs === undefined
 			? {}
 			: { initialDelayMs: config.harnessHistoryRetentionInitialDelayMs }),
@@ -379,6 +380,7 @@ export function createLifecycleDomainGraph(
 	} = messaging;
 	refs.channels = channels;
 	refs.media = media;
+	refs.memory = memory;
 	refs.conversationPolicy = conversationPolicy;
 	refs.conversationRouter = conversationRouter;
 	refs.requestService = requestService;

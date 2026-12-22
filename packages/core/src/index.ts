@@ -207,6 +207,7 @@ export {
 	type OutboundEmojiPartsResult,
 } from "./emoji-guard.ts";
 export {
+	RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES,
 	RESERVED_CHAT_ONLY_TOOL_NAMES,
 	RESERVED_CODING_TOOL_NAMES,
 	RESERVED_EXEC_TOOL_NAMES,
@@ -280,6 +281,8 @@ export {
 	stripInlineMediaData,
 	type CompactHarnessHistoryOptions,
 	type CompactHarnessHistoryResult,
+	type EpisodeArchiverEntry,
+	type EpisodeArchiverPort,
 	type DrizzleHarnessPersistenceOptions,
 	type DrizzleLogStoreOptions,
 	type HarnessHistoryDatabase,

@@ -31,6 +31,8 @@ export const CURATED_EAGER_CHAT_TOOLS: ReadonlySet<string> = new Set([
 	"memory.read",
 	"memory.grep",
 	"memory.patch",
+	"memory.episode_search",
+	"memory.episode_read",
 	"proactive-scheduler.schedule",
 	"proactive-scheduler.list",
 	"proactive-scheduler.cancel",

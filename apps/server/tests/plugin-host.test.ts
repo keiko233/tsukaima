@@ -598,6 +598,8 @@ describe("plugin host", () => {
 				"mem_read",
 				"mem_grep",
 				"mem_patch",
+				"memory_episode_search",
+				"memory_episode_read",
 			]);
 
 			const stickerTools = lifecycle.pluginHost.modelToolNames("sticker-meme");

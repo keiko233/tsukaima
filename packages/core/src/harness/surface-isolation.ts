@@ -2,6 +2,7 @@ import type { AnyTool } from "@tanstack/ai";
 import { HARNESS_NAMES, type HarnessSurface } from "@tsukaima/contracts";
 import type { AgentSurface } from "../agent/types.ts";
 import {
+	RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES,
 	RESERVED_CHAT_ONLY_TOOL_NAMES,
 	RESERVED_CODING_TOOL_NAMES,
 	RESERVED_EXEC_TOOL_NAMES,
@@ -60,6 +61,9 @@ export function filterToolsForSurface(
 			}
 			return true;
 		}
+		if (names.some((name) => RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES.has(name))) {
+			return false;
+		}
 		return registration.surface === "coding" || registration.surface === "both";
 	});
 	if (surface === "chat" || surface === "goal") {
@@ -109,6 +113,7 @@ export function assertSurfaceToolIsolation(
 					registration.surface === "realtime" ||
 					names.some(
 						(n) =>
+							RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES.has(n) ||
 							RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) ||
 							RESERVED_GOAL_ONLY_TOOL_NAMES.has(n) ||
 							RESERVED_REALTIME_ONLY_TOOL_NAMES.has(n),
@@ -143,6 +148,7 @@ export function assertSurfaceToolIsolation(
 					registration.surface === "realtime" ||
 					names.some(
 						(n) =>
+							RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES.has(n) ||
 							RESERVED_CHAT_ONLY_TOOL_NAMES.has(n) ||
 							RESERVED_GOAL_ONLY_TOOL_NAMES.has(n) ||
 							RESERVED_REALTIME_ONLY_TOOL_NAMES.has(n),

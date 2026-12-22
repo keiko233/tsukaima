@@ -207,6 +207,8 @@ describe("memory tools", () => {
 				"memory.read",
 				"memory.grep",
 				"memory.patch",
+				"memory.episode_search",
+				"memory.episode_read",
 			]);
 
 			const saveStart = find("memory.save start");

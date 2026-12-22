@@ -232,6 +232,13 @@
 			"when": 1797523396235,
 			"tag": "0032_goal_notebook_key",
 			"breakpoints": true
+		},
+		{
+			"idx": 33,
+			"version": "6",
+			"when": 1797880517843,
+			"tag": "0033_memory_episodes_l2",
+			"breakpoints": true
 		}
 	]
 }
