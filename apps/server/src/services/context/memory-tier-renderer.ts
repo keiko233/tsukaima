@@ -119,6 +119,19 @@ export type CollectedContextMemories =
 				| undefined;
 	  };
 
+export function hasNonEmptyCollectedMemories(
+	collected: CollectedContextMemories | undefined,
+): boolean {
+	if (collected === undefined || !collected.enabled) return false;
+	return (
+		collected.vfsDocs.length > 0 ||
+		collected.longTerm.length > 0 ||
+		collected.directives.length > 0 ||
+		collected.warm?.state !== undefined ||
+		(collected.notebookManifest?.trim().length ?? 0) > 0
+	);
+}
+
 export async function collectContextMemories(
 	deps: ContextRuntimeDeps,
 	durableConversationId: string,
@@ -283,27 +296,43 @@ export function formatMemoryContext(
 	if (warmLines.length > 0 && push(WARM_HEADER)) {
 		for (const line of warmLines) if (!push(line)) break;
 	}
+	const vfsDocs = input.vfsDocs ?? [];
+	const vfsLines = vfsDocs.map((doc) => {
+		const sectionNote = doc.headingCount > 1 ? `, ${doc.headingCount} sections` : "";
+		return `- ${doc.mountPath} (${doc.lineCount}L${sectionNote}) — ${snippet(doc.summary, 110)}`;
+	});
+	const reservedVfsChars =
+		vfsLines.length > 0 && memoryBudget >= 400
+			? Math.min(
+					Math.floor(memoryBudget * 0.35),
+					VFS_TOC_HEADER.length + 1 + (vfsLines[0]?.length ?? 0) + 1,
+				)
+			: 0;
+	const pushBeforeVfs = (line: string): boolean => {
+		if (used + line.length + 1 > Math.max(0, memoryBudget - reservedVfsChars)) return false;
+		lines.push(line);
+		used += line.length + 1;
+		return true;
+	};
 	if (pool.length > 0) {
-		if (push(LONG_TERM_HEADER)) {
+		if (pushBeforeVfs(LONG_TERM_HEADER)) {
 			let shown = 0;
 			for (const entry of pool) {
 				const summary = (entry.memory.summary.trim() || entry.memory.content.trim())
 					.replace(/\s+/gu, " ")
 					.slice(0, MEMORY_SNIPPET_LIMIT);
 				const idPrefix = memoryBudget >= 240 ? `[id:${entry.memory.id}] ` : "";
-				if (!push(`- ${idPrefix}[${entry.memory.scope}/${entry.memory.kind}] ${summary}`)) break;
+				if (!pushBeforeVfs(`- ${idPrefix}[${entry.memory.scope}/${entry.memory.kind}] ${summary}`))
+					break;
 				shown += 1;
 			}
 			if (shown < pool.length) {
-				push(`- (+${pool.length - shown} more not shown)`);
+				pushBeforeVfs(`- (+${pool.length - shown} more not shown)`);
 			}
 		}
 	}
-	const vfsDocs = input.vfsDocs ?? [];
-	if (vfsDocs.length > 0 && memoryBudget >= 400 && push(VFS_TOC_HEADER)) {
-		for (const doc of vfsDocs) {
-			const sectionNote = doc.headingCount > 1 ? `, ${doc.headingCount} sections` : "";
-			const line = `- ${doc.mountPath} (${doc.lineCount}L${sectionNote}) — ${snippet(doc.summary, 110)}`;
+	if (vfsLines.length > 0 && memoryBudget >= 400 && push(VFS_TOC_HEADER)) {
+		for (const line of vfsLines) {
 			if (!push(line)) break;
 		}
 	}

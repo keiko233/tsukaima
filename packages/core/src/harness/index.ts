@@ -96,3 +96,22 @@ export {
 	type RuntimeCapabilityInput,
 	type RuntimeCapabilitySnapshot,
 } from "./chat-host-runtime-epoch.ts";
+export {
+	CompactionCircuitBreaker,
+	DEFAULT_KEEP_RECENT_MESSAGES,
+	DEFAULT_KEEP_RECENT_TOOL_TURNS,
+	DEFAULT_MICROCOMPACT_THRESHOLD_CHARS,
+	MAX_CONSECUTIVE_COMPACTION_FAILURES,
+	archiveMessagesToEpisodes,
+	microcompactToolPayloads,
+	type ArchivedEpisodePointer,
+	type EpisodeArchiveItem,
+	type EpisodeStorePort,
+	type MicrocompactOptions,
+	type MicrocompactResult,
+} from "./microcompact.ts";
+export {
+	executeThreeTierCompaction,
+	type ThreeTierCompactionDeps,
+	type ThreeTierCompactionSessionApi,
+} from "./chat-host-compaction.ts";

@@ -192,11 +192,29 @@ export class RealtimeSessionManager {
 			reservation = this.#mintLimiter.reserve(caller.operatorId);
 			const resolved = await resolveRealtimeModel(this.#broker, input);
 			initialModelId = resolved.modelId;
+			const prePromptNowMs = this.#now();
+			const prePromptAuthChain = freezeAuthChain(
+				createRootAuthChain({
+					expiresAtMs: prePromptNowMs + input.maxDurationSeconds * 1_000,
+					nowMs: prePromptNowMs,
+					principal: {
+						chatKind: caller.chatKind ?? "webui",
+						id: caller.operatorId,
+						isAdmin: caller.isAdmin === true,
+						kind: caller.principalKind ?? "web",
+					},
+					profileId: "realtime",
+					requestedCapabilities: DEFAULT_REALTIME_CAPABILITIES,
+					rootConversationId: input.conversationId,
+					surface: "realtime",
+				}),
+			);
 			const prompt = await resolveRealtimePrompt(
 				this.#promptContext,
 				input,
 				resolved.modelId,
 				resolved.providerId,
+				prePromptAuthChain,
 			);
 			supersededCount = await this.#supersedeActiveSessions(input, caller);
 			const interaction = await createRealtimeInteraction({

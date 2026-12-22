@@ -88,6 +88,7 @@ export type DuplexSystemInstructionInput = {
 	readonly backchannelLevel: DuplexKnobLevel;
 	readonly interruptionLevel: DuplexKnobLevel;
 	readonly greetFirst: boolean;
+	readonly memorySnapshotXml?: string | undefined;
 };
 
 function splitSentences(text: string): string[] {
@@ -143,6 +144,8 @@ export function buildDuplexSystemInstruction(input: DuplexSystemInstructionInput
 	const sanitized = sanitizePersona(input.baseInstruction);
 	if (sanitized.length > 0) sections.push(sanitized);
 	if (input.greetFirst) sections.push(GREET_FIRST_INSTRUCTION);
+	const snapshot = input.memorySnapshotXml?.trim();
+	if (snapshot !== undefined && snapshot.length > 0) sections.push(snapshot);
 
 	const levels = resolveLevels(input);
 	if (levels !== null) {

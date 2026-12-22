@@ -319,3 +319,20 @@ export {
 export { RunWatchdog, spawnedWorkspaceId, type RunProgress } from "./run-watchdog.ts";
 
 export * from "./agent/index.ts";
+export {
+	CompactionCircuitBreaker,
+	DEFAULT_KEEP_RECENT_MESSAGES,
+	DEFAULT_KEEP_RECENT_TOOL_TURNS,
+	DEFAULT_MICROCOMPACT_THRESHOLD_CHARS,
+	MAX_CONSECUTIVE_COMPACTION_FAILURES,
+	archiveMessagesToEpisodes,
+	executeThreeTierCompaction,
+	microcompactToolPayloads,
+	type ArchivedEpisodePointer,
+	type EpisodeArchiveItem,
+	type EpisodeStorePort,
+	type MicrocompactOptions,
+	type MicrocompactResult,
+	type ThreeTierCompactionDeps,
+	type ThreeTierCompactionSessionApi,
+} from "./harness/index.ts";

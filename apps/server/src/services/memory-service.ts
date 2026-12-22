@@ -7,7 +7,7 @@ import type {
 	WarmStatePayload,
 } from "@tsukaima/contracts";
 import { desc, eq } from "drizzle-orm";
-import type { EpisodeArchiverPort } from "@tsukaima/core";
+import type { EpisodeArchiverPort, EpisodeStorePort } from "@tsukaima/core";
 import { memoryEpisodes, type TsukaimaDatabase } from "@tsukaima/db";
 import {
 	compactSession,
@@ -473,6 +473,28 @@ export class MemoryService {
 		return createEpisodeArchiver(this.#ctx);
 	}
 
+	episodeStorePort(): EpisodeStorePort {
+		return {
+			archiveEntries: async ({ conversationId, entries, harnessLogId, surface }) => {
+				const archived = await archiveDirectEpisodes(
+					this.#ctx,
+					entries.map((entry) => ({
+						contentText: entry.contentText,
+						conversationId,
+						...(harnessLogId === undefined ? {} : { harnessLogId }),
+						...(entry.occurredAt === undefined ? {} : { occurredAt: entry.occurredAt }),
+						roleSummary: entry.roleSummary,
+						seqEnd: entry.seq,
+						seqStart: entry.seq,
+						surface: surface ?? "chat",
+						toolName: entry.toolName ?? null,
+					})),
+				);
+				return archived.map((item) => ({ episodeId: item.episodeId, seq: item.seqStart }));
+			},
+		};
+	}
+
 	async archiveEpisodes(
 		inputs: readonly DirectEpisodeInput[],
 	): Promise<readonly { readonly episodeId: string; readonly seqStart: number }[]> {
@@ -500,11 +522,13 @@ export class MemoryService {
 
 	async tombstoneEpisodesForConversation(conversationId: string): Promise<number> {
 		const count = await tombstoneEpisodesForConversation(this.#ctx, conversationId);
+		this.vfs.l0ManifestCache.clear();
 		return count;
 	}
 
 	async tombstoneEpisodesForUser(userId: string): Promise<number> {
 		const count = await tombstoneEpisodesForUser(this.#ctx, userId);
+		this.vfs.l0ManifestCache.clear();
 		return count;
 	}
 }

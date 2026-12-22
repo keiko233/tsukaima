@@ -1,4 +1,3 @@
-import { conversationSummarizer } from "@tanstack/ai-compaction";
 import type { AnyTextAdapter, ModelMessage } from "@tanstack/ai";
 import type { HarnessPersistence, HarnessSession } from "@tanstack/ai-harness";
 import type { MetadataStore } from "@tanstack/ai-persistence";
@@ -29,7 +28,6 @@ import {
 	chatTranscriptFromModelMessages,
 	estimateModelMessageTokens,
 	estimateTextTokens,
-	extractCompactionSummaryFromMessage,
 	previousSummaryFromModelMessages,
 	type StoredThreadPolicyState,
 	type TurnControl,
@@ -41,6 +39,8 @@ import type {
 	InspectConversationContextOptions,
 	SeedConversationBaselineResult,
 } from "./chat-host-types.ts";
+import { executeThreeTierCompaction } from "./chat-host-compaction.ts";
+import { CompactionCircuitBreaker } from "./microcompact.ts";
 import type { ChatToolCatalog, ThreadToolAccessState } from "./tool-bridge.ts";
 
 export interface ChatHostContextDeps {
@@ -75,6 +75,7 @@ export interface ChatHostContextDeps {
 
 export class ChatHostContextCoordinator {
 	private readonly turnContextSnapshots = new Map<string, TurnContextSnapshot>();
+	private readonly compactionBreaker = new CompactionCircuitBreaker();
 	private readonly deps: ChatHostContextDeps;
 
 	constructor(deps: ChatHostContextDeps) {
@@ -83,6 +84,7 @@ export class ChatHostContextCoordinator {
 
 	clearConversation(conversationId: string): void {
 		this.turnContextSnapshots.delete(conversationId);
+		this.compactionBreaker.reset(conversationId);
 	}
 
 	async buildSystemPrompts(threadId: string, emojiPolicy: OutboundEmojiPolicy): Promise<string[]> {
@@ -154,103 +156,22 @@ export class ChatHostContextCoordinator {
 		},
 		instructions?: string,
 	): Promise<CompactConversationResult> {
-		const messages = await sessionApi.transcript();
-		const active = activeModelMessages(messages);
-		if (active.length === 0) {
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-		const previousSummary = previousSummaryFromModelMessages(messages);
-		const transcript = chatTranscriptFromModelMessages(messages).trim();
-		if (transcript.length === 0) {
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-
-		let summary: string | undefined;
-		let summarizeFailed = false;
-		const summarize = this.deps.options.contextProvider?.summarizeCompaction;
-		if (summarize !== undefined) {
-			const modelRef = await this.deps.effectiveModelRefForThread(conversationId);
-			try {
-				summary = await summarize.call(this.deps.options.contextProvider, {
-					conversationId,
-					...(instructions === undefined ? {} : { instructions }),
-					model: modelRef,
-					reason: "manual",
-					transcript,
-					...(previousSummary === undefined ? {} : { previousSummary }),
-				});
-			} catch {
-				summarizeFailed = true;
-			}
-		}
-		const isChat =
-			this.deps.options.contextProvider?.isChatConversation === undefined
-				? false
-				: await this.deps.options.contextProvider
-						.isChatConversation(conversationId)
-						.catch(() => false);
-		if (isChat && (summarizeFailed || summary === undefined || summary.trim().length === 0)) {
-			// A chat compaction that failed or returned empty must decline cleanly rather than
-			// silently overwriting active chat history with a truncated fallback excerpt.
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-		if ((summary === undefined || summary.trim().length === 0) && !isChat) {
-			try {
-				const resolved = await this.deps.resolveAdapterForThread(conversationId);
-				const summarizer = conversationSummarizer({ adapter: resolved.adapter });
-				const result = await summarizer(active, {
-					...(previousSummary === undefined ? {} : { previousSummary }),
-					threadId: conversationId,
-				});
-				const rawSummary = (typeof result === "string" ? result : result.summary).trim();
-				if (rawSummary.length > 0) {
-					summary = rawSummary;
-				}
-			} catch {
-				// Fall through to deterministic baseline summary on workspace summarization failure.
-			}
-		}
-		if (!isChat && (summary === undefined || summary.trim().length === 0)) {
-			summary = fallbackBaselineSummary(previousSummary, transcript);
-		}
-		if (summary === undefined || summary.trim().length === 0) {
-			return { compacted: false, entryId: null, submissionId: null };
-		}
-
-		const summaryMessage: ModelMessage = {
-			content: formatCompactionSummary(summary),
-			role: "user",
-		};
-		const policyState = await this.deps.readPolicyState(conversationId);
-		const keepTokens = policyState.policy.compaction.keepRecentTokens;
-		const kept: ModelMessage[] = [];
-		let acc = 0;
-		for (let i = active.length - 1; i >= 0; i -= 1) {
-			const msg = active[i]!;
-			if (extractCompactionSummaryFromMessage(msg) !== undefined) continue;
-			const tokens = estimateModelMessageTokens(msg);
-			if (acc + tokens > keepTokens && kept.length > 0) break;
-			kept.unshift(msg);
-			acc += tokens;
-		}
-		await sessionApi.replaceTranscript([summaryMessage, ...kept], { compaction: true });
-		await this.deps.metadata
-			.set(NS_META, `baseline:${conversationId}`, summary)
-			.catch(() => undefined);
-		await this.deps.metadata
-			.set(NS_META, `context-stats:${conversationId}`, {
-				messageCount: kept.length + 1,
-				messagesTokens:
-					estimateModelMessageTokens(summaryMessage) +
-					kept.reduce((sum, msg) => sum + estimateModelMessageTokens(msg), 0),
-				updatedAtMs: Date.now(),
-			})
-			.catch(() => undefined);
-		return {
-			compacted: true,
-			entryId: `compact:${Date.now()}`,
-			submissionId: null,
-		};
+		return executeThreeTierCompaction(
+			{
+				breaker: this.compactionBreaker,
+				contextProvider: this.deps.options.contextProvider,
+				effectiveModelRefForThread: this.deps.effectiveModelRefForThread,
+				episodeStore: this.deps.options.episodeStore,
+				logger: this.deps.logger,
+				metadata: this.deps.metadata,
+				readPolicyState: this.deps.readPolicyState,
+				resolveAdapterForThread: this.deps.resolveAdapterForThread,
+				safeReadConversationKind: this.deps.safeReadConversationKind,
+			},
+			conversationId,
+			sessionApi,
+			instructions,
+		);
 	}
 
 	async readStoredBaseline(conversationId: string): Promise<string | undefined> {

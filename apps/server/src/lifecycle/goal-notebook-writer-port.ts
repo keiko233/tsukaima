@@ -3,6 +3,7 @@ import { memoryVfsNodes, memoryVfsRevisions, type TsukaimaDatabase } from "@tsuk
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import type { GoalNotebookWriterPort } from "../services/goals/goal-notebook-writer.ts";
+import type { PostGoalConsolidatorPort } from "../services/goals/post-goal-consolidator.ts";
 import type { MemoryService } from "../services/memory-service.ts";
 
 /**
@@ -14,10 +15,15 @@ export function createGoalNotebookWriterPort(input: {
 	readonly database: () => TsukaimaDatabase | undefined;
 	readonly log: Logger;
 	readonly memory: () => MemoryService | undefined;
-}): GoalNotebookWriterPort {
+}): GoalNotebookWriterPort & PostGoalConsolidatorPort {
 	return {
 		audit: input.audit,
 		log: input.log,
+		async listRecentEpisodeIds(sessionId, limit = 8) {
+			const memory = input.memory();
+			if (memory === undefined) return [];
+			return memory.listRecentEpisodeIds(sessionId, limit);
+		},
 		async hasRevisionWithActor({ actorId, ownerId, vfsPath }) {
 			const database = input.database();
 			if (database === undefined) return false;

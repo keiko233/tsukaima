@@ -465,6 +465,7 @@ export function createLifecycleDomainGraph(
 		invokeRpc: (method, input) => pluginHost.invokeRpc(method, input),
 		leaseManager: realtimeLeaseManager,
 		ledger: modelUsageLedger,
+		memory: () => memory,
 		runtimeLog,
 	});
 
