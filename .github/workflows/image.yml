@@ -181,9 +181,9 @@ jobs:
           sbom: false
           # Pushed untagged: the merge job tags one multi-arch manifest list. A pull request
           # builds only to prove the Dockerfile still works and never writes the cache.
-          outputs: ${{ needs.prepare.outputs.push == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', needs.prepare.outputs.image) || 'type=cacheonly' }}
+          outputs: ${{ needs.prepare.outputs.push == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd,compression-level=9,force-compression=true', needs.prepare.outputs.image) || 'type=cacheonly' }}
           cache-from: type=registry,ref=${{ needs.prepare.outputs.image }}:buildcache-${{ matrix.arch }}
-          cache-to: ${{ needs.prepare.outputs.push == 'true' && format('type=registry,ref={0}:buildcache-{1},mode=max,compression=zstd,compression-level=3,force-compression=true,image-manifest=true,oci-mediatypes=true', needs.prepare.outputs.image, matrix.arch) || '' }}
+          cache-to: ${{ needs.prepare.outputs.push == 'true' && format('type=registry,ref={0}:buildcache-{1},mode=max,compression=zstd,compression-level=9,force-compression=true,image-manifest=true,oci-mediatypes=true,ignore-error=true', needs.prepare.outputs.image, matrix.arch) || '' }}
 
       - name: Export digest
         if: needs.prepare.outputs.push == 'true'

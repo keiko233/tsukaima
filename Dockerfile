@@ -66,7 +66,8 @@ RUN test -d /app/node_modules || { \
 	}
 
 # Target `build` and `runtime`: the deployable image. Everything up to the dependency image is
-# already prepared, so this only re-checks out source, builds the WebUI, and prunes dev packages.
+# already prepared, so this only re-checks out source, builds the WebUI, and splits outputs into
+# independent layers.
 FROM deps-ready AS build
 COPY . .
 RUN bun run check:version
@@ -74,25 +75,57 @@ RUN bun run --filter '@tsukaima/web' build
 # Keep workspace dev dependencies (Vite, Tailwind, TanStack Router, Paraglide) so in-container
 # upgrades can install updated packages and rebuild `@tsukaima/web` without an external redeploy.
 
-# The runtime stage copies the tree in two layers. `node_modules` changes only with the lockfile,
-# so a code-only release reuses that layer and exports a few megabytes of source instead of
-# re-exporting 700 MB every deploy. The copy loop stays correct when top-level entries are added.
-RUN mkdir -p /runtime \
+# Strip gitignored Paraglide/Inlang build-time plugin caches (~15 MiB duplicated across workspaces)
+# and split `apps/web/dist` into `/web-dist/dist` with epoch-clamped mtimes so backend-only
+# releases don't re-pull the WebUI bundle and vice versa.
+RUN find /app -type d -path '*/project.inlang/cache' -prune -exec rm -rf {} + \
+	&& mkdir -p /runtime /web-dist \
+	&& mv /app/apps/web/dist /web-dist/dist \
 	&& for entry in /app/* /app/.[!.]*; do \
 		[ "$entry" = "/app/node_modules" ] || cp -a "$entry" /runtime/; \
-	done
+	done \
+	&& find /web-dist -exec touch -h -d @0 {} +
+
+# Isolated GitHub CLI fetcher: Renovate bumps GH_VERSION frequently, so keeping `gh` in its own
+# stage + `COPY --link` prevents a CLI bump from invalidating the 380 MiB apt layer and 222 MiB
+# node_modules layer.
+FROM ${BUN_IMAGE} AS gh-bin
+ARG GH_VERSION=2.107.0
+RUN gh_arch="$(dpkg --print-architecture)" \
+	&& url="https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_arch}.tar.gz" \
+	&& bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`gh download failed: HTTP ${r.status}`); await Bun.write("/tmp/gh.tar.gz", r);' "$url" \
+	&& tar -xzf /tmp/gh.tar.gz -C /tmp \
+	&& mkdir -p /out \
+	&& install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${gh_arch}/bin/gh" /out/gh \
+	&& touch -h -d @0 /out/gh \
+	&& rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${gh_arch}"
+
+# Isolated `uv` / `uvx` fetcher: runs Python-based stdio MCP servers and skills. Decoupled from
+# apt and node_modules via `COPY --link` so bumping UV_VERSION pulls only ~16 MiB.
+FROM ${BUN_IMAGE} AS uv-bin
+ARG UV_VERSION=0.13.9
+RUN runtime_arch="$(dpkg --print-architecture)" \
+	&& case "$runtime_arch" in \
+		amd64) uv_arch=x86_64 ;; \
+		arm64) uv_arch=aarch64 ;; \
+		*) echo "unsupported architecture: $runtime_arch" >&2; exit 1 ;; \
+	esac \
+	&& url="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${uv_arch}-unknown-linux-gnu.tar.gz" \
+	&& bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`uv download failed: HTTP ${r.status}`); await Bun.write("/tmp/uv.tar.gz", r);' "$url" \
+	&& tar -xzf /tmp/uv.tar.gz -C /tmp \
+	&& mkdir -p /out \
+	&& install -m 0755 "/tmp/uv-${uv_arch}-unknown-linux-gnu/uv" "/tmp/uv-${uv_arch}-unknown-linux-gnu/uvx" /out/ \
+	&& touch -h -d @0 /out/uv /out/uvx \
+	&& rm -rf /tmp/uv.tar.gz "/tmp/uv-${uv_arch}-unknown-linux-gnu"
 
 FROM ${BUN_IMAGE} AS runtime
-# Pin upstream CLIs so device-flow, token refresh, and runtime tooling stay reproducible.
-ARG GH_VERSION=2.107.0
-# `uv` runs Python-based stdio MCP servers and skills. JavaScript servers use the image's own
-# `bunx` (installed with Bun), so no separate Node/npm toolchain is packaged.
-ARG UV_VERSION=0.13.9
 # Canvas ships bundled shared libraries when it uses a prebuilt binary; a source build links
 # these system libraries instead, so both paths work at runtime. Keep the native build toolchain
 # in runtime as well so in-container upgrades can install or rebuild native packages without
 # requiring an external `FORCE_DEPS=1` host redeploy. Python needs venv/pip because a stdio MCP
 # server or skill script may create its own virtualenv and install packages into it.
+# Pre-create writable `/app`, `/data`, and Bun cache dirs here (UID/GID 1000 = `bun`) so no
+# post-COPY `RUN` layer needs to rebuild on every release.
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends \
 		android-tools-adb \
@@ -119,24 +152,9 @@ RUN apt-get update \
 		libgif-dev \
 		librsvg2-2 \
 		librsvg2-dev \
-	&& gh_arch="$(dpkg --print-architecture)" \
-	&& curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_arch}.tar.gz" -o /tmp/gh.tar.gz \
-	&& tar -xzf /tmp/gh.tar.gz -C /tmp \
-	&& install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${gh_arch}/bin/gh" /usr/local/bin/gh \
-	&& rm -rf /var/lib/apt/lists/* /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${gh_arch}"
-
-# `uv` lands in /usr/local/bin, which the stdio MCP transport prepends to `PATH` and the image
-# PATH below already contains. A pinned tarball avoids an archive package that lags upstream.
-RUN runtime_arch="$(dpkg --print-architecture)" \
-	&& case "$runtime_arch" in \
-		amd64) uv_arch=x86_64 ;; \
-		arm64) uv_arch=aarch64 ;; \
-		*) echo "unsupported architecture: $runtime_arch" >&2; exit 1 ;; \
-	esac \
-	&& curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${uv_arch}-unknown-linux-gnu.tar.gz" -o /tmp/uv.tar.gz \
-	&& tar -xzf /tmp/uv.tar.gz -C /tmp \
-	&& install -m 0755 "/tmp/uv-${uv_arch}-unknown-linux-gnu/uv" "/tmp/uv-${uv_arch}-unknown-linux-gnu/uvx" /usr/local/bin/ \
-	&& rm -rf /tmp/uv.tar.gz "/tmp/uv-${uv_arch}-unknown-linux-gnu"
+	&& rm -rf /var/lib/apt/lists/* \
+	&& mkdir -p /app /data /home/bun/.bun/install/cache \
+	&& chown -R 1000:1000 /app /data /home/bun/.bun
 
 WORKDIR /app
 # `uv tool` installs persist under `/data/mcp/` (the mounted volume), while `pip install --user`
@@ -151,17 +169,16 @@ ENV NODE_ENV=production \
 	UV_TOOL_BIN_DIR=/data/mcp/bin \
 	PATH=/data/mcp/bin:/usr/local/bin:/home/bun/.local/bin:$PATH
 
-# Ownership is applied during the copy: a separate `chown -R /app` rewrote the whole tree into
-# another layer, which doubled the image and cost ~25 s per build. `bun` stays able to write
-# /app/.git so governed workspace worktrees keep working.
-COPY --from=deps-ready --chown=bun:bun /app/node_modules /app/node_modules
-COPY --from=build --chown=bun:bun /runtime /app
-# /app itself keeps the WORKDIR owner, and a governed deployment reload or in-container upgrade
-# has to create or replace working-tree entries, node_modules, and WebUI dist there. Also ensure
-# the Bun install cache directory is writable by `bun` for in-container dependency installs.
-RUN mkdir -p /data /home/bun/.bun/install/cache \
-	&& chown -R bun:bun /home/bun/.bun \
-	&& chown bun:bun /app /data
+# All copied artifacts use `COPY --link` (with numeric UID:GID 1000:1000 for `bun`, required by
+# BuildKit's containerd snapshotter) ordered from least-frequently changed to most-frequently
+# changed so updating any single artifact never cascade-invalidates downstream layers.
+# `bun` stays able to write `/app/.git` so governed workspace worktrees keep working.
+COPY --link --from=gh-bin /out/gh /usr/local/bin/gh
+COPY --link --from=uv-bin /out/uv /out/uvx /usr/local/bin/
+COPY --link --from=deps-ready --chown=1000:1000 /app/node_modules /app/node_modules
+COPY --link --from=build --chown=1000:1000 /web-dist/dist /app/apps/web/dist
+COPY --link --from=build --chown=1000:1000 /runtime /app
+
 # Build identity. Declared last so a new revision only rewrites image metadata, never the layers
 # above. The repository tells the `image` upgrade mode which registry to watch for newer
 # releases; the commit is shown as the running revision. Compose may override either.
