@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.68.0] - 2026-12-22
+
+### Added
+- memory: add L0 budget floor, lossless microcompaction, and multi-surface integration (#353) (139c3ac0)
+- memory: add L1 bi-temporal VFS and 60ms RRF hybrid recall (#351) (e199e7cd)
+- memory: add L2 lossless episode archive and constructive episode tools (#350) (52999df1)
+
 ## [0.67.2] - 2026-12-18
 
 ### Fixed
