@@ -6,6 +6,7 @@ import {
 	type MessagePart,
 	type MessageQuote,
 } from "@tsukaima/contracts";
+import { actionFailedError } from "./action-error.ts";
 import { fetchOneBotInboundMedia, inboundMediaBytes } from "./inbound-media.ts";
 import {
 	parseOneBotGroupInfo,
@@ -26,7 +27,6 @@ import type {
 	PluginLogger,
 	SendOptions,
 } from "@tsukaima/sdk";
-import type { WebSocket as BunWebSocket, WebSocketOptions } from "bun";
 import { delay, isPlainObject } from "es-toolkit";
 import {
 	createSafeLogger,
@@ -47,6 +47,7 @@ import {
 } from "./mention-names.ts";
 import { OneBotIntervalRateLimiter } from "./rate-limit.ts";
 import { bunReverseServerFactory } from "./reverse.ts";
+import { defaultTransportFactory, headersFor, isWebSocketUrl } from "./transport.ts";
 import type {
 	OneBotChannelDiagnostics,
 	OneBotConfig,
@@ -55,7 +56,6 @@ import type {
 	OneBotReverseServerFactory,
 	OneBotSegment,
 	OneBotTransport,
-	OneBotTransportEvents,
 	OneBotTransportFactory,
 } from "./types.ts";
 
@@ -272,34 +272,6 @@ export const toSegments = (
 	return segments;
 };
 
-const headersFor = (accessToken: string | undefined): Record<string, string> => {
-	return accessToken === undefined ? {} : { Authorization: `Bearer ${accessToken}` };
-};
-
-const isWebSocketUrl = (value: string): boolean =>
-	value.startsWith("ws://") || value.startsWith("wss://");
-
-const defaultTransportFactory: OneBotTransportFactory = (url, headers) => {
-	const options: WebSocketOptions = { headers };
-	const socket: BunWebSocket = new WebSocket(url, options);
-	const listeners: Partial<Record<keyof OneBotTransportEvents, unknown>> = {};
-	const emit = (name: keyof OneBotTransportEvents, value?: unknown) => {
-		const listener = listeners[name];
-		if (typeof listener === "function") (listener as (value?: unknown) => void)(value);
-	};
-	socket.addEventListener("open", () => emit("open"));
-	socket.addEventListener("message", (event) => emit("message", String(event.data)));
-	socket.addEventListener("close", () => emit("close"));
-	socket.addEventListener("error", (event) => emit("error", event));
-	return {
-		close: () => socket.close(),
-		on: (name, listener) => {
-			listeners[name] = listener;
-		},
-		send: (data) => socket.send(data),
-	};
-};
-
 const textOfSegments = (segments: unknown): string => {
 	if (!Array.isArray(segments)) return "";
 	return segments
@@ -391,6 +363,7 @@ const quotedMessage = (raw: unknown, botAccountId: string): MessageQuote | undef
 	return Object.keys(quote).length === 0 ? undefined : quote;
 };
 
+const SET_AVATAR_TIMEOUT_MS = 30_000;
 export class OneBotChannel {
 	private attempts = 0;
 	private config: OneBotConfig;
@@ -831,7 +804,8 @@ export class OneBotChannel {
 	}
 
 	async setAvatar(file: string): Promise<unknown> {
-		return this.action("set_qq_avatar", { file });
+		// NapCat uploads the picture to QQ before answering, which outlasts the default timeout.
+		return this.action("set_qq_avatar", { file }, SET_AVATAR_TIMEOUT_MS);
 	}
 
 	async setProfile(profile: Record<string, unknown>): Promise<unknown> {
@@ -1042,7 +1016,15 @@ export class OneBotChannel {
 			});
 		});
 		transport.on("message", (data) => {
-			this.handleMessage(data);
+			// A throw from a socket listener is uncaught and would take the whole server down.
+			try {
+				this.handleMessage(data);
+			} catch (error) {
+				this.lastErrorClass = "unknown";
+				this.logger.warn("OneBot inbound frame handling failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
 		});
 		transport.on("error", () => {
 			this.lastErrorClass = "connect";
@@ -1137,7 +1119,7 @@ export class OneBotChannel {
 			}
 			return;
 		}
-		const segments = event.message ?? [];
+		const segments = Array.isArray(event.message) ? event.message : [];
 		const needsMentionNameResolution =
 			this.mentionNameResolver !== undefined &&
 			segments.some((segment) => {
@@ -1255,13 +1237,20 @@ export class OneBotChannel {
 		) {
 			return false;
 		}
-		const response = parsed as { data?: unknown; echo: unknown; retcode: unknown };
+		const response = parsed as {
+			data?: unknown;
+			echo: unknown;
+			message?: unknown;
+			retcode: unknown;
+			wording?: unknown;
+		};
 		const echo = typeof response.echo === "string" ? response.echo : undefined;
 		if (echo === undefined) return false;
 		const pending = this.pending.get(echo);
 		if (pending === undefined) {
+			// Usually a reply that arrived after its action timed out. It is never a chat event.
 			this.logger.trace("OneBot echo correlation missed", { echo });
-			return false;
+			return true;
 		}
 		clearTimeout(pending.timer);
 		this.pending.delete(echo);
@@ -1277,7 +1266,7 @@ export class OneBotChannel {
 		if (ok) {
 			pending.resolve(response.data);
 		} else {
-			pending.reject(new Error(`OneBot action failed: ${String(response.retcode)}`));
+			pending.reject(actionFailedError(response));
 		}
 		return true;
 	}

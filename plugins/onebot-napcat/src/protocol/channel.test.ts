@@ -439,3 +439,22 @@ test("listGroups and listFriends accept numeric platform ids", async () => {
 	});
 	expect(await friends).toEqual([{ title: "Numeric friend", userId: "10001" }]);
 });
+
+test("drops a failure reply that arrives after its action timed out", async () => {
+	const { channel, sockets } = await createChannel();
+	const received: MessageEnvelope[] = [];
+	channel.onMessage((envelope) => void received.push(envelope));
+	const pending = channel.sendPrivate("10001", [{ text: "hello", type: "text" }]);
+	await expect(pending).rejects.toThrow("timeout");
+	expect(() =>
+		sockets[0]?.respond({ echo: "echo-0", message: "file not found", retcode: 1200 }),
+	).not.toThrow();
+	expect(received).toHaveLength(0);
+});
+
+test("reports NapCat's error text without inline payloads", async () => {
+	const { channel, sockets } = await createChannel();
+	const pending = channel.setAvatar("base64://aGVsbG8=");
+	sockets[0]?.respond({ echo: "echo-0", message: "bad base64://aGVsbG8= file", retcode: 1200 });
+	await expect(pending).rejects.toThrow("OneBot action failed: 1200 (bad base64://… file)");
+});

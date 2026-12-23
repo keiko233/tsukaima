@@ -118,7 +118,8 @@ const TOOL_DESCRIPTIONS: Record<OneBotActionMethod, string> = {
 	send: "Send text/media parts to the current chat (when target is omitted) or an explicit private/group target. If you send to the current chat, reply with TSUKAIMA_LURK afterward unless you have genuinely new content for the user.",
 	sendForward:
 		"Send a combined/forward message bundle to the current chat (when target is omitted) or an explicit target.",
-	setAvatar: "Change the bot account avatar (disabled by default; admin only).",
+	setAvatar:
+		"Change the bot account avatar (disabled by default; admin only). `file` takes a mediaId, sha256, local image path, or http(s) URL.",
 	setLongnick: "Change the bot account long nickname (disabled by default; admin only).",
 	setOnlineStatus: "Change the bot account online status (disabled by default; admin only).",
 	setProfile: "Change bot account profile fields (disabled by default; admin only).",

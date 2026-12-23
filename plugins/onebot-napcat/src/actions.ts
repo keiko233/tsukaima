@@ -15,6 +15,7 @@ import { normalizeReplyAsQuote, type OneBotPluginConfig } from "./config.ts";
 import { createSafeLogger } from "./logging.ts";
 import { extractAvatarAuditTargetId, viewOneBotAvatar } from "./avatar.ts";
 import { cleanMessageId, resolvePlatformMessageId } from "./message-ref.ts";
+import { resolveAvatarUploadFile } from "./set-avatar.ts";
 import { viewOneBotImage } from "./view-image.ts";
 
 export type OneBotActionActor = {
@@ -1216,7 +1217,7 @@ export class OneBotActionFacade {
 					asString(input.title ?? input.special_title ?? input.specialTitle, "title"),
 				);
 			case "setAvatar":
-				return channel.setAvatar(asString(input.file, "file"));
+				return channel.setAvatar(await resolveAvatarUploadFile(input, this.#media));
 			case "setProfile":
 				return channel.setProfile(asRecord(input.profile ?? input));
 			case "setLongnick":

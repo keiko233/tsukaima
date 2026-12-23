@@ -422,6 +422,7 @@ export async function viewOneBotAvatar(
 	let bytes: Uint8Array | undefined;
 	let mimeType: string | undefined;
 	let storedRecord: PluginMediaRecord | undefined;
+	let hostFetchError: string | undefined;
 
 	if (media?.storeFromUrl !== undefined) {
 		try {
@@ -433,9 +434,10 @@ export async function viewOneBotAvatar(
 			bytes = await media.readBytes(storedRecord.id);
 			mimeType = storedRecord.mimeType;
 		} catch (error) {
-			logger.debug("host avatar URL fetch failed; falling back to NapCat get_image", {
+			hostFetchError = error instanceof Error ? error.message : String(error);
+			logger.warn("host avatar URL fetch failed; falling back to NapCat get_image", {
 				avatarKind,
-				error: error instanceof Error ? error.message : String(error),
+				error: hostFetchError,
 			});
 			storedRecord = undefined;
 			bytes = undefined;
@@ -443,7 +445,13 @@ export async function viewOneBotAvatar(
 	}
 
 	if (bytes === undefined) {
-		const fallbackBytes = await channel.fetchMedia({ sourceUrl: avatarUrl, type: "image" });
+		// NapCat usually cannot resolve a URL here, so its error must not replace the real cause.
+		const fallbackBytes = await channel
+			.fetchMedia({ sourceUrl: avatarUrl, type: "image" })
+			.catch((error: unknown) => {
+				if (hostFetchError === undefined) throw error;
+				return undefined;
+			});
 		if (fallbackBytes !== undefined && fallbackBytes.byteLength > 0) {
 			if (fallbackBytes.byteLength > MAX_VIEW_IMAGE_BYTES) {
 				throw new Error("Avatar image exceeds the viewAvatar size cap");
@@ -472,7 +480,8 @@ export async function viewOneBotAvatar(
 	}
 
 	if (bytes === undefined || bytes.byteLength === 0) {
-		throw new Error("QQ avatar could not be fetched from qlogo CDN or NapCat");
+		const cause = hostFetchError === undefined ? "" : `: ${hostFetchError}`;
+		throw new Error(`QQ avatar could not be fetched from qlogo CDN or NapCat${cause}`);
 	}
 	if (bytes.byteLength > MAX_VIEW_IMAGE_BYTES) {
 		throw new Error("Avatar image exceeds the viewAvatar size cap");
