@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.68.1] - 2026-12-23
+
+### Added
+- onebot-napcat: add viewAvatar tool for QQ user and group avatars (#355) (1728cba2)
+
+### Changed
+- rewrite README to match the current architecture [skip ci] (a41647ab)
+- docker,ci: decouple OCI layers with COPY --link, isolate gh/uv and web dist, strip inlang cache, and export zstd (#354) (c89c41bc)
+
 ## [0.68.0] - 2026-12-22
 
 ### Added
