@@ -257,6 +257,7 @@ describe("Batch 3 acceptance", () => {
 				"onebot-napcat_send",
 				"onebot-napcat_readHistory",
 				"onebot-napcat_viewImage",
+				"onebot-napcat_viewAvatar",
 				"onebot-napcat_poke",
 				"onebot-napcat_react",
 				"onebot-napcat_listTargets",
