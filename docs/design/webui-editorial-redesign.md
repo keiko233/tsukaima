@@ -3,7 +3,7 @@
 **Status:** approved visual direction, 26 November 2026  
 **Selected Prototype:** [prototypes/option-a-editorial.html](prototypes/option-a-editorial.html)  
 **Archived Alternatives:** [../archive/webui-redesign-2026-11/README.md](../archive/webui-redesign-2026-11/README.md)  
-**Component Architecture:** Headless `@ui-sdk/react` (project skill installed at `.agents/skills/ui-sdk/SKILL.md` and `.claude/skills/ui-sdk/SKILL.md`)
+**Component Architecture:** Headless `@ui-sdk/react` (project skill installed at `.agents/skills/ui-sdk/SKILL.md`)
 
 ---
 
