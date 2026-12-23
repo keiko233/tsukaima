@@ -1,17 +1,16 @@
 import { fileURLToPath } from "node:url";
-import type { PluginContext, PluginMediaRecord, ToolResult, TsukaimaPlugin } from "@tsukaima/sdk";
+import type { PluginContext, PluginMediaRecord, TsukaimaPlugin } from "@tsukaima/sdk";
 import {
 	ONEBOT_ACTION_METHODS,
 	ONEBOT_ACTION_PERMISSIONS,
 	OneBotActionFacade,
-	type OneBotActionActor,
 	type OneBotActionMethod,
 } from "./actions.ts";
 import { OneBotChannelAdapter } from "./adapter.ts";
 import { oneBotPluginConfigSchema, resolveOneBotState, type OneBotPluginConfig } from "./config.ts";
 import { safeEndpoint } from "./logging.ts";
 import { oneBotNapCatManifest } from "./manifest.ts";
-import { formatSendToolResult } from "./send-note.ts";
+import { formatSendToolResult, toOneBotToolActor } from "./send-note.ts";
 import type {
 	OneBotAudioTranscribe,
 	OneBotConfig,
@@ -88,6 +87,7 @@ const EAGER_ONEBOT_METHODS: ReadonlySet<OneBotActionMethod> = new Set([
 	"react",
 	"readHistory",
 	"send",
+	"viewAvatar",
 	"viewImage",
 ]);
 
@@ -124,6 +124,8 @@ const TOOL_DESCRIPTIONS: Record<OneBotActionMethod, string> = {
 	setProfile: "Change bot account profile fields (disabled by default; admin only).",
 	setTyping: "Publish a typing/input indicator.",
 	uploadGroupFile: "Upload a file into a NapCat group.",
+	viewAvatar:
+		"Inspect a QQ user avatar or group avatar on demand (defaults to the current sender or peer; pass userId, 'self', or kind='group') and return a canonical mediaId for vision analysis or image editing.",
 	viewImage:
 		"Inspect an inbound image or sticker on demand by messageId ([msg:<id>]), mediaId, sha256, or the latest image in the current conversation.",
 };
@@ -526,6 +528,34 @@ const TOOL_PARAMETERS_BY_METHOD: Record<OneBotActionMethod, Record<string, unkno
 		required: ["file", "name"],
 		type: "object",
 	},
+	viewAvatar: {
+		additionalProperties: true,
+		properties: {
+			groupId: {
+				description:
+					"QQ group_id when inspecting a group avatar (kind='group'), or optional group scope when inspecting a member avatar.",
+				type: "string",
+			},
+			kind: {
+				description:
+					"Avatar subject kind: 'user' (default) for a QQ account avatar, or 'group' for a QQ group avatar.",
+				enum: ["user", "group"],
+				type: "string",
+			},
+			size: {
+				description: "Avatar pixel size on qlogo CDN: 640 (default HD), 140, 100, or 40.",
+				enum: [40, 100, 140, 640],
+				type: "integer",
+			},
+			target: TARGET_SCHEMA,
+			userId: {
+				description:
+					"QQ user_id to inspect (or 'self' for the bot's own avatar). Omit to inspect the current sender in group chat or peer in private chat.",
+				type: "string",
+			},
+		},
+		type: "object",
+	},
 	viewImage: {
 		additionalProperties: true,
 		properties: {
@@ -780,52 +810,9 @@ function registerTools(context: PluginContext, runtime: OneBotRuntime): void {
 				if (facade === undefined) {
 					return { content: [{ text: "OneBot channel is not configured", type: "text" }] };
 				}
-				const actor: OneBotActionActor = {
-					...(toolContext.userId === undefined ? {} : { actorId: toolContext.userId }),
-					actorKind: "agent",
-					...(toolContext.channelId === undefined ? {} : { channelId: toolContext.channelId }),
-					...(toolContext.chatKind === undefined ? {} : { chatKind: toolContext.chatKind }),
-					...(toolContext.conversationId === undefined
-						? {}
-						: { conversationId: toolContext.conversationId }),
-					...(toolContext.platformConversationId === undefined
-						? {}
-						: { platformConversationId: toolContext.platformConversationId }),
-					...(toolContext.senderPlatformId === undefined
-						? {}
-						: { senderPlatformId: toolContext.senderPlatformId }),
-					...(toolContext.isAdmin === true ? { trustedAdmin: true } : {}),
-				};
+				const actor = toOneBotToolActor(toolContext);
 				const outcome = await facade.run(method, input, actor);
 				if (!outcome.ok) throw new Error(`OneBot action denied or failed: ${outcome.reason}`);
-				if (
-					method === "viewImage" &&
-					typeof outcome.result === "object" &&
-					outcome.result !== null &&
-					"data" in outcome.result &&
-					typeof (outcome.result as { data?: unknown }).data === "string"
-				) {
-					const imageResult = outcome.result as {
-						readonly data: string;
-						readonly mediaId?: string;
-						readonly mimeType?: string;
-						readonly partType?: string;
-						readonly platformMessageId?: string;
-						readonly previewText?: string;
-						readonly sha256?: string;
-						readonly sizeBytes?: number;
-					};
-					const { data, ...summary } = imageResult;
-					return {
-						content: [{ text: JSON.stringify(summary), type: "text" }],
-						images: [
-							{
-								data,
-								mimeType: imageResult.mimeType ?? "image/png",
-							},
-						],
-					} satisfies ToolResult;
-				}
 				return formatSendToolResult(method, input, toolContext, outcome.result);
 			},
 			lazy,

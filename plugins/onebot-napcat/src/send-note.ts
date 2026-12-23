@@ -1,4 +1,5 @@
-import type { ToolResult } from "@tsukaima/sdk";
+import type { ToolInvocationContext, ToolResult } from "@tsukaima/sdk";
+import type { OneBotActionActor } from "./actions.ts";
 
 interface CurrentChatToolContext {
 	readonly chatKind?: string;
@@ -45,13 +46,38 @@ export function isCurrentChatSend(input: unknown, toolContext: CurrentChatToolCo
 	return true;
 }
 
-/** Format the JSON result of `send` / `sendForward`, annotating current-chat deliveries. */
+/**
+ * Format OneBot tool results, attaching ephemeral multimodal `images` blocks for `viewImage` and
+ * `viewAvatar` and annotating current-chat deliveries on `send` / `sendForward`.
+ */
 export function formatSendToolResult(
 	method: string,
 	input: unknown,
 	toolContext: CurrentChatToolContext,
 	result: unknown,
 ): ToolResult {
+	if (
+		(method === "viewImage" || method === "viewAvatar") &&
+		typeof result === "object" &&
+		result !== null &&
+		"data" in result &&
+		typeof (result as { data?: unknown }).data === "string"
+	) {
+		const imageResult = result as {
+			readonly data: string;
+			readonly mimeType?: string;
+		} & Record<string, unknown>;
+		const { data, ...summary } = imageResult;
+		return {
+			content: [{ text: JSON.stringify(summary), type: "text" }],
+			images: [
+				{
+					data,
+					mimeType: imageResult.mimeType ?? "image/png",
+				},
+			],
+		};
+	}
 	if (
 		(method === "send" || method === "sendForward") &&
 		isCurrentChatSend(input, toolContext) &&
@@ -73,5 +99,24 @@ export function formatSendToolResult(
 	}
 	return {
 		content: [{ text: JSON.stringify(result ?? null), type: "text" }],
+	};
+}
+
+export function toOneBotToolActor(toolContext: ToolInvocationContext): OneBotActionActor {
+	return {
+		...(toolContext.userId === undefined ? {} : { actorId: toolContext.userId }),
+		actorKind: "agent",
+		...(toolContext.channelId === undefined ? {} : { channelId: toolContext.channelId }),
+		...(toolContext.chatKind === undefined ? {} : { chatKind: toolContext.chatKind }),
+		...(toolContext.conversationId === undefined
+			? {}
+			: { conversationId: toolContext.conversationId }),
+		...(toolContext.platformConversationId === undefined
+			? {}
+			: { platformConversationId: toolContext.platformConversationId }),
+		...(toolContext.senderPlatformId === undefined
+			? {}
+			: { senderPlatformId: toolContext.senderPlatformId }),
+		...(toolContext.isAdmin === true ? { trustedAdmin: true } : {}),
 	};
 }
