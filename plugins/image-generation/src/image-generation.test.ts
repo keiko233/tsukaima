@@ -38,6 +38,7 @@ interface Harness {
 	readonly context: PluginContext;
 	readonly outboundParts: { conversationId: string; partTypes: readonly string[] }[];
 	readonly requests: PluginImageGenerateRequest[];
+	readonly storedMetadata: unknown[];
 	readonly usage: { capability: string; count: number }[];
 }
 
@@ -64,6 +65,7 @@ function createHarness(options: {
 	readonly policies?: readonly PluginRoutingPolicy[];
 }): Harness {
 	const requests: PluginImageGenerateRequest[] = [];
+	const storedMetadata: unknown[] = [];
 	const usage: { capability: string; count: number }[] = [];
 	const outboundParts: { conversationId: string; partTypes: readonly string[] }[] = [];
 	const media: PluginMediaApi = {
@@ -71,8 +73,14 @@ function createHarness(options: {
 			mediaId === "reference-1" ? mediaRecord({ id: "reference-1", source: "webui" }) : undefined,
 		findBySha: async () => undefined,
 		readBytes: async () => REFERENCE_PNG,
-		store: async () => mediaRecord(),
-		storeFromUrl: async () => mediaRecord({ id: "media-url" }),
+		store: async (input) => {
+			storedMetadata.push(input.metadata);
+			return mediaRecord({ metadata: input.metadata });
+		},
+		storeFromUrl: async (_url, input) => {
+			storedMetadata.push(input.metadata);
+			return mediaRecord({ id: "media-url", metadata: input.metadata });
+		},
 	};
 	const outbound: PluginOutboundApi = {
 		recordInteraction: async () => {},
@@ -171,7 +179,7 @@ function createHarness(options: {
 		pluginId: imageGenerationManifest.name,
 		settings: settings as PluginSettingsApi,
 	});
-	return { context, outboundParts, requests, usage };
+	return { context, outboundParts, requests, storedMetadata, usage };
 }
 
 async function setup(harness: Harness): Promise<void> {
@@ -243,6 +251,10 @@ describe("image-generation plugin", () => {
 		expect(harness.requests[0]?.referenceImages).toHaveLength(1);
 		expect(harness.outboundParts).toEqual([{ conversationId: "conv-1", partTypes: ["image"] }]);
 		expect(harness.usage).toEqual([{ capability: "image.edit", count: 1 }]);
+		expect(harness.storedMetadata[0]).toMatchObject({
+			conversationId: "conv-1",
+			conversationIds: ["conv-1"],
+		});
 	});
 
 	test("falls back across routing policies and reports a failure as tool output", async () => {

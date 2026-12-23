@@ -555,37 +555,30 @@ describe("understand_media tool", () => {
 		expect(result.text).toContain("mediaId=media-video");
 	});
 
-	test("allows generated tool media scoped to the caller conversation and denies other conversations", async () => {
+	test("allows conversation-scoped tool media (including SHA-256 deduplicated channel rows) and denies other conversations", async () => {
 		const base = fakeMedia("image", "image/png");
-		const generatedMedia: FakeMedia = {
-			bytes: base.bytes,
-			record: {
-				...base.record,
-				metadata: {
-					conversationId: "conversation-1",
-					conversationIds: ["conversation-1"],
-					targetId: "linux:example-host",
+		for (const source of ["generated", "channel"] as const) {
+			const scopedMedia: FakeMedia = {
+				bytes: base.bytes,
+				record: {
+					...base.record,
+					metadata: {
+						conversationId: "conversation-1",
+						conversationIds: ["conversation-other", "conversation-1"],
+					},
+					source,
 				},
-				source: "generated",
-			},
-		};
-		const harness = makeContext({
-			media: generatedMedia,
-			models: [visionModel],
-			recentParts: [],
-		});
-		await mediaUnderstandingPlugin.setup(harness.context);
-		const allowed = await invoke(harness.context, { mediaId: generatedMedia.record.id });
-		expect(allowed.text).toContain("a synthetic description");
-
-		const otherConv = await harness.context.tools.invoke(
-			MEDIA_UNDERSTANDING_TOOL,
-			{ mediaId: generatedMedia.record.id },
-			{ conversationId: "conversation-2" },
-		);
-		expect(otherConv.ok).toBe(true);
-		if (otherConv.ok) {
-			expect(otherConv.result.content[0]?.text).toContain("media_not_in_conversation");
+			};
+			const harness = makeContext({ media: scopedMedia, models: [visionModel], recentParts: [] });
+			await mediaUnderstandingPlugin.setup(harness.context);
+			const allowed = await invoke(harness.context, { mediaId: scopedMedia.record.id });
+			expect(allowed.text).toContain("a synthetic description");
+			const denied = await harness.context.tools.invoke(
+				MEDIA_UNDERSTANDING_TOOL,
+				{ mediaId: scopedMedia.record.id },
+				{ conversationId: "conversation-2" },
+			);
+			expect(denied.ok && denied.result.content[0]?.text).toContain("media_not_in_conversation");
 		}
 	});
 });

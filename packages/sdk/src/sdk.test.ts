@@ -686,6 +686,7 @@ describe("plugin sdk", () => {
 		expect(resolveToolName("demo_eager")).toBe("demo.eager");
 
 		expect(CURATED_EAGER_CHAT_TOOLS.has("onebot-napcat.send")).toBe(true);
+		expect(CURATED_EAGER_CHAT_TOOLS.has("onebot-napcat.viewAvatar")).toBe(true);
 		expect(CURATED_EAGER_CHAT_TOOLS.has("sticker-meme.send")).toBe(true);
 
 		const sendTool: PluginTool = {

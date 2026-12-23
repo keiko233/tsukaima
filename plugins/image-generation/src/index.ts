@@ -190,12 +190,15 @@ async function storeImages(
 	context: PluginContext,
 	result: PluginImageGenerateResult,
 	prompt: string,
+	conversationId: string,
 ): Promise<readonly PluginMediaRecord[]> {
 	const media = context.media;
 	if (media === undefined) throw new Error("Media access is unavailable");
 	const stored: PluginMediaRecord[] = [];
 	for (const image of result.images) {
 		const metadata = {
+			conversationId,
+			conversationIds: [conversationId],
 			modelId: result.modelId,
 			prompt,
 			providerId: result.providerId,
@@ -303,7 +306,7 @@ function registerTool(context: PluginContext, config: ImageGenerationConfig): vo
 					providerId: result.providerId,
 				});
 
-				const storedImages = await storeImages(context, result, prompt);
+				const storedImages = await storeImages(context, result, prompt, conversationId);
 				if (storedImages.length === 0) {
 					throw new Error("Generated image entries had neither bytes nor a url");
 				}
