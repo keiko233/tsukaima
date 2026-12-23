@@ -4,64 +4,110 @@
 
 # tsukaima
 
-`tsukaima` is a bot-native agent runtime built around Pi components and Bun. It includes an
-offline migration path for existing DeepSeek Harness (DSH) deployments without importing AstrBot
-data.
+`tsukaima` is a self-hosted, bot-native agent runtime on Bun. It lives in IM chats, keeps durable
+sessions and memory in SQLite, and is administered from its own WebUI. Long-running work and changes
+to its own code run on separate, governed execution surfaces so ordinary chat never holds those
+tools.
 
-## Goals
+## Features
 
-- Native IM conversations: multi-user private chats, groups, mentions, replies, stickers, images, and burst input.
-- Durable conversations and background tasks with crash recovery.
-- Cross-session memory scoped by user, conversation, persona, and project.
-- Multi-model routing through Magpie with explicit per-capability model policy.
-- A governed workspace agent that can inspect, patch, test, and build repository changes in a task worktree.
-- An IM-style WebUI for conversations, tasks, plugin panels, and administration.
-- OneBot v11 integration through outbound WebSocket connections to NapCat.
+**Execution surfaces**
 
-## Non-goals
+- **Chat**: private chats and groups with mentions, replies, stickers, media, and burst input;
+  queue, steer, follow-up, and interrupt; scheduled and proactive messages.
+- **Workspace**: repository work in governed task worktrees, with proposals, approvals, and
+  graceful, resumable restarts.
+- **Goal**: independent long-running tasks (device operation, waiting on builds, multi-step
+  workflows) that do not block the chat that started them.
+- **Realtime Co-Pilot**: live browser sessions with media, tools, and approval gates. See
+  [realtime operations](docs/operations/realtime-copilot.md).
 
-- No AstrBot migration.
-- No general-purpose multi-tenant bot hosting.
-- No Docker socket access from the agent process.
-- No assumed public or private network topology; exposure is an operator deployment decision.
+**Around them**
 
-## Status
+- Scoped cross-session memory, personas, and per-conversation social profiles.
+- OpenAI, OpenAI-compatible, Anthropic, and Gemini providers, configured in the WebUI with model
+  routing per role.
+- QQ integration through NapCat (OneBot v11).
+- Stickers, proactive messaging, media understanding, and image, video, and speech generation.
+- Android and Linux device control, MCP servers, skills, and external agents over ACP, all
+  delivered as plugins.
+- A WebUI (English and Simplified Chinese) for chats, workspaces, goals, scheduled tasks, users,
+  groups, requests, memories, plugins, settings, logs, and upgrades.
 
-The core implementation is in place: a Bun workspace with strict TypeScript, an
-Elysia + oRPC API, a SQLite/Drizzle domain schema with automatic startup migrations,
-a Pi Durable conversation host over a Bun SQLite adapter, the built-in
-`onebot-napcat` channel plugin, and a React/TanStack + beUI WebUI that covers chat
-objects/sessions, local Tsukaima turns, channel sends, the request inbox, settings,
-diagnostics, and logging. The DSH-only migration pipeline (inspect, dry-run, import,
-verify, rollback) also exists.
+## Stack
 
-## Development commands
+| Area | Choice |
+| --- | --- |
+| Runtime, package manager, tests | Bun workspaces, strict TypeScript |
+| Agent runtime | TanStack AI Harness ([ADR 0010](docs/adrs/0010-tanstack-ai-harness.md)) |
+| Storage | SQLite with Drizzle ORM; migrations run at startup |
+| API | Elysia and oRPC, with Zod contracts in `packages/contracts` |
+| WebUI | React, Vite, TanStack Router/Query, ui-sdk, Tailwind CSS |
+| Auth | Better Auth, single administrator |
+
+## Development
 
 ```sh
-bun install
+bun install --frozen-lockfile
 test -f apps/server/.env || cp .env.example apps/server/.env
-bun run check
-bun run dev
 ```
 
-The copied file is local development configuration and is ignored by Git. Do not commit it or
-reuse its values in tests, fixtures, or documentation.
+Set `TSUKAIMA_ADMIN_USERNAME` and `TSUKAIMA_ADMIN_PASSWORD` in `apps/server/.env` before the first
+start; without an administrator, admin access stays locked. The other variables are documented in
+[`.env.example`](.env.example).
 
-## Key decisions
+Run the server and the WebUI in two terminals:
 
-- Runtime: Bun.
-- Conversation/task core: `pi-durable` over SQLite, with a Bun SQLite adapter.
-- API: Elysia with oRPC procedures and Zod schemas.
-- Frontend: React + TanStack Router/Query/Form, with beUI as the design system.
-- Domain database: SQLite via Drizzle ORM.
-- Models: `pi-ai` plus Magpie; plugins request capabilities, not concrete providers.
-- Coding core: `pi-coding-agent` capabilities wrapped behind a policy-controlled Self-Iteration Runtime.
-- OneBot mode: Tsukaima actively connects to NapCat's WebSocket server.
-- Migration source: current DSH only.
-- Deployment: environment-driven and available to any clone or fork. Every deployment must bump
-  `VERSION` using strict SemVer; see [docs/operations/deployment.md](docs/operations/deployment.md)
-  and [privacy rules](docs/operations/privacy.md).
-- WebUI authorization: single administrator.
-- WebUI authentication: Better Auth 1.7 over SQLite with native `/api/auth/*` routes.
+```sh
+bun run dev                              # server on http://127.0.0.1:7420
+bun run --filter '@tsukaima/web' dev     # WebUI on http://127.0.0.1:7421
+```
 
-Read [docs/architecture/README.md](docs/architecture/README.md) first. Migration-specific requirements are in [docs/migration/dsh.md](docs/migration/dsh.md).
+Before committing:
+
+```sh
+bun run check          # version, file budgets, lint, format, types, tests
+bun run check:secrets  # when configuration or logs were touched
+bun run test:e2e       # Playwright WebUI tests
+```
+
+The `.env` file is ignored by Git. Do not commit it or reuse its values in tests, fixtures, or
+documentation. Coding conventions are in [AGENTS.md](AGENTS.md).
+
+## Deployment
+
+Releases publish multi-architecture (`linux/amd64`, `linux/arm64`) images to GHCR. There are two
+ways to run and upgrade an installation:
+
+- **Published image** (`TSUKAIMA_UPGRADE_MODE=image`): run upstream releases with
+  [`ops/image/compose.yaml`](ops/image/compose.yaml); an optional updater sidecar applies upgrades
+  from the WebUI. See [image upgrades](docs/operations/image-upgrades.md).
+- **Source checkout** (`source`, the default): build from your own branch and upgrade inside the
+  container, keeping local commits. See [deployment](docs/operations/deployment.md).
+
+Network exposure is the operator's decision. See also the [runbook](docs/operations/runbook.md) and
+[privacy rules](docs/operations/privacy.md).
+
+## Repository layout
+
+```text
+apps/server      HTTP/RPC server, lifecycle wiring, conversation services
+apps/web         WebUI
+packages/        core, contracts, db, coding, sdk, plugin-registry, ui, cache, chaos, migration
+plugins/         built-in plugins
+tools/           operations scripts, DSH migration CLI, device agents
+ops/             deployment scripts and image compose files
+docs/            architecture, ADRs, specs, operations
+```
+
+## Scope
+
+- One administrator per installation; not a multi-tenant bot host.
+- The agent process gets no Docker socket access.
+- Data migration is supported from DeepSeek Harness (DSH) only, not AstrBot. See
+  [DSH migration](docs/migration/dsh.md).
+
+## Documentation
+
+Start with [docs/architecture/README.md](docs/architecture/README.md). Decisions are recorded in
+[docs/adrs](docs/adrs), and releases in [CHANGELOG.md](CHANGELOG.md).
