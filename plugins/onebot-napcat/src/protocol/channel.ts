@@ -621,9 +621,16 @@ export class OneBotChannel {
 		);
 	}
 
-	async getGroupMemberInfo(groupId: string, userId: string): Promise<OneBotGroupMemberInfo | undefined> {
+	async getGroupMemberInfo(
+		groupId: string,
+		userId: string,
+	): Promise<OneBotGroupMemberInfo | undefined> {
 		return parseOneBotGroupMemberInfo(
-			await this.readAction("get_group_member_info", { group_id: groupId, no_cache: false, user_id: userId }),
+			await this.readAction("get_group_member_info", {
+				group_id: groupId,
+				no_cache: false,
+				user_id: userId,
+			}),
 			groupId,
 			userId,
 		);

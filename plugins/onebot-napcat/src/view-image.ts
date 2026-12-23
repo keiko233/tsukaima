@@ -59,16 +59,10 @@ export async function viewOneBotImage(deps: ViewOneBotImageDeps): Promise<Viewed
 	const channel = adapter.channel;
 	if (channel === undefined) throw new Error("channel-unavailable");
 	if (conversations === undefined) throw new Error("image-scope-unavailable");
-	const requestedMessageId = pickMessageId(input, [
-		"messageId",
-		"message_id",
-		"platformMessageId",
-	]);
+	const requestedMessageId = pickMessageId(input, ["messageId", "message_id", "platformMessageId"]);
 	const requestedMediaId = toIdString(input.mediaId ?? input.media_id);
 	const requestedSha = toIdString(input.sha256);
-	const requestedFile = toIdString(
-		input.file ?? input.channelRef ?? input.url ?? input.sourceUrl,
-	);
+	const requestedFile = toIdString(input.file ?? input.channelRef ?? input.url ?? input.sourceUrl);
 	const hasExplicitReference =
 		requestedMediaId !== undefined || requestedSha !== undefined || requestedFile !== undefined;
 	// Every lookup is scoped to the current conversation, or to an explicitly authorized

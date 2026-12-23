@@ -125,7 +125,10 @@ const toRawId = (value: unknown): string | undefined => {
 	return undefined;
 };
 
-const pickRawId = (record: Record<string, unknown>, keys: readonly string[]): string | undefined => {
+const pickRawId = (
+	record: Record<string, unknown>,
+	keys: readonly string[],
+): string | undefined => {
 	for (const key of keys) {
 		const value = toRawId(record[key]);
 		if (value !== undefined) return value;
@@ -157,7 +160,8 @@ function parseTargetColon(
 
 function parseAvatarSize(raw: unknown): QqAvatarSize {
 	if (raw === undefined || raw === null || raw === "") return DEFAULT_AVATAR_SIZE;
-	const numeric = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : NaN;
+	const numeric =
+		typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : NaN;
 	if (ALLOWED_AVATAR_SIZES.includes(numeric as QqAvatarSize)) return numeric as QqAvatarSize;
 	throw new Error("size must be one of 40, 100, 140, or 640");
 }
@@ -176,7 +180,8 @@ function resolveAvatarKind(
 		throw new Error("kind must be 'user' or 'group'");
 	}
 	if (!hasExplicitUser && hasExplicitGroup) return "group";
-	if (!hasExplicitUser && toRawId(targetRecord.kind ?? targetRecord.type) === "group") return "group";
+	if (!hasExplicitUser && toRawId(targetRecord.kind ?? targetRecord.type) === "group")
+		return "group";
 	return "user";
 }
 
@@ -358,7 +363,9 @@ export async function viewOneBotAvatar(
 						scopeGroupId === actor.platformConversationId &&
 						actor.chatKind === "group" &&
 						userId === actor.senderPlatformId;
-					const member = await channel.getGroupMemberInfo(scopeGroupId, userId).catch(() => undefined);
+					const member = await channel
+						.getGroupMemberInfo(scopeGroupId, userId)
+						.catch(() => undefined);
 					if (member !== undefined) {
 						displayName = member.card ?? member.nickname;
 					} else if (!isSpeaker) {
@@ -388,7 +395,9 @@ export async function viewOneBotAvatar(
 					}
 				}
 			} else if (scopeGroupId !== undefined && isValidQqNumericId(scopeGroupId)) {
-				const member = await channel.getGroupMemberInfo(scopeGroupId, userId).catch(() => undefined);
+				const member = await channel
+					.getGroupMemberInfo(scopeGroupId, userId)
+					.catch(() => undefined);
 				displayName = member?.card ?? member?.nickname;
 			}
 			if (displayName === undefined && !isSelf) {
@@ -475,7 +484,9 @@ export async function viewOneBotAvatar(
 		...(displayName === undefined ? {} : { displayName }),
 		...(resolvedGroupId === undefined ? {} : { groupId: resolvedGroupId }),
 		...(isSelf ? { isSelf: true } : {}),
-		...(storedRecord === undefined ? {} : { mediaId: storedRecord.id, sha256: storedRecord.sha256 }),
+		...(storedRecord === undefined
+			? {}
+			: { mediaId: storedRecord.id, sha256: storedRecord.sha256 }),
 		mimeType: mimeType ?? sniffAvatarMime(bytes),
 		size,
 		sizeBytes: bytes.byteLength,

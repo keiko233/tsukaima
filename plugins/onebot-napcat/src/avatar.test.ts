@@ -49,7 +49,10 @@ class FakeTransport implements OneBotTransport {
 				const responseData = this.respondWith
 					? this.respondWith(parsed.action, parsed.params)
 					: { message_id: 500 };
-				this.#emit("message", JSON.stringify({ data: responseData, echo: parsed.echo, retcode: 0 }));
+				this.#emit(
+					"message",
+					JSON.stringify({ data: responseData, echo: parsed.echo, retcode: 0 }),
+				);
 			} catch (error) {
 				this.#emit(
 					"message",
@@ -226,7 +229,12 @@ describe("onebot-napcat.viewAvatar", () => {
 			respondWith: (action, params) => {
 				if (action === "get_group_member_info") {
 					if (params.group_id === "20001" && params.user_id === "10005") {
-						return { card: "SpeakerCard", group_id: 20001, nickname: "SpeakerNick", user_id: 10005 };
+						return {
+							card: "SpeakerCard",
+							group_id: 20001,
+							nickname: "SpeakerNick",
+							user_id: 10005,
+						};
 					}
 					if (params.group_id === "20001" && params.user_id === "10008") {
 						return { card: "", group_id: 20001, nickname: "FellowMember", user_id: 10008 };
@@ -244,7 +252,9 @@ describe("onebot-napcat.viewAvatar", () => {
 		});
 
 		try {
-			const tool = harness.context.tools.list().find((entry) => entry.name === "onebot-napcat.viewAvatar");
+			const tool = harness.context.tools
+				.list()
+				.find((entry) => entry.name === "onebot-napcat.viewAvatar");
 			expect(tool?.lazy).toBe(false);
 
 			const groupCaller = {
@@ -256,7 +266,11 @@ describe("onebot-napcat.viewAvatar", () => {
 			};
 
 			// 1. Default: current speaker in group chat
-			const speaker = await harness.context.tools.invoke("onebot-napcat.viewAvatar", {}, groupCaller);
+			const speaker = await harness.context.tools.invoke(
+				"onebot-napcat.viewAvatar",
+				{},
+				groupCaller,
+			);
 			expect(speaker.ok).toBe(true);
 			if (!speaker.ok) throw new Error("viewAvatar failed");
 			const speakerJson = JSON.parse(speaker.result.content[0]?.text ?? "{}");
@@ -392,7 +406,11 @@ describe("onebot-napcat.viewAvatar", () => {
 				senderPlatformId: "10001",
 			};
 
-			const peer = await harness.context.tools.invoke("onebot-napcat.viewAvatar", {}, privateCaller);
+			const peer = await harness.context.tools.invoke(
+				"onebot-napcat.viewAvatar",
+				{},
+				privateCaller,
+			);
 			expect(peer.ok).toBe(true);
 			if (peer.ok) {
 				expect(JSON.parse(peer.result.content[0]?.text ?? "{}")).toMatchObject({
