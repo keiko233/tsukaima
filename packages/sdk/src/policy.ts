@@ -15,6 +15,7 @@ export const CURATED_EAGER_CHAT_TOOLS: ReadonlySet<string> = new Set([
 	"onebot-napcat.send",
 	"onebot-napcat.readHistory",
 	"onebot-napcat.viewImage",
+	"onebot-napcat.viewAvatar",
 	"onebot-napcat.poke",
 	"onebot-napcat.react",
 	"onebot-napcat.listTargets",

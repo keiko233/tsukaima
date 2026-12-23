@@ -7,6 +7,16 @@ import {
 	type MessageQuote,
 } from "@tsukaima/contracts";
 import { fetchOneBotInboundMedia, inboundMediaBytes } from "./inbound-media.ts";
+import {
+	parseOneBotGroupInfo,
+	parseOneBotGroupMemberInfo,
+	parseOneBotLoginInfo,
+	parseOneBotStrangerInfo,
+	type OneBotGroupInfo,
+	type OneBotGroupMemberInfo,
+	type OneBotLoginInfo,
+	type OneBotStrangerInfo,
+} from "./profile-info.ts";
 
 export { inboundMediaBytes };
 import type {
@@ -591,6 +601,39 @@ export class OneBotChannel {
 	async lookupMessage(platformMessageId: string): Promise<ChannelHistoryItem | undefined> {
 		const data = await this.readAction("get_msg", { message_id: platformMessageId });
 		return historyItem(data);
+	}
+
+	async getLoginInfo(): Promise<OneBotLoginInfo | undefined> {
+		return parseOneBotLoginInfo(await this.readAction("get_login_info", {}));
+	}
+
+	async getStrangerInfo(userId: string): Promise<OneBotStrangerInfo | undefined> {
+		return parseOneBotStrangerInfo(
+			await this.readAction("get_stranger_info", { no_cache: false, user_id: userId }),
+			userId,
+		);
+	}
+
+	async getGroupInfo(groupId: string): Promise<OneBotGroupInfo | undefined> {
+		return parseOneBotGroupInfo(
+			await this.readAction("get_group_info", { group_id: groupId, no_cache: false }),
+			groupId,
+		);
+	}
+
+	async getGroupMemberInfo(
+		groupId: string,
+		userId: string,
+	): Promise<OneBotGroupMemberInfo | undefined> {
+		return parseOneBotGroupMemberInfo(
+			await this.readAction("get_group_member_info", {
+				group_id: groupId,
+				no_cache: false,
+				user_id: userId,
+			}),
+			groupId,
+			userId,
+		);
 	}
 
 	/**

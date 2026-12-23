@@ -179,6 +179,12 @@ Tsukaima preserves segment order. `raw_message` is not treated as authoritative 
 
 Do not fetch arbitrary URLs embedded in messages. Media APIs are permission-gated.
 
+#### QQ avatar inspection (`onebot-napcat.viewAvatar`)
+
+- User (`https://q1.qlogo.cn/g?b=qq&nk=<userId>&s=<size>`) and group (`https://p.qlogo.cn/gh/<groupId>/<groupId>/<size>/`) avatars are fetched only from canonical `qlogo.cn` endpoints (`size` in `40 | 100 | 140 | 640`, default `640`), with `"self"` resolved via `botAccountId` or `get_login_info`.
+- Scope checks fail closed before fetching to prevent UIN enumeration: group chats verify non-speaker `userId` membership via `get_group_member_info`; private chats allow only the current peer, `"self"`, or policy-authorized known contacts/groups.
+- Bytes are ingested through `MediaService.storeFromUrl` (falling back to NapCat `get_image` + `MediaService.store` when host DNS/Fake-IP blocks direct CDN fetches), stamped with `metadata.conversationIds`, and returned both as `ToolResult.images` (`ephemeralToolImages` for vision models) and a durable `mediaId` (for `understand_media`, `generate_image` `referenceMediaIds`, and `onebot-napcat.send`).
+
 ## Notice and request events
 
 The first implementation should durably log and surface, not necessarily model-process:

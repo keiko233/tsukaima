@@ -13,7 +13,9 @@ import type {
 import type { OneBotChannelAdapter } from "./adapter.ts";
 import { normalizeReplyAsQuote, type OneBotPluginConfig } from "./config.ts";
 import { createSafeLogger } from "./logging.ts";
+import { extractAvatarAuditTargetId, viewOneBotAvatar } from "./avatar.ts";
 import { cleanMessageId, resolvePlatformMessageId } from "./message-ref.ts";
+import { viewOneBotImage } from "./view-image.ts";
 
 export type OneBotActionActor = {
 	readonly actorId?: string;
@@ -86,6 +88,7 @@ const DESCRIPTORS = {
 	setProfile: { capability: "group-manage", destructive: "self-manage", targetKind: "account" },
 	setTyping: { capability: "interact", targetKind: "conversation" },
 	uploadGroupFile: { capability: "upload", targetKind: "group-file" },
+	viewAvatar: { capability: "read-media", targetKind: "media" },
 	viewImage: { capability: "read-media", targetKind: "media" },
 } as const satisfies Record<string, ActionDescriptor>;
 
@@ -105,9 +108,6 @@ const CROSS_CHAT_METHODS: ReadonlySet<OneBotActionMethod> = new Set([
 	"fetchGroupFile",
 	"uploadGroupFile",
 ]);
-
-/** Hard cap for image bytes returned inside a tool result (base64 expands them ~4/3). */
-const MAX_VIEW_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const parseJsonIfString = (value: unknown): unknown => {
 	if (typeof value !== "string") return value;
@@ -663,6 +663,7 @@ export class OneBotActionFacade {
 		actor: OneBotActionActor = {},
 	): string | undefined {
 		if (method === "rawAction") return toIdString(input.action);
+		if (method === "viewAvatar") return extractAvatarAuditTargetId(input, actor);
 		if (
 			method === "send" ||
 			method === "sendForward" ||
@@ -1070,8 +1071,29 @@ export class OneBotActionFacade {
 			}
 			case "listTargets":
 				return await this.#listTargets(adapter, input, actor);
+			case "viewAvatar":
+				return await viewOneBotAvatar({
+					actor,
+					adapter,
+					conversations: this.#conversations,
+					crossChatDenial: (target, caller) => this.#crossChatDenial(target, caller),
+					input,
+					isCrossChat: (target, caller) => this.#isCrossChat(target, caller),
+					logger: this.#logger,
+					media: this.#media,
+					settings: this.#getSettings(),
+				});
 			case "viewImage":
-				return await this.#viewImage(adapter, input, actor);
+				return await viewOneBotImage({
+					actor,
+					adapter,
+					asTarget,
+					conversations: this.#conversations,
+					crossChatDenial: (target, caller) => this.#crossChatDenial(target, caller),
+					input,
+					isCrossChat: (target, caller) => this.#isCrossChat(target, caller),
+					media: this.#media,
+				});
 			case "lookupMessage":
 				return channel.lookupMessage(
 					asString(
@@ -1411,167 +1433,6 @@ export class OneBotActionFacade {
 		};
 	}
 
-	async #viewImage(
-		adapter: OneBotChannelAdapter,
-		input: Record<string, unknown>,
-		actor: OneBotActionActor,
-	): Promise<{
-		readonly data: string;
-		readonly mediaId?: string;
-		readonly mimeType: string;
-		readonly partType: "image" | "sticker";
-		readonly platformMessageId?: string;
-		readonly previewText?: string;
-		readonly sha256?: string;
-		readonly sizeBytes: number;
-	}> {
-		const channel = adapter.channel;
-		if (channel === undefined) throw new Error("channel-unavailable");
-		const conversations = this.#conversations;
-		if (conversations === undefined) throw new Error("image-scope-unavailable");
-		const requestedMessageId = pickMessageId(input, [
-			"messageId",
-			"message_id",
-			"platformMessageId",
-		]);
-		const requestedMediaId = toIdString(input.mediaId ?? input.media_id);
-		const requestedSha = toIdString(input.sha256);
-		const requestedFile = toIdString(
-			input.file ?? input.channelRef ?? input.url ?? input.sourceUrl,
-		);
-		const hasExplicitReference =
-			requestedMediaId !== undefined || requestedSha !== undefined || requestedFile !== undefined;
-		// Every lookup is scoped to the current conversation, or to an explicitly authorized
-		// cross-chat target. Arbitrary media ids/URLs are never resolved without a message
-		// reference in that scope.
-		const scopeIds: string[] = [];
-		if (actor.conversationId !== undefined) scopeIds.push(actor.conversationId);
-		if (input.target !== undefined) {
-			let target: OutboundTarget;
-			try {
-				target = asTarget(input.target, input, actor);
-			} catch {
-				throw new Error("cross-chat-target-invalid");
-			}
-			if (this.#isCrossChat(target, actor)) {
-				const denial = await this.#crossChatDenial(target, actor);
-				if (denial !== undefined) throw new Error(denial);
-				const match = (await conversations.list()).find(
-					(entry) =>
-						entry.kind === target.kind &&
-						entry.platformConversationId === target.platformConversationId,
-				);
-				if (match === undefined) throw new Error("cross-chat-target-unknown");
-				if (!scopeIds.includes(match.id)) scopeIds.push(match.id);
-			}
-		}
-		if (scopeIds.length === 0) throw new Error("image-scope-unavailable");
-		const scopedMessages: readonly {
-			readonly id: string;
-			readonly parts?: readonly MessagePart[];
-			readonly platformMessageId?: string | null;
-		}[] = (
-			await Promise.all(
-				scopeIds.map((conversationId) => conversations.recentMessages(conversationId, 50)),
-			)
-		)
-			.flat()
-			.toReversed();
-		const referenceMatches = (
-			part: Extract<MessagePart, { type: "image" | "sticker" }>,
-		): boolean => {
-			if (requestedMediaId !== undefined && part.mediaId === requestedMediaId) return true;
-			if (requestedSha !== undefined && part.sha256 === requestedSha) return true;
-			if (requestedFile !== undefined) {
-				return part.channelRef === requestedFile || part.sourceUrl === requestedFile;
-			}
-			return false;
-		};
-		const messageMatches = (message: (typeof scopedMessages)[number]): boolean =>
-			requestedMessageId === undefined ||
-			message.platformMessageId === requestedMessageId ||
-			message.id === requestedMessageId;
-		let resolvedPart: Extract<MessagePart, { type: "image" | "sticker" }> | undefined;
-		let resolvedPlatformMessageId = requestedMessageId;
-		for (const message of scopedMessages) {
-			if (!messageMatches(message)) continue;
-			const candidates = (message.parts ?? []).filter(
-				(part): part is Extract<MessagePart, { type: "image" | "sticker" }> =>
-					part.type === "image" || part.type === "sticker",
-			);
-			const imagePart = hasExplicitReference ? candidates.find(referenceMatches) : candidates[0];
-			if (imagePart === undefined) continue;
-			resolvedPart = imagePart;
-			resolvedPlatformMessageId = message.platformMessageId ?? message.id;
-			break;
-		}
-		if (resolvedPart === undefined && hasExplicitReference) {
-			throw new Error(
-				"Requested image is not referenced by a message in this conversation; pass a recent [msg:<id>], mediaId, or sha256 from this chat",
-			);
-		}
-
-		const mediaId = resolvedPart?.mediaId;
-		const sha256 = resolvedPart?.sha256;
-		const mimeType = resolvedPart?.mimeType ?? "image/png";
-		const partType = resolvedPart?.type ?? "image";
-
-		if (this.#media !== undefined && (mediaId !== undefined || sha256 !== undefined)) {
-			const record =
-				mediaId !== undefined
-					? await this.#media.findById(mediaId)
-					: sha256 !== undefined
-						? await this.#media.findBySha(sha256)
-						: undefined;
-			if (record !== undefined) {
-				const bytes = await this.#media.readBytes(record.id);
-				if (bytes.byteLength > MAX_VIEW_IMAGE_BYTES) {
-					throw new Error("Image exceeds the viewImage size cap");
-				}
-				return {
-					data: Buffer.from(bytes).toString("base64"),
-					mediaId: record.id,
-					mimeType: record.mimeType || mimeType,
-					partType,
-					...(resolvedPlatformMessageId === undefined
-						? {}
-						: { platformMessageId: resolvedPlatformMessageId }),
-					...(resolvedPart?.previewText === undefined
-						? {}
-						: { previewText: resolvedPart.previewText }),
-					sha256: record.sha256,
-					sizeBytes: bytes.byteLength,
-				};
-			}
-		}
-
-		if (resolvedPart !== undefined) {
-			const bytes = await channel.fetchMedia(resolvedPart);
-			if (bytes !== undefined) {
-				if (bytes.byteLength > MAX_VIEW_IMAGE_BYTES) {
-					throw new Error("Image exceeds the viewImage size cap");
-				}
-				return {
-					data: Buffer.from(bytes).toString("base64"),
-					...(resolvedPart.mediaId === undefined ? {} : { mediaId: resolvedPart.mediaId }),
-					mimeType: resolvedPart.mimeType ?? mimeType,
-					partType: resolvedPart.type,
-					...(resolvedPlatformMessageId === undefined
-						? {}
-						: { platformMessageId: resolvedPlatformMessageId }),
-					...(resolvedPart.previewText === undefined
-						? {}
-						: { previewText: resolvedPart.previewText }),
-					...(resolvedPart.sha256 === undefined ? {} : { sha256: resolvedPart.sha256 }),
-					sizeBytes: bytes.byteLength,
-				};
-			}
-		}
-		throw new Error(
-			"Requested image or sticker could not be resolved; pass a recent [msg:<id>], mediaId, or sha256 from this chat",
-		);
-	}
-
 	/**
 	 * Persist an interaction the platform already accepted. A history write must never fail the
 	 * action itself, so a recording error only warns.
@@ -1676,5 +1537,6 @@ export const ONEBOT_ACTION_PERMISSIONS: Record<OneBotActionMethod, readonly stri
 	setProfile: ["channel.manage"],
 	setTyping: ["channel.interact"],
 	uploadGroupFile: ["channel.manage"],
+	viewAvatar: ["media.read", "conversation.read"],
 	viewImage: ["media.read", "conversation.read"],
 };

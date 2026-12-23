@@ -25,8 +25,8 @@ function modalityInput(input: Record<string, unknown>): MediaModality | undefine
 	return MEDIA_MODALITIES.find((modality) => modality === value);
 }
 
-function generatedForConversation(record: PluginMediaRecord, conversationId: string): boolean {
-	if (record.source !== "generated") return false;
+function scopedToConversationMetadata(record: PluginMediaRecord, conversationId: string): boolean {
+	if (record.source !== "generated" && record.source !== "channel") return false;
 	const meta = record.metadata;
 	if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return false;
 	const bag = meta as Record<string, unknown>;
@@ -53,7 +53,7 @@ async function referencedInConversation(
 	const conversations = context.conversations;
 	const conversationId = invocation.conversationId;
 	if (conversations === undefined || conversationId === undefined) return true;
-	if (generatedForConversation(record, conversationId)) return true;
+	if (scopedToConversationMetadata(record, conversationId)) return true;
 	try {
 		const messages = await conversations.recentMessages(conversationId, 50);
 		return messages.some((message) =>
