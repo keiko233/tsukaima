@@ -11,6 +11,10 @@ boundary, required behavior, contract changes, migration concerns, and acceptanc
 3. Every spec must retain explicit acceptance criteria and tests.
 4. When reality changes a decision, update the spec and, when architectural, add an ADR.
 5. Cross-cutting status remains in `docs/project-state.md`; don't duplicate progress here.
+6. **`[LITERATURE-FIRST]` Ground new agent/memory/security designs in peer-reviewed research**: Before authoring a new spec or ADR for context compaction, memory retrieval/consolidation, group social gating, long-horizon Goal execution, multimodal/GUI actuation, or indirect prompt-injection defense, consult recent empirical agent-systems literature and record explicit `Literature Basis` citations per [Literature-Grounded Design Guidelines](../architecture/literature-grounded-design.md).
+
+> [!IMPORTANT]
+> **Research Reference Requirement**: Do not introduce ad-hoc prompt patches, arbitrary numeric thresholds, or external infrastructure daemons when empirical literature provides verifiable, single-node-compatible mechanisms (see [ADR 0013](../adrs/0013-tiered-episode-vfs-memory.md) and [ADR 0014](../adrs/0014-fullstack-agent-harness-and-security-hardening.md)).
 
 The [Workspace agent execution spec](workspace-agent-execution.md) defines the native Pi
 workspace roll-out and its independently reviewable implementation batches.

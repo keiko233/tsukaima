@@ -74,6 +74,7 @@ Never edit an already-applied migration or its snapshot. Add a new migration ins
 
 ## Architectural Constraints
 
+- **`[LITERATURE-FIRST]` Research-Grounded Agent Design**: When designing or refactoring agent harness compaction, memory retrieval/decay, multi-party IM social gating, long-horizon Goal execution, full-duplex voice/GUI actuation, or prompt-injection defenses, consult peer-reviewed agent-systems literature and record explicit citations in ADRs/specs per `docs/architecture/literature-grounded-design.md` rather than inventing ad-hoc heuristics or hardcoded fallback replies.
 - Ordinary IM/chat conversations must not receive coding execution tools.
 - Self-modification runs inside governed worktrees and path allowlists; never give a model
   unrestricted host, Docker-socket, secret, or production-database access.
