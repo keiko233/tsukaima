@@ -5,6 +5,11 @@ import type {
 	GoalControlMode,
 	GoalStatus,
 } from "@tsukaima/contracts";
+import {
+	evaluateCommitJitDeviceGuard,
+	type CommitJitGuardDecision,
+	type CommitJitGuardInput,
+} from "./commit-jit-guard.ts";
 import type { FrameFenceEntry } from "./frame-fence-ring.ts";
 import {
 	RISK_CONFIRMATION_REQUIRED,
@@ -24,6 +29,8 @@ import type {
 
 export { RISK_CONFIRMATION_REQUIRED, TERMINAL_APP_PATTERNS } from "./stale-call-risk.ts";
 export type { RealtimeGateActionStep, RealtimeGoalControlAction } from "./stale-call-risk.ts";
+export { evaluateCommitJitDeviceGuard };
+export type { CommitJitGuardDecision, CommitJitGuardInput };
 
 export type StaleCallGateAbortCode =
 	| "APP_DRIFT_OR_BLOCKED"
@@ -72,6 +79,7 @@ export interface StaleCallGatePorts {
 
 export interface StaleDeviceActInput {
 	readonly candidateIds?: readonly string[] | undefined;
+	readonly commitJit?: CommitJitGuardInput | undefined;
 	readonly fence: ClientCallFenceHint;
 	readonly referenceFrameSeq: number;
 	readonly sessionId: string;
@@ -300,10 +308,8 @@ function signal1(
  * Pure decision function over injected ports. It never dispatches a device action or creates an
  * approval record; it only reserves/upgrades the per-target lease and returns a decision.
  *
- * Iteration order is Signal 1 -> Signal 2 -> Signal 3 -> Signal 4. Any failure after lease
- * acquisition releases the lease immediately. `RISK_CONFIRMATION_REQUIRED` is returned as
- * `ok: true, requiresApproval: true` because it is a two-phase pending confirmation, not a stale
- * call abort.
+ * Iteration order is Signal 1 -> Signal 2 -> Signal 3 (+ optional CommitJIT pre-commit guard) ->
+ * Signal 4. Any failure after lease acquisition releases the lease immediately.
  */
 export function evaluateStaleCallGate(
 	input: StaleCallGateInput,
@@ -346,6 +352,18 @@ export function evaluateStaleCallGate(
 		const tokens = appTokens(frame.activeAppId, live.activeAppId, live.activeAppTitle);
 		const drift = checkSignal3(tokens, frame, live);
 		if (drift !== undefined) return signal3Failure(ports, lease, drift.code, drift.reason);
+
+		if (input.commitJit !== undefined) {
+			const jit = evaluateCommitJitDeviceGuard(input.commitJit);
+			if (!jit.ok) {
+				return signal3Failure(
+					ports,
+					lease,
+					"APP_DRIFT_OR_BLOCKED",
+					`commit_jit:${jit.code}:${jit.reason}`,
+				);
+			}
+		}
 
 		const riskReason = classifyDeviceRisk(
 			{ appTokens: tokens, steps: input.steps, textSlots: input.textSlots },
