@@ -16,10 +16,36 @@ import { clamp } from "es-toolkit";
 import type { Logger } from "../logging.ts";
 import { nativeDecisionProviderId, type NativeDecisionModels } from "./decision-models.ts";
 import {
+	GroupProactiveDeferenceLedger,
+	PROACT_ABSTENTION_CATEGORIES,
+	PROACT_BREAKDOWN_TYPES,
+	PROACT_REPAIR_SKILL_CONTRACTS,
+	buildBreakdownMonitorPrompt,
+	buildSelfRepairCheckPrompt,
+	buildSharedNumberedGroupContext,
+	stripRepairSkillDirectives,
+	verifyHumanSelfRepair,
+	type GroupDeferenceDecision,
+	type GroupDeferenceEvaluationInput,
+} from "./group-proactive-deference.ts";
+import {
 	resolveSidechatTarget,
 	type SidechatModelTarget,
 	type SidechatModels,
 } from "./sidechat.ts";
+
+export {
+	GroupProactiveDeferenceLedger,
+	PROACT_ABSTENTION_CATEGORIES,
+	PROACT_BREAKDOWN_TYPES,
+	PROACT_REPAIR_SKILL_CONTRACTS,
+	buildBreakdownMonitorPrompt,
+	buildSelfRepairCheckPrompt,
+	buildSharedNumberedGroupContext,
+	stripRepairSkillDirectives,
+	verifyHumanSelfRepair,
+};
+export type { GroupDeferenceDecision, GroupDeferenceEvaluationInput };
 
 const MAX_PROMPT_ITEM_CHARS = 240;
 // Allow enough budget for reasoning/thinking tokens before the short JSON decision.
@@ -160,6 +186,7 @@ export interface ConversationGateServiceOptions {
 	readonly decisionModels?: NativeDecisionModels;
 	/** Global default gate model id from runtime settings. */
 	readonly defaultModelId: () => Promise<string | undefined>;
+	readonly deferenceLedger?: GroupProactiveDeferenceLedger | undefined;
 	readonly logger: Logger;
 	readonly models?: SidechatModels;
 	readonly now?: () => number;
@@ -177,6 +204,7 @@ export class ConversationGateService implements ConversationGatePort {
 	readonly #decisionModels: NativeDecisionModels | undefined;
 	readonly #customDriver: ConversationGateDriver | undefined;
 	readonly #defaultModelId: () => Promise<string | undefined>;
+	readonly #deferenceLedger: GroupProactiveDeferenceLedger;
 	readonly #gate: FailOpenConversationGate;
 	readonly #logger: Logger;
 	readonly #models: SidechatModels | undefined;
@@ -186,6 +214,7 @@ export class ConversationGateService implements ConversationGatePort {
 		this.#customDriver = options.customDriver;
 		this.#defaultModelId = options.defaultModelId;
 		this.#decisionModels = options.decisionModels;
+		this.#deferenceLedger = options.deferenceLedger ?? new GroupProactiveDeferenceLedger();
 		this.#models = options.models;
 		this.#breaker = new GateCircuitBreaker({
 			...(options.circuitBreakerCooldownMs === undefined
@@ -247,6 +276,14 @@ export class ConversationGateService implements ConversationGatePort {
 				});
 			},
 		});
+	}
+
+	get deferenceLedger(): GroupProactiveDeferenceLedger {
+		return this.#deferenceLedger;
+	}
+
+	evaluateProactiveDeference(input: GroupDeferenceEvaluationInput): GroupDeferenceDecision {
+		return this.#deferenceLedger.evaluateCandidate(input);
 	}
 
 	health(): GateCircuitState {
