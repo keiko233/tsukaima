@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 import type { ModelMessage } from "@tanstack/ai";
 import { estimateModelMessageTokens } from "./chat-host-helpers.ts";
+import {
+	DEFAULT_SUPERSESSION_GRACE_ROUNDS,
+	analyzeToolSupersession,
+	isArchivedToolOutputStub,
+	isFailedToolPayload,
+} from "./tool-supersession.ts";
 
 export const DEFAULT_MICROCOMPACT_THRESHOLD_CHARS = 1_200;
+export const DEFAULT_SUPERSEDED_MIN_CHARS = 320;
 export const DEFAULT_KEEP_RECENT_TOOL_TURNS = 2;
 export const DEFAULT_KEEP_RECENT_MESSAGES = 6;
 export const MAX_CONSECUTIVE_COMPACTION_FAILURES = 3;
@@ -34,9 +41,13 @@ export interface EpisodeStorePort {
 }
 
 export interface MicrocompactOptions {
+	readonly enableSupersession?: boolean | undefined;
 	readonly episodePointersByIndex?: ReadonlyMap<number, ArchivedEpisodePointer> | undefined;
+	readonly graceToolRounds?: number | undefined;
 	readonly keepRecentMessages?: number | undefined;
 	readonly keepRecentToolTurns?: number | undefined;
+	readonly protectActiveErrors?: boolean | undefined;
+	readonly supersededMinChars?: number | undefined;
 	readonly thresholdChars?: number | undefined;
 }
 
@@ -46,7 +57,9 @@ export interface MicrocompactResult {
 	readonly estimatedTokensAfter: number;
 	readonly estimatedTokensBefore: number;
 	readonly messages: ModelMessage[];
+	readonly protectedErrorCount: number;
 	readonly savedChars: number;
+	readonly supersededCount: number;
 }
 
 function shortSha256(text: string): string {
@@ -84,13 +97,25 @@ function inferToolName(
 	return "tool_result";
 }
 
+function sanitizeStubToken(raw: string, fallback: string): string {
+	const cleaned = raw.replace(/[^\w.:/-]+/gu, "_");
+	return cleaned.length > 0 ? cleaned : fallback;
+}
+
 function buildPointerStub(input: {
 	readonly charCount: number;
 	readonly episodeRef: string;
 	readonly hash: string;
+	readonly supersededBySeq?: number | null | undefined;
 	readonly toolName: string;
 }): string {
-	return `[Archived tool output (${input.toolName}, ${input.charCount} chars, sha256:${input.hash}) -> episode:${input.episodeRef}. Call episode_read or episode_search if exact raw lines are needed.]`;
+	const safeToolName = sanitizeStubToken(input.toolName, "tool_result");
+	const safeEpisodeRef = sanitizeStubToken(input.episodeRef, "seq:0");
+	const supersededNote =
+		input.supersededBySeq !== undefined && input.supersededBySeq !== null
+			? `, superseded by seq:${input.supersededBySeq}`
+			: "";
+	return `[Archived tool output (${safeToolName}, ${input.charCount} chars, sha256:${input.hash}${supersededNote}) -> episode:${safeEpisodeRef}. Call episode_read or episode_search if exact raw lines are needed.]`;
 }
 
 /**
@@ -141,8 +166,8 @@ export async function archiveMessagesToEpisodes(input: {
 
 /**
  * Stage B: Zero-LLM deterministic microcompaction. Collapses bulky tool results (`> 1,200` chars)
- * outside the protected tail window into compact L2 episode pointers while keeping message roles
- * and `toolCallId` pairings intact.
+ * and matured superseded tool outputs outside the protected tail window into compact L2 episode
+ * pointers while keeping message roles, `toolCallId` pairings, and active error outputs intact.
  */
 export function microcompactToolPayloads(
 	messages: readonly ModelMessage[],
@@ -152,6 +177,10 @@ export function microcompactToolPayloads(
 		256,
 		Math.trunc(options.thresholdChars ?? DEFAULT_MICROCOMPACT_THRESHOLD_CHARS),
 	);
+	const supersededMinChars = Math.max(
+		128,
+		Math.trunc(options.supersededMinChars ?? DEFAULT_SUPERSEDED_MIN_CHARS),
+	);
 	const keepRecentMessages = Math.max(
 		1,
 		Math.trunc(options.keepRecentMessages ?? DEFAULT_KEEP_RECENT_MESSAGES),
@@ -160,6 +189,9 @@ export function microcompactToolPayloads(
 		0,
 		Math.trunc(options.keepRecentToolTurns ?? DEFAULT_KEEP_RECENT_TOOL_TURNS),
 	);
+	const enableSupersession = options.enableSupersession ?? true;
+	const protectActiveErrors = options.protectActiveErrors ?? true;
+	const graceToolRounds = options.graceToolRounds ?? DEFAULT_SUPERSESSION_GRACE_ROUNDS;
 
 	const estimatedTokensBefore = messages.reduce(
 		(sum, msg) => sum + estimateModelMessageTokens(msg),
@@ -172,7 +204,9 @@ export function microcompactToolPayloads(
 			estimatedTokensAfter: estimatedTokensBefore,
 			estimatedTokensBefore,
 			messages: [...messages],
+			protectedErrorCount: 0,
 			savedChars: 0,
+			supersededCount: 0,
 		};
 	}
 
@@ -188,16 +222,45 @@ export function microcompactToolPayloads(
 		}
 	}
 
+	const supersession = enableSupersession
+		? analyzeToolSupersession(messages, { graceToolRounds })
+		: undefined;
+
 	let compactedCount = 0;
+	let protectedErrorCount = 0;
 	let savedChars = 0;
+	let supersededCount = 0;
 	const nextMessages: ModelMessage[] = messages.map((msg, idx) => {
 		if (protectedIndices.has(idx) || msg.role !== "tool") {
 			return msg;
 		}
 		const serialized = serializeMessagePayload(msg.content);
-		if (serialized.length <= thresholdChars || serialized.startsWith("[Archived tool output (")) {
+		if (isArchivedToolOutputStub(serialized)) {
 			return msg;
 		}
+		const entry = supersession?.byMessageIndex.get(idx);
+		const isFailed = entry?.isFailed ?? isFailedToolPayload(serialized);
+		if (
+			protectActiveErrors &&
+			isFailed &&
+			(entry === undefined || entry.supersededByIndex === null)
+		) {
+			protectedErrorCount += 1;
+			return msg;
+		}
+
+		const isMaturedSuperseded =
+			enableSupersession &&
+			entry !== undefined &&
+			entry.supersededByIndex !== null &&
+			!entry.withinGraceWindow;
+		const shouldCompactForSupersession =
+			isMaturedSuperseded && serialized.length >= supersededMinChars;
+		const shouldCompactForSize = serialized.length > thresholdChars;
+		if (!shouldCompactForSupersession && !shouldCompactForSize) {
+			return msg;
+		}
+
 		const pointer = options.episodePointersByIndex?.get(idx);
 		const episodeRef = pointer !== undefined ? pointer.episodeId : `seq:${idx + 1}`;
 		const toolName = inferToolName(messages, idx, msg);
@@ -205,10 +268,14 @@ export function microcompactToolPayloads(
 			charCount: serialized.length,
 			episodeRef,
 			hash: shortSha256(serialized),
+			supersededBySeq: isMaturedSuperseded ? entry.supersededBySeq : null,
 			toolName,
 		});
 		if (stub.length >= serialized.length) return msg;
 		compactedCount += 1;
+		if (isMaturedSuperseded) {
+			supersededCount += 1;
+		}
 		savedChars += serialized.length - stub.length;
 		return {
 			...msg,
@@ -227,7 +294,9 @@ export function microcompactToolPayloads(
 		estimatedTokensAfter,
 		estimatedTokensBefore,
 		messages: nextMessages,
+		protectedErrorCount,
 		savedChars,
+		supersededCount,
 	};
 }
 
