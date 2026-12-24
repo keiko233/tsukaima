@@ -1,4 +1,5 @@
 import { notebookProjectOwnerId } from "./goal-notebook-key.ts";
+import { formatGoalBudgetTrackerTag, type GoalBudgetSnapshot } from "./goal-budget-and-saga.ts";
 
 /** Notebook the current Goal step may read and write; absent when the memory tools are unavailable. */
 export interface GoalNotebookInfo {
@@ -38,4 +39,9 @@ export function goalNotebookPromptLines(context: {
 	return context.notebook === undefined
 		? []
 		: [renderGoalNotebookPrompt({ goalId: context.goal.id, notebook: context.notebook })];
+}
+
+/** Optional BATS `<goal-budget-tracker>` prompt line for a Goal step context. */
+export function goalBudgetPromptLines(snapshot: GoalBudgetSnapshot | undefined): readonly string[] {
+	return snapshot === undefined ? [] : [formatGoalBudgetTrackerTag(snapshot)];
 }
