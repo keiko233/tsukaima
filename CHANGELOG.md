@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.69.0] - 2026-12-24
+
+### Added
+- memory,goals: add contrastive procedural strategy distillation, FadeMem decay, and in-RAM CSR PPR recall (#357) (23b4bce1)
+- security: add sub-millisecond symbolic privilege proxy and pre-persistence memory taint quarantine (#363) (75328845)
+- realtime,device-control: add fast-slow turn fence coordinator, CommitJIT guard, and decomposed grounding (#362) (0472408c)
+- server: add shared-prefix group proactive deference ledger and human self-repair verifier (#361) (531a2310)
+- goals: add BATS budget tracker, deterministic LIFO saga compensation, and dual-control pass^k (#360) (7009d081)
+- core: add deterministic tool supersession, error protection, and post-compaction persona anchor (#359) (ccbc221c)
+
+### Changed
+- cite academic references in README and mark literature-grounded design guidelines [skip ci] (b35b30d1)
+- specs: add ADR 0014 and full-stack 2026 literature hardening spec (#358) (ab60cfaa)
+
 ## [0.68.2] - 2026-12-24
 
 ### Fixed
