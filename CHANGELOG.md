@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.68.2] - 2026-12-24
+
+### Fixed
+- onebot-napcat: survive late action replies and fix bot avatar reads/writes (#356) (3bec77e7)
+
 ## [0.68.1] - 2026-12-23
 
 ### Added
