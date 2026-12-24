@@ -1,3 +1,4 @@
+import type { AnyTool } from "@tanstack/ai";
 import { Type } from "typebox";
 import type { DataHygieneSpawnInput, DataHygieneSpawnOutput } from "@tsukaima/contracts";
 import type { DurableExtension, DurableToolRegistration } from "@tsukaima/core";
@@ -7,6 +8,7 @@ import { record } from "../records.ts";
 import type { DataHygieneService } from "./data-hygiene.ts";
 import type { MemoryService } from "./memory-service.ts";
 import type { ResolvedImCallerContext } from "./im-caller-context.ts";
+import { defineWorkspaceTool } from "./workspace-tool-definition.ts";
 
 export const DATA_HYGIENE_ADMIN_EXTENSION_NAME = "tsukaima-data-hygiene-tools";
 export const DATA_HYGIENE_ADMIN_TOOL_NAMES = [
@@ -68,35 +70,6 @@ export interface MaintenanceDataHygieneToolsOptions {
 	readonly sticker?: DataHygieneStickerToolPort;
 }
 
-interface WorkspaceToolDefinition<TParams = unknown> {
-	readonly description: string;
-	execute(
-		toolCallId: string,
-		args: TParams,
-		signal?: AbortSignal,
-		onUpdate?: unknown,
-		ctx?: unknown,
-	): Promise<unknown> | unknown;
-	readonly label: string;
-	readonly name: string;
-	readonly parameters: unknown;
-}
-
-function defineTool<TParams = Record<string, unknown>>(
-	definition: WorkspaceToolDefinition<TParams>,
-): WorkspaceToolDefinition<TParams> {
-	return definition;
-}
-
-function workspaceResult(value: unknown) {
-	return {
-		content: [
-			{ text: typeof value === "string" ? value : JSON.stringify(value), type: "text" as const },
-		],
-		details: undefined,
-	};
-}
-
 function batchLimit(value: unknown, fallback = 50): number {
 	const input = record(value);
 	const limit = typeof input.limit === "number" ? Math.floor(input.limit) : fallback;
@@ -119,7 +92,7 @@ function ids(value: unknown): string[] {
  */
 export function createMaintenanceDataHygieneTools(
 	options: MaintenanceDataHygieneToolsOptions,
-): WorkspaceToolDefinition[] {
+): AnyTool[] {
 	const canMutate = (): boolean => !options.run.dryRun;
 	const beforeWriteDone = new Set<string>();
 	let finishInFlight:
@@ -169,22 +142,22 @@ export function createMaintenanceDataHygieneTools(
 			throw new Error(`Memory hygiene is not in scope for ${options.run.scope}`);
 	};
 	return [
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Audit memory hygiene candidates. Returns stale pending/todos, low-confidence rows, and cross-conversation duplicates. Read-only.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				if (!memoryInScope()) {
-					return workspaceResult({
+					return {
 						candidates: [],
 						count: 0,
 						dryRun: options.run.dryRun,
 						runId: options.run.runId,
 						scope: options.run.scope,
-					});
+					};
 				}
 				const limit = batchLimit(args);
 				const candidates = await options.memory.hygieneAuditCandidates({ limit });
-				return workspaceResult({
+				return {
 					candidates: candidates.map((candidate) => ({
 						content: candidate.memory.content,
 						conversationId: candidate.memory.conversationId,
@@ -203,18 +176,17 @@ export function createMaintenanceDataHygieneTools(
 					dryRun: options.run.dryRun,
 					scope: options.run.scope,
 					runId: options.run.runId,
-				});
+				};
 			},
-			label: "Hygiene memory audit",
 			name: "hygiene_memory_audit_batch",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				limit: Type.Optional(Type.Number({ minimum: 1, maximum: 200 })),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Merge duplicate memories into one target row. Redundant rows are revoked with supersededBy and hygieneRunId evidence. Respects dryRun.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				requireMemoryScope();
 				const input = record(args);
 				const targetId = typeof input.targetId === "string" ? input.targetId : "";
@@ -235,11 +207,11 @@ export function createMaintenanceDataHygieneTools(
 						},
 						"dry_run",
 					);
-					return workspaceResult({
+					return {
 						mergedIds: [],
 						proposed: { redundantIds, targetId },
 						skipped: true,
-					});
+					};
 				}
 				await ensureBeforeWrite();
 				await assertNotConsolidating(targetId);
@@ -257,34 +229,33 @@ export function createMaintenanceDataHygieneTools(
 					mergedIds: merged.mergedIds,
 					targetId,
 				});
-				return workspaceResult({
+				return {
 					mergedIds: merged.mergedIds,
 					target: {
 						id: merged.target.id,
 						status: merged.target.status,
 						summary: merged.target.summary,
 					},
-				});
+				};
 			},
-			label: "Hygiene memory merge",
 			name: "hygiene_memory_merge",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				reason: Type.Optional(Type.String({ maxLength: 500 })),
 				redundantIds: Type.Array(Type.String(), { maxItems: 200, minItems: 1 }),
 				targetId: Type.String(),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Resolve a stale or completed todo by marking it expired with resolution evidence. Respects dryRun.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				requireMemoryScope();
 				const input = record(args);
 				const id = typeof input.id === "string" ? input.id : "";
 				if (id.length === 0) throw new Error("id is required");
 				if (!canMutate()) {
 					await audit("hygiene.memory.resolve", { id }, "dry_run");
-					return workspaceResult({ id, skipped: true });
+					return { id, skipped: true };
 				}
 				await ensureBeforeWrite();
 				await assertNotConsolidating(id);
@@ -297,19 +268,18 @@ export function createMaintenanceDataHygieneTools(
 					id,
 				});
 				await audit("hygiene.memory.resolve", { id });
-				return workspaceResult({ id, status: memory.status });
+				return { id, status: memory.status };
 			},
-			label: "Hygiene memory resolve",
 			name: "hygiene_memory_resolve",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				id: Type.String(),
 				resolution: Type.Optional(Type.String({ maxLength: 1_000 })),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Revoke an invalid or contradictory memory with hygiene evidence. Respects dryRun.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				requireMemoryScope();
 				const input = record(args);
 				const id = typeof input.id === "string" ? input.id : "";
@@ -320,7 +290,7 @@ export function createMaintenanceDataHygieneTools(
 						: "invalid_or_contradictory";
 				if (!canMutate()) {
 					await audit("hygiene.memory.revoke", { id, reason }, "dry_run");
-					return workspaceResult({ id, skipped: true });
+					return { id, skipped: true };
 				}
 				await ensureBeforeWrite();
 				await assertNotConsolidating(id);
@@ -329,42 +299,40 @@ export function createMaintenanceDataHygieneTools(
 					id,
 				});
 				await audit("hygiene.memory.revoke", { id, reason });
-				return workspaceResult({ id, status: memory.status });
+				return { id, status: memory.status };
 			},
-			label: "Hygiene memory revoke",
 			name: "hygiene_memory_revoke",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				id: Type.String(),
 				reason: Type.Optional(Type.String({ maxLength: 1_000 })),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Audit sticker metadata hygiene candidates such as empty descriptions, missing semantics, and unnormalized tags. Read-only.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				if (options.run.scope !== "all" && options.run.scope !== "sticker") {
 					throw new Error(`Sticker hygiene is not in scope for ${options.run.scope}`);
 				}
 				if (options.sticker === undefined) throw new Error("Sticker hygiene is not available");
 				const limit = batchLimit(args);
 				const result = await options.sticker.auditBatch({ limit });
-				return workspaceResult({
+				return {
 					candidates: result.candidates,
 					count: result.candidates.length,
 					dryRun: options.run.dryRun,
 					runId: options.run.runId,
-				});
+				};
 			},
-			label: "Hygiene sticker audit",
 			name: "hygiene_sticker_audit_batch",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				limit: Type.Optional(Type.Number({ minimum: 1, maximum: 200 })),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Reclassify/retag sticker metadata in a bounded batch using the plugin's semantic classifier. Respects dryRun.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				if (options.run.scope !== "all" && options.run.scope !== "sticker") {
 					throw new Error(`Sticker hygiene is not in scope for ${options.run.scope}`);
 				}
@@ -372,7 +340,7 @@ export function createMaintenanceDataHygieneTools(
 				const limit = batchLimit(args);
 				if (!canMutate()) {
 					await audit("hygiene.sticker.retag", { limit }, "dry_run");
-					return workspaceResult({ skipped: true, updated: 0 });
+					return { skipped: true, updated: 0 };
 				}
 				await ensureBeforeWrite();
 				const result = await options.sticker.retagBatch({
@@ -381,18 +349,17 @@ export function createMaintenanceDataHygieneTools(
 					runId: options.run.runId,
 				});
 				await audit("hygiene.sticker.retag", { limit, ...result });
-				return workspaceResult(result);
+				return result;
 			},
-			label: "Hygiene sticker retag",
 			name: "hygiene_sticker_retag_batch",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				limit: Type.Optional(Type.Number({ minimum: 1, maximum: 200 })),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Record the final outcome of this hygiene run. Call once at the end with the actual mutation count and a concise summary.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				const input = record(args);
 				const mutatedCount =
 					typeof input.mutatedCount === "number" ? Math.max(0, Math.floor(input.mutatedCount)) : 0;
@@ -414,15 +381,14 @@ export function createMaintenanceDataHygieneTools(
 						throw error;
 					});
 				const state = await finishInFlight;
-				return workspaceResult({
+				return {
 					runId: options.run.runId,
 					runtime: state.runtime,
 					settings: state.settings,
-				});
+				};
 			},
-			label: "Hygiene run finish",
 			name: "hygiene_run_finish",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				failed: Type.Optional(Type.Boolean()),
 				mutatedCount: Type.Number({ minimum: 0 }),
 				summary: Type.Optional(Type.String({ maxLength: 4_000 })),
@@ -641,5 +607,3 @@ export function createDataHygieneToolsExtension(
 		],
 	};
 }
-
-export { workspaceResult };

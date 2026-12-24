@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { chat } from "@tanstack/ai";
+import { fakeText } from "@tanstack/ai/testing";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -275,16 +277,10 @@ describe("ToolCompressionService", () => {
 			const wsTools = createWorkspaceToolCompressionTools(service);
 			const saveTool = wsTools.find((entry) => entry.name === "tool_compression_save");
 			expect(saveTool).toBeDefined();
-			await saveTool!.execute(
-				"call-1",
-				{
-					compressedDescription: "Lookup item v2.",
-					toolName: "mcp.srv.lookup",
-				},
-				undefined,
-				undefined,
-				{} as never,
-			);
+			await saveTool!.execute!({
+				compressedDescription: "Lookup item v2.",
+				toolName: "mcp.srv.lookup",
+			});
 			const afterSave = await service.getState();
 			const entry = afterSave.tools.find((item) => item.name === "mcp.srv.lookup");
 			expect(entry?.status).toBe("compressed");
@@ -298,6 +294,81 @@ describe("ToolCompressionService", () => {
 			expect(spawnedRuns.length).toBe(2);
 			expect(spawnedRuns[1]?.requestedBy).toBe("schedule:tool-compression");
 			expect(spawnedRuns[1]?.workspaceKind).toBe("maintenance");
+		} finally {
+			service.stop();
+			database.$client.close();
+		}
+	});
+
+	test("workspace tools advertise their schema and receive the model's arguments", async () => {
+		const { database } = await createTempDb();
+		const logger = createLogger({ level: "error", target: "test" });
+		const liveTools = [
+			makeMcpTool("mcp.srv.lookup", "Long third-party MCP description ".repeat(12)),
+		];
+		const service = new ToolCompressionService({
+			database: () => database,
+			hooks: new HookBus(logger),
+			listMcpServers: () => [{ id: "srv", name: "Srv" }],
+			logger,
+			pluginHost: {
+				toolCatalog: () =>
+					liveTools.map((tool) => ({
+						modelName: tool.name.replace(/\./gu, "_"),
+						pluginId: "mcp",
+						pluginName: "mcp",
+						tool,
+					})),
+			},
+			workspace: () => undefined,
+		});
+		const toolName = "mcp.srv.lookup";
+		const required: Record<string, unknown> = {};
+		const results: string[] = [];
+		const model = fakeText();
+		model.setResponses([
+			({ request }) => {
+				for (const tool of request.tools ?? []) {
+					required[tool.name] = (tool.inputSchema as { required?: string[] }).required;
+				}
+				return { toolCalls: [{ input: { toolName }, name: "tool_compression_get" }] };
+			},
+			{
+				toolCalls: [
+					{
+						input: { compressedDescription: "Lookup item.", toolName },
+						name: "tool_compression_save",
+					},
+				],
+			},
+			({ request }) => {
+				for (const message of request.messages) {
+					if (message.role === "tool") results.push(String(message.content));
+				}
+				return { toolCalls: [{ input: { toolName }, name: "tool_compression_reset" }] };
+			},
+			{ text: "done" },
+		]);
+
+		try {
+			await service.start();
+			await chat({
+				adapter: model,
+				messages: [{ content: "Compress the synthetic tool.", role: "user" }],
+				stream: false,
+				threadId: "synthetic-compression-thread",
+				tools: createWorkspaceToolCompressionTools(service),
+			});
+
+			expect(required.tool_compression_get).toEqual(["toolName"]);
+			expect(required.tool_compression_save).toEqual(["compressedDescription", "toolName"]);
+			expect(required.tool_compression_reset).toEqual(["toolName"]);
+			expect(JSON.parse(results[0] ?? "")).toMatchObject({ name: toolName });
+			expect(JSON.parse(results[1] ?? "")).toMatchObject({
+				saved: { compressedDescription: "Lookup item.", name: toolName },
+			});
+			const entry = (await service.getState()).tools.find((item) => item.name === toolName);
+			expect(entry?.status).toBe("uncompressed");
 		} finally {
 			service.stop();
 			database.$client.close();

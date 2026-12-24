@@ -353,14 +353,8 @@ describe("DataHygieneService", () => {
 		const resolve = tools.find((tool) => tool.name === "hygiene_memory_resolve");
 		expect(merge).toBeDefined();
 		expect(resolve).toBeDefined();
-		await merge!.execute(
-			"call-1",
-			{ redundantIds: [redundant.memory.id], targetId: target.memory.id },
-			undefined,
-			undefined,
-			{} as never,
-		);
-		await resolve!.execute("call-2", { id: stale.memory.id }, undefined, undefined, {} as never);
+		await merge!.execute!({ redundantIds: [redundant.memory.id], targetId: target.memory.id });
+		await resolve!.execute!({ id: stale.memory.id });
 		expect((await memory.get(redundant.memory.id))?.status).toBe("active");
 		expect((await memory.get(stale.memory.id))?.status).toBe("active");
 		expect(snapshots).toBe(0);
@@ -372,18 +366,13 @@ describe("DataHygieneService", () => {
 			run: { dryRun: false, runId: "run-live", scope: "memory" },
 			service,
 		});
-		await liveTools
-			.find((tool) => tool.name === "hygiene_memory_merge")!
-			.execute(
-				"call-3",
-				{ redundantIds: [redundant.memory.id], targetId: target.memory.id },
-				undefined,
-				undefined,
-				{} as never,
-			);
-		await liveTools
-			.find((tool) => tool.name === "hygiene_memory_resolve")!
-			.execute("call-4", { id: stale.memory.id }, undefined, undefined, {} as never);
+		await liveTools.find((tool) => tool.name === "hygiene_memory_merge")!.execute!({
+			redundantIds: [redundant.memory.id],
+			targetId: target.memory.id,
+		});
+		await liveTools.find((tool) => tool.name === "hygiene_memory_resolve")!.execute!({
+			id: stale.memory.id,
+		});
 		expect((await memory.get(redundant.memory.id))?.status).toBe("revoked");
 		expect((await memory.get(stale.memory.id))?.status).toBe("expired");
 		expect(snapshots).toBe(1);
@@ -417,30 +406,20 @@ describe("DataHygieneService", () => {
 			run: { dryRun: true, runId: "run-revoke-dry", scope: "memory" },
 			service,
 		});
-		await dryTools
-			.find((tool) => tool.name === "hygiene_memory_revoke")!
-			.execute(
-				"call-1",
-				{ id: invalid.memory.id, reason: "Synthetic dry run" },
-				undefined,
-				undefined,
-				{} as never,
-			);
+		await dryTools.find((tool) => tool.name === "hygiene_memory_revoke")!.execute!({
+			id: invalid.memory.id,
+			reason: "Synthetic dry run",
+		});
 		expect((await memory.get(invalid.memory.id))?.status).toBe("active");
 		const liveTools = createMaintenanceDataHygieneTools({
 			memory,
 			run: { dryRun: false, runId: "run-revoke-live", scope: "memory" },
 			service,
 		});
-		await liveTools
-			.find((tool) => tool.name === "hygiene_memory_revoke")!
-			.execute(
-				"call-2",
-				{ id: invalid.memory.id, reason: "Synthetic contradiction" },
-				undefined,
-				undefined,
-				{} as never,
-			);
+		await liveTools.find((tool) => tool.name === "hygiene_memory_revoke")!.execute!({
+			id: invalid.memory.id,
+			reason: "Synthetic contradiction",
+		});
 		const revoked = await memory.get(invalid.memory.id);
 		expect(revoked?.status).toBe("revoked");
 		expect(JSON.parse(revoked?.evidenceJson ?? "{}")).toMatchObject({
@@ -477,9 +456,7 @@ describe("DataHygieneService", () => {
 			service,
 			sticker,
 		});
-		await dry
-			.find((tool) => tool.name === "hygiene_sticker_retag_batch")!
-			.execute("call-1", { limit: 10 }, undefined, undefined, {} as never);
+		await dry.find((tool) => tool.name === "hygiene_sticker_retag_batch")!.execute!({ limit: 10 });
 		expect(calls).toEqual([]);
 		const live = createMaintenanceDataHygieneTools({
 			audit: async (entry) => {
@@ -490,9 +467,7 @@ describe("DataHygieneService", () => {
 			service,
 			sticker,
 		});
-		await live
-			.find((tool) => tool.name === "hygiene_sticker_retag_batch")!
-			.execute("call-2", { limit: 10 }, undefined, undefined, {} as never);
+		await live.find((tool) => tool.name === "hygiene_sticker_retag_batch")!.execute!({ limit: 10 });
 		expect(calls).toEqual([{ dryRun: false, limit: 10, runId: "run-sticker-live" }]);
 		expect(audits.find((entry) => entry.action === "hygiene.sticker.retag")).toMatchObject({
 			payload: { runId: "run-sticker-live", skipped: 1, updated: 2 },
@@ -505,9 +480,9 @@ describe("DataHygieneService", () => {
 			sticker,
 		});
 		await expect(
-			memoryScope
-				.find((tool) => tool.name === "hygiene_sticker_retag_batch")!
-				.execute("call-3", { limit: 10 }, undefined, undefined, {} as never),
+			memoryScope.find((tool) => tool.name === "hygiene_sticker_retag_batch")!.execute!({
+				limit: 10,
+			}),
 		).rejects.toThrow("not in scope");
 		expect(calls).toHaveLength(1);
 	});
@@ -526,15 +501,11 @@ describe("DataHygieneService", () => {
 			run: { dryRun: false, runId: "run-failed", scope: "memory" },
 			service,
 		});
-		await tools
-			.find((tool) => tool.name === "hygiene_run_finish")!
-			.execute(
-				"call-1",
-				{ failed: true, mutatedCount: 0, summary: "Synthetic failed run" },
-				undefined,
-				undefined,
-				{} as never,
-			);
+		await tools.find((tool) => tool.name === "hygiene_run_finish")!.execute!({
+			failed: true,
+			mutatedCount: 0,
+			summary: "Synthetic failed run",
+		});
 		expect((await service.getState()).runtime).toMatchObject({
 			consecutiveFailures: 1,
 			lastCompletedAtMs: nowMs,
@@ -552,21 +523,16 @@ describe("DataHygieneService", () => {
 			now: () => nowMs,
 			workspace: () => workspaceSpy().port,
 		});
-		for (const [index, runId] of ["run-dry-1", "run-dry-2", "run-dry-3"].entries()) {
+		for (const runId of ["run-dry-1", "run-dry-2", "run-dry-3"]) {
 			const dryTools = createMaintenanceDataHygieneTools({
 				memory,
 				run: { dryRun: true, runId, scope: "all" },
 				service,
 			});
-			await dryTools
-				.find((tool) => tool.name === "hygiene_run_finish")!
-				.execute(
-					`dry-${index}`,
-					{ failed: false, mutatedCount: 0 },
-					undefined,
-					undefined,
-					{} as never,
-				);
+			await dryTools.find((tool) => tool.name === "hygiene_run_finish")!.execute!({
+				failed: false,
+				mutatedCount: 0,
+			});
 		}
 		const state = await service.getState();
 		expect(state.runtime.zeroProgressStreak).toBe(0);
