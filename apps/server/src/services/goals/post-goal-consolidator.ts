@@ -1,6 +1,7 @@
 import type { GoalRecord, GoalStatus } from "@tsukaima/contracts";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../../logging.ts";
+import { distillProceduralStrategyCard } from "../memory/procedural-and-fademem.ts";
 import { notebookProjectOwnerId, resolveGoalNotebookKey } from "./goal-notebook-key.ts";
 import type { GoalNotebookRevisionLookup } from "./goal-notebook-writer.ts";
 
@@ -30,6 +31,7 @@ export interface PostGoalOutcomePatchInput {
 
 export interface PostGoalConsolidatorPort {
 	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
+	readonly distillProceduralStrategy?: boolean | undefined;
 	readonly log: Logger;
 	hasRevisionWithActor(input: GoalNotebookRevisionLookup): Promise<boolean>;
 	listRecentEpisodeIds?(sessionId: string, limit?: number): Promise<readonly string[]>;
@@ -120,8 +122,9 @@ function buildOutcomeMarkdown(goal: GoalRecord, episodeIds: readonly string[]): 
 
 /**
  * Deterministic post-Goal consolidator ensuring terminal admin-owned Goals always leave an
- * episode-verified `/projects/goal-<notebookKey>/outcome-summary.md` artifact inside their VFS
- * write chroot, even when the live model ignored mid-run notebook nudges.
+ * episode-verified `/projects/goal-<notebookKey>/outcome-summary.md` artifact (and optional
+ * `/projects/goal-<notebookKey>/procedural/<slug>.md` strategy card with independent idempotency)
+ * inside their VFS write chroot.
  */
 export class PostGoalConsolidator {
 	readonly #pending = new Map<string, Promise<void>>();
@@ -134,13 +137,14 @@ export class PostGoalConsolidator {
 	async maybeConsolidateOutcome(
 		goal: GoalRecord,
 		explicitEpisodeIds?: readonly string[],
+		options?: { readonly distillProceduralStrategy?: boolean | undefined },
 	): Promise<void> {
 		try {
 			if (!isPostGoalTerminalStatus(goal.status)) return;
 			if (goal.ownerIsAdmin === false) return;
 			const actorId = `goal-outcome:${goal.id}:${goal.status}:v${goal.version}`;
 			const prev = this.#pending.get(actorId) ?? Promise.resolve();
-			const next = prev.then(() => this.#consolidate(goal, actorId, explicitEpisodeIds));
+			const next = prev.then(() => this.#consolidate(goal, actorId, explicitEpisodeIds, options));
 			this.#pending.set(actorId, next);
 			try {
 				await next;
@@ -156,6 +160,7 @@ export class PostGoalConsolidator {
 		goal: GoalRecord,
 		actorId: string,
 		explicitEpisodeIds?: readonly string[],
+		options?: { readonly distillProceduralStrategy?: boolean | undefined },
 	): Promise<void> {
 		try {
 			const notebookKey = resolveGoalNotebookKey({
@@ -169,15 +174,19 @@ export class PostGoalConsolidator {
 				targetId: goal.targetId,
 			});
 			const ownerId = notebookProjectOwnerId(notebookKey);
-			if (
-				await this.#port.hasRevisionWithActor({
-					actorId,
-					ownerId,
-					vfsPath: OUTCOME_VFS_FILENAME,
-				})
-			) {
+			const outcomeAlreadyWritten = await this.#port.hasRevisionWithActor({
+				actorId,
+				ownerId,
+				vfsPath: OUTCOME_VFS_FILENAME,
+			});
+			const shouldDistill =
+				(options?.distillProceduralStrategy ?? this.#port.distillProceduralStrategy ?? false) &&
+				goal.ownerIsAdmin !== false;
+
+			if (outcomeAlreadyWritten && !shouldDistill) {
 				return;
 			}
+
 			const discovered =
 				explicitEpisodeIds ??
 				(await this.#port.listRecentEpisodeIds?.(goal.sessionId, 8).catch(() => [])) ??
@@ -185,24 +194,71 @@ export class PostGoalConsolidator {
 			const sourceEpisodeIds = [
 				...new Set(discovered.map((id) => id.trim()).filter((id) => id.length > 0)),
 			];
-			const path = `/projects/${ownerId}/${OUTCOME_VFS_FILENAME}`;
-			await this.#port.patch({
-				actorId,
-				actorKind: "system",
-				content: buildOutcomeMarkdown(goal, sourceEpisodeIds),
-				operation: "append",
-				path,
-				sessionId: goal.sessionId,
-				...(sourceEpisodeIds.length === 0 ? {} : { sourceEpisodeIds }),
-			});
-			await this.#port.audit?.({
-				action: "goal.notebook.outcome_consolidated",
-				actorKind: "system",
-				payload: { episodeCount: sourceEpisodeIds.length, path, status: goal.status },
-				result: "ok",
-				targetId: goal.id,
-				targetKind: "goal",
-			});
+
+			if (!outcomeAlreadyWritten) {
+				const path = `/projects/${ownerId}/${OUTCOME_VFS_FILENAME}`;
+				await this.#port.patch({
+					actorId,
+					actorKind: "system",
+					content: buildOutcomeMarkdown(goal, sourceEpisodeIds),
+					operation: "append",
+					path,
+					sessionId: goal.sessionId,
+					...(sourceEpisodeIds.length === 0 ? {} : { sourceEpisodeIds }),
+				});
+				await this.#port.audit?.({
+					action: "goal.notebook.outcome_consolidated",
+					actorKind: "system",
+					payload: { episodeCount: sourceEpisodeIds.length, path, status: goal.status },
+					result: "ok",
+					targetId: goal.id,
+					targetKind: "goal",
+				});
+			}
+
+			if (shouldDistill) {
+				const distilled = distillProceduralStrategyCard({
+					goal,
+					projectOwnerId: ownerId,
+					sourceEpisodeIds,
+				});
+				if (
+					distilled.status === "accepted" &&
+					distilled.path !== undefined &&
+					distilled.vfsPath !== undefined &&
+					distilled.content !== undefined
+				) {
+					const proceduralActorId = `${actorId}:procedural`;
+					const proceduralAlreadyWritten = await this.#port.hasRevisionWithActor({
+						actorId: proceduralActorId,
+						ownerId,
+						vfsPath: distilled.vfsPath,
+					});
+					if (!proceduralAlreadyWritten) {
+						await this.#port.patch({
+							actorId: proceduralActorId,
+							actorKind: "system",
+							content: distilled.content,
+							operation: "append",
+							path: distilled.path,
+							sessionId: goal.sessionId,
+							...(sourceEpisodeIds.length === 0 ? {} : { sourceEpisodeIds }),
+						});
+						await this.#port.audit?.({
+							action: "goal.notebook.procedural_distilled",
+							actorKind: "system",
+							payload: {
+								episodeCount: sourceEpisodeIds.length,
+								outcome: distilled.outcome,
+								path: distilled.path,
+							},
+							result: "ok",
+							targetId: goal.id,
+							targetKind: "goal",
+						});
+					}
+				}
+			}
 		} catch (error) {
 			this.#warn(goal, error);
 		}
