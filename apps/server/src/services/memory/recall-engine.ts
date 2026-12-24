@@ -4,6 +4,7 @@ import { memories, memoryVfsChunks, memoryVfsNodes } from "@tsukaima/db";
 import { previewText } from "../../logging.ts";
 import { parseWarmState } from "./consolidation-parser.ts";
 import { readableMemorySessionIds, resolveGoalMemoryLineage } from "./goal-lineage.ts";
+import { getCachedPprAssociativeIndex } from "./ppr-associative-index.ts";
 import { chatSessionIds, loadSession, warmKeyForSession } from "./session-ownership.ts";
 import {
 	combine,
@@ -32,6 +33,7 @@ import { cosineFloat32, decodeFloat32Blob, encodeFloat32Blob } from "./vfs/sync-
 export const QUERY_EMBED_TIMEOUT_MS = 60;
 const QUERY_EMBED_CACHE_MAX = 64;
 const RRF_K = 60;
+const PPR_RRF_BONUS_WEIGHT = 0.08;
 
 const queryVectorCache = new Map<string, Float32Array>();
 
@@ -223,9 +225,7 @@ function rrfRankMap(entries: readonly [string, number][]): Map<string, number> {
 
 /**
  * Bounded Hybrid Recall: FTS5 trigram match + lexical token scoring + 60ms query embedding
- * against Float32 Markdown section chunks (with legacy summary fallback), fused via RRF (k=60).
- * Degrades cleanly in 0ms to lexical-only when no vectors exist, no provider is configured, or
- * the 60ms query-embedding budget expires.
+ * against Float32 Markdown section chunks + LRU-cached in-RAM CSR Personalized PageRank bonus.
  */
 export async function recallMemories(
 	ctx: MemoryRuntimeContext,
@@ -330,8 +330,26 @@ export async function recallMemories(
 		}
 	}
 
+	let pprScores = new Map<string, number>();
+	if (candidates.length >= 3 && tokens.length >= 2) {
+		const pprIndex = getCachedPprAssociativeIndex(
+			candidates.map((memory) => ({
+				id: memory.id,
+				text: `${memory.summary}\n${memory.content ?? ""}`,
+			})),
+		);
+		const seedPassageIds = [...lexicalById.entries()]
+			.filter(([, lex]) => lex > 0)
+			.toSorted((a, b) => b[1] - a[1])
+			.slice(0, 3)
+			.map(([id]) => id);
+		pprScores = pprIndex.score(rawQuery, { iterations: 4, seedPassageIds });
+	}
+
 	const lexicalRrf = rrfRankMap([...lexicalById.entries()]);
 	const vectorRrf = rrfRankMap([...vectors.entries()]);
+	const pprRrf = rrfRankMap([...pprScores.entries()]);
+	const usePpr = pprRrf.size > 0;
 	const rrfScale = RRF_K + 1;
 
 	const ranked = candidates.map((memory) => {
@@ -339,15 +357,17 @@ export async function recallMemories(
 		const vector = vectors.get(memory.id) ?? 0;
 		const recency = recencyScore(memory.updatedAt, nowDate);
 		const pinned = memory.pinned === 1 ? 0.2 : 0;
-		const fusedRrf =
+		const baseRrf =
 			((ftsRankById.get(memory.id) ?? 0) +
 				(lexicalRrf.get(memory.id) ?? 0) +
 				(vectorRrf.get(memory.id) ?? 0)) *
 			(rrfScale / 3);
+		const pprBonus = usePpr ? (pprRrf.get(memory.id) ?? 0) * rrfScale * PPR_RRF_BONUS_WEIGHT : 0;
 		const score =
 			lexical * RECALL_WEIGHTS.lexical +
 			vector * RECALL_WEIGHTS.vector +
-			fusedRrf * 0.25 +
+			baseRrf * 0.25 +
+			pprBonus +
 			memory.importance * RECALL_WEIGHTS.importance +
 			recency * RECALL_WEIGHTS.recency +
 			pinned;
@@ -371,6 +391,7 @@ export async function recallMemories(
 		returnedCount: selected.length,
 		tokenCount: tokens.length,
 		usedEmbeddings: vectors.size > 0,
+		usedPpr: usePpr,
 	});
 	return selected;
 }
