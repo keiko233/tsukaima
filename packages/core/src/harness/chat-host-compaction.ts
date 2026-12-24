@@ -23,6 +23,7 @@ import {
 	microcompactToolPayloads,
 	type EpisodeStorePort,
 } from "./microcompact.ts";
+import { stripPersonaContractAnchor } from "./persona-anchor.ts";
 
 export interface ThreeTierCompactionSessionApi {
 	replaceTranscript: (
@@ -46,7 +47,78 @@ export interface ThreeTierCompactionDeps {
 		readonly adapter: AnyTextAdapter;
 		readonly modelRef: { readonly modelId: string; readonly providerId: string };
 	}>;
+	readonly resolvePersonaAnchor?:
+		| ((conversationId: string) => Promise<string | undefined> | string | undefined)
+		| undefined;
 	readonly safeReadConversationKind: (conversationId: string) => Promise<string | undefined>;
+}
+
+async function resolveSafePersonaAnchorText(
+	deps: ThreeTierCompactionDeps,
+	conversationId: string,
+): Promise<string | undefined> {
+	if (deps.resolvePersonaAnchor === undefined) return undefined;
+	try {
+		const raw = await deps.resolvePersonaAnchor(conversationId);
+		const trimmed = raw?.trim() ?? "";
+		return trimmed.length > 0 ? trimmed : undefined;
+	} catch (error) {
+		deps.logger.warn("Post-compaction persona anchor resolution failed", {
+			conversationId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return undefined;
+	}
+}
+
+function stripPriorAnchorsFromMessages(messages: readonly ModelMessage[]): ModelMessage[] {
+	const cleaned: ModelMessage[] = [];
+	for (const msg of messages) {
+		if (msg.role !== "user" || typeof msg.content !== "string") {
+			cleaned.push(msg);
+			continue;
+		}
+		if (extractCompactionSummaryFromMessage(msg) !== undefined) {
+			const summary = extractCompactionSummaryFromMessage(msg);
+			if (summary !== undefined) {
+				cleaned.push({
+					...msg,
+					content: formatCompactionSummary(stripPersonaContractAnchor(summary)),
+				});
+			}
+			continue;
+		}
+		const stripped = stripPersonaContractAnchor(msg.content);
+		if (stripped.length === 0) continue;
+		cleaned.push(stripped === msg.content ? msg : { ...msg, content: stripped });
+	}
+	return cleaned;
+}
+
+function formatSummaryMessageWithAnchor(
+	summary: string,
+	anchorText: string | undefined,
+): ModelMessage {
+	const formattedSummary = formatCompactionSummary(stripPersonaContractAnchor(summary));
+	return {
+		content: anchorText === undefined ? formattedSummary : `${formattedSummary}\n\n${anchorText}`,
+		role: "user",
+	};
+}
+
+function attachAnchorWithoutConsecutiveUserTurn(
+	messages: readonly ModelMessage[],
+	anchorText: string | undefined,
+): ModelMessage[] {
+	if (anchorText === undefined) return [...messages];
+	if (messages.length === 0) return [{ content: anchorText, role: "user" }];
+	const first = messages[0]!;
+	if (first.role === "user" && typeof first.content === "string") {
+		const base = stripPersonaContractAnchor(first.content);
+		const mergedContent = base.length > 0 ? `${anchorText}\n\n${base}` : anchorText;
+		return [{ ...first, content: mergedContent }, ...messages.slice(1)];
+	}
+	return [{ content: anchorText, role: "user" }, ...messages];
 }
 
 function selectKeptTailMessages(
@@ -108,7 +180,7 @@ export async function executeThreeTierCompaction(
 	instructions?: string,
 ): Promise<CompactConversationResult> {
 	const messages = await sessionApi.transcript();
-	const active = activeModelMessages(messages);
+	const active = stripPriorAnchorsFromMessages(activeModelMessages(messages));
 	if (active.length === 0) {
 		return { compacted: false, entryId: null, submissionId: null };
 	}
@@ -142,6 +214,9 @@ export async function executeThreeTierCompaction(
 
 	const policyState = await deps.readPolicyState(conversationId);
 	const compPolicy = policyState.policy.compaction;
+	const rawPriorSummary = previousSummaryFromModelMessages(messages);
+	const priorSummary =
+		rawPriorSummary === undefined ? undefined : stripPersonaContractAnchor(rawPriorSummary);
 
 	// Stage B: Zero-LLM deterministic microcompaction of stale bulky tool results.
 	const micro = microcompactToolPayloads(active, {
@@ -154,11 +229,14 @@ export async function executeThreeTierCompaction(
 		compPolicy.triggerTokens > 0 &&
 		micro.estimatedTokensAfter < compPolicy.triggerTokens
 	) {
-		const priorBaseline = previousSummaryFromModelMessages(messages);
+		const anchorText = await resolveSafePersonaAnchorText(deps, conversationId);
+		const bodyWithoutHeadSummary = micro.messages.filter(
+			(msg, idx) => !(idx === 0 && extractCompactionSummaryFromMessage(msg) !== undefined),
+		);
 		const nextTranscript: ModelMessage[] =
-			priorBaseline === undefined
-				? micro.messages
-				: [{ content: formatCompactionSummary(priorBaseline), role: "user" }, ...micro.messages];
+			priorSummary !== undefined
+				? [formatSummaryMessageWithAnchor(priorSummary, anchorText), ...bodyWithoutHeadSummary]
+				: attachAnchorWithoutConsecutiveUserTurn(bodyWithoutHeadSummary, anchorText);
 		await sessionApi.replaceTranscript(nextTranscript, { compaction: true });
 		await persistCompactionStats(deps.metadata, conversationId, nextTranscript);
 		return {
@@ -169,7 +247,7 @@ export async function executeThreeTierCompaction(
 	}
 
 	const workingActive = micro.changed ? micro.messages : active;
-	const previousSummary = previousSummaryFromModelMessages(messages);
+	const previousSummary = priorSummary;
 	const transcript = chatTranscriptFromModelMessages(workingActive).trim();
 	if (transcript.length === 0 && previousSummary === undefined) {
 		return { compacted: false, entryId: null, submissionId: null };
@@ -190,10 +268,8 @@ export async function executeThreeTierCompaction(
 		if (pointerHeader === undefined || pointerHeader.trim().length === 0) {
 			return { compacted: false, entryId: null, submissionId: null };
 		}
-		const breakerMsg: ModelMessage = {
-			content: formatCompactionSummary(pointerHeader),
-			role: "user",
-		};
+		const anchorText = await resolveSafePersonaAnchorText(deps, conversationId);
+		const breakerMsg = formatSummaryMessageWithAnchor(pointerHeader, anchorText);
 		const nextTranscript = [breakerMsg, ...kept];
 		await sessionApi.replaceTranscript(nextTranscript, { compaction: true });
 		await persistCompactionStats(deps.metadata, conversationId, nextTranscript, pointerHeader);
@@ -258,14 +334,13 @@ export async function executeThreeTierCompaction(
 		return { compacted: false, entryId: null, submissionId: null };
 	}
 
-	const summaryMessage: ModelMessage = {
-		content: formatCompactionSummary(summary),
-		role: "user",
-	};
+	const cleanSummary = stripPersonaContractAnchor(summary);
+	const anchorText = await resolveSafePersonaAnchorText(deps, conversationId);
+	const summaryMessage = formatSummaryMessageWithAnchor(cleanSummary, anchorText);
 	const kept = selectKeptTailMessages(workingActive, compPolicy.keepRecentTokens);
 	const finalTranscript = [summaryMessage, ...kept];
 	await sessionApi.replaceTranscript(finalTranscript, { compaction: true });
-	await persistCompactionStats(deps.metadata, conversationId, finalTranscript, summary);
+	await persistCompactionStats(deps.metadata, conversationId, finalTranscript, cleanSummary);
 	return {
 		compacted: true,
 		entryId: `compact:${Date.now()}`,
