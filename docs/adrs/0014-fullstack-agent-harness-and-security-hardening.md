@@ -1,0 +1,42 @@
+# ADR 0014: Full-Stack Agent Harness, Group Social Deference, Duplex Anti-TOCTOU, Symbolic Privilege Narrowing, and Associative Memory Evolution
+
+- Status: Accepted
+- Date: 2026-12-24
+- Related: [ADR 0010](0010-tanstack-ai-harness.md), [ADR 0011](0011-goal-execution-surface.md), [ADR 0012](0012-goal-notebook-memory.md), [ADR 0013](0013-tiered-episode-vfs-memory.md), [Full-Stack 2026 Literature Hardening Spec](../specs/fullstack-2026-literature-hardening.md), [Tiered Memory and Lossless Harness Spec](../specs/tiered-memory-and-lossless-harness.md), [Realtime Co-Pilot Spec](../specs/realtime-copilot-and-live-interactions.md)
+
+## Context
+
+Following the `v0.68.0` L0/L1/L2 Tiered Memory & Lossless Harness Compaction roll-out ([ADR 0013](0013-tiered-episode-vfs-memory.md)), a cross-subsystem audit of 2025-2026 empirical agent systems research exposed six architectural gaps across Tsukaima's runtime surfaces:
+
+1. **Tool-Output Supersession, Error Eviction & Post-Compaction Persona Drift**: Empirical coding/agent trajectories show `64.3%` of tool-output history becomes superseded by later reads/writes to the same target (_Contexture_, `arXiv:2611.26980`), yet naive mid-prefix pruning busts provider prefix KV-caches (_Building Manus_) or prematurely evicts unresolved error diagnostics (_The Complexity Trap_, `arXiv:2508.21433`). Furthermore, LLM transcript compaction does not reset accumulated `~19%` persona register drift (_ContextEcho_, `arXiv:2605.24279`) and in-character dialogue before tool calls degrades tool parameter fidelity (_CSC Role-Play_, `arXiv:2509.00482`).
+2. **OneBot Multi-Party Over-Intervention**: Binary `REPLY|SKIP` group gating causes proactive bots to chime in prematurely on transient disagreements that humans resolve within 1-2 turns (_ProACT_, `arXiv:2607.03730`; _Jarvis_, `arXiv:2610.07506`; _Read the Room_).
+3. **Budget-Blind Goal Loops & Ad-Hoc Rollback**: Long-horizon Goal sessions without explicit budget telemetry burn unnecessary exploratory turns (_BATS_, `arXiv:2511.17006`, COLM 2026), while LLM-improvised rollback after mid-saga failure compounds partial state corruption (_RAC_, `arXiv:2605.03409`) and single-trial `pass@1` masks multi-turn state divergence (_`τ²-Bench`_, `arXiv:2506.07982`, ICLR 2026).
+4. **Realtime Duplex Backchannel False Cancels & GUI Visual TOCTOU**: Short acknowledgments (`<= 600ms`, `"嗯"`, `"uh-huh"`) prematurely abort System-2 background tasks (_LiveAct_, `arXiv:2612.32383`; _SALMONN-duo_, `arXiv:2609.34247`), while async pop-ups or window transitions between observation `T_o` and actuation `T_a` create visual action-rebinding risk (_Zero-Permission Manipulation_, `arXiv:2601.12349`; _CommitJIT_, `arXiv:2611.39728`) and single-image high-res GUI grounding misses small controls (_UI-AGILE_, `arXiv:2507.22025`).
+5. **Cross-Peer Indirect Prompt Injection & Memory Poisoning**: Static per-surface tool allowlists cannot block mid-turn exfiltration once a session has ingested both sensitive private state and untrusted peer/OCR/audio input (_Progent_, `arXiv:2504.11703`; _FIDES_, `arXiv:2505.23643`; _MMPIBench_, `arXiv:2609.09404`), nor can unvetted memory promotion resist query-only bridging/imitation poisoning (_MINJA_, `arXiv:2503.03704`; _MemoryGraft_, `arXiv:2512.16962`; _MemSentry_, `arXiv:2609.08747`).
+6. **Procedural Strategy Loss, Flat Temporal Decay & Multi-Hop Recall Gaps**: Completed and deterministically failed Goals did not distill reusable strategy/pitfall playbooks (_ReasoningBank_, `arXiv:2509.25140`; _SKILL-KD_, `arXiv:2607.28048`; _`Mem^p`_, `arXiv:2508.06433`), memory retention lacked bi-layer Ebbinghaus decay with pinned-constraint immunity (_FadeMem_, `arXiv:2601.18642`; _RD-Forget_, `arXiv:2609.10263`) and single-modality VLM selection (_SwitchMem_, `arXiv:2610.17928`), and hybrid recall lacked zero-DB multi-hop associative linking (_HippoRAG 2_, `arXiv:2502.14802`; _Zep_, `arXiv:2501.13956`).
+
+## Decision
+
+Adopt six zero-external-service, deterministic runtime hardening pillars across `@tsukaima/core`, `@tsukaima/server`, and `plugins/device-control`:
+
+1. **KV-Cache-Safe Tool Supersession & Post-Compaction Persona Anchor (`packages/core/src/harness/`)**:
+   - Canonicalize tool-call JSON keys recursively (`Object.create(null)`, depth/node bounded), track read/write/exec target supersession with a 2-round grace window (`DEFAULT_SUPERSESSION_GRACE_ROUNDS = 2`), protect unresolved failed tool payloads via full-string stub validation until superseded by a passing call to the same target, and gate mid-prefix batch commits via `shouldCommitSupersessionBatch`.
+   - Embed deterministic, XML-escaped `<persona-contract-anchor>` (`A-Anchor` + `Action-First` tool contract) directly inside the single head compaction summary/turn message while stripping prior anchors before summarization so zero consecutive `user` turns or summary re-ingestion occur.
+2. **Shared-Prefix Group Proactive Deference (`apps/server/src/services/group-proactive-*.ts`)**:
+   - Format volatile-timestamp-free numbered group transcripts (`[S0]..[Sn]`) with anti-spoofing marker neutralization for single-prefill Breakdown Monitor + Self-Repair prompts, map ProACT's 8 breakdowns 1:1 to internal repair skills (stripped to fixed point before outbound dispatch), verify human self-repair (`>= 0.60` CJK-bigram/Latin content overlap + exact code/number preservation), and enforce `τ = 2` persistence and `ρ = 6` turn cooldown in `GroupProactiveDeferenceLedger`.
+3. **BATS Goal Budget Tracker, Deterministic LIFO Saga & `τ²-Bench` `pass^k` (`apps/server/src/services/goals/goal-budget-and-saga.ts`)**:
+   - Render timestamp-free `<goal-budget-tracker>` tags across `abundant | balanced | conserving | terminal` regimes, unwind registered deterministic compensations in reverse order via `GoalCompensationStack.unwindLifo()` without LLM-invented rollback, and compute overflow-free combinatorial `pass^k`.
+4. **Realtime Fast/Slow Turn-Fence Coordinator, CommitJIT Guard & Decomposed Grounding**:
+   - Filter `<= 600ms` CJK/EN backchannels (`<|wait|>`) from genuine barge-ins (`<|listen|>`) in `DuplexFastSlowCoordinator` under the `4,500ms` slow-task ceiling and `-0.2` redundant-delegation penalty.
+   - Enforce fail-closed pre-commit identity/occlusion/provenance checks, `0.2x` outer-chrome `Dim-the-Chrome` ROI luminance/a11y drift checks (`commit-jit-guard.ts`, wired into `evaluateStaleCallGate`), and high-resolution (`>= 1,600px`) overlapping tile planning + consensus centroid adjudication (`plugins/device-control/src/decomposed-grounding.ts`).
+5. **Sub-Millisecond Symbolic Privilege Proxy & Pre-Persistence Memory Quarantine (`apps/server/src/services/security/`)**:
+   - Track monotonic session integrity (`trusted_owner > verified_system > untrusted_peer > untrusted_media_ocr_audio > untrusted_external`) and restricted reader sets in `InformationFlowTracker`, dynamically narrowing egress, cross-chat forwarding, and admin/device mutation in `< 1ms` via precompiled `SymbolicPrivilegeProxy` rules without penalizing benign peer-only group chats.
+   - Quarantine untrusted writes to protected scopes/paths (normalized via `posix.normalize`, including `/projects/*/procedural`) and bilingual (`zh-cn`/`en`) MINJA/MemoryGraft/exfiltration payloads in `evaluateMemoryPromotionQuarantine`.
+6. **Procedural Strategy Distillation, FadeMem Bi-Layer Decay & In-RAM CSR PPR (`apps/server/src/services/memory/`)**:
+   - Distill completed Goals and non-transient failed Goals into chrooted `/projects/<ownerId>/procedural/<slug>.md` cards (`k <= 3` retrieval cap, Unicode CJK slug preservation, independent `:procedural` revision idempotency in `PostGoalConsolidator`).
+   - Model FadeMem SML (`5.02d`) / LML (`11.25d`) retention with pinned/directive exemption, 4-way soft supersession (`hardDelete: false`), `reuse >= 2` Sleep-time gating, SwitchMem single-modality selection, and LRU-cached in-RAM CSR Personalized PageRank (`< 2ms`, dangling-mass conserving) as a non-diluting associative RRF bonus in `recallMemories`.
+
+## Consequences
+
+- Prefix KV-cache reuse, Flash-tier error recovery, post-compaction persona fidelity, and OneBot group social appropriateness improve simultaneously with zero hardcoded fallback replies.
+- Single-file `domain.sqlite` WAL portability (`tools/ops/backup-drill.ts`), strict 4-surface tool isolation, `< 4,500ms` Realtime ceilings, and all `tools/ops/file-budget.ts` module line budgets (`0` new soft warnings) remain intact.
