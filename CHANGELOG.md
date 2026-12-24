@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.69.1] - 2026-12-24
+
+### Fixed
+- server: pass schemas and arguments to maintenance workspace tools (#365) (efe26df9)
+
 ## [0.69.0] - 2026-12-24
 
 ### Added
