@@ -132,7 +132,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"apps/server/tests/batch-4-scheduling.test.ts": 1361,
 	"apps/server/tests/chat-self-tune-tools.test.ts": 1144,
 	"apps/server/tests/context-provider.test.ts": 2228,
-	"apps/server/tests/data-hygiene.test.ts": 938,
 	"apps/server/tests/memory-service.test.ts": 1025,
 	"apps/server/tests/reply-recovery.test.ts": 978,
 	"apps/server/tests/sticker-meme.test.ts": 944,

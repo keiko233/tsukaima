@@ -1,3 +1,4 @@
+import type { AnyTool } from "@tanstack/ai";
 import { Type } from "typebox";
 import type { DurableExtension, DurableToolRegistration } from "@tsukaima/core";
 import type {
@@ -11,6 +12,7 @@ import type { Logger } from "../logging.ts";
 import { record } from "../records.ts";
 import type { ResolvedImCallerContext } from "./im-caller-context.ts";
 import type { ToolCompressionService } from "./tool-compression.ts";
+import { defineWorkspaceTool } from "./workspace-tool-definition.ts";
 
 export const TOOL_COMPRESSION_ADMIN_EXTENSION_NAME = "tsukaima-tool-compression-tools";
 export const TOOL_COMPRESSION_ADMIN_TOOL_NAMES = [
@@ -132,47 +134,18 @@ function summarizeCatalog(
 	};
 }
 
-interface WorkspaceToolDefinition<TParams = unknown> {
-	readonly description: string;
-	execute(
-		toolCallId: string,
-		args: TParams,
-		signal?: AbortSignal,
-		onUpdate?: unknown,
-		ctx?: unknown,
-	): Promise<unknown> | unknown;
-	readonly label: string;
-	readonly name: string;
-	readonly parameters: unknown;
-}
-
-function defineTool<TParams = Record<string, unknown>>(
-	definition: WorkspaceToolDefinition<TParams>,
-): WorkspaceToolDefinition<TParams> {
-	return definition;
-}
-
-function workspaceResult(value: unknown) {
-	return {
-		content: [
-			{ text: typeof value === "string" ? value : JSON.stringify(value), type: "text" as const },
-		],
-		details: undefined,
-	};
-}
-
 /**
  * Tools attached to coding workspaces so a spawned Workspace Agent can inspect original tool
  * descriptions + parameter schemas and write compressed descriptions straight to the database.
  */
 export function createWorkspaceToolCompressionTools(
 	service: Pick<ToolCompressionService, "getState" | "resetOverride" | "saveOverride">,
-): WorkspaceToolDefinition[] {
+): AnyTool[] {
 	return [
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"List tools tracked for description compression with token counts, source kind, and status (uncompressed, compressed, stale, disabled).",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				const input = record(args);
 				const state = await service.getState();
 				const sourceKind =
@@ -188,17 +161,14 @@ export function createWorkspaceToolCompressionTools(
 					input.status === "disabled"
 						? input.status
 						: undefined;
-				return workspaceResult(
-					summarizeCatalog(state, {
-						...(input.onlyPending === true ? { onlyPending: true } : {}),
-						...(sourceKind === undefined ? {} : { sourceKind }),
-						...(status === undefined ? {} : { status }),
-					}),
-				);
+				return summarizeCatalog(state, {
+					...(input.onlyPending === true ? { onlyPending: true } : {}),
+					...(sourceKind === undefined ? {} : { sourceKind }),
+					...(status === undefined ? {} : { status }),
+				});
 			},
-			label: "Tool compression list",
 			name: "tool_compression_list",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				onlyPending: Type.Optional(Type.Boolean()),
 				sourceKind: Type.Optional(
 					Type.Union([Type.Literal("mcp"), Type.Literal("plugin"), Type.Literal("builtin")]),
@@ -213,10 +183,10 @@ export function createWorkspaceToolCompressionTools(
 				),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Read the full original description, parameter summary, current compressed description, and hash/status of one tool.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				const input = record(args);
 				const toolName = typeof input.toolName === "string" ? input.toolName.trim() : "";
 				if (toolName.length === 0) throw new Error("toolName is required");
@@ -225,18 +195,17 @@ export function createWorkspaceToolCompressionTools(
 					(tool) => tool.name === toolName || tool.modelName === toolName,
 				);
 				if (entry === undefined) throw new Error(`Unknown tool: ${toolName}`);
-				return workspaceResult(entry);
+				return entry;
 			},
-			label: "Tool compression get",
 			name: "tool_compression_get",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				toolName: Type.String(),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Save a compressed description override for one tool into the database. Takes effect immediately on subsequent model turns.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				const input = record(args);
 				const toolName = typeof input.toolName === "string" ? input.toolName.trim() : "";
 				const compressedDescription =
@@ -254,32 +223,30 @@ export function createWorkspaceToolCompressionTools(
 				const saved = state.tools.find(
 					(tool) => tool.name === toolName || tool.modelName === toolName,
 				);
-				return workspaceResult({
+				return {
 					saved,
 					totalSavedTokens: state.alert.totalSavedTokens,
-				});
+				};
 			},
-			label: "Tool compression save",
 			name: "tool_compression_save",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				compressedDescription: Type.String(),
 				enabled: Type.Optional(Type.Boolean()),
 				toolName: Type.String(),
 			}),
 		}),
-		defineTool({
+		defineWorkspaceTool({
 			description:
 				"Reset one tool's compressed description override back to its original description.",
-			execute: async (_id, args) => {
+			execute: async (args) => {
 				const input = record(args);
 				const toolName = typeof input.toolName === "string" ? input.toolName.trim() : "";
 				if (toolName.length === 0) throw new Error("toolName is required");
 				const state = await service.resetOverride(toolName);
-				return workspaceResult({ alert: state.alert, reset: toolName });
+				return { alert: state.alert, reset: toolName };
 			},
-			label: "Tool compression reset",
 			name: "tool_compression_reset",
-			parameters: Type.Object({
+			inputSchema: Type.Object({
 				toolName: Type.String(),
 			}),
 		}),
