@@ -50,6 +50,7 @@ import type {
 } from "@tsukaima/sdk";
 import { isAdminMcpCaller, mcpCallerIdentity } from "./auth.ts";
 import { hasMediaInputSchema, McpMediaBridge } from "./media-bridge.ts";
+import { createMcpSecurityGuard } from "./security-guard.ts";
 
 /** One normalized MCP content block; images stay base64 so a model can see them directly. */
 export type McpToolContent =
@@ -93,14 +94,9 @@ const DEFAULT_CLIENT_NAME = "tsukaima";
 const DEFAULT_CLIENT_VERSION = "0.1.0";
 const MAX_TOOL_PAGES = 20;
 
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
-/** Error text is bounded before it reaches logs or the WebUI. */
-function shortMessage(error: unknown): string {
-	return errorMessage(error).slice(0, 256);
-}
+const errorMessage = (error: unknown): string =>
+	error instanceof Error ? error.message : String(error);
+const shortMessage = (error: unknown): string => errorMessage(error).slice(0, 256);
 
 function withOptional<T extends Record<string, unknown>>(
 	base: T,
@@ -582,12 +578,14 @@ export class McpManager {
 	readonly #oauthStore: McpOAuthStore;
 	readonly #mediaBridge: McpMediaBridge | undefined;
 	readonly #records = new Map<string, McpServerRecord>();
+	readonly #guard: ReturnType<typeof createMcpSecurityGuard>;
 	#callbackDisposer: (() => void) | undefined;
 	#started = false;
 
 	constructor(options: McpManagerOptions) {
 		this.#options = options;
 		this.#oauthStore = new McpOAuthStore(options.storage);
+		this.#guard = createMcpSecurityGuard(options.logger);
 		this.#mediaBridge = options.media === undefined ? undefined : new McpMediaBridge(options.media);
 	}
 
@@ -975,6 +973,7 @@ export class McpManager {
 		if (client === undefined || record.state !== "connected") {
 			throw new Error(`MCP server ${serverId} is not connected`);
 		}
+		this.#guard.assertArgs(serverId, toolName, args);
 		const timeoutMs = record.config.timeoutMs;
 		const controller = new AbortController();
 		const callerAborted = (): boolean => signal?.aborted === true;
@@ -994,19 +993,11 @@ export class McpManager {
 			const result = (await client.callTool(
 				{ arguments: staged?.args ?? args, name: toolName },
 				undefined,
-				{
-					signal: controller.signal,
-					timeout: timeoutMs,
-				},
+				{ signal: controller.signal, timeout: timeoutMs },
 			)) as unknown as { content?: readonly unknown[]; isError?: boolean };
 			const normalized = normalizedContent(result.content ?? []);
 			const isError = result.isError === true;
-			if (this.#mediaBridge === undefined) {
-				return {
-					content: normalized,
-					isError,
-				};
-			}
+			if (this.#mediaBridge === undefined) return { content: normalized, isError };
 			const ingested = await this.#mediaBridge.ingestToolOutput({
 				content: normalized,
 				conversationId,
@@ -1220,7 +1211,10 @@ export class McpManager {
 			}
 			return;
 		}
-		for (const tool of toolNamesFor(record.config, record.tools)) {
+		for (const tool of this.#guard.filterTools(
+			record.config.id,
+			toolNamesFor(record.config, record.tools),
+		)) {
 			const canonical = canonicalToolName(record.config.id, tool.name);
 			try {
 				this.#options.registerTool(this.#pluginTool(record.config, tool));
