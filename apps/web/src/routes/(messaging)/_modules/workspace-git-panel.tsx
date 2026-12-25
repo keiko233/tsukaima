@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
+import { renderWorkspaceCodeHtml } from "@/lib/workspace-shiki";
 import { m } from "@/paraglide/messages";
 
 function gitStatusClass(status: string): string {
@@ -18,16 +19,7 @@ function HighlightedCode({ code, language }: { code: string; language: string })
 	const highlighted = useQuery({
 		queryKey: ["workspace-code", language, code],
 		gcTime: 0,
-		queryFn: async () => {
-			const { bundledLanguages, codeToHtml } = await import("shiki");
-			const lang = Object.hasOwn(bundledLanguages, language)
-				? (language as keyof typeof bundledLanguages)
-				: "text";
-			return codeToHtml(code, {
-				lang,
-				themes: { dark: "github-dark", light: "github-light" },
-			});
-		},
+		queryFn: () => renderWorkspaceCodeHtml(code, language),
 	});
 	if (highlighted.data === undefined) return <pre className="p-2">{code}</pre>;
 	return (
@@ -88,7 +80,9 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 							onClick={() => setPath(item.path)}
 							className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-muted aria-pressed:bg-muted"
 						>
-							<span className={cn("w-5 shrink-0 whitespace-pre font-mono", gitStatusClass(item.status))}>
+							<span
+								className={cn("w-5 shrink-0 whitespace-pre font-mono", gitStatusClass(item.status))}
+							>
 								{item.status}
 							</span>
 							<span className="truncate font-mono">{item.path}</span>
