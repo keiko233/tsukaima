@@ -17,6 +17,14 @@ interface MigrationFile {
 	readonly version: string;
 }
 
+export interface LoadPluginMigrationsOptions {
+	/**
+	 * When false, skip reading `.down.sql` files if all migrations in the plugin ledger are already
+	 * applied. Defaults to `true` so new migrations and tests preserve `rollbackSql` in the ledger.
+	 */
+	readonly includeRollbackSql?: boolean | undefined;
+}
+
 function isDownFile(file: string): boolean {
 	return file.endsWith(DOWN_SUFFIX);
 }
@@ -32,7 +40,7 @@ function parseMigrationFile(file: string, directory: string): MigrationFile {
 }
 
 /**
- * Load `<version>_<name>.sql` files from a plugin migration directory.
+ * Load `<version>_<name>.sql` files from a plugin migration directory in parallel.
  *
  * A file `0001_create_items.sql` has version `0001`; an optional `0001_create_items.down.sql`
  * next to it is its rollback plan. Versions are compared numerically, so `0010` runs after
@@ -41,6 +49,7 @@ function parseMigrationFile(file: string, directory: string): MigrationFile {
 export async function loadPluginMigrations(
 	pluginRoot: string,
 	declaration: PluginMigrationsDeclaration,
+	options?: LoadPluginMigrationsOptions,
 ): Promise<readonly PluginMigration[]> {
 	const root = resolve(pluginRoot);
 	const directory = resolve(root, declaration.directory);
@@ -60,15 +69,13 @@ export async function loadPluginMigrations(
 		});
 	}
 
-	const files = entries
-		.filter((entry) => entry.isFile() && !entry.name.startsWith("."))
-		.map((entry) => entry.name)
-		.filter((name) => name.endsWith(".sql") && !isDownFile(name))
+	const fileNames = new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
+	const files = [...fileNames]
+		.filter((name) => !name.startsWith(".") && name.endsWith(".sql") && !isDownFile(name))
 		.map((name) => parseMigrationFile(name, directory))
 		.toSorted((left, right) => compareMigrationVersions(left.version, right.version));
 
 	const seen = new Set<string>();
-	const migrations: PluginMigration[] = [];
 	for (const migration of files) {
 		if (seen.has(migration.version)) {
 			throw new MigrationRegistryError(
@@ -76,22 +83,30 @@ export async function loadPluginMigrations(
 			);
 		}
 		seen.add(migration.version);
-		const sql = await readFile(resolve(directory, migration.file), "utf8");
-		if (sql.trim().length === 0) {
-			throw new MigrationRegistryError(`Migration file ${migration.file} is empty`);
-		}
-		const rollbackFile = `${migration.file.slice(0, -".sql".length)}${DOWN_SUFFIX}`;
-		const rollbackSql = entries.some((entry) => entry.isFile() && entry.name === rollbackFile)
-			? await readFile(resolve(directory, rollbackFile), "utf8")
-			: undefined;
-		if (rollbackSql !== undefined && rollbackSql.trim().length === 0) {
-			throw new MigrationRegistryError(`Migration rollback file ${rollbackFile} is empty`);
-		}
-		migrations.push({
-			sql,
-			version: migration.version,
-			...(rollbackSql === undefined ? {} : { rollbackSql }),
-		});
 	}
-	return migrations;
+
+	const includeRollback = options?.includeRollbackSql !== false;
+	return await Promise.all(
+		files.map(async (migration): Promise<PluginMigration> => {
+			const rollbackFile = `${migration.file.slice(0, -".sql".length)}${DOWN_SUFFIX}`;
+			const hasRollback = includeRollback && fileNames.has(rollbackFile);
+			const [sql, rollbackSql] = await Promise.all([
+				readFile(resolve(directory, migration.file), "utf8"),
+				hasRollback
+					? readFile(resolve(directory, rollbackFile), "utf8")
+					: Promise.resolve(undefined),
+			]);
+			if (sql.trim().length === 0) {
+				throw new MigrationRegistryError(`Migration file ${migration.file} is empty`);
+			}
+			if (rollbackSql !== undefined && rollbackSql.trim().length === 0) {
+				throw new MigrationRegistryError(`Migration rollback file ${rollbackFile} is empty`);
+			}
+			return {
+				sql,
+				version: migration.version,
+				...(rollbackSql === undefined ? {} : { rollbackSql }),
+			};
+		}),
+	);
 }

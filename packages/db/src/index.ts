@@ -13,6 +13,9 @@ export async function openDomainDatabase(path: string): Promise<TsukaimaDatabase
 	database.run("PRAGMA synchronous = NORMAL");
 	database.run("PRAGMA busy_timeout = 5000");
 	database.run("PRAGMA foreign_keys = ON");
+	database.run("PRAGMA cache_size = -65536");
+	database.run("PRAGMA temp_store = MEMORY");
+	database.run("PRAGMA mmap_size = 134217728");
 	return drizzle(database, { schema });
 }
 

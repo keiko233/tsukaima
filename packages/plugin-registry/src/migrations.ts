@@ -108,16 +108,22 @@ export function compareMigrationVersions(left: string, right: string): number {
 	return 0;
 }
 
-let migrationQueue: Promise<unknown> = Promise.resolve();
+const migrationQueues = new Map<string, Promise<unknown>>();
 
-async function withMigrationLock<T>(task: () => Promise<T>): Promise<T> {
-	const previous = migrationQueue;
+async function withMigrationLock<T>(pluginId: string, task: () => Promise<T>): Promise<T> {
+	const key = sanitizePluginId(pluginId);
+	const previous = migrationQueues.get(key) ?? Promise.resolve();
 	const current = previous.catch(() => undefined).then(task);
-	migrationQueue = current.then(
+	const tail = current.then(
 		() => undefined,
 		() => undefined,
 	);
-	return await current;
+	migrationQueues.set(key, tail);
+	try {
+		return await current;
+	} finally {
+		if (migrationQueues.get(key) === tail) migrationQueues.delete(key);
+	}
 }
 
 function rowToApplied(pluginId: string, row: LedgerRow): AppliedPluginMigration {
@@ -191,7 +197,7 @@ export class MigrationRegistry {
 				skipped: validated.map((migration) => migration.version),
 			};
 		}
-		return await withMigrationLock(async () => {
+		return await withMigrationLock(pluginId, async () => {
 			const database = await this.#databases.open(pluginId);
 			ensureLedger(database);
 			const existing = this.#normalizeLegacyVersions(database, validated, readLedger(database));
@@ -277,7 +283,7 @@ export class MigrationRegistry {
 		pluginId: string,
 		options: PluginRollbackOptions = {},
 	): Promise<readonly string[]> {
-		return await withMigrationLock(async () => {
+		return await withMigrationLock(pluginId, async () => {
 			const database = await this.#databases.open(pluginId);
 			ensureLedger(database);
 			const ordered = readLedger(database)

@@ -28,15 +28,17 @@ import { DEFAULT_LOG_LEVEL, type RuntimeSettings } from "../runtime-settings.ts"
 import type { PluginSettingsStore } from "../services/plugin-settings.ts";
 
 export async function prepareLifecycleDirectories(dataDir: string): Promise<void> {
-	await mkdir(join(dataDir, "blobs"), { recursive: true });
-	await mkdir(join(dataDir, "sandbox-workspaces"), { recursive: true });
-	await mkdir(join(dataDir, "files"), { recursive: true });
-	await mkdir(join(dataDir, "skills"), { recursive: true });
-	await mkdir(join(dataDir, "mcp", "bin"), { recursive: true });
-	await mkdir(join(dataDir, "acp", "tools"), { recursive: true });
-	await mkdir(join(dataDir, "acp", "artifacts"), { recursive: true });
-	await mkdir(join(dataDir, "device-control", "adb"), { recursive: true });
-	await mkdir(join(dataDir, "device-control", "ssh"), { recursive: true });
+	await Promise.all([
+		mkdir(join(dataDir, "blobs"), { recursive: true }),
+		mkdir(join(dataDir, "sandbox-workspaces"), { recursive: true }),
+		mkdir(join(dataDir, "files"), { recursive: true }),
+		mkdir(join(dataDir, "skills"), { recursive: true }),
+		mkdir(join(dataDir, "mcp", "bin"), { recursive: true }),
+		mkdir(join(dataDir, "acp", "tools"), { recursive: true }),
+		mkdir(join(dataDir, "acp", "artifacts"), { recursive: true }),
+		mkdir(join(dataDir, "device-control", "adb"), { recursive: true }),
+		mkdir(join(dataDir, "device-control", "ssh"), { recursive: true }),
+	]);
 }
 
 export function enableDailyFileLogSink(input: {
@@ -102,8 +104,18 @@ export async function runEnabledPluginMigrations(input: {
 		if (plugin.rootDir === undefined) {
 			throw new Error(`Plugin ${pluginId} declares a migrations directory but exposes no rootDir`);
 		}
-		const migrations = await loadPluginMigrations(plugin.rootDir, plugin.manifest.migrations);
-		const result = await input.pluginMigrations.run(pluginId, migrations);
+		const upOnly = await loadPluginMigrations(plugin.rootDir, plugin.manifest.migrations, {
+			includeRollbackSql: false,
+		});
+		const preview = await input.pluginMigrations.run(pluginId, upOnly, { dryRun: true });
+		const migrations =
+			preview.pending.length === 0
+				? upOnly
+				: await loadPluginMigrations(plugin.rootDir, plugin.manifest.migrations);
+		const result =
+			preview.pending.length === 0
+				? { ...preview, dryRun: false }
+				: await input.pluginMigrations.run(pluginId, migrations);
 		if (result.applied.length > 0) {
 			input.runtimeLog.info("applied plugin migrations", {
 				pluginId,

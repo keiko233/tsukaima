@@ -1,4 +1,4 @@
-import { Api } from "grammy";
+import type { Api } from "grammy";
 import type { PluginLogger } from "@tsukaima/sdk";
 import { elapsedMs, logErrorMessage, traceLog } from "./logging.ts";
 
@@ -125,10 +125,12 @@ function telegramError(error: unknown): Error {
 
 /** Thin Bot API client built on grammY's typed `Api` class. */
 export class TelegramStickerClient implements TelegramStickerSource {
-	readonly #api: Api;
+	#apiPromise: Promise<Api> | null = null;
 	readonly #apiRoot: string;
+	readonly #customFetch: typeof fetch | undefined;
 	readonly #fetch: typeof fetch;
 	readonly #logger: PluginLogger | undefined;
+	readonly #timeoutSeconds: number;
 	readonly #token: string;
 
 	constructor(options: TelegramStickerClientOptions) {
@@ -137,19 +139,30 @@ export class TelegramStickerClient implements TelegramStickerSource {
 		this.#token = token;
 		this.#logger = options.logger;
 		this.#apiRoot = normalizeApiBaseUrl(options.apiBaseUrl);
+		this.#customFetch = options.fetch;
 		this.#fetch = options.fetch ?? fetch;
-		this.#api = new Api(token, {
-			apiRoot: this.#apiRoot,
-			...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-			timeoutSeconds: Math.max(5, options.timeoutSeconds ?? 60),
-		});
+		this.#timeoutSeconds = Math.max(5, options.timeoutSeconds ?? 60);
+	}
+
+	#getApi(): Promise<Api> {
+		if (this.#apiPromise === null) {
+			this.#apiPromise = import("grammy").then(
+				({ Api: GrammyApi }) =>
+					new GrammyApi(this.#token, {
+						apiRoot: this.#apiRoot,
+						...(this.#customFetch === undefined ? {} : { fetch: this.#customFetch }),
+						timeoutSeconds: this.#timeoutSeconds,
+					}),
+			);
+		}
+		return this.#apiPromise;
 	}
 
 	async getStickerSet(name: string): Promise<TelegramStickerSet> {
 		const startedAt = Date.now();
 		this.#logger?.debug("telegram getStickerSet started", { setName: name });
 		try {
-			const set = await this.#api.getStickerSet(name);
+			const set = await (await this.#getApi()).getStickerSet(name);
 			const isAnimated = set.stickers.some((sticker) => sticker.is_animated);
 			const isVideo = set.stickers.some((sticker) => sticker.is_video);
 			const result: TelegramStickerSet = {
@@ -194,7 +207,7 @@ export class TelegramStickerClient implements TelegramStickerSource {
 		this.#logger?.debug("telegram sticker download started", { fileId });
 		let file;
 		try {
-			file = await this.#api.getFile(fileId);
+			file = await (await this.#getApi()).getFile(fileId);
 		} catch (error) {
 			this.#logger?.warn("telegram sticker download failed", {
 				durationMs: elapsedMs(startedAt),
