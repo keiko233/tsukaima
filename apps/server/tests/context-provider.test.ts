@@ -768,7 +768,7 @@ describe("DrizzleContextProvider", () => {
 			}).renderTurnContext(adminContextRequest("admin-webui"));
 			const admin = adminSections.find((section) => section.key === "admin-capabilities");
 			expect(admin?.text).toContain("authenticated administrator");
-			expect(admin?.text).toContain("admin_exec");
+			expect(admin?.text).toContain("admin_host");
 			expect(admin?.text).toContain("skill_install");
 			expect(admin?.text).toContain("mcp_install");
 			expect(admin?.text).toContain("prompt_update");

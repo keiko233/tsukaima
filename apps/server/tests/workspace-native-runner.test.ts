@@ -523,7 +523,7 @@ describe("workspace native Pi integration", () => {
 			"workspace_send",
 			"sandbox_spawn",
 			"prompt_list",
-			"admin_exec",
+			"admin_host",
 			"settings_get",
 		]) {
 			expect(offered).not.toContain(name);
@@ -648,7 +648,7 @@ describe("workspace native Pi integration", () => {
 			"sandbox_status",
 			"sandbox_send",
 			"prompt_list",
-			"admin_exec",
+			"admin_host",
 			"settings_get",
 		]) {
 			expect(offered).not.toContain(name);

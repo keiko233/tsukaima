@@ -20,7 +20,7 @@ const UNKNOWN_BINARY = "application/octet-stream";
 /** ISO-BMFF brands of still images, which share the `ftyp` box with MP4 video. */
 const HEIF_BRANDS: ReadonlySet<string> = new Set(["avif", "avis", "heic", "heix", "mif1", "msf1"]);
 
-/** Description for the model-facing file tools, so both state the same capability. */
+/** Tells the model what `action=read` does with a media file. */
 export const LOCAL_MEDIA_READ_HINT =
 	"PNG, JPEG, GIF, and WebP files are returned as images you can see directly, and audio, video, and PDF files return a mediaId for other media tools; never send a local file to the chat just to look at it.";
 
@@ -36,7 +36,8 @@ export interface LocalMediaRead {
 	};
 }
 
-async function readFully(handle: FileHandle, length: number): Promise<Buffer> {
+/** Reads from the start of the file, up to `length` bytes or the end. */
+export async function readFully(handle: FileHandle, length: number): Promise<Buffer> {
 	const buffer = Buffer.alloc(length);
 	let offset = 0;
 	while (offset < length) {

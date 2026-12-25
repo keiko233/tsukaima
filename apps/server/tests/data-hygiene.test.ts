@@ -887,7 +887,7 @@ describe("DataHygieneService lifecycle wiring", () => {
 				"workspace_status",
 				"workspace_send",
 				"sandbox_spawn",
-				"admin_exec",
+				"admin_host",
 				"settings_get",
 			]) {
 				expect(offered).not.toContain(name);

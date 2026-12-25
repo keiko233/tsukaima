@@ -28,7 +28,6 @@ import { createApp } from "../src/app.ts";
 import type { TsukaimaLifecycle } from "../src/lifecycle.ts";
 import { createLogger } from "../src/logging.ts";
 import { createAdminHostToolRegistration } from "../src/services/admin-host-tool.ts";
-import { createAdminOpsToolsExtension } from "../src/services/admin-ops-tools.ts";
 import {
 	buildRootAuthChainFromCaller,
 	createServerAuditSink,
@@ -198,51 +197,14 @@ describe("readLocalMediaFile", () => {
 	});
 });
 
-describe("admin file tools on media files", () => {
-	test("admin_file_read attaches the image, audits only identifiers, and stores nothing when denied", async () => {
-		const { database, media, root } = await createFixture();
-		await fs.writeFile(join(root, "shot.png"), PNG);
-		await fs.writeFile(join(root, "notes.txt"), "plain text");
-		const audits: AuditEntry[] = [];
-		let allowed = false;
-		const extension = createAdminOpsToolsExtension({
-			allowedRoots: [root],
-			audit: (entry) => {
-				audits.push(entry);
-			},
-			authorize: async () => ({ allowed }),
-			logger: createLogger({ level: "error", sink: () => {} }),
-			media,
-		});
-		const tool = extension.tools!.find((entry) => entry.name === "admin_file_read")!;
-
-		const denied = await execute(tool, { path: "shot.png" });
-		expect(denied.isError).toBe(true);
-		expect(denied.output).toHaveLength(1);
-		expect(await database.select().from(mediaTable)).toEqual([]);
-
-		allowed = true;
-		const opened = await execute(tool, { path: "shot.png" });
-		expect(opened.output[1]).toEqual({ data: PNG_BASE64, mimeType: "image/png", type: "image" });
-		const { mediaId } = summaryOf(opened);
-		expect(typeof mediaId).toBe("string");
-		expect(audits.at(-1)).toMatchObject({ payload: { mediaId }, result: "ok" });
-		expect(JSON.stringify([audits, opened.output[0]])).not.toContain(PNG_BASE64);
-
-		const notes = await execute(tool, { path: "notes.txt" });
-		expect(notes.output).toHaveLength(1);
-		expect(summaryOf(notes)).toMatchObject({ content: "plain text", truncated: false });
-
-		const outside = await execute(tool, { path: "/etc/hostname" });
-		expect(outside.isError).toBe(true);
-	});
-
-	test("admin_host read attaches the image and keeps the root confinement", async () => {
-		const { directory, media, root } = await createFixture();
+describe("admin_host on media files", () => {
+	test("read attaches the image, audits only identifiers, and keeps the root confinement", async () => {
+		const { database, directory, media, root } = await createFixture();
 		await fs.writeFile(join(root, "shot.png"), PNG);
 		await fs.writeFile(join(directory, "outside.png"), PNG);
 		await fs.symlink(join(directory, "outside.png"), join(root, "link.png"));
 		const audits: AuditEntry[] = [];
+		let isAdmin = false;
 		const tool = createAdminHostToolRegistration({
 			allowedRoots: [root],
 			gate: new ToolPolicyGate({
@@ -256,15 +218,25 @@ describe("admin file tools on media files", () => {
 			media,
 			resolveAuthChain: async () =>
 				buildRootAuthChainFromCaller({
-					caller: { chatKind: "webui", isAdmin: true },
+					caller: { chatKind: "webui", isAdmin },
 					rootConversationId: CONVERSATION,
 					surface: "chat",
 				}),
 		});
+		const denied = await execute(tool, { action: "read", path: "shot.png" });
+		expect(denied.isError).toBe(true);
+		expect(denied.output).toHaveLength(1);
+		expect(await database.select().from(mediaTable)).toEqual([]);
+
+		isAdmin = true;
 		const opened = await execute(tool, { action: "read", path: "shot.png" });
 		expect(opened.output[1]).toEqual({ data: PNG_BASE64, mimeType: "image/png", type: "image" });
 		expect(summaryOf(opened)).toMatchObject({ kind: "image", ok: true });
-		expect(JSON.stringify(audits)).not.toContain(PNG_BASE64);
+		expect(audits.at(-1)).toMatchObject({
+			payload: { outcome: { mediaId: summaryOf(opened).mediaId } },
+			result: "ok",
+		});
+		expect(JSON.stringify([audits, opened.output[0]])).not.toContain(PNG_BASE64);
 
 		const escaped = await execute(tool, { action: "read", path: "link.png" });
 		expect(escaped.output).toHaveLength(1);
@@ -306,9 +278,9 @@ describe("local image reads end to end", () => {
 		const directory = await temporaryDirectory();
 		const captured: CapturedRequest[] = [];
 		const calls = [
-			{ arguments: { names: ["admin_file_read"] }, name: "tool_search" },
-			{ arguments: { path: "../files/shot.png" }, name: "admin_file_read" },
-			{ arguments: { path: "../private.png" }, name: "admin_file_read" },
+			{ arguments: { names: ["admin_host"] }, name: "tool_search" },
+			{ arguments: { action: "read", path: "../files/shot.png" }, name: "admin_host" },
+			{ arguments: { action: "read", path: "../private.png" }, name: "admin_host" },
 		];
 		const model = createAdapterBackedModelPort({
 			adapterPort: {
@@ -385,7 +357,7 @@ describe("local image reads end to end", () => {
 		expect(JSON.stringify(captured[2]?.messages)).toContain(`data:image/png;base64,${PNG_BASE64}`);
 
 		// The data directory itself stays closed.
-		expect(JSON.stringify(captured[3]?.messages)).toContain("path_outside_allowed_roots");
+		expect(JSON.stringify(captured[3]?.messages)).toContain("outside allowed roots");
 
 		const [stored] = await lifecycle
 			.domainDatabase!.select()

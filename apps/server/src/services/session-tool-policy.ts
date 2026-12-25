@@ -1,7 +1,6 @@
 import { CONSOLIDATED_ADMIN_TOOL_NAMES } from "./admin-tools.ts";
 import { CODE_RUN_TOOL_NAME } from "./code-run-tool.ts";
 import { SUBAGENT_TOOL_NAMES } from "./subagent-tools.ts";
-import { ADMIN_OPS_TOOL_NAMES } from "./admin-ops-tools.ts";
 import { ADMIN_RUNTIME_TOOL_NAMES } from "./admin-runtime-tools.ts";
 import { ADMIN_SETTINGS_TOOL_NAMES } from "./admin-settings-tools.ts";
 import { CHAT_SELF_TUNE_TOOL_NAMES } from "./chat-self-tune-tools.ts";
@@ -74,7 +73,7 @@ export function computeOmittedSessionTools(
 		input.sandboxWorkspaceEnabled === true &&
 		(input.kind === "webui" || input.kind === "private" || input.kind === "group");
 
-	// Goal sessions are an isolated execution surface: no coding, workspace, proposal, admin-ops,
+	// Goal sessions are an isolated execution surface: no coding, workspace, proposal, admin,
 	// prompt-mutation, or schedule tools; retain device/domain observation & action tools.
 	if (isGoal) {
 		for (const name of [
@@ -82,7 +81,6 @@ export function computeOmittedSessionTools(
 			...CODING_AGENT_TOOL_NAMES,
 			...WORKSPACE_TOOL_NAMES,
 			...SANDBOX_WORKSPACE_TOOL_NAMES,
-			...ADMIN_OPS_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
 			...ADMIN_RUNTIME_TOOL_NAMES,
 			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
@@ -101,11 +99,10 @@ export function computeOmittedSessionTools(
 		return [...removed];
 	}
 
-	const adminOpsVisible =
+	const adminToolsVisible =
 		!readFailed &&
 		(input.kind === "webui" || (input.kind === "workspace" && codingAllowed) || isImChat);
-	if (!adminOpsVisible) {
-		for (const name of ADMIN_OPS_TOOL_NAMES) removed.add(name);
+	if (!adminToolsVisible) {
 		for (const name of ADMIN_SETTINGS_TOOL_NAMES) removed.add(name);
 		for (const name of ADMIN_RUNTIME_TOOL_NAMES) removed.add(name);
 		for (const name of TOOL_COMPRESSION_ADMIN_TOOL_NAMES) removed.add(name);

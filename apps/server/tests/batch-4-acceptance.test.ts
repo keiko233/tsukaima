@@ -1267,7 +1267,7 @@ describe("scheduled chat execution", () => {
 		expect(mcpDecisions).toEqual([true, true, false, true]);
 	});
 
-	test("admin-created schedule turns can call admin_exec; non-admin schedules stay denied", async () => {
+	test("admin-created schedule turns can call admin_host; non-admin schedules stay denied", async () => {
 		const adminExecResults: string[] = [];
 		const adminExecVisible: boolean[] = [];
 		const { lifecycle } = await createHarness(async (_input, init) => {
@@ -1278,17 +1278,17 @@ describe("scheduled chat execution", () => {
 				return Response.json(textResponse("Synthetic unrelated scheduled reply"));
 			}
 			if (last?.role !== "tool") {
-				// Admin ops tools are deferred; load them exactly like a model would.
+				// admin_host is deferred; load them exactly like a model would.
 				return Response.json(
-					toolCallResponse("tool_search", { query: "admin_exec" }, "admin-exec-search"),
+					toolCallResponse("tool_search", { query: "admin_host" }, "admin-exec-search"),
 				);
 			}
 			if (last.tool_call_id === "admin-exec-search") {
-				adminExecVisible.push(toolNames(request).includes("admin_exec"));
+				adminExecVisible.push(toolNames(request).includes("admin_host"));
 				return Response.json(
 					toolCallResponse(
-						"admin_exec",
-						{ command: "printf synthetic-admin-exec-ok" },
+						"admin_host",
+						{ action: "exec", command: "printf synthetic-admin-exec-ok" },
 						"admin-exec-check",
 					),
 				);

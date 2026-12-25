@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { computeOmittedSessionTools } from "../src/services/session-tool-policy.ts";
-import { ADMIN_OPS_TOOL_NAMES } from "../src/services/admin-ops-tools.ts";
+import { CONSOLIDATED_ADMIN_TOOL_NAMES } from "../src/services/admin-tools.ts";
 import { ADMIN_RUNTIME_TOOL_NAMES } from "../src/services/admin-runtime-tools.ts";
 import { ADMIN_SETTINGS_TOOL_NAMES } from "../src/services/admin-settings-tools.ts";
 import { DATA_HYGIENE_ADMIN_TOOL_NAMES } from "../src/services/data-hygiene-tools.ts";
@@ -97,7 +97,7 @@ describe("computeOmittedSessionTools parity", () => {
 	test("sandbox workspace rows lose admin and prompt tools even without coding", () => {
 		const sandbox = omitted({ capabilities: ["sandbox"], kind: "workspace" });
 		for (const name of [
-			...ADMIN_OPS_TOOL_NAMES,
+			...CONSOLIDATED_ADMIN_TOOL_NAMES,
 			...ADMIN_RUNTIME_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
 			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
@@ -121,7 +121,7 @@ describe("computeOmittedSessionTools parity", () => {
 			...WORKSPACE_CODING_TOOL_NAMES,
 			...WORKSPACE_TOOL_NAMES,
 			...SANDBOX_WORKSPACE_TOOL_NAMES,
-			...ADMIN_OPS_TOOL_NAMES,
+			...CONSOLIDATED_ADMIN_TOOL_NAMES,
 			...ADMIN_RUNTIME_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
 			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
@@ -162,7 +162,7 @@ describe("computeOmittedSessionTools parity", () => {
 
 	test("admin terminal, file, settings, and runtime tools stay on admin-capable surfaces and fail closed elsewhere", () => {
 		const adminTools = [
-			...ADMIN_OPS_TOOL_NAMES,
+			...CONSOLIDATED_ADMIN_TOOL_NAMES,
 			...ADMIN_SETTINGS_TOOL_NAMES,
 			...ADMIN_RUNTIME_TOOL_NAMES,
 			...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,

@@ -96,7 +96,7 @@ Remove dead transitional compatibility code while preserving live database/ACP c
    - Migrate `apps/server/tests/memory-service.test.ts:260` to `noteConversationActivity` and delete `MemoryService.scheduleExtraction`.
    - Simplify `apps/server/src/services/context-provider.ts:83` (`memoryBudget: turnBudget`), migrate the 8 test sites across `batch-5-acceptance.test.ts`, `context-provider.test.ts`, and `memory-context.test.ts` to `turnBudgetChars`, and delete `DrizzleContextProviderOptions.budgetChars`.
 3. **Documented Deferred Cutover Items** (non-breaking in Wave 2):
-   - V1 admin tools (`admin-ops-tools`, `admin-runtime-tools`, `admin-settings-tools`) vs V2 consolidated admin tools (`admin_host`, `admin_config`, `admin_runtime`), `proactive-scheduler` vs `schedule-service`, and `memory/legacy-tools` vs `vfs-tools` remain coexistent pending explicit WebUI/prompt cutover.
+   - V1 admin tools (`admin-runtime-tools`, `admin-settings-tools`) vs V2 consolidated admin tools (`admin_config`, `admin_runtime`), `proactive-scheduler` vs `schedule-service`, and `memory/legacy-tools` vs `vfs-tools` remain coexistent pending explicit WebUI/prompt cutover.
 
 ---
 

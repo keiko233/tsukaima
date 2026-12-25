@@ -9,10 +9,11 @@ import type {
 	ToolGateRequest,
 	ToolPolicyGate,
 } from "@tsukaima/core";
-import { buildAdminCommandEnv } from "./admin-ops-tools.ts";
+import { buildAdminCommandEnv } from "./admin-command-env.ts";
 import type { Logger } from "../logging.ts";
 import {
 	LOCAL_MEDIA_READ_HINT,
+	readFully,
 	readLocalMediaFile,
 	type LocalMediaRead,
 } from "./local-media-file.ts";
@@ -30,9 +31,19 @@ const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024;
 const DEFAULT_MAX_FILE_BYTES = 1024 * 1024;
 const DEFAULT_MAX_LIST_ENTRIES = 1_000;
 
+const ADMIN_HOST_DESCRIPTION = [
+	"Admin-only host access: run a command (action=exec), or read, write, and list files (action=read|write|list) within the allowed host directories. Relative paths and commands start in the persistent mcp/ data directory.",
+	"exec runs one command through bash; output is bounded and the command is killed after timeoutMs. Store downloaded Agent Skills under ../skills/<name>/ and local stdio MCP servers, virtualenvs, or binaries under <name>/ or bin/ (which is on PATH), never in the repository checkout. In container deployments the process runs unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into bin/.",
+	"read returns bounded UTF-8 text and reports truncation.",
+	LOCAL_MEDIA_READ_HINT,
+	"write creates missing parent directories.",
+].join(" ");
+
 export interface AdminHostToolOptions {
 	readonly allowedRoots?: readonly string[] | undefined;
 	readonly commandTimeoutMs?: number | undefined;
+	/** Server data directory, exported to commands as `TSUKAIMA_DATA_DIR`. */
+	readonly dataDir?: string | undefined;
 	readonly gate: ToolPolicyGate;
 	readonly logger: Logger;
 	readonly maxCommandTimeoutMs?: number | undefined;
@@ -42,12 +53,18 @@ export interface AdminHostToolOptions {
 	/** Stores media files opened by `action=read` so other media tools can use them. */
 	readonly media?: MediaService | undefined;
 	readonly resolveAuthChain: (durableConversationId: string) => Promise<AuthChain>;
+	/** Directory that relative paths and commands start in; the first allowed root by default. */
 	readonly root?: string | undefined;
 }
 
 function redactCommandForAudit(text: string): string {
 	return text
-		.replace(/(Bearer\s+|token=|api[_-]?key=|password=|secret=)([^\s"']+)/gi, "$1[REDACTED]")
+		.replace(/\bBearer\s+[^\s"']+/giu, "Bearer [REDACTED]")
+		.replace(
+			/\b(token|secret|password|passwd|api[_-]?key|authorization)(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s;"']+)/giu,
+			"$1$2[REDACTED]",
+		)
+		.replace(/\bsk-[A-Za-z0-9_-]{8,}\b/gu, "[REDACTED]")
 		.slice(0, 240);
 }
 
@@ -112,7 +129,7 @@ export async function resolveConfinedHostPath(
 			}
 		}),
 	);
-	const resolvedBase = realRoots[0] ?? resolve(baseRoot);
+	const resolvedBase = await fs.realpath(resolve(baseRoot)).catch(() => resolve(baseRoot));
 	const candidate = isAbsolute(requestedPath)
 		? resolve(requestedPath)
 		: resolve(resolvedBase, requestedPath);
@@ -129,11 +146,18 @@ export async function resolveConfinedHostPath(
 	return finalPath;
 }
 
+interface HostTextRead {
+	readonly bytes: number;
+	readonly content: string;
+	readonly totalBytes: number;
+	readonly truncated: boolean;
+}
+
 async function readNoFollow(
 	filePath: string,
 	maxBytes: number,
 	scope: { readonly conversationId: string; readonly media: MediaService | undefined },
-): Promise<LocalMediaRead | string> {
+): Promise<LocalMediaRead | HostTextRead> {
 	const handle = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
 	try {
 		const stat = await handle.stat();
@@ -145,12 +169,13 @@ async function readNoFollow(
 			sizeBytes: stat.size,
 		});
 		if (opened !== undefined) return opened;
-		if (stat.size > maxBytes) {
-			throw new Error(`File exceeds maxFileBytes (${maxBytes})`);
-		}
-		const buf = Buffer.alloc(stat.size);
-		await handle.read(buf, 0, stat.size, 0);
-		return buf.toString("utf8");
+		const text = await readFully(handle, Math.min(stat.size, maxBytes));
+		return {
+			bytes: text.byteLength,
+			content: text.toString("utf8"),
+			totalBytes: stat.size,
+			truncated: stat.size > text.byteLength,
+		};
 	} finally {
 		await handle.close();
 	}
@@ -199,22 +224,27 @@ export function createAdminHostToolRegistration(
 	const maxListEntries = options.maxListEntries ?? DEFAULT_MAX_LIST_ENTRIES;
 
 	return adaptDurableToolRegistration({
+		deferred: true,
 		name: ADMIN_HOST_TOOL_NAME,
 		surface: "both",
 		tool: {
 			name: ADMIN_HOST_TOOL_NAME,
-			description: `Admin-only host operations: exec shell command, or read/write/list files within allowed host roots. ${LOCAL_MEDIA_READ_HINT}`,
+			description: ADMIN_HOST_DESCRIPTION,
 			parameters: {
 				type: "object",
 				properties: {
 					action: { type: "string", enum: ["exec", "read", "write", "list"] },
-					command: { type: "string" },
-					cwd: { type: "string" },
-					timeoutMs: { type: "number" },
-					path: { type: "string" },
-					content: { type: "string" },
-					mode: { type: "string", enum: ["overwrite", "append"] },
-					maxEntries: { type: "number" },
+					command: { description: "exec: the shell command.", type: "string" },
+					cwd: { description: "exec: working directory.", type: "string" },
+					timeoutMs: { description: "exec: time limit.", type: "number" },
+					path: { description: "read, write, list: file or directory path.", type: "string" },
+					content: { description: "write: UTF-8 content.", type: "string" },
+					mode: {
+						description: "write: defaults to overwrite.",
+						enum: ["overwrite", "append"],
+						type: "string",
+					},
+					maxEntries: { description: "list: largest number of entries.", type: "number" },
 				},
 				required: ["action"],
 			},
@@ -239,6 +269,7 @@ export function createAdminHostToolRegistration(
 				const decision = await options.gate.evaluate(gateReq);
 				if (!decision.allowed) {
 					return {
+						isError: true,
 						content: [
 							{
 								type: "text",
@@ -265,25 +296,31 @@ export function createAdminHostToolRegistration(
 							typeof args.cwd === "string" && args.cwd.trim().length > 0
 								? await resolveConfinedHostPath(args.cwd, baseRoot, allowedRoots)
 								: await resolveConfinedHostPath(".", baseRoot, allowedRoots);
+						if (!(await fs.stat(cwd)).isDirectory()) throw new Error("cwd must be a directory");
 						const requestedTimeout =
 							typeof args.timeoutMs === "number" && Number.isFinite(args.timeoutMs)
 								? Math.max(100, Math.min(Math.trunc(args.timeoutMs), maxCommandTimeoutMs))
 								: defaultCommandTimeoutMs;
 						const result = await runManagedProcess({
-							command: "/bin/sh",
-							args: ["-lc", command],
+							command: "/bin/bash",
+							// Not a login shell: /etc/profile would replace the curated PATH.
+							args: ["-c", command],
 							cwd,
-							env: buildAdminCommandEnv(),
+							env: buildAdminCommandEnv(process.env, options.dataDir),
 							maxOutputBytes,
 							timeoutMs: requestedTimeout,
 						});
 						payload = {
 							ok: result.exitCode === 0 && !result.timedOut,
+							cwd,
+							durationMs: result.durationMs,
 							exitCode: result.exitCode,
+							signal: result.signal,
 							timedOut: result.timedOut,
-							truncated: result.stdoutTruncated || result.stderrTruncated,
 							stdout: result.stdout,
+							stdoutTruncated: result.stdoutTruncated,
 							stderr: result.stderr,
+							stderrTruncated: result.stderrTruncated,
 						};
 						outcomeMeta = {
 							exitCode: result.exitCode,
@@ -298,9 +335,9 @@ export function createAdminHostToolRegistration(
 							conversationId: ctx.conversationId,
 							media: options.media,
 						});
-						if (typeof read === "string") {
-							payload = { ok: true, path: safe, content: read };
-							outcomeMeta = { bytesRead: Buffer.byteLength(read, "utf8") };
+						if ("content" in read) {
+							payload = { ok: true, path: safe, ...read };
+							outcomeMeta = { bytesRead: read.bytes, truncated: read.truncated };
 						} else {
 							const { bytes, mediaId } = read.summary;
 							payload = { ok: true, ...read.summary };
@@ -326,14 +363,18 @@ export function createAdminHostToolRegistration(
 								? Math.max(1, Math.min(Math.trunc(args.maxEntries), maxListEntries))
 								: maxListEntries;
 						const entries = await fs.readdir(safe, { withFileTypes: true });
-						const items = entries.slice(0, limit).map((e) => ({
-							name: e.name,
-							kind: e.isDirectory() ? "dir" : e.isSymbolicLink() ? "symlink" : "file",
-						}));
+						const items = entries
+							.toSorted((left, right) => left.name.localeCompare(right.name))
+							.slice(0, limit)
+							.map((e) => ({
+								name: e.name,
+								kind: e.isDirectory() ? "dir" : e.isSymbolicLink() ? "symlink" : "file",
+							}));
 						payload = {
 							ok: true,
 							path: safe,
 							entries: items,
+							total: entries.length,
 							truncated: entries.length > limit,
 						};
 						outcomeMeta = { entryCount: items.length, truncated: entries.length > limit };
@@ -356,6 +397,7 @@ export function createAdminHostToolRegistration(
 						reason: message,
 					});
 					return {
+						isError: true,
 						content: [{ type: "text", text: JSON.stringify({ ok: false, error: message }) }],
 					};
 				}

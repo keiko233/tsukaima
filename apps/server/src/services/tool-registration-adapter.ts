@@ -24,6 +24,8 @@ export interface AdaptedToolDefinition {
 }
 
 export interface AdaptedToolInput {
+	/** Offer the tool through `tool_search` instead of sending its schema with every request. */
+	readonly deferred?: boolean | undefined;
 	readonly name: string;
 	readonly surface?: AdaptedToolSurface | undefined;
 	readonly tool: AdaptedToolDefinition;
@@ -37,6 +39,7 @@ export interface AdaptedToolInput {
 export function adaptDurableToolRegistration(input: AdaptedToolInput): DurableToolRegistration {
 	const { tool } = input;
 	return {
+		...(input.deferred === undefined ? {} : { deferred: input.deferred }),
 		...(input.surface === undefined ? {} : { surface: input.surface }),
 		description: tool.description,
 		async execute(args, api) {
