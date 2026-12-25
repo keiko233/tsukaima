@@ -339,7 +339,7 @@ export const SubGoalSpecSchema = z.object({
 	groundingOrder: z
 		.array(GroundingSourceSchema)
 		.nonempty()
-		.default(["hotspot_template", "atspi", "dom", "android_uiautomator", "grid_15x10"]),
+		.default(["hotspot_template", "atspi", "dom", "android_uiautomator"]),
 	objective: z.string().trim().min(1).max(120),
 	outputId: z.string().trim().min(1).max(64),
 	policy: FastPathPolicySchema.default(() => FastPathPolicySchema.parse({})),
