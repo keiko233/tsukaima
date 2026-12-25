@@ -11,6 +11,7 @@ import {
 import type { PluginLogger } from "@tsukaima/sdk";
 import { compact } from "es-toolkit";
 import { createSafeLogger, segmentTypeCounts, singleLinePreview } from "../logging.ts";
+import { asString, isHttpUrl, mediaReferences } from "./media-references.ts";
 import type { OneBotMentionNameResolver } from "./mention-names.ts";
 import type { OneBotIntervalRateLimiter } from "./rate-limit.ts";
 import type {
@@ -23,7 +24,6 @@ import type {
 	OneBotVideoFrameExtractor,
 } from "./types.ts";
 
-const MEDIA_HASH_PATTERN = /^[0-9a-f]{64}$/iu;
 const MAX_CARD_SUMMARY = 240;
 const MAX_FORWARD_CHARS = 2_000;
 const MAX_FORWARD_NODES = 20;
@@ -32,12 +32,6 @@ const MAX_STT_TIMEOUT_MS = 10_000;
 const MAX_VIDEO_FRAMES = 4;
 const MAX_MENTION_NAME_TIMEOUT_MS = 3_000;
 
-const asString = (value: unknown): string | undefined => {
-	if (typeof value === "string" && value.length > 0) return value;
-	if (typeof value === "number" && Number.isFinite(value)) return String(value);
-	return undefined;
-};
-
 const asNumber = (value: unknown): number | undefined => {
 	if (typeof value === "number" && Number.isFinite(value)) return value;
 	if (typeof value === "string" && value.trim().length > 0) {
@@ -45,14 +39,6 @@ const asNumber = (value: unknown): number | undefined => {
 		return Number.isFinite(parsed) ? parsed : undefined;
 	}
 	return undefined;
-};
-
-const isHttpUrl = (value: string): boolean => /^https?:\/\//iu.test(value);
-
-const safeLocalPath = (value: string): boolean => {
-	if (value.includes("\0") || value.includes("..")) return false;
-	if (!value.startsWith("/")) return false;
-	return !/^[a-z][a-z0-9+.-]*:/iu.test(value);
 };
 
 const fileNameFrom = (value: string | undefined): string | undefined => {
@@ -66,48 +52,6 @@ const fileNameFrom = (value: string | undefined): string | undefined => {
 	const safe = value.startsWith("file://") ? value.slice("file://".length) : value;
 	const name = compact(safe.split(/[\\/]/u)).at(-1);
 	return name !== undefined && name.length > 0 ? name : undefined;
-};
-
-type MediaReferences = {
-	readonly channelRef?: string;
-	readonly sha256?: string;
-	readonly sourceUrl?: string;
-};
-
-const mediaReferences = (segment: OneBotSegment): MediaReferences => {
-	const data = segment.data ?? {};
-	const rawHash = asString(data.sha256) ?? asString(data.hash);
-	const hash = rawHash !== undefined && MEDIA_HASH_PATTERN.test(rawHash) ? rawHash : undefined;
-	const url = asString(data.url);
-	const file = asString(data.file);
-	const fileId = asString(data.file_id) ?? asString(data.fileId);
-	const path = asString(data.path);
-	let sourceUrl: string | undefined;
-	let channelRef: string | undefined;
-
-	if (url !== undefined && isHttpUrl(url)) sourceUrl = url;
-	if (file !== undefined) {
-		if (isHttpUrl(file)) sourceUrl ??= file;
-		else if (file.startsWith("base64://") || file.startsWith("data:")) {
-			channelRef ??= file;
-		} else if (safeLocalPath(file)) channelRef ??= file;
-	}
-	if (path !== undefined && safeLocalPath(path)) channelRef ??= path;
-	if (fileId !== undefined) channelRef ??= fileId;
-	if (hash !== undefined)
-		return {
-			...(channelRef ? { channelRef } : {}),
-			sha256: hash,
-			...(sourceUrl ? { sourceUrl } : {}),
-		};
-	if (channelRef !== undefined || sourceUrl !== undefined) {
-		return {
-			...(channelRef === undefined ? {} : { channelRef }),
-			...(sourceUrl === undefined ? {} : { sourceUrl }),
-		};
-	}
-	// Never drop a valid message just because a segment lacked usable media metadata.
-	return { channelRef: `onebot:${segment.type}:unknown` };
 };
 
 const displayMedia = (

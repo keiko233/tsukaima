@@ -95,6 +95,23 @@ describe("InboundMediaResolver", () => {
 		}
 	});
 
+	test("labels a video sent as a file with its sniffed MIME type", async () => {
+		const { database, media } = await fixture();
+		const logger = createLogger({ level: "error", sink: () => {} });
+		try {
+			const resolver = new InboundMediaResolver({ logger, media });
+			const bytes = new Uint8Array([0, 0, 0, 24, ...new TextEncoder().encode("ftypisom")]);
+			const result = await resolver.resolve(
+				{ channelRef: "file-1", fileName: "clip.mp4", type: "file" },
+				{ fetchMedia: async () => bytes },
+			);
+			if (result.kind !== "stored") throw new Error("expected stored file");
+			expect(result.stored).toMatchObject({ kind: "file", mimeType: "video/mp4" });
+		} finally {
+			database.$client.close();
+		}
+	});
+
 	test("stores channel file parts as documents without image sniffing", async () => {
 		const { database, media } = await fixture();
 		const logger = createLogger({ level: "error", sink: () => {} });

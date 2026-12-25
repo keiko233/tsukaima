@@ -51,6 +51,55 @@ export type OneBotReadAction = (
 	timeoutMs?: number,
 ) => Promise<unknown>;
 
+export type OneBotStreamAction = (
+	action: string,
+	params: Record<string, unknown>,
+	timeoutMs: number,
+	onFrame: (frame: Record<string, unknown>) => void,
+) => Promise<unknown>;
+
+/** Intermediate frame of a NapCat stream action; the last frame has `type: "response"`. */
+export const streamFrameOf = (data: unknown): Record<string, unknown> | undefined => {
+	const frame = recordOf(data);
+	return frame?.type === "stream" ? frame : undefined;
+};
+
+const assertWithinCap = (size: unknown, maxBytes: number): void => {
+	if (Number(size) > maxBytes) {
+		throw new Error("Inbound media exceeds the channel media size cap");
+	}
+};
+
+/**
+ * `get_file` only inlines bytes when NapCat's `enableLocalFile2Url` is on; otherwise it answers
+ * with a path inside NapCat's container. `download_file_stream` sends the same file over the
+ * existing WebSocket, so neither that setting nor a shared volume is needed.
+ */
+async function streamFileBytes(
+	params: Record<string, unknown>,
+	streamAction: OneBotStreamAction,
+	timeoutMs: number,
+	maxBytes: number,
+): Promise<Uint8Array | undefined> {
+	const chunks: Buffer[] = [];
+	let received = 0;
+	const summary = recordOf(
+		await streamAction("download_file_stream", params, timeoutMs, (frame) => {
+			assertWithinCap(frame.file_size, maxBytes);
+			if (frame.data_type !== "file_chunk") return;
+			if (frame.index !== chunks.length || typeof frame.data !== "string") {
+				throw new Error("OneBot file stream is out of order");
+			}
+			const chunk = Buffer.from(frame.data, "base64");
+			received += chunk.byteLength;
+			assertWithinCap(received, maxBytes);
+			chunks.push(chunk);
+		}),
+	);
+	if (summary?.total_bytes !== received) throw new Error("OneBot file stream is incomplete");
+	return received === 0 ? undefined : new Uint8Array(Buffer.concat(chunks));
+}
+
 async function fetchAudioRecordBytes(
 	part: Extract<MessagePart, { type: "audio" }>,
 	readAction: OneBotReadAction,
@@ -95,9 +144,10 @@ export async function fetchOneBotInboundMedia(input: {
 	readonly maxBytes: number;
 	readonly part: MessagePart;
 	readonly readAction: OneBotReadAction;
+	readonly streamAction: OneBotStreamAction;
 	readonly timeoutMs: number;
 }): Promise<Uint8Array | undefined> {
-	const { part, readAction, timeoutMs, maxBytes } = input;
+	const { part, readAction, streamAction, timeoutMs, maxBytes } = input;
 	let bytes: Uint8Array | undefined;
 	if (part.type === "image" || part.type === "sticker") {
 		const reference = part.channelRef ?? part.sourceUrl;
@@ -106,21 +156,21 @@ export async function fetchOneBotInboundMedia(input: {
 	} else if (part.type === "file" || part.type === "video") {
 		const reference = part.channelRef ?? part.sourceUrl;
 		if (reference === undefined) return undefined;
-		bytes = inboundMediaBytes(
-			await readAction(
-				"get_file",
-				part.channelRef === undefined ? { file: reference } : { file_id: reference },
-				timeoutMs,
-			),
-		);
+		// NapCat cannot cancel a stream, so an oversized file is refused before one is requested.
+		assertWithinCap(part.sizeBytes, maxBytes);
+		const params = part.channelRef === undefined ? { file: reference } : { file_id: reference };
+		const file = await readAction("get_file", params, timeoutMs);
+		bytes = inboundMediaBytes(file);
+		if (bytes === undefined) {
+			assertWithinCap(recordOf(file)?.file_size, maxBytes);
+			bytes = await streamFileBytes(params, streamAction, timeoutMs, maxBytes);
+		}
 	} else if (part.type === "audio") {
 		bytes = await fetchAudioRecordBytes(part, readAction, timeoutMs);
 	} else {
 		return undefined;
 	}
 	if (bytes === undefined) return undefined;
-	if (bytes.byteLength > maxBytes) {
-		throw new Error("Inbound media exceeds the channel media size cap");
-	}
+	assertWithinCap(bytes.byteLength, maxBytes);
 	return bytes;
 }

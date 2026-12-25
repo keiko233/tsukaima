@@ -169,6 +169,9 @@ describe("OneBot get_record audio fetch, policy-routed STT, and 4-tier Persona v
 				}
 				return {};
 			},
+			streamAction: async () => {
+				throw new Error("audio must not use the file stream");
+			},
 			timeoutMs: 5_000,
 		});
 		expect(bytes).toEqual(expectedBytes);

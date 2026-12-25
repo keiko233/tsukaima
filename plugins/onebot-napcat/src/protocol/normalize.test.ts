@@ -150,6 +150,31 @@ describe("OneBot inbound segment fidelity", () => {
 		expect(envelope?.parts[0]?.type).toBe("image");
 	});
 
+	test("keeps the file id and drops NapCat's placeholder link and container path", () => {
+		const envelope = normalizeOneBotEvent(
+			message([
+				{
+					data: {
+						file: "clip.mp4",
+						file_id: "file-1",
+						file_size: "12",
+						path: "/container/clip.mp4",
+						url: "http://undefined:undefinedundefined&isthumb=0",
+					},
+					type: "file",
+				},
+				{ data: { file: "/container/a.txt", file_id: "file-2" }, type: "file" },
+				{ data: { file: "b.txt", file_id: "file-3", url: "http://undefined/b" }, type: "file" },
+			]),
+			config,
+		);
+		expect(envelope?.parts).toHaveLength(3);
+		expect(envelope?.parts[0]).toMatchObject({ channelRef: "file-1", fileName: "clip.mp4" });
+		expect(envelope?.parts[1]).toMatchObject({ channelRef: "file-2" });
+		expect(envelope?.parts[2]).toMatchObject({ channelRef: "file-3" });
+		for (const part of envelope?.parts ?? []) expect(part).not.toHaveProperty("sourceUrl");
+	});
+
 	test("does not resolve unsafe file path schemes", () => {
 		const envelope = normalizeOneBotEvent(
 			message([{ data: { file: "file:///tmp/../secret", name: "secret" }, type: "file" }]),
