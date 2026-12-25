@@ -20,6 +20,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-data poppler-utils ripgrep
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            .turbo/*.tsbuildinfo
+          key: ${{ runner.os }}-bun-tsc-${{ hashFiles('bun.lock', 'tsconfig.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-tsc-
       - run: bun install --frozen-lockfile
       - run: bun run check:secrets
       - run: bun run --filter '@tsukaima/web' check:i18n

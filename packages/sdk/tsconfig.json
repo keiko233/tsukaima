@@ -12,7 +12,9 @@
 			"@tsukaima/ui/*": ["./../ui/src/*"],
 			"@tsukaima/ui": ["./../ui/src/index.ts"],
 			"@tsukaima/contracts": ["./../contracts/src/index.ts"]
-		}
+		},
+		"incremental": true,
+		"tsBuildInfoFile": "../../.turbo/sdk.tsbuildinfo"
 	},
 	"include": ["src/**/*.ts", "src/**/*.tsx"]
 }

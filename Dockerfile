@@ -82,7 +82,7 @@ RUN find /app -type d -path '*/project.inlang/cache' -prune -exec rm -rf {} + \
 	&& mkdir -p /runtime /web-dist \
 	&& mv /app/apps/web/dist /web-dist/dist \
 	&& for entry in /app/* /app/.[!.]*; do \
-		[ "$entry" = "/app/node_modules" ] || cp -a "$entry" /runtime/; \
+		[ "$entry" = "/app/node_modules" ] || mv "$entry" /runtime/; \
 	done \
 	&& find /web-dist -exec touch -h -d @0 {} +
 
@@ -117,6 +117,58 @@ RUN runtime_arch="$(dpkg --print-architecture)" \
 	&& install -m 0755 "/tmp/uv-${uv_arch}-unknown-linux-gnu/uv" "/tmp/uv-${uv_arch}-unknown-linux-gnu/uvx" /out/ \
 	&& touch -h -d @0 /out/uv /out/uvx \
 	&& rm -rf /tmp/uv.tar.gz "/tmp/uv-${uv_arch}-unknown-linux-gnu"
+
+# Optional slim runtime target for immutable `image`-upgrade deployments that never compile native
+# node-gyp addons in-container (omits build-essential, pkg-config, and *-dev header packages).
+FROM ${BUN_IMAGE} AS runtime-slim
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends \
+		android-tools-adb \
+		bubblewrap \
+		ca-certificates \
+		curl \
+		ffmpeg \
+		git \
+		openssh-client \
+		poppler-data \
+		poppler-utils \
+		python3 \
+		python3-venv \
+		ripgrep \
+		tini \
+		libcairo2 \
+		libpango-1.0-0 \
+		libjpeg62-turbo \
+		libgif7 \
+		librsvg2-2 \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& mkdir -p /app /data /home/bun/.bun/install/cache \
+	&& chown -R 1000:1000 /app /data /home/bun/.bun
+WORKDIR /app
+ENV NODE_ENV=production \
+	TSUKAIMA_HOST=0.0.0.0 \
+	TSUKAIMA_PORT=7420 \
+	TSUKAIMA_DATA_DIR=/data \
+	TSUKAIMA_WEB_DIST=/app/apps/web/dist \
+	UV_TOOL_DIR=/data/mcp/uv-tools \
+	UV_TOOL_BIN_DIR=/data/mcp/bin \
+	PATH=/data/mcp/bin:/usr/local/bin:/home/bun/.local/bin:$PATH
+COPY --link --from=gh-bin /out/gh /usr/local/bin/gh
+COPY --link --from=uv-bin /out/uv /out/uvx /usr/local/bin/
+COPY --link --from=deps-ready --chown=1000:1000 /app/node_modules /app/node_modules
+COPY --link --from=build --chown=1000:1000 /web-dist/dist /app/apps/web/dist
+COPY --link --from=build --chown=1000:1000 /runtime /app
+ARG TSUKAIMA_IMAGE_REPOSITORY=""
+ARG TSUKAIMA_COMMIT=""
+ENV TSUKAIMA_IMAGE_REPOSITORY=${TSUKAIMA_IMAGE_REPOSITORY} \
+	TSUKAIMA_COMMIT=${TSUKAIMA_COMMIT}
+USER bun
+EXPOSE 7420
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+	CMD ["bun", "-e", "const r=await fetch('http://127.0.0.1:7420/readyz');process.exit(r.status===204?0:1)"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["bun", "apps/server/src/main.ts"]
 
 FROM ${BUN_IMAGE} AS runtime
 # Canvas ships bundled shared libraries when it uses a prebuilt binary; a source build links
