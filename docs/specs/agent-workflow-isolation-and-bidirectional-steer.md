@@ -14,7 +14,7 @@ Although `packages/core/src/agent/` already provides `AuthChain`, `ToolPolicyGat
    - `apps/server/src/lifecycle/goal-coordinator.ts` (L215–228) and `goal-host-turn.ts` run Goal turns on the shared `TanStackConversationHost`, while `packages/core/src/harness/surface-isolation.ts` (`filterToolsForSurface`) collapses `"chat"` and `"goal"` into one branch.
    - `apps/server/src/services/workspace-native-runner.ts` (1,885/1,886 lines) creates a separate `HarnessHost` and hand-wires `additionalTools`, leaving `PluginHost` MCP tools unavailable inside workspaces while dumping them into chat.
 2. **Duplicated `admin_*` Tool Naming & Disconnected Auth Chains**:
-   - `tool-extensions.ts` simultaneously registers legacy `admin_exec`, `admin_file_*`, `admin-runtime-tools.ts`, and `admin-settings-tools.ts` alongside consolidated `admin_host`, `admin_config`, `admin_runtime`, plus `code_run` and native workspace `bash` / `read` / `write` / `edit`.
+   - `tool-extensions.ts` simultaneously registers legacy `admin-runtime-tools.ts`, and `admin-settings-tools.ts` alongside consolidated `admin_host`, `admin_config`, `admin_runtime`, plus `code_run` and native workspace `bash` / `read` / `write` / `edit`.
    - `plugins/mcp/src/auth.ts:4-11` (`isAdminMcpCaller`) blindly returns `true` for every `chatKind === "workspace"` session, which would allow non-admin task workspaces to invoke admin MCP servers.
    - `apps/server/src/lifecycle/turn-auth-tracker.ts:122-129,316-321` stores `sender: null` on WebUI turns without `senderExternalId`, falsely tainting WebUI `AuthChain`s.
    - `apps/server/src/lifecycle/workspace-coordinator.ts:415-450` reconstructs `WorkspaceCompletionPrincipal` (`forceAdmin: true`) by re-reading OneBot admin config instead of carrying a persisted, immutable `AuthChain` snapshot.
@@ -61,8 +61,8 @@ Replace flat registration in `apps/server/src/lifecycle/tool-extensions.ts` with
 
 | Deprecated Tools / Modules | Unified Tool Name | Admin Principal (`isAdmin && !tainted`) | Regular / Tainted Principal |
 | --- | --- | --- | --- |
-| `admin_exec`, `admin_host(exec)`, `code_run`, `bash` | `exec` | Confined `HostWorktreeExecutor` / task data dir + two-phase audit | Unconditional `BwrapProcessExecutor` (`--unshare-all`, `network: "none"`, fail-closed) |
-| `admin_file_*`, `admin_host(read/write/list)`, `read/write/edit` | `fs_read`, `fs_write`, `fs_edit`, `fs_list` | Confined to `[worktreePath, <DATA_DIR>/skills, <DATA_DIR>/mcp, ...adminSkillRoots]` (raw `<DATA_DIR>` excluded) | Confined to scratch root (`inputs/` read-only via `--ro-bind` & `readOnlySubpaths`, `output/` read-write) |
+| `admin_host(exec)`, `code_run`, `bash` | `exec` | Confined `HostWorktreeExecutor` / task data dir + two-phase audit | Unconditional `BwrapProcessExecutor` (`--unshare-all`, `network: "none"`, fail-closed) |
+| `admin_host(read/write/list)`, `read/write/edit` | `fs_read`, `fs_write`, `fs_edit`, `fs_list` | Confined to `[worktreePath, <DATA_DIR>/skills, <DATA_DIR>/mcp, ...adminSkillRoots]` (raw `<DATA_DIR>` excluded) | Confined to scratch root (`inputs/` read-only via `--ro-bind` & `readOnlySubpaths`, `output/` read-write) |
 | `admin_config`, `admin-settings-tools.ts` | `config` | Reads/updates runtime, model, policy, plugin settings | Hidden and hard-denied (`admin_required`) |
 | `admin_runtime`, `admin-runtime-tools.ts`, `runtime_restart*` | `runtime_control` | Schedules safe restart & runtime diagnostics | Hidden and hard-denied (`admin_required`) |
 | 9 `mcp_*_server` tools (`plugins/mcp/src/tools.ts`) | `mcp_manage` | Consolidated action-dispatched MCP server & OAuth management | Hidden and hard-denied (`admin_required`) |

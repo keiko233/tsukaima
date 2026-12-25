@@ -7,10 +7,7 @@ import { personaProfile, resolveContextSession } from "./session-queries.ts";
 import { errorMessage, STICKER_PROMPT_MAX_CHARS, type ContextRuntimeDeps } from "./types.ts";
 
 const ADMIN_BASE_TOOL_NAMES = [
-	"admin_exec",
-	"admin_file_read",
-	"admin_file_write",
-	"admin_file_list",
+	"admin_host",
 	"skill_install",
 	"skill_patch",
 	"skill_remove",
@@ -46,8 +43,8 @@ export function buildAdminCapabilitiesText(options: {
 		`- Settings & config: ${ADMIN_SETTINGS_TOOL_NAMES.join(", ")}`,
 		`- Tool compression: ${TOOL_COMPRESSION_ADMIN_TOOL_NAMES.join(", ")}`,
 		`- Data hygiene: ${DATA_HYGIENE_ADMIN_TOOL_NAMES.join(", ")}`,
-		"To look at a local image or other media file, open it with admin_file_read, which attaches images to its result; never send the file to the chat first just to see it. General files such as pictures and documents live under <TSUKAIMA_DATA_DIR>/files/ (../files/ from the default directory); copy a file from elsewhere there with admin_exec before reading it.",
-		"Store downloaded Agent Skills under <TSUKAIMA_DATA_DIR>/skills/<name>/ (or via skill_install) and local stdio MCP servers, virtualenvs, or binaries under <TSUKAIMA_DATA_DIR>/mcp/<name>/ or <TSUKAIMA_DATA_DIR>/mcp/bin/ (the default directory for exec and fs_*; mcp/bin/ is on PATH). In container deployments you run unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into mcp/bin/. Never write or clone runtime files into the repository checkout (such as ops/), because it breaks git-based upgrades and is lost on image rebuilds.",
+		"To look at a local image or other media file, open it with admin_host (action=read), which attaches images to its result; never send the file to the chat first just to see it. General files such as pictures and documents live under <TSUKAIMA_DATA_DIR>/files/ (../files/ from the default directory); copy a file from elsewhere there with action=exec before reading it.",
+		"Store downloaded Agent Skills under <TSUKAIMA_DATA_DIR>/skills/<name>/ (or via skill_install) and local stdio MCP servers, virtualenvs, or binaries under <TSUKAIMA_DATA_DIR>/mcp/<name>/ or <TSUKAIMA_DATA_DIR>/mcp/bin/ (the default directory for admin_host; mcp/bin/ is on PATH). In container deployments you run unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into mcp/bin/. Never write or clone runtime files into the repository checkout (such as ops/), because it breaks git-based upgrades and is lost on image rebuilds.",
 		`When the administrator just greets you or chats casually, reply casually in character and never bring up admin tools or wait for a work ticket. Only load deferred tools with tool_search when the conversation asks for them, and confirm destructive intent before ${confirmTargets} (creating or patching reusable procedural skills via skill_install/skill_patch follows the active <skill_autonomy> guidance without requiring prior confirmation).`,
 	].join("\n");
 }

@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { createBwrapProcessExecutor, createDirectProcessExecutor } from "@tsukaima/coding";
 import {
 	TOOL_SEARCH_TOOL_NAME,
@@ -8,16 +8,10 @@ import {
 } from "@tsukaima/core";
 import { chatObjects, conversations, type TsukaimaDatabase } from "@tsukaima/db";
 import { createPluginToolsExtension, type AuditEntry } from "@tsukaima/sdk";
-import { delimiter } from "node:path";
 import { eq } from "drizzle-orm";
 import type { TsukaimaConfig } from "../config.ts";
 import type { Logger } from "../logging.ts";
 import type { RuntimeSettings } from "../runtime-settings.ts";
-import {
-	ADMIN_OPS_TOOL_NAMES,
-	authorizeAdminOpsToolCall,
-	createAdminOpsToolsExtension,
-} from "../services/admin-ops-tools.ts";
 import {
 	ADMIN_RUNTIME_TOOL_NAMES,
 	authorizeAdminRuntimeToolCall,
@@ -100,7 +94,6 @@ export function reservedModelToolNames(): readonly string[] {
 		...SCHEDULE_TOOL_NAMES,
 		...CODING_AGENT_TOOL_NAMES,
 		...WORKSPACE_TOOL_NAMES,
-		...ADMIN_OPS_TOOL_NAMES,
 		...ADMIN_RUNTIME_TOOL_NAMES,
 		...ADMIN_SETTINGS_TOOL_NAMES,
 		...TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
@@ -115,7 +108,6 @@ export function reservedModelToolNames(): readonly string[] {
 }
 
 export interface LifecycleToolExtensions {
-	readonly adminOpsToolsExtension: DurableExtension;
 	readonly adminRuntimeToolsExtension: DurableExtension;
 	readonly adminSettingsToolsExtension: DurableExtension;
 	readonly chatSelfTuneToolsExtension: DurableExtension;
@@ -263,30 +255,17 @@ export function createLifecycleToolExtensions(input: {
 	const dataRoot = resolve(input.config.dataDir);
 	// Confine host roots to files, skills, mcp, configured skill paths, and repositoryRoot;
 	// never expose raw dataRoot (which contains SQLite databases and OAuth tokens).
-	const adminExecRoot = resolve(input.config.dataDir, "mcp");
 	const adminAllowedRoots = [
 		...new Set(
 			[
-				resolve(input.config.dataDir, "skills"),
-				resolve(input.config.dataDir, "mcp"),
-				resolve(input.config.dataDir, "files"),
+				join(dataRoot, "skills"),
+				join(dataRoot, "mcp"),
+				join(dataRoot, "files"),
 				...adminSkillRoots,
 				input.config.repositoryRoot,
 			].map((root) => resolve(root)),
 		),
 	];
-	const adminOpsToolsExtension = createAdminOpsToolsExtension({
-		allowedRoots: adminAllowedRoots,
-		audit: input.audit,
-		authorize: async (durableConversationId, toolName) => {
-			const caller = await input.turnAuth.resolveToolCallerContext(durableConversationId);
-			return authorizeAdminOpsToolCall({ caller, toolName });
-		},
-		logger: input.runtimeLog,
-		media: input.media,
-		root: adminExecRoot,
-	});
-
 	const adminRuntimeToolsExtension = createAdminRuntimeToolsExtension({
 		audit: input.audit,
 		authorize: async (durableConversationId, toolName) => {
@@ -354,8 +333,9 @@ export function createLifecycleToolExtensions(input: {
 		gate: v2PolicyGate,
 		host: {
 			allowedRoots: adminAllowedRoots,
+			dataDir: dataRoot,
 			media: input.media,
-			root: dataRoot,
+			root: join(dataRoot, "mcp"),
 		},
 		logger: input.runtimeLog,
 		resolveAuthChain: resolveChatAuthChain,
@@ -466,7 +446,6 @@ export function createLifecycleToolExtensions(input: {
 	});
 
 	return {
-		adminOpsToolsExtension,
 		adminRuntimeToolsExtension,
 		adminSettingsToolsExtension,
 		chatSelfTuneToolsExtension,
@@ -582,7 +561,6 @@ export function buildDynamicHostExtensions(input: {
 		input.extensions.workspaceToolsExtension,
 		input.extensions.scheduleToolsExtension,
 		input.extensions.codingAgentToolsExtension,
-		input.extensions.adminOpsToolsExtension,
 		input.extensions.adminRuntimeToolsExtension,
 		input.extensions.adminSettingsToolsExtension,
 		input.extensions.toolCompressionToolsExtension,

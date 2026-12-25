@@ -13,16 +13,18 @@ import {
 	type TsukaimaDatabase,
 	workspaceSessions,
 } from "@tsukaima/db";
-import type { DurableExtension } from "@tsukaima/core";
+import { ToolPolicyGate, type DurableToolRegistration } from "@tsukaima/core";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../src/logging.ts";
+import { buildAdminCommandEnv } from "../src/services/admin-command-env.ts";
 import {
-	ADMIN_OPS_TOOL_NAMES,
-	authorizeAdminOpsToolCall,
-	buildAdminCommandEnv,
-	createAdminOpsToolsExtension,
-	type AdminOpsToolsOptions,
-} from "../src/services/admin-ops-tools.ts";
+	createAdminHostToolRegistration,
+	type AdminHostToolOptions,
+} from "../src/services/admin-host-tool.ts";
+import {
+	buildRootAuthChainFromCaller,
+	createServerAuditSink,
+} from "../src/services/auth-chain-factory.ts";
 import { resolveImCallerContext } from "../src/services/im-caller-context.ts";
 import type { PluginSettingsStore } from "../src/services/plugin-settings.ts";
 
@@ -55,7 +57,7 @@ async function createHarness(): Promise<{
 	readonly directory: string;
 	readonly opsRoot: string;
 }> {
-	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-admin-ops-"));
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-admin-host-"));
 	temporaryDirectories.push(directory);
 	const opsRoot = join(directory, "ops");
 	await fs.mkdir(opsRoot);
@@ -97,7 +99,7 @@ async function seedConversation(
 		id: chatId,
 		kind: input.kind,
 		...(platformConversationId === undefined ? {} : { platformConversationId }),
-		title: "Synthetic admin ops chat",
+		title: "Synthetic admin host chat",
 		updatedAt: now,
 	});
 	await database.insert(conversations).values({
@@ -109,7 +111,7 @@ async function seedConversation(
 		isReceiving: 1,
 		kind: input.kind,
 		...(platformConversationId === undefined ? {} : { platformConversationId }),
-		title: "Synthetic admin ops chat",
+		title: "Synthetic admin host chat",
 		updatedAt: now,
 	});
 	if (input.kind === "workspace") {
@@ -168,19 +170,11 @@ function decodeResult(result: unknown): Record<string, unknown> {
 	}
 }
 
-function extensionTool(extension: DurableExtension, name: string) {
-	const found = (extension.tools ?? []).find((tool) => tool.name === name);
-	if (found === undefined) throw new Error(`Tool ${name} missing from ${extension.name}`);
-	return found;
-}
-
 async function invokeTool(
-	extension: DurableExtension,
-	name: string,
+	tool: DurableToolRegistration,
 	args: Record<string, unknown>,
 	durableConversationId: string,
 ) {
-	const tool = extensionTool(extension, name);
 	return await tool.execute(
 		args,
 		{ conversationId: durableConversationId } as unknown as Parameters<typeof tool.execute>[1],
@@ -188,112 +182,41 @@ async function invokeTool(
 	);
 }
 
-function createExtension(input: {
+function createTool(input: {
 	readonly adminUsers: readonly string[];
 	readonly database: TsukaimaDatabase;
 	readonly opsRoot: string;
-	readonly options?: Partial<
-		Omit<AdminOpsToolsOptions, "allowedRoots" | "audit" | "authorize" | "logger">
-	>;
+	readonly options?: Partial<Omit<AdminHostToolOptions, "gate" | "logger" | "resolveAuthChain">>;
 	readonly turnBoundSender: string | null | undefined;
-}): { readonly audits: AuditEntry[]; readonly extension: DurableExtension } {
+}): { readonly audits: AuditEntry[]; readonly tool: DurableToolRegistration } {
 	const audits: AuditEntry[] = [];
-	const extension = createAdminOpsToolsExtension({
+	const tool = createAdminHostToolRegistration({
 		allowedRoots: [input.opsRoot],
-		audit: (entry) => {
-			audits.push(entry);
-		},
-		authorize: async (durableConversationId, toolName) => {
-			const caller = await resolveImCallerContext({
-				conversationId: durableConversationId,
-				database: input.database,
-				...(input.turnBoundSender === undefined
-					? {}
-					: { overrides: { turnBoundSender: input.turnBoundSender } }),
-				settings: settingsWithAdmins(input.adminUsers),
-			});
-			return authorizeAdminOpsToolCall({ caller, toolName });
-		},
 		...input.options,
+		gate: new ToolPolicyGate({
+			audit: createServerAuditSink((entry) => {
+				audits.push(entry);
+			}),
+		}),
 		logger,
+		resolveAuthChain: async (durableConversationId) =>
+			buildRootAuthChainFromCaller({
+				caller: await resolveImCallerContext({
+					conversationId: durableConversationId,
+					database: input.database,
+					...(input.turnBoundSender === undefined
+						? {}
+						: { overrides: { turnBoundSender: input.turnBoundSender } }),
+					settings: settingsWithAdmins(input.adminUsers),
+				}),
+				rootConversationId: durableConversationId,
+				surface: "chat",
+			}),
 	});
-	return { audits, extension };
+	return { audits, tool };
 }
 
-describe("admin ops authorization", () => {
-	test("webui and coding workspaces are allowed while sandbox workspaces and unknown kinds fail closed", () => {
-		expect(
-			authorizeAdminOpsToolCall({
-				caller: { chatKind: "webui", domainConversationId: "session-synthetic" },
-				toolName: "admin_exec",
-			}),
-		).toMatchObject({ allowed: true });
-		expect(
-			authorizeAdminOpsToolCall({
-				caller: {
-					chatKind: "workspace",
-					domainConversationId: "session-synthetic",
-					isAdmin: true,
-					workspaceKind: "coding",
-				},
-				toolName: "admin_exec",
-			}),
-		).toMatchObject({ allowed: true });
-		expect(
-			authorizeAdminOpsToolCall({
-				caller: {
-					chatKind: "workspace",
-					domainConversationId: "session-synthetic",
-					isAdmin: false,
-					workspaceKind: "sandbox",
-				},
-				toolName: "admin_exec",
-			}),
-		).toMatchObject({ allowed: false, reason: "admin_required" });
-		for (const caller of [
-			{},
-			{ chatKind: "task" },
-			{ chatKind: "plugin" },
-			{ chatKind: "unknown" },
-		] as const) {
-			expect(authorizeAdminOpsToolCall({ caller, toolName: "admin_exec" })).toMatchObject({
-				allowed: false,
-				reason: "disallowed_chat_kind",
-			});
-		}
-		expect(
-			authorizeAdminOpsToolCall({
-				caller: { chatKind: "webui" },
-				toolName: "not_an_admin_tool",
-			}),
-		).toMatchObject({ allowed: false, reason: "unknown_admin_tool" });
-	});
-
-	test("non-admin IM private and group callers are denied", () => {
-		for (const chatKind of ["private", "group"] as const) {
-			expect(
-				authorizeAdminOpsToolCall({
-					caller: { chatKind, domainConversationId: "session-synthetic" },
-					toolName: "admin_file_read",
-				}),
-			).toMatchObject({ allowed: false, reason: "admin_required" });
-		}
-	});
-
-	test("admin IM caller with a turn-bound sender is allowed", () => {
-		expect(
-			authorizeAdminOpsToolCall({
-				caller: {
-					chatKind: "group",
-					domainConversationId: "session-synthetic",
-					isAdmin: true,
-					senderPlatformId: "10002",
-				},
-				toolName: "admin_exec",
-			}),
-		).toMatchObject({ allowed: true, callerId: "10002", isAdmin: true });
-	});
-
+describe("admin caller resolution", () => {
 	test("webui and workspace resolve as admin while IM and synthetic kinds fail closed", async () => {
 		const harness = await createHarness();
 		try {
@@ -360,18 +283,9 @@ describe("admin ops authorization", () => {
 			await harness.cleanup();
 		}
 	});
-
-	test("ADMIN_OPS_TOOL_NAMES is the complete admin surface", () => {
-		expect([...ADMIN_OPS_TOOL_NAMES]).toEqual([
-			"admin_exec",
-			"admin_file_read",
-			"admin_file_write",
-			"admin_file_list",
-		]);
-	});
 });
 
-describe("admin ops runtime authorization", () => {
+describe("admin_host authorization", () => {
 	test("a non-admin private chat is denied and audited", async () => {
 		const harness = await createHarness();
 		try {
@@ -380,27 +294,25 @@ describe("admin ops runtime authorization", () => {
 				messages: [{ senderExternalId: "10003" }],
 				platformConversationId: "10003",
 			});
-			const { audits, extension } = createExtension({
+			const { audits, tool } = createTool({
 				adminUsers: ["10002"],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
 				turnBoundSender: "10003",
 			});
 			const result = await invokeTool(
-				extension,
-				"admin_exec",
-				{ command: "echo synthetic-denied" },
+				tool,
+				{ action: "exec", command: "echo synthetic-denied" },
 				session.durableConversationId,
 			);
 			expect(result.isError).toBe(true);
 			expect(resultText(result)).toContain("admin_required");
 			expect(audits.at(-1)).toMatchObject({
-				action: "admin-ops.admin_exec",
+				action: "admin-host.denied",
 				actorId: "10003",
-				actorKind: "user",
-				reason: "admin_required",
+				payload: expect.objectContaining({ code: "admin_required" }),
 				result: "denied",
-				targetKind: "admin-ops",
+				targetKind: "tool",
 			});
 		} finally {
 			await harness.cleanup();
@@ -431,35 +343,24 @@ describe("admin ops runtime authorization", () => {
 			});
 			expect(turnCaller.senderPlatformId).toBe("10003");
 			expect(turnCaller.isAdmin).toBeUndefined();
-			expect(
-				authorizeAdminOpsToolCall({
-					caller: turnCaller,
-					toolName: "admin_file_write",
-				}),
-			).toMatchObject({
-				allowed: false,
-				callerId: "10003",
-				reason: "admin_required",
-			});
 
-			const { audits, extension } = createExtension({
+			const { audits, tool } = createTool({
 				adminUsers: ["10002"],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
 				turnBoundSender: "10003",
 			});
 			const result = await invokeTool(
-				extension,
-				"admin_file_write",
-				{ content: "synthetic", path: "denied.txt" },
+				tool,
+				{ action: "write", content: "synthetic", path: "denied.txt" },
 				session.durableConversationId,
 			);
 			expect(result.isError).toBe(true);
 			expect(resultText(result)).toContain("admin_required");
 			expect(audits.at(-1)).toMatchObject({
-				action: "admin-ops.admin_file_write",
+				action: "admin-host.denied",
 				actorId: "10003",
-				reason: "admin_required",
+				payload: expect.objectContaining({ code: "admin_required" }),
 				result: "denied",
 			});
 			await expect(fs.stat(join(harness.opsRoot, "denied.txt"))).rejects.toThrow();
@@ -484,28 +385,23 @@ describe("admin ops runtime authorization", () => {
 			});
 			expect(caller.senderPlatformId).toBeUndefined();
 			expect(caller.isAdmin).toBeUndefined();
-			expect(authorizeAdminOpsToolCall({ caller, toolName: "admin_exec" })).toMatchObject({
-				allowed: false,
-				reason: "admin_required",
-			});
 
-			const { audits, extension } = createExtension({
+			const { audits, tool } = createTool({
 				adminUsers: ["10002"],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
 				turnBoundSender: null,
 			});
 			const result = await invokeTool(
-				extension,
-				"admin_exec",
-				{ command: "echo background-denied" },
+				tool,
+				{ action: "exec", command: "echo background-denied" },
 				session.durableConversationId,
 			);
 			expect(result.isError).toBe(true);
 			expect(resultText(result)).toContain("admin_required");
 			expect(audits.at(-1)).toMatchObject({
-				action: "admin-ops.admin_exec",
-				reason: "admin_required",
+				action: "admin-host.denied",
+				payload: expect.objectContaining({ code: "admin_required" }),
 				result: "denied",
 			});
 		} finally {
@@ -521,16 +417,15 @@ describe("admin ops runtime authorization", () => {
 				messages: [{ senderExternalId: "10002" }],
 				platformConversationId: "20001",
 			});
-			const { audits, extension } = createExtension({
+			const { audits, tool } = createTool({
 				adminUsers: ["10002"],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
 				turnBoundSender: "10002",
 			});
 			const result = await invokeTool(
-				extension,
-				"admin_exec",
-				{ command: "printf synthetic-admin-output" },
+				tool,
+				{ action: "exec", command: "printf synthetic-admin-output" },
 				session.durableConversationId,
 			);
 			expect(result.isError).toBeUndefined();
@@ -540,20 +435,17 @@ describe("admin ops runtime authorization", () => {
 				timedOut: false,
 			});
 			expect(audits.at(-1)).toMatchObject({
-				action: "admin-ops.admin_exec",
+				action: "admin-host.ok",
 				actorId: "10002",
-				actorKind: "user",
+				actorKind: "agent",
 				payload: expect.objectContaining({
-					callerId: "10002",
 					chatKind: "group",
 					channelId: "onebot",
 					conversationId: session.durableConversationId,
-					isAdmin: true,
 					originSessionId: session.sessionId,
-					platformConversationId: "20001",
 				}),
 				result: "ok",
-				targetKind: "admin-ops",
+				targetKind: "tool",
 			});
 		} finally {
 			await harness.cleanup();
@@ -564,30 +456,28 @@ describe("admin ops runtime authorization", () => {
 		const harness = await createHarness();
 		try {
 			const session = await seedConversation(harness.database, { kind: "webui" });
-			const { audits, extension } = createExtension({
+			const { audits, tool } = createTool({
 				adminUsers: [],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
 				turnBoundSender: undefined,
 			});
 			const write = await invokeTool(
-				extension,
-				"admin_file_write",
-				{ content: "webui-content", path: "webui.txt" },
+				tool,
+				{ action: "write", content: "webui-content", path: "webui.txt" },
 				session.durableConversationId,
 			);
 			expect(write.isError).toBeUndefined();
 			const read = await invokeTool(
-				extension,
-				"admin_file_read",
-				{ path: "webui.txt" },
+				tool,
+				{ action: "read", path: "webui.txt" },
 				session.durableConversationId,
 			);
 			expect(decodeResult(read)).toMatchObject({
 				content: "webui-content",
 				truncated: false,
 			});
-			expect(audits.filter((entry) => entry.result === "ok")).toHaveLength(2);
+			expect(audits.filter((entry) => entry.action === "admin-host.ok")).toHaveLength(2);
 		} finally {
 			await harness.cleanup();
 		}
@@ -641,23 +531,22 @@ describe("admin command environment", () => {
 		});
 	});
 
-	test("admin_exec inherits the curated PATH and HOME but no unrelated server env", async () => {
+	test("exec inherits the curated PATH and HOME but no unrelated server env", async () => {
 		const harness = await createHarness();
 		const marker = "TSUKAIMA_SYNTHETIC_ADMIN_ENV_SECRET";
 		const previous = process.env[marker];
 		process.env[marker] = "synthetic-secret-value";
 		try {
 			const session = await seedConversation(harness.database, { kind: "webui" });
-			const { extension } = createExtension({
+			const { tool } = createTool({
 				adminUsers: [],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
 				turnBoundSender: undefined,
 			});
 			const result = await invokeTool(
-				extension,
-				"admin_exec",
-				{ command: "env" },
+				tool,
+				{ action: "exec", command: "env" },
 				session.durableConversationId,
 			);
 			const output = String(decodeResult(result).stdout ?? "");
@@ -675,12 +564,12 @@ describe("admin command environment", () => {
 	});
 });
 
-describe("admin ops execution safety", () => {
+describe("admin_host execution safety", () => {
 	test("commands are killed after the configured timeout", async () => {
 		const harness = await createHarness();
 		try {
 			const session = await seedConversation(harness.database, { kind: "webui" });
-			const { extension } = createExtension({
+			const { tool } = createTool({
 				adminUsers: [],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
@@ -689,14 +578,13 @@ describe("admin ops execution safety", () => {
 			});
 			const startedAt = performance.now();
 			const result = await invokeTool(
-				extension,
-				"admin_exec",
-				{ command: "sleep 2" },
+				tool,
+				{ action: "exec", command: "sleep 2" },
 				session.durableConversationId,
 			);
 			const elapsedMs = performance.now() - startedAt;
 			expect(decodeResult(result)).toMatchObject({
-				command: "sleep 2",
+				ok: false,
 				timedOut: true,
 			});
 			expect(elapsedMs).toBeLessThan(1_500);
@@ -709,7 +597,7 @@ describe("admin ops execution safety", () => {
 		const harness = await createHarness();
 		try {
 			const session = await seedConversation(harness.database, { kind: "webui" });
-			const { extension } = createExtension({
+			const { tool } = createTool({
 				adminUsers: [],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
@@ -717,9 +605,11 @@ describe("admin ops execution safety", () => {
 				turnBoundSender: undefined,
 			});
 			const result = await invokeTool(
-				extension,
-				"admin_exec",
-				{ command: "printf 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'" },
+				tool,
+				{
+					action: "exec",
+					command: "printf 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'",
+				},
 				session.durableConversationId,
 			);
 			const decoded = decodeResult(result);
@@ -734,7 +624,7 @@ describe("admin ops execution safety", () => {
 		const harness = await createHarness();
 		try {
 			const session = await seedConversation(harness.database, { kind: "webui" });
-			const { audits, extension } = createExtension({
+			const { audits, tool } = createTool({
 				adminUsers: [],
 				database: harness.database,
 				opsRoot: harness.opsRoot,
@@ -743,9 +633,8 @@ describe("admin ops execution safety", () => {
 			});
 			const secret = "SYNTHETIC_SECRET_VALUE";
 			const write = await invokeTool(
-				extension,
-				"admin_file_write",
-				{ content: secret, path: "notes/secret.txt", createDirs: true },
+				tool,
+				{ action: "write", content: secret, path: "notes/secret.txt" },
 				session.durableConversationId,
 			);
 			expect(write.isError).toBeUndefined();
@@ -754,9 +643,8 @@ describe("admin ops execution safety", () => {
 				path: join(harness.opsRoot, "notes", "secret.txt"),
 			});
 			const read = await invokeTool(
-				extension,
-				"admin_file_read",
-				{ path: "notes/secret.txt" },
+				tool,
+				{ action: "read", path: "notes/secret.txt" },
 				session.durableConversationId,
 			);
 			expect(decodeResult(read)).toMatchObject({
@@ -767,9 +655,8 @@ describe("admin ops execution safety", () => {
 			const oversized = "B".repeat(100);
 			await fs.writeFile(join(harness.opsRoot, "large.txt"), oversized, "utf8");
 			const truncatedRead = await invokeTool(
-				extension,
-				"admin_file_read",
-				{ path: "large.txt" },
+				tool,
+				{ action: "read", path: "large.txt" },
 				session.durableConversationId,
 			);
 			const truncated = decodeResult(truncatedRead);
@@ -777,9 +664,8 @@ describe("admin ops execution safety", () => {
 			expect(String(truncated.content)).toHaveLength(64);
 
 			const list = await invokeTool(
-				extension,
-				"admin_file_list",
-				{ path: "." },
+				tool,
+				{ action: "list", path: "." },
 				session.durableConversationId,
 			);
 			const entries = (decodeResult(list).entries ?? []) as readonly {
@@ -790,21 +676,19 @@ describe("admin ops execution safety", () => {
 			);
 
 			const escape = await invokeTool(
-				extension,
-				"admin_file_read",
-				{ path: "../outside.txt" },
+				tool,
+				{ action: "read", path: "../outside.txt" },
 				session.durableConversationId,
 			);
-			expect(resultText(escape)).toContain("path_outside_allowed_roots");
+			expect(resultText(escape)).toContain("outside allowed roots");
 
 			const writeTooLarge = await invokeTool(
-				extension,
-				"admin_file_write",
-				{ content: oversized, path: "too-large.txt" },
+				tool,
+				{ action: "write", content: oversized, path: "too-large.txt" },
 				session.durableConversationId,
 			);
 			expect(writeTooLarge.isError).toBe(true);
-			expect(resultText(writeTooLarge)).toContain("64 byte file limit");
+			expect(resultText(writeTooLarge)).toContain("maxFileBytes (64)");
 
 			expect(JSON.stringify(audits)).not.toContain(secret);
 			expect(JSON.stringify(audits)).not.toContain(oversized);
@@ -821,24 +705,18 @@ describe("admin ops execution safety", () => {
 			await fs.mkdir(repoRoot);
 			await fs.mkdir(dataRoot);
 			const session = await seedConversation(harness.database, { kind: "webui" });
-			const extension = createAdminOpsToolsExtension({
-				allowedRoots: [dataRoot, repoRoot],
-				authorize: async (durableConversationId, toolName) => {
-					const caller = await resolveImCallerContext({
-						conversationId: durableConversationId,
-						database: harness.database,
-						settings: settingsWithAdmins([]),
-					});
-					return authorizeAdminOpsToolCall({ caller, toolName });
-				},
-				logger,
-				root: dataRoot,
+			const { tool } = createTool({
+				adminUsers: [],
+				database: harness.database,
+				opsRoot: harness.opsRoot,
+				// `root` is deliberately not the first allowed root.
+				options: { allowedRoots: [repoRoot, dataRoot], dataDir: dataRoot, root: dataRoot },
+				turnBoundSender: undefined,
 			});
 
 			const execResult = await invokeTool(
-				extension,
-				"admin_exec",
-				{ command: "pwd" },
+				tool,
+				{ action: "exec", command: "pwd; echo $TSUKAIMA_DATA_DIR" },
 				session.durableConversationId,
 			);
 			const realDataRoot = await fs.realpath(dataRoot);
@@ -846,12 +724,11 @@ describe("admin ops execution safety", () => {
 				cwd: realDataRoot,
 				exitCode: 0,
 			});
-			expect(String(decodeResult(execResult).stdout).trim()).toBe(realDataRoot);
+			expect(decodeResult(execResult).stdout).toBe(`${realDataRoot}\n${dataRoot}\n`);
 
 			const writeResult = await invokeTool(
-				extension,
-				"admin_file_write",
-				{ content: "data-only", createDirs: true, path: "mcp/bin/marker.txt" },
+				tool,
+				{ action: "write", content: "data-only", path: "mcp/bin/marker.txt" },
 				session.durableConversationId,
 			);
 			expect(decodeResult(writeResult)).toMatchObject({
@@ -863,31 +740,22 @@ describe("admin ops execution safety", () => {
 		}
 	});
 
-	test("invalid authorization setups fail closed instead of allowing execution", async () => {
+	test("secrets in audited commands are redacted", async () => {
 		const harness = await createHarness();
 		try {
 			const session = await seedConversation(harness.database, { kind: "webui" });
-			const audits: AuditEntry[] = [];
-			const withoutAuthorizer = createAdminOpsToolsExtension({
-				allowedRoots: [harness.opsRoot],
-				audit: (entry) => {
-					audits.push(entry);
-				},
-				logger,
+			const { audits, tool } = createTool({
+				adminUsers: [],
+				database: harness.database,
+				opsRoot: harness.opsRoot,
+				turnBoundSender: undefined,
 			});
-			const result = await invokeTool(
-				withoutAuthorizer,
-				"admin_exec",
-				{ command: "echo should-not-run" },
-				session.durableConversationId,
-			);
-			expect(result.isError).toBe(true);
-			expect(resultText(result)).toContain("authorization_unavailable");
-			expect(audits.at(-1)).toMatchObject({
-				action: "admin-ops.admin_exec",
-				reason: "authorization_unavailable",
-				result: "denied",
-			});
+			const command =
+				": password=synthetic-a token: 'synthetic b' sk-syntheticvalue Bearer synthetic-c";
+			await invokeTool(tool, { action: "exec", command }, session.durableConversationId);
+			const audited = JSON.stringify(audits);
+			expect(audited).toContain("password=[REDACTED]");
+			expect(audited).not.toMatch(/synthetic-a|synthetic b|syntheticvalue|synthetic-c/u);
 		} finally {
 			await harness.cleanup();
 		}
