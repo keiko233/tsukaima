@@ -24,7 +24,9 @@ export type PolicyFenceDecision =
 				| "blocked_sensitive_app"
 				| "gesture_bounds_exceeded"
 				| "human_input_yield_active"
-				| "surface_denied";
+				| "safety_decision_paused"
+				| "surface_denied"
+				| "taint_review_required";
 	  };
 
 function collectAppTokens(activeApp: DeviceActiveApp | undefined): readonly string[] {
