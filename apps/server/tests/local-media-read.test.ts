@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,6 +98,44 @@ const summaryOf = (result: {
 	readonly output: readonly { readonly text?: string | undefined }[];
 }) => JSON.parse(result.output[0]?.text ?? "{}") as Record<string, unknown>;
 
+/** Two 64x64 HEVC tiles, red then blue, in a grid rotated by 90 degrees like a phone photo. */
+const TILED_HEIC = Buffer.from(
+	"AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAABym1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBpdG0AAAAAAAEAAABAaWxvYwEAAABEAAADAAEAAQAAAAEAAAAAAAAACAACAAAAAAABAAAB6gAAABgAAwAAAAAAAQAAAgIAAAAYAAAATWlpbmYAAAAAAAMAAAAVaW5mZQIAAAAAAQAAZ3JpZAAAAAAVaW5mZQIAAAEAAgAAaHZjMQAAAAAVaW5mZQIAAAEAAwAAaHZjMQAAAAAcaXJlZgAAAAAAAAAQZGltZwABAAIAAgADAAAA1mlwcnAAAACvaXBjbwAAAHZodmNDAQQIAAAAn6gAAAAAHvAA/P34+AAADwOgAAEAF0ABDAH//wQIAAADAJ+oAAADAAAeugJAoQABACpCAQEECAAAAwCfqAAAAwAAHqAggQWW6kkyvAW4CGgwIAAAAwAgAAADACGiAAEAB0QBwXKwIkAAAAAUaXNwZQAAAAAAAABAAAAAQAAAABRpc3BlAAAAAAAAAIAAAABAAAAACWlyb3QBAAAAH2lwbWEAAAAAAAAAAwABAgOEAAICgQIAAwKBAgAAABBpZGF0AAAAAQCAAEAAAAA4bWRhdAAAABQoAa946wIB/+3R//aT6XthrUVHnAAAABQoAa946wIB//YBGg9Jlj96zUVHnA==",
+	"base64",
+);
+/** 64x32, plain green. */
+const AVIF = Buffer.from(
+	"AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAcAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAABAAAAAIAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAkbWRhdAoGGBU/+2AQMhIYAAAAUAAAAAs8/LtEASm+YRw=",
+	"base64",
+);
+
+// An image conversion starts several processes, which is slow on a busy machine.
+setDefaultTimeout(30_000);
+
+/** Decodes a JPEG and returns its size with one pixel from its top and bottom half. */
+async function inspectJpeg(bytes: Uint8Array) {
+	const input = join(await temporaryDirectory(), "in.jpg");
+	await fs.writeFile(input, bytes);
+	const child = Bun.spawn(
+		["ffmpeg", "-v", "error", "-i", input, "-c:v", "ppm", "-f", "image2pipe", "-"],
+		{ stdout: "pipe" },
+	);
+	const ppm = Buffer.from(await new Response(child.stdout).arrayBuffer());
+	const header = /^P6\s(\d+)\s(\d+)\s255\s/u.exec(ppm.subarray(0, 32).toString("latin1"));
+	if (header === null) throw new Error("not a decodable JPEG");
+	const [width, height] = [Number(header[1]), Number(header[2])];
+	const pixel = (y: number) => {
+		const offset = header[0].length + (y * width + Math.floor(width / 2)) * 3;
+		return [...ppm.subarray(offset, offset + 3)] as [number, number, number];
+	};
+	return {
+		bottom: pixel(Math.floor(height * 0.75)),
+		height,
+		top: pixel(Math.floor(height * 0.25)),
+		width,
+	};
+}
+
 describe("readLocalMediaFile", () => {
 	test("attaches an image and stores it for the reading conversation only", async () => {
 		const { media, read } = await createFixture();
@@ -178,16 +216,49 @@ describe("readLocalMediaFile", () => {
 		}
 	});
 
+	test("converts a HEIC image to JPEG with every tile and the right orientation", async () => {
+		const { media, read } = await createFixture();
+		const photo = await read("photo.heic", TILED_HEIC);
+		expect(photo?.summary).toMatchObject({
+			bytes: TILED_HEIC.byteLength,
+			convertedFrom: "image/heic",
+			kind: "image",
+			mimeType: "image/jpeg",
+		});
+		const photoBytes = Buffer.from(photo?.image?.data ?? "", "base64");
+		const pixels = await inspectJpeg(photoBytes);
+		expect(pixels).toMatchObject({ height: 128, width: 64 });
+		expect(pixels.top[2]).toBeGreaterThan(200);
+		expect(pixels.top[0]).toBeLessThan(60);
+		expect(pixels.bottom[0]).toBeGreaterThan(200);
+		expect(pixels.bottom[2]).toBeLessThan(60);
+		// Other media tools get the converted image too.
+		const stored = await media.findById(photo?.summary.mediaId ?? "");
+		expect(stored?.mimeType).toBe("image/jpeg");
+		expect(Buffer.from(await media.readBytes(stored!.sha256))).toEqual(photoBytes);
+	});
+
+	test("converts an AVIF image to JPEG", async () => {
+		const { read } = await createFixture();
+		const avif = await read("picture.avif", AVIF);
+		expect(avif?.summary).toMatchObject({ convertedFrom: "image/avif", mimeType: "image/jpeg" });
+		expect(await inspectJpeg(Buffer.from(avif?.image?.data ?? "", "base64"))).toMatchObject({
+			height: 32,
+			width: 64,
+		});
+	});
+
+	test("describes a damaged HEIC file without storing it", async () => {
+		const { database, read } = await createFixture();
+		const damaged = await read("broken.heic", TILED_HEIC.subarray(0, 300));
+		expect(damaged?.image).toBeUndefined();
+		expect(damaged?.summary).toMatchObject({ kind: "binary", mimeType: "image/heic" });
+		expect(damaged?.summary.note).toContain("Convert it to PNG or JPEG");
+		expect(await database.select().from(mediaTable)).toEqual([]);
+	});
+
 	test("describes unsupported binaries without storing them and rejects oversized media", async () => {
 		const { database, read } = await createFixture();
-		const heic = Buffer.concat([
-			Buffer.from([0, 0, 0, 24]),
-			Buffer.from("ftypheic"),
-			Buffer.alloc(8),
-		]);
-		const photo = await read("photo.heic", heic);
-		expect(photo?.summary).toMatchObject({ kind: "binary", mimeType: "image/heic" });
-		expect(photo?.summary.note).toContain("Convert it to PNG or JPEG");
 		const unknown = await read("state.bin", Buffer.from([1, 0, 2, 0]));
 		expect(unknown?.summary).toMatchObject({ kind: "binary" });
 		await expect(

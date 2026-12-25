@@ -2,6 +2,7 @@ import type { FileHandle } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { conversationMediaMetadata } from "@tsukaima/sdk";
 import { buildAnimatedFrameSheet, isAnimatedImage } from "./animated-frame-sheet.ts";
+import { convertHeifToJpeg } from "./heif-image.ts";
 import { sniffVideoMime, type MediaKind, type MediaService } from "./media-service.ts";
 import { sniffMagicMime } from "./plugin-media.ts";
 
@@ -22,12 +23,14 @@ const HEIF_BRANDS: ReadonlySet<string> = new Set(["avif", "avis", "heic", "heix"
 
 /** Tells the model what `action=read` does with a media file. */
 export const LOCAL_MEDIA_READ_HINT =
-	"PNG, JPEG, GIF, and WebP files are returned as images you can see directly, and audio, video, and PDF files return a mediaId for other media tools; never send a local file to the chat just to look at it.";
+	"PNG, JPEG, GIF, WebP, HEIC, and AVIF files are returned as images you can see directly, and audio, video, and PDF files return a mediaId for other media tools; never send a local file to the chat just to look at it.";
 
 export interface LocalMediaRead {
 	readonly image?: { readonly data: string; readonly mimeType: string };
 	readonly summary: {
 		readonly bytes: number;
+		/** Original type of an image that was converted to `mimeType`. */
+		readonly convertedFrom?: string;
 		readonly kind: MediaKind | "binary";
 		readonly mediaId?: string;
 		readonly mimeType: string;
@@ -74,8 +77,11 @@ function detectNonTextMime(head: Buffer, path: string): string | undefined {
 	return head.includes(0) ? UNKNOWN_BINARY : undefined;
 }
 
+function isHeif(mimeType: string): mimeType is "image/avif" | "image/heic" {
+	return mimeType === "image/avif" || mimeType === "image/heic";
+}
+
 function storableKind(mimeType: string): MediaKind | undefined {
-	if (mimeType === "image/avif" || mimeType === "image/heic") return undefined;
 	if (mimeType.startsWith("image/")) return "image";
 	if (mimeType.startsWith("audio/")) return "audio";
 	if (mimeType.startsWith("video/")) return "video";
@@ -112,26 +118,31 @@ export async function readLocalMediaFile(input: {
 }): Promise<LocalMediaRead | undefined> {
 	const { conversationId, handle, media, path, sizeBytes } = input;
 	const head = await readFully(handle, Math.min(sizeBytes, HEAD_BYTES));
-	const mimeType = detectNonTextMime(head, path);
-	if (mimeType === undefined) return undefined;
-	const kind = storableKind(mimeType);
+	const detected = detectNonTextMime(head, path);
+	if (detected === undefined) return undefined;
+	const describeOnly = (note: string): LocalMediaRead => ({
+		summary: { bytes: sizeBytes, kind: "binary", mimeType: detected, note, path },
+	});
+	const kind = storableKind(detected);
 	if (kind === undefined) {
-		return {
-			summary: {
-				bytes: sizeBytes,
-				kind: "binary",
-				mimeType,
-				note: mimeType.startsWith("image/")
-					? "This image format is not supported. Convert it to PNG or JPEG and read the result."
-					: "This is a binary file, so no text content is returned.",
-				path,
-			},
-		};
+		return describeOnly("This is a binary file, so no text content is returned.");
 	}
 	if (sizeBytes > LOCAL_MEDIA_MAX_BYTES) {
 		throw new Error(`Media file exceeds the ${LOCAL_MEDIA_MAX_BYTES} byte limit`);
 	}
-	const bytes = await readFully(handle, sizeBytes);
+	let bytes: Uint8Array = await readFully(handle, sizeBytes);
+	let mimeType = detected;
+	if (isHeif(detected)) {
+		try {
+			bytes = await convertHeifToJpeg(bytes, detected);
+			mimeType = "image/jpeg";
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			return describeOnly(
+				`This image could not be converted (${reason}). Convert it to PNG or JPEG and read the result.`,
+			);
+		}
+	}
 	const stored =
 		media === undefined
 			? undefined
@@ -156,7 +167,8 @@ export async function readLocalMediaFile(input: {
 	return {
 		...(image === undefined ? {} : { image }),
 		summary: {
-			bytes: bytes.byteLength,
+			bytes: sizeBytes,
+			...(mimeType === detected ? {} : { convertedFrom: detected }),
 			kind,
 			...(stored === undefined ? {} : { mediaId: stored.id }),
 			mimeType,
