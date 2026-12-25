@@ -20,7 +20,9 @@
 			"@tsukaima/contracts": ["./packages/contracts/src/index.ts"],
 			"@tsukaima/core": ["./packages/core/src/index.ts"],
 			"@tsukaima/db": ["./packages/db/src/index.ts"]
-		}
+		},
+		"incremental": true,
+		"tsBuildInfoFile": ".turbo/root.tsbuildinfo"
 	},
 	"include": [
 		"apps/**/*.ts",

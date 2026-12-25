@@ -7,6 +7,7 @@ const root = resolve(import.meta.dirname, "../../..");
 const pluginsDir = join(root, "plugins");
 const entries = await readdir(pluginsDir, { withFileTypes: true });
 
+const targets: { readonly dir: string; readonly name: string }[] = [];
 for (const entry of entries) {
 	if (!entry.isDirectory()) continue;
 	const dir = join(pluginsDir, entry.name);
@@ -19,19 +20,25 @@ for (const entry of entries) {
 		}
 		continue;
 	}
-	const project = join(dir, "project.inlang");
-	try {
-		await compile({
-			emitGitIgnore: false,
-			emitReadme: false,
-			emitTsDeclarations: true,
-			outdir: join(dir, "src/paraglide"),
-			project,
-			strategy: ["baseLocale"],
-		});
-		console.log(`compiled plugin i18n: ${entry.name}`);
-	} catch (error) {
-		console.error(`failed to compile plugin i18n: ${entry.name}`, error);
-		process.exitCode = 1;
-	}
+	targets.push({ dir, name: entry.name });
 }
+
+await Promise.all(
+	targets.map(async ({ dir, name }) => {
+		const project = join(dir, "project.inlang");
+		try {
+			await compile({
+				emitGitIgnore: false,
+				emitReadme: false,
+				emitTsDeclarations: true,
+				outdir: join(dir, "src/paraglide"),
+				project,
+				strategy: ["baseLocale"],
+			});
+			console.log(`compiled plugin i18n: ${name}`);
+		} catch (error) {
+			console.error(`failed to compile plugin i18n: ${name}`, error);
+			process.exitCode = 1;
+		}
+	}),
+);

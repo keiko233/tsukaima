@@ -6,7 +6,8 @@
 	"scripts": {
 		"dev": "bun --watch src/main.ts",
 		"start": "bun src/main.ts",
-		"build": "bun build src/main.ts --target bun --outdir ./dist"
+		"build": "bun build src/main.ts --target bun --external canvas --external libheif-js --outdir ./dist",
+		"build:bytecode": "bun build src/main.ts --target bun --format cjs --bytecode --external canvas --external libheif-js --outdir ./dist"
 	},
 	"dependencies": {
 		"@better-auth/drizzle-adapter": "1.7.30",

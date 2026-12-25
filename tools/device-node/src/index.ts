@@ -10,7 +10,7 @@ export {
 	DEFAULT_DEVICE_INGRESS_WS_PATH,
 	DEFAULT_TSUKAIMA_SERVER_URL,
 	resolveDeviceGatewayUrl,
-} from "./cli.ts";
+} from "./cli-config.ts";
 export { DeviceNodeClient, type DeviceNodeClientOptions } from "./client.ts";
 export { AndroidAdbDriver, type AndroidAdbDriverOptions } from "./drivers/android-adb.ts";
 export {

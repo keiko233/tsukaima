@@ -51,6 +51,14 @@ jobs:
         with:
           bun-version: 1.4.5
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            .turbo/*.tsbuildinfo
+          key: ${{ runner.os }}-bun-tsc-${{ hashFiles('bun.lock', 'tsconfig.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-tsc-
       - run: bun install --frozen-lockfile
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-data poppler-utils ripgrep
       - run: bun run check:secrets
