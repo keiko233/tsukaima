@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.69.2] - 2026-12-25
+
+### Added
+- server: page through large text files with admin_host (#372) (9245cb4d)
+- media: read local PDF files page by page (#371) (13dbd44a)
+- media: read local HEIC and AVIF images (#370) (20540951)
+- server: expire stored copies of local media files (#367) (99460153)
+- media: let the bot open local images without posting them to chat (#366) (86161159)
+
+### Changed
+- server: replace admin_exec and admin_file_* with admin_host (#369) (4fd21e74)
+
 ## [0.69.1] - 2026-12-24
 
 ### Fixed
