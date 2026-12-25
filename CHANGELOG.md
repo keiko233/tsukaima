@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.69.5] - 2026-12-25
+
+### Added
+- security,memory: add cross-step taint fence, post-action ROI verifier, and AWM workflow templates (#405) (61b27c71)
+- goals: add flat hybrid action policy, masked fingerprint, and BacktrackAgent reflector (#404) (cf165ecd)
+- device-control: add adaptive UI quiescence, cloud precision grounding, and remove grid_15x10 default (#403) (8ed7cca9)
+- realtime: add persistent Live session pool, frame-delta gate, and atomic clipboard typing (#402) (48700d97)
+- contracts: add Computer Use 2.0 grounding, quiescence, and safety schemas (#401) (45a73611)
+- compaction: wire ADR 0016 parallel block compaction into Stage C three-tier compaction (#398) (56c3ea41)
+- harness: wire ADR 0016 RuntimeBudgetMeter and MonotonicLoopGuard into step guard and goal budgets (#397) (8c14cc67)
+- security: wire ADR 0016 multi-principal ACL into cross-session context rendering (#396) (6c2106af)
+- mcp: wire ADR 0016 TOFU tool pinning and Stage I guard into McpManager (#395) (bb45c19b)
+- harness: add Who&When/MAST trajectory attribution and export wave-2 harness modules (#394) (9960a6eb)
+- persona,realtime: add CORE belief revision, SYCON critique, Jarvis barge-in, and PrecogUI pool (#393) (9d68c913)
+- memory,tools: add MCP-Zero two-stage router and ACE/Selm playbook lifecycle (#392) (d53c9b9d)
+- harness: add parallel block compaction, multi-turn constraint ledger, and context folding (#391) (2c1e1542)
+- harness: add MeterRouter runtime budget meter and IAL-Scan monotonic loop guard (#390) (10a143dd)
+- security: add Muses-Bench multi-principal ACL and ETDI/MCP-Guard Stage I (#389) (8e47ea33)
+
+### Changed
+- architecture: add ADR 0017 and Computer Use 2.0 specification (#400) (6c458b85)
+- architecture: add ADR 0016 and literature wave-2 hardening spec (#388) (fab5faf8)
+- workflows: split rolling tsbuildinfo cache and document LPT check pipeline (#386) (e4f21ce2)
+- check: parallelize typecheck projects and overlap check pipeline stages (#385) (07919a75)
+- test: add LPT duration-weighted multi-process test sharding runner (#384) (7bca7160)
+- db: seed fresh domain databases from cached pre-migrated SQLite snapshot (#383) (55322139)
+- auth: remove premature startup polling stall and add fast salted test KDF (#382) (1b8f68f8)
+
 ## [0.69.4] - 2026-12-25
 
 ### Changed
