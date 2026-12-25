@@ -13,11 +13,11 @@ import { buildAdminCommandEnv } from "./admin-command-env.ts";
 import type { Logger } from "../logging.ts";
 import {
 	LOCAL_MEDIA_READ_HINT,
-	readFully,
 	readLocalMediaFile,
 	type LocalMediaRead,
 } from "./local-media-file.ts";
 import type { MediaService } from "./media-service.ts";
+import { readTextFilePage, type TextFilePage } from "./text-file-page.ts";
 import {
 	adaptDurableToolRegistration,
 	type AdaptedToolContentPart,
@@ -29,12 +29,14 @@ const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_COMMAND_TIMEOUT_MS = 300_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024;
 const DEFAULT_MAX_FILE_BYTES = 1024 * 1024;
+/** Text returned by one read unless the call asks for more, so a large file cannot fill the context. */
+const DEFAULT_TEXT_PAGE_BYTES = 64 * 1024;
 const DEFAULT_MAX_LIST_ENTRIES = 1_000;
 
 const ADMIN_HOST_DESCRIPTION = [
 	"Admin-only host access: run a command (action=exec), or read, write, and list files (action=read|write|list) within the allowed host directories. Relative paths and commands start in the persistent mcp/ data directory.",
 	"exec runs one command through bash; output is bounded and the command is killed after timeoutMs. Store downloaded Agent Skills under ../skills/<name>/ and local stdio MCP servers, virtualenvs, or binaries under <name>/ or bin/ (which is on PATH), never in the repository checkout. In container deployments the process runs unprivileged without apt-get and system pip is externally-managed, so install Python CLIs via uv tool install or a virtualenv and standalone binaries into bin/.",
-	"read returns bounded UTF-8 text and reports truncation.",
+	"read returns UTF-8 text, 64 KiB at a time unless maxBytes says otherwise; when the result has nextOffset, continue with offset=nextOffset. A negative offset counts from the end, for example to see the end of a log.",
 	LOCAL_MEDIA_READ_HINT,
 	"write creates missing parent directories.",
 ].join(" ");
@@ -153,22 +155,15 @@ export async function resolveConfinedHostPath(
 	return finalPath;
 }
 
-interface HostTextRead {
-	readonly bytes: number;
-	readonly content: string;
-	readonly totalBytes: number;
-	readonly truncated: boolean;
-}
-
 async function readNoFollow(
 	filePath: string,
-	maxBytes: number,
+	text: { readonly maxBytes: number; readonly offset: number },
 	scope: {
 		readonly conversationId: string;
 		readonly media: MediaService | undefined;
 		readonly page: number;
 	},
-): Promise<LocalMediaRead | HostTextRead> {
+): Promise<LocalMediaRead | TextFilePage> {
 	const handle = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
 	try {
 		const stat = await handle.stat();
@@ -180,13 +175,7 @@ async function readNoFollow(
 			sizeBytes: stat.size,
 		});
 		if (opened !== undefined) return opened;
-		const text = await readFully(handle, Math.min(stat.size, maxBytes));
-		return {
-			bytes: text.byteLength,
-			content: text.toString("utf8"),
-			totalBytes: stat.size,
-			truncated: stat.size > text.byteLength,
-		};
+		return await readTextFilePage(handle, { ...text, sizeBytes: stat.size });
 	} finally {
 		await handle.close();
 	}
@@ -249,6 +238,8 @@ export function createAdminHostToolRegistration(
 					cwd: { description: "exec: working directory.", type: "string" },
 					timeoutMs: { description: "exec: time limit.", type: "number" },
 					path: { description: "read, write, list: file or directory path.", type: "string" },
+					offset: { description: "read: byte offset of a text file.", type: "number" },
+					maxBytes: { description: "read: largest amount of text.", type: "number" },
 					page: { description: "read: first page of a PDF, counted from 1.", type: "number" },
 					content: { description: "write: UTF-8 content.", type: "string" },
 					mode: {
@@ -343,14 +334,28 @@ export function createAdminHostToolRegistration(
 						const path = typeof args.path === "string" ? args.path : "";
 						if (path.length === 0) throw new Error("path is required for action=read");
 						const safe = await resolveConfinedHostPath(path, baseRoot, allowedRoots);
-						const read = await readNoFollow(safe, maxFileBytes, {
+						const text = {
+							maxBytes: Math.min(
+								positiveInteger(args.maxBytes, DEFAULT_TEXT_PAGE_BYTES),
+								maxFileBytes,
+							),
+							offset:
+								typeof args.offset === "number" && Number.isFinite(args.offset)
+									? Math.trunc(args.offset)
+									: 0,
+						};
+						const read = await readNoFollow(safe, text, {
 							conversationId: ctx.conversationId,
 							media: options.media,
 							page: positiveInteger(args.page, 1),
 						});
 						if ("content" in read) {
 							payload = { ok: true, path: safe, ...read };
-							outcomeMeta = { bytesRead: read.bytes, truncated: read.truncated };
+							outcomeMeta = {
+								bytesRead: read.bytes,
+								offset: read.offset,
+								truncated: read.truncated,
+							};
 						} else {
 							const { bytes, mediaId } = read.summary;
 							payload = { ok: true, ...(read.summary as unknown as JsonObject) };

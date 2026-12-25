@@ -43,12 +43,12 @@ export interface LocalMediaRead {
 	};
 }
 
-/** Reads from the start of the file, up to `length` bytes or the end. */
-export async function readFully(handle: FileHandle, length: number): Promise<Buffer> {
+/** Reads up to `length` bytes from `start`, or fewer at the end of the file. */
+export async function readFully(handle: FileHandle, length: number, start = 0): Promise<Buffer> {
 	const buffer = Buffer.alloc(length);
 	let offset = 0;
 	while (offset < length) {
-		const { bytesRead } = await handle.read(buffer, offset, length - offset, offset);
+		const { bytesRead } = await handle.read(buffer, offset, length - offset, start + offset);
 		if (bytesRead <= 0) break;
 		offset += bytesRead;
 	}
