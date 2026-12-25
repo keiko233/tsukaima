@@ -199,7 +199,6 @@ export async function startLifecycleRuntime(input: {
 		});
 	graph.pluginTasks.start();
 	await graph.memory.start();
-	if (dynamicExtensions.length > 0) conversationHost.installExtensions(dynamicExtensions);
 
 	await reconcileStartupDeliveriesAndRuns({
 		backupDrills: graph.backupDrills,

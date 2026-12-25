@@ -39,6 +39,8 @@ function openConnection(path: string): PluginDatabaseConnection {
 	database.run("PRAGMA synchronous = NORMAL");
 	database.run("PRAGMA busy_timeout = 5000");
 	database.run("PRAGMA foreign_keys = ON");
+	database.run("PRAGMA cache_size = -8192");
+	database.run("PRAGMA temp_store = MEMORY");
 	return {
 		close: () => database.close(),
 		exec: (sql) => database.exec(sql),

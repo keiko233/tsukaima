@@ -1,5 +1,5 @@
 import type { PluginModelInfo, PluginModelRegistry } from "@tsukaima/sdk";
-import emojiLibrary from "emojilib";
+import { createRequire } from "node:module";
 import { uniq } from "es-toolkit";
 import { z } from "zod";
 import {
@@ -20,11 +20,7 @@ export interface SemanticCategory {
 	readonly terms: readonly string[];
 }
 
-/**
- * The closed label set used by preprocessing. Keeping it closed makes model filtering
- * deterministic and prevents a vision model from inventing transient tags that the selector
- * cannot understand.
- */
+/** Closed label set used by preprocessing so vision filtering stays deterministic. */
 export const STICKER_SEMANTIC_CATEGORIES: readonly SemanticCategory[] = [
 	{
 		id: "happy",
@@ -397,7 +393,12 @@ const categoriesById = new Map(
 	STICKER_SEMANTIC_CATEGORIES.map((category) => [category.id, category]),
 );
 const categoryIds = new Set(categoriesById.keys());
-const emojiKeys = Object.keys(emojiLibrary).toSorted((left, right) => right.length - left.length);
+type EmojiLib = Record<string, readonly string[]>;
+let emojiCache: { keys: string[]; lib: EmojiLib } | undefined;
+function getEmojiIndex() {
+	const lib = emojiCache?.lib ?? (createRequire(import.meta.url)("emojilib") as EmojiLib);
+	return (emojiCache ??= { keys: Object.keys(lib).toSorted((a, b) => b.length - a.length), lib });
+}
 
 /** A few high-frequency sticker emoji where the literal meaning is stronger than keyword matching. */
 const EMOJI_HINTS: Readonly<Record<string, readonly string[]>> = {
@@ -491,10 +492,9 @@ function termScore(term: string, tokens: readonly string[], flat: string): numbe
 }
 
 export function extractEmojis(value: string): string[] {
-	const remaining = value;
 	const found: string[] = [];
-	for (const key of emojiKeys) {
-		if (key.length === 0 || !remaining.includes(key)) continue;
+	for (const key of getEmojiIndex().keys) {
+		if (key.length === 0 || !value.includes(key)) continue;
 		found.push(key);
 	}
 	return uniq(found);
@@ -503,7 +503,7 @@ export function extractEmojis(value: string): string[] {
 function collectEmojiKeywords(emoji: readonly string[]): string[] {
 	const keywords: string[] = [];
 	for (const value of emoji) {
-		for (const keyword of emojiLibrary[value] ?? []) keywords.push(keyword);
+		for (const keyword of getEmojiIndex().lib[value] ?? []) keywords.push(keyword);
 	}
 	return uniq(keywords);
 }
