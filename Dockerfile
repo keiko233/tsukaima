@@ -137,6 +137,8 @@ RUN apt-get update \
 		git \
 		openssh-client \
 		pkg-config \
+		poppler-data \
+		poppler-utils \
 		python3 \
 		python3-pip \
 		python3-venv \

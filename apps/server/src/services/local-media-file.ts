@@ -4,6 +4,7 @@ import { conversationMediaMetadata } from "@tsukaima/sdk";
 import { buildAnimatedFrameSheet, isAnimatedImage } from "./animated-frame-sheet.ts";
 import { convertHeifToJpeg } from "./heif-image.ts";
 import { sniffVideoMime, type MediaKind, type MediaService } from "./media-service.ts";
+import { readPdfPages, type PdfPages } from "./pdf-pages.ts";
 import { sniffMagicMime } from "./plugin-media.ts";
 
 /** Largest image returned inline; base64 expands it by about 4/3. Matches `viewImage`. */
@@ -16,6 +17,8 @@ export const LOCAL_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
  */
 export const LOCAL_MEDIA_COPY_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
+/** Text of a PDF returned by one read. */
+const PDF_TEXT_BYTES = 64 * 1024;
 const HEAD_BYTES = 8_192;
 const UNKNOWN_BINARY = "application/octet-stream";
 /** ISO-BMFF brands of still images, which share the `ftyp` box with MP4 video. */
@@ -23,7 +26,7 @@ const HEIF_BRANDS: ReadonlySet<string> = new Set(["avif", "avis", "heic", "heix"
 
 /** Tells the model what `action=read` does with a media file. */
 export const LOCAL_MEDIA_READ_HINT =
-	"PNG, JPEG, GIF, WebP, HEIC, and AVIF files are returned as images you can see directly, and audio, video, and PDF files return a mediaId for other media tools; never send a local file to the chat just to look at it.";
+	"PNG, JPEG, GIF, WebP, HEIC, and AVIF files are returned as images you can see directly. PDF files return the text of consecutive pages, or an image of a page without text; continue with page=nextPage. Audio and video files return a mediaId for other media tools; never send a local file to the chat just to look at it.";
 
 export interface LocalMediaRead {
 	readonly image?: { readonly data: string; readonly mimeType: string };
@@ -36,6 +39,7 @@ export interface LocalMediaRead {
 		readonly mimeType: string;
 		readonly note: string;
 		readonly path: string;
+		readonly pdf?: Omit<PdfPages, "image">;
 	};
 }
 
@@ -95,10 +99,36 @@ function noteFor(kind: MediaKind, inline: boolean, stored: boolean): string {
 			: "The image is attached to this result.";
 	}
 	if (!stored) return "This file cannot be shown here because no media store is available.";
-	if (kind === "file") return "Pass the mediaId to code_run inputFiles to extract its text.";
 	return kind === "image"
 		? "The image is too large to attach. Pass the mediaId to understand_media to inspect it."
 		: `Pass the mediaId to understand_media to inspect this ${kind}.`;
+}
+
+async function readPdf(
+	bytes: Uint8Array,
+	page: number,
+): Promise<Pick<LocalMediaRead, "image"> & Pick<LocalMediaRead["summary"], "note" | "pdf">> {
+	try {
+		const { image, ...pdf } = await readPdfPages(bytes, { maxTextBytes: PDF_TEXT_BYTES, page });
+		return {
+			...(image === undefined
+				? {}
+				: { image: { data: Buffer.from(image).toString("base64"), mimeType: "image/jpeg" } }),
+			note: [
+				image === undefined
+					? `Text of pages ${pdf.firstPage} to ${pdf.lastPage} of ${pdf.pageCount}.`
+					: `Page ${pdf.firstPage} of ${pdf.pageCount} has no text, so it is attached as an image.`,
+				...(pdf.truncated ? ["The page is too long and its end is missing."] : []),
+				...(pdf.nextPage === undefined ? [] : [`Continue with page=${pdf.nextPage}.`]),
+			].join(" "),
+			pdf,
+		};
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		return {
+			note: `The PDF could not be read (${reason}). Its mediaId can be passed to code_run inputFiles.`,
+		};
+	}
 }
 
 /**
@@ -113,6 +143,8 @@ export async function readLocalMediaFile(input: {
 	readonly conversationId: string;
 	readonly handle: FileHandle;
 	readonly media: MediaService | undefined;
+	/** First page to read of a PDF, counted from 1. */
+	readonly page?: number;
 	readonly path: string;
 	readonly sizeBytes: number;
 }): Promise<LocalMediaRead | undefined> {
@@ -154,7 +186,8 @@ export async function readLocalMediaFile(input: {
 					mimeType,
 					source: "generated",
 				});
-	let image: LocalMediaRead["image"];
+	const pdf = kind === "file" ? await readPdf(bytes, input.page ?? 1) : undefined;
+	let image = pdf?.image;
 	if (kind === "image") {
 		const sheet = isAnimatedImage(mimeType, bytes)
 			? await buildAnimatedFrameSheet(bytes, mimeType)
@@ -172,8 +205,9 @@ export async function readLocalMediaFile(input: {
 			kind,
 			...(stored === undefined ? {} : { mediaId: stored.id }),
 			mimeType,
-			note: noteFor(kind, image !== undefined, stored !== undefined),
+			note: pdf?.note ?? noteFor(kind, image !== undefined, stored !== undefined),
 			path,
+			...(pdf?.pdf === undefined ? {} : { pdf: pdf.pdf }),
 		},
 	};
 }

@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg ripgrep
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-data poppler-utils ripgrep
       - run: bun install --frozen-lockfile
       - run: bun run check:secrets
       - run: bun run --filter '@tsukaima/web' check:i18n

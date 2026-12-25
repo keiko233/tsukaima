@@ -68,11 +68,18 @@ function redactCommandForAudit(text: string): string {
 		.slice(0, 240);
 }
 
+function positiveInteger(value: unknown, fallback: number): number {
+	return typeof value === "number" && Number.isFinite(value) && value >= 1
+		? Math.trunc(value)
+		: fallback;
+}
+
 function sanitizeHostArgs(args: Readonly<JsonObject>): JsonValue {
 	const action = typeof args.action === "string" ? args.action : "unknown";
 	const out: Record<string, JsonValue> = { action };
 	if (typeof args.path === "string") out.path = args.path.slice(0, 240);
 	if (typeof args.cwd === "string") out.cwd = args.cwd.slice(0, 240);
+	if (typeof args.page === "number") out.page = args.page;
 	if (typeof args.mode === "string") out.mode = args.mode;
 	if (typeof args.command === "string") out.command = redactCommandForAudit(args.command);
 	if (typeof args.content === "string") out.contentBytes = Buffer.byteLength(args.content, "utf8");
@@ -156,7 +163,11 @@ interface HostTextRead {
 async function readNoFollow(
 	filePath: string,
 	maxBytes: number,
-	scope: { readonly conversationId: string; readonly media: MediaService | undefined },
+	scope: {
+		readonly conversationId: string;
+		readonly media: MediaService | undefined;
+		readonly page: number;
+	},
 ): Promise<LocalMediaRead | HostTextRead> {
 	const handle = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
 	try {
@@ -238,6 +249,7 @@ export function createAdminHostToolRegistration(
 					cwd: { description: "exec: working directory.", type: "string" },
 					timeoutMs: { description: "exec: time limit.", type: "number" },
 					path: { description: "read, write, list: file or directory path.", type: "string" },
+					page: { description: "read: first page of a PDF, counted from 1.", type: "number" },
 					content: { description: "write: UTF-8 content.", type: "string" },
 					mode: {
 						description: "write: defaults to overwrite.",
@@ -334,13 +346,14 @@ export function createAdminHostToolRegistration(
 						const read = await readNoFollow(safe, maxFileBytes, {
 							conversationId: ctx.conversationId,
 							media: options.media,
+							page: positiveInteger(args.page, 1),
 						});
 						if ("content" in read) {
 							payload = { ok: true, path: safe, ...read };
 							outcomeMeta = { bytesRead: read.bytes, truncated: read.truncated };
 						} else {
 							const { bytes, mediaId } = read.summary;
-							payload = { ok: true, ...read.summary };
+							payload = { ok: true, ...(read.summary as unknown as JsonObject) };
 							outcomeMeta = { bytesRead: bytes, ...(mediaId === undefined ? {} : { mediaId }) };
 							if (read.image !== undefined) attachments.push({ ...read.image, type: "image" });
 						}
