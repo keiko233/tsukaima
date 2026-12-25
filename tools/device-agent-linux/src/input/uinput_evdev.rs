@@ -2,6 +2,11 @@
 //!
 //! Physical `/dev/input/event*` preemption monitoring is handled asynchronously via
 //! `evdev::EventStream` inside `PreemptCoordinator` (zero `std::thread::sleep` polling threads).
+//!
+//! Computer Use 3.0 (ADR 0018):
+//! - Registers `REL_X` and `REL_Y` for relative camera/aim pointer deltas in 3D games.
+//! - Tracks held mouse buttons alongside keyboard keys in `held_keys`.
+//! - Implements `Drop` dead-man's-switch calling `release_all_keys()` on crash/teardown.
 
 use crate::input::coords::{norm10k_to_uinput_abs, InputCoordinateMapper, OutputCoordinateFrame};
 use crate::input::keymap::{
@@ -15,6 +20,16 @@ use anyhow::Result;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Maximum per-event relative pointer delta permitted on `REL_X`/`REL_Y`.
+/// Prevents runaway camera spins from corrupted or hostile motor chunks.
+pub const MAX_RELATIVE_DELTA: i32 = 4096;
+
+/// Clamps a relative pointer delta into `[-MAX_RELATIVE_DELTA, MAX_RELATIVE_DELTA]`.
+#[inline]
+pub fn clamp_relative_delta(delta: i32) -> i32 {
+    delta.clamp(-MAX_RELATIVE_DELTA, MAX_RELATIVE_DELTA)
+}
 
 #[cfg(feature = "uinput")]
 pub struct UinputEvdevBackend {
@@ -51,6 +66,8 @@ impl UinputEvdevBackend {
         keys.insert(Key::BTN_EXTRA);
 
         let mut rel = AttributeSet::<RelativeAxisType>::new();
+        rel.insert(RelativeAxisType::REL_X);
+        rel.insert(RelativeAxisType::REL_Y);
         rel.insert(RelativeAxisType::REL_WHEEL);
         rel.insert(RelativeAxisType::REL_HWHEEL);
 
@@ -82,6 +99,36 @@ impl UinputEvdevBackend {
         }
     }
 
+    /// Emits bounded relative pointer motion (`REL_X` / `REL_Y`) for 3D camera / FPS aiming.
+    pub fn emit_relative_pointer(&self, dx: i32, dy: i32) -> Result<()> {
+        use evdev::{EventType, InputEvent, RelativeAxisType};
+        let clamped_dx = clamp_relative_delta(dx);
+        let clamped_dy = clamp_relative_delta(dy);
+        let mut events = Vec::with_capacity(2);
+        if clamped_dx != 0 {
+            events.push(InputEvent::new(
+                EventType::RELATIVE,
+                RelativeAxisType::REL_X.0,
+                clamped_dx,
+            ));
+        }
+        if clamped_dy != 0 {
+            events.push(InputEvent::new(
+                EventType::RELATIVE,
+                RelativeAxisType::REL_Y.0,
+                clamped_dy,
+            ));
+        }
+        if !events.is_empty() {
+            let mut dev = self
+                .device
+                .lock()
+                .map_err(|_| anyhow::anyhow!("uinput mutex poisoned"))?;
+            dev.emit(&events)?;
+        }
+        Ok(())
+    }
+
     fn resolve_uinput_abs(&self, payload: &FastInputPayload) -> (i32, i32) {
         if let Ok(guard) = self.output_frame.lock() {
             if let Some(ref frame) = *guard {
@@ -108,6 +155,13 @@ impl UinputEvdevBackend {
         let value = if pressed { 1 } else { 0 };
         dev.emit(&[InputEvent::new(EventType::KEY, code, value)])?;
         Ok(())
+    }
+}
+
+#[cfg(feature = "uinput")]
+impl Drop for UinputEvdevBackend {
+    fn drop(&mut self) {
+        let _ = self.release_all_keys();
     }
 }
 
@@ -144,12 +198,16 @@ impl InputBackend for UinputEvdevBackend {
                 ])?;
             }
             FastInputAction::PointerDown | FastInputAction::PointerUp => {
-                let value = if action == FastInputAction::PointerDown {
-                    1
-                } else {
-                    0
-                };
+                let pressed = action == FastInputAction::PointerDown;
+                let value = if pressed { 1 } else { 0 };
                 let btn = mouse_button_to_evdev(payload.code);
+                if let Ok(mut held) = self.held_keys.lock() {
+                    if pressed {
+                        held.insert(btn);
+                    } else {
+                        held.remove(&btn);
+                    }
+                }
                 let mut dev = self
                     .device
                     .lock()
@@ -303,6 +361,12 @@ impl UinputEvdevBackend {
             "uinput/evdev input backend is not compiled in; rebuild with `--features uinput`"
         )
     }
+
+    pub fn emit_relative_pointer(&self, _dx: i32, _dy: i32) -> Result<()> {
+        anyhow::bail!(
+            "uinput/evdev input backend is not compiled in; rebuild with `--features uinput`"
+        )
+    }
 }
 
 #[cfg(not(feature = "uinput"))]
@@ -337,5 +401,32 @@ impl InputBackend for UinputEvdevBackend {
 
     fn release_all_keys(&self) -> Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_relative_delta, MAX_RELATIVE_DELTA};
+
+    #[test]
+    fn clamp_relative_delta_bounds_extremes_and_preserves_in_range_values() {
+        assert_eq!(clamp_relative_delta(0), 0);
+        assert_eq!(clamp_relative_delta(42), 42);
+        assert_eq!(clamp_relative_delta(-128), -128);
+        assert_eq!(clamp_relative_delta(MAX_RELATIVE_DELTA), MAX_RELATIVE_DELTA);
+        assert_eq!(
+            clamp_relative_delta(-MAX_RELATIVE_DELTA),
+            -MAX_RELATIVE_DELTA
+        );
+        assert_eq!(
+            clamp_relative_delta(MAX_RELATIVE_DELTA + 500),
+            MAX_RELATIVE_DELTA
+        );
+        assert_eq!(
+            clamp_relative_delta(-MAX_RELATIVE_DELTA - 500),
+            -MAX_RELATIVE_DELTA
+        );
+        assert_eq!(clamp_relative_delta(i32::MAX), MAX_RELATIVE_DELTA);
+        assert_eq!(clamp_relative_delta(i32::MIN), -MAX_RELATIVE_DELTA);
     }
 }
