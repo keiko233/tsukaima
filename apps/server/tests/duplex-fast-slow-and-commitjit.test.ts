@@ -272,4 +272,20 @@ describe("CommitJIT Dim-the-Chrome & Anti-TOCTOU verifier", () => {
 		expect(prov.ok).toBe(false);
 		if (!prov.ok) expect(prov.code).toBe("TARGET_PROVENANCE_MISMATCH");
 	});
+
+	test("produces identical visualDiff across number[] and Uint8Array 0..255 luminance grids", () => {
+		const obsArr = Array.from({ length: 16 }, () => 128);
+		const liveArr = [...obsArr];
+		liveArr[0] = 200;
+		liveArr[5] = 140;
+		const fromArray = evaluateCommitJitDeviceGuard({
+			live: baseSnapshot({ luminanceGrid: liveArr }),
+			observed: baseSnapshot({ luminanceGrid: obsArr }),
+		});
+		const fromUint8 = evaluateCommitJitDeviceGuard({
+			live: baseSnapshot({ luminanceGrid: Uint8Array.from(liveArr) }),
+			observed: baseSnapshot({ luminanceGrid: Uint8Array.from(obsArr) }),
+		});
+		expect(fromUint8).toEqual(fromArray);
+	});
 });

@@ -6,7 +6,7 @@ export interface CommitJitObservationSnapshot {
 	readonly a11yDigest?: string | undefined;
 	readonly appId: string;
 	readonly cols?: number | undefined;
-	readonly luminanceGrid?: readonly number[] | undefined;
+	readonly luminanceGrid?: ArrayLike<number> | undefined;
 	readonly occluded?: boolean | undefined;
 	readonly overlayPresent?: boolean | undefined;
 	readonly packageName?: string | undefined;
@@ -66,14 +66,43 @@ function isValidRoi10k(roi: NormRect10k): boolean {
 	);
 }
 
-function cellIntersectsRoi(
-	cellX0: number,
-	cellY0: number,
-	cellX1: number,
-	cellY1: number,
-	roi: NormRect10k,
-): boolean {
-	return cellX0 < roi[2] && cellX1 > roi[0] && cellY0 < roi[3] && cellY1 > roi[1];
+function resolveAxisRoiRange(
+	count: number,
+	min10k: number,
+	max10k: number,
+): readonly [start: number, end: number] {
+	let start = count;
+	let end = -1;
+	for (let i = 0; i < count; i += 1) {
+		const center = ((i + 0.5) / count) * 10_000;
+		const cell0 = (i / count) * 10_000;
+		const cell1 = ((i + 1) / count) * 10_000;
+		if ((center >= min10k && center <= max10k) || (cell0 < max10k && cell1 > min10k)) {
+			if (i < start) start = i;
+			end = i;
+		}
+	}
+	return [start, end];
+}
+
+function resolveGridMaxVal(a: ArrayLike<number>, b: ArrayLike<number>, len: number): number {
+	if (a instanceof Uint8Array && b instanceof Uint8Array) {
+		for (let i = 0; i < len; i += 1) {
+			if (a[i]! > 1 || b[i]! > 1) return 255;
+		}
+		return 1;
+	}
+	for (let i = 0; i < len; i += 1) {
+		const av = a[i];
+		const bv = b[i];
+		if (
+			(av !== undefined && Number.isFinite(av) && av > 1) ||
+			(bv !== undefined && Number.isFinite(bv) && bv > 1)
+		) {
+			return 255;
+		}
+	}
+	return 1;
 }
 
 function computeDimTheChromeDiff(
@@ -99,43 +128,45 @@ function computeDimTheChromeDiff(
 			? { a11yChanged: true, chromeDelta: 0, roiDelta: 0, weightedVisualDelta: 0 }
 			: undefined;
 	}
-	const cols = Math.max(
-		1,
-		Math.trunc(observed.cols ?? live.cols ?? Math.round(Math.sqrt(a.length))),
-	);
-	const rows = Math.max(1, Math.trunc(observed.rows ?? live.rows ?? Math.ceil(a.length / cols)));
+	const len = a.length;
+	const cols = Math.max(1, Math.trunc(observed.cols ?? live.cols ?? Math.round(Math.sqrt(len))));
+	const rows = Math.max(1, Math.trunc(observed.rows ?? live.rows ?? Math.ceil(len / cols)));
 	const safeWeight = Number.isFinite(chromeWeight) ? Math.min(1, Math.max(0, chromeWeight)) : 0.2;
-	const maxVal =
-		a.some((v) => Number.isFinite(v) && v > 1) || b.some((v) => Number.isFinite(v) && v > 1)
-			? 255
-			: 1;
+	const invMaxVal = 1 / resolveGridMaxVal(a, b, len);
+
+	let roiColStart = cols;
+	let roiColEnd = -1;
+	let roiRowStart = rows;
+	let roiRowEnd = -1;
+	if (roi !== undefined) {
+		[roiColStart, roiColEnd] = resolveAxisRoiRange(cols, roi[0], roi[2]);
+		[roiRowStart, roiRowEnd] = resolveAxisRoiRange(rows, roi[1], roi[3]);
+	}
+
 	let roiSum = 0;
 	let roiCount = 0;
 	let chromeSum = 0;
 	let chromeCount = 0;
-	let weightedSum = 0;
-	let weightTotal = 0;
+	const isUint8Pair = a instanceof Uint8Array && b instanceof Uint8Array;
+	let row = 0;
+	let col = 0;
 
-	for (let idx = 0; idx < a.length; idx += 1) {
-		const col = idx % cols;
-		const row = Math.floor(idx / cols);
-		const cx = ((col + 0.5) / cols) * 10_000;
-		const cy = ((row + 0.5) / rows) * 10_000;
-		const cellX0 = (col / cols) * 10_000;
-		const cellX1 = ((col + 1) / cols) * 10_000;
-		const cellY0 = (row / rows) * 10_000;
-		const cellY1 = ((row + 1) / rows) * 10_000;
-		const inRoi =
-			roi !== undefined &&
-			((cx >= roi[0] && cx <= roi[2] && cy >= roi[1] && cy <= roi[3]) ||
-				cellIntersectsRoi(cellX0, cellY0, cellX1, cellY1, roi));
-		const av = a[idx];
-		const bv = b[idx];
-		const delta =
-			av !== undefined && bv !== undefined && Number.isFinite(av) && Number.isFinite(bv)
-				? Math.min(1, Math.abs(av - bv) / maxVal)
-				: 1;
-		const w = inRoi ? 1 : safeWeight;
+	for (let idx = 0; idx < len; idx += 1) {
+		const inRoi = row >= roiRowStart && row <= roiRowEnd && col >= roiColStart && col <= roiColEnd;
+		let delta: number;
+		if (isUint8Pair) {
+			const raw = Math.abs(a[idx]! - b[idx]!) * invMaxVal;
+			delta = raw < 1 ? raw : 1;
+		} else {
+			const av = a[idx];
+			const bv = b[idx];
+			if (av !== undefined && bv !== undefined && Number.isFinite(av) && Number.isFinite(bv)) {
+				const raw = Math.abs(av - bv) * invMaxVal;
+				delta = raw < 1 ? raw : 1;
+			} else {
+				delta = 1;
+			}
+		}
 		if (inRoi) {
 			roiSum += delta;
 			roiCount += 1;
@@ -143,10 +174,15 @@ function computeDimTheChromeDiff(
 			chromeSum += delta;
 			chromeCount += 1;
 		}
-		weightedSum += delta * w;
-		weightTotal += w;
+		col += 1;
+		if (col === cols) {
+			col = 0;
+			row += 1;
+		}
 	}
 
+	const weightedSum = roiSum + chromeSum * safeWeight;
+	const weightTotal = roiCount + chromeCount * safeWeight;
 	const chromeDelta = chromeCount === 0 ? 0 : Number((chromeSum / chromeCount).toFixed(4));
 	const roiDelta =
 		roiCount > 0 ? Number((roiSum / roiCount).toFixed(4)) : roi !== undefined ? 1 : 0;
