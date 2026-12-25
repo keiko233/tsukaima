@@ -143,4 +143,29 @@ describe("KeyvCache", () => {
 		expect((await stream.latest())?.value).toBe("d");
 		expect(cache.stats().streamAppends).toBe(4);
 	});
+
+	test("coalesces rapid stream writes in memory and flushes buffered events on close", async () => {
+		const directory = await temporaryDirectory();
+		const path = join(directory, "cache.sqlite");
+		const first = new KeyvCache({ path });
+		const stream = first.stream("run:coalesced:events", {
+			flushIntervalEvents: 10,
+			flushIntervalMs: 5_000,
+			maxEvents: 50,
+		});
+		for (let i = 0; i < 25; i += 1) {
+			await stream.append({ token: `t-${i}` });
+		}
+		expect(await stream.length()).toBe(25);
+		// 25 appends with flushIntervalEvents=10 triggered only 2 durable sets so far (20th event), leaving 5 dirty
+		expect(first.stats().streamAppends).toBe(25);
+		expect(first.stats().sets).toBe(2);
+		await first.close();
+
+		const reopened = new KeyvCache({ path });
+		caches.push(reopened);
+		const rehydrated = await reopened.stream("run:coalesced:events").read<{ token: string }>(0, 50);
+		expect(rehydrated).toHaveLength(25);
+		expect(rehydrated.at(-1)?.value).toEqual({ token: "t-24" });
+	});
 });

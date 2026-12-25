@@ -1,4 +1,5 @@
-import { mkdirSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import Keyv from "keyv";
 import KeyvSqlite from "@keyv/sqlite";
@@ -44,6 +45,7 @@ export class KeyvCache {
 	readonly #defaultTtlMs: number | undefined;
 	readonly #onError: ((error: unknown) => void) | undefined;
 	readonly #locks = new Map<string, Promise<void>>();
+	readonly #streams = new Map<string, CacheStream>();
 	readonly #sqlite: KeyvSqlite | undefined;
 	readonly #ready: Promise<void>;
 	#maintenanceTimer: ReturnType<typeof setInterval> | undefined;
@@ -75,6 +77,15 @@ export class KeyvCache {
 			this.#keyv = new Keyv(keyvOptions);
 		} else {
 			mkdirSync(dirname(options.path), { recursive: true });
+			if (!existsSync(options.path) || statSync(options.path).size === 0) {
+				const bootstrap = new Database(options.path, { create: true });
+				try {
+					bootstrap.run("PRAGMA auto_vacuum = INCREMENTAL");
+					bootstrap.run("PRAGMA journal_mode = WAL");
+				} finally {
+					bootstrap.close();
+				}
+			}
 			const store = new KeyvSqlite({
 				busyTimeout: 5_000,
 				clearExpiredInterval: 30_000,
@@ -214,9 +225,24 @@ export class KeyvCache {
 		if (keys.length > 0) await this.#keyv.deleteMany([...keys]);
 	}
 
-	/** Namespace a stream inside this cache. */
+	/** Namespace a stream inside this cache, reusing the coherent in-memory ring handle per stream name. */
 	stream(name: string, options: CacheStreamOptions = {}): CacheStream {
-		return new CacheStream(this, name, options);
+		if (
+			options.maxEvents === undefined &&
+			options.maxBytes === undefined &&
+			options.ttlMs === undefined &&
+			options.flushIntervalEvents === undefined &&
+			options.flushIntervalMs === undefined
+		) {
+			const existing = this.#streams.get(name);
+			if (existing !== undefined) return existing;
+			const created = new CacheStream(this, name, options);
+			this.#streams.set(name, created);
+			return created;
+		}
+		const created = new CacheStream(this, name, options);
+		this.#streams.set(`${name}#${this.#streams.size}`, created);
+		return created;
 	}
 
 	async publish<T>(channel: string, payload: T): Promise<void> {
@@ -247,6 +273,8 @@ export class KeyvCache {
 			clearInterval(this.#maintenanceTimer);
 			this.#maintenanceTimer = undefined;
 		}
+		await Promise.all([...this.#streams.values()].map((stream) => stream.flush()));
+		this.#streams.clear();
 		await this.#ready;
 		if (this.#sqlite !== undefined) {
 			try {
