@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolPolicyGate } from "@tsukaima/core";
@@ -22,23 +22,7 @@ afterEach(async () => {
 	}
 });
 
-/** Builds a PDF with one page per entry; an empty entry draws a box and no text. */
-function createPdf(pages: readonly (readonly string[])[]): Buffer {
-	const objects = [
-		"<</Type/Catalog/Pages 2 0 R>>",
-		`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, index) => `${4 + index * 2} 0 R`).join(" ")}]>>`,
-		"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-	];
-	for (const [index, lines] of pages.entries()) {
-		const content =
-			lines.length === 0
-				? "20 20 100 100 re f"
-				: `BT /F1 12 Tf 14 TL 20 700 Td ${lines.map((line) => `(${line}) Tj T*`).join(" ")} ET`;
-		objects.push(
-			`<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + index * 2} 0 R>>`,
-			`<</Length ${content.length}>>stream\n${content}\nendstream`,
-		);
-	}
+function writePdf(objects: readonly string[]): Buffer {
 	let body = "%PDF-1.4\n";
 	const offsets = objects.map((object, index) => {
 		const offset = body.length;
@@ -49,6 +33,25 @@ function createPdf(pages: readonly (readonly string[])[]): Buffer {
 	return Buffer.from(
 		`${body}xref\n0 ${size}\n0000000000 65535 f \n${offsets.join("")}trailer\n<</Size ${size}/Root 1 0 R>>\nstartxref\n${body.length}\n%%EOF`,
 	);
+}
+
+const stream = (content: string) => `<</Length ${content.length}>>stream\n${content}\nendstream`;
+
+/** Builds a PDF with one page per entry; an empty entry draws a box and no text. */
+function createPdf(pages: readonly (readonly string[])[]): Buffer {
+	return writePdf([
+		"<</Type/Catalog/Pages 2 0 R>>",
+		`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, index) => `${4 + index * 2} 0 R`).join(" ")}]>>`,
+		"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+		...pages.flatMap((lines, index) => [
+			`<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + index * 2} 0 R>>`,
+			stream(
+				lines.length === 0
+					? "20 20 100 100 re f"
+					: `BT /F1 12 Tf 14 TL 20 700 Td ${lines.map((line) => `(${line}) Tj T*`).join(" ")} ET`,
+			),
+		]),
+	]);
 }
 
 describe("PDF pages", () => {
@@ -68,6 +71,24 @@ describe("PDF pages", () => {
 		expect(end.content).toContain("Fourth page");
 		expect(end.nextPage).toBeUndefined();
 	});
+
+	test.skipIf(process.env.CI === undefined && !existsSync("/usr/share/poppler/cMap"))(
+		"reads Chinese text whose font is not embedded",
+		async () => {
+			const pdf = writePdf([
+				"<</Type/Catalog/Pages 2 0 R>>",
+				"<</Type/Pages/Count 1/Kids[3 0 R]>>",
+				"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 4 0 R>>>>/Contents 7 0 R>>",
+				"<</Type/Font/Subtype/Type0/BaseFont/STSong-Light/Encoding/GBK-EUC-H/DescendantFonts[5 0 R]>>",
+				"<</Type/Font/Subtype/CIDFontType0/BaseFont/STSong-Light/CIDSystemInfo<</Registry(Adobe)/Ordering(GB1)/Supplement 4>>/FontDescriptor 6 0 R>>",
+				"<</Type/FontDescriptor/FontName/STSong-Light/Flags 4/FontBBox[0 0 1000 1000]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80>>",
+				// "你好世界" in GBK.
+				stream("BT /F1 24 Tf 50 100 Td <c4e3bac3cac0bde7> Tj ET"),
+			]);
+			const read = await readPdfPages(pdf, { maxTextBytes: 1_000, page: 1 });
+			expect(read.content.replaceAll(" ", "")).toContain("你好世界");
+		},
+	);
 
 	testWithPoppler("splits at page borders when the text budget is used up", async () => {
 		const page = Array.from({ length: 20 }, (_, index) => `line ${index} ${"x".repeat(40)}`);
