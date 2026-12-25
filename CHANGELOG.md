@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.69.4] - 2026-12-25
+
+### Changed
+- realtime: precompute CommitJIT integer ROI bounds, maintain online tile centroids, and optimize worker queue (#374) (49a203be)
+- runtime: memoize canonical tool args and legacy embeddings, unroll Float32 cosine, and accelerate PPR/tokenizer (#381) (42800fba)
+- cache: coalesce CacheStream writes via in-memory ring buffer and skip cold empty VACUUM (#380) (8bc72e5c)
+- startup: parallelize boot filesystem I/O, tune SQLite pragmas, and lazy-load heavy plugin deps (#379) (01c4725d)
+- build: enable incremental tsc, parallel plugin i18n, server bytecode build, and slim container stage (#378) (febb016d)
+- web: adopt fine-grained shiki/core JS engine, WOFF2-only fonts, and deferred CJK CSS (#376) (a52f4662)
+- architecture: add ADR 0015 and literature-grounded performance optimization spec (#375) (cfb52804)
+
 ## [0.69.3] - 2026-12-25
 
 ### Fixed
