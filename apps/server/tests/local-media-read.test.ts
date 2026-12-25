@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
@@ -109,38 +109,30 @@ const AVIF = Buffer.from(
 	"base64",
 );
 
-/** Decodes a JPEG and returns its size with the average colour of its top and bottom halves. */
+// An image conversion starts several processes, which is slow on a busy machine.
+setDefaultTimeout(30_000);
+
+/** Decodes a JPEG and returns its size with one pixel from its top and bottom half. */
 async function inspectJpeg(bytes: Uint8Array) {
-	const directory = await temporaryDirectory();
-	const input = join(directory, "in.jpg");
+	const input = join(await temporaryDirectory(), "in.jpg");
 	await fs.writeFile(input, bytes);
-	const decode = async (filter: string): Promise<Buffer> => {
-		const child = Bun.spawn(
-			[
-				"ffmpeg",
-				"-v",
-				"error",
-				"-i",
-				input,
-				"-vf",
-				filter,
-				"-f",
-				"rawvideo",
-				"-pix_fmt",
-				"rgb24",
-				"-",
-			],
-			{ stdout: "pipe" },
-		);
-		return Buffer.from(await new Response(child.stdout).arrayBuffer());
+	const child = Bun.spawn(
+		["ffmpeg", "-v", "error", "-i", input, "-c:v", "ppm", "-f", "image2pipe", "-"],
+		{ stdout: "pipe" },
+	);
+	const ppm = Buffer.from(await new Response(child.stdout).arrayBuffer());
+	const header = /^P6\s(\d+)\s(\d+)\s255\s/u.exec(ppm.subarray(0, 32).toString("latin1"));
+	if (header === null) throw new Error("not a decodable JPEG");
+	const [width, height] = [Number(header[1]), Number(header[2])];
+	const pixel = (y: number) => {
+		const offset = header[0].length + (y * width + Math.floor(width / 2)) * 3;
+		return [...ppm.subarray(offset, offset + 3)] as [number, number, number];
 	};
-	const row = (await decode("crop=iw:1")).byteLength / 3;
-	const halves = await decode("scale=1:2:flags=area");
 	return {
-		bottom: [...halves.subarray(3, 6)],
-		height: (await decode("null")).byteLength / 3 / row,
-		top: [...halves.subarray(0, 3)],
-		width: row,
+		bottom: pixel(Math.floor(height * 0.75)),
+		height,
+		top: pixel(Math.floor(height * 0.25)),
+		width,
 	};
 }
 
@@ -224,7 +216,7 @@ describe("readLocalMediaFile", () => {
 		}
 	});
 
-	test("converts HEIC and AVIF images to JPEG with every tile and the right orientation", async () => {
+	test("converts a HEIC image to JPEG with every tile and the right orientation", async () => {
 		const { media, read } = await createFixture();
 		const photo = await read("photo.heic", TILED_HEIC);
 		expect(photo?.summary).toMatchObject({
@@ -244,7 +236,10 @@ describe("readLocalMediaFile", () => {
 		const stored = await media.findById(photo?.summary.mediaId ?? "");
 		expect(stored?.mimeType).toBe("image/jpeg");
 		expect(Buffer.from(await media.readBytes(stored!.sha256))).toEqual(photoBytes);
+	});
 
+	test("converts an AVIF image to JPEG", async () => {
+		const { read } = await createFixture();
 		const avif = await read("picture.avif", AVIF);
 		expect(avif?.summary).toMatchObject({ convertedFrom: "image/avif", mimeType: "image/jpeg" });
 		expect(await inspectJpeg(Buffer.from(avif?.image?.data ?? "", "base64"))).toMatchObject({
