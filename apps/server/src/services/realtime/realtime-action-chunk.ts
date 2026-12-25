@@ -19,6 +19,18 @@ import {
 export const REALTIME_ACTION_CHUNK_MAX_DURATION_MS = 3_500;
 const MAX_TEXT_SLOT_CHARS = 2_048;
 
+const NEEDS_CLIPBOARD_REGEX = /[\r\n\t]|[^\x20-\x7E]/u;
+const ATOMIC_CLIPBOARD_DURATION_MS = 220;
+
+/**
+ * Selects atomic clipboard paste for multi-line or non-ASCII/CJK text
+ * to avoid editor auto-indent / IME corruption while keeping single-line ASCII on keystroke.
+ */
+export function selectTypeSlotMethod(text: string): "clipboard" | "keystroke" {
+	if (text.length === 0) return "keystroke";
+	return NEEDS_CLIPBOARD_REGEX.test(text) ? "clipboard" : "keystroke";
+}
+
 export type RealtimeActionChunkBuildErrorCode =
 	| "ACTION_CHUNK_DURATION_EXCEEDED"
 	| "INVALID_ACTION_CHUNK"
@@ -199,7 +211,7 @@ function convertKeyboardStep(
 			resolvedTextSlots[textSlotKey] = text;
 			return {
 				clearFirst: false,
-				method: "keystroke",
+				method: selectTypeSlotMethod(text),
 				op: "type_slot",
 				outputId,
 				pasteChord: "auto",
@@ -234,7 +246,9 @@ function estimateActionStepDurationMs(
 			if (step.button === "right") return 200;
 			return 150;
 		case "type_slot":
-			return 100 + (resolvedTextSlots[step.textSlotKey]?.length ?? 0) * 10;
+			return step.method === "clipboard"
+				? ATOMIC_CLIPBOARD_DURATION_MS
+				: 100 + (resolvedTextSlots[step.textSlotKey]?.length ?? 0) * 10;
 		case "key":
 			return 100;
 		case "scroll":
