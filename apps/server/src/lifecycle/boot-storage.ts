@@ -30,6 +30,7 @@ import type { PluginSettingsStore } from "../services/plugin-settings.ts";
 export async function prepareLifecycleDirectories(dataDir: string): Promise<void> {
 	await mkdir(join(dataDir, "blobs"), { recursive: true });
 	await mkdir(join(dataDir, "sandbox-workspaces"), { recursive: true });
+	await mkdir(join(dataDir, "files"), { recursive: true });
 	await mkdir(join(dataDir, "skills"), { recursive: true });
 	await mkdir(join(dataDir, "mcp", "bin"), { recursive: true });
 	await mkdir(join(dataDir, "acp", "tools"), { recursive: true });

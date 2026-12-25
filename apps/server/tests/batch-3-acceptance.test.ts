@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { MessageEnvelope } from "@tsukaima/contracts";
 import { createAdapterBackedModelPort, createOpenAICompatibleAdapter } from "@tsukaima/core";
 import { chatObjects, conversations, messages } from "@tsukaima/db";
-import { providerSafeToolName } from "@tsukaima/sdk";
+import { conversationMediaMetadata, providerSafeToolName } from "@tsukaima/sdk";
 import {
 	ONEBOT_TRANSPORT_FACTORY_BINDING,
 	type OneBotTransport,
@@ -802,5 +802,41 @@ describe("Batch 3 acceptance: viewImage conversation scoping", () => {
 				current.durableConversationId,
 			),
 		).rejects.toThrow("size cap");
+	});
+
+	test("resolves media a tool stored for this conversation although no message references it", async () => {
+		const harness = await createHarness();
+		const session = async (platformConversationId: string) =>
+			await createExternalSession(harness.lifecycle, {
+				kind: "group",
+				platformConversationId,
+				title: `Synthetic group ${platformConversationId}`,
+			});
+		const current = await session("20001");
+		const other = await session("20002");
+		const store = async (kind: "file" | "image", mimeType: string) =>
+			await harness.lifecycle.media.store({
+				bytes: new TextEncoder().encode(`synthetic-generated-${kind}`),
+				kind,
+				metadata: conversationMediaMetadata(current.durableConversationId),
+				mimeType,
+				source: "generated",
+			});
+		const image = await store("image", "image/png");
+		const document = await store("file", "application/pdf");
+		const view = async (mediaId: string, durableConversationId: string) =>
+			await invokeTool(
+				harness.lifecycle,
+				"onebot-napcat.viewImage",
+				{ mediaId },
+				durableConversationId,
+			);
+		const viewed = await view(image.id, current.durableConversationId);
+		if (!viewed.ok) throw new Error("viewImage denied");
+		expect(viewed.result.images).toHaveLength(1);
+		await expect(view(image.id, other.durableConversationId)).rejects.toThrow("not referenced");
+		await expect(view(document.id, current.durableConversationId)).rejects.toThrow(
+			"not referenced",
+		);
 	});
 });

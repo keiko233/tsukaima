@@ -18,6 +18,7 @@ import {
 	SANDBOX_INPUT_MAX_TOTAL_BYTES,
 	SANDBOX_OUTPUT_MAX_FILES,
 	SANDBOX_OUTPUT_MAX_FILE_BYTES,
+	collectSandboxOutputs,
 	stageSandboxInputs,
 } from "../src/services/sandbox-files.ts";
 
@@ -218,6 +219,35 @@ describe("sandbox-files", () => {
 		} finally {
 			database.$client.close();
 		}
+	});
+
+	test("lets the owning conversation reuse sandbox outputs and rejects any other session", async () => {
+		const fixture = await createFixture();
+		const owner = await createSession(fixture.database, "group");
+		const other = await createSession(fixture.database, "group");
+		await fs.mkdir(join(fixture.sandboxPath, "output"));
+		await fs.writeFile(join(fixture.sandboxPath, "output", "chart.png"), "synthetic chart");
+		const [output] = await collectSandboxOutputs({
+			logger: fixture.logger,
+			media: fixture.media,
+			ownerConversationId: `durable-${owner.sessionId}`,
+			sandboxPath: fixture.sandboxPath,
+			sandboxSessionId: "synthetic-sandbox",
+		});
+		if (output === undefined) throw new Error("sandbox output missing");
+		const stage = async (sourceSessionId: string) =>
+			await stageSandboxInputs({
+				database: fixture.database,
+				logger: fixture.logger,
+				media: fixture.media,
+				mediaIds: [output.mediaId],
+				sandboxPath: fixture.sandboxPath,
+				sourceSessionId,
+			});
+		expect(await stage(other.sessionId)).toEqual([]);
+		expect(await stage(owner.sessionId)).toMatchObject([
+			{ mediaId: output.mediaId, name: "chart.png" },
+		]);
 	});
 
 	test("appends an inferred extension when the name has none and preserves existing extensions", async () => {

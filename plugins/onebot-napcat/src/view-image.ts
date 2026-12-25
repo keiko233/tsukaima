@@ -1,5 +1,10 @@
 import type { MessagePart } from "@tsukaima/contracts";
-import type { OutboundTarget, PluginConversationsApi, PluginMediaApi } from "@tsukaima/sdk";
+import {
+	isMediaScopedToConversation,
+	type OutboundTarget,
+	type PluginConversationsApi,
+	type PluginMediaApi,
+} from "@tsukaima/sdk";
 import type { OneBotActionActor } from "./actions.ts";
 import type { OneBotChannelAdapter } from "./adapter.ts";
 import { cleanMessageId } from "./message-ref.ts";
@@ -67,7 +72,7 @@ export async function viewOneBotImage(deps: ViewOneBotImageDeps): Promise<Viewed
 		requestedMediaId !== undefined || requestedSha !== undefined || requestedFile !== undefined;
 	// Every lookup is scoped to the current conversation, or to an explicitly authorized
 	// cross-chat target. Arbitrary media ids/URLs are never resolved without a message
-	// reference in that scope.
+	// reference in that scope, except media a tool stored for this very conversation.
 	const scopeIds: string[] = [];
 	if (actor.conversationId !== undefined) scopeIds.push(actor.conversationId);
 	if (input.target !== undefined) {
@@ -126,6 +131,26 @@ export async function viewOneBotImage(deps: ViewOneBotImageDeps): Promise<Viewed
 		resolvedPart = imagePart;
 		resolvedPlatformMessageId = message.platformMessageId ?? message.id;
 		break;
+	}
+	if (resolvedPart === undefined && media !== undefined && requestedMessageId === undefined) {
+		const record =
+			requestedMediaId !== undefined
+				? await media.findById(requestedMediaId)
+				: requestedSha !== undefined
+					? await media.findBySha(requestedSha)
+					: undefined;
+		if (
+			record !== undefined &&
+			(record.kind === "image" || record.kind === "sticker") &&
+			scopeIds.some((conversationId) => isMediaScopedToConversation(record, conversationId))
+		) {
+			resolvedPart = {
+				mediaId: record.id,
+				mimeType: record.mimeType,
+				sha256: record.sha256,
+				type: record.kind,
+			};
+		}
 	}
 	if (resolvedPart === undefined && hasExplicitReference) {
 		throw new Error(

@@ -128,7 +128,7 @@ const TOOL_DESCRIPTIONS: Record<OneBotActionMethod, string> = {
 	viewAvatar:
 		"Inspect a QQ user avatar or group avatar on demand (defaults to the current sender or peer; pass userId, 'self', or kind='group') and return a canonical mediaId for vision analysis or image editing.",
 	viewImage:
-		"Inspect an inbound image or sticker on demand by messageId ([msg:<id>]), mediaId, sha256, or the latest image in the current conversation.",
+		"Inspect an image or sticker on demand by messageId ([msg:<id>]), mediaId, sha256, or the latest image in the current conversation. Accepts a mediaId another tool returned in this conversation, so never send an image to the chat just to look at it.",
 };
 
 const TARGET_SCHEMA = {
@@ -565,7 +565,7 @@ const TOOL_PARAMETERS_BY_METHOD: Record<OneBotActionMethod, Record<string, unkno
 				type: "string",
 			},
 			mediaId: {
-				description: "Optional canonical mediaId from a message part.",
+				description: "Optional canonical mediaId from a message part or another tool result.",
 				type: "string",
 			},
 			messageId: {

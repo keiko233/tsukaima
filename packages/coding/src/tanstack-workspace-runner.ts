@@ -28,6 +28,7 @@ import {
 	WORKSPACE_DEFAULT_MAX_WRITE_BYTES,
 	WORKSPACE_DEFAULT_TIMEOUT_MS,
 } from "./governed-shell.ts";
+import { detectImageMime } from "./image-signature.ts";
 
 /**
  * A governed TanStack AI workspace runner.
@@ -78,17 +79,6 @@ export const TANSTACK_WORKSPACE_DEFAULT_MAX_OUTPUT_BYTES = WORKSPACE_DEFAULT_MAX
 export const TANSTACK_WORKSPACE_DEFAULT_TIMEOUT_MS = WORKSPACE_DEFAULT_TIMEOUT_MS;
 export const TANSTACK_WORKSPACE_DEFAULT_MAX_FILE_BYTES = WORKSPACE_DEFAULT_MAX_FILE_BYTES;
 export const TANSTACK_WORKSPACE_DEFAULT_MAX_WRITE_BYTES = WORKSPACE_DEFAULT_MAX_WRITE_BYTES;
-
-/** Image types `read` returns as base64 data URLs, detected from magic bytes. */
-const SUPPORTED_IMAGES: readonly {
-	readonly magic: readonly number[];
-	readonly mimeType: string;
-}[] = Object.freeze([
-	{ magic: [0x89, 0x50, 0x4e, 0x47], mimeType: "image/png" },
-	{ magic: [0xff, 0xd8, 0xff], mimeType: "image/jpeg" },
-	{ magic: [0x47, 0x49, 0x46, 0x38], mimeType: "image/gif" },
-	{ magic: [0x52, 0x49, 0x46, 0x46, 0x46, 0x49, 0x4c], mimeType: "image/webp" },
-]);
 
 /** Bytes inspected to tell a text file from a binary one. */
 const BINARY_SNIFF_BYTES = 8192;
@@ -1022,11 +1012,6 @@ async function writeGovernedFile(
 	await writeFile(target, content, "utf-8");
 }
 
-function detectImage(bytes: Uint8Array): string | undefined {
-	return SUPPORTED_IMAGES.find((image) => image.magic.every((byte, index) => bytes[index] === byte))
-		?.mimeType;
-}
-
 /** Lines of `content` from 1-based line `offset`, at most `limit` of them. */
 function sliceLines(content: string, offset: number, limit: number): string {
 	const lines = content.split("\n");
@@ -1067,7 +1052,7 @@ export function createGovernedReadTool(deps: GovernedToolDependencies) {
 			allowHostRead: deps.allowHostRead === true,
 		});
 		const bytes = new Uint8Array(await readFile(target));
-		const image = detectImage(bytes);
+		const image = detectImageMime(bytes);
 		if (image !== undefined) {
 			return [
 				{

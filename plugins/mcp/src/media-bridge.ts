@@ -6,7 +6,12 @@ import type {
 	McpStagedMediaFile,
 } from "@tsukaima/contracts";
 import type { TsukaimaMcpMediaBridge } from "@tsukaima/core";
-import type { PluginMediaApi, PluginMediaRecord, PluginStagedMediaFile } from "@tsukaima/sdk";
+import {
+	conversationMediaMetadata,
+	type PluginMediaApi,
+	type PluginMediaRecord,
+	type PluginStagedMediaFile,
+} from "@tsukaima/sdk";
 
 const MEDIA_URI_PATTERN = /tsukaima:\/\/media\/([A-Za-z0-9][A-Za-z0-9._:-]*)/gu;
 const EXACT_MEDIA_URI_PATTERN = /^tsukaima:\/\/media\/([A-Za-z0-9][A-Za-z0-9._:-]*)$/u;
@@ -331,6 +336,8 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 
 	async ingestToolOutput(output: {
 		readonly content: readonly McpContentBlock[];
+		/** Conversation that ran the tool, so it can open the ingested media by `mediaId`. */
+		readonly conversationId?: string | undefined;
 		readonly isError: boolean;
 		readonly stagedInputMediaIds?: readonly string[] | undefined;
 	}): Promise<{
@@ -347,6 +354,10 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 
 		const ingested: McpMediaIngestItem[] = [];
 		const seenIngestedKeys = new Set<string>();
+		const scope =
+			output.conversationId === undefined
+				? {}
+				: { metadata: conversationMediaMetadata(output.conversationId) };
 		const storeFromLocalFile = this.#media.storeFromLocalFile?.bind(this.#media);
 
 		for (const block of output.content) {
@@ -356,6 +367,7 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 				const record = await this.#media.store({
 					bytes,
 					kind: "image",
+					...scope,
 					mimeType: block.mimeType,
 					source: "generated",
 				});
@@ -375,6 +387,7 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 				try {
 					const record = await storeFromLocalFile(candidatePath, {
 						kind,
+						...scope,
 						source: "generated",
 					});
 					const dedupeKey = `file:${record.id}`;

@@ -56,7 +56,12 @@ class InMemoryMediaApi implements PluginMediaApi {
 		const bytes = new Uint8Array(input.bytes);
 		const sha256 = createHash("sha256").update(bytes).digest("hex");
 		const existing = [...this.#records.values()].find((entry) => entry.record.sha256 === sha256);
-		if (existing !== undefined) return existing.record;
+		if (existing !== undefined) {
+			// The host merges conversation metadata onto the row it deduplicates to.
+			const record = { ...existing.record, metadata: input.metadata ?? existing.record.metadata };
+			this.#records.set(record.id, { ...existing, record });
+			return record;
+		}
 		const id = `media-${randomUUID()}`;
 		const record: PluginMediaRecord = {
 			createdAt: new Date().toISOString(),
@@ -65,6 +70,7 @@ class InMemoryMediaApi implements PluginMediaApi {
 			height: input.height ?? null,
 			id,
 			kind: input.kind,
+			...(input.metadata === undefined ? {} : { metadata: input.metadata }),
 			mimeType: input.mimeType ?? "image/png",
 			sha256,
 			sizeBytes: bytes.byteLength,
@@ -419,7 +425,7 @@ describe("MCP <-> MediaStore bridge", () => {
 			const fileResult = await context.tools.invoke(
 				"mcp.media-server.render_file",
 				{ outputDir, responseFormat: "text" },
-				{ chatKind: "webui" },
+				{ chatKind: "webui", conversationId: "durable-synthetic" },
 			);
 			expect(fileResult.ok).toBe(true);
 			if (!fileResult.ok) throw new Error("expected render_file to succeed");
@@ -430,7 +436,10 @@ describe("MCP <-> MediaStore bridge", () => {
 			expect(fileBridge.ingested).toHaveLength(1);
 			expect(fileBridge.ingested[0]!.source).toBe("local-file");
 			expect(fileBridge.ingested[0]!.kind).toBe("image");
-			expect(await media.findById(fileBridge.ingested[0]!.mediaId)).toBeDefined();
+			expect((await media.findById(fileBridge.ingested[0]!.mediaId))?.metadata).toEqual({
+				conversationId: "durable-synthetic",
+				conversationIds: ["durable-synthetic"],
+			});
 
 			// 3) Disallowed/non-existent paths in text are gracefully ignored without failing
 			const outsideImage = join(outsideDir, "blocked.png");
