@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, lte } from "drizzle-orm";
 import type { MessagePart } from "@tsukaima/contracts";
 import { media, type TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
@@ -20,6 +20,10 @@ export type MediaSource = "channel" | "webui" | "migration" | "generated";
 export interface MediaStoreInput {
 	readonly bytes: Uint8Array;
 	readonly durationMs?: number;
+	/**
+	 * ISO time after which an unused row may be deleted. Leave it out to keep the media
+	 * permanently; storing the same bytes without an expiry also removes an existing one.
+	 */
 	readonly expiresAt?: string;
 	readonly height?: number;
 	readonly kind: MediaKind;
@@ -201,6 +205,8 @@ export class MediaService {
 	readonly #resolve: MediaDnsResolver | undefined;
 	readonly #transport: MediaFetchTransport | undefined;
 	readonly #logger: Logger | undefined;
+	/** Serializes storing and expiring the same bytes, so a new row never loses its blob. */
+	readonly #blobLocks = new Map<string, Promise<unknown>>();
 
 	constructor(options: {
 		readonly blobsDir: string;
@@ -233,21 +239,27 @@ export class MediaService {
 	}
 
 	async store(input: MediaStoreInput): Promise<StoredMedia> {
-		const database = this.#requireDatabase();
 		const bytes = normalizeBytes(input.bytes);
 		const sha256 = createHash("sha256").update(bytes).digest("hex");
+		return await this.#withBlobLock(sha256, () => this.#store(input, bytes, sha256));
+	}
+
+	async #store(input: MediaStoreInput, bytes: Buffer, sha256: string): Promise<StoredMedia> {
+		const database = this.#requireDatabase();
 		const existing = await this.findBySha(sha256);
 		if (existing !== undefined) {
 			await this.#ensureBlob(sha256, bytes);
-			const mergedJson = mergeMediaConversationMetadata(existing.metadataJson, input.metadata);
-			if (mergedJson !== undefined && mergedJson !== existing.metadataJson) {
+			const metadataJson =
+				mergeMediaConversationMetadata(existing.metadataJson, input.metadata) ??
+				existing.metadataJson;
+			const expiresAt = laterExpiry(existing.expiresAt, input.expiresAt ?? null);
+			if (metadataJson !== existing.metadataJson || expiresAt !== existing.expiresAt) {
 				await database
 					.update(media)
-					.set({ metadataJson: mergedJson })
+					.set({ expiresAt, metadataJson })
 					.where(eq(media.id, existing.id));
-				return { ...existing, metadataJson: mergedJson };
 			}
-			return existing;
+			return { ...existing, expiresAt, metadataJson };
 		}
 		const id = randomUUID();
 		const createdAt = new Date().toISOString();
@@ -352,6 +364,43 @@ export class MediaService {
 		return row === undefined ? undefined : toStoredMedia(row);
 	}
 
+	/** Media whose expiry has passed, whether or not something still uses it. */
+	async listExpired(nowMs: number): Promise<StoredMedia[]> {
+		const rows = await this.#requireDatabase()
+			.select()
+			.from(media)
+			.where(and(isNotNull(media.expiresAt), lte(media.expiresAt, new Date(nowMs).toISOString())));
+		return rows.map(toStoredMedia);
+	}
+
+	/** Remove the expiry, which keeps the media permanently. */
+	async keep(mediaId: string): Promise<void> {
+		await this.#requireDatabase()
+			.update(media)
+			.set({ expiresAt: null })
+			.where(eq(media.id, mediaId));
+	}
+
+	/**
+	 * Delete an expired row and its blob. Returns `false` without deleting when the expiry changed
+	 * since `stored` was read, which means the same bytes were stored again.
+	 */
+	async deleteExpired(stored: StoredMedia): Promise<boolean> {
+		const { expiresAt, id, sha256 } = stored;
+		if (expiresAt === null) return false;
+		return await this.#withBlobLock(sha256, async () => {
+			const removed = await this.#requireDatabase()
+				.delete(media)
+				.where(and(eq(media.id, id), eq(media.expiresAt, expiresAt)))
+				.returning({ id: media.id });
+			if (removed.length === 0) return false;
+			if ((await this.findBySha(sha256)) === undefined) {
+				await rm(this.blobPath(sha256), { force: true });
+			}
+			return true;
+		});
+	}
+
 	blobPath(sha256: string): string {
 		if (!/^[0-9a-f]{64}$/u.test(sha256)) throw new Error("Invalid media sha256");
 		return join(this.#blobsDir, sha256);
@@ -385,6 +434,17 @@ export class MediaService {
 		};
 	}
 
+	async #withBlobLock<T>(sha256: string, task: () => Promise<T>): Promise<T> {
+		const previous = this.#blobLocks.get(sha256) ?? Promise.resolve();
+		const current = previous.then(task, task);
+		this.#blobLocks.set(sha256, current);
+		try {
+			return await current;
+		} finally {
+			if (this.#blobLocks.get(sha256) === current) this.#blobLocks.delete(sha256);
+		}
+	}
+
 	async #ensureBlob(sha256: string, bytes: Buffer): Promise<void> {
 		await mkdir(this.#blobsDir, { recursive: true });
 		const target = this.blobPath(sha256);
@@ -402,6 +462,12 @@ export class MediaService {
 		if (database === undefined) throw new Error("Domain database is not ready");
 		return database;
 	}
+}
+
+/** The longer-lived of two expiries, where `null` means permanent. */
+function laterExpiry(left: string | null, right: string | null): string | null {
+	if (left === null || right === null) return null;
+	return left > right ? left : right;
 }
 
 function toStoredMedia(row: typeof media.$inferSelect): StoredMedia {

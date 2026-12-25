@@ -170,6 +170,7 @@ export async function startLifecycleRuntime(input: {
 	await resumePersistedDurableSessions({ conversationHost, domainDatabase });
 	await graph.modelRuntime.hydrateRouting(model);
 	graph.harnessHistoryRetention.start();
+	graph.mediaRetention.start();
 
 	const dynamicExtensions = buildDynamicHostExtensions({
 		audit: input.audit,
@@ -243,6 +244,7 @@ export async function stopLifecycleRuntime(input: {
 	graph.toolCompression.stop();
 	graph.dataHygiene.stop();
 	await graph.harnessHistoryRetention.stop();
+	await graph.mediaRetention.stop();
 	graph.restartCoordinator.close();
 	graph.promptHooks.close();
 	for (const listener of input.stopListeners) {
