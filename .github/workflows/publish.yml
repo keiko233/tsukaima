@@ -52,7 +52,7 @@ jobs:
           bun-version: 1.4.5
 
       - run: bun install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg ripgrep
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-data poppler-utils ripgrep
       - run: bun run check:secrets
       - run: bun run --filter '@tsukaima/web' check:i18n
       - run: bun run --filter '@tsukaima/web' lint:i18n
