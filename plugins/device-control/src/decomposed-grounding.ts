@@ -186,14 +186,14 @@ export function projectTilePointToGlobal10k(
 }
 
 interface MutableCluster {
+	count: number;
 	maxConfidence: number;
-	points: Array<{
-		readonly confidence: number;
-		readonly tileId: string;
-		readonly x: number;
-		readonly y: number;
-	}>;
+	sumX: number;
+	sumY: number;
 	tileIds: Set<string>;
+	weightSum: number;
+	wx: number;
+	wy: number;
 }
 
 /**
@@ -213,6 +213,7 @@ export function adjudicateTileCandidates(
 		return { clusters: [], mode: "concise_direct", winner: undefined };
 	}
 	const mergeDistance = Math.max(0, finiteOr(options.mergeDistance10k, DEFAULT_MERGE_DISTANCE_10K));
+	const mergeDistanceSq = mergeDistance * mergeDistance;
 	const consensusBoost = Math.max(0, finiteOr(options.consensusBoost, CONSENSUS_CONFIDENCE_BOOST));
 	const clusters: MutableCluster[] = [];
 
@@ -225,49 +226,48 @@ export function adjudicateTileCandidates(
 		}
 		const [gx, gy] = projectTilePointToGlobal10k(candidate.tile, candidate.localPoint10k);
 		const confidence = clamp(finiteOr(candidate.confidence, 0), 0, 1);
+		const w = Math.max(0.01, confidence);
 		let bestCluster: MutableCluster | undefined;
-		let bestDist = Number.POSITIVE_INFINITY;
+		let bestDistSq = Number.POSITIVE_INFINITY;
 
 		for (const cluster of clusters) {
-			let sumX = 0;
-			let sumY = 0;
-			for (const p of cluster.points) {
-				sumX += p.x;
-				sumY += p.y;
-			}
-			const cx = sumX / cluster.points.length;
-			const cy = sumY / cluster.points.length;
-			const dist = Math.hypot(gx - cx, gy - cy);
-			if (dist <= mergeDistance && dist < bestDist) {
-				bestDist = dist;
+			const invCount = 1 / cluster.count;
+			const dx = gx - cluster.sumX * invCount;
+			const dy = gy - cluster.sumY * invCount;
+			const distSq = dx * dx + dy * dy;
+			if (distSq <= mergeDistanceSq && distSq < bestDistSq) {
+				bestDistSq = distSq;
 				bestCluster = cluster;
 			}
 		}
 
 		if (bestCluster !== undefined) {
-			bestCluster.points.push({ confidence, tileId: candidate.tile.id, x: gx, y: gy });
+			bestCluster.count += 1;
+			bestCluster.sumX += gx;
+			bestCluster.sumY += gy;
+			bestCluster.weightSum += w;
+			bestCluster.wx += gx * w;
+			bestCluster.wy += gy * w;
 			bestCluster.tileIds.add(candidate.tile.id);
-			bestCluster.maxConfidence = Math.max(bestCluster.maxConfidence, confidence);
+			if (confidence > bestCluster.maxConfidence) {
+				bestCluster.maxConfidence = confidence;
+			}
 		} else {
 			clusters.push({
+				count: 1,
 				maxConfidence: confidence,
-				points: [{ confidence, tileId: candidate.tile.id, x: gx, y: gy }],
+				sumX: gx,
+				sumY: gy,
 				tileIds: new Set([candidate.tile.id]),
+				weightSum: w,
+				wx: gx * w,
+				wy: gy * w,
 			});
 		}
 	}
 
 	const finalized: GlobalGroundingCluster[] = clusters
 		.map((cluster) => {
-			let weightSum = 0;
-			let wx = 0;
-			let wy = 0;
-			for (const p of cluster.points) {
-				const w = Math.max(0.01, p.confidence);
-				weightSum += w;
-				wx += p.x * w;
-				wy += p.y * w;
-			}
 			const distinctTiles = cluster.tileIds.size;
 			const boosted = clamp(
 				cluster.maxConfidence + Math.max(0, distinctTiles - 1) * consensusBoost,
@@ -277,10 +277,10 @@ export function adjudicateTileCandidates(
 			return {
 				consensusConfidence: Number(boosted.toFixed(4)),
 				globalPoint10k: [
-					clamp(Math.round(wx / weightSum), 0, 10_000),
-					clamp(Math.round(wy / weightSum), 0, 10_000),
+					clamp(Math.round(cluster.wx / cluster.weightSum), 0, 10_000),
+					clamp(Math.round(cluster.wy / cluster.weightSum), 0, 10_000),
 				] as const,
-				memberCount: cluster.points.length,
+				memberCount: cluster.count,
 				tileIds: [...cluster.tileIds].toSorted(),
 			};
 		})

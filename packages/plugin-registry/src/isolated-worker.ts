@@ -56,6 +56,10 @@ type PendingRequest = {
 	readonly timer: ReturnType<typeof setTimeout>;
 };
 
+type WorkerTransferList = NonNullable<
+	NonNullable<Parameters<Worker["postMessage"]>[1]>["transfer"]
+>;
+
 type SlotWaiter = {
 	readonly reject: (error: Error) => void;
 	readonly resolve: (release: () => void) => void;
@@ -73,11 +77,7 @@ export class BunPluginWorker implements PluginWorkerChannel {
 	readonly mode = "worker" as const;
 	readonly #options: BunPluginWorkerOptions;
 	readonly #pending = new Map<number, PendingRequest>();
-	readonly #hostCalls = new Map<
-		number,
-		{ readonly reject: (error: Error) => void; readonly resolve: (value: unknown) => void }
-	>();
-	readonly #slots: SlotWaiter[] = [];
+	readonly #slots = new Set<SlotWaiter>();
 	#nextRequestId = 0;
 	#activeRequests = 0;
 	#started = false;
@@ -133,7 +133,6 @@ export class BunPluginWorker implements PluginWorkerChannel {
 			this.#ui = [];
 			worker.terminate();
 			this.#failAll(new PluginRegistryError("Plugin worker stopped"));
-			this.#failHostCalls(new PluginRegistryError("Plugin worker stopped"));
 		}
 	}
 
@@ -144,14 +143,20 @@ export class BunPluginWorker implements PluginWorkerChannel {
 	async invokeTool(
 		name: string,
 		input: Record<string, unknown>,
-		context?: { conversationId?: string; userId?: string; signal?: AbortSignal },
+		context?: {
+			conversationId?: string;
+			signal?: AbortSignal;
+			transfer?: Readonly<WorkerTransferList>;
+			userId?: string;
+		},
 	): Promise<{ ok: true; result: unknown } | { ok: false; reason: string }> {
-		const { signal, ...wireContext } = context ?? {};
+		const { signal, transfer, ...wireContext } = context ?? {};
 		const result = await this.#request(
 			"invokeTool",
 			[name, input, context === undefined ? undefined : wireContext],
 			this.#timeoutMs,
 			signal,
+			transfer,
 		);
 		return result as { ok: true; result: unknown } | { ok: false; reason: string };
 	}
@@ -262,7 +267,6 @@ export class BunPluginWorker implements PluginWorkerChannel {
 		this.#ui = [];
 		worker?.terminate();
 		this.#failAll(error);
-		this.#failHostCalls(error);
 		this.#releaseQueued(error);
 		if (this.#restarts >= (this.#options.maxRestarts ?? DEFAULT_MAX_RESTARTS)) {
 			this.#options.onCrash?.(error, this.#restarts);
@@ -288,16 +292,12 @@ export class BunPluginWorker implements PluginWorkerChannel {
 		this.#pending.clear();
 	}
 
-	#failHostCalls(error: Error): void {
-		for (const pending of this.#hostCalls.values()) pending.reject(error);
-		this.#hostCalls.clear();
-	}
-
 	#releaseQueued(error: Error): void {
-		for (const waiter of this.#slots.splice(0)) {
+		for (const waiter of this.#slots) {
 			clearTimeout(waiter.timer);
 			waiter.reject(error);
 		}
+		this.#slots.clear();
 	}
 
 	#handleMessage(message: WorkerResponse): void {
@@ -344,12 +344,10 @@ export class BunPluginWorker implements PluginWorkerChannel {
 			} satisfies WorkerHostCallResponse);
 		};
 		try {
-			let result: unknown;
-			if (this.#options.hostCall !== undefined) {
-				result = await this.#options.hostCall(message.method, message.args);
-			} else {
-				result = await this.#routeHostCall(message.method, message.args);
-			}
+			const result =
+				this.#options.hostCall !== undefined
+					? await this.#options.hostCall(message.method, message.args)
+					: await this.#routeHostCall(message.method, message.args);
 			respond({ ok: true, result });
 		} catch (error) {
 			respond({ error: error instanceof Error ? error.message : String(error), ok: false });
@@ -396,10 +394,14 @@ export class BunPluginWorker implements PluginWorkerChannel {
 		}
 	}
 
-	#post(message: unknown): void {
+	#post(message: unknown, transfer?: Readonly<WorkerTransferList>): void {
 		const worker = this.#worker;
 		if (worker === undefined) {
 			throw new PluginRegistryError("Plugin worker is not started");
+		}
+		if (transfer !== undefined && transfer.length > 0) {
+			worker.postMessage(message, { transfer: [...transfer] });
+			return;
 		}
 		// eslint-disable-next-line unicorn/require-post-message-target-origin
 		worker.postMessage(message);
@@ -410,16 +412,19 @@ export class BunPluginWorker implements PluginWorkerChannel {
 			this.#activeRequests += 1;
 			return this.#releaseOnce();
 		}
-		if (this.#slots.length >= this.#maxQueued) {
+		if (this.#slots.size >= this.#maxQueued) {
 			throw new PluginRegistryError("Plugin worker request queue is full");
 		}
 		return await new Promise<() => void>((resolve, reject) => {
-			const timer = setTimeout(() => {
-				const index = this.#slots.findIndex((waiter) => waiter.resolve === resolve);
-				if (index !== -1) this.#slots.splice(index, 1);
-				reject(new PluginRegistryError("Plugin worker request queue timed out"));
-			}, this.#options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS);
-			this.#slots.push({ reject, resolve, timer });
+			const waiter: SlotWaiter = {
+				reject,
+				resolve,
+				timer: setTimeout(() => {
+					this.#slots.delete(waiter);
+					reject(new PluginRegistryError("Plugin worker request queue timed out"));
+				}, this.#options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS),
+			};
+			this.#slots.add(waiter);
 		});
 	}
 
@@ -428,11 +433,12 @@ export class BunPluginWorker implements PluginWorkerChannel {
 		return () => {
 			if (released) return;
 			released = true;
-			const next = this.#slots.shift();
+			const next = this.#slots.values().next().value;
 			if (next === undefined) {
 				this.#activeRequests -= 1;
 				return;
 			}
+			this.#slots.delete(next);
 			clearTimeout(next.timer);
 			next.resolve(this.#releaseOnce());
 		};
@@ -443,6 +449,7 @@ export class BunPluginWorker implements PluginWorkerChannel {
 		args: readonly unknown[],
 		timeoutMs = this.#timeoutMs,
 		signal?: AbortSignal,
+		transfer?: Readonly<WorkerTransferList>,
 	): Promise<unknown> {
 		if (!this.#started && method !== "stop") {
 			throw new PluginRegistryError("Plugin worker is not started");
@@ -475,7 +482,7 @@ export class BunPluginWorker implements PluginWorkerChannel {
 				timer,
 			});
 			try {
-				this.#post({ args, id, method, type: "request" });
+				this.#post({ args, id, method, type: "request" }, transfer);
 			} catch (error) {
 				clearTimeout(timer);
 				this.#pending.delete(id);
