@@ -1,7 +1,7 @@
 "use client";
 
 import { type CSSProperties, Fragment, useEffect, useState } from "react";
-import { createHighlighter, type Highlighter } from "shiki";
+import type { HighlighterCore, LanguageInput, ThemeInput } from "shiki/core";
 import { cn } from "@tsukaima/ui/lib/utils";
 
 export type AgentCodeLanguage = "bash" | "diff" | "json" | "text" | "tsx" | "typescript";
@@ -29,15 +29,45 @@ export interface AgentCodeLineProps {
 
 const LIGHT_THEME = "github-light-high-contrast";
 const DARK_THEME = "github-dark-high-contrast";
-let agentCodeHighlighter: Promise<Highlighter> | null = null;
+let agentCodeHighlighter: Promise<HighlighterCore> | null = null;
 const tokenCache = new Map<string, AgentCodeTokenLines>();
 
-function getAgentCodeHighlighter() {
+function getAgentCodeHighlighter(): Promise<HighlighterCore> {
 	if (!agentCodeHighlighter) {
-		agentCodeHighlighter = createHighlighter({
-			themes: [LIGHT_THEME, DARK_THEME],
-			langs: ["bash", "diff", "json", "tsx", "typescript"],
-		});
+		agentCodeHighlighter = (async () => {
+			const [
+				{ createHighlighterCore },
+				{ createJavaScriptRegexEngine },
+				light,
+				dark,
+				bash,
+				diff,
+				json,
+				tsx,
+				ts,
+			] = await Promise.all([
+				import("shiki/core"),
+				import("shiki/engine/javascript"),
+				import("shiki/themes/github-light-high-contrast.mjs"),
+				import("shiki/themes/github-dark-high-contrast.mjs"),
+				import("shiki/langs/bash.mjs"),
+				import("shiki/langs/diff.mjs"),
+				import("shiki/langs/json.mjs"),
+				import("shiki/langs/tsx.mjs"),
+				import("shiki/langs/typescript.mjs"),
+			]);
+			return createHighlighterCore({
+				engine: createJavaScriptRegexEngine(),
+				langs: [
+					bash.default,
+					diff.default,
+					json.default,
+					tsx.default,
+					ts.default,
+				] as LanguageInput[],
+				themes: [light.default as ThemeInput, dark.default as ThemeInput],
+			});
+		})();
 	}
 	return agentCodeHighlighter;
 }
@@ -64,7 +94,7 @@ export function useAgentCodeTokens(code: string, language: AgentCodeLanguage) {
 		}
 
 		let cancelled = false;
-		getAgentCodeHighlighter().then((highlighter) => {
+		void getAgentCodeHighlighter().then((highlighter) => {
 			if (cancelled) return;
 			const lines = highlighter
 				.codeToTokensWithThemes(code, {
