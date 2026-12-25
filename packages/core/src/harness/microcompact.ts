@@ -80,21 +80,16 @@ function serializeMessagePayload(content: ModelMessage["content"]): string {
 	return chunks.join("\n");
 }
 
-function inferToolName(
-	messages: readonly ModelMessage[],
-	index: number,
-	msg: ModelMessage,
-): string {
-	if (msg.role === "tool" && msg.toolCallId !== undefined) {
-		for (let i = index - 1; i >= 0; i -= 1) {
-			const prev = messages[i];
-			if (prev?.role === "assistant" && Array.isArray(prev.toolCalls)) {
-				const matched = prev.toolCalls.find((tc) => tc.id === msg.toolCallId);
-				if (matched?.function?.name) return matched.function.name;
+function buildToolNameByCallId(messages: readonly ModelMessage[]): Map<string, string> {
+	const map = new Map<string, string>();
+	for (const msg of messages) {
+		if (msg.role === "assistant" && Array.isArray(msg.toolCalls)) {
+			for (const tc of msg.toolCalls) {
+				if (tc.id && tc.function?.name) map.set(tc.id, tc.function.name);
 			}
 		}
 	}
-	return "tool_result";
+	return map;
 }
 
 function sanitizeStubToken(raw: string, fallback: string): string {
@@ -135,10 +130,15 @@ export async function archiveMessagesToEpisodes(input: {
 	}
 	const entries: EpisodeArchiveItem[] = [];
 	const seqToIndex = new Map<number, number>();
+	const toolNameByCallId = buildToolNameByCallId(input.messages);
 	for (const [idx, msg] of input.messages.entries()) {
 		const text = serializeMessagePayload(msg.content).trim();
 		if (text.length === 0) continue;
-		const toolName = msg.role === "tool" ? inferToolName(input.messages, idx, msg) : null;
+		const toolName =
+			msg.role === "tool"
+				? ((msg.toolCallId === undefined ? undefined : toolNameByCallId.get(msg.toolCallId)) ??
+					"tool_result")
+				: null;
 		const seq = idx + 1;
 		seqToIndex.set(seq, idx);
 		entries.push({
@@ -225,6 +225,7 @@ export function microcompactToolPayloads(
 	const supersession = enableSupersession
 		? analyzeToolSupersession(messages, { graceToolRounds })
 		: undefined;
+	const toolNameByCallId = buildToolNameByCallId(messages);
 
 	let compactedCount = 0;
 	let protectedErrorCount = 0;
@@ -263,7 +264,9 @@ export function microcompactToolPayloads(
 
 		const pointer = options.episodePointersByIndex?.get(idx);
 		const episodeRef = pointer !== undefined ? pointer.episodeId : `seq:${idx + 1}`;
-		const toolName = inferToolName(messages, idx, msg);
+		const toolName =
+			(msg.toolCallId === undefined ? undefined : toolNameByCallId.get(msg.toolCallId)) ??
+			"tool_result";
 		const stub = buildPointerStub({
 			charCount: serialized.length,
 			episodeRef,

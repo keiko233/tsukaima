@@ -1,5 +1,5 @@
-const CJK_RUN_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
-const LATIN_TOKEN_RE = /[a-z0-9]+(?:[._-][a-z0-9]+)*/giu;
+const MIXED_TOKEN_RE =
+	/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+)|([a-z0-9]+(?:[._-][a-z0-9]+)*)/gu;
 const NUMERIC_CODE_RE = /(?:\b\d+(?:[.:/-]\d+)*\b|\b0x[0-9a-f]+\b|\b[a-z]+\d+[a-z0-9_-]*\b)/giu;
 
 const STOP_WORDS = new Set([
@@ -40,18 +40,18 @@ const isQuestionOrDisclaimer = (text: string): boolean => {
 	);
 };
 
-/** Mixed CJK character-bigram + Latin/alphanumeric word tokenizer. */
+/** Single-pass mixed CJK character-bigram + Latin/alphanumeric word tokenizer. */
 export function tokenizeMixedText(text: string): Set<string> {
 	const tokens = new Set<string>();
-	const lower = text.toLowerCase();
-	for (const match of lower.matchAll(CJK_RUN_RE)) {
-		const run = match[0];
-		if (run.length === 1) tokens.add(run);
-		else for (let i = 0; i < run.length - 1; i += 1) tokens.add(run.slice(i, i + 2));
-	}
-	for (const match of lower.replace(CJK_RUN_RE, " ").matchAll(LATIN_TOKEN_RE)) {
-		const token = match[0];
-		if (token.length > 0 && !STOP_WORDS.has(token)) tokens.add(token);
+	for (const match of text.toLowerCase().matchAll(MIXED_TOKEN_RE)) {
+		const cjk = match[1];
+		if (cjk !== undefined) {
+			if (cjk.length === 1) tokens.add(cjk);
+			else for (let i = 0; i < cjk.length - 1; i += 1) tokens.add(cjk.slice(i, i + 2));
+			continue;
+		}
+		const latin = match[2];
+		if (latin !== undefined && latin.length > 0 && !STOP_WORDS.has(latin)) tokens.add(latin);
 	}
 	return tokens;
 }

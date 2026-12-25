@@ -48,21 +48,55 @@ export function decodeFloat32Blob(
 	return new Float32Array(copy.buffer);
 }
 
-export function cosineFloat32(a: Float32Array, b: Float32Array): number {
+export function vectorNormFloat32(v: Float32Array): number {
+	let sum = 0;
+	for (let i = 0; i < v.length; i += 1) sum += v[i]! * v[i]!;
+	return Math.sqrt(sum);
+}
+
+export function cosineFloat32WithNorm(a: Float32Array, normA: number, b: Float32Array): number {
 	const len = Math.min(a.length, b.length);
-	if (len === 0) return 0;
-	let dot = 0;
-	let normA = 0;
-	let normB = 0;
-	for (let i = 0; i < len; i += 1) {
+	if (len === 0 || normA <= 0) return 0;
+	let d0 = 0;
+	let d1 = 0;
+	let d2 = 0;
+	let d3 = 0;
+	let n0 = 0;
+	let n1 = 0;
+	let n2 = 0;
+	let n3 = 0;
+	const end4 = len - (len & 3);
+	let i = 0;
+	for (; i < end4; i += 4) {
+		const a0 = a[i]!;
+		const a1 = a[i + 1]!;
+		const a2 = a[i + 2]!;
+		const a3 = a[i + 3]!;
+		const b0 = b[i]!;
+		const b1 = b[i + 1]!;
+		const b2 = b[i + 2]!;
+		const b3 = b[i + 3]!;
+		d0 += a0 * b0;
+		d1 += a1 * b1;
+		d2 += a2 * b2;
+		d3 += a3 * b3;
+		n0 += b0 * b0;
+		n1 += b1 * b1;
+		n2 += b2 * b2;
+		n3 += b3 * b3;
+	}
+	for (; i < len; i += 1) {
 		const av = a[i]!;
 		const bv = b[i]!;
-		dot += av * bv;
-		normA += av * av;
-		normB += bv * bv;
+		d0 += av * bv;
+		n0 += bv * bv;
 	}
-	if (normA <= 0 || normB <= 0) return 0;
-	return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+	const normB = n0 + n1 + n2 + n3;
+	return normB <= 0 ? 0 : (d0 + d1 + d2 + d3) / (normA * Math.sqrt(normB));
+}
+
+export function cosineFloat32(a: Float32Array, b: Float32Array): number {
+	return cosineFloat32WithNorm(a, vectorNormFloat32(a), b);
 }
 
 export function splitMarkdownIntoChunks(

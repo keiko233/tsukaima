@@ -148,19 +148,40 @@ function parseRawArgs(rawArgs: unknown): unknown {
 	return trimmed;
 }
 
+const CANONICAL_ARGS_CACHE_MAX = 512;
+const CANONICAL_ARGS_CACHE_MAX_CHARS = 16_384;
+const canonicalArgsCache = new Map<string, string>();
+
 /**
- * Deterministic recursive object-key sort with null-prototype maps and depth/node caps so
- * semantically identical tool calls produce identical JSON strings for KV-cache and target matching.
+ * Deterministic recursive object-key sort with null-prototype maps, depth/node caps, and a bounded
+ * 512-entry string LRU so repeated supersession/compaction passes reuse canonical JSON in O(1).
  */
 export function canonicalizeToolArgsJson(rawArgs: unknown): string {
-	const parsed = parseRawArgs(rawArgs);
-	if (typeof parsed === "string") {
-		return JSON.stringify(parsed);
+	if (typeof rawArgs === "string" && rawArgs.length <= CANONICAL_ARGS_CACHE_MAX_CHARS) {
+		const hit = canonicalArgsCache.get(rawArgs);
+		if (hit !== undefined) {
+			canonicalArgsCache.delete(rawArgs);
+			canonicalArgsCache.set(rawArgs, hit);
+			return hit;
+		}
 	}
-	const normalized = normalizeForCanonicalJson(parsed ?? {}, new WeakSet<object>(), 0, {
-		remaining: MAX_CANONICAL_JSON_NODES,
-	});
-	return JSON.stringify(normalized) ?? "{}";
+	const parsed = parseRawArgs(rawArgs);
+	const result =
+		typeof parsed === "string"
+			? JSON.stringify(parsed)
+			: (JSON.stringify(
+					normalizeForCanonicalJson(parsed ?? {}, new WeakSet<object>(), 0, {
+						remaining: MAX_CANONICAL_JSON_NODES,
+					}),
+				) ?? "{}");
+	if (typeof rawArgs === "string" && rawArgs.length <= CANONICAL_ARGS_CACHE_MAX_CHARS) {
+		if (canonicalArgsCache.size >= CANONICAL_ARGS_CACHE_MAX) {
+			const oldest = canonicalArgsCache.keys().next().value;
+			if (oldest !== undefined) canonicalArgsCache.delete(oldest);
+		}
+		canonicalArgsCache.set(rawArgs, result);
+	}
+	return result;
 }
 
 function hasJsonFailureFlag(parsed: Record<string, unknown>): boolean {

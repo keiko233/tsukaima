@@ -1,6 +1,7 @@
 import { extractMemoryTokens } from "./tokenizer-scoring.ts";
 
 export interface PprPassageNode {
+	readonly digest?: string | undefined;
 	readonly id: string;
 	readonly links?: readonly string[] | undefined;
 	readonly text: string;
@@ -18,9 +19,11 @@ const WIKI_LINK_RE = /\[\[([^\]]+)\]\]/gu;
 const PPR_INDEX_CACHE_MAX = 16;
 
 const pprIndexCache = new Map<string, PprAssociativeIndex>();
+let pprRefCache = new WeakMap<readonly PprPassageNode[], PprAssociativeIndex>();
 
 export function clearPprAssociativeIndexCache(): void {
 	pprIndexCache.clear();
+	pprRefCache = new WeakMap<readonly PprPassageNode[], PprAssociativeIndex>();
 }
 
 function fnv1aHash(str: string, seed = 0x811c9dc5): number {
@@ -37,8 +40,8 @@ function computePassagePoolKey(passages: readonly PprPassageNode[]): string {
 	let h2 = 0x9e3779b9;
 	for (const p of passages) {
 		h1 = fnv1aHash(p.id, h1);
-		h1 = fnv1aHash(String(p.text.length), h1);
-		h2 = fnv1aHash(p.text, h2);
+		h1 = Math.imul(h1 ^ p.text.length, 0x01000193) >>> 0;
+		h2 = fnv1aHash(p.digest ?? p.text, h2);
 		if (p.links !== undefined && p.links.length > 0) {
 			h2 = fnv1aHash(p.links.join("|"), h2);
 		}
@@ -47,17 +50,20 @@ function computePassagePoolKey(passages: readonly PprPassageNode[]): string {
 }
 
 /**
- * Bounded 16-entry LRU cache over `PprAssociativeIndex` so repeated recalls across an unchanged
- * candidate pool reuse the CSR typed arrays in O(1) without rebuilding adjacency lists.
+ * Bounded 16-entry LRU + WeakMap reference cache over `PprAssociativeIndex` so repeated recalls
+ * across an unchanged candidate pool reuse CSR typed arrays in O(1) without rehashing full texts.
  */
 export function getCachedPprAssociativeIndex(
 	passages: readonly PprPassageNode[],
 ): PprAssociativeIndex {
+	const refHit = pprRefCache.get(passages);
+	if (refHit !== undefined) return refHit;
 	const key = computePassagePoolKey(passages);
 	const hit = pprIndexCache.get(key);
 	if (hit !== undefined) {
 		pprIndexCache.delete(key);
 		pprIndexCache.set(key, hit);
+		pprRefCache.set(passages, hit);
 		return hit;
 	}
 	const built = PprAssociativeIndex.build(passages);
@@ -66,6 +72,7 @@ export function getCachedPprAssociativeIndex(
 		if (oldest !== undefined) pprIndexCache.delete(oldest);
 	}
 	pprIndexCache.set(key, built);
+	pprRefCache.set(passages, built);
 	return built;
 }
 
@@ -103,6 +110,9 @@ export class PprAssociativeIndex {
 	readonly #passageIdxById: ReadonlyMap<string, number>;
 	readonly #phraseIdxByToken: ReadonlyMap<string, number>;
 	readonly #rowOffsets: Int32Array;
+	readonly #scratchCurr: Float32Array;
+	readonly #scratchNext: Float32Array;
+	readonly #scratchReset: Float32Array;
 	readonly #totalNodes: number;
 
 	private constructor(params: {
@@ -123,6 +133,9 @@ export class PprAssociativeIndex {
 		this.#phraseIdxByToken = params.phraseIdxByToken;
 		this.#rowOffsets = params.rowOffsets;
 		this.#totalNodes = params.totalNodes;
+		this.#scratchReset = new Float32Array(params.totalNodes);
+		this.#scratchCurr = new Float32Array(params.totalNodes);
+		this.#scratchNext = new Float32Array(params.totalNodes);
 	}
 
 	static build(passages: readonly PprPassageNode[]): PprAssociativeIndex {
@@ -214,7 +227,8 @@ export class PprAssociativeIndex {
 		const damping = 1 - alpha;
 		const iterations = Math.max(1, Math.min(12, Math.trunc(options?.iterations ?? 4)));
 
-		const reset = new Float32Array(this.#totalNodes);
+		const reset = this.#scratchReset;
+		reset.fill(0);
 		let resetWeight = 0;
 
 		const queryTokens = extractGraphTokens(query);
@@ -241,8 +255,9 @@ export class PprAssociativeIndex {
 			if (reset[i]! > 0) reset[i] = reset[i]! / resetWeight;
 		}
 
-		let curr = new Float32Array(reset);
-		let next = new Float32Array(this.#totalNodes);
+		let curr = this.#scratchCurr;
+		curr.set(reset);
+		let next = this.#scratchNext;
 		for (let iter = 0; iter < iterations; iter += 1) {
 			for (let i = 0; i < this.#totalNodes; i += 1) {
 				next[i] = alpha * reset[i]!;

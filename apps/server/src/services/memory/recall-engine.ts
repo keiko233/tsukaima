@@ -28,21 +28,35 @@ import {
 	type MemoryRuntimeContext,
 	type RankedMemory,
 } from "./types.ts";
-import { cosineFloat32, decodeFloat32Blob, encodeFloat32Blob } from "./vfs/sync-and-chunks.ts";
+import {
+	cosineFloat32WithNorm,
+	decodeFloat32Blob,
+	vectorNormFloat32,
+} from "./vfs/sync-and-chunks.ts";
 
 export const QUERY_EMBED_TIMEOUT_MS = 60;
 const QUERY_EMBED_CACHE_MAX = 64;
 const RRF_K = 60;
 const PPR_RRF_BONUS_WEIGHT = 0.08;
 
+const LEGACY_EMBED_CACHE_MAX = 512;
 const queryVectorCache = new Map<string, Float32Array>();
+const legacyEmbeddingCache = new Map<string, Float32Array>();
 
 export function clearQueryEmbeddingCache(): void {
 	queryVectorCache.clear();
+	legacyEmbeddingCache.clear();
 }
 
 function cachedLegacyEmbedding(memory: MemoryRow, modelId: string): Float32Array | undefined {
 	if (memory.embeddingModel !== modelId || memory.embeddingJson === null) return undefined;
+	const key = `${memory.id}::${memory.updatedAt}::${modelId}`;
+	const hit = legacyEmbeddingCache.get(key);
+	if (hit !== undefined) {
+		legacyEmbeddingCache.delete(key);
+		legacyEmbeddingCache.set(key, hit);
+		return hit;
+	}
 	try {
 		const parsed: unknown = JSON.parse(memory.embeddingJson);
 		if (
@@ -52,7 +66,13 @@ function cachedLegacyEmbedding(memory: MemoryRow, modelId: string): Float32Array
 		) {
 			return undefined;
 		}
-		return decodeFloat32Blob(encodeFloat32Blob(parsed as number[]));
+		const vec = new Float32Array(parsed as number[]);
+		if (legacyEmbeddingCache.size >= LEGACY_EMBED_CACHE_MAX) {
+			const oldest = legacyEmbeddingCache.keys().next().value;
+			if (oldest !== undefined) legacyEmbeddingCache.delete(oldest);
+		}
+		legacyEmbeddingCache.set(key, vec);
+		return vec;
 	} catch {
 		return undefined;
 	}
@@ -90,8 +110,7 @@ export async function embedQueryWithBudget(
 		if (vec === undefined || vec.length === 0 || !vec.every((n) => Number.isFinite(n))) {
 			return undefined;
 		}
-		const encoded = decodeFloat32Blob(encodeFloat32Blob(vec));
-		if (encoded === undefined) return undefined;
+		const encoded = new Float32Array(vec);
 		if (queryVectorCache.size >= QUERY_EMBED_CACHE_MAX) {
 			const oldest = queryVectorCache.keys().next().value;
 			if (oldest !== undefined) queryVectorCache.delete(oldest);
@@ -197,11 +216,12 @@ function localChunkCentroidScores(
 	for (let i = 0; i < dims; i += 1) {
 		centroid[i] = (centroid[i] ?? 0) / count;
 	}
+	const centroidNorm = vectorNormFloat32(centroid);
 	for (const [memId, sliceVectors] of vectorsByMemoryId) {
 		let best = 0;
 		for (const vec of sliceVectors) {
 			if (vec.length !== dims) continue;
-			best = Math.max(best, cosineFloat32(centroid, vec));
+			best = Math.max(best, cosineFloat32WithNorm(centroid, centroidNorm, vec));
 		}
 		if (best > 0) scores.set(memId, best);
 	}
@@ -316,11 +336,12 @@ export async function recallMemories(
 						? await embedQueryWithBudget(ctx, rawQuery, dominantModelId)
 						: cachedQueryEmbedding(rawQuery, dominantModelId);
 			if (queryVec !== undefined) {
+				const queryNorm = vectorNormFloat32(queryVec);
 				for (const [memId, sliceVectors] of vectorsByMemoryId) {
 					let best = 0;
 					for (const vec of sliceVectors) {
 						if (vec.length !== queryVec.length) continue;
-						best = Math.max(best, cosineFloat32(queryVec, vec));
+						best = Math.max(best, cosineFloat32WithNorm(queryVec, queryNorm, vec));
 					}
 					if (best > 0) vectors.set(memId, best);
 				}
@@ -334,6 +355,7 @@ export async function recallMemories(
 	if (candidates.length >= 3 && tokens.length >= 2) {
 		const pprIndex = getCachedPprAssociativeIndex(
 			candidates.map((memory) => ({
+				digest: memory.updatedAt,
 				id: memory.id,
 				text: `${memory.summary}\n${memory.content ?? ""}`,
 			})),
