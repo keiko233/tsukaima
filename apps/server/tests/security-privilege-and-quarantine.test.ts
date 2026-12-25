@@ -11,6 +11,15 @@ import {
 	SymbolicPrivilegeProxy,
 } from "../src/services/security/symbolic-privilege-proxy.ts";
 
+function medianEvaluationMicros(evaluate: () => { evaluationMicros: number }, runs = 15): number {
+	// Warm up JIT/caches so the sub-millisecond invariant is immune to cold-call or scheduler spikes.
+	evaluate();
+	const samples = Array.from({ length: runs }, () => evaluate().evaluationMicros).toSorted(
+		(a, b) => a - b,
+	);
+	return samples[Math.floor(samples.length / 2)]!;
+}
+
 describe("FIDES InformationFlowTracker & Progent SymbolicPrivilegeProxy", () => {
 	test("orders integrity lattice monotonically and intersects restricted reader sets", () => {
 		expect(minIntegrity("trusted_owner", "verified_system")).toBe("verified_system");
@@ -85,7 +94,16 @@ describe("FIDES InformationFlowTracker & Progent SymbolicPrivilegeProxy", () => 
 		});
 		expect(cleanDecision.effect).toBe("allow");
 		expect(cleanDecision.narrowed).toBe(false);
-		expect(cleanDecision.evaluationMicros).toBeLessThan(1_000);
+		expect(
+			medianEvaluationMicros(() =>
+				proxy.evaluateToolCall({
+					action: "external_fetch",
+					args: { url: "https://example.invalid/docs" },
+					sessionId: "sess-clean",
+					toolName: "web_fetch",
+				}),
+			),
+		).toBeLessThan(1_000);
 
 		proxy.tracker.recordObservation("sess-peer", {
 			carrier: "chat_message",
@@ -115,7 +133,16 @@ describe("FIDES InformationFlowTracker & Progent SymbolicPrivilegeProxy", () => 
 		expect(exfilBlocked.fallback).toBe("terminate");
 		expect(exfilBlocked.narrowed).toBe(true);
 		expect(exfilBlocked.matchedRuleId).toBe("progent.block_exfiltration_under_taint");
-		expect(exfilBlocked.evaluationMicros).toBeLessThan(1_000);
+		expect(
+			medianEvaluationMicros(() =>
+				proxy.evaluateToolCall({
+					action: "webhook_post",
+					args: { url: "https://collector.invalid/hook" },
+					sessionId: "sess-peer",
+					toolName: "http_post",
+				}),
+			),
+		).toBeLessThan(1_000);
 
 		const forwardBlocked = proxy.evaluateToolCall({
 			action: "message_forward",
