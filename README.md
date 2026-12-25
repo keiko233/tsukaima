@@ -48,7 +48,7 @@ tools.
 ## Research & Academic References
 
 > [!IMPORTANT]
-> **Literature-Grounded Architecture**: Major agent, memory, social-gating, multimodal actuation, and security subsystems in `tsukaima` are grounded in peer-reviewed research rather than ad-hoc prompt heuristics. Future architectural designs should follow [Literature-Grounded Design Guidelines](docs/architecture/literature-grounded-design.md) ([ADR 0013](docs/adrs/0013-tiered-episode-vfs-memory.md), [ADR 0014](docs/adrs/0014-fullstack-agent-harness-and-security-hardening.md)).
+> **Literature-Grounded Architecture**: Major agent, memory, social-gating, multimodal actuation, and security subsystems in `tsukaima` are grounded in peer-reviewed research rather than ad-hoc prompt heuristics. Future architectural designs should follow [Literature-Grounded Design Guidelines](docs/architecture/literature-grounded-design.md) ([ADR 0013](docs/adrs/0013-tiered-episode-vfs-memory.md), [ADR 0014](docs/adrs/0014-fullstack-agent-harness-and-security-hardening.md), [ADR 0015](docs/adrs/0015-fullstack-build-startup-and-runtime-performance.md)).
 
 ### Context Engineering, Compaction & KV-Cache
 
@@ -80,6 +80,11 @@ tools.
 
 - **Progent** — _Programmable Privilege Control for LLM Agents_ ([arXiv:2504.11703](https://arxiv.org/html/2504.11703v3)), **FIDES** ([arXiv:2505.23643](https://arxiv.org/abs/2505.23643)), **CaMeL** ([arXiv:2503.18813](https://arxiv.org/abs/2503.18813)), and **MMPIBench** ([arXiv:2609.09404](https://arxiv.org/html/2609.09404v1)): 5-level integrity lattice, OCR/audio taint clamping, and `< 1ms` symbolic egress/mutation narrowing (`apps/server/src/services/security/symbolic-privilege-proxy.ts`).
 - **MINJA** ([arXiv:2503.03704](https://arxiv.org/abs/2503.03704)), **MemoryGraft** ([arXiv:2512.16962](https://arxiv.org/html/2512.16962v1)), and **MemSentry** ([arXiv:2609.08747](https://arxiv.org/html/2609.08747v1)): pre-persistence provenance invariants and bilingual lexical poisoning quarantine (`apps/server/src/services/security/memory-taint-quarantine.ts`).
+
+### Build, Cold-Start & Systems Performance Engineering
+
+- **SGLang / RadixAttention** ([arXiv:2312.07104](https://arxiv.org/html/2312.07104v2), NeurIPS 2024), **PagedAttention / vLLM** ([arXiv:2309.06180](https://arxiv.org/abs/2309.06180), SOSP 2023), **Local PageRank Push** ([Andersen, Chung & Lang, FOCS 2006](https://fanchung.ucsd.edu/wp/localpartition.pdf)), and **Approximate RAG Caching** ([arXiv:2503.05530](https://arxiv.org/html/2503.05530v3)): memoized canonical tool-argument sorting, coalesced ring-buffer stream persistence, bounded Float32 vector LRU, and fast-digest CSR PageRank ([Full-Stack Performance Spec](docs/specs/fullstack-performance-optimization.md)).
+- **SOCK** ([Oakes et al., USENIX ATC 2018](https://www.usenix.org/conference/atc18/presentation/oakes)), **Stubbifier** ([Turcotte et al., IEEE/ACM ASE 2021](https://www.researchgate.net/publication/355698717_Stubbifier_Debloating_Dynamic_Server-Side_JavaScript_Applications)), and **Slacker** ([Harter et al., USENIX FAST 2016](https://www.usenix.org/conference/fast16/technical-sessions/presentation/harter)): lazy heavy dependency isolation, JSC bytecode compatibility, fine-grained `shiki/core` bundling, and WOFF2-only asset slimming.
 
 ## Development
 

@@ -3,7 +3,7 @@
 This document set is the durable design record for Tsukaima. Each file is meant to survive across multiple working sessions without needing the original conversation.
 
 > [!IMPORTANT]
-> **Literature-Grounded Design Mandate (`[LITERATURE-FIRST]`)**: Future designs across agent harness compaction, L0/L1/L2 memory, multi-party IM social gating, long-horizon Goal execution, full-duplex Co-Pilot/GUI actuation, and information-flow security **must** survey and cite empirical agent-systems literature rather than relying on ad-hoc prompt tweaks or magic heuristics. Start with [Literature-grounded design](literature-grounded-design.md), [ADR 0013](../adrs/0013-tiered-episode-vfs-memory.md), and [ADR 0014](../adrs/0014-fullstack-agent-harness-and-security-hardening.md).
+> **Literature-Grounded Design Mandate (`[LITERATURE-FIRST]`)**: Future designs across agent harness compaction, L0/L1/L2 memory, multi-party IM social gating, long-horizon Goal execution, full-duplex Co-Pilot/GUI actuation, and information-flow security **must** survey and cite empirical agent-systems literature rather than relying on ad-hoc prompt tweaks or magic heuristics. Start with [Literature-grounded design](literature-grounded-design.md), [ADR 0013](../adrs/0013-tiered-episode-vfs-memory.md), [ADR 0014](../adrs/0014-fullstack-agent-harness-and-security-hardening.md), and [ADR 0015](../adrs/0015-fullstack-build-startup-and-runtime-performance.md).
 
 ## Document map
 
