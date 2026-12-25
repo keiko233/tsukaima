@@ -3,16 +3,21 @@ import { authSchema, authUser, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import { betterAuth } from "better-auth";
 import { bearer, username } from "better-auth/plugins";
-import { AuthMachineTokenService } from "./auth-machine-tokens.ts";
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
+import { AuthMachineTokenService } from "./auth-machine-tokens.ts";
+import {
+	type BetterAuthPasswordHasher,
+	resolveAuthPasswordHasher,
+} from "./auth-password-hasher.ts";
 
 /** Better Auth owns the cookie; the prefix keeps it visibly scoped to Tsukaima. */
 export const BETTER_AUTH_COOKIE_PREFIX = "tsukaima";
 
 const DEFAULT_ADMIN_EMAIL = "admin@tsukaima.invalid";
-const DATABASE_WAIT_ATTEMPTS = 80;
-const DATABASE_WAIT_MS = 250;
+const DATABASE_WAIT_INITIAL_MS = 5;
+const DATABASE_WAIT_MAX_STEP_MS = 100;
+const DATABASE_WAIT_TIMEOUT_MS = 20_000;
 
 export interface AdminCredentialBootstrap {
 	readonly email?: string | undefined;
@@ -25,6 +30,7 @@ export interface AuthServiceOptions {
 	readonly baseUrl: string;
 	readonly credential: AdminCredentialBootstrap;
 	readonly database: () => TsukaimaDatabase | undefined;
+	readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 	readonly logger: Logger;
 	readonly secret?: string | undefined;
 	readonly secureCookies: boolean;
@@ -56,17 +62,14 @@ interface BetterAuthFactoryOptions {
 		readonly id: string;
 		readonly userId: string;
 	}) => Promise<void>;
+	readonly passwordHasher?: BetterAuthPasswordHasher | undefined;
 	readonly secret?: string | undefined;
 	readonly secureCookies: boolean;
 	readonly trustedOrigins: readonly string[];
 	readonly trustedProxies: readonly string[];
 }
 
-/**
- * Better Auth's built-in memory limiter is shared by module instance, which is undesirable for
- * multiple app instances in tests and processes. This storage is scoped to one Better Auth
- * instance and keeps the required check-and-increment atomic.
- */
+/** Per-instance rate-limit map so multiple in-process Better Auth instances stay isolated. */
 function createRateLimitStorage() {
 	const entries = new Map<string, { count: number; resetAtMs: number }>();
 	return {
@@ -81,10 +84,8 @@ function createRateLimitStorage() {
 				return { allowed: true, retryAfter: null };
 			}
 			if (existing.count >= rule.max) {
-				return {
-					allowed: false,
-					retryAfter: Math.max(1, Math.ceil((existing.resetAtMs - now) / 1_000)),
-				};
+				const retryAfter = Math.max(1, Math.ceil((existing.resetAtMs - now) / 1_000));
+				return { allowed: false, retryAfter };
 			}
 			existing.count += 1;
 			return { allowed: true, retryAfter: null };
@@ -97,9 +98,6 @@ function createBetterAuth(options: BetterAuthFactoryOptions) {
 		advanced: {
 			cookiePrefix: BETTER_AUTH_COOKIE_PREFIX,
 			ipAddress: {
-				// Direct connections use the loopback address injected by AuthService.handle().
-				// A reverse proxy must be explicitly listed in TSUKAIMA_TRUSTED_PROXIES before its
-				// X-Forwarded-For chain is trusted.
 				ipAddressHeaders:
 					options.trustedProxies.length > 0
 						? ["x-forwarded-for", "x-tsukaima-client-ip"]
@@ -112,10 +110,7 @@ function createBetterAuth(options: BetterAuthFactoryOptions) {
 		},
 		appName: "Tsukaima",
 		baseURL: options.baseUrl,
-		database: drizzleAdapter(options.database, {
-			provider: "sqlite",
-			schema: authSchema,
-		}),
+		database: drizzleAdapter(options.database, { provider: "sqlite", schema: authSchema }),
 		databaseHooks: {
 			session: {
 				create: { after: options.onSessionCreated },
@@ -135,12 +130,11 @@ function createBetterAuth(options: BetterAuthFactoryOptions) {
 		},
 		emailAndPassword: {
 			autoSignIn: false,
-			enabled: true,
-			// Kept enabled for the in-process bootstrap call. The HTTP handler above rejects all
-			// public sign-up paths, and the user-create hook enforces the single-admin invariant.
 			disableSignUp: false,
+			enabled: true,
 			maxPasswordLength: 128,
 			minPasswordLength: 8,
+			...(options.passwordHasher === undefined ? {} : { password: options.passwordHasher }),
 		},
 		logger: {
 			disableColors: true,
@@ -149,20 +143,14 @@ function createBetterAuth(options: BetterAuthFactoryOptions) {
 		},
 		plugins: [username(), bearer()],
 		rateLimit: {
+			customRules: { "/sign-in/username": { max: 5, window: 60 }, "/sign-up/email": false },
 			customStorage: createRateLimitStorage(),
-			customRules: {
-				"/sign-in/username": { max: 5, window: 60 },
-				"/sign-up/email": false,
-			},
 			enabled: true,
 			max: 100,
 			window: 60,
 		},
 		...(options.secret === undefined ? {} : { secret: options.secret }),
-		session: {
-			expiresIn: 7 * 24 * 60 * 60,
-			updateAge: 24 * 60 * 60,
-		},
+		session: { expiresIn: 7 * 24 * 60 * 60, updateAge: 24 * 60 * 60 },
 		trustedOrigins: [...new Set([options.baseUrl, ...options.trustedOrigins])],
 	});
 }
@@ -186,15 +174,6 @@ function authUnavailable(message: string): Response {
 	});
 }
 
-function notFound(): Response {
-	return new Response("Not found", { status: 404 });
-}
-
-/**
- * Adds the socket peer address for direct requests. The header is host-controlled, so a client
- * cannot use it to choose a rate-limit bucket. When a configured reverse proxy supplies
- * X-Forwarded-For, Better Auth strips that chain from the trusted proxy outward.
- */
 function withClientAddress(request: Request, clientAddress: string | undefined): Request {
 	if (clientAddress === undefined) return request;
 	const headers = new Headers(request.headers);
@@ -202,14 +181,7 @@ function withClientAddress(request: Request, clientAddress: string | undefined):
 	return new Request(request, { headers });
 }
 
-/**
- * Facade over Better Auth.
- *
- * Better Auth owns password hashing, credential and session rows, cookie signing, session
- * refresh, and sign-in rate limiting. Tsukaima only owns the single-admin bootstrap policy and the
- * oRPC/SSE guard seam. Public sign-up is never exposed: the first administrator is created through
- * the server-side Better Auth API, then `handle()` rejects every external sign-up request.
- */
+/** Facade over Better Auth owning single-admin bootstrap and the oRPC/SSE guard seam. */
 export class AuthService {
 	readonly machineTokens: AuthMachineTokenService;
 	readonly #audit: ((entry: AuditEntry) => Promise<void>) | undefined;
@@ -217,6 +189,7 @@ export class AuthService {
 	readonly #credential: AdminCredentialBootstrap;
 	readonly #database: () => TsukaimaDatabase | undefined;
 	readonly #logger: Logger;
+	readonly #passwordHasher: BetterAuthPasswordHasher | undefined;
 	readonly #secret: string | undefined;
 	readonly #secureCookies: boolean;
 	readonly #trustedOrigins: readonly string[];
@@ -232,6 +205,7 @@ export class AuthService {
 		this.#credential = options.credential;
 		this.#database = options.database;
 		this.#logger = options.logger;
+		this.#passwordHasher = resolveAuthPasswordHasher(options.env);
 		this.#secret = options.secret;
 		this.#secureCookies = options.secureCookies;
 		this.#trustedOrigins = (options.trustedOrigins ?? []).map((origin) =>
@@ -272,16 +246,15 @@ export class AuthService {
 		await this.#ensureAuth();
 	}
 
-	/**
-	 * Handles Better Auth's native HTTP routes. Public sign-up is disabled even though the
-	 * server-side `signUpEmail` API remains available for the one-time bootstrap.
-	 */
+	/** Handles Better Auth's native HTTP routes while blocking external `/sign-up` paths. */
 	async handle(request: Request, clientAddress?: string): Promise<Response> {
 		const database = this.#database();
 		if (database === undefined) return authUnavailable("Authentication is not ready");
 
 		const url = new URL(request.url);
-		if (url.pathname.startsWith("/api/auth/sign-up")) return notFound();
+		if (url.pathname.startsWith("/api/auth/sign-up")) {
+			return new Response("Not found", { status: 404 });
+		}
 
 		const auth = await this.#ensureAuth();
 		const forwarded = withClientAddress(request, clientAddress);
@@ -348,9 +321,6 @@ export class AuthService {
 	}
 
 	async #ensureAuth(): Promise<BetterAuthInstance> {
-		// `#auth` becomes visible before the single-administrator bootstrap finishes. While an
-		// initialization is in flight, callers must await it too; otherwise lifecycle readiness
-		// can turn green and a first sign-in can race the user row.
 		if (this.#initialization !== undefined) return this.#initialization;
 		if (this.#auth !== undefined) return this.#auth;
 		const initialization = this.#initialize().catch((error: unknown) => {
@@ -390,6 +360,7 @@ export class AuthService {
 					targetKind: "admin",
 				});
 			},
+			passwordHasher: this.#passwordHasher,
 			secret: this.#secret,
 			secureCookies: this.#secureCookies,
 			trustedOrigins: this.#trustedOrigins,
@@ -406,11 +377,16 @@ export class AuthService {
 	}
 
 	async #waitForDatabase(): Promise<TsukaimaDatabase> {
-		for (let attempt = 0; attempt < DATABASE_WAIT_ATTEMPTS; attempt += 1) {
+		const immediate = this.#database();
+		if (immediate !== undefined) return immediate;
+		const deadline = performance.now() + DATABASE_WAIT_TIMEOUT_MS;
+		let waitMs = DATABASE_WAIT_INITIAL_MS;
+		while (performance.now() < deadline) {
 			if (this.#stopped) throw new Error("Authentication service stopped");
+			await sleep(waitMs);
 			const database = this.#database();
 			if (database !== undefined) return database;
-			await sleep(DATABASE_WAIT_MS);
+			waitMs = Math.min(DATABASE_WAIT_MAX_STEP_MS, waitMs * 2);
 		}
 		throw new Error("Domain database was not ready for Better Auth");
 	}
@@ -447,16 +423,14 @@ export class AuthService {
 		try {
 			await auth.api.signUpEmail({
 				body: {
+					displayUsername: usernameValue,
 					email: this.#credential.email ?? DEFAULT_ADMIN_EMAIL,
 					name: usernameValue,
 					password,
-					displayUsername: usernameValue,
 					username: usernameValue,
 				},
 			});
-			this.#logger.info("administrator initialized from environment", {
-				username: usernameValue,
-			});
+			this.#logger.info("administrator initialized from environment", { username: usernameValue });
 		} catch (error) {
 			const [created] = await database.select({ id: authUser.id }).from(authUser).limit(1);
 			if (created !== undefined) {

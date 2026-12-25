@@ -51,16 +51,27 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      - uses: actions/cache@v4
+      - name: Cache Bun packages
+        uses: actions/cache@v4
         with:
-          path: |
-            ~/.bun/install/cache
-            .turbo/*.tsbuildinfo
-          key: ${{ runner.os }}-bun-tsc-${{ hashFiles('bun.lock', 'tsconfig.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-bun-tsc-
+            ${{ runner.os }}-bun-
+
+      - name: Cache TypeScript incremental build info
+        uses: actions/cache@v4
+        with:
+          path: .turbo/*.tsbuildinfo
+          key: ${{ runner.os }}-tsbuildinfo-${{ hashFiles('tsconfig.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-tsbuildinfo-${{ hashFiles('tsconfig.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}-${{ github.ref_name }}-
+            ${{ runner.os }}-tsbuildinfo-${{ hashFiles('tsconfig.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}-main-
+            ${{ runner.os }}-tsbuildinfo-${{ hashFiles('tsconfig.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}-
+            ${{ runner.os }}-tsbuildinfo-
+
       - run: bun install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-data poppler-utils ripgrep
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-data poppler-utils
       - run: bun run check:secrets
       - run: bun run --filter '@tsukaima/web' check:i18n
       - run: bun run --filter '@tsukaima/web' lint:i18n
