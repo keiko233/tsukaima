@@ -226,3 +226,7 @@ export const durableDocumentKinds = {
 	activityWindow: "tsukaima.activityWindow",
 } as const;
 export * from "./goals.ts";
+export * from "./surface-control-mode.ts";
+export * from "./motor-timeline.ts";
+export * from "./reflex-rules.ts";
+export * from "./coord-ledger.ts";
