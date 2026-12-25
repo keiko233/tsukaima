@@ -5,7 +5,7 @@ import {
 	MediaFetchError,
 	type MediaFetchFailureCode,
 } from "./media-fetch-guard.ts";
-import type { MediaService, StoredMedia } from "./media-service.ts";
+import { type MediaService, sniffVideoMime, type StoredMedia } from "./media-service.ts";
 
 /** Bounded channel read: a channel hook must answer quickly and never stream unbounded bytes. */
 export const INBOUND_CHANNEL_MEDIA_TIMEOUT_MS = 10_000;
@@ -14,6 +14,15 @@ export const INBOUND_CHANNEL_MEDIA_MAX_BYTES = DEFAULT_MEDIA_FETCH_POLICY.maxByt
 export interface InboundMediaChannel {
 	fetchMedia?(part: MessagePart): Promise<Uint8Array | undefined>;
 }
+
+const VIDEO_FILE_NAME = /\.(?:avi|flv|m4v|mkv|mov|mp4|webm)$/iu;
+
+/** QQ sends a video dropped as a file without any MIME type. */
+const fileMimeType = (
+	part: Extract<MessagePart, { type: "file" }>,
+	bytes: Uint8Array,
+): string | undefined =>
+	part.mimeType ?? (VIDEO_FILE_NAME.test(part.fileName) ? sniffVideoMime(bytes) : undefined);
 
 /**
  * Inbound parts whose bytes the host stores. Video and audio are included so a delegation tool
@@ -121,11 +130,12 @@ export class InboundMediaResolver {
 		const channelResult = await this.#fromChannel(part, channel);
 		if (channelResult.kind === "bytes") {
 			try {
+				const mimeType = part.type === "file" ? fileMimeType(part, channelResult.bytes) : undefined;
 				const stored =
 					part.type === "file"
 						? await this.#media.store({
 								bytes: channelResult.bytes,
-								...(part.mimeType === undefined ? {} : { mimeType: part.mimeType }),
+								...(mimeType === undefined ? {} : { mimeType }),
 								kind: "file",
 								...(part.sourceUrl === undefined ? {} : { sourceUrl: part.sourceUrl }),
 								source: "channel",

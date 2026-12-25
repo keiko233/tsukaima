@@ -210,6 +210,10 @@ export function messagePartMediaReferenceText(part: MessagePartMediaKind): strin
  * a tool can resolve it; everything else falls back to the neutral transcript text.
  */
 export function messagePartModelText(part: MessagePart): string {
+	if (part.type === "file" && part.mediaId !== undefined) {
+		const mime = part.mimeType === undefined ? "" : ` mime=${part.mimeType}`;
+		return `[file: ${part.fileName} mediaId=${part.mediaId}${mime}]`;
+	}
 	return part.type === "audio" || part.type === "image" || part.type === "video"
 		? messagePartMediaReferenceText(part)
 		: messagePartText(part);

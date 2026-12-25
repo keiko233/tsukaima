@@ -7,7 +7,7 @@ import {
 	type MessageQuote,
 } from "@tsukaima/contracts";
 import { actionFailedError } from "./action-error.ts";
-import { fetchOneBotInboundMedia, inboundMediaBytes } from "./inbound-media.ts";
+import { fetchOneBotInboundMedia, inboundMediaBytes, streamFrameOf } from "./inbound-media.ts";
 import {
 	parseOneBotGroupInfo,
 	parseOneBotGroupMemberInfo,
@@ -61,6 +61,7 @@ import type {
 
 type PendingAction = {
 	action: string;
+	onFrame: ((frame: Record<string, unknown>) => void) | undefined;
 	reject: (error: Error) => void;
 	resolve: (data: unknown) => void;
 	startedAtMs: number;
@@ -622,6 +623,7 @@ export class OneBotChannel {
 			maxBytes: this.config.fetchInboundMediaMaxBytes ?? DEFAULT_INBOUND_MEDIA_MAX_BYTES,
 			part,
 			readAction: (action, params, timeoutMs) => this.readAction(action, params, timeoutMs),
+			streamAction: (...args) => this.action(...args),
 			timeoutMs: this.config.fetchInboundMediaTimeoutMs ?? DEFAULT_INBOUND_MEDIA_TIMEOUT_MS,
 		});
 	}
@@ -1252,6 +1254,15 @@ export class OneBotChannel {
 			this.logger.trace("OneBot echo correlation missed", { echo });
 			return true;
 		}
+		const frame = pending.onFrame && streamFrameOf(response.data);
+		if (frame !== undefined) {
+			try {
+				pending.onFrame?.(frame);
+				return true;
+			} catch (error) {
+				pending.reject(error instanceof Error ? error : new Error(String(error)));
+			}
+		}
 		clearTimeout(pending.timer);
 		this.pending.delete(echo);
 		this.logger.trace("OneBot echo correlated", { action: pending.action, echo });
@@ -1275,6 +1286,7 @@ export class OneBotChannel {
 		action: string,
 		params: Record<string, unknown>,
 		timeoutOverrideMs?: number,
+		onFrame?: (frame: Record<string, unknown>) => void,
 	): Promise<unknown> {
 		const transport = this.transport;
 		if (transport === undefined || this.stopped) {
@@ -1294,7 +1306,7 @@ export class OneBotChannel {
 				this.logger.warn("OneBot action timed out", { action, echo, timeoutMs });
 				reject(actionTimeoutError(action));
 			}, timeoutMs);
-			this.pending.set(echo, { action, reject, resolve, startedAtMs: Date.now(), timer });
+			this.pending.set(echo, { action, onFrame, reject, resolve, startedAtMs: Date.now(), timer });
 			this.logger.debug("OneBot action sent", {
 				action,
 				echo,

@@ -159,6 +159,7 @@ Implementations must be tolerant of extra fields and numeric/string ID variants.
 | `image` | image or sticker | Use metadata/heuristic to distinguish when possible |
 | `record` | audio | Resolve media through API |
 | `video` | video | Resolve media through API |
+| `file` | file | Resolve media through API by `file_id` |
 | `at` | mention | Track user and `@all` |
 | `reply` | reply | Preserve target message ID |
 | `forward` | generic | Resolve if needed; otherwise store reference |
@@ -178,6 +179,11 @@ Tsukaima preserves segment order. `raw_message` is not treated as authoritative 
 5. Reference media ID in normalized parts.
 
 Do not fetch arbitrary URLs embedded in messages. Media APIs are permission-gated.
+
+Files and videos are read with `get_file`. When NapCat answers with only a container-local path
+(`enableLocalFile2Url` off), the bytes are read over the same WebSocket with
+`download_file_stream`, so NapCat and Tsukaima need no shared volume. If the installed NapCat has no
+stream actions, the guarded fetch of the segment's own URL is the last resort.
 
 #### Media scope without a chat message
 

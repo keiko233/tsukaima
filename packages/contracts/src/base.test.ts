@@ -87,5 +87,13 @@ describe("message parts", () => {
 		expect(messagePartModelText({ text: "hi", type: "text" })).toBe("hi");
 		expect(messagePartModelText({ channelRef: "face:1", type: "sticker" })).toBe("[sticker]");
 		expect(messagePartModelText({ fileName: "a.pdf", type: "file" })).toBe("[file: a.pdf]");
+		expect(
+			messagePartModelText({
+				fileName: "clip.mp4",
+				mediaId: "media-file",
+				mimeType: "video/mp4",
+				type: "file",
+			}),
+		).toBe("[file: clip.mp4 mediaId=media-file mime=video/mp4]");
 	});
 });

@@ -211,6 +211,59 @@ test("reads inbound image bytes through get_image and decodes inline base64", as
 	);
 });
 
+const startFileStream = async () => {
+	const context = await createChannel();
+	const pending = context.channel.fetchMedia({
+		channelRef: "file-1",
+		fileName: "clip.mp4",
+		type: "file",
+	});
+	const reply = (data: unknown, retcode = 0) =>
+		context.sockets[0]?.respond({ data, echo: `echo-${context.sent.length - 1}`, retcode });
+	// Without `enableLocalFile2Url`, NapCat only names a path inside its own container.
+	reply({ file: "/container/clip.mp4", file_size: "5", url: "/container/clip.mp4" });
+	await Bun.sleep(0);
+	expect(context.sent[1]).toMatchObject({
+		action: "download_file_stream",
+		params: { file_id: "file-1" },
+	});
+	const chunk = (index: number, text: string) =>
+		reply({
+			data: Buffer.from(text).toString("base64"),
+			data_type: "file_chunk",
+			index,
+			type: "stream",
+		});
+	return { ...context, chunk, pending, reply };
+};
+
+test("streams file bytes when get_file only returns a container path", async () => {
+	const { channel, chunk, pending, reply } = await startFileStream();
+	reply({ data_type: "file_info", file_size: 5, type: "stream" });
+	chunk(0, "abc");
+	chunk(1, "de");
+	expect(channel.inFlightActions).toBe(1);
+	reply({ data_type: "file_complete", total_bytes: 5, type: "response" });
+	expect(await pending).toEqual(new TextEncoder().encode("abcde"));
+	expect(channel.inFlightActions).toBe(0);
+});
+
+test("rejects oversized, truncated, and failed file streams", async () => {
+	const oversized = await startFileStream();
+	oversized.reply({ data_type: "file_info", file_size: 1e9, type: "stream" });
+	await expect(oversized.pending).rejects.toThrow("size cap");
+	expect(oversized.channel.inFlightActions).toBe(0);
+
+	const truncated = await startFileStream();
+	truncated.chunk(0, "abc");
+	truncated.reply({ data_type: "file_complete", total_bytes: 5, type: "response" });
+	await expect(truncated.pending).rejects.toThrow("incomplete");
+
+	const failed = await startFileStream();
+	failed.reply({ data_type: "error", type: "error" }, 1200);
+	await expect(failed.pending).rejects.toThrow("OneBot action failed: 1200");
+});
+
 test("passes private and group send payloads through the transport", async () => {
 	const { channel, sent, sockets } = await createChannel();
 	const first = channel.sendPrivate("10001", [{ text: "hello", type: "text" }]);
