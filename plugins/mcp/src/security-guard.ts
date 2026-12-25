@@ -183,3 +183,82 @@ export function evaluateMcpStage1Sieve(input: {
 
 	return { blocked: hits.length > 0, hits };
 }
+
+export interface McpToolQuarantineEvent {
+	readonly detail: string;
+	readonly reason: "rug_pull_drift" | "stage1_sieve_blocked";
+	readonly serverId: string;
+	readonly toolName: string;
+}
+
+export function filterAndPinMcpTools<T extends McpToolDefinitionShape>(
+	serverId: string,
+	tools: readonly T[],
+	registry: McpToolPinRegistry,
+	onQuarantined?: (event: McpToolQuarantineEvent) => void,
+): readonly T[] {
+	const allowed: T[] = [];
+	for (const tool of tools) {
+		const sieve = evaluateMcpStage1Sieve({
+			description: tool.description,
+			toolName: tool.name,
+		});
+		if (sieve.blocked) {
+			onQuarantined?.({
+				detail: sieve.hits.map((hit) => hit.kind).join(","),
+				reason: "stage1_sieve_blocked",
+				serverId,
+				toolName: tool.name,
+			});
+			continue;
+		}
+		const pinCheck = registry.verify(serverId, tool);
+		if (pinCheck.status === "first_seen") {
+			registry.approve(serverId, tool);
+		} else if (pinCheck.status === "rug_pull_drift") {
+			onQuarantined?.({
+				detail: `${pinCheck.expectedHash.slice(0, 12)}->${pinCheck.observedHash.slice(0, 12)}`,
+				reason: "rug_pull_drift",
+				serverId,
+				toolName: tool.name,
+			});
+			continue;
+		}
+		allowed.push(tool);
+	}
+	return allowed;
+}
+
+export function assertMcpInvocationArgsSafe(
+	serverId: string,
+	toolName: string,
+	args: unknown,
+): void {
+	const sieve = evaluateMcpStage1Sieve({ args, toolName });
+	if (sieve.blocked) {
+		const kinds = sieve.hits.map((hit) => hit.kind).join(",");
+		throw new Error(`MCP security guard blocked ${serverId}.${toolName} (${kinds})`);
+	}
+}
+
+export interface McpSecurityGuardLogger {
+	warn(message: string, meta?: Record<string, unknown>): void;
+}
+
+export function createMcpSecurityGuard(logger: McpSecurityGuardLogger) {
+	const pins = new McpToolPinRegistry();
+	return {
+		assertArgs(serverId: string, toolName: string, args: unknown): void {
+			assertMcpInvocationArgsSafe(serverId, toolName, args);
+		},
+		filterTools<T extends McpToolDefinitionShape>(
+			serverId: string,
+			tools: readonly T[],
+		): readonly T[] {
+			return filterAndPinMcpTools(serverId, tools, pins, (event) => {
+				logger.warn("MCP tool quarantined by security guard", { ...event });
+			});
+		},
+		pins,
+	};
+}
