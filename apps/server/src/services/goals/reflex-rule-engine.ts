@@ -142,9 +142,7 @@ export class ReflexRuleEngine {
 			return [];
 		}
 
-		const ordered = [...this.#rules.values()].toSorted(
-			(a, b) => b.rule.priority - a.rule.priority,
-		);
+		const ordered = [...this.#rules.values()].toSorted((a, b) => b.rule.priority - a.rule.priority);
 		const events: ReflexEvaluationEvent[] = [];
 
 		for (const state of ordered) {

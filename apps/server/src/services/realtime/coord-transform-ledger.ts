@@ -38,7 +38,11 @@ function rotateNorm(x: number, y: number, rotation: 0 | 90 | 180 | 270): readonl
 	}
 }
 
-function unrotateNorm(x: number, y: number, rotation: 0 | 90 | 180 | 270): readonly [number, number] {
+function unrotateNorm(
+	x: number,
+	y: number,
+	rotation: 0 | 90 | 180 | 270,
+): readonly [number, number] {
 	switch (rotation) {
 		case 0:
 			return [x, y];

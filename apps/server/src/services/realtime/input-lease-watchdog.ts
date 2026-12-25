@@ -67,7 +67,11 @@ export function isDestructiveLiveChord(keys: Iterable<string>): boolean {
 
 export type SocdResolution =
 	| { readonly ok: true; readonly resolvedKeys: readonly string[]; readonly socdTriggered: boolean }
-	| { readonly ok: false; readonly pair: readonly [string, string]; readonly reason: "OPPOSING_CHORD" };
+	| {
+			readonly ok: false;
+			readonly pair: readonly [string, string];
+			readonly reason: "OPPOSING_CHORD";
+	  };
 
 export function resolveSocdKeys(
 	desiredKeys: readonly string[],
@@ -182,7 +186,7 @@ export class InputLeaseWatchdog {
 		}
 
 		const keysUp: string[] = [];
-		for (const existing of [...this.#heldKeys.keys()]) {
+		for (const existing of this.#heldKeys.keys()) {
 			if (!targetSet.has(existing)) {
 				this.#heldKeys.delete(existing);
 				keysUp.push(existing);
@@ -209,7 +213,11 @@ export class InputLeaseWatchdog {
 		this.#lastHeartbeatMonoMs = nowMonoMs;
 	}
 
-	trackPointer(pointerId: number, phase: "down" | "move" | "up" | "cancel", nowMonoMs: number): void {
+	trackPointer(
+		pointerId: number,
+		phase: "down" | "move" | "up" | "cancel",
+		nowMonoMs: number,
+	): void {
 		if (phase === "down" || phase === "move") {
 			if (!this.#heldPointers.has(pointerId)) {
 				this.#heldPointers.set(pointerId, nowMonoMs);

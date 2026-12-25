@@ -111,7 +111,9 @@ describe("Computer Use 3.0 realtime motor safety (adversarial suite)", () => {
 			...chunk1,
 			chunkId: "c2",
 			seq: 2,
-			slices: [{ dtOffsetMs: 0, keysDown: ["a", "d"], mouseButtons: 0, mouseRel: { dx: 5, dy: 0 } }],
+			slices: [
+				{ dtOffsetMs: 0, keysDown: ["a", "d"], mouseButtons: 0, mouseRel: { dx: 5, dy: 0 } },
+			],
 		};
 		const r2 = player.executeChunk(chunk2, () => ({
 			activeEpoch: BASE_EPOCH,

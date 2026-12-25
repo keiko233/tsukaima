@@ -26,11 +26,7 @@ export const REFLEX_POINTER_ID_MAX = 215;
 export const SocdPolicySchema = z.enum(["last_input_wins", "neutral", "reject"]);
 export type SocdPolicy = z.infer<typeof SocdPolicySchema>;
 
-export const MotorChunkMergeModeSchema = z.enum([
-	"replace",
-	"cut_at_seq",
-	"blend_absolute_only",
-]);
+export const MotorChunkMergeModeSchema = z.enum(["replace", "cut_at_seq", "blend_absolute_only"]);
 export type MotorChunkMergeMode = z.infer<typeof MotorChunkMergeModeSchema>;
 
 export const MotorDisplayEpochSchema = z.object({
@@ -68,10 +64,7 @@ export type MotorTouchPointer = z.infer<typeof MotorTouchPointerSchema>;
 
 export const MotorTimelineSliceSchema = z.object({
 	dtOffsetMs: z.number().int().min(0).max(MOTOR_CHUNK_MAX_DURATION_MS),
-	keysDown: z
-		.array(z.string().trim().min(1).max(32))
-		.max(MOTOR_MAX_SIMULTANEOUS_KEYS)
-		.default([]),
+	keysDown: z.array(z.string().trim().min(1).max(32)).max(MOTOR_MAX_SIMULTANEOUS_KEYS).default([]),
 	mouseButtons: z.number().int().min(0).max(31).default(0),
 	mouseRel: MotorRelativeMouseSchema.optional(),
 	pointers: z.array(MotorTouchPointerSchema).max(10).optional(),
@@ -100,8 +93,7 @@ export const MotorTimelineChunkSchema = z
 	})
 	.superRefine((chunk, ctx) => {
 		const lastSlice = chunk.slices[chunk.slices.length - 1];
-		const totalDurationMs =
-			lastSlice === undefined ? 0 : lastSlice.dtOffsetMs + chunk.sliceMs;
+		const totalDurationMs = lastSlice === undefined ? 0 : lastSlice.dtOffsetMs + chunk.sliceMs;
 		if (totalDurationMs > MOTOR_CHUNK_MAX_DURATION_MS) {
 			ctx.addIssue({
 				code: "custom",

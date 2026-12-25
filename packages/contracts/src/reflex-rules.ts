@@ -54,7 +54,12 @@ export const ReflexActionStepSchema = z.discriminatedUnion("op", [
 	z.object({
 		delayAfterMs: z.number().int().min(0).max(1_000).default(0),
 		op: z.literal("tap"),
-		pointerId: z.number().int().min(REFLEX_POINTER_ID_MIN).max(REFLEX_POINTER_ID_MAX).default(REFLEX_POINTER_ID_MIN),
+		pointerId: z
+			.number()
+			.int()
+			.min(REFLEX_POINTER_ID_MIN)
+			.max(REFLEX_POINTER_ID_MAX)
+			.default(REFLEX_POINTER_ID_MIN),
 		xNorm: z.number().min(0).max(1),
 		yNorm: z.number().min(0).max(1),
 	}),

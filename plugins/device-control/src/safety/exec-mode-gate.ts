@@ -27,7 +27,8 @@ export interface DeviceExecGateInput {
 
 export function isFullscreenGameApp(activeApp: DeviceActiveApp | undefined): boolean {
 	if (activeApp === undefined) return false;
-	const label = `${activeApp.packageName ?? ""} ${activeApp.appId ?? ""} ${activeApp.title ?? ""}`.trim();
+	const label =
+		`${activeApp.packageName ?? ""} ${activeApp.appId ?? ""} ${activeApp.title ?? ""}`.trim();
 	return label.length > 0 && FULLSCREEN_GAME_APP_RE.test(label);
 }
 

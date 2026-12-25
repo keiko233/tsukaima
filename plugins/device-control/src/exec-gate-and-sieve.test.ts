@@ -25,7 +25,7 @@ describe("Computer Use 3.0 device_exec hard gate & GUI-bypass sieve", () => {
 			'adb shell "in""put" tap 100 100',
 			"adb shell monkey -p com.example 1",
 			"adb exec-out screencap -p > /tmp/a.png",
-			'python3 -c "import evdev; open(\'/dev/uinput\', \'wb\')"',
+			"python3 -c \"import evdev; open('/dev/uinput', 'wb')\"",
 			'echo "YWRiIHNoZWxsIGlucHV0IHRhcCAxMDAgMTAw" | base64 -d | sh',
 			"gnome-screenshot -f /tmp/s.png",
 		];
