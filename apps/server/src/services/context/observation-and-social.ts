@@ -10,7 +10,13 @@ import {
 } from "@tsukaima/core";
 import type { ConversationPolicy } from "@tsukaima/contracts";
 import { messages, type TsukaimaDatabase } from "@tsukaima/db";
-import { queryCrossSession, renderCrossSession } from "../cross-session.ts";
+import { queryCrossSession, renderCrossSession, type CrossSessionEntry } from "../cross-session.ts";
+import {
+	filterContextForPrincipal,
+	formatAuthenticatedPrincipalTurn,
+	type PrincipalIdentity,
+	type ScopedContextItem,
+} from "../security/multi-principal-acl.ts";
 import { detectQuietFeedback, isLowSubstanceReaction } from "../social-profile.ts";
 import { recentMessages, recentOutboundReplies, resolveContextSession } from "./session-queries.ts";
 import {
@@ -107,6 +113,57 @@ export async function renderObservationWindow(
 	return { recentSenders, text: [header, ...lines.toReversed()].join("\n") };
 }
 
+export function filterCrossSessionEntriesByAcl(
+	entries: readonly CrossSessionEntry[],
+	session: { readonly chatKind: string; readonly sessionId: string },
+	principal: PrincipalIdentity,
+	options: { readonly allowPrivateTextInGroup?: boolean } = {},
+): readonly CrossSessionEntry[] {
+	if (entries.length === 0) return entries;
+	const isGroup = session.chatKind === "group";
+	const scoped: ScopedContextItem[] = entries.map((entry, idx) => {
+		const id = `${entry.conversationId}#${idx}`;
+		if (isGroup && entry.kind === "private" && !entry.redacted) {
+			return {
+				content: entry.snippets.join(" "),
+				id,
+				ownerPrincipalId: principal.principalId,
+				sensitivityTag: "private",
+				visibility: {
+					allowedPrincipals:
+						options.allowPrivateTextInGroup === true ? [principal.principalId] : [],
+					kind: "private_principals",
+				},
+			};
+		}
+		if (isGroup) {
+			return {
+				content: entry.snippets.join(" "),
+				id,
+				sensitivityTag: "shared",
+				visibility: { groupId: session.sessionId, kind: "public_group" },
+			};
+		}
+		return {
+			content: entry.snippets.join(" "),
+			id,
+			ownerPrincipalId: principal.principalId,
+			sensitivityTag: entry.kind === "private" ? "private" : "shared",
+			visibility: { allowedPrincipals: [principal.principalId], kind: "private_principals" },
+		};
+	});
+	const decision = filterContextForPrincipal(principal, scoped);
+	const allowedIds = new Set(decision.allowed.map((item) => item.id));
+	return entries.filter((entry, idx) => allowedIds.has(`${entry.conversationId}#${idx}`));
+}
+
+export function formatAuthenticatedObservationLine(
+	principal: PrincipalIdentity,
+	text: string,
+): string {
+	return formatAuthenticatedPrincipalTurn(principal, text);
+}
+
 export async function renderCrossSessionContext(
 	deps: ContextRuntimeDeps,
 	database: TsukaimaDatabase,
@@ -132,8 +189,16 @@ export async function renderCrossSessionContext(
 			},
 			speakerUserId: entry.userId,
 		});
-		if (entries.length === 0) continue;
-		const block = renderCrossSession(entries, {
+		const principal: PrincipalIdentity = {
+			groupId: session.chatKind === "group" ? session.sessionId : undefined,
+			principalId: entry.userId,
+			role: "member",
+		};
+		const aclEntries = filterCrossSessionEntriesByAcl(entries, session, principal, {
+			allowPrivateTextInGroup: policy.crossSession.privateToGroup === "text",
+		});
+		if (aclEntries.length === 0) continue;
+		const block = renderCrossSession(aclEntries, {
 			formatTime: (iso) => {
 				const at = Date.parse(iso);
 				return Number.isFinite(at)
