@@ -1,4 +1,7 @@
-import { createHash } from "node:crypto";
+import { ActionReflector } from "./action-reflector.ts";
+import { buildDeviceVisionInstruction, evaluateHybridActionRoute } from "./hybrid-action-policy.ts";
+import { computeObservationFingerprint } from "./observation-fingerprint.ts";
+export { computeObservationFingerprint };
 import type {
 	DeviceActionPolicyRequest,
 	DeviceActionPolicyState,
@@ -61,30 +64,6 @@ export interface DeviceGoalAdapterOptions {
 const MAX_STAGNANT_OBSERVATIONS = 3;
 const MAX_FRAME_UNAVAILABLE_OBSERVATIONS = 2;
 
-export function computeObservationFingerprint(obs: DeviceObservationResult): string {
-	const hash = createHash("sha256");
-	hash.update(obs.activeApp?.packageName ?? "");
-	hash.update("|");
-	hash.update(obs.activeApp?.title ?? "");
-	hash.update("|");
-	hash.update(obs.frameUnavailableReason ?? "");
-	hash.update("|");
-	hash.update(obs.compactTree ?? "");
-	hash.update("|");
-	const base64 = obs.frame?.base64Data;
-	if (base64 !== undefined && base64.length > 0) {
-		const mid = Math.floor(base64.length / 2);
-		hash.update(String(base64.length));
-		hash.update("|");
-		hash.update(base64.slice(0, 1_024));
-		hash.update("|");
-		hash.update(base64.slice(mid, mid + 2_048));
-		hash.update("|");
-		hash.update(base64.slice(-2_048));
-	}
-	return hash.digest("hex").slice(0, 24);
-}
-
 function resolveActiveAppId(obs: DeviceObservationResult): string {
 	return obs.activeApp?.packageName ?? obs.activeApp?.appId ?? obs.activeApp?.title ?? "unknown";
 }
@@ -104,6 +83,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 	private readonly circuitBreaker: FastPathCircuitBreaker;
 	private readonly fastCallsByGoal = new Map<string, number>();
 	private readonly fastPathRunner: FastPathRunner;
+	private readonly reflector = new ActionReflector();
 	private readonly port: () => DeviceGoalPort | undefined;
 
 	constructor(port: () => DeviceGoalPort | undefined, options?: DeviceGoalAdapterOptions) {
@@ -232,13 +212,22 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				stagnantCount = 0;
 			}
 
-			if (stagnantCount >= 1 && frameHash !== undefined) {
-				stagnantScreenGuidance = `[STAGNANT_SCREEN_WARNING: stagnantCount=${stagnantCount}] Screen did not visually change after the last step. Check the previous action marker on the screenshot, zoom in with device_observe({ roi }) or adjust coordinates/gesture type (e.g. touch swipe vs pointer path with holdStartMs) instead of repeating the same coordinates or running pixel-histogram shell scripts.`;
-			}
-
 			const previousAppId = context.goal.checkpoint.lastActiveApp;
 			if (previousAppId !== undefined && previousAppId !== currentAppId) {
 				processChangedWarning = `[PROCESS_CHANGED: previous=${previousAppId} -> current=${currentAppId}] Foreground app changed; verify whether the target app exited or crashed before acting.`;
+			}
+
+			const hasExecCapability = !targetId.startsWith("android:");
+			if (frameHash !== undefined) {
+				const reflection = this.reflector.recordAndAssess({
+					activeApp: currentAppId,
+					frameHash,
+					goalId: context.goal.id,
+					hasExecCapability,
+					previousApp: previousAppId,
+					stagnantCount,
+				});
+				stagnantScreenGuidance = reflection.guidance;
 			}
 
 			const appTitle = obs.activeApp?.title ?? obs.activeApp?.packageName ?? "unknown";
@@ -251,17 +240,21 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				...(frameUnavailable ? [`frameUnavailableReason=${unavailableReason}`] : []),
 			].join(", ");
 
+			const routeDecision = evaluateHybridActionRoute({
+				activeAppPackage: obs.activeApp?.packageName,
+				activeAppTitle: obs.activeApp?.title,
+				hasExecCapability,
+				objective: context.goal.objective,
+				stagnantCount,
+			});
 			if (!frameUnavailable && obs.frame !== undefined) {
 				turnImages = [{ data: obs.frame.base64Data, mimeType: obs.frame.mimeType }];
-				visionInstruction = [
-					"A fresh SoM [0, 1000] screenshot of the current screen is attached to this turn. Inspect the attached frame directly before acting.",
-					"Use device_act({ observeAfter: true }) to receive the post-action SoM screenshot directly in the same tool call instead of issuing redundant device_observe calls after every action.",
-					"Use the [0, 1000] SoM grid lines and intersection labels on the image (never raw image pixel dimensions) to pick targets, and call device_observe({ roi: { x, y, width, height } }) with global [0, 1000] coordinates to zoom in whenever clicking small buttons or tiles.",
-					"On Android/Waydroid, use touch swipe (a fast flick) for scrolling and paging, and pointer/touch drag or path with holdStartMs/holdEndMs (or waypoint holdMs) for unit deployment and dragging.",
-				].join(" ");
-			} else {
-				visionInstruction = `WARNING: Live screenshot frame is unavailable (${unavailableReason}). Do NOT assume the app or game is still running; call device_observe to re-check or reply with GOAL_ATTENTION if the target is frozen or exited.`;
 			}
+			visionInstruction = buildDeviceVisionInstruction({
+				frameAvailable: !frameUnavailable && obs.frame !== undefined,
+				routeDecision,
+				unavailableReason,
+			});
 		}
 
 		const staleInFlight = context.goal.checkpoint.inFlightAction;
@@ -524,6 +517,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 
 	async onStop(goal: GoalRecord, emergency: boolean): Promise<void> {
 		this.fastCallsByGoal.delete(goal.id);
+		this.reflector.clearGoal(goal.id);
 		const devicePort = this.port();
 		if (devicePort === undefined) return;
 		if (emergency) {
