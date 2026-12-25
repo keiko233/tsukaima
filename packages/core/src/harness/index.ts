@@ -144,3 +144,34 @@ export {
 	type PersonaContractAnchorInput,
 	type ShouldInjectPersonaAnchorInput,
 } from "./persona-anchor.ts";
+export {
+	MonotonicLoopGuard,
+	RuntimeBudgetMeter,
+	computeActualCallCostUsd,
+	type ActualUsageRecord,
+	type BudgetMeterConfig,
+	type DispatchQuote,
+	type LoopGuardVerdict,
+	type ModelTierPricing,
+	type MonotonicLoopBounds,
+} from "./budget-meter-and-loop-guard.ts";
+export {
+	MultiTurnConstraintLedger,
+	formatFoldedSubtaskEnvelope,
+	runParallelBlockCompaction,
+	type CompactableMessage,
+	type CompactionBlockSummary,
+	type ConstraintEntry,
+	type FoldedSubtaskEnvelope,
+	type ParallelCompactionOptions,
+	type ParallelCompactionResult,
+} from "./parallel-block-compaction.ts";
+export {
+	MAST_FAILURE_MODES,
+	TrajectoryRecorder,
+	type DeterministicStepAssertion,
+	type MastFailureMode,
+	type TrajectoryAttributionReport,
+	type TrajectoryEventKind,
+	type TrajectoryStepRecord,
+} from "./trajectory-attribution.ts";
