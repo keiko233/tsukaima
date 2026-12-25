@@ -297,3 +297,91 @@ export function adjudicateTileCandidates(
 		winner: finalized[0],
 	};
 }
+
+export const DEFAULT_COARSE_ROI_PADDING = 0.25;
+export const DEFAULT_COARSE_HINT_RADIUS_10K = 1_400;
+export const DEFAULT_MIN_ROI_SPAN_10K = 1_800;
+
+/**
+ * Maps a Gemini Computer Use [0, 999] normalized coordinate into [0, 1000] and [0, 10000].
+ */
+export function normalizeGeminiCuCoord(
+	value999: number,
+): { readonly norm10k: number; readonly norm1k: number } | undefined {
+	if (!Number.isFinite(value999) || value999 < 0 || value999 > 999.5) return undefined;
+	const clamped = clamp(value999, 0, 999);
+	const ratio = clamped / 999;
+	return {
+		norm10k: clamp(Math.round(ratio * 10_000), 0, 10_000),
+		norm1k: Math.round(ratio * 10_000) / 10,
+	};
+}
+
+/**
+ * Builds a single high-resolution zoomed GroundingTile centered around a coarse [0, 1000]
+ * point or bounding box hint (DiMo-GUI / ScreenSeekeR Stage-2 crop).
+ */
+export function computeCoarseRoiZoomPlan(
+	viewport: ViewportSizePx,
+	coarseHint:
+		| { readonly height: number; readonly width: number; readonly x: number; readonly y: number }
+		| { readonly x: number; readonly y: number },
+	options: {
+		readonly minSpan10k?: number | undefined;
+		readonly paddingRatio?: number | undefined;
+	} = {},
+): GroundingTile {
+	const widthPx = Math.max(1, Math.round(finiteOr(viewport.widthPx, 1)));
+	const heightPx = Math.max(1, Math.round(finiteOr(viewport.heightPx, 1)));
+	const paddingRatio = clamp(finiteOr(options.paddingRatio, DEFAULT_COARSE_ROI_PADDING), 0, 1);
+	const minSpan10k = clamp(
+		Math.round(finiteOr(options.minSpan10k, DEFAULT_MIN_ROI_SPAN_10K)),
+		400,
+		10_000,
+	);
+
+	let x0: number;
+	let y0: number;
+	let x1: number;
+	let y1: number;
+
+	if ("width" in coarseHint && "height" in coarseHint) {
+		const bx = clamp(finiteOr(coarseHint.x, 500) * 10, 0, 10_000);
+		const by = clamp(finiteOr(coarseHint.y, 500) * 10, 0, 10_000);
+		const bw = Math.max(minSpan10k, finiteOr(coarseHint.width, 200) * 10);
+		const bh = Math.max(minSpan10k, finiteOr(coarseHint.height, 200) * 10);
+		const padX = bw * paddingRatio;
+		const padY = bh * paddingRatio;
+		x0 = clamp(Math.round(bx - padX), 0, 10_000);
+		y0 = clamp(Math.round(by - padY), 0, 10_000);
+		x1 = clamp(Math.round(bx + bw + padX), x0 + 1, 10_000);
+		y1 = clamp(Math.round(by + bh + padY), y0 + 1, 10_000);
+	} else {
+		const cx = clamp(finiteOr(coarseHint.x, 500) * 10, 0, 10_000);
+		const cy = clamp(finiteOr(coarseHint.y, 500) * 10, 0, 10_000);
+		const half = Math.max(DEFAULT_COARSE_HINT_RADIUS_10K, Math.round(minSpan10k / 2));
+		x0 = clamp(Math.round(cx - half), 0, 10_000);
+		y0 = clamp(Math.round(cy - half), 0, 10_000);
+		x1 = clamp(Math.round(cx + half), x0 + 1, 10_000);
+		y1 = clamp(Math.round(cy + half), y0 + 1, 10_000);
+	}
+
+	const px0 = clamp(Math.floor((x0 / 10_000) * widthPx), 0, Math.max(0, widthPx - 1));
+	const py0 = clamp(Math.floor((y0 / 10_000) * heightPx), 0, Math.max(0, heightPx - 1));
+	const px1 = clamp(Math.ceil((x1 / 10_000) * widthPx), px0 + 1, widthPx);
+	const py1 = clamp(Math.ceil((y1 / 10_000) * heightPx), py0 + 1, heightPx);
+
+	return {
+		col: 0,
+		id: "roi-zoom-0",
+		isFullViewport: false,
+		norm10kBounds: [x0, y0, x1, y1],
+		pixelBounds: {
+			height: py1 - py0,
+			width: px1 - px0,
+			x: px0,
+			y: py0,
+		},
+		row: 0,
+	};
+}
