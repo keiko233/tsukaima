@@ -45,6 +45,7 @@
         "drizzle-orm": "0.45.4",
         "elysia": "1.4.32",
         "es-toolkit": "1.54.0",
+        "libheif-js": "1.23.7",
         "typebox": "1.4.9",
         "zod": "4.6.7",
       },
@@ -1391,6 +1392,8 @@
     "keyv": ["keyv@6.2.0", "", { "dependencies": { "hookified": "^3.2.0" } }, "sha512-stcmPgmJT57t6PEYcjgkYsNXz2f46tklCoT/fTTOR8MEEexWTbu836wYFHDXA5QbJPmYhcy8yAcJlbjEbLJkJw=="],
 
     "kysely": ["kysely@0.28.19", "", {}, "sha512-sXoKWuQjtorwxDLiws0ZSPGGne/hs+fGHIII7vXquSBFgHwLXgFIHN9tTv3kNdVkJ5d3xtXC84GjjWMYLqdFWg=="],
+
+    "libheif-js": ["libheif-js@1.23.7", "", {}, "sha512-jX25Uc3WYfIG3w3FJAMOIsW+H1mbnjcTA9S0E+a272o4WKQNgUBXMhWpPFijvwzHU2D0nKVuNx0zJY4qYk0dwg=="],
 
     "lightningcss": ["lightningcss@1.33.0", "", { "dependencies": { "detect-libc": "^2.0.3" }, "optionalDependencies": { "lightningcss-android-arm64": "1.33.0", "lightningcss-darwin-arm64": "1.33.0", "lightningcss-darwin-x64": "1.33.0", "lightningcss-freebsd-x64": "1.33.0", "lightningcss-linux-arm-gnueabihf": "1.33.0", "lightningcss-linux-arm64-gnu": "1.33.0", "lightningcss-linux-arm64-musl": "1.33.0", "lightningcss-linux-x64-gnu": "1.33.0", "lightningcss-linux-x64-musl": "1.33.0", "lightningcss-win32-arm64-msvc": "1.33.0", "lightningcss-win32-x64-msvc": "1.33.0" } }, "sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA=="],
 

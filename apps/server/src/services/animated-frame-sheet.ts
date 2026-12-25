@@ -61,7 +61,7 @@ export function isAnimatedImage(mimeType: string, bytes: Uint8Array): boolean {
 	return type === "image/webp" && isAnimatedWebp(bytes);
 }
 
-function findFfmpeg(configured?: string): string | undefined {
+export function findFfmpeg(configured?: string): string | undefined {
 	const candidate = configured?.trim() || process.env.TSUKAIMA_FFMPEG_PATH?.trim();
 	if (candidate !== undefined && candidate.length > 0) return candidate;
 	return Bun.which("ffmpeg") ?? undefined;
