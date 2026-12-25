@@ -7,7 +7,24 @@ const root = resolve(import.meta.dirname, "../../..");
 const pluginsDir = join(root, "plugins");
 const entries = await readdir(pluginsDir, { withFileTypes: true });
 
-const targets: { readonly dir: string; readonly name: string }[] = [];
+interface CompileTarget {
+	readonly emitGitIgnore: boolean;
+	readonly label: string;
+	readonly outdir: string;
+	readonly project: string;
+	readonly strategy: ("baseLocale" | "localStorage")[];
+}
+
+const targets: CompileTarget[] = [
+	{
+		emitGitIgnore: true,
+		label: "web",
+		outdir: join(root, "apps/web/src/paraglide"),
+		project: join(root, "apps/web/project.inlang"),
+		strategy: ["localStorage", "baseLocale"],
+	},
+];
+
 for (const entry of entries) {
 	if (!entry.isDirectory()) continue;
 	const dir = join(pluginsDir, entry.name);
@@ -20,24 +37,29 @@ for (const entry of entries) {
 		}
 		continue;
 	}
-	targets.push({ dir, name: entry.name });
+	targets.push({
+		emitGitIgnore: false,
+		label: entry.name,
+		outdir: join(dir, "src/paraglide"),
+		project: join(dir, "project.inlang"),
+		strategy: ["baseLocale"],
+	});
 }
 
 await Promise.all(
-	targets.map(async ({ dir, name }) => {
-		const project = join(dir, "project.inlang");
+	targets.map(async (target) => {
 		try {
 			await compile({
-				emitGitIgnore: false,
+				emitGitIgnore: target.emitGitIgnore,
 				emitReadme: false,
 				emitTsDeclarations: true,
-				outdir: join(dir, "src/paraglide"),
-				project,
-				strategy: ["baseLocale"],
+				outdir: target.outdir,
+				project: target.project,
+				strategy: target.strategy,
 			});
-			console.log(`compiled plugin i18n: ${name}`);
+			console.log(`compiled i18n: ${target.label}`);
 		} catch (error) {
-			console.error(`failed to compile plugin i18n: ${name}`, error);
+			console.error(`failed to compile i18n: ${target.label}`, error);
 			process.exitCode = 1;
 		}
 	}),
