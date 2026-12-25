@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.69.3] - 2026-12-25
+
+### Fixed
+- onebot-napcat: read inbound files when NapCat only returns a local path (#373) (da8f86cf)
+
 ## [0.69.2] - 2026-12-25
 
 ### Added
