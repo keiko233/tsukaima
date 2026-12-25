@@ -2,6 +2,7 @@ import { deviceExecRequestSchema } from "@tsukaima/contracts";
 import type { PluginContext, PluginTool, ToolInvocationContext, ToolResult } from "@tsukaima/sdk";
 import { DEVICE_EXEC_MODEL_NAME, DEVICE_EXEC_TOOL } from "../manifest.ts";
 import { evaluateCallerAuthorization } from "../policy-fence.ts";
+import { evaluateDeviceExecGate } from "../safety/exec-mode-gate.ts";
 import type { DeviceGatewayService } from "../ws-gateway.ts";
 
 const jsonText = (value: unknown): ToolResult => ({
@@ -111,6 +112,24 @@ export function registerDeviceExecTool(
 			const parsed = deviceExecRequestSchema.safeParse({ ...input, targetId });
 			if (!parsed.success) {
 				return jsonText({ error: "invalid_exec_request", issues: parsed.error.issues });
+			}
+
+			const execGate = evaluateDeviceExecGate({
+				activeApp: located.target.activeApp,
+				command: parsed.data.command,
+			});
+			if (!execGate.allowed) {
+				await recordExecAudit(context, invocation, "denied", targetId, execGate.code, {
+					commandPreview: parsed.data.command.slice(0, 160),
+					mode: execGate.mode,
+				});
+				return jsonText({
+					code: execGate.code,
+					error: execGate.reason,
+					mode: execGate.mode,
+					recoveryHint: execGate.recoveryHint,
+					targetId,
+				});
 			}
 
 			try {
