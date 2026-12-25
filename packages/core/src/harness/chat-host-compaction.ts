@@ -23,6 +23,11 @@ import {
 	microcompactToolPayloads,
 	type EpisodeStorePort,
 } from "./microcompact.ts";
+import {
+	runParallelBlockCompaction,
+	type CompactableMessage,
+	type CompactionBlockSummary,
+} from "./parallel-block-compaction.ts";
 import { stripPersonaContractAnchor } from "./persona-anchor.ts";
 
 export interface ThreeTierCompactionSessionApi {
@@ -42,6 +47,9 @@ export interface ThreeTierCompactionDeps {
 	readonly episodeStore?: EpisodeStorePort | undefined;
 	readonly logger: CoreLogger;
 	readonly metadata: MetadataStore;
+	readonly parallelBlockCache?: Map<string, CompactionBlockSummary> | undefined;
+	readonly parallelBlockSizeMessages?: number | undefined;
+	readonly useParallelBlockCompaction?: boolean | undefined;
 	readonly readPolicyState: (conversationId: string) => Promise<StoredThreadPolicyState>;
 	readonly resolveAdapterForThread: (conversationId: string) => Promise<{
 		readonly adapter: AnyTextAdapter;
@@ -51,6 +59,34 @@ export interface ThreeTierCompactionDeps {
 		| ((conversationId: string) => Promise<string | undefined> | string | undefined)
 		| undefined;
 	readonly safeReadConversationKind: (conversationId: string) => Promise<string | undefined>;
+}
+
+const MIN_PARALLEL_COMPACTION_MESSAGES = 12;
+
+function toCompactableMessages(
+	conversationId: string,
+	messages: readonly ModelMessage[],
+): CompactableMessage[] {
+	return messages.map((message, index) => {
+		const rawContent =
+			typeof message.content === "string"
+				? message.content
+				: Array.isArray(message.content)
+					? message.content
+							.map((part) => (part.type === "text" ? part.content : `[${part.type}]`))
+							.join("\n")
+					: "";
+		const role: CompactableMessage["role"] =
+			message.role === "assistant" || message.role === "user" || message.role === "tool"
+				? message.role
+				: "system";
+		return {
+			content: rawContent,
+			id: `${conversationId}:m${index}:${rawContent.length}`,
+			role,
+			tokenEstimate: estimateModelMessageTokens(message),
+		};
+	});
 }
 
 async function resolveSafePersonaAnchorText(
@@ -285,17 +321,57 @@ export async function executeThreeTierCompaction(
 	const summarize = deps.contextProvider?.summarizeCompaction;
 	if (summarize !== undefined) {
 		const modelRef = await deps.effectiveModelRefForThread(conversationId);
-		try {
-			summary = await summarize.call(deps.contextProvider, {
-				conversationId,
-				...(instructions === undefined ? {} : { instructions }),
-				model: modelRef,
-				reason: "manual",
-				transcript,
-				...(previousSummary === undefined ? {} : { previousSummary }),
-			});
-		} catch {
-			summarizeFailed = true;
+		if (
+			deps.useParallelBlockCompaction === true &&
+			workingActive.length >= MIN_PARALLEL_COMPACTION_MESSAGES
+		) {
+			try {
+				const compactable = toCompactableMessages(conversationId, workingActive);
+				const parallel = await runParallelBlockCompaction(compactable, {
+					blockSizeMessages: deps.parallelBlockSizeMessages ?? 6,
+					cache: deps.parallelBlockCache,
+					preserveRecentMessages: 4,
+					summarizeBlock: async (block) => {
+						const blockTranscript = block
+							.map((item) => `${item.role === "assistant" ? "Assistant" : "User"}: ${item.content}`)
+							.join("\n");
+						return (
+							(await summarize.call(deps.contextProvider, {
+								conversationId,
+								...(instructions === undefined ? {} : { instructions }),
+								model: modelRef,
+								reason: "manual",
+								transcript: blockTranscript,
+							})) ?? ""
+						);
+					},
+				});
+				const parts = parallel.blockSummaries
+					.map((b) => b.summary.trim())
+					.filter((text) => text.length > 0);
+				if (parts.length > 0) {
+					summary =
+						previousSummary !== undefined && previousSummary.trim().length > 0
+							? `${previousSummary.trim()}\n\n${parts.join("\n\n")}`
+							: parts.join("\n\n");
+				}
+			} catch {
+				// Fall through to sequential single-shot summarization below.
+			}
+		}
+		if (summary === undefined || summary.trim().length === 0) {
+			try {
+				summary = await summarize.call(deps.contextProvider, {
+					conversationId,
+					...(instructions === undefined ? {} : { instructions }),
+					model: modelRef,
+					reason: "manual",
+					transcript,
+					...(previousSummary === undefined ? {} : { previousSummary }),
+				});
+			} catch {
+				summarizeFailed = true;
+			}
 		}
 	}
 
