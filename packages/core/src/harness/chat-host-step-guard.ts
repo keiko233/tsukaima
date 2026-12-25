@@ -1,5 +1,6 @@
 import { type ModelMessage, maxIterations } from "@tanstack/ai";
 import { DEFAULT_SKILL_NUDGE_TOOL_CALLS } from "@tsukaima/contracts";
+import { MonotonicLoopGuard } from "./budget-meter-and-loop-guard.ts";
 import type { RunTrackState } from "./run-track-state.ts";
 
 export const DEFAULT_MAX_CHAT_TOOL_STEPS = 24;
@@ -50,6 +51,7 @@ export type ChatStepGuardKind =
 	| "device-goal-nudge"
 	| "device-goal-handoff"
 	| "goal-notebook-nudge"
+	| "semantic-repeat-loop"
 	| "skill-distillation-nudge";
 
 export interface ChatStepGuardEvaluation<TTool extends { readonly name: string }> {
@@ -60,7 +62,26 @@ export interface ChatStepGuardEvaluation<TTool extends { readonly name: string }
 
 export interface RecordRunToolGuardMeta {
 	readonly isError?: boolean | undefined;
+	readonly maxRepeatFingerprint?: number | undefined;
+	readonly semanticFingerprint?: string | undefined;
 	readonly skillName?: string | undefined;
+}
+
+const runLoopGuards = new WeakMap<RunTrackState, MonotonicLoopGuard>();
+const semanticRepeatLoopRuns = new WeakSet<RunTrackState>();
+
+function getOrCreateRunLoopGuard(run: RunTrackState, maxRepeatFingerprint = 3): MonotonicLoopGuard {
+	let guard = runLoopGuards.get(run);
+	if (guard === undefined) {
+		guard = new MonotonicLoopGuard({
+			deadlineMs: Number.MAX_SAFE_INTEGER,
+			maxRepeatFingerprint,
+			maxToolCalls: HARNESS_MAX_LOOP_ITERATIONS,
+			maxTurns: HARNESS_MAX_LOOP_ITERATIONS,
+		});
+		runLoopGuards.set(run, guard);
+	}
+	return guard;
 }
 
 export function isDeviceLoopToolName(toolName: string): boolean {
@@ -97,6 +118,13 @@ export function recordRunToolGuardStep(
 ): void {
 	run.totalToolCalls += 1;
 	run.lastToolName = toolName;
+	if (meta?.semanticFingerprint !== undefined && meta.semanticFingerprint.trim().length > 0) {
+		const guard = getOrCreateRunLoopGuard(run, meta.maxRepeatFingerprint);
+		const verdict = guard.consumeToolCall(`${toolName}:${meta.semanticFingerprint}`);
+		if (!verdict.allowed && verdict.reason === "semantic_repeat_loop") {
+			semanticRepeatLoopRuns.add(run);
+		}
+	}
 	if (meta?.isError === true) {
 		run.toolErrorCount += 1;
 	}
@@ -238,6 +266,20 @@ export function evaluateChatStepGuard<TTool extends { readonly name: string }>(i
 	}
 	if (input.surface !== "chat") {
 		return { guardKind: "none", providerMessages: baseMessages, tools: baseTools };
+	}
+
+	if (semanticRepeatLoopRuns.has(run)) {
+		const guardText = [
+			`<harness-guard kind="semantic-repeat-loop" steps="${run.totalToolCalls}" last-tool="${run.lastToolName ?? "unknown"}">`,
+			"Repeated identical tool invocations were detected and tools are disabled for this turn to break an infinite agentic loop.",
+			"Reply concisely to the user now: summarize what you attempted, explain why repeating the call did not progress, and state the next step.",
+			"</harness-guard>",
+		].join("\n");
+		return {
+			guardKind: "semantic-repeat-loop",
+			providerMessages: injectEphemeralGuardMessage(baseMessages, guardText),
+			tools: [],
+		};
 	}
 
 	const maxSteps = Math.max(4, input.maxChatToolSteps ?? DEFAULT_MAX_CHAT_TOOL_STEPS);

@@ -336,3 +336,25 @@ export {
 	type ThreeTierCompactionDeps,
 	type ThreeTierCompactionSessionApi,
 } from "./harness/index.ts";
+export {
+	MonotonicLoopGuard,
+	RuntimeBudgetMeter,
+	computeActualCallCostUsd,
+	type ActualUsageRecord,
+	type BudgetMeterConfig,
+	type DispatchQuote,
+	type LoopGuardVerdict,
+	type ModelTierPricing,
+	type MonotonicLoopBounds,
+} from "./harness/index.ts";
+export {
+	MultiTurnConstraintLedger,
+	formatFoldedSubtaskEnvelope,
+	runParallelBlockCompaction,
+	type CompactableMessage,
+	type CompactionBlockSummary,
+	type ConstraintEntry,
+	type FoldedSubtaskEnvelope,
+	type ParallelCompactionOptions,
+	type ParallelCompactionResult,
+} from "./harness/index.ts";
