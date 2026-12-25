@@ -5,6 +5,7 @@ export {
 	toolRequiresPermission,
 } from "./permissions.ts";
 export { pluginPermissionSchema } from "./manifest.ts";
+export { conversationMediaMetadata, isMediaScopedToConversation } from "./media-scope.ts";
 export {
 	CURATED_EAGER_CHAT_TOOLS,
 	DEFAULT_TOOL_POLICY,

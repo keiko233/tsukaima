@@ -5,6 +5,12 @@ import type { DurableExtension, DurableToolRegistration } from "@tsukaima/core";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import type { ResolvedImCallerContext } from "./im-caller-context.ts";
+import {
+	LOCAL_MEDIA_READ_HINT,
+	readLocalMediaFile,
+	type LocalMediaRead,
+} from "./local-media-file.ts";
+import type { MediaService } from "./media-service.ts";
 
 export const ADMIN_OPS_TOOLS_EXTENSION_NAME = "tsukaima-admin-ops-tools";
 export const ADMIN_OPS_TOOL_NAMES = [
@@ -84,6 +90,8 @@ export interface AdminOpsToolsOptions {
 	readonly maxFileBytes?: number;
 	readonly maxListEntries?: number;
 	readonly maxOutputBytes?: number;
+	/** Stores media files opened by `admin_file_read` so other media tools can use them. */
+	readonly media?: MediaService | undefined;
 	/** Base root used for relative paths; the first allowed root unless configured separately. */
 	readonly root?: string;
 }
@@ -428,8 +436,7 @@ export function createAdminOpsToolsExtension(options: AdminOpsToolsOptions): Dur
 	});
 
 	const fileRead = tool({
-		description:
-			"Admin-only UTF-8 file read inside the allowlisted roots. Returns bounded content and reports truncation instead of reading an unbounded file.",
+		description: `Admin-only file read inside the allowlisted roots. Text files return bounded UTF-8 content and report truncation. ${LOCAL_MEDIA_READ_HINT}`,
 		name: "admin_file_read",
 		parameters: {
 			properties: {
@@ -441,7 +448,8 @@ export function createAdminOpsToolsExtension(options: AdminOpsToolsOptions): Dur
 		},
 		async execute(args, api) {
 			const input = record(args);
-			return await run(
+			let image: LocalMediaRead["image"];
+			const response = await run(
 				"admin_file_read",
 				String(api.conversationId),
 				async () => {
@@ -451,6 +459,17 @@ export function createAdminOpsToolsExtension(options: AdminOpsToolsOptions): Dur
 					const limit = positiveInteger(input.maxBytes, maxFileBytes, maxFileBytes);
 					const handle = await fs.open(target, "r");
 					try {
+						const opened = await readLocalMediaFile({
+							conversationId: String(api.conversationId),
+							handle,
+							media: options.media,
+							path: target,
+							sizeBytes: stats.size,
+						});
+						if (opened !== undefined) {
+							image = opened.image;
+							return opened.summary;
+						}
 						const buffer = Buffer.alloc(limit);
 						let offset = 0;
 						while (offset < limit) {
@@ -474,11 +493,14 @@ export function createAdminOpsToolsExtension(options: AdminOpsToolsOptions): Dur
 					const value = record(result);
 					return {
 						bytes: value.bytes,
+						...(value.mediaId === undefined ? {} : { mediaId: value.mediaId }),
 						path: value.path,
 						truncated: value.truncated,
 					};
 				},
 			);
+			if (image === undefined || "isError" in response) return response;
+			return { output: [...response.output, { ...image, type: "image" }] };
 		},
 	});
 

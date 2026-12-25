@@ -92,7 +92,7 @@ export function createCodeRunToolRegistration(
 		tool: {
 			name: CODE_RUN_TOOL_NAME,
 			description:
-				"Run a single-turn Python, Bun, or Bash script in an isolated ephemeral workspace with optional MediaStore input/output files.",
+				"Run a single-turn Python, Bun, or Bash script in an isolated ephemeral workspace. inputFiles takes mediaIds from this conversation and stages them under inputs/; files written to output/ come back with a mediaId that other media tools accept directly.",
 			parameters: {
 				type: "object",
 				properties: {
@@ -232,6 +232,7 @@ export function createCodeRunToolRegistration(
 							outputFiles = await collectSandboxOutputs({
 								logger: options.logger,
 								media: options.media,
+								ownerConversationId: ctx.conversationId,
 								sandboxPath: workDir,
 								sandboxSessionId: outputSessionId,
 							});

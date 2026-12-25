@@ -3,8 +3,10 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, unlink } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative } from "node:path";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { media, messages, type TsukaimaDatabase } from "@tsukaima/db";
+import { conversations, media, messages, type TsukaimaDatabase } from "@tsukaima/db";
+import { conversationMediaMetadata, isMediaScopedToConversation } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
+import { record } from "../records.ts";
 import { sniffMimeForKind, type MediaKind, type MediaService } from "./media-service.ts";
 
 export const SANDBOX_INPUT_MAX_FILES = 20;
@@ -99,6 +101,28 @@ function isInside(root: string, candidate: string): boolean {
 	return rel.length === 0 || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+function parseMediaMetadata(raw: string | null): Readonly<Record<string, unknown>> {
+	try {
+		return record(raw === null ? undefined : JSON.parse(raw));
+	} catch {
+		return {};
+	}
+}
+
+/** Durable conversation id of a session; stored media is scoped by it, not by the session id. */
+export async function durableConversationIdOf(
+	database: TsukaimaDatabase,
+	sessionId: string | null,
+): Promise<string | undefined> {
+	if (sessionId === null) return undefined;
+	const [row] = await database
+		.select({ durableConversationId: conversations.durableConversationId })
+		.from(conversations)
+		.where(eq(conversations.id, sessionId))
+		.limit(1);
+	return row?.durableConversationId ?? undefined;
+}
+
 async function safeInputsDirectory(sandboxPath: string): Promise<string> {
 	const root = await realpath(sandboxPath);
 	const inputs = join(root, "inputs");
@@ -159,9 +183,9 @@ async function writeExclusiveFile(
 }
 
 /**
- * Stage only media referenced by messages in the caller's own session. Message ids and media
- * ids are both caller-supplied, so an id from another conversation must never be reachable by
- * naming it here.
+ * Stage only media referenced by messages in the caller's own session, or stored for it by one of
+ * its tool calls. Message ids and media ids are both caller-supplied, so an id from another
+ * conversation must never be reachable by naming it here.
  */
 export async function stageSandboxInputs(input: {
 	readonly autoStageRecentFiles?: boolean;
@@ -249,6 +273,24 @@ export async function stageSandboxInputs(input: {
 		}
 		if (recentCallerFileIds.length === 0 && rowFileIds.length > 0) {
 			recentCallerFileIds.push(...rowFileIds);
+		}
+	}
+	const unreferencedIds = requestedIds.filter((id) => !owned.has(id));
+	const conversationId =
+		unreferencedIds.length === 0
+			? undefined
+			: await durableConversationIdOf(input.database, input.sourceSessionId);
+	if (conversationId !== undefined) {
+		const candidates = await input.database
+			.select({ id: media.id, metadataJson: media.metadataJson, source: media.source })
+			.from(media)
+			.where(inArray(media.id, unreferencedIds));
+		for (const row of candidates) {
+			const metadata = parseMediaMetadata(row.metadataJson);
+			if (!isMediaScopedToConversation({ metadata, source: row.source }, conversationId)) {
+				continue;
+			}
+			owned.set(row.id, typeof metadata.fileName === "string" ? metadata.fileName : row.id);
 		}
 	}
 	const resolvedIds = new Set<string>();
@@ -377,6 +419,8 @@ function mimeForOutput(fileName: string): { kind: MediaKind; mimeType: string } 
 export async function collectSandboxOutputs(input: {
 	readonly logger: Logger;
 	readonly media: MediaService;
+	/** Durable id of the conversation that started the run; its media tools may open the outputs. */
+	readonly ownerConversationId: string | undefined;
 	readonly sandboxPath: string;
 	readonly sandboxSessionId: string;
 }): Promise<readonly SandboxOutputFile[]> {
@@ -410,6 +454,9 @@ export async function collectSandboxOutputs(input: {
 					bytes: content,
 					kind: kind.kind,
 					metadata: {
+						...(input.ownerConversationId === undefined
+							? {}
+							: conversationMediaMetadata(input.ownerConversationId)),
 						fileName: entry,
 						sandboxSessionId: input.sandboxSessionId,
 						sha256: createHash("sha256").update(content).digest("hex"),

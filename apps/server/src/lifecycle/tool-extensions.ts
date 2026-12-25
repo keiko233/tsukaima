@@ -261,7 +261,7 @@ export function createLifecycleToolExtensions(input: {
 					.filter((entry) => entry.length > 0)
 					.map((entry) => resolve(process.cwd(), entry));
 	const dataRoot = resolve(input.config.dataDir);
-	// Confine host roots to skills, mcp, configured skill paths, and repositoryRoot;
+	// Confine host roots to files, skills, mcp, configured skill paths, and repositoryRoot;
 	// never expose raw dataRoot (which contains SQLite databases and OAuth tokens).
 	const adminExecRoot = resolve(input.config.dataDir, "mcp");
 	const adminAllowedRoots = [
@@ -269,6 +269,7 @@ export function createLifecycleToolExtensions(input: {
 			[
 				resolve(input.config.dataDir, "skills"),
 				resolve(input.config.dataDir, "mcp"),
+				resolve(input.config.dataDir, "files"),
 				...adminSkillRoots,
 				input.config.repositoryRoot,
 			].map((root) => resolve(root)),
@@ -282,6 +283,7 @@ export function createLifecycleToolExtensions(input: {
 			return authorizeAdminOpsToolCall({ caller, toolName });
 		},
 		logger: input.runtimeLog,
+		media: input.media,
 		root: adminExecRoot,
 	});
 
@@ -352,6 +354,7 @@ export function createLifecycleToolExtensions(input: {
 		gate: v2PolicyGate,
 		host: {
 			allowedRoots: adminAllowedRoots,
+			media: input.media,
 			root: dataRoot,
 		},
 		logger: input.runtimeLog,

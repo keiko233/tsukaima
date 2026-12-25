@@ -1,0 +1,160 @@
+import type { FileHandle } from "node:fs/promises";
+import { basename, extname } from "node:path";
+import { conversationMediaMetadata } from "@tsukaima/sdk";
+import { buildAnimatedFrameSheet, isAnimatedImage } from "./animated-frame-sheet.ts";
+import { sniffVideoMime, type MediaKind, type MediaService } from "./media-service.ts";
+import { sniffMagicMime } from "./plugin-media.ts";
+
+/** Largest image returned inline; base64 expands it by about 4/3. Matches `viewImage`. */
+export const LOCAL_IMAGE_INLINE_MAX_BYTES = 5 * 1024 * 1024;
+/** Largest local media file copied into the media store by one read. */
+export const LOCAL_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+
+const HEAD_BYTES = 8_192;
+const UNKNOWN_BINARY = "application/octet-stream";
+/** ISO-BMFF brands of still images, which share the `ftyp` box with MP4 video. */
+const HEIF_BRANDS: ReadonlySet<string> = new Set(["avif", "avis", "heic", "heix", "mif1", "msf1"]);
+
+/** Description for the model-facing file tools, so both state the same capability. */
+export const LOCAL_MEDIA_READ_HINT =
+	"PNG, JPEG, GIF, and WebP files are returned as images you can see directly, and audio, video, and PDF files return a mediaId for other media tools; never send a local file to the chat just to look at it.";
+
+export interface LocalMediaRead {
+	readonly image?: { readonly data: string; readonly mimeType: string };
+	readonly summary: {
+		readonly bytes: number;
+		readonly kind: MediaKind | "binary";
+		readonly mediaId?: string;
+		readonly mimeType: string;
+		readonly note: string;
+		readonly path: string;
+	};
+}
+
+async function readFully(handle: FileHandle, length: number): Promise<Buffer> {
+	const buffer = Buffer.alloc(length);
+	let offset = 0;
+	while (offset < length) {
+		const { bytesRead } = await handle.read(buffer, offset, length - offset, offset);
+		if (bytesRead <= 0) break;
+		offset += bytesRead;
+	}
+	return buffer.subarray(0, offset);
+}
+
+function isPlainText(head: Uint8Array): boolean {
+	if (head.includes(0)) return false;
+	try {
+		// `stream` tolerates a multi-byte character cut off at the end of the head.
+		new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** MIME type of a file that must not be decoded as text, or `undefined` for a text file. */
+function detectNonTextMime(head: Buffer, path: string): string | undefined {
+	if (head.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
+	// "ID3" or "GIF89a" can also open an ordinary text file, so magic bytes alone do not decide.
+	if (isPlainText(head)) return undefined;
+	if (head.subarray(4, 8).toString("latin1") === "ftyp") {
+		const brand = head.subarray(8, 12).toString("latin1");
+		if (HEIF_BRANDS.has(brand)) return brand.startsWith("avi") ? "image/avif" : "image/heic";
+	}
+	const sniffed = sniffMagicMime(head, extname(path).toLowerCase()) ?? sniffVideoMime(head);
+	if (sniffed !== undefined) return sniffed;
+	// Without a NUL byte this is more likely text in a legacy encoding than a binary format.
+	return head.includes(0) ? UNKNOWN_BINARY : undefined;
+}
+
+function storableKind(mimeType: string): MediaKind | undefined {
+	if (mimeType === "image/avif" || mimeType === "image/heic") return undefined;
+	if (mimeType.startsWith("image/")) return "image";
+	if (mimeType.startsWith("audio/")) return "audio";
+	if (mimeType.startsWith("video/")) return "video";
+	return mimeType === "application/pdf" ? "file" : undefined;
+}
+
+function noteFor(kind: MediaKind, inline: boolean, stored: boolean): string {
+	if (inline) {
+		return stored
+			? "The image is attached to this result. If you cannot see it, pass the mediaId to understand_media."
+			: "The image is attached to this result.";
+	}
+	if (!stored) return "This file cannot be shown here because no media store is available.";
+	if (kind === "file") return "Pass the mediaId to code_run inputFiles to extract its text.";
+	return kind === "image"
+		? "The image is too large to attach. Pass the mediaId to understand_media to inspect it."
+		: `Pass the mediaId to understand_media to inspect this ${kind}.`;
+}
+
+/**
+ * Opens a local file as media when its content is not text, and returns `undefined` for a text
+ * file so the caller reads it as before. The bytes are stored under `conversationId`, which lets
+ * the media tools of that conversation use the returned `mediaId` without any chat message.
+ *
+ * The caller authorizes the read and confines the path; `handle` is the file it opened.
+ */
+export async function readLocalMediaFile(input: {
+	/** Durable id of the conversation that reads the file. */
+	readonly conversationId: string;
+	readonly handle: FileHandle;
+	readonly media: MediaService | undefined;
+	readonly path: string;
+	readonly sizeBytes: number;
+}): Promise<LocalMediaRead | undefined> {
+	const { conversationId, handle, media, path, sizeBytes } = input;
+	const head = await readFully(handle, Math.min(sizeBytes, HEAD_BYTES));
+	const mimeType = detectNonTextMime(head, path);
+	if (mimeType === undefined) return undefined;
+	const kind = storableKind(mimeType);
+	if (kind === undefined) {
+		return {
+			summary: {
+				bytes: sizeBytes,
+				kind: "binary",
+				mimeType,
+				note: mimeType.startsWith("image/")
+					? "This image format is not supported. Convert it to PNG or JPEG and read the result."
+					: "This is a binary file, so no text content is returned.",
+				path,
+			},
+		};
+	}
+	if (sizeBytes > LOCAL_MEDIA_MAX_BYTES) {
+		throw new Error(`Media file exceeds the ${LOCAL_MEDIA_MAX_BYTES} byte limit`);
+	}
+	const bytes = await readFully(handle, sizeBytes);
+	const stored =
+		media === undefined
+			? undefined
+			: await media.store({
+					bytes,
+					kind,
+					metadata: { ...conversationMediaMetadata(conversationId), fileName: basename(path) },
+					mimeType,
+					source: "generated",
+				});
+	let image: LocalMediaRead["image"];
+	if (kind === "image") {
+		const sheet = isAnimatedImage(mimeType, bytes)
+			? await buildAnimatedFrameSheet(bytes, mimeType)
+			: undefined;
+		const shown = sheet ?? { bytes, mimeType };
+		if (shown.bytes.byteLength <= LOCAL_IMAGE_INLINE_MAX_BYTES) {
+			image = { data: Buffer.from(shown.bytes).toString("base64"), mimeType: shown.mimeType };
+		}
+	}
+	return {
+		...(image === undefined ? {} : { image }),
+		summary: {
+			bytes: bytes.byteLength,
+			kind,
+			...(stored === undefined ? {} : { mediaId: stored.id }),
+			mimeType,
+			note: noteFor(kind, image !== undefined, stored !== undefined),
+			path,
+		},
+	};
+}

@@ -179,6 +179,10 @@ Tsukaima preserves segment order. `raw_message` is not treated as authoritative 
 
 Do not fetch arbitrary URLs embedded in messages. Media APIs are permission-gated.
 
+#### Media scope without a chat message
+
+`viewImage`, `understand_media`, and `code_run`/`sandbox_spawn` inputs accept a `mediaId` when a message in the conversation references it, or when the stored record carries the conversation's durable id in `metadata.conversationIds` (`conversationMediaMetadata` / `isMediaScopedToConversation` in `@tsukaima/sdk`). Local file reads, `code_run` and sandbox outputs, MCP outputs, and generated images are stamped this way, so the bot can inspect its own files without posting them to the chat. Any other conversation is denied.
+
 #### QQ avatar inspection (`onebot-napcat.viewAvatar`)
 
 - User (`https://q1.qlogo.cn/g?b=qq&nk=<userId>&s=<size>`) and group (`https://p.qlogo.cn/gh/<groupId>/<groupId>/<size>/`) avatars are fetched only from canonical `qlogo.cn` endpoints (`size` in `40 | 100 | 140 | 640`, default `640`), with `"self"` resolved via `botAccountId` or `get_login_info`.

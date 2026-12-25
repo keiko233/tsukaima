@@ -11,7 +11,16 @@ import type {
 } from "@tsukaima/core";
 import { buildAdminCommandEnv } from "./admin-ops-tools.ts";
 import type { Logger } from "../logging.ts";
-import { adaptDurableToolRegistration } from "./tool-registration-adapter.ts";
+import {
+	LOCAL_MEDIA_READ_HINT,
+	readLocalMediaFile,
+	type LocalMediaRead,
+} from "./local-media-file.ts";
+import type { MediaService } from "./media-service.ts";
+import {
+	adaptDurableToolRegistration,
+	type AdaptedToolContentPart,
+} from "./tool-registration-adapter.ts";
 
 export const ADMIN_HOST_TOOL_NAME = "admin_host";
 
@@ -30,6 +39,8 @@ export interface AdminHostToolOptions {
 	readonly maxFileBytes?: number | undefined;
 	readonly maxListEntries?: number | undefined;
 	readonly maxOutputBytes?: number | undefined;
+	/** Stores media files opened by `action=read` so other media tools can use them. */
+	readonly media?: MediaService | undefined;
 	readonly resolveAuthChain: (durableConversationId: string) => Promise<AuthChain>;
 	readonly root?: string | undefined;
 }
@@ -118,11 +129,22 @@ export async function resolveConfinedHostPath(
 	return finalPath;
 }
 
-async function readNoFollow(filePath: string, maxBytes: number): Promise<string> {
+async function readNoFollow(
+	filePath: string,
+	maxBytes: number,
+	scope: { readonly conversationId: string; readonly media: MediaService | undefined },
+): Promise<LocalMediaRead | string> {
 	const handle = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
 	try {
 		const stat = await handle.stat();
 		if (!stat.isFile()) throw new Error("Target path is not a regular file");
+		const opened = await readLocalMediaFile({
+			...scope,
+			handle,
+			path: filePath,
+			sizeBytes: stat.size,
+		});
+		if (opened !== undefined) return opened;
 		if (stat.size > maxBytes) {
 			throw new Error(`File exceeds maxFileBytes (${maxBytes})`);
 		}
@@ -181,8 +203,7 @@ export function createAdminHostToolRegistration(
 		surface: "both",
 		tool: {
 			name: ADMIN_HOST_TOOL_NAME,
-			description:
-				"Admin-only host operations: exec shell command, or read/write/list files within allowed host roots.",
+			description: `Admin-only host operations: exec shell command, or read/write/list files within allowed host roots. ${LOCAL_MEDIA_READ_HINT}`,
 			parameters: {
 				type: "object",
 				properties: {
@@ -235,6 +256,7 @@ export function createAdminHostToolRegistration(
 				try {
 					let payload: Record<string, JsonValue>;
 					let outcomeMeta: Record<string, JsonValue>;
+					const attachments: AdaptedToolContentPart[] = [];
 
 					if (action === "exec") {
 						const command = typeof args.command === "string" ? args.command.trim() : "";
@@ -272,9 +294,19 @@ export function createAdminHostToolRegistration(
 						const path = typeof args.path === "string" ? args.path : "";
 						if (path.length === 0) throw new Error("path is required for action=read");
 						const safe = await resolveConfinedHostPath(path, baseRoot, allowedRoots);
-						const text = await readNoFollow(safe, maxFileBytes);
-						payload = { ok: true, path: safe, content: text };
-						outcomeMeta = { bytesRead: Buffer.byteLength(text, "utf8") };
+						const read = await readNoFollow(safe, maxFileBytes, {
+							conversationId: ctx.conversationId,
+							media: options.media,
+						});
+						if (typeof read === "string") {
+							payload = { ok: true, path: safe, content: read };
+							outcomeMeta = { bytesRead: Buffer.byteLength(read, "utf8") };
+						} else {
+							const { bytes, mediaId } = read.summary;
+							payload = { ok: true, ...read.summary };
+							outcomeMeta = { bytesRead: bytes, ...(mediaId === undefined ? {} : { mediaId }) };
+							if (read.image !== undefined) attachments.push({ ...read.image, type: "image" });
+						}
 					} else if (action === "write") {
 						const path = typeof args.path === "string" ? args.path : "";
 						const content = typeof args.content === "string" ? args.content : undefined;
@@ -314,7 +346,7 @@ export function createAdminHostToolRegistration(
 						durationMs: Date.now() - startMs,
 						outcomeMeta,
 					});
-					return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+					return { content: [{ type: "text", text: JSON.stringify(payload) }, ...attachments] };
 				} catch (error) {
 					const message = error instanceof Error ? error.message : String(error);
 					options.logger.warn("admin_host execution failed", { action, error: message });

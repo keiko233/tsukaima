@@ -33,6 +33,7 @@ import type { WorkspaceTodoService } from "./workspace-todos.ts";
 import {
 	collectSandboxOutputs,
 	describeStagedInputs,
+	durableConversationIdOf,
 	stageSandboxInputs,
 	type SandboxOutputFile,
 	type SandboxStagedInput,
@@ -1023,6 +1024,7 @@ export class WorkspaceService {
 					? await collectSandboxOutputs({
 							logger: this.#logger,
 							media: this.#media,
+							ownerConversationId: await this.#durableId(workspace.parentSessionId),
 							sandboxPath: workspace.sandboxPath,
 							sandboxSessionId: workspace.id,
 						})
@@ -1091,6 +1093,7 @@ export class WorkspaceService {
 					? await collectSandboxOutputs({
 							logger: this.#logger,
 							media: this.#media,
+							ownerConversationId: await this.#durableId(resolvedWorkspace.parentSessionId),
 							sandboxPath: resolvedWorkspace.sandboxPath,
 							sandboxSessionId: resolvedWorkspace.id,
 						})
@@ -1282,9 +1285,12 @@ export class WorkspaceService {
 		);
 	}
 
+	#durableId = (sessionId: string | null) => durableConversationIdOf(this.#db(), sessionId);
+
 	async collectSandboxOutputs(sandboxSessionId: string): Promise<readonly SandboxOutputFile[]> {
 		const [workspace] = await this.#db()
 			.select({
+				parentSessionId: workspaceSessions.parentSessionId,
 				sandboxPath: workspaceSessions.sandboxPath,
 				workspaceKind: workspaceSessions.workspaceKind,
 			})
@@ -1295,6 +1301,7 @@ export class WorkspaceService {
 		return await collectSandboxOutputs({
 			logger: this.#logger,
 			media: this.#media,
+			ownerConversationId: await this.#durableId(workspace.parentSessionId),
 			sandboxPath: workspace.sandboxPath,
 			sandboxSessionId,
 		});

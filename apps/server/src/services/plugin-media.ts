@@ -111,7 +111,8 @@ function sanitizeStem(hint: string | undefined): string {
 	return cleaned.length > 0 ? cleaned : "media";
 }
 
-function sniffMagicMime(bytes: Uint8Array, ext: string): string | undefined {
+/** MIME type of an image, audio, video, or PDF file from its leading bytes. */
+export function sniffMagicMime(bytes: Uint8Array, ext: string): string | undefined {
 	const imageMime = sniffImageMime(bytes);
 	if (imageMime !== undefined) return imageMime;
 	if (

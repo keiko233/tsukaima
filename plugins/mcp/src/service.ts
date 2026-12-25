@@ -965,8 +965,9 @@ export class McpManager {
 		serverId: string,
 		toolName: string,
 		args: Record<string, unknown>,
-		signal?: AbortSignal,
+		invocation: Pick<ToolInvocationContext, "conversationId" | "signal"> = {},
 	): Promise<McpToolCallResult> {
+		const { conversationId, signal } = invocation;
 		const record = this.#records.get(serverId);
 		if (record === undefined) throw new Error(`Unknown MCP server ${serverId}`);
 		if (!record.config.enabled) throw new Error(`MCP server ${serverId} is disabled`);
@@ -1008,6 +1009,7 @@ export class McpManager {
 			}
 			const ingested = await this.#mediaBridge.ingestToolOutput({
 				content: normalized,
+				conversationId,
 				isError,
 				stagedInputMediaIds: staged?.stagedFiles.map((file) => file.mediaId),
 			});
@@ -1268,7 +1270,7 @@ export class McpManager {
 						content: [{ text: JSON.stringify({ error: "admin_required" }), type: "text" }],
 					};
 				}
-				const result = await this.callTool(config.id, tool.name, input, invocation.signal);
+				const result = await this.callTool(config.id, tool.name, input, invocation);
 				const text = result.content
 					.filter((part): part is Extract<McpToolContent, { type: "text" }> => part.type === "text")
 					.map((part) => part.text);
