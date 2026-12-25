@@ -7,6 +7,8 @@
  * game interactions to `device_act` / `device_ground_and_act`.
  */
 
+import { classifySurfaceControlMode } from "./surface-control-mode.ts";
+
 export type HybridActionChannel = "exec_cli" | "gui_act" | "hybrid_exec_then_gui_reload";
 
 export interface HybridRouteInput {
@@ -41,6 +43,22 @@ const OPEN_GUI_APP_PATTERNS: readonly RegExp[] = [
 ];
 
 export function evaluateHybridActionRoute(input: HybridRouteInput): HybridRouteDecision {
+	const surface = classifySurfaceControlMode({
+		activeAppPackage: input.activeAppPackage,
+		activeAppTitle: input.activeAppTitle,
+		hasA11yTree: true,
+		hasExecCapability: input.hasExecCapability,
+		objective: input.objective,
+	});
+	if (surface.mode === "realtime_canvas") {
+		return {
+			channel: "gui_act",
+			confidence: surface.confidence,
+			guidanceLine:
+				"Surface policy (ADR 0018 realtime_canvas): device_exec is hard-gated; use continuous motor/touch primitives and local reflex rules instead of shell commands.",
+			reason: surface.reason,
+		};
+	}
 	if (!input.hasExecCapability) {
 		return {
 			channel: "gui_act",
