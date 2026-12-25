@@ -93,13 +93,13 @@ export function createApp(
 			username: config.adminUsername,
 		},
 		database: () => lifecycle.domainDatabase,
+		env,
 		logger: lifecycle.logger.child("tsukaima::server::auth"),
 		secret: config.authSecret,
 		secureCookies: config.secureCookies,
 		trustedOrigins: config.trustedOrigins,
 		trustedProxies: config.trustedProxies,
 	});
-	auth.start();
 	lifecycle.pluginHost.ingress.setPublicBaseUrl(config.publicUrl);
 	lifecycle.pluginHost.ingress.setTokenPort(auth.machineTokens);
 	lifecycle.setBeforeReady(() => auth.ensureInitialized());
