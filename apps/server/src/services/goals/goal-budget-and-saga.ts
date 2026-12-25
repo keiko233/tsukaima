@@ -1,4 +1,10 @@
 import type { GoalBudget, GoalUsage } from "@tsukaima/contracts";
+import {
+	MonotonicLoopGuard,
+	RuntimeBudgetMeter,
+	type DispatchQuote,
+	type ModelTierPricing,
+} from "@tsukaima/core";
 
 export const DEFAULT_MAX_COMPENSATION_REGISTRY_SIZE = 128;
 export const DEFAULT_MAX_COMPENSATION_STACK_SIZE = 256;
@@ -426,4 +432,60 @@ export function evaluateDualControlTaskSet(input: {
 		perTask,
 		stateDivergenceRate: totalTrials > 0 ? totalDivergent / totalTrials : 0,
 	};
+}
+
+export interface GoalMeterOptions {
+	readonly downstreamInputCostPerMillionUsd?: number | undefined;
+	readonly downstreamReaderCount?: number | undefined;
+	readonly minReserveUsd?: number | undefined;
+}
+
+/**
+ * Creates an ADR 0016 MeterRouter runtime budget meter anchored to the remaining USD budget
+ * of a Goal snapshot. Returns `undefined` when no USD ceiling is configured.
+ */
+export function createGoalBudgetMeter(
+	snapshot: GoalBudgetSnapshot,
+	options: Omit<GoalMeterOptions, "downstreamReaderCount"> = {},
+): RuntimeBudgetMeter | undefined {
+	const evaluation = evaluateGoalBudget(snapshot);
+	if (evaluation.costRemainingUsd === undefined) return undefined;
+	return new RuntimeBudgetMeter({
+		downstreamInputCostPerMillionUsd: options.downstreamInputCostPerMillionUsd,
+		minReserveUsd: options.minReserveUsd,
+		totalBudgetUsd: evaluation.costRemainingUsd,
+	});
+}
+
+/**
+ * Creates an ADR 0016 IAL-Scan monotonic outer loop guard bound to a Goal snapshot's
+ * remaining actions, turns, and wall-clock budget.
+ */
+export function createGoalLoopGuard(
+	snapshot: GoalBudgetSnapshot,
+	nowMs = Date.now(),
+	maxRepeatFingerprint = 3,
+): MonotonicLoopGuard {
+	const evaluation = evaluateGoalBudget(snapshot);
+	return new MonotonicLoopGuard({
+		deadlineMs: nowMs + evaluation.wallTimeRemainingMs,
+		maxRepeatFingerprint,
+		maxToolCalls: evaluation.actionsRemaining,
+		maxTurns: evaluation.turnsRemaining,
+	});
+}
+
+/**
+ * Quotes affordable model tiers and downstream-aware hard `max_tokens` completion caps
+ * for a Goal turn before dispatch.
+ */
+export function quoteGoalModelDispatch(
+	snapshot: GoalBudgetSnapshot,
+	tiers: readonly ModelTierPricing[],
+	estimatedInputTokens: number,
+	options: GoalMeterOptions = {},
+): DispatchQuote | undefined {
+	const meter = createGoalBudgetMeter(snapshot, options);
+	if (meter === undefined) return undefined;
+	return meter.quoteDispatch(tiers, estimatedInputTokens, options.downstreamReaderCount ?? 0);
 }
