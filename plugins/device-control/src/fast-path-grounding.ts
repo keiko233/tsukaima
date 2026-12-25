@@ -34,7 +34,6 @@ export const DEFAULT_GROUNDING_ORDER: readonly GroundingSource[] = [
 	"android_uiautomator",
 	"atspi",
 	"dom",
-	"grid_15x10",
 ];
 
 export const HotspotTemplateCandidateSchema = z.object({

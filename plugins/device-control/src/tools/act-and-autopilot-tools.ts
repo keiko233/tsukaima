@@ -6,6 +6,7 @@ import {
 } from "@tsukaima/contracts";
 import type { PluginContext, PluginTool, ToolInvocationContext, ToolResult } from "@tsukaima/sdk";
 import { ingestObservationResult, resolveActionStepsWithSnapshot } from "../media-ingest.ts";
+import { computeUiTreeDiff } from "../ui-quiescence.ts";
 import {
 	DEVICE_ACT_MODEL_NAME,
 	DEVICE_ACT_TOOL,
@@ -103,10 +104,8 @@ export function registerDeviceActAndAutopilotTools(
 				}
 			}
 
-			const resolved = resolveActionStepsWithSnapshot(
-				parsed.data.steps,
-				gateway.cachedUiNodes(targetId),
-			);
+			const preUiNodes = gateway.cachedUiNodes(targetId);
+			const resolved = resolveActionStepsWithSnapshot(parsed.data.steps, preUiNodes);
 			if (resolved.error !== undefined) {
 				return jsonText({ error: resolved.error, targetId });
 			}
@@ -135,7 +134,7 @@ export function registerDeviceActAndAutopilotTools(
 						observation = await gateway.observe(
 							{
 								includeFrame: true,
-								includeUiTree: false,
+								includeUiTree: true,
 								maxUiNodes: 80,
 								somGrid: true,
 								targetId,
@@ -156,7 +155,12 @@ export function registerDeviceActAndAutopilotTools(
 							somGrid: true,
 						},
 					);
+					const a11yDiff =
+						observation.uiNodes !== undefined
+							? computeUiTreeDiff(preUiNodes, observation.uiNodes)
+							: undefined;
 					const header = JSON.stringify({
+						...(a11yDiff === undefined ? {} : { a11yDiff }),
 						abortedReason: outcome.abortedReason,
 						completedSteps: outcome.completedSteps,
 						ok: outcome.ok,

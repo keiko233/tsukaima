@@ -53,7 +53,7 @@ export function registerDeviceExecTool(
 ): void {
 	const execTool: PluginTool = {
 		description:
-			"Execute a short guarded shell command on a connected shell-capable Linux device target. For long-running installations, builds, downloads, or service-readiness waits, use goal_start instead of blocking chat with a long synchronous device_exec call.",
+			"Execute a short guarded shell command on a connected shell-capable Linux device target. Prefer device_exec over pixel clicking for file, config, package, or process tasks; after mutating a file or service backing an open GUI window, explicitly reload/re-observe the GUI window before assuming visual state updated. For long-running tasks, use goal_start.",
 		async execute(input, invocation) {
 			if (!gateway.config.enabled) return jsonText({ error: "disabled" });
 			if (!gateway.config.allowRemoteShell) {

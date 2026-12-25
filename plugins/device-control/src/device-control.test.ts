@@ -731,7 +731,8 @@ describe("plugins/device-control <-> tools/device-node end-to-end", () => {
 			expect(observeOptions[1]).toEqual(
 				expect.objectContaining({
 					includeFrame: true,
-					includeUiTree: false,
+					includeUiTree: true,
+					maxUiNodes: 80,
 					somGrid: true,
 					targetId,
 				}),

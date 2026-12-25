@@ -683,13 +683,19 @@ describe("plugins/device-control Cloud Decision Fast-Path gateway & TSKB_EXT_FEN
 			expect(recordedActs.length).toBe(4);
 			expect(recordedActs[0]?.steps[0]?.kind).toBe("touch");
 
-			// Game fallback: empty uiNodes produces 15x10 = 150 grid_15x10 cells
+			// ADR 0017: empty uiNodes no longer emits 150 grid_15x10 noise cells by default;
+			// explicit deprecated opt-in via groundingOrder=["grid_15x10"] remains supported.
 			gameMode = true;
-			const gameObs = (await h.rpc.invoke("fastPathObserve", {
+			const defaultGameObs = (await h.rpc.invoke("fastPathObserve", {
 				targetId: "android:redroid-1",
 			})) as DeviceObservationResult;
-			expect(gameObs.candidates?.length).toBe(150);
-			expect(gameObs.candidates?.every((c) => c.source === "grid_15x10")).toBe(true);
+			expect(defaultGameObs.candidates?.length ?? 0).toBe(0);
+			const optInGameObs = (await h.rpc.invoke("fastPathObserve", {
+				groundingOrder: ["grid_15x10"],
+				targetId: "android:redroid-1",
+			})) as DeviceObservationResult;
+			expect(optInGameObs.candidates?.length).toBe(150);
+			expect(optInGameObs.candidates?.every((c) => c.source === "grid_15x10")).toBe(true);
 		} finally {
 			await h.cleanup();
 		}
