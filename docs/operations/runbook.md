@@ -323,6 +323,15 @@ plus its WAL/SHM sidecars on separate storage, and pass `--allow-in-place` expli
 daily file-log policy remains independent: set `TSUKAIMA_LOG_RETENTION_DAYS` to remove
 `tsukaima-YYYY-MM-DD.log` files older than the requested window.
 
+### Expired media
+
+The media store deletes a file only when its row has an `expires_at` in the past. Copies made by
+reading a local file expire seven days after the last read; uploads, chat media, and generated
+media have no expiry and are never deleted. A pass runs ten minutes after startup and then once a
+day. It first scans the domain and plugin databases, and an expired file that a message, sticker,
+memory, or setting still uses is kept permanently. Each deleting pass writes a `media.expire` audit
+entry.
+
 ## 10. Chat snapshots and aggregate recovery drills
 
 ### Admin chat snapshots (per-chat logical checkpoint)

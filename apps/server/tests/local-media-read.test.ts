@@ -114,6 +114,8 @@ describe("readLocalMediaFile", () => {
 		expect(isMediaScopedToConversation(record, CONVERSATION)).toBe(true);
 		expect(isMediaScopedToConversation(record, "durable-other")).toBe(false);
 		expect(stored?.metadataJson).not.toContain(tmpdir());
+		// The file stays on disk, so its stored copy is temporary.
+		expect(Date.parse(stored?.expiresAt ?? "")).toBeGreaterThan(Date.now());
 	});
 
 	test("still attaches an image without a media store", async () => {
@@ -416,5 +418,13 @@ describe("local image reads end to end", () => {
 		expect(await inspect(chat.durableConversationId)).toContain("A single pixel.");
 		const other = await createChat(lifecycle, "Synthetic unrelated chat");
 		expect(await inspect(other.durableConversationId)).toContain("media_not_in_conversation");
+
+		// The conversation history still names the copy, which must not keep it forever.
+		await lifecycle
+			.domainDatabase!.update(mediaTable)
+			.set({ expiresAt: "2020-01-01T00:00:00.000Z" })
+			.where(eq(mediaTable.id, stored.id));
+		expect(await lifecycle.mediaRetention.runNow()).toMatchObject({ deleted: 1, kept: 0 });
+		expect(await inspect(chat.durableConversationId)).toContain("media_not_found");
 	});
 });

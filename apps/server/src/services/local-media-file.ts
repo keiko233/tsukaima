@@ -9,6 +9,11 @@ import { sniffMagicMime } from "./plugin-media.ts";
 export const LOCAL_IMAGE_INLINE_MAX_BYTES = 5 * 1024 * 1024;
 /** Largest local media file copied into the media store by one read. */
 export const LOCAL_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+/**
+ * How long the stored copy of a local file is kept after its last read. The file itself stays on
+ * disk, so the bot can read it again for a new copy.
+ */
+export const LOCAL_MEDIA_COPY_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
 const HEAD_BYTES = 8_192;
 const UNKNOWN_BINARY = "application/octet-stream";
@@ -131,6 +136,7 @@ export async function readLocalMediaFile(input: {
 			? undefined
 			: await media.store({
 					bytes,
+					expiresAt: new Date(Date.now() + LOCAL_MEDIA_COPY_TTL_MS).toISOString(),
 					kind,
 					metadata: { ...conversationMediaMetadata(conversationId), fileName: basename(path) },
 					mimeType,
