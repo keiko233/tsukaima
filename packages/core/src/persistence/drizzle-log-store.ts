@@ -18,11 +18,22 @@ import {
 	harnessLogs,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
+import {
+	DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
+	stripSnapshotStateInlineMedia,
+} from "./inline-media-strip.ts";
 import { inTransaction } from "./transaction.ts";
 
 export interface DrizzleLogStoreOptions {
 	/** The store clock, in epoch milliseconds. Defaults to `Date.now`. */
 	readonly now?: () => number;
+	/**
+	 * Minimum inline base64 payload size (in bytes) to strip into a compact text placeholder when
+	 * persisting settled history in `putSnapshot`. Active in-flight turns (`pending`, `applied`, and
+	 * `joined`-into-active inputs/messages) retain inline media for crash recovery.
+	 * Defaults to `DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES` (16 KiB). Pass `false` to disable.
+	 */
+	readonly stripSnapshotInlineMediaBytes?: number | false;
 }
 
 type LogRow = typeof harnessLogs.$inferSelect;
@@ -64,9 +75,29 @@ function registryFor(database: TsukaimaDatabase): ListenerRegistry {
 	return registry;
 }
 
-/** A JSON copy, so the store never shares an object with a caller. Throws on non-JSON values. */
-function copyJson<T>(value: T): T {
-	return JSON.parse(JSON.stringify(value)) as T;
+/**
+ * Single-pass JSON serialization using JSC's native replacer-free fast stringifier. Preserves
+ * `JSON.stringify` normalization (`toJSON`, `undefined` pruning) and throws on non-JSON,
+ * top-level `undefined`/function/symbol, `BigInt`, or circular values without an intermediate
+ * `JSON.parse` clone.
+ */
+function serializeJson(value: unknown): string {
+	const serialized = JSON.stringify(value);
+	if (typeof serialized !== "string") {
+		throw new TypeError("Value is not JSON-serializable.");
+	}
+	return serialized;
+}
+
+function resolveSnapshotStripThreshold(option: number | false | undefined): number | undefined {
+	if (option === false) return undefined;
+	if (option === undefined) return DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES;
+	if (!Number.isFinite(option) || option <= 0) {
+		throw new RangeError(
+			`stripSnapshotInlineMediaBytes must be false or a finite number > 0, got ${option}.`,
+		);
+	}
+	return Math.floor(option);
 }
 
 function assertMs(name: string, value: number, allowZero: boolean): void {
@@ -164,6 +195,9 @@ export function createDrizzleLogStore(
 	options: DrizzleLogStoreOptions = {},
 ): LogStore {
 	const now = options.now ?? (() => Date.now());
+	const snapshotStripMinBytes = resolveSnapshotStripThreshold(
+		options.stripSnapshotInlineMediaBytes,
+	);
 	const registry = registryFor(database);
 	const listeners = new Map<string, Set<() => void>>();
 	registry.instances.add(listeners);
@@ -207,9 +241,9 @@ export function createDrizzleLogStore(
 						);
 					}
 				}
-				const copies = records.map(copyJson);
+				const serializedRecords = records.map((record) => serializeJson(record));
 				const at = now();
-				const headSeq = seq + copies.length - 1;
+				const headSeq = seq + serializedRecords.length - 1;
 				if (row === undefined) {
 					await database.insert(harnessLogs).values({
 						headSeq,
@@ -222,11 +256,11 @@ export function createDrizzleLogStore(
 						.set({ headSeq, updatedAt: at })
 						.where(eq(harnessLogs.logId, logId));
 				}
-				if (copies.length > 0) {
+				if (serializedRecords.length > 0) {
 					await database.insert(harnessLogEntries).values(
-						copies.map((record, index) => ({
+						serializedRecords.map((recordJson, index) => ({
 							logId,
-							recordJson: JSON.stringify(record),
+							recordJson,
 							seq: seq + index,
 						})),
 					);
@@ -398,7 +432,7 @@ export function createDrizzleLogStore(
 			return due.slice(0, limit).map((entry) => entry.orphan);
 		},
 		async offerInput({ logId, harness, inputId, record }) {
-			const serialized = JSON.stringify(copyJson(record));
+			const serialized = serializeJson(record);
 			const result = await transaction(async (): Promise<OfferResult> => {
 				const row = await readLog(database, logId);
 				if (row?.deleted) return "deleted";
@@ -408,9 +442,7 @@ export function createDrizzleLogStore(
 					.where(and(eq(harnessLogOffers.logId, logId), eq(harnessLogOffers.inputId, inputId)))
 					.limit(1);
 				if (previous !== undefined) {
-					return stableJson(previous.recordJson) === stableJson(serialized)
-						? "duplicate"
-						: "conflict";
+					return isSameJsonDocument(previous.recordJson, serialized) ? "duplicate" : "conflict";
 				}
 				const at = now();
 				const nextOfferOrder = row?.nextOfferOrder ?? 1;
@@ -447,8 +479,8 @@ export function createDrizzleLogStore(
 		async listOfferedInputs({ logId }) {
 			return (await pendingOffers(logId)).map((offer): OfferedInput => ({
 				inputId: offer.inputId,
-				record: JSON.parse(offer.recordJson) as LogRecord,
 				offeredAt: offer.offeredAt,
+				record: JSON.parse(offer.recordJson) as LogRecord,
 			}));
 		},
 		async getSnapshot({ logId }) {
@@ -468,7 +500,11 @@ export function createDrizzleLogStore(
 			};
 		},
 		async putSnapshot({ logId, epoch, seq, version, state }) {
-			const stateJson = JSON.stringify(copyJson(state));
+			const preparedState =
+				snapshotStripMinBytes === undefined
+					? state
+					: stripSnapshotStateInlineMedia(state, snapshotStripMinBytes).value;
+			const stateJson = serializeJson(preparedState);
 			await transaction(async () => {
 				const row = await readLog(database, logId);
 				if (row === undefined || !canWrite(row, epoch) || epoch === NO_OWNER_EPOCH) {
@@ -546,7 +582,12 @@ export function createDrizzleLogStore(
 	};
 }
 
-/** Key order and whitespace independent comparison of two JSON documents. */
+/** Key-order and whitespace-independent comparison of two serialized JSON strings. */
+function isSameJsonDocument(leftJson: string, rightJson: string): boolean {
+	if (leftJson === rightJson) return true;
+	return stableJson(JSON.parse(leftJson)) === stableJson(JSON.parse(rightJson));
+}
+
 function stableJson(value: unknown): string {
 	return JSON.stringify(sortKeys(value));
 }
