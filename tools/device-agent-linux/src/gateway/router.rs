@@ -1585,9 +1585,14 @@ impl AgentRouter {
                         .output_frame
                         .norm10k_to_logical_inject(p.x_tenths, p.y_tenths);
                     self.motion_window.mark_agent_motion(lx, ly, 60);
+                    let move_p = FastInputPayload {
+                        delta_x: 0,
+                        delta_y: 0,
+                        ..p
+                    };
                     let _ = self
                         .input
-                        .inject_fast_input(FastInputAction::PointerMove, p);
+                        .inject_fast_input(FastInputAction::PointerMove, move_p);
                     if let Err(err) = self.input.inject_fast_input(FastInputAction::Wheel, p) {
                         return self.abort_action_chunk(
                             target_id,
