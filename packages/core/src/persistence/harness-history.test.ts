@@ -2,9 +2,18 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {
 	compactHarnessHistory,
+	DEFAULT_HARNESS_HISTORY_LEASE_EXPIRY_GRACE_MS,
 	inspectHarnessHistory,
 	stripInlineMediaData,
+	stripSnapshotStateInlineMedia,
 } from "./harness-history.ts";
+
+function makeImgPart(value: string) {
+	return {
+		source: { mimeType: "image/png", type: "data", value },
+		type: "image",
+	};
+}
 
 const BIG_BASE64 = "A".repeat(4096);
 
@@ -53,8 +62,11 @@ function snapshotJson(overrides: Record<string, unknown> = {}): string {
 	});
 }
 
-function createHarnessDb(options: { readonly offersTable?: boolean } = {}): Database {
+function createHarnessDb(
+	options: { readonly expiresAtColumn?: boolean; readonly offersTable?: boolean } = {},
+): Database {
 	const db = new Database(":memory:");
+	const expiresCol = options.expiresAtColumn === true ? "expires_at INTEGER," : "";
 	db.exec(`
 		CREATE TABLE harness_logs (
 			log_id TEXT PRIMARY KEY NOT NULL,
@@ -62,6 +74,7 @@ function createHarnessDb(options: { readonly offersTable?: boolean } = {}): Data
 			head_seq INTEGER DEFAULT 0 NOT NULL,
 			deleted INTEGER DEFAULT 0 NOT NULL,
 			released INTEGER DEFAULT 1 NOT NULL,
+			${expiresCol}
 			wake_at INTEGER,
 			snapshot_seq INTEGER,
 			snapshot_version TEXT,
@@ -88,16 +101,36 @@ function createHarnessDb(options: { readonly offersTable?: boolean } = {}): Data
 function insertLog(
 	db: Database,
 	input: {
-		readonly logId: string;
+		readonly expiresAt?: number | null;
 		readonly firstSeq?: number;
 		readonly headSeq: number;
-		readonly snapshotSeq?: number | null;
-		readonly snapshotVersion?: string | null;
-		readonly snapshotStateJson?: string | null;
+		readonly logId: string;
 		readonly released?: number;
+		readonly snapshotSeq?: number | null;
+		readonly snapshotStateJson?: string | null;
+		readonly snapshotVersion?: string | null;
 		readonly wakeAt?: number | null;
 	},
 ): void {
+	if (input.expiresAt !== undefined) {
+		db.query(
+			`INSERT INTO harness_logs
+			 (log_id, first_seq, head_seq, released, expires_at, wake_at, snapshot_seq, snapshot_version, snapshot_state_json, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		).run(
+			input.logId,
+			input.firstSeq ?? 1,
+			input.headSeq,
+			input.released ?? 1,
+			input.expiresAt,
+			input.wakeAt ?? null,
+			input.snapshotSeq ?? null,
+			input.snapshotVersion ?? null,
+			input.snapshotStateJson ?? null,
+			1,
+		);
+		return;
+	}
 	db.query(
 		`INSERT INTO harness_logs
 		 (log_id, first_seq, head_seq, released, wake_at, snapshot_seq, snapshot_version, snapshot_state_json, updated_at)
@@ -123,11 +156,22 @@ function insertEntry(db: Database, logId: string, seq: number, recordJson: strin
 	);
 }
 
-describe("stripInlineMediaData", () => {
-	test("replaces oversized data-source media while keeping adjacent text", () => {
-		const stripped = stripInlineMediaData(JSON.parse(mediaEntry("m_1")), 512);
+describe("stripInlineMediaData & stripSnapshotStateInlineMedia", () => {
+	test("replaces oversized data-source media while keeping adjacent text and copy-on-write references", () => {
+		const untouchedBranch = { nested: [{ text: "untouched" }] };
+		const input = {
+			keep: untouchedBranch,
+			record: JSON.parse(mediaEntry("m_1")),
+		};
+		const stripped = stripInlineMediaData(input, 512);
 		expect(stripped.changed).toBe(true);
 		expect(stripped.replacedCount).toBe(1);
+		expect((stripped.value as { keep: unknown }).keep).toBe(untouchedBranch);
+
+		const unchanged = stripInlineMediaData(untouchedBranch, 512);
+		expect(unchanged.changed).toBe(false);
+		expect(unchanged.value).toBe(untouchedBranch);
+
 		const serialized = JSON.stringify(stripped.value);
 		expect(serialized).toContain("[image mediaId=m_1]");
 		expect(serialized).toContain("omitted during history compaction");
@@ -141,6 +185,70 @@ describe("stripInlineMediaData", () => {
 		);
 		expect(stripped.changed).toBe(true);
 		expect(JSON.stringify(stripped.value)).not.toContain(BIG_BASE64);
+	});
+
+	test("preserves pending, applied, and joined active-turn media in snapshots while stripping settled history", () => {
+		const settledImg = "S".repeat(1024);
+		const activeAppliedImg = "P".repeat(1024);
+		const activeJoinedImg = "J".repeat(1024);
+		const activePendingImg = "Q".repeat(1024);
+		const toolImg = "T".repeat(1024);
+
+		const state = {
+			reduced: { messages: [{ content: [makeImgPart(settledImg)], id: "m-settled" }] },
+			sessions: [
+				[
+					"chat:conv-1",
+					{
+						inputs: [
+							{
+								input: { content: [makeImgPart(settledImg)] },
+								inputId: "in-settled",
+								status: "done",
+							},
+							{
+								appliedAt: 1,
+								input: { content: [makeImgPart(activeAppliedImg)] },
+								inputId: "in-applied",
+								status: "applied",
+							},
+							{
+								input: { content: [makeImgPart(activeJoinedImg)] },
+								inputId: "in-joined",
+								into: "in-applied",
+								status: "joined",
+							},
+							{
+								input: { content: [makeImgPart(activePendingImg)] },
+								inputId: "in-pending",
+								status: "pending",
+							},
+						],
+						messages: [
+							{ content: [makeImgPart(settledImg)], id: "user-in-settled", role: "user" },
+							{ content: [makeImgPart(activeAppliedImg)], id: "user-in-applied", role: "user" },
+							{ content: [makeImgPart(toolImg)], role: "tool" },
+						],
+						modelStart: 0,
+						toolResults: { call_1: [makeImgPart(toolImg)] },
+						transcript: [
+							{ content: [makeImgPart(settledImg)], id: "user-in-settled", role: "user" },
+							{ content: [makeImgPart(activeAppliedImg)], id: "user-in-applied", role: "user" },
+							{ content: [makeImgPart(toolImg)], role: "tool" },
+						],
+					},
+				],
+			],
+		};
+
+		const stripped = stripSnapshotStateInlineMedia(state, 512);
+		expect(stripped.changed).toBe(true);
+		const json = JSON.stringify(stripped.value);
+		expect(json).not.toContain(settledImg);
+		expect(json).toContain(activeAppliedImg);
+		expect(json).toContain(activeJoinedImg);
+		expect(json).toContain(activePendingImg);
+		expect(json).toContain(toolImg);
 	});
 });
 
@@ -209,9 +317,9 @@ describe("snapshot validation", () => {
 				snapshotVersion: "7",
 			});
 			insertLog(db, {
+				firstSeq: 3,
 				headSeq: 3,
 				logId: "seq-before-truncation",
-				firstSeq: 3,
 				snapshotSeq: 1,
 				snapshotStateJson: snapshotJson(),
 				snapshotVersion: "7",
@@ -294,13 +402,22 @@ describe("compactHarnessHistory", () => {
 		}
 	});
 
-	test("skipActive skips leased, woken, and offered logs", async () => {
-		const db = createHarnessDb();
+	test("skipActive skips leased, woken, and offered logs, and honors expires_at + leaseExpiryGraceMs", async () => {
+		const db = createHarnessDb({ expiresAtColumn: true });
 		try {
+			const nowMs = 1_000_000;
 			for (const [logId, options] of [
-				["released", {}],
-				["leased", { released: 0 }],
-				["woken", { wakeAt: 123 }],
+				["released", { expiresAt: null }],
+				["leased-live", { expiresAt: nowMs + 30_000, released: 0 }],
+				["leased-within-grace", { expiresAt: nowMs - 10_000, released: 0 }],
+				[
+					"leased-abandoned",
+					{
+						expiresAt: nowMs - DEFAULT_HARNESS_HISTORY_LEASE_EXPIRY_GRACE_MS,
+						released: 0,
+					},
+				],
+				["woken", { expiresAt: null, wakeAt: 123 }],
 			] as const) {
 				insertLog(db, {
 					headSeq: 2,
@@ -314,6 +431,7 @@ describe("compactHarnessHistory", () => {
 				insertEntry(db, logId, 2, mediaEntry("2"));
 			}
 			insertLog(db, {
+				expiresAt: null,
 				headSeq: 2,
 				logId: "offered",
 				snapshotSeq: 1,
@@ -329,12 +447,52 @@ describe("compactHarnessHistory", () => {
 
 			const result = await compactHarnessHistory(db, {
 				minImageBytes: 512,
+				now: () => nowMs,
 				requireSnapshot: true,
 				skipActive: true,
 			});
-			expect(result.logsSkipped).toBe(3);
-			expect(result.totalProcessed).toBe(1);
+			expect(result.logsSkipped).toBe(4);
+			expect(result.totalProcessed).toBe(2);
+			expect(result.entriesPruned).toBe(2);
+		} finally {
+			db.close();
+		}
+	});
+
+	test("bounds pruneLog at archived snapshot_seq when snapshot advances during async archival", async () => {
+		const db = createHarnessDb();
+		try {
+			insertLog(db, {
+				headSeq: 3,
+				logId: "chat:race",
+				snapshotSeq: 1,
+				snapshotStateJson: snapshotJson(),
+				snapshotVersion: "7",
+			});
+			insertEntry(db, "chat:race", 1, mediaEntry("1"));
+			insertEntry(db, "chat:race", 2, mediaEntry("2"));
+			insertEntry(db, "chat:race", 3, mediaEntry("3"));
+
+			const archivedSeqs: number[] = [];
+			const result = await compactHarnessHistory(db, {
+				episodeArchiver: {
+					async archiveBeforePrune({ entries }) {
+						for (const e of entries) archivedSeqs.push(e.seq);
+						db.query(`UPDATE harness_logs SET snapshot_seq = 2 WHERE log_id = ?`).run("chat:race");
+						return entries.length;
+					},
+				},
+				minImageBytes: 512,
+				requireSnapshot: true,
+				skipActive: true,
+			});
+
+			expect(archivedSeqs).toEqual([1]);
 			expect(result.entriesPruned).toBe(1);
+			const remaining = db
+				.query(`SELECT seq FROM harness_log_entries WHERE log_id = ? ORDER BY seq`)
+				.all("chat:race") as Array<{ readonly seq: number }>;
+			expect(remaining.map((r) => r.seq)).toEqual([2, 3]);
 		} finally {
 			db.close();
 		}

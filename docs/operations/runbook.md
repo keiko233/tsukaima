@@ -72,7 +72,7 @@ Recommended:
 | `TSUKAIMA_LOG_FILE_ENABLED` | Set to `false` to disable daily date-chunked file logs (enabled by default). |
 | `TSUKAIMA_LOG_DIR` | Directory for `tsukaima-YYYY-MM-DD.log` files (default `<data>/logs`). |
 | `TSUKAIMA_LOG_RETENTION_DAYS` | Optional number of days to keep daily log files. |
-| `TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS` | Harness history cleanup cadence (default `86400000`, `0` disables). |
+| `TSUKAIMA_HARNESS_HISTORY_RETENTION_INTERVAL_MS` | Harness history cleanup cadence (default `21600000`, `0` disables). |
 | `TSUKAIMA_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS` | Delay before the first cleanup pass (default `300000`). |
 | `TSUKAIMA_BACKUP_DRILL_INTERVAL_MS` | Optional scheduled backup drill cadence; unset/`0` disables it. |
 | `TSUKAIMA_BACKUP_DRILL_ROOT` | Optional drill output root (default `<data>/backup-drills`). |
