@@ -466,7 +466,9 @@ export class MediaService {
 
 	/** Attach the canonical media reference to a core message part. */
 	reference(part: MessagePart, stored: StoredMedia): MessagePart {
-		if (part.type === "text" || part.type === "channel-native") return part;
+		if (part.type === "text" || part.type === "mention" || part.type === "channel-native") {
+			return part;
+		}
 		return {
 			...part,
 			mediaId: stored.id,

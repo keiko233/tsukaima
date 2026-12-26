@@ -167,8 +167,17 @@ export function prepareOutboundParts(
 	const normalizedParts: MessagePart[] = [];
 	const batches: MessagePart[][] = [];
 	let overflowCount = 0;
+	const pendingMentions: MessagePart[] = [];
 	for (const part of parts) {
+		if (part.type === "mention") {
+			normalizedParts.push(part);
+			pendingMentions.push(part);
+			continue;
+		}
 		if (part.type !== "text") {
+			if (pendingMentions.length > 0) {
+				batches.push(pendingMentions.splice(0));
+			}
 			normalizedParts.push(part);
 			batches.push([part]);
 			continue;
@@ -176,7 +185,16 @@ export function prepareOutboundParts(
 		const prepared = normalizeTextUnits(part.text, pacing);
 		if (prepared.text.length === 0) continue;
 		normalizedParts.push({ text: prepared.text, type: "text" });
-		for (const unit of prepared.units) batches.push([{ text: unit, type: "text" }]);
+		for (const [index, unit] of prepared.units.entries()) {
+			if (index === 0 && pendingMentions.length > 0) {
+				batches.push([...pendingMentions.splice(0), { text: unit, type: "text" }]);
+			} else {
+				batches.push([{ text: unit, type: "text" }]);
+			}
+		}
+	}
+	if (pendingMentions.length > 0) {
+		batches.push(pendingMentions.splice(0));
 	}
 	const text = normalizedParts
 		.filter((part): part is Extract<MessagePart, { type: "text" }> => part.type === "text")

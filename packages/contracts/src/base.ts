@@ -103,6 +103,13 @@ const filePartSchema = z.object({
 	type: z.literal("file"),
 });
 
+const mentionPartSchema = z.object({
+	all: z.boolean().optional(),
+	label: z.string().min(1).optional(),
+	type: z.literal("mention"),
+	userId: z.string().min(1).optional(),
+});
+
 const channelNativePartSchema = z.object({
 	diagnostic: z.string().optional(),
 	nativeType: z.string().min(1),
@@ -121,6 +128,7 @@ const messagePartUnionSchema = z.discriminatedUnion("type", [
 	audioPartSchema,
 	videoPartSchema,
 	filePartSchema,
+	mentionPartSchema,
 	channelNativePartSchema,
 ]);
 
@@ -131,6 +139,17 @@ const messagePartUnionSchema = z.discriminatedUnion("type", [
  */
 export const messagePartSchema = messagePartUnionSchema.superRefine((part, context) => {
 	if (part.type === "text" || part.type === "channel-native") return;
+	if (part.type === "mention") {
+		if (part.all === true) return;
+		if (part.userId === undefined || part.userId.trim().length === 0) {
+			context.addIssue({
+				code: "custom",
+				message: "mention part requires userId or all: true",
+				path: [],
+			});
+		}
+		return;
+	}
 	if (
 		part.mediaId === undefined &&
 		part.sha256 === undefined &&
@@ -169,6 +188,8 @@ export function messagePartText(part: MessagePart): string {
 			return part.previewText ? `[video: ${part.previewText}]` : "[video]";
 		case "file":
 			return `[file: ${part.fileName}]`;
+		case "mention":
+			return part.all === true ? "@all" : `@${part.label?.trim() || part.userId?.trim() || ""}`;
 		case "channel-native":
 			return part.summary !== undefined && part.summary.trim().length > 0
 				? part.summary

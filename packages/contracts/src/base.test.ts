@@ -34,6 +34,8 @@ describe("message parts", () => {
 			},
 			{ mediaId: "media-video", type: "video" },
 			{ fileName: "report.pdf", mediaId: "media-file", type: "file" },
+			{ label: "Example User", type: "mention", userId: "10002" },
+			{ all: true, type: "mention" },
 			{
 				nativeType: "json-card",
 				safeFields: { truncated: true },
@@ -43,8 +45,22 @@ describe("message parts", () => {
 		];
 		for (const part of parts) expect(messagePartSchema.parse(part)).toEqual(part);
 		expect(messagePartsText(parts)).toBe(
-			"hello [image] [sticker] [voice: spoken words] [video] [file: report.pdf] Card summary",
+			"hello [image] [sticker] [voice: spoken words] [video] [file: report.pdf] @Example User @all Card summary",
 		);
+	});
+
+	test("validates mention parts require userId or all: true", () => {
+		expect(() => messagePartSchema.parse({ type: "mention" })).toThrow();
+		expect(() => messagePartSchema.parse({ label: "Example", type: "mention" })).toThrow();
+		expect(messagePartSchema.parse({ type: "mention", userId: "10002" })).toEqual({
+			type: "mention",
+			userId: "10002",
+		});
+		expect(messagePartText({ type: "mention", userId: "10002" })).toBe("@10002");
+		expect(messagePartSchema.parse({ all: true, type: "mention" })).toEqual({
+			all: true,
+			type: "mention",
+		});
 	});
 
 	test("requires a resolvable reference for media parts", () => {

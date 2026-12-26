@@ -11,10 +11,12 @@ import { fetchOneBotInboundMedia, inboundMediaBytes, streamFrameOf } from "./inb
 import {
 	parseOneBotGroupInfo,
 	parseOneBotGroupMemberInfo,
+	parseOneBotGroupMemberList,
 	parseOneBotLoginInfo,
 	parseOneBotStrangerInfo,
 	type OneBotGroupInfo,
 	type OneBotGroupMemberInfo,
+	type OneBotGroupMemberListResult,
 	type OneBotLoginInfo,
 	type OneBotStrangerInfo,
 } from "./profile-info.ts";
@@ -47,6 +49,17 @@ import {
 } from "./mention-names.ts";
 import { OneBotIntervalRateLimiter } from "./rate-limit.ts";
 import { bunReverseServerFactory } from "./reverse.ts";
+import {
+	DEFAULT_ACTION_TIMEOUT_MS,
+	isLocalMediaReference,
+	outboundActionTimeoutMs,
+	splitOutboundPartBatches,
+	supportsQuoteReply,
+	textOfSegments,
+	toSegments,
+	type OneBotSegmentOptions,
+} from "./segments.ts";
+export { outboundActionTimeoutMs, splitOutboundPartBatches, toSegments, type OneBotSegmentOptions };
 import { defaultTransportFactory, headersFor, isWebSocketUrl } from "./transport.ts";
 import type {
 	OneBotChannelDiagnostics,
@@ -86,9 +99,6 @@ type NormalizeHookOptions = {
 		| undefined;
 };
 
-const DEFAULT_ACTION_TIMEOUT_MS = 5_000;
-/** Uploading sticker/media bytes can take much longer than a plain text send. */
-const DEFAULT_MEDIA_ACTION_TIMEOUT_MS = 30_000;
 const DEFAULT_REVERSE_HOST = "127.0.0.1";
 const DEFAULT_REVERSE_PORT = 3002;
 const READ_RETRY_ATTEMPTS = 2;
@@ -100,19 +110,6 @@ const closeError = (): Error => new Error("OneBot connection closed");
 
 const DEFAULT_INBOUND_MEDIA_TIMEOUT_MS = 10_000;
 const DEFAULT_INBOUND_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
-
-const mediaFile = (part: MessagePart): string | undefined => {
-	if (part.type === "text" || part.type === "channel-native") return undefined;
-	return part.channelRef ?? part.sourceUrl ?? part.sha256 ?? part.mediaId;
-};
-
-/**
- * A local filesystem reference is only valid inside the process that owns the path. NapCat runs
- * as its own container, so such parts must be read through the host media bridge and re-sent as
- * inline `base64://` bytes instead of being copied into the outbound payload verbatim.
- */
-const isLocalMediaReference = (value: string): boolean =>
-	value.startsWith("/") || value.startsWith("file://");
 
 const recordOf = (value: unknown): Record<string, unknown> | undefined =>
 	isPlainObject(value) ? value : undefined;
@@ -127,166 +124,6 @@ const idStringOf = (value: unknown): string | undefined =>
 		: typeof value === "number" && Number.isFinite(value)
 			? String(value)
 			: undefined;
-
-/** QQ renders an `image` segment as a native animated sticker when these fields are set. */
-const NATIVE_STICKER_SUMMARY = "[动画表情]";
-
-export interface OneBotSegmentOptions {
-	/** Send sticker media as QQ native animated stickers instead of plain images. Default true. */
-	readonly nativeSticker?: boolean | undefined;
-}
-
-const nativeStickerEnabled = (options?: OneBotSegmentOptions): boolean =>
-	options?.nativeSticker !== false;
-
-const hasRenderableMedia = (parts: readonly MessagePart[]): boolean =>
-	parts.some((part) => part.type !== "text" && part.type !== "channel-native");
-
-const isStandaloneMediaPart = (part: MessagePart): boolean =>
-	part.type !== "text" && part.type !== "channel-native";
-
-const supportsQuoteReply = (batch: readonly MessagePart[]): boolean =>
-	batch.length > 0 &&
-	!batch.some((part) => part.type === "video" || part.type === "audio" || part.type === "file");
-
-/**
- * Split outbound parts into ordered OneBot message batches so text and every media part
- * (`image`, `sticker`, `audio`, `video`, `file`) are sent as separate messages.
- *
- * NapCat/NTQQ cannot mix `video`, `record`, or `file` with text in a single message, and mixing
- * text with `image` or `sticker` creates combined graphic-text bubbles / breaks native animated
- * stickers. Consecutive text / `channel-native` parts stay grouped in one batch.
- */
-export const splitOutboundPartBatches = (parts: readonly MessagePart[]): MessagePart[][] => {
-	if (parts.length === 0) return [[]];
-	const batches: MessagePart[][] = [];
-	let textBatch: MessagePart[] = [];
-	const flushText = () => {
-		if (textBatch.length > 0) {
-			batches.push(textBatch);
-			textBatch = [];
-		}
-	};
-	for (const part of parts) {
-		if (isStandaloneMediaPart(part)) {
-			flushText();
-			batches.push([part]);
-		} else {
-			textBatch.push(part);
-		}
-	}
-	flushText();
-	return batches.length === 0 ? [[]] : batches;
-};
-
-/**
- * Outbound sends carrying media get a longer default timeout because NapCat uploads the bytes
- * before answering. An explicit `actionTimeoutMs` always wins.
- */
-export const outboundActionTimeoutMs = (
-	config: OneBotConfig,
-	parts: readonly MessagePart[],
-): number =>
-	config.actionTimeoutMs ??
-	(hasRenderableMedia(parts) ? DEFAULT_MEDIA_ACTION_TIMEOUT_MS : DEFAULT_ACTION_TIMEOUT_MS);
-
-/**
- * Serialize a core message part into OneBot v11 segments. `channel-native` parts degrade to
- * their safe summary because the remote platform cannot render an opaque local structure.
- */
-export const toSegments = (
-	parts: readonly MessagePart[],
-	options?: OneBotSegmentOptions,
-): OneBotSegment[] => {
-	const segments: OneBotSegment[] = [];
-	for (const part of parts) {
-		switch (part.type) {
-			case "text":
-				segments.push({ data: { text: part.text }, type: "text" });
-				break;
-			case "image": {
-				const file = mediaFile(part);
-				if (file !== undefined) segments.push({ data: { file }, type: "image" });
-				break;
-			}
-			case "sticker": {
-				const face = /^face:(.+)$/u.exec(part.channelRef ?? "");
-				if (face?.[1] !== undefined) {
-					segments.push({ data: { id: face[1] }, type: "face" });
-					break;
-				}
-				const file = mediaFile(part);
-				if (file !== undefined) {
-					// `sub_type: 1` is NapCat/QQ's collected animated sticker subtype; `summary`
-					// keeps clients that ignore it from rendering an empty image.
-					segments.push({
-						data: nativeStickerEnabled(options)
-							? { file, sub_type: 1, summary: NATIVE_STICKER_SUMMARY }
-							: { file },
-						type: "image",
-					});
-				}
-				break;
-			}
-			case "audio": {
-				const file = mediaFile(part);
-				if (file !== undefined) {
-					const data: Record<string, unknown> = { file };
-					if (part.sourceUrl !== undefined) data.url = part.sourceUrl;
-					if (part.durationMs !== undefined) data.duration = part.durationMs;
-					segments.push({ data, type: "record" });
-				}
-				break;
-			}
-			case "video": {
-				const file = mediaFile(part);
-				if (file !== undefined) {
-					const data: Record<string, unknown> = { file };
-					if (part.sourceUrl !== undefined) data.url = part.sourceUrl;
-					if (part.durationMs !== undefined) data.duration = part.durationMs;
-					segments.push({ data, type: "video" });
-				}
-				break;
-			}
-			case "file": {
-				const file = mediaFile(part);
-				if (file !== undefined) {
-					segments.push({
-						data: {
-							file,
-							name: part.fileName,
-							...(part.mimeType === undefined ? {} : { mime_type: part.mimeType }),
-							...(part.sizeBytes === undefined ? {} : { size: part.sizeBytes }),
-						},
-						type: "file",
-					});
-				}
-				break;
-			}
-			case "channel-native":
-				if (part.summary !== undefined && part.summary.trim().length > 0) {
-					segments.push({ data: { text: part.summary }, type: "text" });
-				}
-				break;
-		}
-	}
-	return segments;
-};
-
-const textOfSegments = (segments: unknown): string => {
-	if (!Array.isArray(segments)) return "";
-	return segments
-		.map((segment) => {
-			if (typeof segment !== "object" || segment === null) return "";
-			const record = segment as { data?: Record<string, unknown>; type?: unknown };
-			if (record.type === "text" && typeof record.data?.text === "string") return record.data.text;
-			if (record.type === "at" && record.data?.qq !== undefined)
-				return `@${String(record.data.qq)}`;
-			return typeof record.type === "string" ? `[${record.type}]` : "";
-		})
-		.join("")
-		.trim();
-};
 
 /** Trace-scale inbound frame summary: post type, segment counts, and a bounded text preview. */
 const inboundSummary = (event: OneBotEvent): Record<string, unknown> => {
@@ -610,11 +447,17 @@ export class OneBotChannel {
 		);
 	}
 
-	/**
-	 * Read inbound image/sticker bytes through NapCat. The platform already has the short-lived
-	 * CDN URL resolved, so this avoids a second host-side egress and works when the host's DNS
-	 * points the CDN at a proxy fake-IP range.
-	 */
+	async listGroupMembers(
+		groupId: string,
+		options?: { readonly limit?: number; readonly query?: string },
+	): Promise<OneBotGroupMemberListResult> {
+		return parseOneBotGroupMemberList(
+			await this.readAction("get_group_member_list", { group_id: groupId }),
+			groupId,
+			options,
+		);
+	}
+
 	async fetchMedia(part: MessagePart): Promise<Uint8Array | undefined> {
 		if (this.config.fetchInboundMedia !== undefined) {
 			return await this.config.fetchInboundMedia(part);
@@ -921,6 +764,7 @@ export class OneBotChannel {
 		const needsResolution = parts.some(
 			(part) =>
 				part.type !== "text" &&
+				part.type !== "mention" &&
 				part.type !== "channel-native" &&
 				part.channelRef === undefined &&
 				(part.sourceUrl === undefined
@@ -940,7 +784,9 @@ export class OneBotChannel {
 	 * id or hash is never sent to NapCat as if it were a file path.
 	 */
 	private async resolveOutboundPart(part: MessagePart): Promise<MessagePart> {
-		if (part.type === "text" || part.type === "channel-native") return part;
+		if (part.type === "text" || part.type === "mention" || part.type === "channel-native") {
+			return part;
+		}
 		if (part.channelRef !== undefined) return part;
 		if (part.sourceUrl !== undefined && !isLocalMediaReference(part.sourceUrl)) return part;
 		if (this.config.resolveMedia !== undefined) {

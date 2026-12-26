@@ -234,7 +234,7 @@ export class OutboundService {
 			if (chatText.trim().length > 0) this.#onDirectSend?.(session.durableConversationId, chatText);
 			this.#onToolSend?.({
 				durableConversationId: session.durableConversationId,
-				hasMedia: parts.some((part) => part.type !== "text"),
+				hasMedia: parts.some((part) => part.type !== "text" && part.type !== "mention"),
 				parts,
 				pluginId,
 				sessionId: session.sessionId,
@@ -488,7 +488,7 @@ export class OutboundService {
 			if (originMatches) {
 				this.#onToolSend?.({
 					durableConversationId: resolved.durableConversationId,
-					hasMedia: parts.some((part) => part.type !== "text"),
+					hasMedia: parts.some((part) => part.type !== "text" && part.type !== "mention"),
 					parts,
 					pluginId,
 					sessionId: resolved.sessionId,

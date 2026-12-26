@@ -15,6 +15,7 @@ import { normalizeReplyAsQuote, type OneBotPluginConfig } from "./config.ts";
 import { createSafeLogger } from "./logging.ts";
 import { extractAvatarAuditTargetId, viewOneBotAvatar } from "./avatar.ts";
 import { cleanMessageId, resolvePlatformMessageId } from "./message-ref.ts";
+import { normalizeMentionPart, prependSendMentions } from "./mentions.ts";
 import { resolveAvatarUploadFile } from "./set-avatar.ts";
 import { viewOneBotImage } from "./view-image.ts";
 
@@ -70,6 +71,7 @@ const DESCRIPTORS = {
 	},
 	groupWholeBan: { capability: "group-manage", destructive: "group-manage", targetKind: "group" },
 	listGroupFiles: { capability: "read-media", targetKind: "group" },
+	listMembers: { capability: "read-info", targetKind: "group" },
 	listTargets: { capability: "read-info", targetKind: "conversation" },
 	lookupMessage: { capability: "read-info", targetKind: "message" },
 	markRead: { capability: "read-info", targetKind: "message" },
@@ -106,6 +108,7 @@ const CROSS_CHAT_METHODS: ReadonlySet<OneBotActionMethod> = new Set([
 	"setTyping",
 	"poke",
 	"listGroupFiles",
+	"listMembers",
 	"fetchGroupFile",
 	"uploadGroupFile",
 ]);
@@ -372,6 +375,7 @@ const resolveGroupId = (input: Record<string, unknown>, actor?: OneBotActionActo
 const normalizeCandidatePart = (raw: unknown): unknown => {
 	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
 	const record = { ...(raw as Record<string, unknown>) };
+	if (record.type === "mention") return normalizeMentionPart(record);
 	const rawName = toIdString(record.name);
 	if (record.sourceUrl === undefined) {
 		for (const alias of ["url", "path", "file"] as const) {
@@ -794,7 +798,12 @@ export class OneBotActionFacade {
 			if (!messageMatches(msg)) continue;
 			const parts = msg.parts ?? [];
 			for (const p of parts) {
-				if (p.type === type && p.type !== "text" && p.type !== "channel-native") {
+				if (
+					p.type === type &&
+					p.type !== "text" &&
+					p.type !== "mention" &&
+					p.type !== "channel-native"
+				) {
 					if (
 						(requestedMediaId === undefined || p.mediaId === requestedMediaId) &&
 						(requestedSha === undefined || p.sha256 === requestedSha) &&
@@ -843,9 +852,10 @@ export class OneBotActionFacade {
 					]
 				: undefined);
 
+		const rawMentions = root.mentions ?? paramsRecord.mentions;
 		const parsedValue = parseJsonIfString(raw);
 		if (typeof parsedValue === "string" && parsedValue.length > 0) {
-			return [{ text: parsedValue, type: "text" }];
+			return prependSendMentions([{ text: parsedValue, type: "text" }], rawMentions);
 		}
 		const list =
 			!Array.isArray(parsedValue) &&
@@ -919,7 +929,7 @@ export class OneBotActionFacade {
 			}
 		}
 
-		return list.map((part, index) => {
+		const resolvedParts = list.map((part, index) => {
 			let candidate =
 				typeof part === "string" ? { text: part, type: "text" } : parseJsonIfString(part);
 			if (typeof candidate === "object" && candidate !== null && !Array.isArray(candidate)) {
@@ -990,6 +1000,7 @@ export class OneBotActionFacade {
 			}
 			return parsed.data;
 		});
+		return prependSendMentions(resolvedParts, rawMentions);
 	}
 
 	async #execute(
@@ -1072,6 +1083,15 @@ export class OneBotActionFacade {
 			}
 			case "listTargets":
 				return await this.#listTargets(adapter, input, actor);
+			case "listMembers": {
+				const groupId = resolveGroupId(input, actor);
+				const query = toIdString(input.query ?? input.q ?? input.search ?? input.keyword);
+				const limit = input.limit === undefined ? undefined : asNumber(input.limit, "limit");
+				return channel.listGroupMembers(groupId, {
+					...(limit === undefined ? {} : { limit }),
+					...(query === undefined ? {} : { query }),
+				});
+			}
 			case "viewAvatar":
 				return await viewOneBotAvatar({
 					actor,
@@ -1523,6 +1543,7 @@ export const ONEBOT_ACTION_PERMISSIONS: Record<OneBotActionMethod, readonly stri
 	groupSetSpecialTitle: ["channel.manage"],
 	groupWholeBan: ["channel.manage"],
 	listGroupFiles: ["channel.manage", "conversation.read"],
+	listMembers: ["conversation.read"],
 	listTargets: ["conversation.read"],
 	lookupMessage: ["conversation.read"],
 	markRead: ["conversation.read"],
