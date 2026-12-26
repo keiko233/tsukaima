@@ -18,6 +18,7 @@ export * from "./coord-ledger.ts";
 export * from "./motor-timeline.ts";
 export * from "./reflex-rules.ts";
 export * from "./plane-capabilities.ts";
+export * from "./plane-binding.ts";
 export * from "./fast-path-protocol.ts";
 export * from "./machine-tokens.ts";
 export * from "./speech.ts";

@@ -1551,4 +1551,20 @@ mod tests {
             "hash must depend only on app_id and window_id"
         );
     }
+
+    #[test]
+    fn fnv1a64_hex_matches_geometry_stamp_golden_vectors() {
+        assert_eq!(
+            fnv1a64_hex("0|1080|2400|0|0,0,1080,2400|1.0000|0"),
+            "d9fb0556ad36ec96"
+        );
+        assert_eq!(
+            fnv1a64_hex("1|1920|1080|90|100,50,1720,980|1.2500|0"),
+            "2b1c44716da74d4f"
+        );
+        assert_eq!(
+            fnv1a64_hex("0|1280|720|270|0,0,1280,720|1.5000|1"),
+            "ef34819df4ad04e5"
+        );
+    }
 }
