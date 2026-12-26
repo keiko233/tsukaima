@@ -332,7 +332,12 @@ export class PluginModelBroker {
 	async #runAudioTranscribe(
 		request: Parameters<NonNullable<PluginModelProvider["transcribeAudio"]>>[0],
 	) {
-		const candidates = await this.#providersForCapability(request.modelId, "audio.transcribe");
+		const explicit =
+			request.providerId === undefined ? undefined : this.#providers.get(request.providerId);
+		const candidates =
+			explicit !== undefined && (await explicit.isConfigured?.()) !== false
+				? [explicit]
+				: await this.#providersForCapability(request.modelId, "audio.transcribe");
 		let lastError: unknown;
 		for (const provider of candidates) {
 			try {

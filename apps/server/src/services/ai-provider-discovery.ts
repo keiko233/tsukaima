@@ -52,7 +52,8 @@ export const IMAGE_MODEL_PATTERN =
 	/(?:vision|llava|pixtral|gemma3|qwen(?:2\.5|3|4)?-vl|vl-|gpt-4o|gpt-4\.1|gemini|claude-(?:opus-|sonnet-|haiku-)?(?:3|4|5)|glm-4(?:\.\d+)?v|internvl)/iu;
 const EMBEDDING_MODEL_PATTERN = /(?:^|[/_.-])(?:embed(?:ding)?|bge-|e5-|gte-|text-embedding)/iu;
 const TTS_MODEL_PATTERN = /(?:^|[/_.-])(?:tts|speech-|voice|audio-speech|cosyvoice|chattts)/iu;
-const TRANSCRIBE_MODEL_PATTERN = /(?:^|[/_.-])(?:whisper|transcribe|asr|speech-to-text|stt)/iu;
+const TRANSCRIBE_MODEL_PATTERN =
+	/(?:^|[/_.-])(?:whisper|transcribe|asr|speech-to-text|stt|sensevoice|paraformer|funasr|voxtral)/iu;
 const IMAGE_GENERATION_PATTERN =
 	/(?:^|[/_.-])(?:dall-?e|gpt-image|imagen|flux|stable-diffusion|sdxl|kolors|seedream|midjourney|qwen-image|hunyuan-image)/iu;
 export const VIDEO_GENERATION_PATTERN =

@@ -187,9 +187,63 @@ export function sniffVideoMime(bytes: Uint8Array): string | undefined {
 	return undefined;
 }
 
+function sniffAudioMime(bytes: Uint8Array): string | undefined {
+	if (
+		bytes.byteLength >= 12 &&
+		bytes[0] === 0x52 &&
+		bytes[1] === 0x49 &&
+		bytes[2] === 0x46 &&
+		bytes[3] === 0x46 &&
+		bytes[8] === 0x57 &&
+		bytes[9] === 0x41 &&
+		bytes[10] === 0x56 &&
+		bytes[11] === 0x45
+	) {
+		return "audio/wav";
+	}
+	if (
+		bytes.byteLength >= 12 &&
+		bytes[4] === 0x66 &&
+		bytes[5] === 0x74 &&
+		bytes[6] === 0x79 &&
+		bytes[7] === 0x70
+	) {
+		return "audio/mp4";
+	}
+	if (
+		bytes.byteLength >= 5 &&
+		bytes[0] === 0x23 &&
+		bytes[1] === 0x21 &&
+		bytes[2] === 0x41 &&
+		bytes[3] === 0x4d &&
+		bytes[4] === 0x52
+	) {
+		return "audio/amr";
+	}
+	if (bytes.byteLength >= 4) {
+		if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+			return "audio/ogg";
+		}
+		if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43) {
+			return "audio/flac";
+		}
+		if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+			return "audio/webm";
+		}
+	}
+	if (bytes.byteLength >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+		return "audio/mpeg";
+	}
+	if (bytes.byteLength >= 2 && bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0) {
+		return "audio/mpeg";
+	}
+	return undefined;
+}
+
 export function sniffMimeForKind(kind: MediaKind, bytes: Uint8Array): string | undefined {
 	if (kind === "image" || kind === "sticker") return sniffImageMime(bytes);
 	if (kind === "video") return sniffVideoMime(bytes);
+	if (kind === "audio") return sniffAudioMime(bytes);
 	return undefined;
 }
 
