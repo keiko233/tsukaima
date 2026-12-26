@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.70.2] - 2026-12-26
+
+### Changed
+- core,db,docker: reduce runtime memory footprint and strip settled snapshot inline media (#414) (807a13f9)
+
+### Fixed
+- onebot,server: add outbound mentions, listMembers tool, and admin_host SQLite guardrails (#415) (ab7d1b1b)
+
 ## [0.70.1] - 2026-12-26
 
 ### Changed
