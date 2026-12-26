@@ -12,6 +12,8 @@ import {
 } from "@tsukaima-plugin/onebot-napcat";
 import { fetchOneBotInboundMedia } from "../../../plugins/onebot-napcat/src/protocol/inbound-media.ts";
 import { createApp } from "../src/app.ts";
+import { sniffMimeForKind } from "../src/services/media-service.ts";
+import { PluginModelBroker } from "../src/services/plugin-model-broker.ts";
 import {
 	audioFileNameForMimeType,
 	synthesizeOpenAiSpeech,
@@ -106,6 +108,132 @@ describe("ai-provider-audio STT filename detection and OpenAI/SiliconFlow TTS", 
 		});
 		expect(uploadedFileName).toBe("audio.wav");
 		expect(sttResult.text).toBe("测试语音转文字");
+	});
+
+	test("rejects wildcard audio/* MIME, honors explicit STT modelId, and supports Gemini transcription", async () => {
+		expect(audioFileNameForMimeType("audio/*", new Uint8Array([0x00, 0x01]))).toEqual({
+			fileName: "audio.mp3",
+			mimeType: "audio/mpeg",
+		});
+		expect(
+			audioFileNameForMimeType("audio/*", new Uint8Array([0x23, 0x21, 0x41, 0x4d, 0x52, 0x0a])),
+		).toEqual({
+			fileName: "audio.amr",
+			mimeType: "audio/amr",
+		});
+		expect(sniffMimeForKind("audio", new Uint8Array([0x49, 0x44, 0x33, 0x04]))).toBe("audio/mpeg");
+		expect(sniffMimeForKind("audio", new Uint8Array([0x23, 0x21, 0x41, 0x4d, 0x52, 0x0a]))).toBe(
+			"audio/amr",
+		);
+
+		let requestedModel = "";
+		const explicitResult = await transcribeOpenAiAudio({
+			apiKey: "synthetic-key",
+			baseUrl: "https://stt.example.test/v1",
+			capabilitiesOf: () => [MODEL_CAPABILITIES.basicChat],
+			configured: true,
+			enabledModels: [
+				aiProviderModelSchema.parse({
+					enabled: true,
+					id: "FunAudioLLM/SenseVoiceSmall",
+				}),
+			],
+			fetchImpl: async (_url, init) => {
+				const form = init?.body as FormData;
+				requestedModel = String(form.get("model"));
+				return new Response(JSON.stringify({ text: "显式语音模型生效" }), {
+					headers: { "content-type": "application/json" },
+					status: 200,
+				});
+			},
+			headers: {},
+			kind: "openai-compatible",
+			providerId: "openai-compatible:sf",
+			request: {
+				audio: new Uint8Array([0x49, 0x44, 0x33, 0x04]),
+				mimeType: "audio/*",
+				modelId: "FunAudioLLM/SenseVoiceSmall",
+			},
+		});
+		expect(requestedModel).toBe("FunAudioLLM/SenseVoiceSmall");
+		expect(explicitResult.text).toBe("显式语音模型生效");
+
+		let geminiUrl = "";
+		let geminiApiKey = "";
+		let geminiMime = "";
+		const geminiResult = await transcribeOpenAiAudio({
+			apiKey: "gemini-key",
+			baseUrl: "https://generativelanguage.googleapis.com",
+			capabilitiesOf: () => [MODEL_CAPABILITIES.audioInput],
+			configured: true,
+			enabledModels: [
+				aiProviderModelSchema.parse({
+					enabled: true,
+					id: "gemini-2.5-flash",
+				}),
+			],
+			fetchImpl: async (url, init) => {
+				geminiUrl = String(url);
+				geminiApiKey = new Headers(init?.headers).get("x-goog-api-key") ?? "";
+				const body = JSON.parse(String(init?.body)) as {
+					contents: Array<{ parts: Array<{ inlineData?: { mimeType?: string } }> }>;
+				};
+				geminiMime = body.contents[0]?.parts[1]?.inlineData?.mimeType ?? "";
+				return new Response(
+					JSON.stringify({
+						candidates: [{ content: { parts: [{ text: "Gemini 语音识别结果" }] } }],
+					}),
+					{ headers: { "content-type": "application/json" }, status: 200 },
+				);
+			},
+			headers: {},
+			kind: "gemini",
+			providerId: "gemini:main",
+			request: {
+				audio: new Uint8Array([0x49, 0x44, 0x33, 0x04]),
+				mimeType: "audio/*",
+				modelId: "gemini-2.5-flash",
+			},
+		});
+		expect(geminiUrl).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+		);
+		expect(geminiApiKey).toBe("gemini-key");
+		expect(geminiMime).toBe("audio/mpeg");
+		expect(geminiResult.text).toBe("Gemini 语音识别结果");
+
+		const broker = new PluginModelBroker();
+		let calledProvider = "";
+		broker.registerProvider("test", {
+			createPort: () => {
+				throw new Error("not used");
+			},
+			id: "provider-a",
+			listModels: async () => [],
+			transcribeAudio: async () => {
+				calledProvider = "provider-a";
+				return { modelId: "m1", providerId: "provider-a", text: "from-a" };
+			},
+		});
+		broker.registerProvider("test", {
+			createPort: () => {
+				throw new Error("not used");
+			},
+			id: "provider-b",
+			listModels: async () => [],
+			transcribeAudio: async () => {
+				calledProvider = "provider-b";
+				return { modelId: "m2", providerId: "provider-b", text: "from-b" };
+			},
+		});
+		const brokerPort = broker.forPlugin("test");
+		const routed = await brokerPort.transcribeAudio({
+			audio: new Uint8Array([1, 2, 3]),
+			modelId: "m2",
+			providerId: "provider-b",
+		});
+		expect(calledProvider).toBe("provider-b");
+		expect(routed.text).toBe("from-b");
 	});
 
 	test("synthesizes speech via /audio/speech with standard voice and SiliconFlow zero-shot references", async () => {

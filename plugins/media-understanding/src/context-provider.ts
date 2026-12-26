@@ -35,6 +35,13 @@ export function collectMediaReferences(
 	for (const part of parts) {
 		const modality = modalityOf(part);
 		if (modality === undefined || part.type === "text" || part.type === "channel-native") continue;
+		if (
+			part.type === "audio" &&
+			part.transcript !== undefined &&
+			part.transcript.trim().length > 0
+		) {
+			continue;
+		}
 		if (part.mediaId === undefined) continue;
 		if (!found[modality].includes(part.mediaId)) found[modality].push(part.mediaId);
 	}

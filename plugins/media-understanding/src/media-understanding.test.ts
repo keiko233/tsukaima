@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
 	createPluginContext,
+	MEDIA_ROUTING_POLICIES_BINDING,
+	MODEL_CAPABILITIES,
 	type AuditEntry,
 	type PluginContext,
 	type PluginLogger,
@@ -65,6 +67,10 @@ function makeContext(options: {
 	readonly frames?: readonly Uint8Array[];
 	readonly media: FakeMedia;
 	readonly models: readonly PluginModelInfo[];
+	readonly policies?: readonly {
+		readonly capability: string;
+		readonly primary: { readonly modelId: string; readonly providerId: string };
+	}[];
 	readonly recentParts?: readonly unknown[];
 	readonly settings?: Record<string, unknown>;
 	readonly transcribe?: (audio: Uint8Array) => string;
@@ -105,7 +111,9 @@ function makeContext(options: {
 				if (key === "media.videoFrames") {
 					return (async () => options.frames ?? []) as T;
 				}
-				if (key === "media.routingPolicies") return (() => []) as T;
+				if (key === MEDIA_ROUTING_POLICIES_BINDING) {
+					return { list: () => options.policies ?? [] } as T;
+				}
 				return undefined;
 			},
 		},
@@ -331,6 +339,24 @@ describe("media understanding turn context", () => {
 			}),
 		).toBeUndefined();
 	});
+
+	test("skips audio parts that already have a transcript", () => {
+		expect(
+			renderMediaUnderstandingHint({
+				config,
+				modelInputs: ["text"],
+				parts: [
+					{
+						mediaId: "media-audio-1",
+						mimeType: "audio/mpeg",
+						transcript: "已经转写好的语音指令",
+						transcriptStatus: "ok",
+						type: "audio",
+					},
+				],
+			}),
+		).toBeUndefined();
+	});
 });
 
 describe("understand_media tool", () => {
@@ -392,6 +418,27 @@ describe("understand_media tool", () => {
 		const result = await invoke(harness.context, { mediaId: media.record.id });
 		expect(result.text).toContain("synthetic spoken words");
 		expect(harness.transcriptions).toHaveLength(1);
+	});
+
+	test("forwards the audio.transcribe routing policy model and provider on transcription fallback", async () => {
+		const media = fakeMedia("audio", "audio/ogg");
+		const harness = makeContext({
+			media,
+			models: [transcribeModel, visionModel],
+			policies: [
+				{
+					capability: MODEL_CAPABILITIES.audioTranscribe,
+					primary: { modelId: "FunAudioLLM/SenseVoiceSmall", providerId: "sf-stt" },
+				},
+			],
+		});
+		await mediaUnderstandingPlugin.setup(harness.context);
+		const result = await invoke(harness.context, { mediaId: media.record.id });
+		expect(result.text).toContain("synthetic spoken words");
+		expect(harness.transcriptions[0]).toMatchObject({
+			modelId: "FunAudioLLM/SenseVoiceSmall",
+			providerId: "sf-stt",
+		});
 	});
 
 	test("delegates an image to a vision model", async () => {

@@ -264,6 +264,37 @@ test("rejects oversized, truncated, and failed file streams", async () => {
 	await expect(failed.pending).rejects.toThrow("OneBot action failed: 1200");
 });
 
+test("streams converted audio bytes when get_record only returns a container path", async () => {
+	const context = await createChannel();
+	const pending = context.channel.fetchMedia({
+		channelRef: "voice-1.amr",
+		mimeType: "audio/*",
+		type: "audio",
+	});
+	const reply = (data: unknown, retcode = 0) =>
+		context.sockets[0]?.respond({ data, echo: `echo-${context.sent.length - 1}`, retcode });
+	expect(context.sent[0]).toMatchObject({
+		action: "get_record",
+		params: { file: "voice-1.amr", out_format: "mp3" },
+	});
+	reply({ file: "/app/.config/QQ/voice-1.mp3", file_size: "6" });
+	await Bun.sleep(0);
+	expect(context.sent[1]).toMatchObject({
+		action: "download_file_stream",
+		params: { file: "/app/.config/QQ/voice-1.mp3" },
+	});
+	reply({ data_type: "file_info", file_size: 6, type: "stream" });
+	reply({
+		data: Buffer.from("ID3mp3").toString("base64"),
+		data_type: "file_chunk",
+		index: 0,
+		type: "stream",
+	});
+	reply({ data_type: "file_complete", total_bytes: 6, type: "response" });
+	expect(await pending).toEqual(new TextEncoder().encode("ID3mp3"));
+	expect(context.channel.inFlightActions).toBe(0);
+});
+
 test("passes private and group send payloads through the transport", async () => {
 	const { channel, sent, sockets } = await createChannel();
 	const first = channel.sendPrivate("10001", [{ text: "hello", type: "text" }]);

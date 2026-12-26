@@ -300,7 +300,7 @@ export function createDefaultPluginBindings(input: {
 							});
 							if (fetched !== undefined && fetched.byteLength > 0) audioBytes = fetched;
 						} catch (error) {
-							input.runtimeLog.debug("OneBot audio bytes unavailable through channel", {
+							input.runtimeLog.warn("OneBot audio bytes unavailable through channel", {
 								error: error instanceof Error ? error.message : String(error),
 							});
 						}
@@ -318,7 +318,7 @@ export function createDefaultPluginBindings(input: {
 						});
 						audioBytes = await input.media.readBytes(stored.sha256);
 					} catch (error) {
-						input.runtimeLog.debug("OneBot audio URL could not be fetched for transcription", {
+						input.runtimeLog.warn("OneBot audio URL could not be fetched for transcription", {
 							error: error instanceof Error ? error.message : String(error),
 						});
 					}
@@ -384,7 +384,7 @@ export function createDefaultPluginBindings(input: {
 							return text;
 						}
 					} catch (error) {
-						input.runtimeLog.debug("OneBot audio transcription failed; degrading gracefully", {
+						input.runtimeLog.warn("OneBot audio transcription failed; degrading gracefully", {
 							error: error instanceof Error ? error.message : String(error),
 							...(target.modelId === undefined ? {} : { modelId: target.modelId }),
 							providerId: target.provider.id,

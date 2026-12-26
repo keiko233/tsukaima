@@ -188,6 +188,18 @@ describe("OneBot inbound segment fidelity", () => {
 		}
 	});
 
+	test("preserves plain NapCat record filenames as channelRef when file_id and url are absent", () => {
+		const envelope = normalizeOneBotEvent(
+			message([{ data: { file: "abc123.amr", file_size: "1024" }, type: "record" }]),
+			config,
+		);
+		const part = envelope?.parts[0];
+		expect(part).toMatchObject({
+			channelRef: "abc123.amr",
+			type: "audio",
+		});
+	});
+
 	test("falls back to nickname when NapCat sends an empty card", () => {
 		// NapCat sends `card: ""` for friends without a remark, and `card: null` for some
 		// accounts. An empty display name fails the envelope contract, which used to drop the

@@ -28,7 +28,7 @@ const MAX_CARD_SUMMARY = 240;
 const MAX_FORWARD_CHARS = 2_000;
 const MAX_FORWARD_NODES = 20;
 const MAX_FORWARD_TIMEOUT_MS = 5_000;
-const MAX_STT_TIMEOUT_MS = 10_000;
+const MAX_STT_TIMEOUT_MS = 60_000;
 const MAX_VIDEO_FRAMES = 4;
 const MAX_MENTION_NAME_TIMEOUT_MS = 3_000;
 
@@ -493,7 +493,7 @@ const transcribeAudio = async (
 	try {
 		const timeoutMs = Math.min(
 			MAX_STT_TIMEOUT_MS,
-			Math.max(100, options.audioTranscribeTimeoutMs ?? 15_000),
+			Math.max(100, options.audioTranscribeTimeoutMs ?? 20_000),
 		);
 		const result: OneBotAudioTranscribeResult = await withTimeout(
 			Promise.resolve(options.audioTranscribe(input)),

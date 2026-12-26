@@ -12,6 +12,7 @@ export type AudioFetch = (input: string | URL | Request, init?: RequestInit) => 
 const EXTENSION_BY_MIME: Readonly<Record<string, { readonly ext: string; readonly mime: string }>> =
 	{
 		"audio/aac": { ext: "aac", mime: "audio/aac" },
+		"audio/amr": { ext: "amr", mime: "audio/amr" },
 		"audio/flac": { ext: "flac", mime: "audio/flac" },
 		"audio/m4a": { ext: "m4a", mime: "audio/mp4" },
 		"audio/mp3": { ext: "mp3", mime: "audio/mpeg" },
@@ -55,6 +56,16 @@ function detectMagicAudioContainer(
 			return { ext: "m4a", mime: "audio/mp4" };
 		}
 	}
+	if (
+		bytes.byteLength >= 5 &&
+		bytes[0] === 0x23 &&
+		bytes[1] === 0x21 &&
+		bytes[2] === 0x41 &&
+		bytes[3] === 0x4d &&
+		bytes[4] === 0x52
+	) {
+		return { ext: "amr", mime: "audio/amr" };
+	}
 	if (bytes.byteLength >= 4) {
 		if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
 			return { ext: "ogg", mime: "audio/ogg" };
@@ -97,7 +108,92 @@ export function audioFileNameForMimeType(
 	}
 	return {
 		fileName: "audio.mp3",
-		mimeType: normalized && normalized.length > 0 ? normalized : "audio/mpeg",
+		mimeType:
+			normalized && normalized.length > 0 && !normalized.includes("*") ? normalized : "audio/mpeg",
+	};
+}
+
+function selectTranscribeModel(
+	enabledModels: readonly AiProviderModel[],
+	requestedModelId: string | undefined,
+	capabilitiesOf: (model: AiProviderModel) => readonly string[],
+	kind: AiProviderKind,
+): AiProviderModel | undefined {
+	if (requestedModelId !== undefined) {
+		const exact = enabledModels.find((candidate) => candidate.id === requestedModelId);
+		if (exact !== undefined) return exact;
+	}
+	const dedicated = enabledModels.find((candidate) =>
+		capabilitiesOf(candidate).includes(MODEL_CAPABILITIES.audioTranscribe),
+	);
+	if (dedicated !== undefined) return dedicated;
+	if (kind === "gemini") {
+		return enabledModels.find((candidate) =>
+			capabilitiesOf(candidate).includes(MODEL_CAPABILITIES.audioInput),
+		);
+	}
+	return undefined;
+}
+
+async function transcribeGeminiAudio(input: {
+	readonly apiKey: string;
+	readonly baseUrl: string;
+	readonly fetchImpl: AudioFetch;
+	readonly headers: Readonly<Record<string, string>>;
+	readonly mimeType: string;
+	readonly modelId: string;
+	readonly providerId: string;
+	readonly rawBytes: Uint8Array;
+}): Promise<PluginAudioTranscribeResult> {
+	const endpointBase =
+		input.baseUrl.endsWith("/v1beta") || input.baseUrl.endsWith("/v1")
+			? input.baseUrl
+			: `${input.baseUrl}/v1beta`;
+	const url = `${endpointBase}/models/${encodeURIComponent(input.modelId)}:generateContent`;
+	const response = await input.fetchImpl(url, {
+		body: JSON.stringify({
+			contents: [
+				{
+					parts: [
+						{
+							text: "Transcribe the spoken audio verbatim. Output only the transcript text without commentary.",
+						},
+						{
+							inlineData: {
+								data: Buffer.from(input.rawBytes).toString("base64"),
+								mimeType: input.mimeType,
+							},
+						},
+					],
+					role: "user",
+				},
+			],
+		}),
+		headers: {
+			...input.headers,
+			"content-type": "application/json",
+			"x-goog-api-key": input.apiKey,
+		},
+		method: "POST",
+	});
+	if (!response.ok) {
+		throw new Error(`Audio transcription failed with ${response.status}`);
+	}
+	const payload = (await response.json()) as {
+		readonly candidates?: readonly {
+			readonly content?: {
+				readonly parts?: readonly { readonly text?: string }[];
+			};
+		}[];
+	};
+	const text = (payload.candidates?.[0]?.content?.parts ?? [])
+		.map((part) => part.text ?? "")
+		.join("")
+		.trim();
+	return {
+		modelId: input.modelId,
+		providerId: input.providerId,
+		text,
 	};
 }
 
@@ -114,18 +210,15 @@ export async function transcribeOpenAiAudio(input: {
 	readonly request: PluginAudioTranscribeRequest;
 }): Promise<PluginAudioTranscribeResult> {
 	if (!input.configured) throw new Error(`AI provider ${input.providerId} is not configured`);
-	if (input.kind !== "openai" && input.kind !== "openai-compatible") {
+	if (input.kind !== "openai" && input.kind !== "openai-compatible" && input.kind !== "gemini") {
 		throw new Error(`Audio transcription is not supported by ${input.kind} provider`);
 	}
-	const model =
-		input.enabledModels.find(
-			(candidate) =>
-				candidate.id === input.request.modelId &&
-				input.capabilitiesOf(candidate).includes(MODEL_CAPABILITIES.audioTranscribe),
-		) ??
-		input.enabledModels.find((candidate) =>
-			input.capabilitiesOf(candidate).includes(MODEL_CAPABILITIES.audioTranscribe),
-		);
+	const model = selectTranscribeModel(
+		input.enabledModels,
+		input.request.modelId,
+		input.capabilitiesOf,
+		input.kind,
+	);
 	if (model === undefined) {
 		throw new Error("No enabled audio-transcribe model is configured");
 	}
@@ -136,6 +229,18 @@ export async function transcribeOpenAiAudio(input: {
 				? new Uint8Array(input.request.audio)
 				: input.request.audio;
 	const { fileName, mimeType } = audioFileNameForMimeType(input.request.mimeType, rawBytes);
+	if (input.kind === "gemini") {
+		return await transcribeGeminiAudio({
+			apiKey: input.apiKey,
+			baseUrl: input.baseUrl,
+			fetchImpl: input.fetchImpl,
+			headers: input.headers,
+			mimeType,
+			modelId: model.id,
+			providerId: input.providerId,
+			rawBytes,
+		});
+	}
 	const copy = new Uint8Array(rawBytes.byteLength);
 	copy.set(rawBytes);
 	const form = new FormData();

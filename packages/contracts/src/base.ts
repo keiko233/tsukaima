@@ -214,6 +214,12 @@ export function messagePartModelText(part: MessagePart): string {
 		const mime = part.mimeType === undefined ? "" : ` mime=${part.mimeType}`;
 		return `[file: ${part.fileName} mediaId=${part.mediaId}${mime}]`;
 	}
+	if (part.type === "audio" && part.transcript !== undefined && part.transcript.trim().length > 0) {
+		const transcript = `[voice: ${part.transcript.trim()}]`;
+		return part.mediaId === undefined
+			? transcript
+			: `${transcript} ${messagePartMediaReferenceText(part)}`;
+	}
 	return part.type === "audio" || part.type === "image" || part.type === "video"
 		? messagePartMediaReferenceText(part)
 		: messagePartText(part);

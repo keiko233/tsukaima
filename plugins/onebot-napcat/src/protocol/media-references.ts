@@ -24,6 +24,12 @@ const safeLocalPath = (value: string): boolean => {
 	return !/^[a-z][a-z0-9+.-]*:/iu.test(value);
 };
 
+const safeChannelFileRef = (value: string): boolean => {
+	if (value.length === 0 || value.includes("\0") || value.includes("..")) return false;
+	if (value.includes("/") || value.includes("\\")) return false;
+	return !/^[a-z][a-z0-9+.-]*:/iu.test(value);
+};
+
 type MediaReferences = {
 	readonly channelRef?: string;
 	readonly sha256?: string;
@@ -46,7 +52,13 @@ export const mediaReferences = (segment: OneBotSegment): MediaReferences => {
 		if (isHttpUrl(file)) sourceUrl ??= file;
 		else if (file.startsWith("base64://") || file.startsWith("data:")) {
 			channelRef ??= file;
-		} else channelRef ??= fileId ?? (safeLocalPath(file) ? file : undefined);
+		} else {
+			channelRef ??=
+				fileId ??
+				(safeLocalPath(file) || (segment.type === "record" && safeChannelFileRef(file))
+					? file
+					: undefined);
+		}
 	}
 	// A path is only readable inside NapCat's own container; its actions resolve the file id.
 	channelRef ??= fileId;
