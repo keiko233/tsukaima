@@ -400,9 +400,10 @@ pub(crate) fn execute_step_default<B: InputBackend + ?Sized>(
                 }
                 "scroll" | "wheel" => {
                     let dy = delta_y.unwrap_or(-120.0).round() as i32;
-                    let p = make_payload(x_tenths, y_tenths, 0, dy);
-                    backend.inject_fast_input(FastInputAction::PointerMove, p)?;
-                    backend.inject_fast_input(FastInputAction::Wheel, p)?;
+                    let move_p = make_payload(x_tenths, y_tenths, 0, 0);
+                    let wheel_p = make_payload(x_tenths, y_tenths, 0, dy);
+                    backend.inject_fast_input(FastInputAction::PointerMove, move_p)?;
+                    backend.inject_fast_input(FastInputAction::Wheel, wheel_p)?;
                 }
                 other => {
                     tracing::debug!(action = other, "ignoring unsupported pointer action");
@@ -1310,6 +1311,42 @@ mod tests {
         assert_eq!(
             fast_events(&backend),
             vec![(FastInputAction::PointerUp, payload(2500, 7500, 1))]
+        );
+    }
+
+    #[test]
+    fn pointer_scroll_positions_cursor_with_zero_deltas_before_emitting_wheel() {
+        let backend = mock_backend();
+        let step = ActionStep::Pointer {
+            action: "scroll".into(),
+            x: Some(400.0),
+            y: Some(600.0),
+            to_x: None,
+            to_y: None,
+            delta_y: Some(-240.0),
+            duration_ms: None,
+            hold_start_ms: None,
+            hold_end_ms: None,
+            target_ref: None,
+            waypoints: None,
+        };
+        execute_step_default(&backend, &step).unwrap();
+        let events = fast_events(&backend);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0], (FastInputAction::PointerMove, payload(4000, 6000, 0)));
+        assert_eq!(
+            events[1],
+            (
+                FastInputAction::Wheel,
+                FastInputPayload {
+                    x_tenths: 4000,
+                    y_tenths: 6000,
+                    code: 0,
+                    modifiers: 0,
+                    delta_x: 0,
+                    delta_y: -240,
+                }
+            )
         );
     }
 }
