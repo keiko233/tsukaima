@@ -32,8 +32,8 @@
 	"devDependencies": {
 		"@playwright/test": "^1.65.0",
 		"@types/bun": "1.4.5",
-		"oxfmt": "0.80.0",
-		"oxlint": "1.95.0",
+		"oxfmt": "0.84.0",
+		"oxlint": "1.99.0",
 		"typescript": "5.9.3"
 	}
 }
