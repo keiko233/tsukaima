@@ -198,7 +198,7 @@ function configWithHooks(context: PluginContext, config: OneBotConfig): OneBotCo
 									errorClass: error instanceof Error ? error.name : typeof error,
 									partType: part.type,
 								});
-								return undefined;
+								throw error;
 							}
 						};
 						const stored = direct ?? (await ingestLocal());

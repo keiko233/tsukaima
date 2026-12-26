@@ -331,4 +331,52 @@ describe("OneBot outbound serialization", () => {
 			},
 		});
 	});
+
+	test("reports degradedMedia with reason when resolveMedia fails or returns undefined", async () => {
+		const transport = new FakeTransport();
+		const factory: OneBotTransportFactory = () => transport;
+		const channel = new OneBotChannel(
+			{
+				...config,
+				resolveMedia: async (part) => {
+					if ("sourceUrl" in part && part.sourceUrl === "/outside/clip.mp4") {
+						throw new Error("Local media file is outside allowed roots");
+					}
+					if ("sourceUrl" in part && part.sourceUrl === "/allowed/ok.mp4") {
+						return "base64://b2s=";
+					}
+					return undefined;
+				},
+			},
+			factory,
+		);
+		await channel.start();
+
+		const okResult = await channel.sendPrivate("10001", [
+			{ sourceUrl: "/allowed/ok.mp4", type: "video" },
+		]);
+		expect(okResult).toEqual({ message_id: 10 });
+
+		const rejectedResult = await channel.sendPrivate("10001", [
+			{ text: "caption", type: "text" },
+			{ sourceUrl: "/outside/clip.mp4", type: "video" },
+		]);
+		expect(rejectedResult).toEqual({
+			degradedMedia: [
+				{
+					partType: "video",
+					reason: "Local media file is outside allowed roots",
+				},
+			],
+			message_id: 10,
+		});
+
+		const missingResult = await channel.sendPrivate("10001", [
+			{ mediaId: "missing-id", type: "image" },
+		]);
+		expect(missingResult).toEqual({
+			degradedMedia: [{ partType: "image", reason: "media_unresolved" }],
+			message_id: 10,
+		});
+	});
 });
