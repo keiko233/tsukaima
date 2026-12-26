@@ -100,13 +100,32 @@ async function streamFileBytes(
 	return received === 0 ? undefined : new Uint8Array(Buffer.concat(chunks));
 }
 
+const convertedFileMetaOf = (
+	raw: unknown,
+): { readonly filePath?: string; readonly fileSize?: unknown } => {
+	const response = recordOf(raw);
+	if (response === undefined) return {};
+	const data = recordOf(response.data) ?? response;
+	const filePath = stringOf(data.file) ?? stringOf(data.path);
+	return {
+		...(filePath === undefined ? {} : { filePath }),
+		...(data.file_size === undefined ? {} : { fileSize: data.file_size }),
+	};
+};
+
+const isSizeCapError = (error: unknown): boolean =>
+	error instanceof Error && error.message.includes("media size cap");
+
 async function fetchAudioRecordBytes(
 	part: Extract<MessagePart, { type: "audio" }>,
 	readAction: OneBotReadAction,
+	streamAction: OneBotStreamAction,
 	timeoutMs: number,
+	maxBytes: number,
 ): Promise<Uint8Array | undefined> {
 	const reference = part.channelRef ?? part.sourceUrl;
 	if (reference === undefined) return undefined;
+	assertWithinCap(part.sizeBytes, maxBytes);
 	const paramShapes: readonly Record<string, unknown>[] =
 		part.channelRef !== undefined
 			? [
@@ -124,18 +143,40 @@ async function fetchAudioRecordBytes(
 			const data = await readAction("get_record", params, timeoutMs);
 			const bytes = inboundMediaBytes(data);
 			if (bytes !== undefined && bytes.byteLength > 0) return bytes;
-		} catch {
+			const meta = convertedFileMetaOf(data);
+			if (meta.filePath !== undefined && !/^https?:\/\//iu.test(meta.filePath)) {
+				assertWithinCap(meta.fileSize, maxBytes);
+				const streamed = await streamFileBytes(
+					{ file: meta.filePath },
+					streamAction,
+					timeoutMs,
+					maxBytes,
+				);
+				if (streamed !== undefined && streamed.byteLength > 0) return streamed;
+			}
+		} catch (error) {
+			if (isSizeCapError(error)) throw error;
 			// Fall through to alternative out_format / key shape or get_file fallback.
 		}
 	}
+	const fallbackParams =
+		part.channelRef === undefined ? { file: reference } : { file_id: reference };
 	try {
-		const fallback = await readAction(
-			"get_file",
-			part.channelRef === undefined ? { file: reference } : { file_id: reference },
+		const fallback = await readAction("get_file", fallbackParams, timeoutMs);
+		const bytes = inboundMediaBytes(fallback);
+		if (bytes !== undefined && bytes.byteLength > 0) return bytes;
+		const meta = convertedFileMetaOf(fallback);
+		assertWithinCap(meta.fileSize, maxBytes);
+		return await streamFileBytes(
+			meta.filePath !== undefined && !/^https?:\/\//iu.test(meta.filePath)
+				? { file: meta.filePath }
+				: fallbackParams,
+			streamAction,
 			timeoutMs,
+			maxBytes,
 		);
-		return inboundMediaBytes(fallback);
-	} catch {
+	} catch (error) {
+		if (isSizeCapError(error)) throw error;
 		return undefined;
 	}
 }
@@ -166,7 +207,7 @@ export async function fetchOneBotInboundMedia(input: {
 			bytes = await streamFileBytes(params, streamAction, timeoutMs, maxBytes);
 		}
 	} else if (part.type === "audio") {
-		bytes = await fetchAudioRecordBytes(part, readAction, timeoutMs);
+		bytes = await fetchAudioRecordBytes(part, readAction, streamAction, timeoutMs, maxBytes);
 	} else {
 		return undefined;
 	}
