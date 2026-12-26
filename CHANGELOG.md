@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.70.1] - 2026-12-26
+
+### Changed
+- readme: simplify Research & Academic References section (61ef6dcf)
+
+### Fixed
+- audio,onebot: fix QQ voice ingestion, STT model invocation, and transcript visibility (#413) (3591c856)
+
 ## [0.70.0] - 2026-12-26
 
 ### Added
