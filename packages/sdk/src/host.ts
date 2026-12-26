@@ -106,8 +106,14 @@ export interface OutboundTarget {
 	readonly platformConversationId: string;
 }
 
+export interface DegradedOutboundMedia {
+	readonly partType: "image" | "sticker" | "audio" | "video" | "file";
+	readonly reason?: string;
+}
+
 export interface SendResult {
 	readonly platformMessageId?: string;
+	readonly degradedMedia?: readonly DegradedOutboundMedia[];
 }
 
 export interface SendOptions {

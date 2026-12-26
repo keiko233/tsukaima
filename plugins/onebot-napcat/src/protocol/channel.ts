@@ -25,6 +25,7 @@ export { inboundMediaBytes };
 import type {
 	ChannelHistoryItem,
 	ChannelHistoryOptions,
+	DegradedOutboundMedia,
 	OutboundTarget,
 	PluginLogger,
 	SendOptions,
@@ -327,6 +328,7 @@ export class OneBotChannel {
 	): Promise<unknown> {
 		const batches = splitOutboundPartBatches(parts);
 		let firstResult: unknown;
+		const allDegraded: DegradedOutboundMedia[] = [];
 		let replyConsumed = false;
 		for (const batch of batches) {
 			const batchOptions =
@@ -336,17 +338,23 @@ export class OneBotChannel {
 					? options
 					: undefined;
 			if (batchOptions !== undefined) replyConsumed = true;
-			const segments = this.outboundSegments(batch, batchOptions);
-			const resolved = segments instanceof Promise ? await segments : segments;
-			this.logOutbound(action, targetId, resolved);
+			const resolvedBatch = this.outboundSegments(batch, batchOptions);
+			const { degradedMedia, segments } =
+				resolvedBatch instanceof Promise ? await resolvedBatch : resolvedBatch;
+			if (degradedMedia.length > 0) allDegraded.push(...degradedMedia);
+			this.logOutbound(action, targetId, segments);
 			const result = await this.action(
 				action,
-				{ ...targetParams, message: resolved },
+				{ ...targetParams, message: segments },
 				outboundActionTimeoutMs(this.config, batch),
 			);
 			if (firstResult === undefined) firstResult = result;
 		}
-		return firstResult;
+		if (allDegraded.length === 0) return firstResult;
+		if (typeof firstResult === "object" && firstResult !== null && !Array.isArray(firstResult)) {
+			return { ...(firstResult as Record<string, unknown>), degradedMedia: allDegraded };
+		}
+		return { degradedMedia: allDegraded };
 	}
 
 	async sendForward(target: OutboundTarget, parts: readonly MessagePart[]): Promise<unknown> {
@@ -756,7 +764,15 @@ export class OneBotChannel {
 	private outboundSegments(
 		parts: readonly MessagePart[],
 		options?: SendOptions,
-	): OneBotSegment[] | Promise<OneBotSegment[]> {
+	):
+		| {
+				readonly segments: OneBotSegment[];
+				readonly degradedMedia: readonly DegradedOutboundMedia[];
+		  }
+		| Promise<{
+				readonly segments: OneBotSegment[];
+				readonly degradedMedia: readonly DegradedOutboundMedia[];
+		  }> {
 		const withReply = (segments: OneBotSegment[]): OneBotSegment[] =>
 			options?.replyToPlatformMessageId === undefined
 				? segments
@@ -772,10 +788,23 @@ export class OneBotChannel {
 					: isLocalMediaReference(part.sourceUrl)),
 		);
 		const segmentOptions: OneBotSegmentOptions = { nativeSticker: this.config.nativeSticker };
-		if (!needsResolution) return withReply(toSegments(parts, segmentOptions));
-		return Promise.all(parts.map((part) => this.resolveOutboundPart(part))).then((resolved) =>
-			withReply(toSegments(resolved, segmentOptions)),
-		);
+		if (!needsResolution) {
+			return { degradedMedia: [], segments: withReply(toSegments(parts, segmentOptions)) };
+		}
+		return Promise.all(parts.map((part) => this.resolveOutboundPart(part))).then((resolved) => {
+			const degradedMedia = resolved.flatMap((entry) =>
+				entry.degraded === undefined ? [] : [entry.degraded],
+			);
+			return {
+				degradedMedia,
+				segments: withReply(
+					toSegments(
+						resolved.map((entry) => entry.part),
+						segmentOptions,
+					),
+				),
+			};
+		});
 	}
 
 	/**
@@ -783,12 +812,15 @@ export class OneBotChannel {
 	 * addressed bytes. A local media part that cannot be resolved degrades to safe text; its
 	 * id or hash is never sent to NapCat as if it were a file path.
 	 */
-	private async resolveOutboundPart(part: MessagePart): Promise<MessagePart> {
+	private async resolveOutboundPart(
+		part: MessagePart,
+	): Promise<{ readonly part: MessagePart; readonly degraded?: DegradedOutboundMedia }> {
 		if (part.type === "text" || part.type === "mention" || part.type === "channel-native") {
-			return part;
+			return { part };
 		}
-		if (part.channelRef !== undefined) return part;
-		if (part.sourceUrl !== undefined && !isLocalMediaReference(part.sourceUrl)) return part;
+		if (part.channelRef !== undefined) return { part };
+		if (part.sourceUrl !== undefined && !isLocalMediaReference(part.sourceUrl)) return { part };
+		let reason: string | undefined;
 		if (this.config.resolveMedia !== undefined) {
 			try {
 				const file = await this.config.resolveMedia(part);
@@ -798,20 +830,30 @@ export class OneBotChannel {
 						resolved: true,
 					});
 					const { sourceUrl: _sourceUrl, ...rest } = part;
-					return { ...rest, channelRef: file };
+					return { part: { ...rest, channelRef: file } };
 				}
+				reason = "media_unresolved";
 				this.logger.debug("OneBot outbound media unresolved", { partType: part.type });
 			} catch (error) {
+				reason = error instanceof Error ? error.message : String(error);
 				this.logger.warn("OneBot outbound media resolution failed", {
-					error: error instanceof Error ? error.message : String(error),
+					error: reason,
 					partType: part.type,
 				});
 				// Fall through to the safe text downgrade below.
 			}
+		} else {
+			reason = "media_resolver_unavailable";
 		}
 		const label = part.type === "sticker" ? "sticker" : part.type;
-		this.logger.debug("OneBot outbound part downgraded", { partType: part.type });
-		return { text: `[${label} unavailable]`, type: "text" };
+		this.logger.debug("OneBot outbound part downgraded", { partType: part.type, reason });
+		return {
+			degraded: {
+				partType: part.type,
+				...(reason === undefined || reason.length === 0 ? {} : { reason }),
+			},
+			part: { text: `[${label} unavailable]`, type: "text" },
+		};
 	}
 
 	private async startReverse(): Promise<void> {

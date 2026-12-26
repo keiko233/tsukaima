@@ -9,6 +9,11 @@ interface CurrentChatToolContext {
 const CURRENT_CHAT_DELIVERY_NOTE =
 	"Delivered to the current chat. Your final assistant response will ALSO be sent to this chat unless you reply with TSUKAIMA_LURK. Do not write a status report (such as '已发送' or '已发给她了'); output TSUKAIMA_LURK if nothing new needs to be said to the user.";
 
+const DEGRADED_MEDIA_NOTE =
+	"WARNING: One or more media parts could not be resolved and were downgraded to '[<type> unavailable]' text placeholders (see degradedMedia). The actual media was NOT sent. Check the reason/path and retry with a valid mediaId or allowed local path, or inform the user honestly.";
+
+const DEGRADED_MEDIA_CURRENT_CHAT_NOTE = `${DEGRADED_MEDIA_NOTE} Your final assistant response will also be sent to this chat unless you reply with TSUKAIMA_LURK.`;
+
 /** True when `onebot-napcat.send` / `sendForward` targeted the conversation it was called from. */
 export function isCurrentChatSend(input: unknown, toolContext: CurrentChatToolContext): boolean {
 	if (toolContext.platformConversationId === undefined) return false;
@@ -80,22 +85,41 @@ export function formatSendToolResult(
 	}
 	if (
 		(method === "send" || method === "sendForward") &&
-		isCurrentChatSend(input, toolContext) &&
 		typeof result === "object" &&
 		result !== null
 	) {
-		return {
-			content: [
-				{
-					text: JSON.stringify({
-						...result,
-						deliveredToCurrentChat: true,
-						note: CURRENT_CHAT_DELIVERY_NOTE,
-					}),
-					type: "text",
-				},
-			],
-		};
+		const record = result as Record<string, unknown>;
+		const hasDegradedMedia = Array.isArray(record.degradedMedia) && record.degradedMedia.length > 0;
+		const isCurrentChat = isCurrentChatSend(input, toolContext);
+		if (hasDegradedMedia) {
+			return {
+				content: [
+					{
+						text: JSON.stringify({
+							...record,
+							...(isCurrentChat ? { deliveredToCurrentChat: true } : {}),
+							mediaDegraded: true,
+							note: isCurrentChat ? DEGRADED_MEDIA_CURRENT_CHAT_NOTE : DEGRADED_MEDIA_NOTE,
+						}),
+						type: "text",
+					},
+				],
+			};
+		}
+		if (isCurrentChat) {
+			return {
+				content: [
+					{
+						text: JSON.stringify({
+							...record,
+							deliveredToCurrentChat: true,
+							note: CURRENT_CHAT_DELIVERY_NOTE,
+						}),
+						type: "text",
+					},
+				],
+			};
+		}
 	}
 	return {
 		content: [{ text: JSON.stringify(result ?? null), type: "text" }],

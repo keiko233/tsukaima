@@ -11,6 +11,7 @@ import type {
 	ChannelHistoryItem,
 	ChannelHistoryOptions,
 	ChannelRequestDecision,
+	DegradedOutboundMedia,
 	OutboundTarget,
 	PluginLogger,
 	SendOptions,
@@ -64,15 +65,49 @@ export interface OneBotChannelAdapterOptions {
 	readonly onStateChange?: (state: "connected" | "disconnected") => void;
 }
 
+const toDegradedMedia = (result: unknown): readonly DegradedOutboundMedia[] | undefined => {
+	if (typeof result !== "object" || result === null || !("degradedMedia" in result)) {
+		return undefined;
+	}
+	const raw = (result as { degradedMedia?: unknown }).degradedMedia;
+	if (!Array.isArray(raw) || raw.length === 0) return undefined;
+	const items = raw.flatMap((entry): DegradedOutboundMedia[] => {
+		if (typeof entry !== "object" || entry === null) return [];
+		const item = entry as { readonly partType?: unknown; readonly reason?: unknown };
+		if (
+			item.partType !== "image" &&
+			item.partType !== "sticker" &&
+			item.partType !== "audio" &&
+			item.partType !== "video" &&
+			item.partType !== "file"
+		) {
+			return [];
+		}
+		return [
+			{
+				partType: item.partType,
+				...(typeof item.reason === "string" && item.reason.length > 0
+					? { reason: item.reason }
+					: {}),
+			},
+		];
+	});
+	return items.length > 0 ? items : undefined;
+};
+
 const toSendResult = (result: unknown): SendResult => {
-	if (typeof result !== "object" || result === null || !("message_id" in result)) {
-		return {};
-	}
-	const value = result.message_id;
-	if (typeof value !== "string" && typeof value !== "number") {
-		return {};
-	}
-	return { platformMessageId: String(value) };
+	const degradedMedia = toDegradedMedia(result);
+	const messageId =
+		typeof result === "object" &&
+		result !== null &&
+		"message_id" in result &&
+		(typeof result.message_id === "string" || typeof result.message_id === "number")
+			? String(result.message_id)
+			: undefined;
+	return {
+		...(messageId === undefined ? {} : { platformMessageId: messageId }),
+		...(degradedMedia === undefined ? {} : { degradedMedia }),
+	};
 };
 
 /**

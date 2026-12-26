@@ -141,6 +141,7 @@ export type {
 	ChannelHistoryItem,
 	ChannelHistoryOptions,
 	ChannelRequestDecision,
+	DegradedOutboundMedia,
 	OutboundTarget,
 	SendOptions,
 	PluginAuditApi,

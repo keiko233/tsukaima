@@ -284,6 +284,15 @@ export class OutboundService {
 					updatedAt: new Date().toISOString(),
 				})
 				.where(eq(messages.id, id));
+			if (result.degradedMedia !== undefined && result.degradedMedia.length > 0) {
+				this.#logger.warn("plugin outbound send degraded media", {
+					conversationId: session.sessionId,
+					degradedMedia: result.degradedMedia,
+					messageId: id,
+					pluginId,
+					targetKind: chatKind,
+				});
+			}
 			await this.#touch(session.chatObjectId, session.sessionId);
 			recordEmission();
 			this.#notify({
@@ -480,6 +489,15 @@ export class OutboundService {
 					updatedAt: new Date().toISOString(),
 				})
 				.where(eq(messages.id, id));
+			if (result.degradedMedia !== undefined && result.degradedMedia.length > 0) {
+				this.#logger.warn("plugin outbound send degraded media", {
+					conversationId: resolved.sessionId,
+					degradedMedia: result.degradedMedia,
+					messageId: id,
+					pluginId,
+					targetKind: target.kind,
+				});
+			}
 			if (originMatches && chatText.trim().length > 0) {
 				this.#onDirectSend?.(resolved.durableConversationId, chatText);
 			}
