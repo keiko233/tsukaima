@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.70.0] - 2026-12-26
+
+### Added
+- computer-use-3: PR 4 — Waydroid hybrid plane coordinator and red-team suite (#411) (b3e8fd74)
+- computer-use-3: PR 3 — Android scrcpy/MaaTouch transport and Linux relative pointer (#410) (fb65086e)
+- computer-use-3: PR 2 — telemetry FSM, reflex rule engine, and capability gate (#409) (fe5d901b)
+- computer-use-3: PR 1 — ADR 0018 v2, contracts, and motor runtime (#408) (acb1387c)
+
 ## [0.69.5] - 2026-12-25
 
 ### Added
