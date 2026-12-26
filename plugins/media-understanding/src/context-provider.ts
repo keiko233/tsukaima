@@ -34,7 +34,14 @@ export function collectMediaReferences(
 	const found: Record<MediaModality, string[]> = { audio: [], image: [], video: [] };
 	for (const part of parts) {
 		const modality = modalityOf(part);
-		if (modality === undefined || part.type === "text" || part.type === "channel-native") continue;
+		if (
+			modality === undefined ||
+			part.type === "text" ||
+			part.type === "mention" ||
+			part.type === "channel-native"
+		) {
+			continue;
+		}
 		if (
 			part.type === "audio" &&
 			part.transcript !== undefined &&

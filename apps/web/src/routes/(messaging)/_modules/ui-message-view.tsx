@@ -325,6 +325,9 @@ function ReplyPreview({
 		.filter((part) => part.type !== "text")
 		.map((part) => {
 			if (part.type === "file") return `File · ${part.fileName}`;
+			if (part.type === "mention") {
+				return part.all === true ? "@all" : `@${part.label?.trim() || part.userId?.trim() || ""}`;
+			}
 			if (part.type === "channel-native") return part.summary ?? `[${part.nativeType}]`;
 			return part.type;
 		})

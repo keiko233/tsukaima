@@ -10,6 +10,11 @@ import type {
 	ToolPolicyGate,
 } from "@tsukaima/core";
 import { buildAdminCommandEnv } from "./admin-command-env.ts";
+import {
+	guardAdminHostExec,
+	redactAdminHostOutput,
+	redactCommandForAudit,
+} from "./admin-host-guard.ts";
 import type { Logger } from "../logging.ts";
 import {
 	LOCAL_MEDIA_READ_HINT,
@@ -39,6 +44,7 @@ const ADMIN_HOST_DESCRIPTION = [
 	"read returns UTF-8 text, 64 KiB at a time unless maxBytes says otherwise; when the result has nextOffset, continue with offset=nextOffset. A negative offset counts from the end, for example to see the end of a log.",
 	LOCAL_MEDIA_READ_HINT,
 	"write creates missing parent directories.",
+	"Never read or query Tsukaima's internal SQLite databases (domain.sqlite, durable.sqlite, cache.sqlite, plugins/*.sqlite) or probe channel tokens to bypass plugin tools; use dedicated tools such as onebot-napcat_listMembers, onebot-napcat_send (with mention/mentions), history_search, memory_recall, and admin_config.",
 ].join(" ");
 
 export interface AdminHostToolOptions {
@@ -57,17 +63,6 @@ export interface AdminHostToolOptions {
 	readonly resolveAuthChain: (durableConversationId: string) => Promise<AuthChain>;
 	/** Directory that relative paths and commands start in; the first allowed root by default. */
 	readonly root?: string | undefined;
-}
-
-function redactCommandForAudit(text: string): string {
-	return text
-		.replace(/\bBearer\s+[^\s"']+/giu, "Bearer [REDACTED]")
-		.replace(
-			/\b(token|secret|password|passwd|api[_-]?key|authorization)(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s;"']+)/giu,
-			"$1$2[REDACTED]",
-		)
-		.replace(/\bsk-[A-Za-z0-9_-]{8,}\b/gu, "[REDACTED]")
-		.slice(0, 240);
 }
 
 function positiveInteger(value: unknown, fallback: number): number {
@@ -295,6 +290,8 @@ export function createAdminHostToolRegistration(
 					if (action === "exec") {
 						const command = typeof args.command === "string" ? args.command.trim() : "";
 						if (command.length === 0) throw new Error("command is required for action=exec");
+						const guardReason = guardAdminHostExec(command);
+						if (guardReason !== undefined) throw new Error(guardReason);
 						const cwd =
 							typeof args.cwd === "string" && args.cwd.trim().length > 0
 								? await resolveConfinedHostPath(args.cwd, baseRoot, allowedRoots)
@@ -320,9 +317,9 @@ export function createAdminHostToolRegistration(
 							exitCode: result.exitCode,
 							signal: result.signal,
 							timedOut: result.timedOut,
-							stdout: result.stdout,
+							stdout: redactAdminHostOutput(result.stdout),
 							stdoutTruncated: result.stdoutTruncated,
-							stderr: result.stderr,
+							stderr: redactAdminHostOutput(result.stderr),
 							stderrTruncated: result.stderrTruncated,
 						};
 						outcomeMeta = {

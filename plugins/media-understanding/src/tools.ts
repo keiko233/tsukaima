@@ -45,7 +45,10 @@ async function referencedInConversation(
 		return messages.some((message) =>
 			(message.parts ?? []).some(
 				(part) =>
-					part.type !== "text" && part.type !== "channel-native" && part.mediaId === record.id,
+					part.type !== "text" &&
+					part.type !== "mention" &&
+					part.type !== "channel-native" &&
+					part.mediaId === record.id,
 			),
 		);
 	} catch {
