@@ -150,6 +150,7 @@ ENV NODE_ENV=production \
 	TSUKAIMA_PORT=7420 \
 	TSUKAIMA_DATA_DIR=/data \
 	TSUKAIMA_WEB_DIST=/app/apps/web/dist \
+	TSUKAIMA_BUN_SMOL=0 \
 	UV_TOOL_DIR=/data/mcp/uv-tools \
 	UV_TOOL_BIN_DIR=/data/mcp/bin \
 	PATH=/data/mcp/bin:/usr/local/bin:/home/bun/.local/bin:$PATH
@@ -168,7 +169,9 @@ VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 	CMD ["bun", "-e", "const r=await fetch('http://127.0.0.1:7420/readyz');process.exit(r.status===204?0:1)"]
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["bun", "apps/server/src/main.ts"]
+# Set `TSUKAIMA_BUN_SMOL=1` on memory-constrained hosts to opt into `bun --smol` (reduces steady
+# JSC heap footprint at the cost of more frequent GC cycles and slightly higher p95 CPU/latency).
+CMD ["sh", "-c", "if [ \"${TSUKAIMA_BUN_SMOL:-0}\" = \"1\" ]; then exec bun --smol apps/server/src/main.ts; else exec bun apps/server/src/main.ts; fi"]
 
 FROM ${BUN_IMAGE} AS runtime
 # Canvas ships bundled shared libraries when it uses a prebuilt binary; a source build links
@@ -219,6 +222,7 @@ ENV NODE_ENV=production \
 	TSUKAIMA_PORT=7420 \
 	TSUKAIMA_DATA_DIR=/data \
 	TSUKAIMA_WEB_DIST=/app/apps/web/dist \
+	TSUKAIMA_BUN_SMOL=0 \
 	UV_TOOL_DIR=/data/mcp/uv-tools \
 	UV_TOOL_BIN_DIR=/data/mcp/bin \
 	PATH=/data/mcp/bin:/usr/local/bin:/home/bun/.local/bin:$PATH
@@ -251,4 +255,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 	CMD ["bun", "-e", "const r=await fetch('http://127.0.0.1:7420/readyz');process.exit(r.status===204?0:1)"]
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["bun", "apps/server/src/main.ts"]
+# Set `TSUKAIMA_BUN_SMOL=1` on memory-constrained hosts to opt into `bun --smol` (reduces steady
+# JSC heap footprint at the cost of more frequent GC cycles and slightly higher p95 CPU/latency).
+CMD ["sh", "-c", "if [ \"${TSUKAIMA_BUN_SMOL:-0}\" = \"1\" ]; then exec bun --smol apps/server/src/main.ts; else exec bun apps/server/src/main.ts; fi"]
