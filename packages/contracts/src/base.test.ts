@@ -96,4 +96,34 @@ describe("message parts", () => {
 			}),
 		).toBe("[file: clip.mp4 mediaId=media-file mime=video/mp4]");
 	});
+
+	test("exposes audio transcripts in model text while preserving stored media references", () => {
+		expect(
+			messagePartModelText({
+				channelRef: "voice-1.amr",
+				mimeType: "audio/*",
+				transcript: "帮我查一下今天的天气",
+				transcriptStatus: "ok",
+				type: "audio",
+			}),
+		).toBe("[voice: 帮我查一下今天的天气]");
+		expect(
+			messagePartModelText({
+				durationMs: 4_000,
+				mediaId: "media-audio",
+				mimeType: "audio/mpeg",
+				transcript: "打开台灯",
+				transcriptStatus: "ok",
+				type: "audio",
+			}),
+		).toBe("[voice: 打开台灯] [audio mediaId=media-audio mime=audio/mpeg duration=4s]");
+		expect(
+			messagePartModelText({
+				mediaId: "media-audio-raw",
+				mimeType: "audio/mpeg",
+				transcriptStatus: "fallback",
+				type: "audio",
+			}),
+		).toBe("[audio mediaId=media-audio-raw mime=audio/mpeg]");
+	});
 });

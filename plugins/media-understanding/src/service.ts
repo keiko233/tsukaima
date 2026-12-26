@@ -297,12 +297,19 @@ export class MediaUnderstandingService {
 		question: string,
 	): Promise<AnalysisOutcome> {
 		const audioConfig = this.#config.modalities.audio;
+		const policyTarget =
+			audioConfig.modelId === undefined
+				? await this.#routingPolicyTarget(MODEL_CAPABILITIES.audioTranscribe)
+				: undefined;
+		const modelId = audioConfig.modelId ?? policyTarget?.modelId;
+		const providerId = audioConfig.providerId ?? policyTarget?.providerId;
 		let transcript: string;
 		try {
 			const result = await this.#context.models.transcribeAudio({
 				audio: bytes,
 				mimeType: record.mimeType,
-				...(audioConfig.modelId === undefined ? {} : { modelId: audioConfig.modelId }),
+				...(modelId === undefined ? {} : { modelId }),
+				...(providerId === undefined ? {} : { providerId }),
 			});
 			transcript = result.text.trim();
 		} catch (error) {
@@ -392,15 +399,15 @@ export class MediaUnderstandingService {
 		);
 	}
 
-	async #routingPolicyTarget(): Promise<ResolvedTarget | undefined> {
+	async #routingPolicyTarget(
+		capability: string = MEDIA_UNDERSTANDING_ROUTING_CAPABILITY,
+	): Promise<ResolvedTarget | undefined> {
 		const policies = this.#context.dependencies?.get<PluginRoutingPoliciesPort>(
 			MEDIA_ROUTING_POLICIES_BINDING,
 		);
 		if (policies === undefined) return undefined;
 		try {
-			const match = policies
-				.list()
-				.find((policy) => policy.capability === MEDIA_UNDERSTANDING_ROUTING_CAPABILITY);
+			const match = policies.list().find((policy) => policy.capability === capability);
 			return match?.primary;
 		} catch {
 			return undefined;
