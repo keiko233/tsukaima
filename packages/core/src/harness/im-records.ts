@@ -43,6 +43,21 @@ function isDuplicateMessage(messages: readonly ModelMessage[], message: ModelMes
 	return message.id !== undefined && messages.some((existing) => existing.id === message.id);
 }
 
+/**
+ * `imLogState.messages` is read exclusively for `id` deduplication and `metadata.tsukaima`
+ * lookup (`conversationMessageCount`, `envelopeId` matching). Clearing `content` avoids storing a
+ * duplicate copy of full message text and inline base64 media in `reduced.messages` alongside
+ * `session.messages` / `session.transcript`.
+ */
+function compactLogStateMessage(message: ModelMessage): ModelMessage {
+	return {
+		content: "",
+		...(message.id === undefined ? {} : { id: message.id }),
+		...(message.metadata === undefined ? {} : { metadata: message.metadata }),
+		role: message.role,
+	};
+}
+
 function activityId(message: ModelMessage): string | undefined {
 	const metadata = message.metadata?.tsukaima;
 	if (typeof metadata !== "object" || metadata === null || !("activityId" in metadata)) {
@@ -68,7 +83,10 @@ export const imLogState: ReduceOptions<ImLogState> = {
 	initial: initialImLogState,
 	record: ({ state, record }) => {
 		if (isImEnvelopeRecord(record) && !isDuplicateMessage(state.messages, record.message)) {
-			return { ...state, messages: [...state.messages, record.message] };
+			return {
+				...state,
+				messages: [...state.messages, compactLogStateMessage(record.message)],
+			};
 		}
 		if (isImTurnRecord(record)) {
 			return {

@@ -7,7 +7,9 @@ import {
 import type { TsukaimaDatabase } from "@tsukaima/db";
 import type { Logger } from "../logging.ts";
 
-export const DEFAULT_HARNESS_HISTORY_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1_000;
+// Run every 6 hours (down from 24h) so superseded log entries and any residual inline media in
+// released or abandoned-lease logs are reclaimed promptly without waiting a full day.
+export const DEFAULT_HARNESS_HISTORY_RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 export const DEFAULT_HARNESS_HISTORY_RETENTION_INITIAL_DELAY_MS = 5 * 60 * 1_000;
 
 export interface HarnessHistoryRetentionServiceOptions {

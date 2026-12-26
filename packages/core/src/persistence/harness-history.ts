@@ -1,11 +1,32 @@
 import type { Database } from "bun:sqlite";
+import {
+	DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
+	hasMediaMarker,
+	isPlainJsonObject,
+	replaceInlineMediaNode,
+	stripInlineMediaData,
+	stripSnapshotStateInlineMedia,
+	type InlineMediaReplacement,
+	type StripInlineMediaResult,
+} from "./inline-media-strip.ts";
 
-export interface StripInlineMediaResult {
-	readonly changed: boolean;
-	readonly replacedCount: number;
-	readonly savedBytes: number;
-	readonly value: unknown;
-}
+export {
+	DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
+	replaceInlineMediaNode,
+	stripInlineMediaData,
+	stripSnapshotStateInlineMedia,
+	type InlineMediaReplacement,
+	type StripInlineMediaResult,
+};
+
+/**
+ * Safety grace margin beyond `harness_logs.expires_at` before `skipActive: true` treats an
+ * unreleased (`released = 0`) lease as abandoned. Because `DrizzleLogStore` allows an unfenced
+ * owner to continue writing and renew its lease after `expires_at` if no other host bumped `epoch`
+ * (default `@tanstack/ai-harness` lease TTL is 30s, renewed every 10s), requiring a 5-minute
+ * grace window eliminates races against event-loop stalls or clock jitter.
+ */
+export const DEFAULT_HARNESS_HISTORY_LEASE_EXPIRY_GRACE_MS = 5 * 60 * 1_000;
 
 export interface LogHistoryReport {
 	readonly entryBytes: number;
@@ -47,7 +68,9 @@ export interface EpisodeArchiverPort {
 export interface CompactHarnessHistoryOptions {
 	readonly batchSize?: number;
 	readonly episodeArchiver?: EpisodeArchiverPort;
+	readonly leaseExpiryGraceMs?: number;
 	readonly minImageBytes?: number;
+	readonly now?: () => number;
 	readonly pruneBeforeSnapshot?: boolean;
 	readonly requireSnapshot?: boolean;
 	readonly skipActive?: boolean;
@@ -67,14 +90,12 @@ export interface CompactHarnessHistoryResult {
 
 export type HarnessHistoryDatabase = Database | { readonly $client: Database };
 
-export const DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES = 16 * 1024;
 const DEFAULT_BATCH_SIZE = 200;
-const INLINE_MEDIA_TYPES = new Set(["audio", "document", "image", "video"]);
 const SUPPORTED_SNAPSHOT_VERSIONS = new Set(["5", "6", "7"]);
-const MEDIA_MARKERS = ['"data"', '"image"', '"audio"', '"video"', '"document"'];
 
 interface LogHeaderRow {
 	readonly deleted: number;
+	readonly expires_at?: number | null;
 	readonly first_seq: number;
 	readonly head_seq: number;
 	readonly log_id: string;
@@ -85,90 +106,12 @@ interface LogHeaderRow {
 	readonly wake_at: number | null;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function resolveClient(database: HarnessHistoryDatabase): Database {
 	return "$client" in database ? database.$client : database;
 }
 
 function yieldToEventLoop(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function hasMediaMarker(json: string): boolean {
-	for (const marker of MEDIA_MARKERS) {
-		if (json.includes(marker)) return true;
-	}
-	return false;
-}
-
-function formatOmittedNote(kind: string, mimeType: unknown, base64Length: number): string {
-	const mime =
-		typeof mimeType === "string" && mimeType.length > 0 ? mimeType : "application/octet-stream";
-	const approxKb = Math.max(1, Math.round((base64Length * 3) / 4 / 1024));
-	return `[inline ${kind} omitted during history compaction: ${mime}, ~${approxKb}KB]`;
-}
-
-export function stripInlineMediaData(
-	input: unknown,
-	minBytes = DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
-): StripInlineMediaResult {
-	let replacedCount = 0;
-	let savedBytes = 0;
-
-	const walk = (node: unknown): unknown => {
-		if (Array.isArray(node)) {
-			let mutated = false;
-			const next = node.map((item) => {
-				const walked = walk(item);
-				if (walked !== item) mutated = true;
-				return walked;
-			});
-			return mutated ? next : node;
-		}
-		if (!isPlainRecord(node)) return node;
-
-		const kind = typeof node.type === "string" ? node.type : undefined;
-		if (kind !== undefined && INLINE_MEDIA_TYPES.has(kind)) {
-			const source = node.source;
-			if (
-				isPlainRecord(source) &&
-				source.type === "data" &&
-				typeof source.value === "string" &&
-				source.value.length >= minBytes
-			) {
-				const note = formatOmittedNote(kind, source.mimeType, source.value.length);
-				replacedCount += 1;
-				savedBytes += Math.max(0, source.value.length - note.length);
-				return { content: note, type: "text" };
-			}
-			if (typeof node.data === "string" && node.data.length >= minBytes) {
-				const note = formatOmittedNote(kind, node.mimeType, node.data.length);
-				replacedCount += 1;
-				savedBytes += Math.max(0, node.data.length - note.length);
-				return { text: note, type: "text" };
-			}
-		}
-
-		let mutated = false;
-		const copy: Record<string, unknown> = {};
-		for (const [key, val] of Object.entries(node)) {
-			const walked = walk(val);
-			if (walked !== val) mutated = true;
-			copy[key] = walked;
-		}
-		return mutated ? copy : node;
-	};
-
-	const value = walk(input);
-	return {
-		changed: replacedCount > 0,
-		replacedCount,
-		savedBytes,
-		value,
-	};
 }
 
 function inspectJsonForInlineMedia(
@@ -188,14 +131,14 @@ function inspectJsonForInlineMedia(
 
 function validSnapshotShape(parsed: unknown, version: string | null, seq: number | null): boolean {
 	if (version === null || !SUPPORTED_SNAPSHOT_VERSIONS.has(version)) return false;
-	if (!isPlainRecord(parsed) || !Array.isArray(parsed.sessions)) return false;
+	if (!isPlainJsonObject(parsed) || !Array.isArray(parsed.sessions)) return false;
 	if (seq === null || !Number.isInteger(seq) || seq < 0) return false;
 	if (parsed.version !== undefined && typeof parsed.version !== "string") return false;
 	if (parsed.reduceVersion !== undefined && typeof parsed.reduceVersion !== "string") return false;
 	if (parsed.recordTypes !== undefined && !Array.isArray(parsed.recordTypes)) return false;
 	for (const entry of parsed.sessions) {
 		if (!Array.isArray(entry) || entry.length < 2 || typeof entry[0] !== "string") return false;
-		if (!isPlainRecord(entry[1])) return false;
+		if (!isPlainJsonObject(entry[1])) return false;
 	}
 	return true;
 }
@@ -229,6 +172,11 @@ function tableExists(db: Database, name: string): boolean {
 		.query("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?")
 		.get(name) as { found: number } | null;
 	return row !== null;
+}
+
+function columnExists(db: Database, table: string, column: string): boolean {
+	const rows = db.query(`PRAGMA table_info(${table})`).all() as Array<{ readonly name: string }>;
+	return rows.some((row) => row.name === column);
 }
 
 export function inspectHarnessHistory(
@@ -288,8 +236,14 @@ export function inspectHarnessHistory(
 
 		const snapshot = parseSnapshot(row);
 		const snapMedia =
-			snapshot.valid && row.snapshot_state_json !== null
-				? inspectJsonForInlineMedia(row.snapshot_state_json, minImageBytes)
+			snapshot.valid &&
+			row.snapshot_state_json !== null &&
+			row.snapshot_state_json.length >= minImageBytes &&
+			hasMediaMarker(row.snapshot_state_json)
+				? (() => {
+						const stripped = stripSnapshotStateInlineMedia(snapshot.parsed, minImageBytes);
+						return { bytes: stripped.savedBytes, count: stripped.replacedCount };
+					})()
 				: { bytes: 0, count: 0 };
 		let inlineMediaCount = snapMedia.count;
 		let inlineMediaBytes = snapMedia.bytes;
@@ -375,6 +329,11 @@ export async function compactHarnessHistory(
 	const db = resolveClient(database);
 	const minImageBytes = options.minImageBytes ?? DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES;
 	const batchSize = Math.max(1, options.batchSize ?? DEFAULT_BATCH_SIZE);
+	const leaseExpiryGraceMs =
+		options.leaseExpiryGraceMs !== undefined && Number.isFinite(options.leaseExpiryGraceMs)
+			? Math.max(0, Math.floor(options.leaseExpiryGraceMs))
+			: DEFAULT_HARNESS_HISTORY_LEASE_EXPIRY_GRACE_MS;
+	const now = options.now ?? (() => Date.now());
 	const pruneBeforeSnapshot = options.pruneBeforeSnapshot ?? true;
 	const requireSnapshot = options.requireSnapshot ?? false;
 	const skipActive = options.skipActive ?? false;
@@ -388,14 +347,19 @@ export async function compactHarnessHistory(
 	let totalProcessed = 0;
 
 	const hasOffers = tableExists(db, "harness_log_offers");
+	const hasExpiresAt = columnExists(db, "harness_logs", "expires_at");
 	const logIds = db.query(`SELECT log_id FROM harness_logs ORDER BY log_id`).all() as Array<{
 		readonly log_id: string;
 	}>;
 
 	const selectHeaderStmt = db.query(
-		`SELECT log_id, deleted, released, wake_at, first_seq, head_seq, snapshot_seq,
-			snapshot_version, snapshot_state_json
-		 FROM harness_logs WHERE log_id = ?`,
+		hasExpiresAt
+			? `SELECT log_id, deleted, expires_at, released, wake_at, first_seq, head_seq, snapshot_seq,
+				snapshot_version, snapshot_state_json
+			 FROM harness_logs WHERE log_id = ?`
+			: `SELECT log_id, deleted, released, wake_at, first_seq, head_seq, snapshot_seq,
+				snapshot_version, snapshot_state_json
+			 FROM harness_logs WHERE log_id = ?`,
 	);
 	const pendingOfferStmt = hasOffers
 		? db.query(
@@ -422,34 +386,44 @@ export async function compactHarnessHistory(
 		`SELECT seq, record_json FROM harness_log_entries
 		 WHERE log_id = ? AND seq > ? ORDER BY seq LIMIT ? OFFSET ?`,
 	);
+	const selectEntryStmt = db.query(
+		`SELECT record_json FROM harness_log_entries WHERE log_id = ? AND seq = ?`,
+	);
 	const updateEntryStmt = db.query(
 		`UPDATE harness_log_entries SET record_json = ? WHERE log_id = ? AND seq = ?`,
 	);
 
-	const isActiveLog = (row: LogHeaderRow): boolean =>
-		row.deleted !== 0 ||
-		row.released === 0 ||
-		row.wake_at !== null ||
-		(pendingOfferStmt?.get(row.log_id) ?? null) !== null;
+	const isActiveLog = (row: LogHeaderRow): boolean => {
+		if (row.deleted !== 0 || row.wake_at !== null) return true;
+		if (row.released === 0) {
+			if (!hasExpiresAt || row.expires_at === null || row.expires_at === undefined) return true;
+			if (row.expires_at + leaseExpiryGraceMs > now()) return true;
+		}
+		return (pendingOfferStmt?.get(row.log_id) ?? null) !== null;
+	};
 
 	const pruneLog = db.transaction(
-		(logId: string): { readonly pruned: number; readonly bytes: number } => {
+		(
+			logId: string,
+			maxSnapshotSeq: number,
+		): { readonly bytes: number; readonly pruned: number } => {
+			if (!pruneBeforeSnapshot) return { bytes: 0, pruned: 0 };
 			const row = selectHeaderStmt.get(logId) as LogHeaderRow | null;
-			if (row === null) return { pruned: 0, bytes: 0 };
-			if (skipActive && isActiveLog(row)) return { pruned: 0, bytes: 0 };
-			const snapshot = parseSnapshot(row);
-			if (!snapshot.valid || row.snapshot_seq === null || !pruneBeforeSnapshot) {
-				return { pruned: 0, bytes: 0 };
-			}
-			const stats = supersededStatsStmt.get(logId, row.snapshot_seq) as {
+			if (row === null || row.snapshot_seq === null) return { bytes: 0, pruned: 0 };
+			if (skipActive && isActiveLog(row)) return { bytes: 0, pruned: 0 };
+			const targetSeq = Math.min(row.snapshot_seq, maxSnapshotSeq);
+			if (targetSeq <= 0) return { bytes: 0, pruned: 0 };
+			const stats = supersededStatsStmt.get(logId, targetSeq) as {
 				readonly entry_bytes: number;
 				readonly entry_count: number;
 			};
 			const pruned = Number(stats.entry_count ?? 0);
-			if (pruned === 0) return { pruned: 0, bytes: 0 };
-			deleteSupersededStmt.run(logId, row.snapshot_seq);
-			updateFirstSeqStmt.run(row.snapshot_seq + 1, logId);
-			return { pruned, bytes: Number(stats.entry_bytes ?? 0) };
+			if (pruned === 0) return { bytes: 0, pruned: 0 };
+			const snapshot = parseSnapshot(row);
+			if (!snapshot.valid) return { bytes: 0, pruned: 0 };
+			deleteSupersededStmt.run(logId, targetSeq);
+			updateFirstSeqStmt.run(targetSeq + 1, logId);
+			return { bytes: Number(stats.entry_bytes ?? 0), pruned };
 		},
 	);
 
@@ -462,17 +436,20 @@ export async function compactHarnessHistory(
 			readonly updated: boolean;
 		} => {
 			const row = selectHeaderStmt.get(logId) as LogHeaderRow | null;
-			if (row === null || row.snapshot_state_json === null) {
+			if (
+				row === null ||
+				row.snapshot_state_json === null ||
+				row.snapshot_state_json.length < minImageBytes ||
+				!hasMediaMarker(row.snapshot_state_json)
+			) {
 				return { replaced: 0, savedBytes: 0, updated: false };
 			}
 			if (skipActive && isActiveLog(row)) {
 				return { replaced: 0, savedBytes: 0, updated: false };
 			}
 			const snapshot = parseSnapshot(row);
-			if (!snapshot.valid || row.snapshot_state_json.length < minImageBytes) {
-				return { replaced: 0, savedBytes: 0, updated: false };
-			}
-			const stripped = stripInlineMediaData(snapshot.parsed, minImageBytes);
+			if (!snapshot.valid) return { replaced: 0, savedBytes: 0, updated: false };
+			const stripped = stripSnapshotStateInlineMedia(snapshot.parsed, minImageBytes);
 			if (!stripped.changed) return { replaced: 0, savedBytes: 0, updated: false };
 			const serialized = JSON.stringify(stripped.value);
 			if (serialized.length >= row.snapshot_state_json.length) {
@@ -492,24 +469,32 @@ export async function compactHarnessHistory(
 			logId: string,
 			seq: number,
 		): {
+			readonly activeAbort: boolean;
 			readonly replaced: number;
 			readonly savedBytes: number;
 			readonly updated: boolean;
 		} => {
-			const current = db
-				.query(`SELECT record_json FROM harness_log_entries WHERE log_id = ? AND seq = ?`)
-				.get(logId, seq) as { readonly record_json: string } | null;
+			if (skipActive) {
+				const header = selectHeaderStmt.get(logId) as LogHeaderRow | null;
+				if (header === null || isActiveLog(header)) {
+					return { activeAbort: true, replaced: 0, savedBytes: 0, updated: false };
+				}
+			}
+			const current = selectEntryStmt.get(logId, seq) as { readonly record_json: string } | null;
 			if (current === null || current.record_json.length < minImageBytes) {
-				return { replaced: 0, savedBytes: 0, updated: false };
+				return { activeAbort: false, replaced: 0, savedBytes: 0, updated: false };
 			}
 			const stripped = stripInlineMediaData(JSON.parse(current.record_json), minImageBytes);
-			if (!stripped.changed) return { replaced: 0, savedBytes: 0, updated: false };
+			if (!stripped.changed) {
+				return { activeAbort: false, replaced: 0, savedBytes: 0, updated: false };
+			}
 			const serialized = JSON.stringify(stripped.value);
 			if (serialized.length >= current.record_json.length) {
-				return { replaced: 0, savedBytes: 0, updated: false };
+				return { activeAbort: false, replaced: 0, savedBytes: 0, updated: false };
 			}
 			updateEntryStmt.run(serialized, logId, seq);
 			return {
+				activeAbort: false,
 				replaced: stripped.replacedCount,
 				savedBytes: current.record_json.length - serialized.length,
 				updated: true,
@@ -524,27 +509,48 @@ export async function compactHarnessHistory(
 			logsSkipped += 1;
 			continue;
 		}
-		const snapshot = parseSnapshot(row);
+		const observedSnapshotSeq = row.snapshot_seq;
+		const hasSnapshotMediaCandidate =
+			row.snapshot_state_json !== null &&
+			row.snapshot_state_json.length >= minImageBytes &&
+			hasMediaMarker(row.snapshot_state_json);
+		const supersededCount =
+			observedSnapshotSeq !== null && observedSnapshotSeq > 0
+				? Number(
+						(
+							supersededStatsStmt.get(logId, observedSnapshotSeq) as {
+								readonly entry_count: number;
+							}
+						).entry_count ?? 0,
+					)
+				: 0;
+		const snapshot =
+			requireSnapshot || hasSnapshotMediaCandidate || supersededCount > 0
+				? parseSnapshot(row)
+				: { parsed: undefined, valid: false };
 		if (requireSnapshot && !snapshot.valid) {
 			logsSkipped += 1;
 			continue;
 		}
 		totalProcessed += 1;
 
-		const compactedSnap = maybeCompactSnapshot(logId);
-		if (compactedSnap.updated) {
-			snapshotsUpdated += 1;
-			inlineMediaReplaced += compactedSnap.replaced;
-			reclaimedJsonBytes += compactedSnap.savedBytes;
+		if (snapshot.valid && hasSnapshotMediaCandidate) {
+			const compactedSnap = maybeCompactSnapshot(logId);
+			if (compactedSnap.updated) {
+				snapshotsUpdated += 1;
+				inlineMediaReplaced += compactedSnap.replaced;
+				reclaimedJsonBytes += compactedSnap.savedBytes;
+			}
 		}
 
 		if (
 			options.episodeArchiver !== undefined &&
 			pruneBeforeSnapshot &&
 			snapshot.valid &&
-			row.snapshot_seq !== null
+			observedSnapshotSeq !== null &&
+			supersededCount > 0
 		) {
-			const supersededRows = selectSupersededStmt.all(logId, row.snapshot_seq) as Array<{
+			const supersededRows = selectSupersededStmt.all(logId, observedSnapshotSeq) as Array<{
 				readonly record_json: string;
 				readonly seq: number;
 			}>;
@@ -558,32 +564,48 @@ export async function compactHarnessHistory(
 				});
 			}
 		}
-		const pruned = pruneLog(logId);
-		if (pruned.pruned > 0) {
-			entriesPruned += pruned.pruned;
-			reclaimedJsonBytes += pruned.bytes;
+		if (
+			pruneBeforeSnapshot &&
+			snapshot.valid &&
+			observedSnapshotSeq !== null &&
+			supersededCount > 0
+		) {
+			const pruned = pruneLog(logId, observedSnapshotSeq);
+			if (pruned.pruned > 0) {
+				entriesPruned += pruned.pruned;
+				reclaimedJsonBytes += pruned.bytes;
+			}
 		}
 		await yieldToEventLoop();
 
-		const minSeq = snapshot.valid && row.snapshot_seq !== null ? row.snapshot_seq : 0;
+		const minSeq = snapshot.valid && observedSnapshotSeq !== null ? observedSnapshotSeq : 0;
 		let offset = 0;
 		for (;;) {
+			if (skipActive) {
+				const freshHeader = selectHeaderStmt.get(logId) as LogHeaderRow | null;
+				if (freshHeader === null || isActiveLog(freshHeader)) break;
+			}
 			const batch = selectEntriesStmt.all(logId, minSeq, batchSize, offset) as Array<{
 				readonly record_json: string;
 				readonly seq: number;
 			}>;
 			if (batch.length === 0) break;
+			let abortedForActive = false;
 			for (const entry of batch) {
 				if (entry.record_json.length < minImageBytes) continue;
 				if (!hasMediaMarker(entry.record_json)) continue;
 				const updated = updateEntry(logId, entry.seq);
+				if (updated.activeAbort) {
+					abortedForActive = true;
+					break;
+				}
 				if (updated.updated) {
 					entriesUpdated += 1;
 					inlineMediaReplaced += updated.replaced;
 					reclaimedJsonBytes += updated.savedBytes;
 				}
 			}
-			if (batch.length < batchSize) break;
+			if (abortedForActive || batch.length < batchSize) break;
 			// Re-scan from the same offset when entries are updated in place (row count is stable).
 			offset += batch.length;
 			await yieldToEventLoop();

@@ -10,9 +10,11 @@ export { createDrizzleMetadataStore } from "./drizzle-metadata-store.ts";
 export { createDrizzleSessionIndexStore } from "./drizzle-session-index-store.ts";
 export {
 	compactHarnessHistory,
+	DEFAULT_HARNESS_HISTORY_LEASE_EXPIRY_GRACE_MS,
 	DEFAULT_HARNESS_HISTORY_MIN_IMAGE_BYTES,
 	inspectHarnessHistory,
 	stripInlineMediaData,
+	stripSnapshotStateInlineMedia,
 	type CompactHarnessHistoryOptions,
 	type CompactHarnessHistoryResult,
 	type EpisodeArchiverEntry,
