@@ -56,8 +56,6 @@ function TakeoverProbe({ targetId }: { readonly targetId: string }) {
 	return null;
 }
 
-function FakeHtmlIFrameElement() {}
-
 const plugin: PluginSummary = {
 	apiVersion: "1",
 	config: {},
@@ -570,7 +568,6 @@ describe("built-in plugin panels", () => {
 		const prevWin = (globalThis as Record<string, unknown>).window;
 		const prevDoc = (globalThis as Record<string, unknown>).document;
 		const prevWs = (globalThis as Record<string, unknown>).WebSocket;
-		const prevHtmlEl = (globalThis as Record<string, unknown>).HTMLElement;
 
 		class FakeWebSocket {
 			static readonly CONNECTING = 0;
@@ -615,145 +612,26 @@ describe("built-in plugin panels", () => {
 			}
 		}
 
-		interface FakeNode {
-			addEventListener(): void;
-			appendChild(child: FakeNode): FakeNode;
-			children: FakeNode[];
-			getBoundingClientRect(): {
-				bottom: number;
-				height: number;
-				left: number;
-				right: number;
-				top: number;
-				width: number;
-				x: number;
-				y: number;
-			};
-			scrollLeft: number;
-			scrollTop: number;
-			insertBefore(child: FakeNode): FakeNode;
-			namespaceURI?: string;
-			nodeType: number;
-			nodeValue?: string;
-			ownerDocument: unknown;
-			removeAttribute(): void;
-			removeChild(child: FakeNode): FakeNode;
-			removeEventListener(): void;
-			setAttribute(): void;
-			style: Record<string, unknown>;
-			tagName?: string;
-		}
-
-		const doc: {
-			activeElement: null;
-			addEventListener(): void;
-			body?: FakeNode;
-			createElement(tag: string): FakeNode;
-			createElementNS(_ns: string, tag: string): FakeNode;
-			createTextNode(text: string): FakeNode;
-			defaultView?: unknown;
-			documentElement?: FakeNode;
-			nodeType: number;
-			removeEventListener(): void;
-			visibilityState: string;
-		} = {
-			activeElement: null,
-			addEventListener() {},
-			createElement(tag: string): FakeNode {
-				return {
-					addEventListener() {},
-					appendChild(c) {
-						this.children.push(c);
-						return c;
-					},
-					children: [],
-					getBoundingClientRect: () => ({
-						bottom: 0,
-						height: 0,
-						left: 0,
-						right: 0,
-						top: 0,
-						width: 0,
-						x: 0,
-						y: 0,
-					}),
-					scrollLeft: 0,
-					scrollTop: 0,
-					insertBefore(c) {
-						this.children.push(c);
-						return c;
-					},
-					namespaceURI: "http://www.w3.org/1999/xhtml",
-					nodeType: 1,
-					ownerDocument: doc,
-					removeAttribute() {},
-					removeChild(c) {
-						return c;
-					},
-					removeEventListener() {},
-					setAttribute() {},
-					style: {},
-					tagName: tag.toUpperCase(),
-				};
-			},
-			createElementNS(_ns: string, tag: string) {
-				return doc.createElement(tag);
-			},
-			createTextNode(text: string): FakeNode {
-				return {
-					addEventListener() {},
-					appendChild(c) {
-						return c;
-					},
-					children: [],
-					getBoundingClientRect: () => ({
-						bottom: 0,
-						height: 0,
-						left: 0,
-						right: 0,
-						top: 0,
-						width: 0,
-						x: 0,
-						y: 0,
-					}),
-					scrollLeft: 0,
-					scrollTop: 0,
-					insertBefore(c) {
-						return c;
-					},
-					nodeType: 3,
-					nodeValue: text,
-					ownerDocument: doc,
-					removeAttribute() {},
-					removeChild(c) {
-						return c;
-					},
-					removeEventListener() {},
-					setAttribute() {},
-					style: {},
-				};
-			},
-			nodeType: 9,
-			removeEventListener() {},
-			visibilityState: "visible",
+		// @ts-expect-error jsdom ships no type declarations
+		const { JSDOM } = (await import("jsdom")) as unknown as {
+			JSDOM: new (html: string, options: { url: string }) => { window: Window & typeof globalThis };
 		};
-		doc.body = doc.createElement("body");
-		doc.documentElement = doc.body;
-		const win = {
-			addEventListener() {},
-			document: doc,
-			removeEventListener() {},
-			event: undefined,
-			HTMLIFrameElement: FakeHtmlIFrameElement,
-			location: { host: "127.0.0.1:7420", protocol: "http:" },
-		};
-		doc.defaultView = win;
+		const { window: win } = new JSDOM("<!doctype html><body></body>", {
+			url: "http://127.0.0.1:7420/",
+		});
+		const doc = win.document;
 
 		(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 		(globalThis as Record<string, unknown>).window = win;
 		(globalThis as Record<string, unknown>).document = doc;
 		(globalThis as Record<string, unknown>).WebSocket = FakeWebSocket;
-		(globalThis as Record<string, unknown>).HTMLElement = FakeHtmlIFrameElement;
+		// The UI primitives look DOM classes up as globals (HTMLElement, MutationObserver, …).
+		const domGlobals = Object.getOwnPropertyNames(win).filter(
+			(key) => /^[A-Z]/u.test(key) && !(key in globalThis),
+		);
+		for (const key of domGlobals) {
+			(globalThis as Record<string, unknown>)[key] = (win as unknown as Record<string, unknown>)[key];
+		}
 
 		try {
 			const rpcCounts = new Map<string, number>();
@@ -762,7 +640,7 @@ describe("built-in plugin panels", () => {
 			const TokensPanel = deviceControlUi.panels[2]!.component;
 
 			const container = doc.createElement("div");
-			const root = createRoot(container as unknown as Element);
+			const root = createRoot(container);
 
 			const renderHostTurn = async (turn: number, targetId: string, withTakeover: boolean) => {
 				const dcPlugin: PluginSummary = {
@@ -887,8 +765,8 @@ describe("built-in plugin panels", () => {
 			else (globalThis as Record<string, unknown>).document = prevDoc;
 			if (prevWs === undefined) delete (globalThis as Record<string, unknown>).WebSocket;
 			else (globalThis as Record<string, unknown>).WebSocket = prevWs;
-			if (prevHtmlEl === undefined) delete (globalThis as Record<string, unknown>).HTMLElement;
-			else (globalThis as Record<string, unknown>).HTMLElement = prevHtmlEl;
+			for (const key of domGlobals) delete (globalThis as Record<string, unknown>)[key];
+			win.close();
 		}
 	});
 });
