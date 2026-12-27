@@ -3,38 +3,35 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { Inbox } from "lucide-react";
-import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { RequestsSidebar } from "../requests-sidebar";
+import { inboxFeedQueryOptions } from "../../../(inbox)/_modules/inbox-data";
+import { InboxSidebarContent } from "../../../(inbox)/_modules/inbox-sidebar-content";
 import type { Destination } from "./types";
 
-function startOfLocalDayIso(): string {
-	const now = new Date();
-	now.setHours(0, 0, 0, 0);
-	return now.toISOString();
-}
-
 function useInboxBadge(): number {
-	const inbox = useQuery(
-		orpc.admin.inbox.list.queryOptions({
-			input: { handledSince: startOfLocalDayIso() },
-		}),
-	);
+	const inbox = useQuery(inboxFeedQueryOptions());
 	if (inbox.isError || inbox.isPending) return 0;
 	return inbox.data?.items.length ?? 0;
 }
 
+function selectedInboxId(pathname: string): string | undefined {
+	const prefix = "/inbox/";
+	if (!pathname.startsWith(prefix)) return undefined;
+	const raw = pathname.slice(prefix.length).split("/")[0];
+	if (!raw) return undefined;
+	try {
+		return decodeURIComponent(raw);
+	} catch {
+		return raw;
+	}
+}
+
 function InboxSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
-	const prefix = "/inbox/";
-	const selectedId = pathname.startsWith(prefix)
-		? decodeURIComponent(pathname.slice(prefix.length).split("/")[0] ?? "")
-		: undefined;
+	const selectedId = selectedInboxId(pathname);
 	return (
-		<RequestsSidebar
-			basePath="/inbox"
+		<InboxSidebarContent
 			onNavigate={onNavigate}
-			title={m.shell_nav_inbox()}
 			{...(selectedId ? { selectedId } : {})}
 		/>
 	);
