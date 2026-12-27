@@ -18,7 +18,14 @@ import {
 	DialogTitle as UiDialogTitle,
 } from "@ui-sdk/react/dialog";
 import { LoaderCircle, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+	type KeyboardEvent,
+	type ReactNode,
+} from "react";
 import { useCompactViewport } from "../lib/hooks/use-compact.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
@@ -84,6 +91,10 @@ export interface PaletteItem {
 	title: string;
 	detail?: string;
 	actions?: readonly PaletteItemAction[];
+	/** Provider already matched this item against the query; never filtered out by title/detail. */
+	matched?: boolean;
+	/** Selecting this item does not close the palette (e.g. retry rows). */
+	keepOpen?: boolean;
 	run: () => void;
 }
 
@@ -105,7 +116,7 @@ export function filterPaletteItems(
 	const needle = query.trim().toLowerCase();
 	return items.filter((item) => {
 		if (filter !== "all" && item.group !== filter) return false;
-		if (needle.length === 0) return true;
+		if (needle.length === 0 || item.matched === true) return true;
 		return (
 			item.title.toLowerCase().includes(needle) ||
 			(item.detail?.toLowerCase().includes(needle) ?? false)
@@ -265,11 +276,7 @@ export function CommandPalette({
 					{actionTarget === null ? (
 						<div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-5 py-2.5">
 							{PALETTE_FILTERS.map((key) => (
-								<Chip
-									key={key}
-									selected={filter === key}
-									onSelectedChange={() => setFilter(key)}
-								>
+								<Chip key={key} selected={filter === key} onSelectedChange={() => setFilter(key)}>
 									{t(FILTER_LABEL_KEY[key])}
 								</Chip>
 							))}
@@ -290,7 +297,9 @@ export function CommandPalette({
 					<CommandStatus className="sr-only">
 						{loading
 							? t("loading")
-							: t("resultCount", { count: actionTarget ? (actionTarget.actions?.length ?? 0) : visible.length })}
+							: t("resultCount", {
+									count: actionTarget ? (actionTarget.actions?.length ?? 0) : visible.length,
+								})}
 					</CommandStatus>
 
 					<CommandList className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -308,7 +317,9 @@ export function CommandPalette({
 										className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
 									>
 										<span className="min-w-0 flex-1 truncate">{action.label}</span>
-										<Kbd keys="Enter" className="hidden group-data-highlighted:inline-flex" />
+										<span className="shrink-0 touch:hidden">
+											<Kbd keys="Enter" className="hidden group-data-highlighted:inline-flex" />
+										</span>
 									</CommandItem>
 								))}
 							</CommandGroup>
@@ -325,7 +336,7 @@ export function CommandPalette({
 											label={item.title}
 											onSelect={() => {
 												item.run();
-												onOpenChange(false);
+												if (item.keepOpen !== true) onOpenChange(false);
 											}}
 											className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
 										>
@@ -338,10 +349,9 @@ export function CommandPalette({
 													{item.detail}
 												</span>
 											) : null}
-											<Kbd
-												keys="Enter"
-												className="ms-auto hidden group-data-highlighted:inline-flex"
-											/>
+											<span className="ms-auto shrink-0 touch:hidden">
+												<Kbd keys="Enter" className="hidden group-data-highlighted:inline-flex" />
+											</span>
 										</CommandItem>
 									))}
 								</CommandGroup>

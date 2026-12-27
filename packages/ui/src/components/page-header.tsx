@@ -7,13 +7,7 @@ import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 import { IconButton } from "./icon-button.tsx";
-import {
-	Menu,
-	MenuContent,
-	MenuItem,
-	MenuSeparator,
-	MenuTrigger,
-} from "./menu.tsx";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "./menu.tsx";
 
 export const pageHeaderMessages = {
 	moreActions: "More actions",
@@ -38,6 +32,7 @@ export interface PageHeaderAction {
 	loading?: boolean;
 	pressed?: boolean;
 	badge?: number;
+	overflow?: boolean;
 }
 
 export interface PageHeaderProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
@@ -53,6 +48,7 @@ export interface PageHeaderProps extends Omit<HTMLAttributes<HTMLElement>, "titl
 }
 
 const MAX_DESKTOP_SECONDARY = 3;
+const MAX_COMPACT_VISIBLE = 2;
 
 function formatBadge(count: number): string {
 	return count > 99 ? "99+" : String(count);
@@ -64,32 +60,71 @@ export function partitionHeaderActions(
 ): {
 	primary: PageHeaderAction | undefined;
 	visibleSecondary: PageHeaderAction[];
+	toggles: PageHeaderAction[];
+	compactVisible: PageHeaderAction[];
 	overflow: PageHeaderAction[];
 } {
 	if (!actions || actions.length === 0) {
-		return { primary: undefined, visibleSecondary: [], overflow: [] };
-	}
-	const primary = actions.find((action) => action.primary === true);
-	const secondary = actions.filter((action) => action !== primary);
-
-	if (compact) {
-		// Compact headers keep only the primary action icon-only beside overflow so the title
-		// always keeps at least 8 characters.
 		return {
-			primary,
+			primary: undefined,
 			visibleSecondary: [],
-			overflow: secondary,
+			toggles: [],
+			compactVisible: [],
+			overflow: [],
 		};
 	}
 
+	const forcedOverflow = new Set(actions.filter((a) => a.overflow === true).map((a) => a.id));
+	const candidates = actions.filter((a) => !forcedOverflow.has(a.id));
+
+	if (compact) {
+		// Compact (C-PH-02): at most 2 visible icon-only actions chosen as:
+		// primary, then non-overflow destructive (a stop must not hide), then array order.
+		const picked: PageHeaderAction[] = [];
+		const addIfRoom = (action: PageHeaderAction | undefined) => {
+			if (!action || picked.includes(action) || picked.length >= MAX_COMPACT_VISIBLE) return;
+			picked.push(action);
+		};
+		const primary = candidates.find((a) => a.primary === true);
+		addIfRoom(primary);
+		for (const action of candidates) {
+			if (action.destructive) addIfRoom(action);
+		}
+		for (const action of candidates) {
+			addIfRoom(action);
+		}
+		const pickedSet = new Set(picked);
+		const overflow = actions.filter((a) => !pickedSet.has(a));
+		return {
+			primary,
+			visibleSecondary: [],
+			toggles: [],
+			compactVisible: picked,
+			overflow,
+		};
+	}
+
+	const primary = candidates.find((a) => a.primary === true);
+	const toggles = candidates.filter((a) => a !== primary && a.pressed !== undefined);
+	const secondary = candidates.filter((a) => a !== primary && a.pressed === undefined);
+	const visibleSecondary = secondary.slice(0, MAX_DESKTOP_SECONDARY);
+	const overflowSecondary = secondary.slice(MAX_DESKTOP_SECONDARY);
+	const overflowSet = new Set([
+		...actions.filter((a) => a.overflow === true),
+		...overflowSecondary,
+	]);
+	const overflow = actions.filter((a) => overflowSet.has(a));
+
 	return {
 		primary,
-		visibleSecondary: secondary.slice(0, MAX_DESKTOP_SECONDARY),
-		overflow: secondary.slice(MAX_DESKTOP_SECONDARY),
+		visibleSecondary,
+		toggles,
+		compactVisible: [],
+		overflow,
 	};
 }
 
-function renderActionBadge(badge: number | undefined) {
+function renderInlineBadge(badge: number | undefined) {
 	if (badge === undefined || badge <= 0) return null;
 	return (
 		<span
@@ -101,10 +136,31 @@ function renderActionBadge(badge: number | undefined) {
 	);
 }
 
-function renderOverflowMenu(
-	overflow: readonly PageHeaderAction[],
-	moreLabel: string,
-) {
+function renderIconAction(action: PageHeaderAction) {
+	return (
+		<div key={action.id} className="relative inline-flex shrink-0">
+			<IconButton
+				label={action.label}
+				icon={action.icon}
+				loading={action.loading}
+				disabled={action.disabled}
+				pressed={action.pressed}
+				onClick={action.onSelect}
+				render={action.render}
+			/>
+			{action.badge !== undefined && action.badge > 0 ? (
+				<span
+					aria-hidden="true"
+					className="pointer-events-none absolute -top-0.5 -end-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-xs font-semibold text-background tabular-nums"
+				>
+					{formatBadge(action.badge)}
+				</span>
+			) : null}
+		</div>
+	);
+}
+
+function renderOverflowMenu(overflow: readonly PageHeaderAction[], moreLabel: string) {
 	const regular = overflow.filter((action) => !action.destructive);
 	const destructive = overflow.filter((action) => action.destructive);
 	return (
@@ -158,8 +214,17 @@ export function PageHeader({
 	const t = useMessages("pageHeader", pageHeaderMessages, labels);
 	const Heading = headingLevel === 1 ? "h1" : "h2";
 	const metaItems = meta?.filter((item) => item !== null && item !== undefined && item !== false);
-	const { primary, visibleSecondary, overflow } = partitionHeaderActions(actions, compact);
-	const hasControls = extra != null || primary !== undefined || visibleSecondary.length > 0 || overflow.length > 0;
+	const { primary, visibleSecondary, toggles, compactVisible, overflow } = partitionHeaderActions(
+		actions,
+		compact,
+	);
+	const hasControls =
+		(!compact && extra != null) ||
+		primary !== undefined ||
+		visibleSecondary.length > 0 ||
+		toggles.length > 0 ||
+		compactVisible.length > 0 ||
+		overflow.length > 0;
 
 	return (
 		<header
@@ -209,59 +274,46 @@ export function PageHeader({
 					{!compact && extra != null ? (
 						<div className="flex shrink-0 items-center gap-2">{extra}</div>
 					) : null}
-					{visibleSecondary.map((action) => (
-						<Button
-							key={action.id}
-							size="sm"
-							variant={action.destructive ? "danger" : "secondary"}
-							leadingIcon={action.icon}
-							loading={action.loading}
-							disabled={action.disabled}
-							aria-pressed={action.pressed}
-							onClick={action.onSelect}
-							render={action.render}
-						>
-							<span>{action.label}</span>
-							{renderActionBadge(action.badge)}
-						</Button>
-					))}
-					{primary !== undefined ? (
-						compact ? (
-							<div className="relative inline-flex shrink-0">
-								<IconButton
-									label={primary.label}
-									icon={primary.icon}
-									loading={primary.loading}
-									disabled={primary.disabled}
-									pressed={primary.pressed}
-									onClick={primary.onSelect}
-									render={primary.render}
-								/>
-								{primary.badge !== undefined && primary.badge > 0 ? (
-									<span
-										aria-hidden="true"
-										className="pointer-events-none absolute -top-0.5 -end-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-xs font-semibold text-background tabular-nums"
+					{compact ? (
+						compactVisible.map(renderIconAction)
+					) : (
+						<>
+							{visibleSecondary.map((action) => (
+								<Button
+									key={action.id}
+									size="sm"
+									variant={action.destructive ? "danger" : "secondary"}
+									leadingIcon={action.icon}
+									loading={action.loading}
+									disabled={action.disabled}
+									onClick={action.onSelect}
+									render={action.render}
+								>
+									<span>{action.label}</span>
+									{renderInlineBadge(action.badge)}
+								</Button>
+							))}
+							{primary !== undefined ? (
+								primary.pressed !== undefined ? (
+									renderIconAction(primary)
+								) : (
+									<Button
+										size="sm"
+										variant="primary"
+										leadingIcon={primary.icon}
+										loading={primary.loading}
+										disabled={primary.disabled}
+										onClick={primary.onSelect}
+										render={primary.render}
 									>
-										{formatBadge(primary.badge)}
-									</span>
-								) : null}
-							</div>
-						) : (
-							<Button
-								size="sm"
-								variant="primary"
-								leadingIcon={primary.icon}
-								loading={primary.loading}
-								disabled={primary.disabled}
-								aria-pressed={primary.pressed}
-								onClick={primary.onSelect}
-								render={primary.render}
-							>
-								<span>{primary.label}</span>
-								{renderActionBadge(primary.badge)}
-							</Button>
-						)
-					) : null}
+										<span>{primary.label}</span>
+										{renderInlineBadge(primary.badge)}
+									</Button>
+								)
+							) : null}
+							{toggles.map(renderIconAction)}
+						</>
+					)}
 					{overflow.length > 0 ? renderOverflowMenu(overflow, t("moreActions")) : null}
 				</div>
 			) : null}

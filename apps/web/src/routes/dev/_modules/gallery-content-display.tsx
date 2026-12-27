@@ -87,12 +87,7 @@ export function RunLedgerSection({ locale }: GallerySectionProps) {
 			title: t(m.gallery_demo_ledger_diff_title),
 			meta: "5s",
 			outputKind: "diff",
-			output: (
-				<CodeBlock
-					code={"- timeoutSeconds: 30\n+ timeoutSeconds: 60"}
-					label="policy.diff"
-				/>
-			),
+			output: <CodeBlock code={"- timeoutSeconds: 30\n+ timeoutSeconds: 60"} label="policy.diff" />,
 		},
 		{
 			id: "s3",
@@ -131,11 +126,7 @@ export function RunLedgerSection({ locale }: GallerySectionProps) {
 					]}
 				/>
 			</div>
-			<RunLedger
-				label={t(m.gallery_demo_ledger_summary)}
-				steps={steps}
-				density={density}
-			/>
+			<RunLedger label={t(m.gallery_demo_ledger_summary)} steps={steps} density={density} />
 			<RunLedger
 				label={t(m.gallery_demo_ledger_summary)}
 				steps={steps.slice(0, 3)}
@@ -184,7 +175,11 @@ export function KeyValueSection({ locale }: GallerySectionProps) {
 						value: "https://example.invalid/v1",
 						mono: true,
 					},
-					{ id: "updated", label: t(m.gallery_demo_kv_updated), value: t(m.gallery_demo_meta_today) },
+					{
+						id: "updated",
+						label: t(m.gallery_demo_kv_updated),
+						value: t(m.gallery_demo_meta_today),
+					},
 				]}
 			/>
 		</div>
@@ -350,10 +345,7 @@ export function ResizableSection({ locale }: GallerySectionProps) {
 				>
 					{t(m.gallery_demo_resizable_left)}
 				</ResizablePanel>
-				<ResizableHandle
-					aria-label={t(m.gallery_demo_resizable_hint)}
-					className="w-[5px] cursor-col-resize bg-border outline-none hover:bg-line2 focus-visible:bg-accent-ink"
-				/>
+				<ResizableHandle aria-label={t(m.gallery_demo_resizable_hint)} />
 				<ResizablePanel
 					defaultSize={50}
 					minSize={25}

@@ -63,7 +63,12 @@ export interface MenuProps {
 	children: ReactNode;
 }
 
-export function Menu({ open: controlledOpen, defaultOpen = false, onOpenChange, children }: MenuProps) {
+export function Menu({
+	open: controlledOpen,
+	defaultOpen = false,
+	onOpenChange,
+	children,
+}: MenuProps) {
 	const compact = useCompactViewport();
 	const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
 	const open = controlledOpen ?? uncontrolledOpen;
@@ -141,13 +146,14 @@ export function MenuTrigger({
 			}>(render)
 		) {
 			const originalOnClick = render.props.onClick;
-			const mergedRef = composeRefs(
-				ref as Ref<HTMLElement> | undefined,
-				render.props.ref,
-			);
+			const mergedRef = composeRefs(ref as Ref<HTMLElement> | undefined, render.props.ref);
 			const elementProps = {
 				...props,
-				...(disabled !== undefined ? { disabled } : render.props.disabled !== undefined ? { disabled: render.props.disabled } : {}),
+				...(disabled !== undefined
+					? { disabled }
+					: render.props.disabled !== undefined
+						? { disabled: render.props.disabled }
+						: {}),
 				className: cn(
 					render.props.className,
 					typeof className === "string" ? className : undefined,
@@ -231,6 +237,7 @@ export function MenuContent({
 			<>
 				<UiDrawerBackdrop className="fixed inset-0 z-60 bg-scrim transition-opacity duration-220 ease-drawer data-starting-style:opacity-0 data-ending-style:opacity-0" />
 				<UiDrawerContent
+					onKeyDown={(event) => handleCompactMenuKeyDown(event, typeaheadRef)}
 					className={cn(
 						"flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",
 						className,
@@ -248,11 +255,7 @@ export function MenuContent({
 						</UiDrawerTitle>
 						<UiDrawerClose render={<IconButton label={t("close")} size="md" icon={<X />} />} />
 					</header>
-					<div
-						role="menu"
-						onKeyDown={(event) => handleCompactMenuKeyDown(event, typeaheadRef)}
-						className="min-h-0 flex-1 overflow-y-auto p-2"
-					>
+					<div role="menu" className="min-h-0 flex-1 overflow-y-auto p-2">
 						{children}
 					</div>
 				</UiDrawerContent>
@@ -300,9 +303,7 @@ export function MenuGroupLabel({
 	const classes = cn("px-2 py-1 text-xs font-medium text-muted-foreground", className);
 	if (ctx?.compact) {
 		return (
-			<div className={classes}>
-				{typeof props.children === "function" ? null : props.children}
-			</div>
+			<div className={classes}>{typeof props.children === "function" ? null : props.children}</div>
 		);
 	}
 	return <UiMenuGroupLabel {...props} className={classes} />;

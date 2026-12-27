@@ -21,17 +21,26 @@ export function handleCompactMenuKeyDown(
 
 	if (event.key === "ArrowDown") {
 		event.preventDefault();
-		items[(currentIndex + 1 + items.length) % items.length]?.focus();
+		const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % items.length;
+		items[nextIndex]?.focus();
 	} else if (event.key === "ArrowUp") {
 		event.preventDefault();
-		items[(currentIndex - 1 + items.length) % items.length]?.focus();
+		const prevIndex =
+			currentIndex === -1 ? items.length - 1 : (currentIndex - 1 + items.length) % items.length;
+		items[prevIndex]?.focus();
 	} else if (event.key === "Home") {
 		event.preventDefault();
 		items[0]?.focus();
 	} else if (event.key === "End") {
 		event.preventDefault();
 		items[items.length - 1]?.focus();
-	} else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+	} else if (
+		event.key.length === 1 &&
+		event.key !== " " &&
+		!event.ctrlKey &&
+		!event.metaKey &&
+		!event.altKey
+	) {
 		window.clearTimeout(typeaheadRef.current.timer);
 		typeaheadRef.current.text += event.key.toLowerCase();
 		typeaheadRef.current.timer = window.setTimeout(() => {
