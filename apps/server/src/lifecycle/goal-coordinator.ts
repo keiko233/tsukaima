@@ -48,6 +48,7 @@ import {
 import { GoalService, type ExternalGoalEvent } from "../services/goals/goal-service.ts";
 import { goalStepModelTraceFields } from "../services/goals/goal-step-trace.ts";
 import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
+import { GoalLiveSessionPool } from "../services/goals/live-device-goal-pool.ts";
 import { runLiveDeviceGoalTurn } from "../services/goals/live-device-goal-turn.ts";
 import { createPluginHostRealtimeBroker } from "../services/realtime/realtime-plugin-broker.ts";
 import type { HookBus } from "../services/hook-bus.ts";
@@ -214,6 +215,7 @@ export class LifecycleGoalCoordinator {
 	/** Fed by the dynamic plugin-tool bridge; lets the runner see tool calls inside a step. */
 	readonly toolActivity = new GoalToolActivityBus();
 	readonly notebookNudger: GoalNotebookNudger;
+	private readonly liveSessionPool = new GoalLiveSessionPool();
 	private readonly log: Logger;
 	private disposeExternalEventHook: (() => void) | undefined;
 
@@ -253,7 +255,10 @@ export class LifecycleGoalCoordinator {
 			writer,
 		});
 		const emitUpdate = (goal: GoalRecord, event?: GoalEvent): void => {
-			if (goal.status !== "running") this.notebookNudger.forget(goal.durableConversationId);
+			if (goal.status !== "running") {
+				this.notebookNudger.forget(goal.durableConversationId);
+				void this.liveSessionPool.evictGoal(goal.id, `goal_${goal.status}`).catch(() => undefined);
+			}
 			updateSink(goal, event);
 		};
 
@@ -279,6 +284,7 @@ export class LifecycleGoalCoordinator {
 			repo,
 		});
 
+		const liveSessionPool = this.liveSessionPool;
 		const liveBroker = createPluginHostRealtimeBroker(deps.pluginHost);
 		const modelPort: GoalModelTurnPort = {
 			async runGoalTurn({ goal, images, prompt, signal, traceStep }) {
@@ -297,6 +303,7 @@ export class LifecycleGoalCoordinator {
 						...(images === undefined || images.length === 0 ? {} : { images }),
 						modelRoleResolver: deps.modelRoleResolver,
 						prompt,
+						sessionPool: liveSessionPool,
 						signal,
 						...(deps.targetLease === undefined ? {} : { targetLease: deps.targetLease }),
 						...(traceStep === undefined ? {} : { traceStep }),
@@ -408,5 +415,6 @@ export class LifecycleGoalCoordinator {
 		this.disposeExternalEventHook = undefined;
 		this.notebookNudger.dispose();
 		await this.service.stop();
+		await this.liveSessionPool.shutdown().catch(() => undefined);
 	}
 }

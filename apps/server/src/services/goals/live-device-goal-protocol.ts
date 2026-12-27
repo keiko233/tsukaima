@@ -1,17 +1,12 @@
-import { convertSchemaToJsonSchema, type AnyTool, type ContentPart } from "@tanstack/ai";
 import { MODEL_CAPABILITIES, type PluginLiveInteractionTool } from "@tsukaima/sdk";
-import { GEMINI_LIVE_FALLBACK_MODEL } from "../ai-provider-live-gemini.ts";
+import {
+	GEMINI_LIVE_1_MODEL,
+	GEMINI_LIVE_DUPLEX_MODEL,
+	GEMINI_LIVE_FALLBACK_MODEL,
+} from "../ai-provider-live-gemini.ts";
 import type { ResolvedModelRole } from "../model-role-routing.ts";
 import type { RealtimeSessionModelBroker } from "../realtime/realtime-session-core.ts";
-import type {
-	RealtimeWsBridgeScheduler,
-	RealtimeWsDict,
-	RealtimeWsFunctionCall,
-	RealtimeWsFunctionResult,
-} from "../realtime/realtime-ws-bridge.ts";
-import type { GoalTargetLeasePort } from "./goal-runner.ts";
-
-const MAX_TOOL_RESULT_STRING_CHARS = 8_000;
+import type { RealtimeWsBridgeScheduler, RealtimeWsDict } from "../realtime/realtime-ws-bridge.ts";
 
 export const GOAL_VERDICT_PREFIX =
 	/^(?:GOAL_DONE|GOAL_WAIT|GOAL_ATTENTION|GOAL_CONTINUE|GOAL_FAST_SUBGOAL):/mu;
@@ -21,10 +16,14 @@ export const MUTATING_DEVICE_TOOLS = new Set<string>([
 	"device-control.act",
 	"device_exec",
 	"device-control.exec",
+	"device_ground_and_act",
+	"device-control.ground_and_act",
 	"device_policy",
 	"device-control.policy",
 	"device_autopilot",
 	"device-control.autopilot",
+	"device_servo_drag",
+	"device-control.servo_drag",
 ]);
 
 export const LIVE_DEVICE_GOAL_SYSTEM_INSTRUCTION = [
@@ -63,81 +62,6 @@ export function quotaFallbackModelId(error: unknown, currentModelId: string): st
 			? error.fallbackModelId.trim()
 			: GEMINI_LIVE_FALLBACK_MODEL;
 	return preferred === currentModelId ? undefined : preferred;
-}
-
-export function toLiveInteractionTools(
-	tools: readonly AnyTool[],
-): readonly PluginLiveInteractionTool[] {
-	return tools.map((tool) => {
-		const converted =
-			tool.inputSchema === undefined ? undefined : convertSchemaToJsonSchema(tool.inputSchema);
-		const parameters: Readonly<Record<string, unknown>> = isRecord(converted)
-			? {
-					...converted,
-					...(converted.type === undefined ? { type: "object" } : {}),
-					...(converted.type === undefined || converted.type === "object"
-						? converted.properties === undefined
-							? { properties: {} }
-							: {}
-						: {}),
-				}
-			: { properties: {}, type: "object" };
-		return { description: tool.description, name: tool.name, parameters };
-	});
-}
-
-function sanitizeToolValue(value: unknown, depth = 0): unknown {
-	if (value === null || value === undefined) return null;
-	if (typeof value === "string") {
-		if (/^data:[^;]+;base64,/iu.test(value) || value.length > MAX_TOOL_RESULT_STRING_CHARS) {
-			return `${value.slice(0, MAX_TOOL_RESULT_STRING_CHARS)}[truncated]`;
-		}
-		return value;
-	}
-	if (typeof value === "number" || typeof value === "boolean") return value;
-	if (depth >= 4) return "[nested]";
-	if (Array.isArray(value)) {
-		return value.slice(0, 50).map((item) => sanitizeToolValue(item, depth + 1));
-	}
-	if (isRecord(value)) {
-		if (value.type === "image" && isRecord(value.source) && value.source.type === "data") {
-			return { text: "[inline image streamed via video feed]", type: "text" };
-		}
-		const out: Record<string, unknown> = {};
-		for (const [key, entry] of Object.entries(value).slice(0, 50)) {
-			out[key] = sanitizeToolValue(entry, depth + 1);
-		}
-		return out;
-	}
-	return String(value).slice(0, MAX_TOOL_RESULT_STRING_CHARS);
-}
-
-export function normalizeLiveToolResult(value: unknown): RealtimeWsDict {
-	const sanitized = sanitizeToolValue(value);
-	if (isRecord(sanitized)) return sanitized;
-	return { ok: true, output: sanitized };
-}
-
-export function extractInlineImage(
-	parts: readonly ContentPart[],
-): { readonly data: string; readonly mimeType: string } | undefined {
-	for (const part of parts) {
-		if (
-			part.type === "image" &&
-			"source" in part &&
-			isRecord(part.source) &&
-			part.source.type === "data" &&
-			typeof part.source.value === "string" &&
-			part.source.value.length > 0
-		) {
-			const mimeType =
-				typeof part.source.mimeType === "string" && part.source.mimeType.length > 0
-					? part.source.mimeType
-					: "image/jpeg";
-			return { data: part.source.value, mimeType };
-		}
-	}
-	return undefined;
 }
 
 function firstText(value: unknown): string | undefined {
@@ -221,6 +145,26 @@ export function extractModelTextFromEvent(event: RealtimeWsDict): {
 	if (explicitSource === "user" || explicitSource === "input" || type.includes("input")) {
 		return null;
 	}
+	if (type === "output.transcript.delta" || type === "output.transcription.delta") {
+		if (
+			typeof event.transcription_type === "string" &&
+			event.transcription_type.trim().toLowerCase() === "interim"
+		) {
+			return null;
+		}
+		const text =
+			firstText(event.text) ??
+			firstText(event.delta) ??
+			firstText(event.transcript) ??
+			firstText(event.transcription);
+		if (text !== undefined && text.length > 0) return { text };
+		return null;
+	}
+	if (type === "step.delta" && (explicitSource === "model" || explicitSource === "assistant")) {
+		const text = firstText(event.delta) ?? firstText(event.text);
+		if (text !== undefined && text.length > 0) return { text };
+		return null;
+	}
 	if (
 		type === "output.text.delta" ||
 		type === "output.text" ||
@@ -245,7 +189,19 @@ export function extractModelTextFromEvent(event: RealtimeWsDict): {
 	return null;
 }
 
-export function isTurnCompleteEvent(event: RealtimeWsDict): boolean {
+export function isModelTranscriptStopEvent(event: RealtimeWsDict): boolean {
+	const type = liveEventTypeOf(event);
+	if (type !== "output.transcript.stop" && type !== "output.transcription.stop") return false;
+	const explicitSource =
+		typeof event.source === "string"
+			? event.source.toLowerCase()
+			: typeof event.role === "string"
+				? event.role.toLowerCase()
+				: undefined;
+	return explicitSource !== "user" && explicitSource !== "input";
+}
+
+export function isTurnCompleteEvent(event: RealtimeWsDict, sawModelActivity = true): boolean {
 	const type = liveEventTypeOf(event);
 	if (
 		type === "interaction.completed" ||
@@ -253,6 +209,14 @@ export function isTurnCompleteEvent(event: RealtimeWsDict): boolean {
 		type === "interaction.turn_complete" ||
 		type === "output.done" ||
 		type === "output.text.done"
+	) {
+		return true;
+	}
+	if (
+		sawModelActivity &&
+		type === "interaction.status_update" &&
+		typeof event.status === "string" &&
+		event.status.trim().toLowerCase() === "idle"
 	) {
 		return true;
 	}
@@ -268,57 +232,145 @@ export function readTokenTotals(
 	event: RealtimeWsDict,
 	totals: { inputTokens: number; outputTokens: number },
 ): void {
+	const type = liveEventTypeOf(event);
 	const payload = isRecord(event.usage)
 		? event.usage
 		: isRecord(event.interaction) && isRecord(event.interaction.usage)
 			? event.interaction.usage
 			: isRecord(event.usage_update)
 				? event.usage_update
-				: undefined;
+				: type === "interaction.status_update"
+					? event
+					: undefined;
 	if (payload === undefined) return;
-	const input = payload.total_input_tokens;
+	const input =
+		typeof payload.total_input_tokens === "number" && Number.isFinite(payload.total_input_tokens)
+			? payload.total_input_tokens
+			: payload.input_tokens;
 	if (typeof input === "number" && Number.isFinite(input) && input >= 0) {
 		totals.inputTokens = Math.max(totals.inputTokens, Math.trunc(input));
 	}
-	const output = payload.total_output_tokens;
-	if (typeof output === "number" && Number.isFinite(output) && output >= 0) {
+	const hasTotalOutput =
+		typeof payload.total_output_tokens === "number" &&
+		Number.isFinite(payload.total_output_tokens) &&
+		payload.total_output_tokens >= 0;
+	const thoughtTokens =
+		typeof payload.thought_tokens === "number" &&
+		Number.isFinite(payload.thought_tokens) &&
+		payload.thought_tokens >= 0
+			? payload.thought_tokens
+			: 0;
+	const outputTokens =
+		typeof payload.output_tokens === "number" &&
+		Number.isFinite(payload.output_tokens) &&
+		payload.output_tokens >= 0
+			? payload.output_tokens
+			: 0;
+	const output = hasTotalOutput
+		? (payload.total_output_tokens as number)
+		: outputTokens + thoughtTokens;
+	if (hasTotalOutput || output > 0) {
 		totals.outputTokens = Math.max(totals.outputTokens, Math.trunc(output));
 	}
+}
+
+export interface DeterministicGoalLiveModelSelection {
+	readonly actionReliabilityMode: "deterministic_agent" | "duplex_collab";
+	readonly modelId: string;
+	readonly providerId: string;
+	readonly thinkingLevel?: "low" | undefined;
+}
+
+/**
+ * Autonomous Device Goals lack a live microphone stream and rely on discrete text turns plus
+ * deterministic multi-step tool calling, so prefer `gemini-live-1` over `gemini-live-duplex-1`
+ * whenever the provider advertises it.
+ */
+export async function resolveDeterministicGoalLiveModel(input: {
+	readonly broker: Pick<RealtimeSessionModelBroker, "listModels">;
+	readonly resolved: ResolvedModelRole;
+}): Promise<DeterministicGoalLiveModelSelection> {
+	const current = input.resolved.target;
+	if (current.modelId === GEMINI_LIVE_1_MODEL) {
+		return {
+			actionReliabilityMode: "deterministic_agent",
+			modelId: current.modelId,
+			providerId: current.providerId,
+			thinkingLevel: "low",
+		};
+	}
+	if (current.modelId === GEMINI_LIVE_DUPLEX_MODEL) {
+		const models = await input.broker
+			.listModels({
+				capability: MODEL_CAPABILITIES.liveInteractive,
+				providerId: current.providerId,
+			})
+			.catch(() => []);
+		const live1 = models.find((model) => model.id === GEMINI_LIVE_1_MODEL);
+		if (live1 !== undefined) {
+			return {
+				actionReliabilityMode: "deterministic_agent",
+				modelId: live1.id,
+				providerId: live1.providerId,
+				thinkingLevel: "low",
+			};
+		}
+	}
+	return {
+		actionReliabilityMode: "duplex_collab",
+		modelId: current.modelId,
+		providerId: current.providerId,
+	};
 }
 
 export async function createInteractionWithQuotaFallback(input: {
 	readonly broker: RealtimeSessionModelBroker;
 	readonly enableVideo: boolean;
+	readonly omitInitialInput?: boolean | undefined;
 	readonly prompt: string;
 	readonly resolved: ResolvedModelRole;
+	readonly selection?: DeterministicGoalLiveModelSelection | undefined;
 	readonly signal: AbortSignal;
 	readonly tools: readonly PluginLiveInteractionTool[];
 }) {
-	const buildReq = (modelId: string, providerId: string) => ({
-		actionReliabilityMode: "duplex_collab" as const,
-		enableVideo: input.enableVideo,
-		inputSteps: [
-			{ content: [{ text: input.prompt, type: "text" as const }], type: "user_input" as const },
-		],
-		modelId,
-		providerId,
-		signal: input.signal,
-		systemInstruction: LIVE_DEVICE_GOAL_SYSTEM_INSTRUCTION,
-		...(input.tools.length === 0 ? {} : { tools: input.tools }),
-		transport: "server_ws" as const,
-	});
+	const initialModelId = input.selection?.modelId ?? input.resolved.target.modelId;
+	const initialProviderId = input.selection?.providerId ?? input.resolved.target.providerId;
+	const buildReq = (modelId: string, providerId: string) => {
+		const isLive1 = modelId === GEMINI_LIVE_1_MODEL;
+		const inputSteps =
+			input.omitInitialInput === true && isLive1
+				? []
+				: [
+						{
+							content: [{ text: input.prompt, type: "text" as const }],
+							type: "user_input" as const,
+						},
+					];
+		return {
+			actionReliabilityMode: isLive1
+				? ("deterministic_agent" as const)
+				: ("duplex_collab" as const),
+			enableVideo: input.enableVideo,
+			inputSteps,
+			modelId,
+			providerId,
+			signal: input.signal,
+			systemInstruction: LIVE_DEVICE_GOAL_SYSTEM_INSTRUCTION,
+			...(isLive1 ? { thinkingLevel: "low" as const } : {}),
+			...(input.tools.length === 0 ? {} : { tools: input.tools }),
+			transport: "server_ws" as const,
+		};
+	};
 	try {
-		return await input.broker.createLiveInteraction(
-			buildReq(input.resolved.target.modelId, input.resolved.target.providerId),
-		);
+		return await input.broker.createLiveInteraction(buildReq(initialModelId, initialProviderId));
 	} catch (error) {
 		if (input.signal.aborted) throw error;
-		const fallbackModelId = quotaFallbackModelId(error, input.resolved.target.modelId);
+		const fallbackModelId = quotaFallbackModelId(error, initialModelId);
 		if (fallbackModelId === undefined) throw error;
 		const models = await input.broker
 			.listModels({
 				capability: MODEL_CAPABILITIES.liveInteractive,
-				providerId: input.resolved.target.providerId,
+				providerId: initialProviderId,
 			})
 			.catch(() => []);
 		const fallbackModel = models.find((model) => model.id === fallbackModelId);
@@ -326,66 +378,5 @@ export async function createInteractionWithQuotaFallback(input: {
 		return await input.broker.createLiveInteraction(
 			buildReq(fallbackModel.id, fallbackModel.providerId),
 		);
-	}
-}
-
-export async function executeLiveGoalToolCall(input: {
-	readonly call: RealtimeWsFunctionCall;
-	readonly onExecuted: () => void;
-	readonly onRejected: (code: string, summary: string) => void;
-	readonly signal: AbortSignal;
-	readonly targetId: string | null;
-	readonly targetLease?: GoalTargetLeasePort | undefined;
-	readonly toolMap: ReadonlyMap<string, AnyTool>;
-}): Promise<RealtimeWsFunctionResult> {
-	if (input.signal.aborted) {
-		return {
-			isError: true,
-			result: { aborted: true, code: "TURN_ABORTED", reason: "Goal step was aborted" },
-		};
-	}
-	const tool = input.toolMap.get(input.call.name);
-	if (tool === undefined || typeof tool.execute !== "function") {
-		input.onRejected("TOOL_NOT_ALLOWED", `${input.call.name} rejected (not in goal toolset)`);
-		return {
-			isError: true,
-			result: {
-				aborted: true,
-				code: "TOOL_NOT_ALLOWED",
-				reason: `Tool "${input.call.name}" is not available on this goal`,
-			},
-		};
-	}
-	if (
-		MUTATING_DEVICE_TOOLS.has(input.call.name) &&
-		input.targetId !== null &&
-		input.targetLease?.isLockedByRealtime(input.targetId) === true
-	) {
-		input.onRejected(
-			"TARGET_LOCKED_BY_REALTIME",
-			`${input.call.name} deferred (realtime target lease active)`,
-		);
-		return {
-			isError: true,
-			result: {
-				aborted: true,
-				code: "TARGET_LOCKED_BY_REALTIME",
-				reason: "Target is currently locked by an active Realtime Co-Pilot action",
-			},
-		};
-	}
-	input.onExecuted();
-	try {
-		const raw = await tool.execute(input.call.arguments);
-		return { isError: false, result: normalizeLiveToolResult(raw) };
-	} catch (error) {
-		return {
-			isError: true,
-			result: {
-				aborted: true,
-				code: "TOOL_EXECUTION_FAILED",
-				reason: errorMessageOf(error).slice(0, 512),
-			},
-		};
 	}
 }

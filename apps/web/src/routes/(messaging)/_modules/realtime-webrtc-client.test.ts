@@ -534,6 +534,31 @@ describe("TsukaimaLiveWebRtcClient function calls and barge-in", () => {
 		await h.clock.flush();
 	});
 
+	test("advances speech epoch and flags barge-in on user output.transcript.start", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const h = await connected({
+			onFunctionCall: async () => {
+				await gate;
+				return { isError: false, result: { ok: true } };
+			},
+		});
+		h.dc.receive(callEvent("call_duplex", "realtime_device_inspect"));
+		expect(h.client.clientSpeechEpochAtCall).toBe(0);
+		expect(h.client.clientSpeechEpochNow).toBe(0);
+		expect(h.client.clientBargeInDetected).toBe(false);
+		h.dc.receive({ event_type: "output.transcript.start", source: "model" });
+		expect(h.client.clientSpeechEpochNow).toBe(0);
+		expect(h.client.clientBargeInDetected).toBe(false);
+		h.dc.receive({ event_type: "output.transcript.start", source: "user" });
+		expect(h.client.clientSpeechEpochNow).toBe(1);
+		expect(h.client.clientBargeInDetected).toBe(true);
+		release();
+		await h.clock.flush();
+	});
+
 	test("queues a function_result while reconnecting and flushes it on the new channel", async () => {
 		let release!: (value: RealtimeToolInvokeOutput) => void;
 		const h = await connected({

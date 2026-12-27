@@ -1,31 +1,46 @@
 import type { AnyTool, ContentPart } from "@tanstack/ai";
 import type { GoalRecord } from "@tsukaima/contracts";
 import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
+import { GEMINI_LIVE_1_MODEL } from "../ai-provider-live-gemini.ts";
 import type { ModelRoleResolver, ResolvedModelRole } from "../model-role-routing.ts";
+import { extractSessionResumptionUpdate } from "../realtime/live-session-pool.ts";
 import type { RealtimeSessionModelBroker } from "../realtime/realtime-session-core.ts";
-import {
+import type {
 	RealtimeWsBridge,
-	type RealtimeWsBridgeScheduler,
-	type RealtimeWsFunctionCall,
-	type RealtimeWsFunctionResult,
+	RealtimeWsBridgeScheduler,
+	RealtimeWsFunctionCall,
+	RealtimeWsFunctionResult,
+	RealtimeWsTurnHandlers,
 } from "../realtime/realtime-ws-bridge.ts";
 import type { GoalTurnImage } from "./goal-adapter.ts";
 import type { GoalTargetLeasePort } from "./goal-runner.ts";
 import { goalStepModelTraceFields, type GoalStepTraceInput } from "./goal-step-trace.ts";
 import {
-	createInteractionWithQuotaFallback,
+	acquireGoalLiveSession,
+	finalizeGoalLiveSession,
+	GoalLiveAcquireError,
+	type AcquiredGoalLiveSession,
+	type GoalLiveSessionLease,
+	type GoalLiveSessionPool,
+} from "./live-device-goal-pool.ts";
+import {
 	DEFAULT_LIVE_TURN_SCHEDULER,
 	errorCodeOf,
-	executeLiveGoalToolCall,
-	extractInlineImage,
 	extractModelTextFromEvent,
 	formatLiveEventDiagnostics,
 	GOAL_VERDICT_PREFIX,
+	isModelTranscriptStopEvent,
 	isTurnCompleteEvent,
 	readTokenTotals,
 	recordLiveEventType,
-	toLiveInteractionTools,
+	resolveDeterministicGoalLiveModel,
+	type DeterministicGoalLiveModelSelection,
 } from "./live-device-goal-protocol.ts";
+import {
+	executeLiveGoalToolCall,
+	extractInlineImage,
+	toLiveInteractionTools,
+} from "./live-device-goal-tools.ts";
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 const DEFAULT_RESPONSE_TIMEOUT_MS = 25_000;
@@ -54,6 +69,7 @@ export interface LiveDeviceGoalTurnInput {
 	readonly prompt: string;
 	readonly responseTimeoutMs?: number | undefined;
 	readonly scheduler?: RealtimeWsBridgeScheduler | undefined;
+	readonly sessionPool?: GoalLiveSessionPool | undefined;
 	readonly signal: AbortSignal;
 	readonly targetLease?: GoalTargetLeasePort | undefined;
 	readonly traceStep?: ((input: GoalStepTraceInput) => void) | undefined;
@@ -65,10 +81,9 @@ export type LiveDeviceGoalTurnResult =
 	| { readonly kind: "fallback"; readonly reason: string };
 
 /**
- * Executes one bounded device-goal turn through the `audio.live_interactive` Live Interactions
- * protocol, reusing `RealtimeSessionModelBroker`, `RealtimeWsBridge`, and the Goal's constructively
- * isolated toolset. Returns `{ kind: "fallback" }` on unavailable/handshake/quota/pre-action
- * failures so the caller can seamlessly fall back to `chat.reply` + `decision.fast`.
+ * Executes one bounded device-goal turn through `audio.live_interactive`. When `sessionPool` is
+ * supplied, prefers `gemini-live-1` (`deterministic_agent`) and reuses warm pooled WebSockets
+ * across consecutive Goal steps; omits pooling on `gemini-live-duplex-1` or unpooled unit calls.
  */
 export async function runLiveDeviceGoalTurn(
 	input: LiveDeviceGoalTurnInput,
@@ -76,6 +91,7 @@ export async function runLiveDeviceGoalTurn(
 	if (input.signal.aborted) throw new Error("goal_turn_aborted");
 	const now = input.now ?? Date.now;
 	const scheduler = input.scheduler ?? DEFAULT_LIVE_TURN_SCHEDULER;
+	const handshakeTimeoutMs = Math.max(1, input.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS);
 	const startedAtMs = now();
 	const elapsedMs = (): number => Math.max(0, Math.round(now() - startedAtMs));
 
@@ -137,44 +153,23 @@ export async function runLiveDeviceGoalTurn(
 	});
 	const toolMap = new Map<string, AnyTool>(tools.map((tool) => [tool.name, tool]));
 	const liveTools = toLiveInteractionTools(tools);
-
-	let created: Awaited<ReturnType<RealtimeSessionModelBroker["createLiveInteraction"]>>;
-	try {
-		created = await createInteractionWithQuotaFallback({
-			broker: input.broker,
-			enableVideo: (input.images?.length ?? 0) > 0 || toolMap.has("device_observe"),
-			prompt: input.prompt,
-			resolved,
-			signal: input.signal,
-			tools: liveTools,
-		});
-	} catch (error) {
-		if (input.signal.aborted) throw error;
-		const code = errorCodeOf(error, "live_create_failed");
-		trace(
-			{
-				durationMs: elapsedMs(),
-				errorCode: code,
-				kind: "escalate",
-				ok: false,
-				summary: `Live interaction creation failed (${code}); falling back to chat.reply`,
-			},
-			{ ...resolved.target, source: resolved.source },
-		);
-		return { kind: "fallback", reason: code };
-	}
-
+	const enableVideo = (input.images?.length ?? 0) > 0 || toolMap.has("device_observe");
+	const selection: DeterministicGoalLiveModelSelection | undefined =
+		input.sessionPool !== undefined
+			? await resolveDeterministicGoalLiveModel({ broker: input.broker, resolved })
+			: undefined;
 	const activeTarget = {
-		modelId: created.modelId,
-		providerId: created.providerId,
+		modelId: selection?.modelId ?? resolved.target.modelId,
+		providerId: selection?.providerId ?? resolved.target.providerId,
 		source: resolved.source,
 	};
+
 	const usageTotals = { inputTokens: 0, outputTokens: 0 };
 	const seenEventTypes = new Map<string, number>();
-	const initialImagePresent = input.images?.[0] !== undefined;
+	const initialImage = input.images?.[0];
 	const eventDiagnostics = (): string =>
 		formatLiveEventDiagnostics(seenEventTypes, {
-			initialImagePresent,
+			initialImagePresent: initialImage !== undefined,
 			toolCount: liveTools.length,
 		});
 	let accumulatedText = "";
@@ -184,6 +179,8 @@ export async function runLiveDeviceGoalTurn(
 	let sawAnyModelActivity = false;
 	let pendingSettleAfterTools = false;
 	let completedNormally = false;
+	let fallbackReason: string | undefined;
+	let lease: GoalLiveSessionLease | undefined;
 	const inFlightTools = new Set<Promise<void>>();
 
 	let settleTurn!: (outcome: LiveDeviceGoalTurnResult) => void;
@@ -193,6 +190,7 @@ export async function runLiveDeviceGoalTurn(
 		settleTurn = (outcome) => {
 			if (turnSettled) return;
 			turnSettled = true;
+			if (outcome.kind === "fallback") fallbackReason = outcome.reason;
 			resolve(outcome);
 		};
 		rejectTurn = (error) => {
@@ -301,17 +299,7 @@ export async function runLiveDeviceGoalTurn(
 		return run;
 	};
 
-	const onAbort = (): void => {
-		clearTurnTimers();
-		rejectTurn(new Error("goal_turn_aborted"));
-	};
-	input.signal.addEventListener("abort", onAbort, { once: true });
-
-	bridge = new RealtimeWsBridge({
-		broker: input.broker,
-		enableVideo: true,
-		interactionId: created.interactionId,
-		modelId: created.modelId,
+	const handlers: RealtimeWsTurnHandlers = {
 		onClose: () => {
 			clearTurnTimers();
 			if (turnSettled) return;
@@ -354,6 +342,9 @@ export async function runLiveDeviceGoalTurn(
 		onEvent: (event) => {
 			recordLiveEventType(seenEventTypes, event);
 			readTokenTotals(event, usageTotals);
+			const resumption = extractSessionResumptionUpdate(event, now());
+			if (resumption !== undefined)
+				lease?.recordResumptionUpdate(resumption.handle, resumption.resumable);
 			const textPart = extractModelTextFromEvent(event);
 			if (textPart !== null) {
 				sawAnyModelActivity = true;
@@ -366,62 +357,95 @@ export async function runLiveDeviceGoalTurn(
 					scheduleVerdictSettle();
 				}
 			}
-			if (isTurnCompleteEvent(event)) {
+			if (
+				isModelTranscriptStopEvent(event) &&
+				activeToolCalls === 0 &&
+				(GOAL_VERDICT_PREFIX.test(accumulatedText.trim()) || executedToolCalls > 0)
+			) {
+				scheduleVerdictSettle();
+			}
+			if (isTurnCompleteEvent(event, sawAnyModelActivity)) {
 				if (activeToolCalls === 0) finishTurnWithText();
 				else pendingSettleAfterTools = true;
 			}
 		},
 		onFunctionCall,
-		providerId: created.providerId,
-		scheduler,
-		signal: input.signal,
-	});
+	};
 
-	let handshakeTimer: unknown;
+	const onAbort = (): void => {
+		clearTurnTimers();
+		rejectTurn(new Error("goal_turn_aborted"));
+	};
+	input.signal.addEventListener("abort", onAbort, { once: true });
+
+	let acquired: AcquiredGoalLiveSession;
+	const usePool =
+		input.sessionPool !== undefined &&
+		selection !== undefined &&
+		selection.modelId === GEMINI_LIVE_1_MODEL;
 	try {
-		await Promise.race([
-			bridge.connect(),
-			new Promise<never>((_resolve, reject) => {
-				handshakeTimer = scheduler.setTimeout(
-					() =>
-						reject(
-							Object.assign(new Error("live_handshake_timeout"), {
-								code: "live_handshake_timeout",
-							}),
-						),
-					Math.max(1, input.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS),
-				);
-			}),
-		]);
+		acquired = await acquireGoalLiveSession({
+			broker: input.broker,
+			enableVideo,
+			goalId: input.goal.id,
+			handlers,
+			handshakeTimeoutMs,
+			prompt: input.prompt,
+			resolved,
+			scheduler,
+			selection,
+			sessionPool: input.sessionPool,
+			signal: input.signal,
+			targetId: input.goal.targetId,
+			tools: liveTools,
+			usePool,
+		});
+		bridge = acquired.bridge;
+		lease = acquired.lease;
+		activeTarget.modelId = acquired.modelId;
+		activeTarget.providerId = acquired.providerId;
 	} catch (error) {
-		if (handshakeTimer !== undefined) scheduler.clearTimeout(handshakeTimer);
 		input.signal.removeEventListener("abort", onAbort);
-		await bridge.detach().catch(() => undefined);
-		await input.broker
-			.cancelLiveInteraction({
-				interactionId: created.interactionId,
-				providerId: created.providerId,
-			})
-			.catch(() => undefined);
 		if (input.signal.aborted) throw error;
-		const code = errorCodeOf(error, "live_handshake_failed");
+		const code =
+			error instanceof GoalLiveAcquireError ? error.code : errorCodeOf(error, "live_create_failed");
+		const stageLabel =
+			error instanceof GoalLiveAcquireError && error.stage === "handshake"
+				? "Live WebSocket handshake failed"
+				: "Live interaction creation failed";
 		trace(
 			{
 				durationMs: elapsedMs(),
 				errorCode: code,
 				kind: "escalate",
 				ok: false,
-				summary: `Live WebSocket handshake failed (${code}); falling back to chat.reply`,
+				summary: `${stageLabel} (${code}); falling back to chat.reply`,
 			},
 			activeTarget,
 		);
 		return { kind: "fallback", reason: code };
 	}
-	if (handshakeTimer !== undefined) scheduler.clearTimeout(handshakeTimer);
 
-	const initialImage = input.images?.[0];
 	if (initialImage !== undefined) {
 		bridge.pushVideoFrame({ data: initialImage.data, mimeType: initialImage.mimeType });
+		if (lease !== undefined) bridge.flushVideoFrameNow();
+	}
+	if (lease !== undefined && !bridge.sendTextInput(input.prompt)) {
+		input.signal.removeEventListener("abort", onAbort);
+		bridge.setTurnHandlers({});
+		lease.markUnhealthy("live_send_input_failed");
+		await lease.release({ evict: true }).catch(() => undefined);
+		trace(
+			{
+				durationMs: elapsedMs(),
+				errorCode: "live_send_input_failed",
+				kind: "escalate",
+				ok: false,
+				summary: "Warm live session rejected text input; falling back to chat.reply",
+			},
+			activeTarget,
+		);
+		return { kind: "fallback", reason: "live_send_input_failed" };
 	}
 	responseTimer = scheduler.setTimeout(
 		() => {
@@ -451,26 +475,12 @@ export async function runLiveDeviceGoalTurn(
 			await Promise.allSettled(inFlightTools);
 			await Promise.resolve();
 		}
-		if (input.signal.aborted || !completedNormally) {
-			await bridge.detach().catch(() => undefined);
-			await input.broker
-				.cancelLiveInteraction({
-					interactionId: created.interactionId,
-					providerId: created.providerId,
-				})
-				.catch(() => undefined);
-		} else {
-			const completeRes = await bridge
-				.complete()
-				.catch(() => ({ cancelled: false, completed: false }));
-			if (!completeRes.completed && !completeRes.cancelled) {
-				await input.broker
-					.cancelLiveInteraction({
-						interactionId: created.interactionId,
-						providerId: created.providerId,
-					})
-					.catch(() => undefined);
-			}
-		}
+		await finalizeGoalLiveSession({
+			aborted: input.signal.aborted,
+			broker: input.broker,
+			completedNormally,
+			fallbackReason,
+			session: acquired,
+		});
 	}
 }

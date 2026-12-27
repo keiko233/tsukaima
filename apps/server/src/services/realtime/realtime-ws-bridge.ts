@@ -10,26 +10,21 @@ import {
 	GEMINI_LIVE_CONNECTED_EVENT,
 } from "../ai-provider-live-gemini.ts";
 import {
-	base64ByteLength,
+	AudioPcmQueue,
 	DEFAULT_REALTIME_WS_BRIDGE_SCHEDULER,
 	decodeSocketData,
 	deferred,
 	errorResult,
 	isRecord,
 	normalizeHandlerResult,
+	OutputAudioBuffer,
 	parseFunctionCall,
-	readOutputAudioData,
-	REALTIME_WS_AUDIO_CHUNK_BYTES,
 	REALTIME_WS_COMPLETE_DRAIN_MS,
-	REALTIME_WS_DEFAULT_VIDEO_MIME_TYPE,
-	REALTIME_WS_DEFAULT_VIDEO_STREAM_ID,
-	REALTIME_WS_OUTPUT_FORMAT,
-	REALTIME_WS_OUTPUT_MAX_BUFFER_BYTES,
-	REALTIME_WS_OUTPUT_SAMPLE_RATE_HZ,
+	REALTIME_WS_MAX_RECONNECT_ATTEMPTS,
 	REALTIME_WS_TICK_INTERVAL_MS,
 	REALTIME_WS_VIDEO_INTERVAL_TICKS,
 	safeCall,
-	toBase64,
+	VideoFrameTracker,
 	type Deferred,
 	type RealtimeWsBridgeOptions,
 	type RealtimeWsBridgeScheduler,
@@ -37,8 +32,8 @@ import {
 	type RealtimeWsDict,
 	type RealtimeWsFunctionCall,
 	type RealtimeWsFunctionResult,
-	type RealtimeWsOutputAudioChunk,
 	type RealtimeWsOutputAudioState,
+	type RealtimeWsTurnHandlers,
 	type RealtimeWsUsageSink,
 	type RealtimeWsVideoFrame,
 } from "./realtime-ws-wire.ts";
@@ -48,6 +43,7 @@ export {
 	REALTIME_WS_COMPLETE_DRAIN_MS,
 	REALTIME_WS_DEFAULT_VIDEO_MIME_TYPE,
 	REALTIME_WS_DEFAULT_VIDEO_STREAM_ID,
+	REALTIME_WS_MAX_RECONNECT_ATTEMPTS,
 	REALTIME_WS_OUTPUT_FORMAT,
 	REALTIME_WS_OUTPUT_MAX_BUFFER_BYTES,
 	REALTIME_WS_OUTPUT_SAMPLE_RATE_HZ,
@@ -63,124 +59,142 @@ export {
 	type RealtimeWsOutputAudioChunk,
 	type RealtimeWsOutputAudioState,
 	type RealtimeWsOutputInterrupted,
+	type RealtimeWsTurnHandlers,
 	type RealtimeWsUsageSink,
 	type RealtimeWsVideoFrame,
 } from "./realtime-ws-wire.ts";
 
 /**
- * Server-owned bridge for the `server_ws` transport. It opens the Gemini Live WebSocket, performs
- * `interaction.connect` -> `interaction.connected` handshake gating, muxes client PCM into
- * unbroken 100 ms / 3,200-byte `input.audio.append` chunks padded with `0x00` silence, sends the
- * latest video frame at 1 FPS, closes every `function_call` with a matching `function_result`,
- * forwards usage to the session usage tracker, and implements `detach` vs `complete` lifecycles.
+ * Server-owned bridge for the `server_ws` transport. Performs `interaction.connect` ->
+ * `interaction.connected` gating, muxes client PCM into 100 ms / 3,200-byte chunks, streams
+ * 1 FPS video frames (with optional FrameDeltaGate suppression), pairs every `function_call`
+ * with `function_result`, supports discrete text turns and same-`interaction.id` reconnection
+ * on `interaction.requires_reconnection`, and handles `detach` vs `complete` lifecycles.
  */
 export class RealtimeWsBridge {
 	readonly #broker: RealtimeWsBridgeOptions["broker"];
 	readonly #enableVideo: boolean;
 	readonly #interactionId: string;
 	readonly #isLive1: boolean;
+	readonly #maxReconnectAttempts: number;
 	readonly #modelId: string;
-	readonly #onClose: RealtimeWsBridgeOptions["onClose"];
-	readonly #onError: RealtimeWsBridgeOptions["onError"];
-	readonly #onEvent: RealtimeWsBridgeOptions["onEvent"];
-	readonly #onFunctionCall: RealtimeWsBridgeOptions["onFunctionCall"];
-	readonly #onOutputAudio: RealtimeWsBridgeOptions["onOutputAudio"];
-	readonly #onOutputInterrupted: RealtimeWsBridgeOptions["onOutputInterrupted"];
 	readonly #providerId: string | undefined;
 	readonly #scheduler: RealtimeWsBridgeScheduler;
 	readonly #signal: AbortSignal | undefined;
 	readonly #usageTracker: RealtimeWsUsageSink | undefined;
-	readonly #audioQueue: Uint8Array[] = [];
+	readonly #audio = new AudioPcmQueue();
+	readonly #video: VideoFrameTracker;
 	readonly #pendingResults: RealtimeWsDict[] = [];
-	readonly #output = { bufferedBytes: 0, initialized: false };
-	#audioOffset = 0;
-	#audioQueuedBytes = 0;
+	readonly #output: OutputAudioBuffer;
+	#handlers: RealtimeWsTurnHandlers;
 	#closed = false;
+	#completing = false;
 	#completePromise: Promise<RealtimeWsCompleteResult> | undefined;
 	#completionSeen = false;
 	#completionWaiter: Deferred | undefined;
 	#connectPromise: Promise<void> | undefined;
 	#connectWaiter: Deferred | undefined;
 	#connected = false;
+	#reconnecting = false;
 	#socket: PluginLiveServerWebSocket | undefined;
+	#socketGen = 0;
 	#tickCount = 0;
 	#ticker: unknown;
-	#videoFrame:
-		| { readonly data: string; readonly mimeType: string; readonly streamId: string }
-		| undefined;
 
 	constructor(options: RealtimeWsBridgeOptions) {
 		this.#broker = options.broker;
 		this.#enableVideo = options.enableVideo !== false;
 		this.#interactionId = options.interactionId;
 		this.#isLive1 = options.modelId === GEMINI_LIVE_1_MODEL;
+		this.#maxReconnectAttempts = Math.max(
+			0,
+			Math.trunc(options.maxReconnectAttempts ?? REALTIME_WS_MAX_RECONNECT_ATTEMPTS),
+		);
 		this.#modelId = options.modelId;
-		this.#onClose = options.onClose;
-		this.#onError = options.onError;
-		this.#onEvent = options.onEvent;
-		this.#onFunctionCall = options.onFunctionCall;
-		this.#onOutputAudio = options.onOutputAudio;
-		this.#onOutputInterrupted = options.onOutputInterrupted;
+		this.#output = new OutputAudioBuffer(!this.#isLive1);
 		this.#providerId = options.providerId;
 		this.#scheduler = options.scheduler ?? DEFAULT_REALTIME_WS_BRIDGE_SCHEDULER;
 		this.#signal = options.signal;
 		this.#usageTracker = options.usageTracker;
+		this.#video = new VideoFrameTracker(options.suppressDuplicateVideoFrames === true);
+		this.#handlers = {
+			onClose: options.onClose,
+			onError: options.onError,
+			onEvent: options.onEvent,
+			onFunctionCall: options.onFunctionCall,
+			onOutputAudio: options.onOutputAudio,
+			onOutputInterrupted: options.onOutputInterrupted,
+		};
 	}
 
 	get connected(): boolean {
 		return this.#connected;
 	}
-
 	get closed(): boolean {
 		return this.#closed;
 	}
-
+	get reconnecting(): boolean {
+		return this.#reconnecting;
+	}
+	get interactionId(): string {
+		return this.#interactionId;
+	}
+	get modelId(): string {
+		return this.#modelId;
+	}
+	get providerId(): string | undefined {
+		return this.#providerId;
+	}
 	get queuedAudioBytes(): number {
-		return this.#audioQueuedBytes;
+		return this.#audio.queuedBytes;
+	}
+	get outputAudioState(): RealtimeWsOutputAudioState {
+		return this.#output.state;
 	}
 
-	get outputAudioState(): RealtimeWsOutputAudioState {
-		return Object.freeze({
-			bufferedBytes: this.#output.bufferedBytes,
-			format: REALTIME_WS_OUTPUT_FORMAT,
-			initialized: this.#output.initialized,
-			sampleRateHz: REALTIME_WS_OUTPUT_SAMPLE_RATE_HZ,
-		});
+	/** Replaces per-turn event callbacks when reusing a warm pooled bridge across Goal steps. */
+	setTurnHandlers(handlers: RealtimeWsTurnHandlers): void {
+		this.#handlers = handlers;
+	}
+
+	/** Sends a discrete text turn over an active session (used by warm `gemini-live-1` reuse). */
+	sendTextInput(text: string): boolean {
+		if (this.#closed || !this.#connected || text.length === 0) return false;
+		return this.#sendJson({ event_type: "input", content: [{ type: "text", text }] });
 	}
 
 	/** Opens the provider socket, sends `interaction.connect`, and resolves on `interaction.connected`. */
 	connect(): Promise<void> {
 		if (this.#connected && !this.#closed) return Promise.resolve();
-		this.#connectPromise ??= this.#performConnect();
+		this.#connectPromise ??= this.#openAndConnect();
 		return this.#connectPromise;
 	}
 
 	/** Queues client PCM (raw bytes or base64) for the next 100 ms muxer tick. */
 	pushClientAudio(data: Uint8Array | ArrayBuffer | string): void {
-		if (this.#closed) return;
-		const bytes =
-			typeof data === "string"
-				? Uint8Array.from(Buffer.from(data, "base64"))
-				: Uint8Array.from(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
-		if (bytes.byteLength === 0) return;
-		this.#audioQueue.push(bytes);
-		this.#audioQueuedBytes += bytes.byteLength;
+		if (!this.#closed) this.#audio.push(data);
 	}
 
 	/** Replaces the latest video frame; the bridge sends it on each 1 FPS tick. */
 	pushVideoFrame(frame: RealtimeWsVideoFrame): void {
-		if (this.#closed) return;
-		const data = toBase64(frame.data);
-		if (data.length === 0) return;
-		this.#videoFrame = {
-			data,
-			mimeType: frame.mimeType?.trim() || REALTIME_WS_DEFAULT_VIDEO_MIME_TYPE,
-			streamId: frame.streamId?.trim() || REALTIME_WS_DEFAULT_VIDEO_STREAM_ID,
-		};
+		if (!this.#closed) this.#video.set(frame);
+	}
+
+	/** Immediately sends any pending new/dirty video frame before a discrete text turn. */
+	flushVideoFrameNow(): boolean {
+		if (!this.#enableVideo || !this.#connected || this.#closed) return false;
+		const frame = this.#video.nextFrameToSend();
+		if (frame === undefined) return false;
+		return this.#sendJson({
+			event_type: "input.video.append",
+			data: frame.data,
+			mime_type: frame.mimeType,
+			stream_id: frame.streamId,
+		});
 	}
 
 	clearVideoFrame(): void {
-		this.#videoFrame = undefined;
+		this.#video.clear();
 	}
 
 	/** Sends `interaction.disconnect` and closes the socket without waiting for completion. */
@@ -199,25 +213,26 @@ export class RealtimeWsBridge {
 		return this.#completePromise;
 	}
 
-	async #performConnect(): Promise<void> {
+	async #openAndConnect(): Promise<void> {
 		if (this.#closed) throw new Error("REALTIME_WS_CLOSED");
+		const gen = ++this.#socketGen;
 		const waiter = deferred();
 		this.#connectWaiter = waiter;
 		let socket: PluginLiveServerWebSocket;
 		try {
 			socket = await this.#broker.openLiveServerWebSocket({
 				interactionId: this.#interactionId,
-				onClose: (event) => this.#handleSocketClose(event),
-				onError: (error) => this.#handleSocketError(error),
-				onMessage: (data) => this.#handleSocketData(data),
+				onClose: (event) => this.#handleSocketClose(event, gen),
+				onError: (error) => this.#handleSocketError(error, gen),
+				onMessage: (data) => this.#handleSocketData(data, gen),
 				...(this.#providerId === undefined ? {} : { providerId: this.#providerId }),
 				...(this.#signal === undefined ? {} : { signal: this.#signal }),
 			});
 		} catch (error) {
-			this.#connectWaiter = undefined;
+			if (this.#connectWaiter === waiter) this.#connectWaiter = undefined;
 			throw error;
 		}
-		if (this.#closed) {
+		if (this.#closed || gen !== this.#socketGen) {
 			safeCall(() => socket.close(1000, "closed"));
 			throw new Error("REALTIME_WS_CLOSED");
 		}
@@ -226,7 +241,38 @@ export class RealtimeWsBridge {
 		await waiter.promise;
 	}
 
+	async #performReconnect(): Promise<void> {
+		if (this.#reconnecting || this.#closed || this.#completing || this.#completionSeen) return;
+		this.#reconnecting = true;
+		this.#connected = false;
+		this.#stopTicker();
+		this.#video.markReconnect();
+		const oldSocket = this.#socket;
+		this.#socket = undefined;
+		this.#socketGen += 1;
+		if (oldSocket !== undefined) safeCall(() => oldSocket.close(1000, "reconnecting"));
+
+		for (let attempt = 0; attempt < this.#maxReconnectAttempts; attempt += 1) {
+			if (this.#closed || this.#completing || this.#completionSeen || this.#signal?.aborted) {
+				this.#reconnecting = false;
+				return;
+			}
+			try {
+				await this.#openAndConnect();
+				this.#reconnecting = false;
+				return;
+			} catch {
+				this.#discardSocket("reconnect_retry");
+			}
+		}
+		this.#reconnecting = false;
+		if (this.#closed || this.#completing || this.#completionSeen) return;
+		this.#closeLocal(1006, "reconnect_failed");
+		safeCall(() => this.#handlers.onClose?.({ code: 1006, reason: "reconnect_failed" }));
+	}
+
 	async #performComplete(): Promise<RealtimeWsCompleteResult> {
+		this.#completing = true;
 		this.#stopTicker();
 		if (this.#completionSeen) {
 			this.#closeLocal(1000, "completed");
@@ -266,7 +312,8 @@ export class RealtimeWsBridge {
 		return { cancelled: false, completed: false };
 	}
 
-	#handleSocketData(data: PluginLiveServerSocketData): void {
+	#handleSocketData(data: PluginLiveServerSocketData, gen: number): void {
+		if (gen !== this.#socketGen) return;
 		const text = decodeSocketData(data);
 		if (text === undefined) return;
 		let parsed: unknown;
@@ -302,47 +349,25 @@ export class RealtimeWsBridge {
 		} else if (type === "function_call") {
 			void this.#invokeFunctionCall(parseFunctionCall(event));
 		} else if (type === "output.audio.append") {
-			this.#handleOutputAudio(event);
+			const chunk = this.#output.append(event);
+			safeCall(() => this.#handlers.onOutputAudio?.(chunk));
 		} else if (type === "output.interrupted") {
-			this.#handleOutputInterrupted();
+			if (!this.#isLive1) return;
+			const flushedBytes = this.#output.flush();
+			safeCall(() =>
+				this.#handlers.onOutputInterrupted?.({ flushedBytes, modelId: this.#modelId }),
+			);
+		} else if (type === "interaction.requires_reconnection") {
+			safeCall(() => this.#handlers.onEvent?.(event));
+			void this.#performReconnect();
+			return;
 		}
-		safeCall(() => this.#onEvent?.(event));
-	}
-
-	#handleOutputAudio(event: RealtimeWsDict): void {
-		const data = readOutputAudioData(event);
-		const byteLength = data === undefined ? 0 : base64ByteLength(data);
-		const initializedNow = !this.#output.initialized;
-		this.#output.initialized = true;
-		let droppedBytes = 0;
-		let nextBuffered = this.#output.bufferedBytes + byteLength;
-		if (!this.#isLive1 && nextBuffered > REALTIME_WS_OUTPUT_MAX_BUFFER_BYTES) {
-			droppedBytes = nextBuffered - REALTIME_WS_OUTPUT_MAX_BUFFER_BYTES;
-			nextBuffered = REALTIME_WS_OUTPUT_MAX_BUFFER_BYTES;
-		}
-		this.#output.bufferedBytes = nextBuffered;
-		const chunk: RealtimeWsOutputAudioChunk = {
-			bufferedBytes: nextBuffered,
-			byteLength,
-			data: data ?? "",
-			droppedBytes,
-			format: REALTIME_WS_OUTPUT_FORMAT,
-			initializedNow,
-			sampleRateHz: REALTIME_WS_OUTPUT_SAMPLE_RATE_HZ,
-		};
-		safeCall(() => this.#onOutputAudio?.(chunk));
-	}
-
-	#handleOutputInterrupted(): void {
-		if (!this.#isLive1) return;
-		const flushedBytes = this.#output.bufferedBytes;
-		this.#output.bufferedBytes = 0;
-		safeCall(() => this.#onOutputInterrupted?.({ flushedBytes, modelId: this.#modelId }));
+		safeCall(() => this.#handlers.onEvent?.(event));
 	}
 
 	async #invokeFunctionCall(call: RealtimeWsFunctionCall): Promise<void> {
 		let outcome: RealtimeWsFunctionResult;
-		const handler = this.#onFunctionCall;
+		const handler = this.#handlers.onFunctionCall;
 		if (handler === undefined) {
 			outcome = {
 				isError: true,
@@ -370,54 +395,53 @@ export class RealtimeWsBridge {
 		if (!this.#closed) this.#pendingResults.push(message);
 	}
 
-	#handleSocketError(error: Error): void {
+	#handleSocketError(error: Error, gen: number): void {
+		if (gen !== this.#socketGen) return;
 		if (!this.#connected) {
 			const waiter = this.#connectWaiter;
 			this.#connectWaiter = undefined;
 			waiter?.reject(error);
+			if (this.#reconnecting) return;
 		}
-		safeCall(() => this.#onError?.(error));
+		safeCall(() => this.#handlers.onError?.(error));
 	}
 
-	#handleSocketClose(event: PluginLiveServerSocketCloseEvent): void {
+	#handleSocketClose(event: PluginLiveServerSocketCloseEvent, gen: number): void {
+		if (gen !== this.#socketGen || this.#closed) return;
+		if (this.#reconnecting) {
+			const waiter = this.#connectWaiter;
+			this.#connectWaiter = undefined;
+			waiter?.reject(new Error("REALTIME_WS_CLOSED"));
+			return;
+		}
+		this.#closeLocal(event.code, "closed", false);
+		safeCall(() => this.#handlers.onClose?.(event));
+	}
+
+	#closeLocal(code: number, reason: string, closeSocket = true): void {
 		if (this.#closed) return;
 		this.#closed = true;
 		this.#connected = false;
+		this.#reconnecting = false;
 		this.#stopTicker();
 		const connectWaiter = this.#connectWaiter;
 		this.#connectWaiter = undefined;
-		connectWaiter?.reject(new Error("REALTIME_WS_CLOSED"));
-		const completionWaiter = this.#completionWaiter;
-		this.#completionWaiter = undefined;
-		completionWaiter?.resolve();
-		this.#socket = undefined;
-		this.#pendingResults.length = 0;
-		safeCall(() => this.#onClose?.(event));
-	}
-
-	#closeLocal(code: number, reason: string): void {
-		if (this.#closed) return;
-		this.#closed = true;
-		this.#connected = false;
-		this.#stopTicker();
-		const connectWaiter = this.#connectWaiter;
-		this.#connectWaiter = undefined;
-		connectWaiter?.reject(new Error(`REALTIME_WS_${reason.toUpperCase()}`));
+		connectWaiter?.reject(
+			new Error(reason === "closed" ? "REALTIME_WS_CLOSED" : `REALTIME_WS_${reason.toUpperCase()}`),
+		);
 		const completionWaiter = this.#completionWaiter;
 		this.#completionWaiter = undefined;
 		completionWaiter?.resolve();
 		this.#pendingResults.length = 0;
 		const socket = this.#socket;
 		this.#socket = undefined;
-		if (socket !== undefined) safeCall(() => socket.close(code, reason));
+		if (closeSocket && socket !== undefined) safeCall(() => socket.close(code, reason));
 	}
 
 	#startTicker(): void {
 		if (this.#ticker !== undefined || !this.#connected || this.#closed) return;
 		this.#tickCount = 0;
-		this.#ticker = this.#scheduler.setInterval(() => {
-			this.#onTick();
-		}, REALTIME_WS_TICK_INTERVAL_MS);
+		this.#ticker = this.#scheduler.setInterval(() => this.#onTick(), REALTIME_WS_TICK_INTERVAL_MS);
 	}
 
 	#stopTicker(): void {
@@ -429,42 +453,21 @@ export class RealtimeWsBridge {
 	#onTick(): void {
 		if (!this.#connected || this.#closed) return;
 		this.#tickCount += 1;
-		const pcm = this.#drainAudioChunk();
 		this.#sendJson({
 			event_type: "input.audio.append",
-			data: Buffer.from(pcm).toString("base64"),
+			data: Buffer.from(this.#audio.drainChunk()).toString("base64"),
 		});
-		if (
-			this.#enableVideo &&
-			this.#videoFrame !== undefined &&
-			this.#tickCount % REALTIME_WS_VIDEO_INTERVAL_TICKS === 0
-		) {
-			this.#sendJson({
-				event_type: "input.video.append",
-				data: this.#videoFrame.data,
-				mime_type: this.#videoFrame.mimeType,
-				stream_id: this.#videoFrame.streamId,
-			});
-		}
-	}
-
-	#drainAudioChunk(): Uint8Array {
-		const chunk = new Uint8Array(REALTIME_WS_AUDIO_CHUNK_BYTES);
-		let filled = 0;
-		while (filled < chunk.byteLength && this.#audioQueue.length > 0) {
-			const head = this.#audioQueue[0]!;
-			const available = head.byteLength - this.#audioOffset;
-			const take = Math.min(available, chunk.byteLength - filled);
-			chunk.set(head.subarray(this.#audioOffset, this.#audioOffset + take), filled);
-			filled += take;
-			this.#audioOffset += take;
-			this.#audioQueuedBytes -= take;
-			if (this.#audioOffset >= head.byteLength) {
-				this.#audioQueue.shift();
-				this.#audioOffset = 0;
+		if (this.#enableVideo && this.#tickCount % REALTIME_WS_VIDEO_INTERVAL_TICKS === 0) {
+			const frame = this.#video.nextFrameToSend();
+			if (frame !== undefined) {
+				this.#sendJson({
+					event_type: "input.video.append",
+					data: frame.data,
+					mime_type: frame.mimeType,
+					stream_id: frame.streamId,
+				});
 			}
 		}
-		return chunk;
 	}
 
 	#sendJson(event: RealtimeWsDict): boolean {
@@ -476,6 +479,12 @@ export class RealtimeWsBridge {
 		} catch {
 			return false;
 		}
+	}
+
+	#discardSocket(reason: string): void {
+		const stale = this.#socket;
+		this.#socket = undefined;
+		if (stale !== undefined) safeCall(() => stale.close(1000, reason));
 	}
 
 	#flushPendingResults(): void {
