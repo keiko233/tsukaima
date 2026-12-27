@@ -1,0 +1,204 @@
+"use client";
+
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Button, EmptyState, ErrorState, Skeleton } from "@tsukaima/ui";
+import { CircleCheck } from "lucide-react";
+import { useCallback, useEffect, useRef } from "react";
+import { m } from "@/paraglide/messages";
+import { useInboxFeed, useNowTick } from "./inbox-data";
+import { InboxDetailGoal } from "./inbox-detail-goal";
+import { InboxDetailHandled } from "./inbox-detail-handled";
+import { InboxDetailMemory } from "./inbox-detail-memory";
+import { InboxDetailRequest } from "./inbox-detail-request";
+import { InboxDetailShell } from "./inbox-detail-shared";
+import { InboxDetailTask } from "./inbox-detail-task";
+import { InboxDetailUpgrade } from "./inbox-detail-upgrade";
+import { InboxDetailVoice } from "./inbox-detail-voice";
+import {
+	filterInboxItems,
+	hasOpenOverlay,
+	isEditableTarget,
+	nextOpenItemId,
+	parseInboxKindSearch,
+	partitionInboxItems,
+} from "./inbox-helpers";
+
+export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
+	const navigate = useNavigate();
+	const rawKind = useRouterState({
+		select: (state) => (state.location.search as { kind?: unknown }).kind,
+	});
+	const kindFilter = parseInboxKindSearch(rawKind);
+	const inbox = useInboxFeed();
+	const nowMs = useNowTick(15_000);
+	const handlersRef = useRef<{ readonly onAllow?: () => void; readonly onDeny?: () => void }>({});
+	const advanceFocusRef = useRef<string | undefined>(undefined);
+
+	const allItems = inbox.data?.items ?? [];
+	const handled = inbox.data?.handled ?? [];
+	const filtered = filterInboxItems(allItems, kindFilter);
+	const { blocking, later } = partitionInboxItems(filtered);
+	const orderedOpen = [...blocking, ...later];
+
+	const activeItem = allItems.find((entry) => entry.id === itemId);
+	const activeHandled = activeItem ? undefined : handled.find((entry) => entry.id === itemId);
+
+	const registerHandlers = useCallback(
+		(handlers: { readonly onAllow?: () => void; readonly onDeny?: () => void }) => {
+			handlersRef.current = handlers;
+		},
+		[],
+	);
+
+	const moveToNext = useCallback(
+		(fromList: readonly typeof allItems[number][], currentId: string, focusHeading: boolean) => {
+			const nextId = nextOpenItemId(fromList, currentId);
+			const search = kindFilter === "all" ? {} : { kind: kindFilter };
+			if (nextId !== null && nextId !== currentId) {
+				if (focusHeading) advanceFocusRef.current = nextId;
+				void navigate({
+					to: "/inbox/$itemId",
+					params: { itemId: nextId },
+					search,
+					replace: true,
+				});
+			} else {
+				void navigate({
+					to: "/inbox",
+					search,
+					replace: true,
+				});
+			}
+		},
+		[kindFilter, navigate],
+	);
+
+	const handleAnswered = useCallback(() => {
+		const remaining = orderedOpen.filter((entry) => entry.id !== itemId);
+		const nextId = remaining[0]?.id ?? null;
+		const search = kindFilter === "all" ? {} : { kind: kindFilter };
+		if (nextId !== null) {
+			advanceFocusRef.current = nextId;
+			void navigate({
+				to: "/inbox/$itemId",
+				params: { itemId: nextId },
+				search,
+				replace: true,
+			});
+		} else {
+			void navigate({
+				to: "/inbox",
+				search,
+				replace: true,
+			});
+		}
+	}, [itemId, kindFilter, navigate, orderedOpen]);
+
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.ctrlKey || event.metaKey || event.altKey) return;
+			if (isEditableTarget(event.target) || hasOpenOverlay()) return;
+			const key = event.key.toLowerCase();
+			if (key === "j") {
+				if (orderedOpen.length === 0) return;
+				event.preventDefault();
+				moveToNext(orderedOpen, itemId, true);
+				return;
+			}
+			if (key === "a" && handlersRef.current.onAllow) {
+				event.preventDefault();
+				handlersRef.current.onAllow();
+				return;
+			}
+			if (key === "d" && handlersRef.current.onDeny) {
+				event.preventDefault();
+				handlersRef.current.onDeny();
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [itemId, moveToNext, orderedOpen]);
+
+	const focusHeadingToken = advanceFocusRef.current === itemId ? itemId : undefined;
+
+	useEffect(() => {
+		if (advanceFocusRef.current === itemId) {
+			advanceFocusRef.current = undefined;
+		}
+	}, [itemId]);
+
+	if (inbox.isPending) {
+		return (
+			<InboxDetailShell title={m.inbox_title()} kindFilter={kindFilter}>
+				<Skeleton variant="text" count={6} />
+			</InboxDetailShell>
+		);
+	}
+
+	if (inbox.isError) {
+		return (
+			<InboxDetailShell title={m.inbox_title()} kindFilter={kindFilter}>
+				<ErrorState
+					variant="block"
+					title={m.inbox_error_title()}
+					description={inbox.error.message}
+					onRetry={() => void inbox.refetch()}
+				/>
+			</InboxDetailShell>
+		);
+	}
+
+	if (activeItem) {
+		const commonProps = {
+			kindFilter,
+			nowMs,
+			onAnswered: handleAnswered,
+			registerHandlers,
+			...(focusHeadingToken === undefined ? {} : { focusHeadingToken }),
+		};
+		switch (activeItem.source) {
+			case "task":
+				return <InboxDetailTask item={activeItem} {...commonProps} />;
+			case "voice":
+				return <InboxDetailVoice item={activeItem} {...commonProps} />;
+			case "goal":
+				return <InboxDetailGoal item={activeItem} {...commonProps} />;
+			case "request":
+				return <InboxDetailRequest item={activeItem} {...commonProps} />;
+			case "memory":
+				return <InboxDetailMemory item={activeItem} {...commonProps} />;
+			case "upgrade":
+				return <InboxDetailUpgrade item={activeItem} {...commonProps} />;
+		}
+	}
+
+	if (activeHandled) {
+		return (
+			<InboxDetailHandled
+				entry={activeHandled}
+				kindFilter={kindFilter}
+				{...(focusHeadingToken === undefined ? {} : { focusHeadingToken })}
+			/>
+		);
+	}
+
+	return (
+		<InboxDetailShell title={m.inbox_title()} kindFilter={kindFilter}>
+			<EmptyState
+				className="py-12"
+				icon={<CircleCheck aria-hidden="true" />}
+				title={m.inbox_item_vanished()}
+				description={m.inbox_item_vanished_description()}
+				action={
+					<Button
+						variant="secondary"
+						size="sm"
+						render={<Link to="/inbox" search={kindFilter === "all" ? {} : { kind: kindFilter }} />}
+					>
+						{m.inbox_action_back()}
+					</Button>
+				}
+			/>
+		</InboxDetailShell>
+	);
+}
