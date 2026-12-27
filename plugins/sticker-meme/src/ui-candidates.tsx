@@ -161,7 +161,7 @@ export function StickerCandidatesPanel() {
 		>
 			{loading && candidates.length === 0 ? (
 				<div className="flex items-center border-t border-border py-3">
-					<Spinner label={t.t("loading_library")} />
+					<Spinner size={14} showLabel label={t.t("loading_library")} />
 				</div>
 			) : candidates.length === 0 ? (
 				<EmptyState title={t.t("candidates_empty")} />

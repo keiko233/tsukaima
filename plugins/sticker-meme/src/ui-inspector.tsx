@@ -98,7 +98,7 @@ export function StickerMediaPreview(props: {
 			</span>
 		);
 	}
-	return <Spinner />;
+	return <Spinner size={14} label={t.t("loading_library")} />;
 }
 
 export function StickerInspector(props: {

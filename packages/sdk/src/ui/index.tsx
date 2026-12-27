@@ -12,7 +12,6 @@ export {
 	ProgressBar,
 	RelativeTime,
 	Skeleton,
-	Spinner,
 	Stat,
 	StatGrid,
 	StatusBadge,
@@ -112,6 +111,35 @@ export { Input } from "@tsukaima/ui/components/motion/input";
 export { Switch } from "@tsukaima/ui/components/motion/switch";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/motion/tabs";
 export { cn } from "@tsukaima/ui/lib/utils";
+export {
+	Chip,
+	Kbd,
+	NumberInput,
+	RadioGroup,
+	Spinner,
+	STATUS_KEYS,
+	StatusIcon,
+	Tag,
+	TextLink,
+	Textarea,
+} from "@tsukaima/ui";
+export type {
+	ChipMessages,
+	ChipProps,
+	ControlSize,
+	KbdProps,
+	NumberInputProps,
+	RadioGroupOption,
+	RadioGroupProps,
+	SpinnerProps,
+	StatusBadgeProps,
+	StatusIconProps,
+	StatusKey,
+	StatusMessages,
+	TagProps,
+	TextLinkProps,
+	TextareaProps,
+} from "@tsukaima/ui";
 export type { PluginI18n, PluginI18nSource } from "../i18n/index.ts";
 export { statusText } from "../i18n/index.ts";
 export {

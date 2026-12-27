@@ -433,7 +433,7 @@ function VideoGenerationPanel() {
 					</span>
 					<Button
 						disabled={loadingModels}
-						leadingIcon={loadingModels ? <Spinner /> : <RefreshCw />}
+						leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />}
 						size="xs"
 						variant="secondary"
 						onClick={() => void loadModels()}
@@ -465,7 +465,7 @@ function VideoGenerationPanel() {
 				<div className="mb-2 flex justify-end">
 					<Button
 						disabled={loadingTasks}
-						leadingIcon={loadingTasks ? <Spinner /> : <RefreshCw />}
+						leadingIcon={loadingTasks ? <Spinner size={14} label={t.t("loading_tasks")} /> : <RefreshCw />}
 						size="xs"
 						variant="secondary"
 						onClick={() => void loadTasks()}

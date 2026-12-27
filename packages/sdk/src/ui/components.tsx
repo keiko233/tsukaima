@@ -3,7 +3,6 @@
 import type { PluginStatusLevel, PluginStatusSnapshot } from "@tsukaima/contracts";
 import { EditorialGroup } from "@tsukaima/ui/components/editorial/group";
 import { KpiStrip } from "@tsukaima/ui/components/editorial/kpi-strip";
-import { Loader } from "@tsukaima/ui/components/motion/loader";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { AlertTriangle, CheckCircle2, CircleHelp, Info, XCircle } from "lucide-react";
 import { Children, isValidElement, type ComponentPropsWithRef, type ReactNode } from "react";
@@ -263,15 +262,6 @@ export function Alert({
 					{children ? <div className="text-xs leading-5">{children}</div> : null}
 				</div>
 			</div>
-		</div>
-	);
-}
-
-export function Spinner({ label }: { label?: string }) {
-	return (
-		<div className="flex items-center gap-2 text-base text-muted-foreground">
-			<Loader size={14} />
-			{label}
 		</div>
 	);
 }

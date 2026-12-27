@@ -367,7 +367,7 @@ function ImageGenerationPanel() {
 					</span>
 					<Button
 						disabled={loadingModels}
-						leadingIcon={loadingModels ? <Spinner /> : <RefreshCw />}
+						leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />}
 						size="xs"
 						variant="secondary"
 						onClick={() => void loadModels()}
