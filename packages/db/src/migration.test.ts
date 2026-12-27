@@ -616,3 +616,99 @@ test("adds bi-temporal VFS metadata columns and cascading memory_vfs_chunks Floa
 		raw.close();
 	}
 });
+
+test("creates agent_tasks and agent_task_events with canonical session FKs, idempotency uniqueness, and cascade delete", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const database = await openDomainDatabase(join(directory, "domain.sqlite"));
+	const raw = database.$client;
+	try {
+		migrateDomainDatabase(database);
+		raw
+			.query("INSERT INTO chat_objects (id, kind, title) VALUES (?, ?, ?)")
+			.run("chat-task-1", "webui", "Task Chat");
+		raw
+			.query(
+				"INSERT INTO conversations (id, chat_object_id, durable_conversation_id, kind, is_receiving) VALUES (?, ?, ?, ?, 1)",
+			)
+			.run("sess-task-1", "chat-task-1", "webui:sess-task-1", "webui");
+
+		const nowMs = Date.now();
+		raw
+			.query(
+				`INSERT INTO agent_tasks (
+					id, trace_id, root_conversation_id, owner_session_id, owner_durable_conversation_id,
+					owner_surface, driver, tool_name, canonical_name, idempotency_key, side_effect,
+					blocking_mode, inline_grace_ms, max_duration_ms, deadline_at_ms, heartbeat_at_ms,
+					auth_chain_snapshot_json, created_at_ms, updated_at_ms
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.run(
+				"tsk_0123456789ab",
+				"trace-1",
+				"sess-task-1",
+				"sess-task-1",
+				"webui:sess-task-1",
+				"chat",
+				"plugin_tool",
+				"slow_tool",
+				"plugin.slow_tool",
+				"idem-1",
+				"read_only",
+				"auto_detach",
+				5000,
+				60000,
+				nowMs + 60000,
+				nowMs,
+				"{}",
+				nowMs,
+				nowMs,
+			);
+
+		// Duplicate (owner_session_id, idempotency_key) must fail uniqueness constraint
+		expect(() =>
+			raw
+				.query(
+					`INSERT INTO agent_tasks (
+						id, trace_id, root_conversation_id, owner_session_id, owner_durable_conversation_id,
+						owner_surface, driver, tool_name, canonical_name, idempotency_key, side_effect,
+						blocking_mode, inline_grace_ms, max_duration_ms, deadline_at_ms, heartbeat_at_ms,
+						auth_chain_snapshot_json, created_at_ms, updated_at_ms
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				)
+				.run(
+					"tsk_fedcba987654",
+					"trace-1",
+					"sess-task-1",
+					"sess-task-1",
+					"webui:sess-task-1",
+					"chat",
+					"plugin_tool",
+					"slow_tool",
+					"plugin.slow_tool",
+					"idem-1",
+					"read_only",
+					"auto_detach",
+					5000,
+					60000,
+					nowMs + 60000,
+					nowMs,
+					"{}",
+					nowMs,
+					nowMs,
+				),
+		).toThrow();
+
+		raw
+			.query(
+				"INSERT INTO agent_task_events (id, task_id, seq, kind, payload_json, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+			)
+			.run("tev_0123456789ab", "tsk_0123456789ab", 1, "created", "{}", nowMs);
+
+		raw.query("DELETE FROM conversations WHERE id = ?").run("sess-task-1");
+		expect(raw.query("SELECT id FROM agent_tasks").all()).toHaveLength(0);
+		expect(raw.query("SELECT id FROM agent_task_events").all()).toHaveLength(0);
+	} finally {
+		raw.close();
+	}
+});

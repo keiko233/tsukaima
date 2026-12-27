@@ -305,36 +305,35 @@ describe("media generation phase 3", () => {
 			expect(submission.jobId).toBe("vid-job-1");
 			expect(submitted[0]?.durationSeconds).toBe(4);
 
-			// The plugin owns the durable polling state machine; one tick per provider poll. The
-			// task is rescheduled behind the provider's suggested delay, so make it due first.
-			const dueNow = async (taskId: string): Promise<void> => {
-				const tasks = lifecycle.pluginHost.context(VIDEO_GENERATION_PLUGIN_ID)?.tasks;
-				if (tasks === undefined) throw new Error("video-generation task API missing");
-				await tasks.update(taskId, { nextRunAtMs: Date.now() - 1 });
+			// The video job is tracked by AgentTaskManager / ExternalJobPollDriver with automatic
+			// non-blocking background polling; wait on the managed task until it settles.
+			const pollDeadline = Date.now() + 4_000;
+			let completed = (await invokeTool(
+				lifecycle,
+				VIDEO_JOB_STATUS_TOOL,
+				{ taskId: submission.taskId },
+				durableId,
+			)) as {
+				outcome: { delivered: boolean; mediaId: string; status: string } | null;
+				status: string;
 			};
-			await dueNow(submission.taskId);
-			await lifecycle.pluginTasks.tick();
-			const afterFirstPoll = (await invokeTool(
-				lifecycle,
-				VIDEO_JOB_STATUS_TOOL,
-				{ taskId: submission.taskId },
-				durableId,
-			)) as { outcome: unknown; status: string };
-			expect(afterFirstPoll.status).toBe("pending");
-			expect(afterFirstPoll.outcome).toEqual({ progress: 50, status: "running" });
-
-			await dueNow(submission.taskId);
-			await lifecycle.pluginTasks.tick();
-			const completed = (await invokeTool(
-				lifecycle,
-				VIDEO_JOB_STATUS_TOOL,
-				{ taskId: submission.taskId },
-				durableId,
-			)) as { outcome: { delivered: boolean; mediaId: string; status: string }; status: string };
+			while (completed.status !== "completed" && Date.now() < pollDeadline) {
+				await Bun.sleep(50);
+				completed = (await invokeTool(
+					lifecycle,
+					VIDEO_JOB_STATUS_TOOL,
+					{ taskId: submission.taskId },
+					durableId,
+				)) as {
+					outcome: { delivered: boolean; mediaId: string; status: string } | null;
+					status: string;
+				};
+			}
 			expect(completed.status).toBe("completed");
-			const outcome = completed.outcome;
+			const outcome = completed.outcome!;
 			expect(outcome.status).toBe("succeeded");
 			expect(outcome.delivered).toBe(true);
+			expect(pollCount).toBe(2);
 
 			const stored = await lifecycle.media.findById(outcome.mediaId);
 			expect(stored?.kind).toBe("video");

@@ -33,6 +33,7 @@ export const DEFAULT_CHAT_CAPABILITIES: readonly AgentCapability[] = [
 	"admin.mcp",
 	"subagent.spawn",
 	"plugin.invoke",
+	"task.manage",
 ];
 
 export const DEFAULT_CODING_CAPABILITIES: readonly AgentCapability[] = [
@@ -44,6 +45,7 @@ export const DEFAULT_CODING_CAPABILITIES: readonly AgentCapability[] = [
 	"subagent.spawn",
 	"admin.runtime",
 	"plugin.invoke",
+	"task.manage",
 ];
 
 export const DEFAULT_GOAL_CAPABILITIES: readonly AgentCapability[] = [
@@ -51,6 +53,7 @@ export const DEFAULT_GOAL_CAPABILITIES: readonly AgentCapability[] = [
 	"device.act",
 	"device.shell",
 	"plugin.invoke",
+	"task.manage",
 ];
 
 export { DEFAULT_REALTIME_CAPABILITIES };
@@ -67,7 +70,7 @@ export function defaultCapabilitiesForSurface(surface: AgentSurface): readonly A
 		case "sidechat":
 			return [];
 		case "maintenance":
-			return ["memory.read", "memory.write"];
+			return ["memory.read", "memory.write", "task.manage"];
 		case "realtime":
 			return DEFAULT_REALTIME_CAPABILITIES;
 	}
@@ -118,7 +121,10 @@ export function buildRootAuthChainFromCaller(input: BuildRootAuthChainInput): Au
 				? caller.isAdmin !== false
 				: caller.isAdmin === true;
 
-	const principalId = caller.senderPlatformId ?? (chatKind === "webui" ? "webui-admin" : null);
+	const principalId =
+		input.principalKind === "system"
+			? null
+			: (caller.senderPlatformId ?? (chatKind === "webui" && isAdmin ? "webui-admin" : null));
 
 	return createRootAuthChain({
 		rootConversationId: input.rootConversationId,

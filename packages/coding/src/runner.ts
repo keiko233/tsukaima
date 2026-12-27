@@ -98,11 +98,13 @@ export class CodingRunner {
 
 export interface ManagedProcessOptions {
 	readonly args: readonly string[];
+	readonly cancelGraceMs?: number | undefined;
 	readonly command: string;
 	readonly cwd: string;
 	readonly env: Readonly<Record<string, string>>;
 	readonly maxOutputBytes: number;
-	/** Aborting kills the child's whole process group, the same way a timeout does. */
+	readonly onOutputChunk?: ((stream: "stdout" | "stderr", chunk: Uint8Array) => void) | undefined;
+	/** Aborting terminates the child's whole process group (SIGTERM -> grace -> SIGKILL). */
 	readonly signal?: AbortSignal;
 	readonly timeoutMs: number;
 }
@@ -113,7 +115,17 @@ export interface ManagedProcessOptions {
  * process-supervision and output-capture semantics.
  */
 export async function runManagedProcess(options: ManagedProcessOptions): Promise<CommandResult> {
-	const { args, command, cwd, env, maxOutputBytes, signal, timeoutMs } = options;
+	const {
+		args,
+		cancelGraceMs = 3_000,
+		command,
+		cwd,
+		env,
+		maxOutputBytes,
+		onOutputChunk,
+		signal,
+		timeoutMs,
+	} = options;
 	const commandLabel = command.startsWith("/")
 		? command.slice(command.lastIndexOf("/") + 1)
 		: command;
@@ -160,16 +172,33 @@ export async function runManagedProcess(options: ManagedProcessOptions): Promise
 		let stdoutTruncated = false;
 		let stderrTruncated = false;
 
-		const killTree = (): void => {
+		let killEscalationTimer: ReturnType<typeof setTimeout> | undefined;
+		const signalTree = (sig: NodeJS.Signals): void => {
 			if (child.pid !== undefined) {
 				try {
-					process.kill(-child.pid, "SIGKILL");
+					process.kill(-child.pid, sig);
 					return;
 				} catch {
 					// The group is already gone; fall through to the direct child.
 				}
 			}
-			child.kill("SIGKILL");
+			child.kill(sig);
+		};
+		const killTree = (): void => {
+			signalTree("SIGKILL");
+		};
+		const terminateGracefully = (): void => {
+			if (cancelGraceMs <= 0) {
+				killTree();
+				return;
+			}
+			signalTree("SIGTERM");
+			if (killEscalationTimer === undefined) {
+				killEscalationTimer = setTimeout(() => {
+					killTree();
+				}, cancelGraceMs);
+				killEscalationTimer.unref?.();
+			}
 		};
 		const timer = setTimeout(() => {
 			timedOut = true;
@@ -177,15 +206,22 @@ export async function runManagedProcess(options: ManagedProcessOptions): Promise
 		}, timeoutMs);
 		const onAbort = (): void => {
 			cancelled = true;
-			killTree();
+			terminateGracefully();
 		};
 		signal?.addEventListener("abort", onAbort, { once: true });
 		const settle = (): void => {
 			clearTimeout(timer);
+			if (killEscalationTimer !== undefined) {
+				clearTimeout(killEscalationTimer);
+				killEscalationTimer = undefined;
+			}
 			signal?.removeEventListener("abort", onAbort);
 		};
 
 		stdoutStream.on("data", (chunk: Uint8Array) => {
+			try {
+				onOutputChunk?.("stdout", chunk);
+			} catch {}
 			const collected = collectChunk(chunk, stdoutBytes, maxOutputBytes);
 			if (collected.truncated) {
 				stdoutTruncated = true;
@@ -195,6 +231,9 @@ export async function runManagedProcess(options: ManagedProcessOptions): Promise
 		});
 
 		stderrStream.on("data", (chunk: Uint8Array) => {
+			try {
+				onOutputChunk?.("stderr", chunk);
+			} catch {}
 			const collected = collectChunk(chunk, stderrBytes, maxOutputBytes);
 			if (collected.truncated) {
 				stderrTruncated = true;

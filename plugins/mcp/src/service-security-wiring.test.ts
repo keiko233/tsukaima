@@ -86,12 +86,15 @@ describe("MCP service security-guard wiring (ADR 0016)", () => {
 		await manager.start();
 		try {
 			const created = await manager.create({
+				defaultSideEffect: "mutating",
 				deferred: true,
 				enabled: true,
 				id: "synthetic-guard-server",
+				maxTaskDurationMs: 600_000,
 				name: "Synthetic Guard MCP",
 				scope: "admin",
 				surface: "both",
+				taskMode: "sync_only",
 				timeoutMs: 5_000,
 				transport: {
 					args: [FIXTURE],

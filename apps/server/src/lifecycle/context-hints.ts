@@ -156,6 +156,7 @@ export function createLifecycleContextProvider(input: {
 	readonly activeModelTarget: () =>
 		| { readonly modelId: string; readonly providerId: string }
 		| undefined;
+	readonly activeTasksHint?: (durableConversationId: string) => Promise<string | undefined>;
 	readonly config: TsukaimaConfig;
 	readonly conversationHost: () => TanStackConversationHost | undefined;
 	readonly conversationGate?: () =>
@@ -293,13 +294,14 @@ export function createLifecycleContextProvider(input: {
 		onebotAdminConfig: async () => await readOneBotAdminConfig(input.pluginSettings()),
 		resolveAdminCaller: async (conversationId) => {
 			const caller = await input.turnAuth.resolveToolCallerContext(conversationId);
-			if (caller.chatKind === "webui") return true;
+			if (caller.chatKind === "webui") return caller.isAdmin !== false;
 			return (
 				(caller.chatKind === "private" || caller.chatKind === "group") &&
 				caller.isAdmin === true &&
 				caller.senderPlatformId !== undefined
 			);
 		},
+		...(input.activeTasksHint === undefined ? {} : { activeTasksHint: input.activeTasksHint }),
 		mediaGenerationHints: async () =>
 			await renderMediaGenerationHints({
 				pluginHost: input.pluginHost(),

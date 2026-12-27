@@ -144,8 +144,7 @@ export class ToolPolicyGate {
 
 		// Stage 3: Constructive surface isolation & capability/admin verification
 		switch (chain.surface) {
-			case "chat":
-			case "sidechat": {
+			case "chat": {
 				if (
 					hasReservedToolName(request, canonical, RESERVED_CODING_TOOL_NAMES) ||
 					hasReservedToolName(request, canonical, RESERVED_GOAL_ONLY_TOOL_NAMES) ||
@@ -153,12 +152,12 @@ export class ToolPolicyGate {
 					request.toolName === "parent_steer" ||
 					canonical === "parent_steer"
 				) {
-					return deny(
-						"surface_isolated",
-						`Tool "${canonical}" is forbidden on "${chain.surface}" surface`,
-					);
+					return deny("surface_isolated", `Tool "${canonical}" is forbidden on "chat" surface`);
 				}
 				break;
+			}
+			case "sidechat": {
+				return deny("surface_isolated", `Tool "${canonical}" is forbidden on "sidechat" surface`);
 			}
 			case "workspace":
 			case "coding":

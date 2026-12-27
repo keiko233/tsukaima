@@ -116,6 +116,7 @@ export interface ConversationHostLike {
 		};
 	};
 	abortConversation(conversationId: string): Promise<void>;
+	activeOperationId?(conversationId: string): string | undefined;
 	append(input: AppendConversationInput): Promise<AppendConversationResult>;
 	close(options?: { readonly recoverable?: boolean | undefined }): Promise<void>;
 	compactConversation(
@@ -126,6 +127,7 @@ export interface ConversationHostLike {
 		conversationId: string,
 	): Promise<{ busy: boolean; pendingSubmissions: number } | undefined>;
 	createConversation(): Promise<string>;
+	discoverTools(conversationId: string, names: readonly string[]): Promise<void>;
 	disposeConversation(conversationId: string): Promise<void>;
 	inspectConversationContext(
 		conversationId: string,
@@ -562,6 +564,9 @@ export class TanStackConversationHost
 		const run = this.sessionPlugin.getActiveRun(conversationId);
 		return run === undefined ? undefined : liveRunSnapshot(conversationId, run);
 	}
+	activeOperationId(conversationId: string): string | undefined {
+		return this.sessionPlugin.getActiveRun(conversationId)?.operationId;
+	}
 
 	listActiveRunSnapshots(): LiveRunSnapshot[] {
 		return this.sessionPlugin
@@ -959,6 +964,9 @@ export class TanStackConversationHost
 		return this.toolCatalog.rawTools();
 	}
 
+	async discoverTools(conversationId: string, names: readonly string[]): Promise<void> {
+		if (names.length > 0) await this.recordDiscoveredTools(conversationId, names);
+	}
 	async resolveToolsForConversation(
 		conversationId: string,
 		options?: ResolveToolsForConversationOptions,
@@ -1062,14 +1070,11 @@ export class TanStackConversationHost
 		const mem = this.discoveredToolsByThread.get(conversationId) ?? new Set<string>();
 		this.discoveredToolsByThread.set(conversationId, mem);
 		for (const name of names) mem.add(name);
-		const existing = await this.readStoredToolAccess(conversationId);
-		const next: ThreadToolAccessState = {
+		await this.mutateToolAccess(conversationId, (existing) => ({
 			...(existing?.allowlist === undefined ? {} : { allowlist: existing.allowlist }),
 			discovered: [...new Set([...(existing?.discovered ?? []), ...mem])],
 			...(existing?.removed === undefined ? {} : { removed: existing.removed }),
-		};
-		this.toolAccessCache.set(conversationId, next);
-		await this.metadata.set(NS_TOOLS, conversationId, next);
+		}));
 	}
 
 	private scanDiscoveredToolsFromMessages(

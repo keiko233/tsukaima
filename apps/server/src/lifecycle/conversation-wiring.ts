@@ -63,6 +63,7 @@ export interface ConversationMessagingGraph {
 }
 
 export function createConversationMessagingGraph(input: {
+	readonly activeTasksHint?: (durableConversationId: string) => Promise<string | undefined>;
 	readonly channelIngress: LifecycleChannelIngress;
 	readonly config: TsukaimaConfig;
 	readonly conversationRuns: ConversationRunService;
@@ -215,6 +216,7 @@ export function createConversationMessagingGraph(input: {
 
 	const contextProvider = createLifecycleContextProvider({
 		activeModelTarget: () => modelRuntime.activeModelTarget(),
+		...(input.activeTasksHint === undefined ? {} : { activeTasksHint: input.activeTasksHint }),
 		config,
 		conversationGate: host.conversationGateService,
 		conversationHost: host.conversationHost,

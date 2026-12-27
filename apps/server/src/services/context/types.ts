@@ -125,6 +125,7 @@ export interface DrizzleContextProviderOptions {
 		readonly parts: readonly MessagePart[];
 	}) => Promise<string | undefined>;
 	readonly activeModelInputs?: () => Promise<readonly string[] | undefined>;
+	readonly activeTasksHint?: (durableConversationId: string) => Promise<string | undefined>;
 	readonly workspaceModelHints?: () => Promise<string | undefined>;
 	readonly deviceControlHints?: () => Promise<string | undefined>;
 	readonly stickerPolicy?: () => Promise<StickerPolicyState | undefined>;
@@ -152,6 +153,7 @@ export interface ContextInspectionDetails {
 
 export interface ContextRuntimeDeps {
 	readonly activeModelInputs: DrizzleContextProviderOptions["activeModelInputs"];
+	readonly activeTasksHint: DrizzleContextProviderOptions["activeTasksHint"];
 	readonly capabilitySwitches: DrizzleContextProviderOptions["capabilitySwitches"];
 	readonly completeText: DrizzleContextProviderOptions["completeText"];
 	readonly database: () => TsukaimaDatabase | undefined;

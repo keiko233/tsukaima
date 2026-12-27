@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentTaskSummarySchema } from "../agent-tasks.ts";
 import { goalStatusSchema } from "../goals.ts";
 import { scheduleActionKindSchema, scheduleStatusSchema } from "../schedules.ts";
 import { liveEventTimestampSchema } from "./internal.ts";
@@ -124,7 +125,15 @@ export const liveGoalUpdatedEventSchema = liveEventTimestampSchema.extend({
 });
 export type LiveGoalUpdatedEvent = z.infer<typeof liveGoalUpdatedEventSchema>;
 
+export const liveAgentTaskUpdatedEventSchema = liveEventTimestampSchema.extend({
+	sessionId: z.string().min(1),
+	task: agentTaskSummarySchema,
+	type: z.literal("agent_task.updated"),
+});
+export type LiveAgentTaskUpdatedEvent = z.infer<typeof liveAgentTaskUpdatedEventSchema>;
+
 export const liveEventSchema = z.discriminatedUnion("type", [
+	liveAgentTaskUpdatedEventSchema,
 	liveGoalUpdatedEventSchema,
 	liveSnapshotEventSchema,
 	liveHeartbeatEventSchema,

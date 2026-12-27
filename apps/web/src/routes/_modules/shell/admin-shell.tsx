@@ -14,7 +14,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { SettingsSidebar } from "../../../routes/(system)/_modules/settings-layout";
 import { GoalsSidebar } from "../../../routes/(goals)/_modules/goals-sidebar";
-import { TasksSidebar } from "../../../routes/(tasks)/_modules/tasks-page";
+import { TasksUnifiedSidebar } from "../../../routes/(tasks)/_modules/agent-tasks-sidebar";
 import { AppRail } from "./app-rail";
 import { ChatSidebar } from "./chat-sidebar";
 import { GroupsSidebar } from "./groups-sidebar";
@@ -212,7 +212,7 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 								<GoalsSidebar onNavigate={showContent} selectedId={selectedId} />
 							) : null}
 							{section === "tasks" ? (
-								<TasksSidebar onNavigate={showContent} selectedId={selectedId} />
+								<TasksUnifiedSidebar onNavigate={showContent} selectedId={selectedId} />
 							) : null}
 							{section === "users" ? (
 								<UsersSidebar onNavigate={showContent} selectedId={selectedId} />

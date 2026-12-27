@@ -61,7 +61,7 @@ export interface SendAgentMessageInput {
 	readonly senderExternalId?: string;
 	readonly senderName?: string;
 	readonly sessionId: string;
-	readonly source?: "resume-hook" | "scheduler" | "session-tool" | "webui";
+	readonly source?: "resume-hook" | "scheduler" | "session-tool" | "task-manager" | "webui";
 	readonly text: string;
 }
 

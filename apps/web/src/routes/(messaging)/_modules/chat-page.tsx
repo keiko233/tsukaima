@@ -25,6 +25,7 @@ import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { useShellNavigation } from "../../_modules/shell/admin-shell";
 import { InlineError } from "../../_modules/shell/primitives";
+import { ActiveTasksBanner } from "./active-tasks-banner";
 import { MessageComposer } from "./message-composer";
 import { MessageList } from "./message-list";
 import { SessionBaselineBanner } from "./session-baseline-banner";
@@ -534,6 +535,7 @@ export function ChatPage({
 							</div>
 						</div>
 
+						<ActiveTasksBanner sessionId={detail.id} />
 						{archived || surface !== "workspace" ? null : (
 							<MessageComposer
 								key={detail.id}

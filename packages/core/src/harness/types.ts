@@ -94,6 +94,15 @@ export const RESERVED_REALTIME_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"realtime_goal_control",
 ]);
 
+/** Managed AgentTaskManager tools admitted on `chat`, `workspace`, `coding`, `goal`, and `maintenance`. */
+export const RESERVED_TASK_TOOL_NAMES: ReadonlySet<string> = new Set([
+	"task_list",
+	"task_get",
+	"task_wait",
+	"task_cancel",
+	"task_input",
+]);
+
 /** Read-only L2 episode archive tools admitted strictly on `chat` and `goal` surfaces. */
 export const RESERVED_CHAT_GOAL_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"episode_search",

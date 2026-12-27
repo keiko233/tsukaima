@@ -18,6 +18,8 @@ import {
 	stageSandboxInputs,
 	type SandboxOutputFile,
 } from "./sandbox-files.ts";
+import type { AgentTaskManager } from "./tasks/agent-task-manager.ts";
+import { executeManagedProcess } from "./tasks/exec-process-driver.ts";
 import { adaptDurableToolRegistration } from "./tool-registration-adapter.ts";
 
 export const CODE_RUN_TOOL_NAME = "code_run";
@@ -42,7 +44,9 @@ export interface CodeRunToolOptions {
 	readonly logger: Logger;
 	readonly media?: MediaService | undefined;
 	readonly resolveAuthChain: (durableConversationId: string) => Promise<AuthChain>;
+	readonly resolveOriginRunId?: ((durableConversationId: string) => string | undefined) | undefined;
 	readonly scratchParentDir?: string | undefined;
+	readonly taskManager?: AgentTaskManager | undefined;
 }
 
 function sanitizeCodeRunArgs(args: Readonly<JsonObject>): JsonValue {
@@ -101,6 +105,12 @@ export function createCodeRunToolRegistration(
 					timeoutMs: { type: "number" },
 					inputFiles: { type: "array", items: { type: "string" } },
 					network: { type: "string", enum: ["none", "outbound"] },
+					asyncMode: {
+						type: "string",
+						enum: ["sync", "auto_detach", "background"],
+						description:
+							"Defaults to 'sync'. Set 'auto_detach' to detach long scripts into a managed background task after the grace window, or 'background' to detach immediately.",
+					},
 				},
 				required: ["runtime", "code"],
 			},
@@ -148,6 +158,14 @@ export function createCodeRunToolRegistration(
 
 				const startMs = Date.now();
 				let workDir: string | undefined;
+				let workDirHandedOff = false;
+				const cleanupWorkDir = async (): Promise<void> => {
+					const dir = workDir;
+					workDir = undefined;
+					if (dir !== undefined) {
+						await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+					}
+				};
 				try {
 					if (runtime !== "python" && runtime !== "bun" && runtime !== "bash") {
 						throw new Error(`Unsupported runtime "${String(runtime)}"`);
@@ -214,6 +232,92 @@ export function createCodeRunToolRegistration(
 							: DEFAULT_CODE_RUN_TIMEOUT_MS;
 
 					const { command, args: cmdArgs } = runtimeCommand(runtime, scriptPath);
+					const asyncMode =
+						args.asyncMode === "auto_detach" || args.asyncMode === "background"
+							? args.asyncMode
+							: "sync";
+
+					if (asyncMode !== "sync" && options.taskManager !== undefined) {
+						const capturedDir = workDir;
+						workDirHandedOff = true;
+						let outcome: Awaited<ReturnType<typeof executeManagedProcess>>;
+						try {
+							outcome = await executeManagedProcess(options.taskManager, {
+								authChain: chain,
+								blockingMode: asyncMode === "background" ? "always_async" : "auto_detach",
+								canonicalName: CODE_RUN_TOOL_NAME,
+								execRequest: {
+									args: cmdArgs,
+									command,
+									confineRoot: capturedDir,
+									cwd: capturedDir,
+									maxOutputBytes: MAX_CODE_RUN_OUTPUT_BYTES,
+									network: requestedNetwork,
+									timeoutMs,
+									writableCwd: true,
+								},
+								executor,
+								maxDurationMs: Math.max(timeoutMs, 120_000),
+								onAfterExec: async (execRes) => {
+									let outputFiles: readonly SandboxOutputFile[] = [];
+									if (options.media !== undefined && chain.principal.sessionId !== undefined) {
+										outputFiles = await collectSandboxOutputs({
+											logger: options.logger,
+											media: options.media,
+											ownerConversationId: ctx.conversationId,
+											sandboxPath: capturedDir,
+											sandboxSessionId: chain.principal.sessionId,
+										});
+									}
+									const ok =
+										execRes.exitCode === 0 && !execRes.timedOut && execRes.cancelled !== true;
+									await options.gate.recordOutcome(decision.auditId, gateReq, {
+										durationMs: Date.now() - startMs,
+										ok,
+										outcomeMeta: {
+											backend: execRes.backend,
+											exitCode: execRes.exitCode,
+											outputFileCount: outputFiles.length,
+											timedOut: execRes.timedOut,
+										},
+									});
+									const payload = {
+										backend: execRes.backend,
+										exitCode: execRes.exitCode,
+										ok,
+										outputFiles,
+										stderr: execRes.stderr,
+										stdout: execRes.stdout,
+										timedOut: execRes.timedOut,
+										truncated: execRes.truncated,
+									};
+									return {
+										outputMediaIds: outputFiles.map((file) => file.mediaId),
+										summary: payload,
+										text: JSON.stringify(payload),
+									};
+								},
+								onFinally: cleanupWorkDir,
+								originRunId: options.resolveOriginRunId?.(ctx.conversationId),
+								originToolCallId: ctx.callId,
+								ownerDurableConversationId: ctx.conversationId,
+								sideEffect: "mutating",
+								toolName: CODE_RUN_TOOL_NAME,
+								turnSignal: ctx.signal,
+							});
+						} catch (err) {
+							workDirHandedOff = false;
+							throw err;
+						}
+						if (outcome.mode === "inline") {
+							const textOut =
+								outcome.result.output.find((p) => p.type === "text")?.text ??
+								JSON.stringify({ ok: outcome.result.isError !== true });
+							return { content: [{ text: textOut, type: "text" }] };
+						}
+						return { content: [{ text: JSON.stringify(outcome.handle), type: "text" }] };
+					}
+
 					const execRes = await executor.exec({
 						command,
 						args: cmdArgs,
@@ -279,8 +383,8 @@ export function createCodeRunToolRegistration(
 						content: [{ type: "text", text: JSON.stringify({ ok: false, error: message }) }],
 					};
 				} finally {
-					if (workDir !== undefined) {
-						await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+					if (!workDirHandedOff) {
+						await cleanupWorkDir();
 					}
 				}
 			},

@@ -557,6 +557,16 @@ export {
 	PLUGIN_TOOLS_EXTENSION_NAME,
 	type PluginToolsExtensionOptions,
 } from "./tool-extension-bridge.ts";
+export type {
+	PluginToolTaskExecutionRequest,
+	PluginToolTaskExecutorPort,
+	ResolvedToolTaskPolicy,
+	TaskWakeupPolicy,
+	ToolBlockingMode,
+	ToolSideEffectClass,
+	ToolTaskPolicy,
+	ToolTaskReporter,
+} from "./task-policy-types.ts";
 export {
 	allocateModelToolNames,
 	legacyProviderSafeToolName,

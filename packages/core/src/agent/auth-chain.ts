@@ -82,6 +82,7 @@ export const REALTIME_DENIED_CAPABILITIES: readonly AgentCapability[] = [
 	"memory.write",
 	"subagent.spawn",
 	"plugin.invoke",
+	"task.manage",
 ];
 
 /** Tool names permanently denied on Realtime chains and every chain derived from them. */

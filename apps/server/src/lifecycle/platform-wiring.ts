@@ -66,6 +66,7 @@ import type { TurnAuthTracker } from "./turn-auth-tracker.ts";
 import type { LifecycleOptions } from "./types.ts";
 import { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
 import { createGoalSessionAuthHandler } from "./goal-shell-guard.ts";
+import { createLifecycleTaskRuntime, type LifecycleTaskRuntime } from "./task-coordinator.ts";
 import { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
 import { TargetExecutionLeaseManager } from "../services/realtime/target-execution-lease.ts";
 
@@ -82,6 +83,7 @@ export interface PlatformExecutionGraph {
 	readonly repository: RepositoryService;
 	readonly schedules: ScheduleService;
 	readonly sessionMessaging: SessionMessagingService;
+	readonly taskRuntime: LifecycleTaskRuntime;
 	readonly toolCompression: ToolCompressionService;
 	readonly toolExtensions: LifecycleToolExtensions;
 	readonly upgrades: UpgradePort;
@@ -178,6 +180,7 @@ export function createPlatformExecutionGraph(params: {
 	const localRefs: {
 		aiProviders?: AiProviderRegistry;
 		dataHygiene?: DataHygieneService;
+		goals?: GoalService;
 		pluginHost?: PluginHost;
 		sessionMessaging?: SessionMessagingService;
 		toolCompression?: ToolCompressionService;
@@ -341,6 +344,20 @@ export function createPlatformExecutionGraph(params: {
 		replyDispatcher,
 	});
 
+	const taskRuntime = createLifecycleTaskRuntime({
+		audit: host.audit,
+		config,
+		conversationHost: host.conversationHost,
+		domainDatabase: host.domainDatabase,
+		goals: () => localRefs.goals,
+		hooks,
+		pluginHost: () => localRefs.pluginHost!,
+		promptHooks,
+		runtimeLog,
+		sessionMessaging: () => localRefs.sessionMessaging!,
+		turnAuth,
+	});
+
 	const pluginBindings = createDefaultPluginBindings({
 		baseBindings: options?.pluginBindings,
 		channels,
@@ -349,6 +366,7 @@ export function createPlatformExecutionGraph(params: {
 		conversationGate: host.conversationGateService,
 		conversationPolicy,
 		conversationRouter: () => conversationRouter,
+		externalJobDriver: taskRuntime.externalJobPort,
 		mcpOAuthCallback: host.mcpOAuthCallback,
 		media,
 		memory,
@@ -457,6 +475,7 @@ export function createPlatformExecutionGraph(params: {
 		sessionMessaging: () => sessionMessaging,
 		targetLease: realtimeLeaseManager,
 	});
+	localRefs.goals = goalCoordinator.service;
 
 	const toolExtensions = createLifecycleToolExtensions({
 		activeModelProviderId: () => modelRuntime.activeProviderId,
@@ -472,11 +491,14 @@ export function createPlatformExecutionGraph(params: {
 		media,
 		pluginHost,
 		promptHooks,
+		resolveOriginRunId: (durableConversationId) =>
+			host.conversationHost()?.activeOperationId(durableConversationId),
 		restartCoordinator,
 		runtimeLog,
 		schedules,
 		sessionMessaging,
 		setPluginEnabled: host.setPluginEnabled,
+		taskManager: taskRuntime.manager,
 		toolCompression,
 		turnAuth,
 		updatePluginConfig: host.updatePluginConfig,
@@ -499,6 +521,7 @@ export function createPlatformExecutionGraph(params: {
 		repository,
 		schedules,
 		sessionMessaging,
+		taskRuntime,
 		toolCompression,
 		toolExtensions,
 		upgrades,
