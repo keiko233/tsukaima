@@ -10,7 +10,7 @@ export interface InlangSettings {
 	readonly baseLocale?: string;
 	readonly modules?: readonly string[];
 	readonly "plugin.inlang.messageFormat"?: {
-		readonly pathPattern?: string;
+		readonly pathPattern?: string | readonly string[];
 	};
 }
 
@@ -102,13 +102,18 @@ export async function countSourceMessageKeys(
 	projectDir: string,
 	settings: InlangSettings,
 ): Promise<number> {
-	const pattern = settings["plugin.inlang.messageFormat"]?.pathPattern;
+	const rawPattern = settings["plugin.inlang.messageFormat"]?.pathPattern;
 	const baseLocale = settings.baseLocale;
-	if (!pattern || !baseLocale) return 0;
-	const messageFile = resolve(projectDir, "..", pattern.replaceAll("{locale}", baseLocale));
-	if (!existsSync(messageFile)) return 0;
-	const parsed = JSON.parse(await readFile(messageFile, "utf8")) as Record<string, unknown>;
-	return Object.keys(parsed).filter((key) => !key.startsWith("$")).length;
+	if (!rawPattern || !baseLocale) return 0;
+	const patterns = Array.isArray(rawPattern) ? rawPattern : [rawPattern];
+	let count = 0;
+	for (const pattern of patterns) {
+		const messageFile = resolve(projectDir, "..", pattern.replaceAll("{locale}", baseLocale));
+		if (!existsSync(messageFile)) continue;
+		const parsed = JSON.parse(await readFile(messageFile, "utf8")) as Record<string, unknown>;
+		count += Object.keys(parsed).filter((key) => !key.startsWith("$")).length;
+	}
+	return count;
 }
 
 async function writeFileAtomic(filePath: string, content: string): Promise<void> {

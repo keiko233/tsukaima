@@ -7,6 +7,17 @@
 		"https://cdn.jsdelivr.net/npm/@inlang/plugin-m-function-matcher@2.3.0/dist/index.js"
 	],
 	"plugin.inlang.messageFormat": {
-		"pathPattern": "./messages/{locale}.json"
+		"pathPattern": [
+			"./messages/{locale}.json",
+			"./messages/shell/{locale}.json",
+			"./messages/inbox/{locale}.json",
+			"./messages/chats/{locale}.json",
+			"./messages/workspace/{locale}.json",
+			"./messages/tasks/{locale}.json",
+			"./messages/library/{locale}.json",
+			"./messages/contacts/{locale}.json",
+			"./messages/settings/{locale}.json",
+			"./messages/plugins/{locale}.json"
+		]
 	}
 }
