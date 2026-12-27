@@ -91,6 +91,7 @@ export function buildStaticGateSpecs(root: string): readonly CheckTaskSpec[] {
 	return [
 		{ cmd: ["bun", "tools/ops/version.ts", "check"], id: "check:version" },
 		{ cmd: ["bun", "tools/ops/file-budget.ts"], id: "check:budget" },
+		{ cmd: ["bun", "tools/ops/ui-drift.ts"], id: "check:ui-drift" },
 		{ cmd: [oxlintBin, "."], id: "lint" },
 		{ cmd: [oxfmtBin, "--check", ...FORMAT_CHECK_GLOBS], id: "format:check" },
 	];

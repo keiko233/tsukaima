@@ -28,6 +28,7 @@ describe("run-check two-stage pipeline orchestrator", () => {
 		expect(staticGates.map((gate) => gate.id)).toEqual([
 			"check:version",
 			"check:budget",
+			"check:ui-drift",
 			"lint",
 			"format:check",
 		]);
