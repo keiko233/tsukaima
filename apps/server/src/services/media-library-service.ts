@@ -1,15 +1,4 @@
-import {
-	and,
-	desc,
-	eq,
-	exists,
-	inArray,
-	isNotNull,
-	lt,
-	or,
-	sql,
-	type SQL,
-} from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type {
 	MediaDeleteInput,
 	MediaDeleteItemResult,
@@ -315,7 +304,10 @@ export class MediaLibraryService {
 				.orderBy(desc(messages.occurredAt))
 				.limit(MAX_MESSAGE_USAGES);
 			for (const msg of messageRows) {
-				if (msg.partsJson.includes(row.id) || msg.partsJson.includes(row.sha256)) {
+				if (
+					msg.partsJson !== null &&
+					(msg.partsJson.includes(row.id) || msg.partsJson.includes(row.sha256))
+				) {
 					usages.push({
 						conversationId: msg.conversationId,
 						kind: "message",
@@ -447,7 +439,7 @@ export class MediaLibraryService {
 
 		await this.#audit?.({
 			action: "media.delete",
-			actorId: actorId ?? null,
+			...(actorId === undefined ? {} : { actorId }),
 			actorKind: "user",
 			payload: {
 				deleted,

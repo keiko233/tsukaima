@@ -89,7 +89,10 @@ export interface ConversationRouterOptions {
 	readonly ingestMedia?: (
 		part: MessagePart,
 		channelId: string,
-		context?: { readonly conversationId?: string | undefined; readonly messageId?: string | undefined },
+		context?: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+		},
 	) => Promise<MessagePart>;
 	/** Clock override used for daily session boundaries (defaults to `Date.now`). */
 	readonly now?: () => number;

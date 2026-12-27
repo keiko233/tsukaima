@@ -18,10 +18,7 @@ const BYTE_RANGE_PATTERN = /^(\d*)-(\d*)$/u;
  * are ignored (`none`) so the caller falls back to a full 200 response; syntactically valid byte
  * ranges that cannot be satisfied against `totalBytes` return `invalid` (416).
  */
-export function parseSingleByteRange(
-	header: string | null,
-	totalBytes: number,
-): ByteRangeResult {
+export function parseSingleByteRange(header: string | null, totalBytes: number): ByteRangeResult {
 	if (header === null) return { kind: "none" };
 	const trimmed = header.trim();
 	if (trimmed.length === 0) return { kind: "none" };

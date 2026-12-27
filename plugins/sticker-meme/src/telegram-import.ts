@@ -16,6 +16,7 @@ import {
 } from "./domain.ts";
 import type { StickerImportReport } from "./import-service.ts";
 import { elapsedMs, logErrorMessage, traceLog } from "./logging.ts";
+import { storeStickerMedia } from "./media-store.ts";
 import type { StickerRepository } from "./repository.ts";
 import {
 	classifyStickerSemantics,
@@ -396,12 +397,10 @@ export class TelegramStickerImportService {
 					deduped += 1;
 					return existing;
 				}
-				return await this.#media.store({
+				return storeStickerMedia(this.#media, {
 					bytes: prepared.bytes,
 					height: prepared.height ?? entry.sticker.height,
-					kind: "sticker",
 					mimeType: prepared.mimeType,
-					origin: { origin: "uploaded" },
 					source: "webui",
 					width: prepared.width ?? entry.sticker.width,
 				});

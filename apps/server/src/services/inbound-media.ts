@@ -126,7 +126,10 @@ export class InboundMediaResolver {
 	async resolve(
 		part: InboundMediaPart,
 		channel: InboundMediaChannel | undefined,
-		context?: { readonly conversationId?: string | undefined; readonly messageId?: string | undefined },
+		context?: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+		},
 	): Promise<InboundMediaResolution> {
 		const channelResult = await this.#fromChannel(part, channel);
 		if (channelResult.kind === "bytes") {
@@ -183,7 +186,10 @@ export class InboundMediaResolver {
 	#storeInput(
 		part: InboundMediaPart,
 		withSourceUrl: boolean,
-		context?: { readonly conversationId?: string | undefined; readonly messageId?: string | undefined },
+		context?: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+		},
 	): {
 		readonly durationMs?: number;
 		readonly kind: "audio" | "file" | "image" | "sticker" | "video";
@@ -197,8 +203,7 @@ export class InboundMediaResolver {
 		readonly source: "channel";
 		readonly sourceUrl?: string;
 	} {
-		const durationMs =
-			part.type === "audio" || part.type === "video" ? part.durationMs : undefined;
+		const durationMs = part.type === "audio" || part.type === "video" ? part.durationMs : undefined;
 		return {
 			...(durationMs === undefined ? {} : { durationMs }),
 			kind: part.type,

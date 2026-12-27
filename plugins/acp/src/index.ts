@@ -436,63 +436,37 @@ function createRunCapabilityTool(context: PluginContext, runtime: AcpPluginRunti
 					prompt: promptText,
 					provider: ACP_PLUGIN_ID,
 				};
-				for (const image of output.images) {
-					const stored = await context.media.store({
-						bytes: image.bytes,
-						kind: "image",
-						metadata: { plugin: ACP_PLUGIN_ID, profileId: profile.id },
-						mimeType: image.mimeType,
-						origin: acpOrigin,
-						source: "generated",
-					});
-					storedIds.push(stored.id);
-					storedParts.push({
-						mediaId: stored.id,
-						mimeType: stored.mimeType,
-						sha256: stored.sha256,
-						sizeBytes: stored.sizeBytes,
-						type: "image",
-					});
-					previewImages.push({
-						data: Buffer.from(image.bytes).toString("base64"),
-						mimeType: stored.mimeType,
-					});
-				}
-				for (const video of output.videos) {
-					const stored = await context.media.store({
-						bytes: video.bytes,
-						kind: "video",
-						metadata: { plugin: ACP_PLUGIN_ID, profileId: profile.id },
-						mimeType: video.mimeType,
-						origin: acpOrigin,
-						source: "generated",
-					});
-					storedIds.push(stored.id);
-					storedParts.push({
-						mediaId: stored.id,
-						mimeType: stored.mimeType,
-						sha256: stored.sha256,
-						sizeBytes: stored.sizeBytes,
-						type: "video",
-					});
-				}
-				for (const audio of output.audios) {
-					const stored = await context.media.store({
-						bytes: audio.bytes,
-						kind: "audio",
-						metadata: { plugin: ACP_PLUGIN_ID, profileId: profile.id },
-						mimeType: audio.mimeType,
-						origin: acpOrigin,
-						source: "generated",
-					});
-					storedIds.push(stored.id);
-					storedParts.push({
-						mediaId: stored.id,
-						mimeType: stored.mimeType,
-						sha256: stored.sha256,
-						sizeBytes: stored.sizeBytes,
-						type: "audio",
-					});
+				const metadata = { plugin: ACP_PLUGIN_ID, profileId: profile.id };
+				const mediaBatches = [
+					{ items: output.images, type: "image" as const },
+					{ items: output.videos, type: "video" as const },
+					{ items: output.audios, type: "audio" as const },
+				];
+				for (const batch of mediaBatches) {
+					for (const item of batch.items) {
+						const stored = await context.media.store({
+							bytes: item.bytes,
+							kind: batch.type,
+							metadata,
+							mimeType: item.mimeType,
+							origin: acpOrigin,
+							source: "generated",
+						});
+						storedIds.push(stored.id);
+						storedParts.push({
+							mediaId: stored.id,
+							mimeType: stored.mimeType,
+							sha256: stored.sha256,
+							sizeBytes: stored.sizeBytes,
+							type: batch.type,
+						});
+						if (batch.type === "image") {
+							previewImages.push({
+								data: Buffer.from(item.bytes).toString("base64"),
+								mimeType: stored.mimeType,
+							});
+						}
+					}
 				}
 			}
 
