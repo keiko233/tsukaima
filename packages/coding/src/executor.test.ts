@@ -53,6 +53,27 @@ describe("ProcessExecutor", () => {
 			timeoutMs: 150,
 		});
 		expect(timeoutRes.timedOut).toBe(true);
+
+		// AbortSignal must cancel running process and stream stdout/stderr chunks
+		const streamed: string[] = [];
+		const controller = new AbortController();
+		const abortPromise = exec.exec({
+			command: "/bin/sh",
+			args: ["-c", "printf chunk-1; sleep 5"],
+			cwd: root,
+			confineRoot: root,
+			timeoutMs: 10_000,
+			cancelGraceMs: 200,
+			signal: controller.signal,
+			onOutputChunk: (stream, chunk) => {
+				streamed.push(`${stream}:${new TextDecoder().decode(chunk)}`);
+				controller.abort();
+			},
+		});
+		const abortRes = await abortPromise;
+		expect(abortRes.cancelled).toBe(true);
+		expect(abortRes.timedOut).toBe(false);
+		expect(streamed.join("")).toContain("stdout:chunk-1");
 	});
 
 	test("BwrapExecutor fails closed with SandboxUnavailableError when bwrap binary is missing", async () => {

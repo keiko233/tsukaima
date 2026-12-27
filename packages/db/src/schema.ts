@@ -10,4 +10,5 @@ export * from "./schema/memory-vfs.ts";
 export * from "./schema/auth-machine-tokens.ts";
 export * from "./schema/goals.ts";
 export * from "./schema/agent-lineage.ts";
+export * from "./schema/agent-tasks.ts";
 export * from "./schema/memory-episodes.ts";

@@ -13,11 +13,17 @@ export interface AdaptedToolResult {
 	readonly isError?: boolean | undefined;
 }
 
+export interface AdaptedToolExecutionContext {
+	readonly callId?: string | undefined;
+	readonly conversationId: string;
+	readonly signal?: AbortSignal | undefined;
+}
+
 export interface AdaptedToolDefinition {
 	readonly description: string;
 	readonly execute: (
 		rawArgs: Record<string, unknown>,
-		ctx: { readonly conversationId: string },
+		ctx: AdaptedToolExecutionContext,
 	) => Promise<AdaptedToolResult> | AdaptedToolResult;
 	readonly name: string;
 	readonly parameters: Record<string, unknown>;
@@ -42,8 +48,19 @@ export function adaptDurableToolRegistration(input: AdaptedToolInput): DurableTo
 		...(input.deferred === undefined ? {} : { deferred: input.deferred }),
 		...(input.surface === undefined ? {} : { surface: input.surface }),
 		description: tool.description,
-		async execute(args, api) {
-			const result = await tool.execute(args, { conversationId: String(api.conversationId) });
+		async execute(args, api, context) {
+			const signal =
+				typeof context === "object" &&
+				context !== null &&
+				"signal" in context &&
+				context.signal instanceof AbortSignal
+					? context.signal
+					: undefined;
+			const result = await tool.execute(args, {
+				callId: api.callId,
+				conversationId: String(api.conversationId),
+				...(signal === undefined ? {} : { signal }),
+			});
 			return result.isError === undefined
 				? { output: result.content }
 				: { isError: result.isError, output: result.content };

@@ -24,6 +24,7 @@ export * from "./machine-tokens.ts";
 export * from "./speech.ts";
 export * from "./run-steps-count.ts";
 export * from "./agent-lineage.ts";
+export * from "./agent-tasks.ts";
 
 export const conversationKeySchema = z.object({
 	groupId: z.string().min(1).optional(),

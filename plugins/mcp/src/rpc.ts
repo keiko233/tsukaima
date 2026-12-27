@@ -7,7 +7,21 @@ import {
 	mcpServerUpdateSchema,
 } from "@tsukaima/contracts";
 import type { PluginContext, PluginRpcHandler } from "@tsukaima/sdk";
+import { z } from "zod";
 import type { McpManager } from "./service.ts";
+
+const mcpTaskReconcileInputSchema = z.object({
+	conversationId: z.string().min(1).optional(),
+	externalTaskId: z.string().min(1),
+	serverId: z.string().min(1),
+	timeoutMs: z.number().int().min(1).max(3_600_000).optional(),
+});
+
+const mcpTaskCancelInputSchema = z.object({
+	externalTaskId: z.string().min(1),
+	serverId: z.string().min(1),
+	timeoutMs: z.number().int().min(1).max(3_600_000).optional(),
+});
 
 export interface McpRpcOptions {
 	readonly onChanged?: () => Promise<void> | void;
@@ -64,4 +78,18 @@ export function registerMcpRpc(
 	register("clearOAuth", async (input) =>
 		changed(() => manager.clearOAuth(mcpServerIdInputSchema.parse(input).id)),
 	);
+
+	register("tasks.reconcile", async (input) => {
+		const parsed = mcpTaskReconcileInputSchema.parse(input);
+		return await manager.reconcileRemoteTask(parsed.serverId, parsed.externalTaskId, {
+			...(parsed.conversationId === undefined ? {} : { conversationId: parsed.conversationId }),
+			...(parsed.timeoutMs === undefined ? {} : { timeoutMs: parsed.timeoutMs }),
+		});
+	});
+
+	register("tasks.cancel", async (input) => {
+		const parsed = mcpTaskCancelInputSchema.parse(input);
+		await manager.cancelRemoteTask(parsed.serverId, parsed.externalTaskId, parsed.timeoutMs);
+		return { cancelled: true, externalTaskId: parsed.externalTaskId, serverId: parsed.serverId };
+	});
 }

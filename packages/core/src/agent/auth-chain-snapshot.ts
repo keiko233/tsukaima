@@ -40,6 +40,7 @@ const KNOWN_CAPABILITIES: ReadonlySet<string> = new Set<AgentCapability>([
 	"admin.mcp",
 	"subagent.spawn",
 	"plugin.invoke",
+	"task.manage",
 ]);
 
 function normalizeSurface(surface: AuthChainSnapshot["surface"]): AgentSurface {

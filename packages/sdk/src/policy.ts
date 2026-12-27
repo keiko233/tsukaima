@@ -51,6 +51,16 @@ export const DEFAULT_TOOL_POLICY: ToolPolicy = Object.freeze({
 export function resolveToolPolicy(tool: PluginTool): ToolPolicy {
 	const policy = tool.policy ?? {};
 	const defaultLazy = !CURATED_EAGER_CHAT_TOOLS.has(tool.name);
+	const taskPolicy =
+		policy.task === undefined
+			? undefined
+			: {
+					...policy.task,
+					blockingMode: policy.task.blockingMode ?? "sync_only",
+					cancelOnParentInterrupt: policy.task.cancelOnParentInterrupt ?? false,
+					sideEffect: policy.task.sideEffect ?? "mutating",
+					wakeupPolicy: policy.task.wakeupPolicy ?? "auto_wake",
+				};
 	return {
 		...DEFAULT_TOOL_POLICY,
 		...policy,
@@ -61,6 +71,7 @@ export function resolveToolPolicy(tool: PluginTool): ToolPolicy {
 		),
 		surface: tool.surface ?? policy.surface ?? "both",
 		timeoutMs: Math.max(1, Math.floor(policy.timeoutMs ?? DEFAULT_TOOL_POLICY.timeoutMs)),
+		...(taskPolicy === undefined ? {} : { task: taskPolicy }),
 	};
 }
 

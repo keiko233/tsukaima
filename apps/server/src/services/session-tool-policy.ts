@@ -9,6 +9,7 @@ import { DATA_HYGIENE_ADMIN_TOOL_NAMES } from "./data-hygiene-tools.ts";
 import { GOAL_TOOL_NAMES } from "./goals/goal-tools.ts";
 import { PROMPT_TOOL_NAMES } from "./prompt-tools.ts";
 import { SCHEDULE_TOOL_NAMES } from "./schedule-tools.ts";
+import { TASK_TOOL_NAMES } from "./tasks/task-tools.ts";
 import { TOOL_COMPRESSION_ADMIN_TOOL_NAMES } from "./tool-compression-tools.ts";
 import {
 	IM_WORKSPACE_DELEGATION_TOOL_NAMES,
@@ -159,6 +160,7 @@ export function computeOmittedSessionTools(
 		for (const name of GOAL_TOOL_NAMES) removed.add(name);
 		for (const name of WORKSPACE_TOOL_NAMES) removed.add(name);
 		for (const name of SCHEDULE_TOOL_NAMES) removed.add(name);
+		for (const name of TASK_TOOL_NAMES) removed.add(name);
 		for (const name of input.proactiveTools) removed.add(name);
 	}
 	if (!sandboxAllowed) {

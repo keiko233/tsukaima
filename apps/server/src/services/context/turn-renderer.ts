@@ -351,11 +351,21 @@ export async function renderTurnContextSections(
 		}
 	}
 
+	let activeTasks: string | undefined;
+	if (deps.activeTasksHint !== undefined) {
+		try {
+			activeTasks = await deps.activeTasksHint(request.conversationId);
+		} catch (error) {
+			deps.logger.debug("active tasks hint unavailable", { error: errorMessage(error) });
+		}
+	}
+
 	const sections: TurnContextSection[] = [];
 	const push = (key: string, text: string | undefined) => {
 		if (text !== undefined && text.trim().length > 0) sections.push({ key, text });
 	};
 	push("clock", clock);
+	push("active-tasks", activeTasks);
 	push("observation", observation);
 	push(TURN_MEMORIES_KEY, recalled);
 	push("cross-session", crossSession);

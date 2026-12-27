@@ -11,6 +11,7 @@ import {
 export interface ProcessExecRequest {
 	readonly command: string;
 	readonly args?: readonly string[] | undefined;
+	readonly cancelGraceMs?: number | undefined;
 	readonly cwd: string;
 	readonly confineRoot?: string | undefined;
 	readonly writableCwd?: boolean | undefined;
@@ -18,6 +19,7 @@ export interface ProcessExecRequest {
 	readonly network?: "none" | "outbound" | undefined;
 	readonly timeoutMs?: number | undefined;
 	readonly maxOutputBytes?: number | undefined;
+	readonly onOutputChunk?: ((stream: "stdout" | "stderr", chunk: Uint8Array) => void) | undefined;
 	readonly signal?: AbortSignal | undefined;
 	readonly readOnlyMounts?:
 		| readonly { readonly hostPath: string; readonly mountPath: string }[]
@@ -31,6 +33,7 @@ export interface ProcessExecResult {
 	readonly stderr: string;
 	readonly truncated: boolean;
 	readonly timedOut: boolean;
+	readonly cancelled?: boolean | undefined;
 	readonly durationMs: number;
 	readonly backend: "bwrap" | "direct";
 }
@@ -110,10 +113,13 @@ export function createDirectProcessExecutor(
 			const res = await runManagedProcess({
 				command: request.command,
 				args: request.args ?? [],
+				...(request.cancelGraceMs === undefined ? {} : { cancelGraceMs: request.cancelGraceMs }),
 				cwd: realCwd,
 				env,
 				timeoutMs: request.timeoutMs ?? DEFAULT_TIMEOUT_MS,
 				maxOutputBytes: request.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
+				...(request.onOutputChunk === undefined ? {} : { onOutputChunk: request.onOutputChunk }),
+				...(request.signal === undefined ? {} : { signal: request.signal }),
 			});
 			return {
 				exitCode: res.exitCode,
@@ -122,6 +128,7 @@ export function createDirectProcessExecutor(
 				stderr: res.stderr,
 				truncated: res.stdoutTruncated || res.stderrTruncated,
 				timedOut: res.timedOut,
+				...(res.cancelled ? { cancelled: true } : {}),
 				durationMs: Math.max(0, Date.now() - startedAt),
 				backend: "direct",
 			};
@@ -237,10 +244,13 @@ export function createBwrapProcessExecutor(
 			const res = await runManagedProcess({
 				command: resolvedBwrap,
 				args: argv,
+				...(request.cancelGraceMs === undefined ? {} : { cancelGraceMs: request.cancelGraceMs }),
 				cwd: realCwd,
 				env: SCRUBBED_COMMAND_ENV,
 				timeoutMs: request.timeoutMs ?? DEFAULT_TIMEOUT_MS,
 				maxOutputBytes: request.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
+				...(request.onOutputChunk === undefined ? {} : { onOutputChunk: request.onOutputChunk }),
+				...(request.signal === undefined ? {} : { signal: request.signal }),
 			});
 			return {
 				exitCode: res.exitCode,
@@ -249,6 +259,7 @@ export function createBwrapProcessExecutor(
 				stderr: res.stderr,
 				truncated: res.stdoutTruncated || res.stderrTruncated,
 				timedOut: res.timedOut,
+				...(res.cancelled ? { cancelled: true } : {}),
 				durationMs: Math.max(0, Date.now() - startedAt),
 				backend: "bwrap",
 			};

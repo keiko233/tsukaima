@@ -3,11 +3,16 @@ import { createBwrapProcessExecutor, createDirectProcessExecutor } from "@tsukai
 import {
 	TOOL_SEARCH_TOOL_NAME,
 	ToolPolicyGate,
+	type AgentSurface,
 	type DurableExtension,
 	type TanStackConversationHost,
 } from "@tsukaima/core";
 import { chatObjects, conversations, type TsukaimaDatabase } from "@tsukaima/db";
-import { createPluginToolsExtension, type AuditEntry } from "@tsukaima/sdk";
+import {
+	createPluginToolsExtension,
+	type AuditEntry,
+	type ToolInvocationContext,
+} from "@tsukaima/sdk";
 import { eq } from "drizzle-orm";
 import type { TsukaimaConfig } from "../config.ts";
 import type { Logger } from "../logging.ts";
@@ -59,6 +64,8 @@ import type { RestartCoordinator } from "../services/restart-coordinator.ts";
 import type { ScheduleService } from "../services/schedule-service.ts";
 import { SCHEDULE_TOOL_NAMES, createScheduleToolsExtension } from "../services/schedule-tools.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
+import type { AgentTaskManager } from "../services/tasks/agent-task-manager.ts";
+import { TASK_TOOL_NAMES } from "../services/tasks/task-tools.ts";
 import type { ToolCompressionService } from "../services/tool-compression.ts";
 import {
 	TOOL_COMPRESSION_ADMIN_TOOL_NAMES,
@@ -103,6 +110,7 @@ export function reservedModelToolNames(): readonly string[] {
 		...CONSOLIDATED_ADMIN_TOOL_NAMES,
 		CODE_RUN_TOOL_NAME,
 		...SUBAGENT_TOOL_NAMES,
+		...TASK_TOOL_NAMES,
 		...UNIFIED_RESERVED_TOOL_NAMES,
 	];
 }
@@ -136,10 +144,12 @@ export function createLifecycleToolExtensions(input: {
 	readonly pluginHost: PluginHost;
 	readonly promptHooks: PromptHookService;
 	readonly restartCoordinator: RestartCoordinator;
+	readonly resolveOriginRunId?: ((durableConversationId: string) => string | undefined) | undefined;
 	readonly runtimeLog: Logger;
 	readonly schedules: ScheduleService;
 	readonly sessionMessaging: SessionMessagingService;
 	readonly setPluginEnabled: (pluginId: string, enabled: boolean) => Promise<void>;
+	readonly taskManager?: AgentTaskManager | undefined;
 	readonly toolCompression: ToolCompressionService;
 	readonly turnAuth: TurnAuthTracker;
 	readonly updatePluginConfig: (pluginId: string, patch: Record<string, unknown>) => Promise<void>;
@@ -318,8 +328,12 @@ export function createLifecycleToolExtensions(input: {
 	const v2PolicyGate = new ToolPolicyGate({
 		audit: createServerAuditSink(input.audit),
 	});
-	const resolveChatAuthChain = (durableConversationId: string) =>
-		input.turnAuth.buildAuthChain(durableConversationId, "chat");
+	const resolveDynamicAuthChain = async (durableConversationId: string) => {
+		const kind = await input.turnAuth.readConversationKind(durableConversationId);
+		const surface: AgentSurface =
+			kind === "workspace" ? "workspace" : kind === "goal" ? "goal" : "chat";
+		return await input.turnAuth.buildAuthChain(durableConversationId, surface);
+	};
 	const consolidatedAdminToolsExtension = createConsolidatedAdminToolsExtension({
 		audit: input.audit,
 		config: {
@@ -338,7 +352,7 @@ export function createLifecycleToolExtensions(input: {
 			root: join(dataRoot, "mcp"),
 		},
 		logger: input.runtimeLog,
-		resolveAuthChain: resolveChatAuthChain,
+		resolveAuthChain: resolveDynamicAuthChain,
 		runtime: {
 			restart: input.restartCoordinator,
 		},
@@ -354,7 +368,11 @@ export function createLifecycleToolExtensions(input: {
 				isolatedExecutor: createBwrapProcessExecutor(),
 				logger: input.runtimeLog,
 				...(input.media === undefined ? {} : { media: input.media }),
-				resolveAuthChain: resolveChatAuthChain,
+				resolveAuthChain: resolveDynamicAuthChain,
+				...(input.resolveOriginRunId === undefined
+					? {}
+					: { resolveOriginRunId: input.resolveOriginRunId }),
+				...(input.taskManager === undefined ? {} : { taskManager: input.taskManager }),
 			}),
 		],
 	};
@@ -471,15 +489,25 @@ export function buildDynamicHostExtensions(input: {
 	readonly pluginHost: PluginHost;
 	readonly prompts: PromptService;
 	readonly runtimeLog: Logger;
+	readonly taskManager?: AgentTaskManager | undefined;
+	readonly taskToolsExtension?: DurableExtension | undefined;
 	readonly turnAuth: TurnAuthTracker;
 }): readonly DurableExtension[] {
 	const toolLog = input.logger.child("tsukaima::server::tools");
+	const normalizeContext = (ctx: ToolInvocationContext): ToolInvocationContext => {
+		if (ctx.conversationId !== undefined && input.turnAuth.isTaskWakeupTurn(ctx.conversationId)) {
+			return { ...ctx, isAdmin: false };
+		}
+		return ctx;
+	};
 	const pluginTools =
 		input.conversationHost === undefined
 			? undefined
 			: createPluginToolsExtension(
 					() => input.pluginHost.tools(),
-					async (name, toolInput, { conversationId, signal } = {}) => {
+					async (name, toolInput, invocationContext: ToolInvocationContext = {}) => {
+						const effectiveCtx = normalizeContext(invocationContext);
+						const conversationId = effectiveCtx.conversationId;
 						const startedAtMs = Date.now();
 						const report = (event: Omit<GoalToolActivityEvent, "conversationId">): void => {
 							if (conversationId !== undefined) {
@@ -488,10 +516,7 @@ export function buildDynamicHostExtensions(input: {
 						};
 						report({ phase: "started", toolName: name });
 						try {
-							const result = await input.pluginHost.invokeTool(name, toolInput, {
-								...(conversationId === undefined ? {} : { conversationId }),
-								...(signal === undefined ? {} : { signal }),
-							});
+							const result = await input.pluginHost.invokeTool(name, toolInput, effectiveCtx);
 							report({
 								durationMs: Math.max(0, Date.now() - startedAtMs),
 								...(result.ok ? {} : { errorCode: result.reason }),
@@ -521,8 +546,10 @@ export function buildDynamicHostExtensions(input: {
 								error: error instanceof Error ? error.message : String(error),
 							});
 						},
-						policyContext: (tool, context) => input.pluginHost.toolPolicyContext(tool, context),
+						policyContext: (tool, context) =>
+							input.pluginHost.toolPolicyContext(tool, normalizeContext(context)),
 						reservedNames: reservedModelToolNames,
+						...(input.taskManager === undefined ? {} : { taskExecutor: input.taskManager }),
 						trace: (message, fields) => {
 							toolLog.trace(message, fields);
 						},
@@ -532,7 +559,11 @@ export function buildDynamicHostExtensions(input: {
 		createPromptTools(input.prompts, input.conversationPolicy, {
 			authorize: async (durableConversationId, _toolName) => {
 				const caller = await input.turnAuth.resolveToolCallerContext(durableConversationId);
-				if (caller.chatKind === "webui") return { allowed: true };
+				if (caller.chatKind === "webui") {
+					return caller.isAdmin === false
+						? { allowed: false, reason: "prompt_tool_access_denied" }
+						: { allowed: true };
+				}
 				if (caller.chatKind === "workspace") {
 					const sessionId = caller.domainConversationId;
 					if (sessionId === undefined) {
@@ -569,5 +600,6 @@ export function buildDynamicHostExtensions(input: {
 		input.extensions.goalToolsExtension,
 		input.extensions.consolidatedAdminToolsExtension,
 		input.extensions.codeRunToolsExtension,
+		...(input.taskToolsExtension === undefined ? [] : [input.taskToolsExtension]),
 	];
 }

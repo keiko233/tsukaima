@@ -115,6 +115,27 @@ export const mcpExecutionClassSchema = z.enum(["inline_fast", "workspace_task"])
 
 export type McpExecutionClass = z.infer<typeof mcpExecutionClassSchema>;
 
+export const mcpTaskModeSchema = z.enum(["sync_only", "auto_detach", "always_async"]);
+
+export type McpTaskMode = z.infer<typeof mcpTaskModeSchema>;
+
+export const mcpSideEffectSchema = z.enum(["read_only", "idempotent_write", "mutating"]);
+
+export type McpSideEffect = z.infer<typeof mcpSideEffectSchema>;
+
+export const mcpToolTaskSupportSchema = z.enum(["forbidden", "optional", "required"]);
+
+export type McpToolTaskSupport = z.infer<typeof mcpToolTaskSupportSchema>;
+
+export const mcpTaskToolOverrideSchema = z.object({
+	inlineGraceMs: z.number().int().min(200).max(30_000).optional(),
+	maxTaskDurationMs: z.number().int().min(1_000).max(3_600_000).optional(),
+	sideEffect: mcpSideEffectSchema.optional(),
+	taskMode: mcpTaskModeSchema,
+});
+
+export type McpTaskToolOverride = z.infer<typeof mcpTaskToolOverrideSchema>;
+
 export type McpScope = z.infer<typeof mcpScopeSchema>;
 
 export const mcpServerStateSchema = z.enum([
@@ -129,6 +150,7 @@ export type McpServerState = z.infer<typeof mcpServerStateSchema>;
 
 export const mcpServerConfigSchema = z.object({
 	allowedTools: z.array(z.string().min(1)).optional(),
+	defaultSideEffect: mcpSideEffectSchema.default("mutating"),
 	deferred: z.boolean().default(true),
 	disabledTools: z.array(z.string().min(1)).optional(),
 	enabled: z.boolean().default(true),
@@ -138,9 +160,13 @@ export const mcpServerConfigSchema = z.object({
 		.min(1)
 		.max(64)
 		.regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u, "MCP server ids use letters, digits, dots, dashes"),
+	inlineGraceMs: z.number().int().min(200).max(30_000).optional(),
+	maxTaskDurationMs: z.number().int().min(1_000).max(3_600_000).default(600_000),
 	name: z.string().min(1).max(128),
 	scope: mcpScopeSchema.default("admin"),
 	surface: mcpSurfaceSchema.default("both"),
+	taskMode: mcpTaskModeSchema.default("sync_only"),
+	taskTools: z.record(z.string(), mcpTaskToolOverrideSchema).optional(),
 	timeoutMs: z.number().int().min(1).max(MCP_MAX_TIMEOUT_MS).default(30_000),
 	transport: mcpTransportSchema,
 });
@@ -150,14 +176,19 @@ export type McpServerConfig = z.infer<typeof mcpServerConfigSchema>;
 /** An id may be omitted on create; the server derives a stable one from the name. */
 export const mcpServerCreateSchema = z.object({
 	allowedTools: z.array(z.string().min(1)).optional(),
+	defaultSideEffect: mcpSideEffectSchema.default("mutating"),
 	deferred: z.boolean().default(true),
 	disabledTools: z.array(z.string().min(1)).optional(),
 	enabled: z.boolean().default(true),
 	executionClass: mcpExecutionClassSchema.optional(),
 	id: mcpServerConfigSchema.shape.id.optional(),
+	inlineGraceMs: z.number().int().min(200).max(30_000).optional(),
+	maxTaskDurationMs: z.number().int().min(1_000).max(3_600_000).default(600_000),
 	name: z.string().min(1).max(128),
 	scope: mcpScopeSchema.default("admin"),
 	surface: mcpSurfaceSchema.default("both"),
+	taskMode: mcpTaskModeSchema.default("sync_only"),
+	taskTools: z.record(z.string(), mcpTaskToolOverrideSchema).optional(),
 	timeoutMs: z.number().int().min(1).max(MCP_MAX_TIMEOUT_MS).default(30_000),
 	transport: mcpTransportSchema,
 });
@@ -167,14 +198,19 @@ export type McpServerCreate = z.infer<typeof mcpServerCreateSchema>;
 /** Patch semantics: omitted fields stay unchanged, explicit empty arrays clear a filter. */
 export const mcpServerUpdateSchema = z.object({
 	allowedTools: z.array(z.string().min(1)).optional(),
+	defaultSideEffect: mcpSideEffectSchema.optional(),
 	deferred: z.boolean().optional(),
 	disabledTools: z.array(z.string().min(1)).optional(),
 	enabled: z.boolean().optional(),
 	executionClass: mcpExecutionClassSchema.optional(),
 	id: z.string().min(1),
+	inlineGraceMs: z.number().int().min(200).max(30_000).optional(),
+	maxTaskDurationMs: z.number().int().min(1_000).max(3_600_000).optional(),
 	name: z.string().min(1).max(128).optional(),
 	scope: mcpScopeSchema.optional(),
 	surface: mcpSurfaceSchema.optional(),
+	taskMode: mcpTaskModeSchema.optional(),
+	taskTools: z.record(z.string(), mcpTaskToolOverrideSchema).optional(),
 	timeoutMs: z.number().int().min(1).max(MCP_MAX_TIMEOUT_MS).optional(),
 	transport: mcpTransportSchema.optional(),
 });
@@ -213,6 +249,7 @@ export const mcpToolInfoSchema = z.object({
 	description: z.string().optional(),
 	inputSchema: z.record(z.string(), z.unknown()),
 	name: z.string().min(1),
+	taskSupport: mcpToolTaskSupportSchema.optional(),
 });
 
 export type McpToolInfo = z.infer<typeof mcpToolInfoSchema>;
@@ -279,16 +316,21 @@ export type McpOAuthSnapshot = z.infer<typeof mcpOAuthSnapshotSchema>;
 export const mcpServerConfigViewSchema = z.object({
 	allowedTools: z.array(z.string()),
 	configured: z.boolean(),
+	defaultSideEffect: mcpSideEffectSchema.default("mutating"),
 	deferred: z.boolean(),
 	disabledTools: z.array(z.string()),
 	enabled: z.boolean(),
 	executionClass: mcpExecutionClassSchema.optional(),
 	id: z.string().min(1),
+	inlineGraceMs: z.number().int().optional(),
+	maxTaskDurationMs: z.number().int().default(600_000),
 	name: z.string().min(1),
 	scope: mcpScopeSchema,
 	/** Logical secret keys such as `env:API_KEY` or `header:Authorization`. */
 	secretKeys: z.array(z.string()),
 	surface: mcpSurfaceSchema,
+	taskMode: mcpTaskModeSchema.default("sync_only"),
+	taskTools: z.record(z.string(), mcpTaskToolOverrideSchema).optional(),
 	timeoutMs: z.number().int(),
 	transport: mcpTransportViewSchema,
 });

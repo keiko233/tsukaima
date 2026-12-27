@@ -8,6 +8,7 @@ import {
 	RESERVED_EXEC_TOOL_NAMES,
 	RESERVED_GOAL_ONLY_TOOL_NAMES,
 	RESERVED_REALTIME_ONLY_TOOL_NAMES,
+	RESERVED_TASK_TOOL_NAMES,
 	SurfaceIsolationError,
 	type TsukaimaToolRegistration,
 } from "./types.ts";
@@ -161,6 +162,7 @@ export function assertSurfaceToolIsolation(
 			case "realtime": {
 				if (
 					registration.surface !== "realtime" ||
+					names.some((n) => RESERVED_TASK_TOOL_NAMES.has(n)) ||
 					!RESERVED_REALTIME_ONLY_TOOL_NAMES.has(registration.name) ||
 					!RESERVED_REALTIME_ONLY_TOOL_NAMES.has(registration.tool.name)
 				) {

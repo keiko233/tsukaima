@@ -202,7 +202,10 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 		this.#media = media;
 	}
 
-	async stageInputArguments(input: Record<string, unknown>): Promise<{
+	async stageInputArguments(
+		input: Record<string, unknown>,
+		options?: { readonly ttlMs?: number | undefined },
+	): Promise<{
 		readonly args: Record<string, unknown>;
 		readonly cleanup: () => Promise<void>;
 		readonly stagedFiles: readonly McpStagedMediaFile[];
@@ -221,9 +224,13 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 		const stageOnce = async (mediaId: string, filenameHint?: string): Promise<string> => {
 			const existing = stagedByMediaId.get(mediaId);
 			if (existing !== undefined) return existing.filePath;
+			const stageOptions = {
+				...(filenameHint === undefined ? {} : { filenameHint }),
+				...(options?.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }),
+			};
 			const staged = await stageToTempFile(
 				mediaId,
-				filenameHint === undefined ? undefined : { filenameHint },
+				Object.keys(stageOptions).length === 0 ? undefined : stageOptions,
 			);
 			stagedByMediaId.set(mediaId, staged);
 			stagedHandles.push(staged);

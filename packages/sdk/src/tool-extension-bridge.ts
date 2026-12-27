@@ -6,6 +6,7 @@ import {
 	toolPayloadTooLarge,
 	type ToolPolicyAccessContext,
 } from "./policy.ts";
+import type { PluginToolTaskExecutorPort } from "./task-policy-types.ts";
 import {
 	allocateModelToolNames,
 	providerSafeToolName,
@@ -94,6 +95,8 @@ export interface PluginToolsExtensionOptions {
 	 * prompt, workspace, schedule, coding, and `tool_search` names; standalone embedders may omit it.
 	 */
 	readonly reservedNames?: readonly string[] | (() => readonly string[]);
+	/** Optional AgentTaskManager bridge used only when a tool explicitly opts into async/auto_detach. */
+	readonly taskExecutor?: PluginToolTaskExecutorPort | undefined;
 }
 
 type PluginToolSource = () => readonly PluginTool[];
@@ -217,8 +220,12 @@ export function createPluginToolsExtension(
 			async execute(args, api, toolContext) {
 				const input = isPlainObject(args) ? args : {};
 				const conversationId = String(api.conversationId);
+				const callId = api.callId === undefined ? undefined : String(api.callId);
 				const callerSignal = readAbortSignal(toolContext);
-				const invocationContext: ToolInvocationContext = { conversationId };
+				const invocationContext: ToolInvocationContext = {
+					...(callId === undefined ? {} : { callId }),
+					conversationId,
+				};
 				const startedAtMs = Date.now();
 				const logDenied = (reason: string): void => {
 					toolLog(options.debug, "plugin tool invocation denied", {
@@ -318,6 +325,138 @@ export function createPluginToolsExtension(
 					};
 				}
 				const semaphore = semaphoreFor(tool);
+				const taskPolicy = policy.task;
+				if (
+					options.taskExecutor !== undefined &&
+					taskPolicy !== undefined &&
+					(taskPolicy.blockingMode === "auto_detach" || taskPolicy.blockingMode === "always_async")
+				) {
+					const acquireTimeoutMs = Math.max(
+						0,
+						Math.floor(taskPolicy.inlineGraceMs ?? policy.timeoutMs),
+					);
+					const acquireController = new AbortController();
+					let acquireTimedOut = false;
+					let acquireAborted = false;
+					const onAcquireAbort = (): void => {
+						acquireAborted = true;
+						acquireController.abort(callerSignal?.reason);
+					};
+					if (callerSignal !== undefined) {
+						if (callerSignal.aborted) {
+							onAcquireAbort();
+						} else {
+							callerSignal.addEventListener("abort", onAcquireAbort, { once: true });
+						}
+					}
+					let acquireTimer: ReturnType<typeof setTimeout> | undefined;
+					if (acquireTimeoutMs === 0) {
+						acquireTimedOut = true;
+						acquireController.abort();
+					} else {
+						acquireTimer = setTimeout(() => {
+							acquireTimedOut = true;
+							acquireController.abort();
+						}, acquireTimeoutMs);
+					}
+					let release: (() => void) | undefined;
+					try {
+						release = await semaphore.acquire(acquireController.signal);
+					} catch (error) {
+						const message = acquireAborted
+							? `Tool ${tool.name} aborted`
+							: acquireTimedOut
+								? `Tool ${tool.name} timed out while waiting for concurrency slot`
+								: errorText(error);
+						toolLog(options.debug, "plugin tool invocation failed", {
+							conversationId,
+							durationMs: Date.now() - startedAtMs,
+							ok: false,
+							reason: message,
+							tool: tool.name,
+						});
+						await audit({
+							action: "plugin.tool.invoke",
+							payload: { conversationId, tool: tool.name },
+							reason: message,
+							result: "failed",
+							targetId: tool.name,
+							targetKind: "plugin-tool",
+						});
+						return {
+							isError: true,
+							output: textOutput(`Tool ${tool.name} failed: ${message}`),
+						};
+					} finally {
+						if (acquireTimer !== undefined) clearTimeout(acquireTimer);
+						callerSignal?.removeEventListener("abort", onAcquireAbort);
+					}
+					try {
+						const result = await options.taskExecutor.runManagedTool({
+							args: input,
+							...(callId === undefined ? {} : { callId }),
+							executeTool: (signal, reporter) =>
+								invoke(tool.name, input, {
+									...effectiveInvocationContext,
+									signal,
+									task: reporter,
+								}),
+							invocationContext: effectiveInvocationContext,
+							policy,
+							releaseSemaphore: release,
+							taskPolicy: {
+								blockingMode: taskPolicy.blockingMode,
+								cancelOnParentInterrupt: taskPolicy.cancelOnParentInterrupt ?? false,
+								...(taskPolicy.inlineGraceMs === undefined
+									? {}
+									: { inlineGraceMs: taskPolicy.inlineGraceMs }),
+								...(taskPolicy.maxTaskDurationMs === undefined
+									? {}
+									: { maxTaskDurationMs: taskPolicy.maxTaskDurationMs }),
+								sideEffect: taskPolicy.sideEffect ?? "mutating",
+								wakeupPolicy: taskPolicy.wakeupPolicy ?? "auto_wake",
+							},
+							tool,
+							...(callerSignal === undefined ? {} : { turnSignal: callerSignal }),
+						});
+						await audit({
+							action: "plugin.tool.invoke",
+							payload: { conversationId, tool: tool.name },
+							result: result.isError === true ? "failed" : "ok",
+							targetId: tool.name,
+							targetKind: "plugin-tool",
+						});
+						toolLog(options.debug, "plugin tool managed invocation finished", {
+							conversationId,
+							durationMs: Date.now() - startedAtMs,
+							ok: result.isError !== true,
+							tool: tool.name,
+						});
+						return result;
+					} catch (error) {
+						release();
+						const message = errorText(error);
+						toolLog(options.debug, "plugin tool managed invocation failed", {
+							conversationId,
+							durationMs: Date.now() - startedAtMs,
+							ok: false,
+							reason: message,
+							tool: tool.name,
+						});
+						await audit({
+							action: "plugin.tool.invoke",
+							payload: { conversationId, tool: tool.name },
+							reason: message,
+							result: "failed",
+							targetId: tool.name,
+							targetKind: "plugin-tool",
+						});
+						return {
+							isError: true,
+							output: textOutput(`Tool ${tool.name} failed: ${message}`),
+						};
+					}
+				}
 				const controller = new AbortController();
 				let timedOut = false;
 				let callerAborted = false;

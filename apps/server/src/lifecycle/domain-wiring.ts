@@ -69,6 +69,7 @@ import { TurnAuthTracker } from "./turn-auth-tracker.ts";
 import type { LifecycleOptions } from "./types.ts";
 import type { LifecycleHostCallbacks } from "./wiring-types.ts";
 import type { LifecycleGoalCoordinator } from "./goal-coordinator.ts";
+import type { LifecycleTaskRuntime } from "./task-coordinator.ts";
 import type { LifecycleWorkspaceCoordinator } from "./workspace-coordinator.ts";
 import { createLifecycleRealtimeCoordinator } from "./realtime-coordinator.ts";
 import type { RealtimeRuntimePort } from "../services/realtime/realtime-runtime-port.ts";
@@ -137,6 +138,7 @@ export interface LifecycleDomainGraph {
 	readonly sessionBaselines: SessionBaselineStore;
 	readonly sessionMessaging: SessionMessagingService;
 	readonly socialProfiles: SocialProfileService;
+	readonly taskRuntime: LifecycleTaskRuntime;
 	readonly toolCompression: ToolCompressionService;
 	readonly toolExtensions: LifecycleToolExtensions;
 	readonly turnAuth: TurnAuthTracker;
@@ -193,6 +195,7 @@ export function createLifecycleDomainGraph(
 		requestService?: RequestService;
 		schedules?: ScheduleService;
 		sessionMessaging?: SessionMessagingService;
+		taskRuntime?: LifecycleTaskRuntime;
 		toolCompression?: ToolCompressionService;
 		upgrades?: UpgradePort;
 		workspace?: WorkspaceService;
@@ -349,6 +352,7 @@ export function createLifecycleDomainGraph(
 	});
 
 	const messaging = createConversationMessagingGraph({
+		activeTasksHint: (id) => refs.taskRuntime?.activeTasksHint(id) ?? Promise.resolve(undefined),
 		channelIngress,
 		config,
 		conversationRuns,
@@ -453,6 +457,7 @@ export function createLifecycleDomainGraph(
 		repository,
 		schedules,
 		sessionMessaging,
+		taskRuntime,
 		toolCompression,
 		toolExtensions,
 		upgrades,
@@ -462,6 +467,7 @@ export function createLifecycleDomainGraph(
 		workspaceTodos,
 	} = platform;
 	refs.schedules = schedules;
+	refs.taskRuntime = taskRuntime;
 	refs.upgrades = upgrades;
 	refs.goalCoordinator = goalCoordinator;
 	refs.pluginHost = pluginHost;
@@ -540,6 +546,7 @@ export function createLifecycleDomainGraph(
 		sessionBaselines,
 		sessionMessaging,
 		socialProfiles,
+		taskRuntime,
 		toolCompression,
 		toolExtensions,
 		turnAuth,
@@ -599,6 +606,8 @@ export class LifecycleServiceContainer {
 	readonly updatePreparer: NonNullable<LifecycleOptions["updatePreparer"]>;
 	readonly sessionMessaging: SessionMessagingService;
 	readonly upgrades: UpgradePort;
+	readonly agentTasks: LifecycleTaskRuntime["manager"];
+	readonly agentTaskStore: LifecycleTaskRuntime["store"];
 	readonly workspace: WorkspaceService;
 	readonly workspaceTodos: WorkspaceTodoService;
 	readonly workspaceNative: WorkspaceNativeRunner;
@@ -660,6 +669,8 @@ export class LifecycleServiceContainer {
 		this.sessionBaselines = g.sessionBaselines;
 		this.sessionMessaging = g.sessionMessaging;
 		this.socialProfiles = g.socialProfiles;
+		this.agentTasks = g.taskRuntime.manager;
+		this.agentTaskStore = g.taskRuntime.store;
 		this.toolCompression = g.toolCompression;
 		this.updatePreparer = g.updatePreparer;
 		this.upgrades = g.upgrades;

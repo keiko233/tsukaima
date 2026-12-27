@@ -1,19 +1,16 @@
 import { fileURLToPath } from "node:url";
 import { isPlainObject } from "es-toolkit";
-import type { MessagePart } from "@tsukaima/contracts";
 import {
+	EXTERNAL_JOB_DRIVER_BINDING,
 	MEDIA_ROUTING_POLICIES_BINDING,
-	MEDIA_USAGE_RECORDER_BINDING,
 	MODEL_CAPABILITIES,
 	type PluginContext,
+	type PluginExternalJobDriverPort,
 	type PluginLogger,
-	type PluginMediaRecord,
-	type PluginMediaUsagePort,
 	type PluginRoutingPoliciesPort,
 	type PluginRoutingPolicy,
 	type PluginRoutingPolicyRef,
 	type PluginTask,
-	type PluginTaskExecutionResult,
 	type PluginTool,
 	type PluginVideoGenerateRequest,
 	type PluginVideoJobHandle,
@@ -23,14 +20,20 @@ import {
 } from "@tsukaima/sdk";
 import {
 	applyPromptConstraints,
-	DEFAULT_MAX_WAIT_MS,
-	DEFAULT_POLL_AFTER_MS,
 	MAX_POLL_ATTEMPTS,
 	MIN_POLL_AFTER_MS,
 	parseVideoGenerationConfig,
 	providerMatchesMode,
 	type VideoGenerationConfig,
 } from "./config.ts";
+import {
+	AUDIT_FAILED,
+	AUDIT_SUBMITTED,
+	parseVideoPollPayload,
+	pollExternalVideoJob,
+	pollVideoPluginTask,
+	type VideoPollTaskPayload,
+} from "./job-runner.ts";
 import { buildVideoTurnContext, listCapabilityModels } from "./turn-context.ts";
 import {
 	VIDEO_GENERATION_MODEL_NAME,
@@ -76,22 +79,6 @@ export {
 	type VideoGenerationMode,
 } from "./config.ts";
 
-const AUDIT_SUBMITTED = "media.generate_video.submitted";
-const AUDIT_COMPLETED = "media.generate_video.completed";
-const AUDIT_FAILED = "media.generate_video.failed";
-
-interface VideoPollTaskPayload {
-	readonly conversationId: string;
-	readonly jobId: string;
-	readonly maxWaitMs: number;
-	readonly modelId: string;
-	readonly pollAfterMs: number;
-	readonly prompt: string;
-	readonly providerId: string;
-	readonly sendToChat: boolean;
-	readonly startedAtMs: number;
-}
-
 const text = (value: unknown): ToolResult => ({
 	content: [{ text: typeof value === "string" ? value : JSON.stringify(value), type: "text" }],
 });
@@ -136,28 +123,8 @@ function toolsLogger(context: PluginContext): PluginLogger {
 	return context.logger.child?.("tools") ?? context.logger;
 }
 
-function parsePayload(raw: unknown): VideoPollTaskPayload | undefined {
-	if (!isPlainObject(raw)) return undefined;
-	if (
-		typeof raw.conversationId !== "string" ||
-		typeof raw.jobId !== "string" ||
-		typeof raw.modelId !== "string" ||
-		typeof raw.providerId !== "string" ||
-		typeof raw.prompt !== "string"
-	) {
-		return undefined;
-	}
-	return {
-		conversationId: raw.conversationId,
-		jobId: raw.jobId,
-		maxWaitMs: typeof raw.maxWaitMs === "number" ? raw.maxWaitMs : DEFAULT_MAX_WAIT_MS,
-		modelId: raw.modelId,
-		pollAfterMs: typeof raw.pollAfterMs === "number" ? raw.pollAfterMs : DEFAULT_POLL_AFTER_MS,
-		prompt: raw.prompt,
-		providerId: raw.providerId,
-		sendToChat: raw.sendToChat !== false,
-		startedAtMs: typeof raw.startedAtMs === "number" ? raw.startedAtMs : Date.now(),
-	};
+function externalJobDriver(context: PluginContext): PluginExternalJobDriverPort | undefined {
+	return context.dependencies?.get<PluginExternalJobDriverPort>(EXTERNAL_JOB_DRIVER_BINDING);
 }
 
 async function resolveReferenceImages(
@@ -234,8 +201,11 @@ function registerTools(context: PluginContext, config: VideoGenerationConfig): v
 				// Settings are re-read per call so a mode or pin change applies without a restart.
 				const current = await readConfig(context);
 				if (!current.enabled) throw new Error("Video generation is disabled");
+				const extDriver = externalJobDriver(context);
 				const tasks = context.tasks;
-				if (tasks === undefined) throw new Error("Durable task scheduling is unavailable");
+				if (extDriver === undefined && tasks === undefined) {
+					throw new Error("Durable task scheduling is unavailable");
+				}
 				const prompt = requiredString(input, "prompt");
 				const negativePrompt = optionalString(input, "negativePrompt");
 				const aspectRatio = optionalString(input, "aspectRatio") ?? current.defaultAspectRatio;
@@ -287,15 +257,41 @@ function registerTools(context: PluginContext, config: VideoGenerationConfig): v
 					sendToChat,
 					startedAtMs: now,
 				};
-				// The durable conversation id lives in the payload rather than
-				// `plugin_tasks.conversation_id`, which references `conversations.id` and would make
-				// polling hold the conversation lock.
-				const task = await tasks.create({
-					kind: VIDEO_POLL_TASK_KIND,
-					maxAttempts: MAX_POLL_ATTEMPTS,
-					nextRunAtMs: now + pollAfterMs,
-					payload,
-				});
+				let taskId: string;
+				if (extDriver !== undefined) {
+					const tracked = await extDriver.submitAndTrack({
+						args: {
+							...(aspectRatio === undefined ? {} : { aspectRatio }),
+							...(durationSeconds === undefined ? {} : { durationSeconds }),
+							modelId: handle.modelId,
+							prompt,
+							providerId: handle.providerId,
+							sendToChat,
+						},
+						canonicalName: VIDEO_GENERATION_TOOL,
+						externalJobId: handle.jobId,
+						initialPollDelayMs: pollAfterMs,
+						jobKind: VIDEO_POLL_TASK_KIND,
+						jobMeta: { ...payload },
+						maxDurationMs: current.maxWaitMs,
+						ownerDurableConversationId: conversationId,
+						sideEffect: "mutating",
+						toolName: VIDEO_GENERATION_MODEL_NAME,
+						// When sendToChat is true, pollExternalVideoJob sends the video directly via
+						// context.outbound; inject_on_next_turn avoids a redundant auto-wake reply.
+						wakeupPolicy: sendToChat ? "inject_on_next_turn" : "auto_wake",
+					});
+					taskId = tracked.taskId;
+				} else {
+					// Standalone fallback when host ExternalJobPollDriver binding is absent.
+					const task = await tasks!.create({
+						kind: VIDEO_POLL_TASK_KIND,
+						maxAttempts: MAX_POLL_ATTEMPTS,
+						nextRunAtMs: now + pollAfterMs,
+						payload,
+					});
+					taskId = task.id;
+				}
 				await context.audit?.record({
 					action: AUDIT_SUBMITTED,
 					actorId: conversationId,
@@ -304,25 +300,25 @@ function registerTools(context: PluginContext, config: VideoGenerationConfig): v
 						jobId: handle.jobId,
 						modelId: handle.modelId,
 						providerId: handle.providerId,
-						taskId: task.id,
+						taskId,
 					},
 					result: "ok",
-					targetId: task.id,
-					targetKind: "plugin-task",
+					targetId: taskId,
+					targetKind: extDriver !== undefined ? "agent-task" : "plugin-task",
 				});
 				log.debug("video generation job submitted", {
 					conversationId,
 					jobId: handle.jobId,
 					modelId: handle.modelId,
 					providerId: handle.providerId,
-					taskId: task.id,
+					taskId,
 				});
 				return text({
 					jobId: handle.jobId,
 					modelId: handle.modelId,
 					providerId: handle.providerId,
 					status: "submitted",
-					taskId: task.id,
+					taskId,
 				});
 			} catch (error) {
 				await context.audit?.record({
@@ -401,9 +397,22 @@ function registerTools(context: PluginContext, config: VideoGenerationConfig): v
 		description: config.statusToolDescription,
 		async execute(input) {
 			try {
+				const taskId = requiredString(input, "taskId");
+				const extDriver = externalJobDriver(context);
+				if (extDriver !== undefined) {
+					const managed = await extDriver.getTask(taskId);
+					if (managed !== undefined) {
+						return text({
+							error: managed.errorMessage,
+							jobId: managed.externalTaskId,
+							outcome: managed.resultSummary,
+							status: managed.status,
+							taskId: managed.id,
+						});
+					}
+				}
 				const tasks = context.tasks;
 				if (tasks === undefined) throw new Error("Durable task scheduling is unavailable");
-				const taskId = requiredString(input, "taskId");
 				const task = await tasks.get(taskId);
 				if (task === undefined) throw new Error(`Video task ${taskId} was not found`);
 				return text({
@@ -446,169 +455,10 @@ function registerTools(context: PluginContext, config: VideoGenerationConfig): v
 	context.tools.register(statusTool);
 }
 
-/** One durable poll of an in-flight provider job. Never holds the conversation lock. */
-async function pollTask(
-	context: PluginContext,
-	task: PluginTask,
-): Promise<PluginTaskExecutionResult> {
-	const payload = parsePayload(task.payload);
-	if (payload === undefined) {
-		return { logs: ["invalid video task payload"], outcome: { status: "failed" }, stop: true };
-	}
-	if (Date.now() - payload.startedAtMs > payload.maxWaitMs) {
-		await context.audit?.record({
-			action: AUDIT_FAILED,
-			actorId: payload.conversationId,
-			actorKind: "system",
-			payload: { jobId: payload.jobId, reason: "timeout" },
-			reason: "Video generation timed out",
-			result: "failed",
-			targetId: task.id,
-			targetKind: "plugin-task",
-		});
-		return {
-			logs: ["video generation timed out"],
-			outcome: { error: "Video generation timed out", status: "failed" },
-			stop: true,
-		};
-	}
-
-	const status = await context.models.pollVideoJob({
-		jobId: payload.jobId,
-		modelId: payload.modelId,
-		providerId: payload.providerId,
-	});
-
-	if (status.status !== "succeeded") {
-		if (status.status === "failed") {
-			if (status.retryable === true) throw new Error(status.error);
-			await context.audit?.record({
-				action: AUDIT_FAILED,
-				actorId: payload.conversationId,
-				actorKind: "system",
-				payload: { error: status.error, jobId: payload.jobId },
-				reason: status.error,
-				result: "failed",
-				targetId: task.id,
-				targetKind: "plugin-task",
-			});
-			return {
-				logs: [`failed: ${status.error}`],
-				outcome: { error: status.error, status: "failed" },
-				stop: true,
-			};
-		}
-		const delayMs = Math.max(MIN_POLL_AFTER_MS, status.pollAfterMs ?? payload.pollAfterMs);
-		return {
-			logs: [`status=${status.status}`],
-			nextRunAtMs: Date.now() + delayMs,
-			outcome: {
-				...(status.progress === undefined ? {} : { progress: status.progress }),
-				status: status.status,
-			},
-		};
-	}
-
-	const media = context.media;
-	if (media === undefined) throw new Error("Media access is unavailable");
-	const metadata = {
-		jobId: payload.jobId,
-		modelId: payload.modelId,
-		prompt: payload.prompt,
-		providerId: payload.providerId,
-	};
-	const dimensions = {
-		...(status.video.durationMs === undefined ? {} : { durationMs: status.video.durationMs }),
-		...(status.video.height === undefined ? {} : { height: status.video.height }),
-		...(status.video.width === undefined ? {} : { width: status.video.width }),
-	};
-	let stored: PluginMediaRecord;
-	if (status.video.bytes !== undefined) {
-		stored = await media.store({
-			bytes: status.video.bytes,
-			...dimensions,
-			kind: "video",
-			metadata,
-			mimeType: status.video.mimeType,
-			source: "generated",
-		});
-	} else if (status.video.url !== undefined && media.storeFromUrl !== undefined) {
-		stored = await media.storeFromUrl(status.video.url, {
-			...dimensions,
-			kind: "video",
-			metadata,
-			mimeType: status.video.mimeType,
-			source: "generated",
-		});
-	} else {
-		throw new Error("Completed video result had neither bytes nor url");
-	}
-
-	context.dependencies?.get<PluginMediaUsagePort>(MEDIA_USAGE_RECORDER_BINDING)?.record({
-		capability: "video.generate",
-		count: 1,
-		modelId: payload.modelId,
-		providerId: payload.providerId,
-	});
-
-	let delivered = false;
-	if (payload.sendToChat && payload.conversationId.length > 0 && context.outbound !== undefined) {
-		const part: MessagePart = {
-			mediaId: stored.id,
-			mimeType: stored.mimeType,
-			sha256: stored.sha256,
-			sizeBytes: stored.sizeBytes,
-			type: "video",
-			...(stored.durationMs === null ? {} : { durationMs: stored.durationMs }),
-			...(stored.height === null ? {} : { height: stored.height }),
-			...(stored.width === null ? {} : { width: stored.width }),
-		};
-		await context.outbound.sendToConversation({
-			conversationId: payload.conversationId,
-			parts: [part],
-		});
-		delivered = true;
-	}
-
-	await context.audit?.record({
-		action: AUDIT_COMPLETED,
-		actorId: payload.conversationId,
-		actorKind: "system",
-		payload: {
-			delivered,
-			jobId: payload.jobId,
-			mediaId: stored.id,
-			modelId: payload.modelId,
-			providerId: payload.providerId,
-		},
-		result: "ok",
-		targetId: task.id,
-		targetKind: "plugin-task",
-	});
-	context.logger.info("video generation completed", {
-		conversationId: payload.conversationId,
-		delivered,
-		jobId: payload.jobId,
-		mediaId: stored.id,
-		taskId: task.id,
-	});
-
-	return {
-		logs: [`stored mediaId=${stored.id} delivered=${String(delivered)}`],
-		outcome: {
-			delivered,
-			jobId: payload.jobId,
-			mediaId: stored.id,
-			status: "succeeded",
-		},
-		stop: true,
-	};
-}
-
 /** Enabled video-generation models visible to the panel, filtered by the configured mode. */
 
 function taskSummary(task: PluginTask): Record<string, unknown> {
-	const payload = parsePayload(task.payload);
+	const payload = parseVideoPollPayload(task.payload);
 	return {
 		attempts: task.attempts,
 		createdAtMs: task.createdAtMs,
@@ -623,6 +473,7 @@ function taskSummary(task: PluginTask): Record<string, unknown> {
 }
 
 interface VideoRuntime {
+	readonly disposeExternalJob: (() => void) | undefined;
 	readonly disposeHandler: (() => void) | undefined;
 	readonly disposeSettings: (() => void) | undefined;
 }
@@ -661,8 +512,24 @@ export const videoGenerationPlugin: TsukaimaPlugin = {
 		registerTools(context, initial);
 		const disposeHandler = context.tasks?.registerHandler(
 			VIDEO_POLL_TASK_KIND,
-			async (task) => await pollTask(context, task),
+			async (task) => await pollVideoPluginTask(context, task),
 		);
+		const disposeExternalJob = externalJobDriver(context)?.registerJobKind({
+			cancel: async (externalTaskId, meta) => {
+				const payload = parseVideoPollPayload(meta);
+				if (payload === undefined) return;
+				await context.models
+					.cancelVideoJob?.({
+						jobId: externalTaskId,
+						modelId: payload.modelId,
+						providerId: payload.providerId,
+					})
+					.catch(() => undefined);
+			},
+			kind: VIDEO_POLL_TASK_KIND,
+			poll: (externalTaskId, meta, signal) =>
+				pollExternalVideoJob(context, externalTaskId, meta, signal),
+		});
 		context.rpc.register(VIDEO_GENERATION_RPC_LIST_MODELS, async () => {
 			const config = await readConfig(context);
 			return { models: await listCapabilityModels(context, config) };
@@ -679,18 +546,29 @@ export const videoGenerationPlugin: TsukaimaPlugin = {
 			const taskId = isPlainObject(input) && typeof input.taskId === "string" ? input.taskId : "";
 			if (taskId.length === 0) return { cancelled: false };
 			const task = await context.tasks?.get(taskId);
-			const payload = task === undefined ? undefined : parsePayload(task.payload);
-			if (payload !== undefined) {
-				await context.models
-					.cancelVideoJob?.({
-						jobId: payload.jobId,
-						modelId: payload.modelId,
-						providerId: payload.providerId,
-					})
-					.catch(() => undefined);
+			if (task !== undefined) {
+				const payload = parseVideoPollPayload(task.payload);
+				if (payload !== undefined) {
+					await context.models
+						.cancelVideoJob?.({
+							jobId: payload.jobId,
+							modelId: payload.modelId,
+							providerId: payload.providerId,
+						})
+						.catch(() => undefined);
+				}
+				const cancelled = await context.tasks?.cancel(taskId);
+				return { cancelled: cancelled !== undefined };
 			}
-			const cancelled = await context.tasks?.cancel(taskId);
-			return { cancelled: cancelled !== undefined };
+			const extDriver = externalJobDriver(context);
+			if (extDriver !== undefined) {
+				const cancelled = await extDriver.cancelTask(
+					taskId,
+					"Cancelled from video-generation panel",
+				);
+				return { cancelled };
+			}
+			return { cancelled: false };
 		});
 		const disposeSettings = context.settings?.onChange(async (next) => {
 			const config = parseVideoGenerationConfig(recordValue(next));
@@ -700,7 +578,7 @@ export const videoGenerationPlugin: TsukaimaPlugin = {
 			registerTools(context, config);
 			await updateStatus(context, config);
 		});
-		runtimes.set(context, { disposeHandler, disposeSettings });
+		runtimes.set(context, { disposeExternalJob, disposeHandler, disposeSettings });
 		await updateStatus(context, initial);
 		context.logger.info("video-generation ready", {
 			enabled: initial.enabled,
@@ -710,6 +588,7 @@ export const videoGenerationPlugin: TsukaimaPlugin = {
 	teardown(context) {
 		const runtime = runtimes.get(context);
 		runtimes.delete(context);
+		runtime?.disposeExternalJob?.();
 		runtime?.disposeHandler?.();
 		runtime?.disposeSettings?.();
 		context.ui.setStatus(null);

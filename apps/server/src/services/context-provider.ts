@@ -73,6 +73,7 @@ export class DrizzleContextProvider implements ContextPromptProvider {
 			});
 		this.#deps = {
 			activeModelInputs: options.activeModelInputs,
+			activeTasksHint: options.activeTasksHint,
 			capabilitySwitches: options.capabilitySwitches,
 			completeText: options.completeText,
 			database: options.database,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
 	goalStatusSchema,
+	liveAgentTaskUpdatedEventSchema,
 	liveEventSchema,
 	liveScheduleChangedEventSchema,
 	liveSessionBaselineEventSchema,
@@ -375,6 +376,20 @@ export function createLiveEventStream(
 					type: "goal.updated",
 				});
 			}),
+			hooks.on("agent_task.updated", (payload) => {
+				const parsed = liveAgentTaskUpdatedEventSchema
+					.omit({ timestamp: true, type: true })
+					.safeParse(payload);
+				if (!parsed.success) {
+					logger?.warn("dropped invalid agent_task.updated hook payload");
+					return;
+				}
+				publish(send, logger, {
+					...parsed.data,
+					timestamp: timestamp(),
+					type: "agent_task.updated",
+				});
+			}),
 		];
 		const heartbeat = setInterval(() => {
 			publish(send, logger, { timestamp: timestamp(), type: "heartbeat" });
@@ -410,6 +425,14 @@ export function createLiveEventStream(
 				sessionId,
 				timestamp: timestamp(),
 				type: "run.state",
+			});
+		}
+		for (const activeTask of lifecycle.agentTasks?.listActiveTaskSummaries() ?? []) {
+			publish(send, logger, {
+				sessionId: activeTask.ownerSessionId,
+				task: activeTask,
+				timestamp: timestamp(),
+				type: "agent_task.updated",
 			});
 		}
 		return () => {

@@ -213,6 +213,7 @@ export {
 	RESERVED_EXEC_TOOL_NAMES,
 	RESERVED_GOAL_ONLY_TOOL_NAMES,
 	RESERVED_REALTIME_ONLY_TOOL_NAMES,
+	RESERVED_TASK_TOOL_NAMES,
 	SurfaceIsolationError,
 	TSUKAIMA_CHAT_HARNESS_NAME,
 	TSUKAIMA_WORKSPACE_HARNESS_NAME,
@@ -321,6 +322,7 @@ export {
 export { RunWatchdog, spawnedWorkspaceId, type RunProgress } from "./run-watchdog.ts";
 
 export * from "./agent/index.ts";
+export * from "./tasks/index.ts";
 export {
 	CompactionCircuitBreaker,
 	DEFAULT_KEEP_RECENT_MESSAGES,

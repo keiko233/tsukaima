@@ -54,6 +54,7 @@ export {
 	RESERVED_EXEC_TOOL_NAMES,
 	RESERVED_GOAL_ONLY_TOOL_NAMES,
 	RESERVED_REALTIME_ONLY_TOOL_NAMES,
+	RESERVED_TASK_TOOL_NAMES,
 	SurfaceIsolationError,
 	type OpenAIStreamSanitizerOptions,
 	type ResolveModelAdapterInput,

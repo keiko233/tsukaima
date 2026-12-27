@@ -182,6 +182,8 @@ export async function startLifecycleRuntime(input: {
 		pluginHost: graph.pluginHost,
 		prompts: graph.prompts,
 		runtimeLog: graph.runtimeLog,
+		taskManager: graph.taskRuntime.manager,
+		taskToolsExtension: graph.taskRuntime.toolsExtension,
 		turnAuth: graph.turnAuth,
 	});
 	if (dynamicExtensions.length > 0) conversationHost.installExtensions(dynamicExtensions);
@@ -190,6 +192,11 @@ export async function startLifecycleRuntime(input: {
 	await graph.toolCompression.start();
 	await graph.dataHygiene.start();
 	await graph.pluginHost.start();
+	await graph.taskRuntime.recovery.classifyOrphansOnBoot().catch((error: unknown) => {
+		graph.runtimeLog.warn("boot task orphan classification failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+	});
 	await graph.toolCompression
 		.checkForUpdates({ allowAutoCompress: false, emitAlert: false, reason: "startup" })
 		.catch((error: unknown) => {
@@ -209,6 +216,13 @@ export async function startLifecycleRuntime(input: {
 	});
 	transition("ready", "ready");
 	await graph.goalCoordinator.start();
+	graph.taskRuntime.wakeup.start();
+	void graph.taskRuntime.recovery.reconcileRemoteTasksAndReplayOutbox().catch((error: unknown) => {
+		graph.runtimeLog.warn("post-ready remote task reconciliation failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+	});
+	graph.taskRuntime.recovery.startGc();
 	await startPostReadyBackgroundRunners({
 		promptHooks: graph.promptHooks,
 		runtimeLog: graph.runtimeLog,
@@ -257,15 +271,20 @@ export async function stopLifecycleRuntime(input: {
 	}
 	input.stopListeners.clear();
 	graph.turnAuth.clearCompletionPrincipals();
+	graph.taskRuntime.recovery.stopGc();
+	graph.taskRuntime.wakeup.stop();
+	await graph.taskRuntime.wakeup.drainInFlight();
+	graph.taskRuntime.manager.beginDrain();
 	graph.pluginTasks.stop();
 	graph.schedules.stop();
 	graph.replyDispatcher.stopPendingReconciliation();
 	await graph.realtime?.shutdown();
 	await graph.goalCoordinator.stop();
 	await graph.workspaceNative.dispose();
+	await input.conversationHost?.close();
+	await graph.taskRuntime.manager.drainAndPersistShutdown({ graceMs: 5_000 });
 	graph.aiProviders.stop();
 	await graph.pluginHost.stop();
-	await input.conversationHost?.close();
 	await graph.cache.close();
 	graph.pluginDatabases.closeAll();
 	input.domainDatabase?.$client.close();

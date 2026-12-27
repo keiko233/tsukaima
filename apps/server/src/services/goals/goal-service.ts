@@ -676,4 +676,23 @@ export class GoalService {
 			}
 		}
 	}
+
+	async deliverTaskWakeup(input: {
+		readonly goalSessionId: string;
+		readonly message: string;
+		readonly taskIds: readonly string[];
+	}): Promise<void> {
+		const goal = this.repo.getBySessionId(input.goalSessionId);
+		if (goal === null || TERMINAL_GOAL_STATUSES.has(goal.status)) return;
+		const { duplicate, event } = this.repo.appendEvent(goal.id, {
+			actorKind: "system",
+			eventType: "steer_received",
+			idempotencyKey: `task-wakeup:${[...input.taskIds].toSorted().join(",")}`,
+			payload: { message: input.message, mode: "add_context", taskIds: input.taskIds },
+		});
+		if (duplicate) return;
+		this.runner.enqueueMessage(goal.id, input.message);
+		this.emit(goal, event);
+		if (ACTIVE_GOAL_STATUSES.has(goal.status)) this.runner.schedule(goal.id, 0);
+	}
 }

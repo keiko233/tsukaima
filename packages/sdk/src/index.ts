@@ -130,6 +130,21 @@ export type {
 	ToolInvocationContext,
 	ToolResult,
 } from "./types.ts";
+export { EXTERNAL_JOB_DRIVER_BINDING } from "./task-policy-types.ts";
+export type {
+	PluginExternalJobDriverPort,
+	PluginExternalJobPollSpec,
+	PluginExternalJobPollVerdict,
+	PluginExternalJobSubmitInput,
+	PluginToolTaskExecutionRequest,
+	PluginToolTaskExecutorPort,
+	ResolvedToolTaskPolicy,
+	TaskWakeupPolicy,
+	ToolBlockingMode,
+	ToolSideEffectClass,
+	ToolTaskPolicy,
+	ToolTaskReporter,
+} from "./task-policy-types.ts";
 export type { PluginManifest } from "./manifest.ts";
 export type { PluginPermission } from "./permissions.ts";
 export type {

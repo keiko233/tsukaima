@@ -30,7 +30,8 @@ export type AgentCapability =
 	| "admin.runtime"
 	| "admin.mcp"
 	| "subagent.spawn"
-	| "plugin.invoke";
+	| "plugin.invoke"
+	| "task.manage";
 
 export type AuthPrincipalKind =
 	| "im"

@@ -7,10 +7,12 @@ import {
 	type ProactiveBubbleGateBridge,
 } from "@tsukaima/contracts";
 import {
+	EXTERNAL_JOB_DRIVER_BINDING,
 	MEDIA_ROUTING_POLICIES_BINDING,
 	MEDIA_USAGE_RECORDER_BINDING,
 	MODEL_CAPABILITIES,
 	PERSONA_VOICE_RESOLVER_BINDING,
+	type PluginExternalJobDriverPort,
 	type PluginMediaUsagePort,
 	type PluginPersonaVoiceResolverPort,
 	type PluginRoutingPoliciesPort,
@@ -142,6 +144,7 @@ export function createDefaultPluginBindings(input: {
 	readonly conversationGate: () => ConversationGatePort | undefined;
 	readonly conversationPolicy?: ConversationPolicyService | undefined;
 	readonly conversationRouter: () => ConversationRouter;
+	readonly externalJobDriver?: PluginExternalJobDriverPort | undefined;
 	readonly mcpOAuthCallback: {
 		readonly get: () => McpOAuthCallbackHandler | undefined;
 		readonly set: (handler: McpOAuthCallbackHandler | undefined) => void;
@@ -178,6 +181,9 @@ export function createDefaultPluginBindings(input: {
 	pluginBindings.set(MEMORY_SERVICE_BINDING, input.memory);
 	pluginBindings.set(CHAT_HISTORY_SERVICE_BINDING, input.chatHistory);
 	pluginBindings.set(SOCIAL_PROFILE_BINDING, input.socialProfiles);
+	if (input.externalJobDriver !== undefined && !pluginBindings.has(EXTERNAL_JOB_DRIVER_BINDING)) {
+		pluginBindings.set(EXTERNAL_JOB_DRIVER_BINDING, input.externalJobDriver);
+	}
 
 	const mediaRoutingPolicies: PluginRoutingPoliciesPort = {
 		list: () => input.routingPolicies(),

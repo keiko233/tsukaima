@@ -47,6 +47,14 @@ export {
 export { registerMcpRpc } from "./rpc.ts";
 export { McpMediaBridge } from "./media-bridge.ts";
 export {
+	McpTaskBridge,
+	McpTaskDriver,
+	isNativeMcpTaskEligible,
+	resolveEffectiveMcpTaskPolicy,
+	type EffectiveMcpTaskPolicy,
+	type McpRemoteTaskReconcileResult,
+} from "./task-driver.ts";
+export {
 	McpManager,
 	type McpManagerOptions,
 	type McpToolCallResult,

@@ -23,6 +23,7 @@ import {
 	type ScheduledTurn,
 } from "../services/schedule-service.ts";
 import { computeOmittedSessionTools } from "../services/session-tool-policy.ts";
+import { TASK_WAKEUP_REQUEST_PREFIX } from "../services/tasks/task-wakeup-dispatcher.ts";
 import { isGoalDeviceShellTool } from "./goal-shell-guard.ts";
 import {
 	WORKSPACE_COMPLETION_REQUEST_PREFIX,
@@ -136,11 +137,13 @@ export class TurnAuthTracker {
 	): void {
 		const durableConversationId = turn.conversationId;
 		const scheduled = turn.submissionRequestId.startsWith(SCHEDULE_OCCURRENCE_REQUEST_PREFIX);
+		const taskWakeup = turn.submissionRequestId.startsWith(TASK_WAKEUP_REQUEST_PREFIX);
 		const completion = turn.submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)
 			? this.workspaceCompletionPrincipals.get(turn.submissionRequestId)
 			: undefined;
-		const sender =
-			completion !== undefined
+		const sender = taskWakeup
+			? null
+			: completion !== undefined
 				? completion.senderId
 				: scheduled ||
 					  turn.senderExternalId === undefined ||
@@ -164,6 +167,7 @@ export class TurnAuthTracker {
 			for (const [submissionRequestId, binding] of entries) {
 				if (
 					(binding.scheduled ||
+						binding.taskWakeup ||
 						submissionRequestId.startsWith(WORKSPACE_COMPLETION_REQUEST_PREFIX)) &&
 					submissionRequestId !== headRequestId
 				) {
@@ -187,6 +191,7 @@ export class TurnAuthTracker {
 		entries.set(turn.submissionRequestId, {
 			sender,
 			scheduled,
+			...(taskWakeup ? { taskWakeup: true } : {}),
 			...(workspaceCompletionAdmin === undefined ? {} : { workspaceCompletionAdmin }),
 		});
 	}
@@ -197,6 +202,11 @@ export class TurnAuthTracker {
 		if (entries === undefined) return undefined;
 		for (const { sender } of entries.values()) return sender;
 		return undefined;
+	}
+
+	/** True when the active turn head for this conversation is a system task wakeup turn. */
+	isTaskWakeupTurn(durableConversationId: string): boolean {
+		return this.turnSenders.get(durableConversationId)?.values().next().value?.taskWakeup === true;
 	}
 
 	async boundScheduledTurn(conversationId: string): Promise<ScheduledTurn | undefined> {
@@ -290,6 +300,15 @@ export class TurnAuthTracker {
 	async resolveToolCallerContext(
 		durableConversationId: string,
 	): Promise<Awaited<ReturnType<typeof resolveImCallerContext>>> {
+		const headBinding = this.turnSenders.get(durableConversationId)?.values().next().value;
+		if (headBinding?.taskWakeup === true) {
+			return await resolveImCallerContext({
+				conversationId: durableConversationId,
+				database: this.deps.domainDatabase(),
+				overrides: { isAdmin: false, turnBoundSender: null },
+				settings: this.deps.pluginSettings(),
+			});
+		}
 		const goalPrincipal = this.goalPrincipals.get(durableConversationId);
 		if (goalPrincipal !== undefined) {
 			return await resolveImCallerContext({
@@ -335,11 +354,13 @@ export class TurnAuthTracker {
 		const entries = this.turnSenders.get(durableConversationId);
 		const head = entries?.values().next().value;
 		const hasGoalPrincipal = this.goalPrincipals.has(durableConversationId);
+		const isTaskWakeup = head?.taskWakeup === true;
 		const tainted =
 			!hasGoalPrincipal &&
 			head !== undefined &&
 			(head.mixedSteerTainted === true ||
 				(head.sender === null &&
+					!isTaskWakeup &&
 					caller.chatKind !== "webui" &&
 					head.scheduled !== true &&
 					head.workspaceCompletionAdmin !== true));
@@ -365,6 +386,7 @@ export class TurnAuthTracker {
 			rootConversationId: durableConversationId,
 			surface,
 			caller,
+			...(isTaskWakeup ? { principalKind: "system" as const } : {}),
 			...(options.profileId !== undefined ? { profileId: options.profileId } : {}),
 			...(options.hooks !== undefined ? { hooks: options.hooks } : {}),
 			...(options.deniedTools !== undefined ? { deniedTools: options.deniedTools } : {}),

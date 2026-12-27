@@ -44,7 +44,8 @@ export type PluginHookName =
 	| "tool.compression.alert"
 	| "workspace.status"
 	| "goal.external_event"
-	| "goal.updated";
+	| "goal.updated"
+	| "agent_task.updated";
 
 export interface PluginHook {
 	name: PluginHookName;
