@@ -385,7 +385,8 @@ export function MenuItem({
 			const originalOnClick = render.props.onClick;
 			return cloneElement(render, {
 				className: cn(itemClass, render.props.className),
-				...{ role: "menuitem", tabIndex: -1 },
+				role: "menuitem",
+				tabIndex: -1,
 				onClick: (event: MouseEvent<HTMLElement>) => {
 					originalOnClick?.(event);
 					if (event.defaultPrevented) return;
