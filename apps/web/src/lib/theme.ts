@@ -65,12 +65,13 @@ export function applyTheme(theme: Theme): void {
 	applyThemePreference(theme);
 }
 
+function syncTheme(): void {
+	applyResolvedTheme(resolveTheme(getThemePreference()));
+	notifyListeners();
+}
+
 export function initializeTheme(): () => void {
-	const sync = () => {
-		applyResolvedTheme(resolveTheme(getThemePreference()));
-		notifyListeners();
-	};
-	sync();
+	syncTheme();
 
 	cleanupMediaListener?.();
 	cleanupMediaListener = null;
@@ -79,7 +80,7 @@ export function initializeTheme(): () => void {
 		const media = window.matchMedia(DARK_MEDIA_QUERY);
 		const onChange = () => {
 			if (getThemePreference() === "system") {
-				sync();
+				syncTheme();
 			}
 		};
 		media.addEventListener("change", onChange);

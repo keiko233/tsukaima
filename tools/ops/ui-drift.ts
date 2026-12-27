@@ -137,8 +137,7 @@ const F_DR_04_OPACITY_RE = new RegExp(
 const F_DR_04_GLASS_RE = /\bglass(?:-strong|-thin)?\b/g;
 const F_DR_05_RE = /<(?:button|input|textarea|select|dialog)\b|<motion\.(?:button|input)\b/g;
 const F_DR_06_RE = /role="(?:dialog|alertdialog|menu|listbox|tablist|switch|radiogroup|tooltip)"/g;
-const F_DR_07_RE =
-	/rounded-\[|\brounded-(?:3xl|4xl)\b|shadow-\[|\bshadow-(?:sm|md|lg|xl|2xl)\b/g;
+const F_DR_07_RE = /rounded-\[|\brounded-(?:3xl|4xl)\b|shadow-\[|\bshadow-(?:sm|md|lg|xl|2xl)\b/g;
 const F_DR_07_BARE_ROUNDED_RE = /(?<![-\w])rounded(?![-\w])/g;
 const F_DR_08_RE = /\bwindow\.(?:alert|confirm|prompt)\(/g;
 const F_DR_09_RE = /backdrop-blur|bg-gradient-|bg-linear-|animate-(?:marquee|shimmer|bounce|ping)/g;
