@@ -17,9 +17,9 @@ export {
 	type ResizableLayoutCommitDetails,
 };
 
-export interface ResizableHandleProps extends ComponentProps<typeof UiResizableHandle> {
+export type ResizableHandleProps = ComponentProps<typeof UiResizableHandle> & {
 	className?: string;
-}
+};
 
 /**
  * Resizable divider (C-RSZ-01, M8): renders a 1px border line at rest inside a 5px hit area,

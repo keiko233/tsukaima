@@ -22,7 +22,7 @@ import {
 	Toolbar,
 	ToolbarDivider,
 } from "@tsukaima/ui";
-import { Archive, CheckCheck, Ellipsis, Inbox, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { Archive, CheckCheck, Copy, Download, Ellipsis, Inbox, MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useGalleryText } from "./gallery-i18n";
 import type { GallerySectionProps } from "./gallery-types";
@@ -35,16 +35,47 @@ export function PageHeaderSection({ locale }: GallerySectionProps) {
 				title={t(m.gallery_demo_schedule_title)}
 				meta={[t(m.gallery_demo_meta_today), t(m.gallery_demo_meta_items)]}
 				back={{ label: t(m.gallery_action_back), onBack: () => {} }}
-				actions={
-					<>
-						<Button size="sm" variant="secondary">
-							{t(m.gallery_action_duplicate)}
-						</Button>
-						<Button size="sm" variant="primary" leadingIcon={<Plus />}>
-							{t(m.gallery_action_create_schedule)}
-						</Button>
-					</>
-				}
+				actions={[
+					{
+						id: "edit",
+						label: t(m.gallery_action_edit),
+						icon: <Pencil />,
+						onSelect: () => {},
+					},
+					{
+						id: "duplicate",
+						label: t(m.gallery_action_duplicate),
+						icon: <Copy />,
+						onSelect: () => {},
+					},
+					{
+						id: "export",
+						label: t(m.gallery_action_export),
+						icon: <Download />,
+						onSelect: () => {},
+					},
+					{
+						id: "archive",
+						label: t(m.gallery_action_archive),
+						icon: <Archive />,
+						onSelect: () => {},
+					},
+					{
+						id: "delete",
+						label: t(m.gallery_action_delete_item),
+						icon: <Trash2 />,
+						destructive: true,
+						onSelect: () => {},
+					},
+					{
+						id: "create",
+						label: t(m.gallery_action_create_schedule),
+						icon: <Plus />,
+						primary: true,
+						badge: 2,
+						onSelect: () => {},
+					},
+				]}
 			/>
 		</div>
 	);

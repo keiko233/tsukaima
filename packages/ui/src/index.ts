@@ -176,8 +176,13 @@ export type {
 	PaletteItem,
 	PaletteItemAction,
 } from "./components/command-palette.tsx";
-export { PageHeader } from "./components/page-header.tsx";
-export type { PageHeaderBack, PageHeaderProps } from "./components/page-header.tsx";
+export { PageHeader, pageHeaderMessages, partitionHeaderActions } from "./components/page-header.tsx";
+export type {
+	PageHeaderAction,
+	PageHeaderBack,
+	PageHeaderMessages,
+	PageHeaderProps,
+} from "./components/page-header.tsx";
 export { SelectionBar, Toolbar, ToolbarDivider, toolbarMessages } from "./components/toolbar.tsx";
 export type {
 	SelectionBarAction,

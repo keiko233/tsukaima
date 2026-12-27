@@ -17,6 +17,7 @@ import {
 	LocaleProvider,
 	Meter,
 	PageHeader,
+	partitionHeaderActions,
 	PreferenceRow,
 	Resizable,
 	ResizableHandle,
@@ -35,13 +36,16 @@ import {
 } from "../index.ts";
 
 describe("PageHeader", () => {
-	test("renders heading level, meta separated by dot, back button, and actions", () => {
+	test("renders heading level, meta separated by dot, back button, and structured actions", () => {
 		const html = renderToStaticMarkup(
 			<PageHeader
 				title="Schedules"
 				meta={["2 running", "1 waiting"]}
 				back={{ label: "Back to tasks", onBack: () => {} }}
-				actions={<Button variant="primary">New schedule</Button>}
+				actions={[
+					{ id: "dup", label: "Duplicate", icon: <span />, onSelect: () => {} },
+					{ id: "new", label: "New schedule", icon: <span />, primary: true, onSelect: () => {} },
+				]}
 			/>,
 		);
 		expect(html).toContain("<h1");
@@ -50,12 +54,33 @@ describe("PageHeader", () => {
 		expect(html).toContain("·");
 		expect(html).toContain("1 waiting");
 		expect(html).toContain('aria-label="Back to tasks"');
+		expect(html).toContain("Duplicate");
 		expect(html).toContain("New schedule");
 
 		const h2 = renderToStaticMarkup(<PageHeader headingLevel={2} list title="Inbox" />);
 		expect(h2).toContain("<h2");
 		expect(h2).toContain("max-md:text-xl");
 		expect(h2).not.toContain('aria-label="Back');
+	});
+
+	test("partitionHeaderActions caps primary to 1 and collapses overflow on desktop and compact", () => {
+		const sample = [
+			{ id: "p1", label: "Primary 1", icon: null, primary: true },
+			{ id: "p2", label: "Primary 2", icon: null, primary: true },
+			{ id: "s1", label: "S1", icon: null },
+			{ id: "s2", label: "S2", icon: null },
+			{ id: "s3", label: "S3", icon: null },
+			{ id: "s4", label: "S4", icon: null },
+		];
+		const desktop = partitionHeaderActions(sample, false);
+		expect(desktop.primary?.id).toBe("p1");
+		expect(desktop.visibleSecondary.map((a) => a.id)).toEqual(["p2", "s1", "s2"]);
+		expect(desktop.overflow.map((a) => a.id)).toEqual(["s3", "s4"]);
+
+		const compact = partitionHeaderActions(sample, true);
+		expect(compact.primary?.id).toBe("p1");
+		expect(compact.visibleSecondary).toEqual([]);
+		expect(compact.overflow.map((a) => a.id)).toEqual(["p2", "s1", "s2", "s3", "s4"]);
 	});
 });
 
