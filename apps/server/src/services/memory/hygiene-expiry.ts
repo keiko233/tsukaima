@@ -23,47 +23,34 @@ import {
 
 export async function expireDueMemories(ctx: MemoryRuntimeContext): Promise<number> {
 	const now = nowIso(ctx.now());
-	const rows = await ctx
-		.db()
-		.select({ id: memories.id, status: memories.status })
-		.from(memories)
-		.where(
-			and(
-				inArray(memories.status, ["active", "pending"]),
-				lte(memories.expiresAt, now),
-				isNull(memories.revokedAt),
-			),
-		);
-	if (rows.length === 0) return 0;
-	const hadPending = rows.some((row) => row.status === "pending");
-	const expiredRows = await ctx
-		.db()
-		.update(memories)
-		.set({ status: "expired", updatedAt: now })
-		.where(
-			inArray(
-				memories.id,
-				rows.map((row) => row.id),
-			),
-		)
-		.returning();
-	for (const row of expiredRows) await ctx.onMemoryMutated?.(row);
-	if (hadPending) ctx.onPendingChanged?.();
-	if (expiredRows.length > 0) {
+	const due = (status: "active" | "pending") =>
+		and(eq(memories.status, status), lte(memories.expiresAt, now), isNull(memories.revokedAt));
+	const expire = (status: "active" | "pending") =>
+		ctx
+			.db()
+			.update(memories)
+			.set({ status: "expired", updatedAt: now })
+			.where(due(status))
+			.returning();
+	const pendingRows = await expire("pending");
+	const rows = [...pendingRows, ...(await expire("active"))];
+	for (const row of rows) await ctx.onMemoryMutated?.(row);
+	if (pendingRows.length > 0) ctx.onPendingChanged?.();
+	if (rows.length > 0) {
 		await recordAudit(
 			ctx,
 			"memory.expire",
 			{
-				id: expiredRows.map((row) => row.id).join(","),
+				id: rows.map((row) => row.id).join(","),
 				kind: "sweep",
 				scope: "global",
 				status: "expired",
 			},
 			"ok",
 		);
-		ctx.logger.info("expired due memories", { count: expiredRows.length });
+		ctx.logger.info("expired due memories", { count: rows.length });
 	}
-	return expiredRows.length;
+	return rows.length;
 }
 
 export async function expireStalePendingAndTodos(
