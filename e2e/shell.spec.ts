@@ -1,6 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openAuthenticatedPage } from "./helpers.ts";
 import { readStackRuntime } from "./stack.ts";
+
+async function hasHorizontalOverflow(page: Page): Promise<boolean> {
+	return page.evaluate(() => {
+		const el = (
+			globalThis as unknown as {
+				readonly document: {
+					readonly documentElement: {
+						readonly clientWidth: number;
+						readonly scrollWidth: number;
+					};
+				};
+			}
+		).document.documentElement;
+		return el.scrollWidth > el.clientWidth;
+	});
+}
 
 const REDIRECT_CASES = [
 	{ from: "/settings", toPath: "/settings/models", toSearch: "" },
@@ -148,9 +164,7 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 			await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
 		}
 
-		const overflow = await page.evaluate(
-			() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-		);
+		const overflow = await hasHorizontalOverflow(page);
 		expect(overflow).toBe(false);
 
 		// Navigating to Library, Contacts, Plugins, Settings works and does not overflow.
@@ -166,10 +180,7 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 				.first()
 				.click();
 			await expect(page).toHaveURL(target.url);
-			const hasOverflow = await page.evaluate(
-				() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-			);
-			expect(hasOverflow).toBe(false);
+			expect(await hasHorizontalOverflow(page)).toBe(false);
 		}
 	});
 });
