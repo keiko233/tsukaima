@@ -15,16 +15,13 @@ import {
 	Skeleton,
 } from "@tsukaima/ui";
 import { AlertTriangle, ChevronRight, CircleCheck, Search } from "lucide-react";
-import { lazy, Suspense, useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent } from "react";
 import { m } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
 import { formatDateTime } from "../../_modules/lib/format";
 import { useShellActions, useShellNavigation } from "../../_modules/shell/shell-navigation";
+import { InboxCompactCard } from "./inbox-compact-card";
 import { useInboxFeed, useNowTick } from "./inbox-data";
-
-const LazyInboxCompactCard = lazy(() =>
-	import("./inbox-compact-card").then((mod) => ({ default: mod.InboxCompactCard })),
-);
 import {
 	countInboxKinds,
 	filterInboxItems,
@@ -358,14 +355,12 @@ export function InboxSidebarContent({
 						) : null}
 
 						{compactCardItem ? (
-							<Suspense fallback={null}>
-								<LazyInboxCompactCard
-									item={compactCardItem}
-									kindFilter={kindFilter}
-									nowMs={nowMs}
-									onNavigate={onNavigate}
-								/>
-							</Suspense>
+							<InboxCompactCard
+								item={compactCardItem}
+								kindFilter={kindFilter}
+								nowMs={nowMs}
+								onNavigate={onNavigate}
+							/>
 						) : null}
 
 						{visibleBlocking.length > 0 ? (
