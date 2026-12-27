@@ -378,6 +378,8 @@ export function MenuItem({
 			render &&
 			isValidElement<{
 				className?: string;
+				role?: string;
+				tabIndex?: number;
 				onClick?: (event: MouseEvent<HTMLElement>) => void;
 				children?: ReactNode;
 			}>(render)
