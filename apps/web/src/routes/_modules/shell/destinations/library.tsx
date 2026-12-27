@@ -119,7 +119,7 @@ export const libraryDestination: Destination = {
 	id: "library",
 	icon: Images,
 	label: () => m.shell_nav_library(),
-	to: { to: "/library/memories" },
+	to: { to: "/library" },
 	match: (pathname) =>
 		pathname === "/library" ||
 		pathname.startsWith("/library/") ||
@@ -127,8 +127,6 @@ export const libraryDestination: Destination = {
 		pathname.startsWith("/memories/") ||
 		pathname === "/plugins/sticker-meme" ||
 		pathname.startsWith("/plugins/sticker-meme/"),
-	isDetail: (pathname) =>
-		pathname.startsWith("/library/media/") ||
-		pathname.startsWith("/library/stickers"),
+	isDetail: (pathname) => pathname !== "/library" && pathname !== "/library/",
 	Sidebar: LibrarySidebar,
 };

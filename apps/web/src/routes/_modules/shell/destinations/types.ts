@@ -18,7 +18,7 @@ export interface Destination {
 	readonly label: () => string;
 	readonly to: LinkOptions;
 	readonly match: (pathname: string) => boolean;
-	readonly isDetail: (pathname: string) => boolean;
+	readonly isDetail: (pathname: string, search?: Readonly<Record<string, unknown>>) => boolean;
 	readonly Sidebar?: ComponentType<{ onNavigate: () => void }>;
 	readonly useBadge?: () => number;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Outlet, useRouterState } from "@tanstack/react-router";
+import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { useMediaQuery } from "../hooks/use-media-query";
@@ -13,8 +13,6 @@ import { PluginOverlayHost } from "./plugin-overlay-host";
 import { ShellActionsContext, ShellNavigationContext } from "./shell-navigation";
 import { SidebarFrame } from "./sidebar-frame";
 import { TabBar } from "./tab-bar";
-
-type MobilePane = "content" | "sidebar";
 
 function isEditableElement(target: EventTarget | null): boolean {
 	if (!(target instanceof HTMLElement)) return false;
@@ -74,32 +72,35 @@ function isFullBleedRoute(pathname: string): boolean {
 }
 
 /**
- * Primary WebUI v2 application frame (P-SH-01..04, IA-01..09).
+ * Primary WebUI v2 application frame (P-SH-01..04, P-SH-17, P-SH-29, IA-01..09).
  * Root uses `h-dvh overflow-clip`; only individual panes scroll.
+ * On compact viewports, list vs detail visibility is driven strictly by `isDetail(pathname, search)`
+ * from the URL — never by local pane state.
  */
 export function AppFrame({ children }: { readonly children?: ReactNode }) {
+	const navigate = useNavigate();
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
+	const search = useRouterState({
+		select: (state) => state.location.search as Readonly<Record<string, unknown>>,
+	});
 	const mobile = useMediaQuery("(max-width: 767px)");
 	const keyboardOpen = useVirtualKeyboardOpen(mobile);
 	const destination = resolveDestination(pathname);
 	const Sidebar = destination?.Sidebar;
 	const hasSidebar = Sidebar !== undefined;
-	const isDetail = destination?.isDetail(pathname) ?? false;
+	const isDetail = destination?.isDetail(pathname, search) ?? false;
 
-	const [mobilePane, setMobilePane] = useState<MobilePane>(() =>
-		isDetail ? "content" : "sidebar",
-	);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [logsOpen, setLogsOpen] = useState(false);
 
-	useEffect(() => {
-		if (mobile && hasSidebar) {
-			setMobilePane(isDetail ? "content" : "sidebar");
+	const showSidebar = useCallback(() => {
+		if (destination !== null) {
+			void navigate(destination.to);
 		}
-	}, [hasSidebar, isDetail, mobile, pathname]);
-
-	const showSidebar = useCallback(() => setMobilePane("sidebar"), []);
-	const showContent = useCallback(() => setMobilePane("content"), []);
+	}, [destination, navigate]);
+	const showContent = useCallback(() => {
+		// Compact navigation is driven by URL (`isDetail`), so links/navigations handle showing main.
+	}, []);
 	const openPalette = useCallback(() => setPaletteOpen(true), []);
 	const toggleLogs = useCallback(() => setLogsOpen((current) => !current), []);
 
@@ -130,8 +131,8 @@ export function AppFrame({ children }: { readonly children?: ReactNode }) {
 		[logsOpen, openPalette, toggleLogs],
 	);
 
-	const sidebarVisible = hasSidebar && (!mobile || mobilePane === "sidebar");
-	const contentVisible = !hasSidebar || !mobile || mobilePane === "content";
+	const sidebarVisible = hasSidebar && (!mobile || !isDetail);
+	const contentVisible = !hasSidebar || !mobile || isDetail;
 	const fullBleed = isFullBleedRoute(pathname);
 
 	return (
@@ -144,33 +145,35 @@ export function AppFrame({ children }: { readonly children?: ReactNode }) {
 					)}
 				>
 					{mobile ? null : <AppRail />}
-					<div className="flex min-h-0 min-w-0 flex-1">
-						{hasSidebar && Sidebar ? (
-							<SidebarFrame
-								label={destination.label()}
-								mobile={mobile}
-								visible={sidebarVisible}
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+						<ConnectionBanner />
+						<div className="flex min-h-0 min-w-0 flex-1">
+							{hasSidebar && Sidebar ? (
+								<SidebarFrame
+									label={destination.label()}
+									mobile={mobile}
+									visible={sidebarVisible}
+								>
+									<Sidebar onNavigate={showContent} />
+								</SidebarFrame>
+							) : null}
+							<main
+								className={cn(
+									"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
+									!contentVisible && "hidden",
+								)}
 							>
-								<Sidebar onNavigate={showContent} />
-							</SidebarFrame>
-						) : null}
-						<main
-							className={cn(
-								"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
-								!contentVisible && "hidden",
-							)}
-						>
-							<ConnectionBanner />
-							{fullBleed ? (
-								(children ?? <Outlet />)
-							) : (
-								<div className="min-h-0 flex-1 overflow-y-auto">
-									<div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6 sm:py-5">
-										{children ?? <Outlet />}
+								{fullBleed ? (
+									(children ?? <Outlet />)
+								) : (
+									<div className="min-h-0 flex-1 overflow-y-auto">
+										<div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6 sm:py-5">
+											{children ?? <Outlet />}
+										</div>
 									</div>
-								</div>
-							)}
-						</main>
+								)}
+							</main>
+						</div>
 					</div>
 					{mobile && !keyboardOpen ? <TabBar /> : null}
 					<LogDock open={logsOpen} onClose={() => setLogsOpen(false)} />

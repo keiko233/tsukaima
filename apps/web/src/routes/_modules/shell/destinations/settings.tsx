@@ -135,8 +135,8 @@ export const settingsDestination: Destination = {
 	id: "settings",
 	icon: Settings,
 	label: () => m.shell_nav_settings(),
-	to: { to: "/settings/models" },
+	to: { to: "/settings" },
 	match: (pathname) => pathname === "/settings" || pathname.startsWith("/settings/"),
-	isDetail: (pathname) => pathname.startsWith("/settings/") && pathname.length > "/settings/".length,
+	isDetail: (pathname) => pathname !== "/settings" && pathname !== "/settings/",
 	Sidebar: SettingsDestinationSidebar,
 };
