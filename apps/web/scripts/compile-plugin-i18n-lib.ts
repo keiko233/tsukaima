@@ -66,7 +66,10 @@ export function resolveLocalPluginModule(
 }
 
 export function isValidPluginSource(text: string, contentType?: string | null): boolean {
-	if (contentType && /\b(?:text\/html|application\/xhtml\+xml|text\/xml|application\/xml)\b/iu.test(contentType)) {
+	if (
+		contentType &&
+		/\b(?:text\/html|application\/xhtml\+xml|text\/xml|application\/xml)\b/iu.test(contentType)
+	) {
 		return false;
 	}
 	const trimmed = text.replace(/^\uFEFF/u, "").trimStart();
@@ -195,7 +198,10 @@ export async function compileTargetsSafely(
 	},
 ): Promise<void> {
 	const resolvedSources = new Map<string, string>();
-	const targetMeta = new Map<CompileTarget, { readonly minMessages: number; readonly settings: InlangSettings }>();
+	const targetMeta = new Map<
+		CompileTarget,
+		{ readonly minMessages: number; readonly settings: InlangSettings }
+	>();
 
 	for (const target of targets) {
 		const settings = await readInlangSettings(target.project);

@@ -11,8 +11,7 @@ import {
 	resolveLocalPluginModule,
 } from "./compile-plugin-i18n-lib.ts";
 
-const PLUGIN_URL =
-	"https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4.5.0/dist/index.js";
+const PLUGIN_URL = "https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4.5.0/dist/index.js";
 
 describe("compile-plugin-i18n helpers", () => {
 	test("parseJsDelivrNpmUrl parses scoped and unscoped npm CDN URLs", () => {
@@ -20,9 +19,7 @@ describe("compile-plugin-i18n helpers", () => {
 			packageName: "@inlang/plugin-message-format",
 			subpath: "dist/index.js",
 		});
-		expect(
-			parseJsDelivrNpmUrl("https://cdn.jsdelivr.net/npm/example-pkg@1.2.3/index.js"),
-		).toEqual({
+		expect(parseJsDelivrNpmUrl("https://cdn.jsdelivr.net/npm/example-pkg@1.2.3/index.js")).toEqual({
 			packageName: "example-pkg",
 			subpath: "index.js",
 		});
@@ -91,7 +88,10 @@ describe("compile-plugin-i18n helpers", () => {
 			await expect(
 				loadValidatedPluginModule(PLUGIN_URL, projectDir, {
 					fetchImpl: (async () =>
-						new Response("gateway error", { status: 503, statusText: "Service Unavailable" })) as typeof fetch,
+						new Response("gateway error", {
+							status: 503,
+							statusText: "Service Unavailable",
+						})) as typeof fetch,
 					resolveModule: () => {
 						throw new Error("not installed");
 					},

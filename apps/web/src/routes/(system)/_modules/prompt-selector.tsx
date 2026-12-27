@@ -1,9 +1,8 @@
 "use client";
 
-import { Button, cn } from "@tsukaima/ui";
+import { cn } from "@tsukaima/ui";
 import { useId, type ReactNode } from "react";
 import { m } from "@/paraglide/messages";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 export function SelectorGroup({ children, title }: { children: ReactNode; title: string }) {
 	return (
