@@ -5,7 +5,11 @@
 @source "../../../plugins";
 
 @custom-variant dark (&:where(.dark, .dark *));
-@custom-variant touch (@media (max-width: 767px), (pointer: coarse));
+@custom-variant touch {
+	@media (max-width: 767px), (pointer: coarse) {
+		@slot;
+	}
+}
 
 :root {
 	--paper: #fdfdfc;
