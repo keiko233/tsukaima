@@ -239,7 +239,7 @@ export const GALLERY_REGISTRY: readonly GalleryEntry[] = [
 		category: "overlays",
 		exports: ["Dialog", "DialogTrigger", "DialogContent", "DialogClose"],
 		rules: ["C-DLG-01", "C-DLG-02", "C-DLG-03", "C-DLG-04"],
-		openKeys: ["dialog"],
+		openKeys: ["dialog", "dialog-controls"],
 		render: DialogSection,
 	},
 	{

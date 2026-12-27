@@ -1950,5 +1950,13 @@
 	"gallery_type_sample_lg": "周末露营群",
 	"gallery_type_sample_base": "清单整理好了，还缺气罐和防潮垫。",
 	"gallery_type_sample_sm": "完成 4 步，用时 18 秒",
-	"gallery_type_sample_xs": "今天 14:32 · 来自周末露营群"
+	"gallery_type_sample_xs": "今天 14:32 · 来自周末露营群",
+	"gallery_demo_filter_all": "全部",
+	"gallery_demo_filter_active": "活跃",
+	"gallery_demo_filter_archived": "已归档",
+	"gallery_demo_filter_colon": "：",
+	"gallery_demo_dialog_controls_title": "弹窗中的选择器与菜单",
+	"gallery_demo_dialog_controls_btn": "打开含选择器与菜单的弹窗",
+	"gallery_demo_toast_savebar_btn": "在保存条上方显示提示",
+	"gallery_demo_ledger_diff_title": "已应用配置补丁"
 }

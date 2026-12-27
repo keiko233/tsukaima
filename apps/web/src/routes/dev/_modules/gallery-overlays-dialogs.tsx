@@ -9,13 +9,22 @@ import {
 	Drawer,
 	Field,
 	Input,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuTrigger,
 	NumberInput,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectList,
+	SelectTrigger,
 	Switch,
 	UnsavedChangesDialog,
 	useUnsavedChanges,
 	useUnsavedGuard,
 } from "@tsukaima/ui";
-import { Archive, Trash2 } from "lucide-react";
+import { Archive, Ellipsis, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useGalleryText } from "./gallery-i18n";
 import type { GallerySectionProps } from "./gallery-types";
@@ -24,12 +33,17 @@ export function DialogSection({ locale, openKey, onOpenKeyChange }: GallerySecti
 	const { m, t } = useGalleryText(locale);
 	const [name, setName] = useState("");
 	const [interval, setInterval] = useState(60);
+	const [model, setModel] = useState("alpha-fast");
 	const open = openKey === "dialog";
+	const controlsOpen = openKey === "dialog-controls";
 
 	return (
 		<div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
 			<Button variant="secondary" onClick={() => onOpenKeyChange("dialog")}>
 				{t(m.gallery_action_open_dialog)}
+			</Button>
+			<Button variant="secondary" onClick={() => onOpenKeyChange("dialog-controls")}>
+				{t(m.gallery_demo_dialog_controls_btn)}
 			</Button>
 			<Dialog open={open} onOpenChange={(next) => onOpenKeyChange(next ? "dialog" : undefined)}>
 				<DialogContent
@@ -37,7 +51,7 @@ export function DialogSection({ locale, openKey, onOpenKeyChange }: GallerySecti
 					description={t(m.gallery_demo_dialog_desc)}
 					footer={
 						<>
-							<DialogClose render={<Button variant="ghost">{t(m.gallery_state_default)}</Button>} />
+							<DialogClose render={<Button variant="ghost">{t(m.ui_confirm_cancel)}</Button>} />
 							<Button variant="primary" onClick={() => onOpenKeyChange(undefined)}>
 								{t(m.gallery_action_save)}
 							</Button>
@@ -60,6 +74,42 @@ export function DialogSection({ locale, openKey, onOpenKeyChange }: GallerySecti
 							max={300}
 						/>
 					</Field>
+				</DialogContent>
+			</Dialog>
+			<Dialog
+				open={controlsOpen}
+				onOpenChange={(next) => onOpenKeyChange(next ? "dialog-controls" : undefined)}
+			>
+				<DialogContent
+					title={t(m.gallery_demo_dialog_controls_title)}
+					footer={
+						<DialogClose render={<Button variant="ghost">{t(m.ui_confirm_cancel)}</Button>} />
+					}
+				>
+					<Field label={t(m.gallery_demo_label_model)}>
+						<Select value={model} onValueChange={setModel}>
+							<SelectTrigger placeholder={t(m.gallery_demo_placeholder_model)} />
+							<SelectContent>
+								<SelectList>
+									<SelectItem value="alpha-fast">Alpha Fast</SelectItem>
+									<SelectItem value="alpha-pro">Alpha Pro</SelectItem>
+								</SelectList>
+							</SelectContent>
+						</Select>
+					</Field>
+					<Menu>
+						<MenuTrigger
+							render={
+								<Button variant="secondary" trailingIcon={<Ellipsis />}>
+									{t(m.gallery_action_open_menu)}
+								</Button>
+							}
+						/>
+						<MenuContent>
+							<MenuItem onSelect={() => {}}>{t(m.gallery_action_edit)}</MenuItem>
+							<MenuItem onSelect={() => {}}>{t(m.gallery_action_duplicate)}</MenuItem>
+						</MenuContent>
+					</Menu>
 				</DialogContent>
 			</Dialog>
 		</div>

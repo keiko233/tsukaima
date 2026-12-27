@@ -187,7 +187,7 @@ export function DialogContent({
 								<IconButton
 									label={t("close")}
 									disabled={!dismissible}
-									size="sm"
+									size="md"
 									icon={<X />}
 								/>
 							}
@@ -235,7 +235,7 @@ export function DialogContent({
 							<IconButton
 								label={t("close")}
 								disabled={!dismissible}
-								size="sm"
+								size="md"
 								icon={<X />}
 							/>
 						}

@@ -19,7 +19,7 @@ export function KeyValue({ items, className, ...rest }: KeyValueProps) {
 	return (
 		<dl
 			{...rest}
-			className={cn("flex flex-col border-t border-border pt-2", className)}
+			className={cn("flex flex-col [&+&]:border-t [&+&]:border-border [&+&]:pt-2", className)}
 		>
 			{items.map((item) => {
 				const tooltip =

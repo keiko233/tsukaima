@@ -13,6 +13,7 @@ import {
 	SidebarHeader,
 	Tag,
 	TextLink,
+	ToastProvider,
 	UnsavedChangesProvider,
 	cn,
 } from "@tsukaima/ui";
@@ -270,9 +271,10 @@ export function ComponentGalleryPage() {
 
 	return (
 		<LocaleProvider locale={locale} messages={uiMessages}>
-			<UnsavedChangesProvider
-				labels={uiMessages.unsavedChanges as Partial<Record<string, string>>}
-			>
+			<ToastProvider labels={uiMessages.toast as Partial<Record<string, string>>}>
+				<UnsavedChangesProvider
+					labels={uiMessages.unsavedChanges as Partial<Record<string, string>>}
+				>
 				<div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-background text-ink">
 					{compact ? null : (
 						<aside className="flex min-h-0 w-column shrink-0 flex-col border-r border-border bg-sidebar">
@@ -422,7 +424,8 @@ export function ComponentGalleryPage() {
 						/>
 					</Drawer>
 				</div>
-			</UnsavedChangesProvider>
+				</UnsavedChangesProvider>
+			</ToastProvider>
 		</LocaleProvider>
 	);
 }

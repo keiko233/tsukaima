@@ -172,6 +172,23 @@ export function CommandPalette({
 	const grouped = useMemo(() => groupPaletteItems(visible), [visible]);
 	const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
+	useEffect(() => {
+		if (!open) return;
+		if (actionTarget !== null) {
+			const actions = actionTarget.actions ?? [];
+			const first = actions[0]?.id ?? null;
+			setHighlightedId((prev) =>
+				prev !== null && actions.some((action) => action.id === prev) ? prev : first,
+			);
+			return;
+		}
+		const flatVisible = grouped.flatMap((bucket) => bucket.items);
+		const first = flatVisible[0]?.id ?? null;
+		setHighlightedId((prev) =>
+			prev !== null && flatVisible.some((item) => item.id === prev) ? prev : first,
+		);
+	}, [actionTarget, grouped, open]);
+
 	const handleKeyDown = useCallback(
 		(event: KeyboardEvent<HTMLDivElement>) => {
 			if (actionTarget !== null && event.key === "Escape") {

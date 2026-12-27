@@ -38,7 +38,7 @@ export function IconButton({
 	...rest
 }: IconButtonProps) {
 	const handleClick = (event: MouseEvent<HTMLElement>) => {
-		if (loading) {
+		if (loading || disabled) {
 			event.preventDefault();
 			event.stopPropagation();
 			return;
@@ -52,15 +52,14 @@ export function IconButton({
 			ref={ref}
 			render={render}
 			type={render ? undefined : type}
-			disabled={disabled}
 			aria-label={label}
 			aria-pressed={pressed}
 			aria-busy={loading || undefined}
-			aria-disabled={loading || undefined}
+			aria-disabled={disabled || loading || undefined}
 			onClick={handleClick}
 			className={cn(
 				"inline-flex shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-11",
-				"disabled:pointer-events-none disabled:opacity-45 data-disabled:pointer-events-none data-disabled:opacity-45",
+				disabled && "cursor-not-allowed opacity-45 hover:bg-transparent hover:text-muted-foreground",
 				pressed && "bg-accent-soft text-accent-ink hover:bg-accent-soft hover:text-accent-ink",
 				loading && "cursor-wait",
 				SIZE_CLASS[size],

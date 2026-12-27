@@ -25,6 +25,7 @@ import {
 	useCallback,
 	useContext,
 	useMemo,
+	useRef,
 	useState,
 	type ComponentProps,
 	type MouseEvent,
@@ -32,6 +33,7 @@ import {
 	type ReactNode,
 	type Ref,
 } from "react";
+import { handleCompactMenuKeyDown } from "../lib/compact-menu-keys.ts";
 import { useCompactViewport } from "../lib/hooks/use-compact.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
@@ -222,6 +224,7 @@ export function MenuContent({
 }: MenuContentProps) {
 	const ctx = useContext(MenuInternalContext);
 	const t = useMessages("menu", menuMessages, labels);
+	const typeaheadRef = useRef({ text: "", timer: 0 });
 
 	if (ctx?.compact) {
 		return (
@@ -243,9 +246,15 @@ export function MenuContent({
 						<UiDrawerTitle className="min-w-0 flex-1 truncate text-base font-semibold text-ink">
 							{title ?? t("moreActions")}
 						</UiDrawerTitle>
-						<UiDrawerClose render={<IconButton label={t("close")} size="sm" icon={<X />} />} />
+						<UiDrawerClose render={<IconButton label={t("close")} size="md" icon={<X />} />} />
 					</header>
-					<div className="min-h-0 flex-1 overflow-y-auto p-2">{children}</div>
+					<div
+						role="menu"
+						onKeyDown={(event) => handleCompactMenuKeyDown(event, typeaheadRef)}
+						className="min-h-0 flex-1 overflow-y-auto p-2"
+					>
+						{children}
+					</div>
 				</UiDrawerContent>
 			</>
 		);
@@ -375,6 +384,7 @@ export function MenuItem({
 			const originalOnClick = render.props.onClick;
 			return cloneElement(render, {
 				className: cn(itemClass, render.props.className),
+				...{ role: "menuitem", tabIndex: -1 },
 				onClick: (event: MouseEvent<HTMLElement>) => {
 					originalOnClick?.(event);
 					if (event.defaultPrevented) return;
@@ -384,7 +394,14 @@ export function MenuItem({
 			});
 		}
 		return (
-			<button type="button" disabled={disabled} onClick={handlePress} className={itemClass}>
+			<button
+				type="button"
+				role="menuitem"
+				tabIndex={-1}
+				disabled={disabled}
+				onClick={handlePress}
+				className={itemClass}
+			>
 				{content}
 			</button>
 		);

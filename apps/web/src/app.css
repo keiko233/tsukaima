@@ -185,7 +185,7 @@
 		cursor: pointer;
 	}
 
-	svg.lucide {
+	svg.lucide:not([stroke-width]) {
 		stroke-width: 1.75;
 	}
 

@@ -72,12 +72,31 @@ export function Chip({
 			if (disabled) return;
 			if (event.key === "Backspace" || event.key === "Delete") {
 				event.preventDefault();
+				const current = event.currentTarget;
+				const group = current.parentElement;
+				const chips = group
+					? Array.from(group.querySelectorAll<HTMLElement>("[data-chip-removable]"))
+					: [];
+				const index = chips.indexOf(current);
+				const nextTarget =
+					(index >= 0 ? chips[index + 1] : undefined) ??
+					(index > 0 ? chips[index - 1] : undefined) ??
+					group;
 				onRemove();
+				queueMicrotask(() => {
+					if (nextTarget && nextTarget.isConnected) {
+						if (!nextTarget.hasAttribute("tabindex") && nextTarget === group) {
+							nextTarget.tabIndex = -1;
+						}
+						nextTarget.focus();
+					}
+				});
 			}
 		};
 
 		return (
 			<span
+				data-chip-removable=""
 				tabIndex={disabled ? -1 : 0}
 				aria-disabled={disabled || undefined}
 				onKeyDown={handleKeyDown}

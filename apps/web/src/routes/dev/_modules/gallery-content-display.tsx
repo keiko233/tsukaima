@@ -81,17 +81,38 @@ export function RunLedgerSection({ locale }: GallerySectionProps) {
 	const [density, setDensity] = useState<LedgerDensity>("standard");
 	const steps: LedgerStep[] = [
 		{ id: "s1", state: "ok", title: t(m.gallery_demo_ledger_step_1), meta: "2s" },
-		{ id: "s2", state: "ok", title: t(m.gallery_demo_ledger_step_2), meta: "5s" },
+		{
+			id: "s2",
+			state: "ok",
+			title: t(m.gallery_demo_ledger_diff_title),
+			meta: "5s",
+			outputKind: "diff",
+			output: (
+				<CodeBlock
+					code={"- timeoutSeconds: 30\n+ timeoutSeconds: 60"}
+					label="policy.diff"
+				/>
+			),
+		},
 		{
 			id: "s3",
 			state: "bad",
 			title: t(m.gallery_demo_ledger_step_3),
 			meta: "9s",
 			detail: t(m.gallery_demo_ledger_step_3_detail),
-			output: 'error: policy_denied ("inline_images")',
+			outputKind: "failure",
+			output: <CodeBlock code='error: policy_denied ("inline_images")' label="error.log" />,
 		},
-		{ id: "s4", state: "wait", title: t(m.gallery_demo_ledger_step_5), meta: "3m" },
-		{ id: "s5", state: "run", title: t(m.gallery_demo_ledger_step_4), meta: "0:24" },
+		{
+			id: "s4",
+			state: "ok",
+			title: t(m.gallery_demo_ledger_step_2),
+			meta: "1s",
+			outputKind: "raw",
+			output: <CodeBlock code='{"tempC": 18, "windKph": 12}' label="raw.json" />,
+		},
+		{ id: "s5", state: "wait", title: t(m.gallery_demo_ledger_step_5), meta: "3m" },
+		{ id: "s6", state: "run", title: t(m.gallery_demo_ledger_step_4), meta: "0:24" },
 	];
 
 	return (

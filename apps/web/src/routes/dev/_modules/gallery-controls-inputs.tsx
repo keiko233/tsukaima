@@ -239,14 +239,16 @@ export function SelectSection({ locale }: GallerySectionProps) {
 				<Select value={chipVal} onValueChange={setChipVal}>
 					<SelectTrigger variant="chip" aria-label={t(m.gallery_demo_label_filter)}>
 						<span>
-							{t(m.gallery_demo_label_filter)}: <SelectValue />
+							{t(m.gallery_demo_label_filter)}
+							{t(m.gallery_demo_filter_colon)}
+							<SelectValue />
 						</span>
 					</SelectTrigger>
 					<SelectContent>
 						<SelectList>
-							<SelectItem value="all">All</SelectItem>
-							<SelectItem value="active">Active</SelectItem>
-							<SelectItem value="archived">Archived</SelectItem>
+							<SelectItem value="all">{t(m.gallery_demo_filter_all)}</SelectItem>
+							<SelectItem value="active">{t(m.gallery_demo_filter_active)}</SelectItem>
+							<SelectItem value="archived">{t(m.gallery_demo_filter_archived)}</SelectItem>
 						</SelectList>
 					</SelectContent>
 				</Select>

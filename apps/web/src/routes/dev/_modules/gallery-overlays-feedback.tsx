@@ -57,12 +57,8 @@ export function PopoverSection({ locale, openKey, onOpenKeyChange }: GallerySect
 					render={<Button variant="secondary">{t(m.gallery_action_open_popover)}</Button>}
 				/>
 				<PopoverContent>
-					<PopoverTitle className="text-sm font-semibold text-ink">
-						{t(m.gallery_demo_popover_title)}
-					</PopoverTitle>
-					<PopoverDescription className="mt-1 text-xs text-muted-foreground">
-						{t(m.gallery_demo_popover_desc)}
-					</PopoverDescription>
+					<PopoverTitle>{t(m.gallery_demo_popover_title)}</PopoverTitle>
+					<PopoverDescription>{t(m.gallery_demo_popover_desc)}</PopoverDescription>
 					<div className="mt-3 flex flex-col gap-3">
 						<Switch
 							checked={onlyActive}
@@ -213,6 +209,7 @@ export function ToastSection({ locale }: GallerySectionProps) {
 
 export function SaveBarSection({ locale }: GallerySectionProps) {
 	const { m, opts, t } = useGalleryText(locale);
+	const toast = useToast();
 	const [dirty, setDirty] = useState(true);
 	const [invalid, setInvalid] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -230,6 +227,13 @@ export function SaveBarSection({ locale }: GallerySectionProps) {
 					</Button>
 					<Button size="sm" variant="secondary" onClick={() => setSaving((prev) => !prev)}>
 						{t(m.gallery_action_toggle_save_saving)}
+					</Button>
+					<Button
+						size="sm"
+						variant="secondary"
+						onClick={() => toast.info(t(m.gallery_demo_toast_info))}
+					>
+						{t(m.gallery_demo_toast_savebar_btn)}
 					</Button>
 				</div>
 				<Field label={t(m.gallery_demo_label_session_name)}>

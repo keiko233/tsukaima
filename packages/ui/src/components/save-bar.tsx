@@ -175,11 +175,20 @@ export function SaveBar({
 
 	if (!visible) return null;
 
-	const resolvedMessage =
-		message ??
-		(invalid && invalidCount !== undefined && invalidCount > 0
+	const invalidText =
+		invalid && invalidCount !== undefined && invalidCount > 0
 			? t("invalid", { count: invalidCount })
-			: t("unsaved", { count: dirtyCount }));
+			: null;
+	const resolvedMessage =
+		message !== undefined
+			? invalidText !== null
+				? (
+						<>
+							{message} · {invalidText}
+						</>
+					)
+				: message
+			: (invalidText ?? t("unsaved", { count: dirtyCount }));
 
 	return (
 		<div
@@ -201,7 +210,7 @@ export function SaveBar({
 				<Button
 					variant="primary"
 					loading={saving}
-					disabled={invalid || saving}
+					disabled={invalid}
 					onClick={() => void onSave()}
 				>
 					{saveLabel ?? t("save")}
