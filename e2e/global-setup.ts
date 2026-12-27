@@ -200,10 +200,23 @@ export default async function globalSetup(): Promise<void> {
 			TSUKAIMA_SERVER_URL: serverUrl,
 			NODE_ENV: "test",
 		});
+		// The dev server answers every page load with thousands of module requests, which stalls
+		// specs that load many pages on a small runner. The bundle is also what ships.
+		const vite = join(repositoryRoot, "apps", "web", "node_modules", ".bin", "vite");
+		const webDist = join(dataDir, "web-dist");
+		await runScript(
+			"web-build",
+			["bun", vite, "build", "--outDir", webDist, "--emptyOutDir"],
+			join(repositoryRoot, "apps", "web"),
+			minimalEnvironment({ NODE_ENV: "production" }),
+		);
 		web = spawn(
 			"bun",
 			[
-				join(repositoryRoot, "apps", "web", "node_modules", ".bin", "vite"),
+				vite,
+				"preview",
+				"--outDir",
+				webDist,
 				"--host",
 				"127.0.0.1",
 				"--port",
