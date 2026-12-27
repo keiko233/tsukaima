@@ -92,5 +92,9 @@
 	"sidebar_workspace": "工作区",
 	"sidebar_profiles": "音色列表",
 	"sidebar_no_profiles": "暂无音色档案",
-	"stat_conversation_overrides": "会话独立覆盖"
+	"stat_conversation_overrides": "会话独立覆盖",
+	"profiles_delete_title": "删除音色档案「{name}」？",
+	"profiles_delete_description": "会移除该音色档案及其参考干声绑定，无法恢复。已生成的语音文件不受影响。",
+	"profiles_delete_confirm": "删除音色档案",
+	"profiles_delete_cancel": "取消"
 }

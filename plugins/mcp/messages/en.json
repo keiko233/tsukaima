@@ -104,5 +104,9 @@
 	"sidebar_workspace": "Workspace",
 	"sidebar_servers": "Configured servers",
 	"sidebar_no_servers": "No servers yet",
-	"show_all_servers": "Show all servers"
+	"show_all_servers": "Show all servers",
+	"delete_server_title": "Delete MCP server “{name}”?",
+	"delete_server_description": "This removes the server configuration and its {count} tools. Existing conversation history is unaffected.",
+	"delete_server_confirm": "Delete server",
+	"delete_cancel": "Cancel"
 }
