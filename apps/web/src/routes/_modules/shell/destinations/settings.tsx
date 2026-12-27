@@ -13,9 +13,10 @@ import {
 	Sparkles,
 	Wrench,
 } from "lucide-react";
-import { Button, ListRow, SectionLabel, SidebarHeader } from "@tsukaima/ui";
+import { Button, ListRow, SectionLabel, SidebarHeader, useUnsavedGuard } from "@tsukaima/ui";
 import { authClient, authSessionQueryKey } from "@/lib/auth";
 import { orpc } from "@/lib/api";
+import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { useShellActions } from "../shell-navigation";
 import type { Destination } from "./types";
@@ -23,6 +24,8 @@ import type { Destination } from "./types";
 function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 	const { logsOpen, toggleLogs } = useShellActions();
+	const guard = useUnsavedGuard();
+	const toast = useToast();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 
@@ -31,6 +34,8 @@ function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) 
 			const { error } = await authClient.signOut();
 			if (error !== null) throw error;
 		},
+		onError: (error) =>
+			toast.error(m.shell_palette_action_failed(), { description: errorMessage(error) }),
 		onSuccess: async () => {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: authSessionQueryKey }),
@@ -121,7 +126,7 @@ function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) 
 								variant="ghost"
 								className="justify-start border-0 font-normal"
 								disabled={signOut.isPending}
-								onClick={() => signOut.mutate()}
+								onClick={() => guard.run(() => signOut.mutate())}
 							/>
 						}
 					/>

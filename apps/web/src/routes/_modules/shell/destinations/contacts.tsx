@@ -3,7 +3,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Search, Users } from "lucide-react";
-import { useState } from "react";
 import { IconButton, SegmentedControl, SidebarHeader } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -33,25 +32,25 @@ function ContactsSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const filter = useRouterState({
 		select: (state) => (state.location.search as { filter?: string }).filter,
 	});
-	const [overrideTab, setOverrideTab] = useState<ContactsTab | null>(null);
 	const requestsQuery = useQuery(
 		orpc.admin.requests.list.queryOptions({ input: { status: "pending" } }),
 	);
 	const pendingCount = requestsQuery.data?.length ?? 0;
 
-	const derivedTab: ContactsTab = pathname.startsWith("/contacts/groups") || pathname.startsWith("/groups") || filter === "groups"
-		? "groups"
-		: pathname.startsWith("/contacts/requests") || pathname.startsWith("/requests") || filter === "requests"
-			? "requests"
-			: "people";
-	const activeTab = overrideTab ?? derivedTab;
+	const activeTab: ContactsTab =
+		pathname.startsWith("/contacts/groups") || pathname.startsWith("/groups") || filter === "groups"
+			? "groups"
+			: pathname.startsWith("/contacts/requests") ||
+				  pathname.startsWith("/requests") ||
+				  filter === "requests"
+				? "requests"
+				: "people";
 
 	const userId = selectedIdAfter(pathname, "/contacts/people/") ?? selectedIdAfter(pathname, "/users/");
 	const groupId = selectedIdAfter(pathname, "/contacts/groups/") ?? selectedIdAfter(pathname, "/groups/");
 	const requestId = selectedIdAfter(pathname, "/contacts/requests/") ?? selectedIdAfter(pathname, "/requests/");
 
 	const changeTab = (next: ContactsTab) => {
-		setOverrideTab(next);
 		void navigate({
 			to: "/contacts",
 			search: { filter: next },

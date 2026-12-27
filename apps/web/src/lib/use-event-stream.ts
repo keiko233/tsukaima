@@ -59,6 +59,7 @@ function getConnectionSnapshot(): ConnectionState {
 	return snapshotState;
 }
 
+/** Returns connection state and `retry()`; pages disable server-mutating actions when `disconnected` is true (P-SH-17). */
 export function useConnection(): ConnectionState {
 	return useSyncExternalStore(subscribeConnection, getConnectionSnapshot, getConnectionSnapshot);
 }
@@ -269,6 +270,7 @@ export function useEventStream(enabled: boolean): void {
 		let source: EventSource | null = null;
 		let handlers: (readonly [string, (event: Event) => void])[] = [];
 		let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+		let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 		let disposed = false;
 
 		const clearDisconnectTimer = () => {
@@ -278,17 +280,40 @@ export function useEventStream(enabled: boolean): void {
 			}
 		};
 
-		const handleError = () => {
-			if (disposed || disconnectTimer !== null) return;
-			disconnectTimer = setTimeout(() => {
-				disconnectTimer = null;
-				if (!disposed) setConnectionState({ connected: false });
+		const clearReconnectTimer = () => {
+			if (reconnectTimer !== null) {
+				clearTimeout(reconnectTimer);
+				reconnectTimer = null;
+			}
+		};
+
+		const scheduleReconnect = () => {
+			if (disposed || reconnectTimer !== null) return;
+			reconnectTimer = setTimeout(() => {
+				reconnectTimer = null;
+				if (!disposed) connect();
 			}, DISCONNECT_DELAY_MS);
+		};
+
+		const handleError = () => {
+			if (disposed) return;
+			if (disconnectTimer === null) {
+				disconnectTimer = setTimeout(() => {
+					disconnectTimer = null;
+					if (!disposed) setConnectionState({ connected: false });
+				}, DISCONNECT_DELAY_MS);
+			}
+			// After a non-200 response (such as a proxy 502), EventSource enters CLOSED and stops
+			// retrying permanently; reopen it every 3 s while CLOSED (P-SH-17).
+			if (source !== null && source.readyState === EventSource.CLOSED) {
+				scheduleReconnect();
+			}
 		};
 
 		const handleEvent = (event: LiveEvent) => {
 			if (event.type === "snapshot") {
 				clearDisconnectTimer();
+				clearReconnectTimer();
 				setConnectionState({ connected: true, lastEventAt: event.timestamp });
 				return;
 			}
@@ -304,10 +329,11 @@ export function useEventStream(enabled: boolean): void {
 			handlers = [];
 		};
 
-		const connect = () => {
+		function connect() {
 			if (disposed) return;
 			cleanupSource();
 			clearDisconnectTimer();
+			clearReconnectTimer();
 			const nextSource = new EventSource(EVENT_STREAM_URL, { withCredentials: true });
 			const nextHandlers = EVENT_TYPES.map((type) => {
 				const handler = createEventHandler(queryClient, handleEvent);
@@ -317,7 +343,7 @@ export function useEventStream(enabled: boolean): void {
 			nextSource.addEventListener("error", handleError);
 			source = nextSource;
 			handlers = nextHandlers;
-		};
+		}
 
 		currentRetry = connect;
 		connect();
@@ -325,6 +351,7 @@ export function useEventStream(enabled: boolean): void {
 		return () => {
 			disposed = true;
 			clearDisconnectTimer();
+			clearReconnectTimer();
 			cleanupSource();
 			currentRetry = () => {};
 		};

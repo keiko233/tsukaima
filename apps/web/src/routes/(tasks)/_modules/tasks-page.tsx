@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
+	ArrowLeft,
 	CalendarClock,
 	ExternalLink,
 	Pencil,
@@ -28,6 +29,7 @@ import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { useShellNavigation } from "../../_modules/shell/shell-navigation";
 
 const fieldClass =
 	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -550,6 +552,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 
 export function TasksIndexPage() {
 	const navigate = useNavigate();
+	const { mobile, showSidebar } = useShellNavigation();
 	const search = useSearch({ strict: false }) as {
 		create?: boolean;
 		sessionId?: string;
@@ -579,6 +582,17 @@ export function TasksIndexPage() {
 	const now = Date.now();
 	return (
 		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-5 sm:px-5">
+			{mobile ? (
+				<Button
+					className="mb-2 -ml-2 self-start"
+					leadingIcon={<ArrowLeft aria-hidden="true" />}
+					onClick={showSidebar}
+					size="sm"
+					variant="ghost"
+				>
+					{m.shell_nav_tasks()}
+				</Button>
+			) : null}
 			<div className="mb-4 flex items-center justify-between gap-2">
 				<h1 className="text-xl font-semibold text-ink">{m.tasks_title()}</h1>
 				<Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
@@ -641,6 +655,7 @@ export function TasksIndexPage() {
 
 export function TaskDetailPage() {
 	const { scheduleId = "" } = useParams({ strict: false }) as { scheduleId?: string };
+	const { mobile, showSidebar } = useShellNavigation();
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -725,6 +740,17 @@ export function TaskDetailPage() {
 	];
 	return (
 		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-5 sm:px-5">
+			{mobile ? (
+				<Button
+					className="mb-2 -ml-2 self-start"
+					leadingIcon={<ArrowLeft aria-hidden="true" />}
+					onClick={showSidebar}
+					size="sm"
+					variant="ghost"
+				>
+					{m.shell_nav_tasks()}
+				</Button>
+			) : null}
 			<div className="flex flex-wrap items-center gap-2">
 				<h1 className="min-w-0 truncate text-xl font-semibold text-ink">{schedule.title}</h1>
 				{schedule.status === "active" ? null : (

@@ -7,8 +7,10 @@ import { agentTaskDriverLabel } from "@/lib/agent-task-display";
 import { statusFromAgentTask } from "@/lib/status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
+import { useShellNavigation } from "../../_modules/shell/shell-navigation";
 
 function TasksHistoryRoute() {
+	const { mobile, showSidebar } = useShellNavigation();
 	const query = useQuery(
 		orpc.admin.tasks.list.queryOptions({
 			input: {
@@ -22,7 +24,10 @@ function TasksHistoryRoute() {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col bg-background">
-			<PageHeader title={m.shell_tasks_history()} />
+			<PageHeader
+				title={m.shell_tasks_history()}
+				{...(mobile ? { back: { label: m.shell_nav_tasks(), onBack: showSidebar } } : {})}
+			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{query.isPending ? (
 					<div className="p-6 text-sm text-muted-foreground">{m.shell_loading()}</div>
