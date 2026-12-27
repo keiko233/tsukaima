@@ -14,8 +14,6 @@ export {
 	Skeleton,
 	Stat,
 	StatGrid,
-	StatusBadge,
-	StatusDot,
 } from "./components.tsx";
 export type { FieldProps } from "./components.tsx";
 export { FieldSelect } from "./field-select.tsx";
@@ -118,6 +116,7 @@ export {
 	RadioGroup,
 	Spinner,
 	STATUS_KEYS,
+	StatusBadge,
 	StatusIcon,
 	Tag,
 	TextLink,

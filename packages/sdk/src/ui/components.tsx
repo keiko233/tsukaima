@@ -1,10 +1,9 @@
 "use client";
 
-import type { PluginStatusLevel, PluginStatusSnapshot } from "@tsukaima/contracts";
 import { EditorialGroup } from "@tsukaima/ui/components/editorial/group";
 import { KpiStrip } from "@tsukaima/ui/components/editorial/kpi-strip";
 import { cn } from "@tsukaima/ui/lib/utils";
-import { AlertTriangle, CheckCircle2, CircleHelp, Info, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { Children, isValidElement, type ComponentPropsWithRef, type ReactNode } from "react";
 
 export function PluginPage({
@@ -61,68 +60,6 @@ export function PluginSection({
 
 export function PluginToolbar({ children }: { children: ReactNode }) {
 	return <div className="flex flex-wrap items-center gap-2">{children}</div>;
-}
-
-const LEVEL_STYLE: Record<PluginStatusLevel, { dot: string; text: string; icon: ReactNode }> = {
-	ok: {
-		dot: "bg-success",
-		icon: <CheckCircle2 className="size-4" />,
-		text: "text-success",
-	},
-	warning: {
-		dot: "bg-warning",
-		icon: <AlertTriangle className="size-4" />,
-		text: "text-warning",
-	},
-	error: {
-		dot: "bg-destructive",
-		icon: <XCircle className="size-4" />,
-		text: "text-destructive",
-	},
-	unknown: {
-		dot: "bg-muted-foreground",
-		icon: <CircleHelp className="size-4" />,
-		text: "text-muted-foreground",
-	},
-};
-
-export function StatusDot({ level }: { level: PluginStatusLevel }) {
-	return (
-		<span
-			aria-hidden="true"
-			className={cn("inline-block size-2 shrink-0 rounded-full", LEVEL_STYLE[level].dot)}
-		/>
-	);
-}
-
-export function StatusBadge({
-	status,
-	label,
-	disabled = false,
-	stale = false,
-	className,
-}: {
-	status: PluginStatusSnapshot | null;
-	label: string;
-	disabled?: boolean;
-	stale?: boolean;
-	className?: string;
-}) {
-	const level: PluginStatusLevel = disabled ? "unknown" : (status?.level ?? "unknown");
-	return (
-		<span
-			className={cn(
-				"inline-flex items-center gap-1.5 text-xs",
-				LEVEL_STYLE[level].text,
-				disabled && "opacity-60",
-				className,
-			)}
-		>
-			<StatusDot level={level} />
-			{label}
-			{stale ? <span className="text-muted-foreground">· stale</span> : null}
-		</span>
-	);
 }
 
 export function ProgressBar({

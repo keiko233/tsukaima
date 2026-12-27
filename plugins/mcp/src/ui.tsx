@@ -24,7 +24,7 @@ import {
 	PluginSection,
 	PreferenceRow,
 	StatGrid,
-	StatusDot,
+	StatusIcon,
 	definePluginUi,
 	usePluginI18n,
 	usePluginNavigation,
@@ -235,21 +235,25 @@ function ServerRow({
 			oauth.status === "pending" ||
 			oauth.status === "error" ||
 			oauth.clientId !== undefined);
-	const statusLevel =
+	const statusState =
 		server.state === "connected"
-			? "ok"
+			? "on"
 			: server.state === "error"
-				? "error"
-				: server.state === "connecting" || server.state === "auth_required"
-					? "warning"
-					: "unknown";
+				? "bad"
+				: server.state === "connecting"
+					? "run"
+					: server.state === "auth_required"
+						? "wait"
+						: server.state === "disconnected"
+							? "off"
+							: "unknown";
 	return (
 		<div className="grid items-start gap-x-4 border-t border-border sm:grid-cols-[minmax(0,1fr)_auto]">
 			<ExpandableRow
 				className="border-t-0"
 				summary={
 					<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
-						<StatusDot level={statusLevel} />
+						<StatusIcon state={statusState} size={14} label={stateLabel(t.t, server.state)} />
 						<span className="break-words">{server.name}</span>
 						<span className="break-all font-mono text-xs text-muted-foreground">
 							{transportLabel}

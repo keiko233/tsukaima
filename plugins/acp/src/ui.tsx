@@ -18,7 +18,7 @@ import {
 	PluginPage,
 	PluginSection,
 	PreferenceRow,
-	StatusDot,
+	StatusIcon,
 	capabilityChips,
 	definePluginUi,
 	filterModels,
@@ -275,8 +275,8 @@ function RuntimeRow({
 	return (
 		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
-				<span className="mt-1.5">
-					<StatusDot level={installed ? "ok" : "unknown"} />
+				<span className="mt-1">
+					<StatusIcon state={installed ? "on" : "unknown"} size={14} />
 				</span>
 				<div className="min-w-0 space-y-1">
 					<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -373,8 +373,8 @@ function CustomPackageRow({
 	return (
 		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
-				<span className="mt-1.5">
-					<StatusDot level={pkg.source === "none" ? "unknown" : "ok"} />
+				<span className="mt-1">
+					<StatusIcon state={pkg.source === "none" ? "unknown" : "on"} size={14} />
 				</span>
 				<div className="min-w-0 space-y-1">
 					<div className="font-mono text-base font-medium break-all">{pkg.packageName}</div>

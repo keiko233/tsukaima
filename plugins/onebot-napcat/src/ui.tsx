@@ -32,6 +32,14 @@ function ConnectionPanel() {
 	const [busy, setBusy] = useState(false);
 	const metrics = status?.metrics ?? {};
 	const details = status?.details ?? {};
+	const statusState =
+		status?.level === "ok"
+			? "on"
+			: status?.level === "warning"
+				? "wait"
+				: status?.level === "error"
+					? "bad"
+					: "unknown";
 	const statusLabel =
 		status !== null && status.level === "ok"
 			? i18nValue.t("status_connected")
@@ -41,7 +49,7 @@ function ConnectionPanel() {
 		<PluginPage
 			actions={
 				<>
-					<StatusBadge label={statusLabel} status={status} />
+					<StatusBadge state={statusState} label={statusLabel} />
 					<Button
 						disabled={busy}
 						size="sm"

@@ -15,7 +15,8 @@ import {
 	PreferenceRow,
 	SegmentedControl,
 	Spinner,
-	StatusDot,
+	StatusIcon,
+	type StatusKey,
 	definePluginUi,
 	usePluginConfig,
 	usePluginI18n,
@@ -147,10 +148,12 @@ function parseTasks(value: unknown): readonly TaskRow[] {
 	return rows;
 }
 
-function statusLevel(status: string): "ok" | "warning" | "error" | "unknown" {
+function taskStatusKey(status: string): StatusKey {
 	if (status === "completed") return "ok";
-	if (status === "failed") return "error";
-	if (status === "pending" || status === "running") return "warning";
+	if (status === "failed") return "bad";
+	if (status === "running") return "run";
+	if (status === "pending") return "queue";
+	if (status === "cancelled") return "off";
 	return "unknown";
 }
 
@@ -484,7 +487,7 @@ function VideoGenerationPanel() {
 								key={task.taskId}
 								className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-1 last:border-b-0"
 							>
-								<StatusDot level={statusLevel(task.status)} />
+								<StatusIcon state={taskStatusKey(task.status)} size={14} label={task.status} />
 								<span className="min-w-0 break-all font-mono">{task.taskId}</span>
 								<span className="text-muted-foreground">
 									{task.providerId ?? "—"} · {task.modelId ?? "—"}
