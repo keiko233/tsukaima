@@ -4,7 +4,7 @@
 
 ## Layout
 
-Column max 848; draft surface with SaveBar; panel 344 with a preview. Header 会话默认值, meta "对没有单独设置的会话生效" / "Applies to sessions without their own settings", search "在 {count} 项里查找" / "Search {count} settings", overflow 恢复内置默认 (Use built-in values), 覆盖所有会话 (Override every session).
+Column max 848; draft surface with SaveBar; panel 344 with a preview. Header 会话默认值, meta "对没有单独设置的会话生效" / "Applies to sessions without their own settings", `extra`: search "在 {count} 项里查找" / "Search {count} settings". Actions, both `overflow`, in this order: 恢复内置默认 (Use built-in values), 覆盖所有会话 (Override every session, `destructive`).
 
 Chips: 全部, 只看改过的 {n}, 说话时机, 节奏, 记忆与上下文, 表达方式 (All, Changed, When to speak, Pace, Memory and context, Expression). Each group is a `SettingsGroup`: common rows, then `SettingsMoreRow` with the rest.
 

@@ -32,14 +32,30 @@ interface TagProps { children: ReactNode; mono?: boolean }
 interface PageHeaderProps {
 	title: ReactNode;
 	meta?: readonly ReactNode[]; // joined with "·"
-	actions?: ReactNode;
+	actions?: readonly PageHeaderAction[]; // in priority order
+	extra?: ReactNode; // a control that is not an action: search, segments, Switch, saving mark
 	back?: { label: string; onBack: () => void };
 	headingLevel?: 1 | 2; // 1
+	list?: boolean; // top-level compact list screen
+}
+interface PageHeaderAction {
+	id: string;
+	label: string;
+	icon: ReactNode;
+	onSelect?: () => void;
+	render?: ReactElement; // a link
+	primary?: boolean;
+	destructive?: boolean;
+	disabled?: boolean;
+	loading?: boolean;
+	pressed?: boolean; // a toggle
+	badge?: number;
+	overflow?: boolean; // always in the overflow menu
 }
 ```
 
-**C-PH-01** At least 56 high, padding 8 × 24, bottom border, gap 16. Title `text-lg` 600, one line with ellipsis. Meta `text-xs muted-foreground`, separated by "·", may include a StatusIcon or Tag. Actions gap 8, at most one `primary`; secondary actions beyond three go to the overflow menu.
-**C-PH-02** Compact: 60 high, padding x 4, back IconButton 44, actions icon-only (`label` kept) with an overflow menu; the title never truncates below 8 characters because actions collapse first. A top-level list screen uses `text-xl` with no back button.
+**C-PH-01** At least 56 high, padding 8 × 24, bottom border, gap 16. Title `text-lg` 600, one line with ellipsis. Meta `text-xs muted-foreground`, separated by "·", may include a StatusIcon or Tag. Actions gap 8, after `extra`. Order: secondary actions, the primary, toggles, then the overflow `ellipsis` "更多操作" / "More actions". Secondary actions are labelled buttons (icon and label; `destructive` uses `danger`); at most one action is `primary`; an action with `pressed` set is an IconButton at every width. Secondary actions beyond three, and every `overflow` action, go to the Menu in array order, with `destructive` ones last after a separator.
+**C-PH-02** Compact: 60 high, padding x 4, back IconButton 44. Every visible action is icon-only with `label` as its accessible name. At most two are visible beside the overflow menu, chosen as: the primary, then a `destructive` action that is not `overflow` (a stop must not hide), then array order; a `badge` or `loading` shows on the icon. The rest go to the Menu. The title keeps at least 8 characters: actions, then `extra`, move out of its way first (`extra` drops to a second row). A top-level list screen uses `text-xl` with no back button.
 **C-PH-03** Replaces `EditorialPageHeader` and the web `SystemPage` header.
 
 ## Toolbar and SelectionBar
@@ -55,7 +71,7 @@ interface SelectionBarProps {
 ```
 
 **C-TBR-01** Toolbar (filters under a header): padding 10 × 24, bottom border, wraps, gap 8; trailing meta `text-xs muted-foreground`. A 1 × 20 `border` rule separates filter groups.
-**C-TBR-02** SelectionBar (board `Gallery`): floats centred 20 above the bottom; 48 high, padding 16 left, 8 right, radius 10, `bg-primary text-primary-foreground`, `shadow-floating`; "已选 {count} 个" / "{count} selected", divider, actions (32 high, icon + label), clear IconButton. Scrolls sideways if narrow.
+**C-TBR-02** SelectionBar (board `Gallery`): floats centred; 48 high, padding 16 left, 8 right, radius 10, `bg-primary text-primary-foreground`, `shadow-floating`; "已选 {count} 个" / "{count} selected", divider, actions (32 high, icon + label), clear IconButton. Scrolls sideways if narrow. Every action, delete included, is `text-primary-foreground` (4.5:1 on the bar). The bar floats 20 above the bottom bars, so on a phone it sits above the tab bar (C-TST-02).
 **C-TBR-03** Both use `@ui-sdk/react/toolbar` (one tab stop, arrow keys). `Esc` clears the selection.
 
 ## ListRow, SidebarHeader, section labels
@@ -154,7 +170,8 @@ interface LedgerStep {
 	title: ReactNode;
 	meta?: ReactNode; // duration or time
 	detail?: ReactNode; // short text
-	output?: ReactNode; // code, diff: shown from "standard" or "detailed"
+	output?: ReactNode; // usually a CodeBlock
+	outputKind?: "diff" | "failure" | "raw"; // "raw"
 }
 interface RunLedgerProps {
 	steps: readonly LedgerStep[];
@@ -166,7 +183,7 @@ interface RunLedgerProps {
 
 **C-LDG-01** Each step: a 20-wide gutter with StatusIcon 16 and a 1 px `line2` connector (at least 8 long, none after the last), then title `text-sm` `ink`, meta `text-xs muted-foreground tabular-nums` at the end, and detail or output 8 below. Steps are 14 apart.
 **C-LDG-02** Collapsed bar (board `Main`): 32 high (44 compact), radius 6 (8), padding x 10 (12), `text-sm`. Finished: `bg-sunk ink-soft`, state icon, "完成 {n} 步：…" / "{n} steps done: …", elapsed, `chevron-right` 14. Running: `bg-accent-soft accent-ink`, current step, live timer, TextLink "停止" / "Stop" (a sibling of the toggle, not inside it).
-**C-LDG-03** Density: `brief` titles only; `standard` adds detail, diffs and failures; `detailed` adds raw output. A failed step always shows its reason. The choice is per browser; SegmentedControl "简洁 / 标准 / 详细" (Brief / Standard / Detailed).
+**C-LDG-03** Density: `brief` shows titles only; `standard` adds `detail` and any `output` of kind `diff` or `failure`; `detailed` also shows `raw` output. A failed step always shows its reason (`detail`), in every density. The caller sets `outputKind`; the step state does not choose it. The choice is per browser; SegmentedControl "简洁 / 标准 / 详细" (Brief / Standard / Detailed).
 **C-LDG-04** Ordered list. New steps do not steal focus or re-announce the list; the current step is announced politely. It renders what the server recorded and invents no steps.
 **C-LDG-05** Replaces `RunCard`, `run-steps` presentation and the unused agent activity components.
 
@@ -260,4 +277,4 @@ interface CodeBlockProps { code: string; label?: string; copyable?: boolean; max
 
 ## Resizable
 
-**C-RSZ-01** Re-export of `@ui-sdk/react/resizable` for sidebar and panel splits: 5 px hit area on the border, hover and focus `bg-line2`, keyboard per KB-09, widths per F-LAY-01. Not exported to plugins.
+**C-RSZ-01** A styled wrapper of `@ui-sdk/react/resizable` for sidebar and panel splits: at rest it looks like the 1 px `border`, with a 5 px hit area; hover, focus and drag show `bg-line2`; keyboard per KB-09, widths per F-LAY-01. Not exported to plugins.

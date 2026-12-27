@@ -4,7 +4,7 @@
 
 ## Layout
 
-Column max 848, groups in this order. Header 更新与维护, meta "当前 {version}，运行了 {duration}" / "Version {version}, up {duration}" (`admin.repository.status().version`; start time from the event snapshot); action 检查更新 (`upgrade_check`).
+Column max 848, groups in this order. Header 更新与维护, meta "当前 {version}，运行了 {duration}" / "Version {version}, up {duration}" (`admin.repository.status().version`; start time from the event snapshot); one action, 检查更新 (`upgrade_check`).
 
 | Group | Content | Source |
 | --- | --- | --- |

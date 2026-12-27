@@ -4,7 +4,7 @@
 
 ## List
 
-No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "，{n} 个需要处理" / "{count} plugins, {n} need attention", search (`plugins_search_placeholder`), 重新扫描 / Reload (`admin.plugins.reload`).
+No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "，{n} 个需要处理" / "{count} plugins, {n} need attention", `extra`: search (`plugins_search_placeholder`); one action, 重新扫描 / Reload (`admin.plugins.reload`).
 
 | Element | Source (`admin.plugins.list`) |
 | --- | --- |
@@ -20,7 +20,7 @@ No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "�
 | Region | Content |
 | --- | --- |
 | sidebar | back link 全部插件 (`plugins_back_to_list`); the plugin's own sidebar when `sidebar.mode` is custom, else its panels as `ListRow variant="nav"`; 这个插件 (About) |
-| header | name; meta version, kind (`plugins_kind_*`); StatusBadge; 启用 Switch; overflow pin, 刷新状态 (`plugins_refresh_status`) |
+| header | name; meta version, kind (`plugins_kind_*`); StatusBadge (meta); `extra`: 启用 Switch; actions, both `overflow`, in this order: pin (`pressed` when pinned), 刷新状态 (`plugins_refresh_status`) |
 | main | the active panel, column max 848 for forms, full width for `fullbleed` |
 | About | today's status, metrics, details, capabilities, tools, RPC methods, providers, permissions, lifecycle failures and quarantine reason |
 | config | declarative form from `configSchema`, draft with SaveBar; secrets show 已配置 (`plugins_config_configured`) and keep their value unless retyped; `admin.plugins.updateConfig` |
@@ -33,7 +33,7 @@ No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "�
 
 Every panel keeps its fields, strings and RPC calls. The change is chrome: SDK components from the component layers, shared tokens, and these rules.
 
-**P-PL-05** Sub-object lists (servers, agents, skills, profiles, hosts) use the sidebar with a StatusIcon per row; the header of the selected object carries enable and overflow actions.
+**P-PL-05** Sub-object lists (servers, agents, skills, profiles, hosts) use the sidebar with a StatusIcon per row; the header of the selected object carries the enable Switch in `extra` and its other actions as `overflow` actions, in the order the panel lists them today, delete last (`destructive`).
 **P-PL-06** Deleting or revoking (server, skill, voice profile, machine token, saved host) asks with the SDK `ConfirmDialog`, naming the object; enabling, disabling and disconnecting a node run at once. Today these have no confirmation or undo.
 **P-PL-07** Text or number forms are drafts with a SaveBar; switches apply at once.
 **P-PL-08** The MCP board's tool list shows "{total} 个里开放了 {open} 个" and per-tool switches where the plugin already stores that; its 谁能用 rows appear only if the plugin already has the setting. No setting is invented in the restyle.
@@ -55,7 +55,7 @@ Every panel keeps its fields, strings and RPC calls. The change is chrome: SDK c
 | Region | Wide | Compact |
 | --- | --- | --- |
 | sidebar 288 | devices with preview thumbnail, "{platform}，{state}"; 管理: 连接方式 (`bridges`), 访问令牌 (`tokens`), 安全边界 (`settings`) | list screen |
-| header | device name; who is acting, latency; 我来接管 (primary), 全部急停 (`danger`) | back, name, 急停 always visible |
+| header | device name; meta: who is acting, latency; actions in priority order: 我来接管 (`primary`), 全部急停 (`destructive`) | back, name; both stay visible as icons (C-PH-02) |
 | stage | live viewer, contained, on `bg-sunk`; 实时 badge | full width |
 | toolbar 56 | back, home, recents, type text, screenshot; 显示识别到的控件 Switch; pop out; fullscreen | scrolls sideways; pop out hidden |
 | panel 344 正在做 | linked goal title with 打开目标, its latest steps; 接管之后; 分辨率, 帧率, 允许的应用 | sheet |

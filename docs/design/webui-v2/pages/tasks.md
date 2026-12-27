@@ -25,7 +25,7 @@ On compact the four sections are a `SegmentedControl` under the header and rows 
 
 ## Now
 
-Header 现在, meta "{running} 件在跑，{waiting} 件等你，接下来 24 小时有 {upcoming} 件" / "{running} running, {waiting} waiting for you, {upcoming} in the next 24 hours"; actions 新建计划, 发起目标 (primary). A filter Menu holds today's status and driver filters; a `sessionId` search param shows a removable Chip.
+Header 现在, meta "{running} 件在跑，{waiting} 件等你，接下来 24 小时有 {upcoming} 件" / "{running} running, {waiting} waiting for you, {upcoming} in the next 24 hours"; actions in priority order: 发起目标 (`primary`), 新建计划. `extra` is a filter Menu with today's status and driver filters; a `sessionId` search param shows a removable Chip.
 
 | Group (`SectionBand`, count) | Rows | Source | Row end |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ The board's 由谁发起 is omitted (GAP-11). A missing task: `agent_tasks_not_f
 
 ## Schedules
 
-Header 计划, meta "{count} 个计划，{paused} 个已暂停" / "{count} schedules, {paused} paused", primary 新建计划. Chips 全部, 即将执行, 已过期, 已暂停, 已完成 (`tasks_filter_*`). Rows: title, "{target}，{recurrence}", next run and "{duration} 后" or `tasks_when_overdue`. A group 需要留意 lists `failed` schedules first. Source `admin.schedules.list({limit:500})`.
+Header 计划, meta "{count} 个计划，{paused} 个已暂停" / "{count} schedules, {paused} paused", one action, 新建计划 (`primary`). Chips 全部, 即将执行, 已过期, 已暂停, 已完成 (`tasks_filter_*`). Rows: title, "{target}，{recurrence}", next run and "{duration} 后" or `tasks_when_overdue`. A group 需要留意 lists `failed` schedules first. Source `admin.schedules.list({limit:500})`.
 
 **P-TK-04** Recurrence text, one formatter: once "一次"; interval "每 {duration}"; calendar "每天 {time}" or "每周{days} {time}".
 
@@ -64,7 +64,7 @@ Column max 848.
 
 | Block | Content | Source (`admin.schedules.get`) |
 | --- | --- | --- |
-| header | title; "发到{target}，{action}" (由 Tsukaima 回答 `agent_turn`, 在工作区里做 `workspace_turn`, 只发提醒 `notify`); StatusBadge; 立即执行一次, 暂停 or 恢复, 编辑; overflow 复制, 取消计划, `tasks_open_session` | record |
+| header | title; "发到{target}，{action}" (由 Tsukaima 回答 `agent_turn`, 在工作区里做 `workspace_turn`, 只发提醒 `notify`); StatusBadge (meta); actions in priority order: 编辑, 暂停 or 恢复, 立即执行一次; then `overflow`: 复制, `tasks_open_session`, 取消计划 (`destructive`) | record |
 | next | 下次执行 with absolute and relative time | `nextRunAt` |
 | last 7 days | seven day cells with the worst occurrence state of each day | `occurrences` |
 | 做什么 | prompt, full | `prompt` |
@@ -108,7 +108,7 @@ List: title, target, state, a `Meter` of model turns; groups 进行中, 已结�
 
 | Region | Content |
 | --- | --- |
-| header | title; "目标 · {targetId} · {stage}"; StatusBadge (ST-12); 暂停 or 继续 (`goals_action_pause` / `_resume`), 我来接管, 停止, 紧急停止 (`danger`) |
+| header | title; "目标 · {targetId} · {stage}"; StatusBadge (ST-12, meta); actions in priority order: 暂停 or 继续 (`goals_action_pause` / `_resume`), 我来接管, 紧急停止 (`destructive`), panel toggle (P-SH-04); then `overflow`: 打开设备 (device goals, P-TK-13), 停止 (`destructive`) |
 | main top | 进展: checklist as a row of cells (done, current, open) when `checklist` is not empty; `summary` text; `failureReason` in a `Banner tone="danger"` |
 | main | `SegmentedControl` 过程 / 对话 (Steps / Transcript): `RunLedger` of `admin.goals.events({tail:true, limit:200})`, or `Transcript` of `sessionId` |
 | composer | `SegmentedControl` 引导, 稍后说, 改目标 (`goals_control_steer`, `_follow_up`, `_update_objective`), field, 发送: `admin.goals.send` |
@@ -122,7 +122,7 @@ List: title, target, state, a `Meter` of model turns; groups 进行中, 已结�
 
 **P-TK-12** 停止 and 紧急停止 confirm with today's text (`goals_action_stop_confirm`, `goals_action_emergency_stop_confirm`): a cancelled goal cannot restart. Pause, resume and takeover run at once; pause and resume undo each other. Terminal goals have no actions or composer.
 
-**P-TK-13** The board's live device screen and 放大并接管 are omitted: the goal API has no frame source. For `adapterKind: "device"` the header links 打开设备 → `/plugins/device-control`. The step list keeps only the newest 200 (server retention); with more, a line says 只显示最近 200 步 / Showing the latest 200 steps.
+**P-TK-13** The board's live device screen and 放大并接管 are omitted: the goal API has no frame source. For `adapterKind: "device"` the header's overflow menu links 打开设备 → `/plugins/device-control`. The step list keeps only the newest 200 (server retention); with more, a line says 只显示最近 200 步 / Showing the latest 200 steps.
 
 ## History
 

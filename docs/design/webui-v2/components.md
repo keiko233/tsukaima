@@ -12,7 +12,7 @@ Contracts: [controls](components-controls.md), [overlays](components-overlays.md
 | C-GEN-04 | Built-in strings use the existing `useMessages` mechanism: English default, `labels` prop override. `apps/web` supplies the translated set once through `LocaleProvider`. |
 | C-GEN-05 | `className` is for placement only (margin, width, flex, grid). Callers do not restyle colour, type, height or radius. |
 | C-GEN-06 | Props work under `exactOptionalPropertyTypes`. Native attributes of the root element are forwarded, with `ref`. |
-| C-GEN-07 | Interactive states: default, hover (pointer only), focus-visible (F-FOC-01), pressed, disabled (`opacity-45`, no events), and loading where listed. |
+| C-GEN-07 | Interactive states: default, hover (pointer only), focus-visible (F-FOC-01), disabled (`opacity-45` applied once, on one element; no events), and loading where listed. A press has no style of its own: with a pointer it shows the hover fill. `aria-pressed` and selected are states of their own (C-ICB-02). |
 | C-GEN-08 | Touch targets follow F-LAY-06 without a prop. |
 | C-GEN-09 | Each component has a behaviour test (keyboard, names, states). |
 | C-GEN-10 | SDK exports: every component below except `CommandPalette`, `UnsavedChangesDialog`, `Resizable` and `Drawer`; plus the hooks `useUnsavedChanges` and `usePluginToast`. |

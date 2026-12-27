@@ -55,7 +55,7 @@ Copy tables give new and changed strings. A key in backticks means "reuse that m
 | kind | 群聊，{count} 人 (`admin.groups.list` entry with the same `channelId` and `platformConversationId`; without one, 群聊) / 私聊 / 本地对话 / `tab_goals` never shown here |
 | connection | external chats only: `admin.diagnostics.status` → `channels[]` with this `channelId`: StatusIcon `on` 已连接, or `bad` 未连接 |
 | live state | the harness connection label of today (`harnessConnectionLabel`), only while it is not live |
-| actions | 语音通话 (`voice_call_open`, hidden when archived); panel toggle; `more-horizontal`: rename, make receiving, archive or restore, delete, 记录密度 (Brief / Standard / Detailed) |
+| actions | in priority order: 语音通话 (`voice_call_open`; `pressed` while a call is open; absent when archived); panel toggle (P-SH-04); then `overflow`: 重命名, 设为接收会话, 归档 or 恢复, 删除 (`destructive`), and 记录密度 简洁, 标准, 详细 (`pressed` marks the current one) |
 
 ## Transcript
 
