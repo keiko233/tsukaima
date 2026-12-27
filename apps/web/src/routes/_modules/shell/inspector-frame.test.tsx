@@ -5,7 +5,11 @@ import { createRoot } from "react-dom/client";
 let mockPathname = "/chat/s-1";
 let mockWide = true;
 
+// Module mocks outlive this file, so keep every export that other tests import.
+const actualRouter = { ...(await import("@tanstack/react-router")) };
+
 mock.module("@tanstack/react-router", () => ({
+	...actualRouter,
 	Link: ({ children, ...props }: Record<string, unknown>) => <a {...props}>{children as never}</a>,
 	useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) =>
 		select({ location: { pathname: mockPathname } }),
