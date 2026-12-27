@@ -11,6 +11,7 @@
 		"conversation.read",
 		"storage.global",
 		"audit.write",
+		"model.call",
 		"ingress.http",
 		"ingress.ws",
 		"ingress.public",

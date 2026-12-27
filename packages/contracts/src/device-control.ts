@@ -388,7 +388,7 @@ export const deviceActionStepSchema = z.discriminatedUnion("kind", [
 		.superRefine(validatePathActionStep),
 	z
 		.object({
-			action: z.enum(["tap", "long_press", "swipe", "pinch", "path"]),
+			action: z.enum(["tap", "long_press", "down", "move", "up", "swipe", "pinch", "path"]),
 			durationMs: z.number().int().min(0).max(10_000).optional(),
 			holdEndMs: z.number().int().min(0).max(DEVICE_PATH_MAX_HOLD_MS).optional(),
 			holdStartMs: z.number().int().min(0).max(DEVICE_PATH_MAX_HOLD_MS).optional(),

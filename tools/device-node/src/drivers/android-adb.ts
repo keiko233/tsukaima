@@ -1,22 +1,21 @@
-import {
-	normalizedToPixel,
-	type DeviceActionStep,
-	type DeviceActiveApp,
-	type DeviceObservationResult,
-	type DeviceObserveOptions,
-	type DeviceResolution,
-	type DeviceTargetDescriptor,
-	type DeviceUiNode,
+import type {
+	DeviceActionStep,
+	DeviceActiveApp,
+	DeviceObservationResult,
+	DeviceObserveOptions,
+	DeviceResolution,
+	DeviceTargetDescriptor,
+	DeviceUiNode,
+	DisplayRotation,
 } from "@tsukaima/contracts";
 import { AdbCliController, parseAdbDevicesDetailed } from "./android-adb-client.ts";
+import { AndroidTouchFastpath, type TouchTransportConfig } from "./android-adb-touch-fastpath.ts";
 import {
 	AndroidFastCaptureBridge,
-	buildAndroidMotionDragShellScript,
-	buildAndroidMotionPathShellScript,
-	buildAndroidPinchShellScript,
 	executeAndroidAccessibilityStep,
 	isLikelyFullscreenGamePackage,
 } from "./android-fast-bridge.ts";
+import type { TouchTransportChannel } from "./android-touch-router.ts";
 import { parseAndroidUiautomatorXml } from "./android-xml.ts";
 import {
 	decodeUtf8,
@@ -87,6 +86,7 @@ export interface AndroidAdbDriverOptions {
 	readonly serialFilter?: readonly string[];
 	readonly skipGameUiTreeOnFastCapture?: boolean;
 	readonly targetIdPrefix?: string;
+	readonly touchTransports?: Readonly<Record<string, TouchTransportConfig>>;
 	readonly uiTreeTimeoutMs?: number;
 }
 
@@ -104,6 +104,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 	private readonly serialFilter: ReadonlySet<string> | undefined;
 	private readonly skipGameUiTreeOnFastCapture: boolean;
 	private readonly targetIdPrefix: string;
+	private readonly touchFastpath: AndroidTouchFastpath;
 	private readonly uiTreeTimeoutMs: number;
 
 	public constructor(options: AndroidAdbDriverOptions = {}) {
@@ -126,6 +127,26 @@ export class AndroidAdbDriver implements DeviceDriver {
 		this.labelPrefix = options.labelPrefix ?? "Android";
 		this.skipGameUiTreeOnFastCapture = options.skipGameUiTreeOnFastCapture !== false;
 		this.uiTreeTimeoutMs = options.uiTreeTimeoutMs ?? 3_500;
+		this.touchFastpath = new AndroidTouchFastpath({
+			requireAdb: (serial, args, timeoutMs) => this.requireAdb(serial, args, timeoutMs),
+			touchTransports: options.touchTransports,
+		});
+	}
+
+	public attachTouchTransport(
+		serial: string,
+		transport: TouchTransportChannel,
+		rotation?: DisplayRotation,
+	): void {
+		this.touchFastpath.attachTransport(serial, transport, rotation);
+	}
+
+	public detachTouchTransport(serial: string): void {
+		this.touchFastpath.detachTransport(serial);
+	}
+
+	public setTouchDisplayRotation(serial: string, rotation: DisplayRotation): void {
+		this.touchFastpath.setDisplayRotation(serial, rotation);
 	}
 
 	public async listTargets(): Promise<readonly DeviceTargetDescriptor[]> {
@@ -160,7 +181,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 					"autopilot",
 				],
 				captureBackend: this.captureBridge.backendFor(dev.serial),
-				inputBackend: "adb-input+a11y",
+				inputBackend: this.touchFastpath.inputBackendFor(dev.serial),
 				label: dev.model
 					? `${this.labelPrefix} ${dev.model} (${dev.serial})`
 					: `${this.labelPrefix} (${dev.serial})`,
@@ -244,7 +265,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 			...(capturedFrame === undefined ? {} : { captureBackend: capturedFrame.backend }),
 			capturedAtMs: Date.now(),
 			...(frame === undefined ? {} : { frame }),
-			inputBackend: "adb-input+a11y",
+			inputBackend: this.touchFastpath.inputBackendFor(serial),
 			resolution: effectiveRes,
 			targetId: options.targetId,
 			...(uiNodes === undefined ? {} : { uiNodes }),
@@ -281,147 +302,7 @@ export class AndroidAdbDriver implements DeviceDriver {
 		switch (step.kind) {
 			case "touch":
 			case "pointer": {
-				const pt = normalizedToPixel({ x: step.x ?? 500, y: step.y ?? 500 }, resolution);
-				if (step.action === "tap" || step.action === "click") {
-					await this.requireAdb(serial, [
-						"shell",
-						"input",
-						"touchscreen",
-						"tap",
-						String(pt.x),
-						String(pt.y),
-					]);
-				} else if (step.action === "double_click") {
-					await this.requireAdb(serial, [
-						"shell",
-						"input",
-						"touchscreen",
-						"tap",
-						String(pt.x),
-						String(pt.y),
-					]);
-					await Bun.sleep(60);
-					await this.requireAdb(serial, [
-						"shell",
-						"input",
-						"touchscreen",
-						"tap",
-						String(pt.x),
-						String(pt.y),
-					]);
-				} else if (step.action === "long_press" || step.action === "right_click") {
-					const hold = step.durationMs ?? 650;
-					await this.requireAdb(serial, [
-						"shell",
-						"input",
-						"touchscreen",
-						"swipe",
-						String(pt.x),
-						String(pt.y),
-						String(pt.x),
-						String(pt.y),
-						String(hold),
-					]);
-				} else if (step.action === "swipe") {
-					const end = normalizedToPixel(
-						{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
-						resolution,
-					);
-					if (step.holdStartMs !== undefined || step.holdEndMs !== undefined) {
-						const swipeDurationMs = step.durationMs ?? 280;
-						const swipeScript = buildAndroidMotionDragShellScript({
-							durationMs: swipeDurationMs,
-							endX: end.x,
-							endY: end.y,
-							holdEndMs: step.holdEndMs ?? 0,
-							holdStartMs: step.holdStartMs ?? 0,
-							startX: pt.x,
-							startY: pt.y,
-						});
-						await this.requireAdb(
-							serial,
-							["shell", "sh", "-c", swipeScript],
-							Math.max(5_000, swipeDurationMs + 3_000),
-						);
-					} else {
-						await this.requireAdb(serial, [
-							"shell",
-							"input",
-							"touchscreen",
-							"swipe",
-							String(pt.x),
-							String(pt.y),
-							String(end.x),
-							String(end.y),
-							String(step.durationMs ?? 280),
-						]);
-					}
-				} else if (step.action === "drag") {
-					const end = normalizedToPixel(
-						{ x: step.toX ?? step.x ?? 500, y: step.toY ?? step.y ?? 500 },
-						resolution,
-					);
-					const dragDurationMs = step.durationMs ?? 360;
-					const dragScript = buildAndroidMotionDragShellScript({
-						durationMs: dragDurationMs,
-						endX: end.x,
-						endY: end.y,
-						...(step.holdStartMs === undefined ? {} : { holdStartMs: step.holdStartMs }),
-						...(step.holdEndMs === undefined ? {} : { holdEndMs: step.holdEndMs }),
-						startX: pt.x,
-						startY: pt.y,
-					});
-					await this.requireAdb(
-						serial,
-						["shell", "sh", "-c", dragScript],
-						Math.max(5_000, dragDurationMs + 3_000),
-					);
-				} else if (step.action === "path") {
-					const waypoints = step.waypoints;
-					if (waypoints === undefined) {
-						throw new Error("android_path_requires_waypoints");
-					}
-					const motionWaypoints = waypoints.map((waypoint) => {
-						const point = normalizedToPixel({ x: waypoint.x, y: waypoint.y }, resolution);
-						return {
-							...(waypoint.holdMs === undefined ? {} : { holdMs: waypoint.holdMs }),
-							x: point.x,
-							y: point.y,
-						};
-					});
-					const pathDurationMs = step.durationMs ?? 180;
-					const pathScript = buildAndroidMotionPathShellScript({
-						durationMs: pathDurationMs,
-						waypoints: motionWaypoints,
-					});
-					const pathTimeoutMs = Math.max(
-						5_000,
-						Math.min(30_000, motionWaypoints.length * pathDurationMs + 5_000),
-					);
-					await this.requireAdb(serial, ["shell", "sh", "-c", pathScript], pathTimeoutMs);
-				} else if (step.kind === "touch" && step.action === "pinch") {
-					const pinchScript = buildAndroidPinchShellScript({
-						centerX: pt.x,
-						centerY: pt.y,
-						durationMs: step.durationMs ?? 320,
-						resolution,
-						scale: step.scale ?? 0.6,
-					});
-					await this.requireAdb(serial, ["shell", "sh", "-c", pinchScript]);
-				} else if (step.kind === "pointer" && step.action === "scroll") {
-					const deltaPx = Math.round(((step.deltaY ?? 240) / 1_000) * resolution.height);
-					const endY = Math.max(16, Math.min(resolution.height - 16, pt.y - deltaPx));
-					await this.requireAdb(serial, [
-						"shell",
-						"input",
-						"swipe",
-						String(pt.x),
-						String(pt.y),
-						String(pt.x),
-						String(endY),
-						"220",
-					]);
-				}
+				await this.touchFastpath.executePointerOrTouch(serial, step, resolution);
 				return;
 			}
 			case "keyboard": {

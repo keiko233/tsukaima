@@ -270,6 +270,11 @@ describe("plugin host", () => {
 				{ modelName: "device_watch", name: "device-control.watch", surface: "chat" },
 				{ modelName: "device_policy", name: "device-control.policy", surface: "chat" },
 				{ modelName: "device_autopilot", name: "device-control.autopilot", surface: "chat" },
+				{
+					modelName: "device_ground_and_act",
+					name: "device-control.ground_and_act",
+					surface: "chat",
+				},
 				{ modelName: "device_exec", name: "device-control.exec", surface: "chat" },
 			]);
 			expect(lifecycle.pluginHost.rpcMethods()).toEqual(

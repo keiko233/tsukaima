@@ -27,8 +27,8 @@ export function renderDeviceTurnContextHint(gateway: DeviceGatewayService): stri
 		gateway.config.allowRemoteShell &&
 		targets.some((target) => target.capabilities.includes("shell"));
 	const toolList = hasShell
-		? "device_list, device_observe, device_a11y, device_act, device_exec, device_watch, device_policy (compat: device_autopilot)"
-		: "device_list, device_observe, device_a11y, device_act, device_watch, device_policy (compat: device_autopilot)";
+		? "device_list, device_observe, device_a11y, device_act, device_ground_and_act, device_exec, device_watch, device_policy (compat: device_autopilot)"
+		: "device_list, device_observe, device_a11y, device_act, device_ground_and_act, device_watch, device_policy (compat: device_autopilot)";
 
 	const lines: string[] = [
 		`Embodied device control available via tool_search (load ${toolList}; prefer device_a11y for fast semantic UI queries/actions, use normalized [0, 1000] coordinates or #ref IDs, and check Memory VFS / skills before operating unfamiliar apps or games):`,
