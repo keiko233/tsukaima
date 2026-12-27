@@ -117,8 +117,11 @@ export {
 } from "./components/editorial/popover.tsx";
 export { PreferenceRow } from "./components/editorial/preference-row.tsx";
 export type { PreferenceRowProps } from "./components/editorial/preference-row.tsx";
-export { SegmentedControl } from "./components/editorial/segmented-control.tsx";
-export type { SegmentedControlProps } from "./components/editorial/segmented-control.tsx";
+export { SegmentedControl } from "./components/segmented-control.tsx";
+export type {
+	SegmentedControlOption,
+	SegmentedControlProps,
+} from "./components/segmented-control.tsx";
 export {
 	EditorialSelect,
 	EditorialSelectContent,
