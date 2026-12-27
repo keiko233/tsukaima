@@ -86,6 +86,11 @@ import {
 	sessionContextStatsSchema,
 	sessionDetailSchema,
 	workspaceDetailSchema,
+	workspaceProposalMergeInputSchema,
+	workspaceProposalMergeOutputSchema,
+	workspaceProposalRecordSchema,
+	workspaceProposalReviewInputSchema,
+	workspaceProposalSubmitInputSchema,
 	workspaceSummarySchema,
 	workspaceTodoSchema,
 } from "./workspaces.ts";
@@ -167,6 +172,20 @@ export const adminRuntimeContract = {
 		get: oc.input(workspaceGetInputSchema).output(workspaceDetailSchema.nullable()),
 		git: oc.input(workspaceGitInputSchema).output(workspaceGitOutputSchema.nullable()),
 		list: oc.input(workspaceListInputSchema).output(z.array(workspaceSummarySchema)),
+		proposals: {
+			merge: oc
+				.input(workspaceProposalMergeInputSchema)
+				.output(workspaceProposalMergeOutputSchema)
+				.meta({ audit: true }),
+			review: oc
+				.input(workspaceProposalReviewInputSchema)
+				.output(workspaceProposalRecordSchema)
+				.meta({ audit: true }),
+			submit: oc
+				.input(workspaceProposalSubmitInputSchema)
+				.output(workspaceProposalRecordSchema)
+				.meta({ audit: true }),
+		},
 		todos: oc
 			.input(workspaceTodosInputSchema)
 			.output(z.array(workspaceTodoSchema))

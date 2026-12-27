@@ -40,6 +40,7 @@ import {
 	isWorkspaceWorktreeCheckout,
 	type WorkspaceRunFinishedEvent,
 } from "../services/workspace-native-runner.ts";
+import { WorkspaceProposalService } from "../services/workspace-proposals.ts";
 import type { WorkspaceReferenceService } from "../services/workspace-references.ts";
 import type { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import { WorkspaceService } from "../services/workspace.ts";
@@ -225,6 +226,20 @@ export class LifecycleWorkspaceCoordinator {
 		});
 		this.workspaceService = service;
 		return service;
+	}
+
+	createWorkspaceProposalService(workspaceNative: WorkspaceNativeRunner): WorkspaceProposalService {
+		return new WorkspaceProposalService({
+			audit: this.deps.audit,
+			coding: this.deps.codingStore,
+			database: this.deps.domainDatabase,
+			isRunning: (sessionId) => workspaceNative.isRunning(sessionId),
+			logger: this.deps.runtimeLog,
+			onStatusChanged: (event) => {
+				this.deps.hooks.emitDetached("workspace.status", event);
+			},
+			repositoryRoot: this.deps.config.repositoryRoot,
+		});
 	}
 
 	async prepareNativeWorkspaceTurn(

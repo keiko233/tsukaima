@@ -44,6 +44,7 @@ import type { SocialProfileService } from "../services/social-profile.ts";
 import { ToolCompressionService } from "../services/tool-compression.ts";
 import type { UpgradePort } from "../services/upgrade-port.ts";
 import type { WorkspaceNativeRunner } from "../services/workspace-native-runner.ts";
+import type { WorkspaceProposalService } from "../services/workspace-proposals.ts";
 import { WorkspaceReferenceService } from "../services/workspace-references.ts";
 import { WorkspaceSqlService } from "../services/workspace-sql.ts";
 import { WorkspaceTodoService } from "../services/workspace-todos.ts";
@@ -88,6 +89,7 @@ export interface PlatformExecutionGraph {
 	readonly toolExtensions: LifecycleToolExtensions;
 	readonly upgrades: UpgradePort;
 	readonly workspace: WorkspaceService;
+	readonly workspaceProposals: WorkspaceProposalService;
 	readonly workspaceCoordinator: LifecycleWorkspaceCoordinator;
 	readonly workspaceNative: WorkspaceNativeRunner;
 	readonly workspaceTodos: WorkspaceTodoService;
@@ -308,6 +310,7 @@ export function createPlatformExecutionGraph(params: {
 	});
 
 	const workspace = workspaceCoordinator.createWorkspaceService(workspaceNative);
+	const workspaceProposals = workspaceCoordinator.createWorkspaceProposalService(workspaceNative);
 	const repository = new RepositoryService({
 		allowPush: config.allowPush,
 		logger: runtimeLog,
@@ -539,6 +542,7 @@ export function createPlatformExecutionGraph(params: {
 		toolExtensions,
 		upgrades,
 		workspace,
+		workspaceProposals,
 		workspaceCoordinator,
 		workspaceNative,
 		workspaceTodos,

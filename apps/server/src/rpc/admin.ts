@@ -4,6 +4,7 @@ import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
 import { conversations, modelPolicies, type memories } from "@tsukaima/db";
 import { adminBase, type TsukaimaApiContext } from "./base.ts";
 import { adminGoalsRouter } from "./goals.ts";
+import { adminWorkspaceProposalsRouter } from "./workspace-proposals.ts";
 import { updatePrompt } from "./admin-prompt-helpers.ts";
 import { modelRoutingView, toCatalogEntry } from "./model-routing-view.ts";
 import { ChatSnapshotBlockError } from "../services/chat-snapshot.ts";
@@ -738,6 +739,7 @@ export const adminRouter = {
 				includeArchived === undefined ? {} : { includeArchived },
 			);
 		}),
+		proposals: adminWorkspaceProposalsRouter,
 		todos: adminBase.admin.workspace.todos.handler(async ({ context, input }) =>
 			context.lifecycle.workspace.listTodos(input.sessionId),
 		),

@@ -397,10 +397,16 @@ export class DomainCodingStore {
 			);
 		}
 		const updatedAtMs = Date.now();
-		await database
+		const updated = await database
 			.update(codingProposals)
 			.set({ status: toStatus, updatedAtMs })
-			.where(eq(codingProposals.id, id));
+			.where(and(eq(codingProposals.id, id), eq(codingProposals.status, existing.status)))
+			.returning({ id: codingProposals.id });
+		if (updated.length === 0) {
+			throw new ProposalError(
+				`Proposal "${id}" status changed concurrently from "${existing.status}"`,
+			);
+		}
 		return { ...existing, status: toStatus, updatedAtMs };
 	}
 
@@ -622,7 +628,7 @@ export class DomainCodingStore {
 			resolvedBy,
 			status,
 		};
-		await database
+		const updated = await database
 			.update(codingApprovals)
 			.set({
 				note: resolved.note ?? null,
@@ -630,7 +636,11 @@ export class DomainCodingStore {
 				resolvedBy: resolved.resolvedBy,
 				status: resolved.status,
 			})
-			.where(and(eq(codingApprovals.id, id), eq(codingApprovals.status, "pending")));
+			.where(and(eq(codingApprovals.id, id), eq(codingApprovals.status, "pending")))
+			.returning({ id: codingApprovals.id });
+		if (updated.length === 0) {
+			throw new ApprovalError(`Approval request "${id}" is no longer pending`);
+		}
 		return resolved;
 	}
 

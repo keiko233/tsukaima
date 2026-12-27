@@ -3,16 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { IterationTask, IterationTaskPatch } from "@tsukaima/coding";
-import type {
-	MessageDeliveryMode,
-	ThinkingLevel,
-	WorkspaceKind,
-	WorkspaceDetail,
-	WorkspaceProposalSummary,
-	WorkspaceSummary,
-	WorkspaceTaskStatus,
-	WorkspaceTodo,
-} from "@tsukaima/contracts";
+import type { MessageDeliveryMode, ThinkingLevel, WorkspaceKind, WorkspaceListProposal, WorkspaceDetail, WorkspaceProposalSummary, WorkspaceSummary, WorkspaceTaskStatus, WorkspaceTodo } from "@tsukaima/contracts";
 import type { ConversationHostLike } from "@tsukaima/core";
 import {
 	chatObjects,
@@ -40,6 +31,7 @@ import {
 } from "./sandbox-files.ts";
 import type { MediaService } from "./media-service.ts";
 import { inspectWorkspaceGit } from "./workspace-git.ts";
+import { latestProposalsByTaskIds } from "./workspace-proposals.ts";
 import {
 	SANDBOX_MAX_ACTIVE_PER_PARENT,
 	type CreateWorkspaceResult,
@@ -907,28 +899,16 @@ export class WorkspaceService {
 					: and(eq(chatObjects.status, "active"), eq(conversations.status, "active")),
 			)
 			.orderBy(desc(workspaceSessions.updatedAtMs));
+		const proposalsByTask = await latestProposalsByTaskIds(
+			database,
+			rows.flatMap((row) => (row.workspace.taskId === null ? [] : [row.workspace.taskId])),
+		);
 		const summaries: WorkspaceSummary[] = [];
 		for (const row of rows) {
-			const [latest] = await database
-				.select()
-				.from(messages)
-				.where(eq(messages.conversationId, row.session.id))
-				.orderBy(desc(messages.occurredAt), desc(messages.id))
-				.limit(1);
-			const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({
-				sessionId: row.workspace.id,
-				taskStatus: row.taskStatus,
-				workspaceKind: row.workspace.workspaceKind,
-			});
-			summaries.push(
-				this.#summary({
-					chat: row.chat,
-					latest: latest ?? null,
-					session: row.session,
-					taskStatus: effectiveTaskStatus,
-					workspace: row.workspace,
-				}),
-			);
+			const [latest] = await database.select().from(messages).where(eq(messages.conversationId, row.session.id)).orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
+			const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({ sessionId: row.workspace.id, taskStatus: row.taskStatus, workspaceKind: row.workspace.workspaceKind });
+			const proposal = row.workspace.taskId === null ? undefined : proposalsByTask.get(row.workspace.taskId);
+			summaries.push(this.#summary({ chat: row.chat, latest: latest ?? null, ...(proposal === undefined ? {} : { proposal }), session: row.session, taskStatus: effectiveTaskStatus, workspace: row.workspace }));
 		}
 		return summaries;
 	}
@@ -1340,6 +1320,7 @@ export class WorkspaceService {
 	#summary(input: {
 		readonly chat: ChatRow;
 		readonly latest: typeof messages.$inferSelect | null;
+		readonly proposal?: WorkspaceListProposal;
 		readonly session: ConversationRow;
 		readonly taskStatus: WorkspaceTaskStatus | null;
 		readonly workspace: WorkspaceRow;
@@ -1380,6 +1361,7 @@ export class WorkspaceService {
 							triggerClassification: latest.triggerClassification,
 						},
 			parentSessionId: input.workspace.parentSessionId,
+			...(input.proposal === undefined ? {} : { proposal: input.proposal }),
 			repositoryRoot:
 				input.workspace.workspaceKind === "sandbox" ? "" : input.workspace.repositoryRoot,
 			tags: parseTags(input.workspace.tagsJson),

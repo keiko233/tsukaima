@@ -598,6 +598,9 @@ describe("admin auth", () => {
 			"workspace/get": { sessionId: "session-1" },
 			"workspace/git": { sessionId: "session-1" },
 			"workspace/list": {},
+			"workspace/proposals/merge": { proposalId: "proposal-1" },
+			"workspace/proposals/review": { decision: "approve", proposalId: "proposal-1" },
+			"workspace/proposals/submit": { sessionId: "session-1" },
 			"workspace/todos": { sessionId: "session-1" },
 			"workspace/update": { sessionId: "session-1", tags: ["patch"] },
 		};

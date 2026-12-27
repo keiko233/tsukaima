@@ -26,7 +26,7 @@ Keys in backticks are existing messages (PG-07).
 
 **P-WS-02** A Disclosure at the end, 显示已归档 / Show archived, refetches with `includeArchived` and lists archived sessions with a restore action.
 
-**P-WS-03** The board's 可以合并 group and its "改了 3 个文件，测试 12/14" subline are omitted: the list carries no proposal state and no check results ([GAP-08](README.md#backend-gaps), [GAP-10](README.md#backend-gaps)).
+**P-WS-03** `admin.workspace.list` items include `proposal?: { id, state }` for the newest coding proposal ([GAP-08](README.md#backend-gaps)). The board's "测试 12/14" check subline remains omitted: the list carries no check results ([GAP-10](README.md#backend-gaps)).
 
 New session: `admin.workspace.create({})`, one click, then navigate (`toast_workspace_created`, `toast_workspace_create_failed`).
 
@@ -39,7 +39,7 @@ New session: `admin.workspace.create({})`, one click, then navigate (`toast_work
 | actions | 停止 (only while running, `admin.sessions.abort`); panel toggle; overflow |
 | overflow | `rename`, `workspace_tags` (dialog), `voice_call_open`, `archive` or `restore`, delete, 记录密度 |
 
-The board's 提交审核 is omitted: no procedure submits or reviews a proposal (GAP-08). Sandbox and maintenance workspaces show no repository meta and no 改动.
+Admin-session procedures `admin.workspace.proposals.{submit,review,merge}` are available for governed coding proposals ([GAP-08](README.md#backend-gaps)); merge requires an approved proposal and a clean, unmoved base and never pushes or restarts. Sandbox and maintenance workspaces show no repository meta and no 改动.
 
 ## Transcript and ledger
 
@@ -101,7 +101,7 @@ The board's 检查 block (type check, tests, lint) is omitted (GAP-10). Line cou
 
 **P-WS-11** A comment is started on a line (hover or keyboard focus shows `message-square-plus`), written in a Textarea, and kept in the browser per session until sent. Its card offers 让 Tsukaima 改 / Ask Tsukaima to change (sends that one) and 删除 / Delete. 要求修改 sends all as one `admin.sessions.send` follow-up: one block per comment with path, line number, the line and the text. Sent comments leave the list; failure keeps them.
 
-**P-WS-12** 标为已读 is browser state per file and content; it dims the row and clears when the file changes. The board's 通过并合并 and 标为已解决 are omitted (GAP-08; a comment is deleted, not resolved).
+**P-WS-12** 标为已读 is browser state per file and content; it dims the row and clears when the file changes. `admin.workspace.proposals.{review,merge}` provides the backend for approval and local merge ([GAP-08](README.md#backend-gaps)); 标为已解决 remains omitted (a comment is deleted, not resolved).
 
 ## States
 
