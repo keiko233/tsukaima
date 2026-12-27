@@ -512,8 +512,16 @@ export class WorkspaceProposalService {
 					);
 				}
 			} catch (error) {
-				await this.#coding.transitionProposal(claimed.id, "failed").catch(() => undefined);
 				const message = error instanceof Error ? error.message : String(error);
+				if (await this.#landed(proposal.sourceRevision)) {
+					// The merge commit exists and only reading it back failed: recover() settles the claim.
+					this.#logger.error("merge landed but could not be verified; recover() will settle it", {
+						error: message,
+						proposalId: claimed.id,
+					});
+					throw error;
+				}
+				await this.#coding.transitionProposal(claimed.id, "failed").catch(() => undefined);
 				await this.#auditRecord({
 					action: "workspace.proposal.merge",
 					actorId: requestedBy,
@@ -605,6 +613,18 @@ export class WorkspaceProposalService {
 				onStatusChanged: this.#onStatusChanged,
 			}),
 		);
+	}
+
+	async #landed(sourceRevision: string): Promise<boolean> {
+		try {
+			const check = await this.#gitCli.exec(
+				["merge-base", "--is-ancestor", sourceRevision, "HEAD"],
+				{ timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
+			);
+			return check.exitCode === 0;
+		} catch {
+			return false;
+		}
 	}
 
 	async #loadTaskAndSession(

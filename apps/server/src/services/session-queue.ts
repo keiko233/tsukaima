@@ -52,9 +52,12 @@ async function assertAdminOwnedLocalQueueTarget(
 	sessionId: string,
 	id: string,
 	actorId: string,
-): Promise<{ readonly allowed: true; readonly messageId: string } | { readonly allowed: false }> {
+): Promise<
+	| { readonly allowed: true; readonly messageId: string }
+	| { readonly allowed: false; readonly status: "not_found" | "unsupported" }
+> {
 	if (chatKind !== "workspace" && chatKind !== "webui") {
-		return { allowed: false };
+		return { allowed: false, status: "unsupported" };
 	}
 	const messageId = queueMessageIdFromInputId(id);
 	const [row] = await database
@@ -62,8 +65,10 @@ async function assertAdminOwnedLocalQueueTarget(
 		.from(messages)
 		.where(and(eq(messages.conversationId, sessionId), eq(messages.id, messageId)))
 		.limit(1);
-	if (row !== undefined && !isAdminQueueSender(row.senderExternalId, actorId)) {
-		return { allowed: false };
+	// Queued inputs without a message row are system work (hooks, resumes), never admin messages.
+	if (row === undefined) return { allowed: false, status: "not_found" };
+	if (!isAdminQueueSender(row.senderExternalId, actorId)) {
+		return { allowed: false, status: "unsupported" };
 	}
 	return { allowed: true, messageId };
 }
@@ -133,13 +138,13 @@ export async function cancelSessionQueuedMessage(
 			action: "session.queue.cancel",
 			actorId: target.actorId,
 			actorKind: "user",
-			payload: { chatKind: target.chatKind, messageId: target.id, status: "unsupported" },
-			reason: "unsupported",
+			payload: { chatKind: target.chatKind, messageId: target.id, status: guard.status },
+			reason: guard.status,
 			result: "denied",
 			targetId: target.sessionId,
 			targetKind: "session",
 		});
-		return { ok: false, status: "unsupported" };
+		return { ok: false, status: guard.status };
 	}
 	const status =
 		target.chatKind === "workspace"
@@ -198,13 +203,13 @@ export async function promoteSessionQueuedMessage(
 			action: "session.queue.promote",
 			actorId: target.actorId,
 			actorKind: "user",
-			payload: { chatKind: target.chatKind, messageId: target.id, status: "unsupported" },
-			reason: "unsupported",
+			payload: { chatKind: target.chatKind, messageId: target.id, status: guard.status },
+			reason: guard.status,
 			result: "denied",
 			targetId: target.sessionId,
 			targetKind: "session",
 		});
-		return { ok: false, status: "unsupported" };
+		return { ok: false, status: guard.status };
 	}
 	const status =
 		target.chatKind === "workspace"

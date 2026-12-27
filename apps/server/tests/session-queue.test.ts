@@ -463,14 +463,20 @@ describe("session queue control (GAP-07)", () => {
 			expect(losers).toHaveLength(1);
 			expect(losers[0]!.status).toBe("already_started");
 
-			// Release first turn, then verify promoting an already-started/settled id fails explicitly.
+			// Release first turn, then verify that a cancelled id is gone and a started id cannot be promoted.
 			gate.resolve();
 			await waitFor(async () =>
 				(await messaging.listQueue("chat-session-1")).items.length === 0 ? true : undefined,
 			);
 			const latePromote = await messaging.promoteQueuedMessage("chat-session-1", queuedId);
 			expect(latePromote.ok).toBe(false);
-			expect(latePromote.status).toBe("already_started");
+			expect(latePromote.status).toBe("not_found");
+			const startedId = queuedId.replace("chat-msg-2", "chat-msg-1");
+			expect(startedId).not.toBe(queuedId);
+			expect(await messaging.promoteQueuedMessage("chat-session-1", startedId)).toEqual({
+				ok: false,
+				status: "already_started",
+			});
 			expect(queueEvents.length).toBeGreaterThanOrEqual(2);
 			expect(audits.some((a) => a.action === "session.queue.cancel" && a.result === "denied")).toBe(
 				true,
