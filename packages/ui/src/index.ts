@@ -66,22 +66,103 @@ export type {
 	DisclosureTriggerProps,
 } from "./components/disclosure.tsx";
 export {
-	EditorialDialog,
-	EditorialDialogBackdrop,
-	EditorialDialogClose,
-	EditorialDialogContent,
-	EditorialDialogDescription,
-	EditorialDialogTitle,
-	EditorialDialogTrigger,
-} from "./components/editorial/dialog.tsx";
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogTrigger,
+	dialogMessages,
+} from "./components/dialog.tsx";
+export type { DialogContentProps, DialogMessages, DialogProps } from "./components/dialog.tsx";
+export { ConfirmDialog, confirmDialogMessages } from "./components/confirm-dialog.tsx";
+export type {
+	ConfirmDialogAlternative,
+	ConfirmDialogMessages,
+	ConfirmDialogProps,
+} from "./components/confirm-dialog.tsx";
 export {
-	EditorialPopover,
-	EditorialPopoverClose,
-	EditorialPopoverContent,
-	EditorialPopoverDescription,
-	EditorialPopoverTitle,
-	EditorialPopoverTrigger,
-} from "./components/editorial/popover.tsx";
+	UnsavedChangesDialog,
+	UnsavedChangesProvider,
+	createUnsavedRegistry,
+	unsavedChangesMessages,
+	useUnsavedChanges,
+	useUnsavedChangesController,
+	useUnsavedGuard,
+} from "./components/unsaved-changes.tsx";
+export type {
+	UnsavedChangesDialogProps,
+	UnsavedChangesEntry,
+	UnsavedChangesMessages,
+	UnsavedChangesProviderProps,
+	UnsavedRegistry,
+} from "./components/unsaved-changes.tsx";
+export { Drawer, drawerMessages } from "./components/drawer.tsx";
+export type { DrawerMessages, DrawerProps } from "./components/drawer.tsx";
+export {
+	Popover,
+	PopoverClose,
+	PopoverContent,
+	PopoverDescription,
+	PopoverTitle,
+	PopoverTrigger,
+} from "./components/popover.tsx";
+export type { PopoverContentProps } from "./components/popover.tsx";
+export {
+	Menu,
+	MenuContent,
+	MenuGroup,
+	MenuGroupLabel,
+	MenuItem,
+	MenuSeparator,
+	MenuTrigger,
+	menuMessages,
+} from "./components/menu.tsx";
+export type {
+	MenuContentProps,
+	MenuItemProps,
+	MenuMessages,
+	MenuProps,
+} from "./components/menu.tsx";
+export { Tooltip } from "./components/tooltip.tsx";
+export type { TooltipProps } from "./components/tooltip.tsx";
+export {
+	TOAST_DURATIONS,
+	TOAST_MAX_VISIBLE,
+	ToastProvider,
+	createUndoTimer,
+	resolveToastDuration,
+	toastMessages,
+	useOptionalToast,
+	useToast,
+} from "./components/toast.tsx";
+export type {
+	ToastAction,
+	ToastApi,
+	ToastMessages,
+	ToastOptions,
+	ToastProviderProps,
+	ToastStatus,
+	ToastUpdatePatch,
+	UndoTimerClock,
+	UndoTimerController,
+} from "./components/toast.tsx";
+export { SaveBar, isSaveShortcut, saveBarMessages } from "./components/save-bar.tsx";
+export type { SaveBarMessages, SaveBarProps } from "./components/save-bar.tsx";
+export {
+	CommandPalette,
+	PALETTE_FILTERS,
+	PALETTE_GROUP_ORDER,
+	commandPaletteMessages,
+	filterPaletteItems,
+	groupPaletteItems,
+} from "./components/command-palette.tsx";
+export type {
+	CommandPaletteMessages,
+	CommandPaletteProps,
+	PaletteFilter,
+	PaletteGroup,
+	PaletteItem,
+	PaletteItemAction,
+} from "./components/command-palette.tsx";
 export { PageHeader } from "./components/page-header.tsx";
 export type { PageHeaderBack, PageHeaderProps } from "./components/page-header.tsx";
 export { SelectionBar, Toolbar, ToolbarDivider, toolbarMessages } from "./components/toolbar.tsx";
