@@ -4,6 +4,7 @@ import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
 import { conversations, modelPolicies, type memories } from "@tsukaima/db";
 import { adminBase, type TsukaimaApiContext } from "./base.ts";
 import { adminGoalsRouter } from "./goals.ts";
+import { updatePrompt } from "./admin-prompt-helpers.ts";
 import { modelRoutingView, toCatalogEntry } from "./model-routing-view.ts";
 import { ChatSnapshotBlockError } from "../services/chat-snapshot.ts";
 import {
@@ -38,18 +39,6 @@ import {
 } from "../runtime-settings.ts";
 import { readGitIdentity, writeGitIdentity } from "../services/git-identity.ts";
 import { GitHubCliError } from "../services/github-cli-service.ts";
-import { PromptConflictError } from "../services/prompts.ts";
-
-async function updatePrompt<T>(operation: () => Promise<T>): Promise<T> {
-	try {
-		return await operation();
-	} catch (error) {
-		if (error instanceof PromptConflictError) {
-			throw new ORPCError("CONFLICT", { message: error.message });
-		}
-		throw error;
-	}
-}
 
 type MemoryDbRow = typeof memories.$inferSelect;
 
@@ -490,49 +479,6 @@ export const adminRouter = {
 	},
 	modelRouting: {
 		get: adminBase.admin.modelRouting.get.handler(async ({ context }) => modelRoutingView(context)),
-	},
-	personas: {
-		updatePrompt: adminBase.admin.personas.updatePrompt.handler(({ context, input }) =>
-			updatePrompt(async () => {
-				const persona = context.lifecycle.conversationPolicy.updatePersonaPrompt(input, "user");
-				await context.lifecycle.prompts.auditPersona(persona, "user");
-				return persona;
-			}),
-		),
-		bindPersona: adminBase.admin.personas.bindPersona.handler(async ({ context, input }) => {
-			const binding = await context.lifecycle.conversationPolicy.bindPersona({
-				personaId: input.personaId,
-				scope: input.scope,
-				...(input.chatKind === undefined ? {} : { chatKind: input.chatKind }),
-				...(input.chatObjectId === undefined ? {} : { chatObjectId: input.chatObjectId }),
-				...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-			});
-			await context.lifecycle.writeAudit({
-				action: "persona.bind",
-				payload: { scope: input.scope },
-				result: "ok",
-				targetId: binding.id,
-				targetKind: "persona-binding",
-			});
-			return binding;
-		}),
-		bindings: adminBase.admin.personas.bindings.handler(async ({ context }) =>
-			context.lifecycle.conversationPolicy.listBindings(),
-		),
-		list: adminBase.admin.personas.list.handler(async ({ context }) =>
-			context.lifecycle.conversationPolicy.listPersonas(),
-		),
-		upsert: adminBase.admin.personas.upsert.handler(async ({ context, input }) => {
-			const persona = await context.lifecycle.conversationPolicy.upsertPersona(input);
-			await context.lifecycle.writeAudit({
-				action: "persona.upsert",
-				payload: { isActive: persona.isActive },
-				result: "ok",
-				targetId: persona.id,
-				targetKind: "persona",
-			});
-			return persona;
-		}),
 	},
 	prompts: {
 		list: adminBase.admin.prompts.list.handler(({ context }) => context.lifecycle.prompts.list()),

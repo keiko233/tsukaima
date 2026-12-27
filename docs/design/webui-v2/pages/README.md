@@ -80,7 +80,7 @@ Paths are under `apps/web/src` unless they start with another folder. `M/` is `r
 | forget a memory (interim) | undo | `admin.memory.update({status:"active"})`. Needs a server test; until it passes the dialog stays ([P-LB-09](library.md#memories)) |
 | clear a model role | undo | `admin.modelPolicies.set` with the previous values |
 | reset a prompt to built-in | undo | `admin.prompts.update` with the previous override |
-| set the global persona | undo if one was set, else confirm | bind the previous persona; nothing can unbind (GAP-05) |
+| set the global persona | undo | bind the previous persona, or `admin.personas.unbind({scope:"global"})` if none was set |
 | stop a goal, emergency stop (interim) | confirm | none: a cancelled goal cannot restart |
 | cancel a task, cancel a schedule (interim) | confirm | none |
 | clear expired memories (interim) | confirm | none |
@@ -99,7 +99,7 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-02 | `admin.tasks.supplyInput` gains `note?: string`, delivered to the waiting tool and audited. Neither the input waiter nor MCP elicitation can carry a note today, so it needs that path first | inbox | P3 |
 | GAP-03 | `inputRequest` gains `media?: { mediaId: string; label: string }[]` for choices between images | inbox | P3 |
 | GAP-04 | `admin.policies.reset({ conversationId })` → `{ ok }`: deactivates the conversation's active override revision (history kept) so it follows the global policy again. Policy reads expose `overridden: { conversationId, title }[]`. Implemented (no partial overrides: conversation revisions store full snapshots, and `overrideAll` writes an active revision on every conversation). | chats, settings sessions | P2 (done) |
-| GAP-05 | `admin.personas.unbind({ scope, conversationId?, userId? })` → `{ ok }` | chats, settings personas | P2 |
+| GAP-05 | `admin.personas.unbind({ scope, chatKind?, chatObjectId?, conversationId? })` → `{ ok }` (implemented for the real `persona_bindings` scopes: `global`, `chat-kind`, `chat-object`, `conversation`; no `user` scope column exists in storage) | chats, settings personas | P2 (done) |
 | GAP-06 | `MessageSummary.reference?: { kind: "goal" \| "schedule" \| "task"; id; title }` | chats | P3 |
 | GAP-07 | `admin.sessions.queue.list({ sessionId })` → `{ items: { id, text, createdAt }[] }`, `.cancel({ sessionId, id })`, `.promote({ sessionId, id })` (send now as steer), and a `queue.changed` event | workspace | P2 |
 | GAP-08 | `admin.workspace.list` items gain `proposal?: { id, state }`; `admin.workspace.proposals.submit({ sessionId })`, `.review({ proposalId, decision, note? })`, `.merge({ proposalId })` | workspace | P2 |

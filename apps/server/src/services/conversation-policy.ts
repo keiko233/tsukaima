@@ -37,9 +37,11 @@ import {
 	type PersonaBehavior,
 } from "./persona-behavior.ts";
 import {
+	deactivatePersonaBindings,
 	listOverriddenConversations,
 	PolicyConversationNotFoundError,
 	resetConversationPolicyRevision,
+	type UnbindPersonaScopeInput,
 } from "./policy-overrides.ts";
 import { PromptConflictError } from "./prompts.ts";
 
@@ -1018,6 +1020,11 @@ export class ConversationPolicyService {
 			isGlobal: isGlobal === 1,
 			personaId: input.personaId,
 		};
+	}
+
+	async unbindPersona(input: UnbindPersonaScopeInput): Promise<{ deactivatedIds: string[]; ok: true }> {
+		const { deactivatedIds } = deactivatePersonaBindings(this.#db(), input);
+		return { deactivatedIds, ok: true };
 	}
 
 	async listBindings(): Promise<PersonaBinding[]> {

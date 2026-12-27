@@ -1,6 +1,12 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { PolicyOverriddenConversation } from "@tsukaima/contracts";
-import { chatObjects, conversations, policies, type TsukaimaDatabase } from "@tsukaima/db";
+import {
+	chatObjects,
+	conversations,
+	personaBindings,
+	policies,
+	type TsukaimaDatabase,
+} from "@tsukaima/db";
 
 export class PolicyConversationNotFoundError extends Error {
 	constructor(conversationId: string) {
@@ -72,5 +78,55 @@ export function resetConversationPolicyRevision(
 			.returning({ id: policies.id })
 			.all();
 		return { hadOverride: deactivated.length > 0 };
+	});
+}
+
+export interface UnbindPersonaScopeInput {
+	readonly chatKind?: "private" | "group" | undefined;
+	readonly chatObjectId?: string | undefined;
+	readonly conversationId?: string | undefined;
+	readonly scope: "global" | "chat-kind" | "chat-object" | "conversation";
+}
+
+export function deactivatePersonaBindings(
+	database: TsukaimaDatabase,
+	input: UnbindPersonaScopeInput,
+): { deactivatedIds: string[] } {
+	if (input.scope === "chat-kind" && input.chatKind === undefined) {
+		throw new Error("chatKind is required for a chat-kind unbind");
+	}
+	if (input.scope === "chat-object" && input.chatObjectId === undefined) {
+		throw new Error("chatObjectId is required for a chat-object unbind");
+	}
+	if (input.scope === "conversation" && input.conversationId === undefined) {
+		throw new Error("conversationId is required for a conversation unbind");
+	}
+	const scopeCondition =
+		input.scope === "global"
+			? eq(personaBindings.isGlobal, 1)
+			: input.scope === "chat-kind"
+				? and(
+						eq(personaBindings.isGlobal, 0),
+						eq(personaBindings.chatKind, input.chatKind ?? "private"),
+						isNull(personaBindings.chatObjectId),
+						isNull(personaBindings.conversationId),
+					)
+				: input.scope === "chat-object"
+					? and(
+							eq(personaBindings.isGlobal, 0),
+							eq(personaBindings.chatObjectId, input.chatObjectId ?? ""),
+						)
+					: and(
+							eq(personaBindings.isGlobal, 0),
+							eq(personaBindings.conversationId, input.conversationId ?? ""),
+						);
+	return database.transaction((tx) => {
+		const deactivated = tx
+			.update(personaBindings)
+			.set({ isActive: 0 })
+			.where(and(eq(personaBindings.isActive, 1), scopeCondition))
+			.returning({ id: personaBindings.id })
+			.all();
+		return { deactivatedIds: deactivated.map((row) => row.id) };
 	});
 }

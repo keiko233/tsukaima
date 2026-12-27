@@ -67,6 +67,8 @@ import {
 	personaBindingSchema,
 	personaPromptUpdateSchema,
 	personaSummarySchema,
+	personaUnbindInputSchema,
+	personaUnbindOutputSchema,
 	personaUpsertInputSchema,
 	policyGetInputSchema,
 	policyHistoryInputSchema,
@@ -205,6 +207,10 @@ export const adminDomainContract = {
 			.meta({ audit: true }),
 		bindings: oc.output(z.array(personaBindingSchema)),
 		list: oc.output(z.array(personaSummarySchema)),
+		unbind: oc
+			.input(personaUnbindInputSchema)
+			.output(personaUnbindOutputSchema)
+			.meta({ audit: true }),
 		updatePrompt: oc
 			.input(personaPromptUpdateSchema)
 			.output(personaSummarySchema)

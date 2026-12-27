@@ -181,7 +181,7 @@ A draft surface: search Input "查找行为设置", a `Banner tone="info"` "这�
 
 **P-CH-17** The advanced groups, their fields, labels and order are the field catalog of [settings-sessions.md](settings-sessions.md#field-catalog), built in `routes/_modules/policy/` by this section and reused by settings. It holds every field of today's trigger, model, pacing and persona tabs, including self aliases and the persona editor link.
 
-**P-CH-18** A persona bound to this session cannot be unbound (no procedure): the select offers personas only, without 沿用默认, once a conversation binding exists ([GAP-05](README.md#backend-gaps)).
+**P-CH-18** The persona select includes 沿用默认, which calls `admin.personas.unbind({ scope: "conversation", conversationId })` to remove the session's active persona binding (idempotent and audited; [GAP-05](README.md#backend-gaps)).
 
 ### 关联 Related
 

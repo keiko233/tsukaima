@@ -455,6 +455,7 @@ describe("admin auth", () => {
 			"personas/bindPersona": { personaId: "persona-1", scope: "global" },
 			"personas/bindings": {},
 			"personas/list": {},
+			"personas/unbind": { scope: "global" },
 			"personas/updatePrompt": { id: "persona-1", prompt: "Sample instructions" },
 			"personas/upsert": {
 				name: "Sample",

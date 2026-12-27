@@ -145,6 +145,43 @@ export const personaBindInputSchema = z
 	})
 	.strict();
 
+export const personaUnbindInputSchema = z
+	.object({
+		chatKind: z.enum(["private", "group"]).optional(),
+		chatObjectId: z.string().trim().min(1).optional(),
+		conversationId: z.string().trim().min(1).optional(),
+		scope: z.enum(["global", "chat-kind", "chat-object", "conversation"]),
+	})
+	.strict()
+	.superRefine((input, ctx) => {
+		if (input.scope === "chat-kind" && input.chatKind === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "chatKind is required for a chat-kind unbind",
+				path: ["chatKind"],
+			});
+		}
+		if (input.scope === "chat-object" && input.chatObjectId === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "chatObjectId is required for a chat-object unbind",
+				path: ["chatObjectId"],
+			});
+		}
+		if (input.scope === "conversation" && input.conversationId === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "conversationId is required for a conversation unbind",
+				path: ["conversationId"],
+			});
+		}
+	});
+
+export const personaUnbindOutputSchema = z.object({
+	ok: z.literal(true),
+});
+export type PersonaUnbindOutput = z.infer<typeof personaUnbindOutputSchema>;
+
 export const personaBindingSchema = z.object({
 	chatKind: z.enum(["private", "group"]).nullable(),
 	chatObjectId: z.string().nullable(),
