@@ -1597,5 +1597,21 @@
 	"agent_tasks_linked_empty": "No linked active workspaces or goals.",
 	"agent_tasks_linked_workspace": "Workspace",
 	"agent_tasks_linked_goal": "Goal",
-	"agent_tasks_linked_subagent": "Subagent"
+	"agent_tasks_linked_subagent": "Subagent",
+	"ui_status_run": "Running",
+	"ui_status_wait": "Needs you",
+	"ui_status_ok": "Done",
+	"ui_status_bad": "Failed",
+	"ui_status_pause": "Paused",
+	"ui_status_queue": "Queued",
+	"ui_status_plan": "Scheduled",
+	"ui_status_off": "Cancelled",
+	"ui_status_unknown": "Uncertain",
+	"ui_status_on": "Connected",
+	"ui_field_required": "(required)",
+	"ui_select_search_placeholder": "Search…",
+	"ui_select_search_label": "Search options",
+	"ui_select_empty": "No matches",
+	"ui_chip_remove": "Remove “{name}”",
+	"ui_chip_remove_fallback": "Remove"
 }
