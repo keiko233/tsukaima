@@ -33,7 +33,8 @@ export { Input } from "./components/motion/input.tsx";
 export type { InputProps } from "./components/motion/input.tsx";
 export { Switch } from "./components/switch.tsx";
 export type { SwitchProps } from "./components/switch.tsx";
-export { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/motion/tabs.tsx";
+export { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs.tsx";
+export type { TabsProps, TabsTriggerProps } from "./components/tabs.tsx";
 export { LocaleProvider, useLocale, useMessages } from "./lib/i18n.tsx";
 export type { LocaleMessages, Messages } from "./lib/i18n.tsx";
 export { cn } from "./lib/utils.ts";
@@ -130,13 +131,6 @@ export {
 	EditorialSelectValue,
 } from "./components/editorial/select.tsx";
 export type { EditorialSelectProps } from "./components/editorial/select.tsx";
-export {
-	EditorialTabs,
-	EditorialTabsContent,
-	EditorialTabsList,
-	EditorialTabsTrigger,
-} from "./components/editorial/tabs.tsx";
-export type { EditorialTabsProps } from "./components/editorial/tabs.tsx";
 export { Resizable, ResizableHandle, ResizablePanel } from "./components/editorial/resizable.tsx";
 export type {
 	ResizableLayoutChangeDetails,

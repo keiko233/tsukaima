@@ -6,10 +6,10 @@ import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 import {
 	Alert,
 	Button,
-	EditorialTabs,
-	EditorialTabsContent,
-	EditorialTabsList,
-	EditorialTabsTrigger,
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
 	KeyValueList,
 	Skeleton,
 	StatGrid,
@@ -246,23 +246,24 @@ export function PanelHost({
 	if (ui.panels.length === 1 || hideTabs) return content;
 
 	return (
-		<EditorialTabs value={panel.id} onValueChange={handleSelect}>
-			<EditorialTabsList aria-label={plugin.name}>
+		<Tabs value={panel.id} onValueChange={handleSelect}>
+			<TabsList aria-label={plugin.name}>
 				{ui.panels.map((candidate) => (
-					<EditorialTabsTrigger
-						key={candidate.id}
-						value={candidate.id}
-						icon={candidate.icon ? <PluginPanelIconGlyph icon={candidate.icon} /> : undefined}
-					>
+					<TabsTrigger key={candidate.id} value={candidate.id}>
+						{candidate.icon ? (
+							<span aria-hidden="true" className="inline-flex shrink-0 items-center">
+								<PluginPanelIconGlyph icon={candidate.icon} />
+							</span>
+						) : null}
 						{candidate.title((key) => i18n.t(key))}
-					</EditorialTabsTrigger>
+					</TabsTrigger>
 				))}
-			</EditorialTabsList>
+			</TabsList>
 			{ui.panels.map((candidate) => (
-				<EditorialTabsContent key={candidate.id} value={candidate.id}>
+				<TabsContent key={candidate.id} value={candidate.id}>
 					{candidate.id === panel.id ? content : null}
-				</EditorialTabsContent>
+				</TabsContent>
 			))}
-		</EditorialTabs>
+		</Tabs>
 	);
 }

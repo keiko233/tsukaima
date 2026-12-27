@@ -25,10 +25,10 @@ import {
 	EditorialSelectTrigger,
 	EditorialSelectValue,
 	Switch,
-	EditorialTabs,
-	EditorialTabsContent,
-	EditorialTabsList,
-	EditorialTabsTrigger,
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
 	ExpandableRow,
 	KpiStrip,
 	PreferenceRow,
@@ -41,19 +41,19 @@ import {
 describe("editorial server rendering", () => {
 	test("renders selected tabs, checked controls and visible preference text", () => {
 		const html = renderToString(
-			<EditorialTabs value="general">
+			<Tabs value="general">
 				<EditorialPageHeader
 					eyebrow="Settings"
 					title="Preferences"
 					meta="Personal"
 					tabs={
-						<EditorialTabsList aria-label="Settings pages">
-							<EditorialTabsTrigger value="general">General</EditorialTabsTrigger>
-							<EditorialTabsTrigger value="advanced">Advanced</EditorialTabsTrigger>
-						</EditorialTabsList>
+						<TabsList aria-label="Settings pages">
+							<TabsTrigger value="general">General</TabsTrigger>
+							<TabsTrigger value="advanced">Advanced</TabsTrigger>
+						</TabsList>
 					}
 				/>
-				<EditorialTabsContent value="general">
+				<TabsContent value="general">
 					<EditorialGroup title="Appearance">
 						<PreferenceRow htmlFor="digest" label="Digest" hint="Send a weekly summary">
 							<Switch id="digest" checked onCheckedChange={() => {}} />
@@ -69,9 +69,9 @@ describe("editorial server rendering", () => {
 						/>
 						<KpiStrip items={[{ label: "Runs", value: 42, tone: "success" }]} />
 					</EditorialGroup>
-				</EditorialTabsContent>
-				<EditorialTabsContent value="advanced">Advanced preferences</EditorialTabsContent>
-			</EditorialTabs>,
+				</TabsContent>
+				<TabsContent value="advanced">Advanced preferences</TabsContent>
+			</Tabs>,
 		);
 		expect(html).toContain('<h1 class="font-semibold text-xl text-ink">Preferences</h1>');
 		expect(html).toContain('role="tablist"');

@@ -5,7 +5,7 @@ import { Database, Loader2, MessageSquare, ListTodo, X } from "lucide-react";
 import { useState } from "react";
 import type { SessionDetail, WorkspaceDetail, WorkspaceTodo } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/motion/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/tabs";
 import { TodoList } from "@tsukaima/ui/components/agents/todo-list";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -140,7 +140,6 @@ export function WorkspaceInspectorTabs({
 				) : null}
 			</div>
 			<Tabs
-				variant="underline"
 				value={effectiveSelected}
 				onValueChange={(value) => {
 					if (

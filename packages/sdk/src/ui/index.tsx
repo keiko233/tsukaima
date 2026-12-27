@@ -107,7 +107,7 @@ export {
 export { Checkbox } from "@tsukaima/ui/components/checkbox";
 export { Input } from "@tsukaima/ui/components/motion/input";
 export { Switch } from "@tsukaima/ui/components/switch";
-export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/motion/tabs";
+export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/tabs";
 export { cn } from "@tsukaima/ui/lib/utils";
 export {
 	Chip,
@@ -169,10 +169,6 @@ export {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialTabs,
-	EditorialTabsContent,
-	EditorialTabsList,
-	EditorialTabsTrigger,
 } from "@tsukaima/ui";
 export type {
 	DisclosureProps,
@@ -184,5 +180,4 @@ export type {
 	PreferenceRowProps,
 	SegmentedControlProps,
 	EditorialSelectProps,
-	EditorialTabsProps,
 } from "@tsukaima/ui";
