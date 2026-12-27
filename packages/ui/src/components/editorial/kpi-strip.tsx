@@ -39,7 +39,7 @@ export function KpiStrip({ items, className }: KpiStripProps) {
 							key={key ?? undefined}
 							className="min-w-0 px-3 first:ps-0 max-sm:nth-[even]:border-s max-sm:nth-[even]:border-border max-sm:nth-[odd]:ps-0"
 						>
-							<dt className="text-[13px] font-medium text-muted-foreground">{label}</dt>
+							<dt className="text-sm font-medium text-muted-foreground">{label}</dt>
 							<dd
 								className={cn("mt-1 truncate font-semibold text-xl tabular-nums", toneClasses[tone])}
 							>

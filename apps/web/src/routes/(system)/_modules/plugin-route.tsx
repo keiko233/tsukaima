@@ -63,7 +63,7 @@ export function PluginRoute() {
 	if (pluginsQuery.isError) {
 		return (
 			<div className="mx-auto w-full max-w-4xl px-4 pt-8 sm:px-8">
-				<p className="text-sm text-destructive">{pluginsQuery.error.message}</p>
+				<p className="text-base text-destructive">{pluginsQuery.error.message}</p>
 			</div>
 		);
 	}

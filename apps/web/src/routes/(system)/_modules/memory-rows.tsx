@@ -15,7 +15,7 @@ export function MemoryRows({
 }) {
 	if (memories.length === 0) {
 		return (
-			<p className="border-t border-border py-4 text-[11px] text-muted-foreground">{emptyLabel}</p>
+			<p className="border-t border-border py-4 text-xs text-muted-foreground">{emptyLabel}</p>
 		);
 	}
 	return (
@@ -26,7 +26,7 @@ export function MemoryRows({
 					data-memory-id={memory.id}
 					className="flex flex-col gap-1.5 border-t border-border py-3 last:border-b"
 				>
-					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-muted-foreground">
 						<span className="tracking-wide uppercase">
 							{memory.scope}/{memory.kind}
 						</span>
@@ -45,7 +45,7 @@ export function MemoryRows({
 						<span className="min-w-0 truncate text-muted-foreground">{memory.id}</span>
 						<span className="ms-auto tabular-nums text-muted-foreground">{memory.updatedAt}</span>
 					</div>
-					<p className="break-words text-sm text-ink">{memory.summary}</p>
+					<p className="break-words text-base text-ink">{memory.summary}</p>
 					{memory.content !== memory.summary ? (
 						<p className="break-words text-xs text-muted-foreground">{memory.content}</p>
 					) : null}

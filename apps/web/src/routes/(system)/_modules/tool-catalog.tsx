@@ -131,7 +131,7 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 			<DisclosureTrigger>
 				<span className="flex min-w-0 flex-col gap-1.5">
 					<span className="flex min-w-0 flex-wrap items-center gap-2">
-						<span className="truncate font-mono text-[13px] text-ink">{tool.name}</span>
+						<span className="truncate font-mono text-sm text-ink">{tool.name}</span>
 						<span className="truncate text-xs text-muted-foreground">
 							{SOURCE_LABEL[tool.sourceKind]()} · {tool.sourceLabel}
 						</span>
@@ -210,7 +210,7 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 								{m.tools_compression_no_override()}
 							</p>
 						) : null}
-						<label className="flex items-center gap-2 text-[13px] text-ink">
+						<label className="flex items-center gap-2 text-sm text-ink">
 							<EditorialSwitch
 								checked={tool.overrideEnabled}
 								disabled={tool.compressedDescription === null || toggle.isPending}
@@ -368,7 +368,7 @@ export function ToolCatalog({
 				{m.tools_compression_catalog_count({ shown: filtered.length, total: tools.length })}
 			</p>
 			{filtered.length === 0 ? (
-				<p className="py-6 text-[13px] text-muted-foreground">
+				<p className="py-6 text-sm text-muted-foreground">
 					{tools.length === 0
 						? m.tools_compression_catalog_empty_all()
 						: m.tools_compression_catalog_empty()}

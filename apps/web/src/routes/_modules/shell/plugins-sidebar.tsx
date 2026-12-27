@@ -240,7 +240,7 @@ export function PluginsSidebar({
 					</div>
 					<div className="mt-1.5 flex items-center gap-2 px-1.5">
 						<StatusDot plugin={selectedPlugin} />
-						<span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">
+						<span className="min-w-0 flex-1 truncate text-base font-semibold text-ink">
 							{title}
 						</span>
 					</div>
@@ -268,7 +268,7 @@ export function PluginsSidebar({
 											search={{ panel: panel.id }}
 											onClick={onNavigate}
 											className={cn(
-												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
+												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 												active && "bg-line2 font-medium text-ink",
 											)}
 										>
@@ -290,7 +290,7 @@ export function PluginsSidebar({
 
 	return (
 		<nav aria-label={m.nav_plugins()} className="flex min-h-0 flex-1 flex-col px-2.5 py-4">
-			<h1 className="shrink-0 px-2.5 pb-2.5 text-[15px] font-semibold text-ink">
+			<h1 className="shrink-0 px-2.5 pb-2.5 text-lg font-semibold text-ink">
 				{m.nav_plugins()}
 			</h1>
 			<div className="shrink-0 px-1 pb-2.5">
@@ -300,7 +300,7 @@ export function PluginsSidebar({
 					value={search}
 					onChange={setSearch}
 					leftIcon={<Search />}
-					classNames={{ field: "h-8 w-full rounded-lg", input: "text-[12.5px]", root: "gap-0" }}
+					classNames={{ field: "h-8 w-full rounded-lg", input: "text-sm", root: "gap-0" }}
 				/>
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto">
@@ -308,7 +308,7 @@ export function PluginsSidebar({
 					to="/plugins"
 					onClick={onNavigate}
 					className={cn(
-						"mb-1 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
+						"mb-1 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 						selectedPluginId === undefined && "bg-line2 font-medium text-ink",
 					)}
 				>
@@ -318,7 +318,7 @@ export function PluginsSidebar({
 
 				{grouped.map(({ rows, surface }) => (
 					<div key={surface} className="mt-3">
-						<div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+						<div className="px-2.5 pb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
 							{pluginSurfaceLabel(surface)}
 						</div>
 						<ul className="space-y-px">
@@ -332,7 +332,7 @@ export function PluginsSidebar({
 											params={{ pluginId: plugin.id }}
 											onClick={onNavigate}
 											className={cn(
-												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
+												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 												selected && "bg-line2 font-medium text-ink",
 											)}
 										>

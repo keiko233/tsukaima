@@ -267,7 +267,7 @@ export function StickerSettingsPanel() {
 						</Button>
 					</div>
 				</div>
-				<div className="mt-2 text-[11px] text-muted-foreground">
+				<div className="mt-2 text-xs text-muted-foreground">
 					{tokenConfigured
 						? t.t("telegram_token_status_configured")
 						: t.t("telegram_token_status_unset")}
@@ -315,7 +315,7 @@ export function StickerSettingsPanel() {
 						/>
 					</PreferenceRow>
 					{availableModels.length === 0 && !configuredCustom ? (
-						<div className="text-[11px] text-muted-foreground">{t.t("semantic_models_empty")}</div>
+						<div className="text-xs text-muted-foreground">{t.t("semantic_models_empty")}</div>
 					) : null}
 					<Button
 						disabled={savingModel}

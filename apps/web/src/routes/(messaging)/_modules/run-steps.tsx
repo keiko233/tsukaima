@@ -103,7 +103,7 @@ export function RunSegmentCard({
 	const tone = statusTone({ failure, status, working });
 	return (
 		<div className="flex w-full max-w-[46rem] flex-col items-start gap-1 rounded-lg border border-border bg-sidebar px-3 py-1.5">
-			<div className="flex min-h-8 w-full min-w-0 flex-wrap items-center gap-2 text-[12px] leading-5 text-muted-foreground">
+			<div className="flex min-h-8 w-full min-w-0 flex-wrap items-center gap-2 text-xs leading-5 text-muted-foreground">
 				<span className="font-medium text-ink">{m.run_segment_title()}</span>
 				<span>{runSegmentTriggerLabel(segment.triggerKind)}</span>
 				{tone === "completed" || tone === "working" ? null : (
@@ -128,7 +128,7 @@ export function RunSegmentCard({
 				) : null}
 			</div>
 			{failure === undefined ? null : (
-				<p className="max-w-full text-left text-[12px] leading-5 text-destructive">{failure}</p>
+				<p className="max-w-full text-left text-xs leading-5 text-destructive">{failure}</p>
 			)}
 			{open && liveTurn !== undefined && liveTurn.parts.length > 0 ? (
 				<LiveTurnPartsView

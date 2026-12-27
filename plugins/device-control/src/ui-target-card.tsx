@@ -206,21 +206,21 @@ export function DeviceTargetCard(props: {
 							}}
 						/>
 						{!frameLoaded && !frameError ? (
-							<div className="absolute inset-0 flex items-center justify-center bg-black/70 px-2 text-center text-[11px] text-white/80">
+							<div className="absolute inset-0 flex items-center justify-center bg-black/70 px-2 text-center text-xs text-white/80">
 								{t.t("preview_loading")}
 							</div>
 						) : null}
 						{frameError ? (
-							<div className="absolute inset-0 flex items-center justify-center bg-black/75 px-2 text-center text-[11px] text-amber-200">
+							<div className="absolute inset-0 flex items-center justify-center bg-black/75 px-2 text-center text-xs text-amber-200">
 								{t.t("preview_unavailable")}
 							</div>
 						) : null}
-						<span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white/90">
+						<span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white/90">
 							{target.resolution.width}x{target.resolution.height}
 						</span>
 					</button>
 				) : (
-					<div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-[11px] text-white/75">
+					<div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-white/75">
 						<Terminal className="size-4 text-white/60" />
 						<span>{t.t("preview_headless_notice")}</span>
 					</div>
@@ -236,8 +236,8 @@ export function DeviceTargetCard(props: {
 							) : (
 								<Monitor className="size-3.5 text-accent-ink" />
 							)}
-							<span className="text-sm font-medium">{target.label}</span>
-							<code className="font-mono text-[11px] text-muted-foreground">
+							<span className="text-base font-medium">{target.label}</span>
+							<code className="font-mono text-xs text-muted-foreground">
 								({target.targetId})
 							</code>
 						</div>
@@ -293,7 +293,7 @@ export function DeviceTargetCard(props: {
 					</div>
 
 					{activeAppText ? (
-						<div className="truncate font-mono text-[11px] text-muted-foreground">
+						<div className="truncate font-mono text-xs text-muted-foreground">
 							{activeAppText}
 						</div>
 					) : null}
@@ -311,7 +311,7 @@ export function DeviceTargetCard(props: {
 							</span>
 						) : null}
 						{target.capabilities.map((cap) => (
-							<code key={cap} className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px]">
+							<code key={cap} className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
 								{cap}
 							</code>
 						))}

@@ -18,7 +18,7 @@ export function InfoRow({
 	tone?: "warning" | "error";
 }) {
 	return (
-		<PreferenceRow className="text-[13px] text-ink" label={label} {...(hint == null ? {} : { hint })}>
+		<PreferenceRow className="text-sm text-ink" label={label} {...(hint == null ? {} : { hint })}>
 			<div
 				className={cn(
 					"min-w-0 text-end break-words",

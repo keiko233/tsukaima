@@ -289,19 +289,19 @@ export function VoiceCallModal(props: {
 			<div className="flex max-h-[85vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-background p-5 shadow-2xl">
 				<div className="flex items-start justify-between gap-3">
 					<div className="min-w-0">
-						<div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+						<div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
 							{m.voice_call_title()}
 						</div>
-						<h2 className="truncate text-base font-semibold text-ink">{sessionTitle}</h2>
+						<h2 className="truncate text-lg font-semibold text-ink">{sessionTitle}</h2>
 						{voiceSummary.length > 0 ? (
-							<div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+							<div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
 								{voiceSummary}
 							</div>
 						) : null}
 					</div>
 					<span
 						className={cn(
-							"shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+							"shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium",
 							phase === "speaking"
 								? "border-accent-line bg-accent-soft text-accent-ink"
 								: phase === "thinking"
@@ -412,7 +412,7 @@ export function VoiceCallModal(props: {
 					</Button>
 				</div>
 
-				<label className="flex items-center gap-1.5 self-start text-[11px] font-medium text-muted-foreground">
+				<label className="flex items-center gap-1.5 self-start text-xs font-medium text-muted-foreground">
 					<input type="checkbox" checked={copilotOpen} onChange={() => setCopilotOpen((v) => !v)} />
 					{m.realtime_copilot_title()}
 				</label>

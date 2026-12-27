@@ -76,7 +76,7 @@ export function GoalsSidebar({
 							onNavigate?.();
 						}}
 						aria-label={m.goals_new()}
-						className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
+						className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
 					>
 						<Plus className="size-3" />
 						{m.goals_new()}
@@ -91,7 +91,7 @@ export function GoalsSidebar({
 						type="button"
 						onClick={() => setStatusFilter(filter)}
 						className={cn(
-							"rounded px-2 py-0.5 text-[11px] transition-colors",
+							"rounded px-2 py-0.5 text-xs transition-colors",
 							statusFilter === filter
 								? "bg-ink text-background font-medium"
 								: "bg-sunk text-muted-foreground hover:bg-hover",
@@ -133,21 +133,21 @@ export function GoalsSidebar({
 									</span>
 									<span
 										className={cn(
-											"shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px]",
+											"shrink-0 rounded px-1.5 py-0.5 font-mono text-xs",
 											statusTone(goal.status),
 										)}
 									>
 										{goal.status}
 									</span>
 								</div>
-								<div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-									<span className="rounded bg-sunk px-1 font-mono text-[10px]">
+								<div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+									<span className="rounded bg-sunk px-1 font-mono text-xs">
 										{goal.adapterKind}
 									</span>
 									{goal.targetId ? (
-										<span className="truncate font-mono text-[10px]">{goal.targetId}</span>
+										<span className="truncate font-mono text-xs">{goal.targetId}</span>
 									) : null}
-									<span className="ml-auto font-mono text-[10px] tabular-nums">
+									<span className="ml-auto font-mono text-xs tabular-nums">
 										{goal.usage.modelTurns}/{goal.budget.maxModelTurns}
 									</span>
 								</div>

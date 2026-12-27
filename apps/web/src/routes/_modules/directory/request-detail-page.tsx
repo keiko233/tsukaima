@@ -64,7 +64,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 
 	if (request.isPending) {
 		return (
-			<div className="grid h-full place-items-center text-[12px] text-muted-foreground">
+			<div className="grid h-full place-items-center text-xs text-muted-foreground">
 				{m.loading()}
 			</div>
 		);
@@ -96,7 +96,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 
 	return (
 		<DirectoryDetailPage
-			leading={<Avatar className="size-10 text-sm" name={displayName} />}
+			leading={<Avatar className="size-10 text-base" name={displayName} />}
 			subtitle={requestKindLabel(selected.kind)}
 			title={displayName}
 			footer={
@@ -118,7 +118,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 			}
 			trailing={
 				selected.status === "pending" || selected.status === "approved" ? undefined : (
-					<span className={cn("shrink-0 text-[12px]", statusInkClass(selected.status))}>
+					<span className={cn("shrink-0 text-xs", statusInkClass(selected.status))}>
 						{requestStatusLabel(selected.status)}
 					</span>
 				)
@@ -143,24 +143,24 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 
 			{selected.comment ? (
 				<DetailSection title={m.request_comment()}>
-					<p className="py-1.5 text-[13px] leading-6 whitespace-pre-wrap text-ink">
+					<p className="py-1.5 text-sm leading-6 whitespace-pre-wrap text-ink">
 						{selected.comment}
 					</p>
 				</DetailSection>
 			) : null}
 
 			{selected.errorMessage ? (
-				<p className="text-[12px] leading-6 text-destructive">
+				<p className="text-xs leading-6 text-destructive">
 					{selected.errorMessage}
 				</p>
 			) : null}
 
 			{selected.status === "pending" ? (
 				connected ? null : (
-					<p className="text-[12px] leading-5 text-warning">{m.request_channel_offline()}</p>
+					<p className="text-xs leading-5 text-warning">{m.request_channel_offline()}</p>
 				)
 			) : (
-				<p className="text-[12px] text-muted-foreground">{m.request_already_handled()}</p>
+				<p className="text-xs text-muted-foreground">{m.request_already_handled()}</p>
 			)}
 
 			<Modal
@@ -171,7 +171,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 				title={m.request_confirm_title()}
 				description={m.request_confirm_description()}
 			>
-				<div className="mb-3 space-y-1 rounded-md bg-sunk px-2.5 py-1.5 text-[12px]">
+				<div className="mb-3 space-y-1 rounded-md bg-sunk px-2.5 py-1.5 text-xs">
 					<div className="flex justify-between gap-3">
 						<span className="text-muted-foreground">{m.request_requester()}</span>
 						<span>{displayName}</span>

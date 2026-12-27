@@ -47,7 +47,7 @@ export function EditorialPopoverDescription({
 	return (
 		<PopoverDescription
 			{...props}
-			className={cn("mt-1 text-sm text-muted-foreground", className)}
+			className={cn("mt-1 text-base text-muted-foreground", className)}
 		/>
 	);
 }

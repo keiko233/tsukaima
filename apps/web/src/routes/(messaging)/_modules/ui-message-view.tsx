@@ -155,7 +155,7 @@ function DeliveryModeBadge({ mode }: { mode: MessageDeliveryMode }) {
 		<span
 			title={m.delivery_mode()}
 			className={cn(
-				"inline-flex shrink-0 items-center rounded-md border px-1.5 text-[11px] leading-4",
+				"inline-flex shrink-0 items-center rounded-md border px-1.5 text-xs leading-4",
 				deliveryModeClass(mode),
 			)}
 		>
@@ -244,7 +244,7 @@ function MediaUnavailable({ media }: { media: MediaContent }) {
 	return (
 		<span
 			title={m.message_media_unavailable_hint()}
-			className="inline-flex items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[11px] text-muted-foreground"
+			className="inline-flex items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-xs text-muted-foreground"
 		>
 			<ImageOff className="size-3.5" />
 			{media.mediaKind === "sticker"
@@ -284,13 +284,13 @@ function MediaChip({ media }: { media: MediaContent }) {
 					className="h-8 max-w-[18rem]"
 				/>
 				{media.transcript?.trim() ? (
-					<span className="text-[11px] text-muted-foreground">{media.transcript.trim()}</span>
+					<span className="text-xs text-muted-foreground">{media.transcript.trim()}</span>
 				) : null}
 			</div>
 		);
 	}
 	return (
-		<span className="inline-flex items-center gap-1 rounded-lg bg-background px-2 py-1 text-[11px] text-muted-foreground">
+		<span className="inline-flex items-center gap-1 rounded-lg bg-background px-2 py-1 text-xs text-muted-foreground">
 			<PartIcon type={media.mediaKind} />
 			{mediaLabel(media)}
 		</span>
@@ -352,9 +352,9 @@ function ReplyPreview({
 			) : null}
 			<div className="min-w-0 flex-1">
 				{reply === undefined ? null : (
-					<div className="truncate text-[11px] font-medium text-ink">{replySender}</div>
+					<div className="truncate text-xs font-medium text-ink">{replySender}</div>
 				)}
-				<div className="line-clamp-2 break-words text-[11px] text-muted-foreground">
+				<div className="line-clamp-2 break-words text-xs text-muted-foreground">
 					{bodyPreview}
 				</div>
 			</div>
@@ -636,7 +636,7 @@ function SegmentHeader({ segment }: { segment: SegmentStatusActivityContent }) {
 			? undefined
 			: Math.round((segment.durationMs / 1_000) * 10) / 10;
 	return (
-		<div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-[12px] leading-5 text-muted-foreground">
+		<div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs leading-5 text-muted-foreground">
 			<span className="font-medium text-ink-soft">{m.run_segment_title()}</span>
 			<span>{segmentTriggerLabel(segment.triggerKind)}</span>
 			{tone === "completed" || tone === "working" ? null : (
@@ -723,13 +723,13 @@ function UserRow({
 	const showBubble = texts.length > 0 || media.length > 0 || replyLurk === undefined;
 	return (
 		<Message from={self ? "user" : "assistant"} align={self ? "end" : "start"} className="gap-2">
-			<MessageAvatar placeholder={grouped} className="size-7 text-[11px] [&_svg]:size-3">
+			<MessageAvatar placeholder={grouped} className="size-7 text-xs [&_svg]:size-3">
 				{senderName(meta).slice(0, 1).toUpperCase()}
 			</MessageAvatar>
 			<MessageContent className="gap-1">
 				{grouped ? null : (
 					<MessageHeader className="gap-1 px-0.5">
-						<span className="text-[12px] font-medium text-ink">{senderName(meta)}</span>
+						<span className="text-xs font-medium text-ink">{senderName(meta)}</span>
 						{timeIso === undefined ? null : (
 							<>
 								<time dateTime={timeIso} title={formatDateTime(timeIso)}>
@@ -809,7 +809,7 @@ function UserRow({
 					/>
 				)}
 				{self ? (
-					<MessageFooter className="min-h-4 px-0.5 text-[10px]">
+					<MessageFooter className="min-h-4 px-0.5 text-xs">
 						<span className={deliveryClass(meta?.deliveryStatus ?? "sent")}>
 							{deliveryLabel(meta?.deliveryStatus ?? "sent")}
 						</span>
@@ -857,13 +857,13 @@ function AssistantRow({
 	const hasProcess = parsed.process.length > 0 || parsed.subagents.length > 0;
 	return (
 		<Message from="assistant" align="start" className="gap-2">
-			<MessageAvatar placeholder={grouped} className="size-7 text-[11px] [&_svg]:size-3">
+			<MessageAvatar placeholder={grouped} className="size-7 text-xs [&_svg]:size-3">
 				E
 			</MessageAvatar>
 			<MessageContent className="gap-1">
 				{showHeader ? (
 					<MessageHeader className="gap-1 px-0.5">
-						<span className="text-[12px] font-medium text-ink">{senderName(meta)}</span>
+						<span className="text-xs font-medium text-ink">{senderName(meta)}</span>
 						{active && !hasProcess ? (
 							<RunStatusLabel
 								failure={effectivePhase?.failure}
@@ -948,7 +948,7 @@ function AssistantRow({
 								key={target}
 								type="button"
 								onClick={() => onRequestMode(target)}
-								className="h-6 rounded-md border border-line2 px-2 text-[12px] text-ink-soft outline-none hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
+								className="h-6 rounded-md border border-line2 px-2 text-xs text-ink-soft outline-none hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
 							>
 								{target === "steer" ? m.run_card_steer_action() : m.run_card_interrupt_action()}
 							</button>
@@ -1014,8 +1014,8 @@ export function WorkingHeader({
 }) {
 	const elapsed = phaseElapsed(phase, now);
 	return (
-		<div className="flex w-full min-w-0 items-center gap-2 px-0.5 text-[11px] text-muted-foreground">
-			<span className="text-[12px] font-medium text-ink">{m.message_sender_tsukaima()}</span>
+		<div className="flex w-full min-w-0 items-center gap-2 px-0.5 text-xs text-muted-foreground">
+			<span className="text-xs font-medium text-ink">{m.message_sender_tsukaima()}</span>
 			<RunStatusLabel
 				failure={phase?.failure}
 				phase={phase?.phase}

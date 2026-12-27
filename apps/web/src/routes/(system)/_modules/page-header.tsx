@@ -27,7 +27,7 @@ export function SystemPageHeader({
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="flex min-w-0 flex-col gap-1">
 					{eyebrow != null && <div className="text-xs text-muted-foreground">{eyebrow}</div>}
-					<h1 className="text-[22px] leading-tight font-semibold text-ink">{title}</h1>
+					<h1 className="text-xl leading-tight font-semibold text-ink">{title}</h1>
 					{meta != null && (
 						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
 							{meta}

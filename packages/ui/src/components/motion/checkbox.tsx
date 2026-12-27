@@ -133,7 +133,7 @@ export function Checkbox({
 						<span
 							id={labelId}
 							// Geist sits low in a 20px line; a 16px line lifts the text onto the control.
-							className={cn("text-sm text-ink", description && "leading-4")}
+							className={cn("text-base text-ink", description && "leading-4")}
 						>
 							{label}
 						</span>

@@ -44,11 +44,11 @@ export function Modal({ children, className, description, onOpenChange, open, ti
 		>
 			<div className="flex items-start gap-3 border-b border-border px-4 py-3">
 				<div className="min-w-0 flex-1">
-					<h2 id={titleId} className="text-[13.5px] font-semibold">
+					<h2 id={titleId} className="text-base font-semibold">
 						{title}
 					</h2>
 					{description ? (
-						<p id={descriptionId} className="mt-0.5 text-[11.5px] leading-4 text-muted-foreground">
+						<p id={descriptionId} className="mt-0.5 text-xs leading-4 text-muted-foreground">
 							{description}
 						</p>
 					) : null}

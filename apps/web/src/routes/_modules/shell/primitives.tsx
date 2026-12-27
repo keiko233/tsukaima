@@ -24,7 +24,7 @@ export function Avatar({
 		<span
 			aria-hidden="true"
 			className={cn(
-				"grid size-8 shrink-0 place-items-center rounded-lg bg-line2 text-[13px] font-medium text-ink-soft",
+				"grid size-8 shrink-0 place-items-center rounded-lg bg-line2 text-sm font-medium text-ink-soft",
 				className,
 			)}
 		>
@@ -62,7 +62,7 @@ export function SidebarEmpty({
 			<div className="mx-auto grid size-8 place-items-center rounded-lg bg-line2 text-ink-soft">
 				<Icon className="size-3.5" />
 			</div>
-			<p className="mt-2.5 text-[13px] font-medium text-ink">{title}</p>
+			<p className="mt-2.5 text-sm font-medium text-ink">{title}</p>
 			{description === undefined ? null : (
 				<p className="mt-1 text-xs leading-4 text-muted-foreground">{description}</p>
 			)}
@@ -117,7 +117,7 @@ export function SidebarSearch({
 			leftIcon={<Search />}
 			classNames={{
 				field: "h-8 rounded-lg bg-card",
-				input: "text-[13px]",
+				input: "text-sm",
 				leftIcon: "[&_svg]:size-3.5",
 				root: "gap-0",
 			}}
@@ -146,7 +146,7 @@ export function RowText({
 	return (
 		<span className="min-w-0 flex-1">
 			<span className="flex items-baseline justify-between gap-2">
-				<span className="truncate text-[13px] font-medium">{title}</span>
+				<span className="truncate text-sm font-medium">{title}</span>
 				{time === undefined ? null : (
 					<span className="shrink-0 font-mono text-xs text-muted-foreground">{time}</span>
 				)}

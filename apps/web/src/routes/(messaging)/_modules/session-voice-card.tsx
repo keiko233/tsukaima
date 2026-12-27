@@ -83,7 +83,7 @@ export function SessionVoiceOverrideCard(props: {
 					{m.session_voice_heading()}
 				</h3>
 				{personaVoiceId ? (
-					<span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-accent-ink">
+					<span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
 						{personaVoiceId}
 					</span>
 				) : null}
@@ -134,19 +134,19 @@ export function PolicyRevisionHistorySection(props: {
 		<section className="space-y-2 border-t border-border pt-3">
 			<h3 className="text-xs font-semibold text-ink">{m.policy_history()}</h3>
 			{props.history === undefined || props.history.length === 0 ? (
-				<p className="text-[11px] text-muted-foreground">{m.policy_history_empty()}</p>
+				<p className="text-xs text-muted-foreground">{m.policy_history_empty()}</p>
 			) : (
 				<ul className="space-y-1.5">
 					{props.history.map((revision) => (
 						<li
 							key={revision.id}
-							className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 text-[11px]"
+							className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs"
 						>
 							<span className="min-w-0 truncate">
 								{m.policy_version({ version: revision.policy.version })} · {revision.createdAt}
 							</span>
 							{revision.isActive ? (
-								<span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-ink">
+								<span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent-ink">
 									{m.policy_revision_active()}
 								</span>
 							) : null}

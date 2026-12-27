@@ -177,7 +177,7 @@ export function ToolCallRow({
 		</>
 	);
 	const headerClass = cn(
-		"inline-flex min-h-6 w-full min-w-0 max-w-full items-center gap-2 rounded px-1.5 text-left text-[12px] leading-5",
+		"inline-flex min-h-6 w-full min-w-0 max-w-full items-center gap-2 rounded px-1.5 text-left text-xs leading-5",
 		"text-muted-foreground",
 	);
 
@@ -202,33 +202,33 @@ export function ToolCallRow({
 			)}
 			{expandable ? (
 				<AgentDisclosure id={contentId} open={open} className="w-full">
-					<div className="mt-0.5 flex w-full flex-col gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-left text-[11px] leading-5">
+					<div className="mt-0.5 flex w-full flex-col gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-left text-xs leading-5">
 						{args.length > 0 ? (
 							<section className="flex min-w-0 flex-col gap-0.5">
-								<span className="text-[11px] text-muted-foreground">
+								<span className="text-xs text-muted-foreground">
 									{m.tool_call_input()}
 								</span>
-								<pre className="max-w-full whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-ink">
+								<pre className="max-w-full whitespace-pre-wrap break-words font-mono text-xs leading-5 text-ink">
 									{formattedArgs.code}
 								</pre>
 							</section>
 						) : null}
 						{completed ? (
 							<section className="flex min-w-0 flex-col gap-0.5">
-								<span className="text-[11px] text-muted-foreground">
+								<span className="text-xs text-muted-foreground">
 									{m.tool_call_output()}
 								</span>
 								{result.length > 0 ? (
 									<ExpandableText
 										as="pre"
 										className={cn(
-											"font-mono text-[11px] leading-5",
+											"font-mono text-xs leading-5",
 											status === "error" ? "text-destructive" : "text-muted-foreground",
 										)}
 										text={result}
 									/>
 								) : (
-									<span className="text-[11px] text-muted-foreground italic">
+									<span className="text-xs text-muted-foreground italic">
 										{m.tool_call_no_output()}
 									</span>
 								)}
@@ -236,13 +236,13 @@ export function ToolCallRow({
 						) : null}
 						{!completed && result.length > 0 ? (
 							<section className="flex min-w-0 flex-col gap-0.5">
-								<span className="text-[11px] text-muted-foreground">
+								<span className="text-xs text-muted-foreground">
 									{m.tool_call_output()}
 								</span>
 								<ExpandableText
 									as="pre"
 									className={cn(
-										"font-mono text-[11px] leading-5",
+										"font-mono text-xs leading-5",
 										longOutput ? "" : "text-muted-foreground",
 									)}
 									text={result}

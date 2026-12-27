@@ -138,7 +138,7 @@ function FloatingViewerWindow(props: {
 					<GripHorizontal className="size-3.5 shrink-0 text-muted-foreground" />
 					<span className="truncate">{target.label}</span>
 					{props.online ? null : (
-						<span className="rounded bg-destructive-soft px-1 text-[10px] text-destructive">
+						<span className="rounded bg-destructive-soft px-1 text-xs text-destructive">
 							{t.t("viewer_target_offline_short")}
 						</span>
 					)}

@@ -27,13 +27,13 @@ function TaskOutputTail({ taskId }: { readonly taskId: string }) {
 		orpc.admin.tasks.output.queryOptions({ input: { limit: 8_192, offset: 0, taskId } }),
 	);
 	if (output.isPending) {
-		return <p className="py-1 font-mono text-[11px] text-muted-foreground">{m.loading()}</p>;
+		return <p className="py-1 font-mono text-xs text-muted-foreground">{m.loading()}</p>;
 	}
-	if (output.isError) return <p className="py-1 text-[11px] text-destructive">{output.error.message}</p>;
+	if (output.isError) return <p className="py-1 text-xs text-destructive">{output.error.message}</p>;
 	const page = output.data;
 	return (
 		<div className="mt-1.5 rounded-sm border border-border bg-sunk p-2">
-			<div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+			<div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
 				<span className="font-mono tabular-nums">
 					{m.agent_tasks_output_bytes({
 						shown: String(page.content.length),
@@ -50,9 +50,9 @@ function TaskOutputTail({ taskId }: { readonly taskId: string }) {
 				</button>
 			</div>
 			{page.content.length === 0 ? (
-				<p className="text-[11px] text-muted-foreground">{m.agent_tasks_output_empty()}</p>
+				<p className="text-xs text-muted-foreground">{m.agent_tasks_output_empty()}</p>
 			) : (
-				<pre className="max-h-40 overflow-auto font-mono text-[11px] leading-4 whitespace-pre-wrap break-all text-ink">
+				<pre className="max-h-40 overflow-auto font-mono text-xs leading-4 whitespace-pre-wrap break-all text-ink">
 					{page.content}
 				</pre>
 			)}
@@ -111,7 +111,7 @@ function ActiveTaskRow({
 
 	return (
 		<div className="py-1.5 first:pt-0 last:pb-0">
-			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
 				{task.status === "running" || task.status === "queued" ? (
 					<Loader2
 						aria-hidden="true"
@@ -126,17 +126,17 @@ function ActiveTaskRow({
 				<span className="min-w-0 truncate font-mono font-medium text-ink">{task.toolName}</span>
 				<span
 					className={cn(
-						"shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
+						"shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
 						agentTaskStatusTone(task.status),
 					)}
 				>
 					{agentTaskStatusLabel(task.status)}
 				</span>
-				<span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+				<span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
 					{formatTaskElapsed(task.startedAtMs, task.createdAtMs, task.completedAtMs, now)}
 				</span>
 				{hasRatio ? (
-					<span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+					<span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
 						{progress.current}/{progress.total}
 					</span>
 				) : null}
@@ -150,7 +150,7 @@ function ActiveTaskRow({
 						type="button"
 						aria-expanded={expanded}
 						onClick={onToggleOutput}
-						className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-hover hover:text-ink"
+						className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<ChevronDown className={cn("size-3 transition-transform", expanded && "rotate-180")} />
 						{expanded ? m.agent_tasks_action_hide_output() : m.agent_tasks_action_output()}
@@ -162,7 +162,7 @@ function ActiveTaskRow({
 							variant="ghost"
 							disabled={cancel.isPending}
 							onClick={() => setCancelOpen(true)}
-							className="h-6 gap-1 px-1.5 text-[10px] text-destructive hover:text-destructive"
+							className="h-6 gap-1 px-1.5 text-xs text-destructive hover:text-destructive"
 						>
 							<Square aria-hidden="true" className="size-2.5" />
 							{m.agent_tasks_action_cancel()}
@@ -175,7 +175,7 @@ function ActiveTaskRow({
 							variant="ghost"
 							disabled={retry.isPending}
 							onClick={() => retry.mutate({ taskId: task.id })}
-							className="h-6 gap-1 px-1.5 text-[10px]"
+							className="h-6 gap-1 px-1.5 text-xs"
 						>
 							<RotateCcw aria-hidden="true" className="size-2.5" />
 							{m.agent_tasks_action_retry()}

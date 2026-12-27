@@ -46,7 +46,7 @@ export function EditorialTabsTrigger({
 		<TabsTab
 			{...props}
 			className={cn(
-				"-mb-px inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-ink data-selected:border-accent-ink data-selected:text-ink data-disabled:opacity-50",
+				"-mb-px inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 text-base font-medium text-muted-foreground hover:text-ink data-selected:border-accent-ink data-selected:text-ink data-disabled:opacity-50",
 				className,
 			)}
 		>

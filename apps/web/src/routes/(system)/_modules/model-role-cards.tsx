@@ -333,13 +333,13 @@ export function ModelRoleCards() {
 	const catalog = routingQuery.data?.catalog ?? [];
 	if (routingQuery.isError) {
 		return (
-			<p role="alert" className="text-sm text-destructive">
+			<p role="alert" className="text-base text-destructive">
 				{m.settings_models_error()}
 			</p>
 		);
 	}
 	if (catalog.length === 0) {
-		return <p className="text-sm text-muted-foreground">{m.settings_models_empty()}</p>;
+		return <p className="text-base text-muted-foreground">{m.settings_models_empty()}</p>;
 	}
 	return (
 		<>

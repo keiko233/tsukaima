@@ -47,7 +47,7 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 	const showCode = mode === "code" || selected?.status === "??";
 	const code = showCode ? entry?.code : entry?.diff;
 	return (
-		<div className="flex min-h-0 flex-1 flex-col overflow-hidden text-[12px]">
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden text-xs">
 			<div className="flex items-center justify-between border-b border-border px-3 py-1">
 				<span>{m.workspace_git_changes()}</span>
 				<Button

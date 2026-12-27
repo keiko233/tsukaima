@@ -63,13 +63,13 @@ export function GoalDetailPage() {
 						<ChevronLeft className="size-4" />
 					</Button>
 				) : null}
-				<h1 className="min-w-0 shrink truncate text-[14px] leading-6 font-semibold text-ink">
+				<h1 className="min-w-0 shrink truncate text-base leading-6 font-semibold text-ink">
 					{goal.title}
 				</h1>
-				<span className="shrink-0 rounded bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-medium text-accent-ink">
+				<span className="shrink-0 rounded bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
 					{goal.status}
 				</span>
-				<span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground sm:inline">
+				<span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">
 					{goal.adapterKind}
 					{goal.targetId ? ` · ${goal.targetId}` : ""} · {goal.stage}
 				</span>

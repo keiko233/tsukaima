@@ -56,25 +56,25 @@ function SkillRow({
 	return (
 		<ExpandableRow
 			summary={
-				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
 					<span className="font-mono">{skill.name}</span>
 					{skill.category === undefined ? null : (
-						<span className="font-mono text-[11px] text-muted-foreground">{skill.category}</span>
+						<span className="font-mono text-xs text-muted-foreground">{skill.category}</span>
 					)}
-					<span className="text-[11px] text-muted-foreground">{scopeLabel}</span>
+					<span className="text-xs text-muted-foreground">{scopeLabel}</span>
 					{skill.usage?.authoredBy === "agent" ? (
-						<span className="text-[11px] text-muted-foreground">{agentBadge}</span>
+						<span className="text-xs text-muted-foreground">{agentBadge}</span>
 					) : null}
 					{skill.usage?.stale === true ? (
-						<span className="text-[11px] text-amber-600 dark:text-amber-400">{staleBadge}</span>
+						<span className="text-xs text-amber-600 dark:text-amber-400">{staleBadge}</span>
 					) : null}
 					{usageLabel === undefined ? null : (
-						<span className="text-[11px] tabular-nums text-muted-foreground">{usageLabel}</span>
+						<span className="text-xs tabular-nums text-muted-foreground">{usageLabel}</span>
 					)}
 					{skill.enabled ? null : (
-						<span className="text-[11px] text-muted-foreground">{disabledLabel}</span>
+						<span className="text-xs text-muted-foreground">{disabledLabel}</span>
 					)}
-					<span className="min-w-0 truncate text-[11px] text-muted-foreground">
+					<span className="min-w-0 truncate text-xs text-muted-foreground">
 						{skill.description}
 					</span>
 				</span>
@@ -83,7 +83,7 @@ function SkillRow({
 			<div className="space-y-3">
 				<p className="text-xs text-muted-foreground">{skill.description}</p>
 				{metadata.length === 0 ? null : (
-					<dl className="text-[11px]">
+					<dl className="text-xs">
 						{metadata.map(([key, value]) => (
 							<div
 								key={key}
@@ -97,14 +97,14 @@ function SkillRow({
 				)}
 				{detail === null ? null : (
 					<div className="space-y-2">
-						<div className="font-mono text-[11px] text-muted-foreground">{`skill://${detail.name}/SKILL.md`}</div>
+						<div className="font-mono text-xs text-muted-foreground">{`skill://${detail.name}/SKILL.md`}</div>
 						<CodeBlock className="max-h-80">{detail.body}</CodeBlock>
 						{detail.resources.length === 0 ? null : (
 							<div>
 								{detail.resources.map((resource) => (
 									<div
 										key={resource.path}
-										className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1 font-mono text-[11px] last:border-b-0"
+										className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1 font-mono text-xs last:border-b-0"
 									>
 										<span className="break-all">{resource.path}</span>
 										<span className="tabular-nums text-muted-foreground">{resource.bytes}</span>
@@ -243,7 +243,7 @@ function SkillsPanel() {
 								className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border py-1.5 text-muted-foreground last:border-b-0"
 								key={`${diagnostic.code}:${diagnostic.name ?? ""}:${diagnostic.rootIndex ?? 0}:${diagnostic.message}`}
 							>
-								<span className="font-mono text-[11px] text-ink">{diagnostic.code}</span>
+								<span className="font-mono text-xs text-ink">{diagnostic.code}</span>
 								<span className="min-w-0 break-words">{diagnostic.message}</span>
 							</li>
 						))}

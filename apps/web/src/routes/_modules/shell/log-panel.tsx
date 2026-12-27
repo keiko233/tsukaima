@@ -162,8 +162,8 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 			<header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 pl-4">
 				<div className="flex min-w-0 items-center gap-2">
 					<Terminal className="size-4 text-muted-foreground" />
-					<h2 className="text-sm font-semibold">{m.logs_title()}</h2>
-					<kbd className="hidden rounded border border-border bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
+					<h2 className="text-base font-semibold">{m.logs_title()}</h2>
+					<kbd className="hidden rounded border border-border bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
 						{m.logs_shortcut()}
 					</kbd>
 				</div>
@@ -237,7 +237,7 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 					follow={follow}
 				/>
 			</div>
-			<footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
+			<footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
 				<span>
 					{m.diagnostics_logs_buffer({
 						capacity,

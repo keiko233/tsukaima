@@ -52,14 +52,14 @@ function CandidateCard(props: {
 				/>
 			</div>
 			<div className="min-w-0 flex-1 space-y-1">
-				<div className="truncate text-[13px] font-medium text-ink">{candidate.name}</div>
+				<div className="truncate text-sm font-medium text-ink">{candidate.name}</div>
 				{candidate.description.length > 0 ? (
-					<div className="line-clamp-2 text-[11px] text-muted-foreground">
+					<div className="line-clamp-2 text-xs text-muted-foreground">
 						{candidate.description}
 					</div>
 				) : null}
 				{candidate.sourceConversationId !== null ? (
-					<div className="truncate font-mono text-[10px] text-muted-foreground">
+					<div className="truncate font-mono text-xs text-muted-foreground">
 						{t.t("candidate_source")}: {candidate.sourceConversationId}
 					</div>
 				) : null}

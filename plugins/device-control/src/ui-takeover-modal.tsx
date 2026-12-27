@@ -290,27 +290,27 @@ export function DeviceTakeoverModal(props: {
 				<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
 					<div>
 						<div className="flex flex-wrap items-center gap-2">
-							<span className="text-sm font-semibold">{target.label}</span>
+							<span className="text-base font-semibold">{target.label}</span>
 							<code className="font-mono text-xs text-muted-foreground">{target.targetId}</code>
-							<span className="inline-flex items-center gap-1 rounded bg-sunk px-2 py-0.5 text-[11px]">
+							<span className="inline-flex items-center gap-1 rounded bg-sunk px-2 py-0.5 text-xs">
 								<Wifi className="size-3 text-accent-ink" />
 								{transportMode === "ws" ? t.t("console_stream_ws") : t.t("console_stream_rpc")}
 							</span>
-							<span className="inline-flex items-center rounded bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-medium text-accent-ink">
+							<span className="inline-flex items-center rounded bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
 								{formatStreamModeBadge(streamMode, streamCodec, t.t)}
 							</span>
 							{meta?.captureBackend ? (
-								<code className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+								<code className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 									{meta.captureBackend}
 								</code>
 							) : null}
 							{interactive ? (
-								<span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+								<span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
 									<Hand className="size-3" />
 									{t.t("preview_human_takeover_badge")}
 								</span>
 							) : (
-								<span className="inline-flex items-center gap-1 rounded bg-sunk px-2 py-0.5 text-[11px] text-muted-foreground">
+								<span className="inline-flex items-center gap-1 rounded bg-sunk px-2 py-0.5 text-xs text-muted-foreground">
 									<Eye className="size-3" />
 									{t.t("console_view_only_badge")}
 								</span>
@@ -420,7 +420,7 @@ export function DeviceTakeoverModal(props: {
 				</div>
 
 				<div className="space-y-2.5 border-t border-border bg-sunk px-4 py-3 text-xs">
-					<div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+					<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 						<span>{t.t("console_pointer_hint")}</span>
 						<span className="inline-flex items-center gap-2 font-mono">
 							{hoverCoord !== null ? (

@@ -46,7 +46,7 @@ function ResultBanner({ message, tone = "ok" }: { message: string; tone?: "neutr
 	return (
 		<p
 			className={cn(
-				"rounded-md px-2.5 py-1.5 text-[11px] leading-4",
+				"rounded-md px-2.5 py-1.5 text-xs leading-4",
 				tone === "ok" ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted-foreground",
 			)}
 		>
@@ -100,16 +100,16 @@ export function SessionCommandsView({
 		<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pt-2.5 pb-3">
 			<div className="flex items-start justify-between gap-2">
 				<div className="min-w-0">
-					<h3 className="text-[11.5px] font-semibold text-ink">
+					<h3 className="text-xs font-semibold text-ink">
 						{m.command_section_title()}
 					</h3>
-					<p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+					<p className="mt-0.5 text-xs leading-4 text-muted-foreground">
 						{m.command_section_hint()}
 					</p>
 				</div>
 				<span
 					className={cn(
-						"inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium",
+						"inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
 						isRunning
 							? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
 							: "bg-sunk text-muted-foreground",
@@ -126,7 +126,7 @@ export function SessionCommandsView({
 			</div>
 
 			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Minimize2 className="size-3.5 text-muted-foreground" />
 					<span>{m.command_compact_title()}</span>
 				</div>
@@ -153,7 +153,7 @@ export function SessionCommandsView({
 			</section>
 
 			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Brain className="size-3.5 text-muted-foreground" />
 					<span>{m.command_memory_compact_title()}</span>
 				</div>
@@ -175,7 +175,7 @@ export function SessionCommandsView({
 			</section>
 
 			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Square className="size-3.5 text-muted-foreground" />
 					<span>{m.command_abort_title()}</span>
 				</div>
@@ -193,7 +193,7 @@ export function SessionCommandsView({
 			</section>
 
 			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<RotateCcw className="size-3.5 text-muted-foreground" />
 					<span>{m.command_reset_title()}</span>
 				</div>
@@ -207,7 +207,7 @@ export function SessionCommandsView({
 				/>
 				{confirmReset ? (
 					<div className="space-y-2 rounded-md border border-destructive bg-destructive-soft p-2">
-						<p className="text-[11px] leading-4 text-destructive">
+						<p className="text-xs leading-4 text-destructive">
 							{m.command_reset_confirm_prompt()}
 						</p>
 						<div className="flex items-center gap-1.5">
@@ -252,11 +252,11 @@ export function SessionCommandsView({
 			</section>
 
 			<section className="space-y-2.5 rounded-lg border border-border bg-background p-3">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Pencil className="size-3.5 text-muted-foreground" />
 					<span>{m.command_session_title()}</span>
 				</div>
-				<label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+				<label className="flex flex-col gap-1 text-xs text-muted-foreground">
 					<span>{m.command_rename_label()}</span>
 					<div className="flex items-center gap-1.5">
 						<input
@@ -312,14 +312,14 @@ export function SessionCommandsView({
 					{archived ? m.restore() : m.archive()}
 				</Button>
 				{archiveBlockedByReceiving ? (
-					<p className="text-[11px] leading-4 text-muted-foreground">
+					<p className="text-xs leading-4 text-muted-foreground">
 						{m.command_archive_receiving_hint()}
 					</p>
 				) : null}
 
 				{confirmDelete ? (
 					<div className="space-y-2 rounded-md border border-destructive bg-destructive-soft p-2">
-						<p className="text-[11px] leading-4 text-destructive">
+						<p className="text-xs leading-4 text-destructive">
 							{m.command_delete_confirm_prompt()}
 						</p>
 						<div className="flex items-center gap-1.5">

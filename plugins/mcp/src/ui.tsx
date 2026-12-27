@@ -248,16 +248,16 @@ function ServerRow({
 			<ExpandableRow
 				className="border-t-0"
 				summary={
-					<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+					<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
 						<StatusDot level={statusLevel} />
 						<span className="break-words">{server.name}</span>
-						<span className="break-all font-mono text-[11px] text-muted-foreground">
+						<span className="break-all font-mono text-xs text-muted-foreground">
 							{transportLabel}
 						</span>
-						<span className="text-[11px] text-muted-foreground">
+						<span className="text-xs text-muted-foreground">
 							{scope} · {stateLabel(t.t, server.state)}
 						</span>
-						<span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+						<span className="font-mono text-xs tabular-nums text-muted-foreground">
 							{t.t("tools_count", { count: server.tools.length })}
 						</span>
 					</span>
@@ -288,13 +288,13 @@ function ServerRow({
 						<div className="space-y-2 text-xs">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<span className="font-medium text-ink">{oauthStatusLabel(t.t, oauth)}</span>
-								<span className="font-mono text-[11px] text-muted-foreground">
+								<span className="font-mono text-xs text-muted-foreground">
 									{oauth.grantType}
 									{oauth.clientId === undefined ? "" : ` · ${oauth.clientId}`}
 								</span>
 							</div>
 							{oauth.issuer !== undefined || oauth.scope !== undefined ? (
-								<div className="truncate text-[11px] text-muted-foreground">
+								<div className="truncate text-xs text-muted-foreground">
 									{oauth.issuer ?? ""}
 									{oauth.issuer !== undefined && oauth.scope !== undefined ? " · " : ""}
 									{oauth.scope === undefined ? "" : `${t.t("oauth_scope")}: ${oauth.scope}`}
@@ -302,12 +302,12 @@ function ServerRow({
 							) : null}
 							{oauth.status === "pending" && oauth.authorizationUrl !== undefined ? (
 								<div className="space-y-1.5 pt-1">
-									<div className="text-[11px] text-muted-foreground">
+									<div className="text-xs text-muted-foreground">
 										{t.t("oauth_pending_hint")}
 									</div>
 									<div className="flex flex-wrap items-center gap-2">
 										<a
-											className="inline-flex items-center gap-1 py-1 text-[11px] font-medium text-accent-ink hover:underline"
+											className="inline-flex items-center gap-1 py-1 text-xs font-medium text-accent-ink hover:underline"
 											href={oauth.authorizationUrl}
 											rel="noreferrer"
 											target="_blank"
@@ -370,9 +370,9 @@ function ServerRow({
 						<ul className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
 							{server.tools.map((tool) => (
 								<li key={tool.name} className="min-w-0 break-words">
-									<div className="font-mono text-[11px] font-medium">{tool.name}</div>
+									<div className="font-mono text-xs font-medium">{tool.name}</div>
 									{tool.description === undefined ? null : (
-										<div className="line-clamp-2 text-[11px] text-muted-foreground">
+										<div className="line-clamp-2 text-xs text-muted-foreground">
 											{tool.description}
 										</div>
 									)}
@@ -754,7 +754,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 							<PreferenceRow htmlFor={`${formId}-args`} label={t.t("args")} hint={t.t("args_hint")}>
 								<textarea
 									id={`${formId}-args`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									value={form.args}
 									onChange={(event) => set("args", event.target.value)}
 								/>
@@ -769,7 +769,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 							<PreferenceRow htmlFor={`${formId}-env`} label={t.t("env")} hint={t.t("env_hint")}>
 								<textarea
 									id={`${formId}-env`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									value={form.env}
 									onChange={(event) => set("env", event.target.value)}
 								/>
@@ -942,7 +942,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 											>
 												<textarea
 													id={`${formId}-oauth_private_key`}
-													className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+													className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 													value={form.oauthPrivateKey}
 													onChange={(event) => set("oauthPrivateKey", event.target.value)}
 												/>
@@ -958,7 +958,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 							>
 								<textarea
 									id={`${formId}-headers`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									value={form.headers}
 									onChange={(event) => set("headers", event.target.value)}
 								/>
@@ -1031,7 +1031,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 						/>
 					</div>
 					{loading && noServers ? (
-						<div className="text-[11px] text-muted-foreground">{t.t("loading")}</div>
+						<div className="text-xs text-muted-foreground">{t.t("loading")}</div>
 					) : filtered.length === 0 ? (
 						<EmptyState title={noServers ? t.t("no_servers") : t.t("no_matches")} />
 					) : (

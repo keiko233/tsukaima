@@ -44,7 +44,7 @@ export function EditorialDialogTitle({
 	className,
 	...props
 }: ComponentProps<typeof DialogTitle> & { className?: string }) {
-	return <DialogTitle {...props} className={cn("font-semibold text-2xl", className)} />;
+	return <DialogTitle {...props} className={cn("font-semibold text-xl", className)} />;
 }
 
 export function EditorialDialogDescription({
@@ -52,6 +52,6 @@ export function EditorialDialogDescription({
 	...props
 }: ComponentProps<typeof DialogDescription> & { className?: string }) {
 	return (
-		<DialogDescription {...props} className={cn("mt-1 text-sm text-muted-foreground", className)} />
+		<DialogDescription {...props} className={cn("mt-1 text-base text-muted-foreground", className)} />
 	);
 }

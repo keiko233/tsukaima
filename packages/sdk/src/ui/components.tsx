@@ -23,10 +23,10 @@ export function PluginPage({
 }) {
 	return (
 		<section className="flex flex-col gap-5">
-			<h2 className={embedded ? "sr-only" : "font-semibold text-2xl text-ink"}>{title}</h2>
+			<h2 className={embedded ? "sr-only" : "font-semibold text-xl text-ink"}>{title}</h2>
 			{(description != null || actions != null) && (
 				<div className="flex flex-wrap items-center justify-between gap-3">
-					{description != null && <p className="text-sm text-muted-foreground">{description}</p>}
+					{description != null && <p className="text-base text-muted-foreground">{description}</p>}
 					{actions != null && <div className="ms-auto flex items-center gap-2">{actions}</div>}
 				</div>
 			)}
@@ -183,7 +183,7 @@ export function KeyValueList({
 	className?: string;
 }) {
 	return (
-		<dl className={cn("grid text-sm sm:grid-cols-[minmax(7rem,auto)_1fr]", className)}>
+		<dl className={cn("grid text-base sm:grid-cols-[minmax(7rem,auto)_1fr]", className)}>
 			{Children.toArray(
 				items.map(({ id, label, value }) => {
 					const key = id ?? (isValidElement(label) ? label.key : String(label));
@@ -244,7 +244,7 @@ export function Alert({
 	return (
 		<div
 			role={tone === "danger" ? "alert" : "status"}
-			className={cn("px-3 py-2.5 text-sm", ALERT_STYLE[tone])}
+			className={cn("px-3 py-2.5 text-base", ALERT_STYLE[tone])}
 		>
 			<div className="flex items-start gap-2">
 				<span className="mt-0.5 shrink-0">
@@ -269,7 +269,7 @@ export function Alert({
 
 export function Spinner({ label }: { label?: string }) {
 	return (
-		<div className="flex items-center gap-2 text-sm text-muted-foreground">
+		<div className="flex items-center gap-2 text-base text-muted-foreground">
 			<Loader size={14} />
 			{label}
 		</div>
@@ -300,7 +300,7 @@ export function CodeBlock({ children, className }: { children: ReactNode; classN
 	return (
 		<pre
 			className={cn(
-				"max-h-72 overflow-auto rounded-sm border border-border bg-sunk p-3 font-mono text-[11px] leading-5 tabular-nums",
+				"max-h-72 overflow-auto rounded-sm border border-border bg-sunk p-3 font-mono text-xs leading-5 tabular-nums",
 				className,
 			)}
 		>

@@ -157,7 +157,7 @@ export function CardTitle({ as: Tag = "div", className, ...props }: CardTitlePro
 		<Tag
 			{...props}
 			data-slot="card-title"
-			className={cn("text-[13.5px] leading-snug font-semibold text-ink", className)}
+			className={cn("text-base leading-snug font-semibold text-ink", className)}
 		/>
 	);
 }
@@ -169,7 +169,7 @@ export function CardDescription({ className, ...props }: CardDescriptionProps) {
 		<p
 			{...props}
 			data-slot="card-description"
-			className={cn("text-[11.5px] leading-relaxed text-muted-foreground", className)}
+			className={cn("text-xs leading-relaxed text-muted-foreground", className)}
 		/>
 	);
 }
@@ -200,7 +200,7 @@ export function CardContent({ className, ...props }: CardContentProps) {
 		<div
 			{...props}
 			data-slot="card-content"
-			className={cn("text-[12px]", INSET_CLASS[size], className)}
+			className={cn("text-xs", INSET_CLASS[size], className)}
 		/>
 	);
 }

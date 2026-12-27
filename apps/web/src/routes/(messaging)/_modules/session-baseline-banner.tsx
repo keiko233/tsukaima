@@ -48,7 +48,7 @@ export function SessionBaselineBanner({
 				baseline.status === "failed" && "text-warning",
 			)}
 		>
-			<div className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px]">
+			<div className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 					{baseline.status === "compacting" ? (
 						<Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin text-accent-ink" />
@@ -65,10 +65,10 @@ export function SessionBaselineBanner({
 					) : (
 						<>
 							<span className="text-muted-foreground">{m.baseline_ready()}</span>
-							<span className="rounded-full border border-accent-line bg-accent-soft px-1.5 leading-4 text-[10px] font-medium text-accent-ink">
+							<span className="rounded-full border border-accent-line bg-accent-soft px-1.5 leading-4 text-xs font-medium text-accent-ink">
 								{methodLabel(baseline)}
 							</span>
-							<span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+							<span className="font-mono text-xs tabular-nums text-muted-foreground">
 								{m.baseline_chars({ chars: String(baseline.summaryChars) })}
 							</span>
 						</>
@@ -103,7 +103,7 @@ export function SessionBaselineBanner({
 				{open && summary.length > 0 ? (
 					<ExpandableText
 						as="pre"
-						className="mt-1.5 rounded-sm border border-border bg-sunk p-2 font-mono text-[11px] text-ink"
+						className="mt-1.5 rounded-sm border border-border bg-sunk p-2 font-mono text-xs text-ink"
 						text={summary}
 					/>
 				) : null}

@@ -267,7 +267,7 @@ export function StickerLibraryPanel() {
 							key={status}
 							type="button"
 							className={cn(
-								"px-2.5 py-1 text-[11px] font-medium transition-colors",
+								"px-2.5 py-1 text-xs font-medium transition-colors",
 								statusFilter === status
 									? "bg-ink text-background"
 									: "text-muted-foreground hover:bg-hover hover:text-ink",
@@ -321,7 +321,7 @@ export function StickerLibraryPanel() {
 										/>
 									</div>
 									{!item.enabled ? (
-										<span className="absolute top-1 right-1 bg-background px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
+										<span className="absolute top-1 right-1 bg-background px-1 py-0.5 text-xs font-medium text-muted-foreground">
 											{t.t("item_disabled_short")}
 										</span>
 									) : null}
@@ -341,7 +341,7 @@ export function StickerLibraryPanel() {
 							onClose={() => setSelectedItemId(null)}
 						/>
 					) : (
-						<div className="hidden border border-dashed border-border p-6 text-center text-[12px] text-muted-foreground lg:block">
+						<div className="hidden border border-dashed border-border p-6 text-center text-xs text-muted-foreground lg:block">
 							{t.t("inspector_empty")}
 						</div>
 					)}

@@ -63,7 +63,7 @@ export function TaskInputCard({
 		<div
 			className={cn(
 				"border border-amber-500/35 bg-amber-500/5",
-				compact ? "mt-1.5 rounded-md p-2 text-[11px]" : "rounded-xl p-3 text-[12px]",
+				compact ? "mt-1.5 rounded-md p-2 text-xs" : "rounded-xl p-3 text-xs",
 			)}
 		>
 			<div className="flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
@@ -79,7 +79,7 @@ export function TaskInputCard({
 					placeholder={m.agent_tasks_input_placeholder()}
 					className={cn(
 						"flex-1 rounded-sm border border-line2 bg-background px-2 font-mono text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring",
-						compact ? "h-7 min-w-[180px] text-[11px]" : "h-8 min-w-[200px] text-[12px]",
+						compact ? "h-7 min-w-[180px] text-xs" : "h-8 min-w-[200px] text-xs",
 					)}
 				/>
 				<Button type="button" size="xs" disabled={supply.isPending} onClick={() => send(true)}>

@@ -144,7 +144,7 @@ export function AiProviderCards() {
 	return (
 		<div className="flex flex-col gap-2">
 			{providersQuery.isError ? (
-				<p role="alert" className="text-sm text-destructive">
+				<p role="alert" className="text-base text-destructive">
 					{m.settings_ai_providers_error()}
 				</p>
 			) : null}

@@ -112,7 +112,7 @@ export function StickerImportPanel() {
 						key={tab}
 						type="button"
 						className={cn(
-							"px-3 py-1.5 text-[12px] font-medium transition-colors",
+							"px-3 py-1.5 text-xs font-medium transition-colors",
 							activeTab === tab
 								? "bg-ink text-background"
 								: "text-muted-foreground hover:bg-hover hover:text-ink",

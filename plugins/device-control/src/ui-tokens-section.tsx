@@ -129,7 +129,7 @@ export function DeviceTokensSection(props: {
 							<div className="text-xs font-medium">{t.t("token_once_notice")}</div>
 							<div className="space-y-1">
 								<div className="flex items-center justify-between gap-2">
-									<span className="text-[11px] font-medium text-muted-foreground">
+									<span className="text-xs font-medium text-muted-foreground">
 										{t.t("token_connect_node_label")}
 									</span>
 									<Button size="sm" variant="ghost" onClick={() => void copyCommand(nodeCommand)}>
@@ -141,7 +141,7 @@ export function DeviceTokensSection(props: {
 							</div>
 							<div className="space-y-1">
 								<div className="flex items-center justify-between gap-2">
-									<span className="text-[11px] font-medium text-muted-foreground">
+									<span className="text-xs font-medium text-muted-foreground">
 										{t.t("token_connect_linux_label")}
 									</span>
 									<Button
@@ -154,7 +154,7 @@ export function DeviceTokensSection(props: {
 									</Button>
 								</div>
 								<CodeBlock>{linuxAgentCommand}</CodeBlock>
-								<p className="text-[11px] text-muted-foreground">
+								<p className="text-xs text-muted-foreground">
 									{t.t("token_linux_service_hint")}
 								</p>
 							</div>
@@ -173,7 +173,7 @@ export function DeviceTokensSection(props: {
 							>
 								<div>
 									<span className="font-medium">{tok.name}</span>{" "}
-									<code className="font-mono text-[11px] text-muted-foreground">
+									<code className="font-mono text-xs text-muted-foreground">
 										({tok.tokenPrefix}… · {tok.scopes.join(", ")})
 									</code>
 								</div>

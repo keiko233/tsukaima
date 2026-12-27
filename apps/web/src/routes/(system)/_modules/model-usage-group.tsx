@@ -30,7 +30,7 @@ export function ModelUsageGroup() {
 
 	if (settingsQuery.isError) {
 		return (
-			<p role="alert" className="text-sm text-destructive">
+			<p role="alert" className="text-base text-destructive">
 				{settingsQuery.error.message}
 			</p>
 		);

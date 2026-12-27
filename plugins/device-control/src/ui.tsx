@@ -219,15 +219,15 @@ function DeviceOverviewPanel() {
 							<div key={node.nodeId} className="space-y-2.5 rounded-lg border border-border p-3">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<div>
-										<div className="text-sm font-medium">{node.nodeName}</div>
-										<div className="font-mono text-[11px] text-muted-foreground">
+										<div className="text-base font-medium">{node.nodeName}</div>
+										<div className="font-mono text-xs text-muted-foreground">
 											{node.nodeId} · v{node.version}
 											{node.hostname ? ` · ${node.hostname}` : ""}
 											{node.authActorId ? ` · ${node.authActorId}` : ""}
 										</div>
 									</div>
 									{node.builtin ? (
-										<span className="rounded bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-ink">
+										<span className="rounded bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-ink">
 											{t.t("builtin_host_badge")}
 										</span>
 									) : (
@@ -266,7 +266,7 @@ function DeviceOverviewPanel() {
 								key={ev.id}
 								className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-xs last:border-b-0"
 							>
-								<span className="font-mono text-[11px] text-muted-foreground">
+								<span className="font-mono text-xs text-muted-foreground">
 									[{ev.kind}] {ev.targetId}
 								</span>
 								<span>{ev.detail}</span>

@@ -67,7 +67,7 @@ export function GoalCreateForm({
 			}}
 			className="space-y-4 rounded-xl border border-border bg-card p-5"
 		>
-			<div className="text-sm font-medium">{m.goals_create_heading()}</div>
+			<div className="text-base font-medium">{m.goals_create_heading()}</div>
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div className="flex flex-col gap-1 text-xs">
 					<span className="text-muted-foreground">{m.goals_field_adapter()}</span>

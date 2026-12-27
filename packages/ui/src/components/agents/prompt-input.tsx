@@ -189,7 +189,7 @@ export function PromptInput({
 			<div
 				ref={measurementRef}
 				aria-hidden="true"
-				className="pointer-events-none invisible absolute inset-x-2 top-0 whitespace-pre-wrap px-2 text-[13.5px] leading-[22px] [overflow-wrap:break-word]"
+				className="pointer-events-none invisible absolute inset-x-2 top-0 whitespace-pre-wrap px-2 text-base leading-[22px] [overflow-wrap:break-word]"
 			>
 				{`${currentValue}\u200b`}
 			</div>
@@ -203,7 +203,7 @@ export function PromptInput({
 				{...textareaProps}
 				onChange={(event) => setValue(event.target.value)}
 				onKeyDown={handleKeyDown}
-				className="scrollbar-hide block w-full resize-none overflow-y-auto bg-transparent px-2 pt-1 text-[13.5px] leading-[22px] text-ink outline-none placeholder:text-muted-foreground"
+				className="scrollbar-hide block w-full resize-none overflow-y-auto bg-transparent px-2 pt-1 text-base leading-[22px] text-ink outline-none placeholder:text-muted-foreground"
 			/>
 
 			<div className="mt-0.5 flex min-h-7 items-center gap-1">
@@ -252,7 +252,7 @@ export function PromptInput({
 										</span>
 									) : null}
 									<span className="min-w-0">
-										<span className="block text-sm text-ink">{action.label}</span>
+										<span className="block text-base text-ink">{action.label}</span>
 										{action.description ? (
 											<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
 												{action.description}
@@ -274,7 +274,7 @@ export function PromptInput({
 					>
 						<EditorialSelectTrigger
 							aria-label={t("chooseModel")}
-							className="h-7 w-auto max-w-52 rounded-md border-0 bg-transparent px-1.5 py-0 text-[11px] hover:bg-hover"
+							className="h-7 w-auto max-w-52 rounded-md border-0 bg-transparent px-1.5 py-0 text-xs hover:bg-hover"
 						>
 							<span className="flex min-w-0 items-center gap-1.5">
 								{currentModel?.icon ? (
@@ -301,7 +301,7 @@ export function PromptInput({
 												{option.icon}
 											</span>
 										) : null}
-										<span className="min-w-0 truncate text-sm text-ink">{option.label}</span>
+										<span className="min-w-0 truncate text-base text-ink">{option.label}</span>
 									</span>
 								</EditorialSelectItem>
 							))}

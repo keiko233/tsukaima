@@ -172,7 +172,7 @@ export function PolicyDefaultsCard() {
 							<a
 								key={id}
 								href={`#${id}`}
-								className="shrink-0 text-[13px] text-muted-foreground hover:text-ink"
+								className="shrink-0 text-sm text-muted-foreground hover:text-ink"
 							>
 								{label}
 							</a>

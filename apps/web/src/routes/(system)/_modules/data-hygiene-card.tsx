@@ -61,11 +61,11 @@ function HygieneSummary({
 	return (
 		<div className="flex flex-col gap-2 py-3 text-xs">
 			{health === null ? (
-				<p className="text-[13px] text-muted-foreground">{m.hygiene_not_checked_title()}</p>
+				<p className="text-sm text-muted-foreground">{m.hygiene_not_checked_title()}</p>
 			) : health.healthy ? null : (
 				<div className="flex flex-col gap-1">
-					<p className="text-[13px] text-warning">{m.hygiene_needs_attention_title()}</p>
-					<ul className="flex list-disc flex-col gap-0.5 ps-5 text-[13px] text-warning">
+					<p className="text-sm text-warning">{m.hygiene_needs_attention_title()}</p>
+					<ul className="flex list-disc flex-col gap-0.5 ps-5 text-sm text-warning">
 						{health.reasons.map((reason) => (
 							<li key={reason}>{formatReason(reason)}</li>
 						))}
@@ -180,11 +180,11 @@ export function DataHygieneCard() {
 	const state = useQuery(orpc.admin.hygiene.status.queryOptions());
 	const settings = useQuery(orpc.admin.settings.get.queryOptions());
 	if (state.isPending) {
-		return <p className="py-6 text-[13px] text-muted-foreground">{m.hygiene_loading()}</p>;
+		return <p className="py-6 text-sm text-muted-foreground">{m.hygiene_loading()}</p>;
 	}
 	if (state.isError) {
 		return (
-			<p role="alert" className="text-[13px] text-destructive">
+			<p role="alert" className="text-sm text-destructive">
 				{state.error.message}
 			</p>
 		);

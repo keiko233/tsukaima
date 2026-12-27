@@ -186,7 +186,7 @@ export function DeviceHostAdbSection(props: {
 										? t.t("adb_key_persisted")
 										: t.t("adb_key_pending")}
 								</span>
-								<code className="font-mono text-[11px] text-muted-foreground">
+								<code className="font-mono text-xs text-muted-foreground">
 									({status.keyDir})
 								</code>
 							</div>
@@ -219,7 +219,7 @@ export function DeviceHostAdbSection(props: {
 								>
 									<div>
 										<span className="font-medium">{svc.serviceName}</span>{" "}
-										<code className="font-mono text-[11px] text-muted-foreground">
+										<code className="font-mono text-xs text-muted-foreground">
 											({svc.endpoint} ·{" "}
 											{svc.kind === "pairing"
 												? t.t("adb_mdns_kind_pair")
@@ -256,7 +256,7 @@ export function DeviceHostAdbSection(props: {
 				<div className="grid gap-3 md:grid-cols-2">
 					<div className="space-y-2.5 rounded-lg border border-border p-3">
 						<div className="text-xs font-medium">{t.t("adb_pair_card_title")}</div>
-						<p className="text-[11px] text-muted-foreground">{t.t("adb_pair_card_hint")}</p>
+						<p className="text-xs text-muted-foreground">{t.t("adb_pair_card_hint")}</p>
 						<div className="space-y-2">
 							<Input
 								className="text-xs"
@@ -293,7 +293,7 @@ export function DeviceHostAdbSection(props: {
 
 					<div className="space-y-2.5 rounded-lg border border-border p-3">
 						<div className="text-xs font-medium">{t.t("adb_connect_card_title")}</div>
-						<p className="text-[11px] text-muted-foreground">{t.t("adb_connect_card_hint")}</p>
+						<p className="text-xs text-muted-foreground">{t.t("adb_connect_card_hint")}</p>
 						<div className="space-y-2">
 							<Input
 								className="text-xs"
@@ -343,13 +343,13 @@ export function DeviceHostAdbSection(props: {
 											<span className="font-medium">
 												{saved?.label ?? dev.model ?? dev.serial}
 											</span>{" "}
-											<code className="font-mono text-[11px] text-muted-foreground">
+											<code className="font-mono text-xs text-muted-foreground">
 												({dev.serial} · {dev.state}
 												{saved ? ` · ${t.t("adb_auto_reconnect_badge")}` : ""})
 											</code>
 										</div>
 										{dev.state === "unauthorized" ? (
-											<div className="text-[11px] text-amber-600 dark:text-amber-400">
+											<div className="text-xs text-amber-600 dark:text-amber-400">
 												{t.t("adb_unauthorized_hint")}
 											</div>
 										) : null}
@@ -399,12 +399,12 @@ export function DeviceHostAdbSection(props: {
 								<div className="space-y-0.5">
 									<div>
 										<span className="font-medium">{saved.label ?? saved.endpoint}</span>{" "}
-										<code className="font-mono text-[11px] text-muted-foreground">
+										<code className="font-mono text-xs text-muted-foreground">
 											({saved.endpoint} · {t.t("adb_saved_offline")})
 										</code>
 									</div>
 									{saved.lastError ? (
-										<div className="text-[11px] text-muted-foreground">
+										<div className="text-xs text-muted-foreground">
 											{saved.lastError}
 										</div>
 									) : null}

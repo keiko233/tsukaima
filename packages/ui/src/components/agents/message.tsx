@@ -210,7 +210,7 @@ export function MessageHeader({ className, ...props }: MessageHeaderProps) {
 		<div
 			data-slot="message-header"
 			className={cn(
-				"flex items-center gap-1.5 px-1 text-[11px] leading-none text-muted-foreground",
+				"flex items-center gap-1.5 px-1 text-xs leading-none text-muted-foreground",
 				side === "end" ? "justify-end" : "justify-start",
 				className,
 			)}
@@ -226,7 +226,7 @@ export function MessageFooter({ className, ...props }: MessageFooterProps) {
 		<div
 			data-slot="message-footer"
 			className={cn(
-				"flex min-h-5 items-center gap-1 px-1 text-[11px] text-muted-foreground",
+				"flex min-h-5 items-center gap-1 px-1 text-xs text-muted-foreground",
 				side === "end" ? "justify-end" : "justify-start",
 				className,
 			)}

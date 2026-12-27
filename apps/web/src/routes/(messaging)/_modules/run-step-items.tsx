@@ -195,7 +195,7 @@ function RoundHeader({
 }) {
 	const stop = stopReasonLabel(stopReason);
 	return (
-		<div className="flex flex-wrap items-center gap-1.5 px-1.5 text-[11px] leading-4 text-muted-foreground">
+		<div className="flex flex-wrap items-center gap-1.5 px-1.5 text-xs leading-4 text-muted-foreground">
 			<span className="font-mono">{m.run_round_label({ n: roundNumber })}</span>
 			{duration === undefined ? null : (
 				<span className="font-mono tabular-nums text-muted-foreground">{durationLabel(duration)}</span>
@@ -229,7 +229,7 @@ export function ThinkingBlock({
 				type="button"
 				aria-expanded={expanded}
 				onClick={() => setOpen((value) => !value)}
-				className="inline-flex min-h-6 items-center gap-2 self-start rounded px-1.5 text-[12px] leading-5 text-muted-foreground outline-none transition-colors hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
+				className="inline-flex min-h-6 items-center gap-2 self-start rounded px-1.5 text-xs leading-5 text-muted-foreground outline-none transition-colors hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<Brain aria-hidden="true" className="size-3 shrink-0" />
 				{working === true ? (
@@ -246,7 +246,7 @@ export function ThinkingBlock({
 			</button>
 			{expanded ? (
 				<ExpandableText
-					className="ps-7 pe-1.5 text-left text-[12px] leading-5 text-muted-foreground"
+					className="ps-7 pe-1.5 text-left text-xs leading-5 text-muted-foreground"
 					text={text}
 				/>
 			) : null}
@@ -266,7 +266,7 @@ export function OutputBlock({
 }) {
 	if (text.trim().length === 0) return null;
 	return (
-		<div className="max-w-full px-1.5 text-left text-[12px] leading-5 text-muted-foreground">
+		<div className="max-w-full px-1.5 text-left text-xs leading-5 text-muted-foreground">
 			<MessageText
 				className={markdown ? "" : "inline"}
 				markdown={markdown}
@@ -313,7 +313,7 @@ function toolRow(tool: AnyTool, key: string): RunCardRow {
 function failureRow(text: string, key: string): RunCardRow {
 	return {
 		key,
-		node: <p className="max-w-full px-1.5 text-left text-[12px] leading-5 text-destructive">{text}</p>,
+		node: <p className="max-w-full px-1.5 text-left text-xs leading-5 text-destructive">{text}</p>,
 	};
 }
 

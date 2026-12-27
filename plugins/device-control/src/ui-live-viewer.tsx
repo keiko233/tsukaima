@@ -87,22 +87,22 @@ export function DeviceLiveViewer(props: {
 						src={frameSrc}
 					/>
 				) : (
-					<div className="absolute inset-0 flex items-center justify-center px-3 text-center text-[11px] text-white/75">
+					<div className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs text-white/75">
 						{meta?.frameUnavailableReason ?? t.t("preview_loading")}
 					</div>
 				)}
 
 				<div className="pointer-events-none absolute left-1.5 top-1.5 flex flex-wrap items-center gap-1">
-					<span className="inline-flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white/85">
+					<span className="inline-flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white/85">
 						<Eye className="size-3" />
 						{t.t("console_view_only_badge")}
 					</span>
-					<span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
+					<span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-xs text-white/85">
 						{badge}
 					</span>
 					{insecureFallback ? (
 						<span
-							className="pointer-events-auto inline-flex items-center gap-1 rounded bg-amber-500/85 px-1.5 py-0.5 text-[10px] font-medium text-black"
+							className="pointer-events-auto inline-flex items-center gap-1 rounded bg-amber-500/85 px-1.5 py-0.5 text-xs font-medium text-black"
 							title={t.t("viewer_insecure_hint")}
 						>
 							<TriangleAlert className="size-3" />
@@ -110,7 +110,7 @@ export function DeviceLiveViewer(props: {
 						</span>
 					) : null}
 				</div>
-				<span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white/85">
+				<span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 font-mono text-xs text-white/85">
 					{meta !== null
 						? `${meta.nativeResolution.width}x${meta.nativeResolution.height}`
 						: `${target.resolution.width}x${target.resolution.height}`}
@@ -119,11 +119,11 @@ export function DeviceLiveViewer(props: {
 			</div>
 
 			{showControls ? (
-				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-neutral-900 px-2 py-1 text-[11px] text-white/80">
+				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-neutral-900 px-2 py-1 text-xs text-white/80">
 					<label className="inline-flex items-center gap-1.5">
 						<span>{t.t("viewer_fps")}</span>
 						<select
-							className="rounded border border-white/15 bg-neutral-800 px-1 py-0.5 text-[11px] text-white"
+							className="rounded border border-white/15 bg-neutral-800 px-1 py-0.5 text-xs text-white"
 							value={effectiveFps}
 							onChange={(event) => setFps(Number(event.target.value) as ConsoleStreamFps)}
 						>

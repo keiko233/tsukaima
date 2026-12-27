@@ -60,10 +60,10 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-	xs: "h-6 px-2 text-[11px] gap-1 rounded-md",
-	sm: "h-7 px-2.5 text-[12px] gap-1.5 rounded-md",
-	md: "h-8 px-3.5 text-[13px] gap-1.5 rounded-lg",
-	lg: "h-10 px-5 text-sm gap-2 rounded-lg",
+	xs: "h-6 px-2 text-xs gap-1 rounded-md",
+	sm: "h-7 px-2.5 text-xs gap-1.5 rounded-md",
+	md: "h-8 px-3.5 text-sm gap-1.5 rounded-lg",
+	lg: "h-10 px-5 text-base gap-2 rounded-lg",
 	icon: "h-8 w-8 rounded-md",
 	iconSm: "h-6 w-6 rounded-md",
 	iconLg: "h-9 w-9 rounded-lg",

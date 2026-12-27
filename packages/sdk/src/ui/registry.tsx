@@ -116,7 +116,7 @@ function MemoryReview({ definition, t }: DeclarativeUiRenderProps) {
 			{items.length === 0 ? (
 				<EmptyState title="No memories to review" />
 			) : (
-				<ul className="flex flex-col gap-2 text-sm">
+				<ul className="flex flex-col gap-2 text-base">
 					{items.map((item, index) => (
 						<li key={index} className="rounded-lg border border-border px-3 py-2">
 							{typeof item === "object" && item !== null
@@ -155,7 +155,7 @@ function TaskList({ definition, t }: DeclarativeUiRenderProps) {
 			{items.length === 0 ? (
 				<EmptyState title="No tasks" />
 			) : (
-				<ul className="flex flex-col gap-2 text-sm">
+				<ul className="flex flex-col gap-2 text-base">
 					{items.map((item, index) => {
 						const record = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
 						return (

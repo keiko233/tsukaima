@@ -73,7 +73,7 @@ export function Switch({
 					</motion.div>
 				</motion.button>
 				{label ? (
-					<label htmlFor={id} className="cursor-pointer text-sm text-ink">
+					<label htmlFor={id} className="cursor-pointer text-base text-ink">
 						{label}
 					</label>
 				) : null}

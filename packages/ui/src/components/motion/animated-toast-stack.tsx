@@ -419,7 +419,7 @@ const ToastItem = memo(function ToastItem({
 								>
 									<p
 										className={cn(
-											"truncate text-sm font-medium leading-5 text-ink",
+											"truncate text-base font-medium leading-5 text-ink",
 											classNames?.title,
 										)}
 									>

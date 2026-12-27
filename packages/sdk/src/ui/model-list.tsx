@@ -35,8 +35,8 @@ function Chip({ children, muted = false }: { children: string; muted?: boolean }
 		<span
 			className={
 				muted
-					? "shrink-0 rounded-full bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-					: "shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-ink"
+					? "shrink-0 rounded-full bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+					: "shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-ink"
 			}
 		>
 			{children}
@@ -89,9 +89,9 @@ export function CompactModelRow({
 					onCheckedChange={onToggleEnabled}
 				/>
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-					<span className="max-w-56 truncate font-mono text-[13px] font-medium">{title}</span>
+					<span className="max-w-56 truncate font-mono text-sm font-medium">{title}</span>
 					{model.name === undefined ? null : (
-						<span className="max-w-48 truncate font-mono text-[11px] text-muted-foreground">
+						<span className="max-w-48 truncate font-mono text-xs text-muted-foreground">
 							{model.id}
 						</span>
 					)}
@@ -259,7 +259,7 @@ export function ModelGroupSection({
 			<button
 				type="button"
 				aria-expanded={!collapsed}
-				className="flex w-full items-center gap-2 border-t border-border py-2 text-start text-[13px] font-medium text-muted-foreground hover:text-ink"
+				className="flex w-full items-center gap-2 border-t border-border py-2 text-start text-sm font-medium text-muted-foreground hover:text-ink"
 				onClick={onToggle}
 			>
 				{collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}

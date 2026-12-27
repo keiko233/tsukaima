@@ -81,7 +81,7 @@ export function SpeechStreamTokensSection(props: { readonly realtimeStreamPath: 
 		<PluginSection title={t.t("stream_tokens_heading")}>
 			<div className="space-y-3">
 				<p className="text-xs text-muted-foreground">{t.t("stream_tokens_subheading")}</p>
-				<div className="rounded border border-border bg-sunk px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+				<div className="rounded border border-border bg-sunk px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
 					{t.t("stream_endpoint_label")}: <span className="text-ink">{wsPath}</span>
 				</div>
 				<div className="flex flex-wrap items-center gap-2">
@@ -121,7 +121,7 @@ export function SpeechStreamTokensSection(props: { readonly realtimeStreamPath: 
 							>
 								<div>
 									<span className="font-medium">{tok.name}</span>{" "}
-									<code className="font-mono text-[11px] text-muted-foreground">
+									<code className="font-mono text-xs text-muted-foreground">
 										({tok.tokenPrefix}… · {tok.scopes.join(", ")})
 									</code>
 								</div>

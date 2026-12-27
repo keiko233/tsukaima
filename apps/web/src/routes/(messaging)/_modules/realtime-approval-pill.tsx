@@ -47,15 +47,15 @@ export function RealtimeApprovalPill(props: RealtimeApprovalPillProps) {
 				control.expired ? "border-border bg-sunk" : "border-amber-500/40 bg-amber-500/10",
 			)}
 		>
-			<div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+			<div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
 				<ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" />
 				{m.realtime_copilot_approval_title()}
 			</div>
-			<p className="text-[11px] leading-4 text-muted-foreground">
+			<p className="text-xs leading-4 text-muted-foreground">
 				{approvalHint(control, resolving)}
 			</p>
 			{detail !== null && detail.length > 0 ? (
-				<p className="break-words text-[11px] leading-4 text-ink">{detail}</p>
+				<p className="break-words text-xs leading-4 text-ink">{detail}</p>
 			) : null}
 			<div className="flex items-center justify-end gap-1.5">
 				<Button

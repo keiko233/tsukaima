@@ -102,7 +102,7 @@ export function RunStatusLabel({
 				{statusToneLabel({ failure, phase, status, working })}
 			</span>
 			{working && elapsedSeconds !== undefined ? (
-				<span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+				<span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
 					{elapsedSeconds}s
 				</span>
 			) : null}

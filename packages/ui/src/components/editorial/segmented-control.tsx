@@ -41,7 +41,7 @@ export function SegmentedControl<Value extends string>({
 					value={option.value}
 					{...(option.disabled === undefined ? {} : { disabled: option.disabled })}
 					className={cn(
-						"rounded-md px-3 text-[13px] text-muted-foreground hover:text-ink data-checked:bg-line2 data-checked:text-ink data-disabled:opacity-50",
+						"rounded-md px-3 text-sm text-muted-foreground hover:text-ink data-checked:bg-line2 data-checked:text-ink data-disabled:opacity-50",
 						size === "sm" ? "min-h-6" : "min-h-7",
 					)}
 				>

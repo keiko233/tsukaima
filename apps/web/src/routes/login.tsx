@@ -68,7 +68,7 @@ function LoginPage() {
 						width={1680}
 						height={460}
 					/>
-					<div className="text-[10.5px] text-muted-foreground">{m.auth_sign_in_subtitle()}</div>
+					<div className="text-xs text-muted-foreground">{m.auth_sign_in_subtitle()}</div>
 				</div>
 				{configured ? (
 					<form
@@ -102,7 +102,7 @@ function LoginPage() {
 						</Button>
 					</form>
 				) : (
-					<p className="text-sm leading-relaxed text-muted-foreground">{m.auth_not_configured()}</p>
+					<p className="text-base leading-relaxed text-muted-foreground">{m.auth_not_configured()}</p>
 				)}
 			</div>
 		</div>

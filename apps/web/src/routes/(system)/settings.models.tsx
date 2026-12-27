@@ -29,7 +29,7 @@ function MultimodalPluginLinks() {
 					className="flex items-center justify-between gap-4 border-t border-border py-3 first:border-t-0"
 				>
 					<div className="min-w-0">
-						<span className="block truncate text-[13px] font-medium text-ink">{plugin.name}</span>
+						<span className="block truncate text-sm font-medium text-ink">{plugin.name}</span>
 						<span className="block truncate font-mono text-xs text-muted-foreground">
 							{plugin.id}
 						</span>

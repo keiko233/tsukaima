@@ -335,7 +335,7 @@ function VideoGenerationPanel() {
 				>
 					<textarea
 						id={`${formId}-generate-description`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						value={form.generateToolDescription}
 						onChange={(event) => set("generateToolDescription", event.target.value)}
 					/>
@@ -347,7 +347,7 @@ function VideoGenerationPanel() {
 				>
 					<textarea
 						id={`${formId}-status-description`}
-						className="min-h-16 w-full rounded-md border border-border bg-background px-2.5 py-2 text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="min-h-16 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						value={form.statusToolDescription}
 						onChange={(event) => set("statusToolDescription", event.target.value)}
 					/>
@@ -359,7 +359,7 @@ function VideoGenerationPanel() {
 				>
 					<textarea
 						id={`${formId}-constraints`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						value={form.promptConstraints}
 						onChange={(event) => set("promptConstraints", event.target.value)}
 					/>
@@ -428,7 +428,7 @@ function VideoGenerationPanel() {
 
 			<PluginSection title={t.t("available_models")}>
 				<div className="mb-2 flex items-center justify-between gap-2">
-					<span className="text-[11px] text-muted-foreground">
+					<span className="text-xs text-muted-foreground">
 						{t.t("models_count", { count: models.length })}
 					</span>
 					<Button
@@ -442,11 +442,11 @@ function VideoGenerationPanel() {
 					</Button>
 				</div>
 				{loadingModels ? (
-					<div className="text-[11px] text-muted-foreground">{t.t("loading_models")}</div>
+					<div className="text-xs text-muted-foreground">{t.t("loading_models")}</div>
 				) : models.length === 0 ? (
 					<EmptyState title={t.t("no_models")} />
 				) : (
-					<ul className="space-y-1 text-[11.5px]">
+					<ul className="space-y-1 text-xs">
 						{models.map((model) => (
 							<li
 								key={`${model.providerId}:${model.id}`}
@@ -474,11 +474,11 @@ function VideoGenerationPanel() {
 					</Button>
 				</div>
 				{loadingTasks ? (
-					<div className="text-[11px] text-muted-foreground">{t.t("loading_tasks")}</div>
+					<div className="text-xs text-muted-foreground">{t.t("loading_tasks")}</div>
 				) : tasks.length === 0 ? (
 					<EmptyState title={t.t("no_tasks")} />
 				) : (
-					<ul className="space-y-1 text-[11.5px]">
+					<ul className="space-y-1 text-xs">
 						{tasks.map((task) => (
 							<li
 								key={task.taskId}

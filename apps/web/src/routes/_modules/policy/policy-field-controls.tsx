@@ -17,9 +17,9 @@ import {
 } from "./policy-draft";
 
 export const fieldClass =
-	"h-8 w-full rounded-md border border-line2 bg-card px-2.5 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-[invalid=true]:border-destructive";
+	"h-8 w-full rounded-md border border-line2 bg-card px-2.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-[invalid=true]:border-destructive";
 export const textareaClass =
-	"min-h-16 w-full resize-y rounded-md border border-line2 bg-card px-2.5 py-1.5 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+	"min-h-16 w-full resize-y rounded-md border border-line2 bg-card px-2.5 py-1.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export function Field({
 	children,
@@ -31,7 +31,7 @@ export function Field({
 	label: string;
 }) {
 	return (
-		<label className="preference-row flex min-w-0 flex-col gap-1.5 border-b border-border py-3 text-[13px] text-ink last:border-b-0">
+		<label className="preference-row flex min-w-0 flex-col gap-1.5 border-b border-border py-3 text-sm text-ink last:border-b-0">
 			<span>{label}</span>
 			{children}
 			{hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
@@ -50,7 +50,7 @@ export function Toggle({
 }) {
 	const id = useId();
 	return (
-		<PreferenceRow label={label} htmlFor={id} className="text-[13px]">
+		<PreferenceRow label={label} htmlFor={id} className="text-sm">
 			<EditorialSwitch id={id} aria-label={label} checked={checked} onCheckedChange={onChange} />
 		</PreferenceRow>
 	);
@@ -77,7 +77,7 @@ export function PolicySelectField<Value extends string>({
 			htmlFor={id}
 			hint={hint}
 			{...(hintId === undefined ? {} : { hintId })}
-			className="text-[13px]"
+			className="text-sm"
 		>
 			<EditorialSelect value={value} onValueChange={onValueChange}>
 				<EditorialSelectTrigger

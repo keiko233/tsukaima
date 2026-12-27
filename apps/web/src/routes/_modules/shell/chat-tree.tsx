@@ -339,7 +339,7 @@ export function ChatTree({
 	return (
 		<>
 			<div className="flex items-center justify-between px-3 pb-1">
-				<span className="text-sm font-semibold">{m.tab_chats()}</span>
+				<span className="text-base font-semibold">{m.tab_chats()}</span>
 				<Button
 					variant="ghost"
 					size="xs"
@@ -435,7 +435,7 @@ export function ChatTree({
 													>
 														<span className="min-w-0 flex-1">
 															<span className="flex min-w-0 items-baseline gap-1.5">
-																<span className="truncate text-[13px] font-medium">
+																<span className="truncate text-sm font-medium">
 																	{session.title}
 																</span>
 																{linked !== undefined && linked.active > 0 ? (

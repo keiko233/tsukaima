@@ -46,7 +46,7 @@ export function SettingsSidebar({ onNavigate }: { readonly onNavigate: () => voi
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 	return (
 		<nav aria-label={m.nav_settings()} className="flex min-h-0 flex-1 flex-col px-2.5 py-4">
-			<h1 className="shrink-0 px-2.5 pb-3.5 text-[15px] font-semibold text-ink">
+			<h1 className="shrink-0 px-2.5 pb-3.5 text-lg font-semibold text-ink">
 				{m.nav_settings()}
 			</h1>
 			<div className="min-h-0 flex-1 overflow-y-auto">
@@ -63,7 +63,7 @@ export function SettingsSidebar({ onNavigate }: { readonly onNavigate: () => voi
 											aria-current={selected ? "page" : undefined}
 											onClick={onNavigate}
 											className={cn(
-												"flex h-8 w-full items-center rounded-md px-2.5 text-[13px] outline-none transition-colors",
+												"flex h-8 w-full items-center rounded-md px-2.5 text-sm outline-none transition-colors",
 												"text-ink-soft hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink",
 												selected && "bg-line2 font-medium text-ink",
 											)}

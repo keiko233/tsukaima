@@ -14,7 +14,7 @@ type GoalInspectorTab = "overview" | "events";
 
 function BudgetRow({ label, value }: { label: string; value: string }) {
 	return (
-		<div className="flex justify-between font-mono text-[11px]">
+		<div className="flex justify-between font-mono text-xs">
 			<span>{label}</span>
 			<span>{value}</span>
 		</div>
@@ -33,7 +33,7 @@ function Overview({ goal }: { goal: GoalRecord }) {
 	return (
 		<div className="space-y-4 p-3.5 text-xs">
 			<section>
-				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
 					{m.goals_field_objective()}
 				</div>
 				<p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{goal.objective}</p>
@@ -43,24 +43,24 @@ function Overview({ goal }: { goal: GoalRecord }) {
 					</p>
 				) : null}
 				{goal.failureReason ? (
-					<p className="mt-2 rounded bg-destructive-soft px-2.5 py-1.5 font-mono text-[11px] text-destructive">
+					<p className="mt-2 rounded bg-destructive-soft px-2.5 py-1.5 font-mono text-xs text-destructive">
 						{goal.failureReason}
 					</p>
 				) : null}
 			</section>
 			{notebookLink ? (
 				<section className="space-y-1.5">
-					<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+					<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
 						{m.goals_notebook_label()}
 					</div>
 					<div className="flex items-center justify-between gap-2">
-						<code className="min-w-0 break-all font-mono text-[11px] text-ink">
+						<code className="min-w-0 break-all font-mono text-xs text-ink">
 							{notebookLink.key}
 						</code>
 						<Link
 							to="/memories"
 							search={notebookLink.search}
-							className="shrink-0 text-[11px] font-medium text-accent-ink underline-offset-4 hover:underline"
+							className="shrink-0 text-xs font-medium text-accent-ink underline-offset-4 hover:underline"
 						>
 							{m.goals_notebook_open()}
 						</Link>
@@ -69,7 +69,7 @@ function Overview({ goal }: { goal: GoalRecord }) {
 			) : null}
 			<GoalRecoveryCard goal={goal} />
 			<section className="space-y-1.5">
-				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
 					{m.goals_budget_heading()}
 				</div>
 				<BudgetRow label="turns" value={`${usage.modelTurns} / ${budget.maxModelTurns}`} />

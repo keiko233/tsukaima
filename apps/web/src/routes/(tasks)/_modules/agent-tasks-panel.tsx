@@ -51,7 +51,7 @@ export function TasksTabBar({
 					aria-selected={activeTab === "live"}
 					onClick={() => go("live")}
 					className={cn(
-						"cursor-pointer border-b-2 px-3 pb-2 text-[13px] font-medium transition-colors",
+						"cursor-pointer border-b-2 px-3 pb-2 text-sm font-medium transition-colors",
 						activeTab === "live"
 							? "border-ink text-ink"
 							: "border-transparent text-muted-foreground hover:text-ink",
@@ -65,7 +65,7 @@ export function TasksTabBar({
 					aria-selected={activeTab === "schedules"}
 					onClick={() => go("schedules")}
 					className={cn(
-						"cursor-pointer border-b-2 px-3 pb-2 text-[13px] font-medium transition-colors",
+						"cursor-pointer border-b-2 px-3 pb-2 text-sm font-medium transition-colors",
 						activeTab === "schedules"
 							? "border-ink text-ink"
 							: "border-transparent text-muted-foreground hover:text-ink",
@@ -92,13 +92,13 @@ function linkedKindLabel(kind: AgentTaskLinkedAgentProjection["kind"]): string {
 function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProjection }) {
 	const content = (
 		<>
-			<span className="shrink-0 rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+			<span className="shrink-0 rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 				{linkedKindLabel(agent.kind)}
 			</span>
-			<span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
+			<span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
 				{agent.title}
 			</span>
-			<span className="shrink-0 font-mono text-[11px] text-muted-foreground">{agent.status}</span>
+			<span className="shrink-0 font-mono text-xs text-muted-foreground">{agent.status}</span>
 		</>
 	);
 	if (agent.kind === "workspace") {
@@ -185,7 +185,7 @@ export function AgentTasksPanel() {
 	return (
 		<div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 sm:px-5">
 			<div className="flex flex-wrap items-center gap-2">
-				<h1 className="text-[20px] font-semibold text-ink">{m.agent_tasks_title()}</h1>
+				<h1 className="text-xl font-semibold text-ink">{m.agent_tasks_title()}</h1>
 				<div className="ms-auto flex flex-wrap items-center gap-2">
 					<div className="w-36">
 						<FieldSelect
@@ -236,7 +236,7 @@ export function AgentTasksPanel() {
 
 			{linkedAgents.length > 0 ? (
 				<section className="rounded-xl border border-border bg-card p-3">
-					<h2 className="mb-1.5 text-[12px] font-medium text-muted-foreground">
+					<h2 className="mb-1.5 text-xs font-medium text-muted-foreground">
 						{m.agent_tasks_linked_heading()}
 					</h2>
 					<div className="divide-y divide-border">
@@ -248,13 +248,13 @@ export function AgentTasksPanel() {
 			) : null}
 
 			{query.isPending ? (
-				<p className="text-[13px] text-muted-foreground">{m.loading()}</p>
+				<p className="text-sm text-muted-foreground">{m.loading()}</p>
 			) : query.isError ? (
-				<p className="text-[13px] text-destructive">{m.agent_tasks_load_failed()}</p>
+				<p className="text-sm text-destructive">{m.agent_tasks_load_failed()}</p>
 			) : tasks.length === 0 && selectedTaskId === undefined ? (
 				<div className="rounded-xl border border-dashed border-border py-10 text-center">
-					<p className="text-[14px] font-semibold text-ink">{m.agent_tasks_empty_title()}</p>
-					<p className="mt-1 text-[12px] text-muted-foreground">{m.agent_tasks_empty()}</p>
+					<p className="text-base font-semibold text-ink">{m.agent_tasks_empty_title()}</p>
+					<p className="mt-1 text-xs text-muted-foreground">{m.agent_tasks_empty()}</p>
 				</div>
 			) : (
 				<div className="grid gap-5 lg:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
@@ -273,19 +273,19 @@ export function AgentTasksPanel() {
 									)}
 								>
 									<div className="flex items-center justify-between gap-2">
-										<span className="min-w-0 truncate font-mono text-[12px] font-medium text-ink">
+										<span className="min-w-0 truncate font-mono text-xs font-medium text-ink">
 											{task.toolName}
 										</span>
 										<span
 											className={cn(
-												"shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
+												"shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
 												agentTaskStatusTone(task.status),
 											)}
 										>
 											{agentTaskStatusLabel(task.status)}
 										</span>
 									</div>
-									<div className="flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+									<div className="flex items-center justify-between gap-2 font-mono text-xs text-muted-foreground">
 										<span className="truncate">{agentTaskDriverLabel(task.driver)}</span>
 										<span className="shrink-0 tabular-nums">
 											{formatTaskElapsed(
@@ -302,7 +302,7 @@ export function AgentTasksPanel() {
 					</div>
 					<div className="min-w-0">
 						{selectedTaskId === undefined ? (
-							<p className="py-6 text-[12px] text-muted-foreground">
+							<p className="py-6 text-xs text-muted-foreground">
 								{m.agent_tasks_select_hint()}
 							</p>
 						) : (

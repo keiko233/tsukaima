@@ -187,7 +187,7 @@ export function SpeechProfilesSection(props: {
 									className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3"
 								>
 									<div>
-										<div className="text-sm font-medium">
+										<div className="text-base font-medium">
 											{profile.name}{" "}
 											<code className="font-mono text-xs text-muted-foreground">
 												({profile.id})

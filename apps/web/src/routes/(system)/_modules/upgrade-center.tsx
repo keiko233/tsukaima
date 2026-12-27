@@ -335,7 +335,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 						)}
 						{latest.mode === "workspace" && latest.workspaceSessionId !== null ? (
 							<PreferenceRow
-								className="text-[13px] text-ink"
+								className="text-sm text-ink"
 								label={m.upgrade_proposal_required()}
 							>
 								<div className="flex justify-end">

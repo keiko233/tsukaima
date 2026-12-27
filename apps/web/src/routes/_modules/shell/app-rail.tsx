@@ -47,7 +47,7 @@ const RAIL_ITEM_CLASS =
 const RAIL_ACTIVE_CLASS = "bg-line2 text-ink";
 
 const TAB_ITEM_CLASS =
-	"relative flex min-h-11 flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"relative flex min-h-11 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function destinationActive(destination: RailDestination, pathname: string): boolean {
 	if (destination === "/") return pathname === "/" || pathname.startsWith("/chat/");
@@ -60,7 +60,7 @@ function destinationActive(destination: RailDestination, pathname: string): bool
 function RailBadge({ count }: { count: number }) {
 	if (count <= 0) return null;
 	return (
-		<span className="absolute -top-0.5 -right-1 grid min-w-3.5 place-items-center rounded-full bg-ink px-1 font-mono text-[9px] leading-3.5 tabular-nums text-background">
+		<span className="absolute -top-0.5 -right-1 grid min-w-3.5 place-items-center rounded-full bg-ink px-1 font-mono text-xs leading-3.5 tabular-nums text-background">
 			{count > 99 ? "99+" : count}
 		</span>
 	);
@@ -152,7 +152,7 @@ function TabLink({
 			<Icon className="size-5" aria-hidden="true" />
 			{label}
 			{badge !== undefined && badge > 0 ? (
-				<span className="absolute top-1.5 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-[10px] text-background">
+				<span className="absolute top-1.5 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-xs text-background">
 					{badge > 99 ? "99+" : badge}
 				</span>
 			) : null}

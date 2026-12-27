@@ -542,7 +542,7 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 				</Field>
 			</div>
 			<div className="preference-row flex flex-col gap-1.5 border-b border-border py-3 last:border-b-0">
-				<span className="text-[13px] text-ink">{m.policy_compaction_preset()}</span>
+				<span className="text-sm text-ink">{m.policy_compaction_preset()}</span>
 				<div className="flex flex-wrap gap-1.5">
 					{(Object.keys(conversationCompactionPresets) as ConversationCompactionPreset[]).map(
 						(id) => (

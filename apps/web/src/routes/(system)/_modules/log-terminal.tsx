@@ -131,7 +131,7 @@ export function LogTerminal({ className, emptyLabel, entries, follow }: LogTermi
 					{emptyLabel}
 				</p>
 			) : (
-				<pre className="m-0 min-w-max py-2 font-mono text-[11px] leading-5">
+				<pre className="m-0 min-w-max py-2 font-mono text-xs leading-5">
 					<code>
 						{entries.map((entry, lineIndex) => {
 							const line = tokens?.[lineIndex];

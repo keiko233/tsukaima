@@ -87,7 +87,7 @@ function TagsEditor({ sessionId, tags }: { sessionId: string; tags: string[] }) 
 				value={value}
 				onChange={(event) => setValue(event.target.value)}
 				aria-label={m.workspace_tags()}
-				className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			/>
 			<Button type="submit" size="xs" variant="ghost" disabled={update.isPending}>
 				{m.save()}
@@ -125,7 +125,7 @@ export function WorkspaceInspectorTabs({
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-				<h2 className="text-[13px] font-semibold text-ink">{m.inspector_title()}</h2>
+				<h2 className="text-sm font-semibold text-ink">{m.inspector_title()}</h2>
 				{onClose ? (
 					<Button
 						type="button"
@@ -161,19 +161,19 @@ export function WorkspaceInspectorTabs({
 					<TabsList className="w-full justify-between gap-0">
 						<TabsTrigger
 							value="context"
-							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-[11px] font-normal"
+							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-xs font-normal"
 						>
 							{m.workspace_inspector_context()}
 						</TabsTrigger>
 						<TabsTrigger
 							value="model"
-							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-[11px] font-normal"
+							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-xs font-normal"
 						>
 							{m.inspector_tab_model()}
 						</TabsTrigger>
 						<TabsTrigger
 							value="todos"
-							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-[11px] font-normal"
+							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-xs font-normal"
 						>
 							<span className="inline-flex items-center gap-1">
 								{m.workspace_inspector_todos()}
@@ -182,14 +182,14 @@ export function WorkspaceInspectorTabs({
 						</TabsTrigger>
 						<TabsTrigger
 							value="sessions"
-							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-[11px] font-normal"
+							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-xs font-normal"
 						>
 							{m.workspace_inspector_sessions()}
 						</TabsTrigger>
 						{isNonCoding ? null : (
 							<TabsTrigger
 								value="git"
-								className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-[11px] font-normal"
+								className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-xs font-normal"
 							>
 								Git
 							</TabsTrigger>
@@ -197,14 +197,14 @@ export function WorkspaceInspectorTabs({
 						{isNonCoding ? null : (
 							<TabsTrigger
 								value="data"
-								className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-[11px] font-normal"
+								className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-xs font-normal"
 							>
 								{m.workspace_inspector_data()}
 							</TabsTrigger>
 						)}
 						<TabsTrigger
 							value="schedules"
-							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-[11px] font-normal"
+							className="min-h-0 flex-1 justify-center px-0.5 pt-1 pb-1.5 text-xs font-normal"
 						>
 							{m.tasks_inspector_tab()}
 						</TabsTrigger>
@@ -213,28 +213,28 @@ export function WorkspaceInspectorTabs({
 				<TabsContent value="context" className="mt-0 flex min-h-0 flex-1 flex-col">
 					<div className="border-b border-border px-3 py-2">
 						<div className="flex items-center justify-between gap-2">
-							<span className="truncate text-[13px] font-medium text-ink">
+							<span className="truncate text-sm font-medium text-ink">
 								{workspace?.workspace.title ?? session.title}
 							</span>
 							{workspaceKind === "sandbox" ? (
-								<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+								<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 text-xs text-muted-foreground">
 									{m.workspace_sandbox_badge()}
 								</span>
 							) : workspaceKind === "maintenance" ? (
-								<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+								<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 text-xs text-muted-foreground">
 									{m.workspace_maintenance_badge()}
 								</span>
 							) : null}
 							<span
 								className={cn(
-									"shrink-0 text-[11px]",
+									"shrink-0 text-xs",
 									workspaceStatusClass(workspace?.workspace.taskStatus ?? null),
 								)}
 							>
 								{workspaceStatusLabel(workspace?.workspace.taskStatus ?? null)}
 							</span>
 						</div>
-						<div className="mt-1 line-clamp-2 text-[12px] text-muted-foreground">
+						<div className="mt-1 line-clamp-2 text-xs text-muted-foreground">
 							{workspace?.workspace.goal ?? m.workspace_goal_missing()}
 						</div>
 						<div className="mt-1.5">
@@ -253,14 +253,14 @@ export function WorkspaceInspectorTabs({
 				</TabsContent>
 				<TabsContent value="todos" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
 					{todoItems.length === 0 ? (
-						<p className="text-[11px] text-muted-foreground">{m.workspace_todo_empty()}</p>
+						<p className="text-xs text-muted-foreground">{m.workspace_todo_empty()}</p>
 					) : (
 						<TodoList items={todoItems} defaultOpen />
 					)}
 				</TabsContent>
 				<TabsContent value="sessions" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
 					{(workspace?.references ?? []).length === 0 ? (
-						<p className="text-[11px] text-muted-foreground">{m.workspace_references_empty()}</p>
+						<p className="text-xs text-muted-foreground">{m.workspace_references_empty()}</p>
 					) : (
 						<div className="space-y-1.5">
 							{(workspace?.references ?? []).map((reference) => (
@@ -270,14 +270,14 @@ export function WorkspaceInspectorTabs({
 								>
 									<div className="flex items-center gap-1.5">
 										<MessageSquare className="size-3 text-muted-foreground" />
-										<span className="min-w-0 flex-1 truncate text-[11px] text-ink">
+										<span className="min-w-0 flex-1 truncate text-xs text-ink">
 											{reference.title}
 										</span>
-										<span className="shrink-0 text-[11px] text-muted-foreground">
+										<span className="shrink-0 text-xs text-muted-foreground">
 											{reference.kind}
 										</span>
 									</div>
-									<div className="mt-1 font-mono text-[11px] text-muted-foreground">
+									<div className="mt-1 font-mono text-xs text-muted-foreground">
 										{reference.sessionId}
 									</div>
 								</div>
@@ -286,18 +286,18 @@ export function WorkspaceInspectorTabs({
 					)}
 				</TabsContent>
 				<TabsContent value="data" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
-					<div className="flex items-center gap-1.5 text-[11px] font-medium text-ink">
+					<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 						<Database className="size-3.5 text-muted-foreground" />
 						{m.workspace_sql_readonly()}
 					</div>
-					<p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
+					<p className="mt-1.5 text-xs leading-4 text-muted-foreground">
 						{m.workspace_sql_empty()}
 					</p>
-					<div className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-ink">
+					<div className="mt-3 flex items-center gap-1.5 text-xs font-medium text-ink">
 						<ListTodo className="size-3.5 text-muted-foreground" />
 						{m.workspace_sql_tables()}
 					</div>
-					<div className="mt-1.5 space-y-1 font-mono text-[11px] text-muted-foreground">
+					<div className="mt-1.5 space-y-1 font-mono text-xs text-muted-foreground">
 						{[
 							"coding_tasks",
 							"coding_proposals",

@@ -49,7 +49,7 @@ export function RuntimeMaintenanceCard() {
 		<EditorialGroup framed title={m.runtime_maintenance_title()}>
 			{active ? (
 				<div className="flex flex-col gap-0.5 border-b border-border py-3 text-xs text-warning">
-					<div className="text-[13px]">
+					<div className="text-sm">
 						{status.mode === "update" ? m.runtime_update_pending() : m.runtime_restart_pending()}
 					</div>
 					<div className="font-mono tabular-nums">

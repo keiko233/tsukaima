@@ -97,7 +97,7 @@ export function RunCard({
 				aria-controls={bodyId}
 				aria-expanded={view.open}
 				onClick={() => setUserOpen(!view.open)}
-				className="flex min-h-11 w-full items-center gap-2.5 px-3 text-left text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
+				className="flex min-h-11 w-full items-center gap-2.5 px-3 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
 			>
 				{working || tone !== undefined ? <RunCardGlyph tone={tone} working={working} /> : null}
 				<span className={cn("shrink-0 font-mono", tone === "failed" ? "text-destructive" : "text-ink")}>
@@ -127,7 +127,7 @@ export function RunCard({
 							<button
 								type="button"
 								onClick={() => setShowAll(true)}
-								className="w-full rounded px-1.5 py-1 text-left text-[12px] text-muted-foreground outline-none hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+								className="w-full rounded px-1.5 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 							>
 								{m.run_card_earlier({ n: view.hidden })}
 							</button>

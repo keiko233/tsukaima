@@ -74,12 +74,12 @@ export function PluginProblemsSection({
 				<div className="flex flex-col gap-1">
 					<p
 						className={
-							problem.tone === "amber" ? "text-[13px] text-warning" : "text-[13px] text-destructive"
+							problem.tone === "amber" ? "text-sm text-warning" : "text-sm text-destructive"
 						}
 					>
 						{problem.text}
 					</p>
-					{message ? <p className="text-[13px]">{message}</p> : null}
+					{message ? <p className="text-sm">{message}</p> : null}
 					{status.message ? (
 						<p className="whitespace-pre-wrap text-xs text-muted-foreground">{status.message}</p>
 					) : null}
@@ -142,7 +142,7 @@ function ChipRow({ label, items }: { label: string; items: readonly string[] }) 
 	if (items.length === 0) return null;
 	return (
 		<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5 border-t border-border py-3 first:border-t-0">
-			<span className="w-24 shrink-0 text-[13px] text-ink">{label}</span>
+			<span className="w-24 shrink-0 text-sm text-ink">{label}</span>
 			<span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
 				{items.map((item) => (
 					<code
@@ -173,7 +173,7 @@ export function PluginCapabilitiesSection({ plugin }: { plugin: PluginRow }) {
 					className="size-3.5 transition-transform group-open:rotate-90"
 				/>
 				<span>{m.plugins_capabilities_toggle()}</span>
-				<span className="font-mono text-[11px] text-muted-foreground">({count})</span>
+				<span className="font-mono text-xs text-muted-foreground">({count})</span>
 			</summary>
 			<EditorialGroup framed>
 					<ChipRow items={plugin.tools} label={m.plugins_facts_tools()} />
@@ -200,7 +200,7 @@ export class PanelBoundary extends Component<
 		return (
 			<Alert tone="danger" title={m.plugins_panel_error()}>
 				<div className="flex flex-col gap-2">
-					<p className="font-mono text-[11px]">{this.state.error}</p>
+					<p className="font-mono text-xs">{this.state.error}</p>
 					<Button size="sm" variant="secondary" onClick={() => this.setState({ error: null })}>
 						{m.plugins_panel_retry()}
 					</Button>

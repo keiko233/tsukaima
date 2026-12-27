@@ -268,7 +268,7 @@ export function TodoList({
 				className="group flex h-11 w-full items-center gap-2.5 rounded-2xl px-3.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<TodoHeaderIcon complete={allComplete} />
-				<h3 className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+				<h3 className="min-w-0 flex-1 truncate text-base font-medium text-ink">
 					{title ?? t("title")}
 				</h3>
 				<span
@@ -329,7 +329,7 @@ export function TodoList({
 											<span className="sr-only">{t(STATUS_MESSAGE[status])}: </span>
 											<span
 												className={cn(
-													"min-w-0 flex-1 truncate text-sm leading-5",
+													"min-w-0 flex-1 truncate text-base leading-5",
 													status === "pending" && "text-muted-foreground",
 													status === "in-progress" && "text-ink",
 													status === "completed" && "text-muted-foreground",
@@ -355,7 +355,7 @@ export function TodoList({
 												</span>
 											</span>
 											{item.detail ? (
-												<span className="shrink-0 text-sm text-muted-foreground">
+												<span className="shrink-0 text-base text-muted-foreground">
 													{item.detail}
 												</span>
 											) : null}
@@ -365,7 +365,7 @@ export function TodoList({
 							</AnimatePresence>
 						</ol>
 					) : (
-						<p className="px-1.5 py-2 text-sm text-muted-foreground">{t("empty")}</p>
+						<p className="px-1.5 py-2 text-base text-muted-foreground">{t("empty")}</p>
 					)}
 				</div>
 			</AgentDisclosure>

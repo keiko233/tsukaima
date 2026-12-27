@@ -9,7 +9,7 @@ export function ProjectFilterChip({
 	readonly projectId: string;
 }) {
 	return (
-		<span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card py-0.5 pr-1 pl-2.5 text-[11px] text-muted-foreground">
+		<span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card py-0.5 pr-1 pl-2.5 text-xs text-muted-foreground">
 			<span className="shrink-0">{m.memories_filter_project()}</span>
 			<span className="min-w-0 truncate font-mono text-ink" title={projectId}>
 				{projectId}

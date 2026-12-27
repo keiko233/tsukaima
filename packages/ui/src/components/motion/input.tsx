@@ -98,7 +98,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 			{label ? (
 				<label
 					htmlFor={id}
-					className={cn("px-1 text-[11.5px] font-medium text-ink", classNames?.label)}
+					className={cn("px-1 text-xs font-medium text-ink", classNames?.label)}
 				>
 					{label}
 				</label>
@@ -146,7 +146,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 						onBlur?.(event);
 					}}
 					className={cn(
-						"peer h-full w-full bg-transparent text-[13px] leading-5 text-ink caret-ink outline-none",
+						"peer h-full w-full bg-transparent text-sm leading-5 text-ink caret-ink outline-none",
 						"placeholder:text-muted-foreground",
 						leftIcon ? "pl-8" : "pl-3",
 						rightSlot || success ? "pr-8" : "pr-3",

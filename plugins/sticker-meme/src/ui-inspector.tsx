@@ -60,7 +60,7 @@ export function JobProgressCard(props: { readonly job: JobProgressRow }) {
 				{...(job.total === null ? {} : { total: job.total })}
 			/>
 			{subtext !== undefined ? (
-				<div className="text-[11px] text-muted-foreground">{subtext}</div>
+				<div className="text-xs text-muted-foreground">{subtext}</div>
 			) : null}
 		</div>
 	);
@@ -86,14 +86,14 @@ export function StickerMediaPreview(props: {
 	}
 	if (item.mediaId.length === 0) {
 		return (
-			<span className="px-1 text-center text-[10px] text-muted-foreground">
+			<span className="px-1 text-center text-xs text-muted-foreground">
 				{t.t("status_missing")}
 			</span>
 		);
 	}
 	if (failed) {
 		return (
-			<span className="px-1 text-center text-[10px] text-muted-foreground">
+			<span className="px-1 text-center text-xs text-muted-foreground">
 				{t.t("preview_failed")}
 			</span>
 		);
@@ -181,8 +181,8 @@ export function StickerInspector(props: {
 		<aside className="flex flex-col gap-4 border border-border bg-background p-4 lg:sticky lg:top-4">
 			<div className="flex items-start justify-between gap-2">
 				<div className="min-w-0">
-					<div className="truncate text-[13px] font-medium text-ink">{item.name}</div>
-					<div className="mt-0.5 text-[11px] text-muted-foreground">
+					<div className="truncate text-sm font-medium text-ink">{item.name}</div>
+					<div className="mt-0.5 text-xs text-muted-foreground">
 						{t.t("item_usage", { count: String(item.useCount) })} · {t.t("item_score")}{" "}
 						{item.score.toFixed(2)}
 					</div>
@@ -197,7 +197,7 @@ export function StickerInspector(props: {
 			</div>
 
 			{item.semantic !== undefined ? (
-				<div className="border-t border-border pt-2.5 text-[11px] text-muted-foreground">
+				<div className="border-t border-border pt-2.5 text-xs text-muted-foreground">
 					<span className="font-medium text-ink">{t.t("semantic_source")}:</span>{" "}
 					{item.semantic.source} ({item.semantic.confidence.toFixed(2)})
 					{item.semantic.labels.length > 0 ? (
@@ -205,7 +205,7 @@ export function StickerInspector(props: {
 							{item.semantic.labels.map((label) => (
 								<span
 									key={label}
-									className="border border-border bg-sunk px-1.5 py-0.5 text-[10px] text-ink"
+									className="border border-border bg-sunk px-1.5 py-0.5 text-xs text-ink"
 								>
 									{label}
 								</span>

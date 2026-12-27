@@ -213,7 +213,7 @@ export function DeviceHostLinuxSshSection(props: {
 						<div className="space-y-1 text-xs">
 							<div className="font-medium">{t.t("ssh_binary_missing")}</div>
 							{status.error ? (
-								<div className="font-mono text-[11px] opacity-80">{status.error}</div>
+								<div className="font-mono text-xs opacity-80">{status.error}</div>
 							) : null}
 						</div>
 					</Alert>
@@ -223,7 +223,7 @@ export function DeviceHostLinuxSshSection(props: {
 							<Server className="size-3" />
 							{status.sshVersion ?? "OpenSSH"} · {t.t("adb_ready")}
 						</span>
-						<span className="rounded bg-sunk px-2 py-0.5 font-mono text-[11px]">
+						<span className="rounded bg-sunk px-2 py-0.5 font-mono text-xs">
 							{t.t(
 								status.allowRemoteShell ? "ssh_shell_enabled_badge" : "ssh_shell_disabled_badge",
 							)}
@@ -243,8 +243,8 @@ export function DeviceHostLinuxSshSection(props: {
 								{t.t("ssh_copy_pubkey")}
 							</Button>
 						</div>
-						<p className="text-[11px] text-muted-foreground">{t.t("ssh_pubkey_hint")}</p>
-						<code className="block break-all rounded bg-background p-2 font-mono text-[11px]">
+						<p className="text-xs text-muted-foreground">{t.t("ssh_pubkey_hint")}</p>
+						<code className="block break-all rounded bg-background p-2 font-mono text-xs">
 							{status.publicKey}
 						</code>
 					</div>
@@ -255,7 +255,7 @@ export function DeviceHostLinuxSshSection(props: {
 				<div className="space-y-2.5 rounded-lg border border-border p-3">
 					<div>
 						<div className="text-xs font-medium">{t.t("ssh_connect_card_title")}</div>
-						<p className="text-[11px] text-muted-foreground">{t.t("ssh_connect_card_hint")}</p>
+						<p className="text-xs text-muted-foreground">{t.t("ssh_connect_card_hint")}</p>
 					</div>
 					<div className="grid gap-2 sm:grid-cols-3">
 						<Input
@@ -313,22 +313,22 @@ export function DeviceHostLinuxSshSection(props: {
 											<div className="space-y-0.5">
 												<div className="flex flex-wrap items-center gap-1.5">
 													<span className="font-medium">{host.label ?? host.hostId}</span>
-													<code className="font-mono text-[11px] text-muted-foreground">
+													<code className="font-mono text-xs text-muted-foreground">
 														({host.username}@{host.endpoint})
 													</code>
 													<span
-														className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${host.connected ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted-foreground"}`}
+														className={`rounded px-1.5 py-0.5 font-mono text-xs ${host.connected ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted-foreground"}`}
 													>
 														{host.state}
 													</span>
 													{host.desktopSession ? (
-														<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px]">
+														<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
 															{host.desktopSession}
 															{host.desktopDisplay ? `:${host.desktopDisplay}` : ""}
 														</span>
 													) : null}
 													{host.waydroid?.available ? (
-														<span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-accent-ink">
+														<span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
 															<Smartphone className="size-2.5" />
 															Waydroid:{host.waydroid.sessionState}
 															{host.waydroid.containerIp ? ` (${host.waydroid.containerIp})` : ""}
@@ -336,7 +336,7 @@ export function DeviceHostLinuxSshSection(props: {
 													) : null}
 												</div>
 												{host.lastError ? (
-													<div className="text-[11px] text-destructive">{host.lastError}</div>
+													<div className="text-xs text-destructive">{host.lastError}</div>
 												) : null}
 											</div>
 											<div className="flex flex-wrap items-center gap-1.5">

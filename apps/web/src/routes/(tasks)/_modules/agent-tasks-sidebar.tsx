@@ -87,7 +87,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-2.5 pt-2 pb-1.5">
 				<div className="flex items-center justify-between gap-2">
-					<span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
+					<span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
 						<Activity aria-hidden="true" className="size-3.5 text-muted-foreground" />
 						{m.agent_tasks_title()}
 					</span>
@@ -112,7 +112,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 									: "ghost"
 							}
 							onClick={() => patchSearch({ status: status === "all" ? undefined : status })}
-							className="h-6 rounded-md px-2 text-[11px]"
+							className="h-6 rounded-md px-2 text-xs"
 						>
 							{status === "all" ? m.agent_tasks_filter_all() : agentTaskStatusLabel(status)}
 						</Button>
@@ -159,19 +159,19 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 								)}
 							>
 								<span className="flex min-w-0 items-center justify-between gap-2">
-									<span className="min-w-0 truncate font-mono text-[12px] font-medium text-ink">
+									<span className="min-w-0 truncate font-mono text-xs font-medium text-ink">
 										{task.toolName}
 									</span>
 									<span
 										className={cn(
-											"shrink-0 rounded px-1 py-0.5 text-[10px] font-medium",
+											"shrink-0 rounded px-1 py-0.5 text-xs font-medium",
 											agentTaskStatusTone(task.status),
 										)}
 									>
 										{agentTaskStatusLabel(task.status)}
 									</span>
 								</span>
-								<span className="flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+								<span className="flex items-center justify-between gap-2 font-mono text-xs text-muted-foreground">
 									<span className="truncate">{agentTaskDriverLabel(task.driver)}</span>
 									<span className="shrink-0 tabular-nums">
 										{formatTaskElapsed(task.startedAtMs, task.createdAtMs, task.completedAtMs, now)}
@@ -204,7 +204,7 @@ export function TasksUnifiedSidebar({
 		});
 	const tabClass = (tab: TasksTab) =>
 		cn(
-			"cursor-pointer rounded px-2 py-1 text-[11px] font-medium transition-colors",
+			"cursor-pointer rounded px-2 py-1 text-xs font-medium transition-colors",
 			activeTab === tab
 				? "bg-background text-ink shadow-xs"
 				: "text-muted-foreground hover:text-ink",

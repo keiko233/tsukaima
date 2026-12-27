@@ -13,7 +13,7 @@ import { InlineError } from "../../_modules/shell/primitives";
 function loginRow(control: ReactNode, hint?: ReactNode) {
 	return (
 		<PreferenceRow
-			className="text-[13px] text-ink"
+			className="text-sm text-ink"
 			label={m.github_title()}
 			{...(hint == null ? {} : { hint })}
 		>
@@ -100,7 +100,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 		return (
 			<>
 				<PreferenceRow
-					className="text-[13px] text-ink"
+					className="text-sm text-ink"
 					label={`${m.github_login_signed_in()} ${status.login}`}
 					hint={<span className="font-mono tabular-nums">{meta}</span>}
 				>
@@ -127,12 +127,12 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 		return (
 			<PreferenceRow
 				align="start"
-				className="text-[13px] text-ink"
+				className="text-sm text-ink"
 				label={m.github_login_code_hint()}
 				hint={m.github_login_waiting()}
 			>
 				<div className="flex flex-col items-end gap-1">
-					<code className="font-mono text-sm font-semibold tabular-nums">{device.userCode}</code>
+					<code className="font-mono text-base font-semibold tabular-nums">{device.userCode}</code>
 					<a
 						className="font-mono text-xs text-accent-ink underline underline-offset-4"
 						href={device.verificationUri}
@@ -283,7 +283,7 @@ export function GitHubActivityCard() {
 							{pulls.data.map((pull) => (
 								<li
 									key={pull.number}
-									className="flex flex-wrap items-center gap-2 py-2 text-[13px]"
+									className="flex flex-wrap items-center gap-2 py-2 text-sm"
 								>
 									<span className="font-mono text-xs tabular-nums text-muted-foreground">
 										#{pull.number}
