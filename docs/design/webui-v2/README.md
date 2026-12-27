@@ -12,11 +12,11 @@ Binding design for the Tsukaima WebUI, the shared UI package, the plugin SDK UI 
 | [components-controls.md](components-controls.md) | buttons and form controls | `C-BTN-` … |
 | [components-overlays.md](components-overlays.md) | dialogs, menus, toasts, save bar, palette | `C-DLG-` … |
 | [components-content.md](components-content.md) | status, headers, rows, groups, run ledger, states | `C-STS-` … |
-| `pages/<name>.md` (added later) | one screen or screen family | per file |
+| [pages/](pages/README.md) | one screen or screen family per file, data bindings, build split, backend gaps | `PG-` `GAP-` `P-*-` |
 
 1. Read this file, foundations, the component files you use, then your page file.
 2. Visual boards are kept outside the repository and are identified by name (for example `SettingsPolicy`, `MInbox`). The boards show structure and appearance with synthetic sample data.
-3. When a board and this spec disagree, the spec wins; report the disagreement in the pull request. When the backend cannot provide something a board shows, keep the structure, omit that part, and report it. Never render sample data or a control that does nothing.
+3. A spec may deviate from a board on purpose; it says so where it does. A board and spec disagreement that is not listed as a deliberate deviation is not the implementer's to decide: report it in the pull request and to the design owner, and do not silently pick one. Until it is answered, build what the spec says. When the backend cannot provide something a board shows, keep the structure, omit that part, and report it. Never render sample data or a control that does nothing.
 4. Reviews cite rule ids. A rule changes only by a pull request that edits this spec.
 
 ## Principles
@@ -53,7 +53,7 @@ Binding design for the Tsukaima WebUI, the shared UI package, the plugin SDK UI 
 | --- | --- |
 | UNDO-01 | A reversible action runs at once and shows a toast with **撤销 / Undo** for 8 s; hover or focus pauses the timer. No confirmation dialog. |
 | UNDO-02 | Undo calls a real inverse operation on the server. Delaying the original action in the browser is not allowed. If there is no inverse, the action is irreversible. |
-| CONF-01 | Only irreversible actions, and actions that reach outside this server (approve, reject, send, upgrade, restart), ask for confirmation, using [ConfirmDialog](components-overlays.md#confirmdialog). |
+| CONF-01 | Only irreversible actions, and actions that reach outside this server (approve, reject, send, upgrade, restart), ask for confirmation, using [ConfirmDialog](components-overlays.md#confirmdialog). A detail view that shows the target and the effect next to the buttons counts as that confirmation for actions that stay on this server. |
 | CONF-02 | The title names the object; the body says what is lost, with counts, and what is unaffected; the confirm button repeats the verb and noun. |
 | CONF-03 | When a reversible alternative exists (archive instead of delete), offer it as the second button. |
 | CONF-04 | Privileged or destructive actions go through the existing audit surface. The UI adds no other path. |
@@ -210,7 +210,7 @@ Derived from `apps/web/src/routes`. **RT-01** Every old URL keeps working throug
 | `/goals` | `/tasks/goals` | |
 | `/goals/$goalId` | `/tasks/goals/$goalId` | |
 | `/memories` | `/library/memories` | keeps `projectId`, `scope`, `status` |
-| — | `/library` → `/library/media`, `/library/media/$mediaId` | new; needs a media listing API (IA-04) |
+| — | `/library` → `/library/media`, `/library/media/$mediaId` | new; data from `admin.media` (`list`, `facets`, `get`); search as the [library page](pages/library.md) lists it |
 | `/plugins/sticker-meme` | `/library/stickers` | keeps `panel`, `view` |
 | `/users` | `/contacts?filter=people` | |
 | `/users/$userId` | `/contacts/people/$userId` | |
@@ -232,8 +232,9 @@ Derived from `apps/web/src/routes`. **RT-01** Every old URL keeps working throug
 | `/settings/channels` | `/plugins?surface=channel` | unchanged redirect |
 | `/settings/memories` | `/library/memories` | |
 | `/settings/plugins`, `/settings/plugins/$pluginId` | `/plugins`, `/plugins/$pluginId` | unchanged redirects |
+| — | `/dev/components` | new: component gallery, not in navigation |
 
-A route moves in the same layer as the page that replaces it, so no layer of the stack redirects to a page that does not exist.
+A route moves as soon as its target can show an existing page, and no layer of the stack redirects to a page that does not exist. The shell layer moves those routes ([P-SH-06](pages/shell.md#frames)); the rest arrive with their page.
 
 ## Keyboard shortcuts
 
