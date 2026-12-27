@@ -427,6 +427,7 @@ describe("admin auth", () => {
 			"hygiene/spawn": { force: true, scope: "all" },
 			"hygiene/status": {},
 			"hygiene/updateSettings": { cooldownMinutes: 90 },
+			"inbox/list": {},
 			"media/delete": { mediaIds: ["media-1"] },
 			"media/facets": {},
 			"media/get": { mediaId: "media-1" },
