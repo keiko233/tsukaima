@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { LocaleProvider } from "@tsukaima/ui";
+import { LocaleProvider, UnsavedChangesProvider } from "@tsukaima/ui";
 import { routeTree } from "./route-tree.gen";
 import { initializeLocale } from "./lib/locale";
 import { initializeTheme } from "./lib/theme";
@@ -52,7 +52,9 @@ createRoot(document.getElementById("root") as HTMLElement).render(
 		<QueryClientProvider client={queryClient}>
 			<LocaleProvider locale={getLocale()} messages={uiMessages}>
 				<ToastProvider>
-					<RouterProvider router={router} />
+					<UnsavedChangesProvider>
+						<RouterProvider router={router} />
+					</UnsavedChangesProvider>
 				</ToastProvider>
 			</LocaleProvider>
 		</QueryClientProvider>

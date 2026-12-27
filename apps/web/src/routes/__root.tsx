@@ -4,6 +4,7 @@ import { orpc } from "@/lib/api";
 import { authSessionQueryOptions } from "@/lib/auth";
 import { useEventStream } from "@/lib/use-event-stream";
 import { AdminShell } from "./_modules/shell/admin-shell";
+import { UnsavedChangesBlocker } from "./_modules/shell/unsaved-changes-blocker";
 
 /**
  * Auth gate for the whole WebUI. Better Auth's `getSession` is the authority; the oRPC status
@@ -32,11 +33,17 @@ function RootLayout() {
 	if (authenticated && pathname === "/login") return <Navigate replace to="/" />;
 
 	return pathname === "/login" ? (
-		<Outlet />
-	) : (
-		<AdminShell>
+		<>
+			<UnsavedChangesBlocker />
 			<Outlet />
-		</AdminShell>
+		</>
+	) : (
+		<>
+			<UnsavedChangesBlocker />
+			<AdminShell>
+				<Outlet />
+			</AdminShell>
+		</>
 	);
 }
 

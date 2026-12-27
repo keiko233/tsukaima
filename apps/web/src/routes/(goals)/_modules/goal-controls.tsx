@@ -2,11 +2,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Hand, OctagonAlert, Pause, Play, Square } from "lucide-react";
 import { useState } from "react";
 import { TERMINAL_GOAL_STATUSES, type GoalRecord } from "@tsukaima/contracts";
+import { ConfirmDialog } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 
 export function GoalControls({ goal }: { goal: GoalRecord }) {
 	const toast = useToast();
@@ -75,7 +75,7 @@ export function GoalControls({ goal }: { goal: GoalRecord }) {
 						? m.goals_action_emergency_stop_confirm()
 						: m.goals_action_stop_confirm()
 				}
-				actionLabel={
+				confirmLabel={
 					pendingStop === "emergency" ? m.goals_action_emergency_stop() : m.goals_action_stop()
 				}
 				loading={stop.isPending}

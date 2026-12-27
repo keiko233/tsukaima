@@ -74,8 +74,6 @@ export function ErrorText({ error }: { error: Error | null }) {
 	) : null;
 }
 
-export { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
-
 export function EditorHeading({ children, meta }: { children: ReactNode; meta?: ReactNode }) {
 	return (
 		<div className="flex flex-wrap items-baseline justify-between gap-2">

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Loader2, RefreshCw, RotateCcw, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AgentTaskSummary } from "@tsukaima/contracts";
+import { ConfirmDialog } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
@@ -17,7 +18,6 @@ import {
 } from "@/lib/agent-task-display";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 import { TaskInputCard } from "../../_modules/ui/task-input-card";
 
 const BANNER_STATUSES = [...ACTIVE_AGENT_TASK_STATUSES];
@@ -186,7 +186,7 @@ function ActiveTaskRow({
 				onOpenChange={setCancelOpen}
 				title={m.agent_tasks_action_cancel()}
 				description={m.agent_tasks_cancel_confirm()}
-				actionLabel={m.agent_tasks_action_cancel()}
+				confirmLabel={m.agent_tasks_action_cancel()}
 				loading={cancel.isPending}
 				onConfirm={() => cancel.mutate({ taskId: task.id })}
 			/>

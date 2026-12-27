@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Field } from "@tsukaima/ui";
+import { ConfirmDialog, Dialog, DialogContent, Field, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@tsukaima/ui";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	Archive,
@@ -19,56 +19,14 @@ import {
 import { useState, type ReactNode } from "react";
 import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
-import {
-	MorphPopover,
-	MorphPopoverContent,
-	MorphPopoverTrigger,
-} from "@tsukaima/ui/components/motion/popover-morph";
 import { orpc, type ChatSummary, type SessionSummary } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp, previewText } from "../lib/format";
-import { Modal, ModalActions } from "../ui/modal";
 import { Avatar, EmptyState, ErrorState } from "@tsukaima/ui";
 
 type ChatFilter = "active" | "archived" | "all";
-
-function MenuAction({
-	destructive = false,
-	icon: Icon,
-	label,
-	onSelect,
-}: {
-	destructive?: boolean;
-	icon: ReactNode;
-	label: string;
-	onSelect: () => void;
-}) {
-	return (
-		<button
-			type="button"
-			onClick={onSelect}
-			className={cn(
-				"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-				destructive
-					? "text-destructive hover:bg-destructive-soft focus-visible:bg-destructive-soft"
-					: "text-ink hover:bg-hover focus-visible:bg-hover",
-			)}
-		>
-			<span
-				aria-hidden="true"
-				className={cn(
-					"grid size-4 place-items-center [&_svg]:size-3.5",
-					destructive ? "text-destructive" : "text-muted-foreground",
-				)}
-			>
-				{Icon}
-			</span>
-			<span className="min-w-0 truncate">{label}</span>
-		</button>
-	);
-}
 
 function RowActions({
 	actions,
@@ -82,39 +40,30 @@ function RowActions({
 	}[];
 	label: string;
 }) {
-	const [open, setOpen] = useState(false);
+	const regular = actions.filter((action) => !action.destructive);
+	const destructive = actions.filter((action) => action.destructive);
 	return (
-		<MorphPopover open={open} onOpenChange={setOpen}>
-			<MorphPopoverTrigger>
-				<button
-					type="button"
-					aria-label={label}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					<MoreHorizontal className="size-3.5" />
-				</button>
-			</MorphPopoverTrigger>
-			<MorphPopoverContent
-				side="bottom"
-				align="end"
-				sideOffset={6}
-				radius={12}
-				className="w-52 p-1.5"
-			>
-				{actions.map((action) => (
-					<MenuAction
-						key={action.label}
-						destructive={action.destructive ?? false}
-						icon={action.icon}
-						label={action.label}
-						onSelect={() => {
-							setOpen(false);
-							action.onSelect();
-						}}
-					/>
+		<Menu>
+			<MenuTrigger render={<IconButton label={label} size="sm" icon={<MoreHorizontal />} />} />
+			<MenuContent side="bottom" align="end" title={label}>
+				{regular.map((action) => (
+					<MenuItem key={action.label} icon={action.icon} onSelect={action.onSelect}>
+						{action.label}
+					</MenuItem>
 				))}
-			</MorphPopoverContent>
-		</MorphPopover>
+				{destructive.length > 0 && regular.length > 0 ? <MenuSeparator /> : null}
+				{destructive.map((action) => (
+					<MenuItem
+						key={action.label}
+						destructive
+						icon={action.icon}
+						onSelect={action.onSelect}
+					>
+						{action.label}
+					</MenuItem>
+				))}
+			</MenuContent>
+		</Menu>
 	);
 }
 
@@ -479,93 +428,118 @@ export function ChatTree({
 				)}
 			</div>
 
-			<Modal
-				open={newChatOpen}
-				onOpenChange={setNewChatOpen}
-				title={m.new_chat_title()}
-				description={m.new_chat_description()}
-			>
-				<div className="space-y-3">
+			<Dialog open={newChatOpen} onOpenChange={setNewChatOpen}>
+				<DialogContent
+					title={m.new_chat_title()}
+					description={m.new_chat_description()}
+					footer={
+						<>
+							<Button variant="ghost" size="sm" onClick={() => setNewChatOpen(false)}>
+								{m.cancel()}
+							</Button>
+							<Button
+								variant="primary"
+								size="sm"
+								disabled={
+									createChat.isPending ||
+									newChatTitle.trim().length === 0 ||
+									newChatSessionTitle.trim().length === 0
+								}
+								onClick={() =>
+									createChat.mutate({
+										sessionTitle: newChatSessionTitle.trim(),
+										title: newChatTitle.trim(),
+									})
+								}
+							>
+								{m.create()}
+							</Button>
+						</>
+					}
+				>
 					<Field label={m.chat_name_label()}>
 						<Input value={newChatTitle} onValueChange={setNewChatTitle} autoFocus />
 					</Field>
 					<Field label={m.session_name_label()}>
 						<Input value={newChatSessionTitle} onValueChange={setNewChatSessionTitle} />
 					</Field>
-				</div>
-				<ModalActions>
-					<Button variant="ghost" size="sm" onClick={() => setNewChatOpen(false)}>
-						{m.cancel()}
-					</Button>
-					<Button variant="primary" size="sm" disabled={
-							createChat.isPending ||
-							newChatTitle.trim().length === 0 ||
-							newChatSessionTitle.trim().length === 0
-						} onClick={() =>
-							createChat.mutate({
-								sessionTitle: newChatSessionTitle.trim(),
-								title: newChatTitle.trim(),
-							})
-						}>
-						{m.create()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				</DialogContent>
+			</Dialog>
 
-			<Modal
+			<Dialog
 				open={newSessionChat !== null}
 				onOpenChange={(open) => {
 					if (!open) setNewSessionChat(null);
 				}}
-				title={m.new_session_title()}
-				description={m.new_session_description()}
 			>
-				<Field label={m.session_name_label()}>
-					<Input value={newSessionTitle} onValueChange={setNewSessionTitle} autoFocus />
-				</Field>
-				<ModalActions>
-					<Button variant="ghost" size="sm" onClick={() => setNewSessionChat(null)}>
-						{m.cancel()}
-					</Button>
-					<Button variant="primary" size="sm" disabled={createSession.isPending || newSessionTitle.trim().length === 0} onClick={() => {
-							if (newSessionChat === null) return;
-							createSession.mutate({
-								chatObjectId: newSessionChat.id,
-								title: newSessionTitle.trim(),
-							});
-						}}>
-						{m.create()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				<DialogContent
+					title={m.new_session_title()}
+					description={m.new_session_description()}
+					footer={
+						<>
+							<Button variant="ghost" size="sm" onClick={() => setNewSessionChat(null)}>
+								{m.cancel()}
+							</Button>
+							<Button
+								variant="primary"
+								size="sm"
+								disabled={createSession.isPending || newSessionTitle.trim().length === 0}
+								onClick={() => {
+									if (newSessionChat === null) return;
+									createSession.mutate({
+										chatObjectId: newSessionChat.id,
+										title: newSessionTitle.trim(),
+									});
+								}}
+							>
+								{m.create()}
+							</Button>
+						</>
+					}
+				>
+					<Field label={m.session_name_label()}>
+						<Input value={newSessionTitle} onValueChange={setNewSessionTitle} autoFocus />
+					</Field>
+				</DialogContent>
+			</Dialog>
 
-			<Modal
+			<Dialog
 				open={renameSession !== null}
 				onOpenChange={(open) => {
 					if (!open) setRenameSession(null);
 				}}
-				title={m.rename()}
 			>
-				<Field label={m.session_name_label()}>
-					<Input value={renameTitle} onValueChange={setRenameTitle} autoFocus />
-				</Field>
-				<ModalActions>
-					<Button variant="ghost" size="sm" onClick={() => setRenameSession(null)}>
-						{m.cancel()}
-					</Button>
-					<Button variant="primary" size="sm" disabled={updateSession.isPending || renameTitle.trim().length === 0} onClick={() => {
-							if (renameSession === null) return;
-							updateSession.mutate({
-								sessionId: renameSession.id,
-								title: renameTitle.trim(),
-							});
-						}}>
-						{m.rename()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				<DialogContent
+					title={m.rename()}
+					footer={
+						<>
+							<Button variant="ghost" size="sm" onClick={() => setRenameSession(null)}>
+								{m.cancel()}
+							</Button>
+							<Button
+								variant="primary"
+								size="sm"
+								disabled={updateSession.isPending || renameTitle.trim().length === 0}
+								onClick={() => {
+									if (renameSession === null) return;
+									updateSession.mutate({
+										sessionId: renameSession.id,
+										title: renameTitle.trim(),
+									});
+								}}
+							>
+								{m.rename()}
+							</Button>
+						</>
+					}
+				>
+					<Field label={m.session_name_label()}>
+						<Input value={renameTitle} onValueChange={setRenameTitle} autoFocus />
+					</Field>
+				</DialogContent>
+			</Dialog>
 
-			<Modal
+			<ConfirmDialog
 				open={deleteTarget !== null}
 				onOpenChange={(open) => {
 					if (!open && !deleteSession.isPending) setDeleteTarget(null);
@@ -573,24 +547,16 @@ export function ChatTree({
 				title={m.delete_session_title()}
 				description={
 					deleteTarget === null
-						? undefined
+						? ""
 						: m.delete_session_description({ item: deleteTarget.title })
 				}
-			>
-				<ModalActions>
-					<Button variant="ghost" size="sm" disabled={deleteSession.isPending} onClick={() => setDeleteTarget(null)}>
-						{m.cancel()}
-					</Button>
-					<Button variant="danger" size="sm" disabled={deleteSession.isPending || deleteTarget === null} onClick={() => {
-							if (deleteTarget === null) return;
-							deleteSession.mutate({ sessionId: deleteTarget.id });
-						}}>
-						{deleteSession.isPending
-							? m.delete_session_running()
-							: m.delete_session_confirm_action()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				confirmLabel={m.delete_session_confirm_action()}
+				loading={deleteSession.isPending}
+				onConfirm={() => {
+					if (deleteTarget === null) return;
+					deleteSession.mutate({ sessionId: deleteTarget.id });
+				}}
+			/>
 		</>
 	);
 }

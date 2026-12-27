@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type ConversationPolicy } from "@tsukaima/contracts";
 import { hasInvalidPolicyDraft, resetPolicySection } from "../../_modules/policy/policy-draft";
 import { Button } from "@tsukaima/ui/components/button";
-import { ErrorState, SettingsGroup } from "@tsukaima/ui";
+import { ConfirmDialog, ErrorState, SaveBar, SettingsGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -23,8 +23,6 @@ import {
 	PolicyWorkspaceDelegationField,
 } from "../../_modules/policy/conversation-policy-fields";
 import { toPolicyPatch } from "../../_modules/policy/policy-patch";
-import { FormActionBar } from "../../_modules/ui/form-action-bar";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 function PolicySection({
 	children,
@@ -243,10 +241,14 @@ export function PolicyDefaultsCard() {
 						<PolicyGateFields draft={draft} onChange={change} />
 					</PolicySection>
 
-					<FormActionBar
-						dirty={dirty}
-						discardDisabled={savePolicy.isPending || overrideAll.isPending}
-						saveDisabled={savePolicy.isPending || overrideAll.isPending || invalid}
+					<div className="flex flex-wrap items-center justify-end gap-2">
+						<Button type="button" variant="secondary" size="sm" disabled={savePolicy.isPending || overrideAll.isPending || invalid} onClick={() => setOverrideOpen(true)}>
+							{m.settings_policy_override_all()}
+						</Button>
+					</div>
+					<SaveBar
+						dirtyCount={dirty ? 1 : 0}
+						invalid={invalid}
 						saveLabel={m.settings_policy_defaults_save()}
 						saving={savePolicy.isPending}
 						onDiscard={() => {
@@ -255,32 +257,24 @@ export function PolicyDefaultsCard() {
 							}
 						}}
 						onSave={save}
-					>
-						<Button type="button" variant="secondary" size="sm" disabled={savePolicy.isPending || overrideAll.isPending || invalid} onClick={() => setOverrideOpen(true)}>
-							{m.settings_policy_override_all()}
-						</Button>
-					</FormActionBar>
+					/>
 				</>
 			)}
 
-			<Modal
+			<ConfirmDialog
 				open={overrideOpen}
 				onOpenChange={setOverrideOpen}
 				title={m.settings_policy_override_all_title()}
-				description={m.settings_policy_override_all_description()}
-			>
-				<p className="text-xs text-muted-foreground">
-					{m.settings_policy_override_all_warning()}
-				</p>
-				<ModalActions>
-					<Button type="button" variant="ghost" size="sm" disabled={overrideAll.isPending} onClick={() => setOverrideOpen(false)}>
-						{m.cancel()}
-					</Button>
-					<Button type="button" variant="danger" size="sm" loading={overrideAll.isPending} onClick={overrideEveryConversation}>
-						{m.settings_policy_override_all_action()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				description={
+					<>
+						<span className="block">{m.settings_policy_override_all_description()}</span>
+						<span className="mt-1 block text-xs">{m.settings_policy_override_all_warning()}</span>
+					</>
+				}
+				confirmLabel={m.settings_policy_override_all_action()}
+				loading={overrideAll.isPending}
+				onConfirm={overrideEveryConversation}
+			/>
 		</section>
 	);
 }

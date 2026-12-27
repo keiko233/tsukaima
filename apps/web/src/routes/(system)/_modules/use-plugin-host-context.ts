@@ -92,6 +92,8 @@ export function usePluginHostContext({
 					message,
 					detail === undefined ? undefined : { description: detail },
 				),
+			undo: (message: string, onUndo: () => void | Promise<void>) =>
+				toastRef.current.show({ title: message, undo: onUndo }),
 		}),
 		[],
 	);
