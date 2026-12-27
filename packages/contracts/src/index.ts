@@ -27,6 +27,7 @@ export * from "./speech.ts";
 export * from "./run-steps-count.ts";
 export * from "./agent-lineage.ts";
 export * from "./agent-tasks.ts";
+export * from "./inbox.ts";
 export * from "./media.ts";
 
 export const conversationKeySchema = z.object({

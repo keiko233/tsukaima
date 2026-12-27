@@ -45,7 +45,8 @@ export type PluginHookName =
 	| "workspace.status"
 	| "goal.external_event"
 	| "goal.updated"
-	| "agent_task.updated";
+	| "agent_task.updated"
+	| "inbox.changed";
 
 export interface PluginHook {
 	name: PluginHookName;
