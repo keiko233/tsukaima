@@ -27,5 +27,30 @@ export function buildUiMessages(): LocaleMessages {
 			remove: m.ui_chip_remove({ name: "{name}" }),
 			removeFallback: m.ui_chip_remove_fallback(),
 		},
+		toolbar: {
+			selectedCount: m.ui_toolbar_selected_count({ count: "{count}" }),
+			clearSelection: m.ui_toolbar_clear_selection(),
+		},
+		preferenceRow: {
+			resetToDefault: m.ui_preference_reset_to_default(),
+		},
+		settingsGroup: {
+			itemCount: m.ui_settings_group_item_count({ count: "{count}" }),
+			modifiedCount: m.ui_settings_group_modified_count({ count: "{count}" }),
+		},
+		runLedger: {
+			stop: m.ui_run_ledger_stop(),
+		},
+		errorState: {
+			retry: m.ui_error_state_retry(),
+			details: m.ui_error_state_details(),
+		},
+		skeleton: {
+			loading: m.ui_skeleton_loading(),
+		},
+		codeBlock: {
+			copy: m.ui_code_block_copy(),
+			copied: m.ui_code_block_copied(),
+		},
 	};
 }
