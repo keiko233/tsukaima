@@ -13,6 +13,7 @@ import {
 	type ResolvedPluginUi,
 } from "@tsukaima/sdk/ui";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc, type PluginRow } from "@/lib/api";
@@ -31,6 +32,7 @@ import {
 import { PanelBoundary } from "../../(system)/_modules/plugin-detail-sections";
 import { usePluginHostContext } from "../../(system)/_modules/use-plugin-host-context";
 import { PluginPanelIconGlyph } from "./plugin-icon";
+import { useShellActions } from "./shell-navigation";
 
 interface LoadedPluginSidebar {
 	readonly i18n: PluginI18n | null;
@@ -139,6 +141,7 @@ export function PluginsSidebar({
 	readonly onNavigate: () => void;
 	readonly selectedPluginId?: string;
 }) {
+	const { openPalette } = useShellActions();
 	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
 	const pinnedIds = usePinnedPlugins();
 	const [search, setSearch] = useState("");
@@ -290,9 +293,16 @@ export function PluginsSidebar({
 
 	return (
 		<nav aria-label={m.nav_plugins()} className="flex min-h-0 flex-1 flex-col px-2.5 py-4">
-			<h1 className="shrink-0 px-2.5 pb-2.5 text-lg font-semibold text-ink">
-				{m.nav_plugins()}
-			</h1>
+			<div className="flex shrink-0 items-center justify-between gap-2 px-2.5 pb-2.5">
+				<h1 className="text-lg font-semibold text-ink">{m.nav_plugins()}</h1>
+				<IconButton
+					className="md:hidden"
+					label={m.shell_search()}
+					onClick={openPalette}
+					size="sm"
+					icon={<Search />}
+				/>
+			</div>
 			<div className="shrink-0 px-1 pb-2.5">
 				<Input aria-label={m.plugins_search_placeholder()} placeholder={m.plugins_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 			</div>

@@ -33,16 +33,19 @@ function RailDestinationLink({
 	const Icon = destination.icon;
 	const active = destination.match(pathname);
 	const label = destination.label();
+	const railLabel =
+		destination.id === "workspace" ? m.shell_nav_workspace_rail() : label;
 	const badge = destination.useBadge ? destination.useBadge() : 0;
 
-	return (
+	const link = (
 		<Link
 			{...destination.to}
 			aria-current={active ? "page" : undefined}
+			aria-label={railLabel !== label ? label : undefined}
 			className={cn(RAIL_ITEM_BASE, active ? RAIL_ACTIVE : RAIL_INACTIVE)}
 		>
 			<Icon className="size-5 shrink-0" aria-hidden="true" />
-			<span className="max-w-full truncate px-1">{label}</span>
+			<span className="whitespace-nowrap">{railLabel}</span>
 			{badge > 0 ? (
 				<span
 					aria-label={String(badge)}
@@ -53,6 +56,15 @@ function RailDestinationLink({
 			) : null}
 		</Link>
 	);
+
+	if (railLabel !== label) {
+		return (
+			<Tooltip content={label} side="right">
+				{link}
+			</Tooltip>
+		);
+	}
+	return link;
 }
 
 /**
@@ -134,7 +146,7 @@ export function AppRail() {
 									className="size-5 shrink-0"
 									icon={pluginRailIcon(plugin.id)}
 								/>
-								<span className="max-w-full truncate px-1">{shortLabel}</span>
+								<span className="max-w-full truncate">{shortLabel}</span>
 							</Link>
 						</Tooltip>
 					);

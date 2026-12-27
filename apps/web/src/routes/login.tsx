@@ -59,7 +59,7 @@ function LoginPage() {
 
 	return (
 		<main className="grid h-dvh place-items-center overflow-y-auto bg-sidebar">
-			<div className="flex w-[min(360px,100%)] flex-col gap-6 p-6">
+			<div className="flex w-[min(408px,100%)] flex-col gap-6 p-6">
 				<div className="flex flex-col gap-3">
 					<img
 						src="/brand/tsukaima-square.svg"
