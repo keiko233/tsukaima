@@ -109,6 +109,7 @@ export function buildUiMessages(locale?: Locale): LocaleMessages {
 			hintSelect: m.ui_palette_hint_select(undefined, opts),
 			hintActions: m.ui_palette_hint_actions(undefined, opts),
 			actionsBack: m.ui_palette_actions_back(undefined, opts),
+			close: m.ui_palette_close(undefined, opts),
 		},
 	};
 }

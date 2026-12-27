@@ -307,7 +307,7 @@ export function ToastProvider({ labels, children }: ToastProviderProps) {
 				maxVisible={TOAST_MAX_VISIBLE}
 				expanded
 				aria-label={t("regionLabel")}
-				className="pointer-events-none fixed inset-x-0 bottom-20 z-70 flex flex-col items-center gap-2 px-4 outline-none md:bottom-6"
+				className="pointer-events-none fixed bottom-20 z-70 flex flex-col items-center gap-2 px-4 outline-none md:bottom-6"
 			>
 				{(data) => <ToastItemView data={data} dismissLabel={t("dismiss")} />}
 			</UiToastRegion>

@@ -36,12 +36,10 @@ export interface DrawerProps {
 }
 
 const SIDE_PANEL_CLASS: Record<DrawerProps["side"], string> = {
-	right:
-		"inset-y-0 right-0 flex h-dvh w-inspector max-w-[calc(100vw-2rem)] flex-col border-l border-border bg-sidebar data-starting-style:translate-x-full data-ending-style:translate-x-full",
-	left:
-		"inset-y-0 left-0 flex h-dvh w-inspector max-w-[calc(100vw-2rem)] flex-col border-r border-border bg-sidebar data-starting-style:-translate-x-full data-ending-style:-translate-x-full",
+	right: "flex h-dvh w-inspector max-w-[calc(100vw-2rem)] flex-col border-l border-border bg-sidebar",
+	left: "flex h-dvh w-inspector max-w-[calc(100vw-2rem)] flex-col border-r border-border bg-sidebar",
 	bottom:
-		"inset-x-0 bottom-0 flex max-h-[90dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] data-starting-style:translate-y-full data-ending-style:translate-y-full",
+		"flex max-h-[90dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))]",
 };
 
 export function Drawer({
@@ -72,7 +70,7 @@ export function Drawer({
 			) : null}
 			<UiDrawerContent
 				className={cn(
-					"fixed z-40 text-ink shadow-overlay outline-none transition-transform duration-220 ease-drawer",
+					"text-ink shadow-overlay outline-none",
 					SIDE_PANEL_CLASS[side],
 					className,
 				)}

@@ -229,8 +229,7 @@ export function MenuContent({
 				<UiDrawerBackdrop className="fixed inset-0 z-60 bg-scrim transition-opacity duration-220 ease-drawer data-starting-style:opacity-0 data-ending-style:opacity-0" />
 				<UiDrawerContent
 					className={cn(
-						"fixed inset-x-0 bottom-0 z-60 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",
-						"transition-transform duration-220 ease-drawer data-starting-style:translate-y-full data-ending-style:translate-y-full",
+						"flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",
 						className,
 					)}
 				>

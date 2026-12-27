@@ -1675,6 +1675,7 @@
 	"ui_palette_hint_select": "选择",
 	"ui_palette_hint_actions": "对选中项的操作",
 	"ui_palette_actions_back": "返回结果",
+	"ui_palette_close": "关闭",
 	"gallery_title": "组件",
 	"gallery_subtitle": "基于 @tsukaima/ui 真实共享组件的陈列馆，仅使用合成示例数据。",
 	"gallery_search_placeholder": "搜索组件",

@@ -17,6 +17,7 @@ import {
 	DrawerDescription as UiDrawerDescription,
 	DrawerHandle as UiDrawerHandle,
 	DrawerTitle as UiDrawerTitle,
+	DrawerTrigger as UiDrawerTrigger,
 } from "@ui-sdk/react/drawer";
 import { X } from "lucide-react";
 import {
@@ -26,6 +27,7 @@ import {
 	useEffect,
 	useMemo,
 	useState,
+	type ComponentProps,
 	type ReactNode,
 } from "react";
 import { useCompactViewport } from "../lib/hooks/use-compact.ts";
@@ -97,7 +99,21 @@ export function Dialog({ open, onOpenChange, dismissible: rootDismissible, child
 	);
 }
 
-export { UiDialogTrigger as DialogTrigger, UiDialogClose as DialogClose };
+export function DialogTrigger(props: ComponentProps<typeof UiDialogTrigger>) {
+	const ctx = useContext(DialogInternalContext);
+	if (ctx?.compact) {
+		return <UiDrawerTrigger {...(props as ComponentProps<typeof UiDrawerTrigger>)} />;
+	}
+	return <UiDialogTrigger {...props} />;
+}
+
+export function DialogClose(props: ComponentProps<typeof UiDialogClose>) {
+	const ctx = useContext(DialogInternalContext);
+	if (ctx?.compact) {
+		return <UiDrawerClose {...(props as ComponentProps<typeof UiDrawerClose>)} />;
+	}
+	return <UiDialogClose {...props} />;
+}
 
 export interface DialogContentProps {
 	title: ReactNode;
@@ -147,8 +163,7 @@ export function DialogContent({
 				<UiDrawerContent
 					initialFocus={FIELD_FOCUS_SELECTOR}
 					className={cn(
-						"fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",
-						"transition-transform duration-220 ease-drawer data-starting-style:translate-y-full data-ending-style:translate-y-full",
+						"flex max-h-[90dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",
 						className,
 					)}
 				>

@@ -17,11 +17,13 @@ import {
 	DialogContent as UiDialogContent,
 	DialogTitle as UiDialogTitle,
 } from "@ui-sdk/react/dialog";
-import { LoaderCircle, Search } from "lucide-react";
+import { LoaderCircle, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCompactViewport } from "../lib/hooks/use-compact.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
 import { Chip } from "./chip.tsx";
+import { IconButton } from "./icon-button.tsx";
 import { Kbd } from "./kbd.tsx";
 
 export type PaletteGroup = "chats" | "tasks" | "settings" | "library" | "contacts" | "commands";
@@ -64,6 +66,7 @@ export const commandPaletteMessages = {
 	hintSelect: "Select",
 	hintActions: "Actions for selection",
 	actionsBack: "Back to results",
+	close: "Close",
 };
 
 export type CommandPaletteMessages = typeof commandPaletteMessages;
@@ -152,6 +155,7 @@ export function CommandPalette({
 	labels,
 }: CommandPaletteProps) {
 	const t = useMessages("commandPalette", commandPaletteMessages, labels);
+	const compact = useCompactViewport();
 	const [filter, setFilter] = useState<PaletteFilter>("all");
 	const [highlightedId, setHighlightedId] = useState<string | null>(null);
 	const [actionTarget, setActionTarget] = useState<PaletteItem | null>(null);
@@ -227,9 +231,18 @@ export function CommandPalette({
 						<CommandInput
 							aria-label={t("placeholder")}
 							placeholder={actionTarget ? actionTarget.title : t("placeholder")}
-							className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-muted-foreground focus-visible:outline-none"
+							className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink placeholder:text-muted-foreground focus-visible:outline-none"
 						/>
-						<Kbd keys="Esc" />
+						{compact ? (
+							<IconButton
+								label={t("close")}
+								icon={<X />}
+								onClick={() => onOpenChange(false)}
+								className="size-11"
+							/>
+						) : (
+							<Kbd keys="Esc" className="touch:hidden" />
+						)}
 					</div>
 
 					{actionTarget === null ? (
@@ -325,7 +338,7 @@ export function CommandPalette({
 						</CommandEmpty>
 					) : null}
 
-					<footer className="flex h-10 shrink-0 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground">
+					<footer className="flex h-10 shrink-0 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground touch:hidden">
 						<span className="inline-flex items-center gap-1.5">
 							<Kbd keys="↑ ↓" />
 							<span>{t("hintSelect")}</span>

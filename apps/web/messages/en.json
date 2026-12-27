@@ -1675,6 +1675,7 @@
 	"ui_palette_hint_select": "Select",
 	"ui_palette_hint_actions": "Actions for selection",
 	"ui_palette_actions_back": "Back to results",
+	"ui_palette_close": "Close",
 	"gallery_title": "Components",
 	"gallery_subtitle": "Live shared components from @tsukaima/ui with synthetic demo data.",
 	"gallery_search_placeholder": "Search components",
