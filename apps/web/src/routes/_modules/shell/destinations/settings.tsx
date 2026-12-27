@@ -8,12 +8,13 @@ import {
 	Palette,
 	RefreshCw,
 	ScrollText,
+	Search,
 	Settings,
 	SlidersHorizontal,
 	Sparkles,
 	Wrench,
 } from "lucide-react";
-import { Button, ListRow, SectionLabel, SidebarHeader, useUnsavedGuard } from "@tsukaima/ui";
+import { Button, IconButton, ListRow, SectionLabel, SidebarHeader, useUnsavedGuard } from "@tsukaima/ui";
 import { authClient, authSessionQueryKey } from "@/lib/auth";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -23,7 +24,7 @@ import type { Destination } from "./types";
 
 function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
-	const { logsOpen, toggleLogs } = useShellActions();
+	const { logsOpen, openPalette, toggleLogs } = useShellActions();
 	const guard = useUnsavedGuard();
 	const toast = useToast();
 	const queryClient = useQueryClient();
@@ -49,7 +50,18 @@ function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) 
 
 	return (
 		<nav aria-label={m.shell_nav_settings()} className="flex min-h-0 flex-1 flex-col">
-			<SidebarHeader title={m.shell_nav_settings()} />
+			<SidebarHeader
+				title={m.shell_nav_settings()}
+				actions={
+					<IconButton
+						label={m.shell_search()}
+						onClick={openPalette}
+						size="sm"
+						className="md:hidden"
+						icon={<Search />}
+					/>
+				}
+			/>
 			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
 				<SectionLabel>{m.shell_settings_group_tsukaima()}</SectionLabel>
 				<ul className="flex flex-col gap-0.5">

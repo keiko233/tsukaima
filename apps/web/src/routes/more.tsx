@@ -179,7 +179,7 @@ function MorePage() {
 						title={m.shell_nav_library()}
 						description={m.shell_more_library_subtitle()}
 						status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
-						render={<Link to="/library/memories" />}
+						render={<Link to="/library" />}
 					/>
 					<ListRow
 						variant="page"
@@ -229,7 +229,7 @@ function MorePage() {
 						title={m.shell_nav_settings()}
 						description={m.shell_more_settings_subtitle()}
 						status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
-						render={<Link to="/settings/models" />}
+						render={<Link to="/settings" />}
 					/>
 				</ul>
 
