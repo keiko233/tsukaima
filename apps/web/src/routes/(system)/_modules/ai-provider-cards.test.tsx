@@ -221,7 +221,7 @@ describe("ai provider cards", () => {
 		);
 		expect(broken).toContain("Google Gemini");
 		expect(broken).toContain("API Key Missing");
-		expect(broken).toContain("text-terra");
+		expect(broken).toContain("text-destructive");
 	});
 
 	test("renders the OpenAI-compatible profile editor with API mode and model list", () => {

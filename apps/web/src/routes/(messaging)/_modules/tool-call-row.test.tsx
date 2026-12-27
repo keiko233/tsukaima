@@ -84,7 +84,7 @@ describe("ToolCallRow", () => {
 
 	test("marks a failing call as an error with the alert icon", () => {
 		const html = render({ isError: true, output: "not found", toolName: "read_file" });
-		expect(html).toContain("text-terra");
+		expect(html).toContain("text-destructive");
 		expect(html).toContain("lucide-x");
 		expect(html).toContain("not found");
 		expectNoEmbeddedScrolling(html);
@@ -107,7 +107,7 @@ describe("ToolCallRow", () => {
 		expect(idle).toContain("stroke-dasharray");
 		const interrupted = render({ state: "interrupted", toolName: "sticker_send" });
 		expect(interrupted).toContain("lucide-pause");
-		expect(interrupted).toContain("text-amber");
+		expect(interrupted).toContain("text-warning");
 	});
 
 	test("shows the mono duration at the end of the row", () => {

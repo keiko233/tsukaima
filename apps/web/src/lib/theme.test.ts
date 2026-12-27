@@ -24,9 +24,12 @@ class FakeStorage {
 }
 
 describe("theme preference (F-COL-07)", () => {
-	const originalWindow = globalThis.window;
-	const originalDocument = globalThis.document;
-	const originalLocalStorage = globalThis.localStorage;
+	const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+	const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
+	const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(
+		globalThis,
+		"localStorage",
+	);
 
 	let storage: FakeStorage;
 	let matchesDark: boolean;
@@ -42,9 +45,14 @@ describe("theme preference (F-COL-07)", () => {
 		classes = new Set();
 		colorScheme = "";
 
-		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+		Object.defineProperty(globalThis, "localStorage", {
+			configurable: true,
+			writable: true,
+			value: storage,
+		});
 		Object.defineProperty(globalThis, "document", {
 			configurable: true,
+			writable: true,
 			value: {
 				documentElement: {
 					classList: {
@@ -67,6 +75,7 @@ describe("theme preference (F-COL-07)", () => {
 		});
 		Object.defineProperty(globalThis, "window", {
 			configurable: true,
+			writable: true,
 			value: {
 				matchMedia: () => ({
 					get matches() {
@@ -86,12 +95,21 @@ describe("theme preference (F-COL-07)", () => {
 	afterEach(() => {
 		disposeTheme?.();
 		disposeTheme = null;
-		Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
-		Object.defineProperty(globalThis, "document", { configurable: true, value: originalDocument });
-		Object.defineProperty(globalThis, "localStorage", {
-			configurable: true,
-			value: originalLocalStorage,
-		});
+		if (originalWindowDescriptor) {
+			Object.defineProperty(globalThis, "window", originalWindowDescriptor);
+		} else {
+			Reflect.deleteProperty(globalThis, "window");
+		}
+		if (originalDocumentDescriptor) {
+			Object.defineProperty(globalThis, "document", originalDocumentDescriptor);
+		} else {
+			Reflect.deleteProperty(globalThis, "document");
+		}
+		if (originalLocalStorageDescriptor) {
+			Object.defineProperty(globalThis, "localStorage", originalLocalStorageDescriptor);
+		} else {
+			Reflect.deleteProperty(globalThis, "localStorage");
+		}
 	});
 
 	test("defaults to system and stores no value for system", () => {

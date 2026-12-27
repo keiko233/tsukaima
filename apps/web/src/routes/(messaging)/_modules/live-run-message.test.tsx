@@ -211,7 +211,7 @@ describe("LiveRunMessage", () => {
 			}),
 		);
 		expect(html).toContain("model_error: upstream 500");
-		expect(html).toContain("text-terra");
+		expect(html).toContain("text-destructive");
 		expect(html).toContain("half an answer");
 		expect(html).not.toContain("思考中");
 	});
