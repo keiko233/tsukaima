@@ -21,7 +21,7 @@ import type {
 } from "@tsukaima/contracts";
 import { Checkbox } from "@tsukaima/ui/components/checkbox";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { Switch, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
@@ -186,19 +186,7 @@ export function TasksSidebar({
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-1.5 px-2.5 pt-2 pb-1.5">
-				<Input
-					aria-label={m.tasks_search()}
-					placeholder={m.tasks_search()}
-					value={search}
-					onChange={setSearch}
-					leftIcon={<CalendarClock />}
-					classNames={{
-						field: "h-8 rounded-md bg-card",
-						input: "text-sm",
-						leftIcon: "[&_svg]:size-3.5",
-						root: "gap-0",
-					}}
-				/>
+				<Input aria-label={m.tasks_search()} placeholder={m.tasks_search()} value={search} onValueChange={setSearch} leadingIcon={<CalendarClock />} />
 				<div className="flex flex-wrap gap-0.5">
 					{(["upcoming", "overdue", "paused", "completed", "all"] as const).map((value) => (
 						<Button
@@ -295,12 +283,7 @@ function TargetPicker({ onChange, value }: { onChange: (value: string) => void; 
 	);
 	return (
 		<div className="space-y-1.5">
-			<Input
-				aria-label={m.tasks_target_placeholder()}
-				placeholder={m.tasks_target_placeholder()}
-				value={search}
-				onChange={setSearch}
-			/>
+			<Input aria-label={m.tasks_target_placeholder()} placeholder={m.tasks_target_placeholder()} value={search} onValueChange={setSearch} />
 			<div className="max-h-32 divide-y divide-border overflow-y-auto border-y border-border">
 				{(sessions.data ?? []).length === 0 ? (
 					<p className="px-2 py-2 text-xs text-muted-foreground">{m.tasks_no_targets()}</p>

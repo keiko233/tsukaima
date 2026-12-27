@@ -141,12 +141,7 @@ export function StickerTelegramImportTab(props: {
 		<PluginSection description={t.t("telegram_hint")} title={t.t("telegram_import")}>
 			<div className="space-y-3">
 				<Field label={t.t("telegram_url")}>
-					<Input
-						aria-label={t.t("telegram_url")}
-						placeholder={t.t("telegram_url_placeholder")}
-						value={telegramUrl}
-						onChange={setTelegramUrl}
-					/>
+					<Input aria-label={t.t("telegram_url")} placeholder={t.t("telegram_url_placeholder")} value={telegramUrl} onValueChange={setTelegramUrl} />
 				</Field>
 				<PreferenceRow label={t.t("import_dry_run")}>
 					<Switch
@@ -250,24 +245,10 @@ export function StickerTelegramImportTab(props: {
 						</Select>
 					</Field>
 					<Field label={t.t("import_concurrency")}>
-						<Input
-							aria-label={t.t("import_concurrency")}
-							max={16}
-							min={1}
-							type="number"
-							value={importConcurrency}
-							onChange={onImportConcurrencyChange}
-						/>
+						<Input aria-label={t.t("import_concurrency")} max={16} min={1} type="number" value={importConcurrency} onValueChange={onImportConcurrencyChange} />
 					</Field>
 					<Field label={t.t("semantic_concurrency")}>
-						<Input
-							aria-label={t.t("semantic_concurrency")}
-							max={16}
-							min={1}
-							type="number"
-							value={semanticConcurrency}
-							onChange={onSemanticConcurrencyChange}
-						/>
+						<Input aria-label={t.t("semantic_concurrency")} max={16} min={1} type="number" value={semanticConcurrency} onValueChange={onSemanticConcurrencyChange} />
 					</Field>
 				</div>
 				<PreferenceRow label={t.t("telegram_background_semantic")}>

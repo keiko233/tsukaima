@@ -12,7 +12,7 @@ import {
 	SelectValue,
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -228,13 +228,7 @@ export function MemoriesPage({
 					<h2 className="text-base font-semibold text-ink">{m.memories_list_title()}</h2>
 				</header>
 				<div className="grid gap-2 lg:grid-cols-4">
-					<Input
-						aria-label={m.memories_search_placeholder()}
-						placeholder={m.memories_search_placeholder()}
-						value={search}
-						onChange={setSearch}
-						leftIcon={<Search />}
-					/>
+					<Input aria-label={m.memories_search_placeholder()} placeholder={m.memories_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 					<FilterSelect
 						label={m.memories_filter_scope()}
 						options={[
@@ -279,13 +273,7 @@ export function MemoriesPage({
 						{m.memories_run_expiry()}
 					</Button>
 					<div className="flex flex-1 flex-wrap items-center gap-2">
-						<Input
-							aria-label={m.memories_compact_conversation()}
-							placeholder={m.memories_compact_conversation()}
-							value={compactConversationId}
-							onChange={setCompactConversationId}
-							classNames={{ field: "h-8 min-w-52", root: "max-w-sm gap-0" }}
-						/>
+						<Input aria-label={m.memories_compact_conversation()} placeholder={m.memories_compact_conversation()} value={compactConversationId} onValueChange={setCompactConversationId} />
 						<Button
 							variant="outline"
 							size="sm"

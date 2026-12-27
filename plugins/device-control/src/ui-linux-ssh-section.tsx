@@ -258,17 +258,9 @@ export function DeviceHostLinuxSshSection(props: {
 						<p className="text-xs text-muted-foreground">{t.t("ssh_connect_card_hint")}</p>
 					</div>
 					<div className="grid gap-2 sm:grid-cols-3">
-						<Input
-							placeholder={t.t("ssh_endpoint_placeholder")}
-							value={endpoint}
-							onChange={setEndpoint}
-						/>
-						<Input
-							placeholder={t.t("ssh_username_placeholder")}
-							value={username}
-							onChange={setUsername}
-						/>
-						<Input placeholder={t.t("ssh_label_placeholder")} value={label} onChange={setLabel} />
+						<Input placeholder={t.t("ssh_endpoint_placeholder")} value={endpoint} onValueChange={setEndpoint} />
+						<Input placeholder={t.t("ssh_username_placeholder")} value={username} onValueChange={setUsername} />
+						<Input placeholder={t.t("ssh_label_placeholder")} value={label} onValueChange={setLabel} />
 					</div>
 					<div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
 						<div className="flex flex-wrap items-center gap-4">

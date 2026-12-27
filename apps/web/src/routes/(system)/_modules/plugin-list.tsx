@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import type { PluginUiSurface } from "@tsukaima/sdk/ui";
 import { Button, Skeleton } from "@tsukaima/sdk/ui";
 import { EditorialGroup, Switch } from "@tsukaima/ui";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc, type PluginRow } from "@/lib/api";
 import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
@@ -126,14 +126,7 @@ export function PluginListPage({
 				<SystemPage
 					title={title}
 					actions={
-						<Input
-							aria-label={m.plugins_search_placeholder()}
-							placeholder={m.plugins_search_placeholder()}
-							value={search}
-							onChange={setSearch}
-							leftIcon={<Search />}
-							classNames={{ field: "h-8 w-56 rounded-lg", input: "text-sm", root: "gap-0" }}
-						/>
+						<Input aria-label={m.plugins_search_placeholder()} placeholder={m.plugins_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 					}
 				>
 					{pluginsQuery.isPending ? (

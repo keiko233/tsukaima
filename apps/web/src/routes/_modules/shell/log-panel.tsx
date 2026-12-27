@@ -17,7 +17,7 @@ import {
 	type PointerEvent,
 } from "react";
 import { Button, IconButton } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import {
 	Select,
 	SelectContent,
@@ -171,18 +171,7 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 					<span className="text-xs text-warning">{streamLabel}</span>
 				)}
 				<div className="ml-auto flex flex-wrap items-center gap-1.5">
-					<Input
-						aria-label={m.logs_search()}
-						classNames={{
-							field: "h-8 bg-background",
-							input: "text-xs",
-							root: "w-36 gap-0 sm:w-52",
-						}}
-						leftIcon={<Search />}
-						placeholder={m.logs_search()}
-						value={search}
-						onChange={setSearch}
-					/>
+					<Input aria-label={m.logs_search()} leadingIcon={<Search />} placeholder={m.logs_search()} value={search} onValueChange={setSearch} />
 					<Select
 						value={filterLevel}
 						onValueChange={(value) => setFilterLevel(value as LogFilter)}

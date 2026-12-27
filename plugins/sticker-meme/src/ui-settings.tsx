@@ -238,17 +238,11 @@ export function StickerSettingsPanel() {
 			>
 				<div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
 					<Field label={t.t("telegram_bot_token")}>
-						<Input
-							aria-label={t.t("telegram_bot_token")}
-							placeholder={
+						<Input aria-label={t.t("telegram_bot_token")} placeholder={
 								tokenConfigured
 									? t.t("telegram_token_placeholder_configured")
 									: t.t("telegram_token_placeholder_unset")
-							}
-							type="password"
-							value={botToken}
-							onChange={setBotToken}
-						/>
+							} type="password" value={botToken} onValueChange={setBotToken} />
 					</Field>
 					<div className="flex flex-wrap gap-2">
 						<Button

@@ -372,55 +372,35 @@ function VideoGenerationPanel() {
 					hint={t.t("default_aspect_ratio_hint")}
 					htmlFor={`${formId}-aspect`}
 				>
-					<Input
-						id={`${formId}-aspect`}
-						value={form.defaultAspectRatio}
-						onChange={(value) => set("defaultAspectRatio", value)}
-					/>
+					<Input id={`${formId}-aspect`} value={form.defaultAspectRatio} onValueChange={(value) => set("defaultAspectRatio", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("default_resolution")}
 					hint={t.t("default_resolution_hint")}
 					htmlFor={`${formId}-resolution`}
 				>
-					<Input
-						id={`${formId}-resolution`}
-						value={form.defaultResolution}
-						onChange={(value) => set("defaultResolution", value)}
-					/>
+					<Input id={`${formId}-resolution`} value={form.defaultResolution} onValueChange={(value) => set("defaultResolution", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("default_duration_seconds")}
 					hint={t.t("default_duration_seconds_hint")}
 					htmlFor={`${formId}-duration`}
 				>
-					<Input
-						id={`${formId}-duration`}
-						value={form.defaultDurationSeconds}
-						onChange={(value) => set("defaultDurationSeconds", value)}
-					/>
+					<Input id={`${formId}-duration`} value={form.defaultDurationSeconds} onValueChange={(value) => set("defaultDurationSeconds", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("poll_after_ms")}
 					hint={t.t("poll_after_ms_hint")}
 					htmlFor={`${formId}-poll`}
 				>
-					<Input
-						id={`${formId}-poll`}
-						value={form.pollAfterMs}
-						onChange={(value) => set("pollAfterMs", value)}
-					/>
+					<Input id={`${formId}-poll`} value={form.pollAfterMs} onValueChange={(value) => set("pollAfterMs", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("max_wait_ms")}
 					hint={t.t("max_wait_ms_hint")}
 					htmlFor={`${formId}-max-wait`}
 				>
-					<Input
-						id={`${formId}-max-wait`}
-						value={form.maxWaitMs}
-						onChange={(value) => set("maxWaitMs", value)}
-					/>
+					<Input id={`${formId}-max-wait`} value={form.maxWaitMs} onValueChange={(value) => set("maxWaitMs", value)} />
 				</PreferenceRow>
 				<div className="mt-3 flex justify-end">
 					<Button disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>

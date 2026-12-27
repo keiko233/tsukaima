@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Field } from "@tsukaima/ui";
 import { Inbox } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -183,7 +184,9 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 						</div>
 					) : null}
 				</div>
-				<Input label={m.request_reason()} value={reason} onChange={setReason} maxLength={300} />
+				<Field label={m.request_reason()}>
+					<Input value={reason} onValueChange={setReason} maxLength={300} />
+				</Field>
 				<ModalActions>
 					<Button variant="ghost" size="sm" onClick={() => setPendingAction(null)}>
 						{m.cancel()}

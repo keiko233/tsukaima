@@ -241,10 +241,10 @@ export function SpeechProfilesSection(props: {
 				<div className="mt-4 space-y-3 rounded-lg border border-border p-3">
 					<div className="grid gap-3 sm:grid-cols-2">
 						<Field label={t.t("profiles_name")}>
-							<Input value={name} onChange={setName} />
+							<Input value={name} onValueChange={setName} />
 						</Field>
 						<Field label={t.t("profiles_id")}>
-							<Input placeholder="auto-slug" value={profileId} onChange={setProfileId} />
+							<Input placeholder="auto-slug" value={profileId} onValueChange={setProfileId} />
 						</Field>
 						<Field label={t.t("profiles_driver")}>
 							<Select value={preferredDriver} onValueChange={(value) => setPreferredDriver(value as SpeechDriverKind | "")}>
@@ -264,10 +264,10 @@ export function SpeechProfilesSection(props: {
 							</Select>
 						</Field>
 						<Field label={t.t("profiles_speed")}>
-							<Input value={defaultSpeed} onChange={setDefaultSpeed} />
+							<Input value={defaultSpeed} onValueChange={setDefaultSpeed} />
 						</Field>
 						<Field label={t.t("profiles_ref_prompt")}>
-							<Input value={refPromptText} onChange={setRefPromptText} />
+							<Input value={refPromptText} onValueChange={setRefPromptText} />
 						</Field>
 						<Field label={t.t("profiles_ref_lang")}>
 							<Select value={refLanguage} onValueChange={(value) => setRefLanguage(value as SpeechLanguage)}>
@@ -284,10 +284,10 @@ export function SpeechProfilesSection(props: {
 							</Select>
 						</Field>
 						<Field label={t.t("profiles_fish_ref_id")}>
-							<Input value={fishRefId} onChange={setFishRefId} />
+							<Input value={fishRefId} onValueChange={setFishRefId} />
 						</Field>
 						<Field label={t.t("profiles_openai_voice")}>
-							<Input placeholder="alloy" value={openAiVoice} onChange={setOpenAiVoice} />
+							<Input placeholder="alloy" value={openAiVoice} onValueChange={setOpenAiVoice} />
 						</Field>
 					</div>
 
@@ -377,11 +377,7 @@ export function SpeechProfilesSection(props: {
 						</Select>
 					</Field>
 					<Field label={t.t("preview_text_label")}>
-						<Input
-							placeholder={t.t("preview_text_placeholder")}
-							value={previewText}
-							onChange={setPreviewText}
-						/>
+						<Input placeholder={t.t("preview_text_placeholder")} value={previewText} onValueChange={setPreviewText} />
 					</Field>
 				</div>
 				<div className="mt-3 flex flex-wrap items-center gap-3">

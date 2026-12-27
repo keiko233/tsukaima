@@ -238,20 +238,16 @@ export function StickerInspector(props: {
 					</Select>
 				</Field>
 				<Field label={t.t("item_name")}>
-					<Input aria-label={t.t("item_name")} value={name} onChange={setName} />
+					<Input aria-label={t.t("item_name")} value={name} onValueChange={setName} />
 				</Field>
 				<Field label={t.t("item_description")}>
-					<Input
-						aria-label={t.t("item_description")}
-						value={description}
-						onChange={setDescription}
-					/>
+					<Input aria-label={t.t("item_description")} value={description} onValueChange={setDescription} />
 				</Field>
 				<Field label={t.t("item_keywords")}>
-					<Input aria-label={t.t("item_keywords")} value={keywords} onChange={setKeywords} />
+					<Input aria-label={t.t("item_keywords")} value={keywords} onValueChange={setKeywords} />
 				</Field>
 				<Field label={t.t("item_emotions")}>
-					<Input aria-label={t.t("item_emotions")} value={emotions} onChange={setEmotions} />
+					<Input aria-label={t.t("item_emotions")} value={emotions} onValueChange={setEmotions} />
 				</Field>
 				<PreferenceRow label={t.t("item_enabled")}>
 					<Switch
@@ -360,13 +356,13 @@ export function PackHeaderEditor(props: {
 		<div className="space-y-3 border border-border bg-sunk p-4">
 			<div className="grid gap-3 sm:grid-cols-3">
 				<Field label={t.t("pack_name")}>
-					<Input aria-label={t.t("pack_name")} value={name} onChange={setName} />
+					<Input aria-label={t.t("pack_name")} value={name} onValueChange={setName} />
 				</Field>
 				<Field label={t.t("pack_tags")}>
-					<Input aria-label={t.t("pack_tags")} value={tags} onChange={setTags} />
+					<Input aria-label={t.t("pack_tags")} value={tags} onValueChange={setTags} />
 				</Field>
 				<Field label={t.t("pack_personas")}>
-					<Input aria-label={t.t("pack_personas")} value={personas} onChange={setPersonas} />
+					<Input aria-label={t.t("pack_personas")} value={personas} onValueChange={setPersonas} />
 				</Field>
 			</div>
 			<PreferenceRow label={t.t("pack_enabled")}>

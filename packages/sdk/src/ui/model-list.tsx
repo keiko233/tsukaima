@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { Switch } from "@tsukaima/ui/components/switch";
 import {
 	type CompactModelSummary,
@@ -185,13 +185,7 @@ export function ModelListToolbar({
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="flex flex-wrap gap-2">
-				<Input
-					aria-label={searchLabel}
-					className="min-w-0 flex-1 basis-44"
-					placeholder={searchLabel}
-					value={query}
-					onChange={onQueryChange}
-				/>
+				<Input aria-label={searchLabel} className="min-w-0 flex-1 basis-44" placeholder={searchLabel} value={query} onValueChange={onQueryChange} />
 				{extra}
 			</div>
 			<div className="flex flex-wrap items-center gap-1">

@@ -322,12 +322,7 @@ function ServerRow({
 									</div>
 									<div className="flex flex-wrap items-center gap-1.5">
 										<div className="min-w-0 flex-1">
-											<Input
-												aria-label={t.t("oauth_callback_placeholder")}
-												placeholder={t.t("oauth_callback_placeholder")}
-												value={callbackInput}
-												onChange={setCallbackInput}
-											/>
+											<Input aria-label={t.t("oauth_callback_placeholder")} placeholder={t.t("oauth_callback_placeholder")} value={callbackInput} onValueChange={setCallbackInput} />
 										</div>
 										<Button
 											disabled={busy || callbackInput.trim() === ""}
@@ -672,19 +667,10 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					title={form.editingId === undefined ? t.t("new_server") : t.t("edit_server")}
 				>
 					<PreferenceRow htmlFor={`${formId}-name`} label={t.t("name")}>
-						<Input
-							id={`${formId}-name`}
-							value={form.name}
-							onChange={(value) => set("name", value)}
-						/>
+						<Input id={`${formId}-name`} value={form.name} onValueChange={(value) => set("name", value)} />
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-id`} label={t.t("id")}>
-						<Input
-							id={`${formId}-id`}
-							disabled={form.editingId !== undefined}
-							value={form.id}
-							onChange={(value) => set("id", value)}
-						/>
+						<Input id={`${formId}-id`} disabled={form.editingId !== undefined} value={form.id} onValueChange={(value) => set("id", value)} />
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-transport`} label={t.t("transport")}>
 						<Select
@@ -728,30 +714,15 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					</PreferenceRow>
 					{form.transportType === "stdio" ? (
 						<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
-							<Input
-								id={`${formId}-command`}
-								placeholder="bunx"
-								value={form.command}
-								onChange={(value) => set("command", value)}
-							/>
+							<Input id={`${formId}-command`} placeholder="bunx" value={form.command} onValueChange={(value) => set("command", value)} />
 						</PreferenceRow>
 					) : (
 						<PreferenceRow htmlFor={`${formId}-url`} label={t.t("url")}>
-							<Input
-								id={`${formId}-url`}
-								placeholder="https://example.invalid/mcp"
-								value={form.url}
-								onChange={(value) => set("url", value)}
-							/>
+							<Input id={`${formId}-url`} placeholder="https://example.invalid/mcp" value={form.url} onValueChange={(value) => set("url", value)} />
 						</PreferenceRow>
 					)}
 					<PreferenceRow htmlFor={`${formId}-timeout`} label={t.t("timeout")}>
-						<Input
-							id={`${formId}-timeout`}
-							type="number"
-							value={form.timeoutMs}
-							onChange={(value) => set("timeoutMs", value)}
-						/>
+						<Input id={`${formId}-timeout`} type="number" value={form.timeoutMs} onValueChange={(value) => set("timeoutMs", value)} />
 					</PreferenceRow>
 					{form.transportType === "stdio" ? (
 						<>
@@ -764,11 +735,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 								/>
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-cwd`} label={t.t("cwd")}>
-								<Input
-									id={`${formId}-cwd`}
-									value={form.cwd}
-									onChange={(value) => set("cwd", value)}
-								/>
+								<Input id={`${formId}-cwd`} value={form.cwd} onValueChange={(value) => set("cwd", value)} />
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-env`} label={t.t("env")} hint={t.t("env_hint")}>
 								<textarea
@@ -803,12 +770,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 							</PreferenceRow>
 							{form.authMode === "bearer" ? (
 								<PreferenceRow htmlFor={`${formId}-bearer_token`} label={t.t("bearer_token")}>
-									<Input
-										id={`${formId}-bearer_token`}
-										type="password"
-										value={form.bearerToken}
-										onChange={(value) => set("bearerToken", value)}
-									/>
+									<Input id={`${formId}-bearer_token`} type="password" value={form.bearerToken} onValueChange={(value) => set("bearerToken", value)} />
 								</PreferenceRow>
 							) : null}
 							{form.authMode === "oauth_authorization_code" ||
@@ -819,34 +781,20 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 										label={t.t("oauth_client_id")}
 										hint={t.t("oauth_client_id_hint")}
 									>
-										<Input
-											id={`${formId}-oauth_client_id`}
-											value={form.oauthClientId}
-											onChange={(value) => set("oauthClientId", value)}
-										/>
+										<Input id={`${formId}-oauth_client_id`} value={form.oauthClientId} onValueChange={(value) => set("oauthClientId", value)} />
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_client_secret`}
 										label={t.t("oauth_client_secret")}
 									>
-										<Input
-											id={`${formId}-oauth_client_secret`}
-											type="password"
-											value={form.oauthClientSecret}
-											onChange={(value) => set("oauthClientSecret", value)}
-										/>
+										<Input id={`${formId}-oauth_client_secret`} type="password" value={form.oauthClientSecret} onValueChange={(value) => set("oauthClientSecret", value)} />
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_scope`}
 										label={t.t("oauth_scope")}
 										hint={t.t("oauth_scope_hint")}
 									>
-										<Input
-											id={`${formId}-oauth_scope`}
-											placeholder="read write"
-											value={form.oauthScope}
-											onChange={(value) => set("oauthScope", value)}
-										/>
+										<Input id={`${formId}-oauth_scope`} placeholder="read write" value={form.oauthScope} onValueChange={(value) => set("oauthScope", value)} />
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_token_auth_method`}
@@ -891,12 +839,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 										label={t.t("oauth_expected_issuer")}
 										hint={t.t("oauth_expected_issuer_hint")}
 									>
-										<Input
-											id={`${formId}-oauth_expected_issuer`}
-											placeholder="https://auth.example.invalid"
-											value={form.oauthExpectedIssuer}
-											onChange={(value) => set("oauthExpectedIssuer", value)}
-										/>
+										<Input id={`${formId}-oauth_expected_issuer`} placeholder="https://auth.example.invalid" value={form.oauthExpectedIssuer} onValueChange={(value) => set("oauthExpectedIssuer", value)} />
 									</PreferenceRow>
 									{form.authMode === "oauth_authorization_code" ? (
 										<>
@@ -907,23 +850,13 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 													url: defaultCallbackDisplayUrl(),
 												})}
 											>
-												<Input
-													id={`${formId}-oauth_redirect_uri`}
-													placeholder={defaultCallbackDisplayUrl()}
-													value={form.oauthRedirectUri}
-													onChange={(value) => set("oauthRedirectUri", value)}
-												/>
+												<Input id={`${formId}-oauth_redirect_uri`} placeholder={defaultCallbackDisplayUrl()} value={form.oauthRedirectUri} onValueChange={(value) => set("oauthRedirectUri", value)} />
 											</PreferenceRow>
 											<PreferenceRow
 												htmlFor={`${formId}-oauth_client_metadata_url`}
 												label={t.t("oauth_client_metadata_url")}
 											>
-												<Input
-													id={`${formId}-oauth_client_metadata_url`}
-													placeholder="https://client.example.invalid/oauth-metadata.json"
-													value={form.oauthClientMetadataUrl}
-													onChange={(value) => set("oauthClientMetadataUrl", value)}
-												/>
+												<Input id={`${formId}-oauth_client_metadata_url`} placeholder="https://client.example.invalid/oauth-metadata.json" value={form.oauthClientMetadataUrl} onValueChange={(value) => set("oauthClientMetadataUrl", value)} />
 											</PreferenceRow>
 										</>
 									) : (
@@ -932,12 +865,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 												htmlFor={`${formId}-oauth_algorithm`}
 												label={t.t("oauth_algorithm")}
 											>
-												<Input
-													id={`${formId}-oauth_algorithm`}
-													placeholder="RS256"
-													value={form.oauthAlgorithm}
-													onChange={(value) => set("oauthAlgorithm", value)}
-												/>
+												<Input id={`${formId}-oauth_algorithm`} placeholder="RS256" value={form.oauthAlgorithm} onValueChange={(value) => set("oauthAlgorithm", value)} />
 											</PreferenceRow>
 											<PreferenceRow
 												htmlFor={`${formId}-oauth_private_key`}
@@ -975,22 +903,14 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 							label={t.t("allowed_tools")}
 							hint={t.t("tool_filter_hint")}
 						>
-							<Input
-								id={`${formId}-allowed_tools`}
-								value={form.allowedTools}
-								onChange={(value) => set("allowedTools", value)}
-							/>
+							<Input id={`${formId}-allowed_tools`} value={form.allowedTools} onValueChange={(value) => set("allowedTools", value)} />
 						</PreferenceRow>
 						<PreferenceRow
 							htmlFor={`${formId}-disabled_tools`}
 							label={t.t("disabled_tools")}
 							hint={t.t("tool_filter_hint")}
 						>
-							<Input
-								id={`${formId}-disabled_tools`}
-								value={form.disabledTools}
-								onChange={(value) => set("disabledTools", value)}
-							/>
+							<Input id={`${formId}-disabled_tools`} value={form.disabledTools} onValueChange={(value) => set("disabledTools", value)} />
 						</PreferenceRow>
 					</>
 					<PreferenceRow label={t.t("enabled")} htmlFor={`${formId}-enabled`}>
@@ -1027,12 +947,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 			{view === "servers" ? (
 				<PluginSection title={t.t("servers")}>
 					<div className="mb-2 flex justify-end">
-						<Input
-							aria-label={t.t("search_hint")}
-							placeholder={t.t("search_hint")}
-							value={search}
-							onChange={setSearch}
-						/>
+						<Input aria-label={t.t("search_hint")} placeholder={t.t("search_hint")} value={search} onValueChange={setSearch} />
 					</div>
 					{loading && noServers ? (
 						<div className="text-xs text-muted-foreground">{t.t("loading")}</div>

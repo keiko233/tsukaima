@@ -76,13 +76,7 @@ export function DeviceTakeoverQuickBar(props: {
 					sendTypedText();
 				}}
 			>
-				<Input
-					className="flex-1 text-xs"
-					disabled={!interactive || acting}
-					placeholder={t.t("console_text_placeholder")}
-					value={textInput}
-					onChange={setTextInput}
-				/>
+				<Input className="flex-1 text-xs" disabled={!interactive || acting} placeholder={t.t("console_text_placeholder")} value={textInput} onValueChange={setTextInput} />
 				<Button disabled={!interactive || acting || textInput.length === 0} size="sm" type="submit">
 					<Send className="size-3.5" />
 					{t.t("console_send_text")}

@@ -114,7 +114,7 @@ export function StickerLocalBundleTab(props: {
 					/>
 				</PreferenceRow>
 				<Field label={t.t("import_directory")}>
-					<Input aria-label={t.t("import_directory")} value={directory} onChange={setDirectory} />
+					<Input aria-label={t.t("import_directory")} value={directory} onValueChange={setDirectory} />
 				</Field>
 				<div className="flex flex-wrap gap-2">
 					<Button

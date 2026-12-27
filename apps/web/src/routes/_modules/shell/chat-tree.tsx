@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Field } from "@tsukaima/ui";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	Archive,
@@ -17,7 +18,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import {
 	MorphPopover,
 	MorphPopoverContent,
@@ -481,17 +482,12 @@ export function ChatTree({
 				description={m.new_chat_description()}
 			>
 				<div className="space-y-3">
-					<Input
-						label={m.chat_name_label()}
-						value={newChatTitle}
-						onChange={setNewChatTitle}
-						autoFocus
-					/>
-					<Input
-						label={m.session_name_label()}
-						value={newChatSessionTitle}
-						onChange={setNewChatSessionTitle}
-					/>
+					<Field label={m.chat_name_label()}>
+						<Input value={newChatTitle} onValueChange={setNewChatTitle} autoFocus />
+					</Field>
+					<Field label={m.session_name_label()}>
+						<Input value={newChatSessionTitle} onValueChange={setNewChatSessionTitle} />
+					</Field>
 				</div>
 				<ModalActions>
 					<Button variant="ghost" size="sm" onClick={() => setNewChatOpen(false)}>
@@ -524,12 +520,9 @@ export function ChatTree({
 				title={m.new_session_title()}
 				description={m.new_session_description()}
 			>
-				<Input
-					label={m.session_name_label()}
-					value={newSessionTitle}
-					onChange={setNewSessionTitle}
-					autoFocus
-				/>
+				<Field label={m.session_name_label()}>
+					<Input value={newSessionTitle} onValueChange={setNewSessionTitle} autoFocus />
+				</Field>
 				<ModalActions>
 					<Button variant="ghost" size="sm" onClick={() => setNewSessionChat(null)}>
 						{m.cancel()}
@@ -557,12 +550,9 @@ export function ChatTree({
 				}}
 				title={m.rename()}
 			>
-				<Input
-					label={m.session_name_label()}
-					value={renameTitle}
-					onChange={setRenameTitle}
-					autoFocus
-				/>
+				<Field label={m.session_name_label()}>
+					<Input value={renameTitle} onValueChange={setRenameTitle} autoFocus />
+				</Field>
 				<ModalActions>
 					<Button variant="ghost" size="sm" onClick={() => setRenameSession(null)}>
 						{m.cancel()}

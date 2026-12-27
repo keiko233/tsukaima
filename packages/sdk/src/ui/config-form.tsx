@@ -10,7 +10,7 @@ import {
 } from "@tsukaima/ui/components/select";
 import { Switch } from "@tsukaima/ui/components/switch";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { isPlainObject } from "es-toolkit";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { CodeBlock } from "./components.tsx";
@@ -263,25 +263,13 @@ export function PluginConfigForm({
 			);
 		} else {
 			input = (
-				<Input
-					{...a11y}
-					className="w-full sm:w-56"
-					classNames={{
-						field:
-							"h-7 rounded-sm border-muted-foreground focus-within:ring-0 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring",
-						input: "placeholder:text-muted-foreground",
-					}}
-					type={secret ? "password" : control.kind === "number" ? "number" : "text"}
-					placeholder={
+				<Input {...a11y} className="w-full sm:w-56" type={secret ? "password" : control.kind === "number" ? "number" : "text"} placeholder={
 						configured
 							? (labels.configured ?? "Configured; enter a new value to replace it")
 							: secret
 								? (labels.unset ?? "Not configured")
 								: undefined
-					}
-					value={currentText}
-					onChange={(next) => setField(draftKey, next)}
-				/>
+					} value={currentText} onValueChange={(next) => setField(draftKey, next)} />
 			);
 		}
 		const hasDetails =

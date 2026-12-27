@@ -201,18 +201,9 @@ function NumberPreferenceRow({
 
 	return (
 		<PreferenceRow htmlFor={id} label={label} {...(hint === undefined ? {} : { hint })}>
-			<Input
-				id={id}
-				max={max}
-				min={min}
-				type="number"
-				value={text}
-				onBlur={commit}
-				onChange={setText}
-				onKeyDown={(event) => {
+			<Input id={id} max={max} min={min} type="number" value={text} onBlur={commit} onValueChange={setText} onKeyDown={(event) => {
 					if (event.key === "Enter") event.currentTarget.blur();
-				}}
-			/>
+				}} />
 		</PreferenceRow>
 	);
 }
@@ -450,16 +441,9 @@ function AuthLoginCard({
 				)}
 				{session.needsInput === true ? (
 					<div className="flex flex-wrap items-center gap-2 pt-1">
-						<Input
-							aria-label={t.t("auth_login_input_placeholder")}
-							className="min-w-0 flex-1 basis-56"
-							placeholder={t.t("auth_login_input_placeholder")}
-							value={codeInput}
-							onChange={setCodeInput}
-							onKeyDown={(event) => {
+						<Input aria-label={t.t("auth_login_input_placeholder")} className="min-w-0 flex-1 basis-56" placeholder={t.t("auth_login_input_placeholder")} value={codeInput} onValueChange={setCodeInput} onKeyDown={(event) => {
 								if (event.key === "Enter") handleSubmit();
-							}}
-						/>
+							}} />
 						<Button
 							disabled={submitting || codeInput.trim().length === 0}
 							loading={submitting}
@@ -649,22 +633,10 @@ function ModelRow({
 
 			<div className="grid gap-3 sm:grid-cols-3">
 				<Field label={t.t("context_window")}>
-					<Input
-						type="number"
-						min={1}
-						value={contextWindow}
-						onBlur={commitContextWindow}
-						onChange={setContextWindow}
-					/>
+					<Input type="number" min={1} value={contextWindow} onBlur={commitContextWindow} onValueChange={setContextWindow} />
 				</Field>
 				<Field label={t.t("max_output_tokens")}>
-					<Input
-						type="number"
-						min={1}
-						value={maxOutputTokens}
-						onBlur={commitMaxOutputTokens}
-						onChange={setMaxOutputTokens}
-					/>
+					<Input type="number" min={1} value={maxOutputTokens} onBlur={commitMaxOutputTokens} onValueChange={setMaxOutputTokens} />
 				</Field>
 				<Field label={t.t("default_effort")}>
 					<Select<AcpReasoningLevel>
@@ -1303,13 +1275,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 							<p className="text-xs text-muted-foreground">{t.t("custom_packages_hint")}</p>
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
-							<Input
-								aria-label={t.t("custom_package_placeholder")}
-								className="min-w-0 flex-1 basis-44"
-								placeholder={t.t("custom_package_placeholder")}
-								value={newPackageName}
-								onChange={setNewPackageName}
-							/>
+							<Input aria-label={t.t("custom_package_placeholder")} className="min-w-0 flex-1 basis-44" placeholder={t.t("custom_package_placeholder")} value={newPackageName} onValueChange={setNewPackageName} />
 							<Button
 								disabled={runtimeBusy !== null || newPackageName.trim().length === 0}
 								leadingIcon={<Plus />}
@@ -1404,12 +1370,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								<Input disabled value={activeProfile.id} />
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-profile-name`} label={t.t("profile_name")}>
-								<Input
-									id={`${formId}-profile-name`}
-									placeholder={t.t("profile_name_placeholder")}
-									value={activeProfile.name ?? ""}
-									onChange={updateName}
-								/>
+								<Input id={`${formId}-profile-name`} placeholder={t.t("profile_name_placeholder")} value={activeProfile.name ?? ""} onValueChange={updateName} />
 							</PreferenceRow>
 							<PreferenceRow label={t.t("profile_preset")}>
 								<span className="inline-flex rounded-full bg-sunk px-2 py-0.5 text-xs font-medium">
@@ -1424,12 +1385,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
-								<Input
-									id={`${formId}-command`}
-									placeholder="codex-acp"
-									value={activeProfile.command}
-									onChange={updateCommand}
-								/>
+								<Input id={`${formId}-command`} placeholder="codex-acp" value={activeProfile.command} onValueChange={updateCommand} />
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-args`} hint={t.t("args_hint")} label={t.t("args")}>
 								<textarea
@@ -1440,7 +1396,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-cwd`} hint={t.t("cwd_hint")} label={t.t("cwd")}>
-								<Input id={`${formId}-cwd`} value={activeProfile.cwd ?? ""} onChange={updateCwd} />
+								<Input id={`${formId}-cwd`} value={activeProfile.cwd ?? ""} onValueChange={updateCwd} />
 							</PreferenceRow>
 							<NumberPreferenceRow
 								hint={t.t("request_timeout_hint")}
@@ -1677,13 +1633,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								searchLabel={t.t("search_models")}
 								extra={
 									<>
-										<Input
-											aria-label={t.t("model_id_placeholder")}
-											className="min-w-0 flex-1 basis-44"
-											placeholder={t.t("model_id_placeholder")}
-											value={newModelId}
-											onChange={setNewModelId}
-										/>
+										<Input aria-label={t.t("model_id_placeholder")} className="min-w-0 flex-1 basis-44" placeholder={t.t("model_id_placeholder")} value={newModelId} onValueChange={setNewModelId} />
 										<Button
 											disabled={newModelId.trim().length === 0}
 											leadingIcon={<Plus />}

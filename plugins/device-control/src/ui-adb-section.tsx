@@ -258,24 +258,9 @@ export function DeviceHostAdbSection(props: {
 						<div className="text-xs font-medium">{t.t("adb_pair_card_title")}</div>
 						<p className="text-xs text-muted-foreground">{t.t("adb_pair_card_hint")}</p>
 						<div className="space-y-2">
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_pair_endpoint_placeholder")}
-								value={pairEndpoint}
-								onChange={setPairEndpoint}
-							/>
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_pair_code_placeholder")}
-								value={pairingCode}
-								onChange={setPairingCode}
-							/>
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_pair_connect_optional_placeholder")}
-								value={pairConnectEndpoint}
-								onChange={setPairConnectEndpoint}
-							/>
+							<Input className="text-xs" placeholder={t.t("adb_pair_endpoint_placeholder")} value={pairEndpoint} onValueChange={setPairEndpoint} />
+							<Input className="text-xs" placeholder={t.t("adb_pair_code_placeholder")} value={pairingCode} onValueChange={setPairingCode} />
+							<Input className="text-xs" placeholder={t.t("adb_pair_connect_optional_placeholder")} value={pairConnectEndpoint} onValueChange={setPairConnectEndpoint} />
 							<Button
 								disabled={
 									pairingBusy ||
@@ -295,18 +280,8 @@ export function DeviceHostAdbSection(props: {
 						<div className="text-xs font-medium">{t.t("adb_connect_card_title")}</div>
 						<p className="text-xs text-muted-foreground">{t.t("adb_connect_card_hint")}</p>
 						<div className="space-y-2">
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_connect_endpoint_placeholder")}
-								value={connectEndpoint}
-								onChange={setConnectEndpoint}
-							/>
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_connect_label_placeholder")}
-								value={connectLabel}
-								onChange={setConnectLabel}
-							/>
+							<Input className="text-xs" placeholder={t.t("adb_connect_endpoint_placeholder")} value={connectEndpoint} onValueChange={setConnectEndpoint} />
+							<Input className="text-xs" placeholder={t.t("adb_connect_label_placeholder")} value={connectLabel} onValueChange={setConnectLabel} />
 							<div className="flex items-center justify-between gap-2 py-0.5 text-xs">
 								<span className="text-muted-foreground">{t.t("adb_remember_toggle")}</span>
 								<Switch

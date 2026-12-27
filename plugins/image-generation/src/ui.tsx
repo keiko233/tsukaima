@@ -325,33 +325,21 @@ function ImageGenerationPanel() {
 					hint={t.t("default_aspect_ratio_hint")}
 					htmlFor={`${formId}-aspect`}
 				>
-					<Input
-						id={`${formId}-aspect`}
-						value={form.defaultAspectRatio}
-						onChange={(value) => set("defaultAspectRatio", value)}
-					/>
+					<Input id={`${formId}-aspect`} value={form.defaultAspectRatio} onValueChange={(value) => set("defaultAspectRatio", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("default_size")}
 					hint={t.t("default_size_hint")}
 					htmlFor={`${formId}-size`}
 				>
-					<Input
-						id={`${formId}-size`}
-						value={form.defaultSize}
-						onChange={(value) => set("defaultSize", value)}
-					/>
+					<Input id={`${formId}-size`} value={form.defaultSize} onValueChange={(value) => set("defaultSize", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("max_count")}
 					hint={t.t("max_count_hint")}
 					htmlFor={`${formId}-max-count`}
 				>
-					<Input
-						id={`${formId}-max-count`}
-						value={form.maxCount}
-						onChange={(value) => set("maxCount", value)}
-					/>
+					<Input id={`${formId}-max-count`} value={form.maxCount} onValueChange={(value) => set("maxCount", value)} />
 				</PreferenceRow>
 				<div className="mt-3 flex justify-end">
 					<Button disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>

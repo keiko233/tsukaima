@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Field } from "@tsukaima/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey } from "@/lib/auth";
 import { m } from "@/paraglide/messages";
@@ -78,20 +79,12 @@ function LoginPage() {
 							login.mutate({ password, username: username.trim() });
 						}}
 					>
-						<Input
-							autoComplete="username"
-							autoFocus
-							label={m.auth_username()}
-							onChange={setUsername}
-							value={username}
-						/>
-						<Input
-							autoComplete="current-password"
-							label={m.auth_password()}
-							onChange={setPassword}
-							type="password"
-							value={password}
-						/>
+						<Field label={m.auth_username()}>
+							<Input autoComplete="username" autoFocus onValueChange={setUsername} value={username} />
+						</Field>
+						<Field label={m.auth_password()}>
+							<Input autoComplete="current-password" onValueChange={setPassword} type="password" value={password} />
+						</Field>
 						{errorText === null ? null : <p className="text-xs text-destructive">{errorText}</p>}
 						<Button
 							className="w-full"

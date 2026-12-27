@@ -29,8 +29,8 @@ export type { CardProps, CardSize, CardVariant } from "./components/motion/card.
 export { CARD_TARGET_CLASS } from "./components/motion/card.tsx";
 export { Checkbox } from "./components/checkbox.tsx";
 export type { CheckboxProps } from "./components/checkbox.tsx";
-export { Input } from "./components/motion/input.tsx";
-export type { InputProps } from "./components/motion/input.tsx";
+export { Input } from "./components/input.tsx";
+export type { InputProps } from "./components/input.tsx";
 export { Switch } from "./components/switch.tsx";
 export type { SwitchProps } from "./components/switch.tsx";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs.tsx";

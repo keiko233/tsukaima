@@ -292,18 +292,12 @@ export function SpeechClipTrimmer(props: {
 							</Select>
 						</Field>
 						<Field label={t.t("trim_start_sec")}>
-							<Input
-								value={String(startSec)}
-								onChange={(v) => setStartSec(Math.max(0, Number.parseFloat(v) || 0))}
-							/>
+							<Input value={String(startSec)} onValueChange={(v) => setStartSec(Math.max(0, Number.parseFloat(v) || 0))} />
 						</Field>
 						<Field label={t.t("trim_end_sec")}>
-							<Input
-								value={String(endSec)}
-								onChange={(v) =>
+							<Input value={String(endSec)} onValueChange={(v) =>
 									setEndSec(Math.min(totalSec, Math.max(startSec + 0.5, Number.parseFloat(v) || 0)))
-								}
-							/>
+								} />
 						</Field>
 						<Field label={t.t("profiles_ref_lang")}>
 							<Select value={language} onValueChange={(value) => setLanguage(value as SpeechLanguage)}>
@@ -322,7 +316,7 @@ export function SpeechClipTrimmer(props: {
 					</div>
 
 					<Field label={t.t("profiles_ref_prompt")}>
-						<Input value={promptText} onChange={setPromptText} />
+						<Input value={promptText} onValueChange={setPromptText} />
 					</Field>
 
 					<div className="flex flex-wrap items-center gap-2">

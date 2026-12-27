@@ -83,12 +83,7 @@ export function StickerUrlImportTab(props: {
 		<PluginSection description={t.t("url_import_hint")} title={t.t("url_import")}>
 			<div className="space-y-3">
 				<Field label={t.t("url_import_url")}>
-					<Input
-						aria-label={t.t("url_import_url")}
-						placeholder={t.t("url_import_url_placeholder")}
-						value={stickerUrl}
-						onChange={setStickerUrl}
-					/>
+					<Input aria-label={t.t("url_import_url")} placeholder={t.t("url_import_url_placeholder")} value={stickerUrl} onValueChange={setStickerUrl} />
 				</Field>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<Field label={t.t("url_import_pack")}>
@@ -109,21 +104,13 @@ export function StickerUrlImportTab(props: {
 						</Select>
 					</Field>
 					<Field label={t.t("url_import_name")}>
-						<Input aria-label={t.t("url_import_name")} value={urlName} onChange={setUrlName} />
+						<Input aria-label={t.t("url_import_name")} value={urlName} onValueChange={setUrlName} />
 					</Field>
 					<Field label={t.t("url_import_keywords")}>
-						<Input
-							aria-label={t.t("url_import_keywords")}
-							value={urlKeywords}
-							onChange={setUrlKeywords}
-						/>
+						<Input aria-label={t.t("url_import_keywords")} value={urlKeywords} onValueChange={setUrlKeywords} />
 					</Field>
 					<Field label={t.t("url_import_emotions")}>
-						<Input
-							aria-label={t.t("url_import_emotions")}
-							value={urlEmotions}
-							onChange={setUrlEmotions}
-						/>
+						<Input aria-label={t.t("url_import_emotions")} value={urlEmotions} onValueChange={setUrlEmotions} />
 					</Field>
 				</div>
 				<Button

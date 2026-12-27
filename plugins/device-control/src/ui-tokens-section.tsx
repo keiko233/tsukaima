@@ -107,12 +107,7 @@ export function DeviceTokensSection(props: {
 			<div className="space-y-3">
 				<p className="text-xs text-muted-foreground">{t.t("tokens_description")}</p>
 				<div className="flex flex-wrap items-center gap-2">
-					<Input
-						className="max-w-xs text-xs"
-						placeholder={t.t("token_name_placeholder")}
-						value={nameDraft}
-						onChange={setNameDraft}
-					/>
+					<Input className="max-w-xs text-xs" placeholder={t.t("token_name_placeholder")} value={nameDraft} onValueChange={setNameDraft} />
 					<Button
 						disabled={issuing || nameDraft.trim().length === 0}
 						size="sm"

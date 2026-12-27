@@ -82,21 +82,9 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 				</Button>
 			</div>
 			<div className="grid gap-2 sm:grid-cols-3">
-				<Input
-					placeholder={t.t("ssh_install_command_node_placeholder")}
-					value={nodeId}
-					onChange={setNodeId}
-				/>
-				<Input
-					placeholder={t.t("ssh_install_command_name_placeholder")}
-					value={nodeName}
-					onChange={setNodeName}
-				/>
-				<Input
-					placeholder={t.t("ssh_install_command_target_placeholder")}
-					value={targetId}
-					onChange={setTargetId}
-				/>
+				<Input placeholder={t.t("ssh_install_command_node_placeholder")} value={nodeId} onValueChange={setNodeId} />
+				<Input placeholder={t.t("ssh_install_command_name_placeholder")} value={nodeName} onValueChange={setNodeName} />
+				<Input placeholder={t.t("ssh_install_command_target_placeholder")} value={targetId} onValueChange={setTargetId} />
 			</div>
 			<div className="flex items-start gap-2">
 				<Switch checked={insecureTls} onCheckedChange={setInsecureTls} />
