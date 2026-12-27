@@ -115,7 +115,7 @@ function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProject
 	if (agent.kind === "goal") {
 		return (
 			<Link
-				to="/goals/$goalId"
+				to="/tasks/goals/$goalId"
 				params={{ goalId: agent.id }}
 				className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-hover"
 			>
@@ -136,7 +136,12 @@ function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProject
 
 export function AgentTasksPanel() {
 	const navigate = useNavigate();
-	const search = useSearch({ from: "/(tasks)/tasks/" });
+	const search = useSearch({ strict: false }) as {
+		driver?: AgentTaskDriver;
+		sessionId?: string;
+		status?: AgentTaskStatus;
+		taskId?: string;
+	};
 	const query = useQuery(
 		orpc.admin.tasks.list.queryOptions({
 			input: {

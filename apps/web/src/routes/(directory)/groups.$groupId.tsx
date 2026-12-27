@@ -1,11 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { GroupDetailPage } from "../_modules/directory/group-detail-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(directory)/groups/$groupId")({
-	component: GroupDetailRoute,
+	beforeLoad: ({ params, search }) => {
+		throw redirect({
+			params: { groupId: params.groupId },
+			replace: true,
+			search,
+			to: "/contacts/groups/$groupId",
+		});
+	},
 });
-
-function GroupDetailRoute() {
-	const { groupId } = Route.useParams();
-	return <GroupDetailPage groupId={groupId} />;
-}

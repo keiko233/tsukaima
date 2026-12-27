@@ -1,18 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Users } from "lucide-react";
-import { m } from "@/paraglide/messages";
-import { DirectoryEmptyState } from "../_modules/directory/directory-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(directory)/groups/")({
-	component: GroupsIndexRoute,
+	beforeLoad: ({ search }) => {
+		throw redirect({ replace: true, search: { ...search, filter: "groups" }, to: "/contacts" });
+	},
 });
-
-function GroupsIndexRoute() {
-	return (
-		<DirectoryEmptyState
-			description={m.groups_select_description()}
-			icon={Users}
-			title={m.groups_select_title()}
-		/>
-	);
-}

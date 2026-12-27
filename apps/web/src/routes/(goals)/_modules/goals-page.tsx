@@ -19,7 +19,7 @@ export function GoalsIndexPage() {
 				setErrorText(null);
 				setDraft((current) => ({ ...current, objective: "", title: "" }));
 				await queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
-				void navigate({ params: { goalId: res.goalId }, to: "/goals/$goalId" });
+				void navigate({ params: { goalId: res.goalId }, to: "/tasks/goals/$goalId" });
 			},
 		}),
 	);

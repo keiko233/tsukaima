@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import {
 	AGENT_TASK_DRIVERS,
 	AGENT_TASK_STATUSES,
@@ -6,8 +6,7 @@ import {
 	type AgentTaskStatus,
 } from "@tsukaima/contracts";
 import type { TasksTab } from "@/lib/agent-task-display";
-import { AgentTasksPanel, TasksTabBar } from "../_modules/agent-tasks-panel";
-import { TasksIndexPage } from "../_modules/tasks-page";
+import { AgentTasksPanel } from "../_modules/agent-tasks-panel";
 
 export type TasksPageSearch = {
 	create?: boolean;
@@ -27,32 +26,39 @@ function isStatus(value: unknown): value is AgentTaskStatus {
 }
 
 function TasksRouteComponent() {
-	const search = Route.useSearch();
-	const activeTab: TasksTab = search.tab === "schedules" ? "schedules" : "live";
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<TasksTabBar activeTab={activeTab} sessionId={search.sessionId} />
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				{activeTab === "live" ? <AgentTasksPanel /> : <TasksIndexPage />}
+				<AgentTasksPanel />
 			</div>
 		</div>
 	);
 }
 
 export const Route = createFileRoute("/(tasks)/tasks/")({
-	component: TasksRouteComponent,
-	validateSearch: (search: Record<string, unknown>): TasksPageSearch => {
-		const out: TasksPageSearch = {};
-		if (typeof search.sessionId === "string" && search.sessionId.length > 0) {
-			out.sessionId = search.sessionId;
+	beforeLoad: ({ search }) => {
+		if (search.tab === "schedules") {
+			const nextSearch = { ...search };
+			delete nextSearch.tab;
+			throw redirect({ replace: true, search: nextSearch, to: "/tasks/schedules" });
 		}
-		if (search.create === true || search.create === "true" || search.create === "1") {
-			out.create = true;
+		if (search.tab === "live") {
+			const nextSearch = { ...search };
+			delete nextSearch.tab;
+			throw redirect({ replace: true, search: nextSearch, to: "/tasks" });
 		}
-		if (search.tab === "live" || search.tab === "schedules") out.tab = search.tab;
-		if (typeof search.taskId === "string" && search.taskId.length > 0) out.taskId = search.taskId;
-		if (isStatus(search.status)) out.status = search.status;
-		if (isDriver(search.driver)) out.driver = search.driver;
-		return out;
 	},
+	component: TasksRouteComponent,
+	validateSearch: (search: Record<string, unknown>): TasksPageSearch => ({
+		...(search.create === true || search.create === "true" ? { create: true } : {}),
+		...(isDriver(search.driver) ? { driver: search.driver } : {}),
+		...(typeof search.sessionId === "string" && search.sessionId.length > 0
+			? { sessionId: search.sessionId }
+			: {}),
+		...(isStatus(search.status) ? { status: search.status } : {}),
+		...(search.tab === "live" || search.tab === "schedules" ? { tab: search.tab } : {}),
+		...(typeof search.taskId === "string" && search.taskId.length > 0
+			? { taskId: search.taskId }
+			: {}),
+	}),
 });

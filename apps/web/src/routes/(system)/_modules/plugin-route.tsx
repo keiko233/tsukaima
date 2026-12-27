@@ -8,24 +8,38 @@ import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { PluginDetail } from "./plugin-detail";
 
-export function PluginRoute() {
-	const { pluginId } = useParams({ from: "/(system)/plugins/$pluginId" });
-	const search = useSearch({ from: "/(system)/plugins/$pluginId" });
-	const navigate = useNavigate({ from: "/plugins/$pluginId" });
+export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: string } = {}) {
+	const params = useParams({ strict: false }) as { readonly pluginId?: string };
+	const pluginId = pluginIdOverride ?? params.pluginId ?? "";
+	const search = useSearch({ strict: false }) as { readonly panel?: string; readonly view?: string };
+	const navigate = useNavigate();
 	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
 	const plugin = pluginsQuery.data?.find((candidate) => candidate.id === pluginId);
 
 	const handleNavigate = useCallback(
 		(panelId: string, view?: string) => {
+			if (pluginIdOverride === "sticker-meme") {
+				void navigate({
+					replace: true,
+					search: {
+						panel: panelId,
+						...(view === undefined ? {} : { view }),
+					},
+					to: "/library/stickers",
+				});
+				return;
+			}
 			void navigate({
+				params: { pluginId },
 				replace: true,
 				search: {
 					panel: panelId,
 					...(view === undefined ? {} : { view }),
 				},
+				to: "/plugins/$pluginId",
 			});
 		},
-		[navigate],
+		[navigate, pluginId, pluginIdOverride],
 	);
 
 	const handlePanelChange = useCallback(
@@ -37,20 +51,22 @@ export function PluginRoute() {
 
 	const handleSubViewChange = useCallback(
 		(view: string | undefined) => {
+			const nextSearch = {
+				...(search.panel === undefined ? {} : { panel: search.panel }),
+				...(view === undefined ? {} : { view }),
+			};
+			if (pluginIdOverride === "sticker-meme") {
+				void navigate({ replace: true, search: nextSearch, to: "/library/stickers" });
+				return;
+			}
 			void navigate({
+				params: { pluginId },
 				replace: true,
-				search: (prev) => {
-					const next = { ...prev };
-					if (view === undefined) {
-						delete next.view;
-					} else {
-						next.view = view;
-					}
-					return next;
-				},
+				search: nextSearch,
+				to: "/plugins/$pluginId",
 			});
 		},
-		[navigate],
+		[navigate, pluginId, pluginIdOverride, search.panel],
 	);
 
 	if (pluginsQuery.isPending) {

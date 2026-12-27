@@ -26,7 +26,7 @@ import { GoalTranscript } from "./goal-transcript";
  * steer composer underneath, and a right-hand inspector for objective, budget and events.
  */
 export function GoalDetailPage() {
-	const { goalId } = useParams({ from: "/(goals)/goals/$goalId" });
+	const { goalId = "" } = useParams({ strict: false }) as { goalId?: string };
 	const { mobile, showSidebar } = useShellNavigation();
 	const wide = useMediaQuery("(min-width: 1024px)");
 	const [inspectorOpen, setInspectorOpen] = useState(true);

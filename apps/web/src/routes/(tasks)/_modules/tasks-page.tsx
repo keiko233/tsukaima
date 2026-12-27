@@ -205,7 +205,7 @@ export function TasksSidebar({
 			<div className="flex items-center justify-end px-2.5 pb-1 pt-0.5">
 				<Button className="h-7 gap-0.5 rounded-md px-2 text-xs" size="sm" variant="secondary" onClick={() => {
 						onNavigate();
-						void navigate({ search: { create: true, tab: "schedules" }, to: "/tasks" });
+						void navigate({ search: { create: true }, to: "/tasks/schedules" });
 					}}>
 					<Plus className="size-3" />
 					{m.tasks_new()}
@@ -235,7 +235,7 @@ export function TasksSidebar({
 								aria-current={active ? "page" : undefined}
 								onClick={() => {
 									onNavigate();
-									void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/$scheduleId" });
+									void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/schedules/$scheduleId" });
 								}}
 								className={cn(
 									"mb-0.5 flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
@@ -550,7 +550,11 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 
 export function TasksIndexPage() {
 	const navigate = useNavigate();
-	const search = useSearch({ from: "/(tasks)/tasks/" });
+	const search = useSearch({ strict: false }) as {
+		create?: boolean;
+		sessionId?: string;
+		tab?: string;
+	};
 	const [createOpen, setCreateOpen] = useState(() => search.create === true);
 	useEffect(() => {
 		if (search.create === true) setCreateOpen(true);
@@ -560,7 +564,7 @@ export function TasksIndexPage() {
 		if (!open && search.create === true) {
 			const nextSearch = { ...search };
 			delete nextSearch.create;
-			void navigate({ replace: true, search: nextSearch, to: "/tasks" });
+			void navigate({ replace: true, search: nextSearch, to: "/tasks/schedules" });
 		}
 	};
 	const schedules = useQuery(
@@ -598,7 +602,7 @@ export function TasksIndexPage() {
 						return (
 							<Link
 								key={schedule.id}
-								to="/tasks/$scheduleId"
+								to="/tasks/schedules/$scheduleId"
 								params={{ scheduleId: schedule.id }}
 								className="flex items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-hover focus-visible:bg-hover"
 							>
@@ -626,7 +630,7 @@ export function TasksIndexPage() {
 					<CreateTaskForm
 						onCreated={(schedule) => {
 							handleCreateOpenChange(false);
-							void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/$scheduleId" });
+							void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/schedules/$scheduleId" });
 						}}
 					/>
 				</DialogContent>
@@ -636,7 +640,7 @@ export function TasksIndexPage() {
 }
 
 export function TaskDetailPage() {
-	const { scheduleId } = useParams({ from: "/(tasks)/tasks/$scheduleId" });
+	const { scheduleId = "" } = useParams({ strict: false }) as { scheduleId?: string };
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -701,7 +705,7 @@ export function TaskDetailPage() {
 		}),
 	);
 	useEffect(() => {
-		if (detail.data === null) void navigate({ to: "/tasks" });
+		if (detail.data === null) void navigate({ to: "/tasks/schedules" });
 	}, [detail.data, navigate]);
 	if (detail.isPending) {
 		return <p className="px-4 py-6 text-xs text-muted-foreground">{m.loading()}</p>;

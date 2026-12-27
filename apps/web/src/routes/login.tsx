@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Field } from "@tsukaima/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/button";
-import { Input } from "@tsukaima/ui/components/input";
+import { Button, Field, Input } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey } from "@/lib/auth";
 import { m } from "@/paraglide/messages";
@@ -18,12 +17,12 @@ interface AuthClientError extends Error {
 function loginErrorMessage(error: unknown): string {
 	const failure = error as Partial<AuthClientError> | null;
 	if (failure?.status === 429 || failure?.code === "RATE_LIMITED") {
-		return m.auth_rate_limited();
+		return m.shell_login_rate_limited();
 	}
 	if (failure?.status === 401 || failure?.code === "INVALID_USERNAME_OR_PASSWORD") {
-		return m.auth_invalid_credentials();
+		return m.shell_login_invalid_credentials();
 	}
-	return m.auth_sign_in_failed();
+	return m.shell_login_failed();
 }
 
 function LoginPage() {
@@ -59,41 +58,82 @@ function LoginPage() {
 	const errorText = login.error === null ? null : loginErrorMessage(login.error);
 
 	return (
-		<div className="grid h-dvh place-items-center overflow-y-auto bg-background px-4 py-4">
-			<div className="w-full max-w-[320px] rounded-xl border border-border bg-card p-5 shadow-raised">
-				<div className="mb-5">
+		<main className="grid h-dvh place-items-center overflow-y-auto bg-sidebar">
+			<div className="flex w-[min(360px,100%)] flex-col gap-6 p-6">
+				<div className="flex flex-col gap-3">
 					<img
-						src="/brand/tsukaima-wide.svg"
-						alt="Tsukaima"
-						className="mb-3 h-auto w-[280px] max-w-full rounded-lg"
-						width={1680}
-						height={460}
+						src="/brand/tsukaima-square.svg"
+						alt=""
+						className="size-12 rounded-xl"
+						width={48}
+						height={48}
 					/>
-					<div className="text-xs text-muted-foreground">{m.auth_sign_in_subtitle()}</div>
+					<div className="flex flex-col gap-1">
+						<h1 className="text-2xl font-semibold text-ink">{m.shell_login_title()}</h1>
+						<p className="text-base text-muted-foreground">{m.shell_login_subtitle()}</p>
+					</div>
 				</div>
+
 				{configured ? (
 					<form
-						className="flex flex-col gap-3"
+						className="flex flex-col gap-6"
 						onSubmit={(event) => {
 							event.preventDefault();
 							login.mutate({ password, username: username.trim() });
 						}}
 					>
-						<Field label={m.auth_username()}>
-							<Input autoComplete="username" autoFocus onValueChange={setUsername} value={username} />
-						</Field>
-						<Field label={m.auth_password()}>
-							<Input autoComplete="current-password" onValueChange={setPassword} type="password" value={password} />
-						</Field>
-						{errorText === null ? null : <p className="text-xs text-destructive">{errorText}</p>}
-						<Button variant="primary" className="w-full" disabled={login.isPending || username.trim() === "" || password === ""} type="submit">
-							{login.isPending ? m.auth_signing_in() : m.auth_sign_in_action()}
+						<div className="flex flex-col gap-4">
+							<Field label={m.shell_login_username()}>
+								<Input
+									size="lg"
+									autoComplete="username"
+									autoFocus
+									onValueChange={setUsername}
+									value={username}
+									className="h-11"
+								/>
+							</Field>
+							<Field label={m.shell_login_password()}>
+								<Input
+									size="lg"
+									autoComplete="current-password"
+									onValueChange={setPassword}
+									type="password"
+									value={password}
+									className="h-11"
+								/>
+							</Field>
+							{errorText === null ? null : (
+								<p
+									role="alert"
+									className="inline-flex items-start gap-1.5 text-sm text-destructive"
+								>
+									<CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+									<span>{errorText}</span>
+								</p>
+							)}
+						</div>
+
+						<Button
+							variant="primary"
+							size="lg"
+							fullWidth
+							loading={login.isPending}
+							disabled={username.trim() === "" || password === ""}
+							type="submit"
+							className="h-11"
+						>
+							{m.shell_login_submit()}
 						</Button>
 					</form>
 				) : (
-					<p className="text-base leading-relaxed text-muted-foreground">{m.auth_not_configured()}</p>
+					<p className="text-base leading-relaxed text-muted-foreground">
+						{m.shell_login_not_configured()}
+					</p>
 				)}
+
+				<p className="text-xs text-muted-foreground">{m.shell_login_footnote()}</p>
 			</div>
-		</div>
+		</main>
 	);
 }
