@@ -1,6 +1,6 @@
 # WebUI v2 specification
 
-Binding design for the Tsukaima WebUI, the shared UI package, the plugin SDK UI and plugin panels. Decision record: [ADR 0020](../../adrs/0020-webui-v2-design-system-and-ia.md). Status: approved, being implemented as a stack of pull requests.
+Binding design for the Tsukaima WebUI, the shared UI package, the plugin SDK UI and plugin panels. Decision record: [ADR 0021](../../adrs/0021-webui-v2-design-system-and-ia.md). Status: approved, being implemented as a stack of pull requests.
 
 ## How to use this spec
 

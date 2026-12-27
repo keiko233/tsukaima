@@ -40,7 +40,7 @@ The root route owns the global shell and the nested `Outlet`.
 WebUI v2 is **in progress**: a stack of pull requests on `main` replaces the shell and pages
 described here. The target design, including the navigation, route table and redirects, is the
 [WebUI v2 specification](../design/webui-v2/README.md)
-([ADR 0020](../adrs/0020-webui-v2-design-system-and-ia.md)). Follow the specification for new UI
+([ADR 0021](../adrs/0021-webui-v2-design-system-and-ia.md)). Follow the specification for new UI
 work.
 
 Until the stack lands, the shell is an icon rail (a bottom tab bar below 768 px), one resizable

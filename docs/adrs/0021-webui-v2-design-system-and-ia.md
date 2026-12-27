@@ -1,4 +1,4 @@
-# ADR 0020: WebUI v2 — One Design System and a Task-Shaped Information Architecture
+# ADR 0021: WebUI v2 — One Design System and a Task-Shaped Information Architecture
 
 - Status: Accepted (design approved; implementation in progress as a stack of pull requests on `main`)
 - Date: 2026-12-28
