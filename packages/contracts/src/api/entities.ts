@@ -103,6 +103,10 @@ const identitySummarySchema = z.object({
 	platformAccountId: z.string(),
 });
 
+export const USER_TRUST_LEVELS = ["normal", "trusted", "restricted", "blocked"] as const;
+export const userTrustLevelSchema = z.enum(USER_TRUST_LEVELS);
+export type UserTrustLevel = z.infer<typeof userTrustLevelSchema>;
+
 export const userSummarySchema = z.object({
 	displayName: z.string(),
 	identities: z.array(identitySummarySchema),
@@ -120,3 +124,20 @@ export const userDetailSchema = userSummarySchema.extend({
 	groups: z.array(chatObjectRowSchema),
 });
 export type UserDetail = z.infer<typeof userDetailSchema>;
+
+export const usersUpdateInputSchema = z
+	.object({
+		notes: z.string().trim().max(4_000).nullable().optional(),
+		preferredName: z.string().trim().max(120).nullable().optional(),
+		trustLevel: userTrustLevelSchema.optional(),
+		userId: z.string().trim().min(1),
+	})
+	.strict()
+	.refine(
+		(input) =>
+			input.trustLevel !== undefined ||
+			input.preferredName !== undefined ||
+			input.notes !== undefined,
+		{ message: "Provide at least one field to update" },
+	);
+export type UsersUpdateInput = z.infer<typeof usersUpdateInputSchema>;

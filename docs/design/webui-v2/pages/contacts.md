@@ -45,7 +45,7 @@ Below the card:
 | 已经了解的 What we know | rows: 所在的群 (names, links), 记忆 (count and first summary, link), 信任级别 (read only) | `admin.users.get`, `admin.memory.list({subjectUserId})` |
 | 处理记录 History | `RunLedger`: this request received and resolved, and earlier requests of the same requester | `admin.requests.list({status:"all"})` filtered on `requesterExternalId` |
 
-**P-CT-05** The board's trust level Select is read-only text: no procedure changes a user ([GAP-16](README.md#backend-gaps)). Its message counts per group are omitted.
+**P-CT-05** The trust level Select calls `admin.users.update({ userId, trustLevel })` (`normal`, `trusted`, `restricted`, `blocked`; audited with old and new value; [GAP-16](README.md#backend-gaps)). Its message counts per group are omitted.
 
 ## Person
 

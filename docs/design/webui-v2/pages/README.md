@@ -110,7 +110,7 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-13 | `admin.tasks.list` and `admin.goals.list` gain `cursor` → `nextCursor` | tasks | P3 |
 | GAP-14 | `admin.media.facets` gains `bytesByKind` and `expiringSoon: { count, before }` | library | P3 |
 | GAP-15 | media detail gains `durationMs?`; `admin.media.regenerate({ mediaId, prompt?, asReference? })` → `{ taskId }` | library | P3 |
-| GAP-16 | `admin.users.update({ userId, trustLevel?, preferredName?, notes? })` → user | contacts | P2 |
+| GAP-16 | `admin.users.update({ userId, trustLevel?, preferredName?, notes? })` → `UserDetail` (existing columns only; `trustLevel` validated against `normal \| trusted \| restricted \| blocked` and audited with old/new value; platform `displayName` stays read-only) | contacts | P2 (done) |
 | GAP-17 | per model role: count of sessions with their own model, and average time to first token | settings models | P3 |
 | GAP-18 | `admin.personas.delete({ personaId })`, `admin.personas.preview({ persona, text })` → `{ reply }` | settings personas | P3 |
 | GAP-19 | upgrade gains `autoApplyWhenIdle`, `estimatedSeconds` and the last database snapshot | settings system | P3 |

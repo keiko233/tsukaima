@@ -8,6 +8,7 @@ import { adminPersonasRouter } from "./personas.ts";
 import { adminPoliciesRouter } from "./policies.ts";
 import { adminRealtimeRouter } from "./realtime.ts";
 import { adminTasksRouter } from "./tasks.ts";
+import { adminUsersRouter } from "./users.ts";
 
 export const appRouter = apiBase.router({
 	admin: {
@@ -18,6 +19,7 @@ export const appRouter = apiBase.router({
 		policies: adminPoliciesRouter,
 		realtime: adminRealtimeRouter,
 		tasks: adminTasksRouter,
+		users: adminUsersRouter,
 	},
 	auth: authRouter,
 	health: healthRouter,

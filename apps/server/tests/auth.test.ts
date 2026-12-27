@@ -589,6 +589,7 @@ describe("admin auth", () => {
 			"upgrade/status": {},
 			"users/get": { userId: "user-1" },
 			"users/list": {},
+			"users/update": { trustLevel: "trusted", userId: "user-1" },
 			"workspace/create": { goal: "Sample workspace" },
 			"workspace/get": { sessionId: "session-1" },
 			"workspace/git": { sessionId: "session-1" },

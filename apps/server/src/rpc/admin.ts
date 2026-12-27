@@ -18,14 +18,12 @@ import {
 	getSession,
 	getSessionContextStats,
 	getSessionMessage,
-	getUser,
 	listChats,
 	listGroups,
 	listMessagePage,
 	MessageCursorError,
 	listRequests,
 	listRunSteps,
-	listUsers,
 	resetSessionContext,
 	respondToRequest,
 	sendMessage,
@@ -915,10 +913,4 @@ export const adminRouter = {
 		),
 	},
 	goals: adminGoalsRouter,
-	users: {
-		get: adminBase.admin.users.get.handler(async ({ context, input }) =>
-			getUser(context.lifecycle, input.userId),
-		),
-		list: adminBase.admin.users.list.handler(async ({ context }) => listUsers(context.lifecycle)),
-	},
 };
