@@ -49,7 +49,8 @@ export function Switch({
 			}}
 			className={cn(
 				"relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-input p-0.5 transition-colors duration-120",
-				"data-checked:bg-accent-ink data-disabled:pointer-events-none data-disabled:opacity-45",
+				"data-checked:bg-accent-ink data-disabled:pointer-events-none",
+				!label && "data-disabled:opacity-45",
 				"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 				"after:hidden after:content-[''] touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-3 touch:after:block",
 				loading && "cursor-wait",

@@ -54,7 +54,8 @@ export function Checkbox({
 			className={cn(
 				"relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm border border-input bg-card text-background transition-colors duration-120",
 				"data-checked:border-accent-ink data-checked:bg-accent-ink data-indeterminate:border-accent-ink data-indeterminate:bg-accent-ink",
-				"data-disabled:pointer-events-none data-disabled:opacity-45",
+				"data-disabled:pointer-events-none",
+				!label && !description && "data-disabled:opacity-45",
 				"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 				"after:hidden after:content-[''] touch:after:absolute touch:after:-inset-3.5 touch:after:block",
 				!label && !description && className,

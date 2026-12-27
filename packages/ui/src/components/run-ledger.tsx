@@ -170,7 +170,7 @@ export function RunLedger({
 					isRunning ? "bg-accent-soft text-accent-ink" : "bg-sunk text-ink-soft",
 				)}
 			>
-				<CollapsibleTrigger className="group flex h-full min-w-0 flex-1 items-center gap-2 text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+				<CollapsibleTrigger className="group flex h-full min-w-0 flex-1 items-center gap-2 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
 					<StatusIcon state={state} size={14} aria-hidden />
 					<span className="min-w-0 flex-1 truncate">{collapsible.summary}</span>
 					{collapsible.elapsed != null ? (

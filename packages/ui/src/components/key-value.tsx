@@ -34,7 +34,7 @@ export function KeyValue({ items, className, ...rest }: KeyValueProps) {
 							title={tooltip}
 							tabIndex={tooltip ? 0 : undefined}
 							className={cn(
-								"min-w-0 truncate text-end text-ink outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+								"min-w-0 truncate text-end text-ink focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 								item.mono && "font-mono tabular-nums",
 							)}
 						>

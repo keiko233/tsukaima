@@ -81,9 +81,15 @@ export function SelectionBar({
 	useEffect(() => {
 		if (count <= 0) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") {
-				onClear();
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (
+				document.querySelector(
+					'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"]',
+				) !== null
+			) {
+				return;
 			}
+			onClear();
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
@@ -117,9 +123,8 @@ export function SelectionBar({
 							type="button"
 							onClick={action.run}
 							className={cn(
-								"inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap transition-opacity duration-120 hover:opacity-85 touch:h-11",
+								"inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-primary-foreground transition-opacity duration-120 hover:opacity-85 touch:h-11",
 								"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-								action.destructive ? "text-destructive" : "text-primary-foreground",
 							)}
 						>
 							<span aria-hidden="true" className="inline-flex shrink-0 [&>svg]:size-4">

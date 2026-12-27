@@ -195,12 +195,12 @@ function ToastItemView({
 				<UiToastDescription className="text-sm text-primary-foreground" />
 			</div>
 			<div className="flex shrink-0 items-center gap-1">
-				<UiToastAction className="inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 text-sm font-semibold text-primary-foreground underline underline-offset-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-45" />
+				<UiToastAction className="inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 text-sm font-semibold text-primary-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-45" />
 				{isError || data.dismissible ? (
 					<UiToastClose
 						aria-label={dismissLabel}
 						className={cn(
-							"inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-primary-foreground outline-none hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+							"inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-primary-foreground hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 							!isError && "sr-only focus-visible:not-sr-only",
 						)}
 					>

@@ -263,7 +263,7 @@ export function CommandPalette({
 							<button
 								type="button"
 								onClick={() => setActionTarget(null)}
-								className="rounded-sm px-1.5 py-0.5 text-accent-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+								className="rounded-sm px-1.5 py-0.5 text-accent-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 							>
 								{t("actionsBack")}
 							</button>
