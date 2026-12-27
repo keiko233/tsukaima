@@ -196,6 +196,7 @@ export function ChatPage({
 	});
 	const diagnostics = useQuery(orpc.admin.diagnostics.status.queryOptions());
 	const [loadingOlder, setLoadingOlder] = useState(false);
+	const [sending, setSending] = useState(false);
 
 	const afterSent = async (message: Awaited<ReturnType<typeof client.admin.sessions.send>>) => {
 		const notice = deliveryNotice(message.deliveryStatus);
@@ -231,6 +232,7 @@ export function ChatPage({
 		references?: { messageId?: string; sessionId: string }[];
 		text: string;
 	}) => {
+		setSending(true);
 		try {
 			if (!chat.isLoading && !chat.sessionGenerating) {
 				// Idle: let the chat client own the turn so its stream hydrates the new run.
@@ -293,6 +295,8 @@ export function ChatPage({
 		} catch (error) {
 			toast.error(m.toast_message_send_failed(), { description: errorMessage(error) });
 			throw error;
+		} finally {
+			setSending(false);
 		}
 	};
 
@@ -542,7 +546,7 @@ export function ChatPage({
 								disabled={detail.chat.status !== "active"}
 								modeRequest={modeRequest}
 								onSend={handleSend}
-								sending={chat.isLoading}
+								sending={sending}
 								sessionId={detail.id}
 							/>
 						)}
