@@ -33,7 +33,10 @@ mock.module("./api", () => ({
 	},
 }));
 
+// Module mocks outlive this file, so keep every export that other tests import.
+const actualRuntimeUrl = { ...(await import("./runtime-url")) };
 mock.module("./runtime-url", () => ({
+	...actualRuntimeUrl,
 	runtimeUrl: (path: string) => `http://127.0.0.1:7420${path}`,
 }));
 
