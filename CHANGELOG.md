@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.71.0] - 2026-12-27
+
+### Added
+- tasks: add Agent Tasks Manager with explicit auto-detach, MCP SEP-1686, and live WebUI (#417) (f7fff478)
+
 ## [0.70.3] - 2026-12-26
 
 ### Fixed

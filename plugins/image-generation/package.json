@@ -1,6 +1,6 @@
 {
 	"name": "@tsukaima-plugin/image-generation",
-	"version": "0.70.3",
+	"version": "0.71.0",
 	"private": true,
 	"type": "module",
 	"exports": {
