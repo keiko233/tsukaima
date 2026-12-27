@@ -1,5 +1,7 @@
 # WebUI Editorial Implementation Guide (Option A + `@ui-sdk/react`)
 
+> **Superseded** by [ADR 0020](../adrs/0020-webui-v2-design-system-and-ia.md) and the [WebUI v2 specification](webui-v2/README.md). Kept as history; do not implement from this document.
+
 Companion to [webui-editorial-redesign.md](webui-editorial-redesign.md) (the *what*). This file is the *how*:
 phases, dependency set, token CSS, shared-primitive contract, and a strict file-ownership matrix so five
 workers can run in parallel without merge conflicts or a broken build.
