@@ -95,10 +95,7 @@ export function ListRow({
 				</span>
 				{description != null ? (
 					<span
-						className={cn(
-							"truncate text-xs text-muted-foreground",
-							!isPage && "max-md:text-sm",
-						)}
+						className="truncate text-xs text-muted-foreground max-md:text-sm"
 					>
 						{description}
 					</span>
@@ -125,7 +122,7 @@ export function ListRow({
 	const surfaceClass = cn(
 		"relative flex w-full min-w-0 items-center",
 		isNav && "rounded-lg",
-		!isNav && !isPage && "rounded-lg",
+		!isNav && !isPage && "rounded-lg max-md:rounded-none max-md:border-b max-md:border-border",
 		isPage && "border-b border-border",
 		selected ? "bg-accent-soft" : "hover:bg-hover",
 		className,

@@ -43,21 +43,6 @@ export function PreferenceRow({
 }: PreferenceRowProps) {
 	const t = useMessages("preferenceRow", preferenceRowMessages, labels);
 
-	const labelInner = (
-		<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
-			<span className="text-base font-medium text-ink">{label}</span>
-			{modified ? (
-				<span className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-ink">
-					<span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent-ink" />
-					<span>{modified.text}</span>
-					{modified.onReset ? (
-						<TextLink onClick={modified.onReset}>{t("resetToDefault")}</TextLink>
-					) : null}
-				</span>
-			) : null}
-		</span>
-	);
-
 	return (
 		<div
 			{...rest}
@@ -73,13 +58,30 @@ export function PreferenceRow({
 				)}
 			>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
-					{htmlFor === undefined ? (
-						<div id={labelId}>{labelInner}</div>
-					) : (
-						<label id={labelId} htmlFor={htmlFor}>
-							{labelInner}
-						</label>
-					)}
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+						{htmlFor === undefined ? (
+							<div id={labelId} className="text-base font-medium text-ink">
+								{label}
+							</div>
+						) : (
+							<label
+								id={labelId}
+								htmlFor={htmlFor}
+								className="text-base font-medium text-ink"
+							>
+								{label}
+							</label>
+						)}
+						{modified ? (
+							<span className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-ink">
+								<span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent-ink" />
+								<span>{modified.text}</span>
+								{modified.onReset ? (
+									<TextLink onClick={modified.onReset}>{t("resetToDefault")}</TextLink>
+								) : null}
+							</span>
+						) : null}
+					</div>
 					{hint != null ? (
 						<div id={hintId} className="text-xs break-words text-muted-foreground">
 							{hint}
