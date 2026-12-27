@@ -236,6 +236,15 @@ export function createPlatformExecutionGraph(params: {
 		hooks: promptHooks,
 		host: host.conversationHost,
 		logger: runtimeLog,
+		onQueueChanged: (sessionId) => {
+			hooks.emitDetached("queue.changed", { sessionId });
+		},
+		workspaceQueue: {
+			cancel: (sessionId, id) => workspaceNative.cancelQueuedMessage(sessionId, id),
+			isRunning: (sessionId) => workspaceNative.isRunning(sessionId),
+			list: (sessionId) => workspaceNative.listQueue(sessionId),
+			promote: (sessionId, id) => workspaceNative.promoteQueuedMessage(sessionId, id),
+		},
 		prepareTurn: (sessionId, input) =>
 			workspaceCoordinator.prepareNativeWorkspaceTurn(sessionId, input),
 		notifyMessageReceived: ({ chatObjectId, messageId: inboundMessageId, sessionId }) => {

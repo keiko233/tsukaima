@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { clamp } from "es-toolkit";
-import type { MessageDeliveryMode, MessagePart } from "@tsukaima/contracts";
+import type {
+	MessageDeliveryMode,
+	MessagePart,
+	SessionQueueCancelOutput,
+	SessionQueueItem,
+	SessionQueuePromoteOutput,
+} from "@tsukaima/contracts";
 import type { ConversationHostLike } from "@tsukaima/core";
 import { chatObjects, conversations, messages, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
@@ -9,6 +15,11 @@ import type { Logger } from "../logging.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
 import { SYSTEM_NOTIFICATION_SENDER_ID } from "./im-caller-context.ts";
 import type { PromptHook, PromptHookService } from "./prompt-hooks.ts";
+import type {
+	QueuedInputEntry,
+	WorkspaceQueueCancelStatus,
+	WorkspaceQueuePromoteStatus,
+} from "./workspace-queue.ts";
 
 type ChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
 
@@ -29,6 +40,13 @@ export interface SessionMessagingOptions {
 	readonly host: () => ConversationHostLike | undefined;
 	readonly logger: Logger;
 	readonly hooks: PromptHookService;
+	readonly onQueueChanged?: (sessionId: string) => void;
+	readonly workspaceQueue?: {
+		readonly cancel: (sessionId: string, id: string) => Promise<WorkspaceQueueCancelStatus>;
+		readonly isRunning?: (sessionId: string) => boolean;
+		readonly list: (sessionId: string) => readonly QueuedInputEntry[];
+		readonly promote: (sessionId: string, id: string) => Promise<WorkspaceQueuePromoteStatus>;
+	};
 	/** Durable run/segment store; every message insert reserves its timeline position here. */
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
 	readonly prepareTurn?: (
@@ -89,6 +107,11 @@ function whenBusy(mode: MessageDeliveryMode): "steer" | "follow-up" {
 	return mode === "steer" ? "steer" : "follow-up";
 }
 
+function queueMessageIdFromInputId(inputId: string): string {
+	const separator = inputId.lastIndexOf("#");
+	return separator < 0 ? inputId : inputId.slice(separator + 1);
+}
+
 /**
  * Shared local-session ingress used by the chat composer, workspace tools, and durable resume
  * hooks. Queue/interrupt is a transport concern layered over the same durable conversation, so
@@ -105,9 +128,11 @@ export class SessionMessagingService {
 	readonly #host: SessionMessagingOptions["host"];
 	readonly #logger: Logger;
 	readonly #notifyMessageReceived: SessionMessagingOptions["notifyMessageReceived"];
+	readonly #onQueueChanged: SessionMessagingOptions["onQueueChanged"];
 	readonly #policy: SessionMessagingOptions["policy"];
 	readonly #prepareTurn: SessionMessagingOptions["prepareTurn"];
 	readonly #runs: SessionMessagingOptions["runs"];
+	readonly #workspaceQueue: SessionMessagingOptions["workspaceQueue"];
 
 	constructor(options: SessionMessagingOptions) {
 		this.#abortWorkspace = options.abortWorkspace;
@@ -120,9 +145,11 @@ export class SessionMessagingService {
 		this.#host = options.host;
 		this.#logger = options.logger.child("tsukaima::server::session-messaging");
 		this.#notifyMessageReceived = options.notifyMessageReceived;
+		this.#onQueueChanged = options.onQueueChanged;
 		this.#policy = options.policy;
 		this.#prepareTurn = options.prepareTurn;
 		this.#runs = options.runs;
+		this.#workspaceQueue = options.workspaceQueue;
 	}
 
 	#db(): TsukaimaDatabase {
@@ -243,7 +270,9 @@ export class SessionMessagingService {
 		}
 
 		const activeAnchor = await runs?.activeAnchor(session.id);
-		let busy = activeAnchor !== undefined;
+		let busy =
+			activeAnchor !== undefined ||
+			(chat.kind === "workspace" && this.#workspaceQueue?.isRunning?.(session.id) === true);
 		if (!busy && chat.kind !== "workspace") {
 			try {
 				busy = (await host.conversationActivity(session.durableConversationId))?.busy === true;
@@ -481,6 +510,124 @@ export class SessionMessagingService {
 				updatedAt: input.now,
 			})
 			.where(eq(messages.id, input.id));
+	}
+
+	async listQueue(sessionId: string): Promise<SessionQueueItem[]> {
+		const database = this.#db();
+		const { chat, session } = await this.session(sessionId);
+		const rawItems =
+			chat.kind === "workspace"
+				? (this.#workspaceQueue?.list(sessionId) ?? [])
+				: ((await this.#host()?.listWaitingInputs?.(session.durableConversationId)) ?? []).map(
+						(entry) => ({ ...entry, createdAt: "" }),
+					);
+		if (rawItems.length === 0) return [];
+		const messageIds = rawItems.map((entry) => queueMessageIdFromInputId(entry.id));
+		const rows = await database
+			.select({
+				contentText: messages.contentText,
+				id: messages.id,
+				occurredAt: messages.occurredAt,
+			})
+			.from(messages)
+			.where(and(eq(messages.conversationId, sessionId), inArray(messages.id, messageIds)));
+		const byId = new Map(rows.map((row) => [row.id, row]));
+		const fallbackAt = new Date().toISOString();
+		return rawItems.map((entry) => {
+			const row = byId.get(queueMessageIdFromInputId(entry.id));
+			return {
+				createdAt: row?.occurredAt ?? (entry.createdAt || fallbackAt),
+				delivery: entry.delivery,
+				id: entry.id,
+				text: row?.contentText ?? entry.text,
+			};
+		});
+	}
+
+	async cancelQueuedMessage(
+		sessionId: string,
+		id: string,
+		actorId = "webui-admin",
+	): Promise<SessionQueueCancelOutput> {
+		const database = this.#db();
+		const { chat, session } = await this.session(sessionId);
+		const status =
+			chat.kind === "workspace"
+				? ((await this.#workspaceQueue?.cancel(sessionId, id)) ?? "not_found")
+				: ((await this.#host()?.cancelWaitingInput?.(session.durableConversationId, id)) ??
+					"not_found");
+		if (status === "cancelled") {
+			// `messages.delivery_status` has no `cancelled` state; delete only after the atomic queue cancel succeeds.
+			const messageId = queueMessageIdFromInputId(id);
+			await database
+				.delete(messages)
+				.where(and(eq(messages.conversationId, sessionId), eq(messages.id, messageId)));
+			this.#onQueueChanged?.(sessionId);
+			await this.#audit?.({
+				action: "session.queue.cancel",
+				actorId,
+				actorKind: "user",
+				payload: { chatKind: chat.kind, messageId: id },
+				result: "ok",
+				targetId: sessionId,
+				targetKind: "session",
+			});
+			return { ok: true, status };
+		}
+		await this.#audit?.({
+			action: "session.queue.cancel",
+			actorId,
+			actorKind: "user",
+			payload: { chatKind: chat.kind, messageId: id, status },
+			reason: status,
+			result: "denied",
+			targetId: sessionId,
+			targetKind: "session",
+		});
+		return { ok: false, status };
+	}
+
+	async promoteQueuedMessage(
+		sessionId: string,
+		id: string,
+		actorId = "webui-admin",
+	): Promise<SessionQueuePromoteOutput> {
+		const database = this.#db();
+		const { chat, session } = await this.session(sessionId);
+		const status =
+			chat.kind === "workspace"
+				? ((await this.#workspaceQueue?.promote(sessionId, id)) ?? "not_found")
+				: ((await this.#host()?.promoteWaitingInput?.(session.durableConversationId, id)) ??
+					"not_found");
+		if (status === "promoted") {
+			const messageId = queueMessageIdFromInputId(id);
+			await database
+				.update(messages)
+				.set({ deliveryMode: "steer", updatedAt: new Date().toISOString() })
+				.where(and(eq(messages.conversationId, sessionId), eq(messages.id, messageId)));
+			this.#onQueueChanged?.(sessionId);
+			await this.#audit?.({
+				action: "session.queue.promote",
+				actorId,
+				actorKind: "user",
+				payload: { chatKind: chat.kind, messageId: id },
+				result: "ok",
+				targetId: sessionId,
+				targetKind: "session",
+			});
+			return { ok: true, status };
+		}
+		await this.#audit?.({
+			action: "session.queue.promote",
+			actorId,
+			actorKind: "user",
+			payload: { chatKind: chat.kind, messageId: id, status },
+			reason: status,
+			result: "denied",
+			targetId: sessionId,
+			targetKind: "session",
+		});
+		return { ok: false, status };
 	}
 
 	async dispatchResumeHook(hook: PromptHook): Promise<void> {

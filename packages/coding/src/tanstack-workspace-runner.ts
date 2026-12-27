@@ -147,6 +147,8 @@ export type TanStackWorkspaceEvent =
 export interface TanStackWorkspaceRunOptions {
 	/** Stop the active turn; the in-flight `run()` still resolves with its summary. */
 	readonly abortSignal?: AbortSignal;
+	/** Optional caller-supplied durable harness input id. */
+	readonly inputId?: string;
 	/** How the prompt joins a running turn: `steer` joins the next model call, `followUp` queues. */
 	readonly streamingBehavior?: "followUp" | "steer";
 	/** Structured events of this run, in stream order. */
@@ -397,6 +399,10 @@ export class TanStackWorkspaceRunner {
 		return this.#tools.map(({ description, name }) => ({ description, name }));
 	}
 
+	waitingInputs() { return this.#session?.waitingInputs() ?? []; }
+	async cancelInput(inputId: string) { return (await this.#session?.cancelInput({ inputId })) ?? { inputId, status: "rejected" as const, reason: "not_waiting" }; }
+	async promoteInput(inputId: string) { return (await this.#session?.changeInputDelivery({ delivery: "steer", inputId })) ?? { inputId, status: "rejected" as const, reason: "not_waiting" }; }
+
 	async run(
 		prompt: string,
 		options: TanStackWorkspaceRunOptions = {},
@@ -428,7 +434,7 @@ export class TanStackWorkspaceRunner {
 		// rather than under the handle `send` returned. `harness.input.applied` names that
 		// operation for the input id, and it precedes every event of the turn, so the listener is
 		// registered before the send and the input id is chosen here.
-		const inputId = `workspace-${crypto.randomUUID()}`;
+		const inputId = options.inputId ?? `workspace-${crypto.randomUUID()}`;
 		const tracker = new RunTracker(inputId, options.onEvent);
 		const unsubscribe = session.onEvent(({ event, operationId }) =>
 			tracker.handle(operationId, event),

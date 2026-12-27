@@ -129,6 +129,9 @@ export class LifecycleWorkspaceCoordinator {
 						});
 					});
 			},
+			onQueueChanged: (sessionId) => {
+				this.deps.hooks.emitDetached("queue.changed", { sessionId });
+			},
 			onRunStarted: async (event) => {
 				await this.workspaceService?.markRunStarted(event);
 			},

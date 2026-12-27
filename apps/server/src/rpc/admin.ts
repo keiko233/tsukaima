@@ -645,6 +645,27 @@ export const adminRouter = {
 				throw error;
 			}
 		}),
+		queue: {
+			cancel: adminBase.admin.sessions.queue.cancel.handler(async ({ context, input }) => {
+				const session = await context.auth.getSession(context.headers);
+				return context.lifecycle.sessionMessaging.cancelQueuedMessage(
+					input.sessionId,
+					input.id,
+					session === undefined ? "webui-admin" : `admin:${session.username}`,
+				);
+			}),
+			list: adminBase.admin.sessions.queue.list.handler(async ({ context, input }) => ({
+				items: await context.lifecycle.sessionMessaging.listQueue(input.sessionId),
+			})),
+			promote: adminBase.admin.sessions.queue.promote.handler(async ({ context, input }) => {
+				const session = await context.auth.getSession(context.headers);
+				return context.lifecycle.sessionMessaging.promoteQueuedMessage(
+					input.sessionId,
+					input.id,
+					session === undefined ? "webui-admin" : `admin:${session.username}`,
+				);
+			}),
+		},
 		resetContext: adminBase.admin.sessions.resetContext.handler(async ({ context, input }) => {
 			await resetSessionContext(context.lifecycle, {
 				...(input.handoff === undefined ? {} : { handoff: input.handoff }),

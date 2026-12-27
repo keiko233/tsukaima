@@ -138,6 +138,7 @@ export interface DurableConversationHostOptions {
 	readonly onBackgroundTurnAdmitted?: (turn: AdmittedTurn) => Promise<void> | void;
 	readonly onLiveRun?: (state: LiveRunSnapshot) => void;
 	readonly onNarration?: (narration: ConversationNarration) => Promise<void> | void;
+	readonly onQueueChanged?: (conversationId: string) => void;
 	readonly onRunInterrupted?: (input: { readonly conversationId: string }) => Promise<void> | void;
 	readonly onSubmissionResumed?: (input: {
 		readonly conversationId: string;

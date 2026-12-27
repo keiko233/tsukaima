@@ -336,6 +336,12 @@ export function createLifecycleConversationHost(input: {
 		onLiveRun: (state) => {
 			input.channelIngress.forwardLiveRun(state);
 		},
+		onQueueChanged: (durableConversationId) => {
+			const sessionId = input.sessionIdForDurableConversation(durableConversationId);
+			if (sessionId !== undefined) {
+				input.hooks.emitDetached("queue.changed", { sessionId });
+			}
+		},
 		onRunInterrupted: async ({ conversationId }) => {
 			const sessionId = input.sessionIdForDurableConversation(conversationId);
 			if (sessionId === undefined) return;

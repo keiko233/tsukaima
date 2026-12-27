@@ -66,7 +66,7 @@ Only for a session that is not archived. A card with `border-border-strong`, rad
 
 **P-WS-07** The draft stays in `tsukaima.webui.draft.<sessionId>` and is cleared only on success; a `failed` or `uncertain` result keeps it and toasts. Above 7 500 characters a counter "{count} / 8000" shows; over 8000 disables send.
 
-**P-WS-08** The attach button uploads through `admin.media.upload({ file, conversationId })` ([GAP-09](README.md#backend-gaps)); note that `admin.sessions.send` currently drops `parts` when dispatching to workspace sessions (`dispatchWorkspace`), so sending uploaded attachments to a workspace model turn still needs `parts` plumbed through workspace dispatch before the composer sends them. The queue bar with edit, delete and 现在就说 is omitted: queued messages cannot be listed or changed ([GAP-07](README.md#backend-gaps)); they appear in the transcript with the 排队等待 tag.
+**P-WS-08** The attach button uploads through `admin.media.upload({ file, conversationId })` ([GAP-09](README.md#backend-gaps)); note that `admin.sessions.send` currently drops `parts` when dispatching to workspace sessions (`dispatchWorkspace`), so sending uploaded attachments to a workspace model turn still needs `parts` plumbed through workspace dispatch before the composer sends them. Queued messages are listed, cancelled, and promoted to steer through `admin.sessions.queue.{list,cancel,promote}` with live updates from `queue.changed` ([GAP-07](README.md#backend-gaps)); edit-in-place is omitted. Cancelled messages are removed from the transcript because `messages.delivery_status` has no `cancelled` state.
 
 ## Panel
 

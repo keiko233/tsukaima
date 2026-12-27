@@ -3,6 +3,7 @@ import {
 	goalStatusSchema,
 	liveAgentTaskUpdatedEventSchema,
 	liveEventSchema,
+	liveQueueChangedEventSchema,
 	liveScheduleChangedEventSchema,
 	liveSessionBaselineEventSchema,
 	liveToolsChangedEventSchema,
@@ -398,6 +399,20 @@ export function createLiveEventStream(
 				publish(send, logger, {
 					timestamp: typeof rawTimestamp === "string" ? rawTimestamp : timestamp(),
 					type: "inbox.changed",
+				});
+			}),
+			hooks.on("queue.changed", (payload) => {
+				const parsed = liveQueueChangedEventSchema
+					.omit({ timestamp: true, type: true })
+					.safeParse(payload);
+				if (!parsed.success) {
+					logger?.warn("dropped invalid queue.changed hook payload");
+					return;
+				}
+				publish(send, logger, {
+					...parsed.data,
+					timestamp: timestamp(),
+					type: "queue.changed",
 				});
 			}),
 		];

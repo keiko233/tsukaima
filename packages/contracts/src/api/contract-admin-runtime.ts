@@ -76,6 +76,13 @@ import {
 	upgradeStartOutputSchema,
 } from "./runtime-and-repo.ts";
 import {
+	sessionQueueActionInputSchema,
+	sessionQueueCancelOutputSchema,
+	sessionQueueListInputSchema,
+	sessionQueueListOutputSchema,
+	sessionQueuePromoteOutputSchema,
+} from "./session-queue.ts";
+import {
 	sessionContextStatsSchema,
 	sessionDetailSchema,
 	workspaceDetailSchema,
@@ -134,6 +141,17 @@ export const adminRuntimeContract = {
 		get: oc.input(sessionIdInputSchema).output(sessionDetailSchema.nullable()),
 		message: oc.input(sessionsMessageInputSchema).output(messageSummarySchema.nullable()),
 		messages: oc.input(sessionsMessagesInputSchema).output(messagePageSchema),
+		queue: {
+			cancel: oc
+				.input(sessionQueueActionInputSchema)
+				.output(sessionQueueCancelOutputSchema)
+				.meta({ audit: true }),
+			list: oc.input(sessionQueueListInputSchema).output(sessionQueueListOutputSchema),
+			promote: oc
+				.input(sessionQueueActionInputSchema)
+				.output(sessionQueuePromoteOutputSchema)
+				.meta({ audit: true }),
+		},
 		resetContext: oc.input(sessionsResetContextInputSchema).output(okSchema).meta({ audit: true }),
 		runSteps: oc.input(runStepsInputSchema).output(runStepsSchema),
 		search: oc.input(sessionsSearchInputSchema).output(sessionsSearchOutputSchema),

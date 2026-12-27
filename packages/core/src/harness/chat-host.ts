@@ -117,6 +117,9 @@ export interface ConversationHostLike {
 	};
 	abortConversation(conversationId: string): Promise<void>;
 	activeOperationId?(conversationId: string): string | undefined;
+	cancelWaitingInput?(id: string, inputId: string): Promise<"cancelled" | "already_started" | "not_found">;
+	listWaitingInputs?(id: string): Promise<readonly { readonly delivery: "queue" | "steer"; readonly id: string; readonly text: string }[]>;
+	promoteWaitingInput?(id: string, inputId: string): Promise<"promoted" | "already_started" | "not_found">;
 	append(input: AppendConversationInput): Promise<AppendConversationResult>;
 	close(options?: { readonly recoverable?: boolean | undefined }): Promise<void>;
 	compactConversation(
@@ -197,16 +200,10 @@ export class TanStackConversationHost
 
 	private readonly persistence: HarnessPersistence;
 	private readonly metadata: MetadataStore;
-	private readonly logger: CoreLogger;
-	private readonly policy: ConversationPolicy;
-	private readonly executionLock: ConversationExecutionLock;
-	private readonly steerGraceMs: number;
-	private readonly toolCatalog: ChatToolCatalog;
-	private readonly runProgress: ReturnType<typeof createRunProgressObserver>;
-	private readonly contextCoordinator: ChatHostContextCoordinator;
-	private readonly sessionPlugin: ChatHostSessionPlugin;
-	private readonly turnDispatcher: ChatHostTurnDispatcher;
-	private readonly activityCoordinator: ChatHostActivityCoordinator;
+	readonly logger: CoreLogger; readonly policy: ConversationPolicy; readonly executionLock: ConversationExecutionLock; readonly steerGraceMs: number;
+	readonly toolCatalog: ChatToolCatalog; readonly runProgress: ReturnType<typeof createRunProgressObserver>;
+	readonly contextCoordinator: ChatHostContextCoordinator; readonly sessionPlugin: ChatHostSessionPlugin;
+	readonly turnDispatcher: ChatHostTurnDispatcher; readonly activityCoordinator: ChatHostActivityCoordinator;
 
 	private modelPort: ModelPort | undefined;
 	private baseAdapter: AnyTextAdapter;
@@ -564,9 +561,10 @@ export class TanStackConversationHost
 		const run = this.sessionPlugin.getActiveRun(conversationId);
 		return run === undefined ? undefined : liveRunSnapshot(conversationId, run);
 	}
-	activeOperationId(conversationId: string): string | undefined {
-		return this.sessionPlugin.getActiveRun(conversationId)?.operationId;
-	}
+	activeOperationId(conversationId: string): string | undefined { return this.sessionPlugin.getActiveRun(conversationId)?.operationId; }
+	listWaitingInputs(id: string) { return this.turnDispatcher.listWaitingInputs(id); }
+	cancelWaitingInput(id: string, inputId: string) { return this.turnDispatcher.cancelWaitingInput(id, inputId); }
+	promoteWaitingInput(id: string, inputId: string) { return this.turnDispatcher.promoteWaitingInput(id, inputId); }
 
 	listActiveRunSnapshots(): LiveRunSnapshot[] {
 		return this.sessionPlugin

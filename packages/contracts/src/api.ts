@@ -11,6 +11,7 @@ export * from "./api/entities.ts";
 export * from "./api/plugins.ts";
 export * from "./api/diagnostics-and-settings.ts";
 export * from "./api/rpc-inputs.ts";
+export * from "./api/session-queue.ts";
 export * from "./api/live-events.ts";
 export * from "./api/live-runs.ts";
 export * from "./api/policy-and-personas.ts";
