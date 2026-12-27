@@ -63,24 +63,26 @@ describe("PageHeader", () => {
 		expect(h2).not.toContain('aria-label="Back');
 	});
 
-	test("partitionHeaderActions caps primary to 1 and collapses overflow on desktop and compact", () => {
+	test("partitionHeaderActions enforces desktop order, toggles, overflow, and compact 2-item priority", () => {
 		const sample = [
+			{ id: "forced", label: "Forced", icon: null, overflow: true },
 			{ id: "p1", label: "Primary 1", icon: null, primary: true },
 			{ id: "p2", label: "Primary 2", icon: null, primary: true },
+			{ id: "tog", label: "Panel", icon: null, pressed: false },
 			{ id: "s1", label: "S1", icon: null },
+			{ id: "stop", label: "Stop", icon: null, destructive: true },
 			{ id: "s2", label: "S2", icon: null },
 			{ id: "s3", label: "S3", icon: null },
-			{ id: "s4", label: "S4", icon: null },
 		];
 		const desktop = partitionHeaderActions(sample, false);
 		expect(desktop.primary?.id).toBe("p1");
-		expect(desktop.visibleSecondary.map((a) => a.id)).toEqual(["p2", "s1", "s2"]);
-		expect(desktop.overflow.map((a) => a.id)).toEqual(["s3", "s4"]);
+		expect(desktop.toggles.map((a) => a.id)).toEqual(["tog"]);
+		expect(desktop.visibleSecondary.map((a) => a.id)).toEqual(["p2", "s1", "stop"]);
+		expect(desktop.overflow.map((a) => a.id)).toEqual(["forced", "s2", "s3"]);
 
 		const compact = partitionHeaderActions(sample, true);
-		expect(compact.primary?.id).toBe("p1");
-		expect(compact.visibleSecondary).toEqual([]);
-		expect(compact.overflow.map((a) => a.id)).toEqual(["p2", "s1", "s2", "s3", "s4"]);
+		expect(compact.compactVisible.map((a) => a.id)).toEqual(["p1", "stop"]);
+		expect(compact.overflow.map((a) => a.id)).toEqual(["forced", "p2", "tog", "s1", "s2", "s3"]);
 	});
 });
 
@@ -120,7 +122,9 @@ describe("Toolbar and SelectionBar", () => {
 				<SelectionBar
 					count={3}
 					label="Selection actions"
-					actions={[{ id: "del", label: "Delete", icon: <Trash2 />, destructive: true, run: () => {} }]}
+					actions={[
+						{ id: "del", label: "Delete", icon: <Trash2 />, destructive: true, run: () => {} },
+					]}
 					onClear={() => {}}
 				/>
 			</LocaleProvider>,
@@ -148,7 +152,14 @@ describe("ListRow, SidebarHeader, SectionLabel, SectionBand", () => {
 					render={<a href="/inbox/1" />}
 					actions={<Button size="sm">Open</Button>}
 				/>
-				<ListRow variant="nav" selected leading={<Inbox />} title="Now" meta={4} render={<a href="/tasks" />} />
+				<ListRow
+					variant="nav"
+					selected
+					leading={<Inbox />}
+					title="Now"
+					meta={4}
+					render={<a href="/tasks" />}
+				/>
 				<ListRow variant="page" title="Weather report" description="Daily 08:00" meta="Tomorrow" />
 			</ul>,
 		);
@@ -255,25 +266,57 @@ describe("Table", () => {
 
 describe("RunLedger", () => {
 	const steps = [
-		{ id: "s1", state: "ok" as const, title: "Collect photos", meta: "14:24", detail: "24 files", output: "ls output" },
-		{ id: "s2", state: "bad" as const, title: "Upload archive", meta: "14:26", detail: "Connection reset", output: "ERR_RESET" },
-		{ id: "s3", state: "run" as const, title: "Retry upload", meta: "5s" },
+		{
+			id: "s1",
+			state: "ok" as const,
+			title: "Collect photos",
+			meta: "14:24",
+			detail: "24 files",
+			outputKind: "raw" as const,
+			output: "ls output",
+		},
+		{
+			id: "s2",
+			state: "ok" as const,
+			title: "Patch policy",
+			meta: "14:25",
+			outputKind: "diff" as const,
+			output: "+timeout=60",
+		},
+		{
+			id: "s3",
+			state: "bad" as const,
+			title: "Upload archive",
+			meta: "14:26",
+			detail: "Connection reset",
+			outputKind: "failure" as const,
+			output: "ERR_RESET",
+		},
+		{ id: "s4", state: "run" as const, title: "Retry upload", meta: "5s" },
 	];
 
-	test("respects brief, standard, and detailed densities while always showing failure reasons", () => {
+	test("respects brief, standard, and detailed densities and explicit outputKind", () => {
 		const brief = renderToStaticMarkup(<RunLedger label="Steps" steps={steps} density="brief" />);
 		expect(brief).toContain("Collect photos");
 		expect(brief).not.toContain("24 files");
 		expect(brief).not.toContain("ls output");
+		expect(brief).not.toContain("+timeout=60");
 		expect(brief).toContain("Connection reset");
 
-		const standard = renderToStaticMarkup(<RunLedger label="Steps" steps={steps} density="standard" />);
+		const standard = renderToStaticMarkup(
+			<RunLedger label="Steps" steps={steps} density="standard" />,
+		);
 		expect(standard).toContain("24 files");
+		expect(standard).toContain("+timeout=60");
 		expect(standard).not.toContain("ls output");
 		expect(standard).toContain("ERR_RESET");
 
-		const detailed = renderToStaticMarkup(<RunLedger label="Steps" steps={steps} density="detailed" />);
+		const detailed = renderToStaticMarkup(
+			<RunLedger label="Steps" steps={steps} density="detailed" />,
+		);
 		expect(detailed).toContain("ls output");
+		expect(detailed).toContain("+timeout=60");
+		expect(detailed).toContain("ERR_RESET");
 	});
 
 	test("renders collapsible running bar with Stop link as sibling of trigger", () => {
@@ -322,30 +365,54 @@ describe("Meter, KeyValue, EmptyState, ErrorState, Banner, Skeleton, Avatar, Cod
 	});
 
 	test("KeyValue, EmptyState, ErrorState, Banner, Skeleton, Avatar, CodeBlock, Resizable", () => {
-		const kv = renderToStaticMarkup(<KeyValue items={[{ id: "v", label: "Version", value: "1.2.3", mono: true }]} />);
+		const kv = renderToStaticMarkup(
+			<KeyValue items={[{ id: "v", label: "Version", value: "1.2.3", mono: true }]} />,
+		);
 		expect(kv).toContain("<dl");
 		expect(kv).toContain("font-mono");
 		expect(kv).toContain("1.2.3");
+		expect(kv).toContain("[&amp;+&amp;]:border-t");
 
 		const empty = renderToStaticMarkup(
-			<EmptyState icon={<Inbox />} title="No schedules" description="Create one to start." action={<Button variant="primary">New schedule</Button>} />,
+			<EmptyState
+				icon={<Inbox />}
+				title="No schedules"
+				description="Create one to start."
+				action={<Button variant="primary">New schedule</Button>}
+			/>,
 		);
 		expect(empty).toContain("No schedules");
 		expect(empty).toContain("max-w-[280px]");
 
 		const err = renderToStaticMarkup(
-			<ErrorState variant="row" title="Load failed" description="Timed out." details="STACK" onRetry={() => {}} />,
+			<ErrorState
+				variant="row"
+				title="Load failed"
+				description="Timed out."
+				details="STACK"
+				onRetry={() => {}}
+			/>,
 		);
 		expect(err).toContain('role="alert"');
 		expect(err).toContain("Retry");
 		expect(err).toContain("Details");
 		expect(err).not.toContain("STACK");
 
-		const infoBanner = renderToStaticMarkup(<Banner tone="warning" variant="bar" title="Disconnected">From 14:32</Banner>);
+		const infoBanner = renderToStaticMarkup(
+			<Banner tone="warning" variant="bar" title="Disconnected">
+				From 14:32
+			</Banner>,
+		);
 		expect(infoBanner).toContain('role="status"');
 		expect(infoBanner).toContain("bg-warning-soft");
+		expect(infoBanner).toContain("min-h-10");
+		expect(infoBanner).toContain("py-1.5");
 
-		const dangerBanner = renderToStaticMarkup(<Banner tone="danger" title="Error">Bad state</Banner>);
+		const dangerBanner = renderToStaticMarkup(
+			<Banner tone="danger" title="Error">
+				Bad state
+			</Banner>,
+		);
 		expect(dangerBanner).toContain('role="alert"');
 		expect(dangerBanner).toContain("bg-destructive-soft");
 
@@ -367,9 +434,13 @@ describe("Meter, KeyValue, EmptyState, ErrorState, Banner, Skeleton, Avatar, Cod
 
 		const split = renderToString(
 			<Resizable orientation="horizontal">
-				<ResizablePanel id="a" minSize="240px">A</ResizablePanel>
+				<ResizablePanel id="a" minSize="240px">
+					A
+				</ResizablePanel>
 				<ResizableHandle aria-label="Resize" />
-				<ResizablePanel id="b" minSize="240px">B</ResizablePanel>
+				<ResizablePanel id="b" minSize="240px">
+					B
+				</ResizablePanel>
 			</Resizable>,
 		);
 		expect(split).toContain('role="separator"');
