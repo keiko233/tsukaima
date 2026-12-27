@@ -230,10 +230,7 @@ export const adminDomainContract = {
 			.input(policyOverrideAllInputSchema)
 			.output(policyOverrideAllOutputSchema)
 			.meta({ audit: true }),
-		reset: oc
-			.input(policyResetInputSchema)
-			.output(policyResetOutputSchema)
-			.meta({ audit: true }),
+		reset: oc.input(policyResetInputSchema).output(policyResetOutputSchema).meta({ audit: true }),
 		update: oc
 			.input(policyUpdateInputSchema)
 			.output(conversationPolicyViewSchema)

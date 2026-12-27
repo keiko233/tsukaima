@@ -28,12 +28,7 @@ export function updateUserRecord(
 	now = new Date().toISOString(),
 ): UpdateUserRecordResult {
 	return database.transaction((tx) => {
-		const [existing] = tx
-			.select()
-			.from(users)
-			.where(eq(users.id, input.userId))
-			.limit(1)
-			.all();
+		const [existing] = tx.select().from(users).where(eq(users.id, input.userId)).limit(1).all();
 		if (existing === undefined) {
 			throw new UserNotFoundError(input.userId);
 		}

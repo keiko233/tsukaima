@@ -125,8 +125,10 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 		.map((host) => host.trim().toLowerCase())
 		.filter((host) => host.length > 0);
 	const mediaUploadMaxBytes =
-		parseOptionalPositiveInt(env.TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES, "TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES") ??
-		DEFAULT_MEDIA_UPLOAD_MAX_BYTES;
+		parseOptionalPositiveInt(
+			env.TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES,
+			"TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES",
+		) ?? DEFAULT_MEDIA_UPLOAD_MAX_BYTES;
 	const rawDrillInterval = env.TSUKAIMA_BACKUP_DRILL_INTERVAL_MS?.trim() ?? "";
 	const parsedDrillInterval = rawDrillInterval === "" ? undefined : Number(rawDrillInterval);
 	if (

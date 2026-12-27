@@ -45,7 +45,12 @@ import {
 } from "./policy-overrides.ts";
 import { PromptConflictError } from "./prompts.ts";
 
-export { DEFAULT_PERSONA_BEHAVIOR, parsePersonaBehavior, PolicyConversationNotFoundError, type PersonaBehavior };
+export {
+	DEFAULT_PERSONA_BEHAVIOR,
+	parsePersonaBehavior,
+	PolicyConversationNotFoundError,
+	type PersonaBehavior,
+};
 
 const nowIso = (): string => new Date().toISOString();
 
@@ -1022,7 +1027,9 @@ export class ConversationPolicyService {
 		};
 	}
 
-	async unbindPersona(input: UnbindPersonaScopeInput): Promise<{ deactivatedIds: string[]; ok: true }> {
+	async unbindPersona(
+		input: UnbindPersonaScopeInput,
+	): Promise<{ deactivatedIds: string[]; ok: true }> {
 		const { deactivatedIds } = deactivatePersonaBindings(this.#db(), input);
 		return { deactivatedIds, ok: true };
 	}

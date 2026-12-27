@@ -17,7 +17,8 @@ export class MediaUploadError extends Error {
 		super(message);
 		this.name = "MediaUploadError";
 		this.code = code;
-		this.status = code === "PAYLOAD_TOO_LARGE" ? 413 : code === "UNSUPPORTED_MEDIA_TYPE" ? 415 : 400;
+		this.status =
+			code === "PAYLOAD_TOO_LARGE" ? 413 : code === "UNSUPPORTED_MEDIA_TYPE" ? 415 : 400;
 	}
 }
 
