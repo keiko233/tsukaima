@@ -25,6 +25,7 @@ import {
 	type ThemePreference,
 } from "@/lib/theme";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import type { PaletteGroupResult } from "./types";
 
@@ -42,17 +43,20 @@ export function useCommandsPaletteProvider({
 	enabled,
 	logsOpen,
 	onOpenNewChat,
+	onOpenNewGoal,
 	onToggleLogs,
 }: {
 	readonly enabled: boolean;
 	readonly logsOpen: boolean;
 	readonly onOpenNewChat: () => void;
+	readonly onOpenNewGoal: () => void;
 	readonly onToggleLogs: () => void;
 }): PaletteGroupResult {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const toast = useToast();
 	const guard = useUnsavedGuard();
+	const { disconnected } = useConnection();
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 	const [themePref, setThemePref] = useState<ThemePreference>(getThemePreference);
 
@@ -133,6 +137,7 @@ export function useCommandsPaletteProvider({
 				group: "commands",
 				icon: <SquareTerminal aria-hidden="true" />,
 				title: m.shell_palette_new_workspace(),
+				disabled: disconnected,
 				run: () => createWorkspace.mutate({}),
 			},
 			{
@@ -157,7 +162,7 @@ export function useCommandsPaletteProvider({
 				group: "commands",
 				icon: <Target aria-hidden="true" />,
 				title: m.shell_palette_new_goal(),
-				run: () => void navigate({ to: "/tasks/goals" }),
+				run: onOpenNewGoal,
 			},
 		];
 
@@ -169,6 +174,7 @@ export function useCommandsPaletteProvider({
 				icon: <Pause aria-hidden="true" />,
 				title: m.shell_palette_pause_schedules({ chat: chatTitle }),
 				detail: m.shell_palette_pause_schedules_detail({ count: ids.length }),
+				disabled: disconnected,
 				run: () => {
 					void Promise.all(
 						ids.map((scheduleId) => pauseSchedule.mutateAsync({ scheduleId })),
@@ -223,6 +229,7 @@ export function useCommandsPaletteProvider({
 			group: "commands",
 			icon: <LogOut aria-hidden="true" />,
 			title: m.shell_palette_sign_out(),
+			disabled: disconnected,
 			run: () => guard.run(() => signOut.mutate()),
 		});
 
@@ -230,10 +237,12 @@ export function useCommandsPaletteProvider({
 	}, [
 		activeSchedules,
 		createWorkspace,
+		disconnected,
 		guard,
 		logsOpen,
 		navigate,
 		onOpenNewChat,
+		onOpenNewGoal,
 		onToggleLogs,
 		openSession.data?.chat.title,
 		openSessionId,
