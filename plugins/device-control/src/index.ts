@@ -18,6 +18,7 @@ import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-to
 import { registerDeviceExecTool } from "./tools/exec-tools.ts";
 import { registerDeviceGroundAndActTool } from "./tools/ground-and-act-tools.ts";
 import { registerDeviceObserveTools } from "./tools/observe-tools.ts";
+import { registerDeviceVisualServoTool } from "./tools/visual-servo-tools.ts";
 import { DeviceGatewayService } from "./ws-gateway.ts";
 
 export {
@@ -62,6 +63,8 @@ export {
 	DEVICE_PREVIEW_TAKEOVER_RPC,
 	DEVICE_REVOKE_TOKEN_RPC,
 	DEVICE_SEND_FAST_INPUT_RPC,
+	DEVICE_SERVO_DRAG_MODEL_NAME,
+	DEVICE_SERVO_DRAG_TOOL,
 	DEVICE_SNAPSHOT_RPC,
 	DEVICE_SSH_AGENT_INSTALL_COMMAND_RPC,
 	DEVICE_SSH_CONNECT_RPC,
@@ -173,6 +176,8 @@ export {
 } from "./cloud-precision-grounding.ts";
 export { CrossStepTaintFence } from "./cross-step-taint-fence.ts";
 export { evaluateExecModeGate, type ExecModeGateRequest } from "./safety/exec-mode-gate.ts";
+export { estimateHomographyRansac } from "./homography-ransac.ts";
+export { estimateTiltedTargetCoordinate } from "./visual-servo-homography.ts";
 export { registerDeviceControlRpc, renderDeviceTurnContextHint } from "./rpc.ts";
 
 export interface DeviceControlPluginOptions extends HostAdbManagerOptions {
@@ -315,6 +320,7 @@ export function createDeviceControlPlugin(
 				cloudGroundingPorts: options.cloudGroundingPorts,
 				taintFence,
 			});
+			registerDeviceVisualServoTool(context, gateway, taintFence);
 			registerDeviceExecTool(context, gateway, {
 				execModeGateProvider: options.execModeGateProvider,
 				taintFence,

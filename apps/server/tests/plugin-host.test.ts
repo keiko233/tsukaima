@@ -275,6 +275,11 @@ describe("plugin host", () => {
 					name: "device-control.ground_and_act",
 					surface: "chat",
 				},
+				{
+					modelName: "device_servo_drag",
+					name: "device-control.servo_drag",
+					surface: "chat",
+				},
 				{ modelName: "device_exec", name: "device-control.exec", surface: "chat" },
 			]);
 			expect(lifecycle.pluginHost.rpcMethods()).toEqual(

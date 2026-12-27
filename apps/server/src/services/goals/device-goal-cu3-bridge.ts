@@ -300,6 +300,7 @@ export function buildDeviceGoalPrompt(input: BuildDeviceGoalPromptInput): string
 		...(input.processChangedWarning === undefined ? [] : [input.processChangedWarning]),
 		...(input.visionInstruction === undefined ? [] : [input.visionInstruction]),
 		...(input.stagnantScreenGuidance === undefined ? [] : [input.stagnantScreenGuidance]),
+		`When a drag-and-drop gesture causes the viewport or camera perspective to tilt, pan, or zoom mid-drag (or requires a post-drop directional orientation swipe), prefer device_servo_drag over static pre-drag coordinates.`,
 		`Budget usage: turns=${context.goal.usage.modelTurns + 1}/${context.goal.budget.maxModelTurns}, actions=${context.goal.usage.actions}/${context.goal.budget.maxActions}`,
 		constraintsBlock,
 		wakeupBlock,
