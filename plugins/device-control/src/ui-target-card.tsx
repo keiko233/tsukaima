@@ -300,7 +300,7 @@ export function DeviceTargetCard(props: {
 
 					<div className="flex flex-wrap items-center gap-1.5">
 						{humanTakeoverActive ? (
-							<span className="inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">
+							<span className="inline-flex items-center gap-1 rounded-sm bg-warning-soft px-1.5 py-0.5 font-medium text-warning">
 								<ShieldAlert className="size-3" />
 								{t.t("preview_human_takeover_badge")}
 							</span>

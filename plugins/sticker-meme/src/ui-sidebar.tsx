@@ -149,7 +149,7 @@ export function StickerSidebar() {
 								<span
 									className={cn(
 										"size-1.5 shrink-0 rounded-full",
-										pack.enabled ? "bg-emerald-500" : "bg-sunk",
+										pack.enabled ? "bg-success" : "bg-sunk",
 									)}
 								/>
 								<FolderOpen className="size-3.5 shrink-0 opacity-65" />

@@ -66,7 +66,7 @@ function SkillRow({
 						<span className="text-xs text-muted-foreground">{agentBadge}</span>
 					) : null}
 					{skill.usage?.stale === true ? (
-						<span className="text-xs text-amber-600 dark:text-amber-400">{staleBadge}</span>
+						<span className="text-xs text-warning">{staleBadge}</span>
 					) : null}
 					{usageLabel === undefined ? null : (
 						<span className="text-xs tabular-nums text-muted-foreground">{usageLabel}</span>

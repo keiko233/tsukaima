@@ -60,11 +60,11 @@ export function agentTaskStatusTone(status: AgentTaskStatus): string {
 		case "queued":
 			return "bg-sunk text-muted-foreground";
 		case "running":
-			return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
+			return "bg-success-soft text-success";
 		case "waiting_input":
-			return "bg-amber-500/15 text-amber-700 dark:text-amber-300";
+			return "bg-warning-soft text-warning";
 		case "completed":
-			return "bg-sky-500/10 text-sky-700 dark:text-sky-300";
+			return "bg-accent-soft text-accent-ink";
 		case "failed":
 		case "timed_out":
 			return "bg-destructive-soft text-destructive";

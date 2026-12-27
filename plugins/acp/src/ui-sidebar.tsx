@@ -114,7 +114,7 @@ export function AcpSidebar() {
 									<span
 										className={cn(
 											"size-1.5 shrink-0 rounded-full",
-											profile.enabled !== false ? "bg-emerald-500" : "bg-sunk",
+											profile.enabled !== false ? "bg-success" : "bg-sunk",
 										)}
 									/>
 									<Cpu className="size-3.5 shrink-0 opacity-65" />

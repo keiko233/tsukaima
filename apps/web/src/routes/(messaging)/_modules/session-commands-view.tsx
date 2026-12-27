@@ -111,14 +111,14 @@ export function SessionCommandsView({
 					className={cn(
 						"inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
 						isRunning
-							? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+							? "bg-warning-soft text-warning"
 							: "bg-sunk text-muted-foreground",
 					)}
 				>
 					<span
 						className={cn(
 							"size-1.5 rounded-full",
-							isRunning ? "animate-pulse bg-amber-500" : "bg-sunk",
+							isRunning ? "animate-pulse bg-warning" : "bg-sunk",
 						)}
 					/>
 					{isRunning ? m.command_status_active() : m.command_status_idle()}

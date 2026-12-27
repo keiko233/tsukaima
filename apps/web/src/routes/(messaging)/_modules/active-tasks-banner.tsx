@@ -115,12 +115,12 @@ function ActiveTaskRow({
 				{task.status === "running" || task.status === "queued" ? (
 					<Loader2
 						aria-hidden="true"
-						className="size-3 shrink-0 animate-spin text-emerald-600 dark:text-emerald-400"
+						className="size-3 shrink-0 animate-spin text-success"
 					/>
 				) : (
 					<TriangleAlert
 						aria-hidden="true"
-						className="size-3 shrink-0 text-amber-600 dark:text-amber-400"
+						className="size-3 shrink-0 text-warning"
 					/>
 				)}
 				<span className="min-w-0 truncate font-mono font-medium text-ink">{task.toolName}</span>

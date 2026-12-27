@@ -77,10 +77,10 @@ function SourceBadge({ source }: { readonly source: GoalStepEventPayload["source
 		<span
 			className={
 				fast
-					? "inline-flex items-center gap-1 rounded-sm bg-violet-500/15 px-1.5 py-0.5 font-mono text-xs text-violet-700 dark:text-violet-300"
+					? "inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink"
 					: recovery
-						? "inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs text-amber-700 dark:text-amber-300"
-						: "inline-flex items-center gap-1 rounded-sm bg-sky-500/15 px-1.5 py-0.5 font-mono text-xs text-sky-700 dark:text-sky-300"
+						? "inline-flex items-center gap-1 rounded-sm bg-warning-soft px-1.5 py-0.5 font-mono text-xs text-warning"
+						: "inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink"
 			}
 		>
 			{fast ? (
@@ -118,7 +118,7 @@ function StepRow({
 					<span
 						className={
 							payload.ok
-								? "inline-flex items-center gap-1 font-mono text-xs text-emerald-600 dark:text-emerald-400"
+								? "inline-flex items-center gap-1 font-mono text-xs text-success"
 								: "inline-flex items-center gap-1 font-mono text-xs text-destructive"
 						}
 					>

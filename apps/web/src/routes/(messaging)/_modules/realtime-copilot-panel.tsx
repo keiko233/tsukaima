@@ -17,7 +17,7 @@ const STATUS_TONE: Record<RealtimeCopilotStatus, string> = {
 	error: "border-destructive bg-destructive-soft text-destructive",
 	idle: "border-border bg-sunk text-muted-foreground",
 	live: "border-accent-line bg-accent-soft text-accent-ink",
-	reconnecting: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+	reconnecting: "border-warning bg-warning-soft text-warning",
 	starting: "border-border bg-sunk text-ink",
 	stopped: "border-border bg-sunk text-muted-foreground",
 	stopping: "border-border bg-sunk text-muted-foreground",
@@ -112,7 +112,7 @@ function RealtimeCopilotPanelView(props: {
 					{active ? m.realtime_copilot_stop() : m.realtime_copilot_start()}
 				</Button>
 				{session.privacyBlocked ? (
-					<span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+					<span className="inline-flex items-center gap-1 rounded-full border border-warning bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
 						<VideoOff className="size-3" aria-hidden="true" />
 						{m.realtime_copilot_privacy_blocked()}
 					</span>

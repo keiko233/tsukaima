@@ -78,7 +78,7 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 				</label>
 				<div className="flex items-center gap-1.5">
 					{state.activeBadge !== null ? (
-						<span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+						<span className="rounded-full border border-warning bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
 							{badgeLabel(state.activeBadge)}
 						</span>
 					) : null}
@@ -138,7 +138,7 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 					className={cn(
 						"text-xs leading-4",
 						state.kind === "rpc_error" || state.kind === "idle_target_offline"
-							? "text-amber-700 dark:text-amber-300"
+							? "text-warning"
 							: "text-muted-foreground",
 					)}
 				>

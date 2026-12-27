@@ -349,7 +349,7 @@ export function DeviceHostAdbSection(props: {
 											</code>
 										</div>
 										{dev.state === "unauthorized" ? (
-											<div className="text-xs text-amber-600 dark:text-amber-400">
+											<div className="text-xs text-warning">
 												{t.t("adb_unauthorized_hint")}
 											</div>
 										) : null}

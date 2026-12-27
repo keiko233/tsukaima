@@ -62,11 +62,11 @@ export function TaskInputCard({
 	return (
 		<div
 			className={cn(
-				"border border-amber-500/35 bg-amber-500/5",
+				"border border-warning bg-warning-soft",
 				compact ? "mt-1.5 rounded-md p-2 text-xs" : "rounded-xl p-3 text-xs",
 			)}
 		>
-			<div className="flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
+			<div className="flex items-center gap-1.5 font-medium text-warning">
 				<TriangleAlert aria-hidden="true" className={compact ? "size-3 shrink-0" : "size-3.5"} />
 				<span>{agentTaskInputKindLabel(inputRequest.kind)}</span>
 			</div>

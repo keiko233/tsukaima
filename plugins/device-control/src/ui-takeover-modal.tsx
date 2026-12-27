@@ -305,7 +305,7 @@ export function DeviceTakeoverModal(props: {
 								</code>
 							) : null}
 							{interactive ? (
-								<span className="inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+								<span className="inline-flex items-center gap-1 rounded-sm bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
 									<Hand className="size-3" />
 									{t.t("preview_human_takeover_badge")}
 								</span>

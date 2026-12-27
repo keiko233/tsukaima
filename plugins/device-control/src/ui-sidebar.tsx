@@ -132,7 +132,7 @@ export function DeviceControlSidebar() {
 									className={navItemClass(isActive)}
 									onClick={() => navigateTo("overview", subView)}
 								>
-									<span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+									<span className="size-1.5 shrink-0 rounded-full bg-success" />
 									<span className="min-w-0 flex-1 truncate">{target.label || target.targetId}</span>
 									<span className="font-mono text-xs uppercase text-muted-foreground">
 										{target.platform}

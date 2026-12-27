@@ -20,17 +20,17 @@ function statusTone(status: GoalStatus): string {
 	switch (status) {
 		case "running":
 		case "pending":
-			return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
+			return "bg-success-soft text-success";
 		case "waiting":
-			return "bg-sky-500/15 text-sky-700 dark:text-sky-300";
+			return "bg-accent-soft text-accent-ink";
 		case "paused":
-			return "bg-amber-500/15 text-amber-700 dark:text-amber-300";
+			return "bg-warning-soft text-warning";
 		case "needs_attention":
-			return "bg-orange-500/15 text-orange-700 dark:text-orange-300";
+			return "bg-warning-soft text-warning";
 		case "failed":
 		case "cancelling":
 		case "cancelled":
-			return "bg-rose-500/15 text-rose-700 dark:text-rose-300";
+			return "bg-destructive-soft text-destructive";
 		case "completed":
 			return "bg-sunk text-muted-foreground";
 	}

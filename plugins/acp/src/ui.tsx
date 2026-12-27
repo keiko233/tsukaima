@@ -290,8 +290,8 @@ function RuntimeRow({
 							<span
 								className={
 									authStatus.authenticated
-										? "font-medium text-emerald-600 dark:text-emerald-400"
-										: "text-amber-600 dark:text-amber-400"
+										? "font-medium text-success"
+										: "text-warning"
 								}
 							>
 								{authStatus.authenticated ? t.t("auth_signed_in") : t.t("auth_signed_out")}

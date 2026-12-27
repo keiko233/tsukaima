@@ -103,9 +103,9 @@ export function McpSidebar() {
 							const isActive = activePanel === "servers" && activeSubView === subView;
 							const dotClass =
 								server.state === "connected"
-									? "bg-emerald-500"
+									? "bg-success"
 									: server.state === "error" || server.state === "auth_required"
-										? "bg-amber-500"
+										? "bg-warning"
 										: "bg-sunk";
 							return (
 								<button
