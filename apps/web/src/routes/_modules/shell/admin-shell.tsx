@@ -112,7 +112,8 @@ function isFullBleedRoute(pathname: string): boolean {
 		pathname.startsWith("/requests") ||
 		pathname.startsWith("/memories") ||
 		pathname.startsWith("/plugins") ||
-		pathname.startsWith("/settings")
+		pathname.startsWith("/settings") ||
+		pathname.startsWith("/dev/components")
 	);
 }
 
