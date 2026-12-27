@@ -13,7 +13,7 @@ import {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	cn,
 } from "@tsukaima/ui";
 import { RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
@@ -211,7 +211,7 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 							</p>
 						) : null}
 						<label className="flex items-center gap-2 text-sm text-ink">
-							<EditorialSwitch
+							<Switch
 								checked={tool.overrideEnabled}
 								disabled={tool.compressedDescription === null || toggle.isPending}
 								onCheckedChange={(checked) =>

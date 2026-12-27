@@ -22,7 +22,7 @@ import type {
 import { Checkbox } from "@tsukaima/ui/components/checkbox";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
-import { EditorialSwitch } from "@tsukaima/ui";
+import { Switch } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -520,7 +520,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 				/>
 				</label>
 				<div className="flex items-end pb-1">
-					<EditorialSwitch
+					<Switch
 						checked={respectQuietHours}
 						label={m.tasks_respect_quiet_hours()}
 						onCheckedChange={setRespectQuietHours}

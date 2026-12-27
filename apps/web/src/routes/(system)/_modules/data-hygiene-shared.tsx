@@ -7,7 +7,7 @@ import {
 	EditorialSelectContent,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	NumberInput,
 	PreferenceRow,
 } from "@tsukaima/ui";
@@ -141,7 +141,7 @@ export function ToggleSetting({
 }) {
 	return (
 		<PreferenceRow label={label} htmlFor={id}>
-			<EditorialSwitch checked={checked} id={id} onCheckedChange={onChange} />
+			<Switch checked={checked} id={id} onCheckedChange={onChange} />
 		</PreferenceRow>
 	);
 }

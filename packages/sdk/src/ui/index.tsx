@@ -106,7 +106,7 @@ export {
 } from "@tsukaima/ui/components/motion/card";
 export { Checkbox } from "@tsukaima/ui/components/checkbox";
 export { Input } from "@tsukaima/ui/components/motion/input";
-export { Switch } from "@tsukaima/ui/components/motion/switch";
+export { Switch } from "@tsukaima/ui/components/switch";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/motion/tabs";
 export { cn } from "@tsukaima/ui/lib/utils";
 export {
@@ -169,7 +169,6 @@ export {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
 	EditorialTabs,
 	EditorialTabsContent,
 	EditorialTabsList,
@@ -185,6 +184,5 @@ export type {
 	PreferenceRowProps,
 	SegmentedControlProps,
 	EditorialSelectProps,
-	EditorialSwitchProps,
 	EditorialTabsProps,
 } from "@tsukaima/ui";

@@ -31,8 +31,8 @@ export { Checkbox } from "./components/checkbox.tsx";
 export type { CheckboxProps } from "./components/checkbox.tsx";
 export { Input } from "./components/motion/input.tsx";
 export type { InputProps } from "./components/motion/input.tsx";
-export { Switch } from "./components/motion/switch.tsx";
-export type { SwitchProps } from "./components/motion/switch.tsx";
+export { Switch } from "./components/switch.tsx";
+export type { SwitchProps } from "./components/switch.tsx";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/motion/tabs.tsx";
 export { LocaleProvider, useLocale, useMessages } from "./lib/i18n.tsx";
 export type { LocaleMessages, Messages } from "./lib/i18n.tsx";
@@ -130,8 +130,6 @@ export {
 	EditorialSelectValue,
 } from "./components/editorial/select.tsx";
 export type { EditorialSelectProps } from "./components/editorial/select.tsx";
-export { EditorialSwitch } from "./components/editorial/switch.tsx";
-export type { EditorialSwitchProps } from "./components/editorial/switch.tsx";
 export {
 	EditorialTabs,
 	EditorialTabsContent,

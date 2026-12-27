@@ -18,7 +18,7 @@ import {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
@@ -224,7 +224,7 @@ export function ProviderEditor({
 					/>
 				</PreferenceRow>
 				<PreferenceRow label={m.settings_ai_providers_enabled()}>
-					<EditorialSwitch
+					<Switch
 						checked={draft.enabled}
 						disabled={busy}
 						onCheckedChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}

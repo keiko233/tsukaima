@@ -3,7 +3,7 @@
 import {
 	Alert,
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
 	FieldSelect,
 	Input,
@@ -145,15 +145,15 @@ export function StickerTelegramImportTab(props: {
 					/>
 				</Field>
 				<PreferenceRow label={t.t("import_dry_run")}>
-					<EditorialSwitch
-						ariaLabel={t.t("import_dry_run")}
+					<Switch
+						aria-label={t.t("import_dry_run")}
 						checked={dryRun}
 						onCheckedChange={onDryRunChange}
 					/>
 				</PreferenceRow>
 				<PreferenceRow label={t.t("telegram_include_animated")}>
-					<EditorialSwitch
-						ariaLabel={t.t("telegram_include_animated")}
+					<Switch
+						aria-label={t.t("telegram_include_animated")}
 						checked={telegramAnimated}
 						onCheckedChange={setTelegramAnimated}
 					/>
@@ -243,8 +243,8 @@ export function StickerTelegramImportTab(props: {
 					</Field>
 				</div>
 				<PreferenceRow label={t.t("telegram_background_semantic")}>
-					<EditorialSwitch
-						ariaLabel={t.t("telegram_background_semantic")}
+					<Switch
+						aria-label={t.t("telegram_background_semantic")}
 						checked={backgroundSemantic}
 						onCheckedChange={setBackgroundSemantic}
 					/>

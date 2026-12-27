@@ -8,7 +8,7 @@ import {
 	DisclosurePanel,
 	DisclosureTrigger,
 	EditorialGroup,
-	EditorialSwitch,
+	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
@@ -346,7 +346,7 @@ export function PromptSettings() {
 					hint={m.prompts_agent_description()}
 					htmlFor={accessId}
 				>
-					<EditorialSwitch
+					<Switch
 						id={accessId}
 						checked={access.data ?? false}
 						disabled={access.data === undefined || setAccess.isPending}

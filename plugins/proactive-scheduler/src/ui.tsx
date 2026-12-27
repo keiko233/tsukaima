@@ -3,7 +3,7 @@
 import {
 	Alert,
 	Button,
-	EditorialSwitch,
+	Switch,
 	EmptyState,
 	ExpandableRow,
 	Field,
@@ -359,15 +359,15 @@ function SchedulerPanel() {
 			<PluginSection description={t.t("policy_description")} title={t.t("policy")}>
 				<div>
 					<PreferenceRow label={t.t("policy_enabled")}>
-						<EditorialSwitch
-							ariaLabel={t.t("policy_enabled")}
+						<Switch
+							aria-label={t.t("policy_enabled")}
 							checked={enabled}
 							onCheckedChange={setEnabled}
 						/>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_bubble_gate")}>
-						<EditorialSwitch
-							ariaLabel={t.t("policy_bubble_gate")}
+						<Switch
+							aria-label={t.t("policy_bubble_gate")}
 							checked={bubbleGate}
 							onCheckedChange={setBubbleGate}
 						/>
@@ -459,8 +459,8 @@ function SchedulerPanel() {
 				</div>
 				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
 					<span className="flex items-center gap-2">
-						<EditorialSwitch
-							ariaLabel={t.t("policy_reset_arm")}
+						<Switch
+							aria-label={t.t("policy_reset_arm")}
 							checked={resetArmed}
 							onCheckedChange={setResetArmed}
 						/>

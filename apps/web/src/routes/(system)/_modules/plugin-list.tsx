@@ -6,7 +6,7 @@ import { Pin, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PluginUiSurface } from "@tsukaima/sdk/ui";
 import { Button, Skeleton } from "@tsukaima/sdk/ui";
-import { EditorialGroup, EditorialSwitch } from "@tsukaima/ui";
+import { EditorialGroup, Switch } from "@tsukaima/ui";
 import { Input } from "@tsukaima/ui/components/motion/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc, type PluginRow } from "@/lib/api";
@@ -77,7 +77,7 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 					<Pin className="size-3.5" />
 				</Button>
 			) : null}
-			<EditorialSwitch
+			<Switch
 				aria-label={`${m.plugins_enable()} ${plugin.name}`}
 				checked={plugin.enabled === 1}
 				disabled={setEnabled.isPending}

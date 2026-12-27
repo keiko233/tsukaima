@@ -14,7 +14,7 @@ import {
 	Skeleton,
 	UiComponentRenderer,
 } from "@tsukaima/sdk/ui";
-import { EditorialGroup, EditorialSwitch, PreferenceRow } from "@tsukaima/ui";
+import { EditorialGroup, Switch, PreferenceRow } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import type { PluginUiDefinition } from "@tsukaima/sdk";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
@@ -239,7 +239,7 @@ export function PluginDetail({
 					>
 						<RefreshCw className="size-3.5" />
 					</Button>
-					<EditorialSwitch
+					<Switch
 						aria-label={`${m.plugins_enable()} ${plugin.name}`}
 						checked={plugin.enabled === 1}
 						disabled={setEnabled.isPending}

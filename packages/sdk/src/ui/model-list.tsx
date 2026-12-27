@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
-import { EditorialSwitch } from "@tsukaima/ui/components/editorial/switch";
+import { Switch } from "@tsukaima/ui/components/switch";
 import {
 	type CompactModelSummary,
 	type ModelGroup,
@@ -83,8 +83,8 @@ export function CompactModelRow({
 	return (
 		<div className="border-t border-border">
 			<div className="flex flex-wrap items-center gap-2 py-2">
-				<EditorialSwitch
-					ariaLabel={enableLabel}
+				<Switch
+					aria-label={enableLabel}
 					checked={model.enabled}
 					onCheckedChange={onToggleEnabled}
 				/>

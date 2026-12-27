@@ -9,7 +9,7 @@ import {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	EmptyState,
 	Field,
 	Input,
@@ -1417,8 +1417,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								</span>
 							</PreferenceRow>
 							<PreferenceRow label={t.t("profile_enabled")}>
-								<EditorialSwitch
-									ariaLabel={t.t("profile_enabled")}
+								<Switch
+									aria-label={t.t("profile_enabled")}
 									checked={activeProfile.enabled}
 									onCheckedChange={updateEnabled}
 								/>
@@ -1502,8 +1502,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("enable_as_model_provider_hint")}
 								label={t.t("enable_as_model_provider")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("enable_as_model_provider")}
+								<Switch
+									aria-label={t.t("enable_as_model_provider")}
 									checked={activeProfile.enableAsModelProvider}
 									onCheckedChange={(enableAsModelProvider) =>
 										updateActiveProfile((profile) => ({
@@ -1540,8 +1540,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("supports_image_generation_hint")}
 								label={t.t("supports_image_generation")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("supports_image_generation")}
+								<Switch
+									aria-label={t.t("supports_image_generation")}
 									checked={activeProfile.supportsImageGeneration}
 									onCheckedChange={(supportsImageGeneration) =>
 										updateActiveProfile((profile) => ({
@@ -1555,8 +1555,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("supports_video_generation_hint")}
 								label={t.t("supports_video_generation")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("supports_video_generation")}
+								<Switch
+									aria-label={t.t("supports_video_generation")}
 									checked={activeProfile.supportsVideoGeneration}
 									onCheckedChange={(supportsVideoGeneration) =>
 										updateActiveProfile((profile) => ({
@@ -1570,8 +1570,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("supports_capability_tool_hint")}
 								label={t.t("supports_capability_tool")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("supports_capability_tool")}
+								<Switch
+									aria-label={t.t("supports_capability_tool")}
 									checked={activeProfile.supportsCapabilityTool}
 									onCheckedChange={(supportsCapabilityTool) =>
 										updateActiveProfile((profile) => ({
@@ -1585,8 +1585,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("allowed_capability_chat_hint")}
 								label={t.t("allowed_capability_chat")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("allowed_capability_chat")}
+								<Switch
+									aria-label={t.t("allowed_capability_chat")}
 									checked={activeProfile.allowedCapabilityChat}
 									onCheckedChange={(allowedCapabilityChat) =>
 										updateActiveProfile((profile) => ({

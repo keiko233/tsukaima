@@ -8,7 +8,7 @@ import {
 	EditorialSelectTrigger,
 	EditorialSelectValue,
 } from "@tsukaima/ui/components/editorial/select";
-import { EditorialSwitch } from "@tsukaima/ui/components/editorial/switch";
+import { Switch } from "@tsukaima/ui/components/switch";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
 import { isPlainObject } from "es-toolkit";
@@ -221,7 +221,7 @@ export function PluginConfigForm({
 		let detail: ReactNode;
 		if (control.kind === "boolean") {
 			input = (
-				<EditorialSwitch
+				<Switch
 					{...a11y}
 					aria-label={label}
 					checked={enabled}

@@ -2,7 +2,7 @@
 
 import {
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
 	FieldSelect,
 	Input,
@@ -244,8 +244,8 @@ export function StickerInspector(props: {
 					<Input aria-label={t.t("item_emotions")} value={emotions} onChange={setEmotions} />
 				</Field>
 				<PreferenceRow label={t.t("item_enabled")}>
-					<EditorialSwitch
-						ariaLabel={t.t("item_enabled")}
+					<Switch
+						aria-label={t.t("item_enabled")}
 						checked={enabled}
 						onCheckedChange={setEnabled}
 					/>
@@ -360,8 +360,8 @@ export function PackHeaderEditor(props: {
 				</Field>
 			</div>
 			<PreferenceRow label={t.t("pack_enabled")}>
-				<EditorialSwitch
-					ariaLabel={t.t("pack_enabled")}
+				<Switch
+					aria-label={t.t("pack_enabled")}
 					checked={enabled}
 					onCheckedChange={setEnabled}
 				/>

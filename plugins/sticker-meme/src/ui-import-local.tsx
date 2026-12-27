@@ -2,7 +2,7 @@
 
 import {
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
 	Input,
 	PluginSection,
@@ -107,8 +107,8 @@ export function StickerLocalBundleTab(props: {
 		<PluginSection description={t.t("export_hint")} title={t.t("legacy_import")}>
 			<div className="space-y-3">
 				<PreferenceRow label={t.t("import_dry_run")}>
-					<EditorialSwitch
-						ariaLabel={t.t("import_dry_run")}
+					<Switch
+						aria-label={t.t("import_dry_run")}
 						checked={dryRun}
 						onCheckedChange={onDryRunChange}
 					/>

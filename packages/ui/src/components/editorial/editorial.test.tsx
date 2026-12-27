@@ -24,7 +24,7 @@ import {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	EditorialTabs,
 	EditorialTabsContent,
 	EditorialTabsList,
@@ -56,7 +56,7 @@ describe("editorial server rendering", () => {
 				<EditorialTabsContent value="general">
 					<EditorialGroup title="Appearance">
 						<PreferenceRow htmlFor="digest" label="Digest" hint="Send a weekly summary">
-							<EditorialSwitch id="digest" defaultChecked />
+							<Switch id="digest" checked onCheckedChange={() => {}} />
 						</PreferenceRow>
 						<SegmentedControl
 							aria-label="Theme"

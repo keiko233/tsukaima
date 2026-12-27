@@ -3,7 +3,7 @@
 import {
 	Alert,
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
 	FieldSelect,
 	Input,
@@ -362,8 +362,8 @@ export function StickerSettingsPanel() {
 			<PluginSection description={t.t("prompt_hint")} title={t.t("prompt_section")}>
 				<div className="space-y-3">
 					<PreferenceRow label={t.t("prompt_enabled")}>
-						<EditorialSwitch
-							ariaLabel={t.t("prompt_enabled")}
+						<Switch
+							aria-label={t.t("prompt_enabled")}
 							checked={promptEnabled}
 							onCheckedChange={setPromptEnabled}
 						/>

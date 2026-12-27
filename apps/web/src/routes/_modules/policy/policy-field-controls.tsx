@@ -5,7 +5,7 @@ import {
 	EditorialSelectContent,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
@@ -51,7 +51,7 @@ export function Toggle({
 	const id = useId();
 	return (
 		<PreferenceRow label={label} htmlFor={id} className="text-sm">
-			<EditorialSwitch id={id} aria-label={label} checked={checked} onCheckedChange={onChange} />
+			<Switch id={id} aria-label={label} checked={checked} onCheckedChange={onChange} />
 		</PreferenceRow>
 	);
 }

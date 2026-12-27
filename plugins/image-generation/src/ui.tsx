@@ -7,7 +7,7 @@ import {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	EmptyState,
 	Input,
 	PluginPage,
@@ -192,7 +192,7 @@ function ImageGenerationPanel() {
 		<PluginPage description={t.t("plugin_description")} title={t.t("panel_image_generation")}>
 			<PluginSection title={t.t("settings")}>
 				<PreferenceRow label={t.t("enabled")} hint={t.t("enabled_hint")} htmlFor={`${formId}-enabled`}>
-					<EditorialSwitch
+					<Switch
 						id={`${formId}-enabled`}
 						checked={form.enabled}
 						onCheckedChange={(checked) => set("enabled", checked)}

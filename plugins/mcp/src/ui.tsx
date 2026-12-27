@@ -15,7 +15,7 @@ import {
 	EditorialSelectItem,
 	EditorialSelectTrigger,
 	EditorialSelectValue,
-	EditorialSwitch,
+	Switch,
 	EmptyState,
 	ExpandableRow,
 	Input,
@@ -387,7 +387,7 @@ function ServerRow({
 				</div>
 			</ExpandableRow>
 			<div className="flex flex-wrap items-center gap-1 pb-2 sm:justify-end sm:py-2">
-				<EditorialSwitch
+				<Switch
 					aria-label={t.t("enable")}
 					checked={server.enabled}
 					disabled={busy}
@@ -994,7 +994,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 						</PreferenceRow>
 					</>
 					<PreferenceRow label={t.t("enabled")} htmlFor={`${formId}-enabled`}>
-						<EditorialSwitch
+						<Switch
 							id={`${formId}-enabled`}
 							checked={form.enabled}
 							onCheckedChange={(checked) => set("enabled", checked)}
@@ -1005,7 +1005,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 						hint={t.t("deferred_hint")}
 						htmlFor={`${formId}-deferred`}
 					>
-						<EditorialSwitch
+						<Switch
 							id={`${formId}-deferred`}
 							checked={form.deferred}
 							onCheckedChange={(checked) => set("deferred", checked)}

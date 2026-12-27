@@ -8,7 +8,7 @@ import type {
 	ToolCompressionStatus,
 	ToolSourceKind,
 } from "@tsukaima/contracts";
-import { EditorialSwitch, NumberInput, PreferenceRow, cn } from "@tsukaima/ui";
+import { Switch, NumberInput, PreferenceRow, cn } from "@tsukaima/ui";
 import { useId, type ReactNode } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -145,7 +145,7 @@ export function SwitchRow({
 			label={label}
 		>
 			<div className="flex justify-end">
-				<EditorialSwitch
+				<Switch
 					{...(hint === undefined ? {} : { "aria-describedby": hintId })}
 					checked={checked}
 					id={id}
