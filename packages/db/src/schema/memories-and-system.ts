@@ -145,23 +145,69 @@ export const auditLog = sqliteTable(
 	(table) => [index("audit_time_idx").on(table.occurredAt)],
 );
 
-export const media = sqliteTable("media", {
-	createdAt: text("created_at").notNull().default(now),
-	durationMs: integer("duration_ms"),
-	expiresAt: text("expires_at"),
-	height: integer("height"),
-	id: text("id").primaryKey(),
-	kind: text("kind", { enum: ["image", "sticker", "audio", "video", "file"] }).notNull(),
-	metadataJson: text("metadata_json"),
-	mimeType: text("mime_type").notNull(),
-	sha256: text("sha256").notNull(),
-	sizeBytes: integer("size_bytes").notNull(),
-	source: text("source", {
-		enum: ["channel", "webui", "migration", "generated"],
-	}).notNull(),
-	sourceUrl: text("source_url"),
-	width: integer("width"),
-});
+export const media = sqliteTable(
+	"media",
+	{
+		createdAt: text("created_at").notNull().default(now),
+		durationMs: integer("duration_ms"),
+		expiresAt: text("expires_at"),
+		favorite: integer("favorite").notNull().default(0),
+		height: integer("height"),
+		id: text("id").primaryKey(),
+		kind: text("kind", { enum: ["image", "sticker", "audio", "video", "file"] }).notNull(),
+		metadataJson: text("metadata_json"),
+		mimeType: text("mime_type").notNull(),
+		sha256: text("sha256").notNull(),
+		sizeBytes: integer("size_bytes").notNull(),
+		source: text("source", {
+			enum: ["channel", "webui", "migration", "generated"],
+		}).notNull(),
+		sourceUrl: text("source_url"),
+		width: integer("width"),
+	},
+	(table) => [
+		index("media_created_id_idx").on(table.createdAt, table.id),
+		index("media_kind_created_id_idx").on(table.kind, table.createdAt, table.id),
+		index("media_favorite_created_id_idx").on(table.favorite, table.createdAt, table.id),
+		index("media_sha256_idx").on(table.sha256),
+	],
+);
+
+/**
+ * Append-only provenance records for canonical `media` rows. Because bytes are deduplicated by
+ * sha256, one media row may accumulate many origins across conversations, tools, and channels.
+ */
+export const mediaOrigins = sqliteTable(
+	"media_origins",
+	{
+		conversationId: text("conversation_id"),
+		createdAt: text("created_at").notNull().default(now),
+		id: text("id").primaryKey(),
+		mediaId: text("media_id")
+			.notNull()
+			.references(() => media.id, { onDelete: "cascade" }),
+		messageId: text("message_id"),
+		model: text("model"),
+		origin: text("origin", {
+			enum: ["generated", "received", "uploaded", "device_screenshot", "avatar", "outbound_file"],
+		}).notNull(),
+		parametersJson: text("parameters_json"),
+		prompt: text("prompt"),
+		provider: text("provider"),
+		runId: text("run_id"),
+	},
+	(table) => [
+		index("media_origins_media_idx").on(table.mediaId, table.createdAt),
+		index("media_origins_origin_created_idx").on(table.origin, table.createdAt, table.mediaId),
+		index("media_origins_conversation_idx").on(
+			table.conversationId,
+			table.createdAt,
+			table.mediaId,
+		),
+		index("media_origins_model_idx").on(table.model),
+		index("media_origins_created_media_idx").on(table.createdAt, table.mediaId),
+	],
+);
 
 export const migrationRecords = sqliteTable(
 	"migration_records",

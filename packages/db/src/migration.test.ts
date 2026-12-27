@@ -712,3 +712,88 @@ test("creates agent_tasks and agent_task_events with canonical session FKs, idem
 		raw.close();
 	}
 });
+
+test("adds media favorite flag, indexes, and media_origins without inventing legacy provenance", async () => {
+	const directory = await fs.mkdtemp(join(tmpdir(), "tsukaima-migration-"));
+	directories.push(directory);
+	const dbPath = join(directory, "domain.sqlite");
+	const rawSetup = new Database(dbPath, { create: true });
+	const migrations = join(import.meta.dir, "../drizzle");
+	const journal = JSON.parse(await Bun.file(join(migrations, "meta/_journal.json")).text()) as {
+		entries: { idx: number; tag: string }[];
+	};
+	for (const entry of journal.entries) {
+		if (entry.idx >= 36) continue;
+		const sqlText = await Bun.file(join(migrations, `${entry.tag}.sql`)).text();
+		for (const statement of sqlText.split("--> statement-breakpoint")) {
+			if (statement.trim()) rawSetup.exec(statement);
+		}
+	}
+	rawSetup
+		.query(
+			`INSERT INTO media (id, kind, mime_type, sha256, size_bytes, source, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		)
+		.run(
+			"legacy-media-1",
+			"image",
+			"image/png",
+			"a".repeat(64),
+			128,
+			"generated",
+			"2026-01-01T00:00:00.000Z",
+		);
+	const migrationSql = await Bun.file(join(migrations, "0036_elite_arachne.sql")).text();
+	for (const statement of migrationSql.split("--> statement-breakpoint")) {
+		if (statement.trim()) rawSetup.exec(statement);
+	}
+	try {
+		const legacyRow = rawSetup
+			.query("SELECT id, favorite, source FROM media WHERE id = ?")
+			.get("legacy-media-1") as { favorite: number; id: string; source: string };
+		expect(legacyRow).toEqual({
+			favorite: 0,
+			id: "legacy-media-1",
+			source: "generated",
+		});
+		expect(rawSetup.query("SELECT id FROM media_origins").all()).toHaveLength(0);
+
+		const indexes = rawSetup
+			.query(
+				`SELECT name FROM sqlite_master WHERE type = 'index' AND (
+					name LIKE 'media_%'
+				) ORDER BY name`,
+			)
+			.all() as { name: string }[];
+		expect(indexes.map((index) => index.name)).toEqual([
+			"media_created_id_idx",
+			"media_favorite_created_id_idx",
+			"media_kind_created_id_idx",
+			"media_origins_conversation_idx",
+			"media_origins_created_media_idx",
+			"media_origins_media_idx",
+			"media_origins_model_idx",
+			"media_origins_origin_created_idx",
+			"media_sha256_idx",
+		]);
+
+		rawSetup
+			.query(
+				`INSERT INTO media_origins (id, media_id, origin, conversation_id, model, prompt, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.run(
+				"origin-1",
+				"legacy-media-1",
+				"generated",
+				"conv-1",
+				"model-a",
+				"synthetic prompt",
+				"2026-02-01T00:00:00.000Z",
+			);
+		rawSetup.query("DELETE FROM media WHERE id = ?").run("legacy-media-1");
+		expect(rawSetup.query("SELECT id FROM media_origins").all()).toHaveLength(0);
+	} finally {
+		rawSetup.close();
+	}
+});
