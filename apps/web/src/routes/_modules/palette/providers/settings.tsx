@@ -9,7 +9,7 @@ import type { PaletteGroupResult } from "./types";
 
 const MAX_SETTINGS = 5;
 
-export function useSettingsPaletteProvider(debouncedQuery: string): PaletteGroupResult {
+export function useSettingsPaletteProvider(query: string): PaletteGroupResult {
 	const navigate = useNavigate();
 
 	const items = useMemo<PaletteItem[]>(() => {
@@ -64,7 +64,7 @@ export function useSettingsPaletteProvider(debouncedQuery: string): PaletteGroup
 			},
 		];
 
-		const needle = debouncedQuery.trim().toLowerCase();
+		const needle = query.trim().toLowerCase();
 		const filtered =
 			needle.length === 0
 				? entries
@@ -74,7 +74,7 @@ export function useSettingsPaletteProvider(debouncedQuery: string): PaletteGroup
 							(entry.detail?.toLowerCase().includes(needle) ?? false),
 					);
 		return filtered.slice(0, MAX_SETTINGS);
-	}, [debouncedQuery, navigate]);
+	}, [query, navigate]);
 
 	return { items, loading: false };
 }

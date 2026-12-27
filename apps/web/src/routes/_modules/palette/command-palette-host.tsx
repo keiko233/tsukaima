@@ -85,10 +85,10 @@ export function CommandPaletteHost({
 		}),
 	);
 
-	const chats = useChatsPaletteProvider(debouncedQuery, open);
-	const contacts = useContactsPaletteProvider(debouncedQuery, open);
-	const tasks = useTasksPaletteProvider(debouncedQuery, open, setRunScheduleTarget);
-	const settings = useSettingsPaletteProvider(debouncedQuery);
+	const chats = useChatsPaletteProvider(debouncedQuery, debouncedQuery === query, open);
+	const contacts = useContactsPaletteProvider(query, open);
+	const tasks = useTasksPaletteProvider(query, open, setRunScheduleTarget);
+	const settings = useSettingsPaletteProvider(query);
 	const library = useLibraryPaletteProvider(debouncedQuery, open);
 	const commands = useCommandsPaletteProvider({
 		enabled: open,

@@ -13,6 +13,8 @@ import type { PaletteGroupResult } from "./types";
 
 export function useChatsPaletteProvider(
 	debouncedQuery: string,
+	/** False while the operator has typed past `debouncedQuery`. */
+	current: boolean,
 	enabled: boolean,
 ): PaletteGroupResult {
 	const navigate = useNavigate();
@@ -28,6 +30,10 @@ export function useChatsPaletteProvider(
 		enabled,
 		placeholderData: keepPreviousData,
 	});
+
+	// Rows of an earlier query stay visible only if they also match the new one, else `Enter`
+	// right after typing would open an unrelated chat.
+	const matched = current && !query.isPlaceholderData;
 
 	const updateStatus = useMutation(
 		orpc.admin.sessions.update.mutationOptions({
@@ -80,7 +86,7 @@ export function useChatsPaletteProvider(
 					session: session.title,
 					time: formatTimestamp(session.updatedAt),
 				}),
-				matched: true,
+				matched,
 				actions: [
 					{
 						id: `chat:${session.id}:open`,
@@ -113,7 +119,7 @@ export function useChatsPaletteProvider(
 				run: openSession,
 			};
 		});
-	}, [navigate, query, toast, updateStatus]);
+	}, [matched, navigate, query, toast, updateStatus]);
 
 	return { items, loading: query.isFetching };
 }

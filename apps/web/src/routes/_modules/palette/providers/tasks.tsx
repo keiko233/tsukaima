@@ -14,7 +14,7 @@ import type { PaletteGroupResult } from "./types";
 const MAX_TASKS = 5;
 
 export function useTasksPaletteProvider(
-	debouncedQuery: string,
+	searchText: string,
 	enabled: boolean,
 	onRequestRunSchedule: (schedule: { readonly id: string; readonly title: string }) => void,
 ): PaletteGroupResult {
@@ -81,7 +81,7 @@ export function useTasksPaletteProvider(
 			];
 		}
 
-		const needle = debouncedQuery.trim().toLowerCase();
+		const needle = searchText.trim().toLowerCase();
 		const results: PaletteItem[] = [];
 
 		for (const schedule of schedulesQuery.data?.schedules ?? []) {
@@ -197,7 +197,7 @@ export function useTasksPaletteProvider(
 
 		return results;
 	}, [
-		debouncedQuery,
+		searchText,
 		goalsQuery,
 		navigate,
 		onRequestRunSchedule,

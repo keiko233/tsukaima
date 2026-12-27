@@ -12,11 +12,11 @@ import type { PaletteGroupResult } from "./types";
 const MAX_CONTACTS = 5;
 
 export function useContactsPaletteProvider(
-	debouncedQuery: string,
+	searchText: string,
 	enabled: boolean,
 ): PaletteGroupResult {
 	const navigate = useNavigate();
-	const needle = debouncedQuery.trim().toLowerCase();
+	const needle = searchText.trim().toLowerCase();
 	const active = enabled && needle.length > 0;
 	const usersQuery = useQuery({
 		...orpc.admin.users.list.queryOptions(),
@@ -86,7 +86,7 @@ export function useContactsPaletteProvider(
 		}
 
 		return results;
-	}, [debouncedQuery, groupsQuery, navigate, usersQuery]);
+	}, [searchText, groupsQuery, navigate, usersQuery]);
 
 	return { items, loading: usersQuery.isFetching || groupsQuery.isFetching };
 }
