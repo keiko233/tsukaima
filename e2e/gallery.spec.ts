@@ -51,18 +51,28 @@ test.describe("component gallery", () => {
 	test("updates index aria-current when scrolling to sections", async ({ page }) => {
 		await openGallery(page, "?theme=light&lang=en");
 		const nav = page.getByRole("navigation", { name: "Component index" });
-		await expect(nav.getByRole("link", { name: "Tokens" })).toHaveAttribute(
+		await expect(nav.getByRole("link", { name: "Tokens", exact: true })).toHaveAttribute(
 			"aria-current",
 			"location",
 		);
-		await page.locator("#states").scrollIntoViewIfNeeded();
-		await expect(nav.getByRole("link", { name: "States" })).toHaveAttribute(
+		await page.locator("#states").evaluate((el) =>
+			(el as unknown as { scrollIntoView: (opts: { block: string }) => void }).scrollIntoView({
+				block: "start",
+			}),
+		);
+		await expect(nav.getByRole("link", { name: "States", exact: true })).toHaveAttribute(
 			"aria-current",
 			"location",
 		);
-		await expect(nav.getByRole("link", { name: "Tokens" })).not.toHaveAttribute("aria-current");
-		await page.locator("#button").scrollIntoViewIfNeeded();
-		await expect(nav.getByRole("link", { name: "Button" })).toHaveAttribute(
+		await expect(nav.getByRole("link", { name: "Tokens", exact: true })).not.toHaveAttribute(
+			"aria-current",
+		);
+		await page.locator("#button").evaluate((el) =>
+			(el as unknown as { scrollIntoView: (opts: { block: string }) => void }).scrollIntoView({
+				block: "start",
+			}),
+		);
+		await expect(nav.getByRole("link", { name: "Button", exact: true })).toHaveAttribute(
 			"aria-current",
 			"location",
 		);
