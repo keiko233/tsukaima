@@ -65,7 +65,10 @@ export interface WorkspaceProviderSessionHandle {
 	readonly isStreaming: () => boolean;
 	readonly run: (
 		prompt: string,
-		options?: { readonly previousTranscript?: string },
+		options?: {
+			readonly previousTranscript?: string;
+			readonly referenceImages?: readonly PluginImageReference[];
+		},
 	) => Promise<
 		TanStackWorkspaceRunResult & { readonly outputFiles?: readonly WorkspaceProviderOutputFile[] }
 	>;
@@ -571,8 +574,9 @@ export function createWorkspaceProviderSession(
 			const startedAt = Date.now();
 			try {
 				ensureTurnStart();
-				const referenceImages =
+				const loadedImages =
 					input.workspaceKind === "sandbox" ? await loadSandboxReferenceImages(input.cwd) : [];
+				const referenceImages = [...loadedImages, ...(options.referenceImages ?? [])];
 				const result = await runWorkspaceTurn({
 					cwd: input.cwd,
 					modelId: input.modelId,

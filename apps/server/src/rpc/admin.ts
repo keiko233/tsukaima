@@ -38,6 +38,7 @@ import {
 } from "../runtime-settings.ts";
 import { readGitIdentity, writeGitIdentity } from "../services/git-identity.ts";
 import { GitHubCliError } from "../services/github-cli-service.ts";
+import { UnknownMediaError } from "../services/workspace-media.ts";
 
 type MemoryDbRow = typeof memories.$inferSelect;
 
@@ -691,6 +692,12 @@ export const adminRouter = {
 					text: input.text,
 				});
 			} catch (error) {
+				if (error instanceof UnknownMediaError) {
+					throw new ORPCError("BAD_REQUEST", {
+						data: { mediaId: error.mediaId },
+						message: error.message,
+					});
+				}
 				context.lifecycle.logger
 					.child("tsukaima::server::rpc")
 					.error("session message send failed", {

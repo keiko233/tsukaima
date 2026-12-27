@@ -13,6 +13,7 @@ import {
 	defineHarness,
 	type AnyHarness,
 	type HarnessPersistence,
+	type UserInput,
 } from "@tanstack/ai-harness";
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
@@ -404,7 +405,7 @@ export class TanStackWorkspaceRunner {
 	async promoteInput(inputId: string) { return (await this.#session?.changeInputDelivery({ delivery: "steer", inputId })) ?? { inputId, status: "rejected" as const, reason: "not_waiting" }; }
 
 	async run(
-		prompt: string,
+		prompt: UserInput,
 		options: TanStackWorkspaceRunOptions = {},
 	): Promise<TanStackWorkspaceRunResult> {
 		const session = this.#requireSession();

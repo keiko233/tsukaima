@@ -13,6 +13,7 @@ import {
 	type AnyHarness,
 	type HarnessHost,
 	type HarnessPersistence,
+	type UserInput,
 } from "@tanstack/ai-harness";
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
@@ -34,7 +35,7 @@ import {
 	type ModelPort,
 	type TsukaimaToolRegistration,
 } from "@tsukaima/core";
-import type { SessionContextStats, WorkspaceTodoStatus } from "@tsukaima/contracts";
+import type { MessagePart, SessionContextStats, WorkspaceTodoStatus } from "@tsukaima/contracts";
 import {
 	chatObjects,
 	codingTasks,
@@ -70,6 +71,10 @@ import {
 import type { DataHygieneService, DataHygieneStickerPort } from "./data-hygiene.ts";
 import type { MemoryService } from "./memory-service.ts";
 
+import {
+	buildWorkspaceUserInput,
+	loadWorkspaceProviderAttachments,
+} from "./workspace-media.ts";
 import {
 	ProviderFollowUpQueue,
 	userInputToText,
@@ -241,6 +246,7 @@ export interface WorkspaceNativeDispatchInput {
 	readonly context?: string | undefined;
 	readonly deliveryMode: "follow-up" | "interrupt" | "steer";
 	readonly messageId: string;
+	readonly parts?: readonly MessagePart[] | undefined;
 	/** Anchor already opened by the shared ingress for a steer; the run itself continues. */
 	readonly runAnchor?: ConversationRunAnchor | undefined;
 	readonly sessionId: string;
@@ -387,18 +393,19 @@ interface NativeSessionHandle {
 	readonly close: (options?: { readonly recoverable?: boolean }) => Promise<void>;
 	readonly runner?: TanStackWorkspaceRunner;
 	readonly run: (
-		text: string,
+		prompt: UserInput,
 		options?: {
 			readonly inputId?: string;
 			readonly messageId?: string;
 			readonly onEvent?: (event: WorkspaceStreamEvent) => void;
+			readonly parts?: readonly MessagePart[] | undefined;
 		},
 	) => Promise<
 		TanStackWorkspaceRunResult & { readonly outputFiles?: readonly WorkspaceProviderOutputFile[] }
 	>;
 	readonly supportsInlineSteer: boolean;
 	isStreaming: () => boolean;
-	queue: (text: string, behavior: "followUp" | "steer", inputId?: string) => Promise<TanStackWorkspaceRunResult | undefined>;
+	queue: (prompt: UserInput, behavior: "followUp" | "steer", inputId?: string) => Promise<TanStackWorkspaceRunResult | undefined>;
 }
 
 function assertNoReservedWorkspaceToolShadowing(tools: readonly AnyTool[]): AnyTool[] {
@@ -548,7 +555,15 @@ export class WorkspaceNativeRunner {
 				);
 			}
 			const native = await this.#ensureSession(context);
-			const prompt = this.#composePrompt(input.text, input.context);
+			const prompt: UserInput = native.session.supportsInlineSteer
+				? await buildWorkspaceUserInput({
+						adapter: native.session.runner?.harness?.adapter,
+						context: input.context,
+						media: this.#options.media,
+						parts: input.parts,
+						text: input.text,
+					})
+				: this.#composePrompt(input.text, input.context);
 			if (native.activeRun !== undefined) {
 				if (native.session.isStreaming()) {
 					if (input.deliveryMode === "follow-up" && native.session.supportsInlineSteer) {
@@ -604,8 +619,8 @@ export class WorkspaceNativeRunner {
 							context: input.context,
 							createdAt: new Date().toISOString(),
 							id: input.messageId,
-							parts: undefined,
-							prompt,
+							parts: input.parts,
+							prompt: input.text,
 						});
 						this.#options.onQueueChanged?.(input.sessionId);
 						const previous = native.activeRun;
@@ -614,7 +629,7 @@ export class WorkspaceNativeRunner {
 							const next = native.providerQueue.claimNext();
 							if (next === undefined) return;
 							this.#options.onQueueChanged?.(input.sessionId);
-							await this.#startRun(native, context, next.prompt, next.id);
+							await this.#startRun(native, context, this.#composePrompt(next.prompt, next.context), next.id, undefined, next.parts);
 						})();
 						native.activeRun = followUp;
 						void followUp.finally(() => {
@@ -647,7 +662,7 @@ export class WorkspaceNativeRunner {
 				}
 			}
 			if (native.activeRun !== undefined) await native.activeRun.catch(() => undefined);
-			await this.#startRun(native, context, prompt, input.messageId, input.runAnchor);
+			await this.#startRun(native, context, prompt, input.messageId, input.runAnchor, input.parts);
 		});
 	}
 
@@ -1058,10 +1073,17 @@ export class WorkspaceNativeRunner {
 							}
 						});
 						try {
-							return await providerSession.run(
-								text,
-								previousTranscript === undefined ? {} : { previousTranscript },
-							);
+							const resolvedAttachments = await loadWorkspaceProviderAttachments({
+								media: this.#options.media,
+								parts: options?.parts,
+								text: userInputToText(text),
+							});
+							return await providerSession.run(resolvedAttachments.prompt, {
+								...(previousTranscript === undefined ? {} : { previousTranscript }),
+								...(resolvedAttachments.referenceImages.length === 0
+									? {}
+									: { referenceImages: resolvedAttachments.referenceImages }),
+							});
 						} finally {
 							unsubscribe();
 						}
@@ -1482,9 +1504,10 @@ export class WorkspaceNativeRunner {
 	async #startRun(
 		native: NativeSession,
 		context: WorkspaceContext,
-		prompt: string,
+		prompt: UserInput,
 		messageId: string,
 		runAnchor?: ConversationRunAnchor,
+		parts?: readonly MessagePart[] | undefined,
 	): Promise<void> {
 		const runs = this.#options.runs?.();
 		const runId = runAnchor?.runId ?? randomUUID();
@@ -1514,7 +1537,7 @@ export class WorkspaceNativeRunner {
 			});
 		}
 		native.messageCount += 1;
-		native.estimatedMessageTokens += estimateTextTokens(prompt);
+		native.estimatedMessageTokens += estimateTextTokens(userInputToText(prompt));
 		const state: NativeRunState = {
 			attempt: 1,
 			conversationId: context.sessionId,
@@ -1687,6 +1710,7 @@ export class WorkspaceNativeRunner {
 					inputId: messageId,
 					messageId,
 					onEvent: handleEvent,
+					parts,
 				});
 				assistantText = result.assistantText;
 				aborted = result.aborted;

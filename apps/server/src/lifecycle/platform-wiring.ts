@@ -238,6 +238,7 @@ export function createPlatformExecutionGraph(params: {
 		hooks: promptHooks,
 		host: host.conversationHost,
 		logger: runtimeLog,
+		media,
 		onQueueChanged: (sessionId) => {
 			hooks.emitDetached("queue.changed", { sessionId });
 		},

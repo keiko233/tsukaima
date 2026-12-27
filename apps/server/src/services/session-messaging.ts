@@ -15,6 +15,7 @@ import type { Logger } from "../logging.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
 import { SYSTEM_NOTIFICATION_SENDER_ID } from "./im-caller-context.ts";
 import type { PromptHook, PromptHookService } from "./prompt-hooks.ts";
+import { validateMessagePartsMedia, type MediaLookupPort } from "./workspace-media.ts";
 import type {
 	QueuedInputEntry,
 	WorkspaceQueueCancelStatus,
@@ -33,6 +34,7 @@ export interface SessionMessagingOptions {
 		readonly context?: string | undefined;
 		readonly deliveryMode: MessageDeliveryMode;
 		readonly messageId: string;
+		readonly parts?: readonly MessagePart[] | undefined;
 		readonly runAnchor?: ConversationRunAnchor | undefined;
 		readonly sessionId: string;
 		readonly text: string;
@@ -40,6 +42,7 @@ export interface SessionMessagingOptions {
 	readonly host: () => ConversationHostLike | undefined;
 	readonly logger: Logger;
 	readonly hooks: PromptHookService;
+	readonly media?: MediaLookupPort | undefined;
 	readonly onQueueChanged?: (sessionId: string) => void;
 	readonly workspaceQueue?: {
 		readonly cancel: (sessionId: string, id: string) => Promise<WorkspaceQueueCancelStatus>;
@@ -127,6 +130,7 @@ export class SessionMessagingService {
 	readonly #hooks: PromptHookService;
 	readonly #host: SessionMessagingOptions["host"];
 	readonly #logger: Logger;
+	readonly #media: SessionMessagingOptions["media"];
 	readonly #notifyMessageReceived: SessionMessagingOptions["notifyMessageReceived"];
 	readonly #onQueueChanged: SessionMessagingOptions["onQueueChanged"];
 	readonly #policy: SessionMessagingOptions["policy"];
@@ -144,6 +148,7 @@ export class SessionMessagingService {
 		this.#hooks = options.hooks;
 		this.#host = options.host;
 		this.#logger = options.logger.child("tsukaima::server::session-messaging");
+		this.#media = options.media;
 		this.#notifyMessageReceived = options.notifyMessageReceived;
 		this.#onQueueChanged = options.onQueueChanged;
 		this.#policy = options.policy;
@@ -244,6 +249,9 @@ export class SessionMessagingService {
 			input.parts === undefined || input.parts.length === 0
 				? [{ text, type: "text" }]
 				: [...input.parts];
+		if (this.#media !== undefined && input.parts !== undefined && input.parts.length > 0) {
+			await validateMessagePartsMedia(this.#media, input.parts);
+		}
 		const runs = this.#runs?.();
 
 		const [existing] = await database
@@ -382,6 +390,7 @@ export class SessionMessagingService {
 					...(workspaceContext.length === 0 ? {} : { context: workspaceContext }),
 					deliveryMode,
 					messageId: id,
+					parts,
 					...(runAnchor === undefined ? {} : { runAnchor }),
 					sessionId: session.id,
 					text,
