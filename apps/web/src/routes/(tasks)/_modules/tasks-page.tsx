@@ -19,7 +19,7 @@ import type {
 	ScheduleRecurrence,
 	ScheduleSummary,
 } from "@tsukaima/contracts";
-import { Checkbox } from "@tsukaima/ui/components/motion/checkbox";
+import { Checkbox } from "@tsukaima/ui/components/checkbox";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
 import { EditorialSwitch } from "@tsukaima/ui";

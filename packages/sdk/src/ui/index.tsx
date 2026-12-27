@@ -104,7 +104,7 @@ export {
 	CardHeader,
 	CardTitle,
 } from "@tsukaima/ui/components/motion/card";
-export { Checkbox } from "@tsukaima/ui/components/motion/checkbox";
+export { Checkbox } from "@tsukaima/ui/components/checkbox";
 export { Input } from "@tsukaima/ui/components/motion/input";
 export { Switch } from "@tsukaima/ui/components/motion/switch";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/motion/tabs";
