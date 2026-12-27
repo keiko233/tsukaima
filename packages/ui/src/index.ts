@@ -176,7 +176,11 @@ export type {
 	PaletteItem,
 	PaletteItemAction,
 } from "./components/command-palette.tsx";
-export { PageHeader, pageHeaderMessages, partitionHeaderActions } from "./components/page-header.tsx";
+export {
+	PageHeader,
+	pageHeaderMessages,
+	partitionHeaderActions,
+} from "./components/page-header.tsx";
 export type {
 	PageHeaderAction,
 	PageHeaderBack,

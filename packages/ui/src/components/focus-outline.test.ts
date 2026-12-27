@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 const SCAN_ROOTS = ["packages/ui/src", "apps/web/src", "plugins"];
-const BAD_OUTLINE_RE = /\boutline-none\b[^"'`\n]*\bfocus-visible:outline-\d|\bfocus-visible:outline-\d[^"'`\n]*\boutline-none\b/u;
+const BAD_OUTLINE_RE =
+	/\boutline-none\b[^"'`\n]*\bfocus-visible:outline-\d|\bfocus-visible:outline-\d[^"'`\n]*\boutline-none\b/u;
 
 function collectSourceFiles(dir: string, out: string[] = []): string[] {
 	for (const entry of readdirSync(dir)) {
