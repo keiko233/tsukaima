@@ -136,11 +136,14 @@ test.describe("component gallery", () => {
 			await page.keyboard.press("Tab");
 			expect(await isFocusInside(drawer)).toBe(true);
 		}
+		// The Close button's tooltip is the top layer while it shows, so it takes the first Escape.
+		await drawer.getByRole("button", { name: "Close" }).focus();
+		const tooltip = page.getByRole("tooltip");
+		await expect(tooltip).toBeVisible();
 		await page.keyboard.press("Escape");
-		// If focus landed on the Close IconButton, its Tooltip may consume the first Escape.
-		if (await page.getByRole("tooltip").isVisible()) {
-			await page.keyboard.press("Escape");
-		}
+		await expect(tooltip).toBeHidden();
+		await expect(drawer).toBeVisible();
+		await page.keyboard.press("Escape");
 		await expect(drawer).toBeHidden();
 		await expect(opener).toBeFocused();
 	});
