@@ -32,6 +32,7 @@ export interface PluginNotifyApi {
 	success(message: string, description?: string): void;
 	error(message: string, description?: string): void;
 	info(message: string, description?: string): void;
+	undo?(message: string, onUndo: () => void | Promise<void>): void;
 }
 
 export interface PluginRpcApi {
@@ -94,6 +95,8 @@ export function PluginPanelProvider({
 				latestRef.current.notify.info(message, description),
 			success: (message: string, description?: string) =>
 				latestRef.current.notify.success(message, description),
+			undo: (message: string, onUndo: () => void | Promise<void>) =>
+				latestRef.current.notify.undo?.(message, onUndo),
 		}),
 		[],
 	);

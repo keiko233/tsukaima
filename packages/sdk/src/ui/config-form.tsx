@@ -9,8 +9,8 @@ import {
 	SelectValue,
 } from "@tsukaima/ui/components/select";
 import { Switch } from "@tsukaima/ui/components/switch";
-import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
+import { SaveBar } from "@tsukaima/ui/components/save-bar";
 import { isPlainObject } from "es-toolkit";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { CodeBlock } from "./components.tsx";
@@ -322,21 +322,18 @@ export function PluginConfigForm({
 					)}
 				</section>
 			))}
-			<div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background py-3">
-				<span aria-live="polite" className="text-xs text-warning">
-					{dirty ? (labels.unsaved ?? "Unsaved changes") : null}
-				</span>
-				<div className="flex flex-wrap items-center gap-1.5">
-					{dirty ? (
-						<Button disabled={saving} size="sm" variant="ghost" onClick={() => setDraft({})}>
-							{labels.discard ?? "Discard"}
-						</Button>
-					) : null}
-					<Button variant="primary" disabled={!dirty || saving} size="sm" onClick={() => void save()}>
-						{labels.save ?? "Save"}
-					</Button>
-				</div>
-			</div>
+			<SaveBar
+				dirtyCount={dirty ? Object.keys(draft).length : 0}
+				saving={saving}
+				{...(labels.save === undefined ? {} : { saveLabel: labels.save })}
+				{...(dirty && labels.unsaved !== undefined ? { message: labels.unsaved } : {})}
+				labels={{
+					...(labels.save === undefined ? {} : { save: labels.save }),
+					...(labels.discard === undefined ? {} : { discard: labels.discard }),
+				}}
+				onDiscard={() => setDraft({})}
+				onSave={() => void save()}
+			/>
 		</div>
 	);
 }
