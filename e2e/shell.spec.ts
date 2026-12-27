@@ -191,7 +191,7 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 		}
 	});
 
-	test("opens every non-list URL directly on main with a back button (P-SH-30)", async ({
+	test("opens non-list library, tasks, and settings URLs directly on main with a back button (P-SH-30)", async ({
 		page,
 	}) => {
 		const stack = await readStackRuntime();
@@ -209,6 +209,23 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 			{ path: "/settings/personas", backName: "Settings", listPath: "/settings" },
 			{ path: "/settings/tools", backName: "Settings", listPath: "/settings" },
 			{ path: "/settings/system", backName: "Settings", listPath: "/settings" },
+		] as const;
+
+		for (const entry of cases) {
+			await page.goto(new URL(entry.path, stack.webUrl).toString());
+			await expect(page.getByRole("main")).toBeVisible();
+			const backButton = page.getByRole("button", { name: entry.backName, exact: true });
+			await expect(backButton).toBeVisible();
+			await backButton.click();
+			await expect.poll(() => new URL(page.url()).pathname).toBe(entry.listPath);
+		}
+	});
+
+	test("opens non-list contacts, inbox, and plugin URLs directly on main with a back button (P-SH-30)", async ({
+		page,
+	}) => {
+		const stack = await readStackRuntime();
+		const cases = [
 			{ path: "/contacts/people/u-1", backName: "Contacts", listPath: "/contacts" },
 			{ path: "/contacts/groups/g-1", backName: "Contacts", listPath: "/contacts" },
 			{ path: "/contacts/requests/r-1", backName: "Contacts", listPath: "/contacts" },
