@@ -133,7 +133,7 @@ export function WorkspaceInspectorTabs({
 						size="iconSm"
 						onClick={onClose}
 						aria-label={m.inspector_close()}
-						className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+						className="size-6 rounded-md text-muted-foreground hover:text-ink"
 					>
 						<X className="size-3" />
 					</Button>
@@ -270,14 +270,14 @@ export function WorkspaceInspectorTabs({
 								>
 									<div className="flex items-center gap-1.5">
 										<MessageSquare className="size-3 text-muted-foreground" />
-										<span className="min-w-0 flex-1 truncate text-[11px] text-foreground">
+										<span className="min-w-0 flex-1 truncate text-[11px] text-ink">
 											{reference.title}
 										</span>
 										<span className="shrink-0 text-[11px] text-muted-foreground">
 											{reference.kind}
 										</span>
 									</div>
-									<div className="mt-1 font-mono text-[11px] text-muted-foreground/70">
+									<div className="mt-1 font-mono text-[11px] text-muted-foreground">
 										{reference.sessionId}
 									</div>
 								</div>
@@ -286,14 +286,14 @@ export function WorkspaceInspectorTabs({
 					)}
 				</TabsContent>
 				<TabsContent value="data" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
-					<div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+					<div className="flex items-center gap-1.5 text-[11px] font-medium text-ink">
 						<Database className="size-3.5 text-muted-foreground" />
 						{m.workspace_sql_readonly()}
 					</div>
 					<p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
 						{m.workspace_sql_empty()}
 					</p>
-					<div className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-foreground">
+					<div className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-ink">
 						<ListTodo className="size-3.5 text-muted-foreground" />
 						{m.workspace_sql_tables()}
 					</div>

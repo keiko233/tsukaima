@@ -19,7 +19,7 @@ export function DirectoryEmptyState({
 	return (
 		<div className="grid h-full place-items-center px-6">
 			<div className="flex max-w-xs flex-col items-center text-center">
-				<Icon className="size-5 text-faint" aria-hidden="true" />
+				<Icon className="size-5 text-muted-foreground" aria-hidden="true" />
 				<h1 className="mt-3 text-[14px] font-semibold text-ink">{title}</h1>
 				<p className="mt-1 text-[12px] leading-5 text-muted-foreground">{description}</p>
 			</div>

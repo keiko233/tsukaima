@@ -29,9 +29,9 @@ export function workspaceStatusLabel(status: WorkspaceStatus): string {
 export function workspaceStatusClass(status: WorkspaceStatus): string {
 	switch (status) {
 		case "failed":
-			return "text-terra";
+			return "text-destructive";
 		case "awaiting_approval":
-			return "text-amber";
+			return "text-warning";
 		default:
 			return "text-muted-foreground";
 	}

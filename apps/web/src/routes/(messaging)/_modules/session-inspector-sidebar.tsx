@@ -390,7 +390,7 @@ export function SessionInspectorSidebar({
 						onClick={onClose}
 						aria-label={m.inspector_close()}
 						title={m.inspector_close()}
-						className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+						className="size-6 rounded-md text-muted-foreground hover:text-ink"
 					>
 						<X className="size-3" />
 					</Button>

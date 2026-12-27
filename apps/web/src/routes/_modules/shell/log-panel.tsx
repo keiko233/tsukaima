@@ -143,7 +143,7 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 	return (
 		<section
 			aria-label={m.logs_title()}
-			className="fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden border-t border-border bg-background/95 shadow-[0_-24px_60px_-24px_rgb(0_0_0/0.5)] backdrop-blur-xl"
+			className="fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden border-t border-border bg-background shadow-[0_-24px_60px_-24px_rgb(0_0_0/0.5)] backdrop-blur-xl"
 			style={{ height }}
 		>
 			<div
@@ -163,18 +163,18 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 				<div className="flex min-w-0 items-center gap-2">
 					<Terminal className="size-4 text-muted-foreground" />
 					<h2 className="text-sm font-semibold">{m.logs_title()}</h2>
-					<kbd className="hidden rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
+					<kbd className="hidden rounded border border-border bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
 						{m.logs_shortcut()}
 					</kbd>
 				</div>
 				{streamState === "live" ? null : (
-					<span className="text-xs text-amber">{streamLabel}</span>
+					<span className="text-xs text-warning">{streamLabel}</span>
 				)}
 				<div className="ml-auto flex flex-wrap items-center gap-1.5">
 					<Input
 						aria-label={m.logs_search()}
 						classNames={{
-							field: "h-8 bg-background/60",
+							field: "h-8 bg-background",
 							input: "text-xs",
 							root: "w-36 gap-0 sm:w-52",
 						}}
@@ -229,7 +229,7 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 					</IconButton>
 				</div>
 			</header>
-			<div className="dark flex min-h-0 flex-1 flex-col bg-log">
+			<div className="dark flex min-h-0 flex-1 flex-col bg-sidebar">
 				<LogTerminal
 					className="min-h-0 max-h-none flex-1 rounded-none border-0"
 					emptyLabel={m.diagnostics_logs_empty()}

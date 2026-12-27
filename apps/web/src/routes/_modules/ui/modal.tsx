@@ -37,8 +37,8 @@ export function Modal({ children, className, description, onOpenChange, open, ti
 			}}
 			onClose={() => onOpenChange(false)}
 			className={cn(
-				"m-auto w-[calc(100%-2rem)] max-w-[420px] rounded-xl border border-border bg-background p-0 text-foreground shadow-2xl",
-				"backdrop:bg-black/40 backdrop:backdrop-blur-[2px]",
+				"m-auto w-[calc(100%-2rem)] max-w-[420px] rounded-xl border border-border bg-background p-0 text-ink shadow-2xl",
+				"backdrop:bg-scrim",
 				className,
 			)}
 		>
@@ -57,7 +57,7 @@ export function Modal({ children, className, description, onOpenChange, open, ti
 					type="button"
 					onClick={() => onOpenChange(false)}
 					aria-label={m.close()}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<X className="size-3.5" />
 				</button>

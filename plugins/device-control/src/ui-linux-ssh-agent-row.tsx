@@ -13,25 +13,25 @@ export function LinuxSshAgentRow(props: {
 	const { agent, busy, onAction } = props;
 
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
+		<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
 			<div className="flex flex-wrap items-center gap-1.5 text-[11px]">
 				<span className="font-medium text-muted-foreground">{t.t("ssh_agent_label")}</span>
 				{agent ? (
 					<>
-						<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+						<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px]">
 							{agent.installed ? `v${agent.version ?? "?"}` : t.t("ssh_agent_not_installed")}
 						</span>
 						<span
 							className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
 								agent.serviceActive
-									? "bg-primary/15 text-primary"
-									: "bg-muted text-muted-foreground"
+									? "bg-accent-soft text-accent-ink"
+									: "bg-sunk text-muted-foreground"
 							}`}
 						>
 							{t.t(agent.serviceActive ? "ssh_agent_systemd_active" : "ssh_agent_systemd_inactive")}
 						</span>
 						{agent.connectedNodeOnline ? (
-							<span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+							<span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-accent-ink">
 								{t.t("ssh_agent_node_online")}
 							</span>
 						) : null}

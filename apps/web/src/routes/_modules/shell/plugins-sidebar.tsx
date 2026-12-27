@@ -41,15 +41,15 @@ interface LoadedPluginSidebar {
 function StatusDot({ plugin }: { readonly plugin: PluginRow }) {
 	const problem = pluginProblem(plugin);
 	if (plugin.enabled !== 1) {
-		return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-faint/50" />;
+		return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-sunk" />;
 	}
 	if (problem?.tone === "terra") {
-		return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-terra" />;
+		return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />;
 	}
 	if (problem?.tone === "amber") {
-		return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-amber" />;
+		return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />;
 	}
-	return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-sage" />;
+	return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />;
 }
 
 function CustomPluginSidebarHost({
@@ -216,7 +216,7 @@ export function PluginsSidebar({
 					<div className="flex items-center gap-1">
 						<Link
 							to="/plugins"
-							className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-line2/60 hover:text-ink"
+							className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-ink"
 						>
 							<ChevronLeft aria-hidden="true" className="size-3.5" />
 							<span>{m.nav_plugins()}</span>
@@ -230,7 +230,7 @@ export function PluginsSidebar({
 								title={isPinned ? m.plugins_unpin() : m.plugins_pin()}
 								onClick={() => togglePinnedPlugin(selectedPlugin.id)}
 								className={cn(
-									"grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-line2/60 hover:text-ink",
+									"grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-ink",
 									isPinned && "bg-line2 text-ink",
 								)}
 							>
@@ -268,7 +268,7 @@ export function PluginsSidebar({
 											search={{ panel: panel.id }}
 											onClick={onNavigate}
 											className={cn(
-												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-line2/60 hover:text-ink",
+												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 												active && "bg-line2 font-medium text-ink",
 											)}
 										>
@@ -308,7 +308,7 @@ export function PluginsSidebar({
 					to="/plugins"
 					onClick={onNavigate}
 					className={cn(
-						"mb-1 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-line2/60 hover:text-ink",
+						"mb-1 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 						selectedPluginId === undefined && "bg-line2 font-medium text-ink",
 					)}
 				>
@@ -318,7 +318,7 @@ export function PluginsSidebar({
 
 				{grouped.map(({ rows, surface }) => (
 					<div key={surface} className="mt-3">
-						<div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-faint uppercase">
+						<div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
 							{pluginSurfaceLabel(surface)}
 						</div>
 						<ul className="space-y-px">
@@ -332,7 +332,7 @@ export function PluginsSidebar({
 											params={{ pluginId: plugin.id }}
 											onClick={onNavigate}
 											className={cn(
-												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-line2/60 hover:text-ink",
+												"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 												selected && "bg-line2 font-medium text-ink",
 											)}
 										>
@@ -343,7 +343,7 @@ export function PluginsSidebar({
 											/>
 											<span className="min-w-0 flex-1 truncate">{plugin.name}</span>
 											{workbench ? (
-												<ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+												<ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
 											) : null}
 										</Link>
 									</li>

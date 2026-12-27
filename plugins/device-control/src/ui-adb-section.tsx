@@ -175,8 +175,8 @@ export function DeviceHostAdbSection(props: {
 				{status !== null ? (
 					status.enabled ? (
 						status.available ? (
-							<div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
-								<Smartphone className="size-3.5 text-primary" />
+							<div className="flex flex-wrap items-center gap-2 rounded-md bg-sunk px-3 py-2 text-xs">
+								<Smartphone className="size-3.5 text-accent-ink" />
 								<span className="font-medium">
 									ADB {status.adbVersion ?? t.t("adb_ready")}
 								</span>
@@ -206,16 +206,16 @@ export function DeviceHostAdbSection(props: {
 				) : null}
 
 				{mdnsServices.length > 0 ? (
-					<div className="space-y-1.5 rounded-lg border border-border/60 p-3">
+					<div className="space-y-1.5 rounded-lg border border-border p-3">
 						<div className="flex items-center gap-1.5 text-xs font-medium">
-							<Radar className="size-3.5 text-primary" />
+							<Radar className="size-3.5 text-accent-ink" />
 							{t.t("adb_mdns_discovered")}
 						</div>
 						<div className="space-y-1.5">
 							{mdnsServices.map((svc) => (
 								<div
 									key={`${svc.kind}:${svc.endpoint}`}
-									className="flex flex-wrap items-center justify-between gap-2 rounded bg-muted/40 px-2.5 py-1.5 text-xs"
+									className="flex flex-wrap items-center justify-between gap-2 rounded bg-sunk px-2.5 py-1.5 text-xs"
 								>
 									<div>
 										<span className="font-medium">{svc.serviceName}</span>{" "}
@@ -254,7 +254,7 @@ export function DeviceHostAdbSection(props: {
 				) : null}
 
 				<div className="grid gap-3 md:grid-cols-2">
-					<div className="space-y-2.5 rounded-lg border border-border/60 p-3">
+					<div className="space-y-2.5 rounded-lg border border-border p-3">
 						<div className="text-xs font-medium">{t.t("adb_pair_card_title")}</div>
 						<p className="text-[11px] text-muted-foreground">{t.t("adb_pair_card_hint")}</p>
 						<div className="space-y-2">
@@ -291,7 +291,7 @@ export function DeviceHostAdbSection(props: {
 						</div>
 					</div>
 
-					<div className="space-y-2.5 rounded-lg border border-border/60 p-3">
+					<div className="space-y-2.5 rounded-lg border border-border p-3">
 						<div className="text-xs font-medium">{t.t("adb_connect_card_title")}</div>
 						<p className="text-[11px] text-muted-foreground">{t.t("adb_connect_card_hint")}</p>
 						<div className="space-y-2">
@@ -336,7 +336,7 @@ export function DeviceHostAdbSection(props: {
 							return (
 								<div
 									key={dev.serial}
-									className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 px-2.5 py-1.5 text-xs"
+									className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-2.5 py-1.5 text-xs"
 								>
 									<div className="space-y-0.5">
 										<div>
@@ -394,7 +394,7 @@ export function DeviceHostAdbSection(props: {
 						{disconnectedSaved.map((saved) => (
 							<div
 								key={saved.endpoint}
-								className="flex flex-wrap items-center justify-between gap-2 rounded border border-dashed border-border/60 px-2.5 py-1.5 text-xs"
+								className="flex flex-wrap items-center justify-between gap-2 rounded border border-dashed border-border px-2.5 py-1.5 text-xs"
 							>
 								<div className="space-y-0.5">
 									<div>

@@ -255,7 +255,7 @@ export function StickerQqStealTab(props: {
 							const isStealing = stealingMediaId === entry.mediaId;
 							return (
 								<div key={entry.mediaId} className="space-y-1.5 border border-border p-2">
-									<div className="flex h-24 items-center justify-center overflow-hidden bg-muted/30">
+									<div className="flex h-24 items-center justify-center overflow-hidden bg-sunk">
 										{previewBase64 !== undefined ? (
 											<img
 												alt={entry.previewText ?? entry.partType}

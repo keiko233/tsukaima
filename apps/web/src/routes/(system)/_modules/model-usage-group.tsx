@@ -138,7 +138,7 @@ export function ModelUsageGroup() {
 				/>
 			</PreferenceRow>
 			{settings !== undefined && available.length === 0 ? (
-				<p className="py-3 text-xs text-amber">{m.settings_model_defaults_empty()}</p>
+				<p className="py-3 text-xs text-warning">{m.settings_model_defaults_empty()}</p>
 			) : null}
 		</EditorialGroup>
 	);

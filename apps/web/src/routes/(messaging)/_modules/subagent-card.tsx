@@ -36,7 +36,7 @@ export function SubagentCard({
 			<span
 				className={cn(
 					"min-w-0 truncate font-mono",
-					content.status === "failed" ? "text-terra" : "text-ink-soft",
+					content.status === "failed" ? "text-destructive" : "text-ink-soft",
 				)}
 			>
 				{content.name}
@@ -44,7 +44,7 @@ export function SubagentCard({
 			{expandable ? (
 				<ChevronDown
 					aria-hidden="true"
-					className={cn("ms-auto size-3 shrink-0 text-faint transition-transform", open && "rotate-180")}
+					className={cn("ms-auto size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
 				/>
 			) : null}
 		</>
@@ -69,7 +69,7 @@ export function SubagentCard({
 				<div className={cn(headerClass, "text-muted-foreground")}>{header}</div>
 			)}
 			{content.error === undefined ? null : (
-				<p className="max-w-full ps-6 text-left text-[12px] leading-5 text-terra">{content.error}</p>
+				<p className="max-w-full ps-6 text-left text-[12px] leading-5 text-destructive">{content.error}</p>
 			)}
 			{open ? <div className="ps-4">{children}</div> : null}
 		</div>

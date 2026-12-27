@@ -73,7 +73,7 @@ export function PluginRoute() {
 				<div className="flex flex-col gap-2 p-6">
 					<p className="text-lg font-semibold text-ink">{m.plugins_unknown()}</p>
 					<p className="text-xs text-muted-foreground">{m.plugins_unknown_description()}</p>
-					<Link className="text-xs text-primary underline-offset-4 hover:underline" to="/plugins">
+					<Link className="text-xs text-accent-ink underline-offset-4 hover:underline" to="/plugins">
 						{m.plugins_back_to_list()}
 					</Link>
 				</div>

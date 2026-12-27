@@ -35,7 +35,7 @@ function Chip({ children, muted = false }: { children: string; muted?: boolean }
 		<span
 			className={
 				muted
-					? "shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+					? "shrink-0 rounded-full bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
 					: "shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-ink"
 			}
 		>
@@ -81,7 +81,7 @@ export function CompactModelRow({
 	const contextWindow = formatContextWindow(model.contextWindow);
 	const title = model.name ?? model.id;
 	return (
-		<div className="border-t border-line">
+		<div className="border-t border-border">
 			<div className="flex flex-wrap items-center gap-2 py-2">
 				<EditorialSwitch
 					ariaLabel={enableLabel}
@@ -201,7 +201,7 @@ export function ModelListToolbar({
 						size="xs"
 						variant="ghost"
 						aria-pressed={filter.id === activeFilter}
-						className="rounded-full bg-muted text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
+						className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
 						onClick={() => onFilterChange(filter.id)}
 					>
 						{filter.label}
@@ -215,7 +215,7 @@ export function ModelListToolbar({
 						size="xs"
 						variant="ghost"
 						aria-pressed={groupBy === option}
-						className="rounded-full bg-muted text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
+						className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
 						onClick={() => onGroupByChange(option)}
 					>
 						{groupLabels[option]}
@@ -259,7 +259,7 @@ export function ModelGroupSection({
 			<button
 				type="button"
 				aria-expanded={!collapsed}
-				className="flex w-full items-center gap-2 border-t border-line py-2 text-start text-[13px] font-medium text-muted-foreground hover:text-ink"
+				className="flex w-full items-center gap-2 border-t border-border py-2 text-start text-[13px] font-medium text-muted-foreground hover:text-ink"
 				onClick={onToggle}
 			>
 				{collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}

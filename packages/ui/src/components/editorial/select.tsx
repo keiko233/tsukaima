@@ -82,7 +82,7 @@ export function EditorialSelectTrigger({
 				"inline-flex max-w-full min-w-0 items-center justify-between gap-2 border text-start outline-none focus-visible:ring-2 focus-visible:ring-ring data-open:border-accent-ink data-disabled:opacity-50 [&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:truncate",
 				variant === "field"
 					? "h-8 w-full rounded-md border-line2 bg-card px-2.5 text-[13px] text-ink"
-					: "h-7 rounded-sm border-muted-foreground bg-paper px-2 text-sm",
+					: "h-7 rounded-sm border-muted-foreground bg-background px-2 text-sm",
 				className,
 			)}
 		>
@@ -103,7 +103,7 @@ export function EditorialSelectContent({
 			sideOffset={4}
 			{...props}
 			className={cn(
-				"z-50 max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) overflow-auto rounded-sm border border-line2 bg-popover p-1 text-popover-foreground shadow-md",
+				"z-50 max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) overflow-auto rounded-sm border border-line2 bg-card p-1 text-ink shadow-md",
 				className,
 			)}
 		/>

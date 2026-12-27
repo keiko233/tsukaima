@@ -222,7 +222,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				/>
 			</Field>
 
-			<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
+			<div className="flex flex-col gap-2 border-t border-border pt-2.5">
 				<Toggle
 					checked={draft.pacing.directFlushEnabled}
 					label={m.policy_direct_flush()}
@@ -260,7 +260,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				</PolicySelectField>
 			</div>
 
-			<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
+			<div className="flex flex-col gap-2 border-t border-border pt-2.5">
 				<Toggle
 					checked={draft.pacing.quietHours?.enabled === true}
 					label={m.policy_quiet_hours()}

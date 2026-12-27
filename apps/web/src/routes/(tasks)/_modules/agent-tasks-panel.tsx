@@ -43,7 +43,7 @@ export function TasksTabBar({
 		});
 	};
 	return (
-		<div className="shrink-0 border-b border-border bg-background/80 px-4 sm:px-5">
+		<div className="shrink-0 border-b border-border bg-background px-4 sm:px-5">
 			<div className="mx-auto flex w-full max-w-5xl items-center gap-1 pt-2" role="tablist">
 				<button
 					type="button"
@@ -53,7 +53,7 @@ export function TasksTabBar({
 					className={cn(
 						"cursor-pointer border-b-2 px-3 pb-2 text-[13px] font-medium transition-colors",
 						activeTab === "live"
-							? "border-foreground text-ink"
+							? "border-ink text-ink"
 							: "border-transparent text-muted-foreground hover:text-ink",
 					)}
 				>
@@ -67,7 +67,7 @@ export function TasksTabBar({
 					className={cn(
 						"cursor-pointer border-b-2 px-3 pb-2 text-[13px] font-medium transition-colors",
 						activeTab === "schedules"
-							? "border-foreground text-ink"
+							? "border-ink text-ink"
 							: "border-transparent text-muted-foreground hover:text-ink",
 					)}
 				>
@@ -92,7 +92,7 @@ function linkedKindLabel(kind: AgentTaskLinkedAgentProjection["kind"]): string {
 function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProjection }) {
 	const content = (
 		<>
-			<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+			<span className="shrink-0 rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
 				{linkedKindLabel(agent.kind)}
 			</span>
 			<span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
@@ -106,7 +106,7 @@ function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProject
 			<Link
 				to="/workspace/$sessionId"
 				params={{ sessionId: agent.sessionId }}
-				className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-line2/60"
+				className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-hover"
 			>
 				{content}
 			</Link>
@@ -117,7 +117,7 @@ function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProject
 			<Link
 				to="/goals/$goalId"
 				params={{ goalId: agent.id }}
-				className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-line2/60"
+				className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-hover"
 			>
 				{content}
 			</Link>
@@ -127,7 +127,7 @@ function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProject
 		<Link
 			to="/chat/$sessionId"
 			params={{ sessionId: agent.sessionId }}
-			className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-line2/60"
+			className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-hover"
 		>
 			{content}
 		</Link>
@@ -227,7 +227,7 @@ export function AgentTasksPanel() {
 						type="button"
 						onClick={() => void query.refetch()}
 						aria-label={m.agent_tasks_action_refresh()}
-						className="grid size-8 place-items-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-ink"
+						className="grid size-8 place-items-center rounded-md border border-border text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3.5", query.isFetching && "animate-spin")} />
 					</button>
@@ -235,11 +235,11 @@ export function AgentTasksPanel() {
 			</div>
 
 			{linkedAgents.length > 0 ? (
-				<section className="rounded-xl border border-border bg-card/50 p-3">
+				<section className="rounded-xl border border-border bg-card p-3">
 					<h2 className="mb-1.5 text-[12px] font-medium text-muted-foreground">
 						{m.agent_tasks_linked_heading()}
 					</h2>
-					<div className="divide-y divide-border/60">
+					<div className="divide-y divide-border">
 						{linkedAgents.map((agent) => (
 							<LinkedAgentRow key={`${agent.kind}:${agent.id}`} agent={agent} />
 						))}
@@ -250,7 +250,7 @@ export function AgentTasksPanel() {
 			{query.isPending ? (
 				<p className="text-[13px] text-muted-foreground">{m.loading()}</p>
 			) : query.isError ? (
-				<p className="text-[13px] text-terra">{m.agent_tasks_load_failed()}</p>
+				<p className="text-[13px] text-destructive">{m.agent_tasks_load_failed()}</p>
 			) : tasks.length === 0 && selectedTaskId === undefined ? (
 				<div className="rounded-xl border border-dashed border-border py-10 text-center">
 					<p className="text-[14px] font-semibold text-ink">{m.agent_tasks_empty_title()}</p>
@@ -269,7 +269,7 @@ export function AgentTasksPanel() {
 									onClick={() => updateSearch({ taskId: task.id })}
 									className={cn(
 										"flex w-full cursor-pointer flex-col gap-1 px-3 py-2.5 text-left transition-colors",
-										active ? "bg-line2" : "hover:bg-line2/50",
+										active ? "bg-line2" : "hover:bg-hover",
 									)}
 								>
 									<div className="flex items-center justify-between gap-2">

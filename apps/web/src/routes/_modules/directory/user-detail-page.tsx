@@ -113,7 +113,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 								chat.sessions[0];
 							const content = (
 								<>
-									<MessageCircle className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 									<span className="min-w-0 flex-1">
 										<span className="block truncate text-xs font-medium text-ink">
 											{chat.title}
@@ -122,7 +122,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 											{session?.title ?? m.chat_object_not_found()}
 										</span>
 									</span>
-									<ChevronRight className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 								</>
 							);
 							return session === undefined ? (
@@ -152,7 +152,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 					<ul className="divide-y divide-border">
 						{user.groups.map((group) => (
 							<li key={group.id} className="flex items-center gap-1.5 py-1.5 text-[11px] text-ink">
-								<Users className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+								<Users className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 								<span className="truncate">{group.title}</span>
 							</li>
 						))}

@@ -30,7 +30,7 @@ function recordTone(status: UpgradeRecord["status"]): string {
 		case "completed":
 			return "text-ink";
 		case "failed":
-			return "text-terra";
+			return "text-destructive";
 		default:
 			return "text-muted-foreground";
 	}
@@ -143,7 +143,7 @@ function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
 				</span>
 			</InfoRow>
 			{check.reason === undefined ? null : (
-				<p className="py-3 text-xs text-amber">{reasonLabel(check.reason)}</p>
+				<p className="py-3 text-xs text-warning">{reasonLabel(check.reason)}</p>
 			)}
 		</>
 	);
@@ -250,13 +250,13 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 						<p className="py-3 text-xs text-muted-foreground">{m.upgrade_image_description()}</p>
 					) : null}
 					{check.data?.mode === "workspace" ? (
-						<p className="flex items-start gap-1.5 py-3 text-xs text-amber">
+						<p className="flex items-start gap-1.5 py-3 text-xs text-warning">
 							<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
 							{m.upgrade_workspace_description()}
 						</p>
 					) : null}
 					{check.data?.dirty === true ? (
-						<p className="flex items-start gap-1.5 py-3 text-xs text-amber">
+						<p className="flex items-start gap-1.5 py-3 text-xs text-warning">
 							<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
 							{m.upgrade_dirty_description()}
 						</p>
@@ -331,7 +331,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 							{shortCommit(latest.currentCommit)} → {shortCommit(latest.targetCommit)}
 						</InfoRow>
 						{latest.error === null ? null : (
-							<p className="py-3 text-xs text-terra">{latest.error}</p>
+							<p className="py-3 text-xs text-destructive">{latest.error}</p>
 						)}
 						{latest.mode === "workspace" && latest.workspaceSessionId !== null ? (
 							<PreferenceRow

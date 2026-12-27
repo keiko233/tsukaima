@@ -216,7 +216,7 @@ function DeviceOverviewPanel() {
 				) : (
 					<div className="space-y-3">
 						{filteredNodes.map((node) => (
-							<div key={node.nodeId} className="space-y-2.5 rounded-lg border border-border/70 p-3">
+							<div key={node.nodeId} className="space-y-2.5 rounded-lg border border-border p-3">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<div>
 										<div className="text-sm font-medium">{node.nodeName}</div>
@@ -227,7 +227,7 @@ function DeviceOverviewPanel() {
 										</div>
 									</div>
 									{node.builtin ? (
-										<span className="rounded bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+										<span className="rounded bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-ink">
 											{t.t("builtin_host_badge")}
 										</span>
 									) : (
@@ -264,7 +264,7 @@ function DeviceOverviewPanel() {
 						{events.slice(-8).map((ev) => (
 							<div
 								key={ev.id}
-								className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-xs last:border-b-0"
+								className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-xs last:border-b-0"
 							>
 								<span className="font-mono text-[11px] text-muted-foreground">
 									[{ev.kind}] {ev.targetId}

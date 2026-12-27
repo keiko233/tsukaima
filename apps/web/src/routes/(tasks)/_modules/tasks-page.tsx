@@ -103,7 +103,7 @@ function statusClass(status: ScheduleSummary["status"]): string {
 		case "cancelled":
 			return "text-destructive";
 		case "paused":
-			return "text-amber";
+			return "text-warning";
 		default:
 			return "text-muted-foreground";
 	}
@@ -129,19 +129,19 @@ function whenInfo(schedule: ScheduleSummary, now: number): { className: string; 
 	const diff = Date.parse(schedule.nextRunAt) - now;
 	if (diff < 0) {
 		return {
-			className: "text-terra",
+			className: "text-destructive",
 			text: m.tasks_when_overdue({ duration: shortDuration(-diff) }),
 		};
 	}
 	if (diff < 3_600_000) {
-		return { className: "text-amber", text: m.tasks_when_in({ duration: shortDuration(diff) }) };
+		return { className: "text-warning", text: m.tasks_when_in({ duration: shortDuration(diff) }) };
 	}
 	return { className: "text-muted-foreground", text: formatDateTime(schedule.nextRunAt) };
 }
 
 function occurrenceClass(status: ScheduleOccurrence["status"]): string {
-	if (status === "failed") return "text-terra";
-	if (status === "uncertain") return "text-amber";
+	if (status === "failed") return "text-destructive";
+	if (status === "uncertain") return "text-warning";
 	return "text-ink";
 }
 
@@ -264,7 +264,7 @@ export function TasksSidebar({
 								}}
 								className={cn(
 									"mb-0.5 flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
-									active ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
+									active ? "bg-line2 text-ink" : "text-ink hover:bg-hover",
 								)}
 							>
 								<span className="flex min-w-0 items-baseline justify-between gap-2">
@@ -302,7 +302,7 @@ function TargetPicker({ onChange, value }: { onChange: (value: string) => void; 
 				value={search}
 				onChange={setSearch}
 			/>
-			<div className="max-h-32 divide-y divide-border/60 overflow-y-auto border-y border-border">
+			<div className="max-h-32 divide-y divide-border overflow-y-auto border-y border-border">
 				{(sessions.data ?? []).length === 0 ? (
 					<p className="px-2 py-2 text-[11px] text-muted-foreground">{m.tasks_no_targets()}</p>
 				) : (
@@ -312,8 +312,8 @@ function TargetPicker({ onChange, value }: { onChange: (value: string) => void; 
 							type="button"
 							onClick={() => onChange(session.id)}
 							className={cn(
-								"flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-[11px] outline-none hover:bg-muted",
-								value === session.id && "bg-accent/20",
+								"flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-[11px] outline-none hover:bg-hover",
+								value === session.id && "bg-accent-soft",
 							)}
 						>
 							<span className="min-w-0 truncate">{session.title}</span>
@@ -616,7 +616,7 @@ export function TasksIndexPage() {
 								key={schedule.id}
 								to="/tasks/$scheduleId"
 								params={{ scheduleId: schedule.id }}
-								className="flex items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-line2/60 focus-visible:bg-line2/60"
+								className="flex items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-hover focus-visible:bg-hover"
 							>
 								<span className="min-w-0 flex-1">
 									<span className="block truncate text-[13px] font-medium text-ink">
@@ -787,7 +787,7 @@ export function TaskDetailPage() {
 						</Button>
 					) : null}
 					{schedule.status !== "cancelled" ? (
-						<Button size="xs" variant="outline" className="text-terra" onClick={() => setCancelOpen(true)}>
+						<Button size="xs" variant="outline" className="text-destructive" onClick={() => setCancelOpen(true)}>
 							<X className="size-3" />
 							{m.tasks_cancel()}
 						</Button>
@@ -836,7 +836,7 @@ export function TaskDetailPage() {
 										<td className="max-w-64 truncate px-2 py-2 text-muted-foreground">
 											{occurrence.error ?? ""}
 										</td>
-										<td className="px-4 py-2 text-right font-mono text-faint tabular-nums">
+										<td className="px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
 											{occurrence.attempt}
 										</td>
 									</tr>

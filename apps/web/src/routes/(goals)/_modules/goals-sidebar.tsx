@@ -32,7 +32,7 @@ function statusTone(status: GoalStatus): string {
 		case "cancelled":
 			return "bg-rose-500/15 text-rose-700 dark:text-rose-300";
 		case "completed":
-			return "bg-muted text-muted-foreground";
+			return "bg-sunk text-muted-foreground";
 	}
 }
 
@@ -57,7 +57,7 @@ export function GoalsSidebar({
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
 				<div className="flex items-center gap-2">
-					<Target className="size-4 text-primary" aria-hidden="true" />
+					<Target className="size-4 text-accent-ink" aria-hidden="true" />
 					<span className="text-xs font-semibold tracking-wide uppercase">{m.tab_goals()}</span>
 				</div>
 				<div className="flex items-center gap-1">
@@ -65,7 +65,7 @@ export function GoalsSidebar({
 						type="button"
 						onClick={() => void goals.refetch()}
 						aria-label={m.goals_refresh()}
-						className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+						className="rounded p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3.5", goals.isFetching && "animate-spin")} />
 					</button>
@@ -84,7 +84,7 @@ export function GoalsSidebar({
 				</div>
 			</div>
 
-			<div className="flex flex-wrap gap-1 border-b border-border/70 px-2.5 py-2">
+			<div className="flex flex-wrap gap-1 border-b border-border px-2.5 py-2">
 				{STATUS_FILTERS.map((filter) => (
 					<button
 						key={filter}
@@ -93,8 +93,8 @@ export function GoalsSidebar({
 						className={cn(
 							"rounded px-2 py-0.5 text-[11px] transition-colors",
 							statusFilter === filter
-								? "bg-foreground text-background font-medium"
-								: "bg-muted/60 text-muted-foreground hover:bg-muted",
+								? "bg-ink text-background font-medium"
+								: "bg-sunk text-muted-foreground hover:bg-hover",
 						)}
 					>
 						{filter === "all" ? m.goals_filter_all() : filter}
@@ -123,12 +123,12 @@ export function GoalsSidebar({
 								className={cn(
 									"w-full rounded-md border px-2.5 py-2 text-left transition-colors",
 									active
-										? "border-primary/50 bg-primary/10"
-										: "border-transparent hover:border-border hover:bg-muted/50",
+										? "border-accent-line bg-accent-soft"
+										: "border-transparent hover:border-border hover:bg-hover",
 								)}
 							>
 								<div className="flex items-center justify-between gap-2">
-									<span className="truncate text-xs font-medium text-foreground">
+									<span className="truncate text-xs font-medium text-ink">
 										{goal.title}
 									</span>
 									<span
@@ -141,7 +141,7 @@ export function GoalsSidebar({
 									</span>
 								</div>
 								<div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-									<span className="rounded bg-muted px-1 font-mono text-[10px]">
+									<span className="rounded bg-sunk px-1 font-mono text-[10px]">
 										{goal.adapterKind}
 									</span>
 									{goal.targetId ? (

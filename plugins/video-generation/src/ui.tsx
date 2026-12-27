@@ -450,7 +450,7 @@ function VideoGenerationPanel() {
 						{models.map((model) => (
 							<li
 								key={`${model.providerId}:${model.id}`}
-								className="flex flex-wrap items-baseline gap-x-2 border-b border-border/60 py-1 last:border-b-0"
+								className="flex flex-wrap items-baseline gap-x-2 border-b border-border py-1 last:border-b-0"
 							>
 								<span className="font-mono">{model.providerId}</span>
 								<span className="min-w-0 break-all">{model.id}</span>
@@ -482,7 +482,7 @@ function VideoGenerationPanel() {
 						{tasks.map((task) => (
 							<li
 								key={task.taskId}
-								className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 py-1 last:border-b-0"
+								className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-1 last:border-b-0"
 							>
 								<StatusDot level={statusLevel(task.status)} />
 								<span className="min-w-0 break-all font-mono">{task.taskId}</span>

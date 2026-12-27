@@ -130,7 +130,7 @@ function FloatingViewerWindow(props: {
 			<div
 				{...attributes}
 				{...listeners}
-				className="flex shrink-0 cursor-grab touch-none select-none items-center justify-between gap-2 border-b border-border bg-muted/60 px-2 active:cursor-grabbing"
+				className="flex shrink-0 cursor-grab touch-none select-none items-center justify-between gap-2 border-b border-border bg-sunk px-2 active:cursor-grabbing"
 				style={{ height: FLOATING_HEADER_PX }}
 				title={t.t("viewer_drag")}
 			>
@@ -138,7 +138,7 @@ function FloatingViewerWindow(props: {
 					<GripHorizontal className="size-3.5 shrink-0 text-muted-foreground" />
 					<span className="truncate">{target.label}</span>
 					{props.online ? null : (
-						<span className="rounded bg-destructive/15 px-1 text-[10px] text-destructive">
+						<span className="rounded bg-destructive-soft px-1 text-[10px] text-destructive">
 							{t.t("viewer_target_offline_short")}
 						</span>
 					)}
@@ -149,7 +149,7 @@ function FloatingViewerWindow(props: {
 					onPointerDown={(e) => e.stopPropagation()}
 				>
 					<button
-						className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+						className="rounded p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 						title={t.t("viewer_popout")}
 						type="button"
 						onClick={() => {
@@ -160,7 +160,7 @@ function FloatingViewerWindow(props: {
 						<ExternalLink className="size-3.5" />
 					</button>
 					<button
-						className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+						className="rounded p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 						title={t.t("viewer_close")}
 						type="button"
 						onClick={() => closeFloatingViewer(target.targetId)}

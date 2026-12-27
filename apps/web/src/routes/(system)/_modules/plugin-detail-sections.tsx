@@ -74,7 +74,7 @@ export function PluginProblemsSection({
 				<div className="flex flex-col gap-1">
 					<p
 						className={
-							problem.tone === "amber" ? "text-[13px] text-amber" : "text-[13px] text-terra"
+							problem.tone === "amber" ? "text-[13px] text-warning" : "text-[13px] text-destructive"
 						}
 					>
 						{problem.text}
@@ -173,7 +173,7 @@ export function PluginCapabilitiesSection({ plugin }: { plugin: PluginRow }) {
 					className="size-3.5 transition-transform group-open:rotate-90"
 				/>
 				<span>{m.plugins_capabilities_toggle()}</span>
-				<span className="font-mono text-[11px] text-faint">({count})</span>
+				<span className="font-mono text-[11px] text-muted-foreground">({count})</span>
 			</summary>
 			<EditorialGroup framed>
 					<ChipRow items={plugin.tools} label={m.plugins_facts_tools()} />

@@ -250,7 +250,7 @@ export function StickerLibraryPanel() {
 				/>
 			) : null}
 
-			<div className="flex flex-wrap items-center justify-between gap-3 border-y border-border/70 py-2.5">
+			<div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5">
 				<div className="relative min-w-52 flex-1">
 					<Search className="pointer-events-none absolute top-1/2 left-0 size-3.5 -translate-y-1/2 text-muted-foreground" />
 					<Input
@@ -269,8 +269,8 @@ export function StickerLibraryPanel() {
 							className={cn(
 								"px-2.5 py-1 text-[11px] font-medium transition-colors",
 								statusFilter === status
-									? "bg-foreground text-background"
-									: "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+									? "bg-ink text-background"
+									: "text-muted-foreground hover:bg-hover hover:text-ink",
 							)}
 							onClick={() => setStatusFilter(status)}
 						>
@@ -303,8 +303,8 @@ export function StickerLibraryPanel() {
 									className={cn(
 										"group relative flex aspect-square flex-col items-center justify-center overflow-hidden border p-2 transition-colors",
 										isSelected
-											? "border-foreground bg-muted/50 ring-1 ring-foreground"
-											: "border-border/80 bg-muted/20 hover:border-foreground/50 hover:bg-muted/40",
+											? "border-ink bg-sunk ring-1 ring-ink"
+											: "border-border bg-sunk hover:border-line2 hover:bg-hover",
 										!item.enabled && "opacity-55",
 									)}
 									title={item.name}
@@ -321,7 +321,7 @@ export function StickerLibraryPanel() {
 										/>
 									</div>
 									{!item.enabled ? (
-										<span className="absolute top-1 right-1 bg-background/90 px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
+										<span className="absolute top-1 right-1 bg-background px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
 											{t.t("item_disabled_short")}
 										</span>
 									) : null}

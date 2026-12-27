@@ -131,7 +131,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 											<span
 												className={cn(
 													"shrink-0 text-xs",
-													workspace.taskStatus === "failed" ? "text-terra" : "text-amber",
+													workspace.taskStatus === "failed" ? "text-destructive" : "text-warning",
 												)}
 											>
 												{workspaceStatusLabel(workspace.taskStatus)}

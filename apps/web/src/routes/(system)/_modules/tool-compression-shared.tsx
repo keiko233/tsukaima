@@ -68,9 +68,9 @@ export const STATUS_TONE: Record<ToolCompressionStatus, BadgeTone> = {
 };
 
 const BADGE_TONE_CLASS: Record<BadgeTone, string> = {
-	muted: "text-faint",
+	muted: "text-muted-foreground",
 	neutral: "text-muted-foreground",
-	warning: "text-amber",
+	warning: "text-warning",
 };
 
 export const inputClass =

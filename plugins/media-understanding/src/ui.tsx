@@ -54,7 +54,7 @@ function ModalityRow({
 }) {
 	const value = selected ?? "__auto__";
 	return (
-		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 py-2 last:border-b-0">
+		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-2 last:border-b-0">
 			<span className="text-sm">{label}</span>
 			<div className="min-w-64">
 				{models.length === 0 ? (

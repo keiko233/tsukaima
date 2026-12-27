@@ -9,8 +9,8 @@ function navItemClass(active: boolean): string {
 	return cn(
 		"group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors",
 		active
-			? "bg-muted font-medium text-foreground"
-			: "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+			? "bg-sunk font-medium text-ink"
+			: "text-muted-foreground hover:bg-hover hover:text-ink",
 	);
 }
 
@@ -91,7 +91,7 @@ export function StickerSidebar() {
 						<CheckCircle2 className="size-3.5 shrink-0 opacity-75" />
 						<span className="min-w-0 flex-1 truncate">{t.t("panel_review")}</span>
 						{pendingCount > 0 ? (
-							<span className="rounded bg-foreground px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-background">
+							<span className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-background">
 								{pendingCount}
 							</span>
 						) : null}
@@ -117,7 +117,7 @@ export function StickerSidebar() {
 				</div>
 			</div>
 
-			<div className="border-t border-border/70 pt-3">
+			<div className="border-t border-border pt-3">
 				<div className="mb-1.5 flex items-center justify-between px-2.5">
 					<span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
 						{t.t("sidebar_packs")}
@@ -149,7 +149,7 @@ export function StickerSidebar() {
 								<span
 									className={cn(
 										"size-1.5 shrink-0 rounded-full",
-										pack.enabled ? "bg-emerald-500" : "bg-muted-foreground/35",
+										pack.enabled ? "bg-emerald-500" : "bg-sunk",
 									)}
 								/>
 								<FolderOpen className="size-3.5 shrink-0 opacity-65" />

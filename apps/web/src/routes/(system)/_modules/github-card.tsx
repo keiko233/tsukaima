@@ -87,7 +87,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 	);
 
 	if (!status.available) {
-		return loginRow(<span className="text-xs text-amber">{m.github_cli_missing()}</span>);
+		return loginRow(<span className="text-xs text-warning">{m.github_cli_missing()}</span>);
 	}
 
 	if (status.configured && status.login !== null) {
@@ -117,7 +117,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 					</div>
 				</PreferenceRow>
 				{status.error === null ? null : (
-					<p className="py-3 text-xs text-terra">{status.error}</p>
+					<p className="py-3 text-xs text-destructive">{status.error}</p>
 				)}
 			</>
 		);
@@ -186,8 +186,8 @@ export function GitHubCard() {
 
 function runTone(run: GitHubRun): string {
 	if (run.conclusion === "success") return "text-muted-foreground";
-	if (run.conclusion === null) return "text-amber";
-	return "text-terra";
+	if (run.conclusion === null) return "text-warning";
+	return "text-destructive";
 }
 
 export function GitHubActivityCard() {
@@ -289,7 +289,7 @@ export function GitHubActivityCard() {
 										#{pull.number}
 									</span>
 									<a
-										className="truncate font-medium text-foreground underline-offset-4 hover:underline"
+										className="truncate font-medium text-ink underline-offset-4 hover:underline"
 										href={pull.url}
 										rel="noreferrer"
 										target="_blank"

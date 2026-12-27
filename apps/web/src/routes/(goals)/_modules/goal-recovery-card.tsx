@@ -41,14 +41,14 @@ export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
 		<section className="rounded-lg border border-border bg-card p-3.5 text-xs">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex items-center gap-1.5 font-medium">
-					<RefreshCw className="size-3.5 text-primary" />
+					<RefreshCw className="size-3.5 text-accent-ink" />
 					{m.goals_recovery_heading()}
 				</div>
 				<span
 					className={
 						enabled
 							? "rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300"
-							: "rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+							: "rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
 					}
 				>
 					{enabled ? m.goals_recovery_enabled() : m.goals_recovery_disabled()}
@@ -82,7 +82,7 @@ export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
 				</div>
 			</div>
 			{reason ? (
-				<div className="mt-2.5 border-t border-border/60 pt-2">
+				<div className="mt-2.5 border-t border-border pt-2">
 					<div className="text-[10px] uppercase tracking-wide text-muted-foreground">
 						{m.goals_recovery_reason()}
 					</div>

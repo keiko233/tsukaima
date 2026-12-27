@@ -171,7 +171,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 				title={m.request_confirm_title()}
 				description={m.request_confirm_description()}
 			>
-				<div className="mb-3 space-y-1 rounded-md bg-muted px-2.5 py-1.5 text-[12px]">
+				<div className="mb-3 space-y-1 rounded-md bg-sunk px-2.5 py-1.5 text-[12px]">
 					<div className="flex justify-between gap-3">
 						<span className="text-muted-foreground">{m.request_requester()}</span>
 						<span>{displayName}</span>

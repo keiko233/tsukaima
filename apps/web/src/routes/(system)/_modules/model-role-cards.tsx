@@ -167,17 +167,17 @@ export function RoleRows({
 				hint={
 					<>
 						{resolved === undefined ? (
-							<span className="text-amber">{m.settings_models_unresolved()}</span>
+							<span className="text-warning">{m.settings_models_unresolved()}</span>
 						) : (
 							<span className="font-mono">
 								{resolved.providerId}/{resolved.modelId} · {sourceLabel(resolved.source)}
 							</span>
 						)}
 						{role.unavailable ? (
-							<span className="text-amber"> · {m.settings_models_unavailable()}</span>
+							<span className="text-warning"> · {m.settings_models_unavailable()}</span>
 						) : null}
 						{fastNotVision ? (
-							<span className="block text-amber">{m.settings_models_fast_not_vision()}</span>
+							<span className="block text-warning">{m.settings_models_fast_not_vision()}</span>
 						) : null}
 						<span className="font-mono">
 							{" · "}
@@ -194,7 +194,7 @@ export function RoleRows({
 							</span>
 						)}
 						{noEligible ? (
-							<span className="block text-amber">{m.settings_models_no_eligible()}</span>
+							<span className="block text-warning">{m.settings_models_no_eligible()}</span>
 						) : null}
 					</>
 				}

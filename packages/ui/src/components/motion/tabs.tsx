@@ -483,7 +483,7 @@ export function TabsList({
 			});
 	};
 	const controlClass =
-		"absolute inset-y-0 z-20 inline-flex w-9 items-center justify-center text-foreground transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-0";
+		"absolute inset-y-0 z-20 inline-flex w-9 items-center justify-center text-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-0";
 	const surfaceClass =
 		variant === "pill" ? "rounded-full bg-card" : variant === "segment" ? "rounded-lg bg-card" : "";
 
@@ -668,7 +668,7 @@ export function TabsTrigger({
 				}}
 				className={cn(
 					"relative isolate px-3 pb-2.5 pt-1 -mb-px text-sm font-medium transition-colors min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0",
-					active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+					active ? "text-ink" : "text-muted-foreground hover:text-ink",
 					className,
 				)}
 			>
@@ -726,7 +726,7 @@ export function TabsTrigger({
 				}}
 				className={cn(
 					"relative z-10 inline-flex items-center justify-center whitespace-nowrap bg-transparent px-3.5 py-1.5 text-sm font-medium outline-none",
-					"text-muted-foreground hover:text-foreground",
+					"text-muted-foreground hover:text-ink",
 					radius,
 					className,
 				)}
@@ -787,7 +787,7 @@ export function TabsContent({
 			animate={{ opacity: 1, y: 0 }}
 			transition={{ duration: 0.18, ease: EASE_OUT }}
 			className={cn(
-				"mt-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 rounded-md",
+				"mt-4 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md",
 				className,
 			)}
 		>

@@ -15,7 +15,7 @@ export interface ExpandableRowProps extends DisclosureProps {
 
 export function ExpandableRow({ summary, children, className, ...props }: ExpandableRowProps) {
 	return (
-		<Disclosure {...props} className={cn("border-t border-line", className)}>
+		<Disclosure {...props} className={cn("border-t border-border", className)}>
 			<DisclosureTrigger>{summary}</DisclosureTrigger>
 			<DisclosurePanel>{children}</DisclosurePanel>
 		</Disclosure>

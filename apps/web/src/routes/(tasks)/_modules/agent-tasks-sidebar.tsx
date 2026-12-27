@@ -95,7 +95,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 						type="button"
 						onClick={() => void query.refetch()}
 						aria-label={m.agent_tasks_action_refresh()}
-						className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-ink"
+						className="rounded p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3.5", query.isFetching && "animate-spin")} />
 					</button>
@@ -138,7 +138,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 				{query.isPending ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.loading()}</div>
 				) : query.isError ? (
-					<div className="px-2 py-4 text-xs text-terra">{m.agent_tasks_load_failed()}</div>
+					<div className="px-2 py-4 text-xs text-destructive">{m.agent_tasks_load_failed()}</div>
 				) : tasks.length === 0 ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.agent_tasks_empty()}</div>
 				) : (
@@ -155,7 +155,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 								}}
 								className={cn(
 									"mb-0.5 flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
-									active ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
+									active ? "bg-line2 text-ink" : "text-ink hover:bg-hover",
 								)}
 							>
 								<span className="flex min-w-0 items-center justify-between gap-2">
@@ -212,7 +212,7 @@ export function TasksUnifiedSidebar({
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 border-b border-border px-2.5 pt-2 pb-1.5">
-				<div className="grid grid-cols-2 gap-1 rounded-md bg-muted/60 p-0.5">
+				<div className="grid grid-cols-2 gap-1 rounded-md bg-sunk p-0.5">
 					<button type="button" onClick={() => switchTab("live")} className={tabClass("live")}>
 						{m.agent_tasks_tab_live_short()}
 					</button>

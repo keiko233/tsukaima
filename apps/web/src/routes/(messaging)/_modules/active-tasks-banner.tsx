@@ -29,10 +29,10 @@ function TaskOutputTail({ taskId }: { readonly taskId: string }) {
 	if (output.isPending) {
 		return <p className="py-1 font-mono text-[11px] text-muted-foreground">{m.loading()}</p>;
 	}
-	if (output.isError) return <p className="py-1 text-[11px] text-terra">{output.error.message}</p>;
+	if (output.isError) return <p className="py-1 text-[11px] text-destructive">{output.error.message}</p>;
 	const page = output.data;
 	return (
-		<div className="mt-1.5 rounded-sm border border-line bg-muted/50 p-2">
+		<div className="mt-1.5 rounded-sm border border-border bg-sunk p-2">
 			<div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
 				<span className="font-mono tabular-nums">
 					{m.agent_tasks_output_bytes({
@@ -150,7 +150,7 @@ function ActiveTaskRow({
 						type="button"
 						aria-expanded={expanded}
 						onClick={onToggleOutput}
-						className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-ink"
+						className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<ChevronDown className={cn("size-3 transition-transform", expanded && "rotate-180")} />
 						{expanded ? m.agent_tasks_action_hide_output() : m.agent_tasks_action_output()}
@@ -162,7 +162,7 @@ function ActiveTaskRow({
 							variant="ghost"
 							disabled={cancel.isPending}
 							onClick={() => setCancelOpen(true)}
-							className="h-6 gap-1 px-1.5 text-[10px] text-terra hover:text-terra"
+							className="h-6 gap-1 px-1.5 text-[10px] text-destructive hover:text-destructive"
 						>
 							<Square aria-hidden="true" className="size-2.5" />
 							{m.agent_tasks_action_cancel()}
@@ -184,7 +184,7 @@ function ActiveTaskRow({
 				</div>
 			</div>
 			{pct !== null ? (
-				<div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
+				<div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-sunk">
 					<div
 						className="h-full rounded-full bg-primary transition-all"
 						style={{ width: `${pct}%` }}
@@ -247,7 +247,7 @@ export function ActiveTasksBanner({ sessionId }: { readonly sessionId: string })
 			aria-live="polite"
 			className="mx-auto w-full max-w-4xl shrink-0 px-3 pt-2 pb-1 sm:px-5"
 		>
-			<div className="divide-y divide-border/70 rounded-lg border border-border bg-card/85 px-3 py-2">
+			<div className="divide-y divide-border rounded-lg border border-border bg-card px-3 py-2">
 				{tasks.map((task) => (
 					<ActiveTaskRow
 						key={task.id}

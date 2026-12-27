@@ -299,7 +299,7 @@ export function PluginConfigForm({
 			</PreferenceRow>
 		);
 		return hasDetails ? (
-			<div key={draftKey} className="border-b border-border/70 last:border-b-0">
+			<div key={draftKey} className="border-b border-border last:border-b-0">
 				{row}
 				{detail}
 			</div>

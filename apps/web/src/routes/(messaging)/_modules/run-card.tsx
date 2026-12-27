@@ -34,8 +34,8 @@ export function RunCardGlyph({ tone, working }: { tone?: RunCardTone | undefined
 	if (working) {
 		return <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin text-ink-soft" />;
 	}
-	if (tone === "failed") return <X aria-hidden="true" className="size-3 shrink-0 text-terra" />;
-	if (tone === "interrupted") return <Pause aria-hidden="true" className="size-3 shrink-0 text-amber" />;
+	if (tone === "failed") return <X aria-hidden="true" className="size-3 shrink-0 text-destructive" />;
+	if (tone === "interrupted") return <Pause aria-hidden="true" className="size-3 shrink-0 text-warning" />;
 	return <Check aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />;
 }
 
@@ -100,7 +100,7 @@ export function RunCard({
 				className="flex min-h-11 w-full items-center gap-2.5 px-3 text-left text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
 			>
 				{working || tone !== undefined ? <RunCardGlyph tone={tone} working={working} /> : null}
-				<span className={cn("shrink-0 font-mono", tone === "failed" ? "text-terra" : "text-ink")}>
+				<span className={cn("shrink-0 font-mono", tone === "failed" ? "text-destructive" : "text-ink")}>
 					{label}
 				</span>
 				{!view.open && currentTool !== undefined ? (

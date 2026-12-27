@@ -65,7 +65,7 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 						</span>
 					) : null}
 					{page?.truncated ? (
-						<span className="rounded bg-amber/15 px-1.5 py-0.5 text-[10px] text-amber">
+						<span className="rounded bg-warning-soft px-1.5 py-0.5 text-[10px] text-warning">
 							{m.agent_tasks_output_truncated()}
 						</span>
 					) : null}
@@ -73,7 +73,7 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 						type="button"
 						onClick={() => void output.refetch()}
 						aria-label={m.agent_tasks_action_refresh()}
-						className="rounded p-1 hover:bg-muted hover:text-ink"
+						className="rounded p-1 hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3", output.isFetching && "animate-spin")} />
 					</button>
@@ -82,7 +82,7 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 			{output.isPending && chunks.length === 0 ? (
 				<p className="text-[12px] text-muted-foreground">{m.loading()}</p>
 			) : output.isError ? (
-				<p className="text-[12px] text-terra">{output.error.message}</p>
+				<p className="text-[12px] text-destructive">{output.error.message}</p>
 			) : chunks.length === 0 ? (
 				<p className="rounded-lg border border-border bg-sidebar px-3 py-2.5 text-[12px] text-muted-foreground">
 					{m.agent_tasks_output_empty()}
@@ -166,7 +166,7 @@ export function AgentTaskDetail({
 		return <p className="py-6 text-[12px] text-muted-foreground">{m.loading()}</p>;
 	}
 	if (detail.isError) {
-		return <p className="py-6 text-[12px] text-terra">{detail.error.message}</p>;
+		return <p className="py-6 text-[12px] text-destructive">{detail.error.message}</p>;
 	}
 	if (task === null) {
 		return <p className="py-6 text-[12px] text-muted-foreground">{m.agent_tasks_not_found()}</p>;
@@ -223,7 +223,7 @@ export function AgentTaskDetail({
 							variant="outline"
 							disabled={cancel.isPending}
 							onClick={() => setCancelOpen(true)}
-							className="text-terra"
+							className="text-destructive"
 						>
 							<Square aria-hidden="true" className="size-3" />
 							{m.agent_tasks_action_cancel()}
@@ -248,7 +248,7 @@ export function AgentTaskDetail({
 			) : null}
 
 			{task.errorMessage ? (
-				<div className="rounded-lg border border-terra/30 bg-terra/5 px-3 py-2 text-[12px] text-terra">
+				<div className="rounded-lg border border-destructive bg-destructive-soft px-3 py-2 text-[12px] text-destructive">
 					<span className="font-mono text-[11px] font-medium">
 						{task.errorCode ?? m.agent_tasks_meta_error()}:{" "}
 					</span>
@@ -302,7 +302,7 @@ export function AgentTaskDetail({
 								key={event.id}
 								className="flex flex-wrap items-baseline gap-2 px-3 py-2 text-[12px]"
 							>
-								<span className="font-mono text-[10px] tabular-nums text-faint">#{event.seq}</span>
+								<span className="font-mono text-[10px] tabular-nums text-muted-foreground">#{event.seq}</span>
 								<span className="font-medium text-ink">{agentTaskEventKindLabel(event.kind)}</span>
 								<span className="font-mono text-[10px] text-muted-foreground">
 									{formatDateTime(new Date(event.createdAtMs).toISOString())}

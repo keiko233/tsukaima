@@ -573,7 +573,7 @@ function SchedulerPanel() {
 									{row.gates.map((gate) => (
 										<li
 											key={`${row.conversationId}:${gate.gate}`}
-											className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border/60 py-1.5 last:border-b-0"
+											className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border py-1.5 last:border-b-0"
 										>
 											<span className="font-mono text-[11px]">{gate.gate}</span>
 											<span className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -608,7 +608,7 @@ function SchedulerPanel() {
 						{decisions.map((decision) => (
 							<div
 								key={decision.id}
-								className="grid gap-x-4 gap-y-1 border-b border-border/60 py-2 font-mono tabular-nums last:border-b-0 sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]"
+								className="grid gap-x-4 gap-y-1 border-b border-border py-2 font-mono tabular-nums last:border-b-0 sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]"
 							>
 								<span>{decision.kind}</span>
 								<span>{decision.gateResult}</span>

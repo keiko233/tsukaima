@@ -284,7 +284,7 @@ export function VoiceCallModal(props: {
 			role="dialog"
 			aria-modal="true"
 			aria-label={m.voice_call_title()}
-			className="fixed inset-0 z-50 grid place-items-center bg-black/55 px-4 backdrop-blur-xs"
+			className="fixed inset-0 z-50 grid place-items-center bg-scrim px-4"
 		>
 			<div className="flex max-h-[85vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-background p-5 shadow-2xl">
 				<div className="flex items-start justify-between gap-3">
@@ -303,10 +303,10 @@ export function VoiceCallModal(props: {
 						className={cn(
 							"shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
 							phase === "speaking"
-								? "border-primary/40 bg-primary/10 text-primary"
+								? "border-accent-line bg-accent-soft text-accent-ink"
 								: phase === "thinking"
 									? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-									: "border-border bg-muted/50 text-foreground",
+									: "border-border bg-sunk text-ink",
 						)}
 					>
 						{muted && phase === "listening" ? m.voice_call_muted_badge() : phaseLabel}
@@ -318,10 +318,10 @@ export function VoiceCallModal(props: {
 						className={cn(
 							"grid size-20 place-items-center rounded-full border-2 transition-transform duration-100",
 							phase === "speaking"
-								? "border-primary bg-primary/10 text-primary"
+								? "border-accent-line bg-accent-soft text-accent-ink"
 								: muted
-									? "border-border bg-muted/40 text-muted-foreground"
-									: "border-foreground/30 bg-muted/30 text-ink",
+									? "border-border bg-sunk text-muted-foreground"
+									: "border-line2 bg-sunk text-ink",
 						)}
 						style={{
 							transform: `scale(${(1 + (phase === "speaking" ? 0.14 : micLevel * 0.25)).toFixed(3)})`,
@@ -337,7 +337,7 @@ export function VoiceCallModal(props: {
 					</div>
 				</div>
 
-				<div className="min-h-24 space-y-2 rounded-lg border border-border/80 bg-muted/25 p-3 text-xs">
+				<div className="min-h-24 space-y-2 rounded-lg border border-border bg-sunk p-3 text-xs">
 					{userTranscript.length === 0 && assistantCaption.length === 0 ? (
 						<p className="text-muted-foreground">{m.voice_call_waiting_hint()}</p>
 					) : (
@@ -347,12 +347,12 @@ export function VoiceCallModal(props: {
 									<span className="font-semibold text-muted-foreground">
 										{m.voice_call_you()}:{" "}
 									</span>
-									<span className="text-foreground">{userTranscript}</span>
+									<span className="text-ink">{userTranscript}</span>
 								</div>
 							) : null}
 							{assistantCaption.length > 0 ? (
 								<div>
-									<span className="font-semibold text-primary">{m.voice_call_assistant()}: </span>
+									<span className="font-semibold text-accent-ink">{m.voice_call_assistant()}: </span>
 									<span className="text-ink">{assistantCaption}</span>
 								</div>
 							) : null}
@@ -372,7 +372,7 @@ export function VoiceCallModal(props: {
 						value={textDraft}
 						onChange={(event) => setTextDraft(event.target.value)}
 						placeholder={m.voice_call_text_placeholder()}
-						className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/50"
+						className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 text-xs text-ink outline-none focus:border-line2"
 					/>
 					<Button
 						type="submit"

@@ -290,7 +290,7 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 					onConfirm={() => pullAndRestart.mutate()}
 				/>
 				<Button
-					className={pushArmed ? "text-terra" : undefined}
+					className={pushArmed ? "text-destructive" : undefined}
 					disabled={status.data?.pushed === true || status.data?.branch === null}
 					leadingIcon={<ArrowUpFromLine />}
 					loading={push.isPending}

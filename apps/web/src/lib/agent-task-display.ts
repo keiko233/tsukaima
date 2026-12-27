@@ -58,7 +58,7 @@ export function agentTaskStatusLabel(status: AgentTaskStatus): string {
 export function agentTaskStatusTone(status: AgentTaskStatus): string {
 	switch (status) {
 		case "queued":
-			return "bg-muted text-muted-foreground";
+			return "bg-sunk text-muted-foreground";
 		case "running":
 			return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
 		case "waiting_input":
@@ -67,11 +67,11 @@ export function agentTaskStatusTone(status: AgentTaskStatus): string {
 			return "bg-sky-500/10 text-sky-700 dark:text-sky-300";
 		case "failed":
 		case "timed_out":
-			return "bg-terra/15 text-terra";
+			return "bg-destructive-soft text-destructive";
 		case "cancelled":
-			return "bg-muted text-muted-foreground";
+			return "bg-sunk text-muted-foreground";
 		case "uncertain":
-			return "bg-amber/15 text-amber";
+			return "bg-warning-soft text-warning";
 	}
 }
 

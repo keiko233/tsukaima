@@ -17,7 +17,7 @@ export function ProjectFilterChip({
 			<button
 				type="button"
 				aria-label={m.memories_filter_project_clear()}
-				className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				onClick={onClear}
 			>
 				<X className="size-3" />

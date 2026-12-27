@@ -159,10 +159,10 @@ export function DeviceTargetCard(props: {
 	};
 
 	return (
-		<div className="grid gap-3 rounded-lg border border-border/60 bg-muted/25 p-3 lg:grid-cols-[minmax(320px,3fr)_2fr]">
+		<div className="grid gap-3 rounded-lg border border-border bg-sunk p-3 lg:grid-cols-[minmax(320px,3fr)_2fr]">
 			<div
 				ref={previewRef}
-				className="relative overflow-hidden rounded-md border border-border/60 bg-black/85"
+				className="relative overflow-hidden rounded-md border border-border bg-black/85"
 			>
 				{showLive ? (
 					<div
@@ -232,9 +232,9 @@ export function DeviceTargetCard(props: {
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div className="flex flex-wrap items-center gap-1.5">
 							{target.platform === "android" ? (
-								<Smartphone className="size-3.5 text-primary" />
+								<Smartphone className="size-3.5 text-accent-ink" />
 							) : (
-								<Monitor className="size-3.5 text-primary" />
+								<Monitor className="size-3.5 text-accent-ink" />
 							)}
 							<span className="text-sm font-medium">{target.label}</span>
 							<code className="font-mono text-[11px] text-muted-foreground">
@@ -306,12 +306,12 @@ export function DeviceTargetCard(props: {
 							</span>
 						) : null}
 						{target.autopilot?.active ? (
-							<span className="rounded bg-primary/15 px-1.5 py-0.5 font-medium text-primary">
+							<span className="rounded bg-accent-soft px-1.5 py-0.5 font-medium text-accent-ink">
 								{t.t("autopilot_active")}
 							</span>
 						) : null}
 						{target.capabilities.map((cap) => (
-							<code key={cap} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+							<code key={cap} className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px]">
 								{cap}
 							</code>
 						))}

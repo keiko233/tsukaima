@@ -386,13 +386,13 @@ export function ChatPage({
 					<span className="shrink-0 text-[12px] text-muted-foreground">{m.archived()}</span>
 				) : null}
 				{externalEligible && !channelConnected ? (
-					<span className="shrink-0 text-[12px] text-terra">{m.connect_disconnected()}</span>
+					<span className="shrink-0 text-[12px] text-destructive">{m.connect_disconnected()}</span>
 				) : null}
 				{detail.harness !== undefined && harness.connection !== "open" ? (
 					<span
 						className={cn(
 							"shrink-0 text-[12px]",
-							harness.connection === "reconnecting" ? "text-amber" : "text-terra",
+							harness.connection === "reconnecting" ? "text-warning" : "text-destructive",
 						)}
 					>
 						{harnessConnectionLabel(harness.connection, harness.statusHint)}
@@ -472,7 +472,7 @@ export function ChatPage({
 									<>
 										<span className="min-w-0 truncate">
 											{m.workspace_repo()}:{" "}
-											<span className="font-mono text-foreground">
+											<span className="font-mono text-ink">
 												{workspaceDetail.workspace.repositoryRoot}
 											</span>
 										</span>
@@ -482,7 +482,7 @@ export function ChatPage({
 									</>
 								)}
 								{workspaceDetail.workspace.taskId !== null ? (
-									<span className="font-mono text-muted-foreground/70">
+									<span className="font-mono text-muted-foreground">
 										{workspaceDetail.workspace.taskId}
 									</span>
 								) : null}
@@ -557,7 +557,7 @@ export function ChatPage({
 					<>
 						<ResizableHandle
 							aria-label={m.inspector_resize()}
-							className="-mx-[2px] w-[5px] cursor-col-resize bg-transparent outline-none transition-colors hover:bg-[var(--accent-ink)]/25 focus-visible:bg-[var(--accent-ink)]/35"
+							className="-mx-[2px] w-[5px] cursor-col-resize bg-transparent outline-none transition-colors hover:bg-accent-line focus-visible:bg-accent-ink"
 						/>
 						<ResizablePanel
 							id="session-inspector"
@@ -591,7 +591,7 @@ export function ChatPage({
 						type="button"
 						aria-label={m.inspector_close()}
 						onClick={() => setDrawerContextOpen(false)}
-						className="absolute inset-0 bg-black/40 backdrop-blur-[1px]"
+						className="absolute inset-0 bg-scrim"
 					/>
 					<aside
 						aria-label={m.inspector_title()}
@@ -624,7 +624,7 @@ export function ChatEmptyState() {
 	return (
 		<div className="grid h-full place-items-center px-6">
 			<div className="flex max-w-xs flex-col items-center border-t border-border pt-6 text-center">
-				<MessageCircle className="size-5 text-faint" aria-hidden="true" />
+				<MessageCircle className="size-5 text-muted-foreground" aria-hidden="true" />
 				<h1 className="mt-3 text-xl font-semibold text-ink">{m.welcome_title()}</h1>
 				<p className="mt-1 text-[12px] leading-5 text-muted-foreground">
 					{m.welcome_description()}

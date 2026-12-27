@@ -244,7 +244,7 @@ function ServerRow({
 					? "warning"
 					: "unknown";
 	return (
-		<div className="grid items-start gap-x-4 border-t border-line sm:grid-cols-[minmax(0,1fr)_auto]">
+		<div className="grid items-start gap-x-4 border-t border-border sm:grid-cols-[minmax(0,1fr)_auto]">
 			<ExpandableRow
 				className="border-t-0"
 				summary={
@@ -287,7 +287,7 @@ function ServerRow({
 					{oauth === undefined ? null : (
 						<div className="space-y-2 text-xs">
 							<div className="flex flex-wrap items-center justify-between gap-2">
-								<span className="font-medium text-foreground">{oauthStatusLabel(t.t, oauth)}</span>
+								<span className="font-medium text-ink">{oauthStatusLabel(t.t, oauth)}</span>
 								<span className="font-mono text-[11px] text-muted-foreground">
 									{oauth.grantType}
 									{oauth.clientId === undefined ? "" : ` · ${oauth.clientId}`}

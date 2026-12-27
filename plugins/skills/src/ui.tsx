@@ -87,7 +87,7 @@ function SkillRow({
 						{metadata.map(([key, value]) => (
 							<div
 								key={key}
-								className="flex flex-wrap items-baseline gap-x-3 border-b border-border/60 py-1 last:border-b-0"
+								className="flex flex-wrap items-baseline gap-x-3 border-b border-border py-1 last:border-b-0"
 							>
 								<dt className="font-mono text-muted-foreground">{key}</dt>
 								<dd className="min-w-0 break-words">{value}</dd>
@@ -104,7 +104,7 @@ function SkillRow({
 								{detail.resources.map((resource) => (
 									<div
 										key={resource.path}
-										className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 py-1 font-mono text-[11px] last:border-b-0"
+										className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1 font-mono text-[11px] last:border-b-0"
 									>
 										<span className="break-all">{resource.path}</span>
 										<span className="tabular-nums text-muted-foreground">{resource.bytes}</span>
@@ -240,7 +240,7 @@ function SkillsPanel() {
 					<ul className="text-xs">
 						{diagnostics.map((diagnostic) => (
 							<li
-								className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border/60 py-1.5 text-muted-foreground last:border-b-0"
+								className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border py-1.5 text-muted-foreground last:border-b-0"
 								key={`${diagnostic.code}:${diagnostic.name ?? ""}:${diagnostic.rootIndex ?? 0}:${diagnostic.message}`}
 							>
 								<span className="font-mono text-[11px] text-ink">{diagnostic.code}</span>

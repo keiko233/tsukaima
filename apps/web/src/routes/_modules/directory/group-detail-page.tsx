@@ -69,7 +69,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 									params={{ sessionId: session.id }}
 									className="flex items-center gap-2 py-2 text-left outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 								>
-									<MessageCircle className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 									<span className="min-w-0 flex-1">
 										<span className="block truncate text-xs font-medium text-ink">
 											{session.title ?? session.id}
@@ -78,7 +78,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 											{session.status}
 										</span>
 									</span>
-									<ChevronRight className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 								</Link>
 							</li>
 						))}

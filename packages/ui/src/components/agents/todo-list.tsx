@@ -120,7 +120,7 @@ function TodoStatusIcon({ status, progress }: { status: TodoItemStatus; progress
 			initial={false}
 			className={cn(
 				"mx-0.5 size-5 shrink-0 overflow-visible text-muted-foreground",
-				status === "in-progress" && "text-foreground",
+				status === "in-progress" && "text-ink",
 				status === "cancelled" && "text-rose-600 dark:text-rose-400",
 			)}
 		>
@@ -257,7 +257,7 @@ export function TodoList({
 	return (
 		<section
 			aria-label={t("label")}
-			className={cn("w-full overflow-hidden rounded-2xl border border-border/70", className)}
+			className={cn("w-full overflow-hidden rounded-2xl border border-border", className)}
 		>
 			<button
 				id={triggerId}
@@ -268,7 +268,7 @@ export function TodoList({
 				className="group flex h-11 w-full items-center gap-2.5 rounded-2xl px-3.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<TodoHeaderIcon complete={allComplete} />
-				<h3 className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">
+				<h3 className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
 					{title ?? t("title")}
 				</h3>
 				<span
@@ -290,7 +290,7 @@ export function TodoList({
 					aria-hidden="true"
 					animate={{ rotate: currentOpen ? 180 : 0 }}
 					transition={reduce ? { duration: 0 } : SPRING_SWAP}
-					className="text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+					className="text-muted-foreground transition-colors group-hover:text-muted-foreground"
 				>
 					<ChevronDown className="size-3.5" />
 				</motion.span>
@@ -330,10 +330,10 @@ export function TodoList({
 											<span
 												className={cn(
 													"min-w-0 flex-1 truncate text-sm leading-5",
-													status === "pending" && "text-muted-foreground/65",
-													status === "in-progress" && "text-foreground",
-													status === "completed" && "text-muted-foreground/60",
-													status === "cancelled" && "text-muted-foreground/55",
+													status === "pending" && "text-muted-foreground",
+													status === "in-progress" && "text-ink",
+													status === "completed" && "text-muted-foreground",
+													status === "cancelled" && "text-muted-foreground",
 												)}
 											>
 												<span className="relative inline-block max-w-full">
@@ -355,7 +355,7 @@ export function TodoList({
 												</span>
 											</span>
 											{item.detail ? (
-												<span className="shrink-0 text-sm text-muted-foreground/55">
+												<span className="shrink-0 text-sm text-muted-foreground">
 													{item.detail}
 												</span>
 											) : null}

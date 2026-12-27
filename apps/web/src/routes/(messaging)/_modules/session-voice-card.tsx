@@ -76,14 +76,14 @@ export function SessionVoiceOverrideCard(props: {
 		autoReplyMode !== (existing?.autoReplyMode ?? "inherit");
 
 	return (
-		<section className="space-y-2.5 border-t border-border/60 pt-3">
+		<section className="space-y-2.5 border-t border-border pt-3">
 			<div className="flex items-center justify-between gap-2">
-				<h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+				<h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
 					<Volume2 className="size-3.5 text-muted-foreground" />
 					{m.session_voice_heading()}
 				</h3>
 				{personaVoiceId ? (
-					<span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+					<span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-accent-ink">
 						{personaVoiceId}
 					</span>
 				) : null}
@@ -131,8 +131,8 @@ export function PolicyRevisionHistorySection(props: {
 	readonly history: readonly PolicyRevision[] | undefined;
 }) {
 	return (
-		<section className="space-y-2 border-t border-border/60 pt-3">
-			<h3 className="text-xs font-semibold text-foreground">{m.policy_history()}</h3>
+		<section className="space-y-2 border-t border-border pt-3">
+			<h3 className="text-xs font-semibold text-ink">{m.policy_history()}</h3>
 			{props.history === undefined || props.history.length === 0 ? (
 				<p className="text-[11px] text-muted-foreground">{m.policy_history_empty()}</p>
 			) : (
@@ -140,13 +140,13 @@ export function PolicyRevisionHistorySection(props: {
 					{props.history.map((revision) => (
 						<li
 							key={revision.id}
-							className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-[11px]"
+							className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 text-[11px]"
 						>
 							<span className="min-w-0 truncate">
 								{m.policy_version({ version: revision.policy.version })} · {revision.createdAt}
 							</span>
 							{revision.isActive ? (
-								<span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+								<span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-ink">
 									{m.policy_revision_active()}
 								</span>
 							) : null}

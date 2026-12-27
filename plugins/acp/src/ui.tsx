@@ -230,7 +230,7 @@ function CapabilityButton({
 		<Button
 			size="xs"
 			variant="ghost"
-			className="rounded-full bg-muted text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
+			className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
 			aria-pressed={active}
 			onClick={onClick}
 		>
@@ -273,7 +273,7 @@ function RuntimeRow({
 	const installed = runtime.source !== "none";
 
 	return (
-		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-line py-3">
+		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
 				<span className="mt-1.5">
 					<StatusDot level={installed ? "ok" : "unknown"} />
@@ -371,7 +371,7 @@ function CustomPackageRow({
 }) {
 	const t = usePluginI18n();
 	return (
-		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-line py-3">
+		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
 				<span className="mt-1.5">
 					<StatusDot level={pkg.source === "none" ? "unknown" : "ok"} />
@@ -430,7 +430,7 @@ function AuthLoginCard({
 						<span className="text-[11px] text-muted-foreground">
 							{t.t("auth_login_code_label")}:
 						</span>
-						<code className="rounded bg-muted px-2 py-0.5 font-mono text-sm font-semibold tracking-widest">
+						<code className="rounded bg-sunk px-2 py-0.5 font-mono text-sm font-semibold tracking-widest">
 							{session.userCode}
 						</code>
 					</div>
@@ -438,7 +438,7 @@ function AuthLoginCard({
 				{session.verificationUri === undefined ? null : (
 					<div className="flex flex-wrap items-center gap-2">
 						<a
-							className="inline-flex items-center gap-1 font-mono text-[11px] text-primary underline underline-offset-4 break-all"
+							className="inline-flex items-center gap-1 font-mono text-[11px] text-accent-ink underline underline-offset-4 break-all"
 							href={session.verificationUri}
 							rel="noreferrer"
 							target="_blank"
@@ -471,7 +471,7 @@ function AuthLoginCard({
 					</div>
 				) : null}
 				{session.output === undefined ? null : (
-					<pre className="max-h-36 overflow-auto rounded bg-muted/60 p-2 font-mono text-[11px] whitespace-pre-wrap">
+					<pre className="max-h-36 overflow-auto rounded bg-sunk p-2 font-mono text-[11px] whitespace-pre-wrap">
 						{session.output}
 					</pre>
 				)}
@@ -1297,7 +1297,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 						</>
 					)}
 
-					<div className="mt-4 space-y-2 border-t border-line pt-3">
+					<div className="mt-4 space-y-2 border-t border-border pt-3">
 						<div>
 							<div className="text-xs font-medium">{t.t("custom_packages")}</div>
 							<p className="text-[11px] text-muted-foreground">{t.t("custom_packages_hint")}</p>
@@ -1412,7 +1412,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 							<PreferenceRow label={t.t("profile_preset")}>
-								<span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
+								<span className="inline-flex rounded-full bg-sunk px-2 py-0.5 text-[11px] font-medium">
 									{presetLabel(t.t, activeProfile.preset)}
 								</span>
 							</PreferenceRow>
@@ -1493,7 +1493,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 
-							<div className="mt-5 border-t border-line pt-3">
+							<div className="mt-5 border-t border-border pt-3">
 								<div className="text-[13px] font-medium text-muted-foreground">
 									{t.t("capabilities_security")}
 								</div>
@@ -1597,7 +1597,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 
-							<div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+							<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
 								{isAuthPreset(activeProfile.preset) ? (
 									<Button
 										disabled={

@@ -38,12 +38,12 @@ function Overview({ goal }: { goal: GoalRecord }) {
 				</div>
 				<p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{goal.objective}</p>
 				{goal.summary ? (
-					<p className="mt-2 rounded bg-muted/60 px-2.5 py-1.5 text-muted-foreground">
+					<p className="mt-2 rounded bg-sunk px-2.5 py-1.5 text-muted-foreground">
 						{goal.summary}
 					</p>
 				) : null}
 				{goal.failureReason ? (
-					<p className="mt-2 rounded bg-destructive/10 px-2.5 py-1.5 font-mono text-[11px] text-destructive">
+					<p className="mt-2 rounded bg-destructive-soft px-2.5 py-1.5 font-mono text-[11px] text-destructive">
 						{goal.failureReason}
 					</p>
 				) : null}
@@ -134,7 +134,7 @@ export function GoalInspector({ goal, onClose }: { goal: GoalRecord; onClose: ()
 							"h-7 rounded-lg px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
 							tab === entry.id
 								? "bg-line2 text-ink"
-								: "text-muted-foreground hover:bg-line2/60 hover:text-ink",
+								: "text-muted-foreground hover:bg-hover hover:text-ink",
 						)}
 					>
 						{entry.label}

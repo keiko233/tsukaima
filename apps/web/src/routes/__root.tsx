@@ -22,7 +22,7 @@ function RootLayout() {
 			<div className="grid h-dvh place-items-center bg-background">
 				<div
 					aria-label="Loading"
-					className="size-6 animate-spin rounded-full border-2 border-border border-t-foreground"
+					className="size-6 animate-spin rounded-full border-2 border-border border-t-ink"
 				/>
 			</div>
 		);

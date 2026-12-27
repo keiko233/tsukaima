@@ -103,11 +103,11 @@ function StepRow({
 	readonly payload: GoalStepEventPayload;
 }) {
 	return (
-		<div className="space-y-1 border-b border-border/50 py-2 text-xs last:border-b-0">
+		<div className="space-y-1 border-b border-border py-2 text-xs last:border-b-0">
 			<div className="flex flex-wrap items-center gap-1.5">
 				<span className="font-mono text-[10px] text-muted-foreground">#{event.seq}</span>
 				<SourceBadge source={payload.source} />
-				<span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+				<span className="inline-flex items-center gap-1 rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px]">
 					{kindIcon(payload.kind)}
 					{kindLabel(payload.kind)}
 				</span>
@@ -147,7 +147,7 @@ function StepRow({
 					</span>
 				)}
 				{payload.exitReason === undefined ? null : (
-					<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+					<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
 						{m.goals_trace_exit()}: {payload.exitReason}
 					</span>
 				)}
@@ -159,10 +159,10 @@ function StepRow({
 
 function LifecycleRow({ event }: { readonly event: GoalEvent }) {
 	return (
-		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-xs last:border-b-0">
+		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-xs last:border-b-0">
 			<div className="flex items-center gap-2">
 				<span className="font-mono text-[10px] text-muted-foreground">#{event.seq}</span>
-				<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+				<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[10px]">
 					{event.eventType}
 				</span>
 				<span className="text-[11px] text-muted-foreground">{event.actorKind}</span>
@@ -242,12 +242,12 @@ export function GoalFastPathModelHeader(props: GoalFastPathModelHeaderProps) {
 	const resolved = resolveFastPathModelAttribution(props);
 	return (
 		<div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-			<Zap aria-hidden="true" className="size-3 text-primary" />
+			<Zap aria-hidden="true" className="size-3 text-accent-ink" />
 			<span>{m.goals_fast_path_model()}:</span>
 			{resolved === undefined ? (
 				<span>{m.goals_fast_path_model_unconfigured()}</span>
 			) : (
-				<span className="text-foreground">
+				<span className="text-ink">
 					{resolved.providerId}/{resolved.modelId}
 					{resolved.source === undefined ? "" : ` · ${resolved.source}`}
 				</span>

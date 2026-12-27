@@ -28,7 +28,7 @@ export function EditorialTabsList({
 	...props
 }: ComponentProps<typeof TabsList> & { className?: string }) {
 	return (
-		<TabsList {...props} className={cn("flex flex-wrap gap-x-1 border-b border-line", className)} />
+		<TabsList {...props} className={cn("flex flex-wrap gap-x-1 border-b border-border", className)} />
 	);
 }
 

@@ -62,7 +62,7 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 				</span>
 			</Link>
 			{problem === null ? null : (
-				<span className={cn("text-xs", problem.tone === "amber" ? "text-amber" : "text-terra")}>
+				<span className={cn("text-xs", problem.tone === "amber" ? "text-warning" : "text-destructive")}>
 					{problem.text}
 				</span>
 			)}
@@ -142,7 +142,7 @@ export function PluginListPage({
 							<Skeleton className="h-14 w-full" />
 						</div>
 					) : pluginsQuery.isError ? (
-						<p className="text-sm text-terra">{pluginsQuery.error.message}</p>
+						<p className="text-sm text-destructive">{pluginsQuery.error.message}</p>
 					) : grouped.length === 0 ? (
 						<p className="py-8 text-center text-[13px] text-muted-foreground">
 							{search.length === 0 ? m.plugins_empty() : m.plugins_no_matches()}

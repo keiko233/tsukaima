@@ -51,8 +51,8 @@ function MenuAction({
 			className={cn(
 				"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
 				destructive
-					? "text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10"
-					: "text-foreground hover:bg-muted focus-visible:bg-muted",
+					? "text-destructive hover:bg-destructive-soft focus-visible:bg-destructive-soft"
+					: "text-ink hover:bg-hover focus-visible:bg-hover",
 			)}
 		>
 			<span
@@ -379,7 +379,7 @@ export function ChatTree({
 							.toSorted((left, right) => right.occurredAt.localeCompare(left.occurredAt))[0];
 						return (
 							<div key={chat.id} role="treeitem" aria-expanded={expandedNow} className="mb-0.5">
-								<div className="group flex min-h-12 items-center rounded-lg pr-0.5 transition-colors hover:bg-line2/60">
+								<div className="group flex min-h-12 items-center rounded-lg pr-0.5 transition-colors hover:bg-hover">
 									<button
 										type="button"
 										onClick={() => toggleExpanded(chat.id)}
@@ -424,7 +424,7 @@ export function ChatTree({
 													key={session.id}
 													className={cn(
 														"group/session flex min-h-10 items-center rounded-lg pr-0.5 transition-colors",
-														active ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
+														active ? "bg-line2 text-ink" : "text-ink hover:bg-hover",
 													)}
 												>
 													<button

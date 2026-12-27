@@ -62,7 +62,7 @@ function DefaultPreview({ item }: { item: PreviewRailItem }) {
 			data-slot="preview-rail-card"
 			className="rounded-2xl border border-border bg-card p-4 shadow-sm"
 		>
-			<p data-slot="preview-rail-title" className="font-medium text-card-foreground">
+			<p data-slot="preview-rail-title" className="font-medium text-ink">
 				{item.label}
 			</p>
 			{item.description ? (
@@ -186,7 +186,7 @@ export function PreviewRail({
 								className={cn(
 									"block bg-current",
 									isHorizontal ? "h-12 w-0.5 origin-bottom" : "h-0.5 w-12 origin-left",
-									highlighted ? "text-foreground" : undefined,
+									highlighted ? "text-ink" : undefined,
 								)}
 							/>
 						</>

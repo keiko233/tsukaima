@@ -10,8 +10,8 @@ function navItemClass(active: boolean): string {
 	return cn(
 		"group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors",
 		active
-			? "bg-muted font-medium text-foreground"
-			: "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+			? "bg-sunk font-medium text-ink"
+			: "text-muted-foreground hover:bg-hover hover:text-ink",
 	);
 }
 
@@ -95,7 +95,7 @@ export function SpeechSidebar() {
 				</div>
 			</div>
 
-			<div className="border-t border-border/70 pt-3">
+			<div className="border-t border-border pt-3">
 				<div className="mb-1.5 flex items-center justify-between px-2.5">
 					<span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
 						{t.t("sidebar_profiles")}

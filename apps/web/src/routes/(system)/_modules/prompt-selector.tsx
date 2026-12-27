@@ -92,7 +92,7 @@ export function ActionBar({ children, dirty }: { children: ReactNode; dirty: boo
 				dirty ? "sticky bottom-0 z-10 bg-background" : ""
 			}`}
 		>
-			<span aria-live="polite" className="text-xs text-amber">
+			<span aria-live="polite" className="text-xs text-warning">
 				{dirty ? m.settings_unsaved_changes() : null}
 			</span>
 			<div className="flex flex-wrap items-center gap-2">{children}</div>

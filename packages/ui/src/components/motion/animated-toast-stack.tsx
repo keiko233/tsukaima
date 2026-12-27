@@ -103,11 +103,11 @@ const STATUS_ICON: Record<ToastStatus, LucideIcon> = {
 };
 
 const STATUS_CLASS: Record<ToastStatus, string> = {
-	neutral: "text-muted-foreground bg-muted/60",
-	info: "text-primary bg-muted",
-	loading: "text-primary bg-muted",
+	neutral: "text-muted-foreground bg-sunk",
+	info: "text-accent-ink bg-sunk",
+	loading: "text-accent-ink bg-sunk",
 	success: "text-emerald-600 bg-emerald-500/10 dark:text-emerald-400",
-	error: "text-destructive bg-destructive/10",
+	error: "text-destructive bg-destructive-soft",
 };
 
 const POSITION_CLASS: Record<ToastPosition, string> = {
@@ -367,7 +367,7 @@ const ToastItem = memo(function ToastItem({
 		>
 			<div
 				className={cn(
-					"relative overflow-hidden rounded-2xl border border-border bg-card/95 p-3 shadow-2xl backdrop-blur-xl",
+					"relative overflow-hidden rounded-2xl border border-border bg-card p-3 shadow-2xl backdrop-blur-xl",
 					classNames?.surface,
 				)}
 			>
@@ -419,7 +419,7 @@ const ToastItem = memo(function ToastItem({
 								>
 									<p
 										className={cn(
-											"truncate text-sm font-medium leading-5 text-foreground",
+											"truncate text-sm font-medium leading-5 text-ink",
 											classNames?.title,
 										)}
 									>
@@ -443,7 +443,7 @@ const ToastItem = memo(function ToastItem({
 									type="button"
 									onClick={() => toast.action?.onClick(toast)}
 									className={cn(
-										"mt-2 inline-flex h-7 items-center rounded-full bg-muted/80 px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted",
+										"mt-2 inline-flex h-7 items-center rounded-full bg-sunk px-3 text-xs font-medium text-ink transition-colors hover:bg-hover",
 										classNames?.action,
 									)}
 								>
@@ -458,7 +458,7 @@ const ToastItem = memo(function ToastItem({
 								onClick={() => onDismiss?.(toast.id)}
 								aria-label={dismissLabel}
 								className={cn(
-									"inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground",
+									"inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hover hover:text-ink",
 									classNames?.close,
 								)}
 							>

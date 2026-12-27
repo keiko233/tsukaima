@@ -37,7 +37,7 @@ export function MemoriesSidebar({ onNavigate }: { readonly onNavigate: () => voi
 				{m.nav_memories()}
 			</h1>
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				<div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-wider text-faint uppercase">
+				<div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
 					{m.memories_sidebar_review()}
 				</div>
 				<ul className="space-y-px">
@@ -47,7 +47,7 @@ export function MemoriesSidebar({ onNavigate }: { readonly onNavigate: () => voi
 							search={{}}
 							onClick={onNavigate}
 							className={cn(
-								"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-line2/60 hover:text-ink",
+								"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 								activeScope === "" && activeStatus === "" && "bg-line2 font-medium text-ink",
 							)}
 						>
@@ -61,14 +61,14 @@ export function MemoriesSidebar({ onNavigate }: { readonly onNavigate: () => voi
 							search={{ status: "pending" }}
 							onClick={onNavigate}
 							className={cn(
-								"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-line2/60 hover:text-ink",
+								"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 								activeStatus === "pending" && "bg-line2 font-medium text-ink",
 							)}
 						>
-							<Clock aria-hidden="true" className="size-3.5 shrink-0 text-amber" />
+							<Clock aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
 							<span className="min-w-0 flex-1 truncate">{m.memories_sidebar_pending()}</span>
 							{pendingCount > 0 ? (
-								<span className="rounded-full bg-amber/15 px-1.5 font-mono text-[10.5px] text-amber tabular-nums">
+								<span className="rounded-full bg-warning-soft px-1.5 font-mono text-[10.5px] text-warning tabular-nums">
 									{formatPendingMemoryBadge(pendingCount)}
 								</span>
 							) : null}
@@ -77,7 +77,7 @@ export function MemoriesSidebar({ onNavigate }: { readonly onNavigate: () => voi
 				</ul>
 
 				<div className="mx-2.5 my-2.5 h-px bg-border" aria-hidden="true" />
-				<div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-wider text-faint uppercase">
+				<div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
 					{m.memories_sidebar_scopes()}
 				</div>
 				<ul className="space-y-px">
@@ -90,7 +90,7 @@ export function MemoriesSidebar({ onNavigate }: { readonly onNavigate: () => voi
 									search={{ scope }}
 									onClick={onNavigate}
 									className={cn(
-										"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-line2/60 hover:text-ink",
+										"flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[13px] text-ink-soft transition-colors hover:bg-hover hover:text-ink",
 										selected && "bg-line2 font-medium text-ink",
 									)}
 								>

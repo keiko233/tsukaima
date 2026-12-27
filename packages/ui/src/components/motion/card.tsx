@@ -13,7 +13,7 @@ const CardSizeContext = createContext<CardSize>("default");
 
 const VARIANT_CLASS: Record<CardVariant, string> = {
 	outlined: "border-border bg-background",
-	muted: "border-transparent bg-muted",
+	muted: "border-transparent bg-sunk",
 };
 
 // Each part pads itself on the inline axis, so a part can be left out without
@@ -112,13 +112,13 @@ export function Card({
 				data-slot="card"
 				data-selected={selected || undefined}
 				className={cn(
-					"relative flex flex-col rounded-2xl border text-card-foreground",
+					"relative flex flex-col rounded-2xl border text-ink",
 					"transition-[border-color,box-shadow,background-color] duration-200",
 					VARIANT_CLASS[variant],
 					ROOT_SIZE_CLASS[size],
 					interactive &&
-						"cursor-pointer hover:border-border-strong has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground",
-					selected && "border-primary shadow-[0_0_0_1px_var(--primary)] hover:border-primary",
+						"cursor-pointer hover:border-line2 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
+					selected && "border-primary shadow-[0_0_0_1px_var(--color-primary)] hover:border-primary",
 					className,
 				)}
 			>
@@ -157,7 +157,7 @@ export function CardTitle({ as: Tag = "div", className, ...props }: CardTitlePro
 		<Tag
 			{...props}
 			data-slot="card-title"
-			className={cn("text-[13.5px] leading-snug font-semibold text-foreground", className)}
+			className={cn("text-[13.5px] leading-snug font-semibold text-ink", className)}
 		/>
 	);
 }

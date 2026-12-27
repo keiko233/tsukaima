@@ -9,9 +9,9 @@ import { m } from "@/paraglide/messages";
 
 function gitStatusClass(status: string): string {
 	const code = status.trim();
-	if (code.startsWith("D")) return "text-terra";
-	if (code.startsWith("A") || code === "??") return "text-sage";
-	if (code.startsWith("M")) return "text-amber";
+	if (code.startsWith("D")) return "text-destructive";
+	if (code.startsWith("A") || code === "??") return "text-success";
+	if (code.startsWith("M")) return "text-warning";
 	return "text-muted-foreground";
 }
 
@@ -78,7 +78,7 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 							title={item.path}
 							aria-pressed={item.path === selected?.path}
 							onClick={() => setPath(item.path)}
-							className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-muted aria-pressed:bg-muted"
+							className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-hover aria-pressed:bg-sunk"
 						>
 							<span
 								className={cn("w-5 shrink-0 whitespace-pre font-mono", gitStatusClass(item.status))}

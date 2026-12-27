@@ -150,7 +150,7 @@ export function SessionModelView({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pt-2.5 pb-3">
 				<div className="space-y-0.5">
-					<h3 className="text-xs font-semibold text-foreground">{m.model_section_title()}</h3>
+					<h3 className="text-xs font-semibold text-ink">{m.model_section_title()}</h3>
 				</div>
 
 				<Field
@@ -218,7 +218,7 @@ export function SessionModelView({
 					</EditorialSelect>
 				</Field>
 			</div>
-			<div className="shrink-0 border-t border-border/70 bg-background/80 px-3 py-2">
+			<div className="shrink-0 border-t border-border bg-background px-3 py-2">
 				<div className="flex items-center justify-between gap-2">
 					<span className="text-[11px] text-muted-foreground">
 						{dirty ? m.policy_unsaved() : ""}

@@ -121,11 +121,11 @@ function SpeechOverviewPanel() {
 					{backends.map((backend) => (
 						<div
 							key={backend.id}
-							className="rounded-lg border border-border/70 bg-background/50 p-3 text-xs"
+							className="rounded-lg border border-border bg-background p-3 text-xs"
 						>
 							<div className="flex items-center justify-between gap-2">
 								<span className="text-sm font-medium">{backend.name}</span>
-								<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+								<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[11px]">
 									{backend.driver}
 								</span>
 							</div>

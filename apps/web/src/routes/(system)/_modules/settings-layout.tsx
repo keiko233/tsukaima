@@ -64,7 +64,7 @@ export function SettingsSidebar({ onNavigate }: { readonly onNavigate: () => voi
 											onClick={onNavigate}
 											className={cn(
 												"flex h-8 w-full items-center rounded-md px-2.5 text-[13px] outline-none transition-colors",
-												"text-ink-soft hover:bg-line2/60 hover:text-ink focus-visible:bg-line2/60 focus-visible:text-ink",
+												"text-ink-soft hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink",
 												selected && "bg-line2 font-medium text-ink",
 											)}
 										>

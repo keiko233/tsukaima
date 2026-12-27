@@ -110,7 +110,7 @@ export function RunSegmentCard({
 					<span className={statusToneClass(tone)}>{runSegmentStatusLabel(status)}</span>
 				)}
 				{durationSeconds === undefined ? null : (
-					<span className="font-mono tabular-nums text-faint">{durationSeconds}s</span>
+					<span className="font-mono tabular-nums text-muted-foreground">{durationSeconds}s</span>
 				)}
 				{hasActivity ? (
 					<button
@@ -128,7 +128,7 @@ export function RunSegmentCard({
 				) : null}
 			</div>
 			{failure === undefined ? null : (
-				<p className="max-w-full text-left text-[12px] leading-5 text-terra">{failure}</p>
+				<p className="max-w-full text-left text-[12px] leading-5 text-destructive">{failure}</p>
 			)}
 			{open && liveTurn !== undefined && liveTurn.parts.length > 0 ? (
 				<LiveTurnPartsView

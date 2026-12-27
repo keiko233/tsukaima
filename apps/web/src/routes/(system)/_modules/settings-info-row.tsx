@@ -23,7 +23,7 @@ export function InfoRow({
 				className={cn(
 					"min-w-0 text-end break-words",
 					mono && "font-mono tabular-nums",
-					tone === "warning" ? "text-amber" : tone === "error" ? "text-terra" : "text-muted-foreground",
+					tone === "warning" ? "text-warning" : tone === "error" ? "text-destructive" : "text-muted-foreground",
 				)}
 			>
 				{children}

@@ -87,7 +87,7 @@ export function Checkbox({
 					"disabled:cursor-not-allowed disabled:opacity-60",
 					showMark
 						? "border-primary bg-primary text-primary-foreground"
-						: "border-muted-foreground/50 bg-background hover:border-muted-foreground",
+						: "border-muted-foreground bg-background hover:border-muted-foreground",
 				)}
 			>
 				<AnimatePresence initial={false}>
@@ -133,7 +133,7 @@ export function Checkbox({
 						<span
 							id={labelId}
 							// Geist sits low in a 20px line; a 16px line lifts the text onto the control.
-							className={cn("text-sm text-foreground", description && "leading-4")}
+							className={cn("text-sm text-ink", description && "leading-4")}
 						>
 							{label}
 						</span>

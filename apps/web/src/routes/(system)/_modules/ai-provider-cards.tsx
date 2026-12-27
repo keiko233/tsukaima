@@ -27,9 +27,9 @@ export function providerProblem(
 }
 
 const TONE_CLASS = {
-	amber: "text-amber",
+	amber: "text-warning",
 	muted: "text-muted-foreground",
-	terra: "text-terra",
+	terra: "text-destructive",
 } as const;
 
 export function ProviderRow({

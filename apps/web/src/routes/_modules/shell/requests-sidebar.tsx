@@ -45,7 +45,7 @@ export function RequestsSidebar({
 				<div className="flex items-center justify-between gap-2">
 					<h1 className="text-sm font-semibold">{m.tab_requests()}</h1>
 					{pendingCount > 0 ? (
-						<span className="grid min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-[10px] leading-4 text-paper">
+						<span className="grid min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-[10px] leading-4 text-background">
 							{pendingCount > 99 ? "99+" : pendingCount}
 						</span>
 					) : null}
@@ -62,7 +62,7 @@ export function RequestsSidebar({
 								"h-7 rounded-lg px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
 								view === value
 									? "bg-line2 text-ink"
-									: "text-muted-foreground hover:bg-line2/60 hover:text-ink",
+									: "text-muted-foreground hover:bg-hover hover:text-ink",
 							)}
 						>
 							{value === "pending" ? m.pending_requests() : m.processed_requests()}

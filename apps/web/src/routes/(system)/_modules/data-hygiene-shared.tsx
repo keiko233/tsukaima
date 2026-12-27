@@ -91,7 +91,7 @@ export function NumberSetting({
 				/>
 			</div>
 			{valid ? null : (
-				<span className="basis-full text-xs text-terra">
+				<span className="basis-full text-xs text-destructive">
 					{m.hygiene_validation_range({
 						min,
 						max,

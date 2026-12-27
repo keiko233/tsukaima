@@ -42,8 +42,8 @@ export function MemoryRows({
 						<span>{memory.status}</span>
 						{memory.pinned ? <Pin className="size-3 text-accent-ink" aria-label="Pinned" /> : null}
 						<span className="tabular-nums">{memory.confidence.toFixed(2)}</span>
-						<span className="min-w-0 truncate text-faint">{memory.id}</span>
-						<span className="ms-auto tabular-nums text-faint">{memory.updatedAt}</span>
+						<span className="min-w-0 truncate text-muted-foreground">{memory.id}</span>
+						<span className="ms-auto tabular-nums text-muted-foreground">{memory.updatedAt}</span>
 					</div>
 					<p className="break-words text-sm text-ink">{memory.summary}</p>
 					{memory.content !== memory.summary ? (

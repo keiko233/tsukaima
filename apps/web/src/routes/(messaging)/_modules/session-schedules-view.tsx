@@ -76,7 +76,7 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 					<h3 className="text-[11.5px] font-semibold">{m.tasks_inspector_tab()}</h3>
 				</div>
 				<Link
-					className="rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+					className="rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:text-ink"
 					search={{ sessionId }}
 					to="/tasks"
 				>
@@ -94,7 +94,7 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 				</div>
 			) : (
 				rows.map((schedule) => (
-					<div key={schedule.id} className="rounded-md border border-border/70 bg-background/50 p-2.5">
+					<div key={schedule.id} className="rounded-md border border-border bg-background p-2.5">
 						<div className="flex items-start justify-between gap-2">
 							<div className="min-w-0">
 								<p className="truncate text-[11.5px] font-medium">{schedule.title}</p>
@@ -137,7 +137,7 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 							</div>
 						</div>
 						<Link
-							className="mt-1.5 inline-block text-[10.5px] text-primary hover:underline"
+							className="mt-1.5 inline-block text-[10.5px] text-accent-ink hover:underline"
 							params={{ scheduleId: schedule.id }}
 							to="/tasks/$scheduleId"
 						>

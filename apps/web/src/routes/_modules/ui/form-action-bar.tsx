@@ -41,7 +41,7 @@ export function FormActionBar({
 				className,
 			)}
 		>
-			<span aria-live="polite" className="text-xs text-amber">
+			<span aria-live="polite" className="text-xs text-warning">
 				{dirty ? (dirtyLabel ?? m.settings_unsaved_changes()) : null}
 			</span>
 			<div className="flex flex-wrap items-center justify-end gap-1.5">

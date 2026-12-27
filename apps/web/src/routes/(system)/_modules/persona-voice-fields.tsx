@@ -150,7 +150,7 @@ export function PersonaVoiceFields(props: {
 	};
 
 	return (
-		<div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/40 p-3">
+		<div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
 					<Volume2 className="size-3.5 text-muted-foreground" />

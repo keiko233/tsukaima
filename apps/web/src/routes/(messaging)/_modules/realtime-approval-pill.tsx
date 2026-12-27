@@ -44,7 +44,7 @@ export function RealtimeApprovalPill(props: RealtimeApprovalPillProps) {
 			aria-label={m.realtime_copilot_approval_title()}
 			className={cn(
 				"space-y-1.5 rounded-lg border p-2.5",
-				control.expired ? "border-border bg-muted/30" : "border-amber-500/40 bg-amber-500/10",
+				control.expired ? "border-border bg-sunk" : "border-amber-500/40 bg-amber-500/10",
 			)}
 		>
 			<div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">

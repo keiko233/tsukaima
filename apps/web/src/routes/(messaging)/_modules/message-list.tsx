@@ -180,7 +180,7 @@ export function MessageList({
 			>
 				{empty ? (
 					<div className="mx-auto flex max-w-sm flex-col items-center px-6 py-16 text-center">
-						<div className="grid size-9 place-items-center rounded-xl bg-muted text-muted-foreground">
+						<div className="grid size-9 place-items-center rounded-xl bg-sunk text-muted-foreground">
 							<StickyNote className="size-4" />
 						</div>
 						<p className="mt-2.5 text-[12.5px] font-medium">{m.messages_empty()}</p>
@@ -228,7 +228,7 @@ export function MessageList({
 					role="status"
 					className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center"
 				>
-					<span className="rounded-full border border-border bg-card/90 px-2.5 py-0.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
+					<span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
 						{m.loading()}
 					</span>
 				</div>

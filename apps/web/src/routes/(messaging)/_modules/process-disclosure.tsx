@@ -56,7 +56,7 @@ function processRows(
 		rows.push({
 			key: `${id}-failure`,
 			node: (
-				<p className="max-w-full px-1.5 text-left text-[12px] leading-5 text-terra">
+				<p className="max-w-full px-1.5 text-left text-[12px] leading-5 text-destructive">
 					{round.failure}
 				</p>
 			),
@@ -233,7 +233,7 @@ export function LazyProcessDisclosure({
 			{loadError === undefined ? null : (
 				<div
 					role="alert"
-					className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-[12px] text-terra"
+					className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-[12px] text-destructive"
 				>
 					<span className="min-w-0 truncate">
 						{m.run_steps_load_failed()}

@@ -181,7 +181,7 @@ export function StickerInspector(props: {
 		<aside className="flex flex-col gap-4 border border-border bg-background p-4 lg:sticky lg:top-4">
 			<div className="flex items-start justify-between gap-2">
 				<div className="min-w-0">
-					<div className="truncate text-[13px] font-medium text-foreground">{item.name}</div>
+					<div className="truncate text-[13px] font-medium text-ink">{item.name}</div>
 					<div className="mt-0.5 text-[11px] text-muted-foreground">
 						{t.t("item_usage", { count: String(item.useCount) })} · {t.t("item_score")}{" "}
 						{item.score.toFixed(2)}
@@ -192,20 +192,20 @@ export function StickerInspector(props: {
 				</Button>
 			</div>
 
-			<div className="flex h-44 items-center justify-center border border-border/80 bg-muted/25 p-3">
+			<div className="flex h-44 items-center justify-center border border-border bg-sunk p-3">
 				<StickerMediaPreview dataBase64={preview} failed={previewFailed} item={item} size="lg" />
 			</div>
 
 			{item.semantic !== undefined ? (
-				<div className="border-t border-border/70 pt-2.5 text-[11px] text-muted-foreground">
-					<span className="font-medium text-foreground/80">{t.t("semantic_source")}:</span>{" "}
+				<div className="border-t border-border pt-2.5 text-[11px] text-muted-foreground">
+					<span className="font-medium text-ink">{t.t("semantic_source")}:</span>{" "}
 					{item.semantic.source} ({item.semantic.confidence.toFixed(2)})
 					{item.semantic.labels.length > 0 ? (
 						<div className="mt-1.5 flex flex-wrap gap-1">
 							{item.semantic.labels.map((label) => (
 								<span
 									key={label}
-									className="border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] text-foreground/80"
+									className="border border-border bg-sunk px-1.5 py-0.5 text-[10px] text-ink"
 								>
 									{label}
 								</span>
@@ -215,7 +215,7 @@ export function StickerInspector(props: {
 				</div>
 			) : null}
 
-			<div className="space-y-3 border-t border-border/70 pt-3">
+			<div className="space-y-3 border-t border-border pt-3">
 				<Field label={t.t("item_pack")}>
 					<FieldSelect
 						label={t.t("item_pack")}
@@ -252,7 +252,7 @@ export function StickerInspector(props: {
 				</PreferenceRow>
 			</div>
 
-			<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+			<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
 				<Button
 					disabled={saving || deleting}
 					leadingIcon={<Save />}
@@ -347,7 +347,7 @@ export function PackHeaderEditor(props: {
 	};
 
 	return (
-		<div className="space-y-3 border border-border bg-muted/15 p-4">
+		<div className="space-y-3 border border-border bg-sunk p-4">
 			<div className="grid gap-3 sm:grid-cols-3">
 				<Field label={t.t("pack_name")}>
 					<Input aria-label={t.t("pack_name")} value={name} onChange={setName} />

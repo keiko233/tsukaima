@@ -62,11 +62,11 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 	};
 
 	return (
-		<div className="space-y-2 rounded-lg border border-border/70 p-3">
+		<div className="space-y-2 rounded-lg border border-border p-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
 					<div className="flex items-center gap-1.5 text-xs font-medium">
-						<Terminal className="size-3.5 text-primary" />
+						<Terminal className="size-3.5 text-accent-ink" />
 						{t.t("ssh_install_command_title")}
 					</div>
 					<p className="text-[11px] text-muted-foreground">{t.t("ssh_install_command_hint")}</p>

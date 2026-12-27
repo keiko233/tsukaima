@@ -83,7 +83,7 @@ export function InlineError({
 	return (
 		<div
 			role="alert"
-			className="mx-1.5 my-2.5 rounded-md border border-destructive/25 bg-destructive/5 p-2.5"
+			className="mx-1.5 my-2.5 rounded-md border border-destructive bg-destructive-soft p-2.5"
 		>
 			<p className="text-xs leading-5 text-destructive">{message}</p>
 			{onRetry ? (
@@ -129,7 +129,7 @@ export function rowClass(selected: boolean): string {
 	return cn(
 		"flex min-h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors",
 		"focus-visible:ring-2 focus-visible:ring-ring",
-		selected ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
+		selected ? "bg-line2 text-ink" : "text-ink hover:bg-hover",
 	);
 }
 
