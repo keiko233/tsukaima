@@ -359,7 +359,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 										{m.upgrade_mode()}
 									</th>
 									<th scope="col" className="py-2 text-start font-medium">
-										{m.tasks_created()}
+										{m.upgrade_time()}
 									</th>
 								</tr>
 							</thead>

@@ -174,6 +174,7 @@ export function LazyProcessDisclosure({
 }) {
 	const [rounds, setRounds] = useState<ProcessRound[] | undefined>(undefined);
 	const [loading, setLoading] = useState(false);
+	const [loadError, setLoadError] = useState<string | undefined>(undefined);
 
 	if (rounds !== undefined) {
 		return (
@@ -194,12 +195,13 @@ export function LazyProcessDisclosure({
 	const loadRounds = async () => {
 		if (loading) return;
 		setLoading(true);
+		setLoadError(undefined);
 		try {
 			const { client } = await import("@/lib/api");
 			const res = await client.admin.sessions.runSteps({ runSegmentId: segmentId, sessionId });
 			setRounds(runRoundsToProcessRounds(res.rounds ?? [], deliveredTexts));
-		} catch {
-			setRounds([]);
+		} catch (error) {
+			setLoadError(error instanceof Error ? error.message : String(error));
 		} finally {
 			setLoading(false);
 		}
@@ -228,6 +230,25 @@ export function LazyProcessDisclosure({
 				)}
 				<ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
 			</button>
+			{loadError === undefined ? null : (
+				<div
+					role="alert"
+					className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-[12px] text-terra"
+				>
+					<span className="min-w-0 truncate">
+						{m.run_steps_load_failed()}
+						{loadError.length > 0 ? `: ${loadError}` : ""}
+					</span>
+					<button
+						type="button"
+						disabled={loading}
+						onClick={() => void loadRounds()}
+						className="shrink-0 font-medium underline underline-offset-2 hover:text-ink disabled:opacity-50"
+					>
+						{m.retry()}
+					</button>
+				</div>
+			)}
 		</div>
 	);
 }

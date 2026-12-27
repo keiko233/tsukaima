@@ -10,6 +10,7 @@ import { AgentTasksPanel, TasksTabBar } from "../_modules/agent-tasks-panel";
 import { TasksIndexPage } from "../_modules/tasks-page";
 
 export type TasksPageSearch = {
+	create?: boolean;
 	driver?: AgentTaskDriver;
 	sessionId?: string;
 	status?: AgentTaskStatus;
@@ -44,6 +45,9 @@ export const Route = createFileRoute("/(tasks)/tasks/")({
 		const out: TasksPageSearch = {};
 		if (typeof search.sessionId === "string" && search.sessionId.length > 0) {
 			out.sessionId = search.sessionId;
+		}
+		if (search.create === true || search.create === "true" || search.create === "1") {
+			out.create = true;
 		}
 		if (search.tab === "live" || search.tab === "schedules") out.tab = search.tab;
 		if (typeof search.taskId === "string" && search.taskId.length > 0) out.taskId = search.taskId;
