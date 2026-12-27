@@ -391,5 +391,6 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 
 export function hasOpenOverlay(): boolean {
 	if (typeof document === "undefined") return false;
+	// ui-drift-allow F-DR-06: querying open overlay roles for KB-10 shortcut guard, not declaring roles
 	return document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
 }
