@@ -43,7 +43,29 @@ test.describe("component gallery", () => {
 		);
 		await expect(page.locator("html")).toHaveClass(/dark/u);
 		await expect(page.getByRole("heading", { level: 1, name: "组件" })).toBeVisible();
+		await expect(page.locator('[data-gallery="Tokens"]')).toContainText("内容底");
+		await expect(page.locator('[data-gallery="Tokens"]')).toContainText("说明、时间、元信息");
 		expect(lightErrors).toEqual([]);
+	});
+
+	test("updates index aria-current when scrolling to sections", async ({ page }) => {
+		await openGallery(page, "?theme=light&lang=en");
+		const nav = page.getByRole("navigation", { name: "Component index" });
+		await expect(nav.getByRole("link", { name: "Tokens" })).toHaveAttribute(
+			"aria-current",
+			"location",
+		);
+		await page.locator("#states").scrollIntoViewIfNeeded();
+		await expect(nav.getByRole("link", { name: "States" })).toHaveAttribute(
+			"aria-current",
+			"location",
+		);
+		await expect(nav.getByRole("link", { name: "Tokens" })).not.toHaveAttribute("aria-current");
+		await page.locator("#button").scrollIntoViewIfNeeded();
+		await expect(nav.getByRole("link", { name: "Button" })).toHaveAttribute(
+			"aria-current",
+			"location",
+		);
 	});
 
 	test("has no horizontal overflow at 390px in light and dark", async ({ page }) => {

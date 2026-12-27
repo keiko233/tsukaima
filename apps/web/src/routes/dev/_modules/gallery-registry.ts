@@ -25,18 +25,20 @@ import {
 	ToolbarSection,
 } from "./gallery-content-structure";
 import {
-	CheckboxSection,
-	ChipSection,
 	FieldSection,
 	InputSection,
 	NumberInputSection,
+	SelectSection,
+	TextareaSection,
+} from "./gallery-controls-inputs";
+import {
+	CheckboxSection,
+	ChipSection,
 	RadioGroupSection,
 	SegmentedControlSection,
-	SelectSection,
 	SwitchSection,
 	TabsSection,
-	TextareaSection,
-} from "./gallery-controls";
+} from "./gallery-controls-choices";
 import {
 	SizesSection,
 	StatusVocabularySection,
@@ -44,17 +46,19 @@ import {
 	TypeScaleSection,
 } from "./gallery-foundations";
 import {
-	CommandPaletteSection,
 	ConfirmDialogSection,
 	DialogSection,
 	DrawerSection,
+	UnsavedChangesSection,
+} from "./gallery-overlays-dialogs";
+import {
+	CommandPaletteSection,
 	MenuSection,
 	PopoverSection,
 	SaveBarSection,
 	ToastSection,
 	TooltipSection,
-	UnsavedChangesSection,
-} from "./gallery-overlays";
+} from "./gallery-overlays-feedback";
 import { StatesSection } from "./gallery-states";
 import type { GalleryEntry } from "./gallery-types";
 

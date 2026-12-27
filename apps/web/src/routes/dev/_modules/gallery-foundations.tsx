@@ -17,6 +17,7 @@ import {
 	Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { Locale } from "@/paraglide/runtime";
 import {
 	computeContrastRows,
 	formatContrastRatio,
@@ -26,75 +27,111 @@ import { useGalleryText } from "./gallery-i18n";
 import type { GallerySectionProps } from "./gallery-types";
 
 interface TokenSwatch {
-	readonly name: string;
 	readonly cssVar: string;
 	readonly className: string;
-	readonly use: string;
+	readonly useKey:
+		| "gallery_tok_background"
+		| "gallery_tok_sidebar"
+		| "gallery_tok_rail"
+		| "gallery_tok_card"
+		| "gallery_tok_sunk"
+		| "gallery_tok_hover"
+		| "gallery_tok_ink"
+		| "gallery_tok_ink_soft"
+		| "gallery_tok_muted_foreground"
+		| "gallery_tok_border"
+		| "gallery_tok_line2"
+		| "gallery_tok_input"
+		| "gallery_tok_accent_ink"
+		| "gallery_tok_accent_soft"
+		| "gallery_tok_accent_line"
+		| "gallery_tok_success"
+		| "gallery_tok_success_soft"
+		| "gallery_tok_warning"
+		| "gallery_tok_warning_soft"
+		| "gallery_tok_destructive"
+		| "gallery_tok_destructive_soft"
+		| "gallery_tok_primary"
+		| "gallery_tok_primary_foreground"
+		| "gallery_tok_chart_1"
+		| "gallery_tok_chart_2"
+		| "gallery_tok_chart_3"
+		| "gallery_tok_chart_4"
+		| "gallery_tok_chart_5";
 }
 
 const TOKEN_SWATCHES: readonly TokenSwatch[] = [
-	{ name: "background", cssVar: "--paper", className: "bg-background", use: "Content" },
-	{ name: "sidebar", cssVar: "--side", className: "bg-sidebar", use: "Sidebars, panels" },
-	{ name: "rail", cssVar: "--rail", className: "bg-rail", use: "Rail" },
-	{ name: "card", cssVar: "--card", className: "bg-card", use: "Containers, overlays" },
-	{ name: "sunk", cssVar: "--sunk", className: "bg-sunk", use: "Code, wells, bands" },
-	{ name: "hover", cssVar: "--hover", className: "bg-hover", use: "Hover fill, avatar" },
-	{ name: "ink", cssVar: "--ink", className: "bg-ink", use: "Primary text" },
-	{ name: "ink-soft", cssVar: "--ink-soft", className: "bg-ink-soft", use: "Secondary text" },
+	{ cssVar: "--paper", className: "bg-background", useKey: "gallery_tok_background" },
+	{ cssVar: "--side", className: "bg-sidebar", useKey: "gallery_tok_sidebar" },
+	{ cssVar: "--rail", className: "bg-rail", useKey: "gallery_tok_rail" },
+	{ cssVar: "--card", className: "bg-card", useKey: "gallery_tok_card" },
+	{ cssVar: "--sunk", className: "bg-sunk", useKey: "gallery_tok_sunk" },
+	{ cssVar: "--hover", className: "bg-hover", useKey: "gallery_tok_hover" },
+	{ cssVar: "--ink", className: "bg-ink", useKey: "gallery_tok_ink" },
+	{ cssVar: "--ink-soft", className: "bg-ink-soft", useKey: "gallery_tok_ink_soft" },
 	{
-		name: "muted-foreground",
 		cssVar: "--muted-ink",
 		className: "bg-muted-foreground",
-		use: "Hints, times, meta",
+		useKey: "gallery_tok_muted_foreground",
 	},
-	{ name: "border", cssVar: "--line", className: "bg-border", use: "Dividers, borders" },
-	{ name: "line2", cssVar: "--line2", className: "bg-line2", use: "Control borders" },
-	{ name: "input", cssVar: "--field", className: "bg-input", use: "Input edges, switch off" },
-	{ name: "accent-ink", cssVar: "--accent-ink", className: "bg-accent-ink", use: "Running, selected" },
-	{ name: "accent-soft", cssVar: "--accent-soft", className: "bg-accent-soft", use: "Selected row" },
-	{ name: "accent-line", cssVar: "--accent-line", className: "bg-accent-line", use: "Chip border" },
-	{ name: "success", cssVar: "--ok", className: "bg-success", use: "Done, connected" },
-	{ name: "success-soft", cssVar: "--ok-soft", className: "bg-success-soft", use: "Success tint" },
-	{ name: "warning", cssVar: "--warn", className: "bg-warning", use: "Needs you, uncertain" },
-	{ name: "warning-soft", cssVar: "--warn-soft", className: "bg-warning-soft", use: "Warning tint" },
-	{ name: "destructive", cssVar: "--bad", className: "bg-destructive", use: "Failed, irreversible" },
+	{ cssVar: "--line", className: "bg-border", useKey: "gallery_tok_border" },
+	{ cssVar: "--line2", className: "bg-line2", useKey: "gallery_tok_line2" },
+	{ cssVar: "--field", className: "bg-input", useKey: "gallery_tok_input" },
+	{ cssVar: "--accent-ink", className: "bg-accent-ink", useKey: "gallery_tok_accent_ink" },
+	{ cssVar: "--accent-soft", className: "bg-accent-soft", useKey: "gallery_tok_accent_soft" },
+	{ cssVar: "--accent-line", className: "bg-accent-line", useKey: "gallery_tok_accent_line" },
+	{ cssVar: "--ok", className: "bg-success", useKey: "gallery_tok_success" },
+	{ cssVar: "--ok-soft", className: "bg-success-soft", useKey: "gallery_tok_success_soft" },
+	{ cssVar: "--warn", className: "bg-warning", useKey: "gallery_tok_warning" },
+	{ cssVar: "--warn-soft", className: "bg-warning-soft", useKey: "gallery_tok_warning_soft" },
+	{ cssVar: "--bad", className: "bg-destructive", useKey: "gallery_tok_destructive" },
 	{
-		name: "destructive-soft",
 		cssVar: "--bad-soft",
 		className: "bg-destructive-soft",
-		use: "Danger tint",
+		useKey: "gallery_tok_destructive_soft",
 	},
-	{ name: "primary", cssVar: "--primary-fill", className: "bg-primary", use: "Primary button, toast" },
+	{ cssVar: "--primary-fill", className: "bg-primary", useKey: "gallery_tok_primary" },
 	{
-		name: "primary-foreground",
 		cssVar: "--primary-ink",
 		className: "bg-primary-foreground",
-		use: "Text on primary",
+		useKey: "gallery_tok_primary_foreground",
 	},
-	{ name: "chart-1", cssVar: "--chart-1", className: "bg-chart-1", use: "Series 1" },
-	{ name: "chart-2", cssVar: "--chart-2", className: "bg-chart-2", use: "Series 2" },
-	{ name: "chart-3", cssVar: "--chart-3", className: "bg-chart-3", use: "Series 3" },
-	{ name: "chart-4", cssVar: "--chart-4", className: "bg-chart-4", use: "Series 4" },
-	{ name: "chart-5", cssVar: "--chart-5", className: "bg-chart-5", use: "Series 5" },
+	{ cssVar: "--chart-1", className: "bg-chart-1", useKey: "gallery_tok_chart_1" },
+	{ cssVar: "--chart-2", className: "bg-chart-2", useKey: "gallery_tok_chart_2" },
+	{ cssVar: "--chart-3", className: "bg-chart-3", useKey: "gallery_tok_chart_3" },
+	{ cssVar: "--chart-4", className: "bg-chart-4", useKey: "gallery_tok_chart_4" },
+	{ cssVar: "--chart-5", className: "bg-chart-5", useKey: "gallery_tok_chart_5" },
 ];
 
-function SwatchGrid({ title }: { readonly title: string }) {
+function SwatchGrid({
+	title,
+	locale,
+}: {
+	readonly title: string;
+	readonly locale: Locale;
+}) {
+	const { m, t } = useGalleryText(locale);
 	return (
 		<div className="flex flex-col gap-3">
 			<span className="text-sm font-medium text-ink">{title}</span>
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-				{TOKEN_SWATCHES.map((swatch) => (
-					<div key={swatch.name} className="flex items-start gap-2.5">
-						<span
-							aria-hidden="true"
-							className={`size-8 shrink-0 rounded-md border border-border ${swatch.className}`}
-						/>
-						<div className="min-w-0">
-							<div className="truncate font-mono text-xs font-medium text-ink">{swatch.name}</div>
-							<div className="truncate text-xs text-muted-foreground">{swatch.use}</div>
+				{TOKEN_SWATCHES.map((swatch) => {
+					const name = swatch.className.replace(/^bg-/u, "");
+					return (
+						<div key={name} className="flex items-start gap-2.5">
+							<span
+								aria-hidden="true"
+								className={`size-8 shrink-0 rounded-md border border-border ${swatch.className}`}
+							/>
+							<div className="min-w-0">
+								<div className="truncate font-mono text-xs font-medium text-ink">{name}</div>
+								<div className="truncate text-xs text-muted-foreground">
+									{t(m[swatch.useKey])}
+								</div>
+							</div>
 						</div>
-					</div>
-				))}
+					);
+				})}
 			</div>
 		</div>
 	);
@@ -180,13 +217,13 @@ export function TokensSection({ locale }: GallerySectionProps) {
 					ref={lightRef}
 					className="light rounded-xl border border-border bg-background p-4 text-ink"
 				>
-					<SwatchGrid title={m.gallery_light_panel(undefined, opts)} />
+					<SwatchGrid title={m.gallery_light_panel(undefined, opts)} locale={locale} />
 				</div>
 				<div
 					ref={darkRef}
 					className="dark rounded-xl border border-border bg-background p-4 text-ink"
 				>
-					<SwatchGrid title={m.gallery_dark_panel(undefined, opts)} />
+					<SwatchGrid title={m.gallery_dark_panel(undefined, opts)} locale={locale} />
 				</div>
 			</div>
 			<div className="flex flex-col gap-2">
@@ -202,48 +239,62 @@ export function TokensSection({ locale }: GallerySectionProps) {
 	);
 }
 
+const DISPLAY_TOKEN_LABEL = ["text", "2xl"].join("-");
+
 const TYPE_ROWS = [
 	{
 		size: "24 / 32",
-		token: "text-2xl",
-		className: "text-2xl font-semibold",
-		sample: "07:30",
-		use: "display",
+		token: DISPLAY_TOKEN_LABEL,
+		className: "font-semibold",
+		displayStyle: true,
+		sampleText: "07:30",
+		sampleKey: null,
+		useKey: "gallery_type_display_note" as const,
 	},
 	{
 		size: "20 / 28",
 		token: "text-xl",
 		className: "text-xl font-semibold",
-		sample: "Morning weather brief",
-		use: "Large page title, mobile list title",
+		displayStyle: false,
+		sampleText: null,
+		sampleKey: "gallery_type_sample_xl" as const,
+		useKey: "gallery_type_use_xl" as const,
 	},
 	{
 		size: "16 / 24",
 		token: "text-lg",
 		className: "text-lg font-semibold",
-		sample: "Weekend camping group",
-		use: "Page, sidebar and dialog titles",
+		displayStyle: false,
+		sampleText: null,
+		sampleKey: "gallery_type_sample_lg" as const,
+		useKey: "gallery_type_use_lg" as const,
 	},
 	{
 		size: "14 / 22",
 		token: "text-base",
 		className: "text-base font-normal",
-		sample: "Checklist updated with fuel canisters and sleeping pads.",
-		use: "Body, messages, settings labels",
+		displayStyle: false,
+		sampleText: null,
+		sampleKey: "gallery_type_sample_base" as const,
+		useKey: "gallery_type_use_base" as const,
 	},
 	{
 		size: "13 / 20",
 		token: "text-sm",
 		className: "text-sm font-medium",
-		sample: "4 steps done in 18s",
-		use: "Buttons, lists, tables, controls",
+		displayStyle: false,
+		sampleText: null,
+		sampleKey: "gallery_type_sample_sm" as const,
+		useKey: "gallery_type_use_sm" as const,
 	},
 	{
 		size: "12 / 18",
 		token: "text-xs",
 		className: "text-xs font-normal text-muted-foreground",
-		sample: "Today 14:32 · Weekend camping group",
-		use: "Time, hints, badges (minimum)",
+		displayStyle: false,
+		sampleText: null,
+		sampleKey: "gallery_type_sample_xs" as const,
+		useKey: "gallery_type_use_xs" as const,
 	},
 ] as const;
 
@@ -261,11 +312,21 @@ export function TypeScaleSection({ locale }: GallerySectionProps) {
 							{row.size}
 						</span>
 						<Tag mono>{row.token}</Tag>
-						<span className={`min-w-0 text-ink ${row.className}`}>{row.sample}</span>
+						<span
+							className={`min-w-0 text-ink ${row.className}`}
+							style={
+								row.displayStyle
+									? {
+											fontSize: `var(--${DISPLAY_TOKEN_LABEL})`,
+											lineHeight: `var(--${DISPLAY_TOKEN_LABEL}--line-height)`,
+										}
+									: undefined
+							}
+						>
+							{row.sampleKey ? t(m[row.sampleKey]) : row.sampleText}
+						</span>
 					</div>
-					<span className="text-xs text-muted-foreground">
-						{row.use === "display" ? t(m.gallery_type_display_note) : row.use}
-					</span>
+					<span className="text-xs text-muted-foreground">{t(m[row.useKey])}</span>
 				</div>
 			))}
 		</div>

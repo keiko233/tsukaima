@@ -17,7 +17,7 @@ import {
 	cn,
 } from "@tsukaima/ui";
 import { Check, Link2, Menu, Search, SearchX } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyThemePreference, resolveTheme } from "@/lib/theme";
 import { buildUiMessages } from "@/lib/ui-messages";
 import { getLocale, type Locale } from "@/paraglide/runtime";
@@ -92,6 +92,7 @@ function GalleryIndexList({
 										render={
 											<a
 												href={`#${entry.id}`}
+												aria-current={activeId === entry.id ? "location" : undefined}
 												onClick={(event) => {
 													event.preventDefault();
 													onSelect(entry);
@@ -120,6 +121,8 @@ export function ComponentGalleryPage() {
 	});
 	const [indexOpen, setIndexOpen] = useState(false);
 	const [copiedId, setCopiedId] = useState<string | null>(null);
+	const scrollContainerRef = useRef<HTMLDivElement>(null);
+	const lockActiveUntilRef = useRef(0);
 
 	const theme: GalleryTheme = search.theme ?? resolveTheme();
 	const width: GalleryWidth = search.width ?? "desktop";
@@ -187,17 +190,72 @@ export function ComponentGalleryPage() {
 	);
 
 	useEffect(() => {
-		const hash = window.location.hash.replace(/^#/u, "");
-		if (!hash) return;
-		const target = document.getElementById(hash);
-		if (target) {
-			setActiveId(hash);
-			target.scrollIntoView({ block: "start" });
-		}
+		const syncFromHash = () => {
+			const hash = window.location.hash.replace(/^#/u, "");
+			if (!hash) return;
+			const target = document.getElementById(hash);
+			if (target) {
+				setActiveId(hash);
+				lockActiveUntilRef.current = Date.now() + 250;
+				target.scrollIntoView({ block: "start" });
+			}
+		};
+		syncFromHash();
+		window.addEventListener("hashchange", syncFromHash);
+		return () => window.removeEventListener("hashchange", syncFromHash);
 	}, []);
+
+	useEffect(() => {
+		const container = scrollContainerRef.current;
+		if (!container || filteredEntries.length === 0) return;
+
+		const pickActive = () => {
+			if (Date.now() < lockActiveUntilRef.current) return;
+			const containerRect = container.getBoundingClientRect();
+			const threshold = containerRect.top + 80;
+			let current = filteredEntries[0]?.id ?? "";
+
+			if (container.scrollTop + container.clientHeight >= container.scrollHeight - 4) {
+				current = filteredEntries[filteredEntries.length - 1]?.id ?? current;
+			} else {
+				for (const entry of filteredEntries) {
+					const el = document.getElementById(entry.id);
+					if (!el) continue;
+					if (el.getBoundingClientRect().top <= threshold) {
+						current = entry.id;
+					} else {
+						break;
+					}
+				}
+			}
+
+			if (current) setActiveId((prev) => (prev === current ? prev : current));
+		};
+
+		const observer = new IntersectionObserver(
+			() => pickActive(),
+			{
+				root: container,
+				rootMargin: "0px 0px -65% 0px",
+				threshold: [0, 0.1, 1],
+			},
+		);
+
+		for (const entry of filteredEntries) {
+			const el = document.getElementById(entry.id);
+			if (el) observer.observe(el);
+		}
+
+		container.addEventListener("scroll", pickActive, { passive: true });
+		return () => {
+			observer.disconnect();
+			container.removeEventListener("scroll", pickActive);
+		};
+	}, [filteredEntries]);
 
 	const handleSelectEntry = (entry: GalleryEntry) => {
 		setActiveId(entry.id);
+		lockActiveUntilRef.current = Date.now() + 250;
 		setIndexOpen(false);
 		window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${entry.id}`);
 		document.getElementById(entry.id)?.scrollIntoView({ block: "start" });
@@ -278,7 +336,10 @@ export function ComponentGalleryPage() {
 							</div>
 						</header>
 
-						<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 md:px-6">
+						<div
+							ref={scrollContainerRef}
+							className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 md:px-6"
+						>
 							<div
 								className={cn(
 									"mx-auto flex min-w-0 flex-col gap-10 pb-16",

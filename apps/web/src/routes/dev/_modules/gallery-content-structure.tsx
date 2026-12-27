@@ -122,7 +122,7 @@ export function ListRowSection({ locale }: GallerySectionProps) {
 					leading={<Inbox className="size-4" />}
 					title={t(m.gallery_demo_list_row_nav)}
 					meta="4"
-					render={<button type="button" />}
+					render={<a href="#list-row" onClick={(event) => event.preventDefault()} />}
 				/>
 				<ListRow
 					variant="item"
@@ -131,7 +131,7 @@ export function ListRowSection({ locale }: GallerySectionProps) {
 					description={t(m.gallery_demo_list_row_item_desc)}
 					meta={t(m.gallery_demo_meta_today)}
 					actions={<IconButton size="sm" label={t(m.gallery_action_more)} icon={<Ellipsis />} />}
-					render={<button type="button" />}
+					render={<a href="#list-row" onClick={(event) => event.preventDefault()} />}
 				/>
 			</ul>
 			<div className="border-t border-border">
@@ -142,7 +142,7 @@ export function ListRowSection({ locale }: GallerySectionProps) {
 					description={t(m.gallery_demo_list_row_page_desc)}
 					meta={t(m.gallery_demo_meta_tomorrow)}
 					status={<Tag>{t(m.gallery_demo_tag_local)}</Tag>}
-					render={<button type="button" />}
+					render={<a href="#list-row" onClick={(event) => event.preventDefault()} />}
 				/>
 			</div>
 		</div>
