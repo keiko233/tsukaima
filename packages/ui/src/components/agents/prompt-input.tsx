@@ -21,11 +21,11 @@ import {
 	MorphPopoverTrigger,
 } from "@tsukaima/ui/components/motion/popover-morph";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-} from "@tsukaima/ui/components/editorial/select";
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+} from "@tsukaima/ui/components/select";
 import { SPRING_SWAP } from "@tsukaima/ui/lib/ease";
 import { useMessages } from "@tsukaima/ui/lib/i18n";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -266,13 +266,13 @@ export function PromptInput({
 				) : null}
 				{leadingAction}
 				{models.length ? (
-					<EditorialSelect
+					<Select
 						value={currentModelValue}
 						onValueChange={setModel}
 						disabled={disabled || loading}
 						className="min-w-0"
 					>
-						<EditorialSelectTrigger
+						<SelectTrigger
 							aria-label={t("chooseModel")}
 							className="h-7 w-auto max-w-52 rounded-md border-0 bg-transparent px-1.5 py-0 text-xs hover:bg-hover"
 						>
@@ -286,10 +286,10 @@ export function PromptInput({
 									{currentModel?.label ?? t("chooseModel")}
 								</span>
 							</span>
-						</EditorialSelectTrigger>
-						<EditorialSelectContent align="start" className="w-52 shadow-none">
+						</SelectTrigger>
+						<SelectContent align="start" className="w-52 shadow-none">
 							{models.map((option) => (
-								<EditorialSelectItem
+								<SelectItem
 									key={option.value}
 									value={option.value}
 									{...(option.disabled === undefined ? {} : { disabled: option.disabled })}
@@ -303,10 +303,10 @@ export function PromptInput({
 										) : null}
 										<span className="min-w-0 truncate text-base text-ink">{option.label}</span>
 									</span>
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				) : null}
 
 				<Button

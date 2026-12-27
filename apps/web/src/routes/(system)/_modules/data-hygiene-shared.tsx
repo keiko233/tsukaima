@@ -3,10 +3,10 @@
 import { Link } from "@tanstack/react-router";
 import type { DataHygieneScope, DataHygieneSpawnOutput } from "@tsukaima/contracts";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	NumberInput,
 	PreferenceRow,
@@ -118,12 +118,12 @@ export function SelectSetting<Value extends string>({
 }) {
 	return (
 		<PreferenceRow label={label} htmlFor={id}>
-			<EditorialSelect value={value} onValueChange={onChange}>
-				<EditorialSelectTrigger className="w-full" id={id}>
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger className="w-full" id={id}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>{children}</SelectContent>
+			</Select>
 		</PreferenceRow>
 	);
 }

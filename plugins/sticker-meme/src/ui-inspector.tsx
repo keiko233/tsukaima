@@ -4,7 +4,11 @@ import {
 	Button,
 	Switch,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PreferenceRow,
 	ProgressBar,
@@ -217,15 +221,21 @@ export function StickerInspector(props: {
 
 			<div className="space-y-3 border-t border-border pt-3">
 				<Field label={t.t("item_pack")}>
-					<FieldSelect
-						label={t.t("item_pack")}
-						options={[
+					<Select value={hasValidPack ? packId : ""} onValueChange={setPackId}>
+						<SelectTrigger aria-label={t.t("item_pack")}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{([
 							...(hasValidPack ? [] : [{ label: t.t("uncategorized_pack_name"), value: "" }]),
 							...packs.map((pack) => ({ label: pack.name, value: pack.id })),
-						]}
-						value={hasValidPack ? packId : ""}
-						onChange={setPackId}
-					/>
+						]).map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</Field>
 				<Field label={t.t("item_name")}>
 					<Input aria-label={t.t("item_name")} value={name} onChange={setName} />

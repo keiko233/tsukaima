@@ -19,11 +19,11 @@ import {
 	EditorialPopoverDescription,
 	EditorialPopoverTitle,
 	EditorialPopoverTrigger,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	Tabs,
 	TabsContent,
@@ -88,17 +88,17 @@ describe("editorial server rendering", () => {
 
 	test("renders a composed select's localized value before the popup opens", () => {
 		const html = renderToStaticMarkup(
-			<EditorialSelect defaultValue="paper">
-				<EditorialSelectTrigger aria-label="Theme">
-					<EditorialSelectValue placeholder="Choose a theme" />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>
-					<EditorialSelectItem value="paper">Warm Paper</EditorialSelectItem>
-					<EditorialSelectItem value="ink" label="Deep Ink">
+			<Select defaultValue="paper">
+				<SelectTrigger aria-label="Theme">
+					<SelectValue placeholder="Choose a theme" />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem value="paper">Warm Paper</SelectItem>
+					<SelectItem value="ink" label="Deep Ink">
 						<span>Deep Ink</span>
-					</EditorialSelectItem>
-				</EditorialSelectContent>
-			</EditorialSelect>,
+					</SelectItem>
+				</SelectContent>
+			</Select>,
 		);
 		expect(html).toContain('aria-label="Theme"');
 		expect(html).toContain('aria-expanded="false"');

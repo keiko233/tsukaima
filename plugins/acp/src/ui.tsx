@@ -4,11 +4,11 @@ import {
 	Alert,
 	Button,
 	CompactModelRow,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	EmptyState,
 	Field,
@@ -667,21 +667,21 @@ function ModelRow({
 					/>
 				</Field>
 				<Field label={t.t("default_effort")}>
-					<EditorialSelect<AcpReasoningLevel>
+					<Select<AcpReasoningLevel>
 						value={model.defaultReasoningLevel}
 						onValueChange={(value) => onChange({ ...model, defaultReasoningLevel: value })}
 					>
-						<EditorialSelectTrigger aria-label={t.t("default_effort")} className="w-full">
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
+						<SelectTrigger aria-label={t.t("default_effort")} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
 							{reasoningLevels.map((level) => (
-								<EditorialSelectItem key={level} value={level}>
+								<SelectItem key={level} value={level}>
 									{effortLabel(t.t, level)}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</Field>
 			</div>
 		</CompactModelRow>
@@ -1365,27 +1365,27 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 						<>
 							<PreferenceRow label={t.t("profile_select")}>
 								<div className="flex items-center gap-2">
-									<EditorialSelect
+									<Select
 										value={activeProfileId}
 										onValueChange={(value) => {
 											setSelectedProfileId(value);
 											setProbeState(null);
 										}}
 									>
-										<EditorialSelectTrigger
+										<SelectTrigger
 											aria-label={t.t("profile_select")}
 											className="min-w-0 flex-1"
 										>
-											<EditorialSelectValue />
-										</EditorialSelectTrigger>
-										<EditorialSelectContent>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
 											{profiles.map((profile) => (
-												<EditorialSelectItem key={profile.id} value={profile.id}>
+												<SelectItem key={profile.id} value={profile.id}>
 													{profile.name ?? profile.id} · {presetLabel(t.t, profile.preset)}
-												</EditorialSelectItem>
+												</SelectItem>
 											))}
-										</EditorialSelectContent>
-									</EditorialSelect>
+										</SelectContent>
+									</Select>
 									<Button
 										size="iconSm"
 										variant="ghost"
@@ -1514,27 +1514,27 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 							<PreferenceRow hint={t.t("tool_bridge_mode_hint")} label={t.t("tool_bridge_mode")}>
-								<EditorialSelect<AcpToolBridgeMode>
+								<Select<AcpToolBridgeMode>
 									value={activeProfile.toolBridgeMode}
 									onValueChange={(toolBridgeMode) =>
 										updateActiveProfile((profile) => ({ ...profile, toolBridgeMode }))
 									}
 								>
-									<EditorialSelectTrigger aria-label={t.t("tool_bridge_mode")} className="w-full">
-										<EditorialSelectValue />
-									</EditorialSelectTrigger>
-									<EditorialSelectContent>
-										<EditorialSelectItem value="disabled">
+									<SelectTrigger aria-label={t.t("tool_bridge_mode")} className="w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="disabled">
 											{t.t("bridge_disabled")}
-										</EditorialSelectItem>
-										<EditorialSelectItem value="mcp-bridge">
+										</SelectItem>
+										<SelectItem value="mcp-bridge">
 											{t.t("bridge_mcp_bridge")}
-										</EditorialSelectItem>
-										<EditorialSelectItem value="prompt-json">
+										</SelectItem>
+										<SelectItem value="prompt-json">
 											{t.t("bridge_prompt_json")}
-										</EditorialSelectItem>
-									</EditorialSelectContent>
-								</EditorialSelect>
+										</SelectItem>
+									</SelectContent>
+								</Select>
 							</PreferenceRow>
 							<PreferenceRow
 								hint={t.t("supports_image_generation_hint")}

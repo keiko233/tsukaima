@@ -2,11 +2,11 @@
 
 import {
 	Button,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	EmptyState,
 	Input,
@@ -211,90 +211,90 @@ function ImageGenerationPanel() {
 					hint={t.t("provider_hint")}
 					htmlFor={`${formId}-provider`}
 				>
-					<EditorialSelect
+					<Select
 						value={form.providerId === "" ? AUTO_VALUE : form.providerId}
 						onValueChange={(value) => {
 							set("providerId", value === AUTO_VALUE ? "" : value);
 							set("modelId", "");
 						}}
 					>
-						<EditorialSelectTrigger aria-label={t.t("provider")} id={`${formId}-provider`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("provider")} id={`${formId}-provider`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</SelectItem>
 							{providers.map((providerId) => (
-								<EditorialSelectItem key={providerId} value={providerId}>
+								<SelectItem key={providerId} value={providerId}>
 									{providerId}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow label={t.t("model")} hint={t.t("model_hint")} htmlFor={`${formId}-model`}>
-					<EditorialSelect
+					<Select
 						value={form.modelId === "" ? AUTO_VALUE : form.modelId}
 						onValueChange={(value) => set("modelId", value === AUTO_VALUE ? "" : value)}
 					>
-						<EditorialSelectTrigger aria-label={t.t("model")} id={`${formId}-model`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("model_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("model")} id={`${formId}-model`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("model_auto")}</SelectItem>
 							{modelsForProvider.map((model) => (
-								<EditorialSelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
+								<SelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
 									{model.name === undefined ? model.id : `${model.name} (${model.id})`}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("edit_provider")}
 					hint={t.t("edit_provider_hint")}
 					htmlFor={`${formId}-edit-provider`}
 				>
-					<EditorialSelect
+					<Select
 						value={form.editProviderId === "" ? AUTO_VALUE : form.editProviderId}
 						onValueChange={(value) => set("editProviderId", value === AUTO_VALUE ? "" : value)}
 					>
-						<EditorialSelectTrigger
+						<SelectTrigger
 							aria-label={t.t("edit_provider")}
 							id={`${formId}-edit-provider`}
 						>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</EditorialSelectItem>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</SelectItem>
 							{providers.map((providerId) => (
-								<EditorialSelectItem key={providerId} value={providerId}>
+								<SelectItem key={providerId} value={providerId}>
 									{providerId}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("edit_model")}
 					hint={t.t("edit_model_hint")}
 					htmlFor={`${formId}-edit-model`}
 				>
-					<EditorialSelect
+					<Select
 						value={form.editModelId === "" ? AUTO_VALUE : form.editModelId}
 						onValueChange={(value) => set("editModelId", value === AUTO_VALUE ? "" : value)}
 					>
-						<EditorialSelectTrigger aria-label={t.t("edit_model")} id={`${formId}-edit-model`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("model_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("edit_model")} id={`${formId}-edit-model`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("model_auto")}</SelectItem>
 							{models.map((model) => (
-								<EditorialSelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
+								<SelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
 									{`${model.providerId} · ${model.id}`}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("tool_description")}

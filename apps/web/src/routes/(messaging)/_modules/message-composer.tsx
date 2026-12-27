@@ -6,10 +6,10 @@ import { useQuery } from "@tanstack/react-query";
 import { PromptInput } from "@tsukaima/ui/components/agents/prompt-input";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
 } from "@tsukaima/ui";
 import type { MessagePart } from "@tsukaima/contracts";
 import type { MessageDeliveryMode, MessageSummary } from "@/lib/api";
@@ -193,12 +193,12 @@ export function MessageComposer({
 	);
 
 	const modeSelect = (
-		<EditorialSelect
+		<Select
 			value={mode}
 			onValueChange={(value) => updateMode(value as MessageDeliveryMode)}
 			disabled={disabled || sending}
 		>
-			<EditorialSelectTrigger
+			<SelectTrigger
 				aria-label={m.delivery_mode()}
 				className="h-7 w-auto max-w-44 rounded-md border-0 bg-transparent px-1.5 py-0 text-xs hover:bg-hover"
 			>
@@ -218,34 +218,34 @@ export function MessageComposer({
 								: m.delivery_mode_steer()}
 					</span>
 				</span>
-			</EditorialSelectTrigger>
-			<EditorialSelectContent align="start" className="w-64">
-				<EditorialSelectItem value="steer" className="items-start py-2">
+			</SelectTrigger>
+			<SelectContent align="start" className="w-64">
+				<SelectItem value="steer" className="items-start py-2">
 					<span className="block">
 						<span className="block text-base text-ink">{m.delivery_mode_steer()}</span>
 						<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
 							{m.delivery_mode_steer_hint()}
 						</span>
 					</span>
-				</EditorialSelectItem>
-				<EditorialSelectItem value="follow-up" className="items-start py-2">
+				</SelectItem>
+				<SelectItem value="follow-up" className="items-start py-2">
 					<span className="block">
 						<span className="block text-base text-ink">{m.delivery_mode_follow_up()}</span>
 						<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
 							{m.delivery_mode_follow_up_hint()}
 						</span>
 					</span>
-				</EditorialSelectItem>
-				<EditorialSelectItem value="interrupt" className="items-start py-2">
+				</SelectItem>
+				<SelectItem value="interrupt" className="items-start py-2">
 					<span className="block">
 						<span className="block text-base text-ink">{m.delivery_mode_interrupt()}</span>
 						<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
 							{m.delivery_mode_interrupt_hint()}
 						</span>
 					</span>
-				</EditorialSelectItem>
-			</EditorialSelectContent>
-		</EditorialSelect>
+				</SelectItem>
+			</SelectContent>
+		</Select>
 	);
 
 	return (

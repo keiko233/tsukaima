@@ -16,8 +16,6 @@ export {
 	StatGrid,
 } from "./components.tsx";
 export type { FieldProps } from "./components.tsx";
-export { FieldSelect } from "./field-select.tsx";
-export type { FieldSelectOption } from "./field-select.tsx";
 export { PluginConfigForm } from "./config-form.tsx";
 export type { PluginConfigFormProps, PluginConfigGroup } from "./config-form.tsx";
 export {
@@ -114,6 +112,17 @@ export {
 	Kbd,
 	NumberInput,
 	RadioGroup,
+	Select,
+	SelectContent,
+	SelectEmpty,
+	SelectGroup,
+	SelectGroupLabel,
+	SelectItem,
+	SelectList,
+	SelectSearch,
+	SelectSeparator,
+	SelectTrigger,
+	SelectValue,
 	Spinner,
 	STATUS_KEYS,
 	StatusBadge,
@@ -130,6 +139,11 @@ export type {
 	NumberInputProps,
 	RadioGroupOption,
 	RadioGroupProps,
+	SelectItemProps,
+	SelectMessages,
+	SelectProps,
+	SelectSearchProps,
+	SelectTriggerProps,
 	SpinnerProps,
 	StatusBadgeProps,
 	StatusIconProps,
@@ -164,11 +178,6 @@ export {
 	EditorialPopoverTrigger,
 	PreferenceRow,
 	SegmentedControl,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
 } from "@tsukaima/ui";
 export type {
 	DisclosureProps,
@@ -179,5 +188,4 @@ export type {
 	EditorialPageHeaderProps,
 	PreferenceRowProps,
 	SegmentedControlProps,
-	EditorialSelectProps,
 } from "@tsukaima/ui";

@@ -4,11 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import {
 	EditorialGroup,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	PreferenceRow,
 	SegmentedControl,
 } from "@tsukaima/ui";
@@ -58,16 +58,16 @@ function SelectRow({
 	const id = useId();
 	return (
 		<PreferenceRow label={label} htmlFor={id}>
-			<EditorialSelect
+			<Select
 				value={value}
 				onValueChange={onValueChange}
 				{...(disabled === undefined ? {} : { disabled })}
 			>
-				<EditorialSelectTrigger id={id} className="w-full">
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
+				<SelectTrigger id={id} className="w-full">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>{children}</SelectContent>
+			</Select>
 		</PreferenceRow>
 	);
 }
@@ -150,9 +150,9 @@ export function SettingsPage() {
 					</PreferenceRow>
 					<SelectRow label={m.settings_language_label()} value={locale} onValueChange={changeLocale}>
 						{locales.map((value) => (
-							<EditorialSelectItem key={value} value={value}>
+							<SelectItem key={value} value={value}>
 								{LOCALE_LABELS[value]}
-							</EditorialSelectItem>
+							</SelectItem>
 						))}
 					</SelectRow>
 				</EditorialGroup>
@@ -167,9 +167,9 @@ export function SettingsPage() {
 						onValueChange={(value) => updateSettings.mutate({ logLevel: value as LogLevel })}
 					>
 						{LOG_LEVELS.map((level) => (
-							<EditorialSelectItem key={level} value={level}>
+							<SelectItem key={level} value={level}>
 								{level}
-							</EditorialSelectItem>
+							</SelectItem>
 						))}
 					</SelectRow>
 				</EditorialGroup>

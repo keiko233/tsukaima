@@ -8,11 +8,11 @@ import {
 	DisclosurePanel,
 	DisclosureTrigger,
 	EditorialGroup,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	cn,
 } from "@tsukaima/ui";
@@ -58,12 +58,12 @@ function FilterSelect<Value extends string>({
 			<label className={sectionLabelClass} htmlFor={id}>
 				{label}
 			</label>
-			<EditorialSelect value={value} onValueChange={onChange}>
-				<EditorialSelectTrigger className="w-full" id={id}>
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger className="w-full" id={id}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>{children}</SelectContent>
+			</Select>
 		</div>
 	);
 }
@@ -333,9 +333,9 @@ export function ToolCatalog({
 					onChange={setSourceFilter}
 				>
 					{SOURCE_FILTERS.map((filter) => (
-						<EditorialSelectItem key={filter} value={filter}>
+						<SelectItem key={filter} value={filter}>
 							{SOURCE_FILTER_LABEL[filter]()}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
 				</FilterSelect>
 				<FilterSelect
@@ -345,9 +345,9 @@ export function ToolCatalog({
 					onChange={setStatusFilter}
 				>
 					{STATUS_FILTERS.map((filter) => (
-						<EditorialSelectItem key={filter} value={filter}>
+						<SelectItem key={filter} value={filter}>
 							{STATUS_FILTER_LABEL[filter]()}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
 				</FilterSelect>
 				<div className="flex flex-col gap-1">

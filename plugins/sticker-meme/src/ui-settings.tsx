@@ -5,7 +5,11 @@ import {
 	Button,
 	Switch,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PluginPage,
 	PluginSection,
@@ -277,21 +281,30 @@ export function StickerSettingsPanel() {
 			<PluginSection description={t.t("semantic_hint")} title={t.t("semantic")}>
 				<div className="space-y-3">
 					<PreferenceRow label={t.t("semantic_mode")}>
-						<FieldSelect
-							label={t.t("semantic_mode")}
-							options={[
+						<Select value={semanticMode} onValueChange={(value) => setSemanticMode(value as SemanticMode)}>
+							<SelectTrigger aria-label={t.t("semantic_mode")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_mode_heuristic"), value: "heuristic" },
 								{ label: t.t("semantic_mode_auto"), value: "auto" },
 								{ label: t.t("semantic_mode_vision"), value: "vision" },
-							]}
-							value={semanticMode}
-							onChange={(value) => setSemanticMode(value as SemanticMode)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("semantic_model")}>
-						<FieldSelect
-							label={t.t("semantic_model")}
-							options={[
+						<Select value={selectedModelChoice} onValueChange={setSelectedModelChoice}>
+							<SelectTrigger aria-label={t.t("semantic_model")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_model_auto"), value: AUTO_MODEL_OPTION },
 								...(configuredCustom
 									? [
@@ -309,10 +322,13 @@ export function StickerSettingsPanel() {
 									})`,
 									value: encodeModelOption(model.providerId, model.id),
 								})),
-							]}
-							value={selectedModelChoice}
-							onChange={setSelectedModelChoice}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					{availableModels.length === 0 && !configuredCustom ? (
 						<div className="text-xs text-muted-foreground">{t.t("semantic_models_empty")}</div>
@@ -328,12 +344,18 @@ export function StickerSettingsPanel() {
 						{t.t("semantic_model_save")}
 					</Button>
 					<PreferenceRow label={t.t("semantic_pack")}>
-						<FieldSelect
-							label={t.t("semantic_pack")}
-							options={packs.map((pack) => ({ label: pack.name, value: pack.id }))}
-							value={reclassifyPackId}
-							onChange={setReclassifyPackId}
-						/>
+						<Select value={reclassifyPackId} onValueChange={setReclassifyPackId}>
+							<SelectTrigger aria-label={t.t("semantic_pack")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{(packs.map((pack) => ({ label: pack.name, value: pack.id }))).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					<Button
 						disabled={reclassifying || reclassifyPackId.length === 0}

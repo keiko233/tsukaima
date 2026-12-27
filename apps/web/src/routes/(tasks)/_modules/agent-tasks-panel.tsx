@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -22,7 +23,6 @@ import {
 	type TasksTab,
 } from "@/lib/agent-task-display";
 import { m } from "@/paraglide/messages";
-import { FieldSelect } from "../../_modules/ui/field-select";
 import { AgentTaskDetail } from "./agent-task-detail";
 
 export function TasksTabBar({
@@ -188,40 +188,50 @@ export function AgentTasksPanel() {
 				<h1 className="text-xl font-semibold text-ink">{m.agent_tasks_title()}</h1>
 				<div className="ms-auto flex flex-wrap items-center gap-2">
 					<div className="w-36">
-						<FieldSelect
-							label={m.agent_tasks_filter_status()}
-							options={[
+						<Select value={search.status ?? "all"} onValueChange={(value) =>
+								updateSearch({
+									status: value === "all" ? undefined : (value as AgentTaskStatus),
+								})}>
+							<SelectTrigger aria-label={m.agent_tasks_filter_status()}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: m.agent_tasks_filter_all(), value: "all" },
 								...AGENT_TASK_STATUSES.map((status) => ({
 									label: agentTaskStatusLabel(status),
 									value: status,
 								})),
-							]}
-							value={search.status ?? "all"}
-							onChange={(value) =>
-								updateSearch({
-									status: value === "all" ? undefined : (value as AgentTaskStatus),
-								})
-							}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</div>
 					<div className="w-36">
-						<FieldSelect
-							label={m.agent_tasks_filter_driver()}
-							options={[
+						<Select value={search.driver ?? "all"} onValueChange={(value) =>
+								updateSearch({
+									driver: value === "all" ? undefined : (value as AgentTaskDriver),
+								})}>
+							<SelectTrigger aria-label={m.agent_tasks_filter_driver()}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: m.agent_tasks_filter_all_drivers(), value: "all" },
 								...AGENT_TASK_DRIVERS.map((driver) => ({
 									label: agentTaskDriverLabel(driver),
 									value: driver,
 								})),
-							]}
-							value={search.driver ?? "all"}
-							onChange={(value) =>
-								updateSearch({
-									driver: value === "all" ? undefined : (value as AgentTaskDriver),
-								})
-							}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</div>
 					<button
 						type="button"

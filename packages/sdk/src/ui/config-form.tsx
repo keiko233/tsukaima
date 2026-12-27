@@ -2,12 +2,12 @@
 
 import { PreferenceRow } from "@tsukaima/ui/components/editorial/preference-row";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-} from "@tsukaima/ui/components/editorial/select";
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@tsukaima/ui/components/select";
 import { Switch } from "@tsukaima/ui/components/switch";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
@@ -233,22 +233,22 @@ export function PluginConfigForm({
 		} else if (control.kind === "enum") {
 			const optionLabel = (option: string) => copy(control.labels?.[option], undefined) ?? option;
 			input = (
-				<EditorialSelect
+				<Select
 					value={currentText || null}
 					itemToLabel={optionLabel}
 					onValueChange={(next) => setField(draftKey, next)}
 				>
-					<EditorialSelectTrigger {...a11y} aria-label={label} className="w-full sm:min-w-40">
-						<EditorialSelectValue />
-					</EditorialSelectTrigger>
-					<EditorialSelectContent keepMounted>
+					<SelectTrigger {...a11y} aria-label={label} className="w-full sm:min-w-40">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent keepMounted>
 						{control.options.map((option) => (
-							<EditorialSelectItem key={option} value={option}>
+							<SelectItem key={option} value={option}>
 								{optionLabel(option)}
-							</EditorialSelectItem>
+							</SelectItem>
 						))}
-					</EditorialSelectContent>
-				</EditorialSelect>
+					</SelectContent>
+				</Select>
 			);
 		} else if (control.kind === "object") {
 			detail = renderNested(draftKey, control.properties, current);

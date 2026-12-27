@@ -13,11 +13,11 @@ import {
 } from "@tsukaima/contracts";
 import {
 	EditorialGroup,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
@@ -185,24 +185,24 @@ export function ProviderEditor({
 				{isNew ? (
 					<>
 						<PreferenceRow htmlFor={`${idPrefix}-kind`} label={m.settings_ai_providers_kind()}>
-							<EditorialSelect
+							<Select
 								disabled={busy}
 								value={draft.kind}
 								onValueChange={(value) =>
 									setDraft((current) => ({ ...current, kind: aiProviderKindSchema.parse(value) }))
 								}
 							>
-								<EditorialSelectTrigger id={`${idPrefix}-kind`} className="w-full">
-									<EditorialSelectValue />
-								</EditorialSelectTrigger>
-								<EditorialSelectContent>
+								<SelectTrigger id={`${idPrefix}-kind`} className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
 									{aiProviderKindSchema.options.map((kind) => (
-										<EditorialSelectItem key={kind} value={kind}>
+										<SelectItem key={kind} value={kind}>
 											{providerKindLabel(kind)}
-										</EditorialSelectItem>
+										</SelectItem>
 									))}
-								</EditorialSelectContent>
-							</EditorialSelect>
+								</SelectContent>
+							</Select>
 						</PreferenceRow>
 						<PreferenceRow htmlFor={`${idPrefix}-id`} label={m.settings_ai_providers_profile_id()}>
 							<Input
@@ -249,7 +249,7 @@ export function ProviderEditor({
 				</PreferenceRow>
 				{supportsApiMode ? (
 					<PreferenceRow htmlFor={`${idPrefix}-api-mode`} label={m.settings_ai_providers_api_mode()}>
-						<EditorialSelect
+						<Select
 							disabled={busy}
 							value={draft.apiMode}
 							onValueChange={(value) =>
@@ -259,21 +259,21 @@ export function ProviderEditor({
 								}))
 							}
 						>
-							<EditorialSelectTrigger id={`${idPrefix}-api-mode`} className="w-full">
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="inherit">
+							<SelectTrigger id={`${idPrefix}-api-mode`} className="w-full">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="inherit">
 									{m.settings_ai_providers_api_mode_inherit()}
-								</EditorialSelectItem>
-								<EditorialSelectItem value="openai-completions">
+								</SelectItem>
+								<SelectItem value="openai-completions">
 									{m.settings_ai_providers_api_mode_completions()}
-								</EditorialSelectItem>
-								<EditorialSelectItem value="openai-responses">
+								</SelectItem>
+								<SelectItem value="openai-responses">
 									{m.settings_ai_providers_api_mode_responses()}
-								</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+								</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 				) : null}
 				<PreferenceRow htmlFor={`${idPrefix}-api-key`} label={m.settings_ai_providers_api_key()}>

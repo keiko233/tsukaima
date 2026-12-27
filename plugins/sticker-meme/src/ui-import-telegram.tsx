@@ -5,7 +5,11 @@ import {
 	Button,
 	Switch,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PluginSection,
 	PreferenceRow,
@@ -160,43 +164,64 @@ export function StickerTelegramImportTab(props: {
 				</PreferenceRow>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<Field label={t.t("telegram_animated_format")}>
-						<FieldSelect
-							label={t.t("telegram_animated_format")}
-							options={[
+						<Select value={telegramAnimatedFormat} onValueChange={(value) => setTelegramAnimatedFormat(value as TelegramAnimatedFormat)}>
+							<SelectTrigger aria-label={t.t("telegram_animated_format")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("telegram_animated_gif"), value: "gif" },
 								{ label: t.t("telegram_animated_thumbnail"), value: "thumbnail" },
-							]}
-							value={telegramAnimatedFormat}
-							onChange={(value) => setTelegramAnimatedFormat(value as TelegramAnimatedFormat)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("telegram_video_format")}>
-						<FieldSelect
-							label={t.t("telegram_video_format")}
-							options={[
+						<Select value={telegramVideoFormat} onValueChange={(value) => setTelegramVideoFormat(value as TelegramVideoFormat)}>
+							<SelectTrigger aria-label={t.t("telegram_video_format")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("telegram_video_gif"), value: "gif" },
 								{ label: t.t("telegram_video_thumbnail"), value: "thumbnail" },
-							]}
-							value={telegramVideoFormat}
-							onChange={(value) => setTelegramVideoFormat(value as TelegramVideoFormat)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("semantic_mode")}>
-						<FieldSelect
-							label={t.t("semantic_mode")}
-							options={[
+						<Select value={semanticMode} onValueChange={(value) => setSemanticMode(value as SemanticMode)}>
+							<SelectTrigger aria-label={t.t("semantic_mode")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_mode_heuristic"), value: "heuristic" },
 								{ label: t.t("semantic_mode_auto"), value: "auto" },
 								{ label: t.t("semantic_mode_vision"), value: "vision" },
-							]}
-							value={semanticMode}
-							onChange={(value) => setSemanticMode(value as SemanticMode)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("semantic_model")}>
-						<FieldSelect
-							label={t.t("semantic_model")}
-							options={[
+						<Select value={selectedModelChoice} onValueChange={setSelectedModelChoice}>
+							<SelectTrigger aria-label={t.t("semantic_model")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_model_auto"), value: AUTO_MODEL_OPTION },
 								...(configuredCustom
 									? [
@@ -216,10 +241,13 @@ export function StickerTelegramImportTab(props: {
 									})`,
 									value: encodeModelOption(model.providerId, model.id),
 								})),
-							]}
-							value={selectedModelChoice}
-							onChange={setSelectedModelChoice}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("import_concurrency")}>
 						<Input

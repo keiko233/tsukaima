@@ -5,7 +5,11 @@ import {
 	Button,
 	EmptyState,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PluginSection,
 	usePluginI18n,
@@ -88,15 +92,21 @@ export function StickerUrlImportTab(props: {
 				</Field>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<Field label={t.t("url_import_pack")}>
-						<FieldSelect
-							label={t.t("url_import_pack")}
-							options={[
+						<Select value={urlPackId} onValueChange={setUrlPackId}>
+							<SelectTrigger aria-label={t.t("url_import_pack")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("url_import_pack_default"), value: "" },
 								...packs.map((pack) => ({ label: pack.name, value: pack.id })),
-							]}
-							value={urlPackId}
-							onChange={setUrlPackId}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("url_import_name")}>
 						<Input aria-label={t.t("url_import_name")} value={urlName} onChange={setUrlName} />
@@ -224,16 +234,21 @@ export function StickerQqStealTab(props: {
 			<div className="space-y-3">
 				<div className="flex flex-wrap items-end justify-between gap-3">
 					<Field label={t.t("url_import_pack")}>
-						<FieldSelect
-							className="min-w-52"
-							label={t.t("url_import_pack")}
-							options={[
+						<Select value={qqStealPackId} onValueChange={setQqStealPackId}>
+							<SelectTrigger aria-label={t.t("url_import_pack")} className={"min-w-52"}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("url_import_pack_default"), value: "" },
 								...packs.map((pack) => ({ label: pack.name, value: pack.id })),
-							]}
-							value={qqStealPackId}
-							onChange={setQqStealPackId}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Button
 						disabled={loadingQqMedia}

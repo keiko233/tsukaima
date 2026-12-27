@@ -8,7 +8,7 @@ import type {
 	DataHygieneState,
 	ModelCatalogEntry,
 } from "@tsukaima/contracts";
-import { EditorialGroup, EditorialSelectItem } from "@tsukaima/ui";
+import { EditorialGroup, SelectItem } from "@tsukaima/ui";
 import { useId, useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -196,24 +196,24 @@ export function HygieneSettingsSection({
 						if (parsed !== undefined) updateDraft({ model: parsed });
 					}}
 				>
-					<EditorialSelectItem value={DEFAULT_HYGIENE_MODEL}>
+					<SelectItem value={DEFAULT_HYGIENE_MODEL}>
 						{m.hygiene_setting_model_default()}
-					</EditorialSelectItem>
+					</SelectItem>
 					{availableModels.map((model) => (
-						<EditorialSelectItem
+						<SelectItem
 							key={`${model.providerId}:${model.id}`}
 							value={modelSelectionKey({ modelId: model.id, providerId: model.providerId })}
 						>
 							{modelOptionLabel(model)}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
 					{missingModel && current.model?.modelId !== undefined ? (
-						<EditorialSelectItem
+						<SelectItem
 							label={`${current.model.modelId} · ${m.hygiene_setting_model_unavailable()}`}
 							value={modelValue}
 						>
 							{current.model.modelId} · {m.hygiene_setting_model_unavailable()}
-						</EditorialSelectItem>
+						</SelectItem>
 					) : null}
 				</SelectSetting>
 				{availableModels.length === 0 ? (

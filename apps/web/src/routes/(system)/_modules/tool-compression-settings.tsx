@@ -6,11 +6,11 @@ import type { ToolCompressionAlert, ToolCompressionSettings } from "@tsukaima/co
 import {
 	Button,
 	EditorialGroup,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	PreferenceRow,
 	cn,
 } from "@tsukaima/ui";
@@ -171,25 +171,25 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					onChange={(checked) => updateDraft({ enabled: checked })}
 				/>
 				<PreferenceRow htmlFor={`${id}-scope`} label={m.tools_compression_scope()}>
-					<EditorialSelect
+					<Select
 						value={current.scope}
 						onValueChange={(value) => updateDraft({ scope: value })}
 					>
-						<EditorialSelectTrigger className="w-full" id={`${id}-scope`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value="mcp">
+						<SelectTrigger className="w-full" id={`${id}-scope`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="mcp">
 								{m.tools_compression_scope_mcp()}
-							</EditorialSelectItem>
-							<EditorialSelectItem value="plugin">
+							</SelectItem>
+							<SelectItem value="plugin">
 								{m.tools_compression_scope_plugin()}
-							</EditorialSelectItem>
-							<EditorialSelectItem value="all">
+							</SelectItem>
+							<SelectItem value="all">
 								{m.tools_compression_scope_all()}
-							</EditorialSelectItem>
-						</EditorialSelectContent>
-					</EditorialSelect>
+							</SelectItem>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<NumberRow
 					hint={m.tools_compression_min_chars_hint()}
@@ -208,26 +208,26 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					htmlFor={`${id}-on-updated`}
 					label={m.tools_compression_on_updated()}
 				>
-					<EditorialSelect
+					<Select
 						value={current.onToolsUpdated}
 						onValueChange={(value) => updateDraft({ onToolsUpdated: value })}
 					>
-						<EditorialSelectTrigger
+						<SelectTrigger
 							aria-describedby={`${id}-on-updated-hint`}
 							className="w-full"
 							id={`${id}-on-updated`}
 						>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value="notify_only">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="notify_only">
 								{m.tools_compression_hook_notify()}
-							</EditorialSelectItem>
-							<EditorialSelectItem value="auto_compress">
+							</SelectItem>
+							<SelectItem value="auto_compress">
 								{m.tools_compression_hook_auto()}
-							</EditorialSelectItem>
-						</EditorialSelectContent>
-					</EditorialSelect>
+							</SelectItem>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<SwitchRow
 					checked={current.hookTriggerOnNewTools}

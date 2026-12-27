@@ -9,7 +9,7 @@ import type {
 	DataHygieneSpawnInput,
 	DataHygieneSpawnOutput,
 } from "@tsukaima/contracts";
-import { Button, EditorialGroup, EditorialSelectItem, cn } from "@tsukaima/ui";
+import { Button, EditorialGroup, SelectItem, cn } from "@tsukaima/ui";
 import { RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
@@ -121,10 +121,10 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 					value={scope}
 					onChange={setScope}
 				>
-					<EditorialSelectItem value="all">{m.hygiene_scope_all()}</EditorialSelectItem>
-					<EditorialSelectItem value="memory">{m.hygiene_scope_memory()}</EditorialSelectItem>
-					<EditorialSelectItem value="sticker">{m.hygiene_scope_sticker()}</EditorialSelectItem>
-					<EditorialSelectItem value="runtime">{m.hygiene_scope_runtime()}</EditorialSelectItem>
+					<SelectItem value="all">{m.hygiene_scope_all()}</SelectItem>
+					<SelectItem value="memory">{m.hygiene_scope_memory()}</SelectItem>
+					<SelectItem value="sticker">{m.hygiene_scope_sticker()}</SelectItem>
+					<SelectItem value="runtime">{m.hygiene_scope_runtime()}</SelectItem>
 				</SelectSetting>
 				<ToggleSetting
 					checked={dryRun}

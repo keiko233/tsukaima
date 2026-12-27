@@ -123,14 +123,6 @@ export type {
 	SegmentedControlOption,
 	SegmentedControlProps,
 } from "./components/segmented-control.tsx";
-export {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-} from "./components/editorial/select.tsx";
-export type { EditorialSelectProps } from "./components/editorial/select.tsx";
 export { Resizable, ResizableHandle, ResizablePanel } from "./components/editorial/resizable.tsx";
 export type {
 	ResizableLayoutChangeDetails,

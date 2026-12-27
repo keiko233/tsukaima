@@ -10,7 +10,11 @@ import {
 import {
 	Button,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	usePluginI18n,
 	usePluginRpc,
@@ -271,15 +275,21 @@ export function SpeechClipTrimmer(props: {
 
 					<div className="grid gap-2.5 sm:grid-cols-4">
 						<Field label={t.t("trim_slot")}>
-							<FieldSelect
-								label={t.t("trim_slot")}
-								options={[
+							<Select value={slot} onValueChange={(value) => setSlot(value as ClipSlotTarget)}>
+								<SelectTrigger aria-label={t.t("trim_slot")}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{([
 									{ label: t.t("trim_slot_primary"), value: "primary" },
 									...SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion })),
-								]}
-								value={slot}
-								onChange={(value) => setSlot(value as ClipSlotTarget)}
-							/>
+								]).map((option) => (
+										<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</Field>
 						<Field label={t.t("trim_start_sec")}>
 							<Input
@@ -296,12 +306,18 @@ export function SpeechClipTrimmer(props: {
 							/>
 						</Field>
 						<Field label={t.t("profiles_ref_lang")}>
-							<FieldSelect
-								label={t.t("profiles_ref_lang")}
-								options={SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))}
-								value={language}
-								onChange={(value) => setLanguage(value as SpeechLanguage)}
-							/>
+							<Select value={language} onValueChange={(value) => setLanguage(value as SpeechLanguage)}>
+								<SelectTrigger aria-label={t.t("profiles_ref_lang")}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{(SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))).map((option) => (
+										<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</Field>
 					</div>
 

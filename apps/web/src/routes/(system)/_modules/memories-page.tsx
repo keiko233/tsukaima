@@ -5,11 +5,11 @@ import { Check, Pin, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MemoryRow, MemoryScope, MemoryStatus } from "@tsukaima/contracts";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
@@ -57,18 +57,18 @@ function FilterSelect({
 	value: string;
 }) {
 	return (
-		<EditorialSelect value={value} onValueChange={onChange}>
-			<EditorialSelectTrigger aria-label={label} variant="field">
-				<EditorialSelectValue />
-			</EditorialSelectTrigger>
-			<EditorialSelectContent>
+		<Select value={value} onValueChange={onChange}>
+			<SelectTrigger aria-label={label} variant="field">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
 				{options.map((option) => (
-					<EditorialSelectItem key={option.value} value={option.value} label={option.label}>
+					<SelectItem key={option.value} value={option.value} label={option.label}>
 						{option.label}
-					</EditorialSelectItem>
+					</SelectItem>
 				))}
-			</EditorialSelectContent>
-		</EditorialSelect>
+			</SelectContent>
+		</Select>
 	);
 }
 

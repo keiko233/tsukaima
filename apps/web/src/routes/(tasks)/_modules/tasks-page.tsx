@@ -22,13 +22,12 @@ import type {
 import { Checkbox } from "@tsukaima/ui/components/checkbox";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Input } from "@tsukaima/ui/components/motion/input";
-import { Switch } from "@tsukaima/ui";
+import { Switch, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
-import { FieldSelect } from "../../_modules/ui/field-select";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 const fieldClass =
@@ -398,16 +397,22 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 			</label>
 			<label className="block text-xs text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_action()}</span>
-				<FieldSelect
-					label={m.tasks_action()}
-					options={[
+				<Select value={actionKind} onValueChange={(value) => setActionKind(value as typeof actionKind)}>
+					<SelectTrigger aria-label={m.tasks_action()}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{([
 						{ label: m.tasks_action_agent(), value: "agent_turn" },
 						{ label: m.tasks_action_workspace(), value: "workspace_turn" },
 						{ label: m.tasks_action_notify(), value: "notify" },
-					]}
-					value={actionKind}
-					onChange={(value) => setActionKind(value as typeof actionKind)}
-				/>
+					]).map((option) => (
+							<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 			</label>
 			<label className="block text-xs text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_prompt_label()}</span>
@@ -420,16 +425,22 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 			<div className="grid grid-cols-2 gap-2">
 				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_recurrence()}</span>
-					<FieldSelect
-					label={m.tasks_recurrence()}
-					options={[
+					<Select value={recurrenceKind} onValueChange={(value) => setRecurrenceKind(value as typeof recurrenceKind)}>
+						<SelectTrigger aria-label={m.tasks_recurrence()}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{([
 						{ label: m.tasks_recurrence_once(), value: "once" },
 						{ label: m.tasks_recurrence_interval(), value: "interval" },
 						{ label: m.tasks_recurrence_calendar(), value: "calendar" },
-					]}
-					value={recurrenceKind}
-					onChange={(value) => setRecurrenceKind(value as typeof recurrenceKind)}
-				/>
+					]).map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</label>
 				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_time_zone()}</span>
@@ -508,16 +519,22 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 			<div className="grid grid-cols-2 gap-2">
 				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_catch_up()}</span>
-					<FieldSelect
-					label={m.tasks_catch_up()}
-					options={[
+					<Select value={catchUp} onValueChange={(value) => setCatchUp(value as typeof catchUp)}>
+						<SelectTrigger aria-label={m.tasks_catch_up()}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{([
 						{ label: m.tasks_catch_up_skip(), value: "skip" },
 						{ label: m.tasks_catch_up_latest(), value: "latest" },
 						{ label: m.tasks_catch_up_all(), value: "all" },
-					]}
-					value={catchUp}
-					onChange={(value) => setCatchUp(value as typeof catchUp)}
-				/>
+					]).map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</label>
 				<div className="flex items-end pb-1">
 					<Switch

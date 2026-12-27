@@ -8,11 +8,11 @@ import {
 	type VoiceProfile,
 } from "@tsukaima/contracts";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { Play, Volume2 } from "lucide-react";
@@ -40,18 +40,18 @@ function VoiceSelect({
 	return (
 		<div className="flex flex-col gap-1 text-xs">
 			<span className="block font-medium text-muted-foreground">{label}</span>
-			<EditorialSelect value={value} onValueChange={onChange}>
-				<EditorialSelectTrigger aria-label={label} variant="field">
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger aria-label={label} variant="field">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
 					{options.map((option) => (
-						<EditorialSelectItem key={option.value} value={option.value} label={option.label}>
+						<SelectItem key={option.value} value={option.value} label={option.label}>
 							{option.label}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
-				</EditorialSelectContent>
-			</EditorialSelect>
+				</SelectContent>
+			</Select>
 		</div>
 	);
 }

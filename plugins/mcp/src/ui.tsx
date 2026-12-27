@@ -10,11 +10,11 @@ import { clamp } from "es-toolkit";
 import {
 	Alert,
 	Button,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	EmptyState,
 	ExpandableRow,
@@ -687,44 +687,44 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 						/>
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-transport`} label={t.t("transport")}>
-						<EditorialSelect
+						<Select
 							disabled={form.editingId !== undefined}
 							value={form.transportType}
 							onValueChange={(value) => set("transportType", value)}
 						>
-							<EditorialSelectTrigger aria-label={t.t("transport")} id={`${formId}-transport`}>
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="stdio">{t.t("transport_stdio")}</EditorialSelectItem>
-								<EditorialSelectItem value="http">{t.t("transport_http")}</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+							<SelectTrigger aria-label={t.t("transport")} id={`${formId}-transport`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="stdio">{t.t("transport_stdio")}</SelectItem>
+								<SelectItem value="http">{t.t("transport_http")}</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-surface`} label={t.t("surface")}>
-						<EditorialSelect value={form.surface} onValueChange={(value) => set("surface", value)}>
-							<EditorialSelectTrigger aria-label={t.t("surface")} id={`${formId}-surface`}>
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="both">{t.t("surface_both")}</EditorialSelectItem>
-								<EditorialSelectItem value="chat">{t.t("surface_chat")}</EditorialSelectItem>
-								<EditorialSelectItem value="workspace">
+						<Select value={form.surface} onValueChange={(value) => set("surface", value)}>
+							<SelectTrigger aria-label={t.t("surface")} id={`${formId}-surface`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="both">{t.t("surface_both")}</SelectItem>
+								<SelectItem value="chat">{t.t("surface_chat")}</SelectItem>
+								<SelectItem value="workspace">
 									{t.t("surface_workspace")}
-								</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+								</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-scope`} label={t.t("scope")}>
-						<EditorialSelect value={form.scope} onValueChange={(value) => set("scope", value)}>
-							<EditorialSelectTrigger aria-label={t.t("scope")} id={`${formId}-scope`}>
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="admin">{t.t("scope_admin")}</EditorialSelectItem>
-								<EditorialSelectItem value="everyone">{t.t("scope_everyone")}</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+						<Select value={form.scope} onValueChange={(value) => set("scope", value)}>
+							<SelectTrigger aria-label={t.t("scope")} id={`${formId}-scope`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="admin">{t.t("scope_admin")}</SelectItem>
+								<SelectItem value="everyone">{t.t("scope_everyone")}</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					{form.transportType === "stdio" ? (
 						<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
@@ -782,24 +782,24 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					) : (
 						<>
 							<PreferenceRow htmlFor={`${formId}-auth_mode`} label={t.t("auth_mode")}>
-								<EditorialSelect
+								<Select
 									value={form.authMode}
 									onValueChange={(value) => set("authMode", value)}
 								>
-									<EditorialSelectTrigger aria-label={t.t("auth_mode")} id={`${formId}-auth_mode`}>
-										<EditorialSelectValue />
-									</EditorialSelectTrigger>
-									<EditorialSelectContent>
-										<EditorialSelectItem value="none">{t.t("auth_none")}</EditorialSelectItem>
-										<EditorialSelectItem value="bearer">{t.t("auth_bearer")}</EditorialSelectItem>
-										<EditorialSelectItem value="oauth_authorization_code">
+									<SelectTrigger aria-label={t.t("auth_mode")} id={`${formId}-auth_mode`}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="none">{t.t("auth_none")}</SelectItem>
+										<SelectItem value="bearer">{t.t("auth_bearer")}</SelectItem>
+										<SelectItem value="oauth_authorization_code">
 											{t.t("auth_oauth_authorization_code")}
-										</EditorialSelectItem>
-										<EditorialSelectItem value="oauth_client_credentials">
+										</SelectItem>
+										<SelectItem value="oauth_client_credentials">
 											{t.t("auth_oauth_client_credentials")}
-										</EditorialSelectItem>
-									</EditorialSelectContent>
-								</EditorialSelect>
+										</SelectItem>
+									</SelectContent>
+								</Select>
 							</PreferenceRow>
 							{form.authMode === "bearer" ? (
 								<PreferenceRow htmlFor={`${formId}-bearer_token`} label={t.t("bearer_token")}>
@@ -852,39 +852,39 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 										htmlFor={`${formId}-oauth_token_auth_method`}
 										label={t.t("oauth_token_auth_method")}
 									>
-										<EditorialSelect<"auto" | McpOAuthTokenAuthMethod>
+										<Select<"auto" | McpOAuthTokenAuthMethod>
 											value={form.oauthTokenAuthMethod || "auto"}
 											onValueChange={(value) =>
 												set("oauthTokenAuthMethod", value === "auto" ? "" : value)
 											}
 										>
-											<EditorialSelectTrigger
+											<SelectTrigger
 												aria-label={t.t("oauth_token_auth_method")}
 												id={`${formId}-oauth_token_auth_method`}
 											>
-												<EditorialSelectValue />
-											</EditorialSelectTrigger>
-											<EditorialSelectContent>
-												<EditorialSelectItem value="auto">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="auto">
 													{t.t("oauth_auth_method_auto")}
-												</EditorialSelectItem>
-												<EditorialSelectItem value="client_secret_basic">
+												</SelectItem>
+												<SelectItem value="client_secret_basic">
 													client_secret_basic
-												</EditorialSelectItem>
-												<EditorialSelectItem value="client_secret_post">
+												</SelectItem>
+												<SelectItem value="client_secret_post">
 													client_secret_post
-												</EditorialSelectItem>
+												</SelectItem>
 												{form.authMode === "oauth_authorization_code" ? (
-													<EditorialSelectItem value="none">
+													<SelectItem value="none">
 														none (PKCE public client)
-													</EditorialSelectItem>
+													</SelectItem>
 												) : (
-													<EditorialSelectItem value="private_key_jwt">
+													<SelectItem value="private_key_jwt">
 														private_key_jwt
-													</EditorialSelectItem>
+													</SelectItem>
 												)}
-											</EditorialSelectContent>
-										</EditorialSelect>
+											</SelectContent>
+										</Select>
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_expected_issuer`}

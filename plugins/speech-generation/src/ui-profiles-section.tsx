@@ -13,7 +13,11 @@ import {
 	Button,
 	EmptyState,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PluginSection,
 	usePluginI18n,
@@ -243,15 +247,21 @@ export function SpeechProfilesSection(props: {
 							<Input placeholder="auto-slug" value={profileId} onChange={setProfileId} />
 						</Field>
 						<Field label={t.t("profiles_driver")}>
-							<FieldSelect
-								label={t.t("profiles_driver")}
-								options={[
+							<Select value={preferredDriver} onValueChange={(value) => setPreferredDriver(value as SpeechDriverKind | "")}>
+								<SelectTrigger aria-label={t.t("profiles_driver")}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{([
 									{ label: "auto", value: "" },
 									...SPEECH_DRIVER_KINDS.map((kind) => ({ label: kind, value: kind })),
-								]}
-								value={preferredDriver}
-								onChange={(value) => setPreferredDriver(value as SpeechDriverKind | "")}
-							/>
+								]).map((option) => (
+										<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</Field>
 						<Field label={t.t("profiles_speed")}>
 							<Input value={defaultSpeed} onChange={setDefaultSpeed} />
@@ -260,12 +270,18 @@ export function SpeechProfilesSection(props: {
 							<Input value={refPromptText} onChange={setRefPromptText} />
 						</Field>
 						<Field label={t.t("profiles_ref_lang")}>
-							<FieldSelect
-								label={t.t("profiles_ref_lang")}
-								options={SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))}
-								value={refLanguage}
-								onChange={(value) => setRefLanguage(value as SpeechLanguage)}
-							/>
+							<Select value={refLanguage} onValueChange={(value) => setRefLanguage(value as SpeechLanguage)}>
+								<SelectTrigger aria-label={t.t("profiles_ref_lang")}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{(SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))).map((option) => (
+										<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</Field>
 						<Field label={t.t("profiles_fish_ref_id")}>
 							<Input value={fishRefId} onChange={setFishRefId} />
@@ -327,26 +343,38 @@ export function SpeechProfilesSection(props: {
 			<PluginSection title={t.t("preview_heading")}>
 				<div className="grid gap-3 sm:grid-cols-3">
 					<Field label={t.t("profiles_id")}>
-						<FieldSelect
-							label={t.t("profiles_id")}
-							options={[
+						<Select value={previewProfileId} onValueChange={setPreviewProfileId}>
+							<SelectTrigger aria-label={t.t("profiles_id")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: "default", value: "" },
 								...props.profiles.map((profile) => ({
 									label: `${profile.name} (${profile.id})`,
 									value: profile.id,
 								})),
-							]}
-							value={previewProfileId}
-							onChange={setPreviewProfileId}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("preview_emotion_label")}>
-						<FieldSelect
-							label={t.t("preview_emotion_label")}
-							options={SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion }))}
-							value={previewEmotion}
-							onChange={setPreviewEmotion}
-						/>
+						<Select value={previewEmotion} onValueChange={setPreviewEmotion}>
+							<SelectTrigger aria-label={t.t("preview_emotion_label")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{(SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion }))).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("preview_text_label")}>
 						<Input

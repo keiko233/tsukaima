@@ -10,7 +10,7 @@ import {
 	type ThinkingLevel,
 } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import { EditorialSelectItem } from "@tsukaima/ui";
+import { SelectItem } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
 import { parseAllowedTools, parseStopSequences } from "./policy-draft";
 import {
@@ -255,8 +255,8 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 					value={draft.pacing.emojiPolicy}
 					onValueChange={(emojiPolicy) => updatePacing({ emojiPolicy })}
 				>
-					<EditorialSelectItem value="forbid">{m.policy_emoji_policy_forbid()}</EditorialSelectItem>
-					<EditorialSelectItem value="allow">{m.policy_emoji_policy_allow()}</EditorialSelectItem>
+					<SelectItem value="forbid">{m.policy_emoji_policy_forbid()}</SelectItem>
+					<SelectItem value="allow">{m.policy_emoji_policy_allow()}</SelectItem>
 				</PolicySelectField>
 			</div>
 
@@ -353,23 +353,23 @@ export function PolicySidechatFields({
 					updateSidechat({ model: value === POLICY_DEFAULT_MODEL ? undefined : value })
 				}
 			>
-				<EditorialSelectItem value={POLICY_DEFAULT_MODEL}>
+				<SelectItem value={POLICY_DEFAULT_MODEL}>
 					{m.policy_sidechat_model_default()}
-				</EditorialSelectItem>
+				</SelectItem>
 				{NATIVE_DECISION_MODELS.map((model) => (
-					<EditorialSelectItem key={model.id} value={model.id}>
+					<SelectItem key={model.id} value={model.id}>
 						{`${model.label} · ${model.apiKeyEnv}`}
-					</EditorialSelectItem>
+					</SelectItem>
 				))}
 				{models.map((model) => (
-					<EditorialSelectItem key={model.id} value={model.id}>
+					<SelectItem key={model.id} value={model.id}>
 						{modelOptionLabel(model)}
-					</EditorialSelectItem>
+					</SelectItem>
 				))}
 				{missing ? (
-					<EditorialSelectItem value={draft.sidechat.model ?? ""}>
+					<SelectItem value={draft.sidechat.model ?? ""}>
 						{`${draft.sidechat.model} · ${m.policy_sidechat_model_unavailable()}`}
-					</EditorialSelectItem>
+					</SelectItem>
 				) : null}
 			</PolicySelectField>
 			<div className="grid grid-cols-3">
@@ -425,12 +425,12 @@ export function PolicyGenerationFields({ draft, onChange }: PolicyFieldsProps) {
 					value={draft.generation.lengthTruncation}
 					onValueChange={(lengthTruncation) => updateGeneration({ lengthTruncation })}
 				>
-					<EditorialSelectItem value="continue">
+					<SelectItem value="continue">
 						{m.policy_length_truncation_continue()}
-					</EditorialSelectItem>
-					<EditorialSelectItem value="surface">
+					</SelectItem>
+					<SelectItem value="surface">
 						{m.policy_length_truncation_surface()}
-					</EditorialSelectItem>
+					</SelectItem>
 				</PolicySelectField>
 				<Field label={m.policy_max_length_continuations()}>
 					<PolicyNumberField
@@ -610,15 +610,15 @@ export function PolicyCrossSessionFields({ draft, onChange }: PolicyFieldsProps)
 				value={draft.crossSession.privateToGroup}
 				onValueChange={(privateToGroup) => updateCrossSession({ privateToGroup })}
 			>
-				<EditorialSelectItem value="none">
+				<SelectItem value="none">
 					{m.policy_cross_session_privacy_none()}
-				</EditorialSelectItem>
-				<EditorialSelectItem value="indicator">
+				</SelectItem>
+				<SelectItem value="indicator">
 					{m.policy_cross_session_privacy_indicator()}
-				</EditorialSelectItem>
-				<EditorialSelectItem value="text">
+				</SelectItem>
+				<SelectItem value="text">
 					{m.policy_cross_session_privacy_text()}
-				</EditorialSelectItem>
+				</SelectItem>
 			</PolicySelectField>
 		</>
 	);

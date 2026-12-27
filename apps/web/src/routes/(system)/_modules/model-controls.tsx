@@ -2,11 +2,11 @@
 
 import type { ModelCatalogEntry, ModelSelection, ThinkingLevel } from "@tsukaima/contracts";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
 import {
@@ -52,34 +52,34 @@ export function SelectionPicker({
 		value !== undefined &&
 		!models.some((model) => model.id === value.modelId && model.providerId === value.providerId);
 	return (
-		<EditorialSelect
+		<Select
 			disabled={control.disabled}
 			value={value === undefined ? UNSET : modelSelectionKey(value)}
 			onValueChange={(next) => onChange(next === UNSET ? undefined : parseModelSelectionKey(next))}
 		>
-			<EditorialSelectTrigger {...triggerProps(control)} className="w-full font-mono">
-				<EditorialSelectValue />
-			</EditorialSelectTrigger>
-			<EditorialSelectContent>
-				<EditorialSelectItem value={UNSET}>{noneLabel}</EditorialSelectItem>
+			<SelectTrigger {...triggerProps(control)} className="w-full font-mono">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value={UNSET}>{noneLabel}</SelectItem>
 				{models.map((model) => (
-					<EditorialSelectItem
+					<SelectItem
 						key={`${model.providerId}:${model.id}`}
 						value={modelSelectionKey({ modelId: model.id, providerId: model.providerId })}
 					>
 						{modelOptionLabel(model)}
-					</EditorialSelectItem>
+					</SelectItem>
 				))}
 				{missing && value !== undefined ? (
-					<EditorialSelectItem
+					<SelectItem
 						value={modelSelectionKey(value)}
 						label={`${value.modelId} · ${unavailableLabel}`}
 					>
 						{value.modelId} · {unavailableLabel}
-					</EditorialSelectItem>
+					</SelectItem>
 				) : null}
-			</EditorialSelectContent>
-		</EditorialSelect>
+			</SelectContent>
+		</Select>
 	);
 }
 
@@ -100,7 +100,7 @@ export function ModelIdPicker({
 }) {
 	const missing = value !== undefined && !options.some((option) => option.value === value);
 	return (
-		<EditorialSelect
+		<Select
 			disabled={control.disabled}
 			value={value ?? UNSET}
 			onValueChange={(next) => {
@@ -109,23 +109,23 @@ export function ModelIdPicker({
 				onChange(resolved);
 			}}
 		>
-			<EditorialSelectTrigger {...triggerProps(control)} className="w-full font-mono">
-				<EditorialSelectValue />
-			</EditorialSelectTrigger>
-			<EditorialSelectContent>
-				<EditorialSelectItem value={UNSET}>{noneLabel}</EditorialSelectItem>
+			<SelectTrigger {...triggerProps(control)} className="w-full font-mono">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value={UNSET}>{noneLabel}</SelectItem>
 				{options.map((option) => (
-					<EditorialSelectItem key={option.value} value={option.value} label={option.label}>
+					<SelectItem key={option.value} value={option.value} label={option.label}>
 						{option.label}
-					</EditorialSelectItem>
+					</SelectItem>
 				))}
 				{missing && value !== undefined ? (
-					<EditorialSelectItem value={value} label={`${value} · ${unavailableLabel}`}>
+					<SelectItem value={value} label={`${value} · ${unavailableLabel}`}>
 						{value} · {unavailableLabel}
-					</EditorialSelectItem>
+					</SelectItem>
 				) : null}
-			</EditorialSelectContent>
-		</EditorialSelect>
+			</SelectContent>
+		</Select>
 	);
 }
 
@@ -138,22 +138,22 @@ export function ThinkingPicker({
 	readonly value: ThinkingLevel | undefined;
 }) {
 	return (
-		<EditorialSelect
+		<Select
 			disabled={control.disabled}
 			value={value ?? UNSET}
 			onValueChange={(next) => onChange(next === UNSET ? null : (next as ThinkingLevel))}
 		>
-			<EditorialSelectTrigger {...triggerProps(control)} className="w-full sm:w-28">
-				<EditorialSelectValue />
-			</EditorialSelectTrigger>
-			<EditorialSelectContent>
-				<EditorialSelectItem value={UNSET}>{m.effort_default()}</EditorialSelectItem>
+			<SelectTrigger {...triggerProps(control)} className="w-full sm:w-28">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value={UNSET}>{m.effort_default()}</SelectItem>
 				{THINKING_LEVELS.map((level) => (
-					<EditorialSelectItem key={level} value={level}>
+					<SelectItem key={level} value={level}>
 						{thinkingLevelLabel(level)}
-					</EditorialSelectItem>
+					</SelectItem>
 				))}
-			</EditorialSelectContent>
-		</EditorialSelect>
+			</SelectContent>
+		</Select>
 	);
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectTrigger,
+	SelectValue,
 	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
@@ -79,17 +79,17 @@ export function PolicySelectField<Value extends string>({
 			{...(hintId === undefined ? {} : { hintId })}
 			className="text-sm"
 		>
-			<EditorialSelect value={value} onValueChange={onValueChange}>
-				<EditorialSelectTrigger
+			<Select value={value} onValueChange={onValueChange}>
+				<SelectTrigger
 					id={id}
 					aria-label={label}
 					aria-describedby={hintId}
 					className="w-full"
 				>
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>{children}</SelectContent>
+			</Select>
 		</PreferenceRow>
 	);
 }
