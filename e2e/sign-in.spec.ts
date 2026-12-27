@@ -7,17 +7,18 @@ test.describe("admin sign-in", () => {
 	test("authenticates through /login and keeps the session across reloads", async ({ page }) => {
 		const stack = await readStackRuntime();
 		await page.goto(new URL("/login", stack.webUrl).toString());
+		await expect(page.getByRole("heading", { name: "Sign in to Tsukaima" })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 		await page.locator('input[autocomplete="username"]').fill(stack.username);
 		await page.locator('input[autocomplete="current-password"]').fill(stack.password);
 		await page.getByRole("button", { name: "Sign in" }).click();
 
 		await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-		await expect(page.getByRole("navigation", { name: "Tsukaima" })).toBeVisible();
+		await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
 		await page.reload();
 		await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-		await expect(page.getByRole("navigation", { name: "Tsukaima" })).toBeVisible();
+		await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
 		// An authenticated visitor on /login is redirected back into the app.
 		await page.goto(new URL("/login", stack.webUrl).toString());
@@ -30,7 +31,9 @@ test.describe("admin sign-in", () => {
 		await page.locator('input[autocomplete="username"]').fill(stack.username);
 		await page.locator('input[autocomplete="current-password"]').fill(`${stack.password}-wrong`);
 		await page.getByRole("button", { name: "Sign in" }).click();
-		await expect(page.getByText("Invalid username or password.")).toBeVisible();
+		await expect(
+			page.getByRole("alert").filter({ hasText: "Invalid username or password." }),
+		).toBeVisible();
 		await expect.poll(() => new URL(page.url()).pathname).toBe("/login");
 	});
 });

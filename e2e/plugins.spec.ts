@@ -14,6 +14,7 @@ const PLUGINS = [
 		id: "sticker-meme",
 		name: "Sticker and meme packs",
 		panel: "Sticker library",
+		path: "/library/stickers",
 	},
 	{
 		control: "Run simulation",
@@ -51,11 +52,16 @@ test.describe("built-in plugin panels", () => {
 		const errors = captureBrowserErrors(page);
 
 		for (const plugin of PLUGINS) {
-			await page.goto(new URL(`/plugins/${plugin.id}`, stack.webUrl).toString());
+			const targetPath = "path" in plugin ? plugin.path : `/plugins/${plugin.id}`;
+			await page.goto(new URL(targetPath, stack.webUrl).toString());
 			await expect(page.getByRole("heading", { name: plugin.name, level: 1 })).toBeVisible();
 			await expect(page.getByRole("heading", { name: plugin.panel, level: 2 })).toBeVisible();
 			await expect(page.getByText(plugin.control, { exact: true }).first()).toBeVisible();
 		}
+
+		// Legacy sticker-meme plugin route redirects to /library/stickers.
+		await page.goto(new URL("/plugins/sticker-meme", stack.webUrl).toString());
+		await expect(page).toHaveURL(/\/library\/stickers$/u);
 
 		// Legacy settings plugin routes redirect into the promoted Plugins surface.
 		await page.goto(new URL("/settings/plugins", stack.webUrl).toString());

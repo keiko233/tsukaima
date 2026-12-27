@@ -2,16 +2,20 @@ import { expect, test } from "@playwright/test";
 import { openAuthenticatedPage } from "./helpers.ts";
 
 test.describe("settings sections", () => {
-	test("navigates general, policy, maintenance, and upgrade sections", async ({ page }) => {
+	test("navigates models, sessions, personas, tools, system, and appearance sections", async ({
+		page,
+	}) => {
 		await openAuthenticatedPage(page, "/settings");
+		await expect(page).toHaveURL(/\/settings\/models$/u);
 		const settingsNav = page.getByRole("navigation", { name: "Settings" });
 		await expect(settingsNav).toBeVisible();
 
 		for (const section of [
-			{ heading: "General", path: "/settings/general" },
-			{ heading: "Sessions", path: "/settings/policies" },
-			{ heading: "Maintenance", path: "/settings/maintenance" },
-			{ heading: "Updates", path: "/settings/upgrades" },
+			{ heading: "Session defaults", path: "/settings/sessions" },
+			{ heading: "Personas and prompts", path: "/settings/personas" },
+			{ heading: "Tools and compression", path: "/settings/tools" },
+			{ heading: "Appearance and language", path: "/settings/appearance" },
+			{ heading: "Updates and maintenance", path: "/settings/system" },
 		]) {
 			await settingsNav.getByRole("link", { name: section.heading, exact: true }).click();
 			await expect(page).toHaveURL(new RegExp(`${section.path.replaceAll("/", "\\/")}$`, "u"));
@@ -23,13 +27,10 @@ test.describe("settings sections", () => {
 		await expect(page.getByRole("button", { name: "Check for updates" })).toBeVisible();
 		await expect(page.getByRole("heading", { name: "Upgrade history" })).toBeVisible();
 		await expect(page.getByText("No upgrades have been started yet.").first()).toBeVisible();
+		await expect(page.getByRole("button", { name: "Open logs" })).toBeVisible();
 		await expect(page.locator("body")).not.toContainText("500");
 		await expect(page.locator("body")).not.toContainText("Internal Server Error");
 
-		await page.screenshot({
-			fullPage: true,
-			path: ".test-data/e2e/settings-upgrades.png",
-		});
-		expect(new URL(page.url()).pathname).toBe("/settings/upgrades");
+		expect(new URL(page.url()).pathname).toBe("/settings/system");
 	});
 });
