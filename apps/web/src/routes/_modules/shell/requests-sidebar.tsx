@@ -16,11 +16,15 @@ import {
 } from "./request-meta";
 
 export function RequestsSidebar({
+	basePath = "/contacts/requests",
 	onNavigate,
 	selectedId,
+	title,
 }: {
+	basePath?: "/contacts/requests" | "/inbox";
 	onNavigate: () => void;
 	selectedId?: string;
+	title?: string;
 }) {
 	const [view, setView] = useState<"pending" | "processed">("pending");
 	const [search, setSearch] = useState("");
@@ -43,7 +47,7 @@ export function RequestsSidebar({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
 				<div className="flex items-center justify-between gap-2">
-					<h1 className="text-base font-semibold">{m.tab_requests()}</h1>
+					<h1 className="text-base font-semibold">{title ?? m.tab_requests()}</h1>
 					{pendingCount > 0 ? (
 						<span className="grid min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-xs leading-4 text-background">
 							{pendingCount > 99 ? "99+" : pendingCount}
@@ -111,11 +115,19 @@ export function RequestsSidebar({
 										) : undefined
 									}
 									render={
-										<Link
-											to="/requests/$requestId"
-											params={{ requestId: request.id }}
-											onClick={onNavigate}
-										/>
+										basePath === "/inbox" ? (
+											<Link
+												to="/inbox/$itemId"
+												params={{ itemId: `request:${request.id}` }}
+												onClick={onNavigate}
+											/>
+										) : (
+											<Link
+												to="/contacts/requests/$requestId"
+												params={{ requestId: request.id }}
+												onClick={onNavigate}
+											/>
+										)
 									}
 								/>
 							);

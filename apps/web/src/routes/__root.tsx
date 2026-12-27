@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, Outlet, createRootRoute, useRouterState } from "@tanstack/react-router";
+import { Spinner } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { authSessionQueryOptions } from "@/lib/auth";
 import { useEventStream } from "@/lib/use-event-stream";
-import { AdminShell } from "./_modules/shell/admin-shell";
+import { m } from "@/paraglide/messages";
+import { AppFrame } from "./_modules/shell/app-frame";
 import { UnsavedChangesBlocker } from "./_modules/shell/unsaved-changes-blocker";
 
 /**
@@ -21,10 +23,7 @@ function RootLayout() {
 	if (session.isPending || (!authenticated && status.isPending)) {
 		return (
 			<div className="grid h-dvh place-items-center bg-background">
-				<div
-					aria-label="Loading"
-					className="size-6 animate-spin rounded-full border-2 border-border border-t-ink"
-				/>
+				<Spinner size={16} label={m.shell_loading()} />
 			</div>
 		);
 	}
@@ -40,9 +39,9 @@ function RootLayout() {
 	) : (
 		<>
 			<UnsavedChangesBlocker />
-			<AdminShell>
+			<AppFrame>
 				<Outlet />
-			</AdminShell>
+			</AppFrame>
 		</>
 	);
 }
