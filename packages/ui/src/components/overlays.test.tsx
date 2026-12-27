@@ -344,6 +344,7 @@ describe("Toast", () => {
 		expect(html).toContain("App");
 		expect(html).toContain("z-70");
 		expect(html).toContain("bottom-20");
+		expect(html).not.toContain("flex-col-reverse");
 	});
 });
 
@@ -413,6 +414,13 @@ describe("CommandPalette", () => {
 			run: () => {},
 		},
 		{
+			id: "contact-1",
+			group: "contacts",
+			icon: <MessageSquare />,
+			title: "Alice",
+			run: () => {},
+		},
+		{
 			id: "set-1",
 			group: "settings",
 			icon: <Settings />,
@@ -425,8 +433,8 @@ describe("CommandPalette", () => {
 	test("filters by query and group and preserves canonical group order", () => {
 		expect(filterPaletteItems(sampleItems, "packing", "all").map((i) => i.id)).toEqual(["chat-1"]);
 		expect(filterPaletteItems(sampleItems, "", "settings").map((i) => i.id)).toEqual(["set-1"]);
-		const grouped = groupPaletteItems([sampleItems[1]!, sampleItems[0]!]);
-		expect(grouped.map((g) => g.group)).toEqual(["chats", "settings"]);
+		const grouped = groupPaletteItems([sampleItems[2]!, sampleItems[1]!, sampleItems[0]!]);
+		expect(grouped.map((g) => g.group)).toEqual(["chats", "settings", "contacts"]);
 	});
 
 	test("renders empty state when nothing matches query", () => {

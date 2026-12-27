@@ -58,7 +58,7 @@ export function Skeleton({
 			aria-busy="true"
 			aria-label={label ?? t("loading")}
 			className={cn(
-				"min-w-0",
+				"w-full min-w-0",
 				!visible && "invisible",
 				visible && "motion-safe:animate-pulse",
 				className,

@@ -24,7 +24,7 @@ import { cn } from "../lib/utils.ts";
 import { Chip } from "./chip.tsx";
 import { Kbd } from "./kbd.tsx";
 
-export type PaletteGroup = "chats" | "tasks" | "settings" | "library" | "commands";
+export type PaletteGroup = "chats" | "tasks" | "settings" | "library" | "contacts" | "commands";
 export type PaletteFilter = "all" | "chats" | "tasks" | "settings" | "commands";
 
 export const PALETTE_GROUP_ORDER: readonly PaletteGroup[] = [
@@ -32,6 +32,7 @@ export const PALETTE_GROUP_ORDER: readonly PaletteGroup[] = [
 	"tasks",
 	"settings",
 	"library",
+	"contacts",
 	"commands",
 ];
 
@@ -55,6 +56,7 @@ export const commandPaletteMessages = {
 	groupTasks: "Tasks and goals",
 	groupSettings: "Settings",
 	groupLibrary: "Library",
+	groupContacts: "Contacts",
 	groupCommands: "Commands",
 	empty: "No results for “{query}”",
 	resultCount: "{count} results",
@@ -136,6 +138,7 @@ const GROUP_LABEL_KEY: Record<PaletteGroup, keyof CommandPaletteMessages> = {
 	tasks: "groupTasks",
 	settings: "groupSettings",
 	library: "groupLibrary",
+	contacts: "groupContacts",
 	commands: "groupCommands",
 };
 
