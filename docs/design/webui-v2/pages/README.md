@@ -6,6 +6,18 @@ One file per page. Read [the spec README](../README.md), [foundations](../founda
 | --- | --- | --- |
 | Shell, More, palette, log dock, login | [shell.md](shell.md) | `P-SH-` |
 | Inbox | [inbox.md](inbox.md) | `P-IN-` |
+| Chats: transcript, session panel | [chats.md](chats.md) | `P-CH-` |
+| Workspace | [workspace.md](workspace.md) | `P-WS-` |
+| Tasks, schedules, goals | [tasks.md](tasks.md) | `P-TK-` |
+| Library: media, stickers, memories | [library.md](library.md) | `P-LB-` |
+| Contacts | [contacts.md](contacts.md) | `P-CT-` |
+| Settings: frame, models, providers | [settings-models.md](settings-models.md) | `P-SE-` |
+| Settings: sessions, the policy field catalog | [settings-sessions.md](settings-sessions.md) | `P-SE-` |
+| Settings: personas, prompts | [settings-personas.md](settings-personas.md) | `P-SE-` |
+| Settings: tools | [settings-tools.md](settings-tools.md) | `P-SE-` |
+| Settings: system | [settings-system.md](settings-system.md) | `P-SE-` |
+| Settings: browser | [settings-browser.md](settings-browser.md) | `P-SE-` |
+| Plugins, device control | [plugins.md](plugins.md) | `P-PL-` |
 
 ## Build split
 
@@ -32,7 +44,7 @@ One pull request per section, stacked. The shell lands first and is the base eve
 
 **PG-03** Routes: the shell moves existing routes. A section that adds a new screen adds its own route file; `route-tree.gen.ts` is generated and untracked.
 
-**PG-04** A missing shared component is a new file in `packages/ui` with its gallery entry; the barrel export line is the only shared edit.
+**PG-04** A missing shared component is a new file in `packages/ui` with its gallery entry; the barrel export line is the only shared edit. The gallery is `/dev/components` (`routes/dev/components.tsx` with one entry file per component group under `routes/dev/entries/`); the shell layer creates it if no component layer has.
 
 **PG-05** `e2e/` specs belong to one section each. A section deletes no other section's assertions; a test that moves, moves in the higher layer.
 
@@ -42,28 +54,66 @@ Paths are under `apps/web/src` unless they start with another folder. `M/` is `r
 
 | Section | Owns | E2E |
 | --- | --- | --- |
-| shell | `routes/__root.tsx`, `routes/more.tsx`, `S/{admin-shell,app-rail,more-menu,log-panel,pending-badge,shell-navigation}`, the frames and `destinations/`, `routes/_modules/palette/`, `routes/_modules/lib/format.ts`, `routes/_modules/hooks/`, `lib/{use-event-stream,use-log-stream,theme,locale,pinned-plugins}`, `Y/log-terminal.tsx`, moved route files | `layout.spec.ts`, `helpers.ts`, new `shell.spec.ts` |
+| shell | `routes/__root.tsx`, `routes/more.tsx`, `routes/dev/components.tsx`, `S/{admin-shell,app-rail,more-menu,log-panel,pending-badge,shell-navigation}`, the frames and `destinations/`, `routes/_modules/palette/`, `routes/_modules/lib/format.ts`, `routes/_modules/hooks/`, `lib/{use-event-stream,use-log-stream,theme,locale,pinned-plugins}`, `Y/log-terminal.tsx`, moved route files | `layout.spec.ts`, `helpers.ts`, new `shell.spec.ts` |
 | inbox | `routes/(inbox)/` (new) | new `inbox.spec.ts` |
 | chats | `routes/(messaging)/` except the workspace files below, `S/{chat-sidebar,chat-tree}`, `routes/_modules/policy/`, `routes/_modules/ui/task-input-card.tsx`, `lib/{conversation-timeline,message-cache,message-pages,session-message-store,process-rounds,run-card-preference,live-baseline-store}`, `lib/tanstack-ai/` | `messaging.spec.ts`, `transcript.spec.ts`, `policy.spec.ts` |
 | workspace | `routes/(workspace)/`, `M/{workspace-inspector,workspace-git-panel,message-composer,voice-composer-button}` (moved into `(workspace)`), `S/workspace-sidebar`, `lib/{workspace-status,workspace-shiki}` | new `workspace.spec.ts` |
 | tasks | `routes/(tasks)/`, `routes/(goals)/`, `lib/agent-task-display.ts` | new `tasks.spec.ts` |
 | library | `routes/(library)/` (new), `routes/(system)/memories.tsx`, `Y/{memories-page,memories-project-filter,memory-edit-modal,memory-rows}`, `S/memories-sidebar`, `plugins/sticker-meme/src/` UI files | new `library.spec.ts` |
 | contacts | `routes/(directory)/`, `routes/_modules/directory/`, `S/{users-sidebar,groups-sidebar,requests-sidebar,request-meta}` | new `contacts.spec.ts` |
-| settings | `routes/(system)/settings*.tsx`, `routes/login.tsx`, every file in `Y/` not listed for shell, library or plugins | `settings.spec.ts`, `sign-in.spec.ts` |
+| settings | `routes/(system)/settings*.tsx`, `routes/login.tsx` ([spec](shell.md#login-login)), every file in `Y/` not listed for shell, library or plugins | `settings.spec.ts`, `sign-in.spec.ts` |
 | plugins | `routes/(system)/plugins*.tsx`, `Y/{plugin-detail,plugin-detail-sections,plugin-list,plugin-route,plugin-groups,use-plugin-host-context}` and their tests, `S/{plugins-sidebar,plugin-icon,plugin-overlay-host}`, `plugins/` (folder under `apps/web/src`), UI files of every plugin except sticker-meme | `plugins.spec.ts` |
 | cleanup | `routes/_modules/ui/{modal,confirm-dialog,form-action-bar,field-select,number-field}`, `S/primitives.tsx`, `Y/page-header.tsx`, root message files, `tools/ops/` drift ceilings, links to old URLs | all |
 
 **PG-06** A section may change a file it does not own only by asking the owner's layer to expose what it needs. Until cleanup, old shared helpers stay as they are.
 
+**PG-07** Copy tables list only new or changed strings. A key in backticks means: reuse that existing message verbatim, from whichever file holds it. A kept string that breaks a [copy rule](../README.md#copy) gets a replacement key in the section folder.
+
+**PG-08** Components used across sections have one owner. Chats exports the transcript and the session panel ([list](chats.md#components-for-other-pages)), which workspace and tasks import. Chats also builds the policy controls of the [field catalog](settings-sessions.md#field-catalog), which settings reuses.
+
+## Confirm and undo
+
+[CONF-01 to CONF-05](../README.md#confirm-and-undo) decide; this table settles the dialogs that exist today.
+
+| Today's confirmation | v2 | Inverse |
+| --- | --- | --- |
+| forget a memory (interim) | undo | `admin.memory.update({status:"active"})`. Needs a server test; until it passes the dialog stays ([P-LB-09](library.md#memories)) |
+| clear a model role | undo | `admin.modelPolicies.set` with the previous values |
+| reset a prompt to built-in | undo | `admin.prompts.update` with the previous override |
+| set the global persona | undo if one was set, else confirm | bind the previous persona; nothing can unbind (GAP-05) |
+| stop a goal, emergency stop (interim) | confirm | none: a cancelled goal cannot restart |
+| cancel a task, cancel a schedule (interim) | confirm | none |
+| clear expired memories (interim) | confirm | none |
+| pull and restart, upgrade, finalize (interim), restart, push | confirm | none: restarts the service or leaves the server |
+| reset context, delete a session, delete a provider | confirm | none |
+| answer a contact request | confirm | none: the answer reaches the platform |
+| open a plugin's own interface | warning dialog stays | a trust decision, not an action to undo |
+
 ## Backend gaps
 
-Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` removes a stated omission, `P3` is polish.
+Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` removes a stated omission a user will miss, `P3` is polish. No page waits for a `P2` or `P3`: each spec says what renders without it. Sketches are minimal shapes, not final names.
 
 | Id | Procedure | Used by | Priority |
 | --- | --- | --- | --- |
 | GAP-01 | `admin.inbox.list` and the `inbox.changed` live event | inbox, rail badge | P1 |
-| GAP-02 | `admin.tasks.supplyInput` gains `note?: string`, delivered to the waiting tool and audited | inbox | P3 |
+| GAP-02 | `admin.tasks.supplyInput` gains `note?: string`, delivered to the waiting tool and audited. Neither the input waiter nor MCP elicitation can carry a note today, so it needs that path first | inbox | P3 |
 | GAP-03 | `inputRequest` gains `media?: { mediaId: string; label: string }[]` for choices between images | inbox | P3 |
+| GAP-04 | `admin.policies.reset({ conversationId })` → `{ ok }`: the conversation follows the global policy again. Policy reads gain `overridden: { conversationId, title }[]` | chats, settings sessions | P2 |
+| GAP-05 | `admin.personas.unbind({ scope, conversationId?, userId? })` → `{ ok }` | chats, settings personas | P2 |
+| GAP-06 | `MessageSummary.reference?: { kind: "goal" \| "schedule" \| "task"; id; title }` | chats | P3 |
+| GAP-07 | `admin.sessions.queue.list({ sessionId })` → `{ items: { id, text, createdAt }[] }`, `.cancel({ sessionId, id })`, `.promote({ sessionId, id })` (send now as steer), and a `queue.changed` event | workspace | P2 |
+| GAP-08 | `admin.workspace.list` items gain `proposal?: { id, state }`; `admin.workspace.proposals.submit({ sessionId })`, `.review({ proposalId, decision, note? })`, `.merge({ proposalId })` | workspace | P2 |
+| GAP-09 | `admin.media.upload` (multipart file) → `{ mediaId }` | workspace composer, library | P2 |
+| GAP-10 | workspace detail gains `checks?: { name, state, passed?, total?, finishedAt }[]` | workspace | P3 |
+| GAP-11 | task summaries gain `requestedBy?: { userId, name }` and `scheduleId?: string` | tasks | P3 |
+| GAP-12 | recurrence gains a monthly rule (`{ type: "monthly", day, time }`) and a cron expression | tasks | P3 |
+| GAP-13 | `admin.tasks.list` and `admin.goals.list` gain `cursor` → `nextCursor` | tasks | P3 |
+| GAP-14 | `admin.media.facets` gains `bytesByKind` and `expiringSoon: { count, before }` | library | P3 |
+| GAP-15 | media detail gains `durationMs?`; `admin.media.regenerate({ mediaId, prompt?, asReference? })` → `{ taskId }` | library | P3 |
+| GAP-16 | `admin.users.update({ userId, trustLevel?, preferredName?, notes? })` → user | contacts | P2 |
+| GAP-17 | per model role: count of sessions with their own model, and average time to first token | settings models | P3 |
+| GAP-18 | `admin.personas.delete({ personaId })`, `admin.personas.preview({ persona, text })` → `{ reply }` | settings personas | P3 |
+| GAP-19 | upgrade gains `autoApplyWhenIdle`, `estimatedSeconds` and the last database snapshot | settings system | P3 |
 
 ### GAP-01 inbox feed
 
@@ -75,7 +125,7 @@ admin.inbox.list: {
 	input: { handledSince?: string }; // ISO; the browser sends its local midnight
 	output: {
 		items: InboxItem[]; // only items the operator can act on now (P-IN-01)
-		handled: InboxHandled[]; // newest first, at most 50
+		handled: InboxHandled[]; // newest first, at most 50, at most 7 days back
 		failedSources: InboxSource[]; // a source that threw; the others still return
 	};
 }
