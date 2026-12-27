@@ -38,11 +38,13 @@ function git(cwd: string, args: readonly string[]): string {
 	).trim();
 }
 
-async function createRepoFixture(options: {
-	readonly allowlist?: readonly string[];
-	readonly baseRefMode?: "HEAD" | "sha";
-	readonly workspaceKind?: "coding" | "sandbox";
-} = {}) {
+async function createRepoFixture(
+	options: {
+		readonly allowlist?: readonly string[];
+		readonly baseRefMode?: "HEAD" | "sha";
+		readonly workspaceKind?: "coding" | "sandbox";
+	} = {},
+) {
 	const root = await fs.mkdtemp(join(tmpdir(), "tsukaima-proposals-"));
 	directories.push(root);
 	const repoPath = join(root, "repo");
@@ -64,7 +66,9 @@ async function createRepoFixture(options: {
 		baseRef,
 		constraints: {
 			allowedCommands: ["bun", "git"],
+			maxOutputBytes: 64 * 1024,
 			pathAllowlist: options.allowlist ?? ["src"],
+			timeoutMs: 60_000,
 		},
 		goal: "Update app version",
 		mode: "maintenance",
@@ -189,10 +193,7 @@ describe("workspace proposals (GAP-08)", () => {
 			);
 
 			// Cannot merge before approval.
-			await expectReason(
-				fx.service.merge({ proposalId: submitted.id }),
-				"proposal_not_approved",
-			);
+			await expectReason(fx.service.merge({ proposalId: submitted.id }), "proposal_not_approved");
 
 			const approved = await fx.service.review({
 				decision: "approve",
@@ -201,9 +202,10 @@ describe("workspace proposals (GAP-08)", () => {
 				requestedBy: "admin:tester",
 			});
 			expect(approved.status).toBe("approved");
-			expect(
-				(await latestProposalsByTaskIds(fx.database, [fx.task.id])).get(fx.task.id),
-			).toEqual({ id: submitted.id, state: "approved" });
+			expect((await latestProposalsByTaskIds(fx.database, [fx.task.id])).get(fx.task.id)).toEqual({
+				id: submitted.id,
+				state: "approved",
+			});
 
 			// Matching approval row was resolved.
 			const approvals = await fx.coding.listApprovals({ taskId: fx.task.id });
@@ -353,7 +355,10 @@ describe("workspace proposals (GAP-08)", () => {
 				workspaceSessionId: fx2.sessionId,
 				worktreePath: fx2.worktreePath,
 			});
-			await expectReason(fx2.service.submit({ sessionId: fx2.sessionId }), "upgrade_owned_proposal");
+			await expectReason(
+				fx2.service.submit({ sessionId: fx2.sessionId }),
+				"upgrade_owned_proposal",
+			);
 			const inserted = await fx2.coding.createProposal({
 				changedFiles: ["src/app.ts"],
 				diff: "diff",

@@ -1,10 +1,7 @@
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import {
 	GitCli,
-	isPathWithinAllowlist,
-	measureTaskSnapshot,
 	ProposalError,
-	sha256Hex,
 	type ApprovalRequest,
 	type ApprovalRequestInput,
 	type DeploymentProposal,
@@ -29,54 +26,22 @@ import {
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import { gitIdentityArgs, readGitIdentity } from "./git-identity.ts";
+import {
+	PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+	PROPOSAL_GIT_TIMEOUT_MS,
+	WorkspaceProposalError,
+	assertCleanLiveCheckout,
+	assertCleanWorktree,
+	deriveProposalEvidence,
+	readWorktreeHead,
+	resolveAndVerifyBase,
+	verifyProposalAgainstWorktree,
+	type WorkspaceProposalReasonCode,
+} from "./workspace-proposal-git.ts";
 
-const GIT_TIMEOUT_MS = 60_000;
-const GIT_QUICK_TIMEOUT_MS = 15_000;
-const PROPOSAL_DIFF_MAX_BYTES = 1024 * 1024;
+export { WorkspaceProposalError, type WorkspaceProposalReasonCode };
+
 const APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
-const SAFE_COMMIT = /^[0-9a-f]{7,64}$/u;
-
-export type WorkspaceProposalReasonCode =
-	| "base_moved"
-	| "detached_head"
-	| "merge_failed"
-	| "proposal_already_approved"
-	| "proposal_already_pending"
-	| "proposal_diff_empty"
-	| "proposal_diff_failed"
-	| "proposal_diff_too_large"
-	| "proposal_not_approved"
-	| "proposal_not_found"
-	| "proposal_not_pending"
-	| "proposal_path_not_allowlisted"
-	| "proposal_snapshot_incomplete"
-	| "proposal_stale"
-	| "proposal_unverified"
-	| "upgrade_owned_proposal"
-	| "working_tree_dirty"
-	| "workspace_not_coding"
-	| "workspace_not_found"
-	| "workspace_running"
-	| "workspace_task_missing"
-	| "worktree_dirty"
-	| "worktree_missing"
-	| "worktree_unavailable";
-
-export class WorkspaceProposalError extends Error {
-	readonly code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND";
-	readonly reasonCode: WorkspaceProposalReasonCode;
-
-	constructor(
-		code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND",
-		reasonCode: WorkspaceProposalReasonCode,
-		message: string,
-	) {
-		super(message);
-		this.name = "WorkspaceProposalError";
-		this.code = code;
-		this.reasonCode = reasonCode;
-	}
-}
 
 export interface WorkspaceProposalStorePort {
 	approve(id: string, resolvedBy: string, note?: string): Promise<ApprovalRequest>;
@@ -103,13 +68,6 @@ export interface WorkspaceProposalServiceOptions {
 		readonly taskStatus: WorkspaceTaskStatus | null;
 	}) => void;
 	readonly repositoryRoot: string;
-}
-
-interface ProposalEvidenceResult {
-	readonly changedFiles: readonly string[];
-	readonly diff: string;
-	readonly diffChecksum: string;
-	readonly snapshotChecksum: string;
 }
 
 function toProposalRecord(
@@ -262,10 +220,15 @@ export class WorkspaceProposalService {
 				);
 			}
 
-			await this.#assertCleanWorktree(worktreePath);
-			const live = await this.#assertCleanLiveCheckout();
-			const worktreeHead = await this.#worktreeHead(worktreePath);
-			const baseCommit = await this.#resolveAndVerifyBase(row.task.baseRef, live.head, worktreeHead);
+			await assertCleanWorktree(this.#gitCli, worktreePath);
+			const live = await assertCleanLiveCheckout(this.#gitCli);
+			const worktreeHead = await readWorktreeHead(this.#gitCli, worktreePath);
+			const baseCommit = await resolveAndVerifyBase(
+				this.#gitCli,
+				row.task.baseRef,
+				live.head,
+				worktreeHead,
+			);
 			const task = await this.#coding.getTask(row.task.id);
 			if (task === null) {
 				throw new WorkspaceProposalError(
@@ -274,9 +237,11 @@ export class WorkspaceProposalService {
 					"Coding task not found",
 				);
 			}
-			const evidence = await this.#deriveEvidence({
+			const evidence = await deriveProposalEvidence({
 				allowlist: task.constraints.pathAllowlist,
 				baseCommit,
+				gitCli: this.#gitCli,
+				repositoryRoot: this.#repositoryRoot,
 				worktreeHead,
 				worktreePath,
 			});
@@ -408,7 +373,12 @@ export class WorkspaceProposalService {
 						"Stop or wait for the workspace run to finish before approving",
 					);
 				}
-				await this.#verifyProposalAgainstWorktree(proposal, task);
+				await verifyProposalAgainstWorktree({
+					gitCli: this.#gitCli,
+					proposal,
+					repositoryRoot: this.#repositoryRoot,
+					task,
+				});
 			}
 			const nextStatus = input.decision === "approve" ? "approved" : "rejected";
 			let transitioned: DeploymentProposal;
@@ -492,9 +462,14 @@ export class WorkspaceProposalService {
 					"Stop or wait for the workspace run to finish before merging",
 				);
 			}
-			const live = await this.#assertCleanLiveCheckout();
-			await this.#resolveAndVerifyBase(task.baseRef, live.head, proposal.sourceRevision);
-			await this.#verifyProposalAgainstWorktree(proposal, task);
+			const live = await assertCleanLiveCheckout(this.#gitCli);
+			await resolveAndVerifyBase(this.#gitCli, task.baseRef, live.head, proposal.sourceRevision);
+			await verifyProposalAgainstWorktree({
+				gitCli: this.#gitCli,
+				proposal,
+				repositoryRoot: this.#repositoryRoot,
+				task,
+			});
 
 			// Atomically claim the approved proposal so concurrent merges cannot both run git merge.
 			let claimed: DeploymentProposal;
@@ -519,10 +494,12 @@ export class WorkspaceProposalService {
 						`merge(workspace): ${proposal.title}`,
 						proposal.sourceRevision,
 					],
-					{ timeoutMs: GIT_TIMEOUT_MS },
+					{ timeoutMs: PROPOSAL_GIT_TIMEOUT_MS },
 				);
 				if (mergeResult.exitCode !== 0) {
-					await this.#gitCli.exec(["merge", "--abort"], { timeoutMs: GIT_QUICK_TIMEOUT_MS });
+					await this.#gitCli.exec(["merge", "--abort"], {
+						timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+					});
 					throw new WorkspaceProposalError(
 						"CONFLICT",
 						"merge_failed",
@@ -530,12 +507,12 @@ export class WorkspaceProposalService {
 					);
 				}
 				const mergedHeadRes = await this.#gitCli.exec(["rev-parse", "HEAD"], {
-					timeoutMs: GIT_QUICK_TIMEOUT_MS,
+					timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
 				});
 				const mergedCommit = mergedHeadRes.stdout.trim();
 				const ancestorCheck = await this.#gitCli.exec(
 					["merge-base", "--is-ancestor", proposal.sourceRevision, mergedCommit],
-					{ timeoutMs: GIT_QUICK_TIMEOUT_MS },
+					{ timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
 				);
 				if (ancestorCheck.exitCode !== 0) {
 					throw new WorkspaceProposalError(
@@ -637,242 +614,6 @@ export class WorkspaceProposalService {
 				"This proposal belongs to an active upgrade; finalize it from Settings instead",
 			);
 		}
-	}
-
-	async #assertCleanLiveCheckout(): Promise<{ readonly branch: string; readonly head: string }> {
-		const branchRes = await this.#gitCli.exec(["rev-parse", "--abbrev-ref", "HEAD"], {
-			timeoutMs: GIT_QUICK_TIMEOUT_MS,
-		});
-		const branch = branchRes.exitCode === 0 ? branchRes.stdout.trim() : "";
-		if (branch.length === 0 || branch === "HEAD") {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"detached_head",
-				"Repository checkout is in detached HEAD state",
-			);
-		}
-		const statusRes = await this.#gitCli.exec(["status", "--porcelain"], {
-			timeoutMs: GIT_QUICK_TIMEOUT_MS,
-		});
-		if (statusRes.exitCode !== 0 || statusRes.stdout.trim().length > 0) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"working_tree_dirty",
-				"Repository working tree has uncommitted changes",
-			);
-		}
-		const headRes = await this.#gitCli.exec(["rev-parse", "HEAD"], {
-			timeoutMs: GIT_QUICK_TIMEOUT_MS,
-		});
-		const head = headRes.stdout.trim();
-		if (headRes.exitCode !== 0 || !SAFE_COMMIT.test(head)) {
-			throw new WorkspaceProposalError("CONFLICT", "base_moved", "Cannot resolve repository HEAD");
-		}
-		return { branch, head };
-	}
-
-	async #assertCleanWorktree(worktreePath: string): Promise<void> {
-		const status = await this.#gitCli.exec(["-C", worktreePath, "status", "--porcelain"], {
-			timeoutMs: GIT_QUICK_TIMEOUT_MS,
-		});
-		if (status.exitCode !== 0) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"worktree_unavailable",
-				"Workspace worktree is unavailable",
-			);
-		}
-		if (status.stdout.trim().length > 0) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"worktree_dirty",
-				"Workspace worktree has uncommitted changes",
-			);
-		}
-	}
-
-	async #worktreeHead(worktreePath: string): Promise<string> {
-		const head = await this.#gitCli.exec(["-C", worktreePath, "rev-parse", "HEAD"], {
-			timeoutMs: GIT_QUICK_TIMEOUT_MS,
-		});
-		const commit = head.stdout.trim();
-		if (head.exitCode !== 0 || !SAFE_COMMIT.test(commit)) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"worktree_unavailable",
-				"Cannot resolve workspace worktree HEAD",
-			);
-		}
-		return commit;
-	}
-
-	async #resolveAndVerifyBase(
-		baseRef: string,
-		liveHead: string,
-		worktreeHead: string,
-	): Promise<string> {
-		if (SAFE_COMMIT.test(baseRef) && liveHead !== baseRef) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"base_moved",
-				`Repository HEAD moved from base ${baseRef.slice(0, 12)} to ${liveHead.slice(0, 12)}`,
-			);
-		}
-		const ancestor = await this.#gitCli.exec(
-			["merge-base", "--is-ancestor", liveHead, worktreeHead],
-			{ timeoutMs: GIT_QUICK_TIMEOUT_MS },
-		);
-		if (ancestor.exitCode !== 0) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"base_moved",
-				"Repository base moved or diverged from the workspace branch",
-			);
-		}
-		return liveHead;
-	}
-
-	async #verifyProposalAgainstWorktree(
-		proposal: DeploymentProposal,
-		task: IterationTask,
-	): Promise<void> {
-		if (proposal.evidence === null) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"proposal_unverified",
-				"Proposal lacks server-derived snapshot evidence",
-			);
-		}
-		const worktreePath = task.worktreePath;
-		if (worktreePath === undefined || worktreePath.length === 0) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"worktree_missing",
-				"Workspace has no git worktree",
-			);
-		}
-		await this.#assertCleanWorktree(worktreePath);
-		const worktreeHead = await this.#worktreeHead(worktreePath);
-		if (worktreeHead !== proposal.sourceRevision) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"proposal_stale",
-				"Worktree HEAD changed since this proposal was submitted",
-			);
-		}
-		const liveHeadRes = await this.#gitCli.exec(["rev-parse", "HEAD"], {
-			timeoutMs: GIT_QUICK_TIMEOUT_MS,
-		});
-		const liveHead = liveHeadRes.stdout.trim();
-		const baseCommit = await this.#resolveAndVerifyBase(task.baseRef, liveHead, worktreeHead);
-		const evidence = await this.#deriveEvidence({
-			allowlist: task.constraints.pathAllowlist,
-			baseCommit,
-			worktreeHead,
-			worktreePath,
-		});
-		if (
-			proposal.diffChecksum !== evidence.diffChecksum ||
-			proposal.evidence.diffChecksum !== evidence.diffChecksum ||
-			proposal.evidence.snapshotChecksum !== evidence.snapshotChecksum
-		) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"proposal_stale",
-				"Worktree snapshot no longer matches the recorded proposal evidence",
-			);
-		}
-	}
-
-	async #deriveEvidence(input: {
-		readonly allowlist: readonly string[];
-		readonly baseCommit: string;
-		readonly worktreeHead: string;
-		readonly worktreePath: string;
-	}): Promise<ProposalEvidenceResult> {
-		const diff = await this.#gitCli.exec(
-			[
-				"-C",
-				input.worktreePath,
-				"diff",
-				"--binary",
-				"--no-color",
-				"--no-ext-diff",
-				`${input.baseCommit}..${input.worktreeHead}`,
-			],
-			{ maxOutputBytes: PROPOSAL_DIFF_MAX_BYTES, timeoutMs: GIT_TIMEOUT_MS },
-		);
-		if (diff.exitCode !== 0) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"proposal_diff_failed",
-				diff.stderr.trim() || "Failed to compute diff",
-			);
-		}
-		if (diff.stdoutTruncated) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"proposal_diff_too_large",
-				"Proposal diff exceeds the 1 MiB review limit",
-			);
-		}
-		const names = await this.#gitCli.exec(
-			[
-				"-C",
-				input.worktreePath,
-				"diff",
-				"--name-only",
-				"-z",
-				`${input.baseCommit}..${input.worktreeHead}`,
-			],
-			{ timeoutMs: GIT_QUICK_TIMEOUT_MS },
-		);
-		if (names.exitCode !== 0 || names.stdoutTruncated) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"proposal_diff_failed",
-				"Failed to list changed files",
-			);
-		}
-		const changedFiles = names.stdout
-			.split("\0")
-			.map((path) => path.trim())
-			.filter((path) => path.length > 0);
-		if (changedFiles.length === 0) {
-			throw new WorkspaceProposalError(
-				"BAD_REQUEST",
-				"proposal_diff_empty",
-				"Workspace has no committed changes relative to the base revision",
-			);
-		}
-		const effectiveAllowlist = input.allowlist.length === 0 ? ["."] : input.allowlist;
-		for (const file of changedFiles) {
-			if (!isPathWithinAllowlist(input.worktreePath, effectiveAllowlist, file)) {
-				throw new WorkspaceProposalError(
-					"BAD_REQUEST",
-					"proposal_path_not_allowlisted",
-					`Changed file "${file}" is outside the task path allowlist`,
-				);
-			}
-		}
-		const snapshot = await measureTaskSnapshot({
-			paths: changedFiles,
-			repositoryPath: this.#repositoryRoot,
-			sourcePath: input.worktreePath,
-		});
-		if (snapshot.uncoveredPaths.length > 0) {
-			throw new WorkspaceProposalError(
-				"CONFLICT",
-				"proposal_snapshot_incomplete",
-				"Snapshot could not cover all changed files",
-			);
-		}
-		return {
-			changedFiles,
-			diff: diff.stdout,
-			diffChecksum: sha256Hex(diff.stdout),
-			snapshotChecksum: snapshot.manifest.checksum,
-		};
 	}
 
 	async #auditRecord(entry: AuditEntry): Promise<void> {

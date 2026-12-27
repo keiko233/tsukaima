@@ -3,7 +3,11 @@ import { eq } from "drizzle-orm";
 import type { MessageDeliveryMode, MessagePart, MessageSummary } from "@tsukaima/contracts";
 import { chatObjects, conversations, messages } from "@tsukaima/db";
 import type { TsukaimaLifecycle } from "../lifecycle.ts";
-import { collectMentionIds, loadMentionLabels, mentionLabelsForConversation } from "./mention-labels.ts";
+import {
+	collectMentionIds,
+	loadMentionLabels,
+	mentionLabelsForConversation,
+} from "./mention-labels.ts";
 import { requireDatabase, toMessageKind, toMessageSummary } from "./webui-helpers.ts";
 import { validateMessagePartsMedia } from "./workspace-media.ts";
 

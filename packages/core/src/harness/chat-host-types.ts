@@ -1,6 +1,7 @@
-import type { ContentPart } from "@tanstack/ai";
+import type { AnyTool, ContentPart } from "@tanstack/ai";
 import type {
 	ActivityAggregationPolicy,
+	ConversationPolicy,
 	MessageEnvelope,
 	MessagePart,
 	RunRound,
@@ -12,7 +13,12 @@ import type { ConversationExecutionLock } from "../execution-lock.ts";
 import type { ConversationGatePort } from "../gate.ts";
 import type { CoreLogger } from "../logger.ts";
 import type { ModelPort } from "../model.ts";
-import type { Extension, ModelThinkingLevel } from "../model-types.ts";
+import type {
+	EntryRecord,
+	Extension,
+	ModelThinkingLevel,
+	ToolRegistration,
+} from "../model-types.ts";
 import type { ChatRunKind, CheckRepetitionRewriteFn, ConversationNarration } from "../run-hooks.ts";
 import type { RunProgress } from "../run-watchdog-types.ts";
 import type { RuntimeCapabilitySnapshot } from "./chat-host-runtime-epoch.ts";
@@ -311,4 +317,98 @@ export interface ResolveToolsForConversationOptions {
 		| ((callId: string, parts: readonly ContentPart[]) => void)
 		| undefined;
 	readonly surface?: "chat" | "workspace" | "goal" | undefined;
+}
+
+/**
+ * Shared structural interface implemented by `TanStackConversationHost`, allowing server
+ * services and lifecycle wiring to interact through a stable surface.
+ */
+export interface ConversationHostLike {
+	readonly defaultModelRef: { readonly modelId: string; readonly providerId: string };
+	readonly registry: {
+		snapshot(): {
+			extension(name: string): unknown;
+			tools(): readonly { readonly tool: ToolRegistration }[];
+		};
+	};
+	abortConversation(conversationId: string): Promise<void>;
+	activeOperationId?(conversationId: string): string | undefined;
+	cancelWaitingInput?(
+		id: string,
+		inputId: string,
+	): Promise<"cancelled" | "already_started" | "not_found">;
+	listWaitingInputs?(
+		id: string,
+	): Promise<
+		readonly { readonly delivery: "queue" | "steer"; readonly id: string; readonly text: string }[]
+	>;
+	promoteWaitingInput?(
+		id: string,
+		inputId: string,
+	): Promise<"promoted" | "already_started" | "not_found">;
+	append(input: AppendConversationInput): Promise<AppendConversationResult>;
+	close(options?: { readonly recoverable?: boolean | undefined }): Promise<void>;
+	compactConversation(
+		conversationId: string,
+		instructions?: string,
+	): Promise<CompactConversationResult>;
+	conversationActivity(
+		conversationId: string,
+	): Promise<{ busy: boolean; pendingSubmissions: number } | undefined>;
+	createConversation(): Promise<string>;
+	discoverTools(conversationId: string, names: readonly string[]): Promise<void>;
+	disposeConversation(conversationId: string): Promise<void>;
+	inspectConversationContext(
+		conversationId: string,
+		options?: InspectConversationContextOptions,
+	): Promise<ConversationContextInspection | undefined>;
+	installExtensions(next: readonly Extension[]): void;
+	listEntries(
+		conversationId: string,
+		limit?: number,
+		throughEntryId?: string,
+	): Promise<EntryRecord[]>;
+	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[];
+	rawTools(): readonly RawHostToolInfo[];
+	resolveToolsForConversation?(
+		conversationId: string,
+		options?: ResolveToolsForConversationOptions,
+	): Promise<readonly AnyTool[]>;
+	readBaselineSummary(conversationId: string): Promise<string | null>;
+	resetConversation(conversationId: string, handoff?: string): Promise<void>;
+	resolveModelRef(ref: {
+		readonly modelId: string;
+		readonly providerId?: string;
+	}): { readonly modelId: string; readonly providerId: string } | undefined;
+	resolveSubmissionAnswer(
+		conversationId: string,
+		submissionRequestId: string,
+	): Promise<SubmissionAnswerResolution>;
+	resumeActivityWindow(conversationId: string): Promise<void>;
+	resumePendingRuns(): Promise<number>;
+	scheduleActivityFlushAfter(conversationId: string, delayMs: number): void;
+	seedConversationBaseline(
+		targetConversationId: string,
+		sourceConversationId: string,
+		options?: {
+			readonly carryForwardPreviousSummary?: boolean;
+			readonly instructions?: string;
+		},
+	): Promise<SeedConversationBaselineResult>;
+	setModel(model: ModelPort): void;
+	setModelToolAllowlist(conversationId: string, allowedNames: readonly string[]): Promise<void>;
+	submitBackgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurnResult>;
+	updateModelTools(
+		conversationId: string,
+		options: { readonly remove: readonly string[] },
+	): Promise<void>;
+	updatePolicy(
+		conversationId: string,
+		policy: ConversationPolicy,
+		agentSettings?: ConversationAgentSettings,
+	): Promise<void>;
+	updateToolAccess(
+		conversationId: string,
+		options: { readonly remove: readonly string[] },
+	): Promise<void>;
 }

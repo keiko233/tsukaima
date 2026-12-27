@@ -3,7 +3,17 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { IterationTask, IterationTaskPatch } from "@tsukaima/coding";
-import type { MessageDeliveryMode, ThinkingLevel, WorkspaceKind, WorkspaceListProposal, WorkspaceDetail, WorkspaceProposalSummary, WorkspaceSummary, WorkspaceTaskStatus, WorkspaceTodo } from "@tsukaima/contracts";
+import type {
+	MessageDeliveryMode,
+	ThinkingLevel,
+	WorkspaceKind,
+	WorkspaceListProposal,
+	WorkspaceDetail,
+	WorkspaceProposalSummary,
+	WorkspaceSummary,
+	WorkspaceTaskStatus,
+	WorkspaceTodo,
+} from "@tsukaima/contracts";
 import type { ConversationHostLike } from "@tsukaima/core";
 import {
 	chatObjects,
@@ -34,6 +44,9 @@ import { inspectWorkspaceGit } from "./workspace-git.ts";
 import { latestProposalsByTaskIds } from "./workspace-proposals.ts";
 import {
 	SANDBOX_MAX_ACTIVE_PER_PARENT,
+	normalizeTags,
+	parseTags,
+	titleFromGoal,
 	type CreateWorkspaceResult,
 	type SandboxRequester,
 	type WorkspaceModelSelection,
@@ -123,32 +136,6 @@ export interface StartWorkspaceTaskInput {
 type WorkspaceRow = typeof workspaceSessions.$inferSelect;
 type ChatRow = typeof chatObjects.$inferSelect;
 type ConversationRow = typeof conversations.$inferSelect;
-
-function titleFromGoal(goal: string): string {
-	const firstLine = goal.trim().split("\n")[0]?.trim() || "Workspace task";
-	return firstLine.length <= 120 ? firstLine : `${firstLine.slice(0, 117)}...`;
-}
-
-function normalizeTags(value: readonly string[] | undefined): string[] {
-	return [
-		...new Set(
-			(value ?? [])
-				.map((tag) => tag.trim().toLowerCase())
-				.filter((tag) => tag.length > 0 && tag.length <= 128),
-		),
-	].slice(0, 12);
-}
-
-function parseTags(value: string): string[] {
-	try {
-		const parsed: unknown = JSON.parse(value);
-		return Array.isArray(parsed)
-			? parsed.filter((tag): tag is string => typeof tag === "string")
-			: [];
-	} catch {
-		return [];
-	}
-}
 
 /**
  * Owns workspace sessions and their coding-task metadata.
@@ -905,10 +892,29 @@ export class WorkspaceService {
 		);
 		const summaries: WorkspaceSummary[] = [];
 		for (const row of rows) {
-			const [latest] = await database.select().from(messages).where(eq(messages.conversationId, row.session.id)).orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
-			const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({ sessionId: row.workspace.id, taskStatus: row.taskStatus, workspaceKind: row.workspace.workspaceKind });
-			const proposal = row.workspace.taskId === null ? undefined : proposalsByTask.get(row.workspace.taskId);
-			summaries.push(this.#summary({ chat: row.chat, latest: latest ?? null, ...(proposal === undefined ? {} : { proposal }), session: row.session, taskStatus: effectiveTaskStatus, workspace: row.workspace }));
+			const [latest] = await database
+				.select()
+				.from(messages)
+				.where(eq(messages.conversationId, row.session.id))
+				.orderBy(desc(messages.occurredAt), desc(messages.id))
+				.limit(1);
+			const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({
+				sessionId: row.workspace.id,
+				taskStatus: row.taskStatus,
+				workspaceKind: row.workspace.workspaceKind,
+			});
+			const proposal =
+				row.workspace.taskId === null ? undefined : proposalsByTask.get(row.workspace.taskId);
+			summaries.push(
+				this.#summary({
+					chat: row.chat,
+					latest: latest ?? null,
+					...(proposal === undefined ? {} : { proposal }),
+					session: row.session,
+					taskStatus: effectiveTaskStatus,
+					workspace: row.workspace,
+				}),
+			);
 		}
 		return summaries;
 	}

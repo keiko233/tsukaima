@@ -176,6 +176,7 @@ export class LifecycleServiceContainer {
 		this.updatePreparer = g.updatePreparer;
 		this.upgrades = g.upgrades;
 		this.workspace = g.workspace;
+		this.workspaceProposals = g.workspaceProposals;
 		this.workspaceNative = g.workspaceNative;
 		this.workspaceTodos = g.workspaceTodos;
 	}

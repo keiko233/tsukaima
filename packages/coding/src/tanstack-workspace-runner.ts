@@ -21,6 +21,7 @@ import { CodingRunner, CommandRejectedError, SCRUBBED_COMMAND_ENV } from "./runn
 import { SandboxUnavailableError, type SandboxExecutor } from "./sandbox.ts";
 import { assertSafeWorktreePath } from "./worktree.ts";
 import {
+	buildWorkspaceSystemPrompt as buildSystemPrompt,
 	GOVERNED_SHELL_MAX_COMMAND_LENGTH,
 	GovernedShellError,
 	parseGovernedShellCommand,
@@ -244,32 +245,6 @@ interface ResolvedRunnerConfig {
 	readonly worktreePath: string;
 }
 
-/** Build the workspace system prompt from the resolved execution policy. */
-function buildSystemPrompt(options: {
-	readonly allowHostRead: boolean;
-	readonly bashMode: "governed" | "sandbox-shell" | "host";
-	readonly sandboxMode: boolean;
-}): string {
-	const role = options.sandboxMode
-		? "You are a coding assistant working inside one governed scratch workspace."
-		: "You are a coding assistant working inside one governed task worktree.";
-	const fileBoundary = options.allowHostRead
-		? "Use the read, edit, write, and bash tools inside this worktree; read may also inspect absolute host paths outside the worktree, while edit and write stay strictly inside the worktree."
-		: "Use the read, edit, write, and bash tools only on files inside this worktree.";
-	const bash =
-		options.bashMode === "sandbox-shell"
-			? "Run bash commands inside this isolated offline sandbox (standard shell features like pipes, redirection, globs, and installed utilities are supported)."
-			: options.bashMode === "host"
-				? "Run bash commands in the worktree (standard shell features are supported in a scrubbed environment)."
-				: "Run one simple command per bash call: shell operators, pipes, globs, and redirection are rejected.";
-	return [
-		role,
-		fileBoundary,
-		bash,
-		"Finish by stating what you changed and what still needs the user's attention.",
-	].join("\n");
-}
-
 type WorkspaceHost = ReturnType<typeof createHarnessHost>;
 type WorkspaceHarness = AnyHarness;
 type WorkspaceSession = Awaited<ReturnType<WorkspaceHost["open"]>>;
@@ -400,9 +375,27 @@ export class TanStackWorkspaceRunner {
 		return this.#tools.map(({ description, name }) => ({ description, name }));
 	}
 
-	waitingInputs() { return this.#session?.waitingInputs() ?? []; }
-	async cancelInput(inputId: string) { return (await this.#session?.cancelInput({ inputId })) ?? { inputId, status: "rejected" as const, reason: "not_waiting" }; }
-	async promoteInput(inputId: string) { return (await this.#session?.changeInputDelivery({ delivery: "steer", inputId })) ?? { inputId, status: "rejected" as const, reason: "not_waiting" }; }
+	waitingInputs() {
+		return this.#session?.waitingInputs() ?? [];
+	}
+	async cancelInput(inputId: string) {
+		return (
+			(await this.#session?.cancelInput({ inputId })) ?? {
+				inputId,
+				status: "rejected" as const,
+				reason: "not_waiting",
+			}
+		);
+	}
+	async promoteInput(inputId: string) {
+		return (
+			(await this.#session?.changeInputDelivery({ delivery: "steer", inputId })) ?? {
+				inputId,
+				status: "rejected" as const,
+				reason: "not_waiting",
+			}
+		);
+	}
 
 	async run(
 		prompt: UserInput,

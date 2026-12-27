@@ -106,7 +106,12 @@ export async function buildWorkspaceUserInput(input: {
 			if (part.text.length > 0) textBuffer.push(part.text);
 			continue;
 		}
-		if ((part.type === "image" || part.type === "sticker") && acceptsImages && input.media !== undefined && part.mediaId !== undefined) {
+		if (
+			(part.type === "image" || part.type === "sticker") &&
+			acceptsImages &&
+			input.media !== undefined &&
+			part.mediaId !== undefined
+		) {
 			const stored = await input.media.findById(part.mediaId).catch(() => undefined);
 			if (stored !== undefined) {
 				const bytes = await input.media.readBytes(stored.sha256).catch(() => undefined);
@@ -176,7 +181,11 @@ export async function loadWorkspaceProviderAttachments(input: {
 			if (part.text.length > 0) segments.push(part.text);
 			continue;
 		}
-		if ((part.type === "image" || part.type === "sticker") && input.media !== undefined && part.mediaId !== undefined) {
+		if (
+			(part.type === "image" || part.type === "sticker") &&
+			input.media !== undefined &&
+			part.mediaId !== undefined
+		) {
 			const stored = await input.media.findById(part.mediaId).catch(() => undefined);
 			if (stored !== undefined) {
 				const bytes = await input.media.readBytes(stored.sha256).catch(() => undefined);

@@ -150,6 +150,7 @@ export async function startLifecycleRuntime(input: {
 		domainDatabase: () => domainDatabase,
 		executionLock: graph.executionLock,
 		harnessPersistence,
+		hooks: graph.hooks,
 		logger: graph.logger,
 		memory: graph.memory,
 		model,

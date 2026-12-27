@@ -2,11 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { asc, eq } from "drizzle-orm";
-import {
-	toolDefinition,
-	type AnyTextAdapter,
-	type AnyTool,
-} from "@tanstack/ai";
+import { toolDefinition, type AnyTextAdapter, type AnyTool } from "@tanstack/ai";
 import {
 	createHarnessHost,
 	defineHarness,
@@ -71,10 +67,7 @@ import {
 import type { DataHygieneService, DataHygieneStickerPort } from "./data-hygiene.ts";
 import type { MemoryService } from "./memory-service.ts";
 
-import {
-	buildWorkspaceUserInput,
-	loadWorkspaceProviderAttachments,
-} from "./workspace-media.ts";
+import { buildWorkspaceUserInput, loadWorkspaceProviderAttachments } from "./workspace-media.ts";
 import {
 	ProviderFollowUpQueue,
 	userInputToText,
@@ -405,7 +398,11 @@ interface NativeSessionHandle {
 	>;
 	readonly supportsInlineSteer: boolean;
 	isStreaming: () => boolean;
-	queue: (prompt: UserInput, behavior: "followUp" | "steer", inputId?: string) => Promise<TanStackWorkspaceRunResult | undefined>;
+	queue: (
+		prompt: UserInput,
+		behavior: "followUp" | "steer",
+		inputId?: string,
+	) => Promise<TanStackWorkspaceRunResult | undefined>;
 }
 
 function assertNoReservedWorkspaceToolShadowing(tools: readonly AnyTool[]): AnyTool[] {
@@ -629,7 +626,14 @@ export class WorkspaceNativeRunner {
 							const next = native.providerQueue.claimNext();
 							if (next === undefined) return;
 							this.#options.onQueueChanged?.(input.sessionId);
-							await this.#startRun(native, context, this.#composePrompt(next.prompt, next.context), next.id, undefined, next.parts);
+							await this.#startRun(
+								native,
+								context,
+								this.#composePrompt(next.prompt, next.context),
+								next.id,
+								undefined,
+								next.parts,
+							);
 						})();
 						native.activeRun = followUp;
 						void followUp.finally(() => {
@@ -714,7 +718,9 @@ export class WorkspaceNativeRunner {
 				return "cancelled";
 			}
 			native.cancelledQueuedIds.delete(id);
-			return receipt.reason === "not_waiting" ? "already_started" : "not_found";
+			return receipt.status === "rejected" && receipt.reason === "not_waiting"
+				? "already_started"
+				: "not_found";
 		}
 		const status = native.providerQueue.cancel(id);
 		if (status === "cancelled") this.#options.onQueueChanged?.(sessionId);
@@ -731,7 +737,9 @@ export class WorkspaceNativeRunner {
 				this.#options.onQueueChanged?.(sessionId);
 				return "promoted";
 			}
-			return receipt.reason === "not_waiting" ? "already_started" : "not_found";
+			return receipt.status === "rejected" && receipt.reason === "not_waiting"
+				? "already_started"
+				: "not_found";
 		}
 		return native.providerQueue.promote(id);
 	}

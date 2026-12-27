@@ -66,6 +66,7 @@ import type {
 	ConversationAgentSettings,
 	ConversationAnswer,
 	ConversationContextInspection,
+	ConversationHostLike,
 	DurableConversationHostOptions,
 	InspectConversationContextOptions,
 	LiveRunSnapshot,
@@ -74,6 +75,7 @@ import type {
 	SeedConversationBaselineResult,
 	SubmissionAnswerResolution,
 } from "./chat-host-types.ts";
+export type { ConversationHostLike };
 import { imEnvelopeRecord, imLogState, imModelProjection, type ImLogState } from "./im-records.ts";
 import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
 import { createRunProgressObserver } from "./run-progress.ts";
@@ -103,90 +105,6 @@ export interface TanStackConversationHostOptions extends DurableConversationHost
 	readonly toolRegistrations?: readonly TsukaimaToolRegistration[] | undefined;
 }
 
-/**
- * Shared structural interface implemented by `TanStackConversationHost`, allowing server
- * services and lifecycle wiring to interact through a stable surface.
- */
-export interface ConversationHostLike {
-	readonly defaultModelRef: { readonly modelId: string; readonly providerId: string };
-	readonly registry: {
-		snapshot(): {
-			extension(name: string): unknown;
-			tools(): readonly { readonly tool: ToolRegistration }[];
-		};
-	};
-	abortConversation(conversationId: string): Promise<void>;
-	activeOperationId?(conversationId: string): string | undefined;
-	cancelWaitingInput?(id: string, inputId: string): Promise<"cancelled" | "already_started" | "not_found">;
-	listWaitingInputs?(id: string): Promise<readonly { readonly delivery: "queue" | "steer"; readonly id: string; readonly text: string }[]>;
-	promoteWaitingInput?(id: string, inputId: string): Promise<"promoted" | "already_started" | "not_found">;
-	append(input: AppendConversationInput): Promise<AppendConversationResult>;
-	close(options?: { readonly recoverable?: boolean | undefined }): Promise<void>;
-	compactConversation(
-		conversationId: string,
-		instructions?: string,
-	): Promise<CompactConversationResult>;
-	conversationActivity(
-		conversationId: string,
-	): Promise<{ busy: boolean; pendingSubmissions: number } | undefined>;
-	createConversation(): Promise<string>;
-	discoverTools(conversationId: string, names: readonly string[]): Promise<void>;
-	disposeConversation(conversationId: string): Promise<void>;
-	inspectConversationContext(
-		conversationId: string,
-		options?: InspectConversationContextOptions,
-	): Promise<ConversationContextInspection | undefined>;
-	installExtensions(next: readonly Extension[]): void;
-	listEntries(
-		conversationId: string,
-		limit?: number,
-		throughEntryId?: string,
-	): Promise<EntryRecord[]>;
-	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[];
-	rawTools(): readonly RawHostToolInfo[];
-	resolveToolsForConversation?(
-		conversationId: string,
-		options?: ResolveToolsForConversationOptions,
-	): Promise<readonly AnyTool[]>;
-	readBaselineSummary(conversationId: string): Promise<string | null>;
-	resetConversation(conversationId: string, handoff?: string): Promise<void>;
-	resolveModelRef(ref: {
-		readonly modelId: string;
-		readonly providerId?: string;
-	}): { readonly modelId: string; readonly providerId: string } | undefined;
-	resolveSubmissionAnswer(
-		conversationId: string,
-		submissionRequestId: string,
-	): Promise<SubmissionAnswerResolution>;
-	resumeActivityWindow(conversationId: string): Promise<void>;
-	resumePendingRuns(): Promise<number>;
-	scheduleActivityFlushAfter(conversationId: string, delayMs: number): void;
-	seedConversationBaseline(
-		targetConversationId: string,
-		sourceConversationId: string,
-		options?: {
-			readonly carryForwardPreviousSummary?: boolean;
-			readonly instructions?: string;
-		},
-	): Promise<SeedConversationBaselineResult>;
-	setModel(model: ModelPort): void;
-	setModelToolAllowlist(conversationId: string, allowedNames: readonly string[]): Promise<void>;
-	submitBackgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurnResult>;
-	updateModelTools(
-		conversationId: string,
-		options: { readonly remove: readonly string[] },
-	): Promise<void>;
-	updatePolicy(
-		conversationId: string,
-		policy: ConversationPolicy,
-		agentSettings?: ConversationAgentSettings,
-	): Promise<void>;
-	updateToolAccess(
-		conversationId: string,
-		options: { readonly remove: readonly string[] },
-	): Promise<void>;
-}
-
 export type TsukaimaConversationHost = ConversationHostLike;
 
 export class TanStackConversationHost
@@ -200,10 +118,16 @@ export class TanStackConversationHost
 
 	private readonly persistence: HarnessPersistence;
 	private readonly metadata: MetadataStore;
-	readonly logger: CoreLogger; readonly policy: ConversationPolicy; readonly executionLock: ConversationExecutionLock; readonly steerGraceMs: number;
-	readonly toolCatalog: ChatToolCatalog; readonly runProgress: ReturnType<typeof createRunProgressObserver>;
-	readonly contextCoordinator: ChatHostContextCoordinator; readonly sessionPlugin: ChatHostSessionPlugin;
-	readonly turnDispatcher: ChatHostTurnDispatcher; readonly activityCoordinator: ChatHostActivityCoordinator;
+	readonly logger: CoreLogger;
+	readonly policy: ConversationPolicy;
+	readonly executionLock: ConversationExecutionLock;
+	readonly steerGraceMs: number;
+	readonly toolCatalog: ChatToolCatalog;
+	readonly runProgress: ReturnType<typeof createRunProgressObserver>;
+	readonly contextCoordinator: ChatHostContextCoordinator;
+	readonly sessionPlugin: ChatHostSessionPlugin;
+	readonly turnDispatcher: ChatHostTurnDispatcher;
+	readonly activityCoordinator: ChatHostActivityCoordinator;
 
 	private modelPort: ModelPort | undefined;
 	private baseAdapter: AnyTextAdapter;
@@ -561,10 +485,18 @@ export class TanStackConversationHost
 		const run = this.sessionPlugin.getActiveRun(conversationId);
 		return run === undefined ? undefined : liveRunSnapshot(conversationId, run);
 	}
-	activeOperationId(conversationId: string): string | undefined { return this.sessionPlugin.getActiveRun(conversationId)?.operationId; }
-	listWaitingInputs(id: string) { return this.turnDispatcher.listWaitingInputs(id); }
-	cancelWaitingInput(id: string, inputId: string) { return this.turnDispatcher.cancelWaitingInput(id, inputId); }
-	promoteWaitingInput(id: string, inputId: string) { return this.turnDispatcher.promoteWaitingInput(id, inputId); }
+	activeOperationId(conversationId: string): string | undefined {
+		return this.sessionPlugin.getActiveRun(conversationId)?.operationId;
+	}
+	listWaitingInputs(id: string) {
+		return this.turnDispatcher.listWaitingInputs(id);
+	}
+	cancelWaitingInput(id: string, inputId: string) {
+		return this.turnDispatcher.cancelWaitingInput(id, inputId);
+	}
+	promoteWaitingInput(id: string, inputId: string) {
+		return this.turnDispatcher.promoteWaitingInput(id, inputId);
+	}
 
 	listActiveRunSnapshots(): LiveRunSnapshot[] {
 		return this.sessionPlugin

@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { toolDefinition } from "@tanstack/ai";
 import { fakeText } from "@tanstack/ai/testing";
 import type { HarnessPersistence } from "@tanstack/ai-harness";
-import { memoryLogState, memoryLogStore } from "@tanstack/ai-persistence";
+import { memoryLogState, memoryLogStore, memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
 import { createHostSandbox } from "@tsukaima/coding";
 import {
@@ -65,16 +65,17 @@ async function waitFor<T>(fn: () => T | undefined | Promise<T | undefined>, time
 }
 
 function makeSharedPersistence(): HarnessPersistence {
+	const state = memoryLogState();
+	const base = memoryPersistence();
 	return {
-		kind: "memory",
-		stores: {
-			log: memoryLogStore(),
-			logState: memoryLogState(),
-		},
-	};
+		...base,
+		stores: { ...base.stores, log: memoryLogStore({ state }) },
+	} as HarnessPersistence;
 }
 
-function withImageModality<T extends object>(adapter: T): T & { readonly inputModalities: readonly ("text" | "image")[] } {
+function withImageModality<T extends object>(
+	adapter: T,
+): T & { readonly inputModalities: readonly ("text" | "image")[] } {
 	return Object.assign(adapter, { inputModalities: ["text", "image"] as const });
 }
 
@@ -104,8 +105,16 @@ async function makeFixture(prefix: string) {
 	await fs.writeFile(join(repoPath, "src", "index.ts"), "export const x = 1;\n");
 	await fs.writeFile(join(worktreePath, "src", "index.ts"), "export const x = 1;\n");
 	execFileSync("git", ["init", "-b", "main"], { cwd: repoPath });
-	execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "add", "."], { cwd: repoPath });
-	execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "commit", "-m", "init"], { cwd: repoPath });
+	execFileSync(
+		"git",
+		["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "add", "."],
+		{ cwd: repoPath },
+	);
+	execFileSync(
+		"git",
+		["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "commit", "-m", "init"],
+		{ cwd: repoPath },
+	);
 
 	const nowMs = Date.now();
 	const now = new Date(nowMs).toISOString();
@@ -171,7 +180,9 @@ function makeRunner(input: {
 }) {
 	return new WorkspaceNativeRunner({
 		agentDirRoot: join(input.root, "agents"),
-		...(input.additionalTools === undefined ? {} : { additionalTools: input.additionalTools as never }),
+		...(input.additionalTools === undefined
+			? {}
+			: { additionalTools: input.additionalTools as never }),
 		authorizeCoding: async () => true,
 		authorizeMaintenance: async () => true,
 		authorizeSandbox: async () => true,
@@ -219,14 +230,17 @@ describe("workspace attachments", () => {
 	test("refuses unknown mediaId before persisting or dispatching anything", async () => {
 		const fx = await makeFixture("tsukaima-att-refuse-");
 		let dispatched = 0;
-		const hooks = new PromptHookService({ database: () => fx.database, logger: createLogger({ level: "error" }) });
+		const hooks = new PromptHookService({
+			database: () => fx.database,
+			logger: createLogger({ level: "error" }),
+		});
 		const messaging = new SessionMessagingService({
 			database: () => fx.database,
 			dispatchWorkspace: async () => {
 				dispatched += 1;
 			},
 			hooks,
-			host: () => ({} as never),
+			host: () => ({}) as never,
 			logger: createLogger({ level: "error" }),
 			media: fx.media,
 			policy: { ensureHostPolicy: async () => undefined },
@@ -334,12 +348,15 @@ describe("workspace attachments", () => {
 			root: fx.root,
 			worktreePath: fx.worktreePath,
 		});
-		const hooks = new PromptHookService({ database: () => fx.database, logger: createLogger({ level: "error" }) });
+		const hooks = new PromptHookService({
+			database: () => fx.database,
+			logger: createLogger({ level: "error" }),
+		});
 		const messaging = new SessionMessagingService({
 			database: () => fx.database,
 			dispatchWorkspace: (input) => firstRunner.dispatch(input),
 			hooks,
-			host: () => ({} as never),
+			host: () => ({}) as never,
 			logger: createLogger({ level: "error" }),
 			media: fx.media,
 			policy: { ensureHostPolicy: async () => undefined },
@@ -392,7 +409,9 @@ describe("workspace attachments", () => {
 				text: "Queued image turn",
 			});
 
-			await waitFor(async () => ((await messaging.listQueue(fx.sessionId)).length === 1 ? true : undefined));
+			await waitFor(async () =>
+				(await messaging.listQueue(fx.sessionId)).length === 1 ? true : undefined,
+			);
 			gate.resolve();
 			await waitFor(() => (firstAdapter.state.callCount >= 3 ? true : undefined));
 

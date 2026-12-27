@@ -96,3 +96,29 @@ export interface WorkspaceToolServicePort {
 		readonly text: string;
 	}): Promise<Record<string, unknown>>;
 }
+
+export function titleFromGoal(goal: string): string {
+	const firstLine = goal.trim().split("\n")[0]?.trim() || "Workspace task";
+	return firstLine.length <= 120 ? firstLine : `${firstLine.slice(0, 117)}...`;
+}
+
+export function normalizeTags(value: readonly string[] | undefined): string[] {
+	return [
+		...new Set(
+			(value ?? [])
+				.map((tag) => tag.trim().toLowerCase())
+				.filter((tag) => tag.length > 0 && tag.length <= 128),
+		),
+	].slice(0, 12);
+}
+
+export function parseTags(value: string): string[] {
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return Array.isArray(parsed)
+			? parsed.filter((tag): tag is string => typeof tag === "string")
+			: [];
+	} catch {
+		return [];
+	}
+}

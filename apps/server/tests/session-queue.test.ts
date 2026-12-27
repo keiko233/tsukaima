@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { toolDefinition } from "@tanstack/ai";
 import { fakeText } from "@tanstack/ai/testing";
 import type { HarnessPersistence } from "@tanstack/ai-harness";
-import { memoryLogState, memoryLogStore } from "@tanstack/ai-persistence";
+import { memoryLogState, memoryLogStore, memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
 import { createHostSandbox } from "@tsukaima/coding";
 import { TanStackConversationHost } from "@tsukaima/core";
@@ -57,13 +57,12 @@ async function waitFor<T>(fn: () => T | undefined | Promise<T | undefined>, time
 }
 
 function makeSharedPersistence(): HarnessPersistence {
+	const state = memoryLogState();
+	const base = memoryPersistence();
 	return {
-		kind: "memory",
-		stores: {
-			log: memoryLogStore(),
-			logState: memoryLogState(),
-		},
-	};
+		...base,
+		stores: { ...base.stores, log: memoryLogStore({ state }) },
+	} as HarnessPersistence;
 }
 
 async function makeTempDb(prefix: string): Promise<{ root: string; database: TsukaimaDatabase }> {
@@ -103,8 +102,16 @@ async function makeWorkspaceFixture(root: string, database: TsukaimaDatabase) {
 	await fs.writeFile(join(repoPath, "src", "index.ts"), "export const v = 1;\n");
 	await fs.writeFile(join(worktreePath, "src", "index.ts"), "export const v = 1;\n");
 	execFileSync("git", ["init", "-b", "main"], { cwd: repoPath });
-	execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "add", "."], { cwd: repoPath });
-	execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "commit", "-m", "init"], { cwd: repoPath });
+	execFileSync(
+		"git",
+		["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "add", "."],
+		{ cwd: repoPath },
+	);
+	execFileSync(
+		"git",
+		["-c", "user.name=test", "-c", "user.email=test@tsukaima.invalid", "commit", "-m", "init"],
+		{ cwd: repoPath },
+	);
 
 	const nowMs = Date.now();
 	const now = new Date(nowMs).toISOString();
@@ -170,7 +177,9 @@ function makeWorkspaceRunner(input: {
 }) {
 	return new WorkspaceNativeRunner({
 		agentDirRoot: join(input.root, "agents"),
-		...(input.additionalTools === undefined ? {} : { additionalTools: input.additionalTools as never }),
+		...(input.additionalTools === undefined
+			? {}
+			: { additionalTools: input.additionalTools as never }),
 		authorizeCoding: async () => true,
 		authorizeMaintenance: async () => true,
 		authorizeSandbox: async () => true,
@@ -248,7 +257,10 @@ describe("session queue control (GAP-07)", () => {
 			root,
 			worktreePath,
 		});
-		const hooks = new PromptHookService({ database: () => database, logger: createLogger({ level: "error" }) });
+		const hooks = new PromptHookService({
+			database: () => database,
+			logger: createLogger({ level: "error" }),
+		});
 		const messaging = new SessionMessagingService({
 			audit: (entry) => {
 				audits.push(entry);
@@ -256,7 +268,7 @@ describe("session queue control (GAP-07)", () => {
 			database: () => database,
 			dispatchWorkspace: (input) => runner.dispatch(input),
 			hooks,
-			host: () => ({} as never),
+			host: () => ({}) as never,
 			logger: createLogger({ level: "error" }),
 			onQueueChanged: (id) => queueEvents.push(id),
 			policy: { ensureHostPolicy: async () => undefined },
@@ -339,8 +351,12 @@ describe("session queue control (GAP-07)", () => {
 			});
 			expect(first.messageId).toBe("msg-1");
 			expect(queueEvents).toContain(sessionId);
-			expect(audits.some((a) => a.action === "session.queue.cancel" && a.result === "ok")).toBe(true);
-			expect(audits.some((a) => a.action === "session.queue.promote" && a.result === "ok")).toBe(true);
+			expect(audits.some((a) => a.action === "session.queue.cancel" && a.result === "ok")).toBe(
+				true,
+			);
+			expect(audits.some((a) => a.action === "session.queue.promote" && a.result === "ok")).toBe(
+				true,
+			);
 		} finally {
 			gate.resolve();
 			await runner.close({ recoverable: false });
@@ -382,7 +398,6 @@ describe("session queue control (GAP-07)", () => {
 							},
 							name: "hold_chat",
 							parameters: { properties: {}, type: "object" },
-							surface: "chat",
 						},
 					],
 				},
@@ -391,7 +406,10 @@ describe("session queue control (GAP-07)", () => {
 		void holdTool;
 		const durableId = await host.createConversation();
 		await seedChatSession(database, "chat-session-1", durableId);
-		const hooks = new PromptHookService({ database: () => database, logger: createLogger({ level: "error" }) });
+		const hooks = new PromptHookService({
+			database: () => database,
+			logger: createLogger({ level: "error" }),
+		});
 		const audits: AuditEntry[] = [];
 		const messaging = new SessionMessagingService({
 			audit: (entry) => {
@@ -446,12 +464,16 @@ describe("session queue control (GAP-07)", () => {
 
 			// Release first turn, then verify promoting an already-started/settled id fails explicitly.
 			gate.resolve();
-			await waitFor(async () => ((await messaging.listQueue("chat-session-1")).length === 0 ? true : undefined));
+			await waitFor(async () =>
+				(await messaging.listQueue("chat-session-1")).length === 0 ? true : undefined,
+			);
 			const latePromote = await messaging.promoteQueuedMessage("chat-session-1", queuedId);
 			expect(latePromote.ok).toBe(false);
 			expect(latePromote.status).toBe("already_started");
 			expect(queueEvents.length).toBeGreaterThanOrEqual(2);
-			expect(audits.some((a) => a.action === "session.queue.cancel" && a.result === "denied")).toBe(true);
+			expect(audits.some((a) => a.action === "session.queue.cancel" && a.result === "denied")).toBe(
+				true,
+			);
 		} finally {
 			gate.resolve();
 			await host.close({ recoverable: false });
@@ -486,7 +508,6 @@ describe("session queue control (GAP-07)", () => {
 							},
 							name: "hold_restart",
 							parameters: { properties: {}, type: "object" },
-							surface: "chat",
 						},
 					],
 				},
@@ -494,7 +515,10 @@ describe("session queue control (GAP-07)", () => {
 		});
 		const durableId = await firstHost.createConversation();
 		await seedChatSession(database, "chat-restart-1", durableId);
-		const hooks = new PromptHookService({ database: () => database, logger: createLogger({ level: "error" }) });
+		const hooks = new PromptHookService({
+			database: () => database,
+			logger: createLogger({ level: "error" }),
+		});
 		const firstMessaging = new SessionMessagingService({
 			database: () => database,
 			hooks,
@@ -518,7 +542,9 @@ describe("session queue control (GAP-07)", () => {
 			source: "webui",
 			text: "Queued across restart",
 		});
-		await waitFor(async () => ((await firstMessaging.listQueue("chat-restart-1")).length === 1 ? true : undefined));
+		await waitFor(async () =>
+			(await firstMessaging.listQueue("chat-restart-1")).length === 1 ? true : undefined,
+		);
 		const closing = firstHost.close({ recoverable: true });
 		await Bun.sleep(30);
 		gate.resolve();
