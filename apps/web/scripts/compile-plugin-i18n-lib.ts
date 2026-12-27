@@ -58,11 +58,26 @@ export function resolveLocalPluginModule(
 	const parsed = parseJsDelivrNpmUrl(uri);
 	if (!parsed) return undefined;
 	const resolver = resolveModule ?? createRequire(import.meta.url).resolve;
+	// The package root is resolved instead of `<package>/<subpath>`: the inlang plugins only
+	// export ".", so a deep specifier is rejected even though the file is installed.
 	try {
-		return resolver(`${parsed.packageName}/${parsed.subpath}`);
+		const entry = resolver(parsed.packageName);
+		return entry.replaceAll("\\", "/").endsWith(`/${parsed.subpath}`) ? entry : undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+/** Serve pinned inlang plugins from `node_modules` to any tool that fetches them by CDN URL. */
+export function withLocalPlugins(fetchImpl: typeof fetch): typeof fetch {
+	return (async (input: string | URL | Request, init?: RequestInit) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		const localPath = resolveLocalPluginModule(url);
+		if (localPath === undefined) return await fetchImpl(input, init);
+		return new Response(await readFile(localPath, "utf8"), {
+			headers: { "content-type": "text/javascript; charset=utf-8" },
+		});
+	}) as typeof fetch;
 }
 
 export function isValidPluginSource(text: string, contentType?: string | null): boolean {

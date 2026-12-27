@@ -9,6 +9,7 @@ import {
 	loadValidatedPluginModule,
 	parseJsDelivrNpmUrl,
 	resolveLocalPluginModule,
+	withLocalPlugins,
 } from "./compile-plugin-i18n-lib.ts";
 
 const PLUGIN_URL = "https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4.5.0/dist/index.js";
@@ -29,9 +30,24 @@ describe("compile-plugin-i18n helpers", () => {
 	test("resolveLocalPluginModule prefers installed node_modules resolution", () => {
 		const resolved = resolveLocalPluginModule(
 			PLUGIN_URL,
-			(specifier) => `/node_modules/${specifier}`,
+			(specifier) => `/node_modules/${specifier}/dist/index.js`,
 		);
 		expect(resolved).toBe("/node_modules/@inlang/plugin-message-format/dist/index.js");
+		expect(
+			resolveLocalPluginModule(PLUGIN_URL, (specifier) => `/node_modules/${specifier}/other.js`),
+		).toBeUndefined();
+	});
+
+	test("withLocalPlugins serves installed plugins and passes other requests through", async () => {
+		const requested: string[] = [];
+		const patched = withLocalPlugins((async (input: string | URL | Request) => {
+			requested.push(String(input));
+			return new Response("network");
+		}) as typeof fetch);
+		const plugin = await (await patched(PLUGIN_URL)).text();
+		expect(isValidPluginSource(plugin)).toBe(true);
+		expect(await (await patched("https://example.com/other.js")).text()).toBe("network");
+		expect(requested).toEqual(["https://example.com/other.js"]);
 	});
 
 	test("isValidPluginSource rejects empty bodies and HTML challenge pages", () => {
@@ -44,7 +60,8 @@ describe("compile-plugin-i18n helpers", () => {
 	test("loadValidatedPluginModule uses local module without fetching", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "tsukaima-i18n-local-"));
 		try {
-			const localFile = join(dir, "plugin.js");
+			const localFile = join(dir, "dist", "index.js");
+			await mkdir(join(dir, "dist"));
 			await writeFile(localFile, "export default { key: 'local' };", "utf8");
 			let fetched = false;
 			const result = await loadValidatedPluginModule(PLUGIN_URL, join(dir, "project.inlang"), {

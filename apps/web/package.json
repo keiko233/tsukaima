@@ -9,7 +9,7 @@
 		"preview": "bun --bun vite preview --host 127.0.0.1 --port 7421",
 		"test": "bun test",
 		"typecheck": "tsc --noEmit",
-		"check:i18n": "inlang check --project ./project.inlang",
+		"check:i18n": "bun --preload ./scripts/local-inlang-plugins.ts ./node_modules/@inlang/cli/bin/run.js check --project ./project.inlang",
 		"lint:i18n": "oxlint --config ./.oxlintrc.paraglide.json .",
 		"i18n:plugins": "bun ./scripts/compile-plugin-i18n.ts"
 	},
@@ -47,6 +47,8 @@
 	},
 	"devDependencies": {
 		"@inlang/cli": "^3.4.0",
+		"@inlang/plugin-m-function-matcher": "2.3.0",
+		"@inlang/plugin-message-format": "4.5.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tanstack/router-plugin": "^1.169.0",
 		"@types/react": "^19.3.0",
