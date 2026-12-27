@@ -32,10 +32,18 @@ import {
 	filterPaletteItems,
 	groupPaletteItems,
 	isSaveShortcut,
+	pickActiveSaveBar,
 	resolveToastDuration,
 	type PaletteItem,
+	type SaveBarEntry,
 	type UndoTimerClock,
 } from "../index.ts";
+
+function fakeEl(containsSet: readonly unknown[] = []): Element {
+	return {
+		contains: (target: unknown) => containsSet.includes(target),
+	} as unknown as Element;
+}
 
 describe("Dialog", () => {
 	test("renders accessible title, description, footer, and size classes", () => {
@@ -117,6 +125,34 @@ describe("UnsavedChangesGuard", () => {
 
 		registry.delete("b");
 		expect(registry.hasDirty()).toBe(false);
+
+		registry.set("c", {
+			dirty: true,
+			name: "Tools",
+			count: 1,
+			save: async () => true,
+			discard: () => {},
+		});
+		registry.set("d", {
+			dirty: true,
+			name: "Policies",
+			count: 3,
+			save: async () => true,
+			discard: () => {},
+		});
+		registry.markClean(["c"]);
+		expect(registry.getDirtyEntries().map((e) => e.name)).toEqual(["Policies"]);
+		registry.markClean(["d"]);
+		expect(registry.hasDirty()).toBe(false);
+		registry.set("c", {
+			dirty: true,
+			name: "Tools",
+			count: 1,
+			save: async () => true,
+			discard: () => {},
+		});
+		expect(registry.hasDirty()).toBe(true);
+		expect(registry.getDirtyEntries().map((e) => e.name)).toEqual(["Tools"]);
 	});
 
 	test("UnsavedChangesDialog renders localized copy and three actions", () => {
@@ -212,6 +248,7 @@ describe("Popover and Menu", () => {
 		expect(html).toContain("Session");
 		expect(html).toContain("<kbd");
 		expect(html).toContain("text-destructive");
+		expect(html).not.toContain("bg-destructive-soft");
 		expect(html).toContain("Delete session");
 	});
 });
@@ -341,6 +378,27 @@ describe("SaveBar", () => {
 		expect(isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: true, shiftKey: false })).toBe(false);
 		expect(isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: false, shiftKey: true })).toBe(false);
 		expect(isSaveShortcut({ key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toBe(false);
+	});
+
+	test("pickActiveSaveBar chooses focused surface, else last mounted, and skips bars under open modals", () => {
+		const focusedTarget = {};
+		const surfaceA = fakeEl([focusedTarget]);
+		const surfaceB = fakeEl();
+		const barElA = fakeEl();
+		const barElB = fakeEl();
+		const entries: SaveBarEntry[] = [
+			{ id: "a", order: 1, surface: surfaceA, element: barElA, save: () => {} },
+			{ id: "b", order: 2, surface: surfaceB, element: barElB, save: () => {} },
+		];
+
+		expect(pickActiveSaveBar(entries, null, [])?.id).toBe("b");
+		expect(pickActiveSaveBar(entries, focusedTarget as Element, [])?.id).toBe("a");
+
+		const modalWithoutBars = fakeEl();
+		expect(pickActiveSaveBar(entries, focusedTarget as Element, [modalWithoutBars])).toBeNull();
+
+		const modalWithBarA = fakeEl([barElA]);
+		expect(pickActiveSaveBar(entries, null, [modalWithBarA])?.id).toBe("a");
 	});
 });
 
