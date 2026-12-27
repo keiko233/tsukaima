@@ -23,7 +23,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey, authSessionQueryOptions } from "@/lib/auth";
 import { usePinnedPlugins } from "@/lib/pinned-plugins";
-import { applyTheme, getInitialTheme, type Theme } from "@/lib/theme";
+import { applyTheme, getInitialTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { m } from "@/paraglide/messages";
 import { pluginRailIcon } from "../../(system)/_modules/plugin-groups";
 import { LogPanel } from "./log-panel";
@@ -207,6 +207,8 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 		setTheme(next);
 		applyTheme(next);
 	};
+
+	useEffect(() => subscribeTheme(() => setTheme(getInitialTheme())), []);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
