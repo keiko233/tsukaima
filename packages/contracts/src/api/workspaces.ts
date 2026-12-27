@@ -67,6 +67,7 @@ export type WorkspaceProposalState = z.infer<typeof workspaceProposalStateSchema
 
 export const workspaceListProposalSchema = z.object({
 	id: z.string(),
+	requiresRestart: z.boolean(),
 	state: workspaceProposalStateSchema,
 });
 export type WorkspaceListProposal = z.infer<typeof workspaceListProposalSchema>;

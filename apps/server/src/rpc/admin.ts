@@ -656,9 +656,9 @@ export const adminRouter = {
 					session === undefined ? "webui-admin" : `admin:${session.username}`,
 				);
 			}),
-			list: adminBase.admin.sessions.queue.list.handler(async ({ context, input }) => ({
-				items: await context.lifecycle.sessionMessaging.listQueue(input.sessionId),
-			})),
+			list: adminBase.admin.sessions.queue.list.handler(async ({ context, input }) =>
+				context.lifecycle.sessionMessaging.listQueue(input.sessionId),
+			),
 			promote: adminBase.admin.sessions.queue.promote.handler(async ({ context, input }) => {
 				const session = await context.auth.getSession(context.headers);
 				return context.lifecycle.sessionMessaging.promoteQueuedMessage(

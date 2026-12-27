@@ -1,4 +1,4 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
 	GitCli,
 	ProposalError,
@@ -11,13 +11,11 @@ import {
 	type IterationTaskPatch,
 } from "@tsukaima/coding";
 import type {
-	WorkspaceListProposal,
 	WorkspaceProposalMergeOutput,
 	WorkspaceProposalRecord,
 	WorkspaceTaskStatus,
 } from "@tsukaima/contracts";
 import {
-	codingProposals,
 	codingTasks,
 	runtimeUpgrades,
 	workspaceSessions,
@@ -26,6 +24,7 @@ import {
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import { gitIdentityArgs, readGitIdentity } from "./git-identity.ts";
+import { RepositoryLock, type RepositoryLockPort } from "./repository-lock.ts";
 import {
 	PROPOSAL_GIT_QUICK_TIMEOUT_MS,
 	PROPOSAL_GIT_TIMEOUT_MS,
@@ -38,8 +37,20 @@ import {
 	verifyProposalAgainstWorktree,
 	type WorkspaceProposalReasonCode,
 } from "./workspace-proposal-git.ts";
+import {
+	latestProposalsByTaskIds,
+	recoverWorkspaceProposals,
+	resolveProposalApprovals,
+	supersedeOlderProposals,
+	type ProposalRecoveryResult,
+} from "./workspace-proposal-recovery.ts";
 
-export { WorkspaceProposalError, type WorkspaceProposalReasonCode };
+export {
+	WorkspaceProposalError,
+	latestProposalsByTaskIds,
+	type ProposalRecoveryResult,
+	type WorkspaceProposalReasonCode,
+};
 
 const APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
@@ -67,6 +78,7 @@ export interface WorkspaceProposalServiceOptions {
 		readonly taskId: string | null;
 		readonly taskStatus: WorkspaceTaskStatus | null;
 	}) => void;
+	readonly repositoryLock?: RepositoryLockPort | undefined;
 	readonly repositoryRoot: string;
 }
 
@@ -90,38 +102,9 @@ function toProposalRecord(
 }
 
 /**
- * Loads the newest proposal id/state for each coding task in a single query.
- */
-export async function latestProposalsByTaskIds(
-	database: TsukaimaDatabase,
-	taskIds: readonly string[],
-): Promise<Map<string, WorkspaceListProposal>> {
-	const result = new Map<string, WorkspaceListProposal>();
-	const unique = [...new Set(taskIds.filter((id) => id.length > 0))];
-	if (unique.length === 0) return result;
-	const rows = await database
-		.select({
-			id: codingProposals.id,
-			status: codingProposals.status,
-			taskId: codingProposals.taskId,
-		})
-		.from(codingProposals)
-		.where(inArray(codingProposals.taskId, unique))
-		.orderBy(desc(codingProposals.updatedAtMs));
-	for (const row of rows) {
-		if (!result.has(row.taskId)) {
-			result.set(row.taskId, { id: row.id, state: row.status });
-		}
-	}
-	return result;
-}
-
-/**
- * Admin-only governed proposal submission, review, and local merge for coding workspaces.
- *
- * Reuses `DomainCodingStore`, `measureTaskSnapshot`, and `isPathWithinAllowlist` from
- * `@tsukaima/coding`. Never pushes to a remote, never restarts the server, never runs build or
- * dependency install commands, and exposes no model tools.
+ * Admin-only governed proposal submission, review, local merge, and crash recovery for coding
+ * workspaces. Shares `repositoryLock` with `UpgradeService`, never pushes to a remote, never
+ * restarts the server, never runs dependency installs, and exposes no model tools.
  */
 export class WorkspaceProposalService {
 	readonly #audit: WorkspaceProposalServiceOptions["audit"];
@@ -131,8 +114,8 @@ export class WorkspaceProposalService {
 	readonly #isRunning: WorkspaceProposalServiceOptions["isRunning"];
 	readonly #logger: Logger;
 	readonly #onStatusChanged: WorkspaceProposalServiceOptions["onStatusChanged"];
+	readonly #repositoryLock: RepositoryLockPort;
 	readonly #repositoryRoot: string;
-	#repoLock: Promise<void> = Promise.resolve();
 
 	constructor(options: WorkspaceProposalServiceOptions) {
 		this.#audit = options.audit;
@@ -142,6 +125,7 @@ export class WorkspaceProposalService {
 		this.#isRunning = options.isRunning;
 		this.#logger = options.logger.child("tsukaima::server::workspace-proposals");
 		this.#onStatusChanged = options.onStatusChanged;
+		this.#repositoryLock = options.repositoryLock ?? new RepositoryLock();
 		this.#repositoryRoot = options.repositoryRoot;
 	}
 
@@ -149,21 +133,6 @@ export class WorkspaceProposalService {
 		const database = this.#database();
 		if (database === undefined) throw new Error("Domain database is not ready");
 		return database;
-	}
-
-	async #withRepoLock<T>(body: () => Promise<T>): Promise<T> {
-		const previous = this.#repoLock;
-		let release!: () => void;
-		const current = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		this.#repoLock = previous.then(() => current);
-		await previous;
-		try {
-			return await body();
-		} finally {
-			release();
-		}
 	}
 
 	async submit(input: {
@@ -174,7 +143,7 @@ export class WorkspaceProposalService {
 		readonly sessionId: string;
 		readonly title?: string;
 	}): Promise<WorkspaceProposalRecord> {
-		return this.#withRepoLock(async () => {
+		return this.#repositoryLock.runExclusive(async () => {
 			const database = this.#db();
 			const requestedBy = input.requestedBy ?? "webui-admin";
 			const [row] = await database
@@ -247,27 +216,25 @@ export class WorkspaceProposalService {
 			});
 
 			const existing = await this.#coding.listProposals(task.id);
+			const toSupersede: DeploymentProposal[] = [];
 			for (const candidate of existing) {
+				if (candidate.status !== "pending_approval" && candidate.status !== "approved") continue;
 				if (
 					candidate.sourceRevision === worktreeHead &&
 					candidate.diffChecksum === evidence.diffChecksum &&
 					candidate.evidence?.snapshotChecksum === evidence.snapshotChecksum
 				) {
-					if (candidate.status === "pending_approval") {
-						throw new WorkspaceProposalError(
-							"CONFLICT",
-							"proposal_already_pending",
-							"An identical proposal is already pending approval",
-						);
-					}
-					if (candidate.status === "approved") {
-						throw new WorkspaceProposalError(
-							"CONFLICT",
-							"proposal_already_approved",
-							"An identical proposal is already approved",
-						);
-					}
+					throw new WorkspaceProposalError(
+						"CONFLICT",
+						candidate.status === "pending_approval"
+							? "proposal_already_pending"
+							: "proposal_already_approved",
+						candidate.status === "pending_approval"
+							? "An identical proposal is already pending approval"
+							: "An identical proposal is already approved",
+					);
 				}
+				toSupersede.push(candidate);
 			}
 
 			const title =
@@ -288,7 +255,7 @@ export class WorkspaceProposalService {
 					input.motivation?.trim() ||
 					row.workspace.goal?.trim() ||
 					`Merge worktree commit ${worktreeHead.slice(0, 12)} into ${live.branch}.`,
-				requiresRestart: false,
+				requiresRestart: evidence.requiresRestart,
 				riskAssessment:
 					input.riskAssessment?.trim() ||
 					"Submitted by administrator from a verified clean worktree snapshot.",
@@ -307,6 +274,17 @@ export class WorkspaceProposalService {
 				requestedBy,
 				taskId: task.id,
 			});
+
+			await supersedeOlderProposals({
+				auditRecord: (entry) => this.#auditRecord(entry),
+				coding: this.#coding,
+				newProposalId: pending.id,
+				older: toSupersede,
+				requestedBy,
+				sessionId: input.sessionId,
+				taskId: task.id,
+			});
+
 			await this.#coding.updateTask(task.id, {
 				status: "awaiting_approval",
 				timeline: [
@@ -332,8 +310,10 @@ export class WorkspaceProposalService {
 					changedFiles: evidence.changedFiles.length,
 					diffChecksum: evidence.diffChecksum,
 					proposalId: pending.id,
+					requiresRestart: pending.requiresRestart,
 					sessionId: input.sessionId,
 					sourceRevision: worktreeHead,
+					supersededCount: toSupersede.length,
 					taskId: task.id,
 				},
 				result: "ok",
@@ -350,7 +330,7 @@ export class WorkspaceProposalService {
 		readonly proposalId: string;
 		readonly requestedBy?: string;
 	}): Promise<WorkspaceProposalRecord> {
-		return this.#withRepoLock(async () => {
+		return this.#repositoryLock.runExclusive(async () => {
 			const requestedBy = input.requestedBy ?? "webui-admin";
 			const proposal = await this.#coding.getProposal(input.proposalId);
 			if (proposal === null) {
@@ -380,6 +360,17 @@ export class WorkspaceProposalService {
 					task,
 				});
 			}
+
+			// Resolve the approval request BEFORE transitioning the proposal; never swallow errors.
+			await resolveProposalApprovals({
+				coding: this.#coding,
+				decision: input.decision,
+				note: input.note,
+				proposalId: proposal.id,
+				requestedBy,
+				taskId: task.id,
+			});
+
 			const nextStatus = input.decision === "approve" ? "approved" : "rejected";
 			let transitioned: DeploymentProposal;
 			try {
@@ -389,16 +380,6 @@ export class WorkspaceProposalService {
 					throw new WorkspaceProposalError("CONFLICT", "proposal_not_pending", error.message);
 				}
 				throw error;
-			}
-			const approvals = await this.#coding.listApprovals({ taskId: task.id });
-			for (const req of approvals) {
-				if (req.status === "pending" && req.proposalId === proposal.id) {
-					if (input.decision === "approve") {
-						await this.#coding.approve(req.id, requestedBy, input.note).catch(() => undefined);
-					} else {
-						await this.#coding.reject(req.id, requestedBy, input.note).catch(() => undefined);
-					}
-				}
 			}
 			const nextTaskStatus: WorkspaceTaskStatus =
 				input.decision === "approve" ? "approved" : "in_progress";
@@ -425,6 +406,7 @@ export class WorkspaceProposalService {
 					decision: input.decision,
 					...(input.note === undefined ? {} : { note: input.note }),
 					proposalId: proposal.id,
+					requiresRestart: transitioned.requiresRestart,
 					sessionId,
 					taskId: task.id,
 				},
@@ -440,7 +422,7 @@ export class WorkspaceProposalService {
 		readonly proposalId: string;
 		readonly requestedBy?: string;
 	}): Promise<WorkspaceProposalMergeOutput> {
-		return this.#withRepoLock(async () => {
+		return this.#repositoryLock.runExclusive(async () => {
 			const requestedBy = input.requestedBy ?? "webui-admin";
 			const proposal = await this.#coding.getProposal(input.proposalId);
 			if (proposal === null) {
@@ -471,7 +453,6 @@ export class WorkspaceProposalService {
 				task,
 			});
 
-			// Atomically claim the approved proposal so concurrent merges cannot both run git merge.
 			let claimed: DeploymentProposal;
 			try {
 				claimed = await this.#coding.transitionProposal(proposal.id, "deploying");
@@ -482,6 +463,8 @@ export class WorkspaceProposalService {
 				throw error;
 			}
 
+			// ── Phase A: before HEAD moves. Failures abort and mark `failed`. ──────────
+			let mergedCommit: string;
 			try {
 				const identityArgs = gitIdentityArgs(await readGitIdentity(this.#db()));
 				const mergeResult = await this.#gitCli.exec(
@@ -497,19 +480,26 @@ export class WorkspaceProposalService {
 					{ timeoutMs: PROPOSAL_GIT_TIMEOUT_MS },
 				);
 				if (mergeResult.exitCode !== 0) {
-					await this.#gitCli.exec(["merge", "--abort"], {
+					const abort = await this.#gitCli.exec(["merge", "--abort"], {
 						timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
 					});
+					const statusAfter = await this.#gitCli.exec(["status", "--porcelain"], {
+						timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+					});
+					const dirtyNote =
+						abort.exitCode !== 0 || statusAfter.stdout.trim().length > 0
+							? " (merge abort incomplete; inspect checkout)"
+							: "";
 					throw new WorkspaceProposalError(
 						"CONFLICT",
 						"merge_failed",
-						mergeResult.stderr.trim() || "Local merge failed",
+						`${mergeResult.stderr.trim() || "Local merge failed"}${dirtyNote}`,
 					);
 				}
 				const mergedHeadRes = await this.#gitCli.exec(["rev-parse", "HEAD"], {
 					timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
 				});
-				const mergedCommit = mergedHeadRes.stdout.trim();
+				mergedCommit = mergedHeadRes.stdout.trim();
 				const ancestorCheck = await this.#gitCli.exec(
 					["merge-base", "--is-ancestor", proposal.sourceRevision, mergedCommit],
 					{ timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
@@ -521,44 +511,6 @@ export class WorkspaceProposalService {
 						"Merged HEAD does not contain the approved proposal revision",
 					);
 				}
-				const deployed = await this.#coding.transitionProposal(claimed.id, "deployed");
-				await this.#coding.updateTask(task.id, {
-					status: "completed",
-					timeline: [
-						...task.timeline,
-						{
-							atMs: Date.now(),
-							detail: `${mergedCommit} (${deployed.id})`,
-							outcome: "success",
-							tool: "workspace.proposal.merge",
-						},
-					],
-				});
-				if (sessionId !== null) {
-					this.#onStatusChanged?.({ sessionId, taskId: task.id, taskStatus: "completed" });
-				}
-				await this.#auditRecord({
-					action: "workspace.proposal.merge",
-					actorId: requestedBy,
-					actorKind: "user",
-					payload: {
-						baseBranch: live.branch,
-						changedFiles: proposal.changedFiles.length,
-						mergedCommit,
-						proposalId: deployed.id,
-						sessionId,
-						sourceRevision: proposal.sourceRevision,
-						taskId: task.id,
-					},
-					result: "ok",
-					targetId: deployed.id,
-					targetKind: "coding-proposal",
-				});
-				return {
-					baseBranch: live.branch,
-					mergedCommit,
-					proposal: toProposalRecord(deployed, sessionId),
-				};
 			} catch (error) {
 				await this.#coding.transitionProposal(claimed.id, "failed").catch(() => undefined);
 				const message = error instanceof Error ? error.message : String(error);
@@ -574,16 +526,101 @@ export class WorkspaceProposalService {
 				});
 				throw error;
 			}
+
+			// ── Phase B: HEAD has moved. Never mark `failed`; log errors for recover(). ─
+			let finalProposal: DeploymentProposal = claimed;
+			try {
+				finalProposal = await this.#coding.transitionProposal(claimed.id, "deployed");
+			} catch (error) {
+				this.#logger.error(
+					"post-merge proposal transition to deployed failed; recover() will retry",
+					{
+						error: error instanceof Error ? error.message : String(error),
+						mergedCommit,
+						proposalId: claimed.id,
+					},
+				);
+			}
+			try {
+				await this.#coding.updateTask(task.id, {
+					status: "completed",
+					timeline: [
+						...task.timeline,
+						{
+							atMs: Date.now(),
+							detail: `${mergedCommit} (${finalProposal.id})`,
+							outcome: "success",
+							tool: "workspace.proposal.merge",
+						},
+					],
+				});
+				if (sessionId !== null) {
+					this.#onStatusChanged?.({ sessionId, taskId: task.id, taskStatus: "completed" });
+				}
+			} catch (error) {
+				this.#logger.error("post-merge task bookkeeping failed; recover() will retry if needed", {
+					error: error instanceof Error ? error.message : String(error),
+					mergedCommit,
+					proposalId: finalProposal.id,
+					taskId: task.id,
+				});
+			}
+			await this.#auditRecord({
+				action: "workspace.proposal.merge",
+				actorId: requestedBy,
+				actorKind: "user",
+				payload: {
+					baseBranch: live.branch,
+					changedFiles: proposal.changedFiles.length,
+					mergedCommit,
+					proposalId: finalProposal.id,
+					requiresRestart: finalProposal.requiresRestart,
+					sessionId,
+					sourceRevision: proposal.sourceRevision,
+					taskId: task.id,
+				},
+				result: "ok",
+				targetId: finalProposal.id,
+				targetKind: "coding-proposal",
+			});
+			return {
+				baseBranch: live.branch,
+				mergedCommit,
+				proposal: toProposalRecord(finalProposal, sessionId),
+			};
 		});
+	}
+
+	/**
+	 * Reconcile workspace-owned proposals left in `deploying` after a crash. Never touches rows
+	 * owned by `runtime_upgrades` or `coding_deployments`, and never silently resets `MERGE_HEAD`.
+	 */
+	async recover(): Promise<ProposalRecoveryResult> {
+		return this.#repositoryLock.runExclusive(() =>
+			recoverWorkspaceProposals({
+				auditRecord: (entry) => this.#auditRecord(entry),
+				coding: this.#coding,
+				database: this.#db(),
+				gitCli: this.#gitCli,
+				onStatusChanged: this.#onStatusChanged,
+			}),
+		);
 	}
 
 	async #loadTaskAndSession(
 		taskId: string,
 	): Promise<{ readonly sessionId: string | null; readonly task: IterationTask }> {
-		const task = await this.#coding.getTask(taskId);
+		const { sessionId, task } = await this.#loadTaskAndSessionOptional(taskId);
 		if (task === null) {
 			throw new WorkspaceProposalError("NOT_FOUND", "workspace_task_missing", "Task not found");
 		}
+		return { sessionId, task };
+	}
+
+	async #loadTaskAndSessionOptional(
+		taskId: string,
+	): Promise<{ readonly sessionId: string | null; readonly task: IterationTask | null }> {
+		const task = await this.#coding.getTask(taskId);
 		const [ws] = await this.#db()
 			.select({ id: workspaceSessions.id, workspaceKind: workspaceSessions.workspaceKind })
 			.from(workspaceSessions)
@@ -603,9 +640,7 @@ export class WorkspaceProposalService {
 		const [upgrade] = await this.#db()
 			.select({ id: runtimeUpgrades.id })
 			.from(runtimeUpgrades)
-			.where(
-				sql`${runtimeUpgrades.taskId} = ${taskId} AND ${runtimeUpgrades.status} IN ('running', 'ready', 'merging')`,
-			)
+			.where(eq(runtimeUpgrades.taskId, taskId))
 			.limit(1);
 		if (upgrade !== undefined) {
 			throw new WorkspaceProposalError(

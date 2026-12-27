@@ -1,7 +1,9 @@
 import {
+	isLegacyDefaultPathAllowlist,
 	isPathWithinAllowlist,
 	measureTaskSnapshot,
 	sha256Hex,
+	validatePathAllowlist,
 	type DeploymentProposal,
 	type GitCli,
 	type IterationTask,
@@ -13,9 +15,14 @@ const PROPOSAL_DIFF_MAX_BYTES = 1024 * 1024;
 const SAFE_COMMIT = /^[0-9a-f]{7,64}$/u;
 
 export type WorkspaceProposalReasonCode =
+	| "approval_expired"
+	| "approval_not_pending"
 	| "base_moved"
+	| "dependencies_changed"
 	| "detached_head"
 	| "merge_failed"
+	| "merge_head_present"
+	| "proposal_allowlist_invalid"
 	| "proposal_already_approved"
 	| "proposal_already_pending"
 	| "proposal_diff_empty"
@@ -58,12 +65,123 @@ export interface ProposalEvidenceResult {
 	readonly changedFiles: readonly string[];
 	readonly diff: string;
 	readonly diffChecksum: string;
+	readonly requiresRestart: boolean;
 	readonly snapshotChecksum: string;
+}
+
+function normalizeRelPath(filePath: string): string {
+	return filePath.replaceAll("\\", "/").replace(/^\.\//u, "");
+}
+
+function isDocumentationFile(filePath: string): boolean {
+	const normalized = normalizeRelPath(filePath);
+	return normalized.startsWith("docs/") || normalized.toLowerCase().endsWith(".md");
+}
+
+/**
+ * The live checkout runs the server directly, so any non-documentation change requires a restart.
+ */
+export function proposalRequiresRestart(changedFiles: readonly string[]): boolean {
+	if (changedFiles.length === 0) return true;
+	return changedFiles.some((file) => !isDocumentationFile(file));
+}
+
+export function resolveProposalAllowlist(allowlist: readonly string[]): readonly string[] {
+	if (isLegacyDefaultPathAllowlist(allowlist)) return ["."];
+	try {
+		return validatePathAllowlist(allowlist);
+	} catch (error) {
+		throw new WorkspaceProposalError(
+			"BAD_REQUEST",
+			"proposal_allowlist_invalid",
+			error instanceof Error ? error.message : "Task path allowlist is empty or invalid",
+		);
+	}
+}
+
+export async function hasMergeHead(gitCli: GitCli): Promise<boolean> {
+	const res = await gitCli.exec(["rev-parse", "--verify", "-q", "MERGE_HEAD"], {
+		timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+	});
+	return res.exitCode === 0 && res.stdout.trim().length > 0;
+}
+
+async function readPatchedDependencyPaths(
+	gitCli: GitCli,
+	worktreePath: string,
+	revision: string,
+): Promise<Set<string>> {
+	const paths = new Set<string>();
+	const show = await gitCli.exec(["-C", worktreePath, "show", `${revision}:package.json`], {
+		timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+	});
+	if (show.exitCode !== 0) return paths;
+	try {
+		const parsed = JSON.parse(show.stdout) as { patchedDependencies?: unknown };
+		if (
+			typeof parsed.patchedDependencies === "object" &&
+			parsed.patchedDependencies !== null &&
+			!Array.isArray(parsed.patchedDependencies)
+		) {
+			for (const value of Object.values(parsed.patchedDependencies)) {
+				if (typeof value === "string" && value.trim().length > 0) {
+					paths.add(normalizeRelPath(value.trim()));
+				}
+			}
+		}
+	} catch {
+		// Unparseable package.json is handled if package.json itself changed.
+	}
+	return paths;
+}
+
+export async function assertNoDependencyChanges(input: {
+	readonly baseCommit: string;
+	readonly changedFiles: readonly string[];
+	readonly gitCli: GitCli;
+	readonly worktreeHead: string;
+	readonly worktreePath: string;
+}): Promise<void> {
+	const directMatches: string[] = [];
+	const normalizedFiles = input.changedFiles.map(normalizeRelPath);
+	for (const file of normalizedFiles) {
+		const baseName = file.slice(file.lastIndexOf("/") + 1);
+		if (baseName === "package.json" || baseName === "bun.lock" || baseName === "bun.lockb") {
+			directMatches.push(file);
+		}
+	}
+	if (directMatches.length > 0) {
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"dependencies_changed",
+			`Changes to ${directMatches.join(", ")} affect dependencies and must go through the upgrade flow`,
+		);
+	}
+	const [basePatches, headPatches] = await Promise.all([
+		readPatchedDependencyPaths(input.gitCli, input.worktreePath, input.baseCommit),
+		readPatchedDependencyPaths(input.gitCli, input.worktreePath, input.worktreeHead),
+	]);
+	const referencedPatches = new Set([...basePatches, ...headPatches]);
+	const patchMatches = normalizedFiles.filter((file) => referencedPatches.has(file));
+	if (patchMatches.length > 0) {
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"dependencies_changed",
+			`Changes to ${patchMatches.join(", ")} affect patched dependencies and must go through the upgrade flow`,
+		);
+	}
 }
 
 export async function assertCleanLiveCheckout(
 	gitCli: GitCli,
 ): Promise<{ readonly branch: string; readonly head: string }> {
+	if (await hasMergeHead(gitCli)) {
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"merge_head_present",
+			"Repository checkout has an unfinished merge (MERGE_HEAD present)",
+		);
+	}
 	const branchRes = await gitCli.exec(["rev-parse", "--abbrev-ref", "HEAD"], {
 		timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
 	});
@@ -164,6 +282,7 @@ export async function deriveProposalEvidence(input: {
 	readonly worktreeHead: string;
 	readonly worktreePath: string;
 }): Promise<ProposalEvidenceResult> {
+	const effectiveAllowlist = resolveProposalAllowlist(input.allowlist);
 	const diff = await input.gitCli.exec(
 		[
 			"-C",
@@ -219,7 +338,6 @@ export async function deriveProposalEvidence(input: {
 			"Workspace has no committed changes relative to the base revision",
 		);
 	}
-	const effectiveAllowlist = input.allowlist.length === 0 ? ["."] : input.allowlist;
 	for (const file of changedFiles) {
 		if (!isPathWithinAllowlist(input.worktreePath, effectiveAllowlist, file)) {
 			throw new WorkspaceProposalError(
@@ -229,6 +347,13 @@ export async function deriveProposalEvidence(input: {
 			);
 		}
 	}
+	await assertNoDependencyChanges({
+		baseCommit: input.baseCommit,
+		changedFiles,
+		gitCli: input.gitCli,
+		worktreeHead: input.worktreeHead,
+		worktreePath: input.worktreePath,
+	});
 	const snapshot = await measureTaskSnapshot({
 		paths: changedFiles,
 		repositoryPath: input.repositoryRoot,
@@ -245,6 +370,7 @@ export async function deriveProposalEvidence(input: {
 		changedFiles,
 		diff: diff.stdout,
 		diffChecksum: sha256Hex(diff.stdout),
+		requiresRestart: proposalRequiresRestart(changedFiles),
 		snapshotChecksum: snapshot.manifest.checksum,
 	};
 }

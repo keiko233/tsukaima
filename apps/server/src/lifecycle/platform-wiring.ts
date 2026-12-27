@@ -34,6 +34,7 @@ import type { PluginTaskService } from "../services/plugin-task-service.ts";
 import type { PromptHookService } from "../services/prompt-hooks.ts";
 import type { PromptService } from "../services/prompts.ts";
 import type { ReplyDispatcher } from "../services/reply-dispatcher.ts";
+import { RepositoryLock } from "../services/repository-lock.ts";
 import { RepositoryService } from "../services/repository-service.ts";
 import type { RequestService } from "../services/request-service.ts";
 import type { RestartCoordinator } from "../services/restart-coordinator.ts";
@@ -310,8 +311,12 @@ export function createPlatformExecutionGraph(params: {
 		},
 	});
 
+	const repositoryLock = new RepositoryLock();
 	const workspace = workspaceCoordinator.createWorkspaceService(workspaceNative);
-	const workspaceProposals = workspaceCoordinator.createWorkspaceProposalService(workspaceNative);
+	const workspaceProposals = workspaceCoordinator.createWorkspaceProposalService(
+		workspaceNative,
+		repositoryLock,
+	);
 	const repository = new RepositoryService({
 		allowPush: config.allowPush,
 		logger: runtimeLog,
@@ -340,6 +345,7 @@ export function createPlatformExecutionGraph(params: {
 			ensureWorktree: (taskId) => workspaceCoordinator.ensureWorkspaceWorktree(taskId),
 			logger: runtimeLog,
 			onStatusChanged: onInboxChanged,
+			repositoryLock,
 			repositoryRoot: config.repositoryRoot,
 			restart: { cancel: host.cancelRestart, schedule: host.scheduleRestart },
 			token: () => github.gitCredential(),

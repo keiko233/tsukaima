@@ -289,6 +289,7 @@ export class TanStackConversationHost
 			executionLock: this.executionLock,
 			finishActiveRun: (threadId, failure, operationId) =>
 				this.sessionPlugin.finishActiveRun(threadId, failure, operationId),
+			hasSession: (conversationId) => this.sessionCache.has(conversationId),
 			getActiveRun: (conversationId) => this.sessionPlugin.getActiveRun(conversationId),
 			getRunByOperation: (operationId) => this.sessionPlugin.getRunByOperation(operationId),
 			invalidateDiscoveredTools: createDiscoveredToolInvalidator(

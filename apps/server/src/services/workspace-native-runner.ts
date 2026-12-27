@@ -14,6 +14,7 @@ import {
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
 import {
+	isLegacyDefaultPathAllowlist,
 	createTanStackWorkspaceRunner,
 	RESERVED_WORKSPACE_TOOL_NAMES,
 	TANSTACK_WORKSPACE_HARNESS_NAME,
@@ -96,29 +97,16 @@ export const WORKSPACE_NATIVE_LIVE_RUN_INTERVAL_MS = 120;
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 
 const DEFAULT_PATH_ALLOWLIST = ["."] as const;
+const DEFAULT_ALLOWED_COMMANDS = ["bun", "git", "rg"] as const;
 /**
  * The allowlist copied into every coding task before worktree-wide access was enabled. Resumed
  * tasks still carry it, so the runner widens exactly this old default and leaves custom narrow
  * allowlists untouched.
  */
-const LEGACY_DEFAULT_PATH_ALLOWLIST = [
-	"README.md",
-	"apps",
-	"docs",
-	"package.json",
-	"packages",
-	"plugins",
-	"src",
-	"tests",
-	"tools",
-] as const;
-const DEFAULT_ALLOWED_COMMANDS = ["bun", "git", "rg"] as const;
-
 function codingPathAllowlist(allowlist: readonly string[]): readonly string[] {
-	const isLegacyDefault =
-		allowlist.length === LEGACY_DEFAULT_PATH_ALLOWLIST.length &&
-		LEGACY_DEFAULT_PATH_ALLOWLIST.every((entry) => allowlist.includes(entry));
-	return allowlist.length === 0 || isLegacyDefault ? [...DEFAULT_PATH_ALLOWLIST] : [...allowlist];
+	return allowlist.length === 0 || isLegacyDefaultPathAllowlist(allowlist)
+		? [...DEFAULT_PATH_ALLOWLIST]
+		: [...allowlist];
 }
 
 export const WORKSPACE_NATIVE_TASK_CONSTRAINTS = {
@@ -690,19 +678,25 @@ export class WorkspaceNativeRunner {
 		);
 	}
 
-	listQueue(sessionId: string): QueuedInputEntry[] {
+	listQueue(sessionId: string): {
+		readonly available: boolean;
+		readonly items: QueuedInputEntry[];
+	} {
 		const native = this.#sessions.get(sessionId);
-		if (native === undefined) return [];
+		if (native === undefined) return { available: false, items: [] };
 		const runner = native.session.runner;
 		if (runner !== undefined) {
-			return runner.waitingInputs().map((entry) => ({
-				createdAt: new Date().toISOString(),
-				delivery: entry.delivery,
-				id: entry.inputId,
-				text: userInputToText(entry.message),
-			}));
+			return {
+				available: true,
+				items: runner.waitingInputs().map((entry) => ({
+					createdAt: new Date().toISOString(),
+					delivery: entry.delivery,
+					id: entry.inputId,
+					text: userInputToText(entry.message),
+				})),
+			};
 		}
-		return native.providerQueue.list();
+		return { available: true, items: native.providerQueue.list() };
 	}
 
 	async cancelQueuedMessage(sessionId: string, id: string): Promise<WorkspaceQueueCancelStatus> {

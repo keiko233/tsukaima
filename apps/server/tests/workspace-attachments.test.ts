@@ -410,7 +410,7 @@ describe("workspace attachments", () => {
 			});
 
 			await waitFor(async () =>
-				(await messaging.listQueue(fx.sessionId)).length === 1 ? true : undefined,
+				(await messaging.listQueue(fx.sessionId)).items.length === 1 ? true : undefined,
 			);
 			gate.resolve();
 			await waitFor(() => (firstAdapter.state.callCount >= 3 ? true : undefined));

@@ -6,12 +6,15 @@ export interface WaitingInputSummary {
 	readonly text: string;
 }
 
+export type SessionQueueLookup = (conversationId: string) => Promise<boolean>;
+
 export async function listSessionWaitingInputs(
 	openSession: (conversationId: string) => Promise<HarnessSession>,
+	conversationExists: SessionQueueLookup,
 	conversationId: string,
 ): Promise<readonly WaitingInputSummary[]> {
-	const session = await openSession(conversationId).catch(() => undefined);
-	if (session === undefined) return [];
+	if (!(await conversationExists(conversationId))) return [];
+	const session = await openSession(conversationId);
 	return session.waitingInputs().map((entry) => ({
 		delivery: entry.delivery,
 		id: entry.inputId,
@@ -27,12 +30,13 @@ export async function listSessionWaitingInputs(
 
 export async function cancelSessionWaitingInput(
 	openSession: (conversationId: string) => Promise<HarnessSession>,
+	conversationExists: SessionQueueLookup,
 	conversationId: string,
 	inputId: string,
 	onQueueChanged?: (conversationId: string) => void,
 ): Promise<"cancelled" | "already_started" | "not_found"> {
-	const session = await openSession(conversationId).catch(() => undefined);
-	if (session === undefined) return "not_found";
+	if (!(await conversationExists(conversationId))) return "not_found";
+	const session = await openSession(conversationId);
 	const receipt = await session.cancelInput({ inputId });
 	if (receipt.status === "accepted") {
 		onQueueChanged?.(conversationId);
@@ -46,12 +50,13 @@ export async function cancelSessionWaitingInput(
 
 export async function promoteSessionWaitingInput(
 	openSession: (conversationId: string) => Promise<HarnessSession>,
+	conversationExists: SessionQueueLookup,
 	conversationId: string,
 	inputId: string,
 	onQueueChanged?: (conversationId: string) => void,
 ): Promise<"promoted" | "already_started" | "not_found"> {
-	const session = await openSession(conversationId).catch(() => undefined);
-	if (session === undefined) return "not_found";
+	if (!(await conversationExists(conversationId))) return "not_found";
+	const session = await openSession(conversationId);
 	const receipt = await session.changeInputDelivery({ delivery: "steer", inputId });
 	if (receipt.status === "accepted") {
 		onQueueChanged?.(conversationId);

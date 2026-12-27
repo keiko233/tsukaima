@@ -75,7 +75,10 @@ export type {
 export {
 	assertSafeBaseRef,
 	assertSafeWorktreePath,
+	isLegacyDefaultPathAllowlist,
 	isPathWithinAllowlist,
+	LEGACY_DEFAULT_PATH_ALLOWLIST,
+	validatePathAllowlist,
 	WorktreeError,
 	WorktreeManager,
 } from "./worktree.ts";

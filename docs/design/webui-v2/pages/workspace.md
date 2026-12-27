@@ -142,6 +142,6 @@ No todos: `workspace_todo_empty`. No references: `workspace_references_empty`. L
 | P-WS-13 | While running, `Enter` queues, `Ctrl Enter` steers, the menu interrupts, and each reaches `admin.sessions.send` with that mode. |
 | P-WS-14 | A reload keeps the unsent draft and unsent comments. |
 | P-WS-15 | Two comments sent with 要求修改 arrive as one message naming both files and lines. |
-| P-WS-16 | No control submits, approves or merges anything. |
+| P-WS-16 | 批准并合并 is shown only for a proposal in `pending_approval` or `approved`, opens a CONF-01 confirm dialog naming the target branch and changed file count, shows a restart notice when `requiresRestart` is true, and surfaces any refusal `reasonCode` inside the dialog. |
 | P-WS-17 | Sandbox and maintenance workspaces show no 改动 tab and no repository meta. |
 | P-WS-18 | At 390 px a long diff scrolls inside its box and the composer stays above the tab bar. |

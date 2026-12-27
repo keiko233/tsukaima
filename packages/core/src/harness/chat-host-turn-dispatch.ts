@@ -70,6 +70,7 @@ export interface ChatHostTurnDispatchDeps {
 	) => Promise<UserInput>;
 	readonly executionLock: ConversationExecutionLock;
 	readonly finishActiveRun: (threadId: string, failure?: string, operationId?: string) => void;
+	readonly hasSession?: (conversationId: string) => boolean;
 	readonly getActiveRun: (conversationId: string) => RunTrackState | undefined;
 	readonly getRunByOperation: (operationId: string) => RunTrackState | undefined;
 	readonly invalidateDiscoveredTools: (
@@ -134,12 +135,16 @@ export class ChatHostTurnDispatcher {
 		return this.submissionWaiters.has(key);
 	}
 
+	#exists = async (id: string): Promise<boolean> =>
+		this.deps.hasSession?.(id) === true ||
+		(await this.deps.metadata.get(NS_META, `exists:${id}`)) !== null;
 	listWaitingInputs(id: string) {
-		return listSessionWaitingInputs(this.deps.openSession, id);
+		return listSessionWaitingInputs(this.deps.openSession, this.#exists, id);
 	}
 	cancelWaitingInput(id: string, inputId: string) {
 		return cancelSessionWaitingInput(
 			this.deps.openSession,
+			this.#exists,
 			id,
 			inputId,
 			this.deps.options.onQueueChanged,
@@ -148,6 +153,7 @@ export class ChatHostTurnDispatcher {
 	promoteWaitingInput(id: string, inputId: string) {
 		return promoteSessionWaitingInput(
 			this.deps.openSession,
+			this.#exists,
 			id,
 			inputId,
 			this.deps.options.onQueueChanged,

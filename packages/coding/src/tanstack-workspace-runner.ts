@@ -19,7 +19,7 @@ import { memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
 import { CodingRunner, CommandRejectedError, SCRUBBED_COMMAND_ENV } from "./runner.ts";
 import { SandboxUnavailableError, type SandboxExecutor } from "./sandbox.ts";
-import { assertSafeWorktreePath } from "./worktree.ts";
+import { assertSafeWorktreePath, validatePathAllowlist } from "./worktree.ts";
 import {
 	buildWorkspaceSystemPrompt as buildSystemPrompt,
 	GOVERNED_SHELL_MAX_COMMAND_LENGTH,
@@ -803,26 +803,11 @@ async function resolveConfig(config: TanStackWorkspaceRunnerConfig): Promise<Res
 }
 
 function validateAllowlist(entries: readonly string[], _sandboxMode: boolean): readonly string[] {
-	if (entries.length === 0) throw invalidConfig("pathAllowlist must not be empty");
-	const unique = new Set<string>();
-	for (const entry of entries) {
-		const normalized = entry.replace(/\/+$/u, "");
-		if (normalized.length === 0) {
-			throw invalidConfig(`pathAllowlist entry is invalid: ${entry}`);
-		}
-		if (normalized === ".") {
-			unique.add(".");
-			continue;
-		}
-		if (normalized.includes("\0") || isAbsolute(normalized) || normalized.startsWith("..")) {
-			throw invalidConfig(`pathAllowlist entry must be worktree-relative: ${entry}`);
-		}
-		if (normalized.split(/[\\/]/u).includes("..")) {
-			throw invalidConfig(`pathAllowlist entry must not traverse: ${entry}`);
-		}
-		unique.add(normalized);
+	try {
+		return validatePathAllowlist(entries);
+	} catch (error) {
+		throw invalidConfig(error instanceof Error ? error.message : String(error));
 	}
-	return [...unique];
 }
 
 function validateCommands(entries: readonly string[], requireNonEmpty: boolean): readonly string[] {

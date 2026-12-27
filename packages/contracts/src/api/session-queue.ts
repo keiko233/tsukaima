@@ -16,6 +16,7 @@ export const sessionQueueListInputSchema = z.object({
 });
 
 export const sessionQueueListOutputSchema = z.object({
+	available: z.boolean(),
 	items: z.array(sessionQueueItemSchema),
 });
 export type SessionQueueListOutput = z.infer<typeof sessionQueueListOutputSchema>;
@@ -27,7 +28,7 @@ export const sessionQueueActionInputSchema = z.object({
 
 export const sessionQueueCancelOutputSchema = z.object({
 	ok: z.boolean(),
-	status: z.enum(["cancelled", "already_started", "not_found"]),
+	status: z.enum(["cancelled", "already_started", "not_found", "unsupported"]),
 });
 export type SessionQueueCancelOutput = z.infer<typeof sessionQueueCancelOutputSchema>;
 

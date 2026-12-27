@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { clamp } from "es-toolkit";
 import type {
 	MessageDeliveryMode,
 	MessagePart,
 	SessionQueueCancelOutput,
-	SessionQueueItem,
+	SessionQueueListOutput,
 	SessionQueuePromoteOutput,
 } from "@tsukaima/contracts";
 import type { ConversationHostLike } from "@tsukaima/core";
@@ -15,6 +15,11 @@ import type { Logger } from "../logging.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
 import { SYSTEM_NOTIFICATION_SENDER_ID } from "./im-caller-context.ts";
 import type { PromptHook, PromptHookService } from "./prompt-hooks.ts";
+import {
+	cancelSessionQueuedMessage,
+	listSessionQueue,
+	promoteSessionQueuedMessage,
+} from "./session-queue.ts";
 import { validateMessagePartsMedia, type MediaLookupPort } from "./workspace-media.ts";
 import type {
 	QueuedInputEntry,
@@ -47,7 +52,10 @@ export interface SessionMessagingOptions {
 	readonly workspaceQueue?: {
 		readonly cancel: (sessionId: string, id: string) => Promise<WorkspaceQueueCancelStatus>;
 		readonly isRunning?: (sessionId: string) => boolean;
-		readonly list: (sessionId: string) => readonly QueuedInputEntry[];
+		readonly list: (sessionId: string) => {
+			readonly available: boolean;
+			readonly items: readonly QueuedInputEntry[];
+		};
 		readonly promote: (sessionId: string, id: string) => Promise<WorkspaceQueuePromoteStatus>;
 	};
 	/** Durable run/segment store; every message insert reserves its timeline position here. */
@@ -108,11 +116,6 @@ interface SessionRow {
 
 function whenBusy(mode: MessageDeliveryMode): "steer" | "follow-up" {
 	return mode === "steer" ? "steer" : "follow-up";
-}
-
-function queueMessageIdFromInputId(inputId: string): string {
-	const separator = inputId.lastIndexOf("#");
-	return separator < 0 ? inputId : inputId.slice(separator + 1);
 }
 
 /**
@@ -521,35 +524,22 @@ export class SessionMessagingService {
 			.where(eq(messages.id, input.id));
 	}
 
-	async listQueue(sessionId: string): Promise<SessionQueueItem[]> {
-		const database = this.#db();
+	#queuePorts() {
+		return {
+			audit: this.#audit,
+			database: this.#db(),
+			host: this.#host(),
+			onQueueChanged: this.#onQueueChanged,
+			workspaceQueue: this.#workspaceQueue,
+		};
+	}
+
+	async listQueue(sessionId: string): Promise<SessionQueueListOutput> {
 		const { chat, session } = await this.session(sessionId);
-		const rawItems =
-			chat.kind === "workspace"
-				? (this.#workspaceQueue?.list(sessionId) ?? [])
-				: ((await this.#host()?.listWaitingInputs?.(session.durableConversationId)) ?? []).map(
-						(entry) => ({ ...entry, createdAt: "" }),
-					);
-		if (rawItems.length === 0) return [];
-		const messageIds = rawItems.map((entry) => queueMessageIdFromInputId(entry.id));
-		const rows = await database
-			.select({
-				contentText: messages.contentText,
-				id: messages.id,
-				occurredAt: messages.occurredAt,
-			})
-			.from(messages)
-			.where(and(eq(messages.conversationId, sessionId), inArray(messages.id, messageIds)));
-		const byId = new Map(rows.map((row) => [row.id, row]));
-		const fallbackAt = new Date().toISOString();
-		return rawItems.map((entry) => {
-			const row = byId.get(queueMessageIdFromInputId(entry.id));
-			return {
-				createdAt: row?.occurredAt ?? (entry.createdAt || fallbackAt),
-				delivery: entry.delivery,
-				id: entry.id,
-				text: row?.contentText ?? entry.text,
-			};
+		return listSessionQueue(this.#queuePorts(), {
+			chatKind: chat.kind,
+			durableConversationId: session.durableConversationId,
+			sessionId,
 		});
 	}
 
@@ -558,42 +548,14 @@ export class SessionMessagingService {
 		id: string,
 		actorId = "webui-admin",
 	): Promise<SessionQueueCancelOutput> {
-		const database = this.#db();
 		const { chat, session } = await this.session(sessionId);
-		const status =
-			chat.kind === "workspace"
-				? ((await this.#workspaceQueue?.cancel(sessionId, id)) ?? "not_found")
-				: ((await this.#host()?.cancelWaitingInput?.(session.durableConversationId, id)) ??
-					"not_found");
-		if (status === "cancelled") {
-			// `messages.delivery_status` has no `cancelled` state; delete only after the atomic queue cancel succeeds.
-			const messageId = queueMessageIdFromInputId(id);
-			await database
-				.delete(messages)
-				.where(and(eq(messages.conversationId, sessionId), eq(messages.id, messageId)));
-			this.#onQueueChanged?.(sessionId);
-			await this.#audit?.({
-				action: "session.queue.cancel",
-				actorId,
-				actorKind: "user",
-				payload: { chatKind: chat.kind, messageId: id },
-				result: "ok",
-				targetId: sessionId,
-				targetKind: "session",
-			});
-			return { ok: true, status };
-		}
-		await this.#audit?.({
-			action: "session.queue.cancel",
+		return cancelSessionQueuedMessage(this.#queuePorts(), {
 			actorId,
-			actorKind: "user",
-			payload: { chatKind: chat.kind, messageId: id, status },
-			reason: status,
-			result: "denied",
-			targetId: sessionId,
-			targetKind: "session",
+			chatKind: chat.kind,
+			durableConversationId: session.durableConversationId,
+			id,
+			sessionId,
 		});
-		return { ok: false, status };
 	}
 
 	async promoteQueuedMessage(
@@ -601,42 +563,14 @@ export class SessionMessagingService {
 		id: string,
 		actorId = "webui-admin",
 	): Promise<SessionQueuePromoteOutput> {
-		const database = this.#db();
 		const { chat, session } = await this.session(sessionId);
-		const status =
-			chat.kind === "workspace"
-				? ((await this.#workspaceQueue?.promote(sessionId, id)) ?? "not_found")
-				: ((await this.#host()?.promoteWaitingInput?.(session.durableConversationId, id)) ??
-					"not_found");
-		if (status === "promoted") {
-			const messageId = queueMessageIdFromInputId(id);
-			await database
-				.update(messages)
-				.set({ deliveryMode: "steer", updatedAt: new Date().toISOString() })
-				.where(and(eq(messages.conversationId, sessionId), eq(messages.id, messageId)));
-			this.#onQueueChanged?.(sessionId);
-			await this.#audit?.({
-				action: "session.queue.promote",
-				actorId,
-				actorKind: "user",
-				payload: { chatKind: chat.kind, messageId: id },
-				result: "ok",
-				targetId: sessionId,
-				targetKind: "session",
-			});
-			return { ok: true, status };
-		}
-		await this.#audit?.({
-			action: "session.queue.promote",
+		return promoteSessionQueuedMessage(this.#queuePorts(), {
 			actorId,
-			actorKind: "user",
-			payload: { chatKind: chat.kind, messageId: id, status },
-			reason: status,
-			result: "denied",
-			targetId: sessionId,
-			targetKind: "session",
+			chatKind: chat.kind,
+			durableConversationId: session.durableConversationId,
+			id,
+			sessionId,
 		});
-		return { ok: false, status };
 	}
 
 	async dispatchResumeHook(hook: PromptHook): Promise<void> {

@@ -41,6 +41,7 @@ import {
 	type WorkspaceRunFinishedEvent,
 } from "../services/workspace-native-runner.ts";
 import { WorkspaceProposalService } from "../services/workspace-proposals.ts";
+import type { RepositoryLockPort } from "../services/repository-lock.ts";
 import type { WorkspaceReferenceService } from "../services/workspace-references.ts";
 import type { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import { WorkspaceService } from "../services/workspace.ts";
@@ -228,7 +229,10 @@ export class LifecycleWorkspaceCoordinator {
 		return service;
 	}
 
-	createWorkspaceProposalService(workspaceNative: WorkspaceNativeRunner): WorkspaceProposalService {
+	createWorkspaceProposalService(
+		workspaceNative: WorkspaceNativeRunner,
+		repositoryLock?: RepositoryLockPort,
+	): WorkspaceProposalService {
 		return new WorkspaceProposalService({
 			audit: this.deps.audit,
 			coding: this.deps.codingStore,
@@ -238,6 +242,7 @@ export class LifecycleWorkspaceCoordinator {
 			onStatusChanged: (event) => {
 				this.deps.hooks.emitDetached("workspace.status", event);
 			},
+			repositoryLock,
 			repositoryRoot: this.deps.config.repositoryRoot,
 		});
 	}

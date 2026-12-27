@@ -306,8 +306,8 @@ describe("session queue control (GAP-07)", () => {
 			});
 
 			const listed = await waitFor(async () => {
-				const items = await messaging.listQueue(sessionId);
-				return items.length === 2 ? items : undefined;
+				const res = await messaging.listQueue(sessionId);
+				return res.available && res.items.length === 2 ? res.items : undefined;
 			});
 			expect(listed.map((i) => ({ delivery: i.delivery, id: i.id, text: i.text }))).toEqual([
 				{ delivery: "queue", id: queuedCancel.messageId, text: "Cancel me" },
@@ -337,7 +337,8 @@ describe("session queue control (GAP-07)", () => {
 			expect(promoteRow[0]?.deliveryMode).toBe("steer");
 
 			const afterPromote = await messaging.listQueue(sessionId);
-			expect(afterPromote.map((i) => ({ delivery: i.delivery, id: i.id }))).toEqual([
+			expect(afterPromote.available).toBe(true);
+			expect(afterPromote.items.map((i) => ({ delivery: i.delivery, id: i.id }))).toEqual([
 				{ delivery: "steer", id: queuedPromote.messageId },
 			]);
 
@@ -446,8 +447,8 @@ describe("session queue control (GAP-07)", () => {
 				text: "Queued chat message",
 			});
 			const waiting = await waitFor(async () => {
-				const items = await messaging.listQueue("chat-session-1");
-				return items.length === 1 ? items : undefined;
+				const res = await messaging.listQueue("chat-session-1");
+				return res.items.length === 1 ? res.items : undefined;
 			});
 			const queuedId = waiting[0]!.id;
 
@@ -465,7 +466,7 @@ describe("session queue control (GAP-07)", () => {
 			// Release first turn, then verify promoting an already-started/settled id fails explicitly.
 			gate.resolve();
 			await waitFor(async () =>
-				(await messaging.listQueue("chat-session-1")).length === 0 ? true : undefined,
+				(await messaging.listQueue("chat-session-1")).items.length === 0 ? true : undefined,
 			);
 			const latePromote = await messaging.promoteQueuedMessage("chat-session-1", queuedId);
 			expect(latePromote.ok).toBe(false);
@@ -543,7 +544,7 @@ describe("session queue control (GAP-07)", () => {
 			text: "Queued across restart",
 		});
 		await waitFor(async () =>
-			(await firstMessaging.listQueue("chat-restart-1")).length === 1 ? true : undefined,
+			(await firstMessaging.listQueue("chat-restart-1")).items.length === 1 ? true : undefined,
 		);
 		const closing = firstHost.close({ recoverable: true });
 		await Bun.sleep(30);
@@ -584,5 +585,184 @@ describe("session queue control (GAP-07)", () => {
 		expect(queue.cancel("p-1")).toBe("already_started");
 		expect(queue.promote("p-1")).toBe("already_started");
 		expect(queue.cancel("missing")).toBe("not_found");
+	});
+
+	test("refuses cancel and promote for group/private chats and non-admin messages without touching rows", async () => {
+		const { database } = await makeTempDb("tsukaima-queue-guard-");
+		const now = new Date().toISOString();
+		await database.insert(chatObjects).values({
+			createdAt: now,
+			id: "chat-group-1",
+			kind: "group",
+			title: "Synthetic group",
+			updatedAt: now,
+		});
+		await database.insert(conversations).values({
+			chatObjectId: "chat-group-1",
+			createdAt: now,
+			durableConversationId: "durable-group-1",
+			id: "group-session-1",
+			isReceiving: 1,
+			kind: "group",
+			title: "Synthetic group",
+			updatedAt: now,
+		});
+		await database.insert(messages).values({
+			chatObjectId: "chat-group-1",
+			contentText: "Real member message",
+			conversationId: "group-session-1",
+			deliveryStatus: "accepted",
+			direction: "inbound",
+			id: "group-msg-1",
+			ingestedAt: now,
+			kind: "onebot",
+			occurredAt: now,
+			seq: 1,
+			senderDisplayName: "Member",
+			senderExternalId: "member-1",
+			updatedAt: now,
+		});
+		await seedChatSession(database, "webui-guard-1", "durable-webui-guard-1");
+		await database.insert(messages).values({
+			chatObjectId: "chat-webui-guard-1",
+			contentText: "System notice",
+			conversationId: "webui-guard-1",
+			deliveryStatus: "accepted",
+			direction: "system",
+			id: "sys-msg-1",
+			ingestedAt: now,
+			kind: "webui",
+			occurredAt: now,
+			seq: 1,
+			senderDisplayName: "Scheduler",
+			senderExternalId: "system-scheduler",
+			updatedAt: now,
+		});
+		const hooks = new PromptHookService({
+			database: () => database,
+			logger: createLogger({ level: "error" }),
+		});
+		let hostCalls = 0;
+		const messaging = new SessionMessagingService({
+			database: () => database,
+			hooks,
+			host: () =>
+				({
+					cancelWaitingInput: async () => {
+						hostCalls += 1;
+						return "cancelled";
+					},
+					promoteWaitingInput: async () => {
+						hostCalls += 1;
+						return "promoted";
+					},
+				}) as never,
+			logger: createLogger({ level: "error" }),
+			policy: { ensureHostPolicy: async () => undefined },
+		});
+		try {
+			expect(await messaging.cancelQueuedMessage("group-session-1", "group-msg-1")).toEqual({
+				ok: false,
+				status: "unsupported",
+			});
+			expect(await messaging.promoteQueuedMessage("group-session-1", "group-msg-1")).toEqual({
+				ok: false,
+				status: "unsupported",
+			});
+			expect(await messaging.cancelQueuedMessage("webui-guard-1", "sys-msg-1")).toEqual({
+				ok: false,
+				status: "unsupported",
+			});
+			expect(hostCalls).toBe(0);
+			const groupRows = await database
+				.select()
+				.from(messages)
+				.where(eq(messages.id, "group-msg-1"));
+			expect(groupRows).toHaveLength(1);
+			const sysRows = await database.select().from(messages).where(eq(messages.id, "sys-msg-1"));
+			expect(sysRows).toHaveLength(1);
+		} finally {
+			database.$client.close();
+		}
+	});
+
+	test("propagates storage errors from openSession and reports available: false for unloaded workspace", async () => {
+		const { database, root } = await makeTempDb("tsukaima-queue-err-");
+		const { repoPath, sessionId, worktreePath } = await makeWorkspaceFixture(root, database);
+		const adapter = fakeText();
+		const runner = makeWorkspaceRunner({
+			adapter,
+			database,
+			persistence: makeSharedPersistence(),
+			repoPath,
+			root,
+			worktreePath,
+		});
+		const hooks = new PromptHookService({
+			database: () => database,
+			logger: createLogger({ level: "error" }),
+		});
+		const messaging = new SessionMessagingService({
+			database: () => database,
+			hooks,
+			host: () => ({}) as never,
+			logger: createLogger({ level: "error" }),
+			policy: { ensureHostPolicy: async () => undefined },
+			workspaceQueue: {
+				cancel: (id, msgId) => runner.cancelQueuedMessage(id, msgId),
+				isRunning: (id) => runner.isRunning(id),
+				list: (id) => runner.listQueue(id),
+				promote: (id, msgId) => runner.promoteQueuedMessage(id, msgId),
+			},
+		});
+		try {
+			// Unloaded workspace returns available: false rather than claiming queue is empty.
+			expect(await messaging.listQueue(sessionId)).toEqual({ available: false, items: [] });
+
+			// Direct chat-host-queue helper propagates storage error when conversation exists.
+			const { listSessionWaitingInputs, cancelSessionWaitingInput } =
+				await import("../../../packages/core/src/harness/chat-host-queue.ts");
+			await expect(
+				listSessionWaitingInputs(
+					async () => {
+						throw new Error("sqlite_busy");
+					},
+					async () => true,
+					"existing-id",
+				),
+			).rejects.toThrow("sqlite_busy");
+			await expect(
+				cancelSessionWaitingInput(
+					async () => {
+						throw new Error("sqlite_io_error");
+					},
+					async () => true,
+					"existing-id",
+					"input-1",
+				),
+			).rejects.toThrow("sqlite_io_error");
+			// Missing conversation returns empty / not_found without calling openSession.
+			expect(
+				await listSessionWaitingInputs(
+					async () => {
+						throw new Error("should_not_be_called");
+					},
+					async () => false,
+					"missing-id",
+				),
+			).toEqual([]);
+			expect(
+				await cancelSessionWaitingInput(
+					async () => {
+						throw new Error("should_not_be_called");
+					},
+					async () => false,
+					"missing-id",
+					"input-1",
+				),
+			).toBe("not_found");
+		} finally {
+			database.$client.close();
+		}
 	});
 });
