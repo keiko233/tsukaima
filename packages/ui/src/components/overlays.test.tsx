@@ -33,6 +33,7 @@ import {
 	groupPaletteItems,
 	isSaveShortcut,
 	pickActiveSaveBar,
+	resolvePaletteHighlight,
 	resolveToastDuration,
 	type PaletteItem,
 	type SaveBarEntry,
@@ -499,6 +500,14 @@ describe("CommandPalette", () => {
 		expect(filterPaletteItems(withMatched, "zz-unmatched", "chats")).toEqual([]);
 		const grouped = groupPaletteItems([sampleItems[2]!, sampleItems[1]!, sampleItems[0]!]);
 		expect(grouped.map((g) => g.group)).toEqual(["chats", "settings", "contacts"]);
+	});
+
+	test("keeps the first item highlighted until the operator moves the highlight", () => {
+		expect(resolvePaletteHighlight(["set-1"], null, false)).toBe("set-1");
+		expect(resolvePaletteHighlight(["chat-1", "set-1"], "set-1", false)).toBe("chat-1");
+		expect(resolvePaletteHighlight(["chat-1", "set-1"], "set-1", true)).toBe("set-1");
+		expect(resolvePaletteHighlight(["chat-1"], "set-1", true)).toBe("chat-1");
+		expect(resolvePaletteHighlight([], "set-1", true)).toBeNull();
 	});
 
 	test("renders empty state when nothing matches query", () => {

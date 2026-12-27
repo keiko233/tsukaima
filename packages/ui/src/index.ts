@@ -167,6 +167,7 @@ export {
 	commandPaletteMessages,
 	filterPaletteItems,
 	groupPaletteItems,
+	resolvePaletteHighlight,
 } from "./components/command-palette.tsx";
 export type {
 	CommandPaletteMessages,

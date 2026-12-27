@@ -25,6 +25,7 @@ import {
 	useState,
 	type KeyboardEvent,
 	type ReactNode,
+	useRef,
 } from "react";
 import { useCompactViewport } from "../lib/hooks/use-compact.ts";
 import { useMessages } from "../lib/i18n.tsx";
@@ -139,6 +140,21 @@ export function groupPaletteItems(
 	});
 }
 
+/**
+ * Rows from slower groups arrive above the first ones, so the highlight follows the first item
+ * until the operator moves it (C-PAL-02).
+ */
+export function resolvePaletteHighlight(
+	ids: readonly string[],
+	previous: string | null,
+	moved: boolean,
+): string | null {
+	if (moved && previous !== null && ids.includes(previous)) return previous;
+	return ids[0] ?? null;
+}
+
+const HIGHLIGHT_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", "PageUp"]);
+
 const FILTER_LABEL_KEY: Record<PaletteFilter, keyof CommandPaletteMessages> = {
 	all: "filterAll",
 	chats: "filterChats",
@@ -170,6 +186,10 @@ export function CommandPalette({
 	const [filter, setFilter] = useState<PaletteFilter>("all");
 	const [highlightedId, setHighlightedId] = useState<string | null>(null);
 	const [actionTarget, setActionTarget] = useState<PaletteItem | null>(null);
+	const highlightMovedRef = useRef(false);
+	const markHighlightMoved = useCallback(() => {
+		highlightMovedRef.current = true;
+	}, []);
 
 	useEffect(() => {
 		if (!open) {
@@ -184,20 +204,16 @@ export function CommandPalette({
 	const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
 	useEffect(() => {
+		highlightMovedRef.current = false;
+	}, [actionTarget, filter, open, query]);
+
+	useEffect(() => {
 		if (!open) return;
-		if (actionTarget !== null) {
-			const actions = actionTarget.actions ?? [];
-			const first = actions[0]?.id ?? null;
-			setHighlightedId((prev) =>
-				prev !== null && actions.some((action) => action.id === prev) ? prev : first,
-			);
-			return;
-		}
-		const flatVisible = grouped.flatMap((bucket) => bucket.items);
-		const first = flatVisible[0]?.id ?? null;
-		setHighlightedId((prev) =>
-			prev !== null && flatVisible.some((item) => item.id === prev) ? prev : first,
-		);
+		const ids =
+			actionTarget !== null
+				? (actionTarget.actions ?? []).map((action) => action.id)
+				: grouped.flatMap((bucket) => bucket.items.map((item) => item.id));
+		setHighlightedId((prev) => resolvePaletteHighlight(ids, prev, highlightMovedRef.current));
 	}, [actionTarget, grouped, open]);
 
 	const handleKeyDown = useCallback(
@@ -242,7 +258,13 @@ export function CommandPalette({
 						if (!actionTarget) onQueryChange(next);
 					}}
 					value={highlightedId}
-					onValueChange={(next) => setHighlightedId(next)}
+					onValueChange={(next) => {
+						if (highlightMovedRef.current) setHighlightedId(next);
+					}}
+					onPointerMoveCapture={markHighlightMoved}
+					onKeyDownCapture={(event) => {
+						if (HIGHLIGHT_KEYS.has(event.key)) markHighlightMoved();
+					}}
 					filter={false}
 					autoHighlight
 					className="flex min-h-0 flex-1 flex-col"
