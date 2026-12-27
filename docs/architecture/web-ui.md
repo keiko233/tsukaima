@@ -106,6 +106,7 @@ The WebUI uses real domain data and durable transcript entries:
   lifecycle.
 - `admin/users/*` and `admin/groups/*` for directory views.
 - `admin/requests/*` for request review and decisions.
+- `admin/inbox/list` for the unified operator inbox read model.
 - `admin/diagnostics/status` for the real transport state and runtime diagnostics.
 - Plugin RPC (through `admin/plugins/rpc`) for server-side model discovery through an
   OpenAI-compatible provider plugin. The host-level `admin/settings/models` endpoint was removed.
@@ -132,6 +133,26 @@ both a durable receipt and `(chat_object_id, platform_message_id)`.
 Activity windows flush after six seconds of inactivity. Windows that were collecting at
 shutdown are resumed after restart, so a single external message can still produce a
 turn without waiting for another message.
+
+## Unified inbox feed
+
+`admin.inbox.list({ handledSince? })` is a read-only, admin-authenticated projection over the
+six sources that wait on operator action: `task` (`waiting_input`), `voice` (active realtime
+session with a `pendingApproval`), `goal` (`needs_attention`), `request` (`pending`), `memory`
+(single aggregated review item when any memory is `pending`), and `upgrade` (newest upgrade
+record in `ready`). It stores no state of its own and isolates source errors into
+`failedSources` so one failing adapter never fails the feed.
+
+`handled` merges resolved contact requests (`approved` / `rejected`) and
+`agent_task.input_supplied` audit records since `handledSince` (capped at 7 days, newest first,
+at most 50 entries, without message content). Task items report `resumable: false` when no live
+in-memory input waiter exists (for example, after a restart). Actions continue to go through each
+source's existing RPC procedure, and source changes emit coalesced `inbox.changed` live events
+on the SSE stream.
+
+`admin.tasks.supplyInput` does not accept an operator `note` yet: the SDK input waiter return
+shape and MCP's `ElicitResult` protocol (`accept` / `decline` / `cancel`) have no field to
+deliver a freeform note alongside an approval or answer.
 
 ## Known limitations
 
