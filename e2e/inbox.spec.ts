@@ -469,19 +469,31 @@ test.describe("v2 inbox compact (390px touch)", () => {
 		await expect(page.getByRole("button", { name: "允许并继续" })).toBeVisible();
 		await maybeShot(page, "inbox-mobile-zh-dark.png");
 
-		await setLocale(page, "en");
-		await setTheme(page, "light");
-		await page.reload();
-		await expect(page.getByRole("button", { name: "Allow and continue" })).toBeVisible();
-		await maybeShot(page, "inbox-mobile-en-light.png");
-
-		await setLocale(page, "zh-cn");
-		await page.reload();
 		// Open detail screen from list row and verify back button and tab bar.
 		await page.getByRole("link", { name: /Mountain/u }).click();
 		await expect(page).toHaveURL(/\/inbox\/request/u);
 		await expect(page.getByRole("button", { name: "返回待处理" })).toBeVisible();
 		await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
 		expect(await hasHorizontalOverflow(page)).toBe(false);
+	});
+
+	test("fits English compact card buttons cleanly within 390px (P-IN-06, P-IN-19)", async ({
+		page,
+	}) => {
+		const feed = buildSyntheticFeed(new Date().toISOString());
+		feed.items = feed.items.filter((item) => item.id !== "voice:appr_expired_1");
+		await mockInboxFeed(page, feed);
+
+		await openAuthenticatedPage(page, "/inbox");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+		const allowBtn = page.getByRole("button", { name: "Allow and continue" });
+		await expect(allowBtn).toBeVisible();
+		const allowBox = await allowBtn.boundingBox();
+		expect(allowBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+		expect((allowBox?.x ?? 0) + (allowBox?.width ?? 0)).toBeLessThanOrEqual(390);
+		expect(await hasHorizontalOverflow(page)).toBe(false);
+		await maybeShot(page, "inbox-mobile-en-light.png");
 	});
 });
