@@ -160,8 +160,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"packages/migration/src/session-v4.ts": 859,
 	"packages/sdk/src/types.ts": 1142,
 	"packages/ui/src/components/agents/message-scroller.tsx": 488,
-	"packages/ui/src/components/motion/animated-toast-stack.tsx": 473,
-	"packages/ui/src/components/motion/popover-morph.tsx": 507,
 	"plugins/acp/src/artifacts.ts": 927,
 	"plugins/acp/src/config.ts": 724,
 	"plugins/acp/src/index.ts": 720,
