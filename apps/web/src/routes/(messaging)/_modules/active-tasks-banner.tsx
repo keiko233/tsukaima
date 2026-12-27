@@ -17,6 +17,7 @@ import {
 } from "@/lib/agent-task-display";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 import { TaskInputCard } from "../../_modules/ui/task-input-card";
 
 const BANNER_STATUSES = [...ACTIVE_AGENT_TASK_STATUSES];
@@ -73,11 +74,13 @@ function ActiveTaskRow({
 	readonly task: AgentTaskSummary;
 }) {
 	const toast = useToast();
+	const [cancelOpen, setCancelOpen] = useState(false);
 	const cancel = useMutation(
 		orpc.admin.tasks.cancel.mutationOptions({
 			onError: (error) =>
 				toast.error(m.agent_tasks_action_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
+				setCancelOpen(false);
 				toast.success(m.agent_tasks_cancelled());
 				await onInvalidate();
 			},
@@ -158,7 +161,7 @@ function ActiveTaskRow({
 							size="xs"
 							variant="ghost"
 							disabled={cancel.isPending}
-							onClick={() => cancel.mutate({ taskId: task.id })}
+							onClick={() => setCancelOpen(true)}
 							className="h-6 gap-1 px-1.5 text-[10px] text-terra hover:text-terra"
 						>
 							<Square aria-hidden="true" className="size-2.5" />
@@ -192,6 +195,15 @@ function ActiveTaskRow({
 				<TaskInputCard compact task={task} onSubmitted={onInvalidate} />
 			) : null}
 			{expanded ? <TaskOutputTail taskId={task.id} /> : null}
+			<ConfirmDialog
+				open={cancelOpen}
+				onOpenChange={setCancelOpen}
+				title={m.agent_tasks_action_cancel()}
+				description={m.agent_tasks_cancel_confirm()}
+				actionLabel={m.agent_tasks_action_cancel()}
+				loading={cancel.isPending}
+				onConfirm={() => cancel.mutate({ taskId: task.id })}
+			/>
 		</div>
 	);
 }

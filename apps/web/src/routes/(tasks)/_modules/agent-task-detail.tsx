@@ -20,6 +20,7 @@ import {
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 import { TaskInputCard } from "../../_modules/ui/task-input-card";
 
 const OUTPUT_PAGE_LIMIT = 8_192;
@@ -119,6 +120,7 @@ export function AgentTaskDetail({
 }) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const [cancelOpen, setCancelOpen] = useState(false);
 	const detail = useQuery(orpc.admin.tasks.get.queryOptions({ input: { taskId } }));
 	const events = useQuery(orpc.admin.tasks.events.queryOptions({ input: { limit: 200, taskId } }));
 	const task = detail.data ?? null;
@@ -141,6 +143,7 @@ export function AgentTaskDetail({
 			onError: (error) =>
 				toast.error(m.agent_tasks_action_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
+				setCancelOpen(false);
 				toast.success(m.agent_tasks_cancelled());
 				await invalidate();
 			},
@@ -219,7 +222,7 @@ export function AgentTaskDetail({
 							size="xs"
 							variant="outline"
 							disabled={cancel.isPending}
-							onClick={() => cancel.mutate({ taskId: task.id })}
+							onClick={() => setCancelOpen(true)}
 							className="text-terra"
 						>
 							<Square aria-hidden="true" className="size-3" />
@@ -314,6 +317,15 @@ export function AgentTaskDetail({
 					</div>
 				)}
 			</section>
+			<ConfirmDialog
+				open={cancelOpen}
+				onOpenChange={setCancelOpen}
+				title={m.agent_tasks_action_cancel()}
+				description={m.agent_tasks_cancel_confirm()}
+				actionLabel={m.agent_tasks_action_cancel()}
+				loading={cancel.isPending}
+				onConfirm={() => cancel.mutate({ taskId: task.id })}
+			/>
 		</div>
 	);
 }

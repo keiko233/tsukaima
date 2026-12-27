@@ -3,16 +3,20 @@ import { Send } from "lucide-react";
 import { useState } from "react";
 import type { GoalControlMode } from "@tsukaima/contracts";
 import { orpc } from "@/lib/api";
+import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { FieldSelect } from "../../_modules/ui/field-select";
 
 /** Composer for a running goal. Goals take steering through goals.send, not the chat send path. */
 export function GoalSteerBar({ goalId }: { goalId: string }) {
+	const toast = useToast();
 	const queryClient = useQueryClient();
 	const [text, setText] = useState("");
 	const [mode, setMode] = useState<GoalControlMode>("steer");
 	const send = useMutation(
 		orpc.admin.goals.send.mutationOptions({
+			onError: (error) =>
+				toast.error(m.goals_action_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
 				setText("");
 				await queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
