@@ -1,6 +1,6 @@
 # Computer Use 4.0 Specification — Live Wiring, Fast-Actuator Lane & Visual Servoing
 
-- Status: Accepted (PR 1 Implemented; PRs 2–4 Planned)
+- Status: Accepted (PRs 1–4 Implemented)
 - Date: 2026-12-28
 - ADR: [ADR 0020](../adrs/0020-computer-use-4-0-live-wiring-fast-actuator-and-visual-servoing.md)
 - Rollout: `PR 1` → `PR 2` → `PR 3` → `PR 4`
@@ -42,25 +42,30 @@
 
 ## 2. PR 2 — Zero-Thinking Direct-Coordinate Fast-Actuator Lane & CU 3.0 FSM/Reflex Wiring
 
-- Add a dedicated zero-thinking direct-coordinate fast-actuator lane (FlashCUA, QwenDive, MiniSkydive) that bypasses chain-of-thought reasoning tokens on high-frequency grounded actions.
-- Wire the CU 3.0 `SurfaceControlMode` FSM, `ActionAgeGate`, `MotorTimelinePlayer`, and `ReflexRuleEngine` (TORSI, AutoPILOT, Game-TARS) directly into the active Goal execution loop.
+- Implemented `packages/contracts/src/fast-actuator.ts`, `fast-actuator-compiler.ts`, `fast-actuator-lane.ts`, and `device-goal-cu3-bridge.ts` (FlashCUA, QwenDive, MiniSkydive) to emit bounded direct-coordinate fast-path actions without chain-of-thought reasoning overhead.
+- Wired CU 3.0 `SurfaceControlModeFsm`, `RealtimeCadenceController`, and `ReflexRuleEngine` (TORSI, AutoPILOT, Game-TARS) into the active Device Goal execution loop via `DeviceGoalCu3Bridge`.
 
 ## 3. PR 3 — `device_ground_and_act` Registration, `exec-mode-gate`/Taint Wiring & `AndroidTouchRouter` ADB Wiring
 
-- Register `device_ground_and_act` (`device-control.ground_and_act`) on the Goal tool surface using the mutating lease guard pre-registered in PR 1.
-- Enforce `exec-mode-gate` and monotonic cross-step taint fences across all mutating device tools.
-- Wire `AndroidTouchRouter` persistent touch injection over ADB-forwarded sockets with strict fail-closed semantics on missing transport.
+- Registered `device_ground_and_act` (`device-control.ground_and_act`) on the device-control tool surface (`plugins/device-control/src/tools/ground-and-act-tools.ts`, `ground-and-act-ports.ts`) with full-resolution grounding and quiescence diffing.
+- Wired `evaluateExecModeGate` and monotonic `CrossStepTaintFence` enforcement across mutating device tools (`device_act`, `device_ground_and_act`, `device_exec`).
+- Extracted and wired `android-adb-touch-fastpath.ts` and `android-adb-touch-cli.ts` for persistent Android touch injection with fail-closed transport handling.
 
 ## 4. PR 4 — Visual-Servoed Split-Drag for Dynamic Camera Perspective Shifts
 
-- Add `device_servo_drag` (`device-control.servo_drag`) combining RANSAC planar homography tracking with Sobel-ZNCC template matching to re-estimate target displacement mid-drag under pan, zoom, and perspective shifts (Chaumette & Hutchinson 2006; DeTone et al. `arXiv:1606.03798`; VideoGameBench `arXiv:2505.18134`).
-- Support bounded split-drag micro-segments with automatic `ACTION_CANCEL`/release on tracking loss or ROI occlusion.
+- Added contracts in `packages/contracts/src/visual-servo.ts` (`visualServoDragRequestSchema`, `visualServoDragResultSchema`, `visualServoHudBandsSchema`, `visualServoPostDropFlickSchema`, `visualServoTiltQuiescenceSchema`).
+- Implemented pure-TypeScript 8-DOF planar homography (`plugins/device-control/src/homography-ransac.ts`) using Hartley-normalized DLT and deterministic `xorshift32` RANSAC consensus with least-squares inlier refit.
+- Implemented `plugins/device-control/src/visual-servo-homography.ts` combining Sobel-gradient ZNCC (`0.72 * ZNCC_grad + 0.28 * ZNCC_luma`), static HUD band and held-pointer circular exclusion masks, cell-NMS Shi-Tomasi corners, coarse-to-fine matching, and Jacobian-warped local elevation-parallax refinement with a quadratic prior around the homography prediction (Chaumette & Hutchinson 2006; DeTone et al. `arXiv:1606.03798`; VideoGameBench `arXiv:2505.18134`).
+- Registered `device_servo_drag` (`device-control.servo_drag`) in `plugins/device-control/src/tools/visual-servo-tools.ts` with protected split-drag lifecycle (`down` → `engagePoint` → tilt quiescence polling → visual servo → smooth `move` → dwell → `up` → optional `postDropFlick`), fail-closed safe release at `start` on tracking loss or human yield, and unconditional dead-man's-switch release in `finally`.
 
-## 5. Acceptance Criteria (PR 1)
+## 5. Acceptance Criteria (PRs 1–4)
 
 1. Real-world `output.audio.append` + `output.transcript.{start,delta,stop}` (`interim` ignored, `final` accumulated) + `step.*` (user echo ignored) + `interaction.status_update` (`status: "idle"`) sequence completes without `live_response_timeout`.
 2. Autonomous Device Goals with `sessionPool` route from `gemini-live-duplex-1` policy to enabled `gemini-live-1` (`deterministic_agent`, `thinkingLevel: "low"`) and gracefully fall back when absent.
 3. Consecutive Goal turns reuse one warm `gemini-live-1` interaction (`createLiveInteraction` called once; Turn 2 uses `{ event_type: "input" }`) and eviction cancels cleanly.
 4. `RealtimeWsBridge` reconnects transparently on `interaction.requires_reconnection` using the same `interactionId` and suppresses duplicate static video frames.
 5. `TsukaimaLiveWebRtcClient` advances `clientSpeechEpochNow` and sets `clientBargeInDetected` on `output.transcript.start` with `source: "user"` during an in-flight tool call.
-6. `bun run check:budget` passes with 0 violations and `<= 178` soft warnings.
+6. Zero-thinking fast-actuator lane and `DeviceGoalCu3Bridge` route mode, cadence, and reflex evaluations per `(goalId, targetId)`.
+7. `device_ground_and_act` is registered with `exec-mode-gate` and monotonic `CrossStepTaintFence` enforcement across mutating device tools, and Android touch fast-path fails closed when transport is absent.
+8. `device_servo_drag` recovers true tilted + translucent-highlight + elevated-parallax targets within `<= 12` normalized `[0, 1000]` units in `< 50 ms`, executes the full closed-loop motor sequence including optional `postDropFlick`, and releases safely at `start` on tracking loss or mid-hold abort/error.
+9. `bun run check:budget` passes with 0 violations and `<= 175` soft warnings.

@@ -14,6 +14,7 @@ export * from "./realtime-copilot.ts";
 export * from "./fast-path-contracts.ts";
 export * from "./fast-actuator.ts";
 export * from "./grounding-and-quiescence.ts";
+export * from "./visual-servo.ts";
 export * from "./surface-control-mode.ts";
 export * from "./coord-ledger.ts";
 export * from "./motor-timeline.ts";

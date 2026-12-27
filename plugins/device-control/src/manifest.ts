@@ -32,6 +32,7 @@ export const DEVICE_WATCH_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.watch`;
 export const DEVICE_POLICY_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.policy`;
 export const DEVICE_AUTOPILOT_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.autopilot`;
 export const DEVICE_GROUND_AND_ACT_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.ground_and_act`;
+export const DEVICE_SERVO_DRAG_TOOL = `${DEVICE_CONTROL_PLUGIN_ID}.servo_drag`;
 
 export const DEVICE_LIST_MODEL_NAME = "device_list";
 export const DEVICE_OBSERVE_MODEL_NAME = "device_observe";
@@ -42,6 +43,7 @@ export const DEVICE_WATCH_MODEL_NAME = "device_watch";
 export const DEVICE_POLICY_MODEL_NAME = "device_policy";
 export const DEVICE_AUTOPILOT_MODEL_NAME = "device_autopilot";
 export const DEVICE_GROUND_AND_ACT_MODEL_NAME = "device_ground_and_act";
+export const DEVICE_SERVO_DRAG_MODEL_NAME = "device_servo_drag";
 
 export const DEVICE_TURN_CONTEXT_RPC = `${DEVICE_CONTROL_RPC_PREFIX}turnContext`;
 export const DEVICE_DISCONNECT_NODE_RPC = `${DEVICE_CONTROL_RPC_PREFIX}disconnectNode`;
