@@ -8,14 +8,22 @@ import type {
 	DeviceObservationResult,
 	GoalCheckpoint,
 	GoalRecord,
+	ReflexRule,
 	SubGoalSpec,
+	SurfaceModeState,
 } from "@tsukaima/contracts";
+import {
+	buildDeviceGoalPrompt,
+	DeviceGoalCu3Bridge,
+	formatUnknownInFlightWarning,
+	type DeviceGoalCu3Evaluation,
+	type DeviceGoalCu3TelemetryInput,
+} from "./device-goal-cu3-bridge.ts";
 import {
 	isFastPathDeviceGoalPort,
 	mapFastPathRunToGoalOutcome,
 	parsePlannerFastSubGoalSpec,
 } from "./fast-path-port-wiring.ts";
-import { goalNotebookPromptLines } from "./goal-notebook-prompt.ts";
 import { FastPathCircuitBreaker, FastPathRunner } from "./fast-path-runner.ts";
 import {
 	PluginDecisionClient,
@@ -55,6 +63,7 @@ export interface DeviceGoalPort {
 
 export interface DeviceGoalAdapterOptions {
 	readonly circuitBreaker?: FastPathCircuitBreaker | undefined;
+	readonly cu3Bridge?: DeviceGoalCu3Bridge | undefined;
 	readonly decisionClient?: FastDecisionClient | undefined;
 	/** Plugin model API port backing the Fast-Path visual decision client. */
 	readonly decisionModels?: FastDecisionModelPort | undefined;
@@ -81,6 +90,7 @@ function stripStaleInFlight(checkpoint: GoalCheckpoint): GoalCheckpoint {
 export class DeviceGoalAdapter implements GoalAdapter {
 	readonly kind = "device";
 	private readonly circuitBreaker: FastPathCircuitBreaker;
+	private readonly cu3Bridge: DeviceGoalCu3Bridge;
 	private readonly fastCallsByGoal = new Map<string, number>();
 	private readonly fastPathRunner: FastPathRunner;
 	private readonly reflector = new ActionReflector();
@@ -89,6 +99,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 	constructor(port: () => DeviceGoalPort | undefined, options?: DeviceGoalAdapterOptions) {
 		this.port = port;
 		this.circuitBreaker = options?.circuitBreaker ?? new FastPathCircuitBreaker();
+		this.cu3Bridge = options?.cu3Bridge ?? new DeviceGoalCu3Bridge();
 		const decisionClient =
 			options?.decisionClient ??
 			new PluginDecisionClient({
@@ -97,6 +108,18 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		this.fastPathRunner =
 			options?.fastPathRunner ??
 			new FastPathRunner({ circuitBreaker: this.circuitBreaker, decisionClient });
+	}
+
+	registerGoalReflexRule(goalId: string, targetId: string, rule: ReflexRule): void {
+		this.cu3Bridge.registerGoalReflexRule(goalId, targetId, rule);
+	}
+
+	evaluateStepTelemetry(input: DeviceGoalCu3TelemetryInput): DeviceGoalCu3Evaluation {
+		return this.cu3Bridge.evaluateStepTelemetry(input);
+	}
+
+	getSurfaceModeState(goalId: string, targetId: string): SurfaceModeState | undefined {
+		return this.cu3Bridge.getModeState(goalId, targetId);
 	}
 
 	async executeStep(context: GoalStepContext): Promise<GoalStepOutcome> {
@@ -119,6 +142,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		}
 
 		let initialObs: DeviceGoalObservationResult | undefined;
+		let cu3Evaluation: DeviceGoalCu3Evaluation | undefined;
 		let observationSummary = "No target bound.";
 		let frameHash: string | undefined;
 		let currentAppId: string | undefined;
@@ -152,37 +176,24 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				summary: `Planner observed ${currentAppId} (${obs.candidates?.length ?? 0} candidates)`,
 			});
 
+			const attentionCheckpoint = (reason: string): GoalCheckpoint => ({
+				...context.goal.checkpoint,
+				lastActiveApp: currentAppId,
+				lastFrameHash: frameHash,
+				...(lastMediaId === undefined ? {} : { lastMediaId }),
+				lastReason: reason,
+				sideEffectPending: false,
+				updatedAt: new Date().toISOString(),
+			});
 			if (frameUnavailable) {
 				stagnantCount += 1;
-				if (context.goal.stopPolicy.autoRecover?.enabled === true) {
+				const autoRecover = context.goal.stopPolicy.autoRecover?.enabled === true;
+				if (autoRecover || stagnantCount >= MAX_FRAME_UNAVAILABLE_OBSERVATIONS) {
 					const reason = `frame_unavailable:${unavailableReason}`;
 					return {
-						checkpoint: {
-							...context.goal.checkpoint,
-							lastActiveApp: currentAppId,
-							lastFrameHash: frameHash,
-							lastReason: reason,
-							sideEffectPending: false,
-							updatedAt: new Date().toISOString(),
-						},
+						checkpoint: attentionCheckpoint(reason),
 						kind: "needs_attention",
-						modelTurnUsed: false,
-						reason,
-						stagnantObservations: stagnantCount,
-					};
-				}
-				if (stagnantCount >= MAX_FRAME_UNAVAILABLE_OBSERVATIONS) {
-					const reason = `frame_unavailable:${unavailableReason}`;
-					return {
-						checkpoint: {
-							...context.goal.checkpoint,
-							lastActiveApp: currentAppId,
-							lastFrameHash: frameHash,
-							lastReason: reason,
-							sideEffectPending: false,
-							updatedAt: new Date().toISOString(),
-						},
-						kind: "needs_attention",
+						...(autoRecover ? { modelTurnUsed: false } : {}),
 						reason,
 						stagnantObservations: stagnantCount,
 					};
@@ -194,15 +205,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				stagnantCount += 1;
 				if (stagnantCount >= MAX_STAGNANT_OBSERVATIONS) {
 					return {
-						checkpoint: {
-							...context.goal.checkpoint,
-							lastActiveApp: currentAppId,
-							lastFrameHash: frameHash,
-							...(lastMediaId === undefined ? {} : { lastMediaId }),
-							lastReason: "stagnant_screen_detected",
-							sideEffectPending: false,
-							updatedAt: new Date().toISOString(),
-						},
+						checkpoint: attentionCheckpoint("stagnant_screen_detected"),
 						kind: "needs_attention",
 						reason: `stagnant_screen_detected:${stagnantCount}`,
 						stagnantObservations: stagnantCount,
@@ -255,67 +258,40 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				routeDecision,
 				unavailableReason,
 			});
+			cu3Evaluation = this.cu3Bridge.evaluateStepTelemetry({
+				actionsCount: context.goal.usage.actions,
+				currentAppId,
+				...(frameHash === undefined ? {} : { frameHash }),
+				goalId: context.goal.id,
+				hasPendingUrgentEvent: (context.pendingWakeups?.length ?? 0) > 0,
+				obs,
+				targetId,
+			});
 		}
 
-		const staleInFlight = context.goal.checkpoint.inFlightAction;
-		const recoveryUnknownInflight =
-			context.goal.checkpoint.recovery?.lastClassification === "recoverable_unknown_inflight" ||
-			context.goal.checkpoint.lastReason?.startsWith("unknown_action_outcome") === true;
-		const unknownInFlightWarning =
-			staleInFlight?.lastActionOutcome === "unknown_inflight"
-				? `[UNKNOWN_INFLIGHT_ACTION: seq=${staleInFlight.lastDispatchedSeq}, digest="${staleInFlight.lastActionDigest}"] Previous fast-path action outcome was unknown before restart/interruption; inspect the attached live screenshot carefully to verify whether it already took effect before repeating any mutating click or submit.`
-				: recoveryUnknownInflight
-					? `[UNKNOWN_INFLIGHT_ACTION: outcome unknown] The previous action outcome was unknown and the screen was just re-observed. Inspect the attached live screenshot carefully to verify whether it already took effect before repeating any mutating click or submit.`
-					: undefined;
+		const unknownInFlightWarning = formatUnknownInFlightWarning(context.goal.checkpoint);
 		const fastPathNoteContext = context.goal.checkpoint.note
 			? `Previous fast-path diagnostic: ${context.goal.checkpoint.note}`
 			: undefined;
-		const steerBlock =
-			context.pendingMessages.length === 0
-				? ""
-				: `\nUser guidance:\n${context.pendingMessages.map((m) => `- ${m}`).join("\n")}`;
-		const wakeupBlock =
-			context.pendingWakeups === undefined || context.pendingWakeups.length === 0
-				? ""
-				: `\nWakeup events since last step:\n${context.pendingWakeups.map((w) => `- ${w}`).join("\n")}`;
-		const constraintsBlock =
-			context.goal.constraints.length === 0
-				? ""
-				: `\nConstraints:\n${context.goal.constraints.map((c) => `- ${c}`).join("\n")}`;
 		const fastPathHint =
 			targetId !== null &&
 			isFastPathDeviceGoalPort(devicePort) &&
 			(await this.fastPathRunner.isConfigured())
-				? `- "GOAL_FAST_SUBGOAL: <json>" to delegate a multi-step visual UI sub-goal (>=4 dynamic steps) to the bounded fast-path runner with JSON {"objective":"...","completionCriteria":"...","estimatedDynamicSteps":4,"textSlots":{},"preApprovedRiskTags":[],"preflightSteps":[]},`
+				? `- "GOAL_FAST_SUBGOAL: <json>" to delegate a multi-step visual UI sub-goal (>=4 dynamic steps, including 0-candidate direct-coordinate canvases) to the bounded fast-path runner with JSON {"objective":"...","completionCriteria":"...","estimatedDynamicSteps":4,"textSlots":{},"preApprovedRiskTags":[],"preflightSteps":[]},`
 				: undefined;
 
-		const prompt = [
-			`You are operating a Tsukaima Device Goal (id=${context.goal.id}, target=${targetId ?? "none"}).`,
-			`Follow the operational loop: observe -> act (short micro-macro, fast-path subgoal, or local action policy) -> verify -> wait on watcher -> yield on human takeover.`,
-			`Do NOT treat this as a coding repository task.`,
-			`Objective: ${context.goal.objective}`,
-			`Stage: ${context.goal.stage}`,
-			`Observation: ${observationSummary}`,
-			...(unknownInFlightWarning === undefined ? [] : [unknownInFlightWarning]),
-			...(fastPathNoteContext === undefined ? [] : [fastPathNoteContext]),
-			...(processChangedWarning === undefined ? [] : [processChangedWarning]),
-			...(visionInstruction === undefined ? [] : [visionInstruction]),
-			...(stagnantScreenGuidance === undefined ? [] : [stagnantScreenGuidance]),
-			`Budget usage: turns=${context.goal.usage.modelTurns + 1}/${context.goal.budget.maxModelTurns}, actions=${context.goal.usage.actions}/${context.goal.budget.maxActions}`,
-			constraintsBlock,
-			wakeupBlock,
-			steerBlock,
-			...goalNotebookPromptLines(context),
-			`Prefix your reply with:`,
-			`- "GOAL_DONE:" when the objective is achieved,`,
-			`- "GOAL_WAIT:" when waiting for a watcher or external event,`,
-			`- "GOAL_ATTENTION:" when human takeover, verification, or help is needed,`,
-			...(fastPathHint === undefined ? [] : [fastPathHint]),
-			`- "GOAL_CONTINUE:" to proceed to the next bounded step.`,
-			`When registering a device_watch watcher for this Goal, pass goalId="${context.goal.id}" so its trigger wakes this Goal.`,
-		]
-			.filter((part) => part.length > 0)
-			.join("\n");
+		const prompt = buildDeviceGoalPrompt({
+			context,
+			cu3StatusLine: cu3Evaluation?.statusLine,
+			fastPathHint,
+			fastPathNoteContext,
+			observationSummary,
+			processChangedWarning,
+			stagnantScreenGuidance,
+			targetId,
+			unknownInFlightWarning,
+			visionInstruction,
+		});
 
 		const mainTurnStartMs = performance.now();
 		const reply = await context.runModelTurn(
@@ -378,7 +354,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				actionsDelta: 1,
 				checkpoint,
 				kind: "continue",
-				nextRunAfterMs: 500,
+				nextRunAfterMs: cu3Evaluation?.cadence.observationIntervalMs ?? 500,
 				stage: "operating",
 				stagnantObservations: stagnantCount,
 				summary: text.slice("GOAL_CONTINUE:".length).trim(),
@@ -389,7 +365,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				actionsDelta: 1,
 				checkpoint,
 				kind: "continue",
-				nextRunAfterMs: 1_000,
+				nextRunAfterMs: cu3Evaluation?.cadence.observationIntervalMs ?? 1_000,
 				stage: "operating",
 				stagnantObservations: stagnantCount,
 				summary: text.slice(0, 256),
@@ -403,7 +379,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 				actionsDelta: 1,
 				checkpoint,
 				kind: "continue",
-				nextRunAfterMs: 500,
+				nextRunAfterMs: cu3Evaluation?.cadence.observationIntervalMs ?? 500,
 				stage: "operating",
 				stagnantObservations: stagnantCount,
 				summary: text.slice(0, 256) || "turn_ended_without_goal_prefix",
@@ -516,6 +492,7 @@ export class DeviceGoalAdapter implements GoalAdapter {
 	}
 
 	async onStop(goal: GoalRecord, emergency: boolean): Promise<void> {
+		this.cu3Bridge.clearGoal(goal.id);
 		this.fastCallsByGoal.delete(goal.id);
 		this.reflector.clearGoal(goal.id);
 		const devicePort = this.port();
