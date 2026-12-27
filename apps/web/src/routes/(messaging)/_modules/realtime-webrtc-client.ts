@@ -3,6 +3,19 @@ import type {
 	RealtimeTokenRefreshOutput,
 	RealtimeToolInvokeOutput,
 } from "@tsukaima/contracts";
+import {
+	buildWireErrorResult,
+	createDeferred,
+	decodeWireMessage,
+	isRecord,
+	normalizeWireResult,
+	parseWireArguments,
+	parseWireEvent,
+	safeCall,
+	type RealtimeWireDeferred,
+	type RealtimeWireDict,
+	type RealtimeWireFunctionResult,
+} from "./realtime-webrtc-wire";
 
 export const REALTIME_WEBRTC_INTERACTION_BASE_URL =
 	"https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -49,9 +62,9 @@ export interface TsukaimaLiveWebRtcClientOptions {
 	readonly refreshToken?: (() => Promise<RealtimeTokenRefreshOutput>) | undefined;
 }
 
-type Dict = Record<string, unknown>;
-type Deferred = ReturnType<typeof deferred>;
-type FunctionResult = { readonly isError: boolean; readonly result: unknown };
+type Dict = RealtimeWireDict;
+type Deferred = RealtimeWireDeferred;
+type FunctionResult = RealtimeWireFunctionResult;
 
 interface Connection {
 	readonly connected: Deferred;
@@ -60,65 +73,6 @@ interface Connection {
 	dc: RTCDataChannel | null;
 	ready: boolean;
 	videoSender: RTCRtpSender | null;
-}
-
-function deferred() {
-	let resolve!: () => void;
-	let reject!: (reason?: unknown) => void;
-	const promise = new Promise<void>((res, rej) => ((resolve = () => res()), (reject = rej)));
-	void promise.catch(() => {});
-	return { promise, reject, resolve };
-}
-
-function isRecord(value: unknown): value is Dict {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function safeCall(task: () => void): void {
-	try {
-		task();
-	} catch {}
-}
-
-function decodeMessage(data: unknown): string | undefined {
-	if (typeof data === "string") return data;
-	if (data instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(data));
-	if (ArrayBuffer.isView(data)) return new TextDecoder().decode(data);
-	return undefined;
-}
-
-function parseArguments(value: unknown): Dict {
-	try {
-		const parsed: unknown = typeof value === "string" ? JSON.parse(value) : value;
-		return isRecord(parsed) ? parsed : {};
-	} catch {
-		return {};
-	}
-}
-
-function normalizeResult(value: unknown): FunctionResult {
-	if (isRecord(value) && typeof value.isError === "boolean" && "result" in value) {
-		return { isError: value.isError, result: value.result };
-	}
-	return { isError: false, result: value };
-}
-
-function parseEvent(text: string): Dict | undefined {
-	try {
-		const payload: unknown = JSON.parse(text);
-		return isRecord(payload) ? payload : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function errorResult(error: unknown): FunctionResult {
-	const record = isRecord(error) ? error : {};
-	let reason = typeof error === "string" ? error : "Function call failed";
-	if (typeof record.reason === "string") reason = record.reason;
-	else if (typeof record.message === "string") reason = record.message;
-	const code = typeof record.code === "string" ? record.code : "TOOL_INVOKE_FAILED";
-	return { isError: true, result: { aborted: true, code, reason } };
 }
 
 export class TsukaimaLiveWebRtcClient {
@@ -192,8 +146,8 @@ export class TsukaimaLiveWebRtcClient {
 		await this.#ensureFreshToken();
 		const pc = options.createPeerConnection({ iceServers: [{ urls: REALTIME_WEBRTC_STUN_URL }] });
 		const connection: Connection = {
-			connected: deferred(),
-			open: deferred(),
+			connected: createDeferred(),
+			open: createDeferred(),
 			pc,
 			dc: null,
 			ready: false,
@@ -250,7 +204,7 @@ export class TsukaimaLiveWebRtcClient {
 	async #performComplete(): Promise<RealtimeCompletionResult> {
 		this.#flags.completing = true;
 		this.#cancelReconnectSleep();
-		const waiter = deferred();
+		const waiter = createDeferred();
 		this.#completionWaiter = waiter;
 		let completed = this.#flags.completionSeen;
 		const dc = this.#connection?.dc;
@@ -320,9 +274,9 @@ export class TsukaimaLiveWebRtcClient {
 		dc.addEventListener("open", open);
 		dc.addEventListener("message", (event) => {
 			if (this.#connection !== connection) return;
-			const text = decodeMessage(event.data);
+			const text = decodeWireMessage(event.data);
 			if (!text) return;
-			const payload = parseEvent(text);
+			const payload = parseWireEvent(text);
 			if (payload) this.#handleEvent(payload, connection);
 		});
 		dc.addEventListener("error", fail);
@@ -349,7 +303,7 @@ export class TsukaimaLiveWebRtcClient {
 			this.#completionWaiter?.resolve();
 		} else if (type === "function_call") {
 			const call: RealtimeFunctionCall = {
-				arguments: parseArguments(event.arguments),
+				arguments: parseWireArguments(event.arguments),
 				callId: typeof event.call_id === "string" ? event.call_id : "",
 				name: typeof event.name === "string" ? event.name : "",
 			};
@@ -359,7 +313,12 @@ export class TsukaimaLiveWebRtcClient {
 			void this.#invokeFunctionCall(call).finally(() => {
 				this.#speech.inFlight = Math.max(0, this.#speech.inFlight - 1);
 			});
-		} else if (type === "output.interrupted") {
+		} else if (
+			type === "output.interrupted" ||
+			(type === "output.transcript.start" &&
+				typeof event.source === "string" &&
+				event.source.toLowerCase() === "user")
+		) {
 			this.noteClientSpeech();
 		}
 		safeCall(() => this.#options.onEvent?.(event));
@@ -369,8 +328,11 @@ export class TsukaimaLiveWebRtcClient {
 	async #invokeFunctionCall(call: RealtimeFunctionCall): Promise<void> {
 		const handler = Promise.resolve()
 			.then(() => this.#options.onFunctionCall(call))
-			.then(normalizeResult, errorResult);
-		const timedOut = errorResult({ code: "TOOL_INVOKE_TIMEOUT", reason: "Tool call timed out" });
+			.then(normalizeWireResult, buildWireErrorResult);
+		const timedOut = buildWireErrorResult({
+			code: "TOOL_INVOKE_TIMEOUT",
+			reason: "Tool call timed out",
+		});
 		let timer: number | undefined;
 		const timeout = new Promise<FunctionResult>((resolve) => {
 			timer = this.#options.setTimeout(() => resolve(timedOut), FUNCTION_CALL_TIMEOUT_MS);
