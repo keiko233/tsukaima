@@ -6,7 +6,8 @@ import { AlertCircle, User, Users } from "lucide-react";
 import { useMemo } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import type { AppPaletteItem, PaletteGroupResult } from "./types";
+import type { PaletteItem } from "@tsukaima/ui";
+import type { PaletteGroupResult } from "./types";
 
 const MAX_CONTACTS = 5;
 
@@ -28,7 +29,7 @@ export function useContactsPaletteProvider(
 		placeholderData: keepPreviousData,
 	});
 
-	const items = useMemo<AppPaletteItem[]>(() => {
+	const items = useMemo<PaletteItem[]>(() => {
 		if (needle.length === 0) return [];
 		if (usersQuery.isError && groupsQuery.isError) {
 			return [
@@ -48,7 +49,7 @@ export function useContactsPaletteProvider(
 			];
 		}
 
-		const results: AppPaletteItem[] = [];
+		const results: PaletteItem[] = [];
 
 		for (const user of usersQuery.data ?? []) {
 			const name = user.preferredName || user.displayName;

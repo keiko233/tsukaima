@@ -2,15 +2,14 @@
 
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { usePublishBottomChromeHeight } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { MOBILE_TAB_DESTINATIONS, type Destination } from "./destinations";
 
-export const TAB_BAR_HEIGHT_CSS_VAR = "--tsukaima-tab-bar-height";
-
 const TAB_ITEM_BASE =
-	"relative flex min-h-12 flex-col items-center justify-center gap-0.5 text-xs font-medium outline-none transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+	"relative flex min-h-12 flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 function TabDestinationLink({
 	destination,
@@ -51,26 +50,7 @@ export function TabBar() {
 	const navRef = useRef<HTMLElement | null>(null);
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 
-	useEffect(() => {
-		const element = navRef.current;
-		if (element === null || typeof document === "undefined") return;
-		const rootStyle = document.documentElement.style;
-		const publish = () => {
-			rootStyle.setProperty(TAB_BAR_HEIGHT_CSS_VAR, `${Math.round(element.getBoundingClientRect().height)}px`);
-		};
-		publish();
-		if (typeof ResizeObserver === "undefined") {
-			return () => {
-				rootStyle.removeProperty(TAB_BAR_HEIGHT_CSS_VAR);
-			};
-		}
-		const observer = new ResizeObserver(publish);
-		observer.observe(element);
-		return () => {
-			observer.disconnect();
-			rootStyle.removeProperty(TAB_BAR_HEIGHT_CSS_VAR);
-		};
-	}, []);
+	usePublishBottomChromeHeight("tab-bar", navRef);
 
 	const moreActive =
 		pathname === "/more" ||

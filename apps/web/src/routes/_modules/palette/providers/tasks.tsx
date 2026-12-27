@@ -8,7 +8,8 @@ import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../lib/format";
-import type { AppPaletteItem, PaletteGroupResult } from "./types";
+import type { PaletteItem } from "@tsukaima/ui";
+import type { PaletteGroupResult } from "./types";
 
 const MAX_TASKS = 5;
 
@@ -61,7 +62,7 @@ export function useTasksPaletteProvider(
 		}),
 	);
 
-	const items = useMemo<AppPaletteItem[]>(() => {
+	const items = useMemo<PaletteItem[]>(() => {
 		if (schedulesQuery.isError && goalsQuery.isError) {
 			return [
 				{
@@ -81,7 +82,7 @@ export function useTasksPaletteProvider(
 		}
 
 		const needle = debouncedQuery.trim().toLowerCase();
-		const results: AppPaletteItem[] = [];
+		const results: PaletteItem[] = [];
 
 		for (const schedule of schedulesQuery.data?.schedules ?? []) {
 			if (needle.length > 0 && !schedule.title.toLowerCase().includes(needle)) continue;

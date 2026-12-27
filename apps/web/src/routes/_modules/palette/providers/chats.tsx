@@ -8,7 +8,8 @@ import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../lib/format";
-import type { AppPaletteItem, PaletteGroupResult } from "./types";
+import type { PaletteItem } from "@tsukaima/ui";
+import type { PaletteGroupResult } from "./types";
 
 export function useChatsPaletteProvider(
 	debouncedQuery: string,
@@ -41,7 +42,7 @@ export function useChatsPaletteProvider(
 		}),
 	);
 
-	const items = useMemo<AppPaletteItem[]>(() => {
+	const items = useMemo<PaletteItem[]>(() => {
 		if (query.isError) {
 			return [
 				{

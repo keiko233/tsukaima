@@ -15,7 +15,7 @@ import { PluginPanelIconGlyph } from "./plugin-icon";
 import { useShellActions } from "./shell-navigation";
 
 const RAIL_ITEM_BASE =
-	"relative flex h-13 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium outline-none transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+	"relative flex h-13 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const RAIL_ACTIVE = "bg-card text-accent-ink shadow-raised";
 const RAIL_INACTIVE = "text-muted-foreground hover:bg-hover hover:text-ink";
 
@@ -87,7 +87,7 @@ export function AppRail() {
 				<Link
 					to="/"
 					aria-label="Tsukaima"
-					className="mb-1 grid size-8 shrink-0 place-items-center rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+					className="mb-1 grid size-8 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 				>
 					<img
 						src="/brand/tsukaima-square.svg"

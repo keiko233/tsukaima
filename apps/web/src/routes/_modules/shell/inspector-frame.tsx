@@ -8,10 +8,9 @@ import {
 	useState,
 	type KeyboardEvent,
 	type PointerEvent,
-	type ReactElement,
 	type ReactNode,
 } from "react";
-import { Drawer, IconButton } from "@tsukaima/ui";
+import { Drawer, IconButton, type PageHeaderAction } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../hooks/use-media-query";
 import type { DestinationId } from "./destinations";
@@ -98,21 +97,6 @@ export function useInspectorState(destinationId: DestinationId | string) {
 	return { wide, compact, open, setOpen, toggle };
 }
 
-export interface PageHeaderAction {
-	readonly id: string;
-	readonly label: string;
-	readonly icon: ReactNode;
-	readonly onSelect?: () => void;
-	readonly render?: ReactElement;
-	readonly primary?: boolean;
-	readonly destructive?: boolean;
-	readonly disabled?: boolean;
-	readonly loading?: boolean;
-	readonly pressed?: boolean;
-	readonly badge?: number;
-	readonly overflow?: boolean;
-}
-
 /**
  * Returns the inspector header toggle as a `PageHeaderAction` (P-SH-04).
  */
@@ -124,33 +108,6 @@ export function useInspectorToggle(open: boolean, onToggle: () => void): PageHea
 		pressed: open,
 		onSelect: onToggle,
 	};
-}
-
-/**
- * TODO(restack): remove this adapter once `PageHeader` accepts `PageHeaderAction[]` directly.
- */
-export function renderInspectorToggleAction(action: PageHeaderAction): ReactNode {
-	return (
-		<IconButton
-			label={action.label}
-			{...(action.pressed === undefined ? {} : { pressed: action.pressed })}
-			{...(action.disabled === undefined ? {} : { disabled: action.disabled })}
-			{...(action.loading === undefined ? {} : { loading: action.loading })}
-			{...(action.onSelect === undefined ? {} : { onClick: action.onSelect })}
-			icon={action.icon}
-		/>
-	);
-}
-
-export function InspectorToggle({
-	open,
-	onToggle,
-}: {
-	readonly open: boolean;
-	readonly onToggle: () => void;
-}) {
-	const action = useInspectorToggle(open, onToggle);
-	return renderInspectorToggleAction(action);
 }
 
 /**

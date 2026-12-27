@@ -20,7 +20,6 @@ mock.module("@/paraglide/messages", () => ({
 
 const { BOTTOM_DESTINATIONS, MOBILE_TAB_DESTINATIONS, PRIMARY_DESTINATIONS, resolveDestination } =
 	await import("./destinations");
-const { TAB_BAR_HEIGHT_CSS_VAR } = await import("./tab-bar");
 
 describe("shell destinations", () => {
 	test("keeps fixed primary destinations in IA-01 order", () => {
@@ -92,9 +91,5 @@ describe("shell destinations", () => {
 		expect(resolveDestination("/settings/appearance")?.id).toBe("settings");
 		expect(resolveDestination("/settings/system")?.id).toBe("settings");
 		expect(resolveDestination("/more")).toBeNull();
-	});
-
-	test("exports tab bar height CSS custom property name", () => {
-		expect(TAB_BAR_HEIGHT_CSS_VAR.startsWith("--")).toBe(true);
 	});
 });
