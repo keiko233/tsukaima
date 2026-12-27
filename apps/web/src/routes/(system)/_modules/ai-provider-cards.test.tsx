@@ -245,8 +245,27 @@ describe("ai provider cards", () => {
 		expect(html).toContain("API mode");
 		expect(html).toContain("Discover models");
 		expect(html).toContain("gpt-4o");
-		expect(html).toContain("Save provider");
+		expect(html).not.toContain("Save provider");
 		expect(html).toContain("Using environment variable — enter key to override");
+	});
+
+	test("shows SaveBar with save action for a dirty or new provider profile", () => {
+		const html = renderToStaticMarkup(
+			<ProviderEditor
+				busy={false}
+				isNew
+				profile={makeProfile({
+					kind: "openai-compatible",
+					name: "Gateway",
+					providerId: "openai-compatible",
+				})}
+				onDiscover={async () => ({ models: [], skippedCount: 0, warnings: [] })}
+				onSave={async () => {}}
+			/>,
+		);
+		expect(html).toContain('data-slot="save-bar"');
+		expect(html).toContain("Save provider");
+		expect(html).toContain("Discard");
 	});
 
 	test("omits OpenAI API mode selector for Anthropic and Gemini profiles", () => {

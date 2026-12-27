@@ -1,5 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ReactNode } from "react";
 import type { DataHygieneState } from "@tsukaima/contracts";
@@ -298,8 +300,70 @@ describe("DataHygieneCardView", () => {
 		expect(html).toContain("Maximum items per run");
 		expect(html).toContain("Snapshot before writes");
 		expect(html).toContain("Use the runtime hygiene model");
-		expect(html).toContain("Save data hygiene settings");
+		expect(html).not.toContain("Save data hygiene settings");
 		expect(html).toContain('maxLength="4000"');
+	});
+
+	test("shows SaveBar with save action when a hygiene setting is modified", async () => {
+		// @ts-expect-error jsdom ships no type declarations
+		const { JSDOM } = (await import("jsdom")) as unknown as {
+			JSDOM: new (html: string, options: { url: string }) => { window: Window & typeof globalThis };
+		};
+		const { window: win } = new JSDOM("<!doctype html><body></body>", {
+			url: "http://127.0.0.1:7420/",
+		});
+		const prev = new Map<string, PropertyDescriptor | undefined>();
+		const setGlobal = (key: string, value: unknown) => {
+			if (!prev.has(key)) prev.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+			Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+		};
+		setGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+		setGlobal("window", win);
+		setGlobal("document", win.document);
+		for (const key of Object.getOwnPropertyNames(win).filter(
+			(name) => /^[A-Z]/u.test(name) && !(name in globalThis),
+		)) {
+			setGlobal(key, (win as unknown as Record<string, unknown>)[key]);
+		}
+
+		const container = win.document.createElement("div");
+		win.document.body.appendChild(container);
+		const root = createRoot(container);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={new QueryClient()}>
+						<DataHygieneCardView state={{ ...healthyState, health: null }} />
+					</QueryClientProvider>,
+				);
+			});
+			expect(container.querySelector('[data-slot="save-bar"]')).toBeNull();
+			expect(container.textContent).not.toContain("Save data hygiene settings");
+
+			const label = Array.from(container.querySelectorAll("label")).find(
+				(el) => el.textContent === "Schedule interval (minutes)",
+			);
+			const inputId = label?.getAttribute("for");
+			const input = inputId ? (win.document.getElementById(inputId) as HTMLInputElement | null) : null;
+			expect(input).not.toBeNull();
+
+			await act(async () => {
+				const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
+				setter?.call(input, "720");
+				input!.dispatchEvent(new win.Event("input", { bubbles: true }));
+				input!.dispatchEvent(new win.Event("change", { bubbles: true }));
+			});
+
+			expect(container.querySelector('[data-slot="save-bar"]')).not.toBeNull();
+			expect(container.textContent).toContain("Save data hygiene settings");
+		} finally {
+			await act(async () => root.unmount());
+			for (const [key, desc] of prev.entries()) {
+				if (desc === undefined) Reflect.deleteProperty(globalThis, key);
+				else Object.defineProperty(globalThis, key, desc);
+			}
+			win.close();
+		}
 	});
 
 	test("renders the selected model override instead of the runtime default", () => {
