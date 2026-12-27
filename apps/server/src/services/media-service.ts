@@ -192,7 +192,7 @@ export function sniffVideoMime(bytes: Uint8Array): string | undefined {
 	return undefined;
 }
 
-function sniffAudioMime(bytes: Uint8Array): string | undefined {
+export function sniffAudioMime(bytes: Uint8Array): string | undefined {
 	if (
 		bytes.byteLength >= 12 &&
 		bytes[0] === 0x52 &&

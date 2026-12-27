@@ -162,3 +162,17 @@ export const mediaDeleteOutputSchema = z.object({
 	results: z.array(mediaDeleteItemResultSchema),
 });
 export type MediaDeleteOutput = z.infer<typeof mediaDeleteOutputSchema>;
+
+export const mediaUploadInputSchema = z.object({
+	conversationId: z.string().trim().min(1).max(200).optional(),
+	file: z.instanceof(File),
+});
+export type MediaUploadInput = z.infer<typeof mediaUploadInputSchema>;
+
+export const mediaUploadOutputSchema = z.object({
+	kind: mediaKindSchema,
+	mediaId: z.string().min(1),
+	mimeType: z.string().min(1),
+	sizeBytes: z.number().int().nonnegative(),
+});
+export type MediaUploadOutput = z.infer<typeof mediaUploadOutputSchema>;

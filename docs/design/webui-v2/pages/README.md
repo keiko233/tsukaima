@@ -103,7 +103,7 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-06 | `MessageSummary.reference?: { kind: "goal" \| "schedule" \| "task"; id; title }` | chats | P3 |
 | GAP-07 | `admin.sessions.queue.list({ sessionId })` → `{ items: { id, text, createdAt }[] }`, `.cancel({ sessionId, id })`, `.promote({ sessionId, id })` (send now as steer), and a `queue.changed` event | workspace | P2 |
 | GAP-08 | `admin.workspace.list` items gain `proposal?: { id, state }`; `admin.workspace.proposals.submit({ sessionId })`, `.review({ proposalId, decision, note? })`, `.merge({ proposalId })` | workspace | P2 |
-| GAP-09 | `admin.media.upload` (multipart file) → `{ mediaId }` | workspace composer, library | P2 |
+| GAP-09 | `admin.media.upload({ file, conversationId? })` → `{ mediaId, kind, mimeType, sizeBytes }` (oRPC `File`/multipart input, size cap `TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES`, bytes sniffed and restricted to `safeMediaMime`, stored with `source: "webui"` and origin `"uploaded"`). `admin.sessions.send` passes `parts` with `mediaId` to channels and chat sessions (images inline), but workspace `dispatchWorkspace` drops `parts` | workspace composer, library | P2 (done) |
 | GAP-10 | workspace detail gains `checks?: { name, state, passed?, total?, finishedAt }[]` | workspace | P3 |
 | GAP-11 | task summaries gain `requestedBy?: { userId, name }` and `scheduleId?: string` | tasks | P3 |
 | GAP-12 | recurrence gains a monthly rule (`{ type: "monthly", day, time }`) and a cron expression | tasks | P3 |

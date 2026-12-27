@@ -433,6 +433,7 @@ describe("admin auth", () => {
 			"media/get": { mediaId: "media-1" },
 			"media/list": {},
 			"media/setFavorite": { favorite: true, mediaId: "media-1" },
+			"media/upload": {},
 			"memory/approve": { id: "memory-1" },
 			"memory/compact": { conversationId: "session-1" },
 			"memory/create": { kind: "fact", scope: "global", summary: "Sample" },

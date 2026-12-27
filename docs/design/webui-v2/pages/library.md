@@ -34,7 +34,7 @@ Footer: "媒体占用 {size}" / "Media uses {size}" from `totalBytes`. **P-LB-01
 | title | first 40 characters of `latestOrigin.prompt`, else the kind word |
 | subtitle | chat title of `latestOrigin.conversationId`, time; without origin, `source` |
 
-**P-LB-02** No thumbnails exist, so tiles load originals lazily and only for rows near the viewport. The board's "本周新增 26 个", per-day counts, titles such as "营地布置图" and waveforms are not stored and are not rendered. The upload button is omitted ([GAP-09](README.md#backend-gaps)).
+**P-LB-02** No thumbnails exist, so tiles load originals lazily and only for rows near the viewport. The board's "本周新增 26 个", per-day counts, titles such as "营地布置图" and waveforms are not stored and are not rendered. The upload button calls `admin.media.upload({ file })` (multipart via oRPC; server sniffs bytes and accepts only `safeMediaMime`-safe image, audio, and video files up to `TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES`; [GAP-09](README.md#backend-gaps)).
 
 **P-LB-03** Selection: a checkbox shows on hover and focus (long press on compact); `Space` toggles, `Shift` extends. A [SelectionBar](../components-content.md#toolbar-and-selectionbar) with:
 

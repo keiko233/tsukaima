@@ -9,6 +9,8 @@ import {
 	mediaListOutputSchema,
 	mediaSetFavoriteInputSchema,
 	mediaSetFavoriteOutputSchema,
+	mediaUploadInputSchema,
+	mediaUploadOutputSchema,
 } from "../media.ts";
 
 export const adminMediaContract = {
@@ -20,4 +22,5 @@ export const adminMediaContract = {
 		.input(mediaSetFavoriteInputSchema)
 		.output(mediaSetFavoriteOutputSchema)
 		.meta({ audit: true }),
+	upload: oc.input(mediaUploadInputSchema).output(mediaUploadOutputSchema).meta({ audit: true }),
 };
