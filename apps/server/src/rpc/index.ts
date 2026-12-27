@@ -4,6 +4,7 @@ import { healthRouter } from "./health.ts";
 import { adminRouter } from "./admin.ts";
 import { adminInboxRouter } from "./inbox.ts";
 import { adminMediaRouter } from "./media.ts";
+import { adminPoliciesRouter } from "./policies.ts";
 import { adminRealtimeRouter } from "./realtime.ts";
 import { adminTasksRouter } from "./tasks.ts";
 
@@ -12,6 +13,7 @@ export const appRouter = apiBase.router({
 		...adminRouter,
 		inbox: adminInboxRouter,
 		media: adminMediaRouter,
+		policies: adminPoliciesRouter,
 		realtime: adminRealtimeRouter,
 		tasks: adminTasksRouter,
 	},

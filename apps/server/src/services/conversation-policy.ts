@@ -36,9 +36,14 @@ import {
 	toPersonaSummary,
 	type PersonaBehavior,
 } from "./persona-behavior.ts";
+import {
+	listOverriddenConversations,
+	PolicyConversationNotFoundError,
+	resetConversationPolicyRevision,
+} from "./policy-overrides.ts";
 import { PromptConflictError } from "./prompts.ts";
 
-export { DEFAULT_PERSONA_BEHAVIOR, parsePersonaBehavior, type PersonaBehavior };
+export { DEFAULT_PERSONA_BEHAVIOR, parsePersonaBehavior, PolicyConversationNotFoundError, type PersonaBehavior };
 
 const nowIso = (): string => new Date().toISOString();
 
@@ -387,11 +392,12 @@ export class ConversationPolicyService {
 		input: { chatObjectId?: string; conversationId?: string } = {},
 	): Promise<ConversationPolicyView> {
 		const conversationId = await this.resolveConversationId(input);
-		const [global, conversation] = await Promise.all([
+		const [global, conversation, overridden] = await Promise.all([
 			this.globalRevision(),
 			conversationId === undefined
 				? Promise.resolve(undefined)
 				: this.conversationRevision(conversationId),
+			listOverriddenConversations(this.#db()),
 		]);
 		const policy = conversation?.policy ?? global?.policy ?? defaultConversationPolicy;
 		const source =
@@ -418,9 +424,19 @@ export class ConversationPolicyService {
 		return {
 			conversation: conversation ?? null,
 			global: global ?? null,
+			overridden,
 			policy,
 			source,
 		};
+	}
+
+	async reset(conversationId: string): Promise<{ hadOverride: boolean; ok: true }> {
+		const { hadOverride } = resetConversationPolicyRevision(this.#db(), conversationId, nowIso());
+		if (hadOverride) {
+			await this.syncHostPolicy(conversationId, await this.effectivePolicy(conversationId));
+			this.#logger.info("conversation policy reset to global", { conversationId });
+		}
+		return { hadOverride, ok: true };
 	}
 
 	async update(input: {

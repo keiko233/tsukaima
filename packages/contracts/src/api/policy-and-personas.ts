@@ -15,9 +15,16 @@ export const policyRevisionSchema = z.object({
 });
 export type PolicyRevision = z.infer<typeof policyRevisionSchema>;
 
+export const policyOverriddenConversationSchema = z.object({
+	conversationId: z.string(),
+	title: z.string(),
+});
+export type PolicyOverriddenConversation = z.infer<typeof policyOverriddenConversationSchema>;
+
 export const conversationPolicyViewSchema = z.object({
 	conversation: policyRevisionSchema.nullable(),
 	global: policyRevisionSchema.nullable(),
+	overridden: z.array(policyOverriddenConversationSchema),
 	policy: conversationPolicySchema,
 	source: z.object({
 		conversationId: z.string().nullable(),
@@ -63,6 +70,17 @@ export const policyOverrideAllOutputSchema = z.object({
 	view: conversationPolicyViewSchema,
 });
 export type PolicyOverrideAllOutput = z.infer<typeof policyOverrideAllOutputSchema>;
+
+export const policyResetInputSchema = z
+	.object({
+		conversationId: z.string().trim().min(1),
+	})
+	.strict();
+
+export const policyResetOutputSchema = z.object({
+	ok: z.literal(true),
+});
+export type PolicyResetOutput = z.infer<typeof policyResetOutputSchema>;
 
 export const personaSummarySchema = z.object({
 	createdAt: z.string(),

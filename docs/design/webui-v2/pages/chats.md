@@ -161,7 +161,7 @@ Counts come from `admin.schedules.list({sessionId})` and `admin.memory.list({con
 
 A draft surface: search Input "查找行为设置", a `Banner tone="info"` "这个会话改了 {count} 项" with a 只看已改动 toggle when `admin.policies.get({conversationId}).conversation` differs from `global`, common rows, advanced rows, [SaveBar](../components-overlays.md#savebar).
 
-**P-CH-16** A row differing from the global value shows `modified` with 改回默认; an equal one shows 沿用默认. 改回默认 puts the global value into the draft. Before the first save the panel says "保存后，这个会话使用自己的一份设置，不再跟随全局默认。" / "After saving, this session keeps its own settings and no longer follows the global defaults." (the server stores a full copy; [GAP-04](README.md#backend-gaps)).
+**P-CH-16** A row differing from the global value shows `modified` with 改回默认; an equal one shows 沿用默认. 改回默认 puts the global value into the draft. When `source.scope` is `"conversation"`, restoring the whole session to follow global defaults calls `admin.policies.reset({ conversationId })` (which deactivates the active conversation revision while keeping history). Before the first save the panel says "保存后，这个会话使用自己的一份设置，不再跟随全局默认。" / "After saving, this session keeps its own settings and no longer follows the global defaults." (the server stores a full snapshot per conversation revision; [GAP-04](README.md#backend-gaps)).
 
 | Row (zh / en) | Control | Writes |
 | --- | --- | --- |

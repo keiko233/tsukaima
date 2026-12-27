@@ -98,7 +98,7 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-01 | `admin.inbox.list` and the `inbox.changed` live event | inbox, rail badge | P1 |
 | GAP-02 | `admin.tasks.supplyInput` gains `note?: string`, delivered to the waiting tool and audited. Neither the input waiter nor MCP elicitation can carry a note today, so it needs that path first | inbox | P3 |
 | GAP-03 | `inputRequest` gains `media?: { mediaId: string; label: string }[]` for choices between images | inbox | P3 |
-| GAP-04 | `admin.policies.reset({ conversationId })` → `{ ok }`: the conversation follows the global policy again. Policy reads gain `overridden: { conversationId, title }[]` | chats, settings sessions | P2 |
+| GAP-04 | `admin.policies.reset({ conversationId })` → `{ ok }`: deactivates the conversation's active override revision (history kept) so it follows the global policy again. Policy reads expose `overridden: { conversationId, title }[]`. Implemented (no partial overrides: conversation revisions store full snapshots, and `overrideAll` writes an active revision on every conversation). | chats, settings sessions | P2 (done) |
 | GAP-05 | `admin.personas.unbind({ scope, conversationId?, userId? })` → `{ ok }` | chats, settings personas | P2 |
 | GAP-06 | `MessageSummary.reference?: { kind: "goal" \| "schedule" \| "task"; id; title }` | chats | P3 |
 | GAP-07 | `admin.sessions.queue.list({ sessionId })` → `{ items: { id, text, createdAt }[] }`, `.cancel({ sessionId, id })`, `.promote({ sessionId, id })` (send now as steer), and a `queue.changed` event | workspace | P2 |

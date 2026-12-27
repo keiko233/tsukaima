@@ -72,6 +72,8 @@ import {
 	policyHistoryInputSchema,
 	policyOverrideAllInputSchema,
 	policyOverrideAllOutputSchema,
+	policyResetInputSchema,
+	policyResetOutputSchema,
 	policyRevisionSchema,
 	policyUpdateInputSchema,
 	promptUpdateSchema,
@@ -221,6 +223,10 @@ export const adminDomainContract = {
 		overrideAll: oc
 			.input(policyOverrideAllInputSchema)
 			.output(policyOverrideAllOutputSchema)
+			.meta({ audit: true }),
+		reset: oc
+			.input(policyResetInputSchema)
+			.output(policyResetOutputSchema)
 			.meta({ audit: true }),
 		update: oc
 			.input(policyUpdateInputSchema)
