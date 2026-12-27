@@ -13,6 +13,9 @@ import {
 	type MediaFetchPolicy,
 	type MediaFetchTransport,
 } from "./media-fetch-guard.ts";
+import { insertMediaOrigin, type MediaOriginInput } from "./media-origin.ts";
+
+export type { MediaOriginInput } from "./media-origin.ts";
 
 export type MediaKind = "image" | "sticker" | "audio" | "video" | "file";
 export type MediaSource = "channel" | "webui" | "migration" | "generated";
@@ -29,6 +32,7 @@ export interface MediaStoreInput {
 	readonly kind: MediaKind;
 	readonly metadata?: unknown;
 	readonly mimeType?: string;
+	readonly origin?: MediaOriginInput | undefined;
 	readonly source: MediaSource;
 	readonly sourceUrl?: string;
 	readonly width?: number;
@@ -38,6 +42,7 @@ export interface StoredMedia {
 	readonly createdAt: string;
 	readonly durationMs: number | null;
 	readonly expiresAt: string | null;
+	readonly favorite: boolean;
 	readonly height: number | null;
 	readonly id: string;
 	readonly kind: MediaKind;
@@ -313,6 +318,9 @@ export class MediaService {
 					.set({ expiresAt, metadataJson })
 					.where(eq(media.id, existing.id));
 			}
+			if (input.origin !== undefined) {
+				await insertMediaOrigin(database, existing.id, input.origin);
+			}
 			return { ...existing, expiresAt, metadataJson };
 		}
 		const id = randomUUID();
@@ -336,6 +344,9 @@ export class MediaService {
 			...(input.sourceUrl === undefined ? {} : { sourceUrl: input.sourceUrl }),
 			...(input.width === undefined ? {} : { width: input.width }),
 		});
+		if (input.origin !== undefined) {
+			await insertMediaOrigin(database, id, input.origin);
+		}
 		const stored = await this.findById(id);
 		if (stored === undefined) throw new Error("Failed to persist media row");
 		this.#logger?.debug("media stored", {
@@ -435,6 +446,30 @@ export class MediaService {
 			.where(eq(media.id, mediaId));
 	}
 
+	/** Append a provenance origin row without altering or re-storing the underlying blob. */
+	async recordOrigin(mediaId: string, origin: MediaOriginInput): Promise<void> {
+		await insertMediaOrigin(this.#requireDatabase(), mediaId, origin);
+	}
+
+	/**
+	 * Delete an unreferenced row and remove its blob when no other row shares the sha256.
+	 * Serialized with `store()` and `deleteExpired()` via the per-sha256 lock.
+	 */
+	async deleteUnreferenced(stored: Pick<StoredMedia, "id" | "sha256">): Promise<boolean> {
+		const { id, sha256 } = stored;
+		return await this.#withBlobLock(sha256, async () => {
+			const removed = await this.#requireDatabase()
+				.delete(media)
+				.where(eq(media.id, id))
+				.returning({ id: media.id });
+			if (removed.length === 0) return false;
+			if ((await this.findBySha(sha256)) === undefined) {
+				await rm(this.blobPath(sha256), { force: true });
+			}
+			return true;
+		});
+	}
+
 	/**
 	 * Delete an expired row and its blob. Returns `false` without deleting when the expiry changed
 	 * since `stored` was read, which means the same bytes were stored again.
@@ -531,6 +566,7 @@ function toStoredMedia(row: typeof media.$inferSelect): StoredMedia {
 		createdAt: row.createdAt,
 		durationMs: row.durationMs,
 		expiresAt: row.expiresAt,
+		favorite: row.favorite === 1,
 		height: row.height,
 		id: row.id,
 		kind: row.kind,

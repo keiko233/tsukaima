@@ -31,6 +31,7 @@ import type { GitHubService } from "../services/github-service.ts";
 import type { GoalService } from "../services/goals/goal-service.ts";
 import { HarnessHistoryRetentionService } from "../services/harness-history-retention.ts";
 import { HookBus } from "../services/hook-bus.ts";
+import { MediaLibraryService } from "../services/media-library-service.ts";
 import { MediaRetentionService } from "../services/media-retention.ts";
 import type { MediaService } from "../services/media-service.ts";
 import type { MemoryService } from "../services/memory-service.ts";
@@ -108,6 +109,7 @@ export interface LifecycleDomainGraph {
 	readonly logger: Logger;
 	readonly logs: LogBuffer;
 	readonly media: MediaService;
+	readonly mediaLibrary: MediaLibraryService;
 	readonly mediaRetention: MediaRetentionService;
 	readonly memory: MemoryService;
 	readonly modelOverride: ModelPort | undefined;
@@ -288,6 +290,13 @@ export function createLifecycleDomainGraph(
 			? {}
 			: { intervalMs: config.harnessHistoryRetentionIntervalMs }),
 		logger: runtimeLog,
+	});
+
+	const mediaLibrary = new MediaLibraryService({
+		audit: host.audit,
+		database: host.domainDatabase,
+		media: () => refs.media!,
+		pluginDatabaseDir: join(config.dataDir, "plugins"),
 	});
 
 	const mediaRetention = new MediaRetentionService({
@@ -516,6 +525,7 @@ export function createLifecycleDomainGraph(
 		logger,
 		logs,
 		media,
+		mediaLibrary,
 		mediaRetention,
 		memory,
 		modelOverride,
@@ -585,6 +595,7 @@ export class LifecycleServiceContainer {
 	readonly chatHistory: ChatHistoryService;
 	readonly socialProfiles: SocialProfileService;
 	readonly media: MediaService;
+	readonly mediaLibrary: MediaLibraryService;
 	readonly mediaRetention: MediaRetentionService;
 	readonly promptHooks: PromptHookService;
 	readonly prompts: PromptService;
@@ -644,6 +655,7 @@ export class LifecycleServiceContainer {
 		this.logger = g.logger;
 		this.logs = g.logs;
 		this.media = g.media;
+		this.mediaLibrary = g.mediaLibrary;
 		this.mediaRetention = g.mediaRetention;
 		this.memory = g.memory;
 		this.modelRoleResolver = g.modelRoleResolver;
