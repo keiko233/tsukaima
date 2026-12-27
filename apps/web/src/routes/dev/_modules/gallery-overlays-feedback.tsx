@@ -97,7 +97,7 @@ export function MenuSection({ locale, openKey, onOpenKeyChange }: GallerySection
 				/>
 				<MenuContent>
 					<MenuGroup>
-						<MenuGroupLabel>{t(m.gallery_action_more)}</MenuGroupLabel>
+						<MenuGroupLabel>{t(m.gallery_demo_settings_group_title)}</MenuGroupLabel>
 						<MenuItem
 							icon={<Pencil />}
 							shortcut="E"

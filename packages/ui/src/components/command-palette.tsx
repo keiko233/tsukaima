@@ -82,6 +82,7 @@ export type CommandPaletteMessages = typeof commandPaletteMessages;
 export interface PaletteItemAction {
 	id: string;
 	label: string;
+	disabled?: boolean;
 	run: () => void;
 }
 
@@ -92,6 +93,7 @@ export interface PaletteItem {
 	title: string;
 	detail?: string;
 	actions?: readonly PaletteItemAction[];
+	disabled?: boolean;
 	/** Provider already matched this item against the query; never filtered out by title/detail. */
 	matched?: boolean;
 	/** Selecting this item does not close the palette (e.g. retry rows). */
@@ -211,8 +213,12 @@ export function CommandPalette({
 		if (!open) return;
 		const ids =
 			actionTarget !== null
-				? (actionTarget.actions ?? []).map((action) => action.id)
-				: grouped.flatMap((bucket) => bucket.items.map((item) => item.id));
+				? (actionTarget.actions ?? [])
+						.filter((action) => action.disabled !== true)
+						.map((action) => action.id)
+				: grouped.flatMap((bucket) =>
+						bucket.items.filter((item) => item.disabled !== true).map((item) => item.id),
+					);
 		setHighlightedId((prev) => resolvePaletteHighlight(ids, prev, highlightMovedRef.current));
 	}, [actionTarget, grouped, open]);
 
@@ -332,11 +338,13 @@ export function CommandPalette({
 										key={action.id}
 										value={action.id}
 										label={action.label}
+										{...(action.disabled ? { disabled: true } : {})}
 										onSelect={() => {
+											if (action.disabled) return;
 											action.run();
 											onOpenChange(false);
 										}}
-										className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
+										className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-disabled:cursor-not-allowed data-disabled:opacity-45 data-highlighted:bg-accent-soft touch:min-h-11"
 									>
 										<span className="min-w-0 flex-1 truncate">{action.label}</span>
 										<span className="shrink-0 touch:hidden">
@@ -356,11 +364,13 @@ export function CommandPalette({
 											key={item.id}
 											value={item.id}
 											label={item.title}
+											{...(item.disabled ? { disabled: true } : {})}
 											onSelect={() => {
+												if (item.disabled) return;
 												item.run();
 												if (item.keepOpen !== true) onOpenChange(false);
 											}}
-											className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
+											className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-disabled:cursor-not-allowed data-disabled:opacity-45 data-highlighted:bg-accent-soft touch:min-h-11"
 										>
 											<CommandItemIcon className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-4">
 												{item.icon}
