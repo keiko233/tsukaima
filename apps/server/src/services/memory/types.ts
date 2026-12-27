@@ -256,6 +256,7 @@ export interface MemoryServiceOptions {
 	readonly llmEnabled?: () => boolean;
 	readonly logger: Logger;
 	readonly onNotebookPatched?: ((event: NotebookPatchedEvent) => void) | undefined;
+	readonly onPendingChanged?: (() => void) | undefined;
 	readonly now?: () => Date;
 	readonly policyService?: ConversationPolicyService;
 	readonly tasks?: PluginTaskService;
@@ -299,6 +300,7 @@ export interface MemoryRuntimeContext {
 	readonly now: () => Date;
 	readonly onMemoryMutated?: (row: MemoryRow) => Promise<void>;
 	readonly onNotebookPatched?: ((event: NotebookPatchedEvent) => void) | undefined;
+	readonly onPendingChanged?: (() => void) | undefined;
 	readonly policyService: ConversationPolicyService | undefined;
 	readonly scheduleEmbeddingBackfill: (delayMs?: number) => Promise<void>;
 	readonly tasks: PluginTaskService | undefined;

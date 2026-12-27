@@ -186,6 +186,9 @@ export async function patchVfsDocument(
 						.run();
 				}
 			});
+			if (existing.status === "pending" && existing.legacyMemoryId !== null) {
+				ctx.onPendingChanged?.();
+			}
 			await recordAudit(
 				ctx,
 				"memory.vfs.delete",
@@ -489,6 +492,10 @@ export async function patchVfsDocument(
 		});
 
 		if (notebookWrite !== undefined) await pruneNotebookRevisionBodies(ctx, txOutcome.nodeId);
+
+		if (targetStatus === "pending" || existing?.status === "pending") {
+			ctx.onPendingChanged?.();
+		}
 
 		void ctx.scheduleEmbeddingBackfill();
 		await recordAudit(

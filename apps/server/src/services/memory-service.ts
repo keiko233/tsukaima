@@ -207,6 +207,7 @@ export class MemoryService {
 			now: options.now ?? (() => new Date()),
 			onMemoryMutated: (row: MemoryRow) => this.vfs.syncFromLegacyMemory(row),
 			onNotebookPatched: options.onNotebookPatched,
+			onPendingChanged: options.onPendingChanged,
 			policyService: options.policyService,
 			scheduleEmbeddingBackfill: (delayMs?: number) => this.scheduleEmbeddingBackfill(delayMs),
 			tasks: options.tasks,

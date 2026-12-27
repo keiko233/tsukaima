@@ -13,6 +13,7 @@ export interface TaskRecoveryOptions {
 	readonly logger: Logger;
 	readonly manager: AgentTaskManager;
 	readonly now?: (() => number) | undefined;
+	readonly onWaitingInputCleared?: (() => void) | undefined;
 	readonly retentionMs?: number | undefined;
 	readonly store: AgentTaskStore;
 	readonly wakeup: TaskWakeupDispatcher;
@@ -28,6 +29,7 @@ export class TaskRecoveryService {
 	readonly #logger: Logger;
 	readonly #manager: AgentTaskManager;
 	readonly #now: () => number;
+	readonly #onWaitingInputCleared: (() => void) | undefined;
 	readonly #retentionMs: number;
 	readonly #store: AgentTaskStore;
 	readonly #wakeup: TaskWakeupDispatcher;
@@ -39,6 +41,7 @@ export class TaskRecoveryService {
 		this.#logger = options.logger.child("tsukaima::server::task-recovery");
 		this.#manager = options.manager;
 		this.#now = options.now ?? Date.now;
+		this.#onWaitingInputCleared = options.onWaitingInputCleared;
 		this.#retentionMs = options.retentionMs ?? DEFAULT_RETENTION_MS;
 		this.#store = options.store;
 		this.#wakeup = options.wakeup;
@@ -80,6 +83,7 @@ export class TaskRecoveryService {
 					status: mutatingRunning ? "uncertain" : "timed_out",
 					taskId: row.id,
 				});
+				if (row.status === "waiting_input") this.#onWaitingInputCleared?.();
 				if (mutatingRunning) uncertain += 1;
 				else timedOut += 1;
 				continue;
@@ -120,6 +124,7 @@ export class TaskRecoveryService {
 				status: isMutating ? "uncertain" : "failed",
 				taskId: row.id,
 			});
+			if (row.status === "waiting_input") this.#onWaitingInputCleared?.();
 			if (isMutating) uncertain += 1;
 			else failed += 1;
 		}

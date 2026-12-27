@@ -1,4 +1,4 @@
-import type { AgentTaskDriver, AgentTaskRecord } from "@tsukaima/contracts";
+import type { AgentTaskDriver, AgentTaskRecord, AgentTaskStatus } from "@tsukaima/contracts";
 import {
 	isTerminalTaskStatus,
 	parseAuthChainSnapshot,
@@ -28,7 +28,7 @@ export interface TaskControlPort {
 	readonly reconcilers: ReadonlyMap<AgentTaskDriver, TaskReconcileHandler>;
 	readonly replayLaunchers: ReadonlyMap<AgentTaskDriver, TaskReplayLauncher>;
 	readonly store: AgentTaskStore;
-	readonly trackSummary: (row: AgentTaskRow) => void;
+	readonly trackSummary: (row: AgentTaskRow, previousStatus?: AgentTaskStatus) => void;
 	readonly tryAcquireComputeSlot: () => boolean;
 	readonly waitListeners: Map<string, Set<() => void>>;
 }
@@ -75,7 +75,7 @@ export async function cancelTaskOp(
 		taskId: row.id,
 	});
 	const finalRow = settled?.row ?? (await port.store.getRawById(row.id)) ?? row;
-	port.trackSummary(finalRow);
+	port.trackSummary(finalRow, row.status);
 	port.notifyWaiters(row.id);
 	await port.audit?.({
 		action: "agent_task.cancel",
@@ -131,7 +131,7 @@ export async function supplyInputOp(
 	if (resumed === undefined) {
 		throw new AgentTaskError("invalid_task_state", `Task "${row.id}" could not resume`);
 	}
-	port.trackSummary(resumed);
+	port.trackSummary(resumed, row.status);
 	const waiter = runtime.inputWaiter;
 	runtime.inputWaiter = undefined;
 	waiter.resolve({
@@ -364,7 +364,7 @@ export async function drainAndPersistShutdownOp(
 			status: mutating ? "uncertain" : "failed",
 			taskId,
 		});
-		if (settled !== undefined) port.trackSummary(settled.row);
+		if (settled !== undefined) port.trackSummary(settled.row, row.status);
 		clearTimeout(runtime.timer);
 		port.cleanupRuntime(taskId, runtime);
 	}

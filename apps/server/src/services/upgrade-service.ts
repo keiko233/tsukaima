@@ -19,7 +19,10 @@ import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import type { DependencyInstaller } from "./dependency-installer.ts";
 import { gitIdentityArgs, readGitIdentity } from "./git-identity.ts";
+import { toRecord, upgradeModeFor } from "./upgrade-record.ts";
 import type { WorkspaceService } from "./workspace.ts";
+
+export { toRecord };
 
 /** The host-owned task/worktree surface the upgrade service needs; no model tools are involved. */
 export interface UpgradeCodingStore {
@@ -47,6 +50,7 @@ export interface UpgradeServiceOptions {
 	/** Reuse the lifecycle's governed task worktree rather than creating a second worktree policy. */
 	readonly ensureWorktree: (taskId: string) => Promise<UpgradeTaskWorktree>;
 	readonly logger: Logger;
+	readonly onStatusChanged?: (() => void) | undefined;
 	readonly repositoryRoot: string;
 	readonly restart: {
 		cancel(reason?: string): Promise<boolean>;
@@ -100,40 +104,6 @@ interface WorkspaceReview {
 	readonly worktreeHead: string;
 }
 
-export function toRecord(row: UpgradeRow): UpgradeRecord {
-	return {
-		ahead: row.ahead,
-		autoFinalize: row.autoFinalize,
-		behind: row.behind,
-		branch: row.branch,
-		completedAt: row.completedAtMs === null ? null : new Date(row.completedAtMs).toISOString(),
-		createdAt: new Date(row.createdAtMs).toISOString(),
-		currentCommit: row.currentCommit,
-		currentVersion: row.currentVersion,
-		error: row.error,
-		id: row.id,
-		mode: row.mode,
-		remote: row.remote,
-		restartId: row.restartId,
-		status: row.status,
-		targetCommit: row.targetCommit,
-		targetVersion: row.targetVersion,
-		taskId: row.taskId,
-		updatedAt: new Date(row.updatedAtMs).toISOString(),
-		upstreamRef: row.upstreamRef,
-		workspaceSessionId: row.workspaceSessionId,
-		worktreePath: row.worktreePath,
-	};
-}
-
-function upgradeModeFor(
-	check: Pick<UpgradeCheck, "ahead" | "behind" | "dirty">,
-): "fast_forward" | "workspace" | "none" {
-	if (check.behind === 0) return "none";
-	if (check.ahead > 0) return "workspace";
-	return "fast_forward";
-}
-
 /**
  * Inspect and start git-based upstream upgrades without handing the model host-shell access.
  *
@@ -153,6 +123,7 @@ export class UpgradeService {
 	readonly #ensureWorktree: UpgradeServiceOptions["ensureWorktree"];
 	readonly #gitCli: GitCli;
 	readonly #logger: Logger;
+	readonly #onStatusChanged: (() => void) | undefined;
 	readonly #repositoryRoot: string;
 	readonly #restart: UpgradeServiceOptions["restart"];
 	readonly #token: UpgradeServiceOptions["token"];
@@ -169,6 +140,7 @@ export class UpgradeService {
 		this.#ensureWorktree = options.ensureWorktree;
 		this.#gitCli = new GitCli({ repositoryPath: options.repositoryRoot });
 		this.#logger = options.logger.child("tsukaima::server::upgrade");
+		this.#onStatusChanged = options.onStatusChanged;
 		this.#repositoryRoot = options.repositoryRoot;
 		this.#restart = options.restart;
 		this.#token = options.token;
@@ -403,6 +375,7 @@ export class UpgradeService {
 			.where(and(eq(runtimeUpgrades.id, row.id), eq(runtimeUpgrades.status, row.status)))
 			.returning({ id: runtimeUpgrades.id });
 		if (claimed === undefined) throw new Error("upgrade_already_finalizing");
+		if (row.status === "ready") this.#onStatusChanged?.();
 		try {
 			if (review !== undefined) {
 				await this.#assertLiveCheckout(row);
@@ -629,6 +602,7 @@ export class UpgradeService {
 			.returning();
 		const result = updated[0];
 		if (result === undefined) throw new Error("upgrade_update_failed");
+		this.#onStatusChanged?.();
 		this.#logger.info("upstream fast-forwarded", {
 			requestedBy,
 			targetCommit: row.targetCommit,
@@ -664,7 +638,10 @@ export class UpgradeService {
 				.where(eq(runtimeUpgrades.id, row.id))
 				.returning();
 			const scheduledRow = scheduled[0];
-			if (scheduledRow !== undefined) return toRecord(scheduledRow);
+			if (scheduledRow !== undefined) {
+				this.#onStatusChanged?.();
+				return toRecord(scheduledRow);
+			}
 		}
 		return toRecord(result);
 	}
@@ -778,6 +755,7 @@ export class UpgradeService {
 				.returning();
 			const result = updated[0];
 			if (result === undefined) throw new Error("upgrade_update_failed");
+			this.#onStatusChanged?.();
 			this.#logger.info("upgrade workspace prepared", {
 				proposalId: proposal.id,
 				taskId,

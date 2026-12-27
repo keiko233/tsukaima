@@ -13,6 +13,7 @@ export interface RequestServiceOptions {
 	readonly channels: ChannelRegistry;
 	readonly database: () => TsukaimaDatabase | undefined;
 	readonly logger: Logger;
+	readonly onPendingChanged?: (() => void) | undefined;
 }
 
 /**
@@ -24,6 +25,7 @@ export class RequestService {
 	readonly #channels: ChannelRegistry;
 	readonly #database: () => TsukaimaDatabase | undefined;
 	readonly #logger: Logger;
+	readonly #onPendingChanged: (() => void) | undefined;
 	readonly #inFlight = new Set<string>();
 
 	constructor(options: RequestServiceOptions) {
@@ -31,6 +33,7 @@ export class RequestService {
 		this.#channels = options.channels;
 		this.#database = options.database;
 		this.#logger = options.logger;
+		this.#onPendingChanged = options.onPendingChanged;
 	}
 
 	async persist(request: ChannelRequest): Promise<void> {
@@ -71,6 +74,7 @@ export class RequestService {
 			requesterId: request.requesterId,
 			...(request.groupId === undefined ? {} : { groupId: request.groupId }),
 		});
+		this.#onPendingChanged?.();
 	}
 
 	async respond(
@@ -114,6 +118,7 @@ export class RequestService {
 					updatedAt: attemptedAt,
 				})
 				.where(and(eq(requests.id, requestId), eq(requests.status, "pending")));
+			this.#onPendingChanged?.();
 			await adapter.resolveRequest(toChannelRequest(request), {
 				action,
 				...(reason === undefined ? {} : { reason }),

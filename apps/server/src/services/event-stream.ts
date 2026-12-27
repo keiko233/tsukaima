@@ -390,6 +390,16 @@ export function createLiveEventStream(
 					type: "agent_task.updated",
 				});
 			}),
+			hooks.on("inbox.changed", (payload) => {
+				const rawTimestamp =
+					typeof payload === "object" && payload !== null
+						? (payload as { readonly timestamp?: unknown }).timestamp
+						: undefined;
+				publish(send, logger, {
+					timestamp: typeof rawTimestamp === "string" ? rawTimestamp : timestamp(),
+					type: "inbox.changed",
+				});
+			}),
 		];
 		const heartbeat = setInterval(() => {
 			publish(send, logger, { timestamp: timestamp(), type: "heartbeat" });

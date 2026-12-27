@@ -95,6 +95,7 @@ export interface RealtimeCoordinatorDeps {
 	readonly memory?: (() => MemoryService | undefined) | undefined;
 	readonly maxTokenMintsPerMinute?: number | undefined;
 	readonly now?: (() => number) | undefined;
+	readonly onPendingApprovalChanged?: (() => void) | undefined;
 	readonly randomBytes?: ((size: number) => Uint8Array) | undefined;
 	readonly reaperIntervalMs?: number | undefined;
 	readonly runtimeLog: Logger;
@@ -391,6 +392,7 @@ export class LifecycleRealtimeCoordinator implements RealtimeRuntimePort {
 			leaseManager: this.leaseManager,
 			liveFenceReader: this.#liveFenceReader,
 			now: this.#now,
+			onPendingApprovalChanged: this.#deps.onPendingApprovalChanged,
 			targetId,
 			timer: this.#scheduler,
 		});

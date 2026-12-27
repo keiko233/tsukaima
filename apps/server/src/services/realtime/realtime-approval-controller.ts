@@ -34,6 +34,7 @@ export interface RealtimeApprovalControllerOptions {
 	readonly leaseManager: StaleCallGateLeaseManager;
 	readonly liveFenceReader: RealtimeLiveFenceReader;
 	readonly now: () => number;
+	readonly onPendingChanged?: (() => void) | undefined;
 	readonly timer: RealtimeApprovalTimer;
 }
 
@@ -63,6 +64,7 @@ export class RealtimeApprovalController {
 	readonly #leaseManager: StaleCallGateLeaseManager;
 	readonly #liveFenceReader: RealtimeLiveFenceReader;
 	readonly #now: () => number;
+	readonly #onPendingChanged: (() => void) | undefined;
 	readonly #store: RealtimeApprovalStore;
 	readonly #timers = new Map<string, unknown>();
 	readonly #timer: RealtimeApprovalTimer;
@@ -74,6 +76,7 @@ export class RealtimeApprovalController {
 		this.#leaseManager = options.leaseManager;
 		this.#liveFenceReader = options.liveFenceReader;
 		this.#now = options.now;
+		this.#onPendingChanged = options.onPendingChanged;
 		this.#store = new RealtimeApprovalStore({
 			createApprovalId: options.createApprovalId,
 			now: options.now,
@@ -92,6 +95,7 @@ export class RealtimeApprovalController {
 			void this.expireDue();
 		}, REALTIME_APPROVAL_TTL_MS);
 		this.#timers.set(created.approval.approvalId, handle);
+		this.#onPendingChanged?.();
 		return created;
 	}
 
@@ -109,10 +113,12 @@ export class RealtimeApprovalController {
 				outcome: "expired",
 			});
 		}
+		if (expired.length > 0) this.#onPendingChanged?.();
 	}
 
 	/** Releases pending approval leases and timers when the owning realtime session stops. */
 	dispose(): void {
+		const hadPending = this.#store.pendingCount > 0;
 		for (const approval of this.#store.pending()) {
 			this.#leaseManager.release(approval.lease);
 		}
@@ -121,6 +127,7 @@ export class RealtimeApprovalController {
 		}
 		this.#timers.clear();
 		this.#store.clear();
+		if (hadPending) this.#onPendingChanged?.();
 	}
 
 	async resolve(
@@ -155,6 +162,7 @@ export class RealtimeApprovalController {
 			if (resolved.code === "APPROVAL_EXPIRED") {
 				this.#clearTimer(approvalId);
 				this.#leaseManager.release(approval.lease);
+				this.#onPendingChanged?.();
 				await this.#auditDecision(approval, {
 					auditResult: "denied",
 					code: "APPROVAL_EXPIRED",
@@ -188,6 +196,7 @@ export class RealtimeApprovalController {
 
 		const approval = resolved.approval;
 		this.#clearTimer(approvalId);
+		this.#onPendingChanged?.();
 		try {
 			if (decision === "deny") {
 				await this.#auditDecision(approval, {

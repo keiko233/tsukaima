@@ -260,6 +260,7 @@ export async function stopLifecycleRuntime(input: {
 	await graph.mediaRetention.stop();
 	graph.restartCoordinator.close();
 	graph.promptHooks.close();
+	graph.inboxDispose();
 	for (const listener of input.stopListeners) {
 		try {
 			listener();

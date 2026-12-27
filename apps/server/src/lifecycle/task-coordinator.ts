@@ -81,6 +81,7 @@ export function createLifecycleTaskRuntime(input: {
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly goals: () => GoalService | undefined;
 	readonly hooks: HookBus;
+	readonly onInboxChanged?: (() => void) | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly promptHooks: PromptHookService;
 	readonly runtimeLog: Logger;
@@ -131,7 +132,10 @@ export function createLifecycleTaskRuntime(input: {
 		onSessionHasActiveTasks: async (durableConversationId) => {
 			await input.conversationHost()?.discoverTools(durableConversationId, TASK_TOOL_NAMES);
 		},
-		onTaskUpdated: (summary: AgentTaskSummary) => {
+		onTaskUpdated: (summary: AgentTaskSummary, previousStatus) => {
+			if (summary.status === "waiting_input" || previousStatus === "waiting_input") {
+				input.onInboxChanged?.();
+			}
 			input.hooks.emitDetached("agent_task.updated", {
 				sessionId: summary.ownerSessionId,
 				task: summary,
@@ -253,6 +257,7 @@ export function createLifecycleTaskRuntime(input: {
 		artifacts,
 		logger: input.runtimeLog,
 		manager,
+		onWaitingInputCleared: input.onInboxChanged,
 		store,
 		wakeup,
 	});
