@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as ui from "@tsukaima/ui";
@@ -8,7 +8,11 @@ import {
 	parseCssColor,
 	relativeLuminance,
 } from "./gallery-contrast";
-import { GALLERY_EXCLUDED_COMPONENT_EXPORTS, GALLERY_REGISTRY } from "./gallery-registry";
+
+// Generated messages are Vite virtual modules, so a test process cannot load them.
+mock.module("@/paraglide/messages", () => ({ m: {} }));
+
+const { GALLERY_EXCLUDED_COMPONENT_EXPORTS, GALLERY_REGISTRY } = await import("./gallery-registry");
 
 function extractCssVars(css: string, selector: string): Map<string, string> {
 	const map = new Map<string, string>();
