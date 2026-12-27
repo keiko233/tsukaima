@@ -360,12 +360,23 @@ export class MediaLibraryService {
 		const foundRows = await database.select().from(media).where(inArray(media.id, uniqueIds));
 		const byId = new Map(foundRows.map((row) => [row.id, row]));
 
+		const allowMessageReferences = input.allowMessageReferences === true;
+		const locationsByMedia = new Map<string, Set<string>>();
 		const referenced =
 			foundRows.length === 0
 				? new Set<string>()
 				: await findReferencedMedia({
 						candidates: foundRows.map((row) => ({ id: row.id, sha256: row.sha256 })),
 						domain: database.$client,
+						onLocation: (id, location) => {
+							const key = `${location.source}:${location.table}`;
+							const bucket = locationsByMedia.get(id);
+							if (bucket === undefined) {
+								locationsByMedia.set(id, new Set([key]));
+							} else {
+								bucket.add(key);
+							}
+						},
 						pluginDatabaseDir: this.#pluginDatabaseDir,
 					});
 
@@ -387,20 +398,29 @@ export class MediaLibraryService {
 					freedBytes: 0,
 					mediaId,
 					reason: "Media not found",
+					referenceKind: null,
 					status: "not_found",
 				});
 				continue;
 			}
 			if (referenced.has(mediaId)) {
-				referencedCount += 1;
-				referencedIds.push(mediaId);
-				results.push({
-					freedBytes: 0,
-					mediaId,
-					reason: "Media is still referenced by durable records",
-					status: "referenced",
-				});
-				continue;
+				const locs = locationsByMedia.get(mediaId);
+				const hasOtherReference =
+					locs === undefined || [...locs].some((key) => key !== "domain:messages");
+				if (!allowMessageReferences || hasOtherReference) {
+					referencedCount += 1;
+					referencedIds.push(mediaId);
+					results.push({
+						freedBytes: 0,
+						mediaId,
+						reason: hasOtherReference
+							? "Media is still referenced by durable records"
+							: "Media is referenced by chat messages",
+						referenceKind: hasOtherReference ? "other" : "messages",
+						status: "referenced",
+					});
+					continue;
+				}
 			}
 			try {
 				const removed = await mediaService.deleteUnreferenced({
@@ -413,6 +433,7 @@ export class MediaLibraryService {
 						freedBytes: 0,
 						mediaId,
 						reason: "Media not found",
+						referenceKind: null,
 						status: "not_found",
 					});
 					continue;
@@ -424,6 +445,7 @@ export class MediaLibraryService {
 					freedBytes: row.sizeBytes,
 					mediaId,
 					reason: null,
+					referenceKind: null,
 					status: "deleted",
 				});
 			} catch (error) {
@@ -432,6 +454,7 @@ export class MediaLibraryService {
 					freedBytes: 0,
 					mediaId,
 					reason: error instanceof Error ? error.message : String(error),
+					referenceKind: null,
 					status: "failed",
 				});
 			}
@@ -442,6 +465,7 @@ export class MediaLibraryService {
 			...(actorId === undefined ? {} : { actorId }),
 			actorKind: "user",
 			payload: {
+				allowMessageReferences,
 				deleted,
 				deletedIds,
 				failed,

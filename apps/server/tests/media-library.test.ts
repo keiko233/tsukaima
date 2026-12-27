@@ -365,12 +365,18 @@ describe("media usages, deletion, and audit", () => {
 			notFound: 1,
 			referenced: 3,
 		});
-		expect(outcome.results.map((entry) => ({ id: entry.mediaId, status: entry.status }))).toEqual([
-			{ id: byMessage.id, status: "referenced" },
-			{ id: byPlugin.id, status: "referenced" },
-			{ id: byMeta.id, status: "referenced" },
-			{ id: unused.id, status: "deleted" },
-			{ id: "missing-id", status: "not_found" },
+		expect(
+			outcome.results.map((entry) => ({
+				id: entry.mediaId,
+				referenceKind: entry.referenceKind,
+				status: entry.status,
+			})),
+		).toEqual([
+			{ id: byMessage.id, referenceKind: "messages", status: "referenced" },
+			{ id: byPlugin.id, referenceKind: "other", status: "referenced" },
+			{ id: byMeta.id, referenceKind: "other", status: "referenced" },
+			{ id: unused.id, referenceKind: null, status: "deleted" },
+			{ id: "missing-id", referenceKind: null, status: "not_found" },
 		]);
 
 		expect(await Bun.file(mediaService.blobPath(byMessage.sha256)).exists()).toBe(true);
@@ -382,7 +388,120 @@ describe("media usages, deletion, and audit", () => {
 		expect(audits[0]).toMatchObject({
 			action: "media.delete",
 			actorId: "admin:tester",
-			payload: { deleted: 1, freedBytes: 12, notFound: 1, referenced: 3 },
+			payload: {
+				allowMessageReferences: false,
+				deleted: 1,
+				freedBytes: 12,
+				notFound: 1,
+				referenced: 3,
+			},
+			result: "ok",
+			targetKind: "media",
+		});
+	});
+
+	test("allowMessageReferences deletes message-only media but still blocks message+sticker media", async () => {
+		const { audits, database, library, mediaService, pluginDatabaseDir } =
+			await createServiceFixture();
+		const msgOnly = await mediaService.store({
+			bytes: new TextEncoder().encode("msg-only"),
+			kind: "image",
+			origin: { origin: "generated", prompt: "sent once" },
+			source: "generated",
+		});
+		const msgAndSticker = await mediaService.store({
+			bytes: new TextEncoder().encode("msg-and-sticker"),
+			kind: "sticker",
+			origin: { origin: "received" },
+			source: "channel",
+		});
+
+		await database.insert(chatObjects).values({ id: "chat-2", kind: "webui", title: "Synthetic" });
+		await database.insert(conversations).values({
+			chatObjectId: "chat-2",
+			durableConversationId: "dur-2",
+			id: "conv-msg-2",
+			kind: "webui",
+			status: "active",
+		});
+		await database.insert(messages).values([
+			{
+				chatObjectId: "chat-2",
+				contentText: "first",
+				conversationId: "conv-msg-2",
+				deliveryStatus: "sent",
+				direction: "outbound",
+				id: "msg-2a",
+				ingestedAt: "2026-01-01T00:00:00.000Z",
+				kind: "webui",
+				occurredAt: "2026-01-01T00:00:00.000Z",
+				partsJson: JSON.stringify([{ mediaId: msgOnly.id, type: "image" }]),
+				senderDisplayName: "Assistant",
+				updatedAt: "2026-01-01T00:00:00.000Z",
+			},
+			{
+				chatObjectId: "chat-2",
+				contentText: "second",
+				conversationId: "conv-msg-2",
+				deliveryStatus: "received",
+				direction: "inbound",
+				id: "msg-2b",
+				ingestedAt: "2026-01-01T00:00:00.000Z",
+				kind: "webui",
+				occurredAt: "2026-01-01T00:00:00.000Z",
+				partsJson: JSON.stringify([{ mediaId: msgAndSticker.id, type: "sticker" }]),
+				senderDisplayName: "Sender",
+				updatedAt: "2026-01-01T00:00:00.000Z",
+			},
+		]);
+		await fs.mkdir(pluginDatabaseDir, { recursive: true });
+		const pluginDb = new Database(join(pluginDatabaseDir, "sticker-meme.sqlite"), { create: true });
+		pluginDb.run("CREATE TABLE stickers (id TEXT PRIMARY KEY, media_id TEXT)");
+		pluginDb.run("INSERT INTO stickers VALUES (?, ?)", ["s-2", msgAndSticker.id]);
+		pluginDb.close();
+
+		// Default (allowMessageReferences omitted / false) blocks both with distinct causes.
+		const blocked = await library.delete({ mediaIds: [msgOnly.id, msgAndSticker.id] });
+		expect(
+			blocked.results.map((entry) => ({
+				id: entry.mediaId,
+				referenceKind: entry.referenceKind,
+				status: entry.status,
+			})),
+		).toEqual([
+			{ id: msgOnly.id, referenceKind: "messages", status: "referenced" },
+			{ id: msgAndSticker.id, referenceKind: "other", status: "referenced" },
+		]);
+
+		// With allowMessageReferences: true, message-only is deleted while message+sticker stays.
+		const allowed = await library.delete(
+			{ allowMessageReferences: true, mediaIds: [msgOnly.id, msgAndSticker.id] },
+			"admin:tester",
+		);
+		expect(
+			allowed.results.map((entry) => ({
+				id: entry.mediaId,
+				referenceKind: entry.referenceKind,
+				status: entry.status,
+			})),
+		).toEqual([
+			{ id: msgOnly.id, referenceKind: null, status: "deleted" },
+			{ id: msgAndSticker.id, referenceKind: "other", status: "referenced" },
+		]);
+		expect(await Bun.file(mediaService.blobPath(msgOnly.sha256)).exists()).toBe(false);
+		expect(await Bun.file(mediaService.blobPath(msgAndSticker.sha256)).exists()).toBe(true);
+		expect(
+			await database.select().from(mediaOrigins).where(eq(mediaOrigins.mediaId, msgOnly.id)),
+		).toHaveLength(0);
+		expect(audits.at(-1)).toMatchObject({
+			action: "media.delete",
+			actorId: "admin:tester",
+			payload: {
+				allowMessageReferences: true,
+				deleted: 1,
+				freedBytes: 8,
+				referenced: 1,
+			},
 			result: "ok",
 			targetKind: "media",
 		});

@@ -136,14 +136,19 @@ export const mediaSetFavoriteOutputSchema = z.object({
 export type MediaSetFavoriteOutput = z.infer<typeof mediaSetFavoriteOutputSchema>;
 
 export const mediaDeleteInputSchema = z.object({
+	allowMessageReferences: z.boolean().optional(),
 	mediaIds: z.array(z.string().trim().min(1).max(200)).min(1).max(100),
 });
 export type MediaDeleteInput = z.infer<typeof mediaDeleteInputSchema>;
+
+export const mediaDeleteReferenceKindSchema = z.enum(["messages", "other"]);
+export type MediaDeleteReferenceKind = z.infer<typeof mediaDeleteReferenceKindSchema>;
 
 export const mediaDeleteItemResultSchema = z.object({
 	freedBytes: z.number().int().nonnegative(),
 	mediaId: z.string().min(1),
 	reason: z.string().nullable(),
+	referenceKind: mediaDeleteReferenceKindSchema.nullable(),
 	status: z.enum(["deleted", "referenced", "not_found", "failed"]),
 });
 export type MediaDeleteItemResult = z.infer<typeof mediaDeleteItemResultSchema>;
