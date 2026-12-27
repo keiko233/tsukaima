@@ -215,7 +215,7 @@ export function DeviceHostAdbSection(props: {
 							{mdnsServices.map((svc) => (
 								<div
 									key={`${svc.kind}:${svc.endpoint}`}
-									className="flex flex-wrap items-center justify-between gap-2 rounded bg-sunk px-2.5 py-1.5 text-xs"
+									className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-sunk px-2.5 py-1.5 text-xs"
 								>
 									<div>
 										<span className="font-medium">{svc.serviceName}</span>{" "}
@@ -336,7 +336,7 @@ export function DeviceHostAdbSection(props: {
 							return (
 								<div
 									key={dev.serial}
-									className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-2.5 py-1.5 text-xs"
+									className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-1.5 text-xs"
 								>
 									<div className="space-y-0.5">
 										<div>
@@ -394,7 +394,7 @@ export function DeviceHostAdbSection(props: {
 						{disconnectedSaved.map((saved) => (
 							<div
 								key={saved.endpoint}
-								className="flex flex-wrap items-center justify-between gap-2 rounded border border-dashed border-border px-2.5 py-1.5 text-xs"
+								className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-dashed border-border px-2.5 py-1.5 text-xs"
 							>
 								<div className="space-y-0.5">
 									<div>

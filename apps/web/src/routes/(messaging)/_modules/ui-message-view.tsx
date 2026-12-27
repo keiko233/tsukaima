@@ -347,7 +347,7 @@ function ReplyPreview({
 					src={runtimeUrl(`/media/${encodeURIComponent(inlineMedia.mediaId)}`)}
 					alt={m.message_image()}
 					loading="lazy"
-					className="size-8 shrink-0 rounded border border-border object-cover"
+					className="size-8 shrink-0 rounded-sm border border-border object-cover"
 				/>
 			) : null}
 			<div className="min-w-0 flex-1">

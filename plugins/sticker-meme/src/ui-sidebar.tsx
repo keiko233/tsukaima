@@ -91,7 +91,7 @@ export function StickerSidebar() {
 						<CheckCircle2 className="size-3.5 shrink-0 opacity-75" />
 						<span className="min-w-0 flex-1 truncate">{t.t("panel_review")}</span>
 						{pendingCount > 0 ? (
-							<span className="rounded bg-ink px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums text-background">
+							<span className="rounded-sm bg-ink px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums text-background">
 								{pendingCount}
 							</span>
 						) : null}

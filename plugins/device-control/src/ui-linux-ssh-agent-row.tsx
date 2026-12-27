@@ -18,11 +18,11 @@ export function LinuxSshAgentRow(props: {
 				<span className="font-medium text-muted-foreground">{t.t("ssh_agent_label")}</span>
 				{agent ? (
 					<>
-						<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
+						<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 							{agent.installed ? `v${agent.version ?? "?"}` : t.t("ssh_agent_not_installed")}
 						</span>
 						<span
-							className={`rounded px-1.5 py-0.5 font-mono text-xs ${
+							className={`rounded-sm px-1.5 py-0.5 font-mono text-xs ${
 								agent.serviceActive
 									? "bg-accent-soft text-accent-ink"
 									: "bg-sunk text-muted-foreground"
@@ -31,7 +31,7 @@ export function LinuxSshAgentRow(props: {
 							{t.t(agent.serviceActive ? "ssh_agent_systemd_active" : "ssh_agent_systemd_inactive")}
 						</span>
 						{agent.connectedNodeOnline ? (
-							<span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
+							<span className="rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
 								{t.t("ssh_agent_node_online")}
 							</span>
 						) : null}

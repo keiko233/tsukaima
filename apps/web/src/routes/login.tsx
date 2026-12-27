@@ -59,7 +59,7 @@ function LoginPage() {
 
 	return (
 		<div className="grid h-dvh place-items-center overflow-y-auto bg-background px-4 py-4">
-			<div className="w-full max-w-[320px] rounded-xl border border-border bg-card p-5 shadow-sm">
+			<div className="w-full max-w-[320px] rounded-xl border border-border bg-card p-5 shadow-raised">
 				<div className="mb-5">
 					<img
 						src="/brand/tsukaima-wide.svg"

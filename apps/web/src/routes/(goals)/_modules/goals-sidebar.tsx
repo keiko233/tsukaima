@@ -65,7 +65,7 @@ export function GoalsSidebar({
 						type="button"
 						onClick={() => void goals.refetch()}
 						aria-label={m.goals_refresh()}
-						className="rounded p-1 text-muted-foreground hover:bg-hover hover:text-ink"
+						className="rounded-sm p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3.5", goals.isFetching && "animate-spin")} />
 					</button>
@@ -76,7 +76,7 @@ export function GoalsSidebar({
 							onNavigate?.();
 						}}
 						aria-label={m.goals_new()}
-						className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
+						className="inline-flex items-center gap-1 rounded-sm bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
 					>
 						<Plus className="size-3" />
 						{m.goals_new()}
@@ -91,7 +91,7 @@ export function GoalsSidebar({
 						type="button"
 						onClick={() => setStatusFilter(filter)}
 						className={cn(
-							"rounded px-2 py-0.5 text-xs transition-colors",
+							"rounded-sm px-2 py-0.5 text-xs transition-colors",
 							statusFilter === filter
 								? "bg-ink text-background font-medium"
 								: "bg-sunk text-muted-foreground hover:bg-hover",
@@ -133,7 +133,7 @@ export function GoalsSidebar({
 									</span>
 									<span
 										className={cn(
-											"shrink-0 rounded px-1.5 py-0.5 font-mono text-xs",
+											"shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-xs",
 											statusTone(goal.status),
 										)}
 									>
@@ -141,7 +141,7 @@ export function GoalsSidebar({
 									</span>
 								</div>
 								<div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-									<span className="rounded bg-sunk px-1 font-mono text-xs">
+									<span className="rounded-sm bg-sunk px-1 font-mono text-xs">
 										{goal.adapterKind}
 									</span>
 									{goal.targetId ? (

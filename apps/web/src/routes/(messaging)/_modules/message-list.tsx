@@ -228,7 +228,7 @@ export function MessageList({
 					role="status"
 					className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center"
 				>
-					<span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
+					<span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground shadow-raised backdrop-blur">
 						{m.loading()}
 					</span>
 				</div>

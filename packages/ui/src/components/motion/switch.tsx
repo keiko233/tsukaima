@@ -66,7 +66,7 @@ export function Switch({
 						ref={thumbRef}
 						layout
 						animate={{ scale: squish ? 0.9 : 1 }}
-						className="pointer-events-none block h-5 w-5 rounded-full bg-background shadow-md"
+						className="pointer-events-none block h-5 w-5 rounded-full bg-background shadow-floating"
 					>
 						{/* Stretch toward the destination while active. */}
 						<div className={cn("size-5", squish && (checked ? "ml-1" : "mr-1"))} />

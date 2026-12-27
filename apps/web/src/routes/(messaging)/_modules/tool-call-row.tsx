@@ -177,7 +177,7 @@ export function ToolCallRow({
 		</>
 	);
 	const headerClass = cn(
-		"inline-flex min-h-6 w-full min-w-0 max-w-full items-center gap-2 rounded px-1.5 text-left text-xs leading-5",
+		"inline-flex min-h-6 w-full min-w-0 max-w-full items-center gap-2 rounded-sm px-1.5 text-left text-xs leading-5",
 		"text-muted-foreground",
 	);
 

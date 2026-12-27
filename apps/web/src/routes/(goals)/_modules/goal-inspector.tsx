@@ -38,12 +38,12 @@ function Overview({ goal }: { goal: GoalRecord }) {
 				</div>
 				<p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{goal.objective}</p>
 				{goal.summary ? (
-					<p className="mt-2 rounded bg-sunk px-2.5 py-1.5 text-muted-foreground">
+					<p className="mt-2 rounded-sm bg-sunk px-2.5 py-1.5 text-muted-foreground">
 						{goal.summary}
 					</p>
 				) : null}
 				{goal.failureReason ? (
-					<p className="mt-2 rounded bg-destructive-soft px-2.5 py-1.5 font-mono text-xs text-destructive">
+					<p className="mt-2 rounded-sm bg-destructive-soft px-2.5 py-1.5 font-mono text-xs text-destructive">
 						{goal.failureReason}
 					</p>
 				) : null}

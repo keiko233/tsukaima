@@ -286,7 +286,7 @@ export function VoiceCallModal(props: {
 			aria-label={m.voice_call_title()}
 			className="fixed inset-0 z-50 grid place-items-center bg-scrim px-4"
 		>
-			<div className="flex max-h-[85vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-background p-5 shadow-2xl">
+			<div className="flex max-h-[85vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-background p-5 shadow-overlay">
 				<div className="flex items-start justify-between gap-3">
 					<div className="min-w-0">
 						<div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">

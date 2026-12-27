@@ -103,7 +103,7 @@ export function EditorialSelectContent({
 			sideOffset={4}
 			{...props}
 			className={cn(
-				"z-50 max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) overflow-auto rounded-sm border border-line2 bg-card p-1 text-ink shadow-md",
+				"z-50 max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) overflow-auto rounded-sm border border-line2 bg-card p-1 text-ink shadow-floating",
 				className,
 			)}
 		/>

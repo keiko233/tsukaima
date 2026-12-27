@@ -126,7 +126,7 @@ function ActiveTaskRow({
 				<span className="min-w-0 truncate font-mono font-medium text-ink">{task.toolName}</span>
 				<span
 					className={cn(
-						"shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
+						"shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium",
 						agentTaskStatusTone(task.status),
 					)}
 				>
@@ -150,7 +150,7 @@ function ActiveTaskRow({
 						type="button"
 						aria-expanded={expanded}
 						onClick={onToggleOutput}
-						className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink"
+						className="inline-flex cursor-pointer items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<ChevronDown className={cn("size-3 transition-transform", expanded && "rotate-180")} />
 						{expanded ? m.agent_tasks_action_hide_output() : m.agent_tasks_action_output()}

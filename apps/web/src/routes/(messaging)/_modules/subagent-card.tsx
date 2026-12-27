@@ -50,7 +50,7 @@ export function SubagentCard({
 		</>
 	);
 	const headerClass =
-		"flex min-h-6 w-full min-w-0 items-center gap-2 rounded px-1.5 text-left text-xs leading-5";
+		"flex min-h-6 w-full min-w-0 items-center gap-2 rounded-sm px-1.5 text-left text-xs leading-5";
 	return (
 		<div className="flex w-full min-w-0 flex-col gap-0.5">
 			{expandable ? (

@@ -26,7 +26,7 @@ export function EditorialPopoverContent<Payload = unknown>({
 			sideOffset={6}
 			{...props}
 			className={cn(
-				"z-50 max-h-(--available-height) max-w-[calc(100vw-2rem)] overflow-auto rounded-sm border border-line2 bg-card p-3 text-ink shadow-md",
+				"z-50 max-h-(--available-height) max-w-[calc(100vw-2rem)] overflow-auto rounded-sm border border-line2 bg-card p-3 text-ink shadow-floating",
 				className,
 			)}
 		/>

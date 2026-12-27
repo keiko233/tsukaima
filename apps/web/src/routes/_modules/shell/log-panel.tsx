@@ -143,7 +143,7 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 	return (
 		<section
 			aria-label={m.logs_title()}
-			className="fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden border-t border-border bg-background shadow-[0_-24px_60px_-24px_rgb(0_0_0/0.5)] backdrop-blur-xl"
+			className="fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-hidden border-t border-border bg-background shadow-overlay"
 			style={{ height }}
 		>
 			<div
@@ -163,7 +163,7 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 				<div className="flex min-w-0 items-center gap-2">
 					<Terminal className="size-4 text-muted-foreground" />
 					<h2 className="text-base font-semibold">{m.logs_title()}</h2>
-					<kbd className="hidden rounded border border-border bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
+					<kbd className="hidden rounded-sm border border-border bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
 						{m.logs_shortcut()}
 					</kbd>
 				</div>

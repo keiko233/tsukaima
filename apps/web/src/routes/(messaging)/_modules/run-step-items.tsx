@@ -229,7 +229,7 @@ export function ThinkingBlock({
 				type="button"
 				aria-expanded={expanded}
 				onClick={() => setOpen((value) => !value)}
-				className="inline-flex min-h-6 items-center gap-2 self-start rounded px-1.5 text-xs leading-5 text-muted-foreground outline-none transition-colors hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
+				className="inline-flex min-h-6 items-center gap-2 self-start rounded-sm px-1.5 text-xs leading-5 text-muted-foreground outline-none transition-colors hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<Brain aria-hidden="true" className="size-3 shrink-0" />
 				{working === true ? (

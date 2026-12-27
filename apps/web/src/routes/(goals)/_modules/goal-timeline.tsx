@@ -77,10 +77,10 @@ function SourceBadge({ source }: { readonly source: GoalStepEventPayload["source
 		<span
 			className={
 				fast
-					? "inline-flex items-center gap-1 rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-xs text-violet-700 dark:text-violet-300"
+					? "inline-flex items-center gap-1 rounded-sm bg-violet-500/15 px-1.5 py-0.5 font-mono text-xs text-violet-700 dark:text-violet-300"
 					: recovery
-						? "inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs text-amber-700 dark:text-amber-300"
-						: "inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-xs text-sky-700 dark:text-sky-300"
+						? "inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs text-amber-700 dark:text-amber-300"
+						: "inline-flex items-center gap-1 rounded-sm bg-sky-500/15 px-1.5 py-0.5 font-mono text-xs text-sky-700 dark:text-sky-300"
 			}
 		>
 			{fast ? (
@@ -107,7 +107,7 @@ function StepRow({
 			<div className="flex flex-wrap items-center gap-1.5">
 				<span className="font-mono text-xs text-muted-foreground">#{event.seq}</span>
 				<SourceBadge source={payload.source} />
-				<span className="inline-flex items-center gap-1 rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
+				<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 					{kindIcon(payload.kind)}
 					{kindLabel(payload.kind)}
 				</span>
@@ -147,7 +147,7 @@ function StepRow({
 					</span>
 				)}
 				{payload.exitReason === undefined ? null : (
-					<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+					<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 						{m.goals_trace_exit()}: {payload.exitReason}
 					</span>
 				)}
@@ -162,7 +162,7 @@ function LifecycleRow({ event }: { readonly event: GoalEvent }) {
 		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-xs last:border-b-0">
 			<div className="flex items-center gap-2">
 				<span className="font-mono text-xs text-muted-foreground">#{event.seq}</span>
-				<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
+				<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 					{event.eventType}
 				</span>
 				<span className="text-xs text-muted-foreground">{event.actorKind}</span>

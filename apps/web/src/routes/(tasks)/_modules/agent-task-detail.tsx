@@ -65,7 +65,7 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 						</span>
 					) : null}
 					{page?.truncated ? (
-						<span className="rounded bg-warning-soft px-1.5 py-0.5 text-xs text-warning">
+						<span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-xs text-warning">
 							{m.agent_tasks_output_truncated()}
 						</span>
 					) : null}
@@ -73,7 +73,7 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 						type="button"
 						onClick={() => void output.refetch()}
 						aria-label={m.agent_tasks_action_refresh()}
-						className="rounded p-1 hover:bg-hover hover:text-ink"
+						className="rounded-sm p-1 hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3", output.isFetching && "animate-spin")} />
 					</button>
@@ -200,7 +200,7 @@ export function AgentTaskDetail({
 				</h2>
 				<span
 					className={cn(
-						"shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
+						"shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium",
 						agentTaskStatusTone(task.status),
 					)}
 				>

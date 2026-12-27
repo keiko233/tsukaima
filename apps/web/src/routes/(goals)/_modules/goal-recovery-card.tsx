@@ -47,8 +47,8 @@ export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
 				<span
 					className={
 						enabled
-							? "rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-xs text-emerald-700 dark:text-emerald-300"
-							: "rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+							? "rounded-sm bg-emerald-500/15 px-1.5 py-0.5 font-mono text-xs text-emerald-700 dark:text-emerald-300"
+							: "rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
 					}
 				>
 					{enabled ? m.goals_recovery_enabled() : m.goals_recovery_disabled()}

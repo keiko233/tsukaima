@@ -66,7 +66,7 @@ export function GoalDetailPage() {
 				<h1 className="min-w-0 shrink truncate text-base leading-6 font-semibold text-ink">
 					{goal.title}
 				</h1>
-				<span className="shrink-0 rounded bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
+				<span className="shrink-0 rounded-sm bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
 					{goal.status}
 				</span>
 				<span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">
@@ -134,7 +134,7 @@ export function GoalDetailPage() {
 					/>
 					<aside
 						aria-label={m.inspector_title()}
-						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-xl"
+						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-floating"
 					>
 						<GoalInspector goal={goal} onClose={() => setDrawerOpen(false)} />
 					</aside>

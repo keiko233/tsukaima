@@ -227,7 +227,7 @@ function DeviceOverviewPanel() {
 										</div>
 									</div>
 									{node.builtin ? (
-										<span className="rounded bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-ink">
+										<span className="rounded-sm bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-ink">
 											{t.t("builtin_host_badge")}
 										</span>
 									) : (

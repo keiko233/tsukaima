@@ -86,7 +86,7 @@ export function DeviceSomVectorOverlay(props: {
 				return (
 					<button
 						key={node.ref}
-						className={`absolute z-10 -translate-y-full rounded border px-1 py-0 text-xs leading-4 font-mono shadow-sm transition-transform ${badgeColor} ${
+						className={`absolute z-10 -translate-y-full rounded-sm border px-1 py-0 text-xs leading-4 font-mono shadow-raised transition-transform ${badgeColor} ${
 							isHovered ? "z-20 scale-110 ring-1 ring-white" : ""
 						} ${canClickA11y ? "cursor-pointer" : "cursor-default"}`}
 						style={{
@@ -129,9 +129,9 @@ export function DeviceSomVectorOverlay(props: {
 			})}
 
 			{hoveredNode !== null ? (
-				<div className="pointer-events-none absolute right-2 bottom-2 left-2 z-30 flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/15 bg-black/85 px-2.5 py-1.5 text-xs text-white shadow-lg backdrop-blur-xs">
+				<div className="pointer-events-none absolute right-2 bottom-2 left-2 z-30 flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/15 bg-black/85 px-2.5 py-1.5 text-xs text-white shadow-floating backdrop-blur-xs">
 					<div className="flex flex-wrap items-center gap-1.5">
-						<span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-mono font-semibold text-emerald-300">
+						<span className="rounded-sm bg-emerald-500/25 px-1.5 py-0.5 font-mono font-semibold text-emerald-300">
 							{hoveredNode.ref}
 						</span>
 						<span className="font-mono text-sky-300">{hoveredNode.role}</span>

@@ -95,7 +95,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 						type="button"
 						onClick={() => void query.refetch()}
 						aria-label={m.agent_tasks_action_refresh()}
-						className="rounded p-1 text-muted-foreground hover:bg-hover hover:text-ink"
+						className="rounded-sm p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3.5", query.isFetching && "animate-spin")} />
 					</button>
@@ -164,7 +164,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 									</span>
 									<span
 										className={cn(
-											"shrink-0 rounded px-1 py-0.5 text-xs font-medium",
+											"shrink-0 rounded-sm px-1 py-0.5 text-xs font-medium",
 											agentTaskStatusTone(task.status),
 										)}
 									>
@@ -204,9 +204,9 @@ export function TasksUnifiedSidebar({
 		});
 	const tabClass = (tab: TasksTab) =>
 		cn(
-			"cursor-pointer rounded px-2 py-1 text-xs font-medium transition-colors",
+			"cursor-pointer rounded-sm px-2 py-1 text-xs font-medium transition-colors",
 			activeTab === tab
-				? "bg-background text-ink shadow-xs"
+				? "bg-background text-ink shadow-raised"
 				: "text-muted-foreground hover:text-ink",
 		);
 	return (

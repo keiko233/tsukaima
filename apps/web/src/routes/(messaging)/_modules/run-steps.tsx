@@ -117,7 +117,7 @@ export function RunSegmentCard({
 						type="button"
 						onClick={() => setOpen((value) => !value)}
 						aria-expanded={open}
-						className="ms-auto inline-flex items-center gap-1 rounded px-1 py-0.5 outline-none transition-colors hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+						className="ms-auto inline-flex items-center gap-1 rounded-sm px-1 py-0.5 outline-none transition-colors hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						<span>{open ? m.run_steps_summary() : m.run_steps_show()}</span>
 						<ChevronDown

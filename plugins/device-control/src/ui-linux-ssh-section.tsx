@@ -219,11 +219,11 @@ export function DeviceHostLinuxSshSection(props: {
 					</Alert>
 				) : status ? (
 					<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-						<span className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 font-medium text-accent-ink">
+						<span className="inline-flex items-center gap-1 rounded-sm bg-accent-soft px-2 py-0.5 font-medium text-accent-ink">
 							<Server className="size-3" />
 							{status.sshVersion ?? "OpenSSH"} · {t.t("adb_ready")}
 						</span>
-						<span className="rounded bg-sunk px-2 py-0.5 font-mono text-xs">
+						<span className="rounded-sm bg-sunk px-2 py-0.5 font-mono text-xs">
 							{t.t(
 								status.allowRemoteShell ? "ssh_shell_enabled_badge" : "ssh_shell_disabled_badge",
 							)}
@@ -244,7 +244,7 @@ export function DeviceHostLinuxSshSection(props: {
 							</Button>
 						</div>
 						<p className="text-xs text-muted-foreground">{t.t("ssh_pubkey_hint")}</p>
-						<code className="block break-all rounded bg-background p-2 font-mono text-xs">
+						<code className="block break-all rounded-sm bg-background p-2 font-mono text-xs">
 							{status.publicKey}
 						</code>
 					</div>
@@ -317,18 +317,18 @@ export function DeviceHostLinuxSshSection(props: {
 														({host.username}@{host.endpoint})
 													</code>
 													<span
-														className={`rounded px-1.5 py-0.5 font-mono text-xs ${host.connected ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted-foreground"}`}
+														className={`rounded-sm px-1.5 py-0.5 font-mono text-xs ${host.connected ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted-foreground"}`}
 													>
 														{host.state}
 													</span>
 													{host.desktopSession ? (
-														<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
+														<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 															{host.desktopSession}
 															{host.desktopDisplay ? `:${host.desktopDisplay}` : ""}
 														</span>
 													) : null}
 													{host.waydroid?.available ? (
-														<span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
+														<span className="inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
 															<Smartphone className="size-2.5" />
 															Waydroid:{host.waydroid.sessionState}
 															{host.waydroid.containerIp ? ` (${host.waydroid.containerIp})` : ""}

@@ -460,7 +460,7 @@ export function ChatPage({
 									{m.workspace_task()}:{" "}
 									<span
 										className={cn(
-											"rounded px-1.5 py-0.5 font-medium",
+											"rounded-sm px-1.5 py-0.5 font-medium",
 											workspaceStatusClass(workspaceDetail.workspace.taskStatus),
 										)}
 									>
@@ -595,7 +595,7 @@ export function ChatPage({
 					/>
 					<aside
 						aria-label={m.inspector_title()}
-						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-xl"
+						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-floating"
 					>
 						<SessionInspectorSidebar
 							activeTab={inspectorTab}

@@ -125,7 +125,7 @@ function SpeechOverviewPanel() {
 						>
 							<div className="flex items-center justify-between gap-2">
 								<span className="text-base font-medium">{backend.name}</span>
-								<span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
+								<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 									{backend.driver}
 								</span>
 							</div>

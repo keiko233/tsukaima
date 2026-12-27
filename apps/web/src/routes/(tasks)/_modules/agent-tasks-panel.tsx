@@ -92,7 +92,7 @@ function linkedKindLabel(kind: AgentTaskLinkedAgentProjection["kind"]): string {
 function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProjection }) {
 	const content = (
 		<>
-			<span className="shrink-0 rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+			<span className="shrink-0 rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 				{linkedKindLabel(agent.kind)}
 			</span>
 			<span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
@@ -278,7 +278,7 @@ export function AgentTasksPanel() {
 										</span>
 										<span
 											className={cn(
-												"shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
+												"shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium",
 												agentTaskStatusTone(task.status),
 											)}
 										>

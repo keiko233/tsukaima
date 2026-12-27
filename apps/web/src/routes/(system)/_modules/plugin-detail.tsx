@@ -186,7 +186,7 @@ export function PluginDetail({
 					)}
 				>
 					{compactWorkbenchHeader ? null : (
-						<span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-line2 text-ink-soft">
+						<span className="grid size-10 shrink-0 place-items-center rounded-xl bg-line2 text-ink-soft">
 							<PluginPanelIconGlyph
 								className="size-4"
 								icon={ui.state === "ready" ? ui.resolved.icon : pluginRailIcon(plugin.id)}

@@ -225,7 +225,7 @@ export function VoiceComposerButton(props: {
 					aria-label={m.composer_voice_to_text()}
 					title={m.composer_voice_to_text()}
 					onClick={() => stopWithAction("transcribe")}
-					className="size-6 rounded"
+					className="size-6 rounded-sm"
 				>
 					<FileText className="size-3.5" />
 				</Button>
@@ -236,7 +236,7 @@ export function VoiceComposerButton(props: {
 					aria-label={m.composer_voice_send()}
 					title={m.composer_voice_send()}
 					onClick={() => stopWithAction("send")}
-					className="size-6 rounded text-accent-ink"
+					className="size-6 rounded-sm text-accent-ink"
 				>
 					<Send className="size-3.5" />
 				</Button>
@@ -247,7 +247,7 @@ export function VoiceComposerButton(props: {
 					aria-label={m.composer_voice_cancel()}
 					title={m.composer_voice_cancel()}
 					onClick={() => stopWithAction("cancel")}
-					className="size-6 rounded text-muted-foreground"
+					className="size-6 rounded-sm text-muted-foreground"
 				>
 					<X className="size-3.5" />
 				</Button>

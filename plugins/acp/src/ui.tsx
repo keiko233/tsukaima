@@ -430,7 +430,7 @@ function AuthLoginCard({
 						<span className="text-xs text-muted-foreground">
 							{t.t("auth_login_code_label")}:
 						</span>
-						<code className="rounded bg-sunk px-2 py-0.5 font-mono text-base font-semibold tracking-widest">
+						<code className="rounded-sm bg-sunk px-2 py-0.5 font-mono text-base font-semibold tracking-widest">
 							{session.userCode}
 						</code>
 					</div>
@@ -471,7 +471,7 @@ function AuthLoginCard({
 					</div>
 				) : null}
 				{session.output === undefined ? null : (
-					<pre className="max-h-36 overflow-auto rounded bg-sunk p-2 font-mono text-xs whitespace-pre-wrap">
+					<pre className="max-h-36 overflow-auto rounded-sm bg-sunk p-2 font-mono text-xs whitespace-pre-wrap">
 						{session.output}
 					</pre>
 				)}

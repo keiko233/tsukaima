@@ -127,7 +127,7 @@ export function RunCard({
 							<button
 								type="button"
 								onClick={() => setShowAll(true)}
-								className="w-full rounded px-1.5 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+								className="w-full rounded-sm px-1.5 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 							>
 								{m.run_card_earlier({ n: view.hidden })}
 							</button>

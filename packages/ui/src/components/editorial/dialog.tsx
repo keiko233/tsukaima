@@ -33,7 +33,7 @@ export function EditorialDialogContent<Payload = unknown>({
 		<DialogContent<Payload>
 			{...props}
 			className={cn(
-				"fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto bg-card p-5 text-ink shadow-lg backdrop:bg-scrim",
+				"fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto bg-card p-5 text-ink shadow-floating backdrop:bg-scrim",
 				className,
 			)}
 		/>

@@ -83,7 +83,7 @@ export function SessionVoiceOverrideCard(props: {
 					{m.session_voice_heading()}
 				</h3>
 				{personaVoiceId ? (
-					<span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
+					<span className="rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
 						{personaVoiceId}
 					</span>
 				) : null}
@@ -146,7 +146,7 @@ export function PolicyRevisionHistorySection(props: {
 								{m.policy_version({ version: revision.policy.version })} · {revision.createdAt}
 							</span>
 							{revision.isActive ? (
-								<span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent-ink">
+								<span className="shrink-0 rounded-sm bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent-ink">
 									{m.policy_revision_active()}
 								</span>
 							) : null}

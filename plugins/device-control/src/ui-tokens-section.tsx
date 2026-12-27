@@ -169,7 +169,7 @@ export function DeviceTokensSection(props: {
 						{tokens.map((tok) => (
 							<div
 								key={tok.id}
-								className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-2.5 py-1.5 text-xs"
+								className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-1.5 text-xs"
 							>
 								<div>
 									<span className="font-medium">{tok.name}</span>{" "}

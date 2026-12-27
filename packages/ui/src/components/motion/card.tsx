@@ -118,7 +118,7 @@ export function Card({
 					ROOT_SIZE_CLASS[size],
 					interactive &&
 						"cursor-pointer hover:border-line2 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
-					selected && "border-primary shadow-[0_0_0_1px_var(--color-primary)] hover:border-primary",
+					selected && "border-primary ring-1 ring-primary hover:border-primary",
 					className,
 				)}
 			>

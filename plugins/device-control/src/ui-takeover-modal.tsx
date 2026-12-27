@@ -261,7 +261,7 @@ export function DeviceTakeoverModal(props: {
 		}
 	};
 
-	const viewportClass = `max-h-[60vh] max-w-full rounded border border-white/15 object-contain ${
+	const viewportClass = `max-h-[60vh] max-w-full rounded-sm border border-white/15 object-contain ${
 		interactive ? "cursor-crosshair" : "cursor-default"
 	}`;
 	const sharedViewportEvents = {
@@ -286,31 +286,31 @@ export function DeviceTakeoverModal(props: {
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
-			<div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
+			<div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-overlay">
 				<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
 					<div>
 						<div className="flex flex-wrap items-center gap-2">
 							<span className="text-base font-semibold">{target.label}</span>
 							<code className="font-mono text-xs text-muted-foreground">{target.targetId}</code>
-							<span className="inline-flex items-center gap-1 rounded bg-sunk px-2 py-0.5 text-xs">
+							<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-2 py-0.5 text-xs">
 								<Wifi className="size-3 text-accent-ink" />
 								{transportMode === "ws" ? t.t("console_stream_ws") : t.t("console_stream_rpc")}
 							</span>
-							<span className="inline-flex items-center rounded bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
+							<span className="inline-flex items-center rounded-sm bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
 								{formatStreamModeBadge(streamMode, streamCodec, t.t)}
 							</span>
 							{meta?.captureBackend ? (
-								<code className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+								<code className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 									{meta.captureBackend}
 								</code>
 							) : null}
 							{interactive ? (
-								<span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+								<span className="inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
 									<Hand className="size-3" />
 									{t.t("preview_human_takeover_badge")}
 								</span>
 							) : (
-								<span className="inline-flex items-center gap-1 rounded bg-sunk px-2 py-0.5 text-xs text-muted-foreground">
+								<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-2 py-0.5 text-xs text-muted-foreground">
 									<Eye className="size-3" />
 									{t.t("console_view_only_badge")}
 								</span>

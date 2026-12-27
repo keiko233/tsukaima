@@ -145,7 +145,7 @@ export function MessageComposer({
 				<AtSign className="size-4" />
 			</Button>
 			{referenceOpen ? (
-				<div className="absolute bottom-9 left-0 z-30 w-72 rounded-lg border border-border bg-card p-1.5 shadow-lg">
+				<div className="absolute bottom-9 left-0 z-30 w-72 rounded-lg border border-border bg-card p-1.5 shadow-floating">
 					<input
 						ref={referenceInputRef}
 						value={referenceQuery}
@@ -268,7 +268,7 @@ export function MessageComposer({
 											current.filter((entry) => entry.sessionId !== reference.sessionId),
 										)
 									}
-									className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-ink"
+									className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-ink"
 								>
 									<X className="size-3" />
 								</button>

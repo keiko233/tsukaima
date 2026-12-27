@@ -37,7 +37,7 @@ export function Modal({ children, className, description, onOpenChange, open, ti
 			}}
 			onClose={() => onOpenChange(false)}
 			className={cn(
-				"m-auto w-[calc(100%-2rem)] max-w-[420px] rounded-xl border border-border bg-background p-0 text-ink shadow-2xl",
+				"m-auto w-[calc(100%-2rem)] max-w-[420px] rounded-xl border border-border bg-background p-0 text-ink shadow-overlay",
 				"backdrop:bg-scrim",
 				className,
 			)}

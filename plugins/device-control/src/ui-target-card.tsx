@@ -215,7 +215,7 @@ export function DeviceTargetCard(props: {
 								{t.t("preview_unavailable")}
 							</div>
 						) : null}
-						<span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white/90">
+						<span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-sm bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white/90">
 							{target.resolution.width}x{target.resolution.height}
 						</span>
 					</button>
@@ -300,18 +300,18 @@ export function DeviceTargetCard(props: {
 
 					<div className="flex flex-wrap items-center gap-1.5">
 						{humanTakeoverActive ? (
-							<span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">
+							<span className="inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">
 								<ShieldAlert className="size-3" />
 								{t.t("preview_human_takeover_badge")}
 							</span>
 						) : null}
 						{target.autopilot?.active ? (
-							<span className="rounded bg-accent-soft px-1.5 py-0.5 font-medium text-accent-ink">
+							<span className="rounded-sm bg-accent-soft px-1.5 py-0.5 font-medium text-accent-ink">
 								{t.t("autopilot_active")}
 							</span>
 						) : null}
 						{target.capabilities.map((cap) => (
-							<code key={cap} className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs">
+							<code key={cap} className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 								{cap}
 							</code>
 						))}
