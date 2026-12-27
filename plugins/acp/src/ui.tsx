@@ -1,37 +1,6 @@
 "use client";
 
-import {
-	Alert,
-	Button,
-	CompactModelRow,
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-	Switch,
-	EmptyState,
-	Field,
-	Input,
-	ModelGroupSection,
-	ModelListToolbar,
-	PluginPage,
-	PluginSection,
-	PreferenceRow,
-	StatusIcon,
-	capabilityChips,
-	definePluginUi,
-	filterModels,
-	groupModels,
-	modelListFilters,
-	useModelListState,
-	usePluginConfig,
-	usePluginI18n,
-	usePluginNavigation,
-	usePluginRpc,
-	usePluginToast,
-	type CompactModelSummary,
-} from "@tsukaima/sdk/ui";
+import { Alert, Button, CompactModelRow, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Field, Input, ModelGroupSection, ModelListToolbar, PluginPage, PluginSection, PreferenceRow, StatusIcon, capabilityChips, definePluginUi, filterModels, groupModels, modelListFilters, useModelListState, usePluginConfig, usePluginI18n, usePluginNavigation, usePluginRpc, usePluginToast, type CompactModelSummary, IconButton } from "@tsukaima/sdk/ui";
 import { ExternalLink, LogIn, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type {
@@ -218,13 +187,7 @@ function CapabilityButton({
 	readonly onClick: () => void;
 }) {
 	return (
-		<Button
-			size="xs"
-			variant="ghost"
-			className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
-			aria-pressed={active}
-			onClick={onClick}
-		>
+		<Button size="sm" variant="ghost" className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink" aria-pressed={active} onClick={onClick}>
 			{label}
 		</Button>
 	);
@@ -302,45 +265,28 @@ function RuntimeRow({
 			</div>
 			<div className="flex flex-wrap items-center gap-1.5">
 				{installed && onLogin !== undefined ? (
-					<Button
-						disabled={busy || loggingIn}
-						leadingIcon={<LogIn />}
-						loading={loggingIn}
-						size="xs"
-						variant="secondary"
-						onClick={onLogin}
-					>
+					<Button disabled={busy || loggingIn} leadingIcon={<LogIn />} loading={loggingIn} size="sm" variant="secondary" onClick={onLogin}>
 						{loggingIn ? t.t("auth_logging_in") : t.t("auth_login")}
 					</Button>
 				) : null}
 				{runtime.installMethod === "system" ? (
 					<>
-						<Button disabled={busy} size="xs" variant="secondary" onClick={onCheck}>
+						<Button disabled={busy} size="sm" variant="secondary" onClick={onCheck}>
 							{t.t("runtime_check")}
 						</Button>
 						{runtime.installHint === undefined ? null : (
-							<Button
-								disabled={busy}
-								size="xs"
-								variant="ghost"
-								onClick={() => toast.info(t.t("runtime_install_guide"), runtime.installHint)}
-							>
+							<Button disabled={busy} size="sm" variant="ghost" onClick={() => toast.info(t.t("runtime_install_guide"), runtime.installHint)}>
 								{t.t("runtime_install_guide")}
 							</Button>
 						)}
 					</>
 				) : (
 					<>
-						<Button
-							disabled={busy}
-							size="xs"
-							variant={installed ? "secondary" : "primary"}
-							onClick={onInstall}
-						>
+						<Button disabled={busy} size="sm" variant={installed ? "secondary" : "primary"} onClick={onInstall}>
 							{installed ? t.t("runtime_update") : t.t("runtime_install")}
 						</Button>
 						{runtime.source === "managed" ? (
-							<Button disabled={busy} size="xs" variant="ghost" onClick={onUninstall}>
+							<Button disabled={busy} size="sm" variant="ghost" onClick={onUninstall}>
 								{t.t("runtime_uninstall")}
 							</Button>
 						) : null}
@@ -386,7 +332,7 @@ function CustomPackageRow({
 					)}
 				</div>
 			</div>
-			<Button disabled={busy} size="xs" variant="ghost" onClick={onUninstall}>
+			<Button disabled={busy} size="sm" variant="ghost" onClick={onUninstall}>
 				{t.t("runtime_uninstall")}
 			</Button>
 		</div>
@@ -444,12 +390,7 @@ function AuthLoginCard({
 						<Input aria-label={t.t("auth_login_input_placeholder")} className="min-w-0 flex-1 basis-56" placeholder={t.t("auth_login_input_placeholder")} value={codeInput} onValueChange={setCodeInput} onKeyDown={(event) => {
 								if (event.key === "Enter") handleSubmit();
 							}} />
-						<Button
-							disabled={submitting || codeInput.trim().length === 0}
-							loading={submitting}
-							size="sm"
-							onClick={handleSubmit}
-						>
+						<Button variant="primary" disabled={submitting || codeInput.trim().length === 0} loading={submitting} size="sm" onClick={handleSubmit}>
 							{t.t("auth_login_submit")}
 						</Button>
 					</div>
@@ -461,7 +402,7 @@ function AuthLoginCard({
 				)}
 				<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
 					<span className="text-xs text-muted-foreground">{t.t("auth_login_waiting")}</span>
-					<Button leadingIcon={<X />} size="xs" variant="ghost" onClick={onCancel}>
+					<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={onCancel}>
 						{t.t("auth_cancel")}
 					</Button>
 				</div>
@@ -1182,12 +1123,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 	return (
 		<PluginPage
 			actions={
-				<Button
-					disabled={saving || config.saving}
-					leadingIcon={<Save />}
-					size="sm"
-					onClick={() => void save()}
-				>
+				<Button variant="primary" disabled={saving || config.saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
 					{t.t("save")}
 				</Button>
 			}
@@ -1206,14 +1142,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 			{view === "runtimes" ? (
 				<PluginSection
 					actions={
-						<Button
-							disabled={runtimeLoading}
-							leadingIcon={<RefreshCw />}
-							loading={runtimeLoading}
-							size="sm"
-							variant="secondary"
-							onClick={() => void refreshRuntimeStatus()}
-						>
+						<Button disabled={runtimeLoading} leadingIcon={<RefreshCw />} loading={runtimeLoading} size="sm" variant="secondary" onClick={() => void refreshRuntimeStatus()}>
 							{t.t("runtime_refresh")}
 						</Button>
 					}
@@ -1276,13 +1205,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
 							<Input aria-label={t.t("custom_package_placeholder")} className="min-w-0 flex-1 basis-44" placeholder={t.t("custom_package_placeholder")} value={newPackageName} onValueChange={setNewPackageName} />
-							<Button
-								disabled={runtimeBusy !== null || newPackageName.trim().length === 0}
-								leadingIcon={<Plus />}
-								size="sm"
-								variant="outline"
-								onClick={() => void installCustomPackage()}
-							>
+							<Button disabled={runtimeBusy !== null || newPackageName.trim().length === 0} leadingIcon={<Plus />} size="sm" variant="secondary" onClick={() => void installCustomPackage()}>
 								{t.t("install_package")}
 							</Button>
 						</div>
@@ -1308,16 +1231,16 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 				<PluginSection
 					actions={
 						<div className="flex flex-wrap gap-1.5">
-							<Button size="xs" variant="secondary" onClick={() => addPreset("antigravity")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("antigravity")}>
 								{t.t("add_preset_antigravity")}
 							</Button>
-							<Button size="xs" variant="secondary" onClick={() => addPreset("codex")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("codex")}>
 								{t.t("add_preset_codex")}
 							</Button>
-							<Button size="xs" variant="secondary" onClick={() => addPreset("claude-code")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("claude-code")}>
 								{t.t("add_preset_claude")}
 							</Button>
-							<Button size="xs" variant="secondary" onClick={() => addPreset("custom")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("custom")}>
 								{t.t("add_preset_custom")}
 							</Button>
 						</div>
@@ -1352,15 +1275,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 											))}
 										</SelectContent>
 									</Select>
-									<Button
-										size="iconSm"
-										variant="ghost"
-										aria-label={t.t("profile_remove")}
-										title={t.t("profile_remove")}
-										onClick={removeActiveProfile}
-									>
-										<Trash2 />
-									</Button>
+									<IconButton label={t.t("profile_remove")} size="sm" onClick={removeActiveProfile} icon={<Trash2 />} />
 								</div>
 							</PreferenceRow>
 							<PreferenceRow
@@ -1555,34 +1470,21 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 
 							<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
 								{isAuthPreset(activeProfile.preset) ? (
-									<Button
-										disabled={
+									<Button disabled={
 											loginStarting === activeProfile.preset ||
 											(activeLogin?.preset === activeProfile.preset &&
 												activeLogin.status === "pending")
-										}
-										leadingIcon={<LogIn />}
-										loading={loginStarting === activeProfile.preset}
-										size="sm"
-										variant="secondary"
-										onClick={() => {
+										} leadingIcon={<LogIn />} loading={loginStarting === activeProfile.preset} size="sm" variant="secondary" onClick={() => {
 											if (isAuthPreset(activeProfile.preset)) {
 												void startAuthLogin(activeProfile.preset);
 											}
-										}}
-									>
+										}}>
 										{loginStarting === activeProfile.preset
 											? t.t("auth_logging_in")
 											: t.t("auth_login")}
 									</Button>
 								) : null}
-								<Button
-									disabled={probing}
-									leadingIcon={<RefreshCw />}
-									size="sm"
-									variant="secondary"
-									onClick={() => void probeProfile()}
-								>
+								<Button disabled={probing} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void probeProfile()}>
 									{probing ? t.t("probing") : t.t("probe")}
 								</Button>
 							</div>
@@ -1634,13 +1536,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								extra={
 									<>
 										<Input aria-label={t.t("model_id_placeholder")} className="min-w-0 flex-1 basis-44" placeholder={t.t("model_id_placeholder")} value={newModelId} onValueChange={setNewModelId} />
-										<Button
-											disabled={newModelId.trim().length === 0}
-											leadingIcon={<Plus />}
-											size="sm"
-											variant="outline"
-											onClick={addModel}
-										>
+										<Button disabled={newModelId.trim().length === 0} leadingIcon={<Plus />} size="sm" variant="secondary" onClick={addModel}>
 											{t.t("add_model")}
 										</Button>
 									</>

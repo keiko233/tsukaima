@@ -65,13 +65,13 @@ function CandidateCard(props: {
 				) : null}
 			</div>
 			<div className="flex flex-wrap gap-1.5 border-t border-border pt-2.5">
-				<Button disabled={busy} size="xs" variant="primary" onClick={() => void review("approve")}>
+				<Button disabled={busy} size="sm" variant="primary" onClick={() => void review("approve")}>
 					{t.t("approve")}
 				</Button>
-				<Button disabled={busy} size="xs" variant="secondary" onClick={() => void review("reject")}>
+				<Button disabled={busy} size="sm" variant="secondary" onClick={() => void review("reject")}>
 					{t.t("reject")}
 				</Button>
-				<Button disabled={busy} size="xs" variant="ghost" onClick={() => void review("delete")}>
+				<Button disabled={busy} size="sm" variant="ghost" onClick={() => void review("delete")}>
 					{t.t("delete")}
 				</Button>
 			</div>
@@ -145,14 +145,7 @@ export function StickerCandidatesPanel() {
 	return (
 		<PluginPage
 			actions={
-				<Button
-					disabled={loading}
-					leadingIcon={<RefreshCw />}
-					loading={loading}
-					size="sm"
-					variant="secondary"
-					onClick={() => void refresh()}
-				>
+				<Button disabled={loading} leadingIcon={<RefreshCw />} loading={loading} size="sm" variant="secondary" onClick={() => void refresh()}>
 					{t.t("refresh")}
 				</Button>
 			}

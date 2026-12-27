@@ -7,30 +7,7 @@ import type {
 	McpServerSnapshot,
 } from "@tsukaima/contracts";
 import { clamp } from "es-toolkit";
-import {
-	Alert,
-	Button,
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-	Switch,
-	EmptyState,
-	ExpandableRow,
-	Input,
-	KeyValueList,
-	PluginPage,
-	PluginSection,
-	PreferenceRow,
-	StatGrid,
-	StatusIcon,
-	definePluginUi,
-	usePluginI18n,
-	usePluginNavigation,
-	usePluginPanel,
-	usePluginToast,
-} from "@tsukaima/sdk/ui";
+import { Alert, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, ExpandableRow, Input, KeyValueList, PluginPage, PluginSection, PreferenceRow, StatGrid, StatusIcon, definePluginUi, usePluginI18n, usePluginNavigation, usePluginPanel, usePluginToast, IconButton } from "@tsukaima/sdk/ui";
 import {
 	ExternalLink,
 	KeyRound,
@@ -324,15 +301,10 @@ function ServerRow({
 										<div className="min-w-0 flex-1">
 											<Input aria-label={t.t("oauth_callback_placeholder")} placeholder={t.t("oauth_callback_placeholder")} value={callbackInput} onValueChange={setCallbackInput} />
 										</div>
-										<Button
-											disabled={busy || callbackInput.trim() === ""}
-											size="xs"
-											variant="secondary"
-											onClick={async () => {
+										<Button disabled={busy || callbackInput.trim() === ""} size="sm" variant="secondary" onClick={async () => {
 												const ok = await onCompleteOAuth(callbackInput.trim());
 												if (ok) setCallbackInput("");
-											}}
-										>
+											}}>
 											{t.t("oauth_complete")}
 										</Button>
 									</div>
@@ -342,24 +314,12 @@ function ServerRow({
 					)}
 					<div className="flex flex-wrap gap-1.5 empty:hidden">
 						{oauth?.grantType === "authorization_code" ? (
-							<Button
-								disabled={busy || !server.enabled}
-								leadingIcon={<KeyRound />}
-								size="xs"
-								variant={server.state === "auth_required" ? "primary" : "secondary"}
-								onClick={onAuthorize}
-							>
+							<Button disabled={busy || !server.enabled} leadingIcon={<KeyRound />} size="sm" variant={server.state === "auth_required" ? "primary" : "secondary"} onClick={onAuthorize}>
 								{oauth.status === "authorized" ? t.t("oauth_reauthorize") : t.t("oauth_authorize")}
 							</Button>
 						) : null}
 						{showClearOAuth ? (
-							<Button
-								disabled={busy}
-								leadingIcon={<ShieldOff />}
-								size="xs"
-								variant="ghost"
-								onClick={onClearOAuth}
-							>
+							<Button disabled={busy} leadingIcon={<ShieldOff />} size="sm" variant="ghost" onClick={onClearOAuth}>
 								{t.t("oauth_clear")}
 							</Button>
 						) : null}
@@ -388,36 +348,9 @@ function ServerRow({
 					disabled={busy}
 					onCheckedChange={onToggle}
 				/>
-				<Button
-					disabled={busy}
-					aria-label={t.t("edit")}
-					title={t.t("edit")}
-					size="iconSm"
-					variant="ghost"
-					onClick={onEdit}
-				>
-					<Pencil />
-				</Button>
-				<Button
-					disabled={busy || !server.enabled}
-					aria-label={t.t("reconnect")}
-					title={t.t("reconnect")}
-					size="iconSm"
-					variant="secondary"
-					onClick={onReconnect}
-				>
-					<RefreshCw />
-				</Button>
-				<Button
-					disabled={busy}
-					aria-label={t.t("delete")}
-					title={t.t("delete")}
-					size="iconSm"
-					variant="danger"
-					onClick={onDelete}
-				>
-					<Trash2 />
-				</Button>
+				<IconButton label={t.t("edit")} disabled={busy} size="sm" onClick={onEdit} icon={<Pencil />} />
+				<IconButton label={t.t("reconnect")} disabled={busy || !server.enabled} size="sm" onClick={onReconnect} icon={<RefreshCw />} />
+				<IconButton label={t.t("delete")} disabled={busy} size="sm" onClick={onDelete} icon={<Trash2 />} />
 			</div>
 		</div>
 	);
@@ -654,12 +587,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					description={t.t("form_hint")}
 					actions={
 						form.editingId === undefined ? undefined : (
-							<Button
-								leadingIcon={<X />}
-								size="xs"
-								variant="ghost"
-								onClick={() => setForm(blankForm())}
-							>
+							<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={() => setForm(blankForm())}>
 								{t.t("cancel")}
 							</Button>
 						)
@@ -932,12 +860,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 						/>
 					</PreferenceRow>
 					<div className="mt-3 flex justify-end">
-						<Button
-							disabled={busy || form.name.trim() === ""}
-							leadingIcon={<Plus />}
-							size="sm"
-							onClick={() => void save()}
-						>
+						<Button variant="primary" disabled={busy || form.name.trim() === ""} leadingIcon={<Plus />} size="sm" onClick={() => void save()}>
 							{form.editingId === undefined ? t.t("add") : t.t("save")}
 						</Button>
 					</div>

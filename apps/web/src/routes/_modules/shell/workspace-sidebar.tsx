@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Box, Code2, Loader2, Plus, Wrench } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -54,13 +54,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
 				<div className="flex items-center justify-between gap-2">
 					<h1 className="text-base font-semibold">{m.tab_workspace()}</h1>
-					<Button
-						className="h-7 gap-1 rounded-lg px-2 text-xs"
-						size="xs"
-						variant="ghost"
-						disabled={createWorkspace.isPending}
-						onClick={() => createWorkspace.mutate({})}
-					>
+					<Button className="h-7 gap-1 rounded-lg px-2 text-xs" size="sm" variant="ghost" disabled={createWorkspace.isPending} onClick={() => createWorkspace.mutate({})}>
 						<Plus className="size-3.5" />
 						{m.workspace_new()}
 					</Button>
@@ -79,12 +73,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 				) : visible.length === 0 ? (
 					<SidebarEmpty
 						action={
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={createWorkspace.isPending}
-								onClick={() => createWorkspace.mutate({})}
-							>
+							<Button size="sm" variant="secondary" disabled={createWorkspace.isPending} onClick={() => createWorkspace.mutate({})}>
 								<Plus className="size-3.5" />
 								{m.workspace_new()}
 							</Button>

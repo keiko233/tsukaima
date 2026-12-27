@@ -403,7 +403,7 @@ function VideoGenerationPanel() {
 					<Input id={`${formId}-max-wait`} value={form.maxWaitMs} onValueChange={(value) => set("maxWaitMs", value)} />
 				</PreferenceRow>
 				<div className="mt-3 flex justify-end">
-					<Button disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
+					<Button variant="primary" disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
 						{t.t("save")}
 					</Button>
 				</div>
@@ -414,13 +414,7 @@ function VideoGenerationPanel() {
 					<span className="text-xs text-muted-foreground">
 						{t.t("models_count", { count: models.length })}
 					</span>
-					<Button
-						disabled={loadingModels}
-						leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void loadModels()}
-					>
+					<Button disabled={loadingModels} leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadModels()}>
 						{t.t("refresh_models")}
 					</Button>
 				</div>
@@ -446,13 +440,7 @@ function VideoGenerationPanel() {
 
 			<PluginSection title={t.t("recent_tasks")}>
 				<div className="mb-2 flex justify-end">
-					<Button
-						disabled={loadingTasks}
-						leadingIcon={loadingTasks ? <Spinner size={14} label={t.t("loading_tasks")} /> : <RefreshCw />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void loadTasks()}
-					>
+					<Button disabled={loadingTasks} leadingIcon={loadingTasks ? <Spinner size={14} label={t.t("loading_tasks")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadTasks()}>
 						{t.t("refresh_tasks")}
 					</Button>
 				</div>
@@ -476,12 +464,7 @@ function VideoGenerationPanel() {
 									{t.t("status")}: {task.status} · {t.t("attempts")}: {task.attempts}
 								</span>
 								{task.status === "pending" || task.status === "running" ? (
-									<Button
-										leadingIcon={<X />}
-										size="xs"
-										variant="ghost"
-										onClick={() => void cancelTask(task.taskId)}
-									>
+									<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={() => void cancelTask(task.taskId)}>
 										{t.t("cancel")}
 									</Button>
 								) : null}

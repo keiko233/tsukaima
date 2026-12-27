@@ -348,12 +348,7 @@ export function DeviceTakeoverModal(props: {
 
 					<div className="flex items-center gap-1">
 						{fpsOptions.map((rate) => (
-							<Button
-								key={rate}
-								size="sm"
-								variant={fps === rate ? "secondary" : "ghost"}
-								onClick={() => setFps(rate)}
-							>
+							<Button key={rate} size="sm" variant={fps === rate ? "secondary" : "ghost"} onClick={() => setFps(rate)}>
 								{rate} fps
 							</Button>
 						))}

@@ -117,22 +117,10 @@ export function StickerLocalBundleTab(props: {
 					<Input aria-label={t.t("import_directory")} value={directory} onValueChange={setDirectory} />
 				</Field>
 				<div className="flex flex-wrap gap-2">
-					<Button
-						disabled={legacyBusy || directory.trim().length === 0}
-						leadingIcon={<Upload />}
-						loading={importingLegacy === "dir"}
-						size="sm"
-						onClick={() => void runLegacyImport("dir")}
-					>
+					<Button variant="primary" disabled={legacyBusy || directory.trim().length === 0} leadingIcon={<Upload />} loading={importingLegacy === "dir"} size="sm" onClick={() => void runLegacyImport("dir")}>
 						{importingLegacy === "dir" ? t.t("import_running") : t.t("import_run")}
 					</Button>
-					<Button
-						disabled={legacyBusy || directory.trim().length === 0}
-						loading={importingLegacy === "dsh"}
-						size="sm"
-						variant="secondary"
-						onClick={() => void runLegacyImport("dsh")}
-					>
+					<Button disabled={legacyBusy || directory.trim().length === 0} loading={importingLegacy === "dsh"} size="sm" variant="secondary" onClick={() => void runLegacyImport("dsh")}>
 						{importingLegacy === "dsh" ? t.t("import_running") : t.t("import_dsh")}
 					</Button>
 				</div>
@@ -145,22 +133,10 @@ export function StickerLocalBundleTab(props: {
 					/>
 				</Field>
 				<div className="flex flex-wrap gap-2">
-					<Button
-						disabled={legacyBusy || bundle.trim().length === 0}
-						loading={importingLegacy === "bundle"}
-						size="sm"
-						onClick={() => void runLegacyImport("bundle")}
-					>
+					<Button variant="primary" disabled={legacyBusy || bundle.trim().length === 0} loading={importingLegacy === "bundle"} size="sm" onClick={() => void runLegacyImport("bundle")}>
 						{importingLegacy === "bundle" ? t.t("import_running") : t.t("import_run")}
 					</Button>
-					<Button
-						disabled={exporting}
-						leadingIcon={<Download />}
-						loading={exporting}
-						size="sm"
-						variant="secondary"
-						onClick={() => void exportBundle()}
-					>
+					<Button disabled={exporting} leadingIcon={<Download />} loading={exporting} size="sm" variant="secondary" onClick={() => void exportBundle()}>
 						{exporting ? t.t("exporting") : t.t("export")}
 					</Button>
 				</div>

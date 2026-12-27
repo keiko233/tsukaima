@@ -246,7 +246,7 @@ export function SpeechClipTrimmer(props: {
 						{t.t("profiles_upload_ref")}
 						<input accept="audio/*" className="hidden" type="file" onChange={handlePickFile} />
 					</label>
-					<Button size="sm" variant={recording ? "danger" : "outline"} onClick={handleToggleRecord}>
+					<Button size="sm" variant={recording ? "danger" : "secondary"} onClick={handleToggleRecord}>
 						{recording ? <Square className="size-3.5" /> : <Mic className="size-3.5" />}
 						{recording ? t.t("trim_record_stop") : t.t("trim_record_start")}
 					</Button>
@@ -323,11 +323,11 @@ export function SpeechClipTrimmer(props: {
 						<span className="font-mono text-xs text-muted-foreground">
 							{sourceName} · {selectedDuration}s / {totalSec.toFixed(2)}s
 						</span>
-						<Button size="sm" variant="outline" onClick={handlePreviewSelection}>
+						<Button size="sm" variant="secondary" onClick={handlePreviewSelection}>
 							<Play className="size-3.5" />
 							{t.t("trim_preview")}
 						</Button>
-						<Button disabled={uploading} size="sm" onClick={() => void handleUploadTrimmed()}>
+						<Button variant="primary" disabled={uploading} size="sm" onClick={() => void handleUploadTrimmed()}>
 							<Scissors className="size-3.5" />
 							{t.t("trim_apply_upload")}
 						</Button>

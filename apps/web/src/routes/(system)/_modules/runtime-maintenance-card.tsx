@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Power, RefreshCw, Rocket, Square } from "lucide-react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { EditorialGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -59,32 +59,14 @@ export function RuntimeMaintenanceCard() {
 				</div>
 			) : null}
 			<div className="flex flex-wrap gap-2 py-3">
-				<Button
-					disabled={schedule.isPending || active}
-					leadingIcon={<Power />}
-					size="sm"
-					variant="outline"
-					onClick={() => setPendingMode("restart")}
-				>
+				<Button disabled={schedule.isPending || active} leadingIcon={<Power />} size="sm" variant="secondary" onClick={() => setPendingMode("restart")}>
 					{m.runtime_restart_in_minute()}
 				</Button>
-				<Button
-					disabled={schedule.isPending || active}
-					leadingIcon={<Rocket />}
-					size="sm"
-					onClick={() => setPendingMode("update")}
-				>
+				<Button variant="primary" disabled={schedule.isPending || active} leadingIcon={<Rocket />} size="sm" onClick={() => setPendingMode("update")}>
 					{m.runtime_update_in_minute()}
 				</Button>
 				{active ? (
-					<Button
-						className="text-destructive"
-						disabled={cancel.isPending}
-						leadingIcon={cancel.isPending ? <RefreshCw className="animate-spin" /> : <Square />}
-						size="sm"
-						variant="outline"
-						onClick={() => cancel.mutate()}
-					>
+					<Button className="text-destructive" disabled={cancel.isPending} leadingIcon={cancel.isPending ? <RefreshCw className="animate-spin" /> : <Square />} size="sm" variant="secondary" onClick={() => cancel.mutate()}>
 						{m.runtime_cancel_restart()}
 					</Button>
 				) : null}
@@ -104,21 +86,10 @@ export function RuntimeMaintenanceCard() {
 				}
 			>
 				<ModalActions>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={schedule.isPending}
-						onClick={() => setPendingMode(null)}
-					>
+					<Button type="button" variant="ghost" size="sm" disabled={schedule.isPending} onClick={() => setPendingMode(null)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						type="button"
-						variant="danger"
-						size="sm"
-						loading={schedule.isPending}
-						onClick={() => {
+					<Button type="button" variant="danger" size="sm" loading={schedule.isPending} onClick={() => {
 							const mode = pendingMode;
 							if (mode === null) return;
 							schedule.mutate(
@@ -129,8 +100,7 @@ export function RuntimeMaintenanceCard() {
 								},
 								{ onSuccess: () => setPendingMode(null) },
 							);
-						}}
-					>
+						}}>
 						{pendingMode === "update" ? m.runtime_update_in_minute() : m.runtime_restart_in_minute()}
 					</Button>
 				</ModalActions>

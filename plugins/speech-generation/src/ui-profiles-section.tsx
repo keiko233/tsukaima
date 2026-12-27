@@ -207,27 +207,15 @@ export function SpeechProfilesSection(props: {
 										</div>
 									</div>
 									<div className="flex items-center gap-1.5">
-										<Button
-											size="sm"
-											variant="ghost"
-											onClick={() => handleLoadProfileForEdit(profile)}
-										>
+										<Button size="sm" variant="ghost" onClick={() => handleLoadProfileForEdit(profile)}>
 											<Edit3 className="size-3.5" />
 											{t.t("profiles_edit")}
 										</Button>
-										<Button
-											size="sm"
-											variant="ghost"
-											onClick={() => setPreviewProfileId(profile.id)}
-										>
+										<Button size="sm" variant="ghost" onClick={() => setPreviewProfileId(profile.id)}>
 											<Volume2 className="size-3.5" />
 											{profile.id}
 										</Button>
-										<Button
-											size="sm"
-											variant="ghost"
-											onClick={() => void handleDeleteProfile(profile.id)}
-										>
+										<Button size="sm" variant="ghost" onClick={() => void handleDeleteProfile(profile.id)}>
 											<Trash2 className="size-3.5" />
 											{t.t("profiles_delete")}
 										</Button>
@@ -327,11 +315,7 @@ export function SpeechProfilesSection(props: {
 							</span>
 						))}
 						<div className="ml-auto">
-							<Button
-								disabled={saving || name.trim().length === 0}
-								size="sm"
-								onClick={() => void handleSaveProfile()}
-							>
+							<Button variant="primary" disabled={saving || name.trim().length === 0} size="sm" onClick={() => void handleSaveProfile()}>
 								<Plus className="size-3.5" />
 								{t.t("profiles_save")}
 							</Button>
@@ -381,7 +365,7 @@ export function SpeechProfilesSection(props: {
 					</Field>
 				</div>
 				<div className="mt-3 flex flex-wrap items-center gap-3">
-					<Button disabled={previewing} size="sm" onClick={() => void handleRunPreview()}>
+					<Button variant="primary" disabled={previewing} size="sm" onClick={() => void handleRunPreview()}>
 						<Play className="size-3.5" />
 						{previewing ? t.t("preview_running") : t.t("preview_run")}
 					</Button>

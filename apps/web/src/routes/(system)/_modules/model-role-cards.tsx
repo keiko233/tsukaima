@@ -9,7 +9,7 @@ import {
 	type ModelSelection,
 } from "@tsukaima/contracts";
 import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Plus, Trash2 } from "lucide-react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -211,31 +211,19 @@ export function RoleRows({
 				}}
 			>
 				<div className="flex flex-wrap gap-1">
-					<Button
-						size="xs"
-						variant="ghost"
-						disabled={disabled || role.primary === undefined || nextFallback === undefined}
-						leadingIcon={<Plus />}
-						onClick={() => {
+					<Button size="sm" variant="ghost" disabled={disabled || role.primary === undefined || nextFallback === undefined} leadingIcon={<Plus />} onClick={() => {
 							if (role.primary === undefined || nextFallback === undefined) return;
 							onSave(role.primary, [
 								...fallbacks,
 								{ modelId: nextFallback.id, providerId: nextFallback.providerId },
 							]);
-						}}
-					>
+						}}>
 						{m.settings_models_add_fallback()}
 					</Button>
-					<Button
-						size="xs"
-						variant="ghost"
-						disabled={disabled || role.primary === undefined}
-						leadingIcon={<Trash2 />}
-						onClick={() => setConfirmClear(true)}
-					>
+					<Button size="sm" variant="ghost" disabled={disabled || role.primary === undefined} leadingIcon={<Trash2 />} onClick={() => setConfirmClear(true)}>
 						{m.settings_models_clear()}
 					</Button>
-					<Button size="xs" variant="ghost" onClick={() => setShowAll((current) => !current)}>
+					<Button size="sm" variant="ghost" onClick={() => setShowAll((current) => !current)}>
 						{showAll ? m.settings_models_matching_only() : m.settings_models_show_all()}
 					</Button>
 				</div>
@@ -257,19 +245,13 @@ export function RoleRows({
 					}}
 				>
 					<div className="flex flex-wrap gap-1">
-						<Button
-							size="xs"
-							variant="ghost"
-							disabled={disabled || role.primary === undefined}
-							leadingIcon={<Trash2 />}
-							onClick={() => {
+						<Button size="sm" variant="ghost" disabled={disabled || role.primary === undefined} leadingIcon={<Trash2 />} onClick={() => {
 								if (role.primary === undefined) return;
 								onSave(
 									role.primary,
 									fallbacks.filter((_, position) => position !== index),
 								);
-							}}
-						>
+							}}>
 							{m.settings_models_remove_fallback()}
 						</Button>
 					</div>
@@ -282,25 +264,13 @@ export function RoleRows({
 				description={m.settings_models_clear_confirm({ role: label })}
 			>
 				<ModalActions>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={disabled}
-						onClick={() => setConfirmClear(false)}
-					>
+					<Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => setConfirmClear(false)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						type="button"
-						variant="danger"
-						size="sm"
-						disabled={disabled}
-						onClick={() => {
+					<Button type="button" variant="danger" size="sm" disabled={disabled} onClick={() => {
 							setConfirmClear(false);
 							onClear();
-						}}
-					>
+						}}>
 						{m.settings_models_clear()}
 					</Button>
 				</ModalActions>

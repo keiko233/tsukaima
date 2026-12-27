@@ -192,12 +192,7 @@ export function DeviceHostLinuxSshSection(props: {
 		<PluginSection
 			title={t.t("section_host_ssh")}
 			actions={
-				<Button
-					disabled={loadingStatus}
-					size="sm"
-					variant="ghost"
-					onClick={() => void loadStatus(true)}
-				>
+				<Button disabled={loadingStatus} size="sm" variant="ghost" onClick={() => void loadStatus(true)}>
 					<RefreshCw className={`size-3.5 ${loadingStatus ? "animate-spin" : ""}`} />
 					{t.t("ssh_refresh_status")}
 				</Button>
@@ -273,16 +268,12 @@ export function DeviceHostLinuxSshSection(props: {
 								<span>{t.t("adb_remember_toggle")}</span>
 							</label>
 						</div>
-						<Button
-							disabled={
+						<Button variant="primary" disabled={
 								connectingBusy ||
 								endpoint.trim().length === 0 ||
 								username.trim().length === 0 ||
 								status?.available === false
-							}
-							size="sm"
-							onClick={() => void handleConnect()}
-						>
+							} size="sm" onClick={() => void handleConnect()}>
 							<Server className="size-3.5" />
 							{t.t("ssh_connect_button")}
 						</Button>
@@ -333,21 +324,16 @@ export function DeviceHostLinuxSshSection(props: {
 											</div>
 											<div className="flex flex-wrap items-center gap-1.5">
 												{host.connected && host.waydroid?.available ? (
-													<Button
-														disabled={rowBusy}
-														size="sm"
-														variant={
+													<Button disabled={rowBusy} size="sm" variant={
 															host.waydroid.sessionState === "running" ? "ghost" : "secondary"
-														}
-														onClick={() =>
+														} onClick={() =>
 															void handleWaydroidAction(
 																host.hostId,
 																host.waydroid?.sessionState === "running"
 																	? "stop_session"
 																	: "start_headless",
 															)
-														}
-													>
+														}>
 														{host.waydroid.sessionState === "running" ? (
 															<Square className="size-3" />
 														) : (
@@ -361,33 +347,18 @@ export function DeviceHostLinuxSshSection(props: {
 													</Button>
 												) : null}
 												{host.connected ? (
-													<Button
-														disabled={rowBusy}
-														size="sm"
-														variant="ghost"
-														onClick={() => void handleDisconnect(host.hostId, false)}
-													>
+													<Button disabled={rowBusy} size="sm" variant="ghost" onClick={() => void handleDisconnect(host.hostId, false)}>
 														<Unplug className="size-3.5" />
 														{t.t("adb_disconnect_button")}
 													</Button>
 												) : (
-													<Button
-														disabled={connectingBusy || rowBusy}
-														size="sm"
-														variant="secondary"
-														onClick={() => void handleConnect(host)}
-													>
+													<Button disabled={connectingBusy || rowBusy} size="sm" variant="secondary" onClick={() => void handleConnect(host)}>
 														<RefreshCw className="size-3" />
 														{t.t("adb_reconnect_button")}
 													</Button>
 												)}
 												{host.saved ? (
-													<Button
-														disabled={rowBusy}
-														size="sm"
-														variant="ghost"
-														onClick={() => void handleDisconnect(host.hostId, true)}
-													>
+													<Button disabled={rowBusy} size="sm" variant="ghost" onClick={() => void handleDisconnect(host.hostId, true)}>
 														<Trash2 className="size-3.5" />
 														{t.t("adb_forget_button")}
 													</Button>

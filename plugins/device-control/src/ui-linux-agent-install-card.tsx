@@ -71,12 +71,7 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 					</div>
 					<p className="text-xs text-muted-foreground">{t.t("ssh_install_command_hint")}</p>
 				</div>
-				<Button
-					disabled={busy || !props.enabled}
-					size="sm"
-					variant="secondary"
-					onClick={() => void generate()}
-				>
+				<Button disabled={busy || !props.enabled} size="sm" variant="secondary" onClick={() => void generate()}>
 					<RefreshCw className={`size-3 ${busy ? "animate-spin" : ""}`} />
 					{t.t("ssh_generate_install_command")}
 				</Button>

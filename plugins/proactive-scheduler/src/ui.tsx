@@ -141,16 +141,10 @@ function TaskRow({ onChanged, task }: { onChanged: () => Promise<void>; task: Sc
 				</Field>
 				{task.lastError === null ? null : <Alert tone="warning">{task.lastError}</Alert>}
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<Button leadingIcon={<Ban />} size="xs" variant="danger" onClick={() => void cancel()}>
+					<Button leadingIcon={<Ban />} size="sm" variant="danger" onClick={() => void cancel()}>
 						{t.t("task_cancel")}
 					</Button>
-					<Button
-						disabled={saving}
-						leadingIcon={<Save />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void updatePrompt()}
-					>
+					<Button disabled={saving} leadingIcon={<Save />} size="sm" variant="secondary" onClick={() => void updatePrompt()}>
 						{t.t("task_update_prompt")}
 					</Button>
 				</div>
@@ -322,13 +316,7 @@ function SchedulerPanel() {
 	return (
 		<PluginPage
 			actions={
-				<Button
-					disabled={loading}
-					leadingIcon={<RefreshCw />}
-					size="sm"
-					variant="secondary"
-					onClick={() => void refresh()}
-				>
+				<Button disabled={loading} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void refresh()}>
 					{t.t("refresh")}
 				</Button>
 			}
@@ -350,7 +338,7 @@ function SchedulerPanel() {
 					]}
 				/>
 				<div className="flex justify-end border-t border-border pt-3">
-					<Button leadingIcon={<Play />} size="sm" onClick={() => void runTick()}>
+					<Button variant="primary" leadingIcon={<Play />} size="sm" onClick={() => void runTick()}>
 						{t.t("tick")}
 					</Button>
 				</div>
@@ -413,16 +401,10 @@ function SchedulerPanel() {
 						<span className="text-xs text-muted-foreground">{t.t("policy_reset_arm")}</span>
 					</span>
 					<div className="flex gap-2">
-						<Button
-							disabled={!resetArmed}
-							leadingIcon={<Trash2 />}
-							size="sm"
-							variant="danger"
-							onClick={() => void resetPolicies()}
-						>
+						<Button disabled={!resetArmed} leadingIcon={<Trash2 />} size="sm" variant="danger" onClick={() => void resetPolicies()}>
 							{t.t("policy_reset")}
 						</Button>
-						<Button leadingIcon={<Save />} size="sm" onClick={() => void savePolicy()}>
+						<Button variant="primary" leadingIcon={<Save />} size="sm" onClick={() => void savePolicy()}>
 							{t.t("policy_save")}
 						</Button>
 					</div>
@@ -440,11 +422,7 @@ function SchedulerPanel() {
 					<Field label={t.t("task_delay")}>
 						<Input aria-label={t.t("task_delay")} type="number" value={createDelay} onValueChange={setCreateDelay} />
 					</Field>
-					<Button
-						disabled={createConversation.trim().length === 0 || createPrompt.trim().length === 0}
-						size="sm"
-						onClick={() => void createTask()}
-					>
+					<Button variant="primary" disabled={createConversation.trim().length === 0 || createPrompt.trim().length === 0} size="sm" onClick={() => void createTask()}>
 						{t.t("task_create")}
 					</Button>
 				</div>
@@ -469,12 +447,7 @@ function SchedulerPanel() {
 					<Field label={t.t("task_conversation")}>
 						<Input placeholder={t.t("conversation_placeholder")} aria-label={t.t("task_conversation")} value={simulateConversation} onValueChange={setSimulateConversation} />
 					</Field>
-					<Button
-						leadingIcon={<Play />}
-						size="sm"
-						variant="secondary"
-						onClick={() => void runSimulation()}
-					>
+					<Button leadingIcon={<Play />} size="sm" variant="secondary" onClick={() => void runSimulation()}>
 						{t.t("simulate_run")}
 					</Button>
 				</div>

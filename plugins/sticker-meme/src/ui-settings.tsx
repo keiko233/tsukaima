@@ -245,22 +245,10 @@ export function StickerSettingsPanel() {
 							} type="password" value={botToken} onValueChange={setBotToken} />
 					</Field>
 					<div className="flex flex-wrap gap-2">
-						<Button
-							disabled={savingToken || botToken.trim().length === 0}
-							leadingIcon={<Save />}
-							loading={savingToken}
-							size="sm"
-							onClick={() => void saveToken()}
-						>
+						<Button variant="primary" disabled={savingToken || botToken.trim().length === 0} leadingIcon={<Save />} loading={savingToken} size="sm" onClick={() => void saveToken()}>
 							{t.t("telegram_token_save")}
 						</Button>
-						<Button
-							disabled={savingToken || !tokenConfigured}
-							loading={savingToken}
-							size="sm"
-							variant="ghost"
-							onClick={() => void clearToken()}
-						>
+						<Button disabled={savingToken || !tokenConfigured} loading={savingToken} size="sm" variant="ghost" onClick={() => void clearToken()}>
 							{t.t("telegram_token_clear")}
 						</Button>
 					</div>
@@ -327,14 +315,7 @@ export function StickerSettingsPanel() {
 					{availableModels.length === 0 && !configuredCustom ? (
 						<div className="text-xs text-muted-foreground">{t.t("semantic_models_empty")}</div>
 					) : null}
-					<Button
-						disabled={savingModel}
-						leadingIcon={<Save />}
-						loading={savingModel}
-						size="sm"
-						variant="secondary"
-						onClick={() => void saveModelSettings()}
-					>
+					<Button disabled={savingModel} leadingIcon={<Save />} loading={savingModel} size="sm" variant="secondary" onClick={() => void saveModelSettings()}>
 						{t.t("semantic_model_save")}
 					</Button>
 					<PreferenceRow label={t.t("semantic_pack")}>
@@ -351,14 +332,7 @@ export function StickerSettingsPanel() {
 							</SelectContent>
 						</Select>
 					</PreferenceRow>
-					<Button
-						disabled={reclassifying || reclassifyPackId.length === 0}
-						leadingIcon={<Sparkles />}
-						loading={reclassifying}
-						size="sm"
-						variant="secondary"
-						onClick={() => void reclassify()}
-					>
+					<Button disabled={reclassifying || reclassifyPackId.length === 0} leadingIcon={<Sparkles />} loading={reclassifying} size="sm" variant="secondary" onClick={() => void reclassify()}>
 						{reclassifying ? t.t("semantic_reclassifying") : t.t("semantic_reclassify")}
 					</Button>
 					{reclassifyJob !== null && reclassifyJob.status === "running" ? (
@@ -396,23 +370,11 @@ export function StickerSettingsPanel() {
 						/>
 					</Field>
 					<div className="flex flex-wrap gap-2">
-						<Button
-							disabled={savingPrompt}
-							leadingIcon={<Save />}
-							loading={savingPrompt}
-							size="sm"
-							variant="secondary"
-							onClick={() => void savePromptSettings()}
-						>
+						<Button disabled={savingPrompt} leadingIcon={<Save />} loading={savingPrompt} size="sm" variant="secondary" onClick={() => void savePromptSettings()}>
 							{t.t("prompt_save")}
 						</Button>
 						{promptText.trim().length > 0 ? (
-							<Button
-								disabled={savingPrompt}
-								size="sm"
-								variant="ghost"
-								onClick={() => setPromptText("")}
-							>
+							<Button disabled={savingPrompt} size="sm" variant="ghost" onClick={() => setPromptText("")}>
 								{t.t("prompt_reset")}
 							</Button>
 						) : null}

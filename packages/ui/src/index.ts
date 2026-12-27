@@ -1,21 +1,7 @@
-export {
-	Button,
-	ButtonLink,
-	IconButton,
-	MagneticButton,
-	MetallicButton,
-	StatefulButton,
-} from "./components/motion/button/index.tsx";
-export type {
-	ButtonLinkProps,
-	ButtonProps,
-	ButtonSize,
-	ButtonVariant,
-	IconButtonProps,
-	MagneticButtonProps,
-	MetallicButtonProps,
-	StatefulButtonProps,
-} from "./components/motion/button/index.tsx";
+export { Button } from "./components/button.tsx";
+export type { ButtonProps, ButtonVariant, ControlSize } from "./components/button.tsx";
+export { IconButton } from "./components/icon-button.tsx";
+export type { IconButtonProps } from "./components/icon-button.tsx";
 export {
 	Card,
 	CardAction,
@@ -84,7 +70,6 @@ export { Spinner } from "./components/spinner.tsx";
 export type { SpinnerProps } from "./components/spinner.tsx";
 export { Kbd } from "./components/kbd.tsx";
 export type { KbdProps } from "./components/kbd.tsx";
-export type { ControlSize } from "./components/button.tsx";
 export {
 	Disclosure,
 	DisclosurePanel,

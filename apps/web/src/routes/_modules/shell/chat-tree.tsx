@@ -17,7 +17,7 @@ import {
 	MessageSquare,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
 import {
 	MorphPopover,
@@ -341,12 +341,7 @@ export function ChatTree({
 		<>
 			<div className="flex items-center justify-between px-3 pb-1">
 				<span className="text-base font-semibold">{m.tab_chats()}</span>
-				<Button
-					variant="ghost"
-					size="xs"
-					onClick={() => setNewChatOpen(true)}
-					className="h-7 gap-1 rounded-lg px-2 text-xs"
-				>
+				<Button variant="ghost" size="sm" onClick={() => setNewChatOpen(true)} className="h-7 gap-1 rounded-lg px-2 text-xs">
 					<Plus className="size-3.5" />
 					{m.new_chat()}
 				</Button>
@@ -359,7 +354,7 @@ export function ChatTree({
 				{visibleChats.length === 0 ? (
 					<SidebarEmpty
 						action={
-							<Button size="sm" variant="outline" onClick={() => setNewChatOpen(true)}>
+							<Button size="sm" variant="secondary" onClick={() => setNewChatOpen(true)}>
 								<MessageCirclePlus className="size-3.5" />
 								{m.new_chat()}
 							</Button>
@@ -493,20 +488,16 @@ export function ChatTree({
 					<Button variant="ghost" size="sm" onClick={() => setNewChatOpen(false)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						size="sm"
-						disabled={
+					<Button variant="primary" size="sm" disabled={
 							createChat.isPending ||
 							newChatTitle.trim().length === 0 ||
 							newChatSessionTitle.trim().length === 0
-						}
-						onClick={() =>
+						} onClick={() =>
 							createChat.mutate({
 								sessionTitle: newChatSessionTitle.trim(),
 								title: newChatTitle.trim(),
 							})
-						}
-					>
+						}>
 						{m.create()}
 					</Button>
 				</ModalActions>
@@ -527,17 +518,13 @@ export function ChatTree({
 					<Button variant="ghost" size="sm" onClick={() => setNewSessionChat(null)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						size="sm"
-						disabled={createSession.isPending || newSessionTitle.trim().length === 0}
-						onClick={() => {
+					<Button variant="primary" size="sm" disabled={createSession.isPending || newSessionTitle.trim().length === 0} onClick={() => {
 							if (newSessionChat === null) return;
 							createSession.mutate({
 								chatObjectId: newSessionChat.id,
 								title: newSessionTitle.trim(),
 							});
-						}}
-					>
+						}}>
 						{m.create()}
 					</Button>
 				</ModalActions>
@@ -557,17 +544,13 @@ export function ChatTree({
 					<Button variant="ghost" size="sm" onClick={() => setRenameSession(null)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						size="sm"
-						disabled={updateSession.isPending || renameTitle.trim().length === 0}
-						onClick={() => {
+					<Button variant="primary" size="sm" disabled={updateSession.isPending || renameTitle.trim().length === 0} onClick={() => {
 							if (renameSession === null) return;
 							updateSession.mutate({
 								sessionId: renameSession.id,
 								title: renameTitle.trim(),
 							});
-						}}
-					>
+						}}>
 						{m.rename()}
 					</Button>
 				</ModalActions>
@@ -586,23 +569,13 @@ export function ChatTree({
 				}
 			>
 				<ModalActions>
-					<Button
-						variant="ghost"
-						size="sm"
-						disabled={deleteSession.isPending}
-						onClick={() => setDeleteTarget(null)}
-					>
+					<Button variant="ghost" size="sm" disabled={deleteSession.isPending} onClick={() => setDeleteTarget(null)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						variant="danger"
-						size="sm"
-						disabled={deleteSession.isPending || deleteTarget === null}
-						onClick={() => {
+					<Button variant="danger" size="sm" disabled={deleteSession.isPending || deleteTarget === null} onClick={() => {
 							if (deleteTarget === null) return;
 							deleteSession.mutate({ sessionId: deleteTarget.id });
-						}}
-					>
+						}}>
 						{deleteSession.isPending
 							? m.delete_session_running()
 							: m.delete_session_confirm_action()}

@@ -4,7 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Database, Loader2, MessageSquare, ListTodo, X } from "lucide-react";
 import { useState } from "react";
 import type { SessionDetail, WorkspaceDetail, WorkspaceTodo } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/tabs";
 import { TodoList } from "@tsukaima/ui/components/agents/todo-list";
 import { orpc } from "@/lib/api";
@@ -89,7 +90,7 @@ function TagsEditor({ sessionId, tags }: { sessionId: string; tags: string[] }) 
 				aria-label={m.workspace_tags()}
 				className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			/>
-			<Button type="submit" size="xs" variant="ghost" disabled={update.isPending}>
+			<Button type="submit" size="sm" variant="ghost" disabled={update.isPending}>
 				{m.save()}
 			</Button>
 		</form>
@@ -127,16 +128,7 @@ export function WorkspaceInspectorTabs({
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
 				<h2 className="text-sm font-semibold text-ink">{m.inspector_title()}</h2>
 				{onClose ? (
-					<Button
-						type="button"
-						variant="ghost"
-						size="iconSm"
-						onClick={onClose}
-						aria-label={m.inspector_close()}
-						className="size-6 rounded-md text-muted-foreground hover:text-ink"
-					>
-						<X className="size-3" />
-					</Button>
+					<IconButton label={m.inspector_close()} type="button" size="sm" onClick={onClose} className="size-6 rounded-md text-muted-foreground hover:text-ink" icon={<X className="size-3" />} />
 				) : null}
 			</div>
 			<Tabs

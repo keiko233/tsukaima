@@ -9,7 +9,7 @@ import type {
 	PolicyRevision,
 	VoiceProfile,
 } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { orpc } from "@/lib/api";
@@ -126,13 +126,7 @@ export function SessionVoiceOverrideCard(props: {
 				</SelectContent>
 			</Select>
 
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				disabled={!dirty || saveOverride.isPending}
-				onClick={() => saveOverride.mutate()}
-			>
+			<Button type="button" size="sm" variant="secondary" disabled={!dirty || saveOverride.isPending} onClick={() => saveOverride.mutate()}>
 				{m.session_voice_save()}
 			</Button>
 		</section>

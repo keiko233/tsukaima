@@ -9,7 +9,7 @@ import {
 	SelectValue,
 } from "@tsukaima/ui/components/select";
 import { Switch } from "@tsukaima/ui/components/switch";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
 import { isPlainObject } from "es-toolkit";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -332,7 +332,7 @@ export function PluginConfigForm({
 							{labels.discard ?? "Discard"}
 						</Button>
 					) : null}
-					<Button disabled={!dirty || saving} size="sm" onClick={() => void save()}>
+					<Button variant="primary" disabled={!dirty || saving} size="sm" onClick={() => void save()}>
 						{labels.save ?? "Save"}
 					</Button>
 				</div>

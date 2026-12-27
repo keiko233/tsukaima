@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ModelCatalogEntry, ModelSelection, ThinkingLevel } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import {
 	Select,
 	SelectContent,
@@ -225,24 +225,18 @@ export function SessionModelView({
 					</span>
 					<div className="flex items-center gap-1.5">
 						{dirty ? (
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								disabled={save.isPending}
-								onClick={() => {
+							<Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => {
 									setModelDraft(
 										policy.data.policy.model === undefined
 											? INHERIT
 											: modelSelectionKey(policy.data.policy.model),
 									);
 									setThinkingDraft(policy.data.policy.thinking ?? INHERIT);
-								}}
-							>
+								}}>
 								{m.policy_reset_draft()}
 							</Button>
 						) : null}
-						<Button type="button" size="sm" disabled={!dirty || save.isPending} onClick={saveModel}>
+						<Button variant="primary" type="button" size="sm" disabled={!dirty || save.isPending} onClick={saveModel}>
 							{m.policy_save()}
 						</Button>
 					</div>

@@ -193,31 +193,14 @@ export function StickerLibraryPanel() {
 			actions={
 				<div className="flex flex-wrap items-center gap-2">
 					{activePack !== null ? (
-						<Button
-							leadingIcon={<Pencil />}
-							size="sm"
-							variant={editingPack ? "primary" : "secondary"}
-							onClick={() => setEditingPack((current) => !current)}
-						>
+						<Button leadingIcon={<Pencil />} size="sm" variant={editingPack ? "primary" : "secondary"} onClick={() => setEditingPack((current) => !current)}>
 							{editingPack ? t.t("pack_edit_done") : t.t("pack_edit_button")}
 						</Button>
 					) : null}
-					<Button
-						leadingIcon={<Upload />}
-						size="sm"
-						variant="secondary"
-						onClick={() => navigateTo("import")}
-					>
+					<Button leadingIcon={<Upload />} size="sm" variant="secondary" onClick={() => navigateTo("import")}>
 						{t.t("go_to_import")}
 					</Button>
-					<Button
-						disabled={loading}
-						leadingIcon={<RefreshCw />}
-						loading={loading}
-						size="sm"
-						variant="ghost"
-						onClick={() => void refresh()}
-					>
+					<Button disabled={loading} leadingIcon={<RefreshCw />} loading={loading} size="sm" variant="ghost" onClick={() => void refresh()}>
 						{t.t("refresh")}
 					</Button>
 				</div>

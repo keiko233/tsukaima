@@ -1,13 +1,13 @@
 "use client";
 
 import type {
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 	ConversationPolicy,
 	ModelCatalogEntry,
 	PersonaSummary,
 	PolicyRevision,
 } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
+import { Button } from "@tsukaima/ui/components/button";
 import { m } from "@/paraglide/messages";
 import {
 	Field,
@@ -89,17 +89,11 @@ function PolicyTabShell({
 						</span>
 						<div className="flex items-center gap-1.5">
 							{dirty && onDiscard ? (
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									disabled={saving}
-									onClick={onDiscard}
-								>
+								<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onDiscard}>
 									{m.policy_reset_draft()}
 								</Button>
 							) : null}
-							<Button type="button" size="sm" disabled={saving || saveDisabled} onClick={onSave}>
+							<Button variant="primary" type="button" size="sm" disabled={saving || saveDisabled} onClick={onSave}>
 								{m.policy_save()}
 							</Button>
 						</div>
@@ -524,21 +518,10 @@ export function PolicyPersonaTabView({
 					/>
 				</Field>
 				<div className="flex flex-wrap gap-2">
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={selectedPersona === undefined || savingPersona}
-						onClick={onSavePersona}
-					>
+					<Button type="button" variant="secondary" size="sm" disabled={selectedPersona === undefined || savingPersona} onClick={onSavePersona}>
 						{m.policy_save_persona()}
 					</Button>
-					<Button
-						type="button"
-						size="sm"
-						disabled={personaId.length === 0 || binding}
-						onClick={onBindPersona}
-					>
+					<Button variant="primary" type="button" size="sm" disabled={personaId.length === 0 || binding} onClick={onBindPersona}>
 						{m.policy_bind_persona()}
 					</Button>
 				</div>

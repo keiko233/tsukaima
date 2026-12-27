@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { Play, ShieldAlert, Square, VideoOff } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -101,13 +101,7 @@ function RealtimeCopilotPanelView(props: {
 			{selectorSlot}
 
 			<div className="flex items-center justify-between gap-2">
-				<Button
-					type="button"
-					size="sm"
-					variant={active ? "secondary" : "primary"}
-					disabled={actionDisabled}
-					onClick={() => (active ? session.stop() : onStart())}
-				>
+				<Button type="button" size="sm" variant={active ? "secondary" : "primary"} disabled={actionDisabled} onClick={() => (active ? session.stop() : onStart())}>
 					{active ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
 					{active ? m.realtime_copilot_stop() : m.realtime_copilot_start()}
 				</Button>

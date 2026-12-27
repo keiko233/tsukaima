@@ -2,7 +2,7 @@
 
 import type { MemoryRow } from "@tsukaima/contracts";
 import { NumberInput } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { m } from "@/paraglide/messages";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
 
@@ -102,7 +102,7 @@ export function MemoryEditModal({
 					<Button variant="ghost" onClick={onClose}>
 						{m.cancel()}
 					</Button>
-					<Button disabled={!dirty || !valid || saving} onClick={onSave}>
+					<Button variant="primary" disabled={!dirty || !valid || saving} onClick={onSave}>
 						{m.save()}
 					</Button>
 				</ModalActions>

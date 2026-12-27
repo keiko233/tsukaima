@@ -11,7 +11,7 @@ import {
 	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import {
@@ -101,35 +101,21 @@ function TemplateEditor({
 				</DisclosurePanel>
 			</Disclosure>
 			<ActionBar dirty={draft !== undefined}>
-				<Button
-					size="sm"
-					disabled={!draft || mutation.isPending}
-					onClick={() => {
+				<Button variant="primary" size="sm" disabled={!draft || mutation.isPending} onClick={() => {
 						if (draft !== undefined) {
 							mutation.mutate({ key: promptKey, expectedOverride: override, override: draft });
 						}
-					}}
-				>
+					}}>
 					{m.prompts_save()}
 				</Button>
-				<Button
-					size="sm"
-					variant="outline"
-					disabled={override === null || mutation.isPending}
-					onClick={() => setConfirmReset(true)}
-				>
+				<Button size="sm" variant="secondary" disabled={override === null || mutation.isPending} onClick={() => setConfirmReset(true)}>
 					{m.prompts_reset()}
 				</Button>
 				{draft && (
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={mutation.isPending}
-						onClick={() => {
+					<Button size="sm" variant="ghost" disabled={mutation.isPending} onClick={() => {
 							onDraftChange(undefined);
 							mutation.reset();
-						}}
-					>
+						}}>
 						{m.policy_reset_draft()}
 					</Button>
 				)}
@@ -189,10 +175,7 @@ function PersonaEditor({
 			<PersonaVoiceFields value={voiceDraft} onChange={onVoiceDraftChange} />
 			<PromptText label={m.prompts_persona()} value={nextPrompt} onChange={onDraftChange} />
 			<ActionBar dirty={dirty}>
-				<Button
-					size="sm"
-					disabled={!nextPrompt.trim() || !dirty || save.isPending}
-					onClick={() =>
+				<Button variant="primary" size="sm" disabled={!nextPrompt.trim() || !dirty || save.isPending} onClick={() =>
 						save.mutate({
 							id: persona.id,
 							name: persona.name,
@@ -201,29 +184,18 @@ function PersonaEditor({
 							summary: persona.summary,
 							voice: normalizePersonaVoiceDraft(voiceDraft),
 						})
-					}
-				>
+					}>
 					{m.prompts_save()}
 				</Button>
-				<Button
-					size="sm"
-					variant="outline"
-					disabled={isGlobal || bind.isPending}
-					onClick={() => setConfirmBind(true)}
-				>
+				<Button size="sm" variant="secondary" disabled={isGlobal || bind.isPending} onClick={() => setConfirmBind(true)}>
 					{m.prompts_bind_global()}
 				</Button>
 				{dirty && (
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={save.isPending}
-						onClick={() => {
+					<Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => {
 							onDraftChange(undefined);
 							onVoiceDraftChange(persona.voice);
 							save.reset();
-						}}
-					>
+						}}>
 						{m.policy_reset_draft()}
 					</Button>
 				)}
@@ -289,7 +261,7 @@ function NewPersona() {
 			<PersonaVoiceFields value={voice} onChange={setVoice} />
 			<PromptText label={m.prompts_persona()} value={prompt} onChange={setPrompt} />
 			<ActionBar dirty={name.trim().length > 0 || summary.trim().length > 0 || prompt.length > 0}>
-				<Button type="submit" size="sm" disabled={create.isPending || !prompt.trim()}>
+				<Button variant="primary" type="submit" size="sm" disabled={create.isPending || !prompt.trim()}>
 					{m.prompts_create_persona()}
 				</Button>
 			</ActionBar>

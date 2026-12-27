@@ -88,13 +88,10 @@ export type {
 	PluginUiModule,
 	ResolvedPluginUi,
 } from "./define.ts";
-export { Button, ButtonLink, IconButton } from "@tsukaima/ui/components/motion/button";
-export type {
-	ButtonProps,
-	ButtonSize,
-	ButtonVariant,
-	IconButtonProps,
-} from "@tsukaima/ui/components/motion/button";
+export { Button } from "@tsukaima/ui/components/button";
+export type { ButtonProps, ButtonVariant, ControlSize } from "@tsukaima/ui/components/button";
+export { IconButton } from "@tsukaima/ui/components/icon-button";
+export type { IconButtonProps } from "@tsukaima/ui/components/icon-button";
 export {
 	Card,
 	CardContent,
@@ -134,7 +131,6 @@ export {
 export type {
 	ChipMessages,
 	ChipProps,
-	ControlSize,
 	KbdProps,
 	NumberInputProps,
 	RadioGroupOption,

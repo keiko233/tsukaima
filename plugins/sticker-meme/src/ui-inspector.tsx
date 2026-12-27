@@ -191,7 +191,7 @@ export function StickerInspector(props: {
 						{item.score.toFixed(2)}
 					</div>
 				</div>
-				<Button aria-label={t.t("close")} size="xs" variant="ghost" onClick={onClose}>
+				<Button aria-label={t.t("close")} size="sm" variant="ghost" onClick={onClose}>
 					<X className="size-3.5" />
 				</Button>
 			</div>
@@ -259,23 +259,10 @@ export function StickerInspector(props: {
 			</div>
 
 			<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Save />}
-					loading={saving}
-					size="sm"
-					onClick={() => void save()}
-				>
+				<Button variant="primary" disabled={saving || deleting} leadingIcon={<Save />} loading={saving} size="sm" onClick={() => void save()}>
 					{t.t("item_save")}
 				</Button>
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Trash2 />}
-					loading={deleting}
-					size="sm"
-					variant={confirmDelete ? "danger" : "ghost"}
-					onClick={() => void deleteSticker()}
-				>
+				<Button disabled={saving || deleting} leadingIcon={<Trash2 />} loading={deleting} size="sm" variant={confirmDelete ? "danger" : "ghost"} onClick={() => void deleteSticker()}>
 					{deleting
 						? t.t("deleting")
 						: confirmDelete
@@ -373,23 +360,10 @@ export function PackHeaderEditor(props: {
 				/>
 			</PreferenceRow>
 			<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Save />}
-					loading={saving}
-					size="sm"
-					onClick={() => void savePack()}
-				>
+				<Button variant="primary" disabled={saving || deleting} leadingIcon={<Save />} loading={saving} size="sm" onClick={() => void savePack()}>
 					{t.t("save_pack")}
 				</Button>
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Trash2 />}
-					loading={deleting}
-					size="sm"
-					variant={confirmDelete ? "danger" : "ghost"}
-					onClick={() => void deletePack()}
-				>
+				<Button disabled={saving || deleting} leadingIcon={<Trash2 />} loading={deleting} size="sm" variant={confirmDelete ? "danger" : "ghost"} onClick={() => void deletePack()}>
 					{deleting
 						? t.t("deleting")
 						: confirmDelete

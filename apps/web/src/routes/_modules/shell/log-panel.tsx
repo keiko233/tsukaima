@@ -16,7 +16,8 @@ import {
 	type KeyboardEvent as ReactKeyboardEvent,
 	type PointerEvent,
 } from "react";
-import { Button, IconButton } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { Input } from "@tsukaima/ui/components/input";
 import {
 	Select,
@@ -190,32 +191,11 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 							))}
 						</SelectContent>
 					</Select>
-					<Button
-						aria-pressed={follow}
-						leadingIcon={<ArrowDownToLine />}
-						size="xs"
-						variant={follow ? "secondary" : "ghost"}
-						onClick={() => setFollow((value) => !value)}
-					>
+					<Button aria-pressed={follow} leadingIcon={<ArrowDownToLine />} size="sm" variant={follow ? "secondary" : "ghost"} onClick={() => setFollow((value) => !value)}>
 						<span className="hidden sm:inline">{m.diagnostics_logs_follow()}</span>
 					</Button>
-					<IconButton
-						label={m.diagnostics_logs_clear()}
-						className="size-7"
-						disabled={clearLogs.isPending || entries.length === 0}
-						size="sm"
-						onClick={() => clearLogs.mutate()}
-					>
-						<Trash2 />
-					</IconButton>
-					<IconButton
-						label={m.logs_close()}
-						className="size-7"
-						size="sm"
-						onClick={onClose}
-					>
-						<X />
-					</IconButton>
+					<IconButton label={m.diagnostics_logs_clear()} className="size-7" disabled={clearLogs.isPending || entries.length === 0} size="sm" onClick={() => clearLogs.mutate()} icon={<Trash2 />} />
+					<IconButton label={m.logs_close()} className="size-7" size="sm" onClick={onClose} icon={<X />} />
 				</div>
 			</header>
 			<div className="dark flex min-h-0 flex-1 flex-col bg-sidebar">

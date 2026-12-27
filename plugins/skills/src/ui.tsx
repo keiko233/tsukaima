@@ -114,7 +114,7 @@ function SkillRow({
 						)}
 					</div>
 				)}
-				<Button disabled={busy} size="xs" variant="secondary" onClick={onPreview}>
+				<Button disabled={busy} size="sm" variant="secondary" onClick={onPreview}>
 					{previewLabel}
 				</Button>
 			</div>
@@ -181,13 +181,7 @@ function SkillsPanel() {
 	return (
 		<PluginPage
 			actions={
-				<Button
-					disabled={busy}
-					leadingIcon={<RefreshCw />}
-					size="sm"
-					variant="secondary"
-					onClick={() => void rescan()}
-				>
+				<Button disabled={busy} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void rescan()}>
 					{t.t("rescan")}
 				</Button>
 			}

@@ -1,7 +1,7 @@
 "use client";
 
 import { Code2 } from "lucide-react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { m } from "@/paraglide/messages";
 import { ChatPage } from "../../(messaging)/_modules/chat-page";
 import { useShellNavigation } from "../../_modules/shell/admin-shell";
@@ -25,7 +25,7 @@ export function WorkspaceEmptyState() {
 					{m.workspace_welcome_description()}
 				</p>
 				{mobile ? (
-					<Button variant="outline" size="sm" className="mt-4" onClick={showSidebar}>
+					<Button variant="secondary" size="sm" className="mt-4" onClick={showSidebar}>
 						{m.topbar_back_to_sidebar()}
 					</Button>
 				) : null}

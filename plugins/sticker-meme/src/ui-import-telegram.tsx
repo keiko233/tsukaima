@@ -258,13 +258,7 @@ export function StickerTelegramImportTab(props: {
 						onCheckedChange={setBackgroundSemantic}
 					/>
 				</PreferenceRow>
-				<Button
-					disabled={telegramBusy || telegramUrl.trim().length === 0}
-					leadingIcon={<Send />}
-					loading={telegramBusy}
-					size="sm"
-					onClick={() => void importTelegram()}
-				>
+				<Button variant="primary" disabled={telegramBusy || telegramUrl.trim().length === 0} leadingIcon={<Send />} loading={telegramBusy} size="sm" onClick={() => void importTelegram()}>
 					{telegramBusy ? t.t("telegram_importing") : t.t("telegram_import_run")}
 				</Button>
 				{telegramProgress !== null && telegramProgress.status === "running" ? (

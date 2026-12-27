@@ -169,12 +169,7 @@ function DeviceOverviewPanel() {
 							{t.t("show_all_targets")}
 						</Button>
 					) : null}
-					<Button
-						disabled={stopping}
-						size="sm"
-						variant="danger"
-						onClick={() => void triggerEmergencyStop()}
-					>
+					<Button disabled={stopping} size="sm" variant="danger" onClick={() => void triggerEmergencyStop()}>
 						<OctagonAlert className="size-3.5" />
 						{t.t("emergency_stop")}
 					</Button>
@@ -231,11 +226,7 @@ function DeviceOverviewPanel() {
 											{t.t("builtin_host_badge")}
 										</span>
 									) : (
-										<Button
-											size="sm"
-											variant="ghost"
-											onClick={() => void disconnectNode(node.nodeId)}
-										>
+										<Button size="sm" variant="ghost" onClick={() => void disconnectNode(node.nodeId)}>
 											<Unplug className="size-3.5" />
 											{t.t("disconnect_node")}
 										</Button>

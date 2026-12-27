@@ -5,7 +5,8 @@ import { useParams } from "@tanstack/react-router";
 import { ChevronLeft, PanelRight } from "lucide-react";
 import { useState } from "react";
 import { TERMINAL_GOAL_STATUSES } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import {
 	Resizable,
 	ResizableHandle,
@@ -53,15 +54,7 @@ export function GoalDetailPage() {
 		<div className="flex h-full min-h-0 flex-col">
 			<header className="flex h-12 min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 sm:px-3.5">
 				{mobile ? (
-					<Button
-						variant="ghost"
-						size="icon"
-						onClick={showSidebar}
-						aria-label={m.topbar_back_to_sidebar()}
-						className="size-7 rounded-md"
-					>
-						<ChevronLeft className="size-4" />
-					</Button>
+					<IconButton label={m.topbar_back_to_sidebar()} size="md" onClick={showSidebar} className="size-7 rounded-md" icon={<ChevronLeft className="size-4" />} />
 				) : null}
 				<h1 className="min-w-0 shrink truncate text-base leading-6 font-semibold text-ink">
 					{goal.title}
@@ -75,16 +68,7 @@ export function GoalDetailPage() {
 				</span>
 				<div className="flex-1" />
 				<GoalControls goal={goal} />
-				<Button
-					type="button"
-					variant={open ? "secondary" : "ghost"}
-					size="xs"
-					className="h-7 shrink-0 gap-1 rounded-md px-1.5"
-					aria-pressed={open}
-					aria-label={m.inspector_action()}
-					title={m.inspector_action()}
-					onClick={toggleInspector}
-				>
+				<Button type="button" variant={open ? "secondary" : "ghost"} size="sm" className="h-7 shrink-0 gap-1 rounded-md px-1.5" aria-pressed={open} aria-label={m.inspector_action()} title={m.inspector_action()} onClick={toggleInspector}>
 					<PanelRight className="size-3.5" />
 				</Button>
 			</header>

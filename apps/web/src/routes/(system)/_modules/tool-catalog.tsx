@@ -222,34 +222,15 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 						</label>
 					</div>
 					<div className="flex flex-wrap items-center gap-2 pt-1">
-						<Button
-							disabled={!dirty || value.trim().length === 0}
-							leadingIcon={<Save />}
-							loading={save.isPending}
-							size="sm"
-							onClick={() =>
+						<Button variant="primary" disabled={!dirty || value.trim().length === 0} leadingIcon={<Save />} loading={save.isPending} size="sm" onClick={() =>
 								save.mutate({ compressedDescription: value.trim(), toolName: tool.name })
-							}
-						>
+							}>
 							{m.tools_compression_save_rewrite()}
 						</Button>
-						<Button
-							disabled={!canReset}
-							leadingIcon={<RotateCcw />}
-							loading={reset.isPending}
-							size="sm"
-							variant="outline"
-							onClick={() => reset.mutate({ toolName: tool.name })}
-						>
+						<Button disabled={!canReset} leadingIcon={<RotateCcw />} loading={reset.isPending} size="sm" variant="secondary" onClick={() => reset.mutate({ toolName: tool.name })}>
 							{m.tools_compression_reset_rewrite()}
 						</Button>
-						<Button
-							leadingIcon={<Sparkles />}
-							loading={spawn.isPending}
-							size="sm"
-							variant="outline"
-							onClick={() => spawn.mutate({ toolNames: [tool.name] })}
-						>
+						<Button leadingIcon={<Sparkles />} loading={spawn.isPending} size="sm" variant="secondary" onClick={() => spawn.mutate({ toolNames: [tool.name] })}>
 							{m.tools_compression_compress_agent()}
 						</Button>
 					</div>
@@ -300,25 +281,12 @@ export function ToolCatalog({
 			framed
 			actions={
 				<div className="flex flex-wrap items-center gap-2">
-					<Button
-						leadingIcon={<RefreshCw />}
-						loading={checking}
-						size="sm"
-						variant="outline"
-						onClick={onCheck}
-					>
+					<Button leadingIcon={<RefreshCw />} loading={checking} size="sm" variant="secondary" onClick={onCheck}>
 						{checking
 							? m.tools_compression_checking_updates()
 							: m.tools_compression_check_updates()}
 					</Button>
-					<Button
-						disabled={pendingCount === 0}
-						leadingIcon={<Sparkles />}
-						loading={spawningPending}
-						size="sm"
-						variant="outline"
-						onClick={onSpawnPending}
-					>
+					<Button disabled={pendingCount === 0} leadingIcon={<Sparkles />} loading={spawningPending} size="sm" variant="secondary" onClick={onSpawnPending}>
 						{spawningPending ? m.tools_compression_spawning() : m.tools_compression_spawn_pending()}
 					</Button>
 				</div>

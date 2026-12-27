@@ -77,20 +77,14 @@ export function DeviceTakeoverQuickBar(props: {
 				}}
 			>
 				<Input className="flex-1 text-xs" disabled={!interactive || acting} placeholder={t.t("console_text_placeholder")} value={textInput} onValueChange={setTextInput} />
-				<Button disabled={!interactive || acting || textInput.length === 0} size="sm" type="submit">
+				<Button variant="primary" disabled={!interactive || acting || textInput.length === 0} size="sm" type="submit">
 					<Send className="size-3.5" />
 					{t.t("console_send_text")}
 				</Button>
 			</form>
 
 			{quickKeys.map((item) => (
-				<Button
-					key={item.label}
-					disabled={!interactive}
-					size="sm"
-					variant={item.variant}
-					onClick={() => onDispatchSteps(item.steps)}
-				>
+				<Button key={item.label} disabled={!interactive} size="sm" variant={item.variant} onClick={() => onDispatchSteps(item.steps)}>
 					{item.label}
 				</Button>
 			))}
@@ -102,13 +96,7 @@ export function DeviceTakeoverQuickBar(props: {
 					["console_quick_tab", "Tab"],
 				] as const
 			).map(([labelKey, keyName]) => (
-				<Button
-					key={keyName}
-					disabled={!interactive}
-					size="sm"
-					variant="ghost"
-					onClick={() => onDispatchSteps([{ action: "press", key: keyName, kind: "keyboard" }])}
-				>
+				<Button key={keyName} disabled={!interactive} size="sm" variant="ghost" onClick={() => onDispatchSteps([{ action: "press", key: keyName, kind: "keyboard" }])}>
 					{t.t(labelKey)}
 				</Button>
 			))}

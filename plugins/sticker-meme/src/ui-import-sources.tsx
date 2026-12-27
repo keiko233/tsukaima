@@ -113,13 +113,7 @@ export function StickerUrlImportTab(props: {
 						<Input aria-label={t.t("url_import_emotions")} value={urlEmotions} onValueChange={setUrlEmotions} />
 					</Field>
 				</div>
-				<Button
-					disabled={importingUrl || stickerUrl.trim().length === 0}
-					leadingIcon={<Upload />}
-					loading={importingUrl}
-					size="sm"
-					onClick={() => void importFromUrl()}
-				>
+				<Button variant="primary" disabled={importingUrl || stickerUrl.trim().length === 0} leadingIcon={<Upload />} loading={importingUrl} size="sm" onClick={() => void importFromUrl()}>
 					{importingUrl ? t.t("url_import_running") : t.t("url_import_run")}
 				</Button>
 				{urlImportError !== null ? <Alert tone="danger">{urlImportError}</Alert> : null}
@@ -237,14 +231,7 @@ export function StickerQqStealTab(props: {
 							</SelectContent>
 						</Select>
 					</Field>
-					<Button
-						disabled={loadingQqMedia}
-						leadingIcon={<RefreshCw />}
-						loading={loadingQqMedia}
-						size="sm"
-						variant="secondary"
-						onClick={() => void loadQqMedia()}
-					>
+					<Button disabled={loadingQqMedia} leadingIcon={<RefreshCw />} loading={loadingQqMedia} size="sm" variant="secondary" onClick={() => void loadQqMedia()}>
 						{t.t("qq_steal_refresh")}
 					</Button>
 				</div>
@@ -274,14 +261,7 @@ export function StickerQqStealTab(props: {
 									<div className="truncate text-xs text-muted-foreground">
 										{entry.conversationTitle}
 									</div>
-									<Button
-										className="w-full"
-										disabled={entry.alreadyInLibrary || stealingMediaId !== null}
-										loading={isStealing}
-										size="xs"
-										variant={entry.alreadyInLibrary ? "ghost" : "secondary"}
-										onClick={() => void stealFromQq(entry)}
-									>
+									<Button className="w-full" disabled={entry.alreadyInLibrary || stealingMediaId !== null} loading={isStealing} size="sm" variant={entry.alreadyInLibrary ? "ghost" : "secondary"} onClick={() => void stealFromQq(entry)}>
 										{entry.alreadyInLibrary
 											? t.t("qq_steal_already")
 											: isStealing

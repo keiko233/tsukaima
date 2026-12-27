@@ -23,7 +23,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { m } from "@/paraglide/messages";
 import { toCompactSummary } from "./provider-draft";
 
@@ -37,13 +37,7 @@ function CapabilityToggle({
 	readonly onClick: () => void;
 }) {
 	return (
-		<Button
-			size="xs"
-			variant="ghost"
-			className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
-			aria-pressed={active}
-			onClick={onClick}
-		>
+		<Button size="sm" variant="ghost" className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink" aria-pressed={active} onClick={onClick}>
 			{label}
 		</Button>
 	);

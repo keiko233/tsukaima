@@ -245,40 +245,20 @@ export function DeviceTargetCard(props: {
 						<div className="flex items-center gap-1.5">
 							{canCaptureFrame ? (
 								<>
-									<Button
-										size="sm"
-										title={live ? t.t("viewer_live_off") : t.t("viewer_live_on")}
-										variant={live ? "secondary" : "ghost"}
-										onClick={toggleLive}
-									>
+									<Button size="sm" title={live ? t.t("viewer_live_off") : t.t("viewer_live_on")} variant={live ? "secondary" : "ghost"} onClick={toggleLive}>
 										{live ? <Video className="size-3.5" /> : <VideoOff className="size-3.5" />}
 									</Button>
-									<Button
-										size="sm"
-										title={t.t("preview_refresh")}
-										variant="ghost"
-										onClick={triggerRefresh}
-									>
+									<Button size="sm" title={t.t("preview_refresh")} variant="ghost" onClick={triggerRefresh}>
 										<RefreshCw className="size-3.5" />
 									</Button>
-									<Button
-										size="sm"
-										title={t.t("viewer_float")}
-										variant="ghost"
-										onClick={() => openFloatingViewer(target)}
-									>
+									<Button size="sm" title={t.t("viewer_float")} variant="ghost" onClick={() => openFloatingViewer(target)}>
 										<PictureInPicture2 className="size-3.5" />
 									</Button>
-									<Button
-										size="sm"
-										title={t.t("viewer_popout")}
-										variant="ghost"
-										onClick={() => {
+									<Button size="sm" title={t.t("viewer_popout")} variant="ghost" onClick={() => {
 											if (!openDeviceViewerPopup(target.targetId)) {
 												toast.error(t.t("action_failed"), t.t("viewer_popup_blocked"));
 											}
-										}}
-									>
+										}}>
 										<ExternalLink className="size-3.5" />
 									</Button>
 								</>

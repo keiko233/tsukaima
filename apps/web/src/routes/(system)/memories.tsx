@@ -38,13 +38,7 @@ function MemoriesWorkspaceRoute() {
 		<div className="min-h-0 flex-1 overflow-y-auto">
 			<div className="mx-auto w-full max-w-5xl px-4 pt-6 pb-16 sm:px-8 md:pt-10">
 				{mobile ? (
-					<Button
-						className="mb-3 -ml-2"
-						leadingIcon={<ArrowLeft />}
-						onClick={showSidebar}
-						size="sm"
-						variant="ghost"
-					>
+					<Button className="mb-3 -ml-2" leadingIcon={<ArrowLeft />} onClick={showSidebar} size="sm" variant="ghost">
 						{m.nav_memories()}
 					</Button>
 				) : null}

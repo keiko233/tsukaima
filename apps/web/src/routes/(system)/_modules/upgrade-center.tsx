@@ -12,7 +12,7 @@ import {
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
 import { orpc, type UpgradeCheck, type UpgradeRecord } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -264,32 +264,13 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 				</EditorialGroup>
 				<div className="flex flex-wrap items-center gap-2">
 					{fetchAction}
-					<Button
-						leadingIcon={<RefreshCw className={checking ? "animate-spin" : undefined} />}
-						size="sm"
-						variant="outline"
-						disabled={check.isFetching}
-						onClick={() => void check.refetch()}
-					>
+					<Button leadingIcon={<RefreshCw className={checking ? "animate-spin" : undefined} />} size="sm" variant="secondary" disabled={check.isFetching} onClick={() => void check.refetch()}>
 						{checking ? m.upgrade_checking() : m.upgrade_check()}
 					</Button>
-					<Button
-						disabled={!canStart}
-						leadingIcon={<GitBranch />}
-						size="sm"
-						loading={start.isPending}
-						onClick={() => setPendingAction("start")}
-					>
+					<Button variant="primary" disabled={!canStart} leadingIcon={<GitBranch />} size="sm" loading={start.isPending} onClick={() => setPendingAction("start")}>
 						{m.upgrade_start()}
 					</Button>
-					<Button
-						disabled={!canFinalize}
-						leadingIcon={<CheckCircle2 />}
-						size="sm"
-						variant="outline"
-						loading={finalize.isPending}
-						onClick={() => setPendingAction("finalize")}
-					>
+					<Button disabled={!canFinalize} leadingIcon={<CheckCircle2 />} size="sm" variant="secondary" loading={finalize.isPending} onClick={() => setPendingAction("finalize")}>
 						{m.upgrade_finalize()}
 					</Button>
 					<ConfirmDialog
@@ -339,16 +320,12 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 								label={m.upgrade_proposal_required()}
 							>
 								<div className="flex justify-end">
-									<Button
-										size="xs"
-										variant="outline"
-										onClick={() =>
+									<Button size="sm" variant="secondary" onClick={() =>
 											void navigate({
 												params: { sessionId: latest.workspaceSessionId ?? "" },
 												to: "/workspace/$sessionId",
 											})
-										}
-									>
+										}>
 										{m.upgrade_open_workspace()}
 									</Button>
 								</div>

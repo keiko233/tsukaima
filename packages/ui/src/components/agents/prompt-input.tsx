@@ -14,7 +14,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import {
 	MorphPopover,
 	MorphPopoverContent,
@@ -210,22 +210,13 @@ export function PromptInput({
 				{actions.length ? (
 					<MorphPopover open={actionsOpen} onOpenChange={setActionsOpen}>
 						<MorphPopoverTrigger>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								disabled={disabled || loading}
-								aria-label={t("addToPrompt")}
-								className="size-7 rounded-md"
-							>
-								<motion.span
+							<IconButton label={t("addToPrompt")} type="button" size="md" disabled={disabled || loading} className="size-7 rounded-md" icon={<motion.span
 									aria-hidden="true"
 									animate={{ rotate: actionsOpen ? 45 : 0 }}
 									transition={reduce ? { duration: 0 } : SPRING_SWAP}
 								>
 									<Plus className="size-4" />
-								</motion.span>
-							</Button>
+								</motion.span>} />
 						</MorphPopoverTrigger>
 
 						<MorphPopoverContent
@@ -309,15 +300,7 @@ export function PromptInput({
 					</Select>
 				) : null}
 
-				<Button
-					type={loading ? "button" : "submit"}
-					size="icon"
-					disabled={loading ? !onStop : !canSubmit}
-					aria-label={loading ? t("stop") : t("send")}
-					onClick={loading ? onStop : undefined}
-					className="ml-auto size-7 rounded-md"
-				>
-					<AnimatePresence initial={false} mode="popLayout">
+				<IconButton label={loading ? t("stop") : t("send")} type={loading ? "button" : "submit"} size="md" disabled={loading ? !onStop : !canSubmit} onClick={loading ? onStop : undefined} className="ml-auto size-7 rounded-md" icon={<AnimatePresence initial={false} mode="popLayout">
 						<motion.span
 							key={loading ? "stop" : "send"}
 							initial={reduce ? { opacity: 1 } : { opacity: 0, y: 3, scale: 0.8 }}
@@ -332,8 +315,7 @@ export function PromptInput({
 								<ArrowUp className="size-4" />
 							)}
 						</motion.span>
-					</AnimatePresence>
-				</Button>
+					</AnimatePresence>} />
 			</div>
 		</form>
 	);

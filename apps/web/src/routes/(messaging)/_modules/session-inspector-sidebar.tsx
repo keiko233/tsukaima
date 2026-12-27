@@ -17,7 +17,7 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -383,17 +383,7 @@ export function SessionInspectorSidebar({
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
 				<h2 className="text-base font-semibold text-ink">{m.inspector_title()}</h2>
 				{onClose ? (
-					<Button
-						type="button"
-						variant="ghost"
-						size="iconSm"
-						onClick={onClose}
-						aria-label={m.inspector_close()}
-						title={m.inspector_close()}
-						className="size-6 rounded-md text-muted-foreground hover:text-ink"
-					>
-						<X className="size-3" />
-					</Button>
+					<IconButton label={m.inspector_close()} type="button" size="sm" onClick={onClose} className="size-6 rounded-md text-muted-foreground hover:text-ink" icon={<X className="size-3" />} />
 				) : null}
 			</div>
 

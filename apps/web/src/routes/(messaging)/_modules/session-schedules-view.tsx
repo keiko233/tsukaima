@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { CalendarClock, Pause, Play, X } from "lucide-react";
 import { useState } from "react";
 import type { ScheduleSummary } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -105,34 +105,13 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 							</div>
 							<div className="flex shrink-0 gap-0.5">
 								{schedule.status === "active" ? (
-									<Button
-										size="iconSm"
-										variant="ghost"
-										aria-label={m.tasks_pause()}
-										onClick={() => pause.mutate({ scheduleId: schedule.id })}
-									>
-										<Pause className="size-3" />
-									</Button>
+									<IconButton label={m.tasks_pause()} size="sm" onClick={() => pause.mutate({ scheduleId: schedule.id })} icon={<Pause className="size-3" />} />
 								) : null}
 								{schedule.status === "paused" ? (
-									<Button
-										size="iconSm"
-										variant="ghost"
-										aria-label={m.tasks_resume()}
-										onClick={() => resume.mutate({ scheduleId: schedule.id })}
-									>
-										<Play className="size-3" />
-									</Button>
+									<IconButton label={m.tasks_resume()} size="sm" onClick={() => resume.mutate({ scheduleId: schedule.id })} icon={<Play className="size-3" />} />
 								) : null}
 								{schedule.status !== "cancelled" ? (
-									<Button
-										size="iconSm"
-										variant="ghost"
-										aria-label={m.tasks_cancel()}
-										onClick={() => setCancelTarget(schedule.id)}
-									>
-										<X className="size-3" />
-									</Button>
+									<IconButton label={m.tasks_cancel()} size="sm" onClick={() => setCancelTarget(schedule.id)} icon={<X className="size-3" />} />
 								) : null}
 							</div>
 						</div>

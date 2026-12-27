@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Field } from "@tsukaima/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey } from "@/lib/auth";
@@ -86,11 +86,7 @@ function LoginPage() {
 							<Input autoComplete="current-password" onValueChange={setPassword} type="password" value={password} />
 						</Field>
 						{errorText === null ? null : <p className="text-xs text-destructive">{errorText}</p>}
-						<Button
-							className="w-full"
-							disabled={login.isPending || username.trim() === "" || password === ""}
-							type="submit"
-						>
+						<Button variant="primary" className="w-full" disabled={login.isPending || username.trim() === "" || password === ""} type="submit">
 							{login.isPending ? m.auth_signing_in() : m.auth_sign_in_action()}
 						</Button>
 					</form>

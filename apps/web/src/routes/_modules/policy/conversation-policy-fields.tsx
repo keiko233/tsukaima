@@ -9,7 +9,7 @@ import {
 	NATIVE_DECISION_MODELS,
 	type ThinkingLevel,
 } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { SelectItem } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
 import { parseAllowedTools, parseStopSequences } from "./policy-draft";
@@ -546,15 +546,9 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 				<div className="flex flex-wrap gap-1.5">
 					{(Object.keys(conversationCompactionPresets) as ConversationCompactionPreset[]).map(
 						(id) => (
-							<Button
-								key={id}
-								type="button"
-								size="xs"
-								variant={presetActive(id) ? "secondary" : "outline"}
-								onClick={() =>
+							<Button key={id} type="button" size="sm" variant={presetActive(id) ? "secondary" : "secondary"} onClick={() =>
 									updateCompaction({ ...conversationCompactionPresets[id], enabled: true })
-								}
-							>
+								}>
 								{compactionPresetLabels[id]()}
 							</Button>
 						),

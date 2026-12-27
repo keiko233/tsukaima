@@ -50,11 +50,7 @@ function ConnectionPanel() {
 			actions={
 				<>
 					<StatusBadge state={statusState} label={statusLabel} />
-					<Button
-						disabled={busy}
-						size="sm"
-						variant="secondary"
-						onClick={async () => {
+					<Button disabled={busy} size="sm" variant="secondary" onClick={async () => {
 							setBusy(true);
 							try {
 								await rpc.call(rpcName("reconnect"));
@@ -65,8 +61,7 @@ function ConnectionPanel() {
 							} finally {
 								setBusy(false);
 							}
-						}}
-					>
+						}}>
 						{i18nValue.t("reconnect")}
 					</Button>
 				</>

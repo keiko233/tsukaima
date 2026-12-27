@@ -14,7 +14,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Play, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { orpc } from "@/lib/api";
@@ -156,13 +156,7 @@ export function PersonaVoiceFields(props: {
 					<Volume2 className="size-3.5 text-muted-foreground" />
 					{m.persona_voice_heading()}
 				</span>
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					disabled={previewing}
-					onClick={() => void handleAudition()}
-				>
+				<Button type="button" size="sm" variant="secondary" disabled={previewing} onClick={() => void handleAudition()}>
 					<Play className="size-3.5" />
 					{previewing ? m.persona_voice_previewing() : m.persona_voice_preview()}
 				</Button>

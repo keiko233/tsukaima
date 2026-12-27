@@ -58,16 +58,10 @@ function AlertBanner({
 				</span>
 			</p>
 			<div className="flex flex-wrap gap-2">
-				<Button
-					leadingIcon={<RefreshCw />}
-					loading={checking}
-					size="sm"
-					variant="outline"
-					onClick={onCheck}
-				>
+				<Button leadingIcon={<RefreshCw />} loading={checking} size="sm" variant="secondary" onClick={onCheck}>
 					{checking ? m.tools_compression_checking_updates() : m.tools_compression_check_updates()}
 				</Button>
-				<Button leadingIcon={<Sparkles />} loading={spawning} size="sm" onClick={onSpawn}>
+				<Button variant="primary" leadingIcon={<Sparkles />} loading={spawning} size="sm" onClick={onSpawn}>
 					{spawning ? m.tools_compression_spawning() : m.tools_compression_spawn_pending()}
 				</Button>
 			</div>

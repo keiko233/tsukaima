@@ -2,7 +2,8 @@
 
 import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { Input } from "@tsukaima/ui/components/input";
 import { Switch } from "@tsukaima/ui/components/switch";
 import {
@@ -110,24 +111,10 @@ export function CompactModelRow({
 						</Chip>
 					))}
 				</div>
-				<Button
-					size="xs"
-					variant="ghost"
-					aria-expanded={expanded}
-					leadingIcon={expanded ? <ChevronDown /> : <ChevronRight />}
-					onClick={onToggleExpanded}
-				>
+				<Button size="sm" variant="ghost" aria-expanded={expanded} leadingIcon={expanded ? <ChevronDown /> : <ChevronRight />} onClick={onToggleExpanded}>
 					{expanded ? hideDetailsLabel : detailsLabel}
 				</Button>
-				<Button
-					size="iconSm"
-					variant="ghost"
-					aria-label={removeLabel}
-					title={removeLabel}
-					onClick={onRemove}
-				>
-					<Trash2 />
-				</Button>
+				<IconButton label={removeLabel} size="sm" onClick={onRemove} icon={<Trash2 />} />
 			</div>
 			{expanded ? <div className="ms-1 mb-3 grid gap-3 py-3 ps-4">{children}</div> : null}
 		</div>
@@ -190,39 +177,25 @@ export function ModelListToolbar({
 			</div>
 			<div className="flex flex-wrap items-center gap-1">
 				{filters.map((filter) => (
-					<Button
-						key={filter.id}
-						size="xs"
-						variant="ghost"
-						aria-pressed={filter.id === activeFilter}
-						className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
-						onClick={() => onFilterChange(filter.id)}
-					>
+					<Button key={filter.id} size="sm" variant="ghost" aria-pressed={filter.id === activeFilter} className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink" onClick={() => onFilterChange(filter.id)}>
 						{filter.label}
 					</Button>
 				))}
 			</div>
 			<div className="flex flex-wrap items-center gap-1">
 				{(["none", "vendor", "modelType"] as const).map((option) => (
-					<Button
-						key={option}
-						size="xs"
-						variant="ghost"
-						aria-pressed={groupBy === option}
-						className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
-						onClick={() => onGroupByChange(option)}
-					>
+					<Button key={option} size="sm" variant="ghost" aria-pressed={groupBy === option} className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink" onClick={() => onGroupByChange(option)}>
 						{groupLabels[option]}
 					</Button>
 				))}
 				<div className="ms-auto flex flex-wrap items-center gap-1">
-					<Button size="xs" variant="outline" disabled={filteredCount === 0} onClick={onEnableAll}>
+					<Button size="sm" variant="secondary" disabled={filteredCount === 0} onClick={onEnableAll}>
 						{enableAllLabel}
 					</Button>
-					<Button size="xs" variant="outline" disabled={filteredCount === 0} onClick={onDisableAll}>
+					<Button size="sm" variant="secondary" disabled={filteredCount === 0} onClick={onDisableAll}>
 						{disableAllLabel}
 					</Button>
-					<Button size="xs" variant="ghost" onClick={onToggleExpandAll}>
+					<Button size="sm" variant="ghost" onClick={onToggleExpandAll}>
 						{allExpanded ? collapseAllLabel : expandAllLabel}
 					</Button>
 				</div>

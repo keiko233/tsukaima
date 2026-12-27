@@ -67,13 +67,7 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 				</span>
 			)}
 			{pinnable ? (
-				<Button
-					aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()}
-					aria-pressed={isPinned}
-					size="sm"
-					variant={isPinned ? "secondary" : "ghost"}
-					onClick={() => togglePinnedPlugin(plugin.id)}
-				>
+				<Button aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()} aria-pressed={isPinned} size="sm" variant={isPinned ? "secondary" : "ghost"} onClick={() => togglePinnedPlugin(plugin.id)}>
 					<Pin className="size-3.5" />
 				</Button>
 			) : null}

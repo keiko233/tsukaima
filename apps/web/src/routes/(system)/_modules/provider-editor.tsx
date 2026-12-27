@@ -21,7 +21,7 @@ import {
 	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -264,18 +264,13 @@ export function ProviderEditor({
 						<Input id={`${idPrefix}-api-key`} disabled={busy || draft.clearStoredKey} placeholder={apiKeyPlaceholder} type="password" value={draft.apiKeyInput} onValueChange={(value) => setDraft((current) => ({ ...current, apiKeyInput: value }))} />
 						{profile?.apiKeySource === "stored" ? (
 							<div className="flex justify-end">
-								<Button
-									size="xs"
-									variant="ghost"
-									disabled={busy}
-									onClick={() =>
+								<Button size="sm" variant="ghost" disabled={busy} onClick={() =>
 										setDraft((current) => ({
 											...current,
 											apiKeyInput: current.clearStoredKey ? current.apiKeyInput : "",
 											clearStoredKey: !current.clearStoredKey,
 										}))
-									}
-								>
+									}>
 									{draft.clearStoredKey
 										? m.settings_ai_providers_api_key_keep()
 										: m.settings_ai_providers_api_key_clear()}
@@ -289,13 +284,7 @@ export function ProviderEditor({
 			<EditorialGroup
 				title={m.settings_ai_providers_models_heading()}
 				actions={
-					<Button
-						size="xs"
-						variant="outline"
-						disabled={busy || discovering}
-						leadingIcon={<RefreshCw className={discovering ? "animate-spin" : undefined} />}
-						onClick={() => void handleDiscover()}
-					>
+					<Button size="sm" variant="secondary" disabled={busy || discovering} leadingIcon={<RefreshCw className={discovering ? "animate-spin" : undefined} />} onClick={() => void handleDiscover()}>
 						{discovering ? m.settings_ai_providers_discovering() : m.settings_ai_providers_discover()}
 					</Button>
 				}
@@ -303,13 +292,7 @@ export function ProviderEditor({
 				<div className="flex flex-col gap-3">
 					<div className="flex items-center gap-2">
 						<Input disabled={busy} placeholder={m.settings_ai_providers_manual_model_placeholder()} value={manualModelId} onValueChange={setManualModelId} />
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={busy || manualModelId.trim().length === 0}
-							leadingIcon={<Plus />}
-							onClick={handleAddManualModel}
-						>
+						<Button size="sm" variant="secondary" disabled={busy || manualModelId.trim().length === 0} leadingIcon={<Plus />} onClick={handleAddManualModel}>
 							{m.settings_ai_providers_add_model()}
 						</Button>
 					</div>
@@ -330,13 +313,7 @@ export function ProviderEditor({
 				onSave={() => void handleSave()}
 			>
 				{onDelete !== undefined ? (
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={busy}
-						leadingIcon={<Trash2 />}
-						onClick={() => setConfirmDelete(true)}
-					>
+					<Button size="sm" variant="ghost" disabled={busy} leadingIcon={<Trash2 />} onClick={() => setConfirmDelete(true)}>
 						{m.settings_ai_providers_delete()}
 					</Button>
 				) : null}
@@ -353,25 +330,13 @@ export function ProviderEditor({
 				description={m.settings_ai_providers_delete_confirm({ name: title })}
 			>
 				<ModalActions>
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						disabled={busy}
-						onClick={() => setConfirmDelete(false)}
-					>
+					<Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant="danger"
-						disabled={busy}
-						onClick={() => {
+					<Button type="button" size="sm" variant="danger" disabled={busy} onClick={() => {
 							setConfirmDelete(false);
 							onDelete?.();
-						}}
-					>
+						}}>
 						{m.settings_ai_providers_delete()}
 					</Button>
 				</ModalActions>

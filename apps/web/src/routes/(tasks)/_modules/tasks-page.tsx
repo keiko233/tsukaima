@@ -20,7 +20,7 @@ import type {
 	ScheduleSummary,
 } from "@tsukaima/contracts";
 import { Checkbox } from "@tsukaima/ui/components/checkbox";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
 import { Switch, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -189,13 +189,7 @@ export function TasksSidebar({
 				<Input aria-label={m.tasks_search()} placeholder={m.tasks_search()} value={search} onValueChange={setSearch} leadingIcon={<CalendarClock />} />
 				<div className="flex flex-wrap gap-0.5">
 					{(["upcoming", "overdue", "paused", "completed", "all"] as const).map((value) => (
-						<Button
-							key={value}
-							variant={filter === value ? "secondary" : "ghost"}
-							size="xs"
-							onClick={() => setFilter(value)}
-							className="h-6 rounded-md px-2 text-xs"
-						>
+						<Button key={value} variant={filter === value ? "secondary" : "ghost"} size="sm" onClick={() => setFilter(value)} className="h-6 rounded-md px-2 text-xs">
 							{value === "upcoming"
 								? m.tasks_filter_upcoming()
 								: value === "overdue"
@@ -210,15 +204,10 @@ export function TasksSidebar({
 				</div>
 			</div>
 			<div className="flex items-center justify-end px-2.5 pb-1 pt-0.5">
-				<Button
-					className="h-7 gap-0.5 rounded-md px-2 text-xs"
-					size="xs"
-					variant="outline"
-					onClick={() => {
+				<Button className="h-7 gap-0.5 rounded-md px-2 text-xs" size="sm" variant="secondary" onClick={() => {
 						onNavigate();
 						void navigate({ search: { create: true, tab: "schedules" }, to: "/tasks" });
-					}}
-				>
+					}}>
 					<Plus className="size-3" />
 					{m.tasks_new()}
 				</Button>
@@ -536,15 +525,12 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 				</p>
 			</div>
 			<ModalActions>
-				<Button
-					disabled={
+				<Button variant="primary" disabled={
 						create.isPending ||
 						title.trim().length === 0 ||
 						prompt.trim().length === 0 ||
 						targetSessionId.length === 0
-					}
-					size="sm"
-					onClick={() =>
+					} size="sm" onClick={() =>
 						create.mutate({
 							actionKind,
 							catchUp,
@@ -555,8 +541,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 							timeZone: timeZone.trim(),
 							title: title.trim(),
 						})
-					}
-				>
+					}>
 					{m.tasks_create()}
 				</Button>
 			</ModalActions>
@@ -593,7 +578,7 @@ export function TasksIndexPage() {
 		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-5 sm:px-5">
 			<div className="mb-4 flex items-center justify-between gap-2">
 				<h1 className="text-xl font-semibold text-ink">{m.tasks_title()}</h1>
-				<Button size="sm" onClick={() => setCreateOpen(true)}>
+				<Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
 					<Plus className="size-3.5" />
 					{m.tasks_new()}
 				</Button>
@@ -761,39 +746,35 @@ export function TaskDetailPage() {
 						{m.tasks_open_session()}
 					</Link>
 					{schedule.status === "active" ? (
-						<Button size="xs" variant="outline" onClick={() => pause.mutate({ scheduleId })}>
+						<Button size="sm" variant="secondary" onClick={() => pause.mutate({ scheduleId })}>
 							<Pause className="size-3" />
 							{m.tasks_pause()}
 						</Button>
 					) : null}
 					{schedule.status === "paused" ? (
-						<Button size="xs" variant="outline" onClick={() => resume.mutate({ scheduleId })}>
+						<Button size="sm" variant="secondary" onClick={() => resume.mutate({ scheduleId })}>
 							<Play className="size-3" />
 							{m.tasks_resume()}
 						</Button>
 					) : null}
 					{schedule.status !== "cancelled" ? (
-						<Button
-							size="xs"
-							variant="outline"
-							onClick={() => {
+						<Button size="sm" variant="secondary" onClick={() => {
 								setEditTitle(schedule.title);
 								setEditPrompt(schedule.prompt);
 								setEditOpen(true);
-							}}
-						>
+							}}>
 							<Pencil className="size-3" />
 							{m.tasks_edit()}
 						</Button>
 					) : null}
 					{schedule.status !== "cancelled" ? (
-						<Button size="xs" variant="outline" className="text-destructive" onClick={() => setCancelOpen(true)}>
+						<Button size="sm" variant="secondary" className="text-destructive" onClick={() => setCancelOpen(true)}>
 							<X className="size-3" />
 							{m.tasks_cancel()}
 						</Button>
 					) : null}
 					{editable ? (
-						<Button size="xs" onClick={() => runNow.mutate({ scheduleId })}>
+						<Button variant="primary" size="sm" onClick={() => runNow.mutate({ scheduleId })}>
 							<RotateCcw className="size-3" />
 							{m.tasks_run_now()}
 						</Button>
@@ -872,19 +853,15 @@ export function TaskDetailPage() {
 						<Button variant="ghost" size="sm" onClick={() => setEditOpen(false)}>
 							{m.cancel()}
 						</Button>
-						<Button
-							size="sm"
-							disabled={
+						<Button variant="primary" size="sm" disabled={
 								update.isPending || editTitle.trim().length === 0 || editPrompt.trim().length === 0
-							}
-							onClick={() =>
+							} onClick={() =>
 								update.mutate({
 									prompt: editPrompt.trim(),
 									scheduleId,
 									title: editTitle.trim(),
 								})
-							}
-						>
+							}>
 							{m.tasks_save()}
 						</Button>
 					</ModalActions>
@@ -900,12 +877,7 @@ export function TaskDetailPage() {
 					<Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						variant="danger"
-						size="sm"
-						disabled={cancel.isPending}
-						onClick={() => cancel.mutate({ confirm: true, scheduleId })}
-					>
+					<Button variant="danger" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate({ confirm: true, scheduleId })}>
 						{m.tasks_cancel()}
 					</Button>
 				</ModalActions>

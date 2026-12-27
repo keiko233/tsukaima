@@ -11,7 +11,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -263,23 +263,13 @@ export function MemoriesPage({
 					</div>
 				)}
 				<div className="flex flex-wrap items-end gap-2">
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={expire.isPending}
-						onClick={() => setExpireOpen(true)}
-					>
+					<Button variant="secondary" size="sm" disabled={expire.isPending} onClick={() => setExpireOpen(true)}>
 						<RefreshCw className="size-3.5" />
 						{m.memories_run_expiry()}
 					</Button>
 					<div className="flex flex-1 flex-wrap items-center gap-2">
 						<Input aria-label={m.memories_compact_conversation()} placeholder={m.memories_compact_conversation()} value={compactConversationId} onValueChange={setCompactConversationId} />
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={compact.isPending || compactConversationId.trim() === ""}
-							onClick={() => compact.mutate({ conversationId: compactConversationId.trim() })}
-						>
+						<Button variant="secondary" size="sm" disabled={compact.isPending || compactConversationId.trim() === ""} onClick={() => compact.mutate({ conversationId: compactConversationId.trim() })}>
 							{m.memories_compact()}
 						</Button>
 					</div>
@@ -294,21 +284,11 @@ export function MemoriesPage({
 							<>
 								{memory.status === "pending" ? (
 									<>
-										<Button
-											size="sm"
-											variant="ghost"
-											disabled={action.isPending || reject.isPending}
-											onClick={() => action.mutate({ id: memory.id })}
-										>
+										<Button size="sm" variant="ghost" disabled={action.isPending || reject.isPending} onClick={() => action.mutate({ id: memory.id })}>
 											<Check className="size-3.5" />
 											{m.memories_approve()}
 										</Button>
-										<Button
-											size="sm"
-											variant="ghost"
-											disabled={action.isPending || reject.isPending}
-											onClick={() => reject.mutate({ id: memory.id })}
-										>
+										<Button size="sm" variant="ghost" disabled={action.isPending || reject.isPending} onClick={() => reject.mutate({ id: memory.id })}>
 											<X className="size-3.5" />
 											{m.memories_reject()}
 										</Button>
@@ -317,21 +297,11 @@ export function MemoriesPage({
 								<Button size="sm" variant="ghost" onClick={() => openEdit(memory)}>
 									{m.memories_edit()}
 								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={pin.isPending}
-									onClick={() => pin.mutate({ id: memory.id, pinned: !memory.pinned })}
-								>
+								<Button size="sm" variant="ghost" disabled={pin.isPending} onClick={() => pin.mutate({ id: memory.id, pinned: !memory.pinned })}>
 									<Pin className="size-3.5" />
 									{memory.pinned ? m.memories_unpin() : m.memories_pin()}
 								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={memory.status === "revoked" || revoke.isPending}
-									onClick={() => setRevokeTarget(memory.id)}
-								>
+								<Button size="sm" variant="ghost" disabled={memory.status === "revoked" || revoke.isPending} onClick={() => setRevokeTarget(memory.id)}>
 									<Trash2 className="size-3.5" />
 									{m.memories_revoke()}
 								</Button>

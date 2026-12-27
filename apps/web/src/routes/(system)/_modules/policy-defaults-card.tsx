@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { type ConversationPolicy } from "@tsukaima/contracts";
 import { hasInvalidPolicyDraft, resetPolicySection } from "../../_modules/policy/policy-draft";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { EditorialGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -44,7 +44,7 @@ function PolicySection({
 				framed
 				title={title}
 				actions={
-					<Button type="button" variant="ghost" size="xs" onClick={onReset}>
+					<Button type="button" variant="ghost" size="sm" onClick={onReset}>
 						{m.settings_policy_defaults_reset_section()}
 					</Button>
 				}
@@ -257,13 +257,7 @@ export function PolicyDefaultsCard() {
 						}}
 						onSave={save}
 					>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={savePolicy.isPending || overrideAll.isPending || invalid}
-							onClick={() => setOverrideOpen(true)}
-						>
+						<Button type="button" variant="secondary" size="sm" disabled={savePolicy.isPending || overrideAll.isPending || invalid} onClick={() => setOverrideOpen(true)}>
 							{m.settings_policy_override_all()}
 						</Button>
 					</FormActionBar>
@@ -280,22 +274,10 @@ export function PolicyDefaultsCard() {
 					{m.settings_policy_override_all_warning()}
 				</p>
 				<ModalActions>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={overrideAll.isPending}
-						onClick={() => setOverrideOpen(false)}
-					>
+					<Button type="button" variant="ghost" size="sm" disabled={overrideAll.isPending} onClick={() => setOverrideOpen(false)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						type="button"
-						variant="danger"
-						size="sm"
-						loading={overrideAll.isPending}
-						onClick={overrideEveryConversation}
-					>
+					<Button type="button" variant="danger" size="sm" loading={overrideAll.isPending} onClick={overrideEveryConversation}>
 						{m.settings_policy_override_all_action()}
 					</Button>
 				</ModalActions>

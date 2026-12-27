@@ -3,7 +3,7 @@
 import { ChevronRight, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import type { SessionContextStats } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { InlineError } from "../../_modules/shell/primitives";
@@ -225,17 +225,7 @@ export function ContextPanelContent({
 				].filter((segment) => segment.tokens > 0);
 
 	const refreshButton = onRefresh ? (
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon"
-			onClick={onRefresh}
-			aria-label={m.context_refresh()}
-			title={m.context_refresh()}
-			className="size-7 rounded-md text-muted-foreground hover:text-ink"
-		>
-			<RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
-		</Button>
+		<IconButton label={m.context_refresh()} type="button" size="md" onClick={onRefresh} className="size-7 rounded-md text-muted-foreground hover:text-ink" icon={<RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />} />
 	) : null;
 
 	return (
@@ -248,17 +238,7 @@ export function ContextPanelContent({
 					<div className="flex items-center gap-0.5">
 						{refreshButton}
 						{onClose ? (
-							<Button
-								type="button"
-								variant="ghost"
-								size="iconSm"
-								onClick={onClose}
-								aria-label={m.context_close()}
-								title={m.context_close()}
-								className="size-6 rounded-md text-muted-foreground hover:text-ink"
-							>
-								<X className="size-3" />
-							</Button>
+							<IconButton label={m.context_close()} type="button" size="sm" onClick={onClose} className="size-6 rounded-md text-muted-foreground hover:text-ink" icon={<X className="size-3" />} />
 						) : null}
 					</div>
 				</div>

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogIn, LogOut } from "lucide-react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
 import { orpc, type GitHubLoginStart, type GitHubRun, type GitHubStatus } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -105,13 +105,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 					hint={<span className="font-mono tabular-nums">{meta}</span>}
 				>
 					<div className="flex justify-end">
-						<Button
-							leadingIcon={<LogOut />}
-							loading={logout.isPending}
-							size="sm"
-							variant="outline"
-							onClick={() => logout.mutate()}
-						>
+						<Button leadingIcon={<LogOut />} loading={logout.isPending} size="sm" variant="secondary" onClick={() => logout.mutate()}>
 							{m.github_logout()}
 						</Button>
 					</div>
@@ -147,13 +141,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 	}
 
 	return loginRow(
-		<Button
-			leadingIcon={<LogIn />}
-			loading={start.isPending}
-			size="sm"
-			variant="primary"
-			onClick={() => start.mutate()}
-		>
+		<Button leadingIcon={<LogIn />} loading={start.isPending} size="sm" variant="primary" onClick={() => start.mutate()}>
 			{m.github_login_start()}
 		</Button>,
 		m.github_login_help(),

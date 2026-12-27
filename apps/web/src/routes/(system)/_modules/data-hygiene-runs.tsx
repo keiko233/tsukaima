@@ -156,30 +156,13 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 				</div>
 			</EditorialGroup>
 			<div className="flex flex-wrap gap-2">
-				<Button
-					leadingIcon={<RefreshCw />}
-					loading={check.isPending}
-					size="sm"
-					variant="outline"
-					onClick={() => check.mutate()}
-				>
+				<Button leadingIcon={<RefreshCw />} loading={check.isPending} size="sm" variant="secondary" onClick={() => check.mutate()}>
 					{m.hygiene_check()}
 				</Button>
-				<Button
-					leadingIcon={<Sparkles />}
-					loading={deterministic.isPending}
-					size="sm"
-					variant="outline"
-					onClick={() => deterministic.mutate(deterministicInput)}
-				>
+				<Button leadingIcon={<Sparkles />} loading={deterministic.isPending} size="sm" variant="secondary" onClick={() => deterministic.mutate(deterministicInput)}>
 					{m.hygiene_deterministic()}
 				</Button>
-				<Button
-					leadingIcon={<Wrench />}
-					loading={spawn.isPending}
-					size="sm"
-					onClick={() => spawn.mutate(spawnInput)}
-				>
+				<Button variant="primary" leadingIcon={<Wrench />} loading={spawn.isPending} size="sm" onClick={() => spawn.mutate(spawnInput)}>
 					{m.hygiene_spawn()}
 				</Button>
 			</div>

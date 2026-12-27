@@ -342,7 +342,7 @@ function ImageGenerationPanel() {
 					<Input id={`${formId}-max-count`} value={form.maxCount} onValueChange={(value) => set("maxCount", value)} />
 				</PreferenceRow>
 				<div className="mt-3 flex justify-end">
-					<Button disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
+					<Button variant="primary" disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
 						{t.t("save")}
 					</Button>
 				</div>
@@ -353,13 +353,7 @@ function ImageGenerationPanel() {
 					<span className="text-xs text-muted-foreground">
 						{t.t("models_count", { count: models.length })}
 					</span>
-					<Button
-						disabled={loadingModels}
-						leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void loadModels()}
-					>
+					<Button disabled={loadingModels} leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadModels()}>
 						{t.t("refresh_models")}
 					</Button>
 				</div>

@@ -4,7 +4,7 @@ import { AtSign, CornerDownRight, ListEnd, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PromptInput } from "@tsukaima/ui/components/agents/prompt-input";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import {
 	Select,
 	SelectContent,
@@ -129,21 +129,10 @@ export function MessageComposer({
 
 	const referencePicker = (
 		<div className="relative">
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon"
-				disabled={disabled || sending}
-				aria-label={m.workspace_reference_insert()}
-				title={m.workspace_reference_insert()}
-				onClick={() => {
+			<IconButton label={m.workspace_reference_insert()} type="button" size="md" disabled={disabled || sending} onClick={() => {
 					setReferenceOpen((current) => !current);
 					requestAnimationFrame(() => referenceInputRef.current?.focus());
-				}}
-				className="size-7 rounded-md"
-			>
-				<AtSign className="size-4" />
-			</Button>
+				}} className="size-7 rounded-md" icon={<AtSign className="size-4" />} />
 			{referenceOpen ? (
 				<div className="absolute bottom-9 left-0 z-30 w-72 rounded-lg border border-border bg-card p-1.5 shadow-floating">
 					<input

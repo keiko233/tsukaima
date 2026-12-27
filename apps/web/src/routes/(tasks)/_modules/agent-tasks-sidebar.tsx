@@ -10,7 +10,7 @@ import {
 	type AgentTaskDriver,
 	type AgentTaskStatus,
 } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import {
@@ -102,18 +102,11 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 				</div>
 				<div className="flex flex-wrap gap-0.5">
 					{STATUS_FILTERS.map((status) => (
-						<Button
-							key={status}
-							type="button"
-							size="xs"
-							variant={
+						<Button key={status} type="button" size="sm" variant={
 								(status === "all" ? !search.status : search.status === status)
 									? "secondary"
 									: "ghost"
-							}
-							onClick={() => patchSearch({ status: status === "all" ? undefined : status })}
-							className="h-6 rounded-md px-2 text-xs"
-						>
+							} onClick={() => patchSearch({ status: status === "all" ? undefined : status })} className="h-6 rounded-md px-2 text-xs">
 							{status === "all" ? m.agent_tasks_filter_all() : agentTaskStatusLabel(status)}
 						</Button>
 					))}
