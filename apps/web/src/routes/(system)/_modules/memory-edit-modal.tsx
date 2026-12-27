@@ -1,10 +1,10 @@
 "use client";
 
 import type { MemoryRow } from "@tsukaima/contracts";
+import { NumberInput } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { m } from "@/paraglide/messages";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
-import { NumberField } from "../../_modules/ui/number-field";
 
 const fieldClass =
 	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -72,15 +72,16 @@ export function MemoryEditModal({
 				<div className="grid gap-3 sm:grid-cols-2">
 					<label className="flex flex-col gap-1.5 text-xs font-medium">
 						<span>{m.memories_field_importance()}</span>
-						<NumberField
-							className={fieldClass}
+						<NumberInput
+							className="w-full"
 							id="memory-importance"
 							invalid={!valid}
 							min={0}
 							max={1}
 							step={0.05}
+							unit=""
 							value={importance}
-							onChange={onImportanceChange}
+							onValueChange={onImportanceChange}
 						/>
 					</label>
 					<label className="flex flex-col gap-1.5 text-xs font-medium">
