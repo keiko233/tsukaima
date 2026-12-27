@@ -3,16 +3,20 @@ import { isPlainObject } from "es-toolkit";
 import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
 import { DeviceAgentInstallIngress } from "./agent-install-ingress.ts";
 import { parseDeviceControlConfig } from "./config.ts";
+import type { CloudPrecisionGroundingPorts } from "./cloud-precision-grounding.ts";
+import { CrossStepTaintFence } from "./cross-step-taint-fence.ts";
 import { DeviceFrameHub } from "./frame-hub.ts";
 import { HostAdbManager, type HostAdbManagerOptions } from "./host-adb-manager.ts";
 import { HostSshManager, type HostSshManagerOptions } from "./host-ssh-manager.ts";
 import { LiveConsoleIngressController } from "./live-console-ingress.ts";
 import { deviceControlManifest } from "./manifest.ts";
 import { registerDeviceControlRpc } from "./rpc.ts";
+import type { ExecModeGateRequest } from "./safety/exec-mode-gate.ts";
 import { DeviceStreamRelayHub } from "./stream-relay.ts";
 import { registerDeviceAccessibilityTool } from "./tools/a11y-tools.ts";
 import { registerDeviceActAndAutopilotTools } from "./tools/act-and-autopilot-tools.ts";
 import { registerDeviceExecTool } from "./tools/exec-tools.ts";
+import { registerDeviceGroundAndActTool } from "./tools/ground-and-act-tools.ts";
 import { registerDeviceObserveTools } from "./tools/observe-tools.ts";
 import { DeviceGatewayService } from "./ws-gateway.ts";
 
@@ -43,6 +47,8 @@ export {
 	DEVICE_FENCE_STATE_RPC,
 	DEVICE_FRAME_INGRESS_SUBPATH,
 	DEVICE_GOAL_OBSERVE_RPC,
+	DEVICE_GROUND_AND_ACT_MODEL_NAME,
+	DEVICE_GROUND_AND_ACT_TOOL,
 	DEVICE_HEALTH_INGRESS_SUBPATH,
 	DEVICE_ISSUE_TOKEN_RPC,
 	DEVICE_LIST_MODEL_NAME,
@@ -161,10 +167,19 @@ export {
 	resolveActionStepsWithSnapshot,
 	type IngestObservationOptions,
 } from "./media-ingest.ts";
+export {
+	resolveCloudPrecisionGrounding,
+	type CloudPrecisionGroundingPorts,
+} from "./cloud-precision-grounding.ts";
+export { CrossStepTaintFence } from "./cross-step-taint-fence.ts";
+export { evaluateExecModeGate, type ExecModeGateRequest } from "./safety/exec-mode-gate.ts";
 export { registerDeviceControlRpc, renderDeviceTurnContextHint } from "./rpc.ts";
 
 export interface DeviceControlPluginOptions extends HostAdbManagerOptions {
+	readonly cloudGroundingPorts?: CloudPrecisionGroundingPorts;
+	readonly execModeGateProvider?: (targetId: string) => ExecModeGateRequest | undefined;
 	readonly ssh?: HostSshManagerOptions;
+	readonly taintFence?: CrossStepTaintFence;
 }
 
 interface Runtime {
@@ -292,10 +307,18 @@ export function createDeviceControlPlugin(
 			});
 			const hostAdb = new HostAdbManager(context, gateway, config, options);
 			const hostSsh = new HostSshManager(context, gateway, config, options.ssh);
-			registerDeviceObserveTools(context, gateway);
+			const taintFence = options.taintFence ?? new CrossStepTaintFence();
+			registerDeviceObserveTools(context, gateway, taintFence);
 			registerDeviceAccessibilityTool(context, gateway);
-			registerDeviceActAndAutopilotTools(context, gateway);
-			registerDeviceExecTool(context, gateway);
+			registerDeviceActAndAutopilotTools(context, gateway, taintFence);
+			registerDeviceGroundAndActTool(context, gateway, {
+				cloudGroundingPorts: options.cloudGroundingPorts,
+				taintFence,
+			});
+			registerDeviceExecTool(context, gateway, {
+				execModeGateProvider: options.execModeGateProvider,
+				taintFence,
+			});
 			registerDeviceControlRpc(context, gateway, hostAdb, hostSsh, frameHub, agentInstallIngress);
 			await gateway.start();
 			consoleIngress.start();

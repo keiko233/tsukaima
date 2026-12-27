@@ -5,7 +5,12 @@ import {
 	deviceWatcherConditionSchema,
 } from "@tsukaima/contracts";
 import type { PluginContext, PluginTool, ToolInvocationContext, ToolResult } from "@tsukaima/sdk";
-import { ingestObservationResult, resolveActionStepsWithSnapshot } from "../media-ingest.ts";
+import type { CrossStepTaintFence } from "../cross-step-taint-fence.ts";
+import {
+	formatCompactUiTree,
+	ingestObservationResult,
+	resolveActionStepsWithSnapshot,
+} from "../media-ingest.ts";
 import { computeUiTreeDiff } from "../ui-quiescence.ts";
 import {
 	DEVICE_ACT_MODEL_NAME,
@@ -41,14 +46,12 @@ async function recordAudit(
 	try {
 		await context.audit?.record({
 			action,
-			...(invocation.senderPlatformId === undefined
-				? {}
-				: { actorId: invocation.senderPlatformId }),
+			...(invocation.senderPlatformId ? { actorId: invocation.senderPlatformId } : {}),
 			actorKind: invocation.senderPlatformId === undefined ? "agent" : "user",
-			...(payload === undefined ? {} : { payload }),
-			...(reason === undefined ? {} : { reason }),
+			...(payload ? { payload } : {}),
+			...(reason ? { reason } : {}),
 			result,
-			...(targetId === undefined ? {} : { targetId }),
+			...(targetId ? { targetId } : {}),
 			targetKind: "device",
 		});
 	} catch {}
@@ -68,6 +71,7 @@ function defaultTargetId(
 export function registerDeviceActAndAutopilotTools(
 	context: PluginContext,
 	gateway: DeviceGatewayService,
+	taintFence?: CrossStepTaintFence,
 ): void {
 	const actTool: PluginTool = {
 		description:
@@ -84,13 +88,24 @@ export function registerDeviceActAndAutopilotTools(
 				return jsonText({ error: "invalid_act_request", issues: parsed.error.issues });
 			}
 			const hasSystemIntent = parsed.data.steps.some((step) => step.kind === "system");
-			for (const check of [
+			const sessionId = invocation.conversationId ?? invocation.senderPlatformId ?? "default";
+			const checks = [
 				evaluateCallerAuthorization(invocation, gateway.config, hasSystemIntent),
 				evaluateHumanYieldFence(located.target),
 				evaluateTargetAppFence(located.target.activeApp, gateway.config),
 				evaluateStepIntentFence(parsed.data.steps, gateway.config),
-			]) {
+			];
+			if (taintFence)
+				checks.push(
+					taintFence.evaluateSink({
+						actionKind: "device_act",
+						sessionId,
+						steps: parsed.data.steps,
+					}),
+				);
+			for (const check of checks) {
 				if (!check.allowed) {
+					const d = check.detail === undefined ? undefined : { detail: check.detail };
 					await recordAudit(
 						context,
 						invocation,
@@ -98,7 +113,7 @@ export function registerDeviceActAndAutopilotTools(
 						"denied",
 						targetId,
 						check.reason,
-						check.detail === undefined ? undefined : { detail: check.detail },
+						d,
 					);
 					return jsonText({ detail: check.detail, error: check.reason, targetId });
 				}
@@ -131,19 +146,15 @@ export function registerDeviceActAndAutopilotTools(
 				let observation = outcome.observation;
 				if (parsed.data.observeAfter && observation?.frame === undefined) {
 					try {
-						observation = await gateway.observe(
-							{
-								includeFrame: true,
-								includeUiTree: true,
-								maxUiNodes: 80,
-								somGrid: true,
-								targetId,
-							},
-							invocation.signal,
-						);
+						const opts = { includeFrame: true, includeUiTree: true, maxUiNodes: 80, somGrid: true };
+						observation = await gateway.observe({ ...opts, targetId }, invocation.signal);
 					} catch {}
 				}
 				if (observation !== undefined) {
+					const compactTree =
+						observation.compactTree ??
+						(observation.uiNodes ? formatCompactUiTree(observation.uiNodes) : undefined);
+					taintFence?.observeSurface({ activeApp: observation.activeApp, compactTree, sessionId });
 					const lastActionTrail = gateway.consumeOrPeekActionTrail(targetId);
 					const ingested = await ingestObservationResult(
 						context,

@@ -27,6 +27,8 @@ export const CHAT_STEP_WRAP_UP_PROMPT =
 export const DEVICE_LOOP_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"device_observe",
 	"device_act",
+	"device_ground_and_act",
+	"device_servo_drag",
 	"device_a11y",
 	"device_watch",
 	"device_policy",
@@ -37,6 +39,8 @@ export const DEVICE_LOOP_TOOL_NAMES: ReadonlySet<string> = new Set([
 const DEVICE_LOOP_CANONICAL_SUFFIXES = [
 	".observe",
 	".act",
+	".ground_and_act",
+	".servo_drag",
 	".a11y",
 	".watch",
 	".policy",

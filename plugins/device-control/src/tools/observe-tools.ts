@@ -1,6 +1,7 @@
 import { deviceObserveOptionsSchema } from "@tsukaima/contracts";
 import type { PluginContext, PluginTool, ToolResult } from "@tsukaima/sdk";
-import { ingestObservationResult } from "../media-ingest.ts";
+import type { CrossStepTaintFence } from "../cross-step-taint-fence.ts";
+import { formatCompactUiTree, ingestObservationResult } from "../media-ingest.ts";
 import {
 	DEVICE_LIST_MODEL_NAME,
 	DEVICE_LIST_TOOL,
@@ -16,6 +17,7 @@ const jsonText = (value: unknown): ToolResult => ({
 export function registerDeviceObserveTools(
 	context: PluginContext,
 	gateway: DeviceGatewayService,
+	taintFence?: CrossStepTaintFence,
 ): void {
 	const listTool: PluginTool = {
 		description:
@@ -78,6 +80,16 @@ export function registerDeviceObserveTools(
 			}
 			try {
 				const observation = await gateway.observe(parsed.data, invocation.signal);
+				const sessionId = invocation.conversationId ?? invocation.senderPlatformId ?? "default";
+				taintFence?.observeSurface({
+					activeApp: observation.activeApp,
+					compactTree:
+						observation.compactTree ??
+						(observation.uiNodes !== undefined
+							? formatCompactUiTree(observation.uiNodes)
+							: undefined),
+					sessionId,
+				});
 				const includeInlineImage = input.includeInlineImage !== false;
 				const lastActionTrail = gateway.consumeOrPeekActionTrail(rawTargetId);
 				const targetResolution = gateway.findTarget(rawTargetId)?.target.resolution;

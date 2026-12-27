@@ -1,8 +1,17 @@
 import { deviceExecRequestSchema } from "@tsukaima/contracts";
 import type { PluginContext, PluginTool, ToolInvocationContext, ToolResult } from "@tsukaima/sdk";
+import type { CrossStepTaintFence } from "../cross-step-taint-fence.ts";
 import { DEVICE_EXEC_MODEL_NAME, DEVICE_EXEC_TOOL } from "../manifest.ts";
 import { evaluateCallerAuthorization } from "../policy-fence.ts";
+import { evaluateExecModeGate, type ExecModeGateRequest } from "../safety/exec-mode-gate.ts";
 import type { DeviceGatewayService } from "../ws-gateway.ts";
+
+export interface RegisterExecToolOptions {
+	readonly execModeGateProvider?:
+		| ((targetId: string) => ExecModeGateRequest | undefined)
+		| undefined;
+	readonly taintFence?: CrossStepTaintFence | undefined;
+}
 
 const jsonText = (value: unknown): ToolResult => ({
 	content: [{ text: typeof value === "string" ? value : JSON.stringify(value), type: "text" }],
@@ -50,6 +59,7 @@ function resolveDefaultShellTargetId(
 export function registerDeviceExecTool(
 	context: PluginContext,
 	gateway: DeviceGatewayService,
+	options?: RegisterExecToolOptions,
 ): void {
 	const execTool: PluginTool = {
 		description:
@@ -111,6 +121,46 @@ export function registerDeviceExecTool(
 			const parsed = deviceExecRequestSchema.safeParse({ ...input, targetId });
 			if (!parsed.success) {
 				return jsonText({ error: "invalid_exec_request", issues: parsed.error.issues });
+			}
+
+			const sessionId = invocation.conversationId ?? invocation.senderPlatformId ?? "default";
+			const taintDecision = options?.taintFence?.evaluateSink({
+				actionKind: "device_exec",
+				commandText: parsed.data.command,
+				sessionId,
+			});
+			if (taintDecision !== undefined && !taintDecision.allowed) {
+				const reason = taintDecision.reason ?? "taint_review_required";
+				await recordExecAudit(
+					context,
+					invocation,
+					"denied",
+					targetId,
+					reason,
+					taintDecision.detail === undefined ? undefined : { detail: taintDecision.detail },
+				);
+				return jsonText({
+					...(taintDecision.detail === undefined ? {} : { detail: taintDecision.detail }),
+					error: reason,
+					targetId,
+				});
+			}
+
+			const gateReq = options?.execModeGateProvider?.(targetId);
+			if (gateReq !== undefined) {
+				const gate = evaluateExecModeGate(gateReq);
+				if (!gate.allowed) {
+					await recordExecAudit(context, invocation, "denied", targetId, gate.code, {
+						detail: gate.reason,
+						planeId: gate.planeId,
+					});
+					return jsonText({
+						code: gate.code,
+						detail: gate.reason,
+						error: "exec_mode_gated",
+						targetId,
+					});
+				}
 			}
 
 			try {
