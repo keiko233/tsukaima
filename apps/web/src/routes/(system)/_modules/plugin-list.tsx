@@ -6,7 +6,7 @@ import { Pin, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PluginUiSurface } from "@tsukaima/sdk/ui";
 import { Button, Skeleton } from "@tsukaima/sdk/ui";
-import { EditorialGroup, Switch } from "@tsukaima/ui";
+import { PageHeader, SettingsGroup, Switch } from "@tsukaima/ui";
 import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc, type PluginRow } from "@/lib/api";
@@ -14,7 +14,6 @@ import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { PluginPanelIconGlyph } from "../../_modules/shell/plugin-icon";
-import { SystemPage } from "./page-header";
 import {
 	isPluginPinnable,
 	PLUGIN_SURFACE_ORDER,
@@ -117,12 +116,13 @@ export function PluginListPage({
 	return (
 		<div className="min-h-0 flex-1 overflow-y-auto">
 			<div className="mx-auto w-full max-w-4xl px-4 pt-6 pb-16 sm:px-8 md:pt-10">
-				<SystemPage
-					title={title}
-					actions={
-						<Input aria-label={m.plugins_search_placeholder()} placeholder={m.plugins_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
-					}
-				>
+				<div className="flex flex-col gap-6">
+					<PageHeader
+						title={title}
+						actions={
+							<Input aria-label={m.plugins_search_placeholder()} placeholder={m.plugins_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
+						}
+					/>
 					{pluginsQuery.isPending ? (
 						<div className="flex flex-col gap-2">
 							<Skeleton className="h-14 w-full" />
@@ -137,15 +137,15 @@ export function PluginListPage({
 					) : (
 						<div className="flex flex-col gap-8">
 							{grouped.map(({ rows, surface }) => (
-								<EditorialGroup framed key={surface} title={pluginSurfaceLabel(surface)}>
+								<SettingsGroup key={surface} title={pluginSurfaceLabel(surface)}>
 									{rows.map((plugin) => (
 										<PluginRowItem key={plugin.id} plugin={plugin} />
 									))}
-								</EditorialGroup>
+								</SettingsGroup>
 							))}
 						</div>
 					)}
-				</SystemPage>
+				</div>
 			</div>
 		</div>
 	);

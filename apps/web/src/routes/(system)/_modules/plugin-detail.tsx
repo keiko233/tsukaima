@@ -14,7 +14,7 @@ import {
 	Skeleton,
 	UiComponentRenderer,
 } from "@tsukaima/sdk/ui";
-import { EditorialGroup, Switch, PreferenceRow } from "@tsukaima/ui";
+import { SettingsGroup, Switch, PreferenceRow } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import type { PluginUiDefinition } from "@tsukaima/sdk";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
@@ -241,13 +241,13 @@ export function PluginDetail({
 				{ui.state === "loading" ? <Skeleton className="h-40 w-full" /> : null}
 
 				{needsWarning && !confirmed ? (
-					<EditorialGroup framed>
+					<SettingsGroup>
 						<PreferenceRow label={m.plugins_control_panel()}>
 							<Button size="sm" variant="secondary" onClick={() => setWarningOpen(true)}>
 								{m.plugins_open()}
 							</Button>
 						</PreferenceRow>
-					</EditorialGroup>
+					</SettingsGroup>
 				) : null}
 
 				{showPanels && ui.state === "ready" ? (
@@ -264,7 +264,7 @@ export function PluginDetail({
 				) : null}
 
 				{panelOwnsConfig ? null : (
-					<EditorialGroup framed title={m.plugins_config_title()}>
+					<SettingsGroup title={m.plugins_config_title()}>
 						<div className="py-3">
 							<PluginConfigForm
 								labels={{
@@ -285,11 +285,11 @@ export function PluginDetail({
 								value={plugin.config}
 							/>
 						</div>
-					</EditorialGroup>
+					</SettingsGroup>
 				)}
 
 				{plugin.ui.length > 0 && ui.state !== "ready" ? (
-					<EditorialGroup framed title={m.plugins_declarative_ui()}>
+					<SettingsGroup title={m.plugins_declarative_ui()}>
 						<div className="flex flex-col gap-3 py-3">
 							{plugin.ui.map((definition) => (
 								<UiComponentRenderer
@@ -301,7 +301,7 @@ export function PluginDetail({
 								/>
 							))}
 						</div>
-					</EditorialGroup>
+					</SettingsGroup>
 				) : null}
 
 				<PluginCapabilitiesSection plugin={plugin} />

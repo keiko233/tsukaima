@@ -3,7 +3,7 @@
 import type { ToolCallState } from "@tanstack/ai";
 import { Check, ChevronDown, Circle, Loader2, Pause, X } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
-import { AgentDisclosure } from "@tsukaima/ui/components/agents/agent-disclosure";
+import { Disclosure, DisclosurePanel } from "@tsukaima/ui/components/disclosure";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { ExpandableText, isLongText } from "./expandable-text";
@@ -201,7 +201,8 @@ export function ToolCallRow({
 				<span className={headerClass}>{header}</span>
 			)}
 			{expandable ? (
-				<AgentDisclosure id={contentId} open={open} className="w-full">
+				<Disclosure open={open} className="w-full">
+					<DisclosurePanel id={contentId} keepMounted className="py-0 ps-0">
 					<div className="mt-0.5 flex w-full flex-col gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-left text-xs leading-5">
 						{args.length > 0 ? (
 							<section className="flex min-w-0 flex-col gap-0.5">
@@ -250,7 +251,8 @@ export function ToolCallRow({
 							</section>
 						) : null}
 					</div>
-				</AgentDisclosure>
+					</DisclosurePanel>
+				</Disclosure>
 			) : null}
 		</div>
 	);

@@ -2,9 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { Box, Code2, Loader2, Plus, Wrench } from "lucide-react";
+import { Box, Code2, Loader2, Plus, Search, Wrench } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/button";
+import { Button, EmptyState, ErrorState, Input, ListRow, ListRowIconTile } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -14,7 +14,6 @@ import {
 } from "@/lib/workspace-status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp, previewText } from "../lib/format";
-import { IconTile, InlineError, SidebarEmpty, SidebarSearch, rowClass } from "./primitives";
 
 export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const toast = useToast();
@@ -59,61 +58,51 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 						{m.workspace_new()}
 					</Button>
 				</div>
-				<SidebarSearch label={m.search_workspaces()} value={search} onChange={setSearch} />
+				<Input aria-label={m.search_workspaces()} placeholder={m.search_workspaces()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
 				{workspaces.isPending ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.loading()}</div>
 				) : workspaces.isError ? (
-					<InlineError
-						message={workspaces.error.message}
+					<ErrorState
+						variant="row"
+						title={workspaces.error.message}
 						onRetry={() => void workspaces.refetch()}
-						retryLabel={m.retry()}
 					/>
 				) : visible.length === 0 ? (
-					<SidebarEmpty
+					<EmptyState
 						action={
 							<Button size="sm" variant="secondary" disabled={createWorkspace.isPending} onClick={() => createWorkspace.mutate({})}>
 								<Plus className="size-3.5" />
 								{m.workspace_new()}
 							</Button>
 						}
-						icon={Code2}
+						icon={<Code2 />}
 						title={query.length > 0 ? m.workspaces_no_results() : m.workspaces_empty_title()}
 					/>
 				) : (
-					visible.map((workspace) => {
-						const active = activeSessionId === workspace.id;
-						return (
-							<button
-								key={workspace.id}
-								type="button"
-								aria-current={active ? "page" : undefined}
-								onClick={() => {
-									onNavigate();
-									void navigate({
-										params: { sessionId: workspace.id },
-										to: "/workspace/$sessionId",
-									});
-								}}
-								className={rowClass(active)}
-							>
-								<IconTile
-									icon={
-										workspace.workspaceKind === "sandbox"
-											? Box
-											: workspace.workspaceKind === "maintenance"
-												? Wrench
-												: Code2
-									}
-								/>
-								<span className="min-w-0 flex-1">
-									<span className="flex items-baseline justify-between gap-2">
-										<span className="truncate text-sm font-medium">{workspace.title}</span>
-										{isWorkspaceStatusActive(workspace.taskStatus) ? (
+					<ul className="flex flex-col gap-0.5">
+						{visible.map((workspace) => {
+							const active = activeSessionId === workspace.id;
+							const Icon =
+								workspace.workspaceKind === "sandbox"
+									? Box
+									: workspace.workspaceKind === "maintenance"
+										? Wrench
+										: Code2;
+							return (
+								<ListRow
+									key={workspace.id}
+									selected={active}
+									leading={<ListRowIconTile icon={<Icon />} />}
+									title={workspace.title}
+									description={previewText(workspace.latestMessage?.contentText, m.workspaces_empty_preview())}
+									meta={formatTimestamp(workspace.updatedAt)}
+									status={
+										isWorkspaceStatusActive(workspace.taskStatus) ? (
 											<Loader2
 												aria-label={workspaceStatusLabel(workspace.taskStatus)}
-												className="size-3 shrink-0 animate-spin self-center text-muted-foreground"
+												className="size-3 shrink-0 animate-spin text-muted-foreground"
 											/>
 										) : workspace.taskStatus === "failed" ||
 										  workspace.taskStatus === "awaiting_approval" ? (
@@ -125,19 +114,24 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 											>
 												{workspaceStatusLabel(workspace.taskStatus)}
 											</span>
-										) : (
-											<span className="shrink-0 font-mono text-xs text-muted-foreground">
-												{formatTimestamp(workspace.updatedAt)}
-											</span>
-										)}
-									</span>
-									<span className="block truncate text-xs text-muted-foreground">
-										{previewText(workspace.latestMessage?.contentText, m.workspaces_empty_preview())}
-									</span>
-								</span>
-							</button>
-						);
-					})
+										) : undefined
+									}
+									render={
+										<button
+											type="button"
+											onClick={() => {
+												onNavigate();
+												void navigate({
+													params: { sessionId: workspace.id },
+													to: "/workspace/$sessionId",
+												});
+											}}
+										/>
+									}
+								/>
+							);
+						})}
+					</ul>
 				)}
 			</div>
 		</div>

@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type ConversationPolicy } from "@tsukaima/contracts";
 import { hasInvalidPolicyDraft, resetPolicySection } from "../../_modules/policy/policy-draft";
 import { Button } from "@tsukaima/ui/components/button";
-import { EditorialGroup } from "@tsukaima/ui";
+import { ErrorState, SettingsGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -23,7 +23,6 @@ import {
 	PolicyWorkspaceDelegationField,
 } from "../../_modules/policy/conversation-policy-fields";
 import { toPolicyPatch } from "../../_modules/policy/policy-patch";
-import { InlineError } from "../../_modules/shell/primitives";
 import { FormActionBar } from "../../_modules/ui/form-action-bar";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
 
@@ -40,8 +39,8 @@ function PolicySection({
 }) {
 	return (
 		<div id={id} tabIndex={-1} className="scroll-mt-16">
-			<EditorialGroup
-				framed
+			<SettingsGroup
+			
 				title={title}
 				actions={
 					<Button type="button" variant="ghost" size="sm" onClick={onReset}>
@@ -50,7 +49,7 @@ function PolicySection({
 				}
 			>
 				{children}
-			</EditorialGroup>
+			</SettingsGroup>
 		</div>
 	);
 }
@@ -105,10 +104,10 @@ export function PolicyDefaultsCard() {
 
 	if (policyQuery.isError) {
 		return (
-			<InlineError
-				message={policyQuery.error.message}
+			<ErrorState
+				variant="row"
+				title={policyQuery.error.message}
 				onRetry={() => void policyQuery.refetch()}
-				retryLabel={m.retry()}
 			/>
 		);
 	}

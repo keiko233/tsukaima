@@ -1,10 +1,11 @@
 "use client";
 
+import { Search } from "lucide-react";
 import { useState } from "react";
+import { Input } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { ChatTree } from "./chat-tree";
-import { SidebarSearch } from "./primitives";
 
 type ChatFilter = "active" | "archived" | "all";
 
@@ -23,7 +24,7 @@ export function ChatSidebar({ onNavigate }: { onNavigate: () => void }) {
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
-				<SidebarSearch label={m.search_chats()} value={search} onChange={setSearch} />
+				<Input aria-label={m.search_chats()} placeholder={m.search_chats()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 				<div className="flex items-center gap-1">
 					{FILTERS.map((value) => (
 						<button

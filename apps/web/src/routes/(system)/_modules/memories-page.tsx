@@ -16,11 +16,11 @@ import { Input } from "@tsukaima/ui/components/input";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { PageHeader } from "@tsukaima/ui";
 import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 import { MemoryEditModal } from "./memory-edit-modal";
 import { ProjectFilterChip } from "./memories-project-filter";
 import { MemoryRows } from "./memory-rows";
-import { SystemPage } from "./page-header";
 
 const SCOPES: readonly MemoryScope[] = [
 	"global",
@@ -355,9 +355,10 @@ export function MemoriesPage({
 
 	if (embedded) return <div className="flex flex-col gap-4">{body}</div>;
 	return (
-		<SystemPage description={m.memories_description()} title={m.nav_memories()}>
+		<div className="flex flex-col gap-6">
+			<PageHeader title={m.nav_memories()} meta={[m.memories_description()]} />
 			{body}
-		</SystemPage>
+		</div>
 	);
 }
 

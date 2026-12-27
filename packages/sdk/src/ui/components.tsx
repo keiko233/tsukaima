@@ -1,9 +1,15 @@
 "use client";
 
-import { EditorialGroup } from "@tsukaima/ui/components/editorial/group";
-import { KpiStrip } from "@tsukaima/ui/components/editorial/kpi-strip";
+import { Banner } from "@tsukaima/ui/components/banner";
+import { CodeBlock as UiCodeBlock } from "@tsukaima/ui/components/code-block";
+import { EmptyState as UiEmptyState } from "@tsukaima/ui/components/empty-state";
+import { KeyValue } from "@tsukaima/ui/components/key-value";
+import { Meter } from "@tsukaima/ui/components/meter";
+import { PageHeader } from "@tsukaima/ui/components/page-header";
+import { SettingsGroup } from "@tsukaima/ui/components/settings-group";
+import { Skeleton as UiSkeleton } from "@tsukaima/ui/components/skeleton";
+import { Toolbar } from "@tsukaima/ui/components/toolbar";
 import { cn } from "@tsukaima/ui/lib/utils";
-import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { Children, isValidElement, type ComponentPropsWithRef, type ReactNode } from "react";
 
 export function PluginPage({
@@ -21,12 +27,23 @@ export function PluginPage({
 }) {
 	return (
 		<section className="flex flex-col gap-5">
-			<h2 className={embedded ? "sr-only" : "font-semibold text-xl text-ink"}>{title}</h2>
-			{(description != null || actions != null) && (
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					{description != null && <p className="text-base text-muted-foreground">{description}</p>}
-					{actions != null && <div className="ms-auto flex items-center gap-2">{actions}</div>}
-				</div>
+			{embedded ? (
+				<>
+					<h2 className="sr-only">{title}</h2>
+					{(description != null || actions != null) && (
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							{description != null && <p className="text-base text-muted-foreground">{description}</p>}
+							{actions != null && <div className="ms-auto flex items-center gap-2">{actions}</div>}
+						</div>
+					)}
+				</>
+			) : (
+				<PageHeader
+					headingLevel={2}
+					title={title}
+					{...(description == null ? {} : { meta: [description] })}
+					{...(actions == null ? {} : { actions })}
+				/>
 			)}
 			{children}
 		</section>
@@ -47,19 +64,27 @@ export function PluginSection({
 	className?: string;
 }) {
 	return (
-		<EditorialGroup
+		<SettingsGroup
 			title={title}
 			description={description}
 			actions={actions}
 			className={className}
 		>
 			{children}
-		</EditorialGroup>
+		</SettingsGroup>
 	);
 }
 
-export function PluginToolbar({ children }: { children: ReactNode }) {
-	return <div className="flex flex-wrap items-center gap-2">{children}</div>;
+export function PluginToolbar({
+	label = "Toolbar",
+	trailing,
+	children,
+}: {
+	label?: string;
+	trailing?: ReactNode;
+	children: ReactNode;
+}) {
+	return <Toolbar label={label} leading={children} trailing={trailing} />;
 }
 
 export function ProgressBar({
@@ -71,44 +96,49 @@ export function ProgressBar({
 	total?: number;
 	label?: string;
 }) {
-	const ratio = total === undefined || total <= 0 ? 0 : Math.min(1, Math.max(0, current / total));
+	const valueText = total === undefined ? String(current) : `${current} / ${total}`;
 	return (
-		<div className="flex flex-col gap-1.5">
-			<div className="flex items-center justify-between text-xs text-muted-foreground">
-				<span>{label}</span>
-				<span className="font-mono tabular-nums">
-					{total === undefined ? current : `${current} / ${total}`}
-				</span>
-			</div>
-			<div
-				role="progressbar"
-				aria-label={label}
-				aria-valuemax={total}
-				aria-valuemin={0}
-				aria-valuenow={current}
-				className="h-1 overflow-hidden bg-sunk"
-			>
-				<div
-					className="h-full bg-ink transition-[width] duration-300"
-					style={{ width: `${ratio * 100}%` }}
-				/>
-			</div>
-		</div>
+		<Meter
+			label={label ?? ""}
+			kind="progress"
+			value={total === undefined ? undefined : current}
+			max={total ?? 100}
+			size={4}
+			valueText={valueText}
+		/>
 	);
 }
 
+function toKeyValueItems(
+	items: readonly { readonly id?: string; readonly label: ReactNode; readonly value: ReactNode }[],
+) {
+	return Children.toArray(
+		items.map((item) => item.label),
+	).map((_, index) => {
+		const item = items[index]!;
+		const id =
+			item.id ?? (isValidElement(item.label) ? String(item.label.key ?? index) : `${index}-${String(item.label)}`);
+		return { id, label: item.label, value: item.value };
+	});
+}
+
 export function Stat({ label, value }: { label: ReactNode; value: ReactNode }) {
-	return <KpiStrip items={[{ label, value }]} className="grid-cols-1" />;
+	return <KeyValue items={[{ id: "stat", label, value, mono: true }]} />;
 }
 
 export function StatGrid({
 	items,
 	className,
 }: {
-	items: readonly { readonly label: ReactNode; readonly value: ReactNode }[];
+	items: readonly { readonly id?: string; readonly label: ReactNode; readonly value: ReactNode }[];
 	className?: string;
 }) {
-	return <KpiStrip items={items} {...(className === undefined ? {} : { className })} />;
+	return (
+		<KeyValue
+			items={toKeyValueItems(items).map((item) => ({ ...item, mono: true }))}
+			className={className}
+		/>
+	);
 }
 
 export function KeyValueList({
@@ -118,24 +148,7 @@ export function KeyValueList({
 	items: readonly { readonly id?: string; readonly label: ReactNode; readonly value: ReactNode }[];
 	className?: string;
 }) {
-	return (
-		<dl className={cn("grid text-base sm:grid-cols-[minmax(7rem,auto)_1fr]", className)}>
-			{Children.toArray(
-				items.map(({ id, label, value }) => {
-					const key = id ?? (isValidElement(label) ? label.key : String(label));
-					return (
-						<div
-							key={key ?? undefined}
-							className="grid gap-x-4 gap-y-1 border-b border-border py-2 last:border-b-0 sm:col-span-2 sm:grid-cols-subgrid"
-						>
-							<dt className="text-muted-foreground">{label}</dt>
-							<dd className="min-w-0 break-words">{value}</dd>
-						</div>
-					);
-				}),
-			)}
-		</dl>
-	);
+	return <KeyValue items={toKeyValueItems(items)} className={className} />;
 }
 
 export function EmptyState({
@@ -150,84 +163,56 @@ export function EmptyState({
 	action?: ReactNode;
 }) {
 	return (
-		<div className="grid place-items-center border-t border-border px-6 py-10 text-center">
-			<div className="flex max-w-md flex-col gap-2">
-				{icon ? <div className="mx-auto text-muted-foreground">{icon}</div> : null}
-				<div className="font-semibold text-lg text-ink">{title}</div>
-				{description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
-				{action ? <div>{action}</div> : null}
-			</div>
-		</div>
+		<UiEmptyState
+			{...(icon === undefined ? {} : { icon })}
+			title={title}
+			{...(description === undefined ? {} : { description })}
+			{...(action === undefined ? {} : { action })}
+		/>
 	);
 }
-
-const ALERT_STYLE = {
-	danger: "text-destructive",
-	info: "text-ink",
-	success: "text-ink",
-	warning: "text-warning",
-} as const;
 
 export function Alert({
 	tone = "info",
 	title,
 	children,
 }: {
-	tone?: keyof typeof ALERT_STYLE;
+	tone?: "danger" | "info" | "success" | "warning";
 	title?: ReactNode;
 	children?: ReactNode;
 }) {
+	const bannerTone = tone === "success" ? "info" : tone;
 	return (
-		<div
-			role={tone === "danger" ? "alert" : "status"}
-			className={cn("px-3 py-2.5 text-base", ALERT_STYLE[tone])}
-		>
-			<div className="flex items-start gap-2">
-				<span className="mt-0.5 shrink-0">
-					{tone === "danger" ? (
-						<XCircle className="size-4" />
-					) : tone === "warning" ? (
-						<AlertTriangle className="size-4" />
-					) : tone === "success" ? (
-						<CheckCircle2 className="size-4" />
-					) : (
-						<Info className="size-4" />
-					)}
-				</span>
-				<div className="flex min-w-0 flex-col gap-1">
-					{title ? <div className="font-medium">{title}</div> : null}
-					{children ? <div className="text-xs leading-5">{children}</div> : null}
-				</div>
-			</div>
-		</div>
+		<Banner tone={bannerTone} title={title}>
+			{children}
+		</Banner>
 	);
 }
 
 export function Skeleton({ className }: { className?: string }) {
-	return <div className={cn("animate-pulse rounded-md bg-sunk", className)} />;
+	return <UiSkeleton variant="rows" count={3} delayMs={0} className={className} />;
 }
 
-export function RelativeTime({
-	value,
-	formatter,
-}: {
-	value: string | number | Date;
-	formatter: (value: string | number | Date) => string;
-}) {
-	const date = value instanceof Date ? value : new Date(value);
-	const title = Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+export function RelativeTime({ value }: { value: number | string | null | undefined }) {
+	if (value === null || value === undefined || value === "") return <span>—</span>;
+	const date = typeof value === "number" ? new Date(value) : new Date(value);
+	if (Number.isNaN(date.getTime())) return <span>{String(value)}</span>;
+	const label = date.toLocaleString();
 	return (
-		<time dateTime={title} title={title}>
-			{formatter(value)}
+		<time dateTime={date.toISOString()} title={label} className="tabular-nums">
+			{label}
 		</time>
 	);
 }
 
 export function CodeBlock({ children, className }: { children: ReactNode; className?: string }) {
+	if (typeof children === "string") {
+		return <UiCodeBlock code={children} className={className} />;
+	}
 	return (
 		<pre
 			className={cn(
-				"max-h-72 overflow-auto rounded-sm border border-border bg-sunk p-3 font-mono text-xs leading-5 tabular-nums",
+				"max-h-72 overflow-auto rounded-md bg-sunk p-3 font-mono text-xs text-ink-soft tabular-nums",
 				className,
 			)}
 		>

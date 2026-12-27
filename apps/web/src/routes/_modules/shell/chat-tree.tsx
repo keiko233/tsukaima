@@ -30,7 +30,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp, previewText } from "../lib/format";
 import { Modal, ModalActions } from "../ui/modal";
-import { Avatar, InlineError, RowText, SidebarEmpty } from "./primitives";
+import { Avatar, EmptyState, ErrorState } from "@tsukaima/ui";
 
 type ChatFilter = "active" | "archived" | "all";
 
@@ -330,10 +330,10 @@ export function ChatTree({
 	}
 	if (chats.isError) {
 		return (
-			<InlineError
-				message={chats.error.message}
+			<ErrorState
+				variant="row"
+				title={chats.error.message}
 				onRetry={() => void chats.refetch()}
-				retryLabel={m.retry()}
 			/>
 		);
 	}
@@ -352,7 +352,7 @@ export function ChatTree({
 				className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
 			>
 				{visibleChats.length === 0 ? (
-					<SidebarEmpty
+					<EmptyState
 						action={
 							<Button size="sm" variant="secondary" onClick={() => setNewChatOpen(true)}>
 								<MessageCirclePlus className="size-3.5" />
@@ -360,7 +360,7 @@ export function ChatTree({
 							</Button>
 						}
 						description={query.length > 0 ? m.chats_no_results() : m.chats_empty()}
-						icon={MessageSquare}
+						icon={<MessageSquare />}
 						title={query.length > 0 ? m.chats_no_results() : m.chats_empty_title()}
 					/>
 				) : (
@@ -382,16 +382,25 @@ export function ChatTree({
 										className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									>
 										<Avatar
-											kind={
-												chat.kind === "group" ? "group" : chat.kind === "webui" ? "webui" : "human"
-											}
+											decorative
+											shape={chat.kind === "webui" ? "square" : "circle"}
 											name={chat.title}
 										/>
-										<RowText
-											preview={previewText(latest?.contentText, "")}
-											time={latest === undefined ? undefined : formatTimestamp(latest.occurredAt)}
-											title={chat.title}
-										/>
+										<span className="min-w-0 flex-1">
+											<span className="flex items-baseline justify-between gap-2">
+												<span className="truncate text-sm font-medium">{chat.title}</span>
+												{latest === undefined ? null : (
+													<span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+														{formatTimestamp(latest.occurredAt)}
+													</span>
+												)}
+											</span>
+											{previewText(latest?.contentText, "").length === 0 ? null : (
+												<span className="block truncate text-xs text-muted-foreground">
+													{previewText(latest?.contentText, "")}
+												</span>
+											)}
+										</span>
 									</button>
 									<button
 										type="button"

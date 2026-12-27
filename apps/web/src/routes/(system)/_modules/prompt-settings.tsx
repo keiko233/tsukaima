@@ -7,7 +7,7 @@ import {
 	Disclosure,
 	DisclosurePanel,
 	DisclosureTrigger,
-	EditorialGroup,
+	SettingsGroup,
 	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
@@ -312,7 +312,7 @@ export function PromptSettings() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			<EditorialGroup framed>
+			<SettingsGroup>
 				<PreferenceRow
 					label={m.prompts_agent_access()}
 					hint={m.prompts_agent_description()}
@@ -326,7 +326,7 @@ export function PromptSettings() {
 					/>
 				</PreferenceRow>
 				<ErrorText error={access.error ?? setAccess.error} />
-			</EditorialGroup>
+			</SettingsGroup>
 			<ErrorText error={prompts.error ?? personas.error ?? bindings.error} />
 			<div className="grid gap-5 md:grid-cols-[13.5rem_minmax(0,1fr)] md:gap-0">
 				<nav

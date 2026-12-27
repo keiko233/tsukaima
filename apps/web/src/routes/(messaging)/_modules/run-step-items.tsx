@@ -11,13 +11,13 @@ import type {
 	RunStep,
 	RunToolCall,
 } from "@tsukaima/contracts";
-import { ThinkingShimmer } from "@tsukaima/ui/components/agents/loading-states/thinking-shimmer";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { ExpandableText } from "./expandable-text";
 import { MessageText } from "./message-text";
-import { RunCard, type RunCardRow, type RunCardTone } from "./run-card";
 import { ToolCallRow } from "./tool-call-row";
+import { TurnRunLedger, type RunCardRow, type RunCardTone } from "./turn-run-ledger";
+export { TurnRunLedger, type RunCardRow, type RunCardTone };
 
 /**
  * One display row of a completed turn.
@@ -233,7 +233,7 @@ export function ThinkingBlock({
 			>
 				<Brain aria-hidden="true" className="size-3 shrink-0" />
 				{working === true ? (
-					<ThinkingShimmer>{m.thinking_streaming()}</ThinkingShimmer>
+					<span>{m.thinking_streaming()}</span>
 				) : (
 					<span>{m.run_step_thinking()}</span>
 				)}
@@ -460,7 +460,7 @@ export function TurnActivity({
 		elapsedSeconds ??
 		Math.round(ordered.reduce((total, round) => total + (round.durationMs ?? 0), 0) / 1_000);
 	return (
-		<RunCard
+		<TurnRunLedger
 			className={className}
 			currentTool={names.at(-1)}
 			elapsedSeconds={seconds}

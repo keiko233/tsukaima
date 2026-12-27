@@ -5,8 +5,13 @@ import { useState } from "react";
 import type { RunCardDefault } from "@/lib/run-card-preference";
 import { m } from "@/paraglide/messages";
 import { LiveTurnPartsView } from "./live-run-message";
-import { RunCard, type RunCardRow, type RunCardTone } from "./run-card";
-import { OutputBlock, ThinkingBlock } from "./run-step-items";
+import {
+	OutputBlock,
+	ThinkingBlock,
+	TurnRunLedger,
+	type RunCardRow,
+	type RunCardTone,
+} from "./run-step-items";
 import { SubagentCard } from "./subagent-card";
 import { ToolCallRow } from "./tool-call-row";
 import { computeRunStepCount } from "@tsukaima/contracts";
@@ -140,7 +145,7 @@ export function ProcessDisclosure({
 		Math.round(rounds.reduce((total, round) => total + (round.durationMs ?? 0), 0) / 1_000);
 	if (rows.length === 0) return null;
 	return (
-		<RunCard
+		<TurnRunLedger
 			currentTool={names.at(-1)}
 			elapsedSeconds={seconds}
 			mode={mode}

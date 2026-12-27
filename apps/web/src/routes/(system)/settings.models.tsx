@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { EditorialGroup } from "@tsukaima/ui";
+import { PageHeader, SettingsGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { AiProviderCards } from "./_modules/ai-provider-cards";
 import { ModelRoleCards } from "./_modules/model-role-cards";
 import { ModelUsageGroup } from "./_modules/model-usage-group";
-import { SystemPage } from "./_modules/page-header";
 
 const MULTIMODAL_PLUGIN_IDS = new Set([
 	"image-generation",
@@ -22,7 +21,7 @@ function MultimodalPluginLinks() {
 	);
 	if (plugins.length === 0) return null;
 	return (
-		<EditorialGroup framed title={m.settings_models_plugins_title()}>
+		<SettingsGroup title={m.settings_models_plugins_title()}>
 			{plugins.map((plugin) => (
 				<div
 					key={plugin.id}
@@ -43,20 +42,21 @@ function MultimodalPluginLinks() {
 					</Link>
 				</div>
 			))}
-		</EditorialGroup>
+		</SettingsGroup>
 	);
 }
 
 function SettingsModelsPage() {
 	return (
-		<SystemPage description={m.settings_models_description()} title={m.settings_tab_models()}>
+		<div className="flex flex-col gap-6">
+			<PageHeader title={m.settings_tab_models()} meta={[m.settings_models_description()]} />
 			<div className="flex flex-col gap-7">
 				<AiProviderCards />
 				<ModelUsageGroup />
 				<ModelRoleCards />
 				<MultimodalPluginLinks />
 			</div>
-		</SystemPage>
+		</div>
 	);
 }
 

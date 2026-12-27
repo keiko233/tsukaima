@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight, MessageCircle, ShieldAlert, UsersRound } from "lucide-react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { Avatar, InlineError } from "../shell/primitives";
+import { Avatar, ErrorState } from "@tsukaima/ui";
 import { DetailSection, DirectoryDetailPage, DirectoryEmptyState } from "./directory-page";
 
 export function GroupDetailPage({ groupId }: { groupId: string }) {
@@ -21,10 +21,10 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 	if (detail.isError) {
 		return (
 			<div className="grid h-full place-items-center">
-				<InlineError
-					message={detail.error.message}
+				<ErrorState
+					variant="row"
+					title={detail.error.message}
 					onRetry={() => void detail.refetch()}
-					retryLabel={m.retry()}
 				/>
 			</div>
 		);
@@ -42,7 +42,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 
 	return (
 		<DirectoryDetailPage
-			leading={<Avatar className="size-10 text-base" kind="group" name={group.title} />}
+			leading={<Avatar decorative size={40} name={group.title} />}
 			subtitle={group.platformConversationId ?? group.id}
 			title={group.title}
 		>
@@ -93,7 +93,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 					<ul className="divide-y divide-border">
 						{group.members.map((member) => (
 							<li key={member.userId} className="flex items-center gap-2 py-2">
-								<Avatar className="size-6 text-xs [&_svg]:size-3" name={member.displayName} />
+								<Avatar decorative size={24} name={member.displayName} />
 								<span className="min-w-0 flex-1 truncate text-xs text-ink">
 									{member.displayName}
 								</span>

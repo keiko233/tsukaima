@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import type { ToolCompressionAlert, ToolCompressionSettings } from "@tsukaima/contracts";
 import {
 	Button,
-	EditorialGroup,
+	SettingsGroup,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -158,7 +158,7 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 
 	return (
 		<div className="flex flex-col gap-7">
-			<EditorialGroup framed title={m.tools_compression_settings_title()}>
+			<SettingsGroup title={m.tools_compression_settings_title()}>
 				<SwitchRow
 					checked={current.enabled}
 					label={m.tools_compression_enabled()}
@@ -194,8 +194,8 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					value={current.minDescriptionChars}
 					onChange={(value) => updateDraft({ minDescriptionChars: value })}
 				/>
-			</EditorialGroup>
-			<EditorialGroup framed title={m.tools_compression_hooks_title()}>
+			</SettingsGroup>
+			<SettingsGroup title={m.tools_compression_hooks_title()}>
 				<PreferenceRow
 					hint={m.tools_compression_on_updated_hint()}
 					hintId={`${id}-on-updated-hint`}
@@ -228,8 +228,8 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					label={m.tools_compression_hook_new_tools()}
 					onChange={(checked) => updateDraft({ hookTriggerOnNewTools: checked })}
 				/>
-			</EditorialGroup>
-			<EditorialGroup framed title={m.tools_compression_schedule_title()}>
+			</SettingsGroup>
+			<SettingsGroup title={m.tools_compression_schedule_title()}>
 				<SwitchRow
 					checked={current.scheduleEnabled}
 					label={m.tools_compression_schedule_enabled()}
@@ -250,8 +250,8 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					label={m.tools_compression_schedule_auto()}
 					onChange={(checked) => updateDraft({ scheduleAutoCompress: checked })}
 				/>
-			</EditorialGroup>
-			<EditorialGroup framed title={m.tools_compression_hint_label()}>
+			</SettingsGroup>
+			<SettingsGroup title={m.tools_compression_hint_label()}>
 				<div className="py-3">
 					<textarea
 						aria-label={m.tools_compression_hint_label()}
@@ -270,7 +270,7 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 						</span>
 					</div>
 				</div>
-			</EditorialGroup>
+			</SettingsGroup>
 			<FormActionBar
 				dirty={draft !== null}
 				saveDisabled={!minCharsValid || !intervalValid}

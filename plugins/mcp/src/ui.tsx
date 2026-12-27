@@ -7,7 +7,7 @@ import type {
 	McpServerSnapshot,
 } from "@tsukaima/contracts";
 import { clamp } from "es-toolkit";
-import { Alert, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, ExpandableRow, Input, KeyValueList, PluginPage, PluginSection, PreferenceRow, StatGrid, StatusIcon, definePluginUi, usePluginI18n, usePluginNavigation, usePluginPanel, usePluginToast, IconButton } from "@tsukaima/sdk/ui";
+import { Alert, Button, Disclosure, DisclosurePanel, DisclosureTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Input, KeyValueList, PluginPage, PluginSection, PreferenceRow, StatGrid, StatusIcon, definePluginUi, usePluginI18n, usePluginNavigation, usePluginPanel, usePluginToast, IconButton } from "@tsukaima/sdk/ui";
 import {
 	ExternalLink,
 	KeyRound,
@@ -226,9 +226,8 @@ function ServerRow({
 							: "unknown";
 	return (
 		<div className="grid items-start gap-x-4 border-t border-border sm:grid-cols-[minmax(0,1fr)_auto]">
-			<ExpandableRow
-				className="border-t-0"
-				summary={
+			<Disclosure>
+				<DisclosureTrigger>
 					<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
 						<StatusIcon state={statusState} size={14} label={stateLabel(t.t, server.state)} />
 						<span className="break-words">{server.name}</span>
@@ -242,8 +241,8 @@ function ServerRow({
 							{t.t("tools_count", { count: server.tools.length })}
 						</span>
 					</span>
-				}
-			>
+				</DisclosureTrigger>
+				<DisclosurePanel>
 				<div className="space-y-3">
 					<KeyValueList
 						className="text-xs [&>div]:border-0"
@@ -340,7 +339,8 @@ function ServerRow({
 						</ul>
 					)}
 				</div>
-			</ExpandableRow>
+				</DisclosurePanel>
+			</Disclosure>
 			<div className="flex flex-wrap items-center gap-1 pb-2 sm:justify-end sm:py-2">
 				<Switch
 					aria-label={t.t("enable")}

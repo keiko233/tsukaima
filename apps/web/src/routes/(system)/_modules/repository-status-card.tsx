@@ -4,14 +4,12 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, Download, RefreshCw, Rocket } from "lucide-react";
 import { Button } from "@tsukaima/ui/components/button";
-import { EditorialGroup, ExpandableRow, Field } from "@tsukaima/ui";
+import { Disclosure, DisclosurePanel, DisclosureTrigger, ErrorState, Field, KeyValue, SettingsGroup } from "@tsukaima/ui";
 import { Input } from "@tsukaima/ui/components/input";
 import { orpc, type RepositoryStatus } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { errorMessage, useToast } from "@/lib/toast";
-import { InlineError } from "../../_modules/shell/primitives";
 import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
-import { InfoRow } from "./settings-info-row";
 
 function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 	const upstreamRemote = status.remotes.find((remote) => remote.name === status.upstream?.remote);
@@ -25,50 +23,75 @@ function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 		{ label: m.repository_untracked(), value: status.dirty.untracked },
 		{ label: m.repository_conflicted(), value: status.dirty.conflicted },
 	].filter((entry) => entry.value > 0);
-	return (
-		<>
-			<InfoRow label={m.repository_version()} mono>
-				{status.version || "—"}
-			</InfoRow>
-			<InfoRow label={m.repository_branch()} mono>
-				{status.branch ?? m.repository_detached()}
-			</InfoRow>
-			<InfoRow label={m.repository_upstream()} mono>
-				{status.upstream?.ref ?? m.repository_no_upstream()}
-			</InfoRow>
-			<InfoRow label={m.upgrade_commit()} hint={status.head.subject} mono>
-				<span title={status.head.commit}>{status.head.commit.slice(0, 12)}</span>
-			</InfoRow>
-			{status.upstream === null ? null : (
-				<InfoRow label={`${m.repository_ahead()} / ${m.repository_behind()}`} mono>
-					<span className="inline-flex items-center gap-1.5">
-						<ArrowUpFromLine className="size-3" /> {status.upstream.ahead}
-						<ArrowDownToLine className="size-3" /> {status.upstream.behind}
-					</span>
-				</InfoRow>
-			)}
-			{upstreamRemote === undefined ? null : (
-				<InfoRow label={m.repository_remotes()} mono>
-					{upstreamRemote.fetchUrl}
-				</InfoRow>
-			)}
-			<InfoRow label={m.repository_tags()}>{tags.length === 0 ? m.repository_none() : tags}</InfoRow>
-			{status.pushed ? null : (
-				<InfoRow label={m.repository_unpushed()} tone="warning">
-					{status.upstream === null ? "—" : status.upstream.ahead}
-				</InfoRow>
-			)}
-			{dirty.length === 0 ? null : (
-				<InfoRow label={m.repository_title()} tone="warning">
-					{dirty.map((entry) => (
-						<span key={entry.label} className="ms-3 first:ms-0">
-							{entry.label} <span className="font-mono tabular-nums">{entry.value}</span>
-						</span>
-					))}
-				</InfoRow>
-			)}
-		</>
-	);
+	const items = [
+		{ id: "version", label: m.repository_version(), value: status.version || "—", mono: true },
+		{ id: "branch", label: m.repository_branch(), value: status.branch ?? m.repository_detached(), mono: true },
+		{ id: "upstream", label: m.repository_upstream(), value: status.upstream?.ref ?? m.repository_no_upstream(), mono: true },
+		{
+			id: "commit",
+			label: m.upgrade_commit(),
+			value: <span title={status.head.commit}>{status.head.commit.slice(0, 12)}</span>,
+			mono: true,
+			title: status.head.subject,
+		},
+		...(status.upstream === null
+			? []
+			: [
+					{
+						id: "ahead-behind",
+						label: `${m.repository_ahead()} / ${m.repository_behind()}`,
+						value: (
+							<span className="inline-flex items-center gap-1.5">
+								<ArrowUpFromLine className="size-3" /> {status.upstream.ahead}
+								<ArrowDownToLine className="size-3" /> {status.upstream.behind}
+							</span>
+						),
+						mono: true,
+					},
+				]),
+		...(upstreamRemote === undefined
+			? []
+			: [
+					{
+						id: "remote",
+						label: m.repository_remotes(),
+						value: upstreamRemote.fetchUrl,
+						mono: true,
+					},
+				]),
+		{ id: "tags", label: m.repository_tags(), value: tags.length === 0 ? m.repository_none() : tags },
+		...(status.pushed
+			? []
+			: [
+					{
+						id: "unpushed",
+						label: m.repository_unpushed(),
+						value: (
+							<span className="text-warning">
+								{status.upstream === null ? "—" : status.upstream.ahead}
+							</span>
+						),
+					},
+				]),
+		...(dirty.length === 0
+			? []
+			: [
+					{
+						id: "dirty",
+						label: m.repository_title(),
+						value: (
+							<span className="text-warning">
+								{dirty.map((entry) => (
+									<span key={entry.label} className="ms-3 first:ms-0">
+										{entry.label} <span className="font-mono tabular-nums">{entry.value}</span>
+									</span>
+								))}
+							</span>
+						),
+					},
+				]),
+	];
+	return <KeyValue className="border-t-0 px-4 py-1" items={items} />;
 }
 
 function GitIdentitySection() {
@@ -93,16 +116,19 @@ function GitIdentitySection() {
 	const emailValue = email ?? identity.data?.email ?? "";
 	const valid = nameValue.trim().length > 0 && /^[\w.+-]+@[\w.-]+$/u.test(emailValue.trim());
 	return (
-		<ExpandableRow summary={m.repository_identity()}>
+		<Disclosure className="border-t border-border px-4">
+			<DisclosureTrigger>{m.repository_identity()}</DisclosureTrigger>
+			<DisclosurePanel>
 			<div className="mt-2 flex flex-col gap-2">
 				<p className="text-xs text-muted-foreground">
 					{m.repository_identity_help()}
 				</p>
 				{identity.isError ? (
-					<InlineError
-						message={`${m.repository_load_failed()}: ${identity.error.message}`}
+					<ErrorState
+						variant="row"
+						title={m.repository_load_failed()}
+						description={identity.error.message}
 						onRetry={() => void identity.refetch()}
-						retryLabel={m.retry()}
 					/>
 				) : (
 					<>
@@ -120,7 +146,8 @@ function GitIdentitySection() {
 					</>
 				)}
 			</div>
-		</ExpandableRow>
+			</DisclosurePanel>
+		</Disclosure>
 	);
 }
 
@@ -208,14 +235,15 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 	);
 	return (
 		<div className="flex flex-col gap-3">
-			<EditorialGroup framed title={m.repository_title()}>
+			<SettingsGroup title={m.repository_title()}>
 				{status.isError ? (
 					<div className="py-3">
-						<InlineError
-							message={`${m.repository_load_failed()}: ${status.error.message}`}
-							onRetry={() => void status.refetch()}
-							retryLabel={m.retry()}
-						/>
+					<ErrorState
+						variant="row"
+						title={m.repository_load_failed()}
+						description={status.error.message}
+						onRetry={() => void status.refetch()}
+					/>
 					</div>
 				) : status.data === undefined ? (
 					<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
@@ -225,7 +253,7 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 				<div className="py-1">
 					<GitIdentitySection />
 				</div>
-			</EditorialGroup>
+			</SettingsGroup>
 			<div className="flex flex-wrap items-center gap-2">
 				<Button disabled={status.isFetching} leadingIcon={<RefreshCw className={status.isFetching ? "animate-spin" : undefined} />} size="sm" variant="secondary" onClick={() => void status.refetch()}>
 					{m.repository_refresh()}

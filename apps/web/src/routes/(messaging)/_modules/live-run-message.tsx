@@ -19,9 +19,8 @@ import {
 import type { HarnessLiveTurn } from "@/lib/use-harness-session";
 import { m } from "@/paraglide/messages";
 import { MessageText } from "./message-text";
-import { RunCard, type RunCardRow } from "./run-card";
+import { OutputBlock, ThinkingBlock, TurnRunLedger, type RunCardRow } from "./run-step-items";
 import { phaseLabel } from "./run-status";
-import { OutputBlock, ThinkingBlock } from "./run-step-items";
 import { SubagentCard } from "./subagent-card";
 import { ToolCallRow } from "./tool-call-row";
 
@@ -232,7 +231,7 @@ export function LiveRunMessage({
 					<span className="font-medium text-ink">{m.message_sender_tsukaima()}</span>
 				</MessageHeader>
 				{rows.length > 0 || working ? (
-					<RunCard
+					<TurnRunLedger
 						currentTool={steps.at(-1)}
 						elapsedSeconds={working ? elapsed : undefined}
 						headline={phaseLabel(phase, working)}

@@ -27,7 +27,7 @@ import {
 	textareaClass,
 } from "../../_modules/policy/conversation-policy-fields";
 import { hasInvalidPolicyDraft } from "../../_modules/policy/policy-draft";
-import { InlineError } from "../../_modules/shell/primitives";
+import { ErrorState } from "@tsukaima/ui";
 import { PolicyRevisionHistorySection, SessionVoiceOverrideCard } from "./session-voice-card";
 
 export const listValue = (values: readonly string[]): string => values.join(", ");
@@ -70,10 +70,10 @@ function PolicyTabShell({
 	if (isError) {
 		return (
 			<div className="px-3 py-4">
-				<InlineError
-					message={errorMessage ?? m.error_generic()}
+				<ErrorState
+					variant="row"
+					title={errorMessage ?? m.error_generic()}
 					onRetry={onRetry ?? (() => {})}
-					retryLabel={m.retry()}
 				/>
 			</div>
 		);

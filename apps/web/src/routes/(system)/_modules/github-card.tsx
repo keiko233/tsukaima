@@ -4,11 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogIn, LogOut } from "lucide-react";
 import { Button } from "@tsukaima/ui/components/button";
-import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
+import { ErrorState, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
 import { orpc, type GitHubLoginStart, type GitHubRun, type GitHubStatus } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { InlineError } from "../../_modules/shell/primitives";
 
 function loginRow(control: ReactNode, hint?: ReactNode) {
 	return (
@@ -154,13 +153,14 @@ export function GitHubCard() {
 		staleTime: 15_000,
 	});
 	return (
-		<EditorialGroup framed title={m.github_title()}>
+		<SettingsGroup title={m.github_title()}>
 			{status.isError ? (
 				<div className="py-3">
-					<InlineError
-						message={`${m.github_load_failed()}: ${status.error.message}`}
+					<ErrorState
+						variant="row"
+						title={m.github_load_failed()}
+						description={status.error.message}
 						onRetry={() => void status.refetch()}
-						retryLabel={m.retry()}
 					/>
 				</div>
 			) : status.data === undefined ? (
@@ -168,7 +168,7 @@ export function GitHubCard() {
 			) : (
 				<LoginSection status={status.data} />
 			)}
-		</EditorialGroup>
+		</SettingsGroup>
 	);
 }
 
@@ -198,13 +198,14 @@ export function GitHubActivityCard() {
 
 	return (
 		<div className="flex flex-col gap-7">
-				<EditorialGroup framed title={m.github_runs()}>
+				<SettingsGroup title={m.github_runs()}>
 					{runs.isError ? (
 						<div className="py-3">
-							<InlineError
-								message={`${m.github_load_failed()}: ${runs.error.message}`}
+							<ErrorState
+								variant="row"
+								title={m.github_load_failed()}
+								description={runs.error.message}
 								onRetry={() => void runs.refetch()}
-								retryLabel={m.retry()}
 							/>
 						</div>
 					) : runs.data === undefined ? (
@@ -252,14 +253,15 @@ export function GitHubActivityCard() {
 							</table>
 						</div>
 					)}
-				</EditorialGroup>
-				<EditorialGroup framed title={m.github_pulls()}>
+				</SettingsGroup>
+				<SettingsGroup title={m.github_pulls()}>
 					{pulls.isError ? (
 						<div className="py-3">
-							<InlineError
-								message={`${m.github_load_failed()}: ${pulls.error.message}`}
+							<ErrorState
+								variant="row"
+								title={m.github_load_failed()}
+								description={pulls.error.message}
 								onRetry={() => void pulls.refetch()}
-								retryLabel={m.retry()}
 							/>
 						</div>
 					) : pulls.data === undefined ? (
@@ -291,7 +293,7 @@ export function GitHubActivityCard() {
 							))}
 						</ul>
 					)}
-				</EditorialGroup>
+				</SettingsGroup>
 		</div>
 	);
 }
