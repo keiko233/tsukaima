@@ -301,6 +301,19 @@ export class SpeechSynthesizerService {
 					...(target.profile === undefined ? {} : { voiceProfileId: target.profile.id }),
 				},
 				mimeType: result.mimeType,
+				origin: {
+					model: result.modelId,
+					origin: "generated",
+					parameters: {
+						backendId: target.backend.id,
+						driver: target.backend.driver,
+						...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
+						...(prepared.emotion === undefined ? {} : { emotion: prepared.emotion }),
+						...(target.profile === undefined ? {} : { voiceProfileId: target.profile.id }),
+					},
+					prompt: prepared.text,
+					provider: result.providerId,
+				},
 				source: "generated",
 			});
 

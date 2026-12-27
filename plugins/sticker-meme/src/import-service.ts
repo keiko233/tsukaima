@@ -638,6 +638,14 @@ export class StickerImportService {
 					...(manifestItem.height === undefined ? {} : { height: manifestItem.height }),
 					kind: "sticker",
 					mimeType: manifestItem.mimeType,
+					origin: {
+						origin:
+							options.source === "webui"
+								? "uploaded"
+								: options.source === "channel"
+									? "received"
+									: "generated",
+					},
 					source: options.source,
 					...(manifestItem.width === undefined ? {} : { width: manifestItem.width }),
 				});

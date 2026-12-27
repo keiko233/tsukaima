@@ -215,6 +215,12 @@ export class LearningService {
 			bytes,
 			kind: "sticker",
 			mimeType: normalizeText(input.mimeType, inferMimeType(fileName)),
+			origin: {
+				...(input.sourceConversationId === undefined
+					? {}
+					: { conversationId: input.sourceConversationId }),
+				origin: source === "generated" ? "generated" : source === "admin" ? "uploaded" : "received",
+			},
 			source: source === "generated" ? "generated" : source === "admin" ? "webui" : "channel",
 		});
 		const itemInput: StickerItemInput = {
@@ -391,6 +397,12 @@ export class LearningService {
 			...(normalized.height === null ? {} : { height: normalized.height }),
 			kind: "sticker",
 			mimeType: normalized.mimeType,
+			origin: {
+				...(input.sourceConversationId === undefined
+					? {}
+					: { conversationId: input.sourceConversationId }),
+				origin: "received",
+			},
 			source: "channel",
 			...(normalized.width === null ? {} : { width: normalized.width }),
 		});

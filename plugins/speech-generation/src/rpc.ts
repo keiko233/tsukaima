@@ -188,6 +188,13 @@ export function registerSpeechRpc(options: {
 				purpose: "voice-reference",
 			},
 			mimeType,
+			origin: {
+				origin: "uploaded",
+				parameters: {
+					...(typeof record.fileName === "string" ? { fileName: record.fileName } : {}),
+					purpose: "voice-reference",
+				},
+			},
 			source: "webui",
 		});
 		return {

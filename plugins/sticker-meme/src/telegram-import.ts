@@ -401,6 +401,7 @@ export class TelegramStickerImportService {
 					height: prepared.height ?? entry.sticker.height,
 					kind: "sticker",
 					mimeType: prepared.mimeType,
+					origin: { origin: "uploaded" },
 					source: "webui",
 					width: prepared.width ?? entry.sticker.width,
 				});

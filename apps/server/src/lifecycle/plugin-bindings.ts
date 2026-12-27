@@ -244,6 +244,10 @@ export function createDefaultPluginBindings(input: {
 						kind: "image",
 						metadata: { derivedFrom: "video" },
 						mimeType: "image/jpeg",
+						origin: {
+							origin: "generated",
+							parameters: { derivedFrom: "video" },
+						},
 						source: "generated",
 					});
 					return { mediaId: stored.id, sha256: stored.sha256 };
@@ -320,6 +324,7 @@ export function createDefaultPluginBindings(input: {
 					try {
 						const stored = await input.media.storeFromUrl(audioInput.sourceUrl, {
 							kind: "audio",
+							origin: { origin: "received" },
 							source: "channel",
 						});
 						audioBytes = await input.media.readBytes(stored.sha256);
@@ -434,6 +439,7 @@ export function createDefaultPluginBindings(input: {
 					try {
 						const stored = await input.media.storeFromUrl(videoInput.sourceUrl, {
 							kind: "video",
+							origin: { origin: "received" },
 							source: "channel",
 						});
 						return await input.media.readBytes(stored.sha256);
@@ -450,6 +456,10 @@ export function createDefaultPluginBindings(input: {
 						kind: "image",
 						metadata: { derivedFrom: "video", frameIndex: frame.index },
 						mimeType: frame.mimeType,
+						origin: {
+							origin: "received",
+							parameters: { derivedFrom: "video", frameIndex: frame.index },
+						},
 						source: "channel",
 					});
 					return { mediaId: stored.id, sha256: stored.sha256 };

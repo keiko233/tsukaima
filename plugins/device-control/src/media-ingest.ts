@@ -220,6 +220,17 @@ export async function ingestObservationResult(
 					targetId: observation.targetId,
 				},
 				mimeType: effectiveFrame.mimeType,
+				origin: {
+					conversationId: scopedConversationId,
+					origin: "device_screenshot",
+					parameters: {
+						capturedAtMs: observation.capturedAtMs,
+						height: effectiveFrame.height,
+						somAnnotated: effectiveFrame.somAnnotated === true,
+						targetId: observation.targetId,
+						width: effectiveFrame.width,
+					},
+				},
 				source: "generated",
 				width: effectiveFrame.width,
 			});

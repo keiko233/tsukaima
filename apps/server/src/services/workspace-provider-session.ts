@@ -447,6 +447,10 @@ async function storeCodingArtifacts(
 			kind: mediaKindForMime(artifact.mimeType),
 			metadata: { fileName, workspaceSessionId: sessionId },
 			mimeType: artifact.mimeType,
+			origin: {
+				origin: "outbound_file",
+				parameters: { fileName, workspaceSessionId: sessionId },
+			},
 			source: "generated",
 		});
 		storedFiles.push({

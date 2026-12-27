@@ -183,6 +183,7 @@ function configWithHooks(context: PluginContext, config: OneBotConfig): OneBotCo
 							try {
 								const ingested = await media.storeFromLocalFile(filePath, {
 									kind: part.type,
+									origin: { origin: "outbound_file" },
 									source: "generated",
 								});
 								context.logger.trace("OneBot outbound local media ingested", {

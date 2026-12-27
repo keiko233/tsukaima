@@ -155,7 +155,8 @@ export function createConversationMessagingGraph(input: {
 		conversationGate: host.conversationGateService,
 		database: host.domainDatabase,
 		host: host.conversationHost,
-		ingestMedia: (part, channelId) => channelIngress.ingestInboundMedia(part, channelId),
+		ingestMedia: (part, channelId, context) =>
+			channelIngress.ingestInboundMedia(part, channelId, context),
 		logger: runtimeLog,
 		timeZone: config.timeZone,
 		onInboundTrigger: (conversationId) =>

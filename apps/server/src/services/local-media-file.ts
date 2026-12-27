@@ -184,6 +184,11 @@ export async function readLocalMediaFile(input: {
 					kind,
 					metadata: { ...conversationMediaMetadata(conversationId), fileName: basename(path) },
 					mimeType,
+					origin: {
+						conversationId,
+						origin: "uploaded",
+						parameters: { fileName: basename(path) },
+					},
 					source: "generated",
 				});
 	const pdf = kind === "file" ? await readPdf(bytes, input.page ?? 1) : undefined;

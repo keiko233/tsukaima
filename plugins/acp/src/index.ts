@@ -429,12 +429,20 @@ function createRunCapabilityTool(context: PluginContext, runtime: AcpPluginRunti
 			const storedIds: string[] = [];
 			const previewImages: { readonly data: string; readonly mimeType: string }[] = [];
 			if (context.media !== undefined) {
+				const acpOrigin = {
+					conversationId: toolContext.conversationId,
+					origin: "generated" as const,
+					parameters: { plugin: ACP_PLUGIN_ID, profileId: profile.id },
+					prompt: promptText,
+					provider: ACP_PLUGIN_ID,
+				};
 				for (const image of output.images) {
 					const stored = await context.media.store({
 						bytes: image.bytes,
 						kind: "image",
 						metadata: { plugin: ACP_PLUGIN_ID, profileId: profile.id },
 						mimeType: image.mimeType,
+						origin: acpOrigin,
 						source: "generated",
 					});
 					storedIds.push(stored.id);
@@ -456,6 +464,7 @@ function createRunCapabilityTool(context: PluginContext, runtime: AcpPluginRunti
 						kind: "video",
 						metadata: { plugin: ACP_PLUGIN_ID, profileId: profile.id },
 						mimeType: video.mimeType,
+						origin: acpOrigin,
 						source: "generated",
 					});
 					storedIds.push(stored.id);
@@ -473,6 +482,7 @@ function createRunCapabilityTool(context: PluginContext, runtime: AcpPluginRunti
 						kind: "audio",
 						metadata: { plugin: ACP_PLUGIN_ID, profileId: profile.id },
 						mimeType: audio.mimeType,
+						origin: acpOrigin,
 						source: "generated",
 					});
 					storedIds.push(stored.id);
