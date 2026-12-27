@@ -10,95 +10,21 @@ import {
 	type ThinkingLevel,
 } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/motion/button";
-import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
-	PreferenceRow,
-} from "@tsukaima/ui";
-import { useId, type ReactNode } from "react";
+import { EditorialSelectItem } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
+import { parseAllowedTools, parseStopSequences } from "./policy-draft";
+import {
+	Field,
+	OptionalPolicyNumberField,
+	PolicyListTextArea,
+	PolicyNumberField,
+	PolicySelectField,
+	Toggle,
+	fieldClass,
+	textareaClass,
+} from "./policy-field-controls";
 
-export const fieldClass =
-	"h-8 w-full rounded-md border border-line2 bg-card px-2.5 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
-export const textareaClass =
-	"min-h-16 w-full resize-y rounded-md border border-line2 bg-card px-2.5 py-1.5 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
-
-export function Field({
-	children,
-	hint,
-	label,
-}: {
-	children: React.ReactNode;
-	hint?: string;
-	label: string;
-}) {
-	return (
-		<label className="preference-row flex min-w-0 flex-col gap-1.5 border-b border-border py-3 text-[13px] text-ink last:border-b-0">
-			<span>{label}</span>
-			{children}
-			{hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
-		</label>
-	);
-}
-
-export function Toggle({
-	checked,
-	label,
-	onChange,
-}: {
-	checked: boolean;
-	label: string;
-	onChange: (value: boolean) => void;
-}) {
-	const id = useId();
-	return (
-		<PreferenceRow label={label} htmlFor={id} className="text-[13px]">
-			<EditorialSwitch id={id} aria-label={label} checked={checked} onCheckedChange={onChange} />
-		</PreferenceRow>
-	);
-}
-
-function PolicySelectField<Value extends string>({
-	children,
-	hint,
-	label,
-	value,
-	onValueChange,
-}: {
-	children: ReactNode;
-	hint?: string;
-	label: string;
-	value: Value;
-	onValueChange: (value: Value) => void;
-}) {
-	const id = useId();
-	const hintId = hint === undefined ? undefined : `${id}-hint`;
-	return (
-		<PreferenceRow
-			label={label}
-			htmlFor={id}
-			hint={hint}
-			{...(hintId === undefined ? {} : { hintId })}
-			className="text-[13px]"
-		>
-			<EditorialSelect value={value} onValueChange={onValueChange}>
-				<EditorialSelectTrigger
-					id={id}
-					aria-label={label}
-					aria-describedby={hintId}
-					className="w-full"
-				>
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
-		</PreferenceRow>
-	);
-}
+export { Field, Toggle, fieldClass, textareaClass };
 
 type DraftChange = (updater: (current: ConversationPolicy) => ConversationPolicy) => void;
 
@@ -214,113 +140,85 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 		<>
 			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_burst_settle()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.pacing.burstSettleMs}
-						onChange={(event) => updatePacing({ burstSettleMs: Number(event.target.value) })}
+						onChange={(burstSettleMs) => updatePacing({ burstSettleMs })}
 					/>
 				</Field>
 				<Field label={m.policy_burst_max_wait()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.pacing.burstMaxWaitMs}
-						onChange={(event) => updatePacing({ burstMaxWaitMs: Number(event.target.value) })}
+						onChange={(burstMaxWaitMs) => updatePacing({ burstMaxWaitMs })}
 					/>
 				</Field>
 				<Field label={m.policy_burst_max_messages()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.pacing.burstMaxMessages}
-						onChange={(event) => updatePacing({ burstMaxMessages: Number(event.target.value) })}
+						onChange={(burstMaxMessages) => updatePacing({ burstMaxMessages })}
 					/>
 				</Field>
 				<Field label={m.policy_long_message()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.pacing.burstLongMessageThreshold}
-						onChange={(event) =>
-							updatePacing({ burstLongMessageThreshold: Number(event.target.value) })
-						}
+						onChange={(burstLongMessageThreshold) => updatePacing({ burstLongMessageThreshold })}
 					/>
 				</Field>
 				<Field label={m.policy_cooldown()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.pacing.replyCooldownMs}
-						onChange={(event) => updatePacing({ replyCooldownMs: Number(event.target.value) })}
+						onChange={(replyCooldownMs) => updatePacing({ replyCooldownMs })}
 					/>
 				</Field>
 				<Field label={m.policy_rate_limit()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.pacing.maxRepliesPerMinute}
-						onChange={(event) => updatePacing({ maxRepliesPerMinute: Number(event.target.value) })}
+						onChange={(maxRepliesPerMinute) => updatePacing({ maxRepliesPerMinute })}
 					/>
 				</Field>
 				<Field label={m.policy_reply_delay_max()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.pacing.replyDelayMaxMs}
-						onChange={(event) => updatePacing({ replyDelayMaxMs: Number(event.target.value) })}
+						onChange={(replyDelayMaxMs) => updatePacing({ replyDelayMaxMs })}
 					/>
 				</Field>
 				<Field label={m.policy_send_interval()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.pacing.sendIntervalMs}
-						onChange={(event) => updatePacing({ sendIntervalMs: Number(event.target.value) })}
+						onChange={(sendIntervalMs) => updatePacing({ sendIntervalMs })}
 					/>
 				</Field>
 			</div>
 
 			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_active_burst_window()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.pacing.activeBurstWindowMs}
-						onChange={(event) => updatePacing({ activeBurstWindowMs: Number(event.target.value) })}
+						onChange={(activeBurstWindowMs) => updatePacing({ activeBurstWindowMs })}
 					/>
 				</Field>
 				<Field label={m.policy_narration_interval()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.pacing.narrationMinIntervalMs}
-						onChange={(event) =>
-							updatePacing({ narrationMinIntervalMs: Number(event.target.value) })
-						}
+						onChange={(narrationMinIntervalMs) => updatePacing({ narrationMinIntervalMs })}
 					/>
 				</Field>
 			</div>
 
 			<Field label={m.policy_max_immediate()}>
-				<input
-					type="number"
+				<PolicyNumberField
 					min={1}
-					className={fieldClass}
 					value={draft.pacing.maxImmediateOutputMessages}
-					onChange={(event) =>
-						updatePacing({ maxImmediateOutputMessages: Number(event.target.value) })
-					}
+					onChange={(maxImmediateOutputMessages) => updatePacing({ maxImmediateOutputMessages })}
 				/>
 			</Field>
 
@@ -378,35 +276,31 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				/>
 				<div className="grid grid-cols-2 items-end gap-x-4">
 					<Field label={m.policy_quiet_start()}>
-						<input
-							type="number"
+						<PolicyNumberField
 							min={0}
 							max={23}
-							className={fieldClass}
 							value={draft.pacing.quietHours?.startHour ?? 22}
-							onChange={(event) =>
+							onChange={(startHour) =>
 								updatePacing({
 									quietHours: {
 										enabled: draft.pacing.quietHours?.enabled ?? false,
 										endHour: draft.pacing.quietHours?.endHour ?? 7,
-										startHour: Number(event.target.value),
+										startHour,
 									},
 								})
 							}
 						/>
 					</Field>
 					<Field label={m.policy_quiet_end()}>
-						<input
-							type="number"
+						<PolicyNumberField
 							min={0}
 							max={23}
-							className={fieldClass}
 							value={draft.pacing.quietHours?.endHour ?? 7}
-							onChange={(event) =>
+							onChange={(endHour) =>
 								updatePacing({
 									quietHours: {
 										enabled: draft.pacing.quietHours?.enabled ?? false,
-										endHour: Number(event.target.value),
+										endHour,
 										startHour: draft.pacing.quietHours?.startHour ?? 22,
 									},
 								})
@@ -417,16 +311,11 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 			</div>
 
 			<Field label={m.policy_allowed_tools()} hint={m.policy_allowed_tools_hint()}>
-				<textarea
-					className={textareaClass}
-					value={(draft.pacing.allowedTools ?? []).join(", ")}
-					onChange={(event) => {
-						const values = event.target.value
-							.split(/[,\n]/u)
-							.map((entry) => entry.trim())
-							.filter((entry) => entry.length > 0);
-						updatePacing({ allowedTools: values.length === 0 ? undefined : values });
-					}}
+				<PolicyListTextArea
+					parse={parseAllowedTools}
+					separator=", "
+					value={draft.pacing.allowedTools}
+					onChange={(allowedTools) => updatePacing({ allowedTools })}
 				/>
 			</Field>
 		</>
@@ -485,34 +374,26 @@ export function PolicySidechatFields({
 			</PolicySelectField>
 			<div className="grid grid-cols-3">
 				<Field label={m.policy_sidechat_timeout()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={100}
-						className={fieldClass}
 						value={draft.sidechat.timeoutMs}
-						onChange={(event) => updateSidechat({ timeoutMs: Number(event.target.value) })}
+						onChange={(timeoutMs) => updateSidechat({ timeoutMs })}
 					/>
 				</Field>
 				<Field label={m.policy_sidechat_confidence()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						max={1}
 						step={0.05}
-						className={fieldClass}
 						value={draft.sidechat.minConfidence}
-						onChange={(event) => updateSidechat({ minConfidence: Number(event.target.value) })}
+						onChange={(minConfidence) => updateSidechat({ minConfidence })}
 					/>
 				</Field>
 				<Field label={m.policy_sidechat_interrupts()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.sidechat.maxInterruptsPerMinute}
-						onChange={(event) =>
-							updateSidechat({ maxInterruptsPerMinute: Number(event.target.value) })
-						}
+						onChange={(maxInterruptsPerMinute) => updateSidechat({ maxInterruptsPerMinute })}
 					/>
 				</Field>
 			</div>
@@ -527,12 +408,11 @@ export function PolicyGenerationFields({ draft, onChange }: PolicyFieldsProps) {
 			generation: { ...current.generation, ...patch },
 		}));
 	};
-	const updateOptionalNumber = (key: "temperature" | "topP", raw: string) => {
+	const updateOptionalNumber = (key: "temperature" | "topP", value: number | undefined) => {
 		onChange((current) => {
 			const next = { ...current.generation };
-			const parsed = raw.trim().length === 0 ? undefined : Number(raw);
-			if (parsed === undefined || !Number.isFinite(parsed)) delete next[key];
-			else next[key] = parsed;
+			if (value === undefined) delete next[key];
+			else next[key] = value;
 			return { ...current, generation: next };
 		});
 	};
@@ -553,56 +433,42 @@ export function PolicyGenerationFields({ draft, onChange }: PolicyFieldsProps) {
 					</EditorialSelectItem>
 				</PolicySelectField>
 				<Field label={m.policy_max_length_continuations()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						max={3}
-						className={fieldClass}
 						value={draft.generation.maxLengthContinuations}
-						onChange={(event) =>
-							updateGeneration({ maxLengthContinuations: Number(event.target.value) })
-						}
+						onChange={(maxLengthContinuations) => updateGeneration({ maxLengthContinuations })}
 					/>
 				</Field>
 			</div>
 			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_temperature()}>
-					<input
-						type="number"
+					<OptionalPolicyNumberField
 						min={0}
 						max={2}
 						step={0.05}
-						className={fieldClass}
-						value={draft.generation.temperature ?? ""}
 						placeholder="0.7"
-						onChange={(event) => updateOptionalNumber("temperature", event.target.value)}
+						value={draft.generation.temperature}
+						onChange={(value) => updateOptionalNumber("temperature", value)}
 					/>
 				</Field>
 				<Field label={m.policy_top_p()}>
-					<input
-						type="number"
+					<OptionalPolicyNumberField
 						min={0.01}
 						max={1}
 						step={0.01}
-						className={fieldClass}
-						value={draft.generation.topP ?? ""}
 						placeholder="1"
-						onChange={(event) => updateOptionalNumber("topP", event.target.value)}
+						value={draft.generation.topP}
+						onChange={(value) => updateOptionalNumber("topP", value)}
 					/>
 				</Field>
 			</div>
 			<Field label={m.policy_stop_sequences()} hint={m.policy_stop_sequences_hint()}>
-				<textarea
-					className={textareaClass}
-					value={(draft.generation.stop ?? []).join("\n")}
-					onChange={(event) => {
-						const values = event.target.value
-							.split(/\n/u)
-							.map((entry) => entry.trim())
-							.filter((entry) => entry.length > 0)
-							.slice(0, 4);
-						updateGeneration({ stop: values.length === 0 ? undefined : values });
-					}}
+				<PolicyListTextArea
+					parse={parseStopSequences}
+					separator="\n"
+					value={draft.generation.stop}
+					onChange={(stop) => updateGeneration({ stop })}
 				/>
 			</Field>
 		</>
@@ -637,13 +503,11 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 			<p className="text-xs text-muted-foreground">{m.policy_compaction_hint()}</p>
 			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field hint={m.policy_compaction_trigger_hint()} label={m.policy_compaction_trigger()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						step={1000}
-						className={fieldClass}
 						value={draft.compaction.triggerTokens}
-						onChange={(event) => updateCompaction({ triggerTokens: Number(event.target.value) })}
+						onChange={(triggerTokens) => updateCompaction({ triggerTokens })}
 					/>
 				</Field>
 				<Field
@@ -652,34 +516,28 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 					}
 					label={m.policy_compaction_reserve()}
 				>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						step={1024}
-						className={fieldClass}
 						disabled={draft.compaction.triggerTokens > 0}
 						value={draft.compaction.reserveTokens}
-						onChange={(event) => updateCompaction({ reserveTokens: Number(event.target.value) })}
+						onChange={(reserveTokens) => updateCompaction({ reserveTokens })}
 					/>
 				</Field>
 				<Field label={m.policy_compaction_keep_recent()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						step={1000}
-						className={fieldClass}
 						value={draft.compaction.keepRecentTokens}
-						onChange={(event) => updateCompaction({ keepRecentTokens: Number(event.target.value) })}
+						onChange={(keepRecentTokens) => updateCompaction({ keepRecentTokens })}
 					/>
 				</Field>
 				<Field label={m.policy_compaction_background()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						step={1024}
-						className={fieldClass}
 						value={draft.compaction.backgroundTokens}
-						onChange={(event) => updateCompaction({ backgroundTokens: Number(event.target.value) })}
+						onChange={(backgroundTokens) => updateCompaction({ backgroundTokens })}
 					/>
 				</Field>
 			</div>
@@ -725,30 +583,24 @@ export function PolicyCrossSessionFields({ draft, onChange }: PolicyFieldsProps)
 			<p className="text-xs text-muted-foreground">{m.policy_cross_session_hint()}</p>
 			<div className="grid grid-cols-3">
 				<Field label={m.policy_cross_session_window()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.crossSession.windowMinutes}
-						onChange={(event) => updateCrossSession({ windowMinutes: Number(event.target.value) })}
+						onChange={(windowMinutes) => updateCrossSession({ windowMinutes })}
 					/>
 				</Field>
 				<Field label={m.policy_cross_session_entries()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.crossSession.maxEntries}
-						onChange={(event) => updateCrossSession({ maxEntries: Number(event.target.value) })}
+						onChange={(maxEntries) => updateCrossSession({ maxEntries })}
 					/>
 				</Field>
 				<Field label={m.policy_cross_session_chars()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.crossSession.maxChars}
-						onChange={(event) => updateCrossSession({ maxChars: Number(event.target.value) })}
+						onChange={(maxChars) => updateCrossSession({ maxChars })}
 					/>
 				</Field>
 			</div>
@@ -784,74 +636,52 @@ export function PolicyMemoryConsolidationFields({ draft, onChange }: PolicyField
 			<p className="text-xs text-muted-foreground">{m.policy_memory_consolidation_hint()}</p>
 			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_memory_consolidation_idle()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.memoryConsolidation.idleMs}
-						onChange={(event) => updateConsolidation({ idleMs: Number(event.target.value) })}
+						onChange={(idleMs) => updateConsolidation({ idleMs })}
 					/>
 				</Field>
 				<Field label={m.policy_memory_consolidation_min_messages()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.memoryConsolidation.minNewMessages}
-						onChange={(event) =>
-							updateConsolidation({ minNewMessages: Number(event.target.value) })
-						}
+						onChange={(minNewMessages) => updateConsolidation({ minNewMessages })}
 					/>
 				</Field>
 				<Field label={m.policy_memory_consolidation_max_delay()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.memoryConsolidation.maxDelayMs}
-						onChange={(event) => updateConsolidation({ maxDelayMs: Number(event.target.value) })}
+						onChange={(maxDelayMs) => updateConsolidation({ maxDelayMs })}
 					/>
 				</Field>
 				<Field label={m.policy_memory_consolidation_batch()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.memoryConsolidation.maxBatchMessages}
-						onChange={(event) =>
-							updateConsolidation({ maxBatchMessages: Number(event.target.value) })
-						}
+						onChange={(maxBatchMessages) => updateConsolidation({ maxBatchMessages })}
 					/>
 				</Field>
 				<Field label={m.policy_memory_consolidation_failures()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
-						className={fieldClass}
 						value={draft.memoryConsolidation.maxFailures}
-						onChange={(event) => updateConsolidation({ maxFailures: Number(event.target.value) })}
+						onChange={(maxFailures) => updateConsolidation({ maxFailures })}
 					/>
 				</Field>
 				<Field label={m.policy_memory_consolidation_summary()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={100}
-						className={fieldClass}
 						value={draft.memoryConsolidation.summaryMaxChars}
-						onChange={(event) =>
-							updateConsolidation({ summaryMaxChars: Number(event.target.value) })
-						}
+						onChange={(summaryMaxChars) => updateConsolidation({ summaryMaxChars })}
 					/>
 				</Field>
 				<Field label={m.policy_memory_consolidation_people()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
-						className={fieldClass}
 						value={draft.memoryConsolidation.maxPersonCards}
-						onChange={(event) =>
-							updateConsolidation({ maxPersonCards: Number(event.target.value) })
-						}
+						onChange={(maxPersonCards) => updateConsolidation({ maxPersonCards })}
 					/>
 				</Field>
 			</div>
@@ -883,58 +713,44 @@ export function PolicySocialFields({ draft, onChange }: PolicyFieldsProps) {
 			<p className="text-xs text-muted-foreground">{m.policy_social_hint()}</p>
 			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_social_refusal_cooldown_hours()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						max={720}
-						className={fieldClass}
 						value={draft.social.refusalCooldownHours}
-						onChange={(event) => updateSocial({ refusalCooldownHours: Number(event.target.value) })}
+						onChange={(refusalCooldownHours) => updateSocial({ refusalCooldownHours })}
 					/>
 				</Field>
 				<Field label={m.policy_social_unanswered_silence_hours()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						max={720}
-						className={fieldClass}
 						value={draft.social.unansweredSilenceHours}
-						onChange={(event) =>
-							updateSocial({ unansweredSilenceHours: Number(event.target.value) })
-						}
+						onChange={(unansweredSilenceHours) => updateSocial({ unansweredSilenceHours })}
 					/>
 				</Field>
 				<Field label={m.policy_social_unanswered_threshold()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
 						max={20}
-						className={fieldClass}
 						value={draft.social.unansweredThreshold}
-						onChange={(event) => updateSocial({ unansweredThreshold: Number(event.target.value) })}
+						onChange={(unansweredThreshold) => updateSocial({ unansweredThreshold })}
 					/>
 				</Field>
 				<Field label={m.policy_social_max_self_ratio()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={0}
 						max={1}
 						step={0.05}
-						className={fieldClass}
 						value={draft.social.maxSelfMessageRatio}
-						onChange={(event) => updateSocial({ maxSelfMessageRatio: Number(event.target.value) })}
+						onChange={(maxSelfMessageRatio) => updateSocial({ maxSelfMessageRatio })}
 					/>
 				</Field>
 				<Field label={m.policy_social_self_ratio_window()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={4}
 						max={100}
-						className={fieldClass}
 						value={draft.social.selfRatioWindowMessages}
-						onChange={(event) =>
-							updateSocial({ selfRatioWindowMessages: Number(event.target.value) })
-						}
+						onChange={(selfRatioWindowMessages) => updateSocial({ selfRatioWindowMessages })}
 					/>
 				</Field>
 			</div>
@@ -958,26 +774,20 @@ export function PolicyHumanizationFields({ draft, onChange }: PolicyFieldsProps)
 			/>
 			<div className="grid grid-cols-2 items-end gap-x-4">
 				<Field label={m.policy_humanization_anti_repetition_window()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={2}
 						max={50}
-						className={fieldClass}
 						value={draft.humanization.antiRepetitionWindow}
-						onChange={(event) =>
-							updateHumanization({ antiRepetitionWindow: Number(event.target.value) })
-						}
+						onChange={(antiRepetitionWindow) => updateHumanization({ antiRepetitionWindow })}
 					/>
 				</Field>
 				<Field label={m.policy_humanization_anti_repetition_threshold()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={2}
 						max={20}
-						className={fieldClass}
 						value={draft.humanization.antiRepetitionThreshold}
-						onChange={(event) =>
-							updateHumanization({ antiRepetitionThreshold: Number(event.target.value) })
+						onChange={(antiRepetitionThreshold) =>
+							updateHumanization({ antiRepetitionThreshold })
 						}
 					/>
 				</Field>
@@ -993,13 +803,11 @@ export function PolicyHumanizationFields({ draft, onChange }: PolicyFieldsProps)
 				onChange={(value) => updateHumanization({ rhythmVarietyEnabled: value })}
 			/>
 			<Field label={m.policy_humanization_rhythm_window()}>
-				<input
-					type="number"
+				<PolicyNumberField
 					min={2}
 					max={20}
-					className={fieldClass}
 					value={draft.humanization.rhythmWindow}
-					onChange={(event) => updateHumanization({ rhythmWindow: Number(event.target.value) })}
+					onChange={(rhythmWindow) => updateHumanization({ rhythmWindow })}
 				/>
 			</Field>
 			<Toggle
@@ -1054,38 +862,28 @@ export function PolicyGateFields({ draft, onChange }: PolicyFieldsProps) {
 			</Field>
 			<div className="grid grid-cols-3">
 				<Field label={m.policy_gate_timeout()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={100}
 						max={30_000}
-						className={fieldClass}
 						value={draft.gate.timeoutMs}
-						onChange={(event) => updateGate({ timeoutMs: Number(event.target.value) })}
+						onChange={(timeoutMs) => updateGate({ timeoutMs })}
 					/>
 				</Field>
 				<Field label={m.policy_gate_breaker_threshold()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1}
 						max={20}
-						className={fieldClass}
 						value={draft.gate.circuitBreakerThreshold}
-						onChange={(event) =>
-							updateGate({ circuitBreakerThreshold: Number(event.target.value) })
-						}
+						onChange={(circuitBreakerThreshold) => updateGate({ circuitBreakerThreshold })}
 					/>
 				</Field>
 				<Field label={m.policy_gate_breaker_cooldown()}>
-					<input
-						type="number"
+					<PolicyNumberField
 						min={1_000}
 						max={600_000}
 						step={1_000}
-						className={fieldClass}
 						value={draft.gate.circuitBreakerCooldownMs}
-						onChange={(event) =>
-							updateGate({ circuitBreakerCooldownMs: Number(event.target.value) })
-						}
+						onChange={(circuitBreakerCooldownMs) => updateGate({ circuitBreakerCooldownMs })}
 					/>
 				</Field>
 			</div>

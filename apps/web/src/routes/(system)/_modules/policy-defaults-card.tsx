@@ -2,7 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import { type ConversationPolicy, defaultConversationPolicy } from "@tsukaima/contracts";
+import { type ConversationPolicy } from "@tsukaima/contracts";
+import { hasInvalidPolicyDraft, resetPolicySection } from "../../_modules/policy/policy-draft";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { EditorialGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
@@ -116,58 +117,22 @@ export function PolicyDefaultsCard() {
 		draft !== undefined &&
 		policyQuery.data !== undefined &&
 		JSON.stringify(draft) !== JSON.stringify(policyQuery.data.policy);
+	const invalid = draft !== undefined && hasInvalidPolicyDraft(draft);
 
 	const change = (updater: (current: ConversationPolicy) => ConversationPolicy) => {
 		setDraft((current) => (current === undefined ? current : updater(current)));
 	};
 
-	const resetPacing = () =>
-		change((current) => ({
-			...current,
-			pacing: structuredClone(defaultConversationPolicy.pacing),
-			sandboxWorkspaceEnabled: defaultConversationPolicy.sandboxWorkspaceEnabled,
-			workspaceDelegationEnabled: false,
-		}));
-	const resetSidechat = () =>
-		change((current) => ({
-			...current,
-			sidechat: structuredClone(defaultConversationPolicy.sidechat),
-		}));
-	const resetCompaction = () =>
-		change((current) => ({
-			...current,
-			compaction: structuredClone(defaultConversationPolicy.compaction),
-		}));
-	const resetCrossSession = () =>
-		change((current) => ({
-			...current,
-			crossSession: structuredClone(defaultConversationPolicy.crossSession),
-		}));
+	const resetPacing = () => change((current) => resetPolicySection(current, "pacing"));
+	const resetSidechat = () => change((current) => resetPolicySection(current, "sidechat"));
+	const resetCompaction = () => change((current) => resetPolicySection(current, "compaction"));
+	const resetCrossSession = () => change((current) => resetPolicySection(current, "crossSession"));
 	const resetMemoryConsolidation = () =>
-		change((current) => ({
-			...current,
-			memoryConsolidation: structuredClone(defaultConversationPolicy.memoryConsolidation),
-		}));
-	const resetSocial = () =>
-		change((current) => ({
-			...current,
-			social: structuredClone(defaultConversationPolicy.social),
-		}));
-	const resetHumanization = () =>
-		change((current) => ({
-			...current,
-			humanization: structuredClone(defaultConversationPolicy.humanization),
-		}));
-	const resetGate = () =>
-		change((current) => ({
-			...current,
-			gate: structuredClone(defaultConversationPolicy.gate),
-		}));
-	const resetGeneration = () =>
-		change((current) => ({
-			...current,
-			generation: structuredClone(defaultConversationPolicy.generation),
-		}));
+		change((current) => resetPolicySection(current, "memoryConsolidation"));
+	const resetSocial = () => change((current) => resetPolicySection(current, "social"));
+	const resetHumanization = () => change((current) => resetPolicySection(current, "humanization"));
+	const resetGate = () => change((current) => resetPolicySection(current, "gate"));
+	const resetGeneration = () => change((current) => resetPolicySection(current, "generation"));
 
 	const sections = [
 		{ id: "policy-pacing", label: m.policy_section_pacing() },
@@ -182,12 +147,12 @@ export function PolicyDefaultsCard() {
 	];
 
 	const save = () => {
-		if (draft === undefined) return;
+		if (draft === undefined || invalid) return;
 		savePolicy.mutate({ policy: toPolicyPatch(draft), scope: "global" });
 	};
 
 	const overrideEveryConversation = () => {
-		if (draft === undefined) return;
+		if (draft === undefined || invalid) return;
 		overrideAll.mutate({ policy: toPolicyPatch(draft) });
 	};
 
@@ -282,7 +247,7 @@ export function PolicyDefaultsCard() {
 					<FormActionBar
 						dirty={dirty}
 						discardDisabled={savePolicy.isPending || overrideAll.isPending}
-						saveDisabled={savePolicy.isPending || overrideAll.isPending}
+						saveDisabled={savePolicy.isPending || overrideAll.isPending || invalid}
 						saveLabel={m.settings_policy_defaults_save()}
 						saving={savePolicy.isPending}
 						onDiscard={() => {
@@ -296,7 +261,7 @@ export function PolicyDefaultsCard() {
 							type="button"
 							variant="outline"
 							size="sm"
-							disabled={savePolicy.isPending || overrideAll.isPending}
+							disabled={savePolicy.isPending || overrideAll.isPending || invalid}
 							onClick={() => setOverrideOpen(true)}
 						>
 							{m.settings_policy_override_all()}
