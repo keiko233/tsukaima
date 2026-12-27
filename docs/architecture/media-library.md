@@ -15,10 +15,13 @@ Migration `0036_elite_arachne.sql` sets `favorite = 0` on existing rows and does
 
 ## Retention and Deletion
 
+- Favorites (`favorite = 1`) never expire. Both `MediaService.listExpired` and the locked `DELETE` predicate in `MediaService.deleteExpired` exclude `favorite = 1`, while leaving `expires_at` untouched so un-favoriting restores normal retention.
 - `media_origins` is listed in `HISTORY_TABLES` in `apps/server/src/services/media-references.ts` so provenance rows never keep unused media alive.
-- `admin.media.delete` checks `findReferencedMedia` across the domain database and all plugin SQLite databases once per batch. Referenced items are preserved with status `"referenced"`.
-- Unreferenced rows are removed inside the per-`sha256` lock in `MediaService.deleteUnreferenced`; `media_origins` cascades automatically, and the on-disk blob is unlinked only when no remaining `media` row shares the `sha256`.
-- Deletions emit an audit record with action `media.delete` and per-item summary counts (`deleted`, `referenced`, `notFound`, `failed`, `freedBytes`).
+- Automatic expiry always keeps any media referenced by `messages`, stickers, avatars, memories, plugin databases, or other durable domain tables.
+- `admin.media.delete` checks `findReferencedMedia` across the domain database and all plugin SQLite databases once per batch. Each blocked item returns `status: "referenced"` with a machine-readable `referenceKind`: `"messages"` when only `messages` rows reference the media, or `"other"` when any other durable table or plugin database references it.
+- Passing `allowMessageReferences: true` (default `false`) permits deleting items whose only references are rows in `messages` (the transcript renders its existing missing-media placeholder). Any non-message reference (stickers, avatars, memories, plugin databases, or other domain tables) still blocks deletion.
+- Unreferenced rows (or message-only rows when `allowMessageReferences: true`) are removed inside the per-`sha256` lock in `MediaService.deleteUnreferenced`; `media_origins` cascades automatically, and the on-disk blob is unlinked only when no remaining `media` row shares the `sha256`.
+- Deletions emit an audit record with action `media.delete`, `allowMessageReferences`, and per-item summary counts (`deleted`, `referenced`, `notFound`, `failed`, `freedBytes`).
 
 ## RPC Surface
 
