@@ -3,7 +3,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditLog, meta, migrateDomainDatabase, openDomainDatabase } from "@tsukaima/db";
+import { eq } from "drizzle-orm";
+import {
+	auditLog,
+	media as mediaTable,
+	meta,
+	migrateDomainDatabase,
+	openDomainDatabase,
+} from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import { createLogger } from "../src/logging.ts";
 import { MediaRetentionService } from "../src/services/media-retention.ts";
@@ -135,5 +142,40 @@ describe("media retention", () => {
 		const [, restored] = await Promise.all([media.deleteExpired(expired), store("racing")]);
 		expect(await media.findById(restored.id)).toBeDefined();
 		expect(await blobExists(restored.sha256)).toBe(true);
+	});
+
+	test("never expires favorite media and preserves expiresAt for when it is unfavorited", async () => {
+		const { blobExists, database, media, retention, store } = await createFixture();
+		const fav = await store("favorite-bytes", PAST);
+		await database.update(mediaTable).set({ favorite: 1 }).where(eq(mediaTable.id, fav.id));
+
+		expect(await media.listExpired(Date.now())).toEqual([]);
+		expect(await retention.runNow()).toEqual({ deleted: 0, freedBytes: 0, kept: 0 });
+		expect(await media.findById(fav.id)).toMatchObject({
+			expiresAt: PAST,
+			favorite: true,
+		});
+		expect(await blobExists(fav.sha256)).toBe(true);
+
+		// Un-favoriting restores normal retention because expiresAt was untouched.
+		await database.update(mediaTable).set({ favorite: 0 }).where(eq(mediaTable.id, fav.id));
+		expect(await retention.runNow()).toMatchObject({ deleted: 1, kept: 0 });
+		expect(await media.findById(fav.id)).toBeUndefined();
+		expect(await blobExists(fav.sha256)).toBe(false);
+	});
+
+	test("skips deletion when a row is favorited between listing and deleting", async () => {
+		const { blobExists, database, media, store } = await createFixture();
+		const item = await store("race-favorite", PAST);
+		const [listed] = await media.listExpired(Date.now());
+		expect(listed?.id).toBe(item.id);
+
+		await database.update(mediaTable).set({ favorite: 1 }).where(eq(mediaTable.id, item.id));
+		expect(await media.deleteExpired(listed!)).toBe(false);
+		expect(await media.findById(item.id)).toMatchObject({
+			expiresAt: PAST,
+			favorite: true,
+		});
+		expect(await blobExists(item.sha256)).toBe(true);
 	});
 });

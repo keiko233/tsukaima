@@ -429,12 +429,18 @@ export class MediaService {
 		return row === undefined ? undefined : toStoredMedia(row);
 	}
 
-	/** Media whose expiry has passed, whether or not something still uses it. */
+	/** Non-favorite media whose expiry has passed, whether or not something still uses it. */
 	async listExpired(nowMs: number): Promise<StoredMedia[]> {
 		const rows = await this.#requireDatabase()
 			.select()
 			.from(media)
-			.where(and(isNotNull(media.expiresAt), lte(media.expiresAt, new Date(nowMs).toISOString())));
+			.where(
+				and(
+					eq(media.favorite, 0),
+					isNotNull(media.expiresAt),
+					lte(media.expiresAt, new Date(nowMs).toISOString()),
+				),
+			);
 		return rows.map(toStoredMedia);
 	}
 
@@ -471,8 +477,8 @@ export class MediaService {
 	}
 
 	/**
-	 * Delete an expired row and its blob. Returns `false` without deleting when the expiry changed
-	 * since `stored` was read, which means the same bytes were stored again.
+	 * Delete an expired non-favorite row and its blob. Returns `false` without deleting when the
+	 * expiry changed or the row was favorited since `stored` was read.
 	 */
 	async deleteExpired(stored: StoredMedia): Promise<boolean> {
 		const { expiresAt, id, sha256 } = stored;
@@ -480,7 +486,7 @@ export class MediaService {
 		return await this.#withBlobLock(sha256, async () => {
 			const removed = await this.#requireDatabase()
 				.delete(media)
-				.where(and(eq(media.id, id), eq(media.expiresAt, expiresAt)))
+				.where(and(eq(media.id, id), eq(media.expiresAt, expiresAt), eq(media.favorite, 0)))
 				.returning({ id: media.id });
 			if (removed.length === 0) return false;
 			if ((await this.findBySha(sha256)) === undefined) {
