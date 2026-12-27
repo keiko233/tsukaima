@@ -2,18 +2,11 @@ import { compile } from "@inlang/paraglide-js";
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { type CompileTarget, compileTargetsSafely } from "./compile-plugin-i18n-lib.ts";
 
 const root = resolve(import.meta.dirname, "../../..");
 const pluginsDir = join(root, "plugins");
 const entries = await readdir(pluginsDir, { withFileTypes: true });
-
-interface CompileTarget {
-	readonly emitGitIgnore: boolean;
-	readonly label: string;
-	readonly outdir: string;
-	readonly project: string;
-	readonly strategy: ("baseLocale" | "localStorage")[];
-}
 
 const targets: CompileTarget[] = [
 	{
@@ -46,21 +39,12 @@ for (const entry of entries) {
 	});
 }
 
-await Promise.all(
-	targets.map(async (target) => {
-		try {
-			await compile({
-				emitGitIgnore: target.emitGitIgnore,
-				emitReadme: false,
-				emitTsDeclarations: true,
-				outdir: target.outdir,
-				project: target.project,
-				strategy: target.strategy,
-			});
-			console.log(`compiled i18n: ${target.label}`);
-		} catch (error) {
-			console.error(`failed to compile i18n: ${target.label}`, error);
-			process.exitCode = 1;
-		}
-	}),
-);
+try {
+	await compileTargetsSafely(targets, { compileFn: compile });
+	for (const target of targets) {
+		console.log(`compiled i18n: ${target.label}`);
+	}
+} catch (error) {
+	console.error("failed to compile i18n", error);
+	process.exitCode = 1;
+}
