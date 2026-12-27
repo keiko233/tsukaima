@@ -48,6 +48,8 @@ export interface UnsavedRegistry {
 	set: (id: string, entry: UnsavedChangesEntry) => void;
 	delete: (id: string) => void;
 	getDirtyEntries: () => UnsavedChangesEntry[];
+	getDirtyEntriesWithIds: () => [string, UnsavedChangesEntry][];
+	markClean: (ids: readonly string[]) => void;
 	hasDirty: () => boolean;
 }
 
@@ -67,6 +69,21 @@ export function createUnsavedRegistry(): UnsavedRegistry {
 				if (entry.dirty) dirty.push(entry);
 			}
 			return dirty;
+		},
+		getDirtyEntriesWithIds() {
+			const dirty: [string, UnsavedChangesEntry][] = [];
+			for (const [id, entry] of entries.entries()) {
+				if (entry.dirty) dirty.push([id, entry]);
+			}
+			return dirty;
+		},
+		markClean(ids) {
+			for (const id of ids) {
+				const entry = entries.get(id);
+				if (entry !== undefined) {
+					entries.set(id, { ...entry, dirty: false, count: 0 });
+				}
+			}
 		},
 		hasDirty() {
 			for (const entry of entries.values()) {
@@ -167,6 +184,7 @@ interface PendingLeave {
 
 interface UnsavedChangesContextValue {
 	dirty: boolean;
+	hasDirty: () => boolean;
 	register: (id: string, entry: UnsavedChangesEntry) => void;
 	unregister: (id: string) => void;
 	run: (leave: () => void) => void;
@@ -238,10 +256,12 @@ export function UnsavedChangesProvider({ labels, children }: UnsavedChangesProvi
 	}, [pendingLeave]);
 
 	const handleDiscardAndLeave = useCallback(() => {
-		const list = registryRef.current?.getDirtyEntries() ?? [];
-		for (const entry of list) {
+		const registry = registryRef.current;
+		const handled = registry?.getDirtyEntriesWithIds() ?? [];
+		for (const [, entry] of handled) {
 			entry.discard();
 		}
+		registry?.markClean(handled.map(([id]) => id));
 		const proceed = pendingLeave?.proceed;
 		setPendingLeave(null);
 		setError(null);
@@ -250,17 +270,19 @@ export function UnsavedChangesProvider({ labels, children }: UnsavedChangesProvi
 	}, [pendingLeave, syncDirtyCount]);
 
 	const handleSaveAndLeave = useCallback(async () => {
-		const list = registryRef.current?.getDirtyEntries() ?? [];
+		const registry = registryRef.current;
+		const handled = registry?.getDirtyEntriesWithIds() ?? [];
 		setSaving(true);
 		setError(null);
 		try {
-			for (const entry of list) {
+			for (const [, entry] of handled) {
 				const ok = await entry.save();
-				if (!ok) {
+				if (ok !== true) {
 					setError(t("saveFailed"));
 					return;
 				}
 			}
+			registry?.markClean(handled.map(([id]) => id));
 			const proceed = pendingLeave?.proceed;
 			setPendingLeave(null);
 			syncDirtyCount();
@@ -272,9 +294,11 @@ export function UnsavedChangesProvider({ labels, children }: UnsavedChangesProvi
 		}
 	}, [pendingLeave, syncDirtyCount, t]);
 
+	const hasDirty = useCallback(() => registryRef.current?.hasDirty() ?? false, []);
+
 	const value = useMemo<UnsavedChangesContextValue>(
-		() => ({ dirty: dirtyCount > 0, register, unregister, run, prompt }),
-		[dirtyCount, prompt, register, run, unregister],
+		() => ({ dirty: dirtyCount > 0, hasDirty, register, unregister, run, prompt }),
+		[dirtyCount, hasDirty, prompt, register, run, unregister],
 	);
 
 	return (
@@ -334,11 +358,13 @@ export function useUnsavedGuard(): { run: (leave: () => void) => void } {
 
 export function useUnsavedChangesController(): {
 	dirty: boolean;
+	hasDirty: () => boolean;
 	prompt: (options: { proceed: () => void; cancel?: () => void }) => void;
 } {
 	const ctx = useContext(UnsavedChangesContext);
 	return {
 		dirty: ctx?.dirty ?? false,
+		hasDirty: ctx?.hasDirty ?? (() => false),
 		prompt: ctx?.prompt ?? ((options) => options.proceed()),
 	};
 }

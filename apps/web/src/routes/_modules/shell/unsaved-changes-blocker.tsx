@@ -2,7 +2,7 @@
 
 import { useBlocker } from "@tanstack/react-router";
 import { useUnsavedChangesController } from "@tsukaima/ui/components/unsaved-changes";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export function shouldBlockNavigation(
 	current: { pathname: string },
@@ -14,20 +14,28 @@ export function shouldBlockNavigation(
 }
 
 export function UnsavedChangesBlocker() {
-	const { dirty, prompt } = useUnsavedChangesController();
+	const { dirty, hasDirty, prompt } = useUnsavedChangesController();
 	const blocker = useBlocker({
-		shouldBlockFn: ({ current, next }) => shouldBlockNavigation(current, next, dirty),
+		shouldBlockFn: ({ current, next }) => shouldBlockNavigation(current, next, hasDirty()),
 		enableBeforeUnload: dirty,
 		withResolver: true,
 	});
+	const blockerRef = useRef(blocker);
+	blockerRef.current = blocker;
+	const promptedRef = useRef(false);
 
 	useEffect(() => {
-		if (blocker.status !== "blocked") return;
+		if (blocker.status !== "blocked") {
+			promptedRef.current = false;
+			return;
+		}
+		if (promptedRef.current) return;
+		promptedRef.current = true;
 		prompt({
-			proceed: () => blocker.proceed(),
-			cancel: () => blocker.reset(),
+			proceed: () => blockerRef.current.proceed?.(),
+			cancel: () => blockerRef.current.reset?.(),
 		});
-	}, [blocker, prompt]);
+	}, [blocker.status, prompt]);
 
 	return null;
 }

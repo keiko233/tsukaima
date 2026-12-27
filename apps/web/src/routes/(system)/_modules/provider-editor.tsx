@@ -324,7 +324,10 @@ export function ProviderEditor({
 				dirtyCount={dirty ? 1 : 0}
 				saving={busy}
 				saveLabel={busy ? m.settings_ai_providers_saving() : m.settings_ai_providers_save()}
-				onDiscard={onCancel ?? (() => {})}
+				onDiscard={() => {
+					if (isNew && onCancel !== undefined) onCancel();
+					else setDraft(baseline);
+				}}
 				onSave={() => void handleSave()}
 			/>
 			<ConfirmDialog

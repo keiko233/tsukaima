@@ -145,8 +145,13 @@ export type {
 	UndoTimerClock,
 	UndoTimerController,
 } from "./components/toast.tsx";
-export { SaveBar, isSaveShortcut, saveBarMessages } from "./components/save-bar.tsx";
-export type { SaveBarMessages, SaveBarProps } from "./components/save-bar.tsx";
+export {
+	SaveBar,
+	isSaveShortcut,
+	pickActiveSaveBar,
+	saveBarMessages,
+} from "./components/save-bar.tsx";
+export type { SaveBarEntry, SaveBarMessages, SaveBarProps } from "./components/save-bar.tsx";
 export {
 	CommandPalette,
 	PALETTE_FILTERS,

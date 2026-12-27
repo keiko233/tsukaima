@@ -27,8 +27,10 @@ import {
 	useMemo,
 	useState,
 	type ComponentProps,
+	type MouseEvent,
 	type ReactElement,
 	type ReactNode,
+	type Ref,
 } from "react";
 import { useCompactViewport } from "../lib/hooks/use-compact.ts";
 import { useMessages } from "../lib/i18n.tsx";
@@ -93,34 +95,89 @@ export function Menu({ open: controlledOpen, defaultOpen = false, onOpenChange, 
 	);
 }
 
+function setRef<T>(ref: Ref<T> | undefined, value: T | null) {
+	if (typeof ref === "function") ref(value);
+	else if (ref !== undefined && ref !== null) {
+		(ref as { current: T | null }).current = value;
+	}
+}
+
+function composeRefs<T>(a: Ref<T> | undefined, b: Ref<T> | undefined): Ref<T> | undefined {
+	if (a === undefined) return b;
+	if (b === undefined) return a;
+	return (value: T | null) => {
+		setRef(a, value);
+		setRef(b, value);
+	};
+}
+
 export function MenuTrigger({
 	render,
 	children,
+	onClick,
+	ref,
+	disabled,
+	className,
 	...props
 }: ComponentProps<typeof UiMenuTrigger>) {
 	const ctx = useContext(MenuInternalContext);
 
 	if (ctx?.compact) {
-		const handleClick = () => ctx.setOpen(!ctx.open);
-		if (render && isValidElement<{ onClick?: () => void; "aria-expanded"?: boolean; "aria-haspopup"?: string }>(render)) {
+		const toggle = () => {
+			if (disabled) return;
+			ctx.setOpen(!ctx.open);
+		};
+		if (
+			render &&
+			isValidElement<{
+				onClick?: (event: MouseEvent<HTMLElement>) => void;
+				ref?: Ref<HTMLElement>;
+				disabled?: boolean;
+				className?: string;
+				"aria-expanded"?: boolean;
+				"aria-haspopup"?: string;
+			}>(render)
+		) {
 			const originalOnClick = render.props.onClick;
-			return cloneElement(render, {
+			const mergedRef = composeRefs(
+				ref as Ref<HTMLElement> | undefined,
+				render.props.ref,
+			);
+			const elementProps = {
+				...props,
+				...(disabled !== undefined ? { disabled } : render.props.disabled !== undefined ? { disabled: render.props.disabled } : {}),
+				className: cn(
+					render.props.className,
+					typeof className === "string" ? className : undefined,
+				),
 				"aria-expanded": ctx.open,
-				"aria-haspopup": "menu",
-				onClick: () => {
-					originalOnClick?.();
-					handleClick();
+				"aria-haspopup": "dialog" as const,
+				...(mergedRef !== undefined ? { ref: mergedRef } : {}),
+				onClick: (event: MouseEvent<HTMLElement>) => {
+					originalOnClick?.(event);
+					if (event.defaultPrevented) return;
+					(onClick as ((event: MouseEvent<HTMLElement>) => void) | undefined)?.(event);
+					if (event.defaultPrevented) return;
+					if (disabled || render.props.disabled) return;
+					toggle();
 				},
-			});
+			};
+			return cloneElement(render, elementProps);
 		}
 		return (
 			<button
+				{...(props as ComponentProps<"button">)}
+				ref={ref as Ref<HTMLButtonElement> | undefined}
 				type="button"
+				disabled={disabled}
 				aria-expanded={ctx.open}
-				aria-haspopup="menu"
-				onClick={handleClick}
-				className={typeof props.className === "string" ? props.className : undefined}
-				aria-label={props["aria-label"]}
+				aria-haspopup="dialog"
+				className={typeof className === "string" ? className : undefined}
+				onClick={(event) => {
+					(onClick as ((event: MouseEvent<HTMLButtonElement>) => void) | undefined)?.(event);
+					if (event.defaultPrevented) return;
+					toggle();
+				}}
 			>
 				{typeof children === "function" ? null : children}
 			</button>
@@ -128,7 +185,14 @@ export function MenuTrigger({
 	}
 
 	return (
-		<UiMenuTrigger {...props} render={render}>
+		<UiMenuTrigger
+			{...props}
+			ref={ref}
+			disabled={disabled}
+			className={className}
+			onClick={onClick}
+			render={render}
+		>
 			{children}
 		</UiMenuTrigger>
 	);
@@ -273,9 +337,7 @@ export function MenuItem({
 	const itemClass = cn(
 		"flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-sm outline-none transition-colors duration-120 touch:min-h-11",
 		"data-highlighted:bg-hover hover:bg-hover data-disabled:pointer-events-none data-disabled:opacity-45 disabled:pointer-events-none disabled:opacity-45",
-		destructive
-			? "text-destructive data-highlighted:bg-destructive-soft hover:bg-destructive-soft"
-			: "text-ink",
+		destructive ? "text-destructive" : "text-ink",
 		className,
 	);
 
@@ -303,12 +365,20 @@ export function MenuItem({
 			onSelect?.();
 			ctx.setOpen(false);
 		};
-		if (render && isValidElement<{ className?: string; onClick?: () => void; children?: ReactNode }>(render)) {
+		if (
+			render &&
+			isValidElement<{
+				className?: string;
+				onClick?: (event: MouseEvent<HTMLElement>) => void;
+				children?: ReactNode;
+			}>(render)
+		) {
 			const originalOnClick = render.props.onClick;
 			return cloneElement(render, {
 				className: cn(itemClass, render.props.className),
-				onClick: () => {
-					originalOnClick?.();
+				onClick: (event: MouseEvent<HTMLElement>) => {
+					originalOnClick?.(event);
+					if (event.defaultPrevented) return;
 					handlePress();
 				},
 				children: content,

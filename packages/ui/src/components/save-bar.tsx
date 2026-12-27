@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
@@ -15,19 +15,21 @@ export const saveBarMessages = {
 
 export type SaveBarMessages = typeof saveBarMessages;
 
-export interface SaveBarProps {
+interface SaveBarBaseProps {
 	dirtyCount: number;
 	message?: ReactNode;
 	saveLabel?: string;
 	saving?: boolean;
 	invalid?: boolean;
 	invalidCount?: number;
-	name?: string;
-	onSave: () => void | Promise<boolean | void>;
 	onDiscard: () => void;
 	labels?: Partial<SaveBarMessages>;
 	className?: string;
 }
+
+export type SaveBarProps =
+	| (SaveBarBaseProps & { name: string; onSave: () => Promise<boolean> })
+	| (SaveBarBaseProps & { name?: undefined; onSave: () => void | Promise<boolean | void> });
 
 export function isSaveShortcut(event: {
 	key: string;
@@ -42,6 +44,80 @@ export function isSaveShortcut(event: {
 		!event.shiftKey &&
 		event.key.toLowerCase() === "s"
 	);
+}
+
+export interface SaveBarEntry {
+	id: string;
+	order: number;
+	surface: Element | null;
+	element: Element | null;
+	save: () => void;
+}
+
+export function pickActiveSaveBar(
+	entries: readonly SaveBarEntry[],
+	activeElement: Element | null,
+	openModals: readonly Element[],
+): SaveBarEntry | null {
+	if (entries.length === 0) return null;
+
+	const topModal = openModals.length > 0 ? openModals[openModals.length - 1] ?? null : null;
+	const eligible =
+		topModal === null
+			? entries
+			: entries.filter((entry) => entry.element !== null && topModal.contains(entry.element));
+
+	if (eligible.length === 0) return null;
+
+	if (activeElement !== null) {
+		const focused = eligible.filter(
+			(entry) => entry.surface !== null && entry.surface.contains(activeElement),
+		);
+		if (focused.length > 0) {
+			return focused.reduce((best, current) => (current.order > best.order ? current : best));
+		}
+	}
+
+	return eligible.reduce((best, current) => (current.order > best.order ? current : best));
+}
+
+let nextSaveBarOrder = 1;
+const activeSaveBars = new Map<string, SaveBarEntry>();
+let shortcutListenerAttached = false;
+
+function handleGlobalSaveShortcut(event: KeyboardEvent) {
+	if (!isSaveShortcut(event)) return;
+	const openModals = Array.from(
+		document.querySelectorAll('[role="dialog"], [role="alertdialog"]'),
+	);
+	const winner = pickActiveSaveBar(
+		Array.from(activeSaveBars.values()),
+		document.activeElement,
+		openModals,
+	);
+	if (winner === null) return;
+	event.preventDefault();
+	winner.save();
+}
+
+function registerActiveSaveBar(entry: Omit<SaveBarEntry, "order">) {
+	const existing = activeSaveBars.get(entry.id);
+	activeSaveBars.set(entry.id, {
+		...entry,
+		order: existing?.order ?? nextSaveBarOrder++,
+	});
+	if (!shortcutListenerAttached && typeof window !== "undefined") {
+		window.addEventListener("keydown", handleGlobalSaveShortcut);
+		shortcutListenerAttached = true;
+	}
+}
+
+function unregisterActiveSaveBar(id: string) {
+	activeSaveBars.delete(id);
+	if (activeSaveBars.size === 0 && shortcutListenerAttached && typeof window !== "undefined") {
+		window.removeEventListener("keydown", handleGlobalSaveShortcut);
+		shortcutListenerAttached = false;
+	}
 }
 
 export function SaveBar({
@@ -59,29 +135,41 @@ export function SaveBar({
 }: SaveBarProps) {
 	const t = useMessages("saveBar", saveBarMessages, labels);
 	const visible = dirtyCount > 0;
+	const barId = useId();
+	const barRef = useRef<HTMLDivElement>(null);
+	const onSaveRef = useRef(onSave);
+	onSaveRef.current = onSave;
+	const savingRef = useRef(saving);
+	savingRef.current = saving;
+	const invalidRef = useRef(invalid);
+	invalidRef.current = invalid;
 
 	useUnsavedChanges({
 		dirty: visible && name !== undefined,
 		name: name ?? "",
 		count: dirtyCount,
 		save: async () => {
-			if (invalid) return false;
-			const result = await onSave();
-			return result !== false;
+			if (invalidRef.current) return false;
+			return (await onSaveRef.current()) === true;
 		},
 		discard: onDiscard,
 	});
 
 	useEffect(() => {
 		if (!visible || typeof window === "undefined") return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (!isSaveShortcut(event)) return;
-			event.preventDefault();
-			if (!saving && !invalid) void onSave();
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [invalid, onSave, saving, visible]);
+		const element = barRef.current;
+		registerActiveSaveBar({
+			id: barId,
+			element,
+			surface: element?.parentElement ?? element,
+			save: () => {
+				if (!savingRef.current && !invalidRef.current) {
+					void onSaveRef.current();
+				}
+			},
+		});
+		return () => unregisterActiveSaveBar(barId);
+	}, [barId, visible]);
 
 	if (!visible) return null;
 
@@ -93,6 +181,7 @@ export function SaveBar({
 
 	return (
 		<div
+			ref={barRef}
 			data-slot="save-bar"
 			className={cn(
 				"sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 py-3",
