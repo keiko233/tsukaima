@@ -19,6 +19,7 @@ import {
 	useMemo,
 	type ReactNode,
 } from "react";
+import { getBottomChromeOffsetCss } from "../lib/bottom-chrome.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
 
@@ -307,7 +308,8 @@ export function ToastProvider({ labels, children }: ToastProviderProps) {
 				maxVisible={TOAST_MAX_VISIBLE}
 				expanded
 				aria-label={t("regionLabel")}
-				className="pointer-events-none fixed bottom-20 z-70 flex flex-col items-center gap-2 px-4 outline-none md:bottom-6"
+				style={{ bottom: getBottomChromeOffsetCss(20) }}
+				className="pointer-events-none fixed z-70 flex flex-col items-center gap-2 px-4 outline-none"
 			>
 				{(data) => <ToastItemView data={data} dismissLabel={t("dismiss")} />}
 			</UiToastRegion>

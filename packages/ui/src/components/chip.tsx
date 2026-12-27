@@ -83,7 +83,7 @@ export function Chip({
 				onKeyDown={handleKeyDown}
 				className={cn(
 					sharedClass,
-					"pe-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+					"pe-1.5 touch:pe-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 				)}
 			>
 				{content}
@@ -95,7 +95,7 @@ export function Chip({
 						event.stopPropagation();
 						onRemove();
 					}}
-					className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink"
+					className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-11"
 				>
 					<X aria-hidden="true" className="size-3" />
 				</UiButton>

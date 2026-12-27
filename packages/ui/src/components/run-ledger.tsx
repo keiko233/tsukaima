@@ -19,6 +19,7 @@ export const runLedgerMessages = {
 export type RunLedgerMessages = typeof runLedgerMessages;
 
 export type LedgerDensity = "brief" | "standard" | "detailed";
+export type LedgerOutputKind = "diff" | "failure" | "raw";
 
 export interface LedgerStep {
 	id: string;
@@ -27,6 +28,7 @@ export interface LedgerStep {
 	meta?: ReactNode;
 	detail?: ReactNode;
 	output?: ReactNode;
+	outputKind?: LedgerOutputKind;
 }
 
 export interface RunLedgerCollapsible {
@@ -81,8 +83,12 @@ function LedgerList({
 					const isFailed = step.state === "bad";
 					const showDetail =
 						step.detail != null && (density !== "brief" || isFailed);
+					const outputKind = step.outputKind ?? "raw";
 					const showOutput =
-						step.output != null && (density === "detailed" || (density === "standard" && isFailed));
+						step.output != null &&
+						(density === "detailed" ||
+							(density === "standard" &&
+								(outputKind === "diff" || outputKind === "failure")));
 
 					return (
 						<li key={step.id} className={cn("flex gap-2.5", !isLast && "pb-3.5")}>

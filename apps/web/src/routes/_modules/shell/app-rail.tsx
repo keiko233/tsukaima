@@ -17,8 +17,8 @@ import {
 	UsersRound,
 	type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Menu, MenuContent, MenuTrigger } from "@tsukaima/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Menu, MenuContent, MenuTrigger, usePublishBottomChromeHeight } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey, authSessionQueryOptions } from "@/lib/auth";
@@ -221,6 +221,8 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 	}, []);
 
 	const tabs = variant === "tabs";
+	const tabBarRef = useRef<HTMLElement>(null);
+	usePublishBottomChromeHeight("tab-bar", tabBarRef, tabs);
 	const activePinnedId = pinnedPlugins.find(
 		(plugin) =>
 			pathname === `/plugins/${plugin.id}` || pathname.startsWith(`/plugins/${plugin.id}/`),
@@ -243,6 +245,7 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 		<>
 			{tabs ? (
 				<nav
+					ref={tabBarRef}
 					aria-label="Tsukaima"
 					className="grid h-16 shrink-0 grid-cols-5 border-t border-border bg-rail"
 				>

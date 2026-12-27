@@ -12,6 +12,14 @@ export { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs.tsx"
 export type { TabsProps, TabsTriggerProps } from "./components/tabs.tsx";
 export { LocaleProvider, useLocale, useMessages } from "./lib/i18n.tsx";
 export type { LocaleMessages, Messages } from "./lib/i18n.tsx";
+export {
+	BOTTOM_CHROME_VARS,
+	clearBottomChromeHeight,
+	getBottomChromeOffsetCss,
+	setBottomChromeHeight,
+	usePublishBottomChromeHeight,
+} from "./lib/bottom-chrome.ts";
+export type { BottomChromeSlot } from "./lib/bottom-chrome.ts";
 export { cn } from "./lib/utils.ts";
 export { TextLink } from "./components/text-link.tsx";
 export type { TextLinkProps } from "./components/text-link.tsx";
@@ -206,6 +214,7 @@ export type { TableColumn, TableProps } from "./components/table.tsx";
 export { RunLedger, runLedgerMessages } from "./components/run-ledger.tsx";
 export type {
 	LedgerDensity,
+	LedgerOutputKind,
 	LedgerStep,
 	RunLedgerCollapsible,
 	RunLedgerMessages,

@@ -394,7 +394,6 @@ export function MenuItem({
 		<UiMenuItem
 			{...(disabled === undefined ? {} : { disabled })}
 			{...(destructive ? { destructive: true } : {})}
-			{...(shortcut === undefined ? {} : { shortcut })}
 			{...(onSelect === undefined ? {} : { onSelect })}
 			{...(render === undefined ? {} : { render })}
 			className={itemClass}

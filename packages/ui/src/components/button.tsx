@@ -70,7 +70,9 @@ export function Button({
 	};
 
 	const spinnerSize = size === "lg" ? "size-4.5" : "size-4";
-	const leading = loading ? (
+	const replaceLeading = loading && leadingIcon !== undefined;
+	const overlaySpinner = loading && leadingIcon === undefined;
+	const leading = replaceLeading ? (
 		<span aria-hidden="true" className="inline-flex shrink-0 items-center justify-center">
 			<LoaderCircle className={cn(spinnerSize, "animate-spin")} />
 		</span>
@@ -91,7 +93,7 @@ export function Button({
 			aria-disabled={loading || undefined}
 			onClick={handleClick}
 			className={cn(
-				"inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap select-none transition-colors duration-120 touch:h-11",
+				"relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap select-none transition-colors duration-120 touch:h-11",
 				"disabled:pointer-events-none disabled:opacity-45 data-disabled:pointer-events-none data-disabled:opacity-45",
 				loading && "cursor-wait",
 				variant === "danger" && filled ? DANGER_FILLED_CLASS : VARIANT_CLASS[variant],
@@ -100,10 +102,25 @@ export function Button({
 				className,
 			)}
 		>
+			{overlaySpinner ? (
+				<span
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-0 flex items-center justify-center"
+				>
+					<LoaderCircle className={cn(spinnerSize, "animate-spin")} />
+				</span>
+			) : null}
 			{leading}
-			{children}
+			{overlaySpinner ? <span className="invisible">{children}</span> : children}
 			{trailingIcon ? (
-				<span aria-hidden="true" className={cn("inline-flex shrink-0 items-center", ICON_SLOT_CLASS[size])}>
+				<span
+					aria-hidden="true"
+					className={cn(
+						"inline-flex shrink-0 items-center",
+						ICON_SLOT_CLASS[size],
+						overlaySpinner && "invisible",
+					)}
+				>
 					{trailingIcon}
 				</span>
 			) : null}

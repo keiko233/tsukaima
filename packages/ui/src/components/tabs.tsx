@@ -77,7 +77,7 @@ export function TabsTrigger({
 			value={value}
 			{...(disabled === undefined ? {} : { disabled })}
 			className={cn(
-				"relative inline-flex h-10 shrink-0 items-center gap-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-120 hover:text-ink touch:h-11",
+				"relative inline-flex h-10 shrink-0 items-center gap-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-120 hover:text-ink touch:h-11 touch:min-w-11 touch:justify-center",
 				"data-selected:text-ink data-selected:after:absolute data-selected:after:inset-x-0 data-selected:after:bottom-0 data-selected:after:h-0.5 data-selected:after:bg-accent-ink data-selected:after:content-['']",
 				"data-disabled:pointer-events-none data-disabled:opacity-45",
 				"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",

@@ -288,7 +288,7 @@ export function CommandPalette({
 											action.run();
 											onOpenChange(false);
 										}}
-										className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft"
+										className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
 									>
 										<span className="min-w-0 flex-1 truncate">{action.label}</span>
 										<Kbd keys="Enter" className="hidden group-data-highlighted:inline-flex" />
@@ -310,7 +310,7 @@ export function CommandPalette({
 												item.run();
 												onOpenChange(false);
 											}}
-											className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft"
+											className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
 										>
 											<CommandItemIcon className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-4">
 												{item.icon}

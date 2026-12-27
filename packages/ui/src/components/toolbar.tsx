@@ -7,6 +7,7 @@ import {
 } from "@ui-sdk/react/toolbar";
 import { X } from "lucide-react";
 import { useEffect, type HTMLAttributes, type ReactNode } from "react";
+import { getBottomChromeOffsetCss } from "../lib/bottom-chrome.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
 
@@ -99,8 +100,9 @@ export function SelectionBar({
 
 	return (
 		<div
+			style={{ bottom: getBottomChromeOffsetCss(20) }}
 			className={cn(
-				"pointer-events-none fixed inset-x-0 bottom-5 z-60 flex justify-center px-4",
+				"pointer-events-none fixed inset-x-0 z-60 flex justify-center px-4",
 				className,
 			)}
 		>
