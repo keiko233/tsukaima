@@ -34,9 +34,9 @@ function GoalSidebarRow({
 			title={goal.title}
 			description={
 				<div className="space-y-1">
-					<span className="block truncate">
-						{goal.targetId ? `${goal.targetId}, ${goal.stage}` : goal.stage}
-					</span>
+					{goal.targetId ? (
+						<span className="block truncate">{goal.targetId}</span>
+					) : null}
 					<Meter
 						kind="level"
 						label={m.tasks_v2_goal_budget_turns()}

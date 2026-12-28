@@ -164,7 +164,7 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								variant="page"
 								leading={<StatusIcon state={statusFromGoal(goal.status).state} size={18} />}
 								title={goal.title}
-								description={goal.summary ?? goal.targetId ?? goal.stage}
+								description={goal.summary ?? goal.targetId ?? undefined}
 								actions={
 									<Button
 										size="sm"
@@ -213,7 +213,7 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								variant="page"
 								leading={<StatusIcon state={statusFromGoal(goal.status).state} size={18} />}
 								title={goal.title}
-								description={goal.targetId ?? goal.stage}
+								description={goal.targetId ?? undefined}
 								status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
 								render={<Link to="/tasks/goals/$goalId" params={{ goalId: goal.id }} onClick={onNavigate} />}
 							/>
@@ -296,7 +296,7 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 									variant="page"
 									leading={<StatusIcon state={statusFromGoal(entry.item.status).state} size={18} />}
 									title={entry.item.title}
-									description={entry.item.failureReason ?? entry.item.summary ?? entry.item.stage}
+									description={entry.item.failureReason ?? entry.item.summary ?? entry.item.targetId ?? undefined}
 									meta={<span className="tabular-nums">{formatTimestamp(entry.item.updatedAt)}</span>}
 									render={<Link to="/tasks/goals/$goalId" params={{ goalId: entry.item.id }} onClick={onNavigate} />}
 								/>

@@ -11,6 +11,7 @@ import { ErrorState, RunLedger, Skeleton, type LedgerStep, type StatusKey } from
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
+import { goalEventLabel } from "../../_modules/lib/goal-display";
 import { formatDurationCompact } from "../../(tasks)/_modules/tasks-format";
 
 function eventToStatus(event: GoalEvent): StatusKey {
@@ -82,7 +83,7 @@ function buildGoalSteps(events: readonly GoalEvent[], isActive: boolean): Ledger
 		return {
 			id: event.id,
 			state,
-			title: event.eventType.replace(/_/g, " "),
+			title: goalEventLabel(event.eventType),
 			meta: formatTimestamp(event.createdAt),
 			...(reason ? { detail: reason } : {}),
 		};

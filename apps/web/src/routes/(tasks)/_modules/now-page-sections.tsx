@@ -210,7 +210,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.summary ?? goal.targetId ?? goal.stage}
+									description={goal.summary ?? goal.targetId ?? undefined}
 									render={<Link to="/tasks/goals/$goalId" params={{ goalId: goal.id }} />}
 									actions={
 										<Button
@@ -260,7 +260,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.summary ?? goal.targetId ?? goal.stage}
+									description={goal.summary ?? goal.targetId ?? undefined}
 									meta={
 										<span className="tabular-nums">
 											{m.tasks_v2_goal_turns({
@@ -366,7 +366,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.failureReason ?? goal.summary ?? goal.stage}
+									description={goal.failureReason ?? goal.summary ?? goal.targetId ?? undefined}
 									meta={
 										<span className="tabular-nums">{formatTimestamp(goal.updatedAt)}</span>
 									}

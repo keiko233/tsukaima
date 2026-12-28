@@ -73,8 +73,8 @@ function GoalDetailLoaded({ goal }: { readonly goal: GoalRecord }) {
 	const terminal = TERMINAL_GOAL_STATUSES.has(goal.status);
 	const statusSpec = statusFromGoal(goal.status);
 	const metaText = goal.targetId
-		? m.tasks_v2_goal_meta_detail({ target: goal.targetId, stage: goal.stage })
-		: m.tasks_v2_goal_meta_detail_no_target({ stage: goal.stage });
+		? m.tasks_v2_goal_meta_detail({ target: goal.targetId })
+		: m.tasks_v2_goal_meta_detail_no_target();
 
 	return (
 		<div className="flex h-full min-h-0 flex-1">
