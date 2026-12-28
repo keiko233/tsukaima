@@ -20,7 +20,7 @@ import {
 	Tag,
 	Tooltip,
 } from "@tsukaima/ui";
-import { client, orpc, type PluginRow } from "@/lib/api";
+import { orpc, type PluginRow } from "@/lib/api";
 import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
@@ -141,11 +141,9 @@ export function PluginListPage({
 	readonly title: string;
 }) {
 	const navigate = useNavigate();
-	const toast = useToast();
 	const { disconnected } = useConnection();
 	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
 	const [search, setSearch] = useState("");
-	const [reloading, setReloading] = useState(false);
 
 	const allPlugins = pluginsQuery.data ?? [];
 	const attentionCount = useMemo(
@@ -178,27 +176,6 @@ export function PluginListPage({
 			return rows === undefined ? [] : [{ group, rows: sortPluginsFixed(rows) }];
 		});
 	}, [allPlugins, channelsOnly, search, surfaceFilter]);
-
-	const handleReload = async () => {
-		if (reloading || disconnected) return;
-		setReloading(true);
-		try {
-			const results = await Promise.allSettled(
-				allPlugins.map((plugin) => client.admin.plugins.reload({ pluginId: plugin.id })),
-			);
-			const failed = results.find((result) => result.status === "rejected");
-			await pluginsQuery.refetch();
-			if (failed !== undefined && failed.status === "rejected") {
-				toast.error(m.plugins_reload_failed(), { description: errorMessage(failed.reason) });
-			} else {
-				toast.success(m.plugins_reload_done());
-			}
-		} catch (error) {
-			toast.error(m.plugins_reload_failed(), { description: errorMessage(error) });
-		} finally {
-			setReloading(false);
-		}
-	};
 
 	const hasFilter = search.trim().length > 0 || surfaceFilter !== undefined || channelsOnly;
 	const meta = pluginsQuery.isSuccess
@@ -244,13 +221,13 @@ export function PluginListPage({
 				}
 				actions={[
 					{
-						id: "reload",
-						label: m.plugins_reload(),
+						id: "refresh",
+						label: m.plugins_refresh_status(),
 						icon: <RefreshCw aria-hidden="true" />,
-						disabled: disconnected || reloading,
-						loading: reloading,
+						disabled: disconnected,
+						loading: pluginsQuery.isFetching && !pluginsQuery.isPending,
 						onSelect: () => {
-							void handleReload();
+							void pluginsQuery.refetch();
 						},
 					},
 				]}

@@ -193,6 +193,7 @@ export class PluginLifecycleManager {
 	async reload(pluginId: string): Promise<InstalledPlugin> {
 		const existing = this.registry.get(pluginId);
 		if (existing === undefined) throw new PluginLifecycleError(`Unknown plugin ${pluginId}`);
+		if (!existing.enabled) return existing;
 		if (this.isQuarantined(pluginId)) {
 			throw new PluginLifecycleError(`Plugin ${pluginId} is quarantined; recover it first`);
 		}
@@ -215,6 +216,7 @@ export class PluginLifecycleManager {
 				updatedAt: this.#now().toISOString(),
 			});
 		}
+		if (!existing.enabled) return existing;
 		await this.#hooks.reload?.(pluginId);
 		await this.#hooks.start?.(pluginId);
 		return existing;
@@ -325,7 +327,7 @@ export class PluginLifecycleManager {
 					: { runMode: options.runMode }),
 			});
 			await this.#hooks.writeConfig?.(pluginId, installed.config);
-			await this.#hooks.start?.(pluginId);
+			if (existing.enabled) await this.#hooks.start?.(pluginId);
 			return installed;
 		} catch (error) {
 			// Restore the previous install, config, storage, and (when possible) migrations.
@@ -350,7 +352,9 @@ export class PluginLifecycleManager {
 			}
 			if (previousState === undefined) this.#states.delete(pluginId);
 			else this.#states.set(pluginId, previousState);
-			await this.#hooks.start?.(pluginId).catch(() => undefined);
+			if (backup.installed.enabled) {
+				await this.#hooks.start?.(pluginId).catch(() => undefined);
+			}
 			throw error instanceof MigrationRegistryError || error instanceof PluginLifecycleError
 				? error
 				: new PluginLifecycleError(

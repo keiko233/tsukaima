@@ -119,4 +119,126 @@ describe("plugin host lifecycle", () => {
 			await lifecycle.stop();
 		}
 	});
+
+	test("reload of a disabled plugin is a no-op and its RPC stays refused", async () => {
+		const lifecycle = await createLifecycle();
+		let setups = 0;
+		let teardowns = 0;
+		let onChangeCalls = 0;
+		const plugin = {
+			manifest: {
+				apiVersion: "1",
+				configSchema: {
+					properties: { note: { type: "string" } },
+					type: "object",
+				},
+				kind: "third-party" as const,
+				name: "guard-plugin",
+				permissions: [],
+				version: "1.0.0",
+			},
+			setup(context: NonNullable<ReturnType<typeof lifecycle.pluginHost.context>>) {
+				setups += 1;
+				context.rpc.register("ping", async () => ({ ok: true }));
+				context.settings?.onChange(() => {
+					onChangeCalls += 1;
+				});
+			},
+			teardown() {
+				teardowns += 1;
+			},
+		};
+		try {
+			await lifecycle.pluginHost.install(plugin.manifest, { plugin });
+			expect(setups).toBe(1);
+			expect(await lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin")).toEqual({
+				ok: true,
+			});
+
+			// Enabled reload restarts normally.
+			await lifecycle.pluginHost.reload("guard-plugin");
+			expect(teardowns).toBe(1);
+			expect(setups).toBe(2);
+			expect(await lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin")).toEqual({
+				ok: true,
+			});
+
+			// Disable, then reload: must not start or expose RPC.
+			await lifecycle.pluginHost.setEnabled("guard-plugin", false);
+			expect(teardowns).toBe(2);
+			const reloaded = await lifecycle.pluginHost.reload("guard-plugin");
+			expect(reloaded.enabled).toBe(0);
+			expect(setups).toBe(2);
+			await expect(
+				lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin"),
+			).rejects.toThrow();
+
+			// Saving config of a disabled plugin does not start it or invoke its onChange handler.
+			await lifecycle.pluginHost.applySettings("guard-plugin", { note: "synthetic" });
+			expect(setups).toBe(2);
+			expect(onChangeCalls).toBe(0);
+			await expect(
+				lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin"),
+			).rejects.toThrow();
+		} finally {
+			await lifecycle.stop();
+		}
+	});
+
+	test("disabling concurrently during reload leaves the plugin stopped and RPC refused", async () => {
+		const lifecycle = await createLifecycle();
+		let setups = 0;
+		let teardowns = 0;
+		let releaseTeardown!: () => void;
+		let enteredTeardown!: () => void;
+		const teardownEntered = new Promise<void>((resolve) => {
+			enteredTeardown = resolve;
+		});
+		const teardownGate = new Promise<void>((resolve) => {
+			releaseTeardown = resolve;
+		});
+		const plugin = {
+			manifest: {
+				apiVersion: "1",
+				kind: "third-party" as const,
+				name: "race-plugin",
+				permissions: [],
+				version: "1.0.0",
+			},
+			setup(context: NonNullable<ReturnType<typeof lifecycle.pluginHost.context>>) {
+				setups += 1;
+				context.rpc.register("ping", async () => ({ ok: true }));
+			},
+			async teardown() {
+				teardowns += 1;
+				if (teardowns === 1) {
+					enteredTeardown();
+					await teardownGate;
+				}
+			},
+		};
+		try {
+			await lifecycle.pluginHost.install(plugin.manifest, { plugin });
+			expect(setups).toBe(1);
+
+			const reloadPromise = lifecycle.pluginHost.reload("race-plugin");
+			await teardownEntered;
+			// Flip the durable enabled flag directly mid-teardown AND queue setEnabled(false).
+			await lifecycle.pluginSettings.setEnabled("race-plugin", false);
+			const disablePromise = lifecycle.pluginHost.setEnabled("race-plugin", false);
+			// Release teardown so #restartPlugin re-reads durable state and refuses to start.
+			releaseTeardown();
+			await Promise.all([reloadPromise, disablePromise]);
+
+			expect(setups).toBe(1);
+			const entry = (await lifecycle.pluginHost.list()).find((p) => p.id === "race-plugin");
+			expect(entry?.enabled).toBe(0);
+			await expect(
+				lifecycle.pluginHost.invokeRpc("race-plugin.ping", {}, "race-plugin"),
+			).rejects.toThrow();
+		} finally {
+			releaseTeardown();
+			await lifecycle.stop();
+		}
+	});
 });

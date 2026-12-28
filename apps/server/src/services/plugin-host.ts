@@ -212,6 +212,8 @@ export class PluginHost {
 	readonly #storage: PluginStorageStore | undefined;
 	readonly #tasks: PluginTaskService | undefined;
 	readonly #lifecycle: PluginLifecycleManager;
+	/** Per-plugin async mutex serializing enable/disable/reload/recover/upgrade/uninstall. */
+	readonly #lifecycleLocks = new Map<string, Promise<void>>();
 	#statesLoaded = false;
 
 	constructor(options: PluginHostOptions) {
@@ -837,9 +839,12 @@ export class PluginHost {
 	async start(): Promise<void> {
 		await this.prepare();
 		for (const plugin of this.#options.plugins) {
-			if (this.#registry.get(plugin.manifest.name)?.enabled === false) continue;
-			if (this.#lifecycle.isQuarantined(plugin.manifest.name)) continue;
-			await this.#startPlugin(plugin);
+			const pluginId = plugin.manifest.name;
+			await this.#withPluginLock(pluginId, async () => {
+				if (!(await this.#isPluginEnabled(pluginId))) return;
+				if (this.#lifecycle.isQuarantined(pluginId)) return;
+				await this.#startPlugin(plugin);
+			});
 		}
 	}
 
@@ -873,40 +878,42 @@ export class PluginHost {
 
 	/** Persist an enable/disable choice and start or stop the plugin immediately. */
 	async setEnabled(pluginId: string, enabled: boolean): Promise<void> {
-		const installed = this.#registry.get(pluginId);
-		if (installed === undefined) throw new Error(`Unknown plugin ${pluginId}`);
-		await this.settings.setEnabled(pluginId, enabled);
-		this.#registry.setEnabled(pluginId, enabled);
-		this.#logger.info("plugin enabled state updated", { enabled, pluginId });
-		if (!enabled) {
-			await this.#stopPlugin(pluginId);
-			return;
-		}
-		const plugin = this.#plugins.get(pluginId);
-		if (plugin !== undefined && !this.#started.includes(pluginId)) {
-			if (this.#lifecycle.isQuarantined(pluginId)) return;
-			await this.#ensurePluginDatabase(plugin);
-			// A disabled plugin may have been prepared with a context that predates its database.
-			this.#contexts.delete(pluginId);
-			this.#prepared.delete(pluginId);
-			// `prepare` owns host surfaces such as model providers. Re-run it after a
-			// disable/enable cycle so those surfaces are registered again.
-			if (!this.#prepared.has(pluginId)) {
-				const context = this.#contexts.get(pluginId) ?? this.#createContext(plugin.manifest);
-				this.#contexts.set(pluginId, context);
-				try {
-					await plugin.prepare?.(context);
-					this.#prepared.add(pluginId);
-				} catch (error) {
-					await this.recordPluginFailure(
-						pluginId,
-						`prepare: ${error instanceof Error ? error.message : String(error)}`,
-					);
-					return;
-				}
+		await this.#withPluginLock(pluginId, async () => {
+			const installed = this.#registry.get(pluginId);
+			if (installed === undefined) throw new Error(`Unknown plugin ${pluginId}`);
+			await this.settings.setEnabled(pluginId, enabled);
+			this.#registry.setEnabled(pluginId, enabled);
+			this.#logger.info("plugin enabled state updated", { enabled, pluginId });
+			if (!enabled) {
+				await this.#stopPlugin(pluginId);
+				return;
 			}
-			await this.#startPlugin(plugin);
-		}
+			const plugin = this.#plugins.get(pluginId);
+			if (plugin !== undefined && !this.#started.includes(pluginId)) {
+				if (this.#lifecycle.isQuarantined(pluginId)) return;
+				await this.#ensurePluginDatabase(plugin);
+				// A disabled plugin may have been prepared with a context that predates its database.
+				this.#contexts.delete(pluginId);
+				this.#prepared.delete(pluginId);
+				// `prepare` owns host surfaces such as model providers. Re-run it after a
+				// disable/enable cycle so those surfaces are registered again.
+				if (!this.#prepared.has(pluginId)) {
+					const context = this.#contexts.get(pluginId) ?? this.#createContext(plugin.manifest);
+					this.#contexts.set(pluginId, context);
+					try {
+						await plugin.prepare?.(context);
+						this.#prepared.add(pluginId);
+					} catch (error) {
+						await this.recordPluginFailure(
+							pluginId,
+							`prepare: ${error instanceof Error ? error.message : String(error)}`,
+						);
+						return;
+					}
+				}
+				await this.#startPlugin(plugin);
+			}
+		});
 	}
 
 	/**
@@ -949,28 +956,35 @@ export class PluginHost {
 			);
 		}
 		this.#assertRuntimeSupported(manifest, options.plugin !== undefined);
-		await this.#lifecycle.install(manifest, options);
-		this.settings.registerManifest(manifest);
-		const plugin: TsukaimaPlugin = options.plugin ?? { manifest, setup() {} };
-		if (options.plugin === undefined) {
-			this.#runtimeModules.delete(manifest.name);
-			this.#logger.info("manifest-only plugin registered (no executable tool runtime)", {
-				kind: manifest.kind,
-				pluginId: manifest.name,
-				version: manifest.version,
-			});
-		} else {
-			this.#runtimeModules.add(manifest.name);
-		}
-		this.#plugins.set(manifest.name, plugin);
-		const installed = this.#registry.get(manifest.name);
-		if (installed !== undefined && installed.enabled) {
-			const context = this.#createContext(manifest);
-			this.#contexts.set(manifest.name, context);
-			await this.#startPlugin(plugin);
-		}
-		await this.#persistLifecycleState(manifest.name);
-		return await this.#entry(manifest.name);
+		return await this.#withPluginLock(manifest.name, async () => {
+			if (this.#registry.get(manifest.name) !== undefined) {
+				throw new PluginLifecycleError(`Plugin ${manifest.name} is already installed`);
+			}
+			await this.#lifecycle.install(manifest, options);
+			if (options.enabled === false) {
+				await this.settings.setEnabled(manifest.name, false);
+			}
+			this.settings.registerManifest(manifest);
+			const plugin: TsukaimaPlugin = options.plugin ?? { manifest, setup() {} };
+			if (options.plugin === undefined) {
+				this.#runtimeModules.delete(manifest.name);
+				this.#logger.info("manifest-only plugin registered (no executable tool runtime)", {
+					kind: manifest.kind,
+					pluginId: manifest.name,
+					version: manifest.version,
+				});
+			} else {
+				this.#runtimeModules.add(manifest.name);
+			}
+			this.#plugins.set(manifest.name, plugin);
+			if (await this.#isPluginEnabled(manifest.name)) {
+				const context = this.#createContext(manifest);
+				this.#contexts.set(manifest.name, context);
+				await this.#startPlugin(plugin);
+			}
+			await this.#persistLifecycleState(manifest.name);
+			return await this.#entry(manifest.name);
+		});
 	}
 
 	async upgrade(
@@ -978,12 +992,14 @@ export class PluginHost {
 		input: unknown,
 		options: PluginLifecycleUpgradeOptions = {},
 	): Promise<PluginHostEntry> {
-		const manifest = await this.#registry.loadManifest(input);
-		this.#assertRuntimeSupported(manifest, this.#runtimeModules.has(pluginId));
-		await this.#lifecycle.upgrade(pluginId, manifest, options);
-		this.#syncManifest(pluginId);
-		await this.#persistLifecycleState(pluginId);
-		return await this.#entry(pluginId);
+		return await this.#withPluginLock(pluginId, async () => {
+			const manifest = await this.#registry.loadManifest(input);
+			this.#assertRuntimeSupported(manifest, this.#runtimeModules.has(pluginId));
+			await this.#lifecycle.upgrade(pluginId, manifest, options);
+			this.#syncManifest(pluginId);
+			await this.#persistLifecycleState(pluginId);
+			return await this.#entry(pluginId);
+		});
 	}
 
 	async downgrade(
@@ -991,43 +1007,58 @@ export class PluginHost {
 		input: unknown,
 		options: PluginLifecycleUpgradeOptions = {},
 	): Promise<PluginHostEntry> {
-		const manifest = await this.#registry.loadManifest(input);
-		this.#assertRuntimeSupported(manifest, this.#runtimeModules.has(pluginId));
-		await this.#lifecycle.downgrade(pluginId, manifest, options);
-		this.#syncManifest(pluginId);
-		await this.#persistLifecycleState(pluginId);
-		return await this.#entry(pluginId);
+		return await this.#withPluginLock(pluginId, async () => {
+			const manifest = await this.#registry.loadManifest(input);
+			this.#assertRuntimeSupported(manifest, this.#runtimeModules.has(pluginId));
+			await this.#lifecycle.downgrade(pluginId, manifest, options);
+			this.#syncManifest(pluginId);
+			await this.#persistLifecycleState(pluginId);
+			return await this.#entry(pluginId);
+		});
 	}
 
 	async reload(pluginId: string): Promise<PluginHostEntry> {
-		await this.#lifecycle.reload(pluginId);
-		this.#syncManifest(pluginId);
-		await this.#persistLifecycleState(pluginId);
-		return await this.#entry(pluginId);
+		return await this.#withPluginLock(pluginId, async () => {
+			if (this.#registry.get(pluginId) === undefined) {
+				throw new PluginLifecycleError(`Unknown plugin ${pluginId}`);
+			}
+			if (!(await this.#isPluginEnabled(pluginId))) {
+				this.#logger.debug("skipping reload for disabled plugin", { pluginId });
+				return await this.#entry(pluginId);
+			}
+			await this.#lifecycle.reload(pluginId);
+			this.#syncManifest(pluginId);
+			await this.#persistLifecycleState(pluginId);
+			return await this.#entry(pluginId);
+		});
 	}
 
 	async recover(pluginId: string): Promise<PluginHostEntry> {
-		await this.#lifecycle.recover(pluginId);
-		this.#syncManifest(pluginId);
-		await this.#persistLifecycleState(pluginId);
-		return await this.#entry(pluginId);
+		return await this.#withPluginLock(pluginId, async () => {
+			await this.#lifecycle.recover(pluginId);
+			this.#syncManifest(pluginId);
+			await this.#persistLifecycleState(pluginId);
+			return await this.#entry(pluginId);
+		});
 	}
 
 	async uninstall(
 		pluginId: string,
 		options: { readonly retainData?: boolean } = {},
 	): Promise<boolean> {
-		await this.#lifecycle.uninstall(pluginId, options);
-		await this.#stopPlugin(pluginId);
-		this.#plugins.delete(pluginId);
-		this.#runtimeModules.delete(pluginId);
-		this.#contexts.delete(pluginId);
-		this.#prepared.delete(pluginId);
-		const database = this.#database?.();
-		if (database !== undefined) {
-			await database.delete(pluginInstallStates).where(eq(pluginInstallStates.pluginId, pluginId));
-		}
-		return true;
+		return await this.#withPluginLock(pluginId, async () => {
+			await this.#lifecycle.uninstall(pluginId, options);
+			await this.#stopPlugin(pluginId);
+			this.#plugins.delete(pluginId);
+			this.#runtimeModules.delete(pluginId);
+			this.#contexts.delete(pluginId);
+			this.#prepared.delete(pluginId);
+			const database = this.#database?.();
+			if (database !== undefined) {
+				await database.delete(pluginInstallStates).where(eq(pluginInstallStates.pluginId, pluginId));
+			}
+			return true;
+		});
 	}
 
 	async recordPluginFailure(pluginId: string, reason: string): Promise<PluginInstallState> {
@@ -1047,8 +1078,50 @@ export class PluginHost {
 		return entry;
 	}
 
+	async #withPluginLock<T>(pluginId: string, operation: () => Promise<T>): Promise<T> {
+		const previous = this.#lifecycleLocks.get(pluginId) ?? Promise.resolve();
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const chained = previous.then(() => gate);
+		this.#lifecycleLocks.set(pluginId, chained);
+		await previous;
+		try {
+			return await operation();
+		} finally {
+			release();
+			if (this.#lifecycleLocks.get(pluginId) === chained) {
+				this.#lifecycleLocks.delete(pluginId);
+			}
+		}
+	}
+
+	/** Reads durable enabled state and reconciles the in-memory registry so disabled plugins never start. */
+	async #isPluginEnabled(pluginId: string): Promise<boolean> {
+		const registered = this.#registry.get(pluginId);
+		if (this.#database?.() !== undefined) {
+			const durable = await this.settings.isEnabled(pluginId);
+			if (!durable) {
+				if (registered !== undefined && registered.enabled) {
+					this.#registry.setEnabled(pluginId, false);
+				}
+				return false;
+			}
+		}
+		return registered?.enabled !== false;
+	}
+
 	async #restartPlugin(pluginId: string): Promise<void> {
 		await this.#stopPlugin(pluginId);
+		if (!(await this.#isPluginEnabled(pluginId))) {
+			this.#logger.debug("skipping restart for disabled plugin", { pluginId });
+			return;
+		}
+		if (this.#lifecycle.isQuarantined(pluginId)) {
+			this.#logger.debug("skipping restart for quarantined plugin", { pluginId });
+			return;
+		}
 		const plugin = this.#plugins.get(pluginId);
 		if (plugin === undefined) return;
 		this.#contexts.delete(pluginId);
@@ -1112,6 +1185,14 @@ export class PluginHost {
 		const manifest = plugin.manifest;
 		const pluginId = manifest.name;
 		if (this.#started.includes(pluginId)) return;
+		if (!(await this.#isPluginEnabled(pluginId))) {
+			this.#logger.debug("skipping start for disabled plugin", { pluginId });
+			return;
+		}
+		if (this.#lifecycle.isQuarantined(pluginId)) {
+			this.#logger.debug("skipping start for quarantined plugin", { pluginId });
+			return;
+		}
 		const context = this.#contexts.get(pluginId) ?? this.#createContext(manifest);
 		this.#contexts.set(pluginId, context);
 		const startedAt = performance.now();
@@ -1200,7 +1281,11 @@ export class PluginHost {
 		};
 		const settings: PluginSettingsApi = {
 			get: async () => this.settings.read(pluginId),
-			onChange: (handler) => this.settings.onChange(pluginId, handler),
+			onChange: (handler) =>
+				this.settings.onChange(pluginId, async (next) => {
+					if (!this.#started.includes(pluginId)) return;
+					await handler(next);
+				}),
 		};
 		const models = this.#models.forPlugin(pluginId);
 		const rpc = this.#rpc.forPlugin(pluginId);
