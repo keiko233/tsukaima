@@ -113,6 +113,13 @@ mock.module("@/paraglide/messages", () => ({
 		tool_call_no_output: () => "No output",
 		tool_call_output: () => "Output",
 		ui_status_label_interrupted: () => "Interrupted",
+		workspace_density_brief: () => "Brief",
+		workspace_density_detailed: () => "Detailed",
+		workspace_density_standard: () => "Standard",
+		workspace_ledger_summary: ({ duration, step }: { duration: string; step: number }) =>
+			`Step ${step}, ${duration} total`,
+		workspace_ledger_summary_no_duration: ({ step }: { step: number }) => `Step ${step}`,
+		workspace_stop_action: () => "Stop",
 	},
 }));
 
