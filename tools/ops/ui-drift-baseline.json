@@ -36,7 +36,6 @@
 	"apps/web/src/routes/_modules/policy/conversation-policy-fields.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/policy/policy-field-controls.tsx": {"F-DR-05": 3},
 	"apps/web/src/routes/_modules/shell/plugins-sidebar.tsx": {"F-DR-05": 1},
-	"apps/web/src/routes/_modules/shell/requests-sidebar.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/shell/workspace-sidebar.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/ui/task-input-card.tsx": {"F-DR-05": 1},
 	"packages/sdk/src/ui/model-list.tsx": {"F-DR-05": 1},

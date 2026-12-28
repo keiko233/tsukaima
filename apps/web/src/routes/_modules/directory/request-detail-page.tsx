@@ -1,218 +1,374 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Dialog, DialogContent, Field } from "@tsukaima/ui";
+import { useNavigate } from "@tanstack/react-router";
 import { Inbox } from "lucide-react";
-import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/button";
-import { Input } from "@tsukaima/ui/components/input";
-import { cn } from "@tsukaima/ui/lib/utils";
-import { orpc } from "@/lib/api";
-import { errorMessage, useToast } from "@/lib/toast";
-import { m } from "@/paraglide/messages";
-import { formatDateTime } from "../lib/format";
-import { Avatar, ErrorState } from "@tsukaima/ui";
-import { requestKindLabel, requestStatusLabel } from "../shell/request-meta";
+import { useEffect, useState } from "react";
 import {
-	DetailField,
-	DetailSection,
-	DirectoryDetailPage,
-	DirectoryEmptyState,
-} from "./directory-page";
+	Avatar,
+	Banner,
+	Button,
+	ConfirmDialog,
+	EmptyState,
+	ErrorState,
+	KeyValue,
+	PageHeader,
+	Skeleton,
+	StatusBadge,
+	TextLink,
+} from "@tsukaima/ui";
+import { orpc } from "@/lib/api";
+import { statusFromContactRequest } from "@/lib/status";
+import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
+import { m } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
+import { formatDateTime, formatTimestamp } from "../lib/format";
+import { useShellNavigation } from "../shell/shell-navigation";
+import {
+	findMatchingUser,
+	isRequestChannelConnected,
+	requestKindLine,
+	requestOutcomeLabel,
+	resolveRequestDisplayName,
+} from "./contacts-helpers";
+import { RequestDeclineDialog } from "./request-decline-dialog";
+import { RequestKnownSections } from "./request-known-sections";
 
-type RequestStatus = "pending" | "approved" | "rejected" | "failed" | "uncertain";
-
-function statusInkClass(status: RequestStatus): string {
-	switch (status) {
-		case "failed":
-			return "text-destructive";
-		case "uncertain":
-			return "text-warning";
-		default:
-			return "text-muted-foreground";
-	}
-}
-
-export function RequestDetailPage({ requestId }: { requestId: string }) {
+export function RequestDetailPage({ requestId }: { readonly requestId: string }) {
+	const navigate = useNavigate();
 	const toast = useToast();
 	const queryClient = useQueryClient();
-	const [pendingAction, setPendingAction] = useState<"approve" | "reject" | null>(null);
-	const [reason, setReason] = useState("");
-	const request = useQuery(orpc.admin.requests.get.queryOptions({ input: { requestId } }));
-	const diagnostics = useQuery(orpc.admin.diagnostics.status.queryOptions());
+	const { mobile } = useShellNavigation();
+	const { disconnected } = useConnection();
+	const [confirmAction, setConfirmAction] = useState<"approve" | "reject" | null>(null);
+	const [declineReasonOpen, setDeclineReasonOpen] = useState(false);
+
+	useEffect(() => {
+		setConfirmAction(null);
+		setDeclineReasonOpen(false);
+	}, [requestId]);
+
+	const requestQuery = useQuery(orpc.admin.requests.get.queryOptions({ input: { requestId } }));
+	const diagnosticsQuery = useQuery(orpc.admin.diagnostics.status.queryOptions());
+	const groupsQuery = useQuery(orpc.admin.groups.list.queryOptions());
+	const usersQuery = useQuery(orpc.admin.users.list.queryOptions());
+	const allRequestsQuery = useQuery(
+		orpc.admin.requests.list.queryOptions({ input: { status: "all" } }),
+	);
+
+	const selected = requestQuery.data;
+	const matchedUser =
+		selected && usersQuery.data
+			? findMatchingUser(usersQuery.data, selected.requesterExternalId)
+			: undefined;
+
+	const matchedUserQuery = useQuery({
+		...orpc.admin.users.get.queryOptions({ input: { userId: matchedUser?.id ?? "" } }),
+		enabled: matchedUser !== undefined,
+	});
+	const memoriesQuery = useQuery({
+		...orpc.admin.memory.list.queryOptions({
+			input: { limit: 4, subjectUserId: matchedUser?.id ?? "" },
+		}),
+		enabled: matchedUser !== undefined,
+	});
+
+	const invalidateAfterRespond = () =>
+		Promise.all([
+			queryClient.invalidateQueries({ queryKey: orpc.admin.requests.key() }),
+			queryClient.invalidateQueries({ queryKey: orpc.admin.inbox.key() }),
+			queryClient.invalidateQueries({ queryKey: orpc.admin.users.key() }),
+			queryClient.invalidateQueries({ queryKey: orpc.admin.groups.key() }),
+		]);
+
 	const respond = useMutation(
 		orpc.admin.requests.respond.mutationOptions({
-			onError: (error) =>
+			onError: (error) => {
 				toast.error(m.toast_request_action_failed(), {
 					description: errorMessage(error),
-				}),
+				});
+			},
 			onSuccess: async (updated) => {
-				if (updated.status === "approved") toast.success(m.toast_request_approved());
-				else if (updated.status === "rejected") toast.success(m.toast_request_rejected());
-				else if (updated.status === "uncertain") toast.info(m.toast_request_uncertain());
-				else {
-					toast.error(m.toast_request_action_failed(), {
-						description: updated.errorMessage,
-					});
+				if (updated.status === "approved") {
+					toast.success(m.toast_request_approved());
+				} else if (updated.status === "rejected") {
+					toast.success(m.toast_request_rejected());
+				} else if (updated.status === "uncertain") {
+					toast.info(m.toast_request_uncertain());
+				} else {
+					toast.error(
+						m.toast_request_action_failed(),
+						updated.errorMessage ? { description: updated.errorMessage } : undefined,
+					);
 				}
-				setPendingAction(null);
-				setReason("");
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.requests.key() });
+				setConfirmAction(null);
+				setDeclineReasonOpen(false);
+				await invalidateAfterRespond();
 			},
 		}),
 	);
 
-	if (request.isPending) {
+	const back = mobile
+		? {
+				label: m.shell_nav_contacts(),
+				onBack: () => void navigate({ to: "/contacts" }),
+			}
+		: undefined;
+
+	if (requestQuery.isPending) {
 		return (
-			<div className="grid h-full place-items-center text-xs text-muted-foreground">
-				{m.loading()}
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.shell_nav_contacts()} {...(back ? { back } : {})} />
+				<div className="max-w-reading p-6 max-md:p-4">
+					<Skeleton variant="form" count={4} />
+				</div>
 			</div>
 		);
 	}
-	if (request.isError) {
+
+	if (requestQuery.isError) {
 		return (
-			<div className="grid h-full place-items-center">
-				<ErrorState
-					variant="row"
-					title={request.error.message}
-					onRetry={() => void request.refetch()}
-				/>
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.shell_nav_contacts()} {...(back ? { back } : {})} />
+				<div className="grid flex-1 place-items-center p-6">
+					<ErrorState
+						variant="block"
+						title={requestQuery.error.message}
+						onRetry={() => void requestQuery.refetch()}
+					/>
+				</div>
 			</div>
 		);
 	}
-	const selected = request.data;
+
 	if (selected === null || selected === undefined) {
 		return (
-			<DirectoryEmptyState
-				description={m.requests_select_description()}
-				icon={Inbox}
-				title={m.request_not_found()}
-			/>
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.request_not_found()} {...(back ? { back } : {})} />
+				<div className="grid flex-1 place-items-center p-6">
+					<EmptyState
+						icon={<Inbox aria-hidden="true" />}
+						title={m.request_not_found()}
+						description={m.requests_select_description()}
+					/>
+				</div>
+			</div>
 		);
 	}
 
-	const connected = diagnostics.data?.channels.some((channel) => channel.connected) ?? false;
-	const displayName = selected.requesterDisplayName ?? selected.requesterExternalId;
+	const groups = groupsQuery.data ?? [];
+	const displayName = resolveRequestDisplayName(selected);
+	const kindLine = requestKindLine(selected, groups);
+	const channelConnected = isRequestChannelConnected(
+		diagnosticsQuery.data?.channels,
+		selected.channelId,
+	);
+	const canAct =
+		selected.status === "pending" && channelConnected && !disconnected && !respond.isPending;
+
+	const sharedGroups = matchedUserQuery.data?.groups ?? [];
+	const sharedGroupsText =
+		sharedGroups.length > 0
+			? m.contacts_shared_groups({
+					names: sharedGroups
+						.map((group) => group.title)
+						.join(getLocale() === "zh-cn" ? "、" : ", "),
+				})
+			: null;
+
+	const requesterHistory = (allRequestsQuery.data ?? []).filter(
+		(entry) => entry.requesterExternalId === selected.requesterExternalId,
+	);
+
+	const statusPresentation = statusFromContactRequest(selected.status);
+	const resolvedDetails = [
+		...(selected.resolvedAt
+			? [
+					{
+						id: "resolved-at",
+						label: m.request_resolved_at(),
+						value: (
+							<time dateTime={selected.resolvedAt} title={formatDateTime(selected.resolvedAt)}>
+								{formatDateTime(selected.resolvedAt)}
+							</time>
+						),
+					},
+				]
+			: []),
+		...(selected.resolutionReason
+			? [
+					{
+						id: "resolution-reason",
+						label: m.request_reason(),
+						value: selected.resolutionReason,
+					},
+				]
+			: []),
+	];
 
 	return (
-		<DirectoryDetailPage
-			leading={<Avatar decorative size={40} name={displayName} />}
-			subtitle={requestKindLabel(selected.kind)}
-			title={displayName}
-			footer={
-				selected.status === "pending" && connected ? (
-					<>
-						<Button variant="primary" size="sm" className="flex-1" onClick={() => setPendingAction("approve")}>
-							{m.request_approve()}
-						</Button>
-						<Button size="sm" variant="secondary" className="flex-1" onClick={() => setPendingAction("reject")}>
-							{m.request_reject()}
-						</Button>
-					</>
-				) : undefined
-			}
-			trailing={
-				selected.status === "pending" || selected.status === "approved" ? undefined : (
-					<span className={cn("shrink-0 text-xs", statusInkClass(selected.status))}>
-						{requestStatusLabel(selected.status)}
-					</span>
-				)
-			}
-		>
-			<DetailSection title={m.request_detail()}>
-				<DetailField label={m.request_requester()} mono value={selected.requesterExternalId} />
-				{selected.groupExternalId ? (
-					<DetailField label={m.request_group()} mono value={selected.groupExternalId} />
-				) : null}
-				<DetailField label={m.request_time()} value={formatDateTime(selected.createdAt)} />
-				{selected.resolvedAt ? (
-					<DetailField
-						label={m.request_resolved_at()}
-						value={formatDateTime(selected.resolvedAt)}
-					/>
-				) : null}
-				{selected.resolutionReason ? (
-					<DetailField label={m.request_reason()} value={selected.resolutionReason} />
-				) : null}
-			</DetailSection>
+		<div className="flex h-full min-h-0 flex-col bg-background">
+			<PageHeader
+				title={displayName}
+				meta={[
+					m.contacts_request_header_meta({
+						kind: kindLine,
+						time: formatTimestamp(selected.createdAt),
+					}),
+				]}
+				{...(back ? { back } : {})}
+			/>
 
-			{selected.comment ? (
-				<DetailSection title={m.request_comment()}>
-					<p className="py-1.5 text-sm leading-6 whitespace-pre-wrap text-ink">
-						{selected.comment}
-					</p>
-				</DetailSection>
-			) : null}
+			<div className="min-h-0 flex-1 overflow-y-auto">
+				<div className="flex max-w-reading flex-col gap-6 p-6 max-md:p-4">
+					{selected.status === "pending" && !channelConnected ? (
+						<Banner tone="warning" title={m.request_channel_offline()} />
+					) : null}
 
-			{selected.errorMessage ? (
-				<p className="text-xs leading-6 text-destructive">
-					{selected.errorMessage}
-				</p>
-			) : null}
-
-			{selected.status === "pending" ? (
-				connected ? null : (
-					<p className="text-xs leading-5 text-warning">{m.request_channel_offline()}</p>
-				)
-			) : (
-				<p className="text-xs text-muted-foreground">{m.request_already_handled()}</p>
-			)}
-
-			<Dialog
-				open={pendingAction !== null}
-				onOpenChange={(open) => {
-					if (!open) setPendingAction(null);
-				}}
-			>
-				<DialogContent
-					title={m.request_confirm_title()}
-					description={m.request_confirm_description()}
-					dismissible={!respond.isPending}
-					footer={
-						<>
-							<Button variant="ghost" size="sm" onClick={() => setPendingAction(null)}>
-								{m.cancel()}
-							</Button>
-							<Button
-								size="sm"
-								variant={pendingAction === "reject" ? "secondary" : "primary"}
-								loading={respond.isPending}
-								disabled={respond.isPending || pendingAction === null}
-								onClick={() => {
-									if (pendingAction === null) return;
-									respond.mutate({
-										action: pendingAction,
-										requestId: selected.id,
-										...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
-									});
-								}}
-							>
-								{respond.isPending
-									? m.request_in_flight()
-									: pendingAction === "reject"
-										? m.request_reject()
-										: m.request_approve()}
-							</Button>
-						</>
-					}
-				>
-					<div className="space-y-1 rounded-md bg-sunk px-2.5 py-1.5 text-xs">
-						<div className="flex justify-between gap-3">
-							<span className="text-muted-foreground">{m.request_requester()}</span>
-							<span>{displayName}</span>
-						</div>
-						{selected.groupExternalId ? (
-							<div className="flex justify-between gap-3">
-								<span className="text-muted-foreground">{m.request_group()}</span>
-								<span className="font-mono">{selected.groupExternalId}</span>
+					<section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+						<div className="flex min-w-0 items-center gap-3">
+							<Avatar decorative name={displayName} size={48} />
+							<div className="flex min-w-0 flex-col gap-0.5">
+								<h2 className="text-lg font-semibold break-words text-ink">{displayName}</h2>
+								{sharedGroupsText ? (
+									<p className="text-sm text-muted-foreground">{sharedGroupsText}</p>
+								) : null}
 							</div>
+						</div>
+
+						{selected.comment ? (
+							<blockquote className="rounded-lg bg-sunk p-3 text-base break-words whitespace-pre-wrap text-ink">
+								{selected.comment}
+							</blockquote>
 						) : null}
-					</div>
-					<Field label={m.request_reason()}>
-						<Input value={reason} onValueChange={setReason} maxLength={300} />
-					</Field>
-				</DialogContent>
-			</Dialog>
-		</DirectoryDetailPage>
+
+						{selected.status === "pending" ? (
+							<>
+								<div className="flex flex-wrap items-center gap-2">
+									<Button
+										variant="primary"
+										size="lg"
+										className="max-md:h-11 max-md:w-full"
+										disabled={!canAct}
+										loading={respond.isPending && confirmAction === "approve"}
+										onClick={() => setConfirmAction("approve")}
+									>
+										{respond.isPending && confirmAction === "approve"
+											? m.request_in_flight()
+											: m.request_approve()}
+									</Button>
+									<Button
+										variant="secondary"
+										size="lg"
+										className="max-md:h-11 max-md:w-full"
+										disabled={!canAct}
+										loading={respond.isPending && confirmAction === "reject"}
+										onClick={() => setConfirmAction("reject")}
+									>
+										{respond.isPending && confirmAction === "reject"
+											? m.request_in_flight()
+											: m.request_reject()}
+									</Button>
+									<TextLink
+										disabled={!canAct}
+										className="max-md:h-11"
+										onClick={() => setDeclineReasonOpen(true)}
+									>
+										{m.contacts_decline_with_reason()}
+									</TextLink>
+								</div>
+								{selected.kind === "friend" ? (
+									<p className="text-xs text-muted-foreground">
+										{m.contacts_friend_approval_note()}
+									</p>
+								) : null}
+							</>
+						) : (
+							<div className="flex flex-col gap-3">
+								<div>
+									<StatusBadge
+										state={statusPresentation.state}
+										label={requestOutcomeLabel(selected.status)}
+									/>
+								</div>
+								{selected.status === "uncertain" ? (
+									<Banner tone="warning" title={m.toast_request_uncertain()} />
+								) : null}
+								{selected.status === "failed" && selected.errorMessage ? (
+									<Banner tone="danger" title={selected.errorMessage} />
+								) : null}
+								{resolvedDetails.length > 0 ? <KeyValue items={resolvedDetails} /> : null}
+							</div>
+						)}
+					</section>
+
+					<RequestKnownSections
+						displayName={displayName}
+						groups={groups}
+						historyError={allRequestsQuery.isError}
+						matchedUser={matchedUser}
+						matchedUserDetail={matchedUserQuery.data}
+						matchedUserError={matchedUserQuery.isError}
+						memories={memoriesQuery.data ?? []}
+						memoriesError={memoriesQuery.isError}
+						onRetryHistory={() => void allRequestsQuery.refetch()}
+						onRetryMemories={() => void memoriesQuery.refetch()}
+						onRetryUser={() => void matchedUserQuery.refetch()}
+						requesterHistory={requesterHistory}
+						selectedRequest={selected}
+					/>
+				</div>
+			</div>
+
+			<ConfirmDialog
+				open={confirmAction !== null}
+				onOpenChange={(open) => {
+					if (!open) setConfirmAction(null);
+				}}
+				title={
+					confirmAction === "reject"
+						? m.contacts_confirm_reject_title({ name: displayName })
+						: m.contacts_confirm_approve_title({ name: displayName })
+				}
+				description={
+					confirmAction === "reject"
+						? m.contacts_confirm_reject_body({ channel: selected.channelId })
+						: m.contacts_confirm_approve_body({ channel: selected.channelId })
+				}
+				confirmLabel={
+					respond.isPending
+						? m.request_in_flight()
+						: confirmAction === "reject"
+							? m.contacts_confirm_reject_button()
+							: m.contacts_confirm_approve_button()
+				}
+				tone={confirmAction === "reject" ? "danger" : "primary"}
+				loading={respond.isPending}
+				onConfirm={async () => {
+					if (confirmAction === null) return;
+					await respond.mutateAsync({
+						action: confirmAction,
+						requestId: selected.id,
+					});
+				}}
+			/>
+
+			<RequestDeclineDialog
+				open={declineReasonOpen}
+				onOpenChange={setDeclineReasonOpen}
+				displayName={displayName}
+				channelId={selected.channelId}
+				loading={respond.isPending}
+				disabled={!canAct}
+				onConfirm={(reason) => {
+					respond.mutate({
+						action: "reject",
+						requestId: selected.id,
+						...(reason.length === 0 ? {} : { reason }),
+					});
+				}}
+			/>
+		</div>
 	);
 }

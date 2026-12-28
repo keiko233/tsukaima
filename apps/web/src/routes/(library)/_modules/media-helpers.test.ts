@@ -224,14 +224,14 @@ describe("media helpers", () => {
 		const older = new Date(2026, 10, 3, 9, 30, 0).toISOString();
 
 		mockLocale = "zh-cn";
-		expect(formatTimestamp(sameDay, now)).toBe("08:05");
-		expect(formatTimestamp(yesterday, now)).toBe("昨天");
-		expect(formatTimestamp(older, now)).toContain("11月3日");
+		expect(formatTimestamp(sameDay, { now })).toBe("08:05");
+		expect(formatTimestamp(yesterday, { now })).toBe("昨天");
+		expect(formatTimestamp(older, { now })).toContain("11月3日");
 		expect(formatDateTime(older)).not.toMatch(/AM|PM|Nov/u);
 
 		mockLocale = "en";
-		expect(formatTimestamp(sameDay, now)).toBe("08:05");
-		expect(formatTimestamp(yesterday, now)).toBe("Yesterday");
-		expect(formatTimestamp(older, now)).toMatch(/Nov\s*3|3\s*Nov/u);
+		expect(formatTimestamp(sameDay, { now })).toBe("08:05");
+		expect(formatTimestamp(yesterday, { now })).toBe("Yesterday");
+		expect(formatTimestamp(older, { now })).toMatch(/Nov\s*3|3\s*Nov/u);
 	});
 });
