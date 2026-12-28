@@ -1,5 +1,6 @@
 import type { PluginPanelIcon, PluginUiSurface } from "@tsukaima/sdk/ui";
 import type { PluginRow, PluginStatusSnapshot } from "@/lib/api";
+import { statusFromPluginLevel, type StatusPresentation } from "@/lib/status";
 import { m } from "@/paraglide/messages";
 
 export type PluginGroupId = "channels" | "providers" | "tools" | "tasks" | "other";
@@ -128,4 +129,35 @@ export function pluginProblem(plugin: PluginRow): { text: string; tone: "amber" 
 	if (level === "warning") return { text: m.plugins_status_warning(), tone: "amber" };
 	if (isStale(plugin.status)) return { text: m.plugins_status_stale(), tone: "amber" };
 	return null;
+}
+
+/** Maps a plugin's live status snapshot to the v2 StatusBadge presentation (ST-12, P-PL-01). */
+export function pluginStatusPresentation(plugin: PluginRow): StatusPresentation | null {
+	if (plugin.enabled !== 1) return null;
+	const status = plugin.status;
+	if (status === null) return null;
+	if (status.level === "error") return statusFromPluginLevel("error");
+	if (status.level === "warning") return statusFromPluginLevel("warning");
+	if (isStale(status)) {
+		return { state: "unknown", label: m.plugins_status_stale() };
+	}
+	return statusFromPluginLevel(status.level, { enabled: true, reported: true });
+}
+
+function problemRank(plugin: PluginRow): number {
+	if (plugin.enabled !== 1) return 3;
+	const level = plugin.status?.level;
+	if (level === "error") return 0;
+	if (level === "warning") return 1;
+	if (isStale(plugin.status)) return 2;
+	return 3;
+}
+
+/** Sorts plugins with active problems (error, warning, stale) first inside each group (P-PL-01). */
+export function sortPluginsByProblem(rows: readonly PluginRow[]): PluginRow[] {
+	return rows.toSorted((left, right) => {
+		const diff = problemRank(left) - problemRank(right);
+		if (diff !== 0) return diff;
+		return left.name.localeCompare(right.name);
+	});
 }
