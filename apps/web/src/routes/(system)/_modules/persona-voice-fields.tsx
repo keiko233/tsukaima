@@ -1,6 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Play } from "lucide-react";
+import { useState } from "react";
 import {
 	SPEECH_EMOTIONS,
 	type PersonaAutoVoiceMode,
@@ -8,53 +10,23 @@ import {
 	type VoiceProfile,
 } from "@tsukaima/contracts";
 import {
+	Button,
+	NumberInput,
+	PreferenceRow,
+	SegmentedControl,
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
+	SettingsGroup,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/button";
-import { Play, Volume2 } from "lucide-react";
-import { useState } from "react";
 import { orpc } from "@/lib/api";
 import { runtimeUrl } from "@/lib/runtime-url";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 
 const SPEECH_PLUGIN_ID = "speech-generation";
-
-const inputClass =
-	"h-8 w-full rounded-md border border-border bg-card px-2.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-function VoiceSelect({
-	label,
-	onChange,
-	options,
-	value,
-}: {
-	label: string;
-	onChange: (value: string) => void;
-	options: readonly { readonly label: string; readonly value: string }[];
-	value: string;
-}) {
-	return (
-		<div className="flex flex-col gap-1 text-xs">
-			<span className="block font-medium text-muted-foreground">{label}</span>
-			<Select value={value} onValueChange={onChange}>
-				<SelectTrigger aria-label={label} variant="field">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{options.map((option) => (
-						<SelectItem key={option.value} value={option.value} label={option.label}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</div>
-	);
-}
 
 export function normalizePersonaVoiceDraft(
 	value: PersonaVoiceBinding | undefined,
@@ -97,6 +69,7 @@ export function PersonaVoiceFields(props: {
 	readonly onChange: (next: PersonaVoiceBinding) => void;
 	readonly value: PersonaVoiceBinding | undefined;
 }) {
+	const { disconnected } = useConnection();
 	const profilesQuery = useQuery({
 		queryFn: async () => {
 			const res = await orpc.admin.plugins.rpc.call({
@@ -113,6 +86,16 @@ export function PersonaVoiceFields(props: {
 	const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 	const [previewing, setPreviewing] = useState(false);
 	const [previewError, setPreviewError] = useState<string | null>(null);
+
+	if (profilesQuery.isError) {
+		return (
+			<SettingsGroup title={m.persona_voice_heading()}>
+				<p className="px-4 py-3 text-sm text-muted-foreground">
+					{m.settings_personas_voice_off()}
+				</p>
+			</SettingsGroup>
+		);
+	}
 
 	const current: PersonaVoiceBinding = {
 		autoReplyMode: props.value?.autoReplyMode ?? "inherit",
@@ -150,132 +133,118 @@ export function PersonaVoiceFields(props: {
 	};
 
 	return (
-		<div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-					<Volume2 className="size-3.5 text-muted-foreground" />
-					{m.persona_voice_heading()}
-				</span>
-				<Button type="button" size="sm" variant="secondary" disabled={previewing} onClick={() => void handleAudition()}>
-					<Play className="size-3.5" />
+		<SettingsGroup
+			title={m.persona_voice_heading()}
+			actions={
+				<Button
+					size="sm"
+					variant="secondary"
+					disabled={disconnected || previewing}
+					loading={previewing}
+					leadingIcon={<Play aria-hidden="true" />}
+					onClick={() => void handleAudition()}
+				>
 					{previewing ? m.persona_voice_previewing() : m.persona_voice_preview()}
 				</Button>
-			</div>
-
-			<div className="grid gap-3 sm:grid-cols-2">
-				<VoiceSelect
-					label={m.persona_voice_profile()}
-					options={[
-						{ label: m.persona_voice_unassigned(), value: "" },
-						...profiles.map((profile) => ({
-							label: `${profile.name} (${profile.id})`,
-							value: profile.id,
-						})),
-					]}
-					value={current.voiceProfileId ?? ""}
-					onChange={(value) =>
-						props.onChange({ ...current, voiceProfileId: value.length > 0 ? value : null })
+			}
+		>
+			<PreferenceRow label={m.persona_voice_profile()}>
+				<Select
+					value={current.voiceProfileId ?? "__none__"}
+					onValueChange={(value) =>
+						props.onChange({
+							...current,
+							voiceProfileId: value === "__none__" ? null : value,
+						})
 					}
-				/>
+				>
+					<SelectTrigger aria-label={m.persona_voice_profile()} size="sm" className="min-w-44">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="__none__">{m.persona_voice_unassigned()}</SelectItem>
+						{profiles.map((profile) => (
+							<SelectItem
+								key={profile.id}
+								value={profile.id}
+								label={`${profile.name} (${profile.id})`}
+							>
+								{profile.name} ({profile.id})
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</PreferenceRow>
 
-				<VoiceSelect
-					label={m.persona_voice_auto_mode()}
-					options={[
-						{ label: m.persona_voice_mode_inherit(), value: "inherit" },
-						{ label: m.persona_voice_mode_off(), value: "off" },
-						{ label: m.persona_voice_mode_mirror(), value: "mirror-audio" },
-						{ label: m.persona_voice_mode_always(), value: "always" },
-					]}
+			<PreferenceRow label={m.persona_voice_auto_mode()}>
+				<SegmentedControl
+					size="sm"
+					aria-label={m.persona_voice_auto_mode()}
 					value={current.autoReplyMode ?? "inherit"}
-					onChange={(value) =>
+					onValueChange={(value) =>
 						props.onChange({ ...current, autoReplyMode: value as PersonaAutoVoiceMode })
 					}
-				/>
-
-				<VoiceSelect
-					label={m.persona_voice_emotion()}
 					options={[
-						{ label: "auto", value: "" },
-						...SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion })),
+						{ value: "inherit", label: m.persona_voice_mode_inherit() },
+						{ value: "off", label: m.persona_voice_mode_off() },
+						{ value: "mirror-audio", label: m.persona_voice_mode_mirror() },
+						{ value: "always", label: m.persona_voice_mode_always() },
 					]}
-					value={current.defaultEmotion ?? ""}
-					onChange={(value) => {
+				/>
+			</PreferenceRow>
+
+			<PreferenceRow label={m.persona_voice_emotion()}>
+				<Select
+					value={current.defaultEmotion ?? "__auto__"}
+					onValueChange={(value) => {
 						const next = { ...current };
-						if (value.length === 0) delete next.defaultEmotion;
+						if (value === "__auto__") delete next.defaultEmotion;
 						else next.defaultEmotion = value;
 						props.onChange(next);
 					}}
-				/>
+				>
+					<SelectTrigger aria-label={m.persona_voice_emotion()} size="sm" className="min-w-36">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="__auto__">auto</SelectItem>
+						{SPEECH_EMOTIONS.map((emotion) => (
+							<SelectItem key={emotion} value={emotion} label={emotion}>
+								{emotion}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</PreferenceRow>
 
-				<label className="flex flex-col gap-1 text-xs">
-					<span className="block font-medium text-muted-foreground">{m.persona_voice_speed()}</span>
-					<input
-						type="number"
-						min={0.25}
-						max={3}
-						step={0.05}
-						placeholder="1.0"
-						className={inputClass}
-						value={current.speed ?? ""}
-						onChange={(e) => {
-							const parsed = Number.parseFloat(e.target.value);
-							const next = { ...current };
-							if (!Number.isFinite(parsed)) {
-								delete next.speed;
-							} else {
-								next.speed = parsed;
-							}
-							props.onChange(next);
-						}}
-					/>
-				</label>
-			</div>
+			<PreferenceRow label={m.persona_voice_speed()}>
+				<NumberInput
+					aria-label={m.persona_voice_speed()}
+					size="sm"
+					unit="x"
+					min={0.25}
+					max={3}
+					step={0.05}
+					value={current.speed ?? Number.NaN}
+					onValueChange={(parsed) => {
+						const next = { ...current };
+						if (!Number.isFinite(parsed)) delete next.speed;
+						else next.speed = parsed;
+						props.onChange(next);
+					}}
+				/>
+			</PreferenceRow>
 
 			{previewUrl !== null ? (
-				<audio controls className="h-8 w-full max-w-sm" preload="metadata" src={previewUrl} />
+				<div className="border-t border-border px-4 py-3">
+					<audio controls className="h-8 w-full max-w-sm" preload="metadata" src={previewUrl} />
+				</div>
 			) : null}
 			{previewError !== null ? (
-				<p role="alert" className="text-xs text-destructive">
+				<p role="alert" className="border-t border-border px-4 py-2 text-xs text-destructive">
 					{previewError}
 				</p>
 			) : null}
-		</div>
-	);
-}
-
-export function PersonaIdentityInputs(props: {
-	readonly inputClass: string;
-	readonly name: string;
-	readonly onNameChange: (next: string) => void;
-	readonly onSummaryChange: (next: string) => void;
-	readonly summary: string;
-}) {
-	return (
-		<div className="grid gap-3 sm:grid-cols-2">
-			<label className="flex flex-col gap-1.5 text-xs">
-				<span className="block text-xs font-medium text-muted-foreground">
-					{m.prompts_persona_name()}
-				</span>
-				<input
-					className={props.inputClass}
-					required
-					maxLength={120}
-					value={props.name}
-					onChange={(event) => props.onNameChange(event.target.value)}
-				/>
-			</label>
-			<label className="flex flex-col gap-1.5 text-xs">
-				<span className="block text-xs font-medium text-muted-foreground">
-					{m.prompts_persona_summary()}
-				</span>
-				<input
-					className={props.inputClass}
-					required
-					maxLength={1_000}
-					value={props.summary}
-					onChange={(event) => props.onSummaryChange(event.target.value)}
-				/>
-			</label>
-		</div>
+		</SettingsGroup>
 	);
 }
