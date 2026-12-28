@@ -163,7 +163,7 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"plugins/acp/src/process-manager.ts": 772,
 	"plugins/acp/src/protocol.ts": 1502,
 	"plugins/acp/src/provider.ts": 1170,
-	"plugins/acp/src/ui.tsx": 1802,
+	"plugins/acp/src/ui.tsx": 1641,
 	"plugins/acp/src/workspace-executor.ts": 1110,
 	"plugins/mcp/src/mcp.test.ts": 1363,
 	"plugins/mcp/src/service.ts": 1433,

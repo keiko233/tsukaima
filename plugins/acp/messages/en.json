@@ -171,5 +171,9 @@
 	"panel_models": "Model Catalog",
 	"sidebar_workspace": "Workspace",
 	"sidebar_profiles": "Configured profiles",
-	"sidebar_no_profiles": "No profiles yet"
+	"sidebar_no_profiles": "No profiles yet",
+	"delete_profile_title": "Remove profile “{name}”?",
+	"delete_profile_description": "This removes the profile configuration after saving. Existing conversations are unaffected.",
+	"delete_profile_confirm": "Remove profile",
+	"delete_cancel": "Cancel"
 }

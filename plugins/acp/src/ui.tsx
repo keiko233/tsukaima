@@ -1,6 +1,6 @@
 "use client";
 
-import { Alert, Button, CompactModelRow, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Field, Input, ModelGroupSection, ModelListToolbar, PluginPage, PluginSection, PreferenceRow, StatusIcon, capabilityChips, definePluginUi, filterModels, groupModels, modelListFilters, useModelListState, usePluginConfig, usePluginI18n, usePluginNavigation, usePluginRpc, usePluginToast, type CompactModelSummary, IconButton } from "@tsukaima/sdk/ui";
+import { Alert, Button, CompactModelRow, ConfirmDialog, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Field, Input, ModelGroupSection, ModelListToolbar, PluginPage, PluginSection, PreferenceRow, StatusIcon, Textarea, capabilityChips, definePluginUi, filterModels, groupModels, modelListFilters, useModelListState, usePluginConfig, usePluginI18n, usePluginNavigation, usePluginRpc, usePluginToast, type CompactModelSummary, IconButton } from "@tsukaima/sdk/ui";
 import { ExternalLink, LogIn, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type {
@@ -634,6 +634,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 	const [probing, setProbing] = useState(false);
 	const [newModelId, setNewModelId] = useState("");
 	const [saving, setSaving] = useState(false);
+	const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
 
 	useEffect(() => {
 		const next = readDraftProfiles(config.value);
@@ -1275,7 +1276,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 											))}
 										</SelectContent>
 									</Select>
-									<IconButton label={t.t("profile_remove")} size="sm" onClick={removeActiveProfile} icon={<Trash2 />} />
+									<IconButton label={t.t("profile_remove")} size="sm" onClick={() => setConfirmRemoveOpen(true)} icon={<Trash2 />} />
 								</div>
 							</PreferenceRow>
 							<PreferenceRow
@@ -1303,11 +1304,12 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								<Input id={`${formId}-command`} placeholder="codex-acp" value={activeProfile.command} onValueChange={updateCommand} />
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-args`} hint={t.t("args_hint")} label={t.t("args")}>
-								<textarea
+								<Textarea
 									id={`${formId}-args`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									mono
+									rows={3}
 									value={activeProfile.argsText}
-									onChange={(event) => updateArgs(event.target.value)}
+									onValueChange={updateArgs}
 								/>
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-cwd`} hint={t.t("cwd_hint")} label={t.t("cwd")}>
@@ -1338,11 +1340,12 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("env_public_hint")}
 								label={t.t("env_public")}
 							>
-								<textarea
+								<Textarea
 									id={`${formId}-env`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									mono
+									rows={3}
 									value={activeProfile.envText}
-									onChange={(event) => updateEnv(event.target.value)}
+									onValueChange={updateEnv}
 								/>
 							</PreferenceRow>
 							<PreferenceRow
@@ -1355,12 +1358,13 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								}
 								label={t.t("env_secret")}
 							>
-								<textarea
+								<Textarea
 									id={`${formId}-secret-env`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									mono
+									rows={3}
 									placeholder={hasStoredSecrets ? t.t("env_secret_stored") : "KEY=VALUE"}
 									value={secretDraft}
-									onChange={(event) => updateSecretEnv(event.target.value)}
+									onValueChange={updateSecretEnv}
 								/>
 							</PreferenceRow>
 
@@ -1588,6 +1592,20 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 					)}
 				</PluginSection>
 			) : null}
+				<ConfirmDialog
+					open={confirmRemoveOpen}
+					onOpenChange={setConfirmRemoveOpen}
+					title={t.t("delete_profile_title", {
+						name: activeProfile?.name ?? activeProfile?.id ?? "",
+					})}
+					description={t.t("delete_profile_description")}
+					confirmLabel={t.t("delete_profile_confirm")}
+					confirmIcon={<Trash2 />}
+					labels={{ cancel: t.t("delete_cancel") }}
+					onConfirm={() => {
+						removeActiveProfile();
+					}}
+				/>
 		</PluginPage>
 	);
 }
