@@ -14,6 +14,7 @@ import type {
 	ScheduleSummary,
 } from "@tsukaima/contracts";
 import { TERMINAL_GOAL_STATUSES } from "@tsukaima/contracts";
+import { getLocale } from "@/paraglide/runtime";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
 
@@ -406,6 +407,63 @@ const OCCURRENCE_SEVERITY: Record<ScheduleOccurrenceStatus, number> = {
 	cancelled: 2,
 	succeeded: 1,
 };
+
+/**
+ * T2: Formats a schedule's next run time with the clock time ALWAYS included
+ * (e.g. "今天 08:00", "明天 08:00", "12月29日 08:00" / "Today 08:00", "Tomorrow 08:00", "Dec 29, 08:00").
+ */
+export function formatNextRunTime(value: string, now: Date = new Date()): string {
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return value;
+	const locale = getLocale() === "zh-cn" ? "zh-CN" : "en";
+	const timePart = new Intl.DateTimeFormat(locale, {
+		hour: "2-digit",
+		hour12: false,
+		minute: "2-digit",
+	}).format(date);
+
+	const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+	const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+	const dayDiff = Math.round((dateStart - todayStart) / DAY_MS);
+
+	if (dayDiff === 0) return `${m.tasks_v2_day_today()} ${timePart}`;
+	if (dayDiff === 1) return `${m.tasks_v2_day_tomorrow()} ${timePart}`;
+	if (dayDiff === -1) return `${m.tasks_v2_day_yesterday()} ${timePart}`;
+	if (date.getFullYear() === now.getFullYear()) {
+		const datePart = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(
+			date,
+		);
+		return locale === "zh-CN" ? `${datePart} ${timePart}` : `${datePart}, ${timePart}`;
+	}
+	const datePart = new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(date);
+	return locale === "zh-CN" ? `${datePart} ${timePart}` : `${datePart}, ${timePart}`;
+}
+
+/**
+ * T9: Displays an IANA time zone with a readable localized name and UTC offset
+ * (e.g. "上海 (GMT+8)" or "Shanghai (GMT+8)").
+ */
+export function formatTimeZoneLabel(timeZone: string, now: Date = new Date()): string {
+	if (!timeZone || timeZone === "UTC") return "UTC";
+	const locale = getLocale() === "zh-cn" ? "zh-CN" : "en";
+	const city = timeZone.split("/").pop()?.replace(/_/g, " ") ?? timeZone;
+	try {
+		const parts = new Intl.DateTimeFormat(locale, {
+			timeZone,
+			timeZoneName: "shortOffset",
+		}).formatToParts(now);
+		const offset = parts.find((part) => part.type === "timeZoneName")?.value;
+		const longParts = new Intl.DateTimeFormat(locale, {
+			timeZone,
+			timeZoneName: "longGeneric",
+		}).formatToParts(now);
+		const longName = longParts.find((part) => part.type === "timeZoneName")?.value;
+		const label = longName && longName.length > 0 ? longName : city;
+		return offset ? `${label} (${offset})` : label;
+	} catch {
+		return timeZone;
+	}
+}
 
 export interface DayOccurrenceSummary {
 	readonly dayKey: string;

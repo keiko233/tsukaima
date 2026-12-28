@@ -18,6 +18,7 @@ import {
 	formatDurationCompact,
 	formatOccurrenceDuration,
 	formatRecurrence,
+	formatTimeZoneLabel,
 	occurrenceTriggerLabel,
 	scheduleCatchUpLabel,
 	type DayOccurrenceSummary,
@@ -33,7 +34,7 @@ export function buildScheduleRuleItems(schedule: ScheduleDetail): KeyValueItem[]
 		{
 			id: "timezone",
 			label: m.tasks_time_zone(),
-			value: schedule.timeZone,
+			value: formatTimeZoneLabel(schedule.timeZone),
 		},
 		{
 			id: "catchUp",

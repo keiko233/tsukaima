@@ -3,9 +3,13 @@ import type {
 	ScheduleCatchUp,
 	ScheduleDetail,
 	ScheduleRecurrence,
+	ScheduleUpdateInput,
 } from "@tsukaima/contracts";
 
 export type WhenKind = "once" | "interval" | "daily" | "weekly";
+
+/** Contract max for `admin.sessions.search` (packages/contracts/src/api/rpc-inputs.ts). */
+export const SESSIONS_SEARCH_MAX_LIMIT = 25;
 
 export const COMMON_TIME_ZONES = [
 	"UTC",
@@ -117,11 +121,43 @@ export function buildInitialScheduleDraft(
 	};
 }
 
-export function buildScheduleRecurrence(draft: ScheduleDraft): ScheduleRecurrence | null {
+/** T1: Compares only the recurrence ("什么时候") fields of a schedule draft. */
+export function hasScheduleRecurrenceChanged(
+	draft: ScheduleDraft,
+	initial: ScheduleDraft,
+): boolean {
+	if (draft.whenKind !== initial.whenKind) return true;
+	if (draft.whenKind === "once") {
+		return draft.onceDate !== initial.onceDate || draft.onceTime !== initial.onceTime;
+	}
+	if (draft.whenKind === "interval") {
+		return draft.everyMinutes !== initial.everyMinutes || draft.untilDate !== initial.untilDate;
+	}
+	if (draft.startDate !== initial.startDate || draft.localTime !== initial.localTime) return true;
+	if (draft.untilDate !== initial.untilDate) return true;
+	if (draft.whenKind === "weekly") {
+		const a = [...draft.daysOfWeek].toSorted((x, y) => x - y).join(",");
+		const b = [...initial.daysOfWeek].toSorted((x, y) => x - y).join(",");
+		return a !== b;
+	}
+	return false;
+}
+
+export function buildScheduleRecurrence(
+	draft: ScheduleDraft,
+	originalRecurrence?: ScheduleRecurrence,
+	originalUntilDate?: string,
+): ScheduleRecurrence | null {
+	const trimmedUntil = draft.untilDate.trim();
 	const untilIso =
-		draft.untilDate.trim().length > 0
-			? new Date(`${draft.untilDate}T23:59:59`).toISOString()
-			: undefined;
+		trimmedUntil.length === 0
+			? undefined
+			: originalRecurrence &&
+				  originalRecurrence.kind !== "once" &&
+				  originalRecurrence.until &&
+				  trimmedUntil === originalUntilDate
+				? originalRecurrence.until
+				: new Date(`${trimmedUntil}T23:59:59`).toISOString();
 
 	if (draft.whenKind === "once") {
 		const dt = new Date(`${draft.onceDate}T${draft.onceTime}:00`);
@@ -130,9 +166,13 @@ export function buildScheduleRecurrence(draft: ScheduleDraft): ScheduleRecurrenc
 	}
 	if (draft.whenKind === "interval") {
 		if (!Number.isFinite(draft.everyMinutes) || draft.everyMinutes < 1) return null;
+		const anchorAt =
+			originalRecurrence?.kind === "interval"
+				? originalRecurrence.anchorAt
+				: new Date().toISOString();
 		return {
 			kind: "interval",
-			anchorAt: new Date().toISOString(),
+			anchorAt,
 			everyMs: Math.round(draft.everyMinutes) * 60_000,
 			...(untilIso ? { until: untilIso } : {}),
 		};
@@ -153,6 +193,31 @@ export function buildScheduleRecurrence(draft: ScheduleDraft): ScheduleRecurrenc
 		startDate: draft.startDate,
 		time: draft.localTime,
 		...(untilIso ? { until: untilIso } : {}),
+	};
+}
+
+/**
+ * T1: Builds the `admin.schedules.update` input, carrying `recurrence` ONLY when a
+ * recurrence ("什么时候") field actually changed so anchor, end time, and nextRunAt stay untouched.
+ */
+export function buildScheduleUpdateInput(
+	source: ScheduleDetail,
+	draft: ScheduleDraft,
+	initialDraft: ScheduleDraft,
+): ScheduleUpdateInput | null {
+	const recurrenceChanged = hasScheduleRecurrenceChanged(draft, initialDraft);
+	const recurrence = recurrenceChanged
+		? buildScheduleRecurrence(draft, source.recurrence, initialDraft.untilDate)
+		: undefined;
+	if (recurrenceChanged && recurrence === null) return null;
+	return {
+		scheduleId: source.id,
+		title: draft.title.trim(),
+		prompt: draft.prompt.trim(),
+		...(recurrence ? { recurrence } : {}),
+		catchUp: draft.catchUp,
+		respectQuietHours: draft.respectQuietHours,
+		timeZone: draft.timeZone.trim(),
 	};
 }
 

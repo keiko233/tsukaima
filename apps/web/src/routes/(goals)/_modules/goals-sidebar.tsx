@@ -2,11 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { TERMINAL_GOAL_STATUSES, type GoalRecord } from "@tsukaima/contracts";
 import {
-	Button,
 	ErrorState,
 	ListRow,
 	Meter,
@@ -16,9 +14,7 @@ import {
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { statusFromGoal } from "@/lib/status";
-import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { GoalCreateDialog } from "./goal-create-dialog";
 
 function GoalSidebarRow({
 	goal,
@@ -69,8 +65,6 @@ export function GoalsSidebar({
 	readonly onNavigate?: () => void;
 	readonly selectedId?: string;
 }) {
-	const { disconnected } = useConnection();
-	const [createOpen, setCreateOpen] = useState(false);
 	const goalsQuery = useQuery({
 		...orpc.admin.goals.list.queryOptions({ input: { limit: 200 } }),
 		refetchInterval: 4_000,
@@ -86,20 +80,7 @@ export function GoalsSidebar({
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="shrink-0 px-3 py-2.5">
-				<Button
-					fullWidth
-					size="sm"
-					variant="secondary"
-					disabled={disconnected}
-					leadingIcon={<Plus aria-hidden="true" />}
-					onClick={() => setCreateOpen(true)}
-				>
-					{m.tasks_v2_start_goal()}
-				</Button>
-			</div>
-
-			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+			<div className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
 				{goalsQuery.isPending ? (
 					<div className="p-2">
 						<Skeleton variant="rows" count={4} />
@@ -151,8 +132,6 @@ export function GoalsSidebar({
 					</>
 				)}
 			</div>
-
-			<GoalCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
 		</div>
 	);
 }

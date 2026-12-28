@@ -199,7 +199,6 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 			{ path: "/memories?status=pending", backName: "Library", listPath: "/library" },
 			{ path: "/library/memories", backName: "Library", listPath: "/library" },
 			{ path: "/library/stickers", backName: "Library", listPath: "/library" },
-			{ path: "/tasks?taskId=task-check", backName: "Tasks", listPath: "/tasks" },
 			{ path: "/tasks/history", backName: "Tasks", listPath: "/tasks" },
 			{ path: "/tasks/schedules", backName: "Tasks", listPath: "/tasks" },
 			{ path: "/tasks/goals", backName: "Tasks", listPath: "/tasks" },
@@ -219,6 +218,20 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 			await backButton.click();
 			await expect.poll(() => new URL(page.url()).pathname).toBe(entry.listPath);
 		}
+	});
+
+	test("opens a task link as a sheet above the list, closed before going back (P-SH-30)", async ({
+		page,
+	}) => {
+		const stack = await readStackRuntime();
+		await page.goto(new URL("/tasks?taskId=task-check", stack.webUrl).toString());
+		const sheet = page.getByRole("dialog");
+		await expect(sheet).toBeVisible();
+		await sheet.getByRole("button", { name: "Close", exact: true }).click();
+		await expect(sheet).toHaveCount(0);
+		await expect.poll(() => new URL(page.url()).searchParams.has("taskId")).toBe(false);
+		const overflow = await hasHorizontalOverflow(page);
+		expect(overflow).toBe(false);
 	});
 
 	test("opens non-list contacts, inbox, and plugin URLs directly on main with a back button (P-SH-30)", async ({

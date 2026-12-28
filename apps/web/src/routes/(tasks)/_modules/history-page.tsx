@@ -19,8 +19,7 @@ import { statusFromAgentTask, statusFromGoal } from "@/lib/status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
-import { Inspector, useInspectorToggle } from "../../_modules/shell/inspector-frame";
-import { TaskPanel } from "./task-panel";
+import { TaskPanelShell } from "./task-panel-shell";
 import {
 	HISTORY_SOURCE_LIMIT,
 	goalsListQueryOptions,
@@ -37,7 +36,6 @@ type HistorySearch = {
 export function HistoryPage() {
 	const navigate = useNavigate();
 	const compact = useMediaQuery("(max-width: 767px)");
-	const inspectorToggle = useInspectorToggle();
 	const search = useSearch({ strict: false }) as HistorySearch;
 	const sourceFilter: TasksSourceFilter = search.source ?? "all";
 
@@ -75,7 +73,6 @@ export function HistoryPage() {
 				<PageHeader
 					title={m.tasks_v2_nav_history()}
 					meta={[metaLabel]}
-					{...(search.taskId ? { actions: [inspectorToggle] } : {})}
 					{...(compact
 						? {
 								back: {
@@ -215,16 +212,18 @@ export function HistoryPage() {
 				</div>
 			</div>
 
-			{search.taskId ? (
-				<Inspector title={m.tasks_v2_panel_title()}>
-					<TaskPanel
-						taskId={search.taskId}
-						onRetried={(newTaskId) =>
-							void navigate({ to: "/tasks", search: { taskId: newTaskId } })
-						}
-					/>
-				</Inspector>
-			) : null}
+			<TaskPanelShell
+				taskId={search.taskId}
+				onClose={() =>
+					void navigate({
+						to: "/tasks/history",
+						search: sourceFilter !== "all" ? { source: sourceFilter } : {},
+					})
+				}
+				onRetried={(newTaskId) =>
+					void navigate({ to: "/tasks", search: { taskId: newTaskId } })
+				}
+			/>
 		</div>
 	);
 }

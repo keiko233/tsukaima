@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { GoalRecord } from "@tsukaima/contracts";
+import { GOAL_STEP_EVENT_MAX_PER_GOAL, type GoalRecord } from "@tsukaima/contracts";
 import {
 	Disclosure,
 	DisclosurePanel,
@@ -16,6 +16,7 @@ import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import { formatDurationCompact } from "../../(tasks)/_modules/tasks-format";
 import { GoalRecoveryCard } from "./goal-recovery-card";
+import { GoalFastPathModelHeader } from "./goal-timeline";
 
 function budgetExhaustedNote(mode: GoalRecord["stopPolicy"]["onBudgetExhausted"]): string {
 	switch (mode) {
@@ -70,6 +71,42 @@ function GoalNotebookSection({ notebookKey }: { readonly notebookKey: string }) 
 				</ul>
 			)}
 		</section>
+	);
+}
+
+function GoalFastPathDetails({ goal }: { readonly goal: GoalRecord }) {
+	const eventsQuery = useQuery({
+		...orpc.admin.goals.events.queryOptions({
+			input: { goalId: goal.id, limit: GOAL_STEP_EVENT_MAX_PER_GOAL, tail: true },
+		}),
+		enabled: goal.adapterKind === "device",
+		staleTime: 30_000,
+	});
+	const routingQuery = useQuery({
+		...orpc.admin.modelRouting.get.queryOptions(),
+		enabled: goal.adapterKind === "device",
+		staleTime: 30_000,
+	});
+	return (
+		<div className="space-y-2">
+			{goal.adapterKind === "device" ? (
+				<GoalFastPathModelHeader events={eventsQuery.data ?? []} routing={routingQuery.data} />
+			) : null}
+			<KeyValue
+				items={[
+					{
+						id: "fastPathSteps",
+						label: m.goals_usage_fast_path_steps(),
+						value: String(goal.usage.fastPathSteps),
+					},
+					{
+						id: "fastPathTurns",
+						label: m.goals_usage_fast_path_turns(),
+						value: String(goal.usage.fastPathTurns),
+					},
+				]}
+			/>
+		</div>
 	);
 }
 
@@ -201,20 +238,7 @@ export function GoalInspector({
 						{m.tasks_v2_goal_budget_details()}
 					</DisclosureTrigger>
 					<DisclosurePanel className="mt-2">
-						<KeyValue
-							items={[
-								{
-									id: "fastPathSteps",
-									label: m.goals_usage_fast_path_steps(),
-									value: String(usage.fastPathSteps),
-								},
-								{
-									id: "fastPathTurns",
-									label: m.goals_usage_fast_path_turns(),
-									value: String(usage.fastPathTurns),
-								},
-							]}
-						/>
+						<GoalFastPathDetails goal={goal} />
 					</DisclosurePanel>
 				</Disclosure>
 			</section>

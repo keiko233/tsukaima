@@ -7,6 +7,7 @@ import { Button, EmptyState, PageHeader } from "@tsukaima/ui";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
+import { MobileGoalsList } from "../../(tasks)/_modules/tasks-mobile-list";
 import { GoalCreateDialog } from "./goal-create-dialog";
 
 export function GoalsIndexPage() {
@@ -39,23 +40,29 @@ export function GoalsIndexPage() {
 					: {})}
 			/>
 
-			<div className="grid min-h-0 flex-1 place-items-center p-6">
-				<EmptyState
-					icon={<Target aria-hidden="true" />}
-					title={m.tasks_v2_goal_empty_select_title()}
-					description={m.tasks_v2_goal_empty_select_desc()}
-					action={
-						<Button
-							variant="primary"
-							disabled={disconnected}
-							leadingIcon={<Plus aria-hidden="true" />}
-							onClick={() => setCreateOpen(true)}
-						>
-							{m.tasks_v2_start_goal()}
-						</Button>
-					}
-				/>
-			</div>
+			{compact ? (
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					<MobileGoalsList onNavigate={() => {}} />
+				</div>
+			) : (
+				<div className="grid min-h-0 flex-1 place-items-center p-6">
+					<EmptyState
+						icon={<Target aria-hidden="true" />}
+						title={m.tasks_v2_goal_empty_select_title()}
+						description={m.tasks_v2_goal_empty_select_desc()}
+						action={
+							<Button
+								variant="primary"
+								disabled={disconnected}
+								leadingIcon={<Plus aria-hidden="true" />}
+								onClick={() => setCreateOpen(true)}
+							>
+								{m.tasks_v2_start_goal()}
+							</Button>
+						}
+					/>
+				</div>
+			)}
 
 			<GoalCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
 		</div>

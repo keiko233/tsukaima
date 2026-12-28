@@ -9,6 +9,7 @@ import type {
 } from "@tsukaima/contracts";
 import {
 	Button,
+	ErrorState,
 	Field,
 	Input,
 	Select,
@@ -29,8 +30,11 @@ import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import {
 	COMMON_TIME_ZONES,
+	SESSIONS_SEARCH_MAX_LIMIT,
 	buildInitialScheduleDraft,
 	buildScheduleRecurrence,
+	buildScheduleUpdateInput,
+	hasScheduleRecurrenceChanged,
 	scheduleDraftEqual,
 	type ScheduleDraft,
 } from "./schedule-form-helpers";
@@ -61,7 +65,14 @@ export function ScheduleFormPanel({
 	);
 	const [draft, setDraft] = useState<ScheduleDraft>(initialDraft);
 	const [sessionSearch, setSessionSearch] = useState("");
+	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const savedRef = useRef(false);
+	const submittingRef = useRef(false);
+
+	useEffect(() => {
+		const timer = setTimeout(() => setDebouncedSearch(sessionSearch.trim()), 150);
+		return () => clearTimeout(timer);
+	}, [sessionSearch]);
 
 	useEffect(() => {
 		savedRef.current = false;
@@ -72,31 +83,46 @@ export function ScheduleFormPanel({
 	const patch = (next: Partial<ScheduleDraft>) =>
 		setDraft((current) => ({ ...current, ...next }));
 
+	// B6: Respect contract max limit (25) and search on the server.
 	const sessionsQuery = useQuery(
 		orpc.admin.sessions.search.queryOptions({
-			input: { limit: 50, query: sessionSearch },
+			input: { limit: SESSIONS_SEARCH_MAX_LIMIT, query: debouncedSearch },
 		}),
 	);
+
+	const selectedInSearch = (sessionsQuery.data ?? []).some((s) => s.id === draft.targetSessionId);
+	const needsPrefilledSessionLookup =
+		draft.targetSessionId.length > 0 &&
+		!selectedInSearch &&
+		!(source && source.targetSessionId === draft.targetSessionId);
+	const prefilledSessionQuery = useQuery({
+		...orpc.admin.sessions.get.queryOptions({ input: { sessionId: draft.targetSessionId } }),
+		enabled: needsPrefilledSessionLookup,
+	});
+
 	const sessionList = useMemo(() => {
-		const list = sessionsQuery.data ?? [];
-		if (
-			draft.targetSessionId.length === 0 ||
-			list.some((s) => s.id === draft.targetSessionId)
-		) {
+		const list = (sessionsQuery.data ?? []).map((s) => ({
+			id: s.id,
+			label:
+				s.chatTitle && s.chatTitle !== s.title ? `${s.chatTitle} · ${s.title}` : s.chatTitle || s.title,
+		}));
+		if (draft.targetSessionId.length === 0 || list.some((s) => s.id === draft.targetSessionId)) {
 			return list;
 		}
 		if (source && source.targetSessionId === draft.targetSessionId) {
-			return [
-				{
-					id: source.targetSessionId,
-					title: source.targetSessionTitle,
-					kind: "webui" as const,
-				},
-				...list,
-			];
+			return [{ id: source.targetSessionId, label: source.targetSessionTitle }, ...list];
+		}
+		const fetched = prefilledSessionQuery.data;
+		if (fetched) {
+			const chatTitle = fetched.chat?.title;
+			const label =
+				chatTitle && chatTitle !== fetched.title
+					? `${chatTitle} · ${fetched.title}`
+					: chatTitle || fetched.title;
+			return [{ id: fetched.id, label }, ...list];
 		}
 		return list;
-	}, [draft.targetSessionId, sessionsQuery.data, source]);
+	}, [draft.targetSessionId, prefilledSessionQuery.data, sessionsQuery.data, source]);
 
 	const timeZones = useMemo(() => {
 		const set = new Set<string>(COMMON_TIME_ZONES);
@@ -106,7 +132,12 @@ export function ScheduleFormPanel({
 		return [...set];
 	}, [draft.timeZone]);
 
-	const recurrence = useMemo(() => buildScheduleRecurrence(draft), [draft]);
+	const recurrence = useMemo(
+		() => buildScheduleRecurrence(draft, source?.recurrence, initialDraft.untilDate),
+		[draft, initialDraft.untilDate, source?.recurrence],
+	);
+	const recurrenceChanged =
+		mode === "create" || hasScheduleRecurrenceChanged(draft, initialDraft);
 	const previewQuery = useQuery({
 		...orpc.admin.schedules.preview.queryOptions({
 			input: {
@@ -115,7 +146,7 @@ export function ScheduleFormPanel({
 				timeZone: draft.timeZone.trim() || "UTC",
 			},
 		}),
-		enabled: recurrence !== null && draft.timeZone.trim().length > 0,
+		enabled: recurrence !== null && draft.timeZone.trim().length > 0 && recurrenceChanged,
 	});
 
 	const intervalInvalid =
@@ -180,18 +211,15 @@ export function ScheduleFormPanel({
 	const pending = createMutation.isPending || updateMutation.isPending;
 
 	const submit = async (): Promise<boolean> => {
-		if (disconnected || pending || invalid || recurrence === null) return false;
+		if (disconnected || pending || submittingRef.current || invalid || recurrence === null) {
+			return false;
+		}
+		submittingRef.current = true;
 		try {
 			if (mode === "edit" && source) {
-				await updateMutation.mutateAsync({
-					scheduleId: source.id,
-					title: draft.title.trim(),
-					prompt: draft.prompt.trim(),
-					recurrence,
-					catchUp: draft.catchUp,
-					respectQuietHours: draft.respectQuietHours,
-					timeZone: draft.timeZone.trim(),
-				});
+				const input = buildScheduleUpdateInput(source, draft, initialDraft);
+				if (!input) return false;
+				await updateMutation.mutateAsync(input);
 			} else {
 				await createMutation.mutateAsync({
 					title: draft.title.trim(),
@@ -207,6 +235,8 @@ export function ScheduleFormPanel({
 			return true;
 		} catch {
 			return false;
+		} finally {
+			submittingRef.current = false;
 		}
 	};
 
@@ -220,7 +250,7 @@ export function ScheduleFormPanel({
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (!isSaveShortcut(event)) return;
+			if (!isSaveShortcut(event) || event.repeat) return;
 			event.preventDefault();
 			void submit();
 		};
@@ -261,7 +291,11 @@ export function ScheduleFormPanel({
 				<Field
 					label={m.tasks_v2_form_target()}
 					required={mode === "create"}
-					{...(mode === "edit" ? { hint: m.tasks_v2_form_target_fixed() } : {})}
+					{...(sessionsQuery.isError
+						? { error: m.tasks_v2_target_load_failed() }
+						: mode === "edit"
+							? { hint: m.tasks_v2_form_target_fixed() }
+							: {})}
 				>
 					<Select
 						value={draft.targetSessionId || null}
@@ -277,21 +311,28 @@ export function ScheduleFormPanel({
 								onChange={(event) => setSessionSearch(event.target.value)}
 								placeholder={m.tasks_target_placeholder()}
 							/>
-							<SelectList>
-								{sessionList.length === 0 ? (
-									<SelectEmpty>{m.tasks_no_targets()}</SelectEmpty>
-								) : (
-									sessionList.map((session) => (
-										<SelectItem
-											key={session.id}
-											value={session.id}
-											label={session.title}
-										>
-											{session.title}
-										</SelectItem>
-									))
-								)}
-							</SelectList>
+							{sessionsQuery.isError ? (
+								<div className="p-2">
+									<ErrorState
+										variant="row"
+										title={m.tasks_v2_target_load_failed()}
+										description={sessionsQuery.error.message}
+										onRetry={() => void sessionsQuery.refetch()}
+									/>
+								</div>
+							) : (
+								<SelectList>
+									{sessionList.length === 0 ? (
+										<SelectEmpty>{m.tasks_no_targets()}</SelectEmpty>
+									) : (
+										sessionList.map((session) => (
+											<SelectItem key={session.id} value={session.id} label={session.label}>
+												{session.label}
+											</SelectItem>
+										))
+									)}
+								</SelectList>
+							)}
 						</SelectContent>
 					</Select>
 				</Field>

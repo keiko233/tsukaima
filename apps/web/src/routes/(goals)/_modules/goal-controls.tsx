@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Hand, OctagonAlert, Pause, Play, Smartphone, Square } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { TERMINAL_GOAL_STATUSES, type GoalRecord } from "@tsukaima/contracts";
 import { ConfirmDialog, type PageHeaderAction } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
@@ -19,6 +19,7 @@ export function useGoalHeaderActions(goal: GoalRecord): {
 	const queryClient = useQueryClient();
 	const { disconnected } = useConnection();
 	const [pendingStop, setPendingStop] = useState<"stop" | "emergency" | null>(null);
+	const inFlightRef = useRef(false);
 
 	const refresh = async () => {
 		await queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
@@ -52,24 +53,46 @@ export function useGoalHeaderActions(goal: GoalRecord): {
 	const pausedOrAttention = goal.status === "paused" || goal.status === "needs_attention";
 
 	const handlePause = () => {
-		void pause.mutateAsync({ goalId: goal.id }).then(() => {
-			toast.show({
-				title: m.tasks_v2_goal_pause_toast({ title: goal.title }),
-				undo: async () => {
-					await resume.mutateAsync({ goalId: goal.id });
-				},
+		if (inFlightRef.current || pause.isPending) return;
+		inFlightRef.current = true;
+		void pause
+			.mutateAsync({ goalId: goal.id })
+			.then(() => {
+				toast.show({
+					title: m.tasks_v2_goal_pause_toast({ title: goal.title }),
+					undo: async () => {
+						await resume.mutateAsync({ goalId: goal.id });
+					},
+				});
+			})
+			.finally(() => {
+				inFlightRef.current = false;
 			});
-		});
 	};
 
 	const handleResume = () => {
-		void resume.mutateAsync({ goalId: goal.id }).then(() => {
-			toast.show({
-				title: m.tasks_v2_goal_resume_toast({ title: goal.title }),
-				undo: async () => {
-					await pause.mutateAsync({ goalId: goal.id });
-				},
+		if (inFlightRef.current || resume.isPending) return;
+		inFlightRef.current = true;
+		void resume
+			.mutateAsync({ goalId: goal.id })
+			.then(() => {
+				toast.show({
+					title: m.tasks_v2_goal_resume_toast({ title: goal.title }),
+					undo: async () => {
+						await pause.mutateAsync({ goalId: goal.id });
+					},
+				});
+			})
+			.finally(() => {
+				inFlightRef.current = false;
 			});
+	};
+
+	const handleTakeover = () => {
+		if (inFlightRef.current || takeover.isPending) return;
+		inFlightRef.current = true;
+		void takeover.mutateAsync({ goalId: goal.id }).finally(() => {
+			inFlightRef.current = false;
 		});
 	};
 
@@ -96,7 +119,7 @@ export function useGoalHeaderActions(goal: GoalRecord): {
 					label: m.goals_action_takeover(),
 					icon: <Hand aria-hidden="true" />,
 					disabled: disconnected || takeover.isPending,
-					onSelect: () => takeover.mutate({ goalId: goal.id }),
+					onSelect: handleTakeover,
 				},
 				{
 					id: "emergency-stop",
@@ -150,8 +173,13 @@ export function useGoalHeaderActions(goal: GoalRecord): {
 			confirmDisabled={disconnected}
 			loading={stop.isPending}
 			onConfirm={async () => {
-				if (pendingStop === null) return;
-				await stop.mutateAsync({ emergency: pendingStop === "emergency", goalId: goal.id });
+				if (pendingStop === null || inFlightRef.current || stop.isPending) return;
+				inFlightRef.current = true;
+				try {
+					await stop.mutateAsync({ emergency: pendingStop === "emergency", goalId: goal.id });
+				} finally {
+					inFlightRef.current = false;
+				}
 			}}
 		/>
 	);
