@@ -99,14 +99,34 @@ const sessionIdInputSchema = z.object({ sessionId: z.string().min(1) });
 
 const workspaceGitInputSchema = workspaceGetInputSchema.extend({
 	path: z.string().min(1).max(4096).optional(),
+	proposalId: z.string().min(1).optional(),
+});
+
+const workspaceGitFileSchema = z.object({
+	additions: z.number().int().nonnegative().optional(),
+	deletions: z.number().int().nonnegative().optional(),
+	path: z.string(),
+	status: z.string(),
 });
 
 const workspaceGitOutputSchema = z.object({
-	files: z.array(z.object({ path: z.string(), status: z.string() })),
-	truncated: z.boolean(),
+	baseCommit: z.string().optional(),
+	diffChecksum: z.string().optional(),
 	file: z
 		.object({ code: z.string().nullable(), diff: z.string(), truncated: z.boolean() })
 		.nullable(),
+	files: z.array(workspaceGitFileSchema),
+	proposalId: z.string().optional(),
+	sourceRevision: z.string().optional(),
+	targetBranch: z.string().nullable().optional(),
+	totals: z
+		.object({
+			additions: z.number().int().nonnegative(),
+			deletions: z.number().int().nonnegative(),
+			files: z.number().int().nonnegative(),
+		})
+		.optional(),
+	truncated: z.boolean(),
 });
 
 const createSessionOutputSchema = z.object({ id: z.string() });

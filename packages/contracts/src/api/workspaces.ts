@@ -93,8 +93,10 @@ export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>;
 
 export const workspaceProposalSummarySchema = z.object({
 	changedFiles: z.array(z.string()),
+	diffChecksum: z.string().optional(),
 	id: z.string(),
 	requiresRestart: z.boolean(),
+	sourceRevision: z.string().optional(),
 	status: z.string(),
 	title: z.string(),
 });
@@ -125,11 +127,15 @@ export const workspaceProposalSubmitInputSchema = z.object({
 
 export const workspaceProposalReviewInputSchema = z.object({
 	decision: z.enum(["approve", "reject"]),
+	expectedDiffChecksum: z.string().min(1).max(128).optional(),
+	expectedSourceRevision: z.string().min(1).max(64).optional(),
 	note: z.string().trim().max(2_000).optional(),
 	proposalId: z.string().min(1),
 });
 
 export const workspaceProposalMergeInputSchema = z.object({
+	expectedDiffChecksum: z.string().min(1).max(128).optional(),
+	expectedSourceRevision: z.string().min(1).max(64).optional(),
 	proposalId: z.string().min(1),
 });
 
@@ -167,6 +173,8 @@ export const workspaceDetailSchema = z.object({
 	proposals: z.array(workspaceProposalSummarySchema),
 	references: z.array(workspaceReferenceSchema),
 	session: sessionDetailSchema,
+	/** Resolved merge-target branch name for coding workspaces; `null` when detached/unavailable (never `"HEAD"`). */
+	targetBranch: z.string().nullable().optional(),
 	todos: z.array(workspaceTodoSchema),
 	workspace: workspaceSummarySchema,
 });

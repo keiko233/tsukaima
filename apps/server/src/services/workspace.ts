@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { IterationTask, IterationTaskPatch } from "@tsukaima/coding";
+import { GitCli } from "@tsukaima/coding";
 import type {
 	MessageDeliveryMode,
 	ThinkingLevel,
@@ -40,7 +41,8 @@ import {
 	type SandboxStagedInput,
 } from "./sandbox-files.ts";
 import type { MediaService } from "./media-service.ts";
-import { inspectWorkspaceGit } from "./workspace-git.ts";
+import { inspectWorkspaceSessionGit } from "./workspace-git.ts";
+import { resolveTargetBranch } from "./workspace-proposal-git.ts";
 import { latestProposalsByTaskIds } from "./workspace-proposals.ts";
 import {
 	SANDBOX_MAX_ACTIVE_PER_PARENT,
@@ -942,6 +944,14 @@ export class WorkspaceService {
 			.orderBy(desc(messages.occurredAt), desc(messages.id))
 			.limit(1);
 		const proposals = await this.#proposals(row.workspace.taskId);
+		const targetBranch =
+			row.workspace.workspaceKind === "coding" && row.workspace.repositoryRoot.length > 0
+				? await resolveTargetBranch(
+						new GitCli({ repositoryPath: row.workspace.repositoryRoot }),
+						row.workspace.repositoryRoot,
+						row.workspace.baseRef,
+					).catch(() => null)
+				: null;
 		const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({
 			sessionId: row.workspace.id,
 			taskStatus: row.taskStatus,
@@ -967,6 +977,7 @@ export class WorkspaceService {
 				title: row.session.title ?? row.chat.title,
 				updatedAt: row.session.updatedAt,
 			},
+			targetBranch,
 			todos: await this.#todos.list(sessionId),
 			workspace: this.#summary({
 				chat: row.chat,
@@ -1297,14 +1308,14 @@ export class WorkspaceService {
 		return this.#todos.list(sessionId);
 	}
 
-	async git(sessionId: string, path?: string) {
-		const [row] = await this.#db()
-			.select({ worktree: codingTasks.worktreePath })
-			.from(workspaceSessions)
-			.innerJoin(codingTasks, eq(codingTasks.id, workspaceSessions.taskId))
-			.where(eq(workspaceSessions.id, sessionId))
-			.limit(1);
-		return row?.worktree ? inspectWorkspaceGit(row.worktree, path) : null;
+	async git(sessionId: string, path?: string, proposalId?: string) {
+		return inspectWorkspaceSessionGit({
+			database: this.#db(),
+			defaultRepositoryRoot: this.#repositoryRoot,
+			path,
+			proposalId,
+			sessionId,
+		});
 	}
 
 	async #proposals(taskId: string | null): Promise<WorkspaceProposalSummary[]> {
@@ -1316,8 +1327,10 @@ export class WorkspaceService {
 			.orderBy(desc(codingProposals.updatedAtMs));
 		return rows.map((row) => ({
 			changedFiles: JSON.parse(row.changedFilesJson) as string[],
+			diffChecksum: row.diffChecksum,
 			id: row.id,
 			requiresRestart: row.requiresRestart === 1,
+			sourceRevision: row.sourceRevision,
 			status: row.status,
 			title: row.title,
 		}));

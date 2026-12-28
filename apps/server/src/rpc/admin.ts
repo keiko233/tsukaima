@@ -37,6 +37,7 @@ import {
 	readRuntimeSettings,
 } from "../runtime-settings.ts";
 import { readGitIdentity, writeGitIdentity } from "../services/git-identity.ts";
+import { WorkspaceProposalError } from "../services/workspace-proposals.ts";
 import { GitHubCliError } from "../services/github-cli-service.ts";
 import { UnknownMediaError } from "../services/workspace-media.ts";
 
@@ -737,9 +738,19 @@ export const adminRouter = {
 		get: adminBase.admin.workspace.get.handler(async ({ context, input }) =>
 			context.lifecycle.workspace.get(input.sessionId),
 		),
-		git: adminBase.admin.workspace.git.handler(async ({ context, input }) =>
-			context.lifecycle.workspace.git(input.sessionId, input.path),
-		),
+		git: adminBase.admin.workspace.git.handler(async ({ context, input }) => {
+			try {
+				return await context.lifecycle.workspace.git(input.sessionId, input.path, input.proposalId);
+			} catch (error) {
+				if (error instanceof WorkspaceProposalError) {
+					throw new ORPCError(error.code, {
+						data: { reasonCode: error.reasonCode },
+						message: error.message,
+					});
+				}
+				throw error;
+			}
+		}),
 		list: adminBase.admin.workspace.list.handler(async ({ context, input }) => {
 			const includeArchived = input?.includeArchived;
 			return context.lifecycle.workspace.list(

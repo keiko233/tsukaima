@@ -21,6 +21,12 @@ export const adminWorkspaceProposalsRouter = {
 		const session = await context.auth.getSession(context.headers);
 		return runProposalRpc(() =>
 			context.lifecycle.workspaceProposals.merge({
+				...(input.expectedDiffChecksum === undefined
+					? {}
+					: { expectedDiffChecksum: input.expectedDiffChecksum }),
+				...(input.expectedSourceRevision === undefined
+					? {}
+					: { expectedSourceRevision: input.expectedSourceRevision }),
 				proposalId: input.proposalId,
 				requestedBy: session === undefined ? "webui-admin" : `admin:${session.username}`,
 			}),
@@ -31,6 +37,12 @@ export const adminWorkspaceProposalsRouter = {
 		return runProposalRpc(() =>
 			context.lifecycle.workspaceProposals.review({
 				decision: input.decision,
+				...(input.expectedDiffChecksum === undefined
+					? {}
+					: { expectedDiffChecksum: input.expectedDiffChecksum }),
+				...(input.expectedSourceRevision === undefined
+					? {}
+					: { expectedSourceRevision: input.expectedSourceRevision }),
 				...(input.note === undefined ? {} : { note: input.note }),
 				proposalId: input.proposalId,
 				requestedBy: session === undefined ? "webui-admin" : `admin:${session.username}`,

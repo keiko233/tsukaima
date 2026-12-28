@@ -46,7 +46,7 @@ const validTransitions: Readonly<
 	approved: ["cancelled", "deploying"],
 	cancelled: [],
 	deployed: ["rolled_back"],
-	deploying: ["deployed", "failed"],
+	deploying: ["approved", "deployed", "failed"],
 	draft: ["cancelled", "pending_approval"],
 	failed: ["cancelled", "pending_approval"],
 	pending_approval: ["approved", "cancelled", "rejected"],
