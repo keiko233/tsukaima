@@ -105,7 +105,7 @@ function LedgerList({
 							</div>
 							<div className="flex min-w-0 flex-1 flex-col">
 								<div className="flex items-baseline justify-between gap-3">
-									<span className="min-w-0 text-sm text-ink">{step.title}</span>
+									<span className="min-w-0 flex-1 wrap-anywhere text-sm text-ink">{step.title}</span>
 									{step.meta != null ? (
 										<span className="shrink-0 text-xs text-muted-foreground tabular-nums">
 											{step.meta}
@@ -115,7 +115,7 @@ function LedgerList({
 								{showDetail ? (
 									<div
 										className={cn(
-											"mt-2 text-xs break-words",
+											"mt-2 text-xs wrap-anywhere",
 											isFailed ? "text-destructive" : "text-muted-foreground",
 										)}
 									>

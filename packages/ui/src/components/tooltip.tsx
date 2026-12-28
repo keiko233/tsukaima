@@ -40,7 +40,7 @@ export function Tooltip({
 				side={side}
 				sideOffset={6}
 				className={cn(
-					"z-80 max-w-60 rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground shadow-floating touch:hidden",
+					"z-80 max-w-60 rounded-md bg-primary px-2 py-1 text-xs wrap-anywhere text-primary-foreground shadow-floating touch:hidden",
 					"transition-opacity duration-160 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0",
 					className,
 				)}

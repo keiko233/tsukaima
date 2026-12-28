@@ -498,4 +498,37 @@ describe("Meter, KeyValue, EmptyState, ErrorState, Banner, Skeleton, Avatar, Cod
 		);
 		expect(split).toContain('role="separator"');
 	});
+
+	test("applies wrap-anywhere to long unbroken text in RunLedger, Banner, and ErrorState", () => {
+		const longUnbrokenText =
+			"interaction.status_update:3,output.audio.start:1,output.transcript.delta:2";
+		const ledger = renderToStaticMarkup(
+			<RunLedger
+				label="Steps"
+				steps={[
+					{
+						id: "s1",
+						state: "ok",
+						title: longUnbrokenText,
+						detail: longUnbrokenText,
+						meta: "22:39 · 0s",
+					},
+				]}
+			/>,
+		);
+		expect(ledger).toContain("min-w-0 flex-1 wrap-anywhere text-sm text-ink");
+		expect(ledger).toContain("mt-2 text-xs wrap-anywhere");
+
+		const banner = renderToStaticMarkup(
+			<Banner tone="danger" title={longUnbrokenText}>
+				{longUnbrokenText}
+			</Banner>,
+		);
+		expect(banner).toContain("wrap-anywhere");
+
+		const err = renderToStaticMarkup(
+			<ErrorState variant="row" title={longUnbrokenText} description={longUnbrokenText} />,
+		);
+		expect(err).toContain("wrap-anywhere");
+	});
 });

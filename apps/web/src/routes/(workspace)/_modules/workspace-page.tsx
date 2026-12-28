@@ -329,7 +329,7 @@ export function WorkspacePage({
 						) : (
 							<>
 								<ChatsBaselineBanner baseline={liveBaseline ?? detail.baseline} />
-								<div className="relative min-h-0 flex-1">
+								<div className="relative min-h-0 min-w-0 flex-1">
 									{transcript.isHydrating && transcript.messages.length === 0 ? (
 										<div className="p-6">
 											<Skeleton variant="rows" count={5} />

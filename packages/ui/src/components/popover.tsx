@@ -56,7 +56,7 @@ export function PopoverTitle({
 	className,
 	...props
 }: ComponentProps<typeof UiPopoverTitle> & { className?: string }) {
-	return <UiPopoverTitle {...props} className={cn("text-base font-semibold text-ink", className)} />;
+	return <UiPopoverTitle {...props} className={cn("wrap-anywhere text-base font-semibold text-ink", className)} />;
 }
 
 export function PopoverDescription({
@@ -66,7 +66,7 @@ export function PopoverDescription({
 	return (
 		<UiPopoverDescription
 			{...props}
-			className={cn("mt-1 text-sm text-muted-foreground", className)}
+			className={cn("mt-1 wrap-anywhere text-sm text-muted-foreground", className)}
 		/>
 	);
 }

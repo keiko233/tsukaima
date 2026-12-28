@@ -148,7 +148,7 @@ export function roundsToSteps(
 					? {
 							detail: createElement(
 								"div",
-								{ className: "whitespace-pre-wrap break-words" },
+								{ className: "whitespace-pre-wrap wrap-anywhere" },
 								thinkingText,
 							),
 						}
@@ -220,7 +220,7 @@ export function roundsToSteps(
 						? {
 								detail: createElement(
 									"div",
-									{ className: "whitespace-pre-wrap break-words" },
+									{ className: "whitespace-pre-wrap wrap-anywhere" },
 									trimmed,
 								),
 							}

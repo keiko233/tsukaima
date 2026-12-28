@@ -172,11 +172,11 @@ function TaskPanelBody({
 							size={6}
 						/>
 						{progress.message ? (
-							<p className="text-xs text-muted-foreground">{progress.message}</p>
+							<p className="wrap-anywhere text-xs text-muted-foreground">{progress.message}</p>
 						) : null}
 					</div>
 				) : progress?.message ? (
-					<p className="text-xs text-muted-foreground">{progress.message}</p>
+					<p className="wrap-anywhere text-xs text-muted-foreground">{progress.message}</p>
 				) : null}
 
 				<div className="flex flex-wrap items-center gap-2">

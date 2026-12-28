@@ -134,12 +134,14 @@ export function MediaUnavailable({ media }: { readonly media: MediaContent }) {
 	return (
 		<span
 			title={m.message_media_unavailable_hint()}
-			className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border bg-sunk px-2.5 py-1.5 text-xs text-muted-foreground"
+			className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-dashed border-border bg-sunk px-2.5 py-1.5 text-xs text-muted-foreground"
 		>
-			<ImageOff aria-hidden="true" className="size-3.5" />
-			{media.mediaKind === "sticker"
-				? m.message_sticker_unavailable()
-				: m.message_image_unavailable()}
+			<ImageOff aria-hidden="true" className="size-3.5 shrink-0" />
+			<span className="min-w-0 wrap-anywhere">
+				{media.mediaKind === "sticker"
+					? m.message_sticker_unavailable()
+					: m.message_image_unavailable()}
+			</span>
 		</span>
 	);
 }
@@ -179,15 +181,17 @@ export function MediaChip({ media }: { readonly media: MediaContent }) {
 					className="h-8 max-w-72"
 				/>
 				{media.transcript?.trim() ? (
-					<span className="text-xs text-muted-foreground">{media.transcript.trim()}</span>
+					<span className="min-w-0 wrap-anywhere text-xs text-muted-foreground">
+						{media.transcript.trim()}
+					</span>
 				) : null}
 			</div>
 		);
 	}
 	return (
-		<span className="inline-flex items-center gap-1.5 rounded-lg bg-sunk px-2 py-1 text-xs text-muted-foreground">
+		<span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg bg-sunk px-2 py-1 text-xs text-muted-foreground">
 			<PartIcon type={media.mediaKind} />
-			<span>{mediaLabel(media)}</span>
+			<span className="min-w-0 wrap-anywhere">{mediaLabel(media)}</span>
 		</span>
 	);
 }
@@ -252,7 +256,7 @@ export function ReplyPreview({
 	return (
 		<TextLink
 			onClick={() => onJumpToMessage(jumpTargetId)}
-			className="block w-full text-start no-underline hover:bg-hover hover:no-underline"
+			className="block w-full min-w-0 max-w-full text-start no-underline hover:bg-hover hover:no-underline"
 		>
 			{content}
 		</TextLink>
@@ -279,27 +283,27 @@ export function ReplyDecisionRow({
 
 	if (!decision) {
 		return (
-			<p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-				<MessageSquareOff aria-hidden="true" className="size-3.5 shrink-0" />
-				<span>{summaryText}</span>
+			<p className="inline-flex max-w-full min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
+				<MessageSquareOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+				<span className="min-w-0 wrap-anywhere">{summaryText}</span>
 			</p>
 		);
 	}
 
 	return (
-		<Disclosure>
-			<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+		<Disclosure className="max-w-full min-w-0">
+			<div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
 				{summaryText ? (
-					<span className="inline-flex items-center gap-1.5">
-						<MessageSquareOff aria-hidden="true" className="size-3.5 shrink-0" />
-						<span>{summaryText}</span>
+					<span className="inline-flex max-w-full min-w-0 items-start gap-1.5">
+						<MessageSquareOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+						<span className="min-w-0 wrap-anywhere">{summaryText}</span>
 					</span>
 				) : null}
 				<DisclosureTrigger className="inline-flex h-auto cursor-pointer items-center gap-1 rounded-sm p-0 text-xs font-medium text-accent-ink hover:underline">
 					{m.chats_reply_decision_view()}
 				</DisclosureTrigger>
 			</div>
-			<DisclosurePanel className="mt-1 space-y-1 border-s-2 border-border ps-3 text-xs text-muted-foreground">
+			<DisclosurePanel className="mt-1 min-w-0 space-y-1 border-s-2 border-border ps-3 text-xs wrap-anywhere text-muted-foreground">
 				<div>{m.reply_decision_trigger({ reason: decision.reason })}</div>
 				{decision.gate ? (
 					<div>

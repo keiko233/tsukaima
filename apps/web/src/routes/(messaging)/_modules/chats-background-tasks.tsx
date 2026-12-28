@@ -53,7 +53,7 @@ function TaskOutputTail({ taskId }: { readonly taskId: string }) {
 	const page = output.data;
 	return (
 		<div className="mt-2 space-y-1.5">
-			<div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+			<div className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
 				<span className="tabular-nums">
 					{m.agent_tasks_output_bytes({
 						shown: String(page.content.length),
@@ -172,15 +172,15 @@ function BackgroundTaskRow({
 						max={progress.total ?? 1}
 						size={4}
 					/>
-					<div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-						<span>{progress.message ?? ""}</span>
-						<span>
+					<div className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+						<span className="min-w-0 wrap-anywhere">{progress.message ?? ""}</span>
+						<span className="shrink-0">
 							{progress.current}/{progress.total}
 						</span>
 					</div>
 				</div>
 			) : progress?.message ? (
-				<p className="text-xs text-muted-foreground">{progress.message}</p>
+				<p className="min-w-0 wrap-anywhere text-xs text-muted-foreground">{progress.message}</p>
 			) : null}
 			{task.status === "waiting_input" && task.inputRequest !== null ? (
 				<TaskInputCard compact task={task} onSubmitted={onInvalidate} />

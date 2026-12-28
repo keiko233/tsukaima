@@ -229,8 +229,8 @@ export function InboxDetailGoal({
 			{...(focusHeadingToken === undefined ? {} : { focusHeadingToken })}
 		>
 			<div className="flex flex-col gap-2">
-				<p className="text-lg font-semibold break-words text-ink">{lead}</p>
-				<p className="text-base break-words text-ink-soft">{item.goal.objective}</p>
+				<p className="text-lg font-semibold wrap-anywhere text-ink">{lead}</p>
+				<p className="text-base wrap-anywhere text-ink-soft">{item.goal.objective}</p>
 			</div>
 
 			{item.goal.checklist.length > 0 ? (

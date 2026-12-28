@@ -250,7 +250,7 @@ function AuthLoginCard({
 					</div>
 				) : null}
 				{session.output === undefined ? null : (
-					<pre className="max-h-36 overflow-auto rounded-sm bg-sunk p-2 font-mono text-xs whitespace-pre-wrap">
+					<pre className="max-h-36 overflow-auto rounded-sm bg-sunk p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
 						{session.output}
 					</pre>
 				)}
@@ -273,7 +273,7 @@ function ProbeResultAlert({ result }: { readonly result: AcpProbeResult }) {
 				<div className="space-y-1">
 					<div>{result.error ?? t.t("unknown_error")}</div>
 					{result.stderr === undefined ? null : (
-						<pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">
+						<pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap wrap-anywhere">
 							{result.stderr}
 						</pre>
 					)}
@@ -309,7 +309,7 @@ function ProbeResultAlert({ result }: { readonly result: AcpProbeResult }) {
 				{result.stderr === undefined ? null : (
 					<div>
 						<div className="text-muted-foreground">{t.t("probe_stderr")}</div>
-						<pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">
+						<pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap wrap-anywhere">
 							{result.stderr}
 						</pre>
 					</div>

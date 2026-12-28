@@ -94,7 +94,7 @@ function SkillRow({
 								className="flex flex-wrap items-baseline gap-x-3 border-b border-border py-1 last:border-b-0"
 							>
 								<dt className="font-mono text-muted-foreground">{key}</dt>
-								<dd className="min-w-0 break-words">{value}</dd>
+								<dd className="min-w-0 wrap-anywhere">{value}</dd>
 							</div>
 						))}
 					</dl>
@@ -247,7 +247,7 @@ function SkillsPanel() {
 								key={`${diagnostic.code}:${diagnostic.name ?? ""}:${diagnostic.rootIndex ?? 0}:${diagnostic.message}`}
 							>
 								<span className="font-mono text-xs text-ink">{diagnostic.code}</span>
-								<span className="min-w-0 break-words">{diagnostic.message}</span>
+								<span className="min-w-0 wrap-anywhere">{diagnostic.message}</span>
 							</li>
 						))}
 					</ul>

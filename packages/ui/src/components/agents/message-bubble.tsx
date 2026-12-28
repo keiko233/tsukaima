@@ -129,7 +129,7 @@ export function MessageBubble({
 				exit={exit ?? (reduce ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.99 })}
 				transition={transition ?? (reduce ? { duration: 0.12 } : SPRING_LAYOUT)}
 				className={cn(
-					"group/bubble flex w-full flex-col",
+					"group/bubble flex w-full min-w-0 flex-col",
 					resolvedAlign === "end" ? "items-end" : "items-start",
 					className,
 				)}
@@ -143,7 +143,7 @@ export function MessageBubble({
 
 function bubbleContentClass(variant: MessageBubbleVariant, interactive: boolean) {
 	return cn(
-		"relative z-0 min-w-9 max-w-[82%] rounded-xl px-3 py-2 text-base leading-7 text-ink",
+		"relative z-0 min-w-9 max-w-[82%] rounded-xl px-3 py-2 text-base leading-7 wrap-anywhere text-ink",
 		"[&_a]:font-medium [&_a]:underline [&_a]:underline-offset-4 [&_code]:rounded-sm [&_code]:bg-background [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-sm [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-background [&_pre]:p-2.5 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5",
 		variant === "solid" && "text-background",
 		variant === "ghost" && "w-full max-w-none rounded-none px-0 py-0",
@@ -211,7 +211,7 @@ export function MessageBubbleContent({
 					initial={animateIn ? { opacity: 0 } : false}
 					animate={{ opacity: 1 }}
 					transition={reduce ? { duration: 0.12, ease: EASE_OUT } : BUBBLE_CONTENT_REVEAL}
-					className="relative"
+					className="relative min-w-0 max-w-full"
 				>
 					{children}
 				</motion.div>

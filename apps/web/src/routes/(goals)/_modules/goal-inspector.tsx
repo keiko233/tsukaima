@@ -76,7 +76,7 @@ function GoalNotebookSection({ notebookKey }: { readonly notebookKey: string }) 
 			) : (
 				<ul className="space-y-1.5 text-sm text-ink-soft">
 					{topThree.map((memory) => (
-						<li key={memory.id} className="line-clamp-2 break-words">
+						<li key={memory.id} className="line-clamp-2 wrap-anywhere">
 							{markdownToPlainText(memory.summary)}
 						</li>
 					))}
@@ -217,7 +217,7 @@ export function GoalInspector({
 		<div className="flex flex-col gap-5 p-4">
 			<section className="space-y-1.5">
 				<h3 className="text-sm font-semibold text-ink">{m.tasks_v2_goal_section_objective()}</h3>
-				<p className="text-sm whitespace-pre-wrap break-words text-ink-soft">{goal.objective}</p>
+				<p className="text-sm whitespace-pre-wrap wrap-anywhere text-ink-soft">{goal.objective}</p>
 				{goal.constraints.length > 0 ? (
 					<div className="pt-2">
 						<div className="text-xs font-medium text-muted-foreground">
@@ -225,7 +225,7 @@ export function GoalInspector({
 						</div>
 						<ul className="mt-1 list-disc space-y-0.5 ps-4 text-xs text-ink-soft">
 							{goal.constraints.map((item) => (
-								<li key={item}>{item}</li>
+								<li key={item} className="wrap-anywhere">{item}</li>
 							))}
 						</ul>
 					</div>

@@ -30,7 +30,7 @@ function CommentCard({
 				<span className="font-medium text-ink">{m.message_sender_webui()}</span>
 				<span className="tabular-nums">{formatTimestamp(comment.createdAt)}</span>
 			</div>
-			<p className="mt-2 whitespace-pre-wrap text-sm text-ink">{comment.body}</p>
+			<p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-ink">{comment.body}</p>
 			<div className="mt-2.5 flex items-center gap-2">
 				<Button
 					size="sm"

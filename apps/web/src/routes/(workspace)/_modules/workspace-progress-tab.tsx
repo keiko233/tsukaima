@@ -72,7 +72,13 @@ export function WorkspaceTodosList({ todos }: { readonly todos: readonly Workspa
 								size={16}
 								className="mt-0.5 shrink-0"
 							/>
-							<span className={todo.status === "completed" ? "text-ink-soft" : "text-ink"}>
+							<span
+								className={
+									todo.status === "completed"
+										? "min-w-0 flex-1 wrap-anywhere text-ink-soft"
+										: "min-w-0 flex-1 wrap-anywhere text-ink"
+								}
+							>
 								{todo.content}
 							</span>
 						</li>

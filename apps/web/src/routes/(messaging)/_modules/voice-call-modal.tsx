@@ -296,7 +296,7 @@ export function VoiceCallModal(props: {
 				size="lg"
 				title={sessionTitle}
 				description={
-					<span className="inline-flex flex-wrap items-center gap-2">
+					<span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-2 wrap-anywhere">
 						<span>{m.voice_call_title()}</span>
 						{voiceSummary.length > 0 ? <Tag>{voiceSummary}</Tag> : null}
 						<span
@@ -372,7 +372,7 @@ export function VoiceCallModal(props: {
 					</div>
 				</div>
 
-				<div className="min-h-24 space-y-2 rounded-lg border border-border bg-sunk p-3 text-sm">
+				<div className="min-h-24 space-y-2 rounded-lg border border-border bg-sunk p-3 text-sm wrap-anywhere">
 					{userTranscript.length === 0 && assistantCaption.length === 0 ? (
 						<p className="text-muted-foreground">{m.voice_call_waiting_hint()}</p>
 					) : (

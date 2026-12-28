@@ -38,7 +38,7 @@ describe("CodeBlock", () => {
 	test("supports wrap mode so descriptions do not clip behind the copy button (P-SE-56)", () => {
 		const wrapped = renderToStaticMarkup(<CodeBlock code="long single line" wrap copyable />);
 		expect(wrapped).toContain("whitespace-pre-wrap");
-		expect(wrapped).toContain("break-words");
+		expect(wrapped).toContain("wrap-anywhere");
 		expect(wrapped).toContain("min-w-0 flex-1");
 		expect(wrapped).not.toContain("absolute top-1.5 end-1.5");
 

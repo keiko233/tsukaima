@@ -227,7 +227,7 @@ function ToastItemView({
 					className="size-4 shrink-0 animate-spin text-primary-foreground"
 				/>
 			) : null}
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
 				<UiToastTitle className="text-base font-medium leading-snug text-primary-foreground" />
 				{data.description !== undefined && data.description !== data.title ? (
 					<UiToastDescription className="text-sm leading-snug text-primary-foreground" />

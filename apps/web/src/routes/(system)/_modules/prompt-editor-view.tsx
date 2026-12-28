@@ -174,7 +174,7 @@ export function PromptEditorView({
 								</span>
 								<pre
 									aria-label={m.settings_personas_prompt_latest_label()}
-									className="min-h-64 overflow-auto rounded-md border border-border bg-sunk p-3 font-mono text-xs whitespace-pre-wrap break-words text-ink-soft"
+									className="min-h-64 overflow-auto rounded-md border border-border bg-sunk p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-ink-soft"
 								>
 									{effective || m.prompts_empty()}
 								</pre>
@@ -199,7 +199,7 @@ export function PromptEditorView({
 								{m.prompts_builtin()}
 							</DisclosureTrigger>
 							<DisclosurePanel>
-								<pre className="mt-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+								<pre className="mt-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">
 									{defaultText || m.prompts_empty()}
 								</pre>
 							</DisclosurePanel>

@@ -142,7 +142,7 @@ export function Message({
 						...style,
 					}}
 					className={cn(
-						"group/message flex w-full items-start gap-2",
+						"group/message flex w-full min-w-0 items-start gap-2",
 						side === "end" ? "flex-row-reverse" : "flex-row",
 						className,
 					)}
@@ -210,7 +210,7 @@ export function MessageHeader({ className, ...props }: MessageHeaderProps) {
 		<div
 			data-slot="message-header"
 			className={cn(
-				"flex items-center gap-1.5 px-1 text-xs leading-none text-muted-foreground",
+				"flex min-w-0 flex-wrap items-center gap-1.5 px-1 text-xs leading-none text-muted-foreground",
 				side === "end" ? "justify-end" : "justify-start",
 				className,
 			)}
@@ -226,7 +226,7 @@ export function MessageFooter({ className, ...props }: MessageFooterProps) {
 		<div
 			data-slot="message-footer"
 			className={cn(
-				"flex min-h-5 items-center gap-1 px-1 text-xs text-muted-foreground",
+				"flex min-h-5 min-w-0 flex-wrap items-center gap-1 px-1 text-xs text-muted-foreground",
 				side === "end" ? "justify-end" : "justify-start",
 				className,
 			)}
@@ -240,7 +240,7 @@ export function MessageMarker({ className, ...props }: MessageMarkerProps) {
 		<div
 			data-slot="message-marker"
 			className={cn(
-				"mx-auto flex w-fit max-w-[88%] items-center gap-1.5 rounded-full bg-sunk px-2.5 py-1 text-center text-xs text-muted-foreground",
+				"mx-auto flex w-fit max-w-[88%] items-center gap-1.5 rounded-full bg-sunk px-2.5 py-1 text-center text-xs wrap-anywhere text-muted-foreground",
 				className,
 			)}
 			{...props}
