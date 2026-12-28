@@ -15,32 +15,16 @@ import type {
 	WorkspaceProposalRecord,
 	WorkspaceTaskStatus,
 } from "@tsukaima/contracts";
-import {
-	codingTasks,
-	runtimeUpgrades,
-	workspaceSessions,
-	type TsukaimaDatabase,
-} from "@tsukaima/db";
+import { runtimeUpgrades, workspaceSessions, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import { readGitIdentity, type GitIdentity } from "./git-identity.ts";
 import { RepositoryLock, type RepositoryLockPort } from "./repository-lock.ts";
 import {
-	commitValidatedWorktreeChanges,
-	listWorktreeChanges,
-	undoWorktreeCommit,
-	validatePendingWorktreePaths,
-} from "./workspace-proposal-commit.ts";
-import {
 	WorkspaceProposalError,
 	assertCleanLiveCheckout,
 	assertExpectedProposalIdentity,
-	deriveProposalEvidence,
-	listCommittedChangedFiles,
-	readWorktreeHead,
 	resolveAndVerifyBase,
-	resolveHardenedGitArgs,
-	resolveProposalAllowlist,
 	verifyProposalAgainstWorktree,
 	type WorkspaceProposalReasonCode,
 } from "./workspace-proposal-git.ts";
@@ -49,9 +33,9 @@ import {
 	latestProposalsByTaskIds,
 	recoverWorkspaceProposals,
 	resolveProposalApprovals,
-	supersedeOlderProposals,
 	type ProposalRecoveryResult,
 } from "./workspace-proposal-recovery.ts";
+import { executeProposalSubmit } from "./workspace-proposal-submit.ts";
 
 export {
 	WorkspaceProposalError,
@@ -59,8 +43,6 @@ export {
 	type ProposalRecoveryResult,
 	type WorkspaceProposalReasonCode,
 };
-
-const APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
 export interface WorkspaceProposalStorePort {
 	approve(id: string, resolvedBy: string, note?: string): Promise<ApprovalRequest>;
@@ -94,8 +76,12 @@ export interface WorkspaceProposalServiceOptions {
 function toProposalRecord(
 	proposal: DeploymentProposal,
 	sessionId: string | null,
+	baseUpdate?: { readonly from: string; readonly to: string },
 ): WorkspaceProposalRecord {
 	return {
+		...(baseUpdate === undefined
+			? {}
+			: { baseUpdatedFrom: baseUpdate.from, baseUpdatedTo: baseUpdate.to }),
 		changedFiles: [...proposal.changedFiles],
 		createdAtMs: proposal.createdAtMs,
 		diffChecksum: proposal.diffChecksum,
@@ -176,287 +162,25 @@ export class WorkspaceProposalService {
 		readonly title?: string;
 	}): Promise<WorkspaceProposalRecord> {
 		return this.#repositoryLock.runExclusive(async () => {
-			const database = this.#db();
-			const requestedBy = input.requestedBy ?? "webui-admin";
-			const [row] = await database
-				.select({
-					task: codingTasks,
-					workspace: workspaceSessions,
-				})
-				.from(workspaceSessions)
-				.leftJoin(codingTasks, eq(codingTasks.id, workspaceSessions.taskId))
-				.where(eq(workspaceSessions.id, input.sessionId))
-				.limit(1);
-			if (row === undefined) {
-				throw new WorkspaceProposalError("NOT_FOUND", "workspace_not_found", "Workspace not found");
-			}
-			if (row.workspace.workspaceKind !== "coding") {
-				throw new WorkspaceProposalError(
-					"BAD_REQUEST",
-					"workspace_not_coding",
-					"Only coding workspaces support proposals",
-				);
-			}
-			if (row.task === null) {
-				throw new WorkspaceProposalError(
-					"CONFLICT",
-					"workspace_task_missing",
-					"Workspace has no started coding task",
-				);
-			}
-			if (this.#isRunning?.(input.sessionId) === true) {
-				throw new WorkspaceProposalError(
-					"CONFLICT",
-					"workspace_running",
-					"Stop or wait for the workspace run to finish before submitting a proposal",
-				);
-			}
-			await this.#assertNotUpgradeOwned(row.task.id);
-			const worktreePath = row.task.worktreePath;
-			if (worktreePath === null || worktreePath.length === 0) {
-				throw new WorkspaceProposalError(
-					"CONFLICT",
-					"worktree_missing",
-					"Workspace has no git worktree",
-				);
-			}
-
-			// ── Every check that does not need a commit runs first. ────────────────────
-			const live = await assertCleanLiveCheckout(this.#gitCli);
-			const originalHead = await readWorktreeHead(this.#gitCli, worktreePath);
-			const baseCommit = await resolveAndVerifyBase(
-				this.#gitCli,
-				row.task.baseRef,
-				live.head,
-				originalHead,
-			);
-			const task = await this.#coding.getTask(row.task.id);
-			if (task === null) {
-				throw new WorkspaceProposalError(
-					"NOT_FOUND",
-					"workspace_task_missing",
-					"Coding task not found",
-				);
-			}
-			const effectiveAllowlist = resolveProposalAllowlist(task.constraints.pathAllowlist);
-			const hardenedArgs = await resolveHardenedGitArgs(this.#gitCli, worktreePath);
-			const pendingEntries = await listWorktreeChanges({
+			const result = await executeProposalSubmit({
+				assertNotUpgradeOwned: (taskId) => this.#assertNotUpgradeOwned(taskId),
+				auditRecord: (entry) => this.#auditRecord(entry),
+				coding: this.#coding,
+				database: this.#db(),
 				gitCli: this.#gitCli,
-				hardenedArgs,
+				isRunning: this.#isRunning,
+				logger: this.#logger,
+				motivation: input.motivation,
+				onStatusChanged: this.#onStatusChanged,
 				repositoryRoot: this.#repositoryRoot,
-				worktreePath,
+				requestedBy: input.requestedBy ?? "webui-admin",
+				resolveGitIdentity: () => this.#resolveGitIdentity(),
+				riskAssessment: input.riskAssessment,
+				rollbackNotes: input.rollbackNotes,
+				sessionId: input.sessionId,
+				title: input.title,
 			});
-
-			let validatedPaths: readonly string[] = [];
-			let identity: GitIdentity | undefined;
-			if (pendingEntries.length > 0) {
-				const committedFiles = await listCommittedChangedFiles({
-					baseCommit,
-					gitCli: this.#gitCli,
-					hardenedArgs,
-					worktreeHead: originalHead,
-					worktreePath,
-				});
-				validatedPaths = await validatePendingWorktreePaths({
-					allowlist: effectiveAllowlist,
-					baseCommit,
-					committedChangedFiles: committedFiles,
-					entries: pendingEntries,
-					gitCli: this.#gitCli,
-					hardenedArgs,
-					worktreeHead: originalHead,
-					worktreePath,
-				});
-				identity = await this.#resolveGitIdentity();
-			}
-
-			const titleBase =
-				input.title?.trim() ||
-				row.workspace.goal?.trim().split("\n")[0]?.slice(0, 120) ||
-				"Workspace proposal";
-			const commitResult = await commitValidatedWorktreeChanges({
-				commitMessage: `proposal(workspace): ${titleBase}`,
-				gitCli: this.#gitCli,
-				hardenedArgs,
-				identity,
-				paths: validatedPaths,
-				preCommitHead: originalHead,
-				worktreePath,
-			});
-
-			const worktreeHead = commitResult.createdCommit ?? originalHead;
-			let createdProposalId: string | null = null;
-			let pending: DeploymentProposal;
-			let toSupersede: DeploymentProposal[];
-			let evidenceDiffChecksum: string;
-			let changedFilesCount: number;
-			try {
-				const evidence = await deriveProposalEvidence({
-					allowlist: task.constraints.pathAllowlist,
-					baseCommit,
-					gitCli: this.#gitCli,
-					hardenedArgs,
-					repositoryRoot: this.#repositoryRoot,
-					worktreeHead,
-					worktreePath,
-				});
-				evidenceDiffChecksum = evidence.diffChecksum;
-				changedFilesCount = evidence.changedFiles.length;
-
-				const existing = await this.#coding.listProposals(task.id);
-				toSupersede = [];
-				for (const candidate of existing) {
-					if (candidate.status !== "pending_approval" && candidate.status !== "approved") continue;
-					if (
-						candidate.sourceRevision === worktreeHead &&
-						candidate.diffChecksum === evidence.diffChecksum &&
-						candidate.evidence?.snapshotChecksum === evidence.snapshotChecksum
-					) {
-						throw new WorkspaceProposalError(
-							"CONFLICT",
-							candidate.status === "pending_approval"
-								? "proposal_already_pending"
-								: "proposal_already_approved",
-							candidate.status === "pending_approval"
-								? "An identical proposal is already pending approval"
-								: "An identical proposal is already approved",
-						);
-					}
-					toSupersede.push(candidate);
-				}
-
-				const title =
-					input.title?.trim() ||
-					row.workspace.goal?.trim().split("\n")[0]?.slice(0, 120) ||
-					`Workspace proposal ${worktreeHead.slice(0, 8)}`;
-				const created = await this.#coding.createProposal({
-					changedFiles: evidence.changedFiles,
-					diff: evidence.diff,
-					diffChecksum: evidence.diffChecksum,
-					evidence: {
-						baseCommit,
-						diffChecksum: evidence.diffChecksum,
-						items: [],
-						snapshotChecksum: evidence.snapshotChecksum,
-					},
-					envChanges: [],
-					motivation:
-						input.motivation?.trim() ||
-						row.workspace.goal?.trim() ||
-						`Merge worktree commit ${worktreeHead.slice(0, 12)} into ${live.branch}.`,
-					requiresRestart: evidence.requiresRestart,
-					riskAssessment:
-						input.riskAssessment?.trim() ||
-						"Submitted by administrator from a verified clean worktree snapshot.",
-					rollbackNotes:
-						input.rollbackNotes?.trim() ||
-						`Before merge, leave the repository at ${live.head.slice(0, 12)}. After merge, revert the merge commit.`,
-					sourceRevision: worktreeHead,
-					taskId: task.id,
-					title,
-				});
-				createdProposalId = created.id;
-				pending = await this.#coding.transitionProposal(created.id, "pending_approval");
-				await this.#coding.create({
-					action: "proposal.review",
-					expiresAtMs: Date.now() + APPROVAL_TTL_MS,
-					proposalId: pending.id,
-					requestedBy,
-					taskId: task.id,
-				});
-			} catch (error) {
-				// Before the approval request exists: cancel any created proposal, then undo the commit.
-				if (createdProposalId !== null) {
-					await this.#coding.transitionProposal(createdProposalId, "cancelled").catch((err) => {
-						this.#logger.error("failed to cancel proposal after submission rollback", {
-							error: err instanceof Error ? err.message : String(err),
-							proposalId: createdProposalId,
-							sessionId: input.sessionId,
-						});
-					});
-				}
-				if (commitResult.createdCommit !== null) {
-					const undone = await undoWorktreeCommit({
-						expectedHead: commitResult.createdCommit,
-						gitCli: this.#gitCli,
-						hardenedArgs,
-						resetTo: originalHead,
-						worktreePath,
-					}).catch(() => false);
-					if (!undone) {
-						this.#logger.error("failed to undo worktree commit after proposal submission error", {
-							createdCommit: commitResult.createdCommit,
-							preCommitHead: originalHead,
-							sessionId: input.sessionId,
-						});
-					}
-				}
-				throw error;
-			}
-
-			// After the approval request exists: keep commit and proposal, log bookkeeping failures.
-			try {
-				await supersedeOlderProposals({
-					auditRecord: (entry) => this.#auditRecord(entry),
-					coding: this.#coding,
-					newProposalId: pending.id,
-					older: toSupersede,
-					requestedBy,
-					sessionId: input.sessionId,
-					taskId: task.id,
-				});
-				await this.#coding.updateTask(task.id, {
-					status: "awaiting_approval",
-					timeline: [
-						...task.timeline,
-						{
-							atMs: Date.now(),
-							detail: pending.id,
-							outcome: "success",
-							tool: "workspace.proposal.submit",
-						},
-					],
-				});
-				this.#onStatusChanged?.({
-					sessionId: input.sessionId,
-					taskId: task.id,
-					taskStatus: "awaiting_approval",
-				});
-				await this.#auditRecord({
-					action: "workspace.proposal.submit",
-					actorId: requestedBy,
-					actorKind: "user",
-					payload: {
-						changedFiles: changedFilesCount,
-						committedFileCount: commitResult.committedFileCount,
-						...(commitResult.createdCommit === null
-							? {}
-							: { createdCommit: commitResult.createdCommit }),
-						diffChecksum: evidenceDiffChecksum,
-						proposalId: pending.id,
-						requiresRestart: pending.requiresRestart,
-						sessionId: input.sessionId,
-						sourceRevision: worktreeHead,
-						supersededCount: toSupersede.length,
-						taskId: task.id,
-					},
-					result: "ok",
-					targetId: pending.id,
-					targetKind: "coding-proposal",
-				});
-			} catch (error) {
-				this.#logger.error(
-					"post-approval proposal submission bookkeeping failed; commit and proposal preserved",
-					{
-						createdCommit: commitResult.createdCommit,
-						error: error instanceof Error ? error.message : String(error),
-						proposalId: pending.id,
-						sessionId: input.sessionId,
-						taskId: task.id,
-					},
-				);
-			}
-			return toProposalRecord(pending, input.sessionId);
+			return toProposalRecord(result.proposal, input.sessionId, result.baseUpdate);
 		});
 	}
 

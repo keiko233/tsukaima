@@ -8,7 +8,11 @@ async function runProposalRpc<T>(operation: () => Promise<T>): Promise<T> {
 	} catch (error) {
 		if (error instanceof WorkspaceProposalError) {
 			throw new ORPCError(error.code, {
-				data: { reasonCode: error.reasonCode },
+				data: {
+					...(error.files === undefined ? {} : { files: [...error.files] }),
+					reasonCode: error.reasonCode,
+					...(error.totalFiles === undefined ? {} : { totalFiles: error.totalFiles }),
+				},
 				message: error.message,
 			});
 		}
