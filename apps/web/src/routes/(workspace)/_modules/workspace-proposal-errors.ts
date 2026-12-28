@@ -4,10 +4,7 @@ import { useRef } from "react";
 import { orpc } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import {
-	extractProposalConflictFiles,
-	extractProposalReasonCode,
-} from "./workspace-review-store";
+import { extractProposalConflictFiles, extractProposalReasonCode } from "./workspace-review-store";
 
 export const GIT_IDENTITY_SETTINGS_PATH = "/settings/system" as const;
 
