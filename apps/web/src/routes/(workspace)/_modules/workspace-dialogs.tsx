@@ -15,6 +15,7 @@ export function WorkspaceDialogs({
 	workspaceDetail,
 	mergeTarget,
 	rejectTarget,
+	isRunning = false,
 	renameOpen,
 	tagsOpen,
 	deleteOpen,
@@ -31,6 +32,7 @@ export function WorkspaceDialogs({
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
 	readonly mergeTarget: ProposalMergeRequest | null;
 	readonly rejectTarget: WorkspaceProposalSummary | null;
+	readonly isRunning?: boolean;
 	readonly renameOpen: boolean;
 	readonly tagsOpen: boolean;
 	readonly deleteOpen: boolean;
@@ -53,6 +55,7 @@ export function WorkspaceDialogs({
 				sessionId={detail.id}
 				request={mergeTarget}
 				targetBranch={workspaceDetail?.targetBranch ?? null}
+				isRunning={isRunning}
 				onClose={onCloseMerge}
 			/>
 			<RejectProposalDialog proposal={rejectTarget} onClose={onCloseReject} />

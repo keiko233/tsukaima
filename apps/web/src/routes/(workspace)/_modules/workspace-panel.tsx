@@ -32,6 +32,7 @@ export function WorkspacePanel({
 	workspacePending,
 	workspaceError,
 	changedFileCount,
+	isRunning = false,
 	onOpenFile,
 	onRetryWorkspace,
 	onApproveMergeProposal,
@@ -42,6 +43,7 @@ export function WorkspacePanel({
 	readonly workspacePending: boolean;
 	readonly workspaceError?: string | null;
 	readonly changedFileCount?: number | undefined;
+	readonly isRunning?: boolean;
 	readonly onOpenFile: (path?: string) => void;
 	readonly onRetryWorkspace?: () => void;
 	readonly onApproveMergeProposal?: (proposal: WorkspaceProposalSummary) => void;
@@ -128,6 +130,7 @@ export function WorkspacePanel({
 				<WorkspaceRelatedTab
 					sessionId={sessionId}
 					workspaceDetail={workspaceDetail}
+					isRunning={isRunning}
 					onApproveMergeProposal={onApproveMergeProposal}
 					onRejectProposal={onRejectProposal}
 				/>

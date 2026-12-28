@@ -40,6 +40,7 @@ export function WorkspaceChangesReview({
 	onSelectFile,
 	onBack,
 	actionableProposal,
+	isRunning,
 	onApproveMerge,
 	onSendComments,
 }: {
@@ -48,6 +49,7 @@ export function WorkspaceChangesReview({
 	readonly onSelectFile: (path: string | undefined) => void;
 	readonly onBack: () => void;
 	readonly actionableProposal: WorkspaceProposalSummary | undefined;
+	readonly isRunning: boolean;
 	readonly onApproveMerge: (request: ProposalMergeRequest) => void;
 	readonly onSendComments: (text: string) => Promise<MessageSummary | undefined>;
 }) {
@@ -155,9 +157,12 @@ export function WorkspaceChangesReview({
 		return counts;
 	}, [comments]);
 
-	const updateComments = (next: ReviewComment[]) => {
-		setComments(next);
-		saveReviewComments(sessionId, next);
+	const updateComments = (updater: (current: ReviewComment[]) => ReviewComment[]) => {
+		setComments((current) => {
+			const next = updater(current);
+			saveReviewComments(sessionId, next);
+			return next;
+		});
 	};
 
 	const toggleRead = () => {
@@ -186,7 +191,7 @@ export function WorkspaceChangesReview({
 				return;
 			}
 			const sentIds = new Set(subset.map((item) => item.id));
-			updateComments(comments.filter((item) => !sentIds.has(item.id)));
+			updateComments((current) => current.filter((item) => !sentIds.has(item.id)));
 			toast.success(m.workspace_diff_comment_sent());
 		} catch (error) {
 			toast.error(m.workspace_diff_comment_send_failed(), { description: errorMessage(error) });
@@ -243,32 +248,38 @@ export function WorkspaceChangesReview({
 				{showDiffPane ? (
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 						<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
-							{compact ? (
-								<IconButton
-									size="sm"
-									label={m.workspace_diff_files_back()}
-									icon={<ArrowLeft aria-hidden="true" />}
-									onClick={() => onSelectFile(undefined)}
-								/>
-							) : (
-								<IconButton
-									size="sm"
-									label={m.workspace_diff_back()}
-									icon={<ArrowLeft aria-hidden="true" />}
-									onClick={onBack}
-								/>
-							)}
-							{activePath ? (
-								<>
-									<span className="min-w-0 flex-1 truncate font-mono text-sm text-ink max-md:min-w-36">
-										{activePath}
-									</span>
-									{effectiveMode === "diff" && hasKnownHeaderStats ? (
-										<span className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
-											<span className="text-success">+{headerAdditions}</span>
-											<span className="text-destructive">−{headerDeletions}</span>
+							<div className="flex min-w-0 flex-1 items-center gap-2 max-md:basis-full">
+								{compact ? (
+									<IconButton
+										size="sm"
+										label={m.workspace_diff_files_back()}
+										icon={<ArrowLeft aria-hidden="true" />}
+										onClick={() => onSelectFile(undefined)}
+									/>
+								) : (
+									<IconButton
+										size="sm"
+										label={m.workspace_diff_back()}
+										icon={<ArrowLeft aria-hidden="true" />}
+										onClick={onBack}
+									/>
+								)}
+								{activePath ? (
+									<>
+										<span className="min-w-0 flex-1 truncate font-mono text-sm text-ink">
+											{activePath}
 										</span>
-									) : null}
+										{effectiveMode === "diff" && hasKnownHeaderStats ? (
+											<span className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
+												<span className="text-success">+{headerAdditions}</span>
+												<span className="text-destructive">−{headerDeletions}</span>
+											</span>
+										) : null}
+									</>
+								) : null}
+							</div>
+							{activePath ? (
+								<div className="flex shrink-0 items-center gap-2 max-md:w-full max-md:justify-between">
 									{!isUntracked ? (
 										<SegmentedControl
 											aria-label={m.workspace_review_tab_diff()}
@@ -301,7 +312,7 @@ export function WorkspaceChangesReview({
 									>
 										{isActiveRead ? m.workspace_diff_marked_read() : m.workspace_diff_mark_read()}
 									</Button>
-								</>
+								</div>
 							) : null}
 						</div>
 
@@ -344,8 +355,8 @@ export function WorkspaceChangesReview({
 									comments={comments}
 									disabled={disconnected || sending}
 									onAddComment={({ line, side, lineText, body }) =>
-										updateComments([
-											...comments,
+										updateComments((current) => [
+											...current,
 											{
 												body,
 												createdAt: new Date().toISOString(),
@@ -359,7 +370,7 @@ export function WorkspaceChangesReview({
 									}
 									onAskComment={(comment) => void sendBatch([comment])}
 									onDeleteComment={(id) =>
-										updateComments(comments.filter((item) => item.id !== id))
+										updateComments((current) => current.filter((item) => item.id !== id))
 									}
 								/>
 							) : diffBodyLines.length > 0 ? (
@@ -370,8 +381,8 @@ export function WorkspaceChangesReview({
 									comments={comments}
 									disabled={disconnected || sending}
 									onAddComment={({ line, side, lineText, body }) =>
-										updateComments([
-											...comments,
+										updateComments((current) => [
+											...current,
 											{
 												body,
 												createdAt: new Date().toISOString(),
@@ -385,7 +396,7 @@ export function WorkspaceChangesReview({
 									}
 									onAskComment={(comment) => void sendBatch([comment])}
 									onDeleteComment={(id) =>
-										updateComments(comments.filter((item) => item.id !== id))
+										updateComments((current) => current.filter((item) => item.id !== id))
 									}
 								/>
 							) : (
@@ -404,7 +415,12 @@ export function WorkspaceChangesReview({
 						? m.workspace_diff_comments_count({ count: comments.length })
 						: m.workspace_diff_comments_none()}
 				</span>
-				<div className="flex shrink-0 items-center justify-end gap-2">
+				<div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+					{actionableProposal && isRunning ? (
+						<span className="text-xs text-muted-foreground">
+							{m.workspace_merge_disabled_running()}
+						</span>
+					) : null}
 					<Button
 						size="sm"
 						variant="secondary"
@@ -418,7 +434,7 @@ export function WorkspaceChangesReview({
 						<Button
 							size="sm"
 							variant="primary"
-							disabled={disconnected}
+							disabled={disconnected || isRunning}
 							leadingIcon={<GitMerge aria-hidden="true" />}
 							onClick={handleApproveMergeClick}
 						>

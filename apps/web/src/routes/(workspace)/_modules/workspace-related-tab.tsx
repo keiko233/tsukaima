@@ -50,11 +50,13 @@ function proposalStatusLabel(status: string): string {
 export function WorkspaceRelatedTab({
 	sessionId,
 	workspaceDetail,
+	isRunning = false,
 	onApproveMergeProposal,
 	onRejectProposal,
 }: {
 	readonly sessionId: string;
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
+	readonly isRunning?: boolean;
 	readonly onApproveMergeProposal?: ((proposal: WorkspaceProposalSummary) => void) | undefined;
 	readonly onRejectProposal?: ((proposal: WorkspaceProposalSummary) => void) | undefined;
 }) {
@@ -203,25 +205,32 @@ export function WorkspaceRelatedTab({
 										{(proposal.status === "pending_approval" ||
 											proposal.status === "approved") &&
 										onApproveMergeProposal ? (
-											<div className="flex flex-wrap items-center gap-2 pt-1">
-												<Button
-													size="sm"
-													variant="primary"
-													disabled={disconnected}
-													leadingIcon={<GitMerge aria-hidden="true" />}
-													onClick={() => onApproveMergeProposal(proposal)}
-												>
-													{m.workspace_proposals_approve_merge()}
-												</Button>
-												{proposal.status === "pending_approval" && onRejectProposal ? (
+											<div className="space-y-1.5 pt-1">
+												<div className="flex flex-wrap items-center gap-2">
 													<Button
 														size="sm"
-														variant="danger"
-														disabled={disconnected}
-														onClick={() => onRejectProposal(proposal)}
+														variant="primary"
+														disabled={disconnected || isRunning}
+														leadingIcon={<GitMerge aria-hidden="true" />}
+														onClick={() => onApproveMergeProposal(proposal)}
 													>
-														{m.workspace_proposals_reject()}
+														{m.workspace_proposals_approve_merge()}
 													</Button>
+													{proposal.status === "pending_approval" && onRejectProposal ? (
+														<Button
+															size="sm"
+															variant="danger"
+															disabled={disconnected}
+															onClick={() => onRejectProposal(proposal)}
+														>
+															{m.workspace_proposals_reject()}
+														</Button>
+													) : null}
+												</div>
+												{isRunning ? (
+													<p className="text-xs text-muted-foreground">
+														{m.workspace_merge_disabled_running()}
+													</p>
 												) : null}
 											</div>
 										) : null}

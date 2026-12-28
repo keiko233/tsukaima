@@ -106,6 +106,9 @@ mock.module("@/paraglide/messages", () => ({
 				if (prop === "workspace_merge_no_target_branch") return "No target branch available";
 				if (prop === "workspace_proposal_changed_reload") return "Proposal changed; review again";
 				if (prop === "workspace_merge_files_label") return "Files to merge";
+				if (prop === "workspace_merge_disabled_running") {
+					return "Wait for the current run to finish before approving or merging.";
+				}
 				if (prop === "workspace_review_tab_diff") return "Diff";
 				if (prop === "workspace_review_tab_code") return "Code";
 				if (prop === "command_abort_done") return "Run aborted";
@@ -492,6 +495,7 @@ describe("workspace review fixes (B3, B5, W1, W2, W5, W6)", () => {
 						<ToastProvider>
 							<WorkspaceChangesReview
 								actionableProposal={sampleProposal}
+								isRunning
 								onApproveMerge={() => {}}
 								onBack={() => {
 									backCount += 1;
@@ -508,6 +512,13 @@ describe("workspace review fixes (B3, B5, W1, W2, W5, W6)", () => {
 			await flush();
 			expect(gitCalls.length).toBeGreaterThan(0);
 			expect(gitCalls.every((c) => c.proposalId === "prop-1")).toBe(true);
+			const approveBtn = Array.from(win.document.querySelectorAll("button")).find((b) =>
+				b.textContent?.includes("workspace_proposals_approve_merge"),
+			) as HTMLButtonElement | undefined;
+			expect(approveBtn?.disabled).toBe(true);
+			expect(win.document.body.textContent).toContain(
+				"Wait for the current run to finish before approving or merging.",
+			);
 
 			const overlay = win.document.createElement("div");
 			overlay.setAttribute("role", "alertdialog");

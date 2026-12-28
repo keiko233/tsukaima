@@ -10,6 +10,21 @@ mock.module("@/paraglide/messages", () => ({
 				if (prop === "workspace_reason_git_identity_missing") {
 					return "Set git name and email in System settings.";
 				}
+				if (prop === "workspace_reason_unknown") {
+					return "Could not complete this proposal action.";
+				}
+				if (prop === "workspace_reason_base_conflict_files") {
+					return `Conflicts in: ${params?.files}`;
+				}
+				if (prop === "workspace_reason_base_conflict_more") {
+					return `${params?.files} and ${params?.count} more`;
+				}
+				if (prop === "workspace_resolve_conflict_prompt_files") {
+					return `Merge ${params?.targetBranch} resolve ${params?.files}`;
+				}
+				if (prop === "workspace_resolve_merge_head_prompt") {
+					return "Finish or abort the unfinished merge";
+				}
 				return String(prop);
 			},
 		},
@@ -39,8 +54,10 @@ const {
 	formatReviewCommentsMessage,
 	getWorkspaceSubmitState,
 	hasOpenTopOverlay,
+	isProposalBaseMoved,
 } = await import("./workspace-review-store");
-const { formatProposalError } = await import("./workspace-proposal-errors");
+const { buildResolveConflictPrompt, formatProposalError } =
+	await import("./workspace-proposal-errors");
 
 function baseDetail(overrides?: Partial<WorkspaceDetail>): WorkspaceDetail {
 	const now = new Date().toISOString();
@@ -161,6 +178,63 @@ describe("workspace-review-store", () => {
 				}),
 			}).show,
 		).toBe(false);
+		const movedPending = {
+			baseMoved: true,
+			changedFiles: ["a.ts"],
+			id: "p-moved",
+			requiresRestart: false,
+			status: "pending_approval",
+			title: "P",
+		};
+		expect(isProposalBaseMoved(movedPending)).toBe(true);
+		expect(
+			getWorkspaceSubmitState({
+				changedFileCount: 1,
+				isRunning: false,
+				workspaceDetail: baseDetail({ proposals: [movedPending] }),
+			}),
+		).toEqual({ disabled: false, reason: null, show: true });
+		expect(
+			getWorkspaceSubmitState({
+				changedFileCount: 1,
+				currentDiffChecksum: "chk-same",
+				currentFiles: ["a.ts"],
+				isRunning: false,
+				workspaceDetail: baseDetail({
+					baseMoved: true,
+					proposals: [
+						{
+							changedFiles: ["a.ts"],
+							diffChecksum: "chk-same",
+							id: "p-deployed",
+							requiresRestart: false,
+							status: "deployed",
+							title: "D",
+						},
+					],
+				}),
+			}).show,
+		).toBe(false);
+		expect(
+			getWorkspaceSubmitState({
+				changedFileCount: 1,
+				currentDiffChecksum: "chk-new",
+				currentFiles: ["a.ts"],
+				isRunning: false,
+				workspaceDetail: baseDetail({
+					proposals: [
+						{
+							changedFiles: ["a.ts"],
+							diffChecksum: "chk-old",
+							id: "p-deployed",
+							requiresRestart: false,
+							status: "deployed",
+							title: "D",
+						},
+					],
+				}),
+			}).show,
+		).toBe(true);
 		expect(
 			getWorkspaceSubmitState({
 				changedFileCount: 2,
@@ -215,25 +289,107 @@ describe("workspace-review-store", () => {
 		).toBe("p-app");
 	});
 
-	test("maps all new proposal reason codes with next-step copy and flags", () => {
+	test("maps all proposal reason codes, never leaks server English for unknown codes, and formats base_conflict files", () => {
 		const codes = [
+			"approval_expired",
+			"approval_not_pending",
+			"base_conflict",
+			"base_merge_failed",
+			"base_merge_abort_failed",
+			"base_moved",
+			"dependencies_changed",
+			"detached_head",
 			"git_identity_missing",
+			"merge_failed",
+			"merge_head_present",
+			"proposal_allowlist_invalid",
+			"proposal_already_approved",
+			"proposal_already_pending",
 			"proposal_checksum_mismatch",
-			"proposal_stale",
 			"proposal_commit_failed",
+			"proposal_diff_empty",
+			"proposal_diff_failed",
+			"proposal_diff_too_large",
 			"proposal_forbidden_file",
+			"proposal_not_approved",
+			"proposal_not_found",
+			"proposal_not_pending",
+			"proposal_path_not_allowlisted",
+			"proposal_snapshot_incomplete",
+			"proposal_stale",
 			"proposal_submodule_forbidden",
 			"proposal_symlink_escape",
+			"proposal_unverified",
+			"upgrade_owned_proposal",
+			"working_tree_dirty",
+			"workspace_not_coding",
+			"workspace_not_found",
+			"workspace_running",
+			"workspace_task_missing",
+			"worktree_dirty",
+			"worktree_missing",
+			"worktree_unavailable",
 		] as const;
 		for (const code of codes) {
-			const formatted = formatProposalError({ data: { reasonCode: code }, message: "raw" });
+			const formatted = formatProposalError({
+				data: { reasonCode: code },
+				message: "RAW SERVER ENGLISH",
+			});
 			expect(formatted.reasonCode).toBe(code);
 			expect(formatted.message).toContain(code);
+			expect(formatted.message).not.toContain("RAW SERVER ENGLISH");
+			expect(formatted.message).not.toContain("workspace_reason_unknown");
 			expect(formatted.identityMissing).toBe(code === "git_identity_missing");
 			expect(formatted.identityMismatch).toBe(
 				code === "proposal_checksum_mismatch" || code === "proposal_stale",
 			);
+			expect(formatted.baseConflict).toBe(
+				code === "base_conflict" ||
+					code === "base_merge_abort_failed" ||
+					code === "merge_head_present",
+			);
 		}
+
+		const unknown = formatProposalError({
+			data: { reasonCode: "future_unknown_code" },
+			message: "RAW SERVER ENGLISH",
+		});
+		expect(unknown.message).toContain("Could not complete this proposal action.");
+		expect(unknown.message).toContain("future_unknown_code");
+		expect(unknown.message).not.toContain("RAW SERVER ENGLISH");
+
+		const conflict = formatProposalError({
+			data: {
+				files: ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"],
+				reasonCode: "base_conflict",
+				totalFiles: 60,
+			},
+			message: "RAW SERVER ENGLISH",
+		});
+		expect(conflict.baseConflict).toBe(true);
+		expect(conflict.conflictFiles).toHaveLength(4);
+		expect(conflict.totalFiles).toBe(60);
+		expect(conflict.message).toContain("src/a.ts, src/b.ts, src/c.ts and 57 more");
+		expect(conflict.message).not.toContain("src/d.ts");
+		expect(
+			buildResolveConflictPrompt("base_conflict", conflict.conflictFiles, "release/v2", 60),
+		).toContain("Merge release/v2 resolve src/a.ts, src/b.ts, src/c.ts and 57 more");
+		expect(buildResolveConflictPrompt("merge_head_present", [], "main", null)).toBe(
+			"Finish or abort the unfinished merge",
+		);
+		expect(
+			isProposalBaseMoved(
+				{
+					changedFiles: ["a.ts"],
+					id: "p-clean",
+					requiresRestart: false,
+					status: "pending_approval",
+					title: "P",
+				},
+				{ ...baseDetail(), baseMoved: true },
+			),
+		).toBe(true);
+
 		expect(extractProposalReasonCode(new Error("generic"))).toBeNull();
 	});
 

@@ -196,7 +196,6 @@ export function PluginDetailSidebar({
 							{showSelfFramedControls && pinnable && onTogglePin !== undefined ? (
 								<ListRow
 									variant="nav"
-									selected={isPinned}
 									leading={<Pin aria-hidden="true" />}
 									title={isPinned ? m.plugins_unpin() : m.plugins_pin()}
 									render={

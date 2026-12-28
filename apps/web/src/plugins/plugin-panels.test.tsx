@@ -511,7 +511,7 @@ describe("built-in plugin panels", () => {
 		expect(enHtml).toContain("Human takeover active");
 		expect(enHtml).toContain("Headless shell session");
 		expect(enHtml).toContain("Interactive Takeover (pause AI)");
-		expect(enHtml).toContain("Vector SoM &amp; a11y #ref inspector");
+		expect(enHtml).toContain("Show detected controls");
 
 		const zhHtml = renderWithProvider("zh-cn");
 		expect(zhHtml).toContain("仅实时监看");
@@ -521,7 +521,7 @@ describe("built-in plugin panels", () => {
 		expect(zhHtml).toContain("人工接管中");
 		expect(zhHtml).toContain("当前为无头 Shell 会话");
 		expect(zhHtml).toContain("交互接管（暂停 AI 操控）");
-		expect(zhHtml).toContain("矢量 SoM 网格与无障碍 #ref 检查器");
+		expect(zhHtml).toContain("显示识别到的控件");
 	});
 
 	test("renders the speech-generation workbench panels in en and zh-cn", () => {

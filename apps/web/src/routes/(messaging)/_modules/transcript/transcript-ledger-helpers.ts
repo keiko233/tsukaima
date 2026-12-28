@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react";
-import type { RunSegmentStatus } from "@tsukaima/contracts";
+import type { LiveRunModel, RunSegmentStatus } from "@tsukaima/contracts";
 import { CodeBlock, type LedgerDensity, type LedgerStep, type StatusKey } from "@tsukaima/ui";
 import type { ProcessRound } from "@/lib/process-rounds";
 import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
@@ -61,6 +61,10 @@ function toolFirstArg(argumentsText: string): string | null {
 	return null;
 }
 
+function formatRoundModelLabel(model: LiveRunModel): string {
+	return model.modelId;
+}
+
 export function roundsToSteps(
 	rounds: readonly ProcessRound[],
 	subagents: readonly SubagentActivityContent[],
@@ -75,7 +79,9 @@ export function roundsToSteps(
 			steps.push({
 				id: `${roundKey}-thinking`,
 				state: round.active && working ? "run" : "ok",
-				title: round.model ? `${m.run_step_thinking()} · ${round.model}` : m.run_step_thinking(),
+				title: round.model
+					? `${m.run_step_thinking()} · ${formatRoundModelLabel(round.model)}`
+					: m.run_step_thinking(),
 				meta: formatDurationLabel(round.durationMs),
 				...(density === "detailed" && round.thinking.trim().length > 0
 					? { detail: round.thinking.trim() }

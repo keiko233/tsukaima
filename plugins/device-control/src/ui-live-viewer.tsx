@@ -1,6 +1,6 @@
 "use client";
 
-import type { DeviceStreamCodec, DeviceTargetDescriptor } from "@tsukaima/contracts";
+import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
 import {
 	IconButton,
 	Select,
@@ -8,13 +8,12 @@ import {
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-	Tag,
 	cn,
 	usePluginI18n,
 } from "@tsukaima/sdk/ui";
 import { Eye, Maximize2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import type { ConsoleStreamFps, ConsoleStreamMode } from "./ui-console-protocol.ts";
+import type { ConsoleStreamFps } from "./ui-console-protocol.ts";
 import { useTakeoverConsoleSession } from "./ui-takeover-session.tsx";
 import { isWebCodecsStreamAvailable } from "./ui-webcodecs-renderer.ts";
 
@@ -23,20 +22,6 @@ const POLLING_FPS: readonly ConsoleStreamFps[] = [1, 2, 5, 10, 15];
 
 export function defaultViewerFps(): ConsoleStreamFps {
 	return isWebCodecsStreamAvailable() ? 15 : 5;
-}
-
-function codecLabel(codec: DeviceStreamCodec | null): string {
-	if (codec === "hevc") return "HEVC";
-	if (codec === "av1") return "AV1";
-	if (codec === "jpeg") return "JPEG";
-	return "H.264";
-}
-
-function useStreamBadge(mode: ConsoleStreamMode, codec: DeviceStreamCodec | null): string {
-	const t = usePluginI18n();
-	if (mode === "webcodecs") return `${t.t("console_mode_webcodecs")} ${codecLabel(codec)}`;
-	if (mode === "jpeg-stream") return t.t("console_mode_jpeg_stream");
-	return t.t("console_mode_polling");
 }
 
 /**
@@ -65,9 +50,8 @@ export function DeviceLiveViewer(props: {
 		targetId: target.targetId,
 		viewOnly: true,
 	});
-	const { canvasRef, frameSrc, meta, streamCodec, streamMode, transportMode } = session;
+	const { canvasRef, frameSrc, meta, streamMode } = session;
 	const isStreaming = streamMode !== "polling";
-	const badge = useStreamBadge(streamMode, streamCodec);
 	const insecureFallback =
 		streamMode === "jpeg-stream" && typeof window !== "undefined" && !window.isSecureContext;
 	const fpsOptions = isStreaming ? STREAMING_FPS : POLLING_FPS;
@@ -106,7 +90,6 @@ export function DeviceLiveViewer(props: {
 						<Eye aria-hidden="true" className="size-3" />
 						{t.t("console_view_only_badge")}
 					</span>
-					<Tag mono>{badge}</Tag>
 					{insecureFallback ? (
 						<span
 							className="pointer-events-auto inline-flex h-6 items-center gap-1 rounded-sm bg-warning-soft px-2 text-xs font-medium text-warning"
@@ -121,7 +104,6 @@ export function DeviceLiveViewer(props: {
 					{meta !== null
 						? `${meta.nativeResolution.width}x${meta.nativeResolution.height}`
 						: `${target.resolution.width}x${target.resolution.height}`}
-					{transportMode === "rpc" ? " · RPC" : ""}
 				</span>
 			</div>
 

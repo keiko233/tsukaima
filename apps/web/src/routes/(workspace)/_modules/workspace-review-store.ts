@@ -98,27 +98,55 @@ export interface ProposalMergeRequest {
 	readonly targetBranch?: string | null | undefined;
 }
 
+/** True when the repository moved on since the proposal, or since the workspace started. */
+export function isProposalBaseMoved(
+	proposal: WorkspaceProposalSummary | undefined,
+	workspaceDetail?: WorkspaceDetail | null | undefined,
+): boolean {
+	return workspaceDetail?.baseMoved === true || proposal?.baseMoved === true;
+}
+
+function sameFileSet(a: readonly string[], b: readonly string[]): boolean {
+	if (a.length !== b.length) return false;
+	const sortedA = [...a].toSorted();
+	const sortedB = [...b].toSorted();
+	return sortedA.every((value, index) => value === sortedB[index]);
+}
+
 export function getWorkspaceSubmitState({
 	workspaceDetail,
 	isRunning,
 	changedFileCount,
+	currentDiffChecksum,
+	currentFiles,
 }: {
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
 	readonly isRunning: boolean;
 	readonly changedFileCount: number;
+	readonly currentDiffChecksum?: string | undefined;
+	readonly currentFiles?: readonly string[] | undefined;
 }): WorkspaceSubmitState {
 	if (!workspaceDetail) return { disabled: false, reason: null, show: false };
 	const ws = workspaceDetail.workspace;
 	if (ws.workspaceKind !== "coding") return { disabled: false, reason: null, show: false };
 	if (!ws.taskId || changedFileCount <= 0) return { disabled: false, reason: null, show: false };
 	const newest = workspaceDetail.proposals[0];
+	const hidden = { disabled: false, reason: null, show: false } as const;
+	if (newest?.status === "deploying") return hidden;
 	if (
-		newest &&
-		(newest.status === "pending_approval" ||
-			newest.status === "approved" ||
-			newest.status === "deploying")
+		(newest?.status === "pending_approval" || newest?.status === "approved") &&
+		!isProposalBaseMoved(newest, workspaceDetail)
 	) {
-		return { disabled: false, reason: null, show: false };
+		return hidden;
+	}
+	if (newest?.status === "deployed") {
+		// Its own merge commit moves the base, so a moved base says nothing here. The file list is
+		// only a fallback: the same files can hold new changes.
+		const unchanged =
+			currentDiffChecksum !== undefined && newest.diffChecksum !== undefined
+				? currentDiffChecksum === newest.diffChecksum
+				: currentFiles === undefined || sameFileSet(currentFiles, newest.changedFiles);
+		if (unchanged) return hidden;
 	}
 	if (isRunning) {
 		return { disabled: true, reason: "running", show: true };
@@ -150,6 +178,25 @@ export function extractProposalReasonCode(error: unknown): string | null {
 	if (typeof data !== "object" || data === null) return null;
 	const code = Reflect.get(data, "reasonCode") as unknown;
 	return typeof code === "string" && code.length > 0 ? code : null;
+}
+
+export function extractProposalConflictFiles(error: unknown): string[] {
+	if (typeof error !== "object" || error === null) return [];
+	const data = Reflect.get(error, "data") as unknown;
+	if (typeof data !== "object" || data === null) return [];
+	const files = Reflect.get(data, "files") as unknown;
+	if (!Array.isArray(files)) return [];
+	return files.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+export function extractProposalTotalFiles(error: unknown): number | null {
+	if (typeof error !== "object" || error === null) return null;
+	const data = Reflect.get(error, "data") as unknown;
+	if (typeof data !== "object" || data === null) return null;
+	const total = Reflect.get(data, "totalFiles") as unknown;
+	return typeof total === "number" && Number.isFinite(total) && total >= 0
+		? Math.floor(total)
+		: null;
 }
 
 const OVERLAY_ROLES = ["dialog", "alertdialog", "menu"] as const;

@@ -114,6 +114,14 @@ mock.module("@/paraglide/messages", () => ({
 		run_steps_load_failed: () => "Could not load steps",
 		run_steps_loading: () => "Loading steps",
 		tab_chats: () => "Chats",
+		tasks_v2_duration_days: ({ days }: { days: number }) => `${days}d`,
+		tasks_v2_duration_hours: ({ hours }: { hours: number }) => `${hours}h`,
+		tasks_v2_duration_hours_minutes: ({ hours, minutes }: { hours: number; minutes: number }) =>
+			`${hours}h ${minutes}m`,
+		tasks_v2_duration_minutes: ({ minutes }: { minutes: number }) => `${minutes}m`,
+		tasks_v2_duration_minutes_seconds: ({ minutes, seconds }: { minutes: number; seconds: number }) =>
+			`${minutes}m ${seconds}s`,
+		tasks_v2_duration_seconds: ({ seconds }: { seconds: number }) => `${seconds}s`,
 		tool_call_input: () => "Input",
 		tool_call_no_output: () => "No output",
 		tool_call_output: () => "Output",
@@ -171,6 +179,8 @@ describe("transcript density and timers", () => {
 		expect(formatLiveTimer(0)).toBe("0:00");
 		expect(formatLiveTimer(24)).toBe("0:24");
 		expect(formatLiveTimer(125)).toBe("2:05");
+		expect(formatDurationLabel(0)).toBeUndefined();
+		expect(formatDurationLabel(450)).toBeUndefined();
 		expect(formatDurationLabel(18_200)).toBe("18s");
 		expect(formatDurationLabel(562_000)).toBe("9m 22s");
 	});
@@ -622,5 +632,29 @@ describe("Transcript active running segment (C14)", () => {
 		);
 		expect(html).toContain("<pre");
 		expect(html).toContain("AssertionError: expected 1 to be 2");
+	});
+
+	test("renders modelId rather than [object Object] for round thinking step (item 3)", () => {
+		const html = renderRow(
+			<TranscriptLedger
+				defaultOpen
+				rounds={[
+					{
+						active: false,
+						durationMs: 2_400,
+						model: { modelId: "coding-model", providerId: "synth" },
+						roundIndex: 0,
+						texts: [],
+						thinking: "Checking constraints",
+						tools: [],
+					},
+				]}
+				segmentStatus="completed"
+				stepCount={1}
+				working={false}
+			/>,
+		);
+		expect(html).toContain("Thinking · coding-model");
+		expect(html).not.toContain("[object Object]");
 	});
 });

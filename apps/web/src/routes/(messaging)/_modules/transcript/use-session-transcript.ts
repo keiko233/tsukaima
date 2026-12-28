@@ -67,6 +67,7 @@ export function useSessionTranscript(sessionId: string) {
 
 	const [loadingOlder, setLoadingOlder] = useState(false);
 	const [olderError, setOlderError] = useState<string | null>(null);
+	const [sendError, setSendError] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
 	const [aborting, setAborting] = useState(false);
 	const abortInFlightRef = useRef(false);
@@ -105,6 +106,7 @@ export function useSessionTranscript(sessionId: string) {
 	const send = useCallback(
 		async (input: SendMessageInput) => {
 			setSending(true);
+			setSendError(null);
 			try {
 				if (!chat.isLoading && !chat.sessionGenerating) {
 					const sent = await new Promise<Awaited<ReturnType<typeof client.admin.sessions.send>>>(
@@ -149,7 +151,9 @@ export function useSessionTranscript(sessionId: string) {
 				publishSessionStreamEvent(sessionId, "message.received");
 				return message;
 			} catch (error) {
-				toast.error(m.toast_message_send_failed(), { description: errorMessage(error) });
+				const description = errorMessage(error);
+				setSendError(description);
+				toast.error(m.toast_message_send_failed(), { description });
 				throw error;
 			} finally {
 				setSending(false);
@@ -201,6 +205,8 @@ export function useSessionTranscript(sessionId: string) {
 		olderError,
 		reload: chat.reload,
 		send,
+		sendError,
+		clearSendError: useCallback(() => setSendError(null), []),
 		sending,
 		session,
 		sessionGenerating: chat.sessionGenerating,
