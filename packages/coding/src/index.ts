@@ -95,7 +95,12 @@ export {
 } from "./git.ts";
 export type { GitCliOptions, GitCommandResult, GitExecOptions } from "./git.ts";
 
-export { buildHardenedGitArgs, HARDENED_GIT_ENV } from "./git-hardened.ts";
+export {
+	buildHardenedGitArgs,
+	HARDENED_GIT_ENV,
+	HardenedGitConfigError,
+	safeDirectoryArgs,
+} from "./git-hardened.ts";
 
 export {
 	DEFAULT_PATH_ALLOWLIST,
