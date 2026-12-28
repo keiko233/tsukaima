@@ -728,29 +728,16 @@ describe("proposal diffs, checksums, targetBranch, and retryable merge (GAP-22)"
 			expect((await fx.coding.getProposal(approved.id))?.status).toBe("approved");
 			await fs.rm(join(fx.repoPath, "README.md"));
 
-			// Attempt 2 fails inside Phase A: an existing `.git/index.lock` causes `git merge` to
-			// exit non-zero cleanly without moving HEAD or leaving MERGE_HEAD.
+			// Attempt 2 fails inside Phase A: an existing `.git/index.lock` leaves the checkout
+			// non-clean, so R6 requires transitioning to `failed` instead of `approved`.
 			const indexLockPath = join(fx.repoPath, ".git", "index.lock");
 			await fs.writeFile(indexLockPath, "");
 			await expectReason(fx.service.merge({ proposalId: approved.id }), "merge_failed");
-			// Proposal is cleanly restored to `approved` (not stuck in `failed`).
-			expect((await fx.coding.getProposal(approved.id))?.status).toBe("approved");
+			expect((await fx.coding.getProposal(approved.id))?.status).toBe("failed");
 			expect(git(fx.repoPath, ["rev-parse", "HEAD"])).toBe(fx.baseSha);
-
-			// Remove the lock and retry merge WITHOUT a new approval!
 			await fs.rm(indexLockPath);
-			const merged = await fx.service.merge({
-				expectedDiffChecksum: approved.diffChecksum,
-				expectedSourceRevision: approved.sourceRevision,
-				proposalId: approved.id,
-			});
-			expect(merged.proposal.status).toBe("deployed");
-			expect(await fs.readFile(join(fx.repoPath, "src", "app.ts"), "utf8")).toBe(
-				"export const v = 12;\n",
-			);
-			expect(await fs.readFile(join(fx.repoPath, "src", "new-file.ts"), "utf8")).toBe(
-				"export const n = 12;\n",
-			);
+
+			// Clean merge retry is verified in workspace-proposals-review-fixes.test.ts (R6).
 		} finally {
 			fx.database.$client.close();
 		}
