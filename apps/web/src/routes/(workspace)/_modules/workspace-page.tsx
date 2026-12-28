@@ -2,16 +2,17 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Code2, Plus } from "lucide-react";
+import { Code2, GitPullRequest } from "lucide-react";
 import { useState } from "react";
+import type { WorkspaceProposalSummary } from "@tsukaima/contracts";
 import {
 	Banner,
 	Button,
 	EmptyState,
 	ErrorState,
 	PageHeader,
-	SegmentedControl,
 	Skeleton,
+	type PageHeaderAction,
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { useLiveBaseline } from "@/lib/live-baseline-store";
@@ -26,15 +27,17 @@ import {
 	useLedgerDensity,
 } from "../../(messaging)/_modules/transcript/transcript-density";
 import { useSessionTranscript } from "../../(messaging)/_modules/transcript/use-session-transcript";
-import { VoiceCallModal } from "../../(messaging)/_modules/voice-call-modal";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
-import {
-	DeleteSessionDialog,
-	RenameSessionDialog,
-	useInvalidateChats,
-} from "../../_modules/shell/chat-tree-dialogs";
+import { useInvalidateChats } from "../../_modules/shell/chat-tree-dialogs";
 import { Inspector, useInspectorToggle } from "../../_modules/shell/inspector-frame";
+import { WorkspaceChangesReview } from "./workspace-changes-review";
 import { WorkspaceComposer } from "./workspace-composer";
+import { WorkspaceDialogs } from "./workspace-dialogs";
+import {
+	WorkspaceEmptyState,
+	WorkspaceMobileTabs,
+	type MobileWorkspaceTab,
+} from "./workspace-empty-state";
 import {
 	buildWorkspaceHeaderActions,
 	buildWorkspaceHeaderMeta,
@@ -43,11 +46,22 @@ import {
 import { WorkspaceInlineDiff } from "./workspace-inline-diff";
 import { WorkspacePanel } from "./workspace-panel";
 import { WorkspaceTodosList } from "./workspace-progress-tab";
-import { WorkspaceTagsDialog } from "./workspace-tags-dialog";
+import {
+	canSubmitWorkspaceProposal,
+	findActionableProposal,
+} from "./workspace-review-store";
 
-type MobileWorkspaceTab = "process" | "todos";
+export { WorkspaceEmptyState };
 
-export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
+export function WorkspacePage({
+	sessionId,
+	view,
+	selectedFile,
+}: {
+	readonly sessionId: string;
+	readonly view?: "changes" | undefined;
+	readonly selectedFile?: string | undefined;
+}) {
 	const toast = useToast();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
@@ -63,6 +77,8 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [mobileTab, setMobileTab] = useState<MobileWorkspaceTab>("process");
 	const [modeRequest, setModeRequest] = useState<{ mode: "steer" | "interrupt"; nonce: number }>();
+	const [mergeTarget, setMergeTarget] = useState<WorkspaceProposalSummary | null>(null);
+	const [rejectTarget, setRejectTarget] = useState<WorkspaceProposalSummary | null>(null);
 
 	const transcript = useSessionTranscript(sessionId);
 	const liveBaseline = useLiveBaseline(sessionId);
@@ -87,9 +103,44 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 		}),
 	);
 
+	const submitProposal = useMutation(
+		orpc.admin.workspace.proposals.submit.mutationOptions({
+			onError: (error) =>
+				toast.error(m.workspace_submit_review_failed(), { description: errorMessage(error) }),
+			onSuccess: async () => {
+				toast.success(m.workspace_submit_review_done());
+				await queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
+			},
+		}),
+	);
+
 	const detail = transcript.session.data;
+	const inChangesView = view === "changes" && !nonCoding;
+
+	const openChangesView = (file?: string) => {
+		void navigate({
+			params: { sessionId },
+			search: { view: "changes", ...(file ? { file } : {}) },
+			to: "/workspace/$sessionId",
+		});
+	};
+
+	const closeChangesView = () => {
+		void navigate({
+			params: { sessionId },
+			search: {},
+			to: "/workspace/$sessionId",
+		});
+	};
+
 	const backProp = compact
-		? { label: m.shell_nav_workspace(), onBack: () => void navigate({ to: "/workspace" }) }
+		? {
+				label: inChangesView ? m.workspace_diff_back() : m.shell_nav_workspace(),
+				onBack: () => {
+					if (inChangesView) closeChangesView();
+					else void navigate({ to: "/workspace" });
+				},
+			}
 		: undefined;
 
 	if (transcript.session.isPending) {
@@ -110,10 +161,7 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 	if (transcript.session.isError) {
 		return (
 			<div className="flex h-full min-h-0 flex-col">
-				<PageHeader
-					title={m.tab_workspace()}
-					{...(backProp ? { back: backProp } : {})}
-				/>
+				<PageHeader title={m.tab_workspace()} {...(backProp ? { back: backProp } : {})} />
 				<div className="grid flex-1 place-items-center p-6">
 					<ErrorState
 						variant="block"
@@ -128,15 +176,9 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 	if (!detail) {
 		return (
 			<div className="flex h-full min-h-0 flex-col">
-				<PageHeader
-					title={m.tab_workspace()}
-					{...(backProp ? { back: backProp } : {})}
-				/>
+				<PageHeader title={m.tab_workspace()} {...(backProp ? { back: backProp } : {})} />
 				<div className="grid flex-1 place-items-center p-6">
-					<EmptyState
-						icon={<Code2 aria-hidden="true" />}
-						title={m.session_not_found()}
-					/>
+					<EmptyState icon={<Code2 aria-hidden="true" />} title={m.session_not_found()} />
 				</div>
 			</div>
 		);
@@ -152,6 +194,14 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 	const changedFileCount = nonCoding ? undefined : gitStatus.data?.files.length;
 	const todos = workspaceDetail?.todos ?? [];
 	const doneTodos = todos.filter((todo) => todo.status === "completed").length;
+	const canSubmitReview = canSubmitWorkspaceProposal({
+		changedFileCount: changedFileCount ?? 0,
+		isRunning: transcript.active,
+		workspaceDetail,
+	});
+	const actionableProposal = nonCoding
+		? undefined
+		: findActionableProposal(workspaceDetail?.proposals);
 
 	const archiveOrRestore = (nextStatus: "active" | "archived") => {
 		const previousStatus = detail.status === "archived" ? "archived" : "active";
@@ -185,6 +235,20 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 		);
 	};
 
+	const extraPrimaryActions: PageHeaderAction[] = canSubmitReview
+		? [
+				{
+					id: "submit-review",
+					label: m.workspace_submit_review(),
+					icon: <GitPullRequest aria-hidden="true" />,
+					primary: true,
+					loading: submitProposal.isPending,
+					disabled: disconnected || submitProposal.isPending,
+					onSelect: () => submitProposal.mutate({ sessionId: detail.id }),
+				},
+			]
+		: [];
+
 	const metaItems = buildWorkspaceHeaderMeta({
 		workspace: workspaceDetail?.workspace,
 		parentTitle,
@@ -199,6 +263,7 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 		disconnected,
 		inspectorToggle,
 		density,
+		extraPrimaryActions,
 		onAbort: () => transcript.stop(),
 		onRename: () => setRenameOpen(true),
 		onEditTags: () => setTagsOpen(true),
@@ -219,194 +284,146 @@ export function WorkspacePage({ sessionId }: { readonly sessionId: string }) {
 					actions={actions}
 				/>
 
-				{compact ? (
-					<div className="shrink-0 border-b border-border px-4 py-2">
-						<SegmentedControl
-							aria-label={m.workspace_panel_title()}
-							fullWidth
-							value={mobileTab}
-							onValueChange={setMobileTab}
-							options={[
-								{ value: "process", label: m.workspace_mobile_tab_process() },
-								{
-									value: "todos",
-									label:
-										todos.length > 0
-											? `${m.workspace_mobile_tab_todos()} ${doneTodos}/${todos.length}`
-											: m.workspace_mobile_tab_todos(),
-								},
-							]}
-						/>
-					</div>
-				) : null}
-
-				{archived ? (
-					<div className="shrink-0 px-6 pt-3 max-md:px-4">
-						<Banner
-							tone="info"
-							variant="block"
-							title={m.session_archived_notice()}
-							action={
-								<Button
-									size="sm"
-									variant="secondary"
-									disabled={disconnected || updateSession.isPending}
-									onClick={() => archiveOrRestore("active")}
-								>
-									{m.workspace_restore_action()}
-								</Button>
-							}
-						/>
-					</div>
-				) : null}
-
-				{compact && mobileTab === "todos" ? (
-					<div className="min-h-0 flex-1 overflow-y-auto p-4">
-						<WorkspaceTodosList todos={todos} />
-					</div>
+				{inChangesView ? (
+					<WorkspaceChangesReview
+						sessionId={detail.id}
+						selectedFile={selectedFile}
+						onSelectFile={(file) => openChangesView(file)}
+						onBack={closeChangesView}
+						actionableProposal={actionableProposal}
+						onApproveMerge={() => {
+							if (actionableProposal) setMergeTarget(actionableProposal);
+						}}
+						onSendComments={async (text) => {
+							await transcript.send({ mode: "follow-up", text });
+						}}
+					/>
 				) : (
 					<>
-						<ChatsBaselineBanner baseline={liveBaseline ?? detail.baseline} />
-						<div className="relative min-h-0 flex-1">
-							{transcript.isHydrating && transcript.messages.length === 0 ? (
-								<div className="p-6">
-									<Skeleton variant="rows" count={5} />
-								</div>
-							) : transcript.error !== undefined ? (
-								<div className="grid h-full place-items-center p-6">
-									<ErrorState
-										variant="block"
-										title={transcript.error.message}
-										onRetry={() => void transcript.reload()}
-									/>
-								</div>
-							) : (
-								<Transcript
-									key={sessionId}
-									sessionId={sessionId}
-									markdown
-									openLatestLedger
-									showDensityInOpenLedger
-									renderDiffOutput={(diff) => <WorkspaceInlineDiff diff={diff} />}
-									messages={transcript.messages}
-									sessionGenerating={transcript.sessionGenerating}
-									isLoading={transcript.isLoading}
-									hasOlder={transcript.hasOlder}
-									loadingOlder={transcript.loadingOlder}
-									olderError={transcript.olderError}
-									onLoadOlder={() => void transcript.loadOlder()}
-									onRequestMode={(mode) => setModeRequest({ mode, nonce: Date.now() })}
-									now={transcript.now}
+						{compact ? (
+							<WorkspaceMobileTabs
+								value={mobileTab}
+								nonCoding={nonCoding}
+								changedFileCount={changedFileCount}
+								todoCount={todos.length}
+								doneTodos={doneTodos}
+								onChange={setMobileTab}
+								onOpenChanges={() => openChangesView()}
+							/>
+						) : null}
+
+						{archived ? (
+							<div className="shrink-0 px-6 pt-3 max-md:px-4">
+								<Banner
+									tone="info"
+									variant="block"
+									title={m.session_archived_notice()}
+									action={
+										<Button
+											size="sm"
+											variant="secondary"
+											disabled={disconnected || updateSession.isPending}
+											onClick={() => archiveOrRestore("active")}
+										>
+											{m.workspace_restore_action()}
+										</Button>
+									}
 								/>
-							)}
-						</div>
+							</div>
+						) : null}
+
+						{compact && mobileTab === "todos" ? (
+							<div className="min-h-0 flex-1 overflow-y-auto p-4">
+								<WorkspaceTodosList todos={todos} />
+							</div>
+						) : (
+							<>
+								<ChatsBaselineBanner baseline={liveBaseline ?? detail.baseline} />
+								<div className="relative min-h-0 flex-1">
+									{transcript.isHydrating && transcript.messages.length === 0 ? (
+										<div className="p-6">
+											<Skeleton variant="rows" count={5} />
+										</div>
+									) : transcript.error !== undefined ? (
+										<div className="grid h-full place-items-center p-6">
+											<ErrorState
+												variant="block"
+												title={transcript.error.message}
+												onRetry={() => void transcript.reload()}
+											/>
+										</div>
+									) : (
+										<Transcript
+											key={sessionId}
+											sessionId={sessionId}
+											markdown
+											openLatestLedger
+											showDensityInOpenLedger
+											renderDiffOutput={(diff) => <WorkspaceInlineDiff diff={diff} />}
+											messages={transcript.messages}
+											sessionGenerating={transcript.sessionGenerating}
+											isLoading={transcript.isLoading}
+											hasOlder={transcript.hasOlder}
+											loadingOlder={transcript.loadingOlder}
+											olderError={transcript.olderError}
+											onLoadOlder={() => void transcript.loadOlder()}
+											onRequestMode={(mode) => setModeRequest({ mode, nonce: Date.now() })}
+											now={transcript.now}
+										/>
+									)}
+								</div>
+							</>
+						)}
+
+						<ChatsBackgroundTasks sessionId={detail.id} />
+
+						{archived ? null : (
+							<WorkspaceComposer
+								key={detail.id}
+								sessionId={detail.id}
+								isRunning={transcript.active}
+								disabled={detail.chat.status !== "active"}
+								sending={transcript.sending}
+								modeRequest={modeRequest}
+								onSend={transcript.send}
+							/>
+						)}
 					</>
-				)}
-
-				<ChatsBackgroundTasks sessionId={detail.id} />
-
-				{archived ? null : (
-					<WorkspaceComposer
-						key={detail.id}
-						sessionId={detail.id}
-						isRunning={transcript.active}
-						disabled={detail.chat.status !== "active"}
-						sending={transcript.sending}
-						modeRequest={modeRequest}
-						onSend={transcript.send}
-					/>
 				)}
 			</div>
 
-			<Inspector title={m.workspace_panel_title()}>
-				<WorkspacePanel
-					sessionId={detail.id}
-					workspaceDetail={workspaceDetail}
-					workspacePending={workspace.isPending}
-					workspaceError={workspace.isError ? workspace.error.message : null}
-					onRetryWorkspace={() => void workspace.refetch()}
-				/>
-			</Inspector>
+			{!inChangesView ? (
+				<Inspector title={m.workspace_panel_title()}>
+					<WorkspacePanel
+						sessionId={detail.id}
+						workspaceDetail={workspaceDetail}
+						workspacePending={workspace.isPending}
+						workspaceError={workspace.isError ? workspace.error.message : null}
+						changedFileCount={changedFileCount}
+						onOpenFile={openChangesView}
+						onRetryWorkspace={() => void workspace.refetch()}
+						onApproveMergeProposal={(proposal) => setMergeTarget(proposal)}
+						onRejectProposal={(proposal) => setRejectTarget(proposal)}
+					/>
+				</Inspector>
+			) : null}
 
-			<RenameSessionDialog
-				session={
-					renameOpen
-						? { id: detail.id, title: workspaceDetail?.workspace.title ?? detail.title }
-						: null
-				}
-				initialTitle={workspaceDetail?.workspace.title ?? detail.title}
-				onClose={() => setRenameOpen(false)}
-			/>
-			<WorkspaceTagsDialog
-				open={tagsOpen}
-				onOpenChange={setTagsOpen}
-				sessionId={detail.id}
-				tags={workspaceDetail?.workspace.tags ?? []}
-			/>
-			<DeleteSessionDialog
-				session={
-					deleteOpen
-						? {
-								id: detail.id,
-								title: workspaceDetail?.workspace.title ?? detail.title,
-								isReceiving: detail.isReceiving,
-								status: detail.status,
-							}
-						: null
-				}
-				isLastSession
-				onClose={() => setDeleteOpen(false)}
+			<WorkspaceDialogs
+				detail={detail}
+				workspaceDetail={workspaceDetail}
+				mergeTarget={mergeTarget}
+				rejectTarget={rejectTarget}
+				renameOpen={renameOpen}
+				tagsOpen={tagsOpen}
+				deleteOpen={deleteOpen}
+				voiceCallOpen={voiceCallOpen}
+				onCloseMerge={() => setMergeTarget(null)}
+				onCloseReject={() => setRejectTarget(null)}
+				onCloseRename={() => setRenameOpen(false)}
+				onTagsOpenChange={setTagsOpen}
+				onCloseDelete={() => setDeleteOpen(false)}
 				onArchiveInstead={() => archiveOrRestore("archived")}
-				onDeleted={async () => {
-					await queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
-					await navigate({ to: "/workspace" });
-				}}
-			/>
-			<VoiceCallModal
-				conversationId={detail.id}
-				open={voiceCallOpen}
-				sessionTitle={workspaceDetail?.workspace.title ?? detail.title}
-				onClose={() => setVoiceCallOpen(false)}
-			/>
-		</div>
-	);
-}
-
-export function WorkspaceEmptyState() {
-	const toast = useToast();
-	const navigate = useNavigate();
-	const queryClient = useQueryClient();
-	const { disconnected } = useConnection();
-	const createWorkspace = useMutation(
-		orpc.admin.workspace.create.mutationOptions({
-			onError: (error) =>
-				toast.error(m.toast_workspace_create_failed(), { description: errorMessage(error) }),
-			onSuccess: async ({ sessionId }) => {
-				toast.success(m.toast_workspace_created());
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
-				await navigate({ params: { sessionId }, to: "/workspace/$sessionId" });
-			},
-		}),
-	);
-
-	return (
-		<div className="grid h-full place-items-center bg-background px-6">
-			<EmptyState
-				icon={<Code2 aria-hidden="true" />}
-				title={m.workspace_welcome_title()}
-				description={m.workspace_welcome_description()}
-				action={
-					<Button
-						size="sm"
-						variant="primary"
-						loading={createWorkspace.isPending}
-						disabled={disconnected || createWorkspace.isPending}
-						leadingIcon={<Plus aria-hidden="true" />}
-						onClick={() => createWorkspace.mutate({})}
-					>
-						{m.workspace_new()}
-					</Button>
-				}
+				onCloseVoiceCall={() => setVoiceCallOpen(false)}
 			/>
 		</div>
 	);

@@ -2,9 +2,9 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { MessageSquare } from "lucide-react";
+import { GitMerge, MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { WorkspaceDetail } from "@tsukaima/contracts";
+import type { WorkspaceDetail, WorkspaceProposalSummary } from "@tsukaima/contracts";
 import {
 	Button,
 	Field,
@@ -50,9 +50,13 @@ function proposalStatusLabel(status: string): string {
 export function WorkspaceRelatedTab({
 	sessionId,
 	workspaceDetail,
+	onApproveMergeProposal,
+	onRejectProposal,
 }: {
 	readonly sessionId: string;
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
+	readonly onApproveMergeProposal?: ((proposal: WorkspaceProposalSummary) => void) | undefined;
+	readonly onRejectProposal?: ((proposal: WorkspaceProposalSummary) => void) | undefined;
 }) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
@@ -196,6 +200,31 @@ export function WorkspaceRelatedTab({
 												<Tag>{m.workspace_proposals_needs_restart()}</Tag>
 											) : null}
 										</div>
+										{(proposal.status === "pending_approval" ||
+											proposal.status === "approved") &&
+										onApproveMergeProposal ? (
+											<div className="flex flex-wrap items-center gap-2 pt-1">
+												<Button
+													size="sm"
+													variant="primary"
+													disabled={disconnected}
+													leadingIcon={<GitMerge aria-hidden="true" />}
+													onClick={() => onApproveMergeProposal(proposal)}
+												>
+													{m.workspace_proposals_approve_merge()}
+												</Button>
+												{proposal.status === "pending_approval" && onRejectProposal ? (
+													<Button
+														size="sm"
+														variant="danger"
+														disabled={disconnected}
+														onClick={() => onRejectProposal(proposal)}
+													>
+														{m.workspace_proposals_reject()}
+													</Button>
+												) : null}
+											</div>
+										) : null}
 									</li>
 								))}
 							</ul>
