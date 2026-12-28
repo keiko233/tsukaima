@@ -66,7 +66,7 @@ export function OverviewTab({ sessionId }: { readonly sessionId: string }) {
 	const windowTokens = data?.contextWindow ?? null;
 	const usedTokens = data?.usedTokens ?? 0;
 	const percent =
-		data !== undefined && windowTokens !== null && windowTokens > 0
+		data !== undefined && data !== null && windowTokens !== null && windowTokens > 0
 			? Math.min(100, Math.round(data.usedPercent))
 			: null;
 	const autocompactAt =
