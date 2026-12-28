@@ -28,6 +28,38 @@ import { errorMessage } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 
+export function speechEmotionLabel(emotion: string): string {
+	switch (emotion) {
+		case "__auto__":
+		case "auto":
+			return m.settings_personas_emotion_auto();
+		case "neutral":
+			return m.settings_personas_emotion_neutral();
+		case "happy":
+			return m.settings_personas_emotion_happy();
+		case "angry":
+			return m.settings_personas_emotion_angry();
+		case "sad":
+			return m.settings_personas_emotion_sad();
+		case "afraid":
+			return m.settings_personas_emotion_afraid();
+		case "disgusted":
+			return m.settings_personas_emotion_disgusted();
+		case "melancholic":
+			return m.settings_personas_emotion_melancholic();
+		case "surprised":
+			return m.settings_personas_emotion_surprised();
+		case "calm":
+			return m.settings_personas_emotion_calm();
+		case "whisper":
+			return m.settings_personas_emotion_whisper();
+		case "excited":
+			return m.settings_personas_emotion_excited();
+		default:
+			return emotion;
+	}
+}
+
 export function normalizePersonaVoiceDraft(
 	value: PersonaVoiceBinding | undefined,
 ): PersonaVoiceBinding | null {
@@ -202,12 +234,20 @@ export function PersonaVoiceFields(props: {
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="__auto__">auto</SelectItem>
+						<SelectItem value="__auto__" label={speechEmotionLabel("auto")}>
+							{speechEmotionLabel("auto")}
+						</SelectItem>
 						{SPEECH_EMOTIONS.map((emotion) => (
-							<SelectItem key={emotion} value={emotion} label={emotion}>
-								{emotion}
+							<SelectItem key={emotion} value={emotion} label={speechEmotionLabel(emotion)}>
+								{speechEmotionLabel(emotion)}
 							</SelectItem>
 						))}
+						{current.defaultEmotion &&
+						!SPEECH_EMOTIONS.includes(current.defaultEmotion as (typeof SPEECH_EMOTIONS)[number]) ? (
+							<SelectItem value={current.defaultEmotion} label={current.defaultEmotion}>
+								{current.defaultEmotion}
+							</SelectItem>
+						) : null}
 					</SelectContent>
 				</Select>
 			</PreferenceRow>
@@ -217,6 +257,7 @@ export function PersonaVoiceFields(props: {
 					aria-label={m.persona_voice_speed()}
 					size="sm"
 					unit="x"
+					placeholder={m.settings_personas_speed_placeholder()}
 					min={0.25}
 					max={3}
 					step={0.05}
