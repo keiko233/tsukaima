@@ -52,6 +52,26 @@ export const workspaceKindSchema = z.enum([
 ]);
 export type WorkspaceKind = z.infer<typeof workspaceKindSchema>;
 
+export const workspaceProposalStateSchema = z.enum([
+	"approved",
+	"cancelled",
+	"deployed",
+	"deploying",
+	"draft",
+	"failed",
+	"pending_approval",
+	"rejected",
+	"rolled_back",
+]);
+export type WorkspaceProposalState = z.infer<typeof workspaceProposalStateSchema>;
+
+export const workspaceListProposalSchema = z.object({
+	id: z.string(),
+	requiresRestart: z.boolean(),
+	state: workspaceProposalStateSchema,
+});
+export type WorkspaceListProposal = z.infer<typeof workspaceListProposalSchema>;
+
 export const workspaceSummarySchema = z.object({
 	baseRef: z.string(),
 	chatObjectId: z.string(),
@@ -60,6 +80,7 @@ export const workspaceSummarySchema = z.object({
 	id: z.string(),
 	latestMessage: messageSummarySchema.nullable(),
 	parentSessionId: z.string().nullable(),
+	proposal: workspaceListProposalSchema.optional(),
 	repositoryRoot: z.string(),
 	tags: z.array(z.string()),
 	taskId: z.string().nullable(),
@@ -78,6 +99,46 @@ export const workspaceProposalSummarySchema = z.object({
 	title: z.string(),
 });
 export type WorkspaceProposalSummary = z.infer<typeof workspaceProposalSummarySchema>;
+
+export const workspaceProposalRecordSchema = z.object({
+	changedFiles: z.array(z.string()),
+	createdAtMs: z.number().int(),
+	diffChecksum: z.string(),
+	id: z.string(),
+	requiresRestart: z.boolean(),
+	sessionId: z.string().nullable(),
+	sourceRevision: z.string(),
+	status: workspaceProposalStateSchema,
+	taskId: z.string(),
+	title: z.string(),
+	updatedAtMs: z.number().int(),
+});
+export type WorkspaceProposalRecord = z.infer<typeof workspaceProposalRecordSchema>;
+
+export const workspaceProposalSubmitInputSchema = z.object({
+	motivation: z.string().trim().max(4_000).optional(),
+	riskAssessment: z.string().trim().max(4_000).optional(),
+	rollbackNotes: z.string().trim().max(4_000).optional(),
+	sessionId: z.string().min(1),
+	title: z.string().trim().min(1).max(200).optional(),
+});
+
+export const workspaceProposalReviewInputSchema = z.object({
+	decision: z.enum(["approve", "reject"]),
+	note: z.string().trim().max(2_000).optional(),
+	proposalId: z.string().min(1),
+});
+
+export const workspaceProposalMergeInputSchema = z.object({
+	proposalId: z.string().min(1),
+});
+
+export const workspaceProposalMergeOutputSchema = z.object({
+	baseBranch: z.string(),
+	mergedCommit: z.string(),
+	proposal: workspaceProposalRecordSchema,
+});
+export type WorkspaceProposalMergeOutput = z.infer<typeof workspaceProposalMergeOutputSchema>;
 
 export const sessionDetailSchema = z.object({
 	/** Cross-day handoff baseline for this session; `null` when it carries none. */

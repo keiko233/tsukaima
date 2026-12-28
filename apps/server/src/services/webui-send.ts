@@ -9,6 +9,7 @@ import {
 	mentionLabelsForConversation,
 } from "./mention-labels.ts";
 import { requireDatabase, toMessageKind, toMessageSummary } from "./webui-helpers.ts";
+import { validateMessagePartsMedia } from "./workspace-media.ts";
 
 export async function sendMessage(
 	lifecycle: TsukaimaLifecycle,
@@ -40,6 +41,9 @@ export async function sendMessage(
 	const id = randomUUID();
 	const now = new Date().toISOString();
 	if (input.target === "channel") {
+		if (input.parts !== undefined && input.parts.length > 0) {
+			await validateMessagePartsMedia(lifecycle.media, input.parts);
+		}
 		if (session.chat.kind !== "private" && session.chat.kind !== "group") {
 			throw new Error("This chat has no external channel");
 		}

@@ -7,6 +7,7 @@ import type {
 	MessageDeliveryMode,
 	ThinkingLevel,
 	WorkspaceKind,
+	WorkspaceListProposal,
 	WorkspaceDetail,
 	WorkspaceProposalSummary,
 	WorkspaceSummary,
@@ -40,8 +41,12 @@ import {
 } from "./sandbox-files.ts";
 import type { MediaService } from "./media-service.ts";
 import { inspectWorkspaceGit } from "./workspace-git.ts";
+import { latestProposalsByTaskIds } from "./workspace-proposals.ts";
 import {
 	SANDBOX_MAX_ACTIVE_PER_PARENT,
+	normalizeTags,
+	parseTags,
+	titleFromGoal,
 	type CreateWorkspaceResult,
 	type SandboxRequester,
 	type WorkspaceModelSelection,
@@ -131,32 +136,6 @@ export interface StartWorkspaceTaskInput {
 type WorkspaceRow = typeof workspaceSessions.$inferSelect;
 type ChatRow = typeof chatObjects.$inferSelect;
 type ConversationRow = typeof conversations.$inferSelect;
-
-function titleFromGoal(goal: string): string {
-	const firstLine = goal.trim().split("\n")[0]?.trim() || "Workspace task";
-	return firstLine.length <= 120 ? firstLine : `${firstLine.slice(0, 117)}...`;
-}
-
-function normalizeTags(value: readonly string[] | undefined): string[] {
-	return [
-		...new Set(
-			(value ?? [])
-				.map((tag) => tag.trim().toLowerCase())
-				.filter((tag) => tag.length > 0 && tag.length <= 128),
-		),
-	].slice(0, 12);
-}
-
-function parseTags(value: string): string[] {
-	try {
-		const parsed: unknown = JSON.parse(value);
-		return Array.isArray(parsed)
-			? parsed.filter((tag): tag is string => typeof tag === "string")
-			: [];
-	} catch {
-		return [];
-	}
-}
 
 /**
  * Owns workspace sessions and their coding-task metadata.
@@ -907,6 +886,10 @@ export class WorkspaceService {
 					: and(eq(chatObjects.status, "active"), eq(conversations.status, "active")),
 			)
 			.orderBy(desc(workspaceSessions.updatedAtMs));
+		const proposalsByTask = await latestProposalsByTaskIds(
+			database,
+			rows.flatMap((row) => (row.workspace.taskId === null ? [] : [row.workspace.taskId])),
+		);
 		const summaries: WorkspaceSummary[] = [];
 		for (const row of rows) {
 			const [latest] = await database
@@ -920,10 +903,13 @@ export class WorkspaceService {
 				taskStatus: row.taskStatus,
 				workspaceKind: row.workspace.workspaceKind,
 			});
+			const proposal =
+				row.workspace.taskId === null ? undefined : proposalsByTask.get(row.workspace.taskId);
 			summaries.push(
 				this.#summary({
 					chat: row.chat,
 					latest: latest ?? null,
+					...(proposal === undefined ? {} : { proposal }),
 					session: row.session,
 					taskStatus: effectiveTaskStatus,
 					workspace: row.workspace,
@@ -1340,6 +1326,7 @@ export class WorkspaceService {
 	#summary(input: {
 		readonly chat: ChatRow;
 		readonly latest: typeof messages.$inferSelect | null;
+		readonly proposal?: WorkspaceListProposal;
 		readonly session: ConversationRow;
 		readonly taskStatus: WorkspaceTaskStatus | null;
 		readonly workspace: WorkspaceRow;
@@ -1380,6 +1367,7 @@ export class WorkspaceService {
 							triggerClassification: latest.triggerClassification,
 						},
 			parentSessionId: input.workspace.parentSessionId,
+			...(input.proposal === undefined ? {} : { proposal: input.proposal }),
 			repositoryRoot:
 				input.workspace.workspaceKind === "sandbox" ? "" : input.workspace.repositoryRoot,
 			tags: parseTags(input.workspace.tagsJson),

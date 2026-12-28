@@ -34,6 +34,11 @@ import {
 } from "./chat-host-types.ts";
 import { imTurnRecord, type ImLogState } from "./im-records.ts";
 import type { createRunProgressObserver } from "./run-progress.ts";
+import {
+	cancelSessionWaitingInput,
+	listSessionWaitingInputs,
+	promoteSessionWaitingInput,
+} from "./chat-host-queue.ts";
 import { reconcileConversationRuntimeEpoch } from "./chat-host-runtime-epoch.ts";
 import { buildStepGuardFallbackText, shouldWrapUpChatRun } from "./chat-host-step-guard.ts";
 import { freezeBeforeSteer, type RunTrackState } from "./run-track-state.ts";
@@ -65,6 +70,7 @@ export interface ChatHostTurnDispatchDeps {
 	) => Promise<UserInput>;
 	readonly executionLock: ConversationExecutionLock;
 	readonly finishActiveRun: (threadId: string, failure?: string, operationId?: string) => void;
+	readonly hasSession?: (conversationId: string) => boolean;
 	readonly getActiveRun: (conversationId: string) => RunTrackState | undefined;
 	readonly getRunByOperation: (operationId: string) => RunTrackState | undefined;
 	readonly invalidateDiscoveredTools: (
@@ -127,6 +133,31 @@ export class ChatHostTurnDispatcher {
 
 	hasSubmissionWaiter(key: string): boolean {
 		return this.submissionWaiters.has(key);
+	}
+
+	#exists = async (id: string): Promise<boolean> =>
+		this.deps.hasSession?.(id) === true ||
+		(await this.deps.metadata.get(NS_META, `exists:${id}`)) !== null;
+	listWaitingInputs(id: string) {
+		return listSessionWaitingInputs(this.deps.openSession, this.#exists, id);
+	}
+	cancelWaitingInput(id: string, inputId: string) {
+		return cancelSessionWaitingInput(
+			this.deps.openSession,
+			this.#exists,
+			id,
+			inputId,
+			this.deps.options.onQueueChanged,
+		);
+	}
+	promoteWaitingInput(id: string, inputId: string) {
+		return promoteSessionWaitingInput(
+			this.deps.openSession,
+			this.#exists,
+			id,
+			inputId,
+			this.deps.options.onQueueChanged,
+		);
 	}
 
 	disposeConversation(conversationId: string): void {
@@ -316,6 +347,10 @@ export class ChatHostTurnDispatcher {
 				kind: input.kind,
 				status: "placed",
 			} satisfies StoredSubmissionState);
+
+			if (input.working) {
+				this.deps.options.onQueueChanged?.(conversationId);
+			}
 
 			let joinedExisting = false;
 			if (receipt.operationId !== undefined) {
@@ -507,7 +542,9 @@ export class ChatHostTurnDispatcher {
 					} satisfies StoredSubmissionState);
 					const aborted =
 						error instanceof Error &&
-						(error.name === "AbortError" || error.message === "Cancelled.");
+						(error.name === "AbortError" ||
+							error.message === "Cancelled." ||
+							error.message === "Cancelled before it started.");
 					if (aborted) {
 						this.deps.logger.debug("Conversation turn aborted before completion", {
 							conversationId,

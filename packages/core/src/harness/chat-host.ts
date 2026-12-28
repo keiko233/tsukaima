@@ -66,6 +66,7 @@ import type {
 	ConversationAgentSettings,
 	ConversationAnswer,
 	ConversationContextInspection,
+	ConversationHostLike,
 	DurableConversationHostOptions,
 	InspectConversationContextOptions,
 	LiveRunSnapshot,
@@ -74,6 +75,7 @@ import type {
 	SeedConversationBaselineResult,
 	SubmissionAnswerResolution,
 } from "./chat-host-types.ts";
+export type { ConversationHostLike };
 import { imEnvelopeRecord, imLogState, imModelProjection, type ImLogState } from "./im-records.ts";
 import { createFakeTextAdapter, modelPortToTextAdapter } from "./model-port-adapter.ts";
 import { createRunProgressObserver } from "./run-progress.ts";
@@ -103,87 +105,6 @@ export interface TanStackConversationHostOptions extends DurableConversationHost
 	readonly toolRegistrations?: readonly TsukaimaToolRegistration[] | undefined;
 }
 
-/**
- * Shared structural interface implemented by `TanStackConversationHost`, allowing server
- * services and lifecycle wiring to interact through a stable surface.
- */
-export interface ConversationHostLike {
-	readonly defaultModelRef: { readonly modelId: string; readonly providerId: string };
-	readonly registry: {
-		snapshot(): {
-			extension(name: string): unknown;
-			tools(): readonly { readonly tool: ToolRegistration }[];
-		};
-	};
-	abortConversation(conversationId: string): Promise<void>;
-	activeOperationId?(conversationId: string): string | undefined;
-	append(input: AppendConversationInput): Promise<AppendConversationResult>;
-	close(options?: { readonly recoverable?: boolean | undefined }): Promise<void>;
-	compactConversation(
-		conversationId: string,
-		instructions?: string,
-	): Promise<CompactConversationResult>;
-	conversationActivity(
-		conversationId: string,
-	): Promise<{ busy: boolean; pendingSubmissions: number } | undefined>;
-	createConversation(): Promise<string>;
-	discoverTools(conversationId: string, names: readonly string[]): Promise<void>;
-	disposeConversation(conversationId: string): Promise<void>;
-	inspectConversationContext(
-		conversationId: string,
-		options?: InspectConversationContextOptions,
-	): Promise<ConversationContextInspection | undefined>;
-	installExtensions(next: readonly Extension[]): void;
-	listEntries(
-		conversationId: string,
-		limit?: number,
-		throughEntryId?: string,
-	): Promise<EntryRecord[]>;
-	modelToolNamesNotForSurface(surface: "chat" | "coding" | "goal"): readonly string[];
-	rawTools(): readonly RawHostToolInfo[];
-	resolveToolsForConversation?(
-		conversationId: string,
-		options?: ResolveToolsForConversationOptions,
-	): Promise<readonly AnyTool[]>;
-	readBaselineSummary(conversationId: string): Promise<string | null>;
-	resetConversation(conversationId: string, handoff?: string): Promise<void>;
-	resolveModelRef(ref: {
-		readonly modelId: string;
-		readonly providerId?: string;
-	}): { readonly modelId: string; readonly providerId: string } | undefined;
-	resolveSubmissionAnswer(
-		conversationId: string,
-		submissionRequestId: string,
-	): Promise<SubmissionAnswerResolution>;
-	resumeActivityWindow(conversationId: string): Promise<void>;
-	resumePendingRuns(): Promise<number>;
-	scheduleActivityFlushAfter(conversationId: string, delayMs: number): void;
-	seedConversationBaseline(
-		targetConversationId: string,
-		sourceConversationId: string,
-		options?: {
-			readonly carryForwardPreviousSummary?: boolean;
-			readonly instructions?: string;
-		},
-	): Promise<SeedConversationBaselineResult>;
-	setModel(model: ModelPort): void;
-	setModelToolAllowlist(conversationId: string, allowedNames: readonly string[]): Promise<void>;
-	submitBackgroundTurn(input: BackgroundTurnInput): Promise<BackgroundTurnResult>;
-	updateModelTools(
-		conversationId: string,
-		options: { readonly remove: readonly string[] },
-	): Promise<void>;
-	updatePolicy(
-		conversationId: string,
-		policy: ConversationPolicy,
-		agentSettings?: ConversationAgentSettings,
-	): Promise<void>;
-	updateToolAccess(
-		conversationId: string,
-		options: { readonly remove: readonly string[] },
-	): Promise<void>;
-}
-
 export type TsukaimaConversationHost = ConversationHostLike;
 
 export class TanStackConversationHost
@@ -197,16 +118,16 @@ export class TanStackConversationHost
 
 	private readonly persistence: HarnessPersistence;
 	private readonly metadata: MetadataStore;
-	private readonly logger: CoreLogger;
-	private readonly policy: ConversationPolicy;
-	private readonly executionLock: ConversationExecutionLock;
-	private readonly steerGraceMs: number;
-	private readonly toolCatalog: ChatToolCatalog;
-	private readonly runProgress: ReturnType<typeof createRunProgressObserver>;
-	private readonly contextCoordinator: ChatHostContextCoordinator;
-	private readonly sessionPlugin: ChatHostSessionPlugin;
-	private readonly turnDispatcher: ChatHostTurnDispatcher;
-	private readonly activityCoordinator: ChatHostActivityCoordinator;
+	readonly logger: CoreLogger;
+	readonly policy: ConversationPolicy;
+	readonly executionLock: ConversationExecutionLock;
+	readonly steerGraceMs: number;
+	readonly toolCatalog: ChatToolCatalog;
+	readonly runProgress: ReturnType<typeof createRunProgressObserver>;
+	readonly contextCoordinator: ChatHostContextCoordinator;
+	readonly sessionPlugin: ChatHostSessionPlugin;
+	readonly turnDispatcher: ChatHostTurnDispatcher;
+	readonly activityCoordinator: ChatHostActivityCoordinator;
 
 	private modelPort: ModelPort | undefined;
 	private baseAdapter: AnyTextAdapter;
@@ -368,6 +289,7 @@ export class TanStackConversationHost
 			executionLock: this.executionLock,
 			finishActiveRun: (threadId, failure, operationId) =>
 				this.sessionPlugin.finishActiveRun(threadId, failure, operationId),
+			hasSession: (conversationId) => this.sessionCache.has(conversationId),
 			getActiveRun: (conversationId) => this.sessionPlugin.getActiveRun(conversationId),
 			getRunByOperation: (operationId) => this.sessionPlugin.getRunByOperation(operationId),
 			invalidateDiscoveredTools: createDiscoveredToolInvalidator(
@@ -566,6 +488,15 @@ export class TanStackConversationHost
 	}
 	activeOperationId(conversationId: string): string | undefined {
 		return this.sessionPlugin.getActiveRun(conversationId)?.operationId;
+	}
+	listWaitingInputs(id: string) {
+		return this.turnDispatcher.listWaitingInputs(id);
+	}
+	cancelWaitingInput(id: string, inputId: string) {
+		return this.turnDispatcher.cancelWaitingInput(id, inputId);
+	}
+	promoteWaitingInput(id: string, inputId: string) {
+		return this.turnDispatcher.promoteWaitingInput(id, inputId);
 	}
 
 	listActiveRunSnapshots(): LiveRunSnapshot[] {

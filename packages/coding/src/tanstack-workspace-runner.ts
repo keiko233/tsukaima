@@ -13,13 +13,15 @@ import {
 	defineHarness,
 	type AnyHarness,
 	type HarnessPersistence,
+	type UserInput,
 } from "@tanstack/ai-harness";
 import { memoryPersistence } from "@tanstack/ai-persistence";
 import { z } from "zod";
 import { CodingRunner, CommandRejectedError, SCRUBBED_COMMAND_ENV } from "./runner.ts";
 import { SandboxUnavailableError, type SandboxExecutor } from "./sandbox.ts";
-import { assertSafeWorktreePath } from "./worktree.ts";
+import { assertSafeWorktreePath, validatePathAllowlist } from "./worktree.ts";
 import {
+	buildWorkspaceSystemPrompt as buildSystemPrompt,
 	GOVERNED_SHELL_MAX_COMMAND_LENGTH,
 	GovernedShellError,
 	parseGovernedShellCommand,
@@ -147,6 +149,8 @@ export type TanStackWorkspaceEvent =
 export interface TanStackWorkspaceRunOptions {
 	/** Stop the active turn; the in-flight `run()` still resolves with its summary. */
 	readonly abortSignal?: AbortSignal;
+	/** Optional caller-supplied durable harness input id. */
+	readonly inputId?: string;
 	/** How the prompt joins a running turn: `steer` joins the next model call, `followUp` queues. */
 	readonly streamingBehavior?: "followUp" | "steer";
 	/** Structured events of this run, in stream order. */
@@ -239,32 +243,6 @@ interface ResolvedRunnerConfig {
 	readonly sandboxMode: boolean;
 	readonly timeoutMs: number;
 	readonly worktreePath: string;
-}
-
-/** Build the workspace system prompt from the resolved execution policy. */
-function buildSystemPrompt(options: {
-	readonly allowHostRead: boolean;
-	readonly bashMode: "governed" | "sandbox-shell" | "host";
-	readonly sandboxMode: boolean;
-}): string {
-	const role = options.sandboxMode
-		? "You are a coding assistant working inside one governed scratch workspace."
-		: "You are a coding assistant working inside one governed task worktree.";
-	const fileBoundary = options.allowHostRead
-		? "Use the read, edit, write, and bash tools inside this worktree; read may also inspect absolute host paths outside the worktree, while edit and write stay strictly inside the worktree."
-		: "Use the read, edit, write, and bash tools only on files inside this worktree.";
-	const bash =
-		options.bashMode === "sandbox-shell"
-			? "Run bash commands inside this isolated offline sandbox (standard shell features like pipes, redirection, globs, and installed utilities are supported)."
-			: options.bashMode === "host"
-				? "Run bash commands in the worktree (standard shell features are supported in a scrubbed environment)."
-				: "Run one simple command per bash call: shell operators, pipes, globs, and redirection are rejected.";
-	return [
-		role,
-		fileBoundary,
-		bash,
-		"Finish by stating what you changed and what still needs the user's attention.",
-	].join("\n");
 }
 
 type WorkspaceHost = ReturnType<typeof createHarnessHost>;
@@ -397,8 +375,30 @@ export class TanStackWorkspaceRunner {
 		return this.#tools.map(({ description, name }) => ({ description, name }));
 	}
 
+	waitingInputs() {
+		return this.#session?.waitingInputs() ?? [];
+	}
+	async cancelInput(inputId: string) {
+		return (
+			(await this.#session?.cancelInput({ inputId })) ?? {
+				inputId,
+				status: "rejected" as const,
+				reason: "not_waiting",
+			}
+		);
+	}
+	async promoteInput(inputId: string) {
+		return (
+			(await this.#session?.changeInputDelivery({ delivery: "steer", inputId })) ?? {
+				inputId,
+				status: "rejected" as const,
+				reason: "not_waiting",
+			}
+		);
+	}
+
 	async run(
-		prompt: string,
+		prompt: UserInput,
 		options: TanStackWorkspaceRunOptions = {},
 	): Promise<TanStackWorkspaceRunResult> {
 		const session = this.#requireSession();
@@ -428,7 +428,7 @@ export class TanStackWorkspaceRunner {
 		// rather than under the handle `send` returned. `harness.input.applied` names that
 		// operation for the input id, and it precedes every event of the turn, so the listener is
 		// registered before the send and the input id is chosen here.
-		const inputId = `workspace-${crypto.randomUUID()}`;
+		const inputId = options.inputId ?? `workspace-${crypto.randomUUID()}`;
 		const tracker = new RunTracker(inputId, options.onEvent);
 		const unsubscribe = session.onEvent(({ event, operationId }) =>
 			tracker.handle(operationId, event),
@@ -803,26 +803,11 @@ async function resolveConfig(config: TanStackWorkspaceRunnerConfig): Promise<Res
 }
 
 function validateAllowlist(entries: readonly string[], _sandboxMode: boolean): readonly string[] {
-	if (entries.length === 0) throw invalidConfig("pathAllowlist must not be empty");
-	const unique = new Set<string>();
-	for (const entry of entries) {
-		const normalized = entry.replace(/\/+$/u, "");
-		if (normalized.length === 0) {
-			throw invalidConfig(`pathAllowlist entry is invalid: ${entry}`);
-		}
-		if (normalized === ".") {
-			unique.add(".");
-			continue;
-		}
-		if (normalized.includes("\0") || isAbsolute(normalized) || normalized.startsWith("..")) {
-			throw invalidConfig(`pathAllowlist entry must be worktree-relative: ${entry}`);
-		}
-		if (normalized.split(/[\\/]/u).includes("..")) {
-			throw invalidConfig(`pathAllowlist entry must not traverse: ${entry}`);
-		}
-		unique.add(normalized);
+	try {
+		return validatePathAllowlist(entries);
+	} catch (error) {
+		throw invalidConfig(error instanceof Error ? error.message : String(error));
 	}
-	return [...unique];
 }
 
 function validateCommands(entries: readonly string[], requireNonEmpty: boolean): readonly string[] {

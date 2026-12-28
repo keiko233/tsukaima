@@ -81,6 +81,7 @@ export async function startLifecycleRuntime(input: {
 
 	await graph.restartCoordinator.recover();
 	await graph.upgrades.recover();
+	await graph.workspaceProposals.recover();
 	await graph.workspace.recover();
 	await graph.restartCoordinator
 		.resumeIntentFile(join(config.dataDir, "restart-intent.json"))
@@ -150,6 +151,7 @@ export async function startLifecycleRuntime(input: {
 		domainDatabase: () => domainDatabase,
 		executionLock: graph.executionLock,
 		harnessPersistence,
+		hooks: graph.hooks,
 		logger: graph.logger,
 		memory: graph.memory,
 		model,

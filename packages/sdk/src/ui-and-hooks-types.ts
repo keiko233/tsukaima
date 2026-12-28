@@ -46,7 +46,8 @@ export type PluginHookName =
 	| "goal.external_event"
 	| "goal.updated"
 	| "agent_task.updated"
-	| "inbox.changed";
+	| "inbox.changed"
+	| "queue.changed";
 
 export interface PluginHook {
 	name: PluginHookName;

@@ -19,6 +19,7 @@ import type { AuditEntry } from "@tsukaima/sdk";
 import type { Logger } from "../logging.ts";
 import type { DependencyInstaller } from "./dependency-installer.ts";
 import { gitIdentityArgs, readGitIdentity } from "./git-identity.ts";
+import { RepositoryLock, type RepositoryLockPort } from "./repository-lock.ts";
 import { toRecord, upgradeModeFor } from "./upgrade-record.ts";
 import type { WorkspaceService } from "./workspace.ts";
 
@@ -51,6 +52,7 @@ export interface UpgradeServiceOptions {
 	readonly ensureWorktree: (taskId: string) => Promise<UpgradeTaskWorktree>;
 	readonly logger: Logger;
 	readonly onStatusChanged?: (() => void) | undefined;
+	readonly repositoryLock?: RepositoryLockPort | undefined;
 	readonly repositoryRoot: string;
 	readonly restart: {
 		cancel(reason?: string): Promise<boolean>;
@@ -124,6 +126,7 @@ export class UpgradeService {
 	readonly #gitCli: GitCli;
 	readonly #logger: Logger;
 	readonly #onStatusChanged: (() => void) | undefined;
+	readonly #repositoryLock: RepositoryLockPort;
 	readonly #repositoryRoot: string;
 	readonly #restart: UpgradeServiceOptions["restart"];
 	readonly #token: UpgradeServiceOptions["token"];
@@ -141,6 +144,7 @@ export class UpgradeService {
 		this.#gitCli = new GitCli({ repositoryPath: options.repositoryRoot });
 		this.#logger = options.logger.child("tsukaima::server::upgrade");
 		this.#onStatusChanged = options.onStatusChanged;
+		this.#repositoryLock = options.repositoryLock ?? new RepositoryLock();
 		this.#repositoryRoot = options.repositoryRoot;
 		this.#restart = options.restart;
 		this.#token = options.token;
@@ -333,9 +337,14 @@ export class UpgradeService {
 				upgradeId: id,
 			});
 			if (row.mode === "fast_forward") {
-				return { upgrade: await this.#fastForward(row, requestedBy), workspace: null };
+				return await this.#repositoryLock.runExclusive(async () => ({
+					upgrade: await this.#fastForward(row, requestedBy),
+					workspace: null,
+				}));
 			}
-			return await this.#startWorkspace(row, check, requestedBy);
+			return await this.#repositoryLock.runExclusive(() =>
+				this.#startWorkspace(row, check, requestedBy),
+			);
 		} finally {
 			this.#starting = false;
 		}
@@ -347,6 +356,13 @@ export class UpgradeService {
 			readonly upgradeId?: string;
 		} = {},
 	): Promise<{ upgrade: UpgradeRecord; restart: RestartStatus }> {
+		return this.#repositoryLock.runExclusive(() => this.#finalizeUnlocked(input));
+	}
+
+	async #finalizeUnlocked(input: {
+		readonly requestedBy?: string;
+		readonly upgradeId?: string;
+	}): Promise<{ upgrade: UpgradeRecord; restart: RestartStatus }> {
 		const database = this.#db();
 		const rows =
 			input.upgradeId === undefined
@@ -460,6 +476,10 @@ export class UpgradeService {
 	 * image; either way, a restarting row whose restart intent is no longer active has settled.
 	 */
 	async recover(): Promise<void> {
+		return this.#repositoryLock.runExclusive(() => this.#recoverUnlocked());
+	}
+
+	async #recoverUnlocked(): Promise<void> {
 		const database = this.#db();
 		const rows = await database
 			.select()

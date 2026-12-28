@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { clamp } from "es-toolkit";
-import type { MessageDeliveryMode, MessagePart } from "@tsukaima/contracts";
+import type {
+	MessageDeliveryMode,
+	MessagePart,
+	SessionQueueCancelOutput,
+	SessionQueueListOutput,
+	SessionQueuePromoteOutput,
+} from "@tsukaima/contracts";
 import type { ConversationHostLike } from "@tsukaima/core";
 import { chatObjects, conversations, messages, type TsukaimaDatabase } from "@tsukaima/db";
 import type { AuditEntry } from "@tsukaima/sdk";
@@ -9,6 +15,17 @@ import type { Logger } from "../logging.ts";
 import type { ConversationRunAnchor, ConversationRunService } from "./conversation-runs.ts";
 import { SYSTEM_NOTIFICATION_SENDER_ID } from "./im-caller-context.ts";
 import type { PromptHook, PromptHookService } from "./prompt-hooks.ts";
+import {
+	cancelSessionQueuedMessage,
+	listSessionQueue,
+	promoteSessionQueuedMessage,
+} from "./session-queue.ts";
+import { validateMessagePartsMedia, type MediaLookupPort } from "./workspace-media.ts";
+import type {
+	QueuedInputEntry,
+	WorkspaceQueueCancelStatus,
+	WorkspaceQueuePromoteStatus,
+} from "./workspace-queue.ts";
 
 type ChatKind = "private" | "group" | "webui" | "workspace" | "goal" | "task" | "plugin";
 
@@ -22,6 +39,7 @@ export interface SessionMessagingOptions {
 		readonly context?: string | undefined;
 		readonly deliveryMode: MessageDeliveryMode;
 		readonly messageId: string;
+		readonly parts?: readonly MessagePart[] | undefined;
 		readonly runAnchor?: ConversationRunAnchor | undefined;
 		readonly sessionId: string;
 		readonly text: string;
@@ -29,6 +47,17 @@ export interface SessionMessagingOptions {
 	readonly host: () => ConversationHostLike | undefined;
 	readonly logger: Logger;
 	readonly hooks: PromptHookService;
+	readonly media?: MediaLookupPort | undefined;
+	readonly onQueueChanged?: (sessionId: string) => void;
+	readonly workspaceQueue?: {
+		readonly cancel: (sessionId: string, id: string) => Promise<WorkspaceQueueCancelStatus>;
+		readonly isRunning?: (sessionId: string) => boolean;
+		readonly list: (sessionId: string) => {
+			readonly available: boolean;
+			readonly items: readonly QueuedInputEntry[];
+		};
+		readonly promote: (sessionId: string, id: string) => Promise<WorkspaceQueuePromoteStatus>;
+	};
 	/** Durable run/segment store; every message insert reserves its timeline position here. */
 	readonly runs?: (() => ConversationRunService | undefined) | undefined;
 	readonly prepareTurn?: (
@@ -104,10 +133,13 @@ export class SessionMessagingService {
 	readonly #hooks: PromptHookService;
 	readonly #host: SessionMessagingOptions["host"];
 	readonly #logger: Logger;
+	readonly #media: SessionMessagingOptions["media"];
 	readonly #notifyMessageReceived: SessionMessagingOptions["notifyMessageReceived"];
+	readonly #onQueueChanged: SessionMessagingOptions["onQueueChanged"];
 	readonly #policy: SessionMessagingOptions["policy"];
 	readonly #prepareTurn: SessionMessagingOptions["prepareTurn"];
 	readonly #runs: SessionMessagingOptions["runs"];
+	readonly #workspaceQueue: SessionMessagingOptions["workspaceQueue"];
 
 	constructor(options: SessionMessagingOptions) {
 		this.#abortWorkspace = options.abortWorkspace;
@@ -119,10 +151,13 @@ export class SessionMessagingService {
 		this.#hooks = options.hooks;
 		this.#host = options.host;
 		this.#logger = options.logger.child("tsukaima::server::session-messaging");
+		this.#media = options.media;
 		this.#notifyMessageReceived = options.notifyMessageReceived;
+		this.#onQueueChanged = options.onQueueChanged;
 		this.#policy = options.policy;
 		this.#prepareTurn = options.prepareTurn;
 		this.#runs = options.runs;
+		this.#workspaceQueue = options.workspaceQueue;
 	}
 
 	#db(): TsukaimaDatabase {
@@ -217,6 +252,9 @@ export class SessionMessagingService {
 			input.parts === undefined || input.parts.length === 0
 				? [{ text, type: "text" }]
 				: [...input.parts];
+		if (this.#media !== undefined && input.parts !== undefined && input.parts.length > 0) {
+			await validateMessagePartsMedia(this.#media, input.parts);
+		}
 		const runs = this.#runs?.();
 
 		const [existing] = await database
@@ -243,7 +281,9 @@ export class SessionMessagingService {
 		}
 
 		const activeAnchor = await runs?.activeAnchor(session.id);
-		let busy = activeAnchor !== undefined;
+		let busy =
+			activeAnchor !== undefined ||
+			(chat.kind === "workspace" && this.#workspaceQueue?.isRunning?.(session.id) === true);
 		if (!busy && chat.kind !== "workspace") {
 			try {
 				busy = (await host.conversationActivity(session.durableConversationId))?.busy === true;
@@ -353,6 +393,7 @@ export class SessionMessagingService {
 					...(workspaceContext.length === 0 ? {} : { context: workspaceContext }),
 					deliveryMode,
 					messageId: id,
+					parts,
 					...(runAnchor === undefined ? {} : { runAnchor }),
 					sessionId: session.id,
 					text,
@@ -481,6 +522,55 @@ export class SessionMessagingService {
 				updatedAt: input.now,
 			})
 			.where(eq(messages.id, input.id));
+	}
+
+	#queuePorts() {
+		return {
+			audit: this.#audit,
+			database: this.#db(),
+			host: this.#host(),
+			onQueueChanged: this.#onQueueChanged,
+			workspaceQueue: this.#workspaceQueue,
+		};
+	}
+
+	async listQueue(sessionId: string): Promise<SessionQueueListOutput> {
+		const { chat, session } = await this.session(sessionId);
+		return listSessionQueue(this.#queuePorts(), {
+			chatKind: chat.kind,
+			durableConversationId: session.durableConversationId,
+			sessionId,
+		});
+	}
+
+	async cancelQueuedMessage(
+		sessionId: string,
+		id: string,
+		actorId = "webui-admin",
+	): Promise<SessionQueueCancelOutput> {
+		const { chat, session } = await this.session(sessionId);
+		return cancelSessionQueuedMessage(this.#queuePorts(), {
+			actorId,
+			chatKind: chat.kind,
+			durableConversationId: session.durableConversationId,
+			id,
+			sessionId,
+		});
+	}
+
+	async promoteQueuedMessage(
+		sessionId: string,
+		id: string,
+		actorId = "webui-admin",
+	): Promise<SessionQueuePromoteOutput> {
+		const { chat, session } = await this.session(sessionId);
+		return promoteSessionQueuedMessage(this.#queuePorts(), {
+			actorId,
+			chatKind: chat.kind,
+			durableConversationId: session.durableConversationId,
+			id,
+			sessionId,
+		});
 	}
 
 	async dispatchResumeHook(hook: PromptHook): Promise<void> {

@@ -76,9 +76,21 @@ import {
 	upgradeStartOutputSchema,
 } from "./runtime-and-repo.ts";
 import {
+	sessionQueueActionInputSchema,
+	sessionQueueCancelOutputSchema,
+	sessionQueueListInputSchema,
+	sessionQueueListOutputSchema,
+	sessionQueuePromoteOutputSchema,
+} from "./session-queue.ts";
+import {
 	sessionContextStatsSchema,
 	sessionDetailSchema,
 	workspaceDetailSchema,
+	workspaceProposalMergeInputSchema,
+	workspaceProposalMergeOutputSchema,
+	workspaceProposalRecordSchema,
+	workspaceProposalReviewInputSchema,
+	workspaceProposalSubmitInputSchema,
 	workspaceSummarySchema,
 	workspaceTodoSchema,
 } from "./workspaces.ts";
@@ -134,6 +146,17 @@ export const adminRuntimeContract = {
 		get: oc.input(sessionIdInputSchema).output(sessionDetailSchema.nullable()),
 		message: oc.input(sessionsMessageInputSchema).output(messageSummarySchema.nullable()),
 		messages: oc.input(sessionsMessagesInputSchema).output(messagePageSchema),
+		queue: {
+			cancel: oc
+				.input(sessionQueueActionInputSchema)
+				.output(sessionQueueCancelOutputSchema)
+				.meta({ audit: true }),
+			list: oc.input(sessionQueueListInputSchema).output(sessionQueueListOutputSchema),
+			promote: oc
+				.input(sessionQueueActionInputSchema)
+				.output(sessionQueuePromoteOutputSchema)
+				.meta({ audit: true }),
+		},
 		resetContext: oc.input(sessionsResetContextInputSchema).output(okSchema).meta({ audit: true }),
 		runSteps: oc.input(runStepsInputSchema).output(runStepsSchema),
 		search: oc.input(sessionsSearchInputSchema).output(sessionsSearchOutputSchema),
@@ -149,6 +172,20 @@ export const adminRuntimeContract = {
 		get: oc.input(workspaceGetInputSchema).output(workspaceDetailSchema.nullable()),
 		git: oc.input(workspaceGitInputSchema).output(workspaceGitOutputSchema.nullable()),
 		list: oc.input(workspaceListInputSchema).output(z.array(workspaceSummarySchema)),
+		proposals: {
+			merge: oc
+				.input(workspaceProposalMergeInputSchema)
+				.output(workspaceProposalMergeOutputSchema)
+				.meta({ audit: true }),
+			review: oc
+				.input(workspaceProposalReviewInputSchema)
+				.output(workspaceProposalRecordSchema)
+				.meta({ audit: true }),
+			submit: oc
+				.input(workspaceProposalSubmitInputSchema)
+				.output(workspaceProposalRecordSchema)
+				.meta({ audit: true }),
+		},
 		todos: oc
 			.input(workspaceTodosInputSchema)
 			.output(z.array(workspaceTodoSchema))

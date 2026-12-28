@@ -48,6 +48,7 @@ import type { SocialProfileService } from "../services/social-profile.ts";
 import type { ToolCompressionService } from "../services/tool-compression.ts";
 import type { UpgradePort } from "../services/upgrade-port.ts";
 import type { WorkspaceNativeRunner } from "../services/workspace-native-runner.ts";
+import type { WorkspaceProposalService } from "../services/workspace-proposals.ts";
 import type { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import type { WorkspaceService } from "../services/workspace.ts";
 import type { LifecycleDomainGraph } from "./domain-wiring.ts";
@@ -106,6 +107,7 @@ export class LifecycleServiceContainer {
 	readonly agentTasks: LifecycleTaskRuntime["manager"];
 	readonly agentTaskStore: LifecycleTaskRuntime["store"];
 	readonly workspace: WorkspaceService;
+	readonly workspaceProposals: WorkspaceProposalService;
 	readonly workspaceTodos: WorkspaceTodoService;
 	readonly workspaceNative: WorkspaceNativeRunner;
 	readonly toolCompression: ToolCompressionService;
@@ -174,6 +176,7 @@ export class LifecycleServiceContainer {
 		this.updatePreparer = g.updatePreparer;
 		this.upgrades = g.upgrades;
 		this.workspace = g.workspace;
+		this.workspaceProposals = g.workspaceProposals;
 		this.workspaceNative = g.workspaceNative;
 		this.workspaceTodos = g.workspaceTodos;
 	}

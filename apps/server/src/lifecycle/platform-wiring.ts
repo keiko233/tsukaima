@@ -34,6 +34,7 @@ import type { PluginTaskService } from "../services/plugin-task-service.ts";
 import type { PromptHookService } from "../services/prompt-hooks.ts";
 import type { PromptService } from "../services/prompts.ts";
 import type { ReplyDispatcher } from "../services/reply-dispatcher.ts";
+import { RepositoryLock } from "../services/repository-lock.ts";
 import { RepositoryService } from "../services/repository-service.ts";
 import type { RequestService } from "../services/request-service.ts";
 import type { RestartCoordinator } from "../services/restart-coordinator.ts";
@@ -44,6 +45,7 @@ import type { SocialProfileService } from "../services/social-profile.ts";
 import { ToolCompressionService } from "../services/tool-compression.ts";
 import type { UpgradePort } from "../services/upgrade-port.ts";
 import type { WorkspaceNativeRunner } from "../services/workspace-native-runner.ts";
+import type { WorkspaceProposalService } from "../services/workspace-proposals.ts";
 import { WorkspaceReferenceService } from "../services/workspace-references.ts";
 import { WorkspaceSqlService } from "../services/workspace-sql.ts";
 import { WorkspaceTodoService } from "../services/workspace-todos.ts";
@@ -88,6 +90,7 @@ export interface PlatformExecutionGraph {
 	readonly toolExtensions: LifecycleToolExtensions;
 	readonly upgrades: UpgradePort;
 	readonly workspace: WorkspaceService;
+	readonly workspaceProposals: WorkspaceProposalService;
 	readonly workspaceCoordinator: LifecycleWorkspaceCoordinator;
 	readonly workspaceNative: WorkspaceNativeRunner;
 	readonly workspaceTodos: WorkspaceTodoService;
@@ -236,6 +239,16 @@ export function createPlatformExecutionGraph(params: {
 		hooks: promptHooks,
 		host: host.conversationHost,
 		logger: runtimeLog,
+		media,
+		onQueueChanged: (sessionId) => {
+			hooks.emitDetached("queue.changed", { sessionId });
+		},
+		workspaceQueue: {
+			cancel: (sessionId, id) => workspaceNative.cancelQueuedMessage(sessionId, id),
+			isRunning: (sessionId) => workspaceNative.isRunning(sessionId),
+			list: (sessionId) => workspaceNative.listQueue(sessionId),
+			promote: (sessionId, id) => workspaceNative.promoteQueuedMessage(sessionId, id),
+		},
 		prepareTurn: (sessionId, input) =>
 			workspaceCoordinator.prepareNativeWorkspaceTurn(sessionId, input),
 		notifyMessageReceived: ({ chatObjectId, messageId: inboundMessageId, sessionId }) => {
@@ -298,7 +311,12 @@ export function createPlatformExecutionGraph(params: {
 		},
 	});
 
+	const repositoryLock = new RepositoryLock();
 	const workspace = workspaceCoordinator.createWorkspaceService(workspaceNative);
+	const workspaceProposals = workspaceCoordinator.createWorkspaceProposalService(
+		workspaceNative,
+		repositoryLock,
+	);
 	const repository = new RepositoryService({
 		allowPush: config.allowPush,
 		logger: runtimeLog,
@@ -327,6 +345,7 @@ export function createPlatformExecutionGraph(params: {
 			ensureWorktree: (taskId) => workspaceCoordinator.ensureWorkspaceWorktree(taskId),
 			logger: runtimeLog,
 			onStatusChanged: onInboxChanged,
+			repositoryLock,
 			repositoryRoot: config.repositoryRoot,
 			restart: { cancel: host.cancelRestart, schedule: host.scheduleRestart },
 			token: () => github.gitCredential(),
@@ -530,6 +549,7 @@ export function createPlatformExecutionGraph(params: {
 		toolExtensions,
 		upgrades,
 		workspace,
+		workspaceProposals,
 		workspaceCoordinator,
 		workspaceNative,
 		workspaceTodos,

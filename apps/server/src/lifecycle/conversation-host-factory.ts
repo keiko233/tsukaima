@@ -21,6 +21,7 @@ import { ConversationGateService } from "../services/conversation-gate.ts";
 import type { ConversationRunService } from "../services/conversation-runs.ts";
 import type { ConversationPolicyService } from "../services/conversation-policy.ts";
 import type { NativeDecisionModels } from "../services/decision-models.ts";
+import type { HookBus } from "../services/hook-bus.ts";
 import type { ModelRoleResolver } from "../services/model-role-routing.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
 import type { PromptService } from "../services/prompts.ts";
@@ -157,6 +158,7 @@ export function createLifecycleConversationHost(input: {
 	readonly domainDatabase: () => TsukaimaDatabase | undefined;
 	readonly executionLock: ConversationExecutionLock;
 	readonly harnessPersistence: TsukaimaPersistenceBundle | undefined;
+	readonly hooks: HookBus;
 	readonly logger: Logger;
 	readonly memory?: import("../services/memory-service.ts").MemoryService | undefined;
 	readonly model: ModelPort;
@@ -335,6 +337,12 @@ export function createLifecycleConversationHost(input: {
 		onProgress: (event) => progressCoordinator.deliver(event),
 		onLiveRun: (state) => {
 			input.channelIngress.forwardLiveRun(state);
+		},
+		onQueueChanged: (durableConversationId) => {
+			const sessionId = input.sessionIdForDurableConversation(durableConversationId);
+			if (sessionId !== undefined) {
+				input.hooks.emitDetached("queue.changed", { sessionId });
+			}
 		},
 		onRunInterrupted: async ({ conversationId }) => {
 			const sessionId = input.sessionIdForDurableConversation(conversationId);

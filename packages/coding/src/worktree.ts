@@ -216,3 +216,51 @@ export function isPathWithinAllowlist(
 		return rel === normalized || rel.startsWith(`${normalized}/`);
 	});
 }
+
+/**
+ * Legacy default copied into coding tasks before worktree-wide access was enabled. Kept in one
+ * shared place so runners and proposal checks resolve it identically.
+ */
+export const LEGACY_DEFAULT_PATH_ALLOWLIST = [
+	"README.md",
+	"apps",
+	"docs",
+	"package.json",
+	"packages",
+	"plugins",
+	"src",
+	"tests",
+	"tools",
+] as const;
+
+export function validatePathAllowlist(entries: readonly string[]): readonly string[] {
+	if (entries.length === 0) {
+		throw new WorktreeError("pathAllowlist must not be empty");
+	}
+	const unique = new Set<string>();
+	for (const entry of entries) {
+		const normalized = entry.replace(/\/+$/u, "");
+		if (normalized.length === 0) {
+			throw new WorktreeError(`pathAllowlist entry is invalid: ${entry}`);
+		}
+		if (normalized === ".") {
+			unique.add(".");
+			continue;
+		}
+		if (normalized.includes("\0") || isAbsolute(normalized) || normalized.startsWith("..")) {
+			throw new WorktreeError(`pathAllowlist entry must be worktree-relative: ${entry}`);
+		}
+		if (normalized.split(/[\\/]/u).includes("..")) {
+			throw new WorktreeError(`pathAllowlist entry must not traverse: ${entry}`);
+		}
+		unique.add(normalized);
+	}
+	return [...unique];
+}
+
+export function isLegacyDefaultPathAllowlist(entries: readonly string[]): boolean {
+	return (
+		entries.length === LEGACY_DEFAULT_PATH_ALLOWLIST.length &&
+		LEGACY_DEFAULT_PATH_ALLOWLIST.every((entry) => entries.includes(entry))
+	);
+}

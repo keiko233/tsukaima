@@ -26,7 +26,7 @@ Keys in backticks are existing messages (PG-07).
 
 **P-WS-02** A Disclosure at the end, 显示已归档 / Show archived, refetches with `includeArchived` and lists archived sessions with a restore action.
 
-**P-WS-03** The board's 可以合并 group and its "改了 3 个文件，测试 12/14" subline are omitted: the list carries no proposal state and no check results ([GAP-08](README.md#backend-gaps), [GAP-10](README.md#backend-gaps)).
+**P-WS-03** `admin.workspace.list` items include `proposal?: { id, state }` for the newest coding proposal ([GAP-08](README.md#backend-gaps)). The board's "测试 12/14" check subline remains omitted: the list carries no check results ([GAP-10](README.md#backend-gaps)).
 
 New session: `admin.workspace.create({})`, one click, then navigate (`toast_workspace_created`, `toast_workspace_create_failed`).
 
@@ -39,7 +39,7 @@ New session: `admin.workspace.create({})`, one click, then navigate (`toast_work
 | actions | 停止 (only while running, `admin.sessions.abort`); panel toggle; overflow |
 | overflow | `rename`, `workspace_tags` (dialog), `voice_call_open`, `archive` or `restore`, delete, 记录密度 |
 
-The board's 提交审核 is omitted: no procedure submits or reviews a proposal (GAP-08). Sandbox and maintenance workspaces show no repository meta and no 改动.
+Admin-session procedures `admin.workspace.proposals.{submit,review,merge}` are available for governed coding proposals ([GAP-08](README.md#backend-gaps)); merge requires an approved proposal and a clean, unmoved base and never pushes or restarts. Sandbox and maintenance workspaces show no repository meta and no 改动.
 
 ## Transcript and ledger
 
@@ -66,7 +66,7 @@ Only for a session that is not archived. A card with `border-border-strong`, rad
 
 **P-WS-07** The draft stays in `tsukaima.webui.draft.<sessionId>` and is cleared only on success; a `failed` or `uncertain` result keeps it and toasts. Above 7 500 characters a counter "{count} / 8000" shows; over 8000 disables send.
 
-**P-WS-08** The attach button uploads through `admin.media.upload({ file, conversationId })` ([GAP-09](README.md#backend-gaps)); note that `admin.sessions.send` currently drops `parts` when dispatching to workspace sessions (`dispatchWorkspace`), so sending uploaded attachments to a workspace model turn still needs `parts` plumbed through workspace dispatch before the composer sends them. The queue bar with edit, delete and 现在就说 is omitted: queued messages cannot be listed or changed ([GAP-07](README.md#backend-gaps)); they appear in the transcript with the 排队等待 tag.
+**P-WS-08** The attach button uploads through `admin.media.upload({ file, conversationId })` ([GAP-09](README.md#backend-gaps)); `admin.sessions.send` validates every `mediaId` through `MediaService` before persisting or dispatching and carries `parts` through workspace dispatch and runner (including queued and restarted runs; unsupported kinds stay explicit text references). Queued messages are listed, cancelled, and promoted to steer through `admin.sessions.queue.{list,cancel,promote}` with live updates from `queue.changed` ([GAP-07](README.md#backend-gaps)); edit-in-place is omitted. Cancelled messages are removed from the transcript because `messages.delivery_status` has no `cancelled` state.
 
 ## Panel
 
@@ -101,7 +101,7 @@ The board's 检查 block (type check, tests, lint) is omitted (GAP-10). Line cou
 
 **P-WS-11** A comment is started on a line (hover or keyboard focus shows `message-square-plus`), written in a Textarea, and kept in the browser per session until sent. Its card offers 让 Tsukaima 改 / Ask Tsukaima to change (sends that one) and 删除 / Delete. 要求修改 sends all as one `admin.sessions.send` follow-up: one block per comment with path, line number, the line and the text. Sent comments leave the list; failure keeps them.
 
-**P-WS-12** 标为已读 is browser state per file and content; it dims the row and clears when the file changes. The board's 通过并合并 and 标为已解决 are omitted (GAP-08; a comment is deleted, not resolved).
+**P-WS-12** 标为已读 is browser state per file and content; it dims the row and clears when the file changes. `admin.workspace.proposals.{review,merge}` provides the backend for approval and local merge ([GAP-08](README.md#backend-gaps)); 标为已解决 remains omitted (a comment is deleted, not resolved).
 
 ## States
 
@@ -142,6 +142,6 @@ No todos: `workspace_todo_empty`. No references: `workspace_references_empty`. L
 | P-WS-13 | While running, `Enter` queues, `Ctrl Enter` steers, the menu interrupts, and each reaches `admin.sessions.send` with that mode. |
 | P-WS-14 | A reload keeps the unsent draft and unsent comments. |
 | P-WS-15 | Two comments sent with 要求修改 arrive as one message naming both files and lines. |
-| P-WS-16 | No control submits, approves or merges anything. |
+| P-WS-16 | 批准并合并 is shown only for a proposal in `pending_approval` or `approved`, opens a CONF-01 confirm dialog naming the target branch and changed file count, shows a restart notice when `requiresRestart` is true, and surfaces any refusal `reasonCode` inside the dialog. |
 | P-WS-17 | Sandbox and maintenance workspaces show no 改动 tab and no repository meta. |
 | P-WS-18 | At 390 px a long diff scrolls inside its box and the composer stays above the tab bar. |

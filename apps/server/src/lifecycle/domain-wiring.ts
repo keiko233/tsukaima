@@ -60,6 +60,7 @@ import type { SocialProfileService } from "../services/social-profile.ts";
 import type { ToolCompressionService } from "../services/tool-compression.ts";
 import type { UpgradePort } from "../services/upgrade-port.ts";
 import type { WorkspaceNativeRunner } from "../services/workspace-native-runner.ts";
+import type { WorkspaceProposalService } from "../services/workspace-proposals.ts";
 import type { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import type { WorkspaceService } from "../services/workspace.ts";
 import { LifecycleChannelIngress } from "./channel-ingress.ts";
@@ -151,6 +152,7 @@ export interface LifecycleDomainGraph {
 	readonly updatePreparer: NonNullable<LifecycleOptions["updatePreparer"]>;
 	readonly upgrades: UpgradePort;
 	readonly workspace: WorkspaceService;
+	readonly workspaceProposals: WorkspaceProposalService;
 	readonly workspaceCoordinator: LifecycleWorkspaceCoordinator;
 	readonly workspaceNative: WorkspaceNativeRunner;
 	readonly workspaceTodos: WorkspaceTodoService;
@@ -491,6 +493,7 @@ export function createLifecycleDomainGraph(
 		toolExtensions,
 		upgrades,
 		workspace,
+		workspaceProposals,
 		workspaceCoordinator,
 		workspaceNative,
 		workspaceTodos,
@@ -588,6 +591,7 @@ export function createLifecycleDomainGraph(
 		updatePreparer,
 		upgrades,
 		workspace,
+		workspaceProposals,
 		workspaceCoordinator,
 		workspaceNative,
 		workspaceTodos,

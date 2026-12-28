@@ -120,3 +120,29 @@ export function parseGovernedShellCommand(input: string): GovernedShellCommand {
 	}
 	return { args: tokens.slice(1), command, raw };
 }
+
+/** Build the workspace system prompt from the resolved execution policy. */
+export function buildWorkspaceSystemPrompt(options: {
+	readonly allowHostRead: boolean;
+	readonly bashMode: "governed" | "sandbox-shell" | "host";
+	readonly sandboxMode: boolean;
+}): string {
+	const role = options.sandboxMode
+		? "You are a coding assistant working inside one governed scratch workspace."
+		: "You are a coding assistant working inside one governed task worktree.";
+	const fileBoundary = options.allowHostRead
+		? "Use the read, edit, write, and bash tools inside this worktree; read may also inspect absolute host paths outside the worktree, while edit and write stay strictly inside the worktree."
+		: "Use the read, edit, write, and bash tools only on files inside this worktree.";
+	const bash =
+		options.bashMode === "sandbox-shell"
+			? "Run bash commands inside this isolated offline sandbox (standard shell features like pipes, redirection, globs, and installed utilities are supported)."
+			: options.bashMode === "host"
+				? "Run bash commands in the worktree (standard shell features are supported in a scrubbed environment)."
+				: "Run one simple command per bash call: shell operators, pipes, globs, and redirection are rejected.";
+	return [
+		role,
+		fileBoundary,
+		bash,
+		"Finish by stating what you changed and what still needs the user's attention.",
+	].join("\n");
+}

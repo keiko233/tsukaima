@@ -4,6 +4,7 @@ import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
 import { conversations, modelPolicies, type memories } from "@tsukaima/db";
 import { adminBase, type TsukaimaApiContext } from "./base.ts";
 import { adminGoalsRouter } from "./goals.ts";
+import { adminWorkspaceProposalsRouter } from "./workspace-proposals.ts";
 import { updatePrompt } from "./admin-prompt-helpers.ts";
 import { modelRoutingView, toCatalogEntry } from "./model-routing-view.ts";
 import { ChatSnapshotBlockError } from "../services/chat-snapshot.ts";
@@ -37,6 +38,7 @@ import {
 } from "../runtime-settings.ts";
 import { readGitIdentity, writeGitIdentity } from "../services/git-identity.ts";
 import { GitHubCliError } from "../services/github-cli-service.ts";
+import { UnknownMediaError } from "../services/workspace-media.ts";
 
 type MemoryDbRow = typeof memories.$inferSelect;
 
@@ -645,6 +647,27 @@ export const adminRouter = {
 				throw error;
 			}
 		}),
+		queue: {
+			cancel: adminBase.admin.sessions.queue.cancel.handler(async ({ context, input }) => {
+				const session = await context.auth.getSession(context.headers);
+				return context.lifecycle.sessionMessaging.cancelQueuedMessage(
+					input.sessionId,
+					input.id,
+					session === undefined ? "webui-admin" : `admin:${session.username}`,
+				);
+			}),
+			list: adminBase.admin.sessions.queue.list.handler(async ({ context, input }) =>
+				context.lifecycle.sessionMessaging.listQueue(input.sessionId),
+			),
+			promote: adminBase.admin.sessions.queue.promote.handler(async ({ context, input }) => {
+				const session = await context.auth.getSession(context.headers);
+				return context.lifecycle.sessionMessaging.promoteQueuedMessage(
+					input.sessionId,
+					input.id,
+					session === undefined ? "webui-admin" : `admin:${session.username}`,
+				);
+			}),
+		},
 		resetContext: adminBase.admin.sessions.resetContext.handler(async ({ context, input }) => {
 			await resetSessionContext(context.lifecycle, {
 				...(input.handoff === undefined ? {} : { handoff: input.handoff }),
@@ -669,6 +692,12 @@ export const adminRouter = {
 					text: input.text,
 				});
 			} catch (error) {
+				if (error instanceof UnknownMediaError) {
+					throw new ORPCError("BAD_REQUEST", {
+						data: { mediaId: error.mediaId },
+						message: error.message,
+					});
+				}
 				context.lifecycle.logger
 					.child("tsukaima::server::rpc")
 					.error("session message send failed", {
@@ -717,6 +746,7 @@ export const adminRouter = {
 				includeArchived === undefined ? {} : { includeArchived },
 			);
 		}),
+		proposals: adminWorkspaceProposalsRouter,
 		todos: adminBase.admin.workspace.todos.handler(async ({ context, input }) =>
 			context.lifecycle.workspace.listTodos(input.sessionId),
 		),

@@ -40,6 +40,8 @@ import {
 	isWorkspaceWorktreeCheckout,
 	type WorkspaceRunFinishedEvent,
 } from "../services/workspace-native-runner.ts";
+import { WorkspaceProposalService } from "../services/workspace-proposals.ts";
+import type { RepositoryLockPort } from "../services/repository-lock.ts";
 import type { WorkspaceReferenceService } from "../services/workspace-references.ts";
 import type { WorkspaceTodoService } from "../services/workspace-todos.ts";
 import { WorkspaceService } from "../services/workspace.ts";
@@ -128,6 +130,9 @@ export class LifecycleWorkspaceCoordinator {
 							sessionId,
 						});
 					});
+			},
+			onQueueChanged: (sessionId) => {
+				this.deps.hooks.emitDetached("queue.changed", { sessionId });
 			},
 			onRunStarted: async (event) => {
 				await this.workspaceService?.markRunStarted(event);
@@ -222,6 +227,24 @@ export class LifecycleWorkspaceCoordinator {
 		});
 		this.workspaceService = service;
 		return service;
+	}
+
+	createWorkspaceProposalService(
+		workspaceNative: WorkspaceNativeRunner,
+		repositoryLock?: RepositoryLockPort,
+	): WorkspaceProposalService {
+		return new WorkspaceProposalService({
+			audit: this.deps.audit,
+			coding: this.deps.codingStore,
+			database: this.deps.domainDatabase,
+			isRunning: (sessionId) => workspaceNative.isRunning(sessionId),
+			logger: this.deps.runtimeLog,
+			onStatusChanged: (event) => {
+				this.deps.hooks.emitDetached("workspace.status", event);
+			},
+			repositoryLock,
+			repositoryRoot: this.deps.config.repositoryRoot,
+		});
 	}
 
 	async prepareNativeWorkspaceTurn(
