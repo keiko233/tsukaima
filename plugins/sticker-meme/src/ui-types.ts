@@ -36,6 +36,7 @@ export interface StickerItem {
 	readonly useCount: number;
 	readonly lastUsedAt: string | null;
 	readonly sourceConversationId: string | null;
+	readonly sourceConversationTitle?: string | null;
 	readonly revokedAt: string | null;
 	readonly createdAt: string;
 	readonly updatedAt: string;

@@ -366,6 +366,7 @@ export function Inspector({
 			open={state.open}
 			onOpenChange={state.setOpen}
 			side={state.compact ? "bottom" : "right"}
+			padded={false}
 			title={title}
 			actions={actions}
 		>
