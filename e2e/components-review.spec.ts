@@ -307,17 +307,7 @@ test.describe("desktop design review 1 assertions", () => {
 		expect(beforeWidth.restBg).toBe("rgba(0, 0, 0, 0)");
 		expect(beforeWidth.beforeW).toBe("1px");
 		await handle.focus();
-		const focusedBg = await handle.evaluate(
-			(el) =>
-				(
-					el as unknown as {
-						ownerDocument: {
-							defaultView: { getComputedStyle: (n: unknown) => { backgroundColor: string } };
-						};
-					}
-				).ownerDocument.defaultView.getComputedStyle(el).backgroundColor,
-		);
-		expect(focusedBg).not.toBe("rgba(0, 0, 0, 0)");
+		await expect(handle).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 		const beforeLeft = (await page
 			.locator('[data-gallery="Resizable"]')
 			.getByText("Left pane")
