@@ -110,6 +110,7 @@
 	"workspace_review_tab_diff": "改动",
 	"workspace_review_tab_code": "全文",
 	"workspace_submit_disabled_running": "请等待当前运行结束后再提交审核。",
+	"workspace_merge_disabled_running": "请等待当前运行结束后再批准或合并。",
 	"workspace_merge_no_target_branch": "当前无法合并：仓库没有可用的目标分支（处于游离 HEAD 状态）。请先检出本地分支后再合并。",
 	"workspace_merge_files_label": "将合并的文件",
 	"workspace_proposal_changed_reload": "该提案自打开后已发生变化。已重新加载最新改动，请重新查看后再批准或合并。",

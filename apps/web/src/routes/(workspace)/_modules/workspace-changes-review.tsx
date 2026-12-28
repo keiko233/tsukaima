@@ -40,6 +40,7 @@ export function WorkspaceChangesReview({
 	onSelectFile,
 	onBack,
 	actionableProposal,
+	isRunning,
 	onApproveMerge,
 	onSendComments,
 }: {
@@ -48,6 +49,7 @@ export function WorkspaceChangesReview({
 	readonly onSelectFile: (path: string | undefined) => void;
 	readonly onBack: () => void;
 	readonly actionableProposal: WorkspaceProposalSummary | undefined;
+	readonly isRunning: boolean;
 	readonly onApproveMerge: (request: ProposalMergeRequest) => void;
 	readonly onSendComments: (text: string) => Promise<MessageSummary | undefined>;
 }) {
@@ -404,7 +406,12 @@ export function WorkspaceChangesReview({
 						? m.workspace_diff_comments_count({ count: comments.length })
 						: m.workspace_diff_comments_none()}
 				</span>
-				<div className="flex shrink-0 items-center justify-end gap-2">
+				<div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+					{actionableProposal && isRunning ? (
+						<span className="text-xs text-muted-foreground">
+							{m.workspace_merge_disabled_running()}
+						</span>
+					) : null}
 					<Button
 						size="sm"
 						variant="secondary"
@@ -418,7 +425,7 @@ export function WorkspaceChangesReview({
 						<Button
 							size="sm"
 							variant="primary"
-							disabled={disconnected}
+							disabled={disconnected || isRunning}
 							leadingIcon={<GitMerge aria-hidden="true" />}
 							onClick={handleApproveMergeClick}
 						>

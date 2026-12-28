@@ -110,6 +110,7 @@
 	"workspace_review_tab_diff": "Diff",
 	"workspace_review_tab_code": "Code",
 	"workspace_submit_disabled_running": "Wait for the current run to finish before submitting for review.",
+	"workspace_merge_disabled_running": "Wait for the current run to finish before approving or merging.",
 	"workspace_merge_no_target_branch": "Cannot merge right now: the repository has no active target branch (detached HEAD). Check out a local branch before merging.",
 	"workspace_merge_files_label": "Files to merge",
 	"workspace_proposal_changed_reload": "This proposal changed since you opened it. The latest diff has been reloaded — review it again before approving or merging.",

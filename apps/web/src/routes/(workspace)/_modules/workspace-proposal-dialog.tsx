@@ -26,11 +26,13 @@ export function ApproveMergeProposalDialog({
 	sessionId,
 	request,
 	targetBranch,
+	isRunning = false,
 	onClose,
 }: {
 	readonly sessionId: string;
 	readonly request: ProposalMergeRequest | null;
 	readonly targetBranch: string | null;
+	readonly isRunning?: boolean;
 	readonly onClose: () => void;
 }) {
 	const toast = useToast();
@@ -81,7 +83,7 @@ export function ApproveMergeProposalDialog({
 	};
 
 	const handleConfirm = async () => {
-		if (!effectiveProposal || disconnected || busy || inFlightRef.current) return;
+		if (!effectiveProposal || disconnected || isRunning || busy || inFlightRef.current) return;
 		if (displayBranch === null || requiresFreshReview) return;
 		inFlightRef.current = true;
 		setBusy(true);
@@ -178,6 +180,9 @@ export function ApproveMergeProposalDialog({
 								</ul>
 							</div>
 						) : null}
+						{isRunning ? (
+							<Banner tone="warning" variant="block" title={m.workspace_merge_disabled_running()} />
+						) : null}
 						{effectiveProposal.requiresRestart ? (
 							<Banner tone="warning" variant="block" title={m.workspace_proposals_needs_restart()}>
 								{m.workspace_proposals_merge_restart_notice()}
@@ -200,7 +205,7 @@ export function ApproveMergeProposalDialog({
 			}
 			confirmIcon={<GitMerge aria-hidden="true" />}
 			loading={busy}
-			confirmDisabled={disconnected || displayBranch === null || requiresFreshReview}
+			confirmDisabled={disconnected || isRunning || displayBranch === null || requiresFreshReview}
 			onConfirm={handleConfirm}
 		/>
 	);

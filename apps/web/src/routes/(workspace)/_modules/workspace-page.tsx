@@ -121,12 +121,7 @@ export function WorkspacePage({
 	const closeChangesView = () => {
 		void navigate({ params: { sessionId }, search: {}, to: "/workspace/$sessionId" });
 	};
-	const backProp = compact
-		? {
-				label: inChangesView ? m.workspace_diff_back() : m.shell_nav_workspace(),
-				onBack: () => (inChangesView ? closeChangesView() : void navigate({ to: "/workspace" })),
-			}
-		: undefined;
+	const backProp = compact ? { label: inChangesView ? m.workspace_diff_back() : m.shell_nav_workspace(), onBack: () => (inChangesView ? closeChangesView() : void navigate({ to: "/workspace" })) } : undefined;
 
 	if (transcript.session.isPending) {
 		return (
@@ -290,6 +285,7 @@ export function WorkspacePage({
 						onSelectFile={(file) => openChangesView(file)}
 						onBack={closeChangesView}
 						actionableProposal={actionableProposal}
+						isRunning={transcript.active}
 						onApproveMerge={(request) => setMergeTarget(request)}
 						onSendComments={async (text) => transcript.send({ mode: "follow-up", text })}
 					/>
@@ -415,6 +411,7 @@ export function WorkspacePage({
 						workspacePending={workspace.isPending}
 						workspaceError={workspace.isError ? workspace.error.message : null}
 						changedFileCount={changedFileCount}
+						isRunning={transcript.active}
 						onOpenFile={openChangesView}
 						onRetryWorkspace={() => void workspace.refetch()}
 						onApproveMergeProposal={(proposal) =>
@@ -433,6 +430,7 @@ export function WorkspacePage({
 				workspaceDetail={workspaceDetail}
 				mergeTarget={mergeTarget}
 				rejectTarget={rejectTarget}
+				isRunning={transcript.active}
 				renameOpen={renameOpen}
 				tagsOpen={tagsOpen}
 				deleteOpen={deleteOpen}
