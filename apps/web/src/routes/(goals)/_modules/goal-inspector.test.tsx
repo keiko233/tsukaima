@@ -184,7 +184,15 @@ describe("GoalInspector auto-recovery facts (P-TK-21)", () => {
 			<QueryClientProvider client={client}>
 				<GoalInspector
 					goal={goal(null, {
-						stopPolicy: { autoRecover: { enabled: true, maxAttempts: 3 } },
+						stopPolicy: {
+							autoRecover: {
+								backoffBaseMs: 5_000,
+								backoffMaxMs: 60_000,
+								enabled: true,
+								maxAttempts: 3,
+								windowMs: 600_000,
+							},
+						},
 					})}
 				/>
 			</QueryClientProvider>,
