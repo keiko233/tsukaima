@@ -14,7 +14,13 @@ function baseDetail(overrides?: Partial<WorkspaceDetail>): WorkspaceDetail {
 		references: [],
 		session: {
 			channelId: null,
-			chat: { id: "c-1", kind: "workspace", platformConversationId: null, status: "active", title: "WS" },
+			chat: {
+				id: "c-1",
+				kind: "workspace",
+				platformConversationId: null,
+				status: "active",
+				title: "WS",
+			},
 			createdAt: now,
 			id: "ws-1",
 			isReceiving: true,
@@ -101,7 +107,13 @@ describe("workspace-review-store", () => {
 				isRunning: false,
 				workspaceDetail: baseDetail({
 					proposals: [
-						{ changedFiles: ["a.ts"], id: "p-1", requiresRestart: false, status: "pending_approval", title: "P" },
+						{
+							changedFiles: ["a.ts"],
+							id: "p-1",
+							requiresRestart: false,
+							status: "pending_approval",
+							title: "P",
+						},
 					],
 				}),
 			}),
@@ -120,26 +132,50 @@ describe("workspace-review-store", () => {
 	test("finds actionable proposal only for pending_approval or approved (P-WS-16)", () => {
 		expect(
 			findActionableProposal([
-				{ changedFiles: ["a.ts"], id: "p-draft", requiresRestart: false, status: "draft", title: "D" },
-				{ changedFiles: ["a.ts"], id: "p-done", requiresRestart: false, status: "deployed", title: "M" },
+				{
+					changedFiles: ["a.ts"],
+					id: "p-draft",
+					requiresRestart: false,
+					status: "draft",
+					title: "D",
+				},
+				{
+					changedFiles: ["a.ts"],
+					id: "p-done",
+					requiresRestart: false,
+					status: "deployed",
+					title: "M",
+				},
 			]),
 		).toBeUndefined();
 		expect(
 			findActionableProposal([
-				{ changedFiles: ["a.ts"], id: "p-pend", requiresRestart: true, status: "pending_approval", title: "P" },
+				{
+					changedFiles: ["a.ts"],
+					id: "p-pend",
+					requiresRestart: true,
+					status: "pending_approval",
+					title: "P",
+				},
 			])?.id,
 		).toBe("p-pend");
 		expect(
 			findActionableProposal([
-				{ changedFiles: ["a.ts"], id: "p-app", requiresRestart: false, status: "approved", title: "A" },
+				{
+					changedFiles: ["a.ts"],
+					id: "p-app",
+					requiresRestart: false,
+					status: "approved",
+					title: "A",
+				},
 			])?.id,
 		).toBe("p-app");
 	});
 
 	test("extracts reasonCode from ORPC-shaped errors", () => {
-		expect(extractProposalReasonCode({ data: { reasonCode: "base_moved" }, message: "moved" })).toBe(
-			"base_moved",
-		);
+		expect(
+			extractProposalReasonCode({ data: { reasonCode: "base_moved" }, message: "moved" }),
+		).toBe("base_moved");
 		expect(extractProposalReasonCode(new Error("generic"))).toBeNull();
 	});
 });
