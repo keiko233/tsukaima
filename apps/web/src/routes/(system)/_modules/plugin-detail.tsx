@@ -146,7 +146,11 @@ export function PluginDetail({
 
 	const navigationApi = useMemo(
 		() => ({
-			activePanelId: isAboutView || isConfigView ? undefined : activePanelId,
+			activePanelId: isAboutView
+				? "__host_about__"
+				: isConfigView
+					? "__host_config__"
+					: activePanelId,
 			navigate: (panelId: string, view?: string) => {
 				if (onNavigate !== undefined) {
 					onNavigate(panelId, view);

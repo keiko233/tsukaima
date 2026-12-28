@@ -210,7 +210,7 @@ function SkillsPanel() {
 				{skills.length === 0 ? (
 					<EmptyState
 						icon={<Puzzle className="size-6" />}
-						description={roots === 0 ? t.t("no_paths_hint") : t.t("empty")}
+						{...(roots === 0 ? { description: t.t("no_paths_hint") } : {})}
 						title={t.t("empty")}
 					/>
 				) : (

@@ -338,7 +338,9 @@ export function PluginConfigForm({
 			{grouped.map((group) => (
 				<section key={JSON.stringify([group.heading, group.keys])}>
 					{group.heading === undefined ? null : (
-						<h4 className="text-sm font-medium text-muted-foreground">{group.heading}</h4>
+						<h4 className="px-4 pt-3 pb-1 text-sm font-medium text-muted-foreground">
+							{group.heading}
+						</h4>
 					)}
 					{group.keys.map((key) =>
 						renderField(key, fields[key] ?? {}, value[key], secretKeys.includes(key)),

@@ -71,7 +71,7 @@ function PluginListRow({ plugin }: { readonly plugin: PluginRow }) {
 	};
 
 	return (
-		<li className="flex min-h-16 items-center gap-3 px-4 py-2.5 transition-colors duration-120 hover:bg-hover max-md:flex-wrap">
+		<li className="flex min-h-16 flex-wrap items-center gap-3 px-4 py-2.5 transition-colors duration-120 hover:bg-hover sm:flex-nowrap">
 			<span
 				aria-hidden="true"
 				className="grid size-9 shrink-0 place-items-center rounded-lg bg-sunk text-ink-soft"
@@ -79,7 +79,7 @@ function PluginListRow({ plugin }: { readonly plugin: PluginRow }) {
 				<PluginPanelIconGlyph className="size-4.5" icon={pluginRailIcon(plugin.id)} />
 			</span>
 			<Link
-				className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+				className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:basis-[calc(100%-3.5rem)]"
 				params={{ pluginId: plugin.id }}
 				to="/plugins/$pluginId"
 			>
@@ -88,7 +88,7 @@ function PluginListRow({ plugin }: { readonly plugin: PluginRow }) {
 				</Tooltip>
 				<span className="line-clamp-2 text-xs text-muted-foreground">{summary}</span>
 			</Link>
-			<div className="flex shrink-0 items-center gap-2">
+			<div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:justify-end max-sm:ps-12">
 				{enabled ? (
 					status !== null ? (
 						<StatusBadge
