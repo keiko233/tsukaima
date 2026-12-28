@@ -34,7 +34,7 @@ Header: name, "{kind line}，{time}". Card (`bg-card`, border, radius 10, paddin
 | actions | 同意 (`request_approve`, primary), 拒绝 (`request_reject`), TextLink 拒绝并附理由 / Decline with a reason; `admin.requests.respond` |
 | note | 同意后，对方可以按当前的触发设置和 Tsukaima 私聊。 / After approval they can reach Tsukaima under the current trigger settings. (friend requests only) |
 
-**P-CT-03** Both actions reach the platform, so both open a ConfirmDialog (`request_confirm_title`, `request_confirm_description`); 拒绝并附理由 adds a Textarea (≤ 300, `request_reason`). While running, buttons show loading with `request_in_flight`.
+**P-CT-03** Both actions reach the platform, so both open a ConfirmDialog (`request_confirm_title`, `request_confirm_description`, naming the channel by its display name, never its id); 拒绝并附理由 adds a Textarea (≤ 300, `request_reason`). While running, buttons show loading with `request_in_flight`.
 
 **P-CT-04** Channel offline (`admin.diagnostics.status`): actions disabled with `request_channel_offline`. Already handled: the actions give way to the outcome and `request_resolved_at`, `resolutionReason`. `failed` shows `errorMessage`; `uncertain` shows `toast_request_uncertain` text in a warning banner and no retry. Unknown id: `request_not_found`.
 
@@ -63,7 +63,7 @@ Unknown id: `user_not_found`.
 
 ## Group
 
-Header: title, "{members} 人". Groups: 成员 (`group_members`: `Table` of name link, `role`, `platformRole`; empty `group_no_members`), 会话 (`group_sessions`: links, `group_no_sessions`), and the note `group_management_unavailable`. Source `admin.groups.get`; unknown id `group_not_found`.
+Header: title, "{members} 人". Groups: 成员 (`group_members`: `Table` of name link, `role`, `platformRole`, both as words such as 群主, 管理员, 成员; empty `group_no_members`), 会话 (`group_sessions`: links with the status as 进行中 or 已归档, `group_no_sessions`), and the note `group_management_unavailable`. Source `admin.groups.get`; unknown id `group_not_found`.
 
 ## States
 
