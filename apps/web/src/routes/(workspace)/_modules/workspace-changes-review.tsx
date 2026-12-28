@@ -157,9 +157,12 @@ export function WorkspaceChangesReview({
 		return counts;
 	}, [comments]);
 
-	const updateComments = (next: ReviewComment[]) => {
-		setComments(next);
-		saveReviewComments(sessionId, next);
+	const updateComments = (updater: (current: ReviewComment[]) => ReviewComment[]) => {
+		setComments((current) => {
+			const next = updater(current);
+			saveReviewComments(sessionId, next);
+			return next;
+		});
 	};
 
 	const toggleRead = () => {
@@ -188,7 +191,7 @@ export function WorkspaceChangesReview({
 				return;
 			}
 			const sentIds = new Set(subset.map((item) => item.id));
-			updateComments(comments.filter((item) => !sentIds.has(item.id)));
+			updateComments((current) => current.filter((item) => !sentIds.has(item.id)));
 			toast.success(m.workspace_diff_comment_sent());
 		} catch (error) {
 			toast.error(m.workspace_diff_comment_send_failed(), { description: errorMessage(error) });
@@ -346,8 +349,8 @@ export function WorkspaceChangesReview({
 									comments={comments}
 									disabled={disconnected || sending}
 									onAddComment={({ line, side, lineText, body }) =>
-										updateComments([
-											...comments,
+										updateComments((current) => [
+											...current,
 											{
 												body,
 												createdAt: new Date().toISOString(),
@@ -361,7 +364,7 @@ export function WorkspaceChangesReview({
 									}
 									onAskComment={(comment) => void sendBatch([comment])}
 									onDeleteComment={(id) =>
-										updateComments(comments.filter((item) => item.id !== id))
+										updateComments((current) => current.filter((item) => item.id !== id))
 									}
 								/>
 							) : diffBodyLines.length > 0 ? (
@@ -372,8 +375,8 @@ export function WorkspaceChangesReview({
 									comments={comments}
 									disabled={disconnected || sending}
 									onAddComment={({ line, side, lineText, body }) =>
-										updateComments([
-											...comments,
+										updateComments((current) => [
+											...current,
 											{
 												body,
 												createdAt: new Date().toISOString(),
@@ -387,7 +390,7 @@ export function WorkspaceChangesReview({
 									}
 									onAskComment={(comment) => void sendBatch([comment])}
 									onDeleteComment={(id) =>
-										updateComments(comments.filter((item) => item.id !== id))
+										updateComments((current) => current.filter((item) => item.id !== id))
 									}
 								/>
 							) : (
