@@ -3,7 +3,7 @@
 import {
 	Alert,
 	Button,
-	Switch,
+	ConfirmDialog,
 	Disclosure,
 	DisclosurePanel,
 	DisclosureTrigger,
@@ -13,148 +13,32 @@ import {
 	PluginPage,
 	PluginSection,
 	PreferenceRow,
+	SaveBar,
 	StatGrid,
+	Switch,
 	definePluginUi,
 	usePluginI18n,
 	usePluginPanel,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
-import { Ban, Play, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Play, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ProactivePolicy } from "./domain.ts";
 import { i18n } from "./i18n.ts";
 import { PROACTIVE_SCHEDULER_PLUGIN_ID } from "./manifest.ts";
-
-/** Browser-safe view of the dry-run simulation rows returned by plugin RPC. */
-interface GateRow {
-	readonly gate: string;
-	readonly status: string;
-	readonly reason?: string;
-	readonly detail?: string;
-}
-
-interface SimulationRow {
-	readonly conversationId: string;
-	readonly eligible: boolean;
-	readonly reason?: string;
-	readonly gates: readonly GateRow[];
-	readonly dryRun: true;
-}
-
-interface ScheduledTaskRow {
-	readonly attempts: number;
-	readonly conversationId: string;
-	readonly id: string;
-	readonly kind: string;
-	readonly lastError: string | null;
-	readonly maxAttempts: number;
-	readonly occurrences: number;
-	readonly prompt: string;
-	readonly scheduledForMs: number;
-	readonly status: string;
-}
-
-interface DecisionRow {
-	readonly conversationId: string;
-	readonly createdAtMs: number;
-	readonly deliveryStatus: string | null;
-	readonly gateResult: string;
-	readonly id: string;
-	readonly kind: string;
-	readonly marker: string | null;
-	readonly skippedReason: string | null;
-}
-
-interface OverviewResponse {
-	readonly enabled: boolean;
-	readonly globalPolicy: ProactivePolicy;
-	readonly overrides: readonly {
-		readonly policy: ProactivePolicy;
-		readonly scope: string;
-		readonly scopeId: string;
-	}[];
-	readonly recentTasks: readonly ScheduledTaskRow[];
-	readonly stats: {
-		readonly decisions: number;
-		readonly delivered: number;
-		readonly pending: number;
-		readonly skipped: number;
-		readonly tasks: number;
-	};
-	readonly tick: { readonly intervalMs: number; readonly taskId: string | null };
-}
+import {
+	DEFAULT_POLICY_DRAFT,
+	countDraftDiffs,
+	draftFromPolicy,
+	toMs,
+	toRatio,
+	type DecisionRow,
+	type OverviewResponse,
+	type PolicyDraft,
+	type SimulationRow,
+} from "./ui-helpers.ts";
+import { ProactiveTaskRow, type ScheduledTaskRow } from "./ui-task-row.tsx";
 
 const rpcName = (method: string): string => `${PROACTIVE_SCHEDULER_PLUGIN_ID}.${method}`;
-
-function minutes(ms: number): string {
-	return String(Math.round(ms / 60_000));
-}
-const toMs = (value: string): number => Math.max(0, Math.round(Number(value) || 0)) * 60_000;
-const toRatio = (value: string): number => Math.min(1, Math.max(0, Number(value) || 0));
-
-function TaskRow({ onChanged, task }: { onChanged: () => Promise<void>; task: ScheduledTaskRow }) {
-	const t = usePluginI18n();
-	const panel = usePluginPanel();
-	const toast = usePluginToast();
-	const [prompt, setPrompt] = useState(task.prompt);
-	const [saving, setSaving] = useState(false);
-	const updatePrompt = async () => {
-		setSaving(true);
-		try {
-			await panel.rpc.call(rpcName("tasks.updatePrompt"), { prompt, taskId: task.id });
-			toast.success(t.t("policy_saved"));
-			await onChanged();
-		} catch (error) {
-			toast.error(t.t("save_failed"), String(error));
-		} finally {
-			setSaving(false);
-		}
-	};
-	const cancel = async () => {
-		try {
-			await panel.rpc.call(rpcName("tasks.cancel"), { taskId: task.id });
-			toast.success(t.t("task_cancelled"));
-			await onChanged();
-		} catch (error) {
-			toast.error(t.t("save_failed"), String(error));
-		}
-	};
-	return (
-		<Disclosure className="border-t border-border">
-			<DisclosureTrigger>
-				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
-					<span className="font-medium">{task.kind}</span>
-					<span className="text-xs text-muted-foreground">{task.status}</span>
-					<span className="break-all font-mono text-xs text-muted-foreground">
-						{task.conversationId}
-					</span>
-					<span className="font-mono text-xs tabular-nums text-muted-foreground">
-						{new Date(task.scheduledForMs).toISOString()}
-					</span>
-					<span className="font-mono text-xs tabular-nums text-muted-foreground">
-						{task.attempts}/{task.maxAttempts}
-					</span>
-				</span>
-			</DisclosureTrigger>
-			<DisclosurePanel>
-			<div className="space-y-3">
-				<Field label={t.t("task_prompt")}>
-					<Input aria-label={t.t("task_prompt")} value={prompt} onValueChange={setPrompt} />
-				</Field>
-				{task.lastError === null ? null : <Alert tone="warning">{task.lastError}</Alert>}
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<Button leadingIcon={<Ban />} size="sm" variant="danger" onClick={() => void cancel()}>
-						{t.t("task_cancel")}
-					</Button>
-					<Button disabled={saving} leadingIcon={<Save />} size="sm" variant="secondary" onClick={() => void updatePrompt()}>
-						{t.t("task_update_prompt")}
-					</Button>
-				</div>
-			</div>
-			</DisclosurePanel>
-		</Disclosure>
-	);
-}
 
 function SchedulerPanel() {
 	const t = usePluginI18n();
@@ -165,41 +49,20 @@ function SchedulerPanel() {
 	const [decisions, setDecisions] = useState<readonly DecisionRow[]>([]);
 	const [simulations, setSimulations] = useState<readonly SimulationRow[]>([]);
 	const [loading, setLoading] = useState(false);
-	const [resetArmed, setResetArmed] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const [resetOpen, setResetOpen] = useState(false);
 	const [simulateConversation, setSimulateConversation] = useState("");
 	const [createConversation, setCreateConversation] = useState("");
 	const [createPrompt, setCreatePrompt] = useState("");
 	const [createKind, setCreateKind] = useState("remind");
 	const [createDelay, setCreateDelay] = useState("10");
-	const [dailyCap, setDailyCap] = useState("5");
-	const [hourlyCap, setHourlyCap] = useState("2");
-	const [cooldown, setCooldown] = useState("15");
-	const [backoff, setBackoff] = useState("10");
-	const [minMessages, setMinMessages] = useState("3");
-	const [minIdle, setMinIdle] = useState("20");
-	const [maxIdle, setMaxIdle] = useState("360");
-	const [minWarmness, setMinWarmness] = useState("0.25");
-	const [probability, setProbability] = useState("0.15");
-	const [quietRanges, setQuietRanges] = useState("");
+	const [draft, setDraft] = useState<PolicyDraft>(DEFAULT_POLICY_DRAFT);
+	const [baseline, setBaseline] = useState<PolicyDraft>(DEFAULT_POLICY_DRAFT);
 	const [enabled, setEnabled] = useState(false);
 	const [bubbleGate, setBubbleGate] = useState(false);
 
-	const applyPolicy = (policy: ProactivePolicy): void => {
-		setEnabled(policy.enabled);
-		setDailyCap(String(policy.dailyCap));
-		setHourlyCap(String(policy.hourlyCap));
-		setCooldown(minutes(policy.cooldownMs));
-		setBackoff(minutes(policy.backoffMs));
-		setMinMessages(String(policy.minMessages));
-		setMinIdle(minutes(policy.minIdleMs));
-		setMaxIdle(minutes(policy.maxIdleMs));
-		setMinWarmness(String(policy.minWarmness));
-		setProbability(String(policy.probability));
-		setBubbleGate(policy.bubbleGate);
-		setQuietRanges(
-			policy.quietHours.ranges.map((range) => `${range.start}-${range.end}`).join(", "),
-		);
-	};
+	const setField = <K extends keyof PolicyDraft>(key: K, value: PolicyDraft[K]) =>
+		setDraft((current) => ({ ...current, [key]: value }));
 
 	const refresh = async (): Promise<void> => {
 		setLoading(true);
@@ -216,7 +79,11 @@ function SchedulerPanel() {
 			setOverview(nextOverview);
 			setTasks(taskResult.tasks ?? []);
 			setDecisions(decisionResult.decisions ?? []);
-			applyPolicy(nextOverview.globalPolicy);
+			setEnabled(nextOverview.globalPolicy.enabled);
+			setBubbleGate(nextOverview.globalPolicy.bubbleGate);
+			const nextDraft = draftFromPolicy(nextOverview.globalPolicy);
+			setDraft(nextDraft);
+			setBaseline(nextDraft);
 		} catch (error) {
 			toast.error(t.t("save_failed"), String(error));
 		} finally {
@@ -229,50 +96,50 @@ function SchedulerPanel() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
-	const savePolicy = async () => {
+	const patchPolicy = async (patch: Record<string, unknown>): Promise<boolean> => {
+		setSaving(true);
 		try {
-			const ranges = quietRanges
-				.split(",")
-				.map((entry) => entry.trim())
-				.filter((entry) => entry.length > 0)
-				.flatMap((entry) => {
-					const [start, end] = entry.split("-").map((value) => value.trim());
-					return start === undefined || end === undefined ? [] : [{ end, start }];
-				});
-			await panel.rpc.call(rpcName("policies.save"), {
-				patch: {
-					backoffMs: toMs(backoff),
-					bubbleGate,
-					cooldownMs: toMs(cooldown),
-					dailyCap: Math.max(0, Number(dailyCap) || 0),
-					enabled,
-					hourlyCap: Math.max(0, Number(hourlyCap) || 0),
-					maxIdleMs: toMs(maxIdle),
-					minIdleMs: toMs(minIdle),
-					minMessages: Math.max(0, Number(minMessages) || 0),
-					minWarmness: toRatio(minWarmness),
-					probability: toRatio(probability),
-					quietHours: { enabled: ranges.length > 0, ranges, timezoneOffsetMinutes: 0 },
-				},
-				scope: "global",
-			});
+			await panel.rpc.call(rpcName("policies.save"), { patch, scope: "global" });
 			toast.success(t.t("policy_saved"));
 			await refresh();
+			return true;
 		} catch (error) {
 			toast.error(t.t("save_failed"), String(error));
+			return false;
+		} finally {
+			setSaving(false);
 		}
 	};
 
+	const savePolicy = async (): Promise<boolean> => {
+		const ranges = draft.quietRanges
+			.split(",")
+			.map((entry) => entry.trim())
+			.filter((entry) => entry.length > 0)
+			.flatMap((entry) => {
+				const [start, end] = entry.split("-").map((value) => value.trim());
+				return start === undefined || end === undefined ? [] : [{ end, start }];
+			});
+		return patchPolicy({
+			backoffMs: toMs(draft.backoff),
+			bubbleGate,
+			cooldownMs: toMs(draft.cooldown),
+			dailyCap: Math.max(0, Number(draft.dailyCap) || 0),
+			enabled,
+			hourlyCap: Math.max(0, Number(draft.hourlyCap) || 0),
+			maxIdleMs: toMs(draft.maxIdle),
+			minIdleMs: toMs(draft.minIdle),
+			minMessages: Math.max(0, Number(draft.minMessages) || 0),
+			minWarmness: toRatio(draft.minWarmness),
+			probability: toRatio(draft.probability),
+			quietHours: { enabled: ranges.length > 0, ranges, timezoneOffsetMinutes: 0 },
+		});
+	};
+
 	const resetPolicies = async () => {
-		if (!resetArmed) return;
-		try {
-			await panel.rpc.call(rpcName("policies.reset"), { confirm: true });
-			toast.success(t.t("policy_reset_done"));
-			setResetArmed(false);
-			await refresh();
-		} catch (error) {
-			toast.error(t.t("save_failed"), String(error));
-		}
+		await panel.rpc.call(rpcName("policies.reset"), { confirm: true });
+		toast.success(t.t("policy_reset_done"));
+		await refresh();
 	};
 
 	const runSimulation = async () => {
@@ -316,10 +183,12 @@ function SchedulerPanel() {
 	};
 
 	const stats = overview?.stats;
+	const dirtyCount = countDraftDiffs(draft, baseline);
+
 	return (
 		<PluginPage
 			actions={
-				<Button disabled={loading} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void refresh()}>
+				<Button loading={loading} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void refresh()}>
 					{t.t("refresh")}
 				</Button>
 			}
@@ -327,109 +196,122 @@ function SchedulerPanel() {
 			title={t.t("title")}
 		>
 			<PluginSection title={t.t("overview")}>
-				<StatGrid
-					items={[
-						{
-							label: t.t("stats_enabled"),
-							value: overview?.enabled ? t.t("enabled") : t.t("disabled"),
-						},
-						{ label: t.t("stats_tasks"), value: stats?.tasks ?? 0 },
-						{ label: t.t("stats_pending"), value: stats?.pending ?? 0 },
-						{ label: t.t("stats_decisions"), value: stats?.decisions ?? 0 },
-						{ label: t.t("stats_delivered"), value: stats?.delivered ?? 0 },
-						{ label: t.t("stats_skipped"), value: stats?.skipped ?? 0 },
-					]}
-				/>
-				<div className="flex justify-end border-t border-border pt-3">
-					<Button variant="primary" leadingIcon={<Play />} size="sm" onClick={() => void runTick()}>
-						{t.t("tick")}
-					</Button>
+				<div className="space-y-3 p-4">
+					<StatGrid
+						items={[
+							{
+								label: t.t("stats_enabled"),
+								value: overview?.enabled ? t.t("enabled") : t.t("disabled"),
+							},
+							{ label: t.t("stats_tasks"), value: stats?.tasks ?? 0 },
+							{ label: t.t("stats_pending"), value: stats?.pending ?? 0 },
+							{ label: t.t("stats_decisions"), value: stats?.decisions ?? 0 },
+							{ label: t.t("stats_delivered"), value: stats?.delivered ?? 0 },
+							{ label: t.t("stats_skipped"), value: stats?.skipped ?? 0 },
+						]}
+					/>
+					<div className="flex justify-end border-t border-border pt-3">
+						<Button variant="primary" leadingIcon={<Play />} size="sm" onClick={() => void runTick()}>
+							{t.t("tick")}
+						</Button>
+					</div>
 				</div>
 			</PluginSection>
 
-			<PluginSection description={t.t("policy_description")} title={t.t("policy")}>
+			<PluginSection
+				description={t.t("policy_description")}
+				title={t.t("policy")}
+				actions={
+					<Button
+						leadingIcon={<Trash2 />}
+						size="sm"
+						variant="danger"
+						onClick={() => setResetOpen(true)}
+					>
+						{t.t("policy_reset")}
+					</Button>
+				}
+			>
 				<div>
 					<PreferenceRow label={t.t("policy_enabled")}>
 						<Switch
 							aria-label={t.t("policy_enabled")}
 							checked={enabled}
-							onCheckedChange={setEnabled}
+							disabled={saving}
+							onCheckedChange={(next) => {
+								setEnabled(next);
+								void patchPolicy({ enabled: next });
+							}}
 						/>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_bubble_gate")}>
 						<Switch
 							aria-label={t.t("policy_bubble_gate")}
 							checked={bubbleGate}
-							onCheckedChange={setBubbleGate}
+							disabled={saving}
+							onCheckedChange={(next) => {
+								setBubbleGate(next);
+								void patchPolicy({ bubbleGate: next });
+							}}
 						/>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_daily_cap")}>
-						<Input aria-label={t.t("policy_daily_cap")} className="w-28" type="number" value={dailyCap} onValueChange={setDailyCap} />
+						<Input aria-label={t.t("policy_daily_cap")} className="w-28" type="number" value={draft.dailyCap} onValueChange={(v) => setField("dailyCap", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_hourly_cap")}>
-						<Input aria-label={t.t("policy_hourly_cap")} className="w-28" type="number" value={hourlyCap} onValueChange={setHourlyCap} />
+						<Input aria-label={t.t("policy_hourly_cap")} className="w-28" type="number" value={draft.hourlyCap} onValueChange={(v) => setField("hourlyCap", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_cooldown")}>
-						<Input aria-label={t.t("policy_cooldown")} className="w-28" type="number" value={cooldown} onValueChange={setCooldown} />
+						<Input aria-label={t.t("policy_cooldown")} className="w-28" type="number" value={draft.cooldown} onValueChange={(v) => setField("cooldown", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_backoff")}>
-						<Input aria-label={t.t("policy_backoff")} className="w-28" type="number" value={backoff} onValueChange={setBackoff} />
+						<Input aria-label={t.t("policy_backoff")} className="w-28" type="number" value={draft.backoff} onValueChange={(v) => setField("backoff", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_min_messages")}>
-						<Input aria-label={t.t("policy_min_messages")} className="w-28" type="number" value={minMessages} onValueChange={setMinMessages} />
+						<Input aria-label={t.t("policy_min_messages")} className="w-28" type="number" value={draft.minMessages} onValueChange={(v) => setField("minMessages", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_min_idle")}>
-						<Input aria-label={t.t("policy_min_idle")} className="w-28" type="number" value={minIdle} onValueChange={setMinIdle} />
+						<Input aria-label={t.t("policy_min_idle")} className="w-28" type="number" value={draft.minIdle} onValueChange={(v) => setField("minIdle", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_max_idle")}>
-						<Input aria-label={t.t("policy_max_idle")} className="w-28" type="number" value={maxIdle} onValueChange={setMaxIdle} />
+						<Input aria-label={t.t("policy_max_idle")} className="w-28" type="number" value={draft.maxIdle} onValueChange={(v) => setField("maxIdle", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_min_warmness")}>
-						<Input aria-label={t.t("policy_min_warmness")} className="w-28" type="number" value={minWarmness} onValueChange={setMinWarmness} />
+						<Input aria-label={t.t("policy_min_warmness")} className="w-28" type="number" value={draft.minWarmness} onValueChange={(v) => setField("minWarmness", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_probability")}>
-						<Input aria-label={t.t("policy_probability")} className="w-28" type="number" value={probability} onValueChange={setProbability} />
+						<Input aria-label={t.t("policy_probability")} className="w-28" type="number" value={draft.probability} onValueChange={(v) => setField("probability", v)} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_quiet")} hint={t.t("policy_quiet_ranges")}>
-						<Input aria-label={t.t("policy_quiet")} value={quietRanges} onValueChange={setQuietRanges} />
+						<Input aria-label={t.t("policy_quiet")} value={draft.quietRanges} onValueChange={(v) => setField("quietRanges", v)} />
 					</PreferenceRow>
 				</div>
-				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-					<span className="flex items-center gap-2">
-						<Switch
-							aria-label={t.t("policy_reset_arm")}
-							checked={resetArmed}
-							onCheckedChange={setResetArmed}
-						/>
-						<span className="text-xs text-muted-foreground">{t.t("policy_reset_arm")}</span>
-					</span>
-					<div className="flex gap-2">
-						<Button disabled={!resetArmed} leadingIcon={<Trash2 />} size="sm" variant="danger" onClick={() => void resetPolicies()}>
-							{t.t("policy_reset")}
-						</Button>
-						<Button variant="primary" leadingIcon={<Save />} size="sm" onClick={() => void savePolicy()}>
-							{t.t("policy_save")}
-						</Button>
-					</div>
-				</div>
+				<SaveBar
+					dirtyCount={dirtyCount}
+					name={t.t("policy")}
+					saving={saving}
+					saveLabel={t.t("policy_save")}
+					onDiscard={() => setDraft(baseline)}
+					onSave={savePolicy}
+				/>
 			</PluginSection>
 
 			<PluginSection title={t.t("tasks")}>
-				<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-end">
-					<Field label={t.t("task_conversation")}>
-						<Input placeholder={t.t("conversation_placeholder")} aria-label={t.t("task_conversation")} value={createConversation} onValueChange={setCreateConversation} />
-					</Field>
-					<Field label={t.t("task_kind")}>
-						<Input aria-label={t.t("task_kind")} value={createKind} onValueChange={setCreateKind} />
-					</Field>
-					<Field label={t.t("task_delay")}>
-						<Input aria-label={t.t("task_delay")} type="number" value={createDelay} onValueChange={setCreateDelay} />
-					</Field>
-					<Button variant="primary" disabled={createConversation.trim().length === 0 || createPrompt.trim().length === 0} size="sm" onClick={() => void createTask()}>
-						{t.t("task_create")}
-					</Button>
-				</div>
-				<div className="pt-3">
+				<div className="space-y-3 p-4">
+					<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-end">
+						<Field label={t.t("task_conversation")}>
+							<Input placeholder={t.t("conversation_placeholder")} aria-label={t.t("task_conversation")} value={createConversation} onValueChange={setCreateConversation} />
+						</Field>
+						<Field label={t.t("task_kind")}>
+							<Input aria-label={t.t("task_kind")} value={createKind} onValueChange={setCreateKind} />
+						</Field>
+						<Field label={t.t("task_delay")}>
+							<Input aria-label={t.t("task_delay")} type="number" value={createDelay} onValueChange={setCreateDelay} />
+						</Field>
+						<Button variant="primary" disabled={createConversation.trim().length === 0 || createPrompt.trim().length === 0} size="sm" onClick={() => void createTask()}>
+							{t.t("task_create")}
+						</Button>
+					</div>
 					<Field label={t.t("task_prompt")}>
 						<Input aria-label={t.t("task_prompt")} value={createPrompt} onValueChange={setCreatePrompt} />
 					</Field>
@@ -437,33 +319,33 @@ function SchedulerPanel() {
 				{tasks.length === 0 ? (
 					<EmptyState title={t.t("tasks_empty")} />
 				) : (
-					<div className="mt-3">
+					<div>
 						{tasks.map((task) => (
-							<TaskRow key={task.id} onChanged={refresh} task={task} />
+							<ProactiveTaskRow key={task.id} onChanged={refresh} task={task} />
 						))}
 					</div>
 				)}
 			</PluginSection>
 
 			<PluginSection description={t.t("simulate_description")} title={t.t("simulate")}>
-				<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-					<Field label={t.t("task_conversation")}>
-						<Input placeholder={t.t("conversation_placeholder")} aria-label={t.t("task_conversation")} value={simulateConversation} onValueChange={setSimulateConversation} />
-					</Field>
-					<Button leadingIcon={<Play />} size="sm" variant="secondary" onClick={() => void runSimulation()}>
-						{t.t("simulate_run")}
-					</Button>
-				</div>
-				<div className="pt-3">
+				<div className="space-y-3 p-4">
+					<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+						<Field label={t.t("task_conversation")}>
+							<Input placeholder={t.t("conversation_placeholder")} aria-label={t.t("task_conversation")} value={simulateConversation} onValueChange={setSimulateConversation} />
+						</Field>
+						<Button leadingIcon={<Play />} size="sm" variant="secondary" onClick={() => void runSimulation()}>
+							{t.t("simulate_run")}
+						</Button>
+					</div>
 					<Alert tone="info">{t.t("simulate_only")}</Alert>
 				</div>
 				{simulations.length === 0 ? null : (
-					<div className="mt-2">
+					<div>
 						{simulations.map((row) => (
 							<Disclosure
 								key={row.conversationId}
 								defaultOpen
-								className="border-t border-border"
+								className="border-t border-border px-4"
 							>
 								<DisclosureTrigger>
 									<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
@@ -474,24 +356,24 @@ function SchedulerPanel() {
 									</span>
 								</DisclosureTrigger>
 								<DisclosurePanel>
-								<ul className="text-xs">
-									{row.gates.map((gate) => (
-										<li
-											key={`${row.conversationId}:${gate.gate}`}
-											className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border py-1.5 last:border-b-0"
-										>
-											<span className="font-mono text-xs">{gate.gate}</span>
-											<span className="font-mono text-xs tabular-nums text-muted-foreground">
-												{gate.status}
-											</span>
-											{gate.reason === undefined ? null : (
-												<span className="min-w-0 break-words text-muted-foreground">
-													{gate.reason}
+									<ul className="pb-3 text-xs">
+										{row.gates.map((gate) => (
+											<li
+												key={`${row.conversationId}:${gate.gate}`}
+												className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border py-1.5 last:border-b-0"
+											>
+												<span className="font-mono text-xs">{gate.gate}</span>
+												<span className="font-mono text-xs tabular-nums text-muted-foreground">
+													{gate.status}
 												</span>
-											)}
-										</li>
-									))}
-								</ul>
+												{gate.reason === undefined ? null : (
+													<span className="min-w-0 break-words text-muted-foreground">
+														{gate.reason}
+													</span>
+												)}
+											</li>
+										))}
+									</ul>
 								</DisclosurePanel>
 							</Disclosure>
 						))}
@@ -503,8 +385,8 @@ function SchedulerPanel() {
 				{decisions.length === 0 ? (
 					<EmptyState title={t.t("decisions_empty")} />
 				) : (
-					<div className="text-xs">
-						<div className="hidden gap-x-4 border-b border-border py-1.5 text-sm font-medium text-muted-foreground sm:grid sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]">
+					<div className="px-4 text-xs">
+						<div className="hidden gap-x-4 border-b border-border py-2 text-sm font-medium text-muted-foreground sm:grid sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]">
 							<span>{t.t("task_kind")}</span>
 							<span>{t.t("decision_gate")}</span>
 							<span>{t.t("decision_outcome")}</span>
@@ -530,10 +412,20 @@ function SchedulerPanel() {
 			</PluginSection>
 
 			<PluginSection title={panel.plugin.name}>
-				<div className="font-mono text-xs text-muted-foreground">
+				<div className="p-4 font-mono text-xs text-muted-foreground">
 					{t.t("plugin_identity", { id: panel.plugin.id, version: panel.plugin.version })}
 				</div>
 			</PluginSection>
+
+			<ConfirmDialog
+				open={resetOpen}
+				onOpenChange={setResetOpen}
+				title={t.t("policy_reset")}
+				description={t.t("policy_description")}
+				confirmLabel={t.t("policy_reset")}
+				confirmIcon={<Trash2 />}
+				onConfirm={resetPolicies}
+			/>
 		</PluginPage>
 	);
 }

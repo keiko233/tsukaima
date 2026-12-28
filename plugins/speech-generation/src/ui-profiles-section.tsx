@@ -14,13 +14,14 @@ import {
 	ConfirmDialog,
 	EmptyState,
 	Field,
+	IconButton,
+	Input,
+	PluginSection,
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-	Input,
-	PluginSection,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -173,6 +174,7 @@ export function SpeechProfilesSection(props: {
 	return (
 		<div className="space-y-6">
 			<PluginSection description={t.t("profiles_subheading")} title={t.t("profiles_heading")}>
+				<div className="space-y-4 p-4">
 				{props.profiles.length === 0 ? (
 					<EmptyState
 						description={t.t("profiles_empty")}
@@ -285,21 +287,26 @@ export function SpeechProfilesSection(props: {
 
 					<div className="flex flex-wrap items-center gap-2">
 						{primaryRef ? (
-							<span className="inline-flex items-center gap-1 rounded-md border border-border bg-sunk px-2 py-0.5 font-mono text-xs">
+							<span className="inline-flex items-center gap-1 rounded-md border border-border bg-sunk ps-2 pe-0.5 py-0.5 font-mono text-xs">
 								{t.t("profiles_ref_bound", { mediaId: primaryRef.mediaId.slice(0, 12) })}
-								<button type="button" onClick={() => setPrimaryRef(undefined)}>
-									<X className="size-3" />
-								</button>
+								<IconButton
+									size="sm"
+									label={t.t("profiles_remove_clip")}
+									icon={<X className="size-3" />}
+									onClick={() => setPrimaryRef(undefined)}
+								/>
 							</span>
 						) : null}
 						{Object.entries(emotionRefs).map(([emo, clip]) => (
 							<span
 								key={emo}
-								className="inline-flex items-center gap-1 rounded-md border border-border bg-sunk px-2 py-0.5 font-mono text-xs"
+								className="inline-flex items-center gap-1 rounded-md border border-border bg-sunk ps-2 pe-0.5 py-0.5 font-mono text-xs"
 							>
 								{emo}:{clip.mediaId.slice(0, 8)}
-								<button
-									type="button"
+								<IconButton
+									size="sm"
+									label={t.t("profiles_remove_clip")}
+									icon={<X className="size-3" />}
 									onClick={() =>
 										setEmotionRefs((prev) => {
 											const next = { ...prev };
@@ -307,9 +314,7 @@ export function SpeechProfilesSection(props: {
 											return next;
 										})
 									}
-								>
-									<X className="size-3" />
-								</button>
+								/>
 							</span>
 						))}
 						<div className="ml-auto">
@@ -320,9 +325,11 @@ export function SpeechProfilesSection(props: {
 						</div>
 					</div>
 				</div>
+				</div>
 			</PluginSection>
 
 			<PluginSection title={t.t("preview_heading")}>
+				<div className="p-4">
 				<div className="grid gap-3 sm:grid-cols-3">
 					<Field label={t.t("profiles_id")}>
 						<Select value={previewProfileId} onValueChange={setPreviewProfileId}>
@@ -376,6 +383,7 @@ export function SpeechProfilesSection(props: {
 							</span>
 						</div>
 					) : null}
+				</div>
 				</div>
 			</PluginSection>
 			<ConfirmDialog

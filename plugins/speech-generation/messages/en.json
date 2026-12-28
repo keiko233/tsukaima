@@ -96,5 +96,9 @@
 	"profiles_delete_title": "Delete voice profile “{name}”?",
 	"profiles_delete_description": "This removes the voice profile and its clip bindings. Existing generated audio is unaffected.",
 	"profiles_delete_confirm": "Delete profile",
-	"profiles_delete_cancel": "Cancel"
+	"profiles_delete_cancel": "Cancel",
+	"stream_token_revoke_title": "Revoke token “{name}”?",
+	"stream_token_revoke_description": "Clients using this token will lose access immediately. This cannot be undone.",
+	"stream_token_revoke_confirm": "Revoke token",
+	"profiles_remove_clip": "Remove reference clip"
 }

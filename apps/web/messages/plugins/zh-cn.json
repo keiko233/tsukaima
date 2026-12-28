@@ -1,5 +1,6 @@
 {
 	"plugins_about": "这个插件",
+	"plugins_about_link": "状态与详情",
 	"plugins_about_details": "信息",
 	"plugins_about_no_status": "暂无状态报告",
 	"plugins_api_version": "接口版本",

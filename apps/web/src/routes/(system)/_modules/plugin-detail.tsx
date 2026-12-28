@@ -7,25 +7,12 @@ import type { PluginUiDefinition } from "@tsukaima/sdk";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import type { PluginUiModuleDefinition, ResolvedPluginUi } from "@tsukaima/sdk/ui";
 import {
-	PluginConfigForm,
 	PluginPanelProvider,
 	resolvePluginUi,
 	UiComponentRenderer,
 } from "@tsukaima/sdk/ui";
 import {
-	Banner,
-	Button,
-	EmptyState,
-	ErrorState,
-	PageHeader,
-	SettingsGroup,
-	Skeleton,
-	StatusBadge,
-	Switch,
-	Tabs,
-	TabsList,
-	TabsTrigger,
-	Tag,
+	Banner, Button, EmptyState, ErrorState, PageHeader, SettingsGroup, Skeleton, StatusBadge, Switch, Tag,
 	type PageHeaderAction,
 } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -38,8 +25,12 @@ import { getLocale } from "@/paraglide/runtime";
 import { pluginUiLoader } from "@/plugins/registry";
 import { useShellNavigation } from "@/routes/_modules/shell/admin-shell";
 import { PluginAboutView } from "./plugin-about-view";
-import { PanelHost, PluginCustomUiWarningDialog } from "./plugin-detail-sections";
-import { PluginDetailSidebar } from "./plugin-detail-sidebar";
+import {
+	PanelHost,
+	PluginConfigSection,
+	PluginCustomUiWarningDialog,
+} from "./plugin-detail-sections";
+import { PluginDetailMobileTabs, PluginDetailSidebar } from "./plugin-detail-sidebar";
 import {
 	isPluginPinnable,
 	pluginKindLabel,
@@ -155,7 +146,11 @@ export function PluginDetail({
 
 	const navigationApi = useMemo(
 		() => ({
-			activePanelId: isAboutView || isConfigView ? undefined : activePanelId,
+			activePanelId: isAboutView
+				? "__host_about__"
+				: isConfigView
+					? "__host_config__"
+					: activePanelId,
 			navigate: (panelId: string, view?: string) => {
 				if (onNavigate !== undefined) {
 					onNavigate(panelId, view);
@@ -188,6 +183,18 @@ export function PluginDetail({
 		[onNavigate, onPanelChange],
 	);
 
+	const handleTogglePin = useCallback(() => {
+		const nextPinned = togglePinnedPlugin(plugin.id);
+		toast.show({
+			title: nextPinned
+				? m.plugins_undo_pinned({ name: displayName })
+				: m.plugins_undo_unpinned({ name: displayName }),
+			undo: () => {
+				togglePinnedPlugin(plugin.id);
+			},
+		});
+	}, [displayName, plugin.id, toast]);
+
 	const headerActions = useMemo<PageHeaderAction[]>(() => {
 		const list: PageHeaderAction[] = [];
 		if (pinnable) {
@@ -197,17 +204,7 @@ export function PluginDetail({
 				icon: <Pin aria-hidden="true" />,
 				pressed: isPinned,
 				overflow: true,
-				onSelect: () => {
-					const nextPinned = togglePinnedPlugin(plugin.id);
-					toast.show({
-						title: nextPinned
-							? m.plugins_undo_pinned({ name: displayName })
-							: m.plugins_undo_unpinned({ name: displayName }),
-						undo: () => {
-							togglePinnedPlugin(plugin.id);
-						},
-					});
-				},
+				onSelect: handleTogglePin,
 			});
 		}
 		list.push({
@@ -221,7 +218,7 @@ export function PluginDetail({
 			},
 		});
 		return list;
-	}, [disconnected, displayName, isPinned, pinnable, plugin.id, refresh, toast]);
+	}, [disconnected, handleTogglePin, isPinned, pinnable, refresh]);
 
 	const meta = [
 		<span key="version" className="font-mono">
@@ -243,6 +240,13 @@ export function PluginDetail({
 
 	const effectiveFullbleed =
 		!isAboutView && !isConfigView && enabled && resolvedLayout === "fullbleed";
+	const selfFramed =
+		effectiveFullbleed &&
+		showPanels &&
+		trusted &&
+		ui.state === "ready" &&
+		ui.resolved.surface === "workbench" &&
+		ui.resolved.sidebar.mode === "custom";
 	const bodyMaxClass = effectiveFullbleed
 		? "w-full max-w-none px-6 py-5 max-md:px-4"
 		: isAboutView || isConfigView || resolvedLayout === "narrow"
@@ -250,31 +254,14 @@ export function PluginDetail({
 			: "mx-auto w-full max-w-wide px-6 py-5 max-md:px-4";
 
 	const configForm = (
-		<SettingsGroup title={m.plugins_config_title()}>
-			<div className="p-4">
-				<PluginConfigForm
-					disabled={disconnected}
-					name={displayName}
-					labels={{
-						configured: m.plugins_config_configured(),
-						configuredBadge: m.plugins_config_configured_badge(),
-						discard: m.policy_reset_draft(),
-						empty: m.plugins_config_empty(),
-						save: m.settings_save(),
-						unsaved: m.settings_unsaved_changes(),
-						unset: m.plugins_config_unset(),
-						unsupported: m.plugins_config_unsupported(),
-					}}
-					onSave={saveConfig}
-					saving={savingConfig}
-					schema={plugin.configSchema}
-					secretKeys={plugin.secretKeys}
-					secretsSet={plugin.secretsSet}
-					translate={t === null ? undefined : translate}
-					value={plugin.config}
-				/>
-			</div>
-		</SettingsGroup>
+		<PluginConfigSection
+			disconnected={disconnected}
+			displayName={displayName}
+			onSave={saveConfig}
+			plugin={plugin}
+			saving={savingConfig}
+			translate={t === null ? undefined : translate}
+		/>
 	);
 
 	return (
@@ -285,70 +272,89 @@ export function PluginDetail({
 					activeView={activeView}
 					configViewId={configViewId}
 					context={context}
+					disconnected={disconnected}
 					displayName={displayName}
+					enabled={enabled}
 					i18n={t}
+					isPinned={isPinned}
+					onRefresh={() => void refresh()}
+					onToggleEnabled={(next) => setEnabled.mutate({ enabled: next, pluginId: plugin.id })}
+					onTogglePin={handleTogglePin}
 					panelOwnsConfig={panelOwnsConfig}
+					pinnable={pinnable}
 					plugin={plugin}
 					resolved={ui.state === "ready" ? ui.resolved : null}
 					showPanels={showPanels}
+					showSelfFramedControls={selfFramed}
+					toggling={setEnabled.isPending}
 				/>
 			)}
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-				<PageHeader
-					title={displayName}
-					meta={meta}
-					actions={headerActions}
-					{...(mobile
-						? {
-								back: {
-									label:
-										plugin.id === "sticker-meme"
-											? m.shell_nav_library()
-											: m.shell_nav_plugins(),
-									onBack: () =>
-										void navigate({
-											to: plugin.id === "sticker-meme" ? "/library" : "/plugins",
-										}),
-								},
-							}
-						: {})}
-					extra={
-						<label className="inline-flex items-center gap-2 text-sm text-ink-soft">
-							<span className="max-md:sr-only">{m.plugins_enable()}</span>
-							<Switch
-								aria-label={`${m.plugins_enable()} ${plugin.name}`}
-								checked={enabled}
-								disabled={disconnected || setEnabled.isPending}
-								loading={setEnabled.isPending}
-								onCheckedChange={(next) =>
-									setEnabled.mutate({ enabled: next, pluginId: plugin.id })
+				{selfFramed ? null : (
+					<PageHeader
+						title={displayName}
+						meta={meta}
+						actions={headerActions}
+						{...(mobile
+							? {
+									back: {
+										label:
+											plugin.id === "sticker-meme"
+												? m.shell_nav_library()
+												: m.shell_nav_plugins(),
+										onBack: () =>
+											void navigate({
+												to: plugin.id === "sticker-meme" ? "/library" : "/plugins",
+											}),
+									},
 								}
-							/>
-						</label>
-					}
-				/>
+							: {})}
+						extra={
+							<label className="inline-flex items-center gap-2 text-sm text-ink-soft">
+								<span className="max-md:sr-only">{m.plugins_enable()}</span>
+								<Switch
+									aria-label={`${m.plugins_enable()} ${plugin.name}`}
+									checked={enabled}
+									disabled={disconnected || setEnabled.isPending}
+									loading={setEnabled.isPending}
+									onCheckedChange={(next) =>
+										setEnabled.mutate({ enabled: next, pluginId: plugin.id })
+									}
+								/>
+							</label>
+						}
+					/>
+				)}
 
-				{mobile ? (
-					<div className="shrink-0 border-b border-border px-4">
-						<Tabs value={activeView} onValueChange={handleSelectView}>
-							<TabsList aria-label={displayName} className="border-b-0">
-								{showPanels && ui.state === "ready"
-									? ui.definition.panels.map((panel) => (
-											<TabsTrigger key={panel.id} value={panel.id}>
-												{panel.title(translate)}
-											</TabsTrigger>
-										))
-									: null}
-								{!panelOwnsConfig ? (
-									<TabsTrigger value={configViewId}>{m.plugins_config_title()}</TabsTrigger>
-								) : null}
-								<TabsTrigger value={aboutViewId}>{m.plugins_about()}</TabsTrigger>
-							</TabsList>
-						</Tabs>
-					</div>
+				{mobile && !selfFramed ? (
+					<PluginDetailMobileTabs
+						aboutViewId={aboutViewId}
+						activeView={activeView}
+						configViewId={configViewId}
+						displayName={displayName}
+						onSelectView={handleSelectView}
+						panelOwnsConfig={panelOwnsConfig}
+						panels={ui.state === "ready" ? ui.definition.panels : []}
+						showPanels={showPanels && ui.state === "ready"}
+						translate={translate}
+					/>
 				) : null}
 
+				{selfFramed && ui.state === "ready" ? (
+					<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+						<PluginPanelProvider value={context}>
+							<PanelHost
+								activePanelId={activeView}
+								hideTabs
+								key={plugin.id}
+								onPanelChange={handleSelectView}
+								plugin={plugin}
+								ui={ui.definition}
+							/>
+						</PluginPanelProvider>
+					</div>
+				) : (
 				<div className="min-h-0 flex-1 overflow-y-auto">
 					<div className={cn("flex flex-col gap-6", bodyMaxClass)}>
 						{isAboutView ? (
@@ -424,6 +430,7 @@ export function PluginDetail({
 						)}
 					</div>
 				</div>
+				)}
 			</div>
 
 			<PluginCustomUiWarningDialog

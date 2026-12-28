@@ -96,5 +96,9 @@
 	"profiles_delete_title": "删除音色档案「{name}」？",
 	"profiles_delete_description": "会移除该音色档案及其参考干声绑定，无法恢复。已生成的语音文件不受影响。",
 	"profiles_delete_confirm": "删除音色档案",
-	"profiles_delete_cancel": "取消"
+	"profiles_delete_cancel": "取消",
+	"stream_token_revoke_title": "吊销令牌「{name}」？",
+	"stream_token_revoke_description": "使用此令牌的终端会立即断开并无法再连接，操作不可撤销。",
+	"stream_token_revoke_confirm": "吊销令牌",
+	"profiles_remove_clip": "移除参考干声"
 }

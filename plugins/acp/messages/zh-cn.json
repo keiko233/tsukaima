@@ -171,5 +171,9 @@
 	"panel_models": "模型目录",
 	"sidebar_workspace": "工作区",
 	"sidebar_profiles": "已配置档案",
-	"sidebar_no_profiles": "暂无配置档案"
+	"sidebar_no_profiles": "暂无配置档案",
+	"delete_profile_title": "移除档案「{name}」？",
+	"delete_profile_description": "保存后会移除该配置档案。已有对话记录不受影响。",
+	"delete_profile_confirm": "移除档案",
+	"delete_cancel": "取消"
 }

@@ -2,21 +2,22 @@
 
 import {
 	Button,
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-	Switch,
 	EmptyState,
 	Input,
 	PluginPage,
 	PluginSection,
 	PreferenceRow,
+	SaveBar,
 	SegmentedControl,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Spinner,
 	StatusIcon,
-	type StatusKey,
+	Switch,
+	Textarea,
 	definePluginUi,
 	usePluginConfig,
 	usePluginI18n,
@@ -24,9 +25,8 @@ import {
 	usePluginRpc,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
-import { RefreshCw, Save, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { VIDEO_GENERATION_MODES, type VideoGenerationMode } from "./config.ts";
 import { i18n } from "./i18n.ts";
 import {
 	VIDEO_GENERATION_PLUGIN_ID,
@@ -34,127 +34,25 @@ import {
 	VIDEO_GENERATION_RPC_LIST_MODELS,
 	VIDEO_GENERATION_RPC_LIST_TASKS,
 } from "./manifest.ts";
+import {
+	countFormDiffs,
+	formFromConfig,
+	parseModels,
+	parseTasks,
+	readMode,
+	taskStatusKey,
+	type FormState,
+	type ModelRow,
+	type TaskRow,
+} from "./ui-helpers.ts";
 
 const LIST_MODELS_RPC = `${VIDEO_GENERATION_PLUGIN_ID}.${VIDEO_GENERATION_RPC_LIST_MODELS}`;
 const LIST_TASKS_RPC = `${VIDEO_GENERATION_PLUGIN_ID}.${VIDEO_GENERATION_RPC_LIST_TASKS}`;
 const CANCEL_TASK_RPC = `${VIDEO_GENERATION_PLUGIN_ID}.${VIDEO_GENERATION_RPC_CANCEL_TASK}`;
 const AUTO_VALUE = "__auto__";
 
-interface ModelRow {
-	readonly id: string;
-	readonly name?: string;
-	readonly providerId: string;
-	readonly capabilities: readonly string[];
-}
-
-interface TaskRow {
-	readonly attempts: number;
-	readonly jobId: string | null;
-	readonly modelId: string | null;
-	readonly providerId: string | null;
-	readonly status: string;
-	readonly taskId: string;
-}
-
-interface FormState {
-	readonly defaultAspectRatio: string;
-	readonly defaultDurationSeconds: string;
-	readonly defaultResolution: string;
-	readonly enabled: boolean;
-	readonly generateToolDescription: string;
-	readonly maxWaitMs: string;
-	readonly mode: VideoGenerationMode;
-	readonly modelId: string;
-	readonly pollAfterMs: string;
-	readonly promptConstraints: string;
-	readonly providerId: string;
-	readonly statusToolDescription: string;
-}
-
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
-}
-
-function readText(value: unknown): string {
-	return typeof value === "string" ? value : "";
-}
-
-function readNumberText(value: unknown, fallback: string): string {
-	return typeof value === "number" && Number.isFinite(value) ? String(value) : fallback;
-}
-
-function readMode(value: unknown): VideoGenerationMode {
-	return VIDEO_GENERATION_MODES.includes(value as VideoGenerationMode)
-		? (value as VideoGenerationMode)
-		: "auto";
-}
-
-function formFromConfig(config: Record<string, unknown>): FormState {
-	return {
-		defaultAspectRatio: readText(config.defaultAspectRatio),
-		defaultDurationSeconds: readNumberText(config.defaultDurationSeconds, ""),
-		defaultResolution: readText(config.defaultResolution),
-		enabled: config.enabled !== false,
-		generateToolDescription: readText(config.generateToolDescription),
-		maxWaitMs: readNumberText(config.maxWaitMs, "600000"),
-		mode: readMode(config.mode),
-		modelId: readText(config.modelId),
-		pollAfterMs: readNumberText(config.pollAfterMs, "3000"),
-		promptConstraints: readText(config.promptConstraints),
-		providerId: readText(config.providerId),
-		statusToolDescription: readText(config.statusToolDescription),
-	};
-}
-
-function parseModels(value: unknown): readonly ModelRow[] {
-	if (typeof value !== "object" || value === null || !("models" in value)) return [];
-	const models = (value as { models?: unknown }).models;
-	if (!Array.isArray(models)) return [];
-	const rows: ModelRow[] = [];
-	for (const entry of models) {
-		if (typeof entry !== "object" || entry === null) continue;
-		const row = entry as Record<string, unknown>;
-		if (typeof row.id !== "string" || typeof row.providerId !== "string") continue;
-		rows.push({
-			capabilities: Array.isArray(row.capabilities)
-				? row.capabilities.filter((item): item is string => typeof item === "string")
-				: [],
-			id: row.id,
-			...(typeof row.name === "string" ? { name: row.name } : {}),
-			providerId: row.providerId,
-		});
-	}
-	return rows;
-}
-
-function parseTasks(value: unknown): readonly TaskRow[] {
-	if (typeof value !== "object" || value === null || !("tasks" in value)) return [];
-	const tasks = (value as { tasks?: unknown }).tasks;
-	if (!Array.isArray(tasks)) return [];
-	const rows: TaskRow[] = [];
-	for (const entry of tasks) {
-		if (typeof entry !== "object" || entry === null) continue;
-		const row = entry as Record<string, unknown>;
-		if (typeof row.taskId !== "string") continue;
-		rows.push({
-			attempts: typeof row.attempts === "number" ? row.attempts : 0,
-			jobId: typeof row.jobId === "string" ? row.jobId : null,
-			modelId: typeof row.modelId === "string" ? row.modelId : null,
-			providerId: typeof row.providerId === "string" ? row.providerId : null,
-			status: typeof row.status === "string" ? row.status : "unknown",
-			taskId: row.taskId,
-		});
-	}
-	return rows;
-}
-
-function taskStatusKey(status: string): StatusKey {
-	if (status === "completed") return "ok";
-	if (status === "failed") return "bad";
-	if (status === "running") return "run";
-	if (status === "pending") return "queue";
-	if (status === "cancelled") return "off";
-	return "unknown";
 }
 
 function VideoGenerationPanel() {
@@ -166,6 +64,7 @@ function VideoGenerationPanel() {
 	const formId = useId();
 	const configSnapshot = JSON.stringify(config.value);
 	const [form, setForm] = useState<FormState>(() => formFromConfig(config.value));
+	const [baseline, setBaseline] = useState<FormState>(() => formFromConfig(config.value));
 	const [models, setModels] = useState<readonly ModelRow[]>([]);
 	const [tasks, setTasks] = useState<readonly TaskRow[]>([]);
 	const [loadingModels, setLoadingModels] = useState(true);
@@ -173,7 +72,9 @@ function VideoGenerationPanel() {
 	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
-		setForm(formFromConfig(config.value));
+		const next = formFromConfig(config.value);
+		setForm(next);
+		setBaseline(next);
 	}, [configSnapshot]);
 
 	const loadModels = useCallback(async () => {
@@ -224,7 +125,7 @@ function VideoGenerationPanel() {
 		setForm((current) => ({ ...current, [key]: value }));
 	};
 
-	const save = async (): Promise<void> => {
+	const save = async (): Promise<boolean> => {
 		setSaving(true);
 		try {
 			const duration = Number.parseInt(form.defaultDurationSeconds, 10);
@@ -244,10 +145,29 @@ function VideoGenerationPanel() {
 				providerId: form.providerId.trim() || null,
 				statusToolDescription: form.statusToolDescription.trim() || null,
 			});
+			setBaseline(form);
 			toast.success(t.t("saved"));
 			await panel.refresh();
 			await loadModels();
+			return true;
 		} catch (error) {
+			toast.error(t.t("save_failed"), errorMessage(error));
+			return false;
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const toggleEnabled = async (checked: boolean): Promise<void> => {
+		const previous = form.enabled;
+		set("enabled", checked);
+		setSaving(true);
+		try {
+			await config.save({ enabled: checked });
+			setBaseline((current) => ({ ...current, enabled: checked }));
+			await panel.refresh();
+		} catch (error) {
+			set("enabled", previous);
 			toast.error(t.t("save_failed"), errorMessage(error));
 		} finally {
 			setSaving(false);
@@ -269,6 +189,7 @@ function VideoGenerationPanel() {
 		{ label: t.t("mode_api"), value: "api" },
 		{ label: t.t("mode_acp"), value: "acp" },
 	];
+	const dirtyCount = countFormDiffs(form, baseline);
 
 	return (
 		<PluginPage description={t.t("plugin_description")} title={t.t("panel_video_generation")}>
@@ -277,7 +198,8 @@ function VideoGenerationPanel() {
 					<Switch
 						id={`${formId}-enabled`}
 						checked={form.enabled}
-						onCheckedChange={(checked) => set("enabled", checked)}
+						disabled={saving}
+						onCheckedChange={(checked) => void toggleEnabled(checked)}
 					/>
 				</PreferenceRow>
 				<PreferenceRow label={t.t("mode")} hint={t.t("mode_hint")}>
@@ -336,11 +258,11 @@ function VideoGenerationPanel() {
 					hint={t.t("generate_tool_description_hint")}
 					htmlFor={`${formId}-generate-description`}
 				>
-					<textarea
+					<Textarea
 						id={`${formId}-generate-description`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						rows={3}
 						value={form.generateToolDescription}
-						onChange={(event) => set("generateToolDescription", event.target.value)}
+						onValueChange={(value) => set("generateToolDescription", value)}
 					/>
 				</PreferenceRow>
 				<PreferenceRow
@@ -348,11 +270,11 @@ function VideoGenerationPanel() {
 					hint={t.t("status_tool_description_hint")}
 					htmlFor={`${formId}-status-description`}
 				>
-					<textarea
+					<Textarea
 						id={`${formId}-status-description`}
-						className="min-h-16 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						rows={2}
 						value={form.statusToolDescription}
-						onChange={(event) => set("statusToolDescription", event.target.value)}
+						onValueChange={(value) => set("statusToolDescription", value)}
 					/>
 				</PreferenceRow>
 				<PreferenceRow
@@ -360,11 +282,11 @@ function VideoGenerationPanel() {
 					hint={t.t("prompt_constraints_hint")}
 					htmlFor={`${formId}-constraints`}
 				>
-					<textarea
+					<Textarea
 						id={`${formId}-constraints`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						rows={3}
 						value={form.promptConstraints}
-						onChange={(event) => set("promptConstraints", event.target.value)}
+						onValueChange={(value) => set("promptConstraints", value)}
 					/>
 				</PreferenceRow>
 				<PreferenceRow
@@ -402,80 +324,91 @@ function VideoGenerationPanel() {
 				>
 					<Input id={`${formId}-max-wait`} value={form.maxWaitMs} onValueChange={(value) => set("maxWaitMs", value)} />
 				</PreferenceRow>
-				<div className="mt-3 flex justify-end">
-					<Button variant="primary" disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
-						{t.t("save")}
-					</Button>
-				</div>
+				<SaveBar
+					dirtyCount={dirtyCount}
+					name={t.t("panel_video_generation")}
+					saving={saving}
+					saveLabel={t.t("save")}
+					onDiscard={() => setForm(baseline)}
+					onSave={save}
+				/>
 			</PluginSection>
 
-			<PluginSection title={t.t("available_models")}>
-				<div className="mb-2 flex items-center justify-between gap-2">
-					<span className="text-xs text-muted-foreground">
-						{t.t("models_count", { count: models.length })}
-					</span>
+			<PluginSection
+				title={t.t("available_models")}
+				actions={
 					<Button disabled={loadingModels} leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadModels()}>
 						{t.t("refresh_models")}
 					</Button>
+				}
+			>
+				<div className="p-4">
+					<div className="mb-2 text-xs text-muted-foreground">
+						{t.t("models_count", { count: models.length })}
+					</div>
+					{loadingModels ? (
+						<div className="text-xs text-muted-foreground">{t.t("loading_models")}</div>
+					) : models.length === 0 ? (
+						<EmptyState title={t.t("no_models")} />
+					) : (
+						<ul className="space-y-1 text-xs">
+							{models.map((model) => (
+								<li
+									key={`${model.providerId}:${model.id}`}
+									className="flex flex-wrap items-baseline gap-x-2 border-b border-border py-1.5 last:border-b-0"
+								>
+									<span className="font-mono">{model.providerId}</span>
+									<span className="min-w-0 break-all">{model.id}</span>
+									<span className="text-muted-foreground">{model.capabilities.join(", ")}</span>
+								</li>
+							))}
+						</ul>
+					)}
 				</div>
-				{loadingModels ? (
-					<div className="text-xs text-muted-foreground">{t.t("loading_models")}</div>
-				) : models.length === 0 ? (
-					<EmptyState title={t.t("no_models")} />
-				) : (
-					<ul className="space-y-1 text-xs">
-						{models.map((model) => (
-							<li
-								key={`${model.providerId}:${model.id}`}
-								className="flex flex-wrap items-baseline gap-x-2 border-b border-border py-1 last:border-b-0"
-							>
-								<span className="font-mono">{model.providerId}</span>
-								<span className="min-w-0 break-all">{model.id}</span>
-								<span className="text-muted-foreground">{model.capabilities.join(", ")}</span>
-							</li>
-						))}
-					</ul>
-				)}
 			</PluginSection>
 
-			<PluginSection title={t.t("recent_tasks")}>
-				<div className="mb-2 flex justify-end">
+			<PluginSection
+				title={t.t("recent_tasks")}
+				actions={
 					<Button disabled={loadingTasks} leadingIcon={loadingTasks ? <Spinner size={14} label={t.t("loading_tasks")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadTasks()}>
 						{t.t("refresh_tasks")}
 					</Button>
+				}
+			>
+				<div className="p-4">
+					{loadingTasks ? (
+						<div className="text-xs text-muted-foreground">{t.t("loading_tasks")}</div>
+					) : tasks.length === 0 ? (
+						<EmptyState title={t.t("no_tasks")} />
+					) : (
+						<ul className="space-y-1 text-xs">
+							{tasks.map((task) => (
+								<li
+									key={task.taskId}
+									className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-1.5 last:border-b-0"
+								>
+									<StatusIcon state={taskStatusKey(task.status)} size={14} label={task.status} />
+									<span className="min-w-0 break-all font-mono">{task.taskId}</span>
+									<span className="text-muted-foreground">
+										{task.providerId ?? "—"} · {task.modelId ?? "—"}
+									</span>
+									<span className="text-muted-foreground">
+										{t.t("status")}: {task.status} · {t.t("attempts")}: {task.attempts}
+									</span>
+									{task.status === "pending" || task.status === "running" ? (
+										<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={() => void cancelTask(task.taskId)}>
+											{t.t("cancel")}
+										</Button>
+									) : null}
+								</li>
+							))}
+						</ul>
+					)}
 				</div>
-				{loadingTasks ? (
-					<div className="text-xs text-muted-foreground">{t.t("loading_tasks")}</div>
-				) : tasks.length === 0 ? (
-					<EmptyState title={t.t("no_tasks")} />
-				) : (
-					<ul className="space-y-1 text-xs">
-						{tasks.map((task) => (
-							<li
-								key={task.taskId}
-								className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-1 last:border-b-0"
-							>
-								<StatusIcon state={taskStatusKey(task.status)} size={14} label={task.status} />
-								<span className="min-w-0 break-all font-mono">{task.taskId}</span>
-								<span className="text-muted-foreground">
-									{task.providerId ?? "—"} · {task.modelId ?? "—"}
-								</span>
-								<span className="text-muted-foreground">
-									{t.t("status")}: {task.status} · {t.t("attempts")}: {task.attempts}
-								</span>
-								{task.status === "pending" || task.status === "running" ? (
-									<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={() => void cancelTask(task.taskId)}>
-										{t.t("cancel")}
-									</Button>
-								) : null}
-							</li>
-						))}
-					</ul>
-				)}
 			</PluginSection>
 
 			<PluginSection title={panel.plugin.name}>
-				<div className="text-xs text-muted-foreground">
+				<div className="p-4 text-xs text-muted-foreground">
 					{t.t("plugin_identity", { id: panel.plugin.id, version: panel.plugin.version })}
 				</div>
 			</PluginSection>

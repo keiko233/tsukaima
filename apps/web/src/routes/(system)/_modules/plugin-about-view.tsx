@@ -5,7 +5,6 @@ import { statusText } from "@tsukaima/sdk/ui";
 import {
 	KeyValue,
 	Meter,
-	PreferenceRow,
 	SettingsGroup,
 	StatusBadge,
 	Tag,
@@ -47,15 +46,16 @@ function CapabilityTagsRow({
 }) {
 	if (items.length === 0) return null;
 	return (
-		<PreferenceRow align="start" label={label}>
-			<div className="flex max-w-full flex-wrap justify-end gap-1.5">
+		<div className="flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0 sm:flex-row sm:items-baseline sm:gap-4">
+			<span className="w-32 shrink-0 text-sm font-medium text-ink">{label}</span>
+			<div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
 				{items.map((item) => (
 					<Tag key={item} mono>
 						{item}
 					</Tag>
 				))}
 			</div>
-		</PreferenceRow>
+		</div>
 	);
 }
 
