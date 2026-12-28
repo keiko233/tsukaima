@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { usePublishBottomChromeHeight } from "../lib/bottom-chrome.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
@@ -137,6 +138,7 @@ export function SaveBar({
 	const visible = dirtyCount > 0;
 	const barId = useId();
 	const barRef = useRef<HTMLDivElement>(null);
+	usePublishBottomChromeHeight("save-bar", barRef, visible);
 	const onSaveRef = useRef(onSave);
 	onSaveRef.current = onSave;
 	const savingRef = useRef(saving);
@@ -173,11 +175,20 @@ export function SaveBar({
 
 	if (!visible) return null;
 
-	const resolvedMessage =
-		message ??
-		(invalid && invalidCount !== undefined && invalidCount > 0
+	const invalidText =
+		invalid && invalidCount !== undefined && invalidCount > 0
 			? t("invalid", { count: invalidCount })
-			: t("unsaved", { count: dirtyCount }));
+			: null;
+	const resolvedMessage =
+		message !== undefined
+			? invalidText !== null
+				? (
+						<>
+							{message} · {invalidText}
+						</>
+					)
+				: message
+			: (invalidText ?? t("unsaved", { count: dirtyCount }));
 
 	return (
 		<div
@@ -199,7 +210,7 @@ export function SaveBar({
 				<Button
 					variant="primary"
 					loading={saving}
-					disabled={invalid || saving}
+					disabled={invalid}
 					onClick={() => void onSave()}
 				>
 					{saveLabel ?? t("save")}

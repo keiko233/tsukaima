@@ -45,12 +45,7 @@ describe("Button", () => {
 		expect(sm).toContain("h-7");
 
 		const lg = renderToStaticMarkup(
-			<Button
-				size="lg"
-				fullWidth
-				leadingIcon={<Plus />}
-				trailingIcon={<RefreshCw />}
-			>
+			<Button size="lg" fullWidth leadingIcon={<Plus />} trailingIcon={<RefreshCw />}>
 				Create item
 			</Button>,
 		);
@@ -71,6 +66,16 @@ describe("Button", () => {
 		expect(html).not.toMatch(/\sdisabled(?:=|\s|>)/);
 		expect(html).toContain("animate-spin");
 		expect(html).toContain("Saving");
+
+		const noIcon = renderToStaticMarkup(
+			<Button loading variant="primary">
+				Save changes
+			</Button>,
+		);
+		expect(noIcon).toContain('aria-busy="true"');
+		expect(noIcon).toContain("invisible");
+		expect(noIcon).toContain("Save changes");
+		expect(noIcon).toContain("animate-spin");
 	});
 
 	test("disabled sets disabled attribute and opacity-45 style", () => {
@@ -80,9 +85,7 @@ describe("Button", () => {
 	});
 
 	test("render prop keeps link semantics", () => {
-		const html = renderToStaticMarkup(
-			<Button render={<a href="/inbox" />}>Open inbox</Button>,
-		);
+		const html = renderToStaticMarkup(<Button render={<a href="/inbox" />}>Open inbox</Button>);
 		expect(html).toContain("<a ");
 		expect(html).toContain('href="/inbox"');
 		expect(html).not.toContain('type="button"');
@@ -111,13 +114,19 @@ describe("IconButton", () => {
 		expect(html).toContain("text-accent-ink");
 		expect(html).toContain("size-10");
 	});
+
+	test("disabled uses aria-disabled without HTML disabled so tooltip stays reachable", () => {
+		const html = renderToStaticMarkup(<IconButton label="Delete" disabled icon={<Plus />} />);
+		expect(html).toContain('aria-disabled="true"');
+		expect(html).not.toMatch(/\sdisabled(?:=|\s|>)/);
+		expect(html).toContain("opacity-45");
+		expect(html).toContain('role="tooltip"');
+	});
 });
 
 describe("TextLink", () => {
 	test("renders quiet inline button or link via render prop", () => {
-		const buttonHtml = renderToStaticMarkup(
-			<TextLink leadingIcon={<RefreshCw />}>Retry</TextLink>,
-		);
+		const buttonHtml = renderToStaticMarkup(<TextLink leadingIcon={<RefreshCw />}>Retry</TextLink>);
 		expect(buttonHtml).toContain('type="button"');
 		expect(buttonHtml).toContain("h-6");
 		expect(buttonHtml).toContain("text-xs");

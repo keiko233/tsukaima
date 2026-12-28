@@ -1675,6 +1675,7 @@
 	"ui_palette_hint_select": "Select",
 	"ui_palette_hint_actions": "Actions for selection",
 	"ui_palette_actions_back": "Back to results",
+	"ui_palette_close": "Close",
 	"gallery_title": "Components",
 	"gallery_subtitle": "Live shared components from @tsukaima/ui with synthetic demo data.",
 	"gallery_search_placeholder": "Search components",
@@ -1949,5 +1950,13 @@
 	"gallery_type_sample_lg": "Weekend camping group",
 	"gallery_type_sample_base": "Checklist updated with fuel canisters and sleeping pads.",
 	"gallery_type_sample_sm": "4 steps done in 18s",
-	"gallery_type_sample_xs": "Today 14:32 · Weekend camping group"
+	"gallery_type_sample_xs": "Today 14:32 · Weekend camping group",
+	"gallery_demo_filter_all": "All",
+	"gallery_demo_filter_active": "Active",
+	"gallery_demo_filter_archived": "Archived",
+	"gallery_demo_filter_colon": ": ",
+	"gallery_demo_dialog_controls_title": "Select & Menu inside Dialog",
+	"gallery_demo_dialog_controls_btn": "Open dialog with Select and Menu",
+	"gallery_demo_toast_savebar_btn": "Show toast above SaveBar",
+	"gallery_demo_ledger_diff_title": "Applied config patch"
 }

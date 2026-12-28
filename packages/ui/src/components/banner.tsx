@@ -41,7 +41,7 @@ export function Banner({
 				{...rest}
 				role={role}
 				className={cn(
-					"flex min-h-10 shrink-0 items-center justify-between gap-3 px-4 py-2 text-sm text-ink",
+					"flex min-h-10 shrink-0 items-center justify-between gap-3 px-4 py-1.5 text-sm text-ink touch:min-h-11",
 					bg,
 					className,
 				)}

@@ -25,6 +25,7 @@ import {
 	useCallback,
 	useContext,
 	useMemo,
+	useRef,
 	useState,
 	type ComponentProps,
 	type MouseEvent,
@@ -32,6 +33,7 @@ import {
 	type ReactNode,
 	type Ref,
 } from "react";
+import { handleCompactMenuKeyDown } from "../lib/compact-menu-keys.ts";
 import { useCompactViewport } from "../lib/hooks/use-compact.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
@@ -61,7 +63,12 @@ export interface MenuProps {
 	children: ReactNode;
 }
 
-export function Menu({ open: controlledOpen, defaultOpen = false, onOpenChange, children }: MenuProps) {
+export function Menu({
+	open: controlledOpen,
+	defaultOpen = false,
+	onOpenChange,
+	children,
+}: MenuProps) {
 	const compact = useCompactViewport();
 	const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
 	const open = controlledOpen ?? uncontrolledOpen;
@@ -139,13 +146,14 @@ export function MenuTrigger({
 			}>(render)
 		) {
 			const originalOnClick = render.props.onClick;
-			const mergedRef = composeRefs(
-				ref as Ref<HTMLElement> | undefined,
-				render.props.ref,
-			);
+			const mergedRef = composeRefs(ref as Ref<HTMLElement> | undefined, render.props.ref);
 			const elementProps = {
 				...props,
-				...(disabled !== undefined ? { disabled } : render.props.disabled !== undefined ? { disabled: render.props.disabled } : {}),
+				...(disabled !== undefined
+					? { disabled }
+					: render.props.disabled !== undefined
+						? { disabled: render.props.disabled }
+						: {}),
 				className: cn(
 					render.props.className,
 					typeof className === "string" ? className : undefined,
@@ -222,15 +230,16 @@ export function MenuContent({
 }: MenuContentProps) {
 	const ctx = useContext(MenuInternalContext);
 	const t = useMessages("menu", menuMessages, labels);
+	const typeaheadRef = useRef({ text: "", timer: 0 });
 
 	if (ctx?.compact) {
 		return (
 			<>
 				<UiDrawerBackdrop className="fixed inset-0 z-60 bg-scrim transition-opacity duration-220 ease-drawer data-starting-style:opacity-0 data-ending-style:opacity-0" />
 				<UiDrawerContent
+					onKeyDown={(event) => handleCompactMenuKeyDown(event, typeaheadRef)}
 					className={cn(
-						"fixed inset-x-0 bottom-0 z-60 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",
-						"transition-transform duration-220 ease-drawer data-starting-style:translate-y-full data-ending-style:translate-y-full",
+						"flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",
 						className,
 					)}
 				>
@@ -244,9 +253,11 @@ export function MenuContent({
 						<UiDrawerTitle className="min-w-0 flex-1 truncate text-base font-semibold text-ink">
 							{title ?? t("moreActions")}
 						</UiDrawerTitle>
-						<UiDrawerClose render={<IconButton label={t("close")} size="sm" icon={<X />} />} />
+						<UiDrawerClose render={<IconButton label={t("close")} size="md" icon={<X />} />} />
 					</header>
-					<div className="min-h-0 flex-1 overflow-y-auto p-2">{children}</div>
+					<div role="menu" className="min-h-0 flex-1 overflow-y-auto p-2">
+						{children}
+					</div>
 				</UiDrawerContent>
 			</>
 		);
@@ -292,9 +303,7 @@ export function MenuGroupLabel({
 	const classes = cn("px-2 py-1 text-xs font-medium text-muted-foreground", className);
 	if (ctx?.compact) {
 		return (
-			<div className={classes}>
-				{typeof props.children === "function" ? null : props.children}
-			</div>
+			<div className={classes}>{typeof props.children === "function" ? null : props.children}</div>
 		);
 	}
 	return <UiMenuGroupLabel {...props} className={classes} />;
@@ -369,6 +378,8 @@ export function MenuItem({
 			render &&
 			isValidElement<{
 				className?: string;
+				role?: string;
+				tabIndex?: number;
 				onClick?: (event: MouseEvent<HTMLElement>) => void;
 				children?: ReactNode;
 			}>(render)
@@ -376,6 +387,8 @@ export function MenuItem({
 			const originalOnClick = render.props.onClick;
 			return cloneElement(render, {
 				className: cn(itemClass, render.props.className),
+				role: "menuitem",
+				tabIndex: -1,
 				onClick: (event: MouseEvent<HTMLElement>) => {
 					originalOnClick?.(event);
 					if (event.defaultPrevented) return;
@@ -385,7 +398,14 @@ export function MenuItem({
 			});
 		}
 		return (
-			<button type="button" disabled={disabled} onClick={handlePress} className={itemClass}>
+			<button
+				type="button"
+				role="menuitem"
+				tabIndex={-1}
+				disabled={disabled}
+				onClick={handlePress}
+				className={itemClass}
+			>
 				{content}
 			</button>
 		);
@@ -395,7 +415,6 @@ export function MenuItem({
 		<UiMenuItem
 			{...(disabled === undefined ? {} : { disabled })}
 			{...(destructive ? { destructive: true } : {})}
-			{...(shortcut === undefined ? {} : { shortcut })}
 			{...(onSelect === undefined ? {} : { onSelect })}
 			{...(render === undefined ? {} : { render })}
 			className={itemClass}

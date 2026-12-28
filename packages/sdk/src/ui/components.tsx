@@ -42,7 +42,7 @@ export function PluginPage({
 					headingLevel={2}
 					title={title}
 					{...(description == null ? {} : { meta: [description] })}
-					{...(actions == null ? {} : { actions })}
+					{...(actions == null ? {} : { extra: actions })}
 				/>
 			)}
 			{children}

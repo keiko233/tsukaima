@@ -17,11 +17,21 @@ import {
 	DialogContent as UiDialogContent,
 	DialogTitle as UiDialogTitle,
 } from "@ui-sdk/react/dialog";
-import { LoaderCircle, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { LoaderCircle, Search, X } from "lucide-react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+	type KeyboardEvent,
+	type ReactNode,
+	useRef,
+} from "react";
+import { useCompactViewport } from "../lib/hooks/use-compact.ts";
 import { useMessages } from "../lib/i18n.tsx";
 import { cn } from "../lib/utils.ts";
 import { Chip } from "./chip.tsx";
+import { IconButton } from "./icon-button.tsx";
 import { Kbd } from "./kbd.tsx";
 
 export type PaletteGroup = "chats" | "tasks" | "settings" | "library" | "contacts" | "commands";
@@ -64,6 +74,7 @@ export const commandPaletteMessages = {
 	hintSelect: "Select",
 	hintActions: "Actions for selection",
 	actionsBack: "Back to results",
+	close: "Close",
 };
 
 export type CommandPaletteMessages = typeof commandPaletteMessages;
@@ -81,6 +92,10 @@ export interface PaletteItem {
 	title: string;
 	detail?: string;
 	actions?: readonly PaletteItemAction[];
+	/** Provider already matched this item against the query; never filtered out by title/detail. */
+	matched?: boolean;
+	/** Selecting this item does not close the palette (e.g. retry rows). */
+	keepOpen?: boolean;
 	run: () => void;
 }
 
@@ -102,7 +117,7 @@ export function filterPaletteItems(
 	const needle = query.trim().toLowerCase();
 	return items.filter((item) => {
 		if (filter !== "all" && item.group !== filter) return false;
-		if (needle.length === 0) return true;
+		if (needle.length === 0 || item.matched === true) return true;
 		return (
 			item.title.toLowerCase().includes(needle) ||
 			(item.detail?.toLowerCase().includes(needle) ?? false)
@@ -124,6 +139,21 @@ export function groupPaletteItems(
 		return list && list.length > 0 ? [{ group, items: list }] : [];
 	});
 }
+
+/**
+ * Rows from slower groups arrive above the first ones, so the highlight follows the first item
+ * until the operator moves it (C-PAL-02).
+ */
+export function resolvePaletteHighlight(
+	ids: readonly string[],
+	previous: string | null,
+	moved: boolean,
+): string | null {
+	if (moved && previous !== null && ids.includes(previous)) return previous;
+	return ids[0] ?? null;
+}
+
+const HIGHLIGHT_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", "PageUp"]);
 
 const FILTER_LABEL_KEY: Record<PaletteFilter, keyof CommandPaletteMessages> = {
 	all: "filterAll",
@@ -152,9 +182,14 @@ export function CommandPalette({
 	labels,
 }: CommandPaletteProps) {
 	const t = useMessages("commandPalette", commandPaletteMessages, labels);
+	const compact = useCompactViewport();
 	const [filter, setFilter] = useState<PaletteFilter>("all");
 	const [highlightedId, setHighlightedId] = useState<string | null>(null);
 	const [actionTarget, setActionTarget] = useState<PaletteItem | null>(null);
+	const highlightMovedRef = useRef(false);
+	const markHighlightMoved = useCallback(() => {
+		highlightMovedRef.current = true;
+	}, []);
 
 	useEffect(() => {
 		if (!open) {
@@ -167,6 +202,19 @@ export function CommandPalette({
 	const visible = useMemo(() => filterPaletteItems(items, query, filter), [filter, items, query]);
 	const grouped = useMemo(() => groupPaletteItems(visible), [visible]);
 	const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+
+	useEffect(() => {
+		highlightMovedRef.current = false;
+	}, [actionTarget, filter, open, query]);
+
+	useEffect(() => {
+		if (!open) return;
+		const ids =
+			actionTarget !== null
+				? (actionTarget.actions ?? []).map((action) => action.id)
+				: grouped.flatMap((bucket) => bucket.items.map((item) => item.id));
+		setHighlightedId((prev) => resolvePaletteHighlight(ids, prev, highlightMovedRef.current));
+	}, [actionTarget, grouped, open]);
 
 	const handleKeyDown = useCallback(
 		(event: KeyboardEvent<HTMLDivElement>) => {
@@ -210,7 +258,13 @@ export function CommandPalette({
 						if (!actionTarget) onQueryChange(next);
 					}}
 					value={highlightedId}
-					onValueChange={(next) => setHighlightedId(next)}
+					onValueChange={(next) => {
+						if (highlightMovedRef.current) setHighlightedId(next);
+					}}
+					onPointerMoveCapture={markHighlightMoved}
+					onKeyDownCapture={(event) => {
+						if (HIGHLIGHT_KEYS.has(event.key)) markHighlightMoved();
+					}}
 					filter={false}
 					autoHighlight
 					className="flex min-h-0 flex-1 flex-col"
@@ -227,19 +281,24 @@ export function CommandPalette({
 						<CommandInput
 							aria-label={t("placeholder")}
 							placeholder={actionTarget ? actionTarget.title : t("placeholder")}
-							className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-muted-foreground focus-visible:outline-none"
+							className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink placeholder:text-muted-foreground focus-visible:outline-none"
 						/>
-						<Kbd keys="Esc" />
+						{compact ? (
+							<IconButton
+								label={t("close")}
+								icon={<X />}
+								onClick={() => onOpenChange(false)}
+								className="size-11"
+							/>
+						) : (
+							<Kbd keys="Esc" className="touch:hidden" />
+						)}
 					</div>
 
 					{actionTarget === null ? (
 						<div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-5 py-2.5">
 							{PALETTE_FILTERS.map((key) => (
-								<Chip
-									key={key}
-									selected={filter === key}
-									onSelectedChange={() => setFilter(key)}
-								>
+								<Chip key={key} selected={filter === key} onSelectedChange={() => setFilter(key)}>
 									{t(FILTER_LABEL_KEY[key])}
 								</Chip>
 							))}
@@ -250,7 +309,7 @@ export function CommandPalette({
 							<button
 								type="button"
 								onClick={() => setActionTarget(null)}
-								className="rounded-sm px-1.5 py-0.5 text-accent-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+								className="rounded-sm px-1.5 py-0.5 text-accent-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 							>
 								{t("actionsBack")}
 							</button>
@@ -260,7 +319,9 @@ export function CommandPalette({
 					<CommandStatus className="sr-only">
 						{loading
 							? t("loading")
-							: t("resultCount", { count: actionTarget ? (actionTarget.actions?.length ?? 0) : visible.length })}
+							: t("resultCount", {
+									count: actionTarget ? (actionTarget.actions?.length ?? 0) : visible.length,
+								})}
 					</CommandStatus>
 
 					<CommandList className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -275,10 +336,12 @@ export function CommandPalette({
 											action.run();
 											onOpenChange(false);
 										}}
-										className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft"
+										className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
 									>
 										<span className="min-w-0 flex-1 truncate">{action.label}</span>
-										<Kbd keys="Enter" className="hidden group-data-highlighted:inline-flex" />
+										<span className="shrink-0 touch:hidden">
+											<Kbd keys="Enter" className="hidden group-data-highlighted:inline-flex" />
+										</span>
 									</CommandItem>
 								))}
 							</CommandGroup>
@@ -295,9 +358,9 @@ export function CommandPalette({
 											label={item.title}
 											onSelect={() => {
 												item.run();
-												onOpenChange(false);
+												if (item.keepOpen !== true) onOpenChange(false);
 											}}
-											className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft"
+											className="group flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-base text-ink outline-none data-highlighted:bg-accent-soft touch:min-h-11"
 										>
 											<CommandItemIcon className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-4">
 												{item.icon}
@@ -308,10 +371,9 @@ export function CommandPalette({
 													{item.detail}
 												</span>
 											) : null}
-											<Kbd
-												keys="Enter"
-												className="ms-auto hidden group-data-highlighted:inline-flex"
-											/>
+											<span className="ms-auto shrink-0 touch:hidden">
+												<Kbd keys="Enter" className="hidden group-data-highlighted:inline-flex" />
+											</span>
 										</CommandItem>
 									))}
 								</CommandGroup>
@@ -325,7 +387,7 @@ export function CommandPalette({
 						</CommandEmpty>
 					) : null}
 
-					<footer className="flex h-10 shrink-0 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground">
+					<footer className="flex h-10 shrink-0 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground touch:hidden">
 						<span className="inline-flex items-center gap-1.5">
 							<Kbd keys="↑ ↓" />
 							<span>{t("hintSelect")}</span>

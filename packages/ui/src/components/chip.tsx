@@ -72,18 +72,37 @@ export function Chip({
 			if (disabled) return;
 			if (event.key === "Backspace" || event.key === "Delete") {
 				event.preventDefault();
+				const current = event.currentTarget;
+				const group = current.parentElement;
+				const chips = group
+					? Array.from(group.querySelectorAll<HTMLElement>("[data-chip-removable]"))
+					: [];
+				const index = chips.indexOf(current);
+				const nextTarget =
+					(index >= 0 ? chips[index + 1] : undefined) ??
+					(index > 0 ? chips[index - 1] : undefined) ??
+					group;
 				onRemove();
+				queueMicrotask(() => {
+					if (nextTarget && nextTarget.isConnected) {
+						if (!nextTarget.hasAttribute("tabindex") && nextTarget === group) {
+							nextTarget.tabIndex = -1;
+						}
+						nextTarget.focus();
+					}
+				});
 			}
 		};
 
 		return (
 			<span
+				data-chip-removable=""
 				tabIndex={disabled ? -1 : 0}
 				aria-disabled={disabled || undefined}
 				onKeyDown={handleKeyDown}
 				className={cn(
 					sharedClass,
-					"pe-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+					"pe-1.5 touch:pe-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 				)}
 			>
 				{content}
@@ -95,7 +114,7 @@ export function Chip({
 						event.stopPropagation();
 						onRemove();
 					}}
-					className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink"
+					className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-11"
 				>
 					<X aria-hidden="true" className="size-3" />
 				</UiButton>

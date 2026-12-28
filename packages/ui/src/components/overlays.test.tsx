@@ -33,6 +33,7 @@ import {
 	groupPaletteItems,
 	isSaveShortcut,
 	pickActiveSaveBar,
+	resolvePaletteHighlight,
 	resolveToastDuration,
 	type PaletteItem,
 	type SaveBarEntry,
@@ -305,9 +306,13 @@ describe("Toast", () => {
 		};
 
 		let expired = 0;
-		const timer = createUndoTimer(8000, () => {
-			expired += 1;
-		}, clock);
+		const timer = createUndoTimer(
+			8000,
+			() => {
+				expired += 1;
+			},
+			clock,
+		);
 
 		advance(3000);
 		expect(timer.getRemainingMs()).toBe(5000);
@@ -327,15 +332,19 @@ describe("Toast", () => {
 		expect(expired).toBe(1);
 
 		let cancelledExpired = 0;
-		const timer2 = createUndoTimer(8000, () => {
-			cancelledExpired += 1;
-		}, clock);
+		const timer2 = createUndoTimer(
+			8000,
+			() => {
+				cancelledExpired += 1;
+			},
+			clock,
+		);
 		timer2.cancel();
 		advance(20_000);
 		expect(cancelledExpired).toBe(0);
 	});
 
-	test("ToastProvider renders region at bottom center with z-70", () => {
+	test("ToastProvider renders region at bottom center with z-70 and dynamic bottom-chrome offset", () => {
 		const html = renderToString(
 			<ToastProvider>
 				<div>App</div>
@@ -343,7 +352,10 @@ describe("Toast", () => {
 		);
 		expect(html).toContain("App");
 		expect(html).toContain("z-70");
-		expect(html).toContain("bottom-20");
+		expect(html).toContain("--tsukaima-tab-bar-height");
+		expect(html).toContain("--tsukaima-save-bar-height");
+		expect(html).not.toContain("inset-x-0");
+		expect(html).not.toContain("bottom-20");
 		expect(html).not.toContain("flex-col-reverse");
 	});
 });
@@ -371,14 +383,51 @@ describe("SaveBar", () => {
 		);
 		expect(invalid).toContain("1 need attention");
 		expect(invalid).toContain("disabled");
+
+		const invalidCustomMessage = renderToStaticMarkup(
+			<SaveBar
+				dirtyCount={2}
+				message="Draft updated"
+				invalid
+				invalidCount={3}
+				onSave={() => {}}
+				onDiscard={() => {}}
+			/>,
+		);
+		expect(invalidCustomMessage).toContain("Draft updated");
+		expect(invalidCustomMessage).toContain("3 need attention");
+
+		const saving = renderToStaticMarkup(
+			<SaveBar dirtyCount={2} saving onSave={() => {}} onDiscard={() => {}} />,
+		);
+		expect(saving).toContain('aria-busy="true"');
+		// Save button stays focusable (aria-disabled, not HTML disabled) while Discard is disabled.
+		const buttons = saving.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
+		const discardBtn = buttons.find((b) => b.includes("Discard"));
+		const saveBtn = buttons.find((b) => b.includes("Save"));
+		expect(discardBtn).toBeDefined();
+		expect(saveBtn).toBeDefined();
+		expect(discardBtn!).toMatch(/\sdisabled(?:=|\s|>)/);
+		expect(saveBtn!).toContain('aria-busy="true"');
+		expect(saveBtn!).not.toMatch(/\sdisabled(?:=|\s|>)/);
 	});
 
 	test("isSaveShortcut matches Ctrl+S and Cmd+S only", () => {
-		expect(isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toBe(true);
-		expect(isSaveShortcut({ key: "S", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false })).toBe(true);
-		expect(isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: true, shiftKey: false })).toBe(false);
-		expect(isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: false, shiftKey: true })).toBe(false);
-		expect(isSaveShortcut({ key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toBe(false);
+		expect(
+			isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }),
+		).toBe(true);
+		expect(
+			isSaveShortcut({ key: "S", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false }),
+		).toBe(true);
+		expect(
+			isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: true, shiftKey: false }),
+		).toBe(false);
+		expect(
+			isSaveShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: false, shiftKey: true }),
+		).toBe(false);
+		expect(
+			isSaveShortcut({ key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }),
+		).toBe(false);
 	});
 
 	test("pickActiveSaveBar chooses focused surface, else last mounted, and skips bars under open modals", () => {
@@ -430,11 +479,35 @@ describe("CommandPalette", () => {
 		},
 	];
 
-	test("filters by query and group and preserves canonical group order", () => {
+	test("filters by query and group, preserves matched items, and keeps canonical group order", () => {
 		expect(filterPaletteItems(sampleItems, "packing", "all").map((i) => i.id)).toEqual(["chat-1"]);
 		expect(filterPaletteItems(sampleItems, "", "settings").map((i) => i.id)).toEqual(["set-1"]);
+		const withMatched: PaletteItem[] = [
+			...sampleItems,
+			{
+				id: "pre-matched",
+				group: "library",
+				icon: <MessageSquare />,
+				title: "Camp album",
+				matched: true,
+				keepOpen: true,
+				run: () => {},
+			},
+		];
+		expect(filterPaletteItems(withMatched, "zz-unmatched", "all").map((i) => i.id)).toEqual([
+			"pre-matched",
+		]);
+		expect(filterPaletteItems(withMatched, "zz-unmatched", "chats")).toEqual([]);
 		const grouped = groupPaletteItems([sampleItems[2]!, sampleItems[1]!, sampleItems[0]!]);
 		expect(grouped.map((g) => g.group)).toEqual(["chats", "settings", "contacts"]);
+	});
+
+	test("keeps the first item highlighted until the operator moves the highlight", () => {
+		expect(resolvePaletteHighlight(["set-1"], null, false)).toBe("set-1");
+		expect(resolvePaletteHighlight(["chat-1", "set-1"], "set-1", false)).toBe("chat-1");
+		expect(resolvePaletteHighlight(["chat-1", "set-1"], "set-1", true)).toBe("set-1");
+		expect(resolvePaletteHighlight(["chat-1"], "set-1", true)).toBe("chat-1");
+		expect(resolvePaletteHighlight([], "set-1", true)).toBeNull();
 	});
 
 	test("renders empty state when nothing matches query", () => {

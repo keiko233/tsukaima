@@ -70,8 +70,10 @@ export function SegmentedControl<V extends string = string>({
 					value={option.value}
 					{...(option.disabled === undefined ? {} : { disabled: option.disabled })}
 					className={cn(
-						"inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap text-muted-foreground transition-colors duration-120 hover:text-ink touch:h-10",
-						"data-checked:text-ink data-disabled:pointer-events-none data-disabled:opacity-45",
+						"relative inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap text-muted-foreground transition-colors duration-120 hover:text-ink touch:h-10 touch:min-w-11",
+						"after:hidden after:content-[''] touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-0.5 touch:after:block",
+						"data-checked:text-ink data-disabled:pointer-events-none",
+						!disabled && "data-disabled:opacity-45",
 						"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 						size === "sm" ? "h-6 px-2.5 text-xs" : "h-7 px-3 text-sm",
 						fullWidth && "flex-1",

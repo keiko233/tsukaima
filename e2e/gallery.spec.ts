@@ -102,7 +102,7 @@ test.describe("component gallery", () => {
 	}) => {
 		await openGallery(page, "?theme=light&lang=en", "#dialog");
 		const section = page.locator('[data-gallery="Dialog"]');
-		const opener = section.getByRole("button", { name: "Open dialog" });
+		const opener = section.getByRole("button", { name: "Open dialog", exact: true });
 		await opener.focus();
 		await opener.press("Enter");
 

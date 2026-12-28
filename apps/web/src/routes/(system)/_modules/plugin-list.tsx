@@ -119,7 +119,7 @@ export function PluginListPage({
 				<div className="flex flex-col gap-6">
 					<PageHeader
 						title={title}
-						actions={
+						extra={
 							<Input aria-label={m.plugins_search_placeholder()} placeholder={m.plugins_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 						}
 					/>

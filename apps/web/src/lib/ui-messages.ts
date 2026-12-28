@@ -43,6 +43,9 @@ export function buildUiMessages(locale?: Locale): LocaleMessages {
 		runLedger: {
 			stop: m.ui_run_ledger_stop(undefined, opts),
 		},
+		pageHeader: {
+			moreActions: m.ui_menu_more_actions(undefined, opts),
+		},
 		errorState: {
 			retry: m.ui_error_state_retry(undefined, opts),
 			details: m.ui_error_state_details(undefined, opts),
@@ -109,6 +112,7 @@ export function buildUiMessages(locale?: Locale): LocaleMessages {
 			hintSelect: m.ui_palette_hint_select(undefined, opts),
 			hintActions: m.ui_palette_hint_actions(undefined, opts),
 			actionsBack: m.ui_palette_actions_back(undefined, opts),
+			close: m.ui_palette_close(undefined, opts),
 		},
 	};
 }
