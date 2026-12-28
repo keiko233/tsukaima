@@ -11,6 +11,14 @@ import {
 } from "@tsukaima/contracts";
 import type { Logger } from "../logging.ts";
 import { discoverGeminiModels } from "./ai-provider-live-catalog.ts";
+import {
+	AiProviderDiscoveryError,
+	assertDiscoveryConfig,
+	normalizeEndpointUrl,
+	safeHttpFailureCause,
+} from "./ai-provider-key-guard.ts";
+
+export { AiProviderDiscoveryError, assertDiscoveryConfig, normalizeEndpointUrl };
 
 export { syncAiProviderModels } from "./ai-provider-live-catalog.ts";
 export type { SyncAiProviderModelsResult } from "./ai-provider-live-catalog.ts";
@@ -112,56 +120,6 @@ export function readText(value: unknown): string | undefined {
 
 export function readBoolean(value: unknown): boolean | undefined {
 	return typeof value === "boolean" ? value : undefined;
-}
-
-export function normalizeEndpointUrl(baseUrl: string | undefined): string {
-	if (baseUrl === undefined) return "";
-	const trimmed = baseUrl.trim().replace(/\/+$/u, "");
-	if (trimmed.length === 0) return "";
-	try {
-		const parsed = new URL(trimmed);
-		parsed.pathname = parsed.pathname.replace(/\/+$/u, "");
-		if (
-			(parsed.protocol === "https:" && parsed.port === "443") ||
-			(parsed.protocol === "http:" && parsed.port === "80")
-		) {
-			parsed.port = "";
-		}
-		parsed.search = "";
-		parsed.hash = "";
-		return parsed.toString().replace(/\/+$/u, "");
-	} catch {
-		return trimmed;
-	}
-}
-
-export class AiProviderDiscoveryError extends Error {
-	readonly status: number | undefined;
-	readonly reason: "http_error" | "network_error" | "invalid_response" | "missing_config";
-
-	constructor(
-		message: string,
-		options: {
-			readonly status?: number | undefined;
-			readonly reason: "http_error" | "network_error" | "invalid_response" | "missing_config";
-			readonly cause?: unknown;
-		},
-	) {
-		super(message, options.cause === undefined ? undefined : { cause: options.cause });
-		this.name = "AiProviderDiscoveryError";
-		this.status = options.status;
-		this.reason = options.reason;
-	}
-}
-
-function safeHttpFailureCause(status: number): string {
-	if (status === 401) return "unauthorized (check API key)";
-	if (status === 403) return "forbidden";
-	if (status === 404) return "models endpoint not found";
-	if (status === 408) return "request timed out";
-	if (status === 429) return "rate limited";
-	if (status >= 500) return "upstream server error";
-	return `HTTP ${status}`;
 }
 
 function normalizeBaseUrl(baseUrl: string): string {

@@ -68,25 +68,19 @@ import type { Logger } from "../logging.ts";
 import {
 	AiProviderDiscoveryError,
 	DEFAULT_PROVIDER_BASE_URLS,
+	assertDiscoveryConfig,
 	createAiProviderModel,
 	discoverAiProviderModels,
-	normalizeEndpointUrl,
 } from "./ai-provider-discovery.ts";
+import {
+	AiProviderKeyEndpointMismatchError,
+	assertUpsertKeyEndpointMatches,
+	resolveDiscoveryRequest,
+} from "./ai-provider-key-guard.ts";
 import { GeminiLiveInteractionsClient } from "./ai-provider-live-gemini.ts";
 import type { PluginHost } from "./plugin-host.ts";
 
-export { AiProviderDiscoveryError };
-
-export class AiProviderKeyEndpointMismatchError extends Error {
-	readonly code = "STORED_KEY_ENDPOINT_MISMATCH";
-
-	constructor() {
-		super(
-			"Stored API key cannot be used with a changed provider kind or base URL; provide a new key or clear the stored key.",
-		);
-		this.name = "AiProviderKeyEndpointMismatchError";
-	}
-}
+export { AiProviderDiscoveryError, AiProviderKeyEndpointMismatchError };
 
 export const AI_PROVIDERS_META_KEY = "ai-providers:config";
 export const AI_PROVIDERS_OWNER_ID = "ai-providers";
@@ -630,14 +624,12 @@ export class AiProviderRegistry {
 			(candidate) => aiProviderIdFor(candidate.kind, candidate.id) === providerId,
 		);
 		const existingProfile = existingIndex >= 0 ? nextProfiles[existingIndex] : undefined;
-		const hasStoredKey = hasText(this.#stored.apiKeys[providerId]);
-		if (existingProfile !== undefined && hasStoredKey && parsed.apiKey === undefined) {
-			const previousUrl = normalizeEndpointUrl(existingProfile.baseUrl);
-			const nextUrl = normalizeEndpointUrl(profile.baseUrl);
-			if (existingProfile.kind !== profile.kind || previousUrl !== nextUrl) {
-				throw new AiProviderKeyEndpointMismatchError();
-			}
-		}
+		assertUpsertKeyEndpointMatches(
+			existingProfile,
+			hasText(this.#stored.apiKeys[providerId]),
+			profile,
+			parsed.apiKey,
+		);
 		if (existingIndex >= 0) {
 			nextProfiles[existingIndex] = profile;
 		} else {
@@ -692,71 +684,20 @@ export class AiProviderRegistry {
 		const parsed = aiProviderDiscoverInputSchema.parse(input);
 		const profileId = parsed.profileId ?? "default";
 		const targetProviderId = aiProviderIdFor(parsed.kind, profileId);
-		const effective = this.#effectiveProfiles().find(
-			(entry) => entry.providerId === targetProviderId,
-		);
-		const savedWithSameId =
-			effective === undefined
-				? this.#effectiveProfiles().find(
-						(entry) => entry.profile.id === profileId && entry.apiKeySource === "stored",
-					)
-				: undefined;
-		const usingStoredKey = parsed.apiKey === undefined && effective?.apiKeySource === "stored";
-		const requestedBaseUrl =
-			parsed.baseUrl ??
-			effective?.profile.baseUrl ??
-			(parsed.kind === "openai-compatible"
-				? hasText(this.#env.TSUKAIMA_OPENAI_BASE_URL)
-					? this.#env.TSUKAIMA_OPENAI_BASE_URL.trim()
-					: undefined
-				: DEFAULT_PROVIDER_BASE_URLS[parsed.kind]);
-		// GAP-24 / P-SE-50: never send a stored key to a changed kind or base URL.
-		if (parsed.apiKey === undefined) {
-			if (savedWithSameId !== undefined) {
-				throw new AiProviderKeyEndpointMismatchError();
-			}
-			if (usingStoredKey && effective !== undefined) {
-				const savedNormalized = normalizeEndpointUrl(
-					effective.profile.baseUrl ??
-						(effective.profile.kind === "openai-compatible"
-							? undefined
-							: DEFAULT_PROVIDER_BASE_URLS[effective.profile.kind]),
-				);
-				const nextNormalized = normalizeEndpointUrl(requestedBaseUrl);
-				if (
-					parsed.kind !== effective.profile.kind ||
-					(parsed.baseUrl !== undefined && savedNormalized !== nextNormalized)
-				) {
-					throw new AiProviderKeyEndpointMismatchError();
-				}
-			}
-		}
-		const baseUrl = requestedBaseUrl;
-		const apiKey =
-			parsed.apiKey ??
-			(effective?.hasApiKey === true ? effective.apiKey : undefined) ??
-			this.#envApiKeyFor(parsed.kind);
-		if (!hasText(apiKey)) {
-			throw new AiProviderDiscoveryError(
-				`API key is required to discover models for ${parsed.kind}`,
-				{ reason: "missing_config" },
-			);
-		}
-		if (parsed.kind === "openai-compatible" && !hasText(baseUrl)) {
-			throw new AiProviderDiscoveryError(
-				"Base URL is required to discover models for openai-compatible",
-				{ reason: "missing_config" },
-			);
-		}
-		const canSendSavedHeaders =
-			effective?.profile.defaultHeaders !== undefined &&
-			(parsed.baseUrl === undefined ||
-				normalizeEndpointUrl(parsed.baseUrl) === normalizeEndpointUrl(effective.profile.baseUrl));
+		const { apiKey, baseUrl, headers } = resolveDiscoveryRequest({
+			envApiKey: this.#envApiKeyFor(parsed.kind),
+			envBaseUrl: this.#env.TSUKAIMA_OPENAI_BASE_URL,
+			parsed,
+			profileId,
+			profiles: this.#effectiveProfiles(),
+			targetProviderId,
+		});
+		const trimmedKey = assertDiscoveryConfig(parsed.kind, apiKey, baseUrl);
 		return await discoverAiProviderModels({
-			apiKey: apiKey.trim(),
+			apiKey: trimmedKey,
 			...(baseUrl === undefined ? {} : { baseUrl }),
 			fetch: this.#fetch,
-			...(canSendSavedHeaders ? { headers: effective.profile.defaultHeaders } : {}),
+			...(headers === undefined ? {} : { headers }),
 			kind: parsed.kind,
 			logger: this.#logger,
 			...(parsed.probeEmbeddings === undefined ? {} : { probeEmbeddings: parsed.probeEmbeddings }),
