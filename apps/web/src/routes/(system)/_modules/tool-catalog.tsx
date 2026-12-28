@@ -1,264 +1,59 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { TOOL_COMPRESSION_MAX_DESCRIPTION_CHARS, type ToolCatalogEntry } from "@tsukaima/contracts";
+import { Search } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { ToolCatalogEntry } from "@tsukaima/contracts";
 import {
 	Button,
-	Disclosure,
-	DisclosurePanel,
-	DisclosureTrigger,
-	SettingsGroup,
+	Chip,
+	EmptyState,
+	Input,
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
 	Switch,
-	cn,
+	Table,
+	TextLink,
+	Toolbar,
+	type TableColumn,
 } from "@tsukaima/ui";
-import { RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
-import { useId, useMemo, useState, type ReactNode } from "react";
-import { orpc } from "@/lib/api";
-import { errorMessage, useToast } from "@/lib/toast";
+import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import {
-	Badge,
 	SOURCE_FILTER_LABEL,
 	SOURCE_FILTERS,
 	SOURCE_LABEL,
-	SpawnNotice,
 	STATUS_FILTER_LABEL,
 	STATUS_FILTERS,
-	STATUS_LABEL,
-	SURFACE_LABEL,
 	formatAmount,
-	inputClass,
-	sectionLabelClass,
-	textareaClass,
-	useToolInvalidation,
 	type SourceFilter,
 	type StatusFilter,
 } from "./tool-compression-shared";
+import { ToolStatusBadge } from "./tool-detail-inspector";
 
-function FilterSelect<Value extends string>({
-	children,
-	id,
-	label,
-	onChange,
-	value,
-}: {
-	children: ReactNode;
-	id: string;
-	label: string;
-	onChange: (value: Value) => void;
-	value: Value;
-}) {
-	return (
-		<div className="flex flex-col gap-1">
-			<label className={sectionLabelClass} htmlFor={id}>
-				{label}
-			</label>
-			<Select value={value} onValueChange={onChange}>
-				<SelectTrigger className="w-full" id={id}>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>{children}</SelectContent>
-			</Select>
-		</div>
-	);
-}
-
-function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
-	const toast = useToast();
-	const invalidate = useToolInvalidation();
-	const [draft, setDraft] = useState<string | null>(null);
-	const id = useId();
-	const value = draft ?? tool.compressedDescription ?? "";
-	const dirty = draft !== null && draft !== (tool.compressedDescription ?? "");
-	const canReset = tool.compressedDescription !== null;
-	const save = useMutation(
-		orpc.admin.tools.saveOverride.mutationOptions({
-			onError: (error) =>
-				toast.error(m.tools_compression_rewrite_save_failed(), {
-					description: errorMessage(error),
-				}),
-			onSuccess: async () => {
-				setDraft(null);
-				toast.success(m.tools_compression_rewrite_saved());
-				await invalidate();
-			},
-		}),
-	);
-	const reset = useMutation(
-		orpc.admin.tools.resetOverride.mutationOptions({
-			onError: (error) =>
-				toast.error(m.tools_compression_rewrite_reset_failed(), {
-					description: errorMessage(error),
-				}),
-			onSuccess: async () => {
-				setDraft(null);
-				toast.success(m.tools_compression_rewrite_reset());
-				await invalidate();
-			},
-		}),
-	);
-	const toggle = useMutation(
-		orpc.admin.tools.toggleOverride.mutationOptions({
-			onError: (error) =>
-				toast.error(m.tools_compression_override_failed(), {
-					description: errorMessage(error),
-				}),
-			onSuccess: invalidate,
-		}),
-	);
-	const spawn = useMutation(
-		orpc.admin.tools.spawnCompress.mutationOptions({
-			onError: (error) =>
-				toast.error(m.tools_compression_spawn_failed(), {
-					description: errorMessage(error),
-				}),
-			onSuccess: async (output) => {
-				toast.success(m.tools_compression_spawned(), {
-					description: <SpawnNotice output={output} />,
-				});
-				await invalidate();
-			},
-		}),
-	);
-
-	return (
-		<Disclosure className="border-b border-border last:border-b-0">
-			<DisclosureTrigger>
-				<span className="flex min-w-0 flex-col gap-1.5">
-					<span className="flex min-w-0 flex-wrap items-center gap-2">
-						<span className="truncate font-mono text-sm text-ink">{tool.name}</span>
-						<span className="truncate text-xs text-muted-foreground">
-							{SOURCE_LABEL[tool.sourceKind]()} · {tool.sourceLabel}
-						</span>
-						{tool.status === "stale" ? (
-							<Badge tone="warning">{STATUS_LABEL[tool.status]()}</Badge>
-						) : null}
-						{tool.deferred ? <Badge tone="muted">{m.tools_compression_deferred()}</Badge> : null}
-						<Badge tone="muted">{SURFACE_LABEL[tool.surface]()}</Badge>
-					</span>
-					<span className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground tabular-nums">
-						<span>
-							{formatAmount(tool.originalTokens)} → {formatAmount(tool.effectiveTokens)}
-						</span>
-						{tool.savedTokens > 0 ? (
-							<span>
-								{m.tools_compression_tokens_saved({ count: formatAmount(tool.savedTokens) })}
-							</span>
-						) : null}
-					</span>
-				</span>
-			</DisclosureTrigger>
-			<DisclosurePanel>
-				<div className="flex flex-col gap-4">
-					<div className="flex flex-col gap-2">
-						<div className="flex flex-wrap items-baseline justify-between gap-2">
-							<h4 className={sectionLabelClass}>{m.tools_compression_original_description()}</h4>
-							<span className="text-xs text-muted-foreground tabular-nums">
-								{m.tools_compression_original_size({
-									chars: formatAmount(tool.originalChars),
-									tokens: formatAmount(tool.originalTokens),
-								})}
-							</span>
-						</div>
-						<pre className="max-h-52 overflow-auto rounded-md border border-border bg-card p-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-muted-foreground">
-							{tool.originalDescription}
-						</pre>
-						<h4 className={sectionLabelClass}>{m.tools_compression_parameters()}</h4>
-						{tool.parametersSummary === undefined ? (
-							<p className="text-xs text-muted-foreground">
-								{m.tools_compression_no_parameters()}
-							</p>
-						) : (
-							<pre className="max-h-40 overflow-auto rounded-md border border-border bg-card p-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-muted-foreground">
-								{tool.parametersSummary}
-							</pre>
-						)}
-					</div>
-					<div className="flex flex-col gap-2">
-						{tool.status === "stale" ? (
-							<p className="text-xs text-warning">{m.tools_compression_stale_hint()}</p>
-						) : null}
-						{tool.compressedDescription !== null && !tool.overrideEnabled ? (
-							<p className="text-xs text-muted-foreground">{m.tools_compression_disabled_hint()}</p>
-						) : null}
-						<div className="flex flex-wrap items-baseline justify-between gap-2">
-							<label className={sectionLabelClass} htmlFor={`${id}-compressed`}>
-								{m.tools_compression_compressed_description()}
-							</label>
-							<span className="text-xs text-muted-foreground tabular-nums">
-								{m.tools_compression_char_count({
-									count: value.length,
-									max: TOOL_COMPRESSION_MAX_DESCRIPTION_CHARS,
-								})}
-							</span>
-						</div>
-						<textarea
-							className={cn(textareaClass, "min-h-32 font-mono")}
-							id={`${id}-compressed`}
-							maxLength={TOOL_COMPRESSION_MAX_DESCRIPTION_CHARS}
-							placeholder={m.tools_compression_compressed_placeholder()}
-							value={value}
-							onChange={(event) => setDraft(event.target.value)}
-						/>
-						{tool.compressedDescription === null && !dirty ? (
-							<p className="text-xs text-muted-foreground">
-								{m.tools_compression_no_override()}
-							</p>
-						) : null}
-						<label className="flex items-center gap-2 text-sm text-ink">
-							<Switch
-								checked={tool.overrideEnabled}
-								disabled={tool.compressedDescription === null || toggle.isPending}
-								onCheckedChange={(checked) =>
-									toggle.mutate({ enabled: checked, toolName: tool.name })
-								}
-							/>
-							<span>{m.tools_compression_override_enabled()}</span>
-						</label>
-					</div>
-					<div className="flex flex-wrap items-center gap-2 pt-1">
-						<Button variant="primary" disabled={!dirty || value.trim().length === 0} leadingIcon={<Save />} loading={save.isPending} size="sm" onClick={() =>
-								save.mutate({ compressedDescription: value.trim(), toolName: tool.name })
-							}>
-							{m.tools_compression_save_rewrite()}
-						</Button>
-						<Button disabled={!canReset} leadingIcon={<RotateCcw />} loading={reset.isPending} size="sm" variant="secondary" onClick={() => reset.mutate({ toolName: tool.name })}>
-							{m.tools_compression_reset_rewrite()}
-						</Button>
-						<Button leadingIcon={<Sparkles />} loading={spawn.isPending} size="sm" variant="secondary" onClick={() => spawn.mutate({ toolNames: [tool.name] })}>
-							{m.tools_compression_compress_agent()}
-						</Button>
-					</div>
-				</div>
-			</DisclosurePanel>
-		</Disclosure>
-	);
+export interface ToolCatalogProps {
+	readonly tools: readonly ToolCatalogEntry[];
+	readonly selectedName: string | null;
+	readonly compact: boolean;
+	readonly disabled: boolean;
+	readonly onSelectTool: (name: string) => void;
+	readonly onToggleOverride: (toolName: string, enabled: boolean) => void;
 }
 
 export function ToolCatalog({
-	checking,
-	onCheck,
-	onSpawnPending,
-	pendingCount,
-	spawningPending,
 	tools,
-}: {
-	checking: boolean;
-	onCheck: () => void;
-	onSpawnPending: () => void;
-	pendingCount: number;
-	spawningPending: boolean;
-	tools: readonly ToolCatalogEntry[];
-}) {
-	const id = useId();
+	selectedName,
+	compact,
+	disabled,
+	onSelectTool,
+	onToggleOverride,
+}: ToolCatalogProps) {
 	const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 	const [query, setQuery] = useState("");
+
 	const filtered = useMemo(() => {
 		const needle = query.trim().toLowerCase();
 		return tools.filter((tool) => {
@@ -276,78 +71,222 @@ export function ToolCatalog({
 		});
 	}, [query, sourceFilter, statusFilter, tools]);
 
-	return (
-		<SettingsGroup
-		
-			actions={
-				<div className="flex flex-wrap items-center gap-2">
-					<Button leadingIcon={<RefreshCw />} loading={checking} size="sm" variant="secondary" onClick={onCheck}>
-						{checking
-							? m.tools_compression_checking_updates()
-							: m.tools_compression_check_updates()}
-					</Button>
-					<Button disabled={pendingCount === 0} leadingIcon={<Sparkles />} loading={spawningPending} size="sm" variant="secondary" onClick={onSpawnPending}>
-						{spawningPending ? m.tools_compression_spawning() : m.tools_compression_spawn_pending()}
-					</Button>
-				</div>
-			}
-			title={m.tools_compression_catalog_title()}
-		>
-			<div className="grid gap-3 border-b border-border py-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
-				<FilterSelect
-					id={`${id}-source`}
-					label={m.tools_compression_filter_source()}
-					value={sourceFilter}
-					onChange={setSourceFilter}
+	const columns: TableColumn<ToolCatalogEntry>[] = [
+		{
+			id: "name",
+			header: m.settings_tools_col_name(),
+			cell: (tool) => (
+				<TextLink
+					onClick={(event) => {
+						event.stopPropagation();
+						onSelectTool(tool.name);
+					}}
+					className="h-auto p-0 text-start font-mono text-sm font-medium break-all text-ink no-underline hover:underline"
 				>
-					{SOURCE_FILTERS.map((filter) => (
-						<SelectItem key={filter} value={filter}>
-							{SOURCE_FILTER_LABEL[filter]()}
-						</SelectItem>
-					))}
-				</FilterSelect>
-				<FilterSelect
-					id={`${id}-status`}
-					label={m.tools_compression_filter_status()}
-					value={statusFilter}
-					onChange={setStatusFilter}
-				>
-					{STATUS_FILTERS.map((filter) => (
-						<SelectItem key={filter} value={filter}>
-							{STATUS_FILTER_LABEL[filter]()}
-						</SelectItem>
-					))}
-				</FilterSelect>
-				<div className="flex flex-col gap-1">
-					<label className={sectionLabelClass} htmlFor={`${id}-search`}>
-						{m.tools_compression_filter_search()}
-					</label>
-					<input
-						className={inputClass}
-						id={`${id}-search`}
-						placeholder={m.tools_compression_search_placeholder()}
-						type="search"
-						value={query}
-						onChange={(event) => setQuery(event.target.value)}
+					{tool.name}
+				</TextLink>
+			),
+		},
+		{
+			id: "source",
+			header: m.settings_tools_col_source(),
+			width: "160px",
+			cell: (tool) => (
+				<span className="text-xs text-muted-foreground">
+					{SOURCE_LABEL[tool.sourceKind]()} · {tool.sourceLabel}
+				</span>
+			),
+		},
+		{
+			id: "original",
+			header: m.settings_tools_col_original(),
+			width: "84px",
+			align: "end",
+			cell: (tool) => (
+				<span className="font-mono text-xs text-muted-foreground tabular-nums">
+					{formatAmount(tool.originalTokens)}
+				</span>
+			),
+		},
+		{
+			id: "compressed",
+			header: m.settings_tools_col_compressed(),
+			width: "96px",
+			align: "end",
+			cell: (tool) => (
+				<span className="font-mono text-xs text-ink tabular-nums">
+					{formatAmount(tool.effectiveTokens)}
+				</span>
+			),
+		},
+		{
+			id: "status",
+			header: m.settings_tools_col_status(),
+			width: "120px",
+			cell: (tool) => <ToolStatusBadge tool={tool} />,
+		},
+		{
+			id: "enabled",
+			header: m.settings_tools_col_use(),
+			width: "88px",
+			align: "end",
+			cell: (tool) => (
+				<div className="inline-flex justify-end" onClick={(event) => event.stopPropagation()}>
+					<Switch
+						aria-label={`${m.settings_tools_col_use()} ${tool.name}`}
+						checked={tool.overrideEnabled}
+						disabled={disabled || tool.compressedDescription === null}
+						onCheckedChange={(enabled) => onToggleOverride(tool.name, enabled)}
 					/>
 				</div>
+			),
+		},
+	];
+
+	const clearFilters = () => {
+		setSourceFilter("all");
+		setStatusFilter("all");
+		setQuery("");
+	};
+
+	const isFiltered = sourceFilter !== "all" || statusFilter !== "all" || query.trim().length > 0;
+
+	return (
+		<section className="flex flex-col gap-3">
+			<h2 className="text-base font-semibold text-ink">{m.tools_compression_catalog_title()}</h2>
+
+			<div className="overflow-hidden rounded-xl border border-border bg-card">
+				<Toolbar
+					label={m.tools_compression_catalog_title()}
+					leading={
+						<div className="flex flex-wrap items-center gap-2">
+							<Select value={sourceFilter} onValueChange={setSourceFilter}>
+								<SelectTrigger
+									size="sm"
+									aria-label={m.tools_compression_filter_source()}
+									className="w-32"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{SOURCE_FILTERS.map((filter) => (
+										<SelectItem key={filter} value={filter}>
+											{SOURCE_FILTER_LABEL[filter]()}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<span aria-hidden="true" className="h-5 w-px bg-border max-sm:hidden" />
+							<div
+								role="group"
+								aria-label={m.tools_compression_filter_status()}
+								className="flex flex-wrap gap-1.5"
+							>
+								{STATUS_FILTERS.map((filter) => (
+									<Chip
+										key={filter}
+										selected={statusFilter === filter}
+										onSelectedChange={() => setStatusFilter(filter)}
+									>
+										{STATUS_FILTER_LABEL[filter]()}
+									</Chip>
+								))}
+							</div>
+							<Input
+								type="search"
+								size="sm"
+								value={query}
+								onValueChange={setQuery}
+								aria-label={m.tools_compression_filter_search()}
+								placeholder={m.tools_compression_search_placeholder()}
+								leadingIcon={<Search aria-hidden="true" />}
+								className="w-48 max-sm:w-full"
+							/>
+						</div>
+					}
+					trailing={
+						<span className="tabular-nums">
+							{m.tools_compression_catalog_count({
+								shown: filtered.length,
+								total: tools.length,
+							})}
+						</span>
+					}
+				/>
+
+				{filtered.length === 0 ? (
+					<EmptyState
+						title={
+							tools.length === 0
+								? m.tools_compression_catalog_empty_all()
+								: m.tools_compression_catalog_empty()
+						}
+						action={
+							isFiltered ? (
+								<Button size="sm" variant="secondary" onClick={clearFilters}>
+									{m.settings_search_clear()}
+								</Button>
+							) : undefined
+						}
+					/>
+				) : compact ? (
+					<ul>
+						{filtered.map((tool) => {
+							const selected = selectedName === tool.name;
+							return (
+								<li
+									key={`${tool.sourceKind}:${tool.sourceId}:${tool.name}`}
+									data-selected={selected || undefined}
+									onClick={() => onSelectTool(tool.name)}
+									className={cn(
+										"flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0",
+										selected && "bg-accent-soft",
+									)}
+								>
+									<div className="flex items-start justify-between gap-2">
+										<div className="min-w-0 flex-1">
+											<TextLink
+												onClick={(event) => {
+													event.stopPropagation();
+													onSelectTool(tool.name);
+												}}
+												className="h-auto p-0 text-start font-mono text-sm font-medium break-all text-ink no-underline"
+											>
+												{tool.name}
+											</TextLink>
+											<div className="text-xs text-muted-foreground">
+												{SOURCE_LABEL[tool.sourceKind]()} · {tool.sourceLabel}
+											</div>
+										</div>
+										<Switch
+											aria-label={`${m.settings_tools_col_use()} ${tool.name}`}
+											checked={tool.overrideEnabled}
+											disabled={disabled || tool.compressedDescription === null}
+											onCheckedChange={(enabled) => onToggleOverride(tool.name, enabled)}
+										/>
+									</div>
+									<div className="flex items-center justify-between gap-2">
+										<span className="font-mono text-xs text-muted-foreground tabular-nums">
+											{formatAmount(tool.originalTokens)} → {formatAmount(tool.effectiveTokens)}
+										</span>
+										<ToolStatusBadge tool={tool} />
+									</div>
+								</li>
+							);
+						})}
+					</ul>
+				) : (
+					<Table
+						label={m.tools_compression_catalog_title()}
+						columns={columns}
+						rows={filtered}
+						rowKey={(tool) => tool.name}
+						{...(selectedName === null ? {} : { selectedKey: selectedName })}
+						onRowActivate={(tool) => onSelectTool(tool.name)}
+						className="rounded-none border-0"
+					/>
+				)}
 			</div>
-			<p className="border-b border-border py-2 font-mono text-xs text-muted-foreground tabular-nums">
-				{m.tools_compression_catalog_count({ shown: filtered.length, total: tools.length })}
-			</p>
-			{filtered.length === 0 ? (
-				<p className="py-6 text-sm text-muted-foreground">
-					{tools.length === 0
-						? m.tools_compression_catalog_empty_all()
-						: m.tools_compression_catalog_empty()}
-				</p>
-			) : (
-				<div>
-					{filtered.map((tool) => (
-						<ToolRow key={`${tool.sourceKind}:${tool.sourceId}:${tool.name}`} tool={tool} />
-					))}
-				</div>
-			)}
-		</SettingsGroup>
+		</section>
 	);
 }

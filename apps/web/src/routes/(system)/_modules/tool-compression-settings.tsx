@@ -1,151 +1,147 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useCallback, useId, useState } from "react";
 import type { ToolCompressionAlert, ToolCompressionSettings } from "@tsukaima/contracts";
 import {
-	Button,
-	SettingsGroup,
+	Banner,
+	KeyValue,
+	PreferenceRow,
+	SaveBar,
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-	PreferenceRow,
-	SaveBar,
-	cn,
+	SettingsGroup,
+	Textarea,
+	useUnsavedChanges,
 } from "@tsukaima/ui";
-import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
-import { useId, useState } from "react";
-import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
-import { ToolCatalog } from "./tool-catalog";
 import {
 	NumberRow,
-	SpawnNotice,
 	SwitchRow,
 	formatAmount,
 	formatDateOr,
-	textareaClass,
 	useToolInvalidation,
 } from "./tool-compression-shared";
 
-function AlertBanner({
-	alert,
-	checking,
-	onCheck,
-	onSpawn,
-	spawning,
-}: {
-	alert: ToolCompressionAlert;
-	checking: boolean;
-	onCheck: () => void;
-	onSpawn: () => void;
-	spawning: boolean;
-}) {
+export function ToolCompressionBanner({ alert }: { readonly alert: ToolCompressionAlert }) {
 	if (alert.staleCount === 0 && alert.uncompressedLongCount === 0) return null;
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3">
-			<p className="flex min-w-0 items-start gap-2 text-sm text-warning">
-				<AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-				<span>
-					{m.tools_compression_alert_body({
-						stale: alert.staleCount,
-						uncompressed: alert.uncompressedLongCount,
-					})}
-				</span>
-			</p>
-			<div className="flex flex-wrap gap-2">
-				<Button leadingIcon={<RefreshCw />} loading={checking} size="sm" variant="secondary" onClick={onCheck}>
-					{checking ? m.tools_compression_checking_updates() : m.tools_compression_check_updates()}
-				</Button>
-				<Button variant="primary" leadingIcon={<Sparkles />} loading={spawning} size="sm" onClick={onSpawn}>
-					{spawning ? m.tools_compression_spawning() : m.tools_compression_spawn_pending()}
-				</Button>
-			</div>
-		</div>
+		<Banner
+			tone="info"
+			variant="block"
+			title={m.tools_compression_alert_body({
+				stale: alert.staleCount,
+				uncompressed: alert.uncompressedLongCount,
+			})}
+		/>
 	);
 }
 
-function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+export function ToolCompressionFigures({ alert }: { readonly alert: ToolCompressionAlert }) {
 	return (
-		<span className="text-muted-foreground">
-			{label} <span className={cn("font-mono tabular-nums", warn ? "text-warning" : "text-ink")}>{value}</span>
-		</span>
-	);
-}
-
-function AlertSummary({ alert }: { alert: ToolCompressionAlert }) {
-	return (
-		<div className="flex flex-col gap-1.5 text-xs">
-			<div className="flex flex-wrap gap-x-4 gap-y-1">
-				<Stat label={m.tools_compression_stat_saved()} value={formatAmount(alert.totalSavedTokens)} />
-				<Stat
-					label={m.tools_compression_stat_pending()}
-					value={formatAmount(alert.pendingToolsCount)}
-					warn={alert.pendingToolsCount > 0}
-				/>
-				<Stat
-					label={m.tools_compression_stat_stale()}
-					value={formatAmount(alert.staleCount)}
-					warn={alert.staleCount > 0}
-				/>
-				<Stat
-					label={m.tools_compression_stat_last_checked()}
-					value={formatDateOr(alert.lastCheckedAt, m.tools_compression_never())}
-				/>
-				<Stat
-					label={m.tools_compression_stat_next_run()}
-					value={formatDateOr(alert.scheduleNextRunAt, m.tools_compression_not_scheduled())}
-				/>
-				<Stat
-					label={m.tools_compression_stat_hook_events()}
-					value={formatAmount(alert.hookEventsCount)}
+		<SettingsGroup>
+			<div className="px-4 py-1">
+				<KeyValue
+					className="border-t-0"
+					items={[
+						{
+							id: "saved",
+							label: m.tools_compression_stat_saved(),
+							value: formatAmount(alert.totalSavedTokens),
+							mono: true,
+						},
+						{
+							id: "pending",
+							label: m.tools_compression_stat_pending(),
+							value: formatAmount(alert.pendingToolsCount),
+							mono: true,
+						},
+						{
+							id: "stale",
+							label: m.tools_compression_stat_stale(),
+							value: formatAmount(alert.staleCount),
+							mono: true,
+						},
+						{
+							id: "lastChecked",
+							label: m.tools_compression_stat_last_checked(),
+							value: formatDateOr(alert.lastCheckedAt, m.tools_compression_never()),
+						},
+						{
+							id: "nextRun",
+							label: m.tools_compression_stat_next_run(),
+							value: formatDateOr(alert.scheduleNextRunAt, m.tools_compression_not_scheduled()),
+						},
+						{
+							id: "hooks",
+							label: m.tools_compression_stat_hook_events(),
+							value: formatAmount(alert.hookEventsCount),
+							mono: true,
+						},
+					]}
 				/>
 			</div>
 			{alert.lastSpawnedSessionId === null ? null : (
-				<p className="text-muted-foreground">
-					{m.tools_compression_last_spawned()}
-					{alert.lastSpawnedAt === null ? null : (
-						<span> · {formatDateTime(alert.lastSpawnedAt)}</span>
-					)}
-					<span> · </span>
+				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+					<span>
+						{m.tools_compression_last_spawned()}
+						{alert.lastSpawnedAt === null ? "" : ` · ${formatDateTime(alert.lastSpawnedAt)}`}
+					</span>
 					<Link
-						className="text-accent-ink underline-offset-4 hover:underline"
+						className="font-medium text-accent-ink underline-offset-4 hover:underline"
 						params={{ sessionId: alert.lastSpawnedSessionId }}
 						to="/workspace/$sessionId"
 					>
 						{m.tools_compression_open_session()}
 					</Link>
-				</p>
+				</div>
 			)}
-		</div>
+		</SettingsGroup>
 	);
 }
 
-function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettings }) {
+export function CompressionSettingsForm({
+	settings,
+	onDirtyChange,
+}: {
+	readonly settings: ToolCompressionSettings;
+	readonly onDirtyChange?: (dirty: boolean) => void;
+}) {
 	const toast = useToast();
 	const invalidate = useToolInvalidation();
+	const { disconnected } = useConnection();
 	const [draft, setDraft] = useState<ToolCompressionSettings | null>(null);
 	const current = draft ?? settings;
 	const id = useId();
+
 	const update = useMutation(
-		orpc.admin.tools.updateSettings.mutationOptions({
+		orpcUpdateSettingsMutationOptions({
 			onError: (error) =>
 				toast.error(m.tools_compression_settings_save_failed(), {
 					description: errorMessage(error),
 				}),
 			onSuccess: async () => {
 				setDraft(null);
+				onDirtyChange?.(false);
 				toast.success(m.tools_compression_settings_saved());
 				await invalidate();
 			},
 		}),
 	);
-	const updateDraft = (patch: Partial<ToolCompressionSettings>) =>
-		setDraft({ ...current, ...patch });
+
+	const updateDraft = (patch: Partial<ToolCompressionSettings>) => {
+		const next = { ...current, ...patch };
+		setDraft(next);
+		onDirtyChange?.(true);
+	};
+
 	const minCharsValid =
 		Number.isInteger(current.minDescriptionChars) &&
 		current.minDescriptionChars >= 40 &&
@@ -154,10 +150,45 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 		Number.isInteger(current.scheduleIntervalMinutes) &&
 		current.scheduleIntervalMinutes >= 5 &&
 		current.scheduleIntervalMinutes <= 43_200;
+	const invalid = !minCharsValid || !intervalValid;
 	const hint = current.targetPromptHint ?? "";
+	const dirtyCount = draft === null ? 0 : 1;
+
+	const handleSave = useCallback(async (): Promise<boolean> => {
+		if (invalid) return false;
+		try {
+			await update.mutateAsync({
+				enabled: current.enabled,
+				hookTriggerOnNewTools: current.hookTriggerOnNewTools,
+				minDescriptionChars: current.minDescriptionChars,
+				onToolsUpdated: current.onToolsUpdated,
+				scheduleAutoCompress: current.scheduleAutoCompress,
+				scheduleEnabled: current.scheduleEnabled,
+				scheduleIntervalMinutes: current.scheduleIntervalMinutes,
+				scope: current.scope,
+				targetPromptHint: hint.trim().length === 0 ? null : hint.trim(),
+			});
+			return true;
+		} catch {
+			return false;
+		}
+	}, [current, hint, invalid, update]);
+
+	const handleDiscard = useCallback(() => {
+		setDraft(null);
+		onDirtyChange?.(false);
+	}, [onDirtyChange]);
+
+	useUnsavedChanges({
+		dirty: dirtyCount > 0,
+		name: m.tools_compression_settings_title(),
+		count: dirtyCount,
+		save: handleSave,
+		discard: handleDiscard,
+	});
 
 	return (
-		<div className="flex flex-col gap-7">
+		<div className="flex flex-col gap-6">
 			<SettingsGroup title={m.tools_compression_settings_title()}>
 				<SwitchRow
 					checked={current.enabled}
@@ -165,23 +196,14 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					onChange={(checked) => updateDraft({ enabled: checked })}
 				/>
 				<PreferenceRow htmlFor={`${id}-scope`} label={m.tools_compression_scope()}>
-					<Select
-						value={current.scope}
-						onValueChange={(value) => updateDraft({ scope: value })}
-					>
-						<SelectTrigger className="w-full" id={`${id}-scope`}>
+					<Select value={current.scope} onValueChange={(value) => updateDraft({ scope: value })}>
+						<SelectTrigger id={`${id}-scope`} className="w-44">
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="mcp">
-								{m.tools_compression_scope_mcp()}
-							</SelectItem>
-							<SelectItem value="plugin">
-								{m.tools_compression_scope_plugin()}
-							</SelectItem>
-							<SelectItem value="all">
-								{m.tools_compression_scope_all()}
-							</SelectItem>
+							<SelectItem value="mcp">{m.tools_compression_scope_mcp()}</SelectItem>
+							<SelectItem value="plugin">{m.tools_compression_scope_plugin()}</SelectItem>
+							<SelectItem value="all">{m.tools_compression_scope_all()}</SelectItem>
 						</SelectContent>
 					</Select>
 				</PreferenceRow>
@@ -194,8 +216,6 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					value={current.minDescriptionChars}
 					onChange={(value) => updateDraft({ minDescriptionChars: value })}
 				/>
-			</SettingsGroup>
-			<SettingsGroup title={m.tools_compression_hooks_title()}>
 				<PreferenceRow
 					hint={m.tools_compression_on_updated_hint()}
 					hintId={`${id}-on-updated-hint`}
@@ -208,18 +228,14 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					>
 						<SelectTrigger
 							aria-describedby={`${id}-on-updated-hint`}
-							className="w-full"
 							id={`${id}-on-updated`}
+							className="w-48"
 						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="notify_only">
-								{m.tools_compression_hook_notify()}
-							</SelectItem>
-							<SelectItem value="auto_compress">
-								{m.tools_compression_hook_auto()}
-							</SelectItem>
+							<SelectItem value="notify_only">{m.tools_compression_hook_notify()}</SelectItem>
+							<SelectItem value="auto_compress">{m.tools_compression_hook_auto()}</SelectItem>
 						</SelectContent>
 					</Select>
 				</PreferenceRow>
@@ -228,8 +244,6 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					label={m.tools_compression_hook_new_tools()}
 					onChange={(checked) => updateDraft({ hookTriggerOnNewTools: checked })}
 				/>
-			</SettingsGroup>
-			<SettingsGroup title={m.tools_compression_schedule_title()}>
 				<SwitchRow
 					checked={current.scheduleEnabled}
 					label={m.tools_compression_schedule_enabled()}
@@ -250,18 +264,20 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					label={m.tools_compression_schedule_auto()}
 					onChange={(checked) => updateDraft({ scheduleAutoCompress: checked })}
 				/>
-			</SettingsGroup>
-			<SettingsGroup title={m.tools_compression_hint_label()}>
-				<div className="py-3">
-					<textarea
-						aria-label={m.tools_compression_hint_label()}
-						aria-describedby={`${id}-hint-help`}
-						className={cn(textareaClass, "min-h-24")}
+				<div className="border-t border-border px-4 py-3">
+					<label htmlFor={`${id}-hint`} className="block text-base font-medium text-ink">
+						{m.tools_compression_hint_label()}
+					</label>
+					<Textarea
 						id={`${id}-hint`}
+						rows={3}
+						autoGrow={{ maxRows: 10 }}
 						maxLength={2_000}
 						placeholder={m.tools_compression_hint_placeholder()}
+						aria-describedby={`${id}-hint-help`}
 						value={hint}
-						onChange={(event) => updateDraft({ targetPromptHint: event.target.value })}
+						onValueChange={(value) => updateDraft({ targetPromptHint: value })}
+						className="mt-2"
 					/>
 					<div className="mt-1 flex justify-between gap-3 text-xs text-muted-foreground">
 						<span id={`${id}-hint-help`}>{m.tools_compression_hint_hint()}</span>
@@ -271,97 +287,29 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					</div>
 				</div>
 			</SettingsGroup>
-			<SaveBar
-				dirtyCount={draft !== null ? Object.keys(draft).length || 1 : 0}
-				invalid={!minCharsValid || !intervalValid}
-				saveLabel={m.tools_compression_save_settings()}
-				saving={update.isPending}
-				onDiscard={() => setDraft(null)}
-				onSave={() => {
-					update.mutate({
-						enabled: current.enabled,
-						hookTriggerOnNewTools: current.hookTriggerOnNewTools,
-						minDescriptionChars: current.minDescriptionChars,
-						onToolsUpdated: current.onToolsUpdated,
-						scheduleAutoCompress: current.scheduleAutoCompress,
-						scheduleEnabled: current.scheduleEnabled,
-						scheduleIntervalMinutes: current.scheduleIntervalMinutes,
-						scope: current.scope,
-						targetPromptHint: hint.trim().length === 0 ? null : hint.trim(),
-					});
-				}}
-			/>
-			{minCharsValid && intervalValid ? null : (
-				<p role="alert" className="text-xs text-destructive">
+
+			{invalid ? (
+				<p role="alert" className="text-sm text-destructive">
 					{m.tools_compression_validation_error()}
 				</p>
-			)}
+			) : null}
+
+			<SaveBar
+				dirtyCount={dirtyCount}
+				invalid={invalid || disconnected}
+				saveLabel={m.tools_compression_save_settings()}
+				saving={update.isPending}
+				onSave={() => void handleSave()}
+				onDiscard={handleDiscard}
+			/>
 		</div>
 	);
 }
 
-export function ToolCompressionSettings() {
-	const toast = useToast();
-	const invalidate = useToolInvalidation();
-	const state = useQuery(orpc.admin.tools.list.queryOptions());
-	const check = useMutation(
-		orpc.admin.tools.checkUpdates.mutationOptions({
-			onError: (error) =>
-				toast.error(m.tools_compression_check_failed(), {
-					description: errorMessage(error),
-				}),
-			onSuccess: async () => {
-				toast.success(m.tools_compression_check_complete());
-				await invalidate();
-			},
-		}),
-	);
-	const spawn = useMutation(
-		orpc.admin.tools.spawnCompress.mutationOptions({
-			onError: (error) =>
-				toast.error(m.tools_compression_spawn_failed(), {
-					description: errorMessage(error),
-				}),
-			onSuccess: async (output) => {
-				toast.success(m.tools_compression_spawned(), {
-					description: <SpawnNotice output={output} />,
-				});
-				await invalidate();
-			},
-		}),
-	);
+import { orpc } from "@/lib/api";
 
-	if (state.isPending) {
-		return <p className="py-6 text-sm text-muted-foreground">{m.tools_compression_loading()}</p>;
-	}
-	if (state.isError) {
-		return (
-			<p role="alert" className="text-sm text-destructive">
-				{state.error.message}
-			</p>
-		);
-	}
-
-	const { alert, settings, tools } = state.data;
-	return (
-		<div className="flex flex-col gap-7">
-			<AlertBanner
-				alert={alert}
-				checking={check.isPending}
-				onCheck={() => check.mutate()}
-				onSpawn={() => spawn.mutate({ onlyPending: true })}
-				spawning={spawn.isPending}
-			/>
-			<AlertSummary alert={alert} />
-			<CompressionSettingsCard settings={settings} />
-			<ToolCatalog
-				checking={check.isPending}
-				onCheck={() => check.mutate()}
-				onSpawnPending={() => spawn.mutate({ onlyPending: true })}
-				pendingCount={alert.pendingToolsCount}
-				spawningPending={spawn.isPending}
-				tools={tools}
-			/>
-		</div>
-	);
+function orpcUpdateSettingsMutationOptions(
+	options: Parameters<typeof orpc.admin.tools.updateSettings.mutationOptions>[0],
+) {
+	return orpc.admin.tools.updateSettings.mutationOptions(options);
 }

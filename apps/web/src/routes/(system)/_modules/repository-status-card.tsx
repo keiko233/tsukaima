@@ -1,23 +1,26 @@
 "use client";
 
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, Download, RefreshCw, Rocket } from "lucide-react";
-import { Button } from "@tsukaima/ui/components/button";
+import { useCallback, useState } from "react";
 import {
+	Button,
 	ConfirmDialog,
 	Disclosure,
 	DisclosurePanel,
 	DisclosureTrigger,
 	ErrorState,
 	Field,
+	Input,
 	KeyValue,
 	SettingsGroup,
+	useUnsavedChanges,
 } from "@tsukaima/ui";
-import { Input } from "@tsukaima/ui/components/input";
 import { orpc, type RepositoryStatus } from "@/lib/api";
-import { m } from "@/paraglide/messages";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
+import { m } from "@/paraglide/messages";
+import { runningTasksWarning } from "./system-format";
 
 function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 	const upstreamRemote = status.remotes.find((remote) => remote.name === status.upstream?.remote);
@@ -33,14 +36,23 @@ function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 	].filter((entry) => entry.value > 0);
 	const items = [
 		{ id: "version", label: m.repository_version(), value: status.version || "—", mono: true },
-		{ id: "branch", label: m.repository_branch(), value: status.branch ?? m.repository_detached(), mono: true },
-		{ id: "upstream", label: m.repository_upstream(), value: status.upstream?.ref ?? m.repository_no_upstream(), mono: true },
+		{
+			id: "branch",
+			label: m.repository_branch(),
+			value: status.branch ?? m.repository_detached(),
+			mono: true,
+		},
+		{
+			id: "upstream",
+			label: m.repository_upstream(),
+			value: status.upstream?.ref ?? m.repository_no_upstream(),
+			mono: true,
+		},
 		{
 			id: "commit",
 			label: m.upgrade_commit(),
 			value: <span title={status.head.commit}>{status.head.commit.slice(0, 12)}</span>,
 			mono: true,
-			title: status.head.subject,
 		},
 		...(status.upstream === null
 			? []
@@ -67,7 +79,11 @@ function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 						mono: true,
 					},
 				]),
-		{ id: "tags", label: m.repository_tags(), value: tags.length === 0 ? m.repository_none() : tags },
+		{
+			id: "tags",
+			label: m.repository_tags(),
+			value: tags.length === 0 ? m.repository_none() : tags,
+		},
 		...(status.pushed
 			? []
 			: [
@@ -105,6 +121,7 @@ function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 function GitIdentitySection() {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const { disconnected } = useConnection();
 	const identity = useQuery(orpc.admin.repository.identity.queryOptions());
 	const [name, setName] = useState<string | null>(null);
 	const [email, setEmail] = useState<string | null>(null);
@@ -123,37 +140,81 @@ function GitIdentitySection() {
 	const nameValue = name ?? identity.data?.name ?? "";
 	const emailValue = email ?? identity.data?.email ?? "";
 	const valid = nameValue.trim().length > 0 && /^[\w.+-]+@[\w.-]+$/u.test(emailValue.trim());
+	const dirty =
+		(name !== null && name !== (identity.data?.name ?? "")) ||
+		(email !== null && email !== (identity.data?.email ?? ""));
+
+	const handleSave = useCallback(async (): Promise<boolean> => {
+		if (!valid) return false;
+		try {
+			await save.mutateAsync({ email: emailValue.trim(), name: nameValue.trim() });
+			return true;
+		} catch {
+			return false;
+		}
+	}, [emailValue, nameValue, save, valid]);
+
+	const handleDiscard = useCallback(() => {
+		setName(null);
+		setEmail(null);
+	}, []);
+
+	useUnsavedChanges({
+		dirty,
+		name: m.settings_system_identity_unsaved(),
+		count: dirty ? 1 : 0,
+		save: handleSave,
+		discard: handleDiscard,
+	});
+
 	return (
-		<Disclosure className="border-t border-border px-4">
-			<DisclosureTrigger>{m.repository_identity()}</DisclosureTrigger>
+		<Disclosure className="border-t border-border px-4 py-2">
+			<DisclosureTrigger className="text-sm font-medium text-ink-soft">
+				{m.repository_identity()}
+			</DisclosureTrigger>
 			<DisclosurePanel>
-			<div className="mt-2 flex flex-col gap-2">
-				<p className="text-xs text-muted-foreground">
-					{m.repository_identity_help()}
-				</p>
-				{identity.isError ? (
-					<ErrorState
-						variant="row"
-						title={m.repository_load_failed()}
-						description={identity.error.message}
-						onRetry={() => void identity.refetch()}
-					/>
-				) : (
-					<>
-						<div className="grid gap-2 sm:grid-cols-2">
-							<Field label={m.repository_identity_name()}>
-								<Input value={nameValue} onValueChange={setName} />
-							</Field>
-							<Field label={m.repository_identity_email()}>
-								<Input type="email" value={emailValue} onValueChange={setEmail} />
-							</Field>
-						</div>
-						<Button variant="primary" disabled={!valid} loading={save.isPending} size="sm" onClick={() => save.mutate({ email: emailValue.trim(), name: nameValue.trim() })}>
-							{m.repository_identity_save()}
-						</Button>
-					</>
-				)}
-			</div>
+				<div className="mt-2 flex flex-col gap-3 pb-2">
+					<p className="text-xs text-muted-foreground">{m.repository_identity_help()}</p>
+					{identity.isError ? (
+						<ErrorState
+							variant="row"
+							title={m.repository_load_failed()}
+							description={identity.error.message}
+							onRetry={() => void identity.refetch()}
+						/>
+					) : (
+						<>
+							<div className="grid gap-3 sm:grid-cols-2">
+								<Field label={m.repository_identity_name()}>
+									<Input
+										value={nameValue}
+										disabled={disconnected || save.isPending}
+										onValueChange={setName}
+									/>
+								</Field>
+								<Field label={m.repository_identity_email()}>
+									<Input
+										type="email"
+										value={emailValue}
+										disabled={disconnected || save.isPending}
+										onValueChange={setEmail}
+									/>
+								</Field>
+							</div>
+							<div className="flex justify-end">
+								<Button
+									variant="primary"
+									disabled={disconnected || !valid || !dirty}
+									loading={save.isPending}
+									size="sm"
+									onClick={() => void handleSave()}
+								>
+									{m.repository_identity_save()}
+								</Button>
+							</div>
+						</>
+					)}
+				</div>
 			</DisclosurePanel>
 		</Disclosure>
 	);
@@ -170,6 +231,7 @@ async function invalidateRepository(queryClient: ReturnType<typeof useQueryClien
 export function RepositoryFetchButton() {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const { disconnected } = useConnection();
 	const fetchRemote = useMutation(
 		orpc.admin.repository.fetch.mutationOptions({
 			onError: (error) =>
@@ -181,16 +243,30 @@ export function RepositoryFetchButton() {
 		}),
 	);
 	return (
-		<Button leadingIcon={<Download />} loading={fetchRemote.isPending} size="sm" variant="secondary" onClick={() => fetchRemote.mutate({})}>
+		<Button
+			disabled={disconnected}
+			leadingIcon={<Download aria-hidden="true" />}
+			loading={fetchRemote.isPending}
+			size="sm"
+			variant="secondary"
+			onClick={() => fetchRemote.mutate({})}
+		>
 			{m.repository_fetch()}
 		</Button>
 	);
 }
 
-export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean } = {}) {
+export function RepositoryStatusCard({
+	showFetch = true,
+	runningTaskCount = 0,
+}: {
+	readonly showFetch?: boolean;
+	readonly runningTaskCount?: number;
+} = {}) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
-	const [pushArmed, setPushArmed] = useState(false);
+	const { disconnected } = useConnection();
+	const [pushOpen, setPushOpen] = useState(false);
 	const [pullRestartOpen, setPullRestartOpen] = useState(false);
 	const status = useQuery({
 		...orpc.admin.repository.status.queryOptions(),
@@ -235,68 +311,113 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 			onError: (error) =>
 				toast.error(m.repository_push_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
+				setPushOpen(false);
 				toast.success(m.repository_pushed());
-				setPushArmed(false);
 				await invalidate();
 			},
 		}),
 	);
+	const tasksWarn = runningTasksWarning(runningTaskCount);
+
 	return (
 		<div className="flex flex-col gap-3">
 			<SettingsGroup title={m.repository_title()}>
 				{status.isError ? (
-					<div className="py-3">
 					<ErrorState
 						variant="row"
 						title={m.repository_load_failed()}
 						description={status.error.message}
 						onRetry={() => void status.refetch()}
 					/>
-					</div>
 				) : status.data === undefined ? (
-					<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
+					<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
 				) : (
 					<RepositoryRows status={status.data} />
 				)}
-				<div className="py-1">
-					<GitIdentitySection />
-				</div>
+				<GitIdentitySection />
 			</SettingsGroup>
 			<div className="flex flex-wrap items-center gap-2">
-				<Button disabled={status.isFetching} leadingIcon={<RefreshCw className={status.isFetching ? "animate-spin" : undefined} />} size="sm" variant="secondary" onClick={() => void status.refetch()}>
+				<Button
+					disabled={status.isFetching}
+					leadingIcon={
+						<RefreshCw
+							aria-hidden="true"
+							className={status.isFetching ? "animate-spin" : undefined}
+						/>
+					}
+					size="sm"
+					variant="secondary"
+					onClick={() => void status.refetch()}
+				>
 					{m.repository_refresh()}
 				</Button>
 				{showFetch && <RepositoryFetchButton />}
-				<Button disabled={pullAndRestart.isPending} leadingIcon={<ArrowDownToLine />} loading={pull.isPending} size="sm" variant="secondary" onClick={() => pull.mutate({})}>
+				<Button
+					disabled={disconnected || pullAndRestart.isPending}
+					leadingIcon={<ArrowDownToLine aria-hidden="true" />}
+					loading={pull.isPending}
+					size="sm"
+					variant="secondary"
+					onClick={() => pull.mutate({})}
+				>
 					{m.repository_pull()}
 				</Button>
-				<Button disabled={
+				<Button
+					disabled={
+						disconnected ||
 						pull.isPending ||
 						restartActive ||
 						status.data?.branch === null ||
 						status.data?.upstream === null
-					} leadingIcon={<Rocket />} loading={pullAndRestart.isPending} size="sm" variant="primary" onClick={() => setPullRestartOpen(true)}>
+					}
+					leadingIcon={<Rocket aria-hidden="true" />}
+					loading={pullAndRestart.isPending}
+					size="sm"
+					variant="primary"
+					onClick={() => setPullRestartOpen(true)}
+				>
 					{m.repository_pull_and_restart()}
 				</Button>
-				<ConfirmDialog
-					open={pullRestartOpen}
-					onOpenChange={setPullRestartOpen}
-					title={m.repository_pull_and_restart()}
-					description={m.repository_pull_and_restart_confirm()}
-					confirmLabel={m.repository_pull_and_restart()}
-					loading={pullAndRestart.isPending}
-					onConfirm={() => pullAndRestart.mutate()}
-				/>
-				<Button className={pushArmed ? "text-destructive" : undefined} disabled={status.data?.pushed === true || status.data?.branch === null} leadingIcon={<ArrowUpFromLine />} loading={push.isPending} size="sm" variant="secondary" onClick={() => {
-						if (!pushArmed) {
-							setPushArmed(true);
-							return;
-						}
-						push.mutate({ confirm: true });
-					}}>
-					{pushArmed ? m.repository_push_confirm() : m.repository_push()}
+				<Button
+					disabled={disconnected || status.data?.pushed === true || status.data?.branch === null}
+					leadingIcon={<ArrowUpFromLine aria-hidden="true" />}
+					loading={push.isPending}
+					size="sm"
+					variant="secondary"
+					onClick={() => setPushOpen(true)}
+				>
+					{m.repository_push()}
 				</Button>
 			</div>
+
+			<ConfirmDialog
+				open={pullRestartOpen}
+				onOpenChange={setPullRestartOpen}
+				title={m.repository_pull_and_restart()}
+				description={
+					<>
+						<span className="block">{m.repository_pull_and_restart_confirm()}</span>
+						{tasksWarn === null ? null : (
+							<span className="mt-2 block text-warning">{tasksWarn}</span>
+						)}
+					</>
+				}
+				confirmLabel={m.repository_pull_and_restart()}
+				onConfirm={async () => {
+					await pullAndRestart.mutateAsync();
+				}}
+			/>
+
+			<ConfirmDialog
+				open={pushOpen}
+				onOpenChange={setPushOpen}
+				title={m.settings_system_push_title()}
+				description={m.repository_push_confirm()}
+				confirmLabel={m.settings_system_push_confirm_btn()}
+				onConfirm={async () => {
+					await push.mutateAsync({ confirm: true });
+				}}
+			/>
 		</div>
 	);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
 	ArrowDownToLine,
 	ArrowUpFromLine,
@@ -9,28 +10,27 @@ import {
 	RefreshCw,
 	TriangleAlert,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { Button } from "@tsukaima/ui/components/button";
-import { ConfirmDialog, ErrorState, KeyValue, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
+import { useState, type ReactNode } from "react";
+import {
+	Button,
+	ConfirmDialog,
+	ErrorState,
+	KeyValue,
+	PreferenceRow,
+	RunLedger,
+	SettingsGroup,
+	StatusBadge,
+	type LedgerStep,
+} from "@tsukaima/ui";
 import { orpc, type UpgradeCheck, type UpgradeRecord } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { formatTimestamp } from "../../_modules/lib/format";
+import { runningTasksWarning, upgradeStatusKey } from "./system-format";
 
 function shortCommit(commit: string): string {
 	return commit.length > 12 ? commit.slice(0, 12) : commit;
-}
-
-function recordTone(status: UpgradeRecord["status"]): string {
-	switch (status) {
-		case "completed":
-			return "text-ink";
-		case "failed":
-			return "text-destructive";
-		default:
-			return "text-muted-foreground";
-	}
 }
 
 function statusLabel(status: UpgradeCheck["status"]): string {
@@ -106,7 +106,6 @@ function reasonLabel(reason: string | undefined): string | undefined {
 }
 
 function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
-	const mode = check.mode === "none" ? undefined : modeLabel(check.mode);
 	const items = [
 		...(check.status === "up_to_date"
 			? []
@@ -115,18 +114,33 @@ function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
 						id: "status",
 						label: m.request_status(),
 						value: (
-							<span className={check.status === "available" ? undefined : "text-warning"}>
-								{statusLabel(check.status)}
-							</span>
+							<StatusBadge
+								state={check.status === "available" ? "wait" : "unknown"}
+								label={statusLabel(check.status)}
+							/>
 						),
-						...(mode === undefined ? {} : { title: mode }),
 					},
 				]),
 		{ id: "branch", label: m.upgrade_branch(), value: check.branch || "—", mono: true },
 		{ id: "remote", label: m.upgrade_remote(), value: check.remote, mono: true },
-		{ id: "current", label: m.upgrade_current_version(), value: check.currentVersion || "—", mono: true },
-		{ id: "target", label: m.upgrade_target_version(), value: check.upstreamVersion || "—", mono: true },
-		{ id: "commit", label: m.upgrade_commit(), value: shortCommit(check.currentCommit) || "—", mono: true },
+		{
+			id: "current",
+			label: m.upgrade_current_version(),
+			value: check.currentVersion || "—",
+			mono: true,
+		},
+		{
+			id: "target",
+			label: m.upgrade_target_version(),
+			value: check.upstreamVersion || "—",
+			mono: true,
+		},
+		{
+			id: "commit",
+			label: m.upgrade_commit(),
+			value: shortCommit(check.currentCommit) || "—",
+			mono: true,
+		},
 		{
 			id: "commits",
 			label: m.upgrade_upstream_commits(),
@@ -143,16 +157,25 @@ function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
 		<>
 			<KeyValue className="border-t-0 px-4 py-1" items={items} />
 			{check.reason === undefined ? null : (
-				<p className="px-4 py-3 text-xs text-warning">{reasonLabel(check.reason)}</p>
+				<p className="border-t border-border px-4 py-3 text-xs text-warning">
+					{reasonLabel(check.reason)}
+				</p>
 			)}
 		</>
 	);
 }
 
-export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {}) {
+export function UpgradeCenter({
+	fetchAction,
+	runningTaskCount = 0,
+}: {
+	readonly fetchAction?: ReactNode;
+	readonly runningTaskCount?: number;
+} = {}) {
 	const toast = useToast();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const { disconnected } = useConnection();
 	const [pendingAction, setPendingAction] = useState<"start" | "finalize" | null>(null);
 	const check = useQuery({
 		...orpc.admin.upgrade.check.queryOptions(),
@@ -170,7 +193,6 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 				: false;
 		},
 	});
-	const history = useQuery(orpc.admin.upgrade.history.queryOptions());
 	const invalidate = async () => {
 		await Promise.all([
 			queryClient.invalidateQueries({ queryKey: orpc.admin.upgrade.key() }),
@@ -210,6 +232,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 	const latest = status.data;
 	const checking = check.isFetching && !check.isPending;
 	const canStart =
+		!disconnected &&
 		check.data?.canUpgrade === true &&
 		start.isPending === false &&
 		latest !== undefined &&
@@ -218,186 +241,165 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 			latest.status === "failed" ||
 			latest.status === "cancelled");
 	const canFinalize =
+		!disconnected &&
 		latest !== null &&
 		latest !== undefined &&
 		latest.mode !== "image" &&
 		(latest.status === "ready" || latest.status === "running") &&
 		finalize.isPending === false;
+	const tasksWarn = runningTasksWarning(runningTaskCount);
 
 	return (
-		<div className="flex flex-col gap-7">
-			<div className="flex flex-col gap-3">
-				<SettingsGroup title={m.upgrade_title()}>
-					{check.isError ? (
-						<div className="py-3">
-							<ErrorState
-								variant="row"
-								title={check.error.message}
-								onRetry={() => void check.refetch()}
-							/>
-						</div>
-					) : check.data === undefined ? (
-						<p className="py-3 text-xs text-muted-foreground">{m.loading()}</p>
-					) : (
-						<CheckSummary check={check.data} />
-					)}
-					{check.data?.mode === "fast_forward" ? (
-						<p className="py-3 text-xs text-muted-foreground">
-							{m.upgrade_fast_forward_description()}
-						</p>
-					) : null}
-					{check.data?.mode === "image" ? (
-						<p className="py-3 text-xs text-muted-foreground">{m.upgrade_image_description()}</p>
-					) : null}
-					{check.data?.mode === "workspace" ? (
-						<p className="flex items-start gap-1.5 py-3 text-xs text-warning">
-							<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-							{m.upgrade_workspace_description()}
-						</p>
-					) : null}
-					{check.data?.dirty === true ? (
-						<p className="flex items-start gap-1.5 py-3 text-xs text-warning">
-							<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-							{m.upgrade_dirty_description()}
-						</p>
-					) : null}
-				</SettingsGroup>
-				<div className="flex flex-wrap items-center gap-2">
-					{fetchAction}
-					<Button leadingIcon={<RefreshCw className={checking ? "animate-spin" : undefined} />} size="sm" variant="secondary" disabled={check.isFetching} onClick={() => void check.refetch()}>
-						{checking ? m.upgrade_checking() : m.upgrade_check()}
-					</Button>
-					<Button variant="primary" disabled={!canStart} leadingIcon={<GitBranch />} size="sm" loading={start.isPending} onClick={() => setPendingAction("start")}>
-						{m.upgrade_start()}
-					</Button>
-					<Button disabled={!canFinalize} leadingIcon={<CheckCircle2 />} size="sm" variant="secondary" loading={finalize.isPending} onClick={() => setPendingAction("finalize")}>
-						{m.upgrade_finalize()}
-					</Button>
-					<ConfirmDialog
-						open={pendingAction !== null}
-						onOpenChange={(open) => {
-							if (!open) setPendingAction(null);
-						}}
-						title={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
-						description={
-							pendingAction === "finalize"
-								? m.upgrade_finalize_confirm()
-								: m.upgrade_start_confirm()
-						}
-						confirmLabel={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
-						loading={pendingAction === "finalize" ? finalize.isPending : start.isPending}
-						onConfirm={() => {
-							if (pendingAction === "start") start.mutate({ autoFinalize: true });
-							if (pendingAction === "finalize") finalize.mutate({});
-						}}
+		<div className="flex flex-col gap-3">
+			<SettingsGroup title={m.upgrade_title()}>
+				{check.isError ? (
+					<ErrorState
+						variant="row"
+						title={check.error.message}
+						onRetry={() => void check.refetch()}
 					/>
-				</div>
+				) : check.data === undefined ? (
+					<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
+				) : (
+					<CheckSummary check={check.data} />
+				)}
+				{check.data?.mode === "fast_forward" ? (
+					<p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+						{m.upgrade_fast_forward_description()}
+					</p>
+				) : null}
+				{check.data?.mode === "image" ? (
+					<p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+						{m.upgrade_image_description()}
+					</p>
+				) : null}
+				{check.data?.mode === "workspace" ? (
+					<p className="flex items-start gap-1.5 border-t border-border px-4 py-2.5 text-xs text-warning">
+						<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+						{m.upgrade_workspace_description()}
+					</p>
+				) : null}
+				{check.data?.dirty === true ? (
+					<p className="flex items-start gap-1.5 border-t border-border px-4 py-2.5 text-xs text-warning">
+						<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+						{m.upgrade_dirty_description()}
+					</p>
+				) : null}
+				{latest !== null && latest !== undefined && latest.mode === "workspace" && latest.workspaceSessionId !== null ? (
+					<PreferenceRow label={m.upgrade_proposal_required()}>
+						<Button
+							size="sm"
+							variant="secondary"
+							onClick={() =>
+								void navigate({
+									params: { sessionId: latest.workspaceSessionId ?? "" },
+									to: "/workspace/$sessionId",
+								})
+							}
+						>
+							{m.upgrade_open_workspace()}
+						</Button>
+					</PreferenceRow>
+				) : null}
+				{latest?.error ? (
+					<p className="border-t border-border px-4 py-2.5 text-xs text-destructive">
+						{latest.error}
+					</p>
+				) : null}
+			</SettingsGroup>
+
+			<div className="flex flex-wrap items-center gap-2">
+				{fetchAction}
+				<Button
+					leadingIcon={<RefreshCw aria-hidden="true" className={checking ? "animate-spin" : undefined} />}
+					size="sm"
+					variant="secondary"
+					disabled={check.isFetching}
+					onClick={() => void check.refetch()}
+				>
+					{checking ? m.upgrade_checking() : m.upgrade_check()}
+				</Button>
+				<Button
+					variant="primary"
+					disabled={!canStart}
+					leadingIcon={<GitBranch aria-hidden="true" />}
+					size="sm"
+					loading={start.isPending}
+					onClick={() => setPendingAction("start")}
+				>
+					{m.upgrade_start()}
+				</Button>
+				<Button
+					disabled={!canFinalize}
+					leadingIcon={<CheckCircle2 aria-hidden="true" />}
+					size="sm"
+					variant="secondary"
+					loading={finalize.isPending}
+					onClick={() => setPendingAction("finalize")}
+				>
+					{m.upgrade_finalize()}
+				</Button>
 			</div>
 
-			<SettingsGroup title={m.upgrade_status()}>
-				{latest === null || latest === undefined ? (
-					<p className="py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
-				) : (
+			<ConfirmDialog
+				open={pendingAction !== null}
+				onOpenChange={(open) => {
+					if (!open) setPendingAction(null);
+				}}
+				title={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
+				description={
 					<>
-						<KeyValue
-							className="border-t-0 px-4 py-1"
-							items={[
-								{
-									id: "version",
-									label: (
-										<span className={recordTone(latest.status)}>
-											{recordStatusLabel(latest.status)}
-										</span>
-									),
-									value: `${latest.currentVersion} → ${latest.targetVersion}`,
-									mono: true,
-									title: modeLabel(latest.mode),
-								},
-								{
-									id: "commit",
-									label: m.upgrade_commit(),
-									value: `${shortCommit(latest.currentCommit)} → ${shortCommit(latest.targetCommit)}`,
-									mono: true,
-								},
-							]}
-						/>
-						{latest.error === null ? null : (
-							<p className="py-3 text-xs text-destructive">{latest.error}</p>
+						<span className="block">
+							{pendingAction === "finalize"
+								? m.upgrade_finalize_confirm()
+								: m.upgrade_start_confirm()}
+						</span>
+						{tasksWarn === null ? null : (
+							<span className="mt-2 block text-warning">{tasksWarn}</span>
 						)}
-						{latest.mode === "workspace" && latest.workspaceSessionId !== null ? (
-							<PreferenceRow
-								className="text-sm text-ink"
-								label={m.upgrade_proposal_required()}
-							>
-								<div className="flex justify-end">
-									<Button size="sm" variant="secondary" onClick={() =>
-											void navigate({
-												params: { sessionId: latest.workspaceSessionId ?? "" },
-												to: "/workspace/$sessionId",
-											})
-										}>
-										{m.upgrade_open_workspace()}
-									</Button>
-								</div>
-							</PreferenceRow>
-						) : null}
 					</>
-				)}
-			</SettingsGroup>
-
-			<SettingsGroup title={m.upgrade_history()}>
-				{history.data === undefined || history.data.length === 0 ? (
-					<p className="py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
-				) : (
-					<div className="overflow-x-auto py-3">
-						<table
-							aria-label={m.upgrade_history()}
-							className="w-full whitespace-nowrap text-start text-xs"
-						>
-							<thead className="border-b border-border text-muted-foreground">
-								<tr>
-									<th scope="col" className="py-2 pe-4 text-start font-medium">
-										{m.request_status()}
-									</th>
-									<th scope="col" className="py-2 pe-4 text-start font-medium">
-										{m.repository_version()}
-									</th>
-									<th scope="col" className="py-2 pe-4 text-start font-medium">
-										{m.upgrade_commit()}
-									</th>
-									<th scope="col" className="py-2 pe-4 text-start font-medium">
-										{m.upgrade_mode()}
-									</th>
-									<th scope="col" className="py-2 text-start font-medium">
-										{m.upgrade_time()}
-									</th>
-								</tr>
-							</thead>
-							<tbody className="divide-y divide-border">
-								{history.data.map((record) => (
-									<tr key={record.id}>
-										<td className={`py-2 pe-4 ${recordTone(record.status)}`}>
-											{recordStatusLabel(record.status)}
-										</td>
-										<td className="py-2 pe-4 font-mono tabular-nums">
-											{record.currentVersion} → {record.targetVersion}
-										</td>
-										<td className="py-2 pe-4 font-mono tabular-nums">
-											{shortCommit(record.currentCommit)} → {shortCommit(record.targetCommit)}
-										</td>
-										<td className="py-2 pe-4 text-muted-foreground">
-											{modeLabel(record.mode)}
-										</td>
-										<td className="py-2 font-mono tabular-nums text-muted-foreground">
-											{new Date(record.createdAt).toLocaleString()}
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-				)}
-			</SettingsGroup>
+				}
+				confirmLabel={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
+				onConfirm={async () => {
+					if (pendingAction === "start") await start.mutateAsync({ autoFinalize: true });
+					if (pendingAction === "finalize") await finalize.mutateAsync({});
+				}}
+			/>
 		</div>
+	);
+}
+
+/** Recent upgrade history rendered with RunLedger (ST-12, SettingsSystem). */
+export function UpgradeHistoryGroup() {
+	const history = useQuery(orpc.admin.upgrade.history.queryOptions());
+	const records = history.data ?? [];
+
+	const steps: LedgerStep[] = records.map((record) => ({
+		id: record.id,
+		state: upgradeStatusKey(record.status),
+		title: `${record.currentVersion} → ${record.targetVersion}`,
+		meta: formatTimestamp(record.createdAt),
+		detail:
+			record.error !== null
+				? record.error
+				: `${recordStatusLabel(record.status)} · ${modeLabel(record.mode)} · ${shortCommit(record.currentCommit)} → ${shortCommit(record.targetCommit)}`,
+	}));
+
+	return (
+		<SettingsGroup title={m.upgrade_history()}>
+			{history.isError ? (
+				<ErrorState
+					variant="row"
+					title={history.error.message}
+					onRetry={() => void history.refetch()}
+				/>
+			) : records.length === 0 ? (
+				<p className="px-4 py-4 text-sm text-muted-foreground">{m.upgrade_history_empty()}</p>
+			) : (
+				<div className="p-4">
+					<RunLedger label={m.upgrade_history()} steps={steps} density="standard" />
+				</div>
+			)}
+		</SettingsGroup>
 	);
 }

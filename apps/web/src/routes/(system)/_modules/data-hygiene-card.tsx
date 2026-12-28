@@ -59,7 +59,7 @@ function HygieneSummary({
 }) {
 	const unknown = m.hygiene_unknown();
 	return (
-		<div className="flex flex-col gap-2 py-3 text-xs">
+		<div className="flex flex-col gap-2 px-4 py-3 text-xs">
 			{health === null ? (
 				<p className="text-sm text-muted-foreground">{m.hygiene_not_checked_title()}</p>
 			) : health.healthy ? null : (
