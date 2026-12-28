@@ -232,7 +232,7 @@ test.describe("zh plugins display names and fixed row order (P-PL-27)", () => {
 				globalThis as unknown as {
 					readonly localStorage: { setItem(k: string, v: string): void };
 				}
-			).localStorage.setItem("PARAGLIDE_LOCALE", "zh-cn");
+			).localStorage.setItem("tsukaima.webui.locale-pref", "zh-cn");
 		});
 		await page.goto(new URL("/plugins", stack.webUrl).toString());
 		await expect(page.getByRole("heading", { name: "插件", level: 1 })).toBeVisible();
