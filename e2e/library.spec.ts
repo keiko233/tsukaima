@@ -335,6 +335,135 @@ async function mockLibraryRoutes(
 	}
 }
 
+function fulfillJson(route: Route, json: unknown) {
+	return route.fulfill({ contentType: "application/json", json: { json }, status: 200 });
+}
+
+async function mockStickerRoutes(
+	page: Page,
+	candidateReviewCalls: Record<string, unknown>[] = [],
+): Promise<void> {
+	const synStickerSvg = buildSyntheticSvg("Hello", "#E4ECF2", "#3B607C").toString("base64");
+	const baseItem = {
+		createdAt: "2026-12-28T00:00:00.000Z",
+		mimeType: "image/svg+xml",
+		packId: "syn-pack-1",
+		revokedAt: null,
+		sourceConversationId: null,
+		updatedAt: "2026-12-28T00:00:00.000Z",
+	};
+
+	await page.route("**/rpc/admin/plugins/rpc", async (route: Route) => {
+		const req = route.request().postDataJSON() as {
+			readonly json?: { readonly method?: string; readonly params?: Record<string, unknown> };
+		};
+		switch (req?.json?.method) {
+			case "sticker-meme.packs.list":
+				return fulfillJson(route, {
+					packs: [
+						{
+							createdAt: baseItem.createdAt,
+							enabled: true,
+							id: "syn-pack-1",
+							itemCount: 2,
+							metadata: {},
+							name: "Synthetic Pack",
+							personaIds: [],
+							source: "imported",
+							tags: ["demo"],
+							updatedAt: baseItem.updatedAt,
+						},
+					],
+				});
+			case "sticker-meme.stats":
+				return fulfillJson(route, {
+					approved: 2,
+					items: 2,
+					packs: 1,
+					pending: 1,
+					rejected: 0,
+					revoked: 0,
+					sends: 0,
+					usage: 43,
+					usageByPack: [{ itemCount: 2, packId: "syn-pack-1", sends: 43 }],
+				});
+			case "sticker-meme.candidates.list":
+				return fulfillJson(route, {
+					items: [
+						{
+							...baseItem,
+							description: "Synthetic candidate waiting for review.",
+							emotions: ["happy"],
+							enabled: true,
+							hash: "hash-cand-1",
+							height: 512,
+							id: "syn-cand-1",
+							keywords: ["wave"],
+							lastUsedAt: null,
+							mediaId: "syn-m-cand",
+							name: "Synthetic Candidate",
+							reviewStatus: "pending",
+							score: 0.5,
+							sourceConversationId: "sess-syn-1",
+							useCount: 0,
+							width: 512,
+						},
+					],
+				});
+			case "sticker-meme.candidates.review":
+				candidateReviewCalls.push(req?.json?.params ?? {});
+				return fulfillJson(route, { ok: true });
+			case "sticker-meme.items.list":
+				return fulfillJson(route, {
+					items: [
+						{
+							...baseItem,
+							description: "Synthetic calm greeting sticker.",
+							emotions: ["calm"],
+							enabled: true,
+							hash: "hash-1",
+							height: 256,
+							id: "syn-sticker-1",
+							keywords: ["hello"],
+							lastUsedAt: "2026-12-27T10:00:00.000Z",
+							mediaId: "syn-m-1",
+							name: "Synthetic Wave",
+							reviewStatus: "approved",
+							score: 0.9,
+							useCount: 12,
+							width: 256,
+						},
+						{
+							...baseItem,
+							description: "Synthetic paused sticker.",
+							emotions: ["quiet"],
+							enabled: false,
+							hash: "hash-2",
+							height: 256,
+							id: "syn-sticker-2",
+							keywords: ["pause"],
+							lastUsedAt: null,
+							mediaId: "syn-m-2",
+							name: "Synthetic Pause",
+							reviewStatus: "approved",
+							score: 0.5,
+							useCount: 7,
+							width: 256,
+						},
+					],
+				});
+			case "sticker-meme.preview":
+				return fulfillJson(route, {
+					dataBase64: synStickerSvg,
+					mediaId: "syn-m-1",
+					mimeType: "image/svg+xml",
+				});
+			default:
+				return route.continue();
+		}
+	});
+}
+
 test.describe("v2 library desktop", () => {
 	test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -351,6 +480,9 @@ test.describe("v2 library desktop", () => {
 
 		await expect(page).toHaveURL(/\/library\/media/u);
 		await expect(page.getByText("Synthetic mountain camp sketch")).toBeVisible();
+		// L8: Footer is text only with no empty meter bar.
+		await expect(page.getByText(/Media uses/u)).toBeVisible();
+		await expect(page.locator("nav [role='meter']")).toHaveCount(0);
 		await maybeShot(page, "gallery-desktop-en-light.png");
 
 		// Switch to zh-CN light & dark shots.
@@ -431,6 +563,44 @@ test.describe("v2 library desktop", () => {
 			},
 		});
 
+		await page.route("**/rpc/admin/chats/list", async (route: Route) => {
+			await route.fulfill({
+				contentType: "application/json",
+				json: {
+					json: [
+						{
+							channelId: "ch-demo",
+							createdAt: "2026-12-28T00:00:00.000Z",
+							id: "chat-syn-1",
+							kind: "group",
+							muted: 0,
+							pinned: 0,
+							platformConversationId: "ext-chat-syn-1",
+							sessions: [
+								{
+									channelId: "ch-demo",
+									chatObjectId: "chat-syn-1",
+									createdAt: "2026-12-28T00:00:00.000Z",
+									durableConversationId: "dur-syn-1",
+									id: "sess-syn-1",
+									isReceiving: 1,
+									kind: "group",
+									platformConversationId: "ext-chat-syn-1",
+									status: "active",
+									title: "Main",
+									updatedAt: "2026-12-28T00:00:00.000Z",
+								},
+							],
+							status: "active",
+							title: "Camp Group",
+							updatedAt: "2026-12-28T00:00:00.000Z",
+						},
+					],
+				},
+				status: 200,
+			});
+		});
+
 		await openAuthenticatedPage(page, "/library/media/syn-media-1");
 		await setLocale(page, "en");
 		await setTheme(page, "light");
@@ -439,7 +609,23 @@ test.describe("v2 library desktop", () => {
 		await expect(
 			page.getByText("Synthetic mountain camp sketch with pine trees and warm lantern"),
 		).toBeVisible();
+		// L13: Direct open populates position, enables next arrow, and titles panel Details.
+		await expect(page.getByText("1 / 4")).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Details" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Next item" })).toBeEnabled();
 		await maybeShot(page, "media-detail-en-light.png");
+
+		// L12: Send dialog placeholder and confirm button text before and after picking a chat.
+		await page.getByRole("button", { name: "Send to chat" }).click();
+		const sendDialog = page.getByRole("dialog");
+		await expect(sendDialog).toBeVisible();
+		await expect(sendDialog.getByRole("combobox")).toContainText("Pick a chat");
+		await expect(sendDialog.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+		await sendDialog.getByRole("combobox").click();
+		await page.getByRole("option", { name: /Camp Group/u }).click();
+		await expect(sendDialog.getByRole("button", { name: "Send to “Camp Group”" })).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(sendDialog).toHaveCount(0);
 
 		await page.getByRole("button", { name: "Delete" }).click();
 		await expect(page.getByText("Delete 1 file?")).toBeVisible();
@@ -461,7 +647,8 @@ test.describe("v2 library desktop", () => {
 					kind: "fact",
 					scope: "global",
 					status: "active",
-					summary: "Synthetic Library Undo Memory",
+					summary:
+						"Synthetic Library Undo Memory with a very long summary line to confirm ellipsis truncation",
 				},
 			},
 			headers: { origin: stack.webUrl },
@@ -501,125 +688,8 @@ test.describe("v2 library desktop", () => {
 		page,
 	}) => {
 		const stack = await readStackRuntime();
-		const synStickerSvg = buildSyntheticSvg("Hello", "#E4ECF2", "#3B607C").toString("base64");
-		await page.route("**/rpc/admin/plugins/rpc", async (route: Route) => {
-			const req = route.request().postDataJSON() as {
-				readonly json?: { readonly method?: string };
-			};
-			const method = req?.json?.method;
-			if (method === "sticker-meme.packs.list") {
-				await route.fulfill({
-					contentType: "application/json",
-					json: {
-						json: {
-							packs: [
-								{
-									createdAt: "2026-12-28T00:00:00.000Z",
-									enabled: true,
-									id: "syn-pack-1",
-									itemCount: 2,
-									metadata: {},
-									name: "Synthetic Pack",
-									personaIds: [],
-									source: "imported",
-									tags: ["demo"],
-									updatedAt: "2026-12-28T00:00:00.000Z",
-								},
-							],
-						},
-					},
-					status: 200,
-				});
-				return;
-			}
-			if (method === "sticker-meme.stats") {
-				await route.fulfill({
-					contentType: "application/json",
-					json: {
-						json: {
-							approved: 2,
-							items: 2,
-							packs: 1,
-							pending: 1,
-							rejected: 0,
-							revoked: 0,
-							sends: 19,
-							usage: 19,
-						},
-					},
-					status: 200,
-				});
-				return;
-			}
-			if (method === "sticker-meme.items.list") {
-				await route.fulfill({
-					contentType: "application/json",
-					json: {
-						json: {
-							items: [
-								{
-									createdAt: "2026-12-28T00:00:00.000Z",
-									description: "Synthetic calm greeting sticker.",
-									emotions: ["calm"],
-									enabled: true,
-									hash: "hash-1",
-									height: 256,
-									id: "syn-sticker-1",
-									keywords: ["hello"],
-									lastUsedAt: "2026-12-27T10:00:00.000Z",
-									mediaId: "syn-m-1",
-									mimeType: "image/svg+xml",
-									name: "Synthetic Wave",
-									packId: "syn-pack-1",
-									reviewStatus: "approved",
-									revokedAt: null,
-									score: 0.9,
-									sourceConversationId: null,
-									updatedAt: "2026-12-28T00:00:00.000Z",
-									useCount: 12,
-									width: 256,
-								},
-								{
-									createdAt: "2026-12-28T00:00:00.000Z",
-									description: "Synthetic paused sticker.",
-									emotions: ["quiet"],
-									enabled: false,
-									hash: "hash-2",
-									height: 256,
-									id: "syn-sticker-2",
-									keywords: ["pause"],
-									lastUsedAt: null,
-									mediaId: "syn-m-2",
-									mimeType: "image/svg+xml",
-									name: "Synthetic Pause",
-									packId: "syn-pack-1",
-									reviewStatus: "approved",
-									revokedAt: null,
-									score: 0.5,
-									sourceConversationId: null,
-									updatedAt: "2026-12-28T00:00:00.000Z",
-									useCount: 7,
-									width: 256,
-								},
-							],
-						},
-					},
-					status: 200,
-				});
-				return;
-			}
-			if (method === "sticker-meme.preview") {
-				await route.fulfill({
-					contentType: "application/json",
-					json: {
-						json: { dataBase64: synStickerSvg, mediaId: "syn-m-1", mimeType: "image/svg+xml" },
-					},
-					status: 200,
-				});
-				return;
-			}
-			await route.continue();
-		});
+		const candidateReviewCalls: Record<string, unknown>[] = [];
+		await mockStickerRoutes(page, candidateReviewCalls);
 
 		await openAuthenticatedPage(page, "/memories?scope=project&projectId=syn-proj&status=pending");
 		await expect(page).toHaveURL(/\/library\/memories\?.*scope=project/u);
@@ -633,7 +703,8 @@ test.describe("v2 library desktop", () => {
 		await setLocale(page, "en");
 		await setTheme(page, "light");
 		await page.reload();
-		await expect(page.getByText("1 pack, 2 stickers, sent 19 times")).toBeVisible();
+		// L2: Header sums useCount (usage=43) even when send-token sends=0.
+		await expect(page.getByText("1 pack, 2 stickers, sent 43 times")).toBeVisible();
 		await expect(page.getByRole("button", { name: /Synthetic Wave/u })).toBeVisible();
 		await page.getByRole("button", { name: /Synthetic Wave/u }).click();
 		await expect(page.getByRole("heading", { name: "Synthetic Wave" })).toBeVisible();
@@ -647,6 +718,46 @@ test.describe("v2 library desktop", () => {
 			Math.abs((inspectorBox?.y ?? 0) - ((tabListBox?.y ?? 0) + (tabListBox?.height ?? 0))),
 		).toBeLessThanOrEqual(1);
 		await maybeShot(page, "stickers-desktop-en-light.png");
+
+		// L1: SaveBar shows interpolated count (never "undefined").
+		const nameInput = page.getByRole("textbox", { name: "Name" });
+		await nameInput.fill("Synthetic Wave Renamed");
+		const saveBar = page.locator("[data-slot='save-bar']");
+		await expect(saveBar).toBeVisible();
+		await expect(saveBar).toContainText("1 unsaved");
+		await expect(saveBar).not.toContainText("undefined");
+
+		// L4: Switching sticker, pack chip, or tab guards dirty draft.
+		await page.getByRole("button", { name: /Synthetic Pause/u }).click();
+		await expect(page.getByRole("alertdialog")).toBeVisible();
+		await page.getByRole("button", { name: "Stay here" }).click();
+		await expect(nameInput).toHaveValue("Synthetic Wave Renamed");
+
+		await page.getByRole("button", { name: /Synthetic Pack/u }).click();
+		await expect(page.getByRole("alertdialog")).toBeVisible();
+		await page.getByRole("button", { name: "Stay here" }).click();
+
+		await page.getByRole("tab", { name: /Waiting for review/u }).click();
+		await expect(page.getByRole("alertdialog")).toBeVisible();
+		await page.getByRole("button", { name: "Don't save" }).click();
+
+		// L5 & L6: Candidate delete opens ConfirmDialog before calling RPC; preview fits its box.
+		await expect(page.getByText("Synthetic Candidate", { exact: true })).toBeVisible();
+		await maybeShot(page, "stickers-candidates-desktop-en-light.png");
+		const previewBox = await page
+			.locator("img[alt='Synthetic Candidate']")
+			.locator("..")
+			.boundingBox();
+		const previewImgBox = await page.locator("img[alt='Synthetic Candidate']").boundingBox();
+		expect(previewImgBox?.height ?? 0).toBeLessThanOrEqual((previewBox?.height ?? 0) + 1);
+
+		await page.getByRole("button", { name: "Delete" }).click();
+		const deleteDialog = page.getByRole("alertdialog");
+		await expect(deleteDialog).toBeVisible();
+		await expect(deleteDialog).toContainText("Delete “Synthetic Candidate”?");
+		expect(candidateReviewCalls).toHaveLength(0);
+		await deleteDialog.getByRole("button", { name: "Delete" }).click();
+		await expect.poll(() => candidateReviewCalls.length).toBe(1);
 	});
 });
 
@@ -666,12 +777,46 @@ test.describe("v2 library compact (390px touch)", () => {
 
 		await expect(page.getByRole("button", { name: "全部", exact: true })).toBeVisible();
 		expect(await hasHorizontalOverflow(page)).toBe(false);
+		// L15: On touch devices, media tile button keeps its full 4:3 box (not clamped to 44px).
+		const firstTileBtn = page.locator("article button[aria-label]").first();
+		const firstTileWrap = firstTileBtn.locator("..");
+		const tileBtnBox = await firstTileBtn.boundingBox();
+		const tileWrapBox = await firstTileWrap.boundingBox();
+		expect(tileBtnBox?.height ?? 0).toBeGreaterThan(80);
+		expect(Math.abs((tileBtnBox?.height ?? 0) - (tileWrapBox?.height ?? 0))).toBeLessThanOrEqual(2);
 		await maybeShot(page, "gallery-mobile-zh-light.png");
 
 		await setTheme(page, "dark");
 		await page.reload();
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 		await maybeShot(page, "gallery-mobile-zh-dark.png");
+
+		// L15 (stickers on 390px touch): sticker tile button keeps full square+label height.
+		await mockStickerRoutes(page);
+		await page.goto(new URL("/library/stickers", (await readStackRuntime()).webUrl).toString());
+		const stickerTile = page.getByRole("button", { name: /Synthetic Wave/u });
+		await expect(stickerTile).toBeVisible();
+		expect((await stickerTile.boundingBox())?.height ?? 0).toBeGreaterThan(100);
+		expect(await hasHorizontalOverflow(page)).toBe(false);
+		await maybeShot(page, "stickers-mobile-zh-light.png");
+
+		// L14: Memories on compact has one header (记忆) and chips in one horizontal scrolling line.
+		await page.goto(new URL("/library/memories", (await readStackRuntime()).webUrl).toString());
+		await expect(page.getByRole("heading", { name: "记忆" })).toBeVisible();
+		expect(await page.locator("header").count()).toBe(1);
+		const chipGroup = page.getByRole("group", { name: /作用域|Scope/u });
+		const chipBoxes = await chipGroup
+			.locator("button")
+			.evaluateAll((els) =>
+				els.map((el) =>
+					Math.round(
+						(el as { getBoundingClientRect: () => { top: number } }).getBoundingClientRect().top,
+					),
+				),
+			);
+		expect(new Set(chipBoxes).size).toBe(1);
+		expect(await hasHorizontalOverflow(page)).toBe(false);
+		await maybeShot(page, "memories-mobile-zh-light.png");
 
 		await setLocale(page, "en");
 		await setTheme(page, "light");

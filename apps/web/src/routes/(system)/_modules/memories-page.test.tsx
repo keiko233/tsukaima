@@ -15,8 +15,7 @@ mock.module("@/paraglide/messages", () => ({
 				if (typeof property !== "string") return undefined;
 				if (property === "memories_filter_project") return () => "Project";
 				if (property === "memories_filter_project_clear") return () => "Clear project filter";
-				if (property === "memories_scope")
-					return ({ scope }: { readonly scope: string }) => scope;
+				if (property === "memories_scope") return ({ scope }: { readonly scope: string }) => scope;
 				if (property === "library_memories_scope_conversation") return () => "Chats";
 				if (property === "library_memories_scope_project") return () => "Projects";
 				if (property === "library_memories_confidence")
@@ -74,6 +73,14 @@ mock.module("@/lib/api", () => {
 			queryKey: ["admin", "chats", "list"],
 		}),
 	};
+	const usersProcedure = {
+		key: () => ["admin", "users"],
+		queryOptions: () => ({
+			enabled: false,
+			queryFn: async () => [],
+			queryKey: ["admin", "users", "list"],
+		}),
+	};
 	return {
 		client: {},
 		orpc: {
@@ -92,6 +99,10 @@ mock.module("@/lib/api", () => {
 					reject: procedure,
 					revoke: procedure,
 					update: procedure,
+				},
+				users: {
+					key: () => ["admin", "users"],
+					list: usersProcedure,
 				},
 			},
 		},
@@ -146,7 +157,7 @@ describe("memories WebUI", () => {
 		expect(html).toContain("Project is called Aurora");
 		expect(html).toContain("The project is called Aurora.");
 		expect(html).toContain("Chats");
-		expect(html).toContain("data-memory-id=\"memory-1\"");
+		expect(html).toContain('data-memory-id="memory-1"');
 	});
 
 	test("shows low confidence only when under 60% and Added by you for user memories", () => {
@@ -154,9 +165,7 @@ describe("memories WebUI", () => {
 		expect(high).not.toContain("% sure");
 
 		const low = renderToStaticMarkup(
-			<MemoryRows
-				memories={[{ ...memory, confidence: 0.45, createdBy: "user" }]}
-			/>,
+			<MemoryRows memories={[{ ...memory, confidence: 0.45, createdBy: "user" }]} />,
 		);
 		expect(low).toContain("45% sure");
 		expect(low).toContain("Added by you");
@@ -197,5 +206,47 @@ describe("memories WebUI", () => {
 				status: "pending",
 			}),
 		).toEqual({ scope: "project", status: "pending" });
+	});
+
+	test("resolves user display name via admin.users.list instead of raw user id (L3)", () => {
+		const queryClient = new QueryClient();
+		queryClient.setQueryData(
+			["admin", "memory", "list", { limit: 100 }],
+			[
+				{
+					...memory,
+					conversationId: null,
+					id: "mem-user-1",
+					pinned: false,
+					scope: "user",
+					sourceConversationId: null,
+					status: "active",
+					subjectUserId: "usr-syn-9",
+				},
+			],
+		);
+		queryClient.setQueryData(
+			["admin", "users", "list"],
+			[
+				{
+					displayName: "Cedar Fox",
+					id: "usr-syn-9",
+					identities: [],
+					kind: "human",
+					notes: null,
+					preferredName: "Cedar",
+					trustLevel: "normal",
+				},
+			],
+		);
+		const html = renderToStaticMarkup(
+			<QueryClientProvider client={queryClient}>
+				<UnsavedChangesProvider>
+					<MemoriesPage />
+				</UnsavedChangesProvider>
+			</QueryClientProvider>,
+		);
+		expect(html).toContain("Cedar");
+		expect(html).not.toContain("usr-syn-9");
 	});
 });

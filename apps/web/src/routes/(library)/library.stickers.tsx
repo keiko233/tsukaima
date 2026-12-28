@@ -17,7 +17,7 @@ import {
 	TabsTrigger,
 	type PluginUiModuleDefinition,
 } from "@tsukaima/sdk/ui";
-import { Skeleton } from "@tsukaima/ui";
+import { Skeleton, useUnsavedGuard } from "@tsukaima/ui";
 import { client, orpc, type PluginRow } from "@/lib/api";
 import { errorMessage } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
@@ -71,6 +71,7 @@ function StickerWorkbenchHost({
 	const navigate = useNavigate();
 	const compact = useMediaQuery("(max-width: 767px)");
 	const { disconnected } = useConnection();
+	const unsavedGuard = useUnsavedGuard();
 	const loader = useMemo(() => pluginUiLoader(STICKER_PLUGIN_ID), []);
 	const [uiState, setUiState] = useState<
 		| { readonly status: "loading" }
@@ -116,15 +117,26 @@ function StickerWorkbenchHost({
 				client.admin.plugins.rpc({
 					method: "sticker-meme.stats",
 					pluginId: STICKER_PLUGIN_ID,
-				}) as Promise<{ readonly pending?: number; readonly sends?: number; readonly usage?: number }>,
+				}) as Promise<{
+					readonly pending?: number;
+					readonly sends?: number;
+					readonly usage?: number;
+					readonly usageByPack?: readonly { readonly sends?: number }[];
+				}>,
 			]);
 			const packs = packsResult.packs ?? [];
 			const itemTotal = packs.reduce((sum, pack) => sum + (pack.itemCount ?? 0), 0);
+			const uses =
+				typeof statsResult.usage === "number"
+					? statsResult.usage
+					: statsResult.usageByPack
+						? statsResult.usageByPack.reduce((sum, entry) => sum + (entry.sends ?? 0), 0)
+						: (statsResult.sends ?? 0);
 			return {
 				items: itemTotal,
 				packs: packs.length,
 				pending: statsResult.pending ?? 0,
-				uses: statsResult.sends ?? statsResult.usage ?? 0,
+				uses,
 			};
 		},
 	});
@@ -142,16 +154,18 @@ function StickerWorkbenchHost({
 
 	const handleNavigate = useCallback(
 		(panelId: string, view?: string) => {
-			void navigate({
-				replace: true,
-				search: {
-					panel: panelId,
-					...(view === undefined || view.length === 0 ? {} : { view }),
-				},
-				to: "/library/stickers",
+			unsavedGuard.run(() => {
+				void navigate({
+					replace: true,
+					search: {
+						panel: panelId,
+						...(view === undefined || view.length === 0 ? {} : { view }),
+					},
+					to: "/library/stickers",
+				});
 			});
 		},
-		[navigate],
+		[navigate, unsavedGuard],
 	);
 
 	const navigationApi = useMemo(

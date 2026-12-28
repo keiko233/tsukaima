@@ -167,16 +167,16 @@ export function MediaSendDialog({
 							leadingIcon={<Send aria-hidden="true" />}
 							onClick={handleSubmit}
 						>
-							{m.library_media_send_confirm({
-								chat: selectedSession?.chatTitle ?? m.library_media_filter_chat(),
-							})}
+							{selectedSession
+								? m.library_media_send_confirm({ chat: selectedSession.chatTitle })
+								: m.library_media_send_confirm_empty()}
 						</Button>
 					</>
 				}
 			>
 				<div className="flex flex-col gap-4">
 					<Field label={m.library_media_send_chat_label()}>
-						<Select value={sessionId} onValueChange={setSessionId}>
+						<Select value={sessionId || null} onValueChange={setSessionId}>
 							<SelectTrigger
 								aria-label={m.library_media_send_chat_label()}
 								placeholder={m.library_media_send_chat_placeholder()}

@@ -12,7 +12,7 @@ import {
 	Upload,
 } from "lucide-react";
 import { useRef, type ChangeEvent } from "react";
-import { IconButton, ListRow, Meter, SectionLabel, SidebarHeader } from "@tsukaima/ui";
+import { IconButton, ListRow, SectionLabel, SidebarHeader } from "@tsukaima/ui";
 import { client, orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
@@ -224,11 +224,8 @@ function LibrarySidebar({ onNavigate }: { onNavigate: () => void }) {
 			</div>
 
 			{facets !== undefined ? (
-				<div className="shrink-0 border-t border-border px-4 py-3">
-					<Meter
-						label={m.library_sidebar_storage({ size: formatBytes(facets.totalBytes) })}
-						size={4}
-					/>
+				<div className="shrink-0 border-t border-border px-4 py-3 text-xs text-muted-foreground tabular-nums">
+					{m.library_sidebar_storage({ size: formatBytes(facets.totalBytes) })}
 				</div>
 			) : null}
 		</nav>

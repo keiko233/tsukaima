@@ -28,6 +28,7 @@ function CandidateCard(props: {
 	const toast = usePluginToast();
 	const [busy, setBusy] = useState(false);
 	const [rejectOpen, setRejectOpen] = useState(false);
+	const [deleteOpen, setDeleteOpen] = useState(false);
 
 	const review = async (action: "approve" | "delete" | "reject"): Promise<void> => {
 		setBusy(true);
@@ -46,12 +47,12 @@ function CandidateCard(props: {
 
 	return (
 		<div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
-			<div className="flex h-32 items-center justify-center rounded-lg bg-sunk p-2">
+			<div className="flex h-32 items-center justify-center overflow-hidden rounded-lg bg-sunk p-2">
 				<StickerMediaPreview
 					dataBase64={preview}
 					failed={previewFailed}
 					item={candidate}
-					size="lg"
+					size="sm"
 				/>
 			</div>
 			<div className="min-w-0 flex-1 space-y-1">
@@ -88,7 +89,7 @@ function CandidateCard(props: {
 					disabled={busy}
 					size="sm"
 					variant="ghost"
-					onClick={() => void review("delete")}
+					onClick={() => setDeleteOpen(true)}
 				>
 					{t.t("delete")}
 				</Button>
@@ -101,6 +102,15 @@ function CandidateCard(props: {
 				description={t.t("reject_confirm_body")}
 				confirmLabel={t.t("reject")}
 				onConfirm={() => review("reject")}
+			/>
+
+			<ConfirmDialog
+				open={deleteOpen}
+				onOpenChange={setDeleteOpen}
+				title={t.t("candidate_delete_title", { name: candidate.name })}
+				description={t.t("candidate_delete_body")}
+				confirmLabel={t.t("delete")}
+				onConfirm={() => review("delete")}
 			/>
 		</div>
 	);

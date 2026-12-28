@@ -19,6 +19,7 @@ import {
 	usePluginNavigation,
 	usePluginRpc,
 	usePluginToast,
+	useUnsavedGuard,
 } from "@tsukaima/sdk/ui";
 import { pickBy } from "es-toolkit";
 import { MoreHorizontal, Pencil, Search, Trash2, Upload } from "lucide-react";
@@ -41,6 +42,7 @@ export function StickerLibraryPanel() {
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
 	const navigation = usePluginNavigation();
+	const unsavedGuard = useUnsavedGuard();
 
 	const [packs, setPacks] = useState<readonly PackRow[]>([]);
 	const [items, setItems] = useState<readonly ItemRow[]>([]);
@@ -175,12 +177,15 @@ export function StickerLibraryPanel() {
 	);
 
 	const navigateTo = (panelId: string, subView?: string) => {
-		if (navigation.navigate !== undefined) {
-			navigation.navigate(panelId, subView);
-			return;
-		}
-		navigation.setActivePanelId(panelId);
-		navigation.setSubView(subView);
+		const perform = () => {
+			if (navigation.navigate !== undefined) {
+				navigation.navigate(panelId, subView);
+				return;
+			}
+			navigation.setActivePanelId(panelId);
+			navigation.setSubView(subView);
+		};
+		unsavedGuard.run(perform);
 	};
 
 	const deletePack = async (): Promise<void> => {
@@ -319,7 +324,7 @@ export function StickerLibraryPanel() {
 							}
 						/>
 					) : (
-						<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+						<div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-3">
 							{displayItems.map((item) => {
 								const isSelected = selectedItem?.id === item.id;
 								return (
@@ -327,11 +332,15 @@ export function StickerLibraryPanel() {
 										key={item.id}
 										variant="secondary"
 										aria-pressed={isSelected}
-										onClick={() =>
-											setSelectedItemId((current) => (current === item.id ? null : item.id))
-										}
+										onClick={() => {
+											if (isSelected) {
+												unsavedGuard.run(() => setSelectedItemId(null));
+												return;
+											}
+											unsavedGuard.run(() => setSelectedItemId(item.id));
+										}}
 										className={cn(
-											"h-auto flex-col items-stretch justify-start gap-2 rounded-lg p-2 text-left font-normal",
+											"h-auto flex-col items-stretch justify-start gap-2 rounded-lg p-2 text-left font-normal touch:h-auto",
 											isSelected && "border-accent-line bg-accent-soft",
 											!item.enabled && "opacity-60",
 										)}
@@ -369,7 +378,7 @@ export function StickerLibraryPanel() {
 					preview={previews[selectedItem.id]}
 					previewFailed={previewErrors[selectedItem.id] === true}
 					onChanged={refresh}
-					onClose={() => setSelectedItemId(null)}
+					onClose={() => unsavedGuard.run(() => setSelectedItemId(null))}
 				/>
 			) : null}
 

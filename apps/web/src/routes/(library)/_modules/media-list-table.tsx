@@ -58,13 +58,15 @@ export function MediaListTable({
 			{
 				id: "kind",
 				header: m.library_media_col_kind(),
-				cell: (row) => mediaKindLabel(row.kind),
+				cell: (row) => <span className="whitespace-nowrap">{mediaKindLabel(row.kind)}</span>,
 			},
 			{
 				id: "size",
 				header: m.library_media_col_size(),
 				align: "end",
-				cell: (row) => <span className="tabular-nums">{formatBytes(row.sizeBytes)}</span>,
+				cell: (row) => (
+					<span className="whitespace-nowrap tabular-nums">{formatBytes(row.sizeBytes)}</span>
+				),
 			},
 			{
 				id: "chat",
