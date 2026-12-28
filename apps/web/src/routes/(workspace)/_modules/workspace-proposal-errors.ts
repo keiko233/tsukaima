@@ -4,7 +4,11 @@ import { useRef } from "react";
 import { orpc } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { extractProposalConflictFiles, extractProposalReasonCode } from "./workspace-review-store";
+import {
+	extractProposalConflictFiles,
+	extractProposalReasonCode,
+	extractProposalTotalFiles,
+} from "./workspace-review-store";
 
 export const GIT_IDENTITY_SETTINGS_PATH = "/settings/system" as const;
 
@@ -17,27 +21,49 @@ export function isGitIdentityMissing(reasonCode: string | null): boolean {
 }
 
 export function isBaseConflict(reasonCode: string | null): boolean {
-	return reasonCode === "base_conflict" || reasonCode === "base_conflict_abort_failed";
+	return (
+		reasonCode === "base_conflict" ||
+		reasonCode === "base_conflict_abort_failed" ||
+		reasonCode === "base_merge_abort_failed" ||
+		reasonCode === "merge_head_present"
+	);
 }
 
-function formatConflictFilesList(files: readonly string[]): string {
+function formatConflictFilesList(files: readonly string[], totalFiles: number | null): string {
 	const shown = files.slice(0, 3).join(", ");
-	const remaining = files.length - 3;
+	const total = totalFiles !== null && totalFiles >= files.length ? totalFiles : files.length;
+	const remaining = Math.max(0, total - 3);
 	return remaining > 0
 		? m.workspace_reason_base_conflict_more({ count: remaining, files: shown })
 		: shown;
 }
 
-export function buildResolveConflictPrompt(files: readonly string[]): string {
-	if (files.length === 0) return m.workspace_resolve_conflict_prompt();
+export function buildResolveConflictPrompt(
+	reasonCode: string | null,
+	files: readonly string[],
+	targetBranch?: string | null,
+	totalFiles: number | null = null,
+): string {
+	if (reasonCode === "merge_head_present") {
+		return m.workspace_resolve_merge_head_prompt();
+	}
+	const branch =
+		typeof targetBranch === "string" && targetBranch.trim().length > 0 && targetBranch !== "HEAD"
+			? targetBranch.trim()
+			: m.workspace_resolve_base_branch_fallback();
+	if (files.length === 0) {
+		return m.workspace_resolve_conflict_prompt({ targetBranch: branch });
+	}
 	return m.workspace_resolve_conflict_prompt_files({
-		files: files.map((file) => `- ${file}`).join("\n"),
+		files: formatConflictFilesList(files, totalFiles),
+		targetBranch: branch,
 	});
 }
 
 export function proposalReasonMessage(
 	reasonCode: string | null,
 	conflictFiles: readonly string[] = [],
+	totalFiles: number | null = null,
 ): string | null {
 	switch (reasonCode) {
 		case "approval_expired":
@@ -46,10 +72,16 @@ export function proposalReasonMessage(
 			return m.workspace_reason_approval_not_pending();
 		case "base_conflict":
 			return conflictFiles.length > 0
-				? m.workspace_reason_base_conflict_files({ files: formatConflictFilesList(conflictFiles) })
+				? m.workspace_reason_base_conflict_files({
+						files: formatConflictFilesList(conflictFiles, totalFiles),
+					})
 				: m.workspace_reason_base_conflict();
 		case "base_conflict_abort_failed":
 			return m.workspace_reason_base_conflict_abort_failed();
+		case "base_merge_failed":
+			return m.workspace_reason_base_merge_failed();
+		case "base_merge_abort_failed":
+			return m.workspace_reason_base_merge_abort_failed();
 		case "base_moved":
 			return m.workspace_reason_base_moved();
 		case "dependencies_changed":
@@ -124,6 +156,7 @@ export function proposalReasonMessage(
 export function formatProposalError(error: unknown): {
 	readonly reasonCode: string | null;
 	readonly conflictFiles: readonly string[];
+	readonly totalFiles: number | null;
 	readonly message: string;
 	readonly identityMissing: boolean;
 	readonly identityMismatch: boolean;
@@ -131,7 +164,8 @@ export function formatProposalError(error: unknown): {
 } {
 	const reasonCode = extractProposalReasonCode(error);
 	const conflictFiles = extractProposalConflictFiles(error);
-	const known = proposalReasonMessage(reasonCode, conflictFiles);
+	const totalFiles = extractProposalTotalFiles(error);
+	const known = proposalReasonMessage(reasonCode, conflictFiles, totalFiles);
 	// P-WS-19: Never surface raw server English for unknown codes or refusals.
 	const base = known ?? m.workspace_reason_unknown();
 	const message = reasonCode
@@ -144,12 +178,14 @@ export function formatProposalError(error: unknown): {
 		identityMissing: isGitIdentityMissing(reasonCode),
 		message,
 		reasonCode,
+		totalFiles,
 	};
 }
 
 export function useWorkspaceProposalSubmit(
 	sessionId: string,
 	options?: {
+		readonly targetBranch?: string | null | undefined;
 		readonly onResolveConflict?: ((prompt: string) => void | Promise<unknown>) | undefined;
 	},
 ) {
@@ -178,7 +214,14 @@ export function useWorkspaceProposalSubmit(
 									action: {
 										label: m.workspace_resolve_conflict_action(),
 										onSelect: () =>
-											void onResolve(buildResolveConflictPrompt(formatted.conflictFiles)),
+											void onResolve(
+												buildResolveConflictPrompt(
+													formatted.reasonCode,
+													formatted.conflictFiles,
+													options?.targetBranch,
+													formatted.totalFiles,
+												),
+											),
 									},
 								}
 							: {}),

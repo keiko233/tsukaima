@@ -20,7 +20,10 @@ mock.module("@/paraglide/messages", () => ({
 					return `${params?.files} and ${params?.count} more`;
 				}
 				if (prop === "workspace_resolve_conflict_prompt_files") {
-					return `Resolve:\n${params?.files}`;
+					return `Merge ${params?.targetBranch} resolve ${params?.files}`;
+				}
+				if (prop === "workspace_resolve_merge_head_prompt") {
+					return "Finish or abort the unfinished merge";
 				}
 				return String(prop);
 			},
@@ -53,7 +56,8 @@ const {
 	hasOpenTopOverlay,
 	isProposalBaseMoved,
 } = await import("./workspace-review-store");
-const { formatProposalError } = await import("./workspace-proposal-errors");
+const { buildResolveConflictPrompt, formatProposalError } =
+	await import("./workspace-proposal-errors");
 
 function baseDetail(overrides?: Partial<WorkspaceDetail>): WorkspaceDetail {
 	const now = new Date().toISOString();
@@ -290,6 +294,8 @@ describe("workspace-review-store", () => {
 			"approval_not_pending",
 			"base_conflict",
 			"base_conflict_abort_failed",
+			"base_merge_failed",
+			"base_merge_abort_failed",
 			"base_moved",
 			"dependencies_changed",
 			"detached_head",
@@ -338,7 +344,10 @@ describe("workspace-review-store", () => {
 				code === "proposal_checksum_mismatch" || code === "proposal_stale",
 			);
 			expect(formatted.baseConflict).toBe(
-				code === "base_conflict" || code === "base_conflict_abort_failed",
+				code === "base_conflict" ||
+					code === "base_conflict_abort_failed" ||
+					code === "base_merge_abort_failed" ||
+					code === "merge_head_present",
 			);
 		}
 
@@ -352,15 +361,35 @@ describe("workspace-review-store", () => {
 
 		const conflict = formatProposalError({
 			data: {
-				files: ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"],
+				files: ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"],
 				reasonCode: "base_conflict",
+				totalFiles: 60,
 			},
 			message: "RAW SERVER ENGLISH",
 		});
 		expect(conflict.baseConflict).toBe(true);
-		expect(conflict.conflictFiles).toHaveLength(5);
-		expect(conflict.message).toContain("src/a.ts, src/b.ts, src/c.ts and 2 more");
+		expect(conflict.conflictFiles).toHaveLength(4);
+		expect(conflict.totalFiles).toBe(60);
+		expect(conflict.message).toContain("src/a.ts, src/b.ts, src/c.ts and 57 more");
 		expect(conflict.message).not.toContain("src/d.ts");
+		expect(
+			buildResolveConflictPrompt("base_conflict", conflict.conflictFiles, "release/v2", 60),
+		).toContain("Merge release/v2 resolve src/a.ts, src/b.ts, src/c.ts and 57 more");
+		expect(buildResolveConflictPrompt("merge_head_present", [], "main", null)).toBe(
+			"Finish or abort the unfinished merge",
+		);
+		expect(
+			isProposalBaseMoved(
+				{
+					changedFiles: ["a.ts"],
+					id: "p-clean",
+					requiresRestart: false,
+					status: "pending_approval",
+					title: "P",
+				},
+				{ ...baseDetail(), baseMoved: true } as WorkspaceDetail,
+			),
+		).toBe(true);
 
 		expect(extractProposalReasonCode(new Error("generic"))).toBeNull();
 	});

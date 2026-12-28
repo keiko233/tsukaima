@@ -83,17 +83,15 @@ export function WorkspacePage({
 	const [rejectTarget, setRejectTarget] = useState<WorkspaceProposalSummary | null>(null);
 	const transcript = useSessionTranscript(sessionId);
 	const liveBaseline = useLiveBaseline(sessionId);
-	const submitProposal = useWorkspaceProposalSubmit(sessionId, {
-		onResolveConflict: async (prompt) => {
-			await transcript.send({ mode: "follow-up", text: prompt });
-		},
-	});
-
 	const workspace = useQuery({
 		...orpc.admin.workspace.get.queryOptions({ input: { sessionId } }),
 		refetchInterval: 5_000,
 	});
 	const workspaceDetail = workspace.data;
+	const submitProposal = useWorkspaceProposalSubmit(sessionId, {
+		onResolveConflict: (prompt) => transcript.send({ mode: "follow-up", text: prompt }),
+		targetBranch: workspaceDetail?.targetBranch ?? null,
+	});
 	const nonCoding = isNonCodingWorkspace(workspaceDetail?.workspace);
 	const gitStatus = useQuery({
 		...orpc.admin.workspace.git.queryOptions({ input: { sessionId } }),
@@ -369,28 +367,21 @@ export function WorkspacePage({
 
 						<ChatsBackgroundTasks sessionId={detail.id} />
 
-						{transcript.sendError !== null ||
-						(transcript.error !== undefined && transcript.messages.length > 0) ? (
-							<div className="shrink-0 px-6 pb-1 max-md:px-3">
-								<Banner
-									tone="danger"
-									variant="block"
-									title={m.toast_message_send_failed()}
-									action={
-										transcript.sendError !== null ? (
-											<Button size="sm" variant="ghost" onClick={transcript.clearSendError}>
-												{m.close()}
-											</Button>
-										) : undefined
-									}
-								>
-									{(transcript.sendError ?? transcript.error?.message) !==
-									m.toast_message_send_failed()
-										? (transcript.sendError ?? transcript.error?.message ?? null)
-										: null}
-								</Banner>
-							</div>
-						) : null}
+					{transcript.sendError !== null ||
+					(transcript.error !== undefined && transcript.messages.length > 0) ? (
+						<div className="shrink-0 px-6 pb-1 max-md:px-3">
+							<Banner
+								tone="danger"
+								variant="block"
+								title={m.toast_message_send_failed()}
+								{...(transcript.sendError !== null ? { action: <Button size="sm" variant="ghost" onClick={transcript.clearSendError}>{m.close()}</Button> } : {})}
+							>
+								{(transcript.sendError ?? transcript.error?.message) !== m.toast_message_send_failed()
+									? (transcript.sendError ?? transcript.error?.message ?? null)
+									: null}
+							</Banner>
+						</div>
+					) : null}
 
 						{archived ? null : (
 							<WorkspaceComposer

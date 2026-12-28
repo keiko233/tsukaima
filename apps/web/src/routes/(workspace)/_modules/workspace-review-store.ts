@@ -99,10 +99,15 @@ export interface ProposalMergeRequest {
 }
 
 /**
- * Reads the optional `baseMoved` flag that the server adds for GAP-26.
- * Remove the property cast once `packages/contracts` exports `baseMoved` on proposal summaries.
+ * Reads the optional `baseMoved` flag that the server adds for GAP-26 on both `workspaceDetail`
+ * and pending/approved proposal summaries.
+ * Remove the property casts once `packages/contracts` exports `baseMoved`.
  */
-export function isProposalBaseMoved(proposal: WorkspaceProposalSummary | undefined): boolean {
+export function isProposalBaseMoved(
+	proposal: WorkspaceProposalSummary | undefined,
+	workspaceDetail?: WorkspaceDetail | null | undefined,
+): boolean {
+	if (workspaceDetail && Reflect.get(workspaceDetail, "baseMoved") === true) return true;
 	if (!proposal) return false;
 	return Reflect.get(proposal, "baseMoved") === true;
 }
@@ -132,7 +137,7 @@ export function getWorkspaceSubmitState({
 	if (ws.workspaceKind !== "coding") return { disabled: false, reason: null, show: false };
 	if (!ws.taskId || changedFileCount <= 0) return { disabled: false, reason: null, show: false };
 	const newest = workspaceDetail.proposals[0];
-	if (newest && !isProposalBaseMoved(newest)) {
+	if (newest && !isProposalBaseMoved(newest, workspaceDetail)) {
 		if (
 			newest.status === "pending_approval" ||
 			newest.status === "approved" ||
@@ -195,6 +200,16 @@ export function extractProposalConflictFiles(error: unknown): string[] {
 	const files = Reflect.get(data, "files") as unknown;
 	if (!Array.isArray(files)) return [];
 	return files.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+export function extractProposalTotalFiles(error: unknown): number | null {
+	if (typeof error !== "object" || error === null) return null;
+	const data = Reflect.get(error, "data") as unknown;
+	if (typeof data !== "object" || data === null) return null;
+	const total = Reflect.get(data, "totalFiles") as unknown;
+	return typeof total === "number" && Number.isFinite(total) && total >= 0
+		? Math.floor(total)
+		: null;
 }
 
 const OVERLAY_ROLES = ["dialog", "alertdialog", "menu"] as const;
