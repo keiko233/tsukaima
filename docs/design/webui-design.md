@@ -1,5 +1,7 @@
 # Tsukaima WebUI: Product and Interface Design
 
+> **Superseded** by [ADR 0021](../adrs/0021-webui-v2-design-system-and-ia.md) and the [WebUI v2 specification](webui-v2/README.md). Kept as history; do not implement from this document.
+
 **Status:** implementation-ready design direction, 12 November 2026  
 **Audience:** the next implementation session and reviewers  
 **Scope:** the WebUI application shell, chat and session navigation, conversations, contacts, groups, requests, and entry points for system administration.

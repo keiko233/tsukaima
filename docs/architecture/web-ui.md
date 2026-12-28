@@ -35,25 +35,23 @@ routes/
 
 The root route owns the global shell and the nested `Outlet`.
 
-## Layout
+## Layout and navigation
 
-- A 56 px global top bar spans the full window and contains the Tsukaima identity,
-  a terminal-style log toggle, plugins, settings, and the overflow menu. Channel state
-  lives in the plugin page and diagnostics, not in the global bar.
-- The log toggle opens a bottom dock with the live ANSI stream, search, level filter,
-  follow, clear, and close controls. The dock is resizable and remembers its height.
-- The sidebar sits below the top bar and is independently resizable from 280–420 px.
-  Its right border is a straight one-pixel separator.
-- The content region is the router outlet. Panel boundaries are not rounded; controls
-  inside them keep beUI's rounded style.
-- On narrow screens the top bar remains, while sidebar and content render as a
-  single-column pair with an explicit Back action.
+WebUI v2 is **in progress**: a stack of pull requests on `main` replaces the shell and pages
+described here. The target design, including the navigation, route table and redirects, is the
+[WebUI v2 specification](../design/webui-v2/README.md)
+([ADR 0021](../adrs/0021-webui-v2-design-system-and-ia.md)). Follow the specification for new UI
+work.
+
+Until the stack lands, the shell is an icon rail (a bottom tab bar below 768 px), one resizable
+sidebar per section (232–380 px) and the routed content. There is no global top bar. The log dock
+opens from the rail or with `Ctrl` + backquote.
 
 ## Sidebar
 
-Underline tabs switch between Chats, Users, Groups, and Requests. Each panel remains
-mounted so search text and scroll position survive tab switches. The Requests tab shows
-the pending request count.
+Each section (chats, workspace, goals, tasks, users, groups, requests, memories, plugins,
+settings) has its own rail destination, routes and sidebar. Selecting a user, group or request
+navigates to its detail route. The Requests destination shows the pending request count.
 
 ### Chats
 
@@ -70,9 +68,6 @@ The Chats panel organizes stable chat objects above their Tsukaima sessions.
   an external QQ chat.
 
 ### Users, Groups, and Requests
-
-Selecting a row opens a sidebar-local detail view with a Back action. These views do
-not navigate the content outlet.
 
 - Users show canonical identities, aliases, trust/notes, linked private chats, and shared
   groups. Opening a linked chat is an explicit navigation action.

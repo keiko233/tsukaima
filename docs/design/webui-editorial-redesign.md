@@ -1,5 +1,7 @@
 # Tsukaima WebUI Editorial Redesign ("Paper & Ink Editorial")
 
+> **Superseded** by [ADR 0021](../adrs/0021-webui-v2-design-system-and-ia.md) and the [WebUI v2 specification](webui-v2/README.md). Kept as history; do not implement from this document.
+
 **Status:** approved visual direction, 26 November 2026  
 **Selected Prototype:** [prototypes/option-a-editorial.html](prototypes/option-a-editorial.html)  
 **Archived Alternatives:** [../archive/webui-redesign-2026-11/README.md](../archive/webui-redesign-2026-11/README.md)  
