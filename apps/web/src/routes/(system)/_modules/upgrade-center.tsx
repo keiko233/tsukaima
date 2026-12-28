@@ -405,7 +405,7 @@ export function UpgradeHistoryGroup() {
 	}));
 
 	return (
-		<SettingsGroup title={m.upgrade_history()}>
+		<SettingsGroup title={m.settings_system_recent_updates()}>
 			{history.isError ? (
 				<ErrorState
 					variant="row"
@@ -416,7 +416,7 @@ export function UpgradeHistoryGroup() {
 				<p className="px-4 py-4 text-sm text-muted-foreground">{m.upgrade_history_empty()}</p>
 			) : (
 				<div className="p-4">
-					<RunLedger label={m.upgrade_history()} steps={steps} density="standard" />
+					<RunLedger label={m.settings_system_recent_updates()} steps={steps} density="standard" />
 				</div>
 			)}
 		</SettingsGroup>

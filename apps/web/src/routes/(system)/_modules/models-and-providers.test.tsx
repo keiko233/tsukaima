@@ -1,6 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { AiProviderProfilePublic, ModelCatalogEntry, ModelRoleRouting } from "@tsukaima/contracts";
+import {
+	aiProviderModelSchema,
+	type AiProviderProfilePublic,
+	type ModelCatalogEntry,
+	type ModelRoleRouting,
+} from "@tsukaima/contracts";
 
 const mockMessages: Record<string, (...args: never[]) => string> = {
 		cancel: () => "Cancel",
@@ -378,28 +383,7 @@ describe("settings search index", () => {
 	});
 
 	test("defaults provider filter to enabled and falls back to all when none enabled", () => {
-		const baseModel = {
-			apiMode: "inherit" as const,
-			capabilities: [] as string[],
-			contextWindow: 128_000,
-			defaultReasoningLevel: "off" as const,
-			enabled: false,
-			id: "m-1",
-			maxOutputTokens: 4_096,
-			modelType: "chat" as const,
-			reasoningLevels: ["off"] as const,
-			supportsAudio: false,
-			supportsAudioOutput: false,
-			supportsImage: false,
-			supportsImageGeneration: false,
-			supportsReasoning: false,
-			supportsSidechat: false,
-			supportsTools: false,
-			supportsTranscribe: false,
-			supportsTts: false,
-			supportsVideoGeneration: false,
-			supportsVideoInput: false,
-		};
+		const baseModel = aiProviderModelSchema.parse({ enabled: false, id: "m-1" });
 		expect(resolveDefaultProviderFilter([baseModel])).toBe("all");
 		expect(resolveDefaultProviderFilter([baseModel, { ...baseModel, id: "m-2", enabled: true }])).toBe(
 			"enabled",

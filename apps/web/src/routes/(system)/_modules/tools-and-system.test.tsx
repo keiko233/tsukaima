@@ -211,6 +211,7 @@ describe("tool status badge and inspector (P-SE-30)", () => {
 
 describe("upgrade card states and cleanup summary (SettingsSystem board)", () => {
 	const baseCheck = {
+		ahead: 0,
 		behind: 6,
 		branch: "main",
 		canUpgrade: true,
@@ -218,8 +219,10 @@ describe("upgrade card states and cleanup summary (SettingsSystem board)", () =>
 		currentVersion: "0.71.0",
 		dirty: false,
 		mode: "fast_forward" as const,
+		remote: "origin",
 		status: "available" as const,
 		upstreamCommit: "bbb222",
+		upstreamRef: "origin/main",
 		upstreamVersion: "0.72.0",
 	};
 
@@ -262,17 +265,27 @@ describe("upgrade card states and cleanup summary (SettingsSystem board)", () =>
 				{...baseProps}
 				check={baseCheck}
 				latest={{
+					ahead: 0,
+					autoFinalize: true,
+					behind: 6,
+					branch: "main",
+					completedAt: null,
 					createdAt: "2026-12-28T00:00:00.000Z",
 					currentCommit: "aaa111",
 					currentVersion: "0.71.0",
 					error: null,
 					id: "upg-1",
 					mode: "workspace",
+					remote: "origin",
+					restartId: null,
 					status: "ready",
 					targetCommit: "bbb222",
 					targetVersion: "0.72.0",
+					taskId: null,
 					updatedAt: "2026-12-28T00:01:00.000Z",
+					upstreamRef: "origin/main",
 					workspaceSessionId: "ws-1",
+					worktreePath: null,
 				}}
 			/>,
 		);
@@ -282,27 +295,40 @@ describe("upgrade card states and cleanup summary (SettingsSystem board)", () =>
 	});
 
 	test("summarizes cleanup health without unknown counters", () => {
+		const thresholds = {
+			memoryCandidates: 50,
+			migrationCurrent: true,
+			stickerCandidates: 50,
+		};
 		expect(summarizeCleanupHealth(null)).toBe("Not checked yet.");
 		expect(
 			summarizeCleanupHealth({
-				checkedAt: "2026-12-28T00:00:00.000Z",
+				checkedAtMs: 1_766_880_000_000,
+				healthy: true,
 				metrics: {
 					embeddingPendingRows: 0,
 					memoryCandidateCount: 0,
 					migrationCurrent: true,
+					migrationVersion: "0001_init",
 					stickerCandidateCount: 0,
 				},
+				reasons: [],
+				thresholds,
 			}),
 		).toBe("Nothing needs clean-up");
 		expect(
 			summarizeCleanupHealth({
-				checkedAt: "2026-12-28T00:00:00.000Z",
+				checkedAtMs: 1_766_880_000_000,
+				healthy: false,
 				metrics: {
 					embeddingPendingRows: 0,
 					memoryCandidateCount: 31,
 					migrationCurrent: true,
+					migrationVersion: "0001_init",
 					stickerCandidateCount: 1,
 				},
+				reasons: ["memory_candidates"],
+				thresholds,
 			}),
 		).toBe("31 stale memories，1 sticker candidate");
 	});
