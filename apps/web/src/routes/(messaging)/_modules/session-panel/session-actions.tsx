@@ -186,6 +186,7 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 					disabled={disconnected || compactMutation.isPending}
 					leadingIcon={<Sparkles aria-hidden="true" />}
 					onClick={() => setCompactOpen(true)}
+					className="col-span-2"
 				>
 					{m.chats_action_compact()}
 				</Button>
@@ -196,6 +197,7 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 					disabled={disconnected || compactMemories.isPending}
 					leadingIcon={<Brain aria-hidden="true" />}
 					onClick={() => compactMemories.mutate({ conversationId: detail.id })}
+					className="col-span-2"
 				>
 					{m.chats_action_compact_memories()}
 				</Button>
