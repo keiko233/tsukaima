@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { Mic, MicOff, PhoneOff, Send, Square, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -374,35 +374,17 @@ export function VoiceCallModal(props: {
 						placeholder={m.voice_call_text_placeholder()}
 						className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 text-xs text-ink outline-none focus:border-line2"
 					/>
-					<Button
-						type="submit"
-						size="xs"
-						variant="secondary"
-						disabled={textDraft.trim().length === 0 || phase === "connecting"}
-						aria-label={m.voice_call_send_text()}
-						title={m.voice_call_send_text()}
-					>
+					<Button type="submit" size="sm" variant="secondary" disabled={textDraft.trim().length === 0 || phase === "connecting"} aria-label={m.voice_call_send_text()} title={m.voice_call_send_text()}>
 						<Send className="size-3.5" />
 					</Button>
 				</form>
 
 				<div className="flex items-center justify-between gap-2 pt-1">
-					<Button
-						type="button"
-						size="sm"
-						variant={muted ? "secondary" : "outline"}
-						onClick={() => setMuted((prev) => !prev)}
-					>
+					<Button type="button" size="sm" variant={muted ? "secondary" : "secondary"} onClick={() => setMuted((prev) => !prev)}>
 						{muted ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
 						{muted ? m.voice_call_unmute() : m.voice_call_mute()}
 					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						disabled={phase !== "speaking" && phase !== "thinking"}
-						onClick={interruptAssistant}
-					>
+					<Button type="button" size="sm" variant="ghost" disabled={phase !== "speaking" && phase !== "thinking"} onClick={interruptAssistant}>
 						<Square className="size-3.5" />
 						{m.voice_call_interrupt()}
 					</Button>

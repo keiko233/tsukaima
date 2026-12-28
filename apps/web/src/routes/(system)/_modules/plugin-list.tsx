@@ -6,8 +6,8 @@ import { Pin, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PluginUiSurface } from "@tsukaima/sdk/ui";
 import { Button, Skeleton } from "@tsukaima/sdk/ui";
-import { EditorialGroup, EditorialSwitch } from "@tsukaima/ui";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { EditorialGroup, Switch } from "@tsukaima/ui";
+import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc, type PluginRow } from "@/lib/api";
 import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
@@ -67,17 +67,11 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 				</span>
 			)}
 			{pinnable ? (
-				<Button
-					aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()}
-					aria-pressed={isPinned}
-					size="sm"
-					variant={isPinned ? "secondary" : "ghost"}
-					onClick={() => togglePinnedPlugin(plugin.id)}
-				>
+				<Button aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()} aria-pressed={isPinned} size="sm" variant={isPinned ? "secondary" : "ghost"} onClick={() => togglePinnedPlugin(plugin.id)}>
 					<Pin className="size-3.5" />
 				</Button>
 			) : null}
-			<EditorialSwitch
+			<Switch
 				aria-label={`${m.plugins_enable()} ${plugin.name}`}
 				checked={plugin.enabled === 1}
 				disabled={setEnabled.isPending}
@@ -126,14 +120,7 @@ export function PluginListPage({
 				<SystemPage
 					title={title}
 					actions={
-						<Input
-							aria-label={m.plugins_search_placeholder()}
-							placeholder={m.plugins_search_placeholder()}
-							value={search}
-							onChange={setSearch}
-							leftIcon={<Search />}
-							classNames={{ field: "h-8 w-56 rounded-lg", input: "text-sm", root: "gap-0" }}
-						/>
+						<Input aria-label={m.plugins_search_placeholder()} placeholder={m.plugins_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 					}
 				>
 					{pluginsQuery.isPending ? (

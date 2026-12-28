@@ -5,14 +5,14 @@ import { Check, Pin, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MemoryRow, MemoryScope, MemoryStatus } from "@tsukaima/contracts";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Button } from "@tsukaima/ui/components/button";
+import { Input } from "@tsukaima/ui/components/input";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -57,18 +57,18 @@ function FilterSelect({
 	value: string;
 }) {
 	return (
-		<EditorialSelect value={value} onValueChange={onChange}>
-			<EditorialSelectTrigger aria-label={label} variant="field">
-				<EditorialSelectValue />
-			</EditorialSelectTrigger>
-			<EditorialSelectContent>
+		<Select value={value} onValueChange={onChange}>
+			<SelectTrigger aria-label={label} variant="field">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
 				{options.map((option) => (
-					<EditorialSelectItem key={option.value} value={option.value} label={option.label}>
+					<SelectItem key={option.value} value={option.value} label={option.label}>
 						{option.label}
-					</EditorialSelectItem>
+					</SelectItem>
 				))}
-			</EditorialSelectContent>
-		</EditorialSelect>
+			</SelectContent>
+		</Select>
 	);
 }
 
@@ -228,13 +228,7 @@ export function MemoriesPage({
 					<h2 className="text-base font-semibold text-ink">{m.memories_list_title()}</h2>
 				</header>
 				<div className="grid gap-2 lg:grid-cols-4">
-					<Input
-						aria-label={m.memories_search_placeholder()}
-						placeholder={m.memories_search_placeholder()}
-						value={search}
-						onChange={setSearch}
-						leftIcon={<Search />}
-					/>
+					<Input aria-label={m.memories_search_placeholder()} placeholder={m.memories_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 					<FilterSelect
 						label={m.memories_filter_scope()}
 						options={[
@@ -269,29 +263,13 @@ export function MemoriesPage({
 					</div>
 				)}
 				<div className="flex flex-wrap items-end gap-2">
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={expire.isPending}
-						onClick={() => setExpireOpen(true)}
-					>
+					<Button variant="secondary" size="sm" disabled={expire.isPending} onClick={() => setExpireOpen(true)}>
 						<RefreshCw className="size-3.5" />
 						{m.memories_run_expiry()}
 					</Button>
 					<div className="flex flex-1 flex-wrap items-center gap-2">
-						<Input
-							aria-label={m.memories_compact_conversation()}
-							placeholder={m.memories_compact_conversation()}
-							value={compactConversationId}
-							onChange={setCompactConversationId}
-							classNames={{ field: "h-8 min-w-52", root: "max-w-sm gap-0" }}
-						/>
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={compact.isPending || compactConversationId.trim() === ""}
-							onClick={() => compact.mutate({ conversationId: compactConversationId.trim() })}
-						>
+						<Input aria-label={m.memories_compact_conversation()} placeholder={m.memories_compact_conversation()} value={compactConversationId} onValueChange={setCompactConversationId} />
+						<Button variant="secondary" size="sm" disabled={compact.isPending || compactConversationId.trim() === ""} onClick={() => compact.mutate({ conversationId: compactConversationId.trim() })}>
 							{m.memories_compact()}
 						</Button>
 					</div>
@@ -306,21 +284,11 @@ export function MemoriesPage({
 							<>
 								{memory.status === "pending" ? (
 									<>
-										<Button
-											size="sm"
-											variant="ghost"
-											disabled={action.isPending || reject.isPending}
-											onClick={() => action.mutate({ id: memory.id })}
-										>
+										<Button size="sm" variant="ghost" disabled={action.isPending || reject.isPending} onClick={() => action.mutate({ id: memory.id })}>
 											<Check className="size-3.5" />
 											{m.memories_approve()}
 										</Button>
-										<Button
-											size="sm"
-											variant="ghost"
-											disabled={action.isPending || reject.isPending}
-											onClick={() => reject.mutate({ id: memory.id })}
-										>
+										<Button size="sm" variant="ghost" disabled={action.isPending || reject.isPending} onClick={() => reject.mutate({ id: memory.id })}>
 											<X className="size-3.5" />
 											{m.memories_reject()}
 										</Button>
@@ -329,21 +297,11 @@ export function MemoriesPage({
 								<Button size="sm" variant="ghost" onClick={() => openEdit(memory)}>
 									{m.memories_edit()}
 								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={pin.isPending}
-									onClick={() => pin.mutate({ id: memory.id, pinned: !memory.pinned })}
-								>
+								<Button size="sm" variant="ghost" disabled={pin.isPending} onClick={() => pin.mutate({ id: memory.id, pinned: !memory.pinned })}>
 									<Pin className="size-3.5" />
 									{memory.pinned ? m.memories_unpin() : m.memories_pin()}
 								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={memory.status === "revoked" || revoke.isPending}
-									onClick={() => setRevokeTarget(memory.id)}
-								>
+								<Button size="sm" variant="ghost" disabled={memory.status === "revoked" || revoke.isPending} onClick={() => setRevokeTarget(memory.id)}>
 									<Trash2 className="size-3.5" />
 									{m.memories_revoke()}
 								</Button>

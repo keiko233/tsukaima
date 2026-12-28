@@ -161,12 +161,7 @@ export function DeviceHostAdbSection(props: {
 			<div className="space-y-4">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<p className="text-xs text-muted-foreground">{t.t("host_adb_description")}</p>
-					<Button
-						disabled={loadingStatus}
-						size="sm"
-						variant="ghost"
-						onClick={() => void loadStatus(true)}
-					>
+					<Button disabled={loadingStatus} size="sm" variant="ghost" onClick={() => void loadStatus(true)}>
 						<RefreshCw className="size-3.5" />
 						{t.t("adb_scan_refresh")}
 					</Button>
@@ -228,21 +223,12 @@ export function DeviceHostAdbSection(props: {
 										</code>
 									</div>
 									{svc.kind === "pairing" ? (
-										<Button
-											size="sm"
-											variant="ghost"
-											onClick={() => setPairEndpoint(svc.endpoint)}
-										>
+										<Button size="sm" variant="ghost" onClick={() => setPairEndpoint(svc.endpoint)}>
 											<Wifi className="size-3.5" />
 											{t.t("adb_use_pair_port")}
 										</Button>
 									) : (
-										<Button
-											disabled={connectingBusy}
-											size="sm"
-											variant="ghost"
-											onClick={() => void handleConnect(svc.endpoint, svc.serviceName)}
-										>
+										<Button disabled={connectingBusy} size="sm" variant="ghost" onClick={() => void handleConnect(svc.endpoint, svc.serviceName)}>
 											<Link2 className="size-3.5" />
 											{t.t("adb_connect_button")}
 										</Button>
@@ -258,33 +244,14 @@ export function DeviceHostAdbSection(props: {
 						<div className="text-xs font-medium">{t.t("adb_pair_card_title")}</div>
 						<p className="text-xs text-muted-foreground">{t.t("adb_pair_card_hint")}</p>
 						<div className="space-y-2">
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_pair_endpoint_placeholder")}
-								value={pairEndpoint}
-								onChange={setPairEndpoint}
-							/>
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_pair_code_placeholder")}
-								value={pairingCode}
-								onChange={setPairingCode}
-							/>
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_pair_connect_optional_placeholder")}
-								value={pairConnectEndpoint}
-								onChange={setPairConnectEndpoint}
-							/>
-							<Button
-								disabled={
+							<Input className="text-xs" placeholder={t.t("adb_pair_endpoint_placeholder")} value={pairEndpoint} onValueChange={setPairEndpoint} />
+							<Input className="text-xs" placeholder={t.t("adb_pair_code_placeholder")} value={pairingCode} onValueChange={setPairingCode} />
+							<Input className="text-xs" placeholder={t.t("adb_pair_connect_optional_placeholder")} value={pairConnectEndpoint} onValueChange={setPairConnectEndpoint} />
+							<Button variant="primary" disabled={
 									pairingBusy ||
 									pairEndpoint.trim().length === 0 ||
 									pairingCode.trim().length === 0
-								}
-								size="sm"
-								onClick={() => void handlePair()}
-							>
+								} size="sm" onClick={() => void handlePair()}>
 								<Wifi className="size-3.5" />
 								{t.t("adb_pair_button")}
 							</Button>
@@ -295,18 +262,8 @@ export function DeviceHostAdbSection(props: {
 						<div className="text-xs font-medium">{t.t("adb_connect_card_title")}</div>
 						<p className="text-xs text-muted-foreground">{t.t("adb_connect_card_hint")}</p>
 						<div className="space-y-2">
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_connect_endpoint_placeholder")}
-								value={connectEndpoint}
-								onChange={setConnectEndpoint}
-							/>
-							<Input
-								className="text-xs"
-								placeholder={t.t("adb_connect_label_placeholder")}
-								value={connectLabel}
-								onChange={setConnectLabel}
-							/>
+							<Input className="text-xs" placeholder={t.t("adb_connect_endpoint_placeholder")} value={connectEndpoint} onValueChange={setConnectEndpoint} />
+							<Input className="text-xs" placeholder={t.t("adb_connect_label_placeholder")} value={connectLabel} onValueChange={setConnectLabel} />
 							<div className="flex items-center justify-between gap-2 py-0.5 text-xs">
 								<span className="text-muted-foreground">{t.t("adb_remember_toggle")}</span>
 								<Switch
@@ -315,11 +272,7 @@ export function DeviceHostAdbSection(props: {
 									onCheckedChange={(checked) => setRememberEndpoint(Boolean(checked))}
 								/>
 							</div>
-							<Button
-								disabled={connectingBusy || connectEndpoint.trim().length === 0}
-								size="sm"
-								onClick={() => void handleConnect()}
-							>
+							<Button variant="primary" disabled={connectingBusy || connectEndpoint.trim().length === 0} size="sm" onClick={() => void handleConnect()}>
 								<Link2 className="size-3.5" />
 								{t.t("adb_connect_button")}
 							</Button>
@@ -356,32 +309,19 @@ export function DeviceHostAdbSection(props: {
 									</div>
 									<div className="flex flex-wrap items-center gap-1">
 										{dev.state !== "device" && isTcpEndpoint ? (
-											<Button
-												disabled={connectingBusy}
-												size="sm"
-												variant="ghost"
-												onClick={() => void handleConnect(dev.serial, saved?.label)}
-											>
+											<Button disabled={connectingBusy} size="sm" variant="ghost" onClick={() => void handleConnect(dev.serial, saved?.label)}>
 												<RefreshCw className="size-3.5" />
 												{t.t("adb_reconnect_button")}
 											</Button>
 										) : null}
 										{isTcpEndpoint ? (
-											<Button
-												size="sm"
-												variant="ghost"
-												onClick={() => void handleDisconnect(dev.serial, false)}
-											>
+											<Button size="sm" variant="ghost" onClick={() => void handleDisconnect(dev.serial, false)}>
 												<Unplug className="size-3.5" />
 												{t.t("adb_disconnect_button")}
 											</Button>
 										) : null}
 										{saved ? (
-											<Button
-												size="sm"
-												variant="ghost"
-												onClick={() => void handleDisconnect(dev.serial, true)}
-											>
+											<Button size="sm" variant="ghost" onClick={() => void handleDisconnect(dev.serial, true)}>
 												<Trash2 className="size-3.5" />
 												{t.t("adb_forget_button")}
 											</Button>
@@ -410,20 +350,11 @@ export function DeviceHostAdbSection(props: {
 									) : null}
 								</div>
 								<div className="flex flex-wrap items-center gap-1">
-									<Button
-										disabled={connectingBusy}
-										size="sm"
-										variant="ghost"
-										onClick={() => void handleConnect(saved.endpoint, saved.label)}
-									>
+									<Button disabled={connectingBusy} size="sm" variant="ghost" onClick={() => void handleConnect(saved.endpoint, saved.label)}>
 										<RefreshCw className="size-3.5" />
 										{t.t("adb_reconnect_button")}
 									</Button>
-									<Button
-										size="sm"
-										variant="ghost"
-										onClick={() => void handleDisconnect(saved.endpoint, true)}
-									>
+									<Button size="sm" variant="ghost" onClick={() => void handleDisconnect(saved.endpoint, true)}>
 										<Trash2 className="size-3.5" />
 										{t.t("adb_forget_button")}
 									</Button>

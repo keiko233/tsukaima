@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { AiProviderProfilePublic } from "@tsukaima/contracts";
 import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Plus } from "lucide-react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -61,7 +61,7 @@ export function ProviderRow({
 				{problem === null ? null : (
 					<span className={`text-xs ${TONE_CLASS[problem.tone]}`}>{problem.label}</span>
 				)}
-				<Button size="sm" variant="outline" disabled={disabled} onClick={onManage}>
+				<Button size="sm" variant="secondary" disabled={disabled} onClick={onManage}>
 					{m.settings_ai_providers_manage()}
 				</Button>
 			</div>
@@ -163,13 +163,7 @@ export function AiProviderCards() {
 					/>
 				))}
 				<div className="flex justify-start py-2">
-					<Button
-						size="sm"
-						variant="ghost"
-						className="-ms-2"
-						leadingIcon={<Plus />}
-						onClick={() => setEditing({ kind: "new" })}
-					>
+					<Button size="sm" variant="ghost" className="-ms-2" leadingIcon={<Plus />} onClick={() => setEditing({ kind: "new" })}>
 						{m.settings_ai_providers_add()}
 					</Button>
 				</div>

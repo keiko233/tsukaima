@@ -12,12 +12,12 @@ import type {
 	WorkspaceDetail,
 } from "@tsukaima/contracts";
 import {
-	EditorialTabs,
-	EditorialTabsContent,
-	EditorialTabsList,
-	EditorialTabsTrigger,
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -383,21 +383,11 @@ export function SessionInspectorSidebar({
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
 				<h2 className="text-base font-semibold text-ink">{m.inspector_title()}</h2>
 				{onClose ? (
-					<Button
-						type="button"
-						variant="ghost"
-						size="iconSm"
-						onClick={onClose}
-						aria-label={m.inspector_close()}
-						title={m.inspector_close()}
-						className="size-6 rounded-md text-muted-foreground hover:text-ink"
-					>
-						<X className="size-3" />
-					</Button>
+					<IconButton label={m.inspector_close()} type="button" size="sm" onClick={onClose} className="size-6 rounded-md text-muted-foreground hover:text-ink" icon={<X className="size-3" />} />
 				) : null}
 			</div>
 
-			<EditorialTabs
+			<Tabs
 				value={activeTab}
 				onValueChange={(value) => {
 					if (isInspectorTab(value)) {
@@ -407,42 +397,42 @@ export function SessionInspectorSidebar({
 				className="flex min-h-0 flex-1 flex-col"
 			>
 				<div className="shrink-0 py-1">
-					<EditorialTabsList
+					<TabsList
 						aria-label={m.inspector_title()}
 						className="flex-wrap gap-0.5 border-b-0 px-2"
 					>
-						<EditorialTabsTrigger value="context" className={TAB_CLASS}>
+						<TabsTrigger value="context" className={TAB_CLASS}>
 							{m.inspector_tab_context()}
-						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="commands" className={TAB_CLASS}>
+						</TabsTrigger>
+						<TabsTrigger value="commands" className={TAB_CLASS}>
 							<span className="inline-flex items-center gap-1">{m.inspector_tab_commands()}</span>
-						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="trigger" className={TAB_CLASS}>
+						</TabsTrigger>
+						<TabsTrigger value="trigger" className={TAB_CLASS}>
 							{m.inspector_tab_trigger()}
-						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="model" className={TAB_CLASS}>
+						</TabsTrigger>
+						<TabsTrigger value="model" className={TAB_CLASS}>
 							{m.inspector_tab_model()}
-						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="pacing" className={TAB_CLASS}>
+						</TabsTrigger>
+						<TabsTrigger value="pacing" className={TAB_CLASS}>
 							{m.inspector_tab_pacing()}
-						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="persona" className={TAB_CLASS}>
+						</TabsTrigger>
+						<TabsTrigger value="persona" className={TAB_CLASS}>
 							{m.inspector_tab_persona()}
-						</EditorialTabsTrigger>
-						<EditorialTabsTrigger value="schedules" className={TAB_CLASS}>
+						</TabsTrigger>
+						<TabsTrigger value="schedules" className={TAB_CLASS}>
 							{m.tasks_inspector_tab()}
-						</EditorialTabsTrigger>
-					</EditorialTabsList>
+						</TabsTrigger>
+					</TabsList>
 				</div>
 
-				<EditorialTabsContent
+				<TabsContent
 					value="context"
 					keepMounted={false}
 					className="mt-0 flex min-h-0 flex-1 flex-col"
 				>
 					<ContextPanel embedded enabled={activeTab === "context"} sessionId={sessionId} />
-				</EditorialTabsContent>
-				<EditorialTabsContent
+				</TabsContent>
+				<TabsContent
 					value="commands"
 					keepMounted={false}
 					className="mt-0 flex min-h-0 flex-1 flex-col"
@@ -493,8 +483,8 @@ export function SessionInspectorSidebar({
 							deleteSessionMutation.isPending
 						}
 					/>
-				</EditorialTabsContent>
-				<EditorialTabsContent
+				</TabsContent>
+				<TabsContent
 					value="trigger"
 					keepMounted={false}
 					className="mt-0 flex min-h-0 flex-1 flex-col"
@@ -511,17 +501,17 @@ export function SessionInspectorSidebar({
 						onSave={handleSavePolicy}
 						saving={savePolicy.isPending}
 					/>
-				</EditorialTabsContent>
+				</TabsContent>
 
-				<EditorialTabsContent
+				<TabsContent
 					value="model"
 					keepMounted={false}
 					className="mt-0 flex min-h-0 flex-1 flex-col"
 				>
 					<SessionModelView sessionId={sessionId} surface="chat" />
-				</EditorialTabsContent>
+				</TabsContent>
 
-				<EditorialTabsContent
+				<TabsContent
 					value="pacing"
 					keepMounted={false}
 					className="mt-0 flex min-h-0 flex-1 flex-col"
@@ -539,9 +529,9 @@ export function SessionInspectorSidebar({
 						saving={savePolicy.isPending}
 						sidechatModels={settings.data?.models}
 					/>
-				</EditorialTabsContent>
+				</TabsContent>
 
-				<EditorialTabsContent
+				<TabsContent
 					value="persona"
 					keepMounted={false}
 					className="mt-0 flex min-h-0 flex-1 flex-col"
@@ -581,16 +571,16 @@ export function SessionInspectorSidebar({
 						savingPersona={savePersona.isPending}
 						sessionId={sessionId}
 					/>
-				</EditorialTabsContent>
+				</TabsContent>
 
-				<EditorialTabsContent
+				<TabsContent
 					value="schedules"
 					keepMounted={false}
 					className="mt-0 flex min-h-0 flex-1 flex-col"
 				>
 					<SessionSchedulesView sessionId={sessionId} />
-				</EditorialTabsContent>
-			</EditorialTabs>
+				</TabsContent>
+			</Tabs>
 		</div>
 	);
 }

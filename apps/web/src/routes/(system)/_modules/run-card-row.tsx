@@ -2,11 +2,11 @@
 
 import { useId } from "react";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	PreferenceRow,
 } from "@tsukaima/ui";
 import { RUN_CARD_DEFAULTS, setRunCardDefault, useRunCardDefault } from "@/lib/run-card-preference";
@@ -35,18 +35,18 @@ export function RunCardRow() {
 	const value = useRunCardDefault();
 	return (
 		<PreferenceRow htmlFor={id} label={m.settings_run_card_label()}>
-			<EditorialSelect value={value} onValueChange={changeRunCardDefault}>
-				<EditorialSelectTrigger id={id} className="w-full">
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>
+			<Select value={value} onValueChange={changeRunCardDefault}>
+				<SelectTrigger id={id} className="w-full">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
 					{RUN_CARD_DEFAULTS.map((option) => (
-						<EditorialSelectItem key={option} value={option}>
+						<SelectItem key={option} value={option}>
 							{runCardLabel(option)}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
-				</EditorialSelectContent>
-			</EditorialSelect>
+				</SelectContent>
+			</Select>
 		</PreferenceRow>
 	);
 }

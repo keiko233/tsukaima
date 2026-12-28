@@ -5,7 +5,11 @@ import {
 	Button,
 	EmptyState,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PluginSection,
 	usePluginI18n,
@@ -79,50 +83,37 @@ export function StickerUrlImportTab(props: {
 		<PluginSection description={t.t("url_import_hint")} title={t.t("url_import")}>
 			<div className="space-y-3">
 				<Field label={t.t("url_import_url")}>
-					<Input
-						aria-label={t.t("url_import_url")}
-						placeholder={t.t("url_import_url_placeholder")}
-						value={stickerUrl}
-						onChange={setStickerUrl}
-					/>
+					<Input aria-label={t.t("url_import_url")} placeholder={t.t("url_import_url_placeholder")} value={stickerUrl} onValueChange={setStickerUrl} />
 				</Field>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<Field label={t.t("url_import_pack")}>
-						<FieldSelect
-							label={t.t("url_import_pack")}
-							options={[
+						<Select value={urlPackId} onValueChange={setUrlPackId}>
+							<SelectTrigger aria-label={t.t("url_import_pack")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("url_import_pack_default"), value: "" },
 								...packs.map((pack) => ({ label: pack.name, value: pack.id })),
-							]}
-							value={urlPackId}
-							onChange={setUrlPackId}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("url_import_name")}>
-						<Input aria-label={t.t("url_import_name")} value={urlName} onChange={setUrlName} />
+						<Input aria-label={t.t("url_import_name")} value={urlName} onValueChange={setUrlName} />
 					</Field>
 					<Field label={t.t("url_import_keywords")}>
-						<Input
-							aria-label={t.t("url_import_keywords")}
-							value={urlKeywords}
-							onChange={setUrlKeywords}
-						/>
+						<Input aria-label={t.t("url_import_keywords")} value={urlKeywords} onValueChange={setUrlKeywords} />
 					</Field>
 					<Field label={t.t("url_import_emotions")}>
-						<Input
-							aria-label={t.t("url_import_emotions")}
-							value={urlEmotions}
-							onChange={setUrlEmotions}
-						/>
+						<Input aria-label={t.t("url_import_emotions")} value={urlEmotions} onValueChange={setUrlEmotions} />
 					</Field>
 				</div>
-				<Button
-					disabled={importingUrl || stickerUrl.trim().length === 0}
-					leadingIcon={<Upload />}
-					loading={importingUrl}
-					size="sm"
-					onClick={() => void importFromUrl()}
-				>
+				<Button variant="primary" disabled={importingUrl || stickerUrl.trim().length === 0} leadingIcon={<Upload />} loading={importingUrl} size="sm" onClick={() => void importFromUrl()}>
 					{importingUrl ? t.t("url_import_running") : t.t("url_import_run")}
 				</Button>
 				{urlImportError !== null ? <Alert tone="danger">{urlImportError}</Alert> : null}
@@ -224,25 +215,23 @@ export function StickerQqStealTab(props: {
 			<div className="space-y-3">
 				<div className="flex flex-wrap items-end justify-between gap-3">
 					<Field label={t.t("url_import_pack")}>
-						<FieldSelect
-							className="min-w-52"
-							label={t.t("url_import_pack")}
-							options={[
+						<Select value={qqStealPackId} onValueChange={setQqStealPackId}>
+							<SelectTrigger aria-label={t.t("url_import_pack")} className={"min-w-52"}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("url_import_pack_default"), value: "" },
 								...packs.map((pack) => ({ label: pack.name, value: pack.id })),
-							]}
-							value={qqStealPackId}
-							onChange={setQqStealPackId}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
-					<Button
-						disabled={loadingQqMedia}
-						leadingIcon={<RefreshCw />}
-						loading={loadingQqMedia}
-						size="sm"
-						variant="secondary"
-						onClick={() => void loadQqMedia()}
-					>
+					<Button disabled={loadingQqMedia} leadingIcon={<RefreshCw />} loading={loadingQqMedia} size="sm" variant="secondary" onClick={() => void loadQqMedia()}>
 						{t.t("qq_steal_refresh")}
 					</Button>
 				</div>
@@ -272,14 +261,7 @@ export function StickerQqStealTab(props: {
 									<div className="truncate text-xs text-muted-foreground">
 										{entry.conversationTitle}
 									</div>
-									<Button
-										className="w-full"
-										disabled={entry.alreadyInLibrary || stealingMediaId !== null}
-										loading={isStealing}
-										size="xs"
-										variant={entry.alreadyInLibrary ? "ghost" : "secondary"}
-										onClick={() => void stealFromQq(entry)}
-									>
+									<Button className="w-full" disabled={entry.alreadyInLibrary || stealingMediaId !== null} loading={isStealing} size="sm" variant={entry.alreadyInLibrary ? "ghost" : "secondary"} onClick={() => void stealFromQq(entry)}>
 										{entry.alreadyInLibrary
 											? t.t("qq_steal_already")
 											: isStealing

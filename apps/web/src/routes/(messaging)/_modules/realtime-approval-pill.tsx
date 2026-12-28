@@ -1,7 +1,7 @@
 "use client";
 
 import type { RealtimePendingApproval } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { ShieldAlert } from "lucide-react";
 import { m } from "@/paraglide/messages";
@@ -58,22 +58,10 @@ export function RealtimeApprovalPill(props: RealtimeApprovalPillProps) {
 				<p className="break-words text-xs leading-4 text-ink">{detail}</p>
 			) : null}
 			<div className="flex items-center justify-end gap-1.5">
-				<Button
-					type="button"
-					size="xs"
-					variant="outline"
-					disabled={control.denyDisabled}
-					onClick={() => props.onResolve("deny")}
-				>
+				<Button type="button" size="sm" variant="secondary" disabled={control.denyDisabled} onClick={() => props.onResolve("deny")}>
 					{m.realtime_copilot_deny()}
 				</Button>
-				<Button
-					type="button"
-					size="xs"
-					variant="primary"
-					disabled={control.approveDisabled}
-					onClick={() => props.onResolve("approve")}
-				>
+				<Button type="button" size="sm" variant="primary" disabled={control.approveDisabled} onClick={() => props.onResolve("approve")}>
 					{m.realtime_copilot_approve()}
 				</Button>
 			</div>

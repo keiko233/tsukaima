@@ -2,9 +2,13 @@
 
 import {
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PreferenceRow,
 	ProgressBar,
@@ -98,7 +102,7 @@ export function StickerMediaPreview(props: {
 			</span>
 		);
 	}
-	return <Spinner />;
+	return <Spinner size={14} label={t.t("loading_library")} />;
 }
 
 export function StickerInspector(props: {
@@ -187,7 +191,7 @@ export function StickerInspector(props: {
 						{item.score.toFixed(2)}
 					</div>
 				</div>
-				<Button aria-label={t.t("close")} size="xs" variant="ghost" onClick={onClose}>
+				<Button aria-label={t.t("close")} size="sm" variant="ghost" onClick={onClose}>
 					<X className="size-3.5" />
 				</Button>
 			</div>
@@ -217,35 +221,37 @@ export function StickerInspector(props: {
 
 			<div className="space-y-3 border-t border-border pt-3">
 				<Field label={t.t("item_pack")}>
-					<FieldSelect
-						label={t.t("item_pack")}
-						options={[
+					<Select value={hasValidPack ? packId : ""} onValueChange={setPackId}>
+						<SelectTrigger aria-label={t.t("item_pack")}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{([
 							...(hasValidPack ? [] : [{ label: t.t("uncategorized_pack_name"), value: "" }]),
 							...packs.map((pack) => ({ label: pack.name, value: pack.id })),
-						]}
-						value={hasValidPack ? packId : ""}
-						onChange={setPackId}
-					/>
+						]).map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</Field>
 				<Field label={t.t("item_name")}>
-					<Input aria-label={t.t("item_name")} value={name} onChange={setName} />
+					<Input aria-label={t.t("item_name")} value={name} onValueChange={setName} />
 				</Field>
 				<Field label={t.t("item_description")}>
-					<Input
-						aria-label={t.t("item_description")}
-						value={description}
-						onChange={setDescription}
-					/>
+					<Input aria-label={t.t("item_description")} value={description} onValueChange={setDescription} />
 				</Field>
 				<Field label={t.t("item_keywords")}>
-					<Input aria-label={t.t("item_keywords")} value={keywords} onChange={setKeywords} />
+					<Input aria-label={t.t("item_keywords")} value={keywords} onValueChange={setKeywords} />
 				</Field>
 				<Field label={t.t("item_emotions")}>
-					<Input aria-label={t.t("item_emotions")} value={emotions} onChange={setEmotions} />
+					<Input aria-label={t.t("item_emotions")} value={emotions} onValueChange={setEmotions} />
 				</Field>
 				<PreferenceRow label={t.t("item_enabled")}>
-					<EditorialSwitch
-						ariaLabel={t.t("item_enabled")}
+					<Switch
+						aria-label={t.t("item_enabled")}
 						checked={enabled}
 						onCheckedChange={setEnabled}
 					/>
@@ -253,23 +259,10 @@ export function StickerInspector(props: {
 			</div>
 
 			<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Save />}
-					loading={saving}
-					size="sm"
-					onClick={() => void save()}
-				>
+				<Button variant="primary" disabled={saving || deleting} leadingIcon={<Save />} loading={saving} size="sm" onClick={() => void save()}>
 					{t.t("item_save")}
 				</Button>
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Trash2 />}
-					loading={deleting}
-					size="sm"
-					variant={confirmDelete ? "danger" : "ghost"}
-					onClick={() => void deleteSticker()}
-				>
+				<Button disabled={saving || deleting} leadingIcon={<Trash2 />} loading={deleting} size="sm" variant={confirmDelete ? "danger" : "ghost"} onClick={() => void deleteSticker()}>
 					{deleting
 						? t.t("deleting")
 						: confirmDelete
@@ -350,40 +343,27 @@ export function PackHeaderEditor(props: {
 		<div className="space-y-3 border border-border bg-sunk p-4">
 			<div className="grid gap-3 sm:grid-cols-3">
 				<Field label={t.t("pack_name")}>
-					<Input aria-label={t.t("pack_name")} value={name} onChange={setName} />
+					<Input aria-label={t.t("pack_name")} value={name} onValueChange={setName} />
 				</Field>
 				<Field label={t.t("pack_tags")}>
-					<Input aria-label={t.t("pack_tags")} value={tags} onChange={setTags} />
+					<Input aria-label={t.t("pack_tags")} value={tags} onValueChange={setTags} />
 				</Field>
 				<Field label={t.t("pack_personas")}>
-					<Input aria-label={t.t("pack_personas")} value={personas} onChange={setPersonas} />
+					<Input aria-label={t.t("pack_personas")} value={personas} onValueChange={setPersonas} />
 				</Field>
 			</div>
 			<PreferenceRow label={t.t("pack_enabled")}>
-				<EditorialSwitch
-					ariaLabel={t.t("pack_enabled")}
+				<Switch
+					aria-label={t.t("pack_enabled")}
 					checked={enabled}
 					onCheckedChange={setEnabled}
 				/>
 			</PreferenceRow>
 			<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Save />}
-					loading={saving}
-					size="sm"
-					onClick={() => void savePack()}
-				>
+				<Button variant="primary" disabled={saving || deleting} leadingIcon={<Save />} loading={saving} size="sm" onClick={() => void savePack()}>
 					{t.t("save_pack")}
 				</Button>
-				<Button
-					disabled={saving || deleting}
-					leadingIcon={<Trash2 />}
-					loading={deleting}
-					size="sm"
-					variant={confirmDelete ? "danger" : "ghost"}
-					onClick={() => void deletePack()}
-				>
+				<Button disabled={saving || deleting} leadingIcon={<Trash2 />} loading={deleting} size="sm" variant={confirmDelete ? "danger" : "ghost"} onClick={() => void deletePack()}>
 					{deleting
 						? t.t("deleting")
 						: confirmDelete

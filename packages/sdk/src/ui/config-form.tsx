@@ -2,15 +2,15 @@
 
 import { PreferenceRow } from "@tsukaima/ui/components/editorial/preference-row";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-} from "@tsukaima/ui/components/editorial/select";
-import { EditorialSwitch } from "@tsukaima/ui/components/editorial/switch";
-import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@tsukaima/ui/components/select";
+import { Switch } from "@tsukaima/ui/components/switch";
+import { Button } from "@tsukaima/ui/components/button";
+import { Input } from "@tsukaima/ui/components/input";
 import { isPlainObject } from "es-toolkit";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { CodeBlock } from "./components.tsx";
@@ -221,7 +221,7 @@ export function PluginConfigForm({
 		let detail: ReactNode;
 		if (control.kind === "boolean") {
 			input = (
-				<EditorialSwitch
+				<Switch
 					{...a11y}
 					aria-label={label}
 					checked={enabled}
@@ -233,22 +233,22 @@ export function PluginConfigForm({
 		} else if (control.kind === "enum") {
 			const optionLabel = (option: string) => copy(control.labels?.[option], undefined) ?? option;
 			input = (
-				<EditorialSelect
+				<Select
 					value={currentText || null}
 					itemToLabel={optionLabel}
 					onValueChange={(next) => setField(draftKey, next)}
 				>
-					<EditorialSelectTrigger {...a11y} aria-label={label} className="w-full sm:min-w-40">
-						<EditorialSelectValue />
-					</EditorialSelectTrigger>
-					<EditorialSelectContent keepMounted>
+					<SelectTrigger {...a11y} aria-label={label} className="w-full sm:min-w-40">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent keepMounted>
 						{control.options.map((option) => (
-							<EditorialSelectItem key={option} value={option}>
+							<SelectItem key={option} value={option}>
 								{optionLabel(option)}
-							</EditorialSelectItem>
+							</SelectItem>
 						))}
-					</EditorialSelectContent>
-				</EditorialSelect>
+					</SelectContent>
+				</Select>
 			);
 		} else if (control.kind === "object") {
 			detail = renderNested(draftKey, control.properties, current);
@@ -263,25 +263,13 @@ export function PluginConfigForm({
 			);
 		} else {
 			input = (
-				<Input
-					{...a11y}
-					className="w-full sm:w-56"
-					classNames={{
-						field:
-							"h-7 rounded-sm border-muted-foreground focus-within:ring-0 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring",
-						input: "placeholder:text-muted-foreground",
-					}}
-					type={secret ? "password" : control.kind === "number" ? "number" : "text"}
-					placeholder={
+				<Input {...a11y} className="w-full sm:w-56" type={secret ? "password" : control.kind === "number" ? "number" : "text"} placeholder={
 						configured
 							? (labels.configured ?? "Configured; enter a new value to replace it")
 							: secret
 								? (labels.unset ?? "Not configured")
 								: undefined
-					}
-					value={currentText}
-					onChange={(next) => setField(draftKey, next)}
-				/>
+					} value={currentText} onValueChange={(next) => setField(draftKey, next)} />
 			);
 		}
 		const hasDetails =
@@ -344,7 +332,7 @@ export function PluginConfigForm({
 							{labels.discard ?? "Discard"}
 						</Button>
 					) : null}
-					<Button disabled={!dirty || saving} size="sm" onClick={() => void save()}>
+					<Button variant="primary" disabled={!dirty || saving} size="sm" onClick={() => void save()}>
 						{labels.save ?? "Save"}
 					</Button>
 				</div>

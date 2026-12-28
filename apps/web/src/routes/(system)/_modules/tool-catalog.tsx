@@ -8,12 +8,12 @@ import {
 	DisclosurePanel,
 	DisclosureTrigger,
 	EditorialGroup,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	Switch,
 	cn,
 } from "@tsukaima/ui";
 import { RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
@@ -58,12 +58,12 @@ function FilterSelect<Value extends string>({
 			<label className={sectionLabelClass} htmlFor={id}>
 				{label}
 			</label>
-			<EditorialSelect value={value} onValueChange={onChange}>
-				<EditorialSelectTrigger className="w-full" id={id}>
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger className="w-full" id={id}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>{children}</SelectContent>
+			</Select>
 		</div>
 	);
 }
@@ -211,7 +211,7 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 							</p>
 						) : null}
 						<label className="flex items-center gap-2 text-sm text-ink">
-							<EditorialSwitch
+							<Switch
 								checked={tool.overrideEnabled}
 								disabled={tool.compressedDescription === null || toggle.isPending}
 								onCheckedChange={(checked) =>
@@ -222,34 +222,15 @@ function ToolRow({ tool }: { tool: ToolCatalogEntry }) {
 						</label>
 					</div>
 					<div className="flex flex-wrap items-center gap-2 pt-1">
-						<Button
-							disabled={!dirty || value.trim().length === 0}
-							leadingIcon={<Save />}
-							loading={save.isPending}
-							size="sm"
-							onClick={() =>
+						<Button variant="primary" disabled={!dirty || value.trim().length === 0} leadingIcon={<Save />} loading={save.isPending} size="sm" onClick={() =>
 								save.mutate({ compressedDescription: value.trim(), toolName: tool.name })
-							}
-						>
+							}>
 							{m.tools_compression_save_rewrite()}
 						</Button>
-						<Button
-							disabled={!canReset}
-							leadingIcon={<RotateCcw />}
-							loading={reset.isPending}
-							size="sm"
-							variant="outline"
-							onClick={() => reset.mutate({ toolName: tool.name })}
-						>
+						<Button disabled={!canReset} leadingIcon={<RotateCcw />} loading={reset.isPending} size="sm" variant="secondary" onClick={() => reset.mutate({ toolName: tool.name })}>
 							{m.tools_compression_reset_rewrite()}
 						</Button>
-						<Button
-							leadingIcon={<Sparkles />}
-							loading={spawn.isPending}
-							size="sm"
-							variant="outline"
-							onClick={() => spawn.mutate({ toolNames: [tool.name] })}
-						>
+						<Button leadingIcon={<Sparkles />} loading={spawn.isPending} size="sm" variant="secondary" onClick={() => spawn.mutate({ toolNames: [tool.name] })}>
 							{m.tools_compression_compress_agent()}
 						</Button>
 					</div>
@@ -300,25 +281,12 @@ export function ToolCatalog({
 			framed
 			actions={
 				<div className="flex flex-wrap items-center gap-2">
-					<Button
-						leadingIcon={<RefreshCw />}
-						loading={checking}
-						size="sm"
-						variant="outline"
-						onClick={onCheck}
-					>
+					<Button leadingIcon={<RefreshCw />} loading={checking} size="sm" variant="secondary" onClick={onCheck}>
 						{checking
 							? m.tools_compression_checking_updates()
 							: m.tools_compression_check_updates()}
 					</Button>
-					<Button
-						disabled={pendingCount === 0}
-						leadingIcon={<Sparkles />}
-						loading={spawningPending}
-						size="sm"
-						variant="outline"
-						onClick={onSpawnPending}
-					>
+					<Button disabled={pendingCount === 0} leadingIcon={<Sparkles />} loading={spawningPending} size="sm" variant="secondary" onClick={onSpawnPending}>
 						{spawningPending ? m.tools_compression_spawning() : m.tools_compression_spawn_pending()}
 					</Button>
 				</div>
@@ -333,9 +301,9 @@ export function ToolCatalog({
 					onChange={setSourceFilter}
 				>
 					{SOURCE_FILTERS.map((filter) => (
-						<EditorialSelectItem key={filter} value={filter}>
+						<SelectItem key={filter} value={filter}>
 							{SOURCE_FILTER_LABEL[filter]()}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
 				</FilterSelect>
 				<FilterSelect
@@ -345,9 +313,9 @@ export function ToolCatalog({
 					onChange={setStatusFilter}
 				>
 					{STATUS_FILTERS.map((filter) => (
-						<EditorialSelectItem key={filter} value={filter}>
+						<SelectItem key={filter} value={filter}>
 							{STATUS_FILTER_LABEL[filter]()}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
 				</FilterSelect>
 				<div className="flex flex-col gap-1">

@@ -13,16 +13,16 @@ import {
 } from "@tsukaima/contracts";
 import {
 	EditorialGroup,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Button } from "@tsukaima/ui/components/button";
+import { Input } from "@tsukaima/ui/components/input";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -185,46 +185,35 @@ export function ProviderEditor({
 				{isNew ? (
 					<>
 						<PreferenceRow htmlFor={`${idPrefix}-kind`} label={m.settings_ai_providers_kind()}>
-							<EditorialSelect
+							<Select
 								disabled={busy}
 								value={draft.kind}
 								onValueChange={(value) =>
 									setDraft((current) => ({ ...current, kind: aiProviderKindSchema.parse(value) }))
 								}
 							>
-								<EditorialSelectTrigger id={`${idPrefix}-kind`} className="w-full">
-									<EditorialSelectValue />
-								</EditorialSelectTrigger>
-								<EditorialSelectContent>
+								<SelectTrigger id={`${idPrefix}-kind`} className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
 									{aiProviderKindSchema.options.map((kind) => (
-										<EditorialSelectItem key={kind} value={kind}>
+										<SelectItem key={kind} value={kind}>
 											{providerKindLabel(kind)}
-										</EditorialSelectItem>
+										</SelectItem>
 									))}
-								</EditorialSelectContent>
-							</EditorialSelect>
+								</SelectContent>
+							</Select>
 						</PreferenceRow>
 						<PreferenceRow htmlFor={`${idPrefix}-id`} label={m.settings_ai_providers_profile_id()}>
-							<Input
-								id={`${idPrefix}-id`}
-								disabled={busy}
-								value={draft.id}
-								onChange={(value) => setDraft((current) => ({ ...current, id: value }))}
-							/>
+							<Input id={`${idPrefix}-id`} disabled={busy} value={draft.id} onValueChange={(value) => setDraft((current) => ({ ...current, id: value }))} />
 						</PreferenceRow>
 					</>
 				) : null}
 				<PreferenceRow htmlFor={`${idPrefix}-name`} label={m.settings_ai_providers_profile_name()}>
-					<Input
-						id={`${idPrefix}-name`}
-						disabled={busy}
-						placeholder={m.settings_ai_providers_profile_name_placeholder()}
-						value={draft.name}
-						onChange={(value) => setDraft((current) => ({ ...current, name: value }))}
-					/>
+					<Input id={`${idPrefix}-name`} disabled={busy} placeholder={m.settings_ai_providers_profile_name_placeholder()} value={draft.name} onValueChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
 				</PreferenceRow>
 				<PreferenceRow label={m.settings_ai_providers_enabled()}>
-					<EditorialSwitch
+					<Switch
 						checked={draft.enabled}
 						disabled={busy}
 						onCheckedChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
@@ -239,17 +228,11 @@ export function ProviderEditor({
 					htmlFor={`${idPrefix}-base-url`}
 					label={m.settings_ai_providers_base_url()}
 				>
-					<Input
-						id={`${idPrefix}-base-url`}
-						disabled={busy}
-						placeholder={DEFAULT_BASE_URL_HINT[draft.kind] ?? "https://api.example.com/v1"}
-						value={draft.baseUrl}
-						onChange={(value) => setDraft((current) => ({ ...current, baseUrl: value }))}
-					/>
+					<Input id={`${idPrefix}-base-url`} disabled={busy} placeholder={DEFAULT_BASE_URL_HINT[draft.kind] ?? "https://api.example.com/v1"} value={draft.baseUrl} onValueChange={(value) => setDraft((current) => ({ ...current, baseUrl: value }))} />
 				</PreferenceRow>
 				{supportsApiMode ? (
 					<PreferenceRow htmlFor={`${idPrefix}-api-mode`} label={m.settings_ai_providers_api_mode()}>
-						<EditorialSelect
+						<Select
 							disabled={busy}
 							value={draft.apiMode}
 							onValueChange={(value) =>
@@ -259,47 +242,35 @@ export function ProviderEditor({
 								}))
 							}
 						>
-							<EditorialSelectTrigger id={`${idPrefix}-api-mode`} className="w-full">
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="inherit">
+							<SelectTrigger id={`${idPrefix}-api-mode`} className="w-full">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="inherit">
 									{m.settings_ai_providers_api_mode_inherit()}
-								</EditorialSelectItem>
-								<EditorialSelectItem value="openai-completions">
+								</SelectItem>
+								<SelectItem value="openai-completions">
 									{m.settings_ai_providers_api_mode_completions()}
-								</EditorialSelectItem>
-								<EditorialSelectItem value="openai-responses">
+								</SelectItem>
+								<SelectItem value="openai-responses">
 									{m.settings_ai_providers_api_mode_responses()}
-								</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+								</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 				) : null}
 				<PreferenceRow htmlFor={`${idPrefix}-api-key`} label={m.settings_ai_providers_api_key()}>
 					<div className="flex flex-col gap-2">
-						<Input
-							id={`${idPrefix}-api-key`}
-							disabled={busy || draft.clearStoredKey}
-							placeholder={apiKeyPlaceholder}
-							type="password"
-							value={draft.apiKeyInput}
-							onChange={(value) => setDraft((current) => ({ ...current, apiKeyInput: value }))}
-						/>
+						<Input id={`${idPrefix}-api-key`} disabled={busy || draft.clearStoredKey} placeholder={apiKeyPlaceholder} type="password" value={draft.apiKeyInput} onValueChange={(value) => setDraft((current) => ({ ...current, apiKeyInput: value }))} />
 						{profile?.apiKeySource === "stored" ? (
 							<div className="flex justify-end">
-								<Button
-									size="xs"
-									variant="ghost"
-									disabled={busy}
-									onClick={() =>
+								<Button size="sm" variant="ghost" disabled={busy} onClick={() =>
 										setDraft((current) => ({
 											...current,
 											apiKeyInput: current.clearStoredKey ? current.apiKeyInput : "",
 											clearStoredKey: !current.clearStoredKey,
 										}))
-									}
-								>
+									}>
 									{draft.clearStoredKey
 										? m.settings_ai_providers_api_key_keep()
 										: m.settings_ai_providers_api_key_clear()}
@@ -313,32 +284,15 @@ export function ProviderEditor({
 			<EditorialGroup
 				title={m.settings_ai_providers_models_heading()}
 				actions={
-					<Button
-						size="xs"
-						variant="outline"
-						disabled={busy || discovering}
-						leadingIcon={<RefreshCw className={discovering ? "animate-spin" : undefined} />}
-						onClick={() => void handleDiscover()}
-					>
+					<Button size="sm" variant="secondary" disabled={busy || discovering} leadingIcon={<RefreshCw className={discovering ? "animate-spin" : undefined} />} onClick={() => void handleDiscover()}>
 						{discovering ? m.settings_ai_providers_discovering() : m.settings_ai_providers_discover()}
 					</Button>
 				}
 			>
 				<div className="flex flex-col gap-3">
 					<div className="flex items-center gap-2">
-						<Input
-							disabled={busy}
-							placeholder={m.settings_ai_providers_manual_model_placeholder()}
-							value={manualModelId}
-							onChange={setManualModelId}
-						/>
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={busy || manualModelId.trim().length === 0}
-							leadingIcon={<Plus />}
-							onClick={handleAddManualModel}
-						>
+						<Input disabled={busy} placeholder={m.settings_ai_providers_manual_model_placeholder()} value={manualModelId} onValueChange={setManualModelId} />
+						<Button size="sm" variant="secondary" disabled={busy || manualModelId.trim().length === 0} leadingIcon={<Plus />} onClick={handleAddManualModel}>
 							{m.settings_ai_providers_add_model()}
 						</Button>
 					</div>
@@ -359,13 +313,7 @@ export function ProviderEditor({
 				onSave={() => void handleSave()}
 			>
 				{onDelete !== undefined ? (
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={busy}
-						leadingIcon={<Trash2 />}
-						onClick={() => setConfirmDelete(true)}
-					>
+					<Button size="sm" variant="ghost" disabled={busy} leadingIcon={<Trash2 />} onClick={() => setConfirmDelete(true)}>
 						{m.settings_ai_providers_delete()}
 					</Button>
 				) : null}
@@ -382,25 +330,13 @@ export function ProviderEditor({
 				description={m.settings_ai_providers_delete_confirm({ name: title })}
 			>
 				<ModalActions>
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						disabled={busy}
-						onClick={() => setConfirmDelete(false)}
-					>
+					<Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant="danger"
-						disabled={busy}
-						onClick={() => {
+					<Button type="button" size="sm" variant="danger" disabled={busy} onClick={() => {
 							setConfirmDelete(false);
 							onDelete?.();
-						}}
-					>
+						}}>
 						{m.settings_ai_providers_delete()}
 					</Button>
 				</ModalActions>

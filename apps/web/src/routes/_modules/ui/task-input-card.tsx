@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { AgentTaskSummary } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { agentTaskInputKindLabel, parseTaskInputValue } from "@/lib/agent-task-display";
@@ -82,18 +82,12 @@ export function TaskInputCard({
 						compact ? "h-7 min-w-[180px] text-xs" : "h-8 min-w-[200px] text-xs",
 					)}
 				/>
-				<Button type="button" size="xs" disabled={supply.isPending} onClick={() => send(true)}>
+				<Button variant="primary" type="button" size="sm" disabled={supply.isPending} onClick={() => send(true)}>
 					{inputRequest.kind === "approval"
 						? m.agent_tasks_action_approve()
 						: m.agent_tasks_action_submit()}
 				</Button>
-				<Button
-					type="button"
-					size="xs"
-					variant="outline"
-					disabled={supply.isPending}
-					onClick={() => send(false)}
-				>
+				<Button type="button" size="sm" variant="secondary" disabled={supply.isPending} onClick={() => send(false)}>
 					{m.agent_tasks_action_decline()}
 				</Button>
 			</div>

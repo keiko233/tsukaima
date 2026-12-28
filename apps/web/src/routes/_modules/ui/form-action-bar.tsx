@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -47,23 +47,11 @@ export function FormActionBar({
 			<div className="flex flex-wrap items-center justify-end gap-1.5">
 				{children}
 				{dirty && onDiscard !== undefined ? (
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={saving || discardDisabled}
-						onClick={onDiscard}
-					>
+					<Button type="button" variant="ghost" size="sm" disabled={saving || discardDisabled} onClick={onDiscard}>
 						{m.policy_reset_draft()}
 					</Button>
 				) : null}
-				<Button
-					type="button"
-					size="sm"
-					disabled={!dirty || saving || saveDisabled}
-					loading={saving}
-					onClick={onSave}
-				>
+				<Button variant="primary" type="button" size="sm" disabled={!dirty || saving || saveDisabled} loading={saving} onClick={onSave}>
 					{saveLabel ?? m.save()}
 				</Button>
 			</div>

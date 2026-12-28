@@ -16,14 +16,15 @@ import {
 	type KeyboardEvent as ReactKeyboardEvent,
 	type PointerEvent,
 } from "react";
-import { Button, IconButton } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Button } from "@tsukaima/ui/components/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
+import { Input } from "@tsukaima/ui/components/input";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
 import { logLevels as LOG_LEVELS, orpc, type LogLevel } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -171,62 +172,30 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
 					<span className="text-xs text-warning">{streamLabel}</span>
 				)}
 				<div className="ml-auto flex flex-wrap items-center gap-1.5">
-					<Input
-						aria-label={m.logs_search()}
-						classNames={{
-							field: "h-8 bg-background",
-							input: "text-xs",
-							root: "w-36 gap-0 sm:w-52",
-						}}
-						leftIcon={<Search />}
-						placeholder={m.logs_search()}
-						value={search}
-						onChange={setSearch}
-					/>
-					<EditorialSelect
+					<Input aria-label={m.logs_search()} leadingIcon={<Search />} placeholder={m.logs_search()} value={search} onValueChange={setSearch} />
+					<Select
 						value={filterLevel}
 						onValueChange={(value) => setFilterLevel(value as LogFilter)}
 					>
-						<EditorialSelectTrigger aria-label={m.diagnostics_logs_all_levels()} className="w-32">
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value="all">
+						<SelectTrigger aria-label={m.diagnostics_logs_all_levels()} className="w-32">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">
 								{m.diagnostics_logs_all_levels()}
-							</EditorialSelectItem>
+							</SelectItem>
 							{LOG_LEVELS.map((level) => (
-								<EditorialSelectItem key={level} value={level}>
+								<SelectItem key={level} value={level}>
 									{level}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
-					<Button
-						aria-pressed={follow}
-						leadingIcon={<ArrowDownToLine />}
-						size="xs"
-						variant={follow ? "secondary" : "ghost"}
-						onClick={() => setFollow((value) => !value)}
-					>
+						</SelectContent>
+					</Select>
+					<Button aria-pressed={follow} leadingIcon={<ArrowDownToLine />} size="sm" variant={follow ? "secondary" : "ghost"} onClick={() => setFollow((value) => !value)}>
 						<span className="hidden sm:inline">{m.diagnostics_logs_follow()}</span>
 					</Button>
-					<IconButton
-						label={m.diagnostics_logs_clear()}
-						className="size-7"
-						disabled={clearLogs.isPending || entries.length === 0}
-						size="sm"
-						onClick={() => clearLogs.mutate()}
-					>
-						<Trash2 />
-					</IconButton>
-					<IconButton
-						label={m.logs_close()}
-						className="size-7"
-						size="sm"
-						onClick={onClose}
-					>
-						<X />
-					</IconButton>
+					<IconButton label={m.diagnostics_logs_clear()} className="size-7" disabled={clearLogs.isPending || entries.length === 0} size="sm" onClick={() => clearLogs.mutate()} icon={<Trash2 />} />
+					<IconButton label={m.logs_close()} className="size-7" size="sm" onClick={onClose} icon={<X />} />
 				</div>
 			</header>
 			<div className="dark flex min-h-0 flex-1 flex-col bg-sidebar">

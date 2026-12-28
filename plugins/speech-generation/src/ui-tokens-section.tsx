@@ -85,17 +85,8 @@ export function SpeechStreamTokensSection(props: { readonly realtimeStreamPath: 
 					{t.t("stream_endpoint_label")}: <span className="text-ink">{wsPath}</span>
 				</div>
 				<div className="flex flex-wrap items-center gap-2">
-					<Input
-						className="max-w-xs text-xs"
-						placeholder={t.t("stream_token_name_placeholder")}
-						value={nameDraft}
-						onChange={setNameDraft}
-					/>
-					<Button
-						disabled={issuing || nameDraft.trim().length === 0}
-						size="sm"
-						onClick={() => void issueToken()}
-					>
+					<Input className="max-w-xs text-xs" placeholder={t.t("stream_token_name_placeholder")} value={nameDraft} onValueChange={setNameDraft} />
+					<Button variant="primary" disabled={issuing || nameDraft.trim().length === 0} size="sm" onClick={() => void issueToken()}>
 						<KeyRound className="size-3.5" />
 						{t.t("stream_token_issue_button")}
 					</Button>

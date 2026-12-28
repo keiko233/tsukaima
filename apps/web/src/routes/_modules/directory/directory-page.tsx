@@ -2,7 +2,7 @@
 
 import { ChevronLeft, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useShellNavigation } from "../shell/admin-shell";
@@ -49,13 +49,7 @@ export function DirectoryDetailPage({
 			<div className="min-h-0 flex-1 overflow-y-auto">
 			<div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6 sm:py-5">
 				{mobile ? (
-					<Button
-						variant="ghost"
-						size="sm"
-						onClick={showSidebar}
-						leadingIcon={<ChevronLeft />}
-						className="mb-2 -ml-1 h-7 px-1.5 text-xs"
-					>
+					<Button variant="ghost" size="sm" onClick={showSidebar} leadingIcon={<ChevronLeft />} className="mb-2 -ml-1 h-7 px-1.5 text-xs">
 						{m.back()}
 					</Button>
 				) : null}

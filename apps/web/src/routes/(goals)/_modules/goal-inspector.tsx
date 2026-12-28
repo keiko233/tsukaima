@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useState } from "react";
 import type { GoalRecord } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -141,16 +141,7 @@ export function GoalInspector({ goal, onClose }: { goal: GoalRecord; onClose: ()
 					</button>
 				))}
 				<div className="flex-1" />
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					aria-label={m.inspector_close()}
-					onClick={onClose}
-					className="size-7 rounded-md"
-				>
-					<X className="size-4" />
-				</Button>
+				<IconButton label={m.inspector_close()} type="button" size="md" onClick={onClose} className="size-7 rounded-md" icon={<X className="size-4" />} />
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{tab === "overview" ? <Overview goal={goal} /> : <Events goal={goal} />}

@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useChat } from "@tanstack/ai-react";
 import { ChevronLeft, MessageCircle, PanelRight, PhoneCall, Square } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import {
 	Resizable,
 	ResizableHandle,
@@ -360,15 +361,7 @@ export function ChatPage({
 		<div className="flex h-full min-h-0 flex-col">
 			<header className="flex h-12 min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 sm:px-3.5">
 				{mobile ? (
-					<Button
-						variant="ghost"
-						size="icon"
-						onClick={showSidebar}
-						aria-label={m.topbar_back_to_sidebar()}
-						className="size-7 rounded-md"
-					>
-						<ChevronLeft className="size-4" />
-					</Button>
+					<IconButton label={m.topbar_back_to_sidebar()} size="md" onClick={showSidebar} className="size-7 rounded-md" icon={<ChevronLeft className="size-4" />} />
 				) : null}
 				<h1 className="min-w-0 shrink truncate text-base leading-6 font-semibold text-ink">
 					{detail.title}
@@ -401,40 +394,16 @@ export function ChatPage({
 				<div className="flex-1" />
 				<div className="flex shrink-0 items-center gap-1">
 					{archived ? null : (
-						<Button
-							type="button"
-							variant={voiceCallOpen ? "secondary" : "ghost"}
-							size="xs"
-							aria-label={m.voice_call_open()}
-							title={m.voice_call_open()}
-							onClick={() => setVoiceCallOpen(true)}
-						>
+						<Button type="button" variant={voiceCallOpen ? "secondary" : "ghost"} size="sm" aria-label={m.voice_call_open()} title={m.voice_call_open()} onClick={() => setVoiceCallOpen(true)}>
 							<PhoneCall aria-hidden="true" className="size-3.5" />
 						</Button>
 					)}
 					{surface === "workspace" ? (
-						<Button
-							type="button"
-							variant={active ? "danger" : "ghost"}
-							size="xs"
-							disabled={!active}
-							aria-label={m.command_abort_action()}
-							title={m.command_abort_action()}
-							onClick={handleAbort}
-						>
+						<Button type="button" variant={active ? "danger" : "ghost"} size="sm" disabled={!active} aria-label={m.command_abort_action()} title={m.command_abort_action()} onClick={handleAbort}>
 							<Square aria-hidden="true" className="size-3.5" />
 						</Button>
 					) : null}
-					<Button
-						type="button"
-						variant={contextOpen ? "secondary" : "ghost"}
-						size="xs"
-						className="h-7 shrink-0 gap-1 rounded-md px-1.5"
-						aria-pressed={contextOpen}
-						aria-label={m.inspector_action()}
-						title={m.inspector_action()}
-						onClick={toggleContextPanel}
-					>
+					<Button type="button" variant={contextOpen ? "secondary" : "ghost"} size="sm" className="h-7 shrink-0 gap-1 rounded-md px-1.5" aria-pressed={contextOpen} aria-label={m.inspector_action()} title={m.inspector_action()} onClick={toggleContextPanel}>
 						<PanelRight className="size-3.5" />
 					</Button>
 				</div>
@@ -630,7 +599,7 @@ export function ChatEmptyState() {
 					{m.welcome_description()}
 				</p>
 				{mobile ? (
-					<Button variant="outline" size="sm" className="mt-4" onClick={showSidebar}>
+					<Button variant="secondary" size="sm" className="mt-4" onClick={showSidebar}>
 						{m.topbar_back_to_sidebar()}
 					</Button>
 				) : null}

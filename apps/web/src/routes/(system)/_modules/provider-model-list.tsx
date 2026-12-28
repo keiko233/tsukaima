@@ -17,13 +17,13 @@ import {
 	useModelListState,
 } from "@tsukaima/sdk/ui";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { m } from "@/paraglide/messages";
 import { toCompactSummary } from "./provider-draft";
 
@@ -37,13 +37,7 @@ function CapabilityToggle({
 	readonly onClick: () => void;
 }) {
 	return (
-		<Button
-			size="xs"
-			variant="ghost"
-			className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
-			aria-pressed={active}
-			onClick={onClick}
-		>
+		<Button size="sm" variant="ghost" className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink" aria-pressed={active} onClick={onClick}>
 			{label}
 		</Button>
 	);
@@ -57,25 +51,25 @@ function ApiModeSelect({
 	readonly value: AiProviderModel["apiMode"];
 }) {
 	return (
-		<EditorialSelect
+		<Select
 			value={value}
 			onValueChange={(next) => onChange(aiProviderApiModeSchema.parse(next))}
 		>
-			<EditorialSelectTrigger className="w-full">
-				<EditorialSelectValue />
-			</EditorialSelectTrigger>
-			<EditorialSelectContent>
-				<EditorialSelectItem value="inherit">
+			<SelectTrigger className="w-full">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value="inherit">
 					{m.settings_ai_providers_api_mode_inherit()}
-				</EditorialSelectItem>
-				<EditorialSelectItem value="openai-completions">
+				</SelectItem>
+				<SelectItem value="openai-completions">
 					{m.settings_ai_providers_api_mode_completions()}
-				</EditorialSelectItem>
-				<EditorialSelectItem value="openai-responses">
+				</SelectItem>
+				<SelectItem value="openai-responses">
 					{m.settings_ai_providers_api_mode_responses()}
-				</EditorialSelectItem>
-			</EditorialSelectContent>
-		</EditorialSelect>
+				</SelectItem>
+			</SelectContent>
+		</Select>
 	);
 }
 
@@ -208,7 +202,7 @@ export function ProviderModelList({
 											</div>
 											<div className="grid gap-3 sm:grid-cols-2">
 												<Field label={m.settings_ai_providers_model_type()}>
-													<EditorialSelect
+													<Select
 														value={model.modelType}
 														onValueChange={(value) =>
 															updateModel(model.id, {
@@ -217,17 +211,17 @@ export function ProviderModelList({
 															})
 														}
 													>
-														<EditorialSelectTrigger className="w-full">
-															<EditorialSelectValue />
-														</EditorialSelectTrigger>
-														<EditorialSelectContent>
+														<SelectTrigger className="w-full">
+															<SelectValue />
+														</SelectTrigger>
+														<SelectContent>
 															{aiProviderModelTypeSchema.options.map((option) => (
-																<EditorialSelectItem key={option} value={option}>
+																<SelectItem key={option} value={option}>
 																	{option}
-																</EditorialSelectItem>
+																</SelectItem>
 															))}
-														</EditorialSelectContent>
-													</EditorialSelect>
+														</SelectContent>
+													</Select>
 												</Field>
 												{supportsApiMode ? (
 													<Field label={m.settings_ai_providers_api_mode()}>

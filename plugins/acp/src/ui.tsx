@@ -1,37 +1,6 @@
 "use client";
 
-import {
-	Alert,
-	Button,
-	CompactModelRow,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
-	EmptyState,
-	Field,
-	Input,
-	ModelGroupSection,
-	ModelListToolbar,
-	PluginPage,
-	PluginSection,
-	PreferenceRow,
-	StatusDot,
-	capabilityChips,
-	definePluginUi,
-	filterModels,
-	groupModels,
-	modelListFilters,
-	useModelListState,
-	usePluginConfig,
-	usePluginI18n,
-	usePluginNavigation,
-	usePluginRpc,
-	usePluginToast,
-	type CompactModelSummary,
-} from "@tsukaima/sdk/ui";
+import { Alert, Button, CompactModelRow, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Field, Input, ModelGroupSection, ModelListToolbar, PluginPage, PluginSection, PreferenceRow, StatusIcon, capabilityChips, definePluginUi, filterModels, groupModels, modelListFilters, useModelListState, usePluginConfig, usePluginI18n, usePluginNavigation, usePluginRpc, usePluginToast, type CompactModelSummary, IconButton } from "@tsukaima/sdk/ui";
 import { ExternalLink, LogIn, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type {
@@ -201,18 +170,9 @@ function NumberPreferenceRow({
 
 	return (
 		<PreferenceRow htmlFor={id} label={label} {...(hint === undefined ? {} : { hint })}>
-			<Input
-				id={id}
-				max={max}
-				min={min}
-				type="number"
-				value={text}
-				onBlur={commit}
-				onChange={setText}
-				onKeyDown={(event) => {
+			<Input id={id} max={max} min={min} type="number" value={text} onBlur={commit} onValueChange={setText} onKeyDown={(event) => {
 					if (event.key === "Enter") event.currentTarget.blur();
-				}}
-			/>
+				}} />
 		</PreferenceRow>
 	);
 }
@@ -227,13 +187,7 @@ function CapabilityButton({
 	readonly onClick: () => void;
 }) {
 	return (
-		<Button
-			size="xs"
-			variant="ghost"
-			className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
-			aria-pressed={active}
-			onClick={onClick}
-		>
+		<Button size="sm" variant="ghost" className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink" aria-pressed={active} onClick={onClick}>
 			{label}
 		</Button>
 	);
@@ -275,8 +229,8 @@ function RuntimeRow({
 	return (
 		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
-				<span className="mt-1.5">
-					<StatusDot level={installed ? "ok" : "unknown"} />
+				<span className="mt-1">
+					<StatusIcon state={installed ? "on" : "unknown"} size={14} />
 				</span>
 				<div className="min-w-0 space-y-1">
 					<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -311,45 +265,28 @@ function RuntimeRow({
 			</div>
 			<div className="flex flex-wrap items-center gap-1.5">
 				{installed && onLogin !== undefined ? (
-					<Button
-						disabled={busy || loggingIn}
-						leadingIcon={<LogIn />}
-						loading={loggingIn}
-						size="xs"
-						variant="secondary"
-						onClick={onLogin}
-					>
+					<Button disabled={busy || loggingIn} leadingIcon={<LogIn />} loading={loggingIn} size="sm" variant="secondary" onClick={onLogin}>
 						{loggingIn ? t.t("auth_logging_in") : t.t("auth_login")}
 					</Button>
 				) : null}
 				{runtime.installMethod === "system" ? (
 					<>
-						<Button disabled={busy} size="xs" variant="secondary" onClick={onCheck}>
+						<Button disabled={busy} size="sm" variant="secondary" onClick={onCheck}>
 							{t.t("runtime_check")}
 						</Button>
 						{runtime.installHint === undefined ? null : (
-							<Button
-								disabled={busy}
-								size="xs"
-								variant="ghost"
-								onClick={() => toast.info(t.t("runtime_install_guide"), runtime.installHint)}
-							>
+							<Button disabled={busy} size="sm" variant="ghost" onClick={() => toast.info(t.t("runtime_install_guide"), runtime.installHint)}>
 								{t.t("runtime_install_guide")}
 							</Button>
 						)}
 					</>
 				) : (
 					<>
-						<Button
-							disabled={busy}
-							size="xs"
-							variant={installed ? "secondary" : "primary"}
-							onClick={onInstall}
-						>
+						<Button disabled={busy} size="sm" variant={installed ? "secondary" : "primary"} onClick={onInstall}>
 							{installed ? t.t("runtime_update") : t.t("runtime_install")}
 						</Button>
 						{runtime.source === "managed" ? (
-							<Button disabled={busy} size="xs" variant="ghost" onClick={onUninstall}>
+							<Button disabled={busy} size="sm" variant="ghost" onClick={onUninstall}>
 								{t.t("runtime_uninstall")}
 							</Button>
 						) : null}
@@ -373,8 +310,8 @@ function CustomPackageRow({
 	return (
 		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
-				<span className="mt-1.5">
-					<StatusDot level={pkg.source === "none" ? "unknown" : "ok"} />
+				<span className="mt-1">
+					<StatusIcon state={pkg.source === "none" ? "unknown" : "on"} size={14} />
 				</span>
 				<div className="min-w-0 space-y-1">
 					<div className="font-mono text-base font-medium break-all">{pkg.packageName}</div>
@@ -395,7 +332,7 @@ function CustomPackageRow({
 					)}
 				</div>
 			</div>
-			<Button disabled={busy} size="xs" variant="ghost" onClick={onUninstall}>
+			<Button disabled={busy} size="sm" variant="ghost" onClick={onUninstall}>
 				{t.t("runtime_uninstall")}
 			</Button>
 		</div>
@@ -450,22 +387,10 @@ function AuthLoginCard({
 				)}
 				{session.needsInput === true ? (
 					<div className="flex flex-wrap items-center gap-2 pt-1">
-						<Input
-							aria-label={t.t("auth_login_input_placeholder")}
-							className="min-w-0 flex-1 basis-56"
-							placeholder={t.t("auth_login_input_placeholder")}
-							value={codeInput}
-							onChange={setCodeInput}
-							onKeyDown={(event) => {
+						<Input aria-label={t.t("auth_login_input_placeholder")} className="min-w-0 flex-1 basis-56" placeholder={t.t("auth_login_input_placeholder")} value={codeInput} onValueChange={setCodeInput} onKeyDown={(event) => {
 								if (event.key === "Enter") handleSubmit();
-							}}
-						/>
-						<Button
-							disabled={submitting || codeInput.trim().length === 0}
-							loading={submitting}
-							size="sm"
-							onClick={handleSubmit}
-						>
+							}} />
+						<Button variant="primary" disabled={submitting || codeInput.trim().length === 0} loading={submitting} size="sm" onClick={handleSubmit}>
 							{t.t("auth_login_submit")}
 						</Button>
 					</div>
@@ -477,7 +402,7 @@ function AuthLoginCard({
 				)}
 				<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
 					<span className="text-xs text-muted-foreground">{t.t("auth_login_waiting")}</span>
-					<Button leadingIcon={<X />} size="xs" variant="ghost" onClick={onCancel}>
+					<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={onCancel}>
 						{t.t("auth_cancel")}
 					</Button>
 				</div>
@@ -649,39 +574,27 @@ function ModelRow({
 
 			<div className="grid gap-3 sm:grid-cols-3">
 				<Field label={t.t("context_window")}>
-					<Input
-						type="number"
-						min={1}
-						value={contextWindow}
-						onBlur={commitContextWindow}
-						onChange={setContextWindow}
-					/>
+					<Input type="number" min={1} value={contextWindow} onBlur={commitContextWindow} onValueChange={setContextWindow} />
 				</Field>
 				<Field label={t.t("max_output_tokens")}>
-					<Input
-						type="number"
-						min={1}
-						value={maxOutputTokens}
-						onBlur={commitMaxOutputTokens}
-						onChange={setMaxOutputTokens}
-					/>
+					<Input type="number" min={1} value={maxOutputTokens} onBlur={commitMaxOutputTokens} onValueChange={setMaxOutputTokens} />
 				</Field>
 				<Field label={t.t("default_effort")}>
-					<EditorialSelect<AcpReasoningLevel>
+					<Select<AcpReasoningLevel>
 						value={model.defaultReasoningLevel}
 						onValueChange={(value) => onChange({ ...model, defaultReasoningLevel: value })}
 					>
-						<EditorialSelectTrigger aria-label={t.t("default_effort")} className="w-full">
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
+						<SelectTrigger aria-label={t.t("default_effort")} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
 							{reasoningLevels.map((level) => (
-								<EditorialSelectItem key={level} value={level}>
+								<SelectItem key={level} value={level}>
 									{effortLabel(t.t, level)}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</Field>
 			</div>
 		</CompactModelRow>
@@ -1210,12 +1123,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 	return (
 		<PluginPage
 			actions={
-				<Button
-					disabled={saving || config.saving}
-					leadingIcon={<Save />}
-					size="sm"
-					onClick={() => void save()}
-				>
+				<Button variant="primary" disabled={saving || config.saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
 					{t.t("save")}
 				</Button>
 			}
@@ -1234,14 +1142,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 			{view === "runtimes" ? (
 				<PluginSection
 					actions={
-						<Button
-							disabled={runtimeLoading}
-							leadingIcon={<RefreshCw />}
-							loading={runtimeLoading}
-							size="sm"
-							variant="secondary"
-							onClick={() => void refreshRuntimeStatus()}
-						>
+						<Button disabled={runtimeLoading} leadingIcon={<RefreshCw />} loading={runtimeLoading} size="sm" variant="secondary" onClick={() => void refreshRuntimeStatus()}>
 							{t.t("runtime_refresh")}
 						</Button>
 					}
@@ -1303,20 +1204,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 							<p className="text-xs text-muted-foreground">{t.t("custom_packages_hint")}</p>
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
-							<Input
-								aria-label={t.t("custom_package_placeholder")}
-								className="min-w-0 flex-1 basis-44"
-								placeholder={t.t("custom_package_placeholder")}
-								value={newPackageName}
-								onChange={setNewPackageName}
-							/>
-							<Button
-								disabled={runtimeBusy !== null || newPackageName.trim().length === 0}
-								leadingIcon={<Plus />}
-								size="sm"
-								variant="outline"
-								onClick={() => void installCustomPackage()}
-							>
+							<Input aria-label={t.t("custom_package_placeholder")} className="min-w-0 flex-1 basis-44" placeholder={t.t("custom_package_placeholder")} value={newPackageName} onValueChange={setNewPackageName} />
+							<Button disabled={runtimeBusy !== null || newPackageName.trim().length === 0} leadingIcon={<Plus />} size="sm" variant="secondary" onClick={() => void installCustomPackage()}>
 								{t.t("install_package")}
 							</Button>
 						</div>
@@ -1342,16 +1231,16 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 				<PluginSection
 					actions={
 						<div className="flex flex-wrap gap-1.5">
-							<Button size="xs" variant="secondary" onClick={() => addPreset("antigravity")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("antigravity")}>
 								{t.t("add_preset_antigravity")}
 							</Button>
-							<Button size="xs" variant="secondary" onClick={() => addPreset("codex")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("codex")}>
 								{t.t("add_preset_codex")}
 							</Button>
-							<Button size="xs" variant="secondary" onClick={() => addPreset("claude-code")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("claude-code")}>
 								{t.t("add_preset_claude")}
 							</Button>
-							<Button size="xs" variant="secondary" onClick={() => addPreset("custom")}>
+							<Button size="sm" variant="secondary" onClick={() => addPreset("custom")}>
 								{t.t("add_preset_custom")}
 							</Button>
 						</div>
@@ -1365,36 +1254,28 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 						<>
 							<PreferenceRow label={t.t("profile_select")}>
 								<div className="flex items-center gap-2">
-									<EditorialSelect
+									<Select
 										value={activeProfileId}
 										onValueChange={(value) => {
 											setSelectedProfileId(value);
 											setProbeState(null);
 										}}
 									>
-										<EditorialSelectTrigger
+										<SelectTrigger
 											aria-label={t.t("profile_select")}
 											className="min-w-0 flex-1"
 										>
-											<EditorialSelectValue />
-										</EditorialSelectTrigger>
-										<EditorialSelectContent>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
 											{profiles.map((profile) => (
-												<EditorialSelectItem key={profile.id} value={profile.id}>
+												<SelectItem key={profile.id} value={profile.id}>
 													{profile.name ?? profile.id} · {presetLabel(t.t, profile.preset)}
-												</EditorialSelectItem>
+												</SelectItem>
 											))}
-										</EditorialSelectContent>
-									</EditorialSelect>
-									<Button
-										size="iconSm"
-										variant="ghost"
-										aria-label={t.t("profile_remove")}
-										title={t.t("profile_remove")}
-										onClick={removeActiveProfile}
-									>
-										<Trash2 />
-									</Button>
+										</SelectContent>
+									</Select>
+									<IconButton label={t.t("profile_remove")} size="sm" onClick={removeActiveProfile} icon={<Trash2 />} />
 								</div>
 							</PreferenceRow>
 							<PreferenceRow
@@ -1404,12 +1285,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								<Input disabled value={activeProfile.id} />
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-profile-name`} label={t.t("profile_name")}>
-								<Input
-									id={`${formId}-profile-name`}
-									placeholder={t.t("profile_name_placeholder")}
-									value={activeProfile.name ?? ""}
-									onChange={updateName}
-								/>
+								<Input id={`${formId}-profile-name`} placeholder={t.t("profile_name_placeholder")} value={activeProfile.name ?? ""} onValueChange={updateName} />
 							</PreferenceRow>
 							<PreferenceRow label={t.t("profile_preset")}>
 								<span className="inline-flex rounded-full bg-sunk px-2 py-0.5 text-xs font-medium">
@@ -1417,19 +1293,14 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								</span>
 							</PreferenceRow>
 							<PreferenceRow label={t.t("profile_enabled")}>
-								<EditorialSwitch
-									ariaLabel={t.t("profile_enabled")}
+								<Switch
+									aria-label={t.t("profile_enabled")}
 									checked={activeProfile.enabled}
 									onCheckedChange={updateEnabled}
 								/>
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
-								<Input
-									id={`${formId}-command`}
-									placeholder="codex-acp"
-									value={activeProfile.command}
-									onChange={updateCommand}
-								/>
+								<Input id={`${formId}-command`} placeholder="codex-acp" value={activeProfile.command} onValueChange={updateCommand} />
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-args`} hint={t.t("args_hint")} label={t.t("args")}>
 								<textarea
@@ -1440,7 +1311,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-cwd`} hint={t.t("cwd_hint")} label={t.t("cwd")}>
-								<Input id={`${formId}-cwd`} value={activeProfile.cwd ?? ""} onChange={updateCwd} />
+								<Input id={`${formId}-cwd`} value={activeProfile.cwd ?? ""} onValueChange={updateCwd} />
 							</PreferenceRow>
 							<NumberPreferenceRow
 								hint={t.t("request_timeout_hint")}
@@ -1502,8 +1373,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("enable_as_model_provider_hint")}
 								label={t.t("enable_as_model_provider")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("enable_as_model_provider")}
+								<Switch
+									aria-label={t.t("enable_as_model_provider")}
 									checked={activeProfile.enableAsModelProvider}
 									onCheckedChange={(enableAsModelProvider) =>
 										updateActiveProfile((profile) => ({
@@ -1514,34 +1385,34 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 							<PreferenceRow hint={t.t("tool_bridge_mode_hint")} label={t.t("tool_bridge_mode")}>
-								<EditorialSelect<AcpToolBridgeMode>
+								<Select<AcpToolBridgeMode>
 									value={activeProfile.toolBridgeMode}
 									onValueChange={(toolBridgeMode) =>
 										updateActiveProfile((profile) => ({ ...profile, toolBridgeMode }))
 									}
 								>
-									<EditorialSelectTrigger aria-label={t.t("tool_bridge_mode")} className="w-full">
-										<EditorialSelectValue />
-									</EditorialSelectTrigger>
-									<EditorialSelectContent>
-										<EditorialSelectItem value="disabled">
+									<SelectTrigger aria-label={t.t("tool_bridge_mode")} className="w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="disabled">
 											{t.t("bridge_disabled")}
-										</EditorialSelectItem>
-										<EditorialSelectItem value="mcp-bridge">
+										</SelectItem>
+										<SelectItem value="mcp-bridge">
 											{t.t("bridge_mcp_bridge")}
-										</EditorialSelectItem>
-										<EditorialSelectItem value="prompt-json">
+										</SelectItem>
+										<SelectItem value="prompt-json">
 											{t.t("bridge_prompt_json")}
-										</EditorialSelectItem>
-									</EditorialSelectContent>
-								</EditorialSelect>
+										</SelectItem>
+									</SelectContent>
+								</Select>
 							</PreferenceRow>
 							<PreferenceRow
 								hint={t.t("supports_image_generation_hint")}
 								label={t.t("supports_image_generation")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("supports_image_generation")}
+								<Switch
+									aria-label={t.t("supports_image_generation")}
 									checked={activeProfile.supportsImageGeneration}
 									onCheckedChange={(supportsImageGeneration) =>
 										updateActiveProfile((profile) => ({
@@ -1555,8 +1426,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("supports_video_generation_hint")}
 								label={t.t("supports_video_generation")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("supports_video_generation")}
+								<Switch
+									aria-label={t.t("supports_video_generation")}
 									checked={activeProfile.supportsVideoGeneration}
 									onCheckedChange={(supportsVideoGeneration) =>
 										updateActiveProfile((profile) => ({
@@ -1570,8 +1441,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("supports_capability_tool_hint")}
 								label={t.t("supports_capability_tool")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("supports_capability_tool")}
+								<Switch
+									aria-label={t.t("supports_capability_tool")}
 									checked={activeProfile.supportsCapabilityTool}
 									onCheckedChange={(supportsCapabilityTool) =>
 										updateActiveProfile((profile) => ({
@@ -1585,8 +1456,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								hint={t.t("allowed_capability_chat_hint")}
 								label={t.t("allowed_capability_chat")}
 							>
-								<EditorialSwitch
-									ariaLabel={t.t("allowed_capability_chat")}
+								<Switch
+									aria-label={t.t("allowed_capability_chat")}
 									checked={activeProfile.allowedCapabilityChat}
 									onCheckedChange={(allowedCapabilityChat) =>
 										updateActiveProfile((profile) => ({
@@ -1599,34 +1470,21 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 
 							<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
 								{isAuthPreset(activeProfile.preset) ? (
-									<Button
-										disabled={
+									<Button disabled={
 											loginStarting === activeProfile.preset ||
 											(activeLogin?.preset === activeProfile.preset &&
 												activeLogin.status === "pending")
-										}
-										leadingIcon={<LogIn />}
-										loading={loginStarting === activeProfile.preset}
-										size="sm"
-										variant="secondary"
-										onClick={() => {
+										} leadingIcon={<LogIn />} loading={loginStarting === activeProfile.preset} size="sm" variant="secondary" onClick={() => {
 											if (isAuthPreset(activeProfile.preset)) {
 												void startAuthLogin(activeProfile.preset);
 											}
-										}}
-									>
+										}}>
 										{loginStarting === activeProfile.preset
 											? t.t("auth_logging_in")
 											: t.t("auth_login")}
 									</Button>
 								) : null}
-								<Button
-									disabled={probing}
-									leadingIcon={<RefreshCw />}
-									size="sm"
-									variant="secondary"
-									onClick={() => void probeProfile()}
-								>
+								<Button disabled={probing} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void probeProfile()}>
 									{probing ? t.t("probing") : t.t("probe")}
 								</Button>
 							</div>
@@ -1677,20 +1535,8 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								searchLabel={t.t("search_models")}
 								extra={
 									<>
-										<Input
-											aria-label={t.t("model_id_placeholder")}
-											className="min-w-0 flex-1 basis-44"
-											placeholder={t.t("model_id_placeholder")}
-											value={newModelId}
-											onChange={setNewModelId}
-										/>
-										<Button
-											disabled={newModelId.trim().length === 0}
-											leadingIcon={<Plus />}
-											size="sm"
-											variant="outline"
-											onClick={addModel}
-										>
+										<Input aria-label={t.t("model_id_placeholder")} className="min-w-0 flex-1 basis-44" placeholder={t.t("model_id_placeholder")} value={newModelId} onValueChange={setNewModelId} />
+										<Button disabled={newModelId.trim().length === 0} leadingIcon={<Plus />} size="sm" variant="secondary" onClick={addModel}>
 											{t.t("add_model")}
 										</Button>
 									</>

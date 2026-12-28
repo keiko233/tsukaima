@@ -71,32 +71,15 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 					</div>
 					<p className="text-xs text-muted-foreground">{t.t("ssh_install_command_hint")}</p>
 				</div>
-				<Button
-					disabled={busy || !props.enabled}
-					size="sm"
-					variant="secondary"
-					onClick={() => void generate()}
-				>
+				<Button disabled={busy || !props.enabled} size="sm" variant="secondary" onClick={() => void generate()}>
 					<RefreshCw className={`size-3 ${busy ? "animate-spin" : ""}`} />
 					{t.t("ssh_generate_install_command")}
 				</Button>
 			</div>
 			<div className="grid gap-2 sm:grid-cols-3">
-				<Input
-					placeholder={t.t("ssh_install_command_node_placeholder")}
-					value={nodeId}
-					onChange={setNodeId}
-				/>
-				<Input
-					placeholder={t.t("ssh_install_command_name_placeholder")}
-					value={nodeName}
-					onChange={setNodeName}
-				/>
-				<Input
-					placeholder={t.t("ssh_install_command_target_placeholder")}
-					value={targetId}
-					onChange={setTargetId}
-				/>
+				<Input placeholder={t.t("ssh_install_command_node_placeholder")} value={nodeId} onValueChange={setNodeId} />
+				<Input placeholder={t.t("ssh_install_command_name_placeholder")} value={nodeName} onValueChange={setNodeName} />
+				<Input placeholder={t.t("ssh_install_command_target_placeholder")} value={targetId} onValueChange={setTargetId} />
 			</div>
 			<div className="flex items-start gap-2">
 				<Switch checked={insecureTls} onCheckedChange={setInsecureTls} />

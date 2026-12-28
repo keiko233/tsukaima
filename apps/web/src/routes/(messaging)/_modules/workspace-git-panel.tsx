@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { renderWorkspaceCodeHtml } from "@/lib/workspace-shiki";
@@ -50,18 +51,10 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 		<div className="flex min-h-0 flex-1 flex-col overflow-hidden text-xs">
 			<div className="flex items-center justify-between border-b border-border px-3 py-1">
 				<span>{m.workspace_git_changes()}</span>
-				<Button
-					type="button"
-					variant="ghost"
-					size="iconSm"
-					aria-label={m.retry()}
-					onClick={() => {
+				<IconButton label={m.retry()} type="button" size="sm" onClick={() => {
 						void status.refetch();
 						if (selected !== undefined) void file.refetch();
-					}}
-				>
-					<RefreshCw className="size-3" />
-				</Button>
+					}} icon={<RefreshCw className="size-3" />} />
 			</div>
 			{status.isError ? <p className="px-3 py-2">{m.error_generic()}</p> : null}
 			{status.isPending ? <p className="px-3 py-2">{m.loading()}</p> : null}
@@ -94,18 +87,10 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 				<>
 					{selected.status === "??" ? null : (
 						<div className="flex gap-2 border-y border-border px-3 py-1">
-							<Button
-								size="xs"
-								variant={mode === "diff" ? "outline" : "ghost"}
-								onClick={() => setMode("diff")}
-							>
+							<Button size="sm" variant={mode === "diff" ? "secondary" : "ghost"} onClick={() => setMode("diff")}>
 								{m.workspace_git_diff()}
 							</Button>
-							<Button
-								size="xs"
-								variant={mode === "code" ? "outline" : "ghost"}
-								onClick={() => setMode("code")}
-							>
+							<Button size="sm" variant={mode === "code" ? "secondary" : "ghost"} onClick={() => setMode("code")}>
 								{m.workspace_git_code()}
 							</Button>
 						</div>

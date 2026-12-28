@@ -107,17 +107,8 @@ export function DeviceTokensSection(props: {
 			<div className="space-y-3">
 				<p className="text-xs text-muted-foreground">{t.t("tokens_description")}</p>
 				<div className="flex flex-wrap items-center gap-2">
-					<Input
-						className="max-w-xs text-xs"
-						placeholder={t.t("token_name_placeholder")}
-						value={nameDraft}
-						onChange={setNameDraft}
-					/>
-					<Button
-						disabled={issuing || nameDraft.trim().length === 0}
-						size="sm"
-						onClick={() => void issueToken()}
-					>
+					<Input className="max-w-xs text-xs" placeholder={t.t("token_name_placeholder")} value={nameDraft} onValueChange={setNameDraft} />
+					<Button variant="primary" disabled={issuing || nameDraft.trim().length === 0} size="sm" onClick={() => void issueToken()}>
 						<KeyRound className="size-3.5" />
 						{t.t("token_issue_button")}
 					</Button>
@@ -144,11 +135,7 @@ export function DeviceTokensSection(props: {
 									<span className="text-xs font-medium text-muted-foreground">
 										{t.t("token_connect_linux_label")}
 									</span>
-									<Button
-										size="sm"
-										variant="ghost"
-										onClick={() => void copyCommand(linuxAgentCommand)}
-									>
+									<Button size="sm" variant="ghost" onClick={() => void copyCommand(linuxAgentCommand)}>
 										<Copy className="size-3" />
 										{t.t("token_copy_command")}
 									</Button>

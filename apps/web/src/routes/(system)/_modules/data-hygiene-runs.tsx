@@ -9,7 +9,7 @@ import type {
 	DataHygieneSpawnInput,
 	DataHygieneSpawnOutput,
 } from "@tsukaima/contracts";
-import { Button, EditorialGroup, EditorialSelectItem, cn } from "@tsukaima/ui";
+import { Button, EditorialGroup, SelectItem, cn } from "@tsukaima/ui";
 import { RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
@@ -121,10 +121,10 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 					value={scope}
 					onChange={setScope}
 				>
-					<EditorialSelectItem value="all">{m.hygiene_scope_all()}</EditorialSelectItem>
-					<EditorialSelectItem value="memory">{m.hygiene_scope_memory()}</EditorialSelectItem>
-					<EditorialSelectItem value="sticker">{m.hygiene_scope_sticker()}</EditorialSelectItem>
-					<EditorialSelectItem value="runtime">{m.hygiene_scope_runtime()}</EditorialSelectItem>
+					<SelectItem value="all">{m.hygiene_scope_all()}</SelectItem>
+					<SelectItem value="memory">{m.hygiene_scope_memory()}</SelectItem>
+					<SelectItem value="sticker">{m.hygiene_scope_sticker()}</SelectItem>
+					<SelectItem value="runtime">{m.hygiene_scope_runtime()}</SelectItem>
 				</SelectSetting>
 				<ToggleSetting
 					checked={dryRun}
@@ -156,30 +156,13 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 				</div>
 			</EditorialGroup>
 			<div className="flex flex-wrap gap-2">
-				<Button
-					leadingIcon={<RefreshCw />}
-					loading={check.isPending}
-					size="sm"
-					variant="outline"
-					onClick={() => check.mutate()}
-				>
+				<Button leadingIcon={<RefreshCw />} loading={check.isPending} size="sm" variant="secondary" onClick={() => check.mutate()}>
 					{m.hygiene_check()}
 				</Button>
-				<Button
-					leadingIcon={<Sparkles />}
-					loading={deterministic.isPending}
-					size="sm"
-					variant="outline"
-					onClick={() => deterministic.mutate(deterministicInput)}
-				>
+				<Button leadingIcon={<Sparkles />} loading={deterministic.isPending} size="sm" variant="secondary" onClick={() => deterministic.mutate(deterministicInput)}>
 					{m.hygiene_deterministic()}
 				</Button>
-				<Button
-					leadingIcon={<Wrench />}
-					loading={spawn.isPending}
-					size="sm"
-					onClick={() => spawn.mutate(spawnInput)}
-				>
+				<Button variant="primary" leadingIcon={<Wrench />} loading={spawn.isPending} size="sm" onClick={() => spawn.mutate(spawnInput)}>
 					{m.hygiene_spawn()}
 				</Button>
 			</div>

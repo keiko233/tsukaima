@@ -1,5 +1,5 @@
 import { Bot, FolderOpen, MessageCircle, Search, Users, type LucideIcon } from "lucide-react";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 
 export function Avatar({
@@ -109,19 +109,7 @@ export function SidebarSearch({
 	value: string;
 }) {
 	return (
-		<Input
-			aria-label={label}
-			placeholder={label}
-			value={value}
-			onChange={onChange}
-			leftIcon={<Search />}
-			classNames={{
-				field: "h-8 rounded-lg bg-card",
-				input: "text-sm",
-				leftIcon: "[&_svg]:size-3.5",
-				root: "gap-0",
-			}}
-		/>
+		<Input aria-label={label} placeholder={label} value={value} onValueChange={onChange} leadingIcon={<Search />} />
 	);
 }
 

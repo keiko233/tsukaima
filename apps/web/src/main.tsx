@@ -2,10 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { LocaleProvider } from "@tsukaima/ui";
 import { routeTree } from "./route-tree.gen";
 import { initializeLocale } from "./lib/locale";
 import { initializeTheme } from "./lib/theme";
 import { ToastProvider } from "./lib/toast";
+import { buildUiMessages } from "./lib/ui-messages";
+import { getLocale } from "@/paraglide/runtime";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "./app.css";
@@ -42,12 +45,16 @@ declare module "@tanstack/react-router" {
 	}
 }
 
+const uiMessages = buildUiMessages();
+
 createRoot(document.getElementById("root") as HTMLElement).render(
 	<StrictMode>
 		<QueryClientProvider client={queryClient}>
-			<ToastProvider>
-				<RouterProvider router={router} />
-			</ToastProvider>
+			<LocaleProvider locale={getLocale()} messages={uiMessages}>
+				<ToastProvider>
+					<RouterProvider router={router} />
+				</ToastProvider>
+			</LocaleProvider>
 		</QueryClientProvider>
 	</StrictMode>,
 );

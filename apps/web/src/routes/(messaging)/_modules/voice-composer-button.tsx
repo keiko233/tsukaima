@@ -1,7 +1,7 @@
 "use client";
 
 import type { MessagePart } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { FileText, Loader2, Mic, Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { orpc } from "@/lib/api";
@@ -218,55 +218,14 @@ export function VoiceComposerButton(props: {
 			<span className="inline-flex h-7 items-center gap-1 rounded-md border border-destructive bg-destructive-soft px-1.5 text-xs text-ink">
 				<span className="size-2 animate-pulse rounded-full bg-destructive" />
 				<span className="font-mono text-xs">{formatElapsedMs(elapsedMs)}</span>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					aria-label={m.composer_voice_to_text()}
-					title={m.composer_voice_to_text()}
-					onClick={() => stopWithAction("transcribe")}
-					className="size-6 rounded-sm"
-				>
-					<FileText className="size-3.5" />
-				</Button>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					aria-label={m.composer_voice_send()}
-					title={m.composer_voice_send()}
-					onClick={() => stopWithAction("send")}
-					className="size-6 rounded-sm text-accent-ink"
-				>
-					<Send className="size-3.5" />
-				</Button>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					aria-label={m.composer_voice_cancel()}
-					title={m.composer_voice_cancel()}
-					onClick={() => stopWithAction("cancel")}
-					className="size-6 rounded-sm text-muted-foreground"
-				>
-					<X className="size-3.5" />
-				</Button>
+				<IconButton label={m.composer_voice_to_text()} type="button" size="md" onClick={() => stopWithAction("transcribe")} className="size-6 rounded-sm" icon={<FileText className="size-3.5" />} />
+				<IconButton label={m.composer_voice_send()} type="button" size="md" onClick={() => stopWithAction("send")} className="size-6 rounded-sm text-accent-ink" icon={<Send className="size-3.5" />} />
+				<IconButton label={m.composer_voice_cancel()} type="button" size="md" onClick={() => stopWithAction("cancel")} className="size-6 rounded-sm text-muted-foreground" icon={<X className="size-3.5" />} />
 			</span>
 		);
 	}
 
 	return (
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon"
-			disabled={props.disabled}
-			aria-label={m.composer_voice_record()}
-			title={m.composer_voice_record()}
-			onClick={() => void startRecording()}
-			className="size-7 rounded-md"
-		>
-			<Mic className="size-4" />
-		</Button>
+		<IconButton label={m.composer_voice_record()} type="button" size="md" disabled={props.disabled} onClick={() => void startRecording()} className="size-7 rounded-md" icon={<Mic className="size-4" />} />
 	);
 }

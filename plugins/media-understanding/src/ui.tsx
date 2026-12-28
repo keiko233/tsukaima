@@ -2,11 +2,11 @@
 
 import {
 	Alert,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	EmptyState,
 	PluginPage,
 	PluginSection,
@@ -60,22 +60,22 @@ function ModalityRow({
 				{models.length === 0 ? (
 					<span className="text-xs text-muted-foreground">{emptyLabel}</span>
 				) : (
-					<EditorialSelect value={value} onValueChange={onSelect}>
-						<EditorialSelectTrigger aria-label={label}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value="__auto__">{autoLabel}</EditorialSelectItem>
+					<Select value={value} onValueChange={onSelect}>
+						<SelectTrigger aria-label={label}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="__auto__">{autoLabel}</SelectItem>
 							{models.map((model) => (
-								<EditorialSelectItem
+								<SelectItem
 									key={`${modality}:${model.providerId}/${model.id}`}
 									value={`${model.providerId}/${model.id}`}
 								>
 									{modelLabel(model)}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				)}
 			</div>
 		</div>

@@ -1,7 +1,7 @@
 import { GOAL_NOTEBOOK_KEY_PATTERN, type GoalCreateInput } from "@tsukaima/contracts";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import { Play } from "lucide-react";
 import { m } from "@/paraglide/messages";
-import { FieldSelect } from "../../_modules/ui/field-select";
 
 export type GoalCreateDraft = {
 	readonly adapterKind: "device" | "workflow";
@@ -71,31 +71,41 @@ export function GoalCreateForm({
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div className="flex flex-col gap-1 text-xs">
 					<span className="text-muted-foreground">{m.goals_field_adapter()}</span>
-					<FieldSelect
-						label={m.goals_field_adapter()}
-						options={[
+					<Select value={draft.adapterKind} onValueChange={(value) =>
+							onChange({ adapterKind: value as GoalCreateDraft["adapterKind"] })}>
+						<SelectTrigger aria-label={m.goals_field_adapter()}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{([
 							{ label: m.goals_adapter_device(), value: "device" },
 							{ label: m.goals_adapter_workflow(), value: "workflow" },
-						]}
-						value={draft.adapterKind}
-						onChange={(value) =>
-							onChange({ adapterKind: value as GoalCreateDraft["adapterKind"] })
-						}
-					/>
+						]).map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</div>
 				<div className="flex flex-col gap-1 text-xs">
 					<span className="text-muted-foreground">{m.goals_field_mode()}</span>
-					<FieldSelect
-						label={m.goals_field_mode()}
-						options={[
+					<Select value={draft.mode} onValueChange={(value) =>
+							onChange({ mode: value as GoalCreateDraft["mode"] })}>
+						<SelectTrigger aria-label={m.goals_field_mode()}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{([
 							{ label: m.goals_mode_bounded(), value: "complete_when_done" },
 							{ label: m.goals_mode_open_ended(), value: "open_ended" },
-						]}
-						value={draft.mode}
-						onChange={(value) =>
-							onChange({ mode: value as GoalCreateDraft["mode"] })
-						}
-					/>
+						]).map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</div>
 			</div>
 

@@ -12,15 +12,10 @@ export {
 	ProgressBar,
 	RelativeTime,
 	Skeleton,
-	Spinner,
 	Stat,
 	StatGrid,
-	StatusBadge,
-	StatusDot,
 } from "./components.tsx";
 export type { FieldProps } from "./components.tsx";
-export { FieldSelect } from "./field-select.tsx";
-export type { FieldSelectOption } from "./field-select.tsx";
 export { PluginConfigForm } from "./config-form.tsx";
 export type { PluginConfigFormProps, PluginConfigGroup } from "./config-form.tsx";
 export {
@@ -93,13 +88,10 @@ export type {
 	PluginUiModule,
 	ResolvedPluginUi,
 } from "./define.ts";
-export { Button, ButtonLink, IconButton } from "@tsukaima/ui/components/motion/button";
-export type {
-	ButtonProps,
-	ButtonSize,
-	ButtonVariant,
-	IconButtonProps,
-} from "@tsukaima/ui/components/motion/button";
+export { Button } from "@tsukaima/ui/components/button";
+export type { ButtonProps, ButtonVariant, ControlSize } from "@tsukaima/ui/components/button";
+export { IconButton } from "@tsukaima/ui/components/icon-button";
+export type { IconButtonProps } from "@tsukaima/ui/components/icon-button";
 export {
 	Card,
 	CardContent,
@@ -107,11 +99,56 @@ export {
 	CardHeader,
 	CardTitle,
 } from "@tsukaima/ui/components/motion/card";
-export { Checkbox } from "@tsukaima/ui/components/motion/checkbox";
-export { Input } from "@tsukaima/ui/components/motion/input";
-export { Switch } from "@tsukaima/ui/components/motion/switch";
-export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/motion/tabs";
+export { Checkbox } from "@tsukaima/ui/components/checkbox";
+export { Input } from "@tsukaima/ui/components/input";
+export { Switch } from "@tsukaima/ui/components/switch";
+export { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/tabs";
 export { cn } from "@tsukaima/ui/lib/utils";
+export {
+	Chip,
+	Kbd,
+	NumberInput,
+	RadioGroup,
+	Select,
+	SelectContent,
+	SelectEmpty,
+	SelectGroup,
+	SelectGroupLabel,
+	SelectItem,
+	SelectList,
+	SelectSearch,
+	SelectSeparator,
+	SelectTrigger,
+	SelectValue,
+	Spinner,
+	STATUS_KEYS,
+	StatusBadge,
+	StatusIcon,
+	Tag,
+	TextLink,
+	Textarea,
+} from "@tsukaima/ui";
+export type {
+	ChipMessages,
+	ChipProps,
+	KbdProps,
+	NumberInputProps,
+	RadioGroupOption,
+	RadioGroupProps,
+	SelectItemProps,
+	SelectMessages,
+	SelectProps,
+	SelectSearchProps,
+	SelectTriggerProps,
+	SpinnerProps,
+	StatusBadgeProps,
+	StatusIconProps,
+	StatusKey,
+	StatusMessages,
+	TagProps,
+	TextLinkProps,
+	TextareaProps,
+} from "@tsukaima/ui";
 export type { PluginI18n, PluginI18nSource } from "../i18n/index.ts";
 export { statusText } from "../i18n/index.ts";
 export {
@@ -137,16 +174,6 @@ export {
 	EditorialPopoverTrigger,
 	PreferenceRow,
 	SegmentedControl,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
-	EditorialTabs,
-	EditorialTabsContent,
-	EditorialTabsList,
-	EditorialTabsTrigger,
 } from "@tsukaima/ui";
 export type {
 	DisclosureProps,
@@ -157,7 +184,4 @@ export type {
 	EditorialPageHeaderProps,
 	PreferenceRowProps,
 	SegmentedControlProps,
-	EditorialSelectProps,
-	EditorialSwitchProps,
-	EditorialTabsProps,
 } from "@tsukaima/ui";

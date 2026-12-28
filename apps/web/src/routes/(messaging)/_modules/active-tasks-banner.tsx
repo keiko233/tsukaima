@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Loader2, RefreshCw, RotateCcw, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AgentTaskSummary } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import {
@@ -156,27 +156,13 @@ function ActiveTaskRow({
 						{expanded ? m.agent_tasks_action_hide_output() : m.agent_tasks_action_output()}
 					</button>
 					{isAgentTaskCancellable(task.status) ? (
-						<Button
-							type="button"
-							size="xs"
-							variant="ghost"
-							disabled={cancel.isPending}
-							onClick={() => setCancelOpen(true)}
-							className="h-6 gap-1 px-1.5 text-xs text-destructive hover:text-destructive"
-						>
+						<Button type="button" size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => setCancelOpen(true)} className="h-6 gap-1 px-1.5 text-xs text-destructive hover:text-destructive">
 							<Square aria-hidden="true" className="size-2.5" />
 							{m.agent_tasks_action_cancel()}
 						</Button>
 					) : null}
 					{task.canRetry ? (
-						<Button
-							type="button"
-							size="xs"
-							variant="ghost"
-							disabled={retry.isPending}
-							onClick={() => retry.mutate({ taskId: task.id })}
-							className="h-6 gap-1 px-1.5 text-xs"
-						>
+						<Button type="button" size="sm" variant="ghost" disabled={retry.isPending} onClick={() => retry.mutate({ taskId: task.id })} className="h-6 gap-1 px-1.5 text-xs">
 							<RotateCcw aria-hidden="true" className="size-2.5" />
 							{m.agent_tasks_action_retry()}
 						</Button>

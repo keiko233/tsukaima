@@ -1,11 +1,11 @@
 "use client";
 
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
+	Select,
+	SelectContent,
+	SelectTrigger,
+	SelectValue,
+	Switch,
 	PreferenceRow,
 } from "@tsukaima/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
@@ -51,7 +51,7 @@ export function Toggle({
 	const id = useId();
 	return (
 		<PreferenceRow label={label} htmlFor={id} className="text-sm">
-			<EditorialSwitch id={id} aria-label={label} checked={checked} onCheckedChange={onChange} />
+			<Switch id={id} aria-label={label} checked={checked} onCheckedChange={onChange} />
 		</PreferenceRow>
 	);
 }
@@ -79,17 +79,17 @@ export function PolicySelectField<Value extends string>({
 			{...(hintId === undefined ? {} : { hintId })}
 			className="text-sm"
 		>
-			<EditorialSelect value={value} onValueChange={onValueChange}>
-				<EditorialSelectTrigger
+			<Select value={value} onValueChange={onValueChange}>
+				<SelectTrigger
 					id={id}
 					aria-label={label}
 					aria-describedby={hintId}
 					className="w-full"
 				>
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>{children}</SelectContent>
+			</Select>
 		</PreferenceRow>
 	);
 }

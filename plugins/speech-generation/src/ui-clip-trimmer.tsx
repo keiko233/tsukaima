@@ -10,7 +10,11 @@ import {
 import {
 	Button,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	usePluginI18n,
 	usePluginRpc,
@@ -242,7 +246,7 @@ export function SpeechClipTrimmer(props: {
 						{t.t("profiles_upload_ref")}
 						<input accept="audio/*" className="hidden" type="file" onChange={handlePickFile} />
 					</label>
-					<Button size="sm" variant={recording ? "danger" : "outline"} onClick={handleToggleRecord}>
+					<Button size="sm" variant={recording ? "danger" : "secondary"} onClick={handleToggleRecord}>
 						{recording ? <Square className="size-3.5" /> : <Mic className="size-3.5" />}
 						{recording ? t.t("trim_record_stop") : t.t("trim_record_start")}
 					</Button>
@@ -271,53 +275,59 @@ export function SpeechClipTrimmer(props: {
 
 					<div className="grid gap-2.5 sm:grid-cols-4">
 						<Field label={t.t("trim_slot")}>
-							<FieldSelect
-								label={t.t("trim_slot")}
-								options={[
+							<Select value={slot} onValueChange={(value) => setSlot(value as ClipSlotTarget)}>
+								<SelectTrigger aria-label={t.t("trim_slot")}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{([
 									{ label: t.t("trim_slot_primary"), value: "primary" },
 									...SPEECH_EMOTIONS.map((emotion) => ({ label: emotion, value: emotion })),
-								]}
-								value={slot}
-								onChange={(value) => setSlot(value as ClipSlotTarget)}
-							/>
+								]).map((option) => (
+										<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</Field>
 						<Field label={t.t("trim_start_sec")}>
-							<Input
-								value={String(startSec)}
-								onChange={(v) => setStartSec(Math.max(0, Number.parseFloat(v) || 0))}
-							/>
+							<Input value={String(startSec)} onValueChange={(v) => setStartSec(Math.max(0, Number.parseFloat(v) || 0))} />
 						</Field>
 						<Field label={t.t("trim_end_sec")}>
-							<Input
-								value={String(endSec)}
-								onChange={(v) =>
+							<Input value={String(endSec)} onValueChange={(v) =>
 									setEndSec(Math.min(totalSec, Math.max(startSec + 0.5, Number.parseFloat(v) || 0)))
-								}
-							/>
+								} />
 						</Field>
 						<Field label={t.t("profiles_ref_lang")}>
-							<FieldSelect
-								label={t.t("profiles_ref_lang")}
-								options={SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))}
-								value={language}
-								onChange={(value) => setLanguage(value as SpeechLanguage)}
-							/>
+							<Select value={language} onValueChange={(value) => setLanguage(value as SpeechLanguage)}>
+								<SelectTrigger aria-label={t.t("profiles_ref_lang")}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{(SPEECH_LANGUAGES.map((lang) => ({ label: lang, value: lang }))).map((option) => (
+										<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</Field>
 					</div>
 
 					<Field label={t.t("profiles_ref_prompt")}>
-						<Input value={promptText} onChange={setPromptText} />
+						<Input value={promptText} onValueChange={setPromptText} />
 					</Field>
 
 					<div className="flex flex-wrap items-center gap-2">
 						<span className="font-mono text-xs text-muted-foreground">
 							{sourceName} · {selectedDuration}s / {totalSec.toFixed(2)}s
 						</span>
-						<Button size="sm" variant="outline" onClick={handlePreviewSelection}>
+						<Button size="sm" variant="secondary" onClick={handlePreviewSelection}>
 							<Play className="size-3.5" />
 							{t.t("trim_preview")}
 						</Button>
-						<Button disabled={uploading} size="sm" onClick={() => void handleUploadTrimmed()}>
+						<Button variant="primary" disabled={uploading} size="sm" onClick={() => void handleUploadTrimmed()}>
 							<Scissors className="size-3.5" />
 							{t.t("trim_apply_upload")}
 						</Button>

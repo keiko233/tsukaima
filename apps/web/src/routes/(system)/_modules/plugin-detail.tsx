@@ -14,7 +14,7 @@ import {
 	Skeleton,
 	UiComponentRenderer,
 } from "@tsukaima/sdk/ui";
-import { EditorialGroup, EditorialSwitch, PreferenceRow } from "@tsukaima/ui";
+import { EditorialGroup, Switch, PreferenceRow } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import type { PluginUiDefinition } from "@tsukaima/sdk";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
@@ -168,13 +168,7 @@ export function PluginDetail({
 		<div className="min-h-0 flex-1 overflow-y-auto">
 			<div className={cn("flex flex-col gap-6", containerClass)}>
 				{mobile ? (
-					<Button
-						className="-ml-2"
-						leadingIcon={<ArrowLeft />}
-						onClick={showSidebar}
-						size="sm"
-						variant="ghost"
-					>
+					<Button className="-ml-2" leadingIcon={<ArrowLeft />} onClick={showSidebar} size="sm" variant="ghost">
 						{m.plugins_back()}
 					</Button>
 				) : null}
@@ -221,25 +215,14 @@ export function PluginDetail({
 						</div>
 					</div>
 					{pinnable ? (
-						<Button
-							aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()}
-							aria-pressed={isPinned}
-							size="sm"
-							variant={isPinned ? "secondary" : "ghost"}
-							onClick={() => togglePinnedPlugin(plugin.id)}
-						>
+						<Button aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()} aria-pressed={isPinned} size="sm" variant={isPinned ? "secondary" : "ghost"} onClick={() => togglePinnedPlugin(plugin.id)}>
 							<Pin className="size-3.5" />
 						</Button>
 					) : null}
-					<Button
-						aria-label={m.plugins_refresh_status()}
-						size="sm"
-						variant="ghost"
-						onClick={() => void refresh()}
-					>
+					<Button aria-label={m.plugins_refresh_status()} size="sm" variant="ghost" onClick={() => void refresh()}>
 						<RefreshCw className="size-3.5" />
 					</Button>
-					<EditorialSwitch
+					<Switch
 						aria-label={`${m.plugins_enable()} ${plugin.name}`}
 						checked={plugin.enabled === 1}
 						disabled={setEnabled.isPending}
@@ -334,12 +317,10 @@ export function PluginDetail({
 						<Button variant="ghost" onClick={() => setWarningOpen(false)}>
 							{m.plugins_custom_ui_cancel()}
 						</Button>
-						<Button
-							onClick={() => {
+						<Button variant="primary" onClick={() => {
 								setConfirmed(true);
 								setWarningOpen(false);
-							}}
-						>
+							}}>
 							{m.plugins_custom_ui_confirm()}
 						</Button>
 					</ModalActions>

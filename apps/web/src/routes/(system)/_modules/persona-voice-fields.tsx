@@ -8,13 +8,13 @@ import {
 	type VoiceProfile,
 } from "@tsukaima/contracts";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Play, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { orpc } from "@/lib/api";
@@ -40,18 +40,18 @@ function VoiceSelect({
 	return (
 		<div className="flex flex-col gap-1 text-xs">
 			<span className="block font-medium text-muted-foreground">{label}</span>
-			<EditorialSelect value={value} onValueChange={onChange}>
-				<EditorialSelectTrigger aria-label={label} variant="field">
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger aria-label={label} variant="field">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
 					{options.map((option) => (
-						<EditorialSelectItem key={option.value} value={option.value} label={option.label}>
+						<SelectItem key={option.value} value={option.value} label={option.label}>
 							{option.label}
-						</EditorialSelectItem>
+						</SelectItem>
 					))}
-				</EditorialSelectContent>
-			</EditorialSelect>
+				</SelectContent>
+			</Select>
 		</div>
 	);
 }
@@ -156,13 +156,7 @@ export function PersonaVoiceFields(props: {
 					<Volume2 className="size-3.5 text-muted-foreground" />
 					{m.persona_voice_heading()}
 				</span>
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					disabled={previewing}
-					onClick={() => void handleAudition()}
-				>
+				<Button type="button" size="sm" variant="secondary" disabled={previewing} onClick={() => void handleAudition()}>
 					<Play className="size-3.5" />
 					{previewing ? m.persona_voice_previewing() : m.persona_voice_preview()}
 				</Button>

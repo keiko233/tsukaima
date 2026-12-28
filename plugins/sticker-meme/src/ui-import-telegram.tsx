@@ -3,9 +3,13 @@
 import {
 	Alert,
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PluginSection,
 	PreferenceRow,
@@ -137,66 +141,82 @@ export function StickerTelegramImportTab(props: {
 		<PluginSection description={t.t("telegram_hint")} title={t.t("telegram_import")}>
 			<div className="space-y-3">
 				<Field label={t.t("telegram_url")}>
-					<Input
-						aria-label={t.t("telegram_url")}
-						placeholder={t.t("telegram_url_placeholder")}
-						value={telegramUrl}
-						onChange={setTelegramUrl}
-					/>
+					<Input aria-label={t.t("telegram_url")} placeholder={t.t("telegram_url_placeholder")} value={telegramUrl} onValueChange={setTelegramUrl} />
 				</Field>
 				<PreferenceRow label={t.t("import_dry_run")}>
-					<EditorialSwitch
-						ariaLabel={t.t("import_dry_run")}
+					<Switch
+						aria-label={t.t("import_dry_run")}
 						checked={dryRun}
 						onCheckedChange={onDryRunChange}
 					/>
 				</PreferenceRow>
 				<PreferenceRow label={t.t("telegram_include_animated")}>
-					<EditorialSwitch
-						ariaLabel={t.t("telegram_include_animated")}
+					<Switch
+						aria-label={t.t("telegram_include_animated")}
 						checked={telegramAnimated}
 						onCheckedChange={setTelegramAnimated}
 					/>
 				</PreferenceRow>
 				<div className="grid gap-3 sm:grid-cols-2">
 					<Field label={t.t("telegram_animated_format")}>
-						<FieldSelect
-							label={t.t("telegram_animated_format")}
-							options={[
+						<Select value={telegramAnimatedFormat} onValueChange={(value) => setTelegramAnimatedFormat(value as TelegramAnimatedFormat)}>
+							<SelectTrigger aria-label={t.t("telegram_animated_format")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("telegram_animated_gif"), value: "gif" },
 								{ label: t.t("telegram_animated_thumbnail"), value: "thumbnail" },
-							]}
-							value={telegramAnimatedFormat}
-							onChange={(value) => setTelegramAnimatedFormat(value as TelegramAnimatedFormat)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("telegram_video_format")}>
-						<FieldSelect
-							label={t.t("telegram_video_format")}
-							options={[
+						<Select value={telegramVideoFormat} onValueChange={(value) => setTelegramVideoFormat(value as TelegramVideoFormat)}>
+							<SelectTrigger aria-label={t.t("telegram_video_format")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("telegram_video_gif"), value: "gif" },
 								{ label: t.t("telegram_video_thumbnail"), value: "thumbnail" },
-							]}
-							value={telegramVideoFormat}
-							onChange={(value) => setTelegramVideoFormat(value as TelegramVideoFormat)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("semantic_mode")}>
-						<FieldSelect
-							label={t.t("semantic_mode")}
-							options={[
+						<Select value={semanticMode} onValueChange={(value) => setSemanticMode(value as SemanticMode)}>
+							<SelectTrigger aria-label={t.t("semantic_mode")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_mode_heuristic"), value: "heuristic" },
 								{ label: t.t("semantic_mode_auto"), value: "auto" },
 								{ label: t.t("semantic_mode_vision"), value: "vision" },
-							]}
-							value={semanticMode}
-							onChange={(value) => setSemanticMode(value as SemanticMode)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("semantic_model")}>
-						<FieldSelect
-							label={t.t("semantic_model")}
-							options={[
+						<Select value={selectedModelChoice} onValueChange={setSelectedModelChoice}>
+							<SelectTrigger aria-label={t.t("semantic_model")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_model_auto"), value: AUTO_MODEL_OPTION },
 								...(configuredCustom
 									? [
@@ -216,46 +236,29 @@ export function StickerTelegramImportTab(props: {
 									})`,
 									value: encodeModelOption(model.providerId, model.id),
 								})),
-							]}
-							value={selectedModelChoice}
-							onChange={setSelectedModelChoice}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</Field>
 					<Field label={t.t("import_concurrency")}>
-						<Input
-							aria-label={t.t("import_concurrency")}
-							max={16}
-							min={1}
-							type="number"
-							value={importConcurrency}
-							onChange={onImportConcurrencyChange}
-						/>
+						<Input aria-label={t.t("import_concurrency")} max={16} min={1} type="number" value={importConcurrency} onValueChange={onImportConcurrencyChange} />
 					</Field>
 					<Field label={t.t("semantic_concurrency")}>
-						<Input
-							aria-label={t.t("semantic_concurrency")}
-							max={16}
-							min={1}
-							type="number"
-							value={semanticConcurrency}
-							onChange={onSemanticConcurrencyChange}
-						/>
+						<Input aria-label={t.t("semantic_concurrency")} max={16} min={1} type="number" value={semanticConcurrency} onValueChange={onSemanticConcurrencyChange} />
 					</Field>
 				</div>
 				<PreferenceRow label={t.t("telegram_background_semantic")}>
-					<EditorialSwitch
-						ariaLabel={t.t("telegram_background_semantic")}
+					<Switch
+						aria-label={t.t("telegram_background_semantic")}
 						checked={backgroundSemantic}
 						onCheckedChange={setBackgroundSemantic}
 					/>
 				</PreferenceRow>
-				<Button
-					disabled={telegramBusy || telegramUrl.trim().length === 0}
-					leadingIcon={<Send />}
-					loading={telegramBusy}
-					size="sm"
-					onClick={() => void importTelegram()}
-				>
+				<Button variant="primary" disabled={telegramBusy || telegramUrl.trim().length === 0} leadingIcon={<Send />} loading={telegramBusy} size="sm" onClick={() => void importTelegram()}>
 					{telegramBusy ? t.t("telegram_importing") : t.t("telegram_import_run")}
 				</Button>
 				{telegramProgress !== null && telegramProgress.status === "running" ? (

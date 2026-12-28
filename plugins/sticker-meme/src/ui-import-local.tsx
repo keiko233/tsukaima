@@ -2,7 +2,7 @@
 
 import {
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
 	Input,
 	PluginSection,
@@ -107,32 +107,20 @@ export function StickerLocalBundleTab(props: {
 		<PluginSection description={t.t("export_hint")} title={t.t("legacy_import")}>
 			<div className="space-y-3">
 				<PreferenceRow label={t.t("import_dry_run")}>
-					<EditorialSwitch
-						ariaLabel={t.t("import_dry_run")}
+					<Switch
+						aria-label={t.t("import_dry_run")}
 						checked={dryRun}
 						onCheckedChange={onDryRunChange}
 					/>
 				</PreferenceRow>
 				<Field label={t.t("import_directory")}>
-					<Input aria-label={t.t("import_directory")} value={directory} onChange={setDirectory} />
+					<Input aria-label={t.t("import_directory")} value={directory} onValueChange={setDirectory} />
 				</Field>
 				<div className="flex flex-wrap gap-2">
-					<Button
-						disabled={legacyBusy || directory.trim().length === 0}
-						leadingIcon={<Upload />}
-						loading={importingLegacy === "dir"}
-						size="sm"
-						onClick={() => void runLegacyImport("dir")}
-					>
+					<Button variant="primary" disabled={legacyBusy || directory.trim().length === 0} leadingIcon={<Upload />} loading={importingLegacy === "dir"} size="sm" onClick={() => void runLegacyImport("dir")}>
 						{importingLegacy === "dir" ? t.t("import_running") : t.t("import_run")}
 					</Button>
-					<Button
-						disabled={legacyBusy || directory.trim().length === 0}
-						loading={importingLegacy === "dsh"}
-						size="sm"
-						variant="secondary"
-						onClick={() => void runLegacyImport("dsh")}
-					>
+					<Button disabled={legacyBusy || directory.trim().length === 0} loading={importingLegacy === "dsh"} size="sm" variant="secondary" onClick={() => void runLegacyImport("dsh")}>
 						{importingLegacy === "dsh" ? t.t("import_running") : t.t("import_dsh")}
 					</Button>
 				</div>
@@ -145,22 +133,10 @@ export function StickerLocalBundleTab(props: {
 					/>
 				</Field>
 				<div className="flex flex-wrap gap-2">
-					<Button
-						disabled={legacyBusy || bundle.trim().length === 0}
-						loading={importingLegacy === "bundle"}
-						size="sm"
-						onClick={() => void runLegacyImport("bundle")}
-					>
+					<Button variant="primary" disabled={legacyBusy || bundle.trim().length === 0} loading={importingLegacy === "bundle"} size="sm" onClick={() => void runLegacyImport("bundle")}>
 						{importingLegacy === "bundle" ? t.t("import_running") : t.t("import_run")}
 					</Button>
-					<Button
-						disabled={exporting}
-						leadingIcon={<Download />}
-						loading={exporting}
-						size="sm"
-						variant="secondary"
-						onClick={() => void exportBundle()}
-					>
+					<Button disabled={exporting} leadingIcon={<Download />} loading={exporting} size="sm" variant="secondary" onClick={() => void exportBundle()}>
 						{exporting ? t.t("exporting") : t.t("export")}
 					</Button>
 				</div>

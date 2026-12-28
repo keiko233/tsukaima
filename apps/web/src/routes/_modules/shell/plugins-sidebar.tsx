@@ -13,7 +13,7 @@ import {
 	type ResolvedPluginUi,
 } from "@tsukaima/sdk/ui";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc, type PluginRow } from "@/lib/api";
 import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
@@ -294,14 +294,7 @@ export function PluginsSidebar({
 				{m.nav_plugins()}
 			</h1>
 			<div className="shrink-0 px-1 pb-2.5">
-				<Input
-					aria-label={m.plugins_search_placeholder()}
-					placeholder={m.plugins_search_placeholder()}
-					value={search}
-					onChange={setSearch}
-					leftIcon={<Search />}
-					classNames={{ field: "h-8 w-full rounded-lg", input: "text-sm", root: "gap-0" }}
-				/>
+				<Input aria-label={m.plugins_search_placeholder()} placeholder={m.plugins_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				<Link

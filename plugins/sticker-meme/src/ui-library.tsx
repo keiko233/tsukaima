@@ -193,31 +193,14 @@ export function StickerLibraryPanel() {
 			actions={
 				<div className="flex flex-wrap items-center gap-2">
 					{activePack !== null ? (
-						<Button
-							leadingIcon={<Pencil />}
-							size="sm"
-							variant={editingPack ? "primary" : "secondary"}
-							onClick={() => setEditingPack((current) => !current)}
-						>
+						<Button leadingIcon={<Pencil />} size="sm" variant={editingPack ? "primary" : "secondary"} onClick={() => setEditingPack((current) => !current)}>
 							{editingPack ? t.t("pack_edit_done") : t.t("pack_edit_button")}
 						</Button>
 					) : null}
-					<Button
-						leadingIcon={<Upload />}
-						size="sm"
-						variant="secondary"
-						onClick={() => navigateTo("import")}
-					>
+					<Button leadingIcon={<Upload />} size="sm" variant="secondary" onClick={() => navigateTo("import")}>
 						{t.t("go_to_import")}
 					</Button>
-					<Button
-						disabled={loading}
-						leadingIcon={<RefreshCw />}
-						loading={loading}
-						size="sm"
-						variant="ghost"
-						onClick={() => void refresh()}
-					>
+					<Button disabled={loading} leadingIcon={<RefreshCw />} loading={loading} size="sm" variant="ghost" onClick={() => void refresh()}>
 						{t.t("refresh")}
 					</Button>
 				</div>
@@ -227,7 +210,7 @@ export function StickerLibraryPanel() {
 		>
 			{loading && stats === null ? (
 				<div className="flex items-center border-t border-border py-3">
-					<Spinner label={t.t("loading_library")} />
+					<Spinner size={14} showLabel label={t.t("loading_library")} />
 				</div>
 			) : null}
 
@@ -253,13 +236,7 @@ export function StickerLibraryPanel() {
 			<div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5">
 				<div className="relative min-w-52 flex-1">
 					<Search className="pointer-events-none absolute top-1/2 left-0 size-3.5 -translate-y-1/2 text-muted-foreground" />
-					<Input
-						aria-label={t.t("search_placeholder")}
-						className="pl-5"
-						placeholder={t.t("search_placeholder")}
-						value={searchQuery}
-						onChange={setSearchQuery}
-					/>
+					<Input aria-label={t.t("search_placeholder")} className="pl-5" placeholder={t.t("search_placeholder")} value={searchQuery} onValueChange={setSearchQuery} />
 				</div>
 				<div className="flex items-center gap-1">
 					{(["all", "enabled", "disabled"] as const).map((status) => (

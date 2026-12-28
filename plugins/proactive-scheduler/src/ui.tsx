@@ -3,7 +3,7 @@
 import {
 	Alert,
 	Button,
-	EditorialSwitch,
+	Switch,
 	EmptyState,
 	ExpandableRow,
 	Field,
@@ -137,20 +137,14 @@ function TaskRow({ onChanged, task }: { onChanged: () => Promise<void>; task: Sc
 		>
 			<div className="space-y-3">
 				<Field label={t.t("task_prompt")}>
-					<Input aria-label={t.t("task_prompt")} value={prompt} onChange={setPrompt} />
+					<Input aria-label={t.t("task_prompt")} value={prompt} onValueChange={setPrompt} />
 				</Field>
 				{task.lastError === null ? null : <Alert tone="warning">{task.lastError}</Alert>}
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<Button leadingIcon={<Ban />} size="xs" variant="danger" onClick={() => void cancel()}>
+					<Button leadingIcon={<Ban />} size="sm" variant="danger" onClick={() => void cancel()}>
 						{t.t("task_cancel")}
 					</Button>
-					<Button
-						disabled={saving}
-						leadingIcon={<Save />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void updatePrompt()}
-					>
+					<Button disabled={saving} leadingIcon={<Save />} size="sm" variant="secondary" onClick={() => void updatePrompt()}>
 						{t.t("task_update_prompt")}
 					</Button>
 				</div>
@@ -322,13 +316,7 @@ function SchedulerPanel() {
 	return (
 		<PluginPage
 			actions={
-				<Button
-					disabled={loading}
-					leadingIcon={<RefreshCw />}
-					size="sm"
-					variant="secondary"
-					onClick={() => void refresh()}
-				>
+				<Button disabled={loading} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void refresh()}>
 					{t.t("refresh")}
 				</Button>
 			}
@@ -350,7 +338,7 @@ function SchedulerPanel() {
 					]}
 				/>
 				<div className="flex justify-end border-t border-border pt-3">
-					<Button leadingIcon={<Play />} size="sm" onClick={() => void runTick()}>
+					<Button variant="primary" leadingIcon={<Play />} size="sm" onClick={() => void runTick()}>
 						{t.t("tick")}
 					</Button>
 				</div>
@@ -359,124 +347,64 @@ function SchedulerPanel() {
 			<PluginSection description={t.t("policy_description")} title={t.t("policy")}>
 				<div>
 					<PreferenceRow label={t.t("policy_enabled")}>
-						<EditorialSwitch
-							ariaLabel={t.t("policy_enabled")}
+						<Switch
+							aria-label={t.t("policy_enabled")}
 							checked={enabled}
 							onCheckedChange={setEnabled}
 						/>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_bubble_gate")}>
-						<EditorialSwitch
-							ariaLabel={t.t("policy_bubble_gate")}
+						<Switch
+							aria-label={t.t("policy_bubble_gate")}
 							checked={bubbleGate}
 							onCheckedChange={setBubbleGate}
 						/>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_daily_cap")}>
-						<Input
-							aria-label={t.t("policy_daily_cap")}
-							className="w-28"
-							type="number"
-							value={dailyCap}
-							onChange={setDailyCap}
-						/>
+						<Input aria-label={t.t("policy_daily_cap")} className="w-28" type="number" value={dailyCap} onValueChange={setDailyCap} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_hourly_cap")}>
-						<Input
-							aria-label={t.t("policy_hourly_cap")}
-							className="w-28"
-							type="number"
-							value={hourlyCap}
-							onChange={setHourlyCap}
-						/>
+						<Input aria-label={t.t("policy_hourly_cap")} className="w-28" type="number" value={hourlyCap} onValueChange={setHourlyCap} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_cooldown")}>
-						<Input
-							aria-label={t.t("policy_cooldown")}
-							className="w-28"
-							type="number"
-							value={cooldown}
-							onChange={setCooldown}
-						/>
+						<Input aria-label={t.t("policy_cooldown")} className="w-28" type="number" value={cooldown} onValueChange={setCooldown} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_backoff")}>
-						<Input
-							aria-label={t.t("policy_backoff")}
-							className="w-28"
-							type="number"
-							value={backoff}
-							onChange={setBackoff}
-						/>
+						<Input aria-label={t.t("policy_backoff")} className="w-28" type="number" value={backoff} onValueChange={setBackoff} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_min_messages")}>
-						<Input
-							aria-label={t.t("policy_min_messages")}
-							className="w-28"
-							type="number"
-							value={minMessages}
-							onChange={setMinMessages}
-						/>
+						<Input aria-label={t.t("policy_min_messages")} className="w-28" type="number" value={minMessages} onValueChange={setMinMessages} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_min_idle")}>
-						<Input
-							aria-label={t.t("policy_min_idle")}
-							className="w-28"
-							type="number"
-							value={minIdle}
-							onChange={setMinIdle}
-						/>
+						<Input aria-label={t.t("policy_min_idle")} className="w-28" type="number" value={minIdle} onValueChange={setMinIdle} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_max_idle")}>
-						<Input
-							aria-label={t.t("policy_max_idle")}
-							className="w-28"
-							type="number"
-							value={maxIdle}
-							onChange={setMaxIdle}
-						/>
+						<Input aria-label={t.t("policy_max_idle")} className="w-28" type="number" value={maxIdle} onValueChange={setMaxIdle} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_min_warmness")}>
-						<Input
-							aria-label={t.t("policy_min_warmness")}
-							className="w-28"
-							type="number"
-							value={minWarmness}
-							onChange={setMinWarmness}
-						/>
+						<Input aria-label={t.t("policy_min_warmness")} className="w-28" type="number" value={minWarmness} onValueChange={setMinWarmness} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_probability")}>
-						<Input
-							aria-label={t.t("policy_probability")}
-							className="w-28"
-							type="number"
-							value={probability}
-							onChange={setProbability}
-						/>
+						<Input aria-label={t.t("policy_probability")} className="w-28" type="number" value={probability} onValueChange={setProbability} />
 					</PreferenceRow>
 					<PreferenceRow label={t.t("policy_quiet")} hint={t.t("policy_quiet_ranges")}>
-						<Input aria-label={t.t("policy_quiet")} value={quietRanges} onChange={setQuietRanges} />
+						<Input aria-label={t.t("policy_quiet")} value={quietRanges} onValueChange={setQuietRanges} />
 					</PreferenceRow>
 				</div>
 				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
 					<span className="flex items-center gap-2">
-						<EditorialSwitch
-							ariaLabel={t.t("policy_reset_arm")}
+						<Switch
+							aria-label={t.t("policy_reset_arm")}
 							checked={resetArmed}
 							onCheckedChange={setResetArmed}
 						/>
 						<span className="text-xs text-muted-foreground">{t.t("policy_reset_arm")}</span>
 					</span>
 					<div className="flex gap-2">
-						<Button
-							disabled={!resetArmed}
-							leadingIcon={<Trash2 />}
-							size="sm"
-							variant="danger"
-							onClick={() => void resetPolicies()}
-						>
+						<Button disabled={!resetArmed} leadingIcon={<Trash2 />} size="sm" variant="danger" onClick={() => void resetPolicies()}>
 							{t.t("policy_reset")}
 						</Button>
-						<Button leadingIcon={<Save />} size="sm" onClick={() => void savePolicy()}>
+						<Button variant="primary" leadingIcon={<Save />} size="sm" onClick={() => void savePolicy()}>
 							{t.t("policy_save")}
 						</Button>
 					</div>
@@ -486,39 +414,21 @@ function SchedulerPanel() {
 			<PluginSection title={t.t("tasks")}>
 				<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-end">
 					<Field label={t.t("task_conversation")}>
-						<Input
-							placeholder={t.t("conversation_placeholder")}
-							aria-label={t.t("task_conversation")}
-							value={createConversation}
-							onChange={setCreateConversation}
-						/>
+						<Input placeholder={t.t("conversation_placeholder")} aria-label={t.t("task_conversation")} value={createConversation} onValueChange={setCreateConversation} />
 					</Field>
 					<Field label={t.t("task_kind")}>
-						<Input aria-label={t.t("task_kind")} value={createKind} onChange={setCreateKind} />
+						<Input aria-label={t.t("task_kind")} value={createKind} onValueChange={setCreateKind} />
 					</Field>
 					<Field label={t.t("task_delay")}>
-						<Input
-							aria-label={t.t("task_delay")}
-							type="number"
-							value={createDelay}
-							onChange={setCreateDelay}
-						/>
+						<Input aria-label={t.t("task_delay")} type="number" value={createDelay} onValueChange={setCreateDelay} />
 					</Field>
-					<Button
-						disabled={createConversation.trim().length === 0 || createPrompt.trim().length === 0}
-						size="sm"
-						onClick={() => void createTask()}
-					>
+					<Button variant="primary" disabled={createConversation.trim().length === 0 || createPrompt.trim().length === 0} size="sm" onClick={() => void createTask()}>
 						{t.t("task_create")}
 					</Button>
 				</div>
 				<div className="pt-3">
 					<Field label={t.t("task_prompt")}>
-						<Input
-							aria-label={t.t("task_prompt")}
-							value={createPrompt}
-							onChange={setCreatePrompt}
-						/>
+						<Input aria-label={t.t("task_prompt")} value={createPrompt} onValueChange={setCreatePrompt} />
 					</Field>
 				</div>
 				{tasks.length === 0 ? (
@@ -535,19 +445,9 @@ function SchedulerPanel() {
 			<PluginSection description={t.t("simulate_description")} title={t.t("simulate")}>
 				<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
 					<Field label={t.t("task_conversation")}>
-						<Input
-							placeholder={t.t("conversation_placeholder")}
-							aria-label={t.t("task_conversation")}
-							value={simulateConversation}
-							onChange={setSimulateConversation}
-						/>
+						<Input placeholder={t.t("conversation_placeholder")} aria-label={t.t("task_conversation")} value={simulateConversation} onValueChange={setSimulateConversation} />
 					</Field>
-					<Button
-						leadingIcon={<Play />}
-						size="sm"
-						variant="secondary"
-						onClick={() => void runSimulation()}
-					>
+					<Button leadingIcon={<Play />} size="sm" variant="secondary" onClick={() => void runSimulation()}>
 						{t.t("simulate_run")}
 					</Button>
 				</div>

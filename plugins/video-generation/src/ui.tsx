@@ -2,12 +2,12 @@
 
 import {
 	Button,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	Switch,
 	EmptyState,
 	Input,
 	PluginPage,
@@ -15,7 +15,8 @@ import {
 	PreferenceRow,
 	SegmentedControl,
 	Spinner,
-	StatusDot,
+	StatusIcon,
+	type StatusKey,
 	definePluginUi,
 	usePluginConfig,
 	usePluginI18n,
@@ -147,10 +148,12 @@ function parseTasks(value: unknown): readonly TaskRow[] {
 	return rows;
 }
 
-function statusLevel(status: string): "ok" | "warning" | "error" | "unknown" {
+function taskStatusKey(status: string): StatusKey {
 	if (status === "completed") return "ok";
-	if (status === "failed") return "error";
-	if (status === "pending" || status === "running") return "warning";
+	if (status === "failed") return "bad";
+	if (status === "running") return "run";
+	if (status === "pending") return "queue";
+	if (status === "cancelled") return "off";
 	return "unknown";
 }
 
@@ -271,7 +274,7 @@ function VideoGenerationPanel() {
 		<PluginPage description={t.t("plugin_description")} title={t.t("panel_video_generation")}>
 			<PluginSection title={t.t("settings")}>
 				<PreferenceRow label={t.t("enabled")} hint={t.t("enabled_hint")} htmlFor={`${formId}-enabled`}>
-					<EditorialSwitch
+					<Switch
 						id={`${formId}-enabled`}
 						checked={form.enabled}
 						onCheckedChange={(checked) => set("enabled", checked)}
@@ -290,43 +293,43 @@ function VideoGenerationPanel() {
 					hint={t.t("provider_hint")}
 					htmlFor={`${formId}-provider`}
 				>
-					<EditorialSelect
+					<Select
 						value={form.providerId === "" ? AUTO_VALUE : form.providerId}
 						onValueChange={(value) => {
 							set("providerId", value === AUTO_VALUE ? "" : value);
 							set("modelId", "");
 						}}
 					>
-						<EditorialSelectTrigger aria-label={t.t("provider")} id={`${formId}-provider`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("provider")} id={`${formId}-provider`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</SelectItem>
 							{providers.map((providerId) => (
-								<EditorialSelectItem key={providerId} value={providerId}>
+								<SelectItem key={providerId} value={providerId}>
 									{providerId}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow label={t.t("model")} hint={t.t("model_hint")} htmlFor={`${formId}-model`}>
-					<EditorialSelect
+					<Select
 						value={form.modelId === "" ? AUTO_VALUE : form.modelId}
 						onValueChange={(value) => set("modelId", value === AUTO_VALUE ? "" : value)}
 					>
-						<EditorialSelectTrigger aria-label={t.t("model")} id={`${formId}-model`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("model_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("model")} id={`${formId}-model`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("model_auto")}</SelectItem>
 							{modelsForProvider.map((model) => (
-								<EditorialSelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
+								<SelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
 									{model.name === undefined ? model.id : `${model.name} (${model.id})`}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("generate_tool_description")}
@@ -369,58 +372,38 @@ function VideoGenerationPanel() {
 					hint={t.t("default_aspect_ratio_hint")}
 					htmlFor={`${formId}-aspect`}
 				>
-					<Input
-						id={`${formId}-aspect`}
-						value={form.defaultAspectRatio}
-						onChange={(value) => set("defaultAspectRatio", value)}
-					/>
+					<Input id={`${formId}-aspect`} value={form.defaultAspectRatio} onValueChange={(value) => set("defaultAspectRatio", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("default_resolution")}
 					hint={t.t("default_resolution_hint")}
 					htmlFor={`${formId}-resolution`}
 				>
-					<Input
-						id={`${formId}-resolution`}
-						value={form.defaultResolution}
-						onChange={(value) => set("defaultResolution", value)}
-					/>
+					<Input id={`${formId}-resolution`} value={form.defaultResolution} onValueChange={(value) => set("defaultResolution", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("default_duration_seconds")}
 					hint={t.t("default_duration_seconds_hint")}
 					htmlFor={`${formId}-duration`}
 				>
-					<Input
-						id={`${formId}-duration`}
-						value={form.defaultDurationSeconds}
-						onChange={(value) => set("defaultDurationSeconds", value)}
-					/>
+					<Input id={`${formId}-duration`} value={form.defaultDurationSeconds} onValueChange={(value) => set("defaultDurationSeconds", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("poll_after_ms")}
 					hint={t.t("poll_after_ms_hint")}
 					htmlFor={`${formId}-poll`}
 				>
-					<Input
-						id={`${formId}-poll`}
-						value={form.pollAfterMs}
-						onChange={(value) => set("pollAfterMs", value)}
-					/>
+					<Input id={`${formId}-poll`} value={form.pollAfterMs} onValueChange={(value) => set("pollAfterMs", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("max_wait_ms")}
 					hint={t.t("max_wait_ms_hint")}
 					htmlFor={`${formId}-max-wait`}
 				>
-					<Input
-						id={`${formId}-max-wait`}
-						value={form.maxWaitMs}
-						onChange={(value) => set("maxWaitMs", value)}
-					/>
+					<Input id={`${formId}-max-wait`} value={form.maxWaitMs} onValueChange={(value) => set("maxWaitMs", value)} />
 				</PreferenceRow>
 				<div className="mt-3 flex justify-end">
-					<Button disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
+					<Button variant="primary" disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
 						{t.t("save")}
 					</Button>
 				</div>
@@ -431,13 +414,7 @@ function VideoGenerationPanel() {
 					<span className="text-xs text-muted-foreground">
 						{t.t("models_count", { count: models.length })}
 					</span>
-					<Button
-						disabled={loadingModels}
-						leadingIcon={loadingModels ? <Spinner /> : <RefreshCw />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void loadModels()}
-					>
+					<Button disabled={loadingModels} leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadModels()}>
 						{t.t("refresh_models")}
 					</Button>
 				</div>
@@ -463,13 +440,7 @@ function VideoGenerationPanel() {
 
 			<PluginSection title={t.t("recent_tasks")}>
 				<div className="mb-2 flex justify-end">
-					<Button
-						disabled={loadingTasks}
-						leadingIcon={loadingTasks ? <Spinner /> : <RefreshCw />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void loadTasks()}
-					>
+					<Button disabled={loadingTasks} leadingIcon={loadingTasks ? <Spinner size={14} label={t.t("loading_tasks")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadTasks()}>
 						{t.t("refresh_tasks")}
 					</Button>
 				</div>
@@ -484,7 +455,7 @@ function VideoGenerationPanel() {
 								key={task.taskId}
 								className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-1 last:border-b-0"
 							>
-								<StatusDot level={statusLevel(task.status)} />
+								<StatusIcon state={taskStatusKey(task.status)} size={14} label={task.status} />
 								<span className="min-w-0 break-all font-mono">{task.taskId}</span>
 								<span className="text-muted-foreground">
 									{task.providerId ?? "—"} · {task.modelId ?? "—"}
@@ -493,12 +464,7 @@ function VideoGenerationPanel() {
 									{t.t("status")}: {task.status} · {t.t("attempts")}: {task.attempts}
 								</span>
 								{task.status === "pending" || task.status === "running" ? (
-									<Button
-										leadingIcon={<X />}
-										size="xs"
-										variant="ghost"
-										onClick={() => void cancelTask(task.taskId)}
-									>
+									<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={() => void cancelTask(task.taskId)}>
 										{t.t("cancel")}
 									</Button>
 								) : null}

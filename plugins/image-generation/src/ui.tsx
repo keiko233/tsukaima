@@ -2,12 +2,12 @@
 
 import {
 	Button,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	Switch,
 	EmptyState,
 	Input,
 	PluginPage,
@@ -192,7 +192,7 @@ function ImageGenerationPanel() {
 		<PluginPage description={t.t("plugin_description")} title={t.t("panel_image_generation")}>
 			<PluginSection title={t.t("settings")}>
 				<PreferenceRow label={t.t("enabled")} hint={t.t("enabled_hint")} htmlFor={`${formId}-enabled`}>
-					<EditorialSwitch
+					<Switch
 						id={`${formId}-enabled`}
 						checked={form.enabled}
 						onCheckedChange={(checked) => set("enabled", checked)}
@@ -211,90 +211,90 @@ function ImageGenerationPanel() {
 					hint={t.t("provider_hint")}
 					htmlFor={`${formId}-provider`}
 				>
-					<EditorialSelect
+					<Select
 						value={form.providerId === "" ? AUTO_VALUE : form.providerId}
 						onValueChange={(value) => {
 							set("providerId", value === AUTO_VALUE ? "" : value);
 							set("modelId", "");
 						}}
 					>
-						<EditorialSelectTrigger aria-label={t.t("provider")} id={`${formId}-provider`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("provider")} id={`${formId}-provider`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</SelectItem>
 							{providers.map((providerId) => (
-								<EditorialSelectItem key={providerId} value={providerId}>
+								<SelectItem key={providerId} value={providerId}>
 									{providerId}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow label={t.t("model")} hint={t.t("model_hint")} htmlFor={`${formId}-model`}>
-					<EditorialSelect
+					<Select
 						value={form.modelId === "" ? AUTO_VALUE : form.modelId}
 						onValueChange={(value) => set("modelId", value === AUTO_VALUE ? "" : value)}
 					>
-						<EditorialSelectTrigger aria-label={t.t("model")} id={`${formId}-model`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("model_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("model")} id={`${formId}-model`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("model_auto")}</SelectItem>
 							{modelsForProvider.map((model) => (
-								<EditorialSelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
+								<SelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
 									{model.name === undefined ? model.id : `${model.name} (${model.id})`}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("edit_provider")}
 					hint={t.t("edit_provider_hint")}
 					htmlFor={`${formId}-edit-provider`}
 				>
-					<EditorialSelect
+					<Select
 						value={form.editProviderId === "" ? AUTO_VALUE : form.editProviderId}
 						onValueChange={(value) => set("editProviderId", value === AUTO_VALUE ? "" : value)}
 					>
-						<EditorialSelectTrigger
+						<SelectTrigger
 							aria-label={t.t("edit_provider")}
 							id={`${formId}-edit-provider`}
 						>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</EditorialSelectItem>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("provider_auto")}</SelectItem>
 							{providers.map((providerId) => (
-								<EditorialSelectItem key={providerId} value={providerId}>
+								<SelectItem key={providerId} value={providerId}>
 									{providerId}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("edit_model")}
 					hint={t.t("edit_model_hint")}
 					htmlFor={`${formId}-edit-model`}
 				>
-					<EditorialSelect
+					<Select
 						value={form.editModelId === "" ? AUTO_VALUE : form.editModelId}
 						onValueChange={(value) => set("editModelId", value === AUTO_VALUE ? "" : value)}
 					>
-						<EditorialSelectTrigger aria-label={t.t("edit_model")} id={`${formId}-edit-model`}>
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={AUTO_VALUE}>{t.t("model_auto")}</EditorialSelectItem>
+						<SelectTrigger aria-label={t.t("edit_model")} id={`${formId}-edit-model`}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={AUTO_VALUE}>{t.t("model_auto")}</SelectItem>
 							{models.map((model) => (
-								<EditorialSelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
+								<SelectItem key={`${model.providerId}:${model.id}`} value={model.id}>
 									{`${model.providerId} · ${model.id}`}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("tool_description")}
@@ -325,36 +325,24 @@ function ImageGenerationPanel() {
 					hint={t.t("default_aspect_ratio_hint")}
 					htmlFor={`${formId}-aspect`}
 				>
-					<Input
-						id={`${formId}-aspect`}
-						value={form.defaultAspectRatio}
-						onChange={(value) => set("defaultAspectRatio", value)}
-					/>
+					<Input id={`${formId}-aspect`} value={form.defaultAspectRatio} onValueChange={(value) => set("defaultAspectRatio", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("default_size")}
 					hint={t.t("default_size_hint")}
 					htmlFor={`${formId}-size`}
 				>
-					<Input
-						id={`${formId}-size`}
-						value={form.defaultSize}
-						onChange={(value) => set("defaultSize", value)}
-					/>
+					<Input id={`${formId}-size`} value={form.defaultSize} onValueChange={(value) => set("defaultSize", value)} />
 				</PreferenceRow>
 				<PreferenceRow
 					label={t.t("max_count")}
 					hint={t.t("max_count_hint")}
 					htmlFor={`${formId}-max-count`}
 				>
-					<Input
-						id={`${formId}-max-count`}
-						value={form.maxCount}
-						onChange={(value) => set("maxCount", value)}
-					/>
+					<Input id={`${formId}-max-count`} value={form.maxCount} onValueChange={(value) => set("maxCount", value)} />
 				</PreferenceRow>
 				<div className="mt-3 flex justify-end">
-					<Button disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
+					<Button variant="primary" disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
 						{t.t("save")}
 					</Button>
 				</div>
@@ -365,13 +353,7 @@ function ImageGenerationPanel() {
 					<span className="text-xs text-muted-foreground">
 						{t.t("models_count", { count: models.length })}
 					</span>
-					<Button
-						disabled={loadingModels}
-						leadingIcon={loadingModels ? <Spinner /> : <RefreshCw />}
-						size="xs"
-						variant="secondary"
-						onClick={() => void loadModels()}
-					>
+					<Button disabled={loadingModels} leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadModels()}>
 						{t.t("refresh_models")}
 					</Button>
 				</div>

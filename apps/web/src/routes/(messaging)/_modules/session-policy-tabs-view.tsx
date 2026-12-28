@@ -6,7 +6,8 @@ import type {
 	PersonaSummary,
 	PolicyRevision,
 } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
+import { Button } from "@tsukaima/ui/components/button";
 import { m } from "@/paraglide/messages";
 import {
 	Field,
@@ -27,7 +28,6 @@ import {
 } from "../../_modules/policy/conversation-policy-fields";
 import { hasInvalidPolicyDraft } from "../../_modules/policy/policy-draft";
 import { InlineError } from "../../_modules/shell/primitives";
-import { FieldSelect } from "../../_modules/ui/field-select";
 import { PolicyRevisionHistorySection, SessionVoiceOverrideCard } from "./session-voice-card";
 
 export const listValue = (values: readonly string[]): string => values.join(", ");
@@ -89,17 +89,11 @@ function PolicyTabShell({
 						</span>
 						<div className="flex items-center gap-1.5">
 							{dirty && onDiscard ? (
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									disabled={saving}
-									onClick={onDiscard}
-								>
+								<Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onDiscard}>
 									{m.policy_reset_draft()}
 								</Button>
 							) : null}
-							<Button type="button" size="sm" disabled={saving || saveDisabled} onClick={onSave}>
+							<Button variant="primary" type="button" size="sm" disabled={saving || saveDisabled} onClick={onSave}>
 								{m.policy_save()}
 							</Button>
 						</div>
@@ -163,82 +157,107 @@ export function PolicyTriggerTabView({
 					</div>
 
 					<div className="grid grid-cols-2 gap-2.5">
-						<FieldSelect
-							label={m.policy_private_access()}
-							options={[
-								{ label: m.access_open(), value: "open" },
-								{ label: m.access_allowlist(), value: "allowlist" },
-								{ label: m.access_disabled(), value: "disabled" },
-							]}
-							value={draft.trigger.privateAccess}
-							onChange={(value) =>
+						<Select value={draft.trigger.privateAccess} onValueChange={(value) =>
 								updateTrigger({
 									privateAccess: value as ConversationPolicy["trigger"]["privateAccess"],
-								})
-							}
-						/>
-						<FieldSelect
-							label={m.policy_group_access()}
-							options={[
+								})}>
+							<SelectTrigger aria-label={m.policy_private_access()}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: m.access_open(), value: "open" },
 								{ label: m.access_allowlist(), value: "allowlist" },
 								{ label: m.access_disabled(), value: "disabled" },
-							]}
-							value={draft.trigger.groupAccess}
-							onChange={(value) =>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Select value={draft.trigger.groupAccess} onValueChange={(value) =>
 								updateTrigger({
 									groupAccess: value as ConversationPolicy["trigger"]["groupAccess"],
-								})
-							}
-						/>
+								})}>
+							<SelectTrigger aria-label={m.policy_group_access()}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
+								{ label: m.access_open(), value: "open" },
+								{ label: m.access_allowlist(), value: "allowlist" },
+								{ label: m.access_disabled(), value: "disabled" },
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</div>
 
-					<FieldSelect
-						label={m.policy_group_mentions()}
-						options={[
+					<Select value={draft.trigger.groupMentionMode} onValueChange={(value) =>
+							updateTrigger({
+								groupMentionMode: value as ConversationPolicy["trigger"]["groupMentionMode"],
+							})}>
+						<SelectTrigger aria-label={m.policy_group_mentions()}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{([
 							{ label: m.mention_always(), value: "always" },
 							{ label: m.mention_smart(), value: "smart" },
 							{ label: m.mention_disabled(), value: "disabled" },
-						]}
-						value={draft.trigger.groupMentionMode}
-						onChange={(value) =>
-							updateTrigger({
-								groupMentionMode: value as ConversationPolicy["trigger"]["groupMentionMode"],
-							})
-						}
-					/>
+						]).map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 
 					<div className="grid grid-cols-2 gap-2.5">
-						<FieldSelect
-							label={m.policy_sticker_only()}
-							options={[
-								{ label: m.media_wake(), value: "wake" },
-								{ label: m.media_text_only(), value: "text-only" },
-								{ label: m.media_lurk(), value: "lurk" },
-								{ label: m.media_ignore(), value: "ignore" },
-							]}
-							value={draft.trigger.stickerOnly}
-							onChange={(value) =>
+						<Select value={draft.trigger.stickerOnly} onValueChange={(value) =>
 								updateTrigger({
 									stickerOnly: value as ConversationPolicy["trigger"]["stickerOnly"],
-								})
-							}
-						/>
-						<FieldSelect
-							label={m.policy_image_only()}
-							options={[
+								})}>
+							<SelectTrigger aria-label={m.policy_sticker_only()}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: m.media_wake(), value: "wake" },
 								{ label: m.media_text_only(), value: "text-only" },
 								{ label: m.media_lurk(), value: "lurk" },
 								{ label: m.media_ignore(), value: "ignore" },
-							]}
-							value={draft.trigger.imageOnly}
-							onChange={(value) =>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Select value={draft.trigger.imageOnly} onValueChange={(value) =>
 								updateTrigger({
 									imageOnly: value as ConversationPolicy["trigger"]["imageOnly"],
-								})
-							}
-						/>
+								})}>
+							<SelectTrigger aria-label={m.policy_image_only()}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
+								{ label: m.media_wake(), value: "wake" },
+								{ label: m.media_text_only(), value: "text-only" },
+								{ label: m.media_lurk(), value: "lurk" },
+								{ label: m.media_ignore(), value: "ignore" },
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</div>
 
 					<Toggle
@@ -248,20 +267,25 @@ export function PolicyTriggerTabView({
 					/>
 
 					<div className="grid grid-cols-2 gap-2.5">
-						<FieldSelect
-							label={m.policy_recent_activity()}
-							options={[
+						<Select value={draft.trigger.recentActivityEscalation} onValueChange={(value) =>
+								updateTrigger({
+									recentActivityEscalation: value as ConversationPolicy["trigger"]["recentActivityEscalation"],
+								})}>
+							<SelectTrigger aria-label={m.policy_recent_activity()}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: m.recent_activity_off(), value: "off" },
 								{ label: m.recent_activity_throttled(), value: "throttled" },
 								{ label: m.recent_activity_always(), value: "always" },
-							]}
-							value={draft.trigger.recentActivityEscalation}
-							onChange={(value) =>
-								updateTrigger({
-									recentActivityEscalation: value as ConversationPolicy["trigger"]["recentActivityEscalation"],
-								})
-							}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 						<Field label={m.policy_recent_activity_interval()}>
 							<input
 								type="number"
@@ -470,15 +494,21 @@ export function PolicyPersonaTabView({
 		>
 			<section className="flex flex-col gap-3">
 				<h3 className="text-xs font-semibold text-ink">{m.policy_section_persona()}</h3>
-				<FieldSelect
-					label={m.policy_persona()}
-					options={[
+				<Select value={personaId} onValueChange={(value) => onChangePersonaId(value)}>
+					<SelectTrigger aria-label={m.policy_persona()}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{([
 						{ label: m.policy_no_persona(), value: "" },
 						...personas.map((persona) => ({ label: persona.name, value: persona.id })),
-					]}
-					value={personaId}
-					onChange={(value) => onChangePersonaId(value)}
-				/>
+					]).map((option) => (
+							<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 				<Field label={m.policy_persona_aliases()} hint={m.policy_self_aliases_hint()}>
 					<textarea
 						className={textareaClass}
@@ -488,21 +518,10 @@ export function PolicyPersonaTabView({
 					/>
 				</Field>
 				<div className="flex flex-wrap gap-2">
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={selectedPersona === undefined || savingPersona}
-						onClick={onSavePersona}
-					>
+					<Button type="button" variant="secondary" size="sm" disabled={selectedPersona === undefined || savingPersona} onClick={onSavePersona}>
 						{m.policy_save_persona()}
 					</Button>
-					<Button
-						type="button"
-						size="sm"
-						disabled={personaId.length === 0 || binding}
-						onClick={onBindPersona}
-					>
+					<Button variant="primary" type="button" size="sm" disabled={personaId.length === 0 || binding} onClick={onBindPersona}>
 						{m.policy_bind_persona()}
 					</Button>
 				</div>

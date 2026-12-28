@@ -3,16 +3,16 @@
 import { Link } from "@tanstack/react-router";
 import type { DataHygieneScope, DataHygieneSpawnOutput } from "@tsukaima/contracts";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
+	Select,
+	SelectContent,
+	SelectTrigger,
+	SelectValue,
+	Switch,
+	NumberInput,
 	PreferenceRow,
 } from "@tsukaima/ui";
 import type { ReactNode } from "react";
 import { m } from "@/paraglide/messages";
-import { NumberField } from "../../_modules/ui/number-field";
 
 export const numberInputClass =
 	"h-8 w-28 rounded-md border border-line2 bg-card px-2 text-end font-mono text-sm text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -80,14 +80,14 @@ export function NumberSetting({
 	return (
 		<PreferenceRow label={label} htmlFor={id}>
 			<div className="flex justify-end">
-				<NumberField
-					className={numberInputClass}
+				<NumberInput
 					id={id}
 					invalid={!valid}
 					max={max}
 					min={min}
+					unit=""
 					value={value}
-					onChange={onChange}
+					onValueChange={onChange}
 				/>
 			</div>
 			{valid ? null : (
@@ -118,12 +118,12 @@ export function SelectSetting<Value extends string>({
 }) {
 	return (
 		<PreferenceRow label={label} htmlFor={id}>
-			<EditorialSelect value={value} onValueChange={onChange}>
-				<EditorialSelectTrigger className="w-full" id={id}>
-					<EditorialSelectValue />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>{children}</EditorialSelectContent>
-			</EditorialSelect>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger className="w-full" id={id}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>{children}</SelectContent>
+			</Select>
 		</PreferenceRow>
 	);
 }
@@ -141,7 +141,7 @@ export function ToggleSetting({
 }) {
 	return (
 		<PreferenceRow label={label} htmlFor={id}>
-			<EditorialSwitch checked={checked} id={id} onCheckedChange={onChange} />
+			<Switch checked={checked} id={id} onCheckedChange={onChange} />
 		</PreferenceRow>
 	);
 }

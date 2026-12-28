@@ -39,12 +39,7 @@ export function LinuxSshAgentRow(props: {
 				) : null}
 			</div>
 			<div className="flex flex-wrap items-center gap-1.5">
-				<Button
-					disabled={busy}
-					size="sm"
-					variant="secondary"
-					onClick={() => onAction(agent?.installed ? "upgrade" : "install")}
-				>
+				<Button disabled={busy} size="sm" variant="secondary" onClick={() => onAction(agent?.installed ? "upgrade" : "install")}>
 					<Download className="size-3" />
 					{t.t(agent?.installed ? "ssh_agent_upgrade" : "ssh_agent_install_upgrade")}
 				</Button>

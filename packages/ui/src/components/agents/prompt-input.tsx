@@ -14,18 +14,18 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { IconButton } from "@tsukaima/ui/components/icon-button";
 import {
 	MorphPopover,
 	MorphPopoverContent,
 	MorphPopoverTrigger,
 } from "@tsukaima/ui/components/motion/popover-morph";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-} from "@tsukaima/ui/components/editorial/select";
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+} from "@tsukaima/ui/components/select";
 import { SPRING_SWAP } from "@tsukaima/ui/lib/ease";
 import { useMessages } from "@tsukaima/ui/lib/i18n";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -210,22 +210,13 @@ export function PromptInput({
 				{actions.length ? (
 					<MorphPopover open={actionsOpen} onOpenChange={setActionsOpen}>
 						<MorphPopoverTrigger>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								disabled={disabled || loading}
-								aria-label={t("addToPrompt")}
-								className="size-7 rounded-md"
-							>
-								<motion.span
+							<IconButton label={t("addToPrompt")} type="button" size="md" disabled={disabled || loading} className="size-7 rounded-md" icon={<motion.span
 									aria-hidden="true"
 									animate={{ rotate: actionsOpen ? 45 : 0 }}
 									transition={reduce ? { duration: 0 } : SPRING_SWAP}
 								>
 									<Plus className="size-4" />
-								</motion.span>
-							</Button>
+								</motion.span>} />
 						</MorphPopoverTrigger>
 
 						<MorphPopoverContent
@@ -266,13 +257,13 @@ export function PromptInput({
 				) : null}
 				{leadingAction}
 				{models.length ? (
-					<EditorialSelect
+					<Select
 						value={currentModelValue}
 						onValueChange={setModel}
 						disabled={disabled || loading}
 						className="min-w-0"
 					>
-						<EditorialSelectTrigger
+						<SelectTrigger
 							aria-label={t("chooseModel")}
 							className="h-7 w-auto max-w-52 rounded-md border-0 bg-transparent px-1.5 py-0 text-xs hover:bg-hover"
 						>
@@ -286,10 +277,10 @@ export function PromptInput({
 									{currentModel?.label ?? t("chooseModel")}
 								</span>
 							</span>
-						</EditorialSelectTrigger>
-						<EditorialSelectContent align="start" className="w-52 shadow-none">
+						</SelectTrigger>
+						<SelectContent align="start" className="w-52 shadow-none">
 							{models.map((option) => (
-								<EditorialSelectItem
+								<SelectItem
 									key={option.value}
 									value={option.value}
 									{...(option.disabled === undefined ? {} : { disabled: option.disabled })}
@@ -303,21 +294,13 @@ export function PromptInput({
 										) : null}
 										<span className="min-w-0 truncate text-base text-ink">{option.label}</span>
 									</span>
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				) : null}
 
-				<Button
-					type={loading ? "button" : "submit"}
-					size="icon"
-					disabled={loading ? !onStop : !canSubmit}
-					aria-label={loading ? t("stop") : t("send")}
-					onClick={loading ? onStop : undefined}
-					className="ml-auto size-7 rounded-md"
-				>
-					<AnimatePresence initial={false} mode="popLayout">
+				<IconButton label={loading ? t("stop") : t("send")} type={loading ? "button" : "submit"} size="md" disabled={loading ? !onStop : !canSubmit} onClick={loading ? onStop : undefined} className="ml-auto size-7 rounded-md" icon={<AnimatePresence initial={false} mode="popLayout">
 						<motion.span
 							key={loading ? "stop" : "send"}
 							initial={reduce ? { opacity: 1 } : { opacity: 0, y: 3, scale: 0.8 }}
@@ -332,8 +315,7 @@ export function PromptInput({
 								<ArrowUp className="size-4" />
 							)}
 						</motion.span>
-					</AnimatePresence>
-				</Button>
+					</AnimatePresence>} />
 			</div>
 		</form>
 	);

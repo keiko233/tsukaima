@@ -19,16 +19,16 @@ import {
 	EditorialPopoverDescription,
 	EditorialPopoverTitle,
 	EditorialPopoverTrigger,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
-	EditorialTabs,
-	EditorialTabsContent,
-	EditorialTabsList,
-	EditorialTabsTrigger,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	Switch,
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
 	ExpandableRow,
 	KpiStrip,
 	PreferenceRow,
@@ -41,22 +41,22 @@ import {
 describe("editorial server rendering", () => {
 	test("renders selected tabs, checked controls and visible preference text", () => {
 		const html = renderToString(
-			<EditorialTabs value="general">
+			<Tabs value="general">
 				<EditorialPageHeader
 					eyebrow="Settings"
 					title="Preferences"
 					meta="Personal"
 					tabs={
-						<EditorialTabsList aria-label="Settings pages">
-							<EditorialTabsTrigger value="general">General</EditorialTabsTrigger>
-							<EditorialTabsTrigger value="advanced">Advanced</EditorialTabsTrigger>
-						</EditorialTabsList>
+						<TabsList aria-label="Settings pages">
+							<TabsTrigger value="general">General</TabsTrigger>
+							<TabsTrigger value="advanced">Advanced</TabsTrigger>
+						</TabsList>
 					}
 				/>
-				<EditorialTabsContent value="general">
+				<TabsContent value="general">
 					<EditorialGroup title="Appearance">
 						<PreferenceRow htmlFor="digest" label="Digest" hint="Send a weekly summary">
-							<EditorialSwitch id="digest" defaultChecked />
+							<Switch id="digest" checked onCheckedChange={() => {}} />
 						</PreferenceRow>
 						<SegmentedControl
 							aria-label="Theme"
@@ -69,9 +69,9 @@ describe("editorial server rendering", () => {
 						/>
 						<KpiStrip items={[{ label: "Runs", value: 42, tone: "success" }]} />
 					</EditorialGroup>
-				</EditorialTabsContent>
-				<EditorialTabsContent value="advanced">Advanced preferences</EditorialTabsContent>
-			</EditorialTabs>,
+				</TabsContent>
+				<TabsContent value="advanced">Advanced preferences</TabsContent>
+			</Tabs>,
 		);
 		expect(html).toContain('<h1 class="font-semibold text-xl text-ink">Preferences</h1>');
 		expect(html).toContain('role="tablist"');
@@ -88,17 +88,17 @@ describe("editorial server rendering", () => {
 
 	test("renders a composed select's localized value before the popup opens", () => {
 		const html = renderToStaticMarkup(
-			<EditorialSelect defaultValue="paper">
-				<EditorialSelectTrigger aria-label="Theme">
-					<EditorialSelectValue placeholder="Choose a theme" />
-				</EditorialSelectTrigger>
-				<EditorialSelectContent>
-					<EditorialSelectItem value="paper">Warm Paper</EditorialSelectItem>
-					<EditorialSelectItem value="ink" label="Deep Ink">
+			<Select defaultValue="paper">
+				<SelectTrigger aria-label="Theme">
+					<SelectValue placeholder="Choose a theme" />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem value="paper">Warm Paper</SelectItem>
+					<SelectItem value="ink" label="Deep Ink">
 						<span>Deep Ink</span>
-					</EditorialSelectItem>
-				</EditorialSelectContent>
-			</EditorialSelect>,
+					</SelectItem>
+				</SelectContent>
+			</Select>,
 		);
 		expect(html).toContain('aria-label="Theme"');
 		expect(html).toContain('aria-expanded="false"');

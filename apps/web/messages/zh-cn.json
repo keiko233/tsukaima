@@ -1597,5 +1597,21 @@
 	"agent_tasks_linked_empty": "暂无关联的活跃工作区或目标。",
 	"agent_tasks_linked_workspace": "工作区",
 	"agent_tasks_linked_goal": "目标",
-	"agent_tasks_linked_subagent": "子智能体"
+	"agent_tasks_linked_subagent": "子智能体",
+	"ui_status_run": "进行中",
+	"ui_status_wait": "等你处理",
+	"ui_status_ok": "已完成",
+	"ui_status_bad": "失败",
+	"ui_status_pause": "已暂停",
+	"ui_status_queue": "排队中",
+	"ui_status_plan": "待执行",
+	"ui_status_off": "已取消",
+	"ui_status_unknown": "结果不确定",
+	"ui_status_on": "已连接",
+	"ui_field_required": "（必填）",
+	"ui_select_search_placeholder": "搜索…",
+	"ui_select_search_label": "搜索选项",
+	"ui_select_empty": "没有匹配项",
+	"ui_chip_remove": "移除「{name}」",
+	"ui_chip_remove_fallback": "移除"
 }

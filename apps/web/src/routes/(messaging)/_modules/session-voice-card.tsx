@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import type {
 	ConversationVoiceBinding,
 	PersonaAutoVoiceMode,
@@ -8,12 +9,11 @@ import type {
 	PolicyRevision,
 	VoiceProfile,
 } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { FieldSelect } from "../../_modules/ui/field-select";
 
 const SPEECH_PLUGIN_ID = "speech-generation";
 
@@ -89,38 +89,44 @@ export function SessionVoiceOverrideCard(props: {
 				) : null}
 			</div>
 
-			<FieldSelect
-				label={m.persona_voice_profile()}
-				options={[
+			<Select value={voiceProfileId} onValueChange={setVoiceProfileId}>
+				<SelectTrigger aria-label={m.persona_voice_profile()}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{([
 					{ label: m.session_voice_follow_persona(), value: "" },
 					...profiles.map((profile) => ({
 						label: `${profile.name} (${profile.id})`,
 						value: profile.id,
 					})),
-				]}
-				value={voiceProfileId}
-				onChange={setVoiceProfileId}
-			/>
+				]).map((option) => (
+						<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 
-			<FieldSelect
-				label={m.persona_voice_auto_mode()}
-				options={[
+			<Select value={autoReplyMode} onValueChange={(value) => setAutoReplyMode(value as PersonaAutoVoiceMode)}>
+				<SelectTrigger aria-label={m.persona_voice_auto_mode()}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{([
 					{ label: m.persona_voice_mode_inherit(), value: "inherit" },
 					{ label: m.persona_voice_mode_off(), value: "off" },
 					{ label: m.persona_voice_mode_mirror(), value: "mirror-audio" },
 					{ label: m.persona_voice_mode_always(), value: "always" },
-				]}
-				value={autoReplyMode}
-				onChange={(value) => setAutoReplyMode(value as PersonaAutoVoiceMode)}
-			/>
+				]).map((option) => (
+						<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				disabled={!dirty || saveOverride.isPending}
-				onClick={() => saveOverride.mutate()}
-			>
+			<Button type="button" size="sm" variant="secondary" disabled={!dirty || saveOverride.isPending} onClick={() => saveOverride.mutate()}>
 				{m.session_voice_save()}
 			</Button>
 		</section>

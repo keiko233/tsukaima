@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Hand, OctagonAlert, Pause, Play, Square } from "lucide-react";
 import { useState } from "react";
 import { TERMINAL_GOAL_STATUSES, type GoalRecord } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -40,54 +40,25 @@ export function GoalControls({ goal }: { goal: GoalRecord }) {
 	return (
 		<div className="flex shrink-0 items-center gap-1">
 			{pausedOrAttention ? (
-				<Button
-					type="button"
-					size="xs"
-					disabled={resume.isPending}
-					onClick={() => resume.mutate({ goalId: goal.id })}
-				>
+				<Button variant="primary" type="button" size="sm" disabled={resume.isPending} onClick={() => resume.mutate({ goalId: goal.id })}>
 					<Play className="size-3.5" />
 					{m.goals_action_resume()}
 				</Button>
 			) : (
-				<Button
-					type="button"
-					variant="ghost"
-					size="xs"
-					disabled={pause.isPending}
-					onClick={() => pause.mutate({ goalId: goal.id })}
-				>
+				<Button type="button" variant="ghost" size="sm" disabled={pause.isPending} onClick={() => pause.mutate({ goalId: goal.id })}>
 					<Pause className="size-3.5" />
 					{m.goals_action_pause()}
 				</Button>
 			)}
-			<Button
-				type="button"
-				variant="ghost"
-				size="xs"
-				disabled={takeover.isPending}
-				onClick={() => takeover.mutate({ goalId: goal.id })}
-			>
+			<Button type="button" variant="ghost" size="sm" disabled={takeover.isPending} onClick={() => takeover.mutate({ goalId: goal.id })}>
 				<Hand className="size-3.5" />
 				{m.goals_action_takeover()}
 			</Button>
-			<Button
-				type="button"
-				variant="ghost"
-				size="xs"
-				disabled={stop.isPending}
-				onClick={() => setPendingStop("stop")}
-			>
+			<Button type="button" variant="ghost" size="sm" disabled={stop.isPending} onClick={() => setPendingStop("stop")}>
 				<Square className="size-3.5" />
 				{m.goals_action_stop()}
 			</Button>
-			<Button
-				type="button"
-				variant="danger"
-				size="xs"
-				disabled={stop.isPending}
-				onClick={() => setPendingStop("emergency")}
-			>
+			<Button type="button" variant="danger" size="sm" disabled={stop.isPending} onClick={() => setPendingStop("emergency")}>
 				<OctagonAlert className="size-3.5" />
 				{m.goals_action_emergency_stop()}
 			</Button>

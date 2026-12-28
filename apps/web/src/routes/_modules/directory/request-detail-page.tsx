@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Field } from "@tsukaima/ui";
 import { Inbox } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Button } from "@tsukaima/ui/components/button";
+import { Input } from "@tsukaima/ui/components/input";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -102,15 +103,10 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 			footer={
 				selected.status === "pending" && connected ? (
 					<>
-						<Button size="sm" className="flex-1" onClick={() => setPendingAction("approve")}>
+						<Button variant="primary" size="sm" className="flex-1" onClick={() => setPendingAction("approve")}>
 							{m.request_approve()}
 						</Button>
-						<Button
-							size="sm"
-							variant="outline"
-							className="flex-1"
-							onClick={() => setPendingAction("reject")}
-						>
+						<Button size="sm" variant="secondary" className="flex-1" onClick={() => setPendingAction("reject")}>
 							{m.request_reject()}
 						</Button>
 					</>
@@ -183,24 +179,21 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 						</div>
 					) : null}
 				</div>
-				<Input label={m.request_reason()} value={reason} onChange={setReason} maxLength={300} />
+				<Field label={m.request_reason()}>
+					<Input value={reason} onValueChange={setReason} maxLength={300} />
+				</Field>
 				<ModalActions>
 					<Button variant="ghost" size="sm" onClick={() => setPendingAction(null)}>
 						{m.cancel()}
 					</Button>
-					<Button
-						size="sm"
-						variant={pendingAction === "reject" ? "outline" : "primary"}
-						disabled={respond.isPending || pendingAction === null}
-						onClick={() => {
+					<Button size="sm" variant={pendingAction === "reject" ? "secondary" : "primary"} disabled={respond.isPending || pendingAction === null} onClick={() => {
 							if (pendingAction === null) return;
 							respond.mutate({
 								action: pendingAction,
 								requestId: selected.id,
 								...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
 							});
-						}}
-					>
+						}}>
 						{respond.isPending
 							? m.request_in_flight()
 							: pendingAction === "reject"

@@ -3,9 +3,13 @@
 import {
 	Alert,
 	Button,
-	EditorialSwitch,
+	Switch,
 	Field,
-	FieldSelect,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 	Input,
 	PluginPage,
 	PluginSection,
@@ -234,35 +238,17 @@ export function StickerSettingsPanel() {
 			>
 				<div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
 					<Field label={t.t("telegram_bot_token")}>
-						<Input
-							aria-label={t.t("telegram_bot_token")}
-							placeholder={
+						<Input aria-label={t.t("telegram_bot_token")} placeholder={
 								tokenConfigured
 									? t.t("telegram_token_placeholder_configured")
 									: t.t("telegram_token_placeholder_unset")
-							}
-							type="password"
-							value={botToken}
-							onChange={setBotToken}
-						/>
+							} type="password" value={botToken} onValueChange={setBotToken} />
 					</Field>
 					<div className="flex flex-wrap gap-2">
-						<Button
-							disabled={savingToken || botToken.trim().length === 0}
-							leadingIcon={<Save />}
-							loading={savingToken}
-							size="sm"
-							onClick={() => void saveToken()}
-						>
+						<Button variant="primary" disabled={savingToken || botToken.trim().length === 0} leadingIcon={<Save />} loading={savingToken} size="sm" onClick={() => void saveToken()}>
 							{t.t("telegram_token_save")}
 						</Button>
-						<Button
-							disabled={savingToken || !tokenConfigured}
-							loading={savingToken}
-							size="sm"
-							variant="ghost"
-							onClick={() => void clearToken()}
-						>
+						<Button disabled={savingToken || !tokenConfigured} loading={savingToken} size="sm" variant="ghost" onClick={() => void clearToken()}>
 							{t.t("telegram_token_clear")}
 						</Button>
 					</div>
@@ -277,21 +263,30 @@ export function StickerSettingsPanel() {
 			<PluginSection description={t.t("semantic_hint")} title={t.t("semantic")}>
 				<div className="space-y-3">
 					<PreferenceRow label={t.t("semantic_mode")}>
-						<FieldSelect
-							label={t.t("semantic_mode")}
-							options={[
+						<Select value={semanticMode} onValueChange={(value) => setSemanticMode(value as SemanticMode)}>
+							<SelectTrigger aria-label={t.t("semantic_mode")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_mode_heuristic"), value: "heuristic" },
 								{ label: t.t("semantic_mode_auto"), value: "auto" },
 								{ label: t.t("semantic_mode_vision"), value: "vision" },
-							]}
-							value={semanticMode}
-							onChange={(value) => setSemanticMode(value as SemanticMode)}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					<PreferenceRow label={t.t("semantic_model")}>
-						<FieldSelect
-							label={t.t("semantic_model")}
-							options={[
+						<Select value={selectedModelChoice} onValueChange={setSelectedModelChoice}>
+							<SelectTrigger aria-label={t.t("semantic_model")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{([
 								{ label: t.t("semantic_model_auto"), value: AUTO_MODEL_OPTION },
 								...(configuredCustom
 									? [
@@ -309,40 +304,35 @@ export function StickerSettingsPanel() {
 									})`,
 									value: encodeModelOption(model.providerId, model.id),
 								})),
-							]}
-							value={selectedModelChoice}
-							onChange={setSelectedModelChoice}
-						/>
+							]).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					{availableModels.length === 0 && !configuredCustom ? (
 						<div className="text-xs text-muted-foreground">{t.t("semantic_models_empty")}</div>
 					) : null}
-					<Button
-						disabled={savingModel}
-						leadingIcon={<Save />}
-						loading={savingModel}
-						size="sm"
-						variant="secondary"
-						onClick={() => void saveModelSettings()}
-					>
+					<Button disabled={savingModel} leadingIcon={<Save />} loading={savingModel} size="sm" variant="secondary" onClick={() => void saveModelSettings()}>
 						{t.t("semantic_model_save")}
 					</Button>
 					<PreferenceRow label={t.t("semantic_pack")}>
-						<FieldSelect
-							label={t.t("semantic_pack")}
-							options={packs.map((pack) => ({ label: pack.name, value: pack.id }))}
-							value={reclassifyPackId}
-							onChange={setReclassifyPackId}
-						/>
+						<Select value={reclassifyPackId} onValueChange={setReclassifyPackId}>
+							<SelectTrigger aria-label={t.t("semantic_pack")}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{(packs.map((pack) => ({ label: pack.name, value: pack.id }))).map((option) => (
+									<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
-					<Button
-						disabled={reclassifying || reclassifyPackId.length === 0}
-						leadingIcon={<Sparkles />}
-						loading={reclassifying}
-						size="sm"
-						variant="secondary"
-						onClick={() => void reclassify()}
-					>
+					<Button disabled={reclassifying || reclassifyPackId.length === 0} leadingIcon={<Sparkles />} loading={reclassifying} size="sm" variant="secondary" onClick={() => void reclassify()}>
 						{reclassifying ? t.t("semantic_reclassifying") : t.t("semantic_reclassify")}
 					</Button>
 					{reclassifyJob !== null && reclassifyJob.status === "running" ? (
@@ -362,8 +352,8 @@ export function StickerSettingsPanel() {
 			<PluginSection description={t.t("prompt_hint")} title={t.t("prompt_section")}>
 				<div className="space-y-3">
 					<PreferenceRow label={t.t("prompt_enabled")}>
-						<EditorialSwitch
-							ariaLabel={t.t("prompt_enabled")}
+						<Switch
+							aria-label={t.t("prompt_enabled")}
 							checked={promptEnabled}
 							onCheckedChange={setPromptEnabled}
 						/>
@@ -380,23 +370,11 @@ export function StickerSettingsPanel() {
 						/>
 					</Field>
 					<div className="flex flex-wrap gap-2">
-						<Button
-							disabled={savingPrompt}
-							leadingIcon={<Save />}
-							loading={savingPrompt}
-							size="sm"
-							variant="secondary"
-							onClick={() => void savePromptSettings()}
-						>
+						<Button disabled={savingPrompt} leadingIcon={<Save />} loading={savingPrompt} size="sm" variant="secondary" onClick={() => void savePromptSettings()}>
 							{t.t("prompt_save")}
 						</Button>
 						{promptText.trim().length > 0 ? (
-							<Button
-								disabled={savingPrompt}
-								size="sm"
-								variant="ghost"
-								onClick={() => setPromptText("")}
-							>
+							<Button disabled={savingPrompt} size="sm" variant="ghost" onClick={() => setPromptText("")}>
 								{t.t("prompt_reset")}
 							</Button>
 						) : null}

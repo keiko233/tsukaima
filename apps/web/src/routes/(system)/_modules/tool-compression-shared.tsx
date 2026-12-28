@@ -8,12 +8,11 @@ import type {
 	ToolCompressionStatus,
 	ToolSourceKind,
 } from "@tsukaima/contracts";
-import { EditorialSwitch, PreferenceRow, cn } from "@tsukaima/ui";
+import { Switch, NumberInput, PreferenceRow, cn } from "@tsukaima/ui";
 import { useId, type ReactNode } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
-import { NumberField } from "../../_modules/ui/number-field";
 
 export type SourceFilter = "all" | ToolSourceKind;
 export type StatusFilter = "all" | "needsCompression" | ToolCompressionStatus;
@@ -146,7 +145,7 @@ export function SwitchRow({
 			label={label}
 		>
 			<div className="flex justify-end">
-				<EditorialSwitch
+				<Switch
 					{...(hint === undefined ? {} : { "aria-describedby": hintId })}
 					checked={checked}
 					id={id}
@@ -178,15 +177,15 @@ export function NumberRow({
 	return (
 		<PreferenceRow hint={hint} hintId={`${id}-hint`} htmlFor={id} label={label}>
 			<div className="flex justify-end">
-				<NumberField
-					className={numberInputClass}
-					describedBy={`${id}-hint`}
+				<NumberInput
+					aria-describedby={`${id}-hint`}
 					id={id}
 					invalid={!valid}
 					max={max}
 					min={min}
+					unit=""
 					value={value}
-					onChange={onChange}
+					onValueChange={onChange}
 				/>
 			</div>
 		</PreferenceRow>

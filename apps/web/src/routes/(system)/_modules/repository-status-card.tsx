@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, Download, RefreshCw, Rocket } from "lucide-react";
-import { Button } from "@tsukaima/ui/components/motion/button";
-import { EditorialGroup, ExpandableRow } from "@tsukaima/ui";
-import { Input } from "@tsukaima/ui/components/motion/input";
+import { Button } from "@tsukaima/ui/components/button";
+import { EditorialGroup, ExpandableRow, Field } from "@tsukaima/ui";
+import { Input } from "@tsukaima/ui/components/input";
 import { orpc, type RepositoryStatus } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -107,26 +107,14 @@ function GitIdentitySection() {
 				) : (
 					<>
 						<div className="grid gap-2 sm:grid-cols-2">
-							<Input
-								classNames={{ field: "h-8 rounded-md", input: "text-xs", root: "gap-1" }}
-								label={m.repository_identity_name()}
-								value={nameValue}
-								onChange={setName}
-							/>
-							<Input
-								classNames={{ field: "h-8 rounded-md", input: "text-xs", root: "gap-1" }}
-								label={m.repository_identity_email()}
-								type="email"
-								value={emailValue}
-								onChange={setEmail}
-							/>
+							<Field label={m.repository_identity_name()}>
+								<Input value={nameValue} onValueChange={setName} />
+							</Field>
+							<Field label={m.repository_identity_email()}>
+								<Input type="email" value={emailValue} onValueChange={setEmail} />
+							</Field>
 						</div>
-						<Button
-							disabled={!valid}
-							loading={save.isPending}
-							size="sm"
-							onClick={() => save.mutate({ email: emailValue.trim(), name: nameValue.trim() })}
-						>
+						<Button variant="primary" disabled={!valid} loading={save.isPending} size="sm" onClick={() => save.mutate({ email: emailValue.trim(), name: nameValue.trim() })}>
 							{m.repository_identity_save()}
 						</Button>
 					</>
@@ -158,13 +146,7 @@ export function RepositoryFetchButton() {
 		}),
 	);
 	return (
-		<Button
-			leadingIcon={<Download />}
-			loading={fetchRemote.isPending}
-			size="sm"
-			variant="outline"
-			onClick={() => fetchRemote.mutate({})}
-		>
+		<Button leadingIcon={<Download />} loading={fetchRemote.isPending} size="sm" variant="secondary" onClick={() => fetchRemote.mutate({})}>
 			{m.repository_fetch()}
 		</Button>
 	);
@@ -245,39 +227,19 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 				</div>
 			</EditorialGroup>
 			<div className="flex flex-wrap items-center gap-2">
-				<Button
-					disabled={status.isFetching}
-					leadingIcon={<RefreshCw className={status.isFetching ? "animate-spin" : undefined} />}
-					size="sm"
-					variant="outline"
-					onClick={() => void status.refetch()}
-				>
+				<Button disabled={status.isFetching} leadingIcon={<RefreshCw className={status.isFetching ? "animate-spin" : undefined} />} size="sm" variant="secondary" onClick={() => void status.refetch()}>
 					{m.repository_refresh()}
 				</Button>
 				{showFetch && <RepositoryFetchButton />}
-				<Button
-					disabled={pullAndRestart.isPending}
-					leadingIcon={<ArrowDownToLine />}
-					loading={pull.isPending}
-					size="sm"
-					variant="outline"
-					onClick={() => pull.mutate({})}
-				>
+				<Button disabled={pullAndRestart.isPending} leadingIcon={<ArrowDownToLine />} loading={pull.isPending} size="sm" variant="secondary" onClick={() => pull.mutate({})}>
 					{m.repository_pull()}
 				</Button>
-				<Button
-					disabled={
+				<Button disabled={
 						pull.isPending ||
 						restartActive ||
 						status.data?.branch === null ||
 						status.data?.upstream === null
-					}
-					leadingIcon={<Rocket />}
-					loading={pullAndRestart.isPending}
-					size="sm"
-					variant="primary"
-					onClick={() => setPullRestartOpen(true)}
-				>
+					} leadingIcon={<Rocket />} loading={pullAndRestart.isPending} size="sm" variant="primary" onClick={() => setPullRestartOpen(true)}>
 					{m.repository_pull_and_restart()}
 				</Button>
 				<ConfirmDialog
@@ -289,21 +251,13 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 					loading={pullAndRestart.isPending}
 					onConfirm={() => pullAndRestart.mutate()}
 				/>
-				<Button
-					className={pushArmed ? "text-destructive" : undefined}
-					disabled={status.data?.pushed === true || status.data?.branch === null}
-					leadingIcon={<ArrowUpFromLine />}
-					loading={push.isPending}
-					size="sm"
-					variant="outline"
-					onClick={() => {
+				<Button className={pushArmed ? "text-destructive" : undefined} disabled={status.data?.pushed === true || status.data?.branch === null} leadingIcon={<ArrowUpFromLine />} loading={push.isPending} size="sm" variant="secondary" onClick={() => {
 						if (!pushArmed) {
 							setPushArmed(true);
 							return;
 						}
 						push.mutate({ confirm: true });
-					}}
-				>
+					}}>
 					{pushArmed ? m.repository_push_confirm() : m.repository_push()}
 				</Button>
 			</div>

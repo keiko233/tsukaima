@@ -3,13 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ModelCatalogEntry, ModelSelection, ThinkingLevel } from "@tsukaima/contracts";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import {
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -157,18 +157,18 @@ export function SessionModelView({
 					hint={`${m.model_default_hint()}: ${defaultModelLabel}`}
 					label={m.model_choice_label()}
 				>
-					<EditorialSelect
+					<Select
 						value={modelDraft}
 						disabled={save.isPending}
 						onValueChange={(value) => setModelDraft(value)}
 					>
-						<EditorialSelectTrigger aria-label={m.model_choice_label()} variant="field">
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={INHERIT}>{m.model_choice_inherit()}</EditorialSelectItem>
+						<SelectTrigger aria-label={m.model_choice_label()} variant="field">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={INHERIT}>{m.model_choice_inherit()}</SelectItem>
 							{models.map((model) => (
-								<EditorialSelectItem
+								<SelectItem
 									key={`${model.providerId}:${model.id}`}
 									value={modelSelectionKey({
 										modelId: model.id,
@@ -176,15 +176,15 @@ export function SessionModelView({
 									})}
 								>
 									{modelOptionLabel(model)}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
 							{missingSelectedModel ? (
-								<EditorialSelectItem value={modelDraft}>
+								<SelectItem value={modelDraft}>
 									{draftModel?.providerId} / {draftModel?.modelId} · {m.model_choice_unavailable()}
-								</EditorialSelectItem>
+								</SelectItem>
 							) : null}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</Field>
 				{models.length === 0 ? (
 					<p className="text-xs text-muted-foreground">{m.model_choice_empty()}</p>
@@ -194,28 +194,28 @@ export function SessionModelView({
 					hint={`${m.model_effort_default_hint()}: ${defaultEffortLabel}`}
 					label={m.model_effort_label()}
 				>
-					<EditorialSelect
+					<Select
 						value={thinkingDraft}
 						disabled={save.isPending}
 						onValueChange={(value) => setThinkingDraft(value)}
 					>
-						<EditorialSelectTrigger aria-label={m.model_effort_label()} variant="field">
-							<EditorialSelectValue />
-						</EditorialSelectTrigger>
-						<EditorialSelectContent>
-							<EditorialSelectItem value={INHERIT}>{m.effort_default()}</EditorialSelectItem>
+						<SelectTrigger aria-label={m.model_effort_label()} variant="field">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={INHERIT}>{m.effort_default()}</SelectItem>
 							{effortLevels.map((level) => (
-								<EditorialSelectItem key={level} value={level}>
+								<SelectItem key={level} value={level}>
 									{thinkingLevelLabel(level)}
-								</EditorialSelectItem>
+								</SelectItem>
 							))}
 							{missingSelectedEffort && draftThinking !== undefined ? (
-								<EditorialSelectItem value={draftThinking}>
+								<SelectItem value={draftThinking}>
 									{thinkingLevelLabel(draftThinking)} · {m.model_choice_unavailable()}
-								</EditorialSelectItem>
+								</SelectItem>
 							) : null}
-						</EditorialSelectContent>
-					</EditorialSelect>
+						</SelectContent>
+					</Select>
 				</Field>
 			</div>
 			<div className="shrink-0 border-t border-border bg-background px-3 py-2">
@@ -225,24 +225,18 @@ export function SessionModelView({
 					</span>
 					<div className="flex items-center gap-1.5">
 						{dirty ? (
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								disabled={save.isPending}
-								onClick={() => {
+							<Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => {
 									setModelDraft(
 										policy.data.policy.model === undefined
 											? INHERIT
 											: modelSelectionKey(policy.data.policy.model),
 									);
 									setThinkingDraft(policy.data.policy.thinking ?? INHERIT);
-								}}
-							>
+								}}>
 								{m.policy_reset_draft()}
 							</Button>
 						) : null}
-						<Button type="button" size="sm" disabled={!dirty || save.isPending} onClick={saveModel}>
+						<Button variant="primary" type="button" size="sm" disabled={!dirty || save.isPending} onClick={saveModel}>
 							{m.policy_save()}
 						</Button>
 					</div>

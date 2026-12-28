@@ -7,30 +7,7 @@ import type {
 	McpServerSnapshot,
 } from "@tsukaima/contracts";
 import { clamp } from "es-toolkit";
-import {
-	Alert,
-	Button,
-	EditorialSelect,
-	EditorialSelectContent,
-	EditorialSelectItem,
-	EditorialSelectTrigger,
-	EditorialSelectValue,
-	EditorialSwitch,
-	EmptyState,
-	ExpandableRow,
-	Input,
-	KeyValueList,
-	PluginPage,
-	PluginSection,
-	PreferenceRow,
-	StatGrid,
-	StatusDot,
-	definePluginUi,
-	usePluginI18n,
-	usePluginNavigation,
-	usePluginPanel,
-	usePluginToast,
-} from "@tsukaima/sdk/ui";
+import { Alert, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, ExpandableRow, Input, KeyValueList, PluginPage, PluginSection, PreferenceRow, StatGrid, StatusIcon, definePluginUi, usePluginI18n, usePluginNavigation, usePluginPanel, usePluginToast, IconButton } from "@tsukaima/sdk/ui";
 import {
 	ExternalLink,
 	KeyRound,
@@ -235,21 +212,25 @@ function ServerRow({
 			oauth.status === "pending" ||
 			oauth.status === "error" ||
 			oauth.clientId !== undefined);
-	const statusLevel =
+	const statusState =
 		server.state === "connected"
-			? "ok"
+			? "on"
 			: server.state === "error"
-				? "error"
-				: server.state === "connecting" || server.state === "auth_required"
-					? "warning"
-					: "unknown";
+				? "bad"
+				: server.state === "connecting"
+					? "run"
+					: server.state === "auth_required"
+						? "wait"
+						: server.state === "disconnected"
+							? "off"
+							: "unknown";
 	return (
 		<div className="grid items-start gap-x-4 border-t border-border sm:grid-cols-[minmax(0,1fr)_auto]">
 			<ExpandableRow
 				className="border-t-0"
 				summary={
 					<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
-						<StatusDot level={statusLevel} />
+						<StatusIcon state={statusState} size={14} label={stateLabel(t.t, server.state)} />
 						<span className="break-words">{server.name}</span>
 						<span className="break-all font-mono text-xs text-muted-foreground">
 							{transportLabel}
@@ -318,22 +299,12 @@ function ServerRow({
 									</div>
 									<div className="flex flex-wrap items-center gap-1.5">
 										<div className="min-w-0 flex-1">
-											<Input
-												aria-label={t.t("oauth_callback_placeholder")}
-												placeholder={t.t("oauth_callback_placeholder")}
-												value={callbackInput}
-												onChange={setCallbackInput}
-											/>
+											<Input aria-label={t.t("oauth_callback_placeholder")} placeholder={t.t("oauth_callback_placeholder")} value={callbackInput} onValueChange={setCallbackInput} />
 										</div>
-										<Button
-											disabled={busy || callbackInput.trim() === ""}
-											size="xs"
-											variant="secondary"
-											onClick={async () => {
+										<Button disabled={busy || callbackInput.trim() === ""} size="sm" variant="secondary" onClick={async () => {
 												const ok = await onCompleteOAuth(callbackInput.trim());
 												if (ok) setCallbackInput("");
-											}}
-										>
+											}}>
 											{t.t("oauth_complete")}
 										</Button>
 									</div>
@@ -343,24 +314,12 @@ function ServerRow({
 					)}
 					<div className="flex flex-wrap gap-1.5 empty:hidden">
 						{oauth?.grantType === "authorization_code" ? (
-							<Button
-								disabled={busy || !server.enabled}
-								leadingIcon={<KeyRound />}
-								size="xs"
-								variant={server.state === "auth_required" ? "primary" : "secondary"}
-								onClick={onAuthorize}
-							>
+							<Button disabled={busy || !server.enabled} leadingIcon={<KeyRound />} size="sm" variant={server.state === "auth_required" ? "primary" : "secondary"} onClick={onAuthorize}>
 								{oauth.status === "authorized" ? t.t("oauth_reauthorize") : t.t("oauth_authorize")}
 							</Button>
 						) : null}
 						{showClearOAuth ? (
-							<Button
-								disabled={busy}
-								leadingIcon={<ShieldOff />}
-								size="xs"
-								variant="ghost"
-								onClick={onClearOAuth}
-							>
+							<Button disabled={busy} leadingIcon={<ShieldOff />} size="sm" variant="ghost" onClick={onClearOAuth}>
 								{t.t("oauth_clear")}
 							</Button>
 						) : null}
@@ -383,42 +342,15 @@ function ServerRow({
 				</div>
 			</ExpandableRow>
 			<div className="flex flex-wrap items-center gap-1 pb-2 sm:justify-end sm:py-2">
-				<EditorialSwitch
+				<Switch
 					aria-label={t.t("enable")}
 					checked={server.enabled}
 					disabled={busy}
 					onCheckedChange={onToggle}
 				/>
-				<Button
-					disabled={busy}
-					aria-label={t.t("edit")}
-					title={t.t("edit")}
-					size="iconSm"
-					variant="ghost"
-					onClick={onEdit}
-				>
-					<Pencil />
-				</Button>
-				<Button
-					disabled={busy || !server.enabled}
-					aria-label={t.t("reconnect")}
-					title={t.t("reconnect")}
-					size="iconSm"
-					variant="secondary"
-					onClick={onReconnect}
-				>
-					<RefreshCw />
-				</Button>
-				<Button
-					disabled={busy}
-					aria-label={t.t("delete")}
-					title={t.t("delete")}
-					size="iconSm"
-					variant="danger"
-					onClick={onDelete}
-				>
-					<Trash2 />
-				</Button>
+				<IconButton label={t.t("edit")} disabled={busy} size="sm" onClick={onEdit} icon={<Pencil />} />
+				<IconButton label={t.t("reconnect")} disabled={busy || !server.enabled} size="sm" onClick={onReconnect} icon={<RefreshCw />} />
+				<IconButton label={t.t("delete")} disabled={busy} size="sm" onClick={onDelete} icon={<Trash2 />} />
 			</div>
 		</div>
 	);
@@ -655,12 +587,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					description={t.t("form_hint")}
 					actions={
 						form.editingId === undefined ? undefined : (
-							<Button
-								leadingIcon={<X />}
-								size="xs"
-								variant="ghost"
-								onClick={() => setForm(blankForm())}
-							>
+							<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={() => setForm(blankForm())}>
 								{t.t("cancel")}
 							</Button>
 						)
@@ -668,86 +595,62 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					title={form.editingId === undefined ? t.t("new_server") : t.t("edit_server")}
 				>
 					<PreferenceRow htmlFor={`${formId}-name`} label={t.t("name")}>
-						<Input
-							id={`${formId}-name`}
-							value={form.name}
-							onChange={(value) => set("name", value)}
-						/>
+						<Input id={`${formId}-name`} value={form.name} onValueChange={(value) => set("name", value)} />
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-id`} label={t.t("id")}>
-						<Input
-							id={`${formId}-id`}
-							disabled={form.editingId !== undefined}
-							value={form.id}
-							onChange={(value) => set("id", value)}
-						/>
+						<Input id={`${formId}-id`} disabled={form.editingId !== undefined} value={form.id} onValueChange={(value) => set("id", value)} />
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-transport`} label={t.t("transport")}>
-						<EditorialSelect
+						<Select
 							disabled={form.editingId !== undefined}
 							value={form.transportType}
 							onValueChange={(value) => set("transportType", value)}
 						>
-							<EditorialSelectTrigger aria-label={t.t("transport")} id={`${formId}-transport`}>
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="stdio">{t.t("transport_stdio")}</EditorialSelectItem>
-								<EditorialSelectItem value="http">{t.t("transport_http")}</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+							<SelectTrigger aria-label={t.t("transport")} id={`${formId}-transport`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="stdio">{t.t("transport_stdio")}</SelectItem>
+								<SelectItem value="http">{t.t("transport_http")}</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-surface`} label={t.t("surface")}>
-						<EditorialSelect value={form.surface} onValueChange={(value) => set("surface", value)}>
-							<EditorialSelectTrigger aria-label={t.t("surface")} id={`${formId}-surface`}>
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="both">{t.t("surface_both")}</EditorialSelectItem>
-								<EditorialSelectItem value="chat">{t.t("surface_chat")}</EditorialSelectItem>
-								<EditorialSelectItem value="workspace">
+						<Select value={form.surface} onValueChange={(value) => set("surface", value)}>
+							<SelectTrigger aria-label={t.t("surface")} id={`${formId}-surface`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="both">{t.t("surface_both")}</SelectItem>
+								<SelectItem value="chat">{t.t("surface_chat")}</SelectItem>
+								<SelectItem value="workspace">
 									{t.t("surface_workspace")}
-								</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+								</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					<PreferenceRow htmlFor={`${formId}-scope`} label={t.t("scope")}>
-						<EditorialSelect value={form.scope} onValueChange={(value) => set("scope", value)}>
-							<EditorialSelectTrigger aria-label={t.t("scope")} id={`${formId}-scope`}>
-								<EditorialSelectValue />
-							</EditorialSelectTrigger>
-							<EditorialSelectContent>
-								<EditorialSelectItem value="admin">{t.t("scope_admin")}</EditorialSelectItem>
-								<EditorialSelectItem value="everyone">{t.t("scope_everyone")}</EditorialSelectItem>
-							</EditorialSelectContent>
-						</EditorialSelect>
+						<Select value={form.scope} onValueChange={(value) => set("scope", value)}>
+							<SelectTrigger aria-label={t.t("scope")} id={`${formId}-scope`}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="admin">{t.t("scope_admin")}</SelectItem>
+								<SelectItem value="everyone">{t.t("scope_everyone")}</SelectItem>
+							</SelectContent>
+						</Select>
 					</PreferenceRow>
 					{form.transportType === "stdio" ? (
 						<PreferenceRow htmlFor={`${formId}-command`} label={t.t("command")}>
-							<Input
-								id={`${formId}-command`}
-								placeholder="bunx"
-								value={form.command}
-								onChange={(value) => set("command", value)}
-							/>
+							<Input id={`${formId}-command`} placeholder="bunx" value={form.command} onValueChange={(value) => set("command", value)} />
 						</PreferenceRow>
 					) : (
 						<PreferenceRow htmlFor={`${formId}-url`} label={t.t("url")}>
-							<Input
-								id={`${formId}-url`}
-								placeholder="https://example.invalid/mcp"
-								value={form.url}
-								onChange={(value) => set("url", value)}
-							/>
+							<Input id={`${formId}-url`} placeholder="https://example.invalid/mcp" value={form.url} onValueChange={(value) => set("url", value)} />
 						</PreferenceRow>
 					)}
 					<PreferenceRow htmlFor={`${formId}-timeout`} label={t.t("timeout")}>
-						<Input
-							id={`${formId}-timeout`}
-							type="number"
-							value={form.timeoutMs}
-							onChange={(value) => set("timeoutMs", value)}
-						/>
+						<Input id={`${formId}-timeout`} type="number" value={form.timeoutMs} onValueChange={(value) => set("timeoutMs", value)} />
 					</PreferenceRow>
 					{form.transportType === "stdio" ? (
 						<>
@@ -760,11 +663,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 								/>
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-cwd`} label={t.t("cwd")}>
-								<Input
-									id={`${formId}-cwd`}
-									value={form.cwd}
-									onChange={(value) => set("cwd", value)}
-								/>
+								<Input id={`${formId}-cwd`} value={form.cwd} onValueChange={(value) => set("cwd", value)} />
 							</PreferenceRow>
 							<PreferenceRow htmlFor={`${formId}-env`} label={t.t("env")} hint={t.t("env_hint")}>
 								<textarea
@@ -778,33 +677,28 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					) : (
 						<>
 							<PreferenceRow htmlFor={`${formId}-auth_mode`} label={t.t("auth_mode")}>
-								<EditorialSelect
+								<Select
 									value={form.authMode}
 									onValueChange={(value) => set("authMode", value)}
 								>
-									<EditorialSelectTrigger aria-label={t.t("auth_mode")} id={`${formId}-auth_mode`}>
-										<EditorialSelectValue />
-									</EditorialSelectTrigger>
-									<EditorialSelectContent>
-										<EditorialSelectItem value="none">{t.t("auth_none")}</EditorialSelectItem>
-										<EditorialSelectItem value="bearer">{t.t("auth_bearer")}</EditorialSelectItem>
-										<EditorialSelectItem value="oauth_authorization_code">
+									<SelectTrigger aria-label={t.t("auth_mode")} id={`${formId}-auth_mode`}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="none">{t.t("auth_none")}</SelectItem>
+										<SelectItem value="bearer">{t.t("auth_bearer")}</SelectItem>
+										<SelectItem value="oauth_authorization_code">
 											{t.t("auth_oauth_authorization_code")}
-										</EditorialSelectItem>
-										<EditorialSelectItem value="oauth_client_credentials">
+										</SelectItem>
+										<SelectItem value="oauth_client_credentials">
 											{t.t("auth_oauth_client_credentials")}
-										</EditorialSelectItem>
-									</EditorialSelectContent>
-								</EditorialSelect>
+										</SelectItem>
+									</SelectContent>
+								</Select>
 							</PreferenceRow>
 							{form.authMode === "bearer" ? (
 								<PreferenceRow htmlFor={`${formId}-bearer_token`} label={t.t("bearer_token")}>
-									<Input
-										id={`${formId}-bearer_token`}
-										type="password"
-										value={form.bearerToken}
-										onChange={(value) => set("bearerToken", value)}
-									/>
+									<Input id={`${formId}-bearer_token`} type="password" value={form.bearerToken} onValueChange={(value) => set("bearerToken", value)} />
 								</PreferenceRow>
 							) : null}
 							{form.authMode === "oauth_authorization_code" ||
@@ -815,84 +709,65 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 										label={t.t("oauth_client_id")}
 										hint={t.t("oauth_client_id_hint")}
 									>
-										<Input
-											id={`${formId}-oauth_client_id`}
-											value={form.oauthClientId}
-											onChange={(value) => set("oauthClientId", value)}
-										/>
+										<Input id={`${formId}-oauth_client_id`} value={form.oauthClientId} onValueChange={(value) => set("oauthClientId", value)} />
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_client_secret`}
 										label={t.t("oauth_client_secret")}
 									>
-										<Input
-											id={`${formId}-oauth_client_secret`}
-											type="password"
-											value={form.oauthClientSecret}
-											onChange={(value) => set("oauthClientSecret", value)}
-										/>
+										<Input id={`${formId}-oauth_client_secret`} type="password" value={form.oauthClientSecret} onValueChange={(value) => set("oauthClientSecret", value)} />
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_scope`}
 										label={t.t("oauth_scope")}
 										hint={t.t("oauth_scope_hint")}
 									>
-										<Input
-											id={`${formId}-oauth_scope`}
-											placeholder="read write"
-											value={form.oauthScope}
-											onChange={(value) => set("oauthScope", value)}
-										/>
+										<Input id={`${formId}-oauth_scope`} placeholder="read write" value={form.oauthScope} onValueChange={(value) => set("oauthScope", value)} />
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_token_auth_method`}
 										label={t.t("oauth_token_auth_method")}
 									>
-										<EditorialSelect<"auto" | McpOAuthTokenAuthMethod>
+										<Select<"auto" | McpOAuthTokenAuthMethod>
 											value={form.oauthTokenAuthMethod || "auto"}
 											onValueChange={(value) =>
 												set("oauthTokenAuthMethod", value === "auto" ? "" : value)
 											}
 										>
-											<EditorialSelectTrigger
+											<SelectTrigger
 												aria-label={t.t("oauth_token_auth_method")}
 												id={`${formId}-oauth_token_auth_method`}
 											>
-												<EditorialSelectValue />
-											</EditorialSelectTrigger>
-											<EditorialSelectContent>
-												<EditorialSelectItem value="auto">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="auto">
 													{t.t("oauth_auth_method_auto")}
-												</EditorialSelectItem>
-												<EditorialSelectItem value="client_secret_basic">
+												</SelectItem>
+												<SelectItem value="client_secret_basic">
 													client_secret_basic
-												</EditorialSelectItem>
-												<EditorialSelectItem value="client_secret_post">
+												</SelectItem>
+												<SelectItem value="client_secret_post">
 													client_secret_post
-												</EditorialSelectItem>
+												</SelectItem>
 												{form.authMode === "oauth_authorization_code" ? (
-													<EditorialSelectItem value="none">
+													<SelectItem value="none">
 														none (PKCE public client)
-													</EditorialSelectItem>
+													</SelectItem>
 												) : (
-													<EditorialSelectItem value="private_key_jwt">
+													<SelectItem value="private_key_jwt">
 														private_key_jwt
-													</EditorialSelectItem>
+													</SelectItem>
 												)}
-											</EditorialSelectContent>
-										</EditorialSelect>
+											</SelectContent>
+										</Select>
 									</PreferenceRow>
 									<PreferenceRow
 										htmlFor={`${formId}-oauth_expected_issuer`}
 										label={t.t("oauth_expected_issuer")}
 										hint={t.t("oauth_expected_issuer_hint")}
 									>
-										<Input
-											id={`${formId}-oauth_expected_issuer`}
-											placeholder="https://auth.example.invalid"
-											value={form.oauthExpectedIssuer}
-											onChange={(value) => set("oauthExpectedIssuer", value)}
-										/>
+										<Input id={`${formId}-oauth_expected_issuer`} placeholder="https://auth.example.invalid" value={form.oauthExpectedIssuer} onValueChange={(value) => set("oauthExpectedIssuer", value)} />
 									</PreferenceRow>
 									{form.authMode === "oauth_authorization_code" ? (
 										<>
@@ -903,23 +778,13 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 													url: defaultCallbackDisplayUrl(),
 												})}
 											>
-												<Input
-													id={`${formId}-oauth_redirect_uri`}
-													placeholder={defaultCallbackDisplayUrl()}
-													value={form.oauthRedirectUri}
-													onChange={(value) => set("oauthRedirectUri", value)}
-												/>
+												<Input id={`${formId}-oauth_redirect_uri`} placeholder={defaultCallbackDisplayUrl()} value={form.oauthRedirectUri} onValueChange={(value) => set("oauthRedirectUri", value)} />
 											</PreferenceRow>
 											<PreferenceRow
 												htmlFor={`${formId}-oauth_client_metadata_url`}
 												label={t.t("oauth_client_metadata_url")}
 											>
-												<Input
-													id={`${formId}-oauth_client_metadata_url`}
-													placeholder="https://client.example.invalid/oauth-metadata.json"
-													value={form.oauthClientMetadataUrl}
-													onChange={(value) => set("oauthClientMetadataUrl", value)}
-												/>
+												<Input id={`${formId}-oauth_client_metadata_url`} placeholder="https://client.example.invalid/oauth-metadata.json" value={form.oauthClientMetadataUrl} onValueChange={(value) => set("oauthClientMetadataUrl", value)} />
 											</PreferenceRow>
 										</>
 									) : (
@@ -928,12 +793,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 												htmlFor={`${formId}-oauth_algorithm`}
 												label={t.t("oauth_algorithm")}
 											>
-												<Input
-													id={`${formId}-oauth_algorithm`}
-													placeholder="RS256"
-													value={form.oauthAlgorithm}
-													onChange={(value) => set("oauthAlgorithm", value)}
-												/>
+												<Input id={`${formId}-oauth_algorithm`} placeholder="RS256" value={form.oauthAlgorithm} onValueChange={(value) => set("oauthAlgorithm", value)} />
 											</PreferenceRow>
 											<PreferenceRow
 												htmlFor={`${formId}-oauth_private_key`}
@@ -971,26 +831,18 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 							label={t.t("allowed_tools")}
 							hint={t.t("tool_filter_hint")}
 						>
-							<Input
-								id={`${formId}-allowed_tools`}
-								value={form.allowedTools}
-								onChange={(value) => set("allowedTools", value)}
-							/>
+							<Input id={`${formId}-allowed_tools`} value={form.allowedTools} onValueChange={(value) => set("allowedTools", value)} />
 						</PreferenceRow>
 						<PreferenceRow
 							htmlFor={`${formId}-disabled_tools`}
 							label={t.t("disabled_tools")}
 							hint={t.t("tool_filter_hint")}
 						>
-							<Input
-								id={`${formId}-disabled_tools`}
-								value={form.disabledTools}
-								onChange={(value) => set("disabledTools", value)}
-							/>
+							<Input id={`${formId}-disabled_tools`} value={form.disabledTools} onValueChange={(value) => set("disabledTools", value)} />
 						</PreferenceRow>
 					</>
 					<PreferenceRow label={t.t("enabled")} htmlFor={`${formId}-enabled`}>
-						<EditorialSwitch
+						<Switch
 							id={`${formId}-enabled`}
 							checked={form.enabled}
 							onCheckedChange={(checked) => set("enabled", checked)}
@@ -1001,19 +853,14 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 						hint={t.t("deferred_hint")}
 						htmlFor={`${formId}-deferred`}
 					>
-						<EditorialSwitch
+						<Switch
 							id={`${formId}-deferred`}
 							checked={form.deferred}
 							onCheckedChange={(checked) => set("deferred", checked)}
 						/>
 					</PreferenceRow>
 					<div className="mt-3 flex justify-end">
-						<Button
-							disabled={busy || form.name.trim() === ""}
-							leadingIcon={<Plus />}
-							size="sm"
-							onClick={() => void save()}
-						>
+						<Button variant="primary" disabled={busy || form.name.trim() === ""} leadingIcon={<Plus />} size="sm" onClick={() => void save()}>
 							{form.editingId === undefined ? t.t("add") : t.t("save")}
 						</Button>
 					</div>
@@ -1023,12 +870,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 			{view === "servers" ? (
 				<PluginSection title={t.t("servers")}>
 					<div className="mb-2 flex justify-end">
-						<Input
-							aria-label={t.t("search_hint")}
-							placeholder={t.t("search_hint")}
-							value={search}
-							onChange={setSearch}
-						/>
+						<Input aria-label={t.t("search_hint")} placeholder={t.t("search_hint")} value={search} onValueChange={setSearch} />
 					</div>
 					{loading && noServers ? (
 						<div className="text-xs text-muted-foreground">{t.t("loading")}</div>

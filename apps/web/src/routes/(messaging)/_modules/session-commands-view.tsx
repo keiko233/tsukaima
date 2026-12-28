@@ -2,7 +2,7 @@
 
 import { Archive, Brain, Minimize2, Pencil, Radio, RotateCcw, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -138,13 +138,7 @@ export function SessionCommandsView({
 					disabled={archived || compacting}
 					onChange={(event) => setCompactInstructions(event.target.value)}
 				/>
-				<Button
-					type="button"
-					size="sm"
-					fullWidth
-					disabled={archived || compacting}
-					onClick={() => onCompact(compactInstructions)}
-				>
+				<Button variant="primary" type="button" size="sm" fullWidth disabled={archived || compacting} onClick={() => onCompact(compactInstructions)}>
 					{compacting ? m.command_compact_running() : m.command_compact_action()}
 				</Button>
 				{compactResult ? (
@@ -157,14 +151,7 @@ export function SessionCommandsView({
 					<Brain className="size-3.5 text-muted-foreground" />
 					<span>{m.command_memory_compact_title()}</span>
 				</div>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					fullWidth
-					disabled={archived || compactingMemories}
-					onClick={onCompactMemories}
-				>
+				<Button type="button" variant="secondary" size="sm" fullWidth disabled={archived || compactingMemories} onClick={onCompactMemories}>
 					{compactingMemories
 						? m.command_memory_compact_running()
 						: m.command_memory_compact_action()}
@@ -179,14 +166,7 @@ export function SessionCommandsView({
 					<Square className="size-3.5 text-muted-foreground" />
 					<span>{m.command_abort_title()}</span>
 				</div>
-				<Button
-					type="button"
-					variant={isRunning ? "danger" : "outline"}
-					size="sm"
-					fullWidth
-					disabled={aborting}
-					onClick={onAbort}
-				>
+				<Button type="button" variant={isRunning ? "danger" : "secondary"} size="sm" fullWidth disabled={aborting} onClick={onAbort}>
 					{aborting ? m.command_abort_running() : m.command_abort_action()}
 				</Button>
 				{abortResult ? <ResultBanner message={abortResult} /> : null}
@@ -211,40 +191,20 @@ export function SessionCommandsView({
 							{m.command_reset_confirm_prompt()}
 						</p>
 						<div className="flex items-center gap-1.5">
-							<Button
-								type="button"
-								variant="danger"
-								size="sm"
-								className="flex-1"
-								disabled={archived || resetting}
-								onClick={() => {
+							<Button type="button" variant="danger" size="sm" className="flex-1" disabled={archived || resetting} onClick={() => {
 									onResetContext(resetHandoff);
 									setConfirmReset(false);
 									setResetHandoff("");
-								}}
-							>
+								}}>
 								{resetting ? m.command_reset_running() : m.command_reset_confirm_action()}
 							</Button>
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								disabled={resetting}
-								onClick={() => setConfirmReset(false)}
-							>
+							<Button type="button" variant="ghost" size="sm" disabled={resetting} onClick={() => setConfirmReset(false)}>
 								{m.cancel()}
 							</Button>
 						</div>
 					</div>
 				) : (
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						fullWidth
-						disabled={archived || resetting}
-						onClick={() => setConfirmReset(true)}
-					>
+					<Button type="button" variant="secondary" size="sm" fullWidth disabled={archived || resetting} onClick={() => setConfirmReset(true)}>
 						{resetting ? m.command_reset_running() : m.command_reset_action()}
 					</Button>
 				)}
@@ -272,43 +232,21 @@ export function SessionCommandsView({
 								}
 							}}
 						/>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={!canRename}
-							onClick={() => onRename(trimmedTitle)}
-						>
+						<Button type="button" variant="secondary" size="sm" disabled={!canRename} onClick={() => onRename(trimmedTitle)}>
 							{m.command_rename_action()}
 						</Button>
 					</div>
 				</label>
 
 				{isExternal && !archived && !isReceiving ? (
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						fullWidth
-						leadingIcon={<Radio className="size-3.5" />}
-						disabled={updatingSession}
-						onClick={onSetReceiving}
-					>
+					<Button type="button" variant="secondary" size="sm" fullWidth leadingIcon={<Radio className="size-3.5" />} disabled={updatingSession} onClick={onSetReceiving}>
 						{m.set_receiving()}
 					</Button>
 				) : null}
 
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					fullWidth
-					leadingIcon={
+				<Button type="button" variant="secondary" size="sm" fullWidth leadingIcon={
 						archived ? <RotateCcw className="size-3.5" /> : <Archive className="size-3.5" />
-					}
-					disabled={updatingSession || archiveBlockedByReceiving}
-					onClick={onToggleArchive}
-				>
+					} disabled={updatingSession || archiveBlockedByReceiving} onClick={onToggleArchive}>
 					{archived ? m.restore() : m.archive()}
 				</Button>
 				{archiveBlockedByReceiving ? (
@@ -323,41 +261,19 @@ export function SessionCommandsView({
 							{m.command_delete_confirm_prompt()}
 						</p>
 						<div className="flex items-center gap-1.5">
-							<Button
-								type="button"
-								variant="danger"
-								size="sm"
-								className="flex-1"
-								disabled={deleting}
-								onClick={() => {
+							<Button type="button" variant="danger" size="sm" className="flex-1" disabled={deleting} onClick={() => {
 									setConfirmDelete(false);
 									onDelete();
-								}}
-							>
+								}}>
 								{deleting ? m.delete_session_running() : m.delete_session_confirm_action()}
 							</Button>
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								disabled={deleting}
-								onClick={() => setConfirmDelete(false)}
-							>
+							<Button type="button" variant="ghost" size="sm" disabled={deleting} onClick={() => setConfirmDelete(false)}>
 								{m.cancel()}
 							</Button>
 						</div>
 					</div>
 				) : (
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						fullWidth
-						leadingIcon={<Trash2 className="size-3.5 text-destructive" />}
-						className="text-destructive hover:bg-destructive-soft hover:text-destructive"
-						disabled={updatingSession || deleting}
-						onClick={() => setConfirmDelete(true)}
-					>
+					<Button type="button" variant="secondary" size="sm" fullWidth leadingIcon={<Trash2 className="size-3.5 text-destructive" />} className="text-destructive hover:bg-destructive-soft hover:text-destructive" disabled={updatingSession || deleting} onClick={() => setConfirmDelete(true)}>
 						{deleting ? m.delete_session_running() : m.delete_session()}
 					</Button>
 				)}

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, RefreshCw, RotateCcw, Square } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "@tsukaima/ui/components/motion/button";
+import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import {
@@ -94,13 +94,7 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 					</pre>
 					{page?.hasMore && page.nextOffset !== null ? (
 						<div className="mt-2 flex justify-end">
-							<Button
-								type="button"
-								size="xs"
-								variant="outline"
-								disabled={output.isFetching}
-								onClick={() => setOffset(page.nextOffset ?? 0)}
-							>
+							<Button type="button" size="sm" variant="secondary" disabled={output.isFetching} onClick={() => setOffset(page.nextOffset ?? 0)}>
 								{m.agent_tasks_action_load_more()}
 							</Button>
 						</div>
@@ -217,25 +211,13 @@ export function AgentTaskDetail({
 						{m.agent_tasks_action_open_session()}
 					</Link>
 					{isAgentTaskCancellable(task.status) ? (
-						<Button
-							type="button"
-							size="xs"
-							variant="outline"
-							disabled={cancel.isPending}
-							onClick={() => setCancelOpen(true)}
-							className="text-destructive"
-						>
+						<Button type="button" size="sm" variant="secondary" disabled={cancel.isPending} onClick={() => setCancelOpen(true)} className="text-destructive">
 							<Square aria-hidden="true" className="size-3" />
 							{m.agent_tasks_action_cancel()}
 						</Button>
 					) : null}
 					{task.canRetry ? (
-						<Button
-							type="button"
-							size="xs"
-							disabled={retry.isPending}
-							onClick={() => retry.mutate({ taskId: task.id })}
-						>
+						<Button variant="primary" type="button" size="sm" disabled={retry.isPending} onClick={() => retry.mutate({ taskId: task.id })}>
 							<RotateCcw aria-hidden="true" className="size-3" />
 							{m.agent_tasks_action_retry()}
 						</Button>
