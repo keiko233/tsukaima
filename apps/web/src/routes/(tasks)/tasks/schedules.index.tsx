@@ -1,17 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { TasksIndexPage } from "../_modules/tasks-page";
+import { SchedulesListPage } from "../_modules/schedules-list-page";
 
 export type SchedulesPageSearch = {
 	create?: boolean;
 	sessionId?: string;
 };
 
-function SchedulesIndexRoute() {
-	return <TasksIndexPage />;
-}
-
 export const Route = createFileRoute("/(tasks)/tasks/schedules/")({
-	component: SchedulesIndexRoute,
+	component: SchedulesListPage,
 	validateSearch: (search: Record<string, unknown>): SchedulesPageSearch => ({
 		...(search.create === true || search.create === "true" ? { create: true } : {}),
 		...(typeof search.sessionId === "string" && search.sessionId.length > 0
