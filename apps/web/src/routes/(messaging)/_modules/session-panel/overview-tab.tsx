@@ -64,18 +64,10 @@ export function OverviewTab({ sessionId }: { readonly sessionId: string }) {
 			: m.chats_behaviour_following_default();
 
 	const windowTokens = data?.contextWindow ?? null;
-	const usedTokens = data
-		? data.breakdown.messagesTokens +
-			data.breakdown.toolsTokens +
-			data.breakdown.personaTokens +
-			data.breakdown.policyTokens +
-			data.breakdown.memoriesTokens +
-			data.breakdown.otherSystemTokens +
-			data.breakdown.turnContextTokens
-		: 0;
+	const usedTokens = data?.usedTokens ?? 0;
 	const percent =
-		windowTokens !== null && windowTokens > 0
-			? Math.min(100, Math.round((usedTokens / windowTokens) * 100))
+		data !== undefined && windowTokens !== null && windowTokens > 0
+			? Math.min(100, Math.round(data.usedPercent))
 			: null;
 	const autocompactAt =
 		data?.autocompact.enabled && windowTokens !== null && windowTokens > 0
@@ -87,31 +79,31 @@ export function OverviewTab({ sessionId }: { readonly sessionId: string }) {
 				{
 					id: "messages",
 					label: m.chats_context_legend_messages(),
-					value: data.breakdown.messagesTokens,
+					value: data.categories.messagesTokens,
 					tone: 1,
 				},
 				{
 					id: "tools",
 					label: m.chats_context_legend_tools(),
-					value: data.breakdown.toolsTokens,
+					value: data.categories.toolsTokens,
 					tone: 2,
 				},
 				{
 					id: "persona",
 					label: m.chats_context_legend_persona(),
-					value: data.breakdown.personaTokens + data.breakdown.policyTokens,
+					value: data.categories.personaTokens + data.categories.policyTokens,
 					tone: 3,
 				},
 				{
 					id: "memories",
 					label: m.chats_context_legend_memories(),
-					value: data.breakdown.memoriesTokens,
+					value: data.categories.memoriesTokens,
 					tone: 4,
 				},
 				{
 					id: "other",
 					label: m.chats_context_legend_other(),
-					value: data.breakdown.otherSystemTokens + data.breakdown.turnContextTokens,
+					value: data.categories.otherSystemTokens + data.categories.turnContextTokens,
 					tone: 5,
 				},
 			]

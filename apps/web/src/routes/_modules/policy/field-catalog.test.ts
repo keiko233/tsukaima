@@ -86,9 +86,9 @@ describe("policy field catalog (P-SE-17)", () => {
 		expect(detectPacePreset({ ...base, pacing: { ...base.pacing, ...PACE_PRESETS.fast } })).toBe(
 			"fast",
 		);
-		expect(
-			detectPacePreset({ ...base, pacing: { ...base.pacing, ...PACE_PRESETS.natural } }),
-		).toBe("natural");
+		expect(detectPacePreset({ ...base, pacing: { ...base.pacing, ...PACE_PRESETS.natural } })).toBe(
+			"natural",
+		);
 		expect(
 			detectPacePreset({ ...base, pacing: { ...base.pacing, ...PACE_PRESETS.measured } }),
 		).toBe("measured");

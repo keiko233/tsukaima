@@ -20,7 +20,6 @@ import {
 	SettingsMoreRow,
 	Skeleton,
 	TextLink,
-	useUnsavedGuard,
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -119,7 +118,6 @@ export function BehaviourTab({ sessionId }: { readonly sessionId: string }) {
 		voiceModeDraft !== (voiceExisting?.autoReplyMode ?? "inherit");
 	const dirtyCount =
 		changedPolicyCount + (modelChanged ? 1 : 0) + (personaChanged ? 1 : 0) + (voiceChanged ? 1 : 0);
-	const isDirty = dirtyCount > 0;
 	const invalid = draft ? hasInvalidPolicyDraft(draft) : false;
 
 	const savePolicy = useMutation(
@@ -159,8 +157,8 @@ export function BehaviourTab({ sessionId }: { readonly sessionId: string }) {
 		setVoiceModeDraft(voiceExisting?.autoReplyMode ?? "inherit");
 	};
 
-	const handleSave = async () => {
-		if (!draft || invalid || disconnected) return;
+	const handleSave = async (): Promise<boolean> => {
+		if (!draft || invalid || disconnected) return false;
 		try {
 			if (changedPolicyCount > 0 || modelChanged) {
 				await savePolicy.mutateAsync({
@@ -197,8 +195,10 @@ export function BehaviourTab({ sessionId }: { readonly sessionId: string }) {
 				await queryClient.invalidateQueries({ queryKey: ["plugin-rpc", SPEECH_PLUGIN_ID] });
 			}
 			toast.success(m.policy_saved());
+			return true;
 		} catch (error) {
 			toast.error(m.policy_save_failed(), { description: errorMessage(error) });
+			return false;
 		}
 	};
 
@@ -224,14 +224,6 @@ export function BehaviourTab({ sessionId }: { readonly sessionId: string }) {
 			setMemorySaving(false);
 		}
 	};
-
-	useUnsavedGuard({
-		dirty: isDirty,
-		id: `chat-behaviour:${sessionId}`,
-		label: m.chats_panel_tab_behaviour(),
-		onDiscard: handleDiscard,
-		onSave: handleSave,
-	});
 
 	const overriddenCount = useMemo(() => {
 		if (!draft) return 0;
@@ -388,12 +380,12 @@ export function BehaviourTab({ sessionId }: { readonly sessionId: string }) {
 			</div>
 
 			<SaveBar
-				id={`chat-behaviour:${sessionId}`}
+				name={m.chats_panel_tab_behaviour()}
 				dirtyCount={dirtyCount}
-				disabled={disconnected || invalid}
+				invalid={disconnected || invalid}
 				saving={saving}
 				onDiscard={handleDiscard}
-				onSave={() => void handleSave()}
+				onSave={handleSave}
 			/>
 		</div>
 	);

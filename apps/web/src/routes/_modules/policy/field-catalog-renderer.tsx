@@ -129,25 +129,49 @@ export function PolicyFieldRow({
 		return (
 			<PreferenceRow label={label} hint={hint} modified={modifiedProps} align="start">
 				<div className="flex flex-col items-end gap-1">
-					<NumberInput
-						aria-label={label}
-						size="sm"
-						className="w-32"
-						disabled={disabled}
-						value={displayValue}
-						{...(field.min === undefined ? {} : { min: field.min })}
-						{...(field.max === undefined ? {} : { max: field.max })}
-						{...(field.step === undefined ? {} : { step: field.step })}
-						{...(field.unit === undefined ? {} : { unit: field.unit() })}
-						onValueChange={(next) => {
-							if (next === undefined || !Number.isFinite(next)) {
-								onChange(setPolicyPath(draft, field.key, field.optional ? undefined : Number.NaN));
-								return;
-							}
-							const stored = scale === 1 ? next : Math.round(next / scale);
-							onChange(setPolicyPath(draft, field.key, stored));
-						}}
-					/>
+					{field.optional ? (
+						<Input
+							type="number"
+							aria-label={label}
+							className="w-32"
+							disabled={disabled}
+							value={displayValue === undefined ? "" : String(displayValue)}
+							onValueChange={(raw) => {
+								if (raw.trim().length === 0) {
+									onChange(setPolicyPath(draft, field.key, undefined));
+									return;
+								}
+								const parsed = Number(raw);
+								if (!Number.isFinite(parsed)) {
+									onChange(setPolicyPath(draft, field.key, Number.NaN));
+									return;
+								}
+								const stored = scale === 1 ? parsed : Math.round(parsed / scale);
+								onChange(setPolicyPath(draft, field.key, stored));
+							}}
+						/>
+					) : (
+						<NumberInput
+							aria-label={label}
+							size="sm"
+							className="w-32"
+							disabled={disabled}
+							value={displayValue ?? Number.NaN}
+							unit={field.unit ? field.unit() : ""}
+							invalid={error !== undefined}
+							{...(field.min === undefined ? {} : { min: field.min })}
+							{...(field.max === undefined ? {} : { max: field.max })}
+							{...(field.step === undefined ? {} : { step: field.step })}
+							onValueChange={(next) => {
+								if (!Number.isFinite(next)) {
+									onChange(setPolicyPath(draft, field.key, Number.NaN));
+									return;
+								}
+								const stored = scale === 1 ? next : Math.round(next / scale);
+								onChange(setPolicyPath(draft, field.key, stored));
+							}}
+						/>
+					)}
 					{error ? <p className="text-xs text-destructive">{error}</p> : null}
 				</div>
 			</PreferenceRow>

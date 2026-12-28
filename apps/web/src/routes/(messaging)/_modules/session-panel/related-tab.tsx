@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, MoreHorizontal, Pause, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { PolicyRevision, ScheduleSummary } from "@tsukaima/contracts";
+import type { AgentLinkStatus, PolicyRevision, ScheduleSummary } from "@tsukaima/contracts";
 import {
 	ConfirmDialog,
 	ErrorState,
@@ -210,15 +210,15 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 					</SectionLabel>
 					<ul className="space-y-1">
 						{linkedAgents.map((agent) => {
-							const status = statusFromAgentLink(agent.status);
+							const status = statusFromAgentLink(agent.status as AgentLinkStatus);
 							return (
 								<li key={agent.id}>
 									<Link
-										params={{ sessionId: agent.childSessionId }}
+										params={{ sessionId: agent.sessionId }}
 										to="/chat/$sessionId"
 										className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-hover"
 									>
-										<span className="min-w-0 flex-1 truncate text-ink">{agent.label}</span>
+										<span className="min-w-0 flex-1 truncate text-ink">{agent.title}</span>
 										<StatusBadge state={status.state} label={status.label} />
 									</Link>
 								</li>
@@ -249,10 +249,11 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 						</p>
 						<div className="grid grid-cols-3 gap-1.5">
 							{mediaItems.slice(0, 6).map((item) => (
-								<Link
+								<a
 									key={item.id}
-									params={{ mediaId: item.id }}
-									to="/library/media/$mediaId"
+									href={runtimeUrl(`/media/${encodeURIComponent(item.id)}`)}
+									target="_blank"
+									rel="noopener noreferrer"
 									className="aspect-square overflow-hidden rounded-lg border border-border bg-sunk"
 								>
 									<img
@@ -261,7 +262,7 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 										loading="lazy"
 										className="size-full object-cover"
 									/>
-								</Link>
+								</a>
 							))}
 						</div>
 					</div>
@@ -326,7 +327,7 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 							>
 								<div className="flex items-center justify-between gap-2">
 									<span className="font-medium text-ink">
-										{m.chats_related_revision_title({ version: revision.version })}
+										{m.chats_related_revision_title({ version: revisions.length - index })}
 									</span>
 									<span className="flex items-center gap-1.5">
 										{revision.isActive ? <Tag>{m.policy_revision_active()}</Tag> : null}
@@ -356,7 +357,7 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 				confirmDisabled={disconnected}
 				onConfirm={() => {
 					if (cancelTarget === null) return;
-					cancelSchedule.mutate({ scheduleId: cancelTarget.id });
+					cancelSchedule.mutate({ confirm: true, scheduleId: cancelTarget.id });
 				}}
 			/>
 		</div>
