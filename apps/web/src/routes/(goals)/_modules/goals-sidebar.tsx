@@ -72,7 +72,7 @@ export function GoalsSidebar({
 					<button
 						type="button"
 						onClick={() => {
-							void navigate({ to: "/goals" });
+							void navigate({ to: "/tasks/goals" });
 							onNavigate?.();
 						}}
 						aria-label={m.goals_new()}
@@ -117,7 +117,7 @@ export function GoalsSidebar({
 								key={goal.id}
 								type="button"
 								onClick={() => {
-									void navigate({ params: { goalId: goal.id }, to: "/goals/$goalId" });
+									void navigate({ params: { goalId: goal.id }, to: "/tasks/goals/$goalId" });
 									onNavigate?.();
 								}}
 								className={cn(

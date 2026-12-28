@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { GoalsIndexPage } from "../_modules/goals-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(goals)/goals/")({
-	component: GoalsIndexPage,
+	beforeLoad: ({ search }) => {
+		throw redirect({ replace: true, search, to: "/tasks/goals" });
+	},
 });

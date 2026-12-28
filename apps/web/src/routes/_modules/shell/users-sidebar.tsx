@@ -68,7 +68,7 @@ export function UsersSidebar({
 									description={user.identities[0]?.externalId ?? user.id}
 									render={
 										<Link
-											to="/users/$userId"
+											to="/contacts/people/$userId"
 											params={{ userId: user.id }}
 											onClick={onNavigate}
 										/>

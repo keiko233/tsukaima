@@ -70,7 +70,7 @@ Never edit an already-applied migration or its snapshot. Add a new migration ins
   `docs/operations/privacy.md`.
 - Keep optional fields compatible with `exactOptionalPropertyTypes`.
 - When a wire field changes, update `packages/contracts` and every consumer together.
-- WebUI copy lives in both `apps/web/messages/en.json` and `apps/web/messages/zh-cn.json`.
+- WebUI copy lives in both `en.json` and `zh-cn.json` under `apps/web/messages/<section>/` (new or changed section keys, prefixed with `<section>_`) or the existing root files `apps/web/messages/en.json` and `apps/web/messages/zh-cn.json`.
 
 ## Architectural Constraints
 

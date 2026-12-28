@@ -22,7 +22,7 @@ function ChatSessionRoute() {
 	if (isGoal) {
 		const goal = goals.data?.[0];
 		if (goal !== undefined) {
-			return <Navigate params={{ goalId: goal.id }} replace to="/goals/$goalId" />;
+			return <Navigate params={{ goalId: goal.id }} replace to="/tasks/goals/$goalId" />;
 		}
 		if (goals.isPending) {
 			return (
@@ -31,7 +31,7 @@ function ChatSessionRoute() {
 				</div>
 			);
 		}
-		return <Navigate replace to="/goals" />;
+		return <Navigate replace to="/tasks/goals" />;
 	}
 	return <ChatPage sessionId={sessionId} />;
 }

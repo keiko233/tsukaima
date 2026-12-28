@@ -1,11 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { UserDetailPage } from "../_modules/directory/user-detail-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(directory)/users/$userId")({
-	component: UserDetailRoute,
+	beforeLoad: ({ params, search }) => {
+		throw redirect({
+			params: { userId: params.userId },
+			replace: true,
+			search,
+			to: "/contacts/people/$userId",
+		});
+	},
 });
-
-function UserDetailRoute() {
-	const { userId } = Route.useParams();
-	return <UserDetailPage userId={userId} />;
-}

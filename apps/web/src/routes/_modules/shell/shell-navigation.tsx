@@ -15,3 +15,21 @@ export const ShellNavigationContext = createContext<ShellNavigation>({
 export function useShellNavigation(): ShellNavigation {
 	return useContext(ShellNavigationContext);
 }
+
+export interface ShellActions {
+	logsOpen: boolean;
+	openPalette: () => void;
+	setLogsOpen: (open: boolean) => void;
+	toggleLogs: () => void;
+}
+
+export const ShellActionsContext = createContext<ShellActions>({
+	logsOpen: false,
+	openPalette: () => {},
+	setLogsOpen: () => {},
+	toggleLogs: () => {},
+});
+
+export function useShellActions(): ShellActions {
+	return useContext(ShellActionsContext);
+}

@@ -1,11 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { RequestDetailPage } from "../_modules/directory/request-detail-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(directory)/requests/$requestId")({
-	component: RequestDetailRoute,
+	beforeLoad: ({ params, search }) => {
+		throw redirect({
+			params: { requestId: params.requestId },
+			replace: true,
+			search,
+			to: "/contacts/requests/$requestId",
+		});
+	},
 });
-
-function RequestDetailRoute() {
-	const { requestId } = Route.useParams();
-	return <RequestDetailPage requestId={requestId} />;
-}

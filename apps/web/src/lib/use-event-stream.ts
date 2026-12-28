@@ -3,7 +3,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { liveEventSchema, type LiveEvent } from "@tsukaima/contracts";
 import type { PluginRow } from "@tsukaima/contracts";
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { orpc } from "./api";
 import { setLiveBaseline } from "./live-baseline-store";
 import { invalidateMessageLists, refreshMessageInCache } from "./message-cache";
@@ -12,6 +12,56 @@ import { runtimeUrl } from "./runtime-url";
 import { publishSessionStreamEvent } from "./tanstack-ai/session-stream-bus";
 
 const EVENT_STREAM_URL = runtimeUrl("/events/stream");
+const DISCONNECT_DELAY_MS = 3_000;
+
+export interface ConnectionState {
+	readonly connected: boolean;
+	readonly disconnected: boolean;
+	readonly lastEventAt: string | null;
+	readonly retry: () => void;
+}
+
+const listeners = new Set<() => void>();
+let currentRetry: () => void = () => {};
+let snapshotState: ConnectionState = {
+	connected: true,
+	disconnected: false,
+	lastEventAt: null,
+	retry: () => currentRetry(),
+};
+
+function setConnectionState(
+	partial: Partial<Pick<ConnectionState, "connected" | "lastEventAt">>,
+): void {
+	const nextConnected = partial.connected ?? snapshotState.connected;
+	const nextLastEventAt =
+		partial.lastEventAt === undefined ? snapshotState.lastEventAt : partial.lastEventAt;
+	if (nextConnected === snapshotState.connected && nextLastEventAt === snapshotState.lastEventAt) {
+		return;
+	}
+	snapshotState = {
+		connected: nextConnected,
+		disconnected: !nextConnected,
+		lastEventAt: nextLastEventAt,
+		retry: () => currentRetry(),
+	};
+	for (const listener of listeners) listener();
+}
+
+function subscribeConnection(listener: () => void): () => void {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+}
+
+function getConnectionSnapshot(): ConnectionState {
+	return snapshotState;
+}
+
+export function useConnection(): ConnectionState {
+	return useSyncExternalStore(subscribeConnection, getConnectionSnapshot, getConnectionSnapshot);
+}
 
 const EVENT_TYPES = [
 	"snapshot",
@@ -29,6 +79,8 @@ const EVENT_TYPES = [
 	"workspace.status",
 	"goal.updated",
 	"agent_task.updated",
+	"inbox.changed",
+	"queue.changed",
 ] as const;
 
 function refreshConversation(queryClient: QueryClient): void {
@@ -58,6 +110,7 @@ function refreshSnapshot(queryClient: QueryClient): void {
 		queryClient.invalidateQueries({ queryKey: orpc.admin.groups.key() }),
 		queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() }),
 		queryClient.invalidateQueries({ queryKey: orpc.admin.tasks.key() }),
+		queryClient.invalidateQueries({ queryKey: orpc.admin.inbox.key() }),
 		invalidateMessageLists(queryClient),
 	]);
 }
@@ -73,6 +126,7 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			void Promise.all([
 				queryClient.invalidateQueries({ queryKey: orpc.admin.diagnostics.status.queryKey() }),
 				queryClient.invalidateQueries({ queryKey: orpc.admin.requests.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.inbox.key() }),
 			]);
 			return;
 		case "message.received":
@@ -123,10 +177,27 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			void queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
 			return;
 		case "goal.updated":
-			void queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
+			void Promise.all([
+				queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.inbox.key() }),
+			]);
 			return;
 		case "agent_task.updated":
-			void queryClient.invalidateQueries({ queryKey: orpc.admin.tasks.key() });
+			void Promise.all([
+				queryClient.invalidateQueries({ queryKey: orpc.admin.tasks.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.inbox.key() }),
+			]);
+			return;
+		case "inbox.changed":
+			void Promise.all([
+				queryClient.invalidateQueries({ queryKey: orpc.admin.inbox.key() }),
+				queryClient.invalidateQueries({ queryKey: orpc.admin.requests.key() }),
+			]);
+			return;
+		case "queue.changed":
+			void queryClient.invalidateQueries({
+				queryKey: orpc.admin.sessions.queue.key({ input: { sessionId: event.sessionId } }),
+			});
 			return;
 		case "tools.changed":
 			void Promise.all([
@@ -168,10 +239,16 @@ function parseEvent(event: Event): LiveEvent | null {
 	}
 }
 
-function createEventHandler(queryClient: QueryClient): (event: Event) => void {
+function createEventHandler(
+	queryClient: QueryClient,
+	onEvent: (event: LiveEvent) => void,
+): (event: Event) => void {
 	return (event) => {
 		const parsed = parseEvent(event);
-		if (parsed !== null) applyLiveEvent(queryClient, parsed);
+		if (parsed !== null) {
+			onEvent(parsed);
+			applyLiveEvent(queryClient, parsed);
+		}
 	};
 }
 
@@ -184,16 +261,72 @@ export function useEventStream(enabled: boolean): void {
 	const queryClient = useQueryClient();
 
 	useEffect(() => {
-		if (!enabled) return;
-		const source = new EventSource(EVENT_STREAM_URL, { withCredentials: true });
-		const handlers = EVENT_TYPES.map((type) => {
-			const handler = createEventHandler(queryClient);
-			source.addEventListener(type, handler);
-			return [type, handler] as const;
-		});
-		return () => {
+		if (!enabled) {
+			setConnectionState({ connected: true });
+			currentRetry = () => {};
+			return;
+		}
+		let source: EventSource | null = null;
+		let handlers: (readonly [string, (event: Event) => void])[] = [];
+		let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+		let disposed = false;
+
+		const clearDisconnectTimer = () => {
+			if (disconnectTimer !== null) {
+				clearTimeout(disconnectTimer);
+				disconnectTimer = null;
+			}
+		};
+
+		const handleError = () => {
+			if (disposed || disconnectTimer !== null) return;
+			disconnectTimer = setTimeout(() => {
+				disconnectTimer = null;
+				if (!disposed) setConnectionState({ connected: false });
+			}, DISCONNECT_DELAY_MS);
+		};
+
+		const handleEvent = (event: LiveEvent) => {
+			if (event.type === "snapshot") {
+				clearDisconnectTimer();
+				setConnectionState({ connected: true, lastEventAt: event.timestamp });
+				return;
+			}
+			setConnectionState({ lastEventAt: event.timestamp });
+		};
+
+		const cleanupSource = () => {
+			if (source === null) return;
 			for (const [type, handler] of handlers) source.removeEventListener(type, handler);
+			source.removeEventListener("error", handleError);
 			source.close();
+			source = null;
+			handlers = [];
+		};
+
+		const connect = () => {
+			if (disposed) return;
+			cleanupSource();
+			clearDisconnectTimer();
+			const nextSource = new EventSource(EVENT_STREAM_URL, { withCredentials: true });
+			const nextHandlers = EVENT_TYPES.map((type) => {
+				const handler = createEventHandler(queryClient, handleEvent);
+				nextSource.addEventListener(type, handler);
+				return [type, handler] as const;
+			});
+			nextSource.addEventListener("error", handleError);
+			source = nextSource;
+			handlers = nextHandlers;
+		};
+
+		currentRetry = connect;
+		connect();
+
+		return () => {
+			disposed = true;
+			clearDisconnectTimer();
+			cleanupSource();
+			currentRetry = () => {};
 		};
 	}, [enabled, queryClient]);
 }

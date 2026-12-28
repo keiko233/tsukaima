@@ -1,18 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Inbox } from "lucide-react";
-import { m } from "@/paraglide/messages";
-import { DirectoryEmptyState } from "../_modules/directory/directory-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(directory)/requests/")({
-	component: RequestsIndexRoute,
+	beforeLoad: ({ search }) => {
+		throw redirect({ replace: true, search: { ...search, kind: "request" }, to: "/inbox" });
+	},
 });
-
-function RequestsIndexRoute() {
-	return (
-		<DirectoryEmptyState
-			description={m.requests_select_description()}
-			icon={Inbox}
-			title={m.requests_select_title()}
-		/>
-	);
-}

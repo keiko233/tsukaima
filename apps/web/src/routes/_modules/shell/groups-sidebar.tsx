@@ -64,7 +64,7 @@ export function GroupsSidebar({
 									meta={formatTimestamp(group.updatedAt)}
 									render={
 										<Link
-											to="/groups/$groupId"
+											to="/contacts/groups/$groupId"
 											params={{ groupId: group.id }}
 											onClick={onNavigate}
 										/>

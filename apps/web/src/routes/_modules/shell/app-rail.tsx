@@ -1,159 +1,54 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import {
-	Brain,
-	CalendarClock,
-	Inbox,
-	MessageSquare,
-	MoreHorizontal,
-	Puzzle,
-	Settings,
-	SquareTerminal,
-	Target,
-	Terminal,
-	Users,
-	UsersRound,
-	type LucideIcon,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Menu, MenuContent, MenuTrigger, usePublishBottomChromeHeight } from "@tsukaima/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { Search } from "lucide-react";
+import { useMemo } from "react";
+import { IconButton, Tooltip } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
-import { authClient, authSessionQueryKey, authSessionQueryOptions } from "@/lib/auth";
 import { usePinnedPlugins } from "@/lib/pinned-plugins";
-import { applyTheme, getInitialTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { m } from "@/paraglide/messages";
 import { pluginRailIcon } from "../../(system)/_modules/plugin-groups";
-import { LogPanel } from "./log-panel";
-import { MoreMenu } from "./more-menu";
+import { BOTTOM_DESTINATIONS, PRIMARY_DESTINATIONS, type Destination } from "./destinations";
 import { PluginPanelIconGlyph } from "./plugin-icon";
+import { useShellActions } from "./shell-navigation";
 
-type RailDestination =
-	| "/"
-	| "/groups"
-	| "/memories"
-	| "/plugins"
-	| "/requests"
-	| "/settings"
-	| "/goals"
-	| "/tasks"
-	| "/users"
-	| "/workspace";
+const RAIL_ITEM_BASE =
+	"relative flex h-13 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const RAIL_ACTIVE = "bg-card text-accent-ink shadow-raised";
+const RAIL_INACTIVE = "text-muted-foreground hover:bg-hover hover:text-ink";
 
-const RAIL_ITEM_CLASS =
-	"relative grid size-9 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-line2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring";
-const RAIL_ACTIVE_CLASS = "bg-line2 text-ink";
-
-const TAB_ITEM_CLASS =
-	"relative flex min-h-11 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-function destinationActive(destination: RailDestination, pathname: string): boolean {
-	if (destination === "/") return pathname === "/" || pathname.startsWith("/chat/");
-	if (destination === "/workspace") {
-		return pathname === "/workspace" || pathname.startsWith("/workspace/");
-	}
-	return pathname === destination || pathname.startsWith(`${destination}/`);
+function formatInboxBadge(count: number): string {
+	return count > 99 ? "99+" : String(count);
 }
 
-function RailBadge({ count }: { count: number }) {
-	if (count <= 0) return null;
-	return (
-		<span className="absolute -top-0.5 -right-1 grid min-w-3.5 place-items-center rounded-full bg-ink px-1 font-mono text-xs leading-3.5 tabular-nums text-background">
-			{count > 99 ? "99+" : count}
-		</span>
-	);
-}
-
-function OverdueDot() {
-	return (
-		<span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-warning" />
-	);
-}
-
-function RailButton({
-	active = false,
-	icon: Icon,
-	label,
-	onClick,
-	pressed,
+function RailDestinationLink({
+	destination,
+	pathname,
 }: {
-	active?: boolean;
-	icon: LucideIcon;
-	label: string;
-	onClick: () => void;
-	pressed?: boolean;
+	readonly destination: Destination;
+	readonly pathname: string;
 }) {
-	return (
-		<button
-			type="button"
-			aria-label={label}
-			aria-pressed={pressed}
-			title={label}
-			onClick={onClick}
-			className={cn(RAIL_ITEM_CLASS, active && RAIL_ACTIVE_CLASS)}
-		>
-			<Icon className="size-[18px]" aria-hidden="true" />
-		</button>
-	);
-}
+	const Icon = destination.icon;
+	const active = destination.match(pathname);
+	const label = destination.label();
+	const badge = destination.useBadge ? destination.useBadge() : 0;
 
-function RailLink({
-	active,
-	badge,
-	icon,
-	label,
-	overdue = false,
-	to,
-}: {
-	active: boolean;
-	badge?: number;
-	icon: LucideIcon;
-	label: string;
-	overdue?: boolean;
-	to: RailDestination;
-}) {
-	const Icon = icon;
 	return (
 		<Link
-			to={to}
+			{...destination.to}
 			aria-current={active ? "page" : undefined}
-			aria-label={label}
-			title={label}
-			className={cn(RAIL_ITEM_CLASS, active && RAIL_ACTIVE_CLASS)}
+			className={cn(RAIL_ITEM_BASE, active ? RAIL_ACTIVE : RAIL_INACTIVE)}
 		>
-			<Icon className="size-[18px]" aria-hidden="true" />
-			{badge === undefined ? null : <RailBadge count={badge} />}
-			{overdue ? <OverdueDot /> : null}
-		</Link>
-	);
-}
-
-function TabLink({
-	active,
-	badge,
-	icon: Icon,
-	label,
-	to,
-}: {
-	active: boolean;
-	badge?: number;
-	icon: LucideIcon;
-	label: string;
-	to: RailDestination;
-}) {
-	return (
-		<Link
-			to={to}
-			aria-current={active ? "page" : undefined}
-			className={cn(TAB_ITEM_CLASS, active && "text-ink")}
-		>
-			<Icon className="size-5" aria-hidden="true" />
-			{label}
-			{badge !== undefined && badge > 0 ? (
-				<span className="absolute top-1.5 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-xs text-background">
-					{badge > 99 ? "99+" : badge}
+			<Icon className="size-5 shrink-0" aria-hidden="true" />
+			<span className="max-w-full truncate px-1">{label}</span>
+			{badge > 0 ? (
+				<span
+					aria-label={String(badge)}
+					className="absolute top-1 right-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warning px-1 text-xs font-semibold text-background tabular-nums"
+				>
+					{formatInboxBadge(badge)}
 				</span>
 			) : null}
 		</Link>
@@ -161,265 +56,102 @@ function TabLink({
 }
 
 /**
- * Primary navigation. At >=768px a vertical rail; below that a bottom tab bar (the shell decides
- * via `variant`). Both share the badge queries, log panel and "More" menu. The rail owns its own
- * scroll: when a short viewport cannot fit both groups, focusing a hidden destination scrolls
- * the rail instead of the shell, which must stay fixed.
+ * 64px labelled desktop navigation rail (IA-01..07, P-SH-07..10).
+ * Owns its own vertical scroll so short viewports never scroll the outer shell (P-SH-24).
  */
-export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
+export function AppRail() {
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
-	const navigate = useNavigate();
-	const queryClient = useQueryClient();
-	const [logsOpen, setLogsOpen] = useState(false);
-	const [moreOpen, setMoreOpen] = useState(false);
-	const [theme, setTheme] = useState<Theme>(() => getInitialTheme());
-	const session = useQuery(authSessionQueryOptions());
-	const pendingRequests = useQuery(
-		orpc.admin.requests.list.queryOptions({ input: { status: "pending" } }),
-	);
-	const scheduleSummary = useQuery(orpc.admin.schedules.summary.queryOptions({ input: {} }));
+	const { openPalette } = useShellActions();
 	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
 	const pinnedIds = usePinnedPlugins();
+
 	const pinnedPlugins = useMemo(() => {
+		if (pluginsQuery.isError || pluginsQuery.isPending) return [];
 		const list = pluginsQuery.data ?? [];
 		return pinnedIds
 			.map((id) => list.find((plugin) => plugin.id === id && plugin.enabled === 1))
 			.filter((plugin): plugin is NonNullable<typeof plugin> => plugin !== undefined);
-	}, [pinnedIds, pluginsQuery.data]);
-	const pendingCount = pendingRequests.data?.length ?? 0;
-	const hasOverdue = (scheduleSummary.data?.overdue ?? 0) > 0;
-	const signOut = useMutation({
-		mutationFn: async () => {
-			const { error } = await authClient.signOut();
-			if (error !== null) throw error;
-		},
-		onSuccess: async () => {
-			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: authSessionQueryKey }),
-				queryClient.invalidateQueries({ queryKey: orpc.auth.status.queryKey() }),
-			]);
-			void navigate({ replace: true, to: "/login" });
-		},
-	});
+	}, [pinnedIds, pluginsQuery.data, pluginsQuery.isError, pluginsQuery.isPending]);
 
-	const toggleTheme = () => {
-		const next = theme === "dark" ? "light" : "dark";
-		setTheme(next);
-		applyTheme(next);
-	};
-
-	useEffect(() => subscribeTheme(() => setTheme(getInitialTheme())), []);
-
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (!(event.ctrlKey || event.metaKey) || event.key !== "`") return;
-			event.preventDefault();
-			setLogsOpen((value) => !value);
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, []);
-
-	const tabs = variant === "tabs";
-	const tabBarRef = useRef<HTMLElement>(null);
-	usePublishBottomChromeHeight("tab-bar", tabBarRef, tabs);
 	const activePinnedId = pinnedPlugins.find(
 		(plugin) =>
 			pathname === `/plugins/${plugin.id}` || pathname.startsWith(`/plugins/${plugin.id}/`),
 	)?.id;
-	const moreContent = (
-		<MenuContent side={tabs ? "top" : "right"} align="end" title={m.nav_more()}>
-			<MoreMenu
-				compact={tabs}
-				onSignOut={() => signOut.mutate()}
-				onToggleLogs={() => setLogsOpen((value) => !value)}
-				onToggleTheme={toggleTheme}
-				signingOut={signOut.isPending}
-				theme={theme}
-				username={session.data?.user.username ?? session.data?.user.name}
-			/>
-		</MenuContent>
-	);
 
 	return (
-		<>
-			{tabs ? (
-				<nav
-					ref={tabBarRef}
+		<nav
+			aria-label={m.shell_main_nav()}
+			className="scrollbar-hide flex h-full w-rail shrink-0 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto border-r border-border bg-rail py-3"
+		>
+			<Tooltip content="Tsukaima" side="right">
+				<Link
+					to="/"
 					aria-label="Tsukaima"
-					className="grid h-16 shrink-0 grid-cols-5 border-t border-border bg-rail"
+					className="mb-1 grid size-8 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 				>
-					<TabLink
-						active={destinationActive("/", pathname)}
-						icon={MessageSquare}
-						label={m.tab_chats()}
-						to="/"
+					<img
+						src="/brand/tsukaima-square.svg"
+						alt=""
+						className="size-8 rounded-lg"
+						width={32}
+						height={32}
 					/>
-					<TabLink
-						active={destinationActive("/workspace", pathname)}
-						icon={SquareTerminal}
-						label={m.tab_workspace()}
-						to="/workspace"
-					/>
-					<TabLink
-						active={destinationActive("/tasks", pathname)}
-						icon={CalendarClock}
-						label={m.tab_tasks()}
-						to="/tasks"
-					/>
-					<TabLink
-						active={destinationActive("/plugins", pathname)}
-						icon={Puzzle}
-						label={m.nav_plugins()}
-						to="/plugins"
-					/>
-					<Menu open={moreOpen} onOpenChange={setMoreOpen}>
-						<MenuTrigger
-							aria-label={m.nav_more_short()}
-							className={cn(TAB_ITEM_CLASS, moreOpen && "text-ink")}
-						>
-							<MoreHorizontal className="size-5" aria-hidden="true" />
-							{m.nav_more_short()}
-						</MenuTrigger>
-						{moreContent}
-					</Menu>
-				</nav>
-			) : (
-				<nav
-					aria-label="Tsukaima"
-					className="scrollbar-hide flex h-full w-[52px] shrink-0 flex-col items-center overflow-x-hidden overflow-y-auto border-r border-border bg-rail py-2"
-				>
-					<Link
-						to="/"
-						aria-label="Tsukaima"
-						title="Tsukaima"
-						className="grid size-8 shrink-0 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
-					>
-						<img
-							src="/brand/tsukaima-square.svg"
-							alt=""
-							className="size-8"
-							width={32}
-							height={32}
-						/>
-					</Link>
+				</Link>
+			</Tooltip>
 
-					<div className="scrollbar-hide mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto">
-						<RailLink
-							active={destinationActive("/", pathname)}
-							icon={MessageSquare}
-							label={m.tab_chats()}
-							to="/"
-						/>
-						<RailLink
-							active={destinationActive("/workspace", pathname)}
-							icon={SquareTerminal}
-							label={m.tab_workspace()}
-							to="/workspace"
-						/>
-						<RailLink
-							active={destinationActive("/goals", pathname)}
-							icon={Target}
-							label={m.tab_goals()}
-							to="/goals"
-						/>
-						<RailLink
-							active={destinationActive("/tasks", pathname)}
-							icon={CalendarClock}
-							label={m.tab_tasks()}
-							overdue={hasOverdue}
-							to="/tasks"
-						/>
-						<RailLink
-							active={destinationActive("/users", pathname)}
-							icon={UsersRound}
-							label={m.tab_users()}
-							to="/users"
-						/>
-						<RailLink
-							active={destinationActive("/groups", pathname)}
-							icon={Users}
-							label={m.tab_groups()}
-							to="/groups"
-						/>
-						<RailLink
-							active={destinationActive("/requests", pathname)}
-							badge={pendingCount}
-							icon={Inbox}
-							label={m.tab_requests()}
-							to="/requests"
-						/>
-						<RailLink
-							active={destinationActive("/memories", pathname)}
-							icon={Brain}
-							label={m.nav_memories()}
-							to="/memories"
-						/>
-						<RailLink
-							active={destinationActive("/plugins", pathname) && activePinnedId === undefined}
-							icon={Puzzle}
-							label={m.nav_plugins()}
-							to="/plugins"
-						/>
+			<IconButton
+				label={m.shell_search_tooltip()}
+				icon={<Search className="size-5" aria-hidden="true" />}
+				onClick={openPalette}
+				className="h-11 w-14 shrink-0 rounded-lg text-muted-foreground hover:bg-hover hover:text-ink"
+			/>
 
-						{pinnedPlugins.length > 0 ? (
-							<>
-								<div aria-hidden="true" className="my-1.5 h-px w-5 shrink-0 bg-border" />
-								{pinnedPlugins.map((plugin) => {
-									const active = activePinnedId === plugin.id;
-									return (
-										<Link
-											key={plugin.id}
-											to="/plugins/$pluginId"
-											params={{ pluginId: plugin.id }}
-											aria-current={active ? "page" : undefined}
-											aria-label={plugin.name}
-											title={plugin.name}
-											className={cn(RAIL_ITEM_CLASS, active && RAIL_ACTIVE_CLASS)}
-										>
-											<PluginPanelIconGlyph
-												className="size-[18px]"
-												icon={pluginRailIcon(plugin.id)}
-											/>
-											<span
-												aria-hidden="true"
-												className="absolute right-1 bottom-1 size-1.5 rounded-full bg-success"
-											/>
-										</Link>
-									);
-								})}
-							</>
-						) : null}
-					</div>
+			<div className="flex w-full flex-col items-center gap-1">
+				{PRIMARY_DESTINATIONS.map((destination) => (
+					<RailDestinationLink
+						key={destination.id}
+						destination={destination}
+						pathname={pathname}
+					/>
+				))}
+			</div>
 
-					<div className="mt-1 flex w-full shrink-0 flex-col items-center gap-1">
-						<RailLink
-							active={destinationActive("/settings", pathname)}
-							icon={Settings}
-							label={m.nav_settings()}
-							to="/settings"
-						/>
-						<RailButton
-							active={logsOpen}
-							icon={Terminal}
-							label={`${m.logs_title()} (${m.logs_shortcut()})`}
-							onClick={() => setLogsOpen((value) => !value)}
-							pressed={logsOpen}
-						/>
-						<Menu open={moreOpen} onOpenChange={setMoreOpen}>
-							<MenuTrigger
-								aria-label={m.nav_more()}
-								title={m.nav_more()}
-								className={cn(RAIL_ITEM_CLASS, moreOpen && RAIL_ACTIVE_CLASS)}
+			<div className="mt-auto flex w-full shrink-0 flex-col items-center gap-1 pt-2">
+				{pinnedPlugins.map((plugin) => {
+					const active = activePinnedId === plugin.id;
+					const shortLabel =
+						plugin.id === "device-control" ? m.shell_plugin_devices_label() : plugin.name;
+					return (
+						<Tooltip key={plugin.id} content={plugin.name} side="right">
+							<Link
+								to="/plugins/$pluginId"
+								params={{ pluginId: plugin.id }}
+								aria-current={active ? "page" : undefined}
+								aria-label={plugin.name}
+								className={cn(RAIL_ITEM_BASE, active ? RAIL_ACTIVE : RAIL_INACTIVE)}
 							>
-								<MoreHorizontal className="size-[18px]" aria-hidden="true" />
-							</MenuTrigger>
-							{moreContent}
-						</Menu>
-					</div>
-				</nav>
-			)}
-			<LogPanel open={logsOpen} onClose={() => setLogsOpen(false)} />
-		</>
+								<PluginPanelIconGlyph
+									className="size-5 shrink-0"
+									icon={pluginRailIcon(plugin.id)}
+								/>
+								<span className="max-w-full truncate px-1">{shortLabel}</span>
+							</Link>
+						</Tooltip>
+					);
+				})}
+
+				{BOTTOM_DESTINATIONS.map((destination) => {
+					const effectivePathname =
+						destination.id === "plugins" && activePinnedId !== undefined ? "" : pathname;
+					return (
+						<RailDestinationLink
+							key={destination.id}
+							destination={destination}
+							pathname={effectivePathname}
+						/>
+					);
+				})}
+			</div>
+		</nav>
 	);
 }

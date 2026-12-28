@@ -1,18 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { UsersRound } from "lucide-react";
-import { m } from "@/paraglide/messages";
-import { DirectoryEmptyState } from "../_modules/directory/directory-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(directory)/users/")({
-	component: UsersIndexRoute,
+	beforeLoad: ({ search }) => {
+		throw redirect({ replace: true, search: { ...search, filter: "people" }, to: "/contacts" });
+	},
 });
-
-function UsersIndexRoute() {
-	return (
-		<DirectoryEmptyState
-			description={m.users_select_description()}
-			icon={UsersRound}
-			title={m.users_select_title()}
-		/>
-	);
-}

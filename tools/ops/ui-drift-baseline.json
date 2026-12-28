@@ -38,7 +38,6 @@
 	"apps/web/src/routes/(tasks)/_modules/tasks-page.tsx": {"F-DR-05": 11},
 	"apps/web/src/routes/_modules/policy/conversation-policy-fields.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/policy/policy-field-controls.tsx": {"F-DR-05": 3},
-	"apps/web/src/routes/_modules/shell/app-rail.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/shell/chat-sidebar.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/shell/chat-tree.tsx": {"F-DR-05": 3},
 	"apps/web/src/routes/_modules/shell/plugins-sidebar.tsx": {"F-DR-05": 1},

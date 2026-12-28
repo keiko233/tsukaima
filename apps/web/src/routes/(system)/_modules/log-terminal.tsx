@@ -139,7 +139,7 @@ export function LogTerminal({ className, emptyLabel, entries, follow }: LogTermi
 								<span
 									key={entry.id}
 									data-level={entry.level}
-									className="block min-h-5 whitespace-pre px-3 hover:bg-ink/[0.035]"
+									className="block min-h-5 whitespace-pre px-3 hover:bg-hover"
 								>
 									{line === undefined
 										? entry.text
