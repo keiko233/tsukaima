@@ -9,6 +9,11 @@ test.describe("settings sections", () => {
 		await expect(page).toHaveURL(/\/settings\/models$/u);
 		const settingsNav = page.getByRole("navigation", { name: "Settings" });
 		await expect(settingsNav).toBeVisible();
+		await expect(page.getByRole("heading", { level: 1, name: "Models" })).toBeVisible();
+		await expect(page.getByText("Changes apply at once")).toBeVisible();
+		await expect(page.getByText("Since server start")).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Providers" })).toBeVisible();
+		await expect(page.getByRole("link", { name: "Add provider" }).first()).toBeVisible();
 
 		for (const section of [
 			{ heading: "Session defaults", path: "/settings/sessions" },
@@ -23,14 +28,90 @@ test.describe("settings sections", () => {
 		}
 
 		await expect(page.getByText("Current version", { exact: true })).toBeVisible();
-		await expect(page.getByText("Upstream version", { exact: true })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Check for updates" })).toBeVisible();
-		await expect(page.getByRole("heading", { name: "Upgrade history" })).toBeVisible();
-		await expect(page.getByText("No upgrades have been started yet.").first()).toBeVisible();
 		await expect(page.getByRole("button", { name: "Open logs" })).toBeVisible();
 		await expect(page.locator("body")).not.toContainText("500");
 		await expect(page.locator("body")).not.toContainText("Internal Server Error");
+	});
 
-		expect(new URL(page.url()).pathname).toBe("/settings/system");
+	test("sidebar search matches field labels and shows empty message (P-SE-01)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/models");
+		const search = page.getByRole("searchbox", { name: "Search settings" });
+		await search.fill("gate");
+		const settingsNav = page.getByRole("navigation", { name: "Settings" });
+		await expect(settingsNav.getByText("Conversation gate model")).toBeVisible();
+		await search.fill("nonexistent-setting-xyz");
+		await expect(settingsNav.getByText("No setting matches")).toBeVisible();
+		await search.press("Escape");
+		await expect(settingsNav.getByRole("link", { name: "Models", exact: true })).toBeVisible();
+	});
+
+	test("new provider route shows draft SaveBar and secret-safe API key note (P-SE-13)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/models/providers/new");
+		await expect(page.getByRole("heading", { level: 1, name: "Add provider" })).toBeVisible();
+		await expect(
+			page.getByText("Stored on the server only; it is never shown again."),
+		).toBeVisible();
+		await expect(page.getByRole("button", { name: "Save and apply" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Discard" })).toBeVisible();
+	});
+
+	test("appearance theme and run detail survive reload (P-SE-45, P-SE-46)", async ({ page }) => {
+		await openAuthenticatedPage(page, "/settings/appearance");
+		await expect(page.getByText("Only this browser")).toBeVisible();
+
+		await page.getByRole("radio", { name: "Dark" }).click();
+		await expect(page.locator("html")).toHaveClass(/dark/u);
+		await page.getByRole("radio", { name: "Collapsed" }).click();
+
+		await page.reload();
+		await expect(page.locator("html")).toHaveClass(/dark/u);
+		await expect(page.getByRole("radio", { name: "Collapsed" })).toHaveAttribute(
+			"aria-checked",
+			"true",
+		);
+
+		// Restore defaults so later tests stay clean.
+		await page.getByRole("radio", { name: "System" }).click();
+		await page.getByRole("radio", { name: "Expanded" }).click();
+	});
+
+	test("old settings URLs redirect to v2 destinations (P-SE-44)", async ({ page }) => {
+		await openAuthenticatedPage(page, "/settings/general");
+		await expect(page).toHaveURL(/\/settings\/appearance$/u);
+	});
+});
+
+test.describe("settings compact mobile", () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	test("shows list at /settings and back button on /settings/models without horizontal overflow (P-SE-14)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings");
+		await expect(page).toHaveURL(/\/settings$/u);
+		const nav = page.getByRole("navigation", { name: "Settings" });
+		await expect(nav).toBeVisible();
+		await nav.getByRole("link", { name: "Models", exact: true }).click();
+		await expect(page).toHaveURL(/\/settings\/models$/u);
+		await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
+		const overflow = await page.evaluate(() => {
+			const el = (
+				globalThis as unknown as {
+					readonly document: {
+						readonly documentElement: {
+							readonly clientWidth: number;
+							readonly scrollWidth: number;
+						};
+					};
+				}
+			).document.documentElement;
+			return el.scrollWidth - el.clientWidth;
+		});
+		expect(overflow).toBeLessThanOrEqual(1);
 	});
 });
