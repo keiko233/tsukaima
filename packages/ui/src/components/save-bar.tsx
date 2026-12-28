@@ -21,6 +21,7 @@ interface SaveBarBaseProps {
 	message?: ReactNode;
 	saveLabel?: string;
 	saving?: boolean;
+	disabled?: boolean;
 	invalid?: boolean;
 	invalidCount?: number;
 	onDiscard: () => void;
@@ -126,6 +127,7 @@ export function SaveBar({
 	message,
 	saveLabel,
 	saving = false,
+	disabled = false,
 	invalid = false,
 	invalidCount,
 	name,
@@ -145,13 +147,15 @@ export function SaveBar({
 	savingRef.current = saving;
 	const invalidRef = useRef(invalid);
 	invalidRef.current = invalid;
+	const disabledRef = useRef(disabled);
+	disabledRef.current = disabled;
 
 	useUnsavedChanges({
 		dirty: visible && name !== undefined,
 		name: name ?? "",
 		count: dirtyCount,
 		save: async () => {
-			if (invalidRef.current) return false;
+			if (invalidRef.current || disabledRef.current) return false;
 			return (await onSaveRef.current()) === true;
 		},
 		discard: onDiscard,
@@ -165,7 +169,7 @@ export function SaveBar({
 			element,
 			surface: element?.parentElement ?? element,
 			save: () => {
-				if (!savingRef.current && !invalidRef.current) {
+				if (!savingRef.current && !invalidRef.current && !disabledRef.current) {
 					void onSaveRef.current();
 				}
 			},
@@ -210,7 +214,7 @@ export function SaveBar({
 				<Button
 					variant="primary"
 					loading={saving}
-					disabled={invalid}
+					disabled={invalid || disabled}
 					onClick={() => void onSave()}
 				>
 					{saveLabel ?? t("save")}

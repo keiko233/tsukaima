@@ -11,6 +11,7 @@ import {
 import { Switch } from "@tsukaima/ui/components/switch";
 import { Input } from "@tsukaima/ui/components/input";
 import { SaveBar } from "@tsukaima/ui/components/save-bar";
+import { Tag } from "@tsukaima/ui/components/tag";
 import { isPlainObject } from "es-toolkit";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { CodeBlock } from "./components.tsx";
@@ -83,6 +84,9 @@ export interface PluginConfigFormProps {
 	readonly secretsSet?: readonly string[];
 	readonly secretKeys?: readonly string[];
 	readonly saving?: boolean;
+	readonly disabled?: boolean;
+	/** Object name registered with UnsavedChangesGuard while dirty. */
+	readonly name?: string;
 	readonly onSave: (patch: Record<string, unknown>) => Promise<void> | void;
 	/**
 	 * Resolves schema `titleKey`, `descriptionKey`, `enumLabels`, and group `titleKey`
@@ -97,6 +101,7 @@ export interface PluginConfigFormProps {
 		readonly discard?: string;
 		readonly unsaved?: string;
 		readonly configured?: string;
+		readonly configuredBadge?: string;
 		readonly unset?: string;
 		readonly empty?: string;
 		readonly unsupported?: string;
@@ -118,6 +123,8 @@ export function PluginConfigForm({
 	secretsSet = [],
 	secretKeys = [],
 	saving = false,
+	disabled = false,
+	name,
 	onSave,
 	translate,
 	groups,
@@ -175,14 +182,15 @@ export function PluginConfigForm({
 		}
 	};
 
-	const save = async () => {
+	const save = async (): Promise<boolean> => {
 		try {
 			await onSave(buildConfigPatch(schema, draft));
 		} catch {
 			// The host reports the failure; keep the draft so the edits are not lost.
-			return;
+			return false;
 		}
 		setDraft({});
+		return true;
 	};
 
 	function renderNested(
@@ -225,6 +233,7 @@ export function PluginConfigForm({
 					{...a11y}
 					aria-label={label}
 					checked={enabled}
+					disabled={disabled}
 					onCheckedChange={(checked) => setField(draftKey, String(checked))}
 				/>
 			);
@@ -235,6 +244,7 @@ export function PluginConfigForm({
 			input = (
 				<Select
 					value={currentText || null}
+					disabled={disabled}
 					itemToLabel={optionLabel}
 					onValueChange={(next) => setField(draftKey, next)}
 				>
@@ -263,13 +273,26 @@ export function PluginConfigForm({
 			);
 		} else {
 			input = (
-				<Input {...a11y} className="w-full sm:w-56" type={secret ? "password" : control.kind === "number" ? "number" : "text"} placeholder={
-						configured
-							? (labels.configured ?? "Configured; enter a new value to replace it")
-							: secret
-								? (labels.unset ?? "Not configured")
-								: undefined
-					} value={currentText} onValueChange={(next) => setField(draftKey, next)} />
+				<div className="flex w-full items-center gap-2 sm:w-auto">
+					{configured && currentText.length === 0 && labels.configuredBadge ? (
+						<Tag>{labels.configuredBadge}</Tag>
+					) : null}
+					<Input
+						{...a11y}
+						disabled={disabled}
+						className="w-full sm:w-56"
+						type={secret ? "password" : control.kind === "number" ? "number" : "text"}
+						placeholder={
+							configured
+								? (labels.configured ?? "Configured; enter a new value to replace it")
+								: secret
+									? (labels.unset ?? "Not configured")
+									: undefined
+						}
+						value={currentText}
+						onValueChange={(next) => setField(draftKey, next)}
+					/>
+				</div>
 			);
 		}
 		const hasDetails =
@@ -325,6 +348,8 @@ export function PluginConfigForm({
 			<SaveBar
 				dirtyCount={dirty ? Object.keys(draft).length : 0}
 				saving={saving}
+				disabled={disabled}
+				{...(name === undefined ? { onSave: () => void save() } : { name, onSave: save })}
 				{...(labels.save === undefined ? {} : { saveLabel: labels.save })}
 				{...(dirty && labels.unsaved !== undefined ? { message: labels.unsaved } : {})}
 				labels={{
@@ -332,7 +357,6 @@ export function PluginConfigForm({
 					...(labels.discard === undefined ? {} : { discard: labels.discard }),
 				}}
 				onDiscard={() => setDraft({})}
-				onSave={() => void save()}
 			/>
 		</div>
 	);

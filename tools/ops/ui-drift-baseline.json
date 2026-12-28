@@ -17,7 +17,6 @@
 	"apps/web/src/routes/(messaging)/_modules/ui-message-view.tsx": {"F-DR-05": 2},
 	"apps/web/src/routes/_modules/policy/conversation-policy-fields.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/policy/policy-field-controls.tsx": {"F-DR-05": 3},
-	"apps/web/src/routes/_modules/shell/plugins-sidebar.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/ui/task-input-card.tsx": {"F-DR-05": 1},
 	"packages/sdk/src/ui/model-list.tsx": {"F-DR-05": 1},
 	"packages/ui/src/components/agents/message-bubble.tsx": {"F-DR-03": 2, "F-DR-07": 1},

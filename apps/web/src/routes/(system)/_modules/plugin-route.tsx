@@ -2,9 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Puzzle } from "lucide-react";
 import { useCallback } from "react";
-import { Skeleton } from "@tsukaima/sdk/ui";
+import { Button, EmptyState, ErrorState, Skeleton } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
+import { errorMessage } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { PluginDetail } from "./plugin-detail";
 
@@ -71,28 +73,36 @@ export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: 
 
 	if (pluginsQuery.isPending) {
 		return (
-			<div className="mx-auto w-full max-w-4xl px-4 pt-8 sm:px-8">
-				<Skeleton className="h-56 w-full" />
+			<div className="mx-auto w-full max-w-form px-6 py-8 max-md:px-4">
+				<Skeleton variant="form" count={4} />
 			</div>
 		);
 	}
 	if (pluginsQuery.isError) {
 		return (
-			<div className="mx-auto w-full max-w-4xl px-4 pt-8 sm:px-8">
-				<p className="text-base text-destructive">{pluginsQuery.error.message}</p>
+			<div className="mx-auto w-full max-w-form px-6 py-8 max-md:px-4">
+				<ErrorState
+					variant="block"
+					title={m.plugins_error_load_title()}
+					description={errorMessage(pluginsQuery.error)}
+					onRetry={() => void pluginsQuery.refetch()}
+				/>
 			</div>
 		);
 	}
 	if (plugin === undefined) {
 		return (
-			<div className="grid min-h-64 flex-1 place-items-center text-center">
-				<div className="flex flex-col gap-2 p-6">
-					<p className="text-lg font-semibold text-ink">{m.plugins_unknown()}</p>
-					<p className="text-xs text-muted-foreground">{m.plugins_unknown_description()}</p>
-					<Link className="text-xs text-accent-ink underline-offset-4 hover:underline" to="/plugins">
-						{m.plugins_back_to_list()}
-					</Link>
-				</div>
+			<div className="grid min-h-64 flex-1 place-items-center p-6">
+				<EmptyState
+					icon={<Puzzle aria-hidden="true" />}
+					title={m.plugins_unknown()}
+					description={m.plugins_unknown_description()}
+					action={
+						<Button variant="secondary" render={<Link to="/plugins" />}>
+							{m.plugins_back_to_list()}
+						</Button>
+					}
+				/>
 			</div>
 		);
 	}

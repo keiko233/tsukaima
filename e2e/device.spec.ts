@@ -367,8 +367,10 @@ test.describe("device-control v2 UI", () => {
 		await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
 		await expect(page.getByText("接管之后")).toBeVisible();
 		await expect(page.getByText("5 分钟")).toHaveCount(0);
-		// Wait for live stage frame (inside main, not sidebar) and real latency to appear
-		await expect(page.locator("main img[alt='Test Tablet A']")).toBeVisible({ timeout: 10_000 });
+		// Wait for live stage frame (the stage image, not the sidebar thumbnail) and real latency to appear
+		await expect(page.locator("main img[alt='Test Tablet A'][draggable='false']")).toBeVisible({
+			timeout: 10_000,
+		});
 		await expect(await hasHorizontalOverflow(page)).toBe(false);
 		// Toggle SoM overlay so detected control bounding box shows on stage
 		await page.getByRole("switch", { name: "显示识别到的控件" }).click();
@@ -488,7 +490,7 @@ test.describe("device-control v2 UI", () => {
 			await page.reload();
 
 			await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-			await expect(page.locator("main img[alt='Test Tablet A']")).toBeVisible({
+			await expect(page.locator("main img[alt='Test Tablet A'][draggable='false']")).toBeVisible({
 				timeout: 10_000,
 			});
 			await expect(await hasHorizontalOverflow(page)).toBe(false);
