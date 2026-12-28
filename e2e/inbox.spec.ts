@@ -492,7 +492,11 @@ test.describe("v2 inbox desktop", () => {
 		await page.getByRole("link", { name: /Wants to run shell_exec/u }).click();
 		await expect(page).toHaveURL(/tsk_111111111111/u);
 		await page.evaluate(() => {
-			window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", repeat: true }));
+			const g = globalThis as unknown as {
+				readonly KeyboardEvent: new (type: string, init: { key: string; repeat: boolean }) => Event;
+				readonly dispatchEvent: (event: Event) => boolean;
+			};
+			g.dispatchEvent(new g.KeyboardEvent("keydown", { key: "a", repeat: true }));
 		});
 		expect(supplyCalls.length).toBe(0);
 
