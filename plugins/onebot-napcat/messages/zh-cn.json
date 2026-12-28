@@ -17,6 +17,7 @@
 	"status_unconfigured": "尚未配置 WebSocket 地址",
 	"save": "保存",
 	"configured": "已配置；输入新值以替换",
+	"configured_badge": "已配置",
 	"unset": "未配置",
 	"settings_hint": "配置按插件保存。留空时回退到环境变量默认值；修改连接相关配置会立即重启通道。",
 	"group_connection": "连接",

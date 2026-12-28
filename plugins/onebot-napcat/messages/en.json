@@ -17,6 +17,7 @@
 	"status_unconfigured": "WebSocket URL is not configured",
 	"save": "Save",
 	"configured": "Configured; enter a new value to replace it",
+	"configured_badge": "Configured",
 	"unset": "Not configured",
 	"settings_hint": "Values are stored per plugin. Empty fields fall back to the environment defaults, and saving a connection change restarts the channel immediately.",
 	"group_connection": "Connection",

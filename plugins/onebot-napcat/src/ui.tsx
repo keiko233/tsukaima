@@ -50,7 +50,7 @@ function ConnectionPanel() {
 			actions={
 				<>
 					<StatusBadge state={statusState} label={statusLabel} />
-					<Button disabled={busy} size="sm" variant="secondary" onClick={async () => {
+					<Button loading={busy} size="sm" variant="secondary" onClick={async () => {
 							setBusy(true);
 							try {
 								await rpc.call(rpcName("reconnect"));
@@ -126,9 +126,11 @@ function SettingsPanel() {
 					]}
 					labels={{
 						configured: i18nValue.t("configured"),
+						configuredBadge: i18nValue.t("configured_badge"),
 						save: i18nValue.t("save"),
 						unset: i18nValue.t("unset"),
 					}}
+					name={i18nValue.t("plugin_name")}
 					onSave={config.save}
 					saving={config.saving}
 					schema={plugin.configSchema}
