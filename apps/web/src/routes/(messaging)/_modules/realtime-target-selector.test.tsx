@@ -399,28 +399,32 @@ describe("deriveRealtimeTargetSelectorState 9-state machine", () => {
 
 describe("RealtimeTargetSelector and controlled RealtimeCopilotPanel rendering", () => {
 	test("renders badges, disabled unsupported options, and live disconnect alert banner", () => {
-		const multiHtml = renderToStaticMarkup(
-			<RealtimeTargetSelector
-				state={deriveRealtimeTargetSelectorState({
-					boundTargetId: undefined,
-					nowMs: NOW_MS,
-					pluginEnabled: true,
-					pluginsLoading: false,
-					rpcError: false,
-					selectedValue: null,
-					sessionActive: false,
-					snapshot: snapshotWith([SINGLE_NODE, SECOND_NODE, UNSUPPORTED_NODE]),
-					snapshotLoading: false,
-				})}
-				onSelect={() => {}}
-				onRefresh={() => {}}
-			/>,
+		const multiState = deriveRealtimeTargetSelectorState({
+			boundTargetId: undefined,
+			nowMs: NOW_MS,
+			pluginEnabled: true,
+			pluginsLoading: false,
+			rpcError: false,
+			selectedValue: null,
+			sessionActive: false,
+			snapshot: snapshotWith([SINGLE_NODE, SECOND_NODE, UNSUPPORTED_NODE]),
+			snapshotLoading: false,
+		});
+		expect(multiState.options.find((opt) => opt.targetId === TARGET_LINUX)?.badge).toBe("takeover");
+		expect(multiState.options.find((opt) => opt.targetId === TARGET_ANDROID)?.badge).toBe("busy");
+		expect(multiState.options.find((opt) => opt.targetId === TARGET_UNSUPPORTED)?.badge).toBe(
+			"unsupported",
 		);
+		expect(multiState.options.find((opt) => opt.targetId === TARGET_UNSUPPORTED)?.eligible).toBe(
+			false,
+		);
+
+		const multiHtml = renderToStaticMarkup(
+			<RealtimeTargetSelector state={multiState} onSelect={() => {}} onRefresh={() => {}} />,
+		);
+		expect(multiHtml).toContain('role="combobox"');
 		expect(multiHtml).toContain("Select a device target…");
-		expect(multiHtml).toContain("Voice only (no device control)");
-		expect(multiHtml).toContain("[human takeover]");
-		expect(multiHtml).toContain("[policy active]");
-		expect(multiHtml).toContain("[unsupported]");
+		expect(multiHtml).toContain("Choose a target device or select voice-only mode before starting.");
 
 		const alertHtml = renderToStaticMarkup(
 			<RealtimeTargetSelector

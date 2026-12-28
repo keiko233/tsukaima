@@ -106,9 +106,9 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 			</div>
 
 			<Select
-				value={state.selectValue}
+				value={state.selectValue === "" ? null : state.selectValue}
 				disabled={state.selectDisabled}
-				onValueChange={onSelect}
+				onValueChange={(next) => onSelect(next ?? "")}
 			>
 				<SelectTrigger
 					id="realtime-copilot-target-select"
@@ -116,7 +116,9 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 					size="sm"
 					className="w-full"
 				>
-					<SelectValue placeholder={showPlaceholder ? m.realtime_copilot_target_placeholder() : undefined} />
+					<SelectValue
+						placeholder={showPlaceholder ? m.realtime_copilot_target_placeholder() : undefined}
+					/>
 				</SelectTrigger>
 				<SelectContent>
 					<SelectItem
