@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { MonitorSmartphone, Search } from "lucide-react";
 import { useMemo } from "react";
 import { IconButton, Tooltip } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -142,10 +142,14 @@ export function AppRail() {
 								aria-label={plugin.name}
 								className={cn(RAIL_ITEM_BASE, active ? RAIL_ACTIVE : RAIL_INACTIVE)}
 							>
-								<PluginPanelIconGlyph
-									className="size-5 shrink-0"
-									icon={pluginRailIcon(plugin.id)}
-								/>
+								{plugin.id === "device-control" ? (
+									<MonitorSmartphone className="size-5 shrink-0" aria-hidden="true" />
+								) : (
+									<PluginPanelIconGlyph
+										className="size-5 shrink-0"
+										icon={pluginRailIcon(plugin.id)}
+									/>
+								)}
 								<span className="max-w-full truncate">{shortLabel}</span>
 							</Link>
 						</Tooltip>
