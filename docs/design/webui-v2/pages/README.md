@@ -114,6 +114,7 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-17 | per model role: count of sessions with their own model, and average time to first token | settings models | P3 |
 | GAP-18 | `admin.personas.delete({ personaId })`, `admin.personas.preview({ persona, text })` → `{ reply }` | settings personas | P3 |
 | GAP-19 | upgrade gains `autoApplyWhenIdle`, `estimatedSeconds` and the last database snapshot | settings system | P3 |
+| GAP-20 | replies in local (`webui`) sessions are stored as one message with their Markdown, without IM pacing (line splitting and stripping); external channels keep it. Server behaviour, no contract change | chats | P2 |
 
 ### GAP-01 inbox feed
 

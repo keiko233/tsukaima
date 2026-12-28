@@ -20,7 +20,7 @@ Media, stickers and memories. Boards: `Gallery`, `MGallery`, `MediaDetail`, `Sti
 | 记忆 Memories | 全部记忆 All memories | `/library/memories` | active, "500+" at the limit |
 | | 等待审核 Waiting for review | `?status=pending` | pending, "99+" |
 
-Footer: "媒体占用 {size}" / "Media uses {size}" from `totalBytes`. **P-LB-01** The board's coloured segments and "12 个文件将在 7 天后清理" are omitted: facets return no bytes per kind and no expiry count ([GAP-14](README.md#backend-gaps)). On compact the sections are chips under the header (全部, 图片, 视频, 音频, 表情包, 截图) and memories are a second segment.
+Footer: "媒体占用 {size}" / "Media uses {size}" from `totalBytes`, text only with no bar. **P-LB-01** The board's coloured segments and "12 个文件将在 7 天后清理" are omitted: facets return no bytes per kind and no expiry count ([GAP-14](README.md#backend-gaps)). On compact the sections are chips under the header (全部, 图片, 视频, 音频, 表情包, 截图) and memories are a second segment.
 
 ## Media grid
 
@@ -33,6 +33,8 @@ Footer: "媒体占用 {size}" / "Media uses {size}" from `totalBytes`. **P-LB-01
 | badge | duration from `durationMs`; `star` when `favorite` |
 | title | first 40 characters of `latestOrigin.prompt`, else the kind word |
 | subtitle | chat title of `latestOrigin.conversationId`, time; without origin, `source` |
+
+Tiles keep their 4:3 box for every pointer: the 44 px touch height of buttons does not apply to a tile (media and stickers).
 
 **P-LB-02** No thumbnails exist, so tiles load originals lazily and only for rows near the viewport. The board's "本周新增 26 个", per-day counts, titles such as "营地布置图" and waveforms are not stored and are not rendered. The upload button calls `admin.media.upload({ file })` (multipart via oRPC; server sniffs bytes and accepts only `safeMediaMime`-safe image, audio, and video files up to `TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES`; [GAP-09](README.md#backend-gaps)).
 
@@ -60,11 +62,11 @@ List view: `Table` with 预览, 名称, 类型, 大小, 对话, 时间.
 
 ### Send to chat
 
-**P-LB-05** `Dialog`: session Select with search (external sessions), a required message Textarea ("附一句话" / "Add a message"), the chosen media. Confirm 发送到「{chat}」 / Send to “{chat}”. `admin.sessions.send({target:"channel", text, parts:[{type, mediaId}]})`. The dialog is the confirmation, since it reaches other people. A server test must show that a media part reaches the channel adapter; without it the action is not offered.
+**P-LB-05** `Dialog`: session Select with search (external sessions; placeholder 选一个对话 / Pick a chat), a required message Textarea ("附一句话" / "Add a message"), the chosen media. Confirm 发送到「{chat}」 / Send to “{chat}”, 发送 / Send while none is picked. `admin.sessions.send({target:"channel", text, parts:[{type, mediaId}]})`. The dialog is the confirmation, since it reaches other people. A server test must show that a media part reaches the channel adapter; without it the action is not offered.
 
 ## Media detail
 
-Column max 960; panel 344. Header: back 回到媒体 / Back to media, title as the tile, meta time and "{i} / {loaded}". `extra`: previous and next IconButtons (`←` `→`). Actions in priority order: 收藏 (`pressed` when favorite), 删除 (`destructive`).
+Column max 960; panel 344, titled 详情 / Details. Header: back 回到媒体 / Back to media, title as the tile, meta time and "{i} / {loaded}". `extra`: previous and next IconButtons (`←` `→`). Actions in priority order: 收藏 (`pressed` when favorite), 删除 (`destructive`).
 
 | Region | Content (`admin.media.get`) |
 | --- | --- |
@@ -84,19 +86,19 @@ Column max 960; panel 344. Header: back 回到媒体 / Back to media, title as t
 
 | Region | Content | Plugin RPC |
 | --- | --- | --- |
-| header | 表情包, meta "{packs} 套，{items} 张，累计发出 {uses} 次" / "{packs} packs, {items} stickers, sent {uses} times"; one action, 导入 (`primary`) | `packs.list` |
+| header | 表情包, meta "{packs} 套，{items} 张，累计发出 {uses} 次" / "{packs} packs, {items} stickers, sent {uses} times" ({uses} is the sum of `useCount`); one action, 导入 (`primary`) | `packs.list` |
 | tabs | 素材, 等待审核 {n}, 导入, 设置 (`panel_library`, `panel_review`, `panel_import`, `panel_settings`) | `candidates.list` |
 | pack chips | 全部 and each pack with counts; 只看已停用 / Disabled only; search name, emotion, keyword | `items.list` |
-| grid | 120 tiles, name and "{count} 次"; `item_disabled_short` | |
+| grid | square tiles in as many columns as fit at 120 px minimum, name and "{count} 次"; `item_disabled_short` | |
 | panel | 允许使用 Switch; name; 什么时候用 (keywords and emotions chips); 画面描述; score; 属于; 用过 "{count} 次，最近 {time}" (`useCount`, `lastUsedAt`); 来自 | `items.update`, `items.delete` |
 
-**P-LB-08** The panel is a draft surface with a SaveBar; 允许使用 applies at once. Pack name, tags, personas, enabled and delete move to a menu on the selected pack chip. Delete sticker and delete pack confirm (`item_delete_confirm` becomes a ConfirmDialog; `pack_delete_confirm`). Candidate approve and reject keep today's procedure and confirm nothing; they cannot be undone, so reject asks once with `reject`. Import, export, Telegram import, progress, semantic classification and plugin settings keep every field and string in the 导入 and 设置 tabs. The board's 导入记录 tab and "本周发出" are omitted: no history or weekly figure exists.
+**P-LB-08** The panel is a draft surface with a SaveBar; 允许使用 applies at once. Choosing another sticker, tab or pack counts as leaving a dirty draft. Deleting a candidate confirms like deleting a sticker. Pack name, tags, personas, enabled and delete move to a menu on the selected pack chip. Delete sticker and delete pack confirm (`item_delete_confirm` becomes a ConfirmDialog; `pack_delete_confirm`). Candidate approve and reject keep today's procedure and confirm nothing; they cannot be undone, so reject asks once with `reject`. Import, export, Telegram import, progress, semantic classification and plugin settings keep every field and string in the 导入 and 设置 tabs. The board's 导入记录 tab and "本周发出" are omitted: no history or weekly figure exists.
 
 Plugin strings stay in the plugin's catalog; new ones are added there.
 
 ## Memories
 
-`PageHeader` 记忆, meta "{count} 条，{pending} 条等你审核" / "{count} memories, {pending} to review"; `extra`: search (`memories_search_placeholder`). Actions, both `overflow`, in this order: 清理过期, 压缩会话记忆. `Toolbar`: Chips 全部, 人, 群和对话, 项目, 人格, 通用, 临时 (`user`, `conversation`, `project`, `persona`, `global`, `ephemeral`); Selects 类型 (`memories_filter_kind`), 状态 (default 有效). A `projectId` param shows a removable Chip.
+`PageHeader` 记忆, meta "{count} 条，{pending} 条等你审核" / "{count} memories, {pending} to review" ({count} is the active memories, the number the sidebar shows); `extra`: search (`memories_search_placeholder`). Actions, both `overflow`, in this order: 清理过期, 压缩会话记忆. `Toolbar`: Chips 全部, 人, 群和对话, 项目, 人格, 通用, 临时 (`user`, `conversation`, `project`, `persona`, `global`, `ephemeral`); Selects 类型 (`memories_filter_kind`), 状态 (default 有效). A `projectId` param shows a removable Chip. On compact the page has one header, 记忆, and the chips scroll sideways in one line.
 
 | Group | Rows |
 | --- | --- |
@@ -104,7 +106,7 @@ Plugin strings stay in the plugin's catalog; new ones are added there.
 | 置顶 Pinned | `pinned` |
 | the rest, by day | `createdAt` |
 
-Row (`ListRow variant="page"`): `summary`; `content` two lines; meta scope word, subject (person from `subjectUserId`, chat from `conversationId`, project id), "你手动添加" when `createdBy` is `user`, 把握 {percent}% under 60; date. Source `admin.memory.list({scope, status, kind, query, projectId, limit:100, offset})`, 加载更多.
+Row (`ListRow variant="page"`): `summary`; `content` two lines; meta scope word, subject (the person's name from `subjectUserId`, the chat title from `conversationId`, project id; an id is shown only when no name is known), "你手动添加" when `createdBy` is `user`, 把握 {percent}% under 60; date. Source `admin.memory.list({scope, status, kind, query, projectId, limit:100, offset})`, 加载更多.
 
 | Action | zh-CN / en | Procedure | Confirm or undo |
 | --- | --- | --- | --- |
