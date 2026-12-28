@@ -51,17 +51,23 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 	const activeItem = allItems.find((entry) => entry.id === itemId);
 	const activeHandled = activeItem ? undefined : handled.find((entry) => entry.id === itemId);
 
+	const prevOpenIdsRef = useRef<Set<string>>(new Set());
 	useEffect(() => {
 		if (prevItemIdRef.current !== itemId) {
-			if (userNavigatedToRef.current === itemId) {
-				userNavigatedToRef.current = undefined;
-			} else {
-				// Auto-advance (answer, expiry, or external change): guard A/D for 500 ms.
+			const prevId = prevItemIdRef.current;
+			const wasAutoChange =
+				userNavigatedToRef.current !== itemId &&
+				prevOpenIdsRef.current.has(prevId) &&
+				!allItems.some((entry) => entry.id === prevId);
+			userNavigatedToRef.current = undefined;
+			if (wasAutoChange) {
+				// Auto-advance (answer, expiry, or external removal): guard A/D for 500 ms.
 				autoAdvancedAtRef.current = Date.now();
 			}
 			prevItemIdRef.current = itemId;
 		}
-	}, [itemId]);
+		prevOpenIdsRef.current = new Set(allItems.map((entry) => entry.id));
+	}, [allItems, itemId]);
 
 	const registerHandlers = useCallback(
 		(handlers: { readonly onAllow?: () => void; readonly onDeny?: () => void }) => {

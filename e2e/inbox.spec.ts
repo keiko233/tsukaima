@@ -633,9 +633,10 @@ test.describe("v2 inbox desktop", () => {
 		await setTheme(page, "light");
 		await page.reload();
 
-		await expect(page.getByText("It needs a look.")).toBeVisible();
-		await expect(page.getByRole("heading", { name: "Recent steps" })).toBeVisible();
-		await expect(page.getByText("Human stepped in")).toBeVisible();
+		const main = page.getByRole("main");
+		await expect(main.getByText("It needs a look.")).toBeVisible();
+		await expect(main.getByRole("heading", { name: "Recent steps" })).toBeVisible();
+		await expect(main.getByText("Human stepped in")).toBeVisible();
 
 		await page.getByRole("button", { name: "Resume goal" }).click();
 		await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
