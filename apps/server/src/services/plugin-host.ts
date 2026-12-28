@@ -1055,7 +1055,9 @@ export class PluginHost {
 			this.#prepared.delete(pluginId);
 			const database = this.#database?.();
 			if (database !== undefined) {
-				await database.delete(pluginInstallStates).where(eq(pluginInstallStates.pluginId, pluginId));
+				await database
+					.delete(pluginInstallStates)
+					.where(eq(pluginInstallStates.pluginId, pluginId));
 			}
 			return true;
 		});

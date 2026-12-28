@@ -128,13 +128,18 @@ describe("plugin host lifecycle", () => {
 		const plugin = {
 			manifest: {
 				apiVersion: "1",
+				configEnv: {},
 				configSchema: {
 					properties: { note: { type: "string" } },
 					type: "object",
 				},
+				hooks: [],
 				kind: "third-party" as const,
 				name: "guard-plugin",
 				permissions: [],
+				secretKeys: [],
+				tools: [],
+				ui: [],
 				version: "1.0.0",
 			},
 			setup(context: NonNullable<ReturnType<typeof lifecycle.pluginHost.context>>) {
@@ -151,17 +156,21 @@ describe("plugin host lifecycle", () => {
 		try {
 			await lifecycle.pluginHost.install(plugin.manifest, { plugin });
 			expect(setups).toBe(1);
-			expect(await lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin")).toEqual({
-				ok: true,
-			});
+			expect(await lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin")).toEqual(
+				{
+					ok: true,
+				},
+			);
 
 			// Enabled reload restarts normally.
 			await lifecycle.pluginHost.reload("guard-plugin");
 			expect(teardowns).toBe(1);
 			expect(setups).toBe(2);
-			expect(await lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin")).toEqual({
-				ok: true,
-			});
+			expect(await lifecycle.pluginHost.invokeRpc("guard-plugin.ping", {}, "guard-plugin")).toEqual(
+				{
+					ok: true,
+				},
+			);
 
 			// Disable, then reload: must not start or expose RPC.
 			await lifecycle.pluginHost.setEnabled("guard-plugin", false);
@@ -200,9 +209,14 @@ describe("plugin host lifecycle", () => {
 		const plugin = {
 			manifest: {
 				apiVersion: "1",
+				configEnv: {},
+				hooks: [],
 				kind: "third-party" as const,
 				name: "race-plugin",
 				permissions: [],
+				secretKeys: [],
+				tools: [],
+				ui: [],
 				version: "1.0.0",
 			},
 			setup(context: NonNullable<ReturnType<typeof lifecycle.pluginHost.context>>) {

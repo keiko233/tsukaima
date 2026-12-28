@@ -60,7 +60,10 @@ function recordValue(value: unknown): Record<string, unknown> {
 	return isPlainObject(value) ? value : {};
 }
 
-async function updateStatus(context: PluginContext, config: MediaUnderstandingConfig): Promise<void> {
+async function updateStatus(
+	context: PluginContext,
+	config: MediaUnderstandingConfig,
+): Promise<void> {
 	const active = config.enabled
 		? (["video", "audio", "image"] as const).filter(
 				(modality) => config.modalities[modality].enabled,
