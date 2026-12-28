@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.72.2] - 2026-12-28
+
+### Fixed
+- computer-use: resolve grounding, visual servo, live goal, and Wayland a11y bugs (#488) (c5e0997e)
+- web,server: fix transcript stream state, ordering, and ledger details (#487) (b9c0d487)
+
 ## [0.72.1] - 2026-12-28
 
 ### Fixed
