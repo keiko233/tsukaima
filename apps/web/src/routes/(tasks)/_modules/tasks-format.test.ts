@@ -30,7 +30,9 @@ const {
 	buildHistoryGroups,
 	buildLast7Days,
 	buildNowGroups,
+	formatNextRunTime,
 	formatRecurrence,
+	formatTimeZoneLabel,
 	matchesTaskSource,
 } = await import("./tasks-format");
 
@@ -302,5 +304,19 @@ describe("tasks-format", () => {
 		expect(days[6]?.worstStatus).toBe("failed");
 		expect(days[6]?.count).toBe(2);
 		expect(days[0]?.worstStatus).toBeNull();
+	});
+
+	test("T2: formatNextRunTime always includes the clock time", () => {
+		const now = new Date("2026-12-28T09:00:00.000Z");
+		expect(formatNextRunTime("2026-12-28T15:30:00.000Z", now)).toMatch(/\d{2}:\d{2}/u);
+		expect(formatNextRunTime("2026-12-29T08:00:00.000Z", now)).toContain("tasks_v2_day_tomorrow");
+		expect(formatNextRunTime("2026-12-29T08:00:00.000Z", now)).toMatch(/\d{2}:\d{2}/u);
+		expect(formatNextRunTime("2027-01-05T08:15:00.000Z", now)).toMatch(/\d{2}:\d{2}/u);
+	});
+
+	test("T9: formatTimeZoneLabel returns readable labels", () => {
+		expect(formatTimeZoneLabel("UTC")).toBe("UTC");
+		expect(formatTimeZoneLabel("Asia/Shanghai")).not.toBe("Asia/Shanghai");
+		expect(formatTimeZoneLabel("Asia/Shanghai").length).toBeGreaterThan(0);
 	});
 });

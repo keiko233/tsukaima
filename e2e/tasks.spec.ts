@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { openAuthenticatedPage } from "./helpers.ts";
+import { createLocalChat, openAuthenticatedPage } from "./helpers.ts";
 import { readStackRuntime } from "./stack.ts";
 
 const SHOT_DIR = process.env.TASKS_SHOT_DIR ?? "";
@@ -430,6 +430,185 @@ test.describe("Tasks section (PR 1)", () => {
 		await expect(page.getByText(/接下来：/u)).toBeVisible();
 		await page.getByRole("button", { name: "创建计划" }).click();
 		await expect(page).toHaveURL(/\/tasks\/schedules\/sch-weekly/u);
+	});
+
+	test("B6: creates a schedule against the real e2e server with real target search", async ({
+		page,
+	}) => {
+		const stack = await readStackRuntime();
+		await openAuthenticatedPage(page, "/");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		const chatTitle = `Review Chat ${Date.now()}`;
+		await createLocalChat(page, chatTitle);
+		const createdSessionId = new URL(page.url()).pathname.split("/chat/")[1] ?? "";
+		expect(createdSessionId.length).toBeGreaterThan(0);
+
+		await page.goto(
+			new URL(
+				`/tasks/schedules?create=true&sessionId=${encodeURIComponent(createdSessionId)}`,
+				stack.webUrl,
+			).toString(),
+		);
+		await expect(page.getByRole("combobox", { name: /Send to/u })).toContainText(chatTitle);
+		await maybeShot(page, "tasks-review-schedule-real-target-1440.png");
+		await page.getByLabel(/Title/u).fill("Real server schedule");
+		await page.getByLabel(/What to do/u).fill("Send synthetic status check.");
+		await page.getByRole("button", { name: "Create schedule" }).click();
+		await expect(page).toHaveURL(/\/tasks\/schedules\/(?!$)/u);
+		await expect(page.getByRole("heading", { name: "Real server schedule" })).toBeVisible();
+		await maybeShot(page, "tasks-review-schedule-created-1440.png");
+	});
+});
+
+test.describe("Tasks review regressions (mobile & desktop)", () => {
+	test.use({
+		hasTouch: true,
+		isMobile: true,
+		viewport: { width: 390, height: 844 },
+	});
+
+	test("B7, T4, T5, T7: phone task bottom sheet, inbox/retry actions, and goals list", async ({
+		page,
+	}) => {
+		const stack = await readStackRuntime();
+		const nowMs = Date.now();
+		const nowIso = new Date(nowMs).toISOString();
+		const waitingTask = makeTask("tsk_333333333333", "waiting_input", nowMs, {
+			toolName: "approve_export",
+		});
+		const failedTask = makeTask("tsk_444444444444", "failed", nowMs, {
+			canRetry: true,
+			errorMessage: "Synthetic failure",
+			toolName: "sync_notes",
+		});
+		const sampleGoal = makeGoal(nowIso);
+
+		await page.route("**/rpc/admin/chats/list", (route) => rpcOk(route, makeChats(nowIso)));
+		await page.route("**/rpc/admin/goals/list", (route) => rpcOk(route, [sampleGoal]));
+		await page.route("**/rpc/admin/schedules/list", (route) => rpcOk(route, { schedules: [] }));
+		await page.route("**/rpc/admin/tasks/list", (route) =>
+			rpcOk(route, { linkedAgents: [], tasks: [waitingTask, failedTask] }),
+		);
+		await page.route("**/rpc/admin/tasks/get", (route) =>
+			rpcOk(route, {
+				...waitingTask,
+				argsSummary: {},
+				cancelOnParentInterrupt: true,
+				canonicalName: "plugin.approve_export",
+				detachedAtMs: null,
+				externalTaskId: null,
+				idempotencyKey: "idem-3",
+				inlineGraceMs: 5_000,
+				maxDurationMs: 600_000,
+				notifiedAtMs: null,
+				originMessageSeq: 1,
+				originRunId: null,
+				originToolCallId: null,
+				outputMediaIds: [],
+				ownerAgentId: null,
+				ownerDurableConversationId: "conv-camp",
+				ownerPrincipalId: null,
+				parentTaskId: null,
+				resultSummary: null,
+				traceId: "trace-3",
+			}),
+		);
+		await page.route("**/rpc/admin/tasks/events", (route) => rpcOk(route, []));
+		await page.route("**/rpc/admin/tasks/output", (route) =>
+			rpcOk(route, {
+				content: "",
+				hasMore: false,
+				limit: 8192,
+				nextOffset: null,
+				offset: 0,
+				taskId: waitingTask.id,
+				totalBytes: 0,
+				truncated: false,
+			}),
+		);
+
+		await openAuthenticatedPage(page, "/tasks");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		// T4: Needs you row links to inbox item; failed row has Retry button.
+		await expect(page.getByRole("link", { name: "Open", exact: true })).toHaveAttribute(
+			"href",
+			new RegExp(`/inbox/task(%3A|:)${waitingTask.id}$`, "u"),
+		);
+		await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+		await maybeShot(page, "tasks-review-now-mobile-390.png");
+
+		// B7 + T7: Tapping a task opens bottom sheet titled with task name; close clears taskId.
+		await page.getByRole("link", { name: /approve_export/u }).click();
+		const sheet = page.getByRole("dialog", { name: "approve_export" });
+		await expect(sheet).toBeVisible();
+		await expect(sheet.getByRole("button", { name: "Stop task" })).toBeVisible();
+		await maybeShot(page, "tasks-review-task-sheet-390.png");
+		await sheet.getByRole("button", { name: "Close" }).click();
+		await expect(page).not.toHaveURL(/taskId=/u);
+
+		// T5: Phone /tasks/goals renders the goals list itself, not empty selection.
+		await page.goto(new URL("/tasks/goals", stack.webUrl).toString());
+		await expect(page.getByRole("main").getByText("Daily check-in")).toBeVisible();
+		await expect(page.getByText("Choose a goal")).toHaveCount(0);
+		await maybeShot(page, "tasks-review-goals-mobile-390.png");
+	});
+});
+
+test.describe("Goal review regressions (T3, T6, T8)", () => {
+	test.use({ viewport: { width: 1440, height: 900 } });
+
+	test("T3 preserves text typed while sending; T6 moves fast-path model to panel; T8 updates wording", async ({
+		page,
+	}) => {
+		const nowIso = new Date().toISOString();
+		const goal = makeGoal(nowIso);
+		let releaseSend: (() => void) | null = null;
+
+		await page.route("**/rpc/admin/goals/list", (route) => rpcOk(route, [goal]));
+		await page.route("**/rpc/admin/goals/get", (route) => rpcOk(route, goal));
+		await page.route("**/rpc/admin/goals/events", (route) => rpcOk(route, []));
+		await page.route("**/rpc/admin/modelRouting/get", (route) => rpcOk(route, { roles: [] }));
+		await page.route("**/rpc/admin/memory/list", (route) => rpcOk(route, []));
+		await page.route("**/rpc/admin/tasks/list", (route) =>
+			rpcOk(route, { linkedAgents: [], tasks: [] }),
+		);
+		await page.route("**/rpc/admin/schedules/list", (route) => rpcOk(route, { schedules: [] }));
+		await page.route("**/rpc/admin/goals/send", async (route) => {
+			await new Promise<void>((resolve) => {
+				releaseSend = resolve;
+			});
+			await rpcOk(route, { ok: true });
+		});
+
+		await openAuthenticatedPage(page, "/tasks/goals/goal-checkin");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		// T8: Updated wording and no extra Start goal button in sidebar.
+		await expect(page.getByRole("button", { name: "Take over" })).toBeVisible();
+		await expect(page.getByRole("radio", { name: "Say later" })).toBeVisible();
+		await expect(page.getByRole("radio", { name: "Change goal" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Start goal" })).toHaveCount(0);
+
+		// T6: Fast-path model line is NOT above the steps ledger.
+		await expect(page.getByText(/Fast-Path model/u)).toHaveCount(0);
+
+		// T3: Text typed while sending stays after send succeeds.
+		const input = page.getByPlaceholder("Send a note before the next step…");
+		await input.fill("first");
+		await page.getByRole("button", { name: "Send", exact: true }).click();
+		await expect.poll(() => releaseSend !== null).toBe(true);
+		await input.fill("first second");
+		releaseSend!();
+		await expect(input).toHaveValue("second");
+		await maybeShot(page, "tasks-review-goal-1440.png");
 	});
 });
 

@@ -27,11 +27,27 @@ mock.module("@/lib/api", () => ({
 	client: {},
 	orpc: {
 		admin: {
+			goals: {
+				events: {
+					queryOptions: () => ({
+						queryFn: async () => [],
+						queryKey: ["goals", "events"],
+					}),
+				},
+			},
 			memory: {
 				list: {
 					queryOptions: () => ({
 						queryFn: async () => [],
 						queryKey: ["memory", "list"],
+					}),
+				},
+			},
+			modelRouting: {
+				get: {
+					queryOptions: () => ({
+						queryFn: async () => ({ roles: [] }),
+						queryKey: ["modelRouting", "get"],
 					}),
 				},
 			},
