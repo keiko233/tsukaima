@@ -458,30 +458,30 @@ test.describe("device-control v2 review (D1–D7)", () => {
 
 		// D1: Fullscreen holds 全部急停 inside document.fullscreenElement
 		await page.getByRole("button", { name: "全屏" }).click();
-		const fsHasEmergencyStop = await page.evaluate(() => {
-			const doc = (
-				globalThis as {
-					document?: {
-						fullscreenElement?: {
-							querySelectorAll(sel: string): ArrayLike<{ textContent: string | null }>;
-						} | null;
-					};
-				}
-			).document;
-			const fullscreenEl = doc?.fullscreenElement;
-			if (!fullscreenEl) return false;
-			return Array.from(fullscreenEl.querySelectorAll("button")).some((btn) =>
-				(btn.textContent ?? "").includes("全部急停"),
-			);
-		});
-		if (fsHasEmergencyStop) {
-			await maybeShot(page, "device-fullscreen-desktop-light.png");
-			await setTheme(page, "dark");
-			await page.waitForTimeout(150);
-			await maybeShot(page, "device-fullscreen-desktop-dark.png");
-			await setTheme(page, "light");
-			await page.getByRole("button", { name: "退出全屏" }).click();
-		}
+		await expect
+			.poll(() =>
+				page.evaluate(() => {
+					const doc = (
+						globalThis as {
+							document?: {
+								fullscreenElement?: {
+									querySelectorAll(sel: string): ArrayLike<{ textContent: string | null }>;
+								} | null;
+							};
+						}
+					).document;
+					const buttons = doc?.fullscreenElement?.querySelectorAll("button") ?? [];
+					return Array.from(buttons).some((btn) => (btn.textContent ?? "").includes("全部急停"));
+				}),
+			)
+			.toBe(true);
+		await maybeShot(page, "device-fullscreen-desktop-light.png");
+		await setTheme(page, "dark");
+		await page.waitForTimeout(150);
+		await maybeShot(page, "device-fullscreen-desktop-dark.png");
+		await setTheme(page, "light");
+		await page.getByRole("button", { name: "退出全屏" }).click();
+		await expect(page.getByRole("button", { name: "退出全屏" })).toHaveCount(0);
 
 		// D1: Floating viewer title bar has 全部急停 (even over other pages)
 		await page.getByRole("button", { name: /悬浮窗/u }).click();
