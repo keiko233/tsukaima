@@ -418,16 +418,16 @@ test.describe("WebUI v2 Workspace Review (PR 2)", () => {
 			expect(renderedRows).toBeLessThan(200);
 
 			await scroller.evaluate((el) => {
-				el.scrollTop = 18_000;
+				(el as { scrollTop: number }).scrollTop = 18_000;
 			});
-			const before = await scroller.evaluate((el) => el.scrollTop);
+			const before = await scroller.evaluate((el) => (el as { scrollTop: number }).scrollTop);
 			expect(before).toBeGreaterThan(10_000);
 
 			const initialFetches = gitFileFetches;
 			await expect.poll(() => gitFileFetches, { timeout: 10_000 }).toBeGreaterThan(initialFetches);
 			await page.waitForTimeout(200);
 
-			const after = await scroller.evaluate((el) => el.scrollTop);
+			const after = await scroller.evaluate((el) => (el as { scrollTop: number }).scrollTop);
 			expect(Math.abs(after - before)).toBeLessThan(4);
 		} finally {
 			await ctx.close();
