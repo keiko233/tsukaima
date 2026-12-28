@@ -47,7 +47,7 @@ The panel title is the task's name and its button is `x` (close, clears `taskId`
 | media | first output image, 16:9 box | `admin.tasks.get` → `outputMediaIds` |
 | state | StatusBadge, 已用 {duration}, `Meter` when `progress.total` | status, times, progress |
 | actions | 停止 (ConfirmDialog, `agent_tasks_action_cancel`), 重试 (`canRetry`), 打开对话 | `admin.tasks.cancel`, `retry` |
-| answer | the shared input card when `waiting_input` | `admin.tasks.supplyInput` |
+| answer | the shared input card when `waiting_input`: the field takes its own row, 批准 or 发送 and 拒绝 stay together on the next | `admin.tasks.supplyInput` |
 | facts | 来自 (chat), 完成后 (自动告诉对话 `auto_wake`, 下一轮带上 `inject_on_next_turn`, 不通知 `silent`), 用什么跑 (`agent_tasks_meta_driver` label and `serverId`), 影响 (只读, 可重复写入, 会改动), 截止 | task record |
 | 过程 | `RunLedger` of task events | `admin.tasks.events` |
 | 原始参数与输出 | Disclosure: `argsSummary` and the paged output with `agent_tasks_output_*`; error code and message; ids (external, parent) | `get`, `output` |
@@ -100,7 +100,7 @@ The board's 每月 and 自定义 are omitted: recurrence has no monthly or free 
 
 ## Goals
 
-List: title, target, state, a `Meter` of model turns; groups 进行中, 已结束 (`goals_*` empty strings). On wide the list lives in the sidebar, which adds no second 发起目标 button beside the header menu, and `/tasks/goals` shows an empty selection with 发起目标. On compact `/tasks/goals` is the list itself.
+List: title, target (never `stage`), state, a `Meter` of model turns; groups 进行中, 已结束 (`goals_*` empty strings). On wide the list lives in the sidebar, which adds no second 发起目标 button beside the header menu, and `/tasks/goals` shows an empty selection with 发起目标. On compact `/tasks/goals` is the list itself.
 
 ### Goal form
 
@@ -110,9 +110,9 @@ List: title, target, state, a `Meter` of model turns; groups 进行中, 已结�
 
 | Region | Content |
 | --- | --- |
-| header | title; "目标 · {targetId} · {stage}"; StatusBadge (ST-12, meta); actions in priority order: 暂停 or 继续 (`goals_action_pause` / `_resume`), 我来接管, 紧急停止 (`destructive`), panel toggle (P-SH-04); then `overflow`: 打开设备 (device goals, P-TK-13), 停止 (`destructive`) |
+| header | title; "目标 · {targetId}" ("目标" alone without a target); StatusBadge (ST-12, meta); actions in priority order: 暂停 or 继续 (`goals_action_pause` / `_resume`), 我来接管, 紧急停止 (`destructive`), panel toggle (P-SH-04); then `overflow`: 打开设备 (device goals, P-TK-13), 停止 (`destructive`) |
 | main top | 进展: checklist as a row of cells (done, current, open) when `checklist` is not empty; `summary` text; `failureReason` in a `Banner tone="danger"` |
-| main | `SegmentedControl` 过程 / 对话 (Steps / Transcript): `RunLedger` of `admin.goals.events({tail:true, limit:200})`, or `Transcript` of `sessionId` |
+| main | `SegmentedControl` 过程 / 对话 (Steps / Transcript): `RunLedger` of `admin.goals.events({tail:true, limit:200})` with event types as words (the inbox's formatter), or `Transcript` of `sessionId` |
 | composer | `SegmentedControl` 引导, 稍后说, 改目标 (`goals_control_steer`, `_follow_up`, `_update_objective`; change the message values), field, 发送: `admin.goals.send`; success removes only the text that was sent |
 | panel 目标面板 | 目标说明 (objective, constraints); 预算; 记下的经验; facts; recovery |
 
@@ -120,7 +120,11 @@ List: title, target, state, a `Meter` of model turns; groups 进行中, 已结�
 
 **P-TK-10** 记下的经验: with `notebookKey`, up to three `admin.memory.list({scope:"project", projectId:"goal-<key>"})` summaries and "全部 {count} 条" → `/library/memories?scope=project&projectId=goal-<key>` (the URL used today).
 
-**P-TK-11** Facts: 在哪里执行 (`targetId`), 什么时候算完成 (`stopPolicy.mode`), 自动恢复 "已用 {attempts} 次，最多 {max} 次" with today's recovery card strings (`goals_recovery_*`), capabilities, created and heartbeat times.
+**P-TK-11** Facts: 在哪里执行 (`targetId`), 什么时候算完成 (`stopPolicy.mode`), 自动恢复 "已用 {attempts} 次，最多 {max} 次", capabilities, created and heartbeat times.
+
+**P-TK-21** 自动恢复 appears once, as that fact row, and only when `stopPolicy.autoRecover.enabled` or a recovery record exists. While a record exists, 下次重试 and 最近原因 follow it as rows (`goals_recovery_*`); there is no second section.
+
+**P-TK-22** `stage` is an internal code and is never shown. Goal text written by the model (`summary`, `failureReason`, lessons) is rendered as Markdown in the detail, and reduced to plain text where space is one or two lines: rows, the banner title and the lessons list (two lines each). A goal under 等你处理 shows `failureReason` first.
 
 **P-TK-12** 停止 and 紧急停止 confirm with today's text (`goals_action_stop_confirm`, `goals_action_emergency_stop_confirm`): a cancelled goal cannot restart. Pause, resume and takeover run at once; pause and resume undo each other. Terminal goals have no actions or composer.
 

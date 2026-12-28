@@ -66,7 +66,7 @@ List view: `Table` with 预览, 名称, 类型, 大小, 对话, 时间.
 
 ## Media detail
 
-Column max 960; panel 344, titled 详情 / Details. Header: back 回到媒体 / Back to media, title as the tile, meta time and "{i} / {loaded}". `extra`: previous and next IconButtons (`←` `→`). Actions in priority order: 收藏 (`pressed` when favorite), 删除 (`destructive`).
+Column max 960; panel 344, titled 详情 / Details. Header: back 回到媒体 / Back to media, title as the tile, meta time and "{i} / {loaded}". `extra` on wide: previous and next IconButtons with chevron icons, also on the `←` `→` keys. Actions in priority order: 收藏 (`pressed` when favorite), then 删除 (`destructive`, `overflow`).
 
 | Region | Content (`admin.media.get`) |
 | --- | --- |
@@ -79,6 +79,8 @@ Column max 960; panel 344, titled 详情 / Details. Header: back 回到媒体 / 
 | 更多记录 | Disclosure when `originCount > 1`: every origin record with parameters |
 
 **P-LB-06** Legacy items have no origin: prompt and source are hidden and facts show "来源没有记录" / "Origin not recorded". The board's 用时, 用这段提示词再画一张 and 以它为参考修改 are omitted: duration of generation is not stored and there is no regenerate procedure ([GAP-15](README.md#backend-gaps)). 删除 follows [delete](#delete). An unknown id: "找不到这个文件" / "File not found" with a link back.
+
+**P-LB-16** 删除 lives in the overflow menu, so no destructive button sits between the toggles; `PageHeader` is unchanged. On compact the header holds back, 收藏, the panel toggle and the menu: previous and next are not passed as `extra` there, they sit on the two sides of the stage.
 
 ## Stickers
 
