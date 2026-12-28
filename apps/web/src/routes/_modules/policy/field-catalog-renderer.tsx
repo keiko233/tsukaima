@@ -1,6 +1,10 @@
 "use client";
 
-import type { ConversationPolicy, QuietHoursPolicy } from "@tsukaima/contracts";
+import {
+	quietHoursSchema,
+	type ConversationPolicy,
+	type QuietHoursPolicy,
+} from "@tsukaima/contracts";
 import {
 	Input,
 	NumberInput,
@@ -29,8 +33,15 @@ function formatHour(hour: number): string {
 	return `${String(hour).padStart(2, "0")}:00`;
 }
 
-function defaultQuietHours(): QuietHoursPolicy {
-	return { enabled: false, startHour: 22, endHour: 7 };
+export function normalizeQuietHours(
+	value: Partial<QuietHoursPolicy> | undefined,
+): QuietHoursPolicy {
+	const defaults = quietHoursSchema.parse({});
+	return {
+		enabled: value?.enabled ?? defaults.enabled,
+		startHour: value?.startHour ?? defaults.startHour,
+		endHour: value?.endHour ?? defaults.endHour,
+	};
 }
 
 function numberError(
@@ -62,7 +73,9 @@ export function PolicyFieldRow({
 	readonly baseline: ConversationPolicy;
 	readonly disabled?: boolean;
 	readonly onChange: (next: ConversationPolicy) => void;
-	readonly onSwitchImmediate?: ((path: string, checked: boolean) => void) | undefined;
+	readonly onSwitchImmediate?:
+		| ((path: string, value: boolean | QuietHoursPolicy) => void)
+		| undefined;
 	readonly modifiedText?: ((field: PolicyCatalogField, baselineValue: unknown) => string) | undefined;
 }) {
 	const value = getPolicyPath(draft, field.key);
@@ -205,7 +218,7 @@ export function PolicyFieldRow({
 	}
 
 	if (field.kind === "quiet-hours") {
-		const quiet = (value as QuietHoursPolicy | undefined) ?? defaultQuietHours();
+		const quiet = normalizeQuietHours(value as Partial<QuietHoursPolicy> | undefined);
 		const updateQuiet = (patch: Partial<QuietHoursPolicy>) => {
 			onChange(setPolicyPath(draft, field.key, { ...quiet, ...patch }));
 		};
@@ -256,10 +269,11 @@ export function PolicyFieldRow({
 						checked={quiet.enabled}
 						disabled={disabled}
 						onCheckedChange={(checked) => {
+							const nextQuiet: QuietHoursPolicy = { ...quiet, enabled: checked };
 							if (onSwitchImmediate) {
-								onSwitchImmediate(`${field.key}.enabled`, checked);
+								onSwitchImmediate(field.key, nextQuiet);
 							} else {
-								onChange(setPolicyPath(draft, field.key, { ...quiet, enabled: checked }));
+								onChange(setPolicyPath(draft, field.key, nextQuiet));
 							}
 						}}
 					/>

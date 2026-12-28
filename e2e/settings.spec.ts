@@ -166,6 +166,44 @@ test.describe("settings sections", () => {
 		await expect(maxInput).toHaveValue(origMax);
 	});
 
+	test("toggling quiet hours on populates default times with no unsaved bar and persists across reload", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/sessions");
+		const quietSwitch = page.getByRole("switch", { name: "Quiet hours" });
+		await quietSwitch.waitFor();
+		const wasChecked = (await quietSwitch.getAttribute("aria-checked")) === "true";
+		if (wasChecked) {
+			await quietSwitch.click();
+			await expect(quietSwitch).toHaveAttribute("aria-checked", "false");
+		}
+		await quietSwitch.click();
+		await expect(quietSwitch).toHaveAttribute("aria-checked", "true");
+
+		const startBox = page.getByRole("combobox", { name: "Quiet hours start" });
+		const endBox = page.getByRole("combobox", { name: "Quiet hours end" });
+		await expect(startBox).toContainText("22:00");
+		await expect(endBox).toContainText("07:00");
+		await expect(startBox).not.toContainText("undefined");
+		await expect(endBox).not.toContainText("undefined");
+		await expect(page.getByText(/unsaved/i)).toHaveCount(0);
+
+		await page.reload();
+		await expect(page.getByRole("switch", { name: "Quiet hours" })).toHaveAttribute(
+			"aria-checked",
+			"true",
+		);
+		await expect(page.getByRole("combobox", { name: "Quiet hours start" })).toContainText("22:00");
+		await expect(page.getByRole("combobox", { name: "Quiet hours end" })).toContainText("07:00");
+
+		// Restore off state for subsequent tests.
+		await page.getByRole("switch", { name: "Quiet hours" }).click();
+		await expect(page.getByRole("switch", { name: "Quiet hours" })).toHaveAttribute(
+			"aria-checked",
+			"false",
+		);
+	});
+
 	test("personas and prompts list both sections and guard dirty switches (P-SE-27)", async ({
 		page,
 	}) => {

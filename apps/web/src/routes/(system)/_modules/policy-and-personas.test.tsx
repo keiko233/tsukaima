@@ -50,6 +50,8 @@ const mockMessages: Record<string, (...args: never[]) => string> = {
 		policy_private_access: () => "In direct chats",
 		policy_rate_limit: () => "Replies per minute",
 		policy_quiet_hours: () => "Quiet hours",
+		policy_quiet_start: () => "Quiet hours start",
+		policy_quiet_end: () => "Quiet hours end",
 		settings_sessions_preview_heading: () => "Two messages in a row",
 		settings_sessions_preview_illustration: () => "Illustration",
 		settings_sessions_preview_msg1: () => "First",
@@ -98,6 +100,9 @@ const {
 	matchesPolicySearch,
 } = await import("./policy-defaults-helpers.ts");
 const { PolicyPreviewPanel } = await import("./policy-preview-panel.tsx");
+const { PolicyFieldRow, normalizeQuietHours } = await import(
+	"../../_modules/policy/field-catalog-renderer"
+);
 const { PolicyGroupCard } = await import("./policy-group-card.tsx");
 const { PromptEditorView } = await import("./prompt-editor-view.tsx");
 const { PersonasListColumn } = await import("./personas-list-column.tsx");
@@ -232,6 +237,41 @@ describe("policy group card (SettingsPolicy board)", () => {
 		expect(html).toContain("Only when mentioned");
 		expect(html).toContain("Allowlist only");
 		expect(html).toContain(`Built in: ${defaultConversationPolicy.pacing.maxRepliesPerMinute} times`);
+	});
+
+	test("normalizes quiet hours from shared schema defaults when missing or partial", () => {
+		expect(normalizeQuietHours(undefined)).toEqual({
+			enabled: false,
+			startHour: 22,
+			endHour: 7,
+		});
+		expect(normalizeQuietHours({ enabled: true })).toEqual({
+			enabled: true,
+			startHour: 22,
+			endHour: 7,
+		});
+		const quietField = fieldsForGroup("whenToSpeak").find(
+			(field) => field.key === "pacing.quietHours",
+		)!;
+		const partialPolicy = {
+			...defaultConversationPolicy,
+			pacing: {
+				...defaultConversationPolicy.pacing,
+				quietHours: { enabled: true } as { enabled: boolean; startHour: number; endHour: number },
+			},
+		};
+		const html = renderToStaticMarkup(
+			<PolicyFieldRow
+				field={quietField}
+				draft={partialPolicy}
+				baseline={defaultConversationPolicy}
+				onChange={() => {}}
+				onSwitchImmediate={() => {}}
+			/>,
+		);
+		expect(html).toContain("22:00");
+		expect(html).toContain("07:00");
+		expect(html).not.toContain("undefined");
 	});
 });
 
