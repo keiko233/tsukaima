@@ -247,6 +247,7 @@ export function WorkspaceDiffViewer({
 							) : (
 								<div
 									data-diff-row={rowKey}
+									data-selected={isActiveRow ? "true" : undefined}
 									onClick={() => {
 										if (canComment) {
 											setActiveRowKey((prev) => (prev === rowKey ? null : rowKey));
@@ -254,7 +255,7 @@ export function WorkspaceDiffViewer({
 									}}
 									className={cn(
 										"group relative flex min-h-4.5 min-w-max items-center leading-4.5 hover:brightness-97",
-										diffCellClass(line.kind),
+										isActiveRow ? "bg-accent-soft text-ink" : diffCellClass(line.kind),
 									)}
 								>
 									<span className="w-11 shrink-0 select-none pe-2 text-end text-muted-foreground tabular-nums">
