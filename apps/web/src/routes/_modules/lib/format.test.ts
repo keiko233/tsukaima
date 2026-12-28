@@ -48,7 +48,9 @@ describe("formatTimestamp (CP-04)", () => {
 
 describe("joinList", () => {
 	test("uses localized separator and skips blank items", () => {
-		expect(joinList(["Camp chat", "Daily 08:00"], { locale: "zh-cn" })).toBe("Camp chat，Daily 08:00");
+		expect(joinList(["Camp chat", "Daily 08:00"], { locale: "zh-cn" })).toBe(
+			"Camp chat，Daily 08:00",
+		);
 		expect(joinList(["Camp chat", "Daily 08:00"], { locale: "en" })).toBe("Camp chat, Daily 08:00");
 		expect(joinList(["", "  ", null, undefined, "Daily 08:00"], { locale: "zh-cn" })).toBe(
 			"Daily 08:00",

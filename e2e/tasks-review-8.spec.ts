@@ -24,8 +24,7 @@ test.describe("Review 8 fixes (P-TK-21, P-TK-22)", () => {
 			id: "goal-r8",
 			stage: "internal_stage_xyz",
 			status: "needs_attention",
-			summary:
-				"### 当前进展\n- 已打开应用\n- **等待确认** 登录弹窗\n\n参见 `auth_prompt`",
+			summary: "### 当前进展\n- 已打开应用\n- **等待确认** 登录弹窗\n\n参见 `auth_prompt`",
 			title: "每日签到巡检",
 			checkpoint: {
 				recovery: {

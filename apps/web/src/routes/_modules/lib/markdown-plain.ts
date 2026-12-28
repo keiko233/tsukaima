@@ -31,7 +31,10 @@ export function markdownToPlainText(input: string): string {
 			out = out.replace(HEADING_RE, "");
 			out = out.replace(LIST_MARKER_RE, "");
 			if (out.includes("|")) {
-				out = out.replace(/^\s*\|\s*/u, "").replace(/\s*\|\s*$/u, "").replace(/\s*\|\s*/gu, " ");
+				out = out
+					.replace(/^\s*\|\s*/u, "")
+					.replace(/\s*\|\s*$/u, "")
+					.replace(/\s*\|\s*/gu, " ");
 			}
 			return out;
 		})

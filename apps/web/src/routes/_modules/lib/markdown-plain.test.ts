@@ -10,7 +10,9 @@ describe("markdownToPlainText (P-TK-22)", () => {
 
 	test("strips bold, italic, and strikethrough while preserving snake_case identifiers", () => {
 		expect(
-			markdownToPlainText("Status: **failed**, *retrying*, ~~old~~ in `goal_step_runner` and foo_bar_baz"),
+			markdownToPlainText(
+				"Status: **failed**, *retrying*, ~~old~~ in `goal_step_runner` and foo_bar_baz",
+			),
 		).toBe("Status: failed, retrying, old in goal_step_runner and foo_bar_baz");
 		expect(markdownToPlainText("__strong__ and _em_")).toBe("strong and em");
 	});
@@ -33,9 +35,9 @@ describe("markdownToPlainText (P-TK-22)", () => {
 	});
 
 	test("unwraps inline code and fenced code blocks", () => {
-		expect(
-			markdownToPlainText("Run `bun test`:\n```ts\nconst ok = true;\n```\nDone."),
-		).toBe("Run bun test: const ok = true; Done.");
+		expect(markdownToPlainText("Run `bun test`:\n```ts\nconst ok = true;\n```\nDone.")).toBe(
+			"Run bun test: const ok = true; Done.",
+		);
 	});
 
 	test("flattens Markdown tables without pipes or separator rows", () => {

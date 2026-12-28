@@ -83,9 +83,7 @@ export function joinList(
 	items: readonly (string | null | undefined)[],
 	options?: { readonly locale?: string },
 ): string {
-	const filtered = items
-		.map((item) => item?.trim() ?? "")
-		.filter((item) => item.length > 0);
+	const filtered = items.map((item) => item?.trim() ?? "").filter((item) => item.length > 0);
 	if (filtered.length === 0) return "";
 	const locale = resolveIntlLocale(options?.locale);
 	const separator = locale?.toLowerCase().startsWith("zh") ? "，" : ", ";
