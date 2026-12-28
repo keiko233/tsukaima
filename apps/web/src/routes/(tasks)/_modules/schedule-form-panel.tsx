@@ -5,19 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
 	ScheduleActionKind,
-	ScheduleCatchUp,
 	ScheduleDetail,
 } from "@tsukaima/contracts";
 import {
 	Button,
-	Chip,
-	Disclosure,
-	DisclosurePanel,
-	DisclosureTrigger,
 	Field,
 	Input,
-	NumberInput,
-	SegmentedControl,
 	Select,
 	SelectContent,
 	SelectEmpty,
@@ -26,7 +19,6 @@ import {
 	SelectSearch,
 	SelectTrigger,
 	SelectValue,
-	Switch,
 	Textarea,
 	isSaveShortcut,
 	useUnsavedChanges,
@@ -35,16 +27,14 @@ import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatDateTime } from "../../_modules/lib/format";
 import {
 	COMMON_TIME_ZONES,
 	buildInitialScheduleDraft,
 	buildScheduleRecurrence,
 	scheduleDraftEqual,
 	type ScheduleDraft,
-	type WhenKind,
 } from "./schedule-form-helpers";
-import { scheduleCatchUpLabel, weekdayShortLabel } from "./tasks-format";
+import { ScheduleAdvancedDisclosure, ScheduleRecurrenceFields } from "./schedule-form-fields";
 
 export function ScheduleFormPanel({
 	mode,
@@ -239,9 +229,6 @@ export function ScheduleFormPanel({
 	});
 
 	const previewRuns = previewQuery.data?.nextRuns ?? [];
-	const quietSummary = draft.respectQuietHours
-		? m.tasks_v2_schedule_quiet_on()
-		: m.tasks_v2_schedule_quiet_off();
 
 	return (
 		<form
@@ -335,188 +322,17 @@ export function ScheduleFormPanel({
 					</Select>
 				</Field>
 
-				<Field label={m.tasks_v2_form_when()}>
-					<SegmentedControl<WhenKind>
-						fullWidth
-						size="sm"
-						aria-label={m.tasks_v2_form_when()}
-						value={draft.whenKind}
-						onValueChange={(whenKind) => patch({ whenKind })}
-						options={[
-							{ value: "once", label: m.tasks_v2_form_when_once() },
-							{ value: "interval", label: m.tasks_v2_form_when_interval() },
-							{ value: "daily", label: m.tasks_v2_form_when_daily() },
-							{ value: "weekly", label: m.tasks_v2_form_when_weekly() },
-						]}
-					/>
-				</Field>
+				<ScheduleRecurrenceFields
+					draft={draft}
+					patch={patch}
+					intervalInvalid={intervalInvalid}
+					weeklyInvalid={weeklyInvalid}
+					hasRecurrence={recurrence !== null}
+					previewRuns={previewRuns}
+					previewError={previewQuery.isError ? previewQuery.error.message : null}
+				/>
 
-				{draft.whenKind === "once" ? (
-					<div className="grid grid-cols-2 gap-3">
-						<Field label={m.tasks_v2_form_date()}>
-							<Input
-								type="date"
-								value={draft.onceDate}
-								onValueChange={(onceDate) => patch({ onceDate })}
-							/>
-						</Field>
-						<Field label={m.tasks_v2_form_time()}>
-							<Input
-								type="time"
-								value={draft.onceTime}
-								onValueChange={(onceTime) => patch({ onceTime })}
-							/>
-						</Field>
-					</div>
-				) : draft.whenKind === "interval" ? (
-					<div className="grid grid-cols-2 gap-3">
-						<Field
-							label={m.tasks_v2_form_every_minutes()}
-							{...(intervalInvalid ? { error: m.tasks_v2_form_every_range() } : {})}
-						>
-							<NumberInput
-								min={1}
-								step={1}
-								unit={m.tasks_v2_form_unit_minutes()}
-								value={draft.everyMinutes}
-								invalid={intervalInvalid}
-								onValueChange={(everyMinutes) => patch({ everyMinutes })}
-							/>
-						</Field>
-						<Field label={m.tasks_v2_form_until()}>
-							<Input
-								type="date"
-								value={draft.untilDate}
-								onValueChange={(untilDate) => patch({ untilDate })}
-							/>
-						</Field>
-					</div>
-				) : (
-					<div className="space-y-3">
-						{draft.whenKind === "weekly" ? (
-							<div className="space-y-1.5">
-								<span className="block text-sm font-medium text-ink">
-									{m.tasks_weekdays()}
-								</span>
-								<div role="group" aria-label={m.tasks_weekdays()} className="flex flex-wrap gap-1.5">
-									{[1, 2, 3, 4, 5, 6, 0].map((day) => {
-										const selected = draft.daysOfWeek.includes(day);
-										return (
-											<Chip
-												key={day}
-												selected={selected}
-												onSelectedChange={(next) => {
-													const set = new Set(draft.daysOfWeek);
-													if (next) set.add(day);
-													else set.delete(day);
-													patch({ daysOfWeek: [...set].toSorted((a, b) => a - b) });
-												}}
-											>
-												{weekdayShortLabel(day)}
-											</Chip>
-										);
-									})}
-								</div>
-								{weeklyInvalid ? (
-									<p className="text-xs text-destructive">
-										{m.tasks_v2_form_weekdays_required()}
-									</p>
-								) : null}
-							</div>
-						) : null}
-						<div className="grid grid-cols-2 gap-3">
-							<Field label={m.tasks_v2_form_start_date()}>
-								<Input
-									type="date"
-									value={draft.startDate}
-									onValueChange={(startDate) => patch({ startDate })}
-								/>
-							</Field>
-							<Field label={m.tasks_v2_form_time()}>
-								<Input
-									type="time"
-									value={draft.localTime}
-									onValueChange={(localTime) => patch({ localTime })}
-								/>
-							</Field>
-						</div>
-					</div>
-				)}
-
-				<div className="rounded-lg border border-border bg-sunk px-3 py-2.5">
-					<p className="text-xs text-ink-soft">
-						{recurrence === null
-							? m.tasks_v2_form_invalid_time()
-							: previewRuns.length > 0
-								? m.tasks_v2_form_preview_prefix({
-										runs: previewRuns.map((run) => formatDateTime(run)).join(", "),
-									})
-								: m.tasks_v2_form_preview_empty()}
-					</p>
-					{previewQuery.isError ? (
-						<p role="alert" className="mt-1 text-xs text-destructive">
-							{m.tasks_v2_form_preview_error({ reason: previewQuery.error.message })}
-						</p>
-					) : null}
-				</div>
-
-				<Disclosure>
-					<DisclosureTrigger className="flex w-full items-start justify-between gap-2 rounded-md py-1 text-start text-sm font-medium text-ink-soft hover:text-ink">
-						<span className="flex min-w-0 flex-col gap-0.5">
-							<span>{m.tasks_v2_form_advanced()}</span>
-							<span className="text-xs font-normal text-muted-foreground">
-								{scheduleCatchUpLabel(draft.catchUp)}, {quietSummary}
-							</span>
-						</span>
-					</DisclosureTrigger>
-					<DisclosurePanel className="mt-3 space-y-3">
-						<Field label={m.tasks_catch_up()}>
-							<Select
-								value={draft.catchUp}
-								onValueChange={(value) => patch({ catchUp: value as ScheduleCatchUp })}
-							>
-								<SelectTrigger>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="skip" label={m.tasks_catch_up_skip()}>
-										{m.tasks_catch_up_skip()}
-									</SelectItem>
-									<SelectItem value="latest" label={m.tasks_catch_up_latest()}>
-										{m.tasks_catch_up_latest()}
-									</SelectItem>
-									<SelectItem value="all" label={m.tasks_catch_up_all()}>
-										{m.tasks_catch_up_all()}
-									</SelectItem>
-								</SelectContent>
-							</Select>
-						</Field>
-						<Switch
-							checked={draft.respectQuietHours}
-							label={m.tasks_respect_quiet_hours()}
-							onCheckedChange={(respectQuietHours) => patch({ respectQuietHours })}
-						/>
-						<Field label={m.tasks_time_zone()}>
-							<Select
-								value={draft.timeZone}
-								onValueChange={(timeZone) => patch({ timeZone })}
-							>
-								<SelectTrigger>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectList>
-										{timeZones.map((zone) => (
-											<SelectItem key={zone} value={zone} label={zone}>
-												{zone}
-											</SelectItem>
-										))}
-									</SelectList>
-								</SelectContent>
-							</Select>
-						</Field>
-					</DisclosurePanel>
-				</Disclosure>
+				<ScheduleAdvancedDisclosure draft={draft} patch={patch} timeZones={timeZones} />
 			</div>
 
 			<footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-card px-4 py-3">

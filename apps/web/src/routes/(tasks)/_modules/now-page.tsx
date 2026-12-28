@@ -1,56 +1,24 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import {
-	CalendarClock,
-	Filter,
-	ListChecks,
-	Plus,
-	RotateCcw,
-	Target,
-} from "lucide-react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { ListChecks, Plus, Target } from "lucide-react";
 import { useMemo } from "react";
 import {
-	AGENT_TASK_DRIVERS,
-	AGENT_TASK_STATUSES,
-	type AgentTaskDriver,
-	type AgentTaskStatus,
-} from "@tsukaima/contracts";
-import {
 	Button,
-	Chip,
 	EmptyState,
-	ErrorState,
-	IconButton,
-	ListRow,
-	Menu,
-	MenuContent,
-	MenuGroup,
-	MenuGroupLabel,
-	MenuRadioGroup,
-	MenuRadioItem,
-	MenuSeparator,
-	MenuTrigger,
 	PageHeader,
-	SectionBand,
 	Skeleton,
-	StatusIcon,
 	type PageHeaderAction,
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
-import {
-	agentTaskDriverLabel,
-	agentTaskStatusLabel,
-	isAgentTaskTicking,
-} from "@/lib/agent-task-display";
-import { statusFromAgentTask, statusFromGoal } from "@/lib/status";
+import { isAgentTaskTicking } from "@/lib/agent-task-display";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../../_modules/lib/format";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { Inspector, useInspectorToggle } from "../../_modules/shell/inspector-frame";
+import { NowFilterControls, NowGroupsList, type NowSearch } from "./now-page-sections";
 import { TaskPanel } from "./task-panel";
 import {
 	activeSchedulesListQueryOptions,
@@ -60,26 +28,7 @@ import {
 	useDeferredGroups,
 	useTickingNow,
 } from "./tasks-data";
-import {
-	buildNowGroups,
-	formatDurationCompact,
-	formatRecurrence,
-	formatRelativeFromNow,
-	taskProgressSummary,
-	type TasksSourceFilter,
-} from "./tasks-format";
-
-type NowSearch = {
-	driver?: AgentTaskDriver;
-	sessionId?: string;
-	source?: TasksSourceFilter;
-	status?: AgentTaskStatus;
-	taskId?: string;
-};
-
-function renderGroupError(onRetry: () => void) {
-	return <ErrorState variant="row" title={m.tasks_v2_group_failed()} onRetry={onRetry} />;
-}
+import { buildNowGroups, type TasksSourceFilter } from "./tasks-format";
 
 export function NowPage() {
 	const navigate = useNavigate();
@@ -149,10 +98,7 @@ export function NowPage() {
 			onSuccess: async (created) => {
 				toast.success(m.agent_tasks_retried());
 				await queryClient.invalidateQueries({ queryKey: orpc.admin.tasks.key() });
-				void navigate({
-					to: "/tasks",
-					search: { ...search, taskId: created.id },
-				});
+				void navigate({ to: "/tasks", search: { ...search, taskId: created.id } });
 			},
 		}),
 	);
@@ -168,16 +114,13 @@ export function NowPage() {
 	const runningCount = groups.inProgressTasks.length + groups.inProgressGoals.length;
 	const waitingCount = groups.needsYouTasks.length + groups.needsYouGoals.length;
 	const upcomingCount = groups.upcomingSchedules.length;
-	const needsYouCount = waitingCount;
-	const inProgressCount = runningCount;
 	const hasAnyRow =
-		needsYouCount > 0 ||
-		inProgressCount > 0 ||
-		upcomingCount > 0 ||
-		groups.justFinished.length > 0;
+		waitingCount > 0 || runningCount > 0 || upcomingCount > 0 || groups.justFinished.length > 0;
 	const hasActiveFilters = Boolean(
 		search.status || search.driver || search.sessionId || (search.source && search.source !== "all"),
 	);
+	const anyError = tasksQuery.isError || goalsQuery.isError || schedulesQuery.isError;
+	const allLoading = tasksQuery.isPending && goalsQuery.isPending && schedulesQuery.isPending;
 
 	const headerActions: PageHeaderAction[] = [
 		{
@@ -198,84 +141,6 @@ export function NowPage() {
 		...(search.taskId ? [inspectorToggle] : []),
 	];
 
-	const filterExtra = (
-		<div className="flex items-center gap-2">
-			{search.sessionId ? (
-				<Chip
-					selected
-					onRemove={() => patchSearch({ sessionId: undefined })}
-					removeLabel={m.tasks_v2_remove_session_filter()}
-				>
-					{m.tasks_v2_filter_session({
-						session: chatLookup.get(search.sessionId)?.title ?? search.sessionId,
-					})}
-				</Chip>
-			) : null}
-			<Menu>
-				<MenuTrigger
-					render={
-						<IconButton
-							label={m.tasks_v2_filter_menu()}
-							size="sm"
-							pressed={Boolean(search.status || search.driver)}
-							icon={<Filter aria-hidden="true" />}
-						/>
-					}
-				/>
-				<MenuContent align="end">
-					<MenuGroup>
-						<MenuGroupLabel>{m.agent_tasks_filter_status()}</MenuGroupLabel>
-						<MenuRadioGroup
-							value={search.status ?? "all"}
-							onValueChange={(value) =>
-								patchSearch({
-									status: value === "all" ? undefined : (value as AgentTaskStatus),
-								})
-							}
-						>
-							<MenuRadioItem value="all">{m.agent_tasks_filter_all()}</MenuRadioItem>
-							{AGENT_TASK_STATUSES.map((status) => (
-								<MenuRadioItem key={status} value={status}>
-									{agentTaskStatusLabel(status)}
-								</MenuRadioItem>
-							))}
-						</MenuRadioGroup>
-					</MenuGroup>
-					<MenuSeparator />
-					<MenuGroup>
-						<MenuGroupLabel>{m.agent_tasks_filter_driver()}</MenuGroupLabel>
-						<MenuRadioGroup
-							value={search.driver ?? "all"}
-							onValueChange={(value) =>
-								patchSearch({
-									driver: value === "all" ? undefined : (value as AgentTaskDriver),
-								})
-							}
-						>
-							<MenuRadioItem value="all">{m.agent_tasks_filter_all_drivers()}</MenuRadioItem>
-							{AGENT_TASK_DRIVERS.map((driver) => (
-								<MenuRadioItem key={driver} value={driver}>
-									{agentTaskDriverLabel(driver)}
-								</MenuRadioItem>
-							))}
-						</MenuRadioGroup>
-					</MenuGroup>
-				</MenuContent>
-			</Menu>
-		</div>
-	);
-
-	const anyError = tasksQuery.isError || goalsQuery.isError || schedulesQuery.isError;
-	const allLoading = tasksQuery.isPending && goalsQuery.isPending && schedulesQuery.isPending;
-
-	const taskDescription = (task: (typeof groups.needsYouTasks)[number]) => {
-		const chatTitle = chatLookup.get(task.ownerSessionId)?.title ?? agentTaskDriverLabel(task.driver);
-		const prog = taskProgressSummary(task);
-		return prog ? `${chatTitle}, ${prog}` : chatTitle;
-	};
-
-	const rowVariant = compact ? "page" : "page";
-
 	return (
 		<div className="flex h-full min-h-0 flex-1">
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -289,7 +154,13 @@ export function NowPage() {
 						}),
 					]}
 					actions={headerActions}
-					extra={filterExtra}
+					extra={
+						<NowFilterControls
+							search={search}
+							chatLookup={chatLookup}
+							onPatchSearch={patchSearch}
+						/>
+					}
 					{...(compact
 						? {
 								back: {
@@ -316,7 +187,9 @@ export function NowPage() {
 								title={
 									hasActiveFilters ? m.tasks_no_results() : m.tasks_v2_empty_now_title()
 								}
-								description={hasActiveFilters ? undefined : m.tasks_v2_empty_now_description()}
+								{...(hasActiveFilters
+									? {}
+									: { description: m.tasks_v2_empty_now_description() })}
 								action={
 									hasActiveFilters ? (
 										<Button
@@ -340,256 +213,21 @@ export function NowPage() {
 							/>
 						</div>
 					) : (
-						<div className="pb-6">
-							{needsYouCount > 0 || tasksQuery.isError || goalsQuery.isError ? (
-								<section aria-label={m.tasks_v2_group_needs_you()}>
-									<SectionBand count={needsYouCount}>{m.tasks_v2_group_needs_you()}</SectionBand>
-									{tasksQuery.isError ? renderGroupError(() => void tasksQuery.refetch()) : null}
-									{goalsQuery.isError ? renderGroupError(() => void goalsQuery.refetch()) : null}
-									<ul className="flex flex-col">
-										{groups.needsYouTasks.map((task) => {
-											const pres = statusFromAgentTask(task.status);
-											return (
-												<ListRow
-													key={task.id}
-													variant={rowVariant}
-													selected={search.taskId === task.id}
-													leading={<StatusIcon state={pres.state} size={18} />}
-													title={task.toolName}
-													description={taskDescription(task)}
-													render={
-														<Link
-															to="/tasks"
-															search={{ ...search, taskId: task.id }}
-														/>
-													}
-													actions={
-														<Button
-															size="sm"
-															variant="secondary"
-															render={
-																<Link
-																	to="/inbox/$itemId"
-																	params={{ itemId: `task:${task.id}` }}
-																/>
-															}
-														>
-															{m.tasks_v2_open_inbox()}
-														</Button>
-													}
-												/>
-											);
-										})}
-										{groups.needsYouGoals.map((goal) => {
-											const pres = statusFromGoal(goal.status);
-											return (
-												<ListRow
-													key={goal.id}
-													variant={rowVariant}
-													leading={<StatusIcon state={pres.state} size={18} />}
-													title={goal.title}
-													description={goal.summary ?? goal.targetId ?? goal.stage}
-													render={
-														<Link
-															to="/tasks/goals/$goalId"
-															params={{ goalId: goal.id }}
-														/>
-													}
-													actions={
-														<Button
-															size="sm"
-															variant="secondary"
-															render={
-																<Link
-																	to="/inbox/$itemId"
-																	params={{ itemId: `goal:${goal.id}` }}
-																/>
-															}
-														>
-															{m.tasks_v2_open_inbox()}
-														</Button>
-													}
-												/>
-											);
-										})}
-									</ul>
-								</section>
-							) : null}
-
-							{inProgressCount > 0 ? (
-								<section aria-label={m.tasks_v2_group_in_progress()}>
-									<SectionBand count={inProgressCount}>{m.tasks_v2_group_in_progress()}</SectionBand>
-									<ul className="flex flex-col">
-										{groups.inProgressTasks.map((task) => {
-											const pres = statusFromAgentTask(task.status);
-											const elapsed = formatDurationCompact(
-												nowMs - (task.startedAtMs ?? task.createdAtMs),
-											);
-											return (
-												<ListRow
-													key={task.id}
-													variant={rowVariant}
-													selected={search.taskId === task.id}
-													leading={<StatusIcon state={pres.state} size={18} />}
-													title={task.toolName}
-													description={taskDescription(task)}
-													meta={
-														<span className="tabular-nums">{elapsed}</span>
-													}
-													render={
-														<Link
-															to="/tasks"
-															search={{ ...search, taskId: task.id }}
-														/>
-													}
-												/>
-											);
-										})}
-										{groups.inProgressGoals.map((goal) => {
-											const pres = statusFromGoal(goal.status);
-											return (
-												<ListRow
-													key={goal.id}
-													variant={rowVariant}
-													leading={<StatusIcon state={pres.state} size={18} />}
-													title={goal.title}
-													description={goal.summary ?? goal.targetId ?? goal.stage}
-													meta={
-														<span className="tabular-nums">
-															{m.tasks_v2_goal_turns({
-																current: goal.usage.modelTurns,
-																max: goal.budget.maxModelTurns,
-															})}
-														</span>
-													}
-													render={
-														<Link
-															to="/tasks/goals/$goalId"
-															params={{ goalId: goal.id }}
-														/>
-													}
-												/>
-											);
-										})}
-									</ul>
-								</section>
-							) : null}
-
-							{upcomingCount > 0 || schedulesQuery.isError ? (
-								<section aria-label={m.tasks_v2_group_upcoming()}>
-									<SectionBand count={upcomingCount}>{m.tasks_v2_group_upcoming()}</SectionBand>
-									{schedulesQuery.isError
-										? renderGroupError(() => void schedulesQuery.refetch())
-										: null}
-									<ul className="flex flex-col">
-										{groups.upcomingSchedules.map((schedule) => (
-											<ListRow
-												key={schedule.id}
-												variant={rowVariant}
-												leading={
-													<CalendarClock
-														aria-hidden="true"
-														className="size-4.5 text-muted-foreground"
-													/>
-												}
-												title={schedule.title}
-												description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
-												meta={
-													schedule.nextRunAt ? (
-														<div className="flex flex-col items-end tabular-nums">
-															<span className="text-sm text-ink">
-																{formatTimestamp(schedule.nextRunAt)}
-															</span>
-															<span className="text-xs text-muted-foreground">
-																{formatRelativeFromNow(schedule.nextRunAt, nowMs)}
-															</span>
-														</div>
-													) : undefined
-												}
-												render={
-													<Link
-														to="/tasks/schedules/$scheduleId"
-														params={{ scheduleId: schedule.id }}
-													/>
-												}
-											/>
-										))}
-									</ul>
-								</section>
-							) : null}
-
-							{groups.justFinished.length > 0 ? (
-								<section aria-label={m.tasks_v2_group_just_finished()}>
-									<SectionBand count={groups.justFinished.length}>
-										{m.tasks_v2_group_just_finished()}
-									</SectionBand>
-									<ul className="flex flex-col">
-										{groups.justFinished.map((entry) => {
-											if (entry.kind === "task") {
-												const task = entry.item;
-												const pres = statusFromAgentTask(task.status);
-												return (
-													<ListRow
-														key={`task:${task.id}`}
-														variant={rowVariant}
-														selected={search.taskId === task.id}
-														leading={<StatusIcon state={pres.state} size={18} />}
-														title={task.toolName}
-														description={task.errorMessage ?? taskDescription(task)}
-														meta={
-															<span className="tabular-nums">
-																{formatTimestamp(new Date(entry.finishedAtMs).toISOString())}
-															</span>
-														}
-														render={
-															<Link
-																to="/tasks"
-																search={{ ...search, taskId: task.id }}
-															/>
-														}
-														actions={
-															task.canRetry ? (
-																<Button
-																	size="sm"
-																	variant="secondary"
-																	disabled={disconnected || retryTask.isPending}
-																	leadingIcon={<RotateCcw aria-hidden="true" />}
-																	onClick={() => retryTask.mutate({ taskId: task.id })}
-																>
-																	{m.agent_tasks_action_retry()}
-																</Button>
-															) : undefined
-														}
-													/>
-												);
-											}
-											const goal = entry.item;
-											const pres = statusFromGoal(goal.status);
-											return (
-												<ListRow
-													key={`goal:${goal.id}`}
-													variant={rowVariant}
-													leading={<StatusIcon state={pres.state} size={18} />}
-													title={goal.title}
-													description={goal.failureReason ?? goal.summary ?? goal.stage}
-													meta={
-														<span className="tabular-nums">
-															{formatTimestamp(goal.updatedAt)}
-														</span>
-													}
-													render={
-														<Link
-															to="/tasks/goals/$goalId"
-															params={{ goalId: goal.id }}
-														/>
-													}
-												/>
-											);
-										})}
-									</ul>
-								</section>
-							) : null}
-						</div>
+						<NowGroupsList
+							groups={groups}
+							search={search}
+							chatLookup={chatLookup}
+							nowMs={nowMs}
+							disconnected={disconnected}
+							retryPending={retryTask.isPending}
+							tasksError={tasksQuery.isError}
+							goalsError={goalsQuery.isError}
+							schedulesError={schedulesQuery.isError}
+							onRetryTasks={() => void tasksQuery.refetch()}
+							onRetryGoals={() => void goalsQuery.refetch()}
+							onRetrySchedules={() => void schedulesQuery.refetch()}
+							onRetryTask={(taskId) => retryTask.mutate({ taskId })}
+						/>
 					)}
 				</div>
 			</div>
