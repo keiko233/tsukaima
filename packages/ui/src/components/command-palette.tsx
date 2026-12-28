@@ -391,7 +391,7 @@ export function CommandPalette({
 						)}
 					</CommandList>
 
-					{actionTarget === null && visible.length === 0 ? (
+					{actionTarget === null && !loading && visible.length === 0 ? (
 						<CommandEmpty className="px-5 py-8 text-center text-sm text-muted-foreground">
 							{() => t("empty", { query })}
 						</CommandEmpty>
