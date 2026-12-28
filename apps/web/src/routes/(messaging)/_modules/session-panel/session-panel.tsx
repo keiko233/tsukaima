@@ -54,7 +54,7 @@ export function SessionPanel({
 		{
 			id: "behaviour",
 			label: m.chats_panel_tab_behaviour(),
-			content: <BehaviourTab sessionId={sessionId} />,
+			content: <BehaviourTab sessionId={sessionId} surface={surface} />,
 		},
 		{
 			id: "related",

@@ -34,6 +34,9 @@ export interface TranscriptProps {
 	readonly sessionId: string;
 	readonly markdown: boolean;
 	readonly onRequestMode?: ((mode: "steer" | "interrupt") => void) | undefined;
+	readonly openLatestLedger?: boolean | undefined;
+	readonly showDensityInOpenLedger?: boolean | undefined;
+	readonly renderDiffOutput?: ((diff: string) => React.ReactNode) | undefined;
 	readonly messages: ReadonlyArray<UIMessage>;
 	readonly sessionGenerating: boolean;
 	readonly isLoading: boolean;
@@ -48,6 +51,9 @@ export function Transcript({
 	sessionId,
 	markdown,
 	onRequestMode,
+	openLatestLedger = false,
+	showDensityInOpenLedger = false,
+	renderDiffOutput,
 	messages,
 	sessionGenerating,
 	isLoading,
@@ -137,6 +143,15 @@ export function Transcript({
 	};
 
 	const empty = rows.length === 0 && !showWorkingRow;
+	let latestAssistantIndex = -1;
+	if (openLatestLedger) {
+		for (let i = rows.length - 1; i >= 0; i -= 1) {
+			if (rows[i]?.message.role === "assistant") {
+				latestAssistantIndex = i;
+				break;
+			}
+		}
+	}
 
 	return (
 		<div className="relative h-full min-h-0">
@@ -213,6 +228,9 @@ export function Transcript({
 													sessionId={sessionId}
 													rounds={[]}
 													working
+													defaultOpen={openLatestLedger}
+													showDensityControl={showDensityInOpenLedger}
+													renderDiffOutput={renderDiffOutput}
 													phase={phase?.phase}
 													elapsedSeconds={
 														phase
@@ -229,6 +247,17 @@ export function Transcript({
 											markdown={markdown}
 											message={row.message}
 											now={now}
+											defaultLedgerOpen={
+												openLatestLedger &&
+												!showWorkingRow &&
+												virtualItem.index === latestAssistantIndex
+											}
+											showDensityControl={
+												showDensityInOpenLedger &&
+												!showWorkingRow &&
+												virtualItem.index === latestAssistantIndex
+											}
+											renderDiffOutput={renderDiffOutput}
 											onJumpToMessage={jumpToMessage}
 											onRequestMode={onRequestMode}
 											phase={row.active ? phase : undefined}

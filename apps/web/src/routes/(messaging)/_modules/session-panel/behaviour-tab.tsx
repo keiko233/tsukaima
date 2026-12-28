@@ -40,7 +40,13 @@ import { BehaviourCommonRows, INHERIT_VALUE } from "./behaviour-common-rows";
 
 const SPEECH_PLUGIN_ID = "speech-generation";
 
-export function BehaviourTab({ sessionId }: { readonly sessionId: string }) {
+export function BehaviourTab({
+	sessionId,
+	surface = "chat",
+}: {
+	readonly sessionId: string;
+	readonly surface?: "chat" | "workspace";
+}) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const { disconnected } = useConnection();
@@ -313,6 +319,7 @@ export function BehaviourTab({ sessionId }: { readonly sessionId: string }) {
 						draft={draft}
 						baseline={globalBaseline}
 						isGroup={session.data?.chat.kind === "group"}
+						surface={surface}
 						models={settings.data?.availableModels ?? []}
 						personas={personas.data ?? []}
 						personaDraft={personaDraft}
