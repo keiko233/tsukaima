@@ -119,6 +119,7 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-22 | `admin.workspace.git` reports files and diffs against the task's base, and gains `proposalId?` to return exactly a proposal's base to source revision | workspace | P1 |
 | GAP-23 | `admin.upgrade.check` also returns the incoming commits (short hash, subject), for 看看改了什么 | settings, system | P2 |
 | GAP-24 | `admin.aiProviders.discoverModels` and `upsert` refuse to use a stored key with a kind or base URL other than the saved one; discovery errors carry the provider's status instead of a generic 500 | settings, models | P1 |
+| GAP-25 | the plugin manifest and `pluginRowSchema` carry localized `displayName`, `description` and metric labels, and `category` (`channel`, `ability`, `media`), so third-party plugins get names, a description line and a group | plugins | P2 |
 
 ### GAP-01 inbox feed
 

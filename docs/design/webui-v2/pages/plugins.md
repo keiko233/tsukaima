@@ -4,16 +4,58 @@
 
 ## List
 
-No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "，{n} 个需要处理" / "{count} plugins, {n} need attention", `extra`: search (`plugins_search_placeholder`); one action, 重新扫描 / Reload (`admin.plugins.reload`).
+No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "，{n} 个需要处理" / "{count} plugins, {n} need attention", `extra`: search (`plugins_search_placeholder`); one action, 重新扫描 / Reload (`plugins_reload`): call `admin.plugins.reload`, then refetch, then toast `plugins_reload_done` or `plugins_reload_failed`. The meta is one string, never two items joined by "·". Search matches the display name, the description and the id.
 
 | Element | Source (`admin.plugins.list`) |
 | --- | --- |
-| groups | today's `pluginGroup` and `plugins_group_*`, in today's order |
-| card (min 280, radius 10) | icon tile 36, name, one line: `status.summary`, else the plugin's description |
-| state | StatusBadge: `warning` `wait`, `error` `bad`, `ok` `on`, stale 状态过旧 (`plugins_status_stale`) `unknown`; disabled shows `Tag` 已停用 |
-| pin | 固定到导航 / Pin to navigation, pressed when pinned; workbench plugins only (`plugins_pin`, `plugins_unpin`) |
+| groups | P-PL-20 |
+| card (min 280, radius 10) | icon tile 36 (P-PL-21), display name (P-PL-19), one line (P-PL-22) |
+| state | P-PL-22; disabled shows `Tag` 已停用 |
+| pin | 固定到导航 / Pin to navigation, pressed when pinned; every plugin with a panel; a row without one keeps the empty 32 slot so switches line up (`plugins_pin`, `plugins_unpin`) |
 
-**P-PL-01** The line under a name is what the plugin reports; the board's monthly counts appear only when a plugin's summary says them. A plugin with a problem sorts first inside its group. `?surface=channel` shows that group alone with a removable Chip.
+**P-PL-01** Monthly counts and other figures on the board appear only when a plugin's status metrics carry them. Rows keep a fixed order (P-PL-20): enabling, disabling or a status change never moves a row. `?surface=channel` shows that group alone with a removable Chip.
+
+**P-PL-19** A plugin has one display name, used by the list, page header, sidebar, rail pin, tooltips, toasts, accessible names and search. A plugin id is never shown as a name (About shows it as an id). First-party plugins: `plugin_name` and a new one-line `plugin_summary` in the plugin's catalog (`plugin_description` stays for About), loaded from its `i18n.ts` alone so the list does not import panel code; `history` and `memory` have no plugin catalog and use `apps/web/messages/plugins/`. Third-party plugins: manifest `name`, no description line, until GAP-25.
+
+| id | 名称 / Name | 一句话 / One line |
+| --- | --- | --- |
+| onebot-napcat | OneBot / OneBot | QQ 群聊和私聊的收发 / Sends and receives QQ group and private chats |
+| device-control | 设备 / Devices | 查看并操作电脑、平板和手机 / See and operate computers, tablets and phones |
+| mcp | MCP 服务器 / MCP servers | 使用外部服务器提供的工具 / Tools from external servers |
+| acp | 编码代理 / Coding agents | 把命令行编码代理当模型用 / Use command-line coding agents as models |
+| skills | 技能 / Skills | 任务需要时加载的做事说明 / Instructions loaded when a task needs them |
+| proactive-scheduler | 主动消息 / Proactive messages | 在你定的上限内主动发消息 / Starts conversations within your limits |
+| history | 聊天记录 / Chat history | 查找和阅读过去的对话 / Finds and reads past conversations |
+| memory | 记忆 / Memory | 记住对话之外也用得上的事 / Remembers things across conversations |
+| image-generation | 图片生成 / Image generation | 按文字或参考图画图 / Draws from text or reference images |
+| video-generation | 视频生成 / Video generation | 按文字生成视频 / Makes videos from text |
+| speech-generation | 语音 / Voice | 用人设的音色把回复读出来 / Speaks replies in the persona's voice |
+| sticker-meme | 表情包 / Stickers | 收集表情包并在聊天里发送 / Collects stickers and sends them in chats |
+| media-understanding | 看图和看视频 / Media understanding | 替对话模型看图片、视频和听语音 / Reads images, video and audio for the chat model |
+
+**P-PL-20** Groups come from what the manifest declares, never from runtime tools, providers, configuration or enabled state. In order: 渠道 / Channels (`channel.manage` or `channel.interact`); 让它能做更多 / More it can do (everything else); 图像、声音和表情 / Images, voice and stickers. The third group is a fixed first-party list (`image-generation`, `video-generation`, `speech-generation`, `sticker-meme`, `media-understanding`) until a manifest `category` of `channel`, `ability` or `media` exists (GAP-25); a third-party plugin without a channel permission goes in the second. Inside a group, first-party rows follow the table order above, then third-party rows by name. Empty groups are not drawn.
+
+**P-PL-21** One glyph per plugin in the list, rail and sidebar (lucide): onebot `message-circle`, device `monitor-smartphone`, mcp `server`, acp `square-terminal`, skills `book-open`, proactive `bell-ring`, history `history`, memory `brain`, image `image`, video `film`, speech `audio-lines`, sticker `smile`, media `scan-eye`, third-party `puzzle`. Add missing names to `PluginPanelIcon`.
+
+**P-PL-22** The list line and badge are chosen by `status.code` (and `metrics`), with zh and en strings in the plugin's catalog. Every first-party `setStatus` sends a code. `status.summary` is shown only for a code the client does not know (third-party) and in About's details. No endpoint, path or version number appears on the list. The line is the plugin's `plugin_summary`, followed by a count clause when the metrics have one (「{servers} 台服务器，{tools} 个工具」, 「{enabled} 个可用」, 「{nodes} 台在线」, 「{packs} 套，{items} 张」, 「{profiles} 个音色」). When something is needed, the line says what to do instead.
+
+| Situation (codes) | Badge state and label | Line |
+| --- | --- | --- |
+| nothing configured (OneBot or ACP `status_unconfigured`, MCP `no_servers`, `no_paths`) | `wait` 需要配置 / Needs setup | the missing thing: 「填写 WebSocket 地址后开始收发」, 「添加一个代理档案后可用」, 「添加一台服务器后可用」 |
+| no model (`status_no_models`, `no_modalities`) | `wait` 缺模型 / Needs a model | 「先启用一个支持图片生成的模型」 (per capability) |
+| sign-in (`auth_required`) | `wait` 需要登录 / Sign-in needed | 「{n} 台服务器需要登录」 |
+| switched off in its own settings (`disabled`, `status_disabled`, device control off) | `off` 未开启 / Off | description |
+| items to review (`candidates_pending`) | `wait` 待审 {n} / {n} to review | description and counts |
+| connected (OneBot `status_connected`; devices online) | `on` 已连接 / Connected; {n} 台在线 / {n} online | description and counts |
+| no device online | `off` 没有设备在线 / No device online | description |
+| other healthy codes | `on` 可用 / Ready | description and counts |
+| working (video `active` > 0) | `run` {n} 个生成中 / {n} generating | description |
+| lost connection (`status_disconnected`) | `wait` 连接断开 / Disconnected; `bad` when a restart is required | 「正在重连」 or what to fix |
+| failed (`degraded`, `startup_failed`, `host_requirements_missing`, `setup_failed`) | `bad` 出错 / Failed | what failed, localized |
+| no status, or level `unknown` with an unknown code | no badge | description |
+| stale | `unknown` 状态过旧 (`plugins_status_stale`) | unchanged |
+
+Plugin status never reads 结果不确定. "需要处理" counts enabled plugins with a `wait` or `bad` badge. The page header badge and the plugin's panel use the same label.
 
 ## Plugin page
 
@@ -22,12 +64,16 @@ No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "�
 | sidebar | back link 全部插件 (`plugins_back_to_list`); the plugin's own sidebar when `sidebar.mode` is custom, else its panels as `ListRow variant="nav"`; 这个插件 (About) |
 | header | name; meta version, kind (`plugins_kind_*`); StatusBadge (meta); `extra`: 启用 Switch; actions, both `overflow`, in this order: pin (`pressed` when pinned), 刷新状态 (`plugins_refresh_status`) |
 | main | the active panel, column max 848 for forms, full width for `fullbleed` |
-| About | today's status, metrics, details, capabilities, tools, RPC methods, providers, permissions, lifecycle failures and quarantine reason |
+| About | today's status, metrics, details, capabilities, tools, RPC methods, providers, permissions, lifecycle failures and quarantine reason (P-PL-23) |
 | config | declarative form from `configSchema`, draft with SaveBar; secrets show 已配置 (`plugins_config_configured`) and keep their value unless retyped; `admin.plugins.updateConfig` |
 
 **P-PL-02** `setEnabled` applies at once with undo (`plugins_toggle_updated`). A disabled plugin keeps About and config; its panels show EmptyState "插件已停用" / "Plugin is off" with 启用.
 **P-PL-03** Custom UI keeps today's warning dialog before it loads (`plugins_custom_ui_warning_title`), error boundary with retry (`plugins_panel_error`), and `rpc` through `admin.plugins.rpc`. An unknown id: `plugins_unknown`, `plugins_unknown_description`.
 **P-PL-04** Install, uninstall, upgrade and downgrade have procedures but no screen today and none on the boards; they are not added.
+
+**P-PL-23** Labels and values are words, not wire names: a first-party metric is labelled from its catalog (`metric_<key>`; a third-party key shows in mono), run mode reads 主进程 / 独立进程, on and off read 开启 / 关闭 (never 1, `off` or `host`), and a missing value reads 未配置 or "—", never a neighbouring field. The 配置 entry exists only when `configSchema` has a field and no panel renders it.
+**P-PL-25** Compact: a list row keeps the name, switch and pin on one line with the badge under the description; there is no control-only third row. On the plugin page the Switch stays in the header row and drops only as C-PH-02 says.
+**P-PL-26** A dirty SaveBar is on screen wherever the page is scrolled, including inside a `SettingsGroup`: the card clips its corners without becoming a scroll container (`overflow: clip`).
 
 ## Plugin panels
 
@@ -36,7 +82,8 @@ Every panel keeps its fields, strings and RPC calls. The change is chrome: SDK c
 **P-PL-05** Sub-object lists (servers, agents, skills, profiles, hosts) use the sidebar with a StatusIcon per row; the header of the selected object carries the enable Switch in `extra` and its other actions as `overflow` actions, in the order the panel lists them today, delete last (`destructive`).
 **P-PL-06** Deleting or revoking (server, skill, voice profile, machine token, saved host) asks with the SDK `ConfirmDialog`, naming the object; enabling, disabling and disconnecting a node run at once. Today these have no confirmation or undo.
 **P-PL-07** Text or number forms are drafts with a SaveBar; switches apply at once.
-**P-PL-08** The MCP board's tool list shows "{total} 个里开放了 {open} 个" and per-tool switches where the plugin already stores that; its 谁能用 rows appear only if the plugin already has the setting. No setting is invented in the restyle.
+**P-PL-08** The MCP board's tool list shows "{total} 个里开放了 {open} 个" and per-tool switches where the plugin already stores that; its 谁能用 rows appear only if the plugin already has the setting. No setting is invented in the restyle. A tool switched off can be switched on again: the update always sends `disabledTools`, empty included.
+**P-PL-24** An MCP server picked in the sidebar is its own view (`view=server:<id>`), with its header in place of the plugin's (self-framed): name; meta state and URL or command; `extra` 启用; 编辑, then 重新连接 and 删除 in the overflow. The body is open without a further click: a warning Banner with 去登录 when sign-in is needed, then 工具 (open count, search, 全部开放, rows of name, description, switch). 谁能用 maps to stored settings only: 对话 and 工作区 (`surface`; the last one on cannot be turned off) and 仅管理员 (`scope`). The board's "先问我" row is omitted. The 服务器 view lists servers as rows that open that view, without its own stat block.
 
 | Plugin | Panels to verify |
 | --- | --- |
@@ -104,3 +151,4 @@ List search, groups, surfaces and pinning → list. Detail overview, config, cus
 | P-PL-14 | A secret left untouched survives a config save. |
 | P-PL-15 | A crashing plugin panel leaves the shell usable. |
 | P-PL-16 | 全部急停 needs one click from the device page at any width. |
+| P-PL-27 | In zh, the list, rail and toasts show no plugin id and no English status text; switching a plugin off and on leaves its row in place. |
