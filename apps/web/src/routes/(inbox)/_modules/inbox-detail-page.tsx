@@ -15,6 +15,7 @@ import { InboxDetailTask } from "./inbox-detail-task";
 import { InboxDetailUpgrade } from "./inbox-detail-upgrade";
 import { InboxDetailVoice } from "./inbox-detail-voice";
 import {
+	afterAnswerItemId,
 	filterInboxItems,
 	hasOpenOverlay,
 	isEditableTarget,
@@ -22,6 +23,8 @@ import {
 	parseInboxKindSearch,
 	partitionInboxItems,
 } from "./inbox-helpers";
+
+const AUTO_ADVANCE_GUARD_MS = 500;
 
 export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 	const navigate = useNavigate();
@@ -33,6 +36,11 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 	const nowMs = useNowTick(15_000);
 	const handlersRef = useRef<{ readonly onAllow?: () => void; readonly onDeny?: () => void }>({});
 	const advanceFocusRef = useRef<string | undefined>(undefined);
+	const autoAdvancedAtRef = useRef<number>(0);
+	const currentItemIdRef = useRef(itemId);
+	const prevItemIdRef = useRef(itemId);
+	const userNavigatedToRef = useRef<string | undefined>(undefined);
+	currentItemIdRef.current = itemId;
 
 	const allItems = inbox.data?.items ?? [];
 	const handled = inbox.data?.handled ?? [];
@@ -43,6 +51,18 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 	const activeItem = allItems.find((entry) => entry.id === itemId);
 	const activeHandled = activeItem ? undefined : handled.find((entry) => entry.id === itemId);
 
+	useEffect(() => {
+		if (prevItemIdRef.current !== itemId) {
+			if (userNavigatedToRef.current === itemId) {
+				userNavigatedToRef.current = undefined;
+			} else {
+				// Auto-advance (answer, expiry, or external change): guard A/D for 500 ms.
+				autoAdvancedAtRef.current = Date.now();
+			}
+			prevItemIdRef.current = itemId;
+		}
+	}, [itemId]);
+
 	const registerHandlers = useCallback(
 		(handlers: { readonly onAllow?: () => void; readonly onDeny?: () => void }) => {
 			handlersRef.current = handlers;
@@ -51,11 +71,32 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 	);
 
 	const moveToNext = useCallback(
-		(fromList: readonly typeof allItems[number][], currentId: string, focusHeading: boolean) => {
+		(fromList: readonly (typeof allItems)[number][], currentId: string, focusHeading: boolean) => {
 			const nextId = nextOpenItemId(fromList, currentId);
+			if (nextId === null || nextId === currentId) return;
 			const search = kindFilter === "all" ? {} : { kind: kindFilter };
-			if (nextId !== null && nextId !== currentId) {
-				if (focusHeading) advanceFocusRef.current = nextId;
+			userNavigatedToRef.current = nextId;
+			if (focusHeading) advanceFocusRef.current = nextId;
+			void navigate({
+				to: "/inbox/$itemId",
+				params: { itemId: nextId },
+				search,
+				replace: true,
+			});
+		},
+		[kindFilter, navigate],
+	);
+
+	const handleAnswered = useCallback(
+		(answeredId?: string) => {
+			const targetId = answeredId ?? itemId;
+			// P-IN-07: if the operator already moved to another item, move nothing.
+			if (currentItemIdRef.current !== targetId) return;
+			const nextId = afterAnswerItemId(orderedOpen, targetId);
+			const search = kindFilter === "all" ? {} : { kind: kindFilter };
+			autoAdvancedAtRef.current = Date.now();
+			if (nextId !== null) {
+				advanceFocusRef.current = nextId;
 				void navigate({
 					to: "/inbox/$itemId",
 					params: { itemId: nextId },
@@ -70,32 +111,12 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 				});
 			}
 		},
-		[kindFilter, navigate],
+		[itemId, kindFilter, navigate, orderedOpen],
 	);
-
-	const handleAnswered = useCallback(() => {
-		const remaining = orderedOpen.filter((entry) => entry.id !== itemId);
-		const nextId = remaining[0]?.id ?? null;
-		const search = kindFilter === "all" ? {} : { kind: kindFilter };
-		if (nextId !== null) {
-			advanceFocusRef.current = nextId;
-			void navigate({
-				to: "/inbox/$itemId",
-				params: { itemId: nextId },
-				search,
-				replace: true,
-			});
-		} else {
-			void navigate({
-				to: "/inbox",
-				search,
-				replace: true,
-			});
-		}
-	}, [itemId, kindFilter, navigate, orderedOpen]);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.repeat) return;
 			if (event.ctrlKey || event.metaKey || event.altKey) return;
 			if (isEditableTarget(event.target) || hasOpenOverlay()) return;
 			const key = event.key.toLowerCase();
@@ -105,6 +126,7 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 				moveToNext(orderedOpen, itemId, true);
 				return;
 			}
+			if (Date.now() - autoAdvancedAtRef.current < AUTO_ADVANCE_GUARD_MS) return;
 			if (key === "a" && handlersRef.current.onAllow) {
 				event.preventDefault();
 				handlersRef.current.onAllow();

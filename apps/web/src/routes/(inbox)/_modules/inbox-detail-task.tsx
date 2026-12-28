@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { InboxTaskItem, RunStep } from "@tsukaima/contracts";
+import type { InboxTaskItem } from "@tsukaima/contracts";
 import {
 	Banner,
 	Button,
@@ -16,13 +16,14 @@ import {
 	type PageHeaderAction,
 } from "@tsukaima/ui";
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { useInvalidateInbox } from "./inbox-data";
 import { InboxDetailShell, InboxShortcutHints } from "./inbox-detail-shared";
+import { clearTaskDraft, getTaskDraft, setTaskDraft } from "./inbox-draft-store";
 import {
 	formatArgsBlock,
 	formatInboxDuration,
@@ -33,6 +34,7 @@ import {
 	waitingDurationMs,
 	type InboxKindFilter,
 } from "./inbox-helpers";
+import { focusFirstInvalidSchemaField, runStepToLedger } from "./inbox-task-ledger";
 import {
 	createInitialSchemaValues,
 	parseTaskInputSchema,
@@ -40,62 +42,6 @@ import {
 	type TaskSchemaValues,
 } from "./task-schema";
 import { TaskSchemaForm } from "./task-schema-form";
-
-function runStepToLedger(step: RunStep, index: number): LedgerStep {
-	switch (step.kind) {
-		case "model": {
-			const durationMs =
-				step.endedAtMs !== undefined ? Math.max(0, step.endedAtMs - step.startedAtMs) : undefined;
-			return {
-				id: `step-model-${index}`,
-				state:
-					step.status === "failed"
-						? "bad"
-						: step.status === "running"
-							? "run"
-							: step.status === "retry"
-								? "wait"
-								: "ok",
-				title: m.inbox_ledger_model_step({ call: step.call }),
-				...(durationMs !== undefined ? { meta: formatInboxDuration(durationMs) } : {}),
-				...(step.error !== undefined ? { detail: step.error } : {}),
-			};
-		}
-		case "thinking":
-			return {
-				id: `step-thinking-${index}`,
-				state: "ok",
-				title: m.inbox_ledger_thinking_step(),
-				detail: step.text,
-			};
-		case "tool":
-			return {
-				id: `step-tool-${index}`,
-				state: step.isError ? "bad" : "ok",
-				title: step.toolName,
-				...(step.output.trim().length > 0
-					? {
-							output: <CodeBlock code={step.output} label={step.toolName} />,
-							outputKind: step.isError ? "failure" : "raw",
-						}
-					: {}),
-			};
-		case "text":
-			return {
-				id: `step-text-${index}`,
-				state: "ok",
-				title: m.inbox_ledger_text_step(),
-				detail: step.text,
-			};
-		case "failure":
-			return {
-				id: `step-failure-${index}`,
-				state: "bad",
-				title: m.inbox_ledger_failure_step(),
-				detail: step.detail,
-			};
-	}
-}
 
 export interface InboxDetailActionHandlers {
 	readonly registerHandlers?: (handlers: {
@@ -116,27 +62,29 @@ export function InboxDetailTask({
 	readonly item: InboxTaskItem;
 	readonly kindFilter: InboxKindFilter;
 	readonly nowMs: number;
-	readonly onAnswered: () => void;
+	readonly onAnswered: (answeredId: string) => void;
 } & InboxDetailActionHandlers) {
 	const toast = useToast();
 	const { disconnected } = useConnection();
 	const invalidateInbox = useInvalidateInbox();
 	const [cancelOpen, setCancelOpen] = useState(false);
+	const formContainerRef = useRef<HTMLDivElement>(null);
 
 	const parsedSchema = useMemo(
 		() => parseTaskInputSchema(item.inputRequest.kind, item.inputRequest.schema),
 		[item.inputRequest.kind, item.inputRequest.schema],
 	);
-	const [schemaValues, setSchemaValues] = useState<TaskSchemaValues>(() =>
-		createInitialSchemaValues(parsedSchema),
+	const [schemaValues, setSchemaValues] = useState<TaskSchemaValues>(
+		() => getTaskDraft(item.id)?.values ?? createInitialSchemaValues(parsedSchema),
 	);
-	const [rawText, setRawText] = useState("");
+	const [rawText, setRawText] = useState(() => getTaskDraft(item.id)?.rawText ?? "");
 	const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 	const [rawError, setRawError] = useState<string | undefined>(undefined);
 
 	useEffect(() => {
-		setSchemaValues(createInitialSchemaValues(parsedSchema));
-		setRawText("");
+		const saved = getTaskDraft(item.id);
+		setSchemaValues(saved?.values ?? createInitialSchemaValues(parsedSchema));
+		setRawText(saved?.rawText ?? "");
 		setFieldErrors({});
 		setRawError(undefined);
 	}, [item.id, parsedSchema]);
@@ -172,8 +120,9 @@ export function InboxDetailTask({
 				} else {
 					toast.success(vars.approved ? m.inbox_toast_answer_sent() : m.inbox_toast_denied());
 				}
+				clearTaskDraft(item.id);
 				await invalidateInbox();
-				onAnswered();
+				onAnswered(item.id);
 			},
 		}),
 	);
@@ -188,8 +137,9 @@ export function InboxDetailTask({
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_task_cancelled());
 				setCancelOpen(false);
+				clearTaskDraft(item.id);
 				await invalidateInbox();
-				onAnswered();
+				onAnswered(item.id);
 			},
 		}),
 	);
@@ -223,6 +173,18 @@ export function InboxDetailTask({
 		if (!validated.ok) {
 			setFieldErrors(validated.errors);
 			setRawError(validated.rawError);
+			const firstInvalidName =
+				parsedSchema.mode === "object"
+					? parsedSchema.properties.find((prop) => prop.name in validated.errors)?.name
+					: undefined;
+			const isRawInvalid = validated.rawError !== undefined;
+			queueMicrotask(() => {
+				focusFirstInvalidSchemaField(
+					formContainerRef.current,
+					firstInvalidName,
+					isRawInvalid,
+				);
+			});
 			return;
 		}
 		setFieldErrors({});
@@ -303,9 +265,9 @@ export function InboxDetailTask({
 			) : null}
 
 			<div className="flex flex-col gap-2">
-				<p className="text-lg font-semibold break-words text-ink">{lead}</p>
+				<p className="text-lg font-semibold wrap-anywhere text-ink">{lead}</p>
 				{rest.map((paragraph, index) => (
-					<p key={index} className="text-base break-words text-ink-soft">
+					<p key={index} className="text-base wrap-anywhere text-ink-soft">
 						{paragraph}
 					</p>
 				))}
@@ -325,27 +287,34 @@ export function InboxDetailTask({
 			</SettingsGroup>
 
 			{!isApproval && item.resumable ? (
-				<TaskSchemaForm
-					parsed={parsedSchema}
-					values={schemaValues}
-					rawText={rawText}
-					errors={fieldErrors}
-					{...(rawError === undefined ? {} : { rawError })}
-					disabled={disconnected || supplyInput.isPending}
-					onValueChange={(name, value) => {
-						setSchemaValues((current) => ({ ...current, [name]: value }));
-						setFieldErrors((current) => {
-							if (!(name in current)) return current;
-							const next = { ...current };
-							delete next[name];
-							return next;
-						});
-					}}
-					onRawTextChange={(next) => {
-						setRawText(next);
-						setRawError(undefined);
-					}}
-				/>
+				<div ref={formContainerRef}>
+					<TaskSchemaForm
+						parsed={parsedSchema}
+						values={schemaValues}
+						rawText={rawText}
+						errors={fieldErrors}
+						{...(rawError === undefined ? {} : { rawError })}
+						disabled={supplyInput.isPending}
+						onValueChange={(name, value) => {
+							setSchemaValues((current) => {
+								const next = { ...current, [name]: value };
+								setTaskDraft(item.id, { rawText, values: next });
+								return next;
+							});
+							setFieldErrors((current) => {
+								if (!(name in current)) return current;
+								const next = { ...current };
+								delete next[name];
+								return next;
+							});
+						}}
+						onRawTextChange={(next) => {
+							setRawText(next);
+							setTaskDraft(item.id, { rawText: next, values: schemaValues });
+							setRawError(undefined);
+						}}
+					/>
+				</div>
 			) : null}
 
 			<div className="flex flex-wrap items-center gap-2">
@@ -405,7 +374,7 @@ export function InboxDetailTask({
 						>
 							{m.inbox_action_dont_answer()}
 						</Button>
-						<InboxShortcutHints showAllow={false} showDeny />
+						<InboxShortcutHints showAllow={false} showDeny denyLabel={m.inbox_hint_dont_answer()} />
 					</>
 				)}
 			</div>
@@ -423,6 +392,7 @@ export function InboxDetailTask({
 				title={m.inbox_confirm_cancel_task_title()}
 				description={m.inbox_confirm_cancel_task_body()}
 				confirmLabel={m.inbox_action_cancel_task()}
+				confirmDisabled={disconnected}
 				tone="danger"
 				loading={cancelTask.isPending}
 				onConfirm={async () => {

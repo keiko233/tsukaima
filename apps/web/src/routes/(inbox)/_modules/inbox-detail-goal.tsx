@@ -24,11 +24,14 @@ import { getLocale } from "@/paraglide/runtime";
 import { useInvalidateInbox } from "./inbox-data";
 import { InboxDetailShell, InboxShortcutHints } from "./inbox-detail-shared";
 import type { InboxDetailActionHandlers } from "./inbox-detail-task";
+import { clearTextDraft, getTextDraft, setTextDraft } from "./inbox-draft-store";
 import {
 	formatInboxDuration,
 	formatInboxTime,
+	goalEventLabel,
 	inboxContextLabel,
 	inboxItemTitle,
+	resolveGoalLead,
 	waitingDurationMs,
 	type InboxKindFilter,
 } from "./inbox-helpers";
@@ -62,7 +65,7 @@ function goalEventTitle(event: GoalEvent): string {
 	if (typeof reason === "string" && reason.trim().length > 0) return reason.trim();
 	const message = event.payload.message;
 	if (typeof message === "string" && message.trim().length > 0) return message.trim();
-	return event.eventType.replaceAll("_", " ");
+	return goalEventLabel(event.eventType);
 }
 
 export function InboxDetailGoal({
@@ -77,18 +80,19 @@ export function InboxDetailGoal({
 	readonly item: InboxGoalItem;
 	readonly kindFilter: InboxKindFilter;
 	readonly nowMs: number;
-	readonly onAnswered: () => void;
+	readonly onAnswered: (answeredId: string) => void;
 } & InboxDetailActionHandlers) {
 	const toast = useToast();
 	const { disconnected } = useConnection();
 	const invalidateInbox = useInvalidateInbox();
 	const locale = getLocale() === "zh-cn" ? "zh-CN" : "en";
-	const [guidance, setGuidance] = useState("");
+	const draftKey = `goal-guidance:${item.id}`;
+	const [guidance, setGuidance] = useState(() => getTextDraft(draftKey));
 	const [stopOpen, setStopOpen] = useState(false);
 
 	useEffect(() => {
-		setGuidance("");
-	}, [item.id]);
+		setGuidance(getTextDraft(draftKey));
+	}, [draftKey]);
 
 	const eventsQuery = useQuery(
 		orpc.admin.goals.events.queryOptions({
@@ -105,19 +109,22 @@ export function InboxDetailGoal({
 			},
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_goal_resumed(), {
-					undo: async () => {
-						try {
-							await pauseGoal.mutateAsync({ goalId: item.goal.id });
-							toast.info(m.inbox_toast_undone());
-						} catch (error) {
-							toast.error(m.inbox_toast_undo_failed(), {
-								description: errorMessage(error),
-							});
-						}
+					action: {
+						label: m.inbox_action_pause(),
+						onSelect: async () => {
+							try {
+								await pauseGoal.mutateAsync({ goalId: item.goal.id });
+							} catch (error) {
+								toast.error(m.inbox_toast_action_failed({ action: m.inbox_action_pause() }), {
+									description: errorMessage(error),
+								});
+							}
+						},
 					},
 				});
+				clearTextDraft(draftKey);
 				await invalidateInbox();
-				onAnswered();
+				onAnswered(item.id);
 			},
 		}),
 	);
@@ -140,8 +147,9 @@ export function InboxDetailGoal({
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_goal_stopped());
 				setStopOpen(false);
+				clearTextDraft(draftKey);
 				await invalidateInbox();
-				onAnswered();
+				onAnswered(item.id);
 			},
 		}),
 	);
@@ -156,6 +164,7 @@ export function InboxDetailGoal({
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_guidance_sent());
 				setGuidance("");
+				clearTextDraft(draftKey);
 				await eventsQuery.refetch();
 			},
 		}),
@@ -179,8 +188,7 @@ export function InboxDetailGoal({
 		});
 	});
 
-	const lead =
-		item.goal.failureReason ?? item.goal.checkpoint.lastReason ?? m.inbox_goal_default_lead();
+	const lead = resolveGoalLead(item.goal);
 	const waitDuration = formatInboxDuration(waitingDurationMs(item.since, nowMs));
 	const contextText = inboxContextLabel(item.context);
 	const headerActions: PageHeaderAction[] = [
@@ -232,7 +240,7 @@ export function InboxDetailGoal({
 
 			{ledgerSteps.length > 0 ? (
 				<section className="flex flex-col gap-3 border-t border-border pt-5">
-					<h2 className="text-sm font-semibold text-ink">{m.inbox_block_before_step()}</h2>
+					<h2 className="text-sm font-semibold text-ink">{m.inbox_goal_steps_heading()}</h2>
 					<RunLedger steps={ledgerSteps} label={m.inbox_goal_events_label()} />
 				</section>
 			) : null}
@@ -241,9 +249,12 @@ export function InboxDetailGoal({
 				<Field label={m.inbox_goal_guidance_label()}>
 					<Textarea
 						value={guidance}
-						onValueChange={setGuidance}
+						onValueChange={(next) => {
+							setGuidance(next);
+							setTextDraft(draftKey, next);
+						}}
 						placeholder={m.inbox_goal_guidance_placeholder()}
-						disabled={disconnected || sendGuidance.isPending}
+						disabled={sendGuidance.isPending}
 					/>
 				</Field>
 				<div>
@@ -287,7 +298,12 @@ export function InboxDetailGoal({
 				>
 					{m.inbox_action_stop_goal()}
 				</Button>
-				<InboxShortcutHints showAllow showDeny />
+				<InboxShortcutHints
+					showAllow
+					showDeny
+					allowLabel={m.inbox_hint_resume()}
+					denyLabel={m.inbox_hint_stop()}
+				/>
 			</div>
 
 			<ConfirmDialog
@@ -296,6 +312,7 @@ export function InboxDetailGoal({
 				title={m.inbox_confirm_stop_goal_title({ title: item.goal.title })}
 				description={m.inbox_confirm_stop_goal_body()}
 				confirmLabel={m.inbox_action_stop_goal()}
+				confirmDisabled={disconnected}
 				tone="danger"
 				loading={stopGoal.isPending}
 				onConfirm={async () => {

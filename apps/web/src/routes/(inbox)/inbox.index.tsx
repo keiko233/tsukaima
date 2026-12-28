@@ -29,6 +29,7 @@ function InboxIndexRoute() {
 	const inbox = useInboxFeed();
 
 	const allItems = inbox.data?.items ?? [];
+	const failedSources = inbox.data?.failedSources ?? [];
 	const filtered = filterInboxItems(allItems, kindFilter);
 	const { blocking, later } = partitionInboxItems(filtered);
 	const firstOpen = blocking[0] ?? later[0] ?? null;
@@ -71,12 +72,19 @@ function InboxIndexRoute() {
 	}
 
 	const isFilteredEmpty = allItems.length > 0 && filtered.length === 0;
+	const onlyPartialFailure = allItems.length === 0 && failedSources.length > 0;
 
 	return (
 		<div className="flex h-full min-h-0 flex-col bg-background">
 			<PageHeader title={m.inbox_title()} list />
 			<div className="grid flex-1 place-items-center p-6">
-				{isFilteredEmpty ? (
+				{onlyPartialFailure ? (
+					<ErrorState
+						variant="block"
+						title={m.inbox_partial_warning()}
+						onRetry={() => void inbox.refetch()}
+					/>
+				) : isFilteredEmpty ? (
 					<EmptyState
 						icon={<CircleCheck aria-hidden="true" />}
 						title={m.inbox_filtered_empty_title()}

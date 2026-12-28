@@ -28,7 +28,7 @@ export function InboxDetailVoice({
 	readonly focusHeadingToken?: string;
 	readonly item: InboxVoiceItem;
 	readonly kindFilter: InboxKindFilter;
-	readonly onAnswered: () => void;
+	readonly onAnswered: (answeredId: string) => void;
 } & InboxDetailActionHandlers) {
 	const toast = useToast();
 	const { disconnected } = useConnection();
@@ -60,7 +60,7 @@ export function InboxDetailVoice({
 					vars.decision === "approve" ? m.inbox_toast_allowed() : m.inbox_toast_denied(),
 				);
 				await invalidateInbox();
-				onAnswered();
+				onAnswered(item.id);
 			},
 		}),
 	);
