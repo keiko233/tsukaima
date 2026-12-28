@@ -16,6 +16,7 @@
 	"reconnects": "重连次数",
 	"endpoint": "地址",
 	"reconnect": "立即重连",
+	"go_configure": "去配置",
 	"reconnect_started": "已开始重连",
 	"reconnect_failed": "重连失败",
 	"status_connected": "已连接到 NapCat",

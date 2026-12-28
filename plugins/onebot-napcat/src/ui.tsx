@@ -2,6 +2,7 @@
 
 import {
 	Button,
+	EmptyState,
 	PluginConfigForm,
 	PluginPage,
 	PluginSection,
@@ -10,10 +11,12 @@ import {
 	definePluginUi,
 	usePluginConfig,
 	usePluginI18n,
+	usePluginNavigation,
 	usePluginPanel,
 	usePluginRpc,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
+import { MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { i18n } from "./i18n.ts";
 import { ONEBOT_PLUGIN_ID } from "./manifest.ts";
@@ -26,6 +29,7 @@ const rpcName = (method: string): string => `${ONEBOT_PLUGIN_ID}.${method}`;
 
 function ConnectionPanel() {
 	const { status, refresh } = usePluginPanel();
+	const navigation = usePluginNavigation();
 	const i18nValue = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
@@ -46,6 +50,37 @@ function ConnectionPanel() {
 		: status !== null && status.level === "ok"
 			? i18nValue.t("status_connected")
 			: i18nValue.t("status_disconnected");
+
+	if (unconfigured) {
+		return (
+			<PluginPage
+				description={i18nValue.t("connection_hint")}
+				title={i18nValue.t("connection_title")}
+			>
+				<PluginSection>
+					<EmptyState
+						icon={<MessageCircle className="size-6" />}
+						title={i18nValue.t("status_unconfigured")}
+						description={i18nValue.t("status_line_unconfigured")}
+						action={
+							<Button
+								variant="primary"
+								onClick={() => {
+									if (navigation.navigate !== undefined) {
+										navigation.navigate("settings");
+									} else {
+										navigation.setActivePanelId("settings");
+									}
+								}}
+							>
+								{i18nValue.t("go_configure")}
+							</Button>
+						}
+					/>
+				</PluginSection>
+			</PluginPage>
+		);
+	}
 
 	return (
 		<PluginPage

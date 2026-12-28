@@ -68,7 +68,7 @@ function renderPanel(
 }
 
 describe("plugin review regressions (PL5, PL8, PL13)", () => {
-	test("OneBot renders 未配置 instead of runMode when endpoint is absent (PL8)", () => {
+	test("OneBot shows EmptyState with Configure button and hides reconnect/figures when unconfigured (PL8)", () => {
 		const unconfigured: PluginSummary = {
 			...basePlugin,
 			status: {
@@ -80,7 +80,9 @@ describe("plugin review regressions (PL5, PL8, PL13)", () => {
 			},
 		};
 		const zh = renderPanel(oneBotUi, oneBotI18n.bind("zh-cn"), unconfigured);
-		expect(zh).toContain("未配置");
+		expect(zh).toContain("尚未配置 WebSocket 地址");
+		expect(zh).toContain("去配置");
+		expect(zh).not.toContain("立即重连");
 		expect(zh).not.toContain(">host<");
 	});
 
