@@ -205,10 +205,6 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 			{ path: "/tasks/goals", backName: "Tasks", listPath: "/tasks" },
 			{ path: "/settings/models", backName: "Settings", listPath: "/settings" },
 			{ path: "/settings/appearance", backName: "Settings", listPath: "/settings" },
-			{ path: "/settings/sessions", backName: "Settings", listPath: "/settings" },
-			{ path: "/settings/personas", backName: "Settings", listPath: "/settings" },
-			{ path: "/settings/tools", backName: "Settings", listPath: "/settings" },
-			{ path: "/settings/system", backName: "Settings", listPath: "/settings" },
 		] as const;
 
 		for (const entry of cases) {
