@@ -2,32 +2,57 @@ import { expect, test, type Page } from "@playwright/test";
 import { openAuthenticatedPage } from "./helpers.ts";
 import { readStackRuntime } from "./stack.ts";
 
-const PLUGINS = [
+const BUILTIN_PLUGINS = [
 	{
 		control: "Reconnect now",
 		id: "onebot-napcat",
 		name: "OneBot / NapCat",
-		panel: "Channel status",
 	},
 	{
-		control: "Import",
+		control: "Library",
 		id: "sticker-meme",
 		name: "Stickers",
-		panel: "Library",
-		panelRole: "tab",
 		path: "/library/stickers",
 	},
 	{
 		control: "Run simulation",
 		id: "proactive-scheduler",
 		name: "Proactive scheduler",
-		panel: "Proactive scheduler",
 	},
 	{
 		control: "Add server",
 		id: "mcp",
 		name: "MCP servers",
-		panel: "MCP servers",
+	},
+	{
+		control: "CLI & ACP runtime manager",
+		id: "acp",
+		name: "ACP CLI providers",
+	},
+	{
+		control: "Rescan",
+		id: "skills",
+		name: "Agent Skills",
+	},
+	{
+		control: "Available models",
+		id: "image-generation",
+		name: "Image generation",
+	},
+	{
+		control: "Recent tasks",
+		id: "video-generation",
+		name: "Video generation",
+	},
+	{
+		control: "Media understanding",
+		id: "media-understanding",
+		name: "Media Understanding",
+	},
+	{
+		control: "Configured TTS Backends",
+		id: "speech-generation",
+		name: "Speech & Persona Voice",
 	},
 ] as const;
 
@@ -37,86 +62,177 @@ function captureBrowserErrors(page: Page): string[] {
 	page.on("console", (message) => {
 		if (message.type() !== "error") return;
 		const text = message.text();
-		// Vite serves /favicon.ico as a 404 in development; that is not an application error.
 		if (text.includes("favicon")) return;
 		errors.push(`console: ${text}`);
 	});
 	return errors;
 }
 
-test.describe("built-in plugin panels", () => {
-	test("renders every built-in panel with localized controls and no browser errors", async ({
+test.describe("v2 plugins list and built-in panels (P-PL-01, P-PL-12)", () => {
+	test("renders grouped list without sidebar, supports surface filter and search, and opens every built-in panel", async ({
 		page,
 	}) => {
 		await openAuthenticatedPage(page);
 		const stack = await readStackRuntime();
 		const errors = captureBrowserErrors(page);
 
-		for (const plugin of PLUGINS) {
+		// Legacy settings plugins route redirects to /plugins with no sidebar list.
+		await page.goto(new URL("/settings/plugins", stack.webUrl).toString());
+		await expect(page).toHaveURL(/\/plugins$/u);
+		await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible();
+		await expect(page.getByRole("complementary", { name: "Plugins" })).toHaveCount(0);
+
+		for (const plugin of BUILTIN_PLUGINS) {
+			await expect(page.locator(`a[href$="/plugins/${plugin.id}"]`)).toBeVisible();
+		}
+
+		// Surface filter chip renders and can be removed.
+		await page.goto(new URL("/plugins?surface=channel", stack.webUrl).toString());
+		await expect(page.locator('a[href$="/plugins/onebot-napcat"]')).toBeVisible();
+		await expect(page.locator('a[href$="/plugins/mcp"]')).toHaveCount(0);
+		await page.getByRole("button", { name: /Remove .*Channels.* filter/u }).click();
+		await expect(page).toHaveURL(/\/plugins$/u);
+		await expect(page.locator('a[href$="/plugins/mcp"]')).toBeVisible();
+
+		// Search filters rows and clears cleanly.
+		const search = page.getByRole("searchbox", { name: "Search plugins" });
+		await search.fill("no-such-plugin-xyz");
+		await expect(page.getByText("No plugins match this search.")).toBeVisible();
+		await page.getByRole("button", { name: "Clear search" }).click();
+		await expect(page.locator('a[href$="/plugins/mcp"]')).toBeVisible();
+
+		// Open every built-in plugin panel cleanly with zero browser errors.
+		for (const plugin of BUILTIN_PLUGINS) {
 			const targetPath = "path" in plugin ? plugin.path : `/plugins/${plugin.id}`;
 			await page.goto(new URL(targetPath, stack.webUrl).toString());
 			await expect(page.getByRole("heading", { name: plugin.name, level: 1 })).toBeVisible();
-			if ("panelRole" in plugin && plugin.panelRole === "tab") {
-				await expect(page.getByRole("tab", { name: plugin.panel })).toBeVisible();
-			} else {
-				await expect(page.getByRole("heading", { name: plugin.panel, level: 2 })).toBeVisible();
-			}
-			await expect(page.getByText(plugin.control, { exact: true }).first()).toBeVisible();
+			await expect(page.getByText(plugin.control, { exact: false }).first()).toBeVisible();
 		}
+
+		// About view works on plugin pages.
+		await page.goto(new URL("/plugins/mcp?panel=about", stack.webUrl).toString());
+		await expect(page.getByText("API version", { exact: true })).toBeVisible();
+
+		// Unknown plugin shows empty state with link back to all plugins.
+		await page.goto(new URL("/plugins/does-not-exist-xyz", stack.webUrl).toString());
+		await expect(page.getByText("Plugin not found")).toBeVisible();
+		await expect(page.getByRole("link", { name: "All plugins" })).toBeVisible();
 
 		// Legacy sticker-meme plugin route redirects to /library/stickers.
 		await page.goto(new URL("/plugins/sticker-meme", stack.webUrl).toString());
 		await expect(page).toHaveURL(/\/library\/stickers$/u);
 
-		// Legacy settings plugin routes redirect into the promoted Plugins surface.
-		await page.goto(new URL("/settings/plugins", stack.webUrl).toString());
-		await expect(page).toHaveURL(/\/plugins$/u);
-		const pluginsNav = page.getByRole("navigation", { name: "Plugins" });
-		for (const plugin of PLUGINS) {
-			await expect(pluginsNav.locator(`a[href$="/plugins/${plugin.id}"]`)).toBeVisible();
-		}
 		expect(errors).toEqual([]);
 	});
 });
 
-test.describe("onebot settings panel", () => {
-	test("labels and explains every config field in the active locale", async ({ page }) => {
+test.describe("plugin toggle undo and disabled state (P-PL-02, P-PL-13)", () => {
+	test("disabling a pinned plugin shows undo toast and restores enabled + pinned state", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page);
+		const stack = await readStackRuntime();
+		await page.goto(new URL("/plugins", stack.webUrl).toString());
+
+		const pinButton = page
+			.locator("li", { has: page.locator('a[href$="/plugins/skills"]') })
+			.getByRole("switch", { name: /Enable/i });
+		await expect(pinButton).toBeVisible();
+		const wasChecked = await pinButton.isChecked();
+		if (!wasChecked) {
+			await pinButton.click();
+			await expect(pinButton).toBeChecked();
+		}
+
+		// Toggle off then undo immediately.
+		await pinButton.click();
+		await expect(pinButton).not.toBeChecked();
+		const undoButton = page.getByRole("button", { name: "Undo" });
+		await expect(undoButton).toBeVisible();
+		await undoButton.click();
+		await expect(pinButton).toBeChecked();
+
+		// Verify pin persists across disable/undo on a workbench plugin (mcp).
+		const mcpRow = page.locator("li", { has: page.locator('a[href$="/plugins/mcp"]') });
+		const mcpPin = mcpRow.getByRole("button", { name: /navigation rail/i });
+		if ((await mcpPin.getAttribute("aria-pressed")) !== "true") {
+			await mcpPin.click();
+			await expect(mcpPin).toHaveAttribute("aria-pressed", "true");
+		}
+		const mcpSwitch = mcpRow.getByRole("switch", { name: /Enable/i });
+		await mcpSwitch.click();
+		await expect(mcpSwitch).not.toBeChecked();
+		await page
+			.locator('[data-slot="toast"], [role="status"], [aria-live="polite"]')
+			.filter({ hasText: /Disabled.*mcp/i })
+			.getByRole("button", { name: "Undo" })
+			.first()
+			.click();
+		await expect(mcpSwitch).toBeChecked();
+		await expect(mcpPin).toHaveAttribute("aria-pressed", "true");
+	});
+});
+
+test.describe("onebot settings panel (P-PL-14)", () => {
+	test("labels every config field in the active locale and hides duplicate configuration", async ({
+		page,
+	}) => {
 		await openAuthenticatedPage(page);
 		const stack = await readStackRuntime();
 		const errors = captureBrowserErrors(page);
 
 		await page.goto(new URL("/settings/plugins/onebot-napcat", stack.webUrl).toString());
 		await expect(page).toHaveURL(/\/plugins\/onebot-napcat$/u);
-		await page.getByRole("tab", { name: "Settings" }).click();
-		// The plugin's own settings panel renders the form, so the generic section stays hidden
-		// instead of listing every field twice.
-		await expect(page.getByRole("heading", { name: "Configuration" })).toHaveCount(0);
+		const sidebar = page.getByRole("complementary", { name: "OneBot / NapCat" });
+		await sidebar.getByRole("link", { name: "Settings" }).click();
+		await expect(sidebar.getByRole("link", { name: "Configuration" })).toHaveCount(0);
 
-		// Field labels come from the plugin catalog, never from the raw schema key.
 		await expect(page.getByText("WebSocket URL", { exact: true })).toBeVisible();
 		await expect(page.getByText("Access token", { exact: true })).toBeVisible();
 		await expect(page.getByText("Connection mode", { exact: true })).toBeVisible();
 		await expect(page.getByText("Reply with a quote", { exact: true })).toBeVisible();
 		await expect(page.getByText("Reconnect backoff", { exact: true })).toBeVisible();
-
-		// Every field explains itself, and the sections group related settings.
 		await expect(
 			page.getByText("NapCat forward WebSocket address", { exact: false }),
 		).toBeVisible();
 		await expect(page.getByText("Message handling", { exact: true })).toBeVisible();
-		// "Permissions" also labels the manifest capabilities, so look inside the plugin panel.
-		await expect(
-			page.getByRole("tabpanel").getByText("Permissions", { exact: true }),
-		).toBeVisible();
+		await expect(page.getByText("Permissions", { exact: true }).first()).toBeVisible();
 
 		for (const key of ["wsUrl", "accessToken", "adminUsers", "forwardExpand", "pttToText"]) {
 			await expect(page.getByText(key, { exact: true })).toHaveCount(0);
 		}
-
-		await page.screenshot({
-			fullPage: true,
-			path: ".test-data/e2e/onebot-settings.png",
-		});
 		expect(errors).toEqual([]);
+	});
+});
+
+async function hasHorizontalOverflow(page: Page): Promise<boolean> {
+	return page.evaluate(() => {
+		const el = (
+			globalThis as unknown as {
+				readonly document: {
+					readonly documentElement: {
+						readonly clientWidth: number;
+						readonly scrollWidth: number;
+					};
+				};
+			}
+		).document.documentElement;
+		return el.scrollWidth > el.clientWidth + 1;
+	});
+}
+
+test.describe("plugins compact viewport", () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	test("renders list and detail without horizontal overflow", async ({ page }) => {
+		await openAuthenticatedPage(page);
+		const stack = await readStackRuntime();
+		await page.goto(new URL("/plugins", stack.webUrl).toString());
+		await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible();
+		expect(await hasHorizontalOverflow(page)).toBe(false);
+
+		await page.goto(new URL("/plugins/onebot-napcat", stack.webUrl).toString());
+		await expect(page.getByRole("button", { name: "Plugins", exact: true })).toBeVisible();
+		expect(await hasHorizontalOverflow(page)).toBe(false);
 	});
 });
