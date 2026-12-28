@@ -29,10 +29,12 @@ const WIDE_QUERY = "(min-width: 75rem)";
 
 export function useWideViewport(): boolean {
 	const [wide, setWide] = useState(() =>
-		typeof window === "undefined" ? true : window.matchMedia(WIDE_QUERY).matches,
+		typeof window === "undefined" || typeof window.matchMedia !== "function"
+			? true
+			: window.matchMedia(WIDE_QUERY).matches,
 	);
 	useEffect(() => {
-		if (typeof window === "undefined") return;
+		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
 		const mq = window.matchMedia(WIDE_QUERY);
 		const onChange = () => setWide(mq.matches);
 		setWide(mq.matches);
