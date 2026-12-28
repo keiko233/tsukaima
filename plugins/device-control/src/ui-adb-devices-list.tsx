@@ -7,6 +7,7 @@ import {
 	SettingsGroup,
 	StatusBadge,
 	Tag,
+	usePluginConnection,
 	usePluginI18n,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
@@ -22,6 +23,7 @@ export function AdbDevicesList(props: {
 }) {
 	const t = usePluginI18n();
 	const toast = usePluginToast();
+	const disconnected = usePluginConnection()?.disconnected === true;
 	const { connectingBusy, onConnect, onDisconnect, status } = props;
 	const [forgetTarget, setForgetTarget] = useState<{
 		readonly endpoint: string;
@@ -77,6 +79,7 @@ export function AdbDevicesList(props: {
 									) : null}
 									{isTcpEndpoint ? (
 										<Button
+											disabled={disconnected}
 											leadingIcon={<Unplug />}
 											size="sm"
 											variant="ghost"
@@ -91,6 +94,7 @@ export function AdbDevicesList(props: {
 									) : null}
 									{saved ? (
 										<Button
+											disabled={disconnected}
 											leadingIcon={<Trash2 />}
 											size="sm"
 											variant="danger"
@@ -132,6 +136,7 @@ export function AdbDevicesList(props: {
 										{t.t("adb_reconnect_button")}
 									</Button>
 									<Button
+										disabled={disconnected}
 										leadingIcon={<Trash2 />}
 										size="sm"
 										variant="danger"

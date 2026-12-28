@@ -15,6 +15,7 @@ import {
 	StatusBadge,
 	Switch,
 	Tag,
+	usePluginConnection,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -40,6 +41,7 @@ export function DeviceHostAdbSection(props: {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
+	const disconnected = usePluginConnection()?.disconnected === true;
 
 	const [status, setStatus] = useState<AdbHostStatus | null>(null);
 	const [loadingStatus, setLoadingStatus] = useState(false);
@@ -284,6 +286,7 @@ export function DeviceHostAdbSection(props: {
 						<div className="pt-1">
 							<Button
 								disabled={
+									disconnected ||
 									pairingBusy ||
 									pairEndpoint.trim().length === 0 ||
 									pairingCode.trim().length === 0
@@ -328,7 +331,7 @@ export function DeviceHostAdbSection(props: {
 						</div>
 						<div className="pt-1">
 							<Button
-								disabled={connectingBusy || connectEndpoint.trim().length === 0}
+								disabled={disconnected || connectingBusy || connectEndpoint.trim().length === 0}
 								leadingIcon={<Link2 />}
 								loading={connectingBusy}
 								size="md"
@@ -344,7 +347,7 @@ export function DeviceHostAdbSection(props: {
 
 			{status !== null ? (
 				<AdbDevicesList
-					connectingBusy={connectingBusy}
+					connectingBusy={connectingBusy || disconnected}
 					status={status}
 					onConnect={handleConnect}
 					onDisconnect={handleDisconnect}

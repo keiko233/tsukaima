@@ -12,6 +12,7 @@ import {
 	SettingsGroup,
 	StatusBadge,
 	Tag,
+	usePluginConnection,
 	usePluginI18n,
 } from "@tsukaima/sdk/ui";
 import { Play, RefreshCw, Smartphone, Square, Trash2, Unplug } from "lucide-react";
@@ -30,6 +31,7 @@ export function LinuxSshHostsList(props: {
 	readonly onWaydroidAction: (hostId: string, action: SshWaydroidAction) => void;
 }) {
 	const t = usePluginI18n();
+	const disconnected = usePluginConnection()?.disconnected === true;
 	const {
 		agentStates,
 		busyHostAction,
@@ -51,7 +53,7 @@ export function LinuxSshHostsList(props: {
 			<SettingsGroup title={t.t("ssh_hosts_list_title")}>
 				<div className="divide-y divide-border">
 					{hosts.map((host) => {
-						const rowBusy = busyHostAction?.startsWith(`${host.hostId}:`) === true;
+						const rowBusy = disconnected || busyHostAction?.startsWith(`${host.hostId}:`) === true;
 						const agent = agentStates[host.hostId];
 						return (
 							<div key={host.hostId} className="flex flex-col gap-3 p-4 text-sm">

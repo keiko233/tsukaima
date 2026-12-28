@@ -6,6 +6,7 @@ import {
 	buildTargetState,
 	deriveOfflineDevices,
 	deriveTargetLedgerSteps,
+	formatLastSeen,
 	formatRelativeTime,
 	indexTargets,
 } from "./ui-device-data.ts";
@@ -26,13 +27,25 @@ function makeTestI18n(locale = "en"): PluginI18n {
 		state_headless: "Headless shell",
 		state_online_idle: "Online, idle",
 		time_yesterday: "Yesterday",
+		last_seen_just_now: "Online just now",
+		last_seen_minutes_ago: "Last seen {count}m ago",
+		last_seen_hours_ago: "Last seen {count}h ago",
+		last_seen_days_ago: "Last seen {count}d ago",
 	};
 	return {
 		formatDate: (v) => String(v),
 		formatNumber: (v) => String(v),
 		locale,
 		locales: [locale],
-		t: (key) => dict[key] ?? key,
+		t: (key, params) => {
+			let str = dict[key] ?? key;
+			if (params) {
+				for (const [k, v] of Object.entries(params)) {
+					str = str.replaceAll(`{${k}}`, String(v));
+				}
+			}
+			return str;
+		},
 	};
 }
 
@@ -246,5 +259,14 @@ describe("device-control UI data helpers", () => {
 		expect(formatRelativeTime(todayEarlier, t, now)).toBe("09:05");
 		expect(formatRelativeTime(yesterday, t, now)).toBe("Yesterday");
 		expect(formatRelativeTime(older, t, now)).toContain("3");
+	});
+
+	test("formats offline last seen as relative duration (P-PL-10 / D5)", () => {
+		const t = makeTestI18n("en");
+		const now = 1_700_000_000_000;
+		expect(formatLastSeen(now - 20_000, t, now)).toBe("Online just now");
+		expect(formatLastSeen(now - 12 * 60_000, t, now)).toBe("Last seen 12m ago");
+		expect(formatLastSeen(now - 6 * 3_600_000, t, now)).toBe("Last seen 6h ago");
+		expect(formatLastSeen(now - 3 * 86_400_000, t, now)).toBe("Last seen 3d ago");
 	});
 });

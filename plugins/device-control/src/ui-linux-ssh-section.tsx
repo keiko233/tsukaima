@@ -21,6 +21,7 @@ import {
 	StatusBadge,
 	Switch,
 	Tag,
+	usePluginConnection,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -48,6 +49,7 @@ export function DeviceHostLinuxSshSection(props: {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
+	const disconnected = usePluginConnection()?.disconnected === true;
 
 	const [status, setStatus] = useState<SshHostStatus | null>(null);
 	const [loadingStatus, setLoadingStatus] = useState(false);
@@ -299,6 +301,7 @@ export function DeviceHostLinuxSshSection(props: {
 				<div className="flex justify-end px-4 py-3">
 					<Button
 						disabled={
+							disconnected ||
 							connectingBusy ||
 							endpoint.trim().length === 0 ||
 							username.trim().length === 0 ||
@@ -315,12 +318,12 @@ export function DeviceHostLinuxSshSection(props: {
 				</div>
 			</SettingsGroup>
 
-			<LinuxAgentInstallCard enabled={status?.enabled !== false} />
+			<LinuxAgentInstallCard enabled={status?.enabled !== false && !disconnected} />
 
 			<LinuxSshHostsList
 				agentStates={agentStates}
 				busyHostAction={busyHostAction}
-				connectingBusy={connectingBusy}
+				connectingBusy={connectingBusy || disconnected}
 				hosts={hosts}
 				onAgentAction={executeAgentAction}
 				onDisconnect={executeDisconnect}

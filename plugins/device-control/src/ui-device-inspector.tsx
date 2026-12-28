@@ -1,10 +1,13 @@
 "use client";
 
-import type { DevicePreviewFrameMeta, DeviceTargetDescriptor } from "@tsukaima/contracts";
+import type {
+	DevicePreviewFrameMeta,
+	DeviceTargetDescriptor,
+	GoalEvent,
+	GoalRecord,
+} from "@tsukaima/contracts";
 import {
 	Button,
-	Dialog,
-	DialogContent,
 	Disclosure,
 	DisclosurePanel,
 	DisclosureTrigger,
@@ -13,41 +16,74 @@ import {
 	Tag,
 	TextLink,
 	usePluginI18n,
+	usePluginInspector,
 	type KeyValueItem,
+	type LedgerStep,
+	type StatusKey,
 } from "@tsukaima/sdk/ui";
 import { Unplug } from "lucide-react";
-import { useEffect, useState } from "react";
 import type { ConnectedDeviceNodeSummary, DeviceEventRecord } from "./config.ts";
 import type { ConsoleStreamFps } from "./ui-console-protocol.ts";
 import {
 	deriveTargetLedgerSteps,
-	formatRelativeTime,
+	formatLastSeen,
+	formatTimeClock,
 	type OfflineDeviceEntry,
 } from "./ui-device-data.ts";
+import { useTargetGoal } from "./ui-device-hooks.tsx";
 
-const WIDE_QUERY = "(min-width: 75rem)";
+function goalEventState(event: GoalEvent): StatusKey {
+	switch (event.eventType) {
+		case "completed":
+			return "ok";
+		case "failed":
+		case "budget_exhausted":
+			return "bad";
+		case "cancelled":
+			return "off";
+		case "pause_requested":
+			return "pause";
+		case "needs_attention":
+		case "waiting":
+		case "observation_requested":
+			return "wait";
+		case "step":
+			return event.payload.ok === false ? "bad" : "ok";
+		default:
+			return "run";
+	}
+}
 
-export function useWideViewport(): boolean {
-	const [wide, setWide] = useState(() =>
-		typeof window === "undefined" || typeof window.matchMedia !== "function"
-			? true
-			: window.matchMedia(WIDE_QUERY).matches,
-	);
-	useEffect(() => {
-		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-		const mq = window.matchMedia(WIDE_QUERY);
-		const onChange = () => setWide(mq.matches);
-		setWide(mq.matches);
-		mq.addEventListener("change", onChange);
-		return () => mq.removeEventListener("change", onChange);
-	}, []);
-	return wide;
+function goalEventTitle(event: GoalEvent): string {
+	const summary = event.payload.summary;
+	if (typeof summary === "string" && summary.trim().length > 0) return summary.trim();
+	const reason = event.payload.reason;
+	if (typeof reason === "string" && reason.trim().length > 0) return reason.trim();
+	const message = event.payload.message;
+	if (typeof message === "string" && message.trim().length > 0) return message.trim();
+	return event.eventType;
+}
+
+function mapGoalEventsToLedger(
+	_goal: GoalRecord,
+	events: readonly GoalEvent[],
+	t: ReturnType<typeof usePluginI18n>,
+): LedgerStep[] {
+	return events.slice(-8).map((ev) => ({
+		id: ev.id,
+		meta: formatTimeClock(Date.parse(ev.createdAt), t),
+		state: goalEventState(ev),
+		title: goalEventTitle(ev),
+	}));
 }
 
 function DeviceInspectorBody(props: {
 	readonly allowedAppsText: string;
+	readonly disconnected: boolean;
 	readonly events: readonly DeviceEventRecord[];
 	readonly fps: ConsoleStreamFps;
+	readonly goal: GoalRecord | null;
+	readonly goalEvents: readonly GoalEvent[];
 	readonly meta: DevicePreviewFrameMeta | null;
 	readonly node: ConnectedDeviceNodeSummary | null;
 	readonly offlineDevice: OfflineDeviceEntry | null;
@@ -58,8 +94,11 @@ function DeviceInspectorBody(props: {
 	const t = usePluginI18n();
 	const {
 		allowedAppsText,
+		disconnected,
 		events,
 		fps,
+		goal,
+		goalEvents,
 		meta,
 		node,
 		offlineDevice,
@@ -68,7 +107,13 @@ function DeviceInspectorBody(props: {
 		target,
 	} = props;
 
-	const ledger = target ? deriveTargetLedgerSteps(target, events, t) : null;
+	const fallbackLedger = target ? deriveTargetLedgerSteps(target, events, t) : null;
+	const activeGoalTitle = goal?.objective ?? fallbackLedger?.goalTitle;
+	const ledgerSteps: LedgerStep[] =
+		goal !== null && goalEvents.length > 0
+			? mapGoalEventsToLedger(goal, goalEvents, t)
+			: (fallbackLedger?.steps ?? []);
+
 	const width = meta?.nativeResolution.width ?? target?.resolution.width;
 	const height = meta?.nativeResolution.height ?? target?.resolution.height;
 
@@ -96,19 +141,19 @@ function DeviceInspectorBody(props: {
 		items.push({
 			id: "last-seen",
 			label: t.t("inspector_last_seen"),
-			value: formatRelativeTime(offlineDevice.lastSeenMs, t),
+			value: formatLastSeen(offlineDevice.lastSeenMs, t),
 		});
 	}
 
 	return (
 		<div className="flex flex-col gap-4">
-			{ledger !== null && (ledger.goalTitle || ledger.steps.length > 0) ? (
+			{activeGoalTitle || ledgerSteps.length > 0 ? (
 				<div className="flex flex-col gap-3">
-					{ledger.goalTitle ? (
-						<p className="text-base font-medium text-ink">{ledger.goalTitle}</p>
+					{activeGoalTitle ? (
+						<p className="text-base font-medium text-ink">{activeGoalTitle}</p>
 					) : null}
-					{ledger.steps.length > 0 ? (
-						<RunLedger label={t.t("inspector_title")} steps={ledger.steps} />
+					{ledgerSteps.length > 0 ? (
+						<RunLedger label={t.t("inspector_title")} steps={ledgerSteps} />
 					) : null}
 				</div>
 			) : (
@@ -138,6 +183,7 @@ function DeviceInspectorBody(props: {
 										<Tag>{t.t("builtin_host_badge")}</Tag>
 									) : (
 										<Button
+											disabled={disconnected}
 											leadingIcon={<Unplug />}
 											size="sm"
 											variant="ghost"
@@ -161,23 +207,31 @@ function DeviceInspectorBody(props: {
 	);
 }
 
+/**
+ * Device right panel backed by the host `usePluginInspector()` frame (docked/drawer/sheet)
+ * and `usePluginGoals()` read-only API. Falls back to a docked `<aside>` when rendered
+ * outside the WebUI host (e.g., standalone SSR unit tests).
+ */
 export function DeviceInspectorPanel(props: {
 	readonly allowedAppsText: string;
+	readonly disconnected: boolean;
 	readonly events: readonly DeviceEventRecord[];
 	readonly fps: ConsoleStreamFps;
 	readonly meta: DevicePreviewFrameMeta | null;
 	readonly node: ConnectedDeviceNodeSummary | null;
 	readonly offlineDevice: OfflineDeviceEntry | null;
 	readonly onDisconnectNode: (nodeId: string) => void;
-	readonly onOpenChange: (open: boolean) => void;
 	readonly onOpenNodesView: () => void;
-	readonly open: boolean;
 	readonly target: DeviceTargetDescriptor | null;
-	readonly wide: boolean;
 }) {
 	const t = usePluginI18n();
-	const ledger = props.target ? deriveTargetLedgerSteps(props.target, props.events, t) : null;
-	const goalHref = ledger?.goalId ? `/tasks/goals/${encodeURIComponent(ledger.goalId)}` : null;
+	const inspector = usePluginInspector();
+	const targetGoal = useTargetGoal(props.target?.targetId ?? null);
+	const fallbackLedger = props.target
+		? deriveTargetLedgerSteps(props.target, props.events, t)
+		: null;
+	const goalId = targetGoal.goal?.id ?? fallbackLedger?.goalId;
+	const goalHref = goalId ? `/tasks/goals/${encodeURIComponent(goalId)}` : null;
 
 	const headerAction = goalHref ? (
 		<TextLink render={<a href={goalHref} />}>{t.t("inspector_open_goal")}</TextLink>
@@ -186,8 +240,11 @@ export function DeviceInspectorPanel(props: {
 	const body = (
 		<DeviceInspectorBody
 			allowedAppsText={props.allowedAppsText}
+			disconnected={props.disconnected}
 			events={props.events}
 			fps={props.fps}
+			goal={targetGoal.goal}
+			goalEvents={targetGoal.events}
 			meta={props.meta}
 			node={props.node}
 			offlineDevice={props.offlineDevice}
@@ -197,34 +254,25 @@ export function DeviceInspectorPanel(props: {
 		/>
 	);
 
-	if (props.wide) {
-		if (!props.open) return null;
+	if (inspector !== undefined) {
+		const HostInspector = inspector.Component;
 		return (
-			<aside
-				aria-label={t.t("inspector_title")}
-				className="flex w-inspector shrink-0 flex-col overflow-hidden border-s border-border bg-sidebar"
-			>
-				<div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-					<span className="text-base font-semibold text-ink">{t.t("inspector_title")}</span>
-					{headerAction}
-				</div>
-				<div className="min-h-0 flex-1 overflow-y-auto p-4">{body}</div>
-			</aside>
+			<HostInspector actions={headerAction} title={t.t("inspector_title")}>
+				<div className="p-4">{body}</div>
+			</HostInspector>
 		);
 	}
 
 	return (
-		<Dialog open={props.open} onOpenChange={props.onOpenChange}>
-			<DialogContent
-				title={
-					<span className="flex items-center justify-between gap-3">
-						<span>{t.t("inspector_title")}</span>
-						{headerAction}
-					</span>
-				}
-			>
-				{body}
-			</DialogContent>
-		</Dialog>
+		<aside
+			aria-label={t.t("inspector_title")}
+			className="flex w-inspector shrink-0 flex-col overflow-hidden border-s border-border bg-sidebar"
+		>
+			<div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+				<span className="text-base font-semibold text-ink">{t.t("inspector_title")}</span>
+				{headerAction}
+			</div>
+			<div className="min-h-0 flex-1 overflow-y-auto p-4">{body}</div>
+		</aside>
 	);
 }

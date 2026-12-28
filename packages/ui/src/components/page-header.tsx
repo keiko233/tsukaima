@@ -146,6 +146,7 @@ function renderIconAction(action: PageHeaderAction) {
 				loading={action.loading}
 				disabled={action.disabled}
 				pressed={action.pressed}
+				destructive={action.destructive === true}
 				onClick={action.onSelect}
 				render={action.render}
 			/>

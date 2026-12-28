@@ -1,7 +1,18 @@
 "use client";
 
-import type { AdbHostStatus, MachineTokenSummary, SshHostStatus } from "@tsukaima/contracts";
-import { usePluginI18n, usePluginRpc, usePluginToast } from "@tsukaima/sdk/ui";
+import type {
+	AdbHostStatus,
+	GoalEvent,
+	GoalRecord,
+	MachineTokenSummary,
+	SshHostStatus,
+} from "@tsukaima/contracts";
+import {
+	usePluginGoals,
+	usePluginI18n,
+	usePluginRpc,
+	usePluginToast,
+} from "@tsukaima/sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
 import {
@@ -142,17 +153,22 @@ export function useSidebarMetadata(): DeviceMetadataState {
 }
 
 /**
- * Shared emergency stop action (P-PL-09). Never disabled by pending actions or disconnect,
- * runs immediately with no confirmation dialog, and toasts emergency_stop_done on success.
+ * Shared emergency stop action (P-PL-09, P-PL-17). Never disabled by pending actions or disconnect,
+ * runs immediately with no confirmation dialog, toasts emergency_stop_done on success, and reports
+ * any failure both via toast and via the returned result / optional callback so isolated surfaces
+ * (fullscreen, pop-out, console dialog, floating viewer) display failures visibly.
  */
-export function useEmergencyStop(setSnapshot?: (next: DeviceControlSnapshot | null) => void) {
+export function useEmergencyStop(
+	setSnapshot?: (next: DeviceControlSnapshot | null) => void,
+	onError?: (message: string) => void,
+) {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
-	const latestRef = useRef({ rpc, setSnapshot, t, toast });
-	latestRef.current = { rpc, setSnapshot, t, toast };
+	const latestRef = useRef({ onError, rpc, setSnapshot, t, toast });
+	latestRef.current = { onError, rpc, setSnapshot, t, toast };
 
-	return useCallback(async () => {
+	return useCallback(async (): Promise<{ readonly error?: string; readonly ok: boolean }> => {
 		const cur = latestRef.current;
 		try {
 			const res = await cur.rpc.call<{ readonly snapshot?: DeviceControlSnapshot }>(
@@ -164,8 +180,65 @@ export function useEmergencyStop(setSnapshot?: (next: DeviceControlSnapshot | nu
 				cur.setSnapshot?.(res.snapshot);
 			}
 			cur.toast.success(cur.t.t("emergency_stop_done"));
+			return { ok: true };
 		} catch (error) {
-			cur.toast.error(cur.t.t("action_failed"), errorMessage(error));
+			const msg = errorMessage(error);
+			cur.onError?.(msg);
+			cur.toast.error(cur.t.t("action_failed"), msg);
+			return { error: msg, ok: false };
 		}
 	}, []);
+}
+
+export interface TargetGoalState {
+	readonly events: readonly GoalEvent[];
+	readonly goal: GoalRecord | null;
+	readonly loading: boolean;
+}
+
+/** Loads the active/latest goal and its trailing events for a device target via the host API. */
+export function useTargetGoal(targetId: string | null): TargetGoalState {
+	const goalsApi = usePluginGoals();
+	const [state, setState] = useState<TargetGoalState>({
+		events: [],
+		goal: null,
+		loading: false,
+	});
+
+	useEffect(() => {
+		if (targetId === null || goalsApi === undefined) {
+			setState({ events: [], goal: null, loading: false });
+			return;
+		}
+		let cancelled = false;
+		setState((prev) => ({ ...prev, loading: true }));
+		void goalsApi
+			.listForTarget(targetId, { limit: 5 })
+			.then(async (records) => {
+				if (cancelled) return;
+				const active =
+					records.find(
+						(g) => g.status === "running" || g.status === "waiting" || g.status === "needs_attention",
+					) ??
+					records[0] ??
+					null;
+				if (active === null) {
+					setState({ events: [], goal: null, loading: false });
+					return;
+				}
+				const events = await goalsApi
+					.events(active.id, { limit: 20, tail: true })
+					.catch(() => [] as readonly GoalEvent[]);
+				if (cancelled) return;
+				setState({ events, goal: active, loading: false });
+			})
+			.catch(() => {
+				if (!cancelled) setState({ events: [], goal: null, loading: false });
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [goalsApi, targetId]);
+
+	return state;
 }

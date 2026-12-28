@@ -3,8 +3,10 @@
 import type { DeviceActionStep, DeviceUiNode } from "@tsukaima/contracts";
 import { Button, Tag, usePluginI18n } from "@tsukaima/sdk/ui";
 
-const SOM_AXIS_TICKS = [200, 400, 600, 800] as const;
-
+/**
+ * Draws only detected accessibility/UI control bounds and interactive `#ref` badges (P-PL-18).
+ * No coordinate axis grid is rendered over the live screen.
+ */
 export function DeviceSomVectorOverlay(props: {
 	readonly hoveredNode: DeviceUiNode | null;
 	readonly interactive: boolean;
@@ -23,29 +25,6 @@ export function DeviceSomVectorOverlay(props: {
 				preserveAspectRatio="none"
 				viewBox="0 0 1000 1000"
 			>
-				{SOM_AXIS_TICKS.map((tick) => (
-					<g key={tick}>
-						<line
-							className="stroke-accent-line"
-							strokeDasharray="8 8"
-							strokeWidth="1.4"
-							x1={tick}
-							x2={tick}
-							y1={0}
-							y2={1000}
-						/>
-						<line
-							className="stroke-accent-line"
-							strokeDasharray="8 8"
-							strokeWidth="1.4"
-							x1={0}
-							x2={1000}
-							y1={tick}
-							y2={tick}
-						/>
-					</g>
-				))}
-
 				{nodes.slice(0, 120).map((node) => {
 					const isHovered = hoveredNode?.ref === node.ref;
 					const strokeClass = node.interactive ? "stroke-accent-ink" : "stroke-warning";
@@ -127,9 +106,7 @@ export function DeviceSomVectorOverlay(props: {
 						<Tag mono>{hoveredNode.ref}</Tag>
 						<span className="font-mono">{hoveredNode.role}</span>
 						{hoveredNode.label ? (
-							<span className="max-w-70 truncate font-medium">
-								{hoveredNode.label}
-							</span>
+							<span className="max-w-70 truncate font-medium">{hoveredNode.label}</span>
 						) : null}
 						{hoveredNode.resourceId ? (
 							<code className="max-w-55 truncate font-mono text-xs">{hoveredNode.resourceId}</code>
