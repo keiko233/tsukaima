@@ -242,7 +242,7 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								leading={<CalendarClock aria-hidden="true" className="size-4.5 text-muted-foreground" />}
 								title={schedule.title}
 								description={formatRecurrence(schedule.recurrence)}
-								meta={
+								status={
 									schedule.nextRunAt ? (
 										<div className="flex flex-col items-end tabular-nums">
 											<span className="text-sm text-ink">
@@ -354,7 +354,7 @@ function MobileSchedulesList({ onNavigate }: { readonly onNavigate: () => void }
 						schedule.targetSessionTitle,
 						formatRecurrence(schedule.recurrence),
 					])}
-					meta={
+					status={
 						schedule.nextRunAt ? (
 							<div className="flex flex-col items-end tabular-nums">
 								<span className="text-sm text-ink">

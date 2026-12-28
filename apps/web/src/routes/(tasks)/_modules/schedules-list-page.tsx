@@ -145,7 +145,7 @@ export function SchedulesListPage() {
 					schedule.targetSessionTitle,
 					formatRecurrence(schedule.recurrence),
 				])}
-				meta={
+				status={
 					schedule.status === "paused" ? (
 						<span className="text-xs text-muted-foreground">{m.tasks_status_paused()}</span>
 					) : schedule.nextRunAt ? (

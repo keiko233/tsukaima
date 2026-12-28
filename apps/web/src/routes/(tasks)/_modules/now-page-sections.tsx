@@ -306,7 +306,7 @@ export function NowGroupsList({
 									schedule.targetSessionTitle,
 									formatRecurrence(schedule.recurrence),
 								])}
-								meta={
+								status={
 									schedule.nextRunAt ? (
 										<div className="flex flex-col items-end tabular-nums">
 											<span className="text-sm text-ink">
