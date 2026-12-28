@@ -10,6 +10,18 @@ mock.module("@/paraglide/messages", () => ({
 				if (prop === "workspace_reason_git_identity_missing") {
 					return "Set git name and email in System settings.";
 				}
+				if (prop === "workspace_reason_unknown") {
+					return "Could not complete this proposal action.";
+				}
+				if (prop === "workspace_reason_base_conflict_files") {
+					return `Conflicts in: ${params?.files}`;
+				}
+				if (prop === "workspace_reason_base_conflict_more") {
+					return `${params?.files} and ${params?.count} more`;
+				}
+				if (prop === "workspace_resolve_conflict_prompt_files") {
+					return `Resolve:\n${params?.files}`;
+				}
 				return String(prop);
 			},
 		},
@@ -215,25 +227,84 @@ describe("workspace-review-store", () => {
 		).toBe("p-app");
 	});
 
-	test("maps all new proposal reason codes with next-step copy and flags", () => {
+	test("maps all proposal reason codes, never leaks server English for unknown codes, and formats base_conflict files", () => {
 		const codes = [
+			"approval_expired",
+			"approval_not_pending",
+			"base_conflict",
+			"base_conflict_abort_failed",
+			"base_moved",
+			"dependencies_changed",
+			"detached_head",
 			"git_identity_missing",
+			"merge_failed",
+			"merge_head_present",
+			"proposal_allowlist_invalid",
+			"proposal_already_approved",
+			"proposal_already_pending",
 			"proposal_checksum_mismatch",
-			"proposal_stale",
 			"proposal_commit_failed",
+			"proposal_diff_empty",
+			"proposal_diff_failed",
+			"proposal_diff_too_large",
 			"proposal_forbidden_file",
+			"proposal_not_approved",
+			"proposal_not_found",
+			"proposal_not_pending",
+			"proposal_path_not_allowlisted",
+			"proposal_snapshot_incomplete",
+			"proposal_stale",
 			"proposal_submodule_forbidden",
 			"proposal_symlink_escape",
+			"proposal_unverified",
+			"upgrade_owned_proposal",
+			"working_tree_dirty",
+			"workspace_not_coding",
+			"workspace_not_found",
+			"workspace_running",
+			"workspace_task_missing",
+			"worktree_dirty",
+			"worktree_missing",
+			"worktree_unavailable",
 		] as const;
 		for (const code of codes) {
-			const formatted = formatProposalError({ data: { reasonCode: code }, message: "raw" });
+			const formatted = formatProposalError({
+				data: { reasonCode: code },
+				message: "RAW SERVER ENGLISH",
+			});
 			expect(formatted.reasonCode).toBe(code);
 			expect(formatted.message).toContain(code);
+			expect(formatted.message).not.toContain("RAW SERVER ENGLISH");
+			expect(formatted.message).not.toContain("workspace_reason_unknown");
 			expect(formatted.identityMissing).toBe(code === "git_identity_missing");
 			expect(formatted.identityMismatch).toBe(
 				code === "proposal_checksum_mismatch" || code === "proposal_stale",
 			);
+			expect(formatted.baseConflict).toBe(
+				code === "base_conflict" || code === "base_conflict_abort_failed",
+			);
 		}
+
+		const unknown = formatProposalError({
+			data: { reasonCode: "future_unknown_code" },
+			message: "RAW SERVER ENGLISH",
+		});
+		expect(unknown.message).toContain("Could not complete this proposal action.");
+		expect(unknown.message).toContain("future_unknown_code");
+		expect(unknown.message).not.toContain("RAW SERVER ENGLISH");
+
+		const conflict = formatProposalError({
+			data: {
+				files: ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"],
+				reasonCode: "base_conflict",
+			},
+			message: "RAW SERVER ENGLISH",
+		});
+		expect(conflict.baseConflict).toBe(true);
+		expect(conflict.conflictFiles).toHaveLength(5);
+		expect(conflict.message).toContain("src/a.ts, src/b.ts, src/c.ts and 2 more");
+		expect(conflict.message).not.toContain("src/d.ts");
+
 		expect(extractProposalReasonCode(new Error("generic"))).toBeNull();
 	});
 

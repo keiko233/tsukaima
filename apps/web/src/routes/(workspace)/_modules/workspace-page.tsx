@@ -81,10 +81,13 @@ export function WorkspacePage({
 	const [modeRequest, setModeRequest] = useState<{ mode: "steer" | "interrupt"; nonce: number }>();
 	const [mergeTarget, setMergeTarget] = useState<ProposalMergeRequest | null>(null);
 	const [rejectTarget, setRejectTarget] = useState<WorkspaceProposalSummary | null>(null);
-	const submitProposal = useWorkspaceProposalSubmit(sessionId);
-
 	const transcript = useSessionTranscript(sessionId);
 	const liveBaseline = useLiveBaseline(sessionId);
+	const submitProposal = useWorkspaceProposalSubmit(sessionId, {
+		onResolveConflict: async (prompt) => {
+			await transcript.send({ mode: "follow-up", text: prompt });
+		},
+	});
 
 	const workspace = useQuery({
 		...orpc.admin.workspace.get.queryOptions({ input: { sessionId } }),

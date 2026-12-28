@@ -152,6 +152,15 @@ export function extractProposalReasonCode(error: unknown): string | null {
 	return typeof code === "string" && code.length > 0 ? code : null;
 }
 
+export function extractProposalConflictFiles(error: unknown): string[] {
+	if (typeof error !== "object" || error === null) return [];
+	const data = Reflect.get(error, "data") as unknown;
+	if (typeof data !== "object" || data === null) return [];
+	const files = Reflect.get(data, "files") as unknown;
+	if (!Array.isArray(files)) return [];
+	return files.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
 const OVERLAY_ROLES = ["dialog", "alertdialog", "menu"] as const;
 const OVERLAY_SLOTS = [
 	"dialog-content",
