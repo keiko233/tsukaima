@@ -339,7 +339,7 @@ export function WorkspacePage({
 										<div className="p-6">
 											<Skeleton variant="rows" count={5} />
 										</div>
-									) : transcript.error !== undefined ? (
+									) : transcript.error !== undefined && transcript.messages.length === 0 ? (
 										<div className="grid h-full place-items-center p-6">
 											<ErrorState
 												variant="block"
@@ -371,6 +371,26 @@ export function WorkspacePage({
 						)}
 
 						<ChatsBackgroundTasks sessionId={detail.id} />
+
+						{transcript.sendError !== null ||
+						(transcript.error !== undefined && transcript.messages.length > 0) ? (
+							<div className="shrink-0 px-6 pb-1 max-md:px-3">
+								<Banner
+									tone="danger"
+									variant="block"
+									title={m.toast_message_send_failed()}
+									action={
+										transcript.sendError !== null ? (
+											<Button size="sm" variant="ghost" onClick={transcript.clearSendError}>
+												{m.close()}
+											</Button>
+										) : undefined
+									}
+								>
+									{transcript.sendError ?? transcript.error?.message ?? ""}
+								</Banner>
+							</div>
+						) : null}
 
 						{archived ? null : (
 							<WorkspaceComposer
