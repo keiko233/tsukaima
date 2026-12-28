@@ -472,7 +472,7 @@ test.describe("v2 inbox compact (390px touch)", () => {
 		// Open detail screen from list row and verify back button and tab bar.
 		await page.getByRole("link", { name: /Mountain/u }).click();
 		await expect(page).toHaveURL(/\/inbox\/request/u);
-		await expect(page.getByRole("button", { name: "返回待处理" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "待处理", exact: true })).toBeVisible();
 		await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 	});
