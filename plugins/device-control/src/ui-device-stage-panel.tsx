@@ -2,9 +2,6 @@
 
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
 import {
-	Banner,
-	Button,
-	EmptyState,
 	PageHeader,
 	usePluginConnection,
 	usePluginI18n,
@@ -17,8 +14,6 @@ import {
 	ExternalLink,
 	Hand,
 	List,
-	Minimize2,
-	MonitorOff,
 	OctagonX,
 	PanelRight,
 	PictureInPicture2,
@@ -28,9 +23,13 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { ConnectedDeviceNodeSummary, DeviceEventRecord } from "./config.ts";
 import type { ConsoleStreamFps } from "./ui-console-protocol.ts";
-import { buildTargetState, formatLastSeen, type OfflineDeviceEntry } from "./ui-device-data.ts";
+import { buildTargetState, type OfflineDeviceEntry } from "./ui-device-data.ts";
 import { DeviceInspectorPanel } from "./ui-device-inspector.tsx";
-import { DeviceEmergencyStopButton } from "./ui-emergency-stop-button.tsx";
+import {
+	EmptyTargetStage,
+	OfflineTargetStage,
+	StageFullscreenBar,
+} from "./ui-device-stage-empty.tsx";
 import { defaultViewerFps } from "./ui-live-viewer.tsx";
 import { DeviceStageToolbar } from "./ui-stage-toolbar.tsx";
 import { DeviceStageViewport } from "./ui-stage-viewport.tsx";
@@ -243,28 +242,11 @@ function LiveTargetStage(props: {
 					className="flex min-h-0 flex-1 flex-col overflow-hidden bg-sunk"
 				>
 					{isFullscreen ? (
-						<div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4">
-							<span className="truncate text-sm font-semibold text-ink">
-								{target.label || target.targetId}
-							</span>
-							<div className="flex shrink-0 items-center gap-2">
-								<DeviceEmergencyStopButton onError={setFullscreenStopError} />
-								<Button
-									leadingIcon={<Minimize2 />}
-									size="sm"
-									variant="secondary"
-									onClick={handleFullscreen}
-								>
-									{t.t("fullscreen_exit")}
-								</Button>
-							</div>
-						</div>
-					) : null}
-					{isFullscreen && fullscreenStopError !== null ? (
-						<Banner
-							title={t.t("emergency_stop_failed", { error: fullscreenStopError })}
-							tone="danger"
-							variant="bar"
+						<StageFullscreenBar
+							error={fullscreenStopError}
+							onError={setFullscreenStopError}
+							onExit={handleFullscreen}
+							title={target.label || target.targetId}
 						/>
 					) : null}
 					<DeviceStageViewport
@@ -357,115 +339,30 @@ export function DeviceStagePanel(props: {
 	}
 
 	if (props.offlineDevice !== null) {
-		const seenText =
-			props.offlineDevice.lastSeenMs !== null
-				? formatLastSeen(props.offlineDevice.lastSeenMs, t)
-				: t.t("state_offline");
-		const actions: PageHeaderAction[] = [
-			{
-				destructive: true,
-				icon: <OctagonX />,
-				id: "emergency-stop",
-				label: t.t("emergency_stop"),
-				onSelect: props.onEmergencyStop,
-			},
-			...(inspector !== undefined
-				? [
-						{
-							icon: <PanelRight />,
-							id: "inspector-toggle",
-							label: t.t("toolbar_toggle_panel"),
-							onSelect: inspector.toggle,
-							pressed: inspector.open,
-						},
-					]
-				: []),
-			{
-				icon: <List />,
-				id: "nodes-view",
-				label: t.t("sidebar_nodes_events"),
-				onSelect: props.onOpenNodesView,
-				overflow: true,
-			},
-		];
 		return (
-			<div className="flex min-h-0 flex-1 overflow-hidden">
-				<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-					<PageHeader
-						actions={actions}
-						{...(props.onBack !== undefined
-							? { back: { label: t.t("back_to_devices"), onBack: props.onBack } }
-							: {})}
-						headingLevel={1}
-						meta={[seenText]}
-						title={props.offlineDevice.label}
-					/>
-					<div className="flex min-w-0 flex-1 items-center justify-center bg-sunk p-6">
-						<EmptyState
-							action={
-								<Button size="sm" variant="primary" onClick={props.onOpenConnections}>
-									{t.t("stage_open_connections")}
-								</Button>
-							}
-							description={props.offlineDevice.reason ?? t.t("stage_offline_desc")}
-							icon={<MonitorOff aria-hidden="true" className="size-6" />}
-							title={t.t("stage_offline_title")}
-						/>
-					</div>
-				</div>
-				<DeviceInspectorPanel
-					allowedAppsText={allowedAppsText}
-					disconnected={disconnected}
-					events={props.events}
-					fps={5}
-					meta={null}
-					node={null}
-					offlineDevice={props.offlineDevice}
-					onDisconnectNode={props.onDisconnectNode}
-					onOpenNodesView={props.onOpenNodesView}
-					target={null}
-				/>
-			</div>
+			<OfflineTargetStage
+				allowedAppsText={allowedAppsText}
+				disconnected={disconnected}
+				events={props.events}
+				{...(inspector !== undefined
+					? { inspectorOpen: inspector.open, onToggleInspector: inspector.toggle }
+					: {})}
+				offlineDevice={props.offlineDevice}
+				{...(props.onBack !== undefined ? { onBack: props.onBack } : {})}
+				onDisconnectNode={props.onDisconnectNode}
+				onEmergencyStop={props.onEmergencyStop}
+				onOpenConnections={props.onOpenConnections}
+				onOpenNodesView={props.onOpenNodesView}
+			/>
 		);
 	}
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-			<PageHeader
-				actions={[
-					{
-						destructive: true,
-						icon: <OctagonX />,
-						id: "emergency-stop",
-						label: t.t("emergency_stop"),
-						onSelect: props.onEmergencyStop,
-					},
-					{
-						icon: <List />,
-						id: "nodes-view",
-						label: t.t("sidebar_nodes_events"),
-						onSelect: props.onOpenNodesView,
-						overflow: true,
-					},
-				]}
-				{...(props.onBack !== undefined
-					? { back: { label: t.t("back_to_devices"), onBack: props.onBack } }
-					: {})}
-				headingLevel={1}
-				title={t.t("panel_overview")}
-			/>
-			<div className="flex min-h-0 flex-1 items-center justify-center bg-sunk p-6">
-				<EmptyState
-					action={
-						<Button size="sm" variant="primary" onClick={props.onOpenConnections}>
-							{t.t("nav_bridges")}
-						</Button>
-					}
-					description={t.t("empty_nodes_desc")}
-					icon={<MonitorOff aria-hidden="true" className="size-6" />}
-					title={t.t("empty_nodes_title")}
-				/>
-			</div>
-		</div>
+		<EmptyTargetStage
+			{...(props.onBack !== undefined ? { onBack: props.onBack } : {})}
+			onEmergencyStop={props.onEmergencyStop}
+			onOpenConnections={props.onOpenConnections}
+			onOpenNodesView={props.onOpenNodesView}
+		/>
 	);
 }

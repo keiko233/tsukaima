@@ -2,7 +2,6 @@
 
 import {
 	FastInputAction,
-	type DeviceStreamCodec,
 	type DeviceTargetDescriptor,
 	type DeviceUiNode,
 } from "@tsukaima/contracts";
@@ -22,44 +21,20 @@ import { Crosshair, Eye, RefreshCw, Sparkles, Wifi } from "lucide-react";
 import { useRef, useState } from "react";
 import { DeviceEmergencyStopButton } from "./ui-emergency-stop-button.tsx";
 import { DeviceSomVectorOverlay } from "./ui-som-overlay.tsx";
+import { formatStreamModeBadge, type PointerDownRecord } from "./ui-takeover-format.ts";
 import { DeviceTakeoverQuickBar } from "./ui-takeover-quickbar.tsx";
 import {
 	clampNorm,
 	computeNormalizedPoint,
 	useTakeoverConsoleSession,
 	type ConsoleStreamFps,
-	type ConsoleStreamMode,
 } from "./ui-takeover-session.tsx";
 import { computeFastInputModifiers, forwardViewportKeyEvent } from "./ui-webcodecs-renderer.ts";
-
-interface PointerDownRecord {
-	readonly button: number;
-	readonly clientX: number;
-	readonly clientY: number;
-	readonly normX: number;
-	readonly normY: number;
-}
 
 const DRAG_THRESHOLD_PX = 12;
 const FAST_MOVE_INTERVAL_MS = 16;
 const POLLING_FPS_OPTIONS: readonly ConsoleStreamFps[] = [1, 2, 5, 10, 15];
 const STREAMING_FPS_OPTIONS: readonly ConsoleStreamFps[] = [1, 2, 5, 10, 15, 30, 60];
-
-function formatCodecLabel(codec: DeviceStreamCodec | null): string {
-	if (codec === "hevc") return "HEVC";
-	if (codec === "jpeg") return "JPEG";
-	return "H.264";
-}
-
-function formatStreamModeBadge(
-	mode: ConsoleStreamMode,
-	codec: DeviceStreamCodec | null,
-	t: (key: string) => string,
-): string {
-	if (mode === "webcodecs") return `${t("console_mode_webcodecs")} ${formatCodecLabel(codec)}`;
-	if (mode === "jpeg-stream") return t("console_mode_jpeg_stream");
-	return t("console_mode_polling");
-}
 
 /**
  * Interactive device console rendered inside a real Dialog (P-PL-17):

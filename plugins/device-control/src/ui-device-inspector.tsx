@@ -32,12 +32,36 @@ import {
 } from "./ui-device-data.ts";
 import { useTargetGoal } from "./ui-device-hooks.tsx";
 
-function goalEventState(kind: GoalEvent["kind"]): StatusKey {
-	if (kind === "completed") return "ok";
-	if (kind === "failed") return "bad";
-	if (kind === "cancelled") return "off";
-	if (kind === "paused" || kind === "human_takeover") return "wait";
-	return "run";
+function goalEventState(event: GoalEvent): StatusKey {
+	switch (event.eventType) {
+		case "completed":
+			return "ok";
+		case "failed":
+		case "budget_exhausted":
+			return "bad";
+		case "cancelled":
+			return "off";
+		case "pause_requested":
+			return "pause";
+		case "needs_attention":
+		case "waiting":
+		case "observation_requested":
+			return "wait";
+		case "step":
+			return event.payload.ok === false ? "bad" : "ok";
+		default:
+			return "run";
+	}
+}
+
+function goalEventTitle(event: GoalEvent): string {
+	const summary = event.payload.summary;
+	if (typeof summary === "string" && summary.trim().length > 0) return summary.trim();
+	const reason = event.payload.reason;
+	if (typeof reason === "string" && reason.trim().length > 0) return reason.trim();
+	const message = event.payload.message;
+	if (typeof message === "string" && message.trim().length > 0) return message.trim();
+	return event.eventType;
 }
 
 function mapGoalEventsToLedger(
@@ -48,8 +72,8 @@ function mapGoalEventsToLedger(
 	return events.slice(-8).map((ev) => ({
 		id: ev.id,
 		meta: formatTimeClock(Date.parse(ev.createdAt), t),
-		state: goalEventState(ev.kind),
-		title: ev.message ?? ev.kind,
+		state: goalEventState(ev),
+		title: goalEventTitle(ev),
 	}));
 }
 
