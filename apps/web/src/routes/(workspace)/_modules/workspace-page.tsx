@@ -384,7 +384,10 @@ export function WorkspacePage({
 										) : undefined
 									}
 								>
-									{transcript.sendError ?? transcript.error?.message ?? ""}
+									{(transcript.sendError ?? transcript.error?.message) !==
+									m.toast_message_send_failed()
+										? (transcript.sendError ?? transcript.error?.message ?? null)
+										: null}
 								</Banner>
 							</div>
 						) : null}
