@@ -85,7 +85,20 @@ export function formatReviewCommentsMessage(comments: readonly ReviewComment[]):
 		.join("\n\n");
 }
 
-export function canSubmitWorkspaceProposal({
+export interface WorkspaceSubmitState {
+	readonly show: boolean;
+	readonly disabled: boolean;
+	readonly reason: "running" | null;
+}
+
+export interface ProposalMergeRequest {
+	readonly proposal: WorkspaceProposalSummary;
+	readonly expectedDiffChecksum?: string | undefined;
+	readonly expectedSourceRevision?: string | undefined;
+	readonly targetBranch?: string | null | undefined;
+}
+
+export function getWorkspaceSubmitState({
 	workspaceDetail,
 	isRunning,
 	changedFileCount,
@@ -93,11 +106,11 @@ export function canSubmitWorkspaceProposal({
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
 	readonly isRunning: boolean;
 	readonly changedFileCount: number;
-}): boolean {
-	if (!workspaceDetail) return false;
+}): WorkspaceSubmitState {
+	if (!workspaceDetail) return { disabled: false, reason: null, show: false };
 	const ws = workspaceDetail.workspace;
-	if (ws.workspaceKind !== "coding") return false;
-	if (!ws.taskId || isRunning || changedFileCount <= 0) return false;
+	if (ws.workspaceKind !== "coding") return { disabled: false, reason: null, show: false };
+	if (!ws.taskId || changedFileCount <= 0) return { disabled: false, reason: null, show: false };
 	const newest = workspaceDetail.proposals[0];
 	if (
 		newest &&
@@ -105,9 +118,21 @@ export function canSubmitWorkspaceProposal({
 			newest.status === "approved" ||
 			newest.status === "deploying")
 	) {
-		return false;
+		return { disabled: false, reason: null, show: false };
 	}
-	return true;
+	if (isRunning) {
+		return { disabled: true, reason: "running", show: true };
+	}
+	return { disabled: false, reason: null, show: true };
+}
+
+export function canSubmitWorkspaceProposal(input: {
+	readonly workspaceDetail: WorkspaceDetail | null | undefined;
+	readonly isRunning: boolean;
+	readonly changedFileCount: number;
+}): boolean {
+	const state = getWorkspaceSubmitState(input);
+	return state.show && !state.disabled;
 }
 
 export function findActionableProposal(
@@ -125,4 +150,30 @@ export function extractProposalReasonCode(error: unknown): string | null {
 	if (typeof data !== "object" || data === null) return null;
 	const code = Reflect.get(data, "reasonCode") as unknown;
 	return typeof code === "string" && code.length > 0 ? code : null;
+}
+
+const OVERLAY_ROLES = ["dialog", "alertdialog", "menu"] as const;
+const OVERLAY_SLOTS = [
+	"dialog-content",
+	"alert-dialog-content",
+	"menu-content",
+	"popover-content",
+] as const;
+
+export function hasOpenTopOverlay(): boolean {
+	if (typeof document === "undefined") return false;
+	const selector = [
+		...OVERLAY_ROLES.map((role) => `[role="${role}"]`),
+		...OVERLAY_SLOTS.map((slot) => `[data-slot="${slot}"]`),
+	].join(", ");
+	const nodes = document.querySelectorAll(selector);
+	for (const node of nodes) {
+		if (!(node instanceof HTMLElement)) continue;
+		if (node.dataset.closed !== undefined || node.getAttribute("data-state") === "closed") {
+			continue;
+		}
+		if (node.hasAttribute("hidden") || node.getAttribute("aria-hidden") === "true") continue;
+		return true;
+	}
+	return false;
 }

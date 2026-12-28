@@ -7,22 +7,9 @@ import type {
 	MessageDeliveryMode,
 	MessageReplyPreview,
 } from "@tsukaima/contracts";
-import {
-	Avatar,
-	Button,
-	Disclosure,
-	DisclosurePanel,
-	DisclosureTrigger,
-} from "@tsukaima/ui";
-import {
-	Message,
-	MessageContent,
-	MessageHeader,
-} from "@tsukaima/ui/components/agents/message";
-import {
-	TSUKAIMA_ACTIVITY,
-	type PhaseActivityContent,
-} from "@/lib/tanstack-ai/tsukaima-messages";
+import { Avatar, Button, Disclosure, DisclosurePanel, DisclosureTrigger } from "@tsukaima/ui";
+import { Message, MessageContent, MessageHeader } from "@tsukaima/ui/components/agents/message";
+import { TSUKAIMA_ACTIVITY, type PhaseActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
 import { m } from "@/paraglide/messages";
 import { formatDateTime, formatTimestamp } from "../../../_modules/lib/format";
 import { MessageText } from "../message-text";
@@ -67,7 +54,11 @@ function SystemNoticeRow({
 	readonly text: string;
 	readonly timeIso: string | undefined;
 }) {
-	const firstLine = text.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
+	const firstLine =
+		text
+			.split("\n")
+			.find((line) => line.trim().length > 0)
+			?.trim() ?? "";
 	return (
 		<article data-slot="message" aria-label={m.chats_system_notice()} className="py-1">
 			<Disclosure>
@@ -145,7 +136,8 @@ export function TranscriptMessageRow({
 			(parsed.segment?.roundsLoaded === false && (parsed.segment.roundCount ?? 0) > 0
 				? parsed.segment
 				: undefined);
-		const stayedOut = parsed.replyLurk !== undefined || parsed.replyDecision?.gate?.decision === "SKIP";
+		const stayedOut =
+			parsed.replyLurk !== undefined || parsed.replyDecision?.gate?.decision === "SKIP";
 		const name = senderDisplayName(meta);
 
 		return (
@@ -169,7 +161,10 @@ export function TranscriptMessageRow({
 							<DeliveryProblem status={parsed.deliveryStatus ?? meta?.deliveryStatus} />
 						</MessageHeader>
 					)}
-					{hasProcess || working ? (
+					{hasProcess ||
+					working ||
+					parsed.segment?.status === "failed" ||
+					Boolean(parsed.segment?.failureDetail) ? (
 						<TranscriptLedger
 							sessionId={sessionId}
 							rounds={parsed.process}
@@ -269,9 +264,7 @@ export function TranscriptMessageRow({
 			? null
 			: (activityContent<{ mode?: MessageDeliveryMode }>(deliveryMode).mode ?? null);
 	const decision =
-		replyDecision === undefined
-			? undefined
-			: activityContent<InboundReplyDecision>(replyDecision);
+		replyDecision === undefined ? undefined : activityContent<InboundReplyDecision>(replyDecision);
 	const lurkReason =
 		replyLurk === undefined
 			? undefined
@@ -313,10 +306,7 @@ export function TranscriptMessageRow({
 				/>
 				{texts.length > 0 ? (
 					<div className="w-full max-w-full min-w-0 text-base text-ink [overflow-wrap:anywhere]">
-						<MessageText
-							markdown={useMarkdown}
-							text={texts.map((part) => part.content).join("")}
-						/>
+						<MessageText markdown={useMarkdown} text={texts.map((part) => part.content).join("")} />
 					</div>
 				) : null}
 				{inline.length > 0 ? (

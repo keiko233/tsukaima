@@ -2,8 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Check, FileCode2, GitMerge } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import type { WorkspaceProposalSummary } from "@tsukaima/contracts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { MessageSummary, WorkspaceProposalSummary } from "@tsukaima/contracts";
 import {
 	Button,
 	CodeBlock,
@@ -14,11 +14,7 @@ import {
 	Skeleton,
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
-import {
-	hashContentChecksum,
-	parseUnifiedDiff,
-	type ParsedDiffLine,
-} from "@/lib/workspace-diff";
+import { hashContentChecksum, parseUnifiedDiff, type ParsedDiffLine } from "@/lib/workspace-diff";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
@@ -27,12 +23,16 @@ import { WorkspaceChangesFileList } from "./workspace-changes-file-list";
 import { WorkspaceDiffViewer } from "./workspace-diff-viewer";
 import {
 	formatReviewCommentsMessage,
+	hasOpenTopOverlay,
 	loadReadChecksums,
 	loadReviewComments,
 	saveReadChecksums,
 	saveReviewComments,
+	type ProposalMergeRequest,
 	type ReviewComment,
 } from "./workspace-review-store";
+
+export { hasOpenTopOverlay };
 
 export function WorkspaceChangesReview({
 	sessionId,
@@ -48,8 +48,8 @@ export function WorkspaceChangesReview({
 	readonly onSelectFile: (path: string | undefined) => void;
 	readonly onBack: () => void;
 	readonly actionableProposal: WorkspaceProposalSummary | undefined;
-	readonly onApproveMerge: () => void;
-	readonly onSendComments: (text: string) => Promise<void>;
+	readonly onApproveMerge: (request: ProposalMergeRequest) => void;
+	readonly onSendComments: (text: string) => Promise<MessageSummary | undefined>;
 }) {
 	const toast = useToast();
 	const { disconnected } = useConnection();
@@ -59,6 +59,7 @@ export function WorkspaceChangesReview({
 	const [mode, setMode] = useState<"diff" | "code">("diff");
 	const [layout, setLayout] = useState<"unified" | "split">("unified");
 	const [sending, setSending] = useState(false);
+	const sendingRef = useRef(false);
 	const [comments, setComments] = useState<ReviewComment[]>(() => loadReviewComments(sessionId));
 	const [readChecksums, setReadChecksums] = useState<Record<string, string>>(() =>
 		loadReadChecksums(sessionId),
@@ -71,17 +72,29 @@ export function WorkspaceChangesReview({
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
+			if (event.key !== "Escape" || event.defaultPrevented) return;
 			const target = event.target as HTMLElement | null;
-			if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return;
+			if (
+				target?.tagName === "TEXTAREA" ||
+				target?.tagName === "INPUT" ||
+				target?.tagName === "SELECT" ||
+				target?.isContentEditable
+			) {
+				return;
+			}
+			// W2: Close only the top overlay; ignore Escape when a dialog/menu/popover sits above.
+			if (hasOpenTopOverlay()) return;
 			onBack();
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [onBack]);
 
+	const proposalId = actionableProposal?.id;
 	const status = useQuery({
-		...orpc.admin.workspace.git.queryOptions({ input: { sessionId } }),
+		...orpc.admin.workspace.git.queryOptions({
+			input: { sessionId, ...(proposalId ? { proposalId } : {}) },
+		}),
 		refetchInterval: 5_000,
 	});
 	const files = status.data?.files ?? [];
@@ -94,7 +107,9 @@ export function WorkspaceChangesReview({
 	const activeEntry = files.find((item) => item.path === activePath);
 
 	const fileQuery = useQuery({
-		...orpc.admin.workspace.git.queryOptions({ input: { path: activePath ?? "", sessionId } }),
+		...orpc.admin.workspace.git.queryOptions({
+			input: { path: activePath ?? "", sessionId, ...(proposalId ? { proposalId } : {}) },
+		}),
 		enabled: activePath !== undefined,
 		refetchInterval: 5_000,
 	});
@@ -105,12 +120,21 @@ export function WorkspaceChangesReview({
 	const rawDiff = fileData?.diff ?? "";
 	const rawCode = fileData?.code ?? null;
 	const parsed = useMemo(() => parseUnifiedDiff(rawDiff), [rawDiff]);
+	const diffBodyLines = useMemo(
+		() => parsed.lines.filter((line) => line.kind !== "meta"),
+		[parsed.lines],
+	);
+	const hasKnownHeaderStats =
+		(activeEntry?.additions !== undefined && activeEntry?.deletions !== undefined) ||
+		diffBodyLines.some((line) => line.kind === "hunk");
+	const headerAdditions = activeEntry?.additions ?? parsed.stats.additions;
+	const headerDeletions = activeEntry?.deletions ?? parsed.stats.deletions;
+
 	const contentChecksum = useMemo(
 		() => hashContentChecksum(effectiveMode === "code" ? (rawCode ?? "") : rawDiff),
 		[effectiveMode, rawCode, rawDiff],
 	);
-	const isActiveRead =
-		activePath !== undefined && readChecksums[activePath] === contentChecksum;
+	const isActiveRead = activePath !== undefined && readChecksums[activePath] === contentChecksum;
 
 	const codeLines = useMemo<ParsedDiffLine[]>(() => {
 		if (rawCode === null) return [];
@@ -146,18 +170,50 @@ export function WorkspaceChangesReview({
 	};
 
 	const sendBatch = async (subset: ReviewComment[]) => {
-		if (subset.length === 0 || disconnected || sending) return;
+		if (subset.length === 0 || disconnected || sending || sendingRef.current) return;
+		sendingRef.current = true;
 		setSending(true);
 		try {
-			await onSendComments(formatReviewCommentsMessage(subset));
+			const sent = await onSendComments(formatReviewCommentsMessage(subset));
+			if (
+				sent === undefined ||
+				sent.deliveryStatus === "failed" ||
+				sent.deliveryStatus === "uncertain"
+			) {
+				if (sent === undefined) {
+					toast.error(m.workspace_diff_comment_send_failed());
+				}
+				return;
+			}
 			const sentIds = new Set(subset.map((item) => item.id));
 			updateComments(comments.filter((item) => !sentIds.has(item.id)));
 			toast.success(m.workspace_diff_comment_sent());
 		} catch (error) {
 			toast.error(m.workspace_diff_comment_send_failed(), { description: errorMessage(error) });
 		} finally {
+			sendingRef.current = false;
 			setSending(false);
 		}
+	};
+
+	const handleApproveMergeClick = () => {
+		if (!actionableProposal) return;
+		const expectedDiffChecksum =
+			fileQuery.data?.diffChecksum ?? status.data?.diffChecksum ?? actionableProposal.diffChecksum;
+		const expectedSourceRevision =
+			fileQuery.data?.sourceRevision ??
+			status.data?.sourceRevision ??
+			actionableProposal.sourceRevision;
+		const targetBranch =
+			fileQuery.data?.targetBranch !== undefined
+				? fileQuery.data.targetBranch
+				: status.data?.targetBranch;
+		onApproveMerge({
+			...(expectedDiffChecksum ? { expectedDiffChecksum } : {}),
+			...(expectedSourceRevision ? { expectedSourceRevision } : {}),
+			proposal: actionableProposal,
+			...(targetBranch !== undefined ? { targetBranch } : {}),
+		});
 	};
 
 	const showFileList = !compact || !activePath;
@@ -207,21 +263,21 @@ export function WorkspaceChangesReview({
 									<span className="min-w-0 flex-1 truncate font-mono text-sm text-ink max-md:min-w-36">
 										{activePath}
 									</span>
-									{effectiveMode === "diff" ? (
+									{effectiveMode === "diff" && hasKnownHeaderStats ? (
 										<span className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
-											<span className="text-success">+{parsed.stats.additions}</span>
-											<span className="text-destructive">−{parsed.stats.deletions}</span>
+											<span className="text-success">+{headerAdditions}</span>
+											<span className="text-destructive">−{headerDeletions}</span>
 										</span>
 									) : null}
 									{!isUntracked ? (
 										<SegmentedControl
-											aria-label={m.workspace_git_diff()}
+											aria-label={m.workspace_review_tab_diff()}
 											size="sm"
 											value={mode}
 											onValueChange={setMode}
 											options={[
-												{ value: "diff", label: m.workspace_git_diff() },
-												{ value: "code", label: m.workspace_git_code() },
+												{ value: "diff", label: m.workspace_review_tab_diff() },
+												{ value: "code", label: m.workspace_review_tab_code() },
 											]}
 										/>
 									) : null}
@@ -243,9 +299,7 @@ export function WorkspaceChangesReview({
 										leadingIcon={<Check aria-hidden="true" />}
 										onClick={toggleRead}
 									>
-										{isActiveRead
-											? m.workspace_diff_marked_read()
-											: m.workspace_diff_mark_read()}
+										{isActiveRead ? m.workspace_diff_marked_read() : m.workspace_diff_mark_read()}
 									</Button>
 								</>
 							) : null}
@@ -308,10 +362,10 @@ export function WorkspaceChangesReview({
 										updateComments(comments.filter((item) => item.id !== id))
 									}
 								/>
-							) : parsed.lines.length > 0 ? (
+							) : diffBodyLines.length > 0 ? (
 								<WorkspaceDiffViewer
 									path={activePath}
-									lines={parsed.lines}
+									lines={diffBodyLines}
 									layout={wide ? layout : "unified"}
 									comments={comments}
 									disabled={disconnected || sending}
@@ -366,7 +420,7 @@ export function WorkspaceChangesReview({
 							variant="primary"
 							disabled={disconnected}
 							leadingIcon={<GitMerge aria-hidden="true" />}
-							onClick={onApproveMerge}
+							onClick={handleApproveMergeClick}
 						>
 							{m.workspace_proposals_approve_merge()}
 						</Button>

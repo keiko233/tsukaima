@@ -140,6 +140,7 @@ export function buildWorkspaceFixtures() {
 		],
 		references: [],
 		session: codingSession,
+		targetBranch: "fix/settings-form",
 		todos: [
 			{
 				content: "Inspect existing form structure",

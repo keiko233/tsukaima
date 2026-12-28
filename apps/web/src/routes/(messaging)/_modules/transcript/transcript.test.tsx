@@ -15,7 +15,9 @@ mock.module("@/lib/api", () => ({
 	orpc: {
 		admin: {
 			sessions: {
-				abort: { mutationOptions: () => ({ mutationFn: async () => ({ cancelledPendingOutput: false }) }) },
+				abort: {
+					mutationOptions: () => ({ mutationFn: async () => ({ cancelledPendingOutput: false }) }),
+				},
 			},
 		},
 	},
@@ -130,6 +132,7 @@ const { formatDurationLabel, formatLiveTimer } = await import("./transcript-dens
 const { TranscriptMessageRow } = await import("./message-row");
 const { LazyTranscriptLedger, TranscriptLedger } = await import("./transcript-ledger");
 const { computeTranscriptDayDividers } = await import("./transcript");
+const { mapTimeline } = await import("@/lib/tanstack-ai/tsukaima-messages");
 
 function meta(overrides: Partial<Record<string, unknown>> = {}) {
 	return {
@@ -183,7 +186,13 @@ describe("TranscriptMessageRow", () => {
 			role: "user",
 		} as UIMessage;
 		const html = renderRow(
-			<TranscriptMessageRow active={false} grouped={false} markdown={false} message={msg} now={0} />,
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={msg}
+				now={0}
+			/>,
 		);
 		expect(html).not.toContain("<h2>");
 		expect(html).toContain("## Literal heading");
@@ -199,7 +208,13 @@ describe("TranscriptMessageRow", () => {
 			role: "user",
 		} as UIMessage;
 		const html = renderRow(
-			<TranscriptMessageRow active={false} grouped={false} markdown={false} message={msg} now={0} />,
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={msg}
+				now={0}
+			/>,
 		);
 		expect(html).toContain("System notice");
 		expect(html).toContain("Goal completed");
@@ -221,7 +236,13 @@ describe("TranscriptMessageRow", () => {
 			role: "user",
 		} as UIMessage;
 		const html = renderRow(
-			<TranscriptMessageRow active={false} grouped={false} markdown={false} message={msg} now={0} />,
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={msg}
+				now={0}
+			/>,
 		);
 		expect(html).toContain("Tsukaima stayed out: between two people");
 	});
@@ -270,7 +291,13 @@ describe("TranscriptMessageRow", () => {
 			role: "user",
 		} as UIMessage;
 		const html = renderRow(
-			<TranscriptMessageRow active={false} grouped={false} markdown={false} message={msg} now={0} />,
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={msg}
+				now={0}
+			/>,
 		);
 		expect(html).toContain("w-full");
 		expect(html).toContain("[overflow-wrap:anywhere]");
@@ -411,16 +438,116 @@ describe("Transcript active running segment (C14)", () => {
 			role: "assistant",
 		} as UIMessage;
 		const html = renderRow(
-			<TranscriptMessageRow
-				active
-				grouped={false}
-				markdown={false}
-				message={msg}
-				now={5_000}
-			/>,
+			<TranscriptMessageRow active grouped={false} markdown={false} message={msg} now={5_000} />,
 		);
 		expect(html).toContain("bg-accent-soft");
 		expect(html).toContain("Requesting model");
 		expect(html).not.toContain("steps done");
+	});
+
+	test("W3 (P-CH-11): shows run failed reason after reload even when failed before any step", () => {
+		const failedSegment = {
+			durationMs: 120,
+			endedAt: "2026-01-01T00:00:01.120Z",
+			failureDetail: "Provider authentication expired",
+			finalMessageId: null,
+			id: "seg-fail-0",
+			roundCount: 0,
+			rounds: [],
+			roundsLoaded: true,
+			runId: "run-fail",
+			segmentIndex: 0,
+			seq: 1,
+			startedAt: "2026-01-01T00:00:01.000Z",
+			status: "failed" as const,
+			stepCount: 0,
+			triggerKind: "initial" as const,
+			triggerMessageId: null,
+		};
+		const standaloneMapped = mapTimeline({ messages: [], runSegments: [failedSegment] });
+		expect(standaloneMapped).toHaveLength(1);
+		const standaloneHtml = renderRow(
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown
+				message={standaloneMapped[0]!}
+				now={5_000}
+			/>,
+		);
+		expect(standaloneHtml).toContain("Run failed: Provider authentication expired");
+		expect(standaloneHtml).toContain("text-destructive");
+
+		const mapped = mapTimeline({
+			messages: [
+				{
+					contentText: "Sorry, something went wrong.",
+					deliveryMode: "follow-up",
+					deliveryStatus: "sent",
+					direction: "outbound",
+					durableEntryId: null,
+					id: "m-fail-1",
+					kind: "webui",
+					occurredAt: "2026-01-01T00:00:02.000Z",
+					parts: [{ text: "Sorry, something went wrong.", type: "text" }],
+					platformMessageId: null,
+					replyToMessageId: null,
+					runId: "run-fail",
+					segmentIndex: 0,
+					seq: 1,
+					senderDisplayName: "",
+					senderExternalId: "tsukaima",
+					senderKind: "assistant",
+					triggerClassification: "direct",
+				},
+			],
+			runSegments: [failedSegment],
+		});
+		const combinedHtml = mapped
+			.map((msg) =>
+				renderRow(
+					<TranscriptMessageRow
+						active={false}
+						grouped={false}
+						markdown
+						message={msg}
+						now={5_000}
+					/>,
+				),
+			)
+			.join("");
+		expect(combinedHtml).toContain("Run failed: Provider authentication expired");
+		expect(combinedHtml).toContain("text-destructive");
+	});
+
+	test("W6: renders failed tool step output inside a CodeBlock", () => {
+		const html = renderRow(
+			<TranscriptLedger
+				defaultOpen
+				rounds={[
+					{
+						active: false,
+						roundIndex: 0,
+						texts: [],
+						thinking: "",
+						tools: [
+							{
+								argumentsText: '{"cmd":"bun test"}',
+								id: "t-err",
+								isError: true,
+								name: "run_command",
+								output: "AssertionError: expected 1 to be 2",
+								state: "error",
+							},
+						],
+					},
+				]}
+				segmentStatus="completed"
+				stepCount={1}
+				working={false}
+			/>,
+		);
+		expect(html).toContain("<pre");
+		expect(html).toContain("AssertionError: expected 1 to be 2");
 	});
 });

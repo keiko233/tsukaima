@@ -12,7 +12,13 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { WorkspaceDetail } from "@tsukaima/contracts";
-import { StatusBadge, Tag, TextLink, type LedgerDensity, type PageHeaderAction } from "@tsukaima/ui";
+import {
+	StatusBadge,
+	Tag,
+	TextLink,
+	type LedgerDensity,
+	type PageHeaderAction,
+} from "@tsukaima/ui";
 import { statusFromWorkspaceTask } from "@/lib/status";
 import { m } from "@/paraglide/messages";
 
@@ -60,9 +66,7 @@ export function buildWorkspaceHeaderMeta({
 		meta.push(
 			<TextLink
 				key="parent"
-				render={
-					<Link params={{ sessionId: workspace.parentSessionId }} to="/chat/$sessionId" />
-				}
+				render={<Link params={{ sessionId: workspace.parentSessionId }} to="/chat/$sessionId" />}
 			>
 				{label}
 			</TextLink>,
@@ -91,6 +95,7 @@ export function buildWorkspaceHeaderMeta({
 
 export function buildWorkspaceHeaderActions({
 	active,
+	stopping = false,
 	archived,
 	voiceCallOpen,
 	disconnected,
@@ -107,6 +112,7 @@ export function buildWorkspaceHeaderActions({
 	onDelete,
 }: {
 	readonly active: boolean;
+	readonly stopping?: boolean;
 	readonly archived: boolean;
 	readonly voiceCallOpen: boolean;
 	readonly disconnected: boolean;
@@ -136,7 +142,8 @@ export function buildWorkspaceHeaderActions({
 						label: m.workspace_stop_action(),
 						icon: <Square aria-hidden="true" />,
 						destructive: true,
-						disabled: disconnected,
+						loading: stopping,
+						disabled: disconnected || stopping,
 						onSelect: onAbort,
 					} satisfies PageHeaderAction,
 				]

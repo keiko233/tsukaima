@@ -304,6 +304,27 @@ function messageMetadata(message: MessageSummary): TsukaimaMessageMetadata {
  * Convert one persisted transcript row to a canonical UI message. When the row owns a run
  * segment, the segment's rounds are laid out before the answer so the process reads top-down.
  */
+function segmentStatusPart(
+	activityType: typeof TSUKAIMA_ACTIVITY.segmentStatus | typeof TSUKAIMA_ACTIVITY.segmentRef,
+	segment: RunSegmentSummary,
+	deliveredTexts?: readonly string[],
+): ActivityPart {
+	const content: SegmentStatusActivityContent = {
+		...(deliveredTexts !== undefined && deliveredTexts.length > 0 ? { deliveredTexts } : {}),
+		...(segment.durationMs === null ? {} : { durationMs: segment.durationMs }),
+		...(segment.failureDetail === null ? {} : { failureDetail: segment.failureDetail }),
+		...(segment.roundCount === undefined ? {} : { roundCount: segment.roundCount }),
+		...(segment.roundsLoaded === undefined ? {} : { roundsLoaded: segment.roundsLoaded }),
+		runId: segment.runId,
+		segmentId: segment.id,
+		segmentIndex: segment.segmentIndex,
+		status: segment.status,
+		...(segment.stepCount === undefined ? {} : { stepCount: segment.stepCount }),
+		triggerKind: segment.triggerKind,
+	};
+	return activityPart(activityType, content);
+}
+
 export function mapMessageSummary(
 	message: MessageSummary,
 	segment?: RunSegmentSummary,
@@ -312,25 +333,11 @@ export function mapMessageSummary(
 	const parts: MessagePart[] = [];
 	if (segment !== undefined) {
 		if (segment.rounds.length > 0) {
-			for (const round of segment.rounds) {
-				parts.push(...mapRoundParts(round, segment.id));
-			}
+			for (const round of segment.rounds) parts.push(...mapRoundParts(round, segment.id));
+		} else if (segment.status === "failed" || segment.failureDetail !== null) {
+			parts.push(segmentStatusPart(TSUKAIMA_ACTIVITY.segmentStatus, segment, deliveredTexts));
 		} else if (segment.roundsLoaded === false && (segment.roundCount ?? 0) > 0) {
-			parts.push(
-				activityPart(TSUKAIMA_ACTIVITY.segmentRef, {
-					...(deliveredTexts !== undefined && deliveredTexts.length > 0 ? { deliveredTexts } : {}),
-					...(segment.durationMs === null ? {} : { durationMs: segment.durationMs }),
-					...(segment.failureDetail === null ? {} : { failureDetail: segment.failureDetail }),
-					roundCount: segment.roundCount ?? 0,
-					roundsLoaded: false,
-					runId: segment.runId,
-					segmentId: segment.id,
-					segmentIndex: segment.segmentIndex,
-					status: segment.status,
-					...(segment.stepCount === undefined ? {} : { stepCount: segment.stepCount }),
-					triggerKind: segment.triggerKind,
-				} satisfies SegmentStatusActivityContent),
-			);
+			parts.push(segmentStatusPart(TSUKAIMA_ACTIVITY.segmentRef, segment, deliveredTexts));
 		}
 	}
 	if (message.replyTo !== undefined) {
@@ -369,20 +376,9 @@ export function mapSegment(
 	segment: RunSegmentSummary,
 	deliveredTexts?: readonly string[],
 ): UIMessage {
-	const status: SegmentStatusActivityContent = {
-		...(deliveredTexts !== undefined && deliveredTexts.length > 0 ? { deliveredTexts } : {}),
-		...(segment.durationMs === null ? {} : { durationMs: segment.durationMs }),
-		...(segment.failureDetail === null ? {} : { failureDetail: segment.failureDetail }),
-		...(segment.roundCount === undefined ? {} : { roundCount: segment.roundCount }),
-		...(segment.roundsLoaded === undefined ? {} : { roundsLoaded: segment.roundsLoaded }),
-		runId: segment.runId,
-		segmentId: segment.id,
-		segmentIndex: segment.segmentIndex,
-		status: segment.status,
-		...(segment.stepCount === undefined ? {} : { stepCount: segment.stepCount }),
-		triggerKind: segment.triggerKind,
-	};
-	const parts: MessagePart[] = [activityPart(TSUKAIMA_ACTIVITY.segmentStatus, status)];
+	const parts: MessagePart[] = [
+		segmentStatusPart(TSUKAIMA_ACTIVITY.segmentStatus, segment, deliveredTexts),
+	];
 	for (const round of segment.rounds) parts.push(...mapRoundParts(round, segment.id));
 	return {
 		createdAt: new Date(segment.startedAt),

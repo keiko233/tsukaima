@@ -22,7 +22,12 @@ export function WorkspaceChangesFileList({
 	onRetry,
 	onSelectFile,
 }: {
-	readonly files: readonly { readonly path: string; readonly status: string }[];
+	readonly files: readonly {
+		readonly additions?: number | undefined;
+		readonly deletions?: number | undefined;
+		readonly path: string;
+		readonly status: string;
+	}[];
 	readonly activePath: string | undefined;
 	readonly compact: boolean;
 	readonly wide: boolean;
@@ -45,9 +50,7 @@ export function WorkspaceChangesFileList({
 			)}
 		>
 			<div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-				<span className="text-sm font-semibold text-ink">
-					{m.workspace_panel_tab_changes()}
-				</span>
+				<span className="text-sm font-semibold text-ink">{m.workspace_panel_tab_changes()}</span>
 				<span className="text-xs text-muted-foreground tabular-nums">{files.length}</span>
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -89,11 +92,12 @@ export function WorkspaceChangesFileList({
 											isFileRead && !isSelected && "opacity-60",
 										)}
 									>
-										<FileCode2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+										<FileCode2
+											aria-hidden="true"
+											className="size-4 shrink-0 text-muted-foreground"
+										/>
 										<div className="min-w-0 flex-1">
-											<div className="truncate font-mono text-sm font-medium text-ink">
-												{name}
-											</div>
+											<div className="truncate font-mono text-sm font-medium text-ink">{name}</div>
 											{dir ? (
 												<div className="truncate font-mono text-xs text-muted-foreground">
 													{dir}
@@ -106,9 +110,13 @@ export function WorkspaceChangesFileList({
 												{count}
 											</span>
 										) : null}
-										<span className={cn("shrink-0 text-xs", badge.className)}>
-											{badge.label}
-										</span>
+										{item.additions !== undefined && item.deletions !== undefined ? (
+											<span className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums">
+												<span className="text-success">+{item.additions}</span>
+												<span className="text-destructive">−{item.deletions}</span>
+											</span>
+										) : null}
+										<span className={cn("shrink-0 text-xs", badge.className)}>{badge.label}</span>
 									</a>
 								</li>
 							);

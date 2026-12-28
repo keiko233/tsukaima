@@ -34,6 +34,8 @@ mock.module("@/paraglide/messages", () => ({
 				if (prop === "workspace_composer_char_count") return `${params?.count} / 8000`;
 				if (prop === "workspace_composer_send") return "Send";
 				if (prop === "workspace_composer_queue") return "Queue";
+				if (prop === "workspace_composer_steer") return "Steer";
+				if (prop === "workspace_composer_interrupt_send") return "Interrupt and send";
 				if (prop === "workspace_queue_send_now") return "Send now";
 				if (prop === "workspace_queue_cancel") return "Cancel queued message";
 				if (prop === "workspace_queue_label") return `Queued ${params?.index}`;
@@ -289,12 +291,7 @@ describe("WorkspaceComposer", () => {
 				root.render(
 					<QueryClientProvider client={qc}>
 						<ToastProvider>
-							<WorkspaceComposer
-								isRunning
-								onSend={onSend}
-								sending={false}
-								sessionId="ws-run"
-							/>
+							<WorkspaceComposer isRunning onSend={onSend} sending={false} sessionId="ws-run" />
 						</ToastProvider>
 					</QueryClientProvider>,
 				);
@@ -478,6 +475,147 @@ describe("WorkspaceComposer", () => {
 			});
 			await flush();
 			expect(cancelCalls).toEqual([{ id: "q-1", sessionId: "ws-q" }]);
+			await act(async () => root.unmount());
+		});
+	});
+
+	test("B1: keeps draft when send resolves undefined or fails, and preserves in-flight typing", async () => {
+		await withJsdom(async (win) => {
+			const container = win.document.createElement("div");
+			win.document.body.appendChild(container);
+			const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const root = createRoot(container);
+
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={qc}>
+						<ToastProvider>
+							<WorkspaceComposer
+								isRunning={false}
+								onSend={async () => undefined}
+								sending={false}
+								sessionId="ws-undef"
+							/>
+						</ToastProvider>
+					</QueryClientProvider>,
+				);
+			});
+			const ta = container.querySelector("textarea") as HTMLTextAreaElement;
+			await act(async () => setTextareaValue(win, ta, "do not lose me"));
+			await act(async () => {
+				ta.focus();
+				ta.dispatchEvent(
+					new win.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }),
+				);
+			});
+			await flush();
+			expect(ta.value).toBe("do not lose me");
+			expect(win.localStorage.getItem("tsukaima.webui.draft.ws-undef")).toBe("do not lose me");
+			await act(async () => root.unmount());
+		});
+
+		await withJsdom(async (win) => {
+			let resolveSend!: (value: MessageSummary) => void;
+			const container = win.document.createElement("div");
+			win.document.body.appendChild(container);
+			const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const root = createRoot(container);
+
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={qc}>
+						<ToastProvider>
+							<WorkspaceComposer
+								isRunning={false}
+								onSend={() =>
+									new Promise<MessageSummary>((resolve) => {
+										resolveSend = resolve;
+									})
+								}
+								sending={false}
+								sessionId="ws-inflight"
+							/>
+						</ToastProvider>
+					</QueryClientProvider>,
+				);
+			});
+			const ta = container.querySelector("textarea") as HTMLTextAreaElement;
+			await act(async () => setTextareaValue(win, ta, "first message"));
+			await act(async () => {
+				ta.focus();
+				ta.dispatchEvent(
+					new win.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }),
+				);
+			});
+			await act(async () => setTextareaValue(win, ta, "first message typed while sending"));
+			await act(async () => {
+				resolveSend(sentSummary("first message", "follow-up"));
+			});
+			await flush();
+			expect(ta.value).toBe(" typed while sending");
+			expect(win.localStorage.getItem("tsukaima.webui.draft.ws-inflight")).toBe(
+				" typed while sending",
+			);
+			await act(async () => root.unmount());
+		});
+	});
+
+	test("B2: updates send button label and resets mode after send and run end", async () => {
+		await withJsdom(async (win) => {
+			const sentModes: string[] = [];
+			const container = win.document.createElement("div");
+			win.document.body.appendChild(container);
+			const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const root = createRoot(container);
+
+			const render = async (
+				isRunning: boolean,
+				modeRequest?: { mode: "steer" | "interrupt"; nonce: number },
+			) => {
+				await act(async () => {
+					root.render(
+						<QueryClientProvider client={qc}>
+							<ToastProvider>
+								<WorkspaceComposer
+									isRunning={isRunning}
+									modeRequest={modeRequest}
+									onSend={async (input) => {
+										sentModes.push(input.mode);
+										return sentSummary(input.text, input.mode);
+									}}
+									sending={false}
+									sessionId="ws-mode"
+								/>
+							</ToastProvider>
+						</QueryClientProvider>,
+					);
+				});
+			};
+
+			await render(true);
+			const findSendBtn = () =>
+				container.querySelector(
+					'button[aria-label="Queue"], button[aria-label="Steer"], button[aria-label="Interrupt and send"], button[aria-label="Send"]',
+				) as HTMLButtonElement | null;
+
+			expect(findSendBtn()?.getAttribute("aria-label")).toBe("Queue");
+			await render(true, { mode: "interrupt", nonce: 1 });
+			expect(findSendBtn()?.getAttribute("aria-label")).toBe("Interrupt and send");
+			expect(findSendBtn()?.textContent).toContain("Interrupt and send");
+
+			const ta = container.querySelector("textarea") as HTMLTextAreaElement;
+			await act(async () => setTextareaValue(win, ta, "stop and do this"));
+			await act(async () => findSendBtn()?.click());
+			await flush();
+			expect(sentModes).toEqual(["interrupt"]);
+			expect(findSendBtn()?.getAttribute("aria-label")).toBe("Queue");
+
+			await render(true, { mode: "steer", nonce: 2 });
+			expect(findSendBtn()?.getAttribute("aria-label")).toBe("Steer");
+			await render(false);
+			expect(findSendBtn()?.getAttribute("aria-label")).toBe("Send");
+			await render(true);
+			expect(findSendBtn()?.getAttribute("aria-label")).toBe("Queue");
 			await act(async () => root.unmount());
 		});
 	});

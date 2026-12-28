@@ -106,5 +106,19 @@
 	"workspace_diff_files_back": "改动文件",
 	"workspace_diff_comment_sent": "已发送修改意见给 Tsukaima",
 	"workspace_diff_comment_send_failed": "发送修改意见失败",
-	"workspace_diff_select_file": "选择一个文件查看改动。"
+	"workspace_diff_select_file": "选择一个文件查看改动。",
+	"workspace_review_tab_diff": "改动",
+	"workspace_review_tab_code": "全文",
+	"workspace_submit_disabled_running": "请等待当前运行结束后再提交审核。",
+	"workspace_merge_no_target_branch": "当前无法合并：仓库没有可用的目标分支（处于游离 HEAD 状态）。请先检出本地分支后再合并。",
+	"workspace_merge_files_label": "将合并的文件",
+	"workspace_proposal_changed_reload": "该提案自打开后已发生变化。已重新加载最新改动，请重新查看后再批准或合并。",
+	"workspace_open_git_identity_setting": "打开 Git 身份设置",
+	"workspace_reason_git_identity_missing": "尚未配置 Git 提交身份。请先在系统设置中填写用户名和邮箱，然后再重试。",
+	"workspace_reason_proposal_checksum_mismatch": "提案的改动内容在加载后已发生变化。请重新查看最新改动后再批准或合并。",
+	"workspace_reason_proposal_stale": "提案不是最新修订。请重新查看最新改动后再批准或合并。",
+	"workspace_reason_proposal_commit_failed": "无法提交工作区中尚未提交的改动。请检查工作区状态与 Git 身份配置后重试。",
+	"workspace_reason_proposal_forbidden_file": "改动包含不允许提交的文件（例如受限或异常路径）。请移除或还原该文件后再提交。",
+	"workspace_reason_proposal_submodule_forbidden": "提案不支持包含 Git 子模块改动。请还原相关子模块改动后再重试。",
+	"workspace_reason_proposal_symlink_escape": "检测到指向工作区目录外部的符号链接，已拒绝提交。请移除或修复该符号链接后重试。"
 }

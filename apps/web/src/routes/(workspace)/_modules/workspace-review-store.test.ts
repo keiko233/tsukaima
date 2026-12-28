@@ -1,11 +1,46 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type { WorkspaceDetail } from "@tsukaima/contracts";
-import {
+
+mock.module("@/paraglide/messages", () => ({
+	m: new Proxy(
+		{},
+		{
+			get: (_target, prop) => (params?: Record<string, unknown>) => {
+				if (prop === "workspace_proposals_reason_code") return `Reason code: ${params?.code}`;
+				if (prop === "workspace_reason_git_identity_missing") {
+					return "Set git name and email in System settings.";
+				}
+				return String(prop);
+			},
+		},
+	),
+}));
+
+mock.module("@/lib/api", () => ({
+	orpc: {
+		admin: {
+			workspace: {
+				key: () => ["workspace"],
+				proposals: { submit: { mutationOptions: () => ({}) } },
+			},
+		},
+	},
+}));
+
+mock.module("@/lib/toast", () => ({
+	errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+	useToast: () => ({ error: () => "id", success: () => "id" }),
+}));
+
+const {
 	canSubmitWorkspaceProposal,
 	extractProposalReasonCode,
 	findActionableProposal,
 	formatReviewCommentsMessage,
-} from "./workspace-review-store";
+	getWorkspaceSubmitState,
+	hasOpenTopOverlay,
+} = await import("./workspace-review-store");
+const { formatProposalError } = await import("./workspace-proposal-errors");
 
 function baseDetail(overrides?: Partial<WorkspaceDetail>): WorkspaceDetail {
 	const now = new Date().toISOString();
@@ -29,6 +64,7 @@ function baseDetail(overrides?: Partial<WorkspaceDetail>): WorkspaceDetail {
 			title: "WS",
 			updatedAt: now,
 		},
+		targetBranch: "main",
 		todos: [],
 		workspace: {
 			baseRef: "main",
@@ -79,14 +115,21 @@ describe("workspace-review-store", () => {
 		expect(text).toContain("Comment: Add edge case assertion");
 	});
 
-	test("checks proposal submit eligibility (P-WS-19)", () => {
+	test("B4: shows submit disabled with reason while running, enables when idle with changes", () => {
 		expect(
-			canSubmitWorkspaceProposal({
+			getWorkspaceSubmitState({
 				changedFileCount: 2,
 				isRunning: false,
 				workspaceDetail: baseDetail(),
 			}),
-		).toBe(true);
+		).toEqual({ disabled: false, reason: null, show: true });
+		expect(
+			getWorkspaceSubmitState({
+				changedFileCount: 2,
+				isRunning: true,
+				workspaceDetail: baseDetail(),
+			}),
+		).toEqual({ disabled: true, reason: "running", show: true });
 		expect(
 			canSubmitWorkspaceProposal({
 				changedFileCount: 2,
@@ -95,14 +138,14 @@ describe("workspace-review-store", () => {
 			}),
 		).toBe(false);
 		expect(
-			canSubmitWorkspaceProposal({
+			getWorkspaceSubmitState({
 				changedFileCount: 0,
 				isRunning: false,
 				workspaceDetail: baseDetail(),
-			}),
+			}).show,
 		).toBe(false);
 		expect(
-			canSubmitWorkspaceProposal({
+			getWorkspaceSubmitState({
 				changedFileCount: 2,
 				isRunning: false,
 				workspaceDetail: baseDetail({
@@ -116,16 +159,16 @@ describe("workspace-review-store", () => {
 						},
 					],
 				}),
-			}),
+			}).show,
 		).toBe(false);
 		expect(
-			canSubmitWorkspaceProposal({
+			getWorkspaceSubmitState({
 				changedFileCount: 2,
 				isRunning: false,
 				workspaceDetail: baseDetail({
 					workspace: { ...baseDetail().workspace, workspaceKind: "sandbox" },
 				}),
-			}),
+			}).show,
 		).toBe(false);
 	});
 
@@ -172,10 +215,55 @@ describe("workspace-review-store", () => {
 		).toBe("p-app");
 	});
 
-	test("extracts reasonCode from ORPC-shaped errors", () => {
-		expect(
-			extractProposalReasonCode({ data: { reasonCode: "base_moved" }, message: "moved" }),
-		).toBe("base_moved");
+	test("maps all new proposal reason codes with next-step copy and flags", () => {
+		const codes = [
+			"git_identity_missing",
+			"proposal_checksum_mismatch",
+			"proposal_stale",
+			"proposal_commit_failed",
+			"proposal_forbidden_file",
+			"proposal_submodule_forbidden",
+			"proposal_symlink_escape",
+		] as const;
+		for (const code of codes) {
+			const formatted = formatProposalError({ data: { reasonCode: code }, message: "raw" });
+			expect(formatted.reasonCode).toBe(code);
+			expect(formatted.message).toContain(code);
+			expect(formatted.identityMissing).toBe(code === "git_identity_missing");
+			expect(formatted.identityMismatch).toBe(
+				code === "proposal_checksum_mismatch" || code === "proposal_stale",
+			);
+		}
 		expect(extractProposalReasonCode(new Error("generic"))).toBeNull();
+	});
+
+	test("W2: detects open top overlays cleanly", async () => {
+		// @ts-expect-error jsdom ships no type declarations
+		const { JSDOM } = (await import("jsdom")) as unknown as {
+			JSDOM: new (html: string) => { window: Window & typeof globalThis };
+		};
+		const { window: win } = new JSDOM("<!doctype html><body></body>");
+		const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
+		const prevEl = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+		Object.defineProperty(globalThis, "document", { configurable: true, value: win.document });
+		Object.defineProperty(globalThis, "HTMLElement", {
+			configurable: true,
+			value: win.HTMLElement,
+		});
+		try {
+			expect(hasOpenTopOverlay()).toBe(false);
+			const dlg = win.document.createElement("div");
+			dlg.setAttribute("role", "alertdialog");
+			win.document.body.appendChild(dlg);
+			expect(hasOpenTopOverlay()).toBe(true);
+			dlg.setAttribute("data-closed", "");
+			expect(hasOpenTopOverlay()).toBe(false);
+		} finally {
+			if (prevDoc) Object.defineProperty(globalThis, "document", prevDoc);
+			else Reflect.deleteProperty(globalThis, "document");
+			if (prevEl) Object.defineProperty(globalThis, "HTMLElement", prevEl);
+			else Reflect.deleteProperty(globalThis, "HTMLElement");
+			win.close();
+		}
 	});
 });

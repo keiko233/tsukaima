@@ -5,14 +5,9 @@ import { useNavigate } from "@tanstack/react-router";
 import type { SessionDetail, WorkspaceDetail, WorkspaceProposalSummary } from "@tsukaima/contracts";
 import { orpc } from "@/lib/api";
 import { VoiceCallModal } from "../../(messaging)/_modules/voice-call-modal";
-import {
-	DeleteSessionDialog,
-	RenameSessionDialog,
-} from "../../_modules/shell/chat-tree-dialogs";
-import {
-	ApproveMergeProposalDialog,
-	RejectProposalDialog,
-} from "./workspace-proposal-dialog";
+import { DeleteSessionDialog, RenameSessionDialog } from "../../_modules/shell/chat-tree-dialogs";
+import { ApproveMergeProposalDialog, RejectProposalDialog } from "./workspace-proposal-dialog";
+import type { ProposalMergeRequest } from "./workspace-review-store";
 import { WorkspaceTagsDialog } from "./workspace-tags-dialog";
 
 export function WorkspaceDialogs({
@@ -34,7 +29,7 @@ export function WorkspaceDialogs({
 }: {
 	readonly detail: SessionDetail;
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
-	readonly mergeTarget: WorkspaceProposalSummary | null;
+	readonly mergeTarget: ProposalMergeRequest | null;
 	readonly rejectTarget: WorkspaceProposalSummary | null;
 	readonly renameOpen: boolean;
 	readonly tagsOpen: boolean;
@@ -55,8 +50,9 @@ export function WorkspaceDialogs({
 	return (
 		<>
 			<ApproveMergeProposalDialog
-				proposal={mergeTarget}
-				baseBranch={workspaceDetail?.workspace.baseRef ?? "main"}
+				sessionId={detail.id}
+				request={mergeTarget}
+				targetBranch={workspaceDetail?.targetBranch ?? null}
 				onClose={onCloseMerge}
 			/>
 			<RejectProposalDialog proposal={rejectTarget} onClose={onCloseReject} />

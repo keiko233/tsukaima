@@ -102,7 +102,10 @@ export function roundsToSteps(
 				title,
 				...(tool.isError
 					? {
-							detail: outputText || m.tool_call_no_output(),
+							output: createElement(CodeBlock, {
+								code: outputText || m.tool_call_no_output(),
+								maxHeight: 200,
+							}),
 							outputKind: "failure" as const,
 						}
 					: isDiff

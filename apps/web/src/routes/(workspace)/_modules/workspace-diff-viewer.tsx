@@ -10,7 +10,7 @@ import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
 import type { ReviewComment } from "./workspace-review-store";
 
-const ROW_ESTIMATE_PX = 24;
+const ROW_ESTIMATE_PX = 18;
 
 function CommentCard({
 	comment,
@@ -112,7 +112,12 @@ export function WorkspaceDiffViewer({
 	readonly layout: "unified" | "split";
 	readonly comments: readonly ReviewComment[];
 	readonly disabled: boolean;
-	readonly onAddComment: (input: { line: number; side: "old" | "new"; lineText: string; body: string }) => void;
+	readonly onAddComment: (input: {
+		line: number;
+		side: "old" | "new";
+		lineText: string;
+		body: string;
+	}) => void;
 	readonly onAskComment: (comment: ReviewComment) => void;
 	readonly onDeleteComment: (id: string) => void;
 }) {
@@ -122,10 +127,14 @@ export function WorkspaceDiffViewer({
 		readonly side: "old" | "new";
 		readonly lineText: string;
 	} | null>(null);
+	const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
+
+	// W6: Hide raw diff header lines (`diff --git`, `index`, `---`, `+++`); start at first hunk.
+	const visibleLines = useMemo(() => lines.filter((line) => line.kind !== "meta"), [lines]);
 
 	const splitRows = useMemo(
-		() => (layout === "split" ? buildSplitDiffRows(lines) : []),
-		[layout, lines],
+		() => (layout === "split" ? buildSplitDiffRows(visibleLines) : []),
+		[layout, visibleLines],
 	);
 
 	const commentsByLine = useMemo(() => {
@@ -140,12 +149,12 @@ export function WorkspaceDiffViewer({
 		return map;
 	}, [comments, path]);
 
-	const rowCount = layout === "split" ? splitRows.length : lines.length;
+	const rowCount = layout === "split" ? splitRows.length : visibleLines.length;
 	const virtualizer = useVirtualizer({
 		count: rowCount,
 		estimateSize: (index) => {
 			if (layout === "unified") {
-				const item = lines[index];
+				const item = visibleLines[index];
 				if (item) {
 					const lineNum = item.newLine ?? item.oldLine;
 					const side: "old" | "new" = item.newLine !== null ? "new" : "old";
@@ -159,7 +168,7 @@ export function WorkspaceDiffViewer({
 			return ROW_ESTIMATE_PX;
 		},
 		getItemKey: (index) =>
-			layout === "split" ? (splitRows[index]?.id ?? index) : (lines[index]?.id ?? index),
+			layout === "split" ? (splitRows[index]?.id ?? index) : (visibleLines[index]?.id ?? index),
 		getScrollElement: () => scrollRef.current,
 		overscan: 20,
 	});
@@ -168,12 +177,9 @@ export function WorkspaceDiffViewer({
 		<div
 			ref={scrollRef}
 			data-testid="workspace-diff-scroller"
-			className="min-h-0 flex-1 overflow-auto bg-background font-mono text-xs leading-6"
+			className="min-h-0 flex-1 overflow-auto bg-background font-mono text-xs leading-4.5"
 		>
-			<div
-				className="relative min-w-full"
-				style={{ height: `${virtualizer.getTotalSize()}px` }}
-			>
+			<div className="relative min-w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
 				{virtualizer.getVirtualItems().map((virtualRow) => {
 					if (layout === "split") {
 						const row = splitRows[virtualRow.index];
@@ -187,9 +193,7 @@ export function WorkspaceDiffViewer({
 								style={{ transform: `translateY(${virtualRow.start}px)` }}
 							>
 								{row.kind === "meta" || row.kind === "hunk" ? (
-									<div className="bg-sunk px-4 py-0.5 text-muted-foreground">
-										{row.headerText}
-									</div>
+									<div className="bg-sunk px-4 py-0.5 text-muted-foreground">{row.headerText}</div>
 								) : (
 									<div className="grid grid-cols-2 divide-x divide-border">
 										<div className={cn("flex min-w-0", diffCellClass(row.left?.kind))}>
@@ -216,15 +220,17 @@ export function WorkspaceDiffViewer({
 						);
 					}
 
-					const line = lines[virtualRow.index];
+					const line = visibleLines[virtualRow.index];
 					if (!line) return null;
 					const lineNum = line.newLine ?? line.oldLine;
 					const side: "old" | "new" = line.newLine !== null ? "new" : "old";
+					const rowKey = `${side}:${lineNum ?? virtualRow.index}`;
 					const canComment = line.kind !== "meta" && line.kind !== "hunk" && lineNum !== null;
 					const attachedComments =
 						lineNum !== null ? (commentsByLine.get(`${side}:${lineNum}`) ?? []) : [];
 					const isDrafting =
 						lineNum !== null && draftTarget?.line === lineNum && draftTarget.side === side;
+					const isActiveRow = activeRowKey === rowKey;
 
 					return (
 						<div
@@ -234,14 +240,20 @@ export function WorkspaceDiffViewer({
 							className="absolute top-0 left-0 w-full"
 							style={{ transform: `translateY(${virtualRow.start}px)` }}
 						>
-							{line.kind === "meta" || line.kind === "hunk" ? (
-								<div className="bg-sunk px-4 py-0.5 whitespace-pre text-muted-foreground">
+							{line.kind === "hunk" ? (
+								<div className="min-h-4.5 bg-sunk px-4 leading-4.5 whitespace-pre text-muted-foreground">
 									{line.text}
 								</div>
 							) : (
 								<div
+									data-diff-row={rowKey}
+									onClick={() => {
+										if (canComment) {
+											setActiveRowKey((prev) => (prev === rowKey ? null : rowKey));
+										}
+									}}
 									className={cn(
-										"group flex min-w-max items-start hover:brightness-97",
+										"group relative flex min-h-4.5 min-w-max items-center leading-4.5 hover:brightness-97",
 										diffCellClass(line.kind),
 									)}
 								>
@@ -251,20 +263,29 @@ export function WorkspaceDiffViewer({
 									<span className="w-11 shrink-0 select-none pe-2 text-end text-muted-foreground tabular-nums">
 										{line.newLine ?? ""}
 									</span>
-									<span className="flex w-7 shrink-0 items-center justify-center">
+									<span className="relative flex w-7 shrink-0 items-center justify-center self-stretch">
 										{canComment ? (
 											<IconButton
 												size="sm"
 												label={m.workspace_diff_add_comment({ line: lineNum })}
 												icon={<MessageSquarePlus aria-hidden="true" />}
-												className="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-												onClick={() =>
+												className={cn(
+													// W4: Overlay button on gutter so wide rows stay 18 px and touch rows stay dense with 44 px tap target.
+													"absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-4.5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:z-20",
+													"max-md:size-11 touch:size-11 md:size-4.5 md:pointer-events-auto",
+													isActiveRow
+														? "z-20 opacity-100 max-md:pointer-events-auto touch:pointer-events-auto"
+														: "max-md:pointer-events-none touch:pointer-events-none",
+												)}
+												onClick={(event) => {
+													event.stopPropagation();
+													setActiveRowKey(rowKey);
 													setDraftTarget({
 														line: lineNum,
 														lineText: line.text,
 														side,
-													})
-												}
+													});
+												}}
 											/>
 										) : null}
 									</span>
