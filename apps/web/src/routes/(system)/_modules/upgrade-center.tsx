@@ -7,6 +7,9 @@ import { useState } from "react";
 import {
 	Button,
 	ConfirmDialog,
+	Disclosure,
+	DisclosurePanel,
+	DisclosureTrigger,
 	ErrorState,
 	RunLedger,
 	SettingsGroup,
@@ -396,12 +399,23 @@ export function UpgradeHistoryGroup() {
 	const steps: LedgerStep[] = records.map((record) => ({
 		id: record.id,
 		state: upgradeStatusKey(record.status),
-		title: `${record.currentVersion} → ${record.targetVersion}`,
+		title: (
+			<Disclosure>
+				<DisclosureTrigger className="py-0 text-sm font-normal">
+					<span>
+						{record.currentVersion} → {record.targetVersion}
+					</span>
+					<span className="ms-2 text-xs text-muted-foreground">
+						{recordStatusLabel(record.status)}
+					</span>
+				</DisclosureTrigger>
+				<DisclosurePanel className="py-1.5 ps-5 font-mono text-xs text-muted-foreground">
+					{`${modeLabel(record.mode)} · ${shortCommit(record.currentCommit)} → ${shortCommit(record.targetCommit)}`}
+				</DisclosurePanel>
+			</Disclosure>
+		),
 		meta: formatTimestamp(record.createdAt),
-		detail:
-			record.error !== null
-				? record.error
-				: `${recordStatusLabel(record.status)} · ${modeLabel(record.mode)} · ${shortCommit(record.currentCommit)} → ${shortCommit(record.targetCommit)}`,
+		...(record.error !== null ? { detail: record.error } : {}),
 	}));
 
 	return (
