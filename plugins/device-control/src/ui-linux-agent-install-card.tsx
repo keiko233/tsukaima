@@ -3,7 +3,10 @@
 import {
 	Button,
 	CodeBlock,
+	Field,
 	Input,
+	PreferenceRow,
+	SettingsGroup,
 	Switch,
 	usePluginI18n,
 	usePluginRpc,
@@ -13,10 +16,7 @@ import { Copy, RefreshCw, Terminal } from "lucide-react";
 import { useState } from "react";
 import type { AgentInstallCommand } from "./agent-install-ingress.ts";
 import { DEVICE_SSH_AGENT_INSTALL_COMMAND_RPC } from "./manifest.ts";
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
+import { errorMessage } from "./ui-device-data.ts";
 
 export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 	const t = usePluginI18n();
@@ -62,53 +62,85 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 	};
 
 	return (
-		<div className="space-y-2 rounded-lg border border-border p-3">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div>
-					<div className="flex items-center gap-1.5 text-xs font-medium">
-						<Terminal className="size-3.5 text-accent-ink" />
-						{t.t("ssh_install_command_title")}
-					</div>
-					<p className="text-xs text-muted-foreground">{t.t("ssh_install_command_hint")}</p>
-				</div>
-				<Button disabled={busy || !props.enabled} size="sm" variant="secondary" onClick={() => void generate()}>
-					<RefreshCw className={`size-3 ${busy ? "animate-spin" : ""}`} />
+		<SettingsGroup
+			actions={
+				<Button
+					disabled={busy || !props.enabled}
+					leadingIcon={<RefreshCw />}
+					loading={busy}
+					size="sm"
+					variant="secondary"
+					onClick={() => void generate()}
+				>
 					{t.t("ssh_generate_install_command")}
 				</Button>
+			}
+			description={t.t("ssh_install_command_hint")}
+			title={
+				<span className="inline-flex items-center gap-1.5">
+					<Terminal aria-hidden="true" className="size-4 text-accent-ink" />
+					{t.t("ssh_install_command_title")}
+				</span>
+			}
+		>
+			<div className="grid gap-3 border-b border-border p-4 sm:grid-cols-3">
+				<Field label={t.t("ssh_install_field_node")}>
+					<Input
+						placeholder={t.t("ssh_install_command_node_placeholder")}
+						value={nodeId}
+						onValueChange={setNodeId}
+					/>
+				</Field>
+				<Field label={t.t("ssh_install_field_name")}>
+					<Input
+						placeholder={t.t("ssh_install_command_name_placeholder")}
+						value={nodeName}
+						onValueChange={setNodeName}
+					/>
+				</Field>
+				<Field label={t.t("ssh_install_field_target")}>
+					<Input
+						placeholder={t.t("ssh_install_command_target_placeholder")}
+						value={targetId}
+						onValueChange={setTargetId}
+					/>
+				</Field>
 			</div>
-			<div className="grid gap-2 sm:grid-cols-3">
-				<Input placeholder={t.t("ssh_install_command_node_placeholder")} value={nodeId} onValueChange={setNodeId} />
-				<Input placeholder={t.t("ssh_install_command_name_placeholder")} value={nodeName} onValueChange={setNodeName} />
-				<Input placeholder={t.t("ssh_install_command_target_placeholder")} value={targetId} onValueChange={setTargetId} />
-			</div>
-			<div className="flex items-start gap-2">
-				<Switch checked={insecureTls} onCheckedChange={setInsecureTls} />
-				<div>
-					<div className="text-xs font-medium">{t.t("ssh_install_insecure_tls")}</div>
-					<p className="text-xs text-muted-foreground">{t.t("ssh_install_insecure_tls_hint")}</p>
-				</div>
-			</div>
+
+			<PreferenceRow
+				hint={t.t("ssh_install_insecure_tls_hint")}
+				label={t.t("ssh_install_insecure_tls")}
+			>
+				<Switch
+					aria-label={t.t("ssh_install_insecure_tls")}
+					checked={insecureTls}
+					onCheckedChange={setInsecureTls}
+				/>
+			</PreferenceRow>
+
 			{command ? (
-				<div className="space-y-2">
+				<div className="flex flex-col gap-3 border-t border-border p-4">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<span className="text-xs text-muted-foreground">
 							{t.t("ssh_install_command_single_use")}
 						</span>
-						<Button size="sm" variant="ghost" onClick={() => void copy(command.curlCommand)}>
-							<Copy className="size-3" />
+						<Button
+							leadingIcon={<Copy />}
+							size="sm"
+							variant="secondary"
+							onClick={() => void copy(command.curlCommand)}
+						>
 							{t.t("token_copy_command")}
 						</Button>
 					</div>
 					<CodeBlock>{command.curlCommand}</CodeBlock>
-					<p className="text-xs text-muted-foreground">
-						{t.t("ssh_install_command_wget_hint")}
-					</p>
+					<p className="text-xs text-muted-foreground">{t.t("ssh_install_command_wget_hint")}</p>
 					<CodeBlock>{command.wgetCommand}</CodeBlock>
-					<p className="text-xs text-muted-foreground">
+					<p className="font-mono text-xs text-muted-foreground">
 						{command.nodeId} → {command.targetId}
 					</p>
 				</div>
 			) : null}
-		</div>
+		</SettingsGroup>
 	);
 }
