@@ -130,7 +130,6 @@
 	"workspace_reason_base_conflict": "合并最新基线时出现冲突。请先在本工作区解决冲突后再重新提交。",
 	"workspace_reason_base_conflict_files": "合并最新基线时以下文件冲突：{files}。请先在本工作区解决冲突后再重新提交。",
 	"workspace_reason_base_conflict_more": "{files} 等另外 {count} 个文件",
-	"workspace_reason_base_conflict_abort_failed": "合并最新基线发生冲突，且未能干净回滚。请先检查工作区分支状态后再重试。",
 	"workspace_reason_base_merge_failed": "无法将最新基线分支合并到本工作区。请检查工作区分支状态后重试。",
 	"workspace_reason_base_merge_abort_failed": "合并最新基线发生冲突，且未能干净回滚。请先完成或中止该合并后再重试。",
 	"workspace_resolve_conflict_action": "让 Tsukaima 解决冲突",

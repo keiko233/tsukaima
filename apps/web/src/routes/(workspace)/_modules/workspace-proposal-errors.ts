@@ -23,7 +23,6 @@ export function isGitIdentityMissing(reasonCode: string | null): boolean {
 export function isBaseConflict(reasonCode: string | null): boolean {
 	return (
 		reasonCode === "base_conflict" ||
-		reasonCode === "base_conflict_abort_failed" ||
 		reasonCode === "base_merge_abort_failed" ||
 		reasonCode === "merge_head_present"
 	);
@@ -76,8 +75,6 @@ export function proposalReasonMessage(
 						files: formatConflictFilesList(conflictFiles, totalFiles),
 					})
 				: m.workspace_reason_base_conflict();
-		case "base_conflict_abort_failed":
-			return m.workspace_reason_base_conflict_abort_failed();
 		case "base_merge_failed":
 			return m.workspace_reason_base_merge_failed();
 		case "base_merge_abort_failed":

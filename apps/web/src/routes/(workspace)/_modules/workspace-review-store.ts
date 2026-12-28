@@ -98,18 +98,12 @@ export interface ProposalMergeRequest {
 	readonly targetBranch?: string | null | undefined;
 }
 
-/**
- * Reads the optional `baseMoved` flag that the server adds for GAP-26 on both `workspaceDetail`
- * and pending/approved proposal summaries.
- * Remove the property casts once `packages/contracts` exports `baseMoved`.
- */
+/** True when the repository moved on since the proposal, or since the workspace started. */
 export function isProposalBaseMoved(
 	proposal: WorkspaceProposalSummary | undefined,
 	workspaceDetail?: WorkspaceDetail | null | undefined,
 ): boolean {
-	if (workspaceDetail && Reflect.get(workspaceDetail, "baseMoved") === true) return true;
-	if (!proposal) return false;
-	return Reflect.get(proposal, "baseMoved") === true;
+	return workspaceDetail?.baseMoved === true || proposal?.baseMoved === true;
 }
 
 function sameFileSet(a: readonly string[], b: readonly string[]): boolean {
@@ -137,29 +131,22 @@ export function getWorkspaceSubmitState({
 	if (ws.workspaceKind !== "coding") return { disabled: false, reason: null, show: false };
 	if (!ws.taskId || changedFileCount <= 0) return { disabled: false, reason: null, show: false };
 	const newest = workspaceDetail.proposals[0];
-	if (newest && !isProposalBaseMoved(newest, workspaceDetail)) {
-		if (
-			newest.status === "pending_approval" ||
-			newest.status === "approved" ||
-			newest.status === "deploying"
-		) {
-			return { disabled: false, reason: null, show: false };
-		}
-		if (newest.status === "deployed") {
-			const unchangedByChecksum =
-				currentDiffChecksum !== undefined &&
-				newest.diffChecksum !== undefined &&
-				currentDiffChecksum === newest.diffChecksum;
-			const unchangedByFiles =
-				currentFiles !== undefined && sameFileSet(currentFiles, newest.changedFiles);
-			if (
-				unchangedByChecksum ||
-				unchangedByFiles ||
-				(currentDiffChecksum === undefined && currentFiles === undefined)
-			) {
-				return { disabled: false, reason: null, show: false };
-			}
-		}
+	const hidden = { disabled: false, reason: null, show: false } as const;
+	if (newest?.status === "deploying") return hidden;
+	if (
+		(newest?.status === "pending_approval" || newest?.status === "approved") &&
+		!isProposalBaseMoved(newest, workspaceDetail)
+	) {
+		return hidden;
+	}
+	if (newest?.status === "deployed") {
+		// Its own merge commit moves the base, so a moved base says nothing here. The file list is
+		// only a fallback: the same files can hold new changes.
+		const unchanged =
+			currentDiffChecksum !== undefined && newest.diffChecksum !== undefined
+				? currentDiffChecksum === newest.diffChecksum
+				: currentFiles === undefined || sameFileSet(currentFiles, newest.changedFiles);
+		if (unchanged) return hidden;
 	}
 	if (isRunning) {
 		return { disabled: true, reason: "running", show: true };

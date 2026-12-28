@@ -130,7 +130,6 @@
 	"workspace_reason_base_conflict": "Merging the latest base caused conflicts. Resolve the conflicts in this workspace, then submit again.",
 	"workspace_reason_base_conflict_files": "Merging the latest base caused conflicts in: {files}. Resolve them in this workspace, then submit again.",
 	"workspace_reason_base_conflict_more": "{files} and {count} more",
-	"workspace_reason_base_conflict_abort_failed": "Merging the latest base conflicted and could not be rolled back cleanly. Check the workspace branch before retrying.",
 	"workspace_reason_base_merge_failed": "Could not merge the latest base branch into this workspace. Check the workspace branch status and try again.",
 	"workspace_reason_base_merge_abort_failed": "Merging the latest base conflicted and could not be rolled back cleanly. Finish or abort the merge before retrying.",
 	"workspace_resolve_conflict_action": "Ask Tsukaima to resolve",

@@ -201,6 +201,7 @@ describe("workspace-review-store", () => {
 				currentFiles: ["a.ts"],
 				isRunning: false,
 				workspaceDetail: baseDetail({
+					baseMoved: true,
 					proposals: [
 						{
 							changedFiles: ["a.ts"],
@@ -216,9 +217,9 @@ describe("workspace-review-store", () => {
 		).toBe(false);
 		expect(
 			getWorkspaceSubmitState({
-				changedFileCount: 2,
+				changedFileCount: 1,
 				currentDiffChecksum: "chk-new",
-				currentFiles: ["a.ts", "b.ts"],
+				currentFiles: ["a.ts"],
 				isRunning: false,
 				workspaceDetail: baseDetail({
 					proposals: [
@@ -293,7 +294,6 @@ describe("workspace-review-store", () => {
 			"approval_expired",
 			"approval_not_pending",
 			"base_conflict",
-			"base_conflict_abort_failed",
 			"base_merge_failed",
 			"base_merge_abort_failed",
 			"base_moved",
@@ -345,7 +345,6 @@ describe("workspace-review-store", () => {
 			);
 			expect(formatted.baseConflict).toBe(
 				code === "base_conflict" ||
-					code === "base_conflict_abort_failed" ||
 					code === "base_merge_abort_failed" ||
 					code === "merge_head_present",
 			);
@@ -387,7 +386,7 @@ describe("workspace-review-store", () => {
 					status: "pending_approval",
 					title: "P",
 				},
-				{ ...baseDetail(), baseMoved: true } as WorkspaceDetail,
+				{ ...baseDetail(), baseMoved: true },
 			),
 		).toBe(true);
 
