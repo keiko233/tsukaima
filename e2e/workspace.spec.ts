@@ -509,7 +509,8 @@ test.describe("WebUI v2 Workspace", () => {
 				if (url.includes("/admin/workspace/get")) return fulfillJson(route, fx.codingDetail);
 				if (url.includes("/admin/sessions/get")) return fulfillJson(route, fx.codingSession);
 				if (url.includes("/admin/sessions/messages")) return fulfillJson(route, fx.messagesPage);
-				if (url.includes("/admin/sessions/contextStats")) return fulfillJson(route, fx.contextStats);
+				if (url.includes("/admin/sessions/contextStats"))
+					return fulfillJson(route, fx.contextStats);
 				if (url.includes("/admin/sessions/queue/list")) {
 					return fulfillJson(route, {
 						available: true,
@@ -568,7 +569,8 @@ test.describe("WebUI v2 Workspace", () => {
 				if (url.includes("/admin/workspace/get")) return fulfillJson(route, fx.codingDetail);
 				if (url.includes("/admin/sessions/get")) return fulfillJson(route, fx.codingSession);
 				if (url.includes("/admin/sessions/messages")) return fulfillJson(route, fx.messagesPage);
-				if (url.includes("/admin/sessions/contextStats")) return fulfillJson(route, fx.contextStats);
+				if (url.includes("/admin/sessions/contextStats"))
+					return fulfillJson(route, fx.contextStats);
 				if (url.includes("/admin/sessions/queue/list")) {
 					return fulfillJson(route, { available: true, items: [] });
 				}
