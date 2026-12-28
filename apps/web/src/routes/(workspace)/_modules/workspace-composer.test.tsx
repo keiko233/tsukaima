@@ -165,7 +165,7 @@ async function withJsdom(run: (win: Window & typeof globalThis) => Promise<void>
 
 function setTextareaValue(win: Window & typeof globalThis, el: HTMLTextAreaElement, value: string) {
 	const setter = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, "value")?.set;
-	const tracker = (el as unknown as { _valueTracker?: { setValue: (v: string) => void } })._valueTracker;
+	const tracker = Reflect.get(el, "_valueTracker") as { setValue: (v: string) => void } | undefined;
 	tracker?.setValue(el.value);
 	setter?.call(el, value);
 	el.dispatchEvent(new win.Event("input", { bubbles: true }));
