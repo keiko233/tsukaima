@@ -422,12 +422,12 @@ test.describe("device-control v2 review (D1–D7)", () => {
 			).document;
 			const main = doc?.querySelector("main");
 			if (!main) return true;
-			return main.querySelector("nav[aria-label='具身设备与游戏控制']") !== null;
+			return main.querySelector("nav[aria-label='设备']") !== null;
 		});
 		expect(sidebarInsideMain).toBe(false);
 
 		// D3: 节点与事件 is NOT in the sidebar
-		const sidebarNav = page.getByRole("navigation", { name: "具身设备与游戏控制" });
+		const sidebarNav = page.getByRole("navigation", { exact: true, name: "设备" });
 		await expect(sidebarNav.getByText("节点与事件")).toHaveCount(0);
 
 		// D5: 全部急停 copy and relative last seen ("6 小时前在线")
