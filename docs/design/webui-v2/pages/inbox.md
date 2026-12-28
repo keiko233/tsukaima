@@ -31,15 +31,17 @@ Needs the feed procedure [GAP-01](README.md#backend-gaps) below it in the stack.
 | Row | ListRow `item`: 32 icon tile, title, one-line description, `meta` time (CP-04) | first blocking item is a card (below); others ListRow `page` with `chevron-right`, at least 64 high |
 | Main | PageHeader (title; meta: context and waiting time; one action "打开…", a link through `render`), then a scrolling column `max-w-reading`, padding 24, blocks 24 apart | pushed screen with back; action buttons full width, 44 high |
 
+A compact list has no chips until the URL carries `kind`; then it shows them, so the filter can be cleared. Titles that have no break point (tool names, ids) wrap anywhere in the card and in the detail.
+
 **P-IN-05** Icons: task and voice `square-terminal`, task request `image` when the schema asks for media (GAP-03), else `message-circle-question`; goal `target`; request `user-plus` (`users` for group kinds); memory `brain`; upgrade `arrow-up-circle`; handled `circle-check`.
 
-**P-IN-06** The compact card (board `MInbox`): `bg-card`, border, radius 10, padding 16, gap 8; StatusBadge `wait` "等了 {duration}" and the context at the end; title `text-lg` 600; two lines of description; CodeBlock when there is one command; two buttons 44 high, decline left, allow right. Only for `source` `task` approval and `voice`. Tapping elsewhere opens the item.
+**P-IN-06** The compact card (board `MInbox`): `bg-card`, border, radius 10, padding 16, gap 8; StatusBadge `wait` "等了 {duration}" and the context at the end; title `text-lg` 600; two lines of description; CodeBlock when there is one command; two buttons 44 high, decline left, allow right. Only for `source` `task` approval and `voice`. A voice card shows the countdown 还剩 {seconds} 秒 in the badge instead of the waiting time, and drops its buttons for the expired line the moment it reaches 0. Tapping elsewhere opens the item.
 
-**P-IN-07** `/inbox` without an id selects the first open item on wide and medium; on compact it stays on the list. After an item is answered, the next open one is selected and focus moves to its heading.
+**P-IN-07** `/inbox` without an id selects the first open item on wide and medium; on compact it stays on the list. After an item is answered, the open item after it in list order is selected (else the one before it; with none left, `/inbox`) and focus moves to its heading. An answer that settles while another item is shown moves nothing.
 
 ## Item detail by source
 
-Actions are one row, gap 8, followed by Kbd hints "A 允许 · D 拒绝 · J 下一条" (hidden on touch).
+Actions are one row, gap 8, followed by Kbd hints (hidden on touch). The words match the buttons: "A 允许 · D 拒绝" (task approval, voice), "A 同意 · D 拒绝" (request), "A 继续 · D 停止" (goal), "D 不回答" (answer form); then "J 下一条".
 
 **P-IN-08** A detail that shows what will happen next to the buttons is itself the confirmation: `task`, `voice` and `goal` actions that stay on this server run without a dialog ([CONF-01](../README.md#confirm-and-undo)).
 
@@ -56,7 +58,7 @@ Actions are one row, gap 8, followed by Kbd hints "A 允许 · D 拒绝 · J 下
 
 **P-IN-09** Calls: approve `{taskId, approved:true}`; decline `{taskId, approved:false}`; answer `{taskId, approved:true, input}`. An `elicitation` answer always sends an object (`{}` for a schema without fields); the server treats anything else as cancel.
 
-**P-IN-10** Schema to control: string → Input; string `enum` → RadioGroup up to 5, else Select; boolean → Checkbox; number or integer → NumberInput; array of `enum` → Checkbox list; no schema or another shape → Textarea (JSON for `elicitation`, plain text for `input`). Field label is `title`, else the property name; `description` is the hint; `required` fields block sending.
+**P-IN-10** Schema to control: string → Input; string `enum` → RadioGroup up to 5, else Select; boolean → Checkbox; number or integer → NumberInput; array of `enum` → Checkbox list; no schema or another shape → Textarea (JSON for `elicitation`, plain text for `input`). Field label is `title`, else the property name; `description` is the hint; `required` fields block sending; a blocked send moves focus to the first invalid field and scrolls it into view. A Select shows 请选择一项 until something is chosen.
 
 **P-IN-11** When the feed says `resumable: false` (the server restarted), show a warning Banner and only `danger` 取消任务 → `admin.tasks.cancel` behind ConfirmDialog.
 
@@ -68,7 +70,7 @@ The lead, a CodeBlock of the call arguments, a countdown from `expiresAt`, butto
 
 ### `goal`
 
-Lead: `failureReason`, else `checkpoint.lastReason`, else the default line. Then the objective, the checklist as KeyValue, RunLedger from `admin.goals.events({goalId, tail:true, limit:8})`, Textarea 补充指示 with `secondary` 发送指示 (`admin.goals.send`, mode `steer`). Actions: `primary` 继续目标 (`resume`; toast undo → `pause`), `danger` 停止目标 (`stop` behind ConfirmDialog). One header action, 打开目标.
+Lead: the first of `failureReason`, `checkpoint.lastReason` and the default line that is not blank (the server stores an empty string when there is no reason); the list row uses the same text. Then the objective, the checklist as KeyValue, RunLedger headed 最近的步骤 from `admin.goals.events({goalId, tail:true, limit:8})`, each step titled with the event's `summary`, `reason` or `message`, else the event name from Copy, Textarea 补充指示 with `secondary` 发送指示 (`admin.goals.send`, mode `steer`). Actions: `primary` 继续目标 (`resume`; the toast 目标已继续 has the action 暂停 → `pause`, not 撤销: a paused goal does not come back here, so it is no undo), `danger` 停止目标 (`stop` behind ConfirmDialog). One header action, 打开目标.
 
 ### `request`
 
@@ -76,7 +78,7 @@ Requester Avatar 40 and name, kind as meta, comment as a quote on `bg-sunk`, Key
 
 ### `memory`
 
-One header action, 全部记住. One row per pending memory: `summary` (`text-base`), `content` in a Disclosure when it differs, meta "来自「{conversation}」· {kind} · {time}", `secondary` `sm` 记住 and `ghost` `sm` 不记. 记住 → `memory.approve`, 不记 → `memory.reject`; both toast 撤销 → `memory.update({id, status:"pending"})`. 全部记住 approves one by one and offers one undo for those that succeeded; failures stay listed with a count.
+One header action, 全部记住. One row per pending memory: `summary` (`text-base`), `content` in a Disclosure when it differs, meta "来自「{conversation}」· {kind} · {time}" (`kind` by its name from Copy), `secondary` `sm` 记住 and `ghost` `sm` 不记. 记住 → `memory.approve`, 不记 → `memory.reject`; both toast 撤销 → `memory.update({id, status:"pending"})`. 全部记住 approves one by one and offers one undo for those that succeeded; failures stay listed with a count.
 
 ### `upgrade`
 
@@ -91,14 +93,14 @@ Lead line, KeyValue current and target version and mode, `primary` 升级并重�
 | Situation | Shows |
 | --- | --- |
 | loading | Skeleton rows in the sidebar, `text` in main |
-| nothing open | EmptyState `circle-check`: "现在没有要你处理的事" / "Nothing needs you right now"; "Tsukaima 需要授权或收到请求时会出现在这里。" |
-| filtered empty | "这一类里没有待处理的" + 清除筛选 |
-| feed failed | ErrorState `block` with Retry; the badge hides |
-| one source failed | warning row in the list "部分内容没加载出来" + 重试 (feed `failedSources`) |
+| nothing open | EmptyState `circle-check`: "现在没有要你处理的事" / "Nothing needs you right now"; "Tsukaima 需要授权或收到请求时会出现在这里。" On wide and medium it shows once, in main; the sidebar keeps its header and 今天处理过 |
+| filtered empty | "这一类里没有待处理的" + 清除筛选, once, in main (compact: in the list) |
+| feed failed | one ErrorState `block` with Retry, in main (compact: in the list); the badge hides and chips carry no count |
+| one source failed | warning row in the list "部分内容没加载出来" + 重试 (feed `failedSources`). With nothing else open, main does not say that nothing needs you; it shows the same line and 重试 |
 | item vanished (handled elsewhere) | "这一条已经处理过了" and the list |
 | action failed | toast naming the action; buttons enabled again; input kept |
-| long text | titles one line in the list, wrapped in detail; CodeBlock scrolls at 288 |
-| disconnected | shell banner; all action buttons disabled |
+| long text | titles one line in the list, wrapped in detail and on the compact card; CodeBlock scrolls at 288 |
+| disconnected | shell banner; all action buttons disabled, the confirm button of an open dialog included; fields stay editable ([P-SH-17](shell.md)) |
 
 ## Copy
 
@@ -114,6 +116,9 @@ Lead line, KeyValue current and target version and mode, `primary` 升级并重�
 | upgrade lead, fields | 新版本 {version} 已经准备好。 / 当前版本 / 目标版本 / 方式 | Version {version} is ready. / Current / Target / Mode |
 | chips | 全部 / 授权 / 请求 | All / Approvals / Requests |
 | groups | 卡住了运行 / 可以稍后 / 今天处理过 | Blocking a run / Can wait / Handled today |
+| goal steps heading, pause action | 最近的步骤 / 暂停 | Recent steps / Pause |
+| goal event names (`created`, `started`, `progress`, `step`, `waiting`, `observation_requested`, `action_started`, `action_finished`, `watcher_triggered`, `human_intervened`, `steer_received`, `pause_requested`, `resume_requested`, `needs_attention`, `budget_exhausted`, `completed`, `failed`, `cancelled`) | 已创建 / 已开始 / 有进展 / 执行了一步 / 在等待 / 请求观察 / 开始操作 / 操作完成 / 监视条件触发 / 有人接手 / 收到指示 / 请求暂停 / 请求继续 / 需要你看一下 / 预算用完 / 已完成 / 失败 / 已取消 | Created / Started / Progress / Step / Waiting / Observation requested / Action started / Action finished / Watcher triggered / Human stepped in / Guidance received / Pause requested / Resume requested / Needs attention / Budget exhausted / Completed / Failed / Cancelled |
+| memory kinds (`fact`, `summary`, `setting`, `person`, `preference`, `style`, `glossary`, `todo`, `event`, `relationship`, `observation`) | 事实 / 摘要 / 设定 / 人物 / 偏好 / 风格 / 术语 / 待办 / 事件 / 关系 / 观察 | Fact / Summary / Setting / Person / Preference / Style / Glossary / To-do / Event / Relationship / Observation |
 | waiting | 等了 {duration} | Waiting {duration} |
 | task title, approval | 要运行 {tool} | Wants to run {tool} |
 | task title, request | {tool} 在等你回答 | {tool} is waiting for your answer |
@@ -140,11 +145,15 @@ Lead line, KeyValue current and target version and mode, `primary` 升级并重�
 
 ## Keyboard
 
-`A` allow or approve, `D` deny, `J` next item ([KB-07, KB-10](../README.md#keyboard-shortcuts)). For contact requests `A` and `D` open the dialog; `Enter` confirms. `↑` `↓` move in the list.
+`A` allow or approve, `D` deny, `J` next item ([KB-07, KB-10](../README.md#keyboard-shortcuts)); `J` stops at the last item. `A` and `D` do nothing for 500 ms after the detail moves to another item by itself (an answer, an expiry, a change from elsewhere), so a double press cannot answer an item the operator has not read. For contact requests `A` and `D` open the dialog with focus on Cancel ([C-CFM-03](../components-overlays.md#confirmdialog)); `Tab` reaches the confirm button. `↑` `↓` move in the list.
 
 ## Data and live updates
 
 **P-IN-13** List, badge and compact cards all read `admin.inbox.list({handledSince})` (GAP-01). It refreshes on `inbox.changed`, `agent_task.updated`, `goal.updated`, `heartbeat` and `snapshot` events. Actions use the existing procedures named above; the page never writes through the feed.
+
+**P-IN-20** Waiting time in rows, cards and headers: seconds under a minute, then whole minutes, then hours and minutes. In a row description the context truncates and the waiting time never does.
+
+**P-IN-21** A typed answer, reason or guidance stays with its item while the page is open, across switching items.
 
 ## Where today's features go
 

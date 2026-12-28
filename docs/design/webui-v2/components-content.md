@@ -101,6 +101,7 @@ interface SidebarHeaderProps { title: ReactNode; actions?: ReactNode; children?:
 **C-ROW-02** The leading icon tile is 32 square, radius 8, `bg-sunk`, icon 16.
 **C-ROW-03** Compact: at least 64 high (72 with a 40 avatar), padding x 16, `text-base` title, `text-sm` description, bottom border.
 **C-ROW-04** `SidebarHeader`: padding 12 (8 below), gap 10; title row at least 32 high, `text-lg` 600, padding left 4, actions gap 4. `SectionLabel`: `text-xs` 500 `muted-foreground`, padding 14 12 4, optional count at the end. `SectionBand` (main lists): 40 high, padding x 24, `bg-sunk`, bottom border, same type.
+**C-ROW-06** `meta` lines up with the title line, not with the middle of the row (board `Inbox`).
 **C-ROW-05** Rows are a list (`ul`); arrow-key navigation is added only where the list is a `listbox` or tree through the primitive (chat tree uses `@ui-sdk/react/tree`).
 
 ## PreferenceRow

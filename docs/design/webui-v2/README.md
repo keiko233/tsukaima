@@ -252,6 +252,6 @@ A route moves as soon as its target can show an existing page, and no layer of t
 | KB-08 | `↑` `↓`, `Enter` | lists, menus, palette | move, activate |
 | KB-09 | `←` `→` | focused resize handle | resize by 16 px |
 
-**KB-10** Single-letter shortcuts are inactive while focus is in a text field, a dialog or menu is open, or a modifier is held. **KB-11** `Enter` is ignored while an input method is composing. **KB-12** A shortcut shown in the UI uses [Kbd](components-content.md#kbd) and every shortcut action also has a visible control.
+**KB-10** Single-letter shortcuts act once per press: the repeated `keydown` of a held key is ignored. They are inactive while focus is in a text field or any other form control (select, combobox, radio, checkbox, switch, slider, number field, listbox), while a dialog or menu is open, or while a modifier is held. **KB-11** `Enter` is ignored while an input method is composing. **KB-12** A shortcut shown in the UI uses [Kbd](components-content.md#kbd) and every shortcut action also has a visible control.
 
 **KB-13** Queue, steer, follow-up and interrupt keep their existing meaning in the shared conversation services; the UI only calls them.
