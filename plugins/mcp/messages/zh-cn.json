@@ -11,6 +11,7 @@
 	"metric_connected": "已连接",
 	"metric_servers": "服务器",
 	"metric_tools": "工具",
+	"server_back_to_list": "返回服务器列表",
 	"server_meta_auth_expired": "登录过期，工具暂时不能用",
 	"server_auth_banner_title": "需要重新登录",
 	"server_auth_banner_description": "登录后会自动接着用，不用重启。",

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createLocalChat, openAuthenticatedPage } from "./helpers.ts";
+import { makeTask, rpcOk } from "./tasks-fixtures.ts";
 
 test.describe("WebUI messaging", () => {
 	test("keeps chat transcripts read-only with no send control (P-CH-20)", async ({ page }) => {
@@ -87,5 +88,33 @@ test.describe("WebUI messaging", () => {
 		} finally {
 			await context.close();
 		}
+	});
+
+	test("keeps every waiting approval reachable on a phone", async ({ page }) => {
+		const nowMs = Date.now();
+		await page.route("**/rpc/admin/tasks/list", (route) =>
+			rpcOk(route, {
+				linkedAgents: [],
+				tasks: ["one", "two", "three", "four"].map((id) =>
+					makeTask(`tsk_${id}`, "waiting_input", nowMs),
+				),
+			}),
+		);
+		await openAuthenticatedPage(page);
+		await createLocalChat(page, `E2E approvals ${nowMs}`);
+		await page.setViewportSize({ width: 390, height: 844 });
+
+		const banner = page.getByRole("region", { name: "Active tasks" });
+		await expect(banner.getByRole("button", { name: "Approve" })).toHaveCount(4);
+		await banner.getByRole("button", { name: "Approve" }).last().scrollIntoViewIfNeeded();
+		await expect(banner.getByRole("button", { name: "Approve" }).last()).toBeInViewport({
+			ratio: 1,
+		});
+
+		// The list scrolls on its own, so the section header and the page stay in place.
+		const box = await banner.boundingBox();
+		expect(box).not.toBeNull();
+		expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(844);
+		await expect(banner.getByRole("button").first()).toBeInViewport({ ratio: 1 });
 	});
 });

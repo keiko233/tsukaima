@@ -259,17 +259,19 @@ export function ChatsBackgroundTasks({ sessionId }: { readonly sessionId: string
 							<StatusBadge state="wait" label={m.chats_tasks_waiting({ count: waitingCount })} />
 						) : null}
 					</DisclosureTrigger>
-					<DisclosurePanel className="divide-y divide-border pt-2">
-						{tasks.map((task) => (
-							<BackgroundTaskRow
-								key={task.id}
-								task={task}
-								now={now}
-								expanded={expandedIds.has(task.id)}
-								onToggleOutput={() => toggleOutput(task.id)}
-								onInvalidate={invalidate}
-							/>
-						))}
+					<DisclosurePanel className="pt-2">
+						<div className="max-h-[40dvh] divide-y divide-border overflow-y-auto overscroll-contain">
+							{tasks.map((task) => (
+								<BackgroundTaskRow
+									key={task.id}
+									task={task}
+									now={now}
+									expanded={expandedIds.has(task.id)}
+									onToggleOutput={() => toggleOutput(task.id)}
+									onInvalidate={invalidate}
+								/>
+							))}
+						</div>
 					</DisclosurePanel>
 				</Disclosure>
 			</div>
