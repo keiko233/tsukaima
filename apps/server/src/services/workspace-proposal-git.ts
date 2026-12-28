@@ -1,17 +1,20 @@
 import {
 	HARDENED_GIT_ENV,
+	HardenedGitConfigError,
 	assertSafeBaseRef,
 	buildHardenedGitArgs,
 	isLegacyDefaultPathAllowlist,
 	isPathWithinAllowlist,
 	isWorktreeNodeModulesLink,
 	measureTaskSnapshot,
+	safeDirectoryArgs,
 	sha256Hex,
 	validatePathAllowlist,
 	type DeploymentProposal,
 	type GitCli,
 	type IterationTask,
 } from "@tsukaima/coding";
+import { validateCommittedRangeObjects } from "./workspace-proposal-objects.ts";
 
 export const PROPOSAL_GIT_TIMEOUT_MS = 60_000;
 export const PROPOSAL_GIT_QUICK_TIMEOUT_MS = 15_000;
@@ -150,6 +153,20 @@ async function readPatchedDependencyPaths(
 	return paths;
 }
 
+export async function resolveHardenedGitArgs(
+	gitCli: GitCli,
+	repositoryPath: string,
+): Promise<readonly string[]> {
+	try {
+		return await buildHardenedGitArgs(gitCli, repositoryPath);
+	} catch (error) {
+		if (error instanceof HardenedGitConfigError) {
+			throw new WorkspaceProposalError("CONFLICT", "worktree_unavailable", error.message);
+		}
+		throw error;
+	}
+}
+
 export async function assertNoDependencyChanges(input: {
 	readonly baseCommit: string;
 	readonly changedFiles: readonly string[];
@@ -174,7 +191,7 @@ export async function assertNoDependencyChanges(input: {
 		);
 	}
 	const hardenedArgs =
-		input.hardenedArgs ?? (await buildHardenedGitArgs(input.gitCli, input.worktreePath));
+		input.hardenedArgs ?? (await resolveHardenedGitArgs(input.gitCli, input.worktreePath));
 	const [basePatches, headPatches] = await Promise.all([
 		readPatchedDependencyPaths(input.gitCli, input.worktreePath, input.baseCommit, hardenedArgs),
 		readPatchedDependencyPaths(input.gitCli, input.worktreePath, input.worktreeHead, hardenedArgs),
@@ -211,7 +228,7 @@ export async function assertCleanLiveCheckout(
 			"Repository checkout is in detached HEAD state",
 		);
 	}
-	const hardenedArgs = await buildHardenedGitArgs(gitCli, gitCli.repositoryPath);
+	const hardenedArgs = await resolveHardenedGitArgs(gitCli, gitCli.repositoryPath);
 	const statusRes = await gitCli.exec([...hardenedArgs, "status", "--porcelain"], {
 		env: HARDENED_GIT_ENV,
 		timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
@@ -238,7 +255,7 @@ export async function assertCleanWorktree(
 	worktreePath: string,
 	repositoryRoot?: string,
 ): Promise<void> {
-	const hardenedArgs = await buildHardenedGitArgs(gitCli, worktreePath);
+	const hardenedArgs = await resolveHardenedGitArgs(gitCli, worktreePath);
 	const status = await gitCli.exec(
 		[
 			"-C",
@@ -290,8 +307,9 @@ export async function resolveTargetBranch(
 	repositoryRoot: string,
 	baseRef?: string,
 ): Promise<string | null> {
+	const safeDir = await safeDirectoryArgs(repositoryRoot).catch(() => []);
 	const headBranch = await gitCli.exec(
-		["-C", repositoryRoot, "symbolic-ref", "--short", "-q", "HEAD"],
+		["-C", repositoryRoot, ...safeDir, "symbolic-ref", "--short", "-q", "HEAD"],
 		{ env: HARDENED_GIT_ENV, timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
 	);
 	const name = headBranch.exitCode === 0 ? headBranch.stdout.trim() : "";
@@ -300,7 +318,15 @@ export async function resolveTargetBranch(
 		try {
 			const safeRef = assertSafeBaseRef(baseRef);
 			const verify = await gitCli.exec(
-				["-C", repositoryRoot, "show-ref", "--verify", "--quiet", `refs/heads/${safeRef}`],
+				[
+					"-C",
+					repositoryRoot,
+					...safeDir,
+					"show-ref",
+					"--verify",
+					"--quiet",
+					`refs/heads/${safeRef}`,
+				],
 				{ env: HARDENED_GIT_ENV, timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
 			);
 			if (verify.exitCode === 0) return safeRef;
@@ -389,7 +415,7 @@ export async function listCommittedChangedFiles(input: {
 	readonly worktreePath: string;
 }): Promise<readonly string[]> {
 	const hardenedArgs =
-		input.hardenedArgs ?? (await buildHardenedGitArgs(input.gitCli, input.worktreePath));
+		input.hardenedArgs ?? (await resolveHardenedGitArgs(input.gitCli, input.worktreePath));
 	const names = await input.gitCli.exec(
 		[
 			"-C",
@@ -428,7 +454,7 @@ export async function deriveProposalEvidence(input: {
 }): Promise<ProposalEvidenceResult> {
 	const effectiveAllowlist = resolveProposalAllowlist(input.allowlist);
 	const hardenedArgs =
-		input.hardenedArgs ?? (await buildHardenedGitArgs(input.gitCli, input.worktreePath));
+		input.hardenedArgs ?? (await resolveHardenedGitArgs(input.gitCli, input.worktreePath));
 	const diff = await input.gitCli.exec(
 		[
 			"-C",
@@ -488,6 +514,13 @@ export async function deriveProposalEvidence(input: {
 	await assertNoDependencyChanges({
 		baseCommit: input.baseCommit,
 		changedFiles,
+		gitCli: input.gitCli,
+		hardenedArgs,
+		worktreeHead: input.worktreeHead,
+		worktreePath: input.worktreePath,
+	});
+	await validateCommittedRangeObjects({
+		baseCommit: input.baseCommit,
 		gitCli: input.gitCli,
 		hardenedArgs,
 		worktreeHead: input.worktreeHead,

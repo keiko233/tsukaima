@@ -6,8 +6,8 @@ import {
 	HARDENED_GIT_ENV,
 	GitCli,
 	assertSafeBaseRef,
-	buildHardenedGitArgs,
 	isWorktreeNodeModulesLink,
+	safeDirectoryArgs,
 	sha256Hex,
 } from "@tsukaima/coding";
 import {
@@ -16,7 +16,11 @@ import {
 	workspaceSessions,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
-import { WorkspaceProposalError, resolveTargetBranch } from "./workspace-proposal-git.ts";
+import {
+	WorkspaceProposalError,
+	resolveHardenedGitArgs,
+	resolveTargetBranch,
+} from "./workspace-proposal-git.ts";
 
 const MAX_FILE_BYTES = 128 * 1024;
 const MAX_DIFF_CHECKSUM_BYTES = 1024 * 1024;
@@ -38,8 +42,8 @@ export interface InspectWorkspaceGitInput {
 }
 
 interface WorkspaceGitFileEntry {
-	readonly additions: number;
-	readonly deletions: number;
+	readonly additions?: number;
+	readonly deletions?: number;
 	readonly path: string;
 	readonly status: string;
 }
@@ -125,8 +129,49 @@ function parseNameStatusZ(output: string): { path: string; status: string }[] {
 	return entries;
 }
 
-function parseNumstatZ(output: string): Map<string, { additions: number; deletions: number }> {
-	const map = new Map<string, { additions: number; deletions: number }>();
+/**
+ * Safely count lines in an untracked regular non-binary file within `MAX_FILE_BYTES`.
+ * Returns `undefined` for symlinks, directories, binary files, oversized files, or read errors.
+ */
+async function countUntrackedFileLines(root: string, path: string): Promise<number | undefined> {
+	const target = resolve(root, path);
+	if (!inside(root, target) || path.split("/").includes(".git")) return undefined;
+	const resolved = await realpath(target).catch(() => undefined);
+	if (resolved !== target) return undefined;
+	const file = await open(
+		target,
+		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+	).catch(() => undefined);
+	if (file === undefined) return undefined;
+	try {
+		if (
+			process.platform === "linux" &&
+			(await realpath(`/proc/self/fd/${file.fd}`).catch(() => undefined)) !== target
+		) {
+			return undefined;
+		}
+		if (!(await file.stat()).isFile()) return undefined;
+		const buffer = Buffer.alloc(MAX_FILE_BYTES + 1);
+		const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+		if (bytesRead > MAX_FILE_BYTES) return undefined;
+		const content = buffer.subarray(0, bytesRead);
+		if (content.includes(0)) return undefined;
+		if (bytesRead === 0) return 0;
+		let lines = 0;
+		for (let i = 0; i < content.length; i += 1) {
+			if (content[i] === 0x0a) lines += 1;
+		}
+		if (content[content.length - 1] !== 0x0a) lines += 1;
+		return lines;
+	} finally {
+		await file.close();
+	}
+}
+
+function parseNumstatZ(
+	output: string,
+): Map<string, { additions: number; deletions: number } | null> {
+	const map = new Map<string, { additions: number; deletions: number } | null>();
 	for (const record of output.split("\0")) {
 		if (record.length === 0) continue;
 		const firstTab = record.indexOf("\t");
@@ -136,8 +181,17 @@ function parseNumstatZ(output: string): Map<string, { additions: number; deletio
 		const addedRaw = record.slice(0, firstTab);
 		const deletedRaw = record.slice(firstTab + 1, secondTab);
 		const path = record.slice(secondTab + 1);
-		const additions = addedRaw === "-" ? 0 : Number.parseInt(addedRaw, 10) || 0;
-		const deletions = deletedRaw === "-" ? 0 : Number.parseInt(deletedRaw, 10) || 0;
+		if (addedRaw === "-" || deletedRaw === "-") {
+			// Binary file: omit counts instead of reporting 0.
+			map.set(path, null);
+			continue;
+		}
+		const additions = Number.parseInt(addedRaw, 10);
+		const deletions = Number.parseInt(deletedRaw, 10);
+		if (!Number.isFinite(additions) || !Number.isFinite(deletions)) {
+			map.set(path, null);
+			continue;
+		}
 		map.set(path, { additions, deletions });
 	}
 	return map;
@@ -156,11 +210,18 @@ async function resolveBaseCommitFromRef(input: {
 	} catch {
 		return null;
 	}
-	const resolved = await input.repoGit.exec(["rev-parse", "--verify", `${safeRef}^{commit}`]);
+	const repoSafeDir = await safeDirectoryArgs(input.repoGit.repositoryPath).catch(() => []);
+	const wtSafeDir = await safeDirectoryArgs(input.git.repositoryPath).catch(() => []);
+	const resolved = await input.repoGit.exec([
+		...repoSafeDir,
+		"rev-parse",
+		"--verify",
+		`${safeRef}^{commit}`,
+	]);
 	if (resolved.exitCode !== 0) return null;
 	const refCommit = resolved.stdout.trim();
 	if (!SAFE_COMMIT.test(refCommit)) return null;
-	const mb = await input.git.exec(["merge-base", refCommit, input.targetRevision]);
+	const mb = await input.git.exec([...wtSafeDir, "merge-base", refCommit, input.targetRevision]);
 	if (mb.exitCode === 0) {
 		const mergeBase = mb.stdout.trim();
 		if (SAFE_COMMIT.test(mergeBase)) return mergeBase;
@@ -172,10 +233,25 @@ function summarizeTotals(files: readonly WorkspaceGitFileEntry[]) {
 	let additions = 0;
 	let deletions = 0;
 	for (const file of files) {
-		additions += file.additions;
-		deletions += file.deletions;
+		if (file.additions !== undefined) additions += file.additions;
+		if (file.deletions !== undefined) deletions += file.deletions;
 	}
 	return { additions, deletions, files: files.length };
+}
+
+function buildFileEntry(
+	entry: { path: string; status: string },
+	counts: { additions: number; deletions: number } | null | undefined,
+): WorkspaceGitFileEntry {
+	if (counts === null || counts === undefined) {
+		return { path: entry.path, status: entry.status };
+	}
+	return {
+		additions: counts.additions,
+		deletions: counts.deletions,
+		path: entry.path,
+		status: entry.status,
+	};
 }
 
 /**
@@ -191,10 +267,14 @@ async function inspectProposalObjects(input: {
 	const repoRoot = await realpath(input.repositoryRoot).catch(() => undefined);
 	if (repoRoot === undefined) return null;
 	if (!SAFE_COMMIT.test(input.proposal.sourceRevision)) {
-		throw new Error("Proposal source revision is invalid");
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"proposal_diff_failed",
+			"Proposal source revision is invalid",
+		);
 	}
 	const git = createReadOnlyGit(repoRoot);
-	const hardenedArgs = await buildHardenedGitArgs(git, repoRoot);
+	const hardenedArgs = await resolveHardenedGitArgs(git, repoRoot);
 	const targetBranch = await resolveTargetBranch(git, repoRoot, input.baseRef);
 
 	const exists = await git.exec([
@@ -204,7 +284,11 @@ async function inspectProposalObjects(input: {
 		`${input.proposal.sourceRevision}^{commit}`,
 	]);
 	if (exists.exitCode !== 0) {
-		throw new Error("Proposal source revision is unavailable in repository");
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"proposal_diff_failed",
+			"Proposal source revision is unavailable in repository",
+		);
 	}
 
 	let baseCommit: string | null = null;
@@ -219,7 +303,11 @@ async function inspectProposalObjects(input: {
 		});
 	}
 	if (baseCommit === null) {
-		throw new Error("Unable to resolve base commit for proposal");
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"proposal_diff_failed",
+			"Unable to resolve base commit for proposal",
+		);
 	}
 	const range = `${baseCommit}..${input.proposal.sourceRevision}`;
 	const [nameStatusRes, numstatRes, fullDiffRes] = await Promise.all([
@@ -266,21 +354,20 @@ async function inspectProposalObjects(input: {
 		),
 	]);
 	if (nameStatusRes.exitCode !== 0 || numstatRes.exitCode !== 0 || fullDiffRes.exitCode !== 0) {
-		throw new Error("Unable to read proposal Git diff");
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"proposal_diff_failed",
+			"Unable to read proposal Git diff",
+		);
 	}
 	const rawFiles = parseNameStatusZ(nameStatusRes.stdout);
 	const stats = parseNumstatZ(numstatRes.stdout);
-	const files: WorkspaceGitFileEntry[] = rawFiles.slice(0, MAX_FILES).map((entry) => {
-		const counts = stats.get(entry.path) ?? { additions: 0, deletions: 0 };
-		return { ...entry, additions: counts.additions, deletions: counts.deletions };
-	});
-	const truncated = nameStatusRes.stdoutTruncated || rawFiles.length > MAX_FILES;
-	const totals = summarizeTotals(
-		rawFiles.map((entry) => {
-			const counts = stats.get(entry.path) ?? { additions: 0, deletions: 0 };
-			return { ...entry, additions: counts.additions, deletions: counts.deletions };
-		}),
+	const allFiles: WorkspaceGitFileEntry[] = rawFiles.map((entry) =>
+		buildFileEntry(entry, stats.get(entry.path)),
 	);
+	const files = allFiles.slice(0, MAX_FILES);
+	const truncated = nameStatusRes.stdoutTruncated || rawFiles.length > MAX_FILES;
+	const totals = summarizeTotals(allFiles);
 	const diffChecksum = fullDiffRes.stdoutTruncated ? undefined : sha256Hex(fullDiffRes.stdout);
 
 	const basePayload = {
@@ -317,7 +404,13 @@ async function inspectProposalObjects(input: {
 			? Promise.resolve({ code: null, truncated: false })
 			: readCodeFromGitObject(git, hardenedArgs, input.proposal.sourceRevision, input.path),
 	]);
-	if (patch.exitCode !== 0) throw new Error("Unable to read proposal file Git diff");
+	if (patch.exitCode !== 0) {
+		throw new WorkspaceProposalError(
+			"CONFLICT",
+			"proposal_diff_failed",
+			"Unable to read proposal file Git diff",
+		);
+	}
 	return {
 		...basePayload,
 		file: {
@@ -359,7 +452,7 @@ export async function inspectWorkspaceGit(
 		? await realpath(input.repositoryRoot).catch(() => input.repositoryRoot!)
 		: undefined;
 	const repoGit = repoRoot ? createReadOnlyGit(repoRoot) : git;
-	const hardenedArgs = await buildHardenedGitArgs(git, root);
+	const hardenedArgs = await resolveHardenedGitArgs(git, root);
 	const targetBranch = await resolveTargetBranch(repoGit, repoRoot ?? root, input.baseRef);
 
 	const headRes = await git.exec([...hardenedArgs, "rev-parse", "HEAD"]);
@@ -427,10 +520,9 @@ export async function inspectWorkspaceGit(
 	}
 	const tracked = parseNameStatusZ(nameStatusRes.stdout);
 	const stats = parseNumstatZ(numstatRes.stdout);
-	const allEntries: WorkspaceGitFileEntry[] = tracked.map((entry) => {
-		const counts = stats.get(entry.path) ?? { additions: 0, deletions: 0 };
-		return { ...entry, additions: counts.additions, deletions: counts.deletions };
-	});
+	const allEntries: WorkspaceGitFileEntry[] = tracked.map((entry) =>
+		buildFileEntry(entry, stats.get(entry.path)),
+	);
 	const seen = new Set(allEntries.map((entry) => entry.path));
 	for (const rawPath of untrackedRes.stdout.split("\0")) {
 		if (rawPath.length === 0 || seen.has(rawPath)) continue;
@@ -441,7 +533,12 @@ export async function inspectWorkspaceGit(
 		) {
 			continue;
 		}
-		allEntries.push({ additions: 0, deletions: 0, path: rawPath, status: "??" });
+		const lines = await countUntrackedFileLines(root, rawPath);
+		allEntries.push(
+			lines === undefined
+				? { path: rawPath, status: "??" }
+				: { additions: lines, deletions: 0, path: rawPath, status: "??" },
+		);
 	}
 	const files = allEntries.slice(0, MAX_FILES);
 	const truncated =

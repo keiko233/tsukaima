@@ -2,7 +2,6 @@ import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
 	HARDENED_GIT_ENV,
-	buildHardenedGitArgs,
 	findForbiddenSensitivePathRule,
 	isPathWithinAllowlist,
 	isWorktreeNodeModulesLink,
@@ -16,6 +15,7 @@ import {
 	WorkspaceProposalError,
 	assertNoDependencyChanges,
 	readWorktreeHead,
+	resolveHardenedGitArgs,
 } from "./workspace-proposal-git.ts";
 
 const MAX_SECRET_SCAN_BYTES = 2 * 1024 * 1024;
@@ -68,7 +68,7 @@ export async function listWorktreeChanges(input: {
 	readonly worktreePath: string;
 }): Promise<PendingWorktreeEntry[]> {
 	const hardenedArgs =
-		input.hardenedArgs ?? (await buildHardenedGitArgs(input.gitCli, input.worktreePath));
+		input.hardenedArgs ?? (await resolveHardenedGitArgs(input.gitCli, input.worktreePath));
 	const status = await input.gitCli.exec(
 		[
 			"-C",

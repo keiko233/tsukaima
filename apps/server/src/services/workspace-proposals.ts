@@ -2,7 +2,6 @@ import { eq } from "drizzle-orm";
 import {
 	GitCli,
 	ProposalError,
-	buildHardenedGitArgs,
 	type ApprovalRequest,
 	type ApprovalRequestInput,
 	type DeploymentProposal,
@@ -40,6 +39,7 @@ import {
 	listCommittedChangedFiles,
 	readWorktreeHead,
 	resolveAndVerifyBase,
+	resolveHardenedGitArgs,
 	resolveProposalAllowlist,
 	verifyProposalAgainstWorktree,
 	type WorkspaceProposalReasonCode,
@@ -239,7 +239,7 @@ export class WorkspaceProposalService {
 				);
 			}
 			const effectiveAllowlist = resolveProposalAllowlist(task.constraints.pathAllowlist);
-			const hardenedArgs = await buildHardenedGitArgs(this.#gitCli, worktreePath);
+			const hardenedArgs = await resolveHardenedGitArgs(this.#gitCli, worktreePath);
 			const pendingEntries = await listWorktreeChanges({
 				gitCli: this.#gitCli,
 				hardenedArgs,
@@ -285,6 +285,11 @@ export class WorkspaceProposalService {
 			});
 
 			const worktreeHead = commitResult.createdCommit ?? originalHead;
+			let createdProposalId: string | null = null;
+			let pending: DeploymentProposal;
+			let toSupersede: DeploymentProposal[];
+			let evidenceDiffChecksum: string;
+			let changedFilesCount: number;
 			try {
 				const evidence = await deriveProposalEvidence({
 					allowlist: task.constraints.pathAllowlist,
@@ -295,9 +300,11 @@ export class WorkspaceProposalService {
 					worktreeHead,
 					worktreePath,
 				});
+				evidenceDiffChecksum = evidence.diffChecksum;
+				changedFilesCount = evidence.changedFiles.length;
 
 				const existing = await this.#coding.listProposals(task.id);
-				const toSupersede: DeploymentProposal[] = [];
+				toSupersede = [];
 				for (const candidate of existing) {
 					if (candidate.status !== "pending_approval" && candidate.status !== "approved") continue;
 					if (
@@ -348,7 +355,8 @@ export class WorkspaceProposalService {
 					taskId: task.id,
 					title,
 				});
-				const pending = await this.#coding.transitionProposal(created.id, "pending_approval");
+				createdProposalId = created.id;
+				pending = await this.#coding.transitionProposal(created.id, "pending_approval");
 				await this.#coding.create({
 					action: "proposal.review",
 					expiresAtMs: Date.now() + APPROVAL_TTL_MS,
@@ -356,7 +364,38 @@ export class WorkspaceProposalService {
 					requestedBy,
 					taskId: task.id,
 				});
+			} catch (error) {
+				// Before the approval request exists: cancel any created proposal, then undo the commit.
+				if (createdProposalId !== null) {
+					await this.#coding.transitionProposal(createdProposalId, "cancelled").catch((err) => {
+						this.#logger.error("failed to cancel proposal after submission rollback", {
+							error: err instanceof Error ? err.message : String(err),
+							proposalId: createdProposalId,
+							sessionId: input.sessionId,
+						});
+					});
+				}
+				if (commitResult.createdCommit !== null) {
+					const undone = await undoWorktreeCommit({
+						expectedHead: commitResult.createdCommit,
+						gitCli: this.#gitCli,
+						hardenedArgs,
+						resetTo: originalHead,
+						worktreePath,
+					}).catch(() => false);
+					if (!undone) {
+						this.#logger.error("failed to undo worktree commit after proposal submission error", {
+							createdCommit: commitResult.createdCommit,
+							preCommitHead: originalHead,
+							sessionId: input.sessionId,
+						});
+					}
+				}
+				throw error;
+			}
 
+			// After the approval request exists: keep commit and proposal, log bookkeeping failures.
+			try {
 				await supersedeOlderProposals({
 					auditRecord: (entry) => this.#auditRecord(entry),
 					coding: this.#coding,
@@ -366,7 +405,6 @@ export class WorkspaceProposalService {
 					sessionId: input.sessionId,
 					taskId: task.id,
 				});
-
 				await this.#coding.updateTask(task.id, {
 					status: "awaiting_approval",
 					timeline: [
@@ -389,12 +427,12 @@ export class WorkspaceProposalService {
 					actorId: requestedBy,
 					actorKind: "user",
 					payload: {
-						changedFiles: evidence.changedFiles.length,
+						changedFiles: changedFilesCount,
 						committedFileCount: commitResult.committedFileCount,
 						...(commitResult.createdCommit === null
 							? {}
 							: { createdCommit: commitResult.createdCommit }),
-						diffChecksum: evidence.diffChecksum,
+						diffChecksum: evidenceDiffChecksum,
 						proposalId: pending.id,
 						requiresRestart: pending.requiresRestart,
 						sessionId: input.sessionId,
@@ -406,26 +444,19 @@ export class WorkspaceProposalService {
 					targetId: pending.id,
 					targetKind: "coding-proposal",
 				});
-				return toProposalRecord(pending, input.sessionId);
 			} catch (error) {
-				if (commitResult.createdCommit !== null) {
-					const undone = await undoWorktreeCommit({
-						expectedHead: commitResult.createdCommit,
-						gitCli: this.#gitCli,
-						hardenedArgs,
-						resetTo: originalHead,
-						worktreePath,
-					}).catch(() => false);
-					if (!undone) {
-						this.#logger.error("failed to undo worktree commit after proposal submission error", {
-							createdCommit: commitResult.createdCommit,
-							preCommitHead: originalHead,
-							sessionId: input.sessionId,
-						});
-					}
-				}
-				throw error;
+				this.#logger.error(
+					"post-approval proposal submission bookkeeping failed; commit and proposal preserved",
+					{
+						createdCommit: commitResult.createdCommit,
+						error: error instanceof Error ? error.message : String(error),
+						proposalId: pending.id,
+						sessionId: input.sessionId,
+						taskId: task.id,
+					},
+				);
 			}
+			return toProposalRecord(pending, input.sessionId);
 		});
 	}
 

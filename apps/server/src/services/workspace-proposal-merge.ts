@@ -1,7 +1,8 @@
+import { access } from "node:fs/promises";
+import { isAbsolute, resolve } from "node:path";
 import {
 	HARDENED_GIT_ENV,
 	ProposalError,
-	buildHardenedGitArgs,
 	type DeploymentProposal,
 	type DeploymentProposalStatus,
 	type GitCli,
@@ -17,6 +18,7 @@ import {
 	PROPOSAL_GIT_TIMEOUT_MS,
 	WorkspaceProposalError,
 	hasMergeHead,
+	resolveHardenedGitArgs,
 } from "./workspace-proposal-git.ts";
 
 export interface ProposalMergeExecutionResult {
@@ -24,21 +26,77 @@ export interface ProposalMergeExecutionResult {
 	readonly proposal: DeploymentProposal;
 }
 
-async function hasLandedInHead(gitCli: GitCli, sourceRevision: string): Promise<boolean> {
+async function hasLandedInHead(
+	gitCli: GitCli,
+	hardenedArgs: readonly string[],
+	sourceRevision: string,
+): Promise<boolean> {
 	try {
-		const check = await gitCli.exec(["merge-base", "--is-ancestor", sourceRevision, "HEAD"], {
-			timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
-		});
+		const check = await gitCli.exec(
+			[...hardenedArgs, "merge-base", "--is-ancestor", sourceRevision, "HEAD"],
+			{ env: HARDENED_GIT_ENV, timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
+		);
 		return check.exitCode === 0;
 	} catch {
 		return false;
 	}
 }
 
+async function hasIndexLock(
+	gitCli: GitCli,
+	hardenedArgs: readonly string[],
+): Promise<boolean | "unknown"> {
+	try {
+		const res = await gitCli.exec([...hardenedArgs, "rev-parse", "--git-path", "index.lock"], {
+			env: HARDENED_GIT_ENV,
+			timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+		});
+		if (res.exitCode !== 0) return "unknown";
+		const rawPath = res.stdout.trim();
+		if (rawPath.length === 0) return "unknown";
+		const lockPath = isAbsolute(rawPath) ? rawPath : resolve(gitCli.repositoryPath, rawPath);
+		return await access(lockPath).then(
+			() => true,
+			(error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? false : "unknown"),
+		);
+	} catch {
+		return "unknown";
+	}
+}
+
+/**
+ * Check whether the live checkout is cleanly idle (no MERGE_HEAD, no index.lock, clean status).
+ * Never throws; returns `"unknown"` whenever any check fails or cannot run.
+ */
+async function assessMergeCheckoutState(
+	gitCli: GitCli,
+	hardenedArgs: readonly string[],
+): Promise<"clean" | "dirty" | "unknown"> {
+	try {
+		if (await hasMergeHead(gitCli)) return "dirty";
+	} catch {
+		return "unknown";
+	}
+	const lockState = await hasIndexLock(gitCli, hardenedArgs);
+	if (lockState === "unknown") return "unknown";
+	if (lockState) return "dirty";
+	try {
+		const statusAfter = await gitCli.exec([...hardenedArgs, "status", "--porcelain"], {
+			env: HARDENED_GIT_ENV,
+			timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+		});
+		if (statusAfter.exitCode !== 0 || statusAfter.stdoutTruncated) return "unknown";
+		return statusAfter.stdout.trim().length > 0 ? "dirty" : "clean";
+	} catch {
+		return "unknown";
+	}
+}
+
 /**
  * Execute the two-phase local merge for an already-verified approved proposal:
- * - Phase A (before HEAD moves): cleanly aborts on failure; restores `approved` when no
- *   `MERGE_HEAD` or dirty checkout remains so the operator can retry without a new approval.
+ * - Phase A (before HEAD moves): cleanly aborts on failure; restores `approved` only when
+ *   cleanliness is positively verified (no `MERGE_HEAD`, no `index.lock`, clean status).
+ *   Unknown or dirty state transitions to `failed` and never throws from the catch handler.
  * - Phase B (after HEAD moves): never marks `failed`; logs errors for `recover()` to reconcile.
  */
 export async function executeProposalMerge(input: {
@@ -76,7 +134,7 @@ export async function executeProposalMerge(input: {
 		sessionId,
 		task,
 	} = input;
-	const hardenedArgs = await buildHardenedGitArgs(gitCli, gitCli.repositoryPath);
+	const hardenedArgs = await resolveHardenedGitArgs(gitCli, gitCli.repositoryPath);
 
 	let claimed: DeploymentProposal;
 	try {
@@ -111,19 +169,17 @@ export async function executeProposalMerge(input: {
 		);
 		if (mergeResult.exitCode !== 0) {
 			let abortFailed = false;
-			if (await hasMergeHead(gitCli)) {
-				const abort = await gitCli.exec([...hardenedArgs, "merge", "--abort"], {
-					env: HARDENED_GIT_ENV,
-					timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
-				});
+			if (await hasMergeHead(gitCli).catch(() => true)) {
+				const abort = await gitCli
+					.exec([...hardenedArgs, "merge", "--abort"], {
+						env: HARDENED_GIT_ENV,
+						timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+					})
+					.catch(() => ({ exitCode: 1 }));
 				abortFailed = abort.exitCode !== 0;
 			}
-			const statusAfter = await gitCli.exec([...hardenedArgs, "status", "--porcelain"], {
-				env: HARDENED_GIT_ENV,
-				timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
-			});
-			const mergeHeadAfter = await hasMergeHead(gitCli);
-			abortIncomplete = abortFailed || mergeHeadAfter || statusAfter.stdout.trim().length > 0;
+			const checkoutState = await assessMergeCheckoutState(gitCli, hardenedArgs);
+			abortIncomplete = abortFailed || checkoutState !== "clean";
 			const dirtyNote = abortIncomplete ? " (merge abort incomplete; inspect checkout)" : "";
 			throw new WorkspaceProposalError(
 				"CONFLICT",
@@ -131,13 +187,14 @@ export async function executeProposalMerge(input: {
 				`${mergeResult.stderr.trim() || "Local merge failed"}${dirtyNote}`,
 			);
 		}
-		const mergedHeadRes = await gitCli.exec(["rev-parse", "HEAD"], {
+		const mergedHeadRes = await gitCli.exec([...hardenedArgs, "rev-parse", "HEAD"], {
+			env: HARDENED_GIT_ENV,
 			timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
 		});
 		mergedCommit = mergedHeadRes.stdout.trim();
 		const ancestorCheck = await gitCli.exec(
-			["merge-base", "--is-ancestor", proposal.sourceRevision, mergedCommit],
-			{ timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
+			[...hardenedArgs, "merge-base", "--is-ancestor", proposal.sourceRevision, mergedCommit],
+			{ env: HARDENED_GIT_ENV, timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
 		);
 		if (ancestorCheck.exitCode !== 0) {
 			throw new WorkspaceProposalError(
@@ -148,7 +205,8 @@ export async function executeProposalMerge(input: {
 		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		if (await hasLandedInHead(gitCli, proposal.sourceRevision)) {
+		const landed = await hasLandedInHead(gitCli, hardenedArgs, proposal.sourceRevision);
+		if (landed) {
 			// The merge commit exists and only reading it back failed: recover() settles the claim.
 			logger.error("merge landed but could not be verified; recover() will settle it", {
 				error: message,
@@ -156,9 +214,20 @@ export async function executeProposalMerge(input: {
 			});
 			throw error;
 		}
-		const mergeHeadLeft = abortIncomplete || (await hasMergeHead(gitCli));
-		const restoreStatus: DeploymentProposalStatus = mergeHeadLeft ? "failed" : "approved";
-		await coding.transitionProposal(claimed.id, restoreStatus).catch(() => undefined);
+		let restoreStatus: DeploymentProposalStatus = "failed";
+		if (!abortIncomplete) {
+			const checkoutState = await assessMergeCheckoutState(gitCli, hardenedArgs);
+			if (checkoutState === "clean") {
+				restoreStatus = "approved";
+			}
+		}
+		await coding.transitionProposal(claimed.id, restoreStatus).catch((transitionErr) => {
+			logger.error("failed to restore proposal status after merge failure", {
+				error: transitionErr instanceof Error ? transitionErr.message : String(transitionErr),
+				proposalId: claimed.id,
+				restoreStatus,
+			});
+		});
 		await auditRecord({
 			action: "workspace.proposal.merge",
 			actorId: requestedBy,
@@ -173,7 +242,7 @@ export async function executeProposalMerge(input: {
 			result: "failed",
 			targetId: claimed.id,
 			targetKind: "coding-proposal",
-		});
+		}).catch(() => undefined);
 		throw error;
 	}
 
