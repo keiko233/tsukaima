@@ -97,6 +97,7 @@ function LoginPage() {
 								<Input
 									size="lg"
 									autoComplete="current-password"
+									invalid={errorText !== null}
 									onValueChange={setPassword}
 									type="password"
 									value={password}
