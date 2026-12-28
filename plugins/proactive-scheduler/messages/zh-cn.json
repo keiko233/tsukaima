@@ -4,6 +4,7 @@
 	"plugin_summary": "在你定的上限内主动发消息",
 	"plugin_description": "持久化提醒、跟进推动和受策略约束的主动消息。",
 	"status_line_counts": "已发 {delivered} 条，待发 {pending} 条",
+	"status_line_disabled": "还没开始主动发消息，进去打开",
 	"status_line_host_missing": "主程序调度服务不可用",
 	"status_line_startup_failed": "主动消息服务启动失败",
 	"metric_decisions": "决策数",

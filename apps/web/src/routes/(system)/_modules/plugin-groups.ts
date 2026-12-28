@@ -244,7 +244,9 @@ export function pluginStatusPresentation(plugin: PluginRow): StatusPresentation 
 			return { state: "wait", label: m.plugins_badge_signin_needed() };
 		case "disabled":
 		case "status_disabled":
-			return { state: "off", label: m.plugins_badge_off() };
+			return plugin.id === "proactive-scheduler"
+				? null
+				: { state: "off", label: m.plugins_badge_off() };
 		case "candidates_pending":
 			return {
 				state: "wait",
@@ -362,6 +364,7 @@ export function pluginListLine(plugin: PluginRow, bound?: PluginI18n | null): st
 			}
 			return summary;
 		case "proactive-scheduler":
+			if (code === "disabled") return text("status_line_disabled") ?? summary;
 			if (code === "host_requirements_missing") {
 				return text("status_line_host_missing") ?? summary;
 			}

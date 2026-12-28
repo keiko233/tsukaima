@@ -4,6 +4,7 @@
 	"plugin_summary": "Starts conversations within your limits",
 	"plugin_description": "Durable reminders, follow-up nudges, and policy-gated proactive messages.",
 	"status_line_counts": "{delivered} sent, {pending} pending",
+	"status_line_disabled": "Not sending proactive messages yet — open to turn on",
 	"status_line_host_missing": "Host scheduler service is unavailable",
 	"status_line_startup_failed": "Could not start proactive scheduler",
 	"metric_decisions": "Decisions",
