@@ -161,7 +161,7 @@ const { ProviderKeyField } = await import("./provider-key-field.tsx");
 const { ModelUseInspector } = await import("./model-use-inspector.tsx");
 const { searchSettingsEntries, searchSettingsPages } = await import("./settings-search-index.ts");
 const { friendlyProviderName, modelOptionLabel } = await import(
-	"../../_modules/policy/conversation-policy-fields.tsx"
+	"../../_modules/policy/model-options.ts"
 );
 
 function makeProfile(overrides: Partial<AiProviderProfilePublic> = {}): AiProviderProfilePublic {

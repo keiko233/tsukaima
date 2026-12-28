@@ -25,7 +25,7 @@ import {
 	parseModelSelectionKey,
 	THINKING_LEVELS,
 	thinkingLevelLabel,
-} from "../../../_modules/policy/conversation-policy-fields";
+} from "../../../_modules/policy/model-options";
 import {
 	detectPacePreset,
 	PACE_PRESETS,

@@ -140,6 +140,7 @@ const { formatDurationLabel, formatLiveTimer } = await import("./transcript-dens
 const { TranscriptMessageRow } = await import("./message-row");
 const { LazyTranscriptLedger, TranscriptLedger } = await import("./transcript-ledger");
 const { computeTranscriptDayDividers } = await import("./transcript");
+const { buildDisplayRows, parseAssistant, sameSender } = await import("./transcript-parse");
 const { mapTimeline } = await import("@/lib/tanstack-ai/tsukaima-messages");
 
 function meta(overrides: Partial<Record<string, unknown>> = {}) {
@@ -656,5 +657,66 @@ describe("Transcript active running segment (C14)", () => {
 		);
 		expect(html).toContain("Thinking · coding-model");
 		expect(html).not.toContain("[object Object]");
+	});
+});
+
+describe("transcript-parse helpers (moved from message-list.test.tsx)", () => {
+	test("folds the standalone phase activity into the active live assistant row", () => {
+		const user = {
+			createdAt: new Date("2026-01-01T00:00:01.000Z"),
+			id: "u1",
+			metadata: meta(),
+			parts: [{ content: "hello", type: "text" }],
+			role: "user",
+		} as UIMessage;
+		const assistant = {
+			createdAt: new Date("2026-01-01T00:00:02.000Z"),
+			id: "live:seg-1",
+			metadata: meta({ senderKind: "assistant", senderDisplayName: "" }),
+			parts: [
+				{ activityType: TSUKAIMA_ACTIVITY.answer, content: {}, type: "activity" },
+				{ content: "streaming answer", type: "text" },
+			],
+			role: "assistant",
+		} as UIMessage;
+		const phase = {
+			createdAt: new Date("2026-01-01T00:00:02.000Z"),
+			id: "activity:session-1:phase",
+			parts: [
+				{
+					activityType: TSUKAIMA_ACTIVITY.phase,
+					content: { phase: "thinking", settled: false, startedAtMs: 1_000 },
+					type: "activity",
+				},
+			],
+			role: "activity",
+		} as UIMessage;
+		const { rows, phase: folded } = buildDisplayRows(
+			[user, assistant, phase],
+			"session-1",
+			true,
+			false,
+		);
+		expect(rows).toHaveLength(2);
+		expect(rows.some((row) => row.message.id === "activity:session-1:phase")).toBe(false);
+		expect(folded).toMatchObject({ phase: "thinking", settled: false });
+		expect(rows[1]?.active).toBe(true);
+		expect(sameSender(user, assistant)).toBe(false);
+	});
+
+	test("splits trailing live text as answer without an explicit answer marker", () => {
+		const assistant = {
+			createdAt: new Date("2026-01-01T00:00:02.000Z"),
+			id: "live:seg-stream",
+			metadata: meta({ senderKind: "assistant", senderDisplayName: "" }),
+			parts: [
+				{ content: "thinking step", type: "thinking" },
+				{ content: "Live streamed reply", type: "text" },
+			],
+			role: "assistant",
+		} as UIMessage;
+		const parsed = parseAssistant(assistant);
+		expect(parsed.process[0]?.thinking).toBe("thinking step");
+		expect(parsed.answerText).toBe("Live streamed reply");
 	});
 });

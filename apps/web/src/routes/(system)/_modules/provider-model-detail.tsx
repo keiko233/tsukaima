@@ -20,7 +20,7 @@ import {
 	SelectValue,
 } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
-import { thinkingLevelLabel } from "../../_modules/policy/conversation-policy-fields";
+import { thinkingLevelLabel } from "../../_modules/policy/model-options";
 
 export function modelTypeLabel(type: AiProviderModelType): string {
 	switch (type) {

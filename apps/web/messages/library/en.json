@@ -56,7 +56,6 @@
 	"library_media_filtered_empty_body": "Try changing or clearing the current filters.",
 	"library_media_clear_filters": "Clear filters",
 	"library_media_error_title": "Could not load media",
-	"library_media_error_retry": "Retry",
 	"library_media_load_more": "Load more",
 	"library_media_loading": "Loading media",
 	"library_media_today": "Today",

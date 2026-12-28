@@ -123,7 +123,7 @@ function RealtimeCopilotPanelView(props: {
 				ref={session.canvasRef}
 				aria-hidden="true"
 				className={cn(
-					"aspect-video w-full rounded-lg border border-border bg-black",
+					"aspect-video w-full rounded-lg border border-border bg-ink",
 					!showVideo && "hidden",
 				)}
 			/>

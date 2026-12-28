@@ -51,6 +51,7 @@ mock.module("@/lib/toast", () => ({
 }));
 
 mock.module("@/lib/api", () => ({
+	client: {},
 	orpc: {
 		admin: {
 			hygiene: {

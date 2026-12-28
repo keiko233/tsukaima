@@ -1,13 +1,13 @@
 "use client";
 
-import { cn, usePluginI18n, usePluginNavigation, usePluginRpc } from "@tsukaima/sdk/ui";
+import { Button, cn, usePluginI18n, usePluginNavigation, usePluginRpc } from "@tsukaima/sdk/ui";
 import { CheckCircle2, FolderOpen, Layers, Settings2, Tag, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { type PackRow, rpcName, type StatsRow, STICKER_SIDEBAR_SYNC_EVENT } from "./ui-types.ts";
 
 function navItemClass(active: boolean): string {
 	return cn(
-		"group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
+		"group flex h-auto w-full justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-normal",
 		active
 			? "bg-sunk font-medium text-ink"
 			: "text-muted-foreground hover:bg-hover hover:text-ink",
@@ -69,8 +69,10 @@ export function StickerSidebar() {
 					{t.t("sidebar_workspace")}
 				</div>
 				<div className="space-y-0.5">
-					<button
+					<Button
 						type="button"
+						variant="ghost"
+						size="sm"
 						className={navItemClass(activePanel === "library" && activeSubView === "")}
 						onClick={() => navigateTo("library", "")}
 					>
@@ -81,10 +83,12 @@ export function StickerSidebar() {
 								{stats.items}
 							</span>
 						) : null}
-					</button>
+					</Button>
 
-					<button
+					<Button
 						type="button"
+						variant="ghost"
+						size="sm"
 						className={navItemClass(activePanel === "candidates")}
 						onClick={() => navigateTo("candidates")}
 					>
@@ -95,25 +99,29 @@ export function StickerSidebar() {
 								{pendingCount}
 							</span>
 						) : null}
-					</button>
+					</Button>
 
-					<button
+					<Button
 						type="button"
+						variant="ghost"
+						size="sm"
 						className={navItemClass(activePanel === "import")}
 						onClick={() => navigateTo("import")}
 					>
 						<Upload className="size-3.5 shrink-0 opacity-75" />
 						<span className="min-w-0 flex-1 truncate">{t.t("panel_import")}</span>
-					</button>
+					</Button>
 
-					<button
+					<Button
 						type="button"
+						variant="ghost"
+						size="sm"
 						className={navItemClass(activePanel === "settings")}
 						onClick={() => navigateTo("settings")}
 					>
 						<Settings2 className="size-3.5 shrink-0 opacity-75" />
 						<span className="min-w-0 flex-1 truncate">{t.t("panel_settings")}</span>
-					</button>
+					</Button>
 				</div>
 			</div>
 
@@ -127,22 +135,26 @@ export function StickerSidebar() {
 					</span>
 				</div>
 				<div className="space-y-0.5">
-					<button
+					<Button
 						type="button"
+						variant="ghost"
+						size="sm"
 						className={navItemClass(activePanel === "library" && activeSubView === "uncategorized")}
 						onClick={() => navigateTo("library", "uncategorized")}
 					>
 						<Tag className="size-3.5 shrink-0 opacity-70" />
 						<span className="min-w-0 flex-1 truncate">{t.t("sidebar_uncategorized")}</span>
-					</button>
+					</Button>
 
 					{packs.map((pack) => {
 						const targetSubView = `pack:${pack.id}`;
 						const isActive = activePanel === "library" && activeSubView === targetSubView;
 						return (
-							<button
+							<Button
 								key={pack.id}
 								type="button"
+								variant="ghost"
+								size="sm"
 								className={navItemClass(isActive)}
 								onClick={() => navigateTo("library", targetSubView)}
 							>
@@ -157,7 +169,7 @@ export function StickerSidebar() {
 								<span className="font-mono text-xs tabular-nums text-muted-foreground">
 									{pack.itemCount}
 								</span>
-							</button>
+							</Button>
 						);
 					})}
 				</div>

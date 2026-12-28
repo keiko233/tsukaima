@@ -20,7 +20,7 @@ import {
 	modelOptionLabel,
 	modelSelectionKey,
 	parseModelSelectionKey,
-} from "../../_modules/policy/conversation-policy-fields";
+} from "../../_modules/policy/model-options";
 import {
 	formatCallsCount,
 	formatFallbackSummary,

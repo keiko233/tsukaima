@@ -223,16 +223,18 @@ export function ModelGroupSection({
 	if (!collapsible) return <div>{children}</div>;
 	return (
 		<div>
-			<button
+			<Button
 				type="button"
+				variant="ghost"
+				size="sm"
 				aria-expanded={!collapsed}
-				className="flex w-full items-center gap-2 border-t border-border py-2 text-start text-sm font-medium text-muted-foreground hover:text-ink"
+				className="w-full justify-start rounded-none border-t border-border px-0 py-2 text-start text-sm font-medium text-muted-foreground hover:text-ink"
 				onClick={onToggle}
 			>
 				{collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
 				<span className="min-w-0 flex-1 truncate">{group.label}</span>
 				<span>{group.models.length}</span>
-			</button>
+			</Button>
 			{collapsed ? null : children}
 		</div>
 	);
