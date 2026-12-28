@@ -59,29 +59,32 @@ export function CodeBlock({
 	};
 
 	return (
-		<div {...rest} className={cn("relative min-w-0", className)}>
+		<div
+			{...rest}
+			className={cn("flex min-w-0 items-start overflow-hidden rounded-md bg-sunk", className)}
+		>
 			<pre
 				ref={preRef}
 				aria-label={label}
 				tabIndex={scrollable ? 0 : undefined}
 				style={{ maxHeight }}
 				className={cn(
-					"overflow-auto rounded-md bg-sunk p-3 font-mono text-xs text-ink-soft",
+					"min-w-0 flex-1 overflow-auto p-3 font-mono text-xs text-ink-soft",
 					wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
-					copyable && "pe-11",
-					"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+					"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 				)}
 			>
 				<code>{code}</code>
 			</pre>
 			{copyable ? (
-				<IconButton
-					size="sm"
-					label={copied ? t("copied") : t("copy")}
-					icon={copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-					onClick={() => void handleCopy()}
-					className="absolute top-1.5 end-1.5"
-				/>
+				<div className="shrink-0 p-1.5 ps-0">
+					<IconButton
+						size="sm"
+						label={copied ? t("copied") : t("copy")}
+						icon={copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+						onClick={() => void handleCopy()}
+					/>
+				</div>
 			) : null}
 		</div>
 	);

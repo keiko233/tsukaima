@@ -482,6 +482,8 @@ describe("Meter, KeyValue, EmptyState, ErrorState, Banner, Skeleton, Avatar, Cod
 		expect(code).toContain("bg-sunk");
 		expect(code).toContain("const x = 1;");
 		expect(code).toContain('aria-label="Copy code"');
+		expect(code).toContain("flex min-w-0 items-start");
+		expect(code).not.toContain("absolute top-1.5 end-1.5");
 
 		const split = renderToString(
 			<Resizable orientation="horizontal">

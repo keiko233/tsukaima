@@ -39,7 +39,8 @@ describe("CodeBlock", () => {
 		const wrapped = renderToStaticMarkup(<CodeBlock code="long single line" wrap copyable />);
 		expect(wrapped).toContain("whitespace-pre-wrap");
 		expect(wrapped).toContain("break-words");
-		expect(wrapped).toContain("pe-11");
+		expect(wrapped).toContain("min-w-0 flex-1");
+		expect(wrapped).not.toContain("absolute top-1.5 end-1.5");
 
 		const plain = renderToStaticMarkup(<CodeBlock code="const x = 1;" copyable />);
 		expect(plain).toContain("whitespace-pre ");
