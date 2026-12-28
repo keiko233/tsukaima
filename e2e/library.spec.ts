@@ -628,7 +628,9 @@ test.describe("v2 library desktop", () => {
 		await page.keyboard.press("Escape");
 		await expect(sendDialog).toHaveCount(0);
 
-		await page.getByRole("button", { name: "Delete" }).click();
+		// P-LB-16: Delete lives in the overflow menu after Favorite and panel toggle.
+		await page.getByRole("button", { name: "More actions" }).click();
+		await page.getByRole("menuitem", { name: "Delete" }).click();
 		await expect(page.getByText("Delete 1 file?")).toBeVisible();
 		await page.getByRole("button", { name: "Delete 1 file" }).click();
 
@@ -825,6 +827,11 @@ test.describe("v2 library compact (390px touch)", () => {
 			new URL("/library/media/syn-media-1", (await readStackRuntime()).webUrl).toString(),
 		);
 		await expect(page.getByRole("button", { name: "Back to media" })).toBeVisible();
+		// P-LB-16: On compact, prev/next sit on the sides of the stage, not inside the header.
+		await expect(page.locator("header").getByRole("button", { name: "Next item" })).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "Next item" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Previous item" })).toBeVisible();
 		expect(await hasHorizontalOverflow(page)).toBe(false);
+		await maybeShot(page, "media-detail-mobile-en-light.png");
 	});
 });
