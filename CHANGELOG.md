@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.72.1] - 2026-12-28
+
+### Fixed
+- ui: restore toast animations and stacked spacing (#486) (84f8b9c3)
+
 ## [0.72.0] - 2026-12-28
 
 ### Added
