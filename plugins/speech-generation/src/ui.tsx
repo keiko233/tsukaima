@@ -98,26 +98,30 @@ function SpeechOverviewPanel() {
 
 	return (
 		<PluginPage description={t.t("plugin_description")} title={t.t("panel_overview_title")}>
-			<StatGrid
-				items={[
-					{
-						label: t.t("backends_heading"),
-						value: backends.filter((b) => b.enabled).length,
-					},
-					{ label: t.t("profiles_heading"), value: profiles.length },
-					{
-						label: t.t("config_auto_reply_mode"),
-						value: snapshot?.autoReplyMode ?? "off",
-					},
-					{
-						label: t.t("stat_conversation_overrides"),
-						value: bindings.length,
-					},
-				]}
-			/>
+			<PluginSection>
+				<div className="p-4">
+					<StatGrid
+						items={[
+							{
+								label: t.t("backends_heading"),
+								value: backends.filter((b) => b.enabled).length,
+							},
+							{ label: t.t("profiles_heading"), value: profiles.length },
+							{
+								label: t.t("config_auto_reply_mode"),
+								value: snapshot?.autoReplyMode ?? "off",
+							},
+							{
+								label: t.t("stat_conversation_overrides"),
+								value: bindings.length,
+							},
+						]}
+					/>
+				</div>
+			</PluginSection>
 
 			<PluginSection title={t.t("backends_heading")}>
-				<div className="grid gap-2 sm:grid-cols-2">
+				<div className="grid gap-2 p-4 sm:grid-cols-2">
 					{backends.map((backend) => (
 						<div
 							key={backend.id}
@@ -214,15 +218,18 @@ function SpeechSettingsPanel() {
 				</Button>
 			</div>
 			<PluginSection title={t.t("panel_settings_title")}>
-				<PluginConfigForm
-					saving={panel.config.saving}
-					schema={schema}
-					secretKeys={panel.plugin.secretKeys}
-					secretsSet={panel.config.secretsSet}
-					translate={(key) => t.t(key)}
-					value={panel.config.value}
-					onSave={panel.config.save}
-				/>
+				<div className="p-4">
+					<PluginConfigForm
+						name={t.t("plugin_name")}
+						saving={panel.config.saving}
+						schema={schema}
+						secretKeys={panel.plugin.secretKeys}
+						secretsSet={panel.config.secretsSet}
+						translate={(key) => t.t(key)}
+						value={panel.config.value}
+						onSave={panel.config.save}
+					/>
+				</div>
 			</PluginSection>
 		</PluginPage>
 	);

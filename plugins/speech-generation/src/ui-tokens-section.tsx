@@ -5,6 +5,7 @@ import {
 	Alert,
 	Button,
 	CodeBlock,
+	ConfirmDialog,
 	Input,
 	PluginSection,
 	usePluginI18n,
@@ -31,6 +32,7 @@ export function SpeechStreamTokensSection(props: { readonly realtimeStreamPath: 
 	const [nameDraft, setNameDraft] = useState("");
 	const [issuing, setIssuing] = useState(false);
 	const [newlyCreated, setNewlyCreated] = useState<MachineTokenCreated | null>(null);
+	const [revokeTarget, setRevokeTarget] = useState<MachineTokenSummary | null>(null);
 
 	const loadTokens = useCallback(async () => {
 		try {
@@ -65,28 +67,24 @@ export function SpeechStreamTokensSection(props: { readonly realtimeStreamPath: 
 	};
 
 	const revokeToken = async (tokenId: string) => {
-		try {
-			await rpc.call(SPEECH_TOKENS_REVOKE_RPC, { tokenId });
-			if (newlyCreated?.token.id === tokenId) setNewlyCreated(null);
-			await loadTokens();
-			toast.info(t.t("stream_token_revoked_toast"));
-		} catch (error) {
-			toast.error(t.t("stream_token_action_failed"), formatError(error));
-		}
+		await rpc.call(SPEECH_TOKENS_REVOKE_RPC, { tokenId });
+		if (newlyCreated?.token.id === tokenId) setNewlyCreated(null);
+		await loadTokens();
+		toast.info(t.t("stream_token_revoked_toast"));
 	};
 
 	const wsPath = props.realtimeStreamPath ?? "/ws/plugins/speech-generation/stream";
 
 	return (
 		<PluginSection title={t.t("stream_tokens_heading")}>
-			<div className="space-y-3">
+			<div className="space-y-3 p-4">
 				<p className="text-xs text-muted-foreground">{t.t("stream_tokens_subheading")}</p>
 				<div className="rounded-sm border border-border bg-sunk px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
 					{t.t("stream_endpoint_label")}: <span className="text-ink">{wsPath}</span>
 				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					<Input className="max-w-xs text-xs" placeholder={t.t("stream_token_name_placeholder")} value={nameDraft} onValueChange={setNameDraft} />
-					<Button variant="primary" disabled={issuing || nameDraft.trim().length === 0} size="sm" onClick={() => void issueToken()}>
+					<Button variant="primary" loading={issuing} disabled={nameDraft.trim().length === 0} size="sm" onClick={() => void issueToken()}>
 						<KeyRound className="size-3.5" />
 						{t.t("stream_token_issue_button")}
 					</Button>
@@ -104,27 +102,43 @@ export function SpeechStreamTokensSection(props: { readonly realtimeStreamPath: 
 				{tokens.length === 0 ? (
 					<p className="text-xs text-muted-foreground">{t.t("stream_tokens_empty")}</p>
 				) : (
-					<div className="space-y-1.5">
+					<ul className="divide-y divide-border rounded-lg border border-border bg-background">
 						{tokens.map((tok) => (
-							<div
+							<li
 								key={tok.id}
-								className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-1.5 text-xs"
+								className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
 							>
 								<div>
-									<span className="font-medium">{tok.name}</span>{" "}
+									<span className="font-medium text-ink">{tok.name}</span>{" "}
 									<code className="font-mono text-xs text-muted-foreground">
 										({tok.tokenPrefix}… · {tok.scopes.join(", ")})
 									</code>
 								</div>
-								<Button size="sm" variant="ghost" onClick={() => void revokeToken(tok.id)}>
+								<Button size="sm" variant="danger" onClick={() => setRevokeTarget(tok)}>
 									<Trash2 className="size-3.5" />
 									{t.t("stream_token_revoke_button")}
 								</Button>
-							</div>
+							</li>
 						))}
-					</div>
+					</ul>
 				)}
 			</div>
+
+			<ConfirmDialog
+				open={revokeTarget !== null}
+				onOpenChange={(open) => {
+					if (!open) setRevokeTarget(null);
+				}}
+				title={t.t("stream_token_revoke_title", { name: revokeTarget?.name ?? "" })}
+				description={t.t("stream_token_revoke_description")}
+				confirmLabel={t.t("stream_token_revoke_confirm")}
+				confirmIcon={<Trash2 />}
+				labels={{ cancel: t.t("profiles_delete_cancel") }}
+				onConfirm={async () => {
+					if (revokeTarget === null) return;
+					await revokeToken(revokeTarget.id);
+				}}
+			/>
 		</PluginSection>
 	);
 }
