@@ -24,6 +24,32 @@ const mockMessages: Record<string, (...args: never[]) => string> = {
 		settings_sessions_preview_delta_heading: () => "Compared to saved",
 		settings_sessions_preview_delta_slower: ({ seconds }: Record<string, string>) =>
 			`Starts ${seconds}s slower than saved`,
+		settings_sessions_preview_sec_tick: ({ seconds }: Record<string, string>) => `${seconds}s`,
+		settings_sessions_builtin_value: ({ value }: Record<string, string>) => `Built in: ${value}`,
+		settings_sessions_more_when_to_speak: () => "More when to speak",
+		settings_sessions_more_pace: () => "More pace",
+		settings_sessions_more_interruptions: () => "Interruptions",
+		settings_sessions_more_memory: () => "More memory and context",
+		settings_sessions_more_expression: () => "More expression",
+		settings_sessions_quiet_to: () => "to",
+		settings_sessions_private_hint: () => "Choose which direct chats get replies",
+		settings_sessions_rate_limit_hint: () => "Extra messages queue; none are dropped",
+		settings_sessions_burst_settle_hint: () => "How long to wait after the last message",
+		settings_sessions_burst_max_wait_hint: () => "Reply starts here even if they keep typing",
+		settings_sessions_send_interval_hint: () => "Pause between consecutive bubbles",
+		chats_behaviour_speak_off: () => "Only when mentioned",
+		chats_behaviour_speak_throttled: () => "Balanced",
+		chats_behaviour_speak_always: () => "Every message",
+		access_open: () => "Open",
+		access_allowlist: () => "Allowlist only",
+		access_disabled: () => "Disabled",
+		chats_policy_unit_times: () => "times",
+		chats_policy_unit_seconds: () => "s",
+		policy_recent_activity: () => "In groups",
+		policy_recent_activity_hint: () => "Always responds when mentioned",
+		policy_private_access: () => "In direct chats",
+		policy_rate_limit: () => "Replies per minute",
+		policy_quiet_hours: () => "Quiet hours",
 		settings_sessions_preview_heading: () => "Two messages in a row",
 		settings_sessions_preview_illustration: () => "Illustration",
 		settings_sessions_preview_msg1: () => "First",
@@ -72,8 +98,10 @@ const {
 	matchesPolicySearch,
 } = await import("./policy-defaults-helpers.ts");
 const { PolicyPreviewPanel } = await import("./policy-preview-panel.tsx");
+const { PolicyGroupCard } = await import("./policy-group-card.tsx");
 const { PromptEditorView } = await import("./prompt-editor-view.tsx");
 const { PersonasListColumn } = await import("./personas-list-column.tsx");
+const { fieldsForGroup } = await import("../../_modules/policy/field-catalog");
 
 describe("policy defaults helpers", () => {
 	test("detects and applies compaction presets", () => {
@@ -171,6 +199,39 @@ describe("policy preview panel", () => {
 		expect(html).toContain("Illustration");
 		expect(html).toContain("Unaffected sessions");
 		expect(html).toContain("Weekend Group");
+		expect(html).toContain(">0s<");
+	});
+});
+
+describe("policy group card (SettingsPolicy board)", () => {
+	test("renders segmented controls and built-in marker when differing from default", () => {
+		const modifiedPolicy = {
+			...defaultConversationPolicy,
+			pacing: {
+				...defaultConversationPolicy.pacing,
+				maxRepliesPerMinute: 12,
+			},
+		};
+		const common = fieldsForGroup("whenToSpeak").filter((field) => field.common === true);
+		const html = renderToStaticMarkup(
+			<PolicyGroupCard
+				group={{ id: "whenToSpeak", label: () => "When to speak" }}
+				common={common}
+				morePace={[]}
+				interruptions={[]}
+				draft={modifiedPolicy}
+				showCompactionPreset={false}
+				forceOpen={false}
+				disabled={false}
+				onChange={() => {}}
+				onSwitchImmediate={() => {}}
+				modifiedText={(field, baseValue) => `Built in: ${formatBuiltinValue(field, baseValue)}`}
+			/>,
+		);
+		expect(html).toContain('role="radiogroup"');
+		expect(html).toContain("Only when mentioned");
+		expect(html).toContain("Allowlist only");
+		expect(html).toContain(`Built in: ${defaultConversationPolicy.pacing.maxRepliesPerMinute} times`);
 	});
 });
 

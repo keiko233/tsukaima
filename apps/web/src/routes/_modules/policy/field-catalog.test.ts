@@ -16,8 +16,15 @@ const chatsZhMessages = JSON.parse(
 	readFileSync(resolve(import.meta.dir, "../../../../messages/chats/zh-cn.json"), "utf8"),
 ) as Record<string, string>;
 
-const ALL_EN = { ...enMessages, ...chatsEnMessages };
-const ALL_ZH = { ...zhMessages, ...chatsZhMessages };
+const settingsEnMessages = JSON.parse(
+	readFileSync(resolve(import.meta.dir, "../../../../messages/settings/en.json"), "utf8"),
+) as Record<string, string>;
+const settingsZhMessages = JSON.parse(
+	readFileSync(resolve(import.meta.dir, "../../../../messages/settings/zh-cn.json"), "utf8"),
+) as Record<string, string>;
+
+const ALL_EN = { ...enMessages, ...chatsEnMessages, ...settingsEnMessages };
+const ALL_ZH = { ...zhMessages, ...chatsZhMessages, ...settingsZhMessages };
 
 mock.module("@/paraglide/messages", () => ({
 	m: new Proxy(
