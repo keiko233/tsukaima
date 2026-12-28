@@ -1,8 +1,5 @@
 import {
 	allocateModelToolNames,
-	createPluginContext,
-	hasPermission,
-	LocalStorageBridge,
 	providerSafeToolName,
 	resolveToolName,
 	resolveToolPolicy,
@@ -18,14 +15,12 @@ import {
 	type PluginVideoGenerateRequest,
 	type PluginVideoJobHandle,
 	type PluginVideoJobStatus,
-	type PluginEvents,
 	type PluginManifest,
 	type PluginModelCompleteRequest,
 	type PluginModelCompleteResult,
 	type PluginModelInfo,
 	type PluginModelProvider,
 	type PluginModelQuery,
-	type PluginSettingsApi,
 	type PluginTool,
 	type PluginToolInvocationResult,
 	type PluginUiRegistry,
@@ -58,17 +53,14 @@ import type { PluginStorageStore } from "./plugin-storage.ts";
 import type { PluginTaskService } from "./plugin-task-service.ts";
 import type { RequestService } from "./request-service.ts";
 import type { MigrationRegistry } from "@tsukaima/plugin-registry";
-import { createPluginDatabase } from "./plugin-scoped-database.ts";
-import { createPluginCacheBridge } from "./plugin-cache.ts";
-import { createPluginMediaBridge } from "./plugin-media.ts";
-import { createPluginSchedulesApi } from "./plugin-schedules.ts";
+import { buildPluginContext } from "./plugin-context-factory.ts";
+import { PluginLifecycleLock } from "./plugin-lifecycle-lock.ts";
 import { resolveImCallerContext } from "./im-caller-context.ts";
 import type { MediaService } from "./media-service.ts";
 import type { OutboundService } from "./outbound.ts";
 import { pluginInstallStates, type TsukaimaDatabase } from "@tsukaima/db";
 import { eq } from "drizzle-orm";
 import {
-	adaptPluginLogger,
 	loadPersistedPluginStates,
 	persistPluginLifecycleState,
 } from "./plugin-host-persistence.ts";
@@ -212,8 +204,7 @@ export class PluginHost {
 	readonly #storage: PluginStorageStore | undefined;
 	readonly #tasks: PluginTaskService | undefined;
 	readonly #lifecycle: PluginLifecycleManager;
-	/** Per-plugin async mutex serializing enable/disable/reload/recover/upgrade/uninstall. */
-	readonly #lifecycleLocks = new Map<string, Promise<void>>();
+	readonly #lifecycleLock = new PluginLifecycleLock();
 	#statesLoaded = false;
 
 	constructor(options: PluginHostOptions) {
@@ -1081,22 +1072,7 @@ export class PluginHost {
 	}
 
 	async #withPluginLock<T>(pluginId: string, operation: () => Promise<T>): Promise<T> {
-		const previous = this.#lifecycleLocks.get(pluginId) ?? Promise.resolve();
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const chained = previous.then(() => gate);
-		this.#lifecycleLocks.set(pluginId, chained);
-		await previous;
-		try {
-			return await operation();
-		} finally {
-			release();
-			if (this.#lifecycleLocks.get(pluginId) === chained) {
-				this.#lifecycleLocks.delete(pluginId);
-			}
-		}
+		return await this.#lifecycleLock.run(pluginId, operation);
 	}
 
 	/** Reads durable enabled state and reconciles the in-memory registry so disabled plugins never start. */
@@ -1262,128 +1238,36 @@ export class PluginHost {
 	}
 
 	#createContext(manifest: PluginManifest): PluginContext {
-		const pluginId = manifest.name;
-		const events: PluginEvents = {
-			emit: async (name, payload) => this.#hooks.emit(name, payload),
-			on: (name, handler) => {
-				if (name === "reply.transform" && !hasPermission(manifest.permissions, name)) {
-					this.#logger.warn("plugin lacks reply.transform permission; hook ignored", {
-						pluginId,
-					});
-					return () => {};
-				}
-				return this.#hooks.on(name, handler);
+		const runMode = this.#registry.get(manifest.name)?.runMode ?? "host";
+		return buildPluginContext(
+			{
+				audit: this.#audit,
+				bindings: this.#bindings,
+				cache: this.#cache,
+				channels: this.channels,
+				conversations: this.#conversations,
+				followUps: this.#followUps,
+				hooks: this.#hooks,
+				ingress: this.ingress,
+				isPluginStarted: (pluginId) => this.#started.includes(pluginId),
+				logger: this.#logger,
+				media: this.#media,
+				mediaLocalFileAllowedRoots: this.#options.mediaLocalFileAllowedRoots,
+				mediaStagingDir: this.#options.mediaStagingDir,
+				migrations: this.#migrations,
+				models: this.#models,
+				outbound: this.#outbound,
+				pluginDatabases: this.#pluginDatabases,
+				requests: this.#requests,
+				rpc: this.#rpc,
+				schedules: this.#schedules,
+				settings: this.settings,
+				statuses: this.#statuses,
+				storage: this.#storage,
+				tasks: this.#tasks,
 			},
-			transform: async (name, payload) => {
-				if (name === "reply.transform" && !hasPermission(manifest.permissions, name)) {
-					return payload;
-				}
-				return await this.#hooks.transform(name, payload);
-			},
-		};
-		const settings: PluginSettingsApi = {
-			get: async () => this.settings.read(pluginId),
-			onChange: (handler) =>
-				this.settings.onChange(pluginId, async (next) => {
-					if (!this.#started.includes(pluginId)) return;
-					await handler(next);
-				}),
-		};
-		const models = this.#models.forPlugin(pluginId);
-		const rpc = this.#rpc.forPlugin(pluginId);
-		const runMode = this.#registry.get(pluginId)?.runMode ?? "host";
-		const storage =
-			this.#storage?.bridge(pluginId, manifest.permissions) ?? new LocalStorageBridge();
-		const cache =
-			this.#cache === undefined
-				? undefined
-				: createPluginCacheBridge(this.#cache, pluginId, manifest.permissions);
-		const migrations =
-			this.#migrations === undefined
-				? undefined
-				: {
-						list: async () =>
-							(await this.#migrations!.list(pluginId)).map((migration) => ({
-								checksum: migration.checksum,
-								durationMs: migration.durationMs,
-								pluginId: migration.pluginId,
-								rollbackSql: migration.rollbackSql ?? null,
-								status: "applied" as const,
-								version: migration.version,
-							})),
-						rollback: async (options?: { readonly dryRun?: boolean }) =>
-							await this.#migrations!.rollbackPlugin(
-								pluginId,
-								options?.dryRun === undefined ? {} : { dryRun: options.dryRun },
-							),
-					};
-		const pluginDatabase =
-			runMode === "host" && manifest.migrations !== undefined
-				? this.#pluginDatabases?.get(pluginId)
-				: undefined;
-		const scopedDatabase =
-			pluginDatabase === undefined ? undefined : createPluginDatabase(pluginDatabase, pluginId);
-		const media =
-			this.#media !== undefined &&
-			(hasPermission(manifest.permissions, "media.read") ||
-				hasPermission(manifest.permissions, "media.write"))
-				? createPluginMediaBridge(this.#media, pluginId, manifest.permissions, {
-						...(this.#options.mediaLocalFileAllowedRoots === undefined
-							? {}
-							: { localFileAllowedRoots: this.#options.mediaLocalFileAllowedRoots }),
-						...(this.#options.mediaStagingDir === undefined
-							? {}
-							: { stagingDir: this.#options.mediaStagingDir }),
-					})
-				: undefined;
-		const tasks = this.#tasks?.apiFor(pluginId, manifest.permissions);
-		const conversations = this.#conversations?.forPlugin(pluginId, manifest.permissions);
-		const followUps =
-			this.#followUps !== undefined && hasPermission(manifest.permissions, "followups.read")
-				? this.#followUps.forPlugin(pluginId)
-				: undefined;
-		const schedules =
-			this.#schedules !== undefined &&
-			hasPermission(manifest.permissions, "schedules.create") &&
-			hasPermission(manifest.permissions, "conversation.read")
-				? createPluginSchedulesApi(this.#schedules, pluginId, async (conversationId) => {
-						const conversation = await this.#conversations
-							?.forPlugin(pluginId, manifest.permissions)
-							.get(conversationId);
-						return conversation !== undefined;
-					})
-				: undefined;
-		const outbound = this.#outbound?.forPlugin(pluginId, manifest.permissions);
-		const ingress = this.ingress.bridgeFor(pluginId, manifest.permissions);
-		return createPluginContext({
-			...(ingress === undefined ? {} : { ingress }),
-			channels: this.channels,
-			...(outbound === undefined ? {} : { outbound }),
-			storage,
-			...(cache === undefined ? {} : { cache }),
-			...(tasks === undefined ? {} : { tasks }),
-			...(conversations === undefined ? {} : { conversations }),
-			...(followUps === undefined ? {} : { followUps }),
-			...(schedules === undefined ? {} : { schedules }),
-			...(migrations === undefined ? {} : { migrations }),
-			...(scopedDatabase === undefined ? {} : { database: scopedDatabase }),
-			...(media === undefined ? {} : { media }),
-			dependencies: {
-				get: <T = unknown>(key: string): T | undefined => this.#bindings.get(key) as T | undefined,
-			},
-			events,
-			grantedPermissions: manifest.permissions,
-			logger: adaptPluginLogger(this.#logger, `tsukaima::plugin::${pluginId}`),
 			manifest,
-			models,
-			pluginId,
-			onStatus: (status) => {
-				this.#statuses.set(pluginId, status);
-			},
-			rpc,
-			requests: { persist: async (request) => this.#requests.persist(request) },
-			settings,
-			audit: { record: async (entry: AuditEntry) => this.#audit(entry) },
-		});
+			runMode,
+		);
 	}
 }
