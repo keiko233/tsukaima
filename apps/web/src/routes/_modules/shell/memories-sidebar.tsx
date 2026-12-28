@@ -7,6 +7,7 @@ import type { MemoryScope } from "@tsukaima/contracts";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+import { PENDING_MEMORY_BADGE_CAP, formatPendingMemoryBadge } from "./pending-badge";
 
 const SCOPE_ITEMS: readonly { readonly icon: typeof Globe; readonly scope: MemoryScope }[] = [
 	{ icon: Globe, scope: "global" },
@@ -22,7 +23,9 @@ export function MemoriesSidebar({ onNavigate }: { readonly onNavigate: () => voi
 			state.location.search as { readonly scope?: string; readonly status?: string },
 	});
 	const pendingQuery = useQuery(
-		orpc.admin.memory.list.queryOptions({ input: { limit: 50, status: "pending" } }),
+		orpc.admin.memory.list.queryOptions({
+			input: { limit: PENDING_MEMORY_BADGE_CAP + 1, status: "pending" },
+		}),
 	);
 	const pendingCount = pendingQuery.data?.length ?? 0;
 	const activeScope = search.scope ?? "";
@@ -66,7 +69,7 @@ export function MemoriesSidebar({ onNavigate }: { readonly onNavigate: () => voi
 							<span className="min-w-0 flex-1 truncate">{m.memories_sidebar_pending()}</span>
 							{pendingCount > 0 ? (
 								<span className="rounded-full bg-amber/15 px-1.5 font-mono text-[10.5px] text-amber tabular-nums">
-									{pendingCount}
+									{formatPendingMemoryBadge(pendingCount)}
 								</span>
 							) : null}
 						</Link>

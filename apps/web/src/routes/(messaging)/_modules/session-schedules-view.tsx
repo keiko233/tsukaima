@@ -3,12 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, Pause, Play, X } from "lucide-react";
+import { useState } from "react";
 import type { ScheduleSummary } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 
 function statusLabel(status: ScheduleSummary["status"]): string {
 	switch (status) {
@@ -28,6 +30,7 @@ function statusLabel(status: ScheduleSummary["status"]): string {
 export function SessionSchedulesView({ sessionId }: { readonly sessionId: string }) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const [cancelTarget, setCancelTarget] = useState<string | undefined>();
 	const schedules = useQuery(
 		orpc.admin.schedules.list.queryOptions({ input: { limit: 100, sessionId } }),
 	);
@@ -59,6 +62,7 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 			onError: (error) =>
 				toast.error(m.tasks_action_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
+				setCancelTarget(undefined);
 				toast.success(m.tasks_cancelled());
 				await invalidate();
 			},
@@ -125,7 +129,7 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 										size="iconSm"
 										variant="ghost"
 										aria-label={m.tasks_cancel()}
-										onClick={() => cancel.mutate({ confirm: true, scheduleId: schedule.id })}
+										onClick={() => setCancelTarget(schedule.id)}
 									>
 										<X className="size-3" />
 									</Button>
@@ -142,6 +146,19 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 					</div>
 				))
 			)}
+			<ConfirmDialog
+				open={cancelTarget !== undefined}
+				onOpenChange={(open) => {
+					if (!open) setCancelTarget(undefined);
+				}}
+				title={m.tasks_cancel()}
+				description={m.tasks_cancel_confirm()}
+				actionLabel={m.tasks_cancel()}
+				loading={cancel.isPending}
+				onConfirm={() => {
+					if (cancelTarget !== undefined) cancel.mutate({ confirm: true, scheduleId: cancelTarget });
+				}}
+			/>
 		</div>
 	);
 }

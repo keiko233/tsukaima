@@ -229,7 +229,7 @@ export function TasksSidebar({
 					variant="outline"
 					onClick={() => {
 						onNavigate();
-						void navigate({ to: "/tasks" });
+						void navigate({ search: { create: true, tab: "schedules" }, to: "/tasks" });
 					}}
 				>
 					<Plus className="size-3" />
@@ -567,7 +567,18 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 export function TasksIndexPage() {
 	const navigate = useNavigate();
 	const search = useSearch({ from: "/(tasks)/tasks/" });
-	const [createOpen, setCreateOpen] = useState(false);
+	const [createOpen, setCreateOpen] = useState(() => search.create === true);
+	useEffect(() => {
+		if (search.create === true) setCreateOpen(true);
+	}, [search.create]);
+	const handleCreateOpenChange = (open: boolean) => {
+		setCreateOpen(open);
+		if (!open && search.create === true) {
+			const nextSearch = { ...search };
+			delete nextSearch.create;
+			void navigate({ replace: true, search: nextSearch, to: "/tasks" });
+		}
+	};
 	const schedules = useQuery(
 		orpc.admin.schedules.list.queryOptions({
 			input: {
@@ -628,13 +639,13 @@ export function TasksIndexPage() {
 			)}
 			<Modal
 				open={createOpen}
-				onOpenChange={setCreateOpen}
+				onOpenChange={handleCreateOpenChange}
 				title={m.tasks_new()}
 				className="max-w-[520px]"
 			>
 				<CreateTaskForm
 					onCreated={(schedule) => {
-						setCreateOpen(false);
+						handleCreateOpenChange(false);
 						void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/$scheduleId" });
 					}}
 				/>

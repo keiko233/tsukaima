@@ -16,8 +16,8 @@ import { Input } from "@tsukaima/ui/components/motion/input";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
-import { NumberField } from "../../_modules/ui/number-field";
+import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
+import { MemoryEditModal } from "./memory-edit-modal";
 import { ProjectFilterChip } from "./memories-project-filter";
 import { MemoryRows } from "./memory-rows";
 import { SystemPage } from "./page-header";
@@ -44,11 +44,6 @@ const KINDS = [
 	"observation",
 ] as const;
 const STATUSES: readonly MemoryStatus[] = ["active", "pending", "rejected", "expired", "revoked"];
-
-const fieldClass =
-	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const textareaClass =
-	"min-h-16 w-full rounded-sm border border-line2 bg-transparent px-2 py-1.5 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function FilterSelect({
 	label,
@@ -104,6 +99,8 @@ export function MemoriesPage({
 	const [search, setSearch] = useState("");
 	const [compactConversationId, setCompactConversationId] = useState("");
 	const [editing, setEditing] = useState<MemoryRow | undefined>();
+	const [revokeTarget, setRevokeTarget] = useState<string | undefined>();
+	const [expireOpen, setExpireOpen] = useState(false);
 	const [summary, setSummary] = useState("");
 	const [content, setContent] = useState("");
 	const [importance, setImportance] = useState(0.5);
@@ -150,6 +147,7 @@ export function MemoriesPage({
 			onError: (error) =>
 				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
+				setRevokeTarget(undefined);
 				toast.success(m.memories_revoked());
 				await invalidate();
 			},
@@ -181,6 +179,7 @@ export function MemoriesPage({
 			onError: (error) =>
 				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
 			onSuccess: async ({ expired }) => {
+				setExpireOpen(false);
 				toast.success(m.memories_expired({ count: expired }));
 				await invalidate();
 			},
@@ -274,7 +273,7 @@ export function MemoriesPage({
 						variant="outline"
 						size="sm"
 						disabled={expire.isPending}
-						onClick={() => expire.mutate(undefined)}
+						onClick={() => setExpireOpen(true)}
 					>
 						<RefreshCw className="size-3.5" />
 						{m.memories_run_expiry()}
@@ -343,7 +342,7 @@ export function MemoriesPage({
 									size="sm"
 									variant="ghost"
 									disabled={memory.status === "revoked" || revoke.isPending}
-									onClick={() => revoke.mutate({ id: memory.id })}
+									onClick={() => setRevokeTarget(memory.id)}
 								>
 									<Trash2 className="size-3.5" />
 									{m.memories_revoke()}
@@ -355,70 +354,44 @@ export function MemoriesPage({
 					/>
 				)}
 			</section>
-			<Modal
-				open={editing !== undefined}
+			<MemoryEditModal
+				content={content}
+				dirty={editDirty}
+				editing={editing}
+				expiresAt={expiresAt}
+				importance={importance}
+				saving={update.isPending}
+				summary={summary}
+				valid={editValid}
+				onClose={() => setEditing(undefined)}
+				onContentChange={setContent}
+				onExpiresAtChange={setExpiresAt}
+				onImportanceChange={setImportance}
+				onSave={saveEdit}
+				onSummaryChange={setSummary}
+			/>
+			<ConfirmDialog
+				open={revokeTarget !== undefined}
 				onOpenChange={(open) => {
-					if (!open) setEditing(undefined);
+					if (!open) setRevokeTarget(undefined);
 				}}
-				title={m.memories_edit_title()}
-				description={m.memories_edit_description()}
-				className="max-w-xl"
-			>
-				<div className="flex flex-col gap-3">
-					<label className="flex flex-col gap-1.5 text-xs font-medium">
-						<span>{m.memories_field_summary()}</span>
-						<textarea
-							className={textareaClass}
-							value={summary}
-							onChange={(event) => setSummary(event.target.value)}
-						/>
-					</label>
-					<label className="flex flex-col gap-1.5 text-xs font-medium">
-						<span>{m.memories_field_content()}</span>
-						<textarea
-							className={textareaClass}
-							value={content}
-							onChange={(event) => setContent(event.target.value)}
-						/>
-					</label>
-					<div className="grid gap-3 sm:grid-cols-2">
-						<label className="flex flex-col gap-1.5 text-xs font-medium">
-							<span>{m.memories_field_importance()}</span>
-							<NumberField
-								className={fieldClass}
-								id="memory-importance"
-								invalid={!editValid}
-								min={0}
-								max={1}
-								step={0.05}
-								value={importance}
-								onChange={setImportance}
-							/>
-						</label>
-						<label className="flex flex-col gap-1.5 text-xs font-medium">
-							<span>{m.memories_field_expires()}</span>
-							<input
-								type="datetime-local"
-								className={fieldClass}
-								value={expiresAt === "" ? "" : expiresAt.slice(0, 16)}
-								onChange={(event) =>
-									setExpiresAt(
-										event.target.value === "" ? "" : new Date(event.target.value).toISOString(),
-									)
-								}
-							/>
-						</label>
-					</div>
-					<ModalActions>
-						<Button variant="ghost" onClick={() => setEditing(undefined)}>
-							{m.cancel()}
-						</Button>
-						<Button disabled={!editDirty || !editValid || update.isPending} onClick={saveEdit}>
-							{m.save()}
-						</Button>
-					</ModalActions>
-				</div>
-			</Modal>
+				title={m.memories_revoke()}
+				description={m.memories_revoke_confirm()}
+				actionLabel={m.memories_revoke()}
+				loading={revoke.isPending}
+				onConfirm={() => {
+					if (revokeTarget !== undefined) revoke.mutate({ id: revokeTarget });
+				}}
+			/>
+			<ConfirmDialog
+				open={expireOpen}
+				onOpenChange={setExpireOpen}
+				title={m.memories_run_expiry()}
+				description={m.memories_expire_confirm()}
+				actionLabel={m.memories_run_expiry()}
+				loading={expire.isPending}
+				onConfirm={() => expire.mutate(undefined)}
+			/>
 		</>
 	);
 

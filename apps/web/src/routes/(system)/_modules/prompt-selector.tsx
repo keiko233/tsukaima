@@ -1,9 +1,8 @@
 "use client";
 
-import { Button, cn } from "@tsukaima/ui";
+import { cn } from "@tsukaima/ui";
 import { useId, type ReactNode } from "react";
 import { m } from "@/paraglide/messages";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 export function SelectorGroup({ children, title }: { children: ReactNode; title: string }) {
 	return (
@@ -75,42 +74,7 @@ export function ErrorText({ error }: { error: Error | null }) {
 	) : null;
 }
 
-export function ConfirmDialog({
-	actionLabel,
-	description,
-	loading = false,
-	onConfirm,
-	onOpenChange,
-	open,
-	title,
-}: {
-	actionLabel: string;
-	description: string;
-	loading?: boolean;
-	onConfirm: () => void;
-	onOpenChange: (open: boolean) => void;
-	open: boolean;
-	title: string;
-}) {
-	return (
-		<Modal open={open} onOpenChange={onOpenChange} title={title} description={description}>
-			<ModalActions>
-				<Button
-					type="button"
-					size="sm"
-					variant="ghost"
-					disabled={loading}
-					onClick={() => onOpenChange(false)}
-				>
-					{m.cancel()}
-				</Button>
-				<Button type="button" size="sm" variant="danger" loading={loading} onClick={onConfirm}>
-					{actionLabel}
-				</Button>
-			</ModalActions>
-		</Modal>
-	);
-}
+export { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 
 export function EditorHeading({ children, meta }: { children: ReactNode; meta?: ReactNode }) {
 	return (

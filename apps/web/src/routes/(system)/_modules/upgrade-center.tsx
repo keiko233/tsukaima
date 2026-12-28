@@ -10,6 +10,7 @@ import {
 	TriangleAlert,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@tsukaima/ui/components/motion/button";
 import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
@@ -17,6 +18,7 @@ import { orpc, type UpgradeCheck, type UpgradeRecord } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { InlineError } from "../../_modules/shell/primitives";
+import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 import { InfoRow } from "./settings-info-row";
 
 function shortCommit(commit: string): string {
@@ -151,6 +153,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 	const toast = useToast();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const [pendingAction, setPendingAction] = useState<"start" | "finalize" | null>(null);
 	const check = useQuery({
 		...orpc.admin.upgrade.check.queryOptions(),
 		staleTime: 15_000,
@@ -179,6 +182,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 			onError: (error) =>
 				toast.error(m.upgrade_start_failed(), { description: errorMessage(error) }),
 			onSuccess: async (result) => {
+				setPendingAction(null);
 				toast.success(
 					result.workspace === null ? m.upgrade_started() : m.upgrade_started_workspace(),
 				);
@@ -197,6 +201,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 			onError: (error) =>
 				toast.error(m.upgrade_finalize_failed(), { description: errorMessage(error) }),
 			onSuccess: async () => {
+				setPendingAction(null);
 				toast.success(m.upgrade_finalized());
 				await invalidate();
 			},
@@ -273,7 +278,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 						leadingIcon={<GitBranch />}
 						size="sm"
 						loading={start.isPending}
-						onClick={() => start.mutate({ autoFinalize: true })}
+						onClick={() => setPendingAction("start")}
 					>
 						{m.upgrade_start()}
 					</Button>
@@ -283,10 +288,28 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 						size="sm"
 						variant="outline"
 						loading={finalize.isPending}
-						onClick={() => finalize.mutate({})}
+						onClick={() => setPendingAction("finalize")}
 					>
 						{m.upgrade_finalize()}
 					</Button>
+					<ConfirmDialog
+						open={pendingAction !== null}
+						onOpenChange={(open) => {
+							if (!open) setPendingAction(null);
+						}}
+						title={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
+						description={
+							pendingAction === "finalize"
+								? m.upgrade_finalize_confirm()
+								: m.upgrade_start_confirm()
+						}
+						actionLabel={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
+						loading={pendingAction === "finalize" ? finalize.isPending : start.isPending}
+						onConfirm={() => {
+							if (pendingAction === "start") start.mutate({ autoFinalize: true });
+							if (pendingAction === "finalize") finalize.mutate({});
+						}}
+					/>
 				</div>
 			</div>
 
@@ -359,7 +382,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 										{m.upgrade_mode()}
 									</th>
 									<th scope="col" className="py-2 text-start font-medium">
-										{m.tasks_created()}
+										{m.upgrade_time()}
 									</th>
 								</tr>
 							</thead>

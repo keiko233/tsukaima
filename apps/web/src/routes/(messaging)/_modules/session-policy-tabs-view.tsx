@@ -25,6 +25,7 @@ import {
 	fieldClass,
 	textareaClass,
 } from "../../_modules/policy/conversation-policy-fields";
+import { hasInvalidPolicyDraft } from "../../_modules/policy/policy-draft";
 import { InlineError } from "../../_modules/shell/primitives";
 import { FieldSelect } from "../../_modules/ui/field-select";
 import { PolicyRevisionHistorySection, SessionVoiceOverrideCard } from "./session-voice-card";
@@ -45,6 +46,7 @@ function PolicyTabShell({
 	onDiscard,
 	onRetry,
 	onSave,
+	saveDisabled = false,
 	saving,
 }: {
 	children: React.ReactNode;
@@ -55,6 +57,7 @@ function PolicyTabShell({
 	onDiscard?: () => void;
 	onRetry?: () => void;
 	onSave?: () => void;
+	saveDisabled?: boolean;
 	saving?: boolean;
 }) {
 	if (isPending) {
@@ -96,7 +99,7 @@ function PolicyTabShell({
 									{m.policy_reset_draft()}
 								</Button>
 							) : null}
-							<Button type="button" size="sm" disabled={saving} onClick={onSave}>
+							<Button type="button" size="sm" disabled={saving || saveDisabled} onClick={onSave}>
 								{m.policy_save()}
 							</Button>
 						</div>
@@ -150,6 +153,7 @@ export function PolicyTriggerTabView({
 			onDiscard={onDiscard}
 			onRetry={onRetry}
 			onSave={onSave}
+			saveDisabled={draft !== undefined && hasInvalidPolicyDraft(draft)}
 			saving={saving}
 		>
 			{draft === undefined ? null : (
@@ -356,6 +360,7 @@ export function PolicyPacingTabView({
 			onDiscard={onDiscard}
 			onRetry={onRetry}
 			onSave={onSave}
+			saveDisabled={draft !== undefined && hasInvalidPolicyDraft(draft)}
 			saving={saving}
 		>
 			{draft === undefined ? null : (

@@ -117,7 +117,7 @@ export function WorkspaceInspectorTabs({
 	const effectiveSelected =
 		isNonCoding && (selected === "git" || selected === "data") ? "context" : selected;
 	const todoItems = (workspace?.todos ?? []).map((todo) => ({
-		detail: todo.status === "in_progress" ? m.context_title() : undefined,
+		detail: todo.status === "in_progress" ? m.workspace_status_in_progress() : undefined,
 		id: todo.id,
 		status: todoStatus(todo.status),
 		title: todo.content,

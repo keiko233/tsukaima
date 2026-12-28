@@ -1,3 +1,4 @@
+import "./scripts/local-inlang-plugins.ts";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";

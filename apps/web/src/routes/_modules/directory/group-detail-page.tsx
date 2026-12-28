@@ -59,7 +59,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 
 			<DetailSection title={m.group_sessions()}>
 				{group.sessions.length === 0 ? (
-					<p className="text-xs text-muted-foreground">{m.error_generic()}</p>
+					<p className="text-xs text-muted-foreground">{m.group_no_sessions()}</p>
 				) : (
 					<ul className="divide-y divide-border">
 						{group.sessions.map((session) => (

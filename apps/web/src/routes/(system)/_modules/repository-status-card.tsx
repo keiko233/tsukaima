@@ -10,6 +10,7 @@ import { orpc, type RepositoryStatus } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { errorMessage, useToast } from "@/lib/toast";
 import { InlineError } from "../../_modules/shell/primitives";
+import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 import { InfoRow } from "./settings-info-row";
 
 function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
@@ -173,6 +174,7 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const [pushArmed, setPushArmed] = useState(false);
+	const [pullRestartOpen, setPullRestartOpen] = useState(false);
 	const status = useQuery({
 		...orpc.admin.repository.status.queryOptions(),
 		staleTime: 15_000,
@@ -204,6 +206,7 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 			await invalidate();
 		},
 		onSuccess: async () => {
+			setPullRestartOpen(false);
 			toast.success(m.repository_pulled_and_restarting());
 			await invalidate();
 		},
@@ -273,10 +276,19 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 					loading={pullAndRestart.isPending}
 					size="sm"
 					variant="primary"
-					onClick={() => pullAndRestart.mutate()}
+					onClick={() => setPullRestartOpen(true)}
 				>
 					{m.repository_pull_and_restart()}
 				</Button>
+				<ConfirmDialog
+					open={pullRestartOpen}
+					onOpenChange={setPullRestartOpen}
+					title={m.repository_pull_and_restart()}
+					description={m.repository_pull_and_restart_confirm()}
+					actionLabel={m.repository_pull_and_restart()}
+					loading={pullAndRestart.isPending}
+					onConfirm={() => pullAndRestart.mutate()}
+				/>
 				<Button
 					className={pushArmed ? "text-terra" : undefined}
 					disabled={status.data?.pushed === true || status.data?.branch === null}

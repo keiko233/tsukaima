@@ -5,6 +5,16 @@ import {
 	conversationPolicySchema,
 	defaultConversationPolicy,
 } from "@tsukaima/contracts";
+import {
+	formatListDraft,
+	hasInvalidPolicyDraft,
+	isPolicyNumberValid,
+	parseAllowedTools,
+	parseOptionalNumber,
+	parseRequiredNumber,
+	parseStopSequences,
+	resetPolicySection,
+} from "./policy-draft";
 import { toPolicyPatch } from "./policy-patch";
 
 const draft = (): ConversationPolicy =>
@@ -69,5 +79,87 @@ describe("toPolicyPatch outbound emoji policy", () => {
 		const patch = toPolicyPatch(policy);
 		expect(patch.pacing?.emojiPolicy).toBe("allow");
 		expect(conversationPolicyPatchSchema.parse(patch).pacing?.emojiPolicy).toBe("allow");
+	});
+});
+
+describe("policy draft list parsing", () => {
+	test("parseAllowedTools splits commas and newlines and returns undefined when empty", () => {
+		expect(parseAllowedTools("memory.recall, web.search\n file.read , ")).toEqual([
+			"memory.recall",
+			"web.search",
+			"file.read",
+		]);
+		expect(parseAllowedTools(" , \n ")).toBeUndefined();
+	});
+
+	test("parseStopSequences splits newlines, preserves commas, trims, and caps at 4", () => {
+		expect(parseStopSequences("END, NOW\nSTOP\nTHREE\nFOUR\nFIVE")).toEqual([
+			"END, NOW",
+			"STOP",
+			"THREE",
+			"FOUR",
+		]);
+		expect(parseStopSequences("\n  \n")).toBeUndefined();
+	});
+
+	test("formatListDraft joins values cleanly and defaults undefined to empty string", () => {
+		expect(formatListDraft(undefined, "\n")).toBe("");
+		expect(formatListDraft(["a", "b"], ", ")).toBe("a, b");
+		expect(formatListDraft(["a", "b"], "\n")).toBe("a\nb");
+	});
+});
+
+describe("policy draft number parsing and validation", () => {
+	test("parseRequiredNumber yields NaN on blank input instead of 0", () => {
+		expect(Number.isNaN(parseRequiredNumber(""))).toBe(true);
+		expect(Number.isNaN(parseRequiredNumber("   "))).toBe(true);
+		expect(parseRequiredNumber("42")).toBe(42);
+		expect(parseRequiredNumber("0")).toBe(0);
+	});
+
+	test("parseOptionalNumber yields undefined on blank and NaN on invalid text", () => {
+		expect(parseOptionalNumber("")).toBeUndefined();
+		expect(parseOptionalNumber("  ")).toBeUndefined();
+		expect(parseOptionalNumber("0.7")).toBe(0.7);
+		expect(Number.isNaN(parseOptionalNumber("abc"))).toBe(true);
+	});
+
+	test("isPolicyNumberValid rejects NaN and out-of-range values", () => {
+		expect(isPolicyNumberValid(Number.NaN, { min: 0 })).toBe(false);
+		expect(isPolicyNumberValid(0, { min: 1 })).toBe(false);
+		expect(isPolicyNumberValid(24, { max: 23, min: 0 })).toBe(false);
+		expect(isPolicyNumberValid(10, { max: 23, min: 0 })).toBe(true);
+	});
+
+	test("hasInvalidPolicyDraft catches cleared required and invalid optional numbers", () => {
+		const valid = draft();
+		expect(hasInvalidPolicyDraft(valid)).toBe(false);
+
+		const clearedRequired = draft();
+		clearedRequired.pacing.burstSettleMs = Number.NaN;
+		expect(hasInvalidPolicyDraft(clearedRequired)).toBe(true);
+
+		const invalidOptional = draft();
+		invalidOptional.generation.temperature = Number.NaN;
+		expect(hasInvalidPolicyDraft(invalidOptional)).toBe(true);
+
+		const unsetOptional = draft();
+		delete unsetOptional.generation.temperature;
+		expect(hasInvalidPolicyDraft(unsetOptional)).toBe(false);
+	});
+});
+
+describe("resetPolicySection", () => {
+	test("resetting pacing preserves workspace delegation and sandbox flags", () => {
+		const current = draft();
+		current.workspaceDelegationEnabled = true;
+		current.sandboxWorkspaceEnabled = false;
+		current.pacing.burstSettleMs = 9999;
+		current.pacing.allowedTools = ["custom.tool"];
+
+		const next = resetPolicySection(current, "pacing");
+		expect(next.pacing).toEqual(defaultConversationPolicy.pacing);
+		expect(next.workspaceDelegationEnabled).toBe(true);
+		expect(next.sandboxWorkspaceEnabled).toBe(false);
 	});
 });
