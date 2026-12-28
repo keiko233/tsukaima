@@ -100,7 +100,7 @@ mock.module("@/paraglide/messages", () => ({
 	},
 }));
 
-mock.module("@/lib/api", () => ({ orpc: {} }));
+mock.module("@/lib/api", () => ({ client: {}, orpc: {} }));
 mock.module("@/lib/use-event-stream", () => ({
 	useConnection: () => ({ connected: true, disconnected: false, lastEventAt: null, retry: () => {} }),
 }));
