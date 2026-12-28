@@ -144,7 +144,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"apps/web/src/routes/(messaging)/_modules/ui-message-view.tsx": 1195,
 	"apps/web/src/routes/(tasks)/_modules/tasks-page.tsx": 919,
 	"apps/web/src/routes/_modules/policy/conversation-policy-fields.tsx": 1134,
-	"apps/web/src/routes/_modules/shell/chat-tree.tsx": 696,
 	"packages/coding/src/sandbox.ts": 1159,
 	"packages/coding/src/tanstack-workspace-runner.test.ts": 1031,
 	"packages/coding/src/tanstack-workspace-runner.ts": 1392,

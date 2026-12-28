@@ -120,8 +120,6 @@ export {
 	MenuGroup,
 	MenuGroupLabel,
 	MenuItem,
-	MenuRadioGroup,
-	MenuRadioItem,
 	MenuSeparator,
 	MenuTrigger,
 	menuMessages,
@@ -131,9 +129,9 @@ export type {
 	MenuItemProps,
 	MenuMessages,
 	MenuProps,
-	MenuRadioGroupProps,
-	MenuRadioItemProps,
 } from "./components/menu.tsx";
+export { MenuRadioGroup, MenuRadioItem } from "./components/menu-radio.tsx";
+export type { MenuRadioGroupProps, MenuRadioItemProps } from "./components/menu-radio.tsx";
 export { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "./components/tree.tsx";
 export type { TreeItemData } from "./components/tree.tsx";
 export { Tooltip } from "./components/tooltip.tsx";
