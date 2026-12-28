@@ -63,9 +63,10 @@ export function GoalSteerBar({ goalId }: { readonly goalId: string }) {
 			}}
 			className="shrink-0 border-t border-border bg-background px-6 py-3 max-md:px-4"
 		>
-			<div className="mx-auto flex w-full max-w-form flex-wrap items-center gap-2 rounded-xl border border-input bg-card p-1.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
+			<div className="mx-auto flex w-full max-w-form flex-col gap-2 rounded-xl border border-input bg-card p-1.5 md:flex-row md:items-center focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
 				<SegmentedControl<GoalControlMode>
 					size="sm"
+					className="self-start md:shrink-0 md:self-auto"
 					aria-label={m.goals_field_control_mode()}
 					value={mode}
 					onValueChange={setMode}
@@ -75,25 +76,28 @@ export function GoalSteerBar({ goalId }: { readonly goalId: string }) {
 						{ value: "update_objective", label: m.goals_control_update_objective() },
 					]}
 				/>
-				<Input
-					type="text"
-					size="sm"
-					className="min-w-[160px] flex-1 border-0 bg-transparent focus-within:outline-none"
-					value={text}
-					onValueChange={setText}
-					aria-label={m.tasks_v2_goal_composer_placeholder()}
-					placeholder={m.tasks_v2_goal_composer_placeholder()}
-				/>
-				<Button
-					type="submit"
-					size="sm"
-					variant="primary"
-					loading={send.isPending}
-					disabled={disconnected || send.isPending || text.trim().length === 0}
-					leadingIcon={<ArrowUp aria-hidden="true" />}
-				>
-					{m.goals_action_send()}
-				</Button>
+				<div className="flex min-w-0 flex-1 items-center gap-2">
+					<Input
+						type="text"
+						size="sm"
+						className="min-w-0 flex-1 border-0 bg-transparent focus-within:outline-none"
+						value={text}
+						onValueChange={setText}
+						aria-label={m.tasks_v2_goal_composer_placeholder()}
+						placeholder={m.tasks_v2_goal_composer_placeholder()}
+					/>
+					<Button
+						type="submit"
+						size="sm"
+						variant="primary"
+						className="shrink-0"
+						loading={send.isPending}
+						disabled={disconnected || send.isPending || text.trim().length === 0}
+						leadingIcon={<ArrowUp aria-hidden="true" />}
+					>
+						{m.goals_action_send()}
+					</Button>
+				</div>
 			</div>
 		</form>
 	);
