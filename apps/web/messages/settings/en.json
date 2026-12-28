@@ -89,6 +89,7 @@
 	"settings_provider_cap_audio": "Audio",
 	"settings_provider_cap_video": "Video",
 	"settings_provider_cap_embed": "Embed",
+	"settings_provider_base_url_hint": "Example: https://api.example.com/v1",
 	"settings_provider_cap_tools_short": "Tools",
 	"settings_provider_cap_thinking_short": "Thinking",
 	"settings_provider_filter_can_tools": "Tools",

@@ -89,6 +89,7 @@
 	"settings_provider_cap_audio": "语音",
 	"settings_provider_cap_video": "视频",
 	"settings_provider_cap_embed": "向量",
+	"settings_provider_base_url_hint": "例如 https://api.example.com/v1",
 	"settings_provider_cap_tools_short": "工具",
 	"settings_provider_cap_thinking_short": "思考",
 	"settings_provider_filter_can_tools": "能用工具",

@@ -118,7 +118,7 @@ export function ProviderConnectionGroup({
 					required={draft.kind === "openai-compatible" && draft.baseUrl.trim().length === 0}
 					{...(baseUrlError === undefined
 						? draft.kind === "openai-compatible"
-							? { hint: m.settings_ai_providers_base_url_required() }
+							? { hint: m.settings_provider_base_url_hint() }
 							: {}
 						: { error: baseUrlError })}
 				>
