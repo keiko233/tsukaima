@@ -1,39 +1,65 @@
+"use client";
+
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Plus, RefreshCw, Target } from "lucide-react";
-import { useState } from "react";
-import type { GoalStatus } from "@tsukaima/contracts";
-import { cn } from "@tsukaima/ui/lib/utils";
+import { Link } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { TERMINAL_GOAL_STATUSES, type GoalRecord } from "@tsukaima/contracts";
+import {
+	Button,
+	ErrorState,
+	ListRow,
+	Meter,
+	SectionLabel,
+	Skeleton,
+	StatusIcon,
+} from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
+import { statusFromGoal } from "@/lib/status";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { GoalCreateDialog } from "./goal-create-dialog";
 
-const STATUS_FILTERS: readonly (GoalStatus | "all")[] = [
-	"all",
-	"running",
-	"waiting",
-	"paused",
-	"needs_attention",
-	"completed",
-];
-
-function statusTone(status: GoalStatus): string {
-	switch (status) {
-		case "running":
-		case "pending":
-			return "bg-success-soft text-success";
-		case "waiting":
-			return "bg-accent-soft text-accent-ink";
-		case "paused":
-			return "bg-warning-soft text-warning";
-		case "needs_attention":
-			return "bg-warning-soft text-warning";
-		case "failed":
-		case "cancelling":
-		case "cancelled":
-			return "bg-destructive-soft text-destructive";
-		case "completed":
-			return "bg-sunk text-muted-foreground";
-	}
+function GoalSidebarRow({
+	goal,
+	selected,
+	onNavigate,
+}: {
+	readonly goal: GoalRecord;
+	readonly selected: boolean;
+	readonly onNavigate?: () => void;
+}) {
+	const pres = statusFromGoal(goal.status);
+	return (
+		<ListRow
+			variant="item"
+			selected={selected}
+			leading={<StatusIcon state={pres.state} size={14} />}
+			title={goal.title}
+			description={
+				<div className="space-y-1">
+					<span className="block truncate">
+						{goal.targetId ? `${goal.targetId}, ${goal.stage}` : goal.stage}
+					</span>
+					<Meter
+						kind="level"
+						label={m.tasks_v2_goal_budget_turns()}
+						value={goal.usage.modelTurns}
+						max={Math.max(1, goal.budget.maxModelTurns)}
+						tone={pres.state === "wait" ? "warning" : "accent"}
+						size={4}
+					/>
+				</div>
+			}
+			render={
+				<Link
+					to="/tasks/goals/$goalId"
+					params={{ goalId: goal.id }}
+					{...(onNavigate ? { onClick: onNavigate } : {})}
+				/>
+			}
+		/>
+	);
 }
 
 export function GoalsSidebar({
@@ -43,119 +69,90 @@ export function GoalsSidebar({
 	readonly onNavigate?: () => void;
 	readonly selectedId?: string;
 }) {
-	const navigate = useNavigate();
-	const [statusFilter, setStatusFilter] = useState<GoalStatus | "all">("all");
-	const goals = useQuery({
-		...orpc.admin.goals.list.queryOptions({
-			input: statusFilter === "all" ? { limit: 100 } : { limit: 100, status: statusFilter },
-		}),
+	const { disconnected } = useConnection();
+	const [createOpen, setCreateOpen] = useState(false);
+	const goalsQuery = useQuery({
+		...orpc.admin.goals.list.queryOptions({ input: { limit: 200 } }),
 		refetchInterval: 4_000,
 	});
-	const rows = goals.data ?? [];
+
+	const { active, finished } = useMemo(() => {
+		const list = goalsQuery.data ?? [];
+		return {
+			active: list.filter((goal) => !TERMINAL_GOAL_STATUSES.has(goal.status)),
+			finished: list.filter((goal) => TERMINAL_GOAL_STATUSES.has(goal.status)),
+		};
+	}, [goalsQuery.data]);
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
-				<div className="flex items-center gap-2">
-					<Target className="size-4 text-accent-ink" aria-hidden="true" />
-					<span className="text-xs font-semibold tracking-wide uppercase">{m.tab_goals()}</span>
-				</div>
-				<div className="flex items-center gap-1">
-					<button
-						type="button"
-						onClick={() => void goals.refetch()}
-						aria-label={m.goals_refresh()}
-						className="rounded-sm p-1 text-muted-foreground hover:bg-hover hover:text-ink"
-					>
-						<RefreshCw className={cn("size-3.5", goals.isFetching && "animate-spin")} />
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							void navigate({ to: "/tasks/goals" });
-							onNavigate?.();
-						}}
-						aria-label={m.goals_new()}
-						className="inline-flex items-center gap-1 rounded-sm bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
-					>
-						<Plus className="size-3" />
-						{m.goals_new()}
-					</button>
-				</div>
+			<div className="shrink-0 px-3 py-2.5">
+				<Button
+					fullWidth
+					size="sm"
+					variant="secondary"
+					disabled={disconnected}
+					leadingIcon={<Plus aria-hidden="true" />}
+					onClick={() => setCreateOpen(true)}
+				>
+					{m.tasks_v2_start_goal()}
+				</Button>
 			</div>
 
-			<div className="flex flex-wrap gap-1 border-b border-border px-2.5 py-2">
-				{STATUS_FILTERS.map((filter) => (
-					<button
-						key={filter}
-						type="button"
-						onClick={() => setStatusFilter(filter)}
-						className={cn(
-							"rounded-sm px-2 py-0.5 text-xs transition-colors",
-							statusFilter === filter
-								? "bg-ink text-background font-medium"
-								: "bg-sunk text-muted-foreground hover:bg-hover",
-						)}
-					>
-						{filter === "all" ? m.goals_filter_all() : filter}
-					</button>
-				))}
-			</div>
-
-			<div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-				{goals.isPending ? (
-					<div className="px-2 py-4 text-xs text-muted-foreground">{m.goals_loading()}</div>
-				) : rows.length === 0 ? (
-					<div className="px-2 py-6 text-center text-xs text-muted-foreground">
-						{m.goals_empty()}
+			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+				{goalsQuery.isPending ? (
+					<div className="p-2">
+						<Skeleton variant="rows" count={4} />
 					</div>
+				) : goalsQuery.isError ? (
+					<ErrorState
+						variant="row"
+						title={m.tasks_v2_group_failed()}
+						onRetry={() => void goalsQuery.refetch()}
+					/>
+				) : active.length === 0 && finished.length === 0 ? (
+					<p className="px-2 py-6 text-center text-xs text-muted-foreground">{m.goals_empty()}</p>
 				) : (
-					rows.map((goal) => {
-						const active = selectedId === goal.id;
-						return (
-							<button
-								key={goal.id}
-								type="button"
-								onClick={() => {
-									void navigate({ params: { goalId: goal.id }, to: "/tasks/goals/$goalId" });
-									onNavigate?.();
-								}}
-								className={cn(
-									"w-full rounded-md border px-2.5 py-2 text-left transition-colors",
-									active
-										? "border-accent-line bg-accent-soft"
-										: "border-transparent hover:border-border hover:bg-hover",
-								)}
-							>
-								<div className="flex items-center justify-between gap-2">
-									<span className="truncate text-xs font-medium text-ink">
-										{goal.title}
-									</span>
-									<span
-										className={cn(
-											"shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-xs",
-											statusTone(goal.status),
-										)}
-									>
-										{goal.status}
-									</span>
-								</div>
-								<div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-									<span className="rounded-sm bg-sunk px-1 font-mono text-xs">
-										{goal.adapterKind}
-									</span>
-									{goal.targetId ? (
-										<span className="truncate font-mono text-xs">{goal.targetId}</span>
-									) : null}
-									<span className="ml-auto font-mono text-xs tabular-nums">
-										{goal.usage.modelTurns}/{goal.budget.maxModelTurns}
-									</span>
-								</div>
-							</button>
-						);
-					})
+					<>
+						{active.length > 0 ? (
+							<div>
+								<SectionLabel count={active.length}>
+									{m.tasks_v2_goal_group_active()}
+								</SectionLabel>
+								<ul className="flex flex-col gap-0.5">
+									{active.map((goal) => (
+										<GoalSidebarRow
+											key={goal.id}
+											goal={goal}
+											selected={selectedId === goal.id}
+											{...(onNavigate ? { onNavigate } : {})}
+										/>
+									))}
+								</ul>
+							</div>
+						) : null}
+						{finished.length > 0 ? (
+							<div className="mt-2">
+								<SectionLabel count={finished.length}>
+									{m.tasks_v2_goal_group_finished()}
+								</SectionLabel>
+								<ul className="flex flex-col gap-0.5">
+									{finished.map((goal) => (
+										<GoalSidebarRow
+											key={goal.id}
+											goal={goal}
+											selected={selectedId === goal.id}
+											{...(onNavigate ? { onNavigate } : {})}
+										/>
+									))}
+								</ul>
+							</div>
+						) : null}
+					</>
 				)}
 			</div>
+
+			<GoalCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
 		</div>
 	);
 }

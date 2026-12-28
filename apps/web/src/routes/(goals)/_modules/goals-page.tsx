@@ -1,62 +1,63 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+"use client";
+
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Target } from "lucide-react";
+import { Plus, Target } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@tsukaima/ui";
-import { orpc } from "@/lib/api";
+import { Button, EmptyState, PageHeader } from "@tsukaima/ui";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { useShellNavigation } from "../../_modules/shell/shell-navigation";
-import { DEFAULT_GOAL_CREATE_DRAFT, GoalCreateForm, type GoalCreateDraft } from "./goal-create-form";
+import { useMediaQuery } from "../../_modules/hooks/use-media-query";
+import { GoalCreateDialog } from "./goal-create-dialog";
 
 export function GoalsIndexPage() {
 	const navigate = useNavigate();
-	const { mobile, showSidebar } = useShellNavigation();
-	const queryClient = useQueryClient();
-	const [draft, setDraft] = useState<GoalCreateDraft>(DEFAULT_GOAL_CREATE_DRAFT);
-	const [errorText, setErrorText] = useState<string | null>(null);
-
-	const createGoal = useMutation(
-		orpc.admin.goals.create.mutationOptions({
-			onError: (err) => setErrorText(err.message),
-			onSuccess: async (res) => {
-				setErrorText(null);
-				setDraft((current) => ({ ...current, objective: "", title: "" }));
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
-				void navigate({ params: { goalId: res.goalId }, to: "/tasks/goals/$goalId" });
-			},
-		}),
-	);
+	const compact = useMediaQuery("(max-width: 767px)");
+	const { disconnected } = useConnection();
+	const [createOpen, setCreateOpen] = useState(false);
 
 	return (
-		<div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto p-6">
-			<div className="mx-auto w-full max-w-2xl space-y-6">
-				{mobile ? (
-					<Button
-						className="-ml-2 self-start"
-						leadingIcon={<ArrowLeft aria-hidden="true" />}
-						onClick={showSidebar}
-						size="sm"
-						variant="ghost"
-					>
-						{m.shell_nav_tasks()}
-					</Button>
-				) : null}
-				<div className="space-y-1">
-					<div className="flex items-center gap-2">
-						<Target className="size-5 text-accent-ink" />
-						<h1 className="text-lg font-semibold">{m.goals_title()}</h1>
-					</div>
-					<p className="text-xs text-muted-foreground">{m.goals_subtitle()}</p>
-				</div>
+		<div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+			<PageHeader
+				title={m.tasks_v2_nav_goals()}
+				actions={[
+					{
+						id: "start-goal",
+						label: m.tasks_v2_start_goal(),
+						icon: <Plus aria-hidden="true" />,
+						primary: true,
+						disabled: disconnected,
+						onSelect: () => setCreateOpen(true),
+					},
+				]}
+				{...(compact
+					? {
+							back: {
+								label: m.shell_nav_tasks(),
+								onBack: () => void navigate({ to: "/tasks" }),
+							},
+						}
+					: {})}
+			/>
 
-				<GoalCreateForm
-					draft={draft}
-					errorText={errorText}
-					isPending={createGoal.isPending}
-					onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
-					onSubmit={(input) => createGoal.mutate(input)}
+			<div className="grid min-h-0 flex-1 place-items-center p-6">
+				<EmptyState
+					icon={<Target aria-hidden="true" />}
+					title={m.tasks_v2_goal_empty_select_title()}
+					description={m.tasks_v2_goal_empty_select_desc()}
+					action={
+						<Button
+							variant="primary"
+							disabled={disconnected}
+							leadingIcon={<Plus aria-hidden="true" />}
+							onClick={() => setCreateOpen(true)}
+						>
+							{m.tasks_v2_start_goal()}
+						</Button>
+					}
 				/>
 			</div>
+
+			<GoalCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
 		</div>
 	);
 }
