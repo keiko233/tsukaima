@@ -13,8 +13,10 @@ import {
 	PluginPage,
 	PluginSection,
 	PreferenceRow,
+	SaveBar,
 	SegmentedControl,
 	Spinner,
+	Textarea,
 	definePluginUi,
 	usePluginConfig,
 	usePluginI18n,
@@ -22,7 +24,7 @@ import {
 	usePluginRpc,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
-import { RefreshCw, Save } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { IMAGE_GENERATION_MODES, type ImageGenerationMode } from "./config.ts";
 import { i18n } from "./i18n.ts";
@@ -104,6 +106,15 @@ function parseModels(value: unknown): readonly ModelRow[] {
 	return rows;
 }
 
+function countFormDiffs(form: FormState, baseline: FormState): number {
+	let count = 0;
+	for (const key of Object.keys(form) as (keyof FormState)[]) {
+		if (key === "enabled") continue;
+		if (form[key] !== baseline[key]) count += 1;
+	}
+	return count;
+}
+
 function ImageGenerationPanel() {
 	const t = usePluginI18n();
 	const panel = usePluginPanel();
@@ -113,12 +124,15 @@ function ImageGenerationPanel() {
 	const formId = useId();
 	const configSnapshot = JSON.stringify(config.value);
 	const [form, setForm] = useState<FormState>(() => formFromConfig(config.value));
+	const [baseline, setBaseline] = useState<FormState>(() => formFromConfig(config.value));
 	const [models, setModels] = useState<readonly ModelRow[]>([]);
 	const [loadingModels, setLoadingModels] = useState(true);
 	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
-		setForm(formFromConfig(config.value));
+		const next = formFromConfig(config.value);
+		setForm(next);
+		setBaseline(next);
 	}, [configSnapshot]);
 
 	const loadModels = useCallback(async () => {
@@ -153,7 +167,7 @@ function ImageGenerationPanel() {
 		setForm((current) => ({ ...current, [key]: value }));
 	};
 
-	const save = async (): Promise<void> => {
+	const save = async (): Promise<boolean> => {
 		setSaving(true);
 		try {
 			const parsedMax = Number.parseInt(form.maxCount, 10);
@@ -172,15 +186,36 @@ function ImageGenerationPanel() {
 				providerId: form.providerId.trim() || null,
 				toolDescription: form.toolDescription.trim() || null,
 			});
+			setBaseline(form);
 			toast.success(t.t("saved"));
 			await panel.refresh();
 			await loadModels();
+			return true;
 		} catch (error) {
+			toast.error(t.t("save_failed"), errorMessage(error));
+			return false;
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const toggleEnabled = async (checked: boolean): Promise<void> => {
+		const previous = form.enabled;
+		set("enabled", checked);
+		setSaving(true);
+		try {
+			await config.save({ enabled: checked });
+			setBaseline((current) => ({ ...current, enabled: checked }));
+			await panel.refresh();
+		} catch (error) {
+			set("enabled", previous);
 			toast.error(t.t("save_failed"), errorMessage(error));
 		} finally {
 			setSaving(false);
 		}
 	};
+
+	const dirtyCount = countFormDiffs(form, baseline);
 
 	const modeOptions = [
 		{ label: t.t("mode_auto"), value: "auto" },
@@ -195,7 +230,8 @@ function ImageGenerationPanel() {
 					<Switch
 						id={`${formId}-enabled`}
 						checked={form.enabled}
-						onCheckedChange={(checked) => set("enabled", checked)}
+						disabled={saving}
+						onCheckedChange={(checked) => void toggleEnabled(checked)}
 					/>
 				</PreferenceRow>
 				<PreferenceRow label={t.t("mode")} hint={t.t("mode_hint")}>
@@ -301,11 +337,11 @@ function ImageGenerationPanel() {
 					hint={t.t("tool_description_hint")}
 					htmlFor={`${formId}-description`}
 				>
-					<textarea
+					<Textarea
 						id={`${formId}-description`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						rows={3}
 						value={form.toolDescription}
-						onChange={(event) => set("toolDescription", event.target.value)}
+						onValueChange={(value) => set("toolDescription", value)}
 					/>
 				</PreferenceRow>
 				<PreferenceRow
@@ -313,11 +349,11 @@ function ImageGenerationPanel() {
 					hint={t.t("prompt_constraints_hint")}
 					htmlFor={`${formId}-constraints`}
 				>
-					<textarea
+					<Textarea
 						id={`${formId}-constraints`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						rows={3}
 						value={form.promptConstraints}
-						onChange={(event) => set("promptConstraints", event.target.value)}
+						onValueChange={(value) => set("promptConstraints", value)}
 					/>
 				</PreferenceRow>
 				<PreferenceRow
@@ -341,44 +377,51 @@ function ImageGenerationPanel() {
 				>
 					<Input id={`${formId}-max-count`} value={form.maxCount} onValueChange={(value) => set("maxCount", value)} />
 				</PreferenceRow>
-				<div className="mt-3 flex justify-end">
-					<Button variant="primary" disabled={saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
-						{t.t("save")}
-					</Button>
-				</div>
+				<SaveBar
+					dirtyCount={dirtyCount}
+					name={t.t("panel_image_generation")}
+					saving={saving}
+					saveLabel={t.t("save")}
+					onDiscard={() => setForm(baseline)}
+					onSave={save}
+				/>
 			</PluginSection>
 
-			<PluginSection title={t.t("available_models")}>
-				<div className="mb-2 flex items-center justify-between gap-2">
-					<span className="text-xs text-muted-foreground">
-						{t.t("models_count", { count: models.length })}
-					</span>
+			<PluginSection
+				title={t.t("available_models")}
+				actions={
 					<Button disabled={loadingModels} leadingIcon={loadingModels ? <Spinner size={14} label={t.t("loading_models")} /> : <RefreshCw />} size="sm" variant="secondary" onClick={() => void loadModels()}>
 						{t.t("refresh_models")}
 					</Button>
+				}
+			>
+				<div className="p-4">
+					<div className="mb-2 text-xs text-muted-foreground">
+						{t.t("models_count", { count: models.length })}
+					</div>
+					{loadingModels ? (
+						<div className="text-xs text-muted-foreground">{t.t("loading_models")}</div>
+					) : models.length === 0 ? (
+						<EmptyState title={t.t("no_models")} />
+					) : (
+						<ul className="space-y-1 text-xs">
+							{models.map((model) => (
+								<li
+									key={`${model.providerId}:${model.id}`}
+									className="flex flex-wrap items-baseline gap-x-2 border-b border-border py-1.5 last:border-b-0"
+								>
+									<span className="font-mono">{model.providerId}</span>
+									<span className="min-w-0 break-all">{model.id}</span>
+									<span className="text-muted-foreground">{model.capabilities.join(", ")}</span>
+								</li>
+							))}
+						</ul>
+					)}
 				</div>
-				{loadingModels ? (
-					<div className="text-xs text-muted-foreground">{t.t("loading_models")}</div>
-				) : models.length === 0 ? (
-					<EmptyState title={t.t("no_models")} />
-				) : (
-					<ul className="space-y-1 text-xs">
-						{models.map((model) => (
-							<li
-								key={`${model.providerId}:${model.id}`}
-								className="flex flex-wrap items-baseline gap-x-2 border-b border-border py-1 last:border-b-0"
-							>
-								<span className="font-mono">{model.providerId}</span>
-								<span className="min-w-0 break-all">{model.id}</span>
-								<span className="text-muted-foreground">{model.capabilities.join(", ")}</span>
-							</li>
-						))}
-					</ul>
-				)}
 			</PluginSection>
 
 			<PluginSection title={panel.plugin.name}>
-				<div className="text-xs text-muted-foreground">
+				<div className="p-4 text-xs text-muted-foreground">
 					{t.t("plugin_identity", { id: panel.plugin.id, version: panel.plugin.version })}
 				</div>
 			</PluginSection>
