@@ -241,6 +241,7 @@ export function WorkspacePage({
 		parentTitle,
 		changedFileCount,
 		archived,
+		compact,
 	});
 	const actions = buildWorkspaceHeaderActions({
 		active: transcript.active,

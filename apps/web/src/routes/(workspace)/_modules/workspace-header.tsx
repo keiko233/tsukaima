@@ -26,16 +26,25 @@ export function isNonCodingWorkspace(workspace: WorkspaceDetail["workspace"] | u
 	return workspace?.workspaceKind === "sandbox" || workspace?.workspaceKind === "maintenance";
 }
 
+const COMMIT_HASH_RE = /^[0-9a-f]{8,64}$/iu;
+
+export function formatBaseRefLabel(baseRef: string): string {
+	const trimmed = baseRef.trim();
+	return COMMIT_HASH_RE.test(trimmed) ? trimmed.slice(0, 7) : trimmed;
+}
+
 export function buildWorkspaceHeaderMeta({
 	workspace,
 	parentTitle,
 	changedFileCount,
 	archived,
+	compact = false,
 }: {
 	readonly workspace: WorkspaceDetail["workspace"] | undefined;
 	readonly parentTitle: string | undefined;
 	readonly changedFileCount: number | undefined;
 	readonly archived: boolean;
+	readonly compact?: boolean;
 }): ReactNode[] {
 	const meta: ReactNode[] = [];
 	if (!workspace) {
@@ -44,22 +53,25 @@ export function buildWorkspaceHeaderMeta({
 	}
 
 	const nonCoding = isNonCodingWorkspace(workspace);
-	if (!nonCoding && workspace.baseRef.trim().length > 0) {
+	// P-WS-22: On compact, keep header meta to file count and status only (one line).
+	if (!compact && !nonCoding && workspace.baseRef.trim().length > 0) {
 		meta.push(
 			<span key="base" className="inline-flex items-center gap-1">
 				<GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
-				<span className="font-mono">{m.workspace_based_on({ baseRef: workspace.baseRef })}</span>
+				<span className="font-mono">
+					{m.workspace_based_on({ baseRef: formatBaseRefLabel(workspace.baseRef) })}
+				</span>
 			</span>,
 		);
 	}
 	if (!nonCoding && changedFileCount !== undefined && changedFileCount > 0) {
 		meta.push(
-			<span key="files" className="tabular-nums">
+			<span key="files" className="shrink-0 whitespace-nowrap tabular-nums">
 				{m.workspace_files_changed({ count: changedFileCount })}
 			</span>,
 		);
 	}
-	if (workspace.parentSessionId) {
+	if (!compact && workspace.parentSessionId) {
 		const label = parentTitle
 			? m.workspace_from_chat({ title: parentTitle })
 			: m.workspace_from_chat({ title: workspace.parentSessionId });
@@ -72,9 +84,9 @@ export function buildWorkspaceHeaderMeta({
 			</TextLink>,
 		);
 	}
-	if (workspace.workspaceKind === "sandbox") {
+	if (!compact && workspace.workspaceKind === "sandbox") {
 		meta.push(<Tag key="kind">{m.workspace_sandbox_badge()}</Tag>);
-	} else if (workspace.workspaceKind === "maintenance") {
+	} else if (!compact && workspace.workspaceKind === "maintenance") {
 		meta.push(<Tag key="kind">{m.workspace_maintenance_badge()}</Tag>);
 	}
 	if (workspace.taskStatus) {
