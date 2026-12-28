@@ -116,24 +116,25 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 
 	const setFavoriteMutation = useMutation(orpc.admin.media.setFavorite.mutationOptions());
 
+	const invalidateMedia = () =>
+		Promise.all([
+			queryClient.invalidateQueries({ queryKey: orpc.admin.media.get.key() }),
+			queryClient.invalidateQueries({ queryKey: orpc.admin.media.list.key() }),
+			queryClient.invalidateQueries({ queryKey: orpc.admin.media.facets.key() }),
+		]);
+
 	const toggleFavorite = async () => {
 		const detail = detailQuery.data;
 		if (!detail || disconnected) return;
 		const nextFav = !detail.favorite;
-		const invalidate = () =>
-			Promise.all([
-				queryClient.invalidateQueries({ queryKey: orpc.admin.media.get.key() }),
-				queryClient.invalidateQueries({ queryKey: orpc.admin.media.list.key() }),
-				queryClient.invalidateQueries({ queryKey: orpc.admin.media.facets.key() }),
-			]);
 		try {
 			await setFavoriteMutation.mutateAsync({ favorite: nextFav, mediaId: detail.id });
-			await invalidate();
+			await invalidateMedia();
 			toast.show({
 				title: nextFav ? m.library_media_favorite_added() : m.library_media_favorite_removed(),
 				undo: async () => {
 					await setFavoriteMutation.mutateAsync({ favorite: detail.favorite, mediaId: detail.id });
-					await invalidate();
+					await invalidateMedia();
 				},
 			});
 		} catch (error) {
