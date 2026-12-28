@@ -3,7 +3,7 @@ import { isPlainObject } from "es-toolkit";
 import type { PluginContext, TsukaimaPlugin } from "@tsukaima/sdk";
 import { parseMediaUnderstandingConfig, type MediaUnderstandingConfig } from "./config.ts";
 import { MEDIA_UNDERSTANDING_TOOL, mediaUnderstandingManifest } from "./manifest.ts";
-import { registerMediaUnderstandingRpc } from "./rpc.ts";
+import { capableModelsForModality, registerMediaUnderstandingRpc } from "./rpc.ts";
 import { MediaUnderstandingService } from "./service.ts";
 import { registerMediaUnderstandingTools } from "./tools.ts";
 
@@ -60,21 +60,41 @@ function recordValue(value: unknown): Record<string, unknown> {
 	return isPlainObject(value) ? value : {};
 }
 
-function updateStatus(context: PluginContext, config: MediaUnderstandingConfig): void {
+async function updateStatus(context: PluginContext, config: MediaUnderstandingConfig): Promise<void> {
 	const active = config.enabled
 		? (["video", "audio", "image"] as const).filter(
 				(modality) => config.modalities[modality].enabled,
 			)
 		: [];
+	if (!config.enabled) {
+		context.ui.setStatus({
+			code: "disabled",
+			level: "warning",
+			metrics: { activeModalities: 0, maxVideoFrames: config.maxVideoFrames },
+			summary: "Media understanding is disabled",
+		});
+		return;
+	}
+	if (active.length === 0) {
+		context.ui.setStatus({
+			code: "no_modalities",
+			level: "warning",
+			metrics: { activeModalities: 0, maxVideoFrames: config.maxVideoFrames },
+			summary: "Every modality is disabled",
+		});
+		return;
+	}
+	const catalog = await context.models.listModels().catch(() => []);
+	const hasCapableModel = active.some(
+		(modality) => capableModelsForModality(catalog, modality).length > 0,
+	);
 	context.ui.setStatus({
-		code: config.enabled ? (active.length === 0 ? "no_modalities" : "ready") : "disabled",
-		level: config.enabled && active.length > 0 ? "ok" : "warning",
+		code: hasCapableModel ? "ready" : "status_no_models",
+		level: hasCapableModel ? "ok" : "warning",
 		metrics: { activeModalities: active.length, maxVideoFrames: config.maxVideoFrames },
-		summary: config.enabled
-			? active.length === 0
-				? "Every modality is disabled"
-				: `Delegating ${active.join(", ")}`
-			: "Media understanding is disabled",
+		summary: hasCapableModel
+			? `Delegating ${active.join(", ")}`
+			: "No model supports the active modalities",
 	});
 }
 
@@ -94,14 +114,14 @@ export const mediaUnderstandingPlugin: TsukaimaPlugin = {
 			// The model-facing description is config-owned, so re-register on a change.
 			context.tools.unregister(MEDIA_UNDERSTANDING_TOOL);
 			registerMediaUnderstandingTools(context, service);
-			updateStatus(context, updated);
+			void updateStatus(context, updated);
 		});
 		const runtime: Runtime = {
 			service,
 			...(disposeSettings === undefined ? {} : { disposeSettings }),
 		};
 		runtimes.set(context, runtime);
-		updateStatus(context, config);
+		await updateStatus(context, config);
 		context.logger.info("media understanding ready", {
 			activeModalities: service.activeModalities().join(","),
 			enabled: config.enabled,
