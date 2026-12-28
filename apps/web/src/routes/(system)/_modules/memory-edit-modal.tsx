@@ -1,14 +1,18 @@
 "use client";
 
 import type { MemoryRow } from "@tsukaima/contracts";
-import { Dialog, DialogContent, NumberInput } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/button";
+import {
+	Button,
+	Dialog,
+	DialogContent,
+	Field,
+	Input,
+	NumberInput,
+	Textarea,
+	useUnsavedChanges,
+	useUnsavedGuard,
+} from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
-
-const fieldClass =
-	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const textareaClass =
-	"min-h-16 w-full rounded-sm border border-line2 bg-transparent px-2 py-1.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function MemoryEditModal({
 	content,
@@ -35,17 +39,50 @@ export function MemoryEditModal({
 	readonly onContentChange: (value: string) => void;
 	readonly onExpiresAtChange: (value: string) => void;
 	readonly onImportanceChange: (value: number) => void;
-	readonly onSave: () => void;
+	readonly onSave: () => Promise<boolean> | void;
 	readonly onSummaryChange: (value: string) => void;
 	readonly saving: boolean;
 	readonly summary: string;
 	readonly valid: boolean;
 }) {
+	const guard = useUnsavedGuard();
+
+	const dirtyCount =
+		editing === undefined
+			? 0
+			: Number(summary !== editing.summary) +
+				Number(content !== editing.content) +
+				Number(importance !== editing.importance) +
+				Number(expiresAt !== (editing.expiresAt ?? ""));
+
+	useUnsavedChanges({
+		dirty: editing !== undefined && dirty,
+		name: m.library_memories_edit_name(),
+		count: Math.max(1, dirtyCount),
+		save: async () => {
+			if (!valid) return false;
+			const result = await onSave();
+			return result !== false;
+		},
+		discard: onClose,
+	});
+
+	const requestClose = () => {
+		if (saving) return;
+		if (dirty) {
+			guard.run(onClose);
+			return;
+		}
+		onClose();
+	};
+
+	const expiresValue = expiresAt === "" ? "" : expiresAt.slice(0, 16);
+
 	return (
 		<Dialog
 			open={editing !== undefined}
 			onOpenChange={(open) => {
-				if (!open) onClose();
+				if (!open) requestClose();
 			}}
 		>
 			<DialogContent
@@ -55,64 +92,62 @@ export function MemoryEditModal({
 				dismissible={!saving}
 				footer={
 					<>
-						<Button variant="ghost" onClick={onClose}>
+						<Button variant="ghost" disabled={saving} onClick={requestClose}>
 							{m.cancel()}
 						</Button>
 						<Button
 							variant="primary"
 							loading={saving}
 							disabled={!dirty || !valid || saving}
-							onClick={onSave}
+							onClick={() => void onSave()}
 						>
 							{m.save()}
 						</Button>
 					</>
 				}
 			>
-				<label className="flex flex-col gap-1.5 text-xs font-medium">
-					<span>{m.memories_field_summary()}</span>
-					<textarea
-						className={textareaClass}
-						value={summary}
-						onChange={(event) => onSummaryChange(event.target.value)}
-					/>
-				</label>
-				<label className="flex flex-col gap-1.5 text-xs font-medium">
-					<span>{m.memories_field_content()}</span>
-					<textarea
-						className={textareaClass}
-						value={content}
-						onChange={(event) => onContentChange(event.target.value)}
-					/>
-				</label>
-				<div className="grid gap-3 sm:grid-cols-2">
-					<label className="flex flex-col gap-1.5 text-xs font-medium">
-						<span>{m.memories_field_importance()}</span>
-						<NumberInput
-							className="w-full"
-							id="memory-importance"
-							invalid={!valid}
-							min={0}
-							max={1}
-							step={0.05}
-							unit=""
-							value={importance}
-							onValueChange={onImportanceChange}
+				<div className="flex flex-col gap-4">
+					<Field label={m.memories_field_summary()}>
+						<Textarea
+							rows={2}
+							value={summary}
+							onValueChange={onSummaryChange}
 						/>
-					</label>
-					<label className="flex flex-col gap-1.5 text-xs font-medium">
-						<span>{m.memories_field_expires()}</span>
-						<input
-							type="datetime-local"
-							className={fieldClass}
-							value={expiresAt === "" ? "" : expiresAt.slice(0, 16)}
-							onChange={(event) =>
-								onExpiresAtChange(
-									event.target.value === "" ? "" : new Date(event.target.value).toISOString(),
-								)
-							}
+					</Field>
+					<Field label={m.memories_field_content()}>
+						<Textarea
+							rows={4}
+							value={content}
+							onValueChange={onContentChange}
 						/>
-					</label>
+					</Field>
+					<div className="grid gap-4 sm:grid-cols-2">
+						<Field
+							label={m.memories_field_importance()}
+							{...(valid ? {} : { error: m.library_memories_importance_error() })}
+						>
+							<NumberInput
+								className="w-full"
+								id="memory-importance"
+								invalid={!valid}
+								min={0}
+								max={1}
+								step={0.05}
+								unit=""
+								value={importance}
+								onValueChange={onImportanceChange}
+							/>
+						</Field>
+						<Field label={m.memories_field_expires()}>
+							<Input
+								type="datetime-local"
+								value={expiresValue}
+								onValueChange={(next) =>
+									onExpiresAtChange(next === "" ? "" : new Date(next).toISOString())
+								}
+							/>
+						</Field>
+					</div>
 				</div>
 			</DialogContent>
 		</Dialog>
