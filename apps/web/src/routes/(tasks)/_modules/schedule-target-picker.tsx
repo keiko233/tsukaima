@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Input } from "@tsukaima/ui";
+import { Button, Input } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
@@ -37,19 +37,20 @@ export function TargetPicker({ onChange, value }: { onChange: (value: string) =>
 					<p className="px-2 py-2 text-xs text-muted-foreground">{m.tasks_no_targets()}</p>
 				) : (
 					rows.map((session) => (
-						<button
+						<Button
 							key={session.id}
-							type="button"
+							variant="ghost"
+							size="sm"
 							aria-pressed={value === session.id}
 							onClick={() => onChange(session.id)}
 							className={cn(
-								"flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs outline-none hover:bg-hover",
+								"w-full justify-between",
 								value === session.id && "bg-accent-soft",
 							)}
 						>
 							<span className="min-w-0 truncate">{session.title}</span>
 							<span className="shrink-0 text-xs text-muted-foreground">{session.kind}</span>
-						</button>
+						</Button>
 					))
 				)}
 			</div>
