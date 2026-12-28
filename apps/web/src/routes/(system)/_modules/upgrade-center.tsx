@@ -2,23 +2,16 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import {
-	ArrowDownToLine,
-	ArrowUpFromLine,
-	CheckCircle2,
-	GitBranch,
-	TriangleAlert,
-} from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { CheckCircle2, RefreshCw, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import {
 	Button,
 	ConfirmDialog,
 	ErrorState,
-	KeyValue,
-	PreferenceRow,
 	RunLedger,
 	SettingsGroup,
 	StatusBadge,
+	Tag,
 	type LedgerStep,
 } from "@tsukaima/ui";
 import { orpc, type UpgradeCheck, type UpgradeRecord } from "@/lib/api";
@@ -30,19 +23,6 @@ import { runningTasksWarning, upgradeStatusKey } from "./system-format";
 
 function shortCommit(commit: string): string {
 	return commit.length > 12 ? commit.slice(0, 12) : commit;
-}
-
-function statusLabel(status: UpgradeCheck["status"]): string {
-	switch (status) {
-		case "available":
-			return m.upgrade_status_available();
-		case "diverged":
-			return m.upgrade_status_diverged();
-		case "up_to_date":
-			return m.upgrade_status_up_to_date();
-		default:
-			return m.upgrade_status_unavailable();
-	}
 }
 
 function recordStatusLabel(status: UpgradeRecord["status"]): string {
@@ -104,73 +84,195 @@ function reasonLabel(reason: string | undefined): string | undefined {
 	}
 }
 
-function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
-	const items = [
-		...(check.status === "up_to_date"
-			? []
-			: [
-					{
-						id: "status",
-						label: m.request_status(),
-						value: (
-							<StatusBadge
-								state={check.status === "available" ? "wait" : "unknown"}
-								label={statusLabel(check.status)}
-							/>
-						),
-					},
-				]),
-		{ id: "branch", label: m.upgrade_branch(), value: check.branch || "—", mono: true },
-		{ id: "remote", label: m.upgrade_remote(), value: check.remote, mono: true },
-		{
-			id: "current",
-			label: m.upgrade_current_version(),
-			value: check.currentVersion || "—",
-			mono: true,
-		},
-		{
-			id: "target",
-			label: m.upgrade_target_version(),
-			value: check.upstreamVersion || "—",
-			mono: true,
-		},
-		{
-			id: "commit",
-			label: m.upgrade_commit(),
-			value: shortCommit(check.currentCommit) || "—",
-			mono: true,
-		},
-		{
-			id: "commits",
-			label: m.upgrade_upstream_commits(),
-			value: (
-				<span className="inline-flex items-center gap-1.5">
-					<ArrowUpFromLine className="size-3" /> {check.ahead}
-					<ArrowDownToLine className="size-3" /> {check.behind}
-				</span>
-			),
-			mono: true,
-		},
-	];
+function modeDescription(mode: UpgradeCheck["mode"]): string {
+	if (mode === "fast_forward") return m.upgrade_fast_forward_description();
+	if (mode === "image") return m.upgrade_image_description();
+	return m.upgrade_workspace_description();
+}
+
+export interface UpgradeCardViewProps {
+	readonly check: UpgradeCheck | undefined;
+	readonly latest: UpgradeRecord | null | undefined;
+	readonly isError: boolean;
+	readonly errorText?: string | undefined;
+	readonly checking: boolean;
+	readonly disconnected: boolean;
+	readonly starting: boolean;
+	readonly finalizing: boolean;
+	readonly onCheck: () => void;
+	readonly onRequestStart: () => void;
+	readonly onRequestFinalize: () => void;
+	readonly onOpenWorkspace: (sessionId: string) => void;
+}
+
+/** Single-card upgrade summary matching SettingsSystem.png (P-SE-36, P-SE-38, P-SE-52, P-SE-53). */
+export function UpgradeCardView({
+	check,
+	latest,
+	isError,
+	errorText,
+	checking,
+	disconnected,
+	starting,
+	finalizing,
+	onCheck,
+	onRequestStart,
+	onRequestFinalize,
+	onOpenWorkspace,
+}: UpgradeCardViewProps) {
+	if (isError) {
+		return (
+			<div className="overflow-hidden rounded-xl border border-border bg-card">
+				<ErrorState variant="row" title={errorText ?? m.upgrade_status_unavailable()} onRetry={onCheck} />
+			</div>
+		);
+	}
+
+	if (check === undefined) {
+		return (
+			<div className="rounded-xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+				{m.loading()}
+			</div>
+		);
+	}
+
+	const showFinalize =
+		latest !== null &&
+		latest !== undefined &&
+		latest.mode !== "image" &&
+		(latest.status === "ready" || latest.status === "running");
+	const canStart =
+		!disconnected &&
+		check.canUpgrade &&
+		!starting &&
+		latest !== undefined &&
+		(latest === null ||
+			latest.status === "completed" ||
+			latest.status === "failed" ||
+			latest.status === "cancelled");
+	const canFinalize = !disconnected && showFinalize && !finalizing;
+	const hasUpdate = check.status === "available";
+	const targetVersion = check.upstreamVersion ?? check.currentVersion;
+	const commitTag =
+		check.behind === 1
+			? m.settings_system_commits_count_one({ count: "1" })
+			: m.settings_system_commits_count_other({ count: String(check.behind) });
+
 	return (
-		<>
-			<KeyValue className="border-t-0 px-4 py-1" items={items} />
-			{check.reason === undefined ? null : (
-				<p className="border-t border-border px-4 py-3 text-xs text-warning">
-					{reasonLabel(check.reason)}
-				</p>
+		<section
+			aria-label={m.upgrade_title()}
+			className="overflow-hidden rounded-xl border border-border bg-card"
+		>
+			{showFinalize ? (
+				<div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+					<div className="flex min-w-0 flex-1 flex-col gap-1">
+						<div className="flex flex-wrap items-center gap-2">
+							<h2 className="text-base font-semibold text-ink">
+								{latest.status === "ready"
+									? m.settings_system_upgrade_ready_title()
+									: m.settings_system_upgrade_running_title()}
+							</h2>
+							<StatusBadge
+								state={upgradeStatusKey(latest.status)}
+								label={recordStatusLabel(latest.status)}
+							/>
+						</div>
+						<p className="font-mono text-xs text-muted-foreground tabular-nums">
+							{latest.currentVersion} → {latest.targetVersion} · {modeLabel(latest.mode)}
+						</p>
+					</div>
+					<div className="flex shrink-0 flex-wrap items-center gap-2">
+						{latest.mode === "workspace" && latest.workspaceSessionId !== null ? (
+							<Button
+								size="sm"
+								variant="secondary"
+								onClick={() => onOpenWorkspace(latest.workspaceSessionId ?? "")}
+							>
+								{m.upgrade_open_workspace()}
+							</Button>
+						) : null}
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={!canFinalize}
+							loading={finalizing}
+							leadingIcon={<CheckCircle2 aria-hidden="true" />}
+							onClick={onRequestFinalize}
+						>
+							{m.upgrade_finalize()}
+						</Button>
+					</div>
+				</div>
+			) : hasUpdate ? (
+				<div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+					<div className="flex min-w-0 flex-1 flex-col gap-1">
+						<div className="flex flex-wrap items-center gap-2">
+							<h2 className="text-base font-semibold text-ink">
+								{m.settings_system_upgrade_new_version({ version: targetVersion })}
+							</h2>
+							{check.behind > 0 ? <Tag>{commitTag}</Tag> : null}
+						</div>
+						<p className="text-xs text-muted-foreground">{modeDescription(check.mode)}</p>
+					</div>
+					<Button
+						size="sm"
+						variant="primary"
+						disabled={!canStart}
+						loading={starting}
+						onClick={onRequestStart}
+					>
+						{m.settings_system_upgrade_now()}
+					</Button>
+				</div>
+			) : (
+				<div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5">
+					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+						<StatusBadge
+							state={check.status === "up_to_date" ? "ok" : "unknown"}
+							label={
+								check.status === "up_to_date"
+									? m.settings_system_upgrade_up_to_date()
+									: check.status === "diverged"
+										? m.upgrade_status_diverged()
+										: m.upgrade_status_unavailable()
+							}
+						/>
+						<span className="text-xs text-muted-foreground">
+							{check.status === "up_to_date"
+								? m.settings_system_upgrade_up_to_date_hint({ version: check.currentVersion || "—" })
+								: (reasonLabel(check.reason) ?? modeDescription(check.mode))}
+						</span>
+					</div>
+					<Button
+						size="sm"
+						variant="secondary"
+						disabled={disconnected || checking}
+						loading={checking}
+						leadingIcon={<RefreshCw aria-hidden="true" className={checking ? "animate-spin" : undefined} />}
+						onClick={onCheck}
+					>
+						{checking ? m.upgrade_checking() : m.upgrade_check()}
+					</Button>
+				</div>
 			)}
-		</>
+
+			{check.dirty ? (
+				<p className="flex items-start gap-1.5 border-t border-border bg-sunk px-5 py-2.5 text-xs text-warning">
+					<TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+					<span>{m.upgrade_dirty_description()}</span>
+				</p>
+			) : null}
+
+			{latest?.error ? (
+				<p className="border-t border-border bg-sunk px-5 py-2.5 text-xs text-destructive">
+					{latest.error}
+				</p>
+			) : null}
+		</section>
 	);
 }
 
-export function UpgradeCenter({
-	fetchAction,
-	runningTaskCount = 0,
-}: {
-	readonly fetchAction?: ReactNode;
-	readonly runningTaskCount?: number;
-} = {}) {
+export function UpgradeCenter({ runningTaskCount = 0 }: { readonly runningTaskCount?: number } = {}) {
 	const toast = useToast();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
@@ -228,115 +330,38 @@ export function UpgradeCenter({
 			},
 		}),
 	);
-	const latest = status.data;
-	const canStart =
-		!disconnected &&
-		check.data?.canUpgrade === true &&
-		start.isPending === false &&
-		latest !== undefined &&
-		(latest === null ||
-			latest.status === "completed" ||
-			latest.status === "failed" ||
-			latest.status === "cancelled");
-	const showFinalize =
-		latest !== null &&
-		latest !== undefined &&
-		latest.mode !== "image" &&
-		(latest.status === "ready" || latest.status === "running");
-	const canFinalize = !disconnected && showFinalize && finalize.isPending === false;
+
 	const tasksWarn = runningTasksWarning(runningTaskCount);
 
 	return (
-		<div className="flex flex-col gap-3">
-			<SettingsGroup title={m.upgrade_title()}>
-				{check.isError ? (
-					<ErrorState
-						variant="row"
-						title={check.error.message}
-						onRetry={() => void check.refetch()}
-					/>
-				) : check.data === undefined ? (
-					<p className="px-4 py-3 text-xs text-muted-foreground">{m.loading()}</p>
-				) : (
-					<CheckSummary check={check.data} />
-				)}
-				{check.data?.mode === "fast_forward" ? (
-					<p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-						{m.upgrade_fast_forward_description()}
-					</p>
-				) : null}
-				{check.data?.mode === "image" ? (
-					<p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-						{m.upgrade_image_description()}
-					</p>
-				) : null}
-				{check.data?.mode === "workspace" ? (
-					<p className="flex items-start gap-1.5 border-t border-border px-4 py-2.5 text-xs text-warning">
-						<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-						{m.upgrade_workspace_description()}
-					</p>
-				) : null}
-				{check.data?.dirty === true ? (
-					<p className="flex items-start gap-1.5 border-t border-border px-4 py-2.5 text-xs text-warning">
-						<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-						{m.upgrade_dirty_description()}
-					</p>
-				) : null}
-				{latest !== null && latest !== undefined && latest.mode === "workspace" && latest.workspaceSessionId !== null ? (
-					<PreferenceRow label={m.upgrade_proposal_required()}>
-						<Button
-							size="sm"
-							variant="secondary"
-							onClick={() =>
-								void navigate({
-									params: { sessionId: latest.workspaceSessionId ?? "" },
-									to: "/workspace/$sessionId",
-								})
-							}
-						>
-							{m.upgrade_open_workspace()}
-						</Button>
-					</PreferenceRow>
-				) : null}
-				{latest?.error ? (
-					<p className="border-t border-border px-4 py-2.5 text-xs text-destructive">
-						{latest.error}
-					</p>
-				) : null}
-			</SettingsGroup>
-
-			<div className="flex flex-wrap items-center gap-2">
-				{fetchAction}
-				<Button
-					variant="primary"
-					disabled={!canStart}
-					leadingIcon={<GitBranch aria-hidden="true" />}
-					size="sm"
-					loading={start.isPending}
-					onClick={() => setPendingAction("start")}
-				>
-					{m.upgrade_start()}
-				</Button>
-				{showFinalize ? (
-					<Button
-						disabled={!canFinalize}
-						leadingIcon={<CheckCircle2 aria-hidden="true" />}
-						size="sm"
-						variant="secondary"
-						loading={finalize.isPending}
-						onClick={() => setPendingAction("finalize")}
-					>
-						{m.upgrade_finalize()}
-					</Button>
-				) : null}
-			</div>
+		<>
+			<UpgradeCardView
+				check={check.data}
+				latest={status.data}
+				isError={check.isError}
+				errorText={check.error?.message}
+				checking={check.isFetching}
+				disconnected={disconnected}
+				starting={start.isPending}
+				finalizing={finalize.isPending}
+				onCheck={() => void check.refetch()}
+				onRequestStart={() => setPendingAction("start")}
+				onRequestFinalize={() => setPendingAction("finalize")}
+				onOpenWorkspace={(sessionId) =>
+					void navigate({ params: { sessionId }, to: "/workspace/$sessionId" })
+				}
+			/>
 
 			<ConfirmDialog
 				open={pendingAction !== null}
 				onOpenChange={(open) => {
 					if (!open) setPendingAction(null);
 				}}
-				title={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
+				title={
+					pendingAction === "finalize"
+						? m.upgrade_finalize()
+						: m.settings_system_upgrade_now()
+				}
 				description={
 					<>
 						<span className="block">
@@ -349,13 +374,17 @@ export function UpgradeCenter({
 						)}
 					</>
 				}
-				confirmLabel={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
+				confirmLabel={
+					pendingAction === "finalize"
+						? m.upgrade_finalize()
+						: m.settings_system_upgrade_now()
+				}
 				onConfirm={async () => {
 					if (pendingAction === "start") await start.mutateAsync({ autoFinalize: true });
 					if (pendingAction === "finalize") await finalize.mutateAsync({});
 				}}
 			/>
-		</div>
+		</>
 	);
 }
 
