@@ -45,7 +45,9 @@ test.describe("WebUI messaging", () => {
 		const secondTitle = `${title} extra`;
 		await page.getByLabel("First session name").fill(secondTitle);
 		await page.getByRole("button", { name: "Create", exact: true }).click();
-		await expect(page.getByRole("tree", { name: "Chats" }).getByText(secondTitle)).toBeVisible();
+		await expect(
+			page.getByRole("tree", { name: "Chats" }).getByText(secondTitle, { exact: true }),
+		).toBeVisible();
 
 		const secondMenu = page.getByRole("button", { name: `Actions for ${secondTitle}` });
 		await secondMenu.focus();
@@ -55,7 +57,9 @@ test.describe("WebUI messaging", () => {
 
 		await expect(page.getByText(`Archived “${secondTitle}”`)).toBeVisible();
 		await page.getByRole("button", { name: "Undo" }).click();
-		await expect(page.getByRole("tree", { name: "Chats" }).getByText(secondTitle)).toBeVisible();
+		await expect(
+			page.getByRole("tree", { name: "Chats" }).getByText(secondTitle, { exact: true }),
+		).toBeVisible();
 	});
 
 	test("fits mobile header and footer without horizontal overflow (P-CH-26)", async ({
