@@ -53,8 +53,13 @@ export function useSessionTranscript(sessionId: string) {
 
 	useEffect(() => {
 		setHarnessLiveTurn(sessionId, harness.liveTurn);
-		return () => setHarnessLiveTurn(sessionId, undefined);
 	}, [harness.liveTurn, sessionId]);
+
+	// Clear only when switching sessions or unmounting so updating `liveTurn` does not transiently
+	// publish `undefined` and tear down the live transcript projection.
+	useEffect(() => {
+		return () => setHarnessLiveTurn(sessionId, undefined);
+	}, [sessionId]);
 
 	const active = chat.isLoading || chat.sessionGenerating || isLiveRunning;
 	const [now, setNow] = useState(() => Date.now());

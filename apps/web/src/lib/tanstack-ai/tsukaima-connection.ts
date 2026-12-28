@@ -504,6 +504,7 @@ async function* streamSubscription(
 				const pendingHydrate = getHydrateInFlight();
 				if (pendingHydrate !== undefined) await pendingHydrate.catch(() => undefined);
 				if (turn === undefined) {
+					if (currentTurn() !== undefined) return;
 					if (projection !== undefined) {
 						snapshot(undefined);
 						finish(undefined);
