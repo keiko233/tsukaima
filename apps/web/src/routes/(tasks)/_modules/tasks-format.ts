@@ -244,7 +244,7 @@ export function formatDayHeading(ms: number, now: Date = new Date()): string {
 	const diffDays = Math.round((todayStart - targetStart) / DAY_MS);
 	if (diffDays === 0) return m.tasks_v2_day_today();
 	if (diffDays === 1) return m.tasks_v2_day_yesterday();
-	return formatTimestamp(target.toISOString(), now);
+	return formatTimestamp(target.toISOString(), { now });
 }
 
 export type NowGroupId = "needsYou" | "inProgress" | "upcoming" | "justFinished";
