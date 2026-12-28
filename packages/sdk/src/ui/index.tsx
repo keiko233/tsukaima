@@ -43,7 +43,10 @@ export type {
 export {
 	PluginPanelProvider,
 	usePluginConfig,
+	usePluginConnection,
+	usePluginGoals,
 	usePluginI18n,
+	usePluginInspector,
 	usePluginPanel,
 	usePluginNavigation,
 	usePluginRpc,
@@ -51,6 +54,10 @@ export {
 } from "./context.tsx";
 export type {
 	PluginConfigApi,
+	PluginConnectionState,
+	PluginGoalsApi,
+	PluginInspectorHostApi,
+	PluginInspectorProps,
 	PluginNavigationApi,
 	PluginNotifyApi,
 	PluginPanelContextValue,

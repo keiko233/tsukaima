@@ -1,5 +1,6 @@
 {
 	"plugins_about": "About this plugin",
+	"plugins_about_link": "Status & details",
 	"plugins_about_details": "Details",
 	"plugins_about_no_status": "No status reported yet",
 	"plugins_api_version": "API version",

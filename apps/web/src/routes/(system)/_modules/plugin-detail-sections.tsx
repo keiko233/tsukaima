@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { Component, Suspense, useState, type ReactNode } from "react";
 import type { PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 import {
+	PluginConfigForm,
 	Skeleton,
 	Tabs,
 	TabsContent,
@@ -147,6 +148,51 @@ export function PanelHost({
 				</TabsContent>
 			))}
 		</Tabs>
+	);
+}
+
+/** Declarative plugin configuration section with SaveBar and UnsavedChangesGuard. */
+export function PluginConfigSection({
+	disconnected,
+	displayName,
+	onSave,
+	plugin,
+	saving,
+	translate,
+}: {
+	readonly disconnected: boolean;
+	readonly displayName: string;
+	readonly onSave: (patch: Record<string, unknown>) => Promise<void>;
+	readonly plugin: PluginRow;
+	readonly saving: boolean;
+	readonly translate?: ((key: string) => string) | undefined;
+}) {
+	return (
+		<SettingsGroup title={m.plugins_config_title()}>
+			<div className="p-4">
+				<PluginConfigForm
+					disabled={disconnected}
+					name={displayName}
+					labels={{
+						configured: m.plugins_config_configured(),
+						configuredBadge: m.plugins_config_configured_badge(),
+						discard: m.policy_reset_draft(),
+						empty: m.plugins_config_empty(),
+						save: m.settings_save(),
+						unsaved: m.settings_unsaved_changes(),
+						unset: m.plugins_config_unset(),
+						unsupported: m.plugins_config_unsupported(),
+					}}
+					onSave={onSave}
+					saving={saving}
+					schema={plugin.configSchema}
+					secretKeys={plugin.secretKeys}
+					secretsSet={plugin.secretsSet}
+					translate={translate}
+					value={plugin.config}
+				/>
+			</div>
+		</SettingsGroup>
 	);
 }
 
