@@ -6,8 +6,8 @@ import { readStackRuntime } from "./stack.ts";
  * than that, so every opened page is its own client, from the range reserved for benchmarks.
  */
 function syntheticClientAddress(): string {
-	const octet = (): number => Math.floor(Math.random() * 254) + 1;
-	return `198.18.${octet()}.${octet()}`;
+	const host = Math.floor(Math.random() * 65_534) + 1;
+	return `198.18.${host >> 8}.${host & 255}`;
 }
 
 export async function openAuthenticatedPage(page: Page, path = "/"): Promise<void> {
