@@ -317,9 +317,12 @@ describe("workspace proposals (GAP-08)", () => {
 			git(fx.worktreePath, ["commit", "-m", "extra commit"]);
 			await expectReason(fx.service.merge({ proposalId: submitted.id }), "proposal_stale");
 
-			// Uncommitted change in worktree refused on submit.
+			// Uncommitted change in worktree is committed by submit itself (GAP-21).
 			await fs.writeFile(join(fx.worktreePath, "src", "app.ts"), "export const v = 5;\n");
-			await expectReason(fx.service.submit({ sessionId: fx.sessionId }), "worktree_dirty");
+			const autoCommitted = await fx.service.submit({ sessionId: fx.sessionId });
+			expect(autoCommitted.status).toBe("pending_approval");
+			expect(autoCommitted.changedFiles).toEqual(["src/app.ts"]);
+			expect(git(fx.worktreePath, ["status", "--porcelain"])).toBe("");
 		} finally {
 			fx.database.$client.close();
 		}
