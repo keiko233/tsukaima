@@ -2,13 +2,9 @@
 
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
 import {
-	Alert,
-	Button,
-	EmptyState,
+	PageHeader,
 	PluginConfigForm,
-	PluginPage,
-	PluginSection,
-	StatGrid,
+	SettingsGroup,
 	definePluginUi,
 	usePluginI18n,
 	usePluginNavigation,
@@ -16,72 +12,31 @@ import {
 	usePluginRpc,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
-import { Gamepad2, OctagonAlert, Unplug } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { OctagonX } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
 import { i18n } from "./i18n.ts";
 import {
 	DEVICE_DISCONNECT_NODE_RPC,
-	DEVICE_EMERGENCY_STOP_RPC,
-	DEVICE_SNAPSHOT_RPC,
 	deviceControlManifest,
 } from "./manifest.ts";
 import { DeviceHostAdbSection } from "./ui-adb-section.tsx";
-import { getBrowserWindow } from "./ui-browser-window.ts";
+import {
+	deriveOfflineDevices,
+	errorMessage,
+	indexTargets,
+	useDeviceMetadataState,
+	useDeviceSnapshot,
+	useEmergencyStop,
+} from "./ui-device-data.ts";
+import { DeviceStagePanel } from "./ui-device-stage-panel.tsx";
 import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
+import { DeviceNodesEventsView } from "./ui-nodes-events-view.tsx";
 import { DevicePopupViewer } from "./ui-popup-viewer.tsx";
 import { DeviceControlSidebar } from "./ui-sidebar.tsx";
 import { DeviceTakeoverModal } from "./ui-takeover-modal.tsx";
-import { DeviceTargetCard } from "./ui-target-card.tsx";
-import {
-	getCachedDeviceSnapshot,
-	publishDeviceSnapshot,
-	subscribeDeviceSnapshot,
-} from "./ui-snapshot-store.ts";
 import { DeviceTokensSection } from "./ui-tokens-section.tsx";
 import { parseViewerPopupTargetId } from "./ui-viewer-popup.ts";
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
-function useDeviceSnapshot() {
-	const t = usePluginI18n();
-	const rpc = usePluginRpc();
-	const toast = usePluginToast();
-	const [snapshot, setSnapshotState] = useState<DeviceControlSnapshot | null>(() =>
-		getCachedDeviceSnapshot(),
-	);
-	const feedbackRef = useRef({ t, toast });
-	feedbackRef.current = { t, toast };
-
-	const setSnapshot = useCallback((next: DeviceControlSnapshot | null) => {
-		setSnapshotState(next);
-		if (next !== null) publishDeviceSnapshot(next);
-	}, []);
-
-	const loadSnapshot = useCallback(async () => {
-		try {
-			const next = await rpc.call<DeviceControlSnapshot>(DEVICE_SNAPSHOT_RPC);
-			if (next !== null && typeof next === "object" && Array.isArray(next.nodes)) {
-				setSnapshot(next);
-			}
-		} catch (error) {
-			feedbackRef.current.toast.error(
-				feedbackRef.current.t.t("action_failed"),
-				errorMessage(error),
-			);
-		}
-	}, [rpc, setSnapshot]);
-
-	useEffect(() => {
-		const unsubscribe = subscribeDeviceSnapshot((next) => setSnapshotState(next));
-		void loadSnapshot();
-		return unsubscribe;
-	}, [loadSnapshot]);
-
-	return { loadSnapshot, setSnapshot, snapshot };
-}
 
 function DeviceOverviewPanel() {
 	const t = usePluginI18n();
@@ -89,26 +44,11 @@ function DeviceOverviewPanel() {
 	const toast = usePluginToast();
 	const navigation = usePluginNavigation();
 	const { loadSnapshot, setSnapshot, snapshot } = useDeviceSnapshot();
-	const [stopping, setStopping] = useState(false);
+	const { adbStatus, sshStatus } = useDeviceMetadataState();
+	const emergencyStop = useEmergencyStop(setSnapshot);
 	const [activeConsoleTarget, setActiveConsoleTarget] = useState<DeviceTargetDescriptor | null>(
 		null,
 	);
-
-	const triggerEmergencyStop = async () => {
-		setStopping(true);
-		try {
-			const res = await rpc.call<{ readonly snapshot?: DeviceControlSnapshot }>(
-				DEVICE_EMERGENCY_STOP_RPC,
-				{ clearWatchers: false },
-			);
-			if (res?.snapshot !== undefined) setSnapshot(res.snapshot);
-			toast.success(t.t("emergency_stop_done"));
-		} catch (error) {
-			toast.error(t.t("action_failed"), errorMessage(error));
-		} finally {
-			setStopping(false);
-		}
-	};
 
 	const disconnectNode = async (nodeId: string) => {
 		try {
@@ -123,8 +63,12 @@ function DeviceOverviewPanel() {
 		}
 	};
 
+	const openConnections = () => {
+		if (navigation.navigate !== undefined) navigation.navigate("bridges");
+		else navigation.setActivePanelId("bridges");
+	};
+
 	const subView = navigation.subView ?? "";
-	const focusedTargetId = subView.startsWith("target:") ? subView.slice(7) : null;
 	const popupTargetId = parseViewerPopupTargetId(subView);
 	const popupTargetKnown =
 		popupTargetId !== null &&
@@ -132,196 +76,182 @@ function DeviceOverviewPanel() {
 			node.targets.some((target) => target.targetId === popupTargetId),
 		);
 
-	// A standalone viewer window has no sidebar to refresh from, so keep looking for a target
-	// that is not connected yet (agent restarting) until it shows up.
 	useEffect(() => {
 		if (popupTargetId === null || popupTargetKnown) return;
-		const timer = setInterval(() => void loadSnapshot(), 5_000);
+		const timer = setInterval(() => void loadSnapshot(true), 5_000);
 		return () => clearInterval(timer);
 	}, [loadSnapshot, popupTargetId, popupTargetKnown]);
-
-	const nodes = snapshot?.nodes ?? [];
-	const filteredNodes =
-		focusedTargetId === null
-			? nodes
-			: nodes
-					.map((node) => ({
-						...node,
-						targets: node.targets.filter((target) => target.targetId === focusedTargetId),
-					}))
-					.filter((node) => node.targets.length > 0);
-	const targetCount = nodes.reduce((acc, node) => acc + node.targets.length, 0);
-	const watchers = snapshot?.watchers ?? [];
-	const events = snapshot?.events ?? [];
 
 	if (popupTargetId !== null) {
 		return <DevicePopupViewer snapshot={snapshot} targetId={popupTargetId} />;
 	}
 
-	return (
-		<PluginPage
-			description={t.t("plugin_description")}
-			title={t.t("panel_overview")}
-			actions={
-				<div className="flex flex-wrap items-center gap-2">
-					{focusedTargetId !== null ? (
-						<Button size="sm" variant="secondary" onClick={() => navigation.setSubView("")}>
-							{t.t("show_all_targets")}
-						</Button>
-					) : null}
-					<Button disabled={stopping} size="sm" variant="danger" onClick={() => void triggerEmergencyStop()}>
-						<OctagonAlert className="size-3.5" />
-						{t.t("emergency_stop")}
-					</Button>
-				</div>
-			}
-		>
-			{snapshot?.listenEndpoint ? (
-				<Alert tone="info">
-					<span className="font-medium">{t.t("gateway_endpoint")}: </span>
-					<code className="font-mono text-xs">{snapshot.listenEndpoint}</code>
-				</Alert>
-			) : (
-				<Alert tone="warning">{t.t("gateway_inactive")}</Alert>
-			)}
+	const indexed = indexTargets(snapshot);
+	const offlineDevices = deriveOfflineDevices(snapshot, adbStatus, sshStatus);
 
-			{getBrowserWindow()?.isSecureContext === false &&
-			nodes.some((node) =>
-				node.targets.some((target) => target.capabilities.includes("frame.capture")),
-			) ? (
-				<Alert tone="info">{t.t("viewer_https_notice")}</Alert>
-			) : null}
-
-			<StatGrid
-				items={[
-					{ label: t.t("stat_nodes"), value: nodes.length },
-					{ label: t.t("stat_targets"), value: targetCount },
-					{ label: t.t("stat_watchers"), value: watchers.length },
-					{ label: t.t("stat_autopilots"), value: snapshot?.activeAutopilots ?? 0 },
-				]}
-			/>
-
-			<PluginSection title={t.t("section_nodes")}>
-				{filteredNodes.length === 0 ? (
-					<EmptyState
-						description={t.t("empty_nodes_desc")}
-						icon={<Gamepad2 className="size-6" />}
-						title={t.t("empty_nodes_title")}
-					/>
-				) : (
-					<div className="space-y-3">
-						{filteredNodes.map((node) => (
-							<div key={node.nodeId} className="space-y-2.5 rounded-lg border border-border p-3">
-								<div className="flex flex-wrap items-center justify-between gap-2">
-									<div>
-										<div className="text-base font-medium">{node.nodeName}</div>
-										<div className="font-mono text-xs text-muted-foreground">
-											{node.nodeId} · v{node.version}
-											{node.hostname ? ` · ${node.hostname}` : ""}
-											{node.authActorId ? ` · ${node.authActorId}` : ""}
-										</div>
-									</div>
-									{node.builtin ? (
-										<span className="rounded-sm bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-ink">
-											{t.t("builtin_host_badge")}
-										</span>
-									) : (
-										<Button size="sm" variant="ghost" onClick={() => void disconnectNode(node.nodeId)}>
-											<Unplug className="size-3.5" />
-											{t.t("disconnect_node")}
-										</Button>
-									)}
-								</div>
-								<div className="space-y-2">
-									{node.targets.map((target) => (
-										<DeviceTargetCard
-											key={target.targetId}
-											target={target}
-											onOpenConsole={setActiveConsoleTarget}
-										/>
-									))}
-								</div>
-							</div>
-						))}
-					</div>
-				)}
-			</PluginSection>
-
-			<PluginSection title={t.t("section_events")}>
-				{events.length === 0 ? (
-					<p className="text-xs text-muted-foreground">{t.t("empty_events")}</p>
-				) : (
-					<div className="space-y-1.5">
-						{events.slice(-8).map((ev) => (
-							<div
-								key={ev.id}
-								className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-xs last:border-b-0"
-							>
-								<span className="font-mono text-xs text-muted-foreground">
-									[{ev.kind}] {ev.targetId}
-								</span>
-								<span>{ev.detail}</span>
-							</div>
-						))}
-					</div>
-				)}
-			</PluginSection>
-
-			{activeConsoleTarget !== null ? (
-				<DeviceTakeoverModal
-					target={activeConsoleTarget}
-					onClose={() => {
-						setActiveConsoleTarget(null);
-						void loadSnapshot();
-					}}
+	if (subView === "nodes") {
+		return (
+			<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+				<PageHeader
+					actions={[
+						{
+							destructive: true,
+							icon: <OctagonX />,
+							id: "emergency-stop",
+							label: t.t("emergency_stop"),
+							onSelect: () => void emergencyStop(),
+						},
+					]}
+					headingLevel={2}
+					title={t.t("sidebar_nodes_events")}
 				/>
-			) : null}
-		</PluginPage>
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					<DeviceNodesEventsView
+						onConnectClick={openConnections}
+						onDisconnectNode={(nodeId) => void disconnectNode(nodeId)}
+						onOpenConsole={setActiveConsoleTarget}
+						snapshot={snapshot}
+					/>
+				</div>
+				{activeConsoleTarget !== null ? (
+					<DeviceTakeoverModal
+						target={activeConsoleTarget}
+						onClose={() => {
+							setActiveConsoleTarget(null);
+							void loadSnapshot(true);
+						}}
+					/>
+				) : null}
+			</div>
+		);
+	}
+
+	const requestedTargetId = subView.startsWith("target:") ? subView.slice(7) : null;
+	const requestedOfflineId = subView.startsWith("offline:") ? subView.slice(8) : null;
+
+	const selectedLive =
+		requestedTargetId !== null
+			? (indexed.find((item) => item.target.targetId === requestedTargetId) ?? null)
+			: requestedOfflineId === null
+				? (indexed[0] ?? null)
+				: null;
+
+	const selectedOffline =
+		selectedLive !== null
+			? null
+			: requestedOfflineId !== null
+				? (offlineDevices.find((item) => item.id === requestedOfflineId) ?? null)
+				: requestedTargetId === null
+					? (offlineDevices[0] ?? null)
+					: null;
+
+	return (
+		<DeviceStagePanel
+			events={snapshot?.events ?? []}
+			node={selectedLive?.node ?? null}
+			offlineDevice={selectedOffline}
+			onDisconnectNode={(nodeId) => void disconnectNode(nodeId)}
+			onEmergencyStop={() => void emergencyStop()}
+			onOpenConnections={openConnections}
+			onOpenNodesView={() => navigation.setSubView("nodes")}
+			target={selectedLive?.target ?? null}
+		/>
 	);
 }
 
 function DeviceBridgesPanel() {
 	const t = usePluginI18n();
 	const { setSnapshot } = useDeviceSnapshot();
+	const emergencyStop = useEmergencyStop(setSnapshot);
 	return (
-		<PluginPage description={t.t("bridges_description")} title={t.t("panel_bridges")}>
-			<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
-			<DeviceHostLinuxSshSection onSnapshotChange={setSnapshot} />
-		</PluginPage>
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+			<PageHeader
+				actions={[
+					{
+						destructive: true,
+						icon: <OctagonX />,
+						id: "emergency-stop",
+						label: t.t("emergency_stop"),
+						onSelect: () => void emergencyStop(),
+					},
+				]}
+				headingLevel={2}
+				title={t.t("panel_bridges")}
+			/>
+			<div className="mx-auto flex w-full max-w-wide flex-col gap-6 px-4 py-5 sm:px-6">
+				<p className="text-sm text-muted-foreground">{t.t("bridges_description")}</p>
+				<DeviceHostAdbSection onSnapshotChange={setSnapshot} />
+				<DeviceHostLinuxSshSection onSnapshotChange={setSnapshot} />
+			</div>
+		</div>
 	);
 }
 
 function DeviceTokensPanel() {
 	const t = usePluginI18n();
 	const { setSnapshot, snapshot } = useDeviceSnapshot();
+	const emergencyStop = useEmergencyStop(setSnapshot);
 	return (
-		<PluginPage description={t.t("tokens_panel_description")} title={t.t("panel_tokens")}>
-			<DeviceTokensSection
-				listenEndpoint={snapshot?.listenEndpoint ?? null}
-				onSnapshotChange={setSnapshot}
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+			<PageHeader
+				actions={[
+					{
+						destructive: true,
+						icon: <OctagonX />,
+						id: "emergency-stop",
+						label: t.t("emergency_stop"),
+						onSelect: () => void emergencyStop(),
+					},
+				]}
+				headingLevel={2}
+				title={t.t("panel_tokens")}
 			/>
-		</PluginPage>
+			<div className="mx-auto flex w-full max-w-wide flex-col gap-6 px-4 py-5 sm:px-6">
+				<p className="text-sm text-muted-foreground">{t.t("tokens_panel_description")}</p>
+				<DeviceTokensSection
+					listenEndpoint={snapshot?.listenEndpoint ?? null}
+					onSnapshotChange={setSnapshot}
+				/>
+			</div>
+		</div>
 	);
 }
 
 function DeviceSettingsPanel() {
 	const t = usePluginI18n();
 	const panel = usePluginPanel();
+	const { setSnapshot } = useDeviceSnapshot();
+	const emergencyStop = useEmergencyStop(setSnapshot);
 	const schema = panel.plugin.configSchema ?? deviceControlManifest.configSchema;
 	return (
-		<PluginPage description={t.t("plugin_description")} title={t.t("panel_settings")}>
-			<PluginSection title={t.t("panel_settings")}>
-				<PluginConfigForm
-					saving={panel.config.saving}
-					schema={schema}
-					secretKeys={panel.plugin.secretKeys}
-					secretsSet={panel.config.secretsSet}
-					translate={(key) => t.t(key)}
-					value={panel.config.value}
-					onSave={panel.config.save}
-				/>
-			</PluginSection>
-		</PluginPage>
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+			<PageHeader
+				actions={[
+					{
+						destructive: true,
+						icon: <OctagonX />,
+						id: "emergency-stop",
+						label: t.t("emergency_stop"),
+						onSelect: () => void emergencyStop(),
+					},
+				]}
+				headingLevel={2}
+				title={t.t("panel_settings")}
+			/>
+			<div className="mx-auto flex w-full max-w-form flex-col gap-6 px-4 py-5 sm:px-6">
+				<SettingsGroup>
+					<PluginConfigForm
+						saving={panel.config.saving}
+						schema={schema}
+						secretKeys={panel.plugin.secretKeys}
+						secretsSet={panel.config.secretsSet}
+						translate={(key) => t.t(key)}
+						value={panel.config.value}
+						onSave={panel.config.save}
+					/>
+				</SettingsGroup>
+			</div>
+		</div>
 	);
 }
 
