@@ -126,7 +126,7 @@ export function ToolDetailInspector({
 						})}
 					</span>
 				</div>
-				<CodeBlock code={tool.originalDescription} maxHeight={180} copyable />
+				<CodeBlock code={tool.originalDescription} maxHeight={180} copyable wrap />
 			</div>
 
 			<div className="flex flex-col gap-1.5">
@@ -136,7 +136,7 @@ export function ToolDetailInspector({
 				{tool.parametersSummary === undefined ? (
 					<p className="text-xs text-muted-foreground">{m.tools_compression_no_parameters()}</p>
 				) : (
-					<CodeBlock code={tool.parametersSummary} maxHeight={140} copyable />
+					<CodeBlock code={tool.parametersSummary} maxHeight={140} copyable wrap />
 				)}
 			</div>
 

@@ -46,10 +46,12 @@ export function buildModelUseGroups({
 	settings,
 	routing,
 	policyMetaByCapability,
+	providerNames,
 }: {
 	readonly settings: SettingsView | undefined;
 	readonly routing: ModelRoutingView | undefined;
 	readonly policyMetaByCapability: ReadonlyMap<string, SavedModelPolicyMeta>;
+	readonly providerNames?: ReadonlyMap<string, string> | undefined;
 }): {
 	readonly talkingRows: ModelUseRow[];
 	readonly backgroundRows: ModelUseRow[];
@@ -62,11 +64,13 @@ export function buildModelUseGroups({
 		sidechatOptions.set(model.id, `${model.label} · ${model.apiKeyEnv}`);
 	}
 	for (const model of settings?.models ?? []) {
-		if (!sidechatOptions.has(model.id)) sidechatOptions.set(model.id, modelOptionLabel(model));
+		if (!sidechatOptions.has(model.id)) {
+			sidechatOptions.set(model.id, modelOptionLabel(model, providerNames));
+		}
 	}
 	const sidechatOptionList = [...sidechatOptions].map(([value, label]) => ({ label, value }));
 	const memoryOptions = available.map((model) => ({
-		label: modelOptionLabel(model),
+		label: modelOptionLabel(model, providerNames),
 		value: model.id,
 	}));
 

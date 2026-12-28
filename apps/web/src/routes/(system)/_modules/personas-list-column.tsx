@@ -2,7 +2,15 @@
 
 import { ArrowLeft, Plus } from "lucide-react";
 import type { PersonaSummary, PromptKey } from "@tsukaima/contracts";
-import { Avatar, ErrorState, IconButton, ListRow, SectionLabel, Skeleton } from "@tsukaima/ui";
+import {
+	Avatar,
+	Button,
+	ErrorState,
+	IconButton,
+	ListRow,
+	SectionLabel,
+	Skeleton,
+} from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -77,7 +85,10 @@ export function PersonasListColumn({
 			</div>
 
 			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-				<SectionLabel>{m.settings_personas_group_personas()}</SectionLabel>
+				<div className="flex items-center justify-between pe-2">
+					<SectionLabel>{m.settings_personas_group_personas()}</SectionLabel>
+					<span className="text-xs text-muted-foreground tabular-nums">{personas.length}</span>
+				</div>
 				{personasError !== null ? (
 					<ErrorState variant="row" title={personasError} onRetry={onRetryPersonas} />
 				) : personasLoading ? (
@@ -85,7 +96,18 @@ export function PersonasListColumn({
 						<Skeleton variant="rows" count={2} />
 					</div>
 				) : personas.length === 0 ? (
-					<p className="px-3 py-2 text-xs text-muted-foreground">{m.prompts_empty()}</p>
+					<div className="flex flex-col items-start gap-2 px-3 py-3">
+						<p className="text-xs text-muted-foreground">{m.settings_personas_empty_title()}</p>
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={disconnected}
+							leadingIcon={<Plus aria-hidden="true" />}
+							onClick={() => onSelectPersona("new")}
+						>
+							{m.prompts_create_persona()}
+						</Button>
+					</div>
 				) : (
 					<ul className="flex flex-col gap-0.5">
 						{personas.map((persona) => {
@@ -123,7 +145,10 @@ export function PersonasListColumn({
 					</ul>
 				)}
 
-				<SectionLabel>{m.settings_personas_group_prompts()}</SectionLabel>
+				<div className="flex items-center justify-between pe-2">
+					<SectionLabel>{m.settings_personas_group_prompts()}</SectionLabel>
+					<span className="text-xs text-muted-foreground tabular-nums">{promptKeys.length}</span>
+				</div>
 				{promptsError !== null ? (
 					<ErrorState variant="row" title={promptsError} onRetry={onRetryPrompts} />
 				) : (

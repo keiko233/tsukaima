@@ -35,6 +35,7 @@ export interface ModelUseTableProps {
 	readonly title: string;
 	readonly rows: readonly ModelUseRow[];
 	readonly catalog: readonly ModelCatalogEntry[];
+	readonly providerNames?: ReadonlyMap<string, string> | undefined;
 	readonly selectedId: string | null;
 	readonly disabled: boolean;
 	readonly compact: boolean;
@@ -54,6 +55,7 @@ export interface ModelUseTableProps {
 function renderModelSelect({
 	row,
 	catalog,
+	providerNames,
 	disabled,
 	onChangeSettingsSelection,
 	onChangeSettingsId,
@@ -62,6 +64,7 @@ function renderModelSelect({
 }: {
 	readonly row: ModelUseRow;
 	readonly catalog: readonly ModelCatalogEntry[];
+	readonly providerNames?: ReadonlyMap<string, string> | undefined;
 	readonly disabled: boolean;
 	readonly onChangeSettingsSelection: ModelUseTableProps["onChangeSettingsSelection"];
 	readonly onChangeSettingsId: ModelUseTableProps["onChangeSettingsId"];
@@ -99,7 +102,7 @@ function renderModelSelect({
 								key={`${model.providerId}:${model.id}`}
 								value={modelSelectionKey({ modelId: model.id, providerId: model.providerId })}
 							>
-								{modelOptionLabel(model)}
+								{modelOptionLabel(model, providerNames)}
 							</SelectItem>
 						))}
 						{missing && row.value !== undefined ? (
@@ -191,7 +194,7 @@ function renderModelSelect({
 							key={`${model.providerId}:${model.id}`}
 							value={modelSelectionKey({ modelId: model.id, providerId: model.providerId })}
 						>
-							{modelOptionLabel(model)}
+							{modelOptionLabel(model, providerNames)}
 						</SelectItem>
 					))}
 					{missing && currentSelection !== undefined ? (
@@ -241,6 +244,7 @@ export function ModelUseTable(props: ModelUseTableProps) {
 		title,
 		rows,
 		catalog,
+		providerNames,
 		selectedId,
 		disabled,
 		compact,
@@ -267,6 +271,7 @@ export function ModelUseTable(props: ModelUseTableProps) {
 				renderModelSelect({
 					row,
 					catalog,
+					providerNames,
 					disabled,
 					onChangeSettingsSelection,
 					onChangeSettingsId,
@@ -320,6 +325,7 @@ export function ModelUseTable(props: ModelUseTableProps) {
 								{renderModelSelect({
 									row,
 									catalog,
+									providerNames,
 									disabled,
 									onChangeSettingsSelection,
 									onChangeSettingsId,
@@ -342,6 +348,7 @@ export function ModelUseTable(props: ModelUseTableProps) {
 			) : (
 				<Table
 					label={title}
+					layout="fixed"
 					columns={columns}
 					rows={rows}
 					rowKey={(row) => row.id}

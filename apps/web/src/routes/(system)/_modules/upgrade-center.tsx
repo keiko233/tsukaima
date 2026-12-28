@@ -7,7 +7,6 @@ import {
 	ArrowUpFromLine,
 	CheckCircle2,
 	GitBranch,
-	RefreshCw,
 	TriangleAlert,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -230,7 +229,6 @@ export function UpgradeCenter({
 		}),
 	);
 	const latest = status.data;
-	const checking = check.isFetching && !check.isPending;
 	const canStart =
 		!disconnected &&
 		check.data?.canUpgrade === true &&
@@ -240,13 +238,12 @@ export function UpgradeCenter({
 			latest.status === "completed" ||
 			latest.status === "failed" ||
 			latest.status === "cancelled");
-	const canFinalize =
-		!disconnected &&
+	const showFinalize =
 		latest !== null &&
 		latest !== undefined &&
 		latest.mode !== "image" &&
-		(latest.status === "ready" || latest.status === "running") &&
-		finalize.isPending === false;
+		(latest.status === "ready" || latest.status === "running");
+	const canFinalize = !disconnected && showFinalize && finalize.isPending === false;
 	const tasksWarn = runningTasksWarning(runningTaskCount);
 
 	return (
@@ -311,15 +308,6 @@ export function UpgradeCenter({
 			<div className="flex flex-wrap items-center gap-2">
 				{fetchAction}
 				<Button
-					leadingIcon={<RefreshCw aria-hidden="true" className={checking ? "animate-spin" : undefined} />}
-					size="sm"
-					variant="secondary"
-					disabled={check.isFetching}
-					onClick={() => void check.refetch()}
-				>
-					{checking ? m.upgrade_checking() : m.upgrade_check()}
-				</Button>
-				<Button
 					variant="primary"
 					disabled={!canStart}
 					leadingIcon={<GitBranch aria-hidden="true" />}
@@ -329,16 +317,18 @@ export function UpgradeCenter({
 				>
 					{m.upgrade_start()}
 				</Button>
-				<Button
-					disabled={!canFinalize}
-					leadingIcon={<CheckCircle2 aria-hidden="true" />}
-					size="sm"
-					variant="secondary"
-					loading={finalize.isPending}
-					onClick={() => setPendingAction("finalize")}
-				>
-					{m.upgrade_finalize()}
-				</Button>
+				{showFinalize ? (
+					<Button
+						disabled={!canFinalize}
+						leadingIcon={<CheckCircle2 aria-hidden="true" />}
+						size="sm"
+						variant="secondary"
+						loading={finalize.isPending}
+						onClick={() => setPendingAction("finalize")}
+					>
+						{m.upgrade_finalize()}
+					</Button>
+				) : null}
 			</div>
 
 			<ConfirmDialog

@@ -2,8 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AiProviderProfilePublic, ModelCatalogEntry, ModelRoleRouting } from "@tsukaima/contracts";
 
-mock.module("@/paraglide/messages", () => ({
-	m: {
+const mockMessages: Record<string, (...args: never[]) => string> = {
 		cancel: () => "Cancel",
 		close: () => "Close",
 		effort_default: () => "Default",
@@ -123,8 +122,15 @@ mock.module("@/paraglide/messages", () => ({
 		ui_status_queue: () => "Queued",
 		ui_status_run: () => "Running",
 		ui_status_unknown: () => "Uncertain",
+		settings_ai_providers_api_key: () => "密钥",
+		policy_quiet_hours: () => "免打扰",
 		ui_status_wait: () => "Needs you",
-	},
+	};
+
+mock.module("@/paraglide/messages", () => ({
+	m: new Proxy(mockMessages, {
+		get: (target, key: string) => target[key] ?? (() => key),
+	}),
 }));
 
 const {
@@ -139,6 +145,9 @@ const { isStoredKeyEndpointChanged, draftFromProfile, normalizeEndpointUrl } = a
 const { ProviderKeyField } = await import("./provider-key-field.tsx");
 const { ModelUseInspector } = await import("./model-use-inspector.tsx");
 const { searchSettingsEntries, searchSettingsPages } = await import("./settings-search-index.ts");
+const { friendlyProviderName, modelOptionLabel } = await import(
+	"../../_modules/policy/conversation-policy-fields.tsx"
+);
 
 function makeProfile(overrides: Partial<AiProviderProfilePublic> = {}): AiProviderProfilePublic {
 	return {
@@ -336,9 +345,25 @@ describe("model use inspector", () => {
 });
 
 describe("settings search index", () => {
-	test("matches page names, group titles, and field labels", () => {
+	test("matches page names, group titles, and field labels (P-SE-01, S10)", () => {
 		expect(searchSettingsEntries("gate").map((e) => e.id)).toContain("settings:models:gate");
+		expect(searchSettingsEntries("密钥").map((e) => e.id)).toContain("settings:models:api-key");
+		expect(searchSettingsEntries("免打扰").map((e) => e.id)).toContain(
+			"settings:sessions:quiet-hours",
+		);
 		expect(searchSettingsPages("providers").map((e) => e.id)).toEqual(["settings:models"]);
 		expect(searchSettingsEntries("nonexistent-xyz-123")).toEqual([]);
+	});
+
+	test("formats model labels as model name · provider name without raw provider ids (P-SE-48, S7)", () => {
+		const names = new Map([["openai-compatible:primary", "主力提供商"]]);
+		expect(
+			modelOptionLabel(
+				{ capabilities: [], id: "gpt-x", name: "主力模型", providerId: "openai-compatible:primary" },
+				names,
+			),
+		).toBe("主力模型 · 主力提供商");
+		expect(friendlyProviderName("openai-compatible:backup")).toBe("OpenAI (backup)");
+		expect(friendlyProviderName("openai-compatible:backup")).not.toContain("openai-compatible:");
 	});
 });

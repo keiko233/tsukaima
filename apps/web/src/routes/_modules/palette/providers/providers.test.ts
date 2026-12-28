@@ -14,8 +14,7 @@ mock.module("@/lib/use-event-stream", () => ({
 		retry: () => {},
 	}),
 }));
-mock.module("@/paraglide/messages", () => ({
-	m: {
+const baseMessages: Record<string, (...args: never[]) => string> = {
 		shell_palette_group_failed: () => "Could not load this group",
 		shell_palette_retry: () => "Retry",
 		shell_palette_contact_person: () => "Person",
@@ -98,7 +97,14 @@ mock.module("@/paraglide/messages", () => ({
 		library_media_kind_file: () => "File",
 		library_media_action_favorite: () => "Favorite",
 		library_media_action_unfavorite: () => "Remove favorite",
-	},
+		settings_ai_providers_api_key: () => "API key",
+		policy_quiet_hours: () => "Quiet hours",
+	};
+
+mock.module("@/paraglide/messages", () => ({
+	m: new Proxy(baseMessages, {
+		get: (target, key: string) => target[key] ?? (() => key),
+	}),
 }));
 
 const { buildContactsPaletteItems } = await import("./contacts");
@@ -297,10 +303,7 @@ describe("settings palette provider", () => {
 		expect(byHygiene.map((item) => item.id)).toEqual(["settings:system"]);
 
 		const byConversations = buildSettingsPaletteItems("conversations", () => {});
-		expect(byConversations.map((item) => item.id)).toEqual([
-			"settings:sessions",
-			"settings:appearance",
-		]);
+		expect(byConversations.map((item) => item.id)).toEqual(["settings:sessions"]);
 	});
 });
 

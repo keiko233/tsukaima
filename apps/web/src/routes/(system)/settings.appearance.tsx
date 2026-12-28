@@ -13,7 +13,11 @@ import {
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey } from "@/lib/auth";
-import { applyLocale } from "@/lib/locale";
+import {
+	applyLocalePreference,
+	getLocalePreference,
+	type LocalePreference,
+} from "@/lib/locale";
 import {
 	RUN_CARD_DEFAULTS,
 	setRunCardDefault,
@@ -29,7 +33,8 @@ import {
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { getLocale, toLocale, type Locale } from "@/paraglide/runtime";
+import { m } from "@/paraglide/messages";
+import { toLocale } from "@/paraglide/runtime";
 import { useMediaQuery } from "../_modules/hooks/use-media-query";
 
 function probeStorageWritable(): boolean {
@@ -46,11 +51,11 @@ function probeStorageWritable(): boolean {
 function runCardLabel(value: RunCardDefault): string {
 	switch (value) {
 		case "collapsed":
-			return m.settings_run_card_collapsed();
+			return m.settings_browser_run_detail_brief();
 		case "current":
-			return m.settings_run_card_current();
+			return m.settings_browser_run_detail_standard();
 		case "expanded":
-			return m.settings_run_card_expanded();
+			return m.settings_browser_run_detail_detailed();
 	}
 }
 
@@ -61,7 +66,7 @@ function SettingsAppearancePage() {
 	const guard = useUnsavedGuard();
 	const compact = useMediaQuery("(max-width: 767px)");
 	const { disconnected } = useConnection();
-	const [locale, setLocaleState] = useState<Locale>(() => getLocale());
+	const [localePref, setLocalePref] = useState<LocalePreference>(getLocalePreference);
 	const [theme, setTheme] = useState<ThemePreference>(getThemePreference);
 	const [storageWarning, setStorageWarning] = useState(false);
 	const runCardDefault = useRunCardDefault();
@@ -109,15 +114,16 @@ function SettingsAppearancePage() {
 	};
 
 	const changeLocale = (value: string) => {
-		const next = toLocale(value);
-		if (next === undefined || next === locale) return;
-		setLocaleState(next);
+		const next: LocalePreference | undefined =
+			value === "browser" ? "browser" : toLocale(value);
+		if (next === undefined || next === localePref) return;
+		setLocalePref(next);
 		if (!probeStorageWritable()) {
 			setStorageWarning(true);
 			return;
 		}
 		setStorageWarning(false);
-		applyLocale(next);
+		applyLocalePreference(next);
 	};
 
 	const changeRunCard = (value: string) => {
@@ -199,10 +205,11 @@ function SettingsAppearancePage() {
 						<PreferenceRow label={m.settings_language_label()}>
 							<SegmentedControl
 								size="sm"
-								value={locale}
+								value={localePref}
 								onValueChange={changeLocale}
 								aria-label={m.settings_language_label()}
 								options={[
+									{ value: "browser", label: m.settings_browser_locale_browser() },
 									{ value: "zh-cn", label: "中文" },
 									{ value: "en", label: "English" },
 								]}

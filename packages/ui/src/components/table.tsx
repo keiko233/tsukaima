@@ -17,6 +17,7 @@ export interface TableProps<Row> extends Omit<HTMLAttributes<HTMLDivElement>, "c
 	rows: readonly Row[];
 	rowKey: (row: Row) => string;
 	selectedKey?: string;
+	layout?: "auto" | "fixed";
 	onRowActivate?: (row: Row) => void;
 }
 
@@ -26,6 +27,7 @@ export function Table<Row>({
 	rows,
 	rowKey,
 	selectedKey,
+	layout = "auto",
 	onRowActivate,
 	className,
 	...rest
@@ -38,7 +40,10 @@ export function Table<Row>({
 				className,
 			)}
 		>
-			<table aria-label={label} className="w-full border-collapse text-start">
+			<table
+				aria-label={label}
+				className={cn("w-full border-collapse text-start", layout === "fixed" && "table-fixed")}
+			>
 				<thead>
 					<tr className="border-b border-border">
 						{columns.map((column) => (

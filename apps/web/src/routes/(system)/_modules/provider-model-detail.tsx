@@ -6,11 +6,13 @@ import {
 	aiProviderModelTypeSchema,
 	type AiProviderModel,
 	type AiProviderModelType,
+	type AiProviderReasoningLevel,
 } from "@tsukaima/contracts";
 import {
 	Button,
 	Chip,
 	Field,
+	SegmentedControl,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -18,6 +20,7 @@ import {
 	SelectValue,
 } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
+import { thinkingLevelLabel } from "../../_modules/policy/conversation-policy-fields";
 
 export function modelTypeLabel(type: AiProviderModelType): string {
 	switch (type) {
@@ -146,6 +149,28 @@ export function ModelDetailEditor({
 					</Field>
 				) : null}
 			</div>
+			{model.supportsReasoning ? (
+				<Field label={m.settings_models_panel_effort()}>
+					<div className="overflow-x-auto pb-1">
+						<SegmentedControl
+							size="sm"
+							disabled={disabled}
+							aria-label={m.settings_models_panel_effort()}
+							value={model.defaultReasoningLevel}
+							onValueChange={(value) =>
+								onUpdate({
+									...model,
+									defaultReasoningLevel: value as AiProviderReasoningLevel,
+								})
+							}
+							options={model.reasoningLevels.map((level) => ({
+								value: level,
+								label: thinkingLevelLabel(level),
+							}))}
+						/>
+					</div>
+				</Field>
+			) : null}
 			<div className="flex items-center justify-between gap-2">
 				<span className="font-mono text-xs text-muted-foreground">
 					{model.contextWindow.toLocaleString()} ctx · {model.maxOutputTokens.toLocaleString()} out

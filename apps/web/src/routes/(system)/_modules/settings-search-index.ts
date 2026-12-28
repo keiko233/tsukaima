@@ -1,4 +1,5 @@
 import { m } from "@/paraglide/messages";
+import { POLICY_FIELD_CATALOG } from "../../_modules/policy/field-catalog";
 
 export type SettingsRoutePath =
 	| "/settings/models"
@@ -38,6 +39,12 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
 			m.settings_models_group_usage(),
 			m.settings_models_plugins_title(),
 			m.settings_models_plugins_section(),
+			m.settings_ai_providers_profile_name(),
+			m.settings_ai_providers_kind(),
+			m.settings_ai_providers_base_url(),
+			m.settings_ai_providers_api_key(),
+			m.settings_provider_connection(),
+			m.settings_provider_test_connection(),
 		],
 	},
 	{
@@ -72,25 +79,67 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
 		],
 	},
 	{
+		id: "settings:models:api-key",
+		to: "/settings/models",
+		title: () => m.settings_ai_providers_api_key(),
+		group: () => m.shell_settings_models(),
+		field: "api-key",
+		matchText: () => [
+			m.settings_ai_providers_base_url(),
+			m.settings_ai_providers_kind(),
+			m.settings_ai_providers_profile_name(),
+			m.settings_provider_key_replace(),
+			m.settings_provider_key_clear(),
+			"API key",
+		],
+	},
+	{
 		id: "settings:sessions",
 		to: "/settings/sessions",
 		title: () => m.shell_settings_sessions(),
 		group: () => m.shell_settings_group_tsukaima(),
-		matchText: () => [m.settings_group_session()],
+		matchText: () => [
+			m.settings_group_session(),
+			m.settings_sessions_compaction_label(),
+			m.settings_sessions_override_every(),
+			m.settings_sessions_use_builtin(),
+			...POLICY_FIELD_CATALOG.map((field) => field.label()),
+		],
+	},
+	{
+		id: "settings:sessions:quiet-hours",
+		to: "/settings/sessions",
+		title: () => m.policy_quiet_hours(),
+		group: () => m.shell_settings_sessions(),
+		field: "pacing.quietHours",
+		matchText: () => [m.policy_quiet_start(), m.policy_quiet_end(), "quiet hours"],
 	},
 	{
 		id: "settings:personas",
 		to: "/settings/personas",
 		title: () => m.shell_settings_personas(),
 		group: () => m.shell_settings_group_tsukaima(),
-		matchText: () => [],
+		matchText: () => [
+			m.settings_personas_group_personas(),
+			m.settings_personas_group_prompts(),
+			m.prompts_persona_name(),
+			m.settings_personas_field_summary(),
+			m.settings_personas_field_how(),
+			m.policy_persona_aliases(),
+			m.prompts_agent_access(),
+		],
 	},
 	{
 		id: "settings:tools",
 		to: "/settings/tools",
 		title: () => m.shell_settings_tools(),
 		group: () => m.shell_settings_group_tsukaima(),
-		matchText: () => [],
+		matchText: () => [
+			m.tools_compression_catalog_title(),
+			m.tools_compression_compress_agent(),
+			m.tools_compression_check_updates(),
+			m.tools_compression_override_enabled(),
+		],
 	},
 	{
 		id: "settings:system",
@@ -100,6 +149,10 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
 		matchText: () => [
 			m.shell_settings_logs(),
 			m.settings_log_level_label(),
+			m.upgrade_title(),
+			m.upgrade_check(),
+			m.runtime_maintenance_title(),
+			m.repository_title(),
 			m.hygiene_title(),
 			m.hygiene_settings_title(),
 			m.hygiene_runs_title(),
@@ -119,7 +172,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
 			m.settings_language_label(),
 			m.settings_browser_run_detail(),
 			m.settings_browser_account(),
-			m.settings_group_session(),
+			m.shell_settings_sign_out(),
 		],
 	},
 ];

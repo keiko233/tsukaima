@@ -183,7 +183,7 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 				</Button>
 				<Button
 					disabled={disconnected}
-					variant="primary"
+					variant="secondary"
 					leadingIcon={<Wrench aria-hidden="true" />}
 					loading={spawn.isPending}
 					size="sm"

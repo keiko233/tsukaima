@@ -2,8 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { defaultConversationPolicy } from "@tsukaima/contracts";
 
-mock.module("@/paraglide/messages", () => ({
-	m: {
+const mockMessages: Record<string, (...args: never[]) => string> = {
 		cancel: () => "Cancel",
 		close: () => "Close",
 		policy_builtin: () => "Built-in",
@@ -38,8 +37,19 @@ mock.module("@/paraglide/messages", () => ({
 			`Handled together; reply starts ${seconds}s after the second message.`,
 		settings_sessions_unaffected_empty: () => "None",
 		settings_sessions_unaffected_hint: () => "These sessions override defaults individually.",
+		settings_personas_empty_title: () => "No personas yet",
+		settings_personas_group_personas: () => "Personas",
+		settings_personas_group_prompts: () => "System prompts",
+		prompts_create_persona: () => "New persona",
+		shell_settings_personas: () => "Personas and prompts",
+		shell_nav_settings: () => "Settings",
 		settings_sessions_unaffected_title: () => "Unaffected sessions",
-	},
+	};
+
+mock.module("@/paraglide/messages", () => ({
+	m: new Proxy(mockMessages, {
+		get: (target, key: string) => target[key] ?? (() => key),
+	}),
 }));
 
 mock.module("@tanstack/react-router", () => ({
@@ -63,6 +73,7 @@ const {
 } = await import("./policy-defaults-helpers.ts");
 const { PolicyPreviewPanel } = await import("./policy-preview-panel.tsx");
 const { PromptEditorView } = await import("./prompt-editor-view.tsx");
+const { PersonasListColumn } = await import("./personas-list-column.tsx");
 
 describe("policy defaults helpers", () => {
 	test("detects and applies compaction presets", () => {
@@ -186,5 +197,33 @@ describe("prompt editor conflict state (P-SE-25, P-SE-29)", () => {
 		expect(html).toContain("This prompt was changed elsewhere.");
 		expect(html).toContain("Show latest");
 		expect(html).toContain("Edited");
+	});
+});
+
+describe("personas list column (S9, P-SE-55)", () => {
+	test("renders group counts and empty state with New persona action", () => {
+		const html = renderToStaticMarkup(
+			<PersonasListColumn
+				personas={[]}
+				personasLoading={false}
+				personasError={null}
+				onRetryPersonas={() => {}}
+				sessionCounts={new Map()}
+				prompts={[]}
+				promptKeys={["chat-system", "coding-system"]}
+				promptLabel={(key) => key}
+				promptsError={null}
+				onRetryPrompts={() => {}}
+				compact={false}
+				disconnected={false}
+				onSelectPersona={() => {}}
+				onSelectPrompt={() => {}}
+				onBackSettings={() => {}}
+			/>,
+		);
+		expect(html).toContain("No personas yet");
+		expect(html).toContain("New persona");
+		expect(html).toContain(">0<");
+		expect(html).toContain(">2<");
 	});
 });
