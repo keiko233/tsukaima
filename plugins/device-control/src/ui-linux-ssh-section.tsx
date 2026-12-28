@@ -28,7 +28,8 @@ import {
 import { Copy, KeyRound, RefreshCw, Server } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
-import { errorMessage, publishDeviceMetadata } from "./ui-device-data.ts";
+import { errorMessage } from "./ui-device-data.ts";
+import { publishDeviceMetadata } from "./ui-device-hooks.tsx";
 import { LinuxAgentInstallCard } from "./ui-linux-agent-install-card.tsx";
 import { LinuxSshHostsList } from "./ui-linux-ssh-hosts-list.tsx";
 import {

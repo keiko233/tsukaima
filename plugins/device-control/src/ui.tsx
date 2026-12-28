@@ -25,10 +25,12 @@ import {
 	deriveOfflineDevices,
 	errorMessage,
 	indexTargets,
+} from "./ui-device-data.ts";
+import {
 	useDeviceMetadataState,
 	useDeviceSnapshot,
 	useEmergencyStop,
-} from "./ui-device-data.ts";
+} from "./ui-device-hooks.tsx";
 import { DeviceStagePanel } from "./ui-device-stage-panel.tsx";
 import { DeviceHostLinuxSshSection } from "./ui-linux-ssh-section.tsx";
 import { DeviceNodesEventsView } from "./ui-nodes-events-view.tsx";

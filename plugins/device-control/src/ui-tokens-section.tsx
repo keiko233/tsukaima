@@ -23,7 +23,8 @@ import {
 	DEVICE_LIST_TOKENS_RPC,
 	DEVICE_REVOKE_TOKEN_RPC,
 } from "./manifest.ts";
-import { errorMessage, publishDeviceMetadata } from "./ui-device-data.ts";
+import { errorMessage } from "./ui-device-data.ts";
+import { publishDeviceMetadata } from "./ui-device-hooks.tsx";
 
 export function DeviceTokensSection(props: {
 	readonly listenEndpoint: string | null;

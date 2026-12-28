@@ -20,8 +20,8 @@ import {
 	formatRelativeTime,
 	indexTargets,
 	platformLabel,
-	useSidebarMetadata,
 } from "./ui-device-data.ts";
+import { useSidebarMetadata } from "./ui-device-hooks.tsx";
 import { DeviceSidebarThumbnail, OfflineDeviceThumbnail } from "./ui-device-thumbnail.tsx";
 import {
 	getCachedDeviceSnapshot,

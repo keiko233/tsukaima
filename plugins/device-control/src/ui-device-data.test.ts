@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AdbHostStatus, DeviceTargetDescriptor, SshHostStatus } from "@tsukaima/contracts";
-import type { PluginI18n } from "@tsukaima/sdk";
+import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import type { DeviceControlSnapshot } from "./config.ts";
 import {
 	buildTargetState,
@@ -130,9 +130,9 @@ describe("device-control UI data helpers", () => {
 			mdnsAvailable: false,
 			mdnsServices: [],
 			savedEndpoints: [
-				{ addedAt: "2026-01-01T00:00:00Z", endpoint: "192.0.2.10:5555", label: "Online" },
+				{ addedAtMs: 1_700_000_000_000, endpoint: "192.0.2.10:5555", label: "Online" },
 				{
-					addedAt: "2026-01-01T00:00:00Z",
+					addedAtMs: 1_700_000_000_000,
 					endpoint: "192.0.2.99:5555",
 					label: "Offline Phone",
 					lastError: "connection refused",
@@ -145,10 +145,13 @@ describe("device-control UI data helpers", () => {
 			enabled: true,
 			hosts: [
 				{
+					addedAtMs: 1_700_000_000_000,
+					androidTargets: [],
 					connected: false,
 					discoverWaydroid: true,
 					endpoint: "203.0.113.10:22",
 					hostId: "desk-b",
+					hostKeyPolicy: "accept-new",
 					label: "Study PC",
 					lastError: "timeout",
 					saved: true,

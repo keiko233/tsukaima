@@ -29,7 +29,8 @@ import {
 	DEVICE_ADB_STATUS_RPC,
 } from "./manifest.ts";
 import { AdbDevicesList } from "./ui-adb-devices-list.tsx";
-import { errorMessage, publishDeviceMetadata } from "./ui-device-data.ts";
+import { errorMessage } from "./ui-device-data.ts";
+import { publishDeviceMetadata } from "./ui-device-hooks.tsx";
 
 type AdbRpcWithSnapshot<T> = T & { readonly snapshot?: DeviceControlSnapshot };
 
