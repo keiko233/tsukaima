@@ -176,6 +176,7 @@ export default async function globalSetup(): Promise<void> {
 			TSUKAIMA_LOG_LEVEL: "warn",
 			TSUKAIMA_PORT: String(serverPort),
 			TSUKAIMA_PUBLIC_URL: serverUrl,
+			TSUKAIMA_TRUSTED_PROXIES: "127.0.0.1",
 			TSUKAIMA_TRUSTED_ORIGINS: `${webUrl},http://localhost:${webPort}`,
 			TSUKAIMA_WEB_ORIGIN: webUrl,
 			NODE_ENV: "test",
