@@ -1,21 +1,22 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
+import { ErrorState, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import type {
-	ConversationVoiceBinding,
 	PersonaAutoVoiceMode,
 	PersonaSummary,
 	PolicyRevision,
-	VoiceProfile,
 } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/button";
 import { Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { orpc } from "@/lib/api";
+import {
+	fetchSpeechSnapshot,
+	setConversationVoiceBinding,
+	SPEECH_PLUGIN_ID,
+} from "@/lib/speech-rpc";
+import { errorMessage } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-
-const SPEECH_PLUGIN_ID = "speech-generation";
 
 export function SessionVoiceOverrideCard(props: {
 	readonly selectedPersona: PersonaSummary | undefined;
@@ -23,17 +24,7 @@ export function SessionVoiceOverrideCard(props: {
 }) {
 	const queryClient = useQueryClient();
 	const snapshotQuery = useQuery({
-		queryFn: async () => {
-			const res = await orpc.admin.plugins.rpc.call({
-				input: {},
-				method: "snapshot",
-				pluginId: SPEECH_PLUGIN_ID,
-			});
-			return res as {
-				readonly conversationBindings?: readonly ConversationVoiceBinding[];
-				readonly profiles?: readonly VoiceProfile[];
-			};
-		},
+		queryFn: fetchSpeechSnapshot,
 		queryKey: ["plugin-rpc", SPEECH_PLUGIN_ID, "snapshot"],
 		retry: false,
 	});
@@ -52,17 +43,12 @@ export function SessionVoiceOverrideCard(props: {
 	}, [existing?.autoReplyMode, existing?.voiceProfileId, props.sessionId]);
 
 	const saveOverride = useMutation({
-		mutationFn: async () => {
-			return await orpc.admin.plugins.rpc.call({
-				input: {
-					autoReplyMode,
-					conversationId: props.sessionId,
-					voiceProfileId: voiceProfileId.length > 0 ? voiceProfileId : null,
-				},
-				method: "bindings.setConversation",
-				pluginId: SPEECH_PLUGIN_ID,
-			});
-		},
+		mutationFn: async () =>
+			await setConversationVoiceBinding({
+				autoReplyMode,
+				conversationId: props.sessionId,
+				voiceProfileId: voiceProfileId.length > 0 ? voiceProfileId : null,
+			}),
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
 				queryKey: ["plugin-rpc", SPEECH_PLUGIN_ID],
@@ -89,46 +75,82 @@ export function SessionVoiceOverrideCard(props: {
 				) : null}
 			</div>
 
-			<Select value={voiceProfileId} onValueChange={setVoiceProfileId}>
-				<SelectTrigger aria-label={m.persona_voice_profile()}>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{([
-					{ label: m.session_voice_follow_persona(), value: "" },
-					...profiles.map((profile) => ({
-						label: `${profile.name} (${profile.id})`,
-						value: profile.id,
-					})),
-				]).map((option) => (
-						<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+			{snapshotQuery.isError ? (
+				<ErrorState
+					variant="row"
+					title={m.chats_voice_load_failed()}
+					description={errorMessage(snapshotQuery.error)}
+					onRetry={() => void snapshotQuery.refetch()}
+				/>
+			) : (
+				<>
+					<Select value={voiceProfileId} onValueChange={setVoiceProfileId}>
+						<SelectTrigger aria-label={m.persona_voice_profile()}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{[
+								{ label: m.session_voice_follow_persona(), value: "" },
+								...profiles.map((profile) => ({
+									label: `${profile.name} (${profile.id})`,
+									value: profile.id,
+								})),
+							].map((option) => (
+								<SelectItem
+									key={option.value}
+									value={option.value}
+									label={option.label}
+									{...("disabled" in option && option.disabled ? { disabled: true } : {})}
+								>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 
-			<Select value={autoReplyMode} onValueChange={(value) => setAutoReplyMode(value as PersonaAutoVoiceMode)}>
-				<SelectTrigger aria-label={m.persona_voice_auto_mode()}>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{([
-					{ label: m.persona_voice_mode_inherit(), value: "inherit" },
-					{ label: m.persona_voice_mode_off(), value: "off" },
-					{ label: m.persona_voice_mode_mirror(), value: "mirror-audio" },
-					{ label: m.persona_voice_mode_always(), value: "always" },
-				]).map((option) => (
-						<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+					<Select
+						value={autoReplyMode}
+						onValueChange={(value) => setAutoReplyMode(value as PersonaAutoVoiceMode)}
+					>
+						<SelectTrigger aria-label={m.persona_voice_auto_mode()}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{[
+								{ label: m.persona_voice_mode_inherit(), value: "inherit" },
+								{ label: m.persona_voice_mode_off(), value: "off" },
+								{ label: m.persona_voice_mode_mirror(), value: "mirror-audio" },
+								{ label: m.persona_voice_mode_always(), value: "always" },
+							].map((option) => (
+								<SelectItem
+									key={option.value}
+									value={option.value}
+									label={option.label}
+									{...("disabled" in option && option.disabled ? { disabled: true } : {})}
+								>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 
-			<Button type="button" size="sm" variant="secondary" disabled={!dirty || saveOverride.isPending} onClick={() => saveOverride.mutate()}>
-				{m.session_voice_save()}
-			</Button>
+					{saveOverride.isError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{errorMessage(saveOverride.error)}
+						</p>
+					) : null}
+
+					<Button
+						type="button"
+						size="sm"
+						variant="secondary"
+						disabled={!dirty || saveOverride.isPending}
+						onClick={() => saveOverride.mutate()}
+					>
+						{m.session_voice_save()}
+					</Button>
+				</>
+			)}
 		</section>
 	);
 }

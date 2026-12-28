@@ -361,7 +361,7 @@ export function WorkspacePage({
 											showDensityInOpenLedger
 											renderDiffOutput={(diff) => <WorkspaceInlineDiff diff={diff} />}
 											messages={transcript.messages}
-											sessionGenerating={transcript.sessionGenerating}
+											sessionGenerating={transcript.active}
 											isLoading={transcript.isLoading}
 											hasOlder={transcript.hasOlder}
 											loadingOlder={transcript.loadingOlder}

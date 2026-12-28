@@ -135,5 +135,7 @@
 	"shell_inspector_open": "打开面板",
 	"shell_inspector_close": "关闭面板",
 	"shell_inspector_resize": "调整面板宽度",
-	"shell_sidebar_resize": "调整侧栏宽度"
+	"shell_sidebar_resize": "调整侧栏宽度",
+	"shell_session_check_failed": "无法验证登录状态",
+	"shell_session_check_failed_body": "服务器返回了错误或暂时无法连接，请重试后继续。"
 }

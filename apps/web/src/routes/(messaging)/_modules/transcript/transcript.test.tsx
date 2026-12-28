@@ -55,7 +55,10 @@ mock.module("@/paraglide/messages", () => ({
 		chats_jump_latest: () => "Jump to latest",
 		chats_ledger_done: ({ count, summary }: { count: number; summary: string }) =>
 			`${count} steps done: ${summary}`,
+		chats_ledger_done_one: ({ count, summary }: { count: number; summary: string }) =>
+			`${count} step done: ${summary}`,
 		chats_ledger_done_short: ({ count }: { count: number }) => `${count} steps done`,
+		chats_ledger_done_short_one: ({ count }: { count: number }) => `${count} step done`,
 		chats_ledger_failed: ({ reason }: { reason: string }) => `Run failed: ${reason}`,
 		chats_ledger_running: ({ phase, step }: { phase: string; step: number }) =>
 			`${phase}, step ${step}`,
@@ -125,6 +128,8 @@ mock.module("@/paraglide/messages", () => ({
 
 const { formatDurationLabel, formatLiveTimer } = await import("./transcript-density");
 const { TranscriptMessageRow } = await import("./message-row");
+const { LazyTranscriptLedger, TranscriptLedger } = await import("./transcript-ledger");
+const { computeTranscriptDayDividers } = await import("./transcript");
 
 function meta(overrides: Partial<Record<string, unknown>> = {}) {
 	return {
@@ -253,5 +258,169 @@ describe("TranscriptMessageRow", () => {
 		);
 		expect(withMode).toContain("Steer");
 		expect(withMode).toContain("Interrupt");
+	});
+
+	test("wraps long unbroken URLs inside full-width text wrappers (C1)", () => {
+		const longUrl = `https://example.invalid/${"a".repeat(220)}`;
+		const msg = {
+			createdAt: new Date("2026-01-01T00:00:01.000Z"),
+			id: "m-url",
+			metadata: meta(),
+			parts: [{ content: longUrl, type: "text" }],
+			role: "user",
+		} as UIMessage;
+		const html = renderRow(
+			<TranscriptMessageRow active={false} grouped={false} markdown={false} message={msg} now={0} />,
+		);
+		expect(html).toContain("w-full");
+		expect(html).toContain("[overflow-wrap:anywhere]");
+		expect(html).toContain(longUrl);
+	});
+});
+
+describe("TranscriptLedger (C15)", () => {
+	test("hides the bar for a turn with zero steps that did not fail", () => {
+		const html = renderRow(<TranscriptLedger rounds={[]} working={false} stepCount={0} />);
+		expect(html).toBe("");
+
+		const lazyHtml = renderRow(
+			<LazyTranscriptLedger
+				sessionId="s1"
+				segmentId="seg-0"
+				roundCount={0}
+				stepCount={0}
+				segmentStatus="completed"
+			/>,
+		);
+		expect(lazyHtml).toBe("");
+	});
+
+	test("uses singular '1 step done' in English", () => {
+		const html = renderRow(
+			<TranscriptLedger
+				rounds={[
+					{
+						active: false,
+						roundIndex: 0,
+						texts: [],
+						thinking: "",
+						tools: [
+							{
+								argumentsText: "{}",
+								id: "t1",
+								isError: false,
+								name: "read",
+								output: "ok",
+								state: "complete",
+							},
+						],
+					},
+				]}
+				working={false}
+				segmentStatus="completed"
+				stepCount={1}
+			/>,
+		);
+		expect(html).toContain("1 step done: read");
+		expect(html).not.toContain("1 steps done");
+	});
+
+	test("never shows a check icon for a failed run", () => {
+		const html = renderRow(
+			<TranscriptLedger
+				rounds={[]}
+				working={false}
+				segmentStatus="failed"
+				failureDetail="upstream timeout"
+			/>,
+		);
+		expect(html).toContain("Run failed: upstream timeout");
+		expect(html).toContain("text-destructive");
+		expect(html).not.toContain("text-success");
+	});
+});
+
+describe("Transcript day dividers (W1)", () => {
+	test("emits each day label once even around messages without a timestamp", () => {
+		const rows = [
+			{
+				active: false,
+				key: "m1",
+				message: {
+					createdAt: new Date("2026-05-01T08:00:00.000Z"),
+					id: "m1",
+					parts: [],
+					role: "user",
+				} as UIMessage,
+			},
+			{
+				active: false,
+				key: "m2",
+				message: {
+					id: "m2",
+					parts: [],
+					role: "assistant",
+				} as UIMessage,
+			},
+			{
+				active: false,
+				key: "m3",
+				message: {
+					createdAt: new Date("2026-05-01T09:00:00.000Z"),
+					id: "m3",
+					parts: [],
+					role: "user",
+				} as UIMessage,
+			},
+			{
+				active: false,
+				key: "m4",
+				message: {
+					createdAt: new Date("2026-05-02T09:00:00.000Z"),
+					id: "m4",
+					parts: [],
+					role: "user",
+				} as UIMessage,
+			},
+		];
+		const dividers = computeTranscriptDayDividers(rows);
+		expect([...dividers]).toEqual([0, 3]);
+	});
+});
+
+describe("Transcript active running segment (C14)", () => {
+	test("renders a running ledger bar for a running segment row even without a live overlay", () => {
+		const msg = {
+			createdAt: new Date("2026-01-01T00:00:02.000Z"),
+			id: "segment:seg-live",
+			metadata: meta({ senderKind: "assistant", senderDisplayName: "" }),
+			parts: [
+				{
+					activityType: TSUKAIMA_ACTIVITY.segmentStatus,
+					content: {
+						roundCount: 0,
+						runId: "run-1",
+						segmentId: "seg-live",
+						segmentIndex: 0,
+						status: "running",
+						triggerKind: "initial",
+					},
+					type: "activity",
+				},
+			],
+			role: "assistant",
+		} as UIMessage;
+		const html = renderRow(
+			<TranscriptMessageRow
+				active
+				grouped={false}
+				markdown={false}
+				message={msg}
+				now={5_000}
+			/>,
+		);
+		expect(html).toContain("bg-accent-soft");
+		expect(html).toContain("Requesting model");
+		expect(html).not.toContain("steps done");
 	});
 });

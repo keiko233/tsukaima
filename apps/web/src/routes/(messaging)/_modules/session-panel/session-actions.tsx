@@ -248,6 +248,16 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 					>
 						{m.archive()}
 					</Button>
+				) : siblings.length > 1 ? (
+					<Button
+						size="sm"
+						variant="secondary"
+						disabled
+						title={m.command_archive_receiving_hint()}
+						leadingIcon={<Archive aria-hidden="true" />}
+					>
+						{m.archive()}
+					</Button>
 				) : null}
 				<Button
 					size="sm"
@@ -260,7 +270,11 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 					{m.delete_session()}
 				</Button>
 			</div>
-			<p className="text-xs text-muted-foreground">{m.chats_actions_hint()}</p>
+			<p className="text-xs text-muted-foreground">
+				{!archived && detail.isReceiving && siblings.length > 1
+					? `${m.command_archive_receiving_hint()} ${m.chats_actions_hint()}`
+					: m.chats_actions_hint()}
+			</p>
 
 			<Dialog open={compactOpen} onOpenChange={setCompactOpen}>
 				<DialogContent

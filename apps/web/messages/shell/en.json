@@ -135,5 +135,7 @@
 	"shell_inspector_open": "Open panel",
 	"shell_inspector_close": "Close panel",
 	"shell_inspector_resize": "Resize panel",
-	"shell_sidebar_resize": "Resize sidebar"
+	"shell_sidebar_resize": "Resize sidebar",
+	"shell_session_check_failed": "Could not verify your session",
+	"shell_session_check_failed_body": "The server returned an error or could not be reached. Retry to continue."
 }

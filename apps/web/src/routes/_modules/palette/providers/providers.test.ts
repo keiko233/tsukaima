@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { filterPaletteItems } from "@tsukaima/ui";
 
-mock.module("@/lib/api", () => ({ orpc: {} }));
+mock.module("@/lib/api", () => ({ client: {}, orpc: {} }));
 mock.module("@/lib/toast", () => ({
 	errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 	useToast: () => ({ error: () => {}, show: () => {}, success: () => {} }),

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, RotateCcw, Square } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentTaskSummary } from "@tsukaima/contracts";
 import {
 	Button,
@@ -29,6 +29,7 @@ import { statusFromAgentTask } from "@/lib/status";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { detectNewlyWaitingTask } from "./newly-waiting-task";
 import { TaskInputCard } from "../../_modules/ui/task-input-card";
 
 const BANNER_STATUSES = [...ACTIVE_AGENT_TASK_STATUSES];
@@ -201,15 +202,25 @@ export function ChatsBackgroundTasks({ sessionId }: { readonly sessionId: string
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
 	const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
+	const seenWaitingIdsRef = useRef<Set<string>>(new Set());
 	const query = useQuery(
 		orpc.admin.tasks.list.queryOptions({
 			input: { limit: 10, sessionId, statuses: BANNER_STATUSES },
 		}),
 	);
 	const tasks = query.data?.tasks ?? [];
-	const waitingCount = tasks.filter((task) => task.status === "waiting_input").length;
+	const waitingTasks = tasks.filter((task) => task.status === "waiting_input");
+	const waitingCount = waitingTasks.length;
+	const waitingKey = waitingTasks.map((task) => task.id).join(",");
 	const hasTicking = tasks.some((task) => isAgentTaskTicking(task.status));
 	const [now, setNow] = useState(() => Date.now());
+
+	useEffect(() => {
+		const ids = waitingKey.length === 0 ? [] : waitingKey.split(",");
+		if (detectNewlyWaitingTask(ids, seenWaitingIdsRef.current)) {
+			setOpen(true);
+		}
+	}, [waitingKey]);
 
 	useEffect(() => {
 		if (!hasTicking) return;
@@ -239,7 +250,7 @@ export function ChatsBackgroundTasks({ sessionId }: { readonly sessionId: string
 			className="shrink-0 border-t border-border bg-sidebar"
 		>
 			<div className="mx-auto w-full max-w-transcript px-6 py-2 max-md:px-4">
-				<Disclosure open={open || waitingCount > 0} onOpenChange={setOpen}>
+				<Disclosure open={open} onOpenChange={setOpen}>
 					<DisclosureTrigger className="flex w-full items-center gap-2 rounded-md py-1 text-start text-sm text-ink-soft hover:text-ink">
 						<span>{m.chats_tasks_summary({ count: tasks.length })}</span>
 						{waitingCount > 0 ? (

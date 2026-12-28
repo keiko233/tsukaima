@@ -6,9 +6,10 @@ import { ArrowDown, StickyNote } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, Button, EmptyState, ErrorState, Spinner } from "@tsukaima/ui";
 import { MessageScroller } from "@tsukaima/ui/components/agents/message";
+import { TSUKAIMA_ACTIVITY } from "@/lib/tanstack-ai/tsukaima-messages";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../../_modules/lib/format";
-import { buildDisplayRows } from "../message-list";
+import { buildDisplayRows, type DisplayRow } from "../message-list";
 import { sameSender } from "../ui-message-view";
 import { TranscriptLedger } from "./transcript-ledger";
 import { TranscriptMessageRow } from "./message-row";
@@ -18,6 +19,32 @@ const LOAD_OLDER_THRESHOLD = 320;
 function dayKey(date: Date | undefined): string | null {
 	if (!date || Number.isNaN(date.getTime())) return null;
 	return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function isRunningSegmentMessage(message: UIMessage): boolean {
+	if (message.role !== "assistant") return false;
+	return message.parts.some(
+		(part) =>
+			part.type === "activity" &&
+			part.activityType === TSUKAIMA_ACTIVITY.segmentStatus &&
+			(part.content as { status?: string } | undefined)?.status === "running",
+	);
+}
+
+/**
+ * Compute day-divider positions once across the timeline so each day label (e.g. Today) appears
+ * at most once, even around unsequenced legacy rows or rows missing a timestamp (W1).
+ */
+export function computeTranscriptDayDividers(rows: readonly DisplayRow[]): Set<number> {
+	const dividerIndices = new Set<number>();
+	const seenDays = new Set<string>();
+	for (let index = 0; index < rows.length; index += 1) {
+		const currentDay = dayKey(rows[index]?.message.createdAt);
+		if (currentDay === null || seenDays.has(currentDay)) continue;
+		seenDays.add(currentDay);
+		dividerIndices.add(index);
+	}
+	return dividerIndices;
 }
 
 function dayDividerLabel(date: Date): string {
@@ -75,10 +102,28 @@ export function Transcript({
 		loadingOlderRef.current = loadingOlder;
 	}, [loadingOlder]);
 
-	const { rows, phase } = useMemo(
+	const { rows: baseRows, phase } = useMemo(
 		() => buildDisplayRows(messages, sessionId, sessionGenerating, isLoading),
 		[isLoading, messages, sessionGenerating, sessionId],
 	);
+	const rows = useMemo(() => {
+		const runActive = sessionGenerating || isLoading;
+		if (!runActive || baseRows.some((row) => row.active && row.message.role === "assistant")) {
+			return baseRows;
+		}
+		// Keep a persisted running segment marked active when no `live:` overlay exists (C14).
+		let runningIndex = -1;
+		for (let i = baseRows.length - 1; i >= 0; i -= 1) {
+			const candidate = baseRows[i];
+			if (candidate !== undefined && isRunningSegmentMessage(candidate.message)) {
+				runningIndex = i;
+				break;
+			}
+		}
+		if (runningIndex < 0) return baseRows;
+		return baseRows.map((row, index) => (index === runningIndex ? { ...row, active: true } : row));
+	}, [baseRows, isLoading, sessionGenerating]);
+	const dayDividerIndices = useMemo(() => computeTranscriptDayDividers(rows), [rows]);
 	const hasLiveAssistant = useMemo(
 		() => rows.some((row) => row.active && row.message.role === "assistant"),
 		[rows],
@@ -186,12 +231,7 @@ export function Transcript({
 						{virtualizer.getVirtualItems().map((virtualItem) => {
 							const row = rows[virtualItem.index];
 							const previous = rows[virtualItem.index - 1];
-							const currentDay = row ? dayKey(row.message.createdAt) : null;
-							const previousDay = previous ? dayKey(previous.message.createdAt) : null;
-							const showDayDivider =
-								row?.message.createdAt !== undefined &&
-								currentDay !== null &&
-								currentDay !== previousDay;
+							const showDayDivider = dayDividerIndices.has(virtualItem.index);
 							const grouped =
 								!showDayDivider &&
 								row !== undefined &&

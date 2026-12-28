@@ -231,6 +231,7 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 		archived,
 		isExternal,
 		isReceiving: detail.isReceiving,
+		hasSiblings: siblings.length > 1,
 		voiceCallOpen,
 		disconnected,
 		inspectorToggle,
@@ -273,7 +274,7 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 							sessionId={sessionId}
 							markdown={!isExternal}
 							messages={transcript.messages}
-							sessionGenerating={transcript.sessionGenerating}
+							sessionGenerating={transcript.active}
 							isLoading={transcript.isLoading}
 							hasOlder={transcript.hasOlder}
 							loadingOlder={transcript.loadingOlder}

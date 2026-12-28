@@ -1,4 +1,4 @@
-import { Archive, Check, Pencil, PhoneCall, Radio, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, Check, Pencil, Phone, Radio, RotateCcw, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { StatusIcon, Tag, type LedgerDensity, type PageHeaderAction } from "@tsukaima/ui";
 import type { HarnessConnectionHint } from "@/lib/use-harness-session";
@@ -64,6 +64,7 @@ export function buildChatsHeaderActions({
 	archived,
 	isExternal,
 	isReceiving,
+	hasSiblings = false,
 	voiceCallOpen,
 	disconnected,
 	inspectorToggle,
@@ -79,6 +80,7 @@ export function buildChatsHeaderActions({
 	readonly archived: boolean;
 	readonly isExternal: boolean;
 	readonly isReceiving: boolean;
+	readonly hasSiblings?: boolean;
 	readonly voiceCallOpen: boolean;
 	readonly disconnected: boolean;
 	readonly inspectorToggle: PageHeaderAction;
@@ -104,7 +106,7 @@ export function buildChatsHeaderActions({
 					{
 						id: "voice-call",
 						label: m.voice_call_open(),
-						icon: <PhoneCall aria-hidden="true" />,
+						icon: <Phone aria-hidden="true" />,
 						pressed: voiceCallOpen,
 						disabled: disconnected,
 						onSelect: onOpenVoiceCall,
@@ -153,7 +155,18 @@ export function buildChatsHeaderActions({
 							onSelect: onArchive,
 						},
 					]
-				: []),
+				: hasSiblings
+					? [
+							{
+								id: "archive",
+								label: m.archive(),
+								description: m.command_archive_receiving_hint(),
+								icon: <Archive aria-hidden="true" />,
+								overflow: true,
+								disabled: true,
+							},
+						]
+					: []),
 		...densityOptions.map((option) => ({
 			id: `density-${option.value}`,
 			label: option.label,

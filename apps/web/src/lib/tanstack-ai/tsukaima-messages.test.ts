@@ -560,4 +560,77 @@ describe("mapTimeline ordering", () => {
 		});
 		expect(mapped.map((item) => item.id)).toEqual(["user-1", "live:thread-1"]);
 	});
+
+	test("hoists a multi-message reply's ledger onto its first assistant bubble (C2)", () => {
+		const messages = [
+			message("user-1", 1, { contentText: "question" }),
+			message("reply-1", 2, {
+				contentText: "first line",
+				direction: "outbound",
+				runId: "run-multi",
+				segmentIndex: 0,
+				senderKind: "assistant",
+			}),
+			message("reply-2", 3, {
+				contentText: "second line",
+				direction: "outbound",
+				runId: "run-multi",
+				segmentIndex: 0,
+				senderKind: "assistant",
+			}),
+			message("reply-3", 4, {
+				contentText: "third line",
+				direction: "outbound",
+				runId: "run-multi",
+				segmentIndex: 0,
+				senderKind: "assistant",
+			}),
+		];
+		const segments = [
+			segment("seg-multi", 5, {
+				finalMessageId: "reply-3",
+				rounds: [round(0, { thinking: "planning reply" })],
+				runId: "run-multi",
+				segmentIndex: 0,
+				status: "completed",
+			}),
+		];
+		const mapped = mapTimeline({ messages, runSegments: segments });
+		expect(mapped.map((item) => item.id)).toEqual(["user-1", "reply-1", "reply-2", "reply-3"]);
+		expect(activityTypesOf(mapped[1]!)).toContain(TSUKAIMA_ACTIVITY.round);
+		expect(activityTypesOf(mapped[2]!)).not.toContain(TSUKAIMA_ACTIVITY.round);
+		expect(activityTypesOf(mapped[3]!)).not.toContain(TSUKAIMA_ACTIVITY.round);
+	});
+
+	test("hoists a standalone completed segment sitting between reply lines onto the first line (C2)", () => {
+		const messages = [
+			message("reply-1", 1, {
+				contentText: "line 1",
+				direction: "outbound",
+				runId: "run-stand",
+				segmentIndex: 0,
+				senderKind: "assistant",
+			}),
+			message("reply-2", 3, {
+				contentText: "line 2",
+				direction: "outbound",
+				runId: "run-stand",
+				segmentIndex: 0,
+				senderKind: "assistant",
+			}),
+		];
+		const segments = [
+			segment("seg-stand", 2, {
+				finalMessageId: null,
+				rounds: [round(0, { thinking: "work" })],
+				runId: "run-stand",
+				segmentIndex: 0,
+				status: "completed",
+			}),
+		];
+		const mapped = mapTimeline({ messages, runSegments: segments });
+		expect(mapped.map((item) => item.id)).toEqual(["reply-1", "reply-2"]);
+		expect(activityTypesOf(mapped[0]!)).toContain(TSUKAIMA_ACTIVITY.round);
+		expect(activityTypesOf(mapped[1]!)).not.toContain(TSUKAIMA_ACTIVITY.round);
+	});
 });

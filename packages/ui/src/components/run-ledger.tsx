@@ -33,6 +33,8 @@ export interface LedgerStep {
 
 export interface RunLedgerCollapsible {
 	summary: ReactNode;
+	/** Explicit bar state; when omitted, derived from steps. */
+	state?: StatusKey;
 	elapsed?: ReactNode;
 	defaultOpen?: boolean;
 	open?: boolean;
@@ -155,7 +157,7 @@ export function RunLedger({
 
 	const isControlled = collapsible.open !== undefined;
 	const open = isControlled ? collapsible.open : internalOpen;
-	const state = resolveLedgerState(steps);
+	const state = collapsible.state ?? resolveLedgerState(steps);
 	const isRunning = state === "run";
 
 	const handleOpenChange = (next: boolean) => {

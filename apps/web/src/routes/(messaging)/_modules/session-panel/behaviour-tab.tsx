@@ -1,14 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type {
 	ConversationPolicy,
 	ConversationPolicyView,
-	ConversationVoiceBinding,
 	PersonaAutoVoiceMode,
-	VoiceProfile,
 } from "@tsukaima/contracts";
 import { defaultConversationPolicy } from "@tsukaima/contracts";
 import {
@@ -22,6 +20,11 @@ import {
 	TextLink,
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
+import {
+	fetchSpeechSnapshot,
+	setConversationVoiceBinding,
+	SPEECH_PLUGIN_ID,
+} from "@/lib/speech-rpc";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
@@ -37,8 +40,6 @@ import { PolicyFieldRow } from "../../../_modules/policy/field-catalog-renderer"
 import { hasInvalidPolicyDraft } from "../../../_modules/policy/policy-draft";
 import { toPolicyPatch } from "../../../_modules/policy/policy-patch";
 import { BehaviourCommonRows, INHERIT_VALUE } from "./behaviour-common-rows";
-
-const SPEECH_PLUGIN_ID = "speech-generation";
 
 export function BehaviourTab({
 	sessionId,
@@ -59,17 +60,7 @@ export function BehaviourTab({
 	const personas = useQuery(orpc.admin.personas.list.queryOptions());
 	const bindings = useQuery(orpc.admin.personas.bindings.queryOptions());
 	const voiceSnapshot = useQuery({
-		queryFn: async () => {
-			const res = await orpc.admin.plugins.rpc.call({
-				input: {},
-				method: "snapshot",
-				pluginId: SPEECH_PLUGIN_ID,
-			});
-			return res as {
-				readonly conversationBindings?: readonly ConversationVoiceBinding[];
-				readonly profiles?: readonly VoiceProfile[];
-			};
-		},
+		queryFn: fetchSpeechSnapshot,
 		queryKey: ["plugin-rpc", SPEECH_PLUGIN_ID, "snapshot"],
 		retry: false,
 	});
@@ -189,14 +180,10 @@ export function BehaviourTab({
 				await queryClient.invalidateQueries({ queryKey: orpc.admin.personas.key() });
 			}
 			if (voiceChanged) {
-				await orpc.admin.plugins.rpc.call({
-					input: {
-						autoReplyMode: voiceModeDraft,
-						conversationId: sessionId,
-						voiceProfileId: voiceProfileDraft.length > 0 ? voiceProfileDraft : null,
-					},
-					method: "bindings.setConversation",
-					pluginId: SPEECH_PLUGIN_ID,
+				await setConversationVoiceBinding({
+					autoReplyMode: voiceModeDraft,
+					conversationId: sessionId,
+					voiceProfileId: voiceProfileDraft.length > 0 ? voiceProfileDraft : null,
 				});
 				await queryClient.invalidateQueries({ queryKey: ["plugin-rpc", SPEECH_PLUGIN_ID] });
 			}
@@ -272,6 +259,7 @@ export function BehaviourTab({
 	}
 
 	const isConversationScoped = policy.data.source.scope === "conversation";
+	const voiceError = voiceSnapshot.isError ? errorMessage(voiceSnapshot.error) : null;
 	const saving = savePolicy.isPending || bindPersona.isPending || unbindPersona.isPending;
 
 	return (
@@ -328,6 +316,8 @@ export function BehaviourTab({
 						voiceProfileDraft={voiceProfileDraft}
 						voiceModeDraft={voiceModeDraft}
 						voiceExisting={voiceExisting}
+						voiceError={voiceError}
+						onRetryVoice={() => void voiceSnapshot.refetch()}
 						disabled={disconnected || saving}
 						memorySaving={memorySaving}
 						memorySaved={memorySaved}
@@ -340,12 +330,13 @@ export function BehaviourTab({
 					/>
 				) : null}
 
-				<div className="overflow-hidden rounded-xl border border-border bg-card">
-					<div className="border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground">
-						{m.chats_behaviour_advanced_title({ count: POLICY_FIELD_CATALOG.length })}
+				<div className="border-t border-border">
+					<div className="flex items-center gap-1.5 py-2.5 text-xs font-medium text-muted-foreground">
+						<SlidersHorizontal aria-hidden="true" className="size-3.5" />
+						<span>{m.chats_behaviour_advanced_title({ count: POLICY_FIELD_CATALOG.length })}</span>
 					</div>
 					{filteredAdvanced.length === 0 ? (
-						<p className="px-4 py-3 text-xs text-muted-foreground">
+						<p className="py-3 text-xs text-muted-foreground">
 							{m.chats_behaviour_no_results()}
 						</p>
 					) : (

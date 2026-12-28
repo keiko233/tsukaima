@@ -1,8 +1,31 @@
 import { describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { conversationPolicySchema, defaultConversationPolicy } from "@tsukaima/contracts";
 
+const enMessages = JSON.parse(
+	readFileSync(resolve(import.meta.dir, "../../../../messages/en.json"), "utf8"),
+) as Record<string, string>;
+const zhMessages = JSON.parse(
+	readFileSync(resolve(import.meta.dir, "../../../../messages/zh-cn.json"), "utf8"),
+) as Record<string, string>;
+const chatsEnMessages = JSON.parse(
+	readFileSync(resolve(import.meta.dir, "../../../../messages/chats/en.json"), "utf8"),
+) as Record<string, string>;
+const chatsZhMessages = JSON.parse(
+	readFileSync(resolve(import.meta.dir, "../../../../messages/chats/zh-cn.json"), "utf8"),
+) as Record<string, string>;
+
+const ALL_EN = { ...enMessages, ...chatsEnMessages };
+const ALL_ZH = { ...zhMessages, ...chatsZhMessages };
+
 mock.module("@/paraglide/messages", () => ({
-	m: new Proxy({}, { get: (_target, key) => () => String(key) }),
+	m: new Proxy(
+		{},
+		{
+			get: (_target, key) => () => (typeof key === "string" ? (ALL_EN[key] ?? key) : String(key)),
+		},
+	),
 }));
 
 const {
@@ -106,5 +129,29 @@ describe("policy field catalog (P-SE-17)", () => {
 		expect(getPolicyPath(withTemp, "generation.temperature")).toBe(0.7);
 		const clearedTemp = setPolicyPath(withTemp, "generation.temperature", undefined);
 		expect(getPolicyPath(clearedTemp, "generation.temperature")).toBeUndefined();
+	});
+
+	test("every seconds-scaled catalog field has no ms label in en or zh-cn (S2)", () => {
+		const msPattern = /\(ms\)|（毫秒）|毫秒|\bms\b|millisecond/iu;
+		const scaledFields = POLICY_FIELD_CATALOG.filter((field) => field.displayScale === 1 / 1000);
+		expect(scaledFields.length).toBeGreaterThanOrEqual(14);
+		for (const field of scaledFields) {
+			const enLabel = field.label();
+			expect(enLabel, `en label for ${field.key}`).not.toMatch(msPattern);
+			const keyMatch = Object.entries(ALL_EN).find(([, value]) => value === enLabel);
+			if (keyMatch) {
+				const zhLabel = ALL_ZH[keyMatch[0]];
+				expect(zhLabel, `zh label for ${field.key}`).not.toMatch(msPattern);
+			}
+			// Displayed seconds convert back to exact milliseconds stored in the contract.
+			const seconds = 1.5;
+			expect(Math.round(seconds / field.displayScale!)).toBe(1500);
+		}
+		for (const [key, value] of Object.entries(ALL_EN)) {
+			if (key.startsWith("policy_")) expect(value, `en ${key}`).not.toMatch(msPattern);
+		}
+		for (const [key, value] of Object.entries(ALL_ZH)) {
+			if (key.startsWith("policy_")) expect(value, `zh ${key}`).not.toMatch(msPattern);
+		}
 	});
 });

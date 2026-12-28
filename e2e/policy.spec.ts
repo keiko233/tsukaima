@@ -76,4 +76,28 @@ test.describe("conversation policy and approval state", () => {
 		await expect(page.getByText("Policy saved").first()).toBeVisible();
 		await expect(panel.getByText("This session overrides")).toHaveCount(0);
 	});
+
+	test("keeps unsaved behaviour draft when switching panel tabs (S1)", async ({ page }) => {
+		await openAuthenticatedPage(page);
+		const title = `E2E draft ${Date.now()}`;
+		await createLocalChat(page, title);
+
+		const panel = page.getByRole("complementary", { name: "Session panel" });
+		await panel.getByRole("tab", { name: "Behaviour" }).click();
+		const busySelect = panel.getByRole("combobox", { name: "Messages during a run" });
+		await busySelect.click();
+		await page.getByRole("option", { name: "Queue until the run ends" }).click();
+		await expect(panel.getByText("This session overrides 1 settings")).toBeVisible();
+
+		// Switch away to Overview and Related, then come back to Behaviour without saving.
+		await panel.getByRole("tab", { name: "Overview" }).click();
+		await panel.getByRole("tab", { name: "Related" }).click();
+		await panel.getByRole("tab", { name: "Behaviour" }).click();
+
+		await expect(panel.getByRole("combobox", { name: "Messages during a run" })).toHaveText(
+			"Queue until the run ends",
+		);
+		await expect(panel.getByText("This session overrides 1 settings")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+	});
 });

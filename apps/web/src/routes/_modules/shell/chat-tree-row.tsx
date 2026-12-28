@@ -16,13 +16,13 @@ import {
 	StatusIcon,
 	TreeGroup,
 	TreeItem,
-	TreeItemIndicator,
 	TreeItemLabel,
 } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { formatTimestamp, previewText } from "../lib/format";
 
 export interface RowAction {
+	readonly description?: string;
 	readonly destructive?: boolean;
 	readonly disabled?: boolean;
 	readonly icon: ReactNode;
@@ -61,6 +61,7 @@ function RowMenu({
 					<MenuItem
 						key={action.label}
 						icon={action.icon}
+						description={action.description}
 						disabled={Boolean(disabled) || Boolean(action.disabled)}
 						onSelect={action.onSelect}
 					>
@@ -84,8 +85,7 @@ function RowMenu({
 	);
 }
 
-function sessionPreview(session: SessionSummary | undefined): string {
-	const message = session?.latestMessage;
+function messagePreview(message: SessionSummary["latestMessage"] | undefined): string {
 	if (!message) return m.messages_empty();
 	const text = previewText(message.contentText, "");
 	if (text.length === 0) return m.messages_empty();
@@ -97,6 +97,10 @@ function sessionPreview(session: SessionSummary | undefined): string {
 		return m.chats_preview_sender({ sender, text });
 	}
 	return text;
+}
+
+function sessionPreview(session: SessionSummary | undefined): string {
+	return messagePreview(session?.latestMessage);
 }
 
 function StateMark({ waiting, running }: { readonly waiting: boolean; readonly running: boolean }) {
@@ -148,7 +152,7 @@ export function SingleSessionChatRow({
 				>
 					<Avatar
 						decorative
-						shape={chat.kind === "webui" ? "square" : "circle"}
+						shape="circle"
 						name={chat.title}
 						size={32}
 						className="max-md:size-10"
@@ -237,18 +241,15 @@ export function MultiSessionChatRow({
 				<TreeItemLabel className="flex-1 gap-2.5 px-2 py-2 max-md:px-1">
 					<Avatar
 						decorative
-						shape={chat.kind === "webui" ? "square" : "circle"}
+						shape="circle"
 						name={chat.title}
 						size={32}
 						className="max-md:size-10"
 					/>
 					<span className="min-w-0 flex-1">
 						<span className="flex items-baseline justify-between gap-2">
-							<span className="flex min-w-0 items-center gap-1">
-								<TreeItemIndicator className="size-3.5" />
-								<span className="truncate text-sm font-semibold text-ink max-md:text-base">
-									{chat.title}
-								</span>
+							<span className="min-w-0 truncate text-sm font-semibold text-ink max-md:text-base">
+								{chat.title}
 							</span>
 							{latest ? (
 								<span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -258,7 +259,7 @@ export function MultiSessionChatRow({
 						</span>
 						<span className="mt-0.5 flex items-center justify-between gap-2">
 							<span className="min-w-0 truncate text-xs text-muted-foreground max-md:text-sm">
-								{latest ? previewText(latest.contentText, m.messages_empty()) : m.messages_empty()}
+								{messagePreview(latest)}
 							</span>
 							<span className="flex shrink-0 items-center gap-1">
 								<StateMark waiting={anyWaiting} running={anyRunning} />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouterState } from "@tanstack/react-router";
-import { PanelRight } from "lucide-react";
+import { PanelRight, PanelRightClose } from "lucide-react";
 import {
 	useCallback,
 	useEffect,
@@ -351,7 +351,7 @@ export function Inspector({
 						<IconButton
 							label={m.shell_inspector_close()}
 							size="sm"
-							icon={<PanelRight aria-hidden="true" />}
+							icon={<PanelRightClose aria-hidden="true" />}
 							onClick={() => state.setOpen(false)}
 						/>
 					</div>

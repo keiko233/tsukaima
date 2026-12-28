@@ -29,7 +29,7 @@ export function ChatSidebar({ onNavigate }: { readonly onNavigate: () => void })
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<SidebarHeader
-				title={m.tab_chats()}
+				title={m.shell_nav_chats()}
 				actions={
 					<>
 						<IconButton
@@ -76,14 +76,14 @@ export function ChatSidebar({ onNavigate }: { readonly onNavigate: () => void })
 				}
 			>
 				<Input
-					aria-label={m.search_chats()}
-					placeholder={m.search_chats()}
+					aria-label={m.chats_search_placeholder()}
+					placeholder={m.chats_search_placeholder()}
 					value={search}
 					onValueChange={setSearch}
 					leadingIcon={<Search aria-hidden="true" />}
 				/>
 				<SegmentedControl<ChatStatusFilter>
-					aria-label={m.tab_chats()}
+					aria-label={m.shell_nav_chats()}
 					fullWidth
 					size="sm"
 					value={statusFilter}
