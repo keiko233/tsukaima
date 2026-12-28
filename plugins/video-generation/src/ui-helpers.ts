@@ -1,5 +1,6 @@
-import type { StatusKey } from "@tsukaima/sdk/ui";
 import { VIDEO_GENERATION_MODES, type VideoGenerationMode } from "./config.ts";
+
+export type VideoTaskStatusKey = "ok" | "bad" | "run" | "queue" | "off" | "unknown";
 
 export interface ModelRow {
 	readonly id: string;
@@ -114,7 +115,7 @@ export function parseTasks(value: unknown): readonly TaskRow[] {
 	return rows;
 }
 
-export function taskStatusKey(status: string): StatusKey {
+export function taskStatusKey(status: string): VideoTaskStatusKey {
 	if (status === "completed") return "ok";
 	if (status === "failed") return "bad";
 	if (status === "running") return "run";
