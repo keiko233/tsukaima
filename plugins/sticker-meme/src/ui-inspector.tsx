@@ -129,7 +129,7 @@ function formatLastUsed(
 	if (dayDiff === 0) {
 		return new Intl.DateTimeFormat(intlLocale, {
 			hour: "2-digit",
-			hour12: false,
+			hourCycle: "h23",
 			minute: "2-digit",
 		}).format(date);
 	}
