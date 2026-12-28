@@ -533,7 +533,9 @@ export async function inspectWorkspaceGit(
 		) {
 			continue;
 		}
-		const lines = await countUntrackedFileLines(root, rawPath);
+		// Entries past the returned page are not read: an unignored build directory can hold thousands.
+		const lines =
+			allEntries.length < MAX_FILES ? await countUntrackedFileLines(root, rawPath) : undefined;
 		allEntries.push(
 			lines === undefined
 				? { path: rawPath, status: "??" }

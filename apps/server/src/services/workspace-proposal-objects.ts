@@ -5,7 +5,10 @@ import {
 	scanSensitiveContent,
 	type GitCli,
 } from "@tsukaima/coding";
-import { PROPOSAL_GIT_QUICK_TIMEOUT_MS, WorkspaceProposalError } from "./workspace-proposal-git.ts";
+import {
+	PROPOSAL_GIT_QUICK_TIMEOUT_MS,
+	WorkspaceProposalError,
+} from "./workspace-proposal-error.ts";
 
 const MAX_OBJECT_SCAN_BYTES = 2 * 1024 * 1024;
 const SAFE_SHA = /^[0-9a-f]{7,64}$/u;
@@ -66,6 +69,14 @@ async function readBlobSize(
 	if (res.exitCode !== 0) return null;
 	const size = Number.parseInt(res.stdout.trim(), 10);
 	return Number.isFinite(size) && size >= 0 ? size : null;
+}
+
+function unreadableObject(path: string): WorkspaceProposalError {
+	return new WorkspaceProposalError(
+		"CONFLICT",
+		"proposal_diff_failed",
+		`Cannot read committed file "${path}"`,
+	);
 }
 
 /**
@@ -197,7 +208,10 @@ export async function validateCommittedRangeObjects(input: {
 			input.hardenedArgs,
 			entry.newSha,
 		);
-		if (size === null || size > MAX_OBJECT_SCAN_BYTES) {
+		if (size === null) {
+			throw unreadableObject(entry.path);
+		}
+		if (size > MAX_OBJECT_SCAN_BYTES) {
 			continue;
 		}
 		const blob = await input.gitCli.exec(
@@ -208,7 +222,10 @@ export async function validateCommittedRangeObjects(input: {
 				timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS,
 			},
 		);
-		if (blob.exitCode !== 0 || blob.stdoutTruncated || blob.stdout.includes("\0")) {
+		if (blob.exitCode !== 0) {
+			throw unreadableObject(entry.path);
+		}
+		if (blob.stdout.includes("\0")) {
 			continue;
 		}
 		const findings = scanSensitiveContent(entry.path.replaceAll("\\", "/"), blob.stdout);
