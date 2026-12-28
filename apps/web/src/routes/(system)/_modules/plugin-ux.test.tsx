@@ -16,7 +16,8 @@ mock.module("@/paraglide/messages", () => ({
 const { readPinnedPlugins, setPinnedPlugins, togglePinnedPlugin } =
 	await import("@/lib/pinned-plugins");
 const { PanelHost, PluginCapabilitiesSection } = await import("./plugin-detail-sections");
-const { isPluginPinnable, pluginRailIcon, pluginSurface } = await import("./plugin-groups");
+const { isPluginPinnable, pluginRailIcon, pluginStatusPresentation, pluginSurface, sortPluginsByProblem } =
+	await import("./plugin-groups");
 
 function makePluginRow(overrides: Partial<PluginRow> = {}): PluginRow {
 	return {
@@ -250,5 +251,52 @@ describe("PanelHost", () => {
 		expect(html).toContain("First Panel Body");
 		expect(html).toContain('role="tablist"');
 		expect(html).toContain("Second");
+	});
+});
+
+describe("plugin sorting and status mapping", () => {
+	test("sorts error, warning, and stale plugins before healthy and disabled ones", () => {
+		const now = Date.now();
+		const healthy = makePluginRow({
+			id: "alpha-ok",
+			name: "Alpha OK",
+			status: { level: "ok", updatedAt: new Date(now).toISOString() },
+		});
+		const disabled = makePluginRow({
+			enabled: 0,
+			id: "beta-off",
+			name: "Beta Off",
+			status: { level: "error", updatedAt: new Date(now).toISOString() },
+		});
+		const stale = makePluginRow({
+			id: "gamma-stale",
+			name: "Gamma Stale",
+			status: { level: "ok", staleAfterMs: 1000, updatedAt: new Date(now - 5000).toISOString() },
+		});
+		const warning = makePluginRow({
+			id: "delta-warn",
+			name: "Delta Warn",
+			status: { level: "warning", updatedAt: new Date(now).toISOString() },
+		});
+		const errored = makePluginRow({
+			id: "epsilon-err",
+			name: "Epsilon Err",
+			status: { level: "error", updatedAt: new Date(now).toISOString() },
+		});
+
+		const sorted = sortPluginsByProblem([healthy, disabled, stale, warning, errored]);
+		expect(sorted.map((item) => item.id)).toEqual([
+			"epsilon-err",
+			"delta-warn",
+			"gamma-stale",
+			"alpha-ok",
+			"beta-off",
+		]);
+		expect(pluginStatusPresentation(disabled)).toBeNull();
+		expect(pluginStatusPresentation(errored)?.state).toBe("bad");
+		expect(pluginStatusPresentation(warning)?.state).toBe("wait");
+		expect(pluginStatusPresentation(stale)?.state).toBe("unknown");
+		expect(pluginStatusPresentation(stale)?.label).toBe("plugins_status_stale");
+		expect(pluginStatusPresentation(healthy)?.state).toBe("on");
 	});
 });

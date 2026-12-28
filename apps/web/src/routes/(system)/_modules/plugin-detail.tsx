@@ -1,39 +1,52 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Pin, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { Pin, PowerOff, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { PluginUiDefinition } from "@tsukaima/sdk";
+import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import type { PluginUiModuleDefinition, ResolvedPluginUi } from "@tsukaima/sdk/ui";
 import {
-	Alert,
-	Button,
 	PluginConfigForm,
 	PluginPanelProvider,
 	resolvePluginUi,
-	Skeleton,
 	UiComponentRenderer,
 } from "@tsukaima/sdk/ui";
-import { Dialog, DialogContent, PreferenceRow, SettingsGroup, Switch } from "@tsukaima/ui";
+import {
+	Banner,
+	Button,
+	EmptyState,
+	ErrorState,
+	PageHeader,
+	SettingsGroup,
+	Skeleton,
+	StatusBadge,
+	Switch,
+	Tabs,
+	TabsList,
+	TabsTrigger,
+	Tag,
+	type PageHeaderAction,
+} from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
-import type { PluginUiDefinition } from "@tsukaima/sdk";
-import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import type { PluginRow } from "@/lib/api";
-import { orpc } from "@/lib/api";
 import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
 import { pluginUiLoader } from "@/plugins/registry";
 import { useShellNavigation } from "@/routes/_modules/shell/admin-shell";
-import { PluginPanelIconGlyph } from "@/routes/_modules/shell/plugin-icon";
-import { isPluginPinnable, pluginKindLabel, pluginRailIcon } from "./plugin-groups";
+import { PluginAboutView } from "./plugin-about-view";
+import { PanelHost, PluginCustomUiWarningDialog } from "./plugin-detail-sections";
+import { PluginDetailSidebar } from "./plugin-detail-sidebar";
 import {
-	PanelHost,
-	PluginCapabilitiesSection,
-	PluginProblemsSection,
-} from "./plugin-detail-sections";
+	isPluginPinnable,
+	pluginKindLabel,
+	pluginStatusPresentation,
+} from "./plugin-groups";
 import { usePluginHostContext } from "./use-plugin-host-context";
+import { usePluginToggle } from "./use-plugin-toggle";
 
 type UiState =
 	| { readonly state: "loading" }
@@ -62,10 +75,12 @@ export function PluginDetail({
 	readonly subView?: string;
 }) {
 	const toast = useToast();
-	const queryClient = useQueryClient();
-	const { mobile, showSidebar } = useShellNavigation();
+	const navigate = useNavigate();
+	const { mobile } = useShellNavigation();
+	const { disconnected } = useConnection();
 	const pinnedIds = usePinnedPlugins();
 	const loader = useMemo(() => pluginUiLoader(plugin.id), [plugin.id]);
+	const [loadAttempt, setLoadAttempt] = useState(0);
 	const [ui, setUi] = useState<UiState>(() =>
 		loader === undefined ? { state: "none" } : { state: "loading" },
 	);
@@ -79,17 +94,7 @@ export function PluginDetail({
 		setWarningOpen(false);
 	}, [plugin.id, trusted]);
 
-	const setEnabled = useMutation(
-		orpc.admin.plugins.setEnabled.mutationOptions({
-			onError: (error) =>
-				toast.error(m.plugins_toggle_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.plugins_toggle_updated());
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.plugins.key() });
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.diagnostics.key() });
-			},
-		}),
-	);
+	const setEnabled = usePluginToggle(plugin);
 
 	useEffect(() => {
 		if (loader === undefined) {
@@ -113,28 +118,44 @@ export function PluginDetail({
 		return () => {
 			cancelled = true;
 		};
-	}, [loader, plugin.id]);
+	}, [loader, loadAttempt, plugin.id]);
 
 	const t = useMemo(() => (ui.state === "ready" && ui.i18n !== null ? ui.i18n : null), [ui]);
+	const translate = useCallback((key: string) => (t === null ? key : t.t(key)), [t]);
 	const displayName =
 		t !== null && ui.state === "ready" && ui.definition.displayName !== undefined
-			? ui.definition.displayName((key) => t.t(key))
+			? ui.definition.displayName(translate)
 			: plugin.name;
 	const showPanels = ui.state === "ready" && (!needsWarning || confirmed);
 	const panelOwnsConfig =
-		showPanels && ui.state === "ready" && ui.definition.panels.some((panel) => panel.rendersConfig);
+		showPanels &&
+		ui.state === "ready" &&
+		ui.definition.panels.some((panel) => panel.rendersConfig);
 	const resolvedLayout = ui.state === "ready" ? ui.resolved.layout : "narrow";
-	const hasSidebar =
-		showPanels && ui.state === "ready" && trusted && ui.resolved.sidebar.mode !== "none";
-	const sidebarOwnsPanels = hasSidebar && ui.state === "ready" && ui.definition.panels.length > 1;
-	const compactWorkbenchHeader =
-		hasSidebar && !mobile && ui.state === "ready" && ui.resolved.surface === "workbench";
 	const pinnable = ui.state === "ready" ? ui.resolved.pinnable : isPluginPinnable(plugin);
 	const isPinned = pinnedIds.includes(plugin.id);
+	const enabled = plugin.enabled === 1;
+	const status = pluginStatusPresentation(plugin);
+
+	const pluginPanelIds = useMemo(
+		() => (ui.state === "ready" ? ui.definition.panels.map((panel) => panel.id) : []),
+		[ui],
+	);
+	const configViewId = pluginPanelIds.includes("config") ? "__config" : "config";
+	const aboutViewId = pluginPanelIds.includes("about") ? "__about" : "about";
+	const defaultViewId =
+		ui.state === "ready" && showPanels && ui.definition.panels[0] !== undefined
+			? ui.definition.panels[0].id
+			: !panelOwnsConfig
+				? configViewId
+				: aboutViewId;
+	const activeView = activePanelId ?? defaultViewId;
+	const isAboutView = activeView === aboutViewId;
+	const isConfigView = activeView === configViewId && !panelOwnsConfig;
 
 	const navigationApi = useMemo(
 		() => ({
-			activePanelId,
+			activePanelId: isAboutView || isConfigView ? undefined : activePanelId,
 			navigate: (panelId: string, view?: string) => {
 				if (onNavigate !== undefined) {
 					onNavigate(panelId, view);
@@ -147,7 +168,7 @@ export function PluginDetail({
 			setSubView: (view: string | undefined) => onSubViewChange?.(view),
 			subView,
 		}),
-		[activePanelId, onNavigate, onPanelChange, onSubViewChange, subView],
+		[activePanelId, isAboutView, isConfigView, onNavigate, onPanelChange, onSubViewChange, subView],
 	);
 
 	const { context, refresh, saveConfig, savingConfig } = usePluginHostContext({
@@ -156,180 +177,263 @@ export function PluginDetail({
 		plugin,
 	});
 
-	const containerClass =
-		resolvedLayout === "fullbleed"
-			? "w-full max-w-none px-4 pt-4 pb-12 sm:px-6"
-			: resolvedLayout === "wide"
-				? "mx-auto w-full max-w-6xl px-4 pt-5 pb-16 sm:px-8 md:pt-6"
-				: "mx-auto w-full max-w-[760px] px-4 pt-6 pb-16 sm:px-8 md:pt-10";
+	const handleSelectView = useCallback(
+		(panelId: string) => {
+			if (onPanelChange !== undefined) {
+				onPanelChange(panelId);
+				return;
+			}
+			onNavigate?.(panelId);
+		},
+		[onNavigate, onPanelChange],
+	);
+
+	const headerActions = useMemo<PageHeaderAction[]>(() => {
+		const list: PageHeaderAction[] = [];
+		if (pinnable) {
+			list.push({
+				id: "pin",
+				label: isPinned ? m.plugins_unpin() : m.plugins_pin(),
+				icon: <Pin aria-hidden="true" />,
+				pressed: isPinned,
+				overflow: true,
+				onSelect: () => {
+					const nextPinned = togglePinnedPlugin(plugin.id);
+					toast.show({
+						title: nextPinned
+							? m.plugins_undo_pinned({ name: displayName })
+							: m.plugins_undo_unpinned({ name: displayName }),
+						undo: () => {
+							togglePinnedPlugin(plugin.id);
+						},
+					});
+				},
+			});
+		}
+		list.push({
+			id: "refresh",
+			label: m.plugins_refresh_status(),
+			icon: <RefreshCw aria-hidden="true" />,
+			disabled: disconnected,
+			overflow: true,
+			onSelect: () => {
+				void refresh();
+			},
+		});
+		return list;
+	}, [disconnected, displayName, isPinned, pinnable, plugin.id, refresh, toast]);
+
+	const meta = [
+		<span key="version" className="font-mono">
+			{plugin.version}
+		</span>,
+		pluginKindLabel(plugin.kind),
+		enabled ? (
+			status !== null ? (
+				<StatusBadge
+					key="status"
+					state={status.state}
+					{...(status.label === undefined ? {} : { label: status.label })}
+				/>
+			) : null
+		) : (
+			<Tag key="disabled">{m.plugins_tag_disabled()}</Tag>
+		),
+	];
+
+	const effectiveFullbleed =
+		!isAboutView && !isConfigView && enabled && resolvedLayout === "fullbleed";
+	const bodyMaxClass = effectiveFullbleed
+		? "w-full max-w-none px-6 py-5 max-md:px-4"
+		: isAboutView || isConfigView || resolvedLayout === "narrow"
+			? "mx-auto w-full max-w-form px-6 py-5 max-md:px-4"
+			: "mx-auto w-full max-w-wide px-6 py-5 max-md:px-4";
+
+	const configForm = (
+		<SettingsGroup title={m.plugins_config_title()}>
+			<div className="p-4">
+				<PluginConfigForm
+					disabled={disconnected}
+					name={displayName}
+					labels={{
+						configured: m.plugins_config_configured(),
+						configuredBadge: m.plugins_config_configured_badge(),
+						discard: m.policy_reset_draft(),
+						empty: m.plugins_config_empty(),
+						save: m.settings_save(),
+						unsaved: m.settings_unsaved_changes(),
+						unset: m.plugins_config_unset(),
+						unsupported: m.plugins_config_unsupported(),
+					}}
+					onSave={saveConfig}
+					saving={savingConfig}
+					schema={plugin.configSchema}
+					secretKeys={plugin.secretKeys}
+					secretsSet={plugin.secretsSet}
+					translate={t === null ? undefined : translate}
+					value={plugin.config}
+				/>
+			</div>
+		</SettingsGroup>
+	);
 
 	return (
-		<div className="min-h-0 flex-1 overflow-y-auto">
-			<div className={cn("flex flex-col gap-6", containerClass)}>
+		<div className="flex min-h-0 flex-1 overflow-hidden bg-background">
+			{mobile ? null : (
+				<PluginDetailSidebar
+					aboutViewId={aboutViewId}
+					activeView={activeView}
+					configViewId={configViewId}
+					context={context}
+					displayName={displayName}
+					i18n={t}
+					panelOwnsConfig={panelOwnsConfig}
+					plugin={plugin}
+					resolved={ui.state === "ready" ? ui.resolved : null}
+					showPanels={showPanels}
+				/>
+			)}
+
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+				<PageHeader
+					title={displayName}
+					meta={meta}
+					actions={headerActions}
+					{...(mobile
+						? {
+								back: {
+									label:
+										plugin.id === "sticker-meme"
+											? m.shell_nav_library()
+											: m.shell_nav_plugins(),
+									onBack: () =>
+										void navigate({
+											to: plugin.id === "sticker-meme" ? "/library" : "/plugins",
+										}),
+								},
+							}
+						: {})}
+					extra={
+						<label className="inline-flex items-center gap-2 text-sm text-ink-soft">
+							<span className="max-md:sr-only">{m.plugins_enable()}</span>
+							<Switch
+								aria-label={`${m.plugins_enable()} ${plugin.name}`}
+								checked={enabled}
+								disabled={disconnected || setEnabled.isPending}
+								loading={setEnabled.isPending}
+								onCheckedChange={(next) =>
+									setEnabled.mutate({ enabled: next, pluginId: plugin.id })
+								}
+							/>
+						</label>
+					}
+				/>
+
 				{mobile ? (
-					<Button className="-ml-2 self-start" leadingIcon={<ArrowLeft />} onClick={showSidebar} size="sm" variant="ghost">
-						{plugin.id === "sticker-meme" ? m.shell_nav_library() : m.shell_nav_plugins()}
-					</Button>
-				) : null}
-
-				<header
-					className={cn(
-						"flex flex-wrap items-center gap-3 border-b border-border",
-						compactWorkbenchHeader ? "pb-3" : "pb-4",
-					)}
-				>
-					{compactWorkbenchHeader ? null : (
-						<span className="grid size-10 shrink-0 place-items-center rounded-xl bg-line2 text-ink-soft">
-							<PluginPanelIconGlyph
-								className="size-4"
-								icon={ui.state === "ready" ? ui.resolved.icon : pluginRailIcon(plugin.id)}
-							/>
-						</span>
-					)}
-					<div className="min-w-48 flex-1">
-						{compactWorkbenchHeader ? null : (
-							<nav
-								aria-label={m.nav_plugins()}
-								className="flex items-center gap-1.5 text-xs text-muted-foreground"
-							>
-								<Link className="hover:text-ink" to="/plugins">
-									{m.nav_plugins()}
-								</Link>
-								<span aria-hidden="true">/</span>
-								<span className="font-mono">{plugin.id}</span>
-							</nav>
-						)}
-						<div className="flex flex-wrap items-baseline gap-2.5">
-							<h1
-								className={cn(
-									"leading-tight font-semibold text-ink",
-									compactWorkbenchHeader ? "text-lg" : "text-xl",
-								)}
-							>
-								{displayName}
-							</h1>
-							<span className="font-mono text-xs text-muted-foreground">
-								{plugin.version} · {pluginKindLabel(plugin.kind)}
-							</span>
-						</div>
+					<div className="shrink-0 border-b border-border px-4">
+						<Tabs value={activeView} onValueChange={handleSelectView}>
+							<TabsList aria-label={displayName} className="border-b-0">
+								{showPanels && ui.state === "ready"
+									? ui.definition.panels.map((panel) => (
+											<TabsTrigger key={panel.id} value={panel.id}>
+												{panel.title(translate)}
+											</TabsTrigger>
+										))
+									: null}
+								{!panelOwnsConfig ? (
+									<TabsTrigger value={configViewId}>{m.plugins_config_title()}</TabsTrigger>
+								) : null}
+								<TabsTrigger value={aboutViewId}>{m.plugins_about()}</TabsTrigger>
+							</TabsList>
+						</Tabs>
 					</div>
-					{pinnable ? (
-						<Button aria-label={isPinned ? m.plugins_unpin() : m.plugins_pin()} aria-pressed={isPinned} size="sm" variant={isPinned ? "secondary" : "ghost"} onClick={() => togglePinnedPlugin(plugin.id)}>
-							<Pin className="size-3.5" />
-						</Button>
-					) : null}
-					<Button aria-label={m.plugins_refresh_status()} size="sm" variant="ghost" onClick={() => void refresh()}>
-						<RefreshCw className="size-3.5" />
-					</Button>
-					<Switch
-						aria-label={`${m.plugins_enable()} ${plugin.name}`}
-						checked={plugin.enabled === 1}
-						disabled={setEnabled.isPending}
-						onCheckedChange={(enabled) => setEnabled.mutate({ enabled, pluginId: plugin.id })}
-					/>
-				</header>
-
-				<PluginProblemsSection i18n={t} plugin={plugin} />
-
-				{ui.state === "error" ? (
-					<Alert tone="danger" title={m.plugins_panel_error()}>
-						{ui.error}
-					</Alert>
 				) : null}
 
-				{ui.state === "loading" ? <Skeleton className="h-40 w-full" /> : null}
-
-				{needsWarning && !confirmed ? (
-					<SettingsGroup>
-						<PreferenceRow label={m.plugins_control_panel()}>
-							<Button size="sm" variant="secondary" onClick={() => setWarningOpen(true)}>
-								{m.plugins_open()}
-							</Button>
-						</PreferenceRow>
-					</SettingsGroup>
-				) : null}
-
-				{showPanels && ui.state === "ready" ? (
-					<PluginPanelProvider value={context}>
-						<PanelHost
-							activePanelId={activePanelId}
-							hideTabs={sidebarOwnsPanels && !mobile}
-							key={plugin.id}
-							onPanelChange={onPanelChange}
-							plugin={plugin}
-							ui={ui.definition}
-						/>
-					</PluginPanelProvider>
-				) : null}
-
-				{panelOwnsConfig ? null : (
-					<SettingsGroup title={m.plugins_config_title()}>
-						<div className="py-3">
-							<PluginConfigForm
-								labels={{
-									configured: m.plugins_config_configured(),
-									discard: m.policy_reset_draft(),
-									empty: m.plugins_config_empty(),
-									save: m.settings_save(),
-									unsaved: m.settings_unsaved_changes(),
-									unset: m.plugins_config_unset(),
-									unsupported: m.plugins_config_unsupported(),
-								}}
-								onSave={saveConfig}
-								saving={savingConfig}
-								schema={plugin.configSchema}
-								secretKeys={plugin.secretKeys}
-								secretsSet={plugin.secretsSet}
-								translate={t === null ? undefined : (key: string) => t.t(key)}
-								value={plugin.config}
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					<div className={cn("flex flex-col gap-6", bodyMaxClass)}>
+						{isAboutView ? (
+							<PluginAboutView i18n={t} plugin={plugin} />
+						) : isConfigView ? (
+							configForm
+						) : !enabled ? (
+							<EmptyState
+								icon={<PowerOff aria-hidden="true" />}
+								title={m.plugins_disabled_title()}
+								description={m.plugins_disabled_description()}
+								action={
+									<Button
+										variant="primary"
+										disabled={disconnected || setEnabled.isPending}
+										loading={setEnabled.isPending}
+										onClick={() => setEnabled.mutate({ enabled: true, pluginId: plugin.id })}
+									>
+										{m.plugins_enable()}
+									</Button>
+								}
 							/>
-						</div>
-					</SettingsGroup>
-				)}
-
-				{plugin.ui.length > 0 && ui.state !== "ready" ? (
-					<SettingsGroup title={m.plugins_declarative_ui()}>
-						<div className="flex flex-col gap-3 py-3">
-							{plugin.ui.map((definition) => (
-								<UiComponentRenderer
-									definition={definition as PluginUiDefinition}
-									grantedPermissions={plugin.permissions}
-									key={definition.id}
-									pluginId={plugin.id}
-									t={t === null ? undefined : (key) => t.t(key)}
+						) : ui.state === "loading" ? (
+							<Skeleton variant="form" count={4} />
+						) : ui.state === "error" ? (
+							<ErrorState
+								variant="block"
+								title={m.plugins_panel_error()}
+								description={ui.error}
+								labels={{ retry: m.plugins_panel_retry() }}
+								onRetry={() => setLoadAttempt((count) => count + 1)}
+							/>
+						) : needsWarning && !confirmed ? (
+							<Banner
+								tone="warning"
+								variant="block"
+								title={m.plugins_custom_ui_warning_title()}
+								action={
+									<Button size="sm" variant="secondary" onClick={() => setWarningOpen(true)}>
+										{m.plugins_open()}
+									</Button>
+								}
+							>
+								{m.plugins_custom_ui_notice()}
+							</Banner>
+						) : showPanels && ui.state === "ready" ? (
+							<PluginPanelProvider value={context}>
+								<PanelHost
+									activePanelId={activeView}
+									hideTabs
+									key={plugin.id}
+									onPanelChange={handleSelectView}
+									plugin={plugin}
+									ui={ui.definition}
 								/>
-							))}
-						</div>
-					</SettingsGroup>
-				) : null}
-
-				<PluginCapabilitiesSection plugin={plugin} />
-
-				<Dialog open={warningOpen} onOpenChange={setWarningOpen}>
-					<DialogContent
-						title={m.plugins_custom_ui_warning_title()}
-						description={m.plugins_custom_ui_notice()}
-						footer={
-							<>
-								<Button variant="ghost" onClick={() => setWarningOpen(false)}>
-									{m.plugins_custom_ui_cancel()}
-								</Button>
-								<Button
-									variant="primary"
-									onClick={() => {
-										setConfirmed(true);
-										setWarningOpen(false);
-									}}
-								>
-									{m.plugins_custom_ui_confirm()}
-								</Button>
-							</>
-						}
-					>
-						<Alert tone="warning">{m.plugins_custom_ui_notice()}</Alert>
-					</DialogContent>
-				</Dialog>
+							</PluginPanelProvider>
+						) : plugin.ui.length > 0 ? (
+							<SettingsGroup title={m.plugins_declarative_ui()}>
+								<div className="flex flex-col gap-3 p-4">
+									{plugin.ui.map((definition) => (
+										<UiComponentRenderer
+											definition={definition as PluginUiDefinition}
+											grantedPermissions={plugin.permissions}
+											key={definition.id}
+											pluginId={plugin.id}
+											t={t === null ? undefined : translate}
+										/>
+									))}
+								</div>
+							</SettingsGroup>
+						) : (
+							configForm
+						)}
+					</div>
+				</div>
 			</div>
+
+			<PluginCustomUiWarningDialog
+				open={warningOpen}
+				onOpenChange={setWarningOpen}
+				onConfirm={() => {
+					setConfirmed(true);
+					setWarningOpen(false);
+				}}
+			/>
 		</div>
 	);
 }
