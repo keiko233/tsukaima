@@ -48,7 +48,7 @@ export function InboxDetailShell({
 				title={title}
 				{...(meta === undefined ? {} : { meta })}
 				{...(actions === undefined ? {} : { actions })}
-				{...(mobile ? { back: { label: m.inbox_action_back(), onBack: handleBack } } : {})}
+				{...(mobile ? { back: { label: m.inbox_title(), onBack: handleBack } } : {})}
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				<div className="flex max-w-reading flex-col gap-6 px-6 py-6 max-md:px-4 max-md:py-4">
