@@ -16,7 +16,7 @@ import type { AuditEntry } from "@tsukaima/sdk";
 import { createLogger } from "../src/logging.ts";
 import { writeGitIdentity, type GitIdentity } from "../src/services/git-identity.ts";
 import { RepositoryLock } from "../src/services/repository-lock.ts";
-import { inspectWorkspaceGit } from "../src/services/workspace-git.ts";
+import { inspectWorkspaceGit, inspectWorkspaceSessionGit } from "../src/services/workspace-git.ts";
 import { resolveTargetBranch } from "../src/services/workspace-proposal-git.ts";
 import {
 	WorkspaceProposalError,
@@ -621,6 +621,17 @@ describe("proposal diffs, checksums, targetBranch, and retryable merge (GAP-22)"
 			});
 			expect(afterDelete?.file?.code).toBe("export const x = 1;\n");
 			expect(afterDelete?.file?.diff).toContain("+export const x = 1;");
+
+			// Cross-session proposalId refusal.
+			await expectReason(
+				inspectWorkspaceSessionGit({
+					database: fx.database,
+					defaultRepositoryRoot: fx.repoPath,
+					proposalId: "other-session-proposal-id",
+					sessionId: fx.sessionId,
+				}),
+				"proposal_not_found",
+			);
 
 			// Verify diff equals what merge brings on a branch created at baseSha.
 			const diffNames = gitRaw(fx.repoPath, [
