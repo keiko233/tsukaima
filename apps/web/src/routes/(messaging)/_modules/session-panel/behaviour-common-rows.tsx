@@ -54,6 +54,7 @@ export function BehaviourCommonRows({
 	draft,
 	baseline,
 	isGroup,
+	surface = "chat",
 	models,
 	personas,
 	personaDraft,
@@ -75,6 +76,7 @@ export function BehaviourCommonRows({
 	readonly draft: ConversationPolicy;
 	readonly baseline: ConversationPolicy;
 	readonly isGroup: boolean;
+	readonly surface?: "chat" | "workspace";
 	readonly models: readonly ModelCatalogEntry[];
 	readonly personas: readonly PersonaSummary[];
 	readonly personaDraft: string;
@@ -125,9 +127,11 @@ export function BehaviourCommonRows({
 
 	const show = (modified: boolean) => !onlyModified || modified;
 
+	const isWorkspace = surface === "workspace";
+
 	return (
 		<div className="overflow-hidden rounded-xl border border-border bg-card">
-			{isGroup && show(speakModified) ? (
+			{!isWorkspace && isGroup && show(speakModified) ? (
 				<PreferenceRow
 					label={m.chats_behaviour_when_to_speak()}
 					hint={speakHint}
@@ -245,7 +249,7 @@ export function BehaviourCommonRows({
 				</PreferenceRow>
 			) : null}
 
-			{show(paceModified) ? (
+			{!isWorkspace && show(paceModified) ? (
 				<PreferenceRow
 					label={m.chats_behaviour_reply_pace()}
 					hint={pacePreset === null ? m.chats_behaviour_pace_custom() : undefined}

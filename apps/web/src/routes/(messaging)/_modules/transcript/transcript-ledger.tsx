@@ -1,150 +1,45 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { RunSegmentStatus } from "@tsukaima/contracts";
+import { computeRunStepCount } from "@tsukaima/contracts";
 import {
-	CodeBlock,
 	ErrorState,
 	RunLedger,
+	SegmentedControl,
 	TextLink,
-	type LedgerDensity,
 	type LedgerStep,
 	type StatusKey,
 } from "@tsukaima/ui";
-import { computeRunStepCount } from "@tsukaima/contracts";
 import { client, orpc } from "@/lib/api";
 import { runRoundsToProcessRounds, type ProcessRound } from "@/lib/process-rounds";
-import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
 import { statusFromRunSegment } from "@/lib/status";
+import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatDurationLabel, formatLiveTimer, useLedgerDensity } from "./transcript-density";
-
-function segmentStatusWord(status: RunSegmentStatus): string {
-	switch (status) {
-		case "running":
-			return m.run_segment_status_running();
-		case "steered":
-			return m.run_segment_status_steered();
-		case "completed":
-			return m.run_segment_status_completed();
-		case "interrupted":
-			return m.run_segment_status_interrupted();
-		case "suppressed":
-			return m.run_segment_status_suppressed();
-		case "failed":
-			return m.run_segment_status_failed();
-	}
-}
-
-function phaseLabel(phase: string | undefined): string {
-	switch (phase) {
-		case "queued":
-			return m.live_run_phase_queued();
-		case "retry":
-			return m.live_run_phase_retry();
-		case "thinking":
-			return m.live_run_phase_thinking();
-		case "tool-calls":
-			return m.live_run_phase_tool_calls();
-		case "tools":
-			return m.live_run_phase_tools();
-		case "writing":
-			return m.live_run_phase_writing();
-		default:
-			return m.live_run_phase_queued();
-	}
-}
-
-function roundsToSteps(
-	rounds: readonly ProcessRound[],
-	subagents: readonly SubagentActivityContent[],
-	density: LedgerDensity,
-	working: boolean,
-): LedgerStep[] {
-	const steps: LedgerStep[] = [];
-	for (const round of rounds) {
-		const roundKey = `round-${round.roundIndex}`;
-		if (density !== "brief" && (round.model || round.thinking.trim().length > 0)) {
-			steps.push({
-				id: `${roundKey}-thinking`,
-				state: round.active && working ? "run" : "ok",
-				title: round.model ? `${m.run_step_thinking()} · ${round.model}` : m.run_step_thinking(),
-				meta: formatDurationLabel(round.durationMs),
-				...(density === "detailed" && round.thinking.trim().length > 0
-					? { detail: round.thinking.trim() }
-					: {}),
-			});
-		}
-		for (const tool of round.tools) {
-			const state: StatusKey =
-				tool.state === "running" ? "run" : tool.isError ? "bad" : "ok";
-			const outputParts: string[] = [];
-			if (tool.argumentsText.trim().length > 0) {
-				outputParts.push(`${m.tool_call_input()}\n${tool.argumentsText.trim()}`);
-			}
-			if (tool.output.trim().length > 0) {
-				outputParts.push(`${m.tool_call_output()}\n${tool.output.trim()}`);
-			}
-			steps.push({
-				id: `${roundKey}-tool-${tool.id}`,
-				state,
-				title: tool.name,
-				...(tool.isError
-					? {
-							detail: tool.output.trim() || m.tool_call_no_output(),
-							outputKind: "failure" as const,
-						}
-					: density === "detailed" && outputParts.length > 0
-						? {
-								output: <CodeBlock code={outputParts.join("\n\n")} maxHeight={200} />,
-								outputKind: "raw" as const,
-							}
-						: {}),
-			});
-		}
-		if (round.failure) {
-			steps.push({
-				id: `${roundKey}-failure`,
-				state: "bad",
-				title: m.live_run_failed(),
-				detail: round.failure,
-				outputKind: "failure",
-			});
-		}
-	}
-	for (const [index, subagent] of subagents.entries()) {
-		const state: StatusKey =
-			subagent.status === "running"
-				? "run"
-				: subagent.status === "failed"
-					? "bad"
-					: "ok";
-		steps.push({
-			id: `subagent-${subagent.id}-${index}`,
-			state,
-			title: subagent.name,
-			...(subagent.error ? { detail: subagent.error, outputKind: "failure" as const } : {}),
-		});
-	}
-	return steps;
-}
-
-function summarizeStepTitles(steps: readonly LedgerStep[]): string {
-	return steps
-		.map((step) => (typeof step.title === "string" ? step.title : ""))
-		.filter((title) => title.length > 0)
-		.slice(0, 3)
-		.join("、");
-}
+import {
+	formatDurationLabel,
+	formatLiveTimer,
+	setLedgerDensity,
+	useLedgerDensity,
+} from "./transcript-density";
+import {
+	phaseLabel,
+	roundsToSteps,
+	segmentStatusWord,
+	summarizeStepTitles,
+} from "./transcript-ledger-helpers";
 
 export function TranscriptLedger({
 	sessionId,
 	rounds,
 	subagents = [],
 	working,
+	defaultOpen = false,
+	showDensityControl = false,
+	renderDiffOutput,
 	phase,
 	elapsedSeconds,
 	durationMs,
@@ -156,6 +51,9 @@ export function TranscriptLedger({
 	readonly rounds: readonly ProcessRound[];
 	readonly subagents?: readonly SubagentActivityContent[];
 	readonly working: boolean;
+	readonly defaultOpen?: boolean | undefined;
+	readonly showDensityControl?: boolean | undefined;
+	readonly renderDiffOutput?: ((diff: string) => ReactNode) | undefined;
 	readonly phase?: string | undefined;
 	readonly elapsedSeconds?: number | undefined;
 	readonly durationMs?: number | undefined;
@@ -182,7 +80,7 @@ export function TranscriptLedger({
 		}),
 	);
 
-	const allSteps = roundsToSteps(rounds, subagents, density, working);
+	const allSteps = roundsToSteps(rounds, subagents, density, working, renderDiffOutput);
 	const computedCount =
 		explicitStepCount ??
 		computeRunStepCount(
@@ -232,7 +130,10 @@ export function TranscriptLedger({
 						segmentStatus === "suppressed")
 				? `${segmentStatusWord(segmentStatus)}${summaryTitles ? `：${summaryTitles}` : ""}`
 				: summaryTitles
-					? m.chats_ledger_done({ count: Math.max(computedCount, allSteps.length), summary: summaryTitles })
+					? m.chats_ledger_done({
+							count: Math.max(computedCount, allSteps.length),
+							summary: summaryTitles,
+						})
 					: m.chats_ledger_done_short({ count: Math.max(computedCount, allSteps.length) });
 
 	const fallbackSteps: LedgerStep[] =
@@ -257,6 +158,50 @@ export function TranscriptLedger({
 						: undefined),
 			);
 
+	const openSummary =
+		elapsed !== undefined
+			? m.workspace_ledger_summary({
+					duration: elapsed,
+					step: Math.max(1, computedCount, allSteps.length),
+				})
+			: m.workspace_ledger_summary_no_duration({
+					step: Math.max(1, computedCount, allSteps.length),
+				});
+
+	if (showDensityControl) {
+		return (
+			<div className="w-full max-w-full space-y-2">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<span className="text-sm text-muted-foreground tabular-nums">{openSummary}</span>
+					<div className="flex items-center gap-2">
+						{working && sessionId && !disconnected ? (
+							<TextLink onClick={() => abortMutation.mutate({ sessionId })}>
+								{m.workspace_stop_action()}
+							</TextLink>
+						) : null}
+						<SegmentedControl
+							aria-label={m.chats_density_standard()}
+							size="sm"
+							value={density}
+							onValueChange={setLedgerDensity}
+							options={[
+								{ value: "brief", label: m.chats_density_brief() },
+								{ value: "standard", label: m.chats_density_standard() },
+								{ value: "detailed", label: m.chats_density_detailed() },
+							]}
+						/>
+					</div>
+				</div>
+				<RunLedger
+					className="w-full max-w-full"
+					label={openSummary}
+					density={density}
+					steps={fallbackSteps}
+				/>
+			</div>
+		);
+	}
+
 	return (
 		<RunLedger
 			className="w-full max-w-full"
@@ -264,13 +209,11 @@ export function TranscriptLedger({
 			density={density}
 			steps={fallbackSteps}
 			collapsible={{
-				defaultOpen: false,
+				defaultOpen,
 				elapsed,
 				summary,
 				...(working && sessionId && !disconnected
-					? {
-							onStop: () => abortMutation.mutate({ sessionId }),
-						}
+					? { onStop: () => abortMutation.mutate({ sessionId }) }
 					: {}),
 			}}
 		/>
@@ -280,6 +223,9 @@ export function TranscriptLedger({
 export function LazyTranscriptLedger({
 	sessionId,
 	segmentId,
+	defaultOpen = false,
+	showDensityControl = false,
+	renderDiffOutput,
 	deliveredTexts,
 	durationMs,
 	roundCount,
@@ -289,6 +235,9 @@ export function LazyTranscriptLedger({
 }: {
 	readonly sessionId: string;
 	readonly segmentId: string;
+	readonly defaultOpen?: boolean | undefined;
+	readonly showDensityControl?: boolean | undefined;
+	readonly renderDiffOutput?: ((diff: string) => ReactNode) | undefined;
 	readonly deliveredTexts?: ReadonlySet<string> | undefined;
 	readonly durationMs?: number | undefined;
 	readonly roundCount: number;
@@ -297,7 +246,7 @@ export function LazyTranscriptLedger({
 	readonly failureDetail?: string | undefined;
 }) {
 	const density = useLedgerDensity();
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(defaultOpen);
 	const [rounds, setRounds] = useState<ProcessRound[] | undefined>(undefined);
 	const [loading, setLoading] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
@@ -316,12 +265,22 @@ export function LazyTranscriptLedger({
 		}
 	};
 
+	useEffect(() => {
+		if (defaultOpen && rounds === undefined && !loading && loadError === null) {
+			void loadRounds();
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [defaultOpen, segmentId, sessionId]);
+
 	if (rounds !== undefined) {
 		return (
 			<TranscriptLedger
 				sessionId={sessionId}
 				rounds={rounds}
 				working={false}
+				defaultOpen={defaultOpen}
+				showDensityControl={showDensityControl}
+				renderDiffOutput={renderDiffOutput}
 				durationMs={durationMs}
 				segmentStatus={segmentStatus}
 				failureDetail={failureDetail}

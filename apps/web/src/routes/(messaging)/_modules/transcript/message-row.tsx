@@ -100,6 +100,9 @@ export function TranscriptMessageRow({
 	now,
 	phase,
 	active,
+	defaultLedgerOpen = false,
+	showDensityControl = false,
+	renderDiffOutput,
 	onJumpToMessage,
 	onRequestMode,
 	sessionId,
@@ -110,6 +113,9 @@ export function TranscriptMessageRow({
 	readonly now: number;
 	readonly phase?: PhaseActivityContent | undefined;
 	readonly active: boolean;
+	readonly defaultLedgerOpen?: boolean | undefined;
+	readonly showDensityControl?: boolean | undefined;
+	readonly renderDiffOutput?: ((diff: string) => React.ReactNode) | undefined;
 	readonly onJumpToMessage?: ((messageId: string) => void) | undefined;
 	readonly onRequestMode?: ((mode: "steer" | "interrupt") => void) | undefined;
 	readonly sessionId?: string | undefined;
@@ -169,6 +175,9 @@ export function TranscriptMessageRow({
 							rounds={parsed.process}
 							subagents={parsed.subagents}
 							working={processWorking}
+							defaultOpen={defaultLedgerOpen}
+							showDensityControl={showDensityControl}
+							renderDiffOutput={renderDiffOutput}
 							phase={effectivePhase?.phase}
 							elapsedSeconds={elapsed}
 							durationMs={parsed.segment?.durationMs}
@@ -180,6 +189,9 @@ export function TranscriptMessageRow({
 						<LazyTranscriptLedger
 							sessionId={sessionId}
 							segmentId={lazySegment.segmentId}
+							defaultOpen={defaultLedgerOpen}
+							showDensityControl={showDensityControl}
+							renderDiffOutput={renderDiffOutput}
 							deliveredTexts={
 								lazySegment.deliveredTexts !== undefined
 									? new Set(lazySegment.deliveredTexts)
