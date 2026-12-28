@@ -165,7 +165,7 @@ test.describe("settings sections", () => {
 		const list = page.getByRole("complementary", { name: "Personas and prompts" });
 		await expect(list.getByText("Personas", { exact: true })).toBeVisible();
 		await expect(list.getByText("System prompts", { exact: true })).toBeVisible();
-		await list.getByRole("link", { name: /^Chat /u }).click();
+		await list.getByRole("link", { name: "Chat Built in", exact: true }).click();
 		await expect(page).toHaveURL(/prompt=chat-system/u);
 		const editor = page.locator("textarea").first();
 		await editor.waitFor();

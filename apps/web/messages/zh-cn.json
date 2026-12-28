@@ -1276,7 +1276,7 @@
 	"settings_ai_providers_enabled": "启用",
 	"settings_ai_providers_base_url": "地址",
 	"settings_ai_providers_base_url_required": "必填端点地址（例如 https://api.example.com/v1）",
-	"settings_ai_providers_api_mode": "接口协议",
+	"settings_ai_providers_api_mode": "请求格式",
 	"settings_ai_providers_api_mode_inherit": "继承配置默认值",
 	"settings_ai_providers_api_mode_completions": "Chat Completions (/chat/completions)",
 	"settings_ai_providers_api_mode_responses": "Responses API (/responses)",

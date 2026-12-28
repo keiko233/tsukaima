@@ -151,24 +151,23 @@ export function ModelDetailEditor({
 			</div>
 			{model.supportsReasoning ? (
 				<Field label={m.settings_models_panel_effort()}>
-					<div className="overflow-x-auto pb-1">
-						<SegmentedControl
-							size="sm"
-							disabled={disabled}
-							aria-label={m.settings_models_panel_effort()}
-							value={model.defaultReasoningLevel}
-							onValueChange={(value) =>
-								onUpdate({
-									...model,
-									defaultReasoningLevel: value as AiProviderReasoningLevel,
-								})
-							}
-							options={model.reasoningLevels.map((level) => ({
-								value: level,
-								label: thinkingLevelLabel(level),
-							}))}
-						/>
-					</div>
+					<SegmentedControl
+						size="sm"
+						disabled={disabled}
+						aria-label={m.settings_models_panel_effort()}
+						className="h-auto flex-wrap"
+						value={model.defaultReasoningLevel}
+						onValueChange={(value) =>
+							onUpdate({
+								...model,
+								defaultReasoningLevel: value as AiProviderReasoningLevel,
+							})
+						}
+						options={model.reasoningLevels.map((level) => ({
+							value: level,
+							label: thinkingLevelLabel(level),
+						}))}
+					/>
 				</Field>
 			) : null}
 			<div className="flex items-center justify-between gap-2">

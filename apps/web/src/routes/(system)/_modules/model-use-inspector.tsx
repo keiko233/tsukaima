@@ -104,28 +104,27 @@ export function ModelUseInspector({
 						<span className="text-sm font-semibold text-ink">
 							{m.settings_models_panel_effort()}
 						</span>
-						<div className="overflow-x-auto pb-1">
-							<SegmentedControl
-								size="sm"
-								disabled={disabled}
-								aria-label={m.settings_models_panel_effort()}
-								value={row.thinking ?? UNSET}
-								onValueChange={(next) => {
-									if (row.thinkingField === undefined) return;
-									onUpdateSettingsThinking(
-										row.thinkingField,
-										next === UNSET ? null : (next as ThinkingLevel),
-									);
-								}}
-								options={[
-									{ value: UNSET, label: m.effort_default() },
-									...THINKING_LEVELS.map((level) => ({
-										value: level,
-										label: thinkingLevelLabel(level),
-									})),
-								]}
-							/>
-						</div>
+						<SegmentedControl
+							size="sm"
+							disabled={disabled}
+							aria-label={m.settings_models_panel_effort()}
+							className="h-auto flex-wrap"
+							value={row.thinking ?? UNSET}
+							onValueChange={(next) => {
+								if (row.thinkingField === undefined) return;
+								onUpdateSettingsThinking(
+									row.thinkingField,
+									next === UNSET ? null : (next as ThinkingLevel),
+								);
+							}}
+							options={[
+								{ value: UNSET, label: m.settings_models_panel_effort_default() },
+								...THINKING_LEVELS.map((level) => ({
+									value: level,
+									label: thinkingLevelLabel(level),
+								})),
+							]}
+						/>
 						<p className="text-xs text-muted-foreground">{m.settings_models_panel_effort_hint()}</p>
 					</div>
 				) : null}
