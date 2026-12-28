@@ -105,10 +105,10 @@ export function McpSidebar() {
 						return (
 							<ListRow
 								key={server.id}
-								variant="nav"
+								variant="item"
 								selected={isActive}
 								title={server.name || server.id}
-								meta={t.t("tools_count", { count: server.tools.length })}
+								description={t.t("tools_count", { count: server.tools.length })}
 								status={<StatusIcon state={serverStatusKey(server.state)} size={14} />}
 								render={<a {...linkProps("servers", subView)} />}
 							/>

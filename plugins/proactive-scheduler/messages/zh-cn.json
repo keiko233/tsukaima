@@ -79,5 +79,9 @@
 	"no": "否",
 	"none": "无",
 	"gate_passed": "通过",
-	"gate_blocked": "拦截"
+	"gate_blocked": "拦截",
+	"config_max_prompt_chars": "提示词最大长度（字符）",
+	"config_max_prompt_chars_hint": "单条主动消息提示词允许的最大字符数。",
+	"config_tick_interval_ms": "检查间隔（毫秒）",
+	"config_tick_interval_ms_hint": "调度器检查待执行主动任务的时间间隔，单位毫秒。"
 }

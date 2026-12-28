@@ -79,5 +79,9 @@
 	"no": "No",
 	"none": "None",
 	"gate_passed": "passed",
-	"gate_blocked": "blocked"
+	"gate_blocked": "blocked",
+	"config_max_prompt_chars": "Max prompt length (characters)",
+	"config_max_prompt_chars_hint": "Maximum character length allowed for a generated proactive prompt.",
+	"config_tick_interval_ms": "Check interval (ms)",
+	"config_tick_interval_ms_hint": "How often the scheduler evaluates pending proactive tasks, in milliseconds."
 }
