@@ -40,6 +40,8 @@ Header 现在, meta "{running} 件在跑，{waiting} 件等你，接下来 24 �
 
 ### Task panel (`?taskId=`)
 
+The panel title is the task's name and its button is `x` (close, clears `taskId`). Selecting a task opens the panel at every width, also when the panel was collapsed: a bottom sheet on compact. Compact rows carry the same actions as wide ones (去处理, 重试).
+
 | Block | Content | Source |
 | --- | --- | --- |
 | media | first output image, 16:9 box | `admin.tasks.get` → `outputMediaIds` |
@@ -65,7 +67,7 @@ Column max 848.
 | Block | Content | Source (`admin.schedules.get`) |
 | --- | --- | --- |
 | header | title; "发到{target}，{action}" (由 Tsukaima 回答 `agent_turn`, 在工作区里做 `workspace_turn`, 只发提醒 `notify`); StatusBadge (meta); actions in priority order: 编辑, 暂停 or 恢复, 立即执行一次; then `overflow`: 复制, `tasks_open_session`, 取消计划 (`destructive`) | record |
-| next | 下次执行 with absolute and relative time | `nextRunAt` |
+| next | 下次执行 with absolute and relative time; the absolute time always includes the clock time (明天 08:00, 12月29日 08:00), here and in the lists | `nextRunAt` |
 | last 7 days | seven day cells with the worst occurrence state of each day | `occurrences` |
 | 做什么 | prompt, full | `prompt` |
 | 规则 | `KeyValue` 重复, 时区, 错过了怎么办, 遵守免打扰, plus limits only when set (`maxRuns`, `maxAttempts`, `graceMs`, `flexWindowMs`, `cancelIfReplied`) | record |
@@ -83,7 +85,7 @@ In the right panel (sheet on compact), title 新建计划 or 编辑计划. A dra
 | --- | --- | --- |
 | 名称 / Title | Input, 200 | `title` (`tasks_title_label`) |
 | 要做什么 / What to do | Textarea, 10 000 | `prompt` |
-| 发到哪里 / Send to | Select with search | `targetSessionId` from `admin.sessions.search` |
+| 发到哪里 / Send to | Select with search | `targetSessionId` from `admin.sessions.search` (within its `limit` of 25, searching on the server); the value shows the chat or session title, never an id |
 | 怎么做 / How | Select: the three actions above | `actionKind` |
 | 什么时候 / When | Segmented 一次, 每隔一段, 每天, 每周 (Once, Every, Daily, Weekly) | `recurrence.kind` |
 | 时间 (一次) | date and time Inputs | `at` |
@@ -92,13 +94,13 @@ In the right panel (sheet on compact), title 新建计划 or 编辑计划. A dra
 | preview | "接下来：{a}，{b}，{c}" | `admin.schedules.preview({count:3})` |
 | Disclosure 错过、免打扰与时区, summary "{catchUp}，{quiet}" | 错过了怎么办: 跳过, 补最近一次, 全部补上; 遵守免打扰 Switch; 时区 Select | `catchUp`, `respectQuietHours`, `timeZone` |
 
-**P-TK-08** Create through `admin.schedules.create`, edit through `update` (today's edit changes only title and prompt; the form now edits every field `update` accepts and disables the rest). The success toast offers 立即执行一次. An invalid recurrence shows the preview error under the preview line and disables save. A new schedule opened from a chat has 发到哪里 filled (`?create=true&sessionId=`).
+**P-TK-08** Create through `admin.schedules.create`, edit through `update` (today's edit changes only title and prompt; the form now edits every field `update` accepts and disables the rest). `update` carries `recurrence` only when a 什么时候 field changed: saving a new title keeps the interval anchor, the end time and the next run. The success toast offers 立即执行一次. An invalid recurrence shows the preview error under the preview line and disables save. A new schedule opened from a chat has 发到哪里 filled (`?create=true&sessionId=`).
 
 The board's 每月 and 自定义 are omitted: recurrence has no monthly or free rule ([GAP-12](README.md#backend-gaps)). 先试跑一次 is omitted: only a saved schedule can run.
 
 ## Goals
 
-List: title, target, state, a `Meter` of model turns; groups 进行中, 已结束 (`goals_*` empty strings). On wide the list lives in the sidebar and `/tasks/goals` shows an empty selection with 发起目标.
+List: title, target, state, a `Meter` of model turns; groups 进行中, 已结束 (`goals_*` empty strings). On wide the list lives in the sidebar, which adds no second 发起目标 button beside the header menu, and `/tasks/goals` shows an empty selection with 发起目标. On compact `/tasks/goals` is the list itself.
 
 ### Goal form
 
@@ -111,10 +113,10 @@ List: title, target, state, a `Meter` of model turns; groups 进行中, 已结�
 | header | title; "目标 · {targetId} · {stage}"; StatusBadge (ST-12, meta); actions in priority order: 暂停 or 继续 (`goals_action_pause` / `_resume`), 我来接管, 紧急停止 (`destructive`), panel toggle (P-SH-04); then `overflow`: 打开设备 (device goals, P-TK-13), 停止 (`destructive`) |
 | main top | 进展: checklist as a row of cells (done, current, open) when `checklist` is not empty; `summary` text; `failureReason` in a `Banner tone="danger"` |
 | main | `SegmentedControl` 过程 / 对话 (Steps / Transcript): `RunLedger` of `admin.goals.events({tail:true, limit:200})`, or `Transcript` of `sessionId` |
-| composer | `SegmentedControl` 引导, 稍后说, 改目标 (`goals_control_steer`, `_follow_up`, `_update_objective`), field, 发送: `admin.goals.send` |
+| composer | `SegmentedControl` 引导, 稍后说, 改目标 (`goals_control_steer`, `_follow_up`, `_update_objective`; change the message values), field, 发送: `admin.goals.send`; success removes only the text that was sent |
 | panel 目标面板 | 目标说明 (objective, constraints); 预算; 记下的经验; facts; recovery |
 
-**P-TK-09** 预算: `Meter` rows 模型轮次 (`usage.modelTurns` / `budget.maxModelTurns`), 用时 (`wallTimeMs` / `maxWallTimeMs`), 动作 (`actions` / `maxActions`), 费用 (only with `maxCostUsd`); 工具调用 is a plain number (never budgeted). The note under them follows `stopPolicy.onBudgetExhausted`: 用完任何一项都会暂停 / 标记为需要处理 / 结束. Fast-path counts stay in the details.
+**P-TK-09** 预算: `Meter` rows 模型轮次 (`usage.modelTurns` / `budget.maxModelTurns`), 用时 (`wallTimeMs` / `maxWallTimeMs`), 动作 (`actions` / `maxActions`), 费用 (only with `maxCostUsd`); 工具调用 is a plain number (never budgeted). The note under them follows `stopPolicy.onBudgetExhausted`: 用完任何一项都会暂停 / 标记为需要处理 / 结束. Fast-path counts and the fast-path model stay in the details, not above the steps. 我来接管 is the value of `goals_action_takeover`.
 
 **P-TK-10** 记下的经验: with `notebookKey`, up to three `admin.memory.list({scope:"project", projectId:"goal-<key>"})` summaries and "全部 {count} 条" → `/library/memories?scope=project&projectId=goal-<key>` (the URL used today).
 
