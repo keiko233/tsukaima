@@ -11,6 +11,7 @@
 	"metric_connected": "Connected",
 	"metric_servers": "Servers",
 	"metric_tools": "Tools",
+	"server_back_to_list": "Back to servers",
 	"server_meta_auth_expired": "Sign-in expired, tools paused",
 	"server_auth_banner_title": "Sign-in required",
 	"server_auth_banner_description": "Sign in to keep using tools from this server.",

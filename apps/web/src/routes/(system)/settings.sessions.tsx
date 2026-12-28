@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RotateCcw, Search, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { defaultConversationPolicy, type ConversationPolicy } from "@tsukaima/contracts";
+import {
+	defaultConversationPolicy,
+	type ConversationPolicy,
+	type QuietHoursPolicy,
+} from "@tsukaima/contracts";
 import {
 	Button,
 	Chip,
@@ -95,7 +99,8 @@ function SettingsSessionsPage() {
 				toast.error(m.settings_policy_defaults_save_failed(), {
 					description: errorMessage(error),
 				}),
-			onSuccess: async () => {
+			onSuccess: async (view) => {
+				queryClient.setQueryData(orpc.admin.policies.get.queryKey(), view);
 				await invalidate();
 			},
 		}),
@@ -154,11 +159,11 @@ function SettingsSessionsPage() {
 
 	// Switches apply immediately without marking the draft dirty (SAVE-02, P-SE-18).
 	const handleSwitchImmediate = useCallback(
-		(path: string, checked: boolean) => {
+		(path: string, value: boolean | QuietHoursPolicy) => {
 			if (savedPolicy === undefined) return;
-			const nextSaved = setPolicyPath(savedPolicy, path, checked);
+			const nextSaved = setPolicyPath(savedPolicy, path, value);
 			setDraft((current) =>
-				current === undefined ? current : setPolicyPath(current, path, checked),
+				current === undefined ? current : setPolicyPath(current, path, value),
 			);
 			switchMutation.mutate({ policy: toPolicyPatch(nextSaved), scope: "global" });
 		},

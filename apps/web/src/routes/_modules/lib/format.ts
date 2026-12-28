@@ -1,4 +1,5 @@
 import { getLocale } from "@/paraglide/runtime";
+import { markdownToPlainText } from "./markdown-plain";
 
 function resolveIntlLocale(locale?: string): string | undefined {
 	if (locale !== undefined) {
@@ -72,7 +73,8 @@ export function formatDateTime(value: string, options?: { readonly locale?: stri
 
 export function previewText(value: string | null | undefined, fallback: string): string {
 	if (value === null || value === undefined || value.trim().length === 0) return fallback;
-	return value.replace(/\s+/g, " ").trim();
+	const plain = markdownToPlainText(value);
+	return plain.length === 0 ? fallback : plain;
 }
 
 /**

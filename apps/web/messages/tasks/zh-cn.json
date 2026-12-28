@@ -203,5 +203,7 @@
 	"tasks_v2_goal_emergency_title": "紧急停止「{title}」？",
 	"tasks_v2_goal_create_title": "发起目标",
 	"tasks_v2_goal_create_cancel": "取消",
-	"tasks_v2_goal_max_turns_unit": "轮"
+	"tasks_v2_goal_max_turns_unit": "轮",
+	"tasks_v2_goal_banner_needs_you": "需要你处理",
+	"tasks_v2_goal_banner_failed": "目标失败"
 }

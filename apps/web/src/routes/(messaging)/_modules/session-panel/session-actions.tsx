@@ -126,6 +126,10 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 
 	const isExternal = detail.chat.kind === "private" || detail.chat.kind === "group";
 	const archived = detail.status === "archived";
+	const showSetReceiving = isExternal && !detail.isReceiving;
+	const showArchiveAction = archived || !detail.isReceiving || siblings.length > 1;
+	const middleCount = 2 + (showSetReceiving ? 1 : 0) + (showArchiveAction ? 1 : 0);
+	const spanOddLast = middleCount % 2 === 1;
 
 	const archiveOrRestore = (nextStatus: "active" | "archived") => {
 		const previousStatus = detail.status === "archived" ? "archived" : "active";
@@ -210,7 +214,7 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 				>
 					{m.rename()}
 				</Button>
-				{isExternal && !detail.isReceiving ? (
+				{showSetReceiving ? (
 					<Button
 						size="sm"
 						variant="secondary"
@@ -227,6 +231,7 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 					disabled={disconnected || resetContext.isPending}
 					leadingIcon={<RotateCcw aria-hidden="true" />}
 					onClick={() => setResetOpen(true)}
+					{...(!showArchiveAction && spanOddLast ? { className: "col-span-2" } : {})}
 				>
 					{m.chats_action_reset()}
 				</Button>
@@ -237,6 +242,7 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 						disabled={disconnected || updateSession.isPending}
 						leadingIcon={<RotateCcw aria-hidden="true" />}
 						onClick={() => archiveOrRestore("active")}
+						{...(spanOddLast ? { className: "col-span-2" } : {})}
 					>
 						{m.restore()}
 					</Button>
@@ -247,6 +253,7 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 						disabled={disconnected || updateSession.isPending}
 						leadingIcon={<Archive aria-hidden="true" />}
 						onClick={() => archiveOrRestore("archived")}
+						{...(spanOddLast ? { className: "col-span-2" } : {})}
 					>
 						{m.archive()}
 					</Button>
@@ -257,6 +264,7 @@ export function SessionActions({ sessionId }: { readonly sessionId: string }) {
 						disabled
 						title={m.command_archive_receiving_hint()}
 						leadingIcon={<Archive aria-hidden="true" />}
+						{...(spanOddLast ? { className: "col-span-2" } : {})}
 					>
 						{m.archive()}
 					</Button>

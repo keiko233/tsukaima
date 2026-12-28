@@ -18,7 +18,6 @@ import { orpc } from "@/lib/api";
 import { statusFromGoal } from "@/lib/status";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
-import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import { Inspector, useInspectorToggle } from "../../_modules/shell/inspector-frame";
 import { MessageText } from "../../(messaging)/_modules/message-text";
 import { useGoalHeaderActions } from "./goal-controls";
@@ -74,9 +73,6 @@ function GoalDetailLoaded({ goal }: { readonly goal: GoalRecord }) {
 
 	const terminal = TERMINAL_GOAL_STATUSES.has(goal.status);
 	const statusSpec = statusFromGoal(goal.status);
-	const failurePlain = goal.failureReason ? markdownToPlainText(goal.failureReason) : "";
-	const failureHasMarkdown =
-		goal.failureReason !== null && failurePlain !== goal.failureReason.trim();
 	const metaText = goal.targetId
 		? m.tasks_v2_goal_meta_detail({ target: goal.targetId })
 		: m.tasks_v2_goal_meta_detail_no_target();
@@ -104,8 +100,16 @@ function GoalDetailLoaded({ goal }: { readonly goal: GoalRecord }) {
 				<div className="min-h-0 flex-1 overflow-y-auto">
 					<div className="mx-auto flex h-full w-full max-w-form flex-col gap-5 px-6 py-5 max-md:px-4">
 						{goal.failureReason ? (
-							<Banner tone="danger" variant="block" title={failurePlain}>
-								{failureHasMarkdown ? <MessageText markdown text={goal.failureReason} /> : null}
+							<Banner
+								tone={goal.status === "failed" ? "danger" : "warning"}
+								variant="block"
+								title={
+									goal.status === "failed"
+										? m.tasks_v2_goal_banner_failed()
+										: m.tasks_v2_goal_banner_needs_you()
+								}
+							>
+								<MessageText markdown text={goal.failureReason} />
 							</Banner>
 						) : null}
 

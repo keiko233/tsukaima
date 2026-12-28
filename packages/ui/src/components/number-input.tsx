@@ -12,6 +12,7 @@ export interface NumberInputProps {
 	min?: number;
 	max?: number;
 	step?: number;
+	placeholder?: string;
 	invalid?: boolean;
 	size?: ControlSize;
 	disabled?: boolean;
@@ -50,6 +51,7 @@ export function NumberInput({
 	min,
 	max,
 	step = 1,
+	placeholder,
 	invalid = false,
 	size = "md",
 	disabled = false,
@@ -105,6 +107,7 @@ export function NumberInput({
 				type="text"
 				inputMode="decimal"
 				value={text}
+				{...(placeholder === undefined ? {} : { placeholder })}
 				disabled={disabled}
 				aria-label={ariaLabel}
 				aria-describedby={ariaDescribedBy}

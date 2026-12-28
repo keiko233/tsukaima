@@ -32,12 +32,12 @@ async function freePort(): Promise<number> {
 	});
 }
 
-async function waitForHealth(url: string, timeoutMs = 45_000): Promise<void> {
+async function waitForReady(url: string, timeoutMs = 45_000): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		try {
 			const res = await fetch(url);
-			if (res.status === 200) return;
+			if (res.status === 204) return;
 		} catch {
 			// Server still starting.
 		}
@@ -185,7 +185,8 @@ test("submits, reviews proposalId diff, and merges against real server and temp 
 			env,
 			stdio: ["ignore", "pipe", "pipe"],
 		});
-		await waitForHealth(`${isolatedUrl}/healthz`);
+		// Liveness comes before the administrator account exists; readiness does not.
+		await waitForReady(`${isolatedUrl}/readyz`);
 
 		// Sign in to the isolated real server.
 		const loginRes = await fetch(`${isolatedUrl}/api/auth/sign-in/username`, {

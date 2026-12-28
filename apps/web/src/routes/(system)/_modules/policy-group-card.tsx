@@ -4,6 +4,7 @@ import {
 	defaultConversationPolicy,
 	type ConversationCompactionPreset,
 	type ConversationPolicy,
+	type QuietHoursPolicy,
 } from "@tsukaima/contracts";
 import {
 	PreferenceRow,
@@ -49,7 +50,7 @@ export interface PolicyGroupCardProps {
 	readonly forceOpen: boolean;
 	readonly disabled: boolean;
 	readonly onChange: (next: ConversationPolicy) => void;
-	readonly onSwitchImmediate: (path: string, checked: boolean) => void;
+	readonly onSwitchImmediate: (path: string, value: boolean | QuietHoursPolicy) => void;
 	readonly modifiedText: (field: PolicyCatalogField, baselineValue: unknown) => string;
 }
 

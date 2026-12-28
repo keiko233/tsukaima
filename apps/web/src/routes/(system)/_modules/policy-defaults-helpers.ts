@@ -3,6 +3,7 @@ import {
 	defaultConversationPolicy,
 	type ConversationCompactionPreset,
 	type ConversationPolicy,
+	type QuietHoursPolicy,
 } from "@tsukaima/contracts";
 import { m } from "@/paraglide/messages";
 import {
@@ -69,11 +70,13 @@ export function formatBuiltinValue(field: PolicyCatalogField, value: unknown): s
 	if (Array.isArray(value)) {
 		return value.length === 0 ? "—" : value.join(", ");
 	}
-	if (value !== null && typeof value === "object" && "startHour" in value && "endHour" in value) {
-		const quiet = value as { startHour: number; endHour: number; enabled?: boolean };
+	if (field.key === "pacing.quietHours") {
+		// The built-in policy has no quiet hours at all, which means off.
+		const quiet = value as QuietHoursPolicy | undefined;
+		if (quiet?.enabled !== true) return m.settings_models_provider_disabled();
 		const start = `${String(quiet.startHour).padStart(2, "0")}:00`;
 		const end = `${String(quiet.endHour).padStart(2, "0")}:00`;
-		return quiet.enabled ? `${start}–${end}` : m.settings_models_provider_disabled();
+		return `${start}–${end}`;
 	}
 	return "—";
 }

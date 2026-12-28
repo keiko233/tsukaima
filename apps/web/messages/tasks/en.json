@@ -203,5 +203,7 @@
 	"tasks_v2_goal_emergency_title": "Emergency stop “{title}”?",
 	"tasks_v2_goal_create_title": "Start a goal",
 	"tasks_v2_goal_create_cancel": "Cancel",
-	"tasks_v2_goal_max_turns_unit": "turns"
+	"tasks_v2_goal_max_turns_unit": "turns",
+	"tasks_v2_goal_banner_needs_you": "Needs you",
+	"tasks_v2_goal_banner_failed": "Goal failed"
 }
