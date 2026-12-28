@@ -11,30 +11,27 @@ import type {
 	SshWaydroidActionResult,
 } from "@tsukaima/contracts";
 import {
-	Alert,
+	Banner,
 	Button,
+	CodeBlock,
+	Field,
 	Input,
-	PluginSection,
+	PreferenceRow,
+	SettingsGroup,
+	StatusBadge,
 	Switch,
+	Tag,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
-import {
-	Copy,
-	KeyRound,
-	Play,
-	RefreshCw,
-	Server,
-	Smartphone,
-	Square,
-	Trash2,
-	Unplug,
-} from "lucide-react";
+import { Copy, KeyRound, RefreshCw, Server } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceControlSnapshot } from "./config.ts";
+import { errorMessage } from "./ui-device-data.ts";
+import { publishDeviceMetadata } from "./ui-device-hooks.tsx";
 import { LinuxAgentInstallCard } from "./ui-linux-agent-install-card.tsx";
-import { LinuxSshAgentRow } from "./ui-linux-ssh-agent-row.tsx";
+import { LinuxSshHostsList } from "./ui-linux-ssh-hosts-list.tsx";
 import {
 	DEVICE_SSH_AGENT_RPC,
 	DEVICE_SSH_CONNECT_RPC,
@@ -42,10 +39,6 @@ import {
 	DEVICE_SSH_STATUS_RPC,
 	DEVICE_SSH_WAYDROID_RPC,
 } from "./manifest.ts";
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 type SshRpcWithSnapshot<T> = T & { readonly snapshot?: DeviceControlSnapshot };
 
@@ -75,7 +68,10 @@ export function DeviceHostLinuxSshSection(props: {
 			setLoadingStatus(true);
 			try {
 				const res = await rpc.call<SshHostStatus>(DEVICE_SSH_STATUS_RPC);
-				if (res !== null && typeof res === "object" && Array.isArray(res.hosts)) setStatus(res);
+				if (res !== null && typeof res === "object" && Array.isArray(res.hosts)) {
+					setStatus(res);
+					publishDeviceMetadata({ sshStatus: res });
+				}
 			} catch (error) {
 				if (notifyOnError) {
 					feedbackRef.current.toast.error(
@@ -131,7 +127,10 @@ export function DeviceHostLinuxSshSection(props: {
 				remember: overrideHost === undefined ? rememberHost : overrideHost.saved,
 				username: user,
 			});
-			if (res?.status !== undefined) setStatus(res.status);
+			if (res?.status !== undefined) {
+			setStatus(res.status);
+			publishDeviceMetadata({ sshStatus: res.status });
+		}
 			if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
 			if (res?.connected) {
 				if (overrideHost === undefined) {
@@ -149,16 +148,18 @@ export function DeviceHostLinuxSshSection(props: {
 		}
 	};
 
-	const handleDisconnect = (hostId: string, forget: boolean) =>
-		runHostAction(`${hostId}:disconnect`, "action_failed", async () => {
-			const res = await rpc.call<SshRpcWithSnapshot<SshDisconnectResult>>(
-				DEVICE_SSH_DISCONNECT_RPC,
-				{ forget, hostId },
-			);
-			if (res?.status !== undefined) setStatus(res.status);
-			if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
-			toast.info(forget ? t.t("ssh_host_forgotten") : t.t("ssh_disconnect_done"), res?.message);
-		});
+	const executeDisconnect = async (hostId: string, forget: boolean) => {
+		const res = await rpc.call<SshRpcWithSnapshot<SshDisconnectResult>>(
+			DEVICE_SSH_DISCONNECT_RPC,
+			{ forget, hostId },
+		);
+		if (res?.status !== undefined) {
+			setStatus(res.status);
+			publishDeviceMetadata({ sshStatus: res.status });
+		}
+		if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
+		toast.info(forget ? t.t("ssh_host_forgotten") : t.t("ssh_disconnect_done"), res?.message);
+	};
 
 	const handleWaydroidAction = (hostId: string, action: SshWaydroidAction) =>
 		runHostAction(`${hostId}:${action}`, "action_failed", async () => {
@@ -166,219 +167,167 @@ export function DeviceHostLinuxSshSection(props: {
 				DEVICE_SSH_WAYDROID_RPC,
 				{ action, hostId },
 			);
-			if (res?.status !== undefined) setStatus(res.status);
+			if (res?.status !== undefined) {
+			setStatus(res.status);
+			publishDeviceMetadata({ sshStatus: res.status });
+		}
 			if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
 			if (res?.ok) toast.success(t.t("ssh_waydroid_action_done"), res.message);
 			else toast.error(t.t("ssh_waydroid_action_failed"), res?.message ?? "");
 		});
 
-	const handleAgentAction = (host: SshTrackedHostEntry, action: DeviceSshAgentAction) =>
-		runHostAction(`${host.hostId}:agent:${action}`, "ssh_agent_action_failed", async () => {
-			const res = await rpc.call<SshRpcWithSnapshot<DeviceSshAgentManageResult>>(
-				DEVICE_SSH_AGENT_RPC,
-				{ action, targetId: host.linuxTargetId ?? `linux:${host.hostId}` },
-			);
-			if (res !== null && typeof res === "object") {
-				setAgentStates((prev) => ({ ...prev, [host.hostId]: res }));
-				if (res.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
-				if (res.ok) toast.success(t.t("ssh_agent_action_done"), res.detail ?? res.version ?? "");
-				else toast.error(t.t("ssh_agent_action_failed"), res.detail ?? "");
-			}
-		});
+	const executeAgentAction = async (host: SshTrackedHostEntry, action: DeviceSshAgentAction) => {
+		const res = await rpc.call<SshRpcWithSnapshot<DeviceSshAgentManageResult>>(
+			DEVICE_SSH_AGENT_RPC,
+			{ action, targetId: host.linuxTargetId ?? `linux:${host.hostId}` },
+		);
+		if (res !== null && typeof res === "object") {
+			setAgentStates((prev) => ({ ...prev, [host.hostId]: res }));
+			if (res.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
+			if (res.ok) toast.success(t.t("ssh_agent_action_done"), res.detail ?? res.version ?? "");
+			else toast.error(t.t("ssh_agent_action_failed"), res.detail ?? "");
+		}
+	};
 
 	const hosts = status?.hosts ?? [];
 
 	return (
-		<PluginSection
-			title={t.t("section_host_ssh")}
-			actions={
-				<Button disabled={loadingStatus} size="sm" variant="ghost" onClick={() => void loadStatus(true)}>
-					<RefreshCw className={`size-3.5 ${loadingStatus ? "animate-spin" : ""}`} />
-					{t.t("ssh_refresh_status")}
-				</Button>
-			}
-		>
-			<div className="space-y-4">
-				<p className="text-xs text-muted-foreground">{t.t("host_ssh_description")}</p>
-
+		<div className="flex flex-col gap-5">
+			<SettingsGroup
+				actions={
+					<Button
+						disabled={loadingStatus}
+						leadingIcon={<RefreshCw />}
+						loading={loadingStatus}
+						size="sm"
+						variant="secondary"
+						onClick={() => void loadStatus(true)}
+					>
+						{t.t("ssh_refresh_status")}
+					</Button>
+				}
+				description={t.t("host_ssh_description")}
+				title={t.t("section_host_ssh")}
+			>
 				{status && !status.enabled ? (
-					<Alert tone="warning">{t.t("ssh_disabled_notice")}</Alert>
+					<div className="p-4">
+						<Banner title={t.t("ssh_disabled_notice")} tone="warning" />
+					</div>
 				) : status && !status.available ? (
-					<Alert tone="warning">
-						<div className="space-y-1 text-xs">
-							<div className="font-medium">{t.t("ssh_binary_missing")}</div>
-							{status.error ? (
-								<div className="font-mono text-xs opacity-80">{status.error}</div>
-							) : null}
-						</div>
-					</Alert>
+					<div className="p-4">
+						<Banner title={t.t("ssh_binary_missing")} tone="warning">
+							{status.error ? <span className="font-mono text-xs">{status.error}</span> : null}
+						</Banner>
+					</div>
 				) : status ? (
-					<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-						<span className="inline-flex items-center gap-1 rounded-sm bg-accent-soft px-2 py-0.5 font-medium text-accent-ink">
-							<Server className="size-3" />
-							{status.sshVersion ?? "OpenSSH"} · {t.t("adb_ready")}
-						</span>
-						<span className="rounded-sm bg-sunk px-2 py-0.5 font-mono text-xs">
+					<div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 text-sm">
+						<Server aria-hidden="true" className="size-4 text-accent-ink" />
+						<StatusBadge label={`${status.sshVersion ?? "OpenSSH"} · ${t.t("adb_ready")}`} state="on" />
+						<Tag mono>
 							{t.t(
 								status.allowRemoteShell ? "ssh_shell_enabled_badge" : "ssh_shell_disabled_badge",
 							)}
-						</span>
+						</Tag>
 					</div>
 				) : null}
 
 				{status?.publicKey ? (
-					<div className="space-y-2 rounded-lg border border-border bg-sunk p-3">
+					<div className="flex flex-col gap-2 border-b border-border p-4">
 						<div className="flex flex-wrap items-center justify-between gap-2">
-							<div className="flex items-center gap-1.5 text-xs font-medium">
-								<KeyRound className="size-3.5 text-accent-ink" />
+							<span className="inline-flex items-center gap-1.5 text-sm font-medium text-ink">
+								<KeyRound aria-hidden="true" className="size-4 text-accent-ink" />
 								{t.t("ssh_pubkey_title")}
-							</div>
-							<Button size="sm" variant="secondary" onClick={() => void copyPublicKey()}>
-								<Copy className="size-3.5" />
+							</span>
+							<Button
+								leadingIcon={<Copy />}
+								size="sm"
+								variant="secondary"
+								onClick={() => void copyPublicKey()}
+							>
 								{t.t("ssh_copy_pubkey")}
 							</Button>
 						</div>
 						<p className="text-xs text-muted-foreground">{t.t("ssh_pubkey_hint")}</p>
-						<code className="block break-all rounded-sm bg-background p-2 font-mono text-xs">
-							{status.publicKey}
-						</code>
+						<CodeBlock>{status.publicKey}</CodeBlock>
 					</div>
 				) : null}
 
-				<LinuxAgentInstallCard enabled={status?.enabled !== false} />
-
-				<div className="space-y-2.5 rounded-lg border border-border p-3">
+				<div className="flex flex-col gap-3 p-4">
 					<div>
-						<div className="text-xs font-medium">{t.t("ssh_connect_card_title")}</div>
-						<p className="text-xs text-muted-foreground">{t.t("ssh_connect_card_hint")}</p>
+						<div className="text-sm font-semibold text-ink">{t.t("ssh_connect_card_title")}</div>
+						<p className="mt-1 text-xs text-muted-foreground">{t.t("ssh_connect_card_hint")}</p>
 					</div>
-					<div className="grid gap-2 sm:grid-cols-3">
-						<Input placeholder={t.t("ssh_endpoint_placeholder")} value={endpoint} onValueChange={setEndpoint} />
-						<Input placeholder={t.t("ssh_username_placeholder")} value={username} onValueChange={setUsername} />
-						<Input placeholder={t.t("ssh_label_placeholder")} value={label} onValueChange={setLabel} />
-					</div>
-					<div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-						<div className="flex flex-wrap items-center gap-4">
-							<label className="flex items-center gap-2 text-xs text-muted-foreground">
-								<Switch checked={discoverWaydroid} onCheckedChange={setDiscoverWaydroid} />
-								<span>{t.t("ssh_discover_waydroid_toggle")}</span>
-							</label>
-							<label className="flex items-center gap-2 text-xs text-muted-foreground">
-								<Switch checked={rememberHost} onCheckedChange={setRememberHost} />
-								<span>{t.t("adb_remember_toggle")}</span>
-							</label>
-						</div>
-						<Button variant="primary" disabled={
-								connectingBusy ||
-								endpoint.trim().length === 0 ||
-								username.trim().length === 0 ||
-								status?.available === false
-							} size="sm" onClick={() => void handleConnect()}>
-							<Server className="size-3.5" />
-							{t.t("ssh_connect_button")}
-						</Button>
+					<div className="grid gap-3 sm:grid-cols-3">
+						<Field label={t.t("ssh_field_endpoint")}>
+							<Input
+								placeholder={t.t("ssh_endpoint_placeholder")}
+								value={endpoint}
+								onValueChange={setEndpoint}
+							/>
+						</Field>
+						<Field label={t.t("ssh_field_username")}>
+							<Input
+								placeholder={t.t("ssh_username_placeholder")}
+								value={username}
+								onValueChange={setUsername}
+							/>
+						</Field>
+						<Field label={t.t("ssh_field_label")}>
+							<Input
+								placeholder={t.t("ssh_label_placeholder")}
+								value={label}
+								onValueChange={setLabel}
+							/>
+						</Field>
 					</div>
 				</div>
 
-				{hosts.length > 0 ? (
-					<div className="space-y-2">
-						<div className="text-xs font-medium">{t.t("ssh_hosts_list_title")}</div>
-						<div className="space-y-2">
-							{hosts.map((host) => {
-								const rowBusy = busyHostAction?.startsWith(`${host.hostId}:`) === true;
-								const agent = agentStates[host.hostId];
-								return (
-									<div
-										key={host.hostId}
-										className="space-y-2 rounded-lg border border-border px-3 py-2.5 text-xs"
-									>
-										<div className="flex flex-wrap items-center justify-between gap-2">
-											<div className="space-y-0.5">
-												<div className="flex flex-wrap items-center gap-1.5">
-													<span className="font-medium">{host.label ?? host.hostId}</span>
-													<code className="font-mono text-xs text-muted-foreground">
-														({host.username}@{host.endpoint})
-													</code>
-													<span
-														className={`rounded-sm px-1.5 py-0.5 font-mono text-xs ${host.connected ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted-foreground"}`}
-													>
-														{host.state}
-													</span>
-													{host.desktopSession ? (
-														<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
-															{host.desktopSession}
-															{host.desktopDisplay ? `:${host.desktopDisplay}` : ""}
-														</span>
-													) : null}
-													{host.waydroid?.available ? (
-														<span className="inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink">
-															<Smartphone className="size-2.5" />
-															Waydroid:{host.waydroid.sessionState}
-															{host.waydroid.containerIp ? ` (${host.waydroid.containerIp})` : ""}
-														</span>
-													) : null}
-												</div>
-												{host.lastError ? (
-													<div className="text-xs text-destructive">{host.lastError}</div>
-												) : null}
-											</div>
-											<div className="flex flex-wrap items-center gap-1.5">
-												{host.connected && host.waydroid?.available ? (
-													<Button disabled={rowBusy} size="sm" variant={
-															host.waydroid.sessionState === "running" ? "ghost" : "secondary"
-														} onClick={() =>
-															void handleWaydroidAction(
-																host.hostId,
-																host.waydroid?.sessionState === "running"
-																	? "stop_session"
-																	: "start_headless",
-															)
-														}>
-														{host.waydroid.sessionState === "running" ? (
-															<Square className="size-3" />
-														) : (
-															<Play className="size-3" />
-														)}
-														{t.t(
-															host.waydroid.sessionState === "running"
-																? "ssh_waydroid_stop"
-																: "ssh_waydroid_start_headless",
-														)}
-													</Button>
-												) : null}
-												{host.connected ? (
-													<Button disabled={rowBusy} size="sm" variant="ghost" onClick={() => void handleDisconnect(host.hostId, false)}>
-														<Unplug className="size-3.5" />
-														{t.t("adb_disconnect_button")}
-													</Button>
-												) : (
-													<Button disabled={connectingBusy || rowBusy} size="sm" variant="secondary" onClick={() => void handleConnect(host)}>
-														<RefreshCw className="size-3" />
-														{t.t("adb_reconnect_button")}
-													</Button>
-												)}
-												{host.saved ? (
-													<Button disabled={rowBusy} size="sm" variant="ghost" onClick={() => void handleDisconnect(host.hostId, true)}>
-														<Trash2 className="size-3.5" />
-														{t.t("adb_forget_button")}
-													</Button>
-												) : null}
-											</div>
-										</div>
-										{host.connected ? (
-											<LinuxSshAgentRow
-												agent={agent}
-												busy={rowBusy}
-												onAction={(action) => void handleAgentAction(host, action)}
-											/>
-										) : null}
-									</div>
-								);
-							})}
-						</div>
-					</div>
-				) : null}
-			</div>
-		</PluginSection>
+				<PreferenceRow label={t.t("ssh_discover_waydroid_toggle")}>
+					<Switch
+						aria-label={t.t("ssh_discover_waydroid_toggle")}
+						checked={discoverWaydroid}
+						onCheckedChange={setDiscoverWaydroid}
+					/>
+				</PreferenceRow>
+				<PreferenceRow label={t.t("adb_remember_toggle")}>
+					<Switch
+						aria-label={t.t("adb_remember_toggle")}
+						checked={rememberHost}
+						onCheckedChange={setRememberHost}
+					/>
+				</PreferenceRow>
+				<div className="flex justify-end px-4 py-3">
+					<Button
+						disabled={
+							connectingBusy ||
+							endpoint.trim().length === 0 ||
+							username.trim().length === 0 ||
+							status?.available === false
+						}
+						leadingIcon={<Server />}
+						loading={connectingBusy}
+						size="md"
+						variant="primary"
+						onClick={() => void handleConnect()}
+					>
+						{t.t("ssh_connect_button")}
+					</Button>
+				</div>
+			</SettingsGroup>
+
+			<LinuxAgentInstallCard enabled={status?.enabled !== false} />
+
+			<LinuxSshHostsList
+				agentStates={agentStates}
+				busyHostAction={busyHostAction}
+				connectingBusy={connectingBusy}
+				hosts={hosts}
+				onAgentAction={executeAgentAction}
+				onDisconnect={executeDisconnect}
+				onReconnect={(host) => void handleConnect(host)}
+				onRunHostAction={(key, errKey, task) => void runHostAction(key, errKey, task)}
+				onWaydroidAction={(hostId, action) => void handleWaydroidAction(hostId, action)}
+			/>
+		</div>
 	);
 }

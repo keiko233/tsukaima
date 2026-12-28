@@ -48,6 +48,7 @@ export interface TakeoverConsoleSession {
 	readonly dispatchFastInput: (input: FastInputDispatch) => boolean;
 	readonly dispatchSteps: (steps: readonly DeviceActionStep[], settleMs?: number) => Promise<void>;
 	readonly frameSrc: string | null;
+	readonly latencyMs: number | null;
 	readonly meta: DevicePreviewFrameMeta | null;
 	readonly streamCodec: DeviceStreamCodec | null;
 	readonly streamMode: ConsoleStreamMode;
@@ -75,6 +76,7 @@ export function useTakeoverConsoleSession(options: {
 	const [streamMode, setStreamMode] = useState<ConsoleStreamMode>("polling");
 	const [streamCodec, setStreamCodec] = useState<DeviceStreamCodec | null>(null);
 	const [frameSrc, setFrameSrc] = useState<string | null>(null);
+	const [latencyMs, setLatencyMs] = useState<number | null>(null);
 	const [meta, setMeta] = useState<DevicePreviewFrameMeta | null>(null);
 	const [acting, setActing] = useState(false);
 
@@ -114,6 +116,7 @@ export function useTakeoverConsoleSession(options: {
 	const fetchRpcFrame = useCallback(
 		async (fresh = false) => {
 			const cur = latestRef.current;
+			const startedAt = typeof performance === "undefined" ? Date.now() : performance.now();
 			try {
 				const res = await cur.rpc.call<DevicePreviewFrameResponse>(DEVICE_PREVIEW_FRAME_RPC, {
 					bakeSom: false,
@@ -123,13 +126,21 @@ export function useTakeoverConsoleSession(options: {
 					som: cur.somOverlay,
 					targetId: cur.targetId,
 				});
+				const endedAt = typeof performance === "undefined" ? Date.now() : performance.now();
 				if (res !== null && typeof res === "object") {
+					setLatencyMs(Math.max(0, Math.round(endedAt - startedAt)));
 					setMeta(res);
 					if (res.base64Data) {
 						updateObjectUrl(`data:${res.mimeType};base64,${res.base64Data}`, false);
 					}
 				}
-			} catch {}
+			} catch {
+				setMeta((prev) =>
+					prev === null
+						? null
+						: { ...prev, frameUnavailableReason: cur.t.t("stage_paused") },
+				);
+			}
 		},
 		[updateObjectUrl],
 	);
@@ -413,6 +424,7 @@ export function useTakeoverConsoleSession(options: {
 		dispatchFastInput,
 		dispatchSteps,
 		frameSrc,
+		latencyMs,
 		meta,
 		streamCodec,
 		streamMode,

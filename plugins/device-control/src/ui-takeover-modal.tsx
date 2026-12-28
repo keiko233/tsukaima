@@ -6,8 +6,8 @@ import {
 	type DeviceTargetDescriptor,
 	type DeviceUiNode,
 } from "@tsukaima/contracts";
-import { Button, Switch, usePluginI18n } from "@tsukaima/sdk/ui";
-import { Crosshair, Eye, Hand, RefreshCw, Sparkles, Wifi, X } from "lucide-react";
+import { Button, IconButton, StatusBadge, Switch, Tag, usePluginI18n } from "@tsukaima/sdk/ui";
+import { Crosshair, Eye, RefreshCw, Sparkles, Wifi, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { DeviceSomVectorOverlay } from "./ui-som-overlay.tsx";
 import { DeviceTakeoverQuickBar } from "./ui-takeover-quickbar.tsx";
@@ -261,7 +261,7 @@ export function DeviceTakeoverModal(props: {
 		}
 	};
 
-	const viewportClass = `max-h-[60vh] max-w-full rounded-sm border border-white/15 object-contain ${
+	const viewportClass = `max-h-[60vh] max-w-full rounded-sm border border-border object-contain ${
 		interactive ? "cursor-crosshair" : "cursor-default"
 	}`;
 	const sharedViewportEvents = {
@@ -285,65 +285,64 @@ export function DeviceTakeoverModal(props: {
 	};
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
-			<div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-overlay">
+		<div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-3">
+			<div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-overlay">
 				<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
 					<div>
 						<div className="flex flex-wrap items-center gap-2">
-							<span className="text-base font-semibold">{target.label}</span>
+							<span className="text-base font-semibold text-ink">{target.label}</span>
 							<code className="font-mono text-xs text-muted-foreground">{target.targetId}</code>
-							<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-2 py-0.5 text-xs">
-								<Wifi className="size-3 text-accent-ink" />
-								{transportMode === "ws" ? t.t("console_stream_ws") : t.t("console_stream_rpc")}
-							</span>
-							<span className="inline-flex items-center rounded-sm bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
-								{formatStreamModeBadge(streamMode, streamCodec, t.t)}
-							</span>
-							{meta?.captureBackend ? (
-								<code className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-									{meta.captureBackend}
-								</code>
-							) : null}
+							<Tag>
+								<span className="inline-flex items-center gap-1">
+									<Wifi aria-hidden="true" className="size-3 text-accent-ink" />
+									{transportMode === "ws" ? t.t("console_stream_ws") : t.t("console_stream_rpc")}
+								</span>
+							</Tag>
+							<Tag mono>{formatStreamModeBadge(streamMode, streamCodec, t.t)}</Tag>
+							{meta?.captureBackend ? <Tag mono>{meta.captureBackend}</Tag> : null}
 							{interactive ? (
-								<span className="inline-flex items-center gap-1 rounded-sm bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
-									<Hand className="size-3" />
-									{t.t("preview_human_takeover_badge")}
-								</span>
+								<StatusBadge label={t.t("preview_human_takeover_badge")} state="wait" />
 							) : (
-								<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-2 py-0.5 text-xs text-muted-foreground">
-									<Eye className="size-3" />
-									{t.t("console_view_only_badge")}
-								</span>
+								<Tag>
+									<span className="inline-flex items-center gap-1">
+										<Eye aria-hidden="true" className="size-3" />
+										{t.t("console_view_only_badge")}
+									</span>
+								</Tag>
 							)}
 						</div>
 						<p className="mt-0.5 text-xs text-muted-foreground">{t.t("console_modal_subtitle")}</p>
 					</div>
 
-					<Button size="sm" variant="ghost" onClick={onClose}>
-						<X className="size-4" />
+					<Button leadingIcon={<X />} size="sm" variant="ghost" onClick={onClose}>
 						{t.t("console_close")}
 					</Button>
 				</div>
 
-				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-sunk px-4 py-2 text-xs">
+				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-2 text-xs">
 					<div className="flex flex-wrap items-center gap-4">
-						<label className="inline-flex items-center gap-2">
-							<Switch checked={interactive} onCheckedChange={setInteractive} />
-							<span className="font-medium">{t.t("console_takeover_toggle")}</span>
-						</label>
-						<label className="inline-flex items-center gap-2">
+						<div className="inline-flex items-center gap-2">
 							<Switch
+								aria-label={t.t("console_takeover_toggle")}
+								checked={interactive}
+								onCheckedChange={setInteractive}
+							/>
+							<span className="font-medium text-ink">{t.t("console_takeover_toggle")}</span>
+						</div>
+						<div className="inline-flex items-center gap-2">
+							<Switch
+								aria-label={t.t("console_som_toggle")}
 								checked={somOverlay}
 								onCheckedChange={(checked) => {
 									setSomOverlay(checked);
 									if (!checked) setHoveredNode(null);
 								}}
 							/>
-							<span className="inline-flex items-center gap-1">
-								<Sparkles className="size-3.5 text-accent-ink" />
+							<span className="inline-flex items-center gap-1 text-ink-soft">
+								<Sparkles aria-hidden="true" className="size-3.5 text-accent-ink" />
 								{t.t("console_som_toggle")}
 							</span>
-						</label>
+						</div>
 					</div>
 
 					<div className="flex items-center gap-1">
@@ -352,17 +351,15 @@ export function DeviceTakeoverModal(props: {
 								{rate} fps
 							</Button>
 						))}
-						<Button size="sm" variant="ghost" onClick={triggerManualRefresh}>
-							<RefreshCw className="size-3.5" />
-						</Button>
+						<IconButton icon={<RefreshCw />} label={t.t("preview_refresh")} size="sm" onClick={triggerManualRefresh} />
 					</div>
 				</div>
 
-				<div className="relative flex min-h-[320px] flex-1 items-center justify-center overflow-auto bg-neutral-950 p-3">
+				<div className="relative flex min-h-80 flex-1 items-center justify-center overflow-auto bg-sunk p-3">
 					{isStreaming || frameSrc !== null ? (
 						<div
 							ref={viewportRef}
-							className="relative inline-block select-none outline-none focus-visible:ring-1 focus-visible:ring-primary"
+							className="relative inline-block select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 							tabIndex={0}
 							onKeyDown={(event) => {
 								if (interactive && isStreaming) {
@@ -399,7 +396,8 @@ export function DeviceTakeoverModal(props: {
 
 							{lastClickCoord !== null ? (
 								<span
-									className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-400 bg-amber-400/35"
+									aria-hidden="true"
+									className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-warning bg-warning-soft"
 									style={{
 										left: `${lastClickCoord.x / 10}%`,
 										top: `${lastClickCoord.y / 10}%`,
@@ -408,13 +406,13 @@ export function DeviceTakeoverModal(props: {
 							) : null}
 						</div>
 					) : (
-						<div className="px-4 text-center text-xs text-white/75">
+						<div className="px-4 text-center text-xs text-muted-foreground">
 							{meta?.frameUnavailableReason ?? t.t("preview_loading")}
 						</div>
 					)}
 				</div>
 
-				<div className="space-y-2.5 border-t border-border bg-sunk px-4 py-3 text-xs">
+				<div className="space-y-2.5 border-t border-border bg-sidebar px-4 py-3 text-xs">
 					<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 						<span>{t.t("console_pointer_hint")}</span>
 						<span className="inline-flex items-center gap-2 font-mono">

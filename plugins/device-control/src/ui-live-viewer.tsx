@@ -1,7 +1,17 @@
 "use client";
 
 import type { DeviceStreamCodec, DeviceTargetDescriptor } from "@tsukaima/contracts";
-import { cn, usePluginI18n } from "@tsukaima/sdk/ui";
+import {
+	IconButton,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	Tag,
+	cn,
+	usePluginI18n,
+} from "@tsukaima/sdk/ui";
 import { Eye, Maximize2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import type { ConsoleStreamFps, ConsoleStreamMode } from "./ui-console-protocol.ts";
@@ -38,7 +48,6 @@ export function DeviceLiveViewer(props: {
 	readonly className?: string;
 	readonly initialFps?: ConsoleStreamFps;
 	readonly maxWidth?: number;
-	/** Extra controls rendered at the end of the control bar. */
 	readonly renderActions?: () => ReactNode;
 	readonly showControls?: boolean;
 	readonly target: DeviceTargetDescriptor;
@@ -74,7 +83,7 @@ export function DeviceLiveViewer(props: {
 	return (
 		<div
 			ref={containerRef}
-			className={cn("relative flex min-h-0 min-w-0 flex-col bg-black", props.className)}
+			className={cn("relative flex min-h-0 min-w-0 flex-col bg-sunk", props.className)}
 		>
 			<div className="relative min-h-0 flex-1 overflow-hidden">
 				{isStreaming ? (
@@ -87,30 +96,28 @@ export function DeviceLiveViewer(props: {
 						src={frameSrc}
 					/>
 				) : (
-					<div className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs text-white/75">
+					<div className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs text-muted-foreground">
 						{meta?.frameUnavailableReason ?? t.t("preview_loading")}
 					</div>
 				)}
 
-				<div className="pointer-events-none absolute left-1.5 top-1.5 flex flex-wrap items-center gap-1">
-					<span className="inline-flex items-center gap-1 rounded-sm bg-black/70 px-1.5 py-0.5 text-xs text-white/85">
-						<Eye className="size-3" />
+				<div className="pointer-events-none absolute top-2 left-2 flex flex-wrap items-center gap-1">
+					<span className="inline-flex h-6 items-center gap-1 rounded-sm bg-primary px-2 text-xs font-medium text-primary-foreground">
+						<Eye aria-hidden="true" className="size-3" />
 						{t.t("console_view_only_badge")}
 					</span>
-					<span className="rounded-sm bg-black/70 px-1.5 py-0.5 font-mono text-xs text-white/85">
-						{badge}
-					</span>
+					<Tag mono>{badge}</Tag>
 					{insecureFallback ? (
 						<span
-							className="pointer-events-auto inline-flex items-center gap-1 rounded-sm bg-amber-500/85 px-1.5 py-0.5 text-xs font-medium text-black"
+							className="pointer-events-auto inline-flex h-6 items-center gap-1 rounded-sm bg-warning-soft px-2 text-xs font-medium text-warning"
 							title={t.t("viewer_insecure_hint")}
 						>
-							<TriangleAlert className="size-3" />
+							<TriangleAlert aria-hidden="true" className="size-3" />
 							HTTP
 						</span>
 					) : null}
 				</div>
-				<span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-sm bg-black/70 px-1.5 py-0.5 font-mono text-xs text-white/85">
+				<span className="pointer-events-none absolute right-2 bottom-2 rounded-sm bg-primary px-1.5 py-0.5 font-mono text-xs text-primary-foreground tabular-nums">
 					{meta !== null
 						? `${meta.nativeResolution.width}x${meta.nativeResolution.height}`
 						: `${target.resolution.width}x${target.resolution.height}`}
@@ -119,38 +126,38 @@ export function DeviceLiveViewer(props: {
 			</div>
 
 			{showControls ? (
-				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-neutral-900 px-2 py-1 text-xs text-white/80">
-					<label className="inline-flex items-center gap-1.5">
+				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-sidebar px-3 py-1.5 text-xs text-muted-foreground">
+					<div className="inline-flex items-center gap-2">
 						<span>{t.t("viewer_fps")}</span>
-						<select
-							className="rounded-sm border border-white/15 bg-neutral-800 px-1 py-0.5 text-xs text-white"
-							value={effectiveFps}
-							onChange={(event) => setFps(Number(event.target.value) as ConsoleStreamFps)}
+						<Select
+							value={String(effectiveFps)}
+							onValueChange={(next) => setFps(Number(next) as ConsoleStreamFps)}
 						>
-							{fpsOptions.map((rate) => (
-								<option key={rate} value={rate}>
-									{rate} fps
-								</option>
-							))}
-						</select>
-					</label>
+							<SelectTrigger aria-label={t.t("viewer_fps")} size="sm" variant="chip">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{fpsOptions.map((rate) => (
+									<SelectItem key={rate} value={String(rate)}>
+										{t.t("inspector_fps_value", { fps: rate })}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
 					<div className="flex items-center gap-1">
-						<button
-							className="rounded-sm p-1 hover:bg-white/10"
-							title={t.t("preview_refresh")}
-							type="button"
+						<IconButton
+							icon={<RefreshCw />}
+							label={t.t("preview_refresh")}
+							size="sm"
 							onClick={session.triggerManualRefresh}
-						>
-							<RefreshCw className="size-3.5" />
-						</button>
-						<button
-							className="rounded-sm p-1 hover:bg-white/10"
-							title={t.t("viewer_fullscreen")}
-							type="button"
+						/>
+						<IconButton
+							icon={<Maximize2 />}
+							label={t.t("viewer_fullscreen")}
+							size="sm"
 							onClick={toggleFullscreen}
-						>
-							<Maximize2 className="size-3.5" />
-						</button>
+						/>
 						{props.renderActions?.()}
 					</div>
 				</div>

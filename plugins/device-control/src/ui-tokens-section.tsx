@@ -2,11 +2,15 @@
 
 import type { MachineTokenCreated, MachineTokenSummary } from "@tsukaima/contracts";
 import {
-	Alert,
+	Banner,
 	Button,
 	CodeBlock,
+	ConfirmDialog,
+	Field,
 	Input,
-	PluginSection,
+	SettingsGroup,
+	Table,
+	Tag,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -19,10 +23,8 @@ import {
 	DEVICE_LIST_TOKENS_RPC,
 	DEVICE_REVOKE_TOKEN_RPC,
 } from "./manifest.ts";
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
+import { errorMessage } from "./ui-device-data.ts";
+import { publishDeviceMetadata } from "./ui-device-hooks.tsx";
 
 export function DeviceTokensSection(props: {
 	readonly listenEndpoint: string | null;
@@ -35,11 +37,15 @@ export function DeviceTokensSection(props: {
 	const [nameDraft, setNameDraft] = useState("");
 	const [issuing, setIssuing] = useState(false);
 	const [newlyCreated, setNewlyCreated] = useState<MachineTokenCreated | null>(null);
+	const [revokeTarget, setRevokeTarget] = useState<MachineTokenSummary | null>(null);
 
 	const loadTokens = useCallback(async () => {
 		try {
 			const list = await rpc.call<readonly MachineTokenSummary[]>(DEVICE_LIST_TOKENS_RPC);
-			if (Array.isArray(list)) setTokens(list);
+			if (Array.isArray(list)) {
+				setTokens(list);
+				publishDeviceMetadata({ tokenCount: list.length });
+			}
 		} catch {
 			// Ignore during offline SSR panel snapshots where no RPC backing store is mounted.
 		}
@@ -68,19 +74,15 @@ export function DeviceTokensSection(props: {
 		}
 	};
 
-	const revokeToken = async (tokenId: string) => {
-		try {
-			const res = await rpc.call<{ readonly snapshot?: DeviceControlSnapshot }>(
-				DEVICE_REVOKE_TOKEN_RPC,
-				{ tokenId },
-			);
-			if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
-			if (newlyCreated?.token.id === tokenId) setNewlyCreated(null);
-			await loadTokens();
-			toast.info(t.t("token_revoked_toast"));
-		} catch (error) {
-			toast.error(t.t("action_failed"), errorMessage(error));
-		}
+	const executeRevoke = async (tokenId: string) => {
+		const res = await rpc.call<{ readonly snapshot?: DeviceControlSnapshot }>(
+			DEVICE_REVOKE_TOKEN_RPC,
+			{ tokenId },
+		);
+		if (res?.snapshot !== undefined) props.onSnapshotChange?.(res.snapshot);
+		if (newlyCreated?.token.id === tokenId) setNewlyCreated(null);
+		await loadTokens();
+		toast.info(t.t("token_revoked_toast"));
 	};
 
 	const copyCommand = async (command: string) => {
@@ -103,76 +105,138 @@ export function DeviceTokensSection(props: {
 		: "";
 
 	return (
-		<PluginSection title={t.t("section_tokens")}>
-			<div className="space-y-3">
-				<p className="text-xs text-muted-foreground">{t.t("tokens_description")}</p>
-				<div className="flex flex-wrap items-center gap-2">
-					<Input className="max-w-xs text-xs" placeholder={t.t("token_name_placeholder")} value={nameDraft} onValueChange={setNameDraft} />
-					<Button variant="primary" disabled={issuing || nameDraft.trim().length === 0} size="sm" onClick={() => void issueToken()}>
-						<KeyRound className="size-3.5" />
-						{t.t("token_issue_button")}
-					</Button>
-				</div>
-
-				{newlyCreated ? (
-					<Alert tone="info">
-						<div className="space-y-2.5">
-							<div className="text-xs font-medium">{t.t("token_once_notice")}</div>
-							<div className="space-y-1">
-								<div className="flex items-center justify-between gap-2">
-									<span className="text-xs font-medium text-muted-foreground">
-										{t.t("token_connect_node_label")}
-									</span>
-									<Button size="sm" variant="ghost" onClick={() => void copyCommand(nodeCommand)}>
-										<Copy className="size-3" />
-										{t.t("token_copy_command")}
-									</Button>
-								</div>
-								<CodeBlock>{nodeCommand}</CodeBlock>
-							</div>
-							<div className="space-y-1">
-								<div className="flex items-center justify-between gap-2">
-									<span className="text-xs font-medium text-muted-foreground">
-										{t.t("token_connect_linux_label")}
-									</span>
-									<Button size="sm" variant="ghost" onClick={() => void copyCommand(linuxAgentCommand)}>
-										<Copy className="size-3" />
-										{t.t("token_copy_command")}
-									</Button>
-								</div>
-								<CodeBlock>{linuxAgentCommand}</CodeBlock>
-								<p className="text-xs text-muted-foreground">
-									{t.t("token_linux_service_hint")}
-								</p>
-							</div>
+		<div className="flex flex-col gap-5">
+			<SettingsGroup description={t.t("tokens_description")} title={t.t("section_tokens")}>
+				<div className="flex flex-col gap-4 p-4">
+					<form
+						className="flex flex-wrap items-end gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void issueToken();
+						}}
+					>
+						<div className="min-w-60 flex-1">
+							<Field label={t.t("token_field_name")}>
+								<Input
+									placeholder={t.t("token_name_placeholder")}
+									value={nameDraft}
+									onValueChange={setNameDraft}
+								/>
+							</Field>
 						</div>
-					</Alert>
-				) : null}
+						<Button
+							disabled={issuing || nameDraft.trim().length === 0}
+							leadingIcon={<KeyRound />}
+							loading={issuing}
+							size="md"
+							type="submit"
+							variant="primary"
+						>
+							{t.t("token_issue_button")}
+						</Button>
+					</form>
 
-				{tokens.length === 0 ? (
-					<p className="text-xs text-muted-foreground">{t.t("empty_tokens")}</p>
-				) : (
-					<div className="space-y-1.5">
-						{tokens.map((tok) => (
-							<div
-								key={tok.id}
-								className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-1.5 text-xs"
-							>
-								<div>
-									<span className="font-medium">{tok.name}</span>{" "}
-									<code className="font-mono text-xs text-muted-foreground">
-										({tok.tokenPrefix}… · {tok.scopes.join(", ")})
-									</code>
+					{newlyCreated ? (
+						<Banner title={t.t("token_once_notice")} tone="warning">
+							<div className="mt-2 flex flex-col gap-3">
+								<div className="flex flex-col gap-1.5">
+									<div className="flex items-center justify-between gap-2">
+										<span className="text-xs font-medium text-ink">
+											{t.t("token_connect_node_label")}
+										</span>
+										<Button
+											leadingIcon={<Copy />}
+											size="sm"
+											variant="secondary"
+											onClick={() => void copyCommand(nodeCommand)}
+										>
+											{t.t("token_copy_command")}
+										</Button>
+									</div>
+									<CodeBlock>{nodeCommand}</CodeBlock>
 								</div>
-								<Button size="sm" variant="ghost" onClick={() => void revokeToken(tok.id)}>
-									<Trash2 className="size-3.5" />
+								<div className="flex flex-col gap-1.5">
+									<div className="flex items-center justify-between gap-2">
+										<span className="text-xs font-medium text-ink">
+											{t.t("token_connect_linux_label")}
+										</span>
+										<Button
+											leadingIcon={<Copy />}
+											size="sm"
+											variant="secondary"
+											onClick={() => void copyCommand(linuxAgentCommand)}
+										>
+											{t.t("token_copy_command")}
+										</Button>
+									</div>
+									<CodeBlock>{linuxAgentCommand}</CodeBlock>
+									<p className="text-xs text-muted-foreground">
+										{t.t("token_linux_service_hint")}
+									</p>
+								</div>
+							</div>
+						</Banner>
+					) : null}
+				</div>
+			</SettingsGroup>
+
+			{tokens.length === 0 ? (
+				<p className="text-sm text-muted-foreground">{t.t("empty_tokens")}</p>
+			) : (
+				<Table
+					columns={[
+						{ cell: (tok) => tok.name, header: t.t("token_col_name"), id: "name" },
+						{
+							cell: (tok) => <Tag mono>{tok.tokenPrefix}…</Tag>,
+							header: t.t("token_col_prefix"),
+							id: "prefix",
+						},
+						{
+							cell: (tok) => (
+								<span className="font-mono text-xs text-muted-foreground">
+									{tok.scopes.join(", ")}
+								</span>
+							),
+							header: t.t("token_col_scopes"),
+							id: "scopes",
+						},
+						{
+							align: "end",
+							cell: (tok) => (
+								<Button
+									leadingIcon={<Trash2 />}
+									size="sm"
+									variant="danger"
+									onClick={() => setRevokeTarget(tok)}
+								>
 									{t.t("token_revoke_button")}
 								</Button>
-							</div>
-						))}
-					</div>
-				)}
-			</div>
-		</PluginSection>
+							),
+							header: t.t("token_col_actions"),
+							id: "actions",
+						},
+					]}
+					label={t.t("section_tokens")}
+					rowKey={(tok) => tok.id}
+					rows={tokens}
+				/>
+			)}
+
+			<ConfirmDialog
+				confirmLabel={t.t("confirm_token_revoke_button")}
+				description={t.t("confirm_token_revoke_body")}
+				labels={{ cancel: t.t("confirm_cancel") }}
+				open={revokeTarget !== null}
+				title={t.t("confirm_token_revoke_title", { name: revokeTarget?.name ?? "" })}
+				onConfirm={async () => {
+					if (revokeTarget === null) return;
+					await executeRevoke(revokeTarget.id);
+					setRevokeTarget(null);
+				}}
+				onOpenChange={(open) => {
+					if (!open) setRevokeTarget(null);
+				}}
+			/>
+		</div>
 	);
 }
