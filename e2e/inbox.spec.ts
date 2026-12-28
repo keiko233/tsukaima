@@ -708,19 +708,16 @@ test.describe("v2 inbox desktop", () => {
 		page,
 	}) => {
 		const feed = buildSyntheticFeed(new Date().toISOString());
-		let releaseApproval: (() => void) | null = null;
-		const approvalStarted = new Promise<void>((resolve) => {
-			void page.route("**/rpc/admin/tasks/supplyInput", async (route: Route) => {
-				resolve();
-				await new Promise<void>((done) => {
-					releaseApproval = done;
-				});
-				feed.items = feed.items.filter((item) => item.id !== "task:tsk_111111111111");
-				await route.fulfill({
-					contentType: "application/json",
-					json: { json: { ok: true } },
-					status: 200,
-				});
+		const started = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		await page.route("**/rpc/admin/tasks/supplyInput", async (route: Route) => {
+			started.resolve();
+			await gate.promise;
+			feed.items = feed.items.filter((item) => item.id !== "task:tsk_111111111111");
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: { ok: true } },
+				status: 200,
 			});
 		});
 		await mockInboxFeed(page, feed);
@@ -732,7 +729,7 @@ test.describe("v2 inbox desktop", () => {
 
 		await expect(page.getByRole("button", { name: "Allow and continue" })).toBeVisible();
 		await page.getByRole("button", { name: "Allow and continue" }).click();
-		await approvalStarted;
+		await started.promise;
 
 		// Switch to task B before task A settles and type a draft.
 		await page.getByRole("link", { name: /pick_label/u }).click();
@@ -742,7 +739,7 @@ test.describe("v2 inbox desktop", () => {
 		await expect(inputB).toHaveValue("keep my draft");
 
 		// Release task A's delayed response and verify B stays open with its draft intact.
-		releaseApproval?.();
+		gate.resolve();
 		await expect(page.getByText("Allowed")).toBeVisible();
 		await expect(page).toHaveURL(/\/inbox\/task(%3A|:)tsk_222222222222/u);
 		await expect(inputB).toHaveValue("keep my draft");
