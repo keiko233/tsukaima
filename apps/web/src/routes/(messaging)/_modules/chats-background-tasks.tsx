@@ -29,6 +29,7 @@ import { statusFromAgentTask } from "@/lib/status";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { detectNewlyWaitingTask } from "./newly-waiting-task";
 import { TaskInputCard } from "../../_modules/ui/task-input-card";
 
 const BANNER_STATUSES = [...ACTIVE_AGENT_TASK_STATUSES];
@@ -195,29 +196,6 @@ function BackgroundTaskRow({
 			/>
 		</div>
 	);
-}
-
-/**
- * Returns whether the background tasks disclosure should auto-open for newly waiting tasks (C12).
- * Mutates `seenWaitingIds` to remember ids that have already triggered an auto-open and forgets
- * ids that are no longer waiting.
- */
-export function detectNewlyWaitingTask(
-	waitingIds: readonly string[],
-	seenWaitingIds: Set<string>,
-): boolean {
-	const currentSet = new Set(waitingIds);
-	for (const id of seenWaitingIds) {
-		if (!currentSet.has(id)) seenWaitingIds.delete(id);
-	}
-	let hasNew = false;
-	for (const id of waitingIds) {
-		if (!seenWaitingIds.has(id)) {
-			seenWaitingIds.add(id);
-			hasNew = true;
-		}
-	}
-	return hasNew;
 }
 
 export function ChatsBackgroundTasks({ sessionId }: { readonly sessionId: string }) {

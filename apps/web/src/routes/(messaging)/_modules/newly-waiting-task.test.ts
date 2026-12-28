@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { detectNewlyWaitingTask } from "./chats-background-tasks";
+import { detectNewlyWaitingTask } from "./newly-waiting-task";
 
 describe("detectNewlyWaitingTask (C12)", () => {
 	test("opens once per task entering waiting_input and stays closed until a new task waits", () => {
