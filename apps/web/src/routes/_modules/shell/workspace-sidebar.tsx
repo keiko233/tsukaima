@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Code2, Plus, RotateCcw, Search } from "lucide-react";
 import { useState } from "react";
 import type { WorkspaceSummary } from "@tsukaima/contracts";
@@ -92,7 +92,11 @@ function WorkspaceRow({
 			meta={formatTimestamp(workspace.updatedAt)}
 			actions={actions}
 			render={
-				<button type="button" onClick={onSelect} />
+				<Link
+					params={{ sessionId: workspace.id }}
+					to="/workspace/$sessionId"
+					onClick={onSelect}
+				/>
 			}
 		/>
 	);
