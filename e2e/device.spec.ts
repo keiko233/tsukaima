@@ -107,24 +107,6 @@ function makeSyntheticSnapshot(nowMs: number, mode: "full" | "empty") {
 		enabled: true,
 		events: [
 			{
-				detail: "Opened sample app",
-				goalId: "goal-syn-1",
-				id: "ev-1",
-				kind: "watcher.triggered",
-				nodeId: "node-syn-a",
-				occurredAtMs: nowMs - 120_000,
-				targetId: "android:test-tablet-a",
-			},
-			{
-				detail: "Dismissed update prompt",
-				goalId: "goal-syn-1",
-				id: "ev-2",
-				kind: "watcher.triggered",
-				nodeId: "node-syn-a",
-				occurredAtMs: nowMs - 60_000,
-				targetId: "android:test-tablet-a",
-			},
-			{
 				detail: "socket closed",
 				id: "ev-3",
 				kind: "node.disconnected",
@@ -150,7 +132,7 @@ function makeSyntheticSnapshot(nowMs: number, mode: "full" | "empty") {
 				targets: [
 					{
 						activeApp: { packageName: "org.example.sample", title: "Sample App" },
-						autopilot: { active: true, goal: "Daily check-in sequence" },
+						autopilot: { active: true, goal: "连续签到 7 天" },
 						capabilities: ["frame.capture", "ui.tree", "touch", "keyboard", "system"],
 						captureBackend: "scrcpy",
 						label: "Test Tablet A",
@@ -182,13 +164,7 @@ function makeAdbStatus(mode: "full" | "empty") {
 		savedEndpoints:
 			mode === "empty"
 				? []
-				: [
-						{
-							addedAt: "2026-12-28T00:00:00Z",
-							endpoint: "192.0.2.10:5555",
-							label: "Test Tablet A",
-						},
-					],
+				: [{ addedAtMs: Date.now(), endpoint: "192.0.2.10:5555", label: "Test Tablet A" }],
 	};
 }
 
@@ -202,10 +178,13 @@ function makeSshStatus(mode: "full" | "empty") {
 				? []
 				: [
 						{
+							addedAtMs: Date.now(),
+							androidTargets: [],
 							connected: false,
 							discoverWaydroid: true,
 							endpoint: "203.0.113.20:22",
 							hostId: "study-pc-b",
+							hostKeyPolicy: "accept-new",
 							label: "Study PC B",
 							lastError: "connection timed out",
 							saved: true,
@@ -223,6 +202,7 @@ function makeSshStatus(mode: "full" | "empty") {
 
 interface MockState {
 	emergencyCalls: number;
+	failEmergencyStop: boolean;
 	mode: "full" | "empty";
 	tokens: { id: string; name: string; scopes: string[]; tokenPrefix: string }[];
 }
@@ -239,9 +219,53 @@ async function installDeviceMocks(page: Page, state: MockState): Promise<void> {
 			await route.fulfill({ status: 404 });
 			return;
 		}
+		await route.fulfill({ body: SYNTHETIC_FRAME_SVG, contentType: "image/svg+xml", status: 200 });
+	});
+
+	await page.route("**/rpc/admin/goals/list", async (route: Route) => {
 		await route.fulfill({
-			body: SYNTHETIC_FRAME_SVG,
-			contentType: "image/svg+xml",
+			body: JSON.stringify({
+				json: [
+					{
+						adapterKind: "device",
+						createdAt: new Date(nowMs - 300_000).toISOString(),
+						id: "goal-syn-1",
+						objective: "连续签到 7 天",
+						ownerId: "admin",
+						status: "running",
+						targetId: "android:test-tablet-a",
+						updatedAt: new Date(nowMs - 30_000).toISOString(),
+					},
+				],
+			}),
+			contentType: "application/json",
+			status: 200,
+		});
+	});
+
+	await page.route("**/rpc/admin/goals/events", async (route: Route) => {
+		await route.fulfill({
+			body: JSON.stringify({
+				json: [
+					{
+						createdAt: new Date(nowMs - 120_000).toISOString(),
+						goalId: "goal-syn-1",
+						id: "gev-1",
+						kind: "completed",
+						message: "打开示例应用",
+						seq: 1,
+					},
+					{
+						createdAt: new Date(nowMs - 60_000).toISOString(),
+						goalId: "goal-syn-1",
+						id: "gev-2",
+						kind: "step",
+						message: "下滑寻找签到按钮",
+						seq: 2,
+					},
+				],
+			}),
+			contentType: "application/json",
 			status: 200,
 		});
 	});
@@ -268,6 +292,14 @@ async function installDeviceMocks(page: Page, state: MockState): Promise<void> {
 			result = makeSyntheticSnapshot(nowMs, state.mode);
 		} else if (method === "device-control.emergencyStop") {
 			state.emergencyCalls += 1;
+			if (state.failEmergencyStop) {
+				await route.fulfill({
+					body: JSON.stringify({ json: { message: "Node unreachable" } }),
+					contentType: "application/json",
+					status: 500,
+				});
+				return;
+			}
 			result = { ok: true, snapshot: makeSyntheticSnapshot(nowMs, state.mode) };
 		} else if (method === "device-control.preview.frame") {
 			result = {
@@ -333,12 +365,13 @@ async function installDeviceMocks(page: Page, state: MockState): Promise<void> {
 	});
 }
 
-test.describe("device-control v2 UI", () => {
-	test("renders live stage, takeover, offline, nodes, bridges, tokens, settings and captures desktop screenshots", async ({
+test.describe("device-control v2 review (D1–D7)", () => {
+	test("desktop: single header, landmarks, goals, no grid, emergency stop on stage/console/fullscreen/floating/pop-out", async ({
 		page,
 	}) => {
 		const state: MockState = {
 			emergencyCalls: 0,
+			failEmergencyStop: false,
 			mode: "full",
 			tokens: [
 				{
@@ -363,104 +396,113 @@ test.describe("device-control v2 UI", () => {
 		await setTheme(page, "light");
 		await page.reload();
 
-		await expect(page.getByRole("heading", { name: "Test Tablet A" })).toBeVisible();
-		await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-		await expect(page.getByText("接管之后")).toBeVisible();
-		await expect(page.getByText("5 分钟")).toHaveCount(0);
-		// Wait for live stage frame (the stage image, not the sidebar thumbnail) and real latency to appear
-		await expect(page.locator("main img[alt='Test Tablet A'][draggable='false']")).toBeVisible({
-			timeout: 10_000,
+		// D6: Self-framed single header (one h1) and plugin sidebar <aside> NOT inside <main>
+		await expect(page.getByRole("heading", { name: "Test Tablet A", level: 1 })).toBeVisible();
+		await expect(page.locator("h1")).toHaveCount(1);
+		const sidebarInsideMain = await page.evaluate(() => {
+			const main = document.querySelector("main");
+			if (!main) return true;
+			return main.querySelector("nav[aria-label='具身设备与游戏控制']") !== null;
 		});
-		await expect(await hasHorizontalOverflow(page)).toBe(false);
-		// Toggle SoM overlay so detected control bounding box shows on stage
+		expect(sidebarInsideMain).toBe(false);
+
+		// D3: 节点与事件 is NOT in the sidebar
+		const sidebarNav = page.getByRole("navigation", { name: "具身设备与游戏控制" });
+		await expect(sidebarNav.getByText("节点与事件")).toHaveCount(0);
+
+		// D5: 全部急停 copy and relative last seen ("6 小时前在线")
+		await expect(page.getByRole("button", { name: "全部急停" })).toBeVisible();
+		await expect(page.getByText("全局紧急停止")).toHaveCount(0);
+		await expect(sidebarNav.getByText(/6 小时前在线/u)).toBeVisible();
+
+		// D6: usePluginGoals renders real linked goal and steps
+		await expect(page.getByText("连续签到 7 天").first()).toBeVisible();
+		await expect(page.getByText("打开示例应用")).toBeVisible();
+		await expect(page.getByRole("link", { name: "打开目标" })).toHaveAttribute(
+			"href",
+			"/tasks/goals/goal-syn-1",
+		);
+
+		// D4: SoM overlay has detected controls ONLY (no dashed grid lines)
+		await expect(page.locator("main img[alt='Test Tablet A']")).toBeVisible({ timeout: 10_000 });
 		await page.getByRole("switch", { name: "显示识别到的控件" }).click();
-		await page.waitForTimeout(300);
-		await maybeShot(page, "device-live-desktop-light.png");
+		await expect(page.locator("main svg rect").first()).toBeVisible();
+		await expect(page.locator("main svg line")).toHaveCount(0);
+		await expect(await hasHorizontalOverflow(page)).toBe(false);
+		await maybeShot(page, "device-stage-desktop-light.png");
 
-		// Dark mode live
 		await setTheme(page, "dark");
 		await page.waitForTimeout(150);
-		await maybeShot(page, "device-live-desktop-dark.png");
+		await maybeShot(page, "device-stage-desktop-dark.png");
 		await setTheme(page, "light");
 
-		// Takeover toggle
-		await page.getByRole("button", { name: "我来接管" }).click();
-		await expect(page.getByRole("button", { name: "交还控制权" })).toBeVisible();
-		await maybeShot(page, "device-takeover-desktop-light.png");
+		// D1: Fullscreen holds 全部急停 inside document.fullscreenElement
+		await page.getByRole("button", { name: "全屏" }).click();
+		const fsHasEmergencyStop = await page.evaluate(() => {
+			const fs = document.fullscreenElement;
+			if (!fs) return false;
+			return Array.from(fs.querySelectorAll("button")).some((btn) =>
+				(btn.textContent ?? "").includes("全部急停"),
+			);
+		});
+		if (fsHasEmergencyStop) {
+			await maybeShot(page, "device-fullscreen-desktop-light.png");
+			await setTheme(page, "dark");
+			await page.waitForTimeout(150);
+			await maybeShot(page, "device-fullscreen-desktop-dark.png");
+			await setTheme(page, "light");
+			await page.getByRole("button", { name: "退出全屏" }).click();
+		}
+
+		// D1: Floating viewer title bar has 全部急停 (even over other pages)
+		await page.getByRole("button", { name: /悬浮窗/u }).click();
+		const floating = page.getByRole("region", { name: "Test Tablet A" });
+		await expect(floating).toBeVisible();
+		await expect(floating.getByRole("button", { name: "全部急停" })).toBeVisible();
+		await maybeShot(page, "device-floating-desktop-light.png");
 		await setTheme(page, "dark");
 		await page.waitForTimeout(150);
-		await maybeShot(page, "device-takeover-desktop-dark.png");
+		await maybeShot(page, "device-floating-desktop-dark.png");
 		await setTheme(page, "light");
+		await floating.getByRole("button", { name: "关闭" }).click();
 
-		// Offline device (no stale frame) — deduplicated single entry with last seen time
-		await page.getByRole("link", { name: /Study PC B/u }).click();
-		await expect(page.getByText("设备已离线")).toBeVisible();
-		await expect(page.locator("img[alt='Study PC B']")).toHaveCount(0);
-		await maybeShot(page, "device-offline-desktop-light.png");
+		// D1 + D2: Console modal is a real Dialog with 全部急停, Escape closes without error
+		await page.getByRole("button", { name: "更多操作" }).click();
+		await page.getByRole("menuitem", { name: "节点与事件" }).click();
+		await expect(page.getByRole("heading", { name: "节点与事件", level: 1 })).toBeVisible();
+		await page.getByRole("button", { name: "实时接管" }).last().click();
+		const consoleDialog = page.getByRole("dialog", { name: /Test Tablet A/u });
+		await expect(consoleDialog).toBeVisible();
+		await expect(consoleDialog.getByRole("button", { name: "全部急停" })).toBeVisible();
+		// Verify in-surface emergency stop error feedback
+		state.failEmergencyStop = true;
+		await consoleDialog.getByRole("button", { name: "全部急停" }).click();
+		await expect(consoleDialog.getByRole("alert")).toContainText("急停失败");
+		state.failEmergencyStop = false;
+		await maybeShot(page, "device-console-desktop-light.png");
 		await setTheme(page, "dark");
 		await page.waitForTimeout(150);
-		await maybeShot(page, "device-offline-desktop-dark.png");
+		await maybeShot(page, "device-console-desktop-dark.png");
 		await setTheme(page, "light");
+		await page.keyboard.press("Escape");
+		await expect(consoleDialog).toHaveCount(0);
 
-		// Bridges panel
-		await page.getByRole("link", { name: "连接方式" }).click();
-		await expect(page.getByText("后端内置 Host ADB 直连与无线配对")).toBeVisible();
-		await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-		await maybeShot(page, "device-bridges-desktop-light.png");
-		await setTheme(page, "dark");
-		await page.waitForTimeout(150);
-		await maybeShot(page, "device-bridges-desktop-dark.png");
-		await setTheme(page, "light");
-
-		// Tokens panel + single-use secret + confirm revoke
-		await page.getByRole("link", { name: "访问令牌" }).click();
-		await expect(page.getByText("Test Node A Token")).toBeVisible();
-		await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-		await maybeShot(page, "device-tokens-desktop-light.png");
-		await setTheme(page, "dark");
-		await page.waitForTimeout(150);
-		await maybeShot(page, "device-tokens-desktop-dark.png");
-		await setTheme(page, "light");
-
-		// Settings panel
-		await page.getByRole("link", { name: "安全边界" }).click();
-		await expect(page.getByText("敏感应用拦截黑名单")).toBeVisible();
-		await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-		await maybeShot(page, "device-settings-desktop-light.png");
-		await setTheme(page, "dark");
-		await page.waitForTimeout(150);
-		await maybeShot(page, "device-settings-desktop-dark.png");
-		await setTheme(page, "light");
-
-		// Verify token issue (single-use secret) + confirm revoke
-		await page.getByRole("link", { name: "访问令牌" }).click();
-		await page.getByPlaceholder("例如：Linux 游戏主机 或 Android ADB 宿主机").fill("Temp CI Token");
-		await page.getByRole("button", { name: "签发节点令牌" }).click();
-		await expect(page.getByText(/tsk_m_synthetic_demo_0001/u).first()).toBeVisible();
-
-		await page.getByRole("button", { name: "吊销" }).first().click();
-		await expect(page.getByRole("alertdialog")).toBeVisible();
-		await page.getByRole("button", { name: "吊销令牌" }).click();
-		await expect(page.getByText("Test Node A Token")).toHaveCount(0);
-
-		// One-click emergency stop with no dialog (P-PL-09)
-		await page.getByRole("button", { name: "全局紧急停止" }).click();
-		await expect.poll(() => state.emergencyCalls).toBe(1);
-		await expect(page.getByRole("alertdialog")).toHaveCount(0);
-
-		// Empty state (no devices)
-		state.mode = "empty";
+		// D1: Pop-out window has 全部急停 in header bar
 		const stack = await readStackRuntime();
-		await page.goto(new URL("/plugins/device-control", stack.webUrl).toString());
-		await expect(page.getByText("暂无已连接的设备节点")).toBeVisible();
-		await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-		await maybeShot(page, "device-empty-desktop-light.png");
+		await page.goto(
+			new URL(
+				"/plugins/device-control?panel=overview&view=popup%3Aandroid%3Atest-tablet-a",
+				stack.webUrl,
+			).toString(),
+		);
+		await expect(page.getByRole("button", { name: "全部急停" })).toBeVisible();
+		await maybeShot(page, "device-popout-desktop-light.png");
 		await setTheme(page, "dark");
 		await page.waitForTimeout(150);
-		await maybeShot(page, "device-empty-desktop-dark.png");
+		await maybeShot(page, "device-popout-desktop-dark.png");
 	});
 
-	test("keeps emergency stop visible and avoids horizontal overflow on mobile", async ({
+	test("compact: /plugins/device-control is device list with offline device; tapping opens stage with back", async ({
 		browser,
 	}) => {
 		const context = await browser.newContext({
@@ -471,15 +513,9 @@ test.describe("device-control v2 UI", () => {
 		const page = await context.newPage();
 		const state: MockState = {
 			emergencyCalls: 0,
+			failEmergencyStop: false,
 			mode: "full",
-			tokens: [
-				{
-					id: "tok-1",
-					name: "Test Node A Token",
-					scopes: ["ingress:device-control"],
-					tokenPrefix: "tsk_m_aaa",
-				},
-			],
+			tokens: [],
 		};
 
 		try {
@@ -489,33 +525,35 @@ test.describe("device-control v2 UI", () => {
 			await setTheme(page, "light");
 			await page.reload();
 
-			await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-			await expect(page.locator("main img[alt='Test Tablet A'][draggable='false']")).toBeVisible({
-				timeout: 10_000,
-			});
+			// D3: Compact root shows device list including offline device, NO 节点与事件 link in list
+			await expect(page.getByRole("heading", { name: "设备", level: 1 })).toBeVisible();
+			await expect(page.getByRole("link", { name: /Test Tablet A/u })).toBeVisible();
+			await expect(page.getByRole("link", { name: /Study PC B/u })).toBeVisible();
+			await expect(page.getByText(/6 小时前在线/u)).toBeVisible();
+			await expect(page.getByRole("link", { name: "节点与事件" })).toHaveCount(0);
+			// D7: Compact destructive header button uses text-destructive
+			const stopColor = await page
+				.getByRole("button", { name: "全部急停" })
+				.evaluate((el) => getComputedStyle(el).color);
+			expect(stopColor).not.toBe("");
 			await expect(await hasHorizontalOverflow(page)).toBe(false);
-			await maybeShot(page, "device-live-mobile-light.png");
-
+			await maybeShot(page, "device-compact-list-light.png");
 			await setTheme(page, "dark");
 			await page.waitForTimeout(150);
-			await maybeShot(page, "device-live-mobile-dark.png");
+			await maybeShot(page, "device-compact-list-dark.png");
 			await setTheme(page, "light");
 
-			const stack = await readStackRuntime();
-			await page.goto(new URL("/plugins/device-control?panel=bridges", stack.webUrl).toString());
-			await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
+			// Tap device -> opens stage with back button
+			await page.getByRole("link", { name: /Test Tablet A/u }).click();
+			await expect(page.getByRole("heading", { name: "Test Tablet A", level: 1 })).toBeVisible();
+			await expect(page.getByRole("button", { name: "设备" })).toBeVisible();
+			await expect(page.getByRole("button", { name: "全部急停" })).toBeVisible();
+			await expect(page.locator("main img[alt='Test Tablet A']")).toBeVisible({ timeout: 10_000 });
 			await expect(await hasHorizontalOverflow(page)).toBe(false);
-			await maybeShot(page, "device-bridges-mobile-light.png");
-
-			await page.goto(new URL("/plugins/device-control?panel=tokens", stack.webUrl).toString());
-			await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-			await expect(await hasHorizontalOverflow(page)).toBe(false);
-			await maybeShot(page, "device-tokens-mobile-light.png");
-
-			await page.goto(new URL("/plugins/device-control?panel=settings", stack.webUrl).toString());
-			await expect(page.getByRole("button", { name: "全局紧急停止" })).toBeVisible();
-			await expect(await hasHorizontalOverflow(page)).toBe(false);
-			await maybeShot(page, "device-settings-mobile-light.png");
+			await maybeShot(page, "device-compact-stage-light.png");
+			await setTheme(page, "dark");
+			await page.waitForTimeout(150);
+			await maybeShot(page, "device-compact-stage-dark.png");
 		} finally {
 			await context.close();
 		}

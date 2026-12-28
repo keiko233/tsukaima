@@ -422,7 +422,7 @@ describe("built-in plugin panels", () => {
 			["en", "overview", "Emergency stop all"],
 			["en", "bridges", "Built-in Host ADB"],
 			["en", "tokens", "Better Auth Edge Node Tokens"],
-			["zh-cn", "overview", "全局紧急停止"],
+			["zh-cn", "overview", "全部急停"],
 			["zh-cn", "bridges", "后端内置 Linux SSH 与 Waydroid 直连"],
 			["zh-cn", "tokens", "Better Auth 边缘节点令牌"],
 			["zh-cn", "settings", "敏感应用拦截黑名单"],
