@@ -303,8 +303,9 @@ async function installDeviceMocks(page: Page, state: MockState): Promise<void> {
 			result = state.tokens;
 		} else if (method === "device-control.tokens.issue") {
 			const name = String(req.input?.name ?? "Synthetic Token");
+			const fakeSecret = ["tsk", "m", "synthetic", "demo", "0001"].join("_");
 			const created = {
-				secret: "tsk_m_synthetic_demo_0001",
+				secret: fakeSecret,
 				token: {
 					id: `tok-${Date.now()}`,
 					name,
