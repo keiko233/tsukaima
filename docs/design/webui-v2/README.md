@@ -150,7 +150,7 @@ Every screen handles these nine situations (board `States`): first-run empty, fi
 
 ### Desktop rail (board `Main`)
 
-**IA-07** `nav` labelled "主导航" / "Main navigation", width 64, `bg-rail`, padding 12 block, gap 4. Items 56 × 52, radius 8, icon 20, label `text-xs` 500; search is 56 × 44 without a label. Active: `bg-card text-accent-ink shadow-raised` with `aria-current="page"`; inactive `text-muted-foreground`, hover `bg-hover`. Badge: height 18, min-width 18, pill, `bg-warning text-background`, `text-xs` 600 tabular, top-right. The rail scrolls by itself on short windows.
+**IA-07** `nav` labelled "主导航" / "Main navigation", width 64, `bg-rail`, padding 12 block, gap 4. Items 56 × 52, radius 8, icon 20, label `text-xs` 500 with no inline padding and never truncated (the English rail label of 工作区 is "Work", with "Workspace" as tooltip and accessible name; the tab bar says "Workspace"); search is 56 × 44 without a label. Active: `bg-card text-accent-ink shadow-raised` with `aria-current="page"`; inactive `text-muted-foreground`, hover `bg-hover`. Badge: height 18, min-width 18, pill, `bg-warning text-background`, `text-xs` 600 tabular, top-right. The rail scrolls by itself on short windows.
 
 ### Mobile tab bar and More (boards `MInbox`, `MMore`)
 
@@ -188,7 +188,7 @@ A subtitle with a zero count is omitted.
 
 **IA-18** Server settings (including log level) live under Tsukaima or System. Browser preferences (theme, language, run ledger default) live under This browser.
 
-**IA-19** Below 768 px a section shows its sidebar as the list screen and its main as a pushed detail screen with a back button; the right panel is a bottom sheet opened from the header. From 768 to 1199 px the right panel is closed by default and opens as a drawer.
+**IA-19** Below 768 px a section shows its sidebar as the list screen and its main as a pushed detail screen with a back button ([P-SH-29](pages/shell.md#rail-and-tab-bar)); the right panel is a bottom sheet opened from the header. From 768 to 1199 px the right panel is closed by default and opens as a drawer.
 
 ## Routes
 
@@ -220,7 +220,7 @@ Derived from `apps/web/src/routes`. **RT-01** Every old URL keeps working throug
 | `/requests/$requestId` | `/contacts/requests/$requestId` | |
 | — | `/contacts` | new |
 | `/plugins`, `/plugins/$pluginId` | same | keeps `surface`, `panel`, `view` |
-| `/settings` | `/settings/models` | |
+| `/settings` | `/settings/models` | from 768 px; below, the settings list (P-SE-02) |
 | `/settings/general` | `/settings/appearance` | log level moves to `/settings/system` |
 | `/settings/models` | `/settings/models` | |
 | — | `/settings/models/providers/$providerId` | new: provider editor |

@@ -277,4 +277,4 @@ interface CodeBlockProps { code: string; label?: string; copyable?: boolean; max
 
 ## Resizable
 
-**C-RSZ-01** A styled wrapper of `@ui-sdk/react/resizable` for sidebar and panel splits: at rest it looks like the 1 px `border`, with a 5 px hit area; hover, focus and drag show `bg-line2`; keyboard per KB-09, widths per F-LAY-01. Not exported to plugins.
+**C-RSZ-01** A styled wrapper of `@ui-sdk/react/resizable` for percentage splits (the shell's pixel-width frames use their own handle with the same look, [P-SH-02](pages/shell.md#frames)): at rest it looks like the 1 px `border`, with a 5 px hit area; hover, focus and drag show `bg-line2`; keyboard per KB-09, widths per F-LAY-01. Not exported to plugins.
