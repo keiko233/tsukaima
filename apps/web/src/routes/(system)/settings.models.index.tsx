@@ -367,7 +367,7 @@ function SettingsModelsPage() {
 				closeLabel={m.close()}
 				onClose={() => {
 					if (compact) setSheetOpen(false);
-					else inspectorToggle.onSelect();
+					else inspectorToggle.onSelect?.();
 				}}
 			>
 				<ModelUseInspector

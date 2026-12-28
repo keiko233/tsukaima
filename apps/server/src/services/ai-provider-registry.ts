@@ -698,12 +698,10 @@ export class AiProviderRegistry {
 		const savedWithSameId =
 			effective === undefined
 				? this.#effectiveProfiles().find(
-						(entry) =>
-							entry.profile.id === profileId && entry.apiKeySource === "stored",
+						(entry) => entry.profile.id === profileId && entry.apiKeySource === "stored",
 					)
 				: undefined;
-		const usingStoredKey =
-			parsed.apiKey === undefined && effective?.apiKeySource === "stored";
+		const usingStoredKey = parsed.apiKey === undefined && effective?.apiKeySource === "stored";
 		const requestedBaseUrl =
 			parsed.baseUrl ??
 			effective?.profile.baseUrl ??
@@ -753,8 +751,7 @@ export class AiProviderRegistry {
 		const canSendSavedHeaders =
 			effective?.profile.defaultHeaders !== undefined &&
 			(parsed.baseUrl === undefined ||
-				normalizeEndpointUrl(parsed.baseUrl) ===
-					normalizeEndpointUrl(effective.profile.baseUrl));
+				normalizeEndpointUrl(parsed.baseUrl) === normalizeEndpointUrl(effective.profile.baseUrl));
 		return await discoverAiProviderModels({
 			apiKey: apiKey.trim(),
 			...(baseUrl === undefined ? {} : { baseUrl }),

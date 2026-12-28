@@ -162,7 +162,7 @@ export function PersonaEditorView({
 				summary: draft.summary.trim(),
 				prompt: draft.prompt,
 				selfAliases: [...draft.selfAliases],
-				voice: normalizePersonaVoiceDraft(draft.voice),
+				voice: normalizePersonaVoiceDraft(draft.voice) ?? undefined,
 			});
 		}
 		return ok;

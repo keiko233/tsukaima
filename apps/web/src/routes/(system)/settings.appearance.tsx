@@ -33,7 +33,6 @@ import {
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { m } from "@/paraglide/messages";
 import { toLocale } from "@/paraglide/runtime";
 import { useMediaQuery } from "../_modules/hooks/use-media-query";
 

@@ -19,7 +19,7 @@ const mockMessages: Record<string, (...args: never[]) => string> = {
 		hygiene_runs_title: () => "Hygiene runs",
 		hygiene_settings_title: () => "Hygiene schedule",
 		hygiene_title: () => "Data hygiene",
-		settings_ai_providers_api_key: () => "API Key",
+		settings_ai_providers_api_key: () => "密钥",
 		settings_ai_providers_api_key_cleared: () => "Key will be cleared on save",
 		settings_ai_providers_api_key_empty_placeholder: () => "Enter API key",
 		settings_ai_providers_api_key_env_placeholder: () => "Using environment variable",
@@ -122,7 +122,6 @@ const mockMessages: Record<string, (...args: never[]) => string> = {
 		ui_status_queue: () => "Queued",
 		ui_status_run: () => "Running",
 		ui_status_unknown: () => "Uncertain",
-		settings_ai_providers_api_key: () => "密钥",
 		policy_quiet_hours: () => "免打扰",
 		ui_status_wait: () => "Needs you",
 	};

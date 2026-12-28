@@ -153,11 +153,7 @@ export function draftFromProfile(
 	};
 }
 
-export function countDraftChanges(
-	draft: DraftState,
-	baseline: DraftState,
-	isNew: boolean,
-): number {
+export function countDraftChanges(draft: DraftState, baseline: DraftState, isNew: boolean): number {
 	if (isNew) return 1;
 	let count = 0;
 	if (draft.name !== baseline.name) count += 1;

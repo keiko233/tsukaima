@@ -190,13 +190,15 @@ export const adminRouter = {
 			});
 			return result;
 		}),
-		discoverModels: adminBase.admin.aiProviders.discoverModels.handler(async ({ context, input }) => {
-			try {
-				return await context.lifecycle.aiProviders.discoverModels(input);
-			} catch (error) {
-				throw asAiProviderRpcError(error);
-			}
-		}),
+		discoverModels: adminBase.admin.aiProviders.discoverModels.handler(
+			async ({ context, input }) => {
+				try {
+					return await context.lifecycle.aiProviders.discoverModels(input);
+				} catch (error) {
+					throw asAiProviderRpcError(error);
+				}
+			},
+		),
 		list: adminBase.admin.aiProviders.list.handler(({ context }) => [
 			...context.lifecycle.aiProviders.list(),
 		]),
