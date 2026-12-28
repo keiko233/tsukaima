@@ -37,6 +37,7 @@ import type {
 	GoalStepOutcome,
 	GoalTurnImage,
 } from "./goal-adapter.ts";
+import { extractTrailingGoalVerdict } from "./live-device-goal-protocol.ts";
 
 export type DeviceGoalObservationResult = DeviceObservationResult & {
 	readonly mediaId?: string;
@@ -300,7 +301,8 @@ export class DeviceGoalAdapter implements GoalAdapter {
 		);
 		this.circuitBreaker.recordMainLlmLatency(Math.max(1, performance.now() - mainTurnStartMs));
 
-		const text = reply.text.trim();
+		const rawText = reply.text.trim();
+		const text = extractTrailingGoalVerdict(rawText) ?? rawText;
 		const checkpoint: GoalCheckpoint = {
 			...stripStaleInFlight(context.goal.checkpoint),
 			...(currentAppId === undefined ? {} : { lastActiveApp: currentAppId }),

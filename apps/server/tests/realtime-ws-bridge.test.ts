@@ -450,4 +450,33 @@ describe("RealtimeWsBridge", () => {
 		expect(postConnect.sched.intervals.size).toBe(0);
 		expect(postConnect.bridge.closed).toBe(true);
 	});
+
+	test("suppresses duplicate static video frames until videoHeartbeatMs elapses", async () => {
+		let nowMs = 1_000;
+		const setup = fixture({
+			now: () => nowMs,
+			suppressDuplicateVideoFrames: true,
+			videoHeartbeatMs: 5_000,
+		});
+		const socket = await connectBridge(setup.bridge, setup.sockets);
+
+		setup.bridge.pushVideoFrame({ data: new Uint8Array([9, 8, 7, 6]) });
+		expect(setup.bridge.flushVideoFrameNow()).toBe(true);
+		expect(
+			sentJson(socket).filter((event) => event.event_type === "input.video.append"),
+		).toHaveLength(1);
+
+		nowMs += 4_000;
+		for (let i = 0; i < 10; i += 1) setup.sched.tick();
+		expect(
+			sentJson(socket).filter((event) => event.event_type === "input.video.append"),
+		).toHaveLength(1);
+
+		nowMs += 1_000;
+		for (let i = 0; i < 10; i += 1) setup.sched.tick();
+		expect(
+			sentJson(socket).filter((event) => event.event_type === "input.video.append"),
+		).toHaveLength(2);
+		await setup.bridge.detach();
+	});
 });

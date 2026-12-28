@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DeviceUiNode } from "@tsukaima/contracts";
-import type { PluginModelCompleteRequest } from "@tsukaima/sdk";
+import {
+	MEDIA_ROUTING_POLICIES_BINDING,
+	type PluginLogger,
+	type PluginModelCompleteRequest,
+	type PluginRoutingPoliciesPort,
+	type PluginRoutingPolicy,
+} from "@tsukaima/sdk";
 import {
 	ADMIN_INVOCATION,
 	createPluginHarness,
@@ -127,7 +133,9 @@ describe("PR 3 device_ground_and_act, CrossStepTaintFence, and ExecModeGate", ()
 			expect(modelCalls[0]?.req).toMatchObject({
 				capability: "vision",
 				input: "image",
-				maxTokens: 96,
+				maxTokens: 1024,
+				modelId: "vision-test",
+				providerId: "test-vision",
 				reasoning: "minimal",
 				temperature: 0,
 			});
@@ -335,6 +343,256 @@ describe("PR 3 device_ground_and_act, CrossStepTaintFence, and ExecModeGate", ()
 			);
 			expect(allowed).toMatchObject({ exitCode: 0, ok: true });
 			expect(shellCommands).toHaveLength(1);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("VLM grounding respects routing policy priority order and skips non-vision models", async () => {
+		const fake = makeFakeDriver({
+			beforeNodes: [],
+			frameBeforeBase64: makePngBase64(240, 160, [20, 30, 40]),
+			height: 160,
+			width: 240,
+		});
+		const policies: PluginRoutingPolicy[] = [
+			{
+				capability: "decision.fast",
+				fallbacks: [{ modelId: "fast-vision", providerId: "prov-b" }],
+				primary: { modelId: "text-only", providerId: "prov-a" },
+			},
+			{
+				capability: "media.understand",
+				primary: { modelId: "catalog-first", providerId: "prov-a" },
+			},
+		];
+		const routingPort: PluginRoutingPoliciesPort = { list: () => policies };
+		const dependencies = new Map<string, unknown>([[MEDIA_ROUTING_POLICIES_BINDING, routingPort]]);
+		const harness = await createPluginHarness({
+			dependencies: { get: <T>(key: string) => dependencies.get(key) as T | undefined },
+			driver: fake.driver,
+		});
+		try {
+			const selected: { modelId: string | undefined; providerId: string | undefined }[] = [];
+			harness.context.models.registerProvider({
+				complete(req) {
+					selected.push({ modelId: req.modelId, providerId: req.providerId });
+					return {
+						modelId: req.modelId ?? "unknown",
+						providerId: req.providerId ?? "unknown",
+						text: '{"x":500,"y":500,"confidence":0.9}',
+					};
+				},
+				createPort: () => {
+					throw new Error("unused");
+				},
+				id: "prov-a",
+				listModels: () => [
+					{ capabilities: ["vision"], id: "catalog-first", input: ["text", "image"] },
+					{ capabilities: ["chat"], id: "text-only", input: ["text"] },
+				],
+			});
+			harness.context.models.registerProvider({
+				complete(req) {
+					selected.push({ modelId: req.modelId, providerId: req.providerId });
+					return {
+						modelId: req.modelId ?? "unknown",
+						providerId: req.providerId ?? "unknown",
+						text: '{"x":500,"y":500,"confidence":0.9}',
+					};
+				},
+				createPort: () => {
+					throw new Error("unused");
+				},
+				id: "prov-b",
+				listModels: () => [
+					{ capabilities: ["vision"], id: "fast-vision", input: ["text", "image"] },
+				],
+			});
+
+			const res1 = parseFirstJsonLine(
+				await harness.context.tools.invoke(
+					DEVICE_GROUND_AND_ACT_TOOL,
+					{
+						action: "click",
+						observeAfter: false,
+						targetDescription: "Target",
+						targetId: fake.targetId,
+					},
+					ADMIN_INVOCATION("conv-policy-1"),
+				),
+			);
+			expect(res1.ok).toBe(true);
+			expect(selected).toEqual([
+				{ modelId: "fast-vision", providerId: "prov-b" },
+				{ modelId: "fast-vision", providerId: "prov-b" },
+			]);
+
+			// When decision.fast has no vision candidates, falls through to media.understand.
+			selected.length = 0;
+			policies[0] = {
+				capability: "decision.fast",
+				primary: { modelId: "text-only", providerId: "prov-a" },
+			};
+			const res2 = parseFirstJsonLine(
+				await harness.context.tools.invoke(
+					DEVICE_GROUND_AND_ACT_TOOL,
+					{
+						action: "click",
+						observeAfter: false,
+						targetDescription: "Target",
+						targetId: fake.targetId,
+					},
+					ADMIN_INVOCATION("conv-policy-2"),
+				),
+			);
+			expect(res2.ok).toBe(true);
+			expect(selected).toEqual([
+				{ modelId: "catalog-first", providerId: "prov-a" },
+				{ modelId: "catalog-first", providerId: "prov-a" },
+			]);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("VLM grounding prefers non-reasoning vision model when no routing policy is set", async () => {
+		const fake = makeFakeDriver({
+			beforeNodes: [],
+			frameBeforeBase64: makePngBase64(240, 160, [20, 30, 40]),
+			height: 160,
+			width: 240,
+		});
+		const harness = await createPluginHarness({ driver: fake.driver });
+		try {
+			const usedModels: (string | undefined)[] = [];
+			harness.context.models.registerProvider({
+				complete(req) {
+					usedModels.push(req.modelId);
+					return {
+						modelId: req.modelId ?? "unknown",
+						providerId: "prov-mixed",
+						text: '{"x":400,"y":600,"confidence":0.88}',
+					};
+				},
+				createPort: () => {
+					throw new Error("unused");
+				},
+				id: "prov-mixed",
+				listModels: () => [
+					{
+						capabilities: ["vision"],
+						id: "reasoning-vision",
+						input: ["text", "image"],
+						reasoning: { defaultLevel: "medium", levels: ["minimal", "medium"] },
+					},
+					{
+						capabilities: ["vision"],
+						id: "plain-vision",
+						input: ["text", "image"],
+					},
+				],
+			});
+
+			const res = parseFirstJsonLine(
+				await harness.context.tools.invoke(
+					DEVICE_GROUND_AND_ACT_TOOL,
+					{
+						action: "click",
+						observeAfter: false,
+						targetDescription: "Submit",
+						targetId: fake.targetId,
+					},
+					ADMIN_INVOCATION("conv-non-reasoning"),
+				),
+			);
+			expect(res.ok).toBe(true);
+			expect(usedModels).toEqual(["plain-vision", "plain-vision"]);
+		} finally {
+			await harness.cleanup();
+		}
+	});
+
+	test("VLM grounding surfaces vlm_grounding_empty_response and logs warnings on empty or invalid output", async () => {
+		const fake = makeFakeDriver({
+			beforeNodes: [],
+			frameBeforeBase64: makePngBase64(240, 160, [20, 30, 40]),
+			height: 160,
+			width: 240,
+		});
+		const warnings: { readonly details: unknown; readonly message: string }[] = [];
+		const logger: PluginLogger = {
+			debug() {},
+			error() {},
+			info() {},
+			trace() {},
+			warn(message, details) {
+				warnings.push({ details, message });
+			},
+		};
+		const harness = await createPluginHarness({ driver: fake.driver, logger });
+		try {
+			let replyText = "   \n  ";
+			harness.context.models.registerProvider({
+				complete() {
+					return {
+						modelId: "vision-diag",
+						providerId: "prov-diag",
+						text: replyText,
+					};
+				},
+				createPort: () => {
+					throw new Error("unused");
+				},
+				id: "prov-diag",
+				listModels: () => [
+					{ capabilities: ["vision"], id: "vision-diag", input: ["text", "image"] },
+				],
+			});
+
+			const emptyRes = parseFirstJsonLine(
+				await harness.context.tools.invoke(
+					DEVICE_GROUND_AND_ACT_TOOL,
+					{
+						action: "click",
+						observeAfter: false,
+						targetDescription: "Save",
+						targetId: fake.targetId,
+					},
+					ADMIN_INVOCATION("conv-empty-vlm"),
+				),
+			);
+			expect(emptyRes).toMatchObject({ error: "vlm_grounding_empty_response", ok: false });
+			expect(warnings[0]).toMatchObject({
+				details: { isZoomedCrop: false, modelId: "vision-diag", providerId: "prov-diag" },
+				message: "vlm_grounding_empty_response",
+			});
+
+			replyText = "not valid json at all";
+			const invalidRes = parseFirstJsonLine(
+				await harness.context.tools.invoke(
+					DEVICE_GROUND_AND_ACT_TOOL,
+					{
+						action: "click",
+						observeAfter: false,
+						targetDescription: "Save",
+						targetId: fake.targetId,
+					},
+					ADMIN_INVOCATION("conv-invalid-vlm"),
+				),
+			);
+			expect(invalidRes).toMatchObject({ error: "vlm_grounding_invalid_json", ok: false });
+			expect(warnings[1]).toMatchObject({
+				details: {
+					errorReason: "vlm_grounding_invalid_json",
+					isZoomedCrop: false,
+					modelId: "vision-diag",
+					providerId: "prov-diag",
+					textLength: "not valid json at all".length,
+				},
+				message: "vlm_grounding_parse_failed",
+			});
+			expect(JSON.stringify(warnings[1]?.details)).not.toContain("not valid json at all");
 		} finally {
 			await harness.cleanup();
 		}

@@ -100,6 +100,7 @@ describe("device-control binary transport (TSKB v1)", () => {
 			resolution: { height: 1080, width: 1920 },
 			somAnnotated: false,
 			targetId: "linux:desktop-0",
+			uiTreeSkippedReason: "AT-SPI2 desktop accessibility is disabled",
 		});
 		const observePacket = encodeTskbFrame({
 			flags: packImageFlags(0, "image/png"),

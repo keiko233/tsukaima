@@ -709,6 +709,8 @@ pub struct ObserveBinaryMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_unavailable_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_tree_skipped_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_seq: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<CandidateElement>>,
@@ -1391,5 +1393,39 @@ mod tests {
         };
         let wv: serde_json::Value = serde_json::to_value(&without_frame).unwrap();
         assert!(wv.get("frame").is_none());
+    }
+
+    #[test]
+    fn observe_binary_meta_omits_ui_tree_skipped_reason_when_none() {
+        let base = ObserveBinaryMeta {
+            request_id: "req-1".into(),
+            target_id: "linux:display:0".into(),
+            captured_at_ms: 1_765_000_000_000,
+            resolution: Resolution {
+                width: 1280,
+                height: 720,
+            },
+            active_app: None,
+            ui_nodes: None,
+            capture_backend: Some("mock".into()),
+            input_backend: Some("mock".into()),
+            frame_unavailable_reason: None,
+            ui_tree_skipped_reason: None,
+            frame_seq: Some(1),
+            candidates: None,
+            output_frame: None,
+            privacy_blocked_reason: None,
+            privacy_redacted_regions: None,
+            som_annotated: None,
+        };
+        let without_reason = serde_json::to_value(&base).unwrap();
+        assert!(without_reason.get("uiTreeSkippedReason").is_none());
+
+        let with_reason = ObserveBinaryMeta {
+            ui_tree_skipped_reason: Some("AT-SPI2 disabled".into()),
+            ..base
+        };
+        let v = serde_json::to_value(&with_reason).unwrap();
+        assert_eq!(v["uiTreeSkippedReason"], "AT-SPI2 disabled");
     }
 }

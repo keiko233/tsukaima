@@ -19,28 +19,39 @@ import {
 	type DeterministicGoalLiveModelSelection,
 } from "./live-device-goal-protocol.ts";
 
+/** Keep-alive video frame interval so static screens do not starve Gemini Live video awareness. */
+export const GOAL_LIVE_VIDEO_HEARTBEAT_MS = 5_000;
+
 export interface GoalLiveBridgeOpenInput {
 	readonly broker: RealtimeSessionModelBroker;
 	readonly created: Awaited<ReturnType<RealtimeSessionModelBroker["createLiveInteraction"]>>;
 	readonly handlers?: RealtimeWsTurnHandlers | undefined;
 	readonly handshakeTimeoutMs: number;
+	readonly now?: (() => number) | undefined;
 	readonly scheduler: RealtimeWsBridgeScheduler;
 	readonly signal?: AbortSignal | undefined;
 	readonly suppressDuplicateVideoFrames?: boolean | undefined;
+	readonly videoHeartbeatMs?: number | undefined;
 }
 
 export async function openGoalBridgeWithTimeout(
 	input: GoalLiveBridgeOpenInput,
 ): Promise<RealtimeWsBridge> {
+	const videoHeartbeatMs =
+		input.suppressDuplicateVideoFrames === true
+			? (input.videoHeartbeatMs ?? GOAL_LIVE_VIDEO_HEARTBEAT_MS)
+			: undefined;
 	const bridge = new RealtimeWsBridge({
 		broker: input.broker,
 		enableVideo: true,
 		interactionId: input.created.interactionId,
 		modelId: input.created.modelId,
+		...(input.now === undefined ? {} : { now: input.now }),
 		providerId: input.created.providerId,
 		scheduler: input.scheduler,
 		...(input.signal === undefined ? {} : { signal: input.signal }),
 		...(input.suppressDuplicateVideoFrames === true ? { suppressDuplicateVideoFrames: true } : {}),
+		...(videoHeartbeatMs === undefined ? {} : { videoHeartbeatMs }),
 		...input.handlers,
 	});
 	let timer: unknown;
@@ -99,6 +110,7 @@ interface PendingAcquireContext {
 	readonly broker: RealtimeSessionModelBroker;
 	readonly handlers: RealtimeWsTurnHandlers;
 	readonly handshakeTimeoutMs: number;
+	readonly now?: (() => number) | undefined;
 	readonly prompt: string;
 	readonly resolved: ResolvedModelRole;
 	readonly scheduler: RealtimeWsBridgeScheduler;
@@ -112,6 +124,7 @@ export interface GoalLiveSessionAcquireInput {
 	readonly goalId: string;
 	readonly handlers: RealtimeWsTurnHandlers;
 	readonly handshakeTimeoutMs: number;
+	readonly now?: (() => number) | undefined;
 	readonly prompt: string;
 	readonly resolved: ResolvedModelRole;
 	readonly scheduler: RealtimeWsBridgeScheduler;
@@ -176,6 +189,7 @@ export class GoalLiveSessionPool {
 							created,
 							handlers: ctx.handlers,
 							handshakeTimeoutMs: ctx.handshakeTimeoutMs,
+							...(ctx.now === undefined ? {} : { now: ctx.now }),
 							scheduler: ctx.scheduler,
 							suppressDuplicateVideoFrames: true,
 						});
@@ -225,6 +239,7 @@ export class GoalLiveSessionPool {
 			broker: input.broker,
 			handlers: input.handlers,
 			handshakeTimeoutMs: input.handshakeTimeoutMs,
+			...(input.now === undefined ? {} : { now: input.now }),
 			prompt: input.prompt,
 			resolved: input.resolved,
 			scheduler: input.scheduler,
@@ -297,6 +312,7 @@ export async function acquireGoalLiveSession(input: {
 	readonly goalId: string;
 	readonly handlers: RealtimeWsTurnHandlers;
 	readonly handshakeTimeoutMs: number;
+	readonly now?: (() => number) | undefined;
 	readonly prompt: string;
 	readonly resolved: ResolvedModelRole;
 	readonly scheduler: RealtimeWsBridgeScheduler;
@@ -314,6 +330,7 @@ export async function acquireGoalLiveSession(input: {
 			goalId: input.goalId,
 			handlers: input.handlers,
 			handshakeTimeoutMs: input.handshakeTimeoutMs,
+			...(input.now === undefined ? {} : { now: input.now }),
 			prompt: input.prompt,
 			resolved: input.resolved,
 			scheduler: input.scheduler,
@@ -349,6 +366,7 @@ export async function acquireGoalLiveSession(input: {
 			created,
 			handlers: input.handlers,
 			handshakeTimeoutMs: input.handshakeTimeoutMs,
+			...(input.now === undefined ? {} : { now: input.now }),
 			scheduler: input.scheduler,
 			signal: input.signal,
 			suppressDuplicateVideoFrames: true,

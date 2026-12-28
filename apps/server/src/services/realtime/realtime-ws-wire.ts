@@ -108,11 +108,14 @@ export interface RealtimeWsBridgeOptions extends RealtimeWsTurnHandlers {
 	readonly interactionId: string;
 	readonly maxReconnectAttempts?: number | undefined;
 	readonly modelId: string;
+	readonly now?: (() => number) | undefined;
 	readonly providerId?: string | undefined;
 	readonly scheduler?: RealtimeWsBridgeScheduler | undefined;
 	readonly signal?: AbortSignal | undefined;
 	readonly suppressDuplicateVideoFrames?: boolean | undefined;
 	readonly usageTracker?: RealtimeWsUsageSink | undefined;
+	/** Optional keep-alive video interval when `suppressDuplicateVideoFrames` is enabled. */
+	readonly videoHeartbeatMs?: number | undefined;
 }
 
 export interface Deferred {
@@ -262,9 +265,11 @@ export class VideoFrameTracker {
 		| undefined;
 	#reconnectDirty = false;
 
-	constructor(suppressDuplicates: boolean) {
+	constructor(suppressDuplicates: boolean, videoHeartbeatMs = 0) {
 		this.#suppressDuplicates = suppressDuplicates;
-		this.#gate = suppressDuplicates ? new FrameDeltaGate({ minIntervalMs: 0 }) : undefined;
+		this.#gate = suppressDuplicates
+			? new FrameDeltaGate({ heartbeatMs: videoHeartbeatMs, minIntervalMs: 0 })
+			: undefined;
 	}
 
 	set(frame: RealtimeWsVideoFrame): void {
