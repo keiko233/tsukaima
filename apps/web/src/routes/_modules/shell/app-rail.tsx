@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { MonitorSmartphone, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useMemo } from "react";
 import { IconButton, Tooltip } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -33,8 +33,7 @@ function RailDestinationLink({
 	const Icon = destination.icon;
 	const active = destination.match(pathname);
 	const label = destination.label();
-	const railLabel =
-		destination.id === "workspace" ? m.shell_nav_workspace_rail() : label;
+	const railLabel = destination.id === "workspace" ? m.shell_nav_workspace_rail() : label;
 	const badge = destination.useBadge ? destination.useBadge() : 0;
 
 	const link = (
@@ -120,11 +119,7 @@ export function AppRail() {
 
 			<div className="flex w-full flex-col items-center gap-1">
 				{PRIMARY_DESTINATIONS.map((destination) => (
-					<RailDestinationLink
-						key={destination.id}
-						destination={destination}
-						pathname={pathname}
-					/>
+					<RailDestinationLink key={destination.id} destination={destination} pathname={pathname} />
 				))}
 			</div>
 
@@ -142,14 +137,10 @@ export function AppRail() {
 								aria-label={plugin.name}
 								className={cn(RAIL_ITEM_BASE, active ? RAIL_ACTIVE : RAIL_INACTIVE)}
 							>
-								{plugin.id === "device-control" ? (
-									<MonitorSmartphone className="size-5 shrink-0" aria-hidden="true" />
-								) : (
-									<PluginPanelIconGlyph
-										className="size-5 shrink-0"
-										icon={pluginRailIcon(plugin.id)}
-									/>
-								)}
+								<PluginPanelIconGlyph
+									className="size-5 shrink-0"
+									icon={pluginRailIcon(plugin.id)}
+								/>
 								<span className="max-w-full truncate">{shortLabel}</span>
 							</Link>
 						</Tooltip>
