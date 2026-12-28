@@ -80,7 +80,10 @@ mock.module("@/paraglide/messages", () => ({
 	}),
 }));
 
+// Spread the real module: a partial mock breaks every other router import that shares it.
+const actualRouter = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
+	...actualRouter,
 	Link: ({ children, to }: { children: React.ReactNode; to?: string }) => (
 		<a href={to}>{children}</a>
 	),

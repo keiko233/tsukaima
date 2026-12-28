@@ -263,11 +263,17 @@ function restoreMigrationFixtures(root: string): void {
 	});
 }
 
+/**
+ * `mock.module` is process-wide and bun orders files by directory scan, so without isolation a mock
+ * from one file reaches the next and the suite passes or fails depending on the machine.
+ */
+const BUN_TEST_COMMAND = ["bun", "test", "--isolate"] as const;
+
 async function runPassthrough(root: string, args: readonly string[]): Promise<number> {
 	await ensureGeneratedParaglide(root);
 	restoreMigrationFixtures(root);
 	try {
-		const proc = Bun.spawn(["bun", "test", ...args], {
+		const proc = Bun.spawn([...BUN_TEST_COMMAND, ...args], {
 			cwd: root,
 			env: sanitizedChildEnv(),
 			stderr: "inherit",
@@ -321,7 +327,7 @@ export async function runShardedSuite(root: string, cli: ParsedRunnerCli): Promi
 				const shardTmp = await fs.mkdtemp(join(tmpdir(), `tsukaima-test-s${shard.index + 1}-`));
 				tempDirs.push(shardTmp);
 				const shardStart = performance.now();
-				const proc = Bun.spawn(["bun", "test", ...shard.files], {
+				const proc = Bun.spawn([...BUN_TEST_COMMAND, ...shard.files], {
 					cwd: root,
 					env: sanitizedChildEnv({
 						BUN_TMPDIR: shardTmp,
