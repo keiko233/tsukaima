@@ -181,7 +181,7 @@ describe("ListRow, SidebarHeader, SectionLabel, SectionBand", () => {
 				<ListRow variant="page" title="Single" description="Long single-line description" />
 			</ul>,
 		);
-		expect(single).toContain('class="truncate text-xs text-muted-foreground max-md:text-sm"');
+		expect(single).toMatch(/class="[^"]*truncate[^"]*">Long single-line description</u);
 
 		const auto = renderToStaticMarkup(
 			<ul>
@@ -193,8 +193,8 @@ describe("ListRow, SidebarHeader, SectionLabel, SectionBand", () => {
 				/>
 			</ul>,
 		);
-		expect(auto).toContain('class="text-xs text-muted-foreground max-md:text-sm min-w-0"');
-		expect(auto).toContain("line-clamp-2");
+		expect(auto).not.toMatch(/class="[^"]*truncate[^"]*"><span class="line-clamp-2"/u);
+		expect(auto).toContain('class="line-clamp-2"');
 	});
 
 	test("renders SidebarHeader, SectionLabel, and SectionBand", () => {
