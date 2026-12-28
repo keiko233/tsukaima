@@ -115,6 +115,8 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-18 | `admin.personas.delete({ personaId })`, `admin.personas.preview({ persona, text })` → `{ reply }` | settings personas | P3 |
 | GAP-19 | upgrade gains `autoApplyWhenIdle`, `estimatedSeconds` and the last database snapshot | settings system | P3 |
 | GAP-20 | replies in local (`webui`) sessions are stored as one message with their Markdown, without IM pacing (line splitting and stripping); external channels keep it. Server behaviour, no contract change | chats | P2 |
+| GAP-21 | `admin.workspace.proposals.submit` commits the worktree's pending changes (allowlisted paths, configured git identity) before recording the proposal, and the `node_modules` link is excluded from git status. Without it no proposal can be submitted | workspace | P1 |
+| GAP-22 | `admin.workspace.git` reports files and diffs against the task's base, and gains `proposalId?` to return exactly a proposal's base to source revision | workspace | P1 |
 
 ### GAP-01 inbox feed
 
