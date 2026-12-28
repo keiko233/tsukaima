@@ -528,6 +528,42 @@ describe("subscribe", () => {
 		expect(client.getMessages().some((item) => item.id === "live:thread-1")).toBe(false);
 		client.dispose();
 	});
+
+	test("ignores a transient undefined clear when a new live turn replaces it synchronously", async () => {
+		const testHarness = harness();
+		const controller = new AbortController();
+		const iterator = testHarness.connection.subscribe(controller.signal)[Symbol.asyncIterator]();
+		const firstPromise = untilType(iterator, "MESSAGES_SNAPSHOT");
+		await testHarness.subscribed;
+		testHarness.emitTurn(
+			"session-1",
+			turn({ parts: [{ text: "step 1", type: "reasoning" }], startedAtMs: 1_000 }),
+		);
+		await firstPromise;
+		const fetchesBefore = testHarness.fetched.length;
+
+		// Simulate effect cleanup clearing the store right before the updated live turn is published.
+		testHarness.emitTurn("session-1", undefined);
+		testHarness.emitTurn(
+			"session-1",
+			turn({
+				parts: [
+					{ text: "step 1", type: "reasoning" },
+					{ text: "step 2", type: "reasoning" },
+				],
+				startedAtMs: 1_000,
+			}),
+		);
+		const updatePromise = untilType(iterator, "MESSAGES_SNAPSHOT");
+		const chunks = await updatePromise;
+		expect(chunks.some((chunk) => chunk.type === "RUN_FINISHED")).toBe(false);
+		expect(chunks.some((chunk) => chunk.type === "RUN_STARTED")).toBe(false);
+		expect(testHarness.fetched.length).toBe(fetchesBefore);
+		const snapshot = chunks.at(-1) as Extract<StreamChunk, { type: "MESSAGES_SNAPSHOT" }>;
+		expect(snapshot.messages.at(-1)?.id).toBe("live:thread-1");
+		controller.abort();
+		await iterator.return?.();
+	});
 });
 
 describe("session stream bus", () => {
