@@ -1,9 +1,4 @@
 {
-	"apps/web/src/routes/(goals)/_modules/goal-create-form.tsx": {"F-DR-05": 6},
-	"apps/web/src/routes/(goals)/_modules/goal-detail-page.tsx": {"F-DR-05": 1},
-	"apps/web/src/routes/(goals)/_modules/goal-inspector.tsx": {"F-DR-05": 1},
-	"apps/web/src/routes/(goals)/_modules/goal-steer-bar.tsx": {"F-DR-05": 2},
-	"apps/web/src/routes/(goals)/_modules/goals-sidebar.tsx": {"F-DR-05": 4},
 	"apps/web/src/routes/(messaging)/_modules/active-tasks-banner.tsx": {"F-DR-05": 2},
 	"apps/web/src/routes/(messaging)/_modules/context-panel-view.tsx": {"F-DR-05": 2},
 	"apps/web/src/routes/(messaging)/_modules/expandable-text.tsx": {"F-DR-05": 1},

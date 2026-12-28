@@ -1,151 +1,231 @@
+"use client";
+
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { X } from "lucide-react";
-import { useState } from "react";
 import type { GoalRecord } from "@tsukaima/contracts";
-import { IconButton } from "@tsukaima/ui/components/icon-button";
-import { cn } from "@tsukaima/ui/lib/utils";
+import {
+	Disclosure,
+	DisclosurePanel,
+	DisclosureTrigger,
+	KeyValue,
+	Meter,
+	TextLink,
+} from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
+import { formatDateTime } from "../../_modules/lib/format";
+import { formatDurationCompact } from "../../(tasks)/_modules/tasks-format";
 import { GoalRecoveryCard } from "./goal-recovery-card";
-import { GoalFastPathModelHeader, GoalTimeline } from "./goal-timeline";
 
-type GoalInspectorTab = "overview" | "events";
-
-function BudgetRow({ label, value }: { label: string; value: string }) {
-	return (
-		<div className="flex justify-between font-mono text-xs">
-			<span>{label}</span>
-			<span>{value}</span>
-		</div>
-	);
+function budgetExhaustedNote(mode: GoalRecord["stopPolicy"]["onBudgetExhausted"]): string {
+	switch (mode) {
+		case "needs_attention":
+			return m.tasks_v2_goal_budget_note_attention();
+		case "complete":
+			return m.tasks_v2_goal_budget_note_complete();
+		default:
+			return m.tasks_v2_goal_budget_note_pause();
+	}
 }
 
-function Overview({ goal }: { goal: GoalRecord }) {
-	const { budget, usage } = goal;
-	const notebookLink =
-		goal.notebookKey === null
-			? null
-			: {
-					key: goal.notebookKey,
-					search: { scope: "project" as const, projectId: `goal-${goal.notebookKey}` },
-				};
+function GoalNotebookSection({ notebookKey }: { readonly notebookKey: string }) {
+	const projectId = `goal-${notebookKey}`;
+	const memoriesQuery = useQuery(
+		orpc.admin.memory.list.queryOptions({
+			input: { scope: "project", projectId, limit: 10 },
+		}),
+	);
+	const rows = memoriesQuery.data ?? [];
+	const total = rows.length;
+	const topThree = rows.slice(0, 3);
+
 	return (
-		<div className="space-y-4 p-3.5 text-xs">
-			<section>
-				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					{m.goals_field_objective()}
-				</div>
-				<p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{goal.objective}</p>
-				{goal.summary ? (
-					<p className="mt-2 rounded-sm bg-sunk px-2.5 py-1.5 text-muted-foreground">
-						{goal.summary}
-					</p>
-				) : null}
-				{goal.failureReason ? (
-					<p className="mt-2 rounded-sm bg-destructive-soft px-2.5 py-1.5 font-mono text-xs text-destructive">
-						{goal.failureReason}
-					</p>
-				) : null}
-			</section>
-			{notebookLink ? (
-				<section className="space-y-1.5">
-					<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{m.goals_notebook_label()}
-					</div>
-					<div className="flex items-center justify-between gap-2">
-						<code className="min-w-0 break-all font-mono text-xs text-ink">
-							{notebookLink.key}
-						</code>
+		<section className="space-y-2 border-t border-border pt-4">
+			<div className="flex items-center justify-between gap-2">
+				<h3 className="text-sm font-semibold text-ink">{m.tasks_v2_goal_section_notes()}</h3>
+				<TextLink
+					render={
 						<Link
-							to="/memories"
-							search={notebookLink.search}
-							className="shrink-0 text-xs font-medium text-accent-ink underline-offset-4 hover:underline"
-						>
-							{m.goals_notebook_open()}
-						</Link>
-					</div>
-				</section>
-			) : null}
-			<GoalRecoveryCard goal={goal} />
-			<section className="space-y-1.5">
-				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					{m.goals_budget_heading()}
-				</div>
-				<BudgetRow label="turns" value={`${usage.modelTurns} / ${budget.maxModelTurns}`} />
-				<BudgetRow label="actions" value={`${usage.actions} / ${budget.maxActions}`} />
-				<BudgetRow
-					label="wallTime"
-					value={`${Math.round(usage.wallTimeMs / 1000)}s / ${Math.round(budget.maxWallTimeMs / 1000)}s`}
-				/>
-				<BudgetRow
-					label="failures"
-					value={`${usage.consecutiveFailures} / ${budget.maxConsecutiveFailures}`}
-				/>
-				<BudgetRow label={m.goals_usage_fast_path_steps()} value={String(usage.fastPathSteps)} />
-				<BudgetRow label={m.goals_usage_fast_path_turns()} value={String(usage.fastPathTurns)} />
-				<BudgetRow label={m.goals_usage_tool_calls()} value={String(usage.toolCalls)} />
-			</section>
-		</div>
-	);
-}
-
-function Events({ goal }: { goal: GoalRecord }) {
-	const events = useQuery({
-		...orpc.admin.goals.events.queryOptions({ input: { goalId: goal.id, limit: 200, tail: true } }),
-		refetchInterval: 3_000,
-	});
-	const routing = useQuery({
-		...orpc.admin.modelRouting.get.queryOptions(),
-		enabled: goal.adapterKind === "device",
-		staleTime: 30_000,
-	});
-	const rows = events.data ?? [];
-	return (
-		<div className="space-y-2 p-3.5">
-			{goal.adapterKind === "device" ? (
-				<GoalFastPathModelHeader events={rows} routing={routing.data} />
-			) : null}
-			{rows.length === 0 ? (
-				<p className="text-xs text-muted-foreground">{m.goals_events_empty()}</p>
+							to="/library/memories"
+							search={{ scope: "project", projectId }}
+						/>
+					}
+				>
+					{total === 1
+						? m.tasks_v2_goal_notes_all_one()
+						: total > 0
+							? m.tasks_v2_goal_notes_all({ count: total })
+							: m.goals_notebook_open()}
+				</TextLink>
+			</div>
+			{topThree.length === 0 ? (
+				<p className="text-xs text-muted-foreground">{notebookKey}</p>
 			) : (
-				<GoalTimeline events={rows} />
+				<ul className="space-y-1.5 text-sm text-ink-soft">
+					{topThree.map((memory) => (
+						<li key={memory.id} className="break-words">
+							{memory.summary}
+						</li>
+					))}
+				</ul>
 			)}
-		</div>
+		</section>
 	);
 }
 
-export function GoalInspector({ goal, onClose }: { goal: GoalRecord; onClose: () => void }) {
-	const [tab, setTab] = useState<GoalInspectorTab>("overview");
-	const tabs: readonly { id: GoalInspectorTab; label: string }[] = [
-		{ id: "overview", label: m.goals_tab_overview() },
-		{ id: "events", label: m.goals_events_heading() },
+/**
+ * Goal right-hand inspector panel (P-TK-09..P-TK-11).
+ * Note: accepts optional `onClose` so existing unit tests can render it standalone.
+ */
+export function GoalInspector({
+	goal,
+}: {
+	readonly goal: GoalRecord;
+	readonly onClose?: () => void;
+}) {
+	const { budget, usage } = goal;
+	const policy = goal.stopPolicy.autoRecover;
+	const recovery = goal.checkpoint.recovery;
+	const attempts = recovery?.attempts ?? 0;
+	const maxAttempts = policy?.maxAttempts ?? 5;
+
+	const factItems = [
+		...(goal.targetId
+			? [{ id: "target", label: m.tasks_v2_goal_fact_target(), value: goal.targetId }]
+			: []),
+		{
+			id: "stop",
+			label: m.tasks_v2_goal_fact_stop(),
+			value:
+				goal.stopPolicy.mode === "open_ended"
+					? m.tasks_v2_goal_fact_stop_open()
+					: m.tasks_v2_goal_fact_stop_done(),
+		},
+		{
+			id: "recovery",
+			label: m.tasks_v2_goal_fact_recovery(),
+			value: m.tasks_v2_goal_fact_recovery_value({
+				attempts: String(attempts),
+				max: String(maxAttempts),
+			}),
+		},
+		...(goal.allowedCapabilities.length > 0
+			? [
+					{
+						id: "capabilities",
+						label: m.tasks_v2_goal_fact_capabilities(),
+						value: goal.allowedCapabilities.join(", "),
+					},
+				]
+			: []),
+		{
+			id: "created",
+			label: m.tasks_v2_goal_fact_created(),
+			value: formatDateTime(goal.createdAt),
+		},
+		...(goal.lastHeartbeatAt
+			? [
+					{
+						id: "heartbeat",
+						label: m.tasks_v2_goal_fact_heartbeat(),
+						value: formatDateTime(goal.lastHeartbeatAt),
+					},
+				]
+			: []),
 	];
+
 	return (
-		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2.5">
-				{tabs.map((entry) => (
-					<button
-						key={entry.id}
-						type="button"
-						aria-pressed={tab === entry.id}
-						onClick={() => setTab(entry.id)}
-						className={cn(
-							"h-7 rounded-lg px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-							tab === entry.id
-								? "bg-line2 text-ink"
-								: "text-muted-foreground hover:bg-hover hover:text-ink",
-						)}
-					>
-						{entry.label}
-					</button>
-				))}
-				<div className="flex-1" />
-				<IconButton label={m.inspector_close()} type="button" size="md" onClick={onClose} className="size-7 rounded-md" icon={<X className="size-4" />} />
+		<div className="flex flex-col gap-5 p-4">
+			<section className="space-y-1.5">
+				<h3 className="text-sm font-semibold text-ink">{m.tasks_v2_goal_section_objective()}</h3>
+				<p className="text-sm whitespace-pre-wrap break-words text-ink-soft">{goal.objective}</p>
+				{goal.constraints.length > 0 ? (
+					<div className="pt-2">
+						<div className="text-xs font-medium text-muted-foreground">
+							{m.tasks_v2_goal_section_constraints()}
+						</div>
+						<ul className="mt-1 list-disc space-y-0.5 ps-4 text-xs text-ink-soft">
+							{goal.constraints.map((item) => (
+								<li key={item}>{item}</li>
+							))}
+						</ul>
+					</div>
+				) : null}
+			</section>
+
+			<section className="space-y-3 border-t border-border pt-4">
+				<h3 className="text-sm font-semibold text-ink">{m.tasks_v2_goal_section_budget()}</h3>
+				<Meter
+					kind="level"
+					label={m.tasks_v2_goal_budget_turns()}
+					value={usage.modelTurns}
+					max={Math.max(1, budget.maxModelTurns)}
+					valueText={`${usage.modelTurns} / ${budget.maxModelTurns}`}
+					size={6}
+				/>
+				<Meter
+					kind="level"
+					label={m.tasks_v2_goal_budget_time()}
+					value={usage.wallTimeMs}
+					max={Math.max(1, budget.maxWallTimeMs)}
+					valueText={`${formatDurationCompact(usage.wallTimeMs)} / ${formatDurationCompact(budget.maxWallTimeMs)}`}
+					size={6}
+				/>
+				<Meter
+					kind="level"
+					label={m.tasks_v2_goal_budget_actions()}
+					value={usage.actions}
+					max={Math.max(1, budget.maxActions)}
+					valueText={`${usage.actions} / ${budget.maxActions}`}
+					size={6}
+				/>
+				{budget.maxCostUsd !== undefined ? (
+					<Meter
+						kind="level"
+						label={m.tasks_v2_goal_budget_cost()}
+						value={usage.estimatedCostUsd}
+						max={budget.maxCostUsd}
+						valueText={`$${usage.estimatedCostUsd.toFixed(2)} / $${budget.maxCostUsd.toFixed(2)}`}
+						size={6}
+					/>
+				) : null}
+				<div className="flex items-center justify-between text-sm">
+					<span className="text-muted-foreground">{m.tasks_v2_goal_budget_tool_calls()}</span>
+					<span className="tabular-nums text-ink">{usage.toolCalls}</span>
+				</div>
+				<p className="text-xs text-muted-foreground">
+					{budgetExhaustedNote(goal.stopPolicy.onBudgetExhausted)}
+				</p>
+				<Disclosure>
+					<DisclosureTrigger className="flex w-full items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-ink">
+						{m.tasks_v2_goal_budget_details()}
+					</DisclosureTrigger>
+					<DisclosurePanel className="mt-2">
+						<KeyValue
+							items={[
+								{
+									id: "fastPathSteps",
+									label: m.goals_usage_fast_path_steps(),
+									value: String(usage.fastPathSteps),
+								},
+								{
+									id: "fastPathTurns",
+									label: m.goals_usage_fast_path_turns(),
+									value: String(usage.fastPathTurns),
+								},
+							]}
+						/>
+					</DisclosurePanel>
+				</Disclosure>
+			</section>
+
+			{goal.notebookKey ? <GoalNotebookSection notebookKey={goal.notebookKey} /> : null}
+
+			<div className="border-t border-border pt-3">
+				<KeyValue items={factItems} />
 			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto">
-				{tab === "overview" ? <Overview goal={goal} /> : <Events goal={goal} />}
-			</div>
+
+			<GoalRecoveryCard goal={goal} />
 		</div>
 	);
 }

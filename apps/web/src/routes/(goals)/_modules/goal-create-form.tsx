@@ -1,5 +1,19 @@
+"use client";
+
 import { GOAL_NOTEBOOK_KEY_PATTERN, type GoalCreateInput } from "@tsukaima/contracts";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
+import {
+	Banner,
+	Button,
+	Field,
+	Input,
+	NumberInput,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	Textarea,
+} from "@tsukaima/ui";
 import { Play } from "lucide-react";
 import { m } from "@/paraglide/messages";
 
@@ -47,17 +61,24 @@ export function GoalCreateForm({
 	draft,
 	errorText,
 	isPending,
+	disabled = false,
 	onChange,
 	onSubmit,
+	onCancel,
 }: {
 	readonly draft: GoalCreateDraft;
 	readonly errorText: string | null;
 	readonly isPending: boolean;
+	readonly disabled?: boolean;
 	readonly onChange: (patch: Partial<GoalCreateDraft>) => void;
 	readonly onSubmit: (input: GoalCreateInput) => void;
+	readonly onCancel?: () => void;
 }) {
 	const notebookInvalid = isGoalNotebookInvalid(draft.notebook);
-	const submitDisabled = isPending || draft.objective.trim().length === 0 || notebookInvalid;
+	const turnsInvalid = !Number.isFinite(draft.maxTurns) || draft.maxTurns < 1 || draft.maxTurns > 1000;
+	const submitDisabled =
+		disabled || isPending || draft.objective.trim().length === 0 || notebookInvalid || turnsInvalid;
+
 	return (
 		<form
 			onSubmit={(event) => {
@@ -65,133 +86,129 @@ export function GoalCreateForm({
 				if (submitDisabled) return;
 				onSubmit(buildGoalCreateInput(draft));
 			}}
-			className="space-y-4 rounded-xl border border-border bg-card p-5"
+			className="space-y-4"
 		>
-			<div className="text-base font-medium">{m.goals_create_heading()}</div>
+			<Field label={m.goals_field_objective()} required>
+				<Textarea
+					rows={4}
+					maxLength={4_000}
+					required
+					value={draft.objective}
+					onValueChange={(objective) => onChange({ objective })}
+					placeholder={m.goals_objective_placeholder()}
+				/>
+			</Field>
+
 			<div className="grid gap-3 sm:grid-cols-2">
-				<div className="flex flex-col gap-1 text-xs">
-					<span className="text-muted-foreground">{m.goals_field_adapter()}</span>
-					<Select value={draft.adapterKind} onValueChange={(value) =>
-							onChange({ adapterKind: value as GoalCreateDraft["adapterKind"] })}>
+				<Field label={m.goals_field_title()}>
+					<Input
+						type="text"
+						maxLength={200}
+						value={draft.title}
+						onValueChange={(title) => onChange({ title })}
+						placeholder={m.goals_title_placeholder()}
+					/>
+				</Field>
+				<Field label={m.goals_field_target()}>
+					<Input
+						type="text"
+						mono
+						maxLength={128}
+						value={draft.targetId}
+						onValueChange={(targetId) => onChange({ targetId })}
+						placeholder="device-target-1"
+					/>
+				</Field>
+			</div>
+
+			<div className="grid gap-3 sm:grid-cols-2">
+				<Field label={m.goals_field_adapter()}>
+					<Select
+						value={draft.adapterKind}
+						onValueChange={(value) =>
+							onChange({ adapterKind: value as GoalCreateDraft["adapterKind"] })
+						}
+					>
 						<SelectTrigger aria-label={m.goals_field_adapter()}>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							{([
-							{ label: m.goals_adapter_device(), value: "device" },
-							{ label: m.goals_adapter_workflow(), value: "workflow" },
-						]).map((option) => (
-								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
-									{option.label}
-								</SelectItem>
-							))}
+							<SelectItem value="device" label={m.goals_adapter_device()}>
+								{m.goals_adapter_device()}
+							</SelectItem>
+							<SelectItem value="workflow" label={m.goals_adapter_workflow()}>
+								{m.goals_adapter_workflow()}
+							</SelectItem>
 						</SelectContent>
 					</Select>
-				</div>
-				<div className="flex flex-col gap-1 text-xs">
-					<span className="text-muted-foreground">{m.goals_field_mode()}</span>
-					<Select value={draft.mode} onValueChange={(value) =>
-							onChange({ mode: value as GoalCreateDraft["mode"] })}>
+				</Field>
+				<Field label={m.goals_field_mode()}>
+					<Select
+						value={draft.mode}
+						onValueChange={(value) => onChange({ mode: value as GoalCreateDraft["mode"] })}
+					>
 						<SelectTrigger aria-label={m.goals_field_mode()}>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							{([
-							{ label: m.goals_mode_bounded(), value: "complete_when_done" },
-							{ label: m.goals_mode_open_ended(), value: "open_ended" },
-						]).map((option) => (
-								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
-									{option.label}
-								</SelectItem>
-							))}
+							<SelectItem value="complete_when_done" label={m.goals_mode_bounded()}>
+								{m.goals_mode_bounded()}
+							</SelectItem>
+							<SelectItem value="open_ended" label={m.goals_mode_open_ended()}>
+								{m.goals_mode_open_ended()}
+							</SelectItem>
 						</SelectContent>
 					</Select>
-				</div>
+				</Field>
 			</div>
 
 			<div className="grid gap-3 sm:grid-cols-2">
-				<label className="space-y-1 text-xs">
-					<span className="text-muted-foreground">{m.goals_field_title()}</span>
-					<input
+				<Field
+					label={m.goals_create_notebook_label()}
+					{...(notebookInvalid
+						? { error: m.goals_create_notebook_invalid() }
+						: { hint: m.goals_create_notebook_hint() })}
+				>
+					<Input
 						type="text"
-						value={draft.title}
-						onChange={(e) => onChange({ title: e.target.value })}
-						placeholder={m.goals_title_placeholder()}
-						className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+						mono
+						value={draft.notebook}
+						invalid={notebookInvalid}
+						onValueChange={(notebook) => onChange({ notebook })}
+						placeholder={m.goals_create_notebook_hint()}
 					/>
-				</label>
-				<label className="space-y-1 text-xs">
-					<span className="text-muted-foreground">{m.goals_field_target()}</span>
-					<input
-						type="text"
-						value={draft.targetId}
-						onChange={(e) => onChange({ targetId: e.target.value })}
-						placeholder="android:host:5555"
-						className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+				</Field>
+				<Field label={m.goals_field_max_turns()}>
+					<NumberInput
+						min={1}
+						max={1_000}
+						step={1}
+						unit={m.tasks_v2_goal_max_turns_unit()}
+						value={draft.maxTurns}
+						invalid={turnsInvalid}
+						onValueChange={(maxTurns) => onChange({ maxTurns })}
 					/>
-				</label>
+				</Field>
 			</div>
 
-			<label className="block space-y-1 text-xs">
-				<span className="text-muted-foreground">{m.goals_field_objective()}</span>
-				<textarea
-					rows={4}
-					required
-					value={draft.objective}
-					onChange={(e) => onChange({ objective: e.target.value })}
-					placeholder={m.goals_objective_placeholder()}
-					className="w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs"
-				/>
-			</label>
+			{errorText ? <Banner tone="danger" variant="block" title={errorText} /> : null}
 
-			<label className="block space-y-1 text-xs">
-				<span className="text-muted-foreground">{m.goals_create_notebook_label()}</span>
-				<input
-					type="text"
-					value={draft.notebook}
-					onChange={(e) => onChange({ notebook: e.target.value })}
-					placeholder={m.goals_create_notebook_hint()}
-					aria-invalid={notebookInvalid}
-					{...(notebookInvalid
-						? { "aria-describedby": "goal-create-notebook-error" }
-						: {})}
-					className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
-				/>
-				{notebookInvalid ? (
-					<p
-						id="goal-create-notebook-error"
-						role="alert"
-						className="text-xs text-destructive"
-					>
-						{m.goals_create_notebook_invalid()}
-					</p>
+			<div className="flex items-center justify-end gap-2 pt-2">
+				{onCancel ? (
+					<Button type="button" variant="ghost" disabled={isPending} onClick={onCancel}>
+						{m.tasks_v2_goal_create_cancel()}
+					</Button>
 				) : null}
-			</label>
-
-			<label className="block max-w-[180px] space-y-1 text-xs">
-				<span className="text-muted-foreground">{m.goals_field_max_turns()}</span>
-				<input
-					type="number"
-					min={1}
-					max={1000}
-					value={draft.maxTurns}
-					onChange={(e) =>
-						onChange({ maxTurns: Math.max(1, Number(e.target.value) || 24) })
-					}
-					className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
-				/>
-			</label>
-
-			{errorText ? <p className="text-xs text-destructive">{errorText}</p> : null}
-
-			<button
-				type="submit"
-				disabled={submitDisabled}
-				className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-			>
-				<Play className="size-3.5" />
-				{m.goals_start_button()}
-			</button>
+				<Button
+					type="submit"
+					variant="primary"
+					loading={isPending}
+					disabled={submitDisabled}
+					leadingIcon={<Play aria-hidden="true" />}
+				>
+					{m.goals_start_button()}
+				</Button>
+			</div>
 		</form>
 	);
 }

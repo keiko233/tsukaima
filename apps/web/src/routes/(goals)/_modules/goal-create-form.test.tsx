@@ -22,6 +22,8 @@ mock.module("@/paraglide/messages", () => ({
 		goals_objective_placeholder: () => "Describe the objective",
 		goals_start_button: () => "Start Goal",
 		goals_title_placeholder: () => "Goal title",
+		tasks_v2_goal_create_cancel: () => "Cancel",
+		tasks_v2_goal_max_turns_unit: () => "turns",
 	},
 }));
 
@@ -49,7 +51,7 @@ describe("Goals create form", () => {
 		);
 		expect(html).toContain('placeholder="Leave empty to use the automatic notebook');
 		expect(html).toContain('aria-invalid="true"');
-		expect(html).toContain('role="alert"');
+		expect(html).toContain('data-slot="field-error"');
 		expect(html).toContain("Use 1–48 lowercase letters, numbers, or hyphens");
 		const submitButton = html.match(/<button[^>]*type="submit"[^>]*>/)?.[0] ?? "";
 		expect(submitButton).toContain('type="submit"');
@@ -67,8 +69,8 @@ describe("Goals create form", () => {
 				onSubmit={() => {}}
 			/>,
 		);
-		expect(html).toContain('aria-invalid="false"');
-		expect(html).not.toContain('role="alert"');
+		expect(html).not.toContain('aria-invalid="true"');
+		expect(html).not.toContain('data-slot="field-error"');
 		const submitButton = html.match(/<button[^>]*type="submit"[^>]*>/)?.[0] ?? "";
 		expect(submitButton).not.toContain('disabled=""');
 		expect(buildGoalCreateInput(draft).notebook).toBe("shared-notes");
