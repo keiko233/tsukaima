@@ -60,9 +60,13 @@ export function InboxDetailShell({
 }
 
 export function InboxShortcutHints({
+	allowLabel,
+	denyLabel,
 	showAllow = true,
 	showDeny = true,
 }: {
+	readonly allowLabel?: string;
+	readonly denyLabel?: string;
 	readonly showAllow?: boolean;
 	readonly showDeny?: boolean;
 }) {
@@ -74,13 +78,13 @@ export function InboxShortcutHints({
 			{showAllow ? (
 				<>
 					<Kbd keys="A" />
-					<span>{m.inbox_hint_allow()}</span>
+					<span>{allowLabel ?? m.inbox_hint_allow()}</span>
 				</>
 			) : null}
 			{showDeny ? (
 				<>
 					<Kbd keys="D" />
-					<span>{m.inbox_hint_deny()}</span>
+					<span>{denyLabel ?? m.inbox_hint_deny()}</span>
 				</>
 			) : null}
 			<Kbd keys="J" />

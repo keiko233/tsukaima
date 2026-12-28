@@ -85,27 +85,27 @@ export function ListRow({
 				<span className="inline-flex shrink-0 items-center justify-center">{leading}</span>
 			) : null}
 			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span
-					className={cn(
-						"truncate text-ink",
-						isPage ? "text-base font-medium" : "text-sm font-semibold max-md:text-base",
-					)}
-				>
-					{title}
+				<span className="flex min-w-0 items-baseline justify-between gap-2">
+					<span
+						className={cn(
+							"min-w-0 truncate text-ink",
+							isPage ? "text-base font-medium" : "text-sm font-semibold max-md:text-base",
+						)}
+					>
+						{title}
+					</span>
+					{meta != null ? (
+						<span className="shrink-0 text-end text-xs text-muted-foreground tabular-nums">
+							{meta}
+						</span>
+					) : null}
 				</span>
 				{description != null ? (
-					<span
-						className="truncate text-xs text-muted-foreground max-md:text-sm"
-					>
+					<span className="truncate text-xs text-muted-foreground max-md:text-sm">
 						{description}
 					</span>
 				) : null}
 			</span>
-			{meta != null ? (
-				<span className="shrink-0 text-end text-xs text-muted-foreground tabular-nums">
-					{meta}
-				</span>
-			) : null}
 			{status != null ? <span className="inline-flex shrink-0 items-center">{status}</span> : null}
 		</>
 	);

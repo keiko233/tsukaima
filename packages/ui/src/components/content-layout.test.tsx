@@ -169,6 +169,8 @@ describe("ListRow, SidebarHeader, SectionLabel, SectionBand", () => {
 		expect(html).toContain("Camping trip");
 		expect(html).toContain("3 candidates");
 		expect(html).toContain("border-b border-border");
+		// C-ROW-06: meta shares the title row so it lines up with the title line.
+		expect(html).toMatch(/items-baseline justify-between[^>]*><span[^>]*>Camping trip<\/span><span[^>]*>14:20<\/span><\/span>/);
 		// Actions button must be a sibling of <a>, never nested inside it.
 		expect(html).toMatch(/<\/a><div[^>]*><button[^>]*>.*Open.*<\/button><\/div><\/li>/);
 	});

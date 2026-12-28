@@ -25,6 +25,7 @@ import {
 	formatInboxDuration,
 	formatInboxTime,
 	inboxItemTitle,
+	memoryKindLabel,
 	waitingDurationMs,
 	type InboxKindFilter,
 } from "./inbox-helpers";
@@ -53,7 +54,7 @@ function MemoryReviewRow({
 	const rowPending = pendingId === memory.id;
 	const metaParts = [
 		...(conversationTitle ? [m.inbox_memory_from({ conversation: conversationTitle })] : []),
-		memory.kind,
+		memoryKindLabel(memory.kind),
 		formatInboxTime(memory.createdAt, nowMs, locale),
 	];
 
@@ -112,7 +113,7 @@ export function InboxDetailMemory({
 	readonly item: InboxMemoryItem;
 	readonly kindFilter: InboxKindFilter;
 	readonly nowMs: number;
-	readonly onAnswered: () => void;
+	readonly onAnswered: (answeredId: string) => void;
 } & InboxDetailActionHandlers) {
 	const toast = useToast();
 	const { disconnected } = useConnection();
@@ -170,7 +171,7 @@ export function InboxDetailMemory({
 					undo: () => restoreMemories([vars.id]),
 				});
 				await invalidateInbox();
-				if (item.total <= 1) onAnswered();
+				if (item.total <= 1) onAnswered(item.id);
 			},
 		}),
 	);
@@ -189,7 +190,7 @@ export function InboxDetailMemory({
 					undo: () => restoreMemories([vars.id]),
 				});
 				await invalidateInbox();
-				if (item.total <= 1) onAnswered();
+				if (item.total <= 1) onAnswered(item.id);
 			},
 		}),
 	);
@@ -221,7 +222,7 @@ export function InboxDetailMemory({
 				undo: () => restoreMemories(succeededIds),
 			});
 			if (failedCount === 0 && item.total <= succeededIds.length) {
-				onAnswered();
+				onAnswered(item.id);
 			}
 		} else if (failedCount > 0) {
 			toast.error(m.inbox_toast_action_failed({ action: m.inbox_action_remember_all() }));

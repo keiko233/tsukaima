@@ -22,6 +22,7 @@ import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import { useInvalidateInbox } from "./inbox-data";
 import { InboxDetailShell, InboxShortcutHints } from "./inbox-detail-shared";
+import { clearTextDraft, getTextDraft, setTextDraft } from "./inbox-draft-store";
 import type { InboxDetailActionHandlers } from "./inbox-detail-task";
 import {
 	formatInboxDuration,
@@ -44,18 +45,19 @@ export function InboxDetailRequest({
 	readonly item: InboxRequestItem;
 	readonly kindFilter: InboxKindFilter;
 	readonly nowMs: number;
-	readonly onAnswered: () => void;
+	readonly onAnswered: (answeredId: string) => void;
 } & InboxDetailActionHandlers) {
 	const toast = useToast();
 	const { disconnected } = useConnection();
 	const invalidateInbox = useInvalidateInbox();
-	const [reason, setReason] = useState("");
+	const draftKey = `request-reason:${item.id}`;
+	const [reason, setReason] = useState(() => getTextDraft(draftKey));
 	const [pendingAction, setPendingAction] = useState<"approve" | "reject" | null>(null);
 
 	useEffect(() => {
-		setReason("");
+		setReason(getTextDraft(draftKey));
 		setPendingAction(null);
-	}, [item.id]);
+	}, [draftKey]);
 
 	const respond = useMutation(
 		orpc.admin.requests.respond.mutationOptions({
@@ -72,21 +74,24 @@ export function InboxDetailRequest({
 				if (updated.status === "approved") {
 					toast.success(m.inbox_toast_allowed());
 					setReason("");
+					clearTextDraft(draftKey);
 					await invalidateInbox();
-					onAnswered();
+					onAnswered(item.id);
 					return;
 				}
 				if (updated.status === "rejected") {
 					toast.success(m.inbox_toast_denied());
 					setReason("");
+					clearTextDraft(draftKey);
 					await invalidateInbox();
-					onAnswered();
+					onAnswered(item.id);
 					return;
 				}
 				if (updated.status === "uncertain") {
 					toast.info(m.inbox_request_uncertain());
+					clearTextDraft(draftKey);
 					await invalidateInbox();
-					onAnswered();
+					onAnswered(item.id);
 					return;
 				}
 				toast.error(
@@ -187,10 +192,13 @@ export function InboxDetailRequest({
 			<Field label={m.inbox_request_field_reason()}>
 				<Textarea
 					value={reason}
-					onValueChange={setReason}
+					onValueChange={(next) => {
+						setReason(next);
+						setTextDraft(draftKey, next);
+					}}
 					maxLength={300}
 					placeholder={m.inbox_request_reason_placeholder()}
-					disabled={disconnected || respond.isPending}
+					disabled={respond.isPending}
 				/>
 			</Field>
 
@@ -213,7 +221,11 @@ export function InboxDetailRequest({
 				>
 					{m.inbox_action_reject()}
 				</Button>
-				<InboxShortcutHints showAllow={item.channelConnected} showDeny={item.channelConnected} />
+				<InboxShortcutHints
+					showAllow={item.channelConnected}
+					showDeny={item.channelConnected}
+					allowLabel={m.inbox_hint_approve()}
+				/>
 			</div>
 
 			<ConfirmDialog
@@ -236,6 +248,7 @@ export function InboxDetailRequest({
 						? m.inbox_confirm_reject_button()
 						: m.inbox_confirm_approve_button()
 				}
+				confirmDisabled={disconnected}
 				tone={pendingAction === "reject" ? "danger" : "primary"}
 				loading={respond.isPending}
 				onConfirm={async () => {

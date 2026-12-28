@@ -33,7 +33,7 @@ export function InboxDetailUpgrade({
 	readonly item: InboxUpgradeItem;
 	readonly kindFilter: InboxKindFilter;
 	readonly nowMs: number;
-	readonly onAnswered: () => void;
+	readonly onAnswered: (answeredId: string) => void;
 } & InboxDetailActionHandlers) {
 	const toast = useToast();
 	const { disconnected } = useConnection();
@@ -55,7 +55,7 @@ export function InboxDetailUpgrade({
 				toast.success(m.inbox_toast_upgrade_started());
 				setConfirmOpen(false);
 				await invalidateInbox();
-				onAnswered();
+				onAnswered(item.id);
 			},
 		}),
 	);
@@ -122,6 +122,7 @@ export function InboxDetailUpgrade({
 				title={m.inbox_confirm_upgrade_title({ version: item.upgrade.targetVersion })}
 				description={m.inbox_confirm_upgrade_body()}
 				confirmLabel={m.inbox_action_upgrade_restart()}
+				confirmDisabled={disconnected}
 				tone="primary"
 				loading={finalize.isPending}
 				onConfirm={async () => {

@@ -510,7 +510,7 @@ describe("CommandPalette", () => {
 		expect(resolvePaletteHighlight([], "set-1", true)).toBeNull();
 	});
 
-	test("renders empty state when nothing matches query", () => {
+	test("renders empty state when nothing matches query and hides it while loading (S2)", () => {
 		const html = renderToString(
 			<CommandPalette
 				open
@@ -524,5 +524,17 @@ describe("CommandPalette", () => {
 		expect(html).toContain("max-w-palette");
 		expect(html).toContain("No results for “nonexistent”");
 		expect(html).toContain("Actions for selection");
+
+		const loadingHtml = renderToString(
+			<CommandPalette
+				open
+				loading
+				onOpenChange={() => {}}
+				query="nonexistent"
+				onQueryChange={() => {}}
+				items={[]}
+			/>,
+		);
+		expect(loadingHtml).not.toContain("No results for “nonexistent”");
 	});
 });
