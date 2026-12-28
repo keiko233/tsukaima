@@ -14,6 +14,7 @@ mock.module("@/paraglide/messages", () => ({
 }));
 
 const {
+	afterAnswerItemId,
 	compareInboxItemsInGroup,
 	countInboxKinds,
 	extractCommandString,
@@ -21,10 +22,14 @@ const {
 	formatArgsBlock,
 	formatInboxDuration,
 	formatInboxTime,
+	goalEventLabel,
 	isCompactCardEligible,
+	isEditableTarget,
+	memoryKindLabel,
 	nextOpenItemId,
 	parseInboxKindSearch,
 	partitionInboxItems,
+	resolveGoalLead,
 	splitLeadParagraphs,
 } = await import("./inbox-helpers");
 
@@ -163,20 +168,70 @@ describe("inbox helpers", () => {
 		expect(isCompactCardEligible(request)).toBe(false);
 	});
 
-	test("computes nextOpenItemId deterministically", () => {
+	test("J stops at the last item (B13) while afterAnswer selects next then previous (B8)", () => {
 		const a = makeTask({ id: "task:tsk_aaaaaaaaaaaa" });
 		const b = makeTask({ id: "task:tsk_bbbbbbbbbbbb" });
 		const c = makeTask({ id: "task:tsk_cccccccccccc" });
 		expect(nextOpenItemId([a, b, c], a.id)).toBe(b.id);
-		expect(nextOpenItemId([a, b, c], c.id)).toBe(b.id);
+		expect(nextOpenItemId([a, b, c], b.id)).toBe(c.id);
+		expect(nextOpenItemId([a, b, c], c.id)).toBeNull();
 		expect(nextOpenItemId([a], a.id)).toBeNull();
 		expect(nextOpenItemId([], a.id)).toBeNull();
+
+		expect(afterAnswerItemId([a, b, c], a.id)).toBe(b.id);
+		expect(afterAnswerItemId([a, b, c], b.id)).toBe(c.id);
+		expect(afterAnswerItemId([a, b, c], c.id)).toBe(b.id);
+		expect(afterAnswerItemId([a], a.id)).toBeNull();
 	});
 
-	test("formats durations, times, command blocks, and lead paragraphs", () => {
-		expect(formatInboxDuration(18_000)).toContain("18");
-		expect(formatInboxDuration(180_000)).toContain("3");
-		expect(formatInboxDuration(562_000)).toContain("22");
+	test("blocks shortcuts inside form control roles as well as inputs (B2)", () => {
+		const makeTarget = (tagName: string, role?: string, contentEditable = false) => ({
+			closest: (selector: string) => (role && selector.includes(`role="${role}"`) ? {} : null),
+			isContentEditable: contentEditable,
+			tagName,
+		});
+		expect(isEditableTarget(makeTarget("INPUT") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("TEXTAREA") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("SELECT") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("BUTTON", "radio") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("BUTTON", "checkbox") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("BUTTON", "combobox") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("BUTTON", "switch") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("DIV", "listbox") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeTarget("DIV", undefined, true) as unknown as EventTarget)).toBe(
+			true,
+		);
+		expect(isEditableTarget(makeTarget("BUTTON") as unknown as EventTarget)).toBe(false);
+	});
+
+	test("skips blank goal reasons (B3) and localizes goal events and memory kinds (B4)", () => {
+		const baseGoal = {
+			checkpoint: { lastReason: "   ", sideEffectPending: false },
+			failureReason: "",
+		} as Parameters<typeof resolveGoalLead>[0];
+		expect(resolveGoalLead(baseGoal)).toBe("inbox_goal_default_lead");
+		expect(
+			resolveGoalLead({
+				...baseGoal,
+				checkpoint: { lastReason: "Waiting on user", sideEffectPending: false },
+			}),
+		).toBe("Waiting on user");
+		expect(resolveGoalLead({ ...baseGoal, failureReason: "Step timed out" })).toBe(
+			"Step timed out",
+		);
+		expect(goalEventLabel("human_intervened")).toBe("inbox_goal_event_human_intervened");
+		expect(goalEventLabel("budget_exhausted")).toBe("inbox_goal_event_budget_exhausted");
+		expect(memoryKindLabel("preference")).toBe("inbox_memory_kind_preference");
+		expect(memoryKindLabel("custom_kind")).toBe("custom_kind");
+	});
+
+	test("formats durations in seconds, whole minutes, and hours+minutes (B15, P-IN-20)", () => {
+		expect(formatInboxDuration(18_000)).toBe('inbox_duration_seconds({"seconds":18})');
+		expect(formatInboxDuration(180_000)).toBe('inbox_duration_minutes({"minutes":3})');
+		expect(formatInboxDuration(562_000)).toBe('inbox_duration_minutes({"minutes":9})');
+		expect(formatInboxDuration(3_720_000)).toBe(
+			'inbox_duration_hours_minutes({"hours":1,"minutes":2})',
+		);
 		const now = Date.parse("2026-12-28T15:00:00");
 		expect(formatInboxTime(new Date(now - 60_000).toISOString(), now, "en")).toMatch(
 			/\d{2}:\d{2}/u,

@@ -363,7 +363,9 @@ test.describe("v2 inbox desktop", () => {
 		await expect(page.getByText("1 memory to review")).toHaveCount(0);
 	});
 
-	test("shows empty, error, partial failure, and vanished states cleanly", async ({ page }) => {
+	test("shows single error, empty, partial failure, and vanished states cleanly (B16)", async ({
+		page,
+	}) => {
 		const stack = await readStackRuntime();
 		await mockInboxFeed(page, { failedSources: ["goal"], handled: [], items: [] });
 		await openAuthenticatedPage(page, "/inbox");
@@ -371,11 +373,271 @@ test.describe("v2 inbox desktop", () => {
 		await setTheme(page, "light");
 		await page.reload();
 
-		await expect(page.getByText("Some sources could not load")).toBeVisible();
-		await expect(page.getByText("Nothing needs you right now")).toBeVisible();
+		const main = page.getByRole("main");
+		await expect(main.getByText("Some sources could not load")).toBeVisible();
+		await expect(page.getByText("Nothing needs you right now")).toHaveCount(0);
 
+		// Empty feed: single EmptyState in main only.
+		await page.route("**/rpc/admin/inbox/list", async (route: Route) => {
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: { failedSources: [], handled: [], items: [] } },
+				status: 200,
+			});
+		});
+		await page.reload();
+		await expect(page.getByText("Nothing needs you right now")).toHaveCount(1);
+		await expect(main.getByText("Nothing needs you right now")).toBeVisible();
+
+		// Failed feed: single ErrorState in main and no 0 counts on chips.
+		await page.route("**/rpc/admin/inbox/list", async (route: Route) => {
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: { code: "INTERNAL_SERVER_ERROR", message: "Feed down" } },
+				status: 500,
+			});
+		});
+		await page.reload();
+		await expect(page.getByText("Could not load Inbox")).toHaveCount(1);
+		await expect(main.getByText("Could not load Inbox")).toBeVisible();
+		await expect(page.getByRole("button", { name: /^All$/u })).toBeVisible();
+
+		// Vanished item state.
+		await page.route("**/rpc/admin/inbox/list", async (route: Route) => {
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: { failedSources: [], handled: [], items: [] } },
+				status: 200,
+			});
+		});
 		await page.goto(new URL("/inbox/task:tsk_missing000000", stack.webUrl).toString());
 		await expect(page.getByText("This item has already been handled")).toBeVisible();
+	});
+
+	test("guards held A key, 500ms cooldown, select placeholder, focus, drafts, and J stop (B1, B2, B5, B6, B8, B12, B13, B17)", async ({
+		page,
+	}) => {
+		const stack = await readStackRuntime();
+		const now = new Date();
+		const supplyCalls: unknown[] = [];
+		const baseItems = buildSyntheticFeed(now.toISOString()).items.filter(
+			(item) => item.id !== "voice:appr_expired_1",
+		);
+		const longEnumTask = {
+			argsSummary: {},
+			blocking: true,
+			context: {
+				chatTitle: "Enum chat",
+				sessionId: "s-enum",
+				sessionTitle: "Main",
+				surface: "chat",
+			},
+			expiresAt: null,
+			id: "task:tsk_333333333333",
+			inputRequest: {
+				kind: "elicitation",
+				prompt: "Pick a target option.",
+				schema: {
+					properties: {
+						label: { title: "Label", type: "string" },
+						option: {
+							enum: ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"],
+							title: "Target option",
+							type: "string",
+						},
+					},
+					required: ["label", "option"],
+					type: "object",
+				},
+			},
+			kind: "request",
+			originRunId: null,
+			ownerSessionId: "s-enum",
+			resumable: true,
+			sideEffect: "read_only",
+			since: new Date(now.getTime() - 1_000).toISOString(),
+			source: "task",
+			taskId: "tsk_333333333333",
+			toolName: "choose_option",
+		};
+		const feed = { failedSources: [], handled: [], items: [...baseItems, longEnumTask] };
+		await mockInboxFeed(page, feed);
+		await page.route("**/rpc/admin/tasks/supplyInput", async (route: Route) => {
+			supplyCalls.push(route.request().postDataJSON());
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: { ok: true } },
+				status: 200,
+			});
+		});
+
+		await openAuthenticatedPage(page, "/inbox/task:tsk_333333333333");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		// B5: empty Select shows placeholder.
+		await expect(page.getByText("Choose an option")).toBeVisible();
+		// B6: blocked send focuses the first invalid field (Label).
+		await page.getByRole("button", { name: "Send answer" }).click();
+		await expect(page.getByLabel(/Label/u)).toBeFocused();
+		// B12: draft persists across switching items.
+		await page.getByLabel(/Label/u).fill("Keep me");
+		await page.getByRole("link", { name: /Wants to run shell_exec/u }).click();
+		await expect(page).toHaveURL(/tsk_111111111111/u);
+		await page.getByRole("link", { name: /choose_option/u }).click();
+		await expect(page.getByLabel(/Label/u)).toHaveValue("Keep me");
+
+		// B1: held A (repeat: true) does not approve.
+		await page.getByRole("link", { name: /Wants to run shell_exec/u }).click();
+		await expect(page).toHaveURL(/tsk_111111111111/u);
+		await page.evaluate(() => {
+			window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", repeat: true }));
+		});
+		expect(supplyCalls.length).toBe(0);
+
+		// B8: answering item 1 selects item after it in list order.
+		await page.keyboard.press("a");
+		await expect.poll(() => supplyCalls.length).toBe(1);
+		await expect(page).toHaveURL(/tsk_222222222222/u);
+		// B1: A/D within 500ms after auto-advance must be ignored.
+		await page.keyboard.press("d");
+		expect(supplyCalls.length).toBe(1);
+
+		// B13: J stops at the last item.
+		await page.goto(new URL("/inbox/memory:pending", stack.webUrl).toString());
+		await expect(page).toHaveURL(/memory(%3A|:)pending/u);
+		await page.keyboard.press("j");
+		await expect(page).toHaveURL(/memory(%3A|:)pending/u);
+	});
+
+	test("renders localized goal events, Pause toast action, and matching hints (B3, B4, B17, B18)", async ({
+		page,
+	}) => {
+		const nowIso = new Date().toISOString();
+		const pausedCalls: unknown[] = [];
+		const goalItem = {
+			blocking: true,
+			context: {
+				chatTitle: "Goal chat",
+				sessionId: "s-goal",
+				sessionTitle: "Goal",
+				surface: "goal",
+			},
+			expiresAt: null,
+			goal: {
+				activeExecutionId: null,
+				activeJobId: null,
+				adapterKind: "device",
+				allowedCapabilities: [],
+				budget: {
+					maxActions: 10,
+					maxConsecutiveFailures: 3,
+					maxIdleMs: 600_000,
+					maxModelTurns: 10,
+					maxWallTimeMs: 600_000,
+				},
+				checklist: [],
+				checkpoint: { lastReason: "   ", sideEffectPending: false },
+				constraints: [],
+				createdAt: nowIso,
+				durableConversationId: "dc-1",
+				failureReason: "",
+				id: "goal-1",
+				lastHeartbeatAt: null,
+				nextRunAt: null,
+				notebookKey: null,
+				notificationState: { lastNotifiedEventSeq: 0, terminalNotified: false },
+				objective: "Finish check",
+				originChatKind: null,
+				ownerDisplayName: null,
+				ownerIsAdmin: true,
+				ownerPlatformId: null,
+				ownerUserId: null,
+				parentChatObjectId: null,
+				parentSessionId: null,
+				sessionId: "s-goal",
+				stage: "run",
+				status: "needs_attention",
+				stopPolicy: {
+					mode: "complete_when_done",
+					onBudgetExhausted: "pause",
+					pauseOnHumanTakeover: true,
+				},
+				summary: null,
+				targetId: null,
+				title: "Nightly check",
+				updatedAt: nowIso,
+				usage: {
+					actions: 0,
+					consecutiveFailures: 0,
+					estimatedCostUsd: 0,
+					fastPathSteps: 0,
+					fastPathTurns: 0,
+					modelTurns: 0,
+					stagnantObservations: 0,
+					toolCalls: 0,
+					wallTimeMs: 0,
+				},
+				version: 1,
+			},
+			id: "goal:goal-1",
+			kind: "request",
+			since: nowIso,
+			source: "goal",
+		};
+		await mockInboxFeed(page, { failedSources: [], handled: [], items: [goalItem] });
+		await page.route("**/rpc/admin/goals/events", async (route: Route) => {
+			await route.fulfill({
+				contentType: "application/json",
+				json: {
+					json: [
+						{
+							actorId: null,
+							actorKind: "system",
+							createdAt: nowIso,
+							eventType: "human_intervened",
+							goalId: "goal-1",
+							id: "ev-1",
+							idempotencyKey: null,
+							payload: {},
+							seq: 1,
+						},
+					],
+				},
+				status: 200,
+			});
+		});
+		await page.route("**/rpc/admin/goals/resume", async (route: Route) => {
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: goalItem.goal },
+				status: 200,
+			});
+		});
+		await page.route("**/rpc/admin/goals/pause", async (route: Route) => {
+			pausedCalls.push(route.request().postDataJSON());
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: goalItem.goal },
+				status: 200,
+			});
+		});
+
+		await openAuthenticatedPage(page, "/inbox/goal:goal-1");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		await expect(page.getByText("It needs a look.")).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Recent steps" })).toBeVisible();
+		await expect(page.getByText("Human stepped in")).toBeVisible();
+
+		await page.getByRole("button", { name: "Resume goal" }).click();
+		await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+		await page.getByRole("button", { name: "Pause" }).click();
+		await expect.poll(() => pausedCalls.length).toBe(1);
 	});
 
 	test("approves and undoes a real pending memory without touching other pending memories (P-IN-18)", async ({
@@ -495,5 +757,40 @@ test.describe("v2 inbox compact (390px touch)", () => {
 		expect((allowBox?.x ?? 0) + (allowBox?.width ?? 0)).toBeLessThanOrEqual(390);
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 		await maybeShot(page, "inbox-mobile-en-light.png");
+	});
+
+	test("counts down a voice compact card and drops its buttons at 0 (B9, P-IN-16)", async ({
+		page,
+	}) => {
+		const nowMs = Date.now();
+		const voiceItem = {
+			approvalId: "appr_countdown_1",
+			blocking: true,
+			call: {
+				arguments: { intentSummary: "Tap confirm", referenceFrameSeq: 4, steps: [] },
+				toolName: "realtime_device_act",
+			},
+			context: { chatTitle: null, sessionId: null, sessionTitle: null, surface: null },
+			expiresAt: new Date(nowMs + 2_200).toISOString(),
+			id: "voice:appr_countdown_1",
+			kind: "approval",
+			realtimeSessionId: "rtc_000000000000000000000002",
+			since: new Date(nowMs - 5_000).toISOString(),
+			source: "voice",
+		};
+		await mockInboxFeed(page, { failedSources: [], handled: [], items: [voiceItem] });
+
+		await openAuthenticatedPage(page, "/inbox");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		await expect(page.getByText(/\ds left/u)).toBeVisible();
+		await expect(page.getByRole("button", { name: "Allow" })).toBeVisible();
+		await expect(page.getByText("Expired; the call will ask again")).toBeVisible({
+			timeout: 6_000,
+		});
+		await expect(page.getByRole("button", { name: "Allow" })).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "Deny" })).toHaveCount(0);
 	});
 });
