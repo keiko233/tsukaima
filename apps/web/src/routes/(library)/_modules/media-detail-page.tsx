@@ -90,6 +90,7 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 			) {
 				return;
 			}
+			// ui-drift-allow F-DR-06: querying open overlay roles for keyboard guard, not declaring roles
 			if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null) {
 				return;
 			}

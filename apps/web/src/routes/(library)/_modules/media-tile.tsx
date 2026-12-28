@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, FileText, ImageOff, Music2, Play, Star } from "lucide-react";
+import { FileText, ImageOff, Music2, Play, Star } from "lucide-react";
 import { useRef, useState, type MouseEvent } from "react";
 import type { MediaItemSummary } from "@tsukaima/contracts";
-import { Checkbox } from "@tsukaima/ui";
+import { Button, Checkbox } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
@@ -61,19 +61,15 @@ export function MediaTile({
 	};
 
 	return (
-		<article
-			className={cn(
-				"group relative flex min-w-0 flex-col gap-1.5",
-			)}
-		>
+		<article className="group relative flex min-w-0 flex-col gap-1.5">
 			<div
 				className={cn(
 					"relative aspect-[4/3] w-full overflow-hidden rounded-lg border bg-sunk transition-colors duration-120",
 					selected ? "border-accent-ink ring-2 ring-accent-ink" : "border-border",
 				)}
 			>
-				<button
-					type="button"
+				<Button
+					variant="ghost"
 					onClick={handleClick}
 					onKeyDown={(event) => {
 						if (event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -94,7 +90,7 @@ export function MediaTile({
 					onPointerCancel={clearLongPress}
 					onPointerLeave={clearLongPress}
 					aria-label={title}
-					className="flex size-full items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+					className="size-full rounded-none border-0 p-0"
 				>
 					{broken ? (
 						<div className="flex flex-col items-center gap-1 text-muted-foreground">
@@ -124,7 +120,7 @@ export function MediaTile({
 					) : (
 						<FileText aria-hidden="true" className="size-8 text-muted-foreground" />
 					)}
-				</button>
+				</Button>
 
 				<div
 					className={cn(
@@ -134,26 +130,11 @@ export function MediaTile({
 							: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-0",
 					)}
 				>
-					{selected ? (
-						<button
-							type="button"
-							aria-label={m.library_media_select_item({ name: title })}
-							aria-pressed="true"
-							onClick={(event) => {
-								event.stopPropagation();
-								onToggleSelect(event.shiftKey);
-							}}
-							className="flex size-4 items-center justify-center rounded-sm bg-accent-ink text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-						>
-							<Check aria-hidden="true" className="size-3" />
-						</button>
-					) : (
-						<Checkbox
-							checked={false}
-							onCheckedChange={() => onToggleSelect(false)}
-							aria-label={m.library_media_select_item({ name: title })}
-						/>
-					)}
+					<Checkbox
+						checked={selected}
+						onCheckedChange={() => onToggleSelect(false)}
+						aria-label={m.library_media_select_item({ name: title })}
+					/>
 				</div>
 
 				{item.favorite ? (
@@ -179,13 +160,14 @@ export function MediaTile({
 
 			{compact ? null : (
 				<div className="flex min-w-0 flex-col px-0.5">
-					<button
-						type="button"
+					<Button
+						variant="ghost"
+						size="sm"
 						onClick={onOpen}
-						className="truncate text-left text-sm font-medium text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+						className="h-auto justify-start truncate border-0 p-0 text-left font-medium text-ink"
 					>
-						{title}
-					</button>
+						<span className="truncate">{title}</span>
+					</Button>
 					<span className="truncate text-xs text-muted-foreground">
 						{sourceText} · {timeText}
 					</span>
