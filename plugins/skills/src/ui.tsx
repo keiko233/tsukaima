@@ -12,6 +12,8 @@ import {
 	PluginPage,
 	PluginSection,
 	StatGrid,
+	StatusBadge,
+	Tag,
 	definePluginUi,
 	usePluginI18n,
 	usePluginPanel,
@@ -56,25 +58,25 @@ function SkillRow({
 }) {
 	const metadata = Object.entries(skill.metadata ?? {});
 	return (
-		<Disclosure className="border-t border-border">
+		<Disclosure className="border-t border-border px-4 first:border-t-0">
 			<DisclosureTrigger>
-				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
-					<span className="font-mono">{skill.name}</span>
+				<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-base">
+					<span className="font-mono text-sm font-medium text-ink">{skill.name}</span>
 					{skill.category === undefined ? null : (
-						<span className="font-mono text-xs text-muted-foreground">{skill.category}</span>
+						<Tag mono>{skill.category}</Tag>
 					)}
-					<span className="text-xs text-muted-foreground">{scopeLabel}</span>
+					<Tag>{scopeLabel}</Tag>
 					{skill.usage?.authoredBy === "agent" ? (
-						<span className="text-xs text-muted-foreground">{agentBadge}</span>
+						<Tag>{agentBadge}</Tag>
 					) : null}
 					{skill.usage?.stale === true ? (
-						<span className="text-xs text-warning">{staleBadge}</span>
+						<StatusBadge state="unknown" label={staleBadge} />
 					) : null}
 					{usageLabel === undefined ? null : (
 						<span className="text-xs tabular-nums text-muted-foreground">{usageLabel}</span>
 					)}
 					{skill.enabled ? null : (
-						<span className="text-xs text-muted-foreground">{disabledLabel}</span>
+						<Tag>{disabledLabel}</Tag>
 					)}
 					<span className="min-w-0 truncate text-xs text-muted-foreground">
 						{skill.description}
@@ -82,7 +84,7 @@ function SkillRow({
 				</span>
 			</DisclosureTrigger>
 			<DisclosurePanel>
-			<div className="space-y-3">
+			<div className="space-y-3 pb-3">
 				<p className="text-xs text-muted-foreground">{skill.description}</p>
 				{metadata.length === 0 ? null : (
 					<dl className="text-xs">
@@ -184,7 +186,7 @@ function SkillsPanel() {
 	return (
 		<PluginPage
 			actions={
-				<Button disabled={busy} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void rescan()}>
+				<Button loading={busy} leadingIcon={<RefreshCw />} size="sm" variant="secondary" onClick={() => void rescan()}>
 					{t.t("rescan")}
 				</Button>
 			}
@@ -192,14 +194,18 @@ function SkillsPanel() {
 			title={t.t("panel_skills")}
 		>
 			{roots === 0 ? <Alert tone="warning">{t.t("no_paths_hint")}</Alert> : null}
-			<StatGrid
-				items={[
-					{ label: t.t("skills"), value: skills.length },
-					{ label: t.t("enabled"), value: enabled },
-					{ label: t.t("roots"), value: roots },
-					{ label: t.t("diagnostics"), value: diagnostics.length },
-				]}
-			/>
+			<PluginSection>
+				<div className="p-4">
+					<StatGrid
+						items={[
+							{ label: t.t("skills"), value: skills.length },
+							{ label: t.t("enabled"), value: enabled },
+							{ label: t.t("roots"), value: roots },
+							{ label: t.t("diagnostics"), value: diagnostics.length },
+						]}
+					/>
+				</div>
+			</PluginSection>
 			<PluginSection title={t.t("skills")}>
 				{skills.length === 0 ? (
 					<EmptyState
@@ -234,7 +240,7 @@ function SkillsPanel() {
 			</PluginSection>
 			{diagnostics.length === 0 ? null : (
 				<PluginSection title={t.t("diagnostics")}>
-					<ul className="text-xs">
+					<ul className="px-4 text-xs">
 						{diagnostics.map((diagnostic) => (
 							<li
 								className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border py-1.5 text-muted-foreground last:border-b-0"
