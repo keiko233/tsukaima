@@ -20,9 +20,11 @@ export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: 
 
 	const handleNavigate = useCallback(
 		(panelId: string, view?: string) => {
+			// Push a history entry when entering or leaving a sub-view so browser Back returns cleanly.
+			const pushHistory = view !== search.view;
 			if (pluginIdOverride === "sticker-meme") {
 				void navigate({
-					replace: true,
+					replace: !pushHistory,
 					search: {
 						panel: panelId,
 						...(view === undefined ? {} : { view }),
@@ -33,7 +35,7 @@ export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: 
 			}
 			void navigate({
 				params: { pluginId },
-				replace: true,
+				replace: !pushHistory,
 				search: {
 					panel: panelId,
 					...(view === undefined ? {} : { view }),
@@ -41,7 +43,7 @@ export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: 
 				to: "/plugins/$pluginId",
 			});
 		},
-		[navigate, pluginId, pluginIdOverride],
+		[navigate, pluginId, pluginIdOverride, search.view],
 	);
 
 	const handlePanelChange = useCallback(
@@ -53,22 +55,23 @@ export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: 
 
 	const handleSubViewChange = useCallback(
 		(view: string | undefined) => {
+			const pushHistory = view !== search.view;
 			const nextSearch = {
 				...(search.panel === undefined ? {} : { panel: search.panel }),
 				...(view === undefined ? {} : { view }),
 			};
 			if (pluginIdOverride === "sticker-meme") {
-				void navigate({ replace: true, search: nextSearch, to: "/library/stickers" });
+				void navigate({ replace: !pushHistory, search: nextSearch, to: "/library/stickers" });
 				return;
 			}
 			void navigate({
 				params: { pluginId },
-				replace: true,
+				replace: !pushHistory,
 				search: nextSearch,
 				to: "/plugins/$pluginId",
 			});
 		},
-		[navigate, pluginId, pluginIdOverride, search.panel],
+		[navigate, pluginId, pluginIdOverride, search.panel, search.view],
 	);
 
 	if (pluginsQuery.isPending) {

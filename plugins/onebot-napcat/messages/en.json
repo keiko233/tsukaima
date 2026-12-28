@@ -16,6 +16,7 @@
 	"reconnects": "Reconnects",
 	"endpoint": "Endpoint",
 	"reconnect": "Reconnect now",
+	"go_configure": "Configure",
 	"reconnect_started": "Reconnect started",
 	"reconnect_failed": "Reconnect failed",
 	"status_connected": "Connected to NapCat",

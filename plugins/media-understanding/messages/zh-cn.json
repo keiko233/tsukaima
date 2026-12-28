@@ -3,6 +3,7 @@
 	"plugin_summary": "替对话模型看图片、视频和听语音",
 	"plugin_description": "当会话模型无法读取视频、音频或图片时，把分析委托给能够读取它们的模型。",
 	"status_line_no_modalities": "先开启至少一种模态（图片、视频或音频）",
+	"status_line_no_models": "先启用一个支持图片、视频或音频理解的模型",
 	"metric_activeModalities": "已启用模态",
 	"metric_maxVideoFrames": "视频关键帧数",
 	"on_label": "开启",

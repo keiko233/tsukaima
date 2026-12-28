@@ -3,6 +3,7 @@
 	"plugin_summary": "Reads images, video and audio for the chat model",
 	"plugin_description": "Delegate analysis of video, audio, and images to a model that can read them when the conversation model cannot.",
 	"status_line_no_modalities": "Enable at least one modality (image, video, or audio)",
+	"status_line_no_models": "Enable a model that can read images, video, or audio first",
 	"metric_activeModalities": "Active modalities",
 	"metric_maxVideoFrames": "Keyframes per video",
 	"on_label": "On",

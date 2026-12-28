@@ -31,6 +31,22 @@ export interface MediaUnderstandingSnapshot {
 	readonly models: Readonly<Record<MediaModality, readonly MediaModelOption[]>>;
 }
 
+export function capableModelsForModality<
+	T extends { readonly capabilities: readonly string[]; readonly input?: readonly string[] },
+>(catalog: readonly T[], modality: MediaModality): T[] {
+	return catalog.filter((model) => {
+		if (modality === "video") {
+			return (
+				model.capabilities.includes(MODEL_CAPABILITIES.videoInput) ||
+				model.input?.includes("video") === true
+			);
+		}
+		return MODALITY_CAPABILITIES[modality].some((capability) =>
+			model.capabilities.includes(capability),
+		);
+	});
+}
+
 /** WebUI procedures for the plugin page. Every method is read-only. */
 export function registerMediaUnderstandingRpc(
 	context: PluginContext,
@@ -53,23 +69,11 @@ export function registerMediaUnderstandingRpc(
 	context.rpc.register("snapshot", async (): Promise<MediaUnderstandingSnapshot> => {
 		const catalog = await context.models.listModels().catch(() => []);
 		const optionsFor = (modality: MediaModality): readonly MediaModelOption[] =>
-			catalog
-				.filter((model) => {
-					if (modality === "video") {
-						return (
-							model.capabilities.includes(MODEL_CAPABILITIES.videoInput) ||
-							model.input?.includes("video") === true
-						);
-					}
-					return MODALITY_CAPABILITIES[modality].some((capability) =>
-						model.capabilities.includes(capability),
-					);
-				})
-				.map((model) => ({
-					id: model.id,
-					...(model.name === undefined ? {} : { name: model.name }),
-					providerId: model.providerId,
-				}));
+			capableModelsForModality(catalog, modality).map((model) => ({
+				id: model.id,
+				...(model.name === undefined ? {} : { name: model.name }),
+				providerId: model.providerId,
+			}));
 		const models: Record<MediaModality, readonly MediaModelOption[]> = {
 			audio: optionsFor("audio"),
 			image: optionsFor("image"),

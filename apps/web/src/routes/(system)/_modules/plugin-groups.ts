@@ -244,7 +244,9 @@ export function pluginStatusPresentation(plugin: PluginRow): StatusPresentation 
 			return { state: "wait", label: m.plugins_badge_signin_needed() };
 		case "disabled":
 		case "status_disabled":
-			return { state: "off", label: m.plugins_badge_off() };
+			return plugin.id === "proactive-scheduler"
+				? null
+				: { state: "off", label: m.plugins_badge_off() };
 		case "candidates_pending":
 			return {
 				state: "wait",
@@ -276,11 +278,13 @@ export function pluginStatusPresentation(plugin: PluginRow): StatusPresentation 
 		case "ready":
 		case "status_ready":
 		case "status_configured":
-			return { state: "on", label: m.plugins_badge_ready() };
+			return plugin.id === "acp" ? { state: "on", label: m.plugins_badge_ready() } : null;
 		default:
 			if (status.level === "error") return { state: "bad", label: m.plugins_badge_failed() };
 			if (status.level === "warning") return { state: "wait", label: m.plugins_status_warning() };
-			if (status.level === "ok") return { state: "on", label: m.plugins_badge_ready() };
+			if (status.level === "ok") {
+				return plugin.id === "acp" ? { state: "on", label: m.plugins_badge_ready() } : null;
+			}
 			return null;
 	}
 }
@@ -360,6 +364,7 @@ export function pluginListLine(plugin: PluginRow, bound?: PluginI18n | null): st
 			}
 			return summary;
 		case "proactive-scheduler":
+			if (code === "disabled") return text("status_line_disabled") ?? summary;
 			if (code === "host_requirements_missing") {
 				return text("status_line_host_missing") ?? summary;
 			}
@@ -405,6 +410,7 @@ export function pluginListLine(plugin: PluginRow, bound?: PluginI18n | null): st
 			return summary;
 		case "media-understanding":
 			if (code === "no_modalities") return text("status_line_no_modalities") ?? summary;
+			if (code === "status_no_models") return text("status_line_no_models") ?? summary;
 			return summary;
 		case "device-control":
 			if (code === "status_connected") {

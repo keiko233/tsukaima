@@ -190,19 +190,32 @@ describe("plugin status badges and attention count (P-PL-22)", () => {
 			id: "skills",
 			status: { code: "ready", level: "ok", updatedAt: now },
 		});
-		expect(pluginStatusPresentation(skillsReady)).toEqual({
+		expect(pluginStatusPresentation(skillsReady)).toBeNull();
+
+		const acpReady = makePluginRow({
+			id: "acp",
+			status: { code: "status_configured", level: "ok", updatedAt: now },
+		});
+		expect(pluginStatusPresentation(acpReady)).toEqual({
 			label: "plugins_badge_ready",
 			state: "on",
 		});
+
+		const mediaNoModel = makePluginRow({
+			id: "media-understanding",
+			status: { code: "status_no_models", level: "warning", updatedAt: now },
+		});
+		expect(pluginStatusPresentation(mediaNoModel)).toEqual({
+			label: "plugins_badge_needs_model",
+			state: "wait",
+		});
+		expect(pluginNeedsAttention(mediaNoModel)).toBe(true);
 
 		const proactiveOff = makePluginRow({
 			id: "proactive-scheduler",
 			status: { code: "disabled", level: "warning", updatedAt: now },
 		});
-		expect(pluginStatusPresentation(proactiveOff)).toEqual({
-			label: "plugins_badge_off",
-			state: "off",
-		});
+		expect(pluginStatusPresentation(proactiveOff)).toBeNull();
 		expect(pluginNeedsAttention(proactiveOff)).toBe(false);
 
 		const imageNoModel = makePluginRow({

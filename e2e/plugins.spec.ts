@@ -4,7 +4,7 @@ import { readStackRuntime } from "./stack.ts";
 
 const BUILTIN_PLUGINS = [
 	{
-		control: "Reconnect now",
+		control: "Configure",
 		id: "onebot-napcat",
 		name: "OneBot",
 	},

@@ -11,8 +11,20 @@ export const proactiveSchedulerManifest: PluginManifest = pluginManifestSchema.p
 	apiVersion: "1",
 	configSchema: {
 		properties: {
-			maxPromptChars: { type: "integer" },
-			tickIntervalMs: { type: "integer" },
+			maxPromptChars: {
+				description: "Maximum length of a proactive message prompt (characters).",
+				descriptionKey: "config_max_prompt_chars_hint",
+				title: "Max prompt length (characters)",
+				titleKey: "config_max_prompt_chars",
+				type: "integer",
+			},
+			tickIntervalMs: {
+				description: "How often pending proactive tasks are checked (milliseconds).",
+				descriptionKey: "config_tick_interval_ms_hint",
+				title: "Check interval (ms)",
+				titleKey: "config_tick_interval_ms",
+				type: "integer",
+			},
 		},
 		type: "object",
 	},
