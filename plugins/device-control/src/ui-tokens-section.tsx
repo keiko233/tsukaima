@@ -11,6 +11,7 @@ import {
 	SettingsGroup,
 	Table,
 	Tag,
+	usePluginConnection,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -33,6 +34,7 @@ export function DeviceTokensSection(props: {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
+	const disconnected = usePluginConnection()?.disconnected === true;
 	const [tokens, setTokens] = useState<readonly MachineTokenSummary[]>([]);
 	const [nameDraft, setNameDraft] = useState("");
 	const [issuing, setIssuing] = useState(false);
@@ -125,7 +127,7 @@ export function DeviceTokensSection(props: {
 							</Field>
 						</div>
 						<Button
-							disabled={issuing || nameDraft.trim().length === 0}
+							disabled={disconnected || issuing || nameDraft.trim().length === 0}
 							leadingIcon={<KeyRound />}
 							loading={issuing}
 							size="md"
@@ -204,6 +206,7 @@ export function DeviceTokensSection(props: {
 							align: "end",
 							cell: (tok) => (
 								<Button
+									disabled={disconnected}
 									leadingIcon={<Trash2 />}
 									size="sm"
 									variant="danger"

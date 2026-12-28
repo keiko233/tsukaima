@@ -2,10 +2,13 @@
 
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
 import {
+	Banner,
 	Button,
 	EmptyState,
 	PageHeader,
+	usePluginConnection,
 	usePluginI18n,
+	usePluginInspector,
 	usePluginPanel,
 	usePluginToast,
 	type PageHeaderAction,
@@ -14,6 +17,7 @@ import {
 	ExternalLink,
 	Hand,
 	List,
+	Minimize2,
 	MonitorOff,
 	OctagonX,
 	PanelRight,
@@ -23,14 +27,11 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectedDeviceNodeSummary, DeviceEventRecord } from "./config.ts";
-import { defaultViewerFps } from "./ui-live-viewer.tsx";
 import type { ConsoleStreamFps } from "./ui-console-protocol.ts";
-import {
-	buildTargetState,
-	formatRelativeTime,
-	type OfflineDeviceEntry,
-} from "./ui-device-data.ts";
-import { DeviceInspectorPanel, useWideViewport } from "./ui-device-inspector.tsx";
+import { buildTargetState, formatLastSeen, type OfflineDeviceEntry } from "./ui-device-data.ts";
+import { DeviceInspectorPanel } from "./ui-device-inspector.tsx";
+import { DeviceEmergencyStopButton } from "./ui-emergency-stop-button.tsx";
+import { defaultViewerFps } from "./ui-live-viewer.tsx";
 import { DeviceStageToolbar } from "./ui-stage-toolbar.tsx";
 import { DeviceStageViewport } from "./ui-stage-viewport.tsx";
 import { useTakeoverConsoleSession } from "./ui-takeover-session.tsx";
@@ -43,57 +44,72 @@ const STREAMING_FPS_OPTIONS: readonly ConsoleStreamFps[] = [1, 2, 5, 10, 15, 30,
 function LiveTargetStage(props: {
 	readonly allowedAppsText: string;
 	readonly events: readonly DeviceEventRecord[];
-	readonly inspectorOpen: boolean;
 	readonly node: ConnectedDeviceNodeSummary;
+	readonly onBack?: () => void;
 	readonly onDisconnectNode: (nodeId: string) => void;
 	readonly onEmergencyStop: () => void;
-	readonly onInspectorOpenChange: (open: boolean) => void;
 	readonly onOpenConnections: () => void;
 	readonly onOpenNodesView: () => void;
 	readonly target: DeviceTargetDescriptor;
-	readonly wide: boolean;
 }) {
 	const t = usePluginI18n();
 	const toast = usePluginToast();
+	const connection = usePluginConnection();
+	const inspector = usePluginInspector();
+	const disconnected = connection?.disconnected === true;
 	const {
 		allowedAppsText,
 		events,
-		inspectorOpen,
 		node,
+		onBack,
 		onDisconnectNode,
 		onEmergencyStop,
-		onInspectorOpenChange,
 		onOpenConnections,
 		onOpenNodesView,
 		target,
-		wide,
 	} = props;
 
 	const [takingOver, setTakingOver] = useState(false);
 	const [somOverlay, setSomOverlay] = useState(false);
 	const [fps, setFps] = useState<ConsoleStreamFps>(() => defaultViewerFps());
+	const [isFullscreen, setIsFullscreen] = useState(false);
+	const [fullscreenStopError, setFullscreenStopError] = useState<string | null>(null);
 	const canvasElRef = useRef<HTMLCanvasElement | null>(null);
-	const stageContainerRef = useRef<HTMLDivElement | null>(null);
+	const stageFullscreenRef = useRef<HTMLDivElement | null>(null);
+	const viewportContainerRef = useRef<HTMLDivElement | null>(null);
 
 	useEffect(() => {
 		setTakingOver(false);
 	}, [target.targetId]);
 
+	useEffect(() => {
+		if (disconnected) setTakingOver(false);
+	}, [disconnected]);
+
+	useEffect(() => {
+		if (typeof document === "undefined") return;
+		const onFsChange = () => {
+			setIsFullscreen(document.fullscreenElement === stageFullscreenRef.current);
+		};
+		document.addEventListener("fullscreenchange", onFsChange);
+		return () => document.removeEventListener("fullscreenchange", onFsChange);
+	}, []);
+
 	const session = useTakeoverConsoleSession({
 		fps,
-		interactive: takingOver,
+		interactive: takingOver && !disconnected,
 		somOverlay,
 		targetId: target.targetId,
-		viewOnly: !takingOver,
+		viewOnly: !takingOver || disconnected,
 	});
 
 	const canCapture = target.capabilities.includes("frame.capture");
 	const isAndroid = target.platform === "android";
 	const isStreaming = session.streamMode !== "polling";
 	const fpsOptions = isStreaming ? STREAMING_FPS_OPTIONS : POLLING_FPS_OPTIONS;
-	const state = buildTargetState(target, t, takingOver);
+	const state = buildTargetState(target, t, takingOver && !disconnected);
 	const humanTakeoverActive =
-		takingOver ||
+		(takingOver && !disconnected) ||
 		(target.humanYieldUntilMs !== undefined && target.humanYieldUntilMs > Date.now());
 
 	const metaParts: string[] = [state.actingLabel];
@@ -125,7 +141,7 @@ function LiveTargetStage(props: {
 	};
 
 	const handleFullscreen = () => {
-		const el = stageContainerRef.current;
+		const el = stageFullscreenRef.current;
 		if (el === null) return;
 		if (document.fullscreenElement !== null) void document.exitFullscreen();
 		else void el.requestFullscreen?.();
@@ -139,7 +155,7 @@ function LiveTargetStage(props: {
 
 	const actions: PageHeaderAction[] = [
 		{
-			disabled: !canCapture,
+			disabled: disconnected || !canCapture,
 			icon: <Hand />,
 			id: "takeover",
 			label: takingOver ? t.t("takeover_release") : t.t("takeover_start"),
@@ -153,13 +169,17 @@ function LiveTargetStage(props: {
 			label: t.t("emergency_stop"),
 			onSelect: onEmergencyStop,
 		},
-		{
-			icon: <PanelRight />,
-			id: "inspector-toggle",
-			label: t.t("toolbar_toggle_panel"),
-			onSelect: () => onInspectorOpenChange(!inspectorOpen),
-			pressed: inspectorOpen,
-		},
+		...(inspector !== undefined
+			? [
+					{
+						icon: <PanelRight />,
+						id: "inspector-toggle",
+						label: t.t("toolbar_toggle_panel"),
+						onSelect: inspector.toggle,
+						pressed: inspector.open,
+					},
+				]
+			: []),
 		...(canCapture
 			? [
 					{
@@ -177,6 +197,7 @@ function LiveTargetStage(props: {
 						overflow: true,
 					},
 					{
+						disabled: disconnected,
 						icon: <RefreshCw />,
 						id: "refresh",
 						label: t.t("preview_refresh"),
@@ -196,6 +217,7 @@ function LiveTargetStage(props: {
 			? [
 					{
 						destructive: true,
+						disabled: disconnected,
 						icon: <Unplug />,
 						id: "disconnect-node",
 						label: t.t("disconnect_node"),
@@ -207,19 +229,48 @@ function LiveTargetStage(props: {
 	];
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-			<PageHeader
-				actions={actions}
-				headingLevel={2}
-				meta={metaParts}
-				title={target.label || target.targetId}
-			/>
-			<div className="flex min-h-0 flex-1 overflow-hidden">
-				<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+		<div className="flex min-h-0 flex-1 overflow-hidden">
+			<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+				<PageHeader
+					actions={actions}
+					{...(onBack !== undefined ? { back: { label: t.t("back_to_devices"), onBack } } : {})}
+					headingLevel={1}
+					meta={metaParts}
+					title={target.label || target.targetId}
+				/>
+				<div
+					ref={stageFullscreenRef}
+					className="flex min-h-0 flex-1 flex-col overflow-hidden bg-sunk"
+				>
+					{isFullscreen ? (
+						<div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4">
+							<span className="truncate text-sm font-semibold text-ink">
+								{target.label || target.targetId}
+							</span>
+							<div className="flex shrink-0 items-center gap-2">
+								<DeviceEmergencyStopButton onError={setFullscreenStopError} />
+								<Button
+									leadingIcon={<Minimize2 />}
+									size="sm"
+									variant="secondary"
+									onClick={handleFullscreen}
+								>
+									{t.t("fullscreen_exit")}
+								</Button>
+							</div>
+						</div>
+					) : null}
+					{isFullscreen && fullscreenStopError !== null ? (
+						<Banner
+							title={t.t("emergency_stop_failed", { error: fullscreenStopError })}
+							tone="danger"
+							variant="bar"
+						/>
+					) : null}
 					<DeviceStageViewport
 						canvasElRef={canvasElRef}
 						canvasRef={session.canvasRef}
-						containerRef={stageContainerRef}
+						containerRef={viewportContainerRef}
 						dispatchFastInput={session.dispatchFastInput}
 						dispatchSteps={session.dispatchSteps}
 						frameSrc={session.frameSrc}
@@ -228,12 +279,13 @@ function LiveTargetStage(props: {
 						onOpenConnections={onOpenConnections}
 						somOverlay={somOverlay}
 						streamMode={session.streamMode}
-						takingOver={takingOver}
+						takingOver={takingOver && !disconnected}
 						target={target}
 					/>
 					<DeviceStageToolbar
 						acting={session.acting}
 						canCapture={canCapture}
+						disabled={disconnected}
 						fps={fps}
 						fpsOptions={fpsOptions}
 						isAndroid={isAndroid}
@@ -245,24 +297,22 @@ function LiveTargetStage(props: {
 						onScreenshot={handleScreenshot}
 						onSomChange={setSomOverlay}
 						somOverlay={somOverlay}
-						takingOver={takingOver}
+						takingOver={takingOver && !disconnected}
 					/>
 				</div>
-				<DeviceInspectorPanel
-					allowedAppsText={allowedAppsText}
-					events={events}
-					fps={fps}
-					meta={session.meta}
-					node={node}
-					offlineDevice={null}
-					onDisconnectNode={onDisconnectNode}
-					onOpenChange={onInspectorOpenChange}
-					onOpenNodesView={onOpenNodesView}
-					open={inspectorOpen}
-					target={target}
-					wide={wide}
-				/>
 			</div>
+			<DeviceInspectorPanel
+				allowedAppsText={allowedAppsText}
+				disconnected={disconnected}
+				events={events}
+				fps={fps}
+				meta={session.meta}
+				node={node}
+				offlineDevice={null}
+				onDisconnectNode={onDisconnectNode}
+				onOpenNodesView={onOpenNodesView}
+				target={target}
+			/>
 		</div>
 	);
 }
@@ -271,6 +321,7 @@ export function DeviceStagePanel(props: {
 	readonly events: readonly DeviceEventRecord[];
 	readonly node: ConnectedDeviceNodeSummary | null;
 	readonly offlineDevice: OfflineDeviceEntry | null;
+	readonly onBack?: () => void;
 	readonly onDisconnectNode: (nodeId: string) => void;
 	readonly onEmergencyStop: () => void;
 	readonly onOpenConnections: () => void;
@@ -279,13 +330,9 @@ export function DeviceStagePanel(props: {
 }) {
 	const t = usePluginI18n();
 	const panel = usePluginPanel();
-	const wide = useWideViewport();
-	const [inspectorOpen, setInspectorOpen] = useState(wide);
-
-	// Crossing below 1200px never auto-opens the modal sheet (P-SH-04).
-	useEffect(() => {
-		if (!wide) setInspectorOpen(false);
-	}, [wide]);
+	const connection = usePluginConnection();
+	const inspector = usePluginInspector();
+	const disconnected = connection?.disconnected === true;
 
 	const rawAllowed = panel.config.value.defaultAllowedApps;
 	const allowedAppsText =
@@ -298,15 +345,13 @@ export function DeviceStagePanel(props: {
 			<LiveTargetStage
 				allowedAppsText={allowedAppsText}
 				events={props.events}
-				inspectorOpen={inspectorOpen}
 				node={props.node}
+				{...(props.onBack !== undefined ? { onBack: props.onBack } : {})}
 				onDisconnectNode={props.onDisconnectNode}
 				onEmergencyStop={props.onEmergencyStop}
-				onInspectorOpenChange={setInspectorOpen}
 				onOpenConnections={props.onOpenConnections}
 				onOpenNodesView={props.onOpenNodesView}
 				target={props.target}
-				wide={wide}
 			/>
 		);
 	}
@@ -314,9 +359,7 @@ export function DeviceStagePanel(props: {
 	if (props.offlineDevice !== null) {
 		const seenText =
 			props.offlineDevice.lastSeenMs !== null
-				? t.t("state_last_seen", {
-						time: formatRelativeTime(props.offlineDevice.lastSeenMs, t),
-					})
+				? formatLastSeen(props.offlineDevice.lastSeenMs, t)
 				: t.t("state_offline");
 		const actions: PageHeaderAction[] = [
 			{
@@ -326,23 +369,37 @@ export function DeviceStagePanel(props: {
 				label: t.t("emergency_stop"),
 				onSelect: props.onEmergencyStop,
 			},
+			...(inspector !== undefined
+				? [
+						{
+							icon: <PanelRight />,
+							id: "inspector-toggle",
+							label: t.t("toolbar_toggle_panel"),
+							onSelect: inspector.toggle,
+							pressed: inspector.open,
+						},
+					]
+				: []),
 			{
-				icon: <PanelRight />,
-				id: "inspector-toggle",
-				label: t.t("toolbar_toggle_panel"),
-				onSelect: () => setInspectorOpen((prev) => !prev),
-				pressed: inspectorOpen,
+				icon: <List />,
+				id: "nodes-view",
+				label: t.t("sidebar_nodes_events"),
+				onSelect: props.onOpenNodesView,
+				overflow: true,
 			},
 		];
 		return (
-			<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-				<PageHeader
-					actions={actions}
-					headingLevel={2}
-					meta={[seenText]}
-					title={props.offlineDevice.label}
-				/>
-				<div className="flex min-h-0 flex-1 overflow-hidden">
+			<div className="flex min-h-0 flex-1 overflow-hidden">
+				<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+					<PageHeader
+						actions={actions}
+						{...(props.onBack !== undefined
+							? { back: { label: t.t("back_to_devices"), onBack: props.onBack } }
+							: {})}
+						headingLevel={1}
+						meta={[seenText]}
+						title={props.offlineDevice.label}
+					/>
 					<div className="flex min-w-0 flex-1 items-center justify-center bg-sunk p-6">
 						<EmptyState
 							action={
@@ -355,21 +412,19 @@ export function DeviceStagePanel(props: {
 							title={t.t("stage_offline_title")}
 						/>
 					</div>
-					<DeviceInspectorPanel
-						allowedAppsText={allowedAppsText}
-						events={props.events}
-						fps={5}
-						meta={null}
-						node={null}
-						offlineDevice={props.offlineDevice}
-						onDisconnectNode={props.onDisconnectNode}
-						onOpenChange={setInspectorOpen}
-						onOpenNodesView={props.onOpenNodesView}
-						open={inspectorOpen}
-						target={null}
-						wide={wide}
-					/>
 				</div>
+				<DeviceInspectorPanel
+					allowedAppsText={allowedAppsText}
+					disconnected={disconnected}
+					events={props.events}
+					fps={5}
+					meta={null}
+					node={null}
+					offlineDevice={props.offlineDevice}
+					onDisconnectNode={props.onDisconnectNode}
+					onOpenNodesView={props.onOpenNodesView}
+					target={null}
+				/>
 			</div>
 		);
 	}
@@ -385,8 +440,18 @@ export function DeviceStagePanel(props: {
 						label: t.t("emergency_stop"),
 						onSelect: props.onEmergencyStop,
 					},
+					{
+						icon: <List />,
+						id: "nodes-view",
+						label: t.t("sidebar_nodes_events"),
+						onSelect: props.onOpenNodesView,
+						overflow: true,
+					},
 				]}
-				headingLevel={2}
+				{...(props.onBack !== undefined
+					? { back: { label: t.t("back_to_devices"), onBack: props.onBack } }
+					: {})}
+				headingLevel={1}
 				title={t.t("panel_overview")}
 			/>
 			<div className="flex min-h-0 flex-1 items-center justify-center bg-sunk p-6">

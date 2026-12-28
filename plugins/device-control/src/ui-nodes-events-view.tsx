@@ -8,6 +8,7 @@ import {
 	KeyValue,
 	SettingsGroup,
 	Tag,
+	usePluginConnection,
 	usePluginI18n,
 } from "@tsukaima/sdk/ui";
 import { Gamepad2, Unplug } from "lucide-react";
@@ -23,6 +24,7 @@ export function DeviceNodesEventsView(props: {
 	readonly snapshot: DeviceControlSnapshot | null;
 }) {
 	const t = usePluginI18n();
+	const disconnected = usePluginConnection()?.disconnected === true;
 	const { onConnectClick, onDisconnectNode, onOpenConsole, snapshot } = props;
 	const nodes = snapshot?.nodes ?? [];
 	const targetCount = nodes.reduce((acc, node) => acc + node.targets.length, 0);
@@ -93,6 +95,7 @@ export function DeviceNodesEventsView(props: {
 										<Tag>{t.t("builtin_host_badge")}</Tag>
 									) : (
 										<Button
+											disabled={disconnected}
 											leadingIcon={<Unplug />}
 											size="sm"
 											variant="ghost"
