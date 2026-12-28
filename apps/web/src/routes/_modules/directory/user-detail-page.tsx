@@ -1,164 +1,279 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ChevronRight, MessageCircle, UserRoundX, Users } from "lucide-react";
-import { orpc } from "@/lib/api";
-import { m } from "@/paraglide/messages";
-import { Avatar, ErrorState } from "@tsukaima/ui";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronRight, Copy, MessageCircle, UserRoundX, Users } from "lucide-react";
 import {
-	DetailField,
-	DetailSection,
-	DirectoryDetailPage,
-	DirectoryEmptyState,
-} from "./directory-page";
+	EmptyState,
+	ErrorState,
+	IconButton,
+	ListRow,
+	PageHeader,
+	PreferenceRow,
+	SettingsGroup,
+	Skeleton,
+	Tag,
+	TextLink,
+} from "@tsukaima/ui";
+import { orpc } from "@/lib/api";
+import { useToast } from "@/lib/toast";
+import { m } from "@/paraglide/messages";
+import { useShellNavigation } from "../shell/shell-navigation";
+import { resolveUserDisplayName, userKindTagLabel } from "./contacts-helpers";
+import { ContactsTrustSelect } from "./contacts-trust-select";
 
-export function UserDetailPage({ userId }: { userId: string }) {
+export function UserDetailPage({ userId }: { readonly userId: string }) {
+	const navigate = useNavigate();
+	const toast = useToast();
+	const { mobile } = useShellNavigation();
 	const detail = useQuery(orpc.admin.users.get.queryOptions({ input: { userId } }));
+	const memoriesQuery = useQuery({
+		...orpc.admin.memory.list.queryOptions({ input: { limit: 4, subjectUserId: userId } }),
+		enabled: detail.data !== null && detail.data !== undefined,
+	});
+
+	const back = mobile
+		? {
+				label: m.shell_nav_contacts(),
+				onBack: () => void navigate({ to: "/contacts" }),
+			}
+		: undefined;
 
 	if (detail.isPending) {
 		return (
-			<div className="grid h-full place-items-center text-xs text-muted-foreground">
-				{m.loading()}
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.shell_nav_contacts()} {...(back ? { back } : {})} />
+				<div className="max-w-reading p-6 max-md:p-4">
+					<Skeleton variant="form" count={4} />
+				</div>
 			</div>
 		);
 	}
+
 	if (detail.isError) {
 		return (
-			<div className="grid h-full place-items-center">
-				<ErrorState
-					variant="row"
-					title={detail.error.message}
-					onRetry={() => void detail.refetch()}
-				/>
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.shell_nav_contacts()} {...(back ? { back } : {})} />
+				<div className="grid flex-1 place-items-center p-6">
+					<ErrorState
+						variant="block"
+						title={detail.error.message}
+						onRetry={() => void detail.refetch()}
+					/>
+				</div>
 			</div>
 		);
 	}
+
 	const user = detail.data;
 	if (user === null || user === undefined) {
 		return (
-			<DirectoryEmptyState
-				description={m.users_select_description()}
-				icon={UserRoundX}
-				title={m.user_not_found()}
-			/>
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.user_not_found()} {...(back ? { back } : {})} />
+				<div className="grid flex-1 place-items-center p-6">
+					<EmptyState
+						icon={<UserRoundX aria-hidden="true" />}
+						title={m.user_not_found()}
+						description={m.users_select_description()}
+					/>
+				</div>
+			</div>
 		);
 	}
 
+	const displayName = resolveUserDisplayName(user);
+	const kindTag = userKindTagLabel(user.kind);
+	const memories = memoriesQuery.data ?? [];
+	const visibleMemories = memories.slice(0, 3);
+
+	const copyId = async (value: string) => {
+		try {
+			await navigator.clipboard.writeText(value);
+			toast.success(m.contacts_id_copied());
+		} catch {
+			// Ignore clipboard failures in restricted browser contexts.
+		}
+	};
+
 	return (
-		<DirectoryDetailPage
-			leading={<Avatar decorative size={40} name={user.displayName} />}
-			subtitle={user.preferredName ?? user.identities[0]?.externalId ?? user.id}
-			title={user.displayName}
-			trailing={
-				user.kind === "bot" ? (
-					<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-						BOT
-					</span>
-				) : undefined
-			}
-		>
-			<div className="grid gap-4 sm:grid-cols-2">
-				<DetailSection title={m.user_identities()}>
-					{user.identities.length === 0 ? (
-						<p className="text-xs text-muted-foreground">-</p>
-					) : (
-						<ul className="divide-y divide-border">
-							{user.identities.map((identity) => (
-								<li key={identity.id} className="py-2 text-xs first:pt-0 last:pb-0">
-									<div className="text-ink">{identity.displayName ?? identity.externalId}</div>
-									<div className="mt-0.5 font-mono break-all text-muted-foreground">
-										{identity.platform} · {identity.externalId}
-									</div>
-								</li>
-							))}
-						</ul>
-					)}
-				</DetailSection>
-				<DetailSection title={m.user_trust()}>
-					<DetailField label={m.user_trust()} value={user.trustLevel} />
-					{user.notes ? <DetailField label={m.user_notes()} value={user.notes} /> : null}
-					<DetailField label="ID" mono value={user.id} />
-				</DetailSection>
-			</div>
+		<div className="flex h-full min-h-0 flex-col bg-background">
+			<PageHeader
+				title={displayName}
+				meta={kindTag ? [<Tag key="kind">{kindTag}</Tag>] : undefined}
+				{...(back ? { back } : {})}
+			/>
 
-			<DetailSection title={m.user_aliases()}>
-				{user.aliases.length === 0 ? (
-					<span className="text-xs text-muted-foreground">-</span>
-				) : (
-					<div className="flex flex-wrap gap-1.5">
-						{user.aliases.map((alias) => (
-							<span
-								key={alias}
-								className="rounded-md border border-line2 px-1.5 py-0.5 font-mono text-xs text-ink"
-							>
-								{alias}
-							</span>
-						))}
-					</div>
-				)}
-			</DetailSection>
+			<div className="min-h-0 flex-1 overflow-y-auto">
+				<div className="flex max-w-reading flex-col gap-6 p-6 max-md:p-4">
+					<SettingsGroup title={m.user_identities()}>
+						{user.identities.length === 0 ? (
+							<PreferenceRow label={m.contacts_identity_empty()} />
+						) : (
+							user.identities.map((identity) => (
+								<PreferenceRow
+									key={identity.id}
+									label={identity.platform}
+									hint={
+										<span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+											<span className="font-mono break-all text-ink-soft">
+												{identity.externalId}
+											</span>
+											<span aria-hidden="true">·</span>
+											<span>
+												{m.contacts_identity_account()}{" "}
+												<span className="font-mono">{identity.platformAccountId}</span>
+											</span>
+										</span>
+									}
+								>
+									<IconButton
+										size="sm"
+										label={m.contacts_copy_id()}
+										icon={<Copy aria-hidden="true" />}
+										onClick={() => void copyId(identity.externalId)}
+									/>
+								</PreferenceRow>
+							))
+						)}
+					</SettingsGroup>
 
-			<DetailSection title={m.user_chats()}>
-				{user.chats.length === 0 ? (
-					<p className="text-xs text-muted-foreground">{m.user_no_chat()}</p>
-				) : (
-					<ul className="divide-y divide-border">
-						{user.chats.map((chat) => {
-							const session =
-								chat.sessions.find(
-									(entry) => entry.isReceiving === 1 && entry.status === "active",
-								) ??
-								chat.sessions.find((entry) => entry.status === "active") ??
-								chat.sessions[0];
-							const content = (
-								<>
-									<MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-									<span className="min-w-0 flex-1">
-										<span className="block truncate text-xs font-medium text-ink">
-											{chat.title}
-										</span>
-										<span className="block truncate font-mono text-xs text-muted-foreground">
-											{session?.title ?? m.chat_object_not_found()}
-										</span>
-									</span>
-									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-								</>
-							);
-							return session === undefined ? (
-								<li key={chat.id} className="flex items-center gap-2 py-2 opacity-50">
-									{content}
-								</li>
+					<SettingsGroup title={m.contacts_profile()}>
+						{user.preferredName && user.preferredName !== user.displayName ? (
+							<PreferenceRow label={m.contacts_display_name()}>
+								<span className="text-sm text-ink-soft">{user.displayName}</span>
+							</PreferenceRow>
+						) : null}
+
+						<PreferenceRow label={m.user_trust()} hint={m.contacts_trust_hint()}>
+							<ContactsTrustSelect
+								ariaLabel={m.user_trust()}
+								currentTrustLevel={user.trustLevel}
+								userId={user.id}
+							/>
+						</PreferenceRow>
+
+						<PreferenceRow label={m.user_aliases()}>
+							{user.aliases.length === 0 ? (
+								<span className="text-sm text-muted-foreground">{m.contacts_empty_value()}</span>
 							) : (
-								<li key={chat.id}>
-									<Link
-										to="/chat/$sessionId"
-										params={{ sessionId: session.id }}
-										className="flex items-center gap-2 py-2 text-left outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-									>
-										{content}
-									</Link>
-								</li>
-							);
-						})}
-					</ul>
-				)}
-			</DetailSection>
+								<div className="flex flex-wrap justify-end gap-1.5">
+									{user.aliases.map((alias) => (
+										<Tag key={alias}>{alias}</Tag>
+									))}
+								</div>
+							)}
+						</PreferenceRow>
 
-			<DetailSection title={m.user_groups()}>
-				{user.groups.length === 0 ? (
-					<p className="text-xs text-muted-foreground">{m.user_no_groups()}</p>
-				) : (
-					<ul className="divide-y divide-border">
-						{user.groups.map((group) => (
-							<li key={group.id} className="flex items-center gap-1.5 py-1.5 text-xs text-ink">
-								<Users className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-								<span className="truncate">{group.title}</span>
-							</li>
-						))}
-					</ul>
-				)}
-			</DetailSection>
-		</DirectoryDetailPage>
+						<PreferenceRow label={m.user_notes()} align="start">
+							{user.notes ? (
+								<p className="max-w-sm text-sm break-words whitespace-pre-wrap text-ink-soft">
+									{user.notes}
+								</p>
+							) : (
+								<span className="text-sm text-muted-foreground">{m.contacts_empty_value()}</span>
+							)}
+						</PreferenceRow>
+					</SettingsGroup>
+
+					<SettingsGroup title={m.user_chats()}>
+						{user.chats.length === 0 ? (
+							<PreferenceRow label={m.user_no_chat()} />
+						) : (
+							<ul>
+								{user.chats.map((chat) => {
+									if (chat.sessions.length === 0) {
+										return (
+											<ListRow
+												key={chat.id}
+												variant="page"
+												className="last:border-b-0"
+												leading={<MessageCircle className="size-4 text-muted-foreground" aria-hidden="true" />}
+												title={chat.title}
+												description={m.chat_object_not_found()}
+											/>
+										);
+									}
+									return chat.sessions.map((session) => (
+										<ListRow
+											key={session.id}
+											variant="page"
+											className="last:border-b-0"
+											leading={<MessageCircle className="size-4 text-muted-foreground" aria-hidden="true" />}
+											title={chat.title}
+											description={session.title ?? session.id}
+											status={<ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />}
+											render={
+												<Link
+													to="/chat/$sessionId"
+													params={{ sessionId: session.id }}
+												/>
+											}
+										/>
+									));
+								})}
+							</ul>
+						)}
+					</SettingsGroup>
+
+					<SettingsGroup title={m.user_groups()}>
+						{user.groups.length === 0 ? (
+							<PreferenceRow label={m.user_no_groups()} />
+						) : (
+							<ul>
+								{user.groups.map((group) => (
+									<ListRow
+										key={group.id}
+										variant="page"
+										className="last:border-b-0"
+										leading={<Users className="size-4 text-muted-foreground" aria-hidden="true" />}
+										title={group.title}
+										status={<ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />}
+										render={
+											<Link
+												to="/contacts/groups/$groupId"
+												params={{ groupId: group.id }}
+											/>
+										}
+									/>
+								))}
+							</ul>
+						)}
+					</SettingsGroup>
+
+					<SettingsGroup
+						title={m.contacts_known_memories()}
+						actions={
+							memories.length > 0 ? (
+								<TextLink render={<Link to="/library/memories" search={{ scope: "user" }} />}>
+									{m.contacts_view_all()}
+								</TextLink>
+							) : undefined
+						}
+					>
+						{memoriesQuery.isPending ? (
+							<div className="p-4">
+								<Skeleton variant="text" count={2} />
+							</div>
+						) : memoriesQuery.isError ? (
+							<ErrorState
+								variant="row"
+								title={m.contacts_section_load_failed()}
+								onRetry={() => void memoriesQuery.refetch()}
+							/>
+						) : visibleMemories.length === 0 ? (
+							<PreferenceRow label={m.contacts_memory_empty({ name: displayName })} />
+						) : (
+							visibleMemories.map((memory) => (
+								<PreferenceRow
+									key={memory.id}
+									label={memory.summary}
+									hint={memory.content !== memory.summary ? memory.content : undefined}
+								/>
+							))
+						)}
+					</SettingsGroup>
+				</div>
+			</div>
+		</div>
 	);
 }
