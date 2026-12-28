@@ -26,8 +26,6 @@
 	"apps/web/src/routes/(messaging)/_modules/workspace-git-panel.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/(messaging)/_modules/workspace-inspector.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/(system)/_modules/data-hygiene-runs.tsx": {"F-DR-05": 1},
-	"apps/web/src/routes/(system)/_modules/memories-project-filter.tsx": {"F-DR-05": 1},
-	"apps/web/src/routes/(system)/_modules/memory-edit-modal.tsx": {"F-DR-05": 3},
 	"apps/web/src/routes/(system)/_modules/persona-voice-fields.tsx": {"F-DR-05": 3},
 	"apps/web/src/routes/(system)/_modules/prompt-selector.tsx": {"F-DR-05": 2},
 	"apps/web/src/routes/(system)/_modules/tool-catalog.tsx": {"F-DR-05": 2},
@@ -61,10 +59,6 @@
 	"plugins/mcp/src/ui.tsx": {"F-DR-05": 4},
 	"plugins/speech-generation/src/ui-profiles-section.tsx": {"F-DR-05": 2},
 	"plugins/speech-generation/src/ui-sidebar.tsx": {"F-DR-05": 5},
-	"plugins/sticker-meme/src/ui-import-export.tsx": {"F-DR-05": 1},
-	"plugins/sticker-meme/src/ui-import-local.tsx": {"F-DR-05": 2},
-	"plugins/sticker-meme/src/ui-library.tsx": {"F-DR-05": 2},
-	"plugins/sticker-meme/src/ui-settings.tsx": {"F-DR-05": 1},
 	"plugins/sticker-meme/src/ui-sidebar.tsx": {"F-DR-05": 6},
 	"plugins/video-generation/src/ui.tsx": {"F-DR-05": 3}
 }
