@@ -24,6 +24,7 @@ export async function setLocale(page: Page, locale: "en" | "zh-cn"): Promise<voi
 			readonly document: { cookie: string; documentElement: { lang: string } };
 		};
 		win.localStorage.setItem("PARAGLIDE_LOCALE", value);
+		win.localStorage.setItem("tsukaima.webui.locale-pref", value);
 		win.document.cookie = `PARAGLIDE_LOCALE=${value}; path=/; max-age=31536000; samesite=lax`;
 		win.document.documentElement.lang = value === "zh-cn" ? "zh-CN" : "en";
 	}, locale);

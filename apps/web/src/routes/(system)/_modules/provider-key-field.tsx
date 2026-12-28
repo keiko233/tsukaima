@@ -11,6 +11,7 @@ export interface ProviderKeyFieldProps {
 	readonly apiKeySource?: AiProviderKeySource | undefined;
 	readonly value: string;
 	readonly replacing: boolean;
+	readonly requiresNewKey?: boolean | undefined;
 	readonly clearStoredKey: boolean;
 	readonly busy: boolean;
 	readonly disconnected: boolean;
@@ -32,6 +33,7 @@ export function ProviderKeyField({
 	apiKeySource,
 	value,
 	replacing,
+	requiresNewKey = false,
 	clearStoredKey,
 	busy,
 	disconnected,
@@ -105,7 +107,7 @@ export function ProviderKeyField({
 				<Button
 					size="md"
 					variant="secondary"
-					disabled={disconnected || busy || discovering}
+					disabled={disconnected || busy || discovering || requiresNewKey}
 					loading={discovering}
 					leadingIcon={<Zap aria-hidden="true" />}
 					onClick={onTestConnection}
@@ -113,6 +115,11 @@ export function ProviderKeyField({
 					{m.settings_provider_test_connection()}
 				</Button>
 			</div>
+			{requiresNewKey ? (
+				<p role="alert" className="text-xs text-warning">
+					{m.settings_provider_endpoint_changed_key()}
+				</p>
+			) : null}
 			<p className="text-xs text-muted-foreground">{m.settings_provider_key_note()}</p>
 			{testResult === null ? null : (
 				<p

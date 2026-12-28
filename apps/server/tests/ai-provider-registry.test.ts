@@ -6,8 +6,15 @@ import { auditLog, meta, migrateDomainDatabase, openDomainDatabase } from "@tsuk
 import { eq } from "drizzle-orm";
 import { createApp } from "../src/app.ts";
 import { createLogger } from "../src/logging.ts";
-import { discoverAiProviderModels } from "../src/services/ai-provider-discovery.ts";
-import { AI_PROVIDERS_META_KEY, AiProviderRegistry } from "../src/services/ai-provider-registry.ts";
+import {
+	AiProviderDiscoveryError,
+	discoverAiProviderModels,
+} from "../src/services/ai-provider-discovery.ts";
+import {
+	AI_PROVIDERS_META_KEY,
+	AiProviderKeyEndpointMismatchError,
+	AiProviderRegistry,
+} from "../src/services/ai-provider-registry.ts";
 import { signIn } from "./test-auth.ts";
 
 const directories: string[] = [];
@@ -262,8 +269,10 @@ describe("AiProviderRegistry", () => {
 				.limit(1);
 			expect(persistedRow[0]?.value).toBeDefined();
 
-			// Modify via upsert and ensure restart reads ai-providers:config rather than legacy key.
+			// Modify via upsert (supplying a key because baseUrl changes; GAP-24 refuses reusing the old key)
+			// and ensure restart reads ai-providers:config rather than legacy key.
 			await first.upsert({
+				apiKey: "updated-primary-key",
 				profile: {
 					apiMode: "inherit",
 					baseUrl: "https://updated-primary.example/v1",
@@ -716,6 +725,140 @@ describe("AiProviderRegistry", () => {
 				"https://responses.example/v1/responses",
 				"https://responses.example/v1/responses",
 			]);
+			registry.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
+	test("refuses stored key on changed kind or baseUrl and returns safe discovery errors (GAP-24)", async () => {
+		const { db } = await makeTempDatabase("tsukaima-ai-providers-gap24-");
+		const fetchedUrls: string[] = [];
+		const mockFetch = asFetch(async (input) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			fetchedUrls.push(url);
+			if (url.startsWith("https://saved.example/v1/models")) {
+				return new Response("upstream secret leaked: stored-secret-key", { status: 401 });
+			}
+			return Response.json({ data: [{ id: "model-1" }] });
+		});
+		try {
+			const registry = new AiProviderRegistry({
+				database: () => db,
+				fetch: mockFetch,
+				logger: createLogger({ capacity: 100, level: "error", target: "test" }),
+			});
+			await registry.start();
+			await registry.upsert({
+				apiKey: "stored-secret-key",
+				profile: {
+					apiMode: "openai-completions",
+					baseUrl: "https://saved.example/v1",
+					enabled: true,
+					id: "custom",
+					kind: "openai-compatible",
+					models: [],
+				},
+			});
+
+			// Upsert with changed baseUrl and no apiKey must fail with mismatch error.
+			await expect(
+				registry.upsert({
+					profile: {
+						apiMode: "openai-completions",
+						baseUrl: "https://other.example/v1",
+						enabled: true,
+						id: "custom",
+						kind: "openai-compatible",
+						models: [],
+					},
+				}),
+			).rejects.toBeInstanceOf(AiProviderKeyEndpointMismatchError);
+
+			// Normalized equivalent URL (trailing slash, default port, uppercase host) is allowed.
+			const sameEndpoint = await registry.upsert({
+				profile: {
+					apiMode: "openai-completions",
+					baseUrl: "https://SAVED.example:443/v1/",
+					enabled: true,
+					id: "custom",
+					kind: "openai-compatible",
+					models: [],
+					name: "Updated Name",
+				},
+			});
+			expect(sameEndpoint.name).toBe("Updated Name");
+
+			// Upsert with changed baseUrl AND explicit new key or null (clear) succeeds.
+			const cleared = await registry.upsert({
+				apiKey: null,
+				profile: {
+					apiMode: "openai-completions",
+					baseUrl: "https://other.example/v1",
+					enabled: true,
+					id: "custom",
+					kind: "openai-compatible",
+					models: [],
+				},
+			});
+			expect(cleared.hasApiKey).toBe(false);
+
+			// Re-save key on saved.example for discoverModels checks.
+			await registry.upsert({
+				apiKey: "stored-secret-key",
+				profile: {
+					apiMode: "openai-completions",
+					baseUrl: "https://saved.example/v1",
+					enabled: true,
+					id: "custom",
+					kind: "openai-compatible",
+					models: [],
+				},
+			});
+
+			// discoverModels must refuse changed baseUrl or changed kind without calling fetch.
+			await expect(
+				registry.discoverModels({
+					baseUrl: "https://attacker.example/v1",
+					kind: "openai-compatible",
+					profileId: "custom",
+				}),
+			).rejects.toBeInstanceOf(AiProviderKeyEndpointMismatchError);
+			await expect(
+				registry.discoverModels({
+					kind: "anthropic",
+					profileId: "custom",
+				}),
+			).rejects.toBeInstanceOf(AiProviderKeyEndpointMismatchError);
+			expect(fetchedUrls).toHaveLength(0);
+
+			// Safe discovery error carries HTTP status and never echoes body or key.
+			let caught: unknown;
+			try {
+				await registry.discoverModels({
+					baseUrl: "https://saved.example/v1/",
+					kind: "openai-compatible",
+					profileId: "custom",
+				});
+			} catch (error) {
+				caught = error;
+			}
+			expect(caught).toBeInstanceOf(AiProviderDiscoveryError);
+			const discoveryError = caught as AiProviderDiscoveryError;
+			expect(discoveryError.status).toBe(401);
+			expect(discoveryError.message).toContain("401");
+			expect(discoveryError.message).not.toContain("stored-secret-key");
+			expect(discoveryError.message).not.toContain("upstream secret leaked");
+
+			// Explicit new apiKey allows discovery against a changed baseUrl.
+			const discovered = await registry.discoverModels({
+				apiKey: "fresh-key",
+				baseUrl: "https://other.example/v1",
+				kind: "openai-compatible",
+				profileId: "custom",
+			});
+			expect(discovered.models.map((m) => m.id)).toEqual(["model-1"]);
+
 			registry.stop();
 		} finally {
 			db.$client.close();

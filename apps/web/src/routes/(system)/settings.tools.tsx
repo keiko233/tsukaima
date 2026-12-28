@@ -8,7 +8,8 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../_modules/hooks/use-media-query";
-import { Inspector, useInspectorToggle } from "../_modules/shell/inspector-frame";
+import { DetailPanelShell } from "../_modules/shell/detail-panel-shell";
+import { useInspectorToggle } from "../_modules/shell/inspector-frame";
 import { ToolCatalog } from "./_modules/tool-catalog";
 import {
 	CompressionSettingsForm,
@@ -27,6 +28,7 @@ function SettingsToolsPage() {
 	const inspectorToggle = useInspectorToggle();
 	const invalidate = useToolInvalidation();
 	const [selectedName, setSelectedName] = useState<string | null>(null);
+	const [sheetOpen, setSheetOpen] = useState(false);
 
 	const state = useQuery(orpc.admin.tools.list.queryOptions());
 
@@ -91,8 +93,14 @@ function SettingsToolsPage() {
 	);
 
 	const selectTool = (name: string) => {
-		if (name === selectedName) return;
-		guard.run(() => setSelectedName(name));
+		if (name === selectedName) {
+			if (compact) setSheetOpen(true);
+			return;
+		}
+		guard.run(() => {
+			setSelectedName(name);
+			if (compact) setSheetOpen(true);
+		});
 	};
 
 	const handleResetRewrite = (toolName: string, previousText: string) => {
@@ -150,7 +158,15 @@ function SettingsToolsPage() {
 							loading: spawn.isPending,
 							onSelect: () => spawn.mutate({ onlyPending: true }),
 						},
-						inspectorToggle,
+						{
+							...inspectorToggle,
+							...(compact
+								? {
+										pressed: sheetOpen,
+										onSelect: () => setSheetOpen((open) => !open),
+									}
+								: {}),
+						},
 					]}
 				/>
 
@@ -187,7 +203,16 @@ function SettingsToolsPage() {
 				</div>
 			</div>
 
-			<Inspector title={selectedTool?.name ?? m.shell_settings_tools()}>
+			<DetailPanelShell
+				open={compact ? sheetOpen : inspectorToggle.pressed === true}
+				dockedOpen={inspectorToggle.pressed === true}
+				title={selectedTool?.name ?? m.shell_settings_tools()}
+				closeLabel={m.close()}
+				onClose={() => {
+					if (compact) setSheetOpen(false);
+					else inspectorToggle.onSelect?.();
+				}}
+			>
 				<ToolDetailInspector
 					tool={selectedTool}
 					savingRewrite={saveRewrite.isPending}
@@ -206,7 +231,7 @@ function SettingsToolsPage() {
 					onToggleOverride={(toolName, enabled) => toggleOverride.mutate({ toolName, enabled })}
 					onSpawnCompress={(toolName) => spawn.mutate({ toolNames: [toolName] })}
 				/>
-			</Inspector>
+			</DetailPanelShell>
 		</div>
 	);
 }

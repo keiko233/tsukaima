@@ -203,7 +203,7 @@ function GitIdentitySection() {
 							</div>
 							<div className="flex justify-end">
 								<Button
-									variant="primary"
+									variant="secondary"
 									disabled={disconnected || !valid || !dirty}
 									loading={save.isPending}
 									size="sm"
@@ -373,7 +373,7 @@ export function RepositoryStatusCard({
 					leadingIcon={<Rocket aria-hidden="true" />}
 					loading={pullAndRestart.isPending}
 					size="sm"
-					variant="primary"
+					variant="secondary"
 					onClick={() => setPullRestartOpen(true)}
 				>
 					{m.repository_pull_and_restart()}
@@ -412,7 +412,20 @@ export function RepositoryStatusCard({
 				open={pushOpen}
 				onOpenChange={setPushOpen}
 				title={m.settings_system_push_title()}
-				description={m.repository_push_confirm()}
+				description={
+					<>
+						<span className="block">{m.repository_push_confirm()}</span>
+						{status.data?.branch ? (
+							<span className="mt-2 block text-ink-soft">
+								{m.settings_system_push_confirm_detail({
+									remote: status.data.upstream?.remote ?? "origin",
+									branch: status.data.branch,
+									count: String(status.data.upstream?.ahead ?? 0),
+								})}
+							</span>
+						) : null}
+					</>
+				}
 				confirmLabel={m.settings_system_push_confirm_btn()}
 				onConfirm={async () => {
 					await push.mutateAsync({ confirm: true });

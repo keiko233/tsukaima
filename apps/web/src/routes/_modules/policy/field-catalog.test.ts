@@ -131,27 +131,29 @@ describe("policy field catalog (P-SE-17)", () => {
 		expect(getPolicyPath(clearedTemp, "generation.temperature")).toBeUndefined();
 	});
 
-	test("every seconds-scaled catalog field has no ms label in en or zh-cn (S2)", () => {
-		const msPattern = /\(ms\)|（毫秒）|毫秒|\bms\b|millisecond/iu;
+	test("no duration field names a unit in its label or hint, in en or zh-cn (P-SE-54)", () => {
+		const unitPattern =
+			/毫秒|（秒）|（分钟）|（小时）|\(ms\)|\(s\)|\(sec\)|\(min\)|\(minutes\)|\(hours\)|\bms\b|millisecond/iu;
 		const scaledFields = POLICY_FIELD_CATALOG.filter((field) => field.displayScale === 1 / 1000);
 		expect(scaledFields.length).toBeGreaterThanOrEqual(14);
 		for (const field of scaledFields) {
-			const enLabel = field.label();
-			expect(enLabel, `en label for ${field.key}`).not.toMatch(msPattern);
-			const keyMatch = Object.entries(ALL_EN).find(([, value]) => value === enLabel);
-			if (keyMatch) {
-				const zhLabel = ALL_ZH[keyMatch[0]];
-				expect(zhLabel, `zh label for ${field.key}`).not.toMatch(msPattern);
-			}
 			// Displayed seconds convert back to exact milliseconds stored in the contract.
-			const seconds = 1.5;
-			expect(Math.round(seconds / field.displayScale!)).toBe(1500);
+			expect(Math.round(1.5 / field.displayScale!)).toBe(1500);
 		}
-		for (const [key, value] of Object.entries(ALL_EN)) {
-			if (key.startsWith("policy_")) expect(value, `en ${key}`).not.toMatch(msPattern);
+		const durationFields = POLICY_FIELD_CATALOG.filter(
+			(field) => field.displayScale !== undefined || /(?:Ms|Minutes|Hours)$/u.test(field.key),
+		);
+		for (const field of durationFields) {
+			for (const text of [field.label(), field.hint?.()]) {
+				if (text === undefined) continue;
+				expect(text, `en copy for ${field.key}`).not.toMatch(unitPattern);
+				const key = Object.entries(ALL_EN).find(([, value]) => value === text)?.[0];
+				expect(key, `catalog key for ${field.key}`).toBeDefined();
+				expect(ALL_ZH[key!], `zh copy for ${field.key}`).not.toMatch(unitPattern);
+			}
 		}
-		for (const [key, value] of Object.entries(ALL_ZH)) {
-			if (key.startsWith("policy_")) expect(value, `zh ${key}`).not.toMatch(msPattern);
+		for (const [key, value] of [...Object.entries(ALL_EN), ...Object.entries(ALL_ZH)]) {
+			if (key.startsWith("policy_")) expect(value, key).not.toMatch(/毫秒|\(ms\)|millisecond/iu);
 		}
 	});
 });

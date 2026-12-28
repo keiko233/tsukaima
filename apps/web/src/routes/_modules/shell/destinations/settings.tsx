@@ -4,14 +4,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	Cpu,
+	Drama,
 	LogOut,
-	Palette,
+	MessagesSquare,
 	RefreshCw,
-	ScrollText,
 	Search,
 	Settings,
-	SlidersHorizontal,
-	Sparkles,
+	SquareTerminal,
+	SunMoon,
 	Wrench,
 } from "lucide-react";
 import { useState } from "react";
@@ -41,15 +41,15 @@ function iconForRoute(to: SettingsRoutePath) {
 		case "/settings/models":
 			return <Cpu />;
 		case "/settings/sessions":
-			return <SlidersHorizontal />;
+			return <MessagesSquare />;
 		case "/settings/personas":
-			return <Sparkles />;
+			return <Drama />;
 		case "/settings/tools":
 			return <Wrench />;
 		case "/settings/system":
 			return <RefreshCw />;
 		case "/settings/appearance":
-			return <Palette />;
+			return <SunMoon />;
 	}
 }
 
@@ -154,14 +154,14 @@ function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) 
 							<ListRow
 								variant="nav"
 								selected={isActive("/settings/sessions")}
-								leading={<SlidersHorizontal />}
+								leading={<MessagesSquare />}
 								title={m.shell_settings_sessions()}
 								render={<Link to="/settings/sessions" onClick={onNavigate} />}
 							/>
 							<ListRow
 								variant="nav"
 								selected={isActive("/settings/personas")}
-								leading={<Sparkles />}
+								leading={<Drama />}
 								title={m.shell_settings_personas()}
 								render={<Link to="/settings/personas" onClick={onNavigate} />}
 							/>
@@ -186,7 +186,7 @@ function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) 
 							<ListRow
 								variant="nav"
 								selected={logsOpen}
-								leading={<ScrollText />}
+								leading={<SquareTerminal />}
 								title={m.shell_settings_logs()}
 								render={
 									<Button
@@ -204,7 +204,7 @@ function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) 
 							<ListRow
 								variant="nav"
 								selected={isActive("/settings/appearance")}
-								leading={<Palette />}
+								leading={<SunMoon />}
 								title={m.shell_settings_browser()}
 								render={<Link to="/settings/appearance" onClick={onNavigate} />}
 							/>

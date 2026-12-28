@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
 	aiProviderModelSchema,
 	aiProviderProfileSchema,
@@ -27,39 +27,17 @@ import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { providerCardStatus } from "./model-routing-types";
 import { ProviderConnectionGroup } from "./provider-connection-group";
 import {
+	countDraftChanges,
 	type DraftState,
 	draftFromProfile,
+	isStoredKeyEndpointChanged,
 	mergeDiscoveredModels,
+	profileToPersistedInput,
 	providerKindLabel,
 } from "./provider-draft";
 import { ProviderModelTable } from "./provider-model-table";
 
-function countDraftChanges(draft: DraftState, baseline: DraftState, isNew: boolean): number {
-	if (isNew) return 1;
-	let count = 0;
-	if (draft.name !== baseline.name) count += 1;
-	if (draft.baseUrl !== baseline.baseUrl) count += 1;
-	if (draft.apiMode !== baseline.apiMode) count += 1;
-	if (draft.apiKeyInput.trim().length > 0 || draft.clearStoredKey) count += 1;
-	if (JSON.stringify(draft.models) !== JSON.stringify(baseline.models)) count += 1;
-	return count;
-}
-
-export function profileToPersistedInput(
-	profile: AiProviderProfilePublic,
-	enabled: boolean,
-): AiProviderProfile {
-	return {
-		apiMode: profile.apiMode,
-		...(profile.baseUrl === undefined ? {} : { baseUrl: profile.baseUrl }),
-		...(profile.defaultHeaders === undefined ? {} : { defaultHeaders: profile.defaultHeaders }),
-		enabled,
-		id: profile.id,
-		kind: profile.kind,
-		models: [...profile.models],
-		...(profile.name === undefined ? {} : { name: profile.name }),
-	};
-}
+export { profileToPersistedInput };
 
 export interface ProviderDetailViewProps {
 	readonly isNew: boolean;
@@ -102,16 +80,29 @@ export function ProviderDetailView({
 	const [togglingEnabled, setTogglingEnabled] = useState(false);
 
 	const baselineKey = JSON.stringify(draftFromProfile(profile));
-	const baseline = useMemo(() => JSON.parse(baselineKey) as DraftState, [baselineKey]);
+	const serverBaseline = useMemo(() => JSON.parse(baselineKey) as DraftState, [baselineKey]);
+	const [draftBaseline, setDraftBaseline] = useState<DraftState>(serverBaseline);
+	const loadedProfileIdRef = useRef<string | undefined>(profile?.id);
+	const dirtyCount = countDraftChanges(draft, draftBaseline, isNew);
+	const dirtyRef = useRef(dirtyCount > 0);
+	dirtyRef.current = dirtyCount > 0;
 
+	// P-SE-08 / P-SE-51: immediate Enabled toggles and refetches never wipe a dirty draft.
 	useEffect(() => {
-		if (!isNew) {
-			setDraft(baseline);
+		if (isNew) return;
+		if (loadedProfileIdRef.current !== profile?.id) {
+			loadedProfileIdRef.current = profile?.id;
+			setDraft(serverBaseline);
+			setDraftBaseline(serverBaseline);
 			setReplacingKey(false);
+			return;
 		}
-	}, [baseline, isNew]);
+		if (!dirtyRef.current) {
+			setDraft(serverBaseline);
+			setDraftBaseline(serverBaseline);
+		}
+	}, [isNew, profile?.id, serverBaseline]);
 
-	const dirtyCount = countDraftChanges(draft, baseline, isNew);
 	const supportsApiMode = draft.kind === "openai" || draft.kind === "openai-compatible";
 
 	const idError =
@@ -124,9 +115,20 @@ export function ProviderDetailView({
 		(draft.kind === "openai-compatible" && trimmedBaseUrl.length === 0) ||
 		(trimmedBaseUrl.length > 0 && !URL.canParse(trimmedBaseUrl));
 	const baseUrlError = baseUrlInvalid ? m.settings_ai_providers_validation_base_url() : undefined;
-	const invalid = idError !== undefined || baseUrlError !== undefined;
+
+	// P-SE-50: stored key is bound to the saved kind and normalized address.
+	const endpointChanged = isStoredKeyEndpointChanged(isNew, profile, draft);
+	const requiresNewKey =
+		endpointChanged && draft.apiKeyInput.trim().length === 0 && !draft.clearStoredKey;
+	const invalid = idError !== undefined || baseUrlError !== undefined || requiresNewKey;
 
 	const handleSave = useCallback(async (): Promise<boolean> => {
+		if (requiresNewKey) {
+			toast.error(m.toast_settings_save_failed(), {
+				description: m.settings_provider_key_required_on_change(),
+			});
+			return false;
+		}
 		const trimmedId = draft.id.trim();
 		const trimmedName = draft.name.trim();
 		const candidate = aiProviderProfileSchema.safeParse({
@@ -154,7 +156,14 @@ export function ProviderDetailView({
 			profile: candidate.data,
 		});
 		if (ok) {
-			setDraft((current) => ({ ...current, apiKeyInput: "", clearStoredKey: false }));
+			const nextSaved: DraftState = {
+				...draft,
+				apiKeyInput: "",
+				clearStoredKey: false,
+				enabled: profile?.enabled ?? draft.enabled,
+			};
+			setDraft(nextSaved);
+			setDraftBaseline(nextSaved);
 			setReplacingKey(false);
 		}
 		return ok;
@@ -165,6 +174,7 @@ export function ProviderDetailView({
 		isNew,
 		onSave,
 		profile,
+		requiresNewKey,
 		supportsApiMode,
 		toast,
 		trimmedBaseUrl,
@@ -175,9 +185,10 @@ export function ProviderDetailView({
 			onBack();
 			return;
 		}
-		setDraft(baseline);
+		setDraft(serverBaseline);
+		setDraftBaseline(serverBaseline);
 		setReplacingKey(false);
-	}, [baseline, isNew, onBack]);
+	}, [isNew, onBack, serverBaseline]);
 
 	useUnsavedChanges({
 		dirty: dirtyCount > 0,
@@ -188,6 +199,7 @@ export function ProviderDetailView({
 	});
 
 	const handleDiscover = async (mode: "merge" | "test") => {
+		if (requiresNewKey) return;
 		setDiscovering(true);
 		setTestResult(null);
 		try {
@@ -213,11 +225,13 @@ export function ProviderDetailView({
 				});
 			}
 		} catch (error) {
-			const message = errorMessage(error);
+			const cause = errorMessage(error);
 			if (mode === "merge") {
-				toast.error(m.settings_ai_providers_discover_failed(), { description: message });
+				toast.error(m.settings_ai_providers_discover_failed(), {
+					description: m.settings_provider_test_failed({ cause }),
+				});
 			} else {
-				setTestResult({ ok: false, text: message });
+				setTestResult({ ok: false, text: m.settings_provider_test_failed({ cause }) });
 			}
 		} finally {
 			setDiscovering(false);
@@ -227,17 +241,13 @@ export function ProviderDetailView({
 	const handleAddManualModel = () => {
 		const trimmed = manualModelId.trim();
 		if (trimmed.length === 0) return;
-		if (draft.models.some((model) => model.id === trimmed)) {
-			setDraft((current) => ({
-				...current,
-				models: current.models.map((model) =>
-					model.id === trimmed ? { ...model, enabled: true } : model,
-				),
-			}));
-		} else {
-			const added = aiProviderModelSchema.parse({ enabled: true, id: trimmed });
-			setDraft((current) => ({ ...current, models: [...current.models, added] }));
-		}
+		const exists = draft.models.some((model) => model.id === trimmed);
+		setDraft((current) => ({
+			...current,
+			models: exists
+				? current.models.map((model) => (model.id === trimmed ? { ...model, enabled: true } : model))
+				: [...current.models, aiProviderModelSchema.parse({ enabled: true, id: trimmed })],
+		}));
 		setManualModelId("");
 		setManualOpen(false);
 	};
@@ -270,11 +280,7 @@ export function ProviderDetailView({
 					statusInfo === null
 						? undefined
 						: [
-								<StatusBadge
-									key="status"
-									state={statusInfo.state}
-									label={statusInfo.badgeLabel}
-								/>,
+								<StatusBadge key="status" state={statusInfo.state} label={statusInfo.badgeLabel} />,
 								statusInfo.line,
 							]
 				}
@@ -316,6 +322,7 @@ export function ProviderDetailView({
 						idError={idError}
 						baseUrlError={baseUrlError}
 						replacingKey={replacingKey}
+						requiresNewKey={requiresNewKey}
 						busy={busy}
 						disconnected={disconnected}
 						discovering={discovering}
@@ -350,7 +357,7 @@ export function ProviderDetailView({
 								<Button
 									size="sm"
 									variant="secondary"
-									disabled={disconnected || busy || discovering}
+									disabled={disconnected || busy || discovering || requiresNewKey}
 									loading={discovering}
 									leadingIcon={<RefreshCw aria-hidden="true" />}
 									onClick={() => void handleDiscover("merge")}
@@ -378,20 +385,15 @@ export function ProviderDetailView({
 									placeholder={m.settings_ai_providers_manual_model_placeholder()}
 									value={manualModelId}
 									onValueChange={setManualModelId}
-									onKeyDown={(event) => {
-										if (event.key === "Enter") {
-											event.preventDefault();
+									onKeyDown={(e) => {
+										if (e.key === "Enter") {
+											e.preventDefault();
 											handleAddManualModel();
 										}
 									}}
 									className="flex-1"
 								/>
-								<Button
-									size="sm"
-									variant="primary"
-									disabled={busy || manualModelId.trim().length === 0}
-									onClick={handleAddManualModel}
-								>
+								<Button size="sm" variant="primary" disabled={busy || manualModelId.trim().length === 0} onClick={handleAddManualModel}>
 									{m.settings_ai_providers_add_model()}
 								</Button>
 							</div>

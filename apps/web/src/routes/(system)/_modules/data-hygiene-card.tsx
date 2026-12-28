@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { DataHygieneState, ModelCatalogEntry } from "@tsukaima/contracts";
-import { SettingsGroup, cn } from "@tsukaima/ui";
+import { ErrorState, SettingsGroup, cn } from "@tsukaima/ui";
 import type { ReactNode } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -184,9 +184,13 @@ export function DataHygieneCard() {
 	}
 	if (state.isError) {
 		return (
-			<p role="alert" className="text-sm text-destructive">
-				{state.error.message}
-			</p>
+			<SettingsGroup title={m.hygiene_title()}>
+				<ErrorState
+					variant="row"
+					title={state.error.message}
+					onRetry={() => void state.refetch()}
+				/>
+			</SettingsGroup>
 		);
 	}
 	return (

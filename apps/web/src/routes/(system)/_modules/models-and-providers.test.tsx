@@ -2,8 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AiProviderProfilePublic, ModelCatalogEntry, ModelRoleRouting } from "@tsukaima/contracts";
 
-mock.module("@/paraglide/messages", () => ({
-	m: {
+const mockMessages: Record<string, (...args: never[]) => string> = {
 		cancel: () => "Cancel",
 		close: () => "Close",
 		effort_default: () => "Default",
@@ -20,7 +19,7 @@ mock.module("@/paraglide/messages", () => ({
 		hygiene_runs_title: () => "Hygiene runs",
 		hygiene_settings_title: () => "Hygiene schedule",
 		hygiene_title: () => "Data hygiene",
-		settings_ai_providers_api_key: () => "API Key",
+		settings_ai_providers_api_key: () => "密钥",
 		settings_ai_providers_api_key_cleared: () => "Key will be cleared on save",
 		settings_ai_providers_api_key_empty_placeholder: () => "Enter API key",
 		settings_ai_providers_api_key_env_placeholder: () => "Using environment variable",
@@ -96,6 +95,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_models_source_runtime_setting: () => "from the runtime setting",
 		settings_models_unavailable: () => "not offered for this role",
 		settings_models_unresolved: () => "No model resolves for this role yet",
+		settings_provider_endpoint_changed_key: () => "The address changed; enter the key again",
 		settings_provider_key_clear: () => "Clear",
 		settings_provider_key_note: () => "Stored on the server only; it is never shown again.",
 		settings_provider_key_replace: () => "Replace",
@@ -122,8 +122,14 @@ mock.module("@/paraglide/messages", () => ({
 		ui_status_queue: () => "Queued",
 		ui_status_run: () => "Running",
 		ui_status_unknown: () => "Uncertain",
+		policy_quiet_hours: () => "免打扰",
 		ui_status_wait: () => "Needs you",
-	},
+	};
+
+mock.module("@/paraglide/messages", () => ({
+	m: new Proxy(mockMessages, {
+		get: (target, key: string) => target[key] ?? (() => key),
+	}),
 }));
 
 const {
@@ -132,9 +138,15 @@ const {
 	isFastNotVision,
 	providerCardStatus,
 } = await import("./model-routing-types.ts");
+const { isStoredKeyEndpointChanged, draftFromProfile, normalizeEndpointUrl } = await import(
+	"./provider-draft.ts"
+);
 const { ProviderKeyField } = await import("./provider-key-field.tsx");
 const { ModelUseInspector } = await import("./model-use-inspector.tsx");
 const { searchSettingsEntries, searchSettingsPages } = await import("./settings-search-index.ts");
+const { friendlyProviderName, modelOptionLabel } = await import(
+	"../../_modules/policy/conversation-policy-fields.tsx"
+);
 
 function makeProfile(overrides: Partial<AiProviderProfilePublic> = {}): AiProviderProfilePublic {
 	return {
@@ -239,6 +251,51 @@ describe("provider key field secret safety (P-SE-13)", () => {
 		expect(html).toContain("Stored on the server only; it is never shown again.");
 		expect(html).not.toContain('type="password"');
 	});
+
+	test("disables test connection and warns when stored key endpoint changes (P-SE-50)", () => {
+		const profile = makeProfile({
+			apiKeySource: "stored",
+			kind: "openai-compatible",
+			baseUrl: "https://saved.example/v1",
+		});
+		expect(
+			isStoredKeyEndpointChanged(false, profile, {
+				...draftFromProfile(profile),
+				baseUrl: "https://SAVED.example:443/v1/",
+			}),
+		).toBe(false);
+		expect(
+			isStoredKeyEndpointChanged(false, profile, {
+				...draftFromProfile(profile),
+				baseUrl: "https://other.example/v1",
+			}),
+		).toBe(true);
+		expect(
+			normalizeEndpointUrl("https://API.example.com:443/v1/"),
+		).toBe("https://api.example.com/v1");
+
+		const html = renderToStaticMarkup(
+			<ProviderKeyField
+				id="k2"
+				isNew={false}
+				apiKeySource="stored"
+				value=""
+				replacing={false}
+				requiresNewKey
+				clearStoredKey={false}
+				busy={false}
+				disconnected={false}
+				discovering={false}
+				testResult={null}
+				onValueChange={() => {}}
+				onToggleReplace={() => {}}
+				onToggleClear={() => {}}
+				onTestConnection={() => {}}
+			/>,
+		);
+		expect(html).toContain("The address changed; enter the key again");
+		expect(html).toContain("disabled");
+	});
 });
 
 describe("model use inspector", () => {
@@ -287,9 +344,25 @@ describe("model use inspector", () => {
 });
 
 describe("settings search index", () => {
-	test("matches page names, group titles, and field labels", () => {
+	test("matches page names, group titles, and field labels (P-SE-01, S10)", () => {
 		expect(searchSettingsEntries("gate").map((e) => e.id)).toContain("settings:models:gate");
+		expect(searchSettingsEntries("密钥").map((e) => e.id)).toContain("settings:models:api-key");
+		expect(searchSettingsEntries("免打扰").map((e) => e.id)).toContain(
+			"settings:sessions:quiet-hours",
+		);
 		expect(searchSettingsPages("providers").map((e) => e.id)).toEqual(["settings:models"]);
 		expect(searchSettingsEntries("nonexistent-xyz-123")).toEqual([]);
+	});
+
+	test("formats model labels as model name · provider name without raw provider ids (P-SE-48, S7)", () => {
+		const names = new Map([["openai-compatible:primary", "主力提供商"]]);
+		expect(
+			modelOptionLabel(
+				{ capabilities: [], id: "gpt-x", name: "主力模型", providerId: "openai-compatible:primary" },
+				names,
+			),
+		).toBe("主力模型 · 主力提供商");
+		expect(friendlyProviderName("openai-compatible:backup")).toBe("OpenAI (backup)");
+		expect(friendlyProviderName("openai-compatible:backup")).not.toContain("openai-compatible:");
 	});
 });

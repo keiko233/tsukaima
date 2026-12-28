@@ -17,7 +17,8 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../_modules/hooks/use-media-query";
-import { Inspector, useInspectorToggle } from "../_modules/shell/inspector-frame";
+import { DetailPanelShell } from "../_modules/shell/detail-panel-shell";
+import { useInspectorToggle } from "../_modules/shell/inspector-frame";
 import { buildModelUseGroups, indexSavedPolicies } from "./_modules/build-model-use-rows";
 import type { ModelUseRow } from "./_modules/model-routing-types";
 import { ModelUseInspector } from "./_modules/model-use-inspector";
@@ -67,6 +68,7 @@ function SettingsModelsPage() {
 	const { disconnected } = useConnection();
 	const inspectorToggle = useInspectorToggle();
 	const [selectedId, setSelectedId] = useState<string | null>("chat");
+	const [sheetOpen, setSheetOpen] = useState(false);
 	const [savedFlash, setSavedFlash] = useState(false);
 	const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -113,14 +115,25 @@ function SettingsModelsPage() {
 		[policiesQuery.data],
 	);
 
+	const providerNames = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const profile of providersQuery.data ?? []) {
+			if (profile.name && profile.name.trim().length > 0) {
+				map.set(profile.providerId, profile.name.trim());
+			}
+		}
+		return map;
+	}, [providersQuery.data]);
+
 	const { talkingRows, backgroundRows, mediaRows, allRows } = useMemo(
 		() =>
 			buildModelUseGroups({
 				settings,
 				routing: routingQuery.data,
 				policyMetaByCapability,
+				providerNames,
 			}),
-		[policyMetaByCapability, routingQuery.data, settings],
+		[policyMetaByCapability, providerNames, routingQuery.data, settings],
 	);
 
 	const selectedRow = useMemo(
@@ -199,12 +212,18 @@ function SettingsModelsPage() {
 
 	const usesError = settingsQuery.isError && routingQuery.isError;
 	const usesLoading = settingsQuery.isLoading || routingQuery.isLoading;
+	const handleSelectRow = (id: string) => {
+		setSelectedId(id);
+		if (compact) setSheetOpen(true);
+	};
+
 	const sharedTableProps = {
 		catalog,
+		providerNames,
 		selectedId: selectedRow?.id ?? null,
 		disabled: disconnected || busy,
 		compact,
-		onSelectRow: setSelectedId,
+		onSelectRow: handleSelectRow,
 		onChangeSettingsSelection: (
 			field: "chatModel" | "workspaceModel" | "hygieneModel",
 			value: ModelSelection | null,
@@ -250,7 +269,15 @@ function SettingsModelsPage() {
 								/>
 							),
 						},
-						inspectorToggle,
+						{
+							...inspectorToggle,
+							...(compact
+								? {
+										pressed: sheetOpen,
+										onSelect: () => setSheetOpen((open) => !open),
+									}
+								: {}),
+						},
 					]}
 				/>
 
@@ -329,16 +356,24 @@ function SettingsModelsPage() {
 				</div>
 			</div>
 
-			<Inspector
+			<DetailPanelShell
+				open={compact ? sheetOpen : inspectorToggle.pressed === true}
+				dockedOpen={inspectorToggle.pressed === true}
 				title={
 					selectedRow === null
 						? m.shell_settings_models()
 						: m.settings_models_panel_title({ role: selectedRow.label })
 				}
+				closeLabel={m.close()}
+				onClose={() => {
+					if (compact) setSheetOpen(false);
+					else inspectorToggle.onSelect?.();
+				}}
 			>
 				<ModelUseInspector
 					row={selectedRow}
 					catalog={catalog}
+					providerNames={providerNames}
 					disabled={disconnected || busy}
 					onUpdateSettingsThinking={(field, value: ThinkingLevel | null) =>
 						updateSettings.mutate({ [field]: value })
@@ -346,7 +381,7 @@ function SettingsModelsPage() {
 					onSaveRolePolicy={handleSaveRolePolicy}
 					onClearRole={handleClearRole}
 				/>
-			</Inspector>
+			</DetailPanelShell>
 		</div>
 	);
 }

@@ -8,15 +8,11 @@ import {
 	IconButton,
 	KeyValue,
 	SegmentedControl,
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
 	StatusBadge,
 } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
 import {
+	friendlyProviderName,
 	THINKING_LEVELS,
 	thinkingLevelLabel,
 } from "../../_modules/policy/conversation-policy-fields";
@@ -32,6 +28,7 @@ const UNSET = "__unset__";
 export interface ModelUseInspectorProps {
 	readonly row: ModelUseRow | null;
 	readonly catalog: readonly ModelCatalogEntry[];
+	readonly providerNames?: ReadonlyMap<string, string> | undefined;
 	readonly disabled: boolean;
 	readonly onUpdateSettingsThinking: (
 		field: "chatThinking" | "workspaceThinking",
@@ -60,7 +57,11 @@ function roleThinkingLabel(level: "off" | "low" | "medium" | "high"): string {
 	}
 }
 
-function modelLabel(catalog: readonly ModelCatalogEntry[], model: ModelSelection): {
+function modelLabel(
+	catalog: readonly ModelCatalogEntry[],
+	model: ModelSelection,
+	providerNames?: ReadonlyMap<string, string>,
+): {
 	readonly name: string;
 	readonly provider: string;
 } {
@@ -69,13 +70,14 @@ function modelLabel(catalog: readonly ModelCatalogEntry[], model: ModelSelection
 	);
 	return {
 		name: entry?.name ?? model.modelId,
-		provider: model.providerId,
+		provider: friendlyProviderName(model.providerId, providerNames),
 	};
 }
 
 export function ModelUseInspector({
 	row,
 	catalog,
+	providerNames,
 	disabled,
 	onUpdateSettingsThinking,
 	onSaveRolePolicy,
@@ -90,6 +92,7 @@ export function ModelUseInspector({
 	}
 
 	if (row.kind === "settings-selection") {
+		const info = row.value ? modelLabel(catalog, row.value, providerNames) : null;
 		return (
 			<div className="flex flex-col gap-5 p-4">
 				<div className="flex flex-col gap-1">
@@ -101,8 +104,11 @@ export function ModelUseInspector({
 						<span className="text-sm font-semibold text-ink">
 							{m.settings_models_panel_effort()}
 						</span>
-						<Select
+						<SegmentedControl
+							size="sm"
 							disabled={disabled}
+							aria-label={m.settings_models_panel_effort()}
+							className="h-auto flex-wrap touch:h-auto"
 							value={row.thinking ?? UNSET}
 							onValueChange={(next) => {
 								if (row.thinkingField === undefined) return;
@@ -111,19 +117,14 @@ export function ModelUseInspector({
 									next === UNSET ? null : (next as ThinkingLevel),
 								);
 							}}
-						>
-							<SelectTrigger aria-label={m.settings_models_panel_effort()} className="w-full">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={UNSET}>{m.effort_default()}</SelectItem>
-								{THINKING_LEVELS.map((level) => (
-									<SelectItem key={level} value={level}>
-										{thinkingLevelLabel(level)}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+							options={[
+								{ value: UNSET, label: m.settings_models_panel_effort_default() },
+								...THINKING_LEVELS.map((level) => ({
+									value: level,
+									label: thinkingLevelLabel(level),
+								})),
+							]}
+						/>
 						<p className="text-xs text-muted-foreground">{m.settings_models_panel_effort_hint()}</p>
 					</div>
 				) : null}
@@ -133,8 +134,7 @@ export function ModelUseInspector({
 							{
 								id: "model",
 								label: m.settings_models_col_model(),
-								value: row.value ? `${row.value.providerId}/${row.value.modelId}` : row.noneLabel,
-								mono: row.value !== undefined,
+								value: info ? `${info.name} · ${info.provider}` : row.noneLabel,
 							},
 						]}
 					/>
@@ -144,6 +144,10 @@ export function ModelUseInspector({
 	}
 
 	if (row.kind === "settings-id") {
+		const matchedLabel =
+			row.value === undefined
+				? row.noneLabel
+				: (row.options.find((opt) => opt.value === row.value)?.label ?? row.value);
 		return (
 			<div className="flex flex-col gap-4 p-4">
 				<div className="flex flex-col gap-1">
@@ -156,8 +160,7 @@ export function ModelUseInspector({
 							{
 								id: "model",
 								label: m.settings_models_col_model(),
-								value: row.value ?? row.noneLabel,
-								mono: row.value !== undefined,
+								value: matchedLabel,
 							},
 						]}
 					/>
@@ -250,10 +253,13 @@ export function ModelUseInspector({
 				]),
 	];
 
+	const resolvedInfo = role.resolved
+		? modelLabel(catalog, role.resolved, providerNames)
+		: null;
 	const sourceValue =
-		role.resolved === undefined
+		role.resolved === undefined || resolvedInfo === null
 			? m.settings_models_unresolved()
-			: `${modelRoutingSourceLabel(role.resolved.source)} · ${role.resolved.providerId}/${role.resolved.modelId}`;
+			: `${modelRoutingSourceLabel(role.resolved.source)} · ${resolvedInfo.name} · ${resolvedInfo.provider}`;
 
 	return (
 		<div className="flex flex-col gap-5 p-4">
@@ -273,7 +279,7 @@ export function ModelUseInspector({
 				) : (
 					<ol className="flex flex-col gap-2">
 						{chain.map((item, index) => {
-							const info = modelLabel(catalog, item);
+							const info = modelLabel(catalog, item, providerNames);
 							return (
 								<li
 									key={`${item.providerId}:${item.modelId}:${index}`}

@@ -226,7 +226,10 @@ export function SelectEmpty({
 	return (
 		<UiSelectEmpty
 			{...props}
-			className={cn("px-2 py-3 text-center text-sm text-muted-foreground", className)}
+			className={cn(
+				"px-2 py-3 text-center text-sm text-muted-foreground empty:hidden empty:p-0",
+				className,
+			)}
 		>
 			{children ?? t("empty")}
 		</UiSelectEmpty>

@@ -31,14 +31,41 @@ type DraftChange = (updater: (current: ConversationPolicy) => ConversationPolicy
 /** Sentinel option that clears `sidechat.model` so settings decide the model. */
 export const POLICY_DEFAULT_MODEL = "__policy_default__";
 
+/** Human-friendly fallback name when a provider profile has no display name (P-SE-48). */
+export function friendlyProviderName(
+	providerId: string,
+	providerNames?: ReadonlyMap<string, string>,
+): string {
+	const mapped = providerNames?.get(providerId);
+	if (mapped !== undefined && mapped.trim().length > 0) return mapped.trim();
+	const colonIndex = providerId.indexOf(":");
+	const kind = colonIndex >= 0 ? providerId.slice(0, colonIndex) : providerId;
+	const profile = colonIndex >= 0 ? providerId.slice(colonIndex + 1) : "";
+	const kindLabel =
+		kind === "openai-compatible"
+			? "OpenAI"
+			: kind === "openai"
+				? "OpenAI"
+				: kind === "anthropic"
+					? "Anthropic"
+					: kind === "gemini"
+						? "Gemini"
+						: kind;
+	return profile.length > 0 && profile !== "default" ? `${kindLabel} (${profile})` : kindLabel;
+}
+
 /**
- * Label for a model in a select. The stored value is the bare id, so the provider is shown to
- * make cross-provider entries distinguishable.
+ * Label for a model in a select: "{model name} · {provider name}" (P-SE-48).
+ * Never exposes raw `openai-compatible:...` identifiers.
  */
-export function modelOptionLabel(model: ModelCatalogEntry): string {
-	const name =
-		model.name === undefined || model.name === model.id ? model.id : `${model.name} · ${model.id}`;
-	return `${name} · ${model.providerId}`;
+export function modelOptionLabel(
+	model: ModelCatalogEntry,
+	providerNames?: ReadonlyMap<string, string>,
+): string {
+	const modelName =
+		model.name !== undefined && model.name.trim().length > 0 ? model.name.trim() : model.id;
+	const providerName = friendlyProviderName(model.providerId, providerNames);
+	return `${modelName} · ${providerName}`;
 }
 
 export const THINKING_LEVELS: readonly ThinkingLevel[] = [

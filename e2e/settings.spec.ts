@@ -39,9 +39,13 @@ test.describe("settings sections", () => {
 	}) => {
 		await openAuthenticatedPage(page, "/settings/models");
 		const search = page.getByRole("searchbox", { name: "Search settings" });
-		await search.fill("gate");
+		await search.fill("reply");
 		const settingsNav = page.getByRole("navigation", { name: "Settings" });
-		await expect(settingsNav.getByText("Conversation gate model")).toBeVisible();
+		await expect(settingsNav.getByText("Whether to reply")).toBeVisible();
+		await search.fill("quiet");
+		await expect(settingsNav.getByText("Quiet hours")).toBeVisible();
+		await search.fill("key");
+		await expect(settingsNav.getByText("API key")).toBeVisible();
 		await search.fill("nonexistent-setting-xyz");
 		await expect(settingsNav.getByText("No setting matches")).toBeVisible();
 		await search.press("Escape");
@@ -66,18 +70,19 @@ test.describe("settings sections", () => {
 
 		await page.getByRole("radio", { name: "Dark" }).click();
 		await expect(page.locator("html")).toHaveClass(/dark/u);
-		await page.getByRole("radio", { name: "Collapsed" }).click();
+		await page.getByRole("radio", { name: "Brief" }).click();
+		await expect(page.getByRole("radio", { name: "Follow browser" })).toBeVisible();
 
 		await page.reload();
 		await expect(page.locator("html")).toHaveClass(/dark/u);
-		await expect(page.getByRole("radio", { name: "Collapsed" })).toHaveAttribute(
+		await expect(page.getByRole("radio", { name: "Brief" })).toHaveAttribute(
 			"aria-checked",
 			"true",
 		);
 
 		// Restore defaults so later tests stay clean.
 		await page.getByRole("radio", { name: "System" }).click();
-		await page.getByRole("radio", { name: "Expanded" }).click();
+		await page.getByRole("radio", { name: "Detailed" }).click();
 	});
 
 	test("old settings URLs redirect to v2 destinations (P-SE-44)", async ({ page }) => {
@@ -117,7 +122,8 @@ test.describe("settings sections", () => {
 		await expect(page.getByRole("heading", { name: "Log level" })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Open logs" })).toBeVisible();
 
-		await page.getByRole("button", { name: "Restart in 1 min" }).click();
+		await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(1);
+		await page.getByRole("button", { name: "Restart…" }).click();
 		await expect(page.getByRole("alertdialog")).toBeVisible();
 		await page.getByRole("button", { name: "Cancel" }).click();
 		await expect(page.getByRole("alertdialog")).toBeHidden();
@@ -139,8 +145,8 @@ test.describe("settings sections", () => {
 		page,
 	}) => {
 		await openAuthenticatedPage(page, "/settings/sessions");
-		const waitInput = page.getByLabel("Settle window (s)");
-		const maxInput = page.getByLabel("Max wait (s)");
+		const waitInput = page.getByLabel("Wait for them to finish");
+		const maxInput = page.getByLabel("Longest wait");
 		await waitInput.waitFor();
 		const origWait = await waitInput.inputValue();
 		const origMax = await maxInput.inputValue();
@@ -159,14 +165,14 @@ test.describe("settings sections", () => {
 		const list = page.getByRole("complementary", { name: "Personas and prompts" });
 		await expect(list.getByText("Personas", { exact: true })).toBeVisible();
 		await expect(list.getByText("System prompts", { exact: true })).toBeVisible();
-		await list.getByRole("link", { name: /Chat system instructions/u }).click();
+		await list.getByRole("link", { name: "Chat Built in", exact: true }).click();
 		await expect(page).toHaveURL(/prompt=chat-system/u);
 		const editor = page.locator("textarea").first();
 		await editor.waitFor();
 		const orig = await editor.inputValue();
 		await editor.fill(`${orig}\n# test unsaved line`);
 		await expect(page.getByText("1 unsaved")).toBeVisible();
-		await list.getByRole("link", { name: /Coding system instructions/u }).click();
+		await list.getByRole("link", { name: /^Coding /u }).click();
 		await expect(page.getByRole("alertdialog")).toBeVisible();
 		await page.getByRole("button", { name: "Stay here" }).click();
 		await expect(page).toHaveURL(/prompt=chat-system/u);

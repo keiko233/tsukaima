@@ -11,6 +11,14 @@ import {
 } from "@tsukaima/contracts";
 import type { Logger } from "../logging.ts";
 import { discoverGeminiModels } from "./ai-provider-live-catalog.ts";
+import {
+	AiProviderDiscoveryError,
+	assertDiscoveryConfig,
+	normalizeEndpointUrl,
+	safeHttpFailureCause,
+} from "./ai-provider-key-guard.ts";
+
+export { AiProviderDiscoveryError, assertDiscoveryConfig, normalizeEndpointUrl };
 
 export { syncAiProviderModels } from "./ai-provider-live-catalog.ts";
 export type { SyncAiProviderModelsResult } from "./ai-provider-live-catalog.ts";
@@ -422,20 +430,36 @@ export async function fetchDiscoveryJson(
 	kind: AiProviderKind,
 	startedAt: number,
 ): Promise<ModelsResponse> {
-	const response = await fetchImplementation(url, {
-		headers,
-		method: "GET",
-	});
+	let response: Response;
+	try {
+		response = await fetchImplementation(url, {
+			headers,
+			method: "GET",
+		});
+	} catch (error) {
+		logger?.warn("AI provider model discovery request failed", {
+			durationMs: Math.round(performance.now() - startedAt),
+			errorClass: error instanceof Error ? error.name : "Error",
+			kind,
+		});
+		throw new AiProviderDiscoveryError("Could not reach provider endpoint", {
+			cause: error,
+			reason: "network_error",
+		});
+	}
 	if (!response.ok) {
-		const detail = (await response.text().catch(() => "")).slice(0, 500);
+		// Never echo the raw upstream response body (it may reflect secrets or internal details).
 		logger?.warn("AI provider model discovery was rejected", {
-			detail: detail.length === 0 ? undefined : detail,
 			durationMs: Math.round(performance.now() - startedAt),
 			kind,
 			status: response.status,
 		});
-		throw new Error(
-			`Model discovery failed (${response.status})${detail.length === 0 ? "" : `: ${detail}`}`,
+		throw new AiProviderDiscoveryError(
+			`HTTP ${response.status}: ${safeHttpFailureCause(response.status)}`,
+			{
+				reason: "http_error",
+				status: response.status,
+			},
 		);
 	}
 	try {
@@ -443,14 +467,15 @@ export async function fetchDiscoveryJson(
 	} catch (error) {
 		logger?.warn("AI provider model discovery returned invalid JSON", {
 			durationMs: Math.round(performance.now() - startedAt),
-			error,
+			errorClass: error instanceof Error ? error.name : "Error",
 			kind,
 			status: response.status,
 		});
-		throw new Error(
-			`Model discovery returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-			{ cause: error },
-		);
+		throw new AiProviderDiscoveryError("Provider returned invalid JSON", {
+			cause: error,
+			reason: "invalid_response",
+			status: response.status,
+		});
 	}
 }
 

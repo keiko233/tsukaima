@@ -33,8 +33,7 @@ function RailDestinationLink({
 	const Icon = destination.icon;
 	const active = destination.match(pathname);
 	const label = destination.label();
-	const railLabel =
-		destination.id === "workspace" ? m.shell_nav_workspace_rail() : label;
+	const railLabel = destination.id === "workspace" ? m.shell_nav_workspace_rail() : label;
 	const badge = destination.useBadge ? destination.useBadge() : 0;
 
 	const link = (
@@ -120,11 +119,7 @@ export function AppRail() {
 
 			<div className="flex w-full flex-col items-center gap-1">
 				{PRIMARY_DESTINATIONS.map((destination) => (
-					<RailDestinationLink
-						key={destination.id}
-						destination={destination}
-						pathname={pathname}
-					/>
+					<RailDestinationLink key={destination.id} destination={destination} pathname={pathname} />
 				))}
 			</div>
 

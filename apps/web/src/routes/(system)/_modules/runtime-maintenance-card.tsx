@@ -1,15 +1,40 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Power, RefreshCw, Rocket, Square } from "lucide-react";
+import { Ellipsis, Power, RefreshCw, Rocket, Square } from "lucide-react";
 import { useState } from "react";
-import { Button, ConfirmDialog, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
+import {
+	Button,
+	ConfirmDialog,
+	IconButton,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuTrigger,
+	PreferenceRow,
+	SettingsGroup,
+} from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import { runningTasksWarning } from "./system-format";
+
+function localizeRestartReason(reason: string | undefined): string | undefined {
+	if (reason === undefined || reason.trim().length === 0) return undefined;
+	const lower = reason.trim().toLowerCase();
+	if (lower === "restart requested from webui") {
+		return m.settings_system_restart_reason_restart();
+	}
+	if (lower === "update requested from webui") {
+		return m.settings_system_restart_reason_update();
+	}
+	if (lower === "pull and upgrade restart requested from webui") {
+		return m.settings_system_restart_reason_pull();
+	}
+	return undefined;
+}
 
 export function RuntimeMaintenanceCard({
 	runningTaskCount = 0,
@@ -52,6 +77,7 @@ export function RuntimeMaintenanceCard({
 	const [pendingMode, setPendingMode] = useState<"restart" | "update" | null>(null);
 	const status = restart.data;
 	const active = status?.status === "scheduled" || status?.status === "executing";
+	const localizedReason = localizeRestartReason(status?.reason);
 	const tasksWarn = runningTasksWarning(runningTaskCount);
 	const confirmDescription =
 		pendingMode === "update"
@@ -72,31 +98,13 @@ export function RuntimeMaintenanceCard({
 					<div className="font-mono tabular-nums">
 						{m.runtime_scheduled_for({ time: formatDateTime(status.executeAt) })}
 					</div>
-					<div>{status.reason}</div>
+					{localizedReason === undefined ? null : <div>{localizedReason}</div>}
 				</div>
 			) : null}
 			<PreferenceRow
-				label={m.settings_system_restart_button()}
+				label={m.runtime_maintenance_title()}
 				hint={m.settings_system_restart_hint()}
 			>
-				<Button
-					disabled={disconnected || schedule.isPending || active}
-					leadingIcon={<Power aria-hidden="true" />}
-					size="sm"
-					variant="secondary"
-					onClick={() => setPendingMode("restart")}
-				>
-					{m.runtime_restart_in_minute()}
-				</Button>
-				<Button
-					variant="primary"
-					disabled={disconnected || schedule.isPending || active}
-					leadingIcon={<Rocket aria-hidden="true" />}
-					size="sm"
-					onClick={() => setPendingMode("update")}
-				>
-					{m.runtime_update_in_minute()}
-				</Button>
 				{active ? (
 					<Button
 						disabled={disconnected || cancel.isPending}
@@ -113,7 +121,39 @@ export function RuntimeMaintenanceCard({
 					>
 						{m.runtime_cancel_restart()}
 					</Button>
-				) : null}
+				) : (
+					<div className="flex items-center gap-1.5">
+						<Button
+							disabled={disconnected || schedule.isPending}
+							leadingIcon={<Power aria-hidden="true" />}
+							size="sm"
+							variant="secondary"
+							onClick={() => setPendingMode("restart")}
+						>
+							{m.settings_system_restart_button()}
+						</Button>
+						<Menu>
+							<MenuTrigger
+								render={
+									<IconButton
+										size="sm"
+										label={m.settings_system_restart_more()}
+										disabled={disconnected || schedule.isPending}
+										icon={<Ellipsis aria-hidden="true" />}
+									/>
+								}
+							/>
+							<MenuContent align="end">
+								<MenuItem
+									icon={<Rocket aria-hidden="true" />}
+									onSelect={() => setPendingMode("update")}
+								>
+									{m.runtime_update_in_minute()}
+								</MenuItem>
+							</MenuContent>
+						</Menu>
+					</div>
+				)}
 			</PreferenceRow>
 			<ConfirmDialog
 				open={pendingMode !== null}

@@ -14,7 +14,7 @@ test.describe("conversation policy and approval state", () => {
 		await panel.getByRole("tab", { name: "Behaviour" }).click();
 		await panel.getByRole("button", { name: /When to speak/u }).click();
 
-		const privateAccess = panel.getByRole("combobox", { name: "Private access" });
+		const privateAccess = panel.getByRole("combobox", { name: "In direct chats" });
 		await expect(privateAccess).toHaveText("Open");
 		await privateAccess.click();
 		await page.getByRole("option", { name: "Allowlist only" }).click();
@@ -38,7 +38,7 @@ test.describe("conversation policy and approval state", () => {
 		const reloadedPanel = page.getByRole("complementary", { name: "Session panel" });
 		await reloadedPanel.getByRole("tab", { name: "Behaviour" }).click();
 		await reloadedPanel.getByRole("button", { name: /When to speak/u }).click();
-		await expect(reloadedPanel.getByRole("combobox", { name: "Private access" })).toHaveText(
+		await expect(reloadedPanel.getByRole("combobox", { name: "In direct chats" })).toHaveText(
 			"Allowlist only",
 		);
 		await expect(reloadedPanel.getByLabel("Allowlist IDs")).toHaveValue("e2e-approved-peer");

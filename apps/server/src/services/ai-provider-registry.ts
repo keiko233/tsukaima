@@ -66,12 +66,21 @@ import {
 import { eq } from "drizzle-orm";
 import type { Logger } from "../logging.ts";
 import {
+	AiProviderDiscoveryError,
 	DEFAULT_PROVIDER_BASE_URLS,
+	assertDiscoveryConfig,
 	createAiProviderModel,
 	discoverAiProviderModels,
 } from "./ai-provider-discovery.ts";
+import {
+	AiProviderKeyEndpointMismatchError,
+	assertUpsertKeyEndpointMatches,
+	resolveDiscoveryRequest,
+} from "./ai-provider-key-guard.ts";
 import { GeminiLiveInteractionsClient } from "./ai-provider-live-gemini.ts";
 import type { PluginHost } from "./plugin-host.ts";
+
+export { AiProviderDiscoveryError, AiProviderKeyEndpointMismatchError };
 
 export const AI_PROVIDERS_META_KEY = "ai-providers:config";
 export const AI_PROVIDERS_OWNER_ID = "ai-providers";
@@ -614,6 +623,13 @@ export class AiProviderRegistry {
 		const existingIndex = nextProfiles.findIndex(
 			(candidate) => aiProviderIdFor(candidate.kind, candidate.id) === providerId,
 		);
+		const existingProfile = existingIndex >= 0 ? nextProfiles[existingIndex] : undefined;
+		assertUpsertKeyEndpointMatches(
+			existingProfile,
+			hasText(this.#stored.apiKeys[providerId]),
+			profile,
+			parsed.apiKey,
+		);
 		if (existingIndex >= 0) {
 			nextProfiles[existingIndex] = profile;
 		} else {
@@ -668,34 +684,20 @@ export class AiProviderRegistry {
 		const parsed = aiProviderDiscoverInputSchema.parse(input);
 		const profileId = parsed.profileId ?? "default";
 		const targetProviderId = aiProviderIdFor(parsed.kind, profileId);
-		const effective = this.#effectiveProfiles().find(
-			(entry) => entry.providerId === targetProviderId,
-		);
-		const baseUrl =
-			parsed.baseUrl ??
-			effective?.profile.baseUrl ??
-			(parsed.kind === "openai-compatible"
-				? hasText(this.#env.TSUKAIMA_OPENAI_BASE_URL)
-					? this.#env.TSUKAIMA_OPENAI_BASE_URL.trim()
-					: undefined
-				: DEFAULT_PROVIDER_BASE_URLS[parsed.kind]);
-		const apiKey =
-			parsed.apiKey ??
-			(effective?.hasApiKey === true ? effective.apiKey : undefined) ??
-			this.#envApiKeyFor(parsed.kind);
-		if (!hasText(apiKey)) {
-			throw new Error(`API key is required to discover models for ${parsed.kind}`);
-		}
-		if (parsed.kind === "openai-compatible" && !hasText(baseUrl)) {
-			throw new Error("Base URL is required to discover models for openai-compatible");
-		}
+		const { apiKey, baseUrl, headers } = resolveDiscoveryRequest({
+			envApiKey: this.#envApiKeyFor(parsed.kind),
+			envBaseUrl: this.#env.TSUKAIMA_OPENAI_BASE_URL,
+			parsed,
+			profileId,
+			profiles: this.#effectiveProfiles(),
+			targetProviderId,
+		});
+		const trimmedKey = assertDiscoveryConfig(parsed.kind, apiKey, baseUrl);
 		return await discoverAiProviderModels({
-			apiKey: apiKey.trim(),
+			apiKey: trimmedKey,
 			...(baseUrl === undefined ? {} : { baseUrl }),
 			fetch: this.#fetch,
-			...(effective?.profile.defaultHeaders === undefined
-				? {}
-				: { headers: effective.profile.defaultHeaders }),
+			...(headers === undefined ? {} : { headers }),
 			kind: parsed.kind,
 			logger: this.#logger,
 			...(parsed.probeEmbeddings === undefined ? {} : { probeEmbeddings: parsed.probeEmbeddings }),

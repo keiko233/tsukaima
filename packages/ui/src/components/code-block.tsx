@@ -17,6 +17,7 @@ export interface CodeBlockProps extends Omit<HTMLAttributes<HTMLDivElement>, "ch
 	code: string;
 	label?: string;
 	copyable?: boolean;
+	wrap?: boolean;
 	maxHeight?: number;
 	labels?: Partial<CodeBlockMessages>;
 }
@@ -25,6 +26,7 @@ export function CodeBlock({
 	code,
 	label,
 	copyable = true,
+	wrap = false,
 	maxHeight = 288,
 	labels,
 	className,
@@ -64,7 +66,8 @@ export function CodeBlock({
 				tabIndex={scrollable ? 0 : undefined}
 				style={{ maxHeight }}
 				className={cn(
-					"overflow-auto rounded-md bg-sunk p-3 font-mono text-xs text-ink-soft whitespace-pre",
+					"overflow-auto rounded-md bg-sunk p-3 font-mono text-xs text-ink-soft",
+					wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
 					copyable && "pe-11",
 					"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 				)}
