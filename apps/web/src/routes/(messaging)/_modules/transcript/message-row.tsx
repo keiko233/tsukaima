@@ -131,6 +131,14 @@ export function TranscriptMessageRow({
 		const hasAnswer = parsed.answerText.trim().length > 0 || parsed.answerMedia.length > 0;
 		const processWorking = working || parsed.process.some((round) => round.active);
 		const hasProcess = parsed.process.length > 0 || parsed.subagents.length > 0;
+		const segmentStatus = parsed.segment?.status;
+		const failureDetail = effectivePhase?.failure ?? parsed.segment?.failureDetail;
+		const hasTerminalOutcome =
+			segmentStatus === "failed" ||
+			segmentStatus === "interrupted" ||
+			segmentStatus === "steered" ||
+			segmentStatus === "suppressed" ||
+			Boolean(failureDetail);
 		const lazySegment =
 			parsed.segmentRef ??
 			(parsed.segment?.roundsLoaded === false && (parsed.segment.roundCount ?? 0) > 0
@@ -161,10 +169,7 @@ export function TranscriptMessageRow({
 							<DeliveryProblem status={parsed.deliveryStatus ?? meta?.deliveryStatus} />
 						</MessageHeader>
 					)}
-					{hasProcess ||
-					working ||
-					parsed.segment?.status === "failed" ||
-					Boolean(parsed.segment?.failureDetail) ? (
+					{hasProcess || working || hasTerminalOutcome ? (
 						<TranscriptLedger
 							sessionId={sessionId}
 							rounds={parsed.process}
@@ -176,8 +181,8 @@ export function TranscriptMessageRow({
 							phase={effectivePhase?.phase}
 							elapsedSeconds={elapsed}
 							durationMs={parsed.segment?.durationMs}
-							segmentStatus={parsed.segment?.status}
-							failureDetail={effectivePhase?.failure ?? parsed.segment?.failureDetail}
+							segmentStatus={segmentStatus}
+							failureDetail={failureDetail}
 							stepCount={parsed.segment?.stepCount}
 						/>
 					) : lazySegment !== undefined && sessionId !== undefined ? (

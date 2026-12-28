@@ -40,13 +40,17 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 	const currentItemIdRef = useRef(itemId);
 	const prevItemIdRef = useRef(itemId);
 	const userNavigatedToRef = useRef<string | undefined>(undefined);
+	const orderedOpenRef = useRef<readonly (typeof allItems)[number][]>([]);
+	const kindFilterRef = useRef(kindFilter);
 	currentItemIdRef.current = itemId;
+	kindFilterRef.current = kindFilter;
 
 	const allItems = inbox.data?.items ?? [];
 	const handled = inbox.data?.handled ?? [];
 	const filtered = filterInboxItems(allItems, kindFilter);
 	const { blocking, later } = partitionInboxItems(filtered);
 	const orderedOpen = [...blocking, ...later];
+	orderedOpenRef.current = orderedOpen;
 
 	const activeItem = allItems.find((entry) => entry.id === itemId);
 	const activeHandled = activeItem ? undefined : handled.find((entry) => entry.id === itemId);
@@ -95,11 +99,12 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 
 	const handleAnswered = useCallback(
 		(answeredId?: string) => {
-			const targetId = answeredId ?? itemId;
+			const targetId = answeredId ?? currentItemIdRef.current;
 			// P-IN-07: if the operator already moved to another item, move nothing.
 			if (currentItemIdRef.current !== targetId) return;
-			const nextId = afterAnswerItemId(orderedOpen, targetId);
-			const search = kindFilter === "all" ? {} : { kind: kindFilter };
+			const nextId = afterAnswerItemId(orderedOpenRef.current, targetId);
+			const activeKind = kindFilterRef.current;
+			const search = activeKind === "all" ? {} : { kind: activeKind };
 			autoAdvancedAtRef.current = Date.now();
 			if (nextId !== null) {
 				advanceFocusRef.current = nextId;
@@ -117,7 +122,7 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 				});
 			}
 		},
-		[itemId, kindFilter, navigate, orderedOpen],
+		[navigate],
 	);
 
 	useEffect(() => {
@@ -186,23 +191,24 @@ export function InboxDetailPage({ itemId }: { readonly itemId: string }) {
 		};
 		switch (activeItem.source) {
 			case "task":
-				return <InboxDetailTask item={activeItem} {...commonProps} />;
+				return <InboxDetailTask key={activeItem.id} item={activeItem} {...commonProps} />;
 			case "voice":
-				return <InboxDetailVoice item={activeItem} {...commonProps} />;
+				return <InboxDetailVoice key={activeItem.id} item={activeItem} {...commonProps} />;
 			case "goal":
-				return <InboxDetailGoal item={activeItem} {...commonProps} />;
+				return <InboxDetailGoal key={activeItem.id} item={activeItem} {...commonProps} />;
 			case "request":
-				return <InboxDetailRequest item={activeItem} {...commonProps} />;
+				return <InboxDetailRequest key={activeItem.id} item={activeItem} {...commonProps} />;
 			case "memory":
-				return <InboxDetailMemory item={activeItem} {...commonProps} />;
+				return <InboxDetailMemory key={activeItem.id} item={activeItem} {...commonProps} />;
 			case "upgrade":
-				return <InboxDetailUpgrade item={activeItem} {...commonProps} />;
+				return <InboxDetailUpgrade key={activeItem.id} item={activeItem} {...commonProps} />;
 		}
 	}
 
 	if (activeHandled) {
 		return (
 			<InboxDetailHandled
+				key={activeHandled.id}
 				entry={activeHandled}
 				kindFilter={kindFilter}
 				{...(focusHeadingToken === undefined ? {} : { focusHeadingToken })}

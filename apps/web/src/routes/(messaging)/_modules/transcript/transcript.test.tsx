@@ -365,6 +365,79 @@ describe("TranscriptLedger (C15)", () => {
 		expect(html).toContain("text-destructive");
 		expect(html).not.toContain("text-success");
 	});
+
+	test("renders outcome and reason for interrupted, steered, suppressed, and phase-failed runs with zero steps (P-CH-11)", () => {
+		const interruptedMsg = {
+			createdAt: new Date("2026-01-01T00:00:02.000Z"),
+			id: "segment:seg-int",
+			metadata: meta({ senderKind: "assistant", senderDisplayName: "" }),
+			parts: [
+				{
+					activityType: TSUKAIMA_ACTIVITY.segmentStatus,
+					content: {
+						roundCount: 0,
+						runId: "run-int",
+						segmentId: "seg-int",
+						segmentIndex: 0,
+						status: "interrupted",
+						triggerKind: "initial",
+					},
+					type: "activity",
+				},
+			],
+			role: "assistant",
+		} as UIMessage;
+		const interruptedHtml = renderRow(
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown
+				message={interruptedMsg}
+				now={5_000}
+			/>,
+		);
+		expect(interruptedHtml).toContain("Interrupted");
+
+		const phaseFailMsg = {
+			createdAt: new Date("2026-01-01T00:00:02.000Z"),
+			id: "a-phase-fail",
+			metadata: meta({ senderKind: "assistant", senderDisplayName: "" }),
+			parts: [
+				{
+					activityType: TSUKAIMA_ACTIVITY.phase,
+					content: {
+						failure: "Model rate limit exceeded",
+						phase: "thinking",
+						settled: true,
+						startedAtMs: 1_000,
+					},
+					type: "activity",
+				},
+			],
+			role: "assistant",
+		} as UIMessage;
+		const phaseFailHtml = renderRow(
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown
+				message={phaseFailMsg}
+				now={5_000}
+			/>,
+		);
+		expect(phaseFailHtml).toContain("Run failed: Model rate limit exceeded");
+
+		const lazyInterrupted = renderRow(
+			<LazyTranscriptLedger
+				sessionId="s1"
+				segmentId="seg-int-lazy"
+				roundCount={0}
+				stepCount={0}
+				segmentStatus="interrupted"
+			/>,
+		);
+		expect(lazyInterrupted).toContain("Interrupted");
+	});
 });
 
 describe("Transcript day dividers (W1)", () => {

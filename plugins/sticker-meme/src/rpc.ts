@@ -882,13 +882,18 @@ export function registerStickerRpc(context: PluginContext, services: ServiceBag)
 	});
 
 	rpc.register("candidates.list", async (input) => {
-		const record = recordValue(input);
-		const status = stickerReviewStatusSchema.safeParse(record.status);
-		const items = await repository.listItems();
+		const status = stickerReviewStatusSchema.safeParse(recordValue(input).status);
+		const want = status.success ? status.data : "pending";
+		const items = (await repository.listItems()).filter((item) => item.reviewStatus === want);
+		const convs = context.conversations;
+		const list =
+			convs && items.some((i) => i.sourceConversationId) ? await convs.list().catch(() => []) : [];
+		const titles = new Map(list.map((c) => [c.id, c.title?.trim() ?? ""]));
 		return {
-			items: items.filter((item) =>
-				status.success ? item.reviewStatus === status.data : item.reviewStatus === "pending",
-			),
+			items: items.map((i) => {
+				const t = i.sourceConversationId ? titles.get(i.sourceConversationId) : "";
+				return t ? { ...i, sourceConversationTitle: t } : i;
+			}),
 		};
 	});
 

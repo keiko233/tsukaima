@@ -71,25 +71,27 @@ export function TaskInputCard({
 				<span>{agentTaskInputKindLabel(inputRequest.kind)}</span>
 			</div>
 			<p className="mt-1 whitespace-pre-wrap text-ink">{inputRequest.prompt}</p>
-			<div className={cn("flex flex-wrap items-center", compact ? "mt-1.5 gap-1.5" : "mt-2 gap-2")}>
+			<div className={cn("flex flex-col", compact ? "mt-1.5 gap-1.5" : "mt-2 gap-2")}>
 				<input
 					type="text"
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
 					placeholder={m.agent_tasks_input_placeholder()}
 					className={cn(
-						"flex-1 rounded-sm border border-line2 bg-background px-2 font-mono text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring",
-						compact ? "h-7 min-w-[180px] text-xs" : "h-8 min-w-[200px] text-xs",
+						"w-full min-w-0 rounded-sm border border-line2 bg-background px-2 font-mono text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring",
+						compact ? "h-7 text-xs" : "h-8 text-xs",
 					)}
 				/>
-				<Button variant="primary" type="button" size="sm" disabled={supply.isPending} onClick={() => send(true)}>
-					{inputRequest.kind === "approval"
-						? m.agent_tasks_action_approve()
-						: m.agent_tasks_action_submit()}
-				</Button>
-				<Button type="button" size="sm" variant="secondary" disabled={supply.isPending} onClick={() => send(false)}>
-					{m.agent_tasks_action_decline()}
-				</Button>
+				<div className={cn("flex flex-wrap items-center", compact ? "gap-1.5" : "gap-2")}>
+					<Button variant="primary" type="button" size="sm" disabled={supply.isPending} onClick={() => send(true)}>
+						{inputRequest.kind === "approval"
+							? m.agent_tasks_action_approve()
+							: m.agent_tasks_action_submit()}
+					</Button>
+					<Button type="button" size="sm" variant="secondary" disabled={supply.isPending} onClick={() => send(false)}>
+						{m.agent_tasks_action_decline()}
+					</Button>
+				</div>
 			</div>
 		</div>
 	);

@@ -703,6 +703,47 @@ test.describe("v2 inbox desktop", () => {
 			}
 		}
 	});
+
+	test("slow answer on item A does not navigate away from item B or wipe its draft (P-IN-07)", async ({
+		page,
+	}) => {
+		const feed = buildSyntheticFeed(new Date().toISOString());
+		const started = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		await page.route("**/rpc/admin/tasks/supplyInput", async (route: Route) => {
+			started.resolve();
+			await gate.promise;
+			feed.items = feed.items.filter((item) => item.id !== "task:tsk_111111111111");
+			await route.fulfill({
+				contentType: "application/json",
+				json: { json: { ok: true } },
+				status: 200,
+			});
+		});
+		await mockInboxFeed(page, feed);
+
+		await openAuthenticatedPage(page, "/inbox/task%3Atsk_111111111111");
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		await expect(page.getByRole("button", { name: "Allow and continue" })).toBeVisible();
+		await page.getByRole("button", { name: "Allow and continue" }).click();
+		await started.promise;
+
+		// Switch to task B before task A settles and type a draft.
+		await page.getByRole("link", { name: /pick_label/u }).click();
+		await expect(page).toHaveURL(/\/inbox\/task(%3A|:)tsk_222222222222/u);
+		const inputB = page.getByRole("textbox").first();
+		await inputB.fill("keep my draft");
+		await expect(inputB).toHaveValue("keep my draft");
+
+		// Release task A's delayed response and verify B stays open with its draft intact.
+		gate.resolve();
+		await expect(page.getByText("Allowed")).toBeVisible();
+		await expect(page).toHaveURL(/\/inbox\/task(%3A|:)tsk_222222222222/u);
+		await expect(inputB).toHaveValue("keep my draft");
+	});
 });
 
 test.describe("v2 inbox compact (390px touch)", () => {

@@ -136,13 +136,14 @@ function BackgroundTaskRow({
 					{formatTaskElapsed(task.startedAtMs, task.createdAtMs, task.completedAtMs, now)}
 				</span>
 				<span className="flex-1" />
-				<Button size="sm" variant="ghost" onClick={onToggleOutput}>
+				<Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap" onClick={onToggleOutput}>
 					{expanded ? m.agent_tasks_action_hide_output() : m.agent_tasks_action_output()}
 				</Button>
 				{isAgentTaskCancellable(task.status) ? (
 					<Button
 						size="sm"
 						variant="danger"
+						className="shrink-0 whitespace-nowrap"
 						disabled={disconnected || cancel.isPending}
 						leadingIcon={<Square aria-hidden="true" />}
 						onClick={() => setCancelOpen(true)}
@@ -154,6 +155,7 @@ function BackgroundTaskRow({
 					<Button
 						size="sm"
 						variant="secondary"
+						className="shrink-0 whitespace-nowrap"
 						disabled={disconnected || retry.isPending}
 						leadingIcon={<RotateCcw aria-hidden="true" />}
 						onClick={() => retry.mutate({ taskId: task.id })}

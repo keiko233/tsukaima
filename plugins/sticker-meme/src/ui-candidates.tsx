@@ -62,9 +62,9 @@ function CandidateCard(props: {
 						{candidate.description}
 					</div>
 				) : null}
-				{candidate.sourceConversationId !== null ? (
-					<div className="truncate font-mono text-xs text-muted-foreground">
-						{t.t("candidate_source")}: {candidate.sourceConversationId}
+				{candidate.sourceConversationTitle ? (
+					<div className="truncate text-xs text-muted-foreground">
+						{t.t("candidate_source")}: {candidate.sourceConversationTitle}
 					</div>
 				) : null}
 			</div>

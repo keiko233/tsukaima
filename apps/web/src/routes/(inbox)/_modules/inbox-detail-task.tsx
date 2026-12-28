@@ -69,6 +69,14 @@ export function InboxDetailTask({
 	const invalidateInbox = useInvalidateInbox();
 	const [cancelOpen, setCancelOpen] = useState(false);
 	const formContainerRef = useRef<HTMLDivElement>(null);
+	const mountedRef = useRef(true);
+	const itemId = item.id;
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 
 	const parsedSchema = useMemo(
 		() => parseTaskInputSchema(item.inputRequest.kind, item.inputRequest.schema),
@@ -120,9 +128,9 @@ export function InboxDetailTask({
 				} else {
 					toast.success(vars.approved ? m.inbox_toast_answer_sent() : m.inbox_toast_denied());
 				}
-				clearTaskDraft(item.id);
+				clearTaskDraft(itemId);
 				await invalidateInbox();
-				onAnswered(item.id);
+				if (mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);
@@ -136,10 +144,10 @@ export function InboxDetailTask({
 			},
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_task_cancelled());
-				setCancelOpen(false);
-				clearTaskDraft(item.id);
+				if (mountedRef.current) setCancelOpen(false);
+				clearTaskDraft(itemId);
 				await invalidateInbox();
-				onAnswered(item.id);
+				if (mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);

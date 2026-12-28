@@ -41,7 +41,7 @@ export function buildChatsHeaderMeta({
 	meta.push(kindMeta);
 	if (externalEligible) {
 		meta.push(
-			<span className="inline-flex items-center gap-1">
+			<span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
 				<StatusIcon state={channelConnected ? "on" : "bad"} size={14} aria-hidden />
 				<span>{channelConnected ? m.chats_connected() : m.chats_disconnected()}</span>
 			</span>,

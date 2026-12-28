@@ -3,8 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-	ArrowLeft,
-	ArrowRight,
+	ChevronLeft,
+	ChevronRight,
 	Download,
 	FileText,
 	ImageOff,
@@ -28,6 +28,7 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { Inspector, useInspectorToggle } from "../../_modules/shell/inspector-frame";
 import { downloadMediaItem, useMediaDetailQuery } from "./media-data";
 import { MediaDeleteFlow } from "./media-delete-dialog";
@@ -40,6 +41,7 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 	const queryClient = useQueryClient();
 	const toast = useToast();
 	const { disconnected } = useConnection();
+	const compact = useMediaQuery("(max-width: 767px)");
 	const inspectorToggle = useInspectorToggle();
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [sendOpen, setSendOpen] = useState(false);
@@ -240,16 +242,29 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 			disabled: disconnected || setFavoriteMutation.isPending,
 			onSelect: () => void toggleFavorite(),
 		},
+		inspectorToggle,
 		{
 			id: "delete",
 			label: m.library_media_action_delete(),
 			icon: <Trash2 aria-hidden="true" />,
 			destructive: true,
+			overflow: true,
 			disabled: disconnected,
 			onSelect: () => setDeleteOpen(true),
 		},
-		inspectorToggle,
 	];
+
+	const goPrev = () => {
+		if (prevId) {
+			void navigate({ params: { mediaId: prevId }, to: "/library/media/$mediaId" });
+		}
+	};
+
+	const goNext = () => {
+		if (nextId) {
+			void navigate({ params: { mediaId: nextId }, to: "/library/media/$mediaId" });
+		}
+	};
 
 	return (
 		<div className="flex h-full min-h-0 flex-1 bg-background">
@@ -258,34 +273,48 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 					title={title}
 					meta={metaParts}
 					back={{ label: m.library_media_detail_back(), onBack: goBack }}
-					extra={
-						<div className="flex items-center gap-1">
-							<IconButton
-								label={m.library_media_detail_prev()}
-								icon={<ArrowLeft aria-hidden="true" />}
-								disabled={prevId === undefined}
-								onClick={() => {
-									if (prevId) {
-										void navigate({ params: { mediaId: prevId }, to: "/library/media/$mediaId" });
-									}
-								}}
-							/>
-							<IconButton
-								label={m.library_media_detail_next()}
-								icon={<ArrowRight aria-hidden="true" />}
-								disabled={nextId === undefined}
-								onClick={() => {
-									if (nextId) {
-										void navigate({ params: { mediaId: nextId }, to: "/library/media/$mediaId" });
-									}
-								}}
-							/>
-						</div>
-					}
+					{...(compact
+						? {}
+						: {
+								extra: (
+									<div className="flex items-center gap-1">
+										<IconButton
+											label={m.library_media_detail_prev()}
+											icon={<ChevronLeft aria-hidden="true" />}
+											disabled={prevId === undefined}
+											onClick={goPrev}
+										/>
+										<IconButton
+											label={m.library_media_detail_next()}
+											icon={<ChevronRight aria-hidden="true" />}
+											disabled={nextId === undefined}
+											onClick={goNext}
+										/>
+									</div>
+								),
+							})}
 					actions={actions}
 				/>
 
-				<div className="flex min-h-0 flex-1 items-center justify-center overflow-x-hidden overflow-y-auto p-4 sm:p-6">
+				<div className="relative flex min-h-0 flex-1 items-center justify-center overflow-x-hidden overflow-y-auto p-4 sm:p-6">
+					{compact && (prevId !== undefined || nextId !== undefined) ? (
+						<>
+							<IconButton
+								label={m.library_media_detail_prev()}
+								icon={<ChevronLeft aria-hidden="true" />}
+								disabled={prevId === undefined}
+								onClick={goPrev}
+								className="absolute start-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-border bg-card shadow-raised"
+							/>
+							<IconButton
+								label={m.library_media_detail_next()}
+								icon={<ChevronRight aria-hidden="true" />}
+								disabled={nextId === undefined}
+								onClick={goNext}
+								className="absolute end-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-border bg-card shadow-raised"
+							/>
+						</>
+					) : null}
 					<div className="flex w-full max-w-wide flex-col items-center justify-center gap-4">
 						{broken ? (
 							<EmptyState icon={<ImageOff aria-hidden="true" />} title={m.library_media_broken()} />

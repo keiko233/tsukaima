@@ -30,6 +30,8 @@ export interface DrawerProps {
 	footer?: ReactNode;
 	modal?: boolean;
 	dismissible?: boolean;
+	/** Default `true` applies `p-4` to the body; set `false` when children supply their own padding. */
+	padded?: boolean;
 	labels?: Partial<DrawerMessages>;
 	className?: string;
 	children: ReactNode;
@@ -51,6 +53,7 @@ export function Drawer({
 	footer,
 	modal = true,
 	dismissible = true,
+	padded = true,
 	labels,
 	className,
 	children,
@@ -101,7 +104,7 @@ export function Drawer({
 						/>
 					</div>
 				</header>
-				<div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+				<div className={cn("min-h-0 flex-1 overflow-y-auto", padded && "p-4")}>{children}</div>
 				{footer ? (
 					<footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
 						{footer}

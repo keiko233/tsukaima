@@ -74,6 +74,7 @@ export function DetailPanelShell({
 				if (!next) onClose();
 			}}
 			side={compact ? "bottom" : "right"}
+			padded={false}
 			title={title}
 			actions={actions}
 		>
