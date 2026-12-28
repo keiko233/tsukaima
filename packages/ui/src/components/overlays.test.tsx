@@ -352,6 +352,8 @@ describe("Toast", () => {
 		);
 		expect(html).toContain("App");
 		expect(html).toContain("z-70");
+		expect(html).toContain("--toast-gap");
+		expect(html).toContain("data-slot=toast-list");
 		expect(html).toContain("--tsukaima-tab-bar-height");
 		expect(html).toContain("--tsukaima-save-bar-height");
 		expect(html).not.toContain("inset-x-0");
