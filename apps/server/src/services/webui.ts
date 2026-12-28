@@ -174,7 +174,7 @@ export async function listChats(
 		.from(chatObjects)
 		.where(
 			and(
-				// Workspace and goal sessions have their own surfaces (/workspace, /goals); listing
+				// Workspace and goal sessions have their own surfaces (/workspace, /tasks/goals); listing
 				// them here would open them in the chat inspector, which does not apply to them.
 				notInArray(chatObjects.kind, ["workspace", "goal"]),
 				status === "all"

@@ -218,7 +218,7 @@ rows are left untouched.
   `memoryListInputSchema` (flat `memories` rows only; the companion rows of notebook nodes carry
   `project_id = "goal-<key>"`). Update every consumer together.
 - WebUI: no VFS browser exists. Goal detail shows `notebookKey` and links to
-  `/memories?scope=project&projectId=goal-<key>`; the create form accepts an optional notebook slug;
+  `/library/memories?scope=project&projectId=goal-<key>`; the create form accepts an optional notebook slug;
   the memories page gains a clearable `projectId` filter. Copy in `en.json` and `zh-cn.json`.
 - Audit: `goal.notebook.log`, `goal.notebook.nudge`, and `memory.tool.denied` for denied notebook,
   chroot, `memory.save`/`update`/`forget` and project-write attempts.
