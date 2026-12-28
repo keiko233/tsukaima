@@ -70,6 +70,7 @@ export function MemoryRows({
 					<ListRow
 						key={memory.id}
 						variant="page"
+						descriptionLines="auto"
 						data-memory-id={memory.id}
 						leading={leadingIcon}
 						title={

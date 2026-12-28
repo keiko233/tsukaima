@@ -16,6 +16,8 @@ export interface ListRowProps extends Omit<HTMLAttributes<HTMLLIElement>, "title
 	leading?: ReactNode;
 	title: ReactNode;
 	description?: ReactNode;
+	/** Default `1` truncates description to one line; `"auto"` lets rich descriptions apply their own clamping/wrapping. */
+	descriptionLines?: 1 | "auto";
 	meta?: ReactNode;
 	status?: ReactNode;
 	selected?: boolean;
@@ -49,6 +51,7 @@ export function ListRow({
 	leading,
 	title,
 	description,
+	descriptionLines = 1,
 	meta,
 	status,
 	selected = false,
@@ -101,7 +104,12 @@ export function ListRow({
 					) : null}
 				</span>
 				{description != null ? (
-					<span className="truncate text-xs text-muted-foreground max-md:text-sm">
+					<span
+						className={cn(
+							"text-xs text-muted-foreground max-md:text-sm",
+							descriptionLines === "auto" ? "min-w-0" : "truncate",
+						)}
+					>
 						{description}
 					</span>
 				) : null}

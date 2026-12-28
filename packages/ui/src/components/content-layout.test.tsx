@@ -175,6 +175,28 @@ describe("ListRow, SidebarHeader, SectionLabel, SectionBand", () => {
 		expect(html).toMatch(/<\/a><div[^>]*><button[^>]*>.*Open.*<\/button><\/div><\/li>/);
 	});
 
+	test("keeps description truncated by default and supports descriptionLines='auto'", () => {
+		const single = renderToStaticMarkup(
+			<ul>
+				<ListRow variant="page" title="Single" description="Long single-line description" />
+			</ul>,
+		);
+		expect(single).toContain('class="truncate text-xs text-muted-foreground max-md:text-sm"');
+
+		const auto = renderToStaticMarkup(
+			<ul>
+				<ListRow
+					variant="page"
+					descriptionLines="auto"
+					title="Multi"
+					description={<span className="line-clamp-2">Multi-line memory content</span>}
+				/>
+			</ul>,
+		);
+		expect(auto).toContain('class="text-xs text-muted-foreground max-md:text-sm min-w-0"');
+		expect(auto).toContain("line-clamp-2");
+	});
+
 	test("renders SidebarHeader, SectionLabel, and SectionBand", () => {
 		const html = renderToStaticMarkup(
 			<>
