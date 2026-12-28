@@ -1,56 +1,101 @@
-import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { Inbox } from "lucide-react";
-import { EmptyState, ListRow, ListRowIconTile, PageHeader } from "@tsukaima/ui";
-import { orpc } from "@/lib/api";
+import { useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { Button, EmptyState, ErrorState, PageHeader, Skeleton } from "@tsukaima/ui";
+import { CircleCheck } from "lucide-react";
+import { useEffect } from "react";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../_modules/lib/format";
-import { requestIcon, requestKindLabel } from "../_modules/shell/request-meta";
+import { useShellNavigation } from "../_modules/shell/shell-navigation";
+import { useInboxFeed } from "./_modules/inbox-data";
+import {
+	filterInboxItems,
+	parseInboxKindSearch,
+	partitionInboxItems,
+} from "./_modules/inbox-helpers";
 
 interface InboxSearch {
-	readonly kind?: string;
+	readonly kind?: "approval" | "request";
+}
+
+function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
+	const kind = parseInboxKindSearch(search.kind);
+	return kind === "all" ? {} : { kind };
 }
 
 function InboxIndexRoute() {
-	const requests = useQuery(
-		orpc.admin.requests.list.queryOptions({ input: { status: "pending" } }),
-	);
-	const items = requests.data ?? [];
+	const navigate = useNavigate();
+	const { mobile } = useShellNavigation();
+	const search = Route.useSearch();
+	const kindFilter = parseInboxKindSearch(search.kind);
+	const inbox = useInboxFeed();
+
+	const allItems = inbox.data?.items ?? [];
+	const filtered = filterInboxItems(allItems, kindFilter);
+	const { blocking, later } = partitionInboxItems(filtered);
+	const firstOpen = blocking[0] ?? later[0] ?? null;
+
+	useEffect(() => {
+		if (mobile || inbox.isPending || inbox.isError || firstOpen === null) return;
+		void navigate({
+			to: "/inbox/$itemId",
+			params: { itemId: firstOpen.id },
+			search: kindFilter === "all" ? {} : { kind: kindFilter },
+			replace: true,
+		});
+	}, [firstOpen, inbox.isError, inbox.isPending, kindFilter, mobile, navigate]);
+
+	if (inbox.isPending) {
+		return (
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.inbox_title()} list />
+				<div className="max-w-reading px-6 py-6">
+					<Skeleton variant="text" count={6} />
+				</div>
+			</div>
+		);
+	}
+
+	if (inbox.isError) {
+		return (
+			<div className="flex h-full min-h-0 flex-col bg-background">
+				<PageHeader title={m.inbox_title()} list />
+				<div className="grid flex-1 place-items-center p-6">
+					<ErrorState
+						variant="block"
+						title={m.inbox_error_title()}
+						description={inbox.error.message}
+						onRetry={() => void inbox.refetch()}
+					/>
+				</div>
+			</div>
+		);
+	}
+
+	const isFilteredEmpty = allItems.length > 0 && filtered.length === 0;
 
 	return (
 		<div className="flex h-full min-h-0 flex-col bg-background">
-			<PageHeader title={m.shell_inbox_title()} list />
-			<div className="min-h-0 flex-1 overflow-y-auto">
-				{items.length === 0 ? (
-					<div className="grid h-full place-items-center">
-						<EmptyState
-							icon={<Inbox />}
-							title={m.shell_inbox_empty_title()}
-							description={m.shell_inbox_empty_description()}
-						/>
-					</div>
+			<PageHeader title={m.inbox_title()} list />
+			<div className="grid flex-1 place-items-center p-6">
+				{isFilteredEmpty ? (
+					<EmptyState
+						icon={<CircleCheck aria-hidden="true" />}
+						title={m.inbox_filtered_empty_title()}
+						action={
+							<Button
+								variant="secondary"
+								size="sm"
+								onClick={() => void navigate({ to: "/inbox", search: {} })}
+							>
+								{m.inbox_action_clear_filter()}
+							</Button>
+						}
+					/>
 				) : (
-					<ul className="flex flex-col">
-						{items.map((request) => {
-							const Icon = requestIcon(request.kind);
-							return (
-								<ListRow
-									key={request.id}
-									variant="page"
-									leading={<ListRowIconTile icon={<Icon />} />}
-									title={request.requesterDisplayName ?? request.requesterExternalId}
-									description={request.comment ?? requestKindLabel(request.kind)}
-									meta={formatTimestamp(request.createdAt)}
-									render={
-										<Link
-											to="/inbox/$itemId"
-											params={{ itemId: `request:${request.id}` }}
-										/>
-									}
-								/>
-							);
-						})}
-					</ul>
+					<EmptyState
+						icon={<CircleCheck aria-hidden="true" />}
+						title={m.inbox_empty_title()}
+						description={m.inbox_empty_description()}
+					/>
 				)}
 			</div>
 		</div>
@@ -59,6 +104,5 @@ function InboxIndexRoute() {
 
 export const Route = createFileRoute("/(inbox)/inbox/")({
 	component: InboxIndexRoute,
-	validateSearch: (search: Record<string, unknown>): InboxSearch =>
-		typeof search.kind === "string" && search.kind.length > 0 ? { kind: search.kind } : {},
+	validateSearch: validateInboxSearch,
 });
