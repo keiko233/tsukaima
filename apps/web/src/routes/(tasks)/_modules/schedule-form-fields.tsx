@@ -21,7 +21,7 @@ import {
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import type { ScheduleDraft, WhenKind } from "./schedule-form-helpers";
-import { scheduleCatchUpLabel, weekdayShortLabel } from "./tasks-format";
+import { formatTimeZoneLabel, scheduleCatchUpLabel, weekdayShortLabel } from "./tasks-format";
 
 export function ScheduleRecurrenceFields({
 	draft,
@@ -226,11 +226,14 @@ export function ScheduleAdvancedDisclosure({
 						</SelectTrigger>
 						<SelectContent>
 							<SelectList>
-								{timeZones.map((zone) => (
-									<SelectItem key={zone} value={zone} label={zone}>
-										{zone}
-									</SelectItem>
-								))}
+								{timeZones.map((zone) => {
+									const label = formatTimeZoneLabel(zone);
+									return (
+										<SelectItem key={zone} value={zone} label={label}>
+											{label}
+										</SelectItem>
+									);
+								})}
 							</SelectList>
 						</SelectContent>
 					</Select>

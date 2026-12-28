@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, RotateCcw, Square } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AgentTaskRecord } from "@tsukaima/contracts";
 import {
 	Button,
@@ -54,6 +54,7 @@ function TaskPanelBody({
 	const { disconnected } = useConnection();
 	const chatLookup = useChatTitleLookup();
 	const [cancelOpen, setCancelOpen] = useState(false);
+	const inFlightRef = useRef(false);
 
 	const ticking = isAgentTaskTicking(task.status);
 	const now = useTickingNow(ticking);
@@ -197,7 +198,13 @@ function TaskPanelBody({
 							disabled={disconnected || retry.isPending}
 							loading={retry.isPending}
 							leadingIcon={<RotateCcw aria-hidden="true" />}
-							onClick={() => retry.mutate({ taskId: task.id })}
+							onClick={() => {
+								if (disconnected || inFlightRef.current || retry.isPending) return;
+								inFlightRef.current = true;
+								void retry.mutateAsync({ taskId: task.id }).finally(() => {
+									inFlightRef.current = false;
+								});
+							}}
 						>
 							{m.agent_tasks_action_retry()}
 						</Button>
@@ -309,7 +316,13 @@ function TaskPanelBody({
 				confirmDisabled={disconnected}
 				loading={cancel.isPending}
 				onConfirm={async () => {
-					await cancel.mutateAsync({ taskId: task.id });
+					if (inFlightRef.current || cancel.isPending) return;
+					inFlightRef.current = true;
+					try {
+						await cancel.mutateAsync({ taskId: task.id });
+					} finally {
+						inFlightRef.current = false;
+					}
 				}}
 			/>
 		</div>

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { CalendarClock, Plus, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ScheduleDetail, ScheduleSummary } from "@tsukaima/contracts";
 import {
 	Button,
@@ -26,11 +26,15 @@ import { statusFromSchedule } from "@/lib/status";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../../_modules/lib/format";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { ScheduleFormPanel } from "./schedule-form-panel";
 import { schedulesListQueryOptions, useTickingNow } from "./tasks-data";
-import { formatDurationCompact, formatRecurrence, formatRelativeFromNow } from "./tasks-format";
+import {
+	formatDurationCompact,
+	formatNextRunTime,
+	formatRecurrence,
+	formatRelativeFromNow,
+} from "./tasks-format";
 
 type ScheduleFilter = "all" | "upcoming" | "overdue" | "paused" | "completed";
 
@@ -72,6 +76,7 @@ export function SchedulesListPage() {
 
 	const [filter, setFilter] = useState<ScheduleFilter>("all");
 	const [runConfirmTarget, setRunConfirmTarget] = useState<ScheduleDetail | null>(null);
+	const runningRef = useRef(false);
 	const nowMs = useTickingNow(true, 60_000);
 
 	const schedulesQuery = useQuery(schedulesListQueryOptions(search.sessionId));
@@ -142,7 +147,7 @@ export function SchedulesListPage() {
 					) : schedule.nextRunAt ? (
 						<div className="flex flex-col items-end tabular-nums">
 							<span className={isOverdue ? "text-sm text-destructive" : "text-sm text-ink"}>
-								{formatTimestamp(schedule.nextRunAt)}
+								{formatNextRunTime(schedule.nextRunAt, new Date(nowMs))}
 							</span>
 							<span className={isOverdue ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
 								{overdueDuration
@@ -343,8 +348,13 @@ export function SchedulesListPage() {
 				confirmDisabled={disconnected}
 				loading={runNow.isPending}
 				onConfirm={async () => {
-					if (!runConfirmTarget) return;
-					await runNow.mutateAsync({ scheduleId: runConfirmTarget.id });
+					if (!runConfirmTarget || runningRef.current || runNow.isPending) return;
+					runningRef.current = true;
+					try {
+						await runNow.mutateAsync({ scheduleId: runConfirmTarget.id });
+					} finally {
+						runningRef.current = false;
+					}
 				}}
 			/>
 		</div>

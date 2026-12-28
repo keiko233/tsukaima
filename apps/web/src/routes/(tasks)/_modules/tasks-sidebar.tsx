@@ -35,7 +35,7 @@ import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { useShellActions } from "../../_modules/shell/shell-navigation";
 import { GoalsSidebar } from "../../(goals)/_modules/goals-sidebar";
 import { schedulesListQueryOptions, useTasksSidebarCounts } from "./tasks-data";
-import { formatRecurrence, type TasksSourceFilter } from "./tasks-format";
+import { formatNextRunTime, formatRecurrence, type TasksSourceFilter } from "./tasks-format";
 import { TasksMobileList, type TasksCompactSection } from "./tasks-mobile-list";
 
 function selectedSegment(pathname: string, prefix: string): string | undefined {
@@ -115,12 +115,12 @@ function SchedulesSidebarList({
 											<StatusIcon state={statusFromSchedule(schedule.status).state} size={14} />
 										}
 										title={schedule.title}
-										description={formatRecurrence(schedule.recurrence)}
+										description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
 										meta={
 											schedule.status === "paused"
 												? m.tasks_status_paused()
 												: schedule.nextRunAt
-													? formatTimestamp(schedule.nextRunAt)
+													? formatNextRunTime(schedule.nextRunAt)
 													: undefined
 										}
 										render={

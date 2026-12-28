@@ -32,6 +32,7 @@ import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
 import {
 	formatDurationCompact,
+	formatNextRunTime,
 	formatRecurrence,
 	formatRelativeFromNow,
 	taskProgressSummary,
@@ -297,7 +298,7 @@ export function NowGroupsList({
 									schedule.nextRunAt ? (
 										<div className="flex flex-col items-end tabular-nums">
 											<span className="text-sm text-ink">
-												{formatTimestamp(schedule.nextRunAt)}
+												{formatNextRunTime(schedule.nextRunAt, new Date(nowMs))}
 											</span>
 											<span className="text-xs text-muted-foreground">
 												{formatRelativeFromNow(schedule.nextRunAt, nowMs)}

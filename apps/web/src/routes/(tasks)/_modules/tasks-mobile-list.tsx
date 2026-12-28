@@ -1,20 +1,23 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { CalendarClock, ChevronRight, History, ListChecks, Target } from "lucide-react";
-import { useMemo } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { CalendarClock, ChevronRight, History, ListChecks, RotateCcw } from "lucide-react";
+import { useMemo, useRef } from "react";
 import {
+	Button,
 	EmptyState,
 	ErrorState,
 	ListRow,
-	Meter,
 	SectionBand,
 	Skeleton,
 	StatusIcon,
 } from "@tsukaima/ui";
+import { orpc } from "@/lib/api";
 import { agentTaskDriverLabel } from "@/lib/agent-task-display";
 import { statusFromAgentTask, statusFromGoal, statusFromSchedule } from "@/lib/status";
+import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
 import {
@@ -31,11 +34,14 @@ import {
 	buildHistoryGroups,
 	buildNowGroups,
 	formatDurationCompact,
+	formatNextRunTime,
 	formatRecurrence,
 	formatRelativeFromNow,
-	isGoalTerminal,
 	taskProgressSummary,
 } from "./tasks-format";
+import { MobileGoalsList } from "./tasks-mobile-goals";
+
+export { MobileGoalsList };
 
 export type TasksCompactSection = "now" | "schedules" | "goals" | "history";
 
@@ -53,11 +59,37 @@ export function TasksMobileList({
 }
 
 function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const toast = useToast();
+	const { disconnected } = useConnection();
+	const retryingRef = useRef(false);
 	const tasksQuery = useQuery(tasksNowListQueryOptions());
 	const goalsQuery = useQuery(goalsListQueryOptions());
 	const schedulesQuery = useQuery(activeSchedulesListQueryOptions());
 	const chatLookup = useChatTitleLookup();
 	const nowMs = useTickingNow(true, 1_000);
+
+	const retryTask = useMutation(
+		orpc.admin.tasks.retry.mutationOptions({
+			onError: (error) =>
+				toast.error(m.agent_tasks_action_failed(), { description: errorMessage(error) }),
+			onSuccess: async (created) => {
+				toast.success(m.agent_tasks_retried());
+				await queryClient.invalidateQueries({ queryKey: orpc.admin.tasks.key() });
+				onNavigate();
+				void navigate({ to: "/tasks", search: { taskId: created.id } });
+			},
+		}),
+	);
+
+	const handleRetry = (taskId: string) => {
+		if (disconnected || retryingRef.current || retryTask.isPending) return;
+		retryingRef.current = true;
+		void retryTask.mutateAsync({ taskId }).finally(() => {
+			retryingRef.current = false;
+		});
+	};
 
 	const groups = useMemo(
 		() =>
@@ -108,7 +140,21 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								leading={<StatusIcon state={statusFromAgentTask(task.status).state} size={18} />}
 								title={task.toolName}
 								description={taskProgressSummary(task) ?? chatLookup.get(task.ownerSessionId)?.title}
-								status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
+								actions={
+									<Button
+										size="sm"
+										variant="secondary"
+										render={
+											<Link
+												to="/inbox/$itemId"
+												params={{ itemId: `task:${task.id}` }}
+												onClick={onNavigate}
+											/>
+										}
+									>
+										{m.tasks_v2_open_inbox()}
+									</Button>
+								}
 								render={<Link to="/tasks" search={{ taskId: task.id }} onClick={onNavigate} />}
 							/>
 						))}
@@ -119,7 +165,21 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								leading={<StatusIcon state={statusFromGoal(goal.status).state} size={18} />}
 								title={goal.title}
 								description={goal.summary ?? goal.targetId ?? goal.stage}
-								status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
+								actions={
+									<Button
+										size="sm"
+										variant="secondary"
+										render={
+											<Link
+												to="/inbox/$itemId"
+												params={{ itemId: `goal:${goal.id}` }}
+												onClick={onNavigate}
+											/>
+										}
+									>
+										{m.tasks_v2_open_inbox()}
+									</Button>
+								}
 								render={<Link to="/tasks/goals/$goalId" params={{ goalId: goal.id }} onClick={onNavigate} />}
 							/>
 						))}
@@ -177,7 +237,14 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								description={formatRecurrence(schedule.recurrence)}
 								meta={
 									schedule.nextRunAt ? (
-										<span className="tabular-nums">{formatRelativeFromNow(schedule.nextRunAt, nowMs)}</span>
+										<div className="flex flex-col items-end tabular-nums">
+											<span className="text-sm text-ink">
+												{formatNextRunTime(schedule.nextRunAt, new Date(nowMs))}
+											</span>
+											<span className="text-xs text-muted-foreground">
+												{formatRelativeFromNow(schedule.nextRunAt, nowMs)}
+											</span>
+										</div>
 									) : undefined
 								}
 								render={
@@ -208,6 +275,19 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 									title={entry.item.toolName}
 									description={entry.item.errorMessage ?? agentTaskDriverLabel(entry.item.driver)}
 									meta={<span className="tabular-nums">{formatTimestamp(new Date(entry.finishedAtMs).toISOString())}</span>}
+									actions={
+										entry.item.canRetry ? (
+											<Button
+												size="sm"
+												variant="secondary"
+												disabled={disconnected || retryTask.isPending}
+												leadingIcon={<RotateCcw aria-hidden="true" />}
+												onClick={() => handleRetry(entry.item.id)}
+											>
+												{m.agent_tasks_action_retry()}
+											</Button>
+										) : undefined
+									}
 									render={<Link to="/tasks" search={{ taskId: entry.item.id }} onClick={onNavigate} />}
 								/>
 							) : (
@@ -256,7 +336,14 @@ function MobileSchedulesList({ onNavigate }: { readonly onNavigate: () => void }
 					description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
 					meta={
 						schedule.nextRunAt ? (
-							<span className="tabular-nums">{formatRelativeFromNow(schedule.nextRunAt, nowMs)}</span>
+							<div className="flex flex-col items-end tabular-nums">
+								<span className="text-sm text-ink">
+									{formatNextRunTime(schedule.nextRunAt, new Date(nowMs))}
+								</span>
+								<span className="text-xs text-muted-foreground">
+									{formatRelativeFromNow(schedule.nextRunAt, nowMs)}
+								</span>
+							</div>
 						) : undefined
 					}
 					render={
@@ -272,64 +359,7 @@ function MobileSchedulesList({ onNavigate }: { readonly onNavigate: () => void }
 	);
 }
 
-function MobileGoalsList({ onNavigate }: { readonly onNavigate: () => void }) {
-	const query = useQuery(goalsListQueryOptions());
-	const goals = query.data ?? [];
-	const active = goals.filter((g) => !isGoalTerminal(g.status));
-	const finished = goals.filter((g) => isGoalTerminal(g.status));
-
-	if (query.isPending) return <div className="p-4"><Skeleton variant="rows" count={4} /></div>;
-	if (query.isError) {
-		return <ErrorState variant="row" title={m.tasks_v2_group_failed()} onRetry={() => void query.refetch()} />;
-	}
-	if (goals.length === 0) {
-		return (
-			<div className="p-6">
-				<EmptyState icon={<Target aria-hidden="true" />} title={m.goals_empty()} />
-			</div>
-		);
-	}
-	const renderGoal = (goal: (typeof goals)[number]) => (
-		<ListRow
-			key={goal.id}
-			variant="page"
-			leading={<StatusIcon state={statusFromGoal(goal.status).state} size={18} />}
-			title={goal.title}
-			description={
-				<div className="space-y-1">
-					<span className="block truncate">{goal.targetId ?? goal.stage}</span>
-					<Meter
-						kind="level"
-						label={m.goals_field_max_turns()}
-						value={goal.usage.modelTurns}
-						max={Math.max(1, goal.budget.maxModelTurns)}
-						size={4}
-					/>
-				</div>
-			}
-			status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
-			render={<Link to="/tasks/goals/$goalId" params={{ goalId: goal.id }} onClick={onNavigate} />}
-		/>
-	);
-	return (
-		<div className="pb-4">
-			{active.length > 0 ? (
-				<section>
-					<SectionBand count={active.length}>{m.tasks_v2_group_in_progress()}</SectionBand>
-					<ul>{active.map(renderGoal)}</ul>
-				</section>
-			) : null}
-			{finished.length > 0 ? (
-				<section>
-					<SectionBand count={finished.length}>{m.tasks_v2_group_just_finished()}</SectionBand>
-					<ul>{finished.map(renderGoal)}</ul>
-				</section>
-			) : null}
-		</div>
-	);
-}
-
-function MobileHistoryList({ onNavigate }: { readonly onNavigate: () => void }) {
+export function MobileHistoryList({ onNavigate }: { readonly onNavigate: () => void }) {
 	const tasksQuery = useQuery(tasksHistoryListQueryOptions());
 	const goalsQuery = useQuery(goalsListQueryOptions(HISTORY_SOURCE_LIMIT));
 	const groups = useMemo(

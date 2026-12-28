@@ -10,12 +10,10 @@ import {
 	Play,
 	X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
 	ConfirmDialog,
-	Drawer,
 	ErrorState,
-	IconButton,
 	KeyValue,
 	PageHeader,
 	SettingsGroup,
@@ -29,9 +27,8 @@ import { statusFromSchedule } from "@/lib/status";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../../_modules/lib/format";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
-import { ScheduleFormPanel } from "./schedule-form-panel";
+import { ScheduleFormOverlay } from "./schedule-form-overlay";
 import {
 	ScheduleHistoryTable,
 	ScheduleLast7Days,
@@ -40,6 +37,7 @@ import {
 import { useTickingNow } from "./tasks-data";
 import {
 	buildLast7Days,
+	formatNextRunTime,
 	formatRelativeFromNow,
 	scheduleActionLabel,
 } from "./tasks-format";
@@ -60,6 +58,7 @@ export function ScheduleDetailPage() {
 	const [formMode, setFormMode] = useState<FormMode>(null);
 	const [runConfirmOpen, setRunConfirmOpen] = useState(false);
 	const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+	const actionInFlightRef = useRef(false);
 
 	const detailQuery = useQuery(orpc.admin.schedules.get.queryOptions({ input: { scheduleId } }));
 	const schedule = detailQuery.data ?? null;
@@ -160,8 +159,18 @@ export function ScheduleDetailPage() {
 	const sessionTo =
 		schedule.actionKind === "workspace_turn" ? "/workspace/$sessionId" : "/chat/$sessionId";
 
+	const runSingle = (fn: () => Promise<unknown>) => {
+		if (actionInFlightRef.current) return;
+		actionInFlightRef.current = true;
+		void fn().finally(() => {
+			actionInFlightRef.current = false;
+		});
+	};
+
 	const handlePause = () => {
-		void pauseMutation.mutateAsync({ scheduleId: schedule.id }).then(() => {
+		if (pauseMutation.isPending) return;
+		runSingle(async () => {
+			await pauseMutation.mutateAsync({ scheduleId: schedule.id });
 			toast.show({
 				title: m.tasks_v2_schedule_pause_toast({ title: schedule.title }),
 				undo: async () => {
@@ -172,7 +181,9 @@ export function ScheduleDetailPage() {
 	};
 
 	const handleResume = () => {
-		void resumeMutation.mutateAsync({ scheduleId: schedule.id }).then(() => {
+		if (resumeMutation.isPending) return;
+		runSingle(async () => {
+			await resumeMutation.mutateAsync({ scheduleId: schedule.id });
 			toast.show({
 				title: m.tasks_v2_schedule_resume_toast({ title: schedule.title }),
 				undo: async () => {
@@ -298,7 +309,7 @@ export function ScheduleDetailPage() {
 								</div>
 								<div className="text-2xl font-semibold text-ink tabular-nums">
 									{schedule.nextRunAt
-										? formatTimestamp(schedule.nextRunAt)
+										? formatNextRunTime(schedule.nextRunAt, new Date(nowMs))
 										: m.tasks_v2_schedule_next_none()}
 								</div>
 								{schedule.nextRunAt ? (
@@ -332,68 +343,24 @@ export function ScheduleDetailPage() {
 				</div>
 			</div>
 
-			{formMode !== null && wide ? (
-				<aside
-					aria-label={formTitle}
-					className="flex h-full min-h-0 w-inspector shrink-0 flex-col border-l border-border bg-sidebar"
-				>
-					<header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border ps-4 pe-2">
-						<h2 className="min-w-0 flex-1 truncate text-base font-semibold text-ink">
-							{formTitle}
-						</h2>
-						<IconButton
-							size="sm"
-							label={m.tasks_v2_close_panel()}
-							icon={<X aria-hidden="true" />}
-							onClick={closeForm}
-						/>
-					</header>
-					<div className="min-h-0 flex-1">
-						<ScheduleFormPanel
-							mode={formMode === "edit" ? "edit" : "create"}
-							source={schedule}
-							onCancel={closeForm}
-							onSaved={(saved) => {
-								setFormMode(null);
-								if (saved.id !== schedule.id) {
-									void navigate({
-										to: "/tasks/schedules/$scheduleId",
-										params: { scheduleId: saved.id },
-									});
-								}
-							}}
-						/>
-					</div>
-				</aside>
-			) : null}
-
-			{!wide ? (
-				<Drawer
-					open={formMode !== null}
-					onOpenChange={(open) => {
-						if (!open) closeForm();
-					}}
-					side={compact ? "bottom" : "right"}
-					title={formTitle}
-				>
-					{formMode !== null ? (
-						<ScheduleFormPanel
-							mode={formMode === "edit" ? "edit" : "create"}
-							source={schedule}
-							onCancel={closeForm}
-							onSaved={(saved) => {
-								setFormMode(null);
-								if (saved.id !== schedule.id) {
-									void navigate({
-										to: "/tasks/schedules/$scheduleId",
-										params: { scheduleId: saved.id },
-									});
-								}
-							}}
-						/>
-					) : null}
-				</Drawer>
-			) : null}
+			<ScheduleFormOverlay
+				open={formMode !== null}
+				wide={wide}
+				compact={compact}
+				mode={formMode === "edit" ? "edit" : "create"}
+				title={formTitle}
+				source={schedule}
+				onClose={closeForm}
+				onSaved={(saved) => {
+					setFormMode(null);
+					if (saved.id !== schedule.id) {
+						void navigate({
+							to: "/tasks/schedules/$scheduleId",
+							params: { scheduleId: saved.id },
+						});
+					}
+				}}
+			/>
 
 			<ConfirmDialog
 				open={runConfirmOpen}
@@ -407,7 +374,13 @@ export function ScheduleDetailPage() {
 				confirmDisabled={disconnected}
 				loading={runNowMutation.isPending}
 				onConfirm={async () => {
-					await runNowMutation.mutateAsync({ scheduleId: schedule.id });
+					if (actionInFlightRef.current || runNowMutation.isPending) return;
+					actionInFlightRef.current = true;
+					try {
+						await runNowMutation.mutateAsync({ scheduleId: schedule.id });
+					} finally {
+						actionInFlightRef.current = false;
+					}
 				}}
 			/>
 
@@ -420,7 +393,13 @@ export function ScheduleDetailPage() {
 				confirmDisabled={disconnected}
 				loading={cancelMutation.isPending}
 				onConfirm={async () => {
-					await cancelMutation.mutateAsync({ confirm: true, scheduleId: schedule.id });
+					if (actionInFlightRef.current || cancelMutation.isPending) return;
+					actionInFlightRef.current = true;
+					try {
+						await cancelMutation.mutateAsync({ confirm: true, scheduleId: schedule.id });
+					} finally {
+						actionInFlightRef.current = false;
+					}
 				}}
 			/>
 		</div>

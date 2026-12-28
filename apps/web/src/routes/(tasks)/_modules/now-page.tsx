@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ListChecks, Plus, Target } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import {
 	Button,
 	EmptyState,
@@ -17,9 +17,8 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
-import { Inspector, useInspectorToggle } from "../../_modules/shell/inspector-frame";
 import { NowFilterControls, NowGroupsList, type NowSearch } from "./now-page-sections";
-import { TaskPanel } from "./task-panel";
+import { TaskPanelShell } from "./task-panel-shell";
 import {
 	activeSchedulesListQueryOptions,
 	goalsListQueryOptions,
@@ -36,8 +35,8 @@ export function NowPage() {
 	const toast = useToast();
 	const { disconnected } = useConnection();
 	const compact = useMediaQuery("(max-width: 767px)");
-	const inspectorToggle = useInspectorToggle();
 	const search = useSearch({ strict: false }) as NowSearch;
+	const retryingRef = useRef(false);
 	const sourceFilter: TasksSourceFilter = search.source ?? "all";
 
 	const tasksQuery = useQuery(
@@ -138,7 +137,6 @@ export function NowPage() {
 			disabled: disconnected,
 			onSelect: () => void navigate({ to: "/tasks/goals" }),
 		},
-		...(search.taskId ? [inspectorToggle] : []),
 	];
 
 	return (
@@ -226,20 +224,23 @@ export function NowPage() {
 							onRetryTasks={() => void tasksQuery.refetch()}
 							onRetryGoals={() => void goalsQuery.refetch()}
 							onRetrySchedules={() => void schedulesQuery.refetch()}
-							onRetryTask={(taskId) => retryTask.mutate({ taskId })}
+							onRetryTask={(taskId) => {
+								if (disconnected || retryingRef.current || retryTask.isPending) return;
+								retryingRef.current = true;
+								void retryTask.mutateAsync({ taskId }).finally(() => {
+									retryingRef.current = false;
+								});
+							}}
 						/>
 					)}
 				</div>
 			</div>
 
-			{search.taskId ? (
-				<Inspector title={m.tasks_v2_panel_title()}>
-					<TaskPanel
-						taskId={search.taskId}
-						onRetried={(newTaskId) => patchSearch({ taskId: newTaskId })}
-					/>
-				</Inspector>
-			) : null}
+			<TaskPanelShell
+				taskId={search.taskId}
+				onClose={() => patchSearch({ taskId: undefined })}
+				onRetried={(newTaskId) => patchSearch({ taskId: newTaskId })}
+			/>
 		</div>
 	);
 }
