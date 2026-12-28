@@ -1,4 +1,5 @@
-import { getLocale, setLocale, type Locale } from "@/paraglide/runtime";
+import { getLocale, localStorageKey, setLocale, type Locale } from "@/paraglide/runtime";
+import { resolveStoredPreference } from "./locale-preference";
 
 export type LocalePreference = "browser" | Locale;
 
@@ -24,9 +25,10 @@ export function resolveBrowserLocale(): Locale {
 
 export function getLocalePreference(): LocalePreference {
 	try {
-		const stored = window.localStorage.getItem(LOCALE_PREFERENCE_KEY);
-		if (stored === "browser" || stored === "zh-cn" || stored === "en") return stored;
-		return "browser";
+		return resolveStoredPreference(
+			window.localStorage.getItem(LOCALE_PREFERENCE_KEY),
+			window.localStorage.getItem(localStorageKey),
+		);
 	} catch {
 		return "browser";
 	}
@@ -34,6 +36,12 @@ export function getLocalePreference(): LocalePreference {
 
 export function initializeLocale(): void {
 	const pref = getLocalePreference();
+	try {
+		// The runtime stores every locale it resolves, so record the preference before it does.
+		window.localStorage.setItem(LOCALE_PREFERENCE_KEY, pref);
+	} catch {
+		// Private mode or blocked storage; the preference is resolved again on the next load.
+	}
 	const effective = pref === "browser" ? resolveBrowserLocale() : pref;
 	document.documentElement.lang = documentLanguage(effective);
 	if (getLocale() !== effective) {
