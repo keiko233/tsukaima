@@ -451,7 +451,11 @@ export function updateRecordedBaseRef(
  * `merge-base --is-ancestor`, no writes).
  */
 export async function readWorkspaceBaseStatus<
-	T extends { readonly id: string; readonly sourceRevision?: string; readonly status: string },
+	T extends {
+		readonly id: string;
+		readonly sourceRevision?: string | undefined;
+		readonly status: string;
+	},
 >(input: {
 	readonly baseRef: string;
 	readonly proposals: readonly T[];
@@ -459,11 +463,11 @@ export async function readWorkspaceBaseStatus<
 	readonly worktreePath: string | null;
 }): Promise<{
 	readonly baseMoved?: boolean;
-	readonly proposals: readonly (T & { readonly baseMoved?: boolean })[];
+	readonly proposals: (T & { readonly baseMoved?: boolean })[];
 	readonly targetBranch: string | null;
 }> {
 	if (input.repositoryRoot.length === 0) {
-		return { proposals: input.proposals, targetBranch: null };
+		return { proposals: [...input.proposals], targetBranch: null };
 	}
 	const gitCli = new GitCli({ repositoryPath: input.repositoryRoot });
 	const targetBranch = await resolveTargetBranch(gitCli, input.repositoryRoot, input.baseRef).catch(
@@ -478,7 +482,7 @@ export async function readWorkspaceBaseStatus<
 		.catch(() => undefined);
 	const liveHead = liveHeadRes?.exitCode === 0 ? liveHeadRes.stdout.trim() : "";
 	if (!SAFE_COMMIT.test(liveHead)) {
-		return { proposals: input.proposals, targetBranch };
+		return { proposals: [...input.proposals], targetBranch };
 	}
 
 	let baseMoved: boolean | undefined;
