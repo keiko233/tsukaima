@@ -49,7 +49,10 @@ let abortBehavior: (input: {
 	cancelledPendingOutput: false,
 });
 
+// Spread the real module: a partial mock breaks every other router import that shares it.
+const actualRouter = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
+	...actualRouter,
 	Link: ({ children, to }: { children?: unknown; to?: string }) => (
 		<a href={to ?? "#"}>{children as never}</a>
 	),

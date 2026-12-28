@@ -362,7 +362,9 @@ describe("overlay behaviour in jsdom", () => {
 			proceed: () => {},
 			reset: () => {},
 		};
+		const actualRouter = await import("@tanstack/react-router");
 		mock.module("@tanstack/react-router", () => ({
+			...actualRouter,
 			useBlocker: () => ({ ...blockerState }),
 		}));
 		const { UnsavedChangesBlocker } = await import("./unsaved-changes-blocker.tsx");

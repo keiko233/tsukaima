@@ -1,7 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+// Spread the real module: a partial mock breaks every other router import that shares it.
+const actualRouter = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
+	...actualRouter,
 	Link: ({
 		children,
 		to,
