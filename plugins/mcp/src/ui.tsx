@@ -307,6 +307,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					busy={busy}
 					server={focusedServer}
 					onAuthorize={() => void authorizeServer(focusedServer.id)}
+					onBack={() => navigateToServer(undefined)}
 					onClearOAuth={() =>
 						void run(
 							() => panel.rpc.call(rpc("clearOAuth"), { id: focusedServer.id }),

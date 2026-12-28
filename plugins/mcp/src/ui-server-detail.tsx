@@ -16,7 +16,29 @@ import {
 	type StatusKey,
 } from "@tsukaima/sdk/ui";
 import { ExternalLink, Pencil, RefreshCw, Search, ShieldOff, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+const COMPACT_QUERY = "(max-width: 767px)";
+
+function useCompactMedia(): boolean {
+	const [compact, setCompact] = useState(() => {
+		if (typeof globalThis.window === "undefined" || typeof globalThis.window.matchMedia !== "function") {
+			return false;
+		}
+		return globalThis.window.matchMedia(COMPACT_QUERY).matches;
+	});
+	useEffect(() => {
+		if (typeof globalThis.window === "undefined" || typeof globalThis.window.matchMedia !== "function") {
+			return;
+		}
+		const media = globalThis.window.matchMedia(COMPACT_QUERY);
+		setCompact(media.matches);
+		const onChange = (event: MediaQueryListEvent) => setCompact(event.matches);
+		media.addEventListener("change", onChange);
+		return () => media.removeEventListener("change", onChange);
+	}, []);
+	return compact;
+}
 
 function serverStatusKey(state: McpServerSnapshot["state"]): StatusKey {
 	if (state === "connected") return "on";
@@ -49,6 +71,7 @@ function isToolEnabled(server: McpServerSnapshot, toolName: string): boolean {
 export function McpServerDetailView({
 	busy,
 	onAuthorize,
+	onBack,
 	onClearOAuth,
 	onCompleteOAuth,
 	onDelete,
@@ -62,6 +85,7 @@ export function McpServerDetailView({
 }: {
 	readonly busy: boolean;
 	readonly onAuthorize: () => void;
+	readonly onBack?: () => void;
 	readonly onClearOAuth: () => void;
 	readonly onCompleteOAuth: (input: string) => Promise<boolean>;
 	readonly onDelete: () => void;
@@ -77,6 +101,7 @@ export function McpServerDetailView({
 	readonly server: McpServerSnapshot;
 }) {
 	const t = usePluginI18n();
+	const compact = useCompactMedia();
 	const [toolQuery, setToolQuery] = useState("");
 	const [callbackInput, setCallbackInput] = useState("");
 
@@ -163,6 +188,9 @@ export function McpServerDetailView({
 		<div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
 			<PageHeader
 				title={server.name}
+				{...(compact && onBack !== undefined
+					? { back: { label: t.t("server_back_to_list"), onBack } }
+					: {})}
 				meta={[
 					<span key="status" className="inline-flex items-center gap-1.5">
 						<StatusIcon state={statusKey} size={14} label={statusText} />
