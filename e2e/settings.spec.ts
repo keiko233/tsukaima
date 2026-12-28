@@ -83,6 +83,60 @@ test.describe("settings sections", () => {
 	test("old settings URLs redirect to v2 destinations (P-SE-44)", async ({ page }) => {
 		await openAuthenticatedPage(page, "/settings/general");
 		await expect(page).toHaveURL(/\/settings\/appearance$/u);
+		await openAuthenticatedPage(page, "/settings/policies");
+		await expect(page).toHaveURL(/\/settings\/sessions$/u);
+		await openAuthenticatedPage(page, "/settings/prompts");
+		await expect(page).toHaveURL(/\/settings\/personas$/u);
+	});
+
+	test("session defaults search opens a collapsed group and preview renders (P-SE-20)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/sessions");
+		await expect(page.getByRole("heading", { level: 1, name: "Session defaults" })).toBeVisible();
+		await expect(page.getByText("Two messages in a row")).toBeVisible();
+		await expect(page.getByText("Illustration")).toBeVisible();
+		await page.getByPlaceholder(/Search \d+ settings/u).fill("allowlist");
+		await expect(page.getByText("More when to speak")).toBeVisible();
+		await expect(page.getByLabel("Allowlist")).toBeVisible();
+	});
+
+	test("session defaults shows SaveBar count and keeps draft until saved (P-SE-19, P-SE-21)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/sessions");
+		const waitInput = page.getByLabel("Settle window (ms)");
+		const maxInput = page.getByLabel("Max wait (ms)");
+		await waitInput.waitFor();
+		const origWait = await waitInput.inputValue();
+		const origMax = await maxInput.inputValue();
+		await waitInput.fill(String(Number(origWait) + 1));
+		await maxInput.fill(String(Number(origMax) + 1));
+		await expect(page.getByText("2 unsaved")).toBeVisible();
+		await page.getByRole("button", { name: "Discard" }).click();
+		await expect(waitInput).toHaveValue(origWait);
+		await expect(maxInput).toHaveValue(origMax);
+	});
+
+	test("personas and prompts list both sections and guard dirty switches (P-SE-27)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/personas");
+		const list = page.getByRole("complementary", { name: "Personas and prompts" });
+		await expect(list.getByText("Personas", { exact: true })).toBeVisible();
+		await expect(list.getByText("System prompts", { exact: true })).toBeVisible();
+		await list.getByRole("link", { name: /Chat system instructions/u }).click();
+		await expect(page).toHaveURL(/prompt=chat-system/u);
+		const editor = page.locator("textarea").first();
+		await editor.waitFor();
+		const orig = await editor.inputValue();
+		await editor.fill(`${orig}\n# test unsaved line`);
+		await expect(page.getByText("1 unsaved")).toBeVisible();
+		await list.getByRole("link", { name: /Coding system instructions/u }).click();
+		await expect(page.getByRole("alertdialog")).toBeVisible();
+		await page.getByRole("button", { name: "Stay here" }).click();
+		await expect(page).toHaveURL(/prompt=chat-system/u);
+		await page.getByRole("button", { name: "Discard" }).click();
 	});
 });
 

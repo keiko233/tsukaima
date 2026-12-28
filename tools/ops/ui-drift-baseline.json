@@ -16,8 +16,6 @@
 	"apps/web/src/routes/(messaging)/_modules/tool-call-row.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/(messaging)/_modules/ui-message-view.tsx": {"F-DR-05": 2},
 	"apps/web/src/routes/(system)/_modules/data-hygiene-runs.tsx": {"F-DR-05": 1},
-	"apps/web/src/routes/(system)/_modules/persona-voice-fields.tsx": {"F-DR-05": 3},
-	"apps/web/src/routes/(system)/_modules/prompt-selector.tsx": {"F-DR-05": 2},
 	"apps/web/src/routes/(system)/_modules/tool-catalog.tsx": {"F-DR-05": 2},
 	"apps/web/src/routes/(system)/_modules/tool-compression-settings.tsx": {"F-DR-05": 1},
 	"apps/web/src/routes/_modules/policy/conversation-policy-fields.tsx": {"F-DR-05": 1},

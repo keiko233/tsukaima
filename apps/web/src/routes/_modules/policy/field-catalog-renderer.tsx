@@ -54,6 +54,7 @@ export function PolicyFieldRow({
 	disabled = false,
 	onChange,
 	onSwitchImmediate,
+	modifiedText,
 }: {
 	readonly field: PolicyCatalogField;
 	readonly draft: ConversationPolicy;
@@ -61,18 +62,25 @@ export function PolicyFieldRow({
 	readonly disabled?: boolean;
 	readonly onChange: (next: ConversationPolicy) => void;
 	readonly onSwitchImmediate?: ((path: string, checked: boolean) => void) | undefined;
+	readonly modifiedText?: ((field: PolicyCatalogField, baselineValue: unknown) => string) | undefined;
 }) {
 	const value = getPolicyPath(draft, field.key);
 	const baseValue = getPolicyPath(baseline, field.key);
 	const modified = !policyValuesEqual(value, baseValue);
 	const label = field.label();
 	const hint = field.hint?.();
-	const modifiedProps = modified
-		? {
-				text: m.chats_behaviour_modified(),
-				onReset: () => onChange(setPolicyPath(draft, field.key, baseValue)),
-			}
+	const badgeText = modified
+		? modifiedText
+			? modifiedText(field, baseValue)
+			: m.chats_behaviour_modified()
 		: undefined;
+	const modifiedProps =
+		modified && badgeText !== undefined
+			? {
+					text: badgeText,
+					onReset: () => onChange(setPolicyPath(draft, field.key, baseValue)),
+				}
+			: undefined;
 
 	if (field.kind === "switch") {
 		const checked = Boolean(value);
@@ -80,7 +88,7 @@ export function PolicyFieldRow({
 			<PreferenceRow
 				label={label}
 				hint={hint}
-				modified={modified ? { text: m.chats_behaviour_modified() } : undefined}
+				modified={modified && badgeText !== undefined ? { text: badgeText } : undefined}
 			>
 				<Switch
 					aria-label={label}
@@ -191,8 +199,11 @@ export function PolicyFieldRow({
 						checked={quiet.enabled}
 						disabled={disabled}
 						onCheckedChange={(checked) => {
-							const nextQuiet = { ...quiet, enabled: checked };
-							onChange(setPolicyPath(draft, field.key, nextQuiet));
+							if (onSwitchImmediate) {
+								onSwitchImmediate(`${field.key}.enabled`, checked);
+							} else {
+								onChange(setPolicyPath(draft, field.key, { ...quiet, enabled: checked }));
+							}
 						}}
 					/>
 					{quiet.enabled ? (

@@ -1,0 +1,190 @@
+import { describe, expect, mock, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { defaultConversationPolicy } from "@tsukaima/contracts";
+
+mock.module("@/paraglide/messages", () => ({
+	m: {
+		cancel: () => "Cancel",
+		close: () => "Close",
+		policy_builtin: () => "Built-in",
+		prompts_agent_access: () => "Allow Tsukaima to edit",
+		prompts_agent_description: () => "Lets the agent update prompts.",
+		prompts_builtin: () => "Built-in version",
+		prompts_empty: () => "Empty",
+		prompts_reset: () => "Reset to built-in",
+		prompts_save: () => "Save",
+		settings_models_provider_disabled: () => "Disabled",
+		settings_personas_back_list: () => "Back to personas",
+		settings_personas_enabled: () => "Enabled",
+		settings_personas_prompt_conflict: () => "This prompt was changed elsewhere.",
+		settings_personas_prompt_show_latest: () => "Show latest",
+		settings_personas_state_builtin: () => "Built in",
+		settings_personas_state_edited: () => "Edited",
+		settings_sessions_preview_delta_faster: ({ seconds }: Record<string, string>) =>
+			`Starts ${seconds}s faster than saved`,
+		settings_sessions_preview_delta_heading: () => "Compared to saved",
+		settings_sessions_preview_delta_slower: ({ seconds }: Record<string, string>) =>
+			`Starts ${seconds}s slower than saved`,
+		settings_sessions_preview_heading: () => "Two messages in a row",
+		settings_sessions_preview_illustration: () => "Illustration",
+		settings_sessions_preview_msg1: () => "First",
+		settings_sessions_preview_msg2: () => "Second",
+		settings_sessions_preview_quiet: ({ seconds }: Record<string, string>) =>
+			`Quiet ${seconds}s`,
+		settings_sessions_preview_reply: () => "Reply starts",
+		settings_sessions_preview_separate: ({ seconds }: Record<string, string>) =>
+			`Handled separately; reply starts ${seconds}s after the second message.`,
+		settings_sessions_preview_together: ({ seconds }: Record<string, string>) =>
+			`Handled together; reply starts ${seconds}s after the second message.`,
+		settings_sessions_unaffected_empty: () => "None",
+		settings_sessions_unaffected_hint: () => "These sessions override defaults individually.",
+		settings_sessions_unaffected_title: () => "Unaffected sessions",
+	},
+}));
+
+mock.module("@tanstack/react-router", () => ({
+	Link: ({ children, to }: { children: React.ReactNode; to?: string }) => (
+		<a href={to}>{children}</a>
+	),
+}));
+
+mock.module("@/lib/use-event-stream", () => ({
+	useConnection: () => ({ connected: true, disconnected: false, lastEventAt: null, retry: () => {} }),
+}));
+
+const {
+	applyCompactionPreset,
+	computeBurstPreview,
+	countChangedAgainstBuiltin,
+	detectCompactionPreset,
+	formatBuiltinValue,
+	isInterruptionField,
+	matchesPolicySearch,
+} = await import("./policy-defaults-helpers.ts");
+const { PolicyPreviewPanel } = await import("./policy-preview-panel.tsx");
+const { PromptEditorView } = await import("./prompt-editor-view.tsx");
+
+describe("policy defaults helpers", () => {
+	test("detects and applies compaction presets", () => {
+		const balanced = structuredClone(defaultConversationPolicy);
+		expect(detectCompactionPreset(balanced)).toBe("balanced");
+		const agg = applyCompactionPreset(balanced, "aggressive");
+		expect(detectCompactionPreset(agg)).toBe("aggressive");
+		expect(
+			detectCompactionPreset({
+				...balanced,
+				compaction: { ...balanced.compaction, reserveTokens: 12345 },
+			}),
+		).toBe("custom");
+	});
+
+	test("computes burst preview merged vs separate", () => {
+		const merged = computeBurstPreview({
+			...defaultConversationPolicy,
+			pacing: {
+				...defaultConversationPolicy.pacing,
+				burstSettleMs: 2_000,
+				burstMaxWaitMs: 5_000,
+			},
+		});
+		expect(merged.merged).toBe(true);
+		expect(merged.replyStartSec).toBe(3);
+
+		const separate = computeBurstPreview({
+			...defaultConversationPolicy,
+			pacing: {
+				...defaultConversationPolicy.pacing,
+				burstSettleMs: 500,
+				burstMaxWaitMs: 5_000,
+			},
+		});
+		expect(separate.merged).toBe(false);
+		expect(separate.replyStartSec).toBe(1.5);
+	});
+
+	test("formats built-in values and detects changed count and interruption fields", () => {
+		expect(countChangedAgainstBuiltin(defaultConversationPolicy)).toBe(0);
+		expect(
+			isInterruptionField({
+				key: "sidechat.enabled",
+				group: "pace",
+				kind: "switch",
+				label: () => "Sidechat",
+			}),
+		).toBe(true);
+		expect(
+			isInterruptionField({
+				key: "pacing.typingEnabled",
+				group: "pace",
+				kind: "switch",
+				label: () => "Typing",
+			}),
+		).toBe(false);
+		expect(
+			formatBuiltinValue(
+				{
+					key: "pacing.burstSettleMs",
+					group: "pace",
+					kind: "number",
+					displayScale: 1 / 1000,
+					unit: () => "s",
+					label: () => "Wait",
+				},
+				1200,
+			),
+		).toBe("1.2 s");
+		expect(
+			matchesPolicySearch(
+				{
+					key: "pacing.burstSettleMs",
+					group: "pace",
+					kind: "number",
+					label: () => "Wait for them to finish",
+				},
+				"burst",
+			),
+		).toBe(true);
+	});
+});
+
+describe("policy preview panel", () => {
+	test("renders illustration tag, burst copy, and overridden sessions (P-SE-15)", () => {
+		const html = renderToStaticMarkup(
+			<PolicyPreviewPanel
+				draft={defaultConversationPolicy}
+				saved={defaultConversationPolicy}
+				dirty={false}
+				overridden={[{ conversationId: "c1", title: "Weekend Group" }]}
+			/>,
+		);
+		expect(html).toContain("Illustration");
+		expect(html).toContain("Unaffected sessions");
+		expect(html).toContain("Weekend Group");
+	});
+});
+
+describe("prompt editor conflict state (P-SE-25, P-SE-29)", () => {
+	test("shows conflict banner with Show latest action", () => {
+		const html = renderToStaticMarkup(
+			<PromptEditorView
+				promptKey="chat-system"
+				label="Chat prompt"
+				defaultText="Default text"
+				override="Custom text"
+				agentAccess={false}
+				agentAccessPending={false}
+				saving={false}
+				conflict
+				compact={false}
+				onBack={() => {}}
+				onSave={async () => true}
+				onReset={() => {}}
+				onShowLatest={() => {}}
+				onToggleAgentAccess={() => {}}
+			/>,
+		);
+		expect(html).toContain("This prompt was changed elsewhere.");
+		expect(html).toContain("Show latest");
+		expect(html).toContain("Edited");
+	});
+});

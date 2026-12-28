@@ -70,7 +70,7 @@ describe("PersonaVoiceFields normalization and SSR", () => {
 			</QueryClientProvider>,
 		);
 		expect(html).toContain("1.1");
-		expect(html).toContain("mirror-audio");
+		expect(html).toContain("persona_voice_mode_mirror");
 	});
 
 	test("forwards audio MessageParts through createTsukaimaConnection.send", async () => {
