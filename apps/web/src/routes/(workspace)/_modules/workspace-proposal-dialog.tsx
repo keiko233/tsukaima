@@ -32,13 +32,9 @@ export function ApproveMergeProposalDialog({
 	const queryClient = useQueryClient();
 	const { disconnected } = useConnection();
 	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<{ message: string; reasonCode: string | null } | null>(
-		null,
-	);
 
 	const handleClose = (open: boolean) => {
 		if (!open && !busy) {
-			setFailure(null);
 			onClose();
 		}
 	};
@@ -46,7 +42,6 @@ export function ApproveMergeProposalDialog({
 	const handleConfirm = async () => {
 		if (!proposal || disconnected || busy) return;
 		setBusy(true);
-		setFailure(null);
 		try {
 			if (proposal.status === "pending_approval") {
 				await client.admin.workspace.proposals.review({
@@ -59,14 +54,15 @@ export function ApproveMergeProposalDialog({
 			});
 			await queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
 			toast.success(m.workspace_proposals_merge_done({ branch: result.baseBranch }));
-			setFailure(null);
 			onClose();
 		} catch (error) {
 			const reasonCode = extractProposalReasonCode(error);
-			setFailure({
-				message: errorMessage(error),
-				reasonCode,
-			});
+			const baseMsg = errorMessage(error);
+			throw new Error(
+				reasonCode
+					? `${baseMsg} (${m.workspace_proposals_reason_code({ code: reasonCode })})`
+					: baseMsg,
+			);
 		} finally {
 			setBusy(false);
 		}
@@ -103,22 +99,6 @@ export function ApproveMergeProposalDialog({
 								{m.workspace_proposals_merge_restart_notice()}
 							</Banner>
 						) : null}
-						{failure ? (
-							<Banner
-								tone="danger"
-								variant="block"
-								title={m.workspace_proposals_merge_failed()}
-							>
-								<div className="space-y-1">
-									<p>{failure.message}</p>
-									{failure.reasonCode ? (
-										<p className="font-mono text-xs">
-											{m.workspace_proposals_reason_code({ code: failure.reasonCode })}
-										</p>
-									) : null}
-								</div>
-							</Banner>
-						) : null}
 					</div>
 				) : null
 			}
@@ -130,7 +110,7 @@ export function ApproveMergeProposalDialog({
 			confirmIcon={<GitMerge aria-hidden="true" />}
 			loading={busy}
 			confirmDisabled={disconnected}
-			onConfirm={() => void handleConfirm()}
+			onConfirm={handleConfirm}
 		/>
 	);
 }
