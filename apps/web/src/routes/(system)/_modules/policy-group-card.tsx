@@ -23,6 +23,7 @@ import { PolicyFieldRow } from "../../_modules/policy/field-catalog-renderer";
 import {
 	applyCompactionPreset,
 	detectCompactionPreset,
+	formatSecShort,
 } from "./policy-defaults-helpers";
 
 function moreLabelForGroup(groupId: PolicyGroupId): string {
@@ -100,18 +101,31 @@ export function PolicyGroupCard({
 				</PreferenceRow>
 			) : null}
 
-			{common.map((field) => (
-				<PolicyFieldRow
-					key={field.key}
-					field={field}
-					draft={draft}
-					baseline={defaultConversationPolicy}
-					disabled={disabled}
-					onChange={onChange}
-					onSwitchImmediate={onSwitchImmediate}
-					modifiedText={modifiedText}
-				/>
-			))}
+			{common.map((field) => {
+				const resolvedField =
+					field.key === "memoryCompactionEnabled"
+						? {
+								...field,
+								hint: () =>
+									m.settings_sessions_learn_hint({
+										count: String(draft.memoryConsolidation.minNewMessages),
+										seconds: formatSecShort(draft.memoryConsolidation.idleMs / 1000),
+									}),
+							}
+						: field;
+				return (
+					<PolicyFieldRow
+						key={field.key}
+						field={resolvedField}
+						draft={draft}
+						baseline={defaultConversationPolicy}
+						disabled={disabled}
+						onChange={onChange}
+						onSwitchImmediate={onSwitchImmediate}
+						modifiedText={modifiedText}
+					/>
+				);
+			})}
 
 			{morePace.length > 0 ? (
 				<SettingsMoreRow
