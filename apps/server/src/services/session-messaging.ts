@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { clamp } from "es-toolkit";
 import type {
 	MessageDeliveryMode,
@@ -197,7 +197,9 @@ export class SessionMessagingService {
 		}>
 	> {
 		const database = this.#db();
-		const rows = await database
+		const needle = query.trim().toLowerCase();
+		const resultLimit = clamp(limit, 1, 25);
+		const newestFirst = database
 			.select({
 				chatId: chatObjects.id,
 				chatTitle: chatObjects.title,
@@ -210,18 +212,17 @@ export class SessionMessagingService {
 			.from(conversations)
 			.innerJoin(chatObjects, eq(chatObjects.id, conversations.chatObjectId))
 			.where(eq(conversations.status, "active"))
-			.orderBy(conversations.updatedAt)
-			.limit(500);
-		const needle = query.trim().toLowerCase();
+			.orderBy(desc(conversations.updatedAt));
+		// A capped scan would hide matches, so only the unfiltered list is limited in SQL.
+		const rows = needle.length === 0 ? await newestFirst.limit(resultLimit) : await newestFirst;
 		return rows
-			.toReversed()
 			.filter((row) => {
 				if (needle.length === 0) return true;
 				return [row.id, row.title ?? "", row.chatTitle, row.chatKind].some((value) =>
 					value.toLowerCase().includes(needle),
 				);
 			})
-			.slice(0, clamp(limit, 1, 25))
+			.slice(0, resultLimit)
 			.map((row) => ({
 				chatId: row.chatId,
 				chatTitle: row.chatTitle,
