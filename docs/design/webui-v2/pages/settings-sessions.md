@@ -65,6 +65,8 @@ More: `humanization.*` (`policy_humanization_*`), `generation.*` (`policy_genera
 **P-SE-17** Every key of the policy schema is either in the catalog or listed in one code constant of hidden keys (`version`, `capabilities`, `enabled`, `model`, `thinking`, `pacing.quietUntilMs`), checked by a unit test, so a new policy field cannot go missing. A field without a message today gets one in both locales. Session settings edit `model` and `thinking` as their own row.
 **P-SE-18** Switches inside this draft surface apply at once (SAVE-02) and do not count as unsaved.
 
+**P-SE-54** A label never names the storage unit: a field shown in seconds or minutes has no "（毫秒）" / "(ms)" in its label or hint.
+
 ## Preview panel
 
 按现在的设置会怎样 / What this does: two sample messages 1 s apart on a 0 to (max wait + 1) s axis, the quiet window, and the reply start `min(second + burstSettleMs, burstMaxWaitMs)`; "两条会合成一次处理" or "会分两次处理" (handled together, handled separately). With a draft: "开始回复 慢 {n} 秒" or "快 {n} 秒" against the saved values. Computed in the browser from the two settings and labelled 示意 / Illustration.

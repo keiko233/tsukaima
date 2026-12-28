@@ -18,6 +18,8 @@ Column max 960. Header 工具与压缩, meta "缩短工具说明，省下上下�
 **P-SE-31** 恢复原始 runs with undo (`saveOverride` with the previous text). The override Switch applies at once. The rewrite Textarea is a draft guarded on row change, saved by its own button.
 **P-SE-32** 让代理压缩 starts a workspace and toasts `tools_compression_spawned` with a link; while one is pending the button shows `_spawn_pending` and is disabled.
 
+**P-SE-56** The panel wraps the original description; nothing is clipped behind the copy button.
+
 ## States
 
 | Situation | Behaviour |

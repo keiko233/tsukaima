@@ -22,6 +22,10 @@ Column max 848, groups in this order. Header 更新与维护, meta "当前 {vers
 **P-SE-38** Unavailable upgrade reasons keep today's strings (`upgrade_reason_*`), with `upgrade_dirty_description` and `upgrade_proposal_required` actions.
 **P-SE-39** Clean-up keeps: status reasons and figures, check, deterministic run, spawn with scope, dry run, force and instructions, recent run links and every setting (`hygiene_*`). 先看清单 runs the check and lists candidates counts; 清理 is the deterministic run.
 
+**P-SE-52** 现在升级 is the page's only `primary`. 重启 is one row with one `secondary` button 重启…; 更新并重启 sits in that row's overflow. 拉取并重启, 让代理整理 and 完成升级 are `secondary`. 完成升级 shows only with a running or ready record, and 检查更新 appears once, in the header.
+
+**P-SE-53** Until [GAP-23](README.md#backend-gaps) there is no 看看改了什么: the update group shows the commit count. The push dialog names the remote, the branch and the number of commits. A value that is a remote name is labelled 远端 / Remote.
+
 ## States
 
 | Situation | Behaviour |

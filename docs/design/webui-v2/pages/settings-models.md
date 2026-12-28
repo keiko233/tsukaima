@@ -24,6 +24,8 @@ Cards in a wrapping row (min 224): `Avatar shape="square"`, name (else id), a st
 | `wait` 没启用模型 / No models on | `enabledModelCount` 0 | `settings_ai_providers_status_no_enabled_models` |
 | `on` 可用 / Ready | otherwise | `settings_ai_providers_enabled_models_count` |
 
+**P-SE-47** The sidebar and rail use the board's icons: 模型 `cpu`, 会话默认值 `messages-square`, 人设与提示词 `drama`, 工具与压缩 `wrench`, 更新与维护 `refresh-cw`, 日志 `square-terminal`, 外观与语言 `sun-moon`, 设备 `monitor-smartphone`.
+
 **P-SE-03** The board's 连不上 with a time is omitted: providers are not probed. 已连接 becomes 可用, which claims only configuration.
 
 ### Uses
@@ -45,6 +47,10 @@ Three `Table`s: columns 用途, 用哪个模型 (Select with search), 不可用�
 
 **P-SE-04** `unavailable` marks the row with `bad` and `settings_models_unavailable`; `decision.fast` without vision keeps `settings_models_fast_not_vision`. The model list shows `eligible` entries, with `settings_models_show_all` as today.
 **P-SE-05** The figures are since the server started, not monthly, and the header says so.
+
+**P-SE-48** The three tables share column widths: 用途 fills, then 228, 120, 88. A model reads "{model name} · {provider name}"; a provider id is never shown.
+
+**P-SE-49** On compact, tapping a row (here and in [tools](settings-tools.md)) opens the panel as a sheet.
 
 ### Use panel
 
@@ -80,6 +86,10 @@ Note under the key: "只存在服务器上，这里不会再显示完整内容�
 Models: heading "共 {total} 个，启用了 {enabled} 个", 重新获取 (`_discover`), 手动添加; today's search, type and capability filters, grouping, expand and select all; a `Table` 模型, 类型, 能力, 启用 with a details row holding every per-model field of today.
 
 **P-SE-08** `Switch` 启用 on the header applies at once and only to `enabled`; other edits wait for save. Discovery merges into the draft and saves nothing.
+**P-SE-50** A stored key is only ever used with the saved kind and address. When either differs in the draft and no new key is typed, 测试连接 and 重新获取 are disabled, save asks for 更换 or 清除, and a line says "地址改了，请重新填写密钥" / "The address changed; enter the key again" ([GAP-24](README.md#backend-gaps)). A failed test starts with 连接失败 / Could not connect, then the cause.
+
+**P-SE-51** No switch that applies at once, and no refetch, ever replaces a dirty draft.
+
 **P-SE-09** Delete confirms (`settings_ai_providers_delete_confirm`); `alternative` 改为停用 / Disable instead.
 
 ## States
