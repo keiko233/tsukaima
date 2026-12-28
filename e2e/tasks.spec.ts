@@ -537,3 +537,181 @@ test.describe("Tasks mobile (P-TK-20)", () => {
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 	});
 });
+
+function makeGoal(nowIso: string, overrides: Record<string, unknown> = {}) {
+	return {
+		activeExecutionId: null,
+		activeJobId: null,
+		adapterKind: "device",
+		allowedCapabilities: ["tap", "screenshot"],
+		budget: {
+			maxActions: 60,
+			maxConsecutiveFailures: 3,
+			maxIdleMs: 600_000,
+			maxModelTurns: 24,
+			maxWallTimeMs: 10_800_000,
+		},
+		checklist: [
+			{ done: true, id: "d1", label: "Day 1" },
+			{ done: true, id: "d2", label: "Day 2" },
+			{ done: false, id: "d3", label: "Day 3" },
+		],
+		checkpoint: {
+			recovery: {
+				attempts: 1,
+				lastClassification: "recoverable_transient",
+				lastReason: "Temporary timeout",
+				pending: false,
+			},
+			sideEffectPending: false,
+		},
+		constraints: ["Pause on confirmation prompts."],
+		createdAt: nowIso,
+		durableConversationId: "conv-goal-1",
+		failureReason: null,
+		id: "goal-checkin",
+		lastHeartbeatAt: nowIso,
+		nextRunAt: null,
+		notebookKey: "tablet-checkin",
+		notificationState: { lastNotifiedEventSeq: 0, terminalNotified: false },
+		objective: "Open the synthetic app and complete the daily check-in.",
+		originChatKind: "webui",
+		ownerDisplayName: null,
+		ownerIsAdmin: true,
+		ownerPlatformId: null,
+		ownerUserId: null,
+		parentChatObjectId: null,
+		parentSessionId: null,
+		sessionId: "sess-goal-1",
+		stage: "Day 3",
+		status: "running",
+		stopPolicy: {
+			autoRecover: {
+				backoffBaseMs: 5_000,
+				backoffMaxMs: 120_000,
+				enabled: true,
+				maxAttempts: 3,
+				windowMs: 1_800_000,
+			},
+			mode: "complete_when_done",
+			onBudgetExhausted: "pause",
+			pauseOnHumanTakeover: true,
+		},
+		summary: "Opened app and searching for check-in button.",
+		targetId: "tablet-1",
+		title: "Daily check-in",
+		updatedAt: nowIso,
+		usage: {
+			actions: 14,
+			consecutiveFailures: 0,
+			estimatedCostUsd: 0,
+			fastPathSteps: 8,
+			fastPathTurns: 4,
+			modelTurns: 6,
+			stagnantObservations: 0,
+			toolCalls: 52,
+			wallTimeMs: 2_280_000,
+		},
+		version: 1,
+		...overrides,
+	};
+}
+
+test.describe("Goals section (PR 2)", () => {
+	test.use({ viewport: { width: 1440, height: 900 } });
+
+	test("redirects /goals/$goalId (P-TK-19), confirms stop and resumes without asking (P-TK-18)", async ({
+		page,
+	}) => {
+		const nowIso = new Date().toISOString();
+		let goal = makeGoal(nowIso);
+		let stopCalls = 0;
+		let resumeCalls = 0;
+
+		await page.route("**/rpc/admin/goals/list", (route) => rpcOk(route, [goal]));
+		await page.route("**/rpc/admin/goals/get", (route) => rpcOk(route, goal));
+		await page.route("**/rpc/admin/goals/events", (route) =>
+			rpcOk(route, [
+				{
+					actorId: null,
+					actorKind: "system",
+					createdAt: nowIso,
+					eventType: "step",
+					goalId: goal.id,
+					id: "ge-1",
+					idempotencyKey: null,
+					payload: {
+						durationMs: 1_200,
+						index: 1,
+						kind: "action",
+						ok: true,
+						source: "planner",
+						summary: "Opened synthetic app home screen",
+					},
+					seq: 1,
+				},
+			]),
+		);
+		await page.route("**/rpc/admin/modelRouting/get", (route) => rpcOk(route, { roles: [] }));
+		await page.route("**/rpc/admin/memory/list", (route) =>
+			rpcOk(route, [
+				{
+					id: "mem-1",
+					summary: "Check-in button appears after scrolling one screen.",
+				},
+			]),
+		);
+		await page.route("**/rpc/admin/tasks/list", (route) =>
+			rpcOk(route, { linkedAgents: [], tasks: [] }),
+		);
+		await page.route("**/rpc/admin/schedules/list", (route) => rpcOk(route, { schedules: [] }));
+		await page.route("**/rpc/admin/goals/stop", async (route) => {
+			stopCalls += 1;
+			goal = makeGoal(nowIso, { status: "cancelled" });
+			await rpcOk(route, goal);
+		});
+		await page.route("**/rpc/admin/goals/pause", async (route) => {
+			goal = makeGoal(nowIso, { status: "paused" });
+			await rpcOk(route, goal);
+		});
+		await page.route("**/rpc/admin/goals/resume", async (route) => {
+			resumeCalls += 1;
+			goal = makeGoal(nowIso, { status: "running" });
+			await rpcOk(route, goal);
+		});
+
+		// P-TK-19: old /goals/$goalId redirects to /tasks/goals/$goalId.
+		await openAuthenticatedPage(page, "/goals/goal-checkin");
+		await setLocale(page, "zh-cn");
+		await setTheme(page, "light");
+		await page.reload();
+		await expect(page).toHaveURL(/\/tasks\/goals\/goal-checkin/u);
+		await expect(page.getByRole("heading", { name: "Daily check-in" })).toBeVisible();
+		await maybeShot(page, "tasks-goal-desktop-zh-light.png");
+
+		await setTheme(page, "dark");
+		await page.reload();
+		await expect(page.getByRole("heading", { name: "Daily check-in" })).toBeVisible();
+		await maybeShot(page, "tasks-goal-desktop-zh-dark.png");
+
+		// Switch to English to test P-TK-18.
+		await setLocale(page, "en");
+		await setTheme(page, "light");
+		await page.reload();
+
+		// P-TK-18: Emergency stop asks first; cancelling sends nothing.
+		await page.getByRole("button", { name: "Emergency stop" }).click();
+		const confirm = page.getByRole("alertdialog");
+		await expect(confirm).toBeVisible();
+		expect(stopCalls).toBe(0);
+		await confirm.getByRole("button", { name: "Cancel" }).click();
+		expect(stopCalls).toBe(0);
+
+		// Pause runs immediately, and resuming a paused goal runs WITHOUT asking.
+		await page.getByRole("button", { name: "Pause", exact: true }).click();
+		await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+		await page.getByRole("button", { name: "Resume", exact: true }).click();
+		await expect(page.getByRole("alertdialog")).toHaveCount(0);
+		await expect.poll(() => resumeCalls).toBe(1);
+	});
+});
