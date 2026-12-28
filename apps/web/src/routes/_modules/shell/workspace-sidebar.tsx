@@ -50,12 +50,12 @@ function matchesSearch(workspace: WorkspaceSummary, query: string): boolean {
 function WorkspaceRow({
 	workspace,
 	active,
-	onSelect,
+	onNavigate,
 	actions,
 }: {
 	readonly workspace: WorkspaceSummary;
 	readonly active: boolean;
-	readonly onSelect: () => void;
+	readonly onNavigate: () => void;
 	readonly actions?: React.ReactNode;
 }) {
 	const statusSpec = workspace.taskStatus ? statusFromWorkspaceTask(workspace.taskStatus) : null;
@@ -95,7 +95,7 @@ function WorkspaceRow({
 				<Link
 					params={{ sessionId: workspace.id }}
 					to="/workspace/$sessionId"
-					onClick={onSelect}
+					onClick={onNavigate}
 				/>
 			}
 		/>
@@ -164,11 +164,6 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 				},
 			},
 		);
-	};
-
-	const openWorkspace = (sessionId: string) => {
-		onNavigate();
-		void navigate({ params: { sessionId }, to: "/workspace/$sessionId" });
 	};
 
 	const query = search.trim().toLowerCase();
@@ -263,7 +258,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 											key={workspace.id}
 											workspace={workspace}
 											active={activeSessionId === workspace.id}
-											onSelect={() => openWorkspace(workspace.id)}
+											onNavigate={onNavigate}
 										/>
 									))}
 								</ul>
@@ -281,7 +276,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 											key={workspace.id}
 											workspace={workspace}
 											active={activeSessionId === workspace.id}
-											onSelect={() => openWorkspace(workspace.id)}
+											onNavigate={onNavigate}
 										/>
 									))}
 								</ul>
@@ -317,7 +312,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 											key={workspace.id}
 											workspace={workspace}
 											active={activeSessionId === workspace.id}
-											onSelect={() => openWorkspace(workspace.id)}
+											onNavigate={onNavigate}
 											actions={
 												<IconButton
 													size="sm"

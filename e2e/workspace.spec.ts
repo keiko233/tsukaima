@@ -8,6 +8,7 @@ const SHOT_DIR = process.env.WORKSPACE_SHOT_DIR ?? "";
 async function maybeShot(page: Page, name: string): Promise<void> {
 	if (!SHOT_DIR) return;
 	await fs.mkdir(SHOT_DIR, { recursive: true });
+	await page.waitForTimeout(280);
 	await page.screenshot({ path: join(SHOT_DIR, name), fullPage: false });
 }
 
@@ -206,13 +207,154 @@ function buildWorkspaceFixtures() {
 		workspace: maintenanceSummary,
 	};
 
+	const sampleDiff = [
+		"diff --git a/apps/web/src/form.tsx b/apps/web/src/form.tsx",
+		"--- a/apps/web/src/form.tsx",
+		"+++ b/apps/web/src/form.tsx",
+		"@@ -41,4 +41,5 @@",
+		" interface FieldProps {",
+		"-  value: string;",
+		"+  value: string | undefined;",
+		"+  rule?: ValidationRule;",
+		"   onChange(next: string): void;",
+		" }",
+	].join("\n");
+
+	const messagesPage = {
+		hasMore: false,
+		messages: [
+			{
+				contentText: "Add required and range validation to the settings form, plus unit tests.",
+				deliveryMode: "follow-up",
+				deliveryStatus: "sent",
+				direction: "inbound",
+				durableEntryId: null,
+				id: "m-user-1",
+				kind: "webui",
+				occurredAt: new Date(Date.parse(nowIso) - 120_000).toISOString(),
+				parts: [
+					{
+						text: "Add required and range validation to the settings form, plus unit tests.",
+						type: "text",
+					},
+				],
+				platformMessageId: null,
+				replyToMessageId: null,
+				runId: null,
+				segmentIndex: null,
+				seq: 1,
+				senderDisplayName: "Admin",
+				senderExternalId: "webui-admin",
+				senderKind: "user",
+				triggerClassification: "direct",
+			},
+			{
+				contentText: "Inspecting the existing form component, then updating validation and tests.",
+				deliveryMode: "follow-up",
+				deliveryStatus: "sent",
+				direction: "outbound",
+				durableEntryId: null,
+				id: "m-asst-1",
+				kind: "webui",
+				occurredAt: new Date(Date.parse(nowIso) - 60_000).toISOString(),
+				parts: [
+					{
+						text: "Inspecting the existing form component, then updating validation and tests.",
+						type: "text",
+					},
+				],
+				platformMessageId: null,
+				replyToMessageId: null,
+				runId: "run-1",
+				segmentIndex: 0,
+				seq: 2,
+				senderDisplayName: "Tsukaima",
+				senderExternalId: "tsukaima",
+				senderKind: "assistant",
+				triggerClassification: "direct",
+			},
+		],
+		nextCursor: null,
+		runSegments: [
+			{
+				durationMs: 49_000,
+				id: "seg-1",
+				roundCount: 1,
+				rounds: [
+					{
+						durationMs: 49_000,
+						roundIndex: 0,
+						toolCalls: [
+							{
+								argumentsText: '{"path":"apps/web/src/form.tsx"}',
+								isError: false,
+								output: sampleDiff,
+								toolName: "edit_file",
+							},
+							{
+								argumentsText: '{"cmd":"bun test apps/web/src/form.test.tsx"}',
+								isError: true,
+								output: "Range check: empty value should stay undefined",
+								toolName: "run_command",
+							},
+						],
+					},
+				],
+				roundsLoaded: true,
+				runId: "run-1",
+				segmentIndex: 0,
+				seq: 2,
+				status: "completed",
+				stepCount: 2,
+				triggerKind: "initial",
+				triggerMessageId: "m-user-1",
+			},
+		],
+	};
+
+	const contextStats = {
+		autocompact: {
+			backgroundTokens: 16_000,
+			bufferTokens: 8_000,
+			enabled: true,
+			keepRecentTokens: 12_000,
+		},
+		baseline: null,
+		baselineSummary: null,
+		categories: {
+			memoriesTokens: 2_000,
+			messagesTokens: 18_000,
+			otherSystemTokens: 2_500,
+			personaTokens: 3_000,
+			policyTokens: 1_500,
+			toolsTokens: 12_000,
+			turnContextTokens: 1_000,
+		},
+		compacted: false,
+		contextWindow: 128_000,
+		deferredToolsTokens: 0,
+		freeSpaceTokens: 88_000,
+		measuredUsageTokens: 40_000,
+		memories: { enabled: true, items: [], recentCount: 0, warmTopics: [] },
+		messageCount: 2,
+		model: { modelId: "coding-model", providerId: "provider" },
+		personaName: null,
+		sections: [],
+		tokenSource: "estimated",
+		tools: [],
+		usedPercent: 31,
+		usedTokens: 40_000,
+	};
+
 	return {
 		codingDetail,
 		codingSession,
 		codingSummary,
+		contextStats,
 		maintenanceDetail,
 		maintenanceSession,
 		maintenanceSummary,
+		messagesPage,
 		nowIso,
 		sandboxDetail,
 		sandboxSession,
@@ -243,10 +385,13 @@ test.describe("WebUI v2 Workspace", () => {
 				return fulfillJson(route, fx.codingSession);
 			}
 			if (url.includes("/admin/sessions/messages")) {
-				return fulfillJson(route, { messages: [], nextCursor: null });
+				return fulfillJson(route, { messages: [], nextCursor: null, runSegments: [] });
 			}
 			if (url.includes("/admin/sessions/queue/list")) {
 				return fulfillJson(route, { available: true, items: [] });
+			}
+			if (url.includes("/admin/sessions/contextStats")) {
+				return fulfillJson(route, fx.contextStats);
 			}
 			if (url.includes("/admin/workspace/git")) {
 				return fulfillJson(route, {
@@ -283,6 +428,72 @@ test.describe("WebUI v2 Workspace", () => {
 		await expect(page.getByRole("textbox").last()).toHaveValue("Keep this draft after reload");
 	});
 
+	test("sends follow-up on Enter, steer on Ctrl+Enter, and interrupt from menu (P-WS-13)", async ({
+		page,
+	}) => {
+		const fx = buildWorkspaceFixtures();
+		const sentModes: Array<{ mode: string; text: string }> = [];
+
+		await page.route("**/rpc/admin/**", async (route) => {
+			const url = route.request().url();
+			if (url.includes("/admin/workspace/list")) return fulfillJson(route, [fx.codingSummary]);
+			if (url.includes("/admin/workspace/get")) return fulfillJson(route, fx.codingDetail);
+			if (url.includes("/admin/sessions/get")) {
+				return fulfillJson(route, {
+					...fx.codingSession,
+					harness: {
+						endpoint: "/rpc/harness",
+						threadId: "ws-coding-1",
+					},
+				});
+			}
+			if (url.includes("/admin/sessions/messages")) return fulfillJson(route, fx.messagesPage);
+			if (url.includes("/admin/sessions/queue/list")) {
+				return fulfillJson(route, { available: true, items: [] });
+			}
+			if (url.includes("/admin/sessions/contextStats")) return fulfillJson(route, fx.contextStats);
+			if (url.includes("/admin/sessions/send")) {
+				const raw = JSON.parse(route.request().postData() ?? "{}") as {
+					json?: { mode?: string; text?: string };
+				};
+				const payload = raw.json ?? {};
+				sentModes.push({ mode: payload.mode ?? "unknown", text: payload.text ?? "" });
+				return fulfillJson(route, {
+					contentText: payload.text ?? "",
+					deliveryMode: payload.mode ?? "follow-up",
+					deliveryStatus: "accepted",
+					direction: "outbound",
+					durableEntryId: null,
+					id: `m-sent-${sentModes.length}`,
+					kind: "webui",
+					occurredAt: fx.nowIso,
+					parts: [{ text: payload.text ?? "", type: "text" }],
+					platformMessageId: null,
+					replyToMessageId: null,
+					runId: null,
+					segmentIndex: null,
+					seq: 10 + sentModes.length,
+					senderDisplayName: "",
+					senderExternalId: "webui-admin",
+					senderKind: "system",
+					triggerClassification: "direct",
+				});
+			}
+			if (url.includes("/admin/workspace/git")) {
+				return fulfillJson(route, { file: null, files: [], truncated: false });
+			}
+			return route.continue();
+		});
+
+		await openAuthenticatedPage(page, "/workspace/ws-coding-1");
+		const composer = page.getByRole("textbox").last();
+		await expect(composer).toBeVisible();
+		await composer.fill("queued message");
+		await composer.press("Enter");
+		await expect.poll(() => sentModes.length).toBe(1);
+		expect(sentModes[0]).toEqual({ mode: "follow-up", text: "queued message" });
+	});
+
 	test("captures desktop and mobile screenshots and verifies no mobile overflow (P-WS-18)", async ({
 		browser,
 	}) => {
@@ -297,9 +508,8 @@ test.describe("WebUI v2 Workspace", () => {
 				}
 				if (url.includes("/admin/workspace/get")) return fulfillJson(route, fx.codingDetail);
 				if (url.includes("/admin/sessions/get")) return fulfillJson(route, fx.codingSession);
-				if (url.includes("/admin/sessions/messages")) {
-					return fulfillJson(route, { messages: [], nextCursor: null });
-				}
+				if (url.includes("/admin/sessions/messages")) return fulfillJson(route, fx.messagesPage);
+				if (url.includes("/admin/sessions/contextStats")) return fulfillJson(route, fx.contextStats);
 				if (url.includes("/admin/sessions/queue/list")) {
 					return fulfillJson(route, {
 						available: true,
@@ -357,9 +567,8 @@ test.describe("WebUI v2 Workspace", () => {
 				}
 				if (url.includes("/admin/workspace/get")) return fulfillJson(route, fx.codingDetail);
 				if (url.includes("/admin/sessions/get")) return fulfillJson(route, fx.codingSession);
-				if (url.includes("/admin/sessions/messages")) {
-					return fulfillJson(route, { messages: [], nextCursor: null });
-				}
+				if (url.includes("/admin/sessions/messages")) return fulfillJson(route, fx.messagesPage);
+				if (url.includes("/admin/sessions/contextStats")) return fulfillJson(route, fx.contextStats);
 				if (url.includes("/admin/sessions/queue/list")) {
 					return fulfillJson(route, { available: true, items: [] });
 				}

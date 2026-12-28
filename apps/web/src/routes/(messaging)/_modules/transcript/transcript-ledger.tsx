@@ -185,9 +185,9 @@ export function TranscriptLedger({
 							value={density}
 							onValueChange={setLedgerDensity}
 							options={[
-								{ value: "brief", label: m.chats_density_brief() },
-								{ value: "standard", label: m.chats_density_standard() },
-								{ value: "detailed", label: m.chats_density_detailed() },
+								{ value: "brief", label: m.workspace_density_brief() },
+								{ value: "standard", label: m.workspace_density_standard() },
+								{ value: "detailed", label: m.workspace_density_detailed() },
 							]}
 						/>
 					</div>

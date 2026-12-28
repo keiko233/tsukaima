@@ -185,12 +185,11 @@ export function WorkspaceProgressTab({
 								return (
 									<li
 										key={file.path}
-										className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs"
+										className="flex items-center justify-between gap-2 rounded-md py-1 text-xs"
 									>
 										<span
-											dir="rtl"
 											title={file.path}
-											className="min-w-0 flex-1 truncate text-start font-mono text-ink-soft"
+											className="min-w-0 flex-1 truncate font-mono text-ink-soft"
 										>
 											{file.path}
 										</span>
