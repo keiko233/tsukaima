@@ -91,7 +91,12 @@ function hasPendingToolOrUnsettledRound(
 	return last !== undefined && last.type !== "text";
 }
 
-function collectActiveTurnParts(messages: readonly ViewMessage[], active: boolean): ViewPart[] {
+function collectActiveTurnParts(
+	messages: readonly ViewMessage[],
+	active: boolean,
+	settledMessageIds?: ReadonlySet<string>,
+): ViewPart[] {
+	const isSettled = (id: string) => settledMessageIds?.has(id) === true;
 	const lastUserIndex = messages.findLastIndex((message) => message.role === "user");
 	const tail = messages.slice(lastUserIndex + 1);
 	const assistantTail = tail.filter(
@@ -104,7 +109,7 @@ function collectActiveTurnParts(messages: readonly ViewMessage[], active: boolea
 	let lastTurnBase: string | undefined;
 	for (let index = assistantTail.length - 1; index >= 0; index -= 1) {
 		const candidate = assistantTail[index];
-		if (candidate === undefined) continue;
+		if (candidate === undefined || isSettled(candidate.id)) continue;
 		const base = turnOperationBaseId(candidate.id);
 		if (base !== undefined) {
 			lastTurnIndex = index;
@@ -114,18 +119,28 @@ function collectActiveTurnParts(messages: readonly ViewMessage[], active: boolea
 	}
 
 	if (lastTurnIndex >= 0 && lastTurnBase !== undefined) {
-		const parts: ViewPart[] = [];
-		// When reconnecting mid-turn, earlier tool rounds of the same turn loaded from
-		// `transcript()` sit immediately before the live `turn-<op>` message with tool calls.
-		for (let index = 0; index < lastTurnIndex; index += 1) {
+		// Walk backwards from the active `turn-<op>` to include only contiguous saved mid-turn
+		// tool rounds of this same turn (from a mid-turn reconnect), stopping immediately at any
+		// settled historical message, earlier `turn-*` op, or completed final-text reply.
+		const priorRounds: Extract<ViewMessage, { role: "assistant" }>[] = [];
+		for (let index = lastTurnIndex - 1; index >= 0; index -= 1) {
 			const prior = assistantTail[index];
-			if (prior !== undefined && hasPendingToolOrUnsettledRound(prior)) {
-				parts.push(...prior.parts);
+			if (
+				prior === undefined ||
+				isSettled(prior.id) ||
+				turnOperationBaseId(prior.id) !== undefined ||
+				!hasPendingToolOrUnsettledRound(prior)
+			) {
+				break;
 			}
+			priorRounds.push(prior);
 		}
+		priorRounds.reverse();
+		const parts: ViewPart[] = [];
+		for (const prior of priorRounds) parts.push(...prior.parts);
 		for (let index = lastTurnIndex; index < assistantTail.length; index += 1) {
 			const entry = assistantTail[index];
-			if (entry === undefined) continue;
+			if (entry === undefined || isSettled(entry.id)) continue;
 			const base = turnOperationBaseId(entry.id);
 			if (base === lastTurnBase) {
 				parts.push(...entry.parts);
@@ -135,15 +150,23 @@ function collectActiveTurnParts(messages: readonly ViewMessage[], active: boolea
 	}
 
 	if (!active) return [];
-	// No `turn-` message has arrived yet; include saved mid-turn tool rounds only, never a
-	// completed previous turn that already ended with final text.
-	const lastAssistant = assistantTail.at(-1);
-	if (lastAssistant !== undefined && hasPendingToolOrUnsettledRound(lastAssistant)) {
-		return assistantTail.flatMap((entry) =>
-			hasPendingToolOrUnsettledRound(entry) ? entry.parts : [],
-		);
+	// No `turn-` message has arrived yet; include only contiguous unsettled saved tool rounds at
+	// the tail (mid-turn reconnect), never an already-settled or completed earlier turn.
+	const tailRounds: Extract<ViewMessage, { role: "assistant" }>[] = [];
+	for (let index = assistantTail.length - 1; index >= 0; index -= 1) {
+		const entry = assistantTail[index];
+		if (
+			entry === undefined ||
+			isSettled(entry.id) ||
+			turnOperationBaseId(entry.id) !== undefined ||
+			!hasPendingToolOrUnsettledRound(entry)
+		) {
+			break;
+		}
+		tailRounds.push(entry);
 	}
-	return [];
+	tailRounds.reverse();
+	return tailRounds.flatMap((entry) => entry.parts);
 }
 
 /**
@@ -157,6 +180,7 @@ export function projectHarnessLiveTurn(
 	state: SessionViewState,
 	options: {
 		readonly error?: string | undefined;
+		readonly settledMessageIds?: ReadonlySet<string> | undefined;
 		readonly settledPending?: boolean | undefined;
 		readonly startedAtMs?: number | undefined;
 	} = {},
@@ -165,7 +189,11 @@ export function projectHarnessLiveTurn(
 	const active = working || options.settledPending === true || options.error !== undefined;
 	if (!active) return undefined;
 
-	const parts = collectActiveTurnParts(state.messages, working || options.settledPending === true);
+	const parts = collectActiveTurnParts(
+		state.messages,
+		working || options.settledPending === true,
+		options.settledMessageIds,
+	);
 	return {
 		activities: state.activities,
 		connection: state.connection,
@@ -189,6 +217,7 @@ export function useHarnessSession(
 	const [statusHint, setStatusHint] = useState<HarnessConnectionHint | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [settledPending, setSettledPending] = useState(false);
+	const [settledMessageIds, setSettledMessageIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [startedAtMs, setStartedAtMs] = useState<number>(() => Date.now());
 	const onTurnSettledRef = useRef(options?.onTurnSettled);
 
@@ -202,6 +231,7 @@ export function useHarnessSession(
 			setStatusHint(undefined);
 			setError(undefined);
 			setSettledPending(false);
+			setSettledMessageIds(new Set());
 			return;
 		}
 
@@ -210,6 +240,21 @@ export function useHarnessSession(
 		let wasRunning = false;
 		let sawReconnect = false;
 		let syncSeq = 0;
+		let pendingSettle = false;
+		let pendingSettleIds: string[] = [];
+		let activeTurnBase: string | undefined;
+		const knownSettled = new Set<string>();
+
+		const commitSettledIds = (ids: readonly string[]) => {
+			let changed = false;
+			for (const id of ids) {
+				if (!knownSettled.has(id)) {
+					knownSettled.add(id);
+					changed = true;
+				}
+			}
+			if (changed && !disposed) setSettledMessageIds(new Set(knownSettled));
+		};
 
 		const scheduleHintClear = () => {
 			if (hintTimer !== undefined) clearTimeout(hintTimer);
@@ -273,15 +318,21 @@ export function useHarnessSession(
 		setStatusHint(undefined);
 		setError(undefined);
 		setSettledPending(false);
+		setSettledMessageIds(new Set());
 
 		const triggerSettlementSync = () => {
 			if (disposed) return;
 			const seq = ++syncSeq;
+			pendingSettle = true;
+			pendingSettleIds = view.store.get().messages.map((message) => message.id);
 			setSettledPending(true);
 			void Promise.resolve(onTurnSettledRef.current?.())
 				.catch(() => undefined)
 				.finally(() => {
 					if (!disposed && syncSeq === seq) {
+						pendingSettle = false;
+						commitSettledIds(pendingSettleIds);
+						pendingSettleIds = [];
 						setSettledPending(false);
 					}
 				});
@@ -292,11 +343,42 @@ export function useHarnessSession(
 			stateStore.setState(() => next);
 			const running = next.status === "running" || next.status === "requires_action";
 			if (running && !wasRunning) {
+				if (pendingSettle && pendingSettleIds.length > 0) {
+					commitSettledIds(pendingSettleIds);
+					pendingSettleIds = [];
+				}
+				pendingSettle = false;
+				activeTurnBase = undefined;
 				setError(undefined);
 				setSettledPending(false);
 				setStartedAtMs(Date.now());
 			} else if (!running && wasRunning) {
+				activeTurnBase = undefined;
 				triggerSettlementSync();
+			} else if (running && wasRunning) {
+				// Detect a queued follow-up turn starting back-to-back without dropping to idle.
+				for (let index = next.messages.length - 1; index >= 0; index -= 1) {
+					const candidate = next.messages[index];
+					if (candidate?.role !== "assistant" || knownSettled.has(candidate.id)) continue;
+					const base = turnOperationBaseId(candidate.id);
+					if (base === undefined) continue;
+					if (activeTurnBase !== undefined && activeTurnBase !== base) {
+						const previousIds = next.messages
+							.filter((entry) => turnOperationBaseId(entry.id) !== base)
+							.map((entry) => entry.id);
+						commitSettledIds(previousIds);
+						pendingSettle = false;
+						pendingSettleIds = [];
+						setSettledPending(false);
+						setStartedAtMs(Date.now());
+					}
+					activeTurnBase = base;
+					break;
+				}
+			} else if (!running && !pendingSettle && next.threadId !== "" && next.messages.length > 0) {
+				// Record history IDs only after the initial server snapshot has populated `threadId`,
+				// so a mid-turn reconnect never marks saved rounds settled before `status: "running"`.
+				commitSettledIds(next.messages.map((message) => message.id));
 			}
 			wasRunning = running;
 		});
@@ -332,10 +414,11 @@ export function useHarnessSession(
 				? undefined
 				: projectHarnessLiveTurn(state, {
 						error,
+						settledMessageIds,
 						settledPending,
 						startedAtMs,
 					}),
-		[descriptor, error, settledPending, startedAtMs, state],
+		[descriptor, error, settledMessageIds, settledPending, startedAtMs, state],
 	);
 
 	return {

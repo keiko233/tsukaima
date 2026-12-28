@@ -10,6 +10,10 @@ import {
 	runRoundSchema,
 } from "@tsukaima/contracts";
 import type { conversationRunSegments } from "@tsukaima/db";
+import {
+	filterRoundsAfterCommittedSegments,
+	type CommittedSegmentExclusion,
+} from "./conversation-runs-reconcile.ts";
 
 export type SegmentRow = typeof conversationRunSegments.$inferSelect;
 
@@ -169,6 +173,10 @@ export function durationMs(startedAt: string, endedAt: string): number {
 	return Math.max(0, Math.round(end - start));
 }
 
+export function hasRoundThinking(rounds: readonly RunRound[]): boolean {
+	return rounds.some((round) => (round.thinking?.trim().length ?? 0) > 0);
+}
+
 export function toSegmentSummary(segment: SegmentRow): RunSegmentSummary {
 	const rounds = parseRounds(segment.roundsJson);
 	return {
@@ -176,6 +184,7 @@ export function toSegmentSummary(segment: SegmentRow): RunSegmentSummary {
 		endedAt: segment.endedAt,
 		failureDetail: segment.failureDetail,
 		finalMessageId: segment.finalMessageId,
+		hasThinking: hasRoundThinking(rounds),
 		id: segment.id,
 		roundCount: rounds.length,
 		rounds,
@@ -201,11 +210,13 @@ export function toSegmentHeaderSummary(row: SegmentHeaderRow): RunSegmentSummary
 			: row.stepCount !== undefined
 				? Math.max(0, Number(row.stepCount) || 0)
 				: roundCount;
+	const hasThinking = parsed !== undefined ? hasRoundThinking(parsed) : false;
 	return {
 		durationMs: row.durationMs,
 		endedAt: row.endedAt,
 		failureDetail: row.failureDetail,
 		finalMessageId: row.finalMessageId,
+		...(hasThinking ? { hasThinking: true } : {}),
 		id: row.id,
 		roundCount,
 		rounds: [],
@@ -312,30 +323,50 @@ interface MutableTrackedRound {
 export class SegmentRoundAccumulator {
 	readonly #rounds: MutableTrackedRound[] = [];
 	readonly #toolOwnerRound = new Map<string, number>();
+	readonly #excluded: CommittedSegmentExclusion | undefined;
 	#turns = 0;
+	durableRunKey: string | undefined;
 	lastSignature = "";
 	runId: string | undefined;
 	segmentId: string | undefined;
 
-	constructor(runId?: string, segmentId?: string) {
+	constructor(
+		runId?: string,
+		segmentId?: string,
+		options?: {
+			readonly durableRunKey?: string | null | undefined;
+			readonly excluded?: CommittedSegmentExclusion | undefined;
+		},
+	) {
 		this.runId = runId;
 		this.segmentId = segmentId;
+		this.durableRunKey = options?.durableRunKey ?? undefined;
+		this.#excluded = options?.excluded;
 	}
 
 	observe(snapshot: LiveRunSnapshot, now = Date.now()): RunRound[] {
 		if (snapshot.rounds !== undefined && snapshot.rounds.length > 0) {
-			this.#syncStructuredRounds(snapshot.rounds, now);
+			const scopedRounds = filterRoundsAfterCommittedSegments(snapshot.rounds, this.#excluded);
+			this.#syncStructuredRounds(scopedRounds, now);
 			if (snapshot.settled) this.#closeCurrentRound(snapshot.failure, now);
 			this.#turns = snapshot.turns;
 			return this.rounds(snapshot.settled && snapshot.failure !== undefined);
 		}
+		const activeTools =
+			this.#excluded === undefined || this.#excluded.callIds.size === 0
+				? snapshot.tools
+				: snapshot.tools.filter((tool) => !this.#excluded!.callIds.has(tool.callId));
+		const activeDrafts =
+			this.#excluded === undefined || this.#excluded.callIds.size === 0
+				? snapshot.draftTools
+				: snapshot.draftTools.filter((draft) => !this.#excluded!.callIds.has(draft.callId));
 		const hasBody =
 			snapshot.turns > 0 ||
 			snapshot.attempt !== undefined ||
 			(snapshot.partialThinking?.trim().length ?? 0) > 0 ||
 			(snapshot.partialText?.trim().length ?? 0) > 0 ||
-			snapshot.tools.length > 0 ||
-			snapshot.draftTools.length > 0 ||
+			activeTools.length > 0 ||
+			activeDrafts.length > 0 ||
 			snapshot.model !== undefined;
 		const newRound = snapshot.turns > this.#turns;
 		if (newRound && this.#rounds.length > 0) {
@@ -360,8 +391,8 @@ export class SegmentRoundAccumulator {
 			if (text.length >= current.intermediateText.length) current.intermediateText = text;
 
 			const currentRoundIdx = this.#rounds.length - 1;
-			for (const draft of snapshot.draftTools) {
-				if (snapshot.tools.some((tool) => tool.callId === draft.callId)) continue;
+			for (const draft of activeDrafts) {
+				if (activeTools.some((tool) => tool.callId === draft.callId)) continue;
 				this.#upsertOwnedTool(currentRoundIdx, {
 					argumentsText: clipText(draft.argumentsText ?? "", TOOL_ARGUMENTS_MAX_CHARS),
 					callId: draft.callId,
@@ -371,7 +402,7 @@ export class SegmentRoundAccumulator {
 					toolName: draft.toolName,
 				});
 			}
-			for (const tool of snapshot.tools) {
+			for (const tool of activeTools) {
 				const ownerIdx = this.#toolOwnerRound.get(tool.callId) ?? currentRoundIdx;
 				const owner = this.#rounds[ownerIdx] ?? current;
 				const existing = owner.toolCalls.find((item) => item.callId === tool.callId);

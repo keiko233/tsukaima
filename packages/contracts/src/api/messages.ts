@@ -117,6 +117,8 @@ export const runSegmentSummarySchema = z.object({
 	roundCount: z.number().int().nonnegative().optional(),
 	/** Unified step count computed via `computeRunStepCount`, identical across collapsed and expanded views. */
 	stepCount: z.number().int().nonnegative().optional(),
+	/** True when at least one round in this segment recorded model reasoning/thinking text. */
+	hasThinking: z.boolean().optional(),
 	roundsLoaded: z.boolean().optional(),
 	rounds: z.array(runRoundSchema),
 	finalMessageId: z.string().nullable(),

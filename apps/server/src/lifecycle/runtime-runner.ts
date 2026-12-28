@@ -170,6 +170,19 @@ export async function startLifecycleRuntime(input: {
 	input.onHostCreated(conversationHost);
 
 	await resumePersistedDurableSessions({ conversationHost, domainDatabase });
+	const activeSessionIds = new Set(
+		conversationHost
+			.listActiveRunSnapshots()
+			.map((snapshot) => input.sessionIdForDurableConversation(snapshot.conversationId))
+			.filter((id): id is string => id !== undefined),
+	);
+	await graph.conversationRuns
+		.reconcileOrphanedRunningRuns(activeSessionIds)
+		.catch((error: unknown) => {
+			graph.runtimeLog.warn("startup orphaned running run reconciliation failed", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 	await graph.modelRuntime.hydrateRouting(model);
 	graph.harnessHistoryRetention.start();
 	graph.mediaRetention.start();

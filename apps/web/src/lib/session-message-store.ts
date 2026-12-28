@@ -35,6 +35,7 @@ export class SessionTranscriptStore {
 	readonly #messagesById = new Map<string, MessageSummary>();
 	readonly #segmentsById = new Map<string, RunSegmentSummary>();
 	#oldestLoadedCursor: string | null | undefined = undefined;
+	#hydrated = false;
 
 	constructor(sessionId: string) {
 		this.#sessionId = sessionId;
@@ -56,6 +57,10 @@ export class SessionTranscriptStore {
 		return this.#messagesById.size;
 	}
 
+	get hasHydrated(): boolean {
+		return this.#hydrated;
+	}
+
 	currentToken(): SessionEpochToken {
 		return { epoch: this.#epoch, sessionId: this.#sessionId };
 	}
@@ -70,6 +75,7 @@ export class SessionTranscriptStore {
 		this.#messagesById.clear();
 		this.#segmentsById.clear();
 		this.#oldestLoadedCursor = undefined;
+		this.#hydrated = false;
 		return this.currentToken();
 	}
 
@@ -77,6 +83,7 @@ export class SessionTranscriptStore {
 		if (!this.isCurrent(token)) return false;
 		this.#upsertPage(page);
 		this.#oldestLoadedCursor = page.nextCursor;
+		this.#hydrated = true;
 		return true;
 	}
 
@@ -88,6 +95,7 @@ export class SessionTranscriptStore {
 		if (this.#oldestLoadedCursor === undefined) {
 			this.#oldestLoadedCursor = page.nextCursor;
 		}
+		this.#hydrated = true;
 		return true;
 	}
 

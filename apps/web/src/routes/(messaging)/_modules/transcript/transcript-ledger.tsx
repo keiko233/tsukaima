@@ -143,7 +143,9 @@ export function TranscriptLedger({
 
 	const summaryTitles = summarizeStepTitles(allSteps);
 	const barState = resolveBarState(working, segmentStatus, failureDetail);
-	const doneCount = Math.max(computedCount, allSteps.length);
+	const hasThinkingOnly =
+		computedCount === 0 && rounds.some((round) => round.thinking.trim().length > 0);
+	const doneCount = computedCount > 0 ? computedCount : allSteps.length;
 	const summary = working
 		? m.chats_ledger_running({
 				phase: phaseLabel(phase),
@@ -156,7 +158,9 @@ export function TranscriptLedger({
 						segmentStatus === "interrupted" ||
 						segmentStatus === "suppressed")
 				? `${segmentStatusWord(segmentStatus)}${summaryTitles ? `：${summaryTitles}` : ""}`
-				: formatDoneSummary(doneCount, summaryTitles);
+				: hasThinkingOnly
+					? m.run_step_thinking()
+					: formatDoneSummary(doneCount, summaryTitles);
 
 	const fallbackSteps: LedgerStep[] =
 		visibleSteps.length > 0
@@ -186,14 +190,15 @@ export function TranscriptLedger({
 						: undefined),
 			);
 
+	const effectiveStepCount = Math.max(1, computedCount > 0 ? computedCount : allSteps.length);
 	const openSummary =
 		elapsed !== undefined
 			? m.workspace_ledger_summary({
 					duration: elapsed,
-					step: Math.max(1, computedCount, allSteps.length),
+					step: effectiveStepCount,
 				})
 			: m.workspace_ledger_summary_no_duration({
-					step: Math.max(1, computedCount, allSteps.length),
+					step: effectiveStepCount,
 				});
 
 	if (showDensityControl) {
@@ -257,6 +262,7 @@ export function LazyTranscriptLedger({
 	renderDiffOutput,
 	deliveredTexts,
 	durationMs,
+	hasThinking,
 	roundCount,
 	stepCount,
 	segmentStatus,
@@ -269,6 +275,7 @@ export function LazyTranscriptLedger({
 	readonly renderDiffOutput?: ((diff: string) => ReactNode) | undefined;
 	readonly deliveredTexts?: ReadonlySet<string> | undefined;
 	readonly durationMs?: number | undefined;
+	readonly hasThinking?: boolean | undefined;
 	readonly roundCount: number;
 	readonly stepCount?: number | undefined;
 	readonly segmentStatus?: RunSegmentStatus | undefined;
@@ -307,7 +314,7 @@ export function LazyTranscriptLedger({
 				sessionId={sessionId}
 				rounds={rounds}
 				working={false}
-				defaultOpen={defaultOpen}
+				defaultOpen={open}
 				showDensityControl={showDensityControl}
 				renderDiffOutput={renderDiffOutput}
 				durationMs={durationMs}
@@ -325,7 +332,8 @@ export function LazyTranscriptLedger({
 		segmentStatus === "steered" ||
 		segmentStatus === "interrupted" ||
 		segmentStatus === "suppressed";
-	if (count === 0 && !hasOutcome) return null;
+	const thinkingOnly = count === 0 && hasThinking === true;
+	if (count === 0 && !hasOutcome && !thinkingOnly) return null;
 
 	const barState = resolveBarState(false, segmentStatus, failureDetail);
 	const summary = isFailed
@@ -335,7 +343,9 @@ export function LazyTranscriptLedger({
 					segmentStatus === "interrupted" ||
 					segmentStatus === "suppressed")
 			? segmentStatusWord(segmentStatus)
-			: formatDoneSummary(count, "");
+			: thinkingOnly
+				? m.run_step_thinking()
+				: formatDoneSummary(count, "");
 
 	const steps: LedgerStep[] = loading
 		? [{ id: "loading", state: "run", title: m.run_steps_loading() }]

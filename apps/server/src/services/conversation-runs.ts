@@ -1,23 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { LiveRunSnapshot } from "@tsukaima/core";
-import {
-	type RunRound,
-	type RunSegmentStatus,
-	type RunSegmentSummary,
-	type RunSegmentTriggerKind,
-} from "@tsukaima/contracts";
-import {
-	durationMs,
-	roundsToRunSteps,
-	SegmentRoundAccumulator,
-	type SegmentRow,
-	statusOf,
-	toSegmentHeaderSummary,
-	toSegmentSummary,
-} from "./conversation-runs-helpers.ts";
-
-export { roundsToRunSteps };
+import type { RunRound, RunSegmentStatus, RunSegmentSummary } from "@tsukaima/contracts";
 import {
 	conversationRunSegments,
 	conversationRuns,
@@ -25,94 +9,46 @@ import {
 	messages,
 	type TsukaimaDatabase,
 } from "@tsukaima/db";
+import {
+	durationMs,
+	roundsToRunSteps,
+	SegmentRoundAccumulator,
+	type SegmentRow,
+	toSegmentHeaderSummary,
+	toSegmentSummary,
+} from "./conversation-runs-helpers.ts";
+import {
+	anchorMatchesRunKey,
+	closeOtherRunningSegmentsForRun,
+	closeStaleRunningForConversation,
+	reconcileOrphanedRunningRunsInDb,
+	recordCommittedSegmentRounds,
+	toAnchor,
+	type CloseSegmentForOutboundInput,
+	type CloseSegmentForSteerInput,
+	type CommittedSegmentExclusion,
+	type ConversationRunAnchor,
+	type ConversationRunServiceOptions,
+	type OpenSegmentInput,
+	type RunRow,
+	type SettleConversationRunInput,
+	type SplitSegmentForSteerInput,
+	type StartConversationRunInput,
+	type StartedConversationRun,
+} from "./conversation-runs-reconcile.ts";
 
-type RunRow = typeof conversationRuns.$inferSelect;
-
-/** Timeline anchor of one segment, as a live run and a message row both reference it. */
-export interface ConversationRunAnchor {
-	readonly runId: string;
-	readonly segmentId: string;
-	readonly segmentIndex: number;
-	readonly seq: number;
-	readonly triggerKind: RunSegmentTriggerKind;
-	readonly status: RunSegmentStatus;
-}
-
-export interface ConversationRunServiceOptions {
-	readonly database: () => TsukaimaDatabase | undefined;
-	readonly now?: () => number;
-}
-
-export interface StartConversationRunInput {
-	readonly conversationId: string;
-	readonly durableRunKey?: string | undefined;
-	readonly runId?: string | undefined;
-	readonly triggerKind?: RunSegmentTriggerKind;
-	readonly triggerMessageId?: string | null | undefined;
-}
-
-export interface StartedConversationRun {
-	readonly anchor: ConversationRunAnchor;
-	readonly run: RunRow;
-	readonly segment: SegmentRow;
-}
-
-export interface CloseSegmentForSteerInput {
-	readonly conversationId: string;
-	readonly currentRounds?: readonly RunRound[] | undefined;
-	readonly runId?: string | undefined;
-}
-
-export interface OpenSegmentInput {
-	readonly conversationId: string;
-	readonly runId: string;
-	readonly triggerKind: RunSegmentTriggerKind;
-	readonly triggerMessageId?: string | null | undefined;
-	/** Preallocated timeline position; the allocator is used when omitted. */
-	readonly seq?: number | undefined;
-}
-
-export interface CloseSegmentForOutboundInput {
-	readonly conversationId: string;
-	readonly currentRounds?: readonly RunRound[] | undefined;
-	readonly finalMessageId: string;
-}
-
-export interface SplitSegmentForSteerInput {
-	readonly conversationId: string;
-	readonly currentRounds?: readonly RunRound[] | undefined;
-	readonly runId?: string | undefined;
-	/**
-	 * Persist the steer user message at the allocated `seq`, returning its domain message id.
-	 * The allocator places it strictly after the closed segment and before the next one.
-	 */
-	readonly persistTrigger: (input: {
-		readonly seq: number;
-		readonly runId: string;
-		readonly segmentIndex: number;
-	}) => Promise<string> | string;
-}
-
-export interface SettleConversationRunInput {
-	readonly conversationId: string;
-	readonly runId?: string | undefined;
-	readonly segmentId?: string | undefined;
-	readonly status: Exclude<RunSegmentStatus, "running" | "steered">;
-	readonly finalMessageId?: string | null | undefined;
-	readonly failureDetail?: string | null | undefined;
-	readonly rounds?: readonly RunRound[] | undefined;
-}
-
-function toAnchor(segment: SegmentRow): ConversationRunAnchor {
-	return {
-		runId: segment.runId,
-		segmentId: segment.id,
-		segmentIndex: segment.segmentIndex,
-		seq: segment.seq,
-		triggerKind: segment.triggerKind,
-		status: statusOf(segment.status),
-	};
-}
+export { roundsToRunSteps };
+export type {
+	CloseSegmentForOutboundInput,
+	CloseSegmentForSteerInput,
+	ConversationRunAnchor,
+	ConversationRunServiceOptions,
+	OpenSegmentInput,
+	SettleConversationRunInput,
+	SplitSegmentForSteerInput,
+	StartConversationRunInput,
+	StartedConversationRun,
+};
 
 /**
  * The durable run/segment timeline for one conversation.
@@ -128,6 +64,7 @@ export class ConversationRunService {
 	readonly #anchors = new Map<string, ConversationRunAnchor>();
 	readonly #chains = new Map<string, Promise<void>>();
 	readonly #finishedRunIds = new Map<string, string[]>();
+	readonly #committedByRun = new Map<string, CommittedSegmentExclusion>();
 
 	constructor(options: ConversationRunServiceOptions) {
 		this.#database = options.database;
@@ -143,10 +80,28 @@ export class ConversationRunService {
 	}
 
 	clearSessionTracking(conversationId: string): void {
+		const anchor = this.#anchors.get(conversationId);
+		if (anchor !== undefined) this.#committedByRun.delete(anchor.runId);
 		this.#trackers.delete(conversationId);
 		this.#anchors.delete(conversationId);
 		this.#chains.delete(conversationId);
 		this.#finishedRunIds.delete(conversationId);
+	}
+
+	async reconcileOrphanedRunningRuns(
+		activeConversationIds: ReadonlySet<string> = new Set(),
+	): Promise<number> {
+		return reconcileOrphanedRunningRunsInDb(this.#db(), activeConversationIds, this.#iso());
+	}
+
+	#recordCommittedRounds(runId: string, rounds: readonly RunRound[] | undefined): void {
+		if (rounds === undefined || rounds.length === 0) return;
+		let exclusion = this.#committedByRun.get(runId);
+		if (exclusion === undefined) {
+			exclusion = { callIds: new Set(), zeroToolSignatures: [] };
+			this.#committedByRun.set(runId, exclusion);
+		}
+		recordCommittedSegmentRounds(exclusion, rounds);
 	}
 
 	/**
@@ -181,23 +136,23 @@ export class ConversationRunService {
 	}
 
 	async #recordSnapshot(conversationId: string, snapshot: LiveRunSnapshot): Promise<void> {
+		const previousAnchor = this.#anchors.get(conversationId);
 		if (
 			snapshot.runId !== undefined &&
 			this.#finishedRunIds.get(conversationId)?.includes(snapshot.runId) === true &&
-			this.#anchors.get(conversationId)?.runId !== snapshot.runId
+			(previousAnchor === undefined || !anchorMatchesRunKey(previousAnchor, snapshot.runId))
 		) {
 			return;
 		}
-		const previousAnchor = this.#anchors.get(conversationId);
 		let anchor = previousAnchor;
-		if (
-			(snapshot.runId !== undefined || anchor !== undefined) &&
-			(snapshot.runId === undefined || anchor?.runId === snapshot.runId)
-		) {
+		if (anchor !== undefined && anchorMatchesRunKey(anchor, snapshot.runId)) {
 			// Continue the current segment anchor.
 		} else if (snapshot.runId !== undefined) {
-			if (previousAnchor !== undefined && previousAnchor.runId !== snapshot.runId) {
+			if (previousAnchor !== undefined && !anchorMatchesRunKey(previousAnchor, snapshot.runId)) {
 				this.#markFinished(conversationId, previousAnchor.runId);
+				if (previousAnchor.durableRunKey != null) {
+					this.#markFinished(conversationId, previousAnchor.durableRunKey);
+				}
 			}
 			const ensured = await this.#ensureLiveRunInternal({
 				conversationId,
@@ -209,20 +164,25 @@ export class ConversationRunService {
 			}
 		}
 		let tracker = this.#trackers.get(conversationId);
-		if (
+		const trackerMismatch =
 			tracker === undefined ||
 			(anchor !== undefined &&
 				tracker.segmentId !== undefined &&
 				tracker.segmentId !== anchor.segmentId) ||
 			(snapshot.runId !== undefined &&
-				tracker.runId !== undefined &&
-				tracker.runId !== snapshot.runId)
-		) {
-			tracker = new SegmentRoundAccumulator(snapshot.runId ?? anchor?.runId, anchor?.segmentId);
+				tracker.durableRunKey !== undefined &&
+				tracker.durableRunKey !== snapshot.runId &&
+				tracker.runId !== snapshot.runId);
+		if (tracker === undefined || trackerMismatch) {
+			tracker = new SegmentRoundAccumulator(anchor?.runId ?? snapshot.runId, anchor?.segmentId, {
+				durableRunKey: snapshot.runId ?? anchor?.durableRunKey,
+				excluded: anchor === undefined ? undefined : this.#committedByRun.get(anchor.runId),
+			});
 			this.#trackers.set(conversationId, tracker);
 		} else {
-			tracker.runId ??= snapshot.runId ?? anchor?.runId;
+			tracker.runId ??= anchor?.runId ?? snapshot.runId;
 			tracker.segmentId ??= anchor?.segmentId;
+			tracker.durableRunKey ??= snapshot.runId ?? anchor?.durableRunKey ?? undefined;
 		}
 		const rounds = tracker.observe(snapshot, this.#now());
 		const signature = JSON.stringify(rounds);
@@ -280,6 +240,7 @@ export class ConversationRunService {
 	async startRun(input: StartConversationRunInput): Promise<StartedConversationRun> {
 		const database = this.#db();
 		const startedAt = this.#iso();
+		await closeStaleRunningForConversation(database, input.conversationId, startedAt);
 		const seq = await this.allocateSeq(input.conversationId);
 		const runId = input.runId ?? randomUUID();
 		const triggerKind = input.triggerKind ?? "initial";
@@ -320,20 +281,24 @@ export class ConversationRunService {
 			.where(eq(conversationRunSegments.id, segmentId))
 			.limit(1);
 		if (run === undefined || segment === undefined) throw new Error("Failed to start run");
-		const anchor = toAnchor(segment);
+		const anchor = toAnchor(segment, run.durableRunKey);
 		this.#anchors.set(input.conversationId, anchor);
 		this.#trackers.set(
 			input.conversationId,
-			new SegmentRoundAccumulator(anchor.runId, anchor.segmentId),
+			new SegmentRoundAccumulator(anchor.runId, anchor.segmentId, {
+				durableRunKey: run.durableRunKey,
+			}),
 		);
 		return { anchor, run, segment };
 	}
 
 	async #latestInboundMessage(
 		conversationId: string,
-	): Promise<{ readonly id: string; readonly seq: number } | undefined> {
+	): Promise<
+		{ readonly deliveryMode: string | null; readonly id: string; readonly seq: number } | undefined
+	> {
 		const [row] = await this.#db()
-			.select({ id: messages.id, seq: messages.seq })
+			.select({ deliveryMode: messages.deliveryMode, id: messages.id, seq: messages.seq })
 			.from(messages)
 			.where(and(eq(messages.conversationId, conversationId), eq(messages.direction, "inbound")))
 			.orderBy(desc(messages.seq), desc(messages.occurredAt), desc(messages.id))
@@ -374,7 +339,7 @@ export class ConversationRunService {
 		const run = await this.activeRun(conversationId);
 		if (run === undefined) return undefined;
 		const segment = await this.getLatestSegmentForRun(run.id, "running");
-		return segment === undefined ? undefined : toAnchor(segment);
+		return segment === undefined ? undefined : toAnchor(segment, run.durableRunKey);
 	}
 
 	async getLatestSegmentForRun(
@@ -577,6 +542,7 @@ export class ConversationRunService {
 				updatedAt: endedAt,
 			})
 			.where(eq(conversationRunSegments.id, segment.id));
+		this.#recordCommittedRounds(run.id, nextRounds);
 		const [updated] = await database
 			.select()
 			.from(conversationRunSegments)
@@ -618,11 +584,15 @@ export class ConversationRunService {
 			.where(eq(conversationRunSegments.id, segmentId))
 			.limit(1);
 		if (segment === undefined) throw new Error("Failed to open run segment");
-		const anchor = toAnchor(segment);
+		const run = await this.getRun(input.runId);
+		const anchor = toAnchor(segment, run?.durableRunKey);
 		this.#anchors.set(input.conversationId, anchor);
 		this.#trackers.set(
 			input.conversationId,
-			new SegmentRoundAccumulator(anchor.runId, anchor.segmentId),
+			new SegmentRoundAccumulator(anchor.runId, anchor.segmentId, {
+				durableRunKey: run?.durableRunKey,
+				excluded: this.#committedByRun.get(anchor.runId),
+			}),
 		);
 		return anchor;
 	}
@@ -660,6 +630,7 @@ export class ConversationRunService {
 				updatedAt: endedAt,
 			})
 			.where(eq(conversationRunSegments.id, segment.id));
+		this.#recordCommittedRounds(run.id, currentRounds);
 		const [closed] = await database
 			.select()
 			.from(conversationRunSegments)
@@ -760,6 +731,7 @@ export class ConversationRunService {
 				updatedAt: endedAt,
 			})
 			.where(eq(conversationRunSegments.id, segment.id));
+		await closeOtherRunningSegmentsForRun(database, run.id, segment.id, endedAt);
 		await database
 			.update(conversationRuns)
 			.set({
@@ -776,6 +748,7 @@ export class ConversationRunService {
 			.limit(1);
 		this.#markFinished(conversationId, run.id);
 		if (run.durableRunKey !== null) this.#markFinished(conversationId, run.durableRunKey);
+		this.#committedByRun.delete(run.id);
 		this.#trackers.delete(conversationId);
 		this.#anchors.delete(conversationId);
 		return updated === undefined ? undefined : toSegmentSummary(updated);
@@ -829,6 +802,7 @@ export class ConversationRunService {
 				updatedAt: endedAt,
 			})
 			.where(eq(conversationRunSegments.id, segment.id));
+		await closeOtherRunningSegmentsForRun(database, run.id, segment.id, endedAt);
 		await database
 			.update(conversationRuns)
 			.set({
@@ -846,6 +820,7 @@ export class ConversationRunService {
 			.limit(1);
 		this.#markFinished(input.conversationId, run.id);
 		if (run.durableRunKey !== null) this.#markFinished(input.conversationId, run.durableRunKey);
+		this.#committedByRun.delete(run.id);
 		this.#trackers.delete(input.conversationId);
 		this.#anchors.delete(input.conversationId);
 		return updated === undefined ? undefined : toSegmentSummary(updated);
@@ -885,16 +860,22 @@ export class ConversationRunService {
 		if (active !== undefined) {
 			const run = await this.getRun(active.runId);
 			if (run === undefined) return active;
+			const latestInbound =
+				run.durableRunKey === null
+					? await this.#latestInboundMessage(input.conversationId)
+					: undefined;
+			const staleUnbound =
+				latestInbound !== undefined &&
+				latestInbound.seq > active.seq &&
+				latestInbound.deliveryMode === null;
 			if (
-				input.durableRunKey !== undefined &&
-				run.durableRunKey !== null &&
-				run.durableRunKey !== input.durableRunKey
+				staleUnbound ||
+				(input.durableRunKey !== undefined &&
+					run.durableRunKey !== null &&
+					run.durableRunKey !== input.durableRunKey)
 			) {
-				if (drainObservations) {
-					await this.interruptActiveRun(input.conversationId);
-				} else {
-					await this.#interruptActiveRunInternal(input.conversationId);
-				}
+				if (drainObservations) await this.interruptActiveRun(input.conversationId);
+				else await this.#interruptActiveRunInternal(input.conversationId);
 				return (
 					await this.startRun({
 						conversationId: input.conversationId,
@@ -910,6 +891,7 @@ export class ConversationRunService {
 					.update(conversationRuns)
 					.set({ durableRunKey: input.durableRunKey, updatedAt: this.#iso() })
 					.where(eq(conversationRuns.id, run.id));
+				return { ...active, durableRunKey: input.durableRunKey };
 			}
 			return active;
 		}

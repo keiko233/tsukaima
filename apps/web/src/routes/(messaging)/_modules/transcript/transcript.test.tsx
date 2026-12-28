@@ -656,7 +656,61 @@ describe("Transcript active running segment (C14)", () => {
 			/>,
 		);
 		expect(html).toContain("Thinking · coding-model");
+		expect(html).toContain("Checking constraints");
 		expect(html).not.toContain("[object Object]");
+	});
+
+	test("renders thinking content, tool arg preview, and expandable input/output in standard density", () => {
+		const html = renderRow(
+			<TranscriptLedger
+				defaultOpen
+				rounds={[
+					{
+						active: false,
+						roundIndex: 0,
+						texts: [],
+						thinking: "Plan step A then B",
+						tools: [
+							{
+								argumentsText: '{"path":"README.md"}',
+								id: "t-read",
+								isError: false,
+								name: "read_file",
+								output: "file contents here",
+								state: "complete",
+							},
+						],
+					},
+				]}
+				segmentStatus="completed"
+				stepCount={1}
+				working={false}
+			/>,
+		);
+		expect(html).toContain("Plan step A then B");
+		expect(html).toContain("read_file · README.md");
+		expect(html).toContain("Input / Output");
+		expect(html).toContain("1 step done: read_file · README.md");
+		expect(html).not.toContain("2 steps done");
+	});
+
+	test("maps underscore tool_calls phase label and renders thinking-only lazy ledgers", () => {
+		const runningHtml = renderRow(
+			<TranscriptLedger rounds={[]} working phase="tool_calls" stepCount={1} />,
+		);
+		expect(runningHtml).toContain("Preparing tool call, step 1");
+
+		const thinkingOnlyHtml = renderRow(
+			<LazyTranscriptLedger
+				sessionId="s1"
+				segmentId="seg-think-only"
+				hasThinking
+				roundCount={1}
+				stepCount={0}
+				segmentStatus="completed"
+			/>,
+		);
+		expect(thinkingOnlyHtml).toContain("Thinking");
 	});
 });
 

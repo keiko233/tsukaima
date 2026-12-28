@@ -576,4 +576,158 @@ describe("conversation timeline and run segments", () => {
 			await lifecycle.stop();
 		}
 	});
+
+	test("closes stale orphaned running segments on new run and isolates steps across outbound splits", async () => {
+		const lifecycle = await start();
+		try {
+			const chat = await createLocalChat(lifecycle, {
+				sessionTitle: "Split & Reconcile",
+				title: "Split & Reconcile chat",
+			});
+			const database = lifecycle.domainDatabase;
+			if (database === undefined) throw new Error("Database not ready");
+
+			// Seed an orphaned running run (durableRunKey = null) from an earlier turn, followed by a
+			// newer idle user message so the old segment is strictly stale.
+			const staleRun = await lifecycle.conversationRuns.startRun({
+				conversationId: chat.sessionId,
+			});
+			lifecycle.conversationRuns.clearSessionTracking(chat.sessionId);
+			const laterUserSeq = await lifecycle.conversationRuns.allocateSeq(chat.sessionId);
+			await database.insert(messagesTable).values({
+				contentText: "later idle request",
+				conversationId: chat.sessionId,
+				deliveryMode: null,
+				direction: "inbound",
+				id: "msg-later-user",
+				kind: "webui",
+				occurredAt: new Date().toISOString(),
+				seq: laterUserSeq,
+			});
+
+			const seg0Rounds = [
+				{
+					roundIndex: 0,
+					stopReason: "toolUse" as const,
+					thinking: "prepare media",
+					toolCalls: [
+						{
+							argumentsText: '{"step":1}',
+							callId: "c-split-1",
+							isError: false,
+							output: "ok",
+							status: "done" as const,
+							toolName: "make_video",
+						},
+						{
+							argumentsText: '{"step":2}',
+							callId: "c-split-2",
+							isError: false,
+							output: "sent",
+							status: "done" as const,
+							toolName: "send_video",
+						},
+					],
+				},
+			];
+			await lifecycle.conversationRuns.observeRunSnapshot(chat.sessionId, {
+				attempt: 1,
+				conversationId: chat.sessionId,
+				draftTools: [],
+				failure: undefined,
+				generationIndex: 1,
+				generationStartedAtMs: 1_000,
+				model: undefined,
+				partialText: undefined,
+				partialThinking: undefined,
+				retry: undefined,
+				rounds: seg0Rounds,
+				runId: "op-fresh-2000",
+				settled: false,
+				startedAtMs: 1_000,
+				stepCount: 2,
+				tools: [],
+				turns: 1,
+			});
+
+			// Fresh run must start strictly AFTER `msg-later-user`, interrupting the stale running run.
+			const activeAnchor = lifecycle.conversationRuns.segmentAnchor(chat.sessionId);
+			expect(activeAnchor?.runId).not.toBe(staleRun.anchor.runId);
+			expect(activeAnchor?.seq ?? 0).toBeGreaterThan(laterUserSeq);
+
+			// Outbound split closes segment 0 with 2 steps and opens segment 1.
+			const mediaMsgSeq = await lifecycle.conversationRuns.allocateSeq(chat.sessionId);
+			await database.insert(messagesTable).values({
+				contentText: "[video]",
+				conversationId: chat.sessionId,
+				direction: "outbound",
+				id: "msg-mid-video",
+				kind: "webui",
+				occurredAt: new Date().toISOString(),
+				runId: activeAnchor?.runId ?? null,
+				segmentIndex: 0,
+				seq: mediaMsgSeq,
+			});
+			await lifecycle.conversationRuns.splitSegmentForOutbound({
+				conversationId: chat.sessionId,
+				finalMessageId: "msg-mid-video",
+			});
+
+			// Next snapshot from the same harness operation replays cumulative rounds (seg0 + 1 new tool).
+			await lifecycle.conversationRuns.observeRunSnapshot(chat.sessionId, {
+				attempt: 1,
+				conversationId: chat.sessionId,
+				draftTools: [],
+				failure: undefined,
+				generationIndex: 2,
+				generationStartedAtMs: 2_000,
+				model: undefined,
+				partialText: "all done",
+				partialThinking: undefined,
+				retry: undefined,
+				rounds: [
+					...seg0Rounds,
+					{
+						roundIndex: 1,
+						stopReason: "toolUse" as const,
+						thinking: "verify",
+						toolCalls: [
+							{
+								argumentsText: "{}",
+								callId: "c-split-3",
+								isError: false,
+								output: "ok",
+								status: "done" as const,
+								toolName: "verify",
+							},
+						],
+					},
+				],
+				runId: "op-fresh-2000",
+				settled: false,
+				startedAtMs: 1_000,
+				stepCount: 3,
+				tools: [],
+				turns: 2,
+			});
+			await lifecycle.conversationRuns.settleRun({
+				conversationId: chat.sessionId,
+				status: "completed",
+			});
+
+			const segments = await lifecycle.conversationRuns.listSegmentsForConversation(chat.sessionId);
+			const staleFinal = segments.find((segment) => segment.id === staleRun.anchor.segmentId);
+			expect(staleFinal?.status).toBe("interrupted");
+			const freshSegs = segments.filter((segment) => segment.runId === activeAnchor?.runId);
+			expect(freshSegs).toHaveLength(2);
+			expect(freshSegs[0]?.stepCount).toBe(2);
+			expect(freshSegs[0]?.hasThinking).toBe(true);
+			expect(freshSegs[1]?.stepCount).toBe(1);
+			expect(freshSegs[1]?.rounds.flatMap((r) => r.toolCalls.map((t) => t.callId))).toEqual([
+				"c-split-3",
+			]);
+		} finally {
+			await lifecycle.stop();
+		}
+	});
 });

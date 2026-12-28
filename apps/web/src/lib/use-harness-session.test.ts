@@ -131,4 +131,86 @@ describe("projectHarnessLiveTurn", () => {
 		const cleared = projectHarnessLiveTurn(state, { settledPending: false, startedAtMs: 40_000 });
 		expect(cleared).toBeUndefined();
 	});
+
+	test("does not leak prior completed turn tool rounds into a new remote IM turn", () => {
+		const state = stateWith({
+			messages: [
+				{ id: "msg-user-old", role: "user", text: "previous IM request" },
+				{
+					id: "msg-prev-tool-1",
+					parts: [
+						{
+							args: { step: 1 },
+							argsText: '{"step":1}',
+							id: "old-call-1",
+							name: "render_video",
+							result: "ok",
+							status: "done",
+							type: "tool-call",
+						},
+					],
+					role: "assistant",
+				},
+				{
+					id: "msg-prev-final",
+					parts: [{ text: "previous final answer", type: "text" }],
+					role: "assistant",
+				},
+				{
+					id: "turn-op-new",
+					parts: [
+						{ text: "new thinking", type: "reasoning" },
+						{
+							args: { cmd: "ls" },
+							argsText: '{"cmd":"ls"}',
+							id: "new-call-1",
+							name: "computer_use",
+							status: "running",
+							type: "tool-call",
+						},
+					],
+					role: "assistant",
+				},
+			],
+			status: "running",
+		});
+
+		const turn = projectHarnessLiveTurn(state, {
+			settledMessageIds: new Set(["msg-user-old", "msg-prev-tool-1", "msg-prev-final"]),
+			startedAtMs: 50_000,
+		});
+		expect(turn?.parts).toHaveLength(2);
+		expect(turn?.parts[0]).toEqual({ text: "new thinking", type: "reasoning" });
+		expect(turn?.parts[1]).toMatchObject({ id: "new-call-1", name: "computer_use" });
+	});
+
+	test("ignores a settled prior turn message while waiting for the next remote turn's first chunk", () => {
+		const state = stateWith({
+			messages: [
+				{ id: "msg-user-1", role: "user", text: "turn 1" },
+				{
+					id: "turn-op-1",
+					parts: [
+						{
+							args: {},
+							argsText: "{}",
+							id: "old-tool",
+							name: "bash",
+							result: "ok",
+							status: "done",
+							type: "tool-call",
+						},
+					],
+					role: "assistant",
+				},
+			],
+			status: "running",
+		});
+
+		const turn = projectHarnessLiveTurn(state, {
+			settledMessageIds: new Set(["msg-user-1", "turn-op-1"]),
+			startedAtMs: 60_000,
+		});
+		expect(turn?.parts).toEqual([]);
+	});
 });

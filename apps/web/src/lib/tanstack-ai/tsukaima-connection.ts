@@ -20,6 +20,7 @@ import {
 	deliveredTextsFor,
 	harnessTurnPhase,
 	mapTimeline,
+	resolveLiveTurnForTimeline,
 	stripDeliveredPreview,
 	TSUKAIMA_ACTIVITY,
 } from "./tsukaima-messages";
@@ -199,7 +200,11 @@ function structureOf(parts: readonly ViewPart[]): string {
 		.join("|");
 }
 
-function liveShape(turn: HarnessLiveTurn, delivered: readonly string[]): LiveShape {
+function liveShape(
+	turn: HarnessLiveTurn,
+	delivered: readonly string[],
+	stableRunId: string = liveRunId(turn),
+): LiveShape {
 	const trailing = turn.parts.at(-1);
 	const body = trailing?.type === "text" ? turn.parts.slice(0, -1) : turn.parts;
 	const reasonings: string[] = [];
@@ -227,7 +232,7 @@ function liveShape(turn: HarnessLiveTurn, delivered: readonly string[]): LiveSha
 			startedAtMs: turn.startedAtMs,
 		}),
 		reasonings,
-		runId: liveRunId(turn),
+		runId: stableRunId,
 		structure: structureOf(turn.parts),
 		text,
 		tools,
@@ -268,6 +273,7 @@ export function createTsukaimaConnection(
 	}
 	const control: ConnectionControl = { awaitingTerminal: false };
 	const store = new SessionTranscriptStore(sessionId);
+	let hydrateInFlight: Promise<unknown> | undefined;
 
 	return {
 		cancelRun: async (run) => {
@@ -278,11 +284,18 @@ export function createTsukaimaConnection(
 			if (threadId !== store.sessionId) store.reset(threadId);
 			const token = store.currentToken();
 			const connection = await getDeps();
-			const page = await connection.fetchMessages({
+			const pending = connection.fetchMessages({
 				limit: options?.limit ?? HYDRATE_PAGE_SIZE,
 				sessionId: threadId,
 				...(options?.before === undefined ? {} : { cursor: options.before }),
 			});
+			if (options?.before === undefined) hydrateInFlight = pending;
+			let page: MessagePage;
+			try {
+				page = await pending;
+			} finally {
+				if (hydrateInFlight === pending) hydrateInFlight = undefined;
+			}
 			if (options?.before !== undefined) {
 				store.applyOlderPage(token, page);
 			} else {
@@ -345,7 +358,7 @@ export function createTsukaimaConnection(
 			}
 		},
 		subscribe: (abortSignal?: AbortSignal) =>
-			streamSubscription(sessionId, getDeps, control, store, abortSignal),
+			streamSubscription(sessionId, getDeps, control, store, () => hydrateInFlight, abortSignal),
 	};
 }
 
@@ -354,6 +367,7 @@ async function* streamSubscription(
 	getDeps: () => Promise<TsukaimaConnectionDeps>,
 	control: ConnectionControl,
 	store: SessionTranscriptStore,
+	getHydrateInFlight: () => Promise<unknown> | undefined,
 	abortSignal: AbortSignal | undefined,
 ): AsyncGenerator<StreamChunk> {
 	const deps = await getDeps();
@@ -377,6 +391,8 @@ async function* streamSubscription(
 		notify();
 	};
 	const currentTurn = () => deps.getHarnessLiveTurn(sessionId);
+	const alignedTurn = (turn: HarnessLiveTurn) =>
+		resolveLiveTurnForTimeline(turn, store.orderedMessages(), store.orderedSegments());
 	const delivered = (turn: HarnessLiveTurn | undefined) =>
 		deliveredTextsFor(store.orderedMessages(), turn);
 
@@ -423,7 +439,10 @@ async function* streamSubscription(
 	};
 
 	const syncSnapshot = (turn: HarnessLiveTurn, shape: LiveShape) => {
-		if (projection === undefined || projection.runId !== shape.runId) {
+		if (projection !== undefined && projection.runId !== shape.runId) {
+			finish(undefined);
+		}
+		if (projection === undefined) {
 			beginProjection(shape);
 		}
 		snapshot(turn);
@@ -445,8 +464,9 @@ async function* streamSubscription(
 		control.awaitingTerminal = false;
 	};
 
-	const applyTurn = (turn: HarnessLiveTurn) => {
-		const shape = liveShape(turn, delivered(turn));
+	const applyTurn = (rawTurn: HarnessLiveTurn) => {
+		const turn = alignedTurn(rawTurn);
+		const shape = liveShape(turn, delivered(turn), liveRunId(rawTurn));
 		if (turn.error !== undefined) {
 			if (projection !== undefined && projection.runId === shape.runId) {
 				syncSnapshot(turn, shape);
@@ -481,9 +501,19 @@ async function* streamSubscription(
 		lastTurn = turn;
 		chain = chain
 			.then(async () => {
+				const pendingHydrate = getHydrateInFlight();
+				if (pendingHydrate !== undefined) await pendingHydrate.catch(() => undefined);
 				if (turn === undefined) {
-					if (projection !== undefined) finish(lastTurn);
+					if (projection !== undefined) {
+						snapshot(undefined);
+						finish(undefined);
+					}
 					return;
+				}
+				const isNewWorkingRun =
+					isWorking(turn) && (projection === undefined || projection.runId !== liveRunId(turn));
+				if (isNewWorkingRun && store.hasHydrated) {
+					await refreshTranscript();
 				}
 				applyTurn(turn);
 			})
@@ -509,7 +539,8 @@ async function* streamSubscription(
 				const turn = currentTurn();
 				const active = turn !== undefined && isWorking(turn) ? turn : undefined;
 				if (active !== undefined) {
-					syncSnapshot(active, liveShape(active, delivered(active)));
+					const aligned = alignedTurn(active);
+					syncSnapshot(aligned, liveShape(aligned, delivered(aligned), liveRunId(active)));
 					return;
 				}
 				snapshot(undefined);
@@ -547,7 +578,8 @@ async function* streamSubscription(
 	lastTurn = initialTurn;
 	if (initialTurn !== undefined && isWorking(initialTurn)) {
 		await refreshTranscript();
-		syncSnapshot(initialTurn, liveShape(initialTurn, delivered(initialTurn)));
+		const aligned = alignedTurn(initialTurn);
+		syncSnapshot(aligned, liveShape(aligned, delivered(aligned), liveRunId(initialTurn)));
 	}
 
 	try {

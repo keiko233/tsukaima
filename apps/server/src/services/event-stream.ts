@@ -233,6 +233,7 @@ export function createLiveEventStream(
 	const logger = options?.logger?.child("tsukaima::server::events");
 	return createSseResponse(request, (send) => {
 		const hooks: HookBus = lifecycle.hooks;
+		const activeRunKeys = new Map<string, string>();
 		const disposers = [
 			lifecycle.pluginStatuses.subscribe((pluginId, status) => {
 				publish(send, logger, {
@@ -240,6 +241,44 @@ export function createLiveEventStream(
 					status,
 					timestamp: timestamp(),
 					type: "plugin.status",
+				});
+			}),
+			hooks.on("agent.activity", (payload) => {
+				if (typeof payload !== "object" || payload === null) return;
+				const candidate = payload as Partial<LiveRunSnapshot>;
+				if (
+					typeof candidate.conversationId !== "string" ||
+					typeof candidate.settled !== "boolean" ||
+					typeof candidate.startedAtMs !== "number" ||
+					!Array.isArray(candidate.tools) ||
+					typeof candidate.turns !== "number"
+				) {
+					return;
+				}
+				const snapshot = candidate as LiveRunSnapshot;
+				const sessionId =
+					lifecycle.sessionIdForDurableConversation(snapshot.conversationId) ??
+					snapshot.conversationId;
+				const runKey = snapshot.runId ?? "";
+				const prevKey = activeRunKeys.get(sessionId);
+				if (!snapshot.settled) {
+					if (prevKey === runKey) return;
+					activeRunKeys.set(sessionId, runKey);
+					publish(send, logger, {
+						run: snapshotToLiveRunState(sessionId, snapshot),
+						sessionId,
+						timestamp: timestamp(),
+						type: "run.state",
+					});
+					return;
+				}
+				if (prevKey === undefined && snapshot.failure === undefined) return;
+				activeRunKeys.delete(sessionId);
+				publish(send, logger, {
+					run: snapshotToLiveRunState(sessionId, snapshot),
+					sessionId,
+					timestamp: timestamp(),
+					type: "run.state",
 				});
 			}),
 			hooks.on("message.received", (payload) => {
@@ -445,6 +484,7 @@ export function createLiveEventStream(
 			const sessionId =
 				lifecycle.sessionIdForDurableConversation(activeRun.conversationId) ??
 				activeRun.conversationId;
+			if (!activeRun.settled) activeRunKeys.set(sessionId, activeRun.runId ?? "");
 			publish(send, logger, {
 				run: snapshotToLiveRunState(sessionId, activeRun),
 				sessionId,

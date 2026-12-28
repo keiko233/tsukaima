@@ -633,4 +633,99 @@ describe("mapTimeline ordering", () => {
 		expect(activityTypesOf(mapped[0]!)).toContain(TSUKAIMA_ACTIVITY.round);
 		expect(activityTypesOf(mapped[1]!)).not.toContain(TSUKAIMA_ACTIVITY.round);
 	});
+
+	test("trims prior closed-segment tool calls from a continuation live segment overlay", () => {
+		const messages = [
+			message("user-1", 1),
+			message("video-1", 3, {
+				contentText: "[video]",
+				direction: "outbound",
+				runId: "run-split",
+				segmentIndex: 0,
+				senderKind: "assistant",
+			}),
+		];
+		const segments = [
+			segment("seg-0", 2, {
+				finalMessageId: "video-1",
+				rounds: [],
+				roundCount: 2,
+				roundsLoaded: false,
+				runId: "run-split",
+				segmentIndex: 0,
+				status: "completed",
+				stepCount: 2,
+			}),
+			segment("seg-1", 4, {
+				endedAt: null,
+				rounds: [],
+				runId: "run-split",
+				segmentIndex: 1,
+				startedAt: "2026-01-01T00:03:20.000Z",
+				status: "running",
+			}),
+		];
+		const mapped = mapTimeline({
+			liveTurn: turn({
+				parts: [
+					{
+						args: {},
+						argsText: "{}",
+						id: "call-1",
+						name: "tool_a",
+						result: "ok",
+						status: "done",
+						type: "tool-call",
+					},
+					{
+						args: {},
+						argsText: "{}",
+						id: "call-2",
+						name: "send_video",
+						result: "ok",
+						status: "done",
+						type: "tool-call",
+					},
+					{ text: "post-video thought", type: "reasoning" },
+					{
+						args: {},
+						argsText: "{}",
+						id: "call-3",
+						name: "verify",
+						status: "running",
+						type: "tool-call",
+					},
+				],
+				startedAtMs: Date.parse("2026-01-01T00:00:00.000Z"),
+			}),
+			messages,
+			runSegments: segments,
+		});
+		const liveMsg = mapped.find((item) => item.id === "live:thread-1");
+		expect(liveMsg).toBeDefined();
+		expect(partsOf(liveMsg!, "tool-call").map((part) => part.id)).toEqual(["call-3"]);
+		expect(partsOf(liveMsg!, "thinking")).toEqual([
+			{ content: "post-video thought", type: "thinking" },
+		]);
+		expect(liveMsg?.createdAt?.toISOString()).toBe("2026-01-01T00:03:20.000Z");
+	});
+
+	test("keeps thinking-only lazy segment headers expandable via segmentRef", () => {
+		const mapped = mapMessageSummary(
+			message("a-think", 4, { contentText: "answer", senderKind: "assistant" }),
+			segment("seg-think", 3, {
+				hasThinking: true,
+				roundCount: 1,
+				rounds: [],
+				roundsLoaded: false,
+				stepCount: 0,
+			}),
+		);
+		const ref = mapped.parts.find(
+			(part) => part.type === "activity" && part.activityType === TSUKAIMA_ACTIVITY.segmentRef,
+		);
+		expect(ref).toMatchObject({
+			content: { hasThinking: true, segmentId: "seg-think", stepCount: 0 },
+		});
+	});
 });

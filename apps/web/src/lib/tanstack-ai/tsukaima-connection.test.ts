@@ -490,6 +490,44 @@ describe("subscribe", () => {
 		const result = await pending;
 		expect(result.done).toBe(true);
 	});
+
+	test("closes a prior projection before starting a new run so sessionGenerating never leaks", async () => {
+		const testHarness = harness();
+		const client = new ChatClient({
+			connection: testHarness.connection,
+			persistence: false,
+			threadId: "session-1",
+		});
+		client.subscribe();
+		await testHarness.subscribed;
+		testHarness.emitTurn(
+			"session-1",
+			turn({
+				parts: [{ text: "first", type: "text" }],
+				startedAtMs: 1_000,
+			}),
+		);
+		await Bun.sleep(20);
+		expect(client.getSnapshot().sessionGenerating).toBe(true);
+
+		// Second run starts directly with a different startedAtMs before run 1 finished.
+		testHarness.emitTurn(
+			"session-1",
+			turn({
+				parts: [{ text: "second", type: "text" }],
+				startedAtMs: 2_000,
+			}),
+		);
+		await Bun.sleep(20);
+		expect(client.getSnapshot().sessionGenerating).toBe(true);
+
+		// Clearing the live turn removes the live row and settles sessionGenerating cleanly.
+		testHarness.emitTurn("session-1", undefined);
+		await Bun.sleep(20);
+		expect(client.getSnapshot().sessionGenerating).toBe(false);
+		expect(client.getMessages().some((item) => item.id === "live:thread-1")).toBe(false);
+		client.dispose();
+	});
 });
 
 describe("session stream bus", () => {
