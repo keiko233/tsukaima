@@ -125,7 +125,7 @@ export function TranscriptMessageRow({
 
 	if (message.role === "assistant") {
 		const parsed = parseAssistant(message);
-		const effectivePhase = phase ?? parsed.phase;
+		const effectivePhase = parsed.phase ?? phase;
 		const working = active && (effectivePhase?.settled === false || effectivePhase === undefined);
 		const elapsed = active ? phaseElapsed(effectivePhase, now) : undefined;
 		const hasAnswer = parsed.answerText.trim().length > 0 || parsed.answerMedia.length > 0;
@@ -169,7 +169,26 @@ export function TranscriptMessageRow({
 							<DeliveryProblem status={parsed.deliveryStatus ?? meta?.deliveryStatus} />
 						</MessageHeader>
 					)}
-					{hasProcess || working || hasTerminalOutcome ? (
+					{lazySegment !== undefined && !hasProcess && !working && sessionId !== undefined ? (
+						<LazyTranscriptLedger
+							sessionId={sessionId}
+							segmentId={lazySegment.segmentId}
+							defaultOpen={defaultLedgerOpen}
+							showDensityControl={showDensityControl}
+							renderDiffOutput={renderDiffOutput}
+							deliveredTexts={
+								lazySegment.deliveredTexts !== undefined
+									? new Set(lazySegment.deliveredTexts)
+									: undefined
+							}
+							durationMs={lazySegment.durationMs}
+							hasThinking={lazySegment.hasThinking}
+							roundCount={lazySegment.roundCount ?? 0}
+							stepCount={lazySegment.stepCount}
+							segmentStatus={lazySegment.status}
+							failureDetail={lazySegment.failureDetail}
+						/>
+					) : hasProcess || working || hasTerminalOutcome ? (
 						<TranscriptLedger
 							sessionId={sessionId}
 							rounds={parsed.process}
@@ -184,24 +203,6 @@ export function TranscriptMessageRow({
 							segmentStatus={segmentStatus}
 							failureDetail={failureDetail}
 							stepCount={parsed.segment?.stepCount}
-						/>
-					) : lazySegment !== undefined && sessionId !== undefined ? (
-						<LazyTranscriptLedger
-							sessionId={sessionId}
-							segmentId={lazySegment.segmentId}
-							defaultOpen={defaultLedgerOpen}
-							showDensityControl={showDensityControl}
-							renderDiffOutput={renderDiffOutput}
-							deliveredTexts={
-								lazySegment.deliveredTexts !== undefined
-									? new Set(lazySegment.deliveredTexts)
-									: undefined
-							}
-							durationMs={lazySegment.durationMs}
-							roundCount={lazySegment.roundCount ?? 0}
-							stepCount={lazySegment.stepCount}
-							segmentStatus={lazySegment.status}
-							failureDetail={lazySegment.failureDetail}
 						/>
 					) : null}
 					{hasAnswer ? (

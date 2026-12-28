@@ -345,4 +345,63 @@ describe("conversation timeline", () => {
 			"steered",
 		);
 	});
+
+	test("never overlays a new live turn onto a stale historical running segment before later messages", () => {
+		const timeline = buildConversationTimeline({
+			liveTurn: live({
+				parts: [{ text: "new live reply", type: "text" }],
+				startedAtMs: Date.parse("2026-01-01T20:00:05.000Z"),
+			}),
+			messages: [
+				message("old-user", 1, { occurredAt: "2026-01-01T01:58:00.000Z" }),
+				message("old-reply", 3, {
+					direction: "outbound",
+					occurredAt: "2026-01-01T02:02:00.000Z",
+					runId: "run-2",
+					segmentIndex: 0,
+					senderExternalId: "tsukaima",
+					senderKind: "assistant",
+				}),
+				message("new-user", 5, { occurredAt: "2026-01-01T20:00:00.000Z" }),
+			],
+			runSegments: [
+				segment("stale-running", 2, {
+					endedAt: null,
+					rounds: [],
+					runId: "run-stale",
+					status: "running",
+				}),
+				segment("done-segment", 4, {
+					finalMessageId: "old-reply",
+					runId: "run-2",
+					status: "completed",
+				}),
+			],
+		});
+		expect(ids(timeline)).toEqual(["old-user", "old-reply", "new-user", "live:thread-1"]);
+	});
+
+	test("downgrades a stale running segment with recorded work to interrupted instead of pinning liveTurn", () => {
+		const timeline = buildConversationTimeline({
+			liveTurn: live({
+				parts: [{ text: "fresh turn", type: "text" }],
+				startedAtMs: Date.parse("2026-01-01T20:00:05.000Z"),
+			}),
+			messages: [message("old-user", 1), message("new-user", 5)],
+			runSegments: [
+				segment("stale-with-work", 2, {
+					endedAt: null,
+					rounds: [round(0, { thinking: "old work before crash" })],
+					runId: "run-stale",
+					status: "running",
+				}),
+			],
+		});
+		expect(ids(timeline)).toEqual(["old-user", "stale-with-work", "new-user", "live:thread-1"]);
+		const staleItem = timeline[1];
+		expect(staleItem?.kind === "segment" ? staleItem.segment.status : undefined).toBe(
+			"interrupted",
+		);
+		expect(staleItem?.kind === "segment" ? staleItem.liveTurn : "missing").toBeUndefined();
+	});
 });

@@ -154,7 +154,7 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			setLiveSessionRunning(event.sessionId, Boolean(event.run && !event.run.settled));
 			publishSessionStreamEvent(
 				event.sessionId,
-				event.run?.settled ? "run.settled" : "message.received",
+				event.run === null || event.run.settled ? "run.settled" : "message.received",
 			);
 			return;
 		case "after.reply":

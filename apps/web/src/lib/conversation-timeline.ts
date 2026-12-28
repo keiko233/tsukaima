@@ -36,9 +36,44 @@ function hasSegmentActivity(segment: RunSegmentSummary): boolean {
 	return (
 		segment.rounds.length > 0 ||
 		(segment.roundCount ?? 0) > 0 ||
+		segment.hasThinking === true ||
 		segment.status === "failed" ||
-		segment.status === "interrupted"
+		segment.status === "interrupted" ||
+		segment.status === "steered" ||
+		segment.status === "suppressed"
 	);
+}
+
+/**
+ * True when a persisted `running` segment has been superseded by a newer run, continuation
+ * segment, or idle user turn and therefore cannot own the current live overlay.
+ */
+export function isRunningSegmentSuperseded(
+	segment: RunSegmentSummary,
+	messages: readonly MessageSummary[],
+	segments: readonly RunSegmentSummary[],
+): boolean {
+	if (segment.status !== "running") return false;
+	if (segment.seq === 0 && messages.some((message) => message.seq > 0)) return true;
+	for (const other of segments) {
+		if (other.id === segment.id) continue;
+		if (other.runId === segment.runId && other.segmentIndex > segment.segmentIndex) return true;
+		if (other.runId !== segment.runId && other.seq > segment.seq) return true;
+	}
+	for (const message of messages) {
+		if (message.seq <= segment.seq) continue;
+		if (
+			message.direction === "outbound" &&
+			message.runId !== null &&
+			message.runId !== segment.runId
+		) {
+			return true;
+		}
+		if (message.direction === "inbound" && message.deliveryMode === null) {
+			return true;
+		}
+	}
+	return false;
 }
 
 function dedupeMessages(messages: readonly MessageSummary[]): MessageSummary[] {
@@ -118,7 +153,11 @@ export function buildConversationTimeline(input: {
 	const liveSegment =
 		liveTurn === undefined
 			? undefined
-			: segments.findLast((segment) => segment.status === "running");
+			: segments.findLast(
+					(segment) =>
+						segment.status === "running" &&
+						!isRunningSegmentSuperseded(segment, messages, segments),
+				);
 	const overlaidSegmentIds = new Set<string>(liveSegment === undefined ? [] : [liveSegment.id]);
 
 	const attachedByMessageId = new Map<string, RunSegmentSummary>();
@@ -170,6 +209,16 @@ export function buildConversationTimeline(input: {
 	}
 
 	for (const segment of standalone) {
+		if (segment.status === "running" && isRunningSegmentSuperseded(segment, messages, segments)) {
+			if (!hasSegmentActivity(segment)) continue;
+			items.push({
+				key: `segment:${segment.id}`,
+				kind: "segment",
+				segment: { ...segment, status: "interrupted" },
+				seq: segment.seq,
+			});
+			continue;
+		}
 		items.push({
 			...(liveSegment?.id === segment.id && liveTurn !== undefined ? { liveTurn } : {}),
 			key: `segment:${segment.id}`,

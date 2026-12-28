@@ -110,12 +110,20 @@ export function Transcript({
 		if (!runActive || baseRows.some((row) => row.active && row.message.role === "assistant")) {
 			return baseRows;
 		}
-		// Keep a persisted running segment marked active when no `live:` overlay exists (C14).
+		// Keep a persisted running segment marked active when no `live:` overlay exists (C14),
+		// ignoring any stale historical running segment superseded by a newer idle user turn.
 		let runningIndex = -1;
 		for (let i = baseRows.length - 1; i >= 0; i -= 1) {
 			const candidate = baseRows[i];
-			if (candidate !== undefined && isRunningSegmentMessage(candidate.message)) {
+			if (candidate === undefined) continue;
+			if (isRunningSegmentMessage(candidate.message)) {
 				runningIndex = i;
+				break;
+			}
+			const meta = candidate.message.metadata as
+				| { tsukaima?: { deliveryMode?: string | null; direction?: string } }
+				| undefined;
+			if (meta?.tsukaima?.direction === "inbound" && meta.tsukaima.deliveryMode === null) {
 				break;
 			}
 		}
