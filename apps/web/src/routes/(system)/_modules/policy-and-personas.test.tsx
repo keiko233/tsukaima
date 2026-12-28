@@ -177,6 +177,16 @@ describe("policy defaults helpers", () => {
 				1200,
 			),
 		).toBe("1.2 s");
+		const quietHours = {
+			key: "pacing.quietHours",
+			group: "whenToSpeak",
+			kind: "quiet-hours",
+			label: () => "Quiet hours",
+		} as const;
+		expect(formatBuiltinValue(quietHours, undefined)).toBe(
+			formatBuiltinValue(quietHours, { enabled: false, endHour: 7, startHour: 22 }),
+		);
+		expect(formatBuiltinValue(quietHours, undefined)).not.toBe("—");
 		expect(
 			matchesPolicySearch(
 				{

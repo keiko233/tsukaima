@@ -740,7 +740,7 @@ test.describe("v2 inbox desktop", () => {
 
 		// Release task A's delayed response and verify B stays open with its draft intact.
 		gate.resolve();
-		await expect(page.getByText("Allowed")).toBeVisible();
+		await expect(page.getByText("Allowed").first()).toBeVisible();
 		await expect(page).toHaveURL(/\/inbox\/task(%3A|:)tsk_222222222222/u);
 		await expect(inputB).toHaveValue("keep my draft");
 	});
