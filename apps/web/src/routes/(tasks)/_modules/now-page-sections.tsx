@@ -49,6 +49,14 @@ export type NowSearch = {
 	taskId?: string;
 };
 
+function goalPlainDescription(...candidates: readonly (string | null | undefined)[]) {
+	for (const candidate of candidates) {
+		const trimmed = candidate?.trim();
+		if (trimmed) return markdownToPlainText(trimmed) || undefined;
+	}
+	return undefined;
+}
+
 function renderGroupError(onRetry: () => void) {
 	return <ErrorState variant="row" title={m.tasks_v2_group_failed()} onRetry={onRetry} />;
 }
@@ -162,14 +170,6 @@ export function NowGroupsList({
 	const needsYouCount = groups.needsYouTasks.length + groups.needsYouGoals.length;
 	const inProgressCount = groups.inProgressTasks.length + groups.inProgressGoals.length;
 	const upcomingCount = groups.upcomingSchedules.length;
-
-	const goalPlainDescription = (...candidates: readonly (string | null | undefined)[]) => {
-		for (const candidate of candidates) {
-			const trimmed = candidate?.trim();
-			if (trimmed) return markdownToPlainText(trimmed) || undefined;
-		}
-		return undefined;
-	};
 
 	const taskDescription = (task: AgentTaskSummary) => {
 		const chatTitle =
