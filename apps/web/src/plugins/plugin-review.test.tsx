@@ -163,6 +163,8 @@ describe("plugin review regressions (PL5, PL8, PL13)", () => {
 	});
 
 	test("image, video, and speech panels use clarified localized labels (PL13)", () => {
+		expect(imageGenerationUi.panels[0]?.rendersConfig).toBe(true);
+		expect(videoGenerationUi.panels[0]?.rendersConfig).toBe(true);
 		const imageZh = renderPanel(
 			imageGenerationUi,
 			imageGenerationI18n.bind("zh-cn"),

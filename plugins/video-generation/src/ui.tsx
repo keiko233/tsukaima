@@ -426,6 +426,7 @@ export default definePluginUi({
 			component: VideoGenerationPanel,
 			icon: "film",
 			id: "video-generation",
+			rendersConfig: true,
 			title: (t) => t("panel_video_generation"),
 		},
 	],
