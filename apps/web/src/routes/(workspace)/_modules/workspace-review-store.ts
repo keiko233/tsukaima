@@ -1,5 +1,4 @@
 import type { WorkspaceDetail, WorkspaceProposalSummary } from "@tsukaima/contracts";
-import { isNonCodingWorkspace } from "./workspace-header";
 
 export interface ReviewComment {
 	readonly id: string;
@@ -97,7 +96,7 @@ export function canSubmitWorkspaceProposal({
 }): boolean {
 	if (!workspaceDetail) return false;
 	const ws = workspaceDetail.workspace;
-	if (isNonCodingWorkspace(ws) || ws.workspaceKind !== "coding") return false;
+	if (ws.workspaceKind !== "coding") return false;
 	if (!ws.taskId || isRunning || changedFileCount <= 0) return false;
 	const newest = workspaceDetail.proposals[0];
 	if (
