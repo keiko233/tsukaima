@@ -6,7 +6,7 @@ import type { SessionContextStats } from "@tsukaima/contracts";
 import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
-import { ErrorState } from "@tsukaima/ui";
+import { Disclosure, DisclosurePanel, DisclosureTrigger, ErrorState } from "@tsukaima/ui";
 
 export function formatCompactTokens(tokens: number): string {
 	const safe = Math.max(0, Math.round(tokens));
@@ -124,21 +124,16 @@ interface AccordionGroupProps {
 
 function AccordionGroup({ children, count, label, open, onToggle }: AccordionGroupProps) {
 	return (
-		<div>
-			<button
-				type="button"
-				aria-expanded={open}
-				onClick={onToggle}
-				className="flex w-full items-center gap-1.5 border-b border-border py-1.5 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-			>
+		<Disclosure open={open} onOpenChange={(next) => { if (next !== open) onToggle(); }}>
+			<DisclosureTrigger className="flex w-full items-center gap-1.5 rounded-none border-b border-border px-0 py-1.5 text-left text-xs text-muted-foreground hover:text-ink">
 				<ChevronRight
 					className={cn("size-3 shrink-0 transition-transform duration-150", open && "rotate-90")}
 				/>
 				<span className="min-w-0 flex-1 truncate text-ink">{label}</span>
 				<span className="font-mono tabular-nums text-muted-foreground">{count}</span>
-			</button>
-			{open ? <div className="mt-1 space-y-1.5 pl-5 pr-1 pb-2">{children}</div> : null}
-		</div>
+			</DisclosureTrigger>
+			<DisclosurePanel className="mt-1 space-y-1.5 pl-5 pr-1 pb-2">{children}</DisclosurePanel>
+		</Disclosure>
 	);
 }
 
@@ -410,13 +405,8 @@ export function ContextPanelContent({
 
 						<div className="mt-3 border-t border-border">
 							{stats.baseline && stats.baseline.status !== "none" ? (
-								<div>
-									<button
-										type="button"
-										aria-expanded={baselineOpen}
-										onClick={() => setBaselineOpen((current) => !current)}
-										className="flex w-full items-center gap-1.5 border-b border-border py-1.5 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-									>
+								<Disclosure open={baselineOpen} onOpenChange={setBaselineOpen}>
+									<DisclosureTrigger className="flex w-full items-center gap-1.5 rounded-none border-b border-border px-0 py-1.5 text-left text-xs text-muted-foreground hover:text-ink">
 										<ChevronRight
 											className={cn(
 												"size-3 shrink-0 transition-transform duration-150",
@@ -429,24 +419,22 @@ export function ContextPanelContent({
 										<span className="font-mono tabular-nums text-muted-foreground">
 											{stats.baseline.summaryChars}
 										</span>
-									</button>
-									{baselineOpen ? (
-										<div className="mt-1 space-y-1.5 pl-5 pr-1 pb-2 text-xs">
-											<p className="text-muted-foreground">
-												{stats.baseline.status === "compacting"
-													? m.baseline_compacting()
-													: stats.baseline.status === "failed"
-														? m.baseline_failed()
-														: baselineMethodLabel(stats.baseline.method)}
+									</DisclosureTrigger>
+									<DisclosurePanel className="mt-1 space-y-1.5 pl-5 pr-1 pb-2 text-xs">
+										<p className="text-muted-foreground">
+											{stats.baseline.status === "compacting"
+												? m.baseline_compacting()
+												: stats.baseline.status === "failed"
+													? m.baseline_failed()
+													: baselineMethodLabel(stats.baseline.method)}
 											</p>
 											{stats.baseline.summaryText ? (
 												<pre className="max-h-64 overflow-auto rounded-sm border border-border bg-sunk p-2 font-mono text-xs break-words whitespace-pre-wrap">
 													{stats.baseline.summaryText}
 												</pre>
 											) : null}
-										</div>
-									) : null}
-								</div>
+									</DisclosurePanel>
+								</Disclosure>
 							) : null}
 							<AccordionGroup
 								count={stats.memories.items.length}

@@ -1,5 +1,13 @@
 "use client";
 
+import {
+	IconButton,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { AlertTriangle, MonitorSmartphone, RefreshCw } from "lucide-react";
 import { m } from "@/paraglide/messages";
@@ -82,48 +90,61 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 							{badgeLabel(state.activeBadge)}
 						</span>
 					) : null}
-					<button
-						type="button"
-						aria-label={m.realtime_copilot_target_refresh()}
-						title={m.realtime_copilot_target_refresh()}
+					<IconButton
+						size="sm"
+						label={m.realtime_copilot_target_refresh()}
 						disabled={!state.canRefresh || refreshing}
 						onClick={onRefresh}
-						className={cn(
-							"inline-flex size-6 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:text-ink",
-							(!state.canRefresh || refreshing) && "cursor-not-allowed opacity-50",
-						)}
-					>
-						<RefreshCw className={cn("size-3", refreshing && "animate-spin")} aria-hidden="true" />
-					</button>
+						icon={
+							<RefreshCw
+								className={cn("size-3", refreshing && "animate-spin")}
+								aria-hidden="true"
+							/>
+						}
+					/>
 				</div>
 			</div>
 
-			<select
-				id="realtime-copilot-target-select"
-				aria-label={m.realtime_copilot_target_label()}
+			<Select
 				value={state.selectValue}
 				disabled={state.selectDisabled}
-				onChange={(event) => onSelect(event.target.value)}
-				className={cn(
-					"h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-primary",
-					state.selectDisabled && "cursor-not-allowed opacity-60",
-				)}
+				onValueChange={onSelect}
 			>
-				{showPlaceholder ? (
-					<option value="" disabled>
-						{m.realtime_copilot_target_placeholder()}
-					</option>
-				) : null}
-				<option value={VOICE_ONLY_TARGET_VALUE}>{m.realtime_copilot_target_voice_only()}</option>
-				{showDetachedBoundOption ? (
-					<option value={state.effectiveTargetId}>{state.effectiveTargetId}</option>
-				) : null}
-				{state.options.map((option) => (
-					<option key={option.targetId} value={option.targetId} disabled={!option.eligible}>
-						{formatTargetOptionLabel(option)}
-					</option>
-				))}
-			</select>
+				<SelectTrigger
+					id="realtime-copilot-target-select"
+					aria-label={m.realtime_copilot_target_label()}
+					size="sm"
+					className="w-full"
+				>
+					<SelectValue placeholder={showPlaceholder ? m.realtime_copilot_target_placeholder() : undefined} />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem
+						value={VOICE_ONLY_TARGET_VALUE}
+						label={m.realtime_copilot_target_voice_only()}
+					>
+						{m.realtime_copilot_target_voice_only()}
+					</SelectItem>
+					{showDetachedBoundOption ? (
+						<SelectItem value={state.effectiveTargetId} label={state.effectiveTargetId}>
+							{state.effectiveTargetId}
+						</SelectItem>
+					) : null}
+					{state.options.map((option) => {
+						const label = formatTargetOptionLabel(option);
+						return (
+							<SelectItem
+								key={option.targetId}
+								value={option.targetId}
+								label={label}
+								disabled={!option.eligible}
+							>
+								{label}
+							</SelectItem>
+						);
+					})}
+				</SelectContent>
+			</Select>
 
 			{state.kind === "active_target_disconnected" ? (
 				<p

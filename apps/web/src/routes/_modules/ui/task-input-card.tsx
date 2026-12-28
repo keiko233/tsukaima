@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { AgentTaskSummary } from "@tsukaima/contracts";
+import { Input } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
@@ -72,13 +73,13 @@ export function TaskInputCard({
 			</div>
 			<p className="mt-1 whitespace-pre-wrap text-ink">{inputRequest.prompt}</p>
 			<div className={cn("flex flex-col", compact ? "mt-1.5 gap-1.5" : "mt-2 gap-2")}>
-				<input
+				<Input
 					type="text"
 					value={draft}
-					onChange={(event) => setDraft(event.target.value)}
+					onValueChange={setDraft}
 					placeholder={m.agent_tasks_input_placeholder()}
 					className={cn(
-						"w-full min-w-0 rounded-sm border border-line2 bg-background px-2 font-mono text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring",
+						"w-full min-w-0 font-mono",
 						compact ? "h-7 text-xs" : "h-8 text-xs",
 					)}
 				/>
