@@ -1,26 +1,29 @@
 "use client";
 
-import { PanelRight, PanelRightClose } from "lucide-react";
+import { useRouterState } from "@tanstack/react-router";
+import { PanelRight } from "lucide-react";
 import {
 	useCallback,
 	useEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 	type KeyboardEvent,
 	type PointerEvent,
 	type ReactNode,
 } from "react";
 import { Drawer, IconButton, type PageHeaderAction } from "@tsukaima/ui";
+import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../hooks/use-media-query";
-import type { DestinationId } from "./destinations";
+import { resolveDestination, type DestinationId } from "./destinations";
 
 const INSPECTOR_WIDTH_KEY = "tsukaima.webui.inspector-width.v1";
 const MIN_INSPECTOR_WIDTH = 304;
 const MAX_INSPECTOR_WIDTH = 480;
 const DEFAULT_INSPECTOR_WIDTH = 344;
 
-function panelStorageKey(destinationId: DestinationId | string): string {
+function panelStorageKey(destinationId: string): string {
 	return `tsukaima.webui.panel.${destinationId}.v1`;
 }
 
@@ -49,92 +52,225 @@ function saveWidth(width: number): void {
 	}
 }
 
-export function useInspectorState(destinationId: DestinationId | string) {
-	const wide = useMediaQuery("(min-width: 1200px)");
-	const compact = useMediaQuery("(max-width: 767px)");
-	const key = panelStorageKey(destinationId);
+// Shared per-destination state (P-SH-04):
+// - Docked open state (wide >= 1200 px) persists in localStorage and defaults to open.
+// - Overlay open state (drawer/sheet < 1200 px) lives in memory only, starts closed on every load,
+//   and is never opened by resizing below 1200 px.
+const dockedOpenByDestination = new Map<string, boolean>();
+const overlayOpenByDestination = new Map<string, boolean>();
+const storeListeners = new Set<() => void>();
 
-	const [open, setOpenState] = useState<boolean>(() => {
-		if (typeof window === "undefined") return true;
+function notifyStore(): void {
+	for (const listener of storeListeners) listener();
+}
+
+function subscribeStore(listener: () => void): () => void {
+	storeListeners.add(listener);
+	return () => {
+		storeListeners.delete(listener);
+	};
+}
+
+export function readDockedInspectorOpen(destinationId: string): boolean {
+	const cached = dockedOpenByDestination.get(destinationId);
+	if (cached !== undefined) return cached;
+	let initial = true;
+	if (typeof window !== "undefined") {
 		try {
-			const stored = window.localStorage.getItem(key);
-			if (stored === "1") return true;
-			if (stored === "0") return false;
+			const stored = window.localStorage.getItem(panelStorageKey(destinationId));
+			if (stored === "0") initial = false;
+			else if (stored === "1") initial = true;
 		} catch {
 			// Ignore storage errors.
 		}
-		return window.innerWidth >= 1200;
-	});
+	}
+	dockedOpenByDestination.set(destinationId, initial);
+	return initial;
+}
 
-	const setOpen = useCallback(
-		(next: boolean) => {
-			setOpenState(next);
-			if (typeof window === "undefined") return;
+export function readOverlayInspectorOpen(destinationId: string): boolean {
+	return overlayOpenByDestination.get(destinationId) ?? false;
+}
+
+export function getInspectorOpen(destinationId: string, wide: boolean): boolean {
+	return wide ? readDockedInspectorOpen(destinationId) : readOverlayInspectorOpen(destinationId);
+}
+
+export function setInspectorOpen(destinationId: string, wide: boolean, next: boolean): void {
+	if (wide) {
+		if (dockedOpenByDestination.get(destinationId) === next) return;
+		dockedOpenByDestination.set(destinationId, next);
+		if (typeof window !== "undefined") {
 			try {
-				window.localStorage.setItem(key, next ? "1" : "0");
+				window.localStorage.setItem(panelStorageKey(destinationId), next ? "1" : "0");
 			} catch {
 				// Ignore storage errors.
 			}
+		}
+	} else {
+		if ((overlayOpenByDestination.get(destinationId) ?? false) === next) return;
+		overlayOpenByDestination.set(destinationId, next);
+	}
+	notifyStore();
+}
+
+export function closeOverlayInspector(destinationId: string): void {
+	if ((overlayOpenByDestination.get(destinationId) ?? false) === false) return;
+	overlayOpenByDestination.set(destinationId, false);
+	notifyStore();
+}
+
+/**
+ * Test helper: clears in-memory inspector maps between unit tests.
+ */
+export function resetInspectorStoreForTests(): void {
+	dockedOpenByDestination.clear();
+	overlayOpenByDestination.clear();
+	notifyStore();
+}
+
+function useCurrentDestinationId(): DestinationId | string {
+	const pathname = useRouterState({ select: (state) => state.location.pathname });
+	return resolveDestination(pathname)?.id ?? "global";
+}
+
+export function useInspectorState(destinationId?: DestinationId | string) {
+	const routeDestinationId = useCurrentDestinationId();
+	const id = destinationId ?? routeDestinationId;
+	const wide = useMediaQuery("(min-width: 1200px)");
+	const compact = useMediaQuery("(max-width: 767px)");
+	const prevWideRef = useRef(wide);
+
+	// Crossing below 1200 px must never pop open a modal drawer or sheet (P-SH-04).
+	useEffect(() => {
+		if (prevWideRef.current && !wide) {
+			closeOverlayInspector(id);
+		}
+		prevWideRef.current = wide;
+	}, [id, wide]);
+
+	const open = useSyncExternalStore(
+		subscribeStore,
+		() => getInspectorOpen(id, wide),
+		() => wide,
+	);
+
+	const setOpen = useCallback(
+		(next: boolean) => {
+			setInspectorOpen(id, wide, next);
 		},
-		[key],
+		[id, wide],
 	);
 
 	const toggle = useCallback(() => {
-		setOpen(!open);
-	}, [open, setOpen]);
+		setInspectorOpen(id, wide, !getInspectorOpen(id, wide));
+	}, [id, wide]);
 
-	useEffect(() => {
-		if (!wide) {
-			try {
-				const stored = window.localStorage.getItem(key);
-				if (stored === null) setOpenState(false);
-			} catch {
-				setOpenState(false);
-			}
-		}
-	}, [key, wide]);
-
-	return { wide, compact, open, setOpen, toggle };
+	return { destinationId: id, wide, compact, open, setOpen, toggle };
 }
 
 /**
  * Returns the inspector header toggle as a `PageHeaderAction` (P-SH-04).
+ * Takes no arguments: reads and writes the shared state for the current destination.
  */
-export function useInspectorToggle(open: boolean, onToggle: () => void): PageHeaderAction {
+export function useInspectorToggle(): PageHeaderAction {
+	const { open, toggle } = useInspectorState();
 	return {
 		id: "inspector-toggle",
 		label: open ? m.shell_inspector_close() : m.shell_inspector_open(),
-		icon: open ? <PanelRightClose /> : <PanelRight />,
+		icon: <PanelRight aria-hidden="true" />,
 		pressed: open,
-		onSelect: onToggle,
+		onSelect: toggle,
 	};
+}
+
+export interface PaneResizeHandleProps {
+	readonly side: "left" | "right";
+	readonly label: string;
+	readonly min: number;
+	readonly max: number;
+	readonly value: number;
+	readonly onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
+	readonly onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
+	readonly onPointerUp: () => void;
+	readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}
+
+/**
+ * Shared pixel-width vertical resize handle for SidebarFrame and docked Inspector (P-SH-02, C-RSZ-01):
+ * 1 px `border` at rest, 5 px hit area, `bg-line2` on hover/focus/drag, `:focus-visible` ring.
+ */
+export function PaneResizeHandle({
+	side,
+	label,
+	min,
+	max,
+	value,
+	onPointerDown,
+	onPointerMove,
+	onPointerUp,
+	onKeyDown,
+}: PaneResizeHandleProps) {
+	const [dragging, setDragging] = useState(false);
+
+	return (
+		<div
+			role="separator"
+			aria-orientation="vertical"
+			aria-label={label}
+			aria-valuemax={max}
+			aria-valuemin={min}
+			aria-valuenow={value}
+			tabIndex={0}
+			onPointerDown={(event) => {
+				setDragging(true);
+				onPointerDown(event);
+			}}
+			onPointerMove={onPointerMove}
+			onPointerUp={() => {
+				setDragging(false);
+				onPointerUp();
+			}}
+			onPointerCancel={() => {
+				setDragging(false);
+				onPointerUp();
+			}}
+			onKeyDown={onKeyDown}
+			className={cn(
+				"group absolute inset-y-0 z-20 flex w-[5px] cursor-col-resize touch-none justify-center",
+				"focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+				side === "right" ? "-right-[2px]" : "-left-[2px]",
+			)}
+		>
+			<span
+				aria-hidden="true"
+				className={cn(
+					"h-full w-px bg-border transition-colors duration-120 group-hover:w-[2px] group-hover:bg-line2 group-focus-visible:w-[2px] group-focus-visible:bg-line2",
+					dragging && "w-[2px] bg-line2",
+				)}
+			/>
+		</div>
+	);
 }
 
 /**
  * Shared right-hand inspector frame (P-SH-04):
  * - wide (>=1200): docked resizable aside (344px default, 304..480)
- * - medium (768..1199): right Drawer
- * - compact (<768): bottom Drawer sheet
+ * - medium (768..1199): right Drawer (starts closed, not stored)
+ * - compact (<768): bottom Drawer sheet (starts closed, not stored)
  */
 export function Inspector({
 	destinationId,
 	title,
 	actions,
-	open: controlledOpen,
-	onOpenChange,
 	children,
 }: {
-	readonly destinationId: DestinationId | string;
+	readonly destinationId?: DestinationId | string;
 	readonly title: ReactNode;
 	readonly actions?: ReactNode;
-	readonly open?: boolean;
-	readonly onOpenChange?: (open: boolean) => void;
 	readonly children: ReactNode;
 }) {
 	const state = useInspectorState(destinationId);
-	const isOpen = controlledOpen ?? state.open;
-	const setIsOpen = onOpenChange ?? state.setOpen;
-
 	const [width, setWidth] = useState(readStoredWidth);
 	const widthRef = useRef(width);
 	const resizeRef = useRef<{ pointerId: number; startWidth: number; startX: number } | null>(null);
@@ -168,34 +304,45 @@ export function Inspector({
 	};
 
 	const resizeByKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
-		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+		let next: number | null = null;
+		if (event.key === "ArrowLeft") next = widthRef.current + 16;
+		else if (event.key === "ArrowRight") next = widthRef.current - 16;
+		else if (event.key === "Home") next = MIN_INSPECTOR_WIDTH;
+		else if (event.key === "End") next = MAX_INSPECTOR_WIDTH;
+		if (next === null) return;
 		event.preventDefault();
-		const next = applyWidth(widthRef.current + (event.key === "ArrowLeft" ? 16 : -16));
-		saveWidth(next);
+		saveWidth(applyWidth(next));
 	};
 
+	useEffect(() => {
+		if (!state.wide || !state.open) return;
+		const onKeyDown = (event: globalThis.KeyboardEvent) => {
+			if (event.key === "Escape") {
+				state.setOpen(false);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [state]);
+
 	if (state.wide) {
-		if (!isOpen) return null;
+		if (!state.open) return null;
 		return (
 			<aside
 				aria-label={typeof title === "string" ? title : m.inspector_title()}
 				style={{ width }}
-				className="relative flex h-full min-h-0 shrink-0 flex-col border-l border-border bg-sidebar"
+				className="relative flex h-full min-h-0 shrink-0 flex-col bg-sidebar"
 			>
-				<div
-					role="separator"
-					aria-orientation="vertical"
-					aria-label={m.shell_inspector_resize()}
-					aria-valuemax={MAX_INSPECTOR_WIDTH}
-					aria-valuemin={MIN_INSPECTOR_WIDTH}
-					aria-valuenow={width}
-					tabIndex={0}
+				<PaneResizeHandle
+					side="left"
+					label={m.shell_inspector_resize()}
+					min={MIN_INSPECTOR_WIDTH}
+					max={MAX_INSPECTOR_WIDTH}
+					value={width}
 					onPointerDown={startResize}
 					onPointerMove={moveResize}
 					onPointerUp={endResize}
-					onPointerCancel={endResize}
 					onKeyDown={resizeByKeyboard}
-					className="absolute inset-y-0 -left-0.5 z-20 w-1.5 cursor-col-resize touch-none outline-none hover:bg-line2 focus-visible:bg-line2"
 				/>
 				<header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border ps-4 pe-2">
 					<h2 className="min-w-0 flex-1 truncate text-base font-semibold text-ink">{title}</h2>
@@ -204,8 +351,8 @@ export function Inspector({
 						<IconButton
 							label={m.shell_inspector_close()}
 							size="sm"
-							icon={<PanelRightClose />}
-							onClick={() => setIsOpen(false)}
+							icon={<PanelRight aria-hidden="true" />}
+							onClick={() => state.setOpen(false)}
 						/>
 					</div>
 				</header>
@@ -216,8 +363,8 @@ export function Inspector({
 
 	return (
 		<Drawer
-			open={isOpen}
-			onOpenChange={setIsOpen}
+			open={state.open}
+			onOpenChange={state.setOpen}
 			side={state.compact ? "bottom" : "right"}
 			title={title}
 			actions={actions}

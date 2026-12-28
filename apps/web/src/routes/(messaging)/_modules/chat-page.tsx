@@ -361,7 +361,7 @@ export function ChatPage({
 		<div className="flex h-full min-h-0 flex-col">
 			<header className="flex h-12 min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 sm:px-3.5">
 				{mobile ? (
-					<IconButton label={m.topbar_back_to_sidebar()} size="md" onClick={showSidebar} className="size-7 rounded-md" icon={<ChevronLeft className="size-4" />} />
+					<IconButton label={surface === "workspace" ? m.shell_nav_workspace() : m.shell_nav_chats()} size="md" onClick={showSidebar} className="size-7 rounded-md" icon={<ChevronLeft className="size-4" />} />
 				) : null}
 				<h1 className="min-w-0 shrink truncate text-base leading-6 font-semibold text-ink">
 					{detail.title}

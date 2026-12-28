@@ -31,6 +31,7 @@ import {
 	subscribeTheme,
 	type ThemePreference,
 } from "@/lib/theme";
+import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { pluginRailIcon } from "./(system)/_modules/plugin-groups";
 import { useMediaQuery } from "./_modules/hooks/use-media-query";
@@ -55,6 +56,7 @@ function MorePage() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const guard = useUnsavedGuard();
+	const toast = useToast();
 	const { openPalette, toggleLogs } = useShellActions();
 	const [theme, setTheme] = useState<ThemePreference>(getThemePreference);
 	const pinnedIds = usePinnedPlugins();
@@ -89,6 +91,8 @@ function MorePage() {
 			const { error } = await authClient.signOut();
 			if (error !== null) throw error;
 		},
+		onError: (error) =>
+			toast.error(m.shell_palette_action_failed(), { description: errorMessage(error) }),
 		onSuccess: async () => {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: authSessionQueryKey }),

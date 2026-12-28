@@ -182,5 +182,97 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 			await expect(page).toHaveURL(target.url);
 			expect(await hasHorizontalOverflow(page)).toBe(false);
 		}
+
+		// Direct visits to /library and /settings stay on the list URL below 768 px (P-SH-29).
+		const stack = await readStackRuntime();
+		for (const listPath of ["/library", "/settings"]) {
+			await page.goto(new URL(listPath, stack.webUrl).toString());
+			await expect.poll(() => new URL(page.url()).pathname).toBe(listPath);
+		}
+	});
+
+	test("opens non-list library, tasks, and settings URLs directly on main with a back button (P-SH-30)", async ({
+		page,
+	}) => {
+		const stack = await readStackRuntime();
+		const cases = [
+			{ path: "/memories?status=pending", backName: "Library", listPath: "/library" },
+			{ path: "/library/memories", backName: "Library", listPath: "/library" },
+			{ path: "/library/stickers", backName: "Library", listPath: "/library" },
+			{ path: "/tasks?taskId=task-check", backName: "Tasks", listPath: "/tasks" },
+			{ path: "/tasks/history", backName: "Tasks", listPath: "/tasks" },
+			{ path: "/tasks/schedules", backName: "Tasks", listPath: "/tasks" },
+			{ path: "/tasks/goals", backName: "Tasks", listPath: "/tasks" },
+			{ path: "/settings/models", backName: "Settings", listPath: "/settings" },
+			{ path: "/settings/appearance", backName: "Settings", listPath: "/settings" },
+			{ path: "/settings/sessions", backName: "Settings", listPath: "/settings" },
+			{ path: "/settings/personas", backName: "Settings", listPath: "/settings" },
+			{ path: "/settings/tools", backName: "Settings", listPath: "/settings" },
+			{ path: "/settings/system", backName: "Settings", listPath: "/settings" },
+		] as const;
+
+		for (const entry of cases) {
+			await page.goto(new URL(entry.path, stack.webUrl).toString());
+			await expect(page.getByRole("main")).toBeVisible();
+			const backButton = page.getByRole("button", { name: entry.backName, exact: true });
+			await expect(backButton).toBeVisible();
+			await backButton.click();
+			await expect.poll(() => new URL(page.url()).pathname).toBe(entry.listPath);
+		}
+	});
+
+	test("opens non-list contacts, inbox, and plugin URLs directly on main with a back button (P-SH-30)", async ({
+		page,
+	}) => {
+		const stack = await readStackRuntime();
+		const cases = [
+			{ path: "/contacts/people/u-1", backName: "Contacts", listPath: "/contacts" },
+			{ path: "/contacts/groups/g-1", backName: "Contacts", listPath: "/contacts" },
+			{ path: "/contacts/requests/r-1", backName: "Contacts", listPath: "/contacts" },
+			{ path: "/inbox/request:r-1", backName: "Inbox", listPath: "/inbox" },
+			{ path: "/plugins/onebot-napcat", backName: "Plugins", listPath: "/plugins" },
+		] as const;
+
+		for (const entry of cases) {
+			await page.goto(new URL(entry.path, stack.webUrl).toString());
+			await expect(page.getByRole("main")).toBeVisible();
+			const backButton = page.getByRole("button", { name: entry.backName, exact: true });
+			await expect(backButton).toBeVisible();
+			await backButton.click();
+			await expect.poll(() => new URL(page.url()).pathname).toBe(entry.listPath);
+		}
+	});
+});
+
+test.describe("v2 connection banner (P-SH-17, P-SH-26)", () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	test("shows banner above mobile list screen on 502 and recovers automatically on snapshot", async ({
+		page,
+	}) => {
+		let failStream = true;
+		await page.route("**/events/stream", async (route) => {
+			if (failStream) {
+				await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" });
+				return;
+			}
+			await route.fulfill({
+				status: 200,
+				contentType: "text/event-stream",
+				body: `event: snapshot\ndata: ${JSON.stringify({
+					lifecycle: { stage: "ready", startedAtMs: 0, state: "ready" },
+					processedMessages: 0,
+					timestamp: new Date().toISOString(),
+					type: "snapshot",
+				})}\n\n`,
+			});
+		});
+
+		await openAuthenticatedPage(page, "/");
+		await expect(page.getByText("Disconnected, reconnecting")).toBeVisible({ timeout: 10_000 });
+
+		// Flip server back to healthy; EventSource CLOSED reconnect loop picks it up without reload.
+		failStream = false;
+		await expect(page.getByText("Disconnected, reconnecting")).toBeHidden({ timeout: 10_000 });
 	});
 });

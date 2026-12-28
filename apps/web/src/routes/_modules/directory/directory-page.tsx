@@ -1,10 +1,12 @@
 "use client";
 
+import { useRouterState } from "@tanstack/react-router";
 import { ChevronLeft, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
+import { resolveDestination } from "../shell/destinations";
 import { useShellNavigation } from "../shell/admin-shell";
 
 export function DirectoryEmptyState({
@@ -16,12 +18,28 @@ export function DirectoryEmptyState({
 	icon: LucideIcon;
 	title: string;
 }) {
+	const { mobile, showSidebar } = useShellNavigation();
+	const pathname = useRouterState({ select: (state) => state.location.pathname });
+	const destination = resolveDestination(pathname);
+	const showBack = mobile && destination !== null && destination.isDetail(pathname);
+
 	return (
 		<div className="grid h-full place-items-center px-6">
 			<div className="flex max-w-xs flex-col items-center text-center">
 				<Icon className="size-5 text-muted-foreground" aria-hidden="true" />
 				<h1 className="mt-3 text-base font-semibold text-ink">{title}</h1>
 				<p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+				{showBack ? (
+					<Button
+						variant="secondary"
+						size="sm"
+						leadingIcon={<ChevronLeft />}
+						className="mt-4"
+						onClick={showSidebar}
+					>
+						{destination.label()}
+					</Button>
+				) : null}
 			</div>
 		</div>
 	);
@@ -43,6 +61,8 @@ export function DirectoryDetailPage({
 	trailing?: ReactNode;
 }) {
 	const { mobile, showSidebar } = useShellNavigation();
+	const pathname = useRouterState({ select: (state) => state.location.pathname });
+	const backLabel = resolveDestination(pathname)?.label() ?? m.shell_back();
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
@@ -50,7 +70,7 @@ export function DirectoryDetailPage({
 			<div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6 sm:py-5">
 				{mobile ? (
 					<Button variant="ghost" size="sm" onClick={showSidebar} leadingIcon={<ChevronLeft />} className="mb-2 -ml-1 h-7 px-1.5 text-xs">
-						{m.back()}
+						{backLabel}
 					</Button>
 				) : null}
 				<header className="flex min-w-0 items-start gap-3 border-b border-border pb-4">

@@ -167,8 +167,8 @@ export function PluginDetail({
 		<div className="min-h-0 flex-1 overflow-y-auto">
 			<div className={cn("flex flex-col gap-6", containerClass)}>
 				{mobile ? (
-					<Button className="-ml-2" leadingIcon={<ArrowLeft />} onClick={showSidebar} size="sm" variant="ghost">
-						{m.plugins_back()}
+					<Button className="-ml-2 self-start" leadingIcon={<ArrowLeft />} onClick={showSidebar} size="sm" variant="ghost">
+						{plugin.id === "sticker-meme" ? m.shell_nav_library() : m.shell_nav_plugins()}
 					</Button>
 				) : null}
 

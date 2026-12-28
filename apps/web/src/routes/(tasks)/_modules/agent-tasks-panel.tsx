@@ -3,8 +3,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@tsukaima/ui";
 import {
 	AGENT_TASK_DRIVERS,
 	AGENT_TASK_STATUSES,
@@ -23,6 +24,7 @@ import {
 	type TasksTab,
 } from "@/lib/agent-task-display";
 import { m } from "@/paraglide/messages";
+import { useShellNavigation } from "../../_modules/shell/shell-navigation";
 import { AgentTaskDetail } from "./agent-task-detail";
 
 export function TasksTabBar({
@@ -136,6 +138,7 @@ function LinkedAgentRow({ agent }: { readonly agent: AgentTaskLinkedAgentProject
 
 export function AgentTasksPanel() {
 	const navigate = useNavigate();
+	const { mobile, showSidebar } = useShellNavigation();
 	const search = useSearch({ strict: false }) as {
 		driver?: AgentTaskDriver;
 		sessionId?: string;
@@ -189,6 +192,17 @@ export function AgentTasksPanel() {
 
 	return (
 		<div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 sm:px-5">
+			{mobile ? (
+				<Button
+					className="-ml-2 self-start"
+					leadingIcon={<ArrowLeft aria-hidden="true" />}
+					onClick={showSidebar}
+					size="sm"
+					variant="ghost"
+				>
+					{m.shell_nav_tasks()}
+				</Button>
+			) : null}
 			<div className="flex flex-wrap items-center gap-2">
 				<h1 className="text-xl font-semibold text-ink">{m.agent_tasks_title()}</h1>
 				<div className="ms-auto flex flex-wrap items-center gap-2">

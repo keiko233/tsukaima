@@ -9,6 +9,7 @@ import {
 } from "react";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
+import { PaneResizeHandle } from "./inspector-frame";
 
 const SIDEBAR_WIDTH_KEY = "tsukaima.webui.sidebar-width.v3";
 const MIN_SIDEBAR_WIDTH = 240;
@@ -84,10 +85,14 @@ export function SidebarFrame({
 	};
 
 	const resizeByKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
-		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+		let next: number | null = null;
+		if (event.key === "ArrowRight") next = widthRef.current + 16;
+		else if (event.key === "ArrowLeft") next = widthRef.current - 16;
+		else if (event.key === "Home") next = MIN_SIDEBAR_WIDTH;
+		else if (event.key === "End") next = MAX_SIDEBAR_WIDTH;
+		if (next === null) return;
 		event.preventDefault();
-		const next = applyWidth(widthRef.current + (event.key === "ArrowRight" ? 16 : -16));
-		saveWidth(next);
+		saveWidth(applyWidth(next));
 	};
 
 	return (
@@ -97,25 +102,20 @@ export function SidebarFrame({
 			className={cn(
 				"relative min-h-0 shrink-0 flex-col bg-sidebar",
 				visible ? "flex" : "hidden",
-				!mobile && "border-r border-border",
 			)}
 		>
 			{children}
 			{!mobile && visible ? (
-				<div
-					role="separator"
-					aria-orientation="vertical"
-					aria-label={m.shell_sidebar_resize()}
-					aria-valuemax={MAX_SIDEBAR_WIDTH}
-					aria-valuemin={MIN_SIDEBAR_WIDTH}
-					aria-valuenow={width}
-					tabIndex={0}
+				<PaneResizeHandle
+					side="right"
+					label={m.shell_sidebar_resize()}
+					min={MIN_SIDEBAR_WIDTH}
+					max={MAX_SIDEBAR_WIDTH}
+					value={width}
 					onPointerDown={startResize}
 					onPointerMove={moveResize}
 					onPointerUp={endResize}
-					onPointerCancel={endResize}
 					onKeyDown={resizeByKeyboard}
-					className="absolute inset-y-0 -right-0.5 z-20 w-1.5 cursor-col-resize touch-none outline-none hover:bg-line2 focus-visible:bg-line2"
 				/>
 			) : null}
 		</aside>

@@ -121,9 +121,19 @@ export const tasksDestination: Destination = {
 		pathname.startsWith("/tasks/") ||
 		pathname === "/goals" ||
 		pathname.startsWith("/goals/"),
-	isDetail: (pathname) =>
-		pathname.startsWith("/tasks/schedules/") ||
-		pathname.startsWith("/tasks/goals/") ||
-		pathname.startsWith("/goals/"),
+	isDetail: (pathname, search) => {
+		if (
+			pathname.startsWith("/tasks/schedules") ||
+			pathname.startsWith("/tasks/goals") ||
+			pathname.startsWith("/goals") ||
+			pathname.startsWith("/tasks/history")
+		) {
+			return true;
+		}
+		if (pathname === "/tasks" || pathname === "/tasks/") {
+			return typeof search?.taskId === "string" && search.taskId.length > 0;
+		}
+		return false;
+	},
 	Sidebar: TasksDestinationSidebar,
 };
