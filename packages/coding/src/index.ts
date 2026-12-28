@@ -75,8 +75,10 @@ export type {
 export {
 	assertSafeBaseRef,
 	assertSafeWorktreePath,
+	ensureWorktreeNodeModulesExcluded,
 	isLegacyDefaultPathAllowlist,
 	isPathWithinAllowlist,
+	isWorktreeNodeModulesLink,
 	LEGACY_DEFAULT_PATH_ALLOWLIST,
 	validatePathAllowlist,
 	WorktreeError,
@@ -92,6 +94,16 @@ export {
 	GitCommandError,
 } from "./git.ts";
 export type { GitCliOptions, GitCommandResult, GitExecOptions } from "./git.ts";
+
+export { buildHardenedGitArgs, HARDENED_GIT_ENV } from "./git-hardened.ts";
+
+export {
+	DEFAULT_PATH_ALLOWLIST,
+	findForbiddenSensitivePathRule,
+	FORBIDDEN_SENSITIVE_FILES,
+	scanSensitiveContent,
+} from "./sensitive-files.ts";
+export type { PathAllowlistEntry, SecretFinding } from "./sensitive-files.ts";
 
 export { sha256Hex } from "./hash.ts";
 

@@ -34,6 +34,7 @@ export interface ProposalEvidenceItem {
  * computed by the server from the task worktree; every item validated exactly `snapshotChecksum`.
  */
 export interface ProposalEvidence {
+	readonly baseCommit?: string;
 	readonly diffChecksum: string;
 	readonly items: readonly ProposalEvidenceItem[];
 	readonly snapshotChecksum: string;

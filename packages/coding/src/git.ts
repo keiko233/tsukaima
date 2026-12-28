@@ -58,6 +58,7 @@ export interface GitExecOptions {
 	/** Merged over the base environment for this call only. */
 	readonly env?: Readonly<Record<string, string>>;
 	readonly maxOutputBytes?: number;
+	readonly stdin?: string | Buffer;
 	readonly timeoutMs?: number;
 }
 
@@ -133,11 +134,18 @@ export class GitCli {
 		const env = { ...this.#baseEnv, ...options.env };
 		const startedAt = performance.now();
 		return await new Promise<GitCommandResult>((resolvePromise, rejectPromise) => {
+			const hasStdin = options.stdin !== undefined;
 			const child = spawn("git", [...args], {
 				cwd,
 				env,
-				stdio: ["ignore", "pipe", "pipe"],
+				stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
 			});
+			if (hasStdin && child.stdin !== null) {
+				child.stdin.on("error", () => {
+					// Child may exit before draining stdin; exit code and stderr report the outcome.
+				});
+				child.stdin.end(options.stdin);
+			}
 			let stdout = "";
 			let stderr = "";
 			let stdoutTruncated = false;

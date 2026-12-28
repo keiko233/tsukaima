@@ -1,4 +1,13 @@
-import { lstat, mkdir, realpath, rm, symlink } from "node:fs/promises";
+import {
+	lstat,
+	mkdir,
+	readFile,
+	readlink,
+	realpath,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { GitCli, type GitCommandResult } from "./git.ts";
 
@@ -112,8 +121,14 @@ export class WorktreeManager {
 		const source = join(this.#config.repositoryPath, "node_modules");
 		const target = join(worktreePath, "node_modules");
 		if (!(await lstat(source).catch(() => undefined))) return;
-		if (await lstat(target).catch(() => undefined)) return;
-		await symlink(source, target, "dir").catch(() => undefined);
+		if (!(await lstat(target).catch(() => undefined))) {
+			await symlink(source, target, "dir").catch(() => undefined);
+		}
+		await ensureWorktreeNodeModulesExcluded(
+			this.#gitCli,
+			worktreePath,
+			this.#config.repositoryPath,
+		).catch(() => undefined);
 	}
 
 	async #git(args: readonly string[]): Promise<GitCommandResult> {
@@ -263,4 +278,60 @@ export function isLegacyDefaultPathAllowlist(entries: readonly string[]): boolea
 		entries.length === LEGACY_DEFAULT_PATH_ALLOWLIST.length &&
 		LEGACY_DEFAULT_PATH_ALLOWLIST.every((entry) => entries.includes(entry))
 	);
+}
+
+/**
+ * True when `<worktreePath>/node_modules` is a symlink pointing to `<repositoryPath>/node_modules`
+ * (the dependency link created by `WorktreeManager`). Never matches regular files, directories,
+ * or symlinks targeting anywhere else.
+ */
+export async function isWorktreeNodeModulesLink(
+	worktreePath: string,
+	repositoryPath: string,
+): Promise<boolean> {
+	const target = join(worktreePath, "node_modules");
+	const stats = await lstat(target).catch(() => undefined);
+	if (stats === undefined || !stats.isSymbolicLink()) return false;
+	const expected = join(repositoryPath, "node_modules");
+	const [resolvedTarget, resolvedExpected] = await Promise.all([
+		realpath(target).catch(() => undefined),
+		realpath(expected).catch(() => undefined),
+	]);
+	if (resolvedTarget !== undefined && resolvedExpected !== undefined) {
+		return resolvedTarget === resolvedExpected;
+	}
+	const rawLink = await readlink(target).catch(() => undefined);
+	if (rawLink === undefined) return false;
+	return resolve(dirname(target), rawLink) === resolve(expected);
+}
+
+/**
+ * Ensures the server-created root `node_modules` symlink is excluded via git's `info/exclude`
+ * without editing the tracked `.gitignore`. Git never ignores tracked files via `info/exclude`,
+ * so a tracked change named `node_modules` remains visible.
+ */
+export async function ensureWorktreeNodeModulesExcluded(
+	gitCli: GitCli,
+	worktreePath: string,
+	repositoryPath: string,
+): Promise<boolean> {
+	if (!(await isWorktreeNodeModulesLink(worktreePath, repositoryPath))) return false;
+	const excludeRes = await gitCli.exec([
+		"-C",
+		worktreePath,
+		"rev-parse",
+		"--git-path",
+		"info/exclude",
+	]);
+	if (excludeRes.exitCode !== 0) return false;
+	const rawPath = excludeRes.stdout.trim();
+	if (rawPath.length === 0) return false;
+	const excludePath = isAbsolute(rawPath) ? rawPath : resolve(worktreePath, rawPath);
+	const existing = await readFile(excludePath, "utf8").catch(() => "");
+	const lines = existing.split(/\r?\n/u);
+	if (lines.includes("/node_modules")) return false;
+	await mkdir(dirname(excludePath), { recursive: true });
+	const separator = existing.length === 0 || existing.endsWith("\n") ? "" : "\n";
+	await writeFile(excludePath, `${existing}${separator}/node_modules\n`, "utf8");
+	return true;
 }
