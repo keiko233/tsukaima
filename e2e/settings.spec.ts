@@ -28,7 +28,7 @@ test.describe("settings sections", () => {
 		}
 
 		await expect(page.getByText("Current version", { exact: true })).toBeVisible();
-		await expect(page.getByRole("button", { name: "Check for updates" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Check for updates" }).first()).toBeVisible();
 		await expect(page.getByRole("button", { name: "Open logs" })).toBeVisible();
 		await expect(page.locator("body")).not.toContainText("500");
 		await expect(page.locator("body")).not.toContainText("Internal Server Error");
@@ -102,7 +102,7 @@ test.describe("settings sections", () => {
 		).toBeVisible();
 		await expect(page.getByText("Shorter tool descriptions save context")).toBeVisible();
 		await expect(page.getByRole("button", { name: /Check updates/u })).toBeVisible();
-		await expect(page.getByRole("button", { name: /Compress with agent/u })).toBeVisible();
+		await expect(page.getByRole("button", { name: /Compress with agent/iu }).first()).toBeVisible();
 	});
 
 	test("system page renders health, log level, and gates restart behind ConfirmDialog (P-SE-41, P-SE-42)", async ({
