@@ -1,5 +1,7 @@
 import type {
+	GoalEventType,
 	InboxContext,
+	InboxGoalItem,
 	InboxHandled,
 	InboxHandledOutcome,
 	InboxItem,
@@ -103,27 +105,120 @@ export function isCompactCardEligible(
 	return (item.source === "task" && item.kind === "approval") || item.source === "voice";
 }
 
+/**
+ * Next item for `J` shortcut (KB-07): stops at the last item instead of wrapping or moving backward.
+ */
 export function nextOpenItemId(items: readonly InboxItem[], currentId: string): string | null {
 	if (items.length === 0) return null;
 	const index = items.findIndex((item) => item.id === currentId);
 	if (index === -1) return items[0]?.id ?? null;
+	return items[index + 1]?.id ?? null;
+}
+
+/**
+ * Item to select after answering `answeredId` (P-IN-07):
+ * picks the item after it in list order, else the one before it, else `null`.
+ */
+export function afterAnswerItemId(items: readonly InboxItem[], answeredId: string): string | null {
+	if (items.length === 0) return null;
+	const index = items.findIndex((item) => item.id === answeredId);
+	if (index === -1) return items[0]?.id ?? null;
 	return items[index + 1]?.id ?? items[index - 1]?.id ?? null;
 }
 
+/**
+ * Waiting time format per P-IN-20: seconds under a minute, then whole minutes, then hours and minutes.
+ */
 export function formatInboxDuration(ms: number): string {
 	const totalSeconds = Math.max(0, Math.floor(ms / 1_000));
 	if (totalSeconds < 60) {
 		return m.inbox_duration_seconds({ seconds: totalSeconds });
 	}
 	const totalMinutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
 	if (totalMinutes < 60) {
-		if (seconds === 0) return m.inbox_duration_minutes({ minutes: totalMinutes });
-		return m.inbox_duration_minutes_seconds({ minutes: totalMinutes, seconds });
+		return m.inbox_duration_minutes({ minutes: totalMinutes });
 	}
 	const hours = Math.floor(totalMinutes / 60);
 	const minutes = totalMinutes % 60;
 	return m.inbox_duration_hours_minutes({ hours, minutes });
+}
+
+export function resolveGoalLead(goal: InboxGoalItem["goal"]): string {
+	const failure = goal.failureReason?.trim();
+	if (failure && failure.length > 0) return failure;
+	const checkpointReason = goal.checkpoint.lastReason?.trim();
+	if (checkpointReason && checkpointReason.length > 0) return checkpointReason;
+	return m.inbox_goal_default_lead();
+}
+
+export function goalEventLabel(eventType: GoalEventType): string {
+	switch (eventType) {
+		case "created":
+			return m.inbox_goal_event_created();
+		case "started":
+			return m.inbox_goal_event_started();
+		case "progress":
+			return m.inbox_goal_event_progress();
+		case "step":
+			return m.inbox_goal_event_step();
+		case "waiting":
+			return m.inbox_goal_event_waiting();
+		case "observation_requested":
+			return m.inbox_goal_event_observation_requested();
+		case "action_started":
+			return m.inbox_goal_event_action_started();
+		case "action_finished":
+			return m.inbox_goal_event_action_finished();
+		case "watcher_triggered":
+			return m.inbox_goal_event_watcher_triggered();
+		case "human_intervened":
+			return m.inbox_goal_event_human_intervened();
+		case "steer_received":
+			return m.inbox_goal_event_steer_received();
+		case "pause_requested":
+			return m.inbox_goal_event_pause_requested();
+		case "resume_requested":
+			return m.inbox_goal_event_resume_requested();
+		case "needs_attention":
+			return m.inbox_goal_event_needs_attention();
+		case "budget_exhausted":
+			return m.inbox_goal_event_budget_exhausted();
+		case "completed":
+			return m.inbox_goal_event_completed();
+		case "failed":
+			return m.inbox_goal_event_failed();
+		case "cancelled":
+			return m.inbox_goal_event_cancelled();
+	}
+}
+
+export function memoryKindLabel(kind: string): string {
+	switch (kind) {
+		case "fact":
+			return m.inbox_memory_kind_fact();
+		case "summary":
+			return m.inbox_memory_kind_summary();
+		case "setting":
+			return m.inbox_memory_kind_setting();
+		case "person":
+			return m.inbox_memory_kind_person();
+		case "preference":
+			return m.inbox_memory_kind_preference();
+		case "style":
+			return m.inbox_memory_kind_style();
+		case "glossary":
+			return m.inbox_memory_kind_glossary();
+		case "todo":
+			return m.inbox_memory_kind_todo();
+		case "event":
+			return m.inbox_memory_kind_event();
+		case "relationship":
+			return m.inbox_memory_kind_relationship();
+		case "observation":
+			return m.inbox_memory_kind_observation();
+		default:
+			return kind;
+	}
 }
 
 export function formatInboxTime(iso: string, nowMs: number = Date.now(), locale?: string): string {
@@ -243,9 +338,7 @@ export function inboxItemDescription(item: InboxItem, nowMs: number): string {
 				? item.call.arguments.intentSummary
 				: m.inbox_voice_lead();
 		case "goal":
-			return firstLine(
-				item.goal.failureReason ?? item.goal.checkpoint.lastReason ?? m.inbox_goal_default_lead(),
-			);
+			return firstLine(resolveGoalLead(item.goal));
 		case "request": {
 			const comment = item.request.comment?.trim();
 			if (comment && comment.length > 0) return firstLine(comment);
@@ -382,11 +475,26 @@ export function upgradeModeLabel(mode: "fast_forward" | "workspace" | "image"): 
 	}
 }
 
+// ui-drift-allow F-DR-06: querying form-control roles for KB-10 shortcut guard, not declaring roles
+const FORM_CONTROL_ROLES =
+	'[role="textbox"], [role="searchbox"], [role="combobox"], [role="listbox"], [role="option"], [role="radio"], [role="radiogroup"], [role="checkbox"], [role="switch"], [role="slider"], [role="spinbutton"]';
+
+/**
+ * KB-10: single-letter shortcuts are inactive inside text fields and all other form controls
+ * (select, combobox, radio, checkbox, switch, slider, number field, listbox).
+ */
 export function isEditableTarget(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	const tag = target.tagName;
-	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-	return target.isContentEditable;
+	if (typeof target !== "object" || target === null) return false;
+	const el = target as {
+		readonly tagName?: string;
+		readonly isContentEditable?: boolean;
+		readonly closest?: (selector: string) => unknown;
+	};
+	const tag = el.tagName?.toUpperCase();
+	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION") return true;
+	if (el.isContentEditable === true) return true;
+	if (typeof el.closest === "function" && el.closest(FORM_CONTROL_ROLES) !== null) return true;
+	return false;
 }
 
 export function hasOpenOverlay(): boolean {
